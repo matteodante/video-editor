@@ -4,6 +4,10 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  CLOUD_AUTH_REQUEST_CHANNEL,
+  CLOUD_AUTH_SET_TOKEN_CHANNEL,
+  CLOUD_AUTH_SIGN_OUT_CHANNEL,
+  CLOUD_AUTH_STATUS_CHANNEL,
   MEDIA_PROXY_DELETE_CHANNEL,
   MEDIA_PROXY_HAS_CHANNEL,
   MEDIA_RENDER_PROJECT_FRAME_CHANNEL,
@@ -15,7 +19,11 @@ import {
   sameFsPath,
   WorkspaceFs,
 } from '../src/workspace-fs'
-import { createAppProtocolHandler, registerMediaIpc } from '../src/workspace-ipc'
+import {
+  createAppProtocolHandler,
+  registerMediaIpc,
+  registerShellAndCloudAuthIpc,
+} from '../src/workspace-ipc'
 
 const tempDirs: string[] = []
 
@@ -89,6 +97,24 @@ describe('workspace-fs Windows path handling, serialization, and busy retries', 
     })
     expect(result).toBe('ok')
     expect(attempts).toBe(3)
+  })
+
+  it('preserves user-selected workspace across restarts even when defaultWorkspace is provided', async () => {
+    const root = await makeTempDir('wfs-persist-')
+    const userDataDir = path.join(root, 'user')
+    const cacheDir = path.join(root, 'cache')
+    const defaultWs = path.join(root, 'default-ws')
+    const customWs = path.join(root, 'custom-ws')
+    await fs.mkdir(defaultWs, { recursive: true })
+    await fs.mkdir(customWs, { recursive: true })
+
+    const first = new WorkspaceFs({ userDataDir, cacheDir, scheme: 'editor', defaultWorkspace: defaultWs })
+    await first.selectDirectory(customWs)
+
+    const restarted = new WorkspaceFs({ userDataDir, cacheDir, scheme: 'editor', defaultWorkspace: defaultWs })
+    const state = await restarted.getState()
+    expect(state.activePath).toBe(path.resolve(customWs))
+    expect(state.recentPaths).toContain(path.resolve(customWs))
   })
 })
 
@@ -301,5 +327,121 @@ describe('engine-worker renderProjectFrame & preload', () => {
     } finally {
       vi.doUnmock('electron')
     }
+  })
+
+  it('hardens cloudAuth IPC against non-relative URLs, basic_text, keychain prompts on status, and signed-out/sign-out flows', async () => {
+    const userDataDir = await makeTempDir('cloud-auth-ipc-')
+    const handlers = new Map<string, (...args: unknown[]) => unknown>()
+    const ipcMain = {
+      handle: (ch: string, fn: (...args: unknown[]) => unknown) => {
+        handlers.set(ch, fn)
+      },
+    }
+    const decryptSpy = vi.fn((buf: Buffer) => buf.toString('utf8'))
+    const encryptSpy = vi.fn((text: string) => Buffer.from(text, 'utf8'))
+    const fetchMock = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      const target = String(url)
+      if (target.endsWith('/api/auth/device/token')) {
+        return new Response(JSON.stringify({ access_token: 'secret-tok-1', email: 'a@b.test' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })
+      }
+      if (target.endsWith('/api/auth/sign-out')) {
+        return new Response('{}', { status: 200 })
+      }
+      if (target.endsWith('/v1/balance')) {
+        return new Response(
+          JSON.stringify({ auth: new Headers(init?.headers).get('authorization') }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        )
+      }
+      return new Response('{}', { status: 404 })
+    })
+
+    // Seed pre-existing encrypted file on disk BEFORE registering handler
+    await fs.writeFile(
+      path.join(userDataDir, 'cloud-auth.bin'),
+      JSON.stringify({ token: 'disk-tok', email: 'disk@b.test' }),
+      { mode: 0o600 },
+    )
+
+    registerShellAndCloudAuthIpc({
+      ipcMain: ipcMain as unknown as Parameters<typeof registerShellAndCloudAuthIpc>[0]['ipcMain'],
+      shell: { openExternal: vi.fn(async () => {}) },
+      safeStorage: {
+        isEncryptionAvailable: () => true,
+        encryptString: encryptSpy,
+        decryptString: decryptSpy,
+        getSelectedStorageBackend: () => 'kwallet5',
+      },
+      userDataDir,
+      cloudOrigin: 'https://droneclean.app',
+      fetch: fetchMock as unknown as typeof fetch,
+    })
+
+    const call = (ch: string, ...args: unknown[]) => handlers.get(ch)!(null, ...args)
+
+    // 1. status() checks existence only — NEVER calls decryptString on startup
+    expect(await call(CLOUD_AUTH_STATUS_CHANNEL)).toEqual({ signedIn: true })
+    expect(decryptSpy).not.toHaveBeenCalled()
+
+    // 2. Rejects cross-origin, protocol-relative, and disallowed routes
+    await expect(call(CLOUD_AUTH_REQUEST_CHANNEL, 'https://evil.test/v1/balance')).rejects.toThrow(
+      /non-relative/,
+    )
+    await expect(call(CLOUD_AUTH_REQUEST_CHANNEL, '//evil.test/v1/balance')).rejects.toThrow(
+      /non-relative/,
+    )
+    await expect(call(CLOUD_AUTH_REQUEST_CHANNEL, '/admin/secret')).rejects.toThrow(
+      /disallowed cloud route/,
+    )
+
+    // 3. signOut() decrypts once to call remote /api/auth/sign-out, then deletes disk file
+    await call(CLOUD_AUTH_SIGN_OUT_CHANNEL)
+    expect(decryptSpy).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://droneclean.app/api/auth/sign-out',
+      expect.objectContaining({ method: 'POST' }),
+    )
+    expect(await call(CLOUD_AUTH_STATUS_CHANNEL)).toEqual({ signedIn: false })
+
+    // 4. Signed-out /v1/* returns structured 401 JSON instead of throwing
+    const unauthRes = (await call(CLOUD_AUTH_REQUEST_CHANNEL, '/v1/balance')) as {
+      status: number
+      body: string
+    }
+    expect(unauthRes.status).toBe(401)
+    expect(JSON.parse(unauthRes.body).error).toBe('unauthorized')
+
+    // 5. device/token stores secret in main process and hands back placeholder
+    const tokenRes = (await call(CLOUD_AUTH_REQUEST_CHANNEL, '/api/auth/device/token', {
+      method: 'POST',
+      body: '{}',
+    })) as { status: number; body: string }
+    expect(JSON.parse(tokenRes.body).access_token).toBe('held-by-the-desktop-app')
+    const stat = await fs.stat(path.join(userDataDir, 'cloud-auth.bin'))
+    expect(stat.mode & 0o777).toBe(0o600)
+
+    // 6. basic_text backend refuses to write token to disk
+    const basicDir = await makeTempDir('cloud-auth-basic-')
+    const handlersBasic = new Map<string, (...args: unknown[]) => unknown>()
+    registerShellAndCloudAuthIpc({
+      ipcMain: {
+        handle: (ch: string, fn: (...args: unknown[]) => unknown) => {
+          handlersBasic.set(ch, fn)
+        },
+      } as unknown as Parameters<typeof registerShellAndCloudAuthIpc>[0]['ipcMain'],
+      shell: { openExternal: vi.fn(async () => {}) },
+      safeStorage: {
+        isEncryptionAvailable: () => true,
+        encryptString: encryptSpy,
+        decryptString: decryptSpy,
+        getSelectedStorageBackend: () => 'basic_text',
+      },
+      userDataDir: basicDir,
+    })
+    await handlersBasic.get(CLOUD_AUTH_SET_TOKEN_CHANNEL)!(null, 'mem-only-token')
+    await expect(fs.stat(path.join(basicDir, 'cloud-auth.bin'))).rejects.toThrow()
   })
 })

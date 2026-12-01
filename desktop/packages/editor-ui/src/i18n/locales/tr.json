@@ -204,7 +204,7 @@
       "socketDescription": "Anahtar açıkken uygulama burada dinler; yalnızca kullanıcınız okuyabilir.",
       "copy": "Kopyala",
       "copied": "Kopyalandı",
-      "conflict": "Başka bir DroneClean Studio penceresi ajan erişimini zaten sunuyor.",
+      "conflict": "Başka bir Video Editor penceresi ajan erişimini zaten sunuyor.",
       "error": "Ajan erişimi başlatılamadı.",
       "stateFailed": "Ajan erişimi durumu okunamadı.",
       "snippetsTitle": "Bir istemci bağla",
@@ -224,14 +224,14 @@
     },
     "privacy": {
       "title": "Gizlilik",
-      "intro": "Burada açmadığınız sürece DroneClean Studio sizin ya da çalışmanız hakkında hiçbir şey göndermez.",
+      "intro": "Burada açmadığınız sürece Video Editor sizin ya da çalışmanız hakkında hiçbir şey göndermez.",
       "crashReports": "Çökme raporları gönder",
       "crashReportsDescription": "Editör bir hatayla karşılaştığında, hatayı ve koddaki yerini sürüm ve işletim sistemiyle birlikte düzeltilebilmesi için Sentry'ye (AB) gönderir.",
       "usageStats": "Anonim kullanım istatistikleri gönder",
       "usageStatsDescription": "Birkaç anı (uygulamayı açma, proje oluşturma, dışa aktarmayı bitirme, yapay zekâ ajanı bağlama, gölge kaldırma) bu kurulumun rastgele kimliğiyle PostHog'a (AB) sayar. Kapatmak kimliği unutur.",
       "updateCheck": "Yeni sürümleri denetle",
       "updateCheckDescription": "Uygulama açılırken (günde en fazla bir kez) GitHub'dan en son sürümün numarasını ister ve daha yeni bir sürüm varsa size haber verir. GitHub IP adresinizi görür; sizinle veya çalışmanızla ilgili başka hiçbir şey gönderilmez. Kapalıyken hiçbir istek yapılmaz.",
-      "updateNoticeTitle": "DroneClean Studio {{version}} kullanıma hazır",
+      "updateNoticeTitle": "Video Editor {{version}} kullanıma hazır",
       "updateNoticeDownload": "İndir",
       "updateNoticeLater": "Sonra",
       "never": "Asla gönderilmez: görüntüleriniz, kareler, dosya ve klasör adları, proje adları veya hesabınız. IP adresiniz saklanmaz."
@@ -239,7 +239,7 @@
   },
   "telemetry": {
     "notice": {
-      "title": "DroneClean Studio'yu geliştirmeye yardım edin",
+      "title": "Video Editor'yu geliştirmeye yardım edin",
       "both": "Çökme raporları ve anonim kullanım istatistikleri gönderilsin mi? Raporlar neyin ters gittiğini, istatistikler hangi özelliklerin kullanıldığını sayar. İzin vermedikçe hiçbir şey gönderilmez.",
       "crashOnly": "Bir sorun olduğunda çökme raporu gönderilsin mi? Neyin başarısız olduğunu ve editörün kodunda nerede olduğunu söyler. İzin vermedikçe hiçbir şey gönderilmez.",
       "usageOnly": "Anonim kullanım istatistikleri gönderilsin mi? Hangi özelliklerin kullanıldığını sayar. İzin vermedikçe hiçbir şey gönderilmez.",
@@ -250,14 +250,14 @@
   },
   "docs": {
     "title": "Belgeler",
-    "openStudio": "DroneClean Studio'yu aç",
+    "openStudio": "Video Editor'yu aç",
     "home": "Ana sayfa",
     "searchPlaceholder": "Belgelerde ara",
     "searchLabel": "Belgelerde ara",
     "overview": "Belgelere genel bakış",
     "noMatches": "“{{query}}” ile eşleşen sayfa yok.",
-    "documentation": "DroneClean Studio belgeleri",
-    "userGuide": "DroneClean Studio Kullanım Kılavuzu",
+    "documentation": "Video Editor belgeleri",
+    "userGuide": "Video Editor Kullanım Kılavuzu",
     "homeIntro": "Kurulumdan, çalışma alanlarından, medya içe aktarmadan, zaman çizelgesinde kurgudan ve dışa aktarmadan başlayın. Belirli bir denetime, kısayola ya da sorun giderme adımına ihtiyaç duyduğunuzda başvuru sayfalarını kullanın.",
     "startEditing": "Kurguya başla",
     "fixProblem": "Sorunu çöz",
@@ -276,7 +276,7 @@
     },
     "related": "İlgili",
     "notFoundTitle": "Belge sayfası bulunamadı",
-    "notFoundText": "Bu adres, yayımlanmış hiçbir DroneClean Studio kılavuzuyla eşleşmiyor.",
+    "notFoundText": "Bu adres, yayımlanmış hiçbir Video Editor kılavuzuyla eşleşmiyor.",
     "backToDocs": "Belgelere dön"
   }
 }

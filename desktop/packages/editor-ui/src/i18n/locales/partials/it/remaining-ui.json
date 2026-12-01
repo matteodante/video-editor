@@ -186,7 +186,7 @@
         "savedToLibrary": "\"{{fileName}}\" salvato nella libreria multimediale.",
         "savedAndAdded": "\"{{fileName}}\" salvato e aggiunto alla timeline."
       },
-      "defaultTtsPrompt": "Benvenuto in DroneClean Studio. Questa voce è stata generata in locale nel browser.",
+      "defaultTtsPrompt": "Benvenuto in Video Editor. Questa voce è stata generata in locale nel browser.",
       "musicPresets": {
         "lofiChillLabel": "Lo-fi Chill",
         "lofiChillPrompt": "Beat lo-fi caldo con batteria polverosa, basso morbido e un synth principale sognante",

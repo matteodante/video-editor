@@ -430,30 +430,95 @@ interface StoredCloudSession {
   email?: string
 }
 
+const DEFAULT_CLOUD_ORIGIN = 'https://droneclean.app'
+const CLOUD_TOKEN_PLACEHOLDER = 'held-by-the-desktop-app'
+const MAX_CLOUD_BODY_BYTES = 1024 * 1024
+const CLOUD_SIGN_OUT_TIMEOUT_MS = 5000
+const ALLOWED_CLOUD_METHODS = new Set(['GET', 'POST', 'DELETE'])
+const ALLOWED_CLOUD_FORWARDED_HEADERS = new Set(['accept', 'content-type', 'x-droneclean-contract'])
+const DEVICE_CODE_PATH = '/api/auth/device/code'
+const DEVICE_TOKEN_PATH = '/api/auth/device/token'
+const SIGN_OUT_PATH = '/api/auth/sign-out'
+
+export interface SafeStorageLike
+  extends Pick<SafeStorage, 'isEncryptionAvailable' | 'encryptString' | 'decryptString'> {
+  getSelectedStorageBackend?(): string
+}
+
+function isLocalhostOrigin(url: URL): boolean {
+  return url.protocol === 'http:' && (url.hostname === '127.0.0.1' || url.hostname === 'localhost')
+}
+
 export function registerShellAndCloudAuthIpc(options: {
   readonly ipcMain: IpcMain
   readonly shell: Pick<Shell, 'openExternal'>
-  readonly safeStorage: Pick<SafeStorage, 'isEncryptionAvailable' | 'encryptString' | 'decryptString'>
+  readonly safeStorage: SafeStorageLike
   readonly userDataDir: string
+  readonly cloudOrigin?: string
+  readonly fetch?: typeof fetch
 }): void {
   const { ipcMain, shell, safeStorage, userDataDir } = options
+  const doFetch = options.fetch ?? fetch
   const tokenFile = path.join(userDataDir, 'cloud-auth.bin')
   let memorySession: StoredCloudSession | null = null
+  let sessionLoaded = false
+
   const cloudOrigin = (() => {
-    const raw = process.env.EDITOR_CLOUD_ORIGIN?.trim() || process.env.DRONECLEAN_CLOUD_URL?.trim() || ''
-    if (!raw) return ''
+    const raw = (options.cloudOrigin ?? process.env.DRONECLEAN_CLOUD_URL)?.trim()
+    if (!raw) return DEFAULT_CLOUD_ORIGIN
     try {
-      return new URL(raw).origin
+      const parsed = new URL(raw)
+      if (parsed.protocol === 'https:' || isLocalhostOrigin(parsed)) {
+        return parsed.origin
+      }
+      return DEFAULT_CLOUD_ORIGIN
     } catch {
-      return ''
+      return DEFAULT_CLOUD_ORIGIN
     }
   })()
 
-  const readSession = async (): Promise<StoredCloudSession | null> => {
-    if (memorySession) return memorySession
-    if (!safeStorage.isEncryptionAvailable()) return null
+  const canEncrypt = (): boolean => {
+    if (!safeStorage.isEncryptionAvailable()) return false
+    return safeStorage.getSelectedStorageBackend?.() !== 'basic_text'
+  }
+
+  const hasTokenFile = async (): Promise<boolean> => {
     try {
-      const cipher = await fs.readFile(tokenFile)
+      await fs.access(tokenFile)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  const storeSession = async (session: StoredCloudSession): Promise<void> => {
+    sessionLoaded = true
+    memorySession = session
+    if (!canEncrypt()) return
+    await fs.mkdir(path.dirname(tokenFile), { recursive: true })
+    const encrypted = safeStorage.encryptString(JSON.stringify(session))
+    const tmpFile = `${tokenFile}.${process.pid}.${Date.now()}.tmp`
+    await fs.writeFile(tmpFile, encrypted, { mode: 0o600 })
+    await fs.rename(tmpFile, tokenFile)
+  }
+
+  const forgetSession = async (): Promise<void> => {
+    sessionLoaded = true
+    memorySession = null
+    await fs.rm(tokenFile, { force: true })
+  }
+
+  const readSession = async (): Promise<StoredCloudSession | null> => {
+    if (sessionLoaded) return memorySession
+    sessionLoaded = true
+    if (!canEncrypt()) return memorySession
+    let cipher: Buffer
+    try {
+      cipher = await fs.readFile(tokenFile)
+    } catch {
+      return memorySession
+    }
+    try {
       const json = safeStorage.decryptString(cipher)
       const parsed = JSON.parse(json) as Partial<StoredCloudSession>
       if (typeof parsed.token === 'string' && parsed.token.length > 0) {
@@ -463,10 +528,53 @@ export function registerShellAndCloudAuthIpc(options: {
         }
         return memorySession
       }
+      await forgetSession()
     } catch {
-      // Missing, unreadable, or invalidated key: treat as signed out.
+      await forgetSession()
     }
     return null
+  }
+
+  const resolveAllowedRoute = (
+    rawUrl: string,
+    method: string,
+  ): { kind: 'api' | 'device-code' | 'device-token' | 'sign-out'; url: URL } => {
+    if (!ALLOWED_CLOUD_METHODS.has(method)) {
+      throw new Error(`Refusing disallowed cloud method: ${method}`)
+    }
+    if (
+      typeof rawUrl !== 'string' ||
+      !rawUrl.startsWith('/') ||
+      rawUrl.startsWith('//') ||
+      /[\u0000-\u001f\u007f]/.test(rawUrl)
+    ) {
+      throw new Error('Refusing non-relative cloud request path')
+    }
+    let resolvedUrl: URL
+    try {
+      resolvedUrl = new URL(rawUrl, cloudOrigin)
+    } catch {
+      throw new Error('Refusing invalid cloud request path')
+    }
+    if (resolvedUrl.origin !== cloudOrigin) {
+      throw new Error(`Refusing cross-origin cloud request to ${resolvedUrl.origin}`)
+    }
+    if (resolvedUrl.protocol !== 'https:' && !isLocalhostOrigin(resolvedUrl)) {
+      throw new Error(`Refusing unencrypted cloud request to ${resolvedUrl.origin}`)
+    }
+    if (method === 'POST' && resolvedUrl.pathname === DEVICE_CODE_PATH && resolvedUrl.search === '') {
+      return { kind: 'device-code', url: resolvedUrl }
+    }
+    if (method === 'POST' && resolvedUrl.pathname === DEVICE_TOKEN_PATH && resolvedUrl.search === '') {
+      return { kind: 'device-token', url: resolvedUrl }
+    }
+    if (method === 'POST' && resolvedUrl.pathname === SIGN_OUT_PATH && resolvedUrl.search === '') {
+      return { kind: 'sign-out', url: resolvedUrl }
+    }
+    if (resolvedUrl.pathname.startsWith('/v1/')) {
+      return { kind: 'api', url: resolvedUrl }
+    }
+    throw new Error(`Refusing disallowed cloud route: ${resolvedUrl.pathname}`)
   }
 
   ipcMain.handle(SHELL_OPEN_EXTERNAL_CHANNEL, async (_e, rawUrl: string): Promise<void> => {
@@ -478,58 +586,108 @@ export function registerShellAndCloudAuthIpc(options: {
   })
 
   ipcMain.handle(CLOUD_AUTH_STATUS_CHANNEL, async (): Promise<CloudAuthStatus> => {
-    const sess = await readSession()
-    return sess ? { signedIn: true, ...(sess.email ? { email: sess.email } : {}) } : { signedIn: false }
+    if (memorySession !== null) {
+      return {
+        signedIn: true,
+        ...(memorySession.email ? { email: memorySession.email } : {}),
+      }
+    }
+    const onDisk = !sessionLoaded && (await hasTokenFile())
+    return { signedIn: onDisk }
   })
 
   ipcMain.handle(
     CLOUD_AUTH_SET_TOKEN_CHANNEL,
     async (_e, token: string, email?: string): Promise<void> => {
       const trimmed = String(token ?? '').trim()
-      if (!trimmed) {
-        throw new Error('Cannot store empty cloud session token')
+      if (!trimmed || trimmed === CLOUD_TOKEN_PLACEHOLDER) {
+        throw new Error('Cannot store empty or placeholder cloud session token')
       }
-      memorySession = { token: trimmed, ...(email ? { email } : {}) }
-      if (safeStorage.isEncryptionAvailable()) {
-        await fs.mkdir(path.dirname(tokenFile), { recursive: true })
-        const encrypted = safeStorage.encryptString(JSON.stringify(memorySession))
-        await fs.writeFile(tokenFile, encrypted)
-      }
+      await storeSession({ token: trimmed, ...(email ? { email } : {}) })
     },
   )
 
   ipcMain.handle(CLOUD_AUTH_SIGN_OUT_CHANNEL, async (): Promise<void> => {
-    memorySession = null
-    await fs.rm(tokenFile, { force: true })
+    if (memorySession === null && !(await hasTokenFile())) {
+      await forgetSession()
+      return
+    }
+    const sess = await readSession()
+    await forgetSession()
+    if (!sess) return
+    try {
+      await doFetch(`${cloudOrigin}${SIGN_OUT_PATH}`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${sess.token}`,
+          'content-type': 'application/json',
+        },
+        body: '{}',
+        redirect: 'error',
+        signal: AbortSignal.timeout(CLOUD_SIGN_OUT_TIMEOUT_MS),
+      })
+    } catch {
+      // Best-effort remote revocation; local session is already removed.
+    }
   })
 
   ipcMain.handle(
     CLOUD_AUTH_REQUEST_CHANNEL,
     async (_e, rawUrl: string, init?: CloudAuthRequestOptions): Promise<CloudAuthResponse> => {
-      if (!cloudOrigin) {
-        throw new Error('Cloud endpoint is not configured (set EDITOR_CLOUD_ORIGIN)')
-      }
-      const resolvedUrl = new URL(rawUrl, cloudOrigin)
-      const sess = await readSession()
-      const isPublicAuthFlow = resolvedUrl.pathname.startsWith('/api/auth/device/')
-      if (!sess && !isPublicAuthFlow) {
-        throw new Error('Not signed in to cloud service')
-      }
-      const headers = new Headers(init?.headers)
-      if (resolvedUrl.origin === cloudOrigin) {
-        if (sess) {
-          headers.set('Authorization', `Bearer ${sess.token}`)
-        } else {
-          headers.delete('Authorization')
+      const method = (init?.method ?? 'GET').toUpperCase()
+      const { kind, url: resolvedUrl } = resolveAllowedRoute(rawUrl, method)
+      if (init?.body !== undefined) {
+        if (typeof init.body !== 'string' || Buffer.byteLength(init.body) > MAX_CLOUD_BODY_BYTES) {
+          throw new Error('Refusing oversized or non-text cloud request body')
         }
-      } else if (resolvedUrl.protocol !== 'https:') {
-        throw new Error(`Refusing unencrypted cloud request to ${resolvedUrl.origin}`)
       }
-      const res = await fetch(resolvedUrl.toString(), {
-        method: init?.method ?? 'GET',
+
+      const headers = new Headers()
+      if (init?.headers) {
+        for (const [key, value] of Object.entries(init.headers)) {
+          const lower = key.toLowerCase()
+          if (ALLOWED_CLOUD_FORWARDED_HEADERS.has(lower) && typeof value === 'string') {
+            headers.set(lower, value)
+          }
+        }
+      }
+
+      if (kind === 'api' || kind === 'sign-out') {
+        const sess = await readSession()
+        if (!sess) {
+          return {
+            status: 401,
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ error: 'unauthorized', message: 'Not signed in' }),
+          }
+        }
+        headers.set('authorization', `Bearer ${sess.token}`)
+      }
+
+      const res = await doFetch(resolvedUrl.toString(), {
+        method,
         headers,
+        redirect: 'error',
         ...(init?.body !== undefined ? { body: init.body } : {}),
       })
+      let bodyText = await res.text()
+      if ((kind === 'api' || kind === 'sign-out') && res.status === 401) {
+        await forgetSession()
+      } else if (kind === 'device-token' && res.ok) {
+        try {
+          const parsed = JSON.parse(bodyText) as { access_token?: unknown; email?: unknown }
+          if (typeof parsed.access_token === 'string' && parsed.access_token.length > 0) {
+            await storeSession({
+              token: parsed.access_token,
+              ...(typeof parsed.email === 'string' && parsed.email ? { email: parsed.email } : {}),
+            })
+            bodyText = JSON.stringify({ ...parsed, access_token: CLOUD_TOKEN_PLACEHOLDER })
+          }
+        } catch {
+          // Non-JSON response: return as-is.
+        }
+      }
+
       const outHeaders: Record<string, string> = {}
       res.headers.forEach((v, k) => {
         outHeaders[k.toLowerCase()] = v
@@ -537,7 +695,7 @@ export function registerShellAndCloudAuthIpc(options: {
       return {
         status: res.status,
         headers: outHeaders,
-        body: await res.text(),
+        body: bodyText,
       }
     },
   )

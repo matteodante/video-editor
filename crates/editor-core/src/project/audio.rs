@@ -242,17 +242,19 @@ fn collect_timeline_audio(
                     embedded_audio,
                     ..
                 } => {
-                    let speaks = !embedded_audio.muted
-                        && embedded_audio.volume > -59.9
-                        && (embedded_audio.has_src || ctx.media.contains_key(media_id));
-                    if !speaks {
-                        continue;
-                    }
                     let lane = timeline
                         .keyframes
                         .get(&layer.id)
                         .map(|k| k.lane(crate::keyframes::Property::Volume).to_vec())
                         .unwrap_or_default();
+                    let audible_level =
+                        embedded_audio.volume + track.volume > -59.9 || !lane.is_empty();
+                    let speaks = !embedded_audio.muted
+                        && audible_level
+                        && (embedded_audio.has_src || ctx.media.contains_key(media_id));
+                    if !speaks {
+                        continue;
+                    }
                     let mapped_from = if depth == 0 {
                         layer.from
                     } else {

@@ -112,7 +112,7 @@
       "selectedCount_other": "{{count}} selecionados",
       "deleteN_one": "Excluir {{count}}",
       "deleteN_other": "Excluir {{count}}",
-      "welcomeTitle": "Bem-vindo ao DroneClean Studio",
+      "welcomeTitle": "Bem-vindo ao Video Editor",
       "welcomeDescription": "Comece criando seu primeiro projeto de vídeo. Escolha sua resolução, taxa de quadros e comece a editar!",
       "noResultsTitle": "Nenhum projeto encontrado",
       "noResultsDescription": "Não encontramos nenhum projeto que corresponda aos seus critérios de pesquisa. Tente ajustar seus filtros ou termos de pesquisa.",
@@ -179,9 +179,9 @@
     },
     "workspaceGate": {
       "unsupportedBrowser": "Navegador não compatível",
-      "unsupportedBrowserDescription": "O DroneClean Studio requer um navegador baseado em Chromium (Chrome, Edge, Brave, Arc) para seu armazenamento em pasta de área de trabalho. Firefox e Safari ainda não oferecem suporte à File System Access API.",
+      "unsupportedBrowserDescription": "O Video Editor requer um navegador baseado em Chromium (Chrome, Edge, Brave, Arc) para seu armazenamento em pasta de área de trabalho. Firefox e Safari ainda não oferecem suporte à File System Access API.",
       "pickTitle": "Escolha sua pasta de área de trabalho",
-      "pickDescription": "O DroneClean Studio armazena todos os seus projetos, mídias e caches como arquivos simples em uma pasta que você controla. Escolha qualquer pasta no disco — seus projetos viverão lá.",
+      "pickDescription": "O Video Editor armazena todos os seus projetos, mídias e caches como arquivos simples em uma pasta que você controla. Escolha qualquer pasta no disco — seus projetos viverão lá.",
       "chooseFolder": "Escolher pasta",
       "workspaceGuide": "Guia do espaço de trabalho",
       "pickTip": "Dica: escolha uma pasta no Dropbox, iCloud ou Google Drive para sincronizar projetos entre dispositivos. Você pode movê-la depois.",
@@ -190,16 +190,16 @@
       "chooseDifferentFolder": "Escolher outra pasta",
       "reconnect": "Reconectar",
       "folderPermissionDenied": "A permissão não foi concedida. Escolha uma pasta e permita acesso de leitura/gravação para continuar.",
-      "folderPickFailed": "O DroneClean Studio não conseguiu abrir essa pasta. Tente uma pasta normal que você possa editar e conceda acesso de leitura/gravação.",
+      "folderPickFailed": "O Video Editor não conseguiu abrir essa pasta. Tente uma pasta normal que você possa editar e conceda acesso de leitura/gravação.",
       "reconnectPermissionDenied": "Permissão negada. Reconecte o espaço de trabalho ou escolha outra pasta.",
       "temporaryFolder": "Esta pasta é uma pasta temporária do sistema: o sistema pode apagá-la, e seus projetos junto. Escolha outra pasta.",
       "unreachableFolder": "Não foi possível abrir a pasta de trabalho “{{name}}”: ela foi movida, renomeada ou excluída, ou não pode ser gravada. Escolha uma pasta."
     },
     "workspaceOwner": {
-      "title": "Esta pasta está aberta em outra janela do DroneClean Studio",
+      "title": "Esta pasta está aberta em outra janela do Video Editor",
       "heldSince": "{{holder}} está com esta pasta aberta desde {{time}}.",
-      "holderDesktop": "O aplicativo DroneClean Studio neste Mac",
-      "holderWeb": "Uma janela do navegador do DroneClean Studio",
+      "holderDesktop": "O aplicativo Video Editor neste Mac",
+      "holderWeb": "Uma janela do navegador do Video Editor",
       "stale": "Ele parou de enviar sinal há mais de um minuto, então não está mais em execução. Você pode assumir.",
       "takeOver": "Assumir",
       "readOnly": "Este espaço de trabalho está aberto em outra janela; as alterações feitas aqui não são salvas",
@@ -488,7 +488,7 @@
     },
     "routeError": {
       "title": "Algo deu errado",
-      "description": "O DroneClean Studio não conseguiu terminar de carregar esta página.",
+      "description": "O Video Editor não conseguiu terminar de carregar esta página.",
       "projectNotFoundTitle": "Não encontramos este projeto",
       "projectNotFoundDescription": "Ele pode ter sido movido, excluído ou aberto por um link antigo. Seus outros projetos continuam disponíveis no espaço de trabalho.",
       "backToProjects": "Voltar aos projetos",
@@ -496,9 +496,9 @@
       "copyDetails": "Copiar detalhes do erro",
       "detailsCopied": "Detalhes do erro copiados",
       "copyFailed": "Não foi possível copiar os detalhes",
-      "causePermission": "O DroneClean Studio não tem mais permissão para usar sua pasta de trabalho. Reconecte-a ou escolha outra pasta.",
+      "causePermission": "O Video Editor não tem mais permissão para usar sua pasta de trabalho. Reconecte-a ou escolha outra pasta.",
       "causeMissing": "Sua pasta de trabalho não foi encontrada. Ela pode ter sido movida, renomeada ou excluída.",
-      "causeUnsupported": "Sua pasta de trabalho está em uma unidade que não oferece suporte a tudo o que o DroneClean Studio precisa. Pastas sincronizadas na nuvem e pastas de rede costumam se comportar assim. Escolher uma pasta em um disco local geralmente resolve."
+      "causeUnsupported": "Sua pasta de trabalho está em uma unidade que não oferece suporte a tudo o que o Video Editor precisa. Pastas sincronizadas na nuvem e pastas de rede costumam se comportar assim. Escolher uma pasta em um disco local geralmente resolve."
     }
   }
 }

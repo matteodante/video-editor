@@ -287,7 +287,7 @@
     "projectUpgradeDialog": {
       "title": "Actualizar el proyecto antes de abrirlo",
       "versionMismatch": "<strong>{{projectName}}</strong> se guardó con el esquema de proyecto v{{storedSchemaVersion}}, pero esta versión espera v{{currentSchemaVersion}}.",
-      "explanation": "DroneClean Studio puede actualizarlo antes de cargar el editor. Primero se creará una copia de seguridad previa a la actualización para que puedas restaurar los datos antiguos si algo no va bien.",
+      "explanation": "Video Editor puede actualizarlo antes de cargar el editor. Primero se creará una copia de seguridad previa a la actualización para que puedas restaurar los datos antiguos si algo no va bien.",
       "backupCopy": "Copia de seguridad: <strong>{{backupName}}</strong>",
       "creatingBackup": "Creando copia de seguridad...",
       "confirm": "Crear copia y actualizar"
@@ -643,7 +643,7 @@
       "clip": "Clip",
       "size": "Tamaño",
       "frameRate": "Velocidad de fotogramas",
-      "fpsRoundedHint": "DroneClean Studio ajusta el vídeo importado a la velocidad de fotogramas de proyecto compatible más cercana. Este clip usaría {{fps}} fps.",
+      "fpsRoundedHint": "Video Editor ajusta el vídeo importado a la velocidad de fotogramas de proyecto compatible más cercana. Este clip usaría {{fps}} fps.",
       "keepCurrent": "Mantener actual",
       "fpsOnly": "Solo FPS",
       "sizeOnly": "Solo tamaño",
@@ -652,14 +652,14 @@
       "matchSize": "Ajustar tamaño"
     },
     "editor": {
-      "appLabel": "Editor de vídeo DroneClean Studio",
+      "appLabel": "Editor de vídeo Video Editor",
       "upgrading": "Actualizando proyecto…",
       "backupCreated": "Copia de seguridad creada antes de actualizar",
       "backupFailed": "Error al crear la copia de seguridad antes de actualizar",
       "tryAgain": "Inténtalo de nuevo.",
       "projectSaved": "Proyecto guardado",
       "projectSaveFailed": "Error al guardar el proyecto",
-      "projectBundle": "Paquete de proyecto DroneClean Studio",
+      "projectBundle": "Paquete de proyecto Video Editor",
       "readOnlyUpgrade": "Este proyecto necesita una actualización antes de poder abrirse, y esta ventana es de solo lectura (read-only), así que la actualización no se puede guardar. Toma el control del espacio de trabajo o abre el proyecto en la ventana que lo tiene."
     },
     "audioMeters": {
@@ -989,7 +989,7 @@
         "savedToLibrary": "Se guardó \"{{fileName}}\" en la biblioteca multimedia.",
         "savedAndAdded": "Se guardó \"{{fileName}}\" y se añadió a la línea de tiempo."
       },
-      "defaultTtsPrompt": "Welcome to DroneClean Studio. This voice was generated locally in the browser.",
+      "defaultTtsPrompt": "Welcome to Video Editor. This voice was generated locally in the browser.",
       "musicPresets": {
         "lofiChillLabel": "Lo-fi Chill",
         "lofiChillPrompt": "Warm lo-fi beat with dusty drums, mellow bass, and a dreamy synth lead",

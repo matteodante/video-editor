@@ -204,7 +204,7 @@
       "socketDescription": "스위치가 켜져 있는 동안 앱이 여기에서 수신합니다. 사용자 본인만 읽을 수 있습니다.",
       "copy": "복사",
       "copied": "복사됨",
-      "conflict": "다른 DroneClean Studio 창이 이미 에이전트 액세스를 제공하고 있습니다.",
+      "conflict": "다른 Video Editor 창이 이미 에이전트 액세스를 제공하고 있습니다.",
       "error": "에이전트 액세스를 시작할 수 없습니다.",
       "stateFailed": "에이전트 액세스 상태를 읽을 수 없습니다.",
       "snippetsTitle": "클라이언트 연결",
@@ -224,14 +224,14 @@
     },
     "privacy": {
       "title": "개인정보",
-      "intro": "여기서 켜지 않는 한 DroneClean Studio는 사용자나 작업에 대해 아무것도 보내지 않습니다.",
+      "intro": "여기서 켜지 않는 한 Video Editor는 사용자나 작업에 대해 아무것도 보내지 않습니다.",
       "crashReports": "오류 보고서 보내기",
       "crashReportsDescription": "편집기에서 오류가 나면 오류와 코드상의 발생 위치를 버전, 운영체제와 함께 Sentry(EU)로 보내 고칠 수 있게 합니다.",
       "usageStats": "익명 사용 통계 보내기",
       "usageStatsDescription": "몇 가지 순간(앱 열기, 프로젝트 만들기, 내보내기 완료, AI 에이전트 연결, 그림자 제거)을 이 설치의 무작위 ID로 PostHog(EU)에 셉니다. 끄면 ID를 잊습니다.",
       "updateCheck": "새 버전 확인",
       "updateCheckDescription": "앱을 시작할 때(하루 최대 한 번) GitHub에 최신 버전 번호를 물어보고, 더 새로운 버전이 있으면 알려 줍니다. GitHub에는 IP 주소가 보이며, 사용자나 작업에 관한 다른 정보는 보내지 않습니다. 끄면 요청을 전혀 보내지 않습니다.",
-      "updateNoticeTitle": "DroneClean Studio {{version}} 버전을 사용할 수 있습니다",
+      "updateNoticeTitle": "Video Editor {{version}} 버전을 사용할 수 있습니다",
       "updateNoticeDownload": "다운로드",
       "updateNoticeLater": "나중에",
       "never": "보내지 않는 것: 영상, 프레임, 파일·폴더 이름, 프로젝트 이름, 계정. IP 주소는 저장되지 않습니다."
@@ -239,7 +239,7 @@
   },
   "telemetry": {
     "notice": {
-      "title": "DroneClean Studio 개선에 참여해 주세요",
+      "title": "Video Editor 개선에 참여해 주세요",
       "both": "오류 보고서와 익명 사용 통계를 보낼까요? 오류 보고서는 무엇이 잘못됐는지, 통계는 어떤 기능이 쓰였는지를 셉니다. 허용하지 않으면 아무것도 보내지 않습니다.",
       "crashOnly": "문제가 생기면 오류 보고서를 보낼까요? 무엇이 실패했고 편집기 코드의 어디에서 일어났는지 알려 줍니다. 허용하지 않으면 아무것도 보내지 않습니다.",
       "usageOnly": "익명 사용 통계를 보낼까요? 어떤 기능이 쓰였는지를 셉니다. 허용하지 않으면 아무것도 보내지 않습니다.",
@@ -250,14 +250,14 @@
   },
   "docs": {
     "title": "문서",
-    "openStudio": "DroneClean Studio 열기",
+    "openStudio": "Video Editor 열기",
     "home": "홈",
     "searchPlaceholder": "문서 검색",
     "searchLabel": "문서 검색",
     "overview": "문서 개요",
     "noMatches": "“{{query}}”와 일치하는 페이지가 없습니다.",
-    "documentation": "DroneClean Studio 문서",
-    "userGuide": "DroneClean Studio 사용 설명서",
+    "documentation": "Video Editor 문서",
+    "userGuide": "Video Editor 사용 설명서",
     "homeIntro": "설정, 작업 공간, 미디어 가져오기, 타임라인 편집, 내보내기부터 시작하세요. 특정 컨트롤이나 단축키, 문제 해결 방법이 필요할 때는 참조 페이지를 이용하세요.",
     "startEditing": "편집 시작",
     "fixProblem": "문제 해결",
@@ -276,7 +276,7 @@
     },
     "related": "관련 문서",
     "notFoundTitle": "문서 페이지를 찾을 수 없습니다",
-    "notFoundText": "이 주소는 게시된 DroneClean Studio 가이드와 일치하지 않습니다.",
+    "notFoundText": "이 주소는 게시된 Video Editor 가이드와 일치하지 않습니다.",
     "backToDocs": "문서로 돌아가기"
   }
 }

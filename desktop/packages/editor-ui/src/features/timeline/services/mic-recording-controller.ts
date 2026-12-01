@@ -32,6 +32,7 @@ import { blobUrlManager } from '@/_legacy/infrastructure/browser/blob-url-manage
 import { usePlaybackStore } from '@/shared/state/playback'
 import { useSelectionStore } from '@/shared/state/selection'
 import { useMicRecordingStore, isMicRecordingActive } from '@/shared/state/mic-recording-store'
+import { getBrandExtension } from '@/extensions'
 import { createLogger } from '@/shared/logging/logger'
 import { i18n } from '@/i18n'
 import { askDesktopMicrophone, isMicrophoneBlockedBySystem } from '@/studio/desktop/microphone'
@@ -120,7 +121,7 @@ export async function startMicRecording(): Promise<void> {
     store.setError(
       i18n.t('recording.errors.systemBlocked', {
         defaultValue:
-          'DroneClean Studio cannot use the microphone. Allow it in System Settings › Privacy & Security › Microphone, then try again.',
+          `${getBrandExtension().appName} cannot use the microphone. Allow it in System Settings › Privacy & Security › Microphone, then try again.`,
       }),
     )
     return

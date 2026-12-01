@@ -112,7 +112,7 @@
       "selectedCount_other": "已选 {{count}} 个",
       "deleteN_one": "删除 {{count}} 个",
       "deleteN_other": "删除 {{count}} 个",
-      "welcomeTitle": "欢迎使用 DroneClean Studio",
+      "welcomeTitle": "欢迎使用 Video Editor",
       "welcomeDescription": "创建你的第一个视频项目开始吧。选择分辨率和帧率，然后开始编辑！",
       "noResultsTitle": "未找到项目",
       "noResultsDescription": "我们找不到符合你搜索条件的项目。请尝试调整筛选条件或搜索词。",
@@ -179,9 +179,9 @@
     },
     "workspaceGate": {
       "unsupportedBrowser": "不支持的浏览器",
-      "unsupportedBrowserDescription": "DroneClean Studio 的工作区文件夹存储需要基于 Chromium 的浏览器（Chrome、Edge、Brave、Arc）。Firefox 和 Safari 尚不支持 File System Access API。",
+      "unsupportedBrowserDescription": "Video Editor 的工作区文件夹存储需要基于 Chromium 的浏览器（Chrome、Edge、Brave、Arc）。Firefox 和 Safari 尚不支持 File System Access API。",
       "pickTitle": "选择你的工作区文件夹",
-      "pickDescription": "DroneClean Studio 将你的所有项目、媒体和缓存作为普通文件存储在你控制的文件夹中。选择磁盘上的任意文件夹——你的项目将存放在那里。",
+      "pickDescription": "Video Editor 将你的所有项目、媒体和缓存作为普通文件存储在你控制的文件夹中。选择磁盘上的任意文件夹——你的项目将存放在那里。",
       "chooseFolder": "选择文件夹",
       "workspaceGuide": "工作区指南",
       "pickTip": "提示：选择 Dropbox、iCloud 或 Google Drive 中的文件夹，可在多个设备间同步项目。你可以稍后移动它。",
@@ -190,16 +190,16 @@
       "chooseDifferentFolder": "选择其他文件夹",
       "reconnect": "重新连接",
       "folderPermissionDenied": "未授予权限。请选择一个文件夹并允许读写访问后继续。",
-      "folderPickFailed": "DroneClean Studio 无法打开该文件夹。请尝试选择一个可编辑的普通文件夹，并授予读写访问权限。",
+      "folderPickFailed": "Video Editor 无法打开该文件夹。请尝试选择一个可编辑的普通文件夹，并授予读写访问权限。",
       "reconnectPermissionDenied": "权限被拒绝。请重新连接工作区或选择其他文件夹。",
       "temporaryFolder": "此文件夹是系统临时文件夹：系统可能会将其删除，您的项目也会随之丢失。请选择其他文件夹。",
       "unreachableFolder": "无法打开工作区文件夹“{{name}}”：它已被移动、重命名或删除，或无法写入。请选择一个文件夹。"
     },
     "workspaceOwner": {
-      "title": "此文件夹已在另一个 DroneClean Studio 窗口中打开",
+      "title": "此文件夹已在另一个 Video Editor 窗口中打开",
       "heldSince": "{{holder}}从 {{time}} 起一直打开着此文件夹。",
-      "holderDesktop": "这台 Mac 上的 DroneClean Studio 应用",
-      "holderWeb": "一个 DroneClean Studio 浏览器窗口",
+      "holderDesktop": "这台 Mac 上的 Video Editor 应用",
+      "holderWeb": "一个 Video Editor 浏览器窗口",
       "stale": "它已超过一分钟没有发出信号，因此不再运行。你可以接管。",
       "takeOver": "接管",
       "readOnly": "此工作区已在另一个窗口中打开；在此处所做的更改不会被保存",
@@ -488,7 +488,7 @@
     },
     "routeError": {
       "title": "出了点问题",
-      "description": "DroneClean Studio 无法完成此页面的加载。",
+      "description": "Video Editor 无法完成此页面的加载。",
       "projectNotFoundTitle": "找不到此项目",
       "projectNotFoundDescription": "该项目可能已被移动或删除，或者你打开的是旧链接。工作区中的其他项目仍然可用。",
       "backToProjects": "返回项目列表",
@@ -496,9 +496,9 @@
       "copyDetails": "复制错误详情",
       "detailsCopied": "已复制错误详情",
       "copyFailed": "无法复制详情",
-      "causePermission": "DroneClean Studio 已失去使用工作区文件夹的权限。请重新连接，或选择其他文件夹。",
+      "causePermission": "Video Editor 已失去使用工作区文件夹的权限。请重新连接，或选择其他文件夹。",
       "causeMissing": "找不到你的工作区文件夹。它可能已被移动、重命名或删除。",
-      "causeUnsupported": "你的工作区文件夹位于不支持 DroneClean Studio 所需全部功能的驱动器上。云同步文件夹和网络文件夹经常如此。选择本地磁盘上的文件夹通常可以解决。"
+      "causeUnsupported": "你的工作区文件夹位于不支持 Video Editor 所需全部功能的驱动器上。云同步文件夹和网络文件夹经常如此。选择本地磁盘上的文件夹通常可以解决。"
     }
   }
 }

@@ -1,16 +1,16 @@
 {
   "changelog": {
-    "homeAria": "DroneClean Studio ana sayfası",
+    "homeAria": "Video Editor ana sayfası",
     "backToHome": "Ana sayfaya dön",
     "releaseNotes": "Sürüm notları",
-    "title": "DroneClean Studio'daki yenilikler",
+    "title": "Video Editor'daki yenilikler",
     "description": "Yeni düzenleme araçları, iş akışı iyileştirmeleri ve düzeltmelerden oluşan haftalık bir derleme. En yeni sürüm açık; değişikliklerin tam listesini görmek için önceki haftalardan birini genişletin.",
     "latest": "En yeni",
     "changeCount_one": "{{count}} değişiklik",
     "changeCount_other": "{{count}} değişiklik",
     "initialRelease": "İlk sürüm",
     "ctaTitle": "Bir şeyler üretmeye hazır mısınız?",
-    "ctaDescription": "DroneClean Studio'yu açın ve en yeni araçları kullanmaya başlayın.",
-    "openEditor": "DroneClean Studio'yu aç"
+    "ctaDescription": "Video Editor'yu açın ve en yeni araçları kullanmaya başlayın.",
+    "openEditor": "Video Editor'yu aç"
   }
 }

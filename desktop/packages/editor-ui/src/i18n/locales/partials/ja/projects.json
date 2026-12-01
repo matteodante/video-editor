@@ -112,7 +112,7 @@
       "selectedCount_other": "{{count}}件選択中",
       "deleteN_one": "{{count}}件削除",
       "deleteN_other": "{{count}}件削除",
-      "welcomeTitle": "DroneClean Studioへようこそ",
+      "welcomeTitle": "Video Editorへようこそ",
       "welcomeDescription": "最初の動画プロジェクトを作成して始めましょう。解像度とフレームレートを選んで、編集を開始してください！",
       "noResultsTitle": "プロジェクトが見つかりません",
       "noResultsDescription": "検索条件に一致するプロジェクトが見つかりませんでした。フィルターや検索語句を調整してみてください。",
@@ -179,9 +179,9 @@
     },
     "workspaceGate": {
       "unsupportedBrowser": "サポートされていないブラウザ",
-      "unsupportedBrowserDescription": "DroneClean Studioのワークスペースフォルダストレージには、Chromiumベースのブラウザ（Chrome、Edge、Brave、Arc）が必要です。FirefoxとSafariはまだFile System Access APIをサポートしていません。",
+      "unsupportedBrowserDescription": "Video Editorのワークスペースフォルダストレージには、Chromiumベースのブラウザ（Chrome、Edge、Brave、Arc）が必要です。FirefoxとSafariはまだFile System Access APIをサポートしていません。",
       "pickTitle": "ワークスペースフォルダを選択",
-      "pickDescription": "DroneClean Studioは、すべてのプロジェクト、メディア、キャッシュを、あなたが管理するフォルダ内のプレーンファイルとして保存します。ディスク上の任意のフォルダを選んでください。プロジェクトはそこに保存されます。",
+      "pickDescription": "Video Editorは、すべてのプロジェクト、メディア、キャッシュを、あなたが管理するフォルダ内のプレーンファイルとして保存します。ディスク上の任意のフォルダを選んでください。プロジェクトはそこに保存されます。",
       "chooseFolder": "フォルダを選択",
       "workspaceGuide": "ワークスペースガイド",
       "pickTip": "ヒント: Dropbox、iCloud、Google Drive 内のフォルダを選ぶと、デバイス間でプロジェクトを同期できます。後で移動することもできます。",
@@ -190,16 +190,16 @@
       "chooseDifferentFolder": "別のフォルダを選択",
       "reconnect": "再接続",
       "folderPermissionDenied": "権限が付与されませんでした。続行するにはフォルダーを選択し、読み書きアクセスを許可してください。",
-      "folderPickFailed": "DroneClean Studio はそのフォルダーを開けませんでした。編集できる通常のフォルダーを選び、読み書きアクセスを許可してください。",
+      "folderPickFailed": "Video Editor はそのフォルダーを開けませんでした。編集できる通常のフォルダーを選び、読み書きアクセスを許可してください。",
       "reconnectPermissionDenied": "権限が拒否されました。ワークスペースを再接続するか、別のフォルダーを選択してください。",
       "temporaryFolder": "このフォルダーはシステムの一時フォルダーです。システムに削除されることがあり、プロジェクトも一緒に失われます。別のフォルダーを選んでください。",
       "unreachableFolder": "ワークスペースフォルダ「{{name}}」を開けませんでした。移動、名前の変更、削除されたか、書き込みできません。フォルダを選んでください。"
     },
     "workspaceOwner": {
-      "title": "このフォルダーは別の DroneClean Studio ウィンドウで開かれています",
+      "title": "このフォルダーは別の Video Editor ウィンドウで開かれています",
       "heldSince": "{{holder}}が{{time}}からこのフォルダーを開いています。",
-      "holderDesktop": "この Mac 上の DroneClean Studio アプリ",
-      "holderWeb": "DroneClean Studio のブラウザーウィンドウ",
+      "holderDesktop": "この Mac 上の Video Editor アプリ",
+      "holderWeb": "Video Editor のブラウザーウィンドウ",
       "stale": "1 分以上応答がないため、実行されていません。引き継げます。",
       "takeOver": "引き継ぐ",
       "readOnly": "このワークスペースは別のウィンドウで開かれています。ここでの変更は保存されません",
@@ -488,7 +488,7 @@
     },
     "routeError": {
       "title": "問題が発生しました",
-      "description": "DroneClean Studio はこのページの読み込みを完了できませんでした。",
+      "description": "Video Editor はこのページの読み込みを完了できませんでした。",
       "projectNotFoundTitle": "このプロジェクトが見つかりません",
       "projectNotFoundDescription": "移動または削除されたか、古いリンクから開かれた可能性があります。他のプロジェクトは引き続きワークスペースで利用できます。",
       "backToProjects": "プロジェクト一覧に戻る",
@@ -496,9 +496,9 @@
       "copyDetails": "エラーの詳細をコピー",
       "detailsCopied": "エラーの詳細をコピーしました",
       "copyFailed": "詳細をコピーできませんでした",
-      "causePermission": "DroneClean Studio はワークスペースフォルダーを使用する権限を失いました。再接続するか、別のフォルダーを選択してください。",
+      "causePermission": "Video Editor はワークスペースフォルダーを使用する権限を失いました。再接続するか、別のフォルダーを選択してください。",
       "causeMissing": "ワークスペースフォルダーが見つかりません。移動、名前の変更、または削除された可能性があります。",
-      "causeUnsupported": "ワークスペースフォルダーは、DroneClean Studio に必要な機能をすべてサポートしていないドライブ上にあります。クラウド同期フォルダーやネットワークフォルダーではよくあることです。ローカルディスク上のフォルダーを選ぶと、たいていは解決します。"
+      "causeUnsupported": "ワークスペースフォルダーは、Video Editor に必要な機能をすべてサポートしていないドライブ上にあります。クラウド同期フォルダーやネットワークフォルダーではよくあることです。ローカルディスク上のフォルダーを選ぶと、たいていは解決します。"
     }
   }
 }

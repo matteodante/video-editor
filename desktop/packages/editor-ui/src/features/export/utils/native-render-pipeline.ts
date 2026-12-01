@@ -5,7 +5,7 @@
 
 import type { CompositionInputProps, ExportSettings, ExtendedExportSettings } from '@/types/export'
 import type { NativeMasterFormat } from '@/studio/export/presets'
-import { buildProjectMediaMap } from '@/shared/projects/media-map'
+import { buildProjectMediaMap, collectShadowPiecePaths } from '@/shared/projects/media-map'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { getWorkspaceRoot } from '@/_legacy/infrastructure/storage/workspace-fs/root'
 import {
@@ -158,7 +158,18 @@ export function buildNativeProjectPayload(range?: {
   const playback = usePlaybackStore.getState()
   const mediaState = useMediaLibraryStore.getState()
   const projectMedia = (currentProject as { media?: Record<string, string> }).media
-  const mediaFiles = buildProjectMediaMap(mediaState.mediaItems, getWorkspaceRoot(), projectMedia)
+  const allItems: unknown[] = [
+    ...(Array.isArray(timeline.items) ? timeline.items : []),
+    ...(Array.isArray(timeline.compositions)
+      ? (timeline.compositions as Array<{ items?: unknown[] }>).flatMap((c) => c.items ?? [])
+      : []),
+  ]
+  const mediaFiles = buildProjectMediaMap(
+    mediaState.mediaItems,
+    getWorkspaceRoot(),
+    projectMedia,
+    allItems,
+  )
   const { rootFolderHandle: _handle, ...file } = currentProject as typeof currentProject & {
     rootFolderHandle?: unknown
   }
@@ -217,6 +228,53 @@ function mapNativeCodecs(
   return { codec: 'hevc_main10', audioCodec: 'aac', mimeType: 'video/mp4' }
 }
 
+async function assertShadowPiecesPresent(
+  projectJson: string,
+  mediaFiles: Record<string, string>,
+): Promise<void> {
+  const statPaths = typeof window !== 'undefined' ? window.editorHost?.files?.statPaths : undefined
+  if (!statPaths) return
+  let parsed: { timeline?: { items?: unknown[]; compositions?: Array<{ items?: unknown[] }> } }
+  try {
+    parsed = JSON.parse(projectJson) as typeof parsed
+  } catch {
+    return
+  }
+  const items: unknown[] = [
+    ...(Array.isArray(parsed.timeline?.items) ? parsed.timeline.items : []),
+    ...(Array.isArray(parsed.timeline?.compositions)
+      ? parsed.timeline.compositions.flatMap((c) => (Array.isArray(c.items) ? c.items : []))
+      : []),
+  ]
+  const pieces = collectShadowPiecePaths(items)
+  if (pieces.length === 0) return
+
+  const cleanRoot = getWorkspaceRoot()?.replace(/[/\\]+$/, '') ?? null
+  const candidatePaths: string[] = []
+  for (const piece of pieces) {
+    const rawPath = typeof piece.path === 'string' ? piece.path.replace(/^[/\\]+/, '') : ''
+    const jobId = typeof piece.jobId === 'string' ? piece.jobId : ''
+    const mapped =
+      (rawPath && mediaFiles[rawPath]) ||
+      (jobId && mediaFiles[jobId]) ||
+      (cleanRoot && rawPath && !rawPath.split(/[/\\]/).includes('..')
+        ? `${cleanRoot}/${rawPath}`
+        : '')
+    if (!mapped) {
+      throw new Error('A shadow-removed piece is missing from disk; restore it before exporting.')
+    }
+    if (!candidatePaths.includes(mapped)) candidatePaths.push(mapped)
+  }
+
+  const stats = await statPaths(candidatePaths)
+  for (const p of candidatePaths) {
+    const info = stats[p]
+    if (!info || info.size <= 0) {
+      throw new Error('A shadow-removed piece file is missing or empty; restore or re-download it before exporting.')
+    }
+  }
+}
+
 /** Runs export natively via `window.editorHost.export` with 100 ms progress polling and abort cleanup. */
 export async function runRender({
   clientSettings,
@@ -241,6 +299,7 @@ export async function runRender({
   }
 
   const payload = nativePayload ?? buildNativeProjectPayload()
+  await assertShadowPiecesPresent(payload.projectJson, payload.mediaFiles)
   const { codec, audioCodec, mimeType } = mapNativeCodecs(clientSettings, native?.format)
 
   onProgress({

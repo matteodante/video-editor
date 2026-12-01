@@ -10,7 +10,8 @@ use super::{
     text::{SUBTITLE_ITEM_KEYS, TEXT_ITEM_KEYS, subtitle_segment, text_style},
     types::{
         AdjustmentLayer, ClipLook, Content, Controller, Item, Layer, MaskLayer, MaskShapeKind,
-        MaskVertex, MotionBlurSpec, ShadowPiece, StabilizationSettings, TriangleDirection,
+        MaskVertex, MotionBlurSpec, ShadowPiece, ShadowRange, StabilizationSettings,
+        TriangleDirection,
     },
 };
 use crate::effects::{EFFECTS, Effect, Param};
@@ -528,7 +529,7 @@ pub(super) fn item(
         )?)),
         "subtitle" => Content::Subtitle(Box::new(subtitle_segment(map, &what, warnings)?)),
         "lottie" => lottie_content(map, &what)?,
-        "video" => video_content(map, &what)?,
+        "video" => video_content(map, &what, warnings)?,
         _ => Content::Image {
             media_id: string(map, "mediaId", &what)?.to_string(),
         },
@@ -671,64 +672,93 @@ fn parse_stabilization(
     }))
 }
 
-fn parse_shadow_pieces(
+fn parse_shadow_removal(
     value: Option<&Value>,
     what: &str,
-) -> Result<Vec<ShadowPiece>, ProjectError> {
+) -> Result<(Vec<ShadowPiece>, Vec<ShadowRange>), ProjectError> {
     let Some(v) = value.filter(|v| !v.is_null()) else {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), Vec::new()));
     };
     let obj = object(v, &format!("{what}'s `shadowRemoval`"))?;
-    let Some(pieces_val) = obj.get("pieces").filter(|v| !v.is_null()) else {
-        return Ok(Vec::new());
-    };
-    let arr = pieces_val
-        .as_array()
-        .ok_or_else(|| refuse(format!("{what}'s `shadowRemoval.pieces` must be a list")))?;
-    let mut out = Vec::with_capacity(arr.len());
-    for (i, entry) in arr.iter().enumerate() {
-        let p_what = format!("{what}'s `shadowRemoval.pieces[{i}]`");
-        let p = object(entry, &p_what)?;
-        let start_frame = whole_frames(p, "startFrame", &p_what)?;
-        let frames = whole_frames(p, "frames", &p_what)?;
-        if frames < 1 {
-            return Err(refuse(format!("{p_what}: `frames` must be positive")));
+    let mut pieces = Vec::new();
+    if let Some(pieces_val) = obj.get("pieces").filter(|v| !v.is_null()) {
+        let arr = pieces_val
+            .as_array()
+            .ok_or_else(|| refuse(format!("{what}'s `shadowRemoval.pieces` must be a list")))?;
+        pieces.reserve(arr.len());
+        for (i, entry) in arr.iter().enumerate() {
+            let p_what = format!("{what}'s `shadowRemoval.pieces[{i}]`");
+            let p = object(entry, &p_what)?;
+            let start_frame = whole_frames(p, "startFrame", &p_what)?;
+            let frames = whole_frames(p, "frames", &p_what)?;
+            if frames < 1 {
+                return Err(refuse(format!("{p_what}: `frames` must be positive")));
+            }
+            let job_id = p
+                .get("jobId")
+                .or_else(|| p.get("id"))
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            let path = p
+                .get("path")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned);
+            let file_name = p
+                .get("fileName")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned);
+            pieces.push(ShadowPiece {
+                job_id,
+                start_frame,
+                frames,
+                file_name,
+                path,
+            });
         }
-        let job_id = p
-            .get("jobId")
-            .or_else(|| p.get("id"))
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_string();
-        let path = p
-            .get("path")
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-            .map(ToOwned::to_owned);
-        let file_name = p
-            .get("fileName")
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-            .map(ToOwned::to_owned);
-        out.push(ShadowPiece {
-            job_id,
-            start_frame,
-            frames,
-            file_name,
-            path,
-        });
     }
-    Ok(out)
+    let mut ranges = Vec::new();
+    if let Some(ranges_val) = obj.get("ranges").filter(|v| !v.is_null()) {
+        let arr = ranges_val
+            .as_array()
+            .ok_or_else(|| refuse(format!("{what}'s `shadowRemoval.ranges` must be a list")))?;
+        ranges.reserve(arr.len());
+        for (i, entry) in arr.iter().enumerate() {
+            let r_what = format!("{what}'s `shadowRemoval.ranges[{i}]`");
+            let r = object(entry, &r_what)?;
+            let start_frame = whole_frames(r, "startFrame", &r_what)?;
+            let end_frame = whole_frames(r, "endFrame", &r_what)?;
+            let job_id = r
+                .get("jobId")
+                .or_else(|| r.get("id"))
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            if end_frame > start_frame && !job_id.is_empty() {
+                ranges.push(ShadowRange {
+                    job_id,
+                    start_frame,
+                    end_frame,
+                });
+            }
+        }
+    }
+    Ok((pieces, ranges))
 }
 
 fn parse_speed_curve(
     value: Option<&Value>,
     what: &str,
+    warnings: &mut Vec<String>,
 ) -> Result<Option<SpeedCurve>, ProjectError> {
     let Some(v) = value.filter(|v| !v.is_null()) else {
         return Ok(None);
     };
-    let obj = object(v, &format!("{what}'s `speedCurve`"))?;
+    let s_what_root = format!("{what}'s `speedCurve`");
+    let obj = object(v, &s_what_root)?;
+    warn_unknown_keys(obj, &["keys"], &s_what_root, warnings);
     let keys_val = obj
         .get("keys")
         .and_then(Value::as_array)
@@ -737,6 +767,12 @@ fn parse_speed_curve(
     for (i, entry) in keys_val.iter().enumerate() {
         let k_what = format!("{what}'s `speedCurve.keys[{i}]`");
         let k = object(entry, &k_what)?;
+        warn_unknown_keys(
+            k,
+            &["frame", "speed", "ease", "easeSlice"],
+            &k_what,
+            warnings,
+        );
         let frame = whole_frames(k, "frame", &k_what)?;
         let speed = required_number(k, "speed", &k_what)?;
         let ease = match k.get("ease").filter(|v| !v.is_null()) {
@@ -754,6 +790,12 @@ fn parse_speed_curve(
             Some(s_val) => {
                 let s_what = format!("{k_what}'s `easeSlice`");
                 let s_obj = object(s_val, &s_what)?;
+                warn_unknown_keys(
+                    s_obj,
+                    &["offset", "length", "from", "to"],
+                    &s_what,
+                    warnings,
+                );
                 Some(EaseSlice {
                     offset: whole_frames(s_obj, "offset", &s_what)?,
                     length: whole_frames(s_obj, "length", &s_what)?,
@@ -777,20 +819,36 @@ fn parse_speed_curve(
 fn parse_motion_blur(
     value: Option<&Value>,
     what: &str,
+    warnings: &mut Vec<String>,
 ) -> Result<Option<MotionBlurSpec>, ProjectError> {
     let Some(v) = value.filter(|v| !v.is_null()) else {
         return Ok(None);
     };
-    let obj = object(v, &format!("{what}'s `motionBlur`"))?;
-    let shutter_degrees =
-        required_number(obj, "shutterDegrees", &format!("{what}'s `motionBlur`"))?;
+    let mb_what = format!("{what}'s `motionBlur`");
+    let obj = object(v, &mb_what)?;
+    warn_unknown_keys(
+        obj,
+        &[
+            "shutterDegrees",
+            "smoothSlowMotion",
+            "blendSlowMotion",
+            "flowDetail",
+            "flowEdges",
+        ],
+        &mb_what,
+        warnings,
+    );
+    let shutter_degrees = required_number(obj, "shutterDegrees", &mb_what)?;
     if !shutter_degrees.is_finite() || !(0.0..=360.0).contains(&shutter_degrees) {
         return Err(refuse(format!(
             "{what}'s `motionBlur.shutterDegrees` must be in 0..=360, got {shutter_degrees}"
         )));
     }
     let smooth_slow_motion = match obj.get("smoothSlowMotion").filter(|v| !v.is_null()) {
-        None => None,
+        None => match flag(obj, "blendSlowMotion", &mb_what)? {
+            Some(true) => Some(SmoothSlowMotion::Blend),
+            _ => None,
+        },
         Some(Value::String(s)) => match s.as_str() {
             "blend" => Some(SmoothSlowMotion::Blend),
             "optical-flow" => Some(SmoothSlowMotion::OpticalFlow),
@@ -848,16 +906,37 @@ fn parse_motion_blur(
     }))
 }
 
-fn video_content(map: &Map<String, Value>, what: &str) -> Result<Content, ProjectError> {
-    if map.get("sourceFrameOffset").is_some_and(|v| !v.is_null()) {
+fn parse_source_frame_offset(
+    value: Option<&Value>,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<Option<crate::timeline::position::Remainder>, ProjectError> {
+    let Some(v) = value.filter(|v| !v.is_null()) else {
+        return Ok(None);
+    };
+    let s_what = format!("{what}'s `sourceFrameOffset`");
+    let obj = object(v, &s_what)?;
+    warn_unknown_keys(obj, &["num", "den"], &s_what, warnings);
+    let num = whole_frames(obj, "num", &s_what)?;
+    let den = whole_frames(obj, "den", &s_what)?;
+    if den < 1 || num < 0 || num >= den {
         return Err(refuse(format!(
-            "{what} has `sourceFrameOffset`, which v2 does not draw yet"
+            "{s_what} must have 0 <= num < den and den >= 1, got {num}/{den}"
         )));
     }
-    let speed_curve = parse_speed_curve(map.get("speedCurve"), what)?;
-    let motion_blur = parse_motion_blur(map.get("motionBlur"), what)?;
+    Ok((num > 0).then_some(crate::timeline::position::Remainder { num, den }))
+}
+
+fn video_content(
+    map: &Map<String, Value>,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<Content, ProjectError> {
+    let remainder = parse_source_frame_offset(map.get("sourceFrameOffset"), what, warnings)?;
+    let speed_curve = parse_speed_curve(map.get("speedCurve"), what, warnings)?;
+    let motion_blur = parse_motion_blur(map.get("motionBlur"), what, warnings)?;
     let stabilization = parse_stabilization(map.get("stabilization"), what)?;
-    let shadow_pieces = parse_shadow_pieces(map.get("shadowRemoval"), what)?;
+    let (shadow_pieces, shadow_ranges) = parse_shadow_removal(map.get("shadowRemoval"), what)?;
     let input_color = match map.get("inputColor") {
         None | Some(Value::Null) => None,
         Some(Value::String(s)) if s == "none" || s.is_empty() => None,
@@ -958,6 +1037,7 @@ fn video_content(map: &Map<String, Value>, what: &str) -> Result<Content, Projec
             source_rate: source_fps.map(to_rate),
             speed: positive("speed")?,
             speed_curve,
+            remainder,
             duration_in_frames: Some(duration as f64),
             ..Default::default()
         },
@@ -973,7 +1053,8 @@ fn video_content(map: &Map<String, Value>, what: &str) -> Result<Content, Projec
         .get("src")
         .and_then(Value::as_str)
         .is_some_and(|s| !s.is_empty());
-    let speaks = !embedded_muted && has_src;
+    let volume = number(map, "volume", what)?.unwrap_or(0.0);
+    let speaks = !embedded_muted && has_src && volume > -59.9;
     let fade = |side: &str| -> Result<(f64, f64, f64), ProjectError> {
         Ok((
             number(map, &format!("audioFade{side}"), what)?.unwrap_or(0.0),
@@ -986,7 +1067,7 @@ fn video_content(map: &Map<String, Value>, what: &str) -> Result<Content, Projec
     let embedded_audio = super::types::EmbeddedAudio {
         muted: embedded_muted,
         has_src,
-        volume: number(map, "volume", what)?.unwrap_or(0.0),
+        volume,
         fade_in: fade("In")?,
         fade_out: fade("Out")?,
         speed: clip.timing.speed.unwrap_or(1.0),
@@ -1007,9 +1088,10 @@ fn video_content(map: &Map<String, Value>, what: &str) -> Result<Content, Projec
         embedded_audio: Box::new(embedded_audio),
         input_color,
         look,
-        stabilization,
+        stabilization: stabilization.map(Box::new),
         motion_blur,
         shadow_pieces,
+        shadow_ranges,
     })
 }
 

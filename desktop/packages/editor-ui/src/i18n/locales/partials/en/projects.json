@@ -112,7 +112,7 @@
       "selectedCount_other": "{{count}} selected",
       "deleteN_one": "Delete {{count}}",
       "deleteN_other": "Delete {{count}}",
-      "welcomeTitle": "Welcome to DroneClean Studio",
+      "welcomeTitle": "Welcome to Video Editor",
       "welcomeDescription": "Get started by creating your first video project. Choose your resolution, frame rate, and start editing!",
       "noResultsTitle": "No projects found",
       "noResultsDescription": "We couldn't find any projects matching your search criteria. Try adjusting your filters or search terms.",
@@ -179,9 +179,9 @@
     },
     "workspaceGate": {
       "unsupportedBrowser": "Unsupported browser",
-      "unsupportedBrowserDescription": "DroneClean Studio requires a Chromium-based browser (Chrome, Edge, Brave, Arc) for its workspace folder storage. Firefox and Safari don't yet support the File System Access API.",
+      "unsupportedBrowserDescription": "Video Editor requires a Chromium-based browser (Chrome, Edge, Brave, Arc) for its workspace folder storage. Firefox and Safari don't yet support the File System Access API.",
       "pickTitle": "Pick your workspace folder",
-      "pickDescription": "DroneClean Studio stores all your projects, media, and caches as plain files in a folder you control. Pick any folder on disk — your projects will live there.",
+      "pickDescription": "Video Editor stores all your projects, media, and caches as plain files in a folder you control. Pick any folder on disk — your projects will live there.",
       "chooseFolder": "Choose folder",
       "workspaceGuide": "Workspace guide",
       "pickTip": "Tip: pick a folder in Dropbox, iCloud, or Google Drive to sync projects across devices. You can move it later.",
@@ -190,16 +190,16 @@
       "chooseDifferentFolder": "Choose a different folder",
       "reconnect": "Reconnect",
       "folderPermissionDenied": "Permission was not granted. Choose a folder and allow read/write access to continue.",
-      "folderPickFailed": "DroneClean Studio could not open that folder. Try a normal folder you can edit, then grant read/write access.",
+      "folderPickFailed": "Video Editor could not open that folder. Try a normal folder you can edit, then grant read/write access.",
       "reconnectPermissionDenied": "Permission was denied. Reconnect the workspace or choose a different folder.",
       "temporaryFolder": "This folder is a temporary system folder: the system may delete it, and your projects with it. Choose another folder.",
       "unreachableFolder": "The workspace folder “{{name}}” could not be opened: it was moved, renamed or deleted, or it cannot be written. Choose a folder."
     },
     "workspaceOwner": {
-      "title": "This folder is open in another DroneClean Studio window",
+      "title": "This folder is open in another Video Editor window",
       "heldSince": "{{holder}} has had this folder open since {{time}}.",
-      "holderDesktop": "The DroneClean Studio app on this Mac",
-      "holderWeb": "A DroneClean Studio browser window",
+      "holderDesktop": "The Video Editor app on this Mac",
+      "holderWeb": "A Video Editor browser window",
       "stale": "It stopped signalling more than a minute ago, so it is no longer running. You can take over.",
       "takeOver": "Take over",
       "readOnly": "This workspace is open in another window; changes here are not saved",
@@ -488,7 +488,7 @@
     },
     "routeError": {
       "title": "Something went wrong",
-      "description": "DroneClean Studio could not finish loading this page.",
+      "description": "Video Editor could not finish loading this page.",
       "projectNotFoundTitle": "We couldn't find this project",
       "projectNotFoundDescription": "It may have been moved, deleted, or opened from an old link. Your other projects are still available in your workspace.",
       "backToProjects": "Back to projects",
@@ -496,9 +496,9 @@
       "copyDetails": "Copy error details",
       "detailsCopied": "Error details copied",
       "copyFailed": "Couldn't copy details",
-      "causePermission": "DroneClean Studio no longer has permission to use your workspace folder. Reconnect it, or choose a different folder.",
+      "causePermission": "Video Editor no longer has permission to use your workspace folder. Reconnect it, or choose a different folder.",
       "causeMissing": "Your workspace folder could not be found. It may have been moved, renamed, or deleted.",
-      "causeUnsupported": "Your workspace folder is on a drive that does not support everything DroneClean Studio needs. Cloud-synced and network folders often behave this way. Choosing a folder on a local disk usually fixes it."
+      "causeUnsupported": "Your workspace folder is on a drive that does not support everything Video Editor needs. Cloud-synced and network folders often behave this way. Choosing a folder on a local disk usually fixes it."
     }
   }
 }

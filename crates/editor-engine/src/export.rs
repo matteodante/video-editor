@@ -221,13 +221,8 @@ const CANVAS: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// The project's frame rate as the fraction it stands for (59.94 as 60000 / 1001).
 #[cfg(any(target_os = "macos", windows))]
 fn project_rate(fps: f64) -> Rational {
-    let ntsc = fps * 1001.0 / 1000.0;
-    let (num, den) = if fps.fract() != 0.0 && (ntsc - ntsc.round()).abs() < 1e-6 {
-        ((fps * 1001.0).round() as i64, 1001)
-    } else {
-        ((fps * 1000.0).round() as i64, 1000)
-    };
-    Rational::new(num, den).expect("a frame rate")
+    let r = editor_core::time::to_rate(fps);
+    Rational::new(r.num, r.den).expect("a frame rate")
 }
 
 /// Scale a dimension and round up to the nearest even number (0.1.11's `scaledResolution` in `export-options.ts`,

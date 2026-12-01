@@ -168,7 +168,7 @@
         },
         "video-codec-fallback": {
           "title": "Verrà usato un codec alternativo",
-          "detail": "Il codec selezionato non è disponibile qui. DroneClean Studio esporterà invece {{codec}} in {{container}}.",
+          "detail": "Il codec selezionato non è disponibile qui. Video Editor esporterà invece {{codec}} in {{container}}.",
           "fix": "Mantieni questa alternativa o scegli manualmente un altro codec supportato."
         },
         "video-codec-supported": {
@@ -195,7 +195,7 @@
         },
         "worker-animated-image-fallback": {
           "title": "Le immagini animate richiedono l'esportazione sul thread principale",
-          "detail": "Gli elementi GIF/WebP non possono ancora essere renderizzati nel worker di esportazione. DroneClean Studio passerà automaticamente all'alternativa.",
+          "detail": "Gli elementi GIF/WebP non possono ancora essere renderizzati nel worker di esportazione. Video Editor passerà automaticamente all'alternativa.",
           "fix": "Per un'esportazione più veloce con il worker, sostituisci le immagini animate con clip video prima di esportare."
         },
         "worker-audio-context-fallback": {

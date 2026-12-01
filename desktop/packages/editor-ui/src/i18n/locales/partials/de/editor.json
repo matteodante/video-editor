@@ -287,7 +287,7 @@
     "projectUpgradeDialog": {
       "title": "Projekt vor dem Öffnen aktualisieren",
       "versionMismatch": "<strong>{{projectName}}</strong> wurde mit dem Projektschema v{{storedSchemaVersion}} gespeichert, aber dieser Build erwartet v{{currentSchemaVersion}}.",
-      "explanation": "DroneClean Studio kann es vor dem Laden des Editors aktualisieren. Zuerst wird eine Sicherung des Zustands vor der Aktualisierung erstellt, damit du die alten Daten wiederherstellen kannst, falls etwas nicht stimmt.",
+      "explanation": "Video Editor kann es vor dem Laden des Editors aktualisieren. Zuerst wird eine Sicherung des Zustands vor der Aktualisierung erstellt, damit du die alten Daten wiederherstellen kannst, falls etwas nicht stimmt.",
       "backupCopy": "Sicherungskopie: <strong>{{backupName}}</strong>",
       "creatingBackup": "Sicherung wird erstellt...",
       "confirm": "Sicherung erstellen & aktualisieren"
@@ -643,7 +643,7 @@
       "clip": "Clip",
       "size": "Größe",
       "frameRate": "Bildrate",
-      "fpsRoundedHint": "DroneClean Studio passt importiertes Video an die nächstgelegene unterstützte Projekt-Bildrate an. Dieser Clip würde {{fps}} fps verwenden.",
+      "fpsRoundedHint": "Video Editor passt importiertes Video an die nächstgelegene unterstützte Projekt-Bildrate an. Dieser Clip würde {{fps}} fps verwenden.",
       "keepCurrent": "Aktuelle behalten",
       "fpsOnly": "Nur FPS",
       "sizeOnly": "Nur Größe",
@@ -652,7 +652,7 @@
       "matchSize": "Größe anpassen"
     },
     "editor": {
-      "appLabel": "DroneClean Studio Videoeditor",
+      "appLabel": "Video Editor Videoeditor",
       "upgrading": "Projekt wird aktualisiert…",
       "backupCreated": "Sicherung vor der Aktualisierung erstellt",
       "backupFailed": "Sicherung vor der Aktualisierung konnte nicht erstellt werden",
@@ -989,7 +989,7 @@
         "savedToLibrary": "\"{{fileName}}\" wurde in der Medienbibliothek gespeichert.",
         "savedAndAdded": "\"{{fileName}}\" wurde gespeichert und zur Timeline hinzugefügt."
       },
-      "defaultTtsPrompt": "Welcome to DroneClean Studio. This voice was generated locally in the browser.",
+      "defaultTtsPrompt": "Welcome to Video Editor. This voice was generated locally in the browser.",
       "musicPresets": {
         "lofiChillLabel": "Lo-fi Chill",
         "lofiChillPrompt": "Warm lo-fi beat with dusty drums, mellow bass, and a dreamy synth lead",

@@ -204,7 +204,7 @@
       "socketDescription": "The app listens here while the switch is on; only your user can read it.",
       "copy": "Copy",
       "copied": "Copied",
-      "conflict": "Another DroneClean Studio window is already serving agent access.",
+      "conflict": "Another Video Editor window is already serving agent access.",
       "error": "Agent access could not start.",
       "stateFailed": "The Agent access state could not be read.",
       "snippetsTitle": "Connect a client",
@@ -224,14 +224,14 @@
     },
     "privacy": {
       "title": "Privacy",
-      "intro": "DroneClean Studio sends nothing about you or your work unless you switch it on here.",
+      "intro": "Video Editor sends nothing about you or your work unless you switch it on here.",
       "crashReports": "Send crash reports",
       "crashReportsDescription": "When the editor hits an error, send the error and where it happened in the code, with the version and the operating system, to Sentry (EU), so it can be fixed.",
       "usageStats": "Send anonymous usage statistics",
       "usageStatsDescription": "Count a few moments (opening the app, creating a project, finishing an export, connecting an AI agent, removing a shadow) under a random id of this installation, to PostHog (EU). Switching it off forgets the id.",
       "updateCheck": "Check for new versions",
       "updateCheckDescription": "When the app starts (once a day at most), ask GitHub for the number of the latest version and tell you if a newer one exists. GitHub sees your IP address; nothing else about you or your work is sent. Switched off, no request is made.",
-      "updateNoticeTitle": "DroneClean Studio {{version}} is available",
+      "updateNoticeTitle": "Video Editor {{version}} is available",
       "updateNoticeDownload": "Download",
       "updateNoticeLater": "Later",
       "never": "Never sent: your footage, frames, file and folder names, project names or your account. Your IP address is not stored."
@@ -239,7 +239,7 @@
   },
   "telemetry": {
     "notice": {
-      "title": "Help improve DroneClean Studio",
+      "title": "Help improve Video Editor",
       "both": "Send crash reports and anonymous usage statistics? Crash reports say what went wrong; statistics count which features are used. Nothing is sent unless you allow it.",
       "crashOnly": "Send crash reports when something goes wrong? They say what failed and where in the editor's code. Nothing is sent unless you allow it.",
       "usageOnly": "Send anonymous usage statistics? They count which features are used. Nothing is sent unless you allow it.",
@@ -250,14 +250,14 @@
   },
   "docs": {
     "title": "Docs",
-    "openStudio": "Open DroneClean Studio",
+    "openStudio": "Open Video Editor",
     "home": "Home",
     "searchPlaceholder": "Search docs",
     "searchLabel": "Search documentation",
     "overview": "Docs overview",
     "noMatches": "No pages match “{{query}}”.",
-    "documentation": "DroneClean Studio documentation",
-    "userGuide": "DroneClean Studio User Guide",
+    "documentation": "Video Editor documentation",
+    "userGuide": "Video Editor User Guide",
     "homeIntro": "Start with setup, workspaces, media import, timeline editing, and export. Use the reference pages when you need a precise control, shortcut, or troubleshooting path.",
     "startEditing": "Start editing",
     "fixProblem": "Fix a problem",
@@ -276,7 +276,7 @@
     },
     "related": "Related",
     "notFoundTitle": "Docs page not found",
-    "notFoundText": "This docs URL does not match a published DroneClean Studio guide.",
+    "notFoundText": "This docs URL does not match a published Video Editor guide.",
     "backToDocs": "Back to docs"
   }
 }

@@ -9,14 +9,14 @@ use editor_gpu::interop::Importer;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-fn render_frame_bytes(gpu: &Gpu, project: &Project, clip: &Path, frame: i64) -> Vec<u8> {
+fn render_frame_bytes_with_media(
+    gpu: &Gpu,
+    project: &Project,
+    media: HashMap<String, PathBuf>,
+    frame: i64,
+) -> Vec<u8> {
     let importer = Importer::new(gpu).expect("importer");
-    let videos = Videos::new(
-        &gpu.device,
-        &gpu.queue,
-        &importer,
-        HashMap::from([("m".into(), clip.to_path_buf())]),
-    );
+    let videos = Videos::new(&gpu.device, &gpu.queue, &importer, media);
     let format = wgpu::TextureFormat::Rgba8Unorm;
     let compositor = Compositor::new(&gpu.device, format);
     let frames = |e: &mut wgpu::CommandEncoder, l: &str, m: &str, s: f64| videos.frame(e, l, m, s);
@@ -95,6 +95,15 @@ fn render_frame_bytes(gpu: &Gpu, project: &Project, clip: &Path, frame: i64) -> 
     bytes
 }
 
+fn render_frame_bytes(gpu: &Gpu, project: &Project, clip: &Path, frame: i64) -> Vec<u8> {
+    render_frame_bytes_with_media(
+        gpu,
+        project,
+        HashMap::from([("m".into(), clip.to_path_buf())]),
+        frame,
+    )
+}
+
 #[test]
 fn shadow_piece_swaps_frames_in_range_and_falls_back_outside() {
     let gpu = Gpu::new(false).expect("the GPU");
@@ -141,5 +150,93 @@ fn shadow_piece_swaps_frames_in_range_and_falls_back_outside() {
     assert_ne!(
         swap_f12, base_f12,
         "piece frame 2 differs from original frame 12"
+    );
+}
+
+#[test]
+fn shadow_piece_resolves_workspace_relative_path_and_newest_overlapping_range_priority() {
+    let gpu = Gpu::new(false).expect("the GPU");
+    let clip =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/testsrc2-256x144-30fps.mp4");
+
+    let baseline_json = r##"{"schemaVersion": 15, "id": "p", "name": "p",
+      "metadata": {"width": 256, "height": 144, "fps": 30, "backgroundColor": "#000000"},
+      "timeline": {"tracks": [{"id": "track-0", "kind": "video", "visible": true, "solo": false, "order": 0, "items": []}],
+        "items": [{"id": "v", "trackId": "track-0", "from": 0, "durationInFrames": 60, "type": "video", "mediaId": "m",
+          "sourceWidth": 256, "sourceHeight": 144, "sourceFps": 30, "sourceStart": 0, "sourceDuration": 60, "speed": 1,
+          "transform": {"x": 0, "y": 0, "width": 256, "height": 144, "rotation": 0, "opacity": 1}}],
+        "transitions": [], "keyframes": [], "compositions": []}}"##;
+    let overlap_json = r##"{"schemaVersion": 15, "id": "p", "name": "p",
+      "metadata": {"width": 256, "height": 144, "fps": 30, "backgroundColor": "#000000"},
+      "timeline": {"tracks": [{"id": "track-0", "kind": "video", "visible": true, "solo": false, "order": 0, "items": []}],
+        "items": [{"id": "v", "trackId": "track-0", "from": 0, "durationInFrames": 60, "type": "video", "mediaId": "m",
+          "sourceWidth": 256, "sourceHeight": 144, "sourceFps": 30, "sourceStart": 0, "sourceDuration": 60, "speed": 1,
+          "transform": {"x": 0, "y": 0, "width": 256, "height": 144, "rotation": 0, "opacity": 1},
+          "shadowRemoval": {
+            "mark": {"x": 64, "y": 64, "sourceFrame": 10, "radius": 12},
+            "ranges": [
+              {"jobId": "job-1", "startFrame": 10, "endFrame": 25},
+              {"jobId": "job-2", "startFrame": 25, "endFrame": 35}
+            ],
+            "pending": [],
+            "pieces": [
+              {"jobId": "job-1", "path": "media/m/shadow/job1.mp4", "startFrame": 10, "frames": 20},
+              {"jobId": "job-2", "path": "media/m/shadow/job2.mp4", "startFrame": 20, "frames": 20}
+            ]
+          }}],
+        "transitions": [], "keyframes": [], "compositions": []}}"##;
+    let fallback_newest_json = r##"{"schemaVersion": 15, "id": "p", "name": "p",
+      "metadata": {"width": 256, "height": 144, "fps": 30, "backgroundColor": "#000000"},
+      "timeline": {"tracks": [{"id": "track-0", "kind": "video", "visible": true, "solo": false, "order": 0, "items": []}],
+        "items": [{"id": "v", "trackId": "track-0", "from": 0, "durationInFrames": 60, "type": "video", "mediaId": "m",
+          "sourceWidth": 256, "sourceHeight": 144, "sourceFps": 30, "sourceStart": 0, "sourceDuration": 60, "speed": 1,
+          "transform": {"x": 0, "y": 0, "width": 256, "height": 144, "rotation": 0, "opacity": 1},
+          "shadowRemoval": {
+            "mark": {"x": 64, "y": 64, "sourceFrame": 10, "radius": 12},
+            "ranges": [],
+            "pending": [],
+            "pieces": [
+              {"jobId": "job-1", "path": "media/m/shadow/job1.mp4", "startFrame": 10, "frames": 20},
+              {"jobId": "job-2", "path": "media/m/shadow/job2.mp4", "startFrame": 20, "frames": 20}
+            ]
+          }}],
+        "transitions": [], "keyframes": [], "compositions": []}}"##;
+
+    let base_proj = Project::parse(baseline_json).expect("baseline");
+    let overlap_proj = Project::parse(overlap_json).expect("overlap");
+    let fallback_proj = Project::parse(fallback_newest_json).expect("fallback");
+
+    // Workspace-relative `piece.path` resolved ONLY through `media` map (not on disk relative to `clip`).
+    let media_map = || {
+        HashMap::from([
+            ("m".into(), clip.clone()),
+            ("media/m/shadow/job1.mp4".into(), clip.clone()),
+            ("media/m/shadow/job2.mp4".into(), clip.clone()),
+        ])
+    };
+
+    let base_f2 = render_frame_bytes(&gpu, &base_proj, &clip, 2);
+    let base_f6 = render_frame_bytes(&gpu, &base_proj, &clip, 6);
+    let base_f12 = render_frame_bytes(&gpu, &base_proj, &clip, 12);
+
+    // At frame 22: both job-1 [10,30) and job-2 [20,40) cover 22, only job-1's range [10,25) owns it -> job-1 relative frame 12.
+    let f22 = render_frame_bytes_with_media(&gpu, &overlap_proj, media_map(), 22);
+    assert_eq!(
+        f22, base_f12,
+        "older job-1 must win when its own range covers 22 and newer job-2 did not"
+    );
+
+    // At frame 26: job-2's range [25,35) covers 26 -> newest job-2 wins -> relative frame 6.
+    let f26 = render_frame_bytes_with_media(&gpu, &overlap_proj, media_map(), 26);
+    assert_eq!(
+        f26, base_f6,
+        "newer job-2 must win when its own range covers 26"
+    );
+
+    // With empty ranges at overlap frame 22: newest covering piece (job-2) wins -> relative frame 2.
+    let f22_newest = render_frame_bytes_with_media(&gpu, &fallback_proj, media_map(), 22);
+    assert_eq!(
+        f22_newest, base_f2,
+        "newest covering piece must win when no range matches"
     );
 }

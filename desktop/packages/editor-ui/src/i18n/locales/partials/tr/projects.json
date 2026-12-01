@@ -112,7 +112,7 @@
       "selectedCount_other": "{{count}} seçili",
       "deleteN_one": "{{count}} sil",
       "deleteN_other": "{{count}} sil",
-      "welcomeTitle": "DroneClean Studio'ya Hoş Geldiniz",
+      "welcomeTitle": "Video Editor'ya Hoş Geldiniz",
       "welcomeDescription": "İlk video projenizi oluşturarak başlayın. Çözünürlüğünüzü ve kare hızınızı seçin, sonra düzenlemeye başlayın!",
       "noResultsTitle": "Proje bulunamadı",
       "noResultsDescription": "Arama ölçütlerinizle eşleşen proje bulamadık. Filtreleri veya arama terimlerini değiştirmeyi deneyin.",
@@ -184,9 +184,9 @@
     },
     "workspaceGate": {
       "unsupportedBrowser": "Desteklenmeyen tarayıcı",
-      "unsupportedBrowserDescription": "DroneClean Studio çalışma alanı klasörü depolaması için Chromium tabanlı bir tarayıcı (Chrome, Edge, Brave, Arc) gerektirir. Firefox ve Safari henüz File System Access API'yi desteklemiyor.",
+      "unsupportedBrowserDescription": "Video Editor çalışma alanı klasörü depolaması için Chromium tabanlı bir tarayıcı (Chrome, Edge, Brave, Arc) gerektirir. Firefox ve Safari henüz File System Access API'yi desteklemiyor.",
       "pickTitle": "Çalışma alanı klasörünüzü seçin",
-      "pickDescription": "DroneClean Studio tüm projelerinizi, medyanızı ve önbelleklerinizi kontrol ettiğiniz bir klasörde düz dosyalar olarak saklar. Diskte herhangi bir klasör seçin; projeleriniz orada yaşar.",
+      "pickDescription": "Video Editor tüm projelerinizi, medyanızı ve önbelleklerinizi kontrol ettiğiniz bir klasörde düz dosyalar olarak saklar. Diskte herhangi bir klasör seçin; projeleriniz orada yaşar.",
       "chooseFolder": "Klasör seç",
       "workspaceGuide": "Çalışma alanı kılavuzu",
       "pickTip": "İpucu: projeleri cihazlar arasında eşitlemek için Dropbox, iCloud veya Google Drive içinde bir klasör seçin. Daha sonra taşıyabilirsiniz.",
@@ -195,16 +195,16 @@
       "chooseDifferentFolder": "Farklı bir klasör seç",
       "reconnect": "Yeniden bağlan",
       "folderPermissionDenied": "İzin verilmedi. Devam etmek için bir klasör seçin ve okuma/yazma erişimine izin verin.",
-      "folderPickFailed": "DroneClean Studio bu klasörü açamadı. Düzenleyebileceğiniz normal bir klasör deneyin ve okuma/yazma erişimine izin verin.",
+      "folderPickFailed": "Video Editor bu klasörü açamadı. Düzenleyebileceğiniz normal bir klasör deneyin ve okuma/yazma erişimine izin verin.",
       "reconnectPermissionDenied": "İzin reddedildi. Çalışma alanını yeniden bağlayın veya farklı bir klasör seçin.",
       "temporaryFolder": "Bu klasör geçici bir sistem klasörü: sistem onu silebilir ve projeleriniz de onunla birlikte gider. Başka bir klasör seçin.",
       "unreachableFolder": "“{{name}}” çalışma klasörü açılamadı: taşınmış, yeniden adlandırılmış ya da silinmiş veya yazılamıyor. Bir klasör seçin."
     },
     "workspaceOwner": {
-      "title": "Bu klasör başka bir DroneClean Studio penceresinde açık",
+      "title": "Bu klasör başka bir Video Editor penceresinde açık",
       "heldSince": "{{holder}} bu klasörü {{time}} tarihinden beri açık tutuyor.",
-      "holderDesktop": "Bu Mac’teki DroneClean Studio uygulaması",
-      "holderWeb": "Bir DroneClean Studio tarayıcı penceresi",
+      "holderDesktop": "Bu Mac’teki Video Editor uygulaması",
+      "holderWeb": "Bir Video Editor tarayıcı penceresi",
       "stale": "Bir dakikadan uzun süredir sinyal vermiyor, yani artık çalışmıyor. Devralabilirsiniz.",
       "takeOver": "Devral",
       "readOnly": "Bu çalışma alanı başka bir pencerede açık; burada yapılan değişiklikler kaydedilmez",
@@ -488,7 +488,7 @@
     },
     "routeError": {
       "title": "Bir şeyler ters gitti",
-      "description": "DroneClean Studio bu sayfayı yüklemeyi tamamlayamadı.",
+      "description": "Video Editor bu sayfayı yüklemeyi tamamlayamadı.",
       "projectNotFoundTitle": "Bu projeyi bulamadık",
       "projectNotFoundDescription": "Proje taşınmış, silinmiş veya eski bir bağlantıdan açılmış olabilir. Diğer projeleriniz çalışma alanınızda kullanılmaya devam edebilir.",
       "backToProjects": "Projelere dön",
@@ -496,9 +496,9 @@
       "copyDetails": "Hata ayrıntılarını kopyala",
       "detailsCopied": "Hata ayrıntıları kopyalandı",
       "copyFailed": "Ayrıntılar kopyalanamadı",
-      "causePermission": "DroneClean Studio artık çalışma klasörünüzü kullanma iznine sahip değil. Yeniden bağlayın veya başka bir klasör seçin.",
+      "causePermission": "Video Editor artık çalışma klasörünüzü kullanma iznine sahip değil. Yeniden bağlayın veya başka bir klasör seçin.",
       "causeMissing": "Çalışma klasörünüz bulunamadı. Taşınmış, yeniden adlandırılmış veya silinmiş olabilir.",
-      "causeUnsupported": "Çalışma klasörünüz, DroneClean Studio'nun ihtiyaç duyduğu her şeyi desteklemeyen bir sürücüde. Buluta eşitlenen klasörler ve ağ klasörleri genellikle böyle davranır. Yerel bir diskteki klasörü seçmek sorunu genellikle çözer."
+      "causeUnsupported": "Çalışma klasörünüz, Video Editor'nun ihtiyaç duyduğu her şeyi desteklemeyen bir sürücüde. Buluta eşitlenen klasörler ve ağ klasörleri genellikle böyle davranır. Yerel bir diskteki klasörü seçmek sorunu genellikle çözer."
     }
   }
 }

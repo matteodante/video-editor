@@ -291,7 +291,20 @@ export function buildVideoPreviewDocument(
   const { rootFolderHandle: _handle, ...file } = project as typeof project & { rootFolderHandle?: unknown }
   const mediaState = useMediaLibraryStore.getState()
   const projectMedia = (project as { media?: Record<string, string> }).media
-  const media = buildProjectMediaMap(mediaState.mediaItems, getWorkspaceRoot(), projectMedia)
+  const allItems: unknown[] = [
+    ...items,
+    ...(Array.isArray((timeline as { compositions?: Array<{ items?: unknown[] }> }).compositions)
+      ? (timeline as { compositions: Array<{ items?: unknown[] }> }).compositions.flatMap(
+          (c) => c.items ?? [],
+        )
+      : []),
+  ]
+  const media = buildProjectMediaMap(
+    mediaState.mediaItems,
+    getWorkspaceRoot(),
+    projectMedia,
+    allItems,
+  )
   return {
     ...file,
     metadata: effectiveMetadata,

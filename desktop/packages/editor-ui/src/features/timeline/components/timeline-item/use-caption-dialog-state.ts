@@ -4,6 +4,7 @@ import { useItemsStore } from '../../stores/items-store'
 import { selectConsolidatableCaptionClipIds } from '../../stores/items-store-indexes'
 import { useMediaLibraryStore } from '@/features/timeline/deps/media-library-store'
 import { mediaTranscriptionService } from '@/features/timeline/deps/media-transcription-service'
+import { getBrandExtension } from '@/extensions'
 import { i18n } from '@/i18n'
 import {
   importMediaLibraryService,
@@ -121,7 +122,7 @@ export function useCaptionDialogState({
         if (!granted) {
           mediaStore.showNotification?.({
             type: 'error',
-            message: `DroneClean Studio needs permission to read "${mediaForItem.fileName}" before extracting subtitles.`,
+            message: `${getBrandExtension().appName} needs permission to read "${mediaForItem.fileName}" before extracting subtitles.`,
           })
           return
         }
@@ -134,7 +135,7 @@ export function useCaptionDialogState({
       if (!blob) {
         mediaStore.showNotification?.({
           type: 'error',
-          message: `DroneClean Studio could not load "${mediaForItem.fileName}".`,
+          message: `${getBrandExtension().appName} could not load "${mediaForItem.fileName}".`,
         })
         return
       }

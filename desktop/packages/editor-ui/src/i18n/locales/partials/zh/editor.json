@@ -287,7 +287,7 @@
     "projectUpgradeDialog": {
       "title": "打开前升级项目",
       "versionMismatch": "<strong>{{projectName}}</strong> 使用项目架构 v{{storedSchemaVersion}} 保存，但此版本需要 v{{currentSchemaVersion}}。",
-      "explanation": "DroneClean Studio 可以在加载编辑器之前为你升级它。会先创建升级前的备份，以便在出现问题时恢复旧数据。",
+      "explanation": "Video Editor 可以在加载编辑器之前为你升级它。会先创建升级前的备份，以便在出现问题时恢复旧数据。",
       "backupCopy": "备份副本：<strong>{{backupName}}</strong>",
       "creatingBackup": "正在创建备份...",
       "confirm": "创建备份并升级"
@@ -643,7 +643,7 @@
       "clip": "片段",
       "size": "尺寸",
       "frameRate": "帧率",
-      "fpsRoundedHint": "DroneClean Studio 会将导入的视频匹配到最接近的受支持项目帧率。此片段将使用 {{fps}} fps。",
+      "fpsRoundedHint": "Video Editor 会将导入的视频匹配到最接近的受支持项目帧率。此片段将使用 {{fps}} fps。",
       "keepCurrent": "保持当前",
       "fpsOnly": "仅帧率",
       "sizeOnly": "仅尺寸",
@@ -652,14 +652,14 @@
       "matchSize": "匹配尺寸"
     },
     "editor": {
-      "appLabel": "DroneClean Studio 视频编辑器",
+      "appLabel": "Video Editor 视频编辑器",
       "upgrading": "正在升级项目…",
       "backupCreated": "升级前已创建备份",
       "backupFailed": "升级前创建备份失败",
       "tryAgain": "请重试。",
       "projectSaved": "项目已保存",
       "projectSaveFailed": "保存项目失败",
-      "projectBundle": "DroneClean Studio 项目包",
+      "projectBundle": "Video Editor 项目包",
       "readOnlyUpgrade": "此项目需要先升级才能打开，而此窗口为只读（read-only），因此无法保存升级。请接管工作区，或在持有它的窗口中打开该项目。"
     },
     "audioMeters": {
@@ -989,7 +989,7 @@
         "savedToLibrary": "已将\"{{fileName}}\"保存到媒体库。",
         "savedAndAdded": "已保存\"{{fileName}}\"并添加到时间线。"
       },
-      "defaultTtsPrompt": "Welcome to DroneClean Studio. This voice was generated locally in the browser.",
+      "defaultTtsPrompt": "Welcome to Video Editor. This voice was generated locally in the browser.",
       "musicPresets": {
         "lofiChillLabel": "Lo-fi 放松",
         "lofiChillPrompt": "温暖的 lo-fi 节拍，配有复古鼓点、柔和低音和梦幻合成器主旋律",

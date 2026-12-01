@@ -204,7 +204,7 @@
       "socketDescription": "开关打开时应用在此监听；只有你的用户账户可以读取。",
       "copy": "复制",
       "copied": "已复制",
-      "conflict": "另一个 DroneClean Studio 窗口已在提供代理访问。",
+      "conflict": "另一个 Video Editor 窗口已在提供代理访问。",
       "error": "代理访问无法启动。",
       "stateFailed": "无法读取代理访问状态。",
       "snippetsTitle": "连接客户端",
@@ -224,14 +224,14 @@
     },
     "privacy": {
       "title": "隐私",
-      "intro": "除非你在这里开启，DroneClean Studio 不会发送任何关于你或你作品的信息。",
+      "intro": "除非你在这里开启，Video Editor 不会发送任何关于你或你作品的信息。",
       "crashReports": "发送崩溃报告",
       "crashReportsDescription": "编辑器出错时，将错误及其在代码中的位置连同版本和操作系统发送到 Sentry（欧盟），以便修复。",
       "usageStats": "发送匿名使用统计",
       "usageStatsDescription": "以本次安装的随机 ID，向 PostHog（欧盟）计数几个时刻（打开应用、创建项目、完成导出、连接 AI 代理、去除阴影）。关闭后会忘记该 ID。",
       "updateCheck": "检查新版本",
       "updateCheckDescription": "应用启动时（每天最多一次）向 GitHub 询问最新版本号，有更新的版本时通知你。GitHub 会看到你的 IP 地址；不会发送任何其他与你或你的作品有关的信息。关闭后不会发出任何请求。",
-      "updateNoticeTitle": "DroneClean Studio {{version}} 已发布",
+      "updateNoticeTitle": "Video Editor {{version}} 已发布",
       "updateNoticeDownload": "下载",
       "updateNoticeLater": "稍后",
       "never": "绝不发送：你的素材、画面、文件和文件夹名称、项目名称或账户。不会保存你的 IP 地址。"
@@ -239,7 +239,7 @@
   },
   "telemetry": {
     "notice": {
-      "title": "帮助改进 DroneClean Studio",
+      "title": "帮助改进 Video Editor",
       "both": "发送崩溃报告和匿名使用统计吗？崩溃报告说明出了什么问题；统计只计算使用了哪些功能。未经你允许，不会发送任何内容。",
       "crashOnly": "出现问题时发送崩溃报告吗？报告说明哪里失败、发生在编辑器代码的什么位置。未经你允许，不会发送任何内容。",
       "usageOnly": "发送匿名使用统计吗？统计只计算使用了哪些功能。未经你允许，不会发送任何内容。",
@@ -250,14 +250,14 @@
   },
   "docs": {
     "title": "文档",
-    "openStudio": "打开 DroneClean Studio",
+    "openStudio": "打开 Video Editor",
     "home": "首页",
     "searchPlaceholder": "搜索文档",
     "searchLabel": "搜索文档",
     "overview": "文档概览",
     "noMatches": "没有与“{{query}}”匹配的页面。",
-    "documentation": "DroneClean Studio 文档",
-    "userGuide": "DroneClean Studio 用户指南",
+    "documentation": "Video Editor 文档",
+    "userGuide": "Video Editor 用户指南",
     "homeIntro": "从设置、工作区、媒体导入、时间线剪辑和导出开始。需要了解某个具体控件、快捷键或故障排除方法时，请查阅参考页面。",
     "startEditing": "开始剪辑",
     "fixProblem": "解决问题",
@@ -276,7 +276,7 @@
     },
     "related": "相关页面",
     "notFoundTitle": "未找到文档页面",
-    "notFoundText": "此网址与任何已发布的 DroneClean Studio 指南都不匹配。",
+    "notFoundText": "此网址与任何已发布的 Video Editor 指南都不匹配。",
     "backToDocs": "返回文档"
   }
 }

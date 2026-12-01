@@ -287,7 +287,7 @@
     "projectUpgradeDialog": {
       "title": "열기 전에 프로젝트 업그레이드",
       "versionMismatch": "<strong>{{projectName}}</strong>은(는) 프로젝트 스키마 v{{storedSchemaVersion}}으로 저장되었지만 이 빌드는 v{{currentSchemaVersion}}을(를) 필요로 합니다.",
-      "explanation": "DroneClean Studio은 편집기를 로드하기 전에 업그레이드할 수 있습니다. 문제가 있을 경우 이전 데이터를 복원할 수 있도록 먼저 업그레이드 전 백업이 생성됩니다.",
+      "explanation": "Video Editor은 편집기를 로드하기 전에 업그레이드할 수 있습니다. 문제가 있을 경우 이전 데이터를 복원할 수 있도록 먼저 업그레이드 전 백업이 생성됩니다.",
       "backupCopy": "백업 사본: <strong>{{backupName}}</strong>",
       "creatingBackup": "백업 생성 중...",
       "confirm": "백업 생성 후 업그레이드"
@@ -643,7 +643,7 @@
       "clip": "클립",
       "size": "크기",
       "frameRate": "프레임 레이트",
-      "fpsRoundedHint": "DroneClean Studio은 가져온 비디오를 가장 가까운 지원 프로젝트 프레임 레이트에 맞춥니다. 이 클립은 {{fps}} fps를 사용합니다.",
+      "fpsRoundedHint": "Video Editor은 가져온 비디오를 가장 가까운 지원 프로젝트 프레임 레이트에 맞춥니다. 이 클립은 {{fps}} fps를 사용합니다.",
       "keepCurrent": "현재 유지",
       "fpsOnly": "FPS만",
       "sizeOnly": "크기만",
@@ -652,14 +652,14 @@
       "matchSize": "크기 맞추기"
     },
     "editor": {
-      "appLabel": "DroneClean Studio 비디오 편집기",
+      "appLabel": "Video Editor 비디오 편집기",
       "upgrading": "프로젝트 업그레이드 중…",
       "backupCreated": "업그레이드 전 백업이 생성되었습니다",
       "backupFailed": "업그레이드 전 백업 생성에 실패했습니다",
       "tryAgain": "다시 시도하세요.",
       "projectSaved": "프로젝트가 저장되었습니다",
       "projectSaveFailed": "프로젝트 저장에 실패했습니다",
-      "projectBundle": "DroneClean Studio 프로젝트 번들",
+      "projectBundle": "Video Editor 프로젝트 번들",
       "readOnlyUpgrade": "이 프로젝트는 열기 전에 업데이트가 필요한데, 이 창은 읽기 전용(read-only)이라 업데이트를 저장할 수 없습니다. 작업 공간을 넘겨받거나, 작업 공간을 가진 창에서 프로젝트를 여세요."
     },
     "audioMeters": {
@@ -989,7 +989,7 @@
         "savedToLibrary": "\"{{fileName}}\"이(가) 미디어 라이브러리에 저장되었습니다.",
         "savedAndAdded": "\"{{fileName}}\"이(가) 저장되어 타임라인에 추가되었습니다."
       },
-      "defaultTtsPrompt": "Welcome to DroneClean Studio. This voice was generated locally in the browser.",
+      "defaultTtsPrompt": "Welcome to Video Editor. This voice was generated locally in the browser.",
       "musicPresets": {
         "lofiChillLabel": "Lo-fi 칠",
         "lofiChillPrompt": "따뜻한 lo-fi 비트, 먼지 느낌의 드럼, 부드러운 베이스, 꿈같은 신스 리드",

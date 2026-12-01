@@ -40,16 +40,6 @@ function buildNativeProjectJson(
   height: number,
   useProxyMedia: boolean,
 ): { projectJson: string; mediaFiles: Record<string, string> } {
-  const mediaState = useMediaLibraryStore.getState()
-  const baseMedia = buildProjectMediaMap(mediaState.mediaItems, getWorkspaceRoot())
-  const mediaFiles: Record<string, string> = { ...baseMedia }
-  if (useProxyMedia) {
-    for (const mediaId of Object.keys(mediaFiles)) {
-      const proxyPath = proxyService.getNativeProxyPath(mediaId)
-      if (proxyPath) mediaFiles[mediaId] = proxyPath
-    }
-  }
-
   const items: unknown[] = []
   const tracks = input.tracks.map((track) => {
     const { items: trackItems, ...trackRest } = track as typeof track & { items?: unknown[] }
@@ -70,6 +60,25 @@ function buildNativeProjectJson(
       return rest
     }),
   }))
+
+  const mediaState = useMediaLibraryStore.getState()
+  const allItems: unknown[] = [
+    ...items,
+    ...useCompositionsStore.getState().compositions.flatMap((c) => c.items),
+  ]
+  const baseMedia = buildProjectMediaMap(
+    mediaState.mediaItems,
+    getWorkspaceRoot(),
+    undefined,
+    allItems,
+  )
+  const mediaFiles: Record<string, string> = { ...baseMedia }
+  if (useProxyMedia) {
+    for (const mediaId of Object.keys(mediaFiles)) {
+      const proxyPath = proxyService.getNativeProxyPath(mediaId)
+      if (proxyPath) mediaFiles[mediaId] = proxyPath
+    }
+  }
 
   const projectJson = JSON.stringify({
     schemaVersion: 15,

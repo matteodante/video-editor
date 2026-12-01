@@ -112,7 +112,7 @@
       "selectedCount_other": "{{count}} sélectionnés",
       "deleteN_one": "Supprimer {{count}}",
       "deleteN_other": "Supprimer {{count}}",
-      "welcomeTitle": "Bienvenue sur DroneClean Studio",
+      "welcomeTitle": "Bienvenue sur Video Editor",
       "welcomeDescription": "Commencez par créer votre premier projet vidéo. Choisissez votre résolution, votre fréquence d'images, et commencez à monter !",
       "noResultsTitle": "Aucun projet trouvé",
       "noResultsDescription": "Nous n'avons trouvé aucun projet correspondant à vos critères de recherche. Essayez d'ajuster vos filtres ou vos termes de recherche.",
@@ -179,9 +179,9 @@
     },
     "workspaceGate": {
       "unsupportedBrowser": "Navigateur non pris en charge",
-      "unsupportedBrowserDescription": "DroneClean Studio nécessite un navigateur basé sur Chromium (Chrome, Edge, Brave, Arc) pour son stockage en dossier d'espace de travail. Firefox et Safari ne prennent pas encore en charge la File System Access API.",
+      "unsupportedBrowserDescription": "Video Editor nécessite un navigateur basé sur Chromium (Chrome, Edge, Brave, Arc) pour son stockage en dossier d'espace de travail. Firefox et Safari ne prennent pas encore en charge la File System Access API.",
       "pickTitle": "Choisissez votre dossier d'espace de travail",
-      "pickDescription": "DroneClean Studio stocke tous vos projets, médias et caches sous forme de fichiers simples dans un dossier que vous contrôlez. Choisissez n'importe quel dossier sur le disque — vos projets y résideront.",
+      "pickDescription": "Video Editor stocke tous vos projets, médias et caches sous forme de fichiers simples dans un dossier que vous contrôlez. Choisissez n'importe quel dossier sur le disque — vos projets y résideront.",
       "chooseFolder": "Choisir un dossier",
       "workspaceGuide": "Guide de l'espace de travail",
       "pickTip": "Astuce : choisissez un dossier dans Dropbox, iCloud ou Google Drive pour synchroniser les projets entre appareils. Vous pourrez le déplacer plus tard.",
@@ -190,16 +190,16 @@
       "chooseDifferentFolder": "Choisir un autre dossier",
       "reconnect": "Reconnecter",
       "folderPermissionDenied": "L’autorisation n’a pas été accordée. Choisissez un dossier et autorisez l’accès en lecture/écriture pour continuer.",
-      "folderPickFailed": "DroneClean Studio n’a pas pu ouvrir ce dossier. Essayez un dossier normal que vous pouvez modifier, puis autorisez l’accès en lecture/écriture.",
+      "folderPickFailed": "Video Editor n’a pas pu ouvrir ce dossier. Essayez un dossier normal que vous pouvez modifier, puis autorisez l’accès en lecture/écriture.",
       "reconnectPermissionDenied": "Autorisation refusée. Reconnectez l’espace de travail ou choisissez un autre dossier.",
       "temporaryFolder": "Ce dossier est un dossier système temporaire : le système peut le supprimer, et vos projets avec. Choisissez un autre dossier.",
       "unreachableFolder": "Le dossier de travail « {{name}} » n’a pas pu être ouvert : il a été déplacé, renommé ou supprimé, ou il n’est pas accessible en écriture. Choisissez un dossier."
     },
     "workspaceOwner": {
-      "title": "Ce dossier est ouvert dans une autre fenêtre de DroneClean Studio",
+      "title": "Ce dossier est ouvert dans une autre fenêtre de Video Editor",
       "heldSince": "{{holder}} a ce dossier ouvert depuis {{time}}.",
-      "holderDesktop": "L’application DroneClean Studio sur ce Mac",
-      "holderWeb": "Une fenêtre de navigateur DroneClean Studio",
+      "holderDesktop": "L’application Video Editor sur ce Mac",
+      "holderWeb": "Une fenêtre de navigateur Video Editor",
       "stale": "Il n’a plus donné signe de vie depuis plus d’une minute : il ne fonctionne plus. Vous pouvez prendre le relais.",
       "takeOver": "Prendre le relais",
       "readOnly": "Cet espace de travail est ouvert dans une autre fenêtre ; les modifications faites ici ne sont pas enregistrées",
@@ -488,7 +488,7 @@
     },
     "routeError": {
       "title": "Une erreur est survenue",
-      "description": "DroneClean Studio n'a pas pu terminer le chargement de cette page.",
+      "description": "Video Editor n'a pas pu terminer le chargement de cette page.",
       "projectNotFoundTitle": "Ce projet est introuvable",
       "projectNotFoundDescription": "Il a peut-être été déplacé, supprimé ou ouvert depuis un ancien lien. Vos autres projets sont toujours disponibles dans votre espace de travail.",
       "backToProjects": "Retour aux projets",
@@ -496,9 +496,9 @@
       "copyDetails": "Copier les détails de l'erreur",
       "detailsCopied": "Détails de l'erreur copiés",
       "copyFailed": "Impossible de copier les détails",
-      "causePermission": "DroneClean Studio n'a plus l'autorisation d'utiliser votre dossier de travail. Reconnectez-le ou choisissez un autre dossier.",
+      "causePermission": "Video Editor n'a plus l'autorisation d'utiliser votre dossier de travail. Reconnectez-le ou choisissez un autre dossier.",
       "causeMissing": "Votre dossier de travail est introuvable. Il a peut-être été déplacé, renommé ou supprimé.",
-      "causeUnsupported": "Votre dossier de travail se trouve sur un disque qui ne prend pas en charge tout ce dont DroneClean Studio a besoin. Les dossiers synchronisés dans le cloud et les dossiers réseau se comportent souvent ainsi. Choisir un dossier sur un disque local résout généralement le problème."
+      "causeUnsupported": "Votre dossier de travail se trouve sur un disque qui ne prend pas en charge tout ce dont Video Editor a besoin. Les dossiers synchronisés dans le cloud et les dossiers réseau se comportent souvent ainsi. Choisir un dossier sur un disque local résout généralement le problème."
     }
   }
 }

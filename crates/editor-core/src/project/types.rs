@@ -158,9 +158,10 @@ pub enum Content {
         embedded_audio: Box<EmbeddedAudio>,
         input_color: Option<String>,
         look: Option<ClipLook>,
-        stabilization: Option<StabilizationSettings>,
+        stabilization: Option<Box<StabilizationSettings>>,
         motion_blur: Option<MotionBlurSpec>,
         shadow_pieces: Vec<ShadowPiece>,
+        shadow_ranges: Vec<ShadowRange>,
     },
     /// A drawn vector shape (`type: 'shape'`, `isMask: false`, M6): rasterized by `vello_gpu`.
     Shape(Box<ShapeStyle>),
@@ -210,6 +211,14 @@ pub struct ShadowPiece {
     pub frames: i64,
     pub file_name: Option<String>,
     pub path: Option<String>,
+}
+
+/// One billed shadow-removal frame span `[start_frame, end_frame)` produced by `job_id`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShadowRange {
+    pub job_id: String,
+    pub start_frame: i64,
+    pub end_frame: i64,
 }
 
 /// The shapes a mask can be (`shapeType`).

@@ -141,6 +141,8 @@ impl SpeedCurve {
                     || slice.offset < 0
                     || slice.length < 1
                     || slice.offset + length > slice.length
+                    || !(MIN_CURVE_SPEED..=MAX_CURVE_SPEED).contains(&slice.from)
+                    || !(MIN_CURVE_SPEED..=MAX_CURVE_SPEED).contains(&slice.to)
                 {
                     return Err(CurveError(format!(
                         "keys[{}].easeSlice does not hold its segment",

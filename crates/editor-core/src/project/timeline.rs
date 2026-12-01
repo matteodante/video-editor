@@ -214,6 +214,35 @@ pub(super) fn timeline_body(
         &keyframes,
         what,
     )?;
+    for layer in &layers {
+        if let super::types::Content::Video {
+            clip,
+            embedded_audio,
+            ..
+        } = &layer.content
+            && let Some(curve) = &clip.timing.speed_curve
+        {
+            let non_constant = curve.keys.len() > 1
+                || (curve.keys[0].speed - clip.timing.speed.unwrap_or(1.0)).abs() > 1e-6;
+            if non_constant {
+                let track_vol = tracks
+                    .iter()
+                    .find(|t| t.id == layer.track_id)
+                    .map_or(0.0, |t| t.volume);
+                let has_vol_kf = keyframes
+                    .get(&layer.id)
+                    .is_some_and(|k| !k.lane(crate::keyframes::Property::Volume).is_empty());
+                let is_muted = embedded_audio.muted
+                    || (!has_vol_kf && embedded_audio.volume + track_vol <= -59.9);
+                if !is_muted {
+                    return Err(refuse(format!(
+                        "the video item `{}` {what} has `speedCurve` with unmuted audio, which v2 does not mix yet",
+                        layer.id
+                    )));
+                }
+            }
+        }
+    }
     Ok(Timeline {
         tracks,
         layers,

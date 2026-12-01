@@ -16,6 +16,7 @@ export interface LogoProps {
 export interface BrandExtension {
   readonly appName: string
   readonly Logo: ComponentType<LogoProps>
+  readonly themeVars?: Readonly<Record<string, string>>
   readonly extraLicenseNotices?: ComponentType
 }
 

@@ -186,7 +186,7 @@
         "savedToLibrary": "已将\"{{fileName}}\"保存到媒体库。",
         "savedAndAdded": "已保存\"{{fileName}}\"并添加到时间线。"
       },
-      "defaultTtsPrompt": "Welcome to DroneClean Studio. This voice was generated locally in the browser.",
+      "defaultTtsPrompt": "Welcome to Video Editor. This voice was generated locally in the browser.",
       "musicPresets": {
         "lofiChillLabel": "Lo-fi 放松",
         "lofiChillPrompt": "温暖的 lo-fi 节拍，配有复古鼓点、柔和低音和梦幻合成器主旋律",

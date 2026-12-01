@@ -204,7 +204,7 @@
       "socketDescription": "O app escuta aqui enquanto o interruptor está ligado; somente o seu usuário pode lê-lo.",
       "copy": "Copiar",
       "copied": "Copiado",
-      "conflict": "Outra janela do DroneClean Studio já está servindo o acesso de agentes.",
+      "conflict": "Outra janela do Video Editor já está servindo o acesso de agentes.",
       "error": "Não foi possível iniciar o acesso de agentes.",
       "stateFailed": "Não foi possível ler o estado do acesso de agentes.",
       "snippetsTitle": "Conectar um cliente",
@@ -224,14 +224,14 @@
     },
     "privacy": {
       "title": "Privacidade",
-      "intro": "O DroneClean Studio não envia nada sobre você ou seu trabalho, a menos que você ative aqui.",
+      "intro": "O Video Editor não envia nada sobre você ou seu trabalho, a menos que você ative aqui.",
       "crashReports": "Enviar relatórios de falhas",
       "crashReportsDescription": "Quando o editor encontra um erro, envia o erro e onde ele aconteceu no código, com a versão e o sistema operacional, ao Sentry (UE), para que possa ser corrigido.",
       "usageStats": "Enviar estatísticas de uso anônimas",
       "usageStatsDescription": "Conta alguns momentos (abrir o app, criar um projeto, concluir uma exportação, conectar um agente de IA, remover uma sombra) com um id aleatório desta instalação, ao PostHog (UE). Desativar esquece o id.",
       "updateCheck": "Verificar novas versões",
       "updateCheckDescription": "Ao iniciar o app (no máximo uma vez por dia), pede ao GitHub o número da versão mais recente e avisa se existe uma mais nova. O GitHub vê seu endereço IP; nada mais sobre você ou seu trabalho é enviado. Desativado, nenhuma solicitação é feita.",
-      "updateNoticeTitle": "O DroneClean Studio {{version}} está disponível",
+      "updateNoticeTitle": "O Video Editor {{version}} está disponível",
       "updateNoticeDownload": "Baixar",
       "updateNoticeLater": "Depois",
       "never": "Nunca enviados: seus vídeos, quadros, nomes de arquivos e pastas, nomes de projetos ou sua conta. Seu endereço IP não é armazenado."
@@ -239,7 +239,7 @@
   },
   "telemetry": {
     "notice": {
-      "title": "Ajude a melhorar o DroneClean Studio",
+      "title": "Ajude a melhorar o Video Editor",
       "both": "Enviar relatórios de falhas e estatísticas de uso anônimas? Os relatórios dizem o que deu errado; as estatísticas contam quais recursos são usados. Nada é enviado sem sua permissão.",
       "crashOnly": "Enviar relatórios de falhas quando algo der errado? Eles dizem o que falhou e onde no código do editor. Nada é enviado sem sua permissão.",
       "usageOnly": "Enviar estatísticas de uso anônimas? Elas contam quais recursos são usados. Nada é enviado sem sua permissão.",
@@ -250,14 +250,14 @@
   },
   "docs": {
     "title": "Documentação",
-    "openStudio": "Abrir o DroneClean Studio",
+    "openStudio": "Abrir o Video Editor",
     "home": "Início",
     "searchPlaceholder": "Pesquisar na documentação",
     "searchLabel": "Pesquisar na documentação",
     "overview": "Visão geral da documentação",
     "noMatches": "Nenhuma página corresponde a “{{query}}”.",
-    "documentation": "Documentação do DroneClean Studio",
-    "userGuide": "Guia do usuário do DroneClean Studio",
+    "documentation": "Documentação do Video Editor",
+    "userGuide": "Guia do usuário do Video Editor",
     "homeIntro": "Comece pela configuração, pelos espaços de trabalho, pela importação de mídia, pela edição na linha do tempo e pela exportação. Use as páginas de referência quando precisar de um controle específico, de um atalho ou da solução de um problema.",
     "startEditing": "Começar a editar",
     "fixProblem": "Resolver um problema",
@@ -276,7 +276,7 @@
     },
     "related": "Relacionados",
     "notFoundTitle": "Página da documentação não encontrada",
-    "notFoundText": "Este endereço não corresponde a nenhum guia publicado do DroneClean Studio.",
+    "notFoundText": "Este endereço não corresponde a nenhum guia publicado do Video Editor.",
     "backToDocs": "Voltar à documentação"
   }
 }

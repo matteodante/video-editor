@@ -31,7 +31,7 @@
       "startFailed": "Não foi possível iniciar a gravação. Tente novamente.",
       "failed": "A gravação falhou. Tente novamente.",
       "saveFailed": "Não foi possível salvar a gravação.",
-      "systemBlocked": "O DroneClean Studio não pode usar o microfone. Permita em Ajustes do Sistema › Privacidade e Segurança › Microfone e tente de novo.",
+      "systemBlocked": "O Video Editor não pode usar o microfone. Permita em Ajustes do Sistema › Privacidade e Segurança › Microfone e tente de novo.",
       "startTimeout": "O microfone não iniciou. Verifique se está conectado e permitido (Ajustes do Sistema › Privacidade e Segurança › Microfone) e tente de novo."
     }
   }

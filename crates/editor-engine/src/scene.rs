@@ -22,13 +22,13 @@ use editor_core::effects::{DataTextureKind, Effect, Pass};
 use editor_core::keyframes::{ItemKeyframes, Property, interpolate};
 use editor_core::lottie::LottieTiming;
 use editor_core::project::{
-    ClipLook, Content, Draw, Layer, Project, ProjectError, ShadowPiece, StabilizationSettings,
-    Timeline, TransitionDraw,
+    ClipLook, Content, Draw, Layer, Project, ProjectError, ShadowPiece, ShadowRange,
+    StabilizationSettings, Timeline, TransitionDraw,
 };
 use editor_core::subtitle::resolve_subtitle_text;
 use editor_core::text::{Font, Measurer, TextStyle};
 use editor_core::time::{Rate, to_rate};
-use editor_core::timeline::video::source_seconds;
+use editor_core::timeline::video::{frame_seconds, source_seconds};
 use editor_gpu::compositing::pin::PinWarper;
 use editor_gpu::compositing::{Compositor, LayerPlacement, Picture};
 use editor_gpu::effect_chain::{ChainDataTexture, ChainPass, DataBinding, EffectChain};
@@ -74,6 +74,68 @@ fn shadow_piece_cache_key(media_id: &str, piece: &ShadowPiece) -> String {
         "shadow:{}:{}:{}:{}",
         media_id, piece.job_id, piece.start_frame, piece.frames
     )
+}
+
+fn resolve_shadow_piece<'a>(
+    shadow_pieces: &'a [ShadowPiece],
+    shadow_ranges: &[ShadowRange],
+    source_frame_idx: i64,
+) -> Option<&'a ShadowPiece> {
+    let mut newest_covering: Option<&ShadowPiece> = None;
+    for piece in shadow_pieces.iter().rev() {
+        let piece_frame = source_frame_idx - piece.start_frame;
+        if piece_frame < 0 || piece_frame >= piece.frames {
+            continue;
+        }
+        if !piece.job_id.is_empty()
+            && shadow_ranges.iter().any(|r| {
+                r.job_id == piece.job_id
+                    && r.start_frame <= source_frame_idx
+                    && source_frame_idx < r.end_frame
+            })
+        {
+            return Some(piece);
+        }
+        if newest_covering.is_none() {
+            newest_covering = Some(piece);
+        }
+    }
+    newest_covering
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn fetch_video_source_frame(
+    kit: &VideoKit<'_>,
+    encoder: &mut wgpu::CommandEncoder,
+    layer_id: &str,
+    media_id: &str,
+    orig_path: Option<&Path>,
+    shadow_pieces: &[ShadowPiece],
+    shadow_ranges: &[ShadowRange],
+    source_fps: f64,
+    seconds: f64,
+) -> Result<Option<VideoFrame>, String> {
+    if !shadow_pieces.is_empty()
+        && let Some(from_path) = kit.frame_from_path
+    {
+        let source_rate = to_rate(source_fps);
+        let source_frame_idx =
+            (seconds * (source_rate.num as f64 / source_rate.den as f64)).round() as i64;
+        if let Some(piece) = resolve_shadow_piece(shadow_pieces, shadow_ranges, source_frame_idx)
+            && let Some(piece_file) = resolve_shadow_piece_path(piece, orig_path, kit.original_path)
+        {
+            let piece_start_seconds = frame_seconds(source_rate, piece.start_frame);
+            let rel_seconds = (seconds - piece_start_seconds).max(0.0);
+            let cache_key = shadow_piece_cache_key(media_id, piece);
+            if let Some(frame) = from_path(encoder, layer_id, &cache_key, &piece_file, rel_seconds)
+                .map_err(|e| format!("the shadow piece `{layer_id}`: {e}"))?
+            {
+                return Ok(Some(frame));
+            }
+        }
+    }
+    (kit.frames)(encoder, layer_id, media_id, seconds)
+        .map_err(|e| format!("the video `{layer_id}`: {e}"))
 }
 
 fn apply_inline_look(
@@ -265,13 +327,13 @@ fn resolve_shadow_piece_path(
     lookup: Option<&PathLookupFn<'_>>,
 ) -> Option<PathBuf> {
     if let Some(lookup) = lookup {
-        if !piece.job_id.is_empty()
-            && let Some(p) = lookup(&piece.job_id).filter(|p| p.is_file())
+        if let Some(rel) = piece.path.as_deref()
+            && let Some(p) = lookup(rel).filter(|p| p.is_file())
         {
             return Some(p);
         }
-        if let Some(rel) = piece.path.as_deref()
-            && let Some(p) = lookup(rel).filter(|p| p.is_file())
+        if !piece.job_id.is_empty()
+            && let Some(p) = lookup(&piece.job_id).filter(|p| p.is_file())
         {
             return Some(p);
         }
@@ -622,6 +684,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                 stabilization,
                 motion_blur,
                 shadow_pieces,
+                shadow_ranges,
                 ..
             } => {
                 let kit = self.video.ok_or("a video layer, with no video decoder")?;
@@ -659,17 +722,17 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                 let mut picture: Rc<Picture>;
                 let mut working_size: (u32, u32);
                 let mut staged_size: Option<(u32, u32)> = None;
-                let mut offline = false;
+                let offline: bool;
+                let mut input_color_applied = false;
 
-                if shadow_pieces.is_empty()
-                    && let (Some(mb), Some(retime)) = (motion_blur, kit.retime)
-                {
-                    let framing = stabilization.as_ref().and_then(resolve_framing);
-                    let Some((out_pic, out_dim)) = retime.render_video_layer(
+                if let (Some(mb), Some(retime)) = (motion_blur, kit.retime) {
+                    let framing = stabilization.as_deref().and_then(resolve_framing);
+                    let Some(retimed) = retime.render_video_layer(
                         self.device,
                         encoder,
                         self.compositor.pool(),
                         kit,
+                        self.effects,
                         &layer.id,
                         media_id,
                         orig_path.as_deref(),
@@ -677,55 +740,42 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                         (self.project.width, self.project.height),
                         scene.fps,
                         frame,
-                        stabilization.as_ref(),
+                        stabilization.as_deref(),
                         framing,
+                        input_color.as_deref(),
+                        shadow_pieces,
+                        shadow_ranges,
                         mb,
                     )?
                     else {
                         return Ok(());
                     };
-                    picture = out_pic;
-                    working_size = out_dim;
-                    if stabilization.as_ref().is_some_and(|s| s.enabled) && kit.stages.is_some() {
-                        staged_size = Some(out_dim);
-                    }
+                    picture = retimed.picture;
+                    working_size = retimed.size;
+                    offline = retimed.offline;
+                    staged_size = retimed.staged.then_some(retimed.size);
+                    input_color_applied = retimed.input_color_applied;
                 } else {
-                    let mut decoded_video: Option<VideoFrame> = None;
-                    if !shadow_pieces.is_empty()
-                        && let Some(from_path) = kit.frame_from_path
-                    {
-                        let source_fps = clip.source_fps.unwrap_or(scene.fps).max(1.0);
-                        let source_frame_idx = (seconds * source_fps).round() as i64;
-                        if let Some(piece) = shadow_pieces.iter().find(|p| {
-                            source_frame_idx >= p.start_frame
-                                && source_frame_idx < p.start_frame + p.frames
-                        }) && let Some(piece_file) = resolve_shadow_piece_path(
-                            piece,
-                            orig_path.as_deref(),
-                            kit.original_path,
-                        ) {
-                            let rel_seconds =
-                                (seconds - (piece.start_frame as f64 / source_fps)).max(0.0);
-                            let cache_key = shadow_piece_cache_key(media_id, piece);
-                            decoded_video =
-                                from_path(encoder, &layer.id, &cache_key, &piece_file, rel_seconds)
-                                    .map_err(|e| format!("the shadow piece `{}`: {e}", layer.id))?;
-                        }
-                    }
-                    let video = match decoded_video {
-                        Some(v) => v,
-                        None => match (kit.frames)(encoder, &layer.id, media_id, seconds)
-                            .map_err(|e| format!("the video `{}`: {e}", layer.id))?
-                        {
-                            Some(v) => v,
-                            None => return Ok(()),
-                        },
+                    let source_fps = clip.source_fps.unwrap_or(scene.fps).max(1.0);
+                    let Some(video) = fetch_video_source_frame(
+                        kit,
+                        encoder,
+                        &layer.id,
+                        media_id,
+                        orig_path.as_deref(),
+                        shadow_pieces,
+                        shadow_ranges,
+                        source_fps,
+                        seconds,
+                    )?
+                    else {
+                        return Ok(());
                     };
                     picture = video.picture;
                     working_size = video.size;
                     offline = video.offline;
                     if !offline
-                        && let Some(stab) = stabilization
+                        && let Some(stab) = stabilization.as_deref()
                         && stab.enabled
                         && let (Some(src_tex), Some(stages), Some(queue), Some(original)) = (
                             video.texture.as_deref(),
@@ -734,7 +784,6 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                             orig_path.as_deref(),
                         )
                     {
-                        let source_fps = clip.source_fps.unwrap_or(scene.fps).max(1.0);
                         let framing = resolve_framing(stab);
                         let req = VideoStageRequest {
                             layer_id: &layer.id,
@@ -766,6 +815,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                     }
                 }
                 if !offline
+                    && !input_color_applied
                     && let (Some(color_id), Some(fx_kit)) = (input_color, self.effects)
                     && let Some(space) = fx_kit.chain.color_spaces().get(color_id)
                 {

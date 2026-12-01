@@ -168,7 +168,7 @@
         },
         "video-codec-fallback": {
           "title": "Codec fallback will be used",
-          "detail": "The selected codec is unavailable here. DroneClean Studio will export {{codec}} in {{container}} instead.",
+          "detail": "The selected codec is unavailable here. Video Editor will export {{codec}} in {{container}} instead.",
           "fix": "Keep this fallback or choose another supported codec manually."
         },
         "video-codec-supported": {
@@ -195,7 +195,7 @@
         },
         "worker-animated-image-fallback": {
           "title": "Animated images require main-thread export",
-          "detail": "GIF/WebP image items cannot render in the export worker yet. DroneClean Studio will fall back automatically.",
+          "detail": "GIF/WebP image items cannot render in the export worker yet. Video Editor will fall back automatically.",
           "fix": "For faster worker export, replace animated images with video clips before exporting."
         },
         "worker-audio-context-fallback": {

@@ -2,23 +2,46 @@
 //! `VectorBlur` shutter blur) rendered through [`FrameDrawer`].
 
 use editor_core::project::Project;
+use editor_engine::kits::Effects;
 use editor_engine::retime::RetimePasses;
 use editor_engine::scene::{FrameDrawer, VideoKit, place};
 use editor_engine::video::Videos;
+use editor_gpu::color::ColorSpaceRegistry;
 use editor_gpu::compositing::Compositor;
 use editor_gpu::device::Gpu;
 use editor_gpu::interop::Importer;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-const PROJECT: &str = r##"{
+fn project_json(
+    source_duration: i64,
+    shutter_degrees: f64,
+    smooth_slow_motion: &str,
+    extra_video_fields: &str,
+    use_curve: bool,
+) -> String {
+    let timing_fields = if use_curve {
+        r#""speedCurve": {
+        "keys": [
+          { "frame": 0, "speed": 4.0, "ease": "smooth" },
+          { "frame": 9, "speed": 0.45 },
+          { "frame": 21, "speed": 0.45, "ease": "smooth" },
+          { "frame": 30, "speed": 4.0 }
+        ]
+      },"#
+    } else {
+        r#""speed": 1,"#
+    };
+    format!(
+        r##"{{
   "schemaVersion": 15,
   "id": "retime-test",
   "name": "retime-test",
-  "metadata": { "width": 256, "height": 144, "fps": 30, "backgroundColor": "#000000" },
-  "timeline": {
-    "tracks": [{ "id": "t0", "kind": "video", "visible": true, "solo": false, "order": 0, "items": [] }],
-    "items": [{
+  "metadata": {{ "width": 256, "height": 144, "fps": 30, "backgroundColor": "#000000" }},
+  "timeline": {{
+    "tracks": [{{ "id": "t0", "kind": "video", "visible": true, "solo": false, "order": 0, "items": [] }}],
+    "items": [{{
       "id": "v0",
       "trackId": "t0",
       "from": 0,
@@ -29,52 +52,125 @@ const PROJECT: &str = r##"{
       "sourceHeight": 144,
       "sourceFps": 30,
       "sourceStart": 0,
-      "sourceDuration": 60,
-      "speed": 1,
+      "sourceDuration": {source_duration},
       "embeddedAudioMuted": true,
-      "speedCurve": {
-        "keys": [
-          { "frame": 0, "speed": 4.0, "ease": "smooth" },
-          { "frame": 9, "speed": 0.45 },
-          { "frame": 21, "speed": 0.45, "ease": "smooth" },
-          { "frame": 30, "speed": 4.0 }
-        ]
-      },
-      "motionBlur": {
-        "shutterDegrees": 180,
-        "smoothSlowMotion": "optical-flow",
+      {timing_fields}
+      "motionBlur": {{
+        "shutterDegrees": {shutter_degrees},
+        "smoothSlowMotion": "{smooth_slow_motion}",
         "flowDetail": "normal",
         "flowEdges": "mix"
-      },
-      "transform": { "x": 0, "y": 0, "width": 256, "height": 144, "rotation": 0, "opacity": 1 }
-    }],
+      }}{extra_video_fields},
+      "transform": {{ "x": 0, "y": 0, "width": 256, "height": 144, "rotation": 0, "opacity": 1 }}
+    }}],
     "transitions": [],
     "keyframes": [],
     "compositions": []
-  }
-}"##;
+  }}
+}}"##
+    )
+}
 
-#[test]
-fn renders_speed_curve_optical_flow_and_vector_blur_frames() {
-    let gpu = Gpu::new(false).expect("GPU");
-    let importer = Importer::new(&gpu).expect("importer");
-    let project = Project::parse(PROJECT).expect("parse smooth project");
-    let clip =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/testsrc2-256x144-30fps.mp4");
+fn f16_to_f32(bits: u16) -> f32 {
+    let sign = u32::from(bits & 0x8000) << 16;
+    let exp = u32::from((bits >> 10) & 0x1F);
+    let frac = u32::from(bits & 0x03FF);
+    if exp == 0 {
+        if frac == 0 {
+            return f32::from_bits(sign);
+        }
+        let mut e = 127 - 14;
+        let mut f = frac;
+        while (f & 0x0400) == 0 {
+            f <<= 1;
+            e -= 1;
+        }
+        f &= 0x03FF;
+        f32::from_bits(sign | (e << 23) | (f << 13))
+    } else if exp == 31 {
+        f32::from_bits(sign | 0x7F80_0000 | (frac << 13))
+    } else {
+        f32::from_bits(sign | ((exp + 127 - 15) << 23) | (frac << 13))
+    }
+}
+
+fn readback_rgba16f(
+    gpu: &Gpu,
+    texture: &wgpu::Texture,
+    mut encoder: wgpu::CommandEncoder,
+) -> Vec<f32> {
+    let (w, h) = (texture.width(), texture.height());
+    let row = (w * 8).next_multiple_of(256);
+    let buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("retime readback"),
+        size: u64::from(row * h),
+        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    encoder.copy_texture_to_buffer(
+        texture.as_image_copy(),
+        wgpu::TexelCopyBufferInfo {
+            buffer: &buf,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(row),
+                rows_per_image: Some(h),
+            },
+        },
+        texture.size(),
+    );
+    gpu.queue.submit([encoder.finish()]);
+    let slice = buf.slice(..);
+    slice.map_async(wgpu::MapMode::Read, |r| r.expect("map"));
+    gpu.device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .expect("poll");
+    let raw = slice.get_mapped_range().expect("mapped");
+    let mut out = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        for x in 0..(w * 4) {
+            let at = (y * row + x * 2) as usize;
+            let bits = u16::from_le_bytes([raw[at], raw[at + 1]]);
+            out.push(f16_to_f32(bits));
+        }
+    }
+    out
+}
+
+fn render_project_pixels(
+    gpu: &Gpu,
+    project: &Project,
+    clip: &Path,
+    frames_to_render: &[i64],
+    with_effects: bool,
+) -> Vec<Vec<f32>> {
+    let importer = Importer::new(gpu).expect("importer");
     let videos = Videos::new(
         &gpu.device,
         &gpu.queue,
         &importer,
-        HashMap::from([("m".into(), clip)]),
+        HashMap::from([("m".into(), clip.to_path_buf())]),
     );
     let format = wgpu::TextureFormat::Rgba16Float;
     let compositor = Compositor::new(&gpu.device, format);
     let retime = RetimePasses::new(format);
+    let registry = Arc::new(ColorSpaceRegistry::with_defaults());
+    let effects_passes = Effects::with_pool_and_color_spaces(
+        &gpu.device,
+        format,
+        compositor.pool().clone(),
+        registry,
+    )
+    .expect("effects passes");
+    let effect_kit = effects_passes.kit();
     let frames = |e: &mut wgpu::CommandEncoder, l: &str, m: &str, s: f64| videos.frame(e, l, m, s);
+    let from_path = |e: &mut wgpu::CommandEncoder, l: &str, k: &str, p: &Path, s: f64| {
+        videos.frame_from_path(e, l, k, p, s)
+    };
     let orig = |m: &str| videos.original_path(m);
     let kit = VideoKit {
         frames: &frames,
-        frame_from_path: None,
+        frame_from_path: Some(&from_path),
         original_path: Some(&orig),
         stages: None,
         queue: Some(&gpu.queue),
@@ -84,13 +180,13 @@ fn renders_speed_curve_optical_flow_and_vector_blur_frames() {
         device: &gpu.device,
         compositor: &compositor,
         format,
-        project: &project,
+        project,
         pictures: &|_| None,
         place: &place,
         text: None,
         lottie: None,
         transitions: None,
-        effects: None,
+        effects: with_effects.then_some(&effect_kit),
         pin: None,
         video: Some(&kit),
     };
@@ -109,8 +205,8 @@ fn renders_speed_curve_optical_flow_and_vector_blur_frames() {
         view_formats: &[],
     });
 
-    // Frame 1 hits fast ramp (RSMB multi-sample shutter blur); frame 15 hits slow-mo hold (OpticalFlow interpolation + blur).
-    for frame in [1_i64, 15_i64] {
+    let mut out = Vec::with_capacity(frames_to_render.len());
+    for &frame in frames_to_render {
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         let placed = drawer.layers(&mut encoder, frame).expect("drawer.layers");
         assert_eq!(placed.len(), 1);
@@ -122,8 +218,106 @@ fn renders_speed_curve_optical_flow_and_vector_blur_frames() {
             project.background,
             &resolved,
         );
-        gpu.queue.submit([encoder.finish()]);
+        let pixels = readback_rgba16f(gpu, &canvas, encoder);
         videos.retire(&gpu.queue);
+        assert!(pixels.iter().all(|v| v.is_finite()), "non-finite pixel");
+        let max_rgb = pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| c[0].max(c[1]).max(c[2]))
+            .fold(0.0_f32, f32::max);
+        assert!(
+            max_rgb > 0.1,
+            "expected non-black rendered frame at {frame}"
+        );
+        out.push(pixels);
     }
-    let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+    drop(videos);
+    out
+}
+
+fn mean_abs_rgb_diff(a: &[f32], b: &[f32]) -> f32 {
+    assert_eq!(a.len(), b.len());
+    let mut sum = 0.0_f64;
+    let mut count = 0usize;
+    for (ca, cb) in a.as_chunks::<4>().0.iter().zip(b.as_chunks::<4>().0.iter()) {
+        for ch in 0..3 {
+            sum += f64::from((ca[ch] - cb[ch]).abs());
+            count += 1;
+        }
+    }
+    (sum / count.max(1) as f64) as f32
+}
+
+#[test]
+fn renders_speed_curve_optical_flow_and_vector_blur_frames() {
+    let gpu = Gpu::new(true).expect("GPU with validation");
+    let clip =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/testsrc2-256x144-30fps.mp4");
+    let piece_path = clip.to_string_lossy().replace('\\', "\\\\");
+
+    // 1. Optical-flow slow-mo + 180deg RSMB vs shutter 0deg vs blend.
+    let blur_proj =
+        Project::parse(&project_json(60, 180.0, "optical-flow", "", true)).expect("blur proj");
+    let sharp_proj =
+        Project::parse(&project_json(60, 0.0, "optical-flow", "", true)).expect("sharp proj");
+    let blend_proj = Project::parse(&project_json(60, 0.0, "blend", "", true)).expect("blend proj");
+
+    let blur_frames = render_project_pixels(&gpu, &blur_proj, &clip, &[1, 15], false);
+    let sharp_frames = render_project_pixels(&gpu, &sharp_proj, &clip, &[1, 15], false);
+    let blend_frames = render_project_pixels(&gpu, &blend_proj, &clip, &[15], false);
+
+    let blur_diff = mean_abs_rgb_diff(&blur_frames[0], &sharp_frames[0]);
+    assert!(
+        blur_diff > 0.002,
+        "180deg vector blur should measurably differ from 0deg shutter at frame 1 (diff={blur_diff})"
+    );
+
+    let flow_vs_blend = mean_abs_rgb_diff(&sharp_frames[1], &blend_frames[0]);
+    assert!(
+        flow_vs_blend > 0.0005,
+        "optical-flow slow-mo frame 15 should differ from frame blend (diff={flow_vs_blend})"
+    );
+
+    // 2. Clip-end boundary truncation (flow_phase truncated to 1 sample cleanly).
+    let clip_end_proj =
+        Project::parse(&project_json(24, 180.0, "optical-flow", "", true)).expect("clip end proj");
+    render_project_pixels(&gpu, &clip_end_proj, &clip, &[28, 29], false);
+
+    // 3. `shadowRemoval.pieces` + `motionBlur`: shadow piece still swaps inside range without disabling retime.
+    let shadow_extra = format!(
+        r#", "shadowRemoval": {{"mark": {{"x": 64, "y": 64, "sourceFrame": 10, "radius": 12}}, "ranges": [], "pending": [], "pieces": [{{"jobId": "job-1", "path": "{piece_path}", "startFrame": 10, "frames": 10}}]}}"#
+    );
+    let base_1x =
+        Project::parse(&project_json(60, 0.0, "optical-flow", "", false)).expect("base 1x");
+    let shadow_1x = Project::parse(&project_json(60, 0.0, "optical-flow", &shadow_extra, false))
+        .expect("shadow + retime");
+    let base_f12 = render_project_pixels(&gpu, &base_1x, &clip, &[12], true);
+    let shadow_f12 = render_project_pixels(&gpu, &shadow_1x, &clip, &[12], true);
+    let base_f2 = render_project_pixels(&gpu, &base_1x, &clip, &[2], true);
+    assert!(
+        mean_abs_rgb_diff(&shadow_f12[0], &base_f12[0]) > 0.005,
+        "shadowRemoval piece should swap inside range even when motionBlur is active"
+    );
+    assert!(
+        mean_abs_rgb_diff(&shadow_f12[0], &base_f2[0]) < 1e-4,
+        "shadow piece relative frame 2 should match clip frame 2"
+    );
+
+    // 4. `inputColor` (`rec2020-hlg`) + `motionBlur` runs input color transform before VectorBlur cleanly.
+    let hlg_proj = Project::parse(&project_json(
+        60,
+        180.0,
+        "optical-flow",
+        r#", "inputColor": "rec2020-hlg""#,
+        true,
+    ))
+    .expect("hlg + motionBlur");
+    let hlg_frames = render_project_pixels(&gpu, &hlg_proj, &clip, &[1], true);
+    let hlg_diff = mean_abs_rgb_diff(&hlg_frames[0], &blur_frames[0]);
+    assert!(
+        hlg_diff > 0.005,
+        "rec2020-hlg inputColor before VectorBlur should measurably differ from untreated blur frame (diff={hlg_diff})"
+    );
 }

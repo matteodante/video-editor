@@ -4,7 +4,7 @@ Maintained index for verifying user-facing behavior of the standalone MIT Editor
 
 ## Baseline preconditions
 
-- Work from `/Volumes/UGREEN-SSD/Projects/editor`.
+- Work from the repository root (`editor/`).
 - Set `RUN_ID=<unique>` so scratch data in `/tmp/editor-verify-$RUN_ID` does not collide.
 - Built artifacts exist (`target/debug/editor` or `target/release/editor`, `vendor/ffmpeg/macos-arm64/lib`, and `desktop/apps/standalone/dist/editor_bridge.node`).
 - Run `verify-editor.sh doctor` before any drive command and require exit code 0.

@@ -55,6 +55,7 @@ interface ProjectCardProps {
 
 const ASPECT_RATIO_LABELS: readonly { readonly ratio: number; readonly label: string }[] = [
   { ratio: 16 / 9, label: '16:9' },
+  { ratio: 9 / 16, label: '9:16' },
   { ratio: 4 / 3, label: '4:3' },
   { ratio: 1, label: '1:1' },
   { ratio: 21 / 9, label: '21:9' },

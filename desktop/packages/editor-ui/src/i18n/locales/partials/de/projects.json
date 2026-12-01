@@ -112,7 +112,7 @@
       "selectedCount_other": "{{count}} ausgewählt",
       "deleteN_one": "{{count}} löschen",
       "deleteN_other": "{{count}} löschen",
-      "welcomeTitle": "Willkommen bei DroneClean Studio",
+      "welcomeTitle": "Willkommen bei Video Editor",
       "welcomeDescription": "Beginne, indem du dein erstes Videoprojekt erstellst. Wähle deine Auflösung, Bildrate und leg los mit dem Bearbeiten!",
       "noResultsTitle": "Keine Projekte gefunden",
       "noResultsDescription": "Wir konnten keine Projekte finden, die deinen Suchkriterien entsprechen. Versuche, deine Filter oder Suchbegriffe anzupassen.",
@@ -179,9 +179,9 @@
     },
     "workspaceGate": {
       "unsupportedBrowser": "Nicht unterstützter Browser",
-      "unsupportedBrowserDescription": "DroneClean Studio benötigt einen Chromium-basierten Browser (Chrome, Edge, Brave, Arc) für seinen Arbeitsbereich-Ordnerspeicher. Firefox und Safari unterstützen die File System Access API noch nicht.",
+      "unsupportedBrowserDescription": "Video Editor benötigt einen Chromium-basierten Browser (Chrome, Edge, Brave, Arc) für seinen Arbeitsbereich-Ordnerspeicher. Firefox und Safari unterstützen die File System Access API noch nicht.",
       "pickTitle": "Wähle deinen Arbeitsbereich-Ordner",
-      "pickDescription": "DroneClean Studio speichert alle deine Projekte, Medien und Caches als einfache Dateien in einem Ordner, den du kontrollierst. Wähle einen beliebigen Ordner auf der Festplatte – deine Projekte werden dort gespeichert.",
+      "pickDescription": "Video Editor speichert alle deine Projekte, Medien und Caches als einfache Dateien in einem Ordner, den du kontrollierst. Wähle einen beliebigen Ordner auf der Festplatte – deine Projekte werden dort gespeichert.",
       "chooseFolder": "Ordner auswählen",
       "workspaceGuide": "Workspace-Anleitung",
       "pickTip": "Tipp: Wähle einen Ordner in Dropbox, iCloud oder Google Drive, um Projekte über Geräte hinweg zu synchronisieren. Du kannst ihn später verschieben.",
@@ -190,16 +190,16 @@
       "chooseDifferentFolder": "Anderen Ordner auswählen",
       "reconnect": "Erneut verbinden",
       "folderPermissionDenied": "Die Berechtigung wurde nicht erteilt. Wähle einen Ordner und erlaube Lese-/Schreibzugriff, um fortzufahren.",
-      "folderPickFailed": "DroneClean Studio konnte diesen Ordner nicht öffnen. Versuche es mit einem normalen bearbeitbaren Ordner und erlaube Lese-/Schreibzugriff.",
+      "folderPickFailed": "Video Editor konnte diesen Ordner nicht öffnen. Versuche es mit einem normalen bearbeitbaren Ordner und erlaube Lese-/Schreibzugriff.",
       "reconnectPermissionDenied": "Berechtigung verweigert. Verbinde den Arbeitsbereich erneut oder wähle einen anderen Ordner.",
       "temporaryFolder": "Dieser Ordner ist ein temporärer Systemordner: Das System kann ihn löschen, und Ihre Projekte mit ihm. Wählen Sie einen anderen Ordner.",
       "unreachableFolder": "Der Arbeitsordner „{{name}}“ konnte nicht geöffnet werden: Er wurde verschoben, umbenannt oder gelöscht, oder er ist schreibgeschützt. Wähle einen Ordner."
     },
     "workspaceOwner": {
-      "title": "Dieser Ordner ist in einem anderen DroneClean Studio Fenster geöffnet",
+      "title": "Dieser Ordner ist in einem anderen Video Editor Fenster geöffnet",
       "heldSince": "{{holder}} hat diesen Ordner seit {{time}} geöffnet.",
-      "holderDesktop": "Die DroneClean Studio App auf diesem Mac",
-      "holderWeb": "Ein DroneClean Studio Browserfenster",
+      "holderDesktop": "Die Video Editor App auf diesem Mac",
+      "holderWeb": "Ein Video Editor Browserfenster",
       "stale": "Seit über einer Minute kein Lebenszeichen mehr – es läuft nicht mehr. Du kannst übernehmen.",
       "takeOver": "Übernehmen",
       "readOnly": "Dieser Arbeitsbereich ist in einem anderen Fenster geöffnet; Änderungen hier werden nicht gespeichert",
@@ -488,7 +488,7 @@
     },
     "routeError": {
       "title": "Etwas ist schiefgelaufen",
-      "description": "DroneClean Studio konnte diese Seite nicht vollständig laden.",
+      "description": "Video Editor konnte diese Seite nicht vollständig laden.",
       "projectNotFoundTitle": "Dieses Projekt wurde nicht gefunden",
       "projectNotFoundDescription": "Es wurde möglicherweise verschoben, gelöscht oder über einen alten Link geöffnet. Deine anderen Projekte sind weiterhin in deinem Arbeitsbereich verfügbar.",
       "backToProjects": "Zurück zu den Projekten",
@@ -496,9 +496,9 @@
       "copyDetails": "Fehlerdetails kopieren",
       "detailsCopied": "Fehlerdetails kopiert",
       "copyFailed": "Details konnten nicht kopiert werden",
-      "causePermission": "DroneClean Studio hat keine Berechtigung mehr für deinen Arbeitsordner. Verbinde ihn erneut oder wähle einen anderen Ordner.",
+      "causePermission": "Video Editor hat keine Berechtigung mehr für deinen Arbeitsordner. Verbinde ihn erneut oder wähle einen anderen Ordner.",
       "causeMissing": "Dein Arbeitsordner wurde nicht gefunden. Möglicherweise wurde er verschoben, umbenannt oder gelöscht.",
-      "causeUnsupported": "Dein Arbeitsordner liegt auf einem Laufwerk, das nicht alles unterstützt, was DroneClean Studio benötigt. Cloud-synchronisierte Ordner und Netzwerkordner verhalten sich häufig so. Ein Ordner auf einer lokalen Festplatte behebt das meist."
+      "causeUnsupported": "Dein Arbeitsordner liegt auf einem Laufwerk, das nicht alles unterstützt, was Video Editor benötigt. Cloud-synchronisierte Ordner und Netzwerkordner verhalten sich häufig so. Ein Ordner auf einer lokalen Festplatte behebt das meist."
     }
   }
 }

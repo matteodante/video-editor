@@ -9,11 +9,12 @@ permissions:
   contents: read
 
 env:
+  ONNXRUNTIME_NODE_INSTALL: skip
   ONNXRUNTIME_NODE_INSTALL_CUDA: skip
 
 jobs:
   desktop-and-boundaries:
-    name: TypeScript, UI Boundaries & Rustfmt
+    name: TypeScript, UI Boundaries, Rustfmt & Core Tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -22,8 +23,16 @@ jobs:
         with:
           components: rustfmt
 
+      - uses: Swatinem/rust-cache@v2
+
       - name: Check Rust formatting
         run: cargo fmt --all --check
+
+      - name: Check Rust workspace boundaries
+        run: cargo xtask check-boundaries
+
+      - name: Run pure-Rust core tests (editor-types, editor-core)
+        run: cargo test -p editor-types -p editor-core
 
       - uses: actions/setup-node@v4
         with:

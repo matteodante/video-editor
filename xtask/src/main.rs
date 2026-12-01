@@ -305,6 +305,8 @@ fn check_boundaries() -> ExitCode {
     problems.extend(origin_problems(&root));
     // 8. Windows-safe dynamic imports in scripts
     problems.extend(script_problems(&root));
+    // 9. No local machine paths or LGPL licence leaks in public tree
+    problems.extend(leak_problems(&root));
     if problems.is_empty() {
         println!("check-boundaries: {} packages, no problem", packages.len());
         ExitCode::SUCCESS
@@ -583,6 +585,58 @@ fn has_word(code: &str, token: &str) -> bool {
         start = at + token.len();
     }
     false
+}
+
+fn leak_problems(root: &Path) -> Vec<String> {
+    let forbidden: &[(&str, &str)] = &[
+        (concat!("/Users/", "matteodante"), "local macOS user path"),
+        (
+            concat!("/Volumes/", "UGREEN-SSD"),
+            "local external SSD path",
+        ),
+        (concat!("C:\\Users\\", "Matteo"), "local Windows user path"),
+        (
+            concat!("GNU Lesser General ", "Public License"),
+            "LGPL licence notice",
+        ),
+    ];
+    let skip_dirs = [".git", "target", "node_modules", "vendor", "out", "dist"];
+    let skip_files = ["xtask/src/main.rs", "THIRD_PARTY_NOTICES.md", "ORIGINS.md"];
+    let mut problems = Vec::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name();
+            let name_str = name.to_string_lossy();
+            if path.is_dir() {
+                if !skip_dirs.contains(&name_str.as_ref()) {
+                    stack.push(path);
+                }
+                continue;
+            }
+            let rel = path
+                .strip_prefix(root)
+                .unwrap_or(&path)
+                .to_string_lossy()
+                .replace('\\', "/");
+            if skip_files.contains(&rel.as_str()) {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            for &(needle, desc) in forbidden {
+                if text.contains(needle) {
+                    problems.push(format!("{rel} contains {desc} ({needle})"));
+                }
+            }
+        }
+    }
+    problems
 }
 
 #[cfg(test)]

@@ -204,7 +204,7 @@
       "socketDescription": "La aplicación escucha aquí mientras el interruptor está activado; solo tu usuario puede leerlo.",
       "copy": "Copiar",
       "copied": "Copiado",
-      "conflict": "Otra ventana de DroneClean Studio ya está sirviendo el acceso de agentes.",
+      "conflict": "Otra ventana de Video Editor ya está sirviendo el acceso de agentes.",
       "error": "El acceso de agentes no pudo iniciarse.",
       "stateFailed": "No se pudo leer el estado del acceso de agentes.",
       "snippetsTitle": "Conectar un cliente",
@@ -224,14 +224,14 @@
     },
     "privacy": {
       "title": "Privacidad",
-      "intro": "DroneClean Studio no envía nada sobre ti ni sobre tu trabajo a menos que lo actives aquí.",
+      "intro": "Video Editor no envía nada sobre ti ni sobre tu trabajo a menos que lo actives aquí.",
       "crashReports": "Enviar informes de errores",
       "crashReportsDescription": "Cuando el editor encuentra un error, envía el error y dónde ocurrió en el código, con la versión y el sistema operativo, a Sentry (UE), para poder corregirlo.",
       "usageStats": "Enviar estadísticas de uso anónimas",
       "usageStatsDescription": "Cuenta algunos momentos (abrir la app, crear un proyecto, terminar una exportación, conectar un agente de IA, quitar una sombra) con un id aleatorio de esta instalación, a PostHog (UE). Al desactivarlo se olvida el id.",
       "updateCheck": "Buscar versiones nuevas",
       "updateCheckDescription": "Al iniciar la app (como máximo una vez al día), pide a GitHub el número de la última versión y te avisa si hay una más reciente. GitHub ve tu dirección IP; no se envía nada más sobre ti ni sobre tu trabajo. Si lo desactivas, no se hace ninguna petición.",
-      "updateNoticeTitle": "DroneClean Studio {{version}} está disponible",
+      "updateNoticeTitle": "Video Editor {{version}} está disponible",
       "updateNoticeDownload": "Descargar",
       "updateNoticeLater": "Más tarde",
       "never": "Nunca se envía: tus vídeos, fotogramas, nombres de archivos y carpetas, nombres de proyectos ni tu cuenta. Tu dirección IP no se guarda."
@@ -239,7 +239,7 @@
   },
   "telemetry": {
     "notice": {
-      "title": "Ayuda a mejorar DroneClean Studio",
+      "title": "Ayuda a mejorar Video Editor",
       "both": "¿Enviar informes de errores y estadísticas de uso anónimas? Los informes dicen qué falló; las estadísticas cuentan qué funciones se usan. No se envía nada sin tu permiso.",
       "crashOnly": "¿Enviar informes de errores cuando algo falle? Dicen qué falló y en qué parte del código del editor. No se envía nada sin tu permiso.",
       "usageOnly": "¿Enviar estadísticas de uso anónimas? Cuentan qué funciones se usan. No se envía nada sin tu permiso.",
@@ -250,14 +250,14 @@
   },
   "docs": {
     "title": "Documentación",
-    "openStudio": "Abrir DroneClean Studio",
+    "openStudio": "Abrir Video Editor",
     "home": "Inicio",
     "searchPlaceholder": "Buscar en la documentación",
     "searchLabel": "Buscar en la documentación",
     "overview": "Resumen de la documentación",
     "noMatches": "Ninguna página coincide con “{{query}}”.",
-    "documentation": "Documentación de DroneClean Studio",
-    "userGuide": "Guía del usuario de DroneClean Studio",
+    "documentation": "Documentación de Video Editor",
+    "userGuide": "Guía del usuario de Video Editor",
     "homeIntro": "Empieza por la configuración, los espacios de trabajo, la importación de medios, la edición en la línea de tiempo y la exportación. Usa las páginas de referencia cuando necesites un control concreto, un atajo o una solución a un problema.",
     "startEditing": "Empezar a editar",
     "fixProblem": "Resolver un problema",
@@ -276,7 +276,7 @@
     },
     "related": "Relacionado",
     "notFoundTitle": "Página de documentación no encontrada",
-    "notFoundText": "Esta dirección no corresponde a ninguna guía publicada de DroneClean Studio.",
+    "notFoundText": "Esta dirección no corresponde a ninguna guía publicada de Video Editor.",
     "backToDocs": "Volver a la documentación"
   }
 }

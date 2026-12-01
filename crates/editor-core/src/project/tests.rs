@@ -531,7 +531,18 @@ fn refuses_the_audio_it_does_not_mix_and_invalid_video_stages() {
         ),
         (r#", "speedCurve": {}"#, "`keys` list"),
         (r#", "speedCurve": {"keys": []}"#, "`speedCurve` is invalid"),
-        (r#", "sourceFrameOffset": {}"#, "`sourceFrameOffset`"),
+        (
+            r#", "speedCurve": {"keys": [{"frame": 0, "speed": 1.0, "ease": "smooth", "easeSlice": {"offset": 0, "length": 10, "from": 0.0, "to": 1.0}}, {"frame": 5, "speed": 2.0}]}"#,
+            "easeSlice",
+        ),
+        (
+            r#", "embeddedAudioMuted": false, "speedCurve": {"keys": [{"frame": 0, "speed": 2.0}, {"frame": 10, "speed": 0.5}]}"#,
+            "unmuted audio",
+        ),
+        (
+            r#", "sourceFrameOffset": {"num": 5, "den": 4}"#,
+            "`sourceFrameOffset`",
+        ),
         (r#", "isReversed": true"#, "reversed"),
         (r#", "fadeIn": 0.5"#, "fades"),
         (r#", "speed": 0"#, "not a positive number"),
@@ -581,6 +592,37 @@ fn refuses_the_audio_it_does_not_mix_and_invalid_video_stages() {
     assert!(mb.high_detail);
     assert!(mb.nearest_edges);
     assert!(parsed.audio().unwrap().clips.is_empty());
+
+    // `sourceFrameOffset`, legacy `blendSlowMotion`, and volume keyframes on base `-60 dB` clips:
+    let remainder_and_blend = project(
+        &VIDEO
+            .replace(r#""volume": 0"#, r#""volume": -60"#)
+            .replace(
+                "}",
+                r#", "sourceFrameOffset": {"num": 1, "den": 4}, "motionBlur": {"shutterDegrees": 90, "blendSlowMotion": true}}"#,
+            ),
+        r#","keyframes": [{"itemId": "v", "properties": [{"property": "volume", "keyframes": [{"id": "vk0", "frame": 0, "value": 0, "easing": "linear"}]}]}]"#,
+    );
+    let parsed_rem =
+        Project::parse(&remainder_and_blend).expect("sourceFrameOffset + blendSlowMotion + vol kf");
+    let Content::Video {
+        clip: rem_clip,
+        motion_blur: rem_mb,
+        ..
+    } = &parsed_rem.layers_at(7)[0].content
+    else {
+        panic!("expected video");
+    };
+    assert_eq!(
+        rem_clip.timing.remainder,
+        Some(crate::timeline::position::Remainder { num: 1, den: 4 })
+    );
+    assert_eq!(
+        rem_mb.unwrap().smooth_slow_motion,
+        Some(crate::timeline::motion_blur::SmoothSlowMotion::Blend)
+    );
+    assert_eq!(parsed_rem.audio().unwrap().clips.len(), 1);
+
     // `inputColor` and `look` are parsed (M7)
     let graded = VIDEO.replace(
         r#""volume": 0"#,
@@ -1246,12 +1288,13 @@ fn parses_stabilization_and_shadow_pieces_on_video() {
     let Content::Video {
         stabilization,
         shadow_pieces,
+        shadow_ranges,
         ..
     } = &parsed.layers()[0].content
     else {
         panic!("expected video");
     };
-    let stab = stabilization.as_ref().expect("stabilization present");
+    let stab = stabilization.as_deref().expect("stabilization present");
     assert!(stab.enabled);
     assert_eq!(stab.method, "Default");
     assert_eq!(stab.params.get("smoothness"), Some(&0.5));
@@ -1267,4 +1310,8 @@ fn parses_stabilization_and_shadow_pieces_on_video() {
         shadow_pieces[0].path.as_deref(),
         Some("media/m0/shadow/10_30.mp4")
     );
+    assert_eq!(shadow_ranges.len(), 1);
+    assert_eq!(shadow_ranges[0].job_id, "j1");
+    assert_eq!(shadow_ranges[0].start_frame, 10);
+    assert_eq!(shadow_ranges[0].end_frame, 40);
 }

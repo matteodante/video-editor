@@ -15,7 +15,7 @@ Use this skill to verify the real standalone Editor (`editor` CLI, MCP stdio ser
 
 ## Launch
 
-Run `verify-editor.sh` from the repository root (`/Volumes/UGREEN-SSD/Projects/editor`) with an explicit `RUN_ID` (default `verify-1`) so concurrent checks isolate their scratch files in `/tmp/editor-verify-$RUN_ID`:
+Run `verify-editor.sh` from the repository root with an explicit `RUN_ID` (default `verify-1`) so concurrent checks isolate their scratch files in `/tmp/editor-verify-$RUN_ID`:
 
 ```bash
 RUN_ID=verify-1 .agents/skills/verify-editor/scripts/verify-editor.sh doctor

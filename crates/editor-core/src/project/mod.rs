@@ -16,7 +16,7 @@ mod types;
 
 pub use types::{
     AdjustmentLayer, ClipLook, Composition, Content, Controller, Draw, Layer, MaskLayer,
-    MaskShapeKind, MaskVertex, MotionBlurSpec, Project, ReadMemo, ShadowPiece,
+    MaskShapeKind, MaskVertex, MotionBlurSpec, Project, ReadMemo, ShadowPiece, ShadowRange,
     StabilizationSettings, Timeline, TransitionDraw, TriangleDirection,
 };
 

@@ -42,7 +42,8 @@ cmd_doctor() {
   }
   addon_path="$ROOT_DIR/desktop/apps/standalone/dist/editor_bridge.node"
   if [ ! -f "$addon_path" ]; then
-    echo "WARN: standalone native addon missing at $addon_path (build with: npm --prefix desktop/apps/standalone run build)" >&2
+    echo "MISSING standalone native addon at $addon_path (run: npm --prefix desktop/apps/standalone run build)" >&2
+    return 1
   fi
   if [ ! -f "$FIXTURE" ]; then
     echo "MISSING test fixture: $FIXTURE" >&2
@@ -115,7 +116,11 @@ EOF
     echo "=== export mp4 ==="
     EDITOR_FFMPEG_LIBDIR="$ffmpeg_lib" "$cli" export "$proj" --out "$mp4" --media "clip0=$FIXTURE" --codec h264 --audio-codec none
   } >"$log" 2>&1
-  ffprobe -v error -show_entries stream=codec_name,width,height,nb_frames,r_frame_rate -show_entries format=duration,size -of default=noprint_wrappers=1 "$mp4" > "$probe_txt"
+  if command -v ffprobe >/dev/null 2>&1; then
+    ffprobe -v error -show_entries stream=codec_name,width,height,nb_frames,r_frame_rate -show_entries format=duration,size -of default=noprint_wrappers=1 "$mp4" > "$probe_txt"
+  else
+    echo "WARN: ffprobe not installed" > "$probe_txt"
+  fi
   test -s "$png"
   test -s "$mp4"
   cat "$probe_txt"

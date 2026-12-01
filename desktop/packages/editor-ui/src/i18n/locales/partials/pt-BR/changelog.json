@@ -1,16 +1,16 @@
 {
   "changelog": {
-    "homeAria": "Página inicial do DroneClean Studio",
+    "homeAria": "Página inicial do Video Editor",
     "backToHome": "Voltar ao início",
     "releaseNotes": "Notas da versão",
-    "title": "Novidades no DroneClean Studio",
+    "title": "Novidades no Video Editor",
     "description": "Um resumo semanal de novas ferramentas de edição, melhorias no fluxo de trabalho e correções. A versão mais recente está aberta; expanda qualquer semana anterior para ver a lista completa de alterações.",
     "latest": "Mais recente",
     "changeCount_one": "{{count}} alteração",
     "changeCount_other": "{{count}} alterações",
     "initialRelease": "Versão inicial",
     "ctaTitle": "Pronto para criar algo?",
-    "ctaDescription": "Abra o DroneClean Studio e coloque as ferramentas mais recentes em ação.",
-    "openEditor": "Abrir o DroneClean Studio"
+    "ctaDescription": "Abra o Video Editor e coloque as ferramentas mais recentes em ação.",
+    "openEditor": "Abrir o Video Editor"
   }
 }

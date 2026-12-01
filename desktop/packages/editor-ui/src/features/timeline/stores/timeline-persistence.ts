@@ -1063,10 +1063,15 @@ export async function saveTimeline(projectId: string): Promise<void> {
     // pre-await `project` snapshot would clobber those newer fields.
     // Clear the deprecated inline thumbnail field when using thumbnailId.
     const updatedAt = Date.now()
+    const allItems: unknown[] = [
+      ...(sanitizedTimeline.items ?? []),
+      ...(sanitizedTimeline.compositions?.flatMap((c) => c.items ?? []) ?? []),
+    ]
     const embeddedMedia = buildProjectMediaMap(
       useMediaLibraryStore.getState().mediaItems,
       getWorkspaceRoot(),
       project.media,
+      allItems,
     )
     await updateProject(projectId, {
       timeline: sanitizedTimeline,

@@ -23,6 +23,17 @@ const listeners = new Set<() => void>()
 
 export function setEditorExtensions(extensions: EditorExtensions): void {
   currentExtensions = extensions
+  if (typeof document !== 'undefined') {
+    const vars = extensions.brand?.themeVars
+    if (vars) {
+      for (const [name, value] of Object.entries(vars)) {
+        document.documentElement.style.setProperty(name, value)
+      }
+    }
+    if (extensions.brand?.appName) {
+      document.title = extensions.brand.appName
+    }
+  }
   for (const listener of listeners) listener()
 }
 

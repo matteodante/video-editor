@@ -287,7 +287,7 @@
     "projectUpgradeDialog": {
       "title": "開く前にプロジェクトをアップグレード",
       "versionMismatch": "<strong>{{projectName}}</strong>はプロジェクトスキーマ v{{storedSchemaVersion}} で保存されていますが、このビルドは v{{currentSchemaVersion}} を必要とします。",
-      "explanation": "DroneClean Studioはエディターを読み込む前にアップグレードできます。問題があった場合に元のデータを復元できるよう、まずアップグレード前のバックアップを作成します。",
+      "explanation": "Video Editorはエディターを読み込む前にアップグレードできます。問題があった場合に元のデータを復元できるよう、まずアップグレード前のバックアップを作成します。",
       "backupCopy": "バックアップコピー：<strong>{{backupName}}</strong>",
       "creatingBackup": "バックアップを作成中...",
       "confirm": "バックアップを作成してアップグレード"
@@ -643,7 +643,7 @@
       "clip": "クリップ",
       "size": "サイズ",
       "frameRate": "フレームレート",
-      "fpsRoundedHint": "DroneClean Studioはインポートしたビデオを最も近い対応プロジェクトフレームレートに合わせます。このクリップは {{fps}} fps を使用します。",
+      "fpsRoundedHint": "Video Editorはインポートしたビデオを最も近い対応プロジェクトフレームレートに合わせます。このクリップは {{fps}} fps を使用します。",
       "keepCurrent": "現在のままにする",
       "fpsOnly": "FPSのみ",
       "sizeOnly": "サイズのみ",
@@ -652,14 +652,14 @@
       "matchSize": "サイズを合わせる"
     },
     "editor": {
-      "appLabel": "DroneClean Studio ビデオエディター",
+      "appLabel": "Video Editor ビデオエディター",
       "upgrading": "プロジェクトをアップグレード中…",
       "backupCreated": "アップグレード前にバックアップを作成しました",
       "backupFailed": "アップグレード前のバックアップ作成に失敗しました",
       "tryAgain": "もう一度お試しください。",
       "projectSaved": "プロジェクトを保存しました",
       "projectSaveFailed": "プロジェクトの保存に失敗しました",
-      "projectBundle": "DroneClean Studio プロジェクトバンドル",
+      "projectBundle": "Video Editor プロジェクトバンドル",
       "readOnlyUpgrade": "このプロジェクトは開く前に更新が必要ですが、このウィンドウは読み取り専用（read-only）のため、更新を保存できません。ワークスペースを引き継ぐか、ワークスペースを持っているウィンドウでプロジェクトを開いてください。"
     },
     "audioMeters": {
@@ -989,7 +989,7 @@
         "savedToLibrary": "\"{{fileName}}\" をメディアライブラリに保存しました。",
         "savedAndAdded": "\"{{fileName}}\" を保存してタイムラインに追加しました。"
       },
-      "defaultTtsPrompt": "Welcome to DroneClean Studio. This voice was generated locally in the browser.",
+      "defaultTtsPrompt": "Welcome to Video Editor. This voice was generated locally in the browser.",
       "musicPresets": {
         "lofiChillLabel": "Lo-fi チル",
         "lofiChillPrompt": "温かい lo-fi ビート、ダスティなドラム、メロウなベース、夢のようなシンセリード",

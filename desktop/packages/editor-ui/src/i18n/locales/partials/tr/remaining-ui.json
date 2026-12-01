@@ -186,7 +186,7 @@
         "savedToLibrary": "\"{{fileName}}\" medya kitaplığına kaydedildi.",
         "savedAndAdded": "\"{{fileName}}\" kaydedildi ve zaman çizelgesine eklendi."
       },
-      "defaultTtsPrompt": "DroneClean Studio'ya hoş geldiniz. Bu ses tarayıcıda yerel olarak oluşturuldu.",
+      "defaultTtsPrompt": "Video Editor'ya hoş geldiniz. Bu ses tarayıcıda yerel olarak oluşturuldu.",
       "musicPresets": {
         "lofiChillLabel": "Lo-fi Rahat",
         "lofiChillPrompt": "Tozlu davullar, yumuşak bas ve rüya gibi synth melodisiyle sıcak lo-fi beat",

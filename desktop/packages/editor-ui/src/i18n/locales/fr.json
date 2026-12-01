@@ -204,7 +204,7 @@
       "socketDescription": "L'application écoute ici tant que l'interrupteur est activé ; seul votre utilisateur peut le lire.",
       "copy": "Copier",
       "copied": "Copié",
-      "conflict": "Une autre fenêtre de DroneClean Studio sert déjà l'accès des agents.",
+      "conflict": "Une autre fenêtre de Video Editor sert déjà l'accès des agents.",
       "error": "L'accès des agents n'a pas pu démarrer.",
       "stateFailed": "L'état de l'accès des agents n'a pas pu être lu.",
       "snippetsTitle": "Connecter un client",
@@ -224,14 +224,14 @@
     },
     "privacy": {
       "title": "Confidentialité",
-      "intro": "DroneClean Studio n'envoie rien sur vous ni sur votre travail, sauf si vous l'activez ici.",
+      "intro": "Video Editor n'envoie rien sur vous ni sur votre travail, sauf si vous l'activez ici.",
       "crashReports": "Envoyer les rapports de plantage",
       "crashReportsDescription": "Quand l'éditeur rencontre une erreur, il envoie l'erreur et l'endroit du code où elle s'est produite, avec la version et le système, à Sentry (UE), pour qu'elle soit corrigée.",
       "usageStats": "Envoyer des statistiques d'utilisation anonymes",
       "usageStatsDescription": "Compte quelques moments (ouvrir l'app, créer un projet, terminer un export, connecter un agent IA, retirer une ombre) sous un identifiant aléatoire de cette installation, à PostHog (UE). Le désactiver oublie l'identifiant.",
       "updateCheck": "Rechercher les nouvelles versions",
       "updateCheckDescription": "Au démarrage de l'app (au plus une fois par jour), demande à GitHub le numéro de la dernière version et vous prévient s'il en existe une plus récente. GitHub voit votre adresse IP ; rien d'autre sur vous ou votre travail n'est envoyé. Désactivée, aucune requête n'est faite.",
-      "updateNoticeTitle": "DroneClean Studio {{version}} est disponible",
+      "updateNoticeTitle": "Video Editor {{version}} est disponible",
       "updateNoticeDownload": "Télécharger",
       "updateNoticeLater": "Plus tard",
       "never": "Jamais envoyés : vos vidéos, images, noms de fichiers et de dossiers, noms de projets ou votre compte. Votre adresse IP n'est pas conservée."
@@ -239,7 +239,7 @@
   },
   "telemetry": {
     "notice": {
-      "title": "Aidez à améliorer DroneClean Studio",
+      "title": "Aidez à améliorer Video Editor",
       "both": "Envoyer des rapports de plantage et des statistiques d'utilisation anonymes ? Les rapports disent ce qui a échoué ; les statistiques comptent les fonctions utilisées. Rien n'est envoyé sans votre accord.",
       "crashOnly": "Envoyer des rapports de plantage en cas de problème ? Ils disent ce qui a échoué et où dans le code de l'éditeur. Rien n'est envoyé sans votre accord.",
       "usageOnly": "Envoyer des statistiques d'utilisation anonymes ? Elles comptent les fonctions utilisées. Rien n'est envoyé sans votre accord.",
@@ -250,14 +250,14 @@
   },
   "docs": {
     "title": "Documentation",
-    "openStudio": "Ouvrir DroneClean Studio",
+    "openStudio": "Ouvrir Video Editor",
     "home": "Accueil",
     "searchPlaceholder": "Rechercher dans la documentation",
     "searchLabel": "Rechercher dans la documentation",
     "overview": "Aperçu de la documentation",
     "noMatches": "Aucune page ne correspond à « {{query}} ».",
-    "documentation": "Documentation de DroneClean Studio",
-    "userGuide": "Guide d'utilisation de DroneClean Studio",
+    "documentation": "Documentation de Video Editor",
+    "userGuide": "Guide d'utilisation de Video Editor",
     "homeIntro": "Commencez par la configuration, les espaces de travail, l'importation des médias, le montage sur la timeline et l'exportation. Utilisez les pages de référence quand vous avez besoin d'une commande précise, d'un raccourci ou d'une solution à un problème.",
     "startEditing": "Commencer le montage",
     "fixProblem": "Résoudre un problème",
@@ -276,7 +276,7 @@
     },
     "related": "Voir aussi",
     "notFoundTitle": "Page de documentation introuvable",
-    "notFoundText": "Cette adresse ne correspond à aucun guide publié de DroneClean Studio.",
+    "notFoundText": "Cette adresse ne correspond à aucun guide publié de Video Editor.",
     "backToDocs": "Retour à la documentation"
   }
 }

@@ -207,6 +207,7 @@ export class WorkspaceFs {
   readonly userDataDir: string
   readonly cacheDir: string
   readonly scheme: string
+  private readonly defaultWorkspace: string | null
   private readonly configPath: string
   private readonly mediaRegistry = new Map<string, string>()
   private readonly allowedMediaPaths = new Set<string>()
@@ -218,11 +219,8 @@ export class WorkspaceFs {
     this.userDataDir = path.resolve(options.userDataDir)
     this.cacheDir = path.resolve(options.cacheDir)
     this.scheme = options.scheme
+    this.defaultWorkspace = options.defaultWorkspace ? path.resolve(options.defaultWorkspace) : null
     this.configPath = path.join(this.userDataDir, WORKSPACE_CONFIG_FILE)
-    if (options.defaultWorkspace) {
-      const resolved = path.resolve(options.defaultWorkspace)
-      this.config = { activePath: resolved, recentPaths: [resolved] }
-    }
   }
 
   async ensureInitialized(): Promise<WorkspaceState> {
@@ -231,7 +229,17 @@ export class WorkspaceFs {
         await fs.mkdir(this.userDataDir, { recursive: true })
         await fs.mkdir(this.cacheDir, { recursive: true })
         if (!this.config) {
-          this.config = await this.loadConfig()
+          const loaded = await this.loadConfig()
+          if (loaded.activePath && existsSync(loaded.activePath)) {
+            this.config = loaded
+          } else if (this.defaultWorkspace) {
+            const recentPaths = loaded.recentPaths.some((p) => sameFsPath(p, this.defaultWorkspace!))
+              ? loaded.recentPaths
+              : [this.defaultWorkspace, ...loaded.recentPaths].slice(0, 10)
+            this.config = { activePath: this.defaultWorkspace, recentPaths }
+          } else {
+            this.config = loaded
+          }
         }
       })().catch((err) => {
         this.initPromise = null

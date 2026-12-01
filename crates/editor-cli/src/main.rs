@@ -425,7 +425,7 @@ fn render(
         };
     let orig_path = |m: &str| videos.original_path(m);
     let format = wgpu::TextureFormat::Rgba32Float;
-    let retime = editor_engine::retime::RetimePasses::new(format);
+    let retime = editor_engine::retime::RetimePasses::new(wgpu::TextureFormat::Rgba16Float);
     let kit = VideoKit {
         frames: &frames,
         frame_from_path: Some(&frame_from_path),

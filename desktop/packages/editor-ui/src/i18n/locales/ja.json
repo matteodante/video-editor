@@ -204,7 +204,7 @@
       "socketDescription": "スイッチがオンの間、アプリはここで待ち受けます。読み取れるのはご自身のユーザーだけです。",
       "copy": "コピー",
       "copied": "コピーしました",
-      "conflict": "別のDroneClean Studioウィンドウがすでにエージェントアクセスを提供しています。",
+      "conflict": "別のVideo Editorウィンドウがすでにエージェントアクセスを提供しています。",
       "error": "エージェントアクセスを開始できませんでした。",
       "stateFailed": "エージェントアクセスの状態を読み取れませんでした。",
       "snippetsTitle": "クライアントを接続",
@@ -224,14 +224,14 @@
     },
     "privacy": {
       "title": "プライバシー",
-      "intro": "ここでオンにしない限り、DroneClean Studio はあなたや作品について何も送信しません。",
+      "intro": "ここでオンにしない限り、Video Editor はあなたや作品について何も送信しません。",
       "crashReports": "クラッシュレポートを送信",
       "crashReportsDescription": "エディターでエラーが起きたとき、エラーとコード内の発生箇所を、バージョンと OS とともに Sentry（EU）へ送信し、修正に役立てます。",
       "usageStats": "匿名の利用統計を送信",
       "usageStatsDescription": "いくつかの操作（アプリの起動、プロジェクト作成、書き出し完了、AI エージェントの接続、影の除去）を、このインストールのランダムな ID で PostHog（EU）に数えます。オフにすると ID は消去されます。",
       "updateCheck": "新しいバージョンを確認",
       "updateCheckDescription": "アプリの起動時（1日1回まで）に GitHub へ最新バージョンの番号を問い合わせ、新しいものがあれば知らせます。GitHub には IP アドレスが見えますが、あなたや作業に関する情報は送信されません。オフにすると、リクエストは一切行われません。",
-      "updateNoticeTitle": "DroneClean Studio {{version}} を入手できます",
+      "updateNoticeTitle": "Video Editor {{version}} を入手できます",
       "updateNoticeDownload": "ダウンロード",
       "updateNoticeLater": "後で",
       "never": "送信しないもの：映像、フレーム、ファイル名とフォルダー名、プロジェクト名、アカウント。IP アドレスは保存されません。"
@@ -239,7 +239,7 @@
   },
   "telemetry": {
     "notice": {
-      "title": "DroneClean Studio の改善にご協力ください",
+      "title": "Video Editor の改善にご協力ください",
       "both": "クラッシュレポートと匿名の利用統計を送信しますか？ レポートは何が失敗したかを、統計はどの機能が使われたかを数えます。許可しない限り何も送信されません。",
       "crashOnly": "問題が起きたときにクラッシュレポートを送信しますか？ 何が失敗し、エディターのコードのどこで起きたかを伝えます。許可しない限り何も送信されません。",
       "usageOnly": "匿名の利用統計を送信しますか？ どの機能が使われたかを数えます。許可しない限り何も送信されません。",
@@ -250,14 +250,14 @@
   },
   "docs": {
     "title": "ドキュメント",
-    "openStudio": "DroneClean Studio を開く",
+    "openStudio": "Video Editor を開く",
     "home": "ホーム",
     "searchPlaceholder": "ドキュメントを検索",
     "searchLabel": "ドキュメントを検索",
     "overview": "ドキュメントの概要",
     "noMatches": "「{{query}}」に一致するページはありません。",
-    "documentation": "DroneClean Studio ドキュメント",
-    "userGuide": "DroneClean Studio ユーザーガイド",
+    "documentation": "Video Editor ドキュメント",
+    "userGuide": "Video Editor ユーザーガイド",
     "homeIntro": "セットアップ、ワークスペース、メディアの読み込み、タイムラインでの編集、書き出しから始めましょう。特定の操作、ショートカット、トラブルシューティングが必要なときは、リファレンスのページをご覧ください。",
     "startEditing": "編集を始める",
     "fixProblem": "問題を解決する",
@@ -276,7 +276,7 @@
     },
     "related": "関連ページ",
     "notFoundTitle": "ドキュメントのページが見つかりません",
-    "notFoundText": "この URL は、公開されている DroneClean Studio のガイドに該当しません。",
+    "notFoundText": "この URL は、公開されている Video Editor のガイドに該当しません。",
     "backToDocs": "ドキュメントに戻る"
   }
 }
