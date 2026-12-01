@@ -1,0 +1,67 @@
+---
+name: verify-editor
+description: "Drive the standalone MIT Editor (Rust CLI, WebGPU/FFmpeg render & export, stdio MCP server, and Electron bridge) end to end and capture inspectable evidence. Use when verifying rendering, speedCurve/motionBlur retiming, MCP tool calls, exports, or Electron standalone packaging in Editor."
+---
+
+# Verify Editor
+
+Use this skill to verify the real standalone Editor (`editor` CLI, MCP stdio server, and Electron native addon) without touching unrelated user projects, and capture inspectable evidence that survives cleanup.
+
+## Surfaces
+
+- **Headless engine CLI (`target/{debug,release}/editor`):** frame rendering, timeline project `render`, multi-codec `export`, probing, thumbnails, filmstrips, and waveforms using Metal/Vulkan/DX12 + bundled LGPL FFmpeg.
+- **Zero-Chromium MCP stdio server (`desktop/packages/mcp-server/src/index.mjs`):** `initialize`, `search`, `run`, `frame`, `export` over stdio JSON-RPC backed by the `editor` CLI.
+- **Standalone Electron desktop app (`desktop/apps/standalone`):** React + WebGPU compositor UI talking to `dist/editor_bridge.node` via `@editor/electron-main`.
+
+## Launch
+
+Run `verify-editor.sh` from the repository root (`/Volumes/UGREEN-SSD/Projects/editor`) with an explicit `RUN_ID` (default `verify-1`) so concurrent checks isolate their scratch files in `/tmp/editor-verify-$RUN_ID`:
+
+```bash
+RUN_ID=verify-1 .agents/skills/verify-editor/scripts/verify-editor.sh doctor
+RUN_ID=verify-1 .agents/skills/verify-editor/scripts/verify-editor.sh drive-render
+RUN_ID=verify-1 .agents/skills/verify-editor/scripts/verify-editor.sh drive-mcp
+RUN_ID=verify-1 .agents/skills/verify-editor/scripts/verify-editor.sh cleanup
+```
+
+On macOS with 16 GB RAM, wrap heavy builds or GPU runs cleanly through `cargo xtask verify` first if binaries are missing (`cargo build -p editor-cli` for the CLI, `npm --prefix desktop/apps/standalone run build` for the addon).
+
+## Doctor
+
+Read-only environment check that verifies:
+
+1. `target/release/editor` or `target/debug/editor` exists and is executable.
+2. Bundled FFmpeg libraries exist at `vendor/ffmpeg/macos-arm64/lib` (or `vendor/ffmpeg/win-x64/bin` / `vendor/ffmpeg/linux-x64/lib`).
+3. Native addon `desktop/apps/standalone/dist/editor_bridge.node` exists.
+4. Prints git `HEAD`, binary paths, and `editor probe` output on `crates/editor-engine/tests/fixtures/testsrc2-256x144-30fps.mp4`.
+
+Exits non-zero if any required artifact is missing or `probe` fails.
+
+## Drive
+
+- **`drive-render`**: generates a disposable project JSON in `/tmp/editor-verify-$RUN_ID/` referencing the tiny repo fixture clip (`testsrc2-256x144-30fps.mp4`) with `speedCurve` + `motionBlur`, runs `editor render --frame 6` and `editor export --codec h264 --audio-codec none`, runs `ffprobe` on the output MP4, and writes logs and artifacts to `/tmp/editor-verify-evidence-$RUN_ID/render/`.
+- **`drive-mcp`**: executes `node --test desktop/packages/mcp-server/test/mcp-server.test.mjs`, saving full stdout, stderr, and exit code into `/tmp/editor-verify-evidence-$RUN_ID/mcp/mcp-test.log`.
+
+## Evidence
+
+All durable proof artifacts live in `/tmp/editor-verify-evidence-$RUN_ID/`:
+
+- `/tmp/editor-verify-evidence-$RUN_ID/render/frame-006.png` — rendered frame PNG (inspect visually).
+- `/tmp/editor-verify-evidence-$RUN_ID/render/out.mp4` + `ffprobe.txt` — exported H.264 stream metadata and frame count.
+- `/tmp/editor-verify-evidence-$RUN_ID/render/render.log` — exact CLI commands, stdout/stderr, and exit codes.
+- `/tmp/editor-verify-evidence-$RUN_ID/mcp/mcp-test.log` — full MCP stdio integration run output.
+
+Cleanup removes only `/tmp/editor-verify-$RUN_ID` scratch state and never deletes `/tmp/editor-verify-evidence-$RUN_ID`.
+
+## Cleanup
+
+```bash
+RUN_ID=verify-1 .agents/skills/verify-editor/scripts/verify-editor.sh cleanup
+```
+
+Removes temporary project files and scratch folders in `/tmp/editor-verify-$RUN_ID` while preserving `/tmp/editor-verify-evidence-$RUN_ID`. Never kills unrelated processes by name.
+
+## Helpers
+
+- [scripts/verify-editor.sh](./scripts/verify-editor.sh) — executable bash driver implementing `doctor`, `drive-render`, `drive-mcp`, and `cleanup`.
+- [features/README.md](./features/README.md) — maintained user-facing verification feature map.
