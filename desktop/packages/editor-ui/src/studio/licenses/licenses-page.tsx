@@ -12,14 +12,16 @@ const APACHE_LICENSE_URL = 'https://www.apache.org/licenses/LICENSE-2.0'
 
 export function LicensesPage() {
   const { t } = useTranslation()
-  const ExtraNotices = getBrandExtension().extraLicenseNotices
+  const brand = getBrandExtension()
+  const BrandLogo = brand.Logo ?? FreeCutLogo
+  const ExtraNotices = brand.extraLicenseNotices
 
   return (
     <div className="min-h-screen bg-background text-foreground select-text">
       <header className="border-b border-border/70 px-6 py-5">
         <div className="mx-auto flex max-w-3xl items-center justify-between gap-4">
           <Link to="/projects" aria-label={t('licenses.backToHome')}>
-            <FreeCutLogo size="md" />
+            <BrandLogo size="md" />
           </Link>
           <Button asChild variant="ghost" size="sm" className="gap-2">
             <Link to="/projects">

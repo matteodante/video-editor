@@ -31,6 +31,8 @@ fn locate_fontsource_root() -> Option<PathBuf> {
         for ancestor in exe.ancestors().take(8) {
             candidates.push(ancestor.join("Resources").join("fonts").join("@fontsource"));
             candidates.push(ancestor.join("Resources").join("fonts"));
+            candidates.push(ancestor.join("resources").join("fonts").join("@fontsource"));
+            candidates.push(ancestor.join("resources").join("fonts"));
             candidates.push(ancestor.join("node_modules").join("@fontsource"));
             candidates.push(
                 ancestor

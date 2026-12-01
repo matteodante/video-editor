@@ -11,7 +11,9 @@ import { resolveProjectPath, runProjectScript } from './project-ops.mjs'
 const execFileAsync = promisify(execFile)
 const require = createRequire(import.meta.url)
 const here = path.dirname(fileURLToPath(import.meta.url))
-const DEFAULT_SDK_REF = path.resolve(here, '../../editor-ui/src/studio/sdk/reference/sdk-reference.json')
+const PACKAGED_SDK_REF = path.resolve(here, '../sdk-reference.json')
+const WORKSPACE_SDK_REF = path.resolve(here, '../../editor-ui/src/studio/sdk/reference/sdk-reference.json')
+const DEFAULT_SDK_REF = existsSync(PACKAGED_SDK_REF) ? PACKAGED_SDK_REF : WORKSPACE_SDK_REF
 let cachedAddon = undefined
 
 function loadNativeAddon(absPath) {
