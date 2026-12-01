@@ -18,7 +18,7 @@ const page = {
           rows: [
             [
               'Navigateur non pris en charge, ou pas de sélecteur d’espace de travail',
-              'Utilisez Chrome ou Edge 113+, qui prennent en charge les API dont DroneClean Studio a besoin.',
+              'Utilisez Chrome ou Edge 113+, qui prennent en charge les API dont Editor a besoin.',
             ],
             [
               'Brave ne peut pas choisir un dossier',

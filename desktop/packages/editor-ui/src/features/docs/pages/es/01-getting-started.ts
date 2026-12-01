@@ -5,21 +5,21 @@ const page = {
   slug: 'getting-started',
   title: 'Primeros pasos',
   description:
-    'Qué es DroneClean Studio, qué necesita tu navegador y tu primera edición, desde el arranque hasta la exportación.',
+    'Qué es Editor, qué necesita tu navegador y tu primera edición, desde el arranque hasta la exportación.',
   category: 'Start',
   related: ['concepts', 'workspaces', 'export'],
   sections: [
     {
-      title: 'Qué es DroneClean Studio',
+      title: 'Qué es Editor',
       blocks: [
         {
           kind: 'paragraph',
-          text: 'DroneClean Studio es un editor de vídeo **local-first** que se ejecuta por completo en tu navegador: no hay cuenta, ni subidas, ni renderizado en un servidor. La edición, los efectos, el color, las herramientas de IA y la exportación funcionan en tu propio equipo, con tu GPU y tu CPU.',
+          text: 'Editor es un editor de vídeo **local-first** que se ejecuta por completo en tu navegador: no hay cuenta, ni subidas, ni renderizado en un servidor. La edición, los efectos, el color, las herramientas de IA y la exportación funcionan en tu propio equipo, con tu GPU y tu CPU.',
         },
         {
           kind: 'note',
           tone: 'tip',
-          text: 'Tus archivos multimedia se quedan en tu dispositivo. DroneClean Studio enlaza los archivos originales y escribe los proyectos, las cachés y las exportaciones en una **carpeta de espacio de trabajo** que tú eliges; no se envía nada a la nube.',
+          text: 'Tus archivos multimedia se quedan en tu dispositivo. Editor enlaza los archivos originales y escribe los proyectos, las cachés y las exportaciones en una **carpeta de espacio de trabajo** que tú eliges; no se envía nada a la nube.',
         },
       ],
     },
@@ -28,7 +28,7 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'DroneClean Studio se apoya en API web modernas, así que la vía compatible es un navegador Chromium reciente.',
+          text: 'Editor se apoya en API web modernas, así que la vía compatible es un navegador Chromium reciente.',
         },
         {
           kind: 'table',
@@ -42,7 +42,7 @@ const page = {
         {
           kind: 'note',
           tone: 'info',
-          text: 'DroneClean Studio usa la File System Access API (carpetas de espacio de trabajo), WebCodecs (decodificación y exportación), WebGPU (efectos, color, IA) y OPFS (cachés). Mantén activada la aceleración por hardware y los controladores de la GPU al día.',
+          text: 'Editor usa la File System Access API (carpetas de espacio de trabajo), WebCodecs (decodificación y exportación), WebGPU (efectos, color, IA) y OPFS (cachés). Mantén activada la aceleración por hardware y los controladores de la GPU al día.',
         },
         {
           kind: 'note',
@@ -57,7 +57,7 @@ const page = {
         {
           kind: 'steps',
           items: [
-            'Abre DroneClean Studio en un navegador compatible y, cuando te lo pida, elige una **carpeta de espacio de trabajo** en la que puedas leer y escribir.',
+            'Abre Editor en un navegador compatible y, cuando te lo pida, elige una **carpeta de espacio de trabajo** en la que puedas leer y escribir.',
             'En la página de Proyectos, elige **Nuevo proyecto** y define la resolución y la velocidad de fotogramas de la edición.',
             'Abre la pestaña **Medios** y usa **Importar** para añadir archivos, o arrastra los medios directamente a la biblioteca.',
             'Arrastra un clip desde el panel de Medios a una pista de la línea de tiempo.',

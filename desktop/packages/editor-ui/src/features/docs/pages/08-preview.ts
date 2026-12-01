@@ -43,7 +43,7 @@ const page = {
         {
           kind: 'list',
           items: [
-            'When proxies exist, DroneClean Studio uses them for smoother playback of heavy media; exports still use the originals.',
+            'When proxies exist, Editor uses them for smoother playback of heavy media; exports still use the originals.',
             'The monitor volume control affects local playback only.',
           ],
         },

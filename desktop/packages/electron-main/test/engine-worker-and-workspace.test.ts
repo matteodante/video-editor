@@ -344,11 +344,11 @@ describe('engine-worker renderProjectFrame & preload', () => {
       if (target.endsWith('/api/auth/device/token')) {
         return new Response(JSON.stringify({ access_token: 'secret-tok-1', email: 'a@b.test' }), {
           status: 200,
-          headers: { 'content-type': 'application/json' },
+          headers: { 'content-type': 'application/json', 'set-cookie': 'sess=leak; HttpOnly' },
         })
       }
       if (target.endsWith('/api/auth/sign-out')) {
-        return new Response('{}', { status: 200 })
+        return new Response('{}', { status: 200, headers: { 'set-cookie': 'sess=; Max-Age=0' } })
       }
       if (target.endsWith('/v1/balance')) {
         return new Response(
@@ -376,7 +376,7 @@ describe('engine-worker renderProjectFrame & preload', () => {
         getSelectedStorageBackend: () => 'kwallet5',
       },
       userDataDir,
-      cloudOrigin: 'https://droneclean.app',
+      cloudOrigin: 'https://cloud.example.test',
       fetch: fetchMock as unknown as typeof fetch,
     })
 
@@ -396,12 +396,18 @@ describe('engine-worker renderProjectFrame & preload', () => {
     await expect(call(CLOUD_AUTH_REQUEST_CHANNEL, '/admin/secret')).rejects.toThrow(
       /disallowed cloud route/,
     )
+    await expect(call(CLOUD_AUTH_REQUEST_CHANNEL, '/v1/%2e%2e/admin/secret')).rejects.toThrow(
+      /encoded path characters/,
+    )
+    await expect(call(CLOUD_AUTH_SET_TOKEN_CHANNEL, 'injected')).rejects.toThrow(
+      /managed exclusively/,
+    )
 
     // 3. signOut() decrypts once to call remote /api/auth/sign-out, then deletes disk file
     await call(CLOUD_AUTH_SIGN_OUT_CHANNEL)
     expect(decryptSpy).toHaveBeenCalledTimes(1)
     expect(fetchMock).toHaveBeenCalledWith(
-      'https://droneclean.app/api/auth/sign-out',
+      'https://cloud.example.test/api/auth/sign-out',
       expect.objectContaining({ method: 'POST' }),
     )
     expect(await call(CLOUD_AUTH_STATUS_CHANNEL)).toEqual({ signedIn: false })
@@ -414,16 +420,26 @@ describe('engine-worker renderProjectFrame & preload', () => {
     expect(unauthRes.status).toBe(401)
     expect(JSON.parse(unauthRes.body).error).toBe('unauthorized')
 
-    // 5. device/token stores secret in main process and hands back placeholder
+    // 5. device/token stores secret in main process, hands back placeholder, and strips set-cookie
     const tokenRes = (await call(CLOUD_AUTH_REQUEST_CHANNEL, '/api/auth/device/token', {
       method: 'POST',
       body: '{}',
-    })) as { status: number; body: string }
+    })) as { status: number; headers: Record<string, string>; body: string }
     expect(JSON.parse(tokenRes.body).access_token).toBe('held-by-the-desktop-app')
+    expect(tokenRes.headers['set-cookie']).toBeUndefined()
     const stat = await fs.stat(path.join(userDataDir, 'cloud-auth.bin'))
     expect(stat.mode & 0o777).toBe(0o600)
 
-    // 6. basic_text backend refuses to write token to disk
+    // 5b. Calling /api/auth/sign-out via relay clears the local session on 200
+    const relaySignOut = (await call(CLOUD_AUTH_REQUEST_CHANNEL, '/api/auth/sign-out', {
+      method: 'POST',
+      body: '{}',
+    })) as { status: number; headers: Record<string, string> }
+    expect(relaySignOut.status).toBe(200)
+    expect(relaySignOut.headers['set-cookie']).toBeUndefined()
+    expect(await call(CLOUD_AUTH_STATUS_CHANNEL)).toEqual({ signedIn: false })
+
+    // 6. basic_text backend refuses to write token to disk and reports signedIn: false
     const basicDir = await makeTempDir('cloud-auth-basic-')
     const handlersBasic = new Map<string, (...args: unknown[]) => unknown>()
     registerShellAndCloudAuthIpc({
@@ -440,8 +456,39 @@ describe('engine-worker renderProjectFrame & preload', () => {
         getSelectedStorageBackend: () => 'basic_text',
       },
       userDataDir: basicDir,
+      cloudOrigin: 'https://cloud.example.test',
+      fetch: fetchMock as unknown as typeof fetch,
     })
-    await handlersBasic.get(CLOUD_AUTH_SET_TOKEN_CHANNEL)!(null, 'mem-only-token')
+    await handlersBasic.get(CLOUD_AUTH_REQUEST_CHANNEL)!(null, '/api/auth/device/token', {
+      method: 'POST',
+      body: '{}',
+    })
     await expect(fs.stat(path.join(basicDir, 'cloud-auth.bin'))).rejects.toThrow()
+    expect(await handlersBasic.get(CLOUD_AUTH_STATUS_CHANNEL)!(null)).toEqual({
+      signedIn: true,
+      email: 'a@b.test',
+    })
+
+    // Fresh process over basicDir cannot read persisted tokens (basic_text refused write)
+    const handlersBasicRestart = new Map<string, (...args: unknown[]) => unknown>()
+    registerShellAndCloudAuthIpc({
+      ipcMain: {
+        handle: (ch: string, fn: (...args: unknown[]) => unknown) => {
+          handlersBasicRestart.set(ch, fn)
+        },
+      } as unknown as Parameters<typeof registerShellAndCloudAuthIpc>[0]['ipcMain'],
+      shell: { openExternal: vi.fn(async () => {}) },
+      safeStorage: {
+        isEncryptionAvailable: () => true,
+        encryptString: encryptSpy,
+        decryptString: decryptSpy,
+        getSelectedStorageBackend: () => 'basic_text',
+      },
+      userDataDir: basicDir,
+      cloudOrigin: 'https://cloud.example.test',
+    })
+    expect(await handlersBasicRestart.get(CLOUD_AUTH_STATUS_CHANNEL)!(null)).toEqual({
+      signedIn: false,
+    })
   })
 })

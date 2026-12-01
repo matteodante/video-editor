@@ -18,7 +18,7 @@ const page = {
           rows: [
             [
               'Navegador não compatível, ou sem seletor de área de trabalho',
-              'Use o Chrome ou o Edge 113+, que oferecem as APIs de que o DroneClean Studio precisa.',
+              'Use o Chrome ou o Edge 113+, que oferecem as APIs de que o Editor precisa.',
             ],
             [
               'O Brave não consegue escolher uma pasta',

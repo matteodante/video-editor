@@ -796,7 +796,7 @@
       "pendingMissing": "DroneClean no conoce el trabajo de la limpieza de pago de los fotogramas {{start}}–{{end}}: puede pertenecer a otra cuenta de DroneClean.",
       "pendingForget": "Olvidar",
       "forgetTitle": "¿Olvidar esta limpieza de pago?",
-      "forgetBody": "El editor dejará de esperarla y su resultado de pago podría perderse para este proyecto. Si el trabajo se creó, el archivo limpio permanece en tu perfil de DroneClean durante 30 días: droneclean.app/profile, en Vídeos, donde puedes descargarlo.",
+      "forgetBody": "El editor dejará de esperarla y su resultado de pago podría perderse para este proyecto. Si el trabajo se creó, el archivo limpio permanece en tu perfil de DroneClean durante 30 días: your cloud profile, en Vídeos, donde puedes descargarlo.",
       "forgetConfirm": "Olvidarla",
       "projectNotSaved": "No se pudo guardar el proyecto tras la pulsación. Guárdalo ahora para que esta limpieza de pago no se pierda si se cierra el editor."
     },

@@ -43,7 +43,7 @@ const page = {
         {
           kind: 'list',
           items: [
-            "Proxy'ler varsa DroneClean Studio, ağır medyanın daha akıcı oynatılması için onları kullanır; dışa aktarmalar yine orijinalleri kullanır.",
+            "Proxy'ler varsa Editor, ağır medyanın daha akıcı oynatılması için onları kullanır; dışa aktarmalar yine orijinalleri kullanır.",
             'Monitör ses denetimi yalnızca yerel oynatmayı etkiler.',
           ],
         },

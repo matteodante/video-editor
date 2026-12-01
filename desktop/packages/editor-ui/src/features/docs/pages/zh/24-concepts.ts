@@ -4,7 +4,7 @@ import type { DocPageContent } from '../../docs-content'
 const page = {
   order: 1.5,
   slug: 'concepts',
-  title: 'DroneClean Studio 如何运作',
+  title: 'Editor 如何运作',
   description: '基本思路：本地优先的存储、项目与链接的媒体、帧与时间码，以及 GPU 流水线。',
   category: 'Start',
   related: ['workspaces', 'getting-started', 'editing-tools'],
@@ -15,8 +15,8 @@ const page = {
         {
           kind: 'list',
           items: [
-            'DroneClean Studio 在你的浏览器中运行，并把所有内容存放在磁盘上的一个**工作区文件夹**里。',
-            '你的原始视频和音频是被**链接**的，而不是被复制或上传的，DroneClean Studio 指向的是这些文件原本所在的位置。',
+            'Editor 在你的浏览器中运行，并把所有内容存放在磁盘上的一个**工作区文件夹**里。',
+            '你的原始视频和音频是被**链接**的，而不是被复制或上传的，Editor 指向的是这些文件原本所在的位置。',
             '项目、缓存、生成的素材和导出文件都写入工作区，因此你可以像处理任何文件夹一样对它进行备份或移动。',
           ],
         },
@@ -46,7 +46,7 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'DroneClean Studio 为**项目中的一条时间线**提供了一个基本单元，也就是合成。根据你的使用方式，它以两种形式出现。',
+          text: 'Editor 为**项目中的一条时间线**提供了一个基本单元，也就是合成。根据你的使用方式，它以两种形式出现。',
         },
         {
           kind: 'list',
@@ -60,7 +60,7 @@ const page = {
         {
           kind: 'note',
           tone: 'info',
-          text: '合成可以包含其他合成，但绝不能包含自身，DroneClean Studio 会阻止循环引用，因此复合片段永远不可能被嵌套进它自己的内容里。',
+          text: '合成可以包含其他合成，但绝不能包含自身，Editor 会阻止循环引用，因此复合片段永远不可能被嵌套进它自己的内容里。',
         },
       ],
     },
@@ -72,7 +72,7 @@ const page = {
           items: [
             '时间以**帧**为单位计量。片段有一个起始帧，以及按项目帧率计算的帧数长度。',
             '预览显示的是**时间码**；在某些视图中点击读数，可以切换为帧号。',
-            '源媒体的帧率可以与项目不同，因此在你剪辑时，DroneClean Studio 会把源帧转换为项目帧。',
+            '源媒体的帧率可以与项目不同，因此在你剪辑时，Editor 会把源帧转换为项目帧。',
           ],
         },
         {

@@ -48,7 +48,7 @@ const page = {
         {
           kind: 'note',
           tone: 'info',
-          text: "Hangi codec'lerin kullanılabileceği tarayıcınıza bağlıdır; biri yoksa DroneClean Studio uyarır veya geri döner.",
+          text: "Hangi codec'lerin kullanılabileceği tarayıcınıza bağlıdır; biri yoksa Editor uyarır veya geri döner.",
         },
       ],
     },

@@ -59,7 +59,7 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'O DroneClean Studio pode tocar sons de interface sintetizados e discretos — sinais curtos que confirmam ações como selecionar, confirmar, alternar e excluir. Eles vêm **desligados por padrão**, são opcionais e nunca afetam o áudio exportado.',
+          text: 'O Editor pode tocar sons de interface sintetizados e discretos — sinais curtos que confirmam ações como selecionar, confirmar, alternar e excluir. Eles vêm **desligados por padrão**, são opcionais e nunca afetam o áudio exportado.',
         },
         {
           kind: 'steps',
@@ -82,7 +82,7 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'O DroneClean Studio não envia nada sobre você ou seu trabalho sem a sua permissão. Na primeira vez que abre, ele pergunta, em um cartão no canto inferior esquerdo, se deve enviar **relatórios de falhas** e **estatísticas de uso anônimas**; até você responder, e depois de **Não permitir**, nada é enviado. Mude qualquer uma das duas coisas a qualquer momento em **Configurações › Privacidade**.',
+          text: 'O Editor não envia nada sobre você ou seu trabalho sem a sua permissão. Na primeira vez que abre, ele pergunta, em um cartão no canto inferior esquerdo, se deve enviar **relatórios de falhas** e **estatísticas de uso anônimas**; até você responder, e depois de **Não permitir**, nada é enviado. Mude qualquer uma das duas coisas a qualquer momento em **Configurações › Privacidade**.',
         },
         {
           kind: 'table',
@@ -127,13 +127,13 @@ const page = {
         {
           kind: 'list',
           items: [
-            'O **idioma** da interface é um controle separado na barra de ferramentas, fora desta caixa de diálogo; o DroneClean Studio vem em 10 idiomas.',
+            'O **idioma** da interface é um controle separado na barra de ferramentas, fora desta caixa de diálogo; o Editor vem em 10 idiomas.',
           ],
         },
         {
           kind: 'note',
           tone: 'info',
-          text: 'O DroneClean Studio usa atualmente um único tema escuro; não há seletor de tema.',
+          text: 'O Editor usa atualmente um único tema escuro; não há seletor de tema.',
         },
       ],
     },

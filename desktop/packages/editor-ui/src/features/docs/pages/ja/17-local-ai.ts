@@ -75,7 +75,7 @@ const page = {
           items: [
             '文字起こしは、AI タブとは別に、メディアライブラリと文字起こしのワークフローにあります。',
             '**Parakeet** は高速な既定のエンジンで、多くのヨーロッパ言語に対応しています。',
-            'Whisper のモデル（Tiny、Base、Small、Large v3 Turbo）も使え、必要に応じて DroneClean Studio が Whisper に切り替えます。',
+            'Whisper のモデル（Tiny、Base、Small、Large v3 Turbo）も使え、必要に応じて Editor が Whisper に切り替えます。',
           ],
         },
         {

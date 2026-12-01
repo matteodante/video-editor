@@ -599,9 +599,22 @@ fn leak_problems(root: &Path) -> Vec<String> {
             concat!("GNU Lesser General ", "Public License"),
             "LGPL licence notice",
         ),
+        (
+            concat!("DroneClean ", "Studio"),
+            "downstream product branding leak",
+        ),
+        (
+            concat!("droneclean", ".app"),
+            "downstream product domain leak",
+        ),
     ];
     let skip_dirs = [".git", "target", "node_modules", "vendor", "out", "dist"];
-    let skip_files = ["xtask/src/main.rs", "THIRD_PARTY_NOTICES.md", "ORIGINS.md"];
+    let skip_files = [
+        "xtask/src/main.rs",
+        "THIRD_PARTY_NOTICES.md",
+        "ORIGINS.md",
+        "desktop/scripts/check-boundaries.mjs",
+    ];
     let mut problems = Vec::new();
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {

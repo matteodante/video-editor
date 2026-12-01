@@ -43,7 +43,7 @@ const page = {
         {
           kind: 'list',
           items: [
-            'Wenn Proxys vorhanden sind, nutzt DroneClean Studio sie für eine flüssigere Wiedergabe schwerer Medien; Exporte verwenden weiterhin die Originale.',
+            'Wenn Proxys vorhanden sind, nutzt Editor sie für eine flüssigere Wiedergabe schwerer Medien; Exporte verwenden weiterhin die Originale.',
             'Die Lautstärkeregelung des Monitors wirkt nur auf die lokale Wiedergabe.',
           ],
         },

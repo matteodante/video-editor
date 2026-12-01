@@ -97,7 +97,7 @@ const page = {
           kind: 'steps',
           items: [
             'Générez une transcription du clip depuis la médiathèque ou le panneau Transcription.',
-            'Utilisez **Générer les sous-titres** (ou laissez DroneClean Studio activer automatiquement les légendes de transcription) depuis le menu contextuel du clip.',
+            'Utilisez **Générer les sous-titres** (ou laissez Editor activer automatiquement les légendes de transcription) depuis le menu contextuel du clip.',
             'Modifiez le timing et le texte des répliques, et choisissez un préréglage de style (Netflix, YouTube, Bold Yellow, Outlined, TikTok) dans la section **Sous-titre**.',
             'Ajustez la couleur, la taille et la position verticale des légendes, ainsi qu’un arrière-plan facultatif.',
           ],

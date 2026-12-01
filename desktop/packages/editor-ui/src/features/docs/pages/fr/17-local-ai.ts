@@ -75,7 +75,7 @@ const page = {
           items: [
             'La transcription se trouve dans la médiathèque et dans le flux Transcription, séparément de l’onglet IA.',
             '**Parakeet** est le moteur rapide par défaut et couvre de nombreuses langues européennes.',
-            'Les modèles Whisper (Tiny, Base, Small, Large v3 Turbo) sont aussi disponibles, et DroneClean Studio se replie sur Whisper quand c’est nécessaire.',
+            'Les modèles Whisper (Tiny, Base, Small, Large v3 Turbo) sont aussi disponibles, et Editor se replie sur Whisper quand c’est nécessaire.',
           ],
         },
         {

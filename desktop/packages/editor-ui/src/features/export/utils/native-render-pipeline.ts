@@ -5,7 +5,11 @@
 
 import type { CompositionInputProps, ExportSettings, ExtendedExportSettings } from '@/types/export'
 import type { NativeMasterFormat } from '@/studio/export/presets'
-import { buildProjectMediaMap, collectShadowPiecePaths } from '@/shared/projects/media-map'
+import {
+  buildProjectMediaMap,
+  collectShadowPiecePaths,
+  safePieceRelativePath,
+} from '@/shared/projects/media-map'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { getWorkspaceRoot } from '@/_legacy/infrastructure/storage/workspace-fs/root'
 import {
@@ -252,14 +256,12 @@ async function assertShadowPiecesPresent(
   const cleanRoot = getWorkspaceRoot()?.replace(/[/\\]+$/, '') ?? null
   const candidatePaths: string[] = []
   for (const piece of pieces) {
-    const rawPath = typeof piece.path === 'string' ? piece.path.replace(/^[/\\]+/, '') : ''
+    const rawPath = safePieceRelativePath(piece.path) ?? ''
     const jobId = typeof piece.jobId === 'string' ? piece.jobId : ''
     const mapped =
       (rawPath && mediaFiles[rawPath]) ||
       (jobId && mediaFiles[jobId]) ||
-      (cleanRoot && rawPath && !rawPath.split(/[/\\]/).includes('..')
-        ? `${cleanRoot}/${rawPath}`
-        : '')
+      (cleanRoot && rawPath ? `${cleanRoot}/${rawPath}` : '')
     if (!mapped) {
       throw new Error('A shadow-removed piece is missing from disk; restore it before exporting.')
     }

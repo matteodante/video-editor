@@ -18,7 +18,7 @@ const page = {
           rows: [
             [
               'ブラウザーが未対応、またはワークスペースの選択画面が表示されない',
-              'DroneClean Studio に必要な API に対応している Chrome または Edge 113 以降を使ってください。',
+              'Editor に必要な API に対応している Chrome または Edge 113 以降を使ってください。',
             ],
             [
               'Brave でフォルダを選べない',

@@ -17,7 +17,7 @@ const page = {
           rows: [
             [
               '浏览器不受支持，或没有工作区选择器',
-              '使用 Chrome 或 Edge 113+，它们支持 DroneClean Studio 所需的 API。',
+              '使用 Chrome 或 Edge 113+，它们支持 Editor 所需的 API。',
             ],
             [
               'Brave 无法选择文件夹',

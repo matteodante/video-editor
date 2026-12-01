@@ -321,6 +321,24 @@ pub struct VideoKit<'a> {
     pub retime: Option<&'a RetimePasses>,
 }
 
+fn is_safe_rel_piece_path(p: &Path) -> bool {
+    let mut has_component = false;
+    for comp in p.components() {
+        match comp {
+            std::path::Component::Normal(_) => has_component = true,
+            _ => return false,
+        }
+    }
+    has_component
+}
+
+fn is_single_file_name(name: &str) -> bool {
+    !name.is_empty() && !name.contains('\0') && !name.contains('/') && !name.contains('\\') && {
+        let mut comps = Path::new(name).components();
+        matches!(comps.next(), Some(std::path::Component::Normal(_))) && comps.next().is_none()
+    }
+}
+
 fn resolve_shadow_piece_path(
     piece: &ShadowPiece,
     orig_path: Option<&Path>,
@@ -328,6 +346,7 @@ fn resolve_shadow_piece_path(
 ) -> Option<PathBuf> {
     if let Some(lookup) = lookup {
         if let Some(rel) = piece.path.as_deref()
+            && is_safe_rel_piece_path(Path::new(rel))
             && let Some(p) = lookup(rel).filter(|p| p.is_file())
         {
             return Some(p);
@@ -340,10 +359,9 @@ fn resolve_shadow_piece_path(
     }
     if let Some(raw) = piece.path.as_deref() {
         let p = Path::new(raw);
-        if p.is_file() {
-            return Some(p.to_path_buf());
-        }
-        if let Some(orig) = orig_path {
+        if is_safe_rel_piece_path(p)
+            && let Some(orig) = orig_path
+        {
             let mut dir = orig.parent();
             for _ in 0..3 {
                 let Some(base) = dir else { break };
@@ -356,6 +374,7 @@ fn resolve_shadow_piece_path(
         }
     }
     if let (Some(name), Some(orig)) = (piece.file_name.as_deref(), orig_path)
+        && is_single_file_name(name)
         && let Some(dir) = orig.parent()
     {
         for sub in [dir.to_path_buf(), dir.join("shadow")] {

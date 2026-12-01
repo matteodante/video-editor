@@ -796,7 +796,7 @@
       "pendingMissing": "DroneClean이 프레임 {{start}}–{{end}}의 유료 정리 작업을 알지 못합니다. 다른 DroneClean 계정의 작업일 수 있습니다.",
       "pendingForget": "잊기",
       "forgetTitle": "이 유료 정리를 잊으시겠습니까?",
-      "forgetBody": "편집기는 더 이상 이 작업을 기다리지 않으며, 유료 결과가 이 프로젝트에서 사라질 수 있습니다. 작업이 생성되었다면 정리된 파일은 DroneClean 프로필에 30일간 남아 있습니다. droneclean.app/profile의 동영상 항목에서 다운로드할 수 있습니다.",
+      "forgetBody": "편집기는 더 이상 이 작업을 기다리지 않으며, 유료 결과가 이 프로젝트에서 사라질 수 있습니다. 작업이 생성되었다면 정리된 파일은 DroneClean 프로필에 30일간 남아 있습니다. your cloud profile의 동영상 항목에서 다운로드할 수 있습니다.",
       "forgetConfirm": "잊기",
       "projectNotSaved": "클릭 후 프로젝트를 저장하지 못했습니다. 편집기가 닫혀도 이 유료 정리가 사라지지 않도록 지금 저장하세요."
     },

@@ -12,6 +12,25 @@ interface ItemWithShadowLike {
   } | null
 }
 
+export function safePieceRelativePath(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null
+  if (
+    !raw ||
+    raw.includes('\0') ||
+    raw.startsWith('/') ||
+    raw.startsWith('\\') ||
+    /^[a-zA-Z]:/.test(raw)
+  ) {
+    return null
+  }
+  const normalized = raw.replace(/\\+/g, '/')
+  const segments = normalized.split('/')
+  if (segments.some((seg) => seg === '' || seg === '.' || seg === '..')) {
+    return null
+  }
+  return normalized
+}
+
 export function collectShadowPiecePaths(items: readonly unknown[]): ShadowPieceLike[] {
   const out: ShadowPieceLike[] = []
   for (const raw of items) {
@@ -50,8 +69,8 @@ export function buildProjectMediaMap(
   }
   if (cleanRoot && timelineItems && timelineItems.length > 0) {
     for (const piece of collectShadowPiecePaths(timelineItems)) {
-      const rawPath = typeof piece.path === 'string' ? piece.path.replace(/^[/\\]+/, '') : ''
-      if (!rawPath || rawPath.split(/[/\\]/).includes('..')) continue
+      const rawPath = safePieceRelativePath(piece.path)
+      if (!rawPath) continue
       const abs = `${cleanRoot}/${rawPath}`
       if (!(rawPath in media)) {
         media[rawPath] = abs

@@ -3,7 +3,7 @@ import type { DocPageContent } from '../../docs-content'
 const page = {
   order: 1.5,
   slug: 'concepts',
-  title: 'Como o DroneClean Studio funciona',
+  title: 'Como o Editor funciona',
   description:
     'O modelo mental: armazenamento local-first, projetos e mídias vinculadas, quadros e código de tempo, e o pipeline de GPU.',
   category: 'Start',
@@ -15,8 +15,8 @@ const page = {
         {
           kind: 'list',
           items: [
-            'O DroneClean Studio roda no seu navegador e guarda tudo em uma **pasta de área de trabalho** no seu disco.',
-            'Seus vídeos e áudios originais são **vinculados**, não copiados nem enviados — o DroneClean Studio aponta para os arquivos onde eles já estão.',
+            'O Editor roda no seu navegador e guarda tudo em uma **pasta de área de trabalho** no seu disco.',
+            'Seus vídeos e áudios originais são **vinculados**, não copiados nem enviados — o Editor aponta para os arquivos onde eles já estão.',
             'Projetos, caches, recursos gerados e exportações são gravados na área de trabalho, então você pode fazer backup dela ou movê-la como qualquer pasta.',
           ],
         },
@@ -46,7 +46,7 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'O DroneClean Studio tem uma única primitiva para **uma linha do tempo dentro do seu projeto** — uma composição. Ela aparece de duas formas, dependendo de como você a usa.',
+          text: 'O Editor tem uma única primitiva para **uma linha do tempo dentro do seu projeto** — uma composição. Ela aparece de duas formas, dependendo de como você a usa.',
         },
         {
           kind: 'list',
@@ -60,7 +60,7 @@ const page = {
         {
           kind: 'note',
           tone: 'info',
-          text: 'Uma composição pode conter outras composições, mas nunca a si mesma — o DroneClean Studio bloqueia referências circulares, então um clipe composto nunca pode acabar aninhado dentro do próprio conteúdo.',
+          text: 'Uma composição pode conter outras composições, mas nunca a si mesma — o Editor bloqueia referências circulares, então um clipe composto nunca pode acabar aninhado dentro do próprio conteúdo.',
         },
       ],
     },
@@ -72,7 +72,7 @@ const page = {
           items: [
             'O tempo é medido em **quadros**. Um clipe tem um quadro inicial e uma duração em quadros, na taxa de quadros do projeto.',
             'A prévia mostra o **código de tempo**; em algumas visualizações, clique na leitura para alternar para números de quadro.',
-            'A mídia de origem pode ter uma taxa de quadros diferente da do projeto, então o DroneClean Studio converte quadros de origem em quadros do projeto quando você edita.',
+            'A mídia de origem pode ter uma taxa de quadros diferente da do projeto, então o Editor converte quadros de origem em quadros do projeto quando você edita.',
           ],
         },
         {

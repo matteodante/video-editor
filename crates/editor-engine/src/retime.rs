@@ -182,6 +182,8 @@ fn compute_stage_tag(
         p.job_id.hash(&mut h);
         p.start_frame.hash(&mut h);
         p.frames.hash(&mut h);
+        p.path.hash(&mut h);
+        p.file_name.hash(&mut h);
     }
     for r in shadow_ranges {
         r.job_id.hash(&mut h);

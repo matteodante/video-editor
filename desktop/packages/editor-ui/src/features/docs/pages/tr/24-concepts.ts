@@ -4,7 +4,7 @@ import type { DocPageContent } from '../../docs-content'
 const page = {
   order: 1.5,
   slug: 'concepts',
-  title: 'DroneClean Studio Nasıl Çalışır',
+  title: 'Editor Nasıl Çalışır',
   description:
     'Zihinsel model: local-first depolama, projeler ve bağlı medya, kareler ve zaman kodu ve GPU işlem hattı.',
   category: 'Start',
@@ -16,8 +16,8 @@ const page = {
         {
           kind: 'list',
           items: [
-            'DroneClean Studio tarayıcınızda çalışır ve her şeyi diskinizdeki bir **çalışma alanı klasöründe** saklar.',
-            'Orijinal video ve sesiniz **bağlanır**; kopyalanmaz ya da yüklenmez. DroneClean Studio dosyaların zaten durduğu yeri gösterir.',
+            'Editor tarayıcınızda çalışır ve her şeyi diskinizdeki bir **çalışma alanı klasöründe** saklar.',
+            'Orijinal video ve sesiniz **bağlanır**; kopyalanmaz ya da yüklenmez. Editor dosyaların zaten durduğu yeri gösterir.',
             'Projeler, önbellekler, üretilen varlıklar ve dışa aktarmalar çalışma alanına yazılır; böylece onu herhangi bir klasör gibi yedekleyebilir veya taşıyabilirsiniz.',
           ],
         },
@@ -47,7 +47,7 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: "DroneClean Studio'nun **projenizin içindeki bir zaman çizelgesi** için tek bir temel yapısı vardır: kompozisyon. Nasıl kullandığınıza bağlı olarak iki biçimde karşınıza çıkar.",
+          text: "Editor'nun **projenizin içindeki bir zaman çizelgesi** için tek bir temel yapısı vardır: kompozisyon. Nasıl kullandığınıza bağlı olarak iki biçimde karşınıza çıkar.",
         },
         {
           kind: 'list',
@@ -61,7 +61,7 @@ const page = {
         {
           kind: 'note',
           tone: 'info',
-          text: 'Bir kompozisyon başka kompozisyonlar içerebilir ama kendini asla içeremez. DroneClean Studio döngüsel referansları engeller; böylece bir bileşik klip kendi içeriğinin içine asla yerleştirilemez.',
+          text: 'Bir kompozisyon başka kompozisyonlar içerebilir ama kendini asla içeremez. Editor döngüsel referansları engeller; böylece bir bileşik klip kendi içeriğinin içine asla yerleştirilemez.',
         },
       ],
     },
@@ -73,7 +73,7 @@ const page = {
           items: [
             'Zamanlama **karelerle** ölçülür. Bir klibin bir başlangıç karesi ve proje kare hızında kare cinsinden bir uzunluğu vardır.',
             'Önizleme **zaman kodunu** gösterir; bazı görünümlerde kare numaralarına geçmek için göstergeye tıklayın.',
-            'Kaynak medyanın kare hızı projeden farklı olabilir; bu yüzden kurgu yaptığınızda DroneClean Studio kaynak karelerini proje karelerine dönüştürür.',
+            'Kaynak medyanın kare hızı projeden farklı olabilir; bu yüzden kurgu yaptığınızda Editor kaynak karelerini proje karelerine dönüştürür.',
           ],
         },
         {

@@ -796,7 +796,7 @@
       "pendingMissing": "DroneClean non conosce il lavoro della pulizia a pagamento dei fotogrammi {{start}}–{{end}}: potrebbe appartenere a un altro account DroneClean.",
       "pendingForget": "Dimentica",
       "forgetTitle": "Dimenticare questa pulizia a pagamento?",
-      "forgetBody": "L'editor smetterà di aspettarla e il suo risultato a pagamento potrebbe andare perso per questo progetto. Se il lavoro è stato creato, il suo file pulito resta nel tuo profilo DroneClean per 30 giorni: droneclean.app/profile, sotto Video, dove puoi scaricarlo.",
+      "forgetBody": "L'editor smetterà di aspettarla e il suo risultato a pagamento potrebbe andare perso per questo progetto. Se il lavoro è stato creato, il suo file pulito resta nel tuo profilo DroneClean per 30 giorni: your cloud profile, sotto Video, dove puoi scaricarlo.",
       "forgetConfirm": "Dimenticala",
       "projectNotSaved": "Non è stato possibile salvare il progetto dopo la pressione. Salvalo ora, così questa pulizia a pagamento non va persa se l'editor si chiude."
     },

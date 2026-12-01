@@ -75,7 +75,7 @@ const page = {
           items: [
             'Transkripsiyon, YZ sekmesinden ayrı olarak Medya kitaplığında ve Transkript iş akışında yer alır.',
             '**Parakeet** hızlı varsayılan motordur ve birçok Avrupa dilini kapsar.',
-            "Whisper modelleri (Tiny, Base, Small, Large v3 Turbo) de kullanılabilir ve gerektiğinde DroneClean Studio Whisper'a geri döner.",
+            "Whisper modelleri (Tiny, Base, Small, Large v3 Turbo) de kullanılabilir ve gerektiğinde Editor Whisper'a geri döner.",
           ],
         },
         {

@@ -43,7 +43,7 @@ const page = {
         {
           kind: 'list',
           items: [
-            'Quand des proxys existent, DroneClean Studio les utilise pour lire plus fluidement les médias lourds\u00a0; les exports utilisent toujours les originaux.',
+            'Quand des proxys existent, Editor les utilise pour lire plus fluidement les médias lourds\u00a0; les exports utilisent toujours les originaux.',
             'Le contrôle de volume du moniteur n’agit que sur la lecture locale.',
           ],
         },

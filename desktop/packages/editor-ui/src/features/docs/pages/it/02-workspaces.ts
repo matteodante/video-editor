@@ -15,9 +15,9 @@ const page = {
         {
           kind: 'list',
           items: [
-            'Uno **spazio di lavoro** è una singola cartella su disco da cui DroneClean Studio legge e in cui scrive.',
-            'Tutto ciò che DroneClean Studio genera si trova lì: file di progetto, metadati dei media, miniature, forme d’onda, trascrizioni, dati delle scene, risorse IA, cache ed esportazioni.',
-            'I media sorgente importati non vengono copiati nello spazio di lavoro: DroneClean Studio registra un collegamento a ogni file nel punto in cui si trova già su disco.',
+            'Uno **spazio di lavoro** è una singola cartella su disco da cui Editor legge e in cui scrive.',
+            'Tutto ciò che Editor genera si trova lì: file di progetto, metadati dei media, miniature, forme d’onda, trascrizioni, dati delle scene, risorse IA, cache ed esportazioni.',
+            'I media sorgente importati non vengono copiati nello spazio di lavoro: Editor registra un collegamento a ogni file nel punto in cui si trova già su disco.',
           ],
         },
         {
@@ -33,10 +33,10 @@ const page = {
         {
           kind: 'list',
           items: [
-            'Al primo avvio DroneClean Studio ti chiede di scegliere uno spazio di lavoro prima di aprire l’editor.',
+            'Al primo avvio Editor ti chiede di scegliere uno spazio di lavoro prima di aprire l’editor.',
             'Scegli una normale cartella tua, per esempio una cartella in Documenti. Evita i percorsi di sistema protetti.',
             'Usa il controllo **Spazi di lavoro** per aggiungere, passare da uno all’altro o rimuovere gli spazi di lavoro noti.',
-            'Cambiare spazio di lavoro modifica la cartella che DroneClean Studio usa; non sposta i tuoi media sorgente.',
+            'Cambiare spazio di lavoro modifica la cartella che Editor usa; non sposta i tuoi media sorgente.',
           ],
         },
       ],
@@ -51,7 +51,7 @@ const page = {
         {
           kind: 'list',
           items: [
-            'Quando DroneClean Studio mostra **Ricollega il tuo spazio di lavoro**, scegli **Ricollega** e concedi l’accesso in lettura e scrittura alla stessa cartella.',
+            'Quando Editor mostra **Ricollega il tuo spazio di lavoro**, scegli **Ricollega** e concedi l’accesso in lettura e scrittura alla stessa cartella.',
             'Se l’accesso viene negato, scegli di nuovo la cartella e consenti l’accesso quando il browser lo chiede.',
             'Se la cartella è stata spostata, rinominata o eliminata, scegline un’altra.',
           ],
@@ -64,10 +64,10 @@ const page = {
         {
           kind: 'list',
           items: [
-            'Media mancanti significa che DroneClean Studio, in questo momento, non riesce a leggere uno o più file sorgente collegati.',
+            'Media mancanti significa che Editor, in questo momento, non riesce a leggere uno o più file sorgente collegati.',
             'Usa **Concedi accesso** quando a un file serve solo un nuovo permesso del browser.',
             'Usa **Individua** o **Individua cartella** quando un file o la sua cartella è stato spostato.',
-            'Usa **Sfoglia un’altra cartella** per indicare a DroneClean Studio una nuova copia dei media.',
+            'Usa **Sfoglia un’altra cartella** per indicare a Editor una nuova copia dei media.',
           ],
         },
         {
@@ -91,7 +91,7 @@ const page = {
         {
           kind: 'note',
           tone: 'info',
-          text: 'Svuotare le cache non elimina mai i tuoi media sorgente: DroneClean Studio rigenera le anteprime quando il progetto ne ha bisogno.',
+          text: 'Svuotare le cache non elimina mai i tuoi media sorgente: Editor rigenera le anteprime quando il progetto ne ha bisogno.',
         },
       ],
     },

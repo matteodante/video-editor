@@ -4,7 +4,7 @@ import type { DocPageContent } from '../../docs-content'
 const page = {
   order: 1.5,
   slug: 'concepts',
-  title: 'Cómo funciona DroneClean Studio',
+  title: 'Cómo funciona Editor',
   description:
     'El modelo mental: almacenamiento local-first, proyectos y medios enlazados, fotogramas y código de tiempo, y el flujo de trabajo de la GPU.',
   category: 'Start',
@@ -16,8 +16,8 @@ const page = {
         {
           kind: 'list',
           items: [
-            'DroneClean Studio se ejecuta en tu navegador y lo guarda todo en una **carpeta de espacio de trabajo** de tu disco.',
-            'Tu vídeo y tu audio originales están **enlazados**, no copiados ni subidos: DroneClean Studio apunta a los archivos allí donde ya están.',
+            'Editor se ejecuta en tu navegador y lo guarda todo en una **carpeta de espacio de trabajo** de tu disco.',
+            'Tu vídeo y tu audio originales están **enlazados**, no copiados ni subidos: Editor apunta a los archivos allí donde ya están.',
             'Los proyectos, las cachés, los recursos generados y las exportaciones se escriben en el espacio de trabajo, así que puedes hacerle copias de seguridad o moverlo como cualquier carpeta.',
           ],
         },
@@ -47,7 +47,7 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'DroneClean Studio tiene una única primitiva para **una línea de tiempo dentro de tu proyecto**: una composición. Se presenta de dos maneras según cómo la uses.',
+          text: 'Editor tiene una única primitiva para **una línea de tiempo dentro de tu proyecto**: una composición. Se presenta de dos maneras según cómo la uses.',
         },
         {
           kind: 'list',
@@ -61,7 +61,7 @@ const page = {
         {
           kind: 'note',
           tone: 'info',
-          text: 'Una composición puede contener otras composiciones, pero nunca a sí misma: DroneClean Studio bloquea las referencias circulares, así que un clip compuesto nunca puede acabar anidado dentro de su propio contenido.',
+          text: 'Una composición puede contener otras composiciones, pero nunca a sí misma: Editor bloquea las referencias circulares, así que un clip compuesto nunca puede acabar anidado dentro de su propio contenido.',
         },
       ],
     },
@@ -73,7 +73,7 @@ const page = {
           items: [
             'El tiempo se mide en **fotogramas**. Un clip tiene un fotograma de inicio y una longitud en fotogramas a la velocidad de fotogramas del proyecto.',
             'La vista previa muestra el **código de tiempo**; en algunas vistas, haz clic en el indicador para cambiar a números de fotograma.',
-            'Los medios de origen pueden tener una velocidad de fotogramas distinta de la del proyecto, así que DroneClean Studio convierte los fotogramas de origen en fotogramas del proyecto cuando editas.',
+            'Los medios de origen pueden tener una velocidad de fotogramas distinta de la del proyecto, así que Editor convierte los fotogramas de origen en fotogramas del proyecto cuando editas.',
           ],
         },
         {

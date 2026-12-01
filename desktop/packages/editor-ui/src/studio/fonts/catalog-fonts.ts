@@ -1,5 +1,5 @@
 /**
- * Core bundled text fonts shipped with DroneClean Studio v2 (20 essential display,
+ * Core bundled text fonts shipped with Editor v2 (20 essential display,
  * sans, serif, monospace, and script families). Additional OS system fonts are indexed
  * natively by the Rust font engine (`editor-engine/src/fonts.rs`) without bundling
  * extra webfont packages.

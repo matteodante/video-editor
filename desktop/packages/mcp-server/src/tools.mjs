@@ -23,7 +23,7 @@ function loadNativeAddon(absPath) {
 
 function tryLoadAddon() {
   if (cachedAddon !== undefined) return cachedAddon
-  const addonPath = process.env.EDITOR_ADDON_PATH || process.env.DRONECLEAN_ADDON
+  const addonPath = process.env.EDITOR_ADDON_PATH
   if (!addonPath || !existsSync(addonPath)) {
     cachedAddon = null
     return null
@@ -112,7 +112,7 @@ async function loadSearchCorpus() {
 }
 
 export function resolveEditorCliBin() {
-  const envBin = process.env.EDITOR_CLI_BIN || process.env.DRONECLEAN_EDITOR_BIN
+  const envBin = process.env.EDITOR_CLI_BIN
   if (envBin && existsSync(envBin)) return path.resolve(envBin)
   const exe = process.platform === 'win32' ? 'editor.exe' : 'editor'
   const targetRelease = path.resolve(here, '../../../../target/release', exe)

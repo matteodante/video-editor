@@ -17,7 +17,7 @@ const page = {
           rows: [
             [
               '지원되지 않는 브라우저이거나 작업 공간 선택 창이 안 나와요',
-              'DroneClean Studio에 필요한 API를 지원하는 Chrome 또는 Edge 113 이상을 사용하세요.',
+              'Editor에 필요한 API를 지원하는 Chrome 또는 Edge 113 이상을 사용하세요.',
             ],
             [
               'Brave에서 폴더를 고를 수 없어요',

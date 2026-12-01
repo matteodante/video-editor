@@ -71,7 +71,7 @@ const page = {
           rows: [
             [
               'Arbeitsbereich',
-              'Der Ordner, aus dem DroneClean Studio liest und in den es schreibt.',
+              'Der Ordner, aus dem Editor liest und in den es schreibt.',
             ],
             [
               'Proxy',

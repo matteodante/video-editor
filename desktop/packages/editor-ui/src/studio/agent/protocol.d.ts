@@ -1,5 +1,5 @@
 /**
- * The MCP contract of DroneClean Studio (the old plan's task 2.2, design
+ * The MCP contract of Editor (the old plan's task 2.2, design
  * `docs/designs/2.2-mcp.md` §0 decision 1 and §4): the four tools' requests and
  * results, the per-user socket, the handshake, the agent log's line, the
  * "Allow AI agents" setting and the launcher's exit codes.

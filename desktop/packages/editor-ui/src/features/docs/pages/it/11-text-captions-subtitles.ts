@@ -97,7 +97,7 @@ const page = {
           kind: 'steps',
           items: [
             'Genera una trascrizione per la clip dalla libreria Media o dal pannello Trascrizione.',
-            'Usa **Genera didascalie** (o lascia che DroneClean Studio attivi automaticamente le didascalie della trascrizione) dal menu contestuale della clip.',
+            'Usa **Genera didascalie** (o lascia che Editor attivi automaticamente le didascalie della trascrizione) dal menu contestuale della clip.',
             'Modifica temporizzazione e testo delle battute, e scegli un preset di stile (Netflix, YouTube, Bold Yellow, Outlined, TikTok) nella sezione **Sottotitolo**.',
             'Regola colore, dimensione, posizione verticale delle didascalie e uno sfondo facoltativo.',
           ],

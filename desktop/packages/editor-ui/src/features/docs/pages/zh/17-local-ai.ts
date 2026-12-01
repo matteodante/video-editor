@@ -74,7 +74,7 @@ const page = {
           items: [
             '转录位于媒体库和转录工作流程中，与 AI 标签页分开。',
             '**Parakeet** 是速度很快的默认引擎，涵盖多种欧洲语言。',
-            '也可以使用 Whisper 模型（Tiny、Base、Small、Large v3 Turbo），必要时 DroneClean Studio 会回退到 Whisper。',
+            '也可以使用 Whisper 模型（Tiny、Base、Small、Large v3 Turbo），必要时 Editor 会回退到 Whisper。',
           ],
         },
         {

@@ -690,6 +690,11 @@ fn parse_shadow_removal(
             let p_what = format!("{what}'s `shadowRemoval.pieces[{i}]`");
             let p = object(entry, &p_what)?;
             let start_frame = whole_frames(p, "startFrame", &p_what)?;
+            if start_frame < 0 {
+                return Err(refuse(format!(
+                    "{p_what}: `startFrame` must be non-negative"
+                )));
+            }
             let frames = whole_frames(p, "frames", &p_what)?;
             if frames < 1 {
                 return Err(refuse(format!("{p_what}: `frames` must be positive")));
@@ -729,6 +734,11 @@ fn parse_shadow_removal(
             let r_what = format!("{what}'s `shadowRemoval.ranges[{i}]`");
             let r = object(entry, &r_what)?;
             let start_frame = whole_frames(r, "startFrame", &r_what)?;
+            if start_frame < 0 {
+                return Err(refuse(format!(
+                    "{r_what}: `startFrame` must be non-negative"
+                )));
+            }
             let end_frame = whole_frames(r, "endFrame", &r_what)?;
             let job_id = r
                 .get("jobId")

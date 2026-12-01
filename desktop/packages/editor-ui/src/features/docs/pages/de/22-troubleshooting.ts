@@ -18,7 +18,7 @@ const page = {
           rows: [
             [
               'Nicht unterstützter Browser oder keine Arbeitsbereich-Auswahl',
-              'Nutze Chrome oder Edge 113+, die die von DroneClean Studio benötigten APIs unterstützen.',
+              'Nutze Chrome oder Edge 113+, die die von Editor benötigten APIs unterstützen.',
             ],
             [
               'Brave kann keinen Ordner auswählen',

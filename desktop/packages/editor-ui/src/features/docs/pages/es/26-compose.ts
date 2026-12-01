@@ -40,7 +40,7 @@ const page = {
             'Arrastra vídeo, audio, imágenes, texto, formas, archivos Lottie u otra composición desde la biblioteca de medios.',
             'Elige **Añadir elemento** para crear capas de **Texto**, **Color sólido**, **Degradado**, **Forma** u **Objeto nulo**.',
             'Color sólido y Degradado crean capas de forma a pantalla completa que puedes redimensionar, estilizar, enmascarar y animar.',
-            'DroneClean Studio impide que una composición se contenga a sí misma, incluida la anidación circular indirecta.',
+            'Editor impide que una composición se contenga a sí misma, incluida la anidación circular indirecta.',
           ],
         },
       ],
@@ -151,7 +151,7 @@ const page = {
         {
           kind: 'note',
           tone: 'info',
-          text: 'DroneClean Studio evalúa primero los fotogramas clave, después el Vínculo de propiedad y por último la expresión. La vista previa y la exportación usan el mismo orden.',
+          text: 'Editor evalúa primero los fotogramas clave, después el Vínculo de propiedad y por último la expresión. La vista previa y la exportación usan el mismo orden.',
         },
       ],
     },

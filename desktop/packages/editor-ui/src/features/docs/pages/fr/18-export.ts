@@ -48,7 +48,7 @@ const page = {
         {
           kind: 'note',
           tone: 'info',
-          text: 'Les codecs disponibles dépendent de votre navigateur ; DroneClean Studio vous avertit ou se replie sur un autre quand l’un d’eux manque.',
+          text: 'Les codecs disponibles dépendent de votre navigateur ; Editor vous avertit ou se replie sur un autre quand l’un d’eux manque.',
         },
       ],
     },

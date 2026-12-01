@@ -233,6 +233,7 @@ export class WorkspaceFs {
           if (loaded.activePath && existsSync(loaded.activePath)) {
             this.config = loaded
           } else if (this.defaultWorkspace) {
+            await fs.mkdir(this.defaultWorkspace, { recursive: true })
             const recentPaths = loaded.recentPaths.some((p) => sameFsPath(p, this.defaultWorkspace!))
               ? loaded.recentPaths
               : [this.defaultWorkspace, ...loaded.recentPaths].slice(0, 10)

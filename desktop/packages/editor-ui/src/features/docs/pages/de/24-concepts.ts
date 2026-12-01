@@ -4,7 +4,7 @@ import type { DocPageContent } from '../../docs-content'
 const page = {
   order: 1.5,
   slug: 'concepts',
-  title: 'So funktioniert DroneClean Studio',
+  title: 'So funktioniert Editor',
   description:
     'Das mentale Modell: Local-first-Speicherung, Projekte und verknüpfte Medien, Frames und Timecode sowie die GPU-Pipeline.',
   category: 'Start',
@@ -16,8 +16,8 @@ const page = {
         {
           kind: 'list',
           items: [
-            'DroneClean Studio läuft in deinem Browser und speichert alles in einem **Arbeitsbereich-Ordner** auf deiner Festplatte.',
-            'Dein originales Video und Audio werden **verknüpft**, nicht kopiert oder hochgeladen – DroneClean Studio verweist auf die Dateien dort, wo sie bereits liegen.',
+            'Editor läuft in deinem Browser und speichert alles in einem **Arbeitsbereich-Ordner** auf deiner Festplatte.',
+            'Dein originales Video und Audio werden **verknüpft**, nicht kopiert oder hochgeladen – Editor verweist auf die Dateien dort, wo sie bereits liegen.',
             'Projekte, Caches, erzeugte Assets und Exporte werden in den Arbeitsbereich geschrieben, sodass du ihn wie jeden Ordner sichern oder verschieben kannst.',
           ],
         },
@@ -47,7 +47,7 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'DroneClean Studio hat einen einzigen Grundbaustein für **eine Zeitleiste innerhalb deines Projekts** – eine Komposition. Sie zeigt sich auf zwei Arten, je nachdem, wie du sie nutzt.',
+          text: 'Editor hat einen einzigen Grundbaustein für **eine Zeitleiste innerhalb deines Projekts** – eine Komposition. Sie zeigt sich auf zwei Arten, je nachdem, wie du sie nutzt.',
         },
         {
           kind: 'list',
@@ -61,7 +61,7 @@ const page = {
         {
           kind: 'note',
           tone: 'info',
-          text: 'Eine Komposition kann andere Kompositionen enthalten, aber nie sich selbst – DroneClean Studio blockiert zirkuläre Verweise, sodass ein Compound-Clip nie in seinem eigenen Inhalt verschachtelt landen kann.',
+          text: 'Eine Komposition kann andere Kompositionen enthalten, aber nie sich selbst – Editor blockiert zirkuläre Verweise, sodass ein Compound-Clip nie in seinem eigenen Inhalt verschachtelt landen kann.',
         },
       ],
     },
@@ -73,7 +73,7 @@ const page = {
           items: [
             'Zeit wird in **Frames** gemessen. Ein Clip hat ein Startbild und eine Länge in Frames bei der Bildrate des Projekts.',
             'Die Vorschau zeigt **Timecode**; klicke in manchen Ansichten auf die Anzeige, um zu Bildnummern zu wechseln.',
-            'Quellmedien können eine andere Bildrate als das Projekt haben, daher rechnet DroneClean Studio beim Schneiden Quellframes in Projektframes um.',
+            'Quellmedien können eine andere Bildrate als das Projekt haben, daher rechnet Editor beim Schneiden Quellframes in Projektframes um.',
           ],
         },
         {

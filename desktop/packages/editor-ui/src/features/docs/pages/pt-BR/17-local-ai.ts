@@ -75,7 +75,7 @@ const page = {
           items: [
             'A transcrição fica na biblioteca de mídia e no fluxo de Transcrição, separada da aba IA.',
             'O **Parakeet** é o mecanismo padrão, rápido, e cobre muitos idiomas europeus.',
-            'Os modelos Whisper (Tiny, Base, Small, Large v3 Turbo) também estão disponíveis, e o DroneClean Studio recorre ao Whisper quando necessário.',
+            'Os modelos Whisper (Tiny, Base, Small, Large v3 Turbo) também estão disponíveis, e o Editor recorre ao Whisper quando necessário.',
           ],
         },
         {

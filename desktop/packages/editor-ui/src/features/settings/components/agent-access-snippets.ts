@@ -28,7 +28,7 @@ export interface AgentAccessSnippet {
 
 /**
  * The launcher path as a shell word: always double-quoted, because every real
- * install path has a space ("DroneClean Studio.app", "Application Support").
+ * install path has a space ("Editor.app", "Application Support").
  * Only the characters a POSIX shell or PowerShell would interpret inside double
  * quotes are escaped; backslashes of a Windows path are literal there and are
  * left alone.

@@ -796,7 +796,7 @@
       "pendingMissing": "DroneClean 不认识帧 {{start}}–{{end}} 的付费清理任务:它可能属于另一个 DroneClean 账户。",
       "pendingForget": "放弃",
       "forgetTitle": "放弃这次付费清理?",
-      "forgetBody": "编辑器将不再等待它,其付费结果可能会在此项目中丢失。如果任务已创建,清理后的文件会在你的 DroneClean 个人资料中保留 30 天:droneclean.app/profile 的“视频”下,可在那里下载。",
+      "forgetBody": "编辑器将不再等待它,其付费结果可能会在此项目中丢失。如果任务已创建,清理后的文件会在你的 DroneClean 个人资料中保留 30 天:your cloud profile 的“视频”下,可在那里下载。",
       "forgetConfirm": "放弃",
       "projectNotSaved": "点击后项目未能保存。请立即保存,以免编辑器关闭时丢失这次付费清理。"
     },

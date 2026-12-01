@@ -100,7 +100,7 @@ const page = {
           kind: 'steps',
           items: [
             'Erzeuge ein Transkript für den Clip in der Medienbibliothek oder im Transkript-Panel.',
-            'Nutze im Kontextmenü des Clips **Untertitel erzeugen** (oder lass DroneClean Studio Transkript-Untertitel automatisch aktivieren).',
+            'Nutze im Kontextmenü des Clips **Untertitel erzeugen** (oder lass Editor Transkript-Untertitel automatisch aktivieren).',
             'Bearbeite Timing und Text der Cues und wähle im Abschnitt **Untertitel** eine Stilvorgabe (Netflix, YouTube, Bold Yellow, Outlined, TikTok).',
             'Passe Untertitelfarbe, Größe, vertikale Position und einen optionalen Hintergrund an.',
           ],

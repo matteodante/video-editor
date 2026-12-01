@@ -1,5 +1,5 @@
 /**
- * Public types of the DroneClean Studio SDK (task 2.1).
+ * Public types of the Editor SDK (task 2.1).
  *
  * Everything declared here is plain JSON: no store objects, no class
  * instances, no functions. The `Studio` interface and the nineteen namespace
@@ -3251,7 +3251,7 @@ export interface PreviewApi {
 }
 
 /**
- * The DroneClean Studio SDK: one typed object over the editor's command store
+ * The Editor SDK: one typed object over the editor's command store
  * and domain stores (design §4.2). Every call that changes the timeline is one
  * undo step; a failed call leaves the project exactly as it was.
  */

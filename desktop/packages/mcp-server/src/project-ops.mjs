@@ -9,7 +9,7 @@ const MAX_SCRIPT_BYTES = 65536
 let tmpCounter = 0
 
 export async function resolveProjectPath(explicitPath, env = process.env) {
-  const candidate = explicitPath ?? env.EDITOR_PROJECT ?? env.DRONECLEAN_PROJECT
+  const candidate = explicitPath ?? env.EDITOR_PROJECT
   if (!candidate) {
     throw new Error('No project path provided: pass projectPath or set EDITOR_PROJECT.')
   }

@@ -242,11 +242,11 @@ mod tests {
     fn allowed_ffmpeg_dir_accepts_bundled_and_rejects_system() {
         use std::path::Path;
         let expected = Path::new("/tmp/ws/v2/vendor/ffmpeg/macos-arm64/lib");
-        let app_exe = Path::new("/tmp/dist/DroneClean Studio.app/Contents/MacOS/DroneClean Studio");
+        let app_exe = Path::new("/tmp/dist/Video Editor.app/Contents/MacOS/Video Editor");
         let helper_exe = Path::new(
-            "/tmp/dist/DroneClean Studio.app/Contents/Frameworks/DroneClean Studio Helper.app/Contents/MacOS/Helper",
+            "/tmp/dist/Video Editor.app/Contents/Frameworks/Video Editor Helper.app/Contents/MacOS/Helper",
         );
-        let bundled = Path::new("/tmp/dist/DroneClean Studio.app/Contents/Resources/app/ffmpeg");
+        let bundled = Path::new("/tmp/dist/Video Editor.app/Contents/Resources/app/ffmpeg");
         assert!(crate::check::is_allowed_ffmpeg_dir(
             expected,
             expected,
@@ -260,11 +260,11 @@ mod tests {
             Some(app_exe)
         ));
         assert!(crate::check::is_allowed_ffmpeg_dir(
-            Path::new("/tmp/dist/DroneClean Studio.app/Contents/Resources/app/ffmpeg"),
+            Path::new("/tmp/dist/Video Editor.app/Contents/Resources/app/ffmpeg"),
             expected,
             None,
             Some(Path::new(
-                "/tmp/dist/DroneClean Studio.app/Contents/Resources/app/bin/editor"
+                "/tmp/dist/Video Editor.app/Contents/Resources/app/bin/editor"
             ))
         ));
         assert!(!crate::check::is_allowed_ffmpeg_dir(

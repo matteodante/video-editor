@@ -796,7 +796,7 @@
       "pendingMissing": "DroneClean does not know the job of the paid clean of frames {{start}}–{{end}}: it may belong to another DroneClean account.",
       "pendingForget": "Forget",
       "forgetTitle": "Forget this paid clean?",
-      "forgetBody": "The editor will stop waiting for it, and its paid result may be lost to this project. If the job was made, its cleaned file stays on your DroneClean profile for 30 days: droneclean.app/profile, under Videos, where you can download it.",
+      "forgetBody": "The editor will stop waiting for it, and its paid result may be lost to this project. If the job was made, its cleaned file stays on your DroneClean profile for 30 days: your cloud profile, under Videos, where you can download it.",
       "forgetConfirm": "Forget it",
       "projectNotSaved": "The project could not be saved after the press. Save it now, so this paid clean is not lost if the editor closes."
     },

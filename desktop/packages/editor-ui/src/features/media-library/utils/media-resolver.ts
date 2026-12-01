@@ -11,7 +11,7 @@ const logger = createLogger('MediaResolver')
 
 /**
  * A file the desktop links by path has no bytes here: the shell serves it,
- * registered now if this launch has not yet (DroneClean Studio). Null for any
+ * registered now if this launch has not yet (Editor). Null for any
  * other record, and for a linked file that did not come back.
  */
 async function linkedPathUrl(media: {

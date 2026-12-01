@@ -5,21 +5,21 @@ const page = {
   slug: 'getting-started',
   title: '快速入门',
   description:
-    '了解 DroneClean Studio 是什么、浏览器需要满足哪些条件，以及从启动到导出的第一次剪辑。',
+    '了解 Editor 是什么、浏览器需要满足哪些条件，以及从启动到导出的第一次剪辑。',
   category: 'Start',
   related: ['concepts', 'workspaces', 'export'],
   sections: [
     {
-      title: 'DroneClean Studio 是什么',
+      title: 'Editor 是什么',
       blocks: [
         {
           kind: 'paragraph',
-          text: 'DroneClean Studio 是一款**本地优先**的视频编辑器，完全在浏览器中运行，无需账号，无需上传，也没有服务器渲染。剪辑、效果、调色、AI 工具和导出都在你自己的电脑上完成，使用的是你的 GPU 和 CPU。',
+          text: 'Editor 是一款**本地优先**的视频编辑器，完全在浏览器中运行，无需账号，无需上传，也没有服务器渲染。剪辑、效果、调色、AI 工具和导出都在你自己的电脑上完成，使用的是你的 GPU 和 CPU。',
         },
         {
           kind: 'note',
           tone: 'tip',
-          text: '你的媒体始终留在自己的设备上。DroneClean Studio 只链接原始文件，并把项目、缓存和导出文件写入你选择的**工作区文件夹**，不会向云端发送任何内容。',
+          text: '你的媒体始终留在自己的设备上。Editor 只链接原始文件，并把项目、缓存和导出文件写入你选择的**工作区文件夹**，不会向云端发送任何内容。',
         },
       ],
     },
@@ -28,7 +28,7 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'DroneClean Studio 依赖较新的 Web API，因此推荐使用较新的 Chromium 内核浏览器。',
+          text: 'Editor 依赖较新的 Web API，因此推荐使用较新的 Chromium 内核浏览器。',
         },
         {
           kind: 'table',
@@ -42,7 +42,7 @@ const page = {
         {
           kind: 'note',
           tone: 'info',
-          text: 'DroneClean Studio 使用 File System Access API（工作区文件夹）、WebCodecs（解码与导出）、WebGPU（效果、调色、AI）和 OPFS（缓存）。请保持硬件加速开启，并及时更新 GPU 驱动。',
+          text: 'Editor 使用 File System Access API（工作区文件夹）、WebCodecs（解码与导出）、WebGPU（效果、调色、AI）和 OPFS（缓存）。请保持硬件加速开启，并及时更新 GPU 驱动。',
         },
         {
           kind: 'note',
@@ -57,7 +57,7 @@ const page = {
         {
           kind: 'steps',
           items: [
-            '在受支持的浏览器中打开 DroneClean Studio，出现提示时选择一个你可读写的**工作区文件夹**。',
+            '在受支持的浏览器中打开 Editor，出现提示时选择一个你可读写的**工作区文件夹**。',
             '在“项目”页面点击**新建项目**，设置这次剪辑的分辨率和帧率。',
             '打开**媒体**标签页，点击**导入**添加文件，或直接把媒体拖进媒体库。',
             '把媒体面板中的片段拖到时间线的轨道上。',

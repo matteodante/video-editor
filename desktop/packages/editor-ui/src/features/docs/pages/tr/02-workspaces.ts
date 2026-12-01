@@ -15,9 +15,9 @@ const page = {
         {
           kind: 'list',
           items: [
-            "**Çalışma alanı**, DroneClean Studio'nun okuyup yazdığı, diskteki tek bir klasördür.",
-            "DroneClean Studio'nun ürettiği her şey burada durur: proje dosyaları, medya üst verileri, küçük resimler, dalga biçimleri, transkriptler, sahne verileri, YZ varlıkları, önbellekler ve dışa aktarmalar.",
-            'İçe aktarılan kaynak medya çalışma alanına kopyalanmaz; DroneClean Studio her dosyanın diskte durduğu yere bir bağlantı kaydeder.',
+            "**Çalışma alanı**, Editor'nun okuyup yazdığı, diskteki tek bir klasördür.",
+            "Editor'nun ürettiği her şey burada durur: proje dosyaları, medya üst verileri, küçük resimler, dalga biçimleri, transkriptler, sahne verileri, YZ varlıkları, önbellekler ve dışa aktarmalar.",
+            'İçe aktarılan kaynak medya çalışma alanına kopyalanmaz; Editor her dosyanın diskte durduğu yere bir bağlantı kaydeder.',
           ],
         },
         {
@@ -33,10 +33,10 @@ const page = {
         {
           kind: 'list',
           items: [
-            'İlk açılışta DroneClean Studio, editör açılmadan önce bir çalışma alanı seçmenizi ister.',
+            'İlk açılışta Editor, editör açılmadan önce bir çalışma alanı seçmenizi ister.',
             'Sahibi olduğunuz sıradan bir klasör seçin; örneğin Belgeler içinde bir klasör. Korumalı sistem konumlarından kaçının.',
             'Bilinen çalışma alanlarını eklemek, aralarında geçiş yapmak veya kaldırmak için **Çalışma alanları** denetimini kullanın.',
-            "Geçiş yapmak, DroneClean Studio'nun kullandığı klasörü değiştirir; kaynak medyanızı taşımaz.",
+            "Geçiş yapmak, Editor'nun kullandığı klasörü değiştirir; kaynak medyanızı taşımaz.",
           ],
         },
       ],
@@ -51,7 +51,7 @@ const page = {
         {
           kind: 'list',
           items: [
-            'DroneClean Studio **Çalışma alanınızı yeniden bağlayın** iletisini gösterdiğinde **Yeniden bağlan** düğmesini seçin ve aynı klasöre okuma ve yazma erişimi verin.',
+            'Editor **Çalışma alanınızı yeniden bağlayın** iletisini gösterdiğinde **Yeniden bağlan** düğmesini seçin ve aynı klasöre okuma ve yazma erişimi verin.',
             'Erişim reddedilirse klasörü yeniden seçin ve tarayıcı sorduğunda erişime izin verin.',
             'Klasör taşınmış, yeniden adlandırılmış ya da silinmişse bunun yerine başka bir klasör seçin.',
           ],
@@ -64,10 +64,10 @@ const page = {
         {
           kind: 'list',
           items: [
-            "Eksik medya, DroneClean Studio'nun bağlı kaynak dosyalardan bir veya birkaçını şu anda okuyamadığı anlamına gelir.",
+            "Eksik medya, Editor'nun bağlı kaynak dosyalardan bir veya birkaçını şu anda okuyamadığı anlamına gelir.",
             'Bir dosyanın yalnızca tarayıcı iznini yenilemesi gerekiyorsa **Erişim ver** seçeneğini kullanın.',
             'Bir dosya ya da klasörü taşındıysa **Bul** veya **Klasörü bul** seçeneğini kullanın.',
-            "DroneClean Studio'yu medyanın yeni bir kopyasına yönlendirmek için **Başka klasöre göz at** seçeneğini kullanın.",
+            "Editor'yu medyanın yeni bir kopyasına yönlendirmek için **Başka klasöre göz at** seçeneğini kullanın.",
           ],
         },
         {
@@ -91,7 +91,7 @@ const page = {
         {
           kind: 'note',
           tone: 'info',
-          text: 'Önbellekleri temizlemek kaynak medyanızı asla silmez; proje ihtiyaç duyduğunda DroneClean Studio önizlemeleri yeniden üretir.',
+          text: 'Önbellekleri temizlemek kaynak medyanızı asla silmez; proje ihtiyaç duyduğunda Editor önizlemeleri yeniden üretir.',
         },
       ],
     },

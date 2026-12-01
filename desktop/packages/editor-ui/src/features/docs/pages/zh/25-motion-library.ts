@@ -13,7 +13,7 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'DroneClean Studio 在两个地方使用同一套动画系统。编辑序列片段时，请使用精简的**动画**标签页；需要做分层合成时，请打开 **Motion**。',
+          text: 'Editor 在两个地方使用同一套动画系统。编辑序列片段时，请使用精简的**动画**标签页；需要做分层合成时，请打开 **Motion**。',
         },
         {
           kind: 'table',

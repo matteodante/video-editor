@@ -16,7 +16,7 @@ const page = {
           kind: 'list',
           items: [
             '**Medya** sekmesini açın ve dosyaları seçmek için **İçe aktar** düğmesini kullanın; dosyaları doğrudan kitaplığa da sürükleyebilirsiniz.',
-            "DroneClean Studio; video, ses, görüntü, GIF, SVG, Lottie animasyonları (`.json` ve `.lottie`) ve üretilmiş varlıkları işler. GIF'ler görüntü öğesi olarak içe aktarılır.",
+            "Editor; video, ses, görüntü, GIF, SVG, Lottie animasyonları (`.json` ve `.lottie`) ve üretilmiş varlıkları işler. GIF'ler görüntü öğesi olarak içe aktarılır.",
             "Bir medya dosyasına doğrudan bağlantı için **URL'den medya içe aktar** seçeneğini kullanın. URL, dosyayı gömen bir sayfaya değil, dosyanın kendisine işaret etmelidir.",
           ],
         },

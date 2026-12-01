@@ -97,7 +97,7 @@ const page = {
           kind: 'steps',
           items: [
             'Gere uma transcrição do clipe pela biblioteca de mídia ou pelo painel Transcrição.',
-            'Use **Gerar legendas** (ou deixe o DroneClean Studio ativar automaticamente as legendas da transcrição) no menu de contexto do clipe.',
+            'Use **Gerar legendas** (ou deixe o Editor ativar automaticamente as legendas da transcrição) no menu de contexto do clipe.',
             'Edite o tempo e o texto das falas e escolha uma predefinição de estilo (Netflix, YouTube, Bold Yellow, Outlined, TikTok) na seção **Legenda**.',
             'Ajuste a cor, o tamanho e a posição vertical da legenda, e um fundo opcional.',
           ],

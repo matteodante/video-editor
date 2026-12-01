@@ -129,7 +129,7 @@ export class AiHost {
 
     await fs.mkdir(this.modelsDir, { recursive: true })
     const child = utilityProcess.fork(this.workerScript, [], {
-      serviceName: 'DroneClean AI Worker',
+      serviceName: 'Editor AI Worker',
     })
     this.child = child
 

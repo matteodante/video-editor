@@ -4,7 +4,7 @@ import type { DocPageContent } from '../../docs-content'
 const page = {
   order: 1.5,
   slug: 'concepts',
-  title: 'Comment fonctionne DroneClean Studio',
+  title: 'Comment fonctionne Editor',
   description:
     'Le modèle mental : stockage local-first, projets et médias liés, images et code temporel, et chaîne de traitement GPU.',
   category: 'Start',
@@ -16,8 +16,8 @@ const page = {
         {
           kind: 'list',
           items: [
-            'DroneClean Studio s’exécute dans votre navigateur et stocke tout dans un **dossier d’espace de travail** sur votre disque.',
-            'Vos vidéos et sons d’origine sont **liés**, pas copiés ni téléversés : DroneClean Studio pointe vers les fichiers là où ils se trouvent déjà.',
+            'Editor s’exécute dans votre navigateur et stocke tout dans un **dossier d’espace de travail** sur votre disque.',
+            'Vos vidéos et sons d’origine sont **liés**, pas copiés ni téléversés : Editor pointe vers les fichiers là où ils se trouvent déjà.',
             'Les projets, les caches, les ressources générées et les exports sont écrits dans l’espace de travail : vous pouvez donc le sauvegarder ou le déplacer comme n’importe quel dossier.',
           ],
         },
@@ -47,7 +47,7 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'DroneClean Studio a une seule primitive pour **une timeline dans votre projet** : la composition. Elle se présente de deux façons, selon l’usage que vous en faites.',
+          text: 'Editor a une seule primitive pour **une timeline dans votre projet** : la composition. Elle se présente de deux façons, selon l’usage que vous en faites.',
         },
         {
           kind: 'list',
@@ -61,7 +61,7 @@ const page = {
         {
           kind: 'note',
           tone: 'info',
-          text: 'Une composition peut contenir d’autres compositions, mais jamais elle-même : DroneClean Studio bloque les références circulaires, si bien qu’un clip composé ne peut jamais se retrouver imbriqué dans son propre contenu.',
+          text: 'Une composition peut contenir d’autres compositions, mais jamais elle-même : Editor bloque les références circulaires, si bien qu’un clip composé ne peut jamais se retrouver imbriqué dans son propre contenu.',
         },
       ],
     },
@@ -73,7 +73,7 @@ const page = {
           items: [
             'Le timing se mesure en **images**. Un clip a une image de début et une longueur en images, à la cadence d’images du projet.',
             'L’aperçu affiche le **code temporel** ; cliquez sur l’affichage dans certaines vues pour passer aux numéros d’image.',
-            'Les médias sources peuvent avoir une cadence d’images différente de celle du projet : DroneClean Studio convertit donc les images source en images du projet quand vous montez.',
+            'Les médias sources peuvent avoir une cadence d’images différente de celle du projet : Editor convertit donc les images source en images du projet quand vous montez.',
           ],
         },
         {

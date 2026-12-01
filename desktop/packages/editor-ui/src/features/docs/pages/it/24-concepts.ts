@@ -4,7 +4,7 @@ import type { DocPageContent } from '../../docs-content'
 const page = {
   order: 1.5,
   slug: 'concepts',
-  title: 'Come funziona DroneClean Studio',
+  title: 'Come funziona Editor',
   description:
     'Il modello mentale: archiviazione local-first, progetti e media collegati, fotogrammi e timecode, e la pipeline GPU.',
   category: 'Start',
@@ -16,8 +16,8 @@ const page = {
         {
           kind: 'list',
           items: [
-            'DroneClean Studio gira nel tuo browser e archivia tutto in una **cartella dello spazio di lavoro** sul tuo disco.',
-            'I tuoi video e audio originali sono **collegati**, non copiati né caricati: DroneClean Studio punta ai file dove si trovano già.',
+            'Editor gira nel tuo browser e archivia tutto in una **cartella dello spazio di lavoro** sul tuo disco.',
+            'I tuoi video e audio originali sono **collegati**, non copiati né caricati: Editor punta ai file dove si trovano già.',
             'Progetti, cache, risorse generate ed esportazioni vengono scritti nello spazio di lavoro, quindi puoi farne il backup o spostarlo come qualsiasi cartella.',
           ],
         },
@@ -47,7 +47,7 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'DroneClean Studio ha un solo elemento di base per **una timeline dentro il tuo progetto**: la composizione. Si presenta in due modi a seconda di come la usi.',
+          text: 'Editor ha un solo elemento di base per **una timeline dentro il tuo progetto**: la composizione. Si presenta in due modi a seconda di come la usi.',
         },
         {
           kind: 'list',
@@ -61,7 +61,7 @@ const page = {
         {
           kind: 'note',
           tone: 'info',
-          text: 'Una composizione può contenerne altre, ma mai se stessa: DroneClean Studio blocca i riferimenti circolari, quindi una clip composta non può mai finire annidata dentro il proprio contenuto.',
+          text: 'Una composizione può contenerne altre, ma mai se stessa: Editor blocca i riferimenti circolari, quindi una clip composta non può mai finire annidata dentro il proprio contenuto.',
         },
       ],
     },
@@ -73,7 +73,7 @@ const page = {
           items: [
             'I tempi si misurano in **fotogrammi**. Una clip ha un fotogramma iniziale e una lunghezza in fotogrammi alla frequenza del progetto.',
             'L’anteprima mostra il **timecode**; in alcune viste puoi fare clic sull’indicazione per passare ai numeri di fotogramma.',
-            'I media sorgente possono avere una frequenza fotogrammi diversa da quella del progetto, quindi DroneClean Studio converte i fotogrammi sorgente in fotogrammi del progetto quando monti.',
+            'I media sorgente possono avere una frequenza fotogrammi diversa da quella del progetto, quindi Editor converte i fotogrammi sorgente in fotogrammi del progetto quando monti.',
           ],
         },
         {

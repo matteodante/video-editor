@@ -14,7 +14,7 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'DroneClean Studio nutzt ein einziges Animationssystem an zwei Orten. Verwende den kompakten Tab **Animation**, während du einen Sequenz-Clip bearbeitest, oder öffne **Motion** für Arbeit an geschichteten Kompositionen.',
+          text: 'Editor nutzt ein einziges Animationssystem an zwei Orten. Verwende den kompakten Tab **Animation**, während du einen Sequenz-Clip bearbeitest, oder öffne **Motion** für Arbeit an geschichteten Kompositionen.',
         },
         {
           kind: 'table',

@@ -796,7 +796,7 @@
       "pendingMissing": "DroneClean, {{start}}–{{end}} karelerinin ücretli temizliğinin işini tanımıyor: başka bir DroneClean hesabına ait olabilir.",
       "pendingForget": "Unut",
       "forgetTitle": "Bu ücretli temizlik unutulsun mu?",
-      "forgetBody": "Düzenleyici artık onu beklemeyecek ve ücretli sonuç bu projede kaybolabilir. İş oluşturulduysa temizlenmiş dosya DroneClean profilinde 30 gün kalır: droneclean.app/profile, Videolar altında, buradan indirebilirsin.",
+      "forgetBody": "Düzenleyici artık onu beklemeyecek ve ücretli sonuç bu projede kaybolabilir. İş oluşturulduysa temizlenmiş dosya DroneClean profilinde 30 gün kalır: your cloud profile, Videolar altında, buradan indirebilirsin.",
       "forgetConfirm": "Unut",
       "projectNotSaved": "Basıştan sonra proje kaydedilemedi. Düzenleyici kapanırsa bu ücretli temizlik kaybolmasın diye şimdi kaydet."
     },

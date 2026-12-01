@@ -2099,7 +2099,7 @@
     {
       "name": "Studio",
       "declaration": "export interface Studio {\n    readonly version: 1;\n    readonly project: ProjectApi;\n    readonly media: MediaApi;\n    readonly subclips: SubclipsApi;\n    readonly scenes: ScenesApi;\n    readonly tracks: TracksApi;\n    readonly clips: ClipsApi;\n    readonly titles: TitlesApi;\n    readonly effects: EffectsApi;\n    readonly keyframes: KeyframesApi;\n    readonly transitions: TransitionsApi;\n    readonly markers: MarkersApi;\n    readonly selection: SelectionApi;\n    readonly playback: PlaybackApi;\n    readonly export: ExportApi;\n    readonly history: HistoryApi;\n    readonly workspace: WorkspaceApi;\n    readonly looks: LooksApi;\n    readonly shadow: ShadowApi;\n    readonly preview: PreviewApi;\n    transaction<T>(label: string, fn: (studio: Studio) => T): TransactionResult<T>;\n    reference(): SdkReference;\n}",
-      "summary": "The DroneClean Studio SDK: one typed object over the editor's command store and domain stores (design §4.2). Every call that changes the timeline is one undo step; a failed call leaves the project exactly as it was."
+      "summary": "The Editor SDK: one typed object over the editor's command store and domain stores (design §4.2). Every call that changes the timeline is one undo step; a failed call leaves the project exactly as it was."
     }
   ],
   "errors": [

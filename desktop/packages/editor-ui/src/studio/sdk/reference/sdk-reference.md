@@ -1,4 +1,4 @@
-# DroneClean Studio SDK reference
+# Editor SDK reference
 
 Generated from the JSDoc of `src/studio/sdk/types.ts` by `npm run sdk:reference`;
 format version 1. Every call that changes the timeline is one undo step, and a
@@ -3956,7 +3956,7 @@ export interface SceneMatch extends SceneInfo {
 
 ### `Studio`
 
-The DroneClean Studio SDK: one typed object over the editor's command store and domain stores (design §4.2). Every call that changes the timeline is one undo step; a failed call leaves the project exactly as it was.
+The Editor SDK: one typed object over the editor's command store and domain stores (design §4.2). Every call that changes the timeline is one undo step; a failed call leaves the project exactly as it was.
 
 ```ts
 export interface Studio {

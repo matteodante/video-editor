@@ -16,7 +16,7 @@ const page = {
           kind: 'list',
           items: [
             'Apri la scheda **Media** e usa **Importa** per scegliere i file, oppure trascinali direttamente nella libreria.',
-            'DroneClean Studio gestisce video, audio, immagini, GIF, SVG, animazioni Lottie (`.json` e `.lottie`) e risorse generate. Le GIF vengono importate come elementi immagine.',
+            'Editor gestisce video, audio, immagini, GIF, SVG, animazioni Lottie (`.json` e `.lottie`) e risorse generate. Le GIF vengono importate come elementi immagine.',
             'Usa **Importa media da URL** per un link diretto a un file multimediale: l’URL deve puntare al file stesso, non a una pagina che lo incorpora.',
           ],
         },

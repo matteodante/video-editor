@@ -97,7 +97,7 @@ const page = {
           kind: 'steps',
           items: [
             'Genera una transcripción del clip desde la biblioteca de Medios o desde el panel de Transcripción.',
-            'Usa **Generar Subtitulos** (o deja que DroneClean Studio active automáticamente los subtítulos de la transcripción) desde el menú contextual del clip.',
+            'Usa **Generar Subtitulos** (o deja que Editor active automáticamente los subtítulos de la transcripción) desde el menú contextual del clip.',
             'Edita los tiempos y el texto de cada línea y elige un preajuste de estilo (Netflix, YouTube, Bold Yellow, Outlined, TikTok) en la sección **Subtítulo**.',
             'Ajusta el color, el tamaño y la posición vertical de los subtítulos, y un fondo opcional.',
           ],

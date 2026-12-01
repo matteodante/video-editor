@@ -54,10 +54,11 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
   const preroll = options.preroll ?? 8
   const baseMediaMap = options.mediaMap ?? {}
 
-  const userDataOverride = process.env.DRONECLEAN_USER_DATA ?? process.env.EDITOR_USER_DATA
+  const userDataOverride = process.env.EDITOR_USER_DATA
   if (userDataOverride) {
     app.setPath('userData', path.resolve(userDataOverride))
   }
+  app.setName(options.appTitle)
 
   app.commandLine.appendSwitch('force-high-performance-gpu')
   protocol.registerSchemesAsPrivileged([
@@ -85,12 +86,10 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
 
   void app.whenReady().then(async () => {
     const cacheDir =
-      process.env.DRONECLEAN_CACHE_DIR ??
       process.env.EDITOR_CACHE_DIR ??
       path.join(app.getPath('appData'), `${options.scheme}-cache`)
     const defaultWorkspace =
       options.defaultWorkspace ??
-      process.env.DRONECLEAN_WORKSPACE ??
       process.env.EDITOR_WORKSPACE ??
       path.join(app.getPath('documents'), `${options.appTitle} Projects`)
 
@@ -133,6 +132,7 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
         backgroundThrottling: false,
       },
     })
+    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
 
     registerWorkspaceIpc({
       ipcMain,
@@ -249,7 +249,7 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
     )
 
     const smokeErrors: string[] = []
-    if (process.env.DRONECLEAN_SMOKE === '1') {
+    if (process.env.EDITOR_SMOKE === '1') {
       win.webContents.on('console-message', (ev) => {
         if (ev.level === 'error') smokeErrors.push(ev.message)
       })
@@ -261,7 +261,7 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
 
     await win.loadURL(`${options.scheme}://app${options.startRoute ?? '/projects'}`)
 
-    if (process.env.DRONECLEAN_SMOKE === '1') {
+    if (process.env.EDITOR_SMOKE === '1') {
       await new Promise((r) => setTimeout(r, 1500))
       const report = await host.closeAndShutdown()
       win.destroy()

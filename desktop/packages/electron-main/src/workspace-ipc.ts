@@ -3,6 +3,7 @@
  * Shared by `app-shell.ts` and `v2/gates/m3-editor/app/main.ts`.
  */
 import type { BrowserWindow, Dialog, IpcMain, SafeStorage, Shell } from 'electron'
+import { randomUUID } from 'node:crypto'
 import { createReadStream, existsSync, statSync } from 'node:fs'
 import * as fs from 'node:fs/promises'
 import path from 'node:path'
@@ -428,14 +429,17 @@ export function registerMediaIpc(options: {
 interface StoredCloudSession {
   token: string
   email?: string
+  origin?: string
 }
 
-const DEFAULT_CLOUD_ORIGIN = 'https://droneclean.app'
+const DEFAULT_CLOUD_ORIGIN = ''
 const CLOUD_TOKEN_PLACEHOLDER = 'held-by-the-desktop-app'
 const MAX_CLOUD_BODY_BYTES = 1024 * 1024
+const MAX_CLOUD_RESPONSE_BYTES = 16 * 1024 * 1024
+const CLOUD_REQUEST_TIMEOUT_MS = 30_000
 const CLOUD_SIGN_OUT_TIMEOUT_MS = 5000
 const ALLOWED_CLOUD_METHODS = new Set(['GET', 'POST', 'DELETE'])
-const ALLOWED_CLOUD_FORWARDED_HEADERS = new Set(['accept', 'content-type', 'x-droneclean-contract'])
+const ALLOWED_CLOUD_FORWARDED_HEADERS = new Set(['accept', 'content-type', 'x-editor-contract'])
 const DEVICE_CODE_PATH = '/api/auth/device/code'
 const DEVICE_TOKEN_PATH = '/api/auth/device/token'
 const SIGN_OUT_PATH = '/api/auth/sign-out'
@@ -446,7 +450,45 @@ export interface SafeStorageLike
 }
 
 function isLocalhostOrigin(url: URL): boolean {
-  return url.protocol === 'http:' && (url.hostname === '127.0.0.1' || url.hostname === 'localhost')
+  return (
+    url.protocol === 'http:' &&
+    (url.hostname === '127.0.0.1' || url.hostname === 'localhost' || url.hostname === '[::1]')
+  )
+}
+
+async function readResponseTextBounded(res: Response, maxBytes: number): Promise<string> {
+  const lenHeader = res.headers.get('content-length')
+  if (lenHeader !== null) {
+    const parsedLen = Number(lenHeader)
+    if (Number.isFinite(parsedLen) && parsedLen > maxBytes) {
+      throw new Error('Cloud response exceeded maximum size')
+    }
+  }
+  if (!res.body) {
+    const text = await res.text()
+    if (Buffer.byteLength(text, 'utf8') > maxBytes) {
+      throw new Error('Cloud response exceeded maximum size')
+    }
+    return text
+  }
+  const reader = res.body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      total += value.byteLength
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined)
+        throw new Error('Cloud response exceeded maximum size')
+      }
+      chunks.push(value)
+    }
+  } finally {
+    reader.releaseLock()
+  }
+  return Buffer.concat(chunks, total).toString('utf8')
 }
 
 export function registerShellAndCloudAuthIpc(options: {
@@ -462,9 +504,11 @@ export function registerShellAndCloudAuthIpc(options: {
   const tokenFile = path.join(userDataDir, 'cloud-auth.bin')
   let memorySession: StoredCloudSession | null = null
   let sessionLoaded = false
+  let sessionEpoch = 0
+  let loadPromise: Promise<StoredCloudSession | null> | null = null
 
   const cloudOrigin = (() => {
-    const raw = (options.cloudOrigin ?? process.env.DRONECLEAN_CLOUD_URL)?.trim()
+    const raw = (options.cloudOrigin ?? process.env.EDITOR_CLOUD_URL)?.trim()
     if (!raw) return DEFAULT_CLOUD_ORIGIN
     try {
       const parsed = new URL(raw)
@@ -492,53 +536,76 @@ export function registerShellAndCloudAuthIpc(options: {
   }
 
   const storeSession = async (session: StoredCloudSession): Promise<void> => {
+    sessionEpoch += 1
     sessionLoaded = true
-    memorySession = session
+    loadPromise = null
+    const scoped: StoredCloudSession = { ...session, origin: cloudOrigin }
+    memorySession = scoped
     if (!canEncrypt()) return
     await fs.mkdir(path.dirname(tokenFile), { recursive: true })
-    const encrypted = safeStorage.encryptString(JSON.stringify(session))
-    const tmpFile = `${tokenFile}.${process.pid}.${Date.now()}.tmp`
+    const encrypted = safeStorage.encryptString(JSON.stringify(scoped))
+    const tmpFile = `${tokenFile}.${randomUUID()}.tmp`
     await fs.writeFile(tmpFile, encrypted, { mode: 0o600 })
     await fs.rename(tmpFile, tokenFile)
   }
 
   const forgetSession = async (): Promise<void> => {
+    sessionEpoch += 1
     sessionLoaded = true
+    loadPromise = null
     memorySession = null
     await fs.rm(tokenFile, { force: true })
   }
 
   const readSession = async (): Promise<StoredCloudSession | null> => {
     if (sessionLoaded) return memorySession
-    sessionLoaded = true
-    if (!canEncrypt()) return memorySession
-    let cipher: Buffer
-    try {
-      cipher = await fs.readFile(tokenFile)
-    } catch {
-      return memorySession
-    }
-    try {
-      const json = safeStorage.decryptString(cipher)
-      const parsed = JSON.parse(json) as Partial<StoredCloudSession>
-      if (typeof parsed.token === 'string' && parsed.token.length > 0) {
-        memorySession = {
-          token: parsed.token,
-          ...(typeof parsed.email === 'string' && parsed.email ? { email: parsed.email } : {}),
-        }
+    if (loadPromise) return loadPromise
+    const epoch = sessionEpoch
+    loadPromise = (async () => {
+      if (!canEncrypt()) {
+        if (sessionEpoch === epoch) sessionLoaded = true
         return memorySession
       }
-      await forgetSession()
-    } catch {
-      await forgetSession()
-    }
-    return null
+      let cipher: Buffer
+      try {
+        cipher = await fs.readFile(tokenFile)
+      } catch {
+        if (sessionEpoch === epoch) sessionLoaded = true
+        return memorySession
+      }
+      if (sessionEpoch !== epoch) return memorySession
+      try {
+        const json = safeStorage.decryptString(cipher)
+        if (sessionEpoch !== epoch) return memorySession
+        const parsed = JSON.parse(json) as Partial<StoredCloudSession>
+        const originMatches = !parsed.origin || parsed.origin === cloudOrigin
+        if (typeof parsed.token === 'string' && parsed.token.length > 0 && originMatches) {
+          sessionLoaded = true
+          memorySession = {
+            token: parsed.token,
+            ...(typeof parsed.email === 'string' && parsed.email ? { email: parsed.email } : {}),
+            origin: cloudOrigin,
+          }
+          return memorySession
+        }
+        await forgetSession()
+      } catch {
+        if (sessionEpoch === epoch) await forgetSession()
+      }
+      return memorySession
+    })().finally(() => {
+      loadPromise = null
+    })
+    return loadPromise
   }
 
   const resolveAllowedRoute = (
     rawUrl: string,
     method: string,
   ): { kind: 'api' | 'device-code' | 'device-token' | 'sign-out'; url: URL } => {
+    if (!cloudOrigin) {
+      throw new Error('Refusing cloud request when cloudOrigin is not configured')
+    }
     if (!ALLOWED_CLOUD_METHODS.has(method)) {
       throw new Error(`Refusing disallowed cloud method: ${method}`)
     }
@@ -549,6 +616,9 @@ export function registerShellAndCloudAuthIpc(options: {
       /[\u0000-\u001f\u007f]/.test(rawUrl)
     ) {
       throw new Error('Refusing non-relative cloud request path')
+    }
+    if (/%2e|%2f|%5c|%25/i.test(rawUrl)) {
+      throw new Error('Refusing encoded path characters in cloud request path')
     }
     let resolvedUrl: URL
     try {
@@ -592,23 +662,16 @@ export function registerShellAndCloudAuthIpc(options: {
         ...(memorySession.email ? { email: memorySession.email } : {}),
       }
     }
-    const onDisk = !sessionLoaded && (await hasTokenFile())
+    const onDisk = !sessionLoaded && canEncrypt() && (await hasTokenFile())
     return { signedIn: onDisk }
   })
 
-  ipcMain.handle(
-    CLOUD_AUTH_SET_TOKEN_CHANNEL,
-    async (_e, token: string, email?: string): Promise<void> => {
-      const trimmed = String(token ?? '').trim()
-      if (!trimmed || trimmed === CLOUD_TOKEN_PLACEHOLDER) {
-        throw new Error('Cannot store empty or placeholder cloud session token')
-      }
-      await storeSession({ token: trimmed, ...(email ? { email } : {}) })
-    },
-  )
+  ipcMain.handle(CLOUD_AUTH_SET_TOKEN_CHANNEL, async (): Promise<void> => {
+    throw new Error('Cloud tokens are managed exclusively by the main process device flow')
+  })
 
   ipcMain.handle(CLOUD_AUTH_SIGN_OUT_CHANNEL, async (): Promise<void> => {
-    if (memorySession === null && !(await hasTokenFile())) {
+    if (memorySession === null && (!canEncrypt() || !(await hasTokenFile()))) {
       await forgetSession()
       return
     }
@@ -668,10 +731,13 @@ export function registerShellAndCloudAuthIpc(options: {
         method,
         headers,
         redirect: 'error',
+        signal: AbortSignal.timeout(CLOUD_REQUEST_TIMEOUT_MS),
         ...(init?.body !== undefined ? { body: init.body } : {}),
       })
-      let bodyText = await res.text()
+      let bodyText = await readResponseTextBounded(res, MAX_CLOUD_RESPONSE_BYTES)
       if ((kind === 'api' || kind === 'sign-out') && res.status === 401) {
+        await forgetSession()
+      } else if (kind === 'sign-out' && res.ok) {
         await forgetSession()
       } else if (kind === 'device-token' && res.ok) {
         try {
@@ -690,7 +756,9 @@ export function registerShellAndCloudAuthIpc(options: {
 
       const outHeaders: Record<string, string> = {}
       res.headers.forEach((v, k) => {
-        outHeaders[k.toLowerCase()] = v
+        const lower = k.toLowerCase()
+        if (lower === 'set-cookie') return
+        outHeaders[lower] = v
       })
       return {
         status: res.status,

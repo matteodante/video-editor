@@ -22,12 +22,10 @@ fn package_slug(family: &str) -> String {
 /// Locate a directory containing `@fontsource/<slug>/files/*.woff` packages.
 fn locate_fontsource_root() -> Option<PathBuf> {
     let mut candidates = Vec::new();
-    for var in ["EDITOR_FONTS_DIR", "DRONECLEAN_FONTS_DIR"] {
-        if let Ok(env_dir) = std::env::var(var)
-            && !env_dir.is_empty()
-        {
-            candidates.push(PathBuf::from(env_dir));
-        }
+    if let Ok(env_dir) = std::env::var("EDITOR_FONTS_DIR")
+        && !env_dir.is_empty()
+    {
+        candidates.push(PathBuf::from(env_dir));
     }
     if let Ok(exe) = std::env::current_exe() {
         for ancestor in exe.ancestors().take(8) {

@@ -15,7 +15,7 @@ const page = {
           kind: 'list',
           items: [
             '打开**媒体**标签页，使用**导入**选择文件，或直接把文件拖进媒体库。',
-            'DroneClean Studio 支持视频、音频、图片、GIF、SVG、Lottie 动画（`.json` 和 `.lottie`）以及生成的素材。GIF 会作为图片项目导入。',
+            'Editor 支持视频、音频、图片、GIF、SVG、Lottie 动画（`.json` 和 `.lottie`）以及生成的素材。GIF 会作为图片项目导入。',
             '如果有媒体文件的直接链接，可以使用**从 URL 导入媒体**。该 URL 必须指向文件本身，而不是嵌入该文件的网页。',
           ],
         },

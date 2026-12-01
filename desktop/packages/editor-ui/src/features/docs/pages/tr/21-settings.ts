@@ -56,7 +56,7 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'DroneClean Studio, seçme, onaylama, açıp kapatma ve silme gibi eylemleri doğrulayan kısa, ince sentezlenmiş arayüz sesleri çalabilir. Bunlar **varsayılan olarak kapalıdır**, isteğe bağlıdır ve dışa aktarılan sesi asla etkilemez.',
+          text: 'Editor, seçme, onaylama, açıp kapatma ve silme gibi eylemleri doğrulayan kısa, ince sentezlenmiş arayüz sesleri çalabilir. Bunlar **varsayılan olarak kapalıdır**, isteğe bağlıdır ve dışa aktarılan sesi asla etkilemez.',
         },
         {
           kind: 'steps',
@@ -79,7 +79,7 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'DroneClean Studio, siz izin vermedikçe sizin ya da çalışmanız hakkında hiçbir şey göndermez. İlk açılışta, sol alt köşedeki bir kartta **çökme raporları** ve **anonim kullanım istatistikleri** gönderilip gönderilmeyeceğini sorar; siz yanıtlayana kadar ve **İzin verme** seçeneğinden sonra hiçbir şey gönderilmez. Her ikisini de istediğiniz zaman **Ayarlar › Gizlilik** bölümünden değiştirin.',
+          text: 'Editor, siz izin vermedikçe sizin ya da çalışmanız hakkında hiçbir şey göndermez. İlk açılışta, sol alt köşedeki bir kartta **çökme raporları** ve **anonim kullanım istatistikleri** gönderilip gönderilmeyeceğini sorar; siz yanıtlayana kadar ve **İzin verme** seçeneğinden sonra hiçbir şey gönderilmez. Her ikisini de istediğiniz zaman **Ayarlar › Gizlilik** bölümünden değiştirin.',
         },
         {
           kind: 'table',
@@ -124,13 +124,13 @@ const page = {
         {
           kind: 'list',
           items: [
-            'Arayüz **dili** araç çubuğunda ayrı bir denetimdir, bu iletişim kutusunun parçası değildir; DroneClean Studio 10 dilde sunulur.',
+            'Arayüz **dili** araç çubuğunda ayrı bir denetimdir, bu iletişim kutusunun parçası değildir; Editor 10 dilde sunulur.',
           ],
         },
         {
           kind: 'note',
           tone: 'info',
-          text: 'DroneClean Studio şu anda tek bir koyu tema kullanır; tema seçici yoktur.',
+          text: 'Editor şu anda tek bir koyu tema kullanır; tema seçici yoktur.',
         },
       ],
     },

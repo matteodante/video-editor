@@ -40,7 +40,7 @@ const page = {
             'Arraste vídeo, áudio, imagens, texto, formas, arquivos Lottie ou outra composição da biblioteca de mídia.',
             'Escolha **Adicionar item** para criar camadas de **Texto**, **Cor sólida**, **Gradiente**, **Forma** ou **Objeto nulo**.',
             'Cor sólida e Gradiente criam camadas de forma de quadro inteiro que você pode redimensionar, estilizar, mascarar e animar.',
-            'O DroneClean Studio impede que uma composição contenha a si mesma, inclusive por aninhamento circular indireto.',
+            'O Editor impede que uma composição contenha a si mesma, inclusive por aninhamento circular indireto.',
           ],
         },
       ],
@@ -151,7 +151,7 @@ const page = {
         {
           kind: 'note',
           tone: 'info',
-          text: 'O DroneClean Studio avalia primeiro os quadros-chave, depois o Vínculo de propriedade e por último a expressão. A prévia e a exportação usam a mesma ordem.',
+          text: 'O Editor avalia primeiro os quadros-chave, depois o Vínculo de propriedade e por último a expressão. A prévia e a exportação usam a mesma ordem.',
         },
       ],
     },

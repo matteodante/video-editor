@@ -59,7 +59,7 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'DroneClean Studio kann dezente synthetisierte Interface-Sounds abspielen – kurze Signale, die Aktionen wie Auswählen, Bestätigen, Umschalten und Löschen quittieren. Sie sind **standardmäßig aus**, müssen aktiv eingeschaltet werden und beeinflussen nie das exportierte Audio.',
+          text: 'Editor kann dezente synthetisierte Interface-Sounds abspielen – kurze Signale, die Aktionen wie Auswählen, Bestätigen, Umschalten und Löschen quittieren. Sie sind **standardmäßig aus**, müssen aktiv eingeschaltet werden und beeinflussen nie das exportierte Audio.',
         },
         {
           kind: 'steps',
@@ -82,7 +82,7 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'DroneClean Studio sendet nichts über dich oder deine Arbeit, solange du es nicht erlaubst. Beim ersten Öffnen fragt es in einer Karte unten links, ob es **Absturzberichte** und **anonyme Nutzungsstatistiken** senden soll; bis du antwortest und nach **Nicht erlauben** wird nichts gesendet. Ändere beides jederzeit unter **Einstellungen › Datenschutz**.',
+          text: 'Editor sendet nichts über dich oder deine Arbeit, solange du es nicht erlaubst. Beim ersten Öffnen fragt es in einer Karte unten links, ob es **Absturzberichte** und **anonyme Nutzungsstatistiken** senden soll; bis du antwortest und nach **Nicht erlauben** wird nichts gesendet. Ändere beides jederzeit unter **Einstellungen › Datenschutz**.',
         },
         {
           kind: 'table',
@@ -127,13 +127,13 @@ const page = {
         {
           kind: 'list',
           items: [
-            'Die **Sprache** der Oberfläche ist ein eigener Regler in der Symbolleiste und nicht Teil dieses Dialogs; DroneClean Studio erscheint in 10 Sprachen.',
+            'Die **Sprache** der Oberfläche ist ein eigener Regler in der Symbolleiste und nicht Teil dieses Dialogs; Editor erscheint in 10 Sprachen.',
           ],
         },
         {
           kind: 'note',
           tone: 'info',
-          text: 'DroneClean Studio verwendet derzeit ein einziges dunkles Design; es gibt keine Designauswahl.',
+          text: 'Editor verwendet derzeit ein einziges dunkles Design; es gibt keine Designauswahl.',
         },
       ],
     },

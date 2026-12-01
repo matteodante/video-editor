@@ -40,7 +40,7 @@ const page = {
             'Ziehe Video, Audio, Bilder, Text, Formen, Lottie-Dateien oder eine andere Komposition aus der Medienbibliothek.',
             'Wähle **Element hinzufügen**, um Ebenen vom Typ **Text**, **Volltonfarbe**, **Verlauf**, **Form** oder **Null-Objekt** zu erstellen.',
             'Volltonfarbe und Verlauf erzeugen vollflächige Formebenen, die du skalieren, gestalten, maskieren und animieren kannst.',
-            'DroneClean Studio verhindert, dass eine Komposition sich selbst enthält, auch bei indirekter zirkulärer Verschachtelung.',
+            'Editor verhindert, dass eine Komposition sich selbst enthält, auch bei indirekter zirkulärer Verschachtelung.',
           ],
         },
       ],
@@ -151,7 +151,7 @@ const page = {
         {
           kind: 'note',
           tone: 'info',
-          text: 'DroneClean Studio wertet zuerst die Keyframes aus, dann die Eigenschaftsverknüpfung, dann den Ausdruck. Vorschau und Export verwenden dieselbe Reihenfolge.',
+          text: 'Editor wertet zuerst die Keyframes aus, dann die Eigenschaftsverknüpfung, dann den Ausdruck. Vorschau und Export verwenden dieselbe Reihenfolge.',
         },
       ],
     },

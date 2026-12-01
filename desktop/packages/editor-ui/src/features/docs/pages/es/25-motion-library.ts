@@ -14,7 +14,7 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'DroneClean Studio usa un único sistema de animación en dos lugares. Usa la pestaña compacta **Animación** mientras editas un clip de una secuencia, o abre **Motion** para el trabajo de composición por capas.',
+          text: 'Editor usa un único sistema de animación en dos lugares. Usa la pestaña compacta **Animación** mientras editas un clip de una secuencia, o abre **Motion** para el trabajo de composición por capas.',
         },
         {
           kind: 'table',

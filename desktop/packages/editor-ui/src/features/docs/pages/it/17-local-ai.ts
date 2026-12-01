@@ -75,7 +75,7 @@ const page = {
           items: [
             'La trascrizione si trova nella libreria Media e nel flusso di lavoro Trascrizione, separata dalla scheda IA.',
             '**Parakeet** è il motore predefinito veloce e copre molte lingue europee.',
-            'Sono disponibili anche i modelli Whisper (Tiny, Base, Small, Large v3 Turbo), e DroneClean Studio ripiega su Whisper quando serve.',
+            'Sono disponibili anche i modelli Whisper (Tiny, Base, Small, Large v3 Turbo), e Editor ripiega su Whisper quando serve.',
           ],
         },
         {

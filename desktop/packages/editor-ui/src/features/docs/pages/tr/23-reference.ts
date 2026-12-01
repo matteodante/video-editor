@@ -60,7 +60,7 @@ const page = {
           kind: 'table',
           headers: ['Terim', 'Anlamı'],
           rows: [
-            ['Çalışma alanı', "DroneClean Studio'nun okuyup yazdığı klasör."],
+            ['Çalışma alanı', "Editor'nun okuyup yazdığı klasör."],
             [
               'Proxy',
               'Daha akıcı oynatma için kullanılan, ağır medyanın üretilmiş hafif bir kopyası.',

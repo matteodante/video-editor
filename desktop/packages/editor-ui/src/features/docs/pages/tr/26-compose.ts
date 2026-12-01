@@ -40,7 +40,7 @@ const page = {
             'Medya kitaplığından video, ses, görüntü, metin, şekil, Lottie dosyası veya başka bir kompozisyon sürükleyin.',
             '**Metin**, **Düz Renk**, **Degrade**, **Şekil** veya **Boş nesne** katmanları oluşturmak için **Öğe ekle** seçeneğini seçin.',
             'Düz Renk ve Degrade, yeniden boyutlandırabileceğiniz, biçimlendirebileceğiniz, maskeleyebileceğiniz ve canlandırabileceğiniz tam kare şekil katmanları oluşturur.',
-            'DroneClean Studio, dolaylı döngüsel iç içe yerleştirme dahil, bir kompozisyonun kendini içermesini engeller.',
+            'Editor, dolaylı döngüsel iç içe yerleştirme dahil, bir kompozisyonun kendini içermesini engeller.',
           ],
         },
       ],
@@ -151,7 +151,7 @@ const page = {
         {
           kind: 'note',
           tone: 'info',
-          text: 'DroneClean Studio önce anahtar kareleri, sonra Özellik bağlantısını, sonra ifadeyi değerlendirir. Önizleme ve dışa aktarma aynı sırayı kullanır.',
+          text: 'Editor önce anahtar kareleri, sonra Özellik bağlantısını, sonra ifadeyi değerlendirir. Önizleme ve dışa aktarma aynı sırayı kullanır.',
         },
       ],
     },

@@ -14,7 +14,7 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'DroneClean Studio, iki yerde tek bir animasyon sistemi kullanır. Bir sekans klibini düzenlerken derli toplu **Animasyon** sekmesini kullanın ya da katmanlı kompozisyon çalışması için **Motion** bölümünü açın.',
+          text: 'Editor, iki yerde tek bir animasyon sistemi kullanır. Bir sekans klibini düzenlerken derli toplu **Animasyon** sekmesini kullanın ya da katmanlı kompozisyon çalışması için **Motion** bölümünü açın.',
         },
         {
           kind: 'table',

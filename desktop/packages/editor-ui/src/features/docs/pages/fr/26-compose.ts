@@ -40,7 +40,7 @@ const page = {
             'Glissez de la vidéo, de l’audio, des images, du texte, des formes, des fichiers Lottie ou une autre composition depuis la médiathèque.',
             'Choisissez **Ajouter un élément** pour créer des calques **Texte**, **Couleur unie**, **Dégradé**, **Forme** ou **Objet nul**.',
             'Couleur unie et Dégradé créent des calques de forme plein cadre que vous pouvez redimensionner, styliser, masquer et animer.',
-            'DroneClean Studio empêche une composition de se contenir elle-même, y compris par une imbrication circulaire indirecte.',
+            'Editor empêche une composition de se contenir elle-même, y compris par une imbrication circulaire indirecte.',
           ],
         },
       ],
@@ -151,7 +151,7 @@ const page = {
         {
           kind: 'note',
           tone: 'info',
-          text: 'DroneClean Studio évalue d’abord les images clés, puis la Liaison de propriété, puis l’expression. L’aperçu et l’exportation suivent le même ordre.',
+          text: 'Editor évalue d’abord les images clés, puis la Liaison de propriété, puis l’expression. L’aperçu et l’exportation suivent le même ordre.',
         },
       ],
     },

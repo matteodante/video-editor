@@ -15,9 +15,9 @@ const page = {
         {
           kind: 'list',
           items: [
-            'A **workspace** is a single folder on disk that DroneClean Studio reads from and writes to.',
-            'Everything DroneClean Studio generates lives there: project files, media metadata, thumbnails, waveforms, transcripts, scene data, AI assets, caches, and exports.',
-            'Imported source media is not copied into the workspace — DroneClean Studio records a link to each file where it already sits on disk.',
+            'A **workspace** is a single folder on disk that Editor reads from and writes to.',
+            'Everything Editor generates lives there: project files, media metadata, thumbnails, waveforms, transcripts, scene data, AI assets, caches, and exports.',
+            'Imported source media is not copied into the workspace — Editor records a link to each file where it already sits on disk.',
           ],
         },
         {
@@ -33,10 +33,10 @@ const page = {
         {
           kind: 'list',
           items: [
-            'On first launch DroneClean Studio asks you to pick a workspace before the editor opens.',
+            'On first launch Editor asks you to pick a workspace before the editor opens.',
             'Pick a normal folder you own — for example a folder in Documents. Avoid protected system locations.',
             'Use the **Workspaces** control to add, switch between, or remove known workspaces.',
-            'Switching changes which folder DroneClean Studio uses; it does not move your source media.',
+            'Switching changes which folder Editor uses; it does not move your source media.',
           ],
         },
       ],
@@ -51,7 +51,7 @@ const page = {
         {
           kind: 'list',
           items: [
-            'When DroneClean Studio shows **Reconnect your workspace**, choose **Reconnect** and grant read and write access to the same folder.',
+            'When Editor shows **Reconnect your workspace**, choose **Reconnect** and grant read and write access to the same folder.',
             'If access is denied, pick the folder again and allow access when the browser prompts.',
             'If the folder was moved, renamed, or deleted, choose a different folder instead.',
           ],
@@ -64,10 +64,10 @@ const page = {
         {
           kind: 'list',
           items: [
-            'Missing Media means DroneClean Studio cannot currently read one or more linked source files.',
+            'Missing Media means Editor cannot currently read one or more linked source files.',
             'Use **Grant Access** when a file only needs renewed browser permission.',
             'Use **Locate** or **Locate Folder** when a file or its folder was moved.',
-            'Use **Browse Another Folder** to point DroneClean Studio at a new copy of the media.',
+            'Use **Browse Another Folder** to point Editor at a new copy of the media.',
           ],
         },
         {
@@ -91,7 +91,7 @@ const page = {
         {
           kind: 'note',
           tone: 'info',
-          text: 'Clearing caches never deletes your source media; DroneClean Studio regenerates previews when the project needs them.',
+          text: 'Clearing caches never deletes your source media; Editor regenerates previews when the project needs them.',
         },
       ],
     },

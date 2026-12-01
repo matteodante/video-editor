@@ -15,9 +15,9 @@ const page = {
         {
           kind: 'list',
           items: [
-            'Ein **Arbeitsbereich** ist ein einzelner Ordner auf der Festplatte, aus dem DroneClean Studio liest und in den es schreibt.',
-            'Alles, was DroneClean Studio erzeugt, liegt dort: Projektdateien, Medien-Metadaten, Vorschaubilder, Wellenformen, Transkripte, Szenendaten, KI-Assets, Caches und Exporte.',
-            'Importierte Quellmedien werden nicht in den Arbeitsbereich kopiert – DroneClean Studio merkt sich für jede Datei eine Verknüpfung dorthin, wo sie bereits auf der Festplatte liegt.',
+            'Ein **Arbeitsbereich** ist ein einzelner Ordner auf der Festplatte, aus dem Editor liest und in den es schreibt.',
+            'Alles, was Editor erzeugt, liegt dort: Projektdateien, Medien-Metadaten, Vorschaubilder, Wellenformen, Transkripte, Szenendaten, KI-Assets, Caches und Exporte.',
+            'Importierte Quellmedien werden nicht in den Arbeitsbereich kopiert – Editor merkt sich für jede Datei eine Verknüpfung dorthin, wo sie bereits auf der Festplatte liegt.',
           ],
         },
         {
@@ -33,10 +33,10 @@ const page = {
         {
           kind: 'list',
           items: [
-            'Beim ersten Start fragt DroneClean Studio nach einem Arbeitsbereich, bevor sich der Editor öffnet.',
+            'Beim ersten Start fragt Editor nach einem Arbeitsbereich, bevor sich der Editor öffnet.',
             'Wähle einen normalen Ordner, der dir gehört – zum Beispiel einen Ordner in „Dokumente“. Vermeide geschützte Systemorte.',
             'Mit der Steuerung **Arbeitsbereiche** fügst du bekannte Arbeitsbereiche hinzu, wechselst zwischen ihnen oder entfernst sie.',
-            'Das Wechseln ändert, welchen Ordner DroneClean Studio verwendet; deine Quellmedien werden dabei nicht verschoben.',
+            'Das Wechseln ändert, welchen Ordner Editor verwendet; deine Quellmedien werden dabei nicht verschoben.',
           ],
         },
       ],
@@ -51,7 +51,7 @@ const page = {
         {
           kind: 'list',
           items: [
-            'Wenn DroneClean Studio **Verbinde deinen Arbeitsbereich erneut** anzeigt, wähle **Erneut verbinden** und gewähre Lese- und Schreibzugriff auf denselben Ordner.',
+            'Wenn Editor **Verbinde deinen Arbeitsbereich erneut** anzeigt, wähle **Erneut verbinden** und gewähre Lese- und Schreibzugriff auf denselben Ordner.',
             'Wenn der Zugriff verweigert wird, wähle den Ordner erneut aus und erlaube den Zugriff, sobald der Browser nachfragt.',
             'Wenn der Ordner verschoben, umbenannt oder gelöscht wurde, wähle stattdessen einen anderen Ordner.',
           ],
@@ -64,10 +64,10 @@ const page = {
         {
           kind: 'list',
           items: [
-            'Fehlende Medien bedeutet, dass DroneClean Studio eine oder mehrere verknüpfte Quelldateien derzeit nicht lesen kann.',
+            'Fehlende Medien bedeutet, dass Editor eine oder mehrere verknüpfte Quelldateien derzeit nicht lesen kann.',
             'Nutze **Zugriff erlauben**, wenn für eine Datei nur die Browser-Berechtigung erneuert werden muss.',
             'Nutze **Suchen** oder **Ordner suchen**, wenn eine Datei oder ihr Ordner verschoben wurde.',
-            'Nutze **Anderen Ordner durchsuchen**, um DroneClean Studio auf eine neue Kopie der Medien zu verweisen.',
+            'Nutze **Anderen Ordner durchsuchen**, um Editor auf eine neue Kopie der Medien zu verweisen.',
           ],
         },
         {
@@ -91,7 +91,7 @@ const page = {
         {
           kind: 'note',
           tone: 'info',
-          text: 'Das Leeren von Caches löscht nie deine Quellmedien; DroneClean Studio erzeugt Vorschauen neu, wenn das Projekt sie braucht.',
+          text: 'Das Leeren von Caches löscht nie deine Quellmedien; Editor erzeugt Vorschauen neu, wenn das Projekt sie braucht.',
         },
       ],
     },

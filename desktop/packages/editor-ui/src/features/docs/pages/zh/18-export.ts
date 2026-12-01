@@ -47,7 +47,7 @@ const page = {
         {
           kind: 'note',
           tone: 'info',
-          text: '有哪些编解码器可用取决于你的浏览器；当某个编解码器不可用时，DroneClean Studio 会发出警告或自动回退。',
+          text: '有哪些编解码器可用取决于你的浏览器；当某个编解码器不可用时，Editor 会发出警告或自动回退。',
         },
       ],
     },

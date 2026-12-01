@@ -75,7 +75,7 @@ const page = {
           items: [
             '전사는 AI 탭과 별개로 미디어 라이브러리와 전사 작업 흐름에 있어요.',
             '**Parakeet**는 빠른 기본 엔진이며 여러 유럽 언어를 지원해요.',
-            'Whisper 모델(Tiny, Base, Small, Large v3 Turbo)도 사용할 수 있고, 필요하면 DroneClean Studio가 Whisper로 전환해요.',
+            'Whisper 모델(Tiny, Base, Small, Large v3 Turbo)도 사용할 수 있고, 필요하면 Editor가 Whisper로 전환해요.',
           ],
         },
         {

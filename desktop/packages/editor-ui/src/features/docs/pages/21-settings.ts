@@ -56,7 +56,7 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'DroneClean Studio can play subtle synthesized interface sounds — short cues that confirm actions like selecting, confirming, toggling, and deleting. They are **off by default**, opt-in, and never affect exported audio.',
+          text: 'Editor can play subtle synthesized interface sounds — short cues that confirm actions like selecting, confirming, toggling, and deleting. They are **off by default**, opt-in, and never affect exported audio.',
         },
         {
           kind: 'steps',
@@ -79,7 +79,7 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: "DroneClean Studio sends nothing about you or your work unless you allow it. The first time it opens it asks, in a card in the bottom-left corner, whether to send **crash reports** and **anonymous usage statistics**; until you answer, and after **Don't allow**, nothing is sent. Change either one at any time in **Settings › Privacy**.",
+          text: "Editor sends nothing about you or your work unless you allow it. The first time it opens it asks, in a card in the bottom-left corner, whether to send **crash reports** and **anonymous usage statistics**; until you answer, and after **Don't allow**, nothing is sent. Change either one at any time in **Settings › Privacy**.",
         },
         {
           kind: 'table',
@@ -124,13 +124,13 @@ const page = {
         {
           kind: 'list',
           items: [
-            'Interface **language** is a separate control in the toolbar, not part of this dialog; DroneClean Studio ships in 10 languages.',
+            'Interface **language** is a separate control in the toolbar, not part of this dialog; Editor ships in 10 languages.',
           ],
         },
         {
           kind: 'note',
           tone: 'info',
-          text: 'DroneClean Studio currently uses a single dark theme; there is no theme selector.',
+          text: 'Editor currently uses a single dark theme; there is no theme selector.',
         },
       ],
     },

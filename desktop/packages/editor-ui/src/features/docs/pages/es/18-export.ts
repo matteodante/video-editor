@@ -48,7 +48,7 @@ const page = {
         {
           kind: 'note',
           tone: 'info',
-          text: 'Los códecs disponibles dependen de tu navegador; DroneClean Studio te avisa o recurre a una alternativa cuando alguno no lo está.',
+          text: 'Los códecs disponibles dependen de tu navegador; Editor te avisa o recurre a una alternativa cuando alguno no lo está.',
         },
       ],
     },

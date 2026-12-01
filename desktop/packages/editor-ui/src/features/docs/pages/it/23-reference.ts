@@ -63,7 +63,7 @@ const page = {
           kind: 'table',
           headers: ['Termine', 'Significato'],
           rows: [
-            ['Spazio di lavoro', 'La cartella da cui DroneClean Studio legge e in cui scrive.'],
+            ['Spazio di lavoro', 'La cartella da cui Editor legge e in cui scrive.'],
             [
               'Proxy',
               'Una copia generata più leggera di un media pesante, usata per una riproduzione più fluida.',

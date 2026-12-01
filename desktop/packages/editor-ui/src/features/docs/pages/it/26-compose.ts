@@ -40,7 +40,7 @@ const page = {
             'Trascina video, audio, immagini, testo, forme, file Lottie o un’altra composizione dalla libreria media.',
             'Scegli **Aggiungi elemento** per creare livelli **Testo**, **Tinta unita**, **Gradiente**, **Forma** o **Oggetto nullo**.',
             'Tinta unita e Gradiente creano livelli forma a pieno fotogramma che puoi ridimensionare, stilizzare, mascherare e animare.',
-            'DroneClean Studio impedisce a una composizione di contenere se stessa, compreso l’annidamento circolare indiretto.',
+            'Editor impedisce a una composizione di contenere se stessa, compreso l’annidamento circolare indiretto.',
           ],
         },
       ],
@@ -151,7 +151,7 @@ const page = {
         {
           kind: 'note',
           tone: 'info',
-          text: 'DroneClean Studio valuta prima i fotogrammi chiave, poi il Collegamento di proprietà, poi l’espressione. Anteprima ed esportazione usano lo stesso ordine.',
+          text: 'Editor valuta prima i fotogrammi chiave, poi il Collegamento di proprietà, poi l’espressione. Anteprima ed esportazione usano lo stesso ordine.',
         },
       ],
     },

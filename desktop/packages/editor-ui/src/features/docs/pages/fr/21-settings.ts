@@ -59,7 +59,7 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'DroneClean Studio peut jouer de discrets sons d’interface synthétisés, de courts signaux qui confirment des actions comme sélectionner, valider, basculer et supprimer. Ils sont **désactivés par défaut**, à activer volontairement, et n’affectent jamais l’audio exporté.',
+          text: 'Editor peut jouer de discrets sons d’interface synthétisés, de courts signaux qui confirment des actions comme sélectionner, valider, basculer et supprimer. Ils sont **désactivés par défaut**, à activer volontairement, et n’affectent jamais l’audio exporté.',
         },
         {
           kind: 'steps',
@@ -82,7 +82,7 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'DroneClean Studio n’envoie rien sur vous ni sur votre travail sans votre accord. À la première ouverture, il demande, dans une carte en bas à gauche, s’il peut envoyer des **rapports de plantage** et des **statistiques d’utilisation anonymes**\u00a0; tant que vous n’avez pas répondu, et après **Ne pas autoriser**, rien n’est envoyé. Vous pouvez changer l’un ou l’autre à tout moment dans **Paramètres › Confidentialité**.',
+          text: 'Editor n’envoie rien sur vous ni sur votre travail sans votre accord. À la première ouverture, il demande, dans une carte en bas à gauche, s’il peut envoyer des **rapports de plantage** et des **statistiques d’utilisation anonymes**\u00a0; tant que vous n’avez pas répondu, et après **Ne pas autoriser**, rien n’est envoyé. Vous pouvez changer l’un ou l’autre à tout moment dans **Paramètres › Confidentialité**.',
         },
         {
           kind: 'table',
@@ -127,13 +127,13 @@ const page = {
         {
           kind: 'list',
           items: [
-            'La **langue** de l’interface est une commande distincte de la barre d’outils, qui ne fait pas partie de cette boîte de dialogue\u00a0; DroneClean Studio est livré en 10 langues.',
+            'La **langue** de l’interface est une commande distincte de la barre d’outils, qui ne fait pas partie de cette boîte de dialogue\u00a0; Editor est livré en 10 langues.',
           ],
         },
         {
           kind: 'note',
           tone: 'info',
-          text: 'DroneClean Studio utilise actuellement un seul thème sombre\u00a0; il n’y a pas de sélecteur de thème.',
+          text: 'Editor utilise actuellement un seul thème sombre\u00a0; il n’y a pas de sélecteur de thème.',
         },
       ],
     },

@@ -255,7 +255,7 @@ fn renders_speed_curve_optical_flow_and_vector_blur_frames() {
     let gpu = Gpu::new(true).expect("GPU with validation");
     let clip =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/testsrc2-256x144-30fps.mp4");
-    let piece_path = clip.to_string_lossy().replace('\\', "\\\\");
+    let piece_path = "tests/fixtures/testsrc2-256x144-30fps.mp4";
 
     // 1. Optical-flow slow-mo + 180deg RSMB vs shutter 0deg vs blend.
     let blur_proj =

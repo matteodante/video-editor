@@ -796,7 +796,7 @@
       "pendingMissing": "DroneClean kennt den Auftrag der kostenpflichtigen Bereinigung der Frames {{start}}–{{end}} nicht: Er gehört möglicherweise zu einem anderen DroneClean-Konto.",
       "pendingForget": "Verwerfen",
       "forgetTitle": "Diese kostenpflichtige Bereinigung verwerfen?",
-      "forgetBody": "Der Editor wartet nicht mehr darauf, und das bezahlte Ergebnis geht diesem Projekt möglicherweise verloren. Falls der Auftrag erstellt wurde, bleibt die bereinigte Datei 30 Tage in deinem DroneClean-Profil: droneclean.app/profile, unter Videos, wo du sie herunterladen kannst.",
+      "forgetBody": "Der Editor wartet nicht mehr darauf, und das bezahlte Ergebnis geht diesem Projekt möglicherweise verloren. Falls der Auftrag erstellt wurde, bleibt die bereinigte Datei 30 Tage in deinem DroneClean-Profil: your cloud profile, unter Videos, wo du sie herunterladen kannst.",
       "forgetConfirm": "Verwerfen",
       "projectNotSaved": "Das Projekt konnte nach dem Klick nicht gespeichert werden. Speichere es jetzt, damit diese kostenpflichtige Bereinigung nicht verloren geht, wenn der Editor geschlossen wird."
     },

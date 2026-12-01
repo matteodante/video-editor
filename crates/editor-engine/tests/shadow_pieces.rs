@@ -109,7 +109,7 @@ fn shadow_piece_swaps_frames_in_range_and_falls_back_outside() {
     let gpu = Gpu::new(false).expect("the GPU");
     let clip =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/testsrc2-256x144-30fps.mp4");
-    let piece_path = clip.to_string_lossy().replace('\\', "\\\\");
+    let piece_path = "tests/fixtures/testsrc2-256x144-30fps.mp4";
 
     let baseline_json = r##"{"schemaVersion": 15, "id": "p", "name": "p",
       "metadata": {"width": 256, "height": 144, "fps": 30, "backgroundColor": "#000000"},
@@ -238,5 +238,45 @@ fn shadow_piece_resolves_workspace_relative_path_and_newest_overlapping_range_pr
     assert_eq!(
         f22_newest, base_f2,
         "newest covering piece must win when no range matches"
+    );
+}
+
+#[test]
+fn shadow_piece_rejects_traversal_and_unmapped_absolute_paths() {
+    let gpu = Gpu::new(false).expect("the GPU");
+    let clip =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/testsrc2-256x144-30fps.mp4");
+    let abs_piece = clip.to_string_lossy().replace('\\', "\\\\");
+
+    let baseline_json = r##"{"schemaVersion": 15, "id": "p", "name": "p",
+      "metadata": {"width": 256, "height": 144, "fps": 30, "backgroundColor": "#000000"},
+      "timeline": {"tracks": [{"id": "track-0", "kind": "video", "visible": true, "solo": false, "order": 0, "items": []}],
+        "items": [{"id": "v", "trackId": "track-0", "from": 0, "durationInFrames": 60, "type": "video", "mediaId": "m",
+          "sourceWidth": 256, "sourceHeight": 144, "sourceFps": 30, "sourceStart": 0, "sourceDuration": 60, "speed": 1,
+          "transform": {"x": 0, "y": 0, "width": 256, "height": 144, "rotation": 0, "opacity": 1}}],
+        "transitions": [], "keyframes": [], "compositions": []}}"##;
+    let traversal_json = format!(
+        r##"{{"schemaVersion": 15, "id": "p", "name": "p",
+      "metadata": {{"width": 256, "height": 144, "fps": 30, "backgroundColor": "#000000"}},
+      "timeline": {{"tracks": [{{"id": "track-0", "kind": "video", "visible": true, "solo": false, "order": 0, "items": []}}],
+        "items": [{{"id": "v", "trackId": "track-0", "from": 0, "durationInFrames": 60, "type": "video", "mediaId": "m",
+          "sourceWidth": 256, "sourceHeight": 144, "sourceFps": 30, "sourceStart": 0, "sourceDuration": 60, "speed": 1,
+          "transform": {{"x": 0, "y": 0, "width": 256, "height": 144, "rotation": 0, "opacity": 1}},
+          "shadowRemoval": {{"mark": {{"x": 64, "y": 64, "sourceFrame": 10, "radius": 12}}, "ranges": [], "pending": [],
+            "pieces": [
+              {{"jobId": "job-abs", "path": "{abs_piece}", "startFrame": 10, "frames": 5}},
+              {{"jobId": "job-rel", "path": "../fixtures/testsrc2-256x144-30fps.mp4", "startFrame": 10, "frames": 5}},
+              {{"jobId": "job-fn", "fileName": "../fixtures/testsrc2-256x144-30fps.mp4", "startFrame": 10, "frames": 5}}
+            ]}}}}],
+        "transitions": [], "keyframes": [], "compositions": []}}}}"##
+    );
+
+    let base_proj = Project::parse(baseline_json).expect("baseline");
+    let trav_proj = Project::parse(&traversal_json).expect("traversal");
+    let base_f12 = render_frame_bytes(&gpu, &base_proj, &clip, 12);
+    let trav_f12 = render_frame_bytes(&gpu, &trav_proj, &clip, 12);
+    assert_eq!(
+        trav_f12, base_f12,
+        "absolute and .. traversal piece paths must be ignored and fall back to original clip"
     );
 }

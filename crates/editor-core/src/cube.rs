@@ -827,7 +827,7 @@ pub fn ascii_atlas_ramp(params: &BTreeMap<String, Param>) -> Option<String> {
         "custom" => {
             let raw = match params.get("customChars") {
                 Some(Param::Text(s)) => s.as_str(),
-                _ => "DRONECLEAN 01",
+                _ => "EDITOR 01",
             };
             let chars: String = raw.chars().take(ASCII_ATLAS_MAX_GLYPHS).collect();
             if chars.is_empty() { None } else { Some(chars) }

@@ -18,7 +18,7 @@ const page = {
           rows: [
             [
               'Desteklenmeyen tarayıcı ya da çalışma alanı seçici yok',
-              "DroneClean Studio'nun ihtiyaç duyduğu API'leri destekleyen Chrome veya Edge 113+ kullanın.",
+              "Editor'nun ihtiyaç duyduğu API'leri destekleyen Chrome veya Edge 113+ kullanın.",
             ],
             [
               'Brave klasör seçemiyor',

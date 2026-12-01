@@ -75,7 +75,7 @@ const page = {
           items: [
             'Die Transkription liegt in der Medienbibliothek und im Transkript-Workflow, getrennt vom Tab KI.',
             '**Parakeet** ist die schnelle Standard-Engine und deckt viele europäische Sprachen ab.',
-            'Whisper-Modelle (Tiny, Base, Small, Large v3 Turbo) sind ebenfalls verfügbar, und DroneClean Studio weicht bei Bedarf auf Whisper aus.',
+            'Whisper-Modelle (Tiny, Base, Small, Large v3 Turbo) sind ebenfalls verfügbar, und Editor weicht bei Bedarf auf Whisper aus.',
           ],
         },
         {

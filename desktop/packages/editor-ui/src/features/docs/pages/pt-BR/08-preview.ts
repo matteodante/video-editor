@@ -43,7 +43,7 @@ const page = {
         {
           kind: 'list',
           items: [
-            'Quando existem proxies, o DroneClean Studio os usa para reproduzir com mais fluidez as mídias pesadas; as exportações continuam usando os originais.',
+            'Quando existem proxies, o Editor os usa para reproduzir com mais fluidez as mídias pesadas; as exportações continuam usando os originais.',
             'O controle de volume do monitor afeta apenas a reprodução local.',
           ],
         },

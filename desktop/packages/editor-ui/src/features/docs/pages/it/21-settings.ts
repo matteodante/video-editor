@@ -59,7 +59,7 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'DroneClean Studio può riprodurre discreti suoni sintetizzati dell’interfaccia: brevi segnali che confermano azioni come selezionare, confermare, attivare ed eliminare. Sono **disattivati di default**, su richiesta, e non influiscono mai sull’audio esportato.',
+          text: 'Editor può riprodurre discreti suoni sintetizzati dell’interfaccia: brevi segnali che confermano azioni come selezionare, confermare, attivare ed eliminare. Sono **disattivati di default**, su richiesta, e non influiscono mai sull’audio esportato.',
         },
         {
           kind: 'steps',
@@ -82,7 +82,7 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'DroneClean Studio non invia nulla su di te o sul tuo lavoro se non lo consenti. La prima volta che si apre chiede, in una scheda nell’angolo in basso a sinistra, se inviare **segnalazioni di arresto anomalo** e **statistiche d’uso anonime**; finché non rispondi, e dopo **Non consentire**, non viene inviato nulla. Puoi cambiare l’una o l’altra in qualsiasi momento in **Impostazioni › Privacy**.',
+          text: 'Editor non invia nulla su di te o sul tuo lavoro se non lo consenti. La prima volta che si apre chiede, in una scheda nell’angolo in basso a sinistra, se inviare **segnalazioni di arresto anomalo** e **statistiche d’uso anonime**; finché non rispondi, e dopo **Non consentire**, non viene inviato nulla. Puoi cambiare l’una o l’altra in qualsiasi momento in **Impostazioni › Privacy**.',
         },
         {
           kind: 'table',
@@ -127,13 +127,13 @@ const page = {
         {
           kind: 'list',
           items: [
-            'La **lingua** dell’interfaccia è un controllo separato nella barra degli strumenti, non fa parte di questa finestra; DroneClean Studio è disponibile in 10 lingue.',
+            'La **lingua** dell’interfaccia è un controllo separato nella barra degli strumenti, non fa parte di questa finestra; Editor è disponibile in 10 lingue.',
           ],
         },
         {
           kind: 'note',
           tone: 'info',
-          text: 'Al momento DroneClean Studio usa un unico tema scuro; non c’è un selettore del tema.',
+          text: 'Al momento Editor usa un unico tema scuro; non c’è un selettore del tema.',
         },
       ],
     },

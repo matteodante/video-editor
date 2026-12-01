@@ -1,6 +1,6 @@
 import type { DocPageContent } from '../../docs-content'
 
-// DroneClean Studio's own tools for drone and FPV footage (19 Nov 2026; the tools of 0.1.3-0.1.4 added 20 Nov 2026):
+// Editor's own tools for drone and FPV footage (19 Nov 2026; the tools of 0.1.3-0.1.4 added 20 Nov 2026):
 // what FreeCut's pages do not cover.
 const page = {
   order: 27,

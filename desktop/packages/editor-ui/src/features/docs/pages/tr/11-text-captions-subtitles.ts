@@ -94,7 +94,7 @@ const page = {
           kind: 'steps',
           items: [
             'Klip için Medya kitaplığından veya Transkript panelinden bir transkript oluşturun.',
-            "Klip bağlam menüsünden **Altyazı oluştur** seçeneğini kullanın (ya da DroneClean Studio'nun transkript altyazılarını otomatik etkinleştirmesine izin verin).",
+            "Klip bağlam menüsünden **Altyazı oluştur** seçeneğini kullanın (ya da Editor'nun transkript altyazılarını otomatik etkinleştirmesine izin verin).",
             'İpucu zamanlamasını ve metnini düzenleyin; **Altyazı** bölümünde bir stil ön ayarı seçin (Netflix, YouTube, Bold Yellow, Outlined, TikTok).',
             'Altyazı rengini, boyutunu, dikey konumunu ve isteğe bağlı bir arka planı ayarlayın.',
           ],
