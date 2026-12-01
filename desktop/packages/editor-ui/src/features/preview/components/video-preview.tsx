@@ -1,0 +1,1049 @@
+/**
+ * Native v2 preview component mounted directly inside `@editor/ui` (D23 Slice B, replacing 0.1.11's legacy Canvas2D/
+ * WebGPU preview player).
+ *
+ * The native Rust engine (`editor-engine` in an isolated Electron `utilityProcess`) draws every frame, `<VideoViewport/>`
+ * presents it over zero-copy shared textures via `HostBridge`, and the interactive overlays (gizmo, masks, corner pin,
+ * power windows, spatial points, plus any vertical `extensions.previewOverlays`) sit directly over the viewport.
+ */
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { VideoViewport, type Presented } from '@/VideoViewport'
+import { DocumentSync, type ProjectFile } from '@/document-patch'
+import { useEditorExtensions } from '@/extensions'
+import type { HostBridge, StreamInfo } from '@editor/host-bridge'
+import { EDITOR_LAYOUT_CSS_VALUES } from '@/config/editor-layout'
+import { useRafDeferredValue } from '@/shared/hooks/use-raf-deferred-value'
+import { getResolvedPlaybackFrame, usePlaybackStore } from '@/shared/state/playback'
+import { usePreviewBridgeStore } from '@/shared/state/preview-bridge'
+import { useSelectionStore } from '@/shared/state/selection'
+import { resolveCornerPinTargetRect, withCornerPinReferenceSize } from '@/features/preview/deps/composition-runtime'
+import { GizmoOverlay } from '@/features/preview/components/gizmo-overlay'
+import { MaskEditorContainer } from '@/features/preview/components/mask-editor-container'
+import { CornerPinContainer } from '@/features/preview/components/corner-pin-container'
+import { PowerWindowOverlayContainer } from '@/features/preview/components/power-window-overlay'
+import { SpatialEffectPointOverlayContainer } from '@/features/preview/components/spatial-effect-point-overlay'
+import { useTransformStableItemsSnapshot } from '@/features/preview/hooks/use-transform-stable-items-snapshot'
+import { usePreviewViewModel } from '@/features/preview/hooks/use-preview-view-model'
+import { mergeLiveItemPreview } from '@/features/preview/hooks/use-preview-composition-model'
+import { useGizmoStore } from '@/features/preview/stores/gizmo-store'
+import { useCornerPinStore } from '@/features/preview/stores/corner-pin-store'
+import { useMaskEditorStore } from '@/features/preview/stores/mask-editor-store'
+import { usePowerWindowEditorStore } from '@/features/preview/stores/power-window-editor-store'
+import { useSpatialEffectEditorStore } from '@/features/preview/stores/spatial-effect-editor-store'
+import { resolveGizmoWorldPreviewAsLocal } from '@/features/preview/utils/gizmo-world-preview'
+import {
+  useCompositionNavigationStore,
+  useItemsStore,
+  useKeyframesStore,
+  useTimelineSettingsStore,
+  useTransitionsStore,
+} from '@/features/preview/deps/timeline-store'
+import { useCompositionsStore } from '@/features/timeline/stores/compositions-store'
+import { useMarkersStore } from '@/features/timeline/stores/markers-store'
+import { buildTimelineFromStores } from '@/features/timeline/stores/timeline-persistence'
+import { useProjectStore } from '@/features/projects/stores/project-store'
+import { useSettingsStore } from '@/features/preview/deps/settings'
+import { useMediaLibraryStore } from '@/features/preview/deps/media-library'
+import { proxyService } from '@/features/preview/deps/media-library-contract'
+import { getWorkspaceRoot } from '@/_legacy/infrastructure/storage/workspace-fs/root'
+import { buildProjectMediaMap } from '@/shared/projects/media-map'
+import { Link2Off } from 'lucide-react'
+import type { TimelineItem } from '@/types/timeline'
+
+export interface VideoPreviewProps {
+  project: {
+    width: number
+    height: number
+    backgroundColor?: string
+  }
+  containerSize: {
+    width: number
+    height: number
+  }
+  suspendOverlay?: boolean
+  chrome?: 'edit' | 'color'
+}
+
+interface LegacyGateBridge {
+  open(
+    text: string,
+    revision: number,
+    width: number,
+    height: number,
+    devicePixelRatio: number,
+    quality?: number,
+  ): Promise<StreamInfo & { generation: number }>
+  record(kind: string, value: unknown): void
+  log(line: string): void
+}
+
+declare global {
+  interface Window {
+    editorHost?: HostBridge
+    m3Gate?: LegacyGateBridge
+  }
+}
+
+type Overlay = NonNullable<VideoPreviewProps['chrome']>
+
+const now = () => performance.timeOrigin + performance.now()
+
+/** The transform values the engine takes in an item's `livePreview.transform` (`editor_core::transforms::TransformOverride`). */
+const LIVE_KEYS = new Set(['x', 'y', 'width', 'height', 'anchorX', 'anchorY', 'rotation', 'opacity', 'cornerRadius'])
+
+/** The fields of the saved timeline that only say where the user looks (they change on a scrub or a zoom, never the picture). */
+const VIEW_ONLY = ['currentFrame', 'zoomLevel', 'scrollPosition'] as const
+
+const MAX_OPEN_RETRIES = 5
+
+export function resolveVideoPreviewSeekFrame(
+  playback: Pick<
+    ReturnType<typeof usePlaybackStore.getState>,
+    'currentFrame' | 'currentFrameEpoch' | 'previewFrame' | 'previewFrameEpoch' | 'isPlaying'
+  >,
+): number {
+  return getResolvedPlaybackFrame({
+    ...playback,
+    displayedFrame: null,
+  })
+}
+
+export function buildVideoPreviewDocument(
+  caches?: {
+    itemCache: Map<string, { source: TimelineItem; override: unknown; out: unknown }>
+    keyframeCache: Map<string, { source: unknown; out: unknown }>
+    base: { current: { states: unknown[]; timeline: Record<string, unknown>; metadata: Record<string, unknown> } | null }
+  },
+): ProjectFile | null {
+  const project = useProjectStore.getState().currentProject
+  if (!project) return null
+  const nav = useCompositionNavigationStore.getState()
+  const activeCompositionId = nav.activeCompositionId
+  const compositionsState = useCompositionsStore.getState()
+  const activeComp = activeCompositionId ? compositionsState.compositionById[activeCompositionId] : undefined
+  const itemsState = useItemsStore.getState()
+  const keyframesState = useKeyframesStore.getState()
+  const transitionsState = useTransitionsStore.getState()
+  const markersState = useMarkersStore.getState()
+  const playback = usePlaybackStore.getState()
+
+  const states: unknown[] = [
+    itemsState,
+    keyframesState,
+    transitionsState,
+    compositionsState,
+    markersState,
+    useTimelineSettingsStore.getState(),
+    useProjectStore.getState(),
+    activeCompositionId,
+  ]
+
+  const itemCache = caches?.itemCache ?? new Map<string, { source: TimelineItem; override: unknown; out: unknown }>()
+  const keyframeCache = caches?.keyframeCache ?? new Map<string, { source: unknown; out: unknown }>()
+  const cachedBase = caches?.base.current
+
+  let timeline: Record<string, unknown>
+  let effectiveMetadata: Record<string, unknown>
+
+  if (!cachedBase || states.some((state, i) => state !== cachedBase.states[i])) {
+    const canBuildFromRoot =
+      activeCompositionId === null || nav.mainHolder !== null || nav.stashStack.length > 0
+    const rawBuilt = canBuildFromRoot ? (buildTimelineFromStores() as unknown as Record<string, unknown>) : null
+
+    let built: Record<string, unknown>
+    if (activeCompositionId !== null) {
+      const compsList = (rawBuilt?.compositions as Record<string, unknown>[] | undefined) ??
+        (compositionsState.compositions as unknown as Record<string, unknown>[])
+      const serializedActive = compsList.find((c) => c.id === activeCompositionId)
+      const baseShared: Record<string, unknown> = rawBuilt ? { ...rawBuilt } : { masterBusDb: playback.masterBusDb }
+      for (const key of VIEW_ONLY) delete baseShared[key]
+      delete baseShared.tracks
+      delete baseShared.items
+      delete baseShared.transitions
+      delete baseShared.keyframes
+      delete baseShared.markers
+      delete baseShared.inPoint
+      delete baseShared.outPoint
+      delete baseShared.busAudioEq
+
+      const activeTransitions =
+        (serializedActive?.transitions as unknown[] | undefined) ?? transitionsState.transitions
+      const activeKeyframes =
+        (serializedActive?.keyframes as unknown[] | undefined) ?? keyframesState.keyframes
+      const activeMarkers =
+        (serializedActive?.markers as unknown[] | undefined) ?? markersState.markers
+      const activeInPoint =
+        serializedActive?.inPoint !== undefined ? serializedActive.inPoint : markersState.inPoint
+      const activeOutPoint =
+        serializedActive?.outPoint !== undefined ? serializedActive.outPoint : markersState.outPoint
+      const activeBusAudioEq =
+        serializedActive?.busAudioEq !== undefined ? serializedActive.busAudioEq : playback.busAudioEq
+
+      built = {
+        ...baseShared,
+        tracks: serializedActive?.tracks ?? itemsState.tracks,
+        items: serializedActive?.items ?? itemsState.items,
+        ...(activeTransitions.length > 0 ? { transitions: activeTransitions } : {}),
+        ...(activeKeyframes.length > 0 ? { keyframes: activeKeyframes } : {}),
+        ...(activeMarkers.length > 0 ? { markers: activeMarkers } : {}),
+        ...(activeInPoint != null ? { inPoint: activeInPoint } : {}),
+        ...(activeOutPoint != null ? { outPoint: activeOutPoint } : {}),
+        ...(activeBusAudioEq ? { busAudioEq: activeBusAudioEq } : {}),
+        ...(compsList.length > 0 ? { compositions: compsList } : {}),
+      }
+    } else {
+      built = rawBuilt!
+      for (const key of VIEW_ONLY) delete built[key]
+    }
+
+    const storeKeyframes = keyframesState.keyframesByItemId as Record<string, unknown>
+    built.keyframes = ((built.keyframes as { itemId: string }[] | undefined) ?? []).map((record) => {
+      const source = storeKeyframes[record.itemId]
+      const kept = keyframeCache.get(record.itemId)
+      if (kept && source !== undefined && kept.source === source) return kept.out
+      keyframeCache.set(record.itemId, { source, out: record })
+      return record
+    })
+
+    effectiveMetadata = activeComp
+      ? {
+          ...project.metadata,
+          width: activeComp.width || project.metadata.width,
+          height: activeComp.height || project.metadata.height,
+          fps: activeComp.fps || project.metadata.fps,
+          ...(activeComp.backgroundColor !== undefined ? { backgroundColor: activeComp.backgroundColor } : {}),
+        }
+      : (project.metadata as unknown as Record<string, unknown>)
+
+    timeline = built
+    if (caches) {
+      caches.base.current = { states, timeline: built, metadata: effectiveMetadata }
+    }
+  } else {
+    timeline = cachedBase.timeline
+    effectiveMetadata = cachedBase.metadata
+  }
+
+  const gizmo = useGizmoStore.getState()
+  const cornerPin = useCornerPinStore.getState()
+  const mask = useMaskEditorStore.getState()
+  const keyframesById = keyframesState.keyframesByItemId
+  const metaWidth = typeof effectiveMetadata.width === 'number' ? effectiveMetadata.width : project.metadata.width
+  const metaHeight = typeof effectiveMetadata.height === 'number' ? effectiveMetadata.height : project.metadata.height
+  const metaFps = typeof effectiveMetadata.fps === 'number' ? effectiveMetadata.fps : project.metadata.fps
+  const resolvedFrame = resolveVideoPreviewSeekFrame(playback)
+
+  const items = (timeline.items as TimelineItem[]).map((item) => {
+    const source = itemsState.itemById[item.id] ?? item
+    const preview = gizmo.preview?.[item.id]
+    let transform = preview?.transform
+    if (!transform && gizmo.activeGizmo?.itemId === item.id && gizmo.previewTransform) {
+      transform = resolveGizmoWorldPreviewAsLocal({
+        itemId: item.id,
+        worldPreviewTransform: gizmo.previewTransform,
+        canvas: { width: metaWidth, height: metaHeight, fps: metaFps },
+        frame: resolvedFrame,
+        getItem: (id) => itemsState.itemById[id],
+        getKeyframes: (id) => keyframesById[id],
+        getLocalPreviewTransform: (id) => useGizmoStore.getState().preview?.[id]?.transform,
+      })
+    }
+    const pin = cornerPin.editingItemId === item.id ? cornerPin.previewCornerPin : null
+    const vertices = mask.editingItemId === item.id ? mask.previewVertices : null
+    const effects = preview?.effects
+    const override = transform || preview?.properties || preview?.lottie || pin || vertices || effects ? { transform, preview, pin, vertices } : null
+    const kept = itemCache.get(item.id)
+    if (kept && kept.source === source && kept.override === null && override === null) return kept.out
+    let out: TimelineItem = mergeLiveItemPreview(item, preview)
+    if (pin) {
+      const baseW = transform?.width ?? out.transform?.width ?? metaWidth
+      const baseH = transform?.height ?? out.transform?.height ?? metaHeight
+      const targetRect = resolveCornerPinTargetRect(
+        baseW,
+        baseH,
+        out.type === 'video' || out.type === 'image'
+          ? { sourceWidth: out.sourceWidth, sourceHeight: out.sourceHeight, crop: out.crop }
+          : undefined,
+      )
+      out = { ...out, cornerPin: withCornerPinReferenceSize(pin, targetRect.width, targetRect.height) } as TimelineItem
+    }
+    const livePreview: Record<string, unknown> = {}
+    if (vertices) {
+      out = { ...out, pathVertices: vertices } as TimelineItem
+      livePreview.pathVertices = vertices
+    }
+    if (effects) {
+      out = { ...out, effects } as TimelineItem
+      livePreview.effects = effects
+    }
+    if (transform) {
+      livePreview.transform = Object.fromEntries(
+        Object.entries(transform).filter(([key, value]) => LIVE_KEYS.has(key) && typeof value === 'number'),
+      )
+    }
+    if (Object.keys(livePreview).length > 0) {
+      out = { ...out, livePreview } as unknown as TimelineItem
+    }
+    itemCache.set(item.id, { source, override, out })
+    return out
+  })
+  for (const id of itemCache.keys()) if (!itemsState.itemById[id]) itemCache.delete(id)
+  const { rootFolderHandle: _handle, ...file } = project as typeof project & { rootFolderHandle?: unknown }
+  const mediaState = useMediaLibraryStore.getState()
+  const projectMedia = (project as { media?: Record<string, string> }).media
+  const media = buildProjectMediaMap(mediaState.mediaItems, getWorkspaceRoot(), projectMedia)
+  return {
+    ...file,
+    metadata: effectiveMetadata,
+    ...(Object.keys(media).length > 0 ? { media } : {}),
+    timeline: {
+      ...timeline,
+      items,
+      masterBusDb: playback.masterBusDb,
+      busAudioEq: playback.busAudioEq ?? null,
+    },
+  } as unknown as ProjectFile
+}
+
+function useDocumentBuilder() {
+  const itemCache = useRef(new Map<string, { source: TimelineItem; override: unknown; out: unknown }>())
+  const keyframeCache = useRef(new Map<string, { source: unknown; out: unknown }>())
+  const base = useRef<{ states: unknown[]; timeline: Record<string, unknown>; metadata: Record<string, unknown> } | null>(null)
+  return useMemo(
+    () => (): ProjectFile | null =>
+      buildVideoPreviewDocument({
+        itemCache: itemCache.current,
+        keyframeCache: keyframeCache.current,
+        base,
+      }),
+    [],
+  )
+}
+
+export interface PreviewBox {
+  width: number
+  height: number
+  scale: number
+  projectWidth: number
+  projectHeight: number
+  projectFps: number
+  quality: number
+}
+
+export interface OpenedPreviewState {
+  host: HostBridge
+  box: PreviewBox
+}
+
+export interface PreviewOpenSessionParams {
+  host: HostBridge
+  box: PreviewBox
+  openEngine: NonNullable<HostBridge['engine']>['open']
+  openedRef: { current: OpenedPreviewState | null }
+  openInFlightRef: { current: Promise<void> | null }
+  buildDocument: () => ProjectFile | null
+  isTimelineLoading: () => boolean
+  getActiveGizmoItemId: () => string | undefined
+  getStreamInfoOnOpen: (info: StreamInfo & { generation: number }) => void
+  onRedraw: () => void
+  log: (line: string) => void
+  record: (kind: string, value: unknown) => void
+}
+
+export interface PreviewTransportControllerParams {
+  playback: HostBridge['playback']
+  streamRate: { num: number; den: number }
+  totalFramesRef: { current: number }
+  effectiveFpsRef: { current: number }
+  setPlayingSync: (playing: boolean) => void
+  requestFrame?: (cb: (time: number) => void) => number
+  cancelFrame?: (id: number) => void
+}
+
+export function createPreviewTransportController(params: PreviewTransportControllerParams) {
+  const {
+    playback,
+    streamRate,
+    totalFramesRef,
+    effectiveFpsRef,
+    setPlayingSync,
+    requestFrame = (cb) => requestAnimationFrame(cb),
+    cancelFrame = (id) => cancelAnimationFrame(id),
+  } = params
+
+  let lastSought = -1
+  let reverseRaf: number | null = null
+
+  const stopReverseShuttle = () => {
+    if (reverseRaf !== null) {
+      cancelFrame(reverseRaf)
+      reverseRaf = null
+    }
+  }
+
+  const seek = (frame: number) => {
+    const n = Math.max(0, Math.min(totalFramesRef.current - 1, Math.round(frame)))
+    if (n === lastSought) return
+    lastSought = n
+    setPlayingSync(false)
+    playback.seek(n)
+  }
+
+  const startReverseShuttle = (from: number) => {
+    stopReverseShuttle()
+    setPlayingSync(false)
+    playback.stop()
+    lastSought = -1
+    const clampedFrom = Math.max(0, Math.min(totalFramesRef.current - 1, Math.round(from)))
+    if (clampedFrom <= 0) {
+      seek(0)
+      usePlaybackStore.getState().pause()
+      return
+    }
+    let pos = clampedFrom
+    let lastTime: number | null = null
+    const step = (nowMs: number) => {
+      reverseRaf = null
+      const pb = usePlaybackStore.getState()
+      if (!pb.isPlaying || pb.playbackRate >= 0) return
+      const dt = lastTime === null ? 0 : Math.min(0.1, Math.max(0, (nowMs - lastTime) / 1000))
+      lastTime = nowMs
+      const fps = effectiveFpsRef.current > 0 ? effectiveFpsRef.current : (streamRate.num / streamRate.den || 30)
+      pos = Math.max(0, pos + pb.playbackRate * fps * dt)
+      const nextFrame = Math.max(0, Math.round(pos))
+      if (nextFrame !== pb.currentFrame) pb.setCurrentFrame(nextFrame)
+      seek(nextFrame)
+      if (pos <= 0) {
+        pb.pause()
+        return
+      }
+      reverseRaf = requestFrame(step)
+    }
+    reverseRaf = requestFrame(step)
+  }
+
+  const start = (from: number, rate: number) => {
+    stopReverseShuttle()
+    lastSought = -1
+    if (rate < 0) {
+      startReverseShuttle(from)
+      return
+    }
+    const end = Math.max(from + 1, totalFramesRef.current)
+    if (rate > 0 && rate !== 1) {
+      setPlayingSync(true)
+      playback.play(from, { end, rate: { num: Math.round(rate * 1000), den: 1000 } })
+    } else if (rate > 0) {
+      setPlayingSync(true)
+      playback.play(from, { end })
+    } else {
+      setPlayingSync(false)
+      playback.stop()
+      usePlaybackStore.getState().pause()
+    }
+  }
+
+  const redraw = () => {
+    const s = usePlaybackStore.getState()
+    if (s.isPlaying) return
+    lastSought = -1
+    seek(resolveVideoPreviewSeekFrame(s))
+  }
+
+  const init = () => {
+    const state = usePlaybackStore.getState()
+    if (state.isPlaying) start(state.currentFrame, state.playbackRate)
+    else seek(resolveVideoPreviewSeekFrame(state))
+
+    const unsubscribe = usePlaybackStore.subscribe((s, previous) => {
+      if (s.isPlaying && (!previous.isPlaying || s.playbackRate !== previous.playbackRate)) {
+        start(s.currentFrame, s.playbackRate)
+      } else if (!s.isPlaying && previous.isPlaying) {
+        stopReverseShuttle()
+        setPlayingSync(false)
+        playback.stop()
+        lastSought = -1
+        seek(resolveVideoPreviewSeekFrame(s))
+      } else if (
+        !s.isPlaying &&
+        (s.currentFrame !== previous.currentFrame ||
+          s.previewFrame !== previous.previewFrame ||
+          s.currentFrameEpoch !== previous.currentFrameEpoch ||
+          s.previewFrameEpoch !== previous.previewFrameEpoch)
+      ) {
+        seek(resolveVideoPreviewSeekFrame(s))
+      }
+    })
+
+    return () => {
+      stopReverseShuttle()
+      unsubscribe()
+    }
+  }
+
+  return {
+    init,
+    redraw,
+    seek,
+    start,
+    dispose: stopReverseShuttle,
+  }
+}
+
+export function getEffectivePreviewProjectConfig(
+  project: VideoPreviewProps['project'],
+  activeComposition: ReturnType<typeof useCompositionsStore.getState>['compositionById'][string] | undefined,
+  projectMetadataFps: number | undefined,
+) {
+  const effectiveProject = activeComposition
+    ? {
+        width: activeComposition.width || project.width,
+        height: activeComposition.height || project.height,
+        backgroundColor: activeComposition.backgroundColor ?? project.backgroundColor,
+      }
+    : project
+  const effectiveFps = activeComposition?.fps ?? projectMetadataFps ?? 30
+  return { effectiveProject, effectiveFps }
+}
+
+export function createPreviewOpenSession(params: PreviewOpenSessionParams) {
+  const {
+    host,
+    box,
+    openEngine,
+    openedRef,
+    openInFlightRef,
+    buildDocument,
+    isTimelineLoading,
+    getActiveGizmoItemId,
+    getStreamInfoOnOpen,
+    onRedraw,
+    log,
+    record,
+  } = params
+
+  let closed = false
+  let scheduled = false
+  let pendingAfterOpen = false
+  let waitedForOpen: Promise<void> | null = null
+  let retryTimer: ReturnType<typeof setTimeout> | null = null
+  let openRetryCount = 0
+  let pointerSeq = 0
+  let latestMedia: Record<string, string> = {}
+  let revision = 0
+  let dragged: string | null = null
+  let draggedAt: unknown = null
+  let firstAt: unknown = null
+
+  const isOpenedForBox = () => openedRef.current?.host === host && openedRef.current?.box === box
+
+  const open = (text: string, rev: number) => {
+    const requestPromise = openEngine(text, rev, box.width, box.height, box.scale, box.quality, latestMedia).then(
+      (info) => {
+        if (openInFlightRef.current === requestPromise) {
+          openInFlightRef.current = null
+        }
+        if (closed) return
+        openedRef.current = { host, box }
+        openRetryCount = 0
+        getStreamInfoOnOpen(info)
+        if (pendingAfterOpen) {
+          pendingAfterOpen = false
+          schedule()
+        }
+      },
+      (error: unknown) => {
+        if (openInFlightRef.current === requestPromise) {
+          openInFlightRef.current = null
+        }
+        if (closed) return
+        log(`open failed: ${error instanceof Error ? error.message : String(error)}`)
+        openedRef.current = null
+        documentSync.resync()
+        if (openRetryCount < MAX_OPEN_RETRIES) {
+          const delayMs = openRetryCount === 0 ? 16 : Math.min(500, 50 * 2 ** (openRetryCount - 1))
+          openRetryCount += 1
+          if (retryTimer !== null) clearTimeout(retryTimer)
+          retryTimer = setTimeout(() => {
+            retryTimer = null
+            if (!closed) schedule()
+          }, delayMs)
+        }
+      },
+    )
+    openInFlightRef.current = requestPromise
+  }
+
+  const documentSync = new DocumentSync({
+    snapshot: (text, rev) => {
+      if (!isOpenedForBox()) open(text, rev)
+      else host.document.snapshot(text, rev, latestMedia)
+      record('push', { revision: rev, at: now(), kind: 'snapshot', pointer: pointerSeq, dragged: draggedAt, first: firstAt })
+    },
+    patch: (text, rev) => {
+      host.document.patch(text, rev, latestMedia)
+      record('push', { revision: rev, at: now(), kind: 'patch', pointer: pointerSeq, dragged: draggedAt, first: firstAt })
+    },
+  })
+
+  const push = () => {
+    scheduled = false
+    if (closed) return
+    if (isTimelineLoading()) return
+    if (openInFlightRef.current) {
+      pendingAfterOpen = true
+      const inFlight = openInFlightRef.current
+      if (waitedForOpen !== inFlight) {
+        waitedForOpen = inFlight
+        void inFlight.finally(() => {
+          if (!closed && pendingAfterOpen) {
+            pendingAfterOpen = false
+            schedule()
+          }
+        })
+      }
+      return
+    }
+    const file = buildDocument()
+    if (!file) return
+    latestMedia = ((file as { media?: Record<string, string> }).media) ?? {}
+    const active = getActiveGizmoItemId()
+    if (active) dragged = active
+    const item = dragged ? (file.timeline.items as TimelineItem[]).find((i) => i.id === dragged) : undefined
+    const at = (i: TimelineItem | undefined) => {
+      const live = (i as (TimelineItem & { livePreview?: { transform?: { x?: number; y?: number } } }) | undefined)?.livePreview?.transform
+      return i ? { x: live?.x ?? i.transform?.x, y: live?.y ?? i.transform?.y } : null
+    }
+    draggedAt = item ? { id: item.id, ...at(item) } : null
+    const first = at((file.timeline.items as TimelineItem[]).find((i) => i.id === 'v0'))
+    firstAt = first ? { x: first.x ?? 0, y: first.y ?? 0 } : null
+    if (!isOpenedForBox()) {
+      documentSync.resync()
+    }
+    const before = revision
+    revision = documentSync.update(file)
+    if (revision !== before && before !== 0 && isOpenedForBox()) onRedraw()
+  }
+
+  const schedule = () => {
+    if (scheduled || closed) return
+    scheduled = true
+    queueMicrotask(push)
+  }
+
+  const notePointer = (event: MouseEvent) => {
+    pointerSeq += 1
+    record('pointer', { seq: pointerSeq, at: performance.timeOrigin + event.timeStamp, x: event.clientX, y: event.clientY })
+  }
+
+  const dispose = () => {
+    closed = true
+    if (retryTimer !== null) {
+      clearTimeout(retryTimer)
+      retryTimer = null
+    }
+  }
+
+  return {
+    push,
+    schedule,
+    notePointer,
+    dispose,
+    getDragged: () => dragged,
+    getDraggedAt: () => draggedAt,
+  }
+}
+
+const PreviewBase = memo(function PreviewBase({
+  project,
+  containerSize,
+  suspendOverlay = false,
+  chrome,
+  itemsSnapshot,
+}: VideoPreviewProps & { chrome: Overlay; itemsSnapshot: ReturnType<typeof useTransformStableItemsSnapshot> }) {
+  const host = window.editorHost
+  const gate = window.m3Gate
+  const extensions = useEditorExtensions()
+  const record = useMemo(
+    () => (kind: string, value: unknown) => {
+      if (host?.diagnostics) host.diagnostics.record(kind, value)
+      else gate?.record(kind, value)
+    },
+    [host, gate],
+  )
+  const log = useMemo(
+    () => (line: string) => {
+      if (host?.diagnostics) host.diagnostics.log(line)
+      else gate?.log(line)
+    },
+    [host, gate],
+  )
+  const activeCompositionId = useCompositionNavigationStore((s) => s.activeCompositionId)
+  const activeComposition = useCompositionsStore((s) =>
+    activeCompositionId ? s.compositionById[activeCompositionId] : undefined,
+  )
+  const projectMetadataFps = useProjectStore((s) => s.currentProject?.metadata.fps)
+  const { effectiveProject, effectiveFps } = useMemo(
+    () => getEffectivePreviewProjectConfig(project, activeComposition, projectMetadataFps),
+    [activeComposition, project, projectMetadataFps],
+  )
+  const { playerSize, needsOverflow, playerContainerRect, backgroundRef, setPlayerContainerRefCallback, handleBackgroundClick, zoom } =
+    usePreviewViewModel({ project: effectiveProject, containerSize, suspendOverlay, itemsSnapshot })
+  const isMaskEditing = useMaskEditorStore((s) => s.isEditing)
+  const isCornerPinEditing = useCornerPinStore((s) => s.isEditing)
+  const isPowerWindowEditing = usePowerWindowEditorStore((s) => s.isEditing)
+  const isSpatialEffectEditing = useSpatialEffectEditorStore((s) => s.isEditing)
+  const isPlaying = usePlaybackStore((s) => s.isPlaying)
+  const playbackRate = usePlaybackStore((s) => s.playbackRate)
+  const previewQuality = usePlaybackStore((s) => s.previewQuality)
+  const useProxy = usePlaybackStore((s) => s.useProxy)
+  const proxyStatus = useMediaLibraryStore((s) => s.proxyStatus)
+  const brokenMediaCount = useMediaLibraryStore((s) => s.brokenMediaIds.length)
+  const openMissingMediaDialog = useMediaLibraryStore((s) => s.openMissingMediaDialog)
+  const buildDocument = useDocumentBuilder()
+  const [stream, setStream] = useState<(StreamInfo & { generation: number }) | null>(null)
+  const [ready, setReady] = useState(0)
+  const captureRef = useRef<(() => Promise<ImageData | null>) | null>(null)
+  const playingControlRef = useRef<((playing: boolean) => void) | null>(null)
+
+  useEffect(() => {
+    const bridge = usePreviewBridgeStore.getState()
+    const canvasOf = async (options?: { width?: number; height?: number }) => {
+      const image = await captureRef.current?.()
+      if (!image) return null
+      const full = new OffscreenCanvas(image.width, image.height)
+      full.getContext('2d')?.putImageData(image, 0, 0)
+      if (!options?.width || !options?.height) return full
+      const scaled = new OffscreenCanvas(options.width, options.height)
+      scaled.getContext('2d')?.drawImage(full, 0, 0, options.width, options.height)
+      return scaled
+    }
+    bridge.setCaptureCanvasSource((options) => canvasOf(options))
+    bridge.setCaptureFrameImageData(async (options) => {
+      const canvas = await canvasOf(options)
+      return canvas ? (canvas.getContext('2d')?.getImageData(0, 0, canvas.width, canvas.height) ?? null) : null
+    })
+    bridge.setCaptureFrame(async (options) => {
+      const canvas = await canvasOf(options)
+      if (!canvas) return null
+      const blob = await canvas.convertToBlob({ type: options?.format ?? 'image/png', quality: options?.quality })
+      return await new Promise<string | null>((resolve) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null)
+        reader.onerror = () => resolve(null)
+        reader.readAsDataURL(blob)
+      })
+    })
+    const grabs = new Map<string, ImageData>()
+    const hooks = window as unknown as { __m3Grab?: (name: string) => Promise<boolean>; __m3Diff?: (a: string, b: string) => number }
+    hooks.__m3Grab = async (name) => {
+      const image = await captureRef.current?.()
+      if (!image) return false
+      grabs.set(name, image)
+      return true
+    }
+    hooks.__m3Diff = (a, b) => {
+      const x = grabs.get(a)
+      const y = grabs.get(b)
+      if (!x || !y || x.width !== y.width || x.height !== y.height) return 1
+      let count = 0
+      for (let i = 0; i < x.data.length; i += 4) {
+        const d = Math.max(
+          Math.abs((x.data[i] ?? 0) - (y.data[i] ?? 0)),
+          Math.abs((x.data[i + 1] ?? 0) - (y.data[i + 1] ?? 0)),
+          Math.abs((x.data[i + 2] ?? 0) - (y.data[i + 2] ?? 0)),
+        )
+        if (d > 24) count++
+      }
+      return count / (x.data.length / 4)
+    }
+    return () => {
+      bridge.setCaptureCanvasSource(null)
+      bridge.setCaptureFrameImageData(null)
+      bridge.setCaptureFrame(null)
+    }
+  }, [])
+
+  useEffect(() => {
+    const mediaBridge = host?.media
+    if (!mediaBridge) return
+    let cancelled = false
+    const next: Record<string, string> = {}
+    if (useProxy) {
+      for (const [mediaId, status] of proxyStatus) {
+        if (status === 'ready') {
+          const proxyPath = proxyService.getNativeProxyPath(mediaId)
+          if (proxyPath) next[mediaId] = proxyPath
+        }
+      }
+    }
+    void mediaBridge.setPreviewProxies(next).then(
+      () => {
+        if (!cancelled) redraw.current?.()
+      },
+      () => {},
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [host, useProxy, proxyStatus])
+
+  const opened = useRef<OpenedPreviewState | null>(null)
+  const openInFlightRef = useRef<Promise<void> | null>(null)
+  const redraw = useRef<(() => void) | null>(null)
+  const box: PreviewBox = useMemo(
+    () => ({
+      width: Math.round(playerSize.width),
+      height: Math.round(playerSize.height),
+      scale: window.devicePixelRatio,
+      projectWidth: effectiveProject.width,
+      projectHeight: effectiveProject.height,
+      projectFps: effectiveFps,
+      quality: previewQuality,
+    }),
+    [playerSize.width, playerSize.height, effectiveProject.width, effectiveProject.height, effectiveFps, previewQuality],
+  )
+
+  useEffect(() => {
+    if (!host || box.width <= 0 || box.height <= 0) return
+    const openEngine = host.engine?.open ?? gate?.open
+    if (!openEngine) return
+    const session = createPreviewOpenSession({
+      host,
+      box,
+      openEngine,
+      openedRef: opened,
+      openInFlightRef,
+      buildDocument,
+      isTimelineLoading: () => useTimelineSettingsStore.getState().isTimelineLoading,
+      getActiveGizmoItemId: () => useGizmoStore.getState().activeGizmo?.itemId,
+      getStreamInfoOnOpen: (info) => setStream(info),
+      onRedraw: () => redraw.current?.(),
+      log,
+      record,
+    })
+    window.addEventListener('mousemove', session.notePointer, { capture: true })
+    const inspect = window as unknown as { __m3Inspect?: () => unknown; __m3Playhead?: () => number }
+    inspect.__m3Inspect = () => {
+      const dragged = session.getDragged()
+      const item = dragged ? useItemsStore.getState().itemById[dragged] : undefined
+      const keyframes = useKeyframesStore.getState().keyframes.find((k) => k.itemId === dragged)
+      return item ? { id: item.id, x: item.transform?.x, y: item.transform?.y, transform: item.transform ?? null, keyframes: keyframes ?? null, lastPushed: session.getDraggedAt() } : null
+    }
+    inspect.__m3Playhead = () => usePlaybackStore.getState().currentFrame
+    ;(window as unknown as { __m3Snap: (on: boolean) => void }).__m3Snap = (on) => useSettingsStore.getState().setSetting('canvasSnapEnabled', on)
+    ;(window as unknown as { __m3First: () => unknown }).__m3First = () => {
+      const item = useItemsStore.getState().itemById.v0
+      return item ? { x: item.transform?.x ?? 0, y: item.transform?.y ?? 0 } : null
+    }
+    const helpers = window as unknown as {
+      __m3SetQuality?: (q: 1 | 0.5 | 0.33 | 0.25) => void
+      __m3SetCanvasSize?: (w: number, h: number) => void
+      __m3Select?: (ids: string[]) => void
+      __m3StartMaskEdit?: (id: string) => void
+      __m3StopMaskEdit?: () => void
+      __m3Seek?: (frame: number) => void
+    }
+    helpers.__m3SetQuality = (q) => usePlaybackStore.getState().setPreviewQuality(q)
+    helpers.__m3SetCanvasSize = (w, h) => {
+      const p = useProjectStore.getState().currentProject
+      if (!p) return
+      useProjectStore.getState().setCurrentProject({ ...p, metadata: { ...p.metadata, width: w, height: h } })
+    }
+    helpers.__m3Select = (ids) => useSelectionStore.getState().selectItems(ids)
+    helpers.__m3StartMaskEdit = (id) => useMaskEditorStore.getState().startEditing(id)
+    helpers.__m3StopMaskEdit = () => useMaskEditorStore.getState().stopEditing()
+    helpers.__m3Seek = (frame) => usePlaybackStore.getState().setCurrentFrame(frame)
+    const stores = [
+      useItemsStore,
+      useKeyframesStore,
+      useTransitionsStore,
+      useCompositionsStore,
+      useCompositionNavigationStore,
+      useMarkersStore,
+      useTimelineSettingsStore,
+      useProjectStore,
+      useGizmoStore,
+      useCornerPinStore,
+      useMaskEditorStore,
+      useMediaLibraryStore,
+    ]
+    const unsubscribers = stores.map((store) => (store as { subscribe: (f: () => void) => () => void }).subscribe(session.schedule))
+    let prevMasterBusDb = usePlaybackStore.getState().masterBusDb
+    let prevBusAudioEq = usePlaybackStore.getState().busAudioEq
+    let prevMonitorVol = usePlaybackStore.getState().volume
+    let prevMonitorMuted = usePlaybackStore.getState().muted
+    host.audio?.setMonitor(prevMonitorVol, prevMonitorMuted)
+    const unsubAudioPlayback = usePlaybackStore.subscribe((s) => {
+      if (s.volume !== prevMonitorVol || s.muted !== prevMonitorMuted) {
+        prevMonitorVol = s.volume
+        prevMonitorMuted = s.muted
+        host.audio?.setMonitor(s.volume, s.muted)
+      }
+      if (s.masterBusDb !== prevMasterBusDb || s.busAudioEq !== prevBusAudioEq) {
+        prevMasterBusDb = s.masterBusDb
+        prevBusAudioEq = s.busAudioEq
+        session.schedule()
+      }
+    })
+    session.push()
+    return () => {
+      session.dispose()
+      window.removeEventListener('mousemove', session.notePointer, { capture: true })
+      unsubAudioPlayback()
+      for (const unsubscribe of unsubscribers) unsubscribe()
+    }
+  }, [box, buildDocument, gate, host, log, record])
+
+  const totalFrames = useItemsStore((s) => s.maxItemEndFrame)
+  const effectiveTotalFrames =
+    activeComposition?.editorKind === 'composite-2d'
+      ? Math.max(1, activeComposition.durationInFrames)
+      : Math.max(1, totalFrames)
+  const totalFramesRef = useRef(effectiveTotalFrames)
+  totalFramesRef.current = effectiveTotalFrames
+  const effectiveFpsRef = useRef(effectiveFps)
+  effectiveFpsRef.current = effectiveFps
+
+  useEffect(() => {
+    if (!host || !stream || ready !== stream.generation) return
+    const controller = createPreviewTransportController({
+      playback: host.playback,
+      streamRate: stream.rate,
+      totalFramesRef,
+      effectiveFpsRef,
+      setPlayingSync: (playing) => playingControlRef.current?.(playing),
+    })
+    redraw.current = controller.redraw
+    const cleanup = controller.init()
+    return () => {
+      redraw.current = null
+      cleanup()
+    }
+  }, [host, stream, ready])
+
+  const onPresented = (presented: Presented) => {
+    record('presented', { ...presented, abs: performance.timeOrigin + presented.at, arrivedAbs: performance.timeOrigin + presented.arrived })
+    const playback = usePlaybackStore.getState()
+    if (!playback.isPlaying || playback.playbackRate <= 0) return
+    if (presented.n !== playback.currentFrame) playback.setCurrentFrame(presented.n)
+    if (presented.n >= totalFramesRef.current - 1) playback.pause()
+  }
+
+  const projectSize = { width: effectiveProject.width, height: effectiveProject.height }
+  const extraOverlays = extensions.previewOverlays ?? []
+  const overlays = !suspendOverlay ? (
+    <>
+      {chrome === 'edit' && (
+        <GizmoOverlay
+          itemsSnapshot={itemsSnapshot.items}
+          containerRect={playerContainerRect}
+          playerSize={playerSize}
+          projectSize={projectSize}
+          zoom={zoom}
+          hitAreaRef={backgroundRef as React.RefObject<HTMLDivElement>}
+        />
+      )}
+      {isMaskEditing && <MaskEditorContainer containerRect={playerContainerRect} playerSize={playerSize} projectSize={projectSize} zoom={zoom} />}
+      {isCornerPinEditing && <CornerPinContainer containerRect={playerContainerRect} playerSize={playerSize} projectSize={projectSize} zoom={zoom} />}
+      {isPowerWindowEditing && (
+        <PowerWindowOverlayContainer containerRect={playerContainerRect} playerSize={playerSize} projectSize={projectSize} zoom={zoom} />
+      )}
+      {isSpatialEffectEditing && (
+        <SpatialEffectPointOverlayContainer containerRect={playerContainerRect} playerSize={playerSize} projectSize={projectSize} zoom={zoom} />
+      )}
+      {extraOverlays.map((ExtraOverlay, index) => (
+        <ExtraOverlay
+          key={index}
+          containerRect={playerContainerRect}
+          playerSize={playerSize}
+          projectSize={projectSize}
+          zoom={zoom}
+        />
+      ))}
+    </>
+  ) : null
+
+  return (
+    <div
+      ref={backgroundRef}
+      className="w-full h-full bg-video-preview-background relative"
+      style={{ overflow: needsOverflow ? 'auto' : 'visible' }}
+      onClick={handleBackgroundClick}
+      data-engine-preview
+    >
+      <div
+        className="min-w-full min-h-full grid place-items-center"
+        style={{ padding: `calc(${EDITOR_LAYOUT_CSS_VALUES.previewPadding} / 2)` }}
+        onClick={handleBackgroundClick}
+      >
+        <div className="relative" style={{ width: `${playerSize.width}px`, height: `${playerSize.height}px` }}>
+          <div
+            ref={setPlayerContainerRefCallback}
+            data-player-container
+            className="relative shadow-2xl"
+            style={{
+              width: `${playerSize.width}px`,
+              height: `${playerSize.height}px`,
+              outline: '2px solid hsl(var(--border))',
+              overflow: 'hidden',
+              contain: 'paint',
+              backgroundColor: '#000',
+            }}
+          >
+            {host && stream && (
+              <VideoViewport
+                key={stream.generation}
+                host={host}
+                width={playerSize.width}
+                height={playerSize.height}
+                playing={isPlaying && playbackRate > 0}
+                playingControlRef={playingControlRef}
+                onResized={() => {
+                  if (!usePlaybackStore.getState().isPlaying) redraw.current?.()
+                }}
+                onPresented={onPresented}
+                onSkipped={(n) => record('skipped', { n, at: now() })}
+                onReady={() => setReady(stream.generation)}
+                captureRef={captureRef}
+                onError={(message) => log(`viewport: ${message}`)}
+              />
+            )}
+          </div>
+          {overlays}
+          {brokenMediaCount > 0 && (
+            <button
+              type="button"
+              data-media-offline-badge
+              onClick={(e) => {
+                e.stopPropagation()
+                openMissingMediaDialog()
+              }}
+              className="absolute top-2 left-2 z-20 flex items-center gap-1.5 rounded bg-destructive/90 px-2.5 py-1 text-xs font-medium text-destructive-foreground shadow hover:bg-destructive"
+            >
+              <Link2Off className="h-3.5 w-3.5" />
+              <span>{brokenMediaCount} Media Offline — Relink</span>
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+})
+
+const DeferredPreview = memo(function DeferredPreview(
+  props: VideoPreviewProps & { chrome: Overlay; itemsSnapshot: ReturnType<typeof useTransformStableItemsSnapshot> },
+) {
+  const itemsSnapshot = useRafDeferredValue(props.itemsSnapshot)
+  return <PreviewBase {...props} itemsSnapshot={itemsSnapshot} />
+})
+
+export const VideoPreview = memo(function VideoPreview(props: VideoPreviewProps) {
+  const { chrome = 'edit', ...rest } = props
+  const itemsSnapshot = useTransformStableItemsSnapshot()
+  return <DeferredPreview {...rest} chrome={chrome} itemsSnapshot={itemsSnapshot} />
+})
+
+export const ColorVideoPreview = memo(function ColorVideoPreview(props: VideoPreviewProps) {
+  return <VideoPreview {...props} chrome="color" />
+})

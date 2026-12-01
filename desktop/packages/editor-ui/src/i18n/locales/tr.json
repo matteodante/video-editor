@@ -1,0 +1,282 @@
+{
+  "appShell": {
+    "newVersionAvailable": "Yeni bir sürüm mevcut. Çalışmanızı kaydedip yeniden yükleyin.",
+    "saveAndReload": "Kaydet ve Yeniden Yükle",
+    "reloadWithoutSaving": "Kaydetmeden Yeniden Yükle",
+    "dockPanel": "Paneli sabitle"
+  },
+  "common": {
+    "save": "Kaydet",
+    "cancel": "İptal",
+    "delete": "Sil",
+    "discard": "Vazgeç",
+    "close": "Kapat",
+    "reset": "Sıfırla",
+    "done": "Tamam",
+    "loading": "Yükleniyor...",
+    "saving": "Kaydediliyor...",
+    "deleting": "Siliniyor...",
+    "clearing": "Temizleniyor...",
+    "queueing": "Sıraya alınıyor...",
+    "partial": "Kısmi",
+    "untitledProject": "Adsız Proje"
+  },
+  "presets": {
+    "profile": {
+      "label": "Renk profili",
+      "unset": "Ayarlanmadı",
+      "suggested": "Öneri: {{profile}}?",
+      "apply": "Uygula",
+      "uncheckedDrone": "D-Log M, Avata 2 görüntülerine göre ayarlandı; rengi bu dronda doğrulanmadı.",
+      "askTitle": "Bu DJI klipleri D-Log M ile mi çekildi?",
+      "askBody": "Dosya bunu belirtmiyor. Evet, onlara D-Log M renk profilini uygular; her klipte değiştirebilirsiniz.",
+      "askYes": "Evet, D-Log M",
+      "askNo": "Hayır, normal"
+    },
+    "looks": {
+      "title": "Görünümler",
+      "unset": "Yok",
+      "intensity": "Yoğunluk",
+      "manage": "Görünümleri yönet…",
+      "add": ".cube ekle",
+      "rename": "Yeniden adlandır",
+      "remove": "Kaldır",
+      "rowOrder": "Diğer satır sırasını dene",
+      "blueFirst": "önce mavi",
+      "missing": "Görünüm kitaplıkta yok",
+      "empty": "Henüz görünüm yok. Bir .cube dosyasını buraya bırakın veya .cube ekle'yi kullanın.",
+      "removeConfirm": "“{{name}}” kitaplıktan kaldırılsın mı?",
+      "removeUsed": "Bu görünümü kullanan klipler: {{count}}. Yine de kaldırılsın mı?",
+      "error": {
+        "range": "Bu görünüm {{min}}–{{max}} aralığında giriş bekliyor, 0–1 değil.",
+        "tooLarge": "Bu görünümün kenarı {{size}} nokta; bir görünüm en fazla {{max}} nokta olabilir.",
+        "noGrid": "Bu dosyada yalnızca 1B eğri var, 3B görünüm yok.",
+        "invalid": "Bu dosya geçerli bir .cube görünümü değil: {{detail}}",
+        "read": ".cube dosyası okunamadı.",
+        "store": "Görünüm kitaplığı çalışma alanı klasörüne kaydedilemedi.",
+        "unavailable": "Bu tarayıcı dosya seçici açamıyor; .cube dosyasını kitaplığa bırakın."
+      }
+    },
+    "mixed": "Karışık"
+  },
+  "language": {
+    "label": "Dil",
+    "description": "Uygulamada kullanılacak dili seçin.",
+    "ariaLabel": "Arayüz dili"
+  },
+  "toolbar": {
+    "ariaLabel": "Editör araç çubuğu",
+    "workspaces": {
+      "motion": "Motion",
+      "label": "Çalışma alanları",
+      "edit": "Kurgu",
+      "color": "Renk",
+      "animate": "Animasyon"
+    },
+    "backToProjects": "Projelere Dön",
+    "backToProjectsAria": "Projelere dön",
+    "specs": "{{width}}x{{height}} | {{fps}}fps",
+    "specsDetailed": "{{width}}x{{height}} | {{fps}}fps | {{duration}} | {{clips}} klip | {{media}} medya | {{missing}} eksik",
+    "whatsNew": "Yenilikler",
+    "whatsNewAria": "Yenilikler",
+    "settings": "Ayarlar",
+    "keyboardShortcuts": "Klavye Kısayolları",
+    "keyboardShortcutsAria": "Klavye kısayolları",
+    "viewOnGitHub": "GitHub'da Görüntüle",
+    "joinDiscord": "Discord'a Katıl",
+    "debugPanel": "Hata Ayıklama Paneli",
+    "debugPanelAria": "Hata ayıklama paneli",
+    "save": "Kaydet",
+    "saveAria": "Projeyi kaydet",
+    "export": "Dışa Aktar",
+    "exportVideo": "Videoyu Dışa Aktar",
+    "downloadProjectZip": "Projeyi İndir (.zip)"
+  },
+  "unsavedChanges": {
+    "title": "Kaydedilmemiş Değişiklikler",
+    "descriptionWithName": "<strong>{{name}}</strong> içinde kaydedilmemiş değişiklikler var. Çıkmadan önce kaydetmek ister misiniz?",
+    "description": "Kaydedilmemiş değişiklikleriniz var. Çıkmadan önce kaydetmek ister misiniz?",
+    "discard": "Vazgeç",
+    "saveAndExit": "Kaydet ve Çık",
+    "saving": "Kaydediliyor..."
+  },
+  "settings": {
+    "title": "Editör Ayarları",
+    "sections": {
+      "general": "Genel",
+      "timeline": "Zaman Çizelgesi",
+      "ai": "YZ",
+      "storage": "Depolama"
+    },
+    "general": {
+      "autoSave": "Otomatik kaydet",
+      "interval": "Aralık",
+      "intervalMinutes": "{{count}} dk",
+      "undoHistoryDepth": "Geri Alma Geçmişi Derinliği",
+      "uiSounds": "Arayüz sesleri",
+      "uiSoundVolume": "Ses düzeyi",
+      "uiSoundVoice": "Ses teması",
+      "uiSoundPreview": "Önizleme"
+    },
+    "ai": {
+      "captionSampleInterval": "Altyazı örnekleme aralığı",
+      "captionSampleIntervalDescription": "YZ ile Analiz et sırasında altyazı için karelerin ne sıklıkta örnekleneceği.",
+      "seconds": "Saniye",
+      "frames": "Kare",
+      "unitSec": "sn",
+      "unitFrames": "kare",
+      "enterIntervalAboveZero": "Sıfırdan büyük bir aralık girin.",
+      "captionEstimate": "{{fps}}fps hızında 1 dakikalık klip başına yaklaşık {{sceneCount}} {{scenes}}",
+      "scene_one": "sahne",
+      "scene_other": "sahne",
+      "captionIntervalHint": "{{estimate}}. Daha küçük aralıklar daha yoğun sahneler üretir ancak oluşturma daha uzun sürer.",
+      "defaultCaptionStyle": "Varsayılan altyazı stili",
+      "defaultCaptionStyleDescription": "Transkripsiyonlardan veya yapay zekâ altyazısından oluşturulan altyazılara uygulanan stil."
+    },
+    "timeline": {
+      "snapByDefault": "Varsayılan olarak yapıştır",
+      "snapByDefaultDescription": "Bir proje açıldığında başlangıç yapıştırma durumunu ayarlar.",
+      "showWaveforms": "Dalga formlarını göster",
+      "showFilmstrips": "Film şeritlerini göster",
+      "enableFilmstripExtraction": "Film şeritlerini çıkar",
+      "enableFilmstripExtractionDescription": "İçe aktarma ve zaman çizelgesinde görüntüleme sırasında video küçük resim şeritleri oluşturur."
+    },
+    "storage": {
+      "generateMissingProxies": "Eksik Proxy'leri Oluştur",
+      "generateMissingProxiesDescription": "Bu projede proxy'si olmayan videolar için proxy oluşturmayı sıraya al",
+      "queued": "Sıraya alındı",
+      "generateWithCount": "Oluştur ({{count}})",
+      "upToDate": "Güncel",
+      "clearProjectCache": "Proje Önbelleğini Temizle",
+      "clearProjectCacheDescription": "Dalga formları, film şeritleri, GIF kareleri, çözülmüş ses",
+      "clear": "Temizle",
+      "cleared": "Temizlendi",
+      "regenerateThumbnails": "Küçük Resimleri Yeniden Oluştur",
+      "regenerateThumbnailsDescription": "Bu proje için medya kitaplığı küçük resimlerini yeniden oluştur",
+      "regenerate": "Yeniden oluştur",
+      "deleteProxies": "Proxy'leri Sil",
+      "deleteProxiesDescription": "Bu proje için oluşturulan proxy videolarını kaldır",
+      "deleted": "Silindi",
+      "localAi": "Yerel YZ",
+      "localAiDescription": "Bellekte kalan çalışma zamanlarını boşalt veya önbelleğe alınmış model indirmelerini temizle.",
+      "clearCacheConfirmTitle": "Proje önbelleği temizlensin mi?",
+      "clearCacheConfirmDescription": "Bu işlem, mevcut projenin ({{count}} medya öğesi) önbelleğe alınmış dalga formlarını, film şeritlerini, GIF karelerini ve çözülmüş sesini siler. Gerektiğinde otomatik olarak yeniden oluşturulurlar. Proje verileriniz, medya dosyalarınız, küçük resimleriniz ve proxy'leriniz etkilenmez.",
+      "clearCache": "Önbelleği Temizle"
+    },
+    "toasts": {
+      "projectCacheCleared": "Proje önbelleği temizlendi",
+      "projectCachePartiallyCleared": "Proje önbelleği kısmen temizlendi",
+      "projectCacheNotCleared": "Proje önbelleği temizlenmedi",
+      "thumbnailsRegenerated": "Küçük resimler yeniden oluşturuldu",
+      "thumbnailsPartiallyRegenerated": "Küçük resimler kısmen yeniden oluşturuldu",
+      "thumbnailsNotRegenerated": "Küçük resimler yeniden oluşturulmadı",
+      "proxiesDeleted": "Proxy'ler silindi",
+      "proxiesPartiallyDeleted": "Proxy'ler kısmen silindi",
+      "proxiesNotDeleted": "Proxy'ler silinmedi",
+      "failedToClearCache": "Proje önbelleği temizlenemedi",
+      "failedToRegenerateThumbnails": "Küçük resimler yeniden oluşturulamadı",
+      "failedToDeleteProxies": "Proxy'ler silinemedi",
+      "itemsUpdated_one": "{{count}} öğe güncellendi.",
+      "itemsUpdated_other": "{{count}} öğe güncellendi.",
+      "itemsUpdatedFailed_one": "{{count}} öğe güncellendi. Başarısız: {{failed}}",
+      "itemsUpdatedFailed_other": "{{count}} öğe güncellendi. Başarısız: {{failed}}"
+    },
+    "feedback": {
+      "couldntClearCache": "Proje önbelleği temizlenemedi.",
+      "couldntRegenerateThumbnails": "Küçük resimler yeniden oluşturulamadı.",
+      "couldntDeleteProxies": "Proxy'ler silinemedi.",
+      "noMediaNeededUpdating": "Güncellenmesi gereken proje medyası yok.",
+      "completedForItems_one": "{{action}}: {{count}} öğe için tamamlandı.",
+      "completedForItems_other": "{{action}}: {{count}} öğe için tamamlandı.",
+      "couldntProcessItems_one": "{{action}}: {{count}} öğe işlenemedi{{detail}}",
+      "couldntProcessItems_other": "{{action}}: {{count}} öğe işlenemedi{{detail}}",
+      "partialOutcome": "{{action}}: {{succeeded}}/{{total}} tamamlandı. Dikkat gerekiyor: {{failed}}.",
+      "moreItems": "{{items}}, +{{count}} daha",
+      "actionClearCache": "Önbelleği temizle",
+      "actionRegenerateThumbnails": "Küçük resimleri yeniden oluştur",
+      "actionDeleteProxies": "Proxy'leri sil"
+    },
+    "agentAccess": {
+      "title": "Ajan erişimi",
+      "description": "Bu Mac'te çalışan bir yapay zekâ ajanının açık projeyi okumasına, değiştirmesine ve dışa aktarma başlatmasına izin verir. Hiçbir şey Mac'inizden ayrılmaz; varsayılan olarak açıktır ve yalnızca sizin kullanıcı hesabınız erişebilir.",
+      "enable": "Yapay zekâ ajanlarına izin ver",
+      "socketPath": "Soket",
+      "socketDescription": "Anahtar açıkken uygulama burada dinler; yalnızca kullanıcınız okuyabilir.",
+      "copy": "Kopyala",
+      "copied": "Kopyalandı",
+      "conflict": "Başka bir DroneClean Studio penceresi ajan erişimini zaten sunuyor.",
+      "error": "Ajan erişimi başlatılamadı.",
+      "stateFailed": "Ajan erişimi durumu okunamadı.",
+      "snippetsTitle": "Bir istemci bağla",
+      "snippets": {
+        "claudeCodeTitle": "Claude Code",
+        "codexTitle": "Codex",
+        "genericTitle": "Genel (stdio)",
+        "claudeCode": "Bunu bir uçbirimde bir kez çalıştırın.",
+        "codex": "Bunu ~/.codex/config.toml dosyasına ekleyin.",
+        "generic": "Bir stdio istemcisinin mcpServers girdisi; örneğin Claude Desktop'ın claude_desktop_config.json dosyası."
+      },
+      "lastCalls": "Son çağrılar",
+      "noCalls": "Henüz çağrı yok.",
+      "logFailed": "Günlük okunamadı.",
+      "duration": "{{ms}} ms",
+      "undoSteps": "Geri al × {{count}}"
+    },
+    "privacy": {
+      "title": "Gizlilik",
+      "intro": "Burada açmadığınız sürece DroneClean Studio sizin ya da çalışmanız hakkında hiçbir şey göndermez.",
+      "crashReports": "Çökme raporları gönder",
+      "crashReportsDescription": "Editör bir hatayla karşılaştığında, hatayı ve koddaki yerini sürüm ve işletim sistemiyle birlikte düzeltilebilmesi için Sentry'ye (AB) gönderir.",
+      "usageStats": "Anonim kullanım istatistikleri gönder",
+      "usageStatsDescription": "Birkaç anı (uygulamayı açma, proje oluşturma, dışa aktarmayı bitirme, yapay zekâ ajanı bağlama, gölge kaldırma) bu kurulumun rastgele kimliğiyle PostHog'a (AB) sayar. Kapatmak kimliği unutur.",
+      "updateCheck": "Yeni sürümleri denetle",
+      "updateCheckDescription": "Uygulama açılırken (günde en fazla bir kez) GitHub'dan en son sürümün numarasını ister ve daha yeni bir sürüm varsa size haber verir. GitHub IP adresinizi görür; sizinle veya çalışmanızla ilgili başka hiçbir şey gönderilmez. Kapalıyken hiçbir istek yapılmaz.",
+      "updateNoticeTitle": "DroneClean Studio {{version}} kullanıma hazır",
+      "updateNoticeDownload": "İndir",
+      "updateNoticeLater": "Sonra",
+      "never": "Asla gönderilmez: görüntüleriniz, kareler, dosya ve klasör adları, proje adları veya hesabınız. IP adresiniz saklanmaz."
+    }
+  },
+  "telemetry": {
+    "notice": {
+      "title": "DroneClean Studio'yu geliştirmeye yardım edin",
+      "both": "Çökme raporları ve anonim kullanım istatistikleri gönderilsin mi? Raporlar neyin ters gittiğini, istatistikler hangi özelliklerin kullanıldığını sayar. İzin vermedikçe hiçbir şey gönderilmez.",
+      "crashOnly": "Bir sorun olduğunda çökme raporu gönderilsin mi? Neyin başarısız olduğunu ve editörün kodunda nerede olduğunu söyler. İzin vermedikçe hiçbir şey gönderilmez.",
+      "usageOnly": "Anonim kullanım istatistikleri gönderilsin mi? Hangi özelliklerin kullanıldığını sayar. İzin vermedikçe hiçbir şey gönderilmez.",
+      "later": "Görüntüleriniz, dosya adlarınız, klasörleriniz veya projeleriniz asla gönderilmez. Bunu istediğiniz zaman Ayarlar › Gizlilik bölümünden değiştirebilirsiniz.",
+      "allow": "İzin ver",
+      "decline": "İzin verme"
+    }
+  },
+  "docs": {
+    "title": "Belgeler",
+    "openStudio": "DroneClean Studio'yu aç",
+    "home": "Ana sayfa",
+    "searchPlaceholder": "Belgelerde ara",
+    "searchLabel": "Belgelerde ara",
+    "overview": "Belgelere genel bakış",
+    "noMatches": "“{{query}}” ile eşleşen sayfa yok.",
+    "documentation": "DroneClean Studio belgeleri",
+    "userGuide": "DroneClean Studio Kullanım Kılavuzu",
+    "homeIntro": "Kurulumdan, çalışma alanlarından, medya içe aktarmadan, zaman çizelgesinde kurgudan ve dışa aktarmadan başlayın. Belirli bir denetime, kısayola ya da sorun giderme adımına ihtiyaç duyduğunuzda başvuru sayfalarını kullanın.",
+    "startEditing": "Kurguya başla",
+    "fixProblem": "Sorunu çöz",
+    "groups": {
+      "start": "Başlangıç",
+      "coreEditing": "Temel kurgu",
+      "creativeTools": "Yaratıcı araçlar",
+      "output": "Çıktı",
+      "reference": "Başvuru"
+    },
+    "groupBlurbs": {
+      "start": "Tarayıcıyı, çalışma alanını, projeleri ve editör düzenini ayarlayın.",
+      "coreEditing": "Medya içe aktarın, zaman çizelgesinde kesin, önizleyin ve klip özelliklerini ayarlayın.",
+      "creativeTools": "Metin, şekiller ve maskeler, ses, efektler, renk, geçişler, anahtar kareler, animasyon, sahneler ve yerel yapay zekâ.",
+      "output": "Dosyaları tarayıcıdan dışa aktarın ve kuyruktaki işleri yönetin."
+    },
+    "related": "İlgili",
+    "notFoundTitle": "Belge sayfası bulunamadı",
+    "notFoundText": "Bu adres, yayımlanmış hiçbir DroneClean Studio kılavuzuyla eşleşmiyor.",
+    "backToDocs": "Belgelere dön"
+  }
+}

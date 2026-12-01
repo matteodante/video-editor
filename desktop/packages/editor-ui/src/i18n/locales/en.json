@@ -1,0 +1,282 @@
+{
+  "appShell": {
+    "newVersionAvailable": "A new version is available. Save your work and reload.",
+    "saveAndReload": "Save & Reload",
+    "reloadWithoutSaving": "Reload without saving",
+    "dockPanel": "Dock panel"
+  },
+  "common": {
+    "save": "Save",
+    "cancel": "Cancel",
+    "delete": "Delete",
+    "discard": "Discard",
+    "close": "Close",
+    "reset": "Reset",
+    "done": "Done",
+    "loading": "Loading...",
+    "saving": "Saving...",
+    "deleting": "Deleting...",
+    "clearing": "Clearing...",
+    "queueing": "Queueing...",
+    "partial": "Partial",
+    "untitledProject": "Untitled Project"
+  },
+  "presets": {
+    "profile": {
+      "label": "Colour profile",
+      "unset": "Not set",
+      "suggested": "Suggested: {{profile}}?",
+      "apply": "Apply",
+      "uncheckedDrone": "D-Log M was fitted on Avata 2 footage; its colour has not been checked on this drone.",
+      "askTitle": "Were these DJI clips shot in D-Log M?",
+      "askBody": "The file does not say. Yes sets the D-Log M colour profile on them; you can change it on any clip.",
+      "askYes": "Yes, D-Log M",
+      "askNo": "No, normal"
+    },
+    "looks": {
+      "title": "Looks",
+      "unset": "None",
+      "intensity": "Intensity",
+      "manage": "Manage looks…",
+      "add": "Add .cube",
+      "rename": "Rename",
+      "remove": "Remove",
+      "rowOrder": "Try the other row order",
+      "blueFirst": "blue-first",
+      "missing": "Look not in the library",
+      "empty": "No looks yet. Drop a .cube file here, or use Add .cube.",
+      "removeConfirm": "Remove “{{name}}” from the library?",
+      "removeUsed": "Clips using this look: {{count}}. Remove it anyway?",
+      "error": {
+        "range": "This look expects inputs from {{min}} to {{max}}, not 0 to 1.",
+        "tooLarge": "This look has {{size}} points per side; a look can have at most {{max}}.",
+        "noGrid": "This file holds only a 1D curve, not a 3D look.",
+        "invalid": "This file is not a valid .cube look: {{detail}}",
+        "read": "The .cube file could not be read.",
+        "store": "The looks library could not be saved in the workspace folder.",
+        "unavailable": "This browser cannot open a file picker; drop the .cube file into the library instead."
+      }
+    },
+    "mixed": "Mixed"
+  },
+  "language": {
+    "label": "Language",
+    "description": "Choose the language used throughout the app.",
+    "ariaLabel": "Interface language"
+  },
+  "toolbar": {
+    "ariaLabel": "Editor toolbar",
+    "workspaces": {
+      "motion": "Motion",
+      "label": "Workspaces",
+      "edit": "Edit",
+      "color": "Color",
+      "animate": "Animate"
+    },
+    "backToProjects": "Back to Projects",
+    "backToProjectsAria": "Back to projects",
+    "specs": "{{width}}x{{height}} | {{fps}}fps",
+    "specsDetailed": "{{width}}x{{height}} | {{fps}}fps | {{duration}} | {{clips}} clips | {{media}} media | {{missing}} missing",
+    "whatsNew": "What's New",
+    "whatsNewAria": "What's new",
+    "settings": "Settings",
+    "keyboardShortcuts": "Keyboard Shortcuts",
+    "keyboardShortcutsAria": "Keyboard shortcuts",
+    "viewOnGitHub": "View on GitHub",
+    "joinDiscord": "Join Discord",
+    "debugPanel": "Debug Panel",
+    "debugPanelAria": "Debug panel",
+    "save": "Save",
+    "saveAria": "Save project",
+    "export": "Export",
+    "exportVideo": "Export Video",
+    "downloadProjectZip": "Download Project (.zip)"
+  },
+  "unsavedChanges": {
+    "title": "Unsaved Changes",
+    "descriptionWithName": "You have unsaved changes in <strong>{{name}}</strong>. Would you like to save before leaving?",
+    "description": "You have unsaved changes. Would you like to save before leaving?",
+    "discard": "Discard",
+    "saveAndExit": "Save & Exit",
+    "saving": "Saving..."
+  },
+  "settings": {
+    "title": "Editor Settings",
+    "sections": {
+      "general": "General",
+      "timeline": "Timeline",
+      "ai": "AI",
+      "storage": "Storage"
+    },
+    "general": {
+      "autoSave": "Auto-save",
+      "interval": "Interval",
+      "intervalMinutes": "{{count}}m",
+      "undoHistoryDepth": "Undo History Depth",
+      "uiSounds": "Interface sounds",
+      "uiSoundVolume": "Sound volume",
+      "uiSoundVoice": "Sound theme",
+      "uiSoundPreview": "Preview"
+    },
+    "ai": {
+      "captionSampleInterval": "Caption sample interval",
+      "captionSampleIntervalDescription": "How often Analyze with AI samples a frame for captioning.",
+      "seconds": "Seconds",
+      "frames": "Frames",
+      "unitSec": "sec",
+      "unitFrames": "frames",
+      "enterIntervalAboveZero": "Enter an interval above zero.",
+      "captionEstimate": "~{{sceneCount}} {{scenes}} per 1-min clip at {{fps}}fps",
+      "scene_one": "scene",
+      "scene_other": "scenes",
+      "captionIntervalHint": "{{estimate}}. Smaller intervals produce denser scenes but take longer to generate.",
+      "defaultCaptionStyle": "Default caption style",
+      "defaultCaptionStyleDescription": "Style applied to captions generated from transcripts or AI captioning."
+    },
+    "timeline": {
+      "snapByDefault": "Snap by Default",
+      "snapByDefaultDescription": "Sets the initial snap state when a project opens.",
+      "showWaveforms": "Show Waveforms",
+      "showFilmstrips": "Show Filmstrips",
+      "enableFilmstripExtraction": "Extract Filmstrips",
+      "enableFilmstripExtractionDescription": "Generate video thumbnail strips during import and timeline display."
+    },
+    "storage": {
+      "generateMissingProxies": "Generate Missing Proxies",
+      "generateMissingProxiesDescription": "Queue proxy generation for video in this project that does not have one yet",
+      "queued": "Queued",
+      "generateWithCount": "Generate ({{count}})",
+      "upToDate": "Up to date",
+      "clearProjectCache": "Clear Project Cache",
+      "clearProjectCacheDescription": "Waveforms, filmstrips, GIF frames, decoded audio",
+      "clear": "Clear",
+      "cleared": "Cleared",
+      "regenerateThumbnails": "Regenerate Thumbnails",
+      "regenerateThumbnailsDescription": "Re-create media library thumbnails for this project",
+      "regenerate": "Regenerate",
+      "deleteProxies": "Delete Proxies",
+      "deleteProxiesDescription": "Remove generated proxy videos for this project",
+      "deleted": "Deleted",
+      "localAi": "Local AI",
+      "localAiDescription": "Unload resident runtimes or clear cached model downloads.",
+      "clearCacheConfirmTitle": "Clear project cache?",
+      "clearCacheConfirmDescription": "This will delete cached waveforms, filmstrips, GIF frames, and decoded audio for the current project ({{count}} media items). These will be regenerated automatically when needed. Your project data, media files, thumbnails, and proxies will not be affected.",
+      "clearCache": "Clear Cache"
+    },
+    "toasts": {
+      "projectCacheCleared": "Project cache cleared",
+      "projectCachePartiallyCleared": "Project cache partially cleared",
+      "projectCacheNotCleared": "Project cache not cleared",
+      "thumbnailsRegenerated": "Thumbnails regenerated",
+      "thumbnailsPartiallyRegenerated": "Thumbnails partially regenerated",
+      "thumbnailsNotRegenerated": "Thumbnails not regenerated",
+      "proxiesDeleted": "Proxies deleted",
+      "proxiesPartiallyDeleted": "Proxies partially deleted",
+      "proxiesNotDeleted": "Proxies not deleted",
+      "failedToClearCache": "Failed to clear project cache",
+      "failedToRegenerateThumbnails": "Failed to regenerate thumbnails",
+      "failedToDeleteProxies": "Failed to delete proxies",
+      "itemsUpdated_one": "{{count}} item updated.",
+      "itemsUpdated_other": "{{count}} items updated.",
+      "itemsUpdatedFailed_one": "{{count}} item updated. Failed: {{failed}}",
+      "itemsUpdatedFailed_other": "{{count}} items updated. Failed: {{failed}}"
+    },
+    "feedback": {
+      "couldntClearCache": "Couldn't clear project cache.",
+      "couldntRegenerateThumbnails": "Couldn't regenerate thumbnails.",
+      "couldntDeleteProxies": "Couldn't delete proxies.",
+      "noMediaNeededUpdating": "No project media needed updating.",
+      "completedForItems_one": "{{action}}: completed for {{count}} item.",
+      "completedForItems_other": "{{action}}: completed for {{count}} items.",
+      "couldntProcessItems_one": "{{action}}: couldn't process {{count}} item{{detail}}",
+      "couldntProcessItems_other": "{{action}}: couldn't process {{count}} items{{detail}}",
+      "partialOutcome": "{{action}}: {{succeeded}}/{{total}} done. Needs attention: {{failed}}.",
+      "moreItems": "{{items}}, +{{count}} more",
+      "actionClearCache": "Clear cache",
+      "actionRegenerateThumbnails": "Regenerate thumbnails",
+      "actionDeleteProxies": "Delete proxies"
+    },
+    "agentAccess": {
+      "title": "Agent access",
+      "description": "Lets an AI agent running on this Mac read the open project, change it and start exports. Nothing leaves your Mac; on by default, and only your user can reach it.",
+      "enable": "Allow AI agents",
+      "socketPath": "Socket",
+      "socketDescription": "The app listens here while the switch is on; only your user can read it.",
+      "copy": "Copy",
+      "copied": "Copied",
+      "conflict": "Another DroneClean Studio window is already serving agent access.",
+      "error": "Agent access could not start.",
+      "stateFailed": "The Agent access state could not be read.",
+      "snippetsTitle": "Connect a client",
+      "snippets": {
+        "claudeCodeTitle": "Claude Code",
+        "codexTitle": "Codex",
+        "genericTitle": "Generic (stdio)",
+        "claudeCode": "Run this once in a terminal.",
+        "codex": "Add this to ~/.codex/config.toml.",
+        "generic": "The mcpServers entry of a stdio client, such as Claude Desktop's claude_desktop_config.json."
+      },
+      "lastCalls": "Last calls",
+      "noCalls": "No calls yet.",
+      "logFailed": "The log could not be read.",
+      "duration": "{{ms}} ms",
+      "undoSteps": "Undo × {{count}}"
+    },
+    "privacy": {
+      "title": "Privacy",
+      "intro": "DroneClean Studio sends nothing about you or your work unless you switch it on here.",
+      "crashReports": "Send crash reports",
+      "crashReportsDescription": "When the editor hits an error, send the error and where it happened in the code, with the version and the operating system, to Sentry (EU), so it can be fixed.",
+      "usageStats": "Send anonymous usage statistics",
+      "usageStatsDescription": "Count a few moments (opening the app, creating a project, finishing an export, connecting an AI agent, removing a shadow) under a random id of this installation, to PostHog (EU). Switching it off forgets the id.",
+      "updateCheck": "Check for new versions",
+      "updateCheckDescription": "When the app starts (once a day at most), ask GitHub for the number of the latest version and tell you if a newer one exists. GitHub sees your IP address; nothing else about you or your work is sent. Switched off, no request is made.",
+      "updateNoticeTitle": "DroneClean Studio {{version}} is available",
+      "updateNoticeDownload": "Download",
+      "updateNoticeLater": "Later",
+      "never": "Never sent: your footage, frames, file and folder names, project names or your account. Your IP address is not stored."
+    }
+  },
+  "telemetry": {
+    "notice": {
+      "title": "Help improve DroneClean Studio",
+      "both": "Send crash reports and anonymous usage statistics? Crash reports say what went wrong; statistics count which features are used. Nothing is sent unless you allow it.",
+      "crashOnly": "Send crash reports when something goes wrong? They say what failed and where in the editor's code. Nothing is sent unless you allow it.",
+      "usageOnly": "Send anonymous usage statistics? They count which features are used. Nothing is sent unless you allow it.",
+      "later": "Never your footage, file names, folders or projects. You can change this any time in Settings › Privacy.",
+      "allow": "Allow",
+      "decline": "Don't allow"
+    }
+  },
+  "docs": {
+    "title": "Docs",
+    "openStudio": "Open DroneClean Studio",
+    "home": "Home",
+    "searchPlaceholder": "Search docs",
+    "searchLabel": "Search documentation",
+    "overview": "Docs overview",
+    "noMatches": "No pages match “{{query}}”.",
+    "documentation": "DroneClean Studio documentation",
+    "userGuide": "DroneClean Studio User Guide",
+    "homeIntro": "Start with setup, workspaces, media import, timeline editing, and export. Use the reference pages when you need a precise control, shortcut, or troubleshooting path.",
+    "startEditing": "Start editing",
+    "fixProblem": "Fix a problem",
+    "groups": {
+      "start": "Start",
+      "coreEditing": "Core Editing",
+      "creativeTools": "Creative Tools",
+      "output": "Output",
+      "reference": "Reference"
+    },
+    "groupBlurbs": {
+      "start": "Set up the browser, workspace, projects, and editor layout.",
+      "coreEditing": "Import media, cut on the timeline, preview, and adjust clip properties.",
+      "creativeTools": "Text, shapes and masks, audio, effects, color, transitions, keyframes, animation, scenes, and local AI.",
+      "output": "Export files from the browser and manage queued renders."
+    },
+    "related": "Related",
+    "notFoundTitle": "Docs page not found",
+    "notFoundText": "This docs URL does not match a published DroneClean Studio guide.",
+    "backToDocs": "Back to docs"
+  }
+}

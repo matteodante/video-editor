@@ -1,0 +1,11 @@
+[package]
+name = "xtask"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license = "MIT"
+description = "Workspace verification and boundary checks: cargo xtask <verify|check-boundaries>"
+
+[dependencies]
+serde_json = "1"

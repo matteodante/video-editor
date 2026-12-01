@@ -1,0 +1,282 @@
+{
+  "appShell": {
+    "newVersionAvailable": "有新版本可用。请保存你的工作并重新加载。",
+    "saveAndReload": "保存并重新加载",
+    "reloadWithoutSaving": "不保存直接重新加载",
+    "dockPanel": "停靠面板"
+  },
+  "common": {
+    "save": "保存",
+    "cancel": "取消",
+    "delete": "删除",
+    "discard": "放弃",
+    "close": "关闭",
+    "reset": "重置",
+    "done": "完成",
+    "loading": "加载中...",
+    "saving": "保存中...",
+    "deleting": "删除中...",
+    "clearing": "清除中...",
+    "queueing": "正在排队...",
+    "partial": "部分",
+    "untitledProject": "未命名项目"
+  },
+  "presets": {
+    "profile": {
+      "label": "色彩配置",
+      "unset": "未设置",
+      "suggested": "建议: {{profile}}?",
+      "apply": "应用",
+      "uncheckedDrone": "D-Log M 是根据 Avata 2 的素材拟合的，尚未在这款无人机上验证色彩。",
+      "askTitle": "这些 DJI 片段是用 D-Log M 拍摄的吗？",
+      "askBody": "文件里没有记录。选择“是”会为它们设置 D-Log M 色彩配置，你可以在任意片段上更改。",
+      "askYes": "是，D-Log M",
+      "askNo": "不，普通"
+    },
+    "looks": {
+      "title": "调色",
+      "unset": "无",
+      "intensity": "强度",
+      "manage": "管理调色…",
+      "add": "添加 .cube",
+      "rename": "重命名",
+      "remove": "移除",
+      "rowOrder": "尝试另一种行顺序",
+      "blueFirst": "蓝色优先",
+      "missing": "调色不在库中",
+      "empty": "还没有调色。将 .cube 文件拖到这里，或使用添加 .cube。",
+      "removeConfirm": "从库中移除“{{name}}”？",
+      "removeUsed": "使用此调色的片段：{{count}}。仍要移除吗？",
+      "error": {
+        "range": "此调色期望 {{min}} 到 {{max}} 的输入，而不是 0 到 1。",
+        "tooLarge": "此调色每边有 {{size}} 个点；调色最多 {{max}} 个点。",
+        "noGrid": "此文件只有一维曲线，不是三维调色。",
+        "invalid": "此文件不是有效的 .cube 调色：{{detail}}",
+        "read": "无法读取 .cube 文件。",
+        "store": "无法将调色库保存到工作区文件夹。",
+        "unavailable": "此浏览器无法打开文件选择器；请将 .cube 文件拖到调色库中。"
+      }
+    },
+    "mixed": "混合"
+  },
+  "language": {
+    "label": "语言",
+    "description": "选择整个应用使用的语言。",
+    "ariaLabel": "界面语言"
+  },
+  "toolbar": {
+    "ariaLabel": "编辑器工具栏",
+    "workspaces": {
+      "motion": "Motion",
+      "label": "工作区",
+      "edit": "剪辑",
+      "color": "调色",
+      "animate": "动画"
+    },
+    "backToProjects": "返回项目",
+    "backToProjectsAria": "返回项目",
+    "specs": "{{width}}x{{height}} | {{fps}} fps",
+    "specsDetailed": "{{width}}x{{height}} | {{fps}} fps | {{duration}} | {{clips}} 个片段 | {{media}} 个媒体 | 缺失 {{missing}} 个",
+    "whatsNew": "新功能",
+    "whatsNewAria": "新功能",
+    "settings": "设置",
+    "keyboardShortcuts": "键盘快捷键",
+    "keyboardShortcutsAria": "键盘快捷键",
+    "viewOnGitHub": "在 GitHub 上查看",
+    "joinDiscord": "加入 Discord",
+    "debugPanel": "调试面板",
+    "debugPanelAria": "调试面板",
+    "save": "保存",
+    "saveAria": "保存项目",
+    "export": "导出",
+    "exportVideo": "导出视频",
+    "downloadProjectZip": "下载项目 (.zip)"
+  },
+  "unsavedChanges": {
+    "title": "未保存的更改",
+    "descriptionWithName": "<strong>{{name}}</strong> 中有未保存的更改。是否在离开前保存？",
+    "description": "有未保存的更改。是否在离开前保存？",
+    "discard": "放弃",
+    "saveAndExit": "保存并退出",
+    "saving": "保存中..."
+  },
+  "settings": {
+    "title": "编辑器设置",
+    "sections": {
+      "general": "常规",
+      "timeline": "时间线",
+      "ai": "AI",
+      "storage": "存储"
+    },
+    "general": {
+      "autoSave": "自动保存",
+      "interval": "间隔",
+      "intervalMinutes": "{{count}} 分钟",
+      "undoHistoryDepth": "撤销历史深度",
+      "uiSounds": "界面音效",
+      "uiSoundVolume": "音效音量",
+      "uiSoundVoice": "音效主题",
+      "uiSoundPreview": "试听"
+    },
+    "ai": {
+      "captionSampleInterval": "字幕采样间隔",
+      "captionSampleIntervalDescription": "\"使用 AI 分析\"采样一帧用于字幕的频率。",
+      "seconds": "秒",
+      "frames": "帧",
+      "unitSec": "秒",
+      "unitFrames": "帧",
+      "enterIntervalAboveZero": "请输入大于零的间隔。",
+      "captionEstimate": "在 {{fps}} fps 下每 1 分钟片段约 {{sceneCount}} 个{{scenes}}",
+      "scene_one": "场景",
+      "scene_other": "场景",
+      "captionIntervalHint": "{{estimate}}。间隔越小场景越密集，但生成耗时越长。",
+      "defaultCaptionStyle": "默认字幕样式",
+      "defaultCaptionStyleDescription": "应用于由转录或 AI 字幕生成的字幕的样式。"
+    },
+    "timeline": {
+      "snapByDefault": "默认吸附",
+      "snapByDefaultDescription": "设置打开项目时的初始吸附状态。",
+      "showWaveforms": "显示波形",
+      "showFilmstrips": "显示视频缩略图条",
+      "enableFilmstripExtraction": "提取缩略图条",
+      "enableFilmstripExtractionDescription": "在导入和时间线显示时生成视频缩略图条。"
+    },
+    "storage": {
+      "generateMissingProxies": "生成缺失的代理",
+      "generateMissingProxiesDescription": "为本项目中尚无代理的视频排队生成代理",
+      "queued": "已排队",
+      "generateWithCount": "生成 ({{count}})",
+      "upToDate": "已是最新",
+      "clearProjectCache": "清除项目缓存",
+      "clearProjectCacheDescription": "波形、视频缩略图条、GIF 帧、已解码音频",
+      "clear": "清除",
+      "cleared": "已清除",
+      "regenerateThumbnails": "重新生成缩略图",
+      "regenerateThumbnailsDescription": "为本项目重新创建媒体库缩略图",
+      "regenerate": "重新生成",
+      "deleteProxies": "删除代理",
+      "deleteProxiesDescription": "移除为本项目生成的代理视频",
+      "deleted": "已删除",
+      "localAi": "本地 AI",
+      "localAiDescription": "卸载常驻运行时或清除已缓存的模型下载。",
+      "clearCacheConfirmTitle": "清除项目缓存？",
+      "clearCacheConfirmDescription": "这将删除当前项目（{{count}} 个媒体项）的缓存波形、视频缩略图条、GIF 帧和已解码音频。需要时会自动重新生成。你的项目数据、媒体文件、缩略图和代理不会受到影响。",
+      "clearCache": "清除缓存"
+    },
+    "toasts": {
+      "projectCacheCleared": "已清除项目缓存",
+      "projectCachePartiallyCleared": "已部分清除项目缓存",
+      "projectCacheNotCleared": "未清除项目缓存",
+      "thumbnailsRegenerated": "已重新生成缩略图",
+      "thumbnailsPartiallyRegenerated": "已部分重新生成缩略图",
+      "thumbnailsNotRegenerated": "未重新生成缩略图",
+      "proxiesDeleted": "已删除代理",
+      "proxiesPartiallyDeleted": "已部分删除代理",
+      "proxiesNotDeleted": "未删除代理",
+      "failedToClearCache": "清除项目缓存失败",
+      "failedToRegenerateThumbnails": "重新生成缩略图失败",
+      "failedToDeleteProxies": "删除代理失败",
+      "itemsUpdated_one": "已更新 {{count}} 项。",
+      "itemsUpdated_other": "已更新 {{count}} 项。",
+      "itemsUpdatedFailed_one": "已更新 {{count}} 项。失败：{{failed}}",
+      "itemsUpdatedFailed_other": "已更新 {{count}} 项。失败：{{failed}}"
+    },
+    "feedback": {
+      "couldntClearCache": "无法清除项目缓存。",
+      "couldntRegenerateThumbnails": "无法重新生成缩略图。",
+      "couldntDeleteProxies": "无法删除代理。",
+      "completedForItems_one": "已为 {{count}} 项完成{{action}}。",
+      "completedForItems_other": "已为 {{count}} 项完成{{action}}。",
+      "moreItems": "{{items}}，另有 {{count}} 项",
+      "actionClearCache": "清除缓存",
+      "actionRegenerateThumbnails": "重新生成缩略图",
+      "actionDeleteProxies": "删除代理",
+      "noMediaNeededUpdating": "没有需要更新的项目媒体。",
+      "couldntProcessItems_one": "{{action}}：无法处理 {{count}} 项{{detail}}",
+      "couldntProcessItems_other": "{{action}}：无法处理 {{count}} 项{{detail}}",
+      "partialOutcome": "{{action}}：已完成 {{succeeded}}/{{total}}。需要处理：{{failed}}。"
+    },
+    "agentAccess": {
+      "title": "代理访问",
+      "description": "允许在这台 Mac 上运行的 AI 代理读取已打开的项目、修改它并开始导出。数据不会离开你的 Mac；默认开启，只有你的用户账户可以访问。",
+      "enable": "允许 AI 代理",
+      "socketPath": "套接字",
+      "socketDescription": "开关打开时应用在此监听；只有你的用户账户可以读取。",
+      "copy": "复制",
+      "copied": "已复制",
+      "conflict": "另一个 DroneClean Studio 窗口已在提供代理访问。",
+      "error": "代理访问无法启动。",
+      "stateFailed": "无法读取代理访问状态。",
+      "snippetsTitle": "连接客户端",
+      "snippets": {
+        "claudeCodeTitle": "Claude Code",
+        "codexTitle": "Codex",
+        "genericTitle": "通用 (stdio)",
+        "claudeCode": "在终端中运行一次。",
+        "codex": "将此添加到 ~/.codex/config.toml。",
+        "generic": "stdio 客户端的 mcpServers 条目，例如 Claude Desktop 的 claude_desktop_config.json。"
+      },
+      "lastCalls": "最近的调用",
+      "noCalls": "还没有调用。",
+      "logFailed": "无法读取日志。",
+      "duration": "{{ms}} ms",
+      "undoSteps": "撤销 × {{count}}"
+    },
+    "privacy": {
+      "title": "隐私",
+      "intro": "除非你在这里开启，DroneClean Studio 不会发送任何关于你或你作品的信息。",
+      "crashReports": "发送崩溃报告",
+      "crashReportsDescription": "编辑器出错时，将错误及其在代码中的位置连同版本和操作系统发送到 Sentry（欧盟），以便修复。",
+      "usageStats": "发送匿名使用统计",
+      "usageStatsDescription": "以本次安装的随机 ID，向 PostHog（欧盟）计数几个时刻（打开应用、创建项目、完成导出、连接 AI 代理、去除阴影）。关闭后会忘记该 ID。",
+      "updateCheck": "检查新版本",
+      "updateCheckDescription": "应用启动时（每天最多一次）向 GitHub 询问最新版本号，有更新的版本时通知你。GitHub 会看到你的 IP 地址；不会发送任何其他与你或你的作品有关的信息。关闭后不会发出任何请求。",
+      "updateNoticeTitle": "DroneClean Studio {{version}} 已发布",
+      "updateNoticeDownload": "下载",
+      "updateNoticeLater": "稍后",
+      "never": "绝不发送：你的素材、画面、文件和文件夹名称、项目名称或账户。不会保存你的 IP 地址。"
+    }
+  },
+  "telemetry": {
+    "notice": {
+      "title": "帮助改进 DroneClean Studio",
+      "both": "发送崩溃报告和匿名使用统计吗？崩溃报告说明出了什么问题；统计只计算使用了哪些功能。未经你允许，不会发送任何内容。",
+      "crashOnly": "出现问题时发送崩溃报告吗？报告说明哪里失败、发生在编辑器代码的什么位置。未经你允许，不会发送任何内容。",
+      "usageOnly": "发送匿名使用统计吗？统计只计算使用了哪些功能。未经你允许，不会发送任何内容。",
+      "later": "绝不发送你的素材、文件名、文件夹或项目。你可以随时在 设置 › 隐私 中更改。",
+      "allow": "允许",
+      "decline": "不允许"
+    }
+  },
+  "docs": {
+    "title": "文档",
+    "openStudio": "打开 DroneClean Studio",
+    "home": "首页",
+    "searchPlaceholder": "搜索文档",
+    "searchLabel": "搜索文档",
+    "overview": "文档概览",
+    "noMatches": "没有与“{{query}}”匹配的页面。",
+    "documentation": "DroneClean Studio 文档",
+    "userGuide": "DroneClean Studio 用户指南",
+    "homeIntro": "从设置、工作区、媒体导入、时间线剪辑和导出开始。需要了解某个具体控件、快捷键或故障排除方法时，请查阅参考页面。",
+    "startEditing": "开始剪辑",
+    "fixProblem": "解决问题",
+    "groups": {
+      "start": "入门",
+      "coreEditing": "基础剪辑",
+      "creativeTools": "创意工具",
+      "output": "输出",
+      "reference": "参考"
+    },
+    "groupBlurbs": {
+      "start": "设置浏览器、工作区、项目和编辑器布局。",
+      "coreEditing": "导入媒体、在时间线上剪切、预览并调整片段属性。",
+      "creativeTools": "文字、形状与蒙版、音频、效果、调色、转场、关键帧、动画、场景和本地 AI。",
+      "output": "从浏览器导出文件并管理排队的渲染任务。"
+    },
+    "related": "相关页面",
+    "notFoundTitle": "未找到文档页面",
+    "notFoundText": "此网址与任何已发布的 DroneClean Studio 指南都不匹配。",
+    "backToDocs": "返回文档"
+  }
+}

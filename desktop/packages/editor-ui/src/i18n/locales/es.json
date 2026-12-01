@@ -1,0 +1,282 @@
+{
+  "appShell": {
+    "newVersionAvailable": "Hay una nueva versión disponible. Guarda tu trabajo y vuelve a cargar.",
+    "saveAndReload": "Guardar y recargar",
+    "reloadWithoutSaving": "Recargar sin guardar",
+    "dockPanel": "Acoplar panel"
+  },
+  "common": {
+    "save": "Guardar",
+    "cancel": "Cancelar",
+    "delete": "Eliminar",
+    "discard": "Descartar",
+    "close": "Cerrar",
+    "reset": "Restablecer",
+    "done": "Listo",
+    "loading": "Cargando...",
+    "saving": "Guardando...",
+    "deleting": "Eliminando...",
+    "clearing": "Limpiando...",
+    "queueing": "Encolando...",
+    "partial": "Parcial",
+    "untitledProject": "Proyecto sin título"
+  },
+  "presets": {
+    "profile": {
+      "label": "Perfil de color",
+      "unset": "Sin definir",
+      "suggested": "Sugerido: {{profile}}?",
+      "apply": "Aplicar",
+      "uncheckedDrone": "D-Log M se ajustó con imágenes del Avata 2; su color no se ha comprobado en este dron.",
+      "askTitle": "¿Estos clips de DJI se grabaron en D-Log M?",
+      "askBody": "El archivo no lo indica. Sí les aplica el perfil de color D-Log M; puedes cambiarlo en cualquier clip.",
+      "askYes": "Sí, D-Log M",
+      "askNo": "No, normal"
+    },
+    "looks": {
+      "title": "Looks",
+      "unset": "Ninguno",
+      "intensity": "Intensidad",
+      "manage": "Gestionar looks…",
+      "add": "Añadir .cube",
+      "rename": "Renombrar",
+      "remove": "Quitar",
+      "rowOrder": "Probar el otro orden de filas",
+      "blueFirst": "azul primero",
+      "missing": "Look no disponible en la biblioteca",
+      "empty": "Aún no hay looks. Suelta un archivo .cube aquí o usa Añadir .cube.",
+      "removeConfirm": "¿Quitar «{{name}}» de la biblioteca?",
+      "removeUsed": "Clips que usan este look: {{count}}. ¿Quitarlo igualmente?",
+      "error": {
+        "range": "Este look espera entradas de {{min}} a {{max}}, no de 0 a 1.",
+        "tooLarge": "Este look tiene {{size}} puntos por lado; como máximo puede tener {{max}}.",
+        "noGrid": "Este archivo solo contiene una curva 1D, no un look 3D.",
+        "invalid": "Este archivo no es un look .cube válido: {{detail}}",
+        "read": "No se pudo leer el archivo .cube.",
+        "store": "No se pudo guardar la biblioteca de looks en la carpeta del espacio de trabajo.",
+        "unavailable": "Este navegador no puede abrir un selector de archivos; suelta el archivo .cube en la biblioteca."
+      }
+    },
+    "mixed": "Mixto"
+  },
+  "language": {
+    "label": "Idioma",
+    "description": "Elige el idioma utilizado en toda la aplicación.",
+    "ariaLabel": "Idioma de la interfaz"
+  },
+  "toolbar": {
+    "ariaLabel": "Barra de herramientas del editor",
+    "workspaces": {
+      "motion": "Motion",
+      "label": "Espacios de trabajo",
+      "edit": "Edición",
+      "color": "Color",
+      "animate": "Animación"
+    },
+    "backToProjects": "Volver a proyectos",
+    "backToProjectsAria": "Volver a proyectos",
+    "specs": "{{width}}x{{height}} | {{fps}} fps",
+    "specsDetailed": "{{width}}x{{height}} | {{fps}} fps | {{duration}} | {{clips}} clips | {{media}} medios | {{missing}} faltantes",
+    "whatsNew": "Novedades",
+    "whatsNewAria": "Novedades",
+    "settings": "Configuración",
+    "keyboardShortcuts": "Atajos de teclado",
+    "keyboardShortcutsAria": "Atajos de teclado",
+    "viewOnGitHub": "Ver en GitHub",
+    "joinDiscord": "Unirse a Discord",
+    "debugPanel": "Panel de depuración",
+    "debugPanelAria": "Panel de depuración",
+    "save": "Guardar",
+    "saveAria": "Guardar proyecto",
+    "export": "Exportar",
+    "exportVideo": "Exportar vídeo",
+    "downloadProjectZip": "Descargar proyecto (.zip)"
+  },
+  "unsavedChanges": {
+    "title": "Cambios sin guardar",
+    "descriptionWithName": "Tienes cambios sin guardar en <strong>{{name}}</strong>. ¿Quieres guardar antes de salir?",
+    "description": "Tienes cambios sin guardar. ¿Quieres guardar antes de salir?",
+    "discard": "Descartar",
+    "saveAndExit": "Guardar y salir",
+    "saving": "Guardando..."
+  },
+  "settings": {
+    "title": "Configuración del editor",
+    "sections": {
+      "general": "General",
+      "timeline": "Línea de tiempo",
+      "ai": "IA",
+      "storage": "Almacenamiento"
+    },
+    "general": {
+      "autoSave": "Guardado automático",
+      "interval": "Intervalo",
+      "intervalMinutes": "{{count}} min",
+      "undoHistoryDepth": "Profundidad del historial de deshacer",
+      "uiSounds": "Sonidos de interfaz",
+      "uiSoundVolume": "Volumen del sonido",
+      "uiSoundVoice": "Tema de sonido",
+      "uiSoundPreview": "Vista previa"
+    },
+    "ai": {
+      "captionSampleInterval": "Intervalo de muestreo de subtítulos",
+      "captionSampleIntervalDescription": "Con qué frecuencia Analizar con IA toma un fotograma para subtitular.",
+      "seconds": "Segundos",
+      "frames": "Fotogramas",
+      "unitSec": "s",
+      "unitFrames": "fotogramas",
+      "enterIntervalAboveZero": "Introduce un intervalo mayor que cero.",
+      "captionEstimate": "~{{sceneCount}} {{scenes}} por clip de 1 min a {{fps}} fps",
+      "scene_one": "escena",
+      "scene_other": "escenas",
+      "captionIntervalHint": "{{estimate}}. Los intervalos más pequeños producen escenas más densas pero tardan más en generarse.",
+      "defaultCaptionStyle": "Estilo de subtítulos predeterminado",
+      "defaultCaptionStyleDescription": "Estilo aplicado a los subtítulos generados a partir de transcripciones o subtitulado con IA."
+    },
+    "timeline": {
+      "snapByDefault": "Ajuste por defecto",
+      "snapByDefaultDescription": "Define el estado inicial del ajuste al abrir un proyecto.",
+      "showWaveforms": "Mostrar formas de onda",
+      "showFilmstrips": "Mostrar miniaturas de vídeo",
+      "enableFilmstripExtraction": "Extraer tiras de fotogramas",
+      "enableFilmstripExtractionDescription": "Genera tiras de miniaturas de vídeo durante la importación y la visualización en la línea de tiempo."
+    },
+    "storage": {
+      "generateMissingProxies": "Generar proxies faltantes",
+      "generateMissingProxiesDescription": "Pone en cola la generación de proxies para los vídeos de este proyecto que aún no tienen uno",
+      "queued": "En cola",
+      "generateWithCount": "Generar ({{count}})",
+      "upToDate": "Actualizado",
+      "clearProjectCache": "Borrar caché del proyecto",
+      "clearProjectCacheDescription": "Formas de onda, miniaturas de vídeo, fotogramas GIF, audio decodificado",
+      "clear": "Borrar",
+      "cleared": "Borrado",
+      "regenerateThumbnails": "Regenerar miniaturas",
+      "regenerateThumbnailsDescription": "Vuelve a crear las miniaturas de la biblioteca de medios de este proyecto",
+      "regenerate": "Regenerar",
+      "deleteProxies": "Eliminar proxies",
+      "deleteProxiesDescription": "Elimina los vídeos proxy generados para este proyecto",
+      "deleted": "Eliminado",
+      "localAi": "IA local",
+      "localAiDescription": "Descarga los runtimes residentes o borra las descargas de modelos en caché.",
+      "clearCacheConfirmTitle": "¿Borrar la caché del proyecto?",
+      "clearCacheConfirmDescription": "Esto eliminará las formas de onda, miniaturas de vídeo, fotogramas GIF y audio decodificado en caché del proyecto actual ({{count}} elementos multimedia). Se regenerarán automáticamente cuando sea necesario. Tus datos del proyecto, archivos multimedia, miniaturas y proxies no se verán afectados.",
+      "clearCache": "Borrar caché"
+    },
+    "toasts": {
+      "projectCacheCleared": "Caché del proyecto borrada",
+      "projectCachePartiallyCleared": "Caché del proyecto parcialmente borrada",
+      "projectCacheNotCleared": "Caché del proyecto no borrada",
+      "thumbnailsRegenerated": "Miniaturas regeneradas",
+      "thumbnailsPartiallyRegenerated": "Miniaturas parcialmente regeneradas",
+      "thumbnailsNotRegenerated": "Miniaturas no regeneradas",
+      "proxiesDeleted": "Proxies eliminados",
+      "proxiesPartiallyDeleted": "Proxies parcialmente eliminados",
+      "proxiesNotDeleted": "Proxies no eliminados",
+      "failedToClearCache": "No se pudo borrar la caché del proyecto",
+      "failedToRegenerateThumbnails": "No se pudieron regenerar las miniaturas",
+      "failedToDeleteProxies": "No se pudieron eliminar los proxies",
+      "itemsUpdated_one": "{{count}} elemento actualizado.",
+      "itemsUpdated_other": "{{count}} elementos actualizados.",
+      "itemsUpdatedFailed_one": "{{count}} elemento actualizado. Fallaron: {{failed}}",
+      "itemsUpdatedFailed_other": "{{count}} elementos actualizados. Fallaron: {{failed}}"
+    },
+    "feedback": {
+      "couldntClearCache": "No se pudo borrar la caché del proyecto.",
+      "couldntRegenerateThumbnails": "No se pudieron regenerar las miniaturas.",
+      "couldntDeleteProxies": "No se pudieron eliminar los proxies.",
+      "completedForItems_one": "{{action}} completado para {{count}} elemento.",
+      "completedForItems_other": "{{action}} completado para {{count}} elementos.",
+      "moreItems": "{{items}}, +{{count}} más",
+      "actionClearCache": "Borrar caché",
+      "actionRegenerateThumbnails": "Regenerar miniaturas",
+      "actionDeleteProxies": "Eliminar proxies",
+      "noMediaNeededUpdating": "Ningún medio del proyecto necesitaba actualizarse.",
+      "couldntProcessItems_one": "{{action}}: no se pudo procesar {{count}} elemento{{detail}}",
+      "couldntProcessItems_other": "{{action}}: no se pudieron procesar {{count}} elementos{{detail}}",
+      "partialOutcome": "{{action}}: {{succeeded}}/{{total}} completados. Requiere atención: {{failed}}."
+    },
+    "agentAccess": {
+      "title": "Acceso de agentes",
+      "description": "Permite que un agente de IA que se ejecuta en este Mac lea el proyecto abierto, lo modifique e inicie exportaciones. Nada sale de tu Mac; activado por defecto, y solo tu usuario puede acceder.",
+      "enable": "Permitir agentes de IA",
+      "socketPath": "Socket",
+      "socketDescription": "La aplicación escucha aquí mientras el interruptor está activado; solo tu usuario puede leerlo.",
+      "copy": "Copiar",
+      "copied": "Copiado",
+      "conflict": "Otra ventana de DroneClean Studio ya está sirviendo el acceso de agentes.",
+      "error": "El acceso de agentes no pudo iniciarse.",
+      "stateFailed": "No se pudo leer el estado del acceso de agentes.",
+      "snippetsTitle": "Conectar un cliente",
+      "snippets": {
+        "claudeCodeTitle": "Claude Code",
+        "codexTitle": "Codex",
+        "genericTitle": "Genérico (stdio)",
+        "claudeCode": "Ejecuta esto una vez en una terminal.",
+        "codex": "Añade esto a ~/.codex/config.toml.",
+        "generic": "La entrada mcpServers de un cliente stdio, como claude_desktop_config.json de Claude Desktop."
+      },
+      "lastCalls": "Últimas llamadas",
+      "noCalls": "Aún no hay llamadas.",
+      "logFailed": "No se pudo leer el registro.",
+      "duration": "{{ms}} ms",
+      "undoSteps": "Deshacer × {{count}}"
+    },
+    "privacy": {
+      "title": "Privacidad",
+      "intro": "DroneClean Studio no envía nada sobre ti ni sobre tu trabajo a menos que lo actives aquí.",
+      "crashReports": "Enviar informes de errores",
+      "crashReportsDescription": "Cuando el editor encuentra un error, envía el error y dónde ocurrió en el código, con la versión y el sistema operativo, a Sentry (UE), para poder corregirlo.",
+      "usageStats": "Enviar estadísticas de uso anónimas",
+      "usageStatsDescription": "Cuenta algunos momentos (abrir la app, crear un proyecto, terminar una exportación, conectar un agente de IA, quitar una sombra) con un id aleatorio de esta instalación, a PostHog (UE). Al desactivarlo se olvida el id.",
+      "updateCheck": "Buscar versiones nuevas",
+      "updateCheckDescription": "Al iniciar la app (como máximo una vez al día), pide a GitHub el número de la última versión y te avisa si hay una más reciente. GitHub ve tu dirección IP; no se envía nada más sobre ti ni sobre tu trabajo. Si lo desactivas, no se hace ninguna petición.",
+      "updateNoticeTitle": "DroneClean Studio {{version}} está disponible",
+      "updateNoticeDownload": "Descargar",
+      "updateNoticeLater": "Más tarde",
+      "never": "Nunca se envía: tus vídeos, fotogramas, nombres de archivos y carpetas, nombres de proyectos ni tu cuenta. Tu dirección IP no se guarda."
+    }
+  },
+  "telemetry": {
+    "notice": {
+      "title": "Ayuda a mejorar DroneClean Studio",
+      "both": "¿Enviar informes de errores y estadísticas de uso anónimas? Los informes dicen qué falló; las estadísticas cuentan qué funciones se usan. No se envía nada sin tu permiso.",
+      "crashOnly": "¿Enviar informes de errores cuando algo falle? Dicen qué falló y en qué parte del código del editor. No se envía nada sin tu permiso.",
+      "usageOnly": "¿Enviar estadísticas de uso anónimas? Cuentan qué funciones se usan. No se envía nada sin tu permiso.",
+      "later": "Nunca tus vídeos, nombres de archivo, carpetas ni proyectos. Puedes cambiarlo cuando quieras en Ajustes › Privacidad.",
+      "allow": "Permitir",
+      "decline": "No permitir"
+    }
+  },
+  "docs": {
+    "title": "Documentación",
+    "openStudio": "Abrir DroneClean Studio",
+    "home": "Inicio",
+    "searchPlaceholder": "Buscar en la documentación",
+    "searchLabel": "Buscar en la documentación",
+    "overview": "Resumen de la documentación",
+    "noMatches": "Ninguna página coincide con “{{query}}”.",
+    "documentation": "Documentación de DroneClean Studio",
+    "userGuide": "Guía del usuario de DroneClean Studio",
+    "homeIntro": "Empieza por la configuración, los espacios de trabajo, la importación de medios, la edición en la línea de tiempo y la exportación. Usa las páginas de referencia cuando necesites un control concreto, un atajo o una solución a un problema.",
+    "startEditing": "Empezar a editar",
+    "fixProblem": "Resolver un problema",
+    "groups": {
+      "start": "Primeros pasos",
+      "coreEditing": "Edición básica",
+      "creativeTools": "Herramientas creativas",
+      "output": "Salida",
+      "reference": "Referencia"
+    },
+    "groupBlurbs": {
+      "start": "Configura el navegador, el espacio de trabajo, los proyectos y el diseño del editor.",
+      "coreEditing": "Importa medios, corta en la línea de tiempo, previsualiza y ajusta las propiedades de los clips.",
+      "creativeTools": "Texto, formas y máscaras, audio, efectos, color, transiciones, fotogramas clave, animación, escenas e IA local.",
+      "output": "Exporta archivos desde el navegador y gestiona los renders en cola."
+    },
+    "related": "Relacionado",
+    "notFoundTitle": "Página de documentación no encontrada",
+    "notFoundText": "Esta dirección no corresponde a ninguna guía publicada de DroneClean Studio.",
+    "backToDocs": "Volver a la documentación"
+  }
+}

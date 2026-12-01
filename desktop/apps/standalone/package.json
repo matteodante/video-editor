@@ -1,0 +1,19 @@
+{
+  "name": "@editor/standalone",
+  "version": "2.0.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Standalone open-source MIT video editor desktop shell",
+  "type": "module",
+  "scripts": {
+    "build:addon": "node -e \"const {execFileSync}=require('node:child_process'),fs=require('node:fs'),path=require('node:path');const root=path.resolve('../../..');execFileSync('cargo',['build','--release','-p','editor-addon'],{cwd:root,stdio:'inherit'});fs.mkdirSync('dist',{recursive:true});const lib=process.platform==='darwin'?'libeditor_addon.dylib':process.platform==='win32'?'editor_addon.dll':'libeditor_addon.so';fs.copyFileSync(path.join(root,'target/release',lib),'dist/editor_bridge.node')\"",
+    "build:ui": "../../node_modules/.bin/vp build --config vite.config.ts",
+    "build:electron": "node scripts/build-electron.mjs",
+    "build": "npm run build:addon && npm run build:ui && npm run build:electron"
+  },
+  "dependencies": {
+    "@editor/electron-main": "0.0.0",
+    "@editor/host-bridge": "0.0.0",
+    "@editor/ui": "0.0.0"
+  }
+}

@@ -1,0 +1,18 @@
+[package]
+name = "editor-addon"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license = "MIT"
+description = "Standalone MIT N-API addon exporting editor-bridge without DroneClean extensions"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+editor-bridge = { path = "../editor-bridge" }
+editor-ffmpeg-sys.workspace = true
+
+[build-dependencies]
+napi-build = "2"

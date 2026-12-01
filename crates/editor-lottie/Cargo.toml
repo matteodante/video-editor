@@ -1,0 +1,16 @@
+[package]
+name = "editor-lottie"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license = "MIT"
+description = "The v2 engine's Lottie player: dotlottie-rs (ThorVG's CPU rasterizer, MIT) at the commit 0.1.11's dotlottie-web bundles"
+
+[dependencies]
+# dotlottie-web 0.76.0, 0.1.11's player, bundles this commit (its changelog: "Upgrade dotlottie-rs WASM bindings to
+# be1d5cf"; dotlottie-rs 0.1.58, ThorVG 1.0.6), built here with the WASM build's features (`make/wasm.mk`, less the
+# browser binding): the same rasterizer as the oracle (v2/gates/c1-layer/README.md, "Lottie")
+dotlottie-rs = { git = "https://github.com/LottieFiles/dotlottie-rs", rev = "be1d5cf5ac40722fe481305005c61df43592f614", default-features = false, features = ["tvg", "tvg-cpu", "tvg-png", "tvg-jpg", "tvg-webp", "tvg-ttf", "tvg-otf", "tvg-lottie-expressions", "dotlottie", "theming", "state-machines"] }
+# dotlottie-rs needs serde_json's `std` (its `to_writer`) without asking for it
+serde_json = { version = "1", features = ["std"] }

@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  desktop-and-boundaries:
+    name: TypeScript, UI Boundaries & Rustfmt
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@1.100.0
+        with:
+          components: rustfmt
+
+      - name: Check Rust formatting
+        run: cargo fmt --all --check
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm ci
+
+      - name: Run TypeScript checks, UI boundary checks & node tests
+        working-directory: desktop
+        run: npm run check
+
+      - name: Run UI unit tests
+        working-directory: desktop
+        run: |
+          ./node_modules/.bin/vp test run --config apps/standalone/vite.config.ts \
+            packages/electron-main \
+            packages/editor-ui/src/features/preview \
+            packages/editor-ui/src/features/timeline \
+            packages/editor-ui/src/features/media-library \
+            packages/editor-ui/src/shared/state/playback \
+            packages/editor-ui/src/viewport \
+            packages/editor-ui/src/features/editor/components/audio-meter-panel.test.ts
+
+# Note: Full native compilation (`cargo xtask verify` including `editor-ffmpeg-sys`,
+# `cargo test --workspace`, and `desktop/packages/mcp-server` end-to-end tests)
+# requires the vendored LGPL FFmpeg shared build (`scripts/build-ffmpeg-shared.sh` on
+# macOS or `scripts/build-ffmpeg-shared-win.sh` + `scripts/fetch-dxc.sh` on Windows).

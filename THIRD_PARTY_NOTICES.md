@@ -1,0 +1,28 @@
+# Third-Party Notices (`v2/video-editor`)
+
+`v2/video-editor` is licensed under the MIT License (`LICENSE` in this directory). It isolates the generic editor engine, desktop shell, standalone app, MCP server, and migrated UI away from GPL-3.0 code (`v2/droneclean/` and `gyroflow/`). File provenance is recorded in `ORIGINS.md`.
+
+## Upstream & Derived MIT Software
+
+| Component | Where | License | Notice |
+|---|---|---|---|
+| FreeCut (`walterlow/freecut`) | `desktop/packages/editor-ui/src/` | MIT | `desktop/packages/editor-ui/src/studio/licenses/FREECUT-LICENSE.txt` (`Copyright (c) 2025 FreeCut`) |
+| Electron | Desktop runtime (`45.3.4`) | MIT | `LICENSE.electron.txt` / `LICENSES.chromium.html` in Electron dist |
+| wgpu / naga / glow | Rust GPU stack | MIT OR Apache-2.0 | Standard Cargo dependency notices |
+| cpal / ringbuf / rustfft | Rust audio & FFT | Apache-2.0 / MIT | Standard Cargo dependency notices |
+| dotlottie-rs / vello / parley | Vector & text rendering | MIT OR Apache-2.0 | Build-time `cbindgen` (`MPL-2.0`, not linked) |
+| onnxruntime-web / onnxruntime-node / `@huggingface/transformers` | Local ONNX AI runtimes | MIT / Apache-2.0 | Packaged headers; native `sharp` (`@img/sharp-libvips-*`, LGPL-3.0) excluded from app bundles |
+
+## Weak Copyleft / Shared Native Dependencies
+
+| Component | Version / Scope | License | Notes |
+|---|---|---|---|
+| FFmpeg (`libavformat`, `libavcodec`, `libavutil`, `libswresample`) | `9.0.2`, built by `scripts/build-ffmpeg-shared.sh` | LGPL-2.1-or-later (no `--enable-gpl`, no `--enable-nonfree`) | Dynamically linked shared libraries; redistribute with `COPYING.LGPLv2.1` and `NOTICE.txt` so users can relink/replace them |
+| `option-ext` (via `dirs-sys`) | `0.2.0` (Cargo transitive) | MPL-2.0 | File-level weak copyleft unmodified crates.io dependency |
+| `mediabunny` + `@mediabunny/*` encoders | `1.66.1` (JS/UI) | MPL-2.0 | File-level weak copyleft dependency used for browser AI worker demux/helpers |
+| Bundled web fonts (`@fontsource/*`) | WOFF2 UI & title families | SIL OFL-1.1 / Apache-2.0 / Ubuntu Font Licence 1.0 | Per-family attribution in `desktop/packages/editor-ui/src/studio/licenses/font-licenses.ts` |
+| Anime4K CNN x2 M weights | `src/_legacy/infrastructure/upscale/models/` | MIT (`bloc97/Anime4K`, `sb2702/websr`) | `NOTICE.md` alongside `.onnx` files |
+
+## Models Downloaded on User Demand (Not Bundled)
+
+The editor makes no network request the user did not initiate. Optional AI models (Whisper / Parakeet ASR, RIFE interpolation, CLIP / MiniLM semantic search) are downloaded on demand from Hugging Face only when triggered by the user and stored locally under `<userData>/models/` or browser Cache Storage.

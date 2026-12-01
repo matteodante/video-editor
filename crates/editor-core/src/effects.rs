@@ -1,0 +1,1274 @@
+//! Effects (Gate C, adjustment layers; `v2/gates/c1-layer/README.md`, "Effects"): 0.1.11's GPU effects as its pipeline
+//! runs them on a layer (`studio/src/infrastructure/gpu-effects/`): each effect's uniforms (`packUniforms`), the passes
+//! (`planEffectPasses`: a run of 2 to 12 colour effects in one batch pass, everything else alone) and the batch's
+//! uniform layout, operation for operation, held to 0.1.11's answers by `tests/effects_oracle.rs`.
+
+use std::collections::BTreeMap;
+
+/// A parameter of an effect (`GpuEffect.params`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Param {
+    Number(f64),
+    Bool(bool),
+    Text(String),
+}
+
+/// An enabled effect of a layer or an adjustment layer (`ItemEffect` with `effect.type: 'gpu-effect'`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Effect {
+    /// `ItemEffect.id`, matched by `effect:<gpuEffectType>:<effectId>:<paramKey>` keyframes.
+    pub id: String,
+    /// `gpuEffectType`, one of [`EFFECTS`].
+    pub kind: String,
+    pub params: BTreeMap<String, Param>,
+}
+
+/// Whether a numeric parameter of `gpu_effect_type` is animatable (`NON_ANIMATABLE_GPU_NUMBER_PARAMS` in
+/// `features/keyframes/utils/effect-animatable-properties.ts`).
+pub fn is_animatable_number_param(gpu_effect_type: &str, param_key: &str) -> bool {
+    !matches!(
+        (gpu_effect_type, param_key),
+        ("gpu-gaussian-blur", "samples")
+            | ("gpu-motion-blur", "samples")
+            | ("gpu-radial-blur", "samples")
+            | ("gpu-zoom-blur", "samples")
+            | ("gpu-grain", "speed")
+            | ("gpu-glow", "rings" | "samplesPerRing")
+            | ("gpu-scanlines", "speed")
+            | ("gpu-color-glitch", "speed")
+            | ("gpu-block-glitch", "speed")
+            | ("gpu-pixel-sort", "length")
+    )
+}
+
+/// `resolveAnimatedGpuEffects`: evaluates any `effect:<gpuEffectType>:<effectId>:<paramKey>` numeric keyframes at
+/// `relative_frame` (frames since the item started) over `effects`.
+pub fn resolve_animated_effects(
+    effects: &[Effect],
+    keyframes: Option<&crate::keyframes::ItemKeyframes>,
+    relative_frame: f64,
+) -> Vec<Effect> {
+    let Some(k) = keyframes.filter(|k| !k.effect_params.is_empty()) else {
+        return effects.to_vec();
+    };
+    effects
+        .iter()
+        .map(|effect| {
+            let mut next = effect.clone();
+            for (param_key, param) in &mut next.params {
+                let Param::Number(base) = param else {
+                    continue;
+                };
+                if !is_animatable_number_param(&effect.kind, param_key) {
+                    continue;
+                }
+                let lane = k.effect_param_lane(&effect.kind, &effect.id, param_key);
+                if !lane.is_empty() {
+                    *base = crate::keyframes::interpolate(lane, relative_frame, *base);
+                }
+            }
+            next
+        })
+        .collect()
+}
+
+/// A slot of an effect's uniforms, in `packUniforms`'s order.
+#[derive(Clone, Copy)]
+enum Slot {
+    /// `(p.<name> as number) ?? <default>`.
+    Num(&'static str, f64),
+    /// `((p.<name> as number) ?? <default>) / <div_by>`.
+    Div(&'static str, f64, f64),
+    /// A fixed constant float value.
+    Const(f64),
+    Width,
+    Height,
+    /// `width / height.max(1.0)`.
+    Aspect,
+    /// The timeline's time in seconds (`timelineTimeSeconds`).
+    Time,
+    /// `timelineTimeSeconds * ((p.speed as number) ?? 1.0)` (`gpu-vhs`).
+    VhsTime,
+    Zero,
+    /// `p.<name> ? 1 : 0`.
+    Truthy(&'static str),
+    /// `p.<name> !== false ? 1 : 0`.
+    NotFalse(&'static str),
+    /// `p.<name> === true ? 1 : 0`.
+    IsTrue(&'static str),
+    /// `p.<name> == <eq> ? 1 : 0`.
+    IsEq(&'static str, &'static str),
+    /// `lookup[(p.<name> as string)] ?? <default>`.
+    Mapped(&'static str, &'static [(&'static str, f64)], f64),
+    /// The chroma key's colour, channel `i`: blue `(0, 0, 1)` when `keyColor` is `blue`, green `(0, 1, 0)` otherwise.
+    Key(usize),
+    /// Hex colour `#rrggbbaa` channel `channel` (0..=3) with fallback.
+    HexRgba(&'static str, [f32; 4], usize),
+    /// Fluted glass per-side margin with fallback to `margin`.
+    Margin(&'static str),
+    /// Halftone legacy `spacing` -> `size`.
+    HalftoneSize,
+    /// Halftone legacy `dotSize` / `spacing` -> `radius`.
+    HalftoneRadius,
+    /// Halftone `inverted ?? invert`.
+    HalftoneInverted,
+    /// Halftone `type ?? dotStyle`.
+    HalftoneType,
+    /// ASCII atlas glyph count.
+    AsciiGlyphCount,
+    /// Pixel sort streak direction X/Y from `direction`.
+    PixelSortDir(usize),
+    /// Pixel sort order (`"dark"` -> 0, else 1).
+    PixelSortOrder,
+    /// Inline LUT cube edge size parsed from `lutSize`.
+    LutSize,
+    /// Motion blur `shutterAngle` default: `180` on empty probe params, `360` on legacy non-empty params.
+    MotionShutterAngle,
+}
+
+use Slot::{
+    AsciiGlyphCount, Aspect, Const, Div, HalftoneInverted, HalftoneRadius, HalftoneSize,
+    HalftoneType, Height, HexRgba, IsEq, IsTrue, Key, LutSize, Mapped, Margin, MotionShutterAngle,
+    NotFalse, Num, PixelSortDir, PixelSortOrder, Time, Truthy, VhsTime, Width, Zero,
+};
+
+#[derive(Clone, Copy)]
+enum DataKind {
+    Curves,
+    GradientMap,
+    Lut3d,
+    AsciiAtlas,
+}
+
+const SKY_DEFAULT_COLOR: [f32; 4] = [
+    0x4a as f32 / 255.0,
+    0x7f as f32 / 255.0,
+    0xb5 as f32 / 255.0,
+    1.0,
+];
+const HORIZON_DEFAULT_COLOR: [f32; 4] = [
+    0xc9 as f32 / 255.0,
+    0xd6 as f32 / 255.0,
+    0xe2 as f32 / 255.0,
+    1.0,
+];
+const TRIGGER_WAVE_GLOW: [f32; 4] = [0.18, 0.42, 0.55, 1.0];
+const BLACK_OPAQUE: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
+const WHITE_OPAQUE: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
+const TRANSPARENT_BLACK: [f32; 4] = [0.0, 0.0, 0.0, 0.0];
+const HALFTONE_FRONT: [f32; 4] = [43.0 / 255.0, 43.0 / 255.0, 43.0 / 255.0, 1.0];
+const HALFTONE_BACK: [f32; 4] = [242.0 / 255.0, 241.0 / 255.0, 232.0 / 255.0, 1.0];
+const ASCII_BG: [f32; 4] = [10.0 / 255.0, 10.0 / 255.0, 15.0 / 255.0, 1.0];
+const INK_DEFAULT: [f32; 4] = [0.08, 0.08, 0.08, 1.0];
+const PAPER_DEFAULT: [f32; 4] = [0.96, 0.95, 0.91, 1.0];
+
+const FLUTED_GRID_SHAPE: &[(&str, f64)] = &[
+    ("lines", 1.0),
+    ("linesIrregular", 2.0),
+    ("wave", 3.0),
+    ("zigzag", 4.0),
+    ("pattern", 5.0),
+];
+const FLUTED_DISTORT_SHAPE: &[(&str, f64)] = &[
+    ("prism", 1.0),
+    ("lens", 2.0),
+    ("contour", 3.0),
+    ("cascade", 4.0),
+    ("flat", 5.0),
+];
+const HALFTONE_GRID: &[(&str, f64)] = &[("square", 0.0), ("hex", 1.0)];
+const DITHER_PATTERN: &[(&str, f64)] = &[
+    ("bayer2", 0.0),
+    ("bayer4", 1.0),
+    ("bayer8", 2.0),
+    ("halftone", 3.0),
+    ("lines", 4.0),
+    ("crosses", 5.0),
+    ("dots", 6.0),
+    ("grid", 7.0),
+    ("scales", 8.0),
+];
+const DITHER_MODE: &[(&str, f64)] = &[("image", 0.0), ("linear", 1.0), ("radial", 2.0)];
+const DITHER_STYLE: &[(&str, f64)] = &[("threshold", 0.0), ("scaled", 1.0)];
+const DITHER_SHAPE: &[(&str, f64)] = &[("circle", 0.0), ("square", 1.0), ("diamond", 2.0)];
+const DITHER_PALETTE: &[(&str, f64)] =
+    &[("bw", 0.0), ("gameboy", 1.0), ("cga", 2.0), ("sepia", 3.0)];
+const ASCII_CHARSET: &[(&str, f64)] = &[
+    ("standard", 0.0),
+    ("simple", 1.0),
+    ("blocks", 2.0),
+    ("dots", 3.0),
+    ("minimal", 4.0),
+];
+const POWER_WINDOW_SHAPE: &[(&str, f64)] = &[("ellipse", 0.0), ("rectangle", 1.0)];
+
+/// An effect v2 draws: its id, its colour-batch kind (`INLINE_COLOR_EFFECT_KINDS`, 0 when it never batches),
+/// its uniforms (`None`: no uniform buffer), optional LUT/data texture builder, and whether it runs as compute.
+struct Def {
+    id: &'static str,
+    batch_kind: u32,
+    slots: Option<&'static [Slot]>,
+    data: Option<DataKind>,
+    compute: bool,
+}
+
+const fn simple(id: &'static str, batch_kind: u32, slots: Option<&'static [Slot]>) -> Def {
+    Def {
+        id,
+        batch_kind,
+        slots,
+        data: None,
+        compute: false,
+    }
+}
+
+const DEFS: &[Def] = &[
+    simple(
+        "gpu-brightness",
+        1,
+        Some(&[Num("amount", 0.0), Zero, Zero, Zero]),
+    ),
+    simple(
+        "gpu-contrast",
+        2,
+        Some(&[Num("amount", 1.0), Zero, Zero, Zero]),
+    ),
+    simple(
+        "gpu-exposure",
+        3,
+        Some(&[
+            Num("exposure", 0.0),
+            Num("offset", 0.0),
+            Num("gamma", 1.0),
+            Zero,
+        ]),
+    ),
+    simple(
+        "gpu-hue-shift",
+        4,
+        Some(&[Num("shift", 0.0), Num("span", 1.0), Num("flow", 0.0), Time]),
+    ),
+    simple("gpu-invert", 5, None),
+    simple(
+        "gpu-levels",
+        6,
+        Some(&[
+            Num("inputBlack", 0.0),
+            Num("inputWhite", 1.0),
+            Num("gamma", 1.0),
+            Num("outputBlack", 0.0),
+            Num("outputWhite", 1.0),
+            Zero,
+            Zero,
+            Zero,
+        ]),
+    ),
+    simple(
+        "gpu-saturation",
+        7,
+        Some(&[Num("amount", 1.0), Zero, Zero, Zero]),
+    ),
+    simple(
+        "gpu-temperature",
+        8,
+        Some(&[Num("temperature", 0.0), Num("tint", 0.0), Zero, Zero]),
+    ),
+    simple(
+        "gpu-grayscale",
+        9,
+        Some(&[Num("amount", 1.0), Zero, Zero, Zero]),
+    ),
+    simple(
+        "gpu-sepia",
+        10,
+        Some(&[Num("amount", 1.0), Zero, Zero, Zero]),
+    ),
+    simple(
+        "gpu-vibrance",
+        11,
+        Some(&[Num("amount", 0.0), Zero, Zero, Zero]),
+    ),
+    simple(
+        "gpu-posterize",
+        12,
+        Some(&[Num("levels", 6.0), Zero, Zero, Zero]),
+    ),
+    simple(
+        "gpu-threshold",
+        13,
+        Some(&[Num("level", 0.5), Zero, Zero, Zero]),
+    ),
+    Def {
+        id: "gpu-curves",
+        batch_kind: 0,
+        slots: None,
+        data: Some(DataKind::Curves),
+        compute: false,
+    },
+    simple(
+        "gpu-color-wheels",
+        0,
+        Some(&[
+            Num("shadowsHue", 0.0),
+            Num("shadowsAmount", 0.0),
+            Num("midtonesHue", 0.0),
+            Num("midtonesAmount", 0.0),
+            Num("highlightsHue", 0.0),
+            Num("highlightsAmount", 0.0),
+            Num("temperature", 0.0),
+            Num("tint", 0.0),
+            Num("saturation", 0.0),
+            Num("exposure", 0.0),
+            Num("contrast", 1.0),
+            Num("pivot", 0.5),
+            Num("lift", 0.0),
+            Num("gamma", 1.0),
+            Num("gain", 1.0),
+            Num("offset", 0.0),
+            Num("blackPoint", 0.0),
+            Num("whitePoint", 1.0),
+            Num("offsetHue", 0.0),
+            Num("offsetAmount", 0.0),
+            Num("midDetail", 0.0),
+            Num("colorBoost", 0.0),
+            Num("shadows", 0.0),
+            Num("highlights", 0.0),
+            Num("hue", 50.0),
+            Num("lumMix", 100.0),
+            Zero,
+            Zero,
+        ]),
+    ),
+    simple(
+        "gpu-secondary-qualifier",
+        0,
+        Some(&[
+            Num("hueCenter", 0.0),
+            Num("hueWidth", 35.0),
+            Num("hueSoftness", 20.0),
+            Num("satLow", 0.0),
+            Num("satHigh", 1.0),
+            Num("satSoftness", 0.1),
+            Num("lumaLow", 0.0),
+            Num("lumaHigh", 1.0),
+            Num("lumaSoftness", 0.1),
+            Truthy("invertMask"),
+            Truthy("showMask"),
+            Num("exposure", 0.0),
+            Num("saturation", 0.0),
+            Num("temperature", 0.0),
+            Num("tint", 0.0),
+            Num("strength", 1.0),
+        ]),
+    ),
+    simple(
+        "gpu-power-window",
+        0,
+        Some(&[
+            Mapped("shape", POWER_WINDOW_SHAPE, 0.0),
+            Num("centerX", 0.5),
+            Num("centerY", 0.5),
+            Num("sizeX", 0.5),
+            Num("sizeY", 0.5),
+            Num("rotation", 0.0),
+            Num("feather", 0.3),
+            IsTrue("invertMask"),
+            IsTrue("showMask"),
+            Num("exposure", 0.3),
+            Num("saturation", 0.0),
+            Num("temperature", 0.0),
+            Num("tint", 0.0),
+            Num("strength", 1.0),
+            Width,
+            Height,
+        ]),
+    ),
+    Def {
+        id: "gpu-gradient-map",
+        batch_kind: 0,
+        slots: Some(&[Num("mix", 1.0), Zero, Zero, Zero]),
+        data: Some(DataKind::GradientMap),
+        compute: false,
+    },
+    Def {
+        id: "gpu-lut",
+        batch_kind: 0,
+        slots: Some(&[Num("intensity", 1.0), LutSize, Zero, Zero]),
+        data: Some(DataKind::Lut3d),
+        compute: false,
+    },
+    simple(
+        "gpu-sky",
+        0,
+        Some(&[
+            HexRgba("skyColor", SKY_DEFAULT_COLOR, 0),
+            HexRgba("skyColor", SKY_DEFAULT_COLOR, 1),
+            HexRgba("skyColor", SKY_DEFAULT_COLOR, 2),
+            Num("horizon", 0.5),
+            HexRgba("horizonColor", HORIZON_DEFAULT_COLOR, 0),
+            HexRgba("horizonColor", HORIZON_DEFAULT_COLOR, 1),
+            HexRgba("horizonColor", HORIZON_DEFAULT_COLOR, 2),
+            Num("angle", 0.0),
+            Num("softness", 0.3),
+            Num("strength", 0.8),
+            Num("density", 0.6),
+            Num("lumaThreshold", 0.55),
+            Num("satLimit", 0.3),
+            Num("protection", 0.85),
+            IsTrue("showMask"),
+            Aspect,
+        ]),
+    ),
+    simple(
+        "gpu-gaussian-blur",
+        0,
+        Some(&[Num("radius", 10.0), Width, Height, Num("samples", 5.0)]),
+    ),
+    simple(
+        "gpu-box-blur",
+        0,
+        Some(&[Num("radius", 5.0), Width, Height, Zero]),
+    ),
+    simple(
+        "gpu-motion-blur",
+        0,
+        Some(&[
+            Num("amount", 0.05),
+            Num("angle", 0.0),
+            MotionShutterAngle,
+            Num("samples", 16.0),
+            Const(0.2),
+            Zero,
+            Zero,
+            Zero,
+        ]),
+    ),
+    simple(
+        "gpu-radial-blur",
+        0,
+        Some(&[
+            Num("amount", 0.5),
+            Num("centerX", 0.5),
+            Num("centerY", 0.5),
+            Num("samples", 32.0),
+        ]),
+    ),
+    simple(
+        "gpu-zoom-blur",
+        0,
+        Some(&[
+            Num("amount", 0.3),
+            Num("centerX", 0.5),
+            Num("centerY", 0.5),
+            Num("samples", 16.0),
+        ]),
+    ),
+    simple(
+        "gpu-glow",
+        0,
+        Some(&[
+            Num("amount", 1.0),
+            Num("threshold", 0.6),
+            Num("radius", 20.0),
+            Num("softness", 0.5),
+            Width,
+            Height,
+            Num("rings", 4.0),
+            Num("samplesPerRing", 16.0),
+        ]),
+    ),
+    simple(
+        "gpu-vignette",
+        0,
+        Some(&[
+            Num("amount", 0.5),
+            Num("size", 0.5),
+            Num("softness", 0.5),
+            Num("roundness", 1.0),
+        ]),
+    ),
+    simple(
+        "gpu-sharpen",
+        0,
+        Some(&[Num("amount", 1.0), Num("radius", 1.0), Width, Height]),
+    ),
+    simple(
+        "gpu-edge-detect",
+        0,
+        Some(&[Num("strength", 1.0), Width, Height, Truthy("invert")]),
+    ),
+    simple(
+        "gpu-grain",
+        0,
+        Some(&[
+            Num("amount", 0.1),
+            Num("size", 1.0),
+            Num("speed", 1.0),
+            Time,
+        ]),
+    ),
+    simple(
+        "gpu-scanlines",
+        0,
+        Some(&[
+            Num("density", 5.0),
+            Num("opacity", 0.3),
+            Num("speed", 0.0),
+            Time,
+        ]),
+    ),
+    simple(
+        "gpu-pixelate",
+        0,
+        Some(&[Num("size", 8.0), Width, Height, Zero]),
+    ),
+    simple(
+        "gpu-rgb-split",
+        0,
+        Some(&[Num("amount", 0.01), Num("angle", 0.0), Zero, Zero]),
+    ),
+    simple(
+        "gpu-twirl",
+        0,
+        Some(&[
+            Num("amount", 1.0),
+            Num("radius", 0.5),
+            Num("centerX", 0.5),
+            Num("centerY", 0.5),
+        ]),
+    ),
+    simple(
+        "gpu-wave",
+        0,
+        Some(&[
+            Num("amplitudeX", 0.02),
+            Num("amplitudeY", 0.02),
+            Num("frequencyX", 5.0),
+            Num("frequencyY", 5.0),
+        ]),
+    ),
+    simple(
+        "gpu-bulge",
+        0,
+        Some(&[
+            Num("amount", 0.5),
+            Num("radius", 0.5),
+            Num("centerX", 0.5),
+            Num("centerY", 0.5),
+        ]),
+    ),
+    simple(
+        "gpu-kaleidoscope",
+        0,
+        Some(&[Num("segments", 6.0), Num("rotation", 0.0), Zero, Zero]),
+    ),
+    simple(
+        "gpu-mirror",
+        0,
+        Some(&[NotFalse("horizontal"), IsTrue("vertical"), Zero, Zero]),
+    ),
+    simple(
+        "gpu-chroma-key",
+        0,
+        Some(&[
+            Key(0),
+            Key(1),
+            Key(2),
+            Num("tolerance", 0.2),
+            Num("softness", 0.1),
+            Num("spillSuppression", 0.5),
+            Zero,
+            Zero,
+        ]),
+    ),
+    // Wave 7B Distort (6)
+    simple(
+        "gpu-trigger-wave",
+        0,
+        Some(&[
+            Num("strength", 0.035),
+            Num("radius", 0.85),
+            Num("frequency", 18.0),
+            Num("decay", 0.08),
+            Num("centerX", 0.5),
+            Num("centerY", 0.5),
+            Num("phase", 0.0),
+            Num("speed", 1.0),
+            Num("chroma", 0.006),
+            Num("scanlineMix", 0.18),
+            Time,
+            Aspect,
+            HexRgba("glowColor", TRIGGER_WAVE_GLOW, 0),
+            HexRgba("glowColor", TRIGGER_WAVE_GLOW, 1),
+            HexRgba("glowColor", TRIGGER_WAVE_GLOW, 2),
+            HexRgba("glowColor", TRIGGER_WAVE_GLOW, 3),
+        ]),
+    ),
+    simple(
+        "gpu-fluted-glass",
+        0,
+        Some(&[
+            HexRgba("colorBack", TRANSPARENT_BLACK, 0),
+            HexRgba("colorBack", TRANSPARENT_BLACK, 1),
+            HexRgba("colorBack", TRANSPARENT_BLACK, 2),
+            HexRgba("colorBack", TRANSPARENT_BLACK, 3),
+            HexRgba("colorShadow", BLACK_OPAQUE, 0),
+            HexRgba("colorShadow", BLACK_OPAQUE, 1),
+            HexRgba("colorShadow", BLACK_OPAQUE, 2),
+            HexRgba("colorShadow", BLACK_OPAQUE, 3),
+            HexRgba("colorHighlight", WHITE_OPAQUE, 0),
+            HexRgba("colorHighlight", WHITE_OPAQUE, 1),
+            HexRgba("colorHighlight", WHITE_OPAQUE, 2),
+            HexRgba("colorHighlight", WHITE_OPAQUE, 3),
+            Num("size", 0.5),
+            Num("shadows", 0.25),
+            Num("angle", 0.0),
+            Num("stretch", 0.0),
+            Mapped("shape", FLUTED_GRID_SHAPE, 1.0),
+            Num("distortion", 0.5),
+            Num("highlights", 0.1),
+            Mapped("distortionShape", FLUTED_DISTORT_SHAPE, 1.0),
+            Num("shift", 0.0),
+            Num("blur", 0.0),
+            Num("edges", 0.25),
+            Num("grainMixer", 0.0),
+            Num("grainOverlay", 0.0),
+            Width,
+            Height,
+            Aspect,
+            Margin("marginLeft"),
+            Margin("marginTop"),
+            Margin("marginRight"),
+            Margin("marginBottom"),
+        ]),
+    ),
+    simple(
+        "gpu-ripple-glass",
+        0,
+        Some(&[
+            HexRgba("colorShadow", BLACK_OPAQUE, 0),
+            HexRgba("colorShadow", BLACK_OPAQUE, 1),
+            HexRgba("colorShadow", BLACK_OPAQUE, 2),
+            HexRgba("colorShadow", BLACK_OPAQUE, 3),
+            HexRgba("colorHighlight", WHITE_OPAQUE, 0),
+            HexRgba("colorHighlight", WHITE_OPAQUE, 1),
+            HexRgba("colorHighlight", WHITE_OPAQUE, 2),
+            HexRgba("colorHighlight", WHITE_OPAQUE, 3),
+            Num("amount", 0.5),
+            Num("rings", 14.0),
+            Num("shadows", 0.25),
+            Num("highlights", 0.1),
+            Num("originX", 0.5),
+            Num("originY", 0.5),
+            Num("phase", 0.0),
+            Num("falloff", 0.35),
+            Num("aberration", 0.0),
+            Width,
+            Height,
+            Aspect,
+        ]),
+    ),
+    simple(
+        "gpu-glass-mosaic",
+        0,
+        Some(&[
+            HexRgba("colorShadow", BLACK_OPAQUE, 0),
+            HexRgba("colorShadow", BLACK_OPAQUE, 1),
+            HexRgba("colorShadow", BLACK_OPAQUE, 2),
+            HexRgba("colorShadow", BLACK_OPAQUE, 3),
+            HexRgba("colorHighlight", WHITE_OPAQUE, 0),
+            HexRgba("colorHighlight", WHITE_OPAQUE, 1),
+            HexRgba("colorHighlight", WHITE_OPAQUE, 2),
+            HexRgba("colorHighlight", WHITE_OPAQUE, 3),
+            Num("amount", 0.55),
+            Num("cells", 18.0),
+            Num("shadows", 0.3),
+            Num("highlights", 0.12),
+            Num("aberration", 0.0),
+            Width,
+            Height,
+            Aspect,
+        ]),
+    ),
+    simple(
+        "gpu-blocks",
+        0,
+        Some(&[
+            Num("size", 24.0),
+            Num("depth", 0.5),
+            Num("studSize", 0.55),
+            Num("gap", 0.06),
+            Width,
+            Height,
+            Zero,
+            Zero,
+        ]),
+    ),
+    simple(
+        "gpu-droste",
+        0,
+        Some(&[
+            Num("strength", 1.0),
+            Num("scale", 2.0),
+            Num("centerX", 0.5),
+            Num("centerY", 0.5),
+            Num("spin", 0.0),
+            Width,
+            Height,
+            Zero,
+        ]),
+    ),
+    // Wave 7B Stylize (10)
+    simple(
+        "gpu-color-glitch",
+        0,
+        Some(&[Num("intensity", 0.5), Num("speed", 1.0), Time, Zero]),
+    ),
+    simple(
+        "gpu-block-glitch",
+        0,
+        Some(&[
+            Num("coverage", 0.3),
+            Num("intensity", 0.6),
+            Num("blockSize", 40.0),
+            Num("speed", 1.0),
+            Time,
+            Width,
+            Height,
+            Zero,
+        ]),
+    ),
+    simple(
+        "gpu-crt",
+        0,
+        Some(&[
+            Num("curvature", 0.3),
+            Num("scanlines", 0.3),
+            Num("vignette", 0.3),
+            Num("chroma", 0.4),
+            Width,
+            Height,
+            Zero,
+            Zero,
+        ]),
+    ),
+    simple(
+        "gpu-halftone",
+        0,
+        Some(&[
+            HexRgba("colorFront", HALFTONE_FRONT, 0),
+            HexRgba("colorFront", HALFTONE_FRONT, 1),
+            HexRgba("colorFront", HALFTONE_FRONT, 2),
+            HexRgba("colorFront", HALFTONE_FRONT, 3),
+            HexRgba("colorBack", HALFTONE_BACK, 0),
+            HexRgba("colorBack", HALFTONE_BACK, 1),
+            HexRgba("colorBack", HALFTONE_BACK, 2),
+            HexRgba("colorBack", HALFTONE_BACK, 3),
+            HalftoneSize,
+            HalftoneRadius,
+            Num("contrast", 0.4),
+            Aspect,
+            IsTrue("originalColors"),
+            HalftoneInverted,
+            Num("grainMixer", 0.2),
+            Num("grainOverlay", 0.2),
+            Num("grainSize", 0.5),
+            Mapped("grid", HALFTONE_GRID, 1.0),
+            HalftoneType,
+            Zero,
+        ]),
+    ),
+    simple(
+        "gpu-dither",
+        0,
+        Some(&[
+            Num("cellSize", 8.0),
+            Num("angle", 45.0),
+            Num("scale", 100.0),
+            Width,
+            Height,
+            Num("offsetX", 0.0),
+            Num("offsetY", 0.0),
+            Mapped("pattern", DITHER_PATTERN, 1.0),
+            Mapped("mode", DITHER_MODE, 0.0),
+            Mapped("style", DITHER_STYLE, 0.0),
+            Mapped("shape", DITHER_SHAPE, 1.0),
+            Mapped("palette", DITHER_PALETTE, 1.0),
+        ]),
+    ),
+    Def {
+        id: "gpu-ascii",
+        batch_kind: 0,
+        slots: Some(&[
+            Num("fontSize", 8.0),
+            Num("letterSpacing", 0.0),
+            Num("lineHeight", 1.0),
+            Mapped("charSet", ASCII_CHARSET, 0.0),
+            NotFalse("matchSourceColor"),
+            IsTrue("invert"),
+            Div("asciiOpacity", 100.0, 100.0),
+            Div("originalOpacity", 0.0, 100.0),
+            Div("contrast", 100.0, 100.0),
+            Div("brightness", 0.0, 255.0),
+            Div("colorSaturation", 100.0, 100.0),
+            Width,
+            Height,
+            IsTrue("transparentBg"),
+            IsTrue("edgeDetect"),
+            AsciiGlyphCount,
+            HexRgba("textColor", WHITE_OPAQUE, 0),
+            HexRgba("textColor", WHITE_OPAQUE, 1),
+            HexRgba("textColor", WHITE_OPAQUE, 2),
+            HexRgba("textColor", WHITE_OPAQUE, 3),
+            HexRgba("bgColor", ASCII_BG, 0),
+            HexRgba("bgColor", ASCII_BG, 1),
+            HexRgba("bgColor", ASCII_BG, 2),
+            HexRgba("bgColor", ASCII_BG, 3),
+        ]),
+        data: Some(DataKind::AsciiAtlas),
+        compute: false,
+    },
+    simple(
+        "gpu-vhs",
+        0,
+        Some(&[
+            Num("bleed", 0.4),
+            Num("waviness", 0.3),
+            Num("noise", 0.25),
+            Num("scanline", 0.35),
+            VhsTime,
+            Width,
+            Height,
+            Zero,
+        ]),
+    ),
+    simple(
+        "gpu-ink",
+        0,
+        Some(&[
+            Num("strength", 1.0),
+            Num("spacing", 6.0),
+            Num("thickness", 1.2),
+            Num("edgeStrength", 1.5),
+            Num("tone", 1.0),
+            Width,
+            Height,
+            Zero,
+            HexRgba("inkColor", INK_DEFAULT, 0),
+            HexRgba("inkColor", INK_DEFAULT, 1),
+            HexRgba("inkColor", INK_DEFAULT, 2),
+            HexRgba("paperColor", PAPER_DEFAULT, 0),
+            HexRgba("paperColor", PAPER_DEFAULT, 1),
+            HexRgba("paperColor", PAPER_DEFAULT, 2),
+            Zero,
+            Zero,
+        ]),
+    ),
+    simple(
+        "gpu-pixel-sort",
+        0,
+        Some(&[
+            PixelSortDir(0),
+            PixelSortDir(1),
+            Num("low", 0.25),
+            Num("high", 1.0),
+            Num("length", 60.0),
+            PixelSortOrder,
+            Width,
+            Height,
+        ]),
+    ),
+    Def {
+        id: "gpu-pixel-sort-hq",
+        batch_kind: 0,
+        slots: Some(&[
+            Num("low", 0.25),
+            Num("high", 0.9),
+            IsEq("orientation", "vertical"),
+            IsEq("order", "descending"),
+            Width,
+            Height,
+            Zero,
+            Zero,
+        ]),
+        data: None,
+        compute: true,
+    },
+];
+
+/// The effects v2 draws, in 0.1.11's ids.
+pub const EFFECTS: &[&str] = &[
+    "gpu-brightness",
+    "gpu-contrast",
+    "gpu-exposure",
+    "gpu-hue-shift",
+    "gpu-invert",
+    "gpu-levels",
+    "gpu-saturation",
+    "gpu-temperature",
+    "gpu-grayscale",
+    "gpu-sepia",
+    "gpu-vibrance",
+    "gpu-posterize",
+    "gpu-threshold",
+    "gpu-curves",
+    "gpu-color-wheels",
+    "gpu-secondary-qualifier",
+    "gpu-power-window",
+    "gpu-gradient-map",
+    "gpu-lut",
+    "gpu-sky",
+    "gpu-gaussian-blur",
+    "gpu-box-blur",
+    "gpu-motion-blur",
+    "gpu-radial-blur",
+    "gpu-zoom-blur",
+    "gpu-glow",
+    "gpu-vignette",
+    "gpu-sharpen",
+    "gpu-edge-detect",
+    "gpu-grain",
+    "gpu-scanlines",
+    "gpu-pixelate",
+    "gpu-rgb-split",
+    "gpu-twirl",
+    "gpu-wave",
+    "gpu-bulge",
+    "gpu-kaleidoscope",
+    "gpu-mirror",
+    "gpu-chroma-key",
+    "gpu-trigger-wave",
+    "gpu-fluted-glass",
+    "gpu-ripple-glass",
+    "gpu-glass-mosaic",
+    "gpu-blocks",
+    "gpu-droste",
+    "gpu-color-glitch",
+    "gpu-block-glitch",
+    "gpu-crt",
+    "gpu-halftone",
+    "gpu-dither",
+    "gpu-ascii",
+    "gpu-vhs",
+    "gpu-ink",
+    "gpu-pixel-sort",
+    "gpu-pixel-sort-hq",
+];
+
+fn def(kind: &str) -> Option<&'static Def> {
+    DEFS.iter().find(|d| d.id == kind)
+}
+
+/// JavaScript's truthiness of a parameter (absent: false).
+fn truthy(p: Option<&Param>) -> bool {
+    match p {
+        None => false,
+        Some(Param::Bool(b)) => *b,
+        Some(Param::Number(n)) => *n != 0.0 && !n.is_nan(),
+        Some(Param::Text(t)) => !t.is_empty(),
+    }
+}
+
+/// `packUniforms` of effect `kind` at a layer of `width` × `height` and the timeline's `time` in seconds: `None` for an
+/// effect v2 does not draw, `Some(None)` for one without a uniform buffer. Each word is computed in f64 and stored as
+/// an f32, as `Float32Array` stores it. A number parameter that is not a number reads as its default here; the reader
+/// refuses such a project first.
+pub fn uniforms(effect: &Effect, width: f64, height: f64, time: f64) -> Option<Option<Vec<f32>>> {
+    let d = def(&effect.kind)?;
+    let Some(slots) = d.slots else {
+        return Some(None);
+    };
+    let p = |name: &str| effect.params.get(name);
+    let blue = matches!(p("keyColor"), Some(Param::Text(t)) if t == "blue");
+    Some(Some(
+        slots
+            .iter()
+            .map(|slot| {
+                (match *slot {
+                    Num(name, default) => match p(name) {
+                        Some(Param::Number(v)) => *v,
+                        _ => default,
+                    },
+                    Div(name, default, div_by) => {
+                        let raw = match p(name) {
+                            Some(Param::Number(v)) => *v,
+                            _ => default,
+                        };
+                        raw / div_by
+                    }
+                    Const(v) => v,
+                    Width => width,
+                    Height => height,
+                    Aspect => width / height.max(1.0),
+                    Time => time,
+                    VhsTime => {
+                        let speed = match p("speed") {
+                            Some(Param::Number(v)) => *v,
+                            _ => 1.0,
+                        };
+                        time * speed
+                    }
+                    Zero => 0.0,
+                    Truthy(name) => f64::from(u8::from(truthy(p(name)))),
+                    NotFalse(name) => f64::from(u8::from(p(name) != Some(&Param::Bool(false)))),
+                    IsTrue(name) => f64::from(u8::from(p(name) == Some(&Param::Bool(true)))),
+                    IsEq(name, expected) => {
+                        if matches!(p(name), Some(Param::Text(t)) if t == expected) {
+                            1.0
+                        } else {
+                            0.0
+                        }
+                    }
+                    Mapped(name, table, default) => match p(name) {
+                        Some(Param::Text(s)) => table
+                            .iter()
+                            .find(|(k, _)| *k == s)
+                            .map(|(_, v)| *v)
+                            .unwrap_or(default),
+                        _ => default,
+                    },
+                    Key(i) => {
+                        let key = if blue {
+                            [0.0, 0.0, 1.0]
+                        } else {
+                            [0.0, 1.0, 0.0]
+                        };
+                        key[i]
+                    }
+                    HexRgba(name, fallback, i) => {
+                        let rgba = match p(name) {
+                            Some(Param::Text(hex)) => {
+                                crate::cube::parse_hex_color_rgba(hex, fallback)
+                            }
+                            _ => fallback,
+                        };
+                        f64::from(rgba[i])
+                    }
+                    Margin(name) => match p(name).or_else(|| p("margin")) {
+                        Some(Param::Number(v)) => *v,
+                        _ => 0.0,
+                    },
+                    HalftoneSize => match p("size") {
+                        Some(Param::Number(v)) => *v,
+                        _ => match p("spacing") {
+                            Some(Param::Number(sp)) if sp.is_finite() && *sp > 0.0 => {
+                                let cells = (height / *sp).clamp(7.0, 300.0);
+                                let norm = ((300.0 - cells) / 293.0).clamp(0.0, 1.0);
+                                norm.powf(1.0 / 0.7)
+                            }
+                            _ => 0.5,
+                        },
+                    },
+                    HalftoneRadius => match p("radius") {
+                        Some(Param::Number(v)) => *v,
+                        _ => match (p("dotSize"), p("spacing")) {
+                            (Some(Param::Number(ds)), Some(Param::Number(sp))) if *sp > 0.0 => {
+                                ((*ds / *sp) * 2.0).clamp(0.0, 2.0)
+                            }
+                            _ => 1.25,
+                        },
+                    },
+                    HalftoneInverted => {
+                        let inv = p("inverted").or_else(|| p("invert"));
+                        f64::from(u8::from(inv == Some(&Param::Bool(true))))
+                    }
+                    HalftoneType => {
+                        let raw = match p("type").or_else(|| p("dotStyle")) {
+                            Some(Param::Text(s)) => s.as_str(),
+                            _ => "gooey",
+                        };
+                        match raw {
+                            "classic" => 0.0,
+                            "holes" => 2.0,
+                            "soft" => 3.0,
+                            _ => 1.0,
+                        }
+                    }
+                    AsciiGlyphCount => crate::cube::ascii_glyph_count(&effect.params) as f64,
+                    PixelSortDir(axis) => {
+                        let dir = match p("direction") {
+                            Some(Param::Text(s)) => s.as_str(),
+                            _ => "right",
+                        };
+                        let xy = match dir {
+                            "left" => [-1.0, 0.0],
+                            "down" => [0.0, 1.0],
+                            "up" => [0.0, -1.0],
+                            _ => [1.0, 0.0],
+                        };
+                        xy[axis]
+                    }
+                    PixelSortOrder => {
+                        if matches!(p("order"), Some(Param::Text(s)) if s == "dark") {
+                            0.0
+                        } else {
+                            1.0
+                        }
+                    }
+                    LutSize => f64::from(crate::cube::read_lut_size(&effect.params)),
+                    MotionShutterAngle => match p("shutterAngle") {
+                        Some(Param::Number(v)) => *v,
+                        _ if effect.params.is_empty() => 180.0,
+                        _ => 360.0,
+                    },
+                }) as f32
+            })
+            .collect(),
+    ))
+}
+
+/// Texture dimension/format for effects that sample a CPU-generated lookup texture (`@binding(3)`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DataTextureKind {
+    Tex2dRgba16F,
+    Tex3dRgba16F,
+}
+
+/// CPU-prepared `Rgba16Float` data texture bound at `@binding(3)` for lookup effects.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DataTexture {
+    pub kind: DataTextureKind,
+    pub key: String,
+    pub width: u32,
+    pub height: u32,
+    pub depth: u32,
+    pub rgba16f: Vec<u16>,
+}
+
+fn build_data_texture(kind: DataKind, effect: &Effect) -> DataTexture {
+    match kind {
+        DataKind::Curves => {
+            let (key, rgba16f) = crate::cube::build_curves_lut(&effect.params);
+            DataTexture {
+                kind: DataTextureKind::Tex2dRgba16F,
+                key,
+                width: crate::cube::CURVES_LUT_WIDTH,
+                height: 1,
+                depth: 1,
+                rgba16f,
+            }
+        }
+        DataKind::GradientMap => {
+            let (key, rgba16f) = crate::cube::build_gradient_map_lut(&effect.params);
+            DataTexture {
+                kind: DataTextureKind::Tex2dRgba16F,
+                key,
+                width: 256,
+                height: 1,
+                depth: 1,
+                rgba16f,
+            }
+        }
+        DataKind::Lut3d => {
+            let (key, size, rgba16f) = crate::cube::build_inline_lut_3d(&effect.params);
+            DataTexture {
+                kind: DataTextureKind::Tex3dRgba16F,
+                key,
+                width: size,
+                height: size,
+                depth: size,
+                rgba16f,
+            }
+        }
+        DataKind::AsciiAtlas => {
+            let (key, width, height, rgba16f) = crate::cube::build_ascii_atlas(&effect.params);
+            DataTexture {
+                kind: DataTextureKind::Tex2dRgba16F,
+                key,
+                width,
+                height,
+                depth: 1,
+                rgba16f,
+            }
+        }
+    }
+}
+
+/// One pass of a layer's effect chain.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Pass {
+    /// An effect alone, its module by id (`gpu-…`), its uniform bytes (empty: none bound).
+    Single { kind: String, uniforms: Vec<u8> },
+    /// 2 to 12 colour effects in the batch shader, its uniform bytes (`COLOR_BATCH_UNIFORM_SIZE`).
+    Batch { uniforms: Vec<u8> },
+    /// An effect sampling a CPU-built 2D or 3D `Rgba16Float` texture at `@binding(3)`.
+    Data {
+        kind: String,
+        uniforms: Vec<u8>,
+        data: DataTexture,
+    },
+    /// A compute-shader effect reading `@binding(0)` and writing `@binding(1)` (`rgba16float`).
+    Compute { kind: String, uniforms: Vec<u8> },
+}
+
+/// The most colour effects one batch pass takes (`MAX_INLINE_COLOR_EFFECTS`).
+pub const MAX_BATCH: usize = 12;
+/// The batch's uniform size: a header, then 48 bytes an operation (`COLOR_BATCH_UNIFORM_SIZE`).
+pub const BATCH_UNIFORM_SIZE: usize = 16 + MAX_BATCH * 48;
+
+fn words(values: &[f32]) -> Vec<u8> {
+    values.iter().flat_map(|v| v.to_le_bytes()).collect()
+}
+
+/// `planEffectPasses` and the uniforms of each pass (`runEffectChain`): effects in order, each run of 2 to 12 colour
+/// effects one batch (its header the count, each operation its kind then the first 8 words of its own uniforms), every
+/// other effect alone. `None` when an effect is one v2 does not draw.
+pub fn passes(effects: &[Effect], width: f64, height: f64, time: f64) -> Option<Vec<Pass>> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < effects.len() {
+        let d = def(&effects[i].kind)?;
+        if d.batch_kind == 0 {
+            let u = uniforms(&effects[i], width, height, time)?;
+            let uniform_bytes = u.as_deref().map(words).unwrap_or_default();
+            if d.compute {
+                out.push(Pass::Compute {
+                    kind: effects[i].kind.clone(),
+                    uniforms: uniform_bytes,
+                });
+            } else if let Some(data_kind) = d.data {
+                out.push(Pass::Data {
+                    kind: effects[i].kind.clone(),
+                    uniforms: uniform_bytes,
+                    data: build_data_texture(data_kind, &effects[i]),
+                });
+            } else {
+                out.push(Pass::Single {
+                    kind: effects[i].kind.clone(),
+                    uniforms: uniform_bytes,
+                });
+            }
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < effects.len()
+            && i - start < MAX_BATCH
+            && def(&effects[i].kind).is_some_and(|d| d.batch_kind != 0)
+        {
+            i += 1;
+        }
+        let run = &effects[start..i];
+        if run.len() == 1 {
+            let u = uniforms(&run[0], width, height, time)?;
+            out.push(Pass::Single {
+                kind: run[0].kind.clone(),
+                uniforms: u.as_deref().map(words).unwrap_or_default(),
+            });
+            continue;
+        }
+        let mut bytes = vec![0u8; BATCH_UNIFORM_SIZE];
+        bytes[0..4].copy_from_slice(&(run.len() as u32).to_le_bytes());
+        for (op, e) in run.iter().enumerate() {
+            let at = 16 + op * 48;
+            bytes[at..at + 4].copy_from_slice(&def(&e.kind)?.batch_kind.to_le_bytes());
+            if let Some(values) = uniforms(e, width, height, time)? {
+                let taken: Vec<f32> = values.into_iter().take(8).collect();
+                let w = words(&taken);
+                bytes[at + 16..at + 16 + w.len()].copy_from_slice(&w);
+            }
+        }
+        out.push(Pass::Batch { uniforms: bytes });
+    }
+    Some(out)
+}

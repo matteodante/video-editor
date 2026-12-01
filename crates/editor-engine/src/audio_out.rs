@@ -1,0 +1,1105 @@
+//! Real-time `cpal` + lock-free SPSC `ringbuf` audio output and master A/V clock (`AudioClock`, `AudioOutput`).
+//!
+//! When `EDITOR_AUDIO_HEADLESS=1` or no host audio output device exists, [`AudioOutput`] transparently runs a
+//! monotonic 48 kHz timer loop so [`AudioClock`], seek, monitor controls, and VU telemetry behave identically in
+//! headless tests and over SSH without stalling video playback.
+
+use crate::audio_mixer::{AUDIO_MIX_RATE, AudioMixer, BLOCK_FRAMES, MixMeter};
+use crate::schedule::Span;
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use editor_core::audio::AudioPlan;
+use ringbuf::{HeapRb, traits::*};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::{Arc, mpsc};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+const RING_CAPACITY_FRAMES: usize = 4096;
+const SAMPLE_BITS: u32 = 42;
+const SAMPLE_MASK: u64 = (1_u64 << SAMPLE_BITS) - 1;
+
+#[derive(Clone, Copy, Debug, Default)]
+struct RingFrame {
+    epoch: u64,
+    next_sample: u64,
+    l: f32,
+    r: f32,
+}
+
+/// Snapshot of real-time audio clock and stereo levels returned to Electron/UI and tests.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AudioTelemetry {
+    pub sample_position: u64,
+    pub time_seconds: f64,
+    pub frame: usize,
+    pub playing: bool,
+    pub peak_l: f32,
+    pub peak_r: f32,
+    pub rms_l: f32,
+    pub rms_r: f32,
+    pub underruns: u64,
+    pub headless: bool,
+}
+
+/// Shared lock-free master A/V clock and VU meter state.
+pub struct AudioClock {
+    /// Lower [`SAMPLE_BITS`] hold timeline `sample_position`; upper bits hold the `flush_seq` epoch that wrote it.
+    pos_and_epoch: AtomicU64,
+    playing: AtomicBool,
+    fps_bits: AtomicU64,
+    peak_l_bits: AtomicU32,
+    peak_r_bits: AtomicU32,
+    rms_l_bits: AtomicU32,
+    rms_r_bits: AtomicU32,
+    underruns: AtomicU64,
+    headless: AtomicBool,
+    monitor_gain_bits: AtomicU32,
+    monitor_muted: AtomicBool,
+    flush_seq: AtomicU64,
+}
+
+impl AudioClock {
+    pub fn new(fps: f64) -> Self {
+        Self {
+            pos_and_epoch: AtomicU64::new(0),
+            playing: AtomicBool::new(false),
+            fps_bits: AtomicU64::new(fps.max(1.0).to_bits()),
+            peak_l_bits: AtomicU32::new(0),
+            peak_r_bits: AtomicU32::new(0),
+            rms_l_bits: AtomicU32::new(0),
+            rms_r_bits: AtomicU32::new(0),
+            underruns: AtomicU64::new(0),
+            headless: AtomicBool::new(false),
+            monitor_gain_bits: AtomicU32::new(1.0_f32.to_bits()),
+            monitor_muted: AtomicBool::new(false),
+            flush_seq: AtomicU64::new(0),
+        }
+    }
+
+    fn pack(epoch: u64, sample: u64) -> u64 {
+        (epoch << SAMPLE_BITS) | (sample & SAMPLE_MASK)
+    }
+
+    fn set_sample_position_and_bump_epoch(&self, sample: u64) -> u64 {
+        let next_epoch = self.flush_seq.fetch_add(1, Ordering::AcqRel) + 1;
+        self.pos_and_epoch
+            .store(Self::pack(next_epoch, sample), Ordering::Release);
+        next_epoch
+    }
+
+    fn bump_epoch_keep_sample(&self) -> u64 {
+        let next_epoch = self.flush_seq.fetch_add(1, Ordering::AcqRel) + 1;
+        let _ = self
+            .pos_and_epoch
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |cur| {
+                Some(Self::pack(next_epoch, cur & SAMPLE_MASK))
+            });
+        next_epoch
+    }
+
+    fn advance_clock_if_epoch(&self, played_epoch: u64, next_sample: u64) {
+        let _ = self
+            .pos_and_epoch
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |cur| {
+                if (cur >> SAMPLE_BITS) == played_epoch {
+                    Some(Self::pack(played_epoch, next_sample))
+                } else {
+                    None
+                }
+            });
+    }
+
+    pub fn set_fps(&self, fps: f64) {
+        self.fps_bits
+            .store(fps.max(1.0).to_bits(), Ordering::Relaxed);
+    }
+
+    pub fn fps(&self) -> f64 {
+        f64::from_bits(self.fps_bits.load(Ordering::Relaxed)).max(1.0)
+    }
+
+    pub fn set_monitor(&self, volume: f32, muted: bool) {
+        let clamped = if volume.is_finite() {
+            volume.clamp(0.0, 2.0)
+        } else {
+            1.0
+        };
+        self.monitor_gain_bits
+            .store(clamped.to_bits(), Ordering::Relaxed);
+        self.monitor_muted.store(muted, Ordering::Relaxed);
+    }
+
+    pub fn monitor(&self) -> (f32, bool) {
+        (
+            f32::from_bits(self.monitor_gain_bits.load(Ordering::Relaxed)),
+            self.monitor_muted.load(Ordering::Relaxed),
+        )
+    }
+
+    pub fn telemetry(&self) -> AudioTelemetry {
+        let sample_position = self.pos_and_epoch.load(Ordering::Acquire) & SAMPLE_MASK;
+        let time_seconds = (sample_position as f64) / (AUDIO_MIX_RATE as f64);
+        let fps = self.fps();
+        AudioTelemetry {
+            sample_position,
+            time_seconds,
+            frame: (time_seconds * fps).round().max(0.0) as usize,
+            playing: self.playing.load(Ordering::Acquire),
+            peak_l: f32::from_bits(self.peak_l_bits.load(Ordering::Relaxed)),
+            peak_r: f32::from_bits(self.peak_r_bits.load(Ordering::Relaxed)),
+            rms_l: f32::from_bits(self.rms_l_bits.load(Ordering::Relaxed)),
+            rms_r: f32::from_bits(self.rms_r_bits.load(Ordering::Relaxed)),
+            underruns: self.underruns.load(Ordering::Relaxed),
+            headless: self.headless.load(Ordering::Relaxed),
+        }
+    }
+}
+
+enum AudioCmd {
+    Update(Arc<AudioPlan>, HashMap<String, PathBuf>),
+    PlaySpan {
+        from_frame: usize,
+        end_frame: Option<usize>,
+        rate: (u32, u32),
+        repeat_frame: Option<usize>,
+    },
+    Seek(u64),
+    Pause,
+    Shutdown,
+}
+
+fn frame_to_sample(frame: usize, fps: f64) -> u64 {
+    ((frame as f64) * (AUDIO_MIX_RATE as f64) / fps.max(1.0))
+        .round()
+        .max(0.0) as u64
+}
+
+/// Real-time audio mixer thread + optional `cpal` stream.
+pub struct AudioOutput {
+    tx: mpsc::Sender<AudioCmd>,
+    clock: Arc<AudioClock>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl AudioOutput {
+    pub fn spawn(plan: Arc<AudioPlan>, files: HashMap<String, PathBuf>) -> Self {
+        Self::spawn_with_mode(plan, files, false)
+    }
+
+    pub fn spawn_headless(plan: Arc<AudioPlan>, files: HashMap<String, PathBuf>) -> Self {
+        Self::spawn_with_mode(plan, files, true)
+    }
+
+    fn spawn_with_mode(
+        plan: Arc<AudioPlan>,
+        files: HashMap<String, PathBuf>,
+        force_headless: bool,
+    ) -> Self {
+        let clock = Arc::new(AudioClock::new(plan.fps));
+        let (tx, rx) = mpsc::channel();
+        let thread_clock = Arc::clone(&clock);
+        let thread = thread::Builder::new()
+            .name("engine audio".into())
+            .spawn(move || audio_thread(plan, files, rx, thread_clock, force_headless))
+            .expect("spawn audio thread");
+        Self {
+            tx,
+            clock,
+            thread: Some(thread),
+        }
+    }
+
+    pub fn clock(&self) -> &Arc<AudioClock> {
+        &self.clock
+    }
+
+    pub fn telemetry(&self) -> AudioTelemetry {
+        self.clock.telemetry()
+    }
+
+    pub fn set_monitor(&self, volume: f32, muted: bool) {
+        self.clock.set_monitor(volume, muted);
+    }
+
+    pub fn update(&self, plan: Arc<AudioPlan>, files: HashMap<String, PathBuf>) {
+        self.clock.set_fps(plan.fps);
+        let _ = self.tx.send(AudioCmd::Update(plan, files));
+    }
+
+    pub fn play_from_frame(&self, frame: usize) {
+        self.play_span(&Span::from(frame));
+    }
+
+    pub fn play_span(&self, span: &Span) {
+        let _ = self.tx.send(AudioCmd::PlaySpan {
+            from_frame: span.from,
+            end_frame: span.end,
+            rate: span.rate,
+            repeat_frame: span.repeat,
+        });
+    }
+
+    pub fn seek_frame(&self, frame: usize) {
+        let sample = frame_to_sample(frame, self.clock.fps());
+        let _ = self.tx.send(AudioCmd::Seek(sample));
+    }
+
+    pub fn pause(&self) {
+        let _ = self.tx.send(AudioCmd::Pause);
+    }
+}
+
+impl Drop for AudioOutput {
+    fn drop(&mut self) {
+        let _ = self.tx.send(AudioCmd::Shutdown);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+struct LiveStream {
+    _stream: cpal::Stream,
+    prod: ringbuf::HeapProd<RingFrame>,
+    disconnected: Arc<AtomicBool>,
+}
+
+/// Pre-allocated, zero-allocation linear resampler from 48 kHz stereo `RingFrame`s to arbitrary device rate/channels.
+struct FallbackResampler {
+    out_rate: u32,
+    out_ch: usize,
+    scratch: Vec<RingFrame>,
+    buffered_frames: usize,
+    frac: f64,
+    epoch: u64,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+struct ResampleOutcome {
+    last_epoch: Option<u64>,
+    last_next_sample: Option<u64>,
+    underrun: bool,
+}
+
+impl FallbackResampler {
+    fn new(out_rate: u32, out_ch: usize) -> Self {
+        Self {
+            out_rate: out_rate.max(8000),
+            out_ch: out_ch.max(1),
+            scratch: vec![RingFrame::default(); RING_CAPACITY_FRAMES],
+            buffered_frames: 0,
+            frac: 0.0,
+            epoch: 0,
+        }
+    }
+
+    fn reset_for_epoch(&mut self, epoch: u64) {
+        self.buffered_frames = 0;
+        self.frac = 0.0;
+        self.epoch = epoch;
+    }
+
+    fn render(
+        &mut self,
+        data: &mut [f32],
+        target_epoch: u64,
+        mut pull: impl FnMut(&mut [RingFrame], u64, u64) -> (usize, Option<u64>),
+    ) -> ResampleOutcome {
+        let out_frames = data.len() / self.out_ch;
+        if out_frames == 0 {
+            return ResampleOutcome::default();
+        }
+        if self.epoch < target_epoch {
+            self.reset_for_epoch(target_epoch);
+        }
+
+        let ratio = (AUDIO_MIX_RATE as f64) / (self.out_rate as f64);
+        let max_chunk_out = ((RING_CAPACITY_FRAMES.saturating_sub(4)) as f64 / ratio)
+            .floor()
+            .max(1.0) as usize;
+        let max_chunk_floats = max_chunk_out * self.out_ch;
+
+        let mut outcome = ResampleOutcome::default();
+        let mut offset = 0usize;
+        while offset < out_frames * self.out_ch {
+            let remaining_floats = out_frames * self.out_ch - offset;
+            let chunk_floats = remaining_floats.min(max_chunk_floats);
+            let chunk = &mut data[offset..offset + chunk_floats];
+            let chunk_out = chunk_floats / self.out_ch;
+
+            let next_pos = self.frac + (chunk_out as f64) * ratio;
+            let need_frames = (next_pos.floor() as usize + 2).min(RING_CAPACITY_FRAMES);
+            if self.buffered_frames < need_frames {
+                let want = need_frames - self.buffered_frames;
+                let start = self.buffered_frames;
+                let (got, seen_epoch) = pull(
+                    &mut self.scratch[start..start + want],
+                    target_epoch,
+                    self.epoch,
+                );
+                if let Some(ep) = seen_epoch {
+                    self.epoch = ep;
+                }
+                self.buffered_frames += got;
+            }
+
+            if self.buffered_frames == 0 {
+                data[offset..].fill(0.0);
+                self.frac = 0.0;
+                outcome.underrun = true;
+                break;
+            }
+
+            let mut hit_eof = false;
+            for f in 0..chunk_out {
+                let pos = self.frac + (f as f64) * ratio;
+                let i0 = pos.floor() as usize;
+                if i0 >= self.buffered_frames {
+                    data[offset + f * self.out_ch..].fill(0.0);
+                    hit_eof = true;
+                    break;
+                }
+                let i1 = (i0 + 1).min(self.buffered_frames - 1);
+                let t = (pos - i0 as f64) as f32;
+                let f0 = self.scratch[i0];
+                let f1 = self.scratch[i1];
+                let l = f0.l * (1.0 - t) + f1.l * t;
+                let r = f0.r * (1.0 - t) + f1.r * t;
+                match self.out_ch {
+                    1 => chunk[f] = 0.5 * (l + r),
+                    2 => {
+                        chunk[f * 2] = l;
+                        chunk[f * 2 + 1] = r;
+                    }
+                    ch => {
+                        let base = f * ch;
+                        chunk[base] = l;
+                        chunk[base + 1] = r;
+                        chunk[base + 2..base + ch].fill(0.0);
+                    }
+                }
+            }
+
+            if hit_eof {
+                let last = self.scratch[self.buffered_frames - 1];
+                outcome.last_epoch = Some(last.epoch);
+                outcome.last_next_sample = Some(last.next_sample);
+                self.buffered_frames = 0;
+                self.frac = 0.0;
+                outcome.underrun = true;
+                break;
+            }
+
+            let floor_next = next_pos.floor() as usize;
+            let consumed = floor_next.min(self.buffered_frames);
+            if consumed > 0 {
+                let last = self.scratch[consumed - 1];
+                outcome.last_epoch = Some(last.epoch);
+                outcome.last_next_sample = Some(last.next_sample);
+            }
+            let rem = self.buffered_frames - consumed;
+            if rem > 0 {
+                self.scratch.copy_within(consumed..self.buffered_frames, 0);
+            }
+            self.buffered_frames = rem;
+            if floor_next <= consumed {
+                self.frac = next_pos - (consumed as f64);
+            } else {
+                self.frac = 0.0;
+                outcome.underrun = true;
+            }
+            offset += chunk_floats;
+        }
+        outcome
+    }
+}
+
+fn drain_stale_frames(cons: &mut ringbuf::HeapCons<RingFrame>, target_epoch: u64) {
+    while let Some(front) = cons.try_peek() {
+        if front.epoch < target_epoch {
+            let _ = cons.try_pop();
+        } else {
+            break;
+        }
+    }
+}
+
+fn consume_48k_stereo(
+    cons: &mut ringbuf::HeapCons<RingFrame>,
+    clock: &AudioClock,
+    data: &mut [f32],
+) {
+    let target_epoch = clock.flush_seq.load(Ordering::Acquire);
+    drain_stale_frames(cons, target_epoch);
+    if !clock.playing.load(Ordering::Acquire) {
+        data.fill(0.0);
+        return;
+    }
+    let out_frames = data.len() / 2;
+    let mut written = 0usize;
+    let mut played_epoch: Option<u64> = None;
+    let mut last_next_sample: Option<u64> = None;
+    while written < out_frames {
+        let Some(front) = cons.try_peek() else {
+            break;
+        };
+        if front.epoch < target_epoch {
+            let _ = cons.try_pop();
+            continue;
+        }
+        if let Some(ep) = played_epoch
+            && front.epoch != ep
+        {
+            break;
+        }
+        let frame = cons.try_pop().expect("peeked frame");
+        played_epoch = Some(frame.epoch);
+        last_next_sample = Some(frame.next_sample);
+        data[written * 2] = frame.l;
+        data[written * 2 + 1] = frame.r;
+        written += 1;
+    }
+    if written < out_frames {
+        data[written * 2..].fill(0.0);
+        clock.underruns.fetch_add(1, Ordering::Relaxed);
+    }
+    if let (Some(ep), Some(next_s)) = (played_epoch, last_next_sample) {
+        clock.advance_clock_if_epoch(ep, next_s);
+    }
+}
+
+fn consume_resampled(
+    cons: &mut ringbuf::HeapCons<RingFrame>,
+    clock: &AudioClock,
+    resampler: &mut FallbackResampler,
+    data: &mut [f32],
+) {
+    let target_epoch = clock.flush_seq.load(Ordering::Acquire);
+    drain_stale_frames(cons, target_epoch);
+    if resampler.epoch < target_epoch {
+        resampler.reset_for_epoch(target_epoch);
+    }
+    if !clock.playing.load(Ordering::Acquire) {
+        data.fill(0.0);
+        return;
+    }
+    let already_buffered = resampler.buffered_frames > 0;
+    let outcome = resampler.render(data, target_epoch, |dst, target_ep, cur_ep| {
+        let mut count = 0usize;
+        let mut active_ep = if already_buffered || cur_ep > 0 {
+            Some(cur_ep)
+        } else {
+            None
+        };
+        while count < dst.len() {
+            let Some(front) = cons.try_peek() else {
+                break;
+            };
+            if front.epoch < target_ep {
+                let _ = cons.try_pop();
+                continue;
+            }
+            match active_ep {
+                Some(ep) if front.epoch != ep => {
+                    if count == 0 && !already_buffered {
+                        active_ep = Some(front.epoch);
+                    } else {
+                        break;
+                    }
+                }
+                None => active_ep = Some(front.epoch),
+                Some(_) => {}
+            }
+            dst[count] = cons.try_pop().expect("peeked frame");
+            count += 1;
+        }
+        (count, active_ep)
+    });
+    if outcome.underrun {
+        clock.underruns.fetch_add(1, Ordering::Relaxed);
+    }
+    if let (Some(ep), Some(next_s)) = (outcome.last_epoch, outcome.last_next_sample) {
+        clock.advance_clock_if_epoch(ep, next_s);
+    }
+}
+
+fn try_open_cpal(clock: &Arc<AudioClock>) -> Option<LiveStream> {
+    if std::env::var_os("EDITOR_AUDIO_HEADLESS").is_some_and(|v| v != "0" && !v.is_empty()) {
+        return None;
+    }
+    let host = cpal::default_host();
+    let device = host.default_output_device()?;
+    let default_cfg = device.default_output_config().ok()?;
+    let preferred = cpal::StreamConfig {
+        channels: 2,
+        sample_rate: AUDIO_MIX_RATE,
+        buffer_size: cpal::BufferSize::Default,
+    };
+
+    let rb = HeapRb::<RingFrame>::new(RING_CAPACITY_FRAMES);
+    let (prod, cons) = rb.split();
+    let disconnected = Arc::new(AtomicBool::new(false));
+    let err_flag = Arc::clone(&disconnected);
+    let cb_clock = Arc::clone(clock);
+
+    // Prefer native 48 kHz stereo; if device rejects it, fall back to device default config with linear resample.
+    let err_cb = move |_err| {
+        err_flag.store(true, Ordering::Release);
+    };
+
+    if let Ok(stream) = build_48k_stereo_stream(&device, &preferred, cons, cb_clock, err_cb) {
+        let _ = stream.play();
+        clock.headless.store(false, Ordering::Relaxed);
+        return Some(LiveStream {
+            _stream: stream,
+            prod,
+            disconnected,
+        });
+    }
+
+    // Re-create ringbuf for fallback default config if 48k stereo rejected.
+    let rb2 = HeapRb::<RingFrame>::new(RING_CAPACITY_FRAMES);
+    let (prod2, mut cons2) = rb2.split();
+    let err_flag2 = Arc::clone(&disconnected);
+    let cb_clock2 = Arc::clone(clock);
+    let cfg2 = default_cfg.config();
+    let mut resampler = FallbackResampler::new(cfg2.sample_rate, cfg2.channels as usize);
+    let stream = device
+        .build_output_stream(
+            cfg2,
+            move |data: &mut [f32], _| {
+                consume_resampled(&mut cons2, &cb_clock2, &mut resampler, data);
+            },
+            move |_| err_flag2.store(true, Ordering::Release),
+            None,
+        )
+        .ok()?;
+    let _ = stream.play();
+    clock.headless.store(false, Ordering::Relaxed);
+    Some(LiveStream {
+        _stream: stream,
+        prod: prod2,
+        disconnected,
+    })
+}
+
+fn build_48k_stereo_stream(
+    device: &cpal::Device,
+    config: &cpal::StreamConfig,
+    mut cons: ringbuf::HeapCons<RingFrame>,
+    clock: Arc<AudioClock>,
+    err_cb: impl FnMut(cpal::Error) + Send + 'static,
+) -> Result<cpal::Stream, cpal::Error> {
+    device.build_output_stream(
+        *config,
+        move |data: &mut [f32], _| {
+            consume_48k_stereo(&mut cons, &clock, data);
+        },
+        err_cb,
+        None,
+    )
+}
+
+#[derive(Clone, Copy)]
+struct ActiveSpan {
+    end_sample: Option<u64>,
+    repeat_sample: Option<u64>,
+    rate_num: u32,
+    rate_den: u32,
+    timeline_frac: f64,
+}
+
+impl Default for ActiveSpan {
+    fn default() -> Self {
+        Self {
+            end_sample: None,
+            repeat_sample: None,
+            rate_num: 1,
+            rate_den: 1,
+            timeline_frac: 0.0,
+        }
+    }
+}
+
+fn resolve_span_bounds(
+    end_frame: Option<usize>,
+    repeat_frame: Option<usize>,
+    rate: (u32, u32),
+    total_frames: usize,
+    fps: f64,
+) -> (Option<u64>, Option<u64>) {
+    let end_sample = end_frame.map(|e| frame_to_sample(e, fps));
+    let Some(r) = repeat_frame else {
+        return (end_sample, None);
+    };
+    let loop_end_frame = match end_frame {
+        Some(e) => e,
+        None if total_frames > 0 => total_frames,
+        None => return (None, None),
+    };
+    if r.saturating_add(1) >= loop_end_frame {
+        return (end_sample, None);
+    }
+    let num = u128::from(rate.0.max(1));
+    let den = u128::from(rate.1.max(1));
+    let len = (loop_end_frame - r) as u128;
+    if num.is_multiple_of(den * len) {
+        return (end_sample, None);
+    }
+    (
+        Some(frame_to_sample(loop_end_frame, fps)),
+        Some(frame_to_sample(r, fps)),
+    )
+}
+
+fn clear_meters(clock: &AudioClock) {
+    clock
+        .peak_l_bits
+        .store(0.0_f32.to_bits(), Ordering::Relaxed);
+    clock
+        .peak_r_bits
+        .store(0.0_f32.to_bits(), Ordering::Relaxed);
+    clock.rms_l_bits.store(0.0_f32.to_bits(), Ordering::Relaxed);
+    clock.rms_r_bits.store(0.0_f32.to_bits(), Ordering::Relaxed);
+}
+
+fn store_meters(clock: &AudioClock, meter: MixMeter) {
+    clock
+        .peak_l_bits
+        .store(meter.peak_l.to_bits(), Ordering::Relaxed);
+    clock
+        .peak_r_bits
+        .store(meter.peak_r.to_bits(), Ordering::Relaxed);
+    clock
+        .rms_l_bits
+        .store(meter.rms_l.to_bits(), Ordering::Relaxed);
+    clock
+        .rms_r_bits
+        .store(meter.rms_r.to_bits(), Ordering::Relaxed);
+}
+
+fn audio_thread(
+    plan: Arc<AudioPlan>,
+    files: HashMap<String, PathBuf>,
+    rx: mpsc::Receiver<AudioCmd>,
+    clock: Arc<AudioClock>,
+    force_headless: bool,
+) {
+    let mut mixer = AudioMixer::new(plan, files);
+    let mut live = if force_headless {
+        None
+    } else {
+        try_open_cpal(&clock)
+    };
+    if live.is_none() {
+        clock.headless.store(true, Ordering::Relaxed);
+    }
+
+    let mut playing = false;
+    let mut mix_sample: u64 = 0;
+    let mut epoch: u64 = clock.flush_seq.load(Ordering::Acquire);
+    let mut span = ActiveSpan::default();
+    let mut draining_end_since: Option<Instant> = None;
+    let mut block = vec![0.0_f32; BLOCK_FRAMES * 2];
+    let mut rate_block = vec![0.0_f32; BLOCK_FRAMES * 8];
+    let mut push_frames = vec![RingFrame::default(); BLOCK_FRAMES];
+    let mut next_headless_tick = Instant::now();
+    let mut last_reconnect = Instant::now();
+
+    'outer: loop {
+        // Drain pending control messages first so Play/Seek/Pause/Shutdown take effect immediately.
+        loop {
+            let cmd = if playing {
+                match rx.try_recv() {
+                    Ok(c) => c,
+                    Err(mpsc::TryRecvError::Empty) => break,
+                    Err(mpsc::TryRecvError::Disconnected) => break 'outer,
+                }
+            } else {
+                match rx.recv() {
+                    Ok(c) => c,
+                    Err(_) => break 'outer,
+                }
+            };
+            match cmd {
+                AudioCmd::Update(p, f) => mixer.update(p, f),
+                AudioCmd::PlaySpan {
+                    from_frame,
+                    end_frame,
+                    rate,
+                    repeat_frame,
+                } => {
+                    let fps = clock.fps();
+                    let start_sample = frame_to_sample(from_frame, fps);
+                    let total_frames = mixer.plan().duration_in_frames.max(0) as usize;
+                    let (end_sample, repeat_sample) =
+                        resolve_span_bounds(end_frame, repeat_frame, rate, total_frames, fps);
+                    mix_sample = start_sample;
+                    span = ActiveSpan {
+                        end_sample,
+                        repeat_sample,
+                        rate_num: rate.0.max(1),
+                        rate_den: rate.1.max(1),
+                        timeline_frac: 0.0,
+                    };
+                    draining_end_since = None;
+                    mixer.seek(start_sample);
+                    epoch = clock.set_sample_position_and_bump_epoch(start_sample);
+                    playing = true;
+                    clock.playing.store(true, Ordering::Release);
+                    next_headless_tick = Instant::now();
+                }
+                AudioCmd::Seek(s) => {
+                    mix_sample = s;
+                    span.timeline_frac = 0.0;
+                    draining_end_since = None;
+                    mixer.seek(s);
+                    epoch = clock.set_sample_position_and_bump_epoch(s);
+                    if !playing {
+                        clear_meters(&clock);
+                    }
+                }
+                AudioCmd::Pause => {
+                    playing = false;
+                    draining_end_since = None;
+                    clock.playing.store(false, Ordering::Release);
+                    epoch = clock.bump_epoch_keep_sample();
+                    clear_meters(&clock);
+                }
+                AudioCmd::Shutdown => break 'outer,
+            }
+        }
+
+        if !playing {
+            continue;
+        }
+
+        if let Some(end_s) = span.end_sample
+            && mix_sample >= end_s
+        {
+            if let Some(rep_s) = span.repeat_sample {
+                mix_sample = rep_s;
+                span.timeline_frac = 0.0;
+                draining_end_since = None;
+                mixer.seek(rep_s);
+            } else {
+                if let Some(ref l) = live
+                    && !l.disconnected.load(Ordering::Acquire)
+                    && l.prod.occupied_len() > 0
+                {
+                    let started = draining_end_since.get_or_insert_with(Instant::now);
+                    if started.elapsed() < Duration::from_millis(120) {
+                        thread::sleep(Duration::from_millis(3));
+                        continue;
+                    }
+                }
+                playing = false;
+                draining_end_since = None;
+                clock.playing.store(false, Ordering::Release);
+                clear_meters(&clock);
+                continue;
+            }
+        }
+
+        // Reconnect audio device if CoreAudio/WASAPI dropped or switched default output (e.g. Bluetooth).
+        if let Some(ref l) = live
+            && l.disconnected.load(Ordering::Acquire)
+            && last_reconnect.elapsed() > Duration::from_millis(500)
+        {
+            live = try_open_cpal(&clock);
+            if live.is_none() {
+                clock.headless.store(true, Ordering::Relaxed);
+            }
+            last_reconnect = Instant::now();
+        }
+
+        let rate_f64 = (span.rate_num as f64) / (span.rate_den as f64);
+        let is_unit_rate = span.rate_num == span.rate_den;
+
+        if live.is_none() {
+            let now = Instant::now();
+            if now < next_headless_tick {
+                thread::sleep((next_headless_tick - now).min(Duration::from_millis(5)));
+                continue;
+            }
+        } else if let Some(ref l) = live
+            && l.prod.vacant_len() < BLOCK_FRAMES
+        {
+            thread::sleep(Duration::from_millis(3));
+            continue;
+        }
+
+        let out_frames = if is_unit_rate {
+            match span.end_sample {
+                Some(end_s) => (end_s - mix_sample).min(BLOCK_FRAMES as u64) as usize,
+                None => BLOCK_FRAMES,
+            }
+        } else if let Some(end_s) = span.end_sample {
+            let rem = (end_s.saturating_sub(mix_sample) as f64) - span.timeline_frac;
+            let max_out = (rem / rate_f64).ceil().max(1.0) as usize;
+            BLOCK_FRAMES.min(max_out)
+        } else {
+            BLOCK_FRAMES
+        };
+        if out_frames == 0 {
+            continue;
+        }
+
+        let (mon_g, mon_m) = clock.monitor();
+        let (meter, src_frames, next_frac) = if is_unit_rate {
+            let meter = mixer.mix_block(mix_sample, &mut block[..out_frames * 2], mon_g, mon_m);
+            for i in 0..out_frames {
+                push_frames[i] = RingFrame {
+                    epoch,
+                    next_sample: mix_sample + i as u64 + 1,
+                    l: block[i * 2],
+                    r: block[i * 2 + 1],
+                };
+            }
+            (meter, out_frames, 0.0)
+        } else {
+            let adv = span.timeline_frac + (out_frames as f64) * rate_f64;
+            let mut src_frames = adv.floor() as usize;
+            let mut next_frac = adv - (src_frames as f64);
+            if let Some(end_s) = span.end_sample {
+                let max_src = (end_s - mix_sample) as usize;
+                if src_frames >= max_src {
+                    src_frames = max_src;
+                    next_frac = 0.0;
+                }
+            }
+            let meter = if src_frames > 0 && rate_f64 <= 4.0 {
+                rate_block.resize(src_frames * 2, 0.0);
+                let m =
+                    mixer.mix_block(mix_sample, &mut rate_block[..src_frames * 2], mon_g, mon_m);
+                let max_idx = src_frames - 1;
+                for i in 0..out_frames {
+                    let pos = if out_frames > 1 {
+                        (i as f64) * (max_idx as f64) / ((out_frames - 1) as f64)
+                    } else {
+                        0.0
+                    };
+                    let i0 = (pos.floor() as usize).min(max_idx);
+                    let i1 = (i0 + 1).min(max_idx);
+                    let t = (pos - i0 as f64) as f32;
+                    block[i * 2] = rate_block[i0 * 2] * (1.0 - t) + rate_block[i1 * 2] * t;
+                    block[i * 2 + 1] =
+                        rate_block[i0 * 2 + 1] * (1.0 - t) + rate_block[i1 * 2 + 1] * t;
+                }
+                m
+            } else {
+                block[..out_frames * 2].fill(0.0);
+                MixMeter::default()
+            };
+            for i in 0..out_frames {
+                let step = ((span.timeline_frac + ((i + 1) as f64) * rate_f64).floor() as usize)
+                    .min(src_frames);
+                push_frames[i] = RingFrame {
+                    epoch,
+                    next_sample: mix_sample + step as u64,
+                    l: block[i * 2],
+                    r: block[i * 2 + 1],
+                };
+            }
+            (meter, src_frames, next_frac)
+        };
+
+        store_meters(&clock, meter);
+        if let Some(ref mut l) = live {
+            let pushed = l.prod.push_slice(&push_frames[..out_frames]);
+            if pushed > 0 {
+                mix_sample = push_frames[pushed - 1].next_sample;
+                span.timeline_frac = if pushed == out_frames { next_frac } else { 0.0 };
+            }
+        } else {
+            mix_sample += src_frames as u64;
+            span.timeline_frac = next_frac;
+            clock.advance_clock_if_epoch(epoch, mix_sample);
+            let block_dur = Duration::from_secs_f64((out_frames as f64) / (AUDIO_MIX_RATE as f64));
+            next_headless_tick += block_dur;
+            if next_headless_tick + Duration::from_millis(100) < Instant::now() {
+                next_headless_tick = Instant::now();
+            }
+        }
+    }
+
+    clock.playing.store(false, Ordering::Release);
+    drop(live);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn push_sine_frames(
+        prod: &mut ringbuf::HeapProd<RingFrame>,
+        epoch: u64,
+        start_sample: u64,
+        count: usize,
+        freq: f64,
+    ) {
+        let frames: Vec<RingFrame> = (0..count)
+            .map(|i| {
+                let s = start_sample + i as u64;
+                let phase =
+                    2.0 * std::f64::consts::PI * freq * (s as f64) / (AUDIO_MIX_RATE as f64);
+                let l = phase.sin() as f32;
+                let r = (phase * 0.5).cos() as f32;
+                RingFrame {
+                    epoch,
+                    next_sample: s + 1,
+                    l,
+                    r,
+                }
+            })
+            .collect();
+        assert_eq!(prod.push_slice(&frames), count);
+    }
+
+    #[test]
+    fn resampler_44100_96000_mono_and_surround_preserve_phase_and_clock() {
+        // 1. 44.1 kHz stereo across multiple callbacks: no dropped frames, exact sample_position, no frac reset.
+        let rb = HeapRb::<RingFrame>::new(RING_CAPACITY_FRAMES);
+        let (mut prod, mut cons) = rb.split();
+        let clock = Arc::new(AudioClock::new(30.0));
+        clock.playing.store(true, Ordering::Release);
+        let mut resampler = FallbackResampler::new(44_100, 2);
+        push_sine_frames(&mut prod, 0, 0, 3_000, 440.0);
+
+        let mut prev_l: Option<f32> = None;
+        for _ in 0..4 {
+            let mut out = vec![0.0_f32; 512 * 2];
+            consume_resampled(&mut cons, &clock, &mut resampler, &mut out);
+            assert_eq!(clock.underruns.load(Ordering::Relaxed), 0);
+            if let Some(pl) = prev_l {
+                assert!(
+                    (out[0] - pl).abs() < 0.08,
+                    "callback boundary discontinuity: {pl} -> {}",
+                    out[0]
+                );
+            }
+            prev_l = Some(out[511 * 2]);
+        }
+        // 4 * 512 frames @ 44.1kHz = 2048 * 48000 / 44100 = 2229.1156... -> 2229 consumed frames.
+        assert_eq!(clock.telemetry().sample_position, 2229);
+
+        // 2. 96 kHz stereo: 1024 output frames consume 512 input frames cleanly.
+        let rb96 = HeapRb::<RingFrame>::new(RING_CAPACITY_FRAMES);
+        let (mut prod96, mut cons96) = rb96.split();
+        let clock96 = Arc::new(AudioClock::new(30.0));
+        clock96.playing.store(true, Ordering::Release);
+        let mut resampler96 = FallbackResampler::new(96_000, 2);
+        push_sine_frames(&mut prod96, 0, 0, 1_024, 440.0);
+        let mut out96 = vec![0.0_f32; 1024 * 2];
+        consume_resampled(&mut cons96, &clock96, &mut resampler96, &mut out96);
+        assert_eq!(clock96.underruns.load(Ordering::Relaxed), 0);
+        assert_eq!(clock96.telemetry().sample_position, 512);
+
+        // 3. Mono downmix 0.5 * (L + R) and >=2 channel zero-fill + short read zero-fill.
+        let rb_ch = HeapRb::<RingFrame>::new(RING_CAPACITY_FRAMES);
+        let (mut prod_ch, mut cons_ch) = rb_ch.split();
+        let clock_ch = Arc::new(AudioClock::new(30.0));
+        clock_ch.playing.store(true, Ordering::Release);
+        prod_ch.push_slice(&[
+            RingFrame {
+                epoch: 0,
+                next_sample: 1,
+                l: 0.4,
+                r: -0.2,
+            },
+            RingFrame {
+                epoch: 0,
+                next_sample: 2,
+                l: 0.8,
+                r: 0.2,
+            },
+        ]);
+        let mut mono_resampler = FallbackResampler::new(48_000, 1);
+        let mut mono_out = vec![99.0_f32; 4];
+        consume_resampled(&mut cons_ch, &clock_ch, &mut mono_resampler, &mut mono_out);
+        assert!((mono_out[0] - 0.1).abs() < 1e-6);
+        assert!((mono_out[1] - 0.5).abs() < 1e-6);
+        assert_eq!(mono_out[2], 0.0, "short read tail must be zero-filled");
+        assert_eq!(mono_out[3], 0.0);
+        assert_eq!(clock_ch.underruns.load(Ordering::Relaxed), 1);
+
+        // 4-channel surround: ch0=L, ch1=R, ch2..3=0.0.
+        let rb_4ch = HeapRb::<RingFrame>::new(RING_CAPACITY_FRAMES);
+        let (mut prod_4ch, mut cons_4ch) = rb_4ch.split();
+        let clock_4ch = Arc::new(AudioClock::new(30.0));
+        clock_4ch.playing.store(true, Ordering::Release);
+        prod_4ch.push_slice(&[
+            RingFrame {
+                epoch: 0,
+                next_sample: 1,
+                l: 0.3,
+                r: -0.7,
+            },
+            RingFrame {
+                epoch: 0,
+                next_sample: 2,
+                l: 0.5,
+                r: -0.1,
+            },
+            RingFrame {
+                epoch: 0,
+                next_sample: 3,
+                l: 0.0,
+                r: 0.0,
+            },
+        ]);
+        let mut resampler_4ch = FallbackResampler::new(48_000, 4);
+        let mut out_4ch = vec![99.0_f32; 2 * 4];
+        consume_resampled(&mut cons_4ch, &clock_4ch, &mut resampler_4ch, &mut out_4ch);
+        assert!((out_4ch[0] - 0.3).abs() < 1e-6);
+        assert!((out_4ch[1] + 0.7).abs() < 1e-6);
+        assert_eq!(out_4ch[2], 0.0);
+        assert_eq!(out_4ch[3], 0.0);
+        assert!((out_4ch[4] - 0.5).abs() < 1e-6);
+        assert!((out_4ch[5] + 0.1).abs() < 1e-6);
+        assert_eq!(out_4ch[6], 0.0);
+        assert_eq!(out_4ch[7], 0.0);
+    }
+
+    #[test]
+    fn flush_epoch_discards_only_pre_seek_frames_and_keeps_post_seek_blocks() {
+        let rb = HeapRb::<RingFrame>::new(RING_CAPACITY_FRAMES);
+        let (mut prod, mut cons) = rb.split();
+        let clock = Arc::new(AudioClock::new(30.0));
+        clock.playing.store(true, Ordering::Release);
+
+        // Push stale pre-seek frames from epoch 0.
+        let stale: Vec<RingFrame> = (0..256)
+            .map(|i| RingFrame {
+                epoch: 0,
+                next_sample: i + 1,
+                l: -1.0,
+                r: -1.0,
+            })
+            .collect();
+        prod.push_slice(&stale);
+
+        // Simulate Seek/PlayFrom(48_000) followed immediately by audio_thread pushing post-seek epoch 1 frames
+        // BEFORE the cpal callback wakes up.
+        let new_epoch = clock.set_sample_position_and_bump_epoch(48_000);
+        let post_seek: Vec<RingFrame> = (0..512)
+            .map(|i| RingFrame {
+                epoch: new_epoch,
+                next_sample: 48_000 + i + 1,
+                l: 0.25,
+                r: 0.75,
+            })
+            .collect();
+        prod.push_slice(&post_seek);
+
+        let mut out = vec![0.0_f32; 512 * 2];
+        consume_48k_stereo(&mut cons, &clock, &mut out);
+        assert_eq!(clock.underruns.load(Ordering::Relaxed), 0);
+        assert!((out[0] - 0.25).abs() < 1e-6);
+        assert!((out[1] - 0.75).abs() < 1e-6);
+        assert!((out[511 * 2] - 0.25).abs() < 1e-6);
+        assert_eq!(clock.telemetry().sample_position, 48_512);
+    }
+}

@@ -1,0 +1,40 @@
+# Standalone open-source MIT video editor engine and CLI (`editor`).
+# `cargo xtask verify` runs formatting, clippy, workspace tests, boundary checks, and desktop checks.
+[workspace]
+resolver = "3"
+members = [
+    "crates/*",
+    "xtask",
+]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[workspace.dependencies]
+editor-types = { path = "crates/editor-types" }
+editor-ffmpeg-sys = { path = "crates/editor-ffmpeg-sys" }
+editor-media = { path = "crates/editor-media" }
+editor-gpu = { path = "crates/editor-gpu" }
+editor-core = { path = "crates/editor-core" }
+editor-engine = { path = "crates/editor-engine" }
+editor-text = { path = "crates/editor-text" }
+wgpu = "=30.0.2"
+wgpu-hal = "=30.0.2"
+vello_gpu = "=0.4.0"
+pollster = "0.4"
+libc = "0.2"
+objc2 = "0.6"
+objc2-metal = "0.3.2"
+objc2-core-foundation = "0.3.2"
+objc2-core-video = "0.3.2"
+objc2-io-surface = "0.3.2"
+windows = "=0.62.2"
+napi = "=3.16.3"
+napi-derive = "=3.7.2"
+cpal = "=0.18.2"
+ringbuf = "=0.4.8"
+
+[profile.release]
+debug = 1

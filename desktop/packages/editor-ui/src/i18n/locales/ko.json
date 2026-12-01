@@ -1,0 +1,282 @@
+{
+  "appShell": {
+    "newVersionAvailable": "새 버전이 있습니다. 작업을 저장하고 다시 로드하세요.",
+    "saveAndReload": "저장하고 다시 로드",
+    "reloadWithoutSaving": "저장하지 않고 다시 로드",
+    "dockPanel": "패널 도킹"
+  },
+  "common": {
+    "save": "저장",
+    "cancel": "취소",
+    "delete": "삭제",
+    "discard": "취소",
+    "close": "닫기",
+    "reset": "초기화",
+    "done": "완료",
+    "loading": "불러오는 중...",
+    "saving": "저장 중...",
+    "deleting": "삭제 중...",
+    "clearing": "지우는 중...",
+    "queueing": "대기열에 추가 중...",
+    "partial": "일부",
+    "untitledProject": "제목 없는 프로젝트"
+  },
+  "presets": {
+    "profile": {
+      "label": "색상 프로필",
+      "unset": "설정 안 됨",
+      "suggested": "추천: {{profile}}?",
+      "apply": "적용",
+      "uncheckedDrone": "D-Log M은 Avata 2 영상에 맞춰 조정되었으며, 이 드론에서는 색을 확인하지 않았습니다.",
+      "askTitle": "이 DJI 클립을 D-Log M으로 촬영했나요?",
+      "askBody": "파일에는 표시되지 않습니다. 예를 누르면 D-Log M 색상 프로필이 설정되며, 클립마다 바꿀 수 있습니다.",
+      "askYes": "예, D-Log M",
+      "askNo": "아니요, 일반"
+    },
+    "looks": {
+      "title": "룩",
+      "unset": "없음",
+      "intensity": "강도",
+      "manage": "룩 관리…",
+      "add": ".cube 추가",
+      "rename": "이름 변경",
+      "remove": "삭제",
+      "rowOrder": "다른 행 순서 시도",
+      "blueFirst": "파랑 우선",
+      "missing": "라이브러리에 없는 룩",
+      "empty": "아직 룩이 없습니다. .cube 파일을 여기에 놓거나 .cube 추가를 사용하세요.",
+      "removeConfirm": "라이브러리에서 “{{name}}”을(를) 삭제할까요?",
+      "removeUsed": "이 룩을 쓰는 클립: {{count}}개. 그래도 삭제할까요?",
+      "error": {
+        "range": "이 룩은 {{min}}~{{max}} 입력을 기대하며 0~1이 아닙니다.",
+        "tooLarge": "이 룩은 한 변에 {{size}}개 점입니다. 룩은 최대 {{max}}개까지입니다.",
+        "noGrid": "이 파일은 1D 커브만 있고 3D 룩이 아닙니다.",
+        "invalid": "이 파일은 올바른 .cube 룩이 아닙니다: {{detail}}",
+        "read": ".cube 파일을 읽을 수 없습니다.",
+        "store": "룩 라이브러리를 워크스페이스 폴더에 저장할 수 없습니다.",
+        "unavailable": "이 브라우저는 파일 선택기를 열 수 없습니다. .cube 파일을 라이브러리에 놓아 주세요."
+      }
+    },
+    "mixed": "혼합"
+  },
+  "language": {
+    "label": "언어",
+    "description": "앱 전체에서 사용할 언어를 선택하세요.",
+    "ariaLabel": "인터페이스 언어"
+  },
+  "toolbar": {
+    "ariaLabel": "편집기 도구 모음",
+    "workspaces": {
+      "motion": "Motion",
+      "label": "작업 영역",
+      "edit": "편집",
+      "color": "컬러",
+      "animate": "애니메이트"
+    },
+    "backToProjects": "프로젝트로 돌아가기",
+    "backToProjectsAria": "프로젝트로 돌아가기",
+    "specs": "{{width}}x{{height}} | {{fps}} fps",
+    "specsDetailed": "{{width}}x{{height}} | {{fps}} fps | {{duration}} | 클립 {{clips}}개 | 미디어 {{media}}개 | 누락 {{missing}}개",
+    "whatsNew": "새 소식",
+    "whatsNewAria": "새 소식",
+    "settings": "설정",
+    "keyboardShortcuts": "키보드 단축키",
+    "keyboardShortcutsAria": "키보드 단축키",
+    "viewOnGitHub": "GitHub에서 보기",
+    "joinDiscord": "Discord 참여",
+    "debugPanel": "디버그 패널",
+    "debugPanelAria": "디버그 패널",
+    "save": "저장",
+    "saveAria": "프로젝트 저장",
+    "export": "내보내기",
+    "exportVideo": "동영상 내보내기",
+    "downloadProjectZip": "프로젝트 다운로드 (.zip)"
+  },
+  "unsavedChanges": {
+    "title": "저장하지 않은 변경 사항",
+    "descriptionWithName": "<strong>{{name}}</strong>에 저장하지 않은 변경 사항이 있습니다. 나가기 전에 저장하시겠습니까?",
+    "description": "저장하지 않은 변경 사항이 있습니다. 나가기 전에 저장하시겠습니까?",
+    "discard": "취소",
+    "saveAndExit": "저장하고 나가기",
+    "saving": "저장 중..."
+  },
+  "settings": {
+    "title": "편집기 설정",
+    "sections": {
+      "general": "일반",
+      "timeline": "타임라인",
+      "ai": "AI",
+      "storage": "저장소"
+    },
+    "general": {
+      "autoSave": "자동 저장",
+      "interval": "간격",
+      "intervalMinutes": "{{count}}분",
+      "undoHistoryDepth": "실행 취소 기록 깊이",
+      "uiSounds": "인터페이스 사운드",
+      "uiSoundVolume": "사운드 볼륨",
+      "uiSoundVoice": "사운드 테마",
+      "uiSoundPreview": "미리듣기"
+    },
+    "ai": {
+      "captionSampleInterval": "자막 샘플링 간격",
+      "captionSampleIntervalDescription": "'AI로 분석'이 자막용 프레임을 샘플링하는 빈도입니다.",
+      "seconds": "초",
+      "frames": "프레임",
+      "unitSec": "초",
+      "unitFrames": "프레임",
+      "enterIntervalAboveZero": "0보다 큰 간격을 입력하세요.",
+      "captionEstimate": "{{fps}} fps에서 1분 클립당 약 {{sceneCount}}{{scenes}}",
+      "scene_one": "개 장면",
+      "scene_other": "개 장면",
+      "captionIntervalHint": "{{estimate}}. 간격이 작을수록 장면이 더 촘촘해지지만 생성에 시간이 더 걸립니다.",
+      "defaultCaptionStyle": "기본 자막 스타일",
+      "defaultCaptionStyleDescription": "전사 또는 AI 자막으로 생성된 자막에 적용되는 스타일입니다."
+    },
+    "timeline": {
+      "snapByDefault": "기본적으로 스냅",
+      "snapByDefaultDescription": "프로젝트를 열 때의 초기 스냅 상태를 설정합니다.",
+      "showWaveforms": "파형 표시",
+      "showFilmstrips": "동영상 썸네일 표시",
+      "enableFilmstripExtraction": "필름스트립 추출",
+      "enableFilmstripExtractionDescription": "가져오기와 타임라인 표시 중 동영상 썸네일 스트립을 생성합니다."
+    },
+    "storage": {
+      "generateMissingProxies": "누락된 프록시 생성",
+      "generateMissingProxiesDescription": "이 프로젝트에서 아직 프록시가 없는 동영상의 프록시 생성을 대기열에 추가합니다",
+      "queued": "대기열에 추가됨",
+      "generateWithCount": "생성 ({{count}})",
+      "upToDate": "최신 상태",
+      "clearProjectCache": "프로젝트 캐시 지우기",
+      "clearProjectCacheDescription": "파형, 동영상 썸네일, GIF 프레임, 디코딩된 오디오",
+      "clear": "지우기",
+      "cleared": "지워짐",
+      "regenerateThumbnails": "썸네일 다시 생성",
+      "regenerateThumbnailsDescription": "이 프로젝트의 미디어 라이브러리 썸네일을 다시 만듭니다",
+      "regenerate": "다시 생성",
+      "deleteProxies": "프록시 삭제",
+      "deleteProxiesDescription": "이 프로젝트용으로 생성된 프록시 동영상을 제거합니다",
+      "deleted": "삭제됨",
+      "localAi": "로컬 AI",
+      "localAiDescription": "상주 런타임을 언로드하거나 캐시된 모델 다운로드를 지웁니다.",
+      "clearCacheConfirmTitle": "프로젝트 캐시를 지우시겠습니까?",
+      "clearCacheConfirmDescription": "현재 프로젝트({{count}}개 미디어 항목)의 캐시된 파형, 동영상 썸네일, GIF 프레임, 디코딩된 오디오를 삭제합니다. 필요할 때 자동으로 다시 생성됩니다. 프로젝트 데이터, 미디어 파일, 썸네일, 프록시는 영향을 받지 않습니다.",
+      "clearCache": "캐시 지우기"
+    },
+    "toasts": {
+      "projectCacheCleared": "프로젝트 캐시를 지웠습니다",
+      "projectCachePartiallyCleared": "프로젝트 캐시를 일부 지웠습니다",
+      "projectCacheNotCleared": "프로젝트 캐시를 지우지 못했습니다",
+      "thumbnailsRegenerated": "썸네일을 다시 생성했습니다",
+      "thumbnailsPartiallyRegenerated": "썸네일을 일부 다시 생성했습니다",
+      "thumbnailsNotRegenerated": "썸네일을 다시 생성하지 못했습니다",
+      "proxiesDeleted": "프록시를 삭제했습니다",
+      "proxiesPartiallyDeleted": "프록시를 일부 삭제했습니다",
+      "proxiesNotDeleted": "프록시를 삭제하지 못했습니다",
+      "failedToClearCache": "프로젝트 캐시를 지우지 못했습니다",
+      "failedToRegenerateThumbnails": "썸네일을 다시 생성하지 못했습니다",
+      "failedToDeleteProxies": "프록시를 삭제하지 못했습니다",
+      "itemsUpdated_one": "{{count}}개 항목 업데이트됨.",
+      "itemsUpdated_other": "{{count}}개 항목 업데이트됨.",
+      "itemsUpdatedFailed_one": "{{count}}개 항목 업데이트됨. 실패: {{failed}}",
+      "itemsUpdatedFailed_other": "{{count}}개 항목 업데이트됨. 실패: {{failed}}"
+    },
+    "feedback": {
+      "couldntClearCache": "프로젝트 캐시를 지우지 못했습니다.",
+      "couldntRegenerateThumbnails": "썸네일을 다시 생성하지 못했습니다.",
+      "couldntDeleteProxies": "프록시를 삭제하지 못했습니다.",
+      "completedForItems_one": "{{count}}개 항목에 대해 {{action}}을(를) 완료했습니다.",
+      "completedForItems_other": "{{count}}개 항목에 대해 {{action}}을(를) 완료했습니다.",
+      "moreItems": "{{items}} 외 {{count}}개",
+      "actionClearCache": "캐시 지우기",
+      "actionRegenerateThumbnails": "썸네일 다시 생성",
+      "actionDeleteProxies": "프록시 삭제",
+      "noMediaNeededUpdating": "업데이트가 필요한 프로젝트 미디어가 없습니다.",
+      "couldntProcessItems_one": "{{action}}: {{count}}개 항목을 처리하지 못했습니다{{detail}}",
+      "couldntProcessItems_other": "{{action}}: {{count}}개 항목을 처리하지 못했습니다{{detail}}",
+      "partialOutcome": "{{action}}: {{succeeded}}/{{total}}개 완료. 확인 필요: {{failed}}."
+    },
+    "agentAccess": {
+      "title": "에이전트 액세스",
+      "description": "이 Mac에서 실행되는 AI 에이전트가 열린 프로젝트를 읽고, 수정하고, 내보내기를 시작할 수 있게 합니다. 데이터는 Mac 밖으로 나가지 않습니다. 기본값은 켜짐이며, 내 사용자 계정만 접근할 수 있습니다.",
+      "enable": "AI 에이전트 허용",
+      "socketPath": "소켓",
+      "socketDescription": "스위치가 켜져 있는 동안 앱이 여기에서 수신합니다. 사용자 본인만 읽을 수 있습니다.",
+      "copy": "복사",
+      "copied": "복사됨",
+      "conflict": "다른 DroneClean Studio 창이 이미 에이전트 액세스를 제공하고 있습니다.",
+      "error": "에이전트 액세스를 시작할 수 없습니다.",
+      "stateFailed": "에이전트 액세스 상태를 읽을 수 없습니다.",
+      "snippetsTitle": "클라이언트 연결",
+      "snippets": {
+        "claudeCodeTitle": "Claude Code",
+        "codexTitle": "Codex",
+        "genericTitle": "일반 (stdio)",
+        "claudeCode": "터미널에서 한 번 실행하세요.",
+        "codex": "~/.codex/config.toml 에 추가하세요.",
+        "generic": "stdio 클라이언트의 mcpServers 항목입니다(예: Claude Desktop의 claude_desktop_config.json)."
+      },
+      "lastCalls": "최근 호출",
+      "noCalls": "아직 호출이 없습니다.",
+      "logFailed": "로그를 읽을 수 없습니다.",
+      "duration": "{{ms}} ms",
+      "undoSteps": "실행 취소 × {{count}}"
+    },
+    "privacy": {
+      "title": "개인정보",
+      "intro": "여기서 켜지 않는 한 DroneClean Studio는 사용자나 작업에 대해 아무것도 보내지 않습니다.",
+      "crashReports": "오류 보고서 보내기",
+      "crashReportsDescription": "편집기에서 오류가 나면 오류와 코드상의 발생 위치를 버전, 운영체제와 함께 Sentry(EU)로 보내 고칠 수 있게 합니다.",
+      "usageStats": "익명 사용 통계 보내기",
+      "usageStatsDescription": "몇 가지 순간(앱 열기, 프로젝트 만들기, 내보내기 완료, AI 에이전트 연결, 그림자 제거)을 이 설치의 무작위 ID로 PostHog(EU)에 셉니다. 끄면 ID를 잊습니다.",
+      "updateCheck": "새 버전 확인",
+      "updateCheckDescription": "앱을 시작할 때(하루 최대 한 번) GitHub에 최신 버전 번호를 물어보고, 더 새로운 버전이 있으면 알려 줍니다. GitHub에는 IP 주소가 보이며, 사용자나 작업에 관한 다른 정보는 보내지 않습니다. 끄면 요청을 전혀 보내지 않습니다.",
+      "updateNoticeTitle": "DroneClean Studio {{version}} 버전을 사용할 수 있습니다",
+      "updateNoticeDownload": "다운로드",
+      "updateNoticeLater": "나중에",
+      "never": "보내지 않는 것: 영상, 프레임, 파일·폴더 이름, 프로젝트 이름, 계정. IP 주소는 저장되지 않습니다."
+    }
+  },
+  "telemetry": {
+    "notice": {
+      "title": "DroneClean Studio 개선에 참여해 주세요",
+      "both": "오류 보고서와 익명 사용 통계를 보낼까요? 오류 보고서는 무엇이 잘못됐는지, 통계는 어떤 기능이 쓰였는지를 셉니다. 허용하지 않으면 아무것도 보내지 않습니다.",
+      "crashOnly": "문제가 생기면 오류 보고서를 보낼까요? 무엇이 실패했고 편집기 코드의 어디에서 일어났는지 알려 줍니다. 허용하지 않으면 아무것도 보내지 않습니다.",
+      "usageOnly": "익명 사용 통계를 보낼까요? 어떤 기능이 쓰였는지를 셉니다. 허용하지 않으면 아무것도 보내지 않습니다.",
+      "later": "영상, 파일 이름, 폴더, 프로젝트는 절대 보내지 않습니다. 설정 › 개인정보에서 언제든 바꿀 수 있습니다.",
+      "allow": "허용",
+      "decline": "허용 안 함"
+    }
+  },
+  "docs": {
+    "title": "문서",
+    "openStudio": "DroneClean Studio 열기",
+    "home": "홈",
+    "searchPlaceholder": "문서 검색",
+    "searchLabel": "문서 검색",
+    "overview": "문서 개요",
+    "noMatches": "“{{query}}”와 일치하는 페이지가 없습니다.",
+    "documentation": "DroneClean Studio 문서",
+    "userGuide": "DroneClean Studio 사용 설명서",
+    "homeIntro": "설정, 작업 공간, 미디어 가져오기, 타임라인 편집, 내보내기부터 시작하세요. 특정 컨트롤이나 단축키, 문제 해결 방법이 필요할 때는 참조 페이지를 이용하세요.",
+    "startEditing": "편집 시작",
+    "fixProblem": "문제 해결",
+    "groups": {
+      "start": "시작하기",
+      "coreEditing": "기본 편집",
+      "creativeTools": "크리에이티브 도구",
+      "output": "출력",
+      "reference": "참조"
+    },
+    "groupBlurbs": {
+      "start": "브라우저, 작업 공간, 프로젝트, 편집기 레이아웃을 설정합니다.",
+      "coreEditing": "미디어를 가져오고, 타임라인에서 자르고, 미리 보고, 클립 속성을 조정합니다.",
+      "creativeTools": "텍스트, 도형과 마스크, 오디오, 효과, 색상, 전환, 키프레임, 애니메이션, 장면, 로컬 AI.",
+      "output": "브라우저에서 파일을 내보내고 대기 중인 렌더링을 관리합니다."
+    },
+    "related": "관련 문서",
+    "notFoundTitle": "문서 페이지를 찾을 수 없습니다",
+    "notFoundText": "이 주소는 게시된 DroneClean Studio 가이드와 일치하지 않습니다.",
+    "backToDocs": "문서로 돌아가기"
+  }
+}

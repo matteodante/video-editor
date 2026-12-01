@@ -1,0 +1,14 @@
+/target/
+/vendor/
+/out/
+**/node_modules/
+desktop/apps/standalone/dist/
+desktop/apps/standalone/out/
+desktop/packages/*/dist/
+**/.dev-workspace/
+*.node
+.DS_Store
+Thumbs.db
+.env
+.env.*
+*.log

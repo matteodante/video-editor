@@ -1,0 +1,142 @@
+[
+  {
+    "id": "gpu-brightness",
+    "entryPoint": "brightnessFragment",
+    "uniformSize": 16
+  },
+  {
+    "id": "gpu-contrast",
+    "entryPoint": "contrastFragment",
+    "uniformSize": 16
+  },
+  {
+    "id": "gpu-exposure",
+    "entryPoint": "exposureFragment",
+    "uniformSize": 16
+  },
+  {
+    "id": "gpu-hue-shift",
+    "entryPoint": "hueShiftFragment",
+    "uniformSize": 16
+  },
+  {
+    "id": "gpu-invert",
+    "entryPoint": "invertFragment",
+    "uniformSize": 0
+  },
+  {
+    "id": "gpu-levels",
+    "entryPoint": "levelsFragment",
+    "uniformSize": 32
+  },
+  {
+    "id": "gpu-saturation",
+    "entryPoint": "saturationFragment",
+    "uniformSize": 16
+  },
+  {
+    "id": "gpu-temperature",
+    "entryPoint": "temperatureFragment",
+    "uniformSize": 16
+  },
+  {
+    "id": "gpu-grayscale",
+    "entryPoint": "grayscaleFragment",
+    "uniformSize": 16
+  },
+  {
+    "id": "gpu-sepia",
+    "entryPoint": "sepiaFragment",
+    "uniformSize": 16
+  },
+  {
+    "id": "gpu-vibrance",
+    "entryPoint": "vibranceFragment",
+    "uniformSize": 16
+  },
+  {
+    "id": "gpu-posterize",
+    "entryPoint": "posterizeFragment",
+    "uniformSize": 16
+  },
+  {
+    "id": "gpu-threshold",
+    "entryPoint": "thresholdFragment",
+    "uniformSize": 16
+  },
+  {
+    "id": "gpu-gaussian-blur",
+    "entryPoint": "gaussianBlurFragment",
+    "uniformSize": 16
+  },
+  {
+    "id": "gpu-box-blur",
+    "entryPoint": "boxBlurFragment",
+    "uniformSize": 16
+  },
+  {
+    "id": "gpu-vignette",
+    "entryPoint": "vignetteFragment",
+    "uniformSize": 16
+  },
+  {
+    "id": "gpu-sharpen",
+    "entryPoint": "sharpenFragment",
+    "uniformSize": 16
+  },
+  {
+    "id": "gpu-edge-detect",
+    "entryPoint": "edgeDetectFragment",
+    "uniformSize": 16
+  },
+  {
+    "id": "gpu-grain",
+    "entryPoint": "grainFragment",
+    "uniformSize": 16
+  },
+  {
+    "id": "gpu-scanlines",
+    "entryPoint": "scanlinesFragment",
+    "uniformSize": 16
+  },
+  {
+    "id": "gpu-pixelate",
+    "entryPoint": "pixelateFragment",
+    "uniformSize": 16
+  },
+  {
+    "id": "gpu-rgb-split",
+    "entryPoint": "rgbSplitFragment",
+    "uniformSize": 16
+  },
+  {
+    "id": "gpu-twirl",
+    "entryPoint": "twirlFragment",
+    "uniformSize": 16
+  },
+  {
+    "id": "gpu-wave",
+    "entryPoint": "waveFragment",
+    "uniformSize": 16
+  },
+  {
+    "id": "gpu-bulge",
+    "entryPoint": "bulgeFragment",
+    "uniformSize": 16
+  },
+  {
+    "id": "gpu-kaleidoscope",
+    "entryPoint": "kaleidoscopeFragment",
+    "uniformSize": 16
+  },
+  {
+    "id": "gpu-mirror",
+    "entryPoint": "mirrorFragment",
+    "uniformSize": 16
+  },
+  {
+    "id": "gpu-chroma-key",
+    "entryPoint": "chromaKeyFragment",
+    "uniformSize": 32
+  }
+]

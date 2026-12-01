@@ -1,0 +1,24 @@
+[package]
+name = "editor-bridge"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license = "MIT"
+description = "The engine's Node API: one clip's playback as a JavaScript object, for the addon that composes it"
+
+# An rlib with no addon of its own: the product's addon (a cdylib) links it with `extern crate editor_bridge` and
+# every `#[napi]` item here is exported from that addon (docs/v2/designs/stage-seam.md). Its N-API symbols resolve only
+# in the process that loads the addon, so it has no test binary of its own.
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+editor-core.workspace = true
+editor-engine.workspace = true
+editor-gpu.workspace = true
+editor-media.workspace = true
+wgpu.workspace = true
+napi.workspace = true
+napi-derive.workspace = true

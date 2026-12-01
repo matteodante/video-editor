@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["@webgpu/types"],
+    "resolveJsonModule": true,
+    "allowImportingTsExtensions": true,
+    "paths": {
+      "@/*": ["./packages/editor-ui/src/*"]
+    }
+  },
+  "include": ["packages/editor-ui/src", "packages/host-bridge/src"]
+}

@@ -1,0 +1,128 @@
+[
+  {
+    "id": "dissolve",
+    "entryPoint": "dissolveFragment",
+    "uniformSize": 16,
+    "hasDirection": false
+  },
+  {
+    "id": "additiveDissolve",
+    "entryPoint": "additiveDissolveFragment",
+    "uniformSize": 16,
+    "hasDirection": false
+  },
+  {
+    "id": "blurDissolve",
+    "entryPoint": "blurDissolveFragment",
+    "uniformSize": 16,
+    "hasDirection": false
+  },
+  {
+    "id": "dipToColorDissolve",
+    "entryPoint": "dipToColorDissolveFragment",
+    "uniformSize": 32,
+    "hasDirection": false
+  },
+  {
+    "id": "nonAdditiveDissolve",
+    "entryPoint": "nonAdditiveDissolveFragment",
+    "uniformSize": 16,
+    "hasDirection": false
+  },
+  {
+    "id": "smoothCut",
+    "entryPoint": "smoothCutFragment",
+    "uniformSize": 16,
+    "hasDirection": false
+  },
+  {
+    "id": "sparkles",
+    "entryPoint": "sparklesFragment",
+    "uniformSize": 32,
+    "hasDirection": false
+  },
+  {
+    "id": "glitch",
+    "entryPoint": "glitchFragment",
+    "uniformSize": 32,
+    "hasDirection": false
+  },
+  {
+    "id": "pixelate",
+    "entryPoint": "pixelateFragment",
+    "uniformSize": 32,
+    "hasDirection": false
+  },
+  {
+    "id": "chromatic",
+    "entryPoint": "chromaticFragment",
+    "uniformSize": 32,
+    "hasDirection": true
+  },
+  {
+    "id": "radialBlur",
+    "entryPoint": "radialBlurFragment",
+    "uniformSize": 32,
+    "hasDirection": false
+  },
+  {
+    "id": "fade",
+    "entryPoint": "fadeFragment",
+    "uniformSize": 16,
+    "hasDirection": false
+  },
+  {
+    "id": "wipe",
+    "entryPoint": "wipeFragment",
+    "uniformSize": 16,
+    "hasDirection": true
+  },
+  {
+    "id": "slide",
+    "entryPoint": "slideFragment",
+    "uniformSize": 16,
+    "hasDirection": true
+  },
+  {
+    "id": "flip",
+    "entryPoint": "flipFragment",
+    "uniformSize": 16,
+    "hasDirection": true
+  },
+  {
+    "id": "clockWipe",
+    "entryPoint": "clockWipeFragment",
+    "uniformSize": 16,
+    "hasDirection": false
+  },
+  {
+    "id": "iris",
+    "entryPoint": "irisFragment",
+    "uniformSize": 16,
+    "hasDirection": false
+  },
+  {
+    "id": "liquidDistort",
+    "entryPoint": "liquidDistortFragment",
+    "uniformSize": 48,
+    "hasDirection": true
+  },
+  {
+    "id": "lensWarpZoom",
+    "entryPoint": "lensWarpZoomFragment",
+    "uniformSize": 48,
+    "hasDirection": false
+  },
+  {
+    "id": "lightLeakBurn",
+    "entryPoint": "lightLeakBurnFragment",
+    "uniformSize": 48,
+    "hasDirection": true
+  },
+  {
+    "id": "filmGateSlip",
+    "entryPoint": "filmGateSlipFragment",
+    "uniformSize": 48,
+    "hasDirection": false
+  }
+]

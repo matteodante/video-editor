@@ -1,0 +1,282 @@
+{
+  "appShell": {
+    "newVersionAvailable": "Une nouvelle version est disponible. Enregistrez votre travail et rechargez.",
+    "saveAndReload": "Enregistrer et recharger",
+    "reloadWithoutSaving": "Recharger sans enregistrer",
+    "dockPanel": "Ancrer le panneau"
+  },
+  "common": {
+    "save": "Enregistrer",
+    "cancel": "Annuler",
+    "delete": "Supprimer",
+    "discard": "Abandonner",
+    "close": "Fermer",
+    "reset": "Réinitialiser",
+    "done": "Terminé",
+    "loading": "Chargement...",
+    "saving": "Enregistrement...",
+    "deleting": "Suppression...",
+    "clearing": "Effacement...",
+    "queueing": "Mise en file...",
+    "partial": "Partiel",
+    "untitledProject": "Projet sans titre"
+  },
+  "presets": {
+    "profile": {
+      "label": "Profil de couleur",
+      "unset": "Non défini",
+      "suggested": "Suggéré : {{profile}} ?",
+      "apply": "Appliquer",
+      "uncheckedDrone": "D-Log M a été calé sur des images de l'Avata 2 ; sa couleur n'a pas été vérifiée sur ce drone.",
+      "askTitle": "Ces clips DJI ont-ils été filmés en D-Log M ?",
+      "askBody": "Le fichier ne le dit pas. Oui leur applique le profil colorimétrique D-Log M ; vous pouvez le changer sur chaque clip.",
+      "askYes": "Oui, D-Log M",
+      "askNo": "Non, normal"
+    },
+    "looks": {
+      "title": "Looks",
+      "unset": "Aucun",
+      "intensity": "Intensité",
+      "manage": "Gérer les looks…",
+      "add": "Ajouter un .cube",
+      "rename": "Renommer",
+      "remove": "Supprimer",
+      "rowOrder": "Essayer l'autre ordre de lignes",
+      "blueFirst": "bleu en premier",
+      "missing": "Look absent de la bibliothèque",
+      "empty": "Aucun look pour l'instant. Déposez un fichier .cube ici ou utilisez Ajouter un .cube.",
+      "removeConfirm": "Supprimer « {{name}} » de la bibliothèque ?",
+      "removeUsed": "Clips qui utilisent ce look : {{count}}. Supprimer quand même ?",
+      "error": {
+        "range": "Ce look attend des entrées de {{min}} à {{max}}, pas de 0 à 1.",
+        "tooLarge": "Ce look a {{size}} points par côté ; un look peut en avoir au plus {{max}}.",
+        "noGrid": "Ce fichier ne contient qu'une courbe 1D, pas un look 3D.",
+        "invalid": "Ce fichier n'est pas un look .cube valide : {{detail}}",
+        "read": "Le fichier .cube n'a pas pu être lu.",
+        "store": "La bibliothèque de looks n'a pas pu être enregistrée dans le dossier d'espace de travail.",
+        "unavailable": "Ce navigateur ne peut pas ouvrir de sélecteur de fichiers ; déposez le fichier .cube dans la bibliothèque."
+      }
+    },
+    "mixed": "Mixte"
+  },
+  "language": {
+    "label": "Langue",
+    "description": "Choisissez la langue utilisée dans toute l'application.",
+    "ariaLabel": "Langue de l'interface"
+  },
+  "toolbar": {
+    "ariaLabel": "Barre d'outils de l'éditeur",
+    "workspaces": {
+      "motion": "Motion",
+      "label": "Espaces de travail",
+      "edit": "Montage",
+      "color": "Étalonnage",
+      "animate": "Animation"
+    },
+    "backToProjects": "Retour aux projets",
+    "backToProjectsAria": "Retour aux projets",
+    "specs": "{{width}}x{{height}} | {{fps}} ips",
+    "specsDetailed": "{{width}}x{{height}} | {{fps}} ips | {{duration}} | {{clips}} clips | {{media}} médias | {{missing}} manquants",
+    "whatsNew": "Nouveautés",
+    "whatsNewAria": "Nouveautés",
+    "settings": "Paramètres",
+    "keyboardShortcuts": "Raccourcis clavier",
+    "keyboardShortcutsAria": "Raccourcis clavier",
+    "viewOnGitHub": "Voir sur GitHub",
+    "joinDiscord": "Rejoindre Discord",
+    "debugPanel": "Panneau de débogage",
+    "debugPanelAria": "Panneau de débogage",
+    "save": "Enregistrer",
+    "saveAria": "Enregistrer le projet",
+    "export": "Exporter",
+    "exportVideo": "Exporter la vidéo",
+    "downloadProjectZip": "Télécharger le projet (.zip)"
+  },
+  "unsavedChanges": {
+    "title": "Modifications non enregistrées",
+    "descriptionWithName": "Vous avez des modifications non enregistrées dans <strong>{{name}}</strong>. Voulez-vous enregistrer avant de quitter ?",
+    "description": "Vous avez des modifications non enregistrées. Voulez-vous enregistrer avant de quitter ?",
+    "discard": "Abandonner",
+    "saveAndExit": "Enregistrer et quitter",
+    "saving": "Enregistrement..."
+  },
+  "settings": {
+    "title": "Paramètres de l'éditeur",
+    "sections": {
+      "general": "Général",
+      "timeline": "Montage",
+      "ai": "IA",
+      "storage": "Stockage"
+    },
+    "general": {
+      "autoSave": "Enregistrement automatique",
+      "interval": "Intervalle",
+      "intervalMinutes": "{{count}} min",
+      "undoHistoryDepth": "Profondeur de l'historique d'annulation",
+      "uiSounds": "Sons de l'interface",
+      "uiSoundVolume": "Volume du son",
+      "uiSoundVoice": "Thème sonore",
+      "uiSoundPreview": "Aperçu"
+    },
+    "ai": {
+      "captionSampleInterval": "Intervalle d'échantillonnage des sous-titres",
+      "captionSampleIntervalDescription": "Fréquence à laquelle Analyser avec l'IA échantillonne une image pour le sous-titrage.",
+      "seconds": "Secondes",
+      "frames": "Images",
+      "unitSec": "s",
+      "unitFrames": "images",
+      "enterIntervalAboveZero": "Saisissez un intervalle supérieur à zéro.",
+      "captionEstimate": "~{{sceneCount}} {{scenes}} par clip d'1 min à {{fps}} ips",
+      "scene_one": "scène",
+      "scene_other": "scènes",
+      "captionIntervalHint": "{{estimate}}. Des intervalles plus petits produisent des scènes plus denses mais prennent plus de temps à générer.",
+      "defaultCaptionStyle": "Style de sous-titres par défaut",
+      "defaultCaptionStyleDescription": "Style appliqué aux sous-titres générés à partir de transcriptions ou du sous-titrage par IA."
+    },
+    "timeline": {
+      "snapByDefault": "Aimantation par défaut",
+      "snapByDefaultDescription": "Définit l'état initial de l'aimantation à l'ouverture d'un projet.",
+      "showWaveforms": "Afficher les formes d'onde",
+      "showFilmstrips": "Afficher les vignettes vidéo",
+      "enableFilmstripExtraction": "Extraire les bandes d’images",
+      "enableFilmstripExtractionDescription": "Génère des bandes de vignettes vidéo pendant l’importation et l’affichage dans la timeline."
+    },
+    "storage": {
+      "generateMissingProxies": "Générer les proxys manquants",
+      "generateMissingProxiesDescription": "Met en file la génération de proxys pour les vidéos de ce projet qui n'en ont pas encore",
+      "queued": "En file",
+      "generateWithCount": "Générer ({{count}})",
+      "upToDate": "À jour",
+      "clearProjectCache": "Vider le cache du projet",
+      "clearProjectCacheDescription": "Formes d'onde, vignettes vidéo, images GIF, audio décodé",
+      "clear": "Vider",
+      "cleared": "Vidé",
+      "regenerateThumbnails": "Régénérer les vignettes",
+      "regenerateThumbnailsDescription": "Recrée les vignettes de la bibliothèque de médias de ce projet",
+      "regenerate": "Régénérer",
+      "deleteProxies": "Supprimer les proxys",
+      "deleteProxiesDescription": "Supprime les vidéos proxy générées pour ce projet",
+      "deleted": "Supprimé",
+      "localAi": "IA locale",
+      "localAiDescription": "Décharge les runtimes résidents ou efface les modèles téléchargés en cache.",
+      "clearCacheConfirmTitle": "Vider le cache du projet ?",
+      "clearCacheConfirmDescription": "Cela supprimera les formes d'onde, vignettes vidéo, images GIF et audio décodé en cache du projet actuel ({{count}} éléments multimédias). Ils seront régénérés automatiquement si nécessaire. Vos données de projet, fichiers multimédias, vignettes et proxys ne seront pas affectés.",
+      "clearCache": "Vider le cache"
+    },
+    "toasts": {
+      "projectCacheCleared": "Cache du projet vidé",
+      "projectCachePartiallyCleared": "Cache du projet partiellement vidé",
+      "projectCacheNotCleared": "Cache du projet non vidé",
+      "thumbnailsRegenerated": "Vignettes régénérées",
+      "thumbnailsPartiallyRegenerated": "Vignettes partiellement régénérées",
+      "thumbnailsNotRegenerated": "Vignettes non régénérées",
+      "proxiesDeleted": "Proxys supprimés",
+      "proxiesPartiallyDeleted": "Proxys partiellement supprimés",
+      "proxiesNotDeleted": "Proxys non supprimés",
+      "failedToClearCache": "Échec du vidage du cache du projet",
+      "failedToRegenerateThumbnails": "Échec de la régénération des vignettes",
+      "failedToDeleteProxies": "Échec de la suppression des proxys",
+      "itemsUpdated_one": "{{count}} élément mis à jour.",
+      "itemsUpdated_other": "{{count}} éléments mis à jour.",
+      "itemsUpdatedFailed_one": "{{count}} élément mis à jour. Échec : {{failed}}",
+      "itemsUpdatedFailed_other": "{{count}} éléments mis à jour. Échec : {{failed}}"
+    },
+    "feedback": {
+      "couldntClearCache": "Impossible de vider le cache du projet.",
+      "couldntRegenerateThumbnails": "Impossible de régénérer les vignettes.",
+      "couldntDeleteProxies": "Impossible de supprimer les proxys.",
+      "completedForItems_one": "{{action}} terminé pour {{count}} élément.",
+      "completedForItems_other": "{{action}} terminé pour {{count}} éléments.",
+      "moreItems": "{{items}}, +{{count}} de plus",
+      "actionClearCache": "Vider le cache",
+      "actionRegenerateThumbnails": "Régénérer les vignettes",
+      "actionDeleteProxies": "Supprimer les proxys",
+      "noMediaNeededUpdating": "Aucun média du projet n'avait besoin d'être mis à jour.",
+      "couldntProcessItems_one": "{{action}} : impossible de traiter {{count}} élément{{detail}}",
+      "couldntProcessItems_other": "{{action}} : impossible de traiter {{count}} éléments{{detail}}",
+      "partialOutcome": "{{action}} : {{succeeded}}/{{total}} terminés. À vérifier : {{failed}}."
+    },
+    "agentAccess": {
+      "title": "Accès des agents",
+      "description": "Permet à un agent IA exécuté sur ce Mac de lire le projet ouvert, de le modifier et de lancer des exports. Rien ne quitte votre Mac ; activé par défaut, et seul votre compte utilisateur peut y accéder.",
+      "enable": "Autoriser les agents IA",
+      "socketPath": "Socket",
+      "socketDescription": "L'application écoute ici tant que l'interrupteur est activé ; seul votre utilisateur peut le lire.",
+      "copy": "Copier",
+      "copied": "Copié",
+      "conflict": "Une autre fenêtre de DroneClean Studio sert déjà l'accès des agents.",
+      "error": "L'accès des agents n'a pas pu démarrer.",
+      "stateFailed": "L'état de l'accès des agents n'a pas pu être lu.",
+      "snippetsTitle": "Connecter un client",
+      "snippets": {
+        "claudeCodeTitle": "Claude Code",
+        "codexTitle": "Codex",
+        "genericTitle": "Générique (stdio)",
+        "claudeCode": "Exécutez ceci une fois dans un terminal.",
+        "codex": "Ajoutez ceci à ~/.codex/config.toml.",
+        "generic": "L'entrée mcpServers d'un client stdio, comme claude_desktop_config.json de Claude Desktop."
+      },
+      "lastCalls": "Derniers appels",
+      "noCalls": "Aucun appel pour l'instant.",
+      "logFailed": "Le journal n'a pas pu être lu.",
+      "duration": "{{ms}} ms",
+      "undoSteps": "Annuler × {{count}}"
+    },
+    "privacy": {
+      "title": "Confidentialité",
+      "intro": "DroneClean Studio n'envoie rien sur vous ni sur votre travail, sauf si vous l'activez ici.",
+      "crashReports": "Envoyer les rapports de plantage",
+      "crashReportsDescription": "Quand l'éditeur rencontre une erreur, il envoie l'erreur et l'endroit du code où elle s'est produite, avec la version et le système, à Sentry (UE), pour qu'elle soit corrigée.",
+      "usageStats": "Envoyer des statistiques d'utilisation anonymes",
+      "usageStatsDescription": "Compte quelques moments (ouvrir l'app, créer un projet, terminer un export, connecter un agent IA, retirer une ombre) sous un identifiant aléatoire de cette installation, à PostHog (UE). Le désactiver oublie l'identifiant.",
+      "updateCheck": "Rechercher les nouvelles versions",
+      "updateCheckDescription": "Au démarrage de l'app (au plus une fois par jour), demande à GitHub le numéro de la dernière version et vous prévient s'il en existe une plus récente. GitHub voit votre adresse IP ; rien d'autre sur vous ou votre travail n'est envoyé. Désactivée, aucune requête n'est faite.",
+      "updateNoticeTitle": "DroneClean Studio {{version}} est disponible",
+      "updateNoticeDownload": "Télécharger",
+      "updateNoticeLater": "Plus tard",
+      "never": "Jamais envoyés : vos vidéos, images, noms de fichiers et de dossiers, noms de projets ou votre compte. Votre adresse IP n'est pas conservée."
+    }
+  },
+  "telemetry": {
+    "notice": {
+      "title": "Aidez à améliorer DroneClean Studio",
+      "both": "Envoyer des rapports de plantage et des statistiques d'utilisation anonymes ? Les rapports disent ce qui a échoué ; les statistiques comptent les fonctions utilisées. Rien n'est envoyé sans votre accord.",
+      "crashOnly": "Envoyer des rapports de plantage en cas de problème ? Ils disent ce qui a échoué et où dans le code de l'éditeur. Rien n'est envoyé sans votre accord.",
+      "usageOnly": "Envoyer des statistiques d'utilisation anonymes ? Elles comptent les fonctions utilisées. Rien n'est envoyé sans votre accord.",
+      "later": "Jamais vos vidéos, noms de fichiers, dossiers ou projets. Vous pouvez changer cela à tout moment dans Réglages › Confidentialité.",
+      "allow": "Autoriser",
+      "decline": "Ne pas autoriser"
+    }
+  },
+  "docs": {
+    "title": "Documentation",
+    "openStudio": "Ouvrir DroneClean Studio",
+    "home": "Accueil",
+    "searchPlaceholder": "Rechercher dans la documentation",
+    "searchLabel": "Rechercher dans la documentation",
+    "overview": "Aperçu de la documentation",
+    "noMatches": "Aucune page ne correspond à « {{query}} ».",
+    "documentation": "Documentation de DroneClean Studio",
+    "userGuide": "Guide d'utilisation de DroneClean Studio",
+    "homeIntro": "Commencez par la configuration, les espaces de travail, l'importation des médias, le montage sur la timeline et l'exportation. Utilisez les pages de référence quand vous avez besoin d'une commande précise, d'un raccourci ou d'une solution à un problème.",
+    "startEditing": "Commencer le montage",
+    "fixProblem": "Résoudre un problème",
+    "groups": {
+      "start": "Démarrage",
+      "coreEditing": "Montage de base",
+      "creativeTools": "Outils créatifs",
+      "output": "Sortie",
+      "reference": "Référence"
+    },
+    "groupBlurbs": {
+      "start": "Configurez le navigateur, l'espace de travail, les projets et la disposition de l'éditeur.",
+      "coreEditing": "Importez des médias, coupez sur la timeline, prévisualisez et réglez les propriétés des clips.",
+      "creativeTools": "Texte, formes et masques, audio, effets, couleur, transitions, images clés, animation, scènes et IA locale.",
+      "output": "Exportez des fichiers depuis le navigateur et gérez les rendus en file d'attente."
+    },
+    "related": "Voir aussi",
+    "notFoundTitle": "Page de documentation introuvable",
+    "notFoundText": "Cette adresse ne correspond à aucun guide publié de DroneClean Studio.",
+    "backToDocs": "Retour à la documentation"
+  }
+}

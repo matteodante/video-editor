@@ -1,0 +1,461 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { HostBridge, StreamInfo } from '@editor/host-bridge'
+import type { ProjectFile } from '@/document-patch'
+import {
+  buildVideoPreviewDocument,
+  createPreviewOpenSession,
+  createPreviewTransportController,
+  getEffectivePreviewProjectConfig,
+  resolveVideoPreviewSeekFrame,
+  type OpenedPreviewState,
+  type PreviewBox,
+} from './video-preview'
+import { usePlaybackStore } from '@/shared/state/playback'
+import { useItemsStore, useKeyframesStore, useTransitionsStore } from '@/features/preview/deps/timeline-store'
+import { useCompositionsStore } from '@/features/timeline/stores/compositions-store'
+import { useCompositionNavigationStore } from '@/features/timeline/stores/composition-navigation-store'
+import { useMarkersStore } from '@/features/timeline/stores/markers-store'
+import { useProjectStore } from '@/features/projects/stores/project-store'
+import { useTimelineSettingsStore } from '@/features/timeline/stores/timeline-settings-store'
+import type { TimelineItem, TimelineTrack } from '@/types/timeline'
+import type { Project } from '@/types/project'
+
+function makeTrack(id: string, name = 'V1'): TimelineTrack {
+  return {
+    id,
+    name,
+    height: 60,
+    locked: false,
+    visible: true,
+    muted: false,
+    solo: false,
+    order: 0,
+    kind: 'video',
+    items: [],
+  }
+}
+
+function makeShapeItem(id: string, trackId: string, from = 0, durationInFrames = 60): TimelineItem {
+  return {
+    id,
+    type: 'shape',
+    shapeType: 'rectangle',
+    trackId,
+    from,
+    durationInFrames,
+    label: id,
+    fillColor: '#ff0000',
+  } as TimelineItem
+}
+
+function resetStores() {
+  usePlaybackStore.setState({
+    currentFrame: 0,
+    currentFrameEpoch: 0,
+    isPlaying: false,
+    playbackRate: 1,
+    transportMode: 'normal',
+    playbackScrubResumeTransport: null,
+    previewFrame: null,
+    previewFrameEpoch: 0,
+    frameUpdateEpoch: 0,
+    previewItemId: null,
+    masterBusDb: 0,
+    busAudioEq: undefined,
+  })
+  useCompositionNavigationStore.setState({
+    breadcrumbs: [{ compositionId: null, label: 'Main Timeline' }],
+    activeCompositionId: null,
+    stashStack: [],
+    mainHolder: null,
+  })
+  useItemsStore.getState().setTracks([])
+  useItemsStore.getState().setItems([])
+  useTransitionsStore.getState().setTransitions([])
+  useKeyframesStore.getState().setKeyframes([])
+  useCompositionsStore.getState().setCompositions([])
+  useMarkersStore.getState().setMarkers([])
+  useMarkersStore.getState().setInOutPoints(null, null)
+  useTimelineSettingsStore.getState().setTimelineLoading(false)
+}
+
+describe('VideoPreview active composition serialization (Bug 1)', () => {
+  beforeEach(() => {
+    resetStores()
+    const project: Project = {
+      id: 'proj-1',
+      name: 'Test Project',
+      description: '',
+      duration: 0,
+      createdAt: 1,
+      updatedAt: 1,
+      metadata: { width: 1920, height: 1080, fps: 30, backgroundColor: '#000000' },
+    }
+    useProjectStore.getState().setCurrentProject(project)
+  })
+
+  it('serializes Main when activeCompositionId is null, and active composition live state as root timeline on enterComposition and switchToSequence', () => {
+    const mainTrack = makeTrack('t-main')
+    const mainItem = makeShapeItem('main-clip', 't-main', 0, 90)
+    const nestedSub = {
+      id: 'sub-nested',
+      name: 'Nested',
+      editorKind: 'sequence' as const,
+      items: [makeShapeItem('nested-item', 't-nested', 0, 20)],
+      tracks: [makeTrack('t-nested')],
+      transitions: [],
+      keyframes: [],
+      fps: 30,
+      width: 640,
+      height: 360,
+      durationInFrames: 20,
+    }
+    const compoundComp = {
+      id: 'comp-1',
+      name: 'Compound 1',
+      editorKind: 'sequence' as const,
+      items: [
+        makeShapeItem('comp-item-1', 't-comp', 0, 45),
+        {
+          id: 'nested-ref',
+          type: 'composition',
+          compositionId: 'sub-nested',
+          trackId: 't-comp',
+          from: 45,
+          durationInFrames: 20,
+          label: 'Nested',
+          compositionWidth: 640,
+          compositionHeight: 360,
+        } as TimelineItem,
+      ],
+      tracks: [makeTrack('t-comp')],
+      transitions: [],
+      keyframes: [],
+      fps: 60,
+      width: 1080,
+      height: 1920,
+      durationInFrames: 65,
+      backgroundColor: '#112233',
+    }
+    const seqTab = {
+      id: 'seq-1',
+      name: 'Sequence Tab',
+      editorKind: 'sequence' as const,
+      items: [makeShapeItem('seq-item-1', 't-seq', 0, 120)],
+      tracks: [makeTrack('t-seq')],
+      transitions: [],
+      keyframes: [],
+      fps: 24,
+      width: 1280,
+      height: 720,
+      durationInFrames: 120,
+    }
+
+    useItemsStore.getState().setTracks([mainTrack])
+    useItemsStore.getState().setItems([mainItem])
+    useCompositionsStore.getState().setCompositions([compoundComp, nestedSub, seqTab])
+
+    // Root Main timeline
+    const mainDoc = buildVideoPreviewDocument()
+    expect(mainDoc?.timeline.items.map((i) => i.id)).toEqual(['main-clip'])
+    expect((mainDoc?.metadata as { width: number; fps: number }).width).toBe(1920)
+    expect((mainDoc?.metadata as { width: number; fps: number }).fps).toBe(30)
+
+    // Enter compound clip
+    useCompositionNavigationStore.getState().enterComposition('comp-1', 'Compound 1')
+    const liveCompItem = makeShapeItem('comp-item-live', 't-comp', 5, 30)
+    useItemsStore.getState().setItems([...useItemsStore.getState().items, liveCompItem])
+
+    const compDoc = buildVideoPreviewDocument()
+    expect(compDoc?.timeline.items.map((i) => i.id)).toEqual([
+      'comp-item-1',
+      'nested-ref',
+      'comp-item-live',
+    ])
+    // Nested sub-comps remain in compositions array
+    expect(compDoc?.timeline.compositions?.map((c) => c.id)).toContain('sub-nested')
+    // Active composition dimensions & fps override project metadata
+    expect(compDoc?.metadata).toMatchObject({
+      width: 1080,
+      height: 1920,
+      fps: 60,
+      backgroundColor: '#112233',
+    })
+
+    const effectiveConfig = getEffectivePreviewProjectConfig(
+      { width: 1920, height: 1080, backgroundColor: '#000000' },
+      useCompositionsStore.getState().compositionById['comp-1'],
+      30,
+    )
+    expect(effectiveConfig).toEqual({
+      effectiveProject: { width: 1080, height: 1920, backgroundColor: '#112233' },
+      effectiveFps: 60,
+    })
+
+    // Switch to standalone sequence tab
+    useCompositionNavigationStore.getState().switchToSequence('seq-1')
+    const seqDoc = buildVideoPreviewDocument()
+    expect(seqDoc?.timeline.items.map((i) => i.id)).toEqual(['seq-item-1'])
+    expect(seqDoc?.metadata).toMatchObject({
+      width: 1280,
+      height: 720,
+      fps: 24,
+    })
+  })
+})
+
+describe('createPreviewOpenSession (Bug 2 open/patch races & empty timeline)', () => {
+  beforeEach(() => {
+    resetStores()
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('opens empty timelines, defers openedRef until resolve, gates patches during in-flight open, and retries failed opens', async () => {
+    let items: TimelineItem[] = []
+    const makeDoc = (): ProjectFile =>
+      ({
+        schemaVersion: 15,
+        metadata: { width: 1920, height: 1080, fps: 30 },
+        timeline: { tracks: [{ id: 't1' }], items, transitions: [], keyframes: [], compositions: [] },
+      }) as unknown as ProjectFile
+
+    const snapshots: number[] = []
+    const patches: number[] = []
+    type OpenResult = StreamInfo & { generation: number }
+    let resolveFirstOpen!: (info: OpenResult) => void
+    let rejectRetryOpen!: (err: Error) => void
+    let resolveThirdOpen!: (info: OpenResult) => void
+
+    let openCall = 0
+    const openEngine = vi.fn(() => {
+      openCall += 1
+      if (openCall === 1) {
+        return new Promise<OpenResult>((resolve) => {
+          resolveFirstOpen = resolve
+        })
+      }
+      if (openCall === 2) {
+        return new Promise<OpenResult>((_resolve, reject) => {
+          rejectRetryOpen = reject
+        })
+      }
+      return new Promise<OpenResult>((resolve) => {
+        resolveThirdOpen = resolve
+      })
+    })
+
+    const host = {
+      playback: { play: vi.fn(), stop: vi.fn(), seek: vi.fn() },
+      document: {
+        snapshot: vi.fn((_text: string, rev: number) => snapshots.push(rev)),
+        patch: vi.fn((_text: string, rev: number) => patches.push(rev)),
+      },
+    } as unknown as HostBridge
+
+    const box1: PreviewBox = {
+      width: 640,
+      height: 360,
+      scale: 1,
+      projectWidth: 1920,
+      projectHeight: 1080,
+      projectFps: 30,
+      quality: 1,
+    }
+    const openedRef: { current: OpenedPreviewState | null } = { current: null }
+    const openInFlightRef: { current: Promise<void> | null } = { current: null }
+    const streams: number[] = []
+    const redraws: number[] = []
+
+    const session1 = createPreviewOpenSession({
+      host,
+      box: box1,
+      openEngine,
+      openedRef,
+      openInFlightRef,
+      buildDocument: makeDoc,
+      isTimelineLoading: () => false,
+      getActiveGizmoItemId: () => undefined,
+      getStreamInfoOnOpen: (info) => streams.push(info.generation),
+      onRedraw: () => redraws.push(1),
+      log: vi.fn(),
+      record: vi.fn(),
+    })
+
+    // Empty timeline (items = []) MUST still open!
+    session1.push()
+    expect(openEngine).toHaveBeenCalledTimes(1)
+    // openedRef must NOT be set before openEngine resolves.
+    expect(openedRef.current).toBeNull()
+
+    // Document updates while open is in flight must NOT call document.patch or a 2nd openEngine.
+    items = [makeShapeItem('v1', 't1', 0, 30)]
+    session1.push()
+    expect(openEngine).toHaveBeenCalledTimes(1)
+    expect(patches).toEqual([])
+    expect(snapshots).toEqual([])
+
+    // Resolve first open -> marks openedRef, flushes deferred patch!
+    resolveFirstOpen({
+      frames: 1,
+      width: 640,
+      height: 360,
+      rate: { num: 30, den: 1 },
+      preroll: 2,
+      generation: 1,
+    })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(openedRef.current).toEqual({ host, box: box1 })
+    expect(streams).toEqual([1])
+    expect(patches).toEqual([2])
+
+    // Now test concurrent box change + failed open retry.
+    session1.dispose()
+    const box2: PreviewBox = { ...box1, quality: 0.5 }
+    const session2 = createPreviewOpenSession({
+      host,
+      box: box2,
+      openEngine,
+      openedRef,
+      openInFlightRef,
+      buildDocument: makeDoc,
+      isTimelineLoading: () => false,
+      getActiveGizmoItemId: () => undefined,
+      getStreamInfoOnOpen: (info) => streams.push(info.generation),
+      onRedraw: () => redraws.push(1),
+      log: vi.fn(),
+      record: vi.fn(),
+    })
+
+    session2.push()
+    expect(openEngine).toHaveBeenCalledTimes(2)
+    rejectRetryOpen(new Error('transient open error'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(openedRef.current).toBeNull()
+
+    // Retry timer fires after 16ms and opens generation 2.
+    await vi.advanceTimersByTimeAsync(20)
+    expect(openEngine).toHaveBeenCalledTimes(3)
+    resolveThirdOpen({
+      frames: 30,
+      width: 320,
+      height: 180,
+      rate: { num: 30, den: 1 },
+      preroll: 2,
+      generation: 2,
+    })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(openedRef.current).toEqual({ host, box: box2 })
+    expect(streams).toEqual([1, 2])
+    session2.dispose()
+  })
+})
+
+describe('createPreviewTransportController & resolveVideoPreviewSeekFrame (Bugs 2 & 3)', () => {
+  beforeEach(() => {
+    resetStores()
+  })
+
+  it('tracks live totalFramesRef without restarting Play and seeks past initial stream.frames', () => {
+    const play = vi.fn()
+    const stop = vi.fn()
+    const seek = vi.fn()
+    const setPlayingSync = vi.fn()
+    const totalFramesRef = { current: 50 }
+    const effectiveFpsRef = { current: 30 }
+
+    const controller = createPreviewTransportController({
+      playback: { play, stop, seek },
+      streamRate: { num: 30, den: 1 },
+      totalFramesRef,
+      effectiveFpsRef,
+      setPlayingSync,
+    })
+
+    const cleanup = controller.init()
+    expect(seek).toHaveBeenCalledWith(0)
+
+    // Start playing; extending project length via totalFramesRef must NOT restart play.
+    usePlaybackStore.getState().play()
+    expect(play).toHaveBeenCalledTimes(1)
+    expect(setPlayingSync).toHaveBeenLastCalledWith(true)
+
+    totalFramesRef.current = 400
+    expect(play).toHaveBeenCalledTimes(1)
+
+    // Pause -> synchronous setPlayingSync(false) before stop/seek, and seeks to 250 (> initial 50!).
+    usePlaybackStore.getState().setCurrentFrame(250)
+    usePlaybackStore.getState().pause()
+    expect(setPlayingSync).toHaveBeenLastCalledWith(false)
+    expect(stop).toHaveBeenCalledTimes(1)
+    expect(seek).toHaveBeenLastCalledWith(250)
+
+    cleanup()
+  })
+
+  it('stops forward playback on reverse shuttle (J) and steps backward to 0 via rAF seek()', () => {
+    const play = vi.fn()
+    const stop = vi.fn()
+    const seek = vi.fn()
+    const setPlayingSync = vi.fn()
+    const totalFramesRef = { current: 100 }
+    const effectiveFpsRef = { current: 30 }
+    const rafQueue: Array<(time: number) => void> = []
+
+    const controller = createPreviewTransportController({
+      playback: { play, stop, seek },
+      streamRate: { num: 30, den: 1 },
+      totalFramesRef,
+      effectiveFpsRef,
+      setPlayingSync,
+      requestFrame: (cb) => {
+        rafQueue.push(cb)
+        return rafQueue.length
+      },
+      cancelFrame: vi.fn(),
+    })
+
+    const cleanup = controller.init()
+    usePlaybackStore.getState().setCurrentFrame(20)
+    usePlaybackStore.getState().play()
+    expect(play).toHaveBeenCalledTimes(1)
+
+    // Press J -> reverse shuttle stops forward playback immediately.
+    usePlaybackStore.getState().shuttleReverse()
+    expect(setPlayingSync).toHaveBeenLastCalledWith(false)
+    expect(stop).toHaveBeenCalledTimes(1)
+    expect(rafQueue).toHaveLength(1)
+
+    // First rAF establishes baseline timestamp (dt=0), subsequent 100ms ticks step backward by 3 frames each at 30fps.
+    rafQueue.shift()!(1000)
+    rafQueue.shift()!(1100)
+    expect(usePlaybackStore.getState().currentFrame).toBe(17)
+    expect(seek).toHaveBeenLastCalledWith(17)
+    expect(usePlaybackStore.getState().isPlaying).toBe(true)
+
+    // Step until reaching frame 0 and verify it pauses cleanly.
+    let t = 1100
+    while (rafQueue.length > 0 && t < 3000) {
+      t += 100
+      rafQueue.shift()!(t)
+    }
+    expect(usePlaybackStore.getState().currentFrame).toBe(0)
+    expect(usePlaybackStore.getState().isPlaying).toBe(false)
+    expect(seek).toHaveBeenLastCalledWith(0)
+
+    cleanup()
+  })
+
+  it('respects previewFrameEpoch >= currentFrameEpoch when resolving seek frame', () => {
+    usePlaybackStore.getState().setCurrentFrame(10)
+    usePlaybackStore.getState().setPreviewFrame(40)
+    expect(resolveVideoPreviewSeekFrame(usePlaybackStore.getState())).toBe(40)
+
+    // Undo / sub-comp transition updates currentFrame without clearing hover previewFrame.
+    usePlaybackStore.getState().setCurrentFrame(15)
+    expect(resolveVideoPreviewSeekFrame(usePlaybackStore.getState())).toBe(15)
+  })
+})

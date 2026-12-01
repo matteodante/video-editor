@@ -1,0 +1,23 @@
+{
+  "name": "@editor/electron-main",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "description": "The Electron shell's halves of ElectronHostBridge: the preload that implements HostBridge, and the main process's frame sending",
+  "type": "module",
+  "exports": {
+    "./preload": "./src/preload.ts",
+    "./frames": "./src/frames.ts",
+    "./channels": "./src/channels.ts",
+    "./engine-host": "./src/engine-host.ts",
+    "./engine-worker": "./src/engine-worker.ts",
+    "./app-shell": "./src/app-shell.ts",
+    "./ai-host": "./src/ai-host.ts",
+    "./ai-worker": "./src/ai-worker.ts",
+    "./workspace-fs": "./src/workspace-fs.ts",
+    "./workspace-ipc": "./src/workspace-ipc.ts"
+  },
+  "dependencies": {
+    "@editor/host-bridge": "0.0.0"
+  }
+}

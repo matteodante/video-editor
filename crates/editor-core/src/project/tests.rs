@@ -1,0 +1,1233 @@
+use super::*;
+use crate::lottie::LoopMode;
+use crate::text::{Font, HAlign, TextShadow, VAlign};
+
+fn project(items: &str, extra_timeline: &str) -> String {
+    format!(
+        r##"{{"schemaVersion": 15, "id": "p", "name": "p",
+              "metadata": {{"width": 320, "height": 180, "fps": 24, "backgroundColor": "#202020"}},
+              "timeline": {{"tracks": [
+                  {{"id": "track-0", "kind": "video", "visible": true, "solo": false, "order": 0, "items": []}},
+                  {{"id": "track-1", "kind": "video", "visible": true, "solo": false, "order": 1, "items": []}}],
+                "items": [{items}], "transitions": [], "keyframes": [], "compositions": []{extra_timeline}}}}}"##
+    )
+}
+
+const IMAGE: &str = r#"{"id": "a", "trackId": "track-0", "from": 0, "durationInFrames": 48, "type": "image",
+        "mediaId": "m", "sourceWidth": 320, "sourceHeight": 180}"#;
+
+#[test]
+fn reads_an_image_layer_and_the_background() {
+    let p = Project::parse(&project(IMAGE, "")).unwrap();
+    assert_eq!(
+        (p.width, p.height, p.background),
+        (320, 180, [0x20, 0x20, 0x20])
+    );
+    let layers = p.layers_at(0);
+    assert_eq!(layers.len(), 1);
+    assert_eq!(layers[0].source_size, Some((320.0, 180.0)));
+    assert!(
+        p.layers_at(48).is_empty(),
+        "an item ends before from + durationInFrames"
+    );
+}
+
+#[test]
+fn draws_the_highest_order_first() {
+    let under = r#"{"id": "u", "trackId": "track-1", "from": 0, "durationInFrames": 48, "type": "image", "mediaId": "m"}"#;
+    let p = Project::parse(&project(&format!("{IMAGE}, {under}"), "")).unwrap();
+    let ids: Vec<&str> = p.layers_at(0).iter().map(|l| l.id.as_str()).collect();
+    assert_eq!(ids, ["u", "a"]);
+}
+
+#[test]
+fn reads_masks_and_whom_they_cut() {
+    let mask = |extra: &str| {
+        format!(
+            r##"{{"id": "m", "trackId": "track-0", "from": 0, "durationInFrames": 48, "type": "shape",
+                "shapeType": "ellipse", "fillColor": "#ffffff", "isMask": true{extra},
+                "transform": {{"x": 0, "y": 0, "width": 100, "height": 60, "rotation": 0, "opacity": 1}}}}"##
+        )
+    };
+    let under = r#"{"id": "u", "trackId": "track-1", "from": 0, "durationInFrames": 48, "type": "image", "mediaId": "m"}"#;
+    let p = Project::parse(&project(
+        &format!(
+            r#"{}, {under}"#,
+            mask(r#", "maskType": "alpha", "maskInvert": true, "maskOpacity": 70"#)
+        ),
+        "",
+    ))
+    .unwrap();
+    let cut = p.masks_over(&p.layers()[0], 0);
+    assert_eq!(cut.len(), 1);
+    assert_eq!(
+        (&cut[0].shape, cut[0].clip, cut[0].invert, cut[0].opacity),
+        (&MaskShapeKind::Ellipse, false, true, 0.7)
+    );
+    assert!(cut[0].aspect_locked);
+    // outside its frames, or on the layer's own track or below, a mask cuts nothing
+    assert!(p.masks_over(&p.layers()[0], 48).is_empty());
+    let same = format!(r#"{}, {}"#, mask("").replace("track-0", "track-1"), under);
+    let p = Project::parse(&project(&same, "")).unwrap();
+    assert!(p.masks_over(&p.layers()[0], 0).is_empty());
+    // every shape, with what each reads and 0.1.11's defaults
+    let shaped = |shape: &str, extra: &str| {
+        let m = mask(extra).replace(r#""ellipse""#, &format!(r#""{shape}""#));
+        let p = Project::parse(&project(&format!("{m}, {under}"), "")).unwrap();
+        let m = p.masks_over(&p.layers()[0], 0)[0].clone();
+        (m.shape, m.corner_radius)
+    };
+    assert_eq!(
+        shaped("star", ""),
+        (
+            MaskShapeKind::Star {
+                points: 5.0,
+                inner_radius: 0.5
+            },
+            0.0
+        )
+    );
+    assert_eq!(
+        shaped("polygon", r#", "points": 5, "cornerRadius": 8"#),
+        (MaskShapeKind::Polygon { points: 5.0 }, 8.0)
+    );
+    assert_eq!(
+        shaped("triangle", r#", "direction": "left""#).0,
+        MaskShapeKind::Triangle(TriangleDirection::Left)
+    );
+    assert_eq!(shaped("heart", "").0, MaskShapeKind::Heart);
+    assert_eq!(
+            shaped(
+                "path",
+                r#", "pathClosed": false, "pathVertices": [{"position": [0.1, 0.2], "inHandle": [0, 0], "outHandle": [0.2, -0.1], "tangentMode": "smooth"}]"#
+            )
+            .0,
+            MaskShapeKind::Path(vec![MaskVertex {
+                position: [0.1, 0.2],
+                in_handle: [0.0, 0.0],
+                out_handle: [0.2, -0.1],
+            }])
+        );
+    let free = mask("").replace(
+        r#""rotation": 0"#,
+        r#""rotation": 0, "aspectRatioLocked": false"#,
+    );
+    let p = Project::parse(&project(&format!("{free}, {under}"), "")).unwrap();
+    assert!(!p.masks_over(&p.layers()[0], 0)[0].aspect_locked);
+    // unknown extra keys on a mask emit warnings instead of refusing the project (D24)
+    let pinned = mask(r#", "cornerPin": {"topLeft": [0, 0]}"#);
+    let p = Project::parse(&project(&format!("{pinned}, {under}"), "")).unwrap();
+    assert!(
+        p.warnings.iter().any(|w| w.contains("cornerPin")),
+        "warnings should name cornerPin: {:?}",
+        p.warnings
+    );
+    for (extra, needle) in [
+        (r#", "direction": "sideways""#, "direction"),
+        (r#", "pathVertices": [{"position": [0.1]}]"#, "position"),
+    ] {
+        let m = mask(extra).replace(r#""ellipse""#, r#""path""#);
+        let m = if needle == "direction" {
+            m.replace(r#""path""#, r#""triangle""#)
+        } else {
+            m
+        };
+        let e = Project::parse(&project(&format!("{m}, {under}"), "")).unwrap_err();
+        assert!(e.0.contains(needle), "{e} should name {needle}");
+    }
+    let blob = mask("").replace(r#""ellipse""#, r#""blob""#);
+    assert!(
+        Project::parse(&project(&format!("{blob}, {under}"), ""))
+            .unwrap_err()
+            .0
+            .contains("blob mask")
+    );
+    let drawn = mask("").replace(r#""isMask": true"#, r#""isMask": false"#);
+    let parsed = Project::parse(&project(&format!("{drawn}, {under}"), "")).unwrap();
+    assert!(
+        parsed
+            .layers()
+            .iter()
+            .any(|l| matches!(l.content, Content::Shape(_))),
+        "drawn shape should parse as a Content::Shape layer"
+    );
+    // a feather on a clip mask is ignored, as 0.1.11 forces it to 0; an alpha mask keeps it
+    let clip = mask(r#", "maskFeather": 9"#);
+    let p = Project::parse(&project(&format!("{clip}, {under}"), "")).unwrap();
+    assert_eq!(p.masks_over(&p.layers()[0], 0)[0].feather, 0.0);
+    let alpha = mask(r#", "maskType": "alpha", "maskFeather": 9"#);
+    let p = Project::parse(&project(&format!("{alpha}, {under}"), "")).unwrap();
+    assert_eq!(p.masks_over(&p.layers()[0], 0)[0].feather, 9.0);
+}
+
+#[test]
+fn reads_sub_compositions_and_their_layers() {
+    let composition = |items: &str, extra: &str| {
+        format!(
+            r#", "compositions": [{{"id": "S", "name": "S", "fps": 30, "width": 320, "height": 180,
+                  "durationInFrames": 12, "transitions": [], "keyframes": [],
+                  "tracks": [{{"id": "track-0", "kind": "video", "order": 0, "items": []}}],
+                  "items": [{items}]{extra}}}]"#
+        )
+    };
+    let layer = |extra: &str| {
+        format!(
+            r#"{{"id": "k", "trackId": "track-0", "from": 4, "durationInFrames": 48, "type": "composition",
+                  "compositionId": "S", "compositionWidth": 160, "compositionHeight": 90{extra}}}"#
+        )
+    };
+    let p = Project::parse(&project(
+        &layer(r#", "sourceStart": 2, "speed": 2"#),
+        &composition(IMAGE, ""),
+    ))
+    .unwrap();
+    assert_eq!(
+        p.layers()[0].content,
+        Content::Composition {
+            id: "S".into(),
+            width: 160.0,
+            height: 90.0,
+            source_start: 2,
+            speed: 2.0,
+            source_fps: None,
+        }
+    );
+    let s = &p.compositions["S"];
+    assert_eq!((s.fps, s.duration_in_frames), (30.0, 12));
+    assert_eq!(s.timeline.layers().len(), 1);
+    // blend modes and transitions inside sub-compositions are unlocked (D24)
+    let blended = IMAGE.replace(
+        r#""type": "image""#,
+        r#""type": "image", "blendMode": "multiply""#,
+    );
+    let sub_blended = Project::parse(&project(&layer(""), &composition(&blended, ""))).unwrap();
+    assert_eq!(
+        sub_blended.compositions["S"].timeline.layers()[0].blend_mode,
+        3
+    );
+    for (items, extra, needle) in [
+        (layer(r#", "fadeIn": 1"#), composition(IMAGE, ""), "fades"),
+        (
+            layer(r#", "sourceStart": 2.5"#),
+            composition(IMAGE, ""),
+            "not a whole frame",
+        ),
+        (
+            layer("").replace("160", "160.4"),
+            composition(IMAGE, ""),
+            "not a whole size",
+        ),
+        (
+            layer(""),
+            composition(IMAGE, r#", "compositionControls": [{"id": "c"}]"#),
+            "controls",
+        ),
+        // a composition playing itself, through another
+        (
+            layer(""),
+            composition(&layer("").replace(r#""k""#, r#""inner""#), ""),
+            "plays itself",
+        ),
+    ] {
+        let e = Project::parse(&project(&items, &extra)).unwrap_err();
+        assert!(e.0.contains(needle), "{e} should name {needle}");
+    }
+}
+
+#[test]
+fn reads_nulls_parents_links_and_expressions() {
+    let null = r#"{"id": "n", "trackId": "track-1", "from": 0, "durationInFrames": 48, "type": "controller",
+            "controllerKind": "null", "transform": {"x": 10, "y": 0, "width": 100, "height": 100, "rotation": 0}}"#;
+    let child = IMAGE.replace(
+            r#""type": "image""#,
+            r#""type": "image", "transformParent": {"parentItemId": "n",
+                "parentReference": {"x": 0, "y": 0, "width": 100, "height": 100, "rotation": 0},
+                "childLocalReference": {"x": 0, "y": 0, "width": 320, "height": 180, "rotation": 0},
+                "childWorldReference": {"x": 0, "y": 0, "width": 320, "height": 180, "rotation": 0}}"#,
+        );
+    let keyframes = r#", "keyframes": [{"itemId": "a", "properties": [],
+            "propertyLinks": [{"type": "link", "targetProperty": "rotation", "sourceItemId": "n",
+                "sourceProperty": "rotation", "enabled": true, "timeOffsetFrames": 2}],
+            "expressions": [{"type": "expression", "targetProperty": "opacity", "source": "0.5", "enabled": true},
+                {"type": "link", "targetProperty": "volume", "sourceItemId": "n", "sourceProperty": "x",
+                 "enabled": true, "timeOffsetFrames": 0}]}]"#;
+    let p = Project::parse(&project(&format!("{null}, {child}"), keyframes)).unwrap();
+    let t = &p.timeline;
+    assert_eq!(t.controller("n").map(|c| c.from), Some(0));
+    assert_eq!(
+        t.layer("a")
+            .and_then(|l| l.parent.as_ref())
+            .and_then(|b| b.parent.as_deref()),
+        Some("n")
+    );
+    let k = t.keyframes("a").expect("a link animates its item");
+    // the link on `volume` is kept by no drawing of 0.1.11's, so not by v2's
+    assert_eq!((k.links.len(), k.expressions.len()), (1, 1));
+    assert_eq!(k.links[0].offset, 2.0);
+    // the null draws nothing
+    assert_eq!(p.layers_at(0).len(), 1);
+}
+
+#[test]
+fn refuses_the_graph_it_does_not_resolve() {
+    let text = r#"{"id": "t", "trackId": "track-1", "from": 0, "durationInFrames": 48, "type": "text",
+            "text": "Hi", "transform": {"x": 0, "y": 0, "width": 200, "height": 60, "rotation": 0, "opacity": 1}}"#;
+    let bound = |parent: &str| {
+        format!(
+            r#""transformParent": {{"parentItemId": "{parent}",
+                "childLocalReference": {{"x": 0, "y": 0, "width": 10, "height": 10, "rotation": 0}},
+                "childWorldReference": {{"x": 0, "y": 0, "width": 10, "height": 10, "rotation": 0}}}}"#
+        )
+    };
+    let adjustment = r#"{"id": "adj", "trackId": "track-1", "from": 0, "durationInFrames": 48, "type": "adjustment",
+            "effects": []}"#;
+    // text with a parent and as a parent now parse cleanly (M6, Appendix C #41)
+    assert!(
+        Project::parse(&project(
+            &format!(
+                "{IMAGE}, {}",
+                text.replace(
+                    r#""type": "text""#,
+                    &format!(r#""type": "text", {}"#, bound("a"))
+                )
+            ),
+            ""
+        ))
+        .is_ok()
+    );
+    assert!(
+        Project::parse(&project(
+            &format!(
+                "{text}, {}",
+                IMAGE.replace(
+                    r#""type": "image""#,
+                    &format!(r#""type": "image", {}"#, bound("t"))
+                )
+            ),
+            ""
+        ))
+        .is_ok()
+    );
+    let cases = [
+            (
+                format!(
+                    "{adjustment}, {}",
+                    IMAGE.replace(
+                        r#""type": "image""#,
+                        &format!(r#""type": "image", {}"#, bound("adj"))
+                    )
+                ),
+                "the parent `adj`",
+            ),
+            (
+                r#"{"id": "n", "trackId": "track-1", "from": 0, "durationInFrames": 48, "type": "controller",
+                    "controllerKind": "spline"}"#
+                    .to_string(),
+                "a controller of a kind",
+            ),
+        ];
+    for (items, needle) in cases {
+        let e = Project::parse(&project(&items, "")).unwrap_err();
+        assert!(e.0.contains(needle), "{e} should name {needle}");
+    }
+    let reads_adjustment = r#", "keyframes": [{"itemId": "a", "properties": [], "expressions": [
+            {"type": "expression", "targetProperty": "x", "source": "prop('adj', 'x')", "enabled": true}]}]"#;
+    let e = Project::parse(&project(
+        &format!("{adjustment}, {IMAGE}"),
+        reads_adjustment,
+    ))
+    .unwrap_err();
+    assert!(e.0.contains("reads the item `adj`"), "{e}");
+}
+
+#[test]
+fn refuses_what_it_does_not_draw() {
+    let cases = [
+        (
+            IMAGE.replace(
+                r#""type": "image""#,
+                r#""type": "image", "blendMode": "plus-lighter""#,
+            ),
+            "plus-lighter",
+        ),
+        (
+            IMAGE.replace(
+                r#""type": "image""#,
+                &effect(r#""gpuEffectType": "gpu-nonexistent""#),
+            ),
+            "the effect `gpu-nonexistent`",
+        ),
+        (
+            IMAGE.replace(
+                r#""type": "image""#,
+                r#""type": "image", "effects": [{"id": "e", "enabled": true, "audioPulse": {},
+                        "effect": {"type": "gpu-effect", "gpuEffectType": "gpu-invert"}}]"#,
+            ),
+            "driven by audio",
+        ),
+        (
+            IMAGE.replace(
+                r#""type": "image""#,
+                r#""type": "image", "effects": [{"id": "e", "enabled": true,
+                        "effect": {"type": "css-filter"}}]"#,
+            ),
+            "not a GPU effect",
+        ),
+        (
+            IMAGE.replace(
+                r#""type": "image""#,
+                &effect(r#""gpuEffectType": "gpu-brightness", "params": {"amount": "x"}"#),
+            ),
+            "gpu-brightness",
+        ),
+    ];
+    for (items, needle) in cases {
+        let e = Project::parse(&project(&items, "")).unwrap_err();
+        assert!(e.0.contains(needle), "{e} should name {needle}");
+    }
+    let e = Project::parse(&project(IMAGE, r#", "transitions": [{"id": "t"}]"#)).unwrap_err();
+    assert!(e.0.contains("the transition `t`"), "{e}");
+    let old = project(IMAGE, "").replace(r#""schemaVersion": 15"#, r#""schemaVersion": 10"#);
+    assert!(Project::parse(&old).unwrap_err().0.contains("schema 10"));
+}
+
+#[test]
+fn audio_items_join_their_tracks_in_the_order_of_the_sum() {
+    let audio = |id: &str, track: &str, extra: &str| {
+        format!(
+            r#"{{"id": "{id}", "trackId": "{track}", "from": 3, "durationInFrames": 30, "type": "audio",
+                    "mediaId": "m", "src": "blob:x", "trimStart": 4{extra}}}"#
+        )
+    };
+    let items = [
+        audio("a", "track-0", r#", "volume": -2, "audioFadeIn": 0.5"#),
+        audio("b", "track-1", r#", "sourceStart": 9, "sourceFps": 25"#),
+    ]
+    .join(", ");
+    let json = project(&items, r#", "masterBusDb": -3"#)
+        .replace(
+            r#""order": 1, "items": []}"#,
+            r#""order": 1, "items": [], "muted": true, "volume": 1.5}"#,
+        )
+        .replace(
+            r#""keyframes": []"#,
+            r#""keyframes": [{"itemId": "a", "properties": [{"property": "volume",
+                    "keyframes": [{"id": "k", "frame": 0, "value": -6, "easing": "linear"}]}]}]"#,
+        );
+    let p = Project::parse(&json).unwrap();
+    let plan = p.audio().unwrap();
+    // tracks by descending order: track-1 first
+    let ids: Vec<&str> = plan.clips.iter().map(|c| c.id.as_str()).collect();
+    assert_eq!(ids, ["b", "a"]);
+    let (b, a) = (&plan.clips[0], &plan.clips[1]);
+    assert_eq!(
+        (b.source_start, b.source_rate, b.volume_db, b.muted),
+        (9, crate::time::Rate::new(25, 1), 1.5, true)
+    );
+    assert_eq!(
+        (a.source_start, a.volume_db, a.muted, a.fade_in.frames),
+        (4, -2.0, false, 12)
+    );
+    assert_eq!(a.volume_keyframes.len(), 1);
+    assert_eq!((plan.master_db, plan.duration_in_frames), (-3.0, 33));
+    assert_eq!(plan.active().count(), 1);
+}
+
+#[test]
+fn refuses_the_audio_it_does_not_mix() {
+    let audio = |extra: &str| {
+        format!(
+            r#"{{"id": "a", "trackId": "track-0", "from": 0, "durationInFrames": 30, "type": "audio",
+                    "mediaId": "m"{extra}}}"#
+        )
+    };
+    for (extra, needle) in [
+        (r#", "speedCurve": {"keys": []}"#, "speedCurve"),
+        (r#", "sourceFrameOffset": {}"#, "sourceFrameOffset"),
+        (r#", "sourceStart": -1"#, "negative source frame"),
+    ] {
+        let e = Project::parse(&project(&audio(extra), "")).unwrap_err();
+        assert!(e.0.contains(needle), "{e} should name {needle}");
+    }
+    let extra_field = Project::parse(&project(&audio(r#", "effects": []"#), "")).unwrap();
+    assert!(
+        extra_field.warnings.iter().any(|w| w.contains("`effects`")),
+        "warnings should name effects: {:?}",
+        extra_field.warnings
+    );
+    // M9 unlocks: speed, reverse, pitch, EQ, ducking, fractional sourceStart, and busAudioEq.
+    let unlocked = Project::parse(&project(
+        &audio(
+            r#", "speed": 1.5, "isReversed": true, "audioPitchSemitones": 2, "audioPitchCents": 50, "audioEqEnabled": true, "audioEqLowGainDb": 3, "audioDucking": {"enabled": true, "targetGainDb": -9}, "sourceStart": 2.5"#,
+        ),
+        r#", "busAudioEq": {"enabled": true, "lowGainDb": 3}"#,
+    ))
+    .unwrap();
+    assert!(unlocked.warnings.is_empty(), "{:?}", unlocked.warnings);
+    assert!(unlocked.bus_audio_eq.as_ref().is_some_and(|eq| eq.enabled));
+    let plan = unlocked.audio().unwrap();
+    assert!(plan.bus_audio_eq.is_some());
+    assert_eq!(plan.clips.len(), 1);
+    let c = &plan.clips[0];
+    assert_eq!(c.speed, 1.5);
+    assert!(c.is_reversed);
+    assert!((c.pitch_semitones - 2.5).abs() < 1e-6);
+    assert!((c.source_start_exact - 2.5).abs() < 1e-6);
+    assert!(c.eq.as_ref().is_some_and(|e| e.low_gain_db == 3.0));
+    assert!(c.ducking.as_ref().is_some_and(|d| d.target_gain_db == -9.0));
+
+    // shorter than a second at 59.94 with something to mix: 0.1.11's grid throws on its length
+    let ntsc = project(&audio(""), "").replace(r#""fps": 24"#, r#""fps": 59.94"#);
+    let e = Project::parse(&ntsc).unwrap().audio().unwrap_err();
+    assert!(e.0.contains("shorter than a second"), "{e}");
+}
+
+const VIDEO: &str = r#"{"id": "v", "trackId": "track-0", "from": 7, "durationInFrames": 40, "type": "video",
+        "mediaId": "m", "sourceWidth": 320, "sourceHeight": 180, "src": "blob:x", "sourceFps": 29.97,
+        "trimStart": 11, "sourceEnd": 51, "sourceDuration": 90, "speed": 1, "volume": 0, "audioEqLowGainDb": 2}"#;
+
+#[test]
+fn reads_a_video_layer_with_both_of_its_source_starts() {
+    let p = Project::parse(&project(VIDEO, "")).unwrap();
+    let layer = &p.layers_at(7)[0];
+    assert_eq!(layer.source_size, Some((320.0, 180.0)));
+    let Content::Video {
+        media_id,
+        clip,
+        speaks,
+        ..
+    } = &layer.content
+    else {
+        panic!("a video");
+    };
+    assert_eq!((media_id.as_str(), *speaks), ("m", true));
+    // the mapping reads `sourceStart` alone, the span `sourceStart ?? trimStart ?? offset ?? 0`
+    assert_eq!(clip.timing.source_start, None);
+    assert_eq!(clip.span_source_start, 11.0);
+    assert_eq!(
+        (clip.from, clip.span_from, clip.duration_in_frames),
+        (7, 7, 40.0)
+    );
+    assert_eq!(clip.timing.source_rate, Some(crate::time::to_rate(29.97)));
+    assert_eq!(
+        (clip.timing.source_end, clip.source_duration),
+        (Some(51.0), Some(90.0))
+    );
+    let offset = VIDEO.replace(r#""trimStart": 11"#, r#""offset": 5"#);
+    let p = Project::parse(&project(&offset, "")).unwrap();
+    let Content::Video { clip, .. } = &p.layers_at(7)[0].content else {
+        panic!("a video");
+    };
+    assert_eq!(clip.span_source_start, 5.0);
+}
+
+#[test]
+fn refuses_a_video_s_stages_by_name_and_its_sound_in_the_mix() {
+    for (extra, says) in [
+        (r#", "motionBlur": {"shutter": 180}"#, "`motionBlur`"),
+        (r#", "speedCurve": {}"#, "`speedCurve`"),
+        (r#", "sourceFrameOffset": {}"#, "`sourceFrameOffset`"),
+        (r#", "isReversed": true"#, "reversed"),
+        (r#", "fadeIn": 0.5"#, "fades"),
+        (r#", "speed": 0"#, "not a positive number"),
+        (
+            r#", "look": {"id": "bad", "cube": "NOT A VALID CUBE"}"#,
+            "invalid `.cube`",
+        ),
+    ] {
+        let json = project(
+            &VIDEO
+                .replace(r#", "speed": 1"#, "")
+                .replace("}", &format!("{extra}}}")),
+            "",
+        );
+        let e = Project::parse(&json).unwrap_err();
+        assert!(e.0.contains(says), "{extra}: {e}");
+    }
+    // `inputColor` and `look` are parsed (M7)
+    let graded = VIDEO.replace(
+        r#""volume": 0"#,
+        r#""volume": 0, "inputColor": "dlog-m", "look": {"id": "teal", "intensity": 0.75}"#,
+    );
+    let parsed_graded = Project::parse(&project(&graded, "")).unwrap();
+    let Content::Video {
+        input_color, look, ..
+    } = &parsed_graded.layers_at(7)[0].content
+    else {
+        panic!("a video");
+    };
+    assert_eq!(input_color.as_deref(), Some("dlog-m"));
+    assert_eq!(
+        look.as_ref().map(|l| (l.id.as_str(), l.intensity)),
+        Some(("teal", 0.75))
+    );
+    let unknown_key_json = project(
+        &VIDEO
+            .replace(r#", "speed": 1"#, "")
+            .replace("}", r#", "unknownFutureKey": []}"#),
+        "",
+    );
+    let parsed = Project::parse(&unknown_key_json).unwrap();
+    assert!(
+        parsed
+            .warnings
+            .iter()
+            .any(|w| w.contains("unknownFutureKey")),
+        "warnings should name unknownFutureKey: {:?}",
+        parsed.warnings
+    );
+    // `none` is an answer: no input transform
+    let none = VIDEO.replace(r#""volume": 0"#, r#""volume": 0, "inputColor": "none""#);
+    assert!(Project::parse(&project(&none, "")).is_ok());
+    // M9 unlocks embedded video audio in the mix; muted or without `src` remains silent.
+    let video_plan = Project::parse(&project(VIDEO, ""))
+        .unwrap()
+        .audio()
+        .unwrap();
+    assert_eq!(video_plan.clips.len(), 1);
+    assert_eq!(video_plan.clips[0].id, "v");
+    assert!(
+        video_plan.clips[0]
+            .eq
+            .as_ref()
+            .is_some_and(|e| e.low_gain_db == 2.0)
+    );
+    for silent in [
+        VIDEO.replace(
+            r#""volume": 0"#,
+            r#""volume": 0, "embeddedAudioMuted": true"#,
+        ),
+        VIDEO.replace(r#""src": "blob:x", "#, ""),
+    ] {
+        assert!(
+            Project::parse(&project(&silent, ""))
+                .unwrap()
+                .audio()
+                .unwrap()
+                .clips
+                .is_empty()
+        );
+    }
+}
+
+#[test]
+fn mixes_solo_tracks_subcompositions_and_audio_transitions() {
+    let raw = r#"{
+        "schemaVersion": 15,
+        "id": "p",
+        "name": "p",
+        "metadata": { "width": 1920, "height": 1080, "fps": 24 },
+        "timeline": {
+            "masterBusDb": -1.5,
+            "tracks": [
+                { "id": "t0", "order": 0, "solo": true, "muted": false, "volume": 0 },
+                { "id": "t1", "order": 1, "solo": false, "muted": false, "volume": 0 }
+            ],
+            "items": [
+                { "id": "a1", "trackId": "t0", "from": 0, "durationInFrames": 30, "type": "audio", "mediaId": "m1" },
+                { "id": "a2", "trackId": "t0", "from": 24, "durationInFrames": 30, "type": "audio", "mediaId": "m2" },
+                { "id": "bg", "trackId": "t1", "from": 0, "durationInFrames": 48, "type": "audio", "mediaId": "m3" },
+                { "id": "comp-clip", "trackId": "t0", "from": 10, "durationInFrames": 24, "type": "composition", "compositionId": "sub1", "compositionWidth": 1920, "compositionHeight": 1080 }
+            ],
+            "transitions": [
+                { "id": "tr1", "type": "crossfade", "presentation": "fade", "leftClipId": "a1", "rightClipId": "a2", "trackId": "t0", "durationInFrames": 6, "timing": "linear", "alignment": 0.5 }
+            ],
+            "compositions": [
+                {
+                    "id": "sub1", "name": "Sub", "fps": 24, "width": 1920, "height": 1080, "durationInFrames": 24,
+                    "tracks": [{ "id": "st0", "order": 0 }],
+                    "items": [{ "id": "sa", "trackId": "st0", "from": 2, "durationInFrames": 20, "type": "audio", "mediaId": "m4" }]
+                }
+            ]
+        }
+    }"#;
+    let p = Project::parse(raw).unwrap();
+    let plan = p.audio().unwrap();
+    assert_eq!(plan.clips.len(), 4);
+    assert_eq!(plan.active().count(), 3);
+    assert_eq!(plan.transitions.len(), 1);
+    assert_eq!(plan.transitions[0].left_clip_id, "a1");
+    assert!(plan.clips.iter().any(|c| c.id == "sa" && c.from == 12));
+    assert!(plan.clips.iter().any(|c| c.id == "bg" && c.muted));
+}
+
+/// An image's `"type"` with one enabled effect (`body` inside `effect`).
+fn effect(body: &str) -> String {
+    format!(
+        r#""type": "image", "effects": [{{"id": "e", "enabled": true, "effect": {{"type": "gpu-effect", {body}}}}}]"#
+    )
+}
+
+#[test]
+fn effects_run_adjustment_layers_above_first_topmost_first_then_the_item_s() {
+    let fx = |id: &str, kind: &str, enabled: bool| {
+        format!(
+            r#"{{"id": "{id}", "enabled": {enabled}, "effect": {{"type": "gpu-effect", "gpuEffectType": "{kind}"}}}}"#
+        )
+    };
+    let item = IMAGE
+        .replace(r#""trackId": "track-0""#, r#""trackId": "track-2""#)
+        .replace(
+            r#""type": "image""#,
+            &format!(
+                r#""type": "image", "effects": [{}]"#,
+                fx("own", "gpu-sepia", true)
+            ),
+        );
+    let adjustment = |id: &str, track: &str, from: i64, effects: &str| {
+        format!(
+            r#"{{"id": "{id}", "trackId": "{track}", "from": {from}, "durationInFrames": 10, "type": "adjustment",
+                    "effects": [{effects}]}}"#
+        )
+    };
+    let items = [
+        item,
+        // listed lower first: the order comes from the tracks, not the list
+        adjustment("lower", "track-1", 0, &fx("l", "gpu-invert", true)),
+        adjustment(
+            "upper",
+            "track-0",
+            0,
+            &format!(
+                "{}, {}",
+                fx("u1", "gpu-grayscale", true),
+                fx("off", "gpu-contrast", false)
+            ),
+        ),
+        adjustment("later", "track-0", 20, &fx("z", "gpu-exposure", true)),
+    ]
+    .join(", ");
+    let json = project(&items, "").replace(
+            r#"{"id": "track-1", "kind": "video", "visible": true, "solo": false, "order": 1, "items": []}"#,
+            r#"{"id": "track-1", "kind": "video", "visible": true, "solo": false, "order": 1, "items": []},
+               {"id": "track-2", "kind": "video", "visible": true, "solo": false, "order": 2, "items": []}"#,
+        );
+    let p = Project::parse(&json).unwrap();
+    let layer = &p.timeline.layers[0];
+    let kinds = |frame| {
+        p.timeline
+            .effects_for(layer, frame)
+            .into_iter()
+            .map(|e| e.kind)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(kinds(0), ["gpu-grayscale", "gpu-invert", "gpu-sepia"]);
+    assert_eq!(kinds(9), ["gpu-grayscale", "gpu-invert", "gpu-sepia"]);
+    // both ended at 10; `later` starts at 20
+    assert_eq!(kinds(10), ["gpu-sepia"]);
+    assert_eq!(kinds(20), ["gpu-exposure", "gpu-sepia"]);
+}
+
+const TEXT: &str = r##"{"id": "t", "trackId": "track-0", "from": 0, "durationInFrames": 48, "type": "text",
+        "text": "Hi", "fontFamily": "Inter", "fontSize": 32, "fontWeight": "semibold", "color": "#ff8000",
+        "textAlign": "left", "textRole": "title", "transform": {"x": 0, "y": 0, "width": 200, "height": 60}}"##;
+
+#[test]
+fn reads_a_text_with_0_1_11_s_defaults() {
+    let p = Project::parse(&project(TEXT, "")).unwrap();
+    let Content::Text(style) = &p.layers_at(0)[0].content else {
+        panic!("a text layer");
+    };
+    assert_eq!(
+        (style.font_weight, style.color, style.align, style.vertical),
+        (600, [0xff, 0x80, 0x00], HAlign::Left, VAlign::Middle)
+    );
+    assert_eq!(
+        (
+            style.line_height,
+            style.padding,
+            style.letter_spacing,
+            style.background
+        ),
+        (1.2, 16.0, 0.0, None)
+    );
+}
+
+#[test]
+fn reads_a_text_s_stroke_and_underline() {
+    let item = TEXT.replace(
+        r##""text": "Hi""##,
+        r##""text": "Hi", "underline": true, "stroke": {"width": 2.5, "color": "#102030"},
+                "backgroundRadius": 6"##,
+    );
+    let p = Project::parse(&project(&item, "")).unwrap();
+    let Content::Text(style) = &p.layers_at(0)[0].content else {
+        panic!("a text layer");
+    };
+    assert_eq!(
+        (style.underline, style.stroke, style.background_radius),
+        (true, Some((2.5, [0x10, 0x20, 0x30])), 6.0)
+    );
+    // a stroke of no width is no stroke (`paintLaidOutLine`)
+    let item = TEXT.replace(
+        r##""text": "Hi""##,
+        r##""text": "Hi", "stroke": {"width": 0, "color": "#102030"}"##,
+    );
+    let p = Project::parse(&project(&item, "")).unwrap();
+    let Content::Text(style) = &p.layers_at(0)[0].content else {
+        panic!("a text layer");
+    };
+    assert_eq!(style.stroke, None);
+}
+
+#[test]
+fn reads_a_text_s_spans_over_its_style() {
+    let item = TEXT.replace(
+            r##""text": "Hi""##,
+            r##""text": "Hi", "spanLayout": "inline", "textStylePresetId": "lower-third", "textStyleScale": 1.5,
+                "textSpans": [{"text": "Big", "fontSize": 40, "fontWeight": "bold"},
+                              {"text": "small", "color": "#00ff00", "underline": true, "letterSpacing": 2},
+                              {"fontSize": 99}]"##,
+        );
+    let p = Project::parse(&project(&item, "")).unwrap();
+    let Content::Text(style) = &p.layers_at(0)[0].content else {
+        panic!("a text layer");
+    };
+    assert!(style.inline);
+    // the span without text is left out (`getTextItemSpans`); each field its own or the item's
+    assert_eq!(style.spans.len(), 2);
+    let (a, b) = (&style.spans[0], &style.spans[1]);
+    assert_eq!(
+        (a.text.as_str(), &a.font, a.color, a.underline),
+        (
+            "Big",
+            &Font {
+                family: "Inter".to_owned(),
+                size: 40.0,
+                weight: 700,
+                italic: false
+            },
+            [0xff, 0x80, 0x00],
+            false
+        )
+    );
+    assert_eq!(
+        (&b.font, b.color, b.underline, b.letter_spacing),
+        (
+            &Font {
+                family: "Inter".to_owned(),
+                size: 32.0,
+                weight: 600,
+                italic: false
+            },
+            [0, 0xff, 0],
+            true,
+            2.0
+        )
+    );
+    // no spans: the item's text as one
+    let p = Project::parse(&project(TEXT, "")).unwrap();
+    let Content::Text(style) = &p.layers_at(0)[0].content else {
+        panic!("a text layer");
+    };
+    assert_eq!(
+        (
+            style.spans.len(),
+            style.spans[0].text.as_str(),
+            style.inline
+        ),
+        (1, "Hi", false)
+    );
+    for (span, needle) in [
+        (
+            r##"{"text": "x", "fontStyle": "oblique"}"##,
+            "fontStyle: oblique",
+        ),
+        (r##"{"text": "x", "fontSize": 0}"##, "is 0 px"),
+        (r##"{"text": "x", "color": "red"}"##, "colour"),
+        (
+            r##"{"text": "x", "fontWeight": "black"}"##,
+            "fontWeight: black",
+        ),
+    ] {
+        let item = TEXT.replace(
+            r##""text": "Hi""##,
+            &format!(r##""text": "Hi", "textSpans": [{span}]"##),
+        );
+        let e = Project::parse(&project(&item, "")).unwrap_err();
+        assert!(e.0.contains(needle), "{e} should name {needle}");
+    }
+    // OS/custom font families parse cleanly on both item and span level
+    let span_sys = TEXT.replace(
+        r##""text": "Hi""##,
+        r##""text": "Hi", "textSpans": [{"text": "x", "fontFamily": "Comic Sans MS"}]"##,
+    );
+    let p_sys = Project::parse(&project(&span_sys, "")).expect("OS/custom span family parses");
+    let Content::Text(sys_style) = &p_sys.layers_at(0)[0].content else {
+        panic!("a text layer");
+    };
+    assert_eq!(sys_style.spans[0].font.family, "Comic Sans MS");
+    let span_unknown = TEXT.replace(
+        r##""text": "Hi""##,
+        r##""text": "Hi", "textSpans": [{"text": "x", "shadow": 1}]"##,
+    );
+    let p_warn = Project::parse(&project(&span_unknown, "")).unwrap();
+    assert!(
+        p_warn.warnings.iter().any(|w| w.contains("`shadow`")),
+        "warnings should name shadow: {:?}",
+        p_warn.warnings
+    );
+    // an italic item, its spans italic unless they say otherwise
+    let item = TEXT.replace(
+        r##""text": "Hi""##,
+        r##""text": "Hi", "fontStyle": "italic",
+                "textSpans": [{"text": "a"}, {"text": "b", "fontStyle": "normal"}]"##,
+    );
+    let p = Project::parse(&project(&item, "")).unwrap();
+    let Content::Text(style) = &p.layers_at(0)[0].content else {
+        panic!("a text layer");
+    };
+    let slanted: Vec<bool> = style.spans.iter().map(|s| s.font.italic).collect();
+    assert_eq!(slanted, [true, false]);
+    let item = TEXT.replace(
+        r##""text": "Hi""##,
+        r##""text": "Hi", "spanLayout": "grid""##,
+    );
+    assert!(
+        Project::parse(&project(&item, ""))
+            .unwrap_err()
+            .0
+            .contains("spanLayout: grid")
+    );
+}
+
+#[test]
+fn reads_a_text_s_shadow() {
+    let item = TEXT.replace(
+            r##""text": "Hi""##,
+            r##""text": "Hi", "textShadow": {"offsetX": 1.5, "offsetY": -2.25, "blur": 6, "color": "#ff000080"}"##,
+        );
+    let p = Project::parse(&project(&item, "")).unwrap();
+    let Content::Text(style) = &p.layers_at(0)[0].content else {
+        panic!("a text layer");
+    };
+    assert_eq!(
+        style.shadow,
+        Some(TextShadow {
+            offset_x: 1.5,
+            offset_y: -2.25,
+            blur: 6.0,
+            color: [255, 0, 0, 128]
+        })
+    );
+}
+
+#[test]
+fn refuses_the_text_it_does_not_draw() {
+    let cases = [
+        (r##""fontSize": 32"##, r##""fontSize": 0"##, "is 0 px"),
+        (
+            r##""text": "Hi""##,
+            r##""text": "Hi", "stroke": {"width": 2, "color": "black"}"##,
+            "stroke's colour",
+        ),
+        (
+            r##""text": "Hi""##,
+            r##""text": "Hi", "textShadow": {"offsetX": 1, "offsetY": 1, "blur": 2, "color": "black"}"##,
+            "shadow's colour",
+        ),
+        (
+            r##""text": "Hi""##,
+            r##""text": "Hi", "textShadow": {"offsetX": 1, "offsetY": 1, "blur": -2, "color": "#000000"}"##,
+            "shadow blur",
+        ),
+        (
+            r##""x": 0, "y": 0"##,
+            r##""x": 0, "y": 0, "cornerRadius": 5"##,
+            "rounded corners",
+        ),
+        (
+            r##""color": "#ff8000""##,
+            r##""color": "red""##,
+            "is not #rrggbb",
+        ),
+        (
+            r##""textAlign": "left""##,
+            r##""textAlign": "justify""##,
+            "`textAlign: justify`",
+        ),
+        (
+            r##""fontWeight": "semibold""##,
+            r##""fontWeight": 600"##,
+            "not text",
+        ),
+    ];
+    for (from, to, needle) in cases {
+        let item = TEXT.replace(from, to);
+        assert_ne!(item, TEXT, "{from} is in the text item");
+        let e = Project::parse(&project(&item, "")).unwrap_err();
+        assert!(e.0.contains(needle), "{e} should name {needle}");
+    }
+}
+
+const LOTTIE: &str = r##"{"id": "l", "trackId": "track-0", "from": 0, "durationInFrames": 48, "type": "lottie",
+        "mediaId": "anim", "frameRate": 30, "totalFrames": 90, "src": "blob:x"}"##;
+
+#[test]
+fn reads_a_lottie_with_0_1_11_s_defaults() {
+    let p = Project::parse(&project(LOTTIE, "")).unwrap();
+    let layer = &p.layers_at(0)[0];
+    let Content::Lottie { media_id, timing } = &layer.content else {
+        panic!("a Lottie layer");
+    };
+    assert_eq!(media_id, "anim");
+    assert_eq!(
+        (
+            timing.speed,
+            timing.looped,
+            timing.reversed,
+            timing.loop_mode
+        ),
+        (1.0, true, false, LoopMode::Loop)
+    );
+    assert_eq!(
+        layer.source_size,
+        Some((512.0, 512.0)),
+        "512 when no size is stored"
+    );
+}
+
+#[test]
+fn refuses_the_lottie_it_does_not_draw() {
+    let cases = [
+        (r#""src""#, r#""themeId": "dark", "src""#, "`themeId`"),
+        (
+            r#""src""#,
+            r##""colorOverrides": {"a": "#00ff00"}, "src""##,
+            "`colorOverrides`",
+        ),
+        (
+            r#""src""#,
+            r#""loopMode": "bounce", "src""#,
+            "`loopMode: \"bounce\"`",
+        ),
+        (r#""totalFrames": 90, "#, "", "without `totalFrames`"),
+        (
+            r#""src""#,
+            r#""sourceWidth": 100.5, "src""#,
+            "drawn at 100.5x512",
+        ),
+    ];
+    for (from, to, needle) in cases {
+        let item = LOTTIE.replace(from, to);
+        assert_ne!(item, LOTTIE, "{from} is in the Lottie item");
+        let e = Project::parse(&project(&item, "")).unwrap_err();
+        assert!(e.0.contains(needle), "{e} should name {needle}");
+    }
+    let empty = LOTTIE.replace(r#""src""#, r#""textOverrides": {}, "src""#);
+    assert!(
+        Project::parse(&project(&empty, "")).is_ok(),
+        "empty overrides draw as none"
+    );
+}
+
+const PAIR: &str = r#"{"id": "a", "trackId": "track-1", "from": 0, "durationInFrames": 30, "type": "image",
+        "mediaId": "m"}, {"id": "b", "trackId": "track-1", "from": 30, "durationInFrames": 30, "type": "image",
+        "mediaId": "m"}, {"id": "top", "trackId": "track-0", "from": 0, "durationInFrames": 60, "type": "image",
+        "mediaId": "m"}"#;
+const FADE: &str = r#"{"id": "t", "type": "crossfade", "presentation": "fade", "timing": "linear",
+        "leftClipId": "a", "rightClipId": "b", "trackId": "track-1", "durationInFrames": 10, "alignment": 0.5}"#;
+
+fn with_transition(transition: &str) -> String {
+    project(PAIR, "").replace(
+        r#""transitions": []"#,
+        &format!(r#""transitions": [{transition}]"#),
+    )
+}
+
+#[test]
+fn a_transition_draws_its_clips_over_its_window() {
+    let p = Project::parse(&with_transition(FADE)).unwrap();
+    let ids = |frame| -> Vec<String> {
+        p.timeline
+            .draws_at(frame)
+            .iter()
+            .map(|d| match d {
+                Draw::Layer(l) => l.id.clone(),
+                Draw::Transition(t) => format!(
+                    "{}:{}>{}@{:.4}",
+                    t.transition.id, t.left.from, t.right.from, t.progress
+                ),
+            })
+            .collect()
+    };
+    // the window is [25, 35): the clips leave the track's items for it, the transition draws under the top track's
+    assert_eq!(ids(24), ["a", "top"]);
+    assert_eq!(ids(25), ["t:0>25@0.0000", "top"]);
+    assert_eq!(ids(30), ["t:0>25@0.5556", "top"]);
+    assert_eq!(ids(34), ["t:0>25@1.0000", "top"]);
+    assert_eq!(ids(35), ["b", "top"]);
+}
+
+#[test]
+fn refuses_the_transitions_it_does_not_draw() {
+    let cases = [
+        (
+            r#""presentation": "fade""#,
+            r#""presentation": "notARealTransition""#,
+            "unknown transition",
+        ),
+        (
+            r#""alignment": 0.5"#,
+            r#""alignment": 0.5, "direction": "sideways""#,
+            "the direction",
+        ),
+        (
+            r#""alignment": 0.5"#,
+            r#""alignment": 0.5, "properties": {"edgeSoftness": "soft"}"#,
+            "the property",
+        ),
+        (
+            r#""timing": "linear""#,
+            r#""timing": "bounce""#,
+            "the timing",
+        ),
+    ];
+    for (from, to, needle) in cases {
+        let t = FADE.replace(from, to);
+        assert_ne!(t, FADE, "{from} is in the transition");
+        let e = Project::parse(&with_transition(&t)).unwrap_err();
+        assert!(e.0.contains(needle), "{e} should name {needle}");
+    }
+    let blended = with_transition(FADE).replacen(
+        r#""type": "image""#,
+        r#""type": "image", "blendMode": "multiply""#,
+        1,
+    );
+    assert!(
+        Project::parse(&blended).is_ok(),
+        "transition participants with blend modes are unlocked in D24"
+    );
+    let spring = FADE.replace(r#""timing": "linear""#, r#""timing": "spring""#);
+    assert!(
+        Project::parse(&with_transition(&spring)).is_ok(),
+        "spring is drawn linear"
+    );
+}
+
+#[test]
+fn blend_modes_are_read_by_their_index() {
+    let with = |mode: &str| {
+        IMAGE.replace(
+            r#""type": "image""#,
+            &format!(r#""type": "image", "blendMode": "{mode}""#),
+        )
+    };
+    let read = |items: &str| Project::parse(&project(items, "")).unwrap().layers()[0].blend_mode;
+    assert_eq!(read(IMAGE), 0);
+    assert_eq!(read(&with("normal")), 0);
+    assert_eq!(read(&with("multiply")), 3);
+    assert_eq!(read(&with("difference")), 17);
+}
+
+#[test]
+fn reads_per_clip_metadata_and_embedded_native_media_map() {
+    let raw = r#"{
+        "schemaVersion": 15,
+        "metadata": {"width": 1920, "height": 1080, "fps": 30},
+        "media": {
+            "m0": "/Volumes/SSD/clip0.mp4",
+            "m1": {"path": "media/clip1.mp4"},
+            "m2": {"filePath": "/tmp/clip2.png"},
+            "web": "blob:https://example.com/123"
+        },
+        "timeline": {
+            "tracks": [
+                {"id": "t0", "kind": "video", "order": 0},
+                {"id": "t1", "kind": "audio", "order": 1}
+            ],
+            "items": [
+                {
+                    "id": "v0", "trackId": "t0", "from": 0, "durationInFrames": 30,
+                    "type": "video", "mediaId": "m0", "sourceWidth": 1920, "sourceHeight": 1080,
+                    "sourceDuration": 60, "metadata": {"gyroOffsetMs": 12.5, "highlightScore": 0.9}
+                },
+                {
+                    "id": "a0", "trackId": "t1", "from": 0, "durationInFrames": 30,
+                    "type": "audio", "mediaId": "m1", "metadata": {"lufs": -14.0}
+                }
+            ],
+            "transitions": [], "keyframes": [], "compositions": []
+        }
+    }"#;
+    let parsed = Project::parse(raw).unwrap();
+    assert!(
+        parsed.warnings.is_empty(),
+        "unexpected warnings: {:?}",
+        parsed.warnings
+    );
+    assert_eq!(
+        parsed.media.get("m0").map(String::as_str),
+        Some("/Volumes/SSD/clip0.mp4")
+    );
+    assert_eq!(
+        parsed.media.get("m1").map(String::as_str),
+        Some("media/clip1.mp4")
+    );
+    assert_eq!(
+        parsed.media.get("m2").map(String::as_str),
+        Some("/tmp/clip2.png")
+    );
+    assert!(!parsed.media.contains_key("web"));
+    assert_eq!(
+        parsed.layers()[0]
+            .metadata
+            .as_ref()
+            .and_then(|m| m.get("gyroOffsetMs"))
+            .and_then(|v| v.as_f64()),
+        Some(12.5)
+    );
+}
+
+#[test]
+fn parses_stabilization_and_shadow_pieces_on_video() {
+    let raw = project(
+        r#"{
+            "id": "v0", "trackId": "track-0", "from": 0, "durationInFrames": 30,
+            "type": "video", "mediaId": "m0", "sourceWidth": 3840, "sourceHeight": 2160,
+            "stabilization": {
+                "enabled": true,
+                "method": "Default",
+                "params": {"smoothness": 0.5, "use_gravity": true},
+                "fov": 1.1,
+                "horizonLockPercent": 25.0,
+                "horizonLockRoll": 1.5,
+                "adaptiveZoomSeconds": 4.0,
+                "framingX": -0.25,
+                "framingY": 0.1
+            },
+            "shadowRemoval": {
+                "mark": {"x": 100, "y": 100, "sourceFrame": 0, "radius": 24},
+                "ranges": [{"startFrame": 10, "endFrame": 40, "credits": 1, "jobId": "j1", "passJobId": "p1"}],
+                "pieces": [{"jobId": "j1", "path": "media/m0/shadow/10_30.mp4", "startFrame": 10, "frames": 30}],
+                "pending": []
+            }
+        }"#,
+        "",
+    );
+    let parsed = Project::parse(&raw).expect("parse video with stabilization & shadowRemoval");
+    let Content::Video {
+        stabilization,
+        shadow_pieces,
+        ..
+    } = &parsed.layers()[0].content
+    else {
+        panic!("expected video");
+    };
+    let stab = stabilization.as_ref().expect("stabilization present");
+    assert!(stab.enabled);
+    assert_eq!(stab.method, "Default");
+    assert_eq!(stab.params.get("smoothness"), Some(&0.5));
+    assert_eq!(stab.params.get("use_gravity"), Some(&1.0));
+    assert_eq!(stab.fov, 1.1);
+    assert_eq!(stab.horizon_lock_percent, 25.0);
+    assert_eq!(stab.framing_x, Some(-0.25));
+    assert_eq!(shadow_pieces.len(), 1);
+    assert_eq!(shadow_pieces[0].job_id, "j1");
+    assert_eq!(shadow_pieces[0].start_frame, 10);
+    assert_eq!(shadow_pieces[0].frames, 30);
+    assert_eq!(
+        shadow_pieces[0].path.as_deref(),
+        Some("media/m0/shadow/10_30.mp4")
+    );
+}

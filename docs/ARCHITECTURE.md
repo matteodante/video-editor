@@ -1,0 +1,40 @@
+# Architecture
+
+`editor` is organized around strict crate and UI boundaries enforced in code by [`cargo xtask check-boundaries`](../xtask/src/main.rs) and [`desktop/scripts/check-boundaries.mjs`](../desktop/scripts/check-boundaries.mjs).
+
+## Rust Workspace (`crates/`)
+
+| Crate | Purpose |
+|---|---|
+| `editor-types` | Zero-dependency shared value types (`ColorInfo`, `BlendMode`, `FrameRate`, `Rect`, error enums). |
+| `editor-ffmpeg-sys` | Minimal `bindgen` bindings to the repository's own LGPL FFmpeg 9.0.2 shared build (never links system/Homebrew FFmpeg or `pkg-config`). |
+| `editor-media` | FFmpeg demuxer, packet indexer, hardware/software video & audio decode/encode (`VideoToolbox` / `D3D11VA` / `NVENC`), and O(log N) VFR seek index. |
+| `editor-gpu` | `wgpu` Metal (macOS) & DX12 + DXC (Windows) device, 16-bit half-float scene compositor, 28 GPU effects, WGSL transitions, vector optical-flow/blur passes, color conversion + `.cube` 3D LUTs, waveform/parade/vectorscope scopes, and zero-copy surface interop (`IOSurface` / `ID3D11Texture2D` NT handle). |
+| `editor-text` | WOFF/SFNT reader, `harfrust` text shaping, `skrifa` glyph outlining, and OS system font scanning. |
+| `editor-lottie` | `dotlottie-rs` + ThorVG Lottie vector animation rasterizer. |
+| `editor-core` | Timeline evaluator, speed curves, transforms, expressions, keyframe graph, corner-pin homography, shapes, subtitles, audio mixer planning, and schema v15 project parser. |
+| `editor-engine` | Playback clock & ahead-queue scheduler, `cpal` 48 kHz lock-free ring-buffer audio mixer + DSP (biquad EQ, WSOLA stretch, pitch shift, ducking), scene frame drawer, and hardware export pipeline. |
+| `editor-cli` | Standalone CLI binary (`editor`) for probing media, rendering timeline frames (`frame`), exporting video (`export`), and benchmarking pipelines. |
+| `editor-bridge` | N-API binding surface connecting the Rust engine to Node/Electron worker processes. |
+| `editor-addon` | Native `.node` shared-library wrapper over `editor-bridge` loaded by Electron's engine utility process and headless MCP server. |
+
+## Boundary Invariants
+
+1. **Zero Platform Leaks Outside `editor-gpu`**: `objc2*`, `windows*`, `wgpu-hal`, `metal`, `core-video`, and `io-surface` may only be imported in `crates/editor-gpu/src/interop/` and `crates/editor-gpu/src/viewport/`. Presentation handles (`IOSurfaceRef`, `CreateSharedHandle`, `sharedTexture`, `ntHandle`) never cross into `editor-core`, render passes, or decoders (save decoder-to-engine D3D11/D3D12 handle sharing inside `interop/d3d11.rs`).
+2. **Scoped `unsafe`**: `unsafe` blocks are permitted only inside `editor-ffmpeg-sys`, FFI wrappers in `editor-media`, and GPU/platform interop modules in `editor-gpu`.
+3. **HostBridge UI Separation**: `desktop/packages/editor-ui` and `desktop/packages/host-bridge` cannot import `electron`, Node built-ins (`fs`, `child_process`), or Electron IPC globals. Only `desktop/packages/electron-main` and app `electron/` entrypoints talk to OS APIs.
+4. **Single Viewport Surface**: Inside `editor-ui`, only `VideoViewport.tsx` and `src/viewport/` touch raw GPU frame textures (`sharedTexture`, `VideoFrame`, `importExternalTexture`, `getContext('webgpu')`).
+5. **Provenance & MIT Integrity**: Every source file under `crates/`, `desktop/`, `scripts/`, and `xtask/` is mapped in [`ORIGINS.md`](../ORIGINS.md). Copyleft or proprietary extensions plug in externally via `VideoStage`, `ColorSpaceRegistry`, and `EditorExtensions` without altering this MIT core.
+
+## Headless MCP Server (`desktop/packages/mcp-server`)
+
+The stdio MCP server (`desktop/packages/mcp-server/src/index.mjs`) exposes four deterministic tools for coding agents:
+
+| Tool | Role |
+|---|---|
+| `search` | Searches the SDK reference and editing/export guides. |
+| `run` | Executes sandboxed JS `(project, studio) => ...` edits against a `project.json` file, writing atomically with rotating backups under `backups/`. |
+| `frame` | Renders any integer timeline frame through `editor-addon` / `editor` CLI and returns inline PNG image content. |
+| `export` | Runs the native hardware encoder (`hevc`, `h264`, `prores422`, `prores422hq`) with frame-range slicing and audio muxing. |
+
+Set `EDITOR_PROJECT=/path/to/project.json` (and optionally `EDITOR_CLI_BIN` or `EDITOR_ADDON_PATH`) before starting the MCP stdio server.

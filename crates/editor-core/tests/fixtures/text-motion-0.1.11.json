@@ -1,0 +1,4937 @@
+{
+  "segmentation": [
+    {
+      "lines": [
+        "Hello, world!",
+        "Don't stop..."
+      ],
+      "unit": "character",
+      "result": {
+        "lineUnitIndices": [
+          [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            null,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11
+          ],
+          [
+            12,
+            13,
+            14,
+            15,
+            16,
+            null,
+            17,
+            18,
+            19,
+            20,
+            21,
+            22,
+            23
+          ]
+        ],
+        "unitCount": 24
+      }
+    },
+    {
+      "lines": [
+        "Hello, world!",
+        "Don't stop..."
+      ],
+      "unit": "word",
+      "result": {
+        "lineUnitIndices": [
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            null,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          [
+            2,
+            2,
+            2,
+            2,
+            2,
+            null,
+            3,
+            3,
+            3,
+            3,
+            3,
+            3,
+            3
+          ]
+        ],
+        "unitCount": 4
+      }
+    },
+    {
+      "lines": [
+        "Hello, world!",
+        "Don't stop..."
+      ],
+      "unit": "line",
+      "result": {
+        "lineUnitIndices": [
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1
+          ]
+        ],
+        "unitCount": 2
+      }
+    },
+    {
+      "lines": [
+        "Hello, world!",
+        "Don't stop..."
+      ],
+      "unit": "whole-clip",
+      "result": {
+        "lineUnitIndices": [
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            null,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            null,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        ],
+        "unitCount": 1
+      }
+    },
+    {
+      "lines": [
+        "  \"Quote\" (42)  ",
+        "---"
+      ],
+      "unit": "character",
+      "result": {
+        "lineUnitIndices": [
+          [
+            null,
+            null,
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            null,
+            7,
+            8,
+            9,
+            10,
+            null,
+            null
+          ],
+          [
+            11,
+            12,
+            13
+          ]
+        ],
+        "unitCount": 14
+      }
+    },
+    {
+      "lines": [
+        "  \"Quote\" (42)  ",
+        "---"
+      ],
+      "unit": "word",
+      "result": {
+        "lineUnitIndices": [
+          [
+            null,
+            null,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            null,
+            0,
+            1,
+            1,
+            1,
+            null,
+            null
+          ],
+          [
+            2,
+            2,
+            2
+          ]
+        ],
+        "unitCount": 3
+      }
+    },
+    {
+      "lines": [
+        "  \"Quote\" (42)  ",
+        "---"
+      ],
+      "unit": "line",
+      "result": {
+        "lineUnitIndices": [
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            1,
+            1,
+            1
+          ]
+        ],
+        "unitCount": 2
+      }
+    },
+    {
+      "lines": [
+        "  \"Quote\" (42)  ",
+        "---"
+      ],
+      "unit": "whole-clip",
+      "result": {
+        "lineUnitIndices": [
+          [
+            null,
+            null,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            null,
+            0,
+            0,
+            0,
+            0,
+            null,
+            null
+          ],
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "unitCount": 1
+      }
+    },
+    {
+      "lines": [
+        "SingleWord"
+      ],
+      "unit": "character",
+      "result": {
+        "lineUnitIndices": [
+          [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9
+          ]
+        ],
+        "unitCount": 10
+      }
+    },
+    {
+      "lines": [
+        "SingleWord"
+      ],
+      "unit": "word",
+      "result": {
+        "lineUnitIndices": [
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        ],
+        "unitCount": 1
+      }
+    },
+    {
+      "lines": [
+        "SingleWord"
+      ],
+      "unit": "line",
+      "result": {
+        "lineUnitIndices": [
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        ],
+        "unitCount": 1
+      }
+    },
+    {
+      "lines": [
+        "SingleWord"
+      ],
+      "unit": "whole-clip",
+      "result": {
+        "lineUnitIndices": [
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        ],
+        "unitCount": 1
+      }
+    }
+  ],
+  "evalCases": [
+    {
+      "name": "in-typewriter",
+      "spec": {
+        "in": {
+          "durationFrames": 1,
+          "staggerFrames": 2,
+          "intensity": 1,
+          "order": "forward",
+          "easing": "linear",
+          "seed": 7,
+          "presetId": "typewriter"
+        }
+      },
+      "ctx": {
+        "fps": 30,
+        "durationInFrames": 90,
+        "unitCount": 6,
+        "fontSize": 64,
+        "boxWidth": 640,
+        "boxHeight": 160
+      },
+      "samples": [
+        {
+          "relativeFrame": 0,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 0,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 0,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 2,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": null
+        },
+        {
+          "relativeFrame": 2,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 2,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 6,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": null
+        },
+        {
+          "relativeFrame": 6,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": null
+        },
+        {
+          "relativeFrame": 6,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 12,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": null
+        },
+        {
+          "relativeFrame": 12,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": null
+        },
+        {
+          "relativeFrame": 12,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": null
+        },
+        {
+          "relativeFrame": 25,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": null
+        },
+        {
+          "relativeFrame": 25,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": null
+        },
+        {
+          "relativeFrame": 25,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": null
+        },
+        {
+          "relativeFrame": 60,
+          "unitIndex": 0,
+          "activeSlot": null,
+          "state": null
+        },
+        {
+          "relativeFrame": 60,
+          "unitIndex": 2,
+          "activeSlot": null,
+          "state": null
+        },
+        {
+          "relativeFrame": 60,
+          "unitIndex": 5,
+          "activeSlot": null,
+          "state": null
+        }
+      ]
+    },
+    {
+      "name": "in-fade-up",
+      "spec": {
+        "in": {
+          "durationFrames": 12,
+          "staggerFrames": 3,
+          "intensity": 1,
+          "order": "forward",
+          "easing": "ease-out",
+          "seed": 7,
+          "presetId": "fade-up"
+        }
+      },
+      "ctx": {
+        "fps": 30,
+        "durationInFrames": 90,
+        "unitCount": 6,
+        "fontSize": 64,
+        "boxWidth": 640,
+        "boxHeight": 160
+      },
+      "samples": [
+        {
+          "relativeFrame": 0,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 16,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 0,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 16,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 0,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 16,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 2,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 11.11111111111111,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.3055555555555555,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 2,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 16,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 2,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 16,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 6,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 4,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.75,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 6,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 16,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 6,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 16,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 12,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": null
+        },
+        {
+          "relativeFrame": 12,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 4,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.75,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 12,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 16,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 25,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": null
+        },
+        {
+          "relativeFrame": 25,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": null
+        },
+        {
+          "relativeFrame": 25,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0.4444444444444464,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.9722222222222221,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 60,
+          "unitIndex": 0,
+          "activeSlot": null,
+          "state": null
+        },
+        {
+          "relativeFrame": 60,
+          "unitIndex": 2,
+          "activeSlot": null,
+          "state": null
+        },
+        {
+          "relativeFrame": 60,
+          "unitIndex": 5,
+          "activeSlot": null,
+          "state": null
+        }
+      ]
+    },
+    {
+      "name": "in-rise",
+      "spec": {
+        "in": {
+          "durationFrames": 14,
+          "staggerFrames": 4,
+          "intensity": 1,
+          "order": "forward",
+          "easing": "ease-out",
+          "seed": 7,
+          "presetId": "rise"
+        }
+      },
+      "ctx": {
+        "fps": 30,
+        "durationInFrames": 90,
+        "unitCount": 6,
+        "fontSize": 64,
+        "boxWidth": 640,
+        "boxHeight": 160
+      },
+      "samples": [
+        {
+          "relativeFrame": 0,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 38.4,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 0,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 38.4,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 0,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 38.4,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 2,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 28.21224489795918,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.3979591836734694,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 2,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 38.4,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 2,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 38.4,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 6,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 12.538775510204083,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 6,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 38.4,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 6,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 38.4,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 12,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0.7836734693877602,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 12,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 19.591836734693878,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.7346938775510203,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 12,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 38.4,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 25,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": null
+        },
+        {
+          "relativeFrame": 25,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": null
+        },
+        {
+          "relativeFrame": 25,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 15.86938775510204,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.8801020408163266,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 60,
+          "unitIndex": 0,
+          "activeSlot": null,
+          "state": null
+        },
+        {
+          "relativeFrame": 60,
+          "unitIndex": 2,
+          "activeSlot": null,
+          "state": null
+        },
+        {
+          "relativeFrame": 60,
+          "unitIndex": 5,
+          "activeSlot": null,
+          "state": null
+        }
+      ]
+    },
+    {
+      "name": "in-cascade",
+      "spec": {
+        "in": {
+          "durationFrames": 10,
+          "staggerFrames": 1,
+          "intensity": 1,
+          "order": "forward",
+          "easing": "ease-out",
+          "seed": 7,
+          "presetId": "cascade"
+        }
+      },
+      "ctx": {
+        "fps": 30,
+        "durationInFrames": 90,
+        "unitCount": 6,
+        "fontSize": 64,
+        "boxWidth": 640,
+        "boxHeight": 160
+      },
+      "samples": [
+        {
+          "relativeFrame": 0,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": -51.2,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 0,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": -51.2,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 0,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": -51.2,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 2,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": -32.767999999999994,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.36000000000000004,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 2,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": -51.2,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 2,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": -51.2,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 6,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": -8.192000000000002,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.84,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 6,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": -18.431999999999995,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.6400000000000001,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 6,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": -41.47200000000001,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.19,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 12,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": null
+        },
+        {
+          "relativeFrame": 12,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": null
+        },
+        {
+          "relativeFrame": 12,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": -4.608000000000004,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.9099999999999999,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 25,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": null
+        },
+        {
+          "relativeFrame": 25,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": null
+        },
+        {
+          "relativeFrame": 25,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": null
+        },
+        {
+          "relativeFrame": 60,
+          "unitIndex": 0,
+          "activeSlot": null,
+          "state": null
+        },
+        {
+          "relativeFrame": 60,
+          "unitIndex": 2,
+          "activeSlot": null,
+          "state": null
+        },
+        {
+          "relativeFrame": 60,
+          "unitIndex": 5,
+          "activeSlot": null,
+          "state": null
+        }
+      ]
+    },
+    {
+      "name": "in-pop",
+      "spec": {
+        "in": {
+          "durationFrames": 10,
+          "staggerFrames": 3,
+          "intensity": 1,
+          "order": "forward",
+          "easing": "overshoot",
+          "seed": 7,
+          "presetId": "pop"
+        }
+      },
+      "ctx": {
+        "fps": 30,
+        "durationInFrames": 90,
+        "unitCount": 6,
+        "fontSize": 64,
+        "boxWidth": 640,
+        "boxHeight": 160
+      },
+      "samples": [
+        {
+          "relativeFrame": 0,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 2.220446049250313e-16,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 0,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 2.220446049250313e-16,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 0,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 2.220446049250313e-16,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 2,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0.7058022400000001,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 2,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 2.220446049250313e-16,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 2,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 2.220446049250313e-16,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 6,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1.09935168,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 6,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 2.220446049250313e-16,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 6,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 2.220446049250313e-16,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 12,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": null
+        },
+        {
+          "relativeFrame": 12,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1.09935168,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 12,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 2.220446049250313e-16,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 25,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": null
+        },
+        {
+          "relativeFrame": 25,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": null
+        },
+        {
+          "relativeFrame": 25,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": null
+        },
+        {
+          "relativeFrame": 60,
+          "unitIndex": 0,
+          "activeSlot": null,
+          "state": null
+        },
+        {
+          "relativeFrame": 60,
+          "unitIndex": 2,
+          "activeSlot": null,
+          "state": null
+        },
+        {
+          "relativeFrame": 60,
+          "unitIndex": 5,
+          "activeSlot": null,
+          "state": null
+        }
+      ]
+    },
+    {
+      "name": "in-blur-in",
+      "spec": {
+        "in": {
+          "durationFrames": 14,
+          "staggerFrames": 3,
+          "intensity": 1,
+          "order": "forward",
+          "easing": "ease-out",
+          "seed": 7,
+          "presetId": "blur-in"
+        }
+      },
+      "ctx": {
+        "fps": 30,
+        "durationInFrames": 90,
+        "unitCount": 6,
+        "fontSize": 64,
+        "boxWidth": 640,
+        "boxHeight": 160
+      },
+      "samples": [
+        {
+          "relativeFrame": 0,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 25.6
+          }
+        },
+        {
+          "relativeFrame": 0,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 25.6
+          }
+        },
+        {
+          "relativeFrame": 0,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 25.6
+          }
+        },
+        {
+          "relativeFrame": 2,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.2653061224489796,
+            "soften": 18.80816326530612
+          }
+        },
+        {
+          "relativeFrame": 2,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 25.6
+          }
+        },
+        {
+          "relativeFrame": 2,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 25.6
+          }
+        },
+        {
+          "relativeFrame": 6,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.673469387755102,
+            "soften": 8.359183673469389
+          }
+        },
+        {
+          "relativeFrame": 6,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 25.6
+          }
+        },
+        {
+          "relativeFrame": 6,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 25.6
+          }
+        },
+        {
+          "relativeFrame": 12,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.9795918367346937,
+            "soften": 0.5224489795918402
+          }
+        },
+        {
+          "relativeFrame": 12,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.673469387755102,
+            "soften": 8.359183673469389
+          }
+        },
+        {
+          "relativeFrame": 12,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 25.6
+          }
+        },
+        {
+          "relativeFrame": 25,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": null
+        },
+        {
+          "relativeFrame": 25,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": null
+        },
+        {
+          "relativeFrame": 25,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.9183673469387754,
+            "soften": 2.0897959183673493
+          }
+        },
+        {
+          "relativeFrame": 60,
+          "unitIndex": 0,
+          "activeSlot": null,
+          "state": null
+        },
+        {
+          "relativeFrame": 60,
+          "unitIndex": 2,
+          "activeSlot": null,
+          "state": null
+        },
+        {
+          "relativeFrame": 60,
+          "unitIndex": 5,
+          "activeSlot": null,
+          "state": null
+        }
+      ]
+    },
+    {
+      "name": "in-slide-mask",
+      "spec": {
+        "in": {
+          "durationFrames": 12,
+          "staggerFrames": 5,
+          "intensity": 1,
+          "order": "forward",
+          "easing": "ease-out",
+          "seed": 7,
+          "presetId": "slide-mask"
+        }
+      },
+      "ctx": {
+        "fps": 30,
+        "durationInFrames": 90,
+        "unitCount": 6,
+        "fontSize": 64,
+        "boxWidth": 640,
+        "boxHeight": 160
+      },
+      "samples": [
+        {
+          "relativeFrame": 0,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": {
+            "dx": -640,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 0,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": {
+            "dx": -640,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 0,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": {
+            "dx": -640,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 2,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": {
+            "dx": -444.44444444444446,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 2,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": {
+            "dx": -640,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 2,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": {
+            "dx": -640,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 6,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": {
+            "dx": -160,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 6,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": {
+            "dx": -640,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 6,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": {
+            "dx": -640,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 12,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": null
+        },
+        {
+          "relativeFrame": 12,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": {
+            "dx": -444.44444444444446,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 12,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": {
+            "dx": -640,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 25,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": null
+        },
+        {
+          "relativeFrame": 25,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": null
+        },
+        {
+          "relativeFrame": 25,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": {
+            "dx": -640,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 60,
+          "unitIndex": 0,
+          "activeSlot": null,
+          "state": null
+        },
+        {
+          "relativeFrame": 60,
+          "unitIndex": 2,
+          "activeSlot": null,
+          "state": null
+        },
+        {
+          "relativeFrame": 60,
+          "unitIndex": 5,
+          "activeSlot": null,
+          "state": null
+        }
+      ]
+    },
+    {
+      "name": "in-wave-in",
+      "spec": {
+        "in": {
+          "durationFrames": 12,
+          "staggerFrames": 1,
+          "intensity": 1,
+          "order": "forward",
+          "easing": "ease-out",
+          "seed": 7,
+          "presetId": "wave-in"
+        }
+      },
+      "ctx": {
+        "fps": 30,
+        "durationInFrames": 90,
+        "unitCount": 6,
+        "fontSize": 64,
+        "boxWidth": 640,
+        "boxHeight": 160
+      },
+      "samples": [
+        {
+          "relativeFrame": 0,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 0,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 31.163124188102245,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 0,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": -31.280963765283104,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 2,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.3055555555555555,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 2,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 31.163124188102245,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 2,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": -31.280963765283104,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 6,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.75,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 6,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 13.85027741693433,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.5555555555555556,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 6,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": -26.284698719439277,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.1597222222222222,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 12,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": null
+        },
+        {
+          "relativeFrame": 12,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0.8656423385583996,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.9722222222222221,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 12,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": -5.4307228759172075,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.8263888888888888,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 25,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": null
+        },
+        {
+          "relativeFrame": 25,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": null
+        },
+        {
+          "relativeFrame": 25,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": null
+        },
+        {
+          "relativeFrame": 60,
+          "unitIndex": 0,
+          "activeSlot": null,
+          "state": null
+        },
+        {
+          "relativeFrame": 60,
+          "unitIndex": 2,
+          "activeSlot": null,
+          "state": null
+        },
+        {
+          "relativeFrame": 60,
+          "unitIndex": 5,
+          "activeSlot": null,
+          "state": null
+        }
+      ]
+    },
+    {
+      "name": "out-fade-down",
+      "spec": {
+        "out": {
+          "durationFrames": 12,
+          "staggerFrames": 3,
+          "intensity": 1,
+          "order": "forward",
+          "easing": "ease-in",
+          "seed": 11,
+          "presetId": "fade-down"
+        }
+      },
+      "ctx": {
+        "fps": 30,
+        "durationInFrames": 90,
+        "unitCount": 6,
+        "fontSize": 64,
+        "boxWidth": 640,
+        "boxHeight": 160
+      },
+      "samples": [
+        {
+          "relativeFrame": 10,
+          "unitIndex": 0,
+          "activeSlot": null,
+          "state": null
+        },
+        {
+          "relativeFrame": 10,
+          "unitIndex": 3,
+          "activeSlot": null,
+          "state": null
+        },
+        {
+          "relativeFrame": 10,
+          "unitIndex": 5,
+          "activeSlot": null,
+          "state": null
+        },
+        {
+          "relativeFrame": 65,
+          "unitIndex": 0,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 0.4444444444444444,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.9722222222222222,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 65,
+          "unitIndex": 3,
+          "activeSlot": "out",
+          "state": null
+        },
+        {
+          "relativeFrame": 65,
+          "unitIndex": 5,
+          "activeSlot": "out",
+          "state": null
+        },
+        {
+          "relativeFrame": 75,
+          "unitIndex": 0,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 16,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 75,
+          "unitIndex": 3,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 1,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.9375,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 75,
+          "unitIndex": 5,
+          "activeSlot": "out",
+          "state": null
+        },
+        {
+          "relativeFrame": 82,
+          "unitIndex": 0,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 16,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 82,
+          "unitIndex": 3,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 11.111111111111112,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.30555555555555547,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 82,
+          "unitIndex": 5,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 1.7777777777777777,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.8888888888888888,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 89,
+          "unitIndex": 0,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 16,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 89,
+          "unitIndex": 3,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 16,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 89,
+          "unitIndex": 5,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 13.444444444444443,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.15972222222222232,
+            "soften": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "out-sink",
+      "spec": {
+        "out": {
+          "durationFrames": 14,
+          "staggerFrames": 4,
+          "intensity": 1,
+          "order": "forward",
+          "easing": "ease-in",
+          "seed": 11,
+          "presetId": "sink"
+        }
+      },
+      "ctx": {
+        "fps": 30,
+        "durationInFrames": 90,
+        "unitCount": 6,
+        "fontSize": 64,
+        "boxWidth": 640,
+        "boxHeight": 160
+      },
+      "samples": [
+        {
+          "relativeFrame": 10,
+          "unitIndex": 0,
+          "activeSlot": null,
+          "state": null
+        },
+        {
+          "relativeFrame": 10,
+          "unitIndex": 3,
+          "activeSlot": null,
+          "state": null
+        },
+        {
+          "relativeFrame": 10,
+          "unitIndex": 5,
+          "activeSlot": null,
+          "state": null
+        },
+        {
+          "relativeFrame": 65,
+          "unitIndex": 0,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 15.869387755102043,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.586734693877551,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 65,
+          "unitIndex": 3,
+          "activeSlot": "out",
+          "state": null
+        },
+        {
+          "relativeFrame": 65,
+          "unitIndex": 5,
+          "activeSlot": "out",
+          "state": null
+        },
+        {
+          "relativeFrame": 75,
+          "unitIndex": 0,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 38.4,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 75,
+          "unitIndex": 3,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 9.6,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.75,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 75,
+          "unitIndex": 5,
+          "activeSlot": "out",
+          "state": null
+        },
+        {
+          "relativeFrame": 82,
+          "unitIndex": 0,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 38.4,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 82,
+          "unitIndex": 3,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 38.4,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 82,
+          "unitIndex": 5,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 7.053061224489795,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.8163265306122449,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 89,
+          "unitIndex": 0,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 38.4,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 89,
+          "unitIndex": 3,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 38.4,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 89,
+          "unitIndex": 5,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 33.11020408163265,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.1377551020408163,
+            "soften": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "out-pop-out",
+      "spec": {
+        "out": {
+          "durationFrames": 10,
+          "staggerFrames": 3,
+          "intensity": 1,
+          "order": "forward",
+          "easing": "ease-in",
+          "seed": 11,
+          "presetId": "pop-out"
+        }
+      },
+      "ctx": {
+        "fps": 30,
+        "durationInFrames": 90,
+        "unitCount": 6,
+        "fontSize": 64,
+        "boxWidth": 640,
+        "boxHeight": 160
+      },
+      "samples": [
+        {
+          "relativeFrame": 10,
+          "unitIndex": 0,
+          "activeSlot": null,
+          "state": null
+        },
+        {
+          "relativeFrame": 10,
+          "unitIndex": 3,
+          "activeSlot": null,
+          "state": null
+        },
+        {
+          "relativeFrame": 10,
+          "unitIndex": 5,
+          "activeSlot": null,
+          "state": null
+        },
+        {
+          "relativeFrame": 65,
+          "unitIndex": 0,
+          "activeSlot": "out",
+          "state": null
+        },
+        {
+          "relativeFrame": 65,
+          "unitIndex": 3,
+          "activeSlot": "out",
+          "state": null
+        },
+        {
+          "relativeFrame": 65,
+          "unitIndex": 5,
+          "activeSlot": "out",
+          "state": null
+        },
+        {
+          "relativeFrame": 75,
+          "unitIndex": 0,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 75,
+          "unitIndex": 3,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0.99,
+            "rotation": 0,
+            "alpha": 0.99,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 75,
+          "unitIndex": 5,
+          "activeSlot": "out",
+          "state": null
+        },
+        {
+          "relativeFrame": 82,
+          "unitIndex": 0,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 82,
+          "unitIndex": 3,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0.3599999999999999,
+            "rotation": 0,
+            "alpha": 0.3599999999999999,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 82,
+          "unitIndex": 5,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0.96,
+            "rotation": 0,
+            "alpha": 0.96,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 89,
+          "unitIndex": 0,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 89,
+          "unitIndex": 3,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 89,
+          "unitIndex": 5,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0.18999999999999995,
+            "rotation": 0,
+            "alpha": 0.18999999999999995,
+            "soften": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "out-blur-out",
+      "spec": {
+        "out": {
+          "durationFrames": 14,
+          "staggerFrames": 3,
+          "intensity": 1,
+          "order": "forward",
+          "easing": "ease-in",
+          "seed": 11,
+          "presetId": "blur-out"
+        }
+      },
+      "ctx": {
+        "fps": 30,
+        "durationInFrames": 90,
+        "unitCount": 6,
+        "fontSize": 64,
+        "boxWidth": 640,
+        "boxHeight": 160
+      },
+      "samples": [
+        {
+          "relativeFrame": 10,
+          "unitIndex": 0,
+          "activeSlot": null,
+          "state": null
+        },
+        {
+          "relativeFrame": 10,
+          "unitIndex": 3,
+          "activeSlot": null,
+          "state": null
+        },
+        {
+          "relativeFrame": 10,
+          "unitIndex": 5,
+          "activeSlot": null,
+          "state": null
+        },
+        {
+          "relativeFrame": 65,
+          "unitIndex": 0,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.9183673469387755,
+            "soften": 2.0897959183673467
+          }
+        },
+        {
+          "relativeFrame": 65,
+          "unitIndex": 3,
+          "activeSlot": "out",
+          "state": null
+        },
+        {
+          "relativeFrame": 65,
+          "unitIndex": 5,
+          "activeSlot": "out",
+          "state": null
+        },
+        {
+          "relativeFrame": 75,
+          "unitIndex": 0,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 25.6
+          }
+        },
+        {
+          "relativeFrame": 75,
+          "unitIndex": 3,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.8724489795918368,
+            "soften": 3.2653061224489797
+          }
+        },
+        {
+          "relativeFrame": 75,
+          "unitIndex": 5,
+          "activeSlot": "out",
+          "state": null
+        },
+        {
+          "relativeFrame": 82,
+          "unitIndex": 0,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 25.6
+          }
+        },
+        {
+          "relativeFrame": 82,
+          "unitIndex": 3,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.26530612244897966,
+            "soften": 18.80816326530612
+          }
+        },
+        {
+          "relativeFrame": 82,
+          "unitIndex": 5,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.8163265306122449,
+            "soften": 4.70204081632653
+          }
+        },
+        {
+          "relativeFrame": 89,
+          "unitIndex": 0,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 25.6
+          }
+        },
+        {
+          "relativeFrame": 89,
+          "unitIndex": 3,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 25.6
+          }
+        },
+        {
+          "relativeFrame": 89,
+          "unitIndex": 5,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.1377551020408163,
+            "soften": 22.073469387755104
+          }
+        }
+      ]
+    },
+    {
+      "name": "out-typewriter-erase",
+      "spec": {
+        "out": {
+          "durationFrames": 1,
+          "staggerFrames": 2,
+          "intensity": 1,
+          "order": "backward",
+          "easing": "linear",
+          "seed": 11,
+          "presetId": "typewriter-erase"
+        }
+      },
+      "ctx": {
+        "fps": 30,
+        "durationInFrames": 90,
+        "unitCount": 6,
+        "fontSize": 64,
+        "boxWidth": 640,
+        "boxHeight": 160
+      },
+      "samples": [
+        {
+          "relativeFrame": 10,
+          "unitIndex": 0,
+          "activeSlot": null,
+          "state": null
+        },
+        {
+          "relativeFrame": 10,
+          "unitIndex": 3,
+          "activeSlot": null,
+          "state": null
+        },
+        {
+          "relativeFrame": 10,
+          "unitIndex": 5,
+          "activeSlot": null,
+          "state": null
+        },
+        {
+          "relativeFrame": 65,
+          "unitIndex": 0,
+          "activeSlot": "out",
+          "state": null
+        },
+        {
+          "relativeFrame": 65,
+          "unitIndex": 3,
+          "activeSlot": "out",
+          "state": null
+        },
+        {
+          "relativeFrame": 65,
+          "unitIndex": 5,
+          "activeSlot": "out",
+          "state": null
+        },
+        {
+          "relativeFrame": 75,
+          "unitIndex": 0,
+          "activeSlot": "out",
+          "state": null
+        },
+        {
+          "relativeFrame": 75,
+          "unitIndex": 3,
+          "activeSlot": "out",
+          "state": null
+        },
+        {
+          "relativeFrame": 75,
+          "unitIndex": 5,
+          "activeSlot": "out",
+          "state": null
+        },
+        {
+          "relativeFrame": 82,
+          "unitIndex": 0,
+          "activeSlot": "out",
+          "state": null
+        },
+        {
+          "relativeFrame": 82,
+          "unitIndex": 3,
+          "activeSlot": "out",
+          "state": null
+        },
+        {
+          "relativeFrame": 82,
+          "unitIndex": 5,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 89,
+          "unitIndex": 0,
+          "activeSlot": "out",
+          "state": null
+        },
+        {
+          "relativeFrame": 89,
+          "unitIndex": 3,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 89,
+          "unitIndex": 5,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "loop-pulse",
+      "spec": {
+        "loop": {
+          "durationFrames": 36,
+          "staggerFrames": 0,
+          "intensity": 1,
+          "order": "forward",
+          "easing": "linear",
+          "seed": 19,
+          "presetId": "pulse"
+        }
+      },
+      "ctx": {
+        "fps": 30,
+        "durationInFrames": 90,
+        "unitCount": 6,
+        "fontSize": 64,
+        "boxWidth": 640,
+        "boxHeight": 160
+      },
+      "samples": [
+        {
+          "relativeFrame": 0,
+          "unitIndex": 0,
+          "activeSlot": "loop",
+          "state": null
+        },
+        {
+          "relativeFrame": 0,
+          "unitIndex": 2,
+          "activeSlot": "loop",
+          "state": null
+        },
+        {
+          "relativeFrame": 0,
+          "unitIndex": 4,
+          "activeSlot": "loop",
+          "state": null
+        },
+        {
+          "relativeFrame": 5,
+          "unitIndex": 0,
+          "activeSlot": "loop",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1.0459626665871387,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 5,
+          "unitIndex": 2,
+          "activeSlot": "loop",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1.0459626665871387,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 5,
+          "unitIndex": 4,
+          "activeSlot": "loop",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1.0459626665871387,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 15,
+          "unitIndex": 0,
+          "activeSlot": "loop",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1.03,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 15,
+          "unitIndex": 2,
+          "activeSlot": "loop",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1.03,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 15,
+          "unitIndex": 4,
+          "activeSlot": "loop",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1.03,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 31,
+          "unitIndex": 0,
+          "activeSlot": "loop",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0.9540373334128613,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 31,
+          "unitIndex": 2,
+          "activeSlot": "loop",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0.9540373334128613,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 31,
+          "unitIndex": 4,
+          "activeSlot": "loop",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0.9540373334128613,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 55,
+          "unitIndex": 0,
+          "activeSlot": "loop",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0.9895811093399842,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 55,
+          "unitIndex": 2,
+          "activeSlot": "loop",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0.9895811093399842,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 55,
+          "unitIndex": 4,
+          "activeSlot": "loop",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0.9895811093399842,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "loop-wave",
+      "spec": {
+        "loop": {
+          "durationFrames": 30,
+          "staggerFrames": 3,
+          "intensity": 1,
+          "order": "forward",
+          "easing": "linear",
+          "seed": 19,
+          "presetId": "wave"
+        }
+      },
+      "ctx": {
+        "fps": 30,
+        "durationInFrames": 90,
+        "unitCount": 6,
+        "fontSize": 64,
+        "boxWidth": 640,
+        "boxHeight": 160
+      },
+      "samples": [
+        {
+          "relativeFrame": 0,
+          "unitIndex": 0,
+          "activeSlot": "loop",
+          "state": null
+        },
+        {
+          "relativeFrame": 0,
+          "unitIndex": 2,
+          "activeSlot": "loop",
+          "state": null
+        },
+        {
+          "relativeFrame": 0,
+          "unitIndex": 4,
+          "activeSlot": "loop",
+          "state": null
+        },
+        {
+          "relativeFrame": 5,
+          "unitIndex": 0,
+          "activeSlot": "loop",
+          "state": {
+            "dx": 0,
+            "dy": 9.976612651596731,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 5,
+          "unitIndex": 2,
+          "activeSlot": "loop",
+          "state": null
+        },
+        {
+          "relativeFrame": 5,
+          "unitIndex": 4,
+          "activeSlot": "loop",
+          "state": null
+        },
+        {
+          "relativeFrame": 15,
+          "unitIndex": 0,
+          "activeSlot": "loop",
+          "state": {
+            "dx": 0,
+            "dy": 1.410793112617751e-15,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 15,
+          "unitIndex": 2,
+          "activeSlot": "loop",
+          "state": {
+            "dx": 0,
+            "dy": 10.95617106772017,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 15,
+          "unitIndex": 4,
+          "activeSlot": "loop",
+          "state": {
+            "dx": 0,
+            "dy": 6.77128610640929,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 31,
+          "unitIndex": 0,
+          "activeSlot": "loop",
+          "state": {
+            "dx": 0,
+            "dy": 2.3951426782205947,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 31,
+          "unitIndex": 2,
+          "activeSlot": "loop",
+          "state": {
+            "dx": 0,
+            "dy": -9.976612651596731,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 31,
+          "unitIndex": 4,
+          "activeSlot": "loop",
+          "state": {
+            "dx": 0,
+            "dy": -8.56102838949958,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 55,
+          "unitIndex": 0,
+          "activeSlot": "loop",
+          "state": {
+            "dx": 0,
+            "dy": -9.976612651596737,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 55,
+          "unitIndex": 2,
+          "activeSlot": "loop",
+          "state": {
+            "dx": 0,
+            "dy": -8.56102838949958,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 55,
+          "unitIndex": 4,
+          "activeSlot": "loop",
+          "state": {
+            "dx": 0,
+            "dy": 4.685606128233216,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "loop-shimmer",
+      "spec": {
+        "loop": {
+          "durationFrames": 24,
+          "staggerFrames": 0,
+          "intensity": 1,
+          "order": "forward",
+          "easing": "linear",
+          "seed": 19,
+          "presetId": "shimmer"
+        }
+      },
+      "ctx": {
+        "fps": 30,
+        "durationInFrames": 90,
+        "unitCount": 6,
+        "fontSize": 64,
+        "boxWidth": 640,
+        "boxHeight": 160
+      },
+      "samples": [
+        {
+          "relativeFrame": 0,
+          "unitIndex": 0,
+          "activeSlot": "loop",
+          "state": null
+        },
+        {
+          "relativeFrame": 0,
+          "unitIndex": 2,
+          "activeSlot": "loop",
+          "state": null
+        },
+        {
+          "relativeFrame": 0,
+          "unitIndex": 4,
+          "activeSlot": "loop",
+          "state": null
+        },
+        {
+          "relativeFrame": 5,
+          "unitIndex": 0,
+          "activeSlot": "loop",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.6865384016402974,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 5,
+          "unitIndex": 2,
+          "activeSlot": "loop",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.7351741404889094,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 5,
+          "unitIndex": 4,
+          "activeSlot": "loop",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.9819075258414195,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 15,
+          "unitIndex": 0,
+          "activeSlot": "loop",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.9984215077957185,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 15,
+          "unitIndex": 2,
+          "activeSlot": "loop",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.9778852758694132,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 15,
+          "unitIndex": 4,
+          "activeSlot": "loop",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.7278601555189369,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 31,
+          "unitIndex": 0,
+          "activeSlot": "loop",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.7585989845395182,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 31,
+          "unitIndex": 2,
+          "activeSlot": "loop",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.82230232336266,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 31,
+          "unitIndex": 4,
+          "activeSlot": "loop",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.999631962366202,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 55,
+          "unitIndex": 0,
+          "activeSlot": "loop",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.7585989845395179,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 55,
+          "unitIndex": 2,
+          "activeSlot": "loop",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.8223023233626597,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 55,
+          "unitIndex": 4,
+          "activeSlot": "loop",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.9996319623662021,
+            "soften": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "loop-swing",
+      "spec": {
+        "loop": {
+          "durationFrames": 32,
+          "staggerFrames": 2,
+          "intensity": 1,
+          "order": "forward",
+          "easing": "linear",
+          "seed": 19,
+          "presetId": "swing"
+        }
+      },
+      "ctx": {
+        "fps": 30,
+        "durationInFrames": 90,
+        "unitCount": 6,
+        "fontSize": 64,
+        "boxWidth": 640,
+        "boxHeight": 160
+      },
+      "samples": [
+        {
+          "relativeFrame": 0,
+          "unitIndex": 0,
+          "activeSlot": "loop",
+          "state": null
+        },
+        {
+          "relativeFrame": 0,
+          "unitIndex": 2,
+          "activeSlot": "loop",
+          "state": null
+        },
+        {
+          "relativeFrame": 0,
+          "unitIndex": 4,
+          "activeSlot": "loop",
+          "state": null
+        },
+        {
+          "relativeFrame": 5,
+          "unitIndex": 0,
+          "activeSlot": "loop",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0.07483226510722907,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 5,
+          "unitIndex": 2,
+          "activeSlot": "loop",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0.01755812898145154,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 5,
+          "unitIndex": 4,
+          "activeSlot": "loop",
+          "state": null
+        },
+        {
+          "relativeFrame": 15,
+          "unitIndex": 0,
+          "activeSlot": "loop",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0.017558128981451575,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 15,
+          "unitIndex": 2,
+          "activeSlot": "loop",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0.07483226510722908,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 15,
+          "unitIndex": 4,
+          "activeSlot": "loop",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0.08827067523629073,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 31,
+          "unitIndex": 0,
+          "activeSlot": "loop",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": -0.017558128981451582,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 31,
+          "unitIndex": 2,
+          "activeSlot": "loop",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": -0.07483226510722908,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 31,
+          "unitIndex": 4,
+          "activeSlot": "loop",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": -0.08827067523629073,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 55,
+          "unitIndex": 0,
+          "activeSlot": "loop",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": -0.08827067523629073,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 55,
+          "unitIndex": 2,
+          "activeSlot": "loop",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": -0.05000132097176417,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 55,
+          "unitIndex": 4,
+          "activeSlot": "loop",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1,
+            "rotation": 0.017558128981451575,
+            "alpha": 1,
+            "soften": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "combined-dur-90",
+      "spec": {
+        "in": {
+          "durationFrames": 20,
+          "staggerFrames": 8,
+          "intensity": 1.4,
+          "order": "random",
+          "easing": "overshoot",
+          "seed": 42,
+          "presetId": "pop",
+          "offsetFrames": 4
+        },
+        "loop": {
+          "durationFrames": 24,
+          "staggerFrames": 3,
+          "intensity": 1.2,
+          "order": "center",
+          "easing": "linear",
+          "seed": 42,
+          "presetId": "wave"
+        },
+        "out": {
+          "durationFrames": 18,
+          "staggerFrames": 5,
+          "intensity": 1.5,
+          "order": "backward",
+          "easing": "ease-in-out",
+          "seed": 42,
+          "presetId": "fade-down",
+          "offsetFrames": 2
+        }
+      },
+      "ctx": {
+        "fps": 30,
+        "durationInFrames": 90,
+        "unitCount": 6,
+        "fontSize": 64,
+        "boxWidth": 640,
+        "boxHeight": 160
+      },
+      "samples": [
+        {
+          "relativeFrame": 0,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 0,
+          "unitIndex": 1,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 0,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 0,
+          "unitIndex": 3,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 0,
+          "unitIndex": 4,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 0,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 4,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 4,
+          "unitIndex": 1,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 4,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 4,
+          "unitIndex": 3,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 4,
+          "unitIndex": 4,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 4,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 8,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 8,
+          "unitIndex": 1,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0.7895083282962962,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 8,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 8,
+          "unitIndex": 3,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 8,
+          "unitIndex": 4,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 8,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 12,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 12,
+          "unitIndex": 1,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1.1344080308148148,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 12,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 12,
+          "unitIndex": 3,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 12,
+          "unitIndex": 4,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 12,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0.3272259721481481,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 16,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 16,
+          "unitIndex": 1,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1.065030784,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 16,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 16,
+          "unitIndex": 3,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 16,
+          "unitIndex": 4,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 16,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1.0406385280000001,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 20,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 20,
+          "unitIndex": 1,
+          "activeSlot": "in",
+          "state": null
+        },
+        {
+          "relativeFrame": 20,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 20,
+          "unitIndex": 3,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 20,
+          "unitIndex": 4,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0.7895083282962962,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 20,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1.1246082962962962,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 40,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": null
+        },
+        {
+          "relativeFrame": 40,
+          "unitIndex": 1,
+          "activeSlot": "in",
+          "state": null
+        },
+        {
+          "relativeFrame": 40,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1.0406385280000001,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 40,
+          "unitIndex": 3,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1.065030784,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 40,
+          "unitIndex": 4,
+          "activeSlot": "in",
+          "state": null
+        },
+        {
+          "relativeFrame": 40,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": null
+        },
+        {
+          "relativeFrame": 70,
+          "unitIndex": 0,
+          "activeSlot": "out",
+          "state": null
+        },
+        {
+          "relativeFrame": 70,
+          "unitIndex": 1,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 3.703703703703704,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.845679012345679,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 70,
+          "unitIndex": 2,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 14.518518518518519,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.3950617283950617,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 70,
+          "unitIndex": 3,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 22.66666666666666,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.0555555555555558,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 70,
+          "unitIndex": 4,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 24,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 70,
+          "unitIndex": 5,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 24,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 80,
+          "unitIndex": 0,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 14.518518518518519,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.3950617283950617,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 80,
+          "unitIndex": 1,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 22.66666666666666,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.0555555555555558,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 80,
+          "unitIndex": 2,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 24,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 80,
+          "unitIndex": 3,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 24,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 80,
+          "unitIndex": 4,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 24,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 80,
+          "unitIndex": 5,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 24,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 88,
+          "unitIndex": 0,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 24,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 88,
+          "unitIndex": 1,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 24,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 88,
+          "unitIndex": 2,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 24,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 88,
+          "unitIndex": 3,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 24,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 88,
+          "unitIndex": 4,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 24,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 88,
+          "unitIndex": 5,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 24,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "combined-dur-24",
+      "spec": {
+        "in": {
+          "durationFrames": 20,
+          "staggerFrames": 8,
+          "intensity": 1.4,
+          "order": "random",
+          "easing": "overshoot",
+          "seed": 42,
+          "presetId": "pop",
+          "offsetFrames": 4
+        },
+        "loop": {
+          "durationFrames": 24,
+          "staggerFrames": 3,
+          "intensity": 1.2,
+          "order": "center",
+          "easing": "linear",
+          "seed": 42,
+          "presetId": "wave"
+        },
+        "out": {
+          "durationFrames": 18,
+          "staggerFrames": 5,
+          "intensity": 1.5,
+          "order": "backward",
+          "easing": "ease-in-out",
+          "seed": 42,
+          "presetId": "fade-down",
+          "offsetFrames": 2
+        }
+      },
+      "ctx": {
+        "fps": 30,
+        "durationInFrames": 24,
+        "unitCount": 6,
+        "fontSize": 64,
+        "boxWidth": 640,
+        "boxHeight": 160
+      },
+      "samples": [
+        {
+          "relativeFrame": 0,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 0,
+          "unitIndex": 1,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 0,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 0,
+          "unitIndex": 3,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 0,
+          "unitIndex": 4,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 0,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 4,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 4,
+          "unitIndex": 1,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 4,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 4,
+          "unitIndex": 3,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 4,
+          "unitIndex": 4,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 4,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 8,
+          "unitIndex": 0,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 8,
+          "unitIndex": 1,
+          "activeSlot": "in",
+          "state": null
+        },
+        {
+          "relativeFrame": 8,
+          "unitIndex": 2,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 8,
+          "unitIndex": 3,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0,
+            "rotation": 0,
+            "alpha": 4.440892098500626e-16,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 8,
+          "unitIndex": 4,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 0.5881231360000002,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 8,
+          "unitIndex": 5,
+          "activeSlot": "in",
+          "state": {
+            "dx": 0,
+            "dy": 0,
+            "scale": 1.139092352,
+            "rotation": 0,
+            "alpha": 1,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 12,
+          "unitIndex": 0,
+          "activeSlot": "out",
+          "state": null
+        },
+        {
+          "relativeFrame": 12,
+          "unitIndex": 1,
+          "activeSlot": "out",
+          "state": null
+        },
+        {
+          "relativeFrame": 12,
+          "unitIndex": 2,
+          "activeSlot": "out",
+          "state": null
+        },
+        {
+          "relativeFrame": 12,
+          "unitIndex": 3,
+          "activeSlot": "out",
+          "state": null
+        },
+        {
+          "relativeFrame": 12,
+          "unitIndex": 4,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 0.6954732510288064,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.9710219478737997,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 12,
+          "unitIndex": 5,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 7.609053497942387,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.6829561042524006,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 16,
+          "unitIndex": 0,
+          "activeSlot": "out",
+          "state": null
+        },
+        {
+          "relativeFrame": 16,
+          "unitIndex": 1,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 0.33333333333333304,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.9861111111111112,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 16,
+          "unitIndex": 2,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 6.259259259259258,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.7391975308641976,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 16,
+          "unitIndex": 3,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 17.740740740740737,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.26080246913580263,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 16,
+          "unitIndex": 4,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 23.666666666666668,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.01388888888888884,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 16,
+          "unitIndex": 5,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 24,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 20,
+          "unitIndex": 0,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 16.390946502057616,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.3170438957475994,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 20,
+          "unitIndex": 1,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 23.304526748971192,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0.028978052126200415,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 20,
+          "unitIndex": 2,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 24,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 20,
+          "unitIndex": 3,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 24,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 20,
+          "unitIndex": 4,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 24,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        },
+        {
+          "relativeFrame": 20,
+          "unitIndex": 5,
+          "activeSlot": "out",
+          "state": {
+            "dx": 0,
+            "dy": 24,
+            "scale": 1,
+            "rotation": 0,
+            "alpha": 0,
+            "soften": 0
+          }
+        }
+      ]
+    }
+  ]
+}

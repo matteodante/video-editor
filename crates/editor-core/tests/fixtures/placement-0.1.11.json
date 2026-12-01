@@ -1,0 +1,1741 @@
+{
+  "cases": [
+    {
+      "fit": "contain",
+      "name": "passthrough",
+      "canvas": {
+        "width": 320,
+        "height": 180
+      },
+      "source": {
+        "width": 320,
+        "height": 180
+      },
+      "media": {
+        "width": 320,
+        "height": 180
+      },
+      "transform": null,
+      "crop": null,
+      "resolved": {
+        "x": 0,
+        "y": 0,
+        "width": 320,
+        "height": 180,
+        "anchorX": 160,
+        "anchorY": 90,
+        "rotation": 0,
+        "opacity": 1,
+        "cornerRadius": 0
+      },
+      "layout": {
+        "mediaRect": {
+          "x": 0,
+          "y": 0,
+          "width": 320,
+          "height": 180
+        },
+        "cropViewportRect": {
+          "x": 0,
+          "y": 0,
+          "width": 320,
+          "height": 180
+        },
+        "viewportRect": {
+          "x": 0,
+          "y": 0,
+          "width": 320,
+          "height": 180
+        },
+        "cropPixels": {
+          "left": 0,
+          "right": 0,
+          "top": 0,
+          "bottom": 0
+        },
+        "crop": {
+          "left": 0,
+          "right": 0,
+          "top": 0,
+          "bottom": 0,
+          "softness": 0
+        },
+        "softnessPixels": 0,
+        "featherPixels": {
+          "left": 0,
+          "right": 0,
+          "top": 0,
+          "bottom": 0
+        }
+      },
+      "draw": {
+        "mediaRect": {
+          "x": 0,
+          "y": 0,
+          "width": 320,
+          "height": 180
+        },
+        "viewportRect": {
+          "x": 0,
+          "y": 0,
+          "width": 320,
+          "height": 180
+        },
+        "featherPixels": {
+          "left": 0,
+          "right": 0,
+          "top": 0,
+          "bottom": 0
+        }
+      },
+      "matrix": {
+        "a": 1,
+        "b": 0,
+        "c": 0,
+        "d": 1,
+        "e": 0,
+        "f": 0
+      }
+    },
+    {
+      "fit": "contain",
+      "name": "scale-position",
+      "canvas": {
+        "width": 320,
+        "height": 180
+      },
+      "source": {
+        "width": 320,
+        "height": 180
+      },
+      "media": {
+        "width": 320,
+        "height": 180
+      },
+      "transform": {
+        "x": 20,
+        "y": -10,
+        "width": 240,
+        "height": 135,
+        "rotation": 0,
+        "opacity": 1
+      },
+      "crop": null,
+      "resolved": {
+        "x": 20,
+        "y": -10,
+        "width": 240,
+        "height": 135,
+        "anchorX": 120,
+        "anchorY": 67.5,
+        "rotation": 0,
+        "opacity": 1,
+        "cornerRadius": 0
+      },
+      "layout": {
+        "mediaRect": {
+          "x": 0,
+          "y": 0,
+          "width": 240,
+          "height": 135
+        },
+        "cropViewportRect": {
+          "x": 0,
+          "y": 0,
+          "width": 240,
+          "height": 135
+        },
+        "viewportRect": {
+          "x": 0,
+          "y": 0,
+          "width": 240,
+          "height": 135
+        },
+        "cropPixels": {
+          "left": 0,
+          "right": 0,
+          "top": 0,
+          "bottom": 0
+        },
+        "crop": {
+          "left": 0,
+          "right": 0,
+          "top": 0,
+          "bottom": 0,
+          "softness": 0
+        },
+        "softnessPixels": 0,
+        "featherPixels": {
+          "left": 0,
+          "right": 0,
+          "top": 0,
+          "bottom": 0
+        }
+      },
+      "draw": {
+        "mediaRect": {
+          "x": 60,
+          "y": 12.5,
+          "width": 240,
+          "height": 135
+        },
+        "viewportRect": {
+          "x": 60,
+          "y": 12.5,
+          "width": 240,
+          "height": 135
+        },
+        "featherPixels": {
+          "left": 0,
+          "right": 0,
+          "top": 0,
+          "bottom": 0
+        }
+      },
+      "matrix": {
+        "a": 1,
+        "b": 0,
+        "c": 0,
+        "d": 1,
+        "e": 0,
+        "f": 0
+      }
+    },
+    {
+      "fit": "contain",
+      "name": "rotate",
+      "canvas": {
+        "width": 320,
+        "height": 180
+      },
+      "source": {
+        "width": 320,
+        "height": 180
+      },
+      "media": {
+        "width": 320,
+        "height": 180
+      },
+      "transform": {
+        "x": 0,
+        "y": 0,
+        "width": 224,
+        "height": 126,
+        "rotation": 12,
+        "opacity": 1
+      },
+      "crop": null,
+      "resolved": {
+        "x": 0,
+        "y": 0,
+        "width": 224,
+        "height": 126,
+        "anchorX": 112,
+        "anchorY": 63,
+        "rotation": 12,
+        "opacity": 1,
+        "cornerRadius": 0
+      },
+      "layout": {
+        "mediaRect": {
+          "x": 0,
+          "y": 7.105427357601002e-15,
+          "width": 224,
+          "height": 125.99999999999999
+        },
+        "cropViewportRect": {
+          "x": 0,
+          "y": 7.105427357601002e-15,
+          "width": 224,
+          "height": 125.99999999999999
+        },
+        "viewportRect": {
+          "x": 0,
+          "y": 0,
+          "width": 224,
+          "height": 126
+        },
+        "cropPixels": {
+          "left": 0,
+          "right": 0,
+          "top": 0,
+          "bottom": 0
+        },
+        "crop": {
+          "left": 0,
+          "right": 0,
+          "top": 0,
+          "bottom": 0,
+          "softness": 0
+        },
+        "softnessPixels": 0,
+        "featherPixels": {
+          "left": 0,
+          "right": 0,
+          "top": 0,
+          "bottom": 0
+        }
+      },
+      "draw": {
+        "mediaRect": {
+          "x": 48,
+          "y": 27.000000000000007,
+          "width": 224,
+          "height": 125.99999999999999
+        },
+        "viewportRect": {
+          "x": 48,
+          "y": 27,
+          "width": 224,
+          "height": 126
+        },
+        "featherPixels": {
+          "left": 0,
+          "right": 0,
+          "top": 0,
+          "bottom": 0
+        }
+      },
+      "matrix": {
+        "a": 0.9781476007338057,
+        "b": 0.20791169081775931,
+        "c": -0.20791169081775931,
+        "d": 0.9781476007338057,
+        "e": 22.20843605618944,
+        "f": -31.299154596883994
+      }
+    },
+    {
+      "fit": "contain",
+      "name": "flip",
+      "canvas": {
+        "width": 320,
+        "height": 180
+      },
+      "source": {
+        "width": 320,
+        "height": 180
+      },
+      "media": {
+        "width": 320,
+        "height": 180
+      },
+      "transform": {
+        "x": 0,
+        "y": 0,
+        "width": 320,
+        "height": 180,
+        "rotation": 0,
+        "opacity": 1,
+        "flipHorizontal": true,
+        "flipVertical": true
+      },
+      "crop": null,
+      "resolved": {
+        "x": 0,
+        "y": 0,
+        "width": 320,
+        "height": 180,
+        "anchorX": 160,
+        "anchorY": 90,
+        "rotation": 0,
+        "opacity": 1,
+        "cornerRadius": 0
+      },
+      "layout": {
+        "mediaRect": {
+          "x": 0,
+          "y": 0,
+          "width": 320,
+          "height": 180
+        },
+        "cropViewportRect": {
+          "x": 0,
+          "y": 0,
+          "width": 320,
+          "height": 180
+        },
+        "viewportRect": {
+          "x": 0,
+          "y": 0,
+          "width": 320,
+          "height": 180
+        },
+        "cropPixels": {
+          "left": 0,
+          "right": 0,
+          "top": 0,
+          "bottom": 0
+        },
+        "crop": {
+          "left": 0,
+          "right": 0,
+          "top": 0,
+          "bottom": 0,
+          "softness": 0
+        },
+        "softnessPixels": 0,
+        "featherPixels": {
+          "left": 0,
+          "right": 0,
+          "top": 0,
+          "bottom": 0
+        }
+      },
+      "draw": {
+        "mediaRect": {
+          "x": 0,
+          "y": 0,
+          "width": 320,
+          "height": 180
+        },
+        "viewportRect": {
+          "x": 0,
+          "y": 0,
+          "width": 320,
+          "height": 180
+        },
+        "featherPixels": {
+          "left": 0,
+          "right": 0,
+          "top": 0,
+          "bottom": 0
+        }
+      },
+      "matrix": {
+        "a": -1,
+        "b": 0,
+        "c": 0,
+        "d": -1,
+        "e": 320,
+        "f": 180
+      }
+    },
+    {
+      "fit": "contain",
+      "name": "crop",
+      "canvas": {
+        "width": 320,
+        "height": 180
+      },
+      "source": {
+        "width": 320,
+        "height": 180
+      },
+      "media": {
+        "width": 320,
+        "height": 180
+      },
+      "transform": null,
+      "crop": {
+        "left": 0.1,
+        "right": 0.2,
+        "top": 0.15,
+        "bottom": 0.05
+      },
+      "resolved": {
+        "x": 0,
+        "y": 0,
+        "width": 320,
+        "height": 180,
+        "anchorX": 160,
+        "anchorY": 90,
+        "rotation": 0,
+        "opacity": 1,
+        "cornerRadius": 0
+      },
+      "layout": {
+        "mediaRect": {
+          "x": 0,
+          "y": 0,
+          "width": 320,
+          "height": 180
+        },
+        "cropViewportRect": {
+          "x": 32,
+          "y": 27,
+          "width": 224,
+          "height": 144
+        },
+        "viewportRect": {
+          "x": 32,
+          "y": 27,
+          "width": 224,
+          "height": 144
+        },
+        "cropPixels": {
+          "left": 32,
+          "right": 64,
+          "top": 27,
+          "bottom": 9
+        },
+        "crop": {
+          "left": 0.1,
+          "right": 0.2,
+          "top": 0.15,
+          "bottom": 0.05,
+          "softness": 0
+        },
+        "softnessPixels": 0,
+        "featherPixels": {
+          "left": 0,
+          "right": 0,
+          "top": 0,
+          "bottom": 0
+        }
+      },
+      "draw": {
+        "mediaRect": {
+          "x": 0,
+          "y": 0,
+          "width": 320,
+          "height": 180
+        },
+        "viewportRect": {
+          "x": 32,
+          "y": 27,
+          "width": 224,
+          "height": 144
+        },
+        "featherPixels": {
+          "left": 0,
+          "right": 0,
+          "top": 0,
+          "bottom": 0
+        }
+      },
+      "matrix": {
+        "a": 1,
+        "b": 0,
+        "c": 0,
+        "d": 1,
+        "e": 0,
+        "f": 0
+      }
+    },
+    {
+      "fit": "contain",
+      "name": "crop-soft",
+      "canvas": {
+        "width": 320,
+        "height": 180
+      },
+      "source": {
+        "width": 320,
+        "height": 180
+      },
+      "media": {
+        "width": 320,
+        "height": 180
+      },
+      "transform": null,
+      "crop": {
+        "left": 0.1,
+        "right": 0.1,
+        "top": 0.1,
+        "bottom": 0.1,
+        "softness": 0.1
+      },
+      "resolved": {
+        "x": 0,
+        "y": 0,
+        "width": 320,
+        "height": 180,
+        "anchorX": 160,
+        "anchorY": 90,
+        "rotation": 0,
+        "opacity": 1,
+        "cornerRadius": 0
+      },
+      "layout": {
+        "mediaRect": {
+          "x": 0,
+          "y": 0,
+          "width": 320,
+          "height": 180
+        },
+        "cropViewportRect": {
+          "x": 32,
+          "y": 18,
+          "width": 256,
+          "height": 144
+        },
+        "viewportRect": {
+          "x": 14,
+          "y": 0,
+          "width": 292,
+          "height": 180
+        },
+        "cropPixels": {
+          "left": 32,
+          "right": 32,
+          "top": 18,
+          "bottom": 18
+        },
+        "crop": {
+          "left": 0.1,
+          "right": 0.1,
+          "top": 0.1,
+          "bottom": 0.1,
+          "softness": 0.1
+        },
+        "softnessPixels": 18,
+        "featherPixels": {
+          "left": 18,
+          "right": 18,
+          "top": 18,
+          "bottom": 18
+        }
+      },
+      "draw": {
+        "mediaRect": {
+          "x": 0,
+          "y": 0,
+          "width": 320,
+          "height": 180
+        },
+        "viewportRect": {
+          "x": 14,
+          "y": 0,
+          "width": 292,
+          "height": 180
+        },
+        "featherPixels": {
+          "left": 18,
+          "right": 18,
+          "top": 18,
+          "bottom": 18
+        }
+      },
+      "matrix": {
+        "a": 1,
+        "b": 0,
+        "c": 0,
+        "d": 1,
+        "e": 0,
+        "f": 0
+      }
+    },
+    {
+      "fit": "contain",
+      "name": "combined",
+      "canvas": {
+        "width": 320,
+        "height": 180
+      },
+      "source": {
+        "width": 320,
+        "height": 180
+      },
+      "media": {
+        "width": 320,
+        "height": 180
+      },
+      "transform": {
+        "x": -15,
+        "y": 8,
+        "width": 256,
+        "height": 144,
+        "rotation": 352,
+        "opacity": 0.85,
+        "flipHorizontal": true
+      },
+      "crop": {
+        "left": 0.05,
+        "right": 0.1,
+        "top": 0.08,
+        "bottom": 0.02
+      },
+      "resolved": {
+        "x": -15,
+        "y": 8,
+        "width": 256,
+        "height": 144,
+        "anchorX": 128,
+        "anchorY": 72,
+        "rotation": 352,
+        "opacity": 0.85,
+        "cornerRadius": 0
+      },
+      "layout": {
+        "mediaRect": {
+          "x": 0,
+          "y": 0,
+          "width": 256,
+          "height": 144
+        },
+        "cropViewportRect": {
+          "x": 12.8,
+          "y": 11.52,
+          "width": 217.6,
+          "height": 129.6
+        },
+        "viewportRect": {
+          "x": 12,
+          "y": 11,
+          "width": 219,
+          "height": 131
+        },
+        "cropPixels": {
+          "left": 12.8,
+          "right": 25.6,
+          "top": 11.52,
+          "bottom": 2.88
+        },
+        "crop": {
+          "left": 0.05,
+          "right": 0.1,
+          "top": 0.08,
+          "bottom": 0.02,
+          "softness": 0
+        },
+        "softnessPixels": 0,
+        "featherPixels": {
+          "left": 0,
+          "right": 0,
+          "top": 0,
+          "bottom": 0
+        }
+      },
+      "draw": {
+        "mediaRect": {
+          "x": 17,
+          "y": 26,
+          "width": 256,
+          "height": 144
+        },
+        "viewportRect": {
+          "x": 29,
+          "y": 37,
+          "width": 219,
+          "height": 131
+        },
+        "featherPixels": {
+          "left": 0,
+          "right": 0,
+          "top": 0,
+          "bottom": 0
+        }
+      },
+      "matrix": {
+        "a": -0.9902680687415703,
+        "b": 0.13917310096006588,
+        "c": 0.13917310096006588,
+        "d": 0.9902680687415703,
+        "e": 274.94990607344124,
+        "f": -19.226370375883448
+      }
+    },
+    {
+      "fit": "contain",
+      "name": "portrait in landscape",
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "source": {
+        "width": 1080,
+        "height": 1920
+      },
+      "media": {
+        "width": 1080,
+        "height": 1920
+      },
+      "transform": null,
+      "crop": null,
+      "resolved": {
+        "x": 0,
+        "y": 0,
+        "width": 607.5,
+        "height": 1080,
+        "anchorX": 303.75,
+        "anchorY": 540,
+        "rotation": 0,
+        "opacity": 1,
+        "cornerRadius": 0
+      },
+      "layout": {
+        "mediaRect": {
+          "x": 0,
+          "y": 0,
+          "width": 607.5,
+          "height": 1080
+        },
+        "cropViewportRect": {
+          "x": 0,
+          "y": 0,
+          "width": 607.5,
+          "height": 1080
+        },
+        "viewportRect": {
+          "x": 0,
+          "y": 0,
+          "width": 608,
+          "height": 1080
+        },
+        "cropPixels": {
+          "left": 0,
+          "right": 0,
+          "top": 0,
+          "bottom": 0
+        },
+        "crop": {
+          "left": 0,
+          "right": 0,
+          "top": 0,
+          "bottom": 0,
+          "softness": 0
+        },
+        "softnessPixels": 0,
+        "featherPixels": {
+          "left": 0,
+          "right": 0,
+          "top": 0,
+          "bottom": 0
+        }
+      },
+      "draw": {
+        "mediaRect": {
+          "x": 656.25,
+          "y": 0,
+          "width": 607.5,
+          "height": 1080
+        },
+        "viewportRect": {
+          "x": 656.25,
+          "y": 0,
+          "width": 608,
+          "height": 1080
+        },
+        "featherPixels": {
+          "left": 0,
+          "right": 0,
+          "top": 0,
+          "bottom": 0
+        }
+      },
+      "matrix": {
+        "a": 1,
+        "b": 0,
+        "c": 0,
+        "d": 1,
+        "e": 0,
+        "f": 0
+      }
+    },
+    {
+      "fit": "contain",
+      "name": "4:3 in 16:9",
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "source": {
+        "width": 3840,
+        "height": 2880
+      },
+      "media": {
+        "width": 3840,
+        "height": 2880
+      },
+      "transform": null,
+      "crop": null,
+      "resolved": {
+        "x": 0,
+        "y": 0,
+        "width": 1440,
+        "height": 1080,
+        "anchorX": 720,
+        "anchorY": 540,
+        "rotation": 0,
+        "opacity": 1,
+        "cornerRadius": 0
+      },
+      "layout": {
+        "mediaRect": {
+          "x": 0,
+          "y": 0,
+          "width": 1440,
+          "height": 1080
+        },
+        "cropViewportRect": {
+          "x": 0,
+          "y": 0,
+          "width": 1440,
+          "height": 1080
+        },
+        "viewportRect": {
+          "x": 0,
+          "y": 0,
+          "width": 1440,
+          "height": 1080
+        },
+        "cropPixels": {
+          "left": 0,
+          "right": 0,
+          "top": 0,
+          "bottom": 0
+        },
+        "crop": {
+          "left": 0,
+          "right": 0,
+          "top": 0,
+          "bottom": 0,
+          "softness": 0
+        },
+        "softnessPixels": 0,
+        "featherPixels": {
+          "left": 0,
+          "right": 0,
+          "top": 0,
+          "bottom": 0
+        }
+      },
+      "draw": {
+        "mediaRect": {
+          "x": 240,
+          "y": 0,
+          "width": 1440,
+          "height": 1080
+        },
+        "viewportRect": {
+          "x": 240,
+          "y": 0,
+          "width": 1440,
+          "height": 1080
+        },
+        "featherPixels": {
+          "left": 0,
+          "right": 0,
+          "top": 0,
+          "bottom": 0
+        }
+      },
+      "matrix": {
+        "a": 1,
+        "b": 0,
+        "c": 0,
+        "d": 1,
+        "e": 0,
+        "f": 0
+      }
+    },
+    {
+      "fit": "contain",
+      "name": "no source size",
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "source": null,
+      "media": {
+        "width": 640,
+        "height": 480
+      },
+      "transform": null,
+      "crop": null,
+      "resolved": {
+        "x": 0,
+        "y": 0,
+        "width": 1920,
+        "height": 1080,
+        "anchorX": 960,
+        "anchorY": 540,
+        "rotation": 0,
+        "opacity": 1,
+        "cornerRadius": 0
+      },
+      "layout": {
+        "mediaRect": {
+          "x": 240,
+          "y": 0,
+          "width": 1440,
+          "height": 1080
+        },
+        "cropViewportRect": {
+          "x": 240,
+          "y": 0,
+          "width": 1440,
+          "height": 1080
+        },
+        "viewportRect": {
+          "x": 240,
+          "y": 0,
+          "width": 1440,
+          "height": 1080
+        },
+        "cropPixels": {
+          "left": 0,
+          "right": 0,
+          "top": 0,
+          "bottom": 0
+        },
+        "crop": {
+          "left": 0,
+          "right": 0,
+          "top": 0,
+          "bottom": 0,
+          "softness": 0
+        },
+        "softnessPixels": 0,
+        "featherPixels": {
+          "left": 0,
+          "right": 0,
+          "top": 0,
+          "bottom": 0
+        }
+      },
+      "draw": {
+        "mediaRect": {
+          "x": 240,
+          "y": 0,
+          "width": 1440,
+          "height": 1080
+        },
+        "viewportRect": {
+          "x": 240,
+          "y": 0,
+          "width": 1440,
+          "height": 1080
+        },
+        "featherPixels": {
+          "left": 0,
+          "right": 0,
+          "top": 0,
+          "bottom": 0
+        }
+      },
+      "matrix": {
+        "a": 1,
+        "b": 0,
+        "c": 0,
+        "d": 1,
+        "e": 0,
+        "f": 0
+      }
+    },
+    {
+      "fit": "contain",
+      "name": "anchor off centre",
+      "canvas": {
+        "width": 320,
+        "height": 180
+      },
+      "source": {
+        "width": 320,
+        "height": 180
+      },
+      "media": {
+        "width": 320,
+        "height": 180
+      },
+      "transform": {
+        "x": 3.25,
+        "y": -7.5,
+        "width": 200.5,
+        "height": 99.75,
+        "anchorX": 10,
+        "anchorY": 90,
+        "rotation": 33.3
+      },
+      "crop": null,
+      "resolved": {
+        "x": 3.25,
+        "y": -7.5,
+        "width": 200.5,
+        "height": 99.75,
+        "anchorX": 10,
+        "anchorY": 90,
+        "rotation": 33.3,
+        "opacity": 1,
+        "cornerRadius": 0
+      },
+      "layout": {
+        "mediaRect": {
+          "x": 11.583333333333329,
+          "y": 0,
+          "width": 177.33333333333334,
+          "height": 99.75
+        },
+        "cropViewportRect": {
+          "x": 11.583333333333329,
+          "y": 0,
+          "width": 177.33333333333334,
+          "height": 99.75
+        },
+        "viewportRect": {
+          "x": 11,
+          "y": 0,
+          "width": 178,
+          "height": 100
+        },
+        "cropPixels": {
+          "left": 0,
+          "right": 0,
+          "top": 0,
+          "bottom": 0
+        },
+        "crop": {
+          "left": 0,
+          "right": 0,
+          "top": 0,
+          "bottom": 0,
+          "softness": 0
+        },
+        "softnessPixels": 0,
+        "featherPixels": {
+          "left": 0,
+          "right": 0,
+          "top": 0,
+          "bottom": 0
+        }
+      },
+      "draw": {
+        "mediaRect": {
+          "x": 74.58333333333333,
+          "y": 32.625,
+          "width": 177.33333333333334,
+          "height": 99.75
+        },
+        "viewportRect": {
+          "x": 74,
+          "y": 32.625,
+          "width": 178,
+          "height": 100
+        },
+        "featherPixels": {
+          "left": 0,
+          "right": 0,
+          "top": 0,
+          "bottom": 0
+        }
+      },
+      "matrix": {
+        "a": 0.8358073613682703,
+        "b": 0.5490228179981317,
+        "c": -0.5490228179981317,
+        "d": 0.8358073613682703,
+        "e": 79.30998567713716,
+        "f": -19.944543401647763
+      }
+    },
+    {
+      "fit": "contain",
+      "name": "inward softness",
+      "canvas": {
+        "width": 320,
+        "height": 180
+      },
+      "source": {
+        "width": 320,
+        "height": 180
+      },
+      "media": {
+        "width": 320,
+        "height": 180
+      },
+      "transform": null,
+      "crop": {
+        "left": 0.2,
+        "top": 0.3,
+        "softness": -0.25
+      },
+      "resolved": {
+        "x": 0,
+        "y": 0,
+        "width": 320,
+        "height": 180,
+        "anchorX": 160,
+        "anchorY": 90,
+        "rotation": 0,
+        "opacity": 1,
+        "cornerRadius": 0
+      },
+      "layout": {
+        "mediaRect": {
+          "x": 0,
+          "y": 0,
+          "width": 320,
+          "height": 180
+        },
+        "cropViewportRect": {
+          "x": 64,
+          "y": 54,
+          "width": 256,
+          "height": 126
+        },
+        "viewportRect": {
+          "x": 64,
+          "y": 54,
+          "width": 256,
+          "height": 126
+        },
+        "cropPixels": {
+          "left": 64,
+          "right": 0,
+          "top": 54,
+          "bottom": 0
+        },
+        "crop": {
+          "left": 0.2,
+          "right": 0,
+          "top": 0.3,
+          "bottom": 0,
+          "softness": -0.25
+        },
+        "softnessPixels": 45,
+        "featherPixels": {
+          "left": 45,
+          "right": 0,
+          "top": 45,
+          "bottom": 0
+        }
+      },
+      "draw": {
+        "mediaRect": {
+          "x": 0,
+          "y": 0,
+          "width": 320,
+          "height": 180
+        },
+        "viewportRect": {
+          "x": 64,
+          "y": 54,
+          "width": 256,
+          "height": 126
+        },
+        "featherPixels": {
+          "left": 45,
+          "right": 0,
+          "top": 45,
+          "bottom": 0
+        }
+      },
+      "matrix": {
+        "a": 1,
+        "b": 0,
+        "c": 0,
+        "d": 1,
+        "e": 0,
+        "f": 0
+      }
+    },
+    {
+      "fit": "contain",
+      "name": "outward softness wider than the crop",
+      "canvas": {
+        "width": 320,
+        "height": 180
+      },
+      "source": {
+        "width": 320,
+        "height": 180
+      },
+      "media": {
+        "width": 320,
+        "height": 180
+      },
+      "transform": null,
+      "crop": {
+        "left": 0.02,
+        "right": 0.4,
+        "softness": 0.3
+      },
+      "resolved": {
+        "x": 0,
+        "y": 0,
+        "width": 320,
+        "height": 180,
+        "anchorX": 160,
+        "anchorY": 90,
+        "rotation": 0,
+        "opacity": 1,
+        "cornerRadius": 0
+      },
+      "layout": {
+        "mediaRect": {
+          "x": 0,
+          "y": 0,
+          "width": 320,
+          "height": 180
+        },
+        "cropViewportRect": {
+          "x": 6.4,
+          "y": 0,
+          "width": 185.60000000000002,
+          "height": 180
+        },
+        "viewportRect": {
+          "x": 0,
+          "y": 0,
+          "width": 247,
+          "height": 180
+        },
+        "cropPixels": {
+          "left": 6.4,
+          "right": 128,
+          "top": 0,
+          "bottom": 0
+        },
+        "crop": {
+          "left": 0.02,
+          "right": 0.4,
+          "top": 0,
+          "bottom": 0,
+          "softness": 0.3
+        },
+        "softnessPixels": 54,
+        "featherPixels": {
+          "left": 6.4,
+          "right": 54,
+          "top": 0,
+          "bottom": 0
+        }
+      },
+      "draw": {
+        "mediaRect": {
+          "x": 0,
+          "y": 0,
+          "width": 320,
+          "height": 180
+        },
+        "viewportRect": {
+          "x": 0,
+          "y": 0,
+          "width": 247,
+          "height": 180
+        },
+        "featherPixels": {
+          "left": 6.4,
+          "right": 54,
+          "top": 0,
+          "bottom": 0
+        }
+      },
+      "matrix": {
+        "a": 1,
+        "b": 0,
+        "c": 0,
+        "d": 1,
+        "e": 0,
+        "f": 0
+      }
+    },
+    {
+      "fit": "contain",
+      "name": "edges over the limit",
+      "canvas": {
+        "width": 320,
+        "height": 180
+      },
+      "source": {
+        "width": 320,
+        "height": 180
+      },
+      "media": {
+        "width": 320,
+        "height": 180
+      },
+      "transform": null,
+      "crop": {
+        "left": 0.7,
+        "right": 0.6,
+        "top": 1.5,
+        "bottom": -0.2
+      },
+      "resolved": {
+        "x": 0,
+        "y": 0,
+        "width": 320,
+        "height": 180,
+        "anchorX": 160,
+        "anchorY": 90,
+        "rotation": 0,
+        "opacity": 1,
+        "cornerRadius": 0
+      },
+      "layout": {
+        "mediaRect": {
+          "x": 0,
+          "y": 0,
+          "width": 320,
+          "height": 180
+        },
+        "cropViewportRect": {
+          "x": 172.13538461538462,
+          "y": 179.82,
+          "width": 0.3199999999999932,
+          "height": 0.18000000000000682
+        },
+        "viewportRect": {
+          "x": 172,
+          "y": 179,
+          "width": 1,
+          "height": 1
+        },
+        "cropPixels": {
+          "left": 172.13538461538462,
+          "right": 147.54461538461538,
+          "top": 179.82,
+          "bottom": 0
+        },
+        "crop": {
+          "left": 0.537923076923077,
+          "right": 0.4610769230769231,
+          "top": 0.999,
+          "bottom": 0,
+          "softness": 0
+        },
+        "softnessPixels": 0,
+        "featherPixels": {
+          "left": 0,
+          "right": 0,
+          "top": 0,
+          "bottom": 0
+        }
+      },
+      "draw": {
+        "mediaRect": {
+          "x": 0,
+          "y": 0,
+          "width": 320,
+          "height": 180
+        },
+        "viewportRect": {
+          "x": 172,
+          "y": 179,
+          "width": 1,
+          "height": 1
+        },
+        "featherPixels": {
+          "left": 0,
+          "right": 0,
+          "top": 0,
+          "bottom": 0
+        }
+      },
+      "matrix": {
+        "a": 1,
+        "b": 0,
+        "c": 0,
+        "d": 1,
+        "e": 0,
+        "f": 0
+      }
+    },
+    {
+      "fit": "contain",
+      "name": "refit",
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "source": {
+        "width": 3840,
+        "height": 2160
+      },
+      "media": {
+        "width": 3840,
+        "height": 2160
+      },
+      "transform": null,
+      "crop": {
+        "left": 0.25,
+        "right": 0.25,
+        "top": 0.1,
+        "refit": true
+      },
+      "resolved": {
+        "x": 0,
+        "y": 0,
+        "width": 1920,
+        "height": 1080,
+        "anchorX": 960,
+        "anchorY": 540,
+        "rotation": 0,
+        "opacity": 1,
+        "cornerRadius": 0
+      },
+      "layout": {
+        "mediaRect": {
+          "x": -106.66666666666674,
+          "y": -120,
+          "width": 2133.3333333333335,
+          "height": 1200
+        },
+        "cropViewportRect": {
+          "x": 426.66666666666663,
+          "y": 0,
+          "width": 1066.6666666666665,
+          "height": 1080
+        },
+        "viewportRect": {
+          "x": 426,
+          "y": 0,
+          "width": 1068,
+          "height": 1080
+        },
+        "cropPixels": {
+          "left": 533.3333333333334,
+          "right": 533.3333333333334,
+          "top": 120,
+          "bottom": 0
+        },
+        "crop": {
+          "left": 0.25,
+          "right": 0.25,
+          "top": 0.1,
+          "bottom": 0,
+          "softness": 0
+        },
+        "softnessPixels": 0,
+        "featherPixels": {
+          "left": 0,
+          "right": 0,
+          "top": 0,
+          "bottom": 0
+        }
+      },
+      "draw": {
+        "mediaRect": {
+          "x": -106.66666666666674,
+          "y": -120,
+          "width": 2133.3333333333335,
+          "height": 1200
+        },
+        "viewportRect": {
+          "x": 426,
+          "y": 0,
+          "width": 1068,
+          "height": 1080
+        },
+        "featherPixels": {
+          "left": 0,
+          "right": 0,
+          "top": 0,
+          "bottom": 0
+        }
+      },
+      "matrix": {
+        "a": 1,
+        "b": 0,
+        "c": 0,
+        "d": 1,
+        "e": 0,
+        "f": 0
+      }
+    },
+    {
+      "fit": "fill",
+      "name": "fill",
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "source": {
+        "width": 3840,
+        "height": 2880
+      },
+      "media": {
+        "width": 3840,
+        "height": 2880
+      },
+      "transform": {
+        "width": 1000,
+        "height": 300
+      },
+      "crop": {
+        "left": 0.1
+      },
+      "resolved": {
+        "x": 0,
+        "y": 0,
+        "width": 1000,
+        "height": 300,
+        "anchorX": 500,
+        "anchorY": 150,
+        "rotation": 0,
+        "opacity": 1,
+        "cornerRadius": 0
+      },
+      "layout": {
+        "mediaRect": {
+          "x": 0,
+          "y": 0,
+          "width": 1000,
+          "height": 300
+        },
+        "cropViewportRect": {
+          "x": 100,
+          "y": 0,
+          "width": 900,
+          "height": 300
+        },
+        "viewportRect": {
+          "x": 100,
+          "y": 0,
+          "width": 900,
+          "height": 300
+        },
+        "cropPixels": {
+          "left": 100,
+          "right": 0,
+          "top": 0,
+          "bottom": 0
+        },
+        "crop": {
+          "left": 0.1,
+          "right": 0,
+          "top": 0,
+          "bottom": 0,
+          "softness": 0
+        },
+        "softnessPixels": 0,
+        "featherPixels": {
+          "left": 0,
+          "right": 0,
+          "top": 0,
+          "bottom": 0
+        }
+      },
+      "draw": {
+        "mediaRect": {
+          "x": 460,
+          "y": 390,
+          "width": 1000,
+          "height": 300
+        },
+        "viewportRect": {
+          "x": 560,
+          "y": 390,
+          "width": 900,
+          "height": 300
+        },
+        "featherPixels": {
+          "left": 0,
+          "right": 0,
+          "top": 0,
+          "bottom": 0
+        }
+      },
+      "matrix": {
+        "a": 1,
+        "b": 0,
+        "c": 0,
+        "d": 1,
+        "e": 0,
+        "f": 0
+      }
+    },
+    {
+      "fit": "contain",
+      "name": "fractional box",
+      "canvas": {
+        "width": 1280,
+        "height": 720
+      },
+      "source": {
+        "width": 1919,
+        "height": 1081
+      },
+      "media": {
+        "width": 1919,
+        "height": 1081
+      },
+      "transform": {
+        "x": 0.3,
+        "y": 0.7,
+        "width": 333.3,
+        "height": 187.7,
+        "rotation": -45,
+        "flipVertical": true
+      },
+      "crop": {
+        "left": 0.013,
+        "right": 0.017,
+        "top": 0.019,
+        "bottom": 0.023,
+        "softness": 0.05
+      },
+      "resolved": {
+        "x": 0.3,
+        "y": 0.7,
+        "width": 333.3,
+        "height": 187.7,
+        "anchorX": 166.65,
+        "anchorY": 93.85,
+        "rotation": -45,
+        "opacity": 1,
+        "cornerRadius": 0
+      },
+      "layout": {
+        "mediaRect": {
+          "x": 0.04671600370031115,
+          "y": 0,
+          "width": 333.2065679925994,
+          "height": 187.7
+        },
+        "cropViewportRect": {
+          "x": 4.378401387604103,
+          "y": 3.5662999999999996,
+          "width": 323.2103709528214,
+          "height": 179.81659999999997
+        },
+        "viewportRect": {
+          "x": 0,
+          "y": 0,
+          "width": 334,
+          "height": 188
+        },
+        "cropPixels": {
+          "left": 4.331685383903792,
+          "right": 5.66451165587419,
+          "top": 3.5662999999999996,
+          "bottom": 4.3171
+        },
+        "crop": {
+          "left": 0.013,
+          "right": 0.017,
+          "top": 0.019,
+          "bottom": 0.023,
+          "softness": 0.05
+        },
+        "softnessPixels": 9.385,
+        "featherPixels": {
+          "left": 4.331685383903792,
+          "right": 5.66451165587419,
+          "top": 3.5662999999999996,
+          "bottom": 4.3171
+        }
+      },
+      "draw": {
+        "mediaRect": {
+          "x": 473.6967160037003,
+          "y": 266.85,
+          "width": 333.2065679925994,
+          "height": 187.7
+        },
+        "viewportRect": {
+          "x": 473.65,
+          "y": 266.85,
+          "width": 334,
+          "height": 188
+        },
+        "featherPixels": {
+          "left": 4.331685383903792,
+          "right": 5.66451165587419,
+          "top": 3.5662999999999996,
+          "bottom": 4.3171
+        }
+      },
+      "matrix": {
+        "a": 0.7071067811865476,
+        "b": -0.7071067811865475,
+        "c": -0.7071067811865475,
+        "d": -0.7071067811865476,
+        "e": 442.59294398024133,
+        "f": 1068.513887967734
+      }
+    }
+  ]
+}

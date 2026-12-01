@@ -1,0 +1,20 @@
+[package]
+name = "editor-engine"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license = "MIT"
+description = "The v2 engine's render path for a clip: decode ahead, staging, the clip's stages, flow, blur, caches (the player Gate B measured)"
+
+[dependencies]
+editor-types.workspace = true
+editor-core.workspace = true
+editor-gpu.workspace = true
+editor-media.workspace = true
+editor-text.workspace = true
+# only for the FFmpeg folder its build script exports (the test binaries' rpath, build.rs)
+editor-ffmpeg-sys.workspace = true
+wgpu.workspace = true
+cpal.workspace = true
+ringbuf.workspace = true

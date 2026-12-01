@@ -1,0 +1,22 @@
+[package]
+name = "editor-cli"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license = "MIT"
+description = "The v2 engine without a window or Chromium: probe a file, render one exact frame of a file or a 0.1.11 project to a PNG"
+
+[[bin]]
+name = "editor"
+path = "src/main.rs"
+
+[dependencies]
+editor-types.workspace = true
+editor-core.workspace = true
+editor-media.workspace = true
+editor-ffmpeg-sys.workspace = true
+editor-gpu.workspace = true
+editor-engine.workspace = true
+wgpu.workspace = true
+png = "0.18"

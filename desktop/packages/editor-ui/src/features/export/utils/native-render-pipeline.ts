@@ -1,0 +1,317 @@
+/**
+ * Native Rust pipelined multi-codec export runner (`window.editorHost.export`).
+ * Replaces the legacy browser WebCodecs / worker render pipeline for v2 desktop exports (M10).
+ */
+
+import type { CompositionInputProps, ExportSettings, ExtendedExportSettings } from '@/types/export'
+import type { NativeMasterFormat } from '@/studio/export/presets'
+import { buildProjectMediaMap } from '@/shared/projects/media-map'
+import { usePlaybackStore } from '@/shared/state/playback'
+import { getWorkspaceRoot } from '@/_legacy/infrastructure/storage/workspace-fs/root'
+import {
+  buildTimelineFromStores,
+  useCompositionsStore,
+  useItemsStore,
+  useKeyframesStore,
+  useMarkersStore,
+  useTimelineSettingsStore,
+  useTransitionsStore,
+} from '../deps/timeline'
+import { useProjectStore } from '../deps/projects'
+import { useMediaLibraryStore } from '../deps/media-library'
+import {
+  getAudioBitrateForQuality,
+  getDefaultAudioCodec,
+  getPreferredContainerForCodec,
+  getSupportedCodecs,
+  mapToClientSettings,
+  selectFallbackVideoCodec,
+  validateSettings,
+  type ClientAudioContainer,
+  type ClientCodec,
+  type ClientExportSettings,
+  type ClientRenderResult,
+  type ClientVideoContainer,
+  type RenderProgress,
+} from '@/_legacy/runtime/renderer/client-renderer'
+
+export interface NativeProjectPayload {
+  projectJson: string
+  mediaFiles: Record<string, string>
+  fromFrame?: number
+  toFrame?: number
+}
+
+/** Narrow ExportSettings to the extended variant (has a `mode`). */
+export function isExtendedSettings(
+  settings: ExportSettings | ExtendedExportSettings,
+): settings is ExtendedExportSettings {
+  return 'mode' in settings
+}
+
+export interface ResolvedClientSettings {
+  clientSettings: ClientExportSettings
+  exportMode: 'video' | 'audio'
+  renderWholeProject: boolean
+  codecFallback?: ClientCodec
+}
+
+/** Map the requested UI settings without probing encoder support. */
+export function mapRequestedClientSettings(
+  settings: ExportSettings | ExtendedExportSettings,
+  fps: number,
+): Omit<ResolvedClientSettings, 'codecFallback'> {
+  const extended = isExtendedSettings(settings)
+  const exportMode = extended ? settings.mode : 'video'
+  const videoContainer = extended ? settings.videoContainer : undefined
+  const audioContainer = extended ? settings.audioContainer : undefined
+  const subtitleMode = extended ? (settings.subtitleMode ?? 'burn') : 'burn'
+  const renderWholeProject = extended ? (settings.renderWholeProject ?? false) : false
+  const clientSettings = mapToClientSettings(settings, fps)
+
+  if (exportMode === 'video' && videoContainer) {
+    clientSettings.container = videoContainer as ClientVideoContainer
+  } else if (exportMode === 'audio' && audioContainer) {
+    clientSettings.container = audioContainer as ClientAudioContainer
+    clientSettings.mode = 'audio'
+    clientSettings.audioCodec = getDefaultAudioCodec(audioContainer)
+    clientSettings.audioBitrate = getAudioBitrateForQuality(settings.quality)
+  }
+
+  clientSettings.mode = exportMode
+  clientSettings.subtitleMode = exportMode === 'video' ? subtitleMode : 'off'
+
+  return { clientSettings, exportMode, renderWholeProject }
+}
+
+/** Map UI export settings to ClientExportSettings against native hardware capabilities (or browser WebCodecs if absent). */
+export async function resolveClientSettings(
+  settings: ExportSettings | ExtendedExportSettings,
+  fps: number,
+): Promise<ResolvedClientSettings> {
+  const extended = isExtendedSettings(settings)
+  const videoContainer = extended ? settings.videoContainer : undefined
+  const { clientSettings, exportMode, renderWholeProject } = mapRequestedClientSettings(settings, fps)
+
+  let codecFallback: ClientCodec | undefined
+  if (exportMode === 'video') {
+    const validation = validateSettings(clientSettings)
+    if (!validation.valid) throw new Error(validation.error)
+
+    const exportBridge = typeof window !== 'undefined' ? window.editorHost?.export : undefined
+    if (exportBridge) {
+      return { clientSettings, exportMode, renderWholeProject, codecFallback }
+    }
+
+    const supportedCodecs = await getSupportedCodecs({
+      width: clientSettings.resolution.width,
+      height: clientSettings.resolution.height,
+      bitrate: clientSettings.videoBitrate,
+    })
+
+    if (!supportedCodecs.includes(clientSettings.codec)) {
+      const containerFallback = selectFallbackVideoCodec(
+        supportedCodecs,
+        clientSettings.container as ClientVideoContainer,
+      )
+      if (containerFallback) {
+        clientSettings.codec = containerFallback
+        codecFallback = containerFallback
+      } else if (videoContainer) {
+        throw new Error(
+          `The selected ${videoContainer.toUpperCase()} format is not supported here. Try a different format or codec.`,
+        )
+      } else {
+        const browserFallback = selectFallbackVideoCodec(supportedCodecs)
+        if (!browserFallback) throw new Error('No supported video codecs available')
+        clientSettings.codec = browserFallback
+        clientSettings.container = getPreferredContainerForCodec(browserFallback)
+        codecFallback = browserFallback
+      }
+    }
+  }
+
+  return { clientSettings, exportMode, renderWholeProject, codecFallback }
+}
+
+/** Serializes the active project stores + resolved media path map into the Rust `Project` JSON schema. */
+export function buildNativeProjectPayload(range?: {
+  inPoint?: number | null
+  outPoint?: number | null
+}): NativeProjectPayload {
+  const currentProject = useProjectStore.getState().currentProject
+  if (!currentProject) {
+    throw new Error('No active project to export')
+  }
+  // Ensure timeline/store selectors stay referenced so bundler keeps them bound.
+  void useItemsStore.getState()
+  void useTransitionsStore.getState()
+  void useKeyframesStore.getState()
+  void useMarkersStore.getState()
+  void useCompositionsStore.getState()
+  void useTimelineSettingsStore.getState()
+
+  const timeline = buildTimelineFromStores() as unknown as Record<string, unknown>
+  delete timeline.currentFrame
+  delete timeline.zoomLevel
+  delete timeline.scrollPosition
+  const playback = usePlaybackStore.getState()
+  const mediaState = useMediaLibraryStore.getState()
+  const projectMedia = (currentProject as { media?: Record<string, string> }).media
+  const mediaFiles = buildProjectMediaMap(mediaState.mediaItems, getWorkspaceRoot(), projectMedia)
+  const { rootFolderHandle: _handle, ...file } = currentProject as typeof currentProject & {
+    rootFolderHandle?: unknown
+  }
+  const projectFile = {
+    ...file,
+    ...(Object.keys(mediaFiles).length > 0 ? { media: mediaFiles } : {}),
+    timeline: {
+      ...timeline,
+      masterBusDb: playback.masterBusDb,
+      busAudioEq: playback.busAudioEq ?? null,
+    },
+  }
+  return {
+    projectJson: JSON.stringify(projectFile),
+    mediaFiles,
+    ...(range?.inPoint != null ? { fromFrame: Math.max(0, Math.round(range.inPoint)) } : {}),
+    ...(range?.outPoint != null ? { toFrame: Math.max(0, Math.round(range.outPoint)) } : {}),
+  }
+}
+
+export interface RunRenderArgs {
+  clientSettings: ClientExportSettings
+  exportMode: 'video' | 'audio'
+  composition: CompositionInputProps
+  signal: AbortSignal
+  onProgress: (progress: RenderProgress) => void
+  native?: { format: NativeMasterFormat; path: string; bitrate: number }
+  outPath?: string
+  nativePayload?: NativeProjectPayload
+}
+
+export interface RunRenderOutcome {
+  result: ClientRenderResult
+  renderPath: 'worker' | 'main-thread'
+  fallbackReason?: string
+}
+
+function mapNativeCodecs(
+  clientSettings: ClientExportSettings,
+  nativeFormat?: NativeMasterFormat,
+): { codec: string; audioCodec: string; mimeType: string } {
+  if (nativeFormat === 'prores-422-hq') {
+    return { codec: 'prores_422_hq', audioCodec: 'pcm_s24le', mimeType: 'video/quicktime' }
+  }
+  if (nativeFormat === 'hevc-main10') {
+    return { codec: 'hevc_main10', audioCodec: 'aac', mimeType: 'video/mp4' }
+  }
+  if (clientSettings.container === 'mov') {
+    const audioCodec =
+      clientSettings.audioCodec === 'pcm-s16' ? 'pcm_s16le' : 'pcm_s24le'
+    return { codec: 'prores_422', audioCodec, mimeType: 'video/quicktime' }
+  }
+  if (clientSettings.codec === 'avc') {
+    return { codec: 'h264', audioCodec: 'aac', mimeType: 'video/mp4' }
+  }
+  return { codec: 'hevc_main10', audioCodec: 'aac', mimeType: 'video/mp4' }
+}
+
+/** Runs export natively via `window.editorHost.export` with 100 ms progress polling and abort cleanup. */
+export async function runRender({
+  clientSettings,
+  composition,
+  signal,
+  onProgress,
+  native,
+  outPath,
+  nativePayload,
+}: RunRenderArgs): Promise<RunRenderOutcome> {
+  const exportBridge = typeof window !== 'undefined' ? window.editorHost?.export : undefined
+  if (!exportBridge) {
+    throw new Error('Native export requires the Electron desktop host bridge')
+  }
+  if (signal.aborted) {
+    throw new DOMException('Export cancelled', 'AbortError')
+  }
+
+  const targetPath = native?.path ?? outPath
+  if (!targetPath) {
+    throw new Error('Export destination path is required for native export')
+  }
+
+  const payload = nativePayload ?? buildNativeProjectPayload()
+  const { codec, audioCodec, mimeType } = mapNativeCodecs(clientSettings, native?.format)
+
+  onProgress({
+    phase: 'preparing',
+    progress: 0,
+    totalFrames: composition.durationInFrames ?? 0,
+  })
+
+  const jobId = await exportBridge.start({
+    projectJson: payload.projectJson,
+    mediaFiles: payload.mediaFiles,
+    outPath: targetPath,
+    codec,
+    audioCodec,
+    width: clientSettings.resolution.width,
+    height: clientSettings.resolution.height,
+    bitRate: native?.bitrate ?? clientSettings.videoBitrate,
+    audioBitRate: clientSettings.audioBitrate,
+    fromFrame: payload.fromFrame,
+    toFrame: payload.toFrame,
+    overwrite: true,
+  })
+
+  const onAbort = () => {
+    void exportBridge.cancel(jobId)
+  }
+  signal.addEventListener('abort', onAbort, { once: true })
+
+  try {
+    for (;;) {
+      if (signal.aborted) {
+        await exportBridge.cancel(jobId)
+        throw new DOMException('Export cancelled', 'AbortError')
+      }
+      const p = await exportBridge.progress(jobId)
+      if (p.status === 'done') {
+        onProgress({
+          phase: 'finalizing',
+          progress: 100,
+          currentFrame: p.doneFrames,
+          totalFrames: p.totalFrames,
+        })
+        const duration =
+          (p.summary?.frames ?? p.totalFrames) / Math.max(1, clientSettings.fps || composition.fps || 30)
+        return {
+          result: {
+            blob: new Blob([], { type: mimeType }),
+            mimeType,
+            duration,
+            fileSize: p.summary?.bytes ?? 0,
+            directOutput: true,
+          },
+          renderPath: 'worker',
+        }
+      }
+      if (p.status === 'cancelled') {
+        throw new DOMException('Export cancelled', 'AbortError')
+      }
+      if (p.status === 'error' || p.status === 'missing') {
+        throw new Error(p.error ?? 'Native export failed')
+      }
+      onProgress({
+        phase: 'encoding',
+        progress: Math.min(99, Math.max(0, Math.round(p.progress * 100))),
+        currentFrame: p.doneFrames,
+        totalFrames: p.totalFrames,
+        message: p.fps > 0 ? `${p.fps.toFixed(1)} fps` : undefined,
+      })
+      await new Promise((r) => setTimeout(r, 100))
+    }
+  } finally {
+    signal.removeEventListener('abort', onAbort)
+  }
+}

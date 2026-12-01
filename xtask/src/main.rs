@@ -1,0 +1,618 @@
+//! `cargo xtask <task>` for the standalone MIT `editor` workspace.
+//!
+//! - `verify`: fmt, clippy (warnings are errors), workspace tests, and `check-boundaries`, followed by
+//!   `npm run check` in `desktop/`.
+//! - `check-boundaries`: architecture and license boundary invariants:
+//!   1. `editor-types` depends on nothing; no crate reaches proprietary or copyleft crates outside the repo;
+//!   2. platform crates (`objc2*`, `windows*`, `wgpu-hal`, `core-foundation*`, `metal`) are direct dependencies
+//!      only of `editor-gpu`;
+//!   3. `unsafe` appears only in `editor-ffmpeg-sys`, `editor-media/src/{decode,encode,audio,probe,index,thread}*`,
+//!      `editor-gpu/src/{interop,viewport}/`, and `xtask`;
+//!   4. platform types are named only in `editor-gpu/src/{interop,viewport}/` and `xtask`; presentation handles
+//!      (`IOSurfaceRef`, `CreateSharedHandle`, `sharedTexture`, `ntHandle`) only in `editor-gpu/src/viewport/`
+//!      (with the `CreateSharedHandle` exception in `interop/d3d11.rs` for decoder-to-engine D3D11/D3D12 sharing);
+//!   5. every workspace package is MIT; nothing uses `pkg-config` (FFmpeg comes only from `scripts/build-ffmpeg-shared*.sh`);
+//!   6. no path dependency or `include_str!` / `include_bytes!` / `include!` leaves the repository root;
+//!   7. every source file under `crates/`, `desktop/`, `scripts/`, and `xtask/` is listed in `ORIGINS.md` with an
+//!      approved MIT origin (`v2`, `0.1.11`, `freecut`);
+//!   8. scripts under `scripts/` and `desktop/scripts/` never dynamically `import(path.join(...))` (broken on Windows).
+
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
+
+fn main() -> ExitCode {
+    match std::env::args().nth(1).as_deref() {
+        Some("check-boundaries") => check_boundaries(),
+        Some("verify") => verify(),
+        _ => {
+            eprintln!("usage: cargo xtask <check-boundaries|verify>");
+            ExitCode::from(2)
+        }
+    }
+}
+
+/// Every check of the workspace that needs no packaged Electron bundle: fmt, clippy (`-D warnings`), tests,
+/// boundary checks, and desktop package checks.
+fn verify() -> ExitCode {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+    let path = search_path(&root);
+    let steps: [(&str, &[&str]); 4] = [
+        ("fmt", &["fmt", "--all", "--check"]),
+        (
+            "clippy",
+            &[
+                "clippy",
+                "--workspace",
+                "--all-targets",
+                "--",
+                "-D",
+                "warnings",
+            ],
+        ),
+        ("test", &["test", "--workspace"]),
+        ("check-boundaries", &["xtask", "check-boundaries"]),
+    ];
+    for (name, args) in steps {
+        let started = std::time::Instant::now();
+        let status = Command::new(&cargo)
+            .args(args)
+            .current_dir(&root)
+            .env("PATH", &path)
+            .status()
+            .expect("cargo");
+        if !status.success() {
+            eprintln!("verify: FAILED at {name}");
+            return ExitCode::FAILURE;
+        }
+        println!(
+            "verify: {name} ok ({:.1} s)",
+            started.elapsed().as_secs_f64()
+        );
+    }
+
+    let desktop = root.join("desktop");
+    if !desktop.join("node_modules").is_dir() {
+        eprintln!("verify: FAILED at the desktop check: run `npm ci` in desktop/ first");
+        return ExitCode::FAILURE;
+    }
+    let started = std::time::Instant::now();
+    // npm is a .cmd script on Windows, which only cmd.exe runs
+    let mut npm = if cfg!(windows) {
+        let mut c = Command::new("cmd");
+        c.args(["/C", "npm"]);
+        c
+    } else {
+        Command::new("npm")
+    };
+    let status = npm
+        .args(["run", "check"])
+        .current_dir(&desktop)
+        .status()
+        .expect("npm");
+    if !status.success() {
+        eprintln!("verify: FAILED at the desktop check (desktop/, npm run check)");
+        return ExitCode::FAILURE;
+    }
+    println!(
+        "verify: desktop check ok ({:.1} s)",
+        started.elapsed().as_secs_f64()
+    );
+    println!("verify: OK");
+    ExitCode::SUCCESS
+}
+
+/// On Windows put `vendor/ffmpeg/windows-x86_64/bin` first on PATH so tests load the workspace FFmpeg DLLs.
+fn search_path(root: &Path) -> std::ffi::OsString {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    if !cfg!(windows) {
+        return path;
+    }
+    let mut dirs = vec![root.join("vendor/ffmpeg/windows-x86_64/bin")];
+    dirs.extend(std::env::split_paths(&path));
+    std::env::join_paths(dirs).unwrap_or(path)
+}
+
+const PLATFORM_CRATES: &[&str] = &[
+    "objc2",
+    "windows",
+    "wgpu-hal",
+    "core-foundation",
+    "metal",
+    "io-surface",
+    "core-video",
+];
+const PLATFORM_TOKENS: &[&str] = &[
+    "objc2",
+    "wgpu_hal",
+    "IOSurface",
+    "CVPixelBuffer",
+    "CVMetalTexture",
+    "MTLTexture",
+    "MTLDevice",
+    "windows::",
+    "ID3D12",
+    "ID3D11",
+    "HANDLE",
+];
+const PRESENTATION_TOKENS: &[&str] = &[
+    "IOSurfaceRef",
+    "CreateSharedHandle",
+    "sharedTexture",
+    "ntHandle",
+];
+
+fn check_boundaries() -> ExitCode {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    let out = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
+        .args(["metadata", "--format-version", "1"])
+        .current_dir(&root)
+        .output()
+        .expect("cargo metadata");
+    if !out.status.success() {
+        eprintln!("{}", String::from_utf8_lossy(&out.stderr));
+        return ExitCode::FAILURE;
+    }
+    let meta: Value = serde_json::from_slice(&out.stdout).expect("metadata JSON");
+    let members: Vec<&str> = meta["workspace_members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    let packages: Vec<&Value> = meta["packages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| members.contains(&p["id"].as_str().unwrap()))
+        .collect();
+    let rel = |p: &Value| -> PathBuf {
+        let manifest = PathBuf::from(p["manifest_path"].as_str().unwrap());
+        manifest
+            .parent()
+            .unwrap()
+            .strip_prefix(&root)
+            .unwrap()
+            .to_path_buf()
+    };
+    let mut problems = Vec::new();
+
+    for p in &packages {
+        let name = p["name"].as_str().unwrap();
+        let dir = rel(p);
+        let direct: Vec<&str> = p["dependencies"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| d["name"].as_str().unwrap())
+            .collect();
+        // 2. platform crates
+        for d in &direct {
+            let platform = PLATFORM_CRATES
+                .iter()
+                .any(|c| d.starts_with(c) || d.contains(c));
+            if platform && name != "editor-gpu" {
+                problems.push(format!(
+                    "{name} depends directly on the platform crate {d} (only editor-gpu may)"
+                ));
+            }
+            // 5. pkg-config
+            if d.contains("pkg-config") || d.contains("pkg_config") {
+                problems.push(format!(
+                    "{name} uses {d}: FFmpeg comes only from scripts/build-ffmpeg-shared*.sh"
+                ));
+            }
+        }
+        if name == "editor-types" && !direct.is_empty() {
+            problems.push(format!(
+                "editor-types must depend on nothing, it depends on {direct:?}"
+            ));
+        }
+        // 5. MIT licence
+        if p["license"].as_str() != Some("MIT") {
+            problems.push(format!(
+                "{name} has licence {:?}, expected MIT",
+                p["license"]
+            ));
+        }
+        // 6. no path dependency or include macro leaves the repo root
+        for d in p["dependencies"].as_array().unwrap() {
+            if let Some(path) = d["path"].as_str()
+                && !Path::new(path).starts_with(&root)
+            {
+                problems.push(format!(
+                    "{name} depends by path on {path}, outside the repository root (rule 6)"
+                ));
+            }
+        }
+        let crate_dir = root.join(&dir);
+        let mut files: Vec<PathBuf> = ["src", "tests", "benches", "examples"]
+            .iter()
+            .flat_map(|sub| rust_files(&crate_dir.join(sub)))
+            .collect();
+        if crate_dir.join("build.rs").is_file() {
+            files.push(crate_dir.join("build.rs"));
+        }
+        for file in files {
+            let code = strip_comments_keep_strings(&std::fs::read_to_string(&file).unwrap());
+            for problem in includes_outside(&file, &code, &root) {
+                problems.push(problem);
+            }
+        }
+        // 3 and 4. unsafe and platform/presentation handle isolation
+        for file in rust_files(&root.join(&dir).join("src")) {
+            let rel_file = file
+                .strip_prefix(&root)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
+            let code = strip_comments(&std::fs::read_to_string(&file).unwrap());
+            let unsafe_ok = name == "editor-ffmpeg-sys"
+                || rel_file.starts_with("crates/editor-media/src/decode")
+                || rel_file.starts_with("crates/editor-media/src/encode")
+                || rel_file.starts_with("crates/editor-media/src/audio")
+                || rel_file.starts_with("crates/editor-media/src/probe")
+                || rel_file.starts_with("crates/editor-media/src/index")
+                || rel_file.starts_with("crates/editor-media/src/thread")
+                || rel_file.starts_with("crates/editor-gpu/src/interop/")
+                || rel_file.starts_with("crates/editor-gpu/src/viewport/")
+                || name == "xtask";
+            let unsafe_code = code.replace("unsafe trait", "trait");
+            if !unsafe_ok && has_word(&unsafe_code, "unsafe") {
+                problems.push(format!(
+                    "{rel_file} uses unsafe (allowed only in FFI and interop modules)"
+                ));
+            }
+            let platform_ok = rel_file.starts_with("crates/editor-gpu/src/interop/")
+                || rel_file.starts_with("crates/editor-gpu/src/viewport/")
+                || name == "xtask";
+            if !platform_ok {
+                let platform_code = code.replace("std::os::windows::", "std::os::");
+                for t in PLATFORM_TOKENS {
+                    if has_word(&platform_code, t) {
+                        problems.push(format!(
+                            "{rel_file} names the platform type {t} (allowed only in editor-gpu's interop/ and viewport/)"
+                        ));
+                    }
+                }
+            }
+            let presentation_ok =
+                rel_file.starts_with("crates/editor-gpu/src/viewport/") || name == "xtask";
+            let decoder_sharing = rel_file == "crates/editor-gpu/src/interop/d3d11.rs";
+            if !presentation_ok {
+                for t in PRESENTATION_TOKENS {
+                    if decoder_sharing && *t == "CreateSharedHandle" {
+                        continue;
+                    }
+                    if has_word(&code, t) {
+                        problems.push(format!(
+                            "{rel_file} names the presentation handle {t} (only editor-gpu/src/viewport/)"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
+    // 7. ORIGINS.md manifest
+    problems.extend(origin_problems(&root));
+    // 8. Windows-safe dynamic imports in scripts
+    problems.extend(script_problems(&root));
+    if problems.is_empty() {
+        println!("check-boundaries: {} packages, no problem", packages.len());
+        ExitCode::SUCCESS
+    } else {
+        for p in &problems {
+            eprintln!("check-boundaries: {p}");
+        }
+        ExitCode::FAILURE
+    }
+}
+
+fn includes_outside(file: &Path, code: &str, allowed: &Path) -> Vec<String> {
+    let mut problems = Vec::new();
+    for mac in ["include_str!", "include_bytes!", "include!"] {
+        let mut rest = code;
+        while let Some(at) = rest.find(mac) {
+            let before = &rest[..at];
+            let starts_word = before
+                .chars()
+                .last()
+                .is_none_or(|c| !(c.is_alphanumeric() || c == '_'));
+            rest = &rest[at + mac.len()..];
+            if !starts_word {
+                continue;
+            }
+            let args = rest
+                .trim_start()
+                .trim_start_matches(['(', '[', '{'])
+                .trim_start();
+            let shown = file.display();
+            if args.starts_with("concat!(env!(\"OUT_DIR\")") {
+                continue;
+            }
+            let Some(literal) = args.strip_prefix('"').and_then(|a| a.split('"').next()) else {
+                problems.push(format!(
+                    "{shown}: {mac} without a plain string path cannot be checked against rule 6"
+                ));
+                continue;
+            };
+            let mut resolved = PathBuf::new();
+            for part in file.parent().unwrap().join(literal).components() {
+                match part {
+                    std::path::Component::ParentDir => {
+                        resolved.pop();
+                    }
+                    std::path::Component::CurDir => {}
+                    other => resolved.push(other),
+                }
+            }
+            if !resolved.starts_with(allowed) {
+                problems.push(format!(
+                    "{shown}: {mac}(\"{literal}\") reaches {}, outside repository root (rule 6)",
+                    resolved.display()
+                ));
+            }
+        }
+    }
+    problems
+}
+
+const ORIGINS: &[&str] = &["v2", "0.1.11", "freecut"];
+const SOURCE_EXTENSIONS: &[&str] = &["rs", "ts", "tsx", "js", "mjs", "cjs", "wgsl", "sh"];
+
+fn origin_entries(manifest: &str) -> Vec<(String, String)> {
+    manifest
+        .lines()
+        .filter_map(|line| {
+            let cells: Vec<&str> = line.split('|').map(str::trim).collect();
+            if cells.len() < 4 {
+                return None;
+            }
+            let path = cells[1].strip_prefix('`')?.strip_suffix('`')?;
+            let origin = cells[2].strip_prefix('`')?.strip_suffix('`')?;
+            if ORIGINS.contains(&path) {
+                return None;
+            }
+            Some((path.to_string(), origin.to_string()))
+        })
+        .collect()
+}
+
+fn origin_of<'a>(entries: &'a [(String, String)], rel: &str) -> Option<&'a str> {
+    entries
+        .iter()
+        .filter(|(path, _)| path == rel || (path.ends_with('/') && rel.starts_with(path.as_str())))
+        .max_by_key(|(path, _)| path.len())
+        .map(|(_, origin)| origin.as_str())
+}
+
+fn script_problems(root: &Path) -> Vec<String> {
+    fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if path.is_dir() {
+                if !["node_modules", "out", "target", "dist"].contains(&name.as_str()) {
+                    walk(&path, out);
+                }
+            } else if [".mjs", ".js", ".ts", ".tsx"]
+                .iter()
+                .any(|e| name.ends_with(e))
+            {
+                out.push(path);
+            }
+        }
+    }
+    let mut files = Vec::new();
+    for dir in ["scripts", "desktop/scripts"] {
+        walk(&root.join(dir), &mut files);
+    }
+    files.sort();
+    let mut problems = Vec::new();
+    for file in files {
+        let Ok(code) = std::fs::read_to_string(&file) else {
+            continue;
+        };
+        if imports_a_path(&code) {
+            problems.push(format!(
+                "{} imports a module by a path: use pathToFileURL(...).href (rule 8: Windows reads C: as a URL scheme)",
+                file.strip_prefix(root).unwrap().display()
+            ));
+        }
+    }
+    problems
+}
+
+fn imports_a_path(code: &str) -> bool {
+    let flat: String = code.chars().filter(|c| !c.is_whitespace()).collect();
+    flat.contains("import(path.join(")
+        || flat.contains("import(join(")
+        || flat.contains("import(path.resolve(")
+}
+
+fn origin_problems(root: &Path) -> Vec<String> {
+    let manifest_path = root.join("ORIGINS.md");
+    let Ok(manifest) = std::fs::read_to_string(&manifest_path) else {
+        return vec!["ORIGINS.md is missing (rule 7)".into()];
+    };
+    let entries = origin_entries(&manifest);
+    let mut problems = Vec::new();
+    for (path, origin) in &entries {
+        if !ORIGINS.contains(&origin.as_str()) {
+            problems.push(format!(
+                "ORIGINS.md gives `{path}` the origin `{origin}`, which this MIT repository may not hold (rule 7)"
+            ));
+        }
+    }
+    let mut stack = ["crates", "desktop", "scripts", "xtask"]
+        .into_iter()
+        .map(|d| root.join(d))
+        .filter(|d| d.is_dir())
+        .collect::<Vec<_>>();
+    while let Some(dir) = stack.pop() {
+        let Ok(read) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in read.flatten() {
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if path.is_dir() {
+                if name != "node_modules"
+                    && name != "target"
+                    && name != "dist"
+                    && name != "out"
+                    && name != "vendor"
+                    && !name.starts_with('.')
+                {
+                    stack.push(path);
+                }
+                continue;
+            }
+            let source = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| SOURCE_EXTENSIONS.contains(&e));
+            if !source {
+                continue;
+            }
+            let rel = path
+                .strip_prefix(root)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
+            if origin_of(&entries, &rel).is_none() {
+                problems.push(format!(
+                    "{rel} has no entry in ORIGINS.md (rule 7: say where it comes from)"
+                ));
+            }
+        }
+    }
+    problems
+}
+
+fn rust_files(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return out;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            out.extend(rust_files(&path));
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            out.push(path);
+        }
+    }
+    out
+}
+
+fn strip_comments_keep_strings(source: &str) -> String {
+    let mut out = String::with_capacity(source.len());
+    for line in source.lines() {
+        let mut in_str = false;
+        let mut prev = '\0';
+        let chars: Vec<char> = line.chars().collect();
+        for (i, &c) in chars.iter().enumerate() {
+            if !in_str && c == '/' && chars.get(i + 1) == Some(&'/') {
+                break;
+            }
+            if c == '"' && prev != '\\' {
+                in_str = !in_str;
+            }
+            out.push(c);
+            prev = c;
+        }
+        out.push('\n');
+    }
+    out
+}
+
+fn strip_comments(source: &str) -> String {
+    let mut out = String::with_capacity(source.len());
+    for line in source.lines() {
+        let mut in_str = false;
+        let mut prev = '\0';
+        let mut kept = String::new();
+        let chars: Vec<char> = line.chars().collect();
+        let mut i = 0;
+        while i < chars.len() {
+            let c = chars[i];
+            if !in_str && c == '/' && chars.get(i + 1) == Some(&'/') {
+                break;
+            }
+            if c == '"' && prev != '\\' {
+                in_str = !in_str;
+                kept.push('"');
+            } else if !in_str {
+                kept.push(c);
+            }
+            prev = c;
+            i += 1;
+        }
+        out.push_str(&kept);
+        out.push('\n');
+    }
+    out
+}
+
+fn has_word(code: &str, token: &str) -> bool {
+    let ident = |c: char| c.is_alphanumeric() || c == '_';
+    let mut start = 0;
+    while let Some(pos) = code[start..].find(token) {
+        let at = start + pos;
+        let before = code[..at].chars().next_back();
+        let after = code[at + token.len()..].chars().next();
+        let first_ident = token.chars().next().is_some_and(ident);
+        let last_ident = token.chars().last().is_some_and(ident);
+        let ok_before = !first_ident || before.is_none_or(|c| !ident(c));
+        let ok_after = !last_ident || after.is_none_or(|c| !ident(c));
+        if ok_before && ok_after {
+            return true;
+        }
+        start = at + token.len();
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_takes_the_origin_of_its_longest_entry() {
+        let manifest = "| Origin | Meaning |\n|---|---|\n| `v2` | ours |\n| Path | Origin |\n| `crates/a/` | `v2` | |\n| `crates/a/src/b.rs` | `0.1.11` | x |\n";
+        let entries = origin_entries(manifest);
+        assert_eq!(entries.len(), 2, "the legend's rows are not entries");
+        assert_eq!(origin_of(&entries, "crates/a/src/b.rs"), Some("0.1.11"));
+        assert_eq!(origin_of(&entries, "crates/a/src/c.rs"), Some("v2"));
+        assert_eq!(origin_of(&entries, "crates/ab/src/c.rs"), None);
+    }
+
+    #[test]
+    fn prose_and_longer_identifiers_do_not_count() {
+        let code =
+            strip_comments("/// uses CVPixelBuffer\nlet a = \"objc2\"; fn cv_pixel_buffer() {}\n");
+        assert!(!has_word(&code, "CVPixelBuffer"));
+        assert!(!has_word(&code, "objc2"));
+        assert!(has_word(&strip_comments("use objc2::rc;"), "objc2"));
+        assert!(!has_word("objc2_core_video", "objc2"));
+        assert!(imports_a_path("await import(path.join(dir, 'a.mjs'))"));
+        assert!(imports_a_path("await import( join(dir, 'a.mjs') )"));
+        assert!(!imports_a_path(
+            "await import(pathToFileURL(path.join(dir, 'a.mjs')).href)"
+        ));
+        assert!(has_word("unsafe { x }", "unsafe"));
+        assert!(!has_word("unsafe_op", "unsafe"));
+    }
+}
