@@ -116,7 +116,7 @@
         "timeline-layout": "추가 레이어가 없는 전체 원본 클립 하나가 필요합니다.",
         "source-unavailable": "원본 소스 파일 또는 메타데이터를 사용할 수 없습니다.",
         "trimmed-or-retimed": "원본이 잘리거나 분할, 반전 또는 속도 변경되어 사용할 수 없습니다.",
-        "shadow-pieces": "클립의 일부가 DroneClean 그림자 제거로 정리되어 사용할 수 없습니다.",
+        "shadow-pieces": "클립의 일부가 클라우드 그림자 제거로 정리되어 사용할 수 없습니다.",
         "visual-processing": "시각 편집, 자막, 트랜지션 또는 키프레임을 렌더링해야 하므로 사용할 수 없습니다.",
         "audio-processing": "오디오 또는 트랙 믹스가 변경되어 사용할 수 없습니다.",
         "project-mismatch": "프로젝트 해상도 또는 프레임 속도가 원본과 일치하지 않습니다.",

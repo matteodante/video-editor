@@ -740,7 +740,7 @@
       "lowFpsFlow": "Trop peu d'images : {{fps}} par seconde au point le plus lent, le projet en lit {{projectFps}}. Le flux optique crée les images intermédiaires à partir du mouvement."
     },
     "shadowSection": {
-      "title": "Ombre DroneClean",
+      "title": "Ombre (cloud)",
       "intro": "Cliquez sur l'ombre du drone dans l'image. Le suivi utilise des crédits : environ un par seconde du clip à 30 fps.",
       "markShadow": "Marquer l'ombre",
       "markAgain": "Marquer à nouveau",
@@ -790,13 +790,13 @@
       },
       "pendingRunning": "Un nettoyage payant des images {{start}}–{{end}} est en cours ; son résultat sera ajouté au clip.",
       "pendingWaiting": "Un nettoyage payant des images {{start}}–{{end}} n'a pas encore été récupéré.",
-      "pendingUnreachable": "DroneClean n'a pas pu être joint. Le nettoyage payant des images {{start}}–{{end}} est conservé et sera récupéré à nouveau.",
+      "pendingUnreachable": "Le service cloud n'a pas pu être joint. Le nettoyage payant des images {{start}}–{{end}} est conservé et sera récupéré à nouveau.",
       "pendingRepriced": "Le service a réservé un autre prix ({{reserved}} crédits, et non les {{credits}} affichés), donc le travail n'a pas démarré. L'annulation n'a pas encore abouti ; elle sera retentée.",
       "pendingRetry": "Réessayer",
-      "pendingMissing": "DroneClean ne connaît pas le travail du nettoyage payant des images {{start}}–{{end}} : il appartient peut-être à un autre compte DroneClean.",
+      "pendingMissing": "Le service cloud ne connaît pas le travail du nettoyage payant des images {{start}}–{{end}} : il appartient peut-être à un autre compte cloud.",
       "pendingForget": "Oublier",
       "forgetTitle": "Oublier ce nettoyage payant ?",
-      "forgetBody": "L'éditeur cessera de l'attendre et son résultat payant pourrait être perdu pour ce projet. Si le travail a été créé, son fichier nettoyé reste 30 jours sur votre profil DroneClean : your cloud profile, sous Vidéos, où vous pouvez le télécharger.",
+      "forgetBody": "L'éditeur cessera de l'attendre et son résultat payant pourrait être perdu pour ce projet. Si le travail a été créé, son fichier nettoyé reste 30 jours sur votre profil cloud : your cloud profile, sous Vidéos, où vous pouvez le télécharger.",
       "forgetConfirm": "L'oublier",
       "projectNotSaved": "Le projet n'a pas pu être enregistré après le clic. Enregistrez-le maintenant pour que ce nettoyage payant ne soit pas perdu si l'éditeur se ferme."
     },

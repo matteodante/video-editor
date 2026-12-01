@@ -1,4 +1,4 @@
-# editor
+# video-editor
 
 A fast, local-first native video editor built with **Rust**, **wgpu** (Metal / DirectX 12), dynamically linked **FFmpeg 9.0.2 (LGPL-2.1)**, **Electron**, and a headless **Model Context Protocol (MCP)** server.
 

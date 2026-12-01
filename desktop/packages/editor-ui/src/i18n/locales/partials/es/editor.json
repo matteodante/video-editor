@@ -740,7 +740,7 @@
       "lowFpsFlow": "Pocos fotogramas: {{fps}} por segundo en el punto más lento y el proyecto reproduce {{projectFps}}. El flujo óptico crea los fotogramas intermedios a partir del movimiento."
     },
     "shadowSection": {
-      "title": "Sombra de DroneClean",
+      "title": "Sombra (nube)",
       "intro": "Haz clic en la sombra del dron en la imagen. El seguimiento usa créditos: alrededor de uno por cada segundo del clip a 30 fps.",
       "markShadow": "Marcar la sombra",
       "markAgain": "Marcar de nuevo",
@@ -790,13 +790,13 @@
       },
       "pendingRunning": "Una limpieza de pago de los fotogramas {{start}}–{{end}} está en camino; su resultado se añadirá al clip.",
       "pendingWaiting": "Una limpieza de pago de los fotogramas {{start}}–{{end}} aún no se ha traído.",
-      "pendingUnreachable": "No se pudo contactar con DroneClean. La limpieza de pago de los fotogramas {{start}}–{{end}} se conserva y se recogerá de nuevo.",
+      "pendingUnreachable": "No se pudo contactar con el servicio en la nube. La limpieza de pago de los fotogramas {{start}}–{{end}} se conserva y se recogerá de nuevo.",
       "pendingRepriced": "El servicio reservó un precio distinto ({{reserved}} créditos, no los {{credits}} mostrados), así que el trabajo no se inició. La cancelación aún no se completó; se volverá a intentar.",
       "pendingRetry": "Reintentar",
-      "pendingMissing": "DroneClean no conoce el trabajo de la limpieza de pago de los fotogramas {{start}}–{{end}}: puede pertenecer a otra cuenta de DroneClean.",
+      "pendingMissing": "El servicio en la nube no conoce el trabajo de la limpieza de pago de los fotogramas {{start}}–{{end}}: puede pertenecer a otra cuenta en la nube.",
       "pendingForget": "Olvidar",
       "forgetTitle": "¿Olvidar esta limpieza de pago?",
-      "forgetBody": "El editor dejará de esperarla y su resultado de pago podría perderse para este proyecto. Si el trabajo se creó, el archivo limpio permanece en tu perfil de DroneClean durante 30 días: your cloud profile, en Vídeos, donde puedes descargarlo.",
+      "forgetBody": "El editor dejará de esperarla y su resultado de pago podría perderse para este proyecto. Si el trabajo se creó, el archivo limpio permanece en tu perfil en la nube durante 30 días: your cloud profile, en Vídeos, donde puedes descargarlo.",
       "forgetConfirm": "Olvidarla",
       "projectNotSaved": "No se pudo guardar el proyecto tras la pulsación. Guárdalo ahora para que esta limpieza de pago no se pierda si se cierra el editor."
     },

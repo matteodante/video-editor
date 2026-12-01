@@ -740,7 +740,7 @@
       "lowFpsFlow": "Poucos quadros: {{fps}} por segundo no ponto mais lento, o projeto reproduz {{projectFps}}. O fluxo óptico cria os quadros intermediários a partir do movimento."
     },
     "shadowSection": {
-      "title": "Sombra do DroneClean",
+      "title": "Sombra na nuvem",
       "intro": "Clique na sombra do drone na imagem. O rastreamento usa créditos: cerca de um por segundo do clipe a 30 fps.",
       "markShadow": "Marcar a sombra",
       "markAgain": "Marcar de novo",
@@ -790,13 +790,13 @@
       },
       "pendingRunning": "Uma limpeza paga dos quadros {{start}}–{{end}} está a caminho; o resultado será adicionado ao clipe.",
       "pendingWaiting": "Uma limpeza paga dos quadros {{start}}–{{end}} ainda não foi trazida.",
-      "pendingUnreachable": "Não foi possível acessar o DroneClean. A limpeza paga dos quadros {{start}}–{{end}} foi mantida e será buscada novamente.",
+      "pendingUnreachable": "Não foi possível acessar o serviço na nuvem. A limpeza paga dos quadros {{start}}–{{end}} foi mantida e será buscada novamente.",
       "pendingRepriced": "O serviço reservou um preço diferente ({{reserved}} créditos, e não os {{credits}} exibidos), então o trabalho não foi iniciado. O cancelamento ainda não foi concluído; será tentado novamente.",
       "pendingRetry": "Tentar novamente",
-      "pendingMissing": "O DroneClean não conhece o trabalho da limpeza paga dos quadros {{start}}–{{end}}: ele pode pertencer a outra conta do DroneClean.",
+      "pendingMissing": "O serviço na nuvem não conhece o trabalho da limpeza paga dos quadros {{start}}–{{end}}: ele pode pertencer a outra conta do serviço na nuvem.",
       "pendingForget": "Esquecer",
       "forgetTitle": "Esquecer esta limpeza paga?",
-      "forgetBody": "O editor deixará de esperar por ela, e o resultado pago pode ser perdido para este projeto. Se o trabalho foi criado, o arquivo limpo permanece no seu perfil do DroneClean por 30 dias: your cloud profile, em Vídeos, onde você pode baixá-lo.",
+      "forgetBody": "O editor deixará de esperar por ela, e o resultado pago pode ser perdido para este projeto. Se o trabalho foi criado, o arquivo limpo permanece no seu perfil do serviço na nuvem por 30 dias: your cloud profile, em Vídeos, onde você pode baixá-lo.",
       "forgetConfirm": "Esquecer",
       "projectNotSaved": "Não foi possível salvar o projeto após o clique. Salve-o agora para que esta limpeza paga não se perca se o editor for fechado."
     },

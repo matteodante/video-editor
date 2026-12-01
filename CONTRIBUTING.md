@@ -1,6 +1,6 @@
 # Contributing
 
-Thank you for your interest in `editor`.
+Thank you for your interest in `video-editor`.
 
 ## Prerequisites
 

@@ -140,7 +140,7 @@ export interface StudioErrorJson {
 // ---------------------------------------------------------------------------
 
 /** Value of the `serverInfo` an `initialize` result carries. */
-export type ServerName = 'droneclean'
+export type ServerName = 'video-editor'
 
 /** Version of the server's tool surface; bump it when a tool changes shape. */
 export type ServerVersion = '1'
@@ -470,7 +470,7 @@ export type SocketFileName = 'mcp.sock'
  * the first 16 hex digits of the SHA-256 of the lower-cased user name, so each
  * user of a machine has their own pipe.
  */
-export type WindowsPipeNamePrefix = '\\\\.\\pipe\\droneclean-studio-mcp-'
+export type WindowsPipeNamePrefix = '\\\\.\\pipe\\video-editor-mcp-'
 
 /** File name of the setting inside Electron's `userData` folder. */
 export type SettingsFileName = 'agent-access.json'

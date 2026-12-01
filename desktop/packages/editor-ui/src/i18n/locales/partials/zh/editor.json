@@ -740,7 +740,7 @@
       "lowFpsFlow": "帧数不足：最慢处每秒 {{fps}} 帧，项目以 {{projectFps}} 帧播放。光流会根据运动生成中间的帧。"
     },
     "shadowSection": {
-      "title": "DroneClean 阴影",
+      "title": "云端阴影",
       "intro": "在画面中点击无人机的阴影。跟踪会消耗点数：30 fps 下片段每秒约 1 点数。",
       "markShadow": "标记阴影",
       "markAgain": "重新标记",
@@ -790,13 +790,13 @@
       },
       "pendingRunning": "帧 {{start}}–{{end}} 的付费清理正在进行,结果将添加到片段中。",
       "pendingWaiting": "帧 {{start}}–{{end}} 的付费清理结果尚未取回。",
-      "pendingUnreachable": "无法连接 DroneClean。帧 {{start}}–{{end}} 的付费清理已保留,稍后会重新取回。",
+      "pendingUnreachable": "无法连接 云端服务。帧 {{start}}–{{end}} 的付费清理已保留,稍后会重新取回。",
       "pendingRepriced": "服务预留了不同的价格({{reserved}} 点数,而非显示的 {{credits}} 点数),因此任务未启动。取消尚未完成,将会重试。",
       "pendingRetry": "重试",
-      "pendingMissing": "DroneClean 不认识帧 {{start}}–{{end}} 的付费清理任务:它可能属于另一个 DroneClean 账户。",
+      "pendingMissing": "云端服务 不认识帧 {{start}}–{{end}} 的付费清理任务:它可能属于另一个 云端账户。",
       "pendingForget": "放弃",
       "forgetTitle": "放弃这次付费清理?",
-      "forgetBody": "编辑器将不再等待它,其付费结果可能会在此项目中丢失。如果任务已创建,清理后的文件会在你的 DroneClean 个人资料中保留 30 天:your cloud profile 的“视频”下,可在那里下载。",
+      "forgetBody": "编辑器将不再等待它,其付费结果可能会在此项目中丢失。如果任务已创建,清理后的文件会在你的 云端个人资料中保留 30 天:your cloud profile 的“视频”下,可在那里下载。",
       "forgetConfirm": "放弃",
       "projectNotSaved": "点击后项目未能保存。请立即保存,以免编辑器关闭时丢失这次付费清理。"
     },

@@ -8,7 +8,7 @@ EVIDENCE_DIR="/tmp/editor-verify-evidence-${RUN_ID}"
 FIXTURE="$ROOT_DIR/crates/editor-engine/tests/fixtures/testsrc2-256x144-30fps.mp4"
 
 find_cli() {
-  for cand in "$ROOT_DIR/target/release/editor" "$ROOT_DIR/target/debug/editor"; do
+  for cand in "$ROOT_DIR/target/release/editor.exe" "$ROOT_DIR/target/release/editor" "$ROOT_DIR/target/debug/editor.exe" "$ROOT_DIR/target/debug/editor"; do
     if [ -x "$cand" ]; then
       echo "$cand"
       return 0
@@ -21,7 +21,7 @@ find_ffmpeg_lib() {
   for cand in \
     "$ROOT_DIR/vendor/ffmpeg/macos-arm64/lib" \
     "$ROOT_DIR/vendor/ffmpeg/linux-x64/lib" \
-    "$ROOT_DIR/vendor/ffmpeg/win-x64/bin"; do
+    "$ROOT_DIR/vendor/ffmpeg/windows-x86_64/bin"; do
     if [ -d "$cand" ]; then
       echo "$cand"
       return 0
@@ -53,7 +53,7 @@ cmd_doctor() {
   echo "CLI: $cli"
   echo "FFMPEG_LIB: $ffmpeg_lib"
   echo "ADDON: $addon_path"
-  EDITOR_FFMPEG_LIBDIR="$ffmpeg_lib" "$cli" probe "$FIXTURE" >/dev/null
+  PATH="$ffmpeg_lib:$PATH" EDITOR_FFMPEG_LIBDIR="$ffmpeg_lib" "$cli" probe "$FIXTURE" >/dev/null
   echo "doctor: OK (probe succeeded)"
 }
 
@@ -112,9 +112,9 @@ EOF
   local probe_txt="$EVIDENCE_DIR/render/ffprobe.txt"
   {
     echo "=== render frame 6 ==="
-    EDITOR_FFMPEG_LIBDIR="$ffmpeg_lib" "$cli" render "$proj" --frame 6 --out "$png" --media "clip0=$FIXTURE"
+    PATH="$ffmpeg_lib:$PATH" EDITOR_FFMPEG_LIBDIR="$ffmpeg_lib" "$cli" render "$proj" --frame 6 --out "$png" --media "clip0=$FIXTURE"
     echo "=== export mp4 ==="
-    EDITOR_FFMPEG_LIBDIR="$ffmpeg_lib" "$cli" export "$proj" --out "$mp4" --media "clip0=$FIXTURE" --codec h264 --audio-codec none
+    PATH="$ffmpeg_lib:$PATH" EDITOR_FFMPEG_LIBDIR="$ffmpeg_lib" "$cli" export "$proj" --out "$mp4" --media "clip0=$FIXTURE" --codec h264 --audio-codec none
   } >"$log" 2>&1
   if command -v ffprobe >/dev/null 2>&1; then
     ffprobe -v error -show_entries stream=codec_name,width,height,nb_frames,r_frame_rate -show_entries format=duration,size -of default=noprint_wrappers=1 "$mp4" > "$probe_txt"
@@ -132,7 +132,7 @@ cmd_drive_mcp() {
   local log="$EVIDENCE_DIR/mcp/mcp-test.log"
   local ffmpeg_lib
   ffmpeg_lib="$(find_ffmpeg_lib)"
-  EDITOR_FFMPEG_LIBDIR="$ffmpeg_lib" npm --prefix "$ROOT_DIR/desktop/packages/mcp-server" test >"$log" 2>&1
+  PATH="$ffmpeg_lib:$PATH" EDITOR_FFMPEG_LIBDIR="$ffmpeg_lib" npm --prefix "$ROOT_DIR/desktop/packages/mcp-server" test >"$log" 2>&1
   cat "$log"
   echo "drive-mcp: OK -> $log"
 }

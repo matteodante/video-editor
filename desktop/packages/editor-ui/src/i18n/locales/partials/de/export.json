@@ -116,7 +116,7 @@
         "timeline-layout": "Erfordert einen einzelnen vollständigen Quellclip ohne zusätzliche Ebenen.",
         "source-unavailable": "Die ursprüngliche Quelldatei oder ihre Metadaten sind nicht verfügbar.",
         "trimmed-or-retimed": "Nicht verfügbar, weil die Quelle gekürzt, geteilt, umgekehrt oder in der Geschwindigkeit geändert wurde.",
-        "shadow-pieces": "Nicht verfügbar, weil ein Teil des Clips mit der DroneClean-Schattenentfernung bereinigt wurde.",
+        "shadow-pieces": "Nicht verfügbar, weil ein Teil des Clips mit der Cloud-Schattenentfernung bereinigt wurde.",
         "visual-processing": "Nicht verfügbar, weil visuelle Bearbeitungen, Untertitel, Übergänge oder Keyframes gerendert werden müssen.",
         "audio-processing": "Nicht verfügbar, weil Audio oder Spurmischung geändert wurde.",
         "project-mismatch": "Auflösung oder Bildrate des Projekts stimmt nicht mit der Quelle überein.",

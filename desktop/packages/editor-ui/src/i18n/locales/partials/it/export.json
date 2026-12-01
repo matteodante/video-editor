@@ -104,7 +104,7 @@
         "timeline-layout": "Richiede una sola clip sorgente intera, senza livelli aggiuntivi.",
         "source-unavailable": "Il file sorgente originale o i suoi metadati non sono disponibili.",
         "trimmed-or-retimed": "Non disponibile perché la sorgente è tagliata, divisa, invertita o con velocità modificata.",
-        "shadow-pieces": "Non disponibile perché una parte della clip è stata pulita dalla rimozione ombre di DroneClean.",
+        "shadow-pieces": "Non disponibile perché una parte della clip è stata pulita dalla rimozione ombre nel cloud.",
         "visual-processing": "Non disponibile perché modifiche visive, didascalie, transizioni o fotogrammi chiave devono essere sottoposti a rendering.",
         "audio-processing": "Non disponibile perché l'audio o il mix delle tracce è stato modificato.",
         "project-mismatch": "La risoluzione o la frequenza fotogrammi del progetto non corrisponde alla sorgente.",

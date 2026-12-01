@@ -3,11 +3,8 @@
  * slice 7, design §0 decision 1 and §4.1).
  *
  * v1 speaks **stdio only**: every snippet names the app's stdio launcher
- * (`studio/mcp/droneclean-mcp`, `.cmd` on Windows) and nothing else — no URL,
- * no port, no token. They are the shipped reference in `studio/mcp/configs/`
- * with the `APP` placeholder replaced by the real launcher path;
- * `agent-access-snippets.test.ts` holds the two sides together, so editing one
- * without the other fails there.
+ * (`video-editor-mcp`, `.cmd` on Windows) and nothing else: no URL,
+ * no port, no token.
  *
  * The texts are clipboard-ready: Claude Code's file is a commented example, so
  * the panel offers the command itself, and the Codex table has no comment line
@@ -49,19 +46,19 @@ export function agentAccessSnippets(launcherPath: string): AgentAccessSnippet[] 
       id: 'claude-code',
       titleKey: 'settings.agentAccess.snippets.claudeCodeTitle',
       descriptionKey: 'settings.agentAccess.snippets.claudeCode',
-      text: `claude mcp add droneclean -- ${shellWord(launcherPath)}`,
+      text: `claude mcp add video-editor -- ${shellWord(launcherPath)}`,
     },
     {
       id: 'codex',
       titleKey: 'settings.agentAccess.snippets.codexTitle',
       descriptionKey: 'settings.agentAccess.snippets.codex',
-      text: `[mcp_servers.droneclean]\ncommand = ${quoted}`,
+      text: `[mcp_servers.video-editor]\ncommand = ${quoted}`,
     },
     {
       id: 'generic',
       titleKey: 'settings.agentAccess.snippets.genericTitle',
       descriptionKey: 'settings.agentAccess.snippets.generic',
-      text: `{\n  "mcpServers": {\n    "droneclean": {\n      "command": ${quoted}\n    }\n  }\n}`,
+      text: `{\n  "mcpServers": {\n    "video-editor": {\n      "command": ${quoted}\n    }\n  }\n}`,
     },
   ]
 }

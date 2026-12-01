@@ -104,7 +104,7 @@
         "timeline-layout": "Requires one full source clip with no additional layers.",
         "source-unavailable": "The original source file or metadata is unavailable.",
         "trimmed-or-retimed": "Unavailable because the source is trimmed, split, reversed, or retimed.",
-        "shadow-pieces": "Unavailable because part of the clip was cleaned by DroneClean's shadow removal.",
+        "shadow-pieces": "Unavailable because part of the clip was cleaned by cloud shadow removal.",
         "visual-processing": "Unavailable because visual edits, captions, transitions, or keyframes must be rendered.",
         "audio-processing": "Unavailable because the audio or track mix has been changed.",
         "project-mismatch": "Project resolution or frame rate does not match the source.",

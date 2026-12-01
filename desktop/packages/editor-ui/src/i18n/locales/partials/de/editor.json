@@ -659,7 +659,7 @@
       "tryAgain": "Bitte erneut versuchen.",
       "projectSaved": "Projekt gespeichert",
       "projectSaveFailed": "Projekt konnte nicht gespeichert werden",
-      "projectBundle": "DroneClean-Studio-Projektpaket",
+      "projectBundle": "Video-Editor-Projektpaket",
       "readOnlyUpgrade": "Dieses Projekt muss aktualisiert werden, bevor es geöffnet werden kann, und dieses Fenster ist schreibgeschützt (read-only), sodass die Aktualisierung nicht gespeichert werden kann. Übernimm den Arbeitsbereich oder öffne das Projekt in dem Fenster, das ihn besitzt."
     },
     "audioMeters": {
@@ -740,7 +740,7 @@
       "lowFpsFlow": "Zu wenige Bilder: {{fps}} pro Sekunde an der langsamsten Stelle, das Projekt spielt {{projectFps}}. Der optische Fluss errechnet die Bilder dazwischen aus der Bewegung."
     },
     "shadowSection": {
-      "title": "DroneClean-Schatten",
+      "title": "Cloud-Schatten",
       "intro": "Klicke im Bild auf den Schatten der Drohne. Die Verfolgung verbraucht Credits: etwa einen pro Sekunde des Clips bei 30 fps.",
       "markShadow": "Schatten markieren",
       "markAgain": "Neu markieren",
@@ -790,13 +790,13 @@
       },
       "pendingRunning": "Eine kostenpflichtige Bereinigung der Frames {{start}}–{{end}} ist unterwegs; ihr Ergebnis wird dem Clip hinzugefügt.",
       "pendingWaiting": "Eine kostenpflichtige Bereinigung der Frames {{start}}–{{end}} wurde noch nicht übernommen.",
-      "pendingUnreachable": "DroneClean war nicht erreichbar. Die kostenpflichtige Bereinigung der Frames {{start}}–{{end}} bleibt erhalten und wird erneut abgeholt.",
+      "pendingUnreachable": "Der Cloud-Dienst war nicht erreichbar. Die kostenpflichtige Bereinigung der Frames {{start}}–{{end}} bleibt erhalten und wird erneut abgeholt.",
       "pendingRepriced": "Der Dienst hat einen anderen Preis reserviert ({{reserved}} Credits statt der angezeigten {{credits}}), daher wurde der Auftrag nicht gestartet. Der Abbruch ging noch nicht durch; er wird erneut versucht.",
       "pendingRetry": "Erneut versuchen",
-      "pendingMissing": "DroneClean kennt den Auftrag der kostenpflichtigen Bereinigung der Frames {{start}}–{{end}} nicht: Er gehört möglicherweise zu einem anderen DroneClean-Konto.",
+      "pendingMissing": "Der Cloud-Dienst kennt den Auftrag der kostenpflichtigen Bereinigung der Frames {{start}}–{{end}} nicht: Er gehört möglicherweise zu einem anderen Cloud-Konto.",
       "pendingForget": "Verwerfen",
       "forgetTitle": "Diese kostenpflichtige Bereinigung verwerfen?",
-      "forgetBody": "Der Editor wartet nicht mehr darauf, und das bezahlte Ergebnis geht diesem Projekt möglicherweise verloren. Falls der Auftrag erstellt wurde, bleibt die bereinigte Datei 30 Tage in deinem DroneClean-Profil: your cloud profile, unter Videos, wo du sie herunterladen kannst.",
+      "forgetBody": "Der Editor wartet nicht mehr darauf, und das bezahlte Ergebnis geht diesem Projekt möglicherweise verloren. Falls der Auftrag erstellt wurde, bleibt die bereinigte Datei 30 Tage in deinem Cloud-Profil: your cloud profile, unter Videos, wo du sie herunterladen kannst.",
       "forgetConfirm": "Verwerfen",
       "projectNotSaved": "Das Projekt konnte nach dem Klick nicht gespeichert werden. Speichere es jetzt, damit diese kostenpflichtige Bereinigung nicht verloren geht, wenn der Editor geschlossen wird."
     },

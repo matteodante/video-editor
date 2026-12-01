@@ -740,7 +740,7 @@
       "lowFpsFlow": "Kare sayısı az: en yavaş noktada saniyede {{fps}}, proje {{projectFps}} oynatıyor. Optik akış aradaki kareleri hareketten oluşturur."
     },
     "shadowSection": {
-      "title": "DroneClean gölgesi",
+      "title": "Bulut gölge temizleme",
       "intro": "Görüntüde dronun gölgesine tıklayın. İzleme kredi kullanır: 30 fps'de klibin her saniyesi için yaklaşık bir kredi.",
       "markShadow": "Gölgeyi işaretle",
       "markAgain": "Yeniden işaretle",
@@ -790,13 +790,13 @@
       },
       "pendingRunning": "{{start}}–{{end}} karelerinin ücretli temizliği yolda; sonucu klibe eklenecek.",
       "pendingWaiting": "{{start}}–{{end}} karelerinin ücretli temizliği henüz getirilmedi.",
-      "pendingUnreachable": "DroneClean'e ulaşılamadı. {{start}}–{{end}} karelerinin ücretli temizliği saklanıyor ve yeniden alınacak.",
+      "pendingUnreachable": "Bulut servisine ulaşılamadı. {{start}}–{{end}} karelerinin ücretli temizliği saklanıyor ve yeniden alınacak.",
       "pendingRepriced": "Hizmet farklı bir fiyat ayırdı (gösterilen {{credits}} değil, {{reserved}} kredi), bu yüzden iş başlatılmadı. İptal henüz tamamlanmadı; yeniden denenecek.",
       "pendingRetry": "Tekrar dene",
-      "pendingMissing": "DroneClean, {{start}}–{{end}} karelerinin ücretli temizliğinin işini tanımıyor: başka bir DroneClean hesabına ait olabilir.",
+      "pendingMissing": "云端服务, {{start}}–{{end}} karelerinin ücretli temizliğinin işini tanımıyor: başka bir bulut hesabına ait olabilir.",
       "pendingForget": "Unut",
       "forgetTitle": "Bu ücretli temizlik unutulsun mu?",
-      "forgetBody": "Düzenleyici artık onu beklemeyecek ve ücretli sonuç bu projede kaybolabilir. İş oluşturulduysa temizlenmiş dosya DroneClean profilinde 30 gün kalır: your cloud profile, Videolar altında, buradan indirebilirsin.",
+      "forgetBody": "Düzenleyici artık onu beklemeyecek ve ücretli sonuç bu projede kaybolabilir. İş oluşturulduysa temizlenmiş dosya bulut profilinde 30 gün kalır: your cloud profile, Videolar altında, buradan indirebilirsin.",
       "forgetConfirm": "Unut",
       "projectNotSaved": "Basıştan sonra proje kaydedilemedi. Düzenleyici kapanırsa bu ücretli temizlik kaybolmasın diye şimdi kaydet."
     },

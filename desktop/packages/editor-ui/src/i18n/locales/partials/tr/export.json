@@ -116,7 +116,7 @@
         "timeline-layout": "Ek katman içermeyen tek bir tam kaynak klip gerektirir.",
         "source-unavailable": "Orijinal kaynak dosya veya meta verileri kullanılamıyor.",
         "trimmed-or-retimed": "Kaynak kırpıldığı, bölündüğü, tersine çevrildiği veya hızı değiştirildiği için kullanılamaz.",
-        "shadow-pieces": "Klipin bir kısmı DroneClean gölge temizleme ile temizlendiği için kullanılamaz.",
+        "shadow-pieces": "Klipin bir kısmı bulut gölge temizleme ile temizlendiği için kullanılamaz.",
         "visual-processing": "Görsel düzenlemeler, altyazılar, geçişler veya anahtar kareler işlenmesi gerektiği için kullanılamaz.",
         "audio-processing": "Ses veya iz karışımı değiştirildiği için kullanılamaz.",
         "project-mismatch": "Proje çözünürlüğü veya kare hızı kaynakla eşleşmiyor.",

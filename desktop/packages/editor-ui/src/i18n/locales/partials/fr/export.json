@@ -116,7 +116,7 @@
         "timeline-layout": "Nécessite un seul clip source complet, sans calque supplémentaire.",
         "source-unavailable": "Le fichier source d’origine ou ses métadonnées sont indisponibles.",
         "trimmed-or-retimed": "Indisponible car la source est rognée, découpée, inversée ou modifiée en vitesse.",
-        "shadow-pieces": "Indisponible car une partie du clip a été nettoyée par la suppression d’ombre de DroneClean.",
+        "shadow-pieces": "Indisponible car une partie du clip a été nettoyée par la suppression d’ombre dans le cloud.",
         "visual-processing": "Indisponible car des modifications visuelles, des sous-titres, des transitions ou des images clés doivent être rendus.",
         "audio-processing": "Indisponible car l’audio ou le mixage des pistes a été modifié.",
         "project-mismatch": "La résolution ou la cadence d’images du projet ne correspond pas à la source.",

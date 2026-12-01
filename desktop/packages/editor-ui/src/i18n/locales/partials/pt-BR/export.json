@@ -116,7 +116,7 @@
         "timeline-layout": "Requer um único clipe de origem completo, sem camadas adicionais.",
         "source-unavailable": "O arquivo de origem original ou seus metadados não estão disponíveis.",
         "trimmed-or-retimed": "Indisponível porque a origem foi cortada, dividida, invertida ou teve a velocidade alterada.",
-        "shadow-pieces": "Indisponível porque parte do clipe foi limpa pela remoção de sombra do DroneClean.",
+        "shadow-pieces": "Indisponível porque parte do clipe foi limpa pela remoção de sombra do serviço na nuvem.",
         "visual-processing": "Indisponível porque edições visuais, legendas, transições ou keyframes precisam ser renderizados.",
         "audio-processing": "Indisponível porque o áudio ou a mixagem das faixas foi alterado.",
         "project-mismatch": "A resolução ou a taxa de quadros do projeto não corresponde à origem.",

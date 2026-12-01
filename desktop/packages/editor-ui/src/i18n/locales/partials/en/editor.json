@@ -740,7 +740,7 @@
       "lowFpsFlow": "Too few frames: {{fps}} a second at the slowest point, the project plays {{projectFps}}. Optical flow makes the frames in between from the motion."
     },
     "shadowSection": {
-      "title": "DroneClean shadow",
+      "title": "Cloud shadow",
       "intro": "Click the drone's shadow in the picture. Following it uses credits: about one for each second of the clip at 30 fps.",
       "markShadow": "Mark the shadow",
       "markAgain": "Mark again",
@@ -790,13 +790,13 @@
       },
       "pendingRunning": "A paid clean of frames {{start}}–{{end}} is on its way; its result will be added to the clip.",
       "pendingWaiting": "A paid clean of frames {{start}}–{{end}} has not been brought in yet.",
-      "pendingUnreachable": "DroneClean could not be reached. The paid clean of frames {{start}}–{{end}} is kept and will be picked up again.",
+      "pendingUnreachable": "The cloud service could not be reached. The paid clean of frames {{start}}–{{end}} is kept and will be picked up again.",
       "pendingRepriced": "The service reserved a different price ({{reserved}} credits, not the {{credits}} shown), so the job was not started. The cancel did not go through yet; it will be tried again.",
       "pendingRetry": "Try again",
-      "pendingMissing": "DroneClean does not know the job of the paid clean of frames {{start}}–{{end}}: it may belong to another DroneClean account.",
+      "pendingMissing": "The cloud service does not know the job of the paid clean of frames {{start}}–{{end}}: it may belong to another cloud account.",
       "pendingForget": "Forget",
       "forgetTitle": "Forget this paid clean?",
-      "forgetBody": "The editor will stop waiting for it, and its paid result may be lost to this project. If the job was made, its cleaned file stays on your DroneClean profile for 30 days: your cloud profile, under Videos, where you can download it.",
+      "forgetBody": "The editor will stop waiting for it, and its paid result may be lost to this project. If the job was made, its cleaned file stays on your cloud profile for 30 days: your cloud profile, under Videos, where you can download it.",
       "forgetConfirm": "Forget it",
       "projectNotSaved": "The project could not be saved after the press. Save it now, so this paid clean is not lost if the editor closes."
     },
