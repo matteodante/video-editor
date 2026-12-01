@@ -8,6 +8,7 @@
 //! [`VideoFrames`] (`crate::video::Videos` for the product) at the source time `editor_core::timeline::video` gives for
 //! the frame of the timeline that holds it, and is placed as a picture of its decoded size, as any picture is.
 
+use crate::retime::RetimePasses;
 use crate::text::{Faces, FontBook, face_for, paint};
 use crate::video::VideoFrame;
 use editor_core::compose::{
@@ -248,13 +249,14 @@ pub trait ClipStageProvider: Send + Sync {
     ) -> Result<StageOutput, String>;
 }
 
-/// What video layers are drawn with: their frames and optional native clip stages / shadow piece paths.
+/// What video layers are drawn with: their frames and optional native clip stages / shadow piece paths / retime passes.
 pub struct VideoKit<'a> {
     pub frames: &'a VideoFrames<'a>,
     pub frame_from_path: Option<&'a PathVideoFrames<'a>>,
     pub original_path: Option<&'a PathLookupFn<'a>>,
     pub stages: Option<&'a dyn ClipStageProvider>,
     pub queue: Option<&'a wgpu::Queue>,
+    pub retime: Option<&'a RetimePasses>,
 }
 
 fn resolve_shadow_piece_path(
@@ -618,57 +620,16 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                 input_color,
                 look,
                 stabilization,
+                motion_blur,
                 shadow_pieces,
                 ..
             } => {
                 let kit = self.video.ok_or("a video layer, with no video decoder")?;
                 let seconds = source_seconds(clip, frame, scene.fps);
                 let orig_path = kit.original_path.and_then(|f| f(media_id));
-                let mut decoded_video: Option<VideoFrame> = None;
-                if !shadow_pieces.is_empty()
-                    && let Some(from_path) = kit.frame_from_path
-                {
-                    let source_fps = clip.source_fps.unwrap_or(scene.fps).max(1.0);
-                    let source_frame_idx = (seconds * source_fps).round() as i64;
-                    if let Some(piece) = shadow_pieces.iter().find(|p| {
-                        source_frame_idx >= p.start_frame
-                            && source_frame_idx < p.start_frame + p.frames
-                    }) && let Some(piece_file) =
-                        resolve_shadow_piece_path(piece, orig_path.as_deref(), kit.original_path)
-                    {
-                        let rel_seconds =
-                            (seconds - (piece.start_frame as f64 / source_fps)).max(0.0);
-                        let cache_key = shadow_piece_cache_key(media_id, piece);
-                        decoded_video =
-                            from_path(encoder, &layer.id, &cache_key, &piece_file, rel_seconds)
-                                .map_err(|e| format!("the shadow piece `{}`: {e}", layer.id))?;
-                    }
-                }
-                let video = match decoded_video {
-                    Some(v) => v,
-                    None => match (kit.frames)(encoder, &layer.id, media_id, seconds)
-                        .map_err(|e| format!("the video `{}`: {e}", layer.id))?
-                    {
-                        Some(v) => v,
-                        None => return Ok(()),
-                    },
-                };
-                let mut picture = video.picture;
-                let mut working_size = video.size;
-                let mut staged_size: Option<(u32, u32)> = None;
-                if !video.offline
-                    && let Some(stab) = stabilization
-                    && stab.enabled
-                    && let (Some(src_tex), Some(stages), Some(queue), Some(original)) = (
-                        video.texture.as_deref(),
-                        kit.stages,
-                        kit.queue,
-                        orig_path.as_deref(),
-                    )
-                {
-                    let source_fps = clip.source_fps.unwrap_or(scene.fps).max(1.0);
+                let resolve_framing = |stab: &StabilizationSettings| {
                     let rel_frame = (frame - layer.from) as f64;
-                    let framing = scene.timeline.keyframes(&layer.id).map_or_else(
+                    scene.timeline.keyframes(&layer.id).map_or_else(
                         || match (stab.framing_x, stab.framing_y) {
                             (None, None) => None,
                             (x, y) => Some((x.unwrap_or(0.0), y.unwrap_or(0.0))),
@@ -692,36 +653,119 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                                 Some((fx, fy))
                             }
                         },
-                    );
-                    let req = VideoStageRequest {
-                        layer_id: &layer.id,
-                        media_id,
-                        original_path: original,
-                        source_frame: seconds * source_fps,
-                        source_rate: clip
-                            .source_fps
-                            .map(to_rate)
-                            .unwrap_or_else(|| to_rate(scene.fps)),
-                        input_size: working_size,
-                        project_size: (self.project.width, self.project.height),
-                        framing,
-                        settings: stab,
-                    };
-                    if let Some((out_pic, out_dim)) = stages.apply_video_stage(
+                    )
+                };
+
+                let mut picture: Rc<Picture>;
+                let mut working_size: (u32, u32);
+                let mut staged_size: Option<(u32, u32)> = None;
+                let mut offline = false;
+
+                if shadow_pieces.is_empty()
+                    && let (Some(mb), Some(retime)) = (motion_blur, kit.retime)
+                {
+                    let framing = stabilization.as_ref().and_then(resolve_framing);
+                    let Some((out_pic, out_dim)) = retime.render_video_layer(
                         self.device,
-                        queue,
                         encoder,
                         self.compositor.pool(),
-                        self.format,
-                        src_tex,
-                        &req,
-                    )? {
-                        picture = Rc::new(out_pic);
-                        working_size = out_dim;
+                        kit,
+                        &layer.id,
+                        media_id,
+                        orig_path.as_deref(),
+                        clip,
+                        (self.project.width, self.project.height),
+                        scene.fps,
+                        frame,
+                        stabilization.as_ref(),
+                        framing,
+                        mb,
+                    )?
+                    else {
+                        return Ok(());
+                    };
+                    picture = out_pic;
+                    working_size = out_dim;
+                    if stabilization.as_ref().is_some_and(|s| s.enabled) && kit.stages.is_some() {
                         staged_size = Some(out_dim);
                     }
+                } else {
+                    let mut decoded_video: Option<VideoFrame> = None;
+                    if !shadow_pieces.is_empty()
+                        && let Some(from_path) = kit.frame_from_path
+                    {
+                        let source_fps = clip.source_fps.unwrap_or(scene.fps).max(1.0);
+                        let source_frame_idx = (seconds * source_fps).round() as i64;
+                        if let Some(piece) = shadow_pieces.iter().find(|p| {
+                            source_frame_idx >= p.start_frame
+                                && source_frame_idx < p.start_frame + p.frames
+                        }) && let Some(piece_file) = resolve_shadow_piece_path(
+                            piece,
+                            orig_path.as_deref(),
+                            kit.original_path,
+                        ) {
+                            let rel_seconds =
+                                (seconds - (piece.start_frame as f64 / source_fps)).max(0.0);
+                            let cache_key = shadow_piece_cache_key(media_id, piece);
+                            decoded_video =
+                                from_path(encoder, &layer.id, &cache_key, &piece_file, rel_seconds)
+                                    .map_err(|e| format!("the shadow piece `{}`: {e}", layer.id))?;
+                        }
+                    }
+                    let video = match decoded_video {
+                        Some(v) => v,
+                        None => match (kit.frames)(encoder, &layer.id, media_id, seconds)
+                            .map_err(|e| format!("the video `{}`: {e}", layer.id))?
+                        {
+                            Some(v) => v,
+                            None => return Ok(()),
+                        },
+                    };
+                    picture = video.picture;
+                    working_size = video.size;
+                    offline = video.offline;
+                    if !offline
+                        && let Some(stab) = stabilization
+                        && stab.enabled
+                        && let (Some(src_tex), Some(stages), Some(queue), Some(original)) = (
+                            video.texture.as_deref(),
+                            kit.stages,
+                            kit.queue,
+                            orig_path.as_deref(),
+                        )
+                    {
+                        let source_fps = clip.source_fps.unwrap_or(scene.fps).max(1.0);
+                        let framing = resolve_framing(stab);
+                        let req = VideoStageRequest {
+                            layer_id: &layer.id,
+                            media_id,
+                            original_path: original,
+                            source_frame: seconds * source_fps,
+                            source_rate: clip
+                                .source_fps
+                                .map(to_rate)
+                                .unwrap_or_else(|| to_rate(scene.fps)),
+                            input_size: working_size,
+                            project_size: (self.project.width, self.project.height),
+                            framing,
+                            settings: stab,
+                        };
+                        if let Some((out_pic, out_dim)) = stages.apply_video_stage(
+                            self.device,
+                            queue,
+                            encoder,
+                            self.compositor.pool(),
+                            self.format,
+                            src_tex,
+                            &req,
+                        )? {
+                            picture = Rc::new(out_pic);
+                            working_size = out_dim;
+                            staged_size = Some(out_dim);
+                        }
+                    }
                 }
-                if !video.offline
+                if !offline
                     && let (Some(color_id), Some(fx_kit)) = (input_color, self.effects)
                     && let Some(space) = fx_kit.chain.color_spaces().get(color_id)
                 {
@@ -733,7 +777,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                         space.as_ref(),
                     )?);
                 }
-                if !video.offline
+                if !offline
                     && let (Some(look), Some(fx_kit)) = (look, self.effects)
                     && let Some(cube_text) = &look.cube
                     && look.intensity > 0.0
@@ -748,8 +792,8 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                         working_size,
                     )?);
                 }
-                let placement_size = if video.offline {
-                    video.size
+                let placement_size = if offline {
+                    working_size
                 } else if let Some(out_dim) = staged_size {
                     out_dim
                 } else {

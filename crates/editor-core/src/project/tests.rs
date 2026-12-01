@@ -522,10 +522,15 @@ fn reads_a_video_layer_with_both_of_its_source_starts() {
 }
 
 #[test]
-fn refuses_a_video_s_stages_by_name_and_its_sound_in_the_mix() {
+fn refuses_the_audio_it_does_not_mix_and_invalid_video_stages() {
     for (extra, says) in [
         (r#", "motionBlur": {"shutter": 180}"#, "`motionBlur`"),
-        (r#", "speedCurve": {}"#, "`speedCurve`"),
+        (
+            r#", "motionBlur": {"shutterDegrees": 420}"#,
+            "shutterDegrees",
+        ),
+        (r#", "speedCurve": {}"#, "`keys` list"),
+        (r#", "speedCurve": {"keys": []}"#, "`speedCurve` is invalid"),
         (r#", "sourceFrameOffset": {}"#, "`sourceFrameOffset`"),
         (r#", "isReversed": true"#, "reversed"),
         (r#", "fadeIn": 0.5"#, "fades"),
@@ -544,6 +549,38 @@ fn refuses_a_video_s_stages_by_name_and_its_sound_in_the_mix() {
         let e = Project::parse(&json).unwrap_err();
         assert!(e.0.contains(says), "{extra}: {e}");
     }
+
+    let valid_smooth = project(
+        &VIDEO.replace(
+            "}",
+            r#", "embeddedAudioMuted": true, "speedCurve": {"keys": [{"frame": 0, "speed": 4.0, "ease": "smooth"}, {"frame": 15, "speed": 0.45}, {"frame": 25, "speed": 0.45, "ease": "smooth"}, {"frame": 40, "speed": 4.0}]}, "motionBlur": {"shutterDegrees": 180, "smoothSlowMotion": "optical-flow", "flowDetail": "high", "flowEdges": "nearest"}}"#,
+        ),
+        "",
+    );
+    let parsed = Project::parse(&valid_smooth).expect("valid speedCurve and motionBlur parse");
+    let Content::Video {
+        clip, motion_blur, ..
+    } = &parsed.layers_at(7)[0].content
+    else {
+        panic!("expected video");
+    };
+    let curve = clip
+        .timing
+        .speed_curve
+        .as_ref()
+        .expect("speed curve parsed");
+    assert_eq!(curve.keys.len(), 4);
+    assert_eq!(curve.keys[0].speed, 4.0);
+    assert_eq!(curve.keys[1].speed, 0.45);
+    let mb = motion_blur.expect("motion blur parsed");
+    assert_eq!(mb.shutter_degrees, 180.0);
+    assert_eq!(
+        mb.smooth_slow_motion,
+        Some(crate::timeline::motion_blur::SmoothSlowMotion::OpticalFlow)
+    );
+    assert!(mb.high_detail);
+    assert!(mb.nearest_edges);
+    assert!(parsed.audio().unwrap().clips.is_empty());
     // `inputColor` and `look` are parsed (M7)
     let graded = VIDEO.replace(
         r#""volume": 0"#,

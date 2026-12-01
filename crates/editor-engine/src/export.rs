@@ -426,12 +426,14 @@ pub fn export_project_with_hooks(
             videos.frame_from_path(e, l, k, p, t)
         };
         let orig_path = |m: &str| videos.original_path(m);
+        let retime = crate::retime::RetimePasses::new(CANVAS);
         let kit = VideoKit {
             frames: &frames,
             frame_from_path: Some(&frame_from_path),
             original_path: Some(&orig_path),
             stages: hooks.stage_provider.as_deref(),
             queue: Some(&gpu.queue),
+            retime: Some(&retime),
         };
         let pool = compositor.pool().clone();
         let effects = crate::kits::Effects::with_pool_and_color_spaces(

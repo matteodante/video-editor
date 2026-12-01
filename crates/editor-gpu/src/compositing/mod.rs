@@ -564,6 +564,11 @@ impl Picture {
     pub fn level(&self, level: u32) -> &wgpu::TextureView {
         &self.levels[(level as usize).min(self.levels.len() - 1)]
     }
+
+    /// Underlying pooled texture when created via [`Picture::from_pooled`].
+    pub fn texture(&self) -> Option<&wgpu::Texture> {
+        self._backing.as_deref().map(PooledTexture::texture)
+    }
 }
 
 fn uniform(device: &wgpu::Device, words: &[f32]) -> wgpu::Buffer {

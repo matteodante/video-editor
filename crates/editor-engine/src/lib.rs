@@ -23,6 +23,7 @@ pub mod playback;
 pub mod player;
 pub mod pool;
 pub mod proxy;
+pub mod retime;
 pub mod scene;
 pub mod schedule;
 pub mod source;

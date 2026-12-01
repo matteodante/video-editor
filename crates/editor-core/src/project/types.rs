@@ -159,6 +159,7 @@ pub enum Content {
         input_color: Option<String>,
         look: Option<ClipLook>,
         stabilization: Option<StabilizationSettings>,
+        motion_blur: Option<MotionBlurSpec>,
         shadow_pieces: Vec<ShadowPiece>,
     },
     /// A drawn vector shape (`type: 'shape'`, `isMask: false`, M6): rasterized by `vello_gpu`.
@@ -175,6 +176,15 @@ pub struct ClipLook {
     /// Optional inline `.cube` text embedded for self-contained projects and tests.
     pub cube: Option<String>,
     pub blue_fastest: bool,
+}
+
+/// Vector motion blur & optical-flow slow-motion settings (`VideoItem.motionBlur`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MotionBlurSpec {
+    pub shutter_degrees: f64,
+    pub smooth_slow_motion: Option<crate::timeline::motion_blur::SmoothSlowMotion>,
+    pub high_detail: bool,
+    pub nearest_edges: bool,
 }
 
 /// Stabilization settings attached to a video clip (`VideoItem.stabilization`).

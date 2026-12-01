@@ -424,16 +424,18 @@ fn render(
             videos.frame_from_path(e, l, k, p, s)
         };
     let orig_path = |m: &str| videos.original_path(m);
+    let format = wgpu::TextureFormat::Rgba32Float;
+    let retime = editor_engine::retime::RetimePasses::new(format);
     let kit = VideoKit {
         frames: &frames,
         frame_from_path: Some(&frame_from_path),
         original_path: Some(&orig_path),
         stages: None,
         queue: Some(&gpu.queue),
+        retime: Some(&retime),
     };
     let picture_of = |id: &str| pictures.get(id).map(|(p, s)| (p, *s));
     // read at the precision the compositor computes in, then rounded to 8 bits as 0.1.11's canvas is
-    let format = wgpu::TextureFormat::Rgba32Float;
     let compositor = Compositor::new(&gpu.device, format);
     let pool = compositor.pool().clone();
     // effects, adjustment layers, corner pin, text/shapes/captions and all 44 transitions (M4 + M6)

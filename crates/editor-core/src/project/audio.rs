@@ -243,6 +243,7 @@ fn collect_timeline_audio(
                     ..
                 } => {
                     let speaks = !embedded_audio.muted
+                        && embedded_audio.volume > -59.9
                         && (embedded_audio.has_src || ctx.media.contains_key(media_id));
                     if !speaks {
                         continue;

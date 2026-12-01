@@ -1730,15 +1730,17 @@ pub fn render_project_frame(
     };
     let orig_path = |m: &str| videos.original_path(m);
     let stage_provider = registered_stage_provider();
+    let format = wgpu::TextureFormat::Rgba32Float;
+    let retime = editor_engine::retime::RetimePasses::new(format);
     let kit = VideoKit {
         frames: &frames,
         frame_from_path: Some(&frame_from_path),
         original_path: Some(&orig_path),
         stages: stage_provider.as_deref(),
         queue: Some(&gpu.queue),
+        retime: Some(&retime),
     };
     let picture_of = |id: &str| pictures.get(id).map(|(p, s)| (p, *s));
-    let format = wgpu::TextureFormat::Rgba32Float;
     let compositor = Compositor::new(&gpu.device, format);
     let pool = compositor.pool().clone();
     let effects = Effects::with_pool_and_color_spaces(

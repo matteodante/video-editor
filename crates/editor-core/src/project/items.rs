@@ -10,7 +10,7 @@ use super::{
     text::{SUBTITLE_ITEM_KEYS, TEXT_ITEM_KEYS, subtitle_segment, text_style},
     types::{
         AdjustmentLayer, ClipLook, Content, Controller, Item, Layer, MaskLayer, MaskShapeKind,
-        MaskVertex, ShadowPiece, StabilizationSettings, TriangleDirection,
+        MaskVertex, MotionBlurSpec, ShadowPiece, StabilizationSettings, TriangleDirection,
     },
 };
 use crate::effects::{EFFECTS, Effect, Param};
@@ -18,7 +18,9 @@ use crate::lottie::{LoopMode, LottieTiming};
 use crate::motion::{parse_motion_layers_with_warnings, parse_motion_modifiers_with_warnings};
 use crate::pin::CornerPin;
 use crate::time::to_rate;
+use crate::timeline::motion_blur::SmoothSlowMotion;
 use crate::timeline::position::ClipTiming;
+use crate::timeline::speed::{Ease, EaseSlice, SpeedCurve, SpeedKey};
 use crate::timeline::video::VideoClip;
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
@@ -719,14 +721,141 @@ fn parse_shadow_pieces(
     Ok(out)
 }
 
-fn video_content(map: &Map<String, Value>, what: &str) -> Result<Content, ProjectError> {
-    for key in ["motionBlur", "speedCurve", "sourceFrameOffset"] {
-        if map.get(key).is_some_and(|v| !v.is_null()) {
+fn parse_speed_curve(
+    value: Option<&Value>,
+    what: &str,
+) -> Result<Option<SpeedCurve>, ProjectError> {
+    let Some(v) = value.filter(|v| !v.is_null()) else {
+        return Ok(None);
+    };
+    let obj = object(v, &format!("{what}'s `speedCurve`"))?;
+    let keys_val = obj
+        .get("keys")
+        .and_then(Value::as_array)
+        .ok_or_else(|| refuse(format!("{what}'s `speedCurve` must have a `keys` list")))?;
+    let mut keys = Vec::with_capacity(keys_val.len());
+    for (i, entry) in keys_val.iter().enumerate() {
+        let k_what = format!("{what}'s `speedCurve.keys[{i}]`");
+        let k = object(entry, &k_what)?;
+        let frame = whole_frames(k, "frame", &k_what)?;
+        let speed = required_number(k, "speed", &k_what)?;
+        let ease = match k.get("ease").filter(|v| !v.is_null()) {
+            None => None,
+            Some(Value::String(s)) => Some(
+                Ease::parse(s)
+                    .ok_or_else(|| refuse(format!("{k_what} has unknown `ease: {s}`")))?,
+            ),
+            Some(other) => {
+                return Err(refuse(format!("{k_what} has invalid `ease`: {other}")));
+            }
+        };
+        let ease_slice = match k.get("easeSlice").filter(|v| !v.is_null()) {
+            None => None,
+            Some(s_val) => {
+                let s_what = format!("{k_what}'s `easeSlice`");
+                let s_obj = object(s_val, &s_what)?;
+                Some(EaseSlice {
+                    offset: whole_frames(s_obj, "offset", &s_what)?,
+                    length: whole_frames(s_obj, "length", &s_what)?,
+                    from: required_number(s_obj, "from", &s_what)?,
+                    to: required_number(s_obj, "to", &s_what)?,
+                })
+            }
+        };
+        keys.push(SpeedKey {
+            frame,
+            speed,
+            ease,
+            ease_slice,
+        });
+    }
+    SpeedCurve::new(keys)
+        .map(Some)
+        .map_err(|e| refuse(format!("{what}'s `speedCurve` is invalid: {}", e.0)))
+}
+
+fn parse_motion_blur(
+    value: Option<&Value>,
+    what: &str,
+) -> Result<Option<MotionBlurSpec>, ProjectError> {
+    let Some(v) = value.filter(|v| !v.is_null()) else {
+        return Ok(None);
+    };
+    let obj = object(v, &format!("{what}'s `motionBlur`"))?;
+    let shutter_degrees =
+        required_number(obj, "shutterDegrees", &format!("{what}'s `motionBlur`"))?;
+    if !shutter_degrees.is_finite() || !(0.0..=360.0).contains(&shutter_degrees) {
+        return Err(refuse(format!(
+            "{what}'s `motionBlur.shutterDegrees` must be in 0..=360, got {shutter_degrees}"
+        )));
+    }
+    let smooth_slow_motion = match obj.get("smoothSlowMotion").filter(|v| !v.is_null()) {
+        None => None,
+        Some(Value::String(s)) => match s.as_str() {
+            "blend" => Some(SmoothSlowMotion::Blend),
+            "optical-flow" => Some(SmoothSlowMotion::OpticalFlow),
+            _ => {
+                return Err(refuse(format!(
+                    "{what}'s `motionBlur.smoothSlowMotion` is unknown: {s}"
+                )));
+            }
+        },
+        Some(other) => {
             return Err(refuse(format!(
-                "{what} has `{key}`, which v2 does not draw yet"
+                "{what} has invalid `motionBlur.smoothSlowMotion`: {other}"
             )));
         }
+    };
+    let high_detail = match obj.get("flowDetail").filter(|v| !v.is_null()) {
+        None => false,
+        Some(Value::String(s)) => match s.as_str() {
+            "normal" => false,
+            "high" => true,
+            _ => {
+                return Err(refuse(format!(
+                    "{what}'s `motionBlur.flowDetail` must be normal or high, got {s}"
+                )));
+            }
+        },
+        Some(other) => {
+            return Err(refuse(format!(
+                "{what} has invalid `motionBlur.flowDetail`: {other}"
+            )));
+        }
+    };
+    let nearest_edges = match obj.get("flowEdges").filter(|v| !v.is_null()) {
+        None => false,
+        Some(Value::String(s)) => match s.as_str() {
+            "mix" => false,
+            "nearest" => true,
+            _ => {
+                return Err(refuse(format!(
+                    "{what}'s `motionBlur.flowEdges` must be mix or nearest, got {s}"
+                )));
+            }
+        },
+        Some(other) => {
+            return Err(refuse(format!(
+                "{what} has invalid `motionBlur.flowEdges`: {other}"
+            )));
+        }
+    };
+    Ok(Some(MotionBlurSpec {
+        shutter_degrees,
+        smooth_slow_motion,
+        high_detail,
+        nearest_edges,
+    }))
+}
+
+fn video_content(map: &Map<String, Value>, what: &str) -> Result<Content, ProjectError> {
+    if map.get("sourceFrameOffset").is_some_and(|v| !v.is_null()) {
+        return Err(refuse(format!(
+            "{what} has `sourceFrameOffset`, which v2 does not draw yet"
+        )));
     }
+    let speed_curve = parse_speed_curve(map.get("speedCurve"), what)?;
+    let motion_blur = parse_motion_blur(map.get("motionBlur"), what)?;
     let stabilization = parse_stabilization(map.get("stabilization"), what)?;
     let shadow_pieces = parse_shadow_pieces(map.get("shadowRemoval"), what)?;
     let input_color = match map.get("inputColor") {
@@ -828,6 +957,7 @@ fn video_content(map: &Map<String, Value>, what: &str) -> Result<Content, Projec
             source_end: number(map, "sourceEnd", what)?,
             source_rate: source_fps.map(to_rate),
             speed: positive("speed")?,
+            speed_curve,
             duration_in_frames: Some(duration as f64),
             ..Default::default()
         },
@@ -878,6 +1008,7 @@ fn video_content(map: &Map<String, Value>, what: &str) -> Result<Content, Projec
         input_color,
         look,
         stabilization,
+        motion_blur,
         shadow_pieces,
     })
 }

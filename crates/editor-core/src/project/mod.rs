@@ -16,8 +16,8 @@ mod types;
 
 pub use types::{
     AdjustmentLayer, ClipLook, Composition, Content, Controller, Draw, Layer, MaskLayer,
-    MaskShapeKind, MaskVertex, Project, ReadMemo, ShadowPiece, StabilizationSettings, Timeline,
-    TransitionDraw, TriangleDirection,
+    MaskShapeKind, MaskVertex, MotionBlurSpec, Project, ReadMemo, ShadowPiece,
+    StabilizationSettings, Timeline, TransitionDraw, TriangleDirection,
 };
 
 use parse::{

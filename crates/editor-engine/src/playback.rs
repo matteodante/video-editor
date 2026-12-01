@@ -962,6 +962,7 @@ struct ProjectMaker<'a> {
     /// All 44 transition shaders (`crate::kits`, M6).
     transitions: &'a Transitions,
     videos: &'a Videos<'a>,
+    retime: crate::retime::RetimePasses,
     stage_provider: Option<Arc<dyn ClipStageProvider>>,
     /// The document drawn, and its revision (a document update replaces both).
     project: Project,
@@ -993,6 +994,7 @@ impl Maker for ProjectMaker<'_> {
             original_path: Some(&orig_path),
             stages: self.stage_provider.as_deref(),
             queue: Some(self.queue),
+            retime: Some(&self.retime),
         };
         let pictures = &self.pictures;
         let offline = (self.offline_slate.0.as_ref(), self.offline_slate.1);
@@ -1240,6 +1242,7 @@ fn produce_project<P: FramePresenter>(
         texts: &texts,
         transitions: &transitions,
         videos: &videos,
+        retime: crate::retime::RetimePasses::new(PICTURE),
         stage_provider,
         project,
         revision: 0,
@@ -2192,6 +2195,7 @@ mod tests {
             texts: &texts,
             transitions: &transitions,
             videos: &videos,
+            retime: crate::retime::RetimePasses::new(PICTURE),
             stage_provider: None,
             project: project.clone(),
             revision: 0,

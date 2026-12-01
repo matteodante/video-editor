@@ -41,6 +41,7 @@ fn a_video_frame_s_lease_lives_until_its_work_has_run() {
         original_path: None,
         stages: None,
         queue: None,
+        retime: None,
     };
     let drawer = FrameDrawer {
         device: &gpu.device,

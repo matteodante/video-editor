@@ -31,6 +31,7 @@ fn render_frame_bytes(gpu: &Gpu, project: &Project, clip: &Path, frame: i64) -> 
         original_path: Some(&orig),
         stages: None,
         queue: Some(&gpu.queue),
+        retime: None,
     };
     let drawer = FrameDrawer {
         device: &gpu.device,
