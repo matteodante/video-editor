@@ -1,6 +1,6 @@
-# Third-Party Notices (`v2/video-editor`)
+# Third-Party Notices
 
-`v2/video-editor` is licensed under the MIT License (`LICENSE` in this directory). It isolates the generic editor engine, desktop shell, standalone app, MCP server, and migrated UI away from GPL-3.0 code (`v2/droneclean/` and `gyroflow/`). File provenance is recorded in `ORIGINS.md`.
+This repository is licensed under the MIT License (`LICENSE` in this directory). It provides the standalone generic editor engine, desktop shell, standalone app, MCP server, and migrated UI cleanly separated from GPL-3.0 integrations. File provenance is recorded in `ORIGINS.md`.
 
 ## Upstream & Derived MIT Software
 
