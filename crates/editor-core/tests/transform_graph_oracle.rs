@@ -196,6 +196,10 @@ mod timelines {
                 .unwrap()
                 .iter()
                 .any(|i| i.get("transformParent").is_some());
+            let kf_str = t["keyframes"].to_string();
+            let has_trig =
+                kf_str.contains("sin(") || kf_str.contains("cos(") || kf_str.contains("atan2(");
+            let loose = parented || has_trig;
             for (id, wants) in t["values"].as_object().unwrap() {
                 for (frame, want) in t["frames"]
                     .as_array()
@@ -216,9 +220,9 @@ mod timelines {
                         ("opacity", got.opacity),
                         ("cornerRadius", got.corner_radius),
                     ] {
-                        // a parent's matrix goes through cos, sin, atan2 and hypot (20 of the values differ in
-                        // their last bits, all in the timelines with parents); every other value to the bit
-                        same(g, num(&want[field]), parented, &format!("{what}: {field}"));
+                        // A parent's matrix or expression with cos/sin/atan2 can differ by 1 ULP across
+                        // platforms (glibc vs macOS libm vs V8); every other value matches to the bit.
+                        same(g, num(&want[field]), loose, &format!("{what}: {field}"));
                         values += 1;
                     }
                 }
