@@ -190,6 +190,8 @@ cargo build --release -p editor-cli
 
 ## License & Commercial Licensing
 
+Copyright (C) 2026 Matteo Dante. See [`NOTICE`](NOTICE).
+
 `video-editor` is dual-licensed:
 
 - **Open Source (`AGPL-3.0-or-later`)**: Free for personal use, editing and exporting your own videos with the desktop app, and open-source `AGPL-3.0-or-later` projects (including network source disclosure under Section 13). See [`LICENSE`](LICENSE).

@@ -249,7 +249,7 @@ if (!existsSync(path.join(fontsourceDst, 'inter/files/inter-latin-400-normal.wof
   throw new Error(`Missing bundled Inter fallback font under ${fontsourceDst}`)
 }
 
-for (const docName of ['LICENSE', 'LICENSE-COMMERCIAL.md', 'THIRD_PARTY_NOTICES.md']) {
+for (const docName of ['LICENSE', 'LICENSE-COMMERCIAL.md', 'NOTICE', 'THIRD_PARTY_NOTICES.md']) {
   copyFileSync(path.join(repoRoot, docName), path.join(appDir, docName))
 }
 const electronDistDir = path.join(desktopDir, 'node_modules/electron/dist')

@@ -1,0 +1,14 @@
+video-editor
+Copyright (C) 2026 Matteo Dante
+
+This software is dual-licensed under:
+- the GNU Affero General Public License v3.0 or later (LICENSE), OR
+- a Commercial License granted by Matteo Dante (LICENSE-COMMERCIAL.md).
+
+Downstream open-source distributions and network services under AGPL-3.0-or-later
+must retain this copyright notice, preserve attribution in interactive user
+interfaces (AGPL-3.0 Section 5(d)), document modifications with dates (Section 5(a)),
+and provide corresponding source code (Sections 6 and 13).
+
+Third-party attributions (including FreeCut MIT UI foundations and LGPL FFmpeg)
+are listed in ORIGINS.md and THIRD_PARTY_NOTICES.md.

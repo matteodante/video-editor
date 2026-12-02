@@ -103,6 +103,7 @@ if (existsSync(electronLicense)) {
 }
 copyFileSync(path.join(repoRoot, 'LICENSE'), path.join(appBundle, 'LICENSE.AGPL-3.0.txt'))
 copyFileSync(path.join(repoRoot, 'LICENSE-COMMERCIAL.md'), path.join(appBundle, 'LICENSE-COMMERCIAL.md'))
+copyFileSync(path.join(repoRoot, 'NOTICE'), path.join(appBundle, 'NOTICE'))
 
 const resourcesDir = path.join(appBundle, 'resources')
 const appDir = path.join(resourcesDir, 'app')
@@ -177,7 +178,7 @@ if (!existsSync(path.join(fontsourceDst, 'inter/files/inter-latin-400-normal.wof
   throw new Error(`Missing bundled Inter fallback font under ${fontsourceDst}`)
 }
 
-for (const docName of ['LICENSE', 'LICENSE-COMMERCIAL.md', 'THIRD_PARTY_NOTICES.md']) {
+for (const docName of ['LICENSE', 'LICENSE-COMMERCIAL.md', 'NOTICE', 'THIRD_PARTY_NOTICES.md']) {
   copyFileSync(path.join(repoRoot, docName), path.join(appDir, docName))
 }
 
