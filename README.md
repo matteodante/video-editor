@@ -39,7 +39,7 @@ All comparisons below render natively on the Rust/wgpu GPU pipeline from the sam
 
 ![Original 1x vs Standard 0.15x vs Optical Flow 0.15x slow motion](docs/media/compare-slowmo.webp)
 
-**180° Vector Motion Blur (RSMB-style)** — Directional shutter motion blur from GPU optical-flow vectors (`0` extra plugins):
+**180° Vector Motion Blur (RSMB-style)** — `24 fps` · `1x–2.6x` speed ramp · `180°` GPU shutter blur (`0` extra plugins):
 
 ![Original vs 180-degree GPU Vector Motion Blur](docs/media/compare-rsmb.webp)
 

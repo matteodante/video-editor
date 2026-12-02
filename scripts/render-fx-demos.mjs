@@ -7,7 +7,10 @@
  * Options:
  *   --source=<path>      Input clip (defaults to docs/media/demo-highlight.mp4)
  *   --start=<frame>      0-based start frame (default 375 for demo-highlight.mp4)
+ *   --only=<mode>        Optional: `slowmo` or `rsmb` (renders both when omitted)
  *   --rsmb-speed=<n>     Playback speed multiplier for RSMB clip (default 1)
+ *   --rsmb-fps=<n>       Timeline/output fps for RSMB clip (default 24 for cinema shutter blur)
+ *   --rsmb-ramp          Use a 1x -> 2.6x -> 1x FPV speed ramp across the RSMB clip
  *   --grade              Apply GPU color wheels grade layer (useful on log/flat footage)
  *   --web-dir=<path>     Destination for clean web MP4s + posters
  *   --inspect-dir=<path> Save mid-clip PNG frames for visual verification
@@ -151,7 +154,7 @@ async function exportNativeProject(addon, project, outPath, expectedFrames) {
   )
 }
 
-function makeBaseProject(id, sourcePath, meta, durationInFrames, items, applyGrade) {
+function makeBaseProject(id, sourcePath, meta, outputFps, durationInFrames, items, applyGrade) {
   const tracks = []
   const allItems = []
   if (applyGrade) {
@@ -204,7 +207,7 @@ function makeBaseProject(id, sourcePath, meta, durationInFrames, items, applyGra
     metadata: {
       width: meta.width,
       height: meta.height,
-      fps: meta.fps,
+      fps: outputFps,
       backgroundColor: '#0b0e14',
     },
     media: { v0: sourcePath },
@@ -219,7 +222,7 @@ function makeBaseProject(id, sourcePath, meta, durationInFrames, items, applyGra
   }
 }
 
-function makeVideoClip(meta, { id, from, durationInFrames, sourceStart, speed = 1, motionBlur = null }) {
+function makeVideoClip(meta, { id, from, durationInFrames, sourceStart, speed = 1, speedCurve = null, motionBlur = null }) {
   return {
     id,
     trackId: 't-video',
@@ -234,6 +237,7 @@ function makeVideoClip(meta, { id, from, durationInFrames, sourceStart, speed = 
     sourceDuration: meta.nbFrames,
     embeddedAudioMuted: true,
     speed,
+    ...(speedCurve ? { speedCurve } : {}),
     ...(motionBlur ? { motionBlur } : {}),
     transform: {
       x: 0,
@@ -317,6 +321,7 @@ function stitchSideBySide({
   webpW,
   webpH,
   badges,
+  posterSec = 0.5,
   tmpDir,
 }) {
   const ffmpeg = resolveFfmpegBin()
@@ -371,7 +376,7 @@ function stitchSideBySide({
 
   execFileSync(
     ffmpeg,
-    ['-y', '-v', 'error', '-ss', '0.5', '-i', outMp4, '-frames:v', '1', '-q:v', '2', outPoster],
+    ['-y', '-v', 'error', '-ss', String(posterSec), '-i', outMp4, '-frames:v', '1', '-q:v', '2', outPoster],
     { stdio: 'pipe', env },
   )
 
@@ -425,8 +430,14 @@ async function main() {
   assert(fs.existsSync(sourcePath), `Missing source clip: ${sourcePath}`)
   const startArg = argValue('--start=')
   const startFrame = startArg ? Number.parseInt(startArg, 10) : 375
+  const onlyMode = argValue('--only=')
+  const doSlowmo = !onlyMode || onlyMode === 'slowmo'
+  const doRsmb = !onlyMode || onlyMode === 'rsmb'
   const rsmbSpeedArg = argValue('--rsmb-speed=')
   const rsmbSpeed = rsmbSpeedArg ? Number.parseFloat(rsmbSpeedArg) : 1
+  const rsmbFpsArg = argValue('--rsmb-fps=')
+  const rsmbFps = rsmbFpsArg ? Number.parseFloat(rsmbFpsArg) : 24
+  const rsmbRamp = hasFlag('--rsmb-ramp')
   const applyGrade = hasFlag('--grade')
 
   const meta = probeVideo(sourcePath)
@@ -439,162 +450,205 @@ async function main() {
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fx-demos-'))
   try {
-    // 1. Slow-Mo comparison: 240 frames (4.0 s @ ~60 fps) over a crisp high-motion slice
-    const slowSliceFrames = 36
-    const slowTotalFrames = 240
-
-    const loopClips = []
-    for (let from = 0; from < slowTotalFrames; from += slowSliceFrames) {
-      const dur = Math.min(slowSliceFrames, slowTotalFrames - from)
-      loopClips.push(makeVideoClip(meta, { id: `orig-${from}`, from, durationInFrames: dur, sourceStart: startFrame, speed: 1 }))
-    }
-    const slowOrigMov = path.join(tmpDir, 'slow-orig.mov')
-    const slowStdMov = path.join(tmpDir, 'slow-std.mov')
-    const slowFlowMov = path.join(tmpDir, 'slow-flow.mov')
-
-    console.log('Rendering Slow-Mo 1/3: Original (1x)...')
-    await exportNativeProject(
-      addon,
-      makeBaseProject('slow-orig', sourcePath, meta, slowTotalFrames, loopClips, applyGrade),
-      slowOrigMov,
-      slowTotalFrames,
-    )
-
-    console.log('Rendering Slow-Mo 2/3: Standard Slow-Mo (0.15x)...')
-    await exportNativeProject(
-      addon,
-      makeBaseProject(
-        'slow-std',
-        sourcePath,
-        meta,
-        slowTotalFrames,
-        [makeVideoClip(meta, { id: 'clip-std', from: 0, durationInFrames: slowTotalFrames, sourceStart: startFrame, speed: 0.15 })],
-        applyGrade,
-      ),
-      slowStdMov,
-      slowTotalFrames,
-    )
-
-    console.log('Rendering Slow-Mo 3/3: GPU Optical Flow (0.15x)...')
-    await exportNativeProject(
-      addon,
-      makeBaseProject(
-        'slow-flow',
-        sourcePath,
-        meta,
-        slowTotalFrames,
-        [
-          makeVideoClip(meta, {
-            id: 'clip-flow',
-            from: 0,
-            durationInFrames: slowTotalFrames,
-            sourceStart: startFrame,
-            speed: 0.15,
-            motionBlur: { shutterDegrees: 0, smoothSlowMotion: 'optical-flow', flowDetail: 'high', flowEdges: 'nearest' },
-          }),
-        ],
-        applyGrade,
-      ),
-      slowFlowMov,
-      slowTotalFrames,
-    )
-
-    // 2. Motion Blur / RSMB comparison (fit safely within available source frames)
-    const maxRsmbFrames = Math.max(60, Math.floor((meta.nbFrames - startFrame - 2) / rsmbSpeed))
-    const rsmbTotalFrames = Math.min(144, maxRsmbFrames)
-    const rsmbOffMov = path.join(tmpDir, 'rsmb-off.mov')
-    const rsmbOnMov = path.join(tmpDir, 'rsmb-on.mov')
-
-    console.log(`Rendering Motion Blur 1/2: Original (No Blur, ${rsmbTotalFrames} frames @ ${rsmbSpeed}x)...`)
-    await exportNativeProject(
-      addon,
-      makeBaseProject(
-        'rsmb-off',
-        sourcePath,
-        meta,
-        rsmbTotalFrames,
-        [makeVideoClip(meta, { id: 'clip-off', from: 0, durationInFrames: rsmbTotalFrames, sourceStart: startFrame, speed: rsmbSpeed })],
-        applyGrade,
-      ),
-      rsmbOffMov,
-      rsmbTotalFrames,
-    )
-
-    console.log('Rendering Motion Blur 2/2: 180-deg GPU Vector Motion Blur...')
-    await exportNativeProject(
-      addon,
-      makeBaseProject(
-        'rsmb-on',
-        sourcePath,
-        meta,
-        rsmbTotalFrames,
-        [
-          makeVideoClip(meta, {
-            id: 'clip-on',
-            from: 0,
-            durationInFrames: rsmbTotalFrames,
-            sourceStart: startFrame,
-            speed: rsmbSpeed,
-            motionBlur: { shutterDegrees: 180, flowDetail: 'high', flowEdges: 'nearest' },
-          }),
-        ],
-        applyGrade,
-      ),
-      rsmbOnMov,
-      rsmbTotalFrames,
-    )
-
-    // Stitch comparisons
+    const outputs = []
     const slowOutDir = webMediaDir || tmpDir
     const slowMp4 = path.join(slowOutDir, 'compare-slowmo.mp4')
     const slowPoster = path.join(slowOutDir, 'compare-slowmo-poster.jpg')
     const slowWebp = path.join(DOCS_MEDIA_DIR, 'compare-slowmo.webp')
 
-    console.log('Stitching Slow-Mo MP4 & WebP...')
-    stitchSideBySide({
-      inputs: [slowOrigMov, slowStdMov, slowFlowMov],
-      outMp4: slowMp4,
-      outPoster: slowPoster,
-      outWebp: slowWebp,
-      panelW: 480,
-      panelH: 360,
-      mp4W: 1448,
-      mp4H: 360,
-      webpW: 968,
-      webpH: 240,
-      badges: [
-        { x: 0, text: 'Original (1x)' },
-        { x: 324, text: 'Standard Slow-Mo (0.15x)' },
-        { x: 648, text: 'Optical Flow (0.15x)', accent: true },
-      ],
-      tmpDir,
-    })
+    if (doSlowmo) {
+      // 1. Slow-Mo comparison: 240 frames (4.0 s @ source fps) over a crisp high-motion slice
+      const slowSliceFrames = 36
+      const slowTotalFrames = 240
+
+      const loopClips = []
+      for (let from = 0; from < slowTotalFrames; from += slowSliceFrames) {
+        const dur = Math.min(slowSliceFrames, slowTotalFrames - from)
+        loopClips.push(
+          makeVideoClip(meta, { id: `orig-${from}`, from, durationInFrames: dur, sourceStart: startFrame, speed: 1 }),
+        )
+      }
+      const slowOrigMov = path.join(tmpDir, 'slow-orig.mov')
+      const slowStdMov = path.join(tmpDir, 'slow-std.mov')
+      const slowFlowMov = path.join(tmpDir, 'slow-flow.mov')
+
+      console.log('Rendering Slow-Mo 1/3: Original (1x)...')
+      await exportNativeProject(
+        addon,
+        makeBaseProject('slow-orig', sourcePath, meta, meta.fps, slowTotalFrames, loopClips, applyGrade),
+        slowOrigMov,
+        slowTotalFrames,
+      )
+
+      console.log('Rendering Slow-Mo 2/3: Standard Slow-Mo (0.15x)...')
+      await exportNativeProject(
+        addon,
+        makeBaseProject(
+          'slow-std',
+          sourcePath,
+          meta,
+          meta.fps,
+          slowTotalFrames,
+          [makeVideoClip(meta, { id: 'clip-std', from: 0, durationInFrames: slowTotalFrames, sourceStart: startFrame, speed: 0.15 })],
+          applyGrade,
+        ),
+        slowStdMov,
+        slowTotalFrames,
+      )
+
+      console.log('Rendering Slow-Mo 3/3: GPU Optical Flow (0.15x)...')
+      await exportNativeProject(
+        addon,
+        makeBaseProject(
+          'slow-flow',
+          sourcePath,
+          meta,
+          meta.fps,
+          slowTotalFrames,
+          [
+            makeVideoClip(meta, {
+              id: 'clip-flow',
+              from: 0,
+              durationInFrames: slowTotalFrames,
+              sourceStart: startFrame,
+              speed: 0.15,
+              motionBlur: { shutterDegrees: 0, smoothSlowMotion: 'optical-flow', flowDetail: 'high', flowEdges: 'nearest' },
+            }),
+          ],
+          applyGrade,
+        ),
+        slowFlowMov,
+        slowTotalFrames,
+      )
+
+      console.log('Stitching Slow-Mo MP4 & WebP...')
+      stitchSideBySide({
+        inputs: [slowOrigMov, slowStdMov, slowFlowMov],
+        outMp4: slowMp4,
+        outPoster: slowPoster,
+        outWebp: slowWebp,
+        panelW: 480,
+        panelH: 360,
+        mp4W: 1448,
+        mp4H: 360,
+        webpW: 968,
+        webpH: 240,
+        badges: [
+          { x: 0, text: 'Original (1x)' },
+          { x: 324, text: 'Standard Slow-Mo (0.15x)' },
+          { x: 648, text: 'Optical Flow (0.15x)', accent: true },
+        ],
+        posterSec: 0.5,
+        tmpDir,
+      })
+      outputs.push(slowWebp, ...(webMediaDir ? [slowMp4, slowPoster] : []))
+    }
 
     const rsmbOutDir = webMediaDir || tmpDir
     const rsmbMp4 = path.join(rsmbOutDir, 'compare-rsmb.mp4')
     const rsmbPoster = path.join(rsmbOutDir, 'compare-rsmb-poster.jpg')
     const rsmbWebp = path.join(DOCS_MEDIA_DIR, 'compare-rsmb.webp')
 
-    console.log('Stitching Motion Blur MP4 & WebP...')
-    stitchSideBySide({
-      inputs: [rsmbOffMov, rsmbOnMov],
-      outMp4: rsmbMp4,
-      outPoster: rsmbPoster,
-      outWebp: rsmbWebp,
-      panelW: 720,
-      panelH: 450,
-      mp4W: 1444,
-      mp4H: 450,
-      webpW: 964,
-      webpH: 300,
-      badges: [
-        { x: 0, text: 'Original (No Blur)' },
-        { x: 484, text: '180° Vector Motion Blur', accent: true },
-      ],
-      tmpDir,
-    })
+    if (doRsmb) {
+      // 2. Motion Blur / RSMB comparison (24 fps cinema export + optional 1x -> 2.6x -> 1x speed ramp)
+      const rateRatio = meta.fps / rsmbFps
+      const availSource = Math.max(30, meta.nbFrames - startFrame - 2)
+      let rsmbTotalFrames
+      let speedCurve = null
+      if (rsmbRamp) {
+        rsmbTotalFrames = Math.min(40, Math.max(24, Math.floor(availSource / (2.15 * rateRatio))))
+        const rampIn = Math.round(rsmbTotalFrames * 0.25)
+        const rampOut = Math.round(rsmbTotalFrames * 0.7)
+        speedCurve = {
+          keys: [
+            { frame: 0, speed: 1.0, ease: 'smooth' },
+            { frame: rampIn, speed: 2.6 },
+            { frame: rampOut, speed: 2.6, ease: 'smooth' },
+            { frame: rsmbTotalFrames, speed: 1.0 },
+          ],
+        }
+      } else {
+        rsmbTotalFrames = Math.min(96, Math.max(24, Math.floor(availSource / (rsmbSpeed * rateRatio))))
+      }
 
-    const outputs = [slowWebp, rsmbWebp, ...(webMediaDir ? [slowMp4, slowPoster, rsmbMp4, rsmbPoster] : [])]
+      const rsmbOffMov = path.join(tmpDir, 'rsmb-off.mov')
+      const rsmbOnMov = path.join(tmpDir, 'rsmb-on.mov')
+
+      console.log(
+        `Rendering Motion Blur 1/2: Original (No Blur, ${rsmbTotalFrames} frames @ ${rsmbFps} fps${rsmbRamp ? ', 1x->2.6x ramp' : ''})...`,
+      )
+      await exportNativeProject(
+        addon,
+        makeBaseProject(
+          'rsmb-off',
+          sourcePath,
+          meta,
+          rsmbFps,
+          rsmbTotalFrames,
+          [
+            makeVideoClip(meta, {
+              id: 'clip-off',
+              from: 0,
+              durationInFrames: rsmbTotalFrames,
+              sourceStart: startFrame,
+              speed: rsmbSpeed,
+              speedCurve,
+            }),
+          ],
+          applyGrade,
+        ),
+        rsmbOffMov,
+        rsmbTotalFrames,
+      )
+
+      console.log('Rendering Motion Blur 2/2: 180-deg GPU Vector Motion Blur...')
+      await exportNativeProject(
+        addon,
+        makeBaseProject(
+          'rsmb-on',
+          sourcePath,
+          meta,
+          rsmbFps,
+          rsmbTotalFrames,
+          [
+            makeVideoClip(meta, {
+              id: 'clip-on',
+              from: 0,
+              durationInFrames: rsmbTotalFrames,
+              sourceStart: startFrame,
+              speed: rsmbSpeed,
+              speedCurve,
+              motionBlur: { shutterDegrees: 180, flowDetail: 'high', flowEdges: 'nearest' },
+            }),
+          ],
+          applyGrade,
+        ),
+        rsmbOnMov,
+        rsmbTotalFrames,
+      )
+
+      console.log('Stitching Motion Blur MP4 & WebP...')
+      stitchSideBySide({
+        inputs: [rsmbOffMov, rsmbOnMov],
+        outMp4: rsmbMp4,
+        outPoster: rsmbPoster,
+        outWebp: rsmbWebp,
+        panelW: 720,
+        panelH: 450,
+        mp4W: 1444,
+        mp4H: 450,
+        webpW: 964,
+        webpH: 300,
+        badges: [
+          { x: 0, text: 'Original (No Blur)' },
+          { x: 484, text: '180° Vector Motion Blur', accent: true },
+        ],
+        posterSec: rsmbRamp ? 0.85 : 0.5,
+        tmpDir,
+      })
+      outputs.push(rsmbWebp, ...(webMediaDir ? [rsmbMp4, rsmbPoster] : []))
+    }
+
     for (const file of outputs) {
       const kb = (fs.statSync(file).size / 1024).toFixed(0)
       console.log(`Wrote ${file} (${kb} KB)`)
@@ -604,36 +658,41 @@ async function main() {
       fs.mkdirSync(inspectDir, { recursive: true })
       const ffmpeg = resolveFfmpegBin()
       const env = cleanToolEnv()
-      execFileSync(
-        ffmpeg,
-        ['-y', '-v', 'error', '-ss', '1.8', '-i', slowMp4, '-frames:v', '1', path.join(inspectDir, 'slowmo-mp4.png')],
-        { stdio: 'pipe', env },
-      )
-      execFileSync(
-        ffmpeg,
-        ['-y', '-v', 'error', '-ss', '1.0', '-i', rsmbMp4, '-frames:v', '1', path.join(inspectDir, 'rsmb-mp4.png')],
-        { stdio: 'pipe', env },
-      )
-      execFileSync(
-        'python3',
-        [
-          '-c',
-          'import sys; from PIL import Image; im=Image.open(sys.argv[1]); im.seek(min(40, getattr(im,"n_frames",1)-1)); im.save(sys.argv[2])',
-          slowWebp,
-          path.join(inspectDir, 'slowmo-webp.png'),
-        ],
-        { stdio: 'pipe' },
-      )
-      execFileSync(
-        'python3',
-        [
-          '-c',
-          'import sys; from PIL import Image; im=Image.open(sys.argv[1]); im.seek(min(28, getattr(im,"n_frames",1)-1)); im.save(sys.argv[2])',
-          rsmbWebp,
-          path.join(inspectDir, 'rsmb-webp.png'),
-        ],
-        { stdio: 'pipe' },
-      )
+      if (doSlowmo && fs.existsSync(slowMp4)) {
+        execFileSync(
+          ffmpeg,
+          ['-y', '-v', 'error', '-ss', '1.8', '-i', slowMp4, '-frames:v', '1', path.join(inspectDir, 'slowmo-mp4.png')],
+          { stdio: 'pipe', env },
+        )
+        execFileSync(
+          'python3',
+          [
+            '-c',
+            'import sys; from PIL import Image; im=Image.open(sys.argv[1]); im.seek(min(40, getattr(im,"n_frames",1)-1)); im.save(sys.argv[2])',
+            slowWebp,
+            path.join(inspectDir, 'slowmo-webp.png'),
+          ],
+          { stdio: 'pipe' },
+        )
+      }
+      if (doRsmb && fs.existsSync(rsmbMp4)) {
+        const inspectSec = rsmbRamp ? '0.85' : '0.8'
+        execFileSync(
+          ffmpeg,
+          ['-y', '-v', 'error', '-ss', inspectSec, '-i', rsmbMp4, '-frames:v', '1', path.join(inspectDir, 'rsmb-mp4.png')],
+          { stdio: 'pipe', env },
+        )
+        execFileSync(
+          'python3',
+          [
+            '-c',
+            'import sys; from PIL import Image; im=Image.open(sys.argv[1]); im.seek(min(20, getattr(im,"n_frames",1)-1)); im.save(sys.argv[2])',
+            rsmbWebp,
+            path.join(inspectDir, 'rsmb-webp.png'),
+          ],
+          { stdio: 'pipe' },
+        )
+      }
     }
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true })
