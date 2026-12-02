@@ -1,15 +1,51 @@
 # video-editor
 
-A fast, local-first native video editor built with Rust, `wgpu` (Metal and DirectX 12), dynamically linked FFmpeg 9.0.2 (`LGPL-2.1`), Electron, and a headless Model Context Protocol (MCP) server.
+**A free, native desktop video editor built in Rust. Export 4K 10-bit video at full chip speed, with smooth slow motion, motion blur, and AI editing included.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![FFmpeg: LGPL-2.1](https://img.shields.io/badge/FFmpeg-LGPL--2.1-green.svg)](scripts/build-ffmpeg-shared.sh)
 [![Platform: macOS & Windows](https://img.shields.io/badge/Platform-macOS%20Apple%20Silicon%20%7C%20Windows%2011-lightgrey.svg)](#quick-start)
 
-No accounts, no cloud uploads, and no 10-bit or optical-flow paywalls. Media stays on disk while hardware decoding, 16-bit half-float GPU compositing, optical-flow speed ramps, vector motion blur, `cpal` audio mixing, and 10-bit hardware export run locally.
+Most free video editors force a tradeoff. Browser editors struggle with large 4K 10-bit files, and commercial free tiers lock smooth slow motion, motion blur, or 10-bit exports behind paid upgrades. `video-editor` keeps everything local on your GPU with zero accounts, zero watermarks, and zero paywalls.
 
-> **Looking for ready-to-use Mac and Windows installers?**
-> [DroneClean Studio](https://droneclean.app/#get-studio) is a free desktop app built on top of this MIT core. It adds built-in Gyroflow stabilization (`GPL-3.0-or-later`), DJI D-Log / D-Log M transforms, and an optional paid cloud shadow-removal effect (see [Open core vs DroneClean Studio](#open-core-vs-droneclean-studio) below).
+### Three reasons people use it
+
+1. **Paid effects included free.** GPU optical-flow slow motion (Twixtor-style), directional vector motion blur (RSMB-style), and 10-bit HEVC or ProRes hardware export work out of the box.
+2. **Hardware speed, zero bloat.** Exports 10 seconds of graded 4K 10-bit 60 fps video in **10.8 seconds** on Apple M4 (**9.4x faster** than CPU 10-bit, within 1% of the chip's raw limit).
+3. **Built for AI agents and clean extensions.** Any MCP client (like Claude Code) can cut, grade, inspect frames, and export with full undo. Typed extension hooks let apps like [DroneClean Studio](https://droneclean.app/#get-studio) add Gyroflow stabilization and DJI D-Log M without touching the MIT core.
+
+> **Want ready-to-use Mac and Windows installers?**
+> Download [DroneClean Studio](https://droneclean.app/#get-studio), a free desktop app built on this MIT core with native Gyroflow stabilization, DJI D-Log M presets, and optional cloud shadow removal.
+
+---
+
+## Faster exports, fewer apps
+
+Measured on an **Apple M4 (16 GB)** over 5 runs (`3` for CPU `libx265`) using real 4K 10-bit 59.94 fps DJI Avata 2 footage. Every file passed `ffprobe` validation with `0` errors.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/media/chart-export-speed-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/media/chart-export-speed-light.svg">
+    <img alt="Bar chart showing video-editor exporting 10 seconds of 4K 10-bit 60 fps graded video in 10.8 seconds (55.4 fps), compared to 10.7 seconds raw Apple M4 limit and 101.3 seconds CPU libx265." src="docs/media/chart-export-speed-dark.svg" width="100%">
+  </picture>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/media/chart-workflow-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/media/chart-workflow-light.svg">
+    <img alt="Workflow comparison showing 3 separate apps with multi-GB temporary files versus 1 native GPU pass finishing a 5-second 60 fps stabilized vertical video in 6.96 seconds with 0 GB extra files." src="docs/media/chart-workflow-dark.svg" width="100%">
+  </picture>
+</p>
+
+Verify on your own computer in one command (generates temporary test media automatically if no clip is passed):
+
+```sh
+node scripts/bench-showcase.mjs --runs=5 --ffmpeg-baseline
+```
+
+Full numbers, ranges, and hardware limiters live in [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md).
 
 ---
 
@@ -25,102 +61,71 @@ Rendered end-to-end by this native Rust + `wgpu` engine from 4K 10-bit (`yuv420p
 
 ---
 
-## Measured performance
+## How it compares
 
-Measured on **Apple M4 (10 cores, 16 GB unified memory)** over 5 runs per workload after 1 discarded warmup (`3` runs for CPU `libx265`), on a real `3840x2880` 10-bit HEVC 59.94 fps DJI Avata 2 source with 48 kHz AAC audio. Every output passed `ffprobe` validation (`hevc`, `yuv420p10le`, exact frame count, `0` errors). Full methodology and hardware limiters live in [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md).
-
-| Workload | Output | Median speed | Range | Wall time | Notes |
+| What you need | `video-editor` / DroneClean Studio | DaVinci Resolve Free | CapCut Free | Browser OSS (`FreeCut`, `OpenCut`, `OpenReel`) | Rust OSS (`FilmCraft`, `EffectCraft`) |
 |---|---|---|---|---|---|
-| `core-4k10` (GPU color wheels + vignette + AAC) | `3840x2160` 10-bit @ `59.94 fps` (`600` frames) | **55.44 fps** | 53.90 to 55.54 fps (`n=5`) | 10.82 s (`0.92x` real-time) | Within 1% of raw `hevc_videotoolbox` hardware ceiling (`55.97 fps`) |
-| `flow-rsmb-1080p` (optical-flow speed ramp + 180 deg vector motion blur + grade) | `1080x1920` 10-bit @ `59.94 fps` (`300` frames) | **24.91 fps** | 24.72 to 24.94 fps (`n=5`) | 12.04 s (`0.42x` real-time) | Full `3840x2880` flow pass before downscale |
-| `stabilized-flow-1080p` (DroneClean Studio: Gyroflow `ClipStageProvider` + D-Log M + flow ramp + vector blur, 1 pass) | `1080x1920` 10-bit @ `59.94 fps` (`300` frames) | **43.08 fps** | 42.91 to 43.17 fps (`n=5`) | 6.96 s (`0.72x` real-time) | **0 GB** intermediate files; Gyroflow reframes to `1080x1920` before optical flow |
-| `ffmpeg` CPU `libx265 -preset medium` (reference baseline, scale only) | `3840x2160` 10-bit (`600` frames) | **5.92 fps** | 5.90 to 5.97 fps (`n=3`) | 101.29 s | `core-4k10` is **9.36x faster** |
+| **4K 10-bit export** | ✅ Free (`P010` HEVC, ProRes) | ⚠️ Limited on Win/Linux Free | ❌ 1080p free; 4K is Pro | ⚠️ Browser-bound | ⚠️ 8-bit H.265 / ProRes |
+| **Smooth slow motion (Twixtor-style)** | ✅ Free (GPU optical flow) | 💰 Studio only ($295) | 💰 Pro paywall | ❌ No | ⚠️ Time effects only |
+| **Motion blur (RSMB-style)** | ✅ Free (GPU motion vectors) | 💰 Studio only ($295) | 💰 Pro paywall | ❌ No | ⚠️ EffectCraft VFX only |
+| **Built-in Gyroflow (0 extra files)** | ✅ Free in DroneClean Studio | ❌ Separate app + temp file | ❌ No | ❌ No | ❌ No |
+| **No watermark, 100% local** | ✅ Yes | ✅ Yes | ⚠️ Pro items watermark | ✅ Yes | ✅ Yes |
+| **AI agent editing (MCP)** | ✅ Free (4 tools) | 💰 Scripting Studio-only | ❌ No | ❌ No | ✅ Yes |
+| **Open-source code** | ✅ MIT core (`GPLv3` Studio) | ❌ Closed source | ❌ Closed source | ✅ MIT | ✅ MIT / Apache-2.0 |
 
-Reproduce on your own machine with synthetic 4K 10-bit media (no external clips required):
+### When another editor fits better
 
-```sh
-node scripts/bench-showcase.mjs --runs=5 --ffmpeg-baseline
-```
-
----
-
-## Honest comparison
-
-### Compared to commercial free tiers and plugins
-
-| Capability | `video-editor` (and downstream builds) | DaVinci Resolve Free | CapCut Free | Premiere / AE + Twixtor + RSMB |
-|---|---|---|---|---|
-| **10-bit HEVC & ProRes HW export** | Free (`P010` HEVC, ProRes 422/HQ on macOS) | Limited on Windows/Linux Free (Studio USD 295 unlocks full 10-bit H.264/H.265) | Capped at 1080p free; 4K requires Pro | Paid subscription |
-| **GPU Optical Flow speed ramps (Twixtor-style)** | Free, native WGSL Lucas-Kanade flow | Speed Warp locked to Studio (USD 295) | Optical flow / smooth slow-mo locked to Pro | Paid third-party plugin (Twixtor) |
-| **GPU Vector Motion Blur (RSMB-style)** | Free, multi-sample tile-max WGSL blur | Resolve FX Motion Blur locked to Studio | Pro effects trigger watermarks or upgrade prompts | Paid third-party plugin (RSMB) |
-| **Pre-composite GPU stage hook** | Typed `ClipStageProvider` (powers native Gyroflow in DroneClean Studio) | No (requires external Gyroflow export) | No | Requires external Gyroflow or plugin |
-| **AI Agent / CLI automation** | Free headless 4-tool MCP + CLI | External Python/Lua scripting restricted to Studio | No | ExtendScript / UXP (no built-in MCP) |
-| **Local-first privacy** | 100% local (core has zero network calls) | Local | Account / cloud prompts for Pro features | Cloud subscription |
-
-DaVinci Resolve remains the industry benchmark for node-based color grading and Fusion compositing. `video-editor` targets a different need: zero-paywall 10-bit hardware speed, native retiming and vector motion blur, and scriptable local automation.
-
-### Compared to open-source video editors
-
-| Project | Stars (Dec 2026) | Runtime & GPU | 10-bit HEVC / ProRes HW Export | GPU Optical Flow + Vector Blur | Extensible `ClipStageProvider` | Headless MCP | License |
-|---|---|---|---|---|---|---|---|
-| **`video-editor`** | — | **Rust + `wgpu` (Metal/DX12) + Electron** | **Yes** (`P010` HEVC, ProRes 422/HQ) | **Yes** (built-in WGSL) | **Yes** (compile-time MIT seam) | **Yes** (4 tools) | **MIT** |
-| **FreeCut** (`walterlow/freecut`) | ~2.4k | Browser (WebGPU + WebCodecs) | Browser-bound | No | No | No | MIT |
-| **OpenCut** (`OpenCut-app/OpenCut`) | ~100k | Browser (WebCodecs / Canvas) | Browser-bound | No | No | No | MIT |
-| **OpenReel** (`Augani/openreel-video`) | ~6.7k | Browser (WebGPU + WebCodecs) | Browser-bound | No | No | No | MIT |
-| **FilmCraft** (`storytold/filmcraft`) | ~19.4k | Pure Rust (`wgpu` + `egui`, macOS/Win/Linux/Wasm) | H.265 8-bit Main + ProRes 422 HQ | No | No | Yes | MIT OR Apache-2.0 |
-| **EffectCraft** (`storytold/effectcraft`) | ~9.5k | Pure Rust compositor (`wgpu`, macOS/Win/Linux/Wasm) | Pure-Rust VP9/AV1/HEVC/Opus | Time effects; no RSMB/flow stage | No | Yes | MIT OR Apache-2.0 |
-
-`video-editor` forked its original React timeline UI from [FreeCut](https://github.com/walterlow/freecut) (MIT) and replaced the browser WebCodecs/Canvas runtime with a native Rust, `wgpu`, and dynamically linked LGPL FFmpeg engine. FilmCraft excels at cross-platform Linux support and NLE interchange (FCPXML, OTIO, AAF), while EffectCraft excels at After Effects-style 3D compositing and 308 VFX shaders. `video-editor` focuses on native hardware 10-bit video, zero-copy `IOSurface`/DX12 frame presentation, GPU optical-flow retiming and vector motion blur, and clean MIT/copyleft composition boundaries.
-
----
-
-## Key capabilities
-
-- **Zero-copy hardware decode and export**: `VideoToolbox` (macOS) and `D3D11VA` / `NVDEC` (Windows) decode directly into `IOSurface` (Metal) and shared `ID3D11Texture2D` NT handles (DirectX 12) with no CPU frame readback. Exports HEVC Main 10 (`P010`), H.264 (`NV12`), and Apple ProRes 422 / 422 HQ with `O(log N)` VFR seek indexing.
-- **16-bit half-float GPU pipeline**: `Rgba16Float` compositor with 28 GPU effects, `.cube` 1D/3D LUTs, color wheels, curves, blend modes, WGSL transitions, corner-pin homography, and live GPU waveform, RGB parade, and vectorscope scopes.
-- **Optical-flow retiming and vector motion blur**: Coarse-to-fine bidirectional Lucas-Kanade optical flow (`editor-gpu/src/effects/flow.rs`) drives smooth speed-curve slow motion (`SmoothSlowMotion`) and multi-sample tile-max vector motion blur (`editor-gpu/src/effects/blur.rs`).
-- **Real-time `cpal` audio engine**: 48 kHz audio master clock backed by lock-free SPSC ring buffers (`ringbuf`), clip fades, parametric biquad EQ, WSOLA time-stretching, pitch shifting, and ducking envelopes.
-- **Typography and Lottie**: `harfrust` text shaping + `skrifa` glyph outlines over 20 bundled `@fontsource` Latin families and background-scanned OS system fonts, alongside `dotlottie-rs` (ThorVG) animations.
-
----
-
-## Headless MCP for AI agents
-
-`@editor/mcp-server` exposes four deterministic stdio JSON-RPC tools (`search`, `run`, `frame`, `export`) over the same TypeScript timeline commands, undo stack, and native Rust renderer used by the desktop UI:
-
-- **`search`**: Queries the SDK reference and editing/export guides.
-- **`run`**: Executes `(project, studio) => ...` mutations atomically (`tmp` -> `fsync` -> `rename`) with rotating backups.
-- **`frame`**: Renders any integer frame through the native GPU engine and returns an inline PNG for visual inspection.
-- **`export`**: Runs native hardware export (`hevc_main10`, `h264`, `prores_422`, `prores_422_hq`) with AAC/PCM audio muxing.
-
-```sh
-# Launch the headless MCP server against a project file
-EDITOR_PROJECT=docs/examples/sample-project.json node desktop/packages/mcp-server/src/index.mjs
-```
-
----
-
-## Typed extension architecture
-
-Instead of an unstable runtime plugin ABI, `video-editor` provides **compile-time typed extension points** that keep the core MIT-clean while letting downstream applications inject copyleft or proprietary stages at the composition root. [DroneClean Studio](https://droneclean.app) uses these exact hooks to plug in Gyroflow stabilization (`GPL-3.0-or-later`), DJI D-Log / D-Log M transforms, and optional cloud shadow removal without modifying core shaders:
-
-- **Input color transforms (`InputColorSpace`)**: Register custom WGSL camera log/HDR transforms plus CPU `f64` references into `ColorSpaceRegistry` via `editor_bridge::register_color_space` (`crates/editor-gpu/src/input_color.rs`).
-- **Pre-composite GPU video stages (`ClipStageProvider`)**: Intercept decoded `Rgba16Float` textures on the shared `wgpu::Device` in both preview and export via `editor_bridge::register_clip_stage_provider` (`crates/editor-engine/src/scene.rs`).
-- **Desktop UI & SDK slots (`EditorExtensions`)**: Inject custom branding, preview overlays, inspector sections, media lifecycle hooks, color profile options, and SDK namespaces via `desktop/packages/host-bridge/src/extensions.ts`.
-
-See [`docs/EXTENDING.md`](docs/EXTENDING.md) for complete Rust and TypeScript code examples.
+- **Pick DaVinci Resolve Free** if you want node-based Hollywood color grading or Fusion compositing and do not need 10-bit hardware H.265, Speed Warp, or external scripting.
+- **Pick FilmCraft or EffectCraft** if you need Linux desktop builds, FCPXML/OTIO/AAF timeline interchange, or After Effects-style 3D VFX layers.
+- **Pick FreeCut, OpenCut, or OpenReel** if you want zero installation inside a browser tab (`video-editor` forked its React UI from MIT-licensed [FreeCut](https://github.com/walterlow/freecut)).
+- **Pick `video-editor` or DroneClean Studio** if you edit 4K 10-bit or drone footage locally and want chip-speed exports, free Twixtor/RSMB-style GPU effects, native Gyroflow, and AI agent control.
 
 ---
 
 ## Open core vs DroneClean Studio
 
-This repository follows an open-core split so the generic video engine stays **100% MIT** while copyleft stabilization and paid cloud GPU inference live cleanly outside it:
-
-| Layer | Where | License & Privacy | What it includes |
+| Layer | Where | License & Privacy | What you get |
 |---|---|---|---|
-| **MIT core (`video-editor`)** | This public repo (`matteodante/video-editor`) | **MIT**, 100% local, zero network calls or accounts | Rust + `wgpu` 16f compositor, zero-copy HW decode/export (`P010` HEVC, H.264, ProRes), optical-flow speed ramps, vector motion blur, 28 GPU effects, `cpal` audio, React UI, CLI, 4-tool MCP server, and typed extension seams. |
-| **Desktop drone layer (DroneClean Studio)** | Private downstream app ([`droneclean.app`](https://droneclean.app/#get-studio)) | **GPL-3.0-or-later** desktop build (required by `gyroflow-core`) | Composes this MIT core via `ClipStageProvider`, `InputColorSpace`, and `EditorExtensions` to embed native Rust Gyroflow stabilization, DJI D-Log / D-Log M color presets, and packaged `.dmg` / `.exe` installers. Free to use locally with no watermarks or paywalls. |
-| **Cloud shadow removal (optional)** | DroneClean cloud GPU service | Private service, pay-per-second in credits (600 free credits on sign-up) | Only when a pilot clicks a drone's shadow and presses Clean: the trimmed clip piece is uploaded, tracked, inpainted on cloud GPUs, and dropped back onto the local timeline. Everything else in Studio runs locally on your machine. |
+| **MIT core (`video-editor`)** | This repo (`matteodante/video-editor`) | **MIT**, 100% local, zero network calls | Rust + `wgpu` 16f compositor, zero-copy HW decode/export (`P010` HEVC, H.264, ProRes), optical-flow slow motion, vector motion blur, 28 GPU effects, `cpal` audio, React UI, CLI, 4-tool MCP server, and typed extension seams. |
+| **DroneClean Studio** | Downstream desktop app ([`droneclean.app`](https://droneclean.app/#get-studio)) | **GPL-3.0-or-later** desktop build (required by `gyroflow-core`) | Embeds this MIT core unmodified via its extension hooks to add native Gyroflow stabilization, DJI D-Log / D-Log M color presets, and `.dmg` / `.exe` installers. Free to use locally with no watermarks. |
+| **Cloud shadow removal (optional)** | DroneClean cloud GPU service | Private service, pay-per-second credits (600 free on sign-up) | Used only if you mark a drone shadow and click Clean: the trimmed clip segment is cleaned on cloud GPUs and placed back on your timeline. Everything else stays local and free. |
+
+---
+
+## Key capabilities
+
+- **Zero-copy 4K 10-bit pipeline**: Decodes via `VideoToolbox` (macOS) and `D3D11VA` / `NVDEC` (Windows) directly into `IOSurface` / DirectX 12 GPU memory without CPU frame copies. Exports HEVC Main 10 (`P010`), H.264 (`NV12`), and Apple ProRes 422 / 422 HQ.
+- **16-bit half-float color & effects**: `Rgba16Float` compositor with 28 GPU effects, `.cube` 1D/3D LUTs, color wheels, curves, blend modes, WGSL transitions, corner-pin homography, and live waveform, RGB parade, and vectorscope scopes.
+- **Optical-flow retiming & vector motion blur**: Bidirectional Lucas-Kanade optical flow (`editor-gpu/src/effects/flow.rs`) powers smooth speed curves (`SmoothSlowMotion`) and multi-sample vector motion blur (`editor-gpu/src/effects/blur.rs`).
+- **Real-time `cpal` audio engine**: 48 kHz audio master clock with lock-free ring buffers, clip fades, parametric EQ, WSOLA time-stretching, pitch shifting, and ducking.
+- **Typography & Lottie**: `harfrust` + `skrifa` font shaping over 20 bundled `@fontsource` families and OS fonts, plus `dotlottie-rs` (ThorVG) animations.
+
+---
+
+## AI agents via MCP
+
+`@editor/mcp-server` gives any MCP client four tools (`search`, `run`, `frame`, `export`) backed by the same undo stack and native GPU renderer you use in the UI:
+
+- **`search`**: Look up timeline commands, effects, and export presets.
+- **`run`**: Apply atomic timeline edits with automatic rotating backups.
+- **`frame`**: Render any timeline frame as PNG so the agent sees what it cut.
+- **`export`**: Run a native 10-bit hardware export with audio muxing.
+
+```sh
+EDITOR_PROJECT=docs/examples/sample-project.json node desktop/packages/mcp-server/src/index.mjs
+```
+
+---
+
+## Compile-time extensions
+
+Instead of an unstable runtime plugin ABI, `video-editor` exposes typed compile-time extension seams that keep the core MIT-clean while letting downstream apps plug in copyleft or custom features:
+
+- **`InputColorSpace`** (`crates/editor-gpu/src/input_color.rs`): Add custom WGSL camera log/HDR transforms plus CPU `f64` reference tests.
+- **`ClipStageProvider`** (`crates/editor-engine/src/scene.rs`): Run custom pre-composite `wgpu` passes in preview and export (powers Gyroflow in DroneClean Studio).
+- **`EditorExtensions`** (`desktop/packages/host-bridge/src/extensions.ts`): Inject custom branding, preview overlays, inspector panels, color profiles, and SDK namespaces.
+
+Full Rust and TypeScript examples live in [`docs/EXTENDING.md`](docs/EXTENDING.md).
 
 ---
 
@@ -143,15 +148,15 @@ flowchart LR
   Engine --> Lottie["editor-lottie (dotlottie + ThorVG)"]
 ```
 
-Static boundary invariants (`cargo xtask check-boundaries` and `desktop/scripts/check-boundaries.mjs`) enforce platform isolation, scoped `unsafe`, `<VideoViewport/>` frame ownership, `HostBridge` separation, and MIT file provenance ([`ORIGINS.md`](ORIGINS.md)). See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the crate map.
+Automated checks (`cargo xtask check-boundaries` and `desktop/scripts/check-boundaries.mjs`) enforce platform isolation, scoped `unsafe`, `<VideoViewport/>` frame ownership, and MIT file provenance ([`ORIGINS.md`](ORIGINS.md)). See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the crate list.
 
 ---
 
 ## Quick start
 
-### 1. Build vendored LGPL FFmpeg (required once)
+### 1. Build vendored LGPL FFmpeg (once)
 
-This repository refuses system or Homebrew FFmpeg installations so header bindings, hardware paths, and LGPL compliance stay reproducible.
+This repository refuses system or Homebrew FFmpeg installs so hardware paths and LGPL compliance stay reproducible.
 
 **macOS (Apple Silicon):**
 
@@ -159,42 +164,35 @@ This repository refuses system or Homebrew FFmpeg installations so header bindin
 sh scripts/build-ffmpeg-shared.sh
 ```
 
-**Windows 11 (x64, inside WSL + Visual Studio 2022 Build Tools):**
+**Windows 11 (x64, WSL + Visual Studio 2022 Build Tools):**
 
 ```sh
 sh scripts/build-ffmpeg-shared-win.sh
 sh scripts/fetch-dxc.sh
 ```
 
-### 2. Verify workspace and tests
+### 2. Verify and run
 
 ```sh
 npm --prefix desktop ci
 cargo xtask verify
-```
 
-### 3. Run the CLI, standalone app, or benchmark
-
-```sh
-# Build the standalone Electron app (`desktop/apps/standalone/dist/`)
+# Build the standalone Electron app
 npm --prefix desktop/apps/standalone run build
 
-# Render a frame with the native CLI
+# Or render a frame from the CLI
 cargo build --release -p editor-cli
 ./target/release/editor render docs/examples/sample-project.json \
   --frame 30 \
   --media clip-1=docs/media/demo-highlight.mp4 \
   --out /tmp/frame30.png
-
-# Run the reproducible 4K 10-bit & optical-flow benchmark suite
-node scripts/bench-showcase.mjs --runs=5 --ffmpeg-baseline
 ```
 
 ---
 
 ## License and credits
 
-- **License**: This repository is released under the [**MIT License**](LICENSE).
-- **FFmpeg**: Dynamically links shared **LGPL-2.1-or-later** FFmpeg 9.0.2 libraries built from official source by [`scripts/build-ffmpeg-shared.sh`](scripts/build-ffmpeg-shared.sh) and [`scripts/build-ffmpeg-shared-win.sh`](scripts/build-ffmpeg-shared-win.sh) (`--disable-gpl`, zero non-free codecs).
-- **Attributions**: Timeline UI foundations forked from [FreeCut](https://github.com/walterlow/freecut) (MIT). Full per-file provenance and third-party dependency notices live in [`ORIGINS.md`](ORIGINS.md) and [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+- **License**: [MIT License](LICENSE).
+- **FFmpeg**: Dynamically links shared **LGPL-2.1-or-later** FFmpeg 9.0.2 built from source (`--disable-gpl`, zero non-free codecs).
+- **Attributions**: Timeline UI foundations forked from [FreeCut](https://github.com/walterlow/freecut) (MIT). Full file provenance and third-party notices live in [`ORIGINS.md`](ORIGINS.md) and [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 - **Contributing & Security**: See [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`SECURITY.md`](SECURITY.md).

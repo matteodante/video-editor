@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="316" viewBox="0 0 800 316" role="img" aria-labelledby="title-light desc-light">
+  <title id="title-light">Exporting 10 seconds of 4K 10-bit 60 fps video on Apple M4</title>
+  <desc id="desc-light">video-editor finishes in 10.8 seconds (55.4 fps), within 1 percent of raw VideoToolbox (10.7 seconds) and 9.4 times faster than CPU libx265 (101.3 seconds).</desc>
+  <rect width="800" height="316" rx="12" fill="#ffffff" stroke="#d0d7de" stroke-width="1"/>
+  <text x="40" y="42" fill="#1f2328" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="18" font-weight="700">Exporting 10 seconds of 4K 10-bit 60 fps video (Apple M4)</text>
+  <text x="40" y="64" fill="#59636e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">Shorter bar means less waiting  ·  5-run median (3 runs CPU)  ·  All files verified with ffprobe</text>
+  
+  <text x="40" y="96" fill="#1f2328" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700">video-editor (full GPU color grade + AAC audio)</text>
+  <rect x="40" y="106" width="490" height="30" rx="6" fill="#eaeef2"/>
+  <rect x="40" y="106" width="50" height="30" rx="6" fill="#d97706"/>
+  <text x="104" y="126" fill="#1f2328" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700">10.8 s (55.4 fps)</text>
+  <rect x="546" y="107" width="214" height="28" rx="14" fill="#d97706"/>
+  <text x="653" y="125" text-anchor="middle" fill="#ffffff" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="700">9.4x faster  ·  99% of chip speed</text>
+
+  <text x="40" y="160" fill="#59636e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="500">Raw Apple M4 hardware limit (ffmpeg scale, no grading)</text>
+  <rect x="40" y="170" width="490" height="30" rx="6" fill="#eaeef2"/>
+  <rect x="40" y="170" width="50" height="30" rx="6" fill="#0969da"/>
+  <text x="104" y="190" fill="#1f2328" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700">10.7 s (56.0 fps)</text>
+  
+
+  <text x="40" y="224" fill="#59636e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="500">Standard CPU 10-bit export (ffmpeg libx265 medium)</text>
+  <rect x="40" y="234" width="490" height="30" rx="6" fill="#eaeef2"/>
+  <rect x="40" y="234" width="473" height="30" rx="6" fill="#8c959f"/>
+  <text x="546" y="254" fill="#1f2328" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700">101.3 s (5.9 fps)</text>
+  
+  <line x1="40" y1="280" x2="760" y2="280" stroke="#d0d7de" stroke-width="1"/>
+  <text x="40" y="300" fill="#59636e" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5">Reproduce locally: node scripts/bench-showcase.mjs --runs=5 --ffmpeg-baseline</text>
+</svg>
