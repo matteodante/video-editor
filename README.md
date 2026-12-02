@@ -19,15 +19,28 @@ Most free video editors force a tradeoff. Browser editors struggle with large 4K
 
 ---
 
-## Faster exports, paid FX included
+## Benchmarks: real 4K 10-bit timeline & paid FX
 
-Measured on an **Apple M4 (16 GB)** over 5 runs (`3` for CPU `libx265`) using real 4K 10-bit 59.94 fps camera footage. Every file passed `ffprobe` validation with `0` errors.
+Measured on an **Apple M4 (16 GB)** over 5 interleaved runs (`1` warmup discarded) on the **exact same 9.0 s (`540`-frame, `3840x2160 @ 59.94 fps`) mixed-codec timeline**: 3 real camera clips (`HEVC Main 10` + `H.264` + `ProRes 422 HQ`), 2 cross-dissolves, a transparent PNG badge, text title, color grade + vignette, and 48 kHz multi-track audio. Every file passed `ffprobe` + 3-segment `signalstats` checks with `0` errors.
+
+- **True 10-bit delivery (`HEVC Main 10` vs `H.264 High 10`):** **3.2x faster** than FilmCraft (`11.6 s` vs `37.2 s`) and **>50x faster** than EffectCraft (`0.75 fps`). FilmCraft's hardware HEVC quietly drops 10-bit footage to 8-bit (`yuv420p`).
+- **True 10-bit master (`ProRes 422 HQ`):** **2.5x faster** than FilmCraft (`12.0 s` vs `30.3 s`) and **4.0x faster** than EffectCraft (`48.0 s`).
+- **Memory & CPU:** **0.78 GB RAM** (`5.2 s` CPU) vs **3.86–4.03 GB** for FilmCraft and **6.45–6.84 GB** for EffectCraft.
+- **Honest tradeoff:** On 8-bit H.264 delivery, FilmCraft is slightly faster (`10.1 s` vs `11.5 s`) at **4.8x higher RAM** (`3.80 GB` vs `0.80 GB`) and **4.0x higher CPU**. DaVinci Resolve Free (`21.2`) locks external scripting to the `$295` Studio tier, so its boundaries appear in the feature table below.
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/media/chart-export-speed-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="docs/media/chart-export-speed-light.svg">
-    <img alt="Bar chart showing video-editor exporting 10 seconds of 4K 10-bit 60 fps graded video in 10.8 seconds (55.4 fps), compared to 10.7 seconds raw Apple M4 limit and 101.3 seconds CPU libx265." src="docs/media/chart-export-speed-dark.svg" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/media/chart-competitors-speed-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/media/chart-competitors-speed-light.svg">
+    <img alt="Bar chart comparing export time on a 540-frame 4K 10-bit mixed-codec timeline on Apple M4: video-editor finishes true 10-bit HEVC in 11.6 s and ProRes 422 HQ in 12.0 s, compared to 30.3–37.2 s for FilmCraft v0.21 and 48.0 s to 0.75 fps for EffectCraft v0.26." src="docs/media/chart-competitors-speed-dark.svg" width="100%">
+  </picture>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/media/chart-competitors-ram-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/media/chart-competitors-ram-light.svg">
+    <img alt="Bar chart comparing peak RSS memory and CPU work on the same 4K mixed timeline: video-editor uses 0.78 GB RAM and 5.2 s CPU, compared to 4.03 GB RAM and 282 s CPU for FilmCraft v0.21 and 6.84 GB RAM and 382 s CPU for EffectCraft v0.26." src="docs/media/chart-competitors-ram-dark.svg" width="100%">
   </picture>
 </p>
 
@@ -39,13 +52,14 @@ Measured on an **Apple M4 (16 GB)** over 5 runs (`3` for CPU `libx265`) using re
   </picture>
 </p>
 
-Verify on your own computer in one command (generates temporary test media automatically if no clip is passed):
+Verify on your own computer in one command (generates temporary synthetic 4K clips automatically if no footage is passed):
 
 ```sh
+node scripts/bench-competitors.mjs --runs=5
 node scripts/bench-showcase.mjs --runs=5 --ffmpeg-baseline
 ```
 
-Full numbers, ranges, and hardware limiters live in [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md).
+Full tables, min-max ranges, CPU/RAM metrics, and hardware limiters live in [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md).
 
 ---
 
@@ -65,7 +79,7 @@ Rendered end-to-end by this native Rust + `wgpu` engine from 4K 10-bit (`yuv420p
 
 | What you need | `video-editor` | DaVinci Resolve Free | CapCut Free | Browser OSS (`FreeCut`, `OpenCut`, `OpenReel`) | Rust OSS (`FilmCraft`, `EffectCraft`) |
 |---|---|---|---|---|---|
-| **4K 10-bit hardware export** | ✅ Free (`P010` HEVC, ProRes) | ⚠️ Limited on Win/Linux Free | ❌ 1080p free; 4K is Pro | ⚠️ Browser-bound | ⚠️ 8-bit H.265 / ProRes |
+| **4K 10-bit hardware export** | ✅ Free (`P010` HEVC, ProRes) | ⚠️ Limited on Win/Linux Free | ❌ 1080p free; 4K is Pro | ⚠️ Browser-bound | ⚠️ FilmCraft HEVC drops to 8-bit; 10-bit is CPU |
 | **Smooth slow motion (Twixtor-style)** | ✅ Free (GPU optical flow) | 💰 Studio only ($295) | 💰 Pro paywall | ❌ No | ⚠️ Time effects only |
 | **Directional motion blur (RSMB-style)** | ✅ Free (GPU motion vectors) | 💰 Studio only ($295) | 💰 Pro paywall | ❌ No | ⚠️ EffectCraft VFX only |
 | **100% local, zero watermarks** | ✅ Yes | ✅ Yes | ⚠️ Pro items watermark | ✅ Yes | ✅ Yes |

@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500" viewBox="0 0 800 500" role="img" aria-labelledby="cmp-speed-title-dark cmp-speed-desc-dark">
+  <title id="cmp-speed-title-dark">Real 4K 10-bit mixed timeline export time on Apple M4</title>
+  <desc id="cmp-speed-desc-dark">video-editor exports a 9-second 540-frame 4K mixed-codec timeline in 11.6 seconds for true 10-bit HEVC and 12.0 seconds for ProRes 422 HQ, 2.5 to 3.2 times faster than FilmCraft and 4 to over 50 times faster than EffectCraft.</desc>
+  <rect width="800" height="500" rx="12" fill="#0d1117" stroke="#30363d" stroke-width="1"/>
+  <text x="40" y="40" fill="#f0f6fc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="18" font-weight="700">Real 4K 10-bit mixed timeline — export time (shorter is faster)</text>
+  <text x="40" y="62" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5">540 frames (9.0 s @ 59.94 fps) · HEVC 10-bit + H.264 + ProRes HQ · 2 dissolves · PNG · title · color grade · audio</text>
+  <text x="40" y="98" fill="#f0f6fc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700">A. True 10-bit Deliverable (60 Mbps + AAC)</text>
+
+  <text x="40" y="122" fill="#f0f6fc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700">video-editor (HEVC Main 10, true 10-bit)</text>
+  <rect x="40" y="130" width="330" height="26" rx="6" fill="#21262d"/>
+  <rect x="40" y="130" width="77" height="26" rx="6" fill="#ffb938" opacity="1"/>
+  
+  <text x="384" y="148" fill="#f0f6fc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700">11.6 s (46.5 fps)</text>
+  <rect x="562" y="130" width="198" height="26" rx="13" fill="#ffb938"/>
+  <text x="661" y="147" text-anchor="middle" fill="#1b1204" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700">3.2x faster true 10-bit</text>
+
+  <text x="40" y="174" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="500">FilmCraft v0.21 (H.264 High 10, true 10-bit)</text>
+  <rect x="40" y="182" width="330" height="26" rx="6" fill="#21262d"/>
+  <rect x="40" y="182" width="246" height="26" rx="6" fill="#484f58" opacity="1"/>
+  
+  <text x="384" y="200" fill="#f0f6fc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="600">37.2 s (14.5 fps)</text>
+  <rect x="562" y="182" width="198" height="26" rx="13" fill="#21262d" stroke="#30363d"/>
+  <text x="661" y="199" text-anchor="middle" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600">HEVC HW drops to 8-bit</text>
+
+  <text x="40" y="226" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="500">EffectCraft v0.26 (HEVC Main 10, CPU encoder)</text>
+  <rect x="40" y="234" width="330" height="26" rx="6" fill="#21262d"/>
+  <rect x="40" y="234" width="330" height="26" rx="6" fill="#484f58" opacity="0.45"/>
+  <rect x="40" y="234" width="330" height="26" rx="6" fill="none" stroke="#30363d" stroke-dasharray="6,4" stroke-width="1.5"/>
+  <text x="384" y="252" fill="#f0f6fc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="600">0.75 fps (&gt;50x slower)</text>
+  <rect x="562" y="234" width="198" height="26" rx="13" fill="#21262d" stroke="#30363d"/>
+  <text x="661" y="251" text-anchor="middle" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600">80.6 s per 1.0 s clip</text>
+<text x="40" y="288" fill="#f0f6fc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700">B. True 10-bit Master (Apple ProRes 422 HQ + PCM)</text>
+
+  <text x="40" y="312" fill="#f0f6fc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700">video-editor (ProRes 422 HQ)</text>
+  <rect x="40" y="320" width="330" height="26" rx="6" fill="#21262d"/>
+  <rect x="40" y="320" width="79" height="26" rx="6" fill="#ffb938" opacity="1"/>
+  
+  <text x="384" y="338" fill="#f0f6fc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="700">12.0 s (45.1 fps)</text>
+  <rect x="562" y="320" width="198" height="26" rx="13" fill="#ffb938"/>
+  <text x="661" y="337" text-anchor="middle" fill="#1b1204" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700">2.5x–4.0x faster</text>
+
+  <text x="40" y="364" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="500">FilmCraft v0.21 (ProRes 422 HQ)</text>
+  <rect x="40" y="372" width="330" height="26" rx="6" fill="#21262d"/>
+  <rect x="40" y="372" width="200" height="26" rx="6" fill="#484f58" opacity="1"/>
+  
+  <text x="384" y="390" fill="#f0f6fc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="600">30.3 s (17.8 fps)</text>
+  <rect x="562" y="372" width="198" height="26" rx="13" fill="#21262d" stroke="#30363d"/>
+  <text x="661" y="389" text-anchor="middle" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600">CPU ProRes encoder</text>
+
+  <text x="40" y="416" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="500">EffectCraft v0.26 (ProRes 422 HQ)</text>
+  <rect x="40" y="424" width="330" height="26" rx="6" fill="#21262d"/>
+  <rect x="40" y="424" width="317" height="26" rx="6" fill="#484f58" opacity="1"/>
+  
+  <text x="384" y="442" fill="#f0f6fc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="600">48.0 s (11.3 fps)</text>
+  <rect x="562" y="424" width="198" height="26" rx="13" fill="#21262d" stroke="#30363d"/>
+  <text x="661" y="441" text-anchor="middle" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600">CPU ProRes encoder</text>
+  <line x1="40" y1="454" x2="760" y2="454" stroke="#30363d" stroke-width="1"/>
+  <text x="40" y="476" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5">Apple M4 (16 GB), 5 interleaved runs after 1 warmup, ffprobe verified. On 8-bit H.264, FilmCraft runs 10.1 s vs 11.5 s using 4.8x RAM.</text>
+</svg>

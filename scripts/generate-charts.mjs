@@ -191,6 +191,202 @@ function buildEffectsSvg(themeName) {
 `
 }
 
+function buildCompetitorsSpeedSvg(themeName) {
+  const t = THEMES[themeName]
+  const W = 800
+  const H = 500
+  const barX = 40
+  const barMaxW = 330
+  const barH = 26
+  const maxSec = 50
+  const valX = barX + barMaxW + 14
+
+  const sections = [
+    {
+      title: 'A. True 10-bit Deliverable (60 Mbps + AAC)',
+      yStart: 98,
+      rows: [
+        {
+          label: 'video-editor (HEVC Main 10, true 10-bit)',
+          sec: 11.61,
+          valueText: '11.6 s (46.5 fps)',
+          color: t.accent,
+          bold: true,
+          pill: '3.2x faster true 10-bit',
+          pillAccent: true,
+        },
+        {
+          label: 'FilmCraft v0.21 (H.264 High 10, true 10-bit)',
+          sec: 37.23,
+          valueText: '37.2 s (14.5 fps)',
+          color: t.cpuBar,
+          bold: false,
+          pill: 'HEVC HW drops to 8-bit',
+          pillAccent: false,
+        },
+        {
+          label: 'EffectCraft v0.26 (HEVC Main 10, CPU encoder)',
+          sec: 50,
+          valueText: '0.75 fps (>50x slower)',
+          color: t.cpuBar,
+          capped: true,
+          bold: false,
+          pill: '80.6 s per 1.0 s clip',
+          pillAccent: false,
+        },
+      ],
+    },
+    {
+      title: 'B. True 10-bit Master (Apple ProRes 422 HQ + PCM)',
+      yStart: 288,
+      rows: [
+        {
+          label: 'video-editor (ProRes 422 HQ)',
+          sec: 11.98,
+          valueText: '12.0 s (45.1 fps)',
+          color: t.accent,
+          bold: true,
+          pill: '2.5x–4.0x faster',
+          pillAccent: true,
+        },
+        {
+          label: 'FilmCraft v0.21 (ProRes 422 HQ)',
+          sec: 30.32,
+          valueText: '30.3 s (17.8 fps)',
+          color: t.cpuBar,
+          bold: false,
+          pill: 'CPU ProRes encoder',
+          pillAccent: false,
+        },
+        {
+          label: 'EffectCraft v0.26 (ProRes 422 HQ)',
+          sec: 47.96,
+          valueText: '48.0 s (11.3 fps)',
+          color: t.cpuBar,
+          bold: false,
+          pill: 'CPU ProRes encoder',
+          pillAccent: false,
+        },
+      ],
+    },
+  ]
+
+  const blocks = sections
+    .map((sec) => {
+      const head = `<text x="${barX}" y="${sec.yStart}" fill="${t.text}" font-family="${FONT}" font-size="14" font-weight="700">${esc(sec.title)}</text>`
+      const items = sec.rows
+        .map((r, i) => {
+          const y = sec.yStart + 24 + i * 52
+          const w = Math.max(10, Math.round((Math.min(r.sec, maxSec) / maxSec) * barMaxW))
+          const labelColor = r.bold ? t.text : t.textMuted
+          const capMark = r.capped
+            ? `<rect x="${barX}" y="${y + 8}" width="${w}" height="${barH}" rx="6" fill="none" stroke="${t.border}" stroke-dasharray="6,4" stroke-width="1.5"/>`
+            : ''
+          const pill = r.pillAccent
+            ? `<rect x="562" y="${y + 8}" width="198" height="26" rx="13" fill="${t.accent}"/>
+  <text x="661" y="${y + 25}" text-anchor="middle" fill="${t.accentText}" font-family="${FONT}" font-size="11.5" font-weight="700">${esc(r.pill)}</text>`
+            : `<rect x="562" y="${y + 8}" width="198" height="26" rx="13" fill="${t.pillBg}" stroke="${t.border}"/>
+  <text x="661" y="${y + 25}" text-anchor="middle" fill="${t.textMuted}" font-family="${FONT}" font-size="11.5" font-weight="600">${esc(r.pill)}</text>`
+
+          return `
+  <text x="${barX}" y="${y}" fill="${labelColor}" font-family="${FONT}" font-size="13" font-weight="${r.bold ? 700 : 500}">${esc(r.label)}</text>
+  <rect x="${barX}" y="${y + 8}" width="${barMaxW}" height="${barH}" rx="6" fill="${t.track}"/>
+  <rect x="${barX}" y="${y + 8}" width="${w}" height="${barH}" rx="6" fill="${r.color}" opacity="${r.capped ? '0.45' : '1'}"/>
+  ${capMark}
+  <text x="${valX}" y="${y + 26}" fill="${t.text}" font-family="${FONT}" font-size="13" font-weight="${r.bold ? 700 : 600}">${esc(r.valueText)}</text>
+  ${pill}`
+        })
+        .join('\n')
+      return `${head}\n${items}`
+    })
+    .join('\n')
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-labelledby="cmp-speed-title-${themeName} cmp-speed-desc-${themeName}">
+  <title id="cmp-speed-title-${themeName}">Real 4K 10-bit mixed timeline export time on Apple M4</title>
+  <desc id="cmp-speed-desc-${themeName}">video-editor exports a 9-second 540-frame 4K mixed-codec timeline in 11.6 seconds for true 10-bit HEVC and 12.0 seconds for ProRes 422 HQ, 2.5 to 3.2 times faster than FilmCraft and 4 to over 50 times faster than EffectCraft.</desc>
+  <rect width="${W}" height="${H}" rx="12" fill="${t.bg}" stroke="${t.border}" stroke-width="1"/>
+  <text x="40" y="40" fill="${t.text}" font-family="${FONT}" font-size="18" font-weight="700">Real 4K 10-bit mixed timeline — export time (shorter is faster)</text>
+  <text x="40" y="62" fill="${t.textMuted}" font-family="${FONT}" font-size="12.5">540 frames (9.0 s @ 59.94 fps) · HEVC 10-bit + H.264 + ProRes HQ · 2 dissolves · PNG · title · color grade · audio</text>
+  ${blocks}
+  <line x1="40" y1="454" x2="760" y2="454" stroke="${t.border}" stroke-width="1"/>
+  <text x="40" y="476" fill="${t.textMuted}" font-family="${FONT}" font-size="11.5">Apple M4 (16 GB), 5 interleaved runs after 1 warmup, ffprobe verified. On 8-bit H.264, FilmCraft runs 10.1 s vs 11.5 s using 4.8x RAM.</text>
+</svg>
+`
+}
+
+function buildCompetitorsRamSvg(themeName) {
+  const t = THEMES[themeName]
+  const W = 800
+  const H = 330
+  const barX = 40
+  const barMaxW = 330
+  const barH = 28
+  const maxGb = 7.2
+  const valX = barX + barMaxW + 14
+
+  const rows = [
+    {
+      label: 'video-editor (HEVC Main 10 / ProRes 422 HQ)',
+      gb: 0.78,
+      valueText: '0.78 GB  (5.2 s CPU)',
+      pill: '4.9x–8.7x less RAM',
+      color: t.accent,
+      bold: true,
+      pillAccent: true,
+    },
+    {
+      label: 'FilmCraft v0.21 (H.264 High 10 / ProRes 422 HQ)',
+      gb: 4.03,
+      valueText: '4.03 GB  (282 s CPU)',
+      pill: '54x more CPU work',
+      color: t.cpuBar,
+      bold: false,
+      pillAccent: false,
+    },
+    {
+      label: 'EffectCraft v0.26 (ProRes 422 HQ / H.264 SW)',
+      gb: 6.84,
+      valueText: '6.84 GB  (382 s CPU)',
+      pill: '57x–73x more CPU work',
+      color: t.cpuBar,
+      bold: false,
+      pillAccent: false,
+    },
+  ]
+
+  const rowBlocks = rows
+    .map((r, i) => {
+      const y = 104 + i * 56
+      const w = Math.max(10, Math.round((r.gb / maxGb) * barMaxW))
+      const labelColor = r.bold ? t.text : t.textMuted
+      const pill = r.pillAccent
+        ? `<rect x="572" y="${y + 8}" width="188" height="28" rx="14" fill="${t.accent}"/>
+  <text x="666" y="${y + 26}" text-anchor="middle" fill="${t.accentText}" font-family="${FONT}" font-size="11.5" font-weight="700">${esc(r.pill)}</text>`
+        : `<rect x="572" y="${y + 8}" width="188" height="28" rx="14" fill="${t.pillBg}" stroke="${t.border}"/>
+  <text x="666" y="${y + 26}" text-anchor="middle" fill="${t.textMuted}" font-family="${FONT}" font-size="11.5" font-weight="600">${esc(r.pill)}</text>`
+
+      return `
+  <text x="${barX}" y="${y}" fill="${labelColor}" font-family="${FONT}" font-size="13.5" font-weight="${r.bold ? 700 : 500}">${esc(r.label)}</text>
+  <rect x="${barX}" y="${y + 8}" width="${barMaxW}" height="${barH}" rx="6" fill="${t.track}"/>
+  <rect x="${barX}" y="${y + 8}" width="${w}" height="${barH}" rx="6" fill="${r.color}"/>
+  <text x="${valX}" y="${y + 27}" fill="${t.text}" font-family="${FONT}" font-size="13" font-weight="${r.bold ? 700 : 600}">${esc(r.valueText)}</text>
+  ${pill}`
+    })
+    .join('\n')
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-labelledby="cmp-ram-title-${themeName} cmp-ram-desc-${themeName}">
+  <title id="cmp-ram-title-${themeName}">Peak memory and CPU work on 4K mixed timeline</title>
+  <desc id="cmp-ram-desc-${themeName}">video-editor uses 0.78 GB peak RAM and 5.2 seconds of CPU work on the 4K mixed-codec timeline, compared to 4.03 GB and 282 seconds CPU for FilmCraft and 6.84 GB and 382 seconds CPU for EffectCraft.</desc>
+  <rect width="${W}" height="${H}" rx="12" fill="${t.bg}" stroke="${t.border}" stroke-width="1"/>
+  <text x="40" y="40" fill="${t.text}" font-family="${FONT}" font-size="18" font-weight="700">Peak memory (RAM) &amp; CPU work on the same 4K mixed timeline</text>
+  <text x="40" y="62" fill="${t.textMuted}" font-family="${FONT}" font-size="12.5">Lower is better  ·  Measured via /usr/bin/time -l on Apple M4 (16 GB unified memory)  ·  5-run median</text>
+  ${rowBlocks}
+  <line x1="40" y1="286" x2="760" y2="286" stroke="${t.border}" stroke-width="1"/>
+  <text x="40" y="308" fill="${t.textMuted}" font-family="${MONO}" font-size="11.5">Reproduce: node scripts/bench-competitors.mjs --runs=5</text>
+</svg>
+`
+}
+
 fs.mkdirSync(MEDIA_DIR, { recursive: true })
 for (const legacy of ['chart-workflow-dark.svg', 'chart-workflow-light.svg']) {
   const legacyPath = path.join(MEDIA_DIR, legacy)
@@ -205,6 +401,10 @@ const outputs = [
   ['chart-export-speed-light.svg', buildExportSpeedSvg('light')],
   ['chart-effects-dark.svg', buildEffectsSvg('dark')],
   ['chart-effects-light.svg', buildEffectsSvg('light')],
+  ['chart-competitors-speed-dark.svg', buildCompetitorsSpeedSvg('dark')],
+  ['chart-competitors-speed-light.svg', buildCompetitorsSpeedSvg('light')],
+  ['chart-competitors-ram-dark.svg', buildCompetitorsRamSvg('dark')],
+  ['chart-competitors-ram-light.svg', buildCompetitorsRamSvg('light')],
 ]
 for (const [name, svg] of outputs) {
   const outPath = path.join(MEDIA_DIR, name)
