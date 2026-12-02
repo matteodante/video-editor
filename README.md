@@ -1,215 +1,149 @@
-# video-editor
+# Video Editor
 
-**A native desktop video editor built in Rust. Export 4K 10-bit video at full chip speed, with smooth slow motion, motion blur, and AI editing included.**
+**True 10-bit GPU desktop video editor & Rust/wgpu engine — built for humans and AI agents.**
 
-[![License: AGPL-3.0 / Commercial](https://img.shields.io/badge/License-AGPL--3.0%20%2F%20Commercial-blue.svg)](LICENSE)
-[![FFmpeg: LGPL-2.1](https://img.shields.io/badge/FFmpeg-LGPL--2.1-green.svg)](scripts/build-ffmpeg-shared.sh)
-[![Platform: macOS & Windows](https://img.shields.io/badge/Platform-macOS%20Apple%20Silicon%20%7C%20Windows%2011-lightgrey.svg)](#quick-start)
+![Video Editor desktop UI editing a 60 fps multi-track timeline](docs/media/editor-ui-hero.jpg)
 
-Most free video editors force a tradeoff. Browser editors struggle with large 4K 10-bit files, and commercial free tiers lock smooth slow motion, motion blur, or 10-bit exports behind paid upgrades. `video-editor` keeps everything local on your GPU with zero accounts, zero watermarks, and zero feature paywalls.
-
-### Three reasons people use it
-
-1. **Paid effects included free.** GPU optical-flow slow motion (Twixtor-style), directional vector motion blur (RSMB-style), and 10-bit HEVC or ProRes hardware export work out of the box.
-2. **Hardware speed, zero bloat.** Exports 10 seconds of graded 4K 10-bit 60 fps video in **10.8 seconds** on Apple M4 (**9.4x faster** than CPU 10-bit, within 1% of the chip's raw limit).
-3. **Built for AI agents and clean extensions.** Any MCP client (like Claude Code) can cut, grade, inspect frames, and export with full undo. Compile-time typed extension hooks let downstream apps add custom camera log transforms, GPU render stages, and UI panels without patching core shaders.
-
-> **Standalone desktop installers:**
-> Download ready-to-run **macOS (`.dmg`)** and **Windows (`.exe`)** builds of `Video Editor` from [GitHub Releases](https://github.com/matteodante/video-editor/releases), or package them locally with `npm --prefix desktop run package:mac && npm --prefix desktop run package:dmg` and `package:win-installer`.
+- **3.2x faster true 10-bit export:** `11.6 s` HEVC Main 10 (`46.5 fps`) and `12.0 s` ProRes 422 HQ on a 9 s 4K mixed-codec timeline (Apple M4).
+- **4.1x–7.8x less RAM:** `872 MB` peak RAM (`6.7 s` CPU work) vs `3.6–6.8 GB` (`251–382 s` CPU) for headless browser/FFmpeg pipelines.
+- **Zero-friction AI control:** Ships with a built-in MCP server and reusable [Agent Skill](skills/video-editor/SKILL.md) (`search`, `run`, `frame`, `export`).
 
 ---
 
-## Benchmarks: real 4K 10-bit timeline & paid FX
+## Quick Start
 
-Measured on an **Apple M4 (16 GB)** over 5 interleaved runs (`1` warmup discarded) on the **exact same 9.0 s (`540`-frame, `3840x2160 @ 59.94 fps`) mixed-codec timeline**: 3 real camera clips (`HEVC Main 10` + `H.264` + `ProRes 422 HQ`), 2 cross-dissolves, a transparent PNG badge, text title, color grade + vignette, and 48 kHz multi-track audio. Every file passed `ffprobe` + 3-segment `signalstats` checks with `0` errors.
+### 1. Run the App or CLI
 
-- **True 10-bit delivery (`HEVC Main 10` vs `H.264 High 10`):** **3.2x faster** than FilmCraft (`11.6 s` vs `37.2 s`) and **>50x faster** than EffectCraft (`0.74 fps`). FilmCraft's hardware HEVC quietly drops 10-bit footage to 8-bit (`yuv420p`).
-- **True 10-bit master (`ProRes 422 HQ`):** **2.5x faster** than FilmCraft (`12.0 s` vs `30.3 s`) and **4.0x faster** than EffectCraft (`48.0 s`).
-- **Memory & CPU:** **782–872 MB RAM** (`5.2–6.7 s` CPU) vs **3,569–4,033 MB** (`251–282 s` CPU) for FilmCraft and **6,454–6,838 MB** (`274–382 s` CPU) for EffectCraft across all mixed-timeline codecs.
-- **Honest tradeoff:** On 8-bit H.264 delivery, FilmCraft is slightly faster (`10.1 s` vs `11.5 s`) at **4.8x higher RAM** (`3,804 MB` vs `795 MB`) and **4.0x higher CPU**. DaVinci Resolve Free (`21.2`) locks external scripting to the `$295` Studio tier, so its boundaries appear in the feature table below.
+- **macOS / Windows Installer:** Build or launch the standalone desktop app (`Video Editor.app` / `Video-Editor-x64.exe`). On Windows, check **Configure MCP & Agent Skill** during install to register Claude Code, Claude Desktop, and Cursor automatically.
+- **Headless CLI / Source Setup:** Clone with vendored FFmpeg and run via Node/Cargo (see **Build from source** below).
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/media/chart-competitors-speed-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="docs/media/chart-competitors-speed-light.svg">
-    <img alt="Bar chart comparing export time on a 540-frame 4K 10-bit mixed-codec timeline on Apple M4: video-editor finishes true 10-bit HEVC in 11.6 s and ProRes 422 HQ in 12.0 s, compared to 30.3–37.2 s for FilmCraft v0.21 and 48.0 s to 0.74 fps for EffectCraft v0.26." src="docs/media/chart-competitors-speed-dark.svg" width="100%">
-  </picture>
-</p>
+### 2. Connect Your AI Agent (1 Command)
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/media/chart-competitors-ram-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="docs/media/chart-competitors-ram-light.svg">
-    <img alt="Bar chart comparing peak RSS memory and CPU work on the same ProRes 422 HQ 4K mixed timeline: video-editor uses 872 MB RAM and 6.7 s CPU, compared to 3,569 MB RAM and 251 s CPU for FilmCraft v0.21 and 6,838 MB RAM and 382 s CPU for EffectCraft v0.26." src="docs/media/chart-competitors-ram-dark.svg" width="100%">
-  </picture>
-</p>
+```sh
+# Install the Agent Skill (universal: Claude Code, Cursor, Codex, Antigravity, ...)
+npx skills add matteodante/video-editor
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/media/chart-effects-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="docs/media/chart-effects-light.svg">
-    <img alt="Chart showing paid-tier GPU workloads included free in video-editor on Apple M4: 4K 10-bit graded export at 55.4 fps (10.8 s) and optical-flow slow motion with 180 degree vector motion blur at 24.9 fps (12.0 s) with zero watermarks and zero temp files." src="docs/media/chart-effects-dark.svg" width="100%">
-  </picture>
-</p>
+# Auto-register the MCP server + skill for detected local clients (safe .bak backups)
+node scripts/setup-agent.mjs
+```
 
-Verify on your own computer in one command (generates temporary synthetic 4K clips automatically if no footage is passed):
+From an installed macOS `Video Editor.app` (no separate Node install required):
+
+```sh
+ELECTRON_RUN_AS_NODE=1 "/Applications/Video Editor.app/Contents/MacOS/Video Editor" "/Applications/Video Editor.app/Contents/Resources/app/mcp/setup-agent.mjs"
+```
+
+Preview changes safely with `--dry-run`, or remove anytime with `--uninstall`.
+
+---
+
+## Benchmarks (Public & Reproducible)
+
+Run the exact 5-round mixed-codec 4K @ 59.94 fps benchmark yourself (auto-generates synthetic 4K 10-bit HEVC, 8-bit H.264, ProRes 422 HQ, transitions, PNG overlay, text, color grade, and stereo audio):
 
 ```sh
 node scripts/bench-competitors.mjs --runs=5
-node scripts/bench-showcase.mjs --runs=5 --ffmpeg-baseline
 ```
 
-Full tables, min-max ranges, CPU/RAM metrics, and hardware limiters live in [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md).
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/chart-competitors-speed-dark.svg">
+  <img alt="Real 4K 10-bit mixed timeline export speed vs competitors on Apple M4" src="docs/media/chart-competitors-speed-light.svg" width="800">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/chart-competitors-ram-dark.svg">
+  <img alt="Peak RAM and CPU work vs competitors on Apple M4" src="docs/media/chart-competitors-ram-light.svg" width="800">
+</picture>
+
+### Summary vs Alternatives (Apple M4 16 GB, 5-Run Median)
+
+| Editor | True 10-bit Deliverable | ProRes 422 HQ | Peak RAM (ProRes) | Open Source & AI MCP |
+|---|---|---|---|---|
+| **video-editor (this repo)** | **11.6 s (`46.5 fps`, HEVC 10)** | **12.0 s (`45.1 fps`)** | **872 MB (`6.7 s` CPU)** | **Yes (AGPL / Commercial + MCP)** |
+| **FilmCraft v0.21.0** | `37.2 s` (`14.5 fps`, H.264-10) | `30.3 s` (`17.8 fps`) | `3,569 MB` (`251 s` CPU) | Proprietary CLI (`HEVC HW = 8-bit`) |
+| **EffectCraft CLI v0.26.0** | `0.74 fps` (HEVC 10 CPU) | `48.0 s` (`11.3 fps`) | `6,838 MB` (`382 s` CPU) | Open Source CLI |
+| **DaVinci Resolve Free** | N/A (`Windows locks 10-bit H.264/HEVC`) | GUI-only | GUI-only | Closed (`Scripting locks at $295 Studio`) |
+
+> **Honest 8-bit trade-off:** When 10-bit precision is not needed (`H.264 8-bit`), FilmCraft runs slightly faster on Apple M4 (`10.1 s` vs `11.5 s` here) while consuming `4.8x` more RAM (`3,804 MB` vs `795 MB`). Full hardware ceilings, commands, and per-codec tables are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
 ---
 
-## Visual output and demo
+## Deep Dive (Expandable)
 
-Rendered end-to-end by this native Rust + `wgpu` engine from 4K 10-bit (`yuv420p10le`, 59.94 fps) source clips:
+<details>
+<summary><strong>Hardware Export Ceiling & Included GPU Effects (No Plugins Needed)</strong></summary>
 
-| 10-bit Color Grade & Transition | Multi-Clip Graded Sequence |
+<br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/chart-export-speed-dark.svg">
+  <img alt="4K 10-bit HEVC export speed vs raw VideoToolbox and CPU libx265" src="docs/media/chart-export-speed-light.svg" width="800">
+</picture>
+
+- **GPU Effects Built-In:** `55.4 fps` graded 4K 10-bit export; `24.9 fps` optical-flow speed ramping + 180-degree vector motion blur + LUTs & color wheels with `0 GB` intermediate disk files.
+- **Included Codecs:** 10-bit HEVC Main 10, H.264, Apple ProRes 422 / 422 HQ, AV1, AAC, and uncompressed PCM (`16-bit` / `24-bit`).
+
+</details>
+
+<details>
+<summary><strong>How the 4 MCP Tools Work (`search`, `run`, `frame`, `export`)</strong></summary>
+
+1. `search` — Queries the local Studio SDK reference, vertical presets (TikTok / Shorts), color grading docs, and codec flags.
+2. `run` — Runs atomic timeline transforms against `project.json` with automatic rotating backups.
+3. `frame` — Renders any timeline frame via the Rust GPU engine and returns a PNG directly to the AI agent.
+4. `export` — Hardware-encodes the full timeline or a `[from, to)` subrange to MP4 or MOV.
+
+</details>
+
+<details>
+<summary><strong>Architecture & Repository Layout</strong></summary>
+
+| Path | Role |
 |---|---|
-| ![Graded frame](docs/media/hero-alpine-flight.jpg) | ![Sequence frame](docs/media/hero-lake-edit.jpg) |
+| `crates/editor-core` | Timeline schema, math, optical-flow retiming, keyframe curves |
+| `crates/editor-renderer` | Cross-platform `wgpu` Metal/Vulkan/DX12 compositor & color shaders |
+| `crates/editor-ffmpeg` | Vendored LGPL FFmpeg 8.1 (`VideoToolbox` / `NVENC` / `MediaFoundation`) |
+| `crates/editor-engine` | Real-time playback scheduler, cache rings, audio mixer |
+| `crates/editor-addon` | Native Node-API (`napi`) bridge embedded in Electron |
+| `desktop/packages/editor-ui` | React + Vite multi-track UI (`EN`, `IT`, `ES`, `FR`, `DE`, `PT-BR`, `TR`, `JA`, `KO`, `ZH`) |
+| `desktop/packages/mcp-server` | Local stdio MCP server + [scripts/setup-agent.mjs](scripts/setup-agent.mjs) |
+| `skills/video-editor/SKILL.md` | Agent Skill workflow instructions (`npx skills add matteodante/video-editor`) |
 
-> **Demo video (1080p @ 59.94 fps, 10.0s, H.264 + AAC)**: [`docs/media/demo-highlight.mp4`](docs/media/demo-highlight.mp4)
+</details>
 
----
-
-## How it compares
-
-| What you need | `video-editor` | DaVinci Resolve Free | CapCut Free | Browser OSS (`FreeCut`, `OpenCut`, `OpenReel`) | Rust OSS (`FilmCraft`, `EffectCraft`) |
-|---|---|---|---|---|---|
-| **4K 10-bit hardware export** | ✅ Free (`P010` HEVC, ProRes) | ⚠️ Limited on Win/Linux Free | ❌ 1080p free; 4K is Pro | ⚠️ Browser-bound | ⚠️ FilmCraft HEVC drops to 8-bit; 10-bit is CPU |
-| **Smooth slow motion (Twixtor-style)** | ✅ Free (GPU optical flow) | 💰 Studio only ($295) | 💰 Pro paywall | ❌ No | ⚠️ Time effects only |
-| **Directional motion blur (RSMB-style)** | ✅ Free (GPU motion vectors) | 💰 Studio only ($295) | 💰 Pro paywall | ❌ No | ⚠️ EffectCraft VFX only |
-| **100% local, zero watermarks** | ✅ Yes | ✅ Yes | ⚠️ Pro items watermark | ✅ Yes | ✅ Yes |
-| **AI agent editing (MCP)** | ✅ Free (4 tools) | 💰 Scripting Studio-only | ❌ No | ❌ No | ✅ Yes |
-| **Open-source & commercial license** | ✅ `AGPL-3.0` + Commercial | ❌ Closed source | ❌ Closed source | ✅ MIT | ✅ MIT / Apache-2.0 |
-
-### When another editor fits better
-
-- **Pick DaVinci Resolve Free** if you want node-based Hollywood color grading or Fusion compositing and do not need 10-bit hardware H.265, Speed Warp, or external scripting.
-- **Pick FilmCraft or EffectCraft** if you need Linux desktop builds, FCPXML/OTIO/AAF timeline interchange, or After Effects-style 3D VFX layers.
-- **Pick FreeCut, OpenCut, or OpenReel** if you want zero installation inside a browser tab (`video-editor` forked its React UI from MIT-licensed [FreeCut](https://github.com/walterlow/freecut)).
-- **Pick `video-editor`** if you edit 4K 10-bit footage locally on macOS or Windows and want chip-speed hardware exports, free optical-flow slow motion and vector motion blur, and AI agent control.
-
----
-
-## Built on `video-editor`
-
-`video-editor` is a general-purpose desktop video editor. Downstream projects can extend it via its compile-time hooks (`InputColorSpace`, `ClipStageProvider`, `EditorExtensions`):
-
-- **[DroneClean Studio](https://droneclean.app)** — a specialized desktop app for drone pilots built on top of `video-editor` that adds native Gyroflow stabilization, DJI D-Log / D-Log M presets, and optional cloud shadow removal.
-
----
-
-## Key capabilities
-
-- **Zero-copy 4K 10-bit pipeline**: Decodes via `VideoToolbox` (macOS) and `D3D11VA` / `NVDEC` (Windows) directly into `IOSurface` / DirectX 12 GPU memory without CPU frame copies. Exports HEVC Main 10 (`P010`), H.264 (`NV12`), and Apple ProRes 422 / 422 HQ.
-- **16-bit half-float color & effects**: `Rgba16Float` compositor with 28 GPU effects, `.cube` 1D/3D LUTs, color wheels, curves, blend modes, WGSL transitions, corner-pin homography, and live waveform, RGB parade, and vectorscope scopes.
-- **Optical-flow retiming & vector motion blur**: Bidirectional Lucas-Kanade optical flow (`editor-gpu/src/effects/flow.rs`) powers smooth speed curves (`SmoothSlowMotion`) and multi-sample vector motion blur (`editor-gpu/src/effects/blur.rs`).
-- **Real-time `cpal` audio engine**: 48 kHz audio master clock with lock-free ring buffers, clip fades, parametric EQ, WSOLA time-stretching, pitch shifting, and ducking.
-- **Typography & Lottie**: `harfrust` + `skrifa` font shaping over 20 bundled `@fontsource` families and OS fonts, plus `dotlottie-rs` (ThorVG) animations.
-
----
-
-## AI agents via MCP
-
-`@editor/mcp-server` gives any MCP client four tools (`search`, `run`, `frame`, `export`) backed by the same undo stack and native GPU renderer you use in the UI:
-
-- **`search`**: Look up timeline commands, effects, and export presets.
-- **`run`**: Apply atomic timeline edits with automatic rotating backups.
-- **`frame`**: Render any timeline frame as PNG so the agent sees what it cut.
-- **`export`**: Run a native 10-bit hardware export with audio muxing.
+<details>
+<summary><strong>Build & Verify From Source</strong></summary>
 
 ```sh
-EDITOR_PROJECT=docs/examples/sample-project.json node desktop/packages/mcp-server/src/index.mjs
-```
+# 1. Build vendored LGPL FFmpeg shared libraries
+sh scripts/build-ffmpeg-shared.sh        # macOS arm64 (or build-ffmpeg-shared-win.sh in WSL)
 
----
-
-## Compile-time extensions
-
-Instead of an unstable runtime plugin ABI, `video-editor` exposes typed compile-time extension seams so downstream apps can plug in custom features without modifying core shaders:
-
-- **`InputColorSpace`** (`crates/editor-gpu/src/input_color.rs`): Add custom WGSL camera log/HDR transforms plus CPU `f64` reference tests.
-- **`ClipStageProvider`** (`crates/editor-engine/src/scene.rs`): Run custom pre-composite `wgpu` passes in preview and export.
-- **`EditorExtensions`** (`desktop/packages/host-bridge/src/extensions.ts`): Inject custom branding, preview overlays, inspector panels, color profiles, and SDK namespaces.
-
-Full Rust and TypeScript examples live in [`docs/EXTENDING.md`](docs/EXTENDING.md).
-
----
-
-## Architecture
-
-```mermaid
-flowchart LR
-  UI["React Timeline & UI (@editor/ui)"] -->|"HostBridge RPC"| Main["Electron Shell (@editor/electron-main)"]
-  UI -->|"<VideoViewport/> WebGPU"| VP["Zero-Copy Presentation (IOSurface / DX12)"]
-  Main -->|"utilityProcess"| Addon["editor-addon (N-API / editor-bridge)"]
-  Agent["AI / Coding Agent"] -->|"stdio JSON-RPC"| MCP["@editor/mcp-server (search, run, frame, export)"]
-  MCP -->|"frames / export"| Addon
-  MCP -->|"fallback"| CLI["editor CLI (editor-cli)"]
-  Addon --> Engine["editor-engine (playback, cpal mixer, export)"]
-  CLI --> Engine
-  Engine --> Core["editor-core (timeline, keyframes, expressions)"]
-  Engine --> GPU["editor-gpu (wgpu 16f compositor, effects, optical flow, scopes)"]
-  Engine --> Media["editor-media (FFmpeg 9.0.2 LGPL HW decode/encode)"]
-  Engine --> Text["editor-text (harfrust + skrifa)"]
-  Engine --> Lottie["editor-lottie (dotlottie + ThorVG)"]
-```
-
-Automated checks (`cargo xtask check-boundaries` and `desktop/scripts/check-boundaries.mjs`) enforce platform isolation, scoped `unsafe`, `<VideoViewport/>` frame ownership, and provenance (`ORIGINS.md`). See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the crate list.
-
----
-
-## Quick start
-
-### 1. Build vendored LGPL FFmpeg (once)
-
-This repository refuses system or Homebrew FFmpeg installs so hardware paths and LGPL compliance stay reproducible.
-
-**macOS (Apple Silicon):**
-
-```sh
-sh scripts/build-ffmpeg-shared.sh
-```
-
-**Windows 11 (x64, WSL + Visual Studio 2022 Build Tools):**
-
-```sh
-sh scripts/build-ffmpeg-shared-win.sh
-sh scripts/fetch-dxc.sh
-```
-
-### 2. Verify, run, and package installers
-
-```sh
+# 2. Install desktop dependencies & run full workspace verification
 npm --prefix desktop ci
 cargo xtask verify
 
-# Package standalone desktop installers
-npm --prefix desktop run package:mac && npm --prefix desktop run package:dmg   # macOS (.app + .dmg)
-npm --prefix desktop run package:win && npm --prefix desktop run package:win-installer   # Windows (.exe installer)
-
-# Or render a frame from the CLI
-cargo build --release -p editor-cli
-./target/release/editor render docs/examples/sample-project.json \
-  --frame 30 \
-  --media clip-1=docs/media/demo-highlight.mp4 \
-  --out /tmp/frame30.png
+# 3. Run or package standalone desktop app
+./scripts/heavy.sh -- npm --prefix desktop/apps/standalone run package:dmg   # or package:mac
 ```
+
+See [ORIGINS.md](ORIGINS.md) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for clean-room origins and dependency attribution.
+
+</details>
 
 ---
 
-## License & Commercial Licensing
+## Built With This Engine
 
-Copyright (C) 2026 Matteo Dante. See [`NOTICE`](NOTICE).
+[**DroneClean Studio**](https://droneclean.app) extends `video-editor` with Gyroflow stabilization and optional cloud shadow removal for FPV & aerial creators.
 
-`video-editor` is dual-licensed:
+## License & Attribution
 
-- **Open Source (`AGPL-3.0-or-later`)**: Free for personal use, editing and exporting your own videos with the desktop app, and open-source `AGPL-3.0-or-later` projects (including network source disclosure under Section 13). See [`LICENSE`](LICENSE).
-- **Commercial License**: Required if you embed, distribute, or host `video-editor` (engine, N-API addon, CLI, MCP server, or UI) in a closed-source product, OEM application, or proprietary SaaS without releasing your source under AGPL-3.0. See [`LICENSE-COMMERCIAL.md`](LICENSE-COMMERCIAL.md).
-- **FFmpeg**: Dynamically links shared **LGPL-2.1-or-later** FFmpeg 9.0.2 built from source (`--disable-gpl`, zero non-free codecs).
-- **Attributions**: Timeline UI foundations forked from [FreeCut](https://github.com/walterlow/freecut) (MIT). Full file provenance and third-party notices live in [`ORIGINS.md`](ORIGINS.md) and [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
-- **Contributing & Security**: See [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`SECURITY.md`](SECURITY.md).
+Dual-licensed under [**AGPL-3.0-or-later**](LICENSE) and an optional [**Commercial License**](LICENSE-COMMERCIAL.md). If you fork, redistribute, or build upon this project, preserve the copyright notice and attributions in [**NOTICE**](NOTICE).
+
+<details>
+<summary>Notice preview (`NOTICE`)</summary>
+
+> Video Editor — Copyright (C) 2026 Matteo Dante (`https://github.com/matteodante/video-editor`)
+> Original clean-room Rust/wgpu/FFmpeg engine, desktop UI shell, and MCP control server. Attribution notices in `NOTICE` and `THIRD_PARTY_NOTICES.md` must remain intact.
+
+</details>

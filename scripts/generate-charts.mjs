@@ -203,29 +203,29 @@ function buildCompetitorsSpeedSvg(themeName) {
 
   const sections = [
     {
-      title: 'A. True 10-bit Deliverable (60 Mbps + AAC)',
+      title: 'A. Deliverable (10-bit HEVC / H.264-10)',
       yStart: 98,
       rows: [
         {
-          label: 'video-editor (HEVC Main 10, true 10-bit)',
+          label: 'video-editor (HEVC Main 10)',
           sec: 11.61,
           valueText: '11.6 s (46.5 fps)',
           color: t.accent,
           bold: true,
-          pill: '3.2x faster true 10-bit',
+          pill: '3.2x faster',
           pillAccent: true,
         },
         {
-          label: 'FilmCraft v0.21 (H.264 High 10, true 10-bit)',
+          label: 'FilmCraft v0.21 (H.264 High 10)',
           sec: 37.23,
           valueText: '37.2 s (14.5 fps)',
           color: t.cpuBar,
           bold: false,
-          pill: 'HEVC HW drops to 8-bit',
+          pill: 'HEVC HW is 8-bit',
           pillAccent: false,
         },
         {
-          label: 'EffectCraft v0.26 (HEVC Main 10, CPU encoder)',
+          label: 'EffectCraft v0.26 (HEVC 10-bit)',
           sec: 50,
           valueText: '0.74 fps (>50x slower)',
           color: t.cpuBar,
@@ -237,11 +237,11 @@ function buildCompetitorsSpeedSvg(themeName) {
       ],
     },
     {
-      title: 'B. True 10-bit Master (Apple ProRes 422 HQ + PCM)',
+      title: 'B. Master (ProRes 422 HQ + PCM)',
       yStart: 288,
       rows: [
         {
-          label: 'video-editor (ProRes 422 HQ)',
+          label: 'video-editor',
           sec: 11.98,
           valueText: '12.0 s (45.1 fps)',
           color: t.accent,
@@ -250,21 +250,21 @@ function buildCompetitorsSpeedSvg(themeName) {
           pillAccent: true,
         },
         {
-          label: 'FilmCraft v0.21 (ProRes 422 HQ)',
+          label: 'FilmCraft v0.21',
           sec: 30.32,
           valueText: '30.3 s (17.8 fps)',
           color: t.cpuBar,
           bold: false,
-          pill: 'CPU ProRes encoder',
+          pill: 'CPU encode',
           pillAccent: false,
         },
         {
-          label: 'EffectCraft v0.26 (ProRes 422 HQ)',
+          label: 'EffectCraft v0.26',
           sec: 47.96,
           valueText: '48.0 s (11.3 fps)',
           color: t.cpuBar,
           bold: false,
-          pill: 'CPU ProRes encoder',
+          pill: 'CPU encode',
           pillAccent: false,
         },
       ],
@@ -305,11 +305,11 @@ function buildCompetitorsSpeedSvg(themeName) {
   <title id="cmp-speed-title-${themeName}">Real 4K 10-bit mixed timeline export time on Apple M4</title>
   <desc id="cmp-speed-desc-${themeName}">video-editor exports a 9-second 540-frame 4K mixed-codec timeline in 11.6 seconds for true 10-bit HEVC and 12.0 seconds for ProRes 422 HQ, 2.5 to 3.2 times faster than FilmCraft and 4 to over 50 times faster than EffectCraft.</desc>
   <rect width="${W}" height="${H}" rx="12" fill="${t.bg}" stroke="${t.border}" stroke-width="1"/>
-  <text x="40" y="40" fill="${t.text}" font-family="${FONT}" font-size="18" font-weight="700">Real 4K 10-bit mixed timeline — export time (shorter is faster)</text>
-  <text x="40" y="62" fill="${t.textMuted}" font-family="${FONT}" font-size="12.5">540 frames (9.0 s @ 59.94 fps) · HEVC 10-bit + H.264 + ProRes HQ · 2 dissolves · PNG · title · color grade · audio</text>
+  <text x="40" y="40" fill="${t.text}" font-family="${FONT}" font-size="18" font-weight="700">True 10-bit export time (shorter is faster)</text>
+  <text x="40" y="62" fill="${t.textMuted}" font-family="${FONT}" font-size="12.5">9.0 s 4K @ 59.94 fps  ·  3 codecs + transitions + PNG + text + color grade  ·  Apple M4, 5-run median</text>
   ${blocks}
   <line x1="40" y1="454" x2="760" y2="454" stroke="${t.border}" stroke-width="1"/>
-  <text x="40" y="476" fill="${t.textMuted}" font-family="${FONT}" font-size="11.5">Apple M4 (16 GB), 5 interleaved runs after 1 warmup, ffprobe verified. On 8-bit H.264, FilmCraft runs 10.1 s vs 11.5 s using 4.8x RAM.</text>
+  <text x="40" y="476" fill="${t.textMuted}" font-family="${FONT}" font-size="11.5">8-bit H.264: FilmCraft 10.1 s vs 11.5 s (4.8x RAM)  ·  Reproduce: node scripts/bench-competitors.mjs --runs=5</text>
 </svg>
 `
 }
@@ -326,7 +326,7 @@ function buildCompetitorsRamSvg(themeName) {
 
   const rows = [
     {
-      label: 'video-editor (ProRes 422 HQ · HEVC 10-bit uses 782 MB)',
+      label: 'video-editor',
       mb: 872,
       valueText: '872 MB  (6.7 s CPU)',
       pill: '4.1x–7.8x less RAM',
@@ -335,19 +335,19 @@ function buildCompetitorsRamSvg(themeName) {
       pillAccent: true,
     },
     {
-      label: 'FilmCraft v0.21 (ProRes 422 HQ · H.264-10 uses 4,033 MB)',
+      label: 'FilmCraft v0.21',
       mb: 3569,
       valueText: '3,569 MB  (251 s CPU)',
-      pill: '38x more CPU work',
+      pill: '38x CPU work',
       color: t.cpuBar,
       bold: false,
       pillAccent: false,
     },
     {
-      label: 'EffectCraft v0.26 (ProRes 422 HQ)',
+      label: 'EffectCraft v0.26',
       mb: 6838,
       valueText: '6,838 MB  (382 s CPU)',
-      pill: '57x more CPU work',
+      pill: '57x CPU work',
       color: t.cpuBar,
       bold: false,
       pillAccent: false,
@@ -378,11 +378,11 @@ function buildCompetitorsRamSvg(themeName) {
   <title id="cmp-ram-title-${themeName}">Peak memory and CPU work on 4K mixed timeline (ProRes 422 HQ)</title>
   <desc id="cmp-ram-desc-${themeName}">On the exact same ProRes 422 HQ export of the 4K mixed timeline, video-editor uses 872 MB peak RAM and 6.7 seconds CPU work, compared to 3,569 MB and 251 seconds CPU for FilmCraft and 6,838 MB and 382 seconds CPU for EffectCraft.</desc>
   <rect width="${W}" height="${H}" rx="12" fill="${t.bg}" stroke="${t.border}" stroke-width="1"/>
-  <text x="40" y="40" fill="${t.text}" font-family="${FONT}" font-size="18" font-weight="700">Peak memory (RAM) &amp; CPU work (ProRes 422 HQ, 4K mixed)</text>
-  <text x="40" y="62" fill="${t.textMuted}" font-family="${FONT}" font-size="12.5">Lower is better  ·  Apple M4 (16 GB), /usr/bin/time -l, 5-run median  ·  Same-codec comparison</text>
+  <text x="40" y="40" fill="${t.text}" font-family="${FONT}" font-size="18" font-weight="700">Peak RAM &amp; CPU work (ProRes 422 HQ · 4K mixed)</text>
+  <text x="40" y="62" fill="${t.textMuted}" font-family="${FONT}" font-size="12.5">Lower is better  ·  Apple M4 (16 GB)  ·  5-run median</text>
   ${rowBlocks}
   <line x1="40" y1="292" x2="760" y2="292" stroke="${t.border}" stroke-width="1"/>
-  <text x="40" y="316" fill="${t.textMuted}" font-family="${FONT}" font-size="11.5">On HEVC Main 10, video-editor drops to 782 MB RAM (5.2 s CPU) vs FilmCraft H.264 High 10 at 4,033 MB RAM (282 s CPU, 54x).</text>
+  <text x="40" y="316" fill="${t.textMuted}" font-family="${FONT}" font-size="11.5">HEVC Main 10: video-editor uses 782 MB RAM (5.2 s CPU) vs FilmCraft H.264-10 at 4,033 MB (282 s CPU).</text>
 </svg>
 `
 }

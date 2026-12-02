@@ -92,6 +92,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+Name: "setupagent"; Description: "Configure MCP & Agent Skill (Claude Code, Claude Desktop, Cursor)"; GroupDescription: "AI Integration (optional):"; Flags: unchecked
 
 [InstallDelete]
 Type: filesandordirs; Name: "{app}\\resources\\app\\dist"
@@ -106,6 +107,7 @@ Name: "{group}\\Uninstall Video Editor"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\\Video Editor"; Filename: "{app}\\Video Editor.exe"; Tasks: desktopicon
 
 [Run]
+Filename: "{cmd}"; Parameters: "/C set ""ELECTRON_RUN_AS_NODE=1"" && ""{app}\\Video Editor.exe"" ""{app}\\resources\\app\\mcp\\setup-agent.mjs"" --quiet"; Tasks: setupagent; Flags: runhidden waituntilterminated
 Filename: "{app}\\Video Editor.exe"; Description: "{cm:LaunchProgram,Video Editor}"; Flags: nowait postinstall skipifsilent
 `
 

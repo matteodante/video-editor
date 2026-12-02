@@ -146,6 +146,12 @@ copyFileSync(addonBin, packagedAddon)
 copyFileSync(editorBin, packagedEditor)
 
 copyFileSync(path.join(standaloneDir, 'scripts/mcp-launcher.mjs'), path.join(mcpDir, 'launcher.mjs'))
+copyFileSync(path.join(repoRoot, 'scripts/setup-agent.mjs'), path.join(mcpDir, 'setup-agent.mjs'))
+mkdirSync(path.join(mcpDir, 'skills/video-editor'), { recursive: true })
+copyFileSync(
+  path.join(repoRoot, 'skills/video-editor/SKILL.md'),
+  path.join(mcpDir, 'skills/video-editor/SKILL.md'),
+)
 copyFileSync(
   path.join(desktopDir, 'packages/mcp-server/package.json'),
   path.join(mcpDir, 'server/package.json'),

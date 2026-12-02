@@ -217,6 +217,13 @@ chmodSync(packagedEditor, 0o755)
 
 cpSync(path.join(standaloneDir, 'scripts/mcp-launcher.mjs'), path.join(mcpDir, 'launcher.mjs'))
 chmodSync(path.join(mcpDir, 'launcher.mjs'), 0o755)
+cpSync(path.join(repoRoot, 'scripts/setup-agent.mjs'), path.join(mcpDir, 'setup-agent.mjs'))
+chmodSync(path.join(mcpDir, 'setup-agent.mjs'), 0o755)
+mkdirSync(path.join(mcpDir, 'skills/video-editor'), { recursive: true })
+copyFileSync(
+  path.join(repoRoot, 'skills/video-editor/SKILL.md'),
+  path.join(mcpDir, 'skills/video-editor/SKILL.md'),
+)
 cpSync(
   path.join(desktopDir, 'packages/mcp-server/package.json'),
   path.join(mcpDir, 'server/package.json'),
