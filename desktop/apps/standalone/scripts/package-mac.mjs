@@ -168,6 +168,9 @@ const ffmpegRootDir = path.dirname(ffmpegLibDir)
 
 console.log('3/6 Staging Electron.app bundle in out/Video Editor.app...')
 const electronApp = path.join(desktopDir, 'node_modules/electron/dist/Electron.app')
+// Electron 45 has no postinstall: `npm ci` leaves dist/ empty until something asks for the binary. Its own installer
+// fetches it (checksum-verified, from @electron/get's cache when present) and exits at once when it is already there.
+run(process.execPath, [path.join(desktopDir, 'node_modules/electron/install.js')], { cwd: desktopDir })
 if (!existsSync(electronApp)) {
   throw new Error(`Electron.app missing at ${electronApp}`)
 }

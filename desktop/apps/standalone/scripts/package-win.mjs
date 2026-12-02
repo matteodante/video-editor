@@ -85,6 +85,9 @@ if (!existsSync(path.join(dxcDir, 'dxcompiler.dll'))) {
 
 console.log('3/6 Staging Electron portable folder in out/Video Editor/...')
 const electronDist = path.join(desktopDir, 'node_modules/electron/dist')
+// Electron 45 has no postinstall: `npm ci` leaves dist/ empty until something asks for the binary. Its own installer
+// fetches it (checksum-verified, from @electron/get's cache when present) and exits at once when it is already there.
+run(process.execPath, [path.join(desktopDir, 'node_modules/electron/install.js')], { cwd: desktopDir })
 if (!existsSync(electronDist)) {
   throw new Error(`Electron dist missing at ${electronDist}`)
 }
