@@ -72,10 +72,15 @@ function resolveAddonAndFfmpeg() {
           ROOT_DIR,
           'desktop/apps/standalone/out/Video Editor.app/Contents/Resources/app/dist/editor_bridge.node',
         ),
+        path.join(
+          ROOT_DIR,
+          'desktop/apps/standalone/out/Video Editor/resources/app/dist/editor_bridge.node',
+        ),
         path.join(ROOT_DIR, 'desktop/apps/standalone/dist/editor_bridge.node'),
         path.join(ROOT_DIR, 'desktop/apps/standalone/dist/editor-addon.node'),
         path.join(ROOT_DIR, 'target/release/editor_bridge.node'),
         path.join(ROOT_DIR, 'target/release/libeditor_addon.dylib'),
+        path.join(ROOT_DIR, 'target/release/editor_addon.dll'),
       ]
 
   const addonPath = candidates.find((p) => fs.existsSync(p))
@@ -88,9 +93,14 @@ function resolveAddonAndFfmpeg() {
   let ffmpegLibDir = process.env.EDITOR_FFMPEG_LIBDIR || ''
   if (!ffmpegLibDir) {
     const adjacent = path.resolve(path.dirname(addonPath), '../ffmpeg')
-    const vendorMac = path.join(ROOT_DIR, 'vendor/ffmpeg-darwin-arm64/lib')
-    const vendorWin = path.join(ROOT_DIR, 'vendor/ffmpeg-windows-x86_64/bin')
-    for (const dir of [adjacent, vendorMac, vendorWin]) {
+    const adjacentBin = path.resolve(path.dirname(addonPath), '../bin')
+    const bundleRoot = path.resolve(path.dirname(addonPath), '../../..')
+    const vendorFfmpeg = path.join(
+      ROOT_DIR,
+      'vendor/ffmpeg',
+      process.platform === 'darwin' ? 'macos-arm64/lib' : 'windows-x86_64/bin',
+    )
+    for (const dir of [adjacent, adjacentBin, bundleRoot, vendorFfmpeg]) {
       if (fs.existsSync(dir)) {
         ffmpegLibDir = dir
         break
@@ -107,9 +117,36 @@ async function runVeWorker() {
 
   if (payload.ffmpegLibDir) {
     process.env.EDITOR_FFMPEG_LIBDIR = payload.ffmpegLibDir
+    if (process.platform === 'win32') {
+      process.env.PATH = `${payload.ffmpegLibDir}${path.delimiter}${process.env.PATH || ''}`
+    }
   }
   const require = createRequire(import.meta.url)
-  const addon = require(payload.addonPath)
+  let addon
+  try {
+    addon = require(payload.addonPath)
+  } catch (err) {
+    const vendorLib = path.join(ROOT_DIR, 'vendor/ffmpeg/macos-arm64/lib')
+    const fallbackLib = payload.ffmpegLibDir || vendorLib
+    if (
+      process.platform === 'darwin' &&
+      err?.code === 'ERR_DLOPEN_FAILED' &&
+      !process.env._BENCH_REEXEC &&
+      fs.existsSync(fallbackLib)
+    ) {
+      const res = spawnSync(process.execPath, process.argv.slice(1), {
+        stdio: 'inherit',
+        env: {
+          ...process.env,
+          _BENCH_REEXEC: '1',
+          DYLD_LIBRARY_PATH: [fallbackLib, process.env.DYLD_LIBRARY_PATH].filter(Boolean).join(':'),
+          EDITOR_FFMPEG_LIBDIR: fallbackLib,
+        },
+      })
+      process.exit(res.status ?? 1)
+    }
+    throw err
+  }
 
   const t0 = performance.now()
   const jobId = addon.startExport({
@@ -188,6 +225,18 @@ function runTimedCommand(cmd, args, { env = cleanToolEnv(), timeoutMs = 300_000 
     const rssMatch = stderr.match(/(\d+)\s+maximum resident set size/)
     if (rssMatch) {
       peakRssMb = Number.parseInt(rssMatch[1], 10) / (1024 * 1024)
+    }
+  } else {
+    const lastLine = (res.stdout || '').trim().split(/\r?\n/).pop() || ''
+    if (lastLine.startsWith('{') && lastLine.includes('"userCpuSec"')) {
+      try {
+        const parsed = JSON.parse(lastLine)
+        userCpuSec = Number.isFinite(parsed.userCpuSec) ? parsed.userCpuSec : null
+        sysCpuSec = Number.isFinite(parsed.sysCpuSec) ? parsed.sysCpuSec : null
+        peakRssMb = Number.isFinite(parsed.peakRssMb) ? parsed.peakRssMb : null
+      } catch {
+        // Ignore malformed worker trailer and keep fallback wallSec
+      }
     }
   }
 
@@ -382,9 +431,9 @@ function generateSyntheticMixedAssets(dir) {
     'ffmpeg',
     [
       '-y', '-v', 'error',
-      '-f', 'lavfi', '-i', 'mandelbrot=size=3840x2160:rate=60000/1001:end_pts=4.5',
+      '-f', 'lavfi', '-i', 'smptebars=size=3840x2160:rate=60000/1001:duration=4.5',
       '-f', 'lavfi', '-i', 'sine=frequency=329.63:sample_rate=48000:duration=4.5',
-      '-t', '4.5', '-ac', '2', ...h264Args, '-c:a', 'aac', '-b:a', '192k', clip2,
+      '-ac', '2', ...h264Args, '-c:a', 'aac', '-b:a', '192k', clip2,
     ],
     { stdio: 'inherit', env },
   )
@@ -860,22 +909,6 @@ async function main() {
       )
       return runTimedCommand(process.execPath, [__filename, '--ve-worker', `--ve-payload=${payloadPath}`])
     }
-
-    const concatListPath = path.join(tmpDir, 'ffmpeg-concat.txt')
-    fs.writeFileSync(
-      concatListPath,
-      [
-        `file '${assets.clip1}'`,
-        'inpoint 0',
-        'outpoint 3.003',
-        `file '${assets.clip2}'`,
-        'inpoint 0',
-        'outpoint 3.003',
-        `file '${assets.clip3}'`,
-        'inpoint 0',
-        'outpoint 3.003',
-      ].join('\n') + '\n',
-    )
 
     const allWorkloads = [
       {

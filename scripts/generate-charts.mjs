@@ -227,7 +227,7 @@ function buildCompetitorsSpeedSvg(themeName) {
         {
           label: 'EffectCraft v0.26 (HEVC Main 10, CPU encoder)',
           sec: 50,
-          valueText: '0.75 fps (>50x slower)',
+          valueText: '0.74 fps (>50x slower)',
           color: t.cpuBar,
           capped: true,
           bold: false,
@@ -317,37 +317,37 @@ function buildCompetitorsSpeedSvg(themeName) {
 function buildCompetitorsRamSvg(themeName) {
   const t = THEMES[themeName]
   const W = 800
-  const H = 330
+  const H = 344
   const barX = 40
   const barMaxW = 330
   const barH = 28
-  const maxGb = 7.2
+  const maxMb = 7200
   const valX = barX + barMaxW + 14
 
   const rows = [
     {
-      label: 'video-editor (HEVC Main 10 / ProRes 422 HQ)',
-      gb: 0.78,
-      valueText: '0.78 GB  (5.2 s CPU)',
-      pill: '4.9x–8.7x less RAM',
+      label: 'video-editor (ProRes 422 HQ · HEVC 10-bit uses 782 MB)',
+      mb: 872,
+      valueText: '872 MB  (6.7 s CPU)',
+      pill: '4.1x–7.8x less RAM',
       color: t.accent,
       bold: true,
       pillAccent: true,
     },
     {
-      label: 'FilmCraft v0.21 (H.264 High 10 / ProRes 422 HQ)',
-      gb: 4.03,
-      valueText: '4.03 GB  (282 s CPU)',
-      pill: '54x more CPU work',
+      label: 'FilmCraft v0.21 (ProRes 422 HQ · H.264-10 uses 4,033 MB)',
+      mb: 3569,
+      valueText: '3,569 MB  (251 s CPU)',
+      pill: '38x more CPU work',
       color: t.cpuBar,
       bold: false,
       pillAccent: false,
     },
     {
-      label: 'EffectCraft v0.26 (ProRes 422 HQ / H.264 SW)',
-      gb: 6.84,
-      valueText: '6.84 GB  (382 s CPU)',
-      pill: '57x–73x more CPU work',
+      label: 'EffectCraft v0.26 (ProRes 422 HQ)',
+      mb: 6838,
+      valueText: '6,838 MB  (382 s CPU)',
+      pill: '57x more CPU work',
       color: t.cpuBar,
       bold: false,
       pillAccent: false,
@@ -357,7 +357,7 @@ function buildCompetitorsRamSvg(themeName) {
   const rowBlocks = rows
     .map((r, i) => {
       const y = 104 + i * 56
-      const w = Math.max(10, Math.round((r.gb / maxGb) * barMaxW))
+      const w = Math.max(10, Math.round((r.mb / maxMb) * barMaxW))
       const labelColor = r.bold ? t.text : t.textMuted
       const pill = r.pillAccent
         ? `<rect x="572" y="${y + 8}" width="188" height="28" rx="14" fill="${t.accent}"/>
@@ -366,7 +366,7 @@ function buildCompetitorsRamSvg(themeName) {
   <text x="666" y="${y + 26}" text-anchor="middle" fill="${t.textMuted}" font-family="${FONT}" font-size="11.5" font-weight="600">${esc(r.pill)}</text>`
 
       return `
-  <text x="${barX}" y="${y}" fill="${labelColor}" font-family="${FONT}" font-size="13.5" font-weight="${r.bold ? 700 : 500}">${esc(r.label)}</text>
+  <text x="${barX}" y="${y}" fill="${labelColor}" font-family="${FONT}" font-size="13" font-weight="${r.bold ? 700 : 500}">${esc(r.label)}</text>
   <rect x="${barX}" y="${y + 8}" width="${barMaxW}" height="${barH}" rx="6" fill="${t.track}"/>
   <rect x="${barX}" y="${y + 8}" width="${w}" height="${barH}" rx="6" fill="${r.color}"/>
   <text x="${valX}" y="${y + 27}" fill="${t.text}" font-family="${FONT}" font-size="13" font-weight="${r.bold ? 700 : 600}">${esc(r.valueText)}</text>
@@ -375,14 +375,14 @@ function buildCompetitorsRamSvg(themeName) {
     .join('\n')
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-labelledby="cmp-ram-title-${themeName} cmp-ram-desc-${themeName}">
-  <title id="cmp-ram-title-${themeName}">Peak memory and CPU work on 4K mixed timeline</title>
-  <desc id="cmp-ram-desc-${themeName}">video-editor uses 0.78 GB peak RAM and 5.2 seconds of CPU work on the 4K mixed-codec timeline, compared to 4.03 GB and 282 seconds CPU for FilmCraft and 6.84 GB and 382 seconds CPU for EffectCraft.</desc>
+  <title id="cmp-ram-title-${themeName}">Peak memory and CPU work on 4K mixed timeline (ProRes 422 HQ)</title>
+  <desc id="cmp-ram-desc-${themeName}">On the exact same ProRes 422 HQ export of the 4K mixed timeline, video-editor uses 872 MB peak RAM and 6.7 seconds CPU work, compared to 3,569 MB and 251 seconds CPU for FilmCraft and 6,838 MB and 382 seconds CPU for EffectCraft.</desc>
   <rect width="${W}" height="${H}" rx="12" fill="${t.bg}" stroke="${t.border}" stroke-width="1"/>
-  <text x="40" y="40" fill="${t.text}" font-family="${FONT}" font-size="18" font-weight="700">Peak memory (RAM) &amp; CPU work on the same 4K mixed timeline</text>
-  <text x="40" y="62" fill="${t.textMuted}" font-family="${FONT}" font-size="12.5">Lower is better  ·  Measured via /usr/bin/time -l on Apple M4 (16 GB unified memory)  ·  5-run median</text>
+  <text x="40" y="40" fill="${t.text}" font-family="${FONT}" font-size="18" font-weight="700">Peak memory (RAM) &amp; CPU work (ProRes 422 HQ, 4K mixed)</text>
+  <text x="40" y="62" fill="${t.textMuted}" font-family="${FONT}" font-size="12.5">Lower is better  ·  Apple M4 (16 GB), /usr/bin/time -l, 5-run median  ·  Same-codec comparison</text>
   ${rowBlocks}
-  <line x1="40" y1="286" x2="760" y2="286" stroke="${t.border}" stroke-width="1"/>
-  <text x="40" y="308" fill="${t.textMuted}" font-family="${MONO}" font-size="11.5">Reproduce: node scripts/bench-competitors.mjs --runs=5</text>
+  <line x1="40" y1="292" x2="760" y2="292" stroke="${t.border}" stroke-width="1"/>
+  <text x="40" y="316" fill="${t.textMuted}" font-family="${FONT}" font-size="11.5">On HEVC Main 10, video-editor drops to 782 MB RAM (5.2 s CPU) vs FilmCraft H.264 High 10 at 4,033 MB RAM (282 s CPU, 54x).</text>
 </svg>
 `
 }

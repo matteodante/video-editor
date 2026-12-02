@@ -26,9 +26,9 @@ All measurements on this page use two repeatable harnesses in [`scripts/`](../sc
 | **`video-editor` (`hevc_main10`)** | **11.61 s** | 11.51–11.61 s | **46.5 fps** | `hevc / Main 10` (`yuv420p10le`, **true 10-bit**) | **782 MB** | **5.22 s** |
 | `FilmCraft v0.21` (`--format hevc` auto) | 10.35 s | 10.23–10.40 s | 52.2 fps | `hevc / Main` (**`yuv420p` — 8-bit downgrade**) | 3,859 MB | 20.93 s |
 | `FilmCraft v0.21` (`H.264 High 10 Master`) | 37.23 s | 37.13–37.79 s | 14.5 fps | `h264 / High 10` (`yuv420p10le`, true 10-bit) | 4,033 MB | 282.22 s |
-| `EffectCraft v0.26` (`--format hevc --profile main10`)* | 80.59 s (1.0 s) | — | 0.75 fps | `hevc / Main 10` (`yuv420p10le`, true 10-bit) | 6,876 MB | 103.49 s |
+| `EffectCraft v0.26` (`--format hevc --profile main10`)* | 80.59 s (1.0 s) | — | 0.74 fps | `hevc / Main 10` (`yuv420p10le`, true 10-bit) | 6,876 MB | 103.49 s |
 
-*\*EffectCraft's pure-Rust CPU HEVC Main 10 encoder runs at `0.75 fps`, measured on a dedicated `60`-frame (`1.001 s`) graded 4K probe (`>50x` slower than `video-editor`).*
+*\*EffectCraft's pure-Rust CPU HEVC Main 10 encoder runs at `0.74 fps` (`60` frames in `80.59 s`), measured on a dedicated `1.001 s` graded 4K single-clip probe (`>50x` slower than `video-editor`).*
 
 ### B. 10-bit master (`Apple ProRes 422 HQ`, `yuv422p10le` + PCM)
 
