@@ -1,12 +1,12 @@
 # Video Editor
 
-**True 10-bit GPU desktop video editor & Rust/wgpu engine — built for humans and AI agents.**
+**True 10-bit GPU desktop video editor and Rust/wgpu engine, built for both manual editing and AI agent workflows.**
 
 ![Video Editor desktop UI editing a 60 fps multi-track timeline](docs/media/editor-ui-hero.jpg)
 
 - **3.2x faster true 10-bit export:** `11.6 s` HEVC Main 10 (`46.5 fps`) and `12.0 s` ProRes 422 HQ on a 9 s 4K mixed-codec timeline (Apple M4).
-- **4.1x–7.8x less RAM:** `872 MB` peak RAM (`6.7 s` CPU work) vs `3.6–6.8 GB` (`251–382 s` CPU) for headless browser/FFmpeg pipelines.
-- **Zero-friction AI control:** Connect Claude or Cursor in 1 click directly from the app menu (`search`, `run`, `frame`, `export`).
+- **4.1x to 7.8x less RAM:** `872 MB` peak RAM (`6.7 s` CPU work) vs `3.6 to 6.8 GB` (`251 to 382 s` CPU) for headless browser/FFmpeg pipelines.
+- **Direct AI agent control:** Connect Claude or Cursor in one click from the app menu (`search`, `run`, `frame`, `export`).
 
 ---
 
@@ -33,13 +33,13 @@ Preview changes safely with `--dry-run`, or disconnect anytime via **AI Agents �
 
 ## Built-In Cinema Effects (No Paid Plugins)
 
-All comparisons below render natively on the Rust/wgpu GPU pipeline from the same source clip (`demo/cliff-dive`).
+All comparisons below come straight from the Rust/wgpu GPU pipeline on the same source clip.
 
-**Optical Flow Slow-Mo (`0.15x` vs `1x` & frame repeat)** — Smooth motion-compensated interpolation vs choppy frame-stepping:
+**Optical Flow Slow-Mo (`0.15x` vs `1x` & frame repeat):** smooth motion-compensated interpolation compared against choppy frame repeats.
 
 ![Original 1x vs Standard 0.15x vs Optical Flow 0.15x slow motion](docs/media/compare-slowmo.webp)
 
-**180° Vector Motion Blur (RSMB-style)** — `24 fps` · `1x–2.6x` speed ramp · `180°` GPU shutter blur (`0` extra plugins):
+**180° Vector Motion Blur (RSMB-style):** `24 fps`, `1x to 2.6x` speed ramp, `180°` GPU shutter blur with no extra plugins.
 
 ![Original vs 180-degree GPU Vector Motion Blur](docs/media/compare-rsmb.webp)
 
@@ -47,7 +47,7 @@ All comparisons below render natively on the Rust/wgpu GPU pipeline from the sam
 
 ## Benchmarks (Public & Reproducible)
 
-Run the exact 5-round mixed-codec 4K @ 59.94 fps benchmark yourself (auto-generates synthetic 4K 10-bit HEVC, 8-bit H.264, ProRes 422 HQ, transitions, PNG overlay, text, color grade, and stereo audio):
+Run the exact 5-round mixed-codec 4K @ 59.94 fps benchmark yourself (it generates synthetic 4K 10-bit HEVC, 8-bit H.264, ProRes 422 HQ, transitions, PNG overlay, text, color grade, and stereo audio automatically):
 
 ```sh
 node scripts/bench-competitors.mjs --runs=5
@@ -72,7 +72,7 @@ node scripts/bench-competitors.mjs --runs=5
 | **EffectCraft CLI v0.26.0** | `0.74 fps` (HEVC 10 CPU) | `48.0 s` (`11.3 fps`) | `6,838 MB` (`382 s` CPU) | Open Source CLI |
 | **DaVinci Resolve Free** | N/A (`Windows locks 10-bit H.264/HEVC`) | GUI-only | GUI-only | Closed (`Scripting locks at $295 Studio`) |
 
-> **Honest 8-bit trade-off:** When 10-bit precision is not needed (`H.264 8-bit`), FilmCraft runs slightly faster on Apple M4 (`10.1 s` vs `11.5 s` here) while consuming `4.8x` more RAM (`3,804 MB` vs `795 MB`). Full hardware ceilings, commands, and per-codec tables are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
+> **Honest 8-bit trade-off:** When 10-bit precision is not needed (`H.264 8-bit`), FilmCraft runs slightly faster on Apple M4 (`10.1 s` vs `11.5 s` here) while consuming `4.8x` more RAM (`3,804 MB` vs `795 MB`). Full hardware ceilings, commands, and per-codec tables live in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
 ---
 
@@ -88,18 +88,18 @@ node scripts/bench-competitors.mjs --runs=5
   <img alt="4K 10-bit HEVC export speed vs raw VideoToolbox and CPU libx265" src="docs/media/chart-export-speed-light.svg" width="800">
 </picture>
 
-- **GPU Effects Built-In:** `55.4 fps` graded 4K 10-bit export; `24.9 fps` optical-flow speed ramping + 180-degree vector motion blur + LUTs & color wheels with `0 GB` intermediate disk files.
-- **Included Codecs:** 10-bit HEVC Main 10, H.264, Apple ProRes 422 / 422 HQ, AV1, AAC, and uncompressed PCM (`16-bit` / `24-bit`).
+- **GPU Effects Built-In:** `55.4 fps` graded 4K 10-bit export; `24.9 fps` optical-flow speed ramping, 180-degree vector motion blur, LUTs, and color wheels with `0 GB` intermediate disk files.
+- **Included Codecs:** 10-bit HEVC Main 10, H.264, Apple ProRes 422 and 422 HQ, AV1, AAC, and uncompressed PCM (`16-bit` and `24-bit`).
 
 </details>
 
 <details>
 <summary><strong>How the 4 MCP Tools Work (`search`, `run`, `frame`, `export`)</strong></summary>
 
-1. `search` — Queries the local Studio SDK reference, vertical presets (TikTok / Shorts), color grading docs, and codec flags.
-2. `run` — Runs atomic timeline transforms against `project.json` with automatic rotating backups.
-3. `frame` — Renders any timeline frame via the Rust GPU engine and returns a PNG directly to the AI agent.
-4. `export` — Hardware-encodes the full timeline or a `[from, to)` subrange to MP4 or MOV.
+1. `search`: searches the local Studio SDK reference, vertical presets (TikTok / Shorts), color grading docs, and codec flags.
+2. `run`: applies atomic timeline transforms to `project.json` with automatic rotating backups.
+3. `frame`: renders any timeline frame via the Rust GPU engine and returns a PNG straight to the AI agent.
+4. `export`: hardware-encodes the full timeline or a `[from, to)` subrange to MP4 or MOV.
 
 </details>
 
@@ -151,7 +151,7 @@ Dual-licensed under [**AGPL-3.0-or-later**](LICENSE) and an optional [**Commerci
 <details>
 <summary>Notice preview (`NOTICE`)</summary>
 
-> Video Editor — Copyright (C) 2026 Matteo Dante (`https://github.com/matteodante/video-editor`)
-> Original clean-room Rust/wgpu/FFmpeg engine, desktop UI shell, and MCP control server. Attribution notices in `NOTICE` and `THIRD_PARTY_NOTICES.md` must remain intact.
+> Video Editor: Copyright (C) 2026 Matteo Dante (`https://github.com/matteodante/video-editor`).
+> Original clean-room Rust, wgpu, and FFmpeg engine, desktop UI shell, and MCP control server. Keep `NOTICE` and `THIRD_PARTY_NOTICES.md` intact.
 
 </details>
