@@ -28,7 +28,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::Instant;
 
-/// Pure MIT metadata returned by an optional vertical stabilization inspector.
+/// Core metadata returned by an optional vertical stabilization inspector.
 #[derive(Clone, Debug)]
 pub struct SmoothingParamInfo {
     pub name: String,

@@ -1,7 +1,7 @@
 /**
- * Typed extension seam injected by a composition root (`apps/standalone` passes OSS defaults; `v2/droneclean/desktop`
+ * Typed extension seam injected by a composition root (`apps/standalone` passes core defaults; `v2/droneclean/desktop`
  * passes DroneClean's GPLv3 vertical modules). Everything here is optional and defaults to a no-op so `@editor/ui`
- * stays 100% MIT with zero dependency on `v2/droneclean/`.
+ * stays clean (`AGPL-3.0-or-later` / Commercial) with zero dependency on `v2/droneclean/`.
  *
  * Designed in `docs/v2/designs/UI_MIGRATION.md` (D19, D23).
  */
@@ -94,7 +94,7 @@ export interface SdkExtension {
 
 /**
  * The 7 typed slots of `docs/v2/designs/UI_MIGRATION.md`, plus optional SDK & startup hooks so DroneClean's vertical
- * modules stay completely outside the MIT `v2/video-editor/` tree.
+ * modules stay completely outside the core `v2/video-editor/` tree.
  */
 export interface EditorExtensions {
   readonly brand?: Partial<BrandExtension>

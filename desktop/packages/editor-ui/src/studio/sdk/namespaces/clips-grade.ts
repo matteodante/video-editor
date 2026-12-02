@@ -1,5 +1,5 @@
 /**
- * The colour profile, look and stabilization methods of `studio.clips`: generic color profile & look live in MIT
+ * The colour profile, look and stabilization methods of `studio.clips`: generic color profile & look live in core
  * `@editor/ui`, while Gyroflow stabilization delegates to `extensions.sdk`.
  */
 

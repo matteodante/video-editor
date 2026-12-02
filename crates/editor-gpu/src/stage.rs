@@ -1,4 +1,4 @@
-//! A vertical's per-clip GPU stage, the seam through which code the MIT editor does not contain plugs into its render
+//! An extension's per-clip GPU stage, the seam through which code outside the core editor plugs into its render
 //! path (Master Plan v8, section 2.4, `editor-core/extensions`; `docs/v2/designs/stage-seam.md`). The stabilization
 //! warp is the first: GPL, implemented by `drone-gyroflow`, registered by the product's composition. The render path
 //! prepares a frame of the stage on the CPU (ahead of the GPU when it can) and records it into its encoder; it never

@@ -1,5 +1,5 @@
 //! The v2 engine's render path for a clip (Master Plan v8, section 2.4; slice 0 of `docs/v2/SLICES.md`): the player
-//! Gate B measured in `v2/gates/b2-fluidity`, moved out of the gate into the MIT product crates.
+//! Gate B measured in `v2/gates/b2-fluidity`, moved out of the gate into the core product crates.
 //!
 //! - [`plan`]: what each output frame reads (0.1.11's motion-blur plan, kept inside the file).
 //! - [`player`]: one output frame at a time: decode ahead, staging, the clip's stage through editor-gpu's `ClipStage`

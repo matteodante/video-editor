@@ -404,7 +404,7 @@ async function main() {
     const vendorFfmpeg = path.join(
       ROOT_DIR,
       'vendor/ffmpeg',
-      process.platform === 'darwin' ? 'macos-arm64/lib' : 'win-x64/bin',
+      process.platform === 'darwin' ? 'macos-arm64/lib' : 'windows-x86_64/bin',
     )
     if (fs.existsSync(packagedFfmpeg)) {
       process.env.EDITOR_FFMPEG_LIBDIR = packagedFfmpeg

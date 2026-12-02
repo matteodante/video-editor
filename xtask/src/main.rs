@@ -15,7 +15,7 @@
 //!   6. no path dependency or `include_str!` / `include_bytes!` / `include!` leaves the repository root;
 //!   7. every source file under `crates/`, `desktop/`, `scripts/`, and `xtask/` is listed in `ORIGINS.md` with an
 //!      approved origin (`v2`, `0.1.11`, `freecut`);
-//!   8. scripts under `scripts/` and `desktop/scripts/` never dynamically `import(path.join(...))` (broken on Windows).
+//!   8. scripts under `scripts/`, `desktop/scripts/`, and `desktop/apps/standalone/scripts/` never dynamically `import(path.join(...))` (broken on Windows).
 
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -417,7 +417,11 @@ fn script_problems(root: &Path) -> Vec<String> {
         }
     }
     let mut files = Vec::new();
-    for dir in ["scripts", "desktop/scripts"] {
+    for dir in [
+        "scripts",
+        "desktop/scripts",
+        "desktop/apps/standalone/scripts",
+    ] {
         walk(&root.join(dir), &mut files);
     }
     files.sort();

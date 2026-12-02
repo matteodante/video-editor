@@ -15,7 +15,7 @@ Most free video editors force a tradeoff. Browser editors struggle with large 4K
 3. **Built for AI agents and clean extensions.** Any MCP client (like Claude Code) can cut, grade, inspect frames, and export with full undo. Compile-time typed extension hooks let downstream apps add custom camera log transforms, GPU render stages, and UI panels without patching core shaders.
 
 > **Standalone desktop installers:**
-> Download ready-to-run **macOS (`.dmg`)** and **Windows (`.exe`)** builds of `Video Editor` from [GitHub Releases](https://github.com/matteodante/video-editor/releases), or package them locally with `npm --prefix desktop run package:dmg` and `package:win-installer`.
+> Download ready-to-run **macOS (`.dmg`)** and **Windows (`.exe`)** builds of `Video Editor` from [GitHub Releases](https://github.com/matteodante/video-editor/releases), or package them locally with `npm --prefix desktop run package:mac && npm --prefix desktop run package:dmg` and `package:win-installer`.
 
 ---
 

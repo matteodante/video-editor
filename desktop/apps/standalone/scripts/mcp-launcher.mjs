@@ -60,8 +60,16 @@ function findDxcDll() {
   ])
 }
 
-function findSdkReference() {
-  if (process.env.EDITOR_SDK_REFERENCE) return process.env.EDITOR_SDK_REFERENCE
+function findFontsDir() {
+  if (process.env.EDITOR_FONTS_DIR) return process.env.EDITOR_FONTS_DIR
+  return firstExisting([
+    path.resolve(here, '../../fonts/@fontsource'),
+    path.resolve(here, '../../../node_modules/@fontsource'),
+  ].filter((dir) => existsSync(path.join(dir, 'inter/files'))))
+}
+
+function findSdkReferencePath() {
+  if (process.env.EDITOR_SDK_REFERENCE_PATH) return process.env.EDITOR_SDK_REFERENCE_PATH
   return firstExisting([
     path.resolve(here, 'server/sdk-reference.json'),
     path.resolve(here, '../../../packages/editor-ui/src/studio/sdk/reference/sdk-reference.json'),
@@ -77,8 +85,11 @@ if (cli) env.EDITOR_CLI_BIN = cli
 const addon = findAddon()
 if (addon) env.EDITOR_ADDON_PATH = addon
 
-const sdkRef = findSdkReference()
-if (sdkRef) env.EDITOR_SDK_REFERENCE = sdkRef
+const fontsDir = findFontsDir()
+if (fontsDir) env.EDITOR_FONTS_DIR = fontsDir
+
+const sdkRef = findSdkReferencePath()
+if (sdkRef) env.EDITOR_SDK_REFERENCE_PATH = sdkRef
 
 const ffmpegDir = findFfmpegDir()
 if (ffmpegDir) {

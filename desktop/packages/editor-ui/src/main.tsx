@@ -19,7 +19,7 @@ const log = createLogger('App')
 
 /**
  * Mount the full editor React application into `rootElement` with optional vertical extensions.
- * Called by `apps/standalone` (MIT OSS defaults) and `v2/droneclean/desktop/app` (GPLv3 DroneClean extensions).
+ * Called by `apps/standalone` (AGPL-3.0-or-later / Commercial defaults) and `v2/droneclean/desktop/app` (GPLv3 DroneClean extensions).
  */
 export function mountEditor(extensions: EditorExtensions = {}, rootElement?: HTMLElement | null): void {
   setEditorExtensions(extensions)

@@ -1,4 +1,4 @@
-//! Pure-Rust MIT digital signal processing for Editor M9+:
+//! Pure-Rust core digital signal processing for Editor M9+:
 //! - 6-band + low/high-cut RBJ biquad parametric EQ (`AudioEqSettings`, `EqProcessor`)
 //! - WSOLA time-stretch + cubic-Hermite pitch shifter (`stretch_and_pitch_stereo`)
 //! - Stereo reversal (`reverse_stereo`)

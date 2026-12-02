@@ -224,7 +224,7 @@ impl ColorSpaceRegistry {
         }
     }
 
-    /// Registry pre-populated with MIT built-in standards (`rec709`, `srgb`, `rec2020-hlg`, `rec2020-pq`).
+    /// Registry pre-populated with built-in standards (`rec709`, `srgb`, `rec2020-hlg`, `rec2020-pq`).
     pub fn with_defaults() -> Self {
         let reg = Self::empty();
         reg.register(Arc::new(Rec709Space));

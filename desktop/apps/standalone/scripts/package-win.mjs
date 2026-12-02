@@ -134,6 +134,10 @@ for (const file of ['main.cjs', 'preload.cjs', 'engine-worker.cjs', 'ai-worker.c
   copyFileSync(path.join(standaloneDir, 'dist', file), path.join(distDir, file))
 }
 cpSync(path.join(standaloneDir, 'dist/ui'), path.join(distDir, 'ui'), { recursive: true })
+const winIconSrc = path.join(standaloneDir, 'assets/app-icon.ico')
+if (existsSync(winIconSrc)) {
+  copyFileSync(winIconSrc, path.join(appDir, 'app-icon.ico'))
+}
 
 const packagedAddon = path.join(distDir, 'editor_bridge.node')
 const packagedEditor = path.join(binDir, 'editor.exe')

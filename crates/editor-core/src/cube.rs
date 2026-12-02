@@ -808,7 +808,7 @@ pub fn identity_look_shaper_rgba16f() -> Vec<u16> {
 }
 
 // ---------------------------------------------------------------------------
-// ASCII Glyph Atlas (`gpu-ascii`) — compact pure-Rust 5x7 bitmap font (MIT)
+// ASCII Glyph Atlas (`gpu-ascii`) — compact pure-Rust 5x7 bitmap font (core)
 // ---------------------------------------------------------------------------
 
 const ASCII_ATLAS_CELL: u32 = 24;
