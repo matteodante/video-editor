@@ -31,6 +31,20 @@ Preview changes safely with `--dry-run`, or disconnect anytime via **AI Agents �
 
 ---
 
+## Built-In Cinema Effects (No Paid Plugins)
+
+All comparisons below render natively on the Rust/wgpu GPU pipeline from the same source clip (`demo/cliff-dive`).
+
+**Optical Flow Slow-Mo (`0.15x` vs `1x` & frame repeat)** — Smooth motion-compensated interpolation vs choppy frame-stepping:
+
+![Original 1x vs Standard 0.15x vs Optical Flow 0.15x slow motion](docs/media/compare-slowmo.webp)
+
+**180° Vector Motion Blur (RSMB-style)** — Directional shutter motion blur from GPU optical-flow vectors (`0` extra plugins):
+
+![Original vs 180-degree GPU Vector Motion Blur](docs/media/compare-rsmb.webp)
+
+---
+
 ## Benchmarks (Public & Reproducible)
 
 Run the exact 5-round mixed-codec 4K @ 59.94 fps benchmark yourself (auto-generates synthetic 4K 10-bit HEVC, 8-bit H.264, ProRes 422 HQ, transitions, PNG overlay, text, color grade, and stereo audio):
