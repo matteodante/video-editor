@@ -4,7 +4,7 @@ version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-license = "MIT"
+license = "AGPL-3.0-or-later"
 description = "The v2 engine's model and orchestration: the exact time mapping of speed curves (M3), layer placement and the project reader (Gate C)"
 
 [dependencies]

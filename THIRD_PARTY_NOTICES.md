@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-This repository is licensed under the MIT License (`LICENSE` in this directory). It provides the standalone generic editor engine, desktop shell, standalone app, MCP server, and migrated UI cleanly separated from GPL-3.0 integrations. File provenance is recorded in `ORIGINS.md`.
+This repository is dual-licensed under the **GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`, [`LICENSE`](LICENSE))** or a **paid Commercial License ([`LICENSE-COMMERCIAL.md`](LICENSE-COMMERCIAL.md))**. It provides the standalone generic editor engine, desktop shell, standalone app, MCP server, and migrated UI cleanly separated from downstream product integrations. File provenance is recorded in `ORIGINS.md`.
 
 ## Upstream & Derived MIT Software
 

@@ -11,9 +11,9 @@
 //      `importExternalTexture`, the canvas's `webgpu` context, and the HostBridge's frame stream (`host.frames` /
 //      `bridge.frames` / `editorHost.frames`). Quarantined `_legacy/` files and the explicit M8-retired allow-list
 //      below are ratcheted down to zero as M6–M10 move remaining subsystems to Rust.
-//   3. MIT & legacy isolation:
+//   3. Product & legacy isolation:
 //      - No file in `desktop/` imports legacy root `studio/` sources (`../studio/`, `studio/`).
-//      - No file in `desktop/` imports proprietary `droneclean/`, `@dc/`, or `@droneclean/` packages (MIT boundary).
+//      - No file in `desktop/` imports external downstream `droneclean/`, `@dc/`, or `@droneclean/` packages.
 //   4. `_legacy/` ratchet: the quarantined legacy browser-engine folder (`packages/editor-ui/src/_legacy/`) may only
 //      shrink (ratchet cap updated downward in M6–M10 until it reaches 0).
 //
@@ -136,16 +136,16 @@ export function problemsIn(rel, source) {
   return problems
 }
 
-/** Rule 3: product isolation (no external `studio/` path imports; no `droneclean/`, `@dc/`, or `@droneclean/` imports in the MIT tree). */
+/** Rule 3: product isolation (no external `studio/` path imports; no `droneclean/`, `@dc/`, or `@droneclean/` imports in the core editor tree). */
 export function productIsolationProblemsIn(rel, source) {
   const problems = []
   for (const spec of specifiers(stripComments(source))) {
-    // Path escaping out to legacy `studio/` (internal `@/studio/...` inside editor-ui is our migrated MIT folder, not an external `studio/` import)
+    // Path escaping out to legacy `studio/` (internal `@/studio/...` inside editor-ui is our migrated internal folder, not an external `studio/` import)
     if (/(^|\/)\.\.\/.*studio\//.test(spec) || spec.startsWith('studio/')) {
-      problems.push(`${rel}: imports ${spec}: legacy external studio/ sources stay out of the MIT editor (rule 3)`)
+      problems.push(`${rel}: imports ${spec}: legacy external studio/ sources stay out of the core editor (rule 3)`)
     }
     if (/(^|\/)droneclean(\/|$)/.test(spec) || spec.startsWith('@dc/') || spec.startsWith('@droneclean/')) {
-      problems.push(`${rel}: imports ${spec}: MIT desktop packages may never import external droneclean/ packages (rule 3)`)
+      problems.push(`${rel}: imports ${spec}: core desktop packages may never import external droneclean/ packages (rule 3)`)
     }
   }
   return problems
@@ -248,6 +248,6 @@ if (process.argv.includes('--self-test')) {
     process.exit(1)
   }
   console.log(
-    `check-boundaries: ${files.length} files, UI boundaries hold; ${product.length} product files isolated (MIT/GPL + no studio/); _legacy ratchet ${legacyCount}/${LEGACY_FILE_CAP}`,
+    `check-boundaries: ${files.length} files, UI boundaries hold; ${product.length} product files isolated (core/external + no studio/); _legacy ratchet ${legacyCount}/${LEGACY_FILE_CAP}`,
   )
 }

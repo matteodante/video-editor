@@ -1,0 +1,110 @@
+#!/usr/bin/env node
+import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const bundledServerEntry = path.resolve(here, 'server/src/index.mjs')
+const workspaceServerEntry = path.resolve(here, '../../../packages/mcp-server/src/index.mjs')
+const serverEntry = existsSync(bundledServerEntry) ? bundledServerEntry : workspaceServerEntry
+
+function firstExisting(candidates) {
+  return candidates.find((p) => p && existsSync(p))
+}
+
+function findEditorCli() {
+  if (process.env.EDITOR_CLI_BIN) return process.env.EDITOR_CLI_BIN
+  const exe = process.platform === 'win32' ? 'editor.exe' : 'editor'
+  return firstExisting([
+    path.resolve(here, '../bin', exe),
+    path.resolve(here, '../../../../target/release', exe),
+    path.resolve(here, '../../../../target/debug', exe),
+  ])
+}
+
+function findAddon() {
+  if (process.env.EDITOR_ADDON_PATH) return process.env.EDITOR_ADDON_PATH
+  const libName = process.platform === 'win32' ? 'editor_addon.dll' : 'libeditor_addon.dylib'
+  return firstExisting([
+    path.resolve(here, '../dist/editor_bridge.node'),
+    path.resolve(here, '../../../../target/release', libName),
+    path.resolve(here, '../../../../target/debug', libName),
+  ])
+}
+
+function findFfmpegDir() {
+  if (process.env.EDITOR_FFMPEG_LIBDIR) return process.env.EDITOR_FFMPEG_LIBDIR
+  const marker = process.platform === 'win32' ? 'avcodec-63.dll' : 'libavcodec.63.dylib'
+  const candidates =
+    process.platform === 'win32'
+      ? [
+          path.resolve(here, '../bin'),
+          path.resolve(here, '../../../'),
+          path.resolve(here, '../../../../vendor/ffmpeg/windows-x86_64/bin'),
+        ]
+      : [
+          path.resolve(here, '../ffmpeg'),
+          path.resolve(here, '../../../../vendor/ffmpeg/macos-arm64/lib'),
+        ]
+  return candidates.find((dir) => existsSync(path.join(dir, marker)))
+}
+
+function findDxcDll() {
+  if (process.env.EDITOR_DXC_DLL) return process.env.EDITOR_DXC_DLL
+  if (process.platform !== 'win32') return undefined
+  return firstExisting([
+    path.resolve(here, '../bin/dxcompiler.dll'),
+    path.resolve(here, '../../../dxcompiler.dll'),
+    path.resolve(here, '../../../../vendor/dxc/windows-x86_64/dxcompiler.dll'),
+  ])
+}
+
+function findSdkReference() {
+  if (process.env.EDITOR_SDK_REFERENCE) return process.env.EDITOR_SDK_REFERENCE
+  return firstExisting([
+    path.resolve(here, 'server/sdk-reference.json'),
+    path.resolve(here, '../../../packages/editor-ui/src/studio/sdk/reference/sdk-reference.json'),
+  ])
+}
+
+const env = { ...process.env }
+env.MCP_SERVER_NAME = env.MCP_SERVER_NAME || 'video-editor'
+
+const cli = findEditorCli()
+if (cli) env.EDITOR_CLI_BIN = cli
+
+const addon = findAddon()
+if (addon) env.EDITOR_ADDON_PATH = addon
+
+const sdkRef = findSdkReference()
+if (sdkRef) env.EDITOR_SDK_REFERENCE = sdkRef
+
+const ffmpegDir = findFfmpegDir()
+if (ffmpegDir) {
+  env.EDITOR_FFMPEG_LIBDIR = ffmpegDir
+  if (process.platform === 'win32') {
+    env.PATH = `${ffmpegDir};${env.PATH ?? ''}`
+  }
+}
+
+const dxcDll = findDxcDll()
+if (dxcDll) {
+  env.EDITOR_DXC_DLL = dxcDll
+}
+
+const child = spawn(process.execPath, [serverEntry], {
+  stdio: 'inherit',
+  env,
+})
+
+for (const sig of ['SIGINT', 'SIGTERM']) {
+  process.on(sig, () => {
+    if (!child.killed) child.kill(sig)
+  })
+}
+
+child.on('exit', (code, signal) => {
+  if (signal) process.kill(process.pid, signal)
+  process.exit(code ?? 0)
+})

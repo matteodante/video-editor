@@ -4,7 +4,7 @@ version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-license = "MIT"
+license = "AGPL-3.0-or-later"
 description = "The v2 engine without a window or Chromium: probe a file, render one exact frame of a file or a 0.1.11 project to a PNG"
 
 [[bin]]

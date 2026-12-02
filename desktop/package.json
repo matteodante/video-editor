@@ -2,14 +2,18 @@
   "name": "@editor/desktop",
   "private": true,
   "description": "v2's desktop side (Master Plan v8, section 2.4): the UI packages, the HostBridge interface and the Electron shell",
-  "license": "MIT",
+  "license": "AGPL-3.0-or-later",
   "type": "module",
   "workspaces": [
     "packages/*",
     "apps/*"
   ],
   "scripts": {
-    "check": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.ui.json --noEmit && node scripts/check-boundaries.mjs --self-test && node scripts/check-boundaries.mjs && node --test test/*.test.ts"
+    "check": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.ui.json --noEmit && node scripts/check-boundaries.mjs --self-test && node scripts/check-boundaries.mjs && node --test test/*.test.ts",
+    "package:mac": "npm --prefix apps/standalone run package:mac",
+    "package:dmg": "npm --prefix apps/standalone run package:dmg",
+    "package:win": "npm --prefix apps/standalone run package:win",
+    "package:win-installer": "npm --prefix apps/standalone run package:win-installer"
   },
   "devDependencies": {
     "@types/node": "22.19.17",

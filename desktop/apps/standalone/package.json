@@ -2,14 +2,18 @@
   "name": "@editor/standalone",
   "version": "2.0.0",
   "private": true,
-  "license": "MIT",
-  "description": "Standalone open-source MIT video editor desktop shell",
+  "license": "AGPL-3.0-or-later",
+  "description": "Standalone open-source AGPL-3.0-or-later video editor desktop shell",
   "type": "module",
   "scripts": {
     "build:addon": "node -e \"const {execFileSync}=require('node:child_process'),fs=require('node:fs'),path=require('node:path');const root=path.resolve('../../..');execFileSync('cargo',['build','--release','-p','editor-addon'],{cwd:root,stdio:'inherit'});fs.mkdirSync('dist',{recursive:true});const lib=process.platform==='darwin'?'libeditor_addon.dylib':process.platform==='win32'?'editor_addon.dll':'libeditor_addon.so';fs.copyFileSync(path.join(root,'target/release',lib),'dist/editor_bridge.node')\"",
     "build:ui": "vp build --config vite.config.ts",
     "build:electron": "node scripts/build-electron.mjs",
-    "build": "npm run build:addon && npm run build:ui && npm run build:electron"
+    "build": "npm run build:addon && npm run build:ui && npm run build:electron",
+    "package:mac": "node scripts/package-mac.mjs",
+    "package:dmg": "node scripts/make-dmg.mjs",
+    "package:win": "node scripts/package-win.mjs",
+    "package:win-installer": "node scripts/make-win-installer.mjs"
   },
   "dependencies": {
     "@editor/electron-main": "0.0.0",

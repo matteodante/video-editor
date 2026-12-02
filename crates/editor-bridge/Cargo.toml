@@ -4,7 +4,7 @@ version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-license = "MIT"
+license = "AGPL-3.0-or-later"
 description = "The engine's Node API: one clip's playback as a JavaScript object, for the addon that composes it"
 
 # An rlib with no addon of its own: the product's addon (a cdylib) links it with `extern crate editor_bridge` and

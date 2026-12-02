@@ -1,0 +1,208 @@
+#!/usr/bin/env node
+/**
+ * Builds an unsigned self-contained Windows portable bundle for Video Editor in
+ * `desktop/apps/standalone/out/Video Editor/`.
+ *
+ * Usage:
+ *   node scripts/package-win.mjs [--reuse-ui]
+ */
+import { execFileSync, spawnSync } from 'node:child_process'
+import {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+if (process.platform !== 'win32') {
+  console.error('package:win only runs on Windows')
+  process.exit(1)
+}
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const standaloneDir = path.resolve(here, '..')
+const desktopDir = path.resolve(standaloneDir, '../..')
+const repoRoot = path.resolve(standaloneDir, '../../..')
+const outDir = path.join(standaloneDir, 'out')
+const appBundle = path.join(outDir, 'Video Editor')
+const reuseUi = process.argv.includes('--reuse-ui')
+const pkgJson = JSON.parse(readFileSync(path.join(standaloneDir, 'package.json'), 'utf8'))
+const appVersion = typeof pkgJson.version === 'string' && pkgJson.version.trim() ? pkgJson.version.trim() : '2.0.0'
+
+function run(cmd, args, opts = {}) {
+  const res = spawnSync(cmd, args, { stdio: 'inherit', ...opts })
+  if (res.status !== 0) {
+    throw new Error(`${cmd} ${args.join(' ')} exited with status ${res.status}`)
+  }
+}
+
+function runNpm(args, cwd) {
+  run('cmd', ['/C', 'npm', ...args], { cwd })
+}
+
+function dirSizeBytes(dir) {
+  let total = 0
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, entry.name)
+    if (entry.isDirectory()) total += dirSizeBytes(p)
+    else total += statSync(p).size
+  }
+  return total
+}
+
+console.log('1/6 Building release editor-addon and editor-cli...')
+run('cargo', ['build', '--release', '-p', 'editor-addon', '-p', 'editor-cli'], { cwd: repoRoot })
+
+console.log('2/6 Building standalone desktop UI and Electron shell...')
+if (!reuseUi || !existsSync(path.join(standaloneDir, 'dist/ui/index.html'))) {
+  runNpm(['run', 'build:ui'], standaloneDir)
+}
+runNpm(['run', 'build:electron'], standaloneDir)
+
+const addonBin = path.join(repoRoot, 'target/release/editor_addon.dll')
+const editorBin = path.join(repoRoot, 'target/release/editor.exe')
+const ffmpegRootDir = path.join(repoRoot, 'vendor/ffmpeg/windows-x86_64')
+const ffmpegBinDir = path.join(ffmpegRootDir, 'bin')
+const dxcDir = path.join(repoRoot, 'vendor/dxc/windows-x86_64')
+
+const FFMPEG_DLLS = ['avcodec-63.dll', 'avformat-63.dll', 'avutil-61.dll', 'swresample-7.dll']
+for (const dll of FFMPEG_DLLS) {
+  if (!existsSync(path.join(ffmpegBinDir, dll))) {
+    throw new Error(`Missing vendored Windows FFmpeg DLL: ${path.join(ffmpegBinDir, dll)}`)
+  }
+}
+if (!existsSync(path.join(dxcDir, 'dxcompiler.dll'))) {
+  throw new Error(`Missing vendored Windows DXC DLL: ${path.join(dxcDir, 'dxcompiler.dll')}`)
+}
+
+console.log('3/6 Staging Electron portable folder in out/Video Editor/...')
+const electronDist = path.join(desktopDir, 'node_modules/electron/dist')
+if (!existsSync(electronDist)) {
+  throw new Error(`Electron dist missing at ${electronDist}`)
+}
+rmSync(appBundle, { recursive: true, force: true })
+mkdirSync(outDir, { recursive: true })
+cpSync(electronDist, appBundle, { recursive: true })
+
+const oldExe = path.join(appBundle, 'electron.exe')
+const finalExe = path.join(appBundle, 'Video Editor.exe')
+if (existsSync(oldExe)) {
+  renameSync(oldExe, finalExe)
+}
+const electronLicense = path.join(appBundle, 'LICENSE')
+if (existsSync(electronLicense)) {
+  renameSync(electronLicense, path.join(appBundle, 'LICENSE.electron.txt'))
+}
+copyFileSync(path.join(repoRoot, 'LICENSE'), path.join(appBundle, 'LICENSE.AGPL-3.0.txt'))
+copyFileSync(path.join(repoRoot, 'LICENSE-COMMERCIAL.md'), path.join(appBundle, 'LICENSE-COMMERCIAL.md'))
+
+const resourcesDir = path.join(appBundle, 'resources')
+const appDir = path.join(resourcesDir, 'app')
+const distDir = path.join(appDir, 'dist')
+const binDir = path.join(appDir, 'bin')
+const mcpDir = path.join(appDir, 'mcp')
+
+rmSync(path.join(resourcesDir, 'default_app.asar'), { force: true })
+mkdirSync(distDir, { recursive: true })
+mkdirSync(binDir, { recursive: true })
+mkdirSync(path.join(mcpDir, 'server'), { recursive: true })
+
+writeFileSync(
+  path.join(appDir, 'package.json'),
+  JSON.stringify(
+    {
+      name: 'video-editor',
+      version: appVersion,
+      private: true,
+      license: 'AGPL-3.0-or-later',
+      main: 'dist/main.cjs',
+    },
+    null,
+    2,
+  ) + '\n',
+)
+
+for (const file of ['main.cjs', 'preload.cjs', 'engine-worker.cjs', 'ai-worker.cjs']) {
+  copyFileSync(path.join(standaloneDir, 'dist', file), path.join(distDir, file))
+}
+cpSync(path.join(standaloneDir, 'dist/ui'), path.join(distDir, 'ui'), { recursive: true })
+
+const packagedAddon = path.join(distDir, 'editor_bridge.node')
+const packagedEditor = path.join(binDir, 'editor.exe')
+copyFileSync(addonBin, packagedAddon)
+copyFileSync(editorBin, packagedEditor)
+
+copyFileSync(path.join(standaloneDir, 'scripts/mcp-launcher.mjs'), path.join(mcpDir, 'launcher.mjs'))
+copyFileSync(
+  path.join(desktopDir, 'packages/mcp-server/package.json'),
+  path.join(mcpDir, 'server/package.json'),
+)
+cpSync(
+  path.join(desktopDir, 'packages/mcp-server/src'),
+  path.join(mcpDir, 'server/src'),
+  { recursive: true },
+)
+const sdkRefSrc = path.join(desktopDir, 'packages/editor-ui/src/studio/sdk/reference/sdk-reference.json')
+if (!existsSync(sdkRefSrc)) {
+  throw new Error(`Missing MCP SDK reference JSON at ${sdkRefSrc}`)
+}
+copyFileSync(sdkRefSrc, path.join(mcpDir, 'server/sdk-reference.json'))
+
+const fontsourceSrc = path.join(desktopDir, 'node_modules/@fontsource')
+const fontsourceDst = path.join(resourcesDir, 'fonts/@fontsource')
+for (const slug of readdirSync(fontsourceSrc)) {
+  const srcFilesDir = path.join(fontsourceSrc, slug, 'files')
+  if (!existsSync(srcFilesDir)) continue
+  const woffs = readdirSync(srcFilesDir).filter((name) => /-latin-.*-normal\.woff$/.test(name))
+  if (woffs.length === 0) continue
+  const dstFilesDir = path.join(fontsourceDst, slug, 'files')
+  mkdirSync(dstFilesDir, { recursive: true })
+  for (const name of woffs) {
+    copyFileSync(path.join(srcFilesDir, name), path.join(dstFilesDir, name))
+  }
+}
+if (!existsSync(path.join(fontsourceDst, 'inter/files/inter-latin-400-normal.woff'))) {
+  throw new Error(`Missing bundled Inter fallback font under ${fontsourceDst}`)
+}
+
+for (const docName of ['LICENSE', 'LICENSE-COMMERCIAL.md', 'THIRD_PARTY_NOTICES.md']) {
+  copyFileSync(path.join(repoRoot, docName), path.join(appDir, docName))
+}
+
+console.log('4/6 Bundling vendored LGPL FFmpeg DLLs, DXC & notices...')
+const targetRuntimeDirs = [appBundle, binDir]
+for (const targetDir of targetRuntimeDirs) {
+  for (const dll of FFMPEG_DLLS) {
+    copyFileSync(path.join(ffmpegBinDir, dll), path.join(targetDir, dll))
+  }
+  copyFileSync(path.join(dxcDir, 'dxcompiler.dll'), path.join(targetDir, 'dxcompiler.dll'))
+  for (const notice of ['COPYING.LGPLv2.1', 'NOTICE.txt']) {
+    const src = path.join(ffmpegRootDir, notice)
+    if (existsSync(src)) copyFileSync(src, path.join(targetDir, notice))
+  }
+  for (const notice of ['LICENCE-MIT.txt', 'LICENSE-LLVM.txt']) {
+    const src = path.join(dxcDir, notice)
+    if (existsSync(src)) copyFileSync(src, path.join(targetDir, notice))
+  }
+}
+
+console.log('5/6 Verifying packaged editor.exe probe against vendored FFmpeg...')
+const fixture = path.join(repoRoot, 'crates/editor-engine/tests/fixtures/testsrc2-256x144-30fps.mp4')
+const probeOut = execFileSync(packagedEditor, ['probe', fixture], { encoding: 'utf8' })
+const probed = JSON.parse(probeOut)
+if (probed.mediaType !== 'video' || !probed.width) {
+  throw new Error(`Unexpected packaged probe output: ${probeOut}`)
+}
+
+console.log('6/6 Summarizing packaged bundle...')
+const totalMb = (dirSizeBytes(appBundle) / (1024 * 1024)).toFixed(1)
+const addonKb = Math.round(statSync(packagedAddon).size / 1024)
+console.log(`package:win: OK (${appBundle}, size=${totalMb}MB, addon=${addonKb}KB)`)

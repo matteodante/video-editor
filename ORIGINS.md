@@ -1,14 +1,14 @@
-# Source Provenance (`MIT`)
+# Source Provenance (`AGPL-3.0-or-later` / Commercial)
 
-Every source file under `crates/`, `desktop/`, `scripts/`, and `xtask/` in this standalone MIT repository is listed here by path or folder prefix (longest match wins). `cargo xtask check-boundaries` refuses any unattributed file or non-MIT origin.
+Every source file under `crates/`, `desktop/`, `scripts/`, and `xtask/` in this repository is listed here by path or folder prefix (longest match wins). `cargo xtask check-boundaries` refuses any unattributed file or unapproved origin.
 
 | Origin | Meaning | Licence status |
 |---|---|---|
-| `v2` | written cleanly for this native Rust + `wgpu` architecture | MIT |
-| `0.1.11` | original modules ported from the authors' 0.1.x TypeScript runtime | MIT (relicensed by the authors from 0.1.11) |
-| `freecut` | ported or adapted from `walterlow/freecut` (MIT) | MIT, upstream notice preserved in `THIRD_PARTY_NOTICES.md` |
+| `v2` | written cleanly for this native Rust + `wgpu` architecture | `AGPL-3.0-or-later` OR Commercial (Matteo Dante) |
+| `0.1.11` | original modules ported from the authors' 0.1.x TypeScript runtime | `AGPL-3.0-or-later` OR Commercial (Matteo Dante) |
+| `freecut` | ported or adapted from `walterlow/freecut` (MIT) | MIT upstream notice preserved in `THIRD_PARTY_NOTICES.md` and `FREECUT-LICENSE.txt`; combined into `AGPL-3.0-or-later` / Commercial work as permitted by MIT |
 
-Copyleft or proprietary extensions never belong here: they hook into `VideoStage`, `ColorSpaceRegistry`, and `EditorExtensions` from external packages.
+External or downstream integrations hook into `VideoStage`, `ColorSpaceRegistry`, and `EditorExtensions` from outside this core repository.
 
 | Path | Origin | From |
 |---|---|---|
@@ -69,7 +69,7 @@ Copyleft or proprietary extensions never belong here: they hook into `VideoStage
 | `crates/editor-gpu/src/effect_chain/wgsl/gpu-sky.wgsl` | `0.1.11` | `studio/src/studio/color/sky/effect.ts` |
 | `crates/editor-gpu/src/effect_chain/wgsl/look-pass.wgsl` | `0.1.11` | `studio/src/studio/color/gpu/look-pass.ts` |
 | `crates/editor-gpu/src/effect_chain/wgsl/color-batch.wgsl` | `0.1.11` | the colour batch as DroneClean changed it (each operation clamped, the chain rounded once) |
-| `crates/editor-addon/` | `v2` | MIT standalone `cdylib` wrapper over `editor-bridge` for `apps/standalone` |
+| `crates/editor-addon/` | `v2` | standalone `cdylib` wrapper over `editor-bridge` for `apps/standalone` |
 | `crates/editor-gpu/src/reduce.rs` | `0.1.11` | `studio/src/studio/render/stages/reduce-frame.ts` (its WGSL copied) |
 | `crates/editor-media/` | `v2` | |
 | `crates/editor-media/src/probe.rs` | `0.1.11` | `studio/src/features/media-library/` (`getMimeType`'s table, `isAudioCodecSupported`'s list), `studio/src/studio/media/average-bitrate.ts`, `studio/src/studio/presets/drone-model.ts` (the DJI model in `©too`); the duration's rule is mediabunny's `computeDuration` (MPL-2.0), whose source was read and whose rule (each track's latest packet, its time plus its duration, the latest of them) is re-expressed over FFmpeg's packets: no code copied |

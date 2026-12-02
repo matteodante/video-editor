@@ -4,8 +4,8 @@ version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-license = "MIT"
-description = "Standalone MIT N-API addon exporting editor-bridge without DroneClean extensions"
+license = "AGPL-3.0-or-later"
+description = "Standalone AGPL-3.0-or-later N-API addon exporting editor-bridge"
 
 [lib]
 crate-type = ["cdylib"]

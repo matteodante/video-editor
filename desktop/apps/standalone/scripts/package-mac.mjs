@@ -1,0 +1,337 @@
+#!/usr/bin/env node
+/**
+ * Builds an unsigned self-contained macOS `.app` bundle for Video Editor in
+ * `desktop/apps/standalone/out/Video Editor.app`.
+ *
+ * Usage:
+ *   node scripts/package-mac.mjs [--reuse-ui]
+ */
+import { execFileSync, spawnSync } from 'node:child_process'
+import {
+  chmodSync,
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+if (process.platform !== 'darwin') {
+  console.error('package:mac only runs on macOS')
+  process.exit(1)
+}
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const standaloneDir = path.resolve(here, '..')
+const desktopDir = path.resolve(standaloneDir, '../..')
+const repoRoot = path.resolve(standaloneDir, '../../..')
+const outDir = path.join(standaloneDir, 'out')
+const appBundle = path.join(outDir, 'Video Editor.app')
+const reuseUi = process.argv.includes('--reuse-ui')
+const pkgJson = JSON.parse(readFileSync(path.join(standaloneDir, 'package.json'), 'utf8'))
+const appVersion = typeof pkgJson.version === 'string' && pkgJson.version.trim() ? pkgJson.version.trim() : '2.0.0'
+
+function run(cmd, args, opts = {}) {
+  const res = spawnSync(cmd, args, { stdio: 'inherit', ...opts })
+  if (res.status !== 0) {
+    throw new Error(`${cmd} ${args.join(' ')} exited with status ${res.status}`)
+  }
+}
+
+function rpathsOf(binaryPath) {
+  const stdout = execFileSync('otool', ['-l', binaryPath], { encoding: 'utf8' })
+  const lines = stdout.split('\n')
+  const rpaths = []
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].includes('cmd LC_RPATH')) {
+      for (let j = i + 1; j < Math.min(i + 5, lines.length); j++) {
+        const m = /^\s*path\s+(.+?)\s+\(offset/.exec(lines[j])
+        if (m) rpaths.push(m[1])
+      }
+    }
+  }
+  return rpaths
+}
+
+function linkedLibsOf(binaryPath) {
+  const stdout = execFileSync('otool', ['-L', binaryPath], { encoding: 'utf8' })
+  return stdout
+    .split('\n')
+    .slice(1)
+    .map((line) => /^\s*(.+?)\s+\(compatibility version/.exec(line)?.[1])
+    .filter(Boolean)
+}
+
+function rewriteBinaryRpaths(binaryPath, newRpath, newId) {
+  for (const oldRpath of rpathsOf(binaryPath)) {
+    execFileSync('install_name_tool', ['-delete_rpath', oldRpath, binaryPath], { stdio: 'inherit' })
+  }
+  execFileSync('install_name_tool', ['-add_rpath', newRpath, binaryPath], { stdio: 'inherit' })
+  if (newId) {
+    execFileSync('install_name_tool', ['-id', newId, binaryPath], { stdio: 'inherit' })
+  }
+}
+
+function assertSelfContainedMachO(binaryPath, label) {
+  const rpaths = rpathsOf(binaryPath)
+  const libs = linkedLibsOf(binaryPath)
+  const bad = [...rpaths, ...libs].filter(
+    (entry) =>
+      entry.startsWith('/Volumes/') ||
+      entry.startsWith('/Users/') ||
+      entry.startsWith('/opt/homebrew/') ||
+      entry.startsWith('/usr/local/'),
+  )
+  if (bad.length > 0) {
+    throw new Error(`${label} still references non-portable paths:\n  ${bad.join('\n  ')}`)
+  }
+}
+
+function generateIcns(targetIcns) {
+  const chrome =
+    process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+  const svgPath = path.join(standaloneDir, 'assets/app-icon.svg')
+  if (!existsSync(chrome) || !existsSync(svgPath)) return false
+
+  const work = mkdtempSync(path.join(tmpdir(), 've-icon-'))
+  try {
+    const svg = readFileSync(svgPath, 'utf8')
+    const html = `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;background:transparent}
+.i{position:absolute;left:100px;top:100px;width:824px;height:824px;border-radius:185px;overflow:hidden}
+.i svg{width:824px;height:824px;display:block}</style><div class="i">${svg}</div>`
+    const htmlPath = path.join(work, 'icon.html')
+    const master = path.join(work, 'master.png')
+    writeFileSync(htmlPath, html)
+    execFileSync(
+      chrome,
+      [
+        '--headless=new',
+        '--disable-gpu',
+        '--hide-scrollbars',
+        '--force-device-scale-factor=1',
+        '--default-background-color=00000000',
+        '--window-size=1024,1024',
+        `--screenshot=${master}`,
+        `file://${htmlPath}`,
+      ],
+      { stdio: 'ignore' },
+    )
+    const iconset = path.join(work, 'icon.iconset')
+    mkdirSync(iconset)
+    for (const size of [16, 32, 128, 256, 512]) {
+      execFileSync('sips', ['-z', String(size), String(size), master, '--out', path.join(iconset, `icon_${size}x${size}.png`)], {
+        stdio: 'ignore',
+      })
+      execFileSync(
+        'sips',
+        ['-z', String(size * 2), String(size * 2), master, '--out', path.join(iconset, `icon_${size}x${size}@2x.png`)],
+        { stdio: 'ignore' },
+      )
+    }
+    execFileSync('iconutil', ['-c', 'icns', iconset, '-o', targetIcns], { stdio: 'inherit' })
+    return true
+  } finally {
+    rmSync(work, { recursive: true, force: true })
+  }
+}
+
+console.log('1/6 Building release editor-addon and editor-cli...')
+run('cargo', ['build', '--release', '-p', 'editor-addon', '-p', 'editor-cli'], { cwd: repoRoot })
+
+console.log('2/6 Building standalone desktop UI and Electron shell...')
+if (!reuseUi || !existsSync(path.join(standaloneDir, 'dist/ui/index.html'))) {
+  run('npm', ['run', 'build:ui'], { cwd: standaloneDir })
+}
+run('npm', ['run', 'build:electron'], { cwd: standaloneDir })
+
+const addonBin = path.join(repoRoot, 'target/release/libeditor_addon.dylib')
+const editorBin = path.join(repoRoot, 'target/release/editor')
+const ffmpegLibCandidates = [
+  ...rpathsOf(addonBin),
+  path.join(repoRoot, 'vendor/ffmpeg/macos-arm64/lib'),
+]
+const ffmpegLibDir = ffmpegLibCandidates.find((dir) => existsSync(path.join(dir, 'libavcodec.63.dylib')))
+if (!ffmpegLibDir) {
+  throw new Error(`Could not locate vendored macOS FFmpeg libs (checked: ${ffmpegLibCandidates.join(', ')})`)
+}
+const ffmpegRootDir = path.dirname(ffmpegLibDir)
+
+console.log('3/6 Staging Electron.app bundle in out/Video Editor.app...')
+const electronApp = path.join(desktopDir, 'node_modules/electron/dist/Electron.app')
+if (!existsSync(electronApp)) {
+  throw new Error(`Electron.app missing at ${electronApp}`)
+}
+rmSync(appBundle, { recursive: true, force: true })
+mkdirSync(outDir, { recursive: true })
+cpSync(electronApp, appBundle, { recursive: true, verbatimSymlinks: true })
+
+const contentsDir = path.join(appBundle, 'Contents')
+const resourcesDir = path.join(contentsDir, 'Resources')
+const appDir = path.join(resourcesDir, 'app')
+const distDir = path.join(appDir, 'dist')
+const binDir = path.join(appDir, 'bin')
+const mcpDir = path.join(appDir, 'mcp')
+const ffmpegBundleDir = path.join(appDir, 'ffmpeg')
+
+rmSync(path.join(resourcesDir, 'default_app.asar'), { force: true })
+mkdirSync(distDir, { recursive: true })
+mkdirSync(binDir, { recursive: true })
+mkdirSync(path.join(mcpDir, 'server'), { recursive: true })
+mkdirSync(ffmpegBundleDir, { recursive: true })
+
+writeFileSync(
+  path.join(appDir, 'package.json'),
+  JSON.stringify(
+    {
+      name: 'video-editor',
+      version: appVersion,
+      private: true,
+      license: 'AGPL-3.0-or-later',
+      main: 'dist/main.cjs',
+    },
+    null,
+    2,
+  ) + '\n',
+)
+
+for (const file of ['main.cjs', 'preload.cjs', 'engine-worker.cjs', 'ai-worker.cjs']) {
+  cpSync(path.join(standaloneDir, 'dist', file), path.join(distDir, file))
+}
+cpSync(path.join(standaloneDir, 'dist/ui'), path.join(distDir, 'ui'), { recursive: true })
+
+const packagedAddon = path.join(distDir, 'editor_bridge.node')
+const packagedEditor = path.join(binDir, 'editor')
+cpSync(addonBin, packagedAddon)
+cpSync(editorBin, packagedEditor)
+chmodSync(packagedEditor, 0o755)
+
+cpSync(path.join(standaloneDir, 'scripts/mcp-launcher.mjs'), path.join(mcpDir, 'launcher.mjs'))
+chmodSync(path.join(mcpDir, 'launcher.mjs'), 0o755)
+cpSync(
+  path.join(desktopDir, 'packages/mcp-server/package.json'),
+  path.join(mcpDir, 'server/package.json'),
+)
+cpSync(
+  path.join(desktopDir, 'packages/mcp-server/src'),
+  path.join(mcpDir, 'server/src'),
+  { recursive: true },
+)
+const sdkRefSrc = path.join(desktopDir, 'packages/editor-ui/src/studio/sdk/reference/sdk-reference.json')
+if (!existsSync(sdkRefSrc)) {
+  throw new Error(`Missing MCP SDK reference JSON at ${sdkRefSrc}`)
+}
+copyFileSync(sdkRefSrc, path.join(mcpDir, 'server/sdk-reference.json'))
+
+const fontsourceSrc = path.join(desktopDir, 'node_modules/@fontsource')
+const fontsourceDst = path.join(resourcesDir, 'fonts/@fontsource')
+for (const slug of readdirSync(fontsourceSrc)) {
+  const srcFilesDir = path.join(fontsourceSrc, slug, 'files')
+  if (!existsSync(srcFilesDir)) continue
+  const woffs = readdirSync(srcFilesDir).filter((name) => /-latin-.*-normal\.woff$/.test(name))
+  if (woffs.length === 0) continue
+  const dstFilesDir = path.join(fontsourceDst, slug, 'files')
+  mkdirSync(dstFilesDir, { recursive: true })
+  for (const name of woffs) {
+    copyFileSync(path.join(srcFilesDir, name), path.join(dstFilesDir, name))
+  }
+}
+if (!existsSync(path.join(fontsourceDst, 'inter/files/inter-latin-400-normal.woff'))) {
+  throw new Error(`Missing bundled Inter fallback font under ${fontsourceDst}`)
+}
+
+for (const docName of ['LICENSE', 'LICENSE-COMMERCIAL.md', 'THIRD_PARTY_NOTICES.md']) {
+  copyFileSync(path.join(repoRoot, docName), path.join(appDir, docName))
+}
+const electronDistDir = path.join(desktopDir, 'node_modules/electron/dist')
+for (const [srcName, dstName] of [
+  ['LICENSE', 'LICENSE.electron.txt'],
+  ['LICENSES.chromium.html', 'LICENSES.chromium.html'],
+]) {
+  const srcPath = path.join(electronDistDir, srcName)
+  if (existsSync(srcPath)) {
+    copyFileSync(srcPath, path.join(resourcesDir, dstName))
+  }
+}
+
+console.log('4/6 Bundling vendored LGPL FFmpeg dylibs & rewriting Mach-O rpaths...')
+const FFMPEG_DYLIBS = [
+  'libavformat.63.dylib',
+  'libavcodec.63.dylib',
+  'libavutil.61.dylib',
+  'libswresample.7.dylib',
+]
+for (const dylib of FFMPEG_DYLIBS) {
+  copyFileSync(realpathSync(path.join(ffmpegLibDir, dylib)), path.join(ffmpegBundleDir, dylib))
+}
+for (const notice of ['COPYING.LGPLv2.1', 'NOTICE.txt']) {
+  const src = path.join(ffmpegRootDir, notice)
+  if (existsSync(src)) copyFileSync(realpathSync(src), path.join(ffmpegBundleDir, notice))
+}
+
+rewriteBinaryRpaths(packagedAddon, '@loader_path/../ffmpeg', '@loader_path/editor_bridge.node')
+rewriteBinaryRpaths(packagedEditor, '@loader_path/../ffmpeg')
+
+assertSelfContainedMachO(packagedAddon, 'editor_bridge.node')
+assertSelfContainedMachO(packagedEditor, 'bin/editor')
+for (const dylib of FFMPEG_DYLIBS) {
+  assertSelfContainedMachO(path.join(ffmpegBundleDir, dylib), dylib)
+}
+
+const fixture = path.join(repoRoot, 'crates/editor-engine/tests/fixtures/testsrc2-256x144-30fps.mp4')
+const probeOut = execFileSync(packagedEditor, ['probe', fixture], { encoding: 'utf8' })
+const probed = JSON.parse(probeOut)
+if (probed.mediaType !== 'video' || !probed.width) {
+  throw new Error(`Unexpected packaged probe output: ${probeOut}`)
+}
+
+console.log('5/6 Updating Info.plist metadata and generating app icon...')
+const plist = path.join(contentsDir, 'Info.plist')
+const plutilReplace = (key, value) =>
+  execFileSync('plutil', ['-replace', key, '-string', value, plist], { stdio: 'inherit' })
+
+const electronExe = path.join(contentsDir, 'MacOS', 'Electron')
+const standaloneExe = path.join(contentsDir, 'MacOS', 'Video Editor')
+if (existsSync(electronExe)) renameSync(electronExe, standaloneExe)
+
+plutilReplace('CFBundleExecutable', 'Video Editor')
+plutilReplace('CFBundleName', 'Video Editor')
+plutilReplace('CFBundleDisplayName', 'Video Editor')
+plutilReplace('CFBundleIdentifier', 'dev.matteodante.video-editor')
+plutilReplace('CFBundleShortVersionString', appVersion)
+plutilReplace('CFBundleVersion', appVersion)
+plutilReplace('LSApplicationCategoryType', 'public.app-category.video')
+plutilReplace('NSMicrophoneUsageDescription', 'Video Editor uses the microphone to record voiceover clips.')
+
+if (generateIcns(path.join(resourcesDir, 'electron.icns'))) {
+  plutilReplace('CFBundleIconFile', 'electron.icns')
+}
+
+for (const unusedKey of [
+  'ElectronAsarIntegrity',
+  'NSAppTransportSecurity',
+  'NSCameraUsageDescription',
+  'NSBluetoothAlwaysUsageDescription',
+  'NSBluetoothPeripheralUsageDescription',
+  'NSAudioCaptureUsageDescription',
+]) {
+  spawnSync('plutil', ['-remove', unusedKey, plist], { stdio: 'ignore' })
+}
+
+console.log('6/6 Ad-hoc signing and verifying unsigned bundle...')
+execFileSync('codesign', ['--force', '--deep', '--sign', '-', appBundle], { stdio: 'inherit' })
+execFileSync('codesign', ['--verify', '--deep', '--strict', appBundle], { stdio: 'inherit' })
+
+const bundleBytes = execFileSync('du', ['-sh', appBundle], { encoding: 'utf8' }).trim().split(/\s+/)[0]
+console.log(
+  `package:mac: OK (${appBundle}, size=${bundleBytes}, addon=${Math.round(statSync(packagedAddon).size / 1024)}KB)`,
+)

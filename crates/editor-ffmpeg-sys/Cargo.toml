@@ -4,7 +4,7 @@ version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-license = "MIT"
+license = "AGPL-3.0-or-later"
 description = "Minimal bindings to the LGPL FFmpeg 9.0.2 that scripts/ builds; refuses any other FFmpeg"
 links = "editor_ffmpeg"
 

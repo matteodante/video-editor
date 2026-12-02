@@ -1,9 +1,9 @@
-//! `cargo xtask <task>` for the standalone MIT `editor` workspace.
+//! `cargo xtask <task>` for the standalone `editor` workspace (AGPL-3.0-or-later / Commercial).
 //!
 //! - `verify`: fmt, clippy (warnings are errors), workspace tests, and `check-boundaries`, followed by
 //!   `npm run check` in `desktop/`.
 //! - `check-boundaries`: architecture and license boundary invariants:
-//!   1. `editor-types` depends on nothing; no crate reaches proprietary or copyleft crates outside the repo;
+//!   1. `editor-types` depends on nothing; no crate reaches proprietary or external extension crates outside the repo;
 //!   2. platform crates (`objc2*`, `windows*`, `wgpu-hal`, `core-foundation*`, `metal`) are direct dependencies
 //!      only of `editor-gpu`;
 //!   3. `unsafe` appears only in `editor-ffmpeg-sys`, `editor-media/src/{decode,encode,audio,probe,index,thread}*`,
@@ -11,10 +11,10 @@
 //!   4. platform types are named only in `editor-gpu/src/{interop,viewport}/` and `xtask`; presentation handles
 //!      (`IOSurfaceRef`, `CreateSharedHandle`, `sharedTexture`, `ntHandle`) only in `editor-gpu/src/viewport/`
 //!      (with the `CreateSharedHandle` exception in `interop/d3d11.rs` for decoder-to-engine D3D11/D3D12 sharing);
-//!   5. every workspace package is MIT; nothing uses `pkg-config` (FFmpeg comes only from `scripts/build-ffmpeg-shared*.sh`);
+//!   5. every workspace package is `AGPL-3.0-or-later`; nothing uses `pkg-config` (FFmpeg comes only from `scripts/build-ffmpeg-shared*.sh`);
 //!   6. no path dependency or `include_str!` / `include_bytes!` / `include!` leaves the repository root;
 //!   7. every source file under `crates/`, `desktop/`, `scripts/`, and `xtask/` is listed in `ORIGINS.md` with an
-//!      approved MIT origin (`v2`, `0.1.11`, `freecut`);
+//!      approved origin (`v2`, `0.1.11`, `freecut`);
 //!   8. scripts under `scripts/` and `desktop/scripts/` never dynamically `import(path.join(...))` (broken on Windows).
 
 use serde_json::Value;
@@ -215,10 +215,10 @@ fn check_boundaries() -> ExitCode {
                 "editor-types must depend on nothing, it depends on {direct:?}"
             ));
         }
-        // 5. MIT licence
-        if p["license"].as_str() != Some("MIT") {
+        // 5. AGPL-3.0-or-later licence
+        if p["license"].as_str() != Some("AGPL-3.0-or-later") {
             problems.push(format!(
-                "{name} has licence {:?}, expected MIT",
+                "{name} has licence {:?}, expected AGPL-3.0-or-later",
                 p["license"]
             ));
         }
@@ -453,7 +453,7 @@ fn origin_problems(root: &Path) -> Vec<String> {
     for (path, origin) in &entries {
         if !ORIGINS.contains(&origin.as_str()) {
             problems.push(format!(
-                "ORIGINS.md gives `{path}` the origin `{origin}`, which this MIT repository may not hold (rule 7)"
+                "ORIGINS.md gives `{path}` the origin `{origin}`, which is not an approved origin (rule 7)"
             ));
         }
     }

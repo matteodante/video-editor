@@ -2,7 +2,7 @@
   "name": "@editor/electron-main",
   "version": "0.0.0",
   "private": true,
-  "license": "MIT",
+  "license": "AGPL-3.0-or-later",
   "description": "The Electron shell's halves of ElectronHostBridge: the preload that implements HostBridge, and the main process's frame sending",
   "type": "module",
   "exports": {

@@ -1,4 +1,4 @@
-# Standalone open-source MIT video editor engine and CLI (`editor`).
+# Standalone video editor engine and CLI (`editor`), dual-licensed AGPL-3.0-or-later OR Commercial.
 # `cargo xtask verify` runs formatting, clippy, workspace tests, boundary checks, and desktop checks.
 [workspace]
 resolver = "3"

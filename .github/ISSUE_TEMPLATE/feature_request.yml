@@ -14,6 +14,6 @@ body:
     id: proposal
     attributes:
       label: Proposed design
-      description: Note whether this belongs in the MIT core crates, `editor-ui`, or as an external extension hook.
+      description: Note whether this belongs in the core crates, `editor-ui`, or as an external extension hook.
     validations:
       required: true

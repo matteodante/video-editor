@@ -24,10 +24,8 @@ const THEMES = {
     accentText: '#1b1204',
     refBar: '#58a6ff',
     cpuBar: '#484f58',
-    dangerBg: '#271719',
-    dangerBorder: '#6e3630',
-    dangerText: '#ffa198',
     pillBg: '#21262d',
+    green: '#3fb950',
   },
   light: {
     bg: '#ffffff',
@@ -42,10 +40,8 @@ const THEMES = {
     accentText: '#ffffff',
     refBar: '#0969da',
     cpuBar: '#8c959f',
-    dangerBg: '#ffebe9',
-    dangerBorder: '#ff8182',
-    dangerText: '#cf222e',
     pillBg: '#eaeef2',
+    green: '#1a7f37',
   },
 }
 
@@ -132,55 +128,83 @@ function buildExportSpeedSvg(themeName) {
 `
 }
 
-function buildWorkflowSvg(themeName) {
+function buildEffectsSvg(themeName) {
   const t = THEMES[themeName]
   const W = 800
-  const H = 330
+  const H = 310
+  const barX = 40
+  const barMaxW = 450
+  const barH = 30
+  const maxFps = 60
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-labelledby="wf-title-${themeName} wf-desc-${themeName}">
-  <title id="wf-title-${themeName}">One drone flight to finished 60 fps vertical video</title>
-  <desc id="wf-desc-${themeName}">Comparison between the usual three-app workflow with multi-gigabyte intermediate files and a single native GPU pass finishing in 6.96 seconds with 0 GB extra files.</desc>
+  const rows = [
+    {
+      label: '4K 10-bit graded export (3840x2160 @ 60 fps, 10 s)',
+      detail: 'Color wheels + vignette + AAC audio',
+      fps: 55.44,
+      wall: '10.8 s',
+      color: t.accent,
+      badge: '0.92x real-time',
+      badgeAccent: true,
+    },
+    {
+      label: 'Optical-flow slow motion + 180 deg vector motion blur (1080x1920 @ 60 fps, 5 s)',
+      detail: 'Twixtor-style + RSMB-style GPU passes + color grade',
+      fps: 24.91,
+      wall: '12.0 s',
+      color: t.refBar,
+      badge: 'Included free',
+      badgeAccent: false,
+    },
+  ]
+
+  const rowBlocks = rows
+    .map((r, i) => {
+      const y = 98 + i * 76
+      const w = Math.max(8, Math.round((r.fps / maxFps) * barMaxW))
+      return `
+  <text x="${barX}" y="${y}" fill="${t.text}" font-family="${FONT}" font-size="13.5" font-weight="700">${esc(r.label)}</text>
+  <text x="${barX}" y="${y + 17}" fill="${t.textMuted}" font-family="${FONT}" font-size="12">${esc(r.detail)}</text>
+  <rect x="${barX}" y="${y + 25}" width="${barMaxW}" height="${barH}" rx="6" fill="${t.track}"/>
+  <rect x="${barX}" y="${y + 25}" width="${w}" height="${barH}" rx="6" fill="${r.color}"/>
+  <text x="${barX + barMaxW + 14}" y="${y + 45}" fill="${t.text}" font-family="${FONT}" font-size="13" font-weight="700">${r.fps.toFixed(1)} fps · ${r.wall}</text>
+  ${
+    r.badgeAccent
+      ? `<rect x="646" y="${y + 26}" width="114" height="28" rx="14" fill="${t.accent}"/>
+  <text x="703" y="${y + 44}" text-anchor="middle" fill="${t.accentText}" font-family="${FONT}" font-size="11.5" font-weight="700">${esc(r.badge)}</text>`
+      : `<rect x="646" y="${y + 26}" width="114" height="28" rx="14" fill="${t.pillBg}" stroke="${t.border}"/>
+  <text x="703" y="${y + 44}" text-anchor="middle" fill="${t.text}" font-family="${FONT}" font-size="11.5" font-weight="600">${esc(r.badge)}</text>`
+  }`
+    })
+    .join('\n')
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-labelledby="fx-title-${themeName} fx-desc-${themeName}">
+  <title id="fx-title-${themeName}">Paid-tier GPU effects included free on Apple M4</title>
+  <desc id="fx-desc-${themeName}">4K 10-bit graded export runs at 55.4 fps (10.8 s) and optical-flow slow motion with 180 degree vector motion blur runs at 24.9 fps (12.0 s) on Apple M4 with 0 GB temp files.</desc>
   <rect width="${W}" height="${H}" rx="12" fill="${t.bg}" stroke="${t.border}" stroke-width="1"/>
-  <text x="36" y="40" fill="${t.text}" font-family="${FONT}" font-size="18" font-weight="700">From raw drone clip to finished 60 fps vertical video</text>
-  <text x="36" y="62" fill="${t.textMuted}" font-family="${FONT}" font-size="13">Stabilization + log color + smooth slow motion + directional motion blur</text>
-
-  <!-- Row 1: Usual 3-app chain -->
-  <rect x="36" y="84" width="728" height="96" rx="10" fill="${t.panel}" stroke="${t.border}" stroke-width="1"/>
-  <text x="54" y="108" fill="${t.textMuted}" font-family="${FONT}" font-size="12.5" font-weight="700">USUAL 3-APP WORKFLOW</text>
-  <rect x="54" y="122" width="142" height="38" rx="6" fill="${t.bg}" stroke="${t.border}"/>
-  <text x="125" y="146" text-anchor="middle" fill="${t.text}" font-family="${FONT}" font-size="12.5" font-weight="600">1. Stabilizer app</text>
-  <text x="208" y="146" text-anchor="middle" fill="${t.textMuted}" font-family="${FONT}" font-size="14">→</text>
-  <rect x="220" y="122" width="176" height="38" rx="6" fill="${t.dangerBg}" stroke="${t.dangerBorder}"/>
-  <text x="308" y="146" text-anchor="middle" fill="${t.dangerText}" font-family="${FONT}" font-size="12.5" font-weight="600">Multi-GB temp export</text>
-  <text x="408" y="146" text-anchor="middle" fill="${t.textMuted}" font-family="${FONT}" font-size="14">→</text>
-  <rect x="420" y="122" width="166" height="38" rx="6" fill="${t.bg}" stroke="${t.border}"/>
-  <text x="503" y="146" text-anchor="middle" fill="${t.text}" font-family="${FONT}" font-size="12.5" font-weight="600">2. Paid NLE ($295+)</text>
-  <text x="598" y="146" text-anchor="middle" fill="${t.textMuted}" font-family="${FONT}" font-size="14">→</text>
-  <rect x="610" y="122" width="136" height="38" rx="6" fill="${t.bg}" stroke="${t.border}"/>
-  <text x="678" y="146" text-anchor="middle" fill="${t.text}" font-family="${FONT}" font-size="12.5" font-weight="600">3. Blur / Flow FX</text>
-
-  <!-- Row 2: Single GPU pass -->
-  <rect x="36" y="196" width="728" height="106" rx="10" fill="${t.panelAccent}" stroke="${t.borderAccent}" stroke-width="1.5"/>
-  <text x="54" y="220" fill="${t.accent}" font-family="${FONT}" font-size="12.5" font-weight="700">THIS ENGINE + NATIVE STABILIZATION STAGE (1 PASS)</text>
-  <rect x="54" y="234" width="144" height="44" rx="6" fill="${t.bg}" stroke="${t.border}"/>
-  <text x="126" y="260" text-anchor="middle" fill="${t.text}" font-family="${FONT}" font-size="12.5" font-weight="600">Raw 4K 10-bit clip</text>
-  <text x="210" y="261" text-anchor="middle" fill="${t.accent}" font-family="${FONT}" font-size="15" font-weight="700">→</text>
-  <rect x="222" y="234" width="332" height="44" rx="6" fill="${t.accent}"/>
-  <text x="388" y="254" text-anchor="middle" fill="${t.accentText}" font-family="${FONT}" font-size="12.5" font-weight="700">1 GPU pass: Stabilize + Color + Flow + Blur</text>
-  <text x="388" y="270" text-anchor="middle" fill="${t.accentText}" font-family="${FONT}" font-size="11" font-weight="600">0 GB temp files on disk  ·  6.96 s for 5 s @ 60 fps</text>
-  <text x="566" y="261" text-anchor="middle" fill="${t.accent}" font-family="${FONT}" font-size="15" font-weight="700">→</text>
-  <rect x="578" y="234" width="168" height="44" rx="6" fill="${t.bg}" stroke="${t.borderAccent}"/>
-  <text x="662" y="260" text-anchor="middle" fill="${t.text}" font-family="${FONT}" font-size="12.5" font-weight="700">Finished 10-bit MP4</text>
+  <text x="40" y="42" fill="${t.text}" font-family="${FONT}" font-size="18" font-weight="700">Paid-tier GPU effects included free (Apple M4, 10-bit 60 fps)</text>
+  <text x="40" y="64" fill="${t.textMuted}" font-family="${FONT}" font-size="13">100% local in video-editor  ·  0 GB temp files  ·  5-run median verified with ffprobe</text>
+  ${rowBlocks}
+  <rect x="40" y="254" width="720" height="36" rx="8" fill="${t.panelAccent}" stroke="${t.borderAccent}" stroke-width="1"/>
+  <text x="400" y="276" text-anchor="middle" fill="${t.text}" font-family="${FONT}" font-size="12.5" font-weight="600">0 watermarks  ·  0 extra apps  ·  0 paid FX plugins needed  ·  10-bit HEVC &amp; ProRes</text>
 </svg>
 `
 }
 
 fs.mkdirSync(MEDIA_DIR, { recursive: true })
+for (const legacy of ['chart-workflow-dark.svg', 'chart-workflow-light.svg']) {
+  const legacyPath = path.join(MEDIA_DIR, legacy)
+  if (fs.existsSync(legacyPath)) {
+    fs.unlinkSync(legacyPath)
+    console.log(`Removed ${legacyPath}`)
+  }
+}
+
 const outputs = [
   ['chart-export-speed-dark.svg', buildExportSpeedSvg('dark')],
   ['chart-export-speed-light.svg', buildExportSpeedSvg('light')],
-  ['chart-workflow-dark.svg', buildWorkflowSvg('dark')],
-  ['chart-workflow-light.svg', buildWorkflowSvg('light')],
+  ['chart-effects-dark.svg', buildEffectsSvg('dark')],
+  ['chart-effects-light.svg', buildEffectsSvg('light')],
 ]
 for (const [name, svg] of outputs) {
   const outPath = path.join(MEDIA_DIR, name)

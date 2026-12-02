@@ -4,7 +4,7 @@ version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
-license = "MIT"
+license = "AGPL-3.0-or-later"
 description = "The v2 engine's GPU side: wgpu device, hardware-frame import (interop), colour passes, effects, presentation (viewport), compositing"
 
 [dependencies]

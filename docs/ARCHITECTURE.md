@@ -24,7 +24,7 @@
 2. **Scoped `unsafe`**: `unsafe` blocks are permitted only inside `editor-ffmpeg-sys`, FFI wrappers in `editor-media`, and GPU/platform interop modules in `editor-gpu`.
 3. **HostBridge UI Separation**: `desktop/packages/editor-ui` and `desktop/packages/host-bridge` cannot import `electron`, Node built-ins (`fs`, `child_process`), or Electron IPC globals. Only `desktop/packages/electron-main` and app `electron/` entrypoints talk to OS APIs.
 4. **Single Viewport Surface**: Inside `editor-ui`, only `VideoViewport.tsx` and `src/viewport/` touch raw GPU frame textures (`sharedTexture`, `VideoFrame`, `importExternalTexture`, `getContext('webgpu')`).
-5. **Provenance & MIT Integrity**: Every source file under `crates/`, `desktop/`, `scripts/`, and `xtask/` is mapped in [`ORIGINS.md`](../ORIGINS.md). Copyleft or proprietary extensions plug in externally via `VideoStage`, `ColorSpaceRegistry`, and `EditorExtensions` without altering this MIT core.
+5. **Provenance & Dual-License Integrity**: Every source file under `crates/`, `desktop/`, `scripts/`, and `xtask/` is mapped in [`ORIGINS.md`](../ORIGINS.md). External or downstream extensions plug in cleanly via `VideoStage`, `ColorSpaceRegistry`, and `EditorExtensions` without altering this `AGPL-3.0-or-later` / Commercial core.
 
 ## Headless MCP Server (`desktop/packages/mcp-server`)
 

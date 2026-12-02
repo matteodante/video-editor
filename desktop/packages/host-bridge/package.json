@@ -2,7 +2,7 @@
   "name": "@editor/host-bridge",
   "version": "0.0.0",
   "private": true,
-  "license": "MIT",
+  "license": "AGPL-3.0-or-later",
   "description": "The HostBridge interface: everything @editor/ui asks of the system (plan 5.4); no shell imports",
   "type": "module",
   "main": "src/index.ts",

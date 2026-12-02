@@ -41,4 +41,4 @@ cargo xtask verify
 1. Keep `cargo xtask verify` green with zero warnings (`-D warnings`).
 2. Add or update the path entry in [`ORIGINS.md`](ORIGINS.md) when creating new top-level files or folders.
 3. Respect the module boundaries checked by `cargo xtask check-boundaries` and `desktop/scripts/check-boundaries.mjs` — keep platform APIs inside `editor-gpu` interop/viewport modules and OS/Electron APIs behind `HostBridge`.
-4. Only MIT-compatible code belongs in this repository. Never add GPL/AGPL dependencies or proprietary credentials/endpoints.
+4. This repository is dual-licensed (`AGPL-3.0-or-later` and Commercial). Never add GPL-only or proprietary dependencies that conflict with dual-licensing. By submitting a pull request, you grant the project maintainer a perpetual, worldwide, royalty-free license to distribute your contribution under both `AGPL-3.0-or-later` and the commercial license terms in [`LICENSE-COMMERCIAL.md`](LICENSE-COMMERCIAL.md).

@@ -1,8 +1,8 @@
 # Extending `video-editor`
 
-`video-editor` stays MIT-licensed by design. Instead of a runtime dynamic-plugin loader with an unstable C ABI, it exposes **compile-time typed extension points** across Rust (`editor-gpu`, `editor-engine`, `editor-bridge`) and TypeScript (`@editor/host-bridge`). Downstream applications compose custom color transforms, pre-composite GPU stages, inspector panels, and cloud workflows in their own repository without patching core shaders or breaking MIT boundaries.
+`video-editor` is dual-licensed (`AGPL-3.0-or-later` + Commercial). Instead of a runtime dynamic-plugin loader with an unstable C ABI, it exposes **compile-time typed extension points** across Rust (`editor-gpu`, `editor-engine`, `editor-bridge`) and TypeScript (`@editor/host-bridge`). Downstream applications compose custom color transforms, pre-composite GPU stages, inspector panels, and cloud workflows in their own repository without patching core shaders or breaking package boundaries.
 
-For example, a downstream GPL-3.0-or-later or commercial desktop application can embed this MIT core unmodified and plug in native Gyroflow stabilization, camera log color transforms (such as DJI D-Log / D-Log M), and custom cloud effects at the composition root.
+For example, a downstream `AGPL-3.0-or-later` or commercially licensed desktop application can embed this core unmodified and plug in native stabilization, camera log color transforms, and custom workflows at the composition root.
 
 ## 1. Custom Input Color Spaces (`InputColorSpace` + `ColorSpaceRegistry`)
 
@@ -88,7 +88,7 @@ If your stage also exposes probe metadata or smoothing parameters to the UI, imp
 
 Defined in `desktop/packages/host-bridge/src/extensions.ts`.
 
-The React editor (`@editor/ui`) accepts an optional `EditorExtensions` object from the host application entrypoint. All slots default to no-ops in the standalone MIT app (`desktop/apps/standalone`):
+The React editor (`@editor/ui`) accepts an optional `EditorExtensions` object from the host application entrypoint. All slots default to no-ops in the standalone app (`desktop/apps/standalone`):
 
 | Slot | Purpose |
 |---|---|
@@ -118,7 +118,7 @@ export const customExtensions: EditorExtensions = {
 
 ## Boundary Verification
 
-After adding or modifying extensions inside this repository, run the automated boundary checks to confirm MIT isolation, scoped `unsafe`, and `HostBridge` separation:
+After adding or modifying extensions inside this repository, run the automated boundary checks to confirm package isolation, scoped `unsafe`, and `HostBridge` separation:
 
 ```sh
 cargo xtask check-boundaries
