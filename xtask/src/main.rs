@@ -610,6 +610,8 @@ fn leak_problems(root: &Path) -> Vec<String> {
     ];
     let skip_dirs = [".git", "target", "node_modules", "vendor", "out", "dist"];
     let skip_files = [
+        // README.md intentionally documents the open-core vs downstream DroneClean Studio boundary.
+        "README.md",
         "xtask/src/main.rs",
         "THIRD_PARTY_NOTICES.md",
         "ORIGINS.md",

@@ -1,0 +1,31 @@
+name: Bug report
+description: Report a crash, rendering artifact, export error, or build failure
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the bug and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Include the CLI command, MCP call, or UI steps that trigger the issue.
+    validations:
+      required: true
+  - type: textarea
+    id: media
+    attributes:
+      label: Input media & output details
+      description: Resolution, codec, pixel format, frame rate, and any `ffprobe` or log output.
+  - type: input
+    id: env
+    attributes:
+      label: OS, GPU, and toolchain
+      placeholder: "e.g. macOS 15.x Apple M4 / Windows 11 RTX 4070, Rust 1.100, Node 24"
+    validations:
+      required: true

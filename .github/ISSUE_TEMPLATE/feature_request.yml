@@ -1,0 +1,19 @@
+name: Feature request
+description: Propose a capability, codec, GPU effect, or extension hook
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or workflow
+      description: Explain what you are trying to do and why the current engine or UI blocks you.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed design
+      description: Note whether this belongs in the MIT core crates, `editor-ui`, or as an external extension hook.
+    validations:
+      required: true
