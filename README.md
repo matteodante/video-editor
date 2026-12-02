@@ -6,34 +6,28 @@
 
 - **3.2x faster true 10-bit export:** `11.6 s` HEVC Main 10 (`46.5 fps`) and `12.0 s` ProRes 422 HQ on a 9 s 4K mixed-codec timeline (Apple M4).
 - **4.1x–7.8x less RAM:** `872 MB` peak RAM (`6.7 s` CPU work) vs `3.6–6.8 GB` (`251–382 s` CPU) for headless browser/FFmpeg pipelines.
-- **Zero-friction AI control:** Ships with a built-in MCP server and reusable [Agent Skill](skills/video-editor/SKILL.md) (`search`, `run`, `frame`, `export`).
+- **Zero-friction AI control:** Connect Claude or Cursor in 1 click directly from the app menu (`search`, `run`, `frame`, `export`).
 
 ---
 
 ## Quick Start
 
-### 1. Run the App or CLI
+### 1. Open the Desktop App (No Terminal Needed)
 
-- **macOS / Windows Installer:** Build or launch the standalone desktop app (`Video Editor.app` / `Video-Editor-x64.exe`). On Windows, check **Configure MCP & Agent Skill** during install to register Claude Code, Claude Desktop, and Cursor automatically.
-- **Headless CLI / Source Setup:** Clone with vendored FFmpeg and run via Node/Cargo (see **Build from source** below).
+Download or build **Video Editor** (`Video Editor.app` on macOS, `Video-Editor-x64.exe` on Windows). Import clips, edit on the GPU timeline, and export in 10-bit HEVC, H.264, or ProRes.
 
-### 2. Connect Your AI Agent (1 Command)
+### 2. Connect Your AI Agent (1 Click)
+
+- **Inside the app (macOS & Windows):** Open **AI Agents → Connect Claude & Cursor (MCP + Skill)** in the top menu bar.
+- **Windows installer:** Check **Configure MCP & Agent Skill** during setup.
+- **Optional terminal setup (from a source checkout):**
 
 ```sh
-# Install the Agent Skill (universal: Claude Code, Cursor, Codex, Antigravity, ...)
 npx skills add matteodante/video-editor
-
-# Auto-register the MCP server + skill for detected local clients (safe .bak backups)
 node scripts/setup-agent.mjs
 ```
 
-From an installed macOS `Video Editor.app` (no separate Node install required):
-
-```sh
-ELECTRON_RUN_AS_NODE=1 "/Applications/Video Editor.app/Contents/MacOS/Video Editor" "/Applications/Video Editor.app/Contents/Resources/app/mcp/setup-agent.mjs"
-```
-
-Preview changes safely with `--dry-run`, or remove anytime with `--uninstall`.
+Preview changes safely with `--dry-run`, or disconnect anytime via **AI Agents → Disconnect AI Agents**.
 
 ---
 
@@ -122,8 +116,8 @@ sh scripts/build-ffmpeg-shared.sh        # macOS arm64 (or build-ffmpeg-shared-w
 npm --prefix desktop ci
 cargo xtask verify
 
-# 3. Run or package standalone desktop app
-./scripts/heavy.sh -- npm --prefix desktop/apps/standalone run package:dmg   # or package:mac
+# 3. Package standalone desktop app
+npm --prefix desktop/apps/standalone run package:dmg   # or package:mac / package:win
 ```
 
 See [ORIGINS.md](ORIGINS.md) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for clean-room origins and dependency attribution.
