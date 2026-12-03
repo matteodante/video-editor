@@ -21,6 +21,7 @@ import {
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { appVersion } from './app-version.mjs'
+import { releaseCargoEnv } from './release-cargo-env.mjs'
 
 if (process.platform !== 'win32') {
   console.error('package:win only runs on Windows')
@@ -57,7 +58,10 @@ function dirSizeBytes(dir) {
 }
 
 console.log('1/6 Building release editor-addon and editor-cli...')
-run('cargo', ['build', '--release', '-p', 'editor-addon', '-p', 'editor-cli'], { cwd: repoRoot })
+run('cargo', ['build', '--release', '-p', 'editor-addon', '-p', 'editor-cli'], {
+  cwd: repoRoot,
+  env: releaseCargoEnv(repoRoot),
+})
 
 console.log('2/6 Building standalone desktop UI and Electron shell...')
 if (!reuseUi || !existsSync(path.join(standaloneDir, 'dist/ui/index.html'))) {
