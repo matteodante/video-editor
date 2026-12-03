@@ -1,7 +1,7 @@
 /**
  * Media an agent names by path (task 2.2 slice 5, design §4.5).
  *
- * An agent that was handed "these six clips: /Volumes/…/DJI_…_0020_D.MP4" has
+ * An agent that was handed "these six clips: /Volumes/…/DJI_0001.MP4" has
  * paths, and a page cannot open a path: there is no `File` and no
  * `FileSystemFileHandle` to be had from a string (Chromium only makes a handle
  * from a picker or a drop). The desktop shell does have the file, and serves it
