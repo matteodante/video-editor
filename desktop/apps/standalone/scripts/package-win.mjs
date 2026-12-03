@@ -69,14 +69,22 @@ if (!reuseUi || !existsSync(path.join(standaloneDir, 'dist/ui/index.html'))) {
 }
 runNpm(['run', 'build:electron'], standaloneDir)
 
+function resolveVendorDir(relPath, marker) {
+  const candidates = [
+    path.join(repoRoot, 'vendor', relPath),
+    path.resolve(repoRoot, '..', 'vendor', relPath),
+  ]
+  return candidates.find((dir) => existsSync(path.join(dir, marker))) ?? candidates[0]
+}
+
 const cargoTargetDir = process.env.CARGO_TARGET_DIR
   ? path.resolve(process.env.CARGO_TARGET_DIR)
   : path.join(repoRoot, 'target')
 const addonBin = path.join(cargoTargetDir, 'release/editor_addon.dll')
 const editorBin = path.join(cargoTargetDir, 'release/editor.exe')
-const ffmpegRootDir = path.join(repoRoot, 'vendor/ffmpeg/windows-x86_64')
+const ffmpegRootDir = resolveVendorDir('ffmpeg/windows-x86_64', 'bin/avcodec-63.dll')
 const ffmpegBinDir = path.join(ffmpegRootDir, 'bin')
-const dxcDir = path.join(repoRoot, 'vendor/dxc/windows-x86_64')
+const dxcDir = resolveVendorDir('dxc/windows-x86_64', 'dxcompiler.dll')
 
 const FFMPEG_DLLS = ['avcodec-63.dll', 'avformat-63.dll', 'avutil-61.dll', 'swresample-7.dll']
 for (const dll of FFMPEG_DLLS) {

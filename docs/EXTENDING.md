@@ -92,13 +92,15 @@ The React editor (`@editor/ui`) accepts an optional `EditorExtensions` object fr
 
 | Slot | Purpose |
 |---|---|
-| `brand` | Custom `appName`, `Logo` component, CSS theme variables, and extra license notice sections |
+| `brand` | Custom `appName`, `Logo` component, `mcpServerName`, CSS theme variables, and extra license notice sections |
+| `i18nOverrides` | Per-locale translation overrides merged at runtime via `applyI18nOverrides` |
 | `previewOverlays` | Interactive canvas/DOM overlays rendered over `<VideoViewport/>` with exact player/project coordinates |
 | `clipPropertySections` | Additional inspector panels for selected timeline items |
 | `mediaLifecycle` | Deletion guards, media hydration, project saver hooks, and bundle export/import extras |
 | `animatableProperties` | Custom keyframeable clip properties |
 | `colorProfiles` | Extra input color-space options surfaced in the color inspector |
 | `telemetry` & `sdk` | Optional opt-in diagnostics and custom `studio.*` SDK namespaces for the scripting/MCP layer |
+| `onStartup` | Host initialization callback executed once when the desktop editor starts |
 
 Example composition root in a downstream Electron renderer:
 
@@ -115,6 +117,16 @@ export const customExtensions: EditorExtensions = {
   clipPropertySections: [MyCustomInspectorSection],
 }
 ```
+
+## 4. Electron Shell & MCP Configuration
+
+Downstream desktop shells call `launchDesktopShell` from `@editor/electron-main/app-shell` and supply host-level options without modifying core shell code:
+
+- `appTitle`, `scheme`, `addonPath`: application window title, custom URL scheme, and native `.node` addon path.
+- `cloudOrigin`, `cloudForwardedHeaders`, `aiServiceName`: optional remote API origin, forwarded headers, and service display name.
+- `enableAgentSetupMenu`: enables the native `AI Agents` top-level application menu (enabled in `apps/standalone/electron/main.ts`, omitted when a downstream shell manages agent setup inside the app).
+
+For headless agent integrations, `@editor/mcp-server` reads `MCP_SERVER_NAME` from the environment (defaulting to `video-editor`) alongside `EDITOR_*` binary, addon, media, and project paths.
 
 ## Boundary Verification
 

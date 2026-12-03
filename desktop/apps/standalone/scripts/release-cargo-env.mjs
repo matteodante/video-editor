@@ -8,14 +8,19 @@ import os from 'node:os'
 import path from 'node:path'
 
 export function releaseCargoEnv(repoRoot, env = process.env, platform = process.platform) {
+  const cargoTargetDir = env.CARGO_TARGET_DIR ? path.resolve(env.CARGO_TARGET_DIR) : undefined
   const remaps = [
     [os.homedir(), '~'],
     [repoRoot, '.'],
     [env.CARGO_HOME || path.join(os.homedir(), '.cargo'), 'cargo'],
   ]
-  if (env.CARGO_TARGET_DIR) remaps.push([env.CARGO_TARGET_DIR, 'target'])
+  if (cargoTargetDir) remaps.push([cargoTargetDir, 'target'])
   const flags = remaps.map(([from, to]) => `--remap-path-prefix=${path.resolve(from)}=${to}`)
   if (platform === 'darwin') flags.push('-Cstrip=debuginfo')
   const own = env.CARGO_ENCODED_RUSTFLAGS ?? (env.RUSTFLAGS ?? '').split(' ').filter(Boolean).join('\x1f')
-  return { ...env, CARGO_ENCODED_RUSTFLAGS: [own, ...flags].filter(Boolean).join('\x1f') }
+  return {
+    ...env,
+    ...(cargoTargetDir ? { CARGO_TARGET_DIR: cargoTargetDir } : {}),
+    CARGO_ENCODED_RUSTFLAGS: [own, ...flags].filter(Boolean).join('\x1f'),
+  }
 }

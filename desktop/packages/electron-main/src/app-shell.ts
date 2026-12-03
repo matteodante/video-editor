@@ -3,13 +3,16 @@ import {
   BrowserWindow,
   dialog,
   ipcMain,
+  Menu,
   protocol,
   safeStorage,
   screen,
   session,
   shell,
   systemPreferences,
+  type MenuItemConstructorOptions,
 } from 'electron'
+import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import {
@@ -67,6 +70,88 @@ export interface DesktopShellOptions {
   readonly mediaMap?: Record<string, string>
   readonly startRoute?: string
   readonly defaultWorkspace?: string
+  readonly enableAgentSetupMenu?: boolean
+}
+
+function findAgentSetupScript(uiDir: string): string | null {
+  const candidates = [
+    path.resolve(uiDir, '../../mcp/setup-agent.mjs'),
+    path.resolve(uiDir, '../../../../../scripts/setup-agent.mjs'),
+  ]
+  return candidates.find((p) => existsSync(p)) ?? null
+}
+
+function installApplicationMenu(win: BrowserWindow, uiDir: string): void {
+  if (process.env.EDITOR_SMOKE === '1') return
+  const setupScript = findAgentSetupScript(uiDir)
+  if (!setupScript) return
+
+  const runAgentSetup = (uninstall: boolean) => {
+    const args = uninstall ? [setupScript, '--uninstall'] : [setupScript]
+    execFile(
+      process.execPath,
+      args,
+      {
+        env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+        timeout: 15_000,
+        windowsHide: true,
+      },
+      (error, stdout, stderr) => {
+        const targetWin = win.isDestroyed() ? undefined : win
+        if (error) {
+          const detail = stderr?.trim() || error.message
+          if (targetWin) {
+            void dialog.showMessageBox(targetWin, {
+              type: 'error',
+              title: 'AI Agent Setup Failed',
+              message: uninstall
+                ? 'Could not disconnect AI agents cleanly.'
+                : 'Could not configure AI agents cleanly.',
+              detail,
+            })
+          }
+          return
+        }
+        const summary = stdout.trim()
+        const detail = uninstall
+          ? summary || 'Removed Video Editor MCP entries and skill files.'
+          : `${summary ? `${summary}\n\n` : ''}Restart Claude or Cursor to load the video-editor tools.`
+        if (targetWin) {
+          void dialog.showMessageBox(targetWin, {
+            type: 'info',
+            title: uninstall ? 'AI Agents Disconnected' : 'AI Agents Connected',
+            message: uninstall
+              ? 'Video Editor MCP & Skill removed.'
+              : 'Video Editor MCP & Skill are ready.',
+            detail,
+          })
+        }
+      },
+    )
+  }
+
+  const template: MenuItemConstructorOptions[] = [
+    ...(process.platform === 'darwin' ? [{ role: 'appMenu' as const }] : []),
+    { role: 'fileMenu' },
+    { role: 'editMenu' },
+    { role: 'viewMenu' },
+    { role: 'windowMenu' },
+    {
+      label: 'AI Agents',
+      submenu: [
+        {
+          label: 'Connect Claude & Cursor (MCP + Skill)',
+          click: () => runAgentSetup(false),
+        },
+        {
+          label: 'Disconnect AI Agents',
+          click: () => runAgentSetup(true),
+        },
+      ],
+    },
+  ]
+
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template))
 }
 
 export function launchDesktopShell(options: DesktopShellOptions): void {
@@ -209,6 +294,9 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
       },
     })
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    if (options.enableAgentSetupMenu) {
+      installApplicationMenu(win, options.uiDir)
+    }
 
     registerWorkspaceIpc({
       ipcMain,

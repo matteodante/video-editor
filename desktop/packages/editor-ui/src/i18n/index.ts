@@ -93,19 +93,37 @@ syncDocumentLanguage(i18n.resolvedLanguage ?? i18n.language ?? DEFAULT_LANGUAGE)
 i18n.on('languageChanged', syncDocumentLanguage)
 
 const loadedLanguages = new Set<string>([DEFAULT_LANGUAGE])
+const loadedBaseTrees = new Map<string, LocaleTree>([
+  [DEFAULT_LANGUAGE, structuredClone(enMerged)],
+])
 let activeI18nOverrides: Readonly<Record<string, LocaleTree>> = {}
+
+function replaceObjectContents(target: LocaleTree, source: LocaleTree): void {
+  for (const key of Object.keys(target)) {
+    delete target[key]
+  }
+  Object.assign(target, source)
+}
 
 export function applyI18nOverrides(
   overrides?: Readonly<Record<string, Record<string, unknown>>>,
 ): void {
   activeI18nOverrides = overrides ?? {}
   for (const lang of loadedLanguages) {
+    const base = loadedBaseTrees.get(lang)
+    if (!base) continue
+    const rebuilt = structuredClone(base)
     const patch = activeI18nOverrides[lang]
-    if (!patch) continue
-    if (lang === DEFAULT_LANGUAGE) {
-      deepMerge(enMerged, patch)
+    if (patch) {
+      deepMerge(rebuilt, patch)
     }
-    i18n.addResourceBundle(lang, 'translation', structuredClone(patch), true, true)
+    if (lang === DEFAULT_LANGUAGE) {
+      replaceObjectContents(enMerged, rebuilt)
+    }
+    if (i18n.hasResourceBundle(lang, 'translation')) {
+      i18n.removeResourceBundle(lang, 'translation')
+    }
+    i18n.addResourceBundle(lang, 'translation', rebuilt, false, true)
   }
 }
 
@@ -124,6 +142,7 @@ export async function loadLanguageResources(lang: string): Promise<void> {
     const mod = await loader()
     deepMerge(tree, normalizePartialSlice(path, mod.default ?? {}))
   }
+  loadedBaseTrees.set(resolved, structuredClone(tree))
   const override = activeI18nOverrides[resolved]
   if (override) {
     deepMerge(tree, override)

@@ -165,6 +165,7 @@ const editorBin = path.join(cargoTargetDir, 'release/editor')
 const ffmpegLibCandidates = [
   ...rpathsOf(addonBin),
   path.join(repoRoot, 'vendor/ffmpeg/macos-arm64/lib'),
+  path.resolve(repoRoot, '..', 'vendor/ffmpeg/macos-arm64/lib'),
 ]
 const ffmpegLibDir = ffmpegLibCandidates.find((dir) => existsSync(path.join(dir, 'libavcodec.63.dylib')))
 if (!ffmpegLibDir) {

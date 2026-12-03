@@ -13,13 +13,18 @@ function firstExisting(candidates) {
   return candidates.find((p) => p && existsSync(p))
 }
 
+const cargoTargetDir = process.env.CARGO_TARGET_DIR ? path.resolve(process.env.CARGO_TARGET_DIR) : null
+
 function findEditorCli() {
   if (process.env.EDITOR_CLI_BIN) return process.env.EDITOR_CLI_BIN
   const exe = process.platform === 'win32' ? 'editor.exe' : 'editor'
   return firstExisting([
     path.resolve(here, '../bin', exe),
+    ...(cargoTargetDir ? [path.join(cargoTargetDir, 'release', exe), path.join(cargoTargetDir, 'debug', exe)] : []),
     path.resolve(here, '../../../../target/release', exe),
     path.resolve(here, '../../../../target/debug', exe),
+    path.resolve(here, '../../../../../target/release', exe),
+    path.resolve(here, '../../../../../target/debug', exe),
   ])
 }
 
@@ -28,8 +33,11 @@ function findAddon() {
   const libName = process.platform === 'win32' ? 'editor_addon.dll' : 'libeditor_addon.dylib'
   return firstExisting([
     path.resolve(here, '../dist/editor_bridge.node'),
+    ...(cargoTargetDir ? [path.join(cargoTargetDir, 'release', libName), path.join(cargoTargetDir, 'debug', libName)] : []),
     path.resolve(here, '../../../../target/release', libName),
     path.resolve(here, '../../../../target/debug', libName),
+    path.resolve(here, '../../../../../target/release', libName),
+    path.resolve(here, '../../../../../target/debug', libName),
   ])
 }
 
@@ -42,10 +50,12 @@ function findFfmpegDir() {
           path.resolve(here, '../bin'),
           path.resolve(here, '../../../'),
           path.resolve(here, '../../../../vendor/ffmpeg/windows-x86_64/bin'),
+          path.resolve(here, '../../../../../vendor/ffmpeg/windows-x86_64/bin'),
         ]
       : [
           path.resolve(here, '../ffmpeg'),
           path.resolve(here, '../../../../vendor/ffmpeg/macos-arm64/lib'),
+          path.resolve(here, '../../../../../vendor/ffmpeg/macos-arm64/lib'),
         ]
   return candidates.find((dir) => existsSync(path.join(dir, marker)))
 }
@@ -57,6 +67,7 @@ function findDxcDll() {
     path.resolve(here, '../bin/dxcompiler.dll'),
     path.resolve(here, '../../../dxcompiler.dll'),
     path.resolve(here, '../../../../vendor/dxc/windows-x86_64/dxcompiler.dll'),
+    path.resolve(here, '../../../../../vendor/dxc/windows-x86_64/dxcompiler.dll'),
   ])
 }
 
