@@ -1021,7 +1021,8 @@ function printMarkdownSummary(report) {
   console.log(`Runs per contender: ${report.config.runs} (after ${report.config.warmup} warmup, interleaved)`)
   for (const wl of report.workloads) {
     console.log(`\n### ${wl.title} (${wl.frames} frames @ 59.94 fps)`)
-    console.log('| Contender | Median Wall | Range (min-max) | Median FPS | Output Codec / Depth | Peak RSS | Total CPU |')
+    const memHeader = process.platform === 'win32' ? 'Peak commit (tree)' : 'Peak RSS'
+    console.log(`| Contender | Median Wall | Range (min-max) | Median FPS | Output Codec / Depth | ${memHeader} | Total CPU |`)
     console.log('|---|---:|---:|---:|---|---:|---:|')
     for (const c of wl.results) {
       const s = c.summary
