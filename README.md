@@ -91,7 +91,7 @@ Another editor finishes sooner in these cases:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/chart-competitors-ram-dark.svg">
-  <img alt="Bar chart of the peak memory each editor uses while it exports the timeline as ProRes 422 HQ, for each measured machine. The summary table above has the same numbers." src="docs/media/chart-competitors-ram-light.svg" width="640">
+  <img alt="Bar chart of the peak memory each editor uses while it exports the timeline, for each measured machine. The summary table above has the same numbers." src="docs/media/chart-competitors-ram-light.svg" width="640">
 </picture>
 
 ### Run it yourself

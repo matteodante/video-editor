@@ -46,21 +46,27 @@ const CONTENDER_MODES = {
   'ffmpeg-vt-hevc10': 'hevc_videotoolbox, 10-bit',
   'ffmpeg-vt-prores-hq': 'prores_videotoolbox, HQ',
   'ffmpeg-vt-h264': 'h264_videotoolbox',
+  'ffmpeg-nvenc-hevc10': 'hevc_nvenc, 10-bit',
+  'ffmpeg-prores-ks-hq': 'prores_ks on the CPU, HQ',
+  'ffmpeg-nvenc-h264': 'h264_nvenc',
 }
 
 const WORKLOADS = {
   'mixed-4k10-delivery': {
     name: '10-bit delivery file',
+    short: '10-bit HEVC',
     detail: 'HEVC or H.264, 60 Mbps, AAC audio',
     wantsTenBit: true,
   },
   'mixed-4k10-prores': {
     name: '10-bit master',
+    short: 'ProRes 422 HQ',
     detail: 'ProRes 422 HQ, PCM audio',
     wantsTenBit: true,
   },
   'mixed-4k8-h264': {
     name: '8-bit delivery file',
+    short: '8-bit H.264',
     detail: 'H.264 High, 60 Mbps, AAC audio',
     wantsTenBit: false,
   },
@@ -90,8 +96,27 @@ const SHOWCASE = {
   },
 }
 
-/** The export every chart of memory and CPU time shows: the one job all three editors write in the same codec. */
-const RESOURCE_WORKLOAD = 'mixed-4k10-prores'
+/**
+ * The exports a chart of memory or CPU time can show, the preferred one first: ProRes, which all three editors
+ * write in the same codec, then the two delivery files. The chart takes the first one that video-editor ran on
+ * every machine (it writes ProRes on macOS only).
+ */
+const RESOURCE_ORDER = ['mixed-4k10-prores', 'mixed-4k8-h264', 'mixed-4k10-delivery']
+
+/** How a timeline run was measured, by the system it ran on, for a report that does not say so itself. */
+const MEASURED_WITH = {
+  darwin: {
+    wrapper: '/usr/bin/time -l',
+    cpu: 'user and system time of the editor process and the children it waited for',
+    memory: 'maximum resident set size (ru_maxrss)',
+  },
+}
+
+/** What a machine's peak memory figure counts, in the few words a chart has room for. */
+const MEMORY_KINDS = {
+  resident: 'the resident memory of the largest process',
+  committed: 'the memory committed by the whole process tree',
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // Data: files -> one model
@@ -133,7 +158,7 @@ function describeMachine(id, files) {
   const cpu = String(raw.cpuModel ?? raw.cpu ?? 'unknown CPU')
   return {
     id,
-    label: raw.label ?? MACHINES[id]?.label ?? id,
+    label: MACHINES[id]?.label ?? raw.label ?? id,
     os: raw.os ?? osName(platform, release),
     cpu: cpu.replace(/\s+/g, ' ').trim(),
     threads: raw.cpus ?? raw.cores ?? null,
@@ -165,20 +190,27 @@ function shortVersion(text) {
   return match ? `${match[1]}.${match[2]}` : null
 }
 
-function contenderRow(result, versions, wantsTenBit) {
-  const productId = Object.keys(PRODUCTS).find((key) => result.id.startsWith(key))
+/** Whose row this is and what it exports, from its id and its label in the report. */
+function contenderIdentity(id, label, versions) {
+  const productId = Object.keys(PRODUCTS).find((key) => id.startsWith(key))
   const product = PRODUCTS[productId]
-  const parsed = /^(.*?)\s*\((.*)\)\s*$/.exec(result.label ?? '')
+  const parsed = /^(.*?)\s*\((.*)\)\s*$/.exec(label ?? '')
+  return {
+    id,
+    product: productId ?? null,
+    role: product?.role ?? 'competitor',
+    name: product?.name ?? parsed?.[1] ?? id,
+    version: shortVersion(versions?.[productId]),
+    mode: CONTENDER_MODES[id] ?? parsed?.[2] ?? '',
+  }
+}
+
+function contenderRow(result, versions, wantsTenBit) {
   const output = result.verifiedOutput ?? {}
   const bits = bitDepth(output.pixFmt)
   const summary = result.summary ?? {}
   return {
-    id: result.id,
-    product: productId ?? null,
-    role: product?.role ?? 'competitor',
-    name: product?.name ?? parsed?.[1] ?? result.id,
-    version: shortVersion(versions?.[productId]),
-    mode: CONTENDER_MODES[result.id] ?? parsed?.[2] ?? '',
+    ...contenderIdentity(result.id, result.label, versions),
     codec: output.codec ?? null,
     profile: output.profile ?? null,
     pixFmt: output.pixFmt ?? null,
@@ -221,6 +253,10 @@ function normalizeCompetitors(report) {
       frames: workload.frames,
       seconds: workload.frames / TIMELINE_FPS,
       rows,
+      notMeasured: (workload.notMeasured ?? []).map((entry) => ({
+        ...contenderIdentity(entry.id, entry.label, versions),
+        reason: entry.reason ?? '',
+      })),
       versus: {
         wallSec: compare(rows, 'wallSec'),
         peakRssMb: compare(rows, 'peakRssMb'),
@@ -234,9 +270,13 @@ function normalizeCompetitors(report) {
     frames: probe.frames,
     seconds: probe.clipSeconds,
   }))
+  const platform = String(report.machine?.platform ?? '').split(' ')[0]
+  const measure = report.measurement ?? MEASURED_WITH[platform] ?? null
   return {
     runs: report.config?.runs ?? null,
     warmup: report.config?.warmup ?? null,
+    measure,
+    memoryKind: measure ? (/commit/i.test(measure.memory) ? 'committed' : 'resident') : null,
     versions: {
       filmcraft: shortVersion(versions.filmcraft),
       effectcraft: shortVersion(versions.effectcraft),
@@ -283,6 +323,10 @@ function normalizeShowcase(report) {
     load: report.machine?.loadAvg1_5_15 ?? null,
     results,
     baselines,
+    notMeasured: (report.notMeasured ?? []).map((entry) => {
+      const { id, role, name, detail } = showcaseRow(entry, false)
+      return { id, role, name, detail, reason: entry.reason ?? '' }
+    }),
     ofHardware: share(core, hardware),
     timesCpu: share(core, cpu),
   }
@@ -303,6 +347,10 @@ function buildModel(files) {
   for (const file of files) {
     if (file.suite === 'competitors') model.competitors[file.machineId] = normalizeCompetitors(file.report)
     else model.showcase[file.machineId] = normalizeShowcase(file.report)
+  }
+  model.resource = {
+    peakRssMb: resourceWorkload(model, 'peakRssMb'),
+    totalCpuSec: resourceWorkload(model, 'totalCpuSec'),
   }
   return model
 }
@@ -389,6 +437,23 @@ function timelineWorkloadIds(model, wanted = () => true) {
 }
 
 const workloadOf = (model, machine, id) => model.competitors[machine.id]?.workloads.find((w) => w.id === id)
+
+function oursIn(model, machine, id, metric) {
+  return workloadOf(model, machine, id)?.rows.find((row) => row.role === 'ours' && row[metric]) ?? null
+}
+
+/** The export a chart of memory or CPU time shows: see RESOURCE_ORDER. */
+function resourceWorkload(model, metric) {
+  const machines = machinesWith(model, 'competitors')
+  const ran = (machine, id) => Boolean(oursIn(model, machine, id, metric))
+  return (
+    RESOURCE_ORDER.find((id) => machines.length > 0 && machines.every((m) => ran(m, id))) ??
+    RESOURCE_ORDER.find((id) => machines.some((m) => ran(m, id))) ??
+    null
+  )
+}
+
+const modeNote = (row) => (row.mode ? `${contenderName(row)} (${row.mode})` : contenderName(row))
 
 // ---------------------------------------------------------------------------------------------------------------
 // SVG
@@ -630,13 +695,14 @@ function chartHead(col, model, title, about, lead) {
 }
 
 /** With one machine its name goes in the lead; with several, each gets a headed column. */
-function machineHeads(col, machines) {
+function machineHeads(col, machines, extra = null) {
   if (machines.length < 2) return
   col.space(18)
   const heads = panelsOf(col, machines.length)
   heads.forEach((head, i) => {
     head.paragraph(machines[i].label, { size: TYPE.head, weight: 700 })
     head.paragraph(machineLine(machines[i]), { size: TYPE.note, fill: col.t.muted })
+    if (extra) head.paragraph(extra(machines[i]), { size: TYPE.note, fill: col.t.muted })
   })
   joinPanels(col, heads)
 }
@@ -702,17 +768,17 @@ const COMPETITOR_CHARTS = {
   wallSec: {
     title: (seconds) => `Exporting a ${seconds}-second 4K timeline`,
     about: () => `${sentence(TIMELINE_CONTENTS).slice(0, -1)}, at 59.94 fps.`,
-    only: null,
+    resource: false,
   },
   peakRssMb: {
-    title: (seconds, single) => (single ? 'Peak memory while exporting ProRes 422 HQ' : 'Peak memory during each export'),
+    title: (seconds, only) => (only ? `Peak memory while exporting ${WORKLOADS[only].short}` : 'Peak memory during each export'),
     about: (seconds) => `A ${seconds}-second 4K timeline of ${TIMELINE_CONTENTS}.`,
-    only: RESOURCE_WORKLOAD,
+    resource: true,
   },
   totalCpuSec: {
-    title: (seconds, single) => (single ? 'CPU time spent exporting ProRes 422 HQ' : 'CPU time spent on each export'),
+    title: (seconds, only) => (only ? `CPU time spent exporting ${WORKLOADS[only].short}` : 'CPU time spent on each export'),
     about: (seconds) => `A ${seconds}-second 4K timeline of ${TIMELINE_CONTENTS}.`,
-    only: RESOURCE_WORKLOAD,
+    resource: true,
   },
 }
 
@@ -723,21 +789,37 @@ function competitorsChart(model, theme, metric) {
   const machines = machinesWith(model, 'competitors')
   const measured = (workload) => !workload.reference && workload.rows.some((row) => row[metric])
   const all = timelineWorkloadIds(model, measured)
-  const single = all.includes(chart.only)
-  const ids = single ? [chart.only] : all
+  const wanted = chart.resource ? model.resource[metric] : null
+  const only = all.includes(wanted) ? wanted : null
+  const ids = only ? [only] : all
   if (ids.length === 0) return null
 
-  const cells = machines.flatMap((m) => ids.map((id) => workloadOf(model, m, id)).filter(Boolean))
-  const values = cells.flatMap((w) => w.rows.filter((row) => row[metric]).map((row) => row[metric].median))
-  const axis = sharedAxis(values, words.value, words.unit)
+  // Two machines that count memory in different ways each get their own scale: their bars must not be compared.
+  const kinds = new Set(machines.map((m) => model.competitors[m.id].memoryKind))
+  const ownScales = metric === 'peakRssMb' && kinds.size > 1
+  const cellsOf = (machine) => ids.map((id) => workloadOf(model, machine, id)).filter(Boolean)
+  const valuesOf = (list) => list.flatMap((w) => w.rows.filter((row) => row[metric]).map((row) => row[metric].median))
+  const cells = machines.flatMap(cellsOf)
+  const shared = sharedAxis(valuesOf(cells), words.value, words.unit)
+  const axes = machines.map((m) => {
+    const own = ownScales ? valuesOf(cellsOf(m)) : []
+    return own.length ? sharedAxis(own, words.value, words.unit) : shared
+  })
   const seconds = Math.round(cells[0].seconds)
-  const title = chart.title(seconds, single)
+  const title = chart.title(seconds, only)
   const runs = medianOf(machines.map((m) => model.competitors[m.id].runs))
   const warmed = machines.every((m) => model.competitors[m.id].warmup > 0)
+  const facts = ownScales
+    ? [words.hint, runs, 'Each machine counts memory its own way, so compare bars inside one machine']
+    : [words.hint, runs]
 
   const col = new Column(t, CANVAS.pad, CANVAS.width - 2 * CANVAS.pad)
-  chartHead(col, model, title, chart.about(seconds), leadFor(machines, [words.hint, runs]))
-  machineHeads(col, machines)
+  chartHead(col, model, title, chart.about(seconds), leadFor(machines, facts, !ownScales))
+  machineHeads(
+    col,
+    machines,
+    ownScales ? (m) => `Counts ${MEMORY_KINDS[model.competitors[m.id].memoryKind] ?? 'memory in a way its report does not name'}.` : null,
+  )
 
   for (const id of ids) {
     const named = cells.find((w) => w.id === id)
@@ -751,7 +833,7 @@ function competitorsChart(model, theme, metric) {
         return
       }
       for (const row of drawn) {
-        barRow(panel, axis, {
+        barRow(panel, axes[i], {
           name: contenderName(row),
           mode: modeOf(row),
           strong: row.role === 'ours',
@@ -760,11 +842,11 @@ function competitorsChart(model, theme, metric) {
           faded: row.wrote8Bit,
         })
       }
-      axisLabels(panel, axis)
+      axisLabels(panel, axes[i])
       const said = versusWords(workload.versus[metric], metric)
       if (said.length) panel.paragraph(sentence(listed(said)), { size: TYPE.label, weight: 700 })
       const notes = []
-      const missing = workload.rows.filter((row) => !row[metric]).map(contenderName)
+      const missing = [...workload.rows.filter((row) => !row[metric]), ...workload.notMeasured].map(modeNote)
       if (missing.length) notes.push(`Not measured here: ${missing.join(', ')}.`)
       if (metric === 'wallSec') {
         for (const row of eightBitShortcuts(workload)) {
@@ -848,6 +930,11 @@ function ceilingChart(model, theme) {
     axisLabels(panel, axis)
     const said = ceilingWords(model.showcase[machines[i].id])
     if (said) panel.paragraph(said, { size: TYPE.label, weight: 700 })
+    const absent = model.showcase[machines[i].id].notMeasured.map((entry) => midSentence(entry.name))
+    if (absent.length) {
+      panel.space(3)
+      panel.paragraph(`Not measured here: ${absent.join(', ')}.`, { size: TYPE.note, fill: t.muted })
+    }
   })
   joinPanels(col, panels)
   chartFoot(
@@ -949,10 +1036,6 @@ const megabytes = (v) => `${whole(v)} MB`
 const orDash = (s, format) => (s ? format(s.median) : 'not measured')
 const probed = (row) => [row.codec, row.profile].filter(Boolean).join(' ') + (row.pixFmt ? `, \`${row.pixFmt}\`` : '')
 
-function oursIn(model, machine, id, metric) {
-  return workloadOf(model, machine, id)?.rows.find((row) => row.role === 'ours' && row[metric]) ?? null
-}
-
 /** One cell of the README's opening table: our figure in bold, then how it compares. */
 function headlineCell(model, machine, id, metric) {
   const ours = oursIn(model, machine, id, metric)
@@ -965,10 +1048,11 @@ function headlineBlock(model) {
   const machines = machinesWith(model, 'competitors')
   if (machines.length === 0) return 'No machine has run the timeline suite yet.'
   const seconds = Math.round(model.competitors[machines[0].id].workloads[0].seconds)
+  const memory = model.resource.peakRssMb
   const rows = [
     ['10-bit HEVC, time', 'mixed-4k10-delivery', 'wallSec'],
     ['ProRes 422 HQ, time', 'mixed-4k10-prores', 'wallSec'],
-    ['ProRes 422 HQ, peak memory', 'mixed-4k10-prores', 'peakRssMb'],
+    ...(memory ? [[`${WORKLOADS[memory].short}, peak memory`, memory, 'peakRssMb']] : []),
   ]
     .filter(([, id, metric]) => machines.some((m) => oursIn(model, m, id, metric)))
     .map(([name, id, metric]) => [name, ...machines.map((m) => headlineCell(model, m, id, metric))])
@@ -1004,7 +1088,8 @@ function summaryBlock(model) {
             .join('<br>')
         }
         const probe = data.probes.find((p) => p.workload === id && p.name === product.name)
-        return probe ? `not timed (${f2(probe.fps.median)} fps on a ${f1(probe.seconds)} s clip)` : 'not run'
+        if (probe) return `not timed (${f2(probe.fps.median)} fps on a ${f1(probe.seconds)} s clip)`
+        return workload?.notMeasured.some((entry) => entry.name === product.name) ? 'not measured' : 'not run'
       })
       const peaks = data.workloads
         .filter((w) => ids.includes(w.id))
@@ -1174,6 +1259,10 @@ function contenderTable(model, id) {
         orDash(probe.totalCpuSec, seconds2),
       ])
     }
+    for (const entry of workload?.notMeasured ?? []) {
+      const name = `${contenderName(entry)}, ${entry.mode}`
+      rows.push([machine.label, entry.role === 'ours' ? `**${name}**` : name, '', `not measured: ${entry.reason}`, '', '', ''])
+    }
   }
   return table(
     ['Machine', 'Export', 'File written (ffprobe)', 'Time, median (lowest to highest)', 'fps', 'Peak memory', 'CPU time'],
@@ -1219,15 +1308,26 @@ function referenceBlock(model) {
         ['l', 'l', 'r', 'r', 'r', 'r', 'r'],
         machines.flatMap((machine) => {
           const workload = workloadOf(model, machine, id)
-          return workload.rows.map((row) => [
-            machine.label,
-            `ffmpeg ${row.mode}`,
-            String(workload.frames),
-            orDash(row.fps, f1),
-            orDash(row.wallSec, seconds2),
-            orDash(row.peakRssMb, megabytes),
-            orDash(row.totalCpuSec, seconds2),
-          ])
+          return [
+            ...workload.rows.map((row) => [
+              machine.label,
+              `ffmpeg ${row.mode}`,
+              String(workload.frames),
+              orDash(row.fps, f1),
+              orDash(row.wallSec, seconds2),
+              orDash(row.peakRssMb, megabytes),
+              orDash(row.totalCpuSec, seconds2),
+            ]),
+            ...workload.notMeasured.map((entry) => [
+              machine.label,
+              `ffmpeg ${entry.mode}`,
+              '',
+              '',
+              `not measured: ${entry.reason}`,
+              '',
+              '',
+            ]),
+          ]
         }),
       ),
       '',
@@ -1256,6 +1356,9 @@ function showcaseBlock(model) {
         row.sizeMb == null ? '' : `${f2(row.sizeMb)} MB`,
       ])
     }
+    for (const entry of data.notMeasured) {
+      rows.push([machine.label, `${entry.name}<br>${entry.detail}`, '', `not measured: ${entry.reason}`, '', '', '', ''])
+    }
   }
   const said = machinesWith(model, 'showcase')
     .map((machine) => [machine, ceilingWords(model.showcase[machine.id])])
@@ -1273,6 +1376,29 @@ function showcaseBlock(model) {
   ]
     .join('\n')
     .trim()
+}
+
+/** How each machine's timeline report counted CPU time and memory, in the report's own words. */
+function measureBlock(model) {
+  const machines = machinesWith(model, 'competitors').filter((m) => model.competitors[m.id].measure)
+  if (machines.length === 0) return 'No report says how it counted CPU time and memory.'
+  const rows = machines.map((machine) => {
+    const { wrapper, cpu, memory } = model.competitors[machine.id].measure
+    return [`**${machine.label}**`, `\`${wrapper}\``, cpu, memory]
+  })
+  const kinds = new Set(machines.map((m) => model.competitors[m.id].memoryKind))
+  const differ =
+    kinds.size > 1
+      ? [
+          '',
+          'These machines count peak memory in different ways. Compare the memory of two editors on one machine, not the memory of one editor on two machines.',
+        ]
+      : []
+  return [
+    ...testNote(model),
+    table(['Machine', 'Timed with', 'CPU time counts', 'Peak memory counts'], ['l', 'l', 'l', 'l'], rows),
+    ...differ,
+  ].join('\n')
 }
 
 function coverageBlock(model) {
@@ -1297,6 +1423,7 @@ const DOCS = {
     timeline: timelineBlock,
     reference: referenceBlock,
     showcase: showcaseBlock,
+    measure: measureBlock,
     coverage: coverageBlock,
   },
 }

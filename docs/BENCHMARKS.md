@@ -93,21 +93,21 @@ Each editor gets the same three jobs. The table shows how each job was requested
 
 ### Peak memory and CPU time
 
-The two charts show the ProRes 422 HQ export, because it is the one job that all three editors write in the same codec. The tables above have the memory and the CPU time of every export.
+Each of the two charts shows one export, and its title names it. That export is ProRes 422 HQ while `video-editor` has run it on every machine on this page, because all three editors write it in the same codec. `video-editor` writes ProRes on macOS only. When a machine with another system is on this page, both charts show the 8-bit H.264 export, which every editor runs everywhere. The tables above have the memory and the CPU time of every export.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="media/chart-competitors-ram-dark.svg">
-  <img alt="Bar chart of the peak memory each editor uses while it exports the timeline as ProRes 422 HQ, for each measured machine. The tables above have the same numbers." src="media/chart-competitors-ram-light.svg" width="640">
+  <img alt="Bar chart of the peak memory each editor uses while it exports the timeline, for each measured machine. The tables above have the same numbers." src="media/chart-competitors-ram-light.svg" width="640">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="media/chart-competitors-cpu-dark.svg">
-  <img alt="Bar chart of the CPU time each editor spends while it exports the timeline as ProRes 422 HQ, for each measured machine. The tables above have the same numbers." src="media/chart-competitors-cpu-light.svg" width="640">
+  <img alt="Bar chart of the CPU time each editor spends while it exports the timeline, for each measured machine. The tables above have the same numbers." src="media/chart-competitors-cpu-light.svg" width="640">
 </picture>
 
 ### The encoder alone, as a reference
 
-On macOS the script also sends frames of the first clip through the VideoToolbox encoders of `ffmpeg`, with no grade and no overlays. These rows show how fast the hardware encoder runs when it has nothing else to do. They are not editors, so no ratio uses them.
+The script also sends frames of the first clip through `ffmpeg` alone, with no grade and no overlays. The table names the encoder of each row. These rows show how fast an encoder runs when it has nothing else to do. They are not editors, so no ratio uses them.
 
 <!-- bench:reference -->
 
@@ -125,7 +125,7 @@ On macOS the script also sends frames of the first clip through the VideoToolbox
 
 - **4K 10-bit graded export.** `video-editor` scales the clip to 3840x2160 at 59.94 fps, applies colour wheels and a vignette, and writes HEVC Main 10 at 0.25 bits per pixel with AAC audio.
 - **Optical-flow speed ramp with 180° motion blur.** The clip is 1080x1920 at 59.94 fps. Its speed goes from 1.5x to 0.5x and back to 1.5x, with the in-between frames made by optical flow. A 180° vector motion blur and the colour grade run in the same pass.
-- **Hardware encoder alone.** `ffmpeg` scales the same frames to 3840x2160 and encodes them with a hardware HEVC encoder at the same bitrate. On macOS that encoder is `hevc_videotoolbox`. No colour work runs.
+- **Hardware encoder alone.** `ffmpeg` scales the same frames to 3840x2160 and encodes them with the hardware HEVC encoder of the machine at the same bitrate. The table names that encoder. No colour work runs.
 - **CPU encoder alone.** `ffmpeg` does the same with `libx265 -preset medium`. This row runs 3 times at most, because one run takes minutes.
 
 <picture>
@@ -160,16 +160,24 @@ Each cell is the median of the timed runs. The lowest and the highest run stand 
 1. **Each export runs in its own process.** No editor starts with the caches of another.
 2. **One warmup, then turns.** The script throws away the first run of each editor. In each timed round the editors then run one after another, and the order rotates from round to round: `A, B, C`, then `B, C, A`. Background load and drift reach every editor equally.
 3. **The time is the whole process.** It runs from the start of the process to its exit, so it includes project load, decode, render, encode, and file write.
-4. **Memory and CPU time come from the system.** On macOS, `/usr/bin/time -l` reports the peak resident memory of each process and its user and system CPU time. CPU time adds up all cores, so it can be longer than the time on the clock. When a report has no such figure for an editor, the table says "not measured" and the chart leaves the bar out.
+4. **Memory and CPU time come from the system.** Each system counts them in its own way, and the table under this list says how each machine did. CPU time adds up all cores, so it can be longer than the time on the clock. When a report has no such figure for an editor, the table says "not measured" and the chart leaves the bar out.
 5. **The script checks every file.** `ffprobe` must find a 3840x2160 video stream, a frame count within 2 of 540, and an audio stream. The `signalstats` filter of `ffmpeg` then reads the brightness at 1.5 s, 4.5 s, and 7.5 s, one point inside each clip, to prove that the picture is not black. A failed check stops the benchmark.
 6. **The bit depth comes from the file, not from the setting.** The tables print the codec, the profile, and the pixel format that `ffprobe` found. When an editor was asked for 10-bit and its file is 8-bit, the table says so, the chart fades the bar, and no ratio counts that row.
 
+<!-- bench:measure -->
+
+| Machine | Timed with | CPU time counts | Peak memory counts |
+|---|---|---|---|
+| **Apple M4** | `/usr/bin/time -l` | user and system time of the editor process and the children it waited for | maximum resident set size (ru_maxrss) |
+
+<!-- /bench:measure -->
+
 ### The one-clip suite
 
-1. **The `video-editor` exports run inside one Node process.** The time runs from the export call to the finished file. Each `ffmpeg` row times the whole `ffmpeg` process.
+1. **Each `video-editor` job keeps one warm process.** Its warmup and its timed runs share that process, and the time of a run goes from the export call to the finished file. Each `ffmpeg` row times the whole `ffmpeg` process.
 2. **One warmup, then the timed runs back to back.** Each job finishes its warmup and its timed runs before the next job starts.
 3. **The script checks every file that `video-editor` writes.** `ffprobe` must find HEVC, a 10-bit pixel format, the expected size, the exact frame count, and an AAC stream.
-4. **This suite records no memory and no CPU time.**
+4. **This page shows no memory and no CPU time for this suite.**
 
 ## What limits each number on the Apple M4
 
@@ -196,10 +204,10 @@ A machine that reads "not yet" has no number anywhere on this page. The list bel
 - **DaVinci Resolve and other editors without a scripted export.** The free edition of DaVinci Resolve keeps external scripting for the paid Studio edition, so the script cannot drive it. A hand-timed export does not compare with a scripted median, so this page has no such row.
 - **EffectCraft's 10-bit HEVC on the full timeline.** Its software HEVC Main 10 encoder was too slow to run the timeline five times. The 10-bit delivery table shows the one short test clip that it encoded. That clip ran once, so it has no range.
 - **Picture quality.** The delivery exports ask every editor for the same bitrate, but nobody computed a quality score such as PSNR, SSIM, or VMAF. Two encoders can produce different pictures at the same bitrate.
-- **GPU memory, power, and heat.** Peak memory is the resident memory of the process. The scripts record nothing about GPU memory, power draw, or temperature.
+- **GPU memory, power, and heat.** Peak memory counts system memory only, in the way the method section gives for each machine. This page has no figure for GPU memory, power draw, or temperature.
 - **Playback and editing.** The scripts time exports only. They say nothing about how the timeline plays or how the interface responds.
 - **Longer and heavier work.** The timeline lasts 9 seconds and the clips last 10 and 5 seconds. Nothing here covers a long edit, 8K, HDR, or many tracks.
-- **An idle machine.** The machines section gives the load average of each suite. The Apple M4 was busy during the timeline suite. The editors took turns under that load, so the ratios stand, but the times can be shorter on an idle machine.
+- **An idle machine.** The machines section gives the load average of each suite where the report has one. The Apple M4 was busy during the timeline suite. The editors took turns under that load, so the ratios stand, but the times can be shorter on an idle machine.
 - **Single runs on the Apple M4.** Its numbers were copied from the tables that this page published before the scripts kept their raw reports. The single runs are gone, and so are the ranges of frame rate, memory, and CPU time.
 - **Other systems.** No Linux machine, no Intel Mac, and no AMD or Intel GPU has run the suites.
 
@@ -225,7 +233,7 @@ node scripts/bench-showcase.mjs --runs=5 --ffmpeg-baseline --out-json=showcase.j
    node scripts/generate-charts.mjs --import=showcase.json --machine=windows-rtx5070ti
    ```
 
-   Each command copies the report to `docs/bench-data/<suite>-<machine>.json` and then writes the charts and the tables again.
+   Each command copies the report to `docs/bench-data/<suite>-<machine>.json` and then writes the charts and the tables again. A report that already sits in that folder under that name needs no import: run `node scripts/generate-charts.mjs` alone.
 3. Check that nothing on disk differs from the data, then commit the reports, the charts, and the two documents together.
 
    ```sh
