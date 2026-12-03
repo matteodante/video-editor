@@ -75,7 +75,7 @@ The timeline is 9 seconds of 4K at 59.94 fps. It holds three clips in three code
 | Editor | 10-bit delivery file | 10-bit master | 8-bit delivery file | Peak memory |
 |---|---:|---:|---:|---:|
 | **video-editor** | 11.6 s | 12.0 s | 11.5 s | 782 to 872 MB |
-| FilmCraft 0.21 | 10.3 s (HEVC hardware, wrote 8-bit)<br>37.2 s (H.264 High 10) | 30.3 s | 10.1 s | 3,569 to 4,033 MB |
+| FilmCraft 0.21 | 10.4 s (HEVC hardware, wrote 8-bit)<br>37.2 s (H.264 High 10) | 30.3 s | 10.1 s | 3,569 to 4,033 MB |
 | EffectCraft 0.26 | not timed (0.74 fps on a 1.0 s clip) | 48.0 s | 41.0 s | 6,454 to 6,838 MB |
 
 <!-- /bench:summary -->
@@ -84,7 +84,7 @@ Another editor finishes sooner in these cases:
 
 <!-- bench:tradeoff -->
 
-- **10-bit delivery file, Apple M4.** FilmCraft 0.21 (HEVC hardware) finishes in 10.3 s, video-editor in 11.6 s. The file FilmCraft writes there is 8-bit, not the 10-bit that was asked for.
+- **10-bit delivery file, Apple M4.** FilmCraft 0.21 (HEVC hardware) finishes in 10.4 s, video-editor in 11.6 s. The file FilmCraft writes there is 8-bit, not the 10-bit that was asked for.
 - **8-bit delivery file, Apple M4.** FilmCraft 0.21 (H.264 hardware) finishes in 10.1 s, video-editor in 11.5 s. FilmCraft uses 4.8x the memory to do it.
 
 <!-- /bench:tradeoff -->

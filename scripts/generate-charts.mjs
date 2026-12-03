@@ -359,8 +359,17 @@ function buildModel(files) {
 // Words and numbers
 // ---------------------------------------------------------------------------------------------------------------
 
-const f1 = (value) => value.toFixed(1)
-const f2 = (value) => value.toFixed(2)
+/**
+ * A number with a fixed count of decimals, a tie rounded up on the decimal the report stores: 10.35 reads 10.4.
+ * `toFixed` alone prints 10.3, because the nearest double to 10.35 is just under it, and a page that formats the
+ * same report with Intl.NumberFormat prints 10.4.
+ */
+function fixed(value, places) {
+  const shifted = Number(`${value}e${places}`)
+  return Number.isFinite(shifted) ? (Math.round(shifted) / 10 ** places).toFixed(places) : value.toFixed(places)
+}
+const f1 = (value) => fixed(value, 1)
+const f2 = (value) => fixed(value, 2)
 const whole = (value) => Math.round(value).toLocaleString('en-US')
 const times = (ratio) => `${ratio >= 10 ? Math.round(ratio) : f1(ratio)}x`
 const percent = (share) => `${Math.round(share * 100)}%`
