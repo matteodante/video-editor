@@ -10,12 +10,23 @@
  *      single-pass input color conversion + gyro stabilization + optical-flow speedCurve + vector
  *      motion blur + color grade to 1080x1920 10-bit HEVC (0 intermediate files).
  *   4. Optional FFmpeg baselines (`--ffmpeg-baseline`) on the exact same 600-frame 4K 10-bit slice
- *      using raw hardware VideoToolbox (`hevc_videotoolbox` p010le) and CPU software (`libx265`).
+ *      using the raw hardware encoder (`hevc_videotoolbox` on macOS, `hevc_nvenc` on Windows, p010le)
+ *      and CPU software (`libx265`).
+ *
+ * Each workload runs in its own worker process (warmup + timed runs in one warm process, so fps keeps
+ * meaning in-process export wall time), measured by `/usr/bin/time -l` on macOS and by
+ * `scripts/bench-wintime.py` (a Windows job object) on Windows: peak memory of the process tree per
+ * workload, and CPU per run from the worker's own CPU counters. Every FFmpeg baseline run is measured
+ * the same way. The parent verifies every exported file with ffprobe after the worker exits.
  *
  * Examples:
  *   node scripts/bench-showcase.mjs
  *   node scripts/bench-showcase.mjs --runs=5 --ffmpeg-baseline
  *   node scripts/bench-showcase.mjs --runs=5 --media=/path/to/clip.mp4 --addon=/path/to/addon.node --with-stabilization --ffmpeg-baseline
+ *
+ * Flags: --runs=N --warmup=N (or --no-warmup) --ffmpeg=PATH (ffprobe from the same folder) --keep-tmp
+ *        --out-json=PATH | --out-json=auto (docs/bench-data/showcase-<machine id>.json)
+ *        --machine-id=ID --machine-label=TEXT (override the detected ones)
  */
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -38,11 +49,14 @@ function hasFlag(flag) {
   return process.argv.includes(flag)
 }
 
-function parseIntArg(prefix, fallback) {
+function parseIntArg(prefix, fallback, allowZero = false) {
   const raw = argValue(prefix)
   if (raw == null) return fallback
   const n = Number.parseInt(raw, 10)
-  assert(Number.isFinite(n) && n > 0, `Invalid positive integer for ${prefix}: ${raw}`)
+  assert(
+    Number.isFinite(n) && (allowZero ? n >= 0 : n > 0),
+    `Invalid integer for ${prefix}: ${raw}`,
+  )
   return n
 }
 
@@ -50,24 +64,51 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-function resolveAddonPath() {
+function resolveAddonAndFfmpeg() {
   const explicit = argValue('--addon=')
-  if (explicit) {
-    assert(fs.existsSync(explicit), `Addon not found at --addon=${explicit}`)
-    return path.resolve(explicit)
+  const candidates = explicit
+    ? [path.resolve(explicit)]
+    : [
+        path.join(
+          ROOT_DIR,
+          'desktop/apps/standalone/out/Video Editor.app/Contents/Resources/app/dist/editor_bridge.node',
+        ),
+        path.join(
+          ROOT_DIR,
+          'desktop/apps/standalone/out/Video Editor/resources/app/dist/editor_bridge.node',
+        ),
+        path.join(ROOT_DIR, 'desktop/apps/standalone/dist/editor_bridge.node'),
+        path.join(ROOT_DIR, 'desktop/apps/standalone/dist/editor-addon.node'),
+        path.join(ROOT_DIR, 'target/release/editor_bridge.node'),
+        path.join(ROOT_DIR, 'target/release/libeditor_addon.dylib'),
+        path.join(ROOT_DIR, 'target/release/editor_addon.dll'),
+      ]
+
+  const addonPath = candidates.find((p) => fs.existsSync(p))
+  if (!addonPath) {
+    throw new Error(
+      'No N-API addon found. Pass --addon=/path/to/editor_bridge.node or build desktop/apps/standalone first.',
+    )
   }
-  const candidates = [
-    path.join(ROOT_DIR, 'desktop/apps/standalone/dist/editor_bridge.node'),
-    path.join(ROOT_DIR, 'desktop/apps/standalone/dist/editor-addon.node'),
-    path.join(ROOT_DIR, 'target/release/editor_bridge.node'),
-    path.join(ROOT_DIR, 'target/release/libeditor_addon.dylib'),
-  ]
-  for (const candidate of candidates) {
-    if (fs.existsSync(candidate)) return candidate
+
+  let ffmpegLibDir = process.env.EDITOR_FFMPEG_LIBDIR || ''
+  if (!ffmpegLibDir) {
+    const adjacent = path.resolve(path.dirname(addonPath), '../ffmpeg')
+    const adjacentBin = path.resolve(path.dirname(addonPath), '../bin')
+    const bundleRoot = path.resolve(path.dirname(addonPath), '../../..')
+    const vendorFfmpeg = path.join(
+      ROOT_DIR,
+      'vendor/ffmpeg',
+      process.platform === 'darwin' ? 'macos-arm64/lib' : 'windows-x86_64/bin',
+    )
+    for (const dir of [adjacent, adjacentBin, bundleRoot, vendorFfmpeg]) {
+      if (fs.existsSync(dir)) {
+        ffmpegLibDir = dir
+        break
+      }
+    }
   }
-  throw new Error(
-    `No N-API addon found. Pass --addon=/path/to/editor_bridge.node or build desktop/apps/standalone first.`,
-  )
+  return { addonPath, ffmpegLibDir }
 }
 
 function cleanToolEnv() {
@@ -79,9 +120,221 @@ function cleanToolEnv() {
   return env
 }
 
+// `--ffmpeg=` or the first ffmpeg on PATH. A Scoop shim is resolved to the real binary, so the
+// measured process tree is FFmpeg itself and not a launcher around it.
+function resolveFfmpegTools() {
+  let ffmpeg = argValue('--ffmpeg=')
+  if (!ffmpeg && process.platform === 'win32') {
+    for (const dir of (process.env.PATH || '').split(path.delimiter)) {
+      const exe = path.join(dir, 'ffmpeg.exe')
+      if (!dir || !fs.existsSync(exe)) continue
+      const shim = path.join(dir, 'ffmpeg.shim')
+      const target = fs.existsSync(shim) && fs.readFileSync(shim, 'utf8').match(/^path\s*=\s*"?([^"\r\n]+)"?/m)
+      ffmpeg = target ? target[1] : exe
+      break
+    }
+  }
+  if (!ffmpeg) return { FFMPEG: 'ffmpeg', FFPROBE: 'ffprobe' }
+  const probe = path.join(path.dirname(ffmpeg), process.platform === 'win32' ? 'ffprobe.exe' : 'ffprobe')
+  return { FFMPEG: ffmpeg, FFPROBE: fs.existsSync(probe) ? probe : 'ffprobe' }
+}
+
+const { FFMPEG, FFPROBE } = resolveFfmpegTools()
+const NVENC_HEVC10 = ['-c:v', 'hevc_nvenc', '-preset', 'p4', '-profile:v', 'main10', '-pix_fmt', 'p010le']
+
+// A one-frame encode proves the encoder runs on this machine, which `ffmpeg -encoders` does not.
+function encoderWorks(encoderArgs) {
+  try {
+    execFileSync(
+      FFMPEG,
+      ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30', '-frames:v', '1', ...encoderArgs, '-f', 'null', '-'],
+      { stdio: 'pipe', env: cleanToolEnv() },
+    )
+    return true
+  } catch {
+    return false
+  }
+}
+
+function tryExec(cmd, args) {
+  try {
+    return execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+  } catch {
+    return ''
+  }
+}
+
+const MEASUREMENT = {
+  darwin: {
+    wrapper: '/usr/bin/time -l',
+    cpu: 'user+sys of the measured process and the children it waited for',
+    memory: 'maximum resident set size (ru_maxrss)',
+  },
+  win32: {
+    wrapper: 'scripts/bench-wintime.py (Windows job object)',
+    cpu: 'TotalUserTime+TotalKernelTime of every process in the job (the whole tree)',
+    memory:
+      'PeakJobMemoryUsed: peak private memory committed by the whole tree at one time (commit, not resident set; GPU VRAM is not counted). rootPeakWorkingSetMb is the top process peak working set',
+  },
+}[process.platform] || { wrapper: 'none (worker process.resourceUsage)', cpu: 'worker only', memory: 'worker maxRSS' }
+
+function gpuState() {
+  const line = tryExec('nvidia-smi', [
+    '--query-gpu=temperature.gpu,utilization.gpu,pstate,clocks.sm,encoder.stats.sessionCount',
+    '--format=csv,noheader,nounits',
+  ]).split(/\r?\n/)[0]
+  if (!line) return null
+  const [tempC, utilPct, pstate, smMhz, encoderSessions] = line.split(',').map((s) => s.trim())
+  return { tempC: Number(tempC), utilPct: Number(utilPct), pstate, smMhz: Number(smMhz), encoderSessions: Number(encoderSessions) }
+}
+
+// CPU busy share across all cores over one second, plus the NVIDIA GPU state: os.loadavg() is always 0 on Windows.
+async function loadSnapshot() {
+  const a = os.cpus()
+  await sleep(1000)
+  let busy = 0
+  let total = 0
+  os.cpus().forEach((c, i) => {
+    for (const [k, v] of Object.entries(c.times)) {
+      const d = v - a[i].times[k]
+      total += d
+      if (k !== 'idle') busy += d
+    }
+  })
+  return { cpuBusyPct: Number(((100 * busy) / total).toFixed(1)), gpu: gpuState() }
+}
+
+function machineIdentity() {
+  const cpu = (os.cpus()[0]?.model || 'unknown').trim()
+  let osName = `${os.type()} ${os.release()}`
+  let gpu = 'unknown'
+  let gpuShort = gpu
+  let idBase = 'unknown'
+  if (process.platform === 'win32') {
+    osName = `${os.version()} (${os.release()})`
+    const gpus = tryExec('powershell.exe', [
+      '-NoProfile', '-NonInteractive', '-Command', '(Get-CimInstance Win32_VideoController).Name',
+    ]).split(/\r?\n/).map((s) => s.trim()).filter(Boolean)
+    gpu = gpus.find((n) => /nvidia|geforce|radeon rx|arc a|arc b/i.test(n)) || gpus[0] || gpu
+    gpuShort = gpu.match(/(rtx|gtx|rx|arc)\s*[a-z]?\d+\w*(\s+(ti|super|xtx|xt))?/i)?.[0] || gpu
+    idBase = `windows-${gpuShort.toLowerCase().replace(/[^a-z0-9]/g, '')}`
+  } else if (process.platform === 'darwin') {
+    const ver = tryExec('sw_vers', ['-productVersion'])
+    osName = `macOS ${ver || os.release()}`
+    let cores = ''
+    try {
+      const d = JSON.parse(tryExec('system_profiler', ['SPDisplaysDataType', '-json'])).SPDisplaysDataType?.[0]
+      gpu = d?.sppci_model || cpu
+      cores = d?.sppci_cores ? ` (${d.sppci_cores}-core GPU)` : ''
+    } catch {
+      gpu = cpu
+    }
+    gpuShort = gpu
+    gpu = `${gpu}${cores}`
+    idBase = `macos-${cpu.replace(/^apple\s+/i, '').toLowerCase().replace(/[^a-z0-9]/g, '')}`
+  }
+  const driver = process.platform === 'win32' ? tryExec('nvidia-smi', ['--query-gpu=driver_version', '--format=csv,noheader']) : ''
+  return {
+    id: argValue('--machine-id=') || idBase,
+    label: argValue('--machine-label=') || `${gpuShort} (${process.platform === 'win32' ? 'Windows' : process.platform === 'darwin' ? 'macOS' : os.type()})`,
+    os: osName,
+    cpu,
+    gpu,
+    gpuDriver: driver || null,
+  }
+}
+
+let wintimeSeq = 0
+
+function runTimedCommand(cmd, args, { env = cleanToolEnv(), timeoutMs = 300_000 } = {}) {
+  const startNs = process.hrtime.bigint()
+  let res
+  let wintimeOut = null
+  if (process.platform === 'darwin') {
+    res = spawnSync('/usr/bin/time', ['-l', cmd, ...args], {
+      encoding: 'utf8',
+      env,
+      timeout: timeoutMs,
+      maxBuffer: 32 * 1024 * 1024,
+    })
+  } else if (process.platform === 'win32') {
+    wintimeOut = path.join(os.tmpdir(), `bench-wintime-${process.pid}-${++wintimeSeq}.json`)
+    const helper = path.join(path.dirname(__filename), 'bench-wintime.py')
+    res = spawnSync(process.env.BENCH_PYTHON || 'python', ['-I', helper, wintimeOut, '--', cmd, ...args], {
+      encoding: 'utf8',
+      env,
+      timeout: timeoutMs,
+      maxBuffer: 32 * 1024 * 1024,
+    })
+  } else {
+    res = spawnSync(cmd, args, {
+      encoding: 'utf8',
+      env,
+      timeout: timeoutMs,
+      maxBuffer: 32 * 1024 * 1024,
+    })
+  }
+  const fallbackWallSec = Number(process.hrtime.bigint() - startNs) / 1e9
+  const tree = wintimeOut && fs.existsSync(wintimeOut) ? JSON.parse(fs.readFileSync(wintimeOut, 'utf8')) : null
+  if (wintimeOut) fs.rmSync(wintimeOut, { force: true })
+  if (res.error) {
+    throw new Error(`Command failed (${cmd}): ${res.error.message}`)
+  }
+  if (res.status !== 0) {
+    const tail = `${res.stdout || ''}\n${res.stderr || ''}`.trim().slice(-1500)
+    throw new Error(`Command exited with ${res.status} (${cmd} ${args.join(' ')}):\n${tail}`)
+  }
+
+  const stderr = res.stderr || ''
+  let wallSec = fallbackWallSec
+  let userCpuSec = null
+  let sysCpuSec = null
+  let peakRssMb = null
+  let windowsTree = {}
+
+  if (process.platform === 'win32') {
+    assert(tree, `bench-wintime.py wrote no result for ${cmd}`)
+    wallSec = tree.wallSec
+    userCpuSec = tree.userCpuSec
+    sysCpuSec = tree.sysCpuSec
+    peakRssMb = tree.peakJobCommitMb
+    windowsTree = {
+      rootPeakWorkingSetMb: tree.rootPeakWorkingSetMb,
+      processes: tree.processes,
+      lingeringProcesses: tree.lingeringProcesses,
+      gpu: tree.gpu,
+    }
+  } else if (process.platform === 'darwin') {
+    const timeMatch = stderr.match(/([\d.]+)\s+real\s+([\d.]+)\s+user\s+([\d.]+)\s+sys/)
+    if (timeMatch) {
+      wallSec = Number.parseFloat(timeMatch[1])
+      userCpuSec = Number.parseFloat(timeMatch[2])
+      sysCpuSec = Number.parseFloat(timeMatch[3])
+    }
+    const rssMatch = stderr.match(/(\d+)\s+maximum resident set size/)
+    if (rssMatch) {
+      peakRssMb = Number.parseInt(rssMatch[1], 10) / (1024 * 1024)
+    }
+  } else {
+    const lastLine = (res.stdout || '').trim().split(/\r?\n/).pop() || ''
+    if (lastLine.startsWith('{') && lastLine.includes('"userCpuSec"')) {
+      try {
+        const parsed = JSON.parse(lastLine)
+        userCpuSec = Number.isFinite(parsed.userCpuSec) ? parsed.userCpuSec : null
+        sysCpuSec = Number.isFinite(parsed.sysCpuSec) ? parsed.sysCpuSec : null
+        peakRssMb = Number.isFinite(parsed.peakRssMb) ? parsed.peakRssMb : null
+      } catch {
+        // Ignore malformed worker trailer and keep fallback wallSec
+      }
+    }
+  }
+
+  return { wallSec, userCpuSec, sysCpuSec, peakRssMb, ...windowsTree, stdout: res.stdout || '', stderr }
+}
+
 function probeMedia(filePath) {
   const raw = execFileSync(
-    'ffprobe',
+    FFPROBE,
     [
       '-v',
       'error',
@@ -120,7 +373,9 @@ function probeMedia(filePath) {
 }
 
 function summarize(values) {
-  const s = [...values].sort((a, b) => a - b)
+  const valid = values.filter((v) => Number.isFinite(v))
+  if (valid.length === 0) return null
+  const s = [...valid].sort((a, b) => a - b)
   const mid = Math.floor(s.length / 2)
   const median = s.length % 2 === 1 ? s[mid] : (s[mid - 1] + s[mid]) / 2
   return {
@@ -131,16 +386,17 @@ function summarize(values) {
   }
 }
 
-function buildSyntheticInputs(tmpDir) {
+function buildSyntheticInputs(tmpDir, nvencOk) {
   const videoPath = path.join(tmpDir, 'synthetic-4k10-5994.mp4')
-  const encoder = process.platform === 'darwin' ? 'hevc_videotoolbox' : 'libx265'
   const encArgs =
     process.platform === 'darwin'
       ? ['-c:v', 'hevc_videotoolbox', '-profile:v', 'main10', '-pix_fmt', 'p010le', '-b:v', '60M', '-tag:v', 'hvc1']
-      : ['-c:v', 'libx265', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p10le', '-tag:v', 'hvc1']
-  console.log(`Generating synthetic 10.5s 4K 10-bit 59.94 fps source via ${encoder}...`)
+      : nvencOk
+        ? [...NVENC_HEVC10, '-b:v', '60M', '-tag:v', 'hvc1']
+        : ['-c:v', 'libx265', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p10le', '-tag:v', 'hvc1']
+  console.log(`Generating synthetic 10.5s 4K 10-bit 59.94 fps source via ${encArgs[1]}...`)
   execFileSync(
-    'ffmpeg',
+    FFMPEG,
     [
       '-y',
       '-v',
@@ -160,7 +416,7 @@ function buildSyntheticInputs(tmpDir) {
 function buildAudioBed(tmpDir, durationSec) {
   const wavPath = path.join(tmpDir, 'audio-bed-48k.wav')
   execFileSync(
-    'ffmpeg',
+    FFMPEG,
     [
       '-y',
       '-v',
@@ -293,7 +549,8 @@ function makeProject({
   }
 }
 
-async function runAddonExport(addon, project, outPath, expectedFrames) {
+async function exportOnce(addon, project, outPath, expectedFrames) {
+  const cpu0 = process.cpuUsage()
   const t0 = performance.now()
   const jobId = addon.startExport({
     projectJson: JSON.stringify(project),
@@ -310,13 +567,82 @@ async function runAddonExport(addon, project, outPath, expectedFrames) {
     progress = addon.exportProgress(jobId)
   }
   const wallMs = performance.now() - t0
+  const cpu = process.cpuUsage(cpu0)
   if (progress.status !== 'done') {
     throw new Error(`Export ${project.id} failed (${progress.status}): ${progress.error}`)
   }
   const summary = progress.summary
   assert(summary, `Missing summary for completed export ${project.id}`)
   assert.equal(summary.frames, expectedFrames, `Expected ${expectedFrames} frames, got ${summary.frames}`)
+  return { wallMs, engineMs: summary.elapsedMs, cpuSec: (cpu.user + cpu.system) / 1e6 }
+}
 
+// Worker process: one workload's warmup and timed runs in one warm process, as the in-process
+// benchmark always ran them. It prints one `benchRun` line per export; the parent verifies the files.
+async function runExportWorker() {
+  const payloadPath = argValue('--payload=')
+  assert(payloadPath && fs.existsSync(payloadPath), 'Missing --payload file')
+  const payload = JSON.parse(fs.readFileSync(payloadPath, 'utf8'))
+
+  if (payload.ffmpegLibDir) {
+    process.env.EDITOR_FFMPEG_LIBDIR = payload.ffmpegLibDir
+    if (process.platform === 'win32') {
+      process.env.PATH = `${payload.ffmpegLibDir}${path.delimiter}${process.env.PATH || ''}`
+    }
+  }
+  const require = createRequire(import.meta.url)
+  let addon
+  try {
+    addon = require(payload.addonPath)
+  } catch (err) {
+    const vendorLib = path.join(ROOT_DIR, 'vendor/ffmpeg/macos-arm64/lib')
+    const fallbackLib = payload.ffmpegLibDir || vendorLib
+    if (
+      process.platform === 'darwin' &&
+      err?.code === 'ERR_DLOPEN_FAILED' &&
+      !process.env._BENCH_REEXEC &&
+      fs.existsSync(fallbackLib)
+    ) {
+      const res = spawnSync(process.execPath, process.argv.slice(1), {
+        stdio: 'inherit',
+        env: {
+          ...process.env,
+          _BENCH_REEXEC: '1',
+          DYLD_LIBRARY_PATH: [fallbackLib, process.env.DYLD_LIBRARY_PATH].filter(Boolean).join(':'),
+          EDITOR_FFMPEG_LIBDIR: fallbackLib,
+        },
+      })
+      process.exit(res.status ?? 1)
+    }
+    throw err
+  }
+
+  if (payload.requireStabilization) {
+    assert.equal(
+      typeof addon.stabilizationMethods,
+      'function',
+      '--with-stabilization requires an addon exposing stabilizationMethods()',
+    )
+    const probe =
+      typeof addon.probeStabilization === 'function' ? addon.probeStabilization(payload.requireStabilization) : null
+    assert.ok(probe && probe.status === 'ready', `Input media is not gyro-ready: ${JSON.stringify(probe)}`)
+  }
+
+  for (let i = 0; i < payload.warmup + payload.runs; i++) {
+    const warmup = i < payload.warmup
+    const outPath = path.join(payload.outDir, `${payload.id}-${i}.mp4`)
+    const res = await exportOnce(addon, payload.project, outPath, payload.frames)
+    console.log(JSON.stringify({ benchRun: { warmup, outPath, ...res } }))
+  }
+  if (process.platform !== 'darwin') {
+    const ru = process.resourceUsage()
+    console.log(
+      JSON.stringify({ userCpuSec: ru.userCPUTime / 1e6, sysCpuSec: ru.systemCPUTime / 1e6, peakRssMb: ru.maxRSS / 1024 }),
+    )
+  }
+}
+
+function verifyAddonOutput(project, outPath, expectedFrames) {
   const probed = probeMedia(outPath)
   assert.equal(probed.codec, 'hevc', `Expected hevc output, got ${probed.codec}`)
   assert.ok(
@@ -328,21 +654,12 @@ async function runAddonExport(addon, project, outPath, expectedFrames) {
   assert.equal(probed.nbFrames, expectedFrames)
   assert.equal(probed.hasAudio, true, 'Expected muxed AAC audio stream')
   assert.equal(probed.audioCodec, 'aac')
-
-  return {
-    wallMs,
-    engineMs: summary.elapsedMs,
-    fps: expectedFrames / (wallMs / 1000),
-    engineFps: expectedFrames / (summary.elapsedMs / 1000),
-    sizeMb: probed.sizeBytes / (1024 * 1024),
-    pixFmt: probed.pixFmt,
-  }
+  return { sizeMb: probed.sizeBytes / (1024 * 1024), pixFmt: probed.pixFmt }
 }
 
 function runFfmpegBaseline({ label, videoPath, audioPath, startSec, frames, outPath, encoderArgs, targetBitrateBps }) {
-  const t0 = performance.now()
-  execFileSync(
-    'ffmpeg',
+  const timing = runTimedCommand(
+    FFMPEG,
     [
       '-y',
       '-v',
@@ -373,9 +690,9 @@ function runFfmpegBaseline({ label, videoPath, audioPath, startSec, frames, outP
       '-shortest',
       outPath,
     ],
-    { stdio: 'inherit', env: cleanToolEnv() },
+    { timeoutMs: 1_800_000 },
   )
-  const wallMs = performance.now() - t0
+  const wallMs = timing.wallSec * 1000
   const probed = probeMedia(outPath)
   assert.equal(probed.codec, 'hevc', `${label}: expected hevc`)
   assert.equal(probed.width, 3840)
@@ -386,61 +703,67 @@ function runFfmpegBaseline({ label, videoPath, audioPath, startSec, frames, outP
     fps: frames / (wallMs / 1000),
     sizeMb: probed.sizeBytes / (1024 * 1024),
     pixFmt: probed.pixFmt,
+    cpuSec: timing.userCpuSec != null && timing.sysCpuSec != null ? timing.userCpuSec + timing.sysCpuSec : null,
+    peakRssMb: timing.peakRssMb,
+    rootPeakWorkingSetMb: timing.rootPeakWorkingSetMb,
+    gpu: timing.gpu,
+  }
+}
+
+// Repeats one baseline and folds its runs into the report's baseline row.
+function measureBaseline({ id, title, runs, warmup, encoderArgs, common }) {
+  for (let i = 0; i < warmup; i++) {
+    runFfmpegBaseline({ ...common, label: `${id}-warmup`, encoderArgs })
+  }
+  const list = []
+  for (let i = 0; i < runs; i++) {
+    const r = runFfmpegBaseline({ ...common, label: id, encoderArgs })
+    list.push(r)
+    console.log(
+      `[${id} run ${i + 1}/${runs}] wall=${r.wallMs.toFixed(0)} ms (${r.fps.toFixed(2)} fps) cpu=${r.cpuSec?.toFixed(2)} s peak=${Math.round(r.peakRssMb ?? 0)} MB`,
+    )
+  }
+  const last = list[list.length - 1]
+  return {
+    id,
+    title,
+    frames: common.frames,
+    pixFmt: last.pixFmt,
+    sizeMb: +last.sizeMb.toFixed(2),
+    wallMs: summarize(list.map((r) => r.wallMs)),
+    fps: summarize(list.map((r) => r.fps)),
+    errors: 0,
+    totalCpuSec: summarize(list.map((r) => r.cpuSec)),
+    peakRssMb: summarize(list.map((r) => r.peakRssMb)),
+    ...(process.platform === 'win32'
+      ? { rootPeakWorkingSetMb: summarize(list.map((r) => r.rootPeakWorkingSetMb)), gpu: last.gpu }
+      : {}),
   }
 }
 
 async function main() {
+  if (hasFlag('--worker')) {
+    await runExportWorker()
+    return
+  }
+
   const runs = parseIntArg('--runs=', 5)
-  const noWarmup = hasFlag('--no-warmup')
+  const warmup = hasFlag('--no-warmup') ? 0 : parseIntArg('--warmup=', 1, true)
   const withStabilization = hasFlag('--with-stabilization')
   const runBaseline = hasFlag('--ffmpeg-baseline')
   const keepTmp = hasFlag('--keep-tmp')
-  const outJsonPath = argValue('--out-json=')
   const mediaArg = argValue('--media=')
+  const machineId = machineIdentity()
+  const outJsonArg = argValue('--out-json=')
+  const outJsonPath =
+    outJsonArg === 'auto' ? path.join(ROOT_DIR, 'docs/bench-data', `showcase-${machineId.id}.json`) : outJsonArg
+  const nvencOk = process.platform === 'win32' && encoderWorks(NVENC_HEVC10)
 
-  const addonPath = resolveAddonPath()
-  if (!process.env.EDITOR_FFMPEG_LIBDIR) {
-    const packagedFfmpeg = path.resolve(path.dirname(addonPath), '../ffmpeg')
-    const vendorFfmpeg = path.join(
-      ROOT_DIR,
-      'vendor/ffmpeg',
-      process.platform === 'darwin' ? 'macos-arm64/lib' : 'windows-x86_64/bin',
-    )
-    if (fs.existsSync(packagedFfmpeg)) {
-      process.env.EDITOR_FFMPEG_LIBDIR = packagedFfmpeg
-    } else if (fs.existsSync(vendorFfmpeg)) {
-      process.env.EDITOR_FFMPEG_LIBDIR = vendorFfmpeg
-    }
-  }
-  const require = createRequire(import.meta.url)
-  let addon
-  try {
-    addon = require(addonPath)
-  } catch (err) {
-    const vendorLib = path.join(ROOT_DIR, 'vendor/ffmpeg/macos-arm64/lib')
-    if (
-      process.platform === 'darwin' &&
-      err?.code === 'ERR_DLOPEN_FAILED' &&
-      !process.env._BENCH_REEXEC &&
-      fs.existsSync(vendorLib)
-    ) {
-      const res = spawnSync(process.execPath, process.argv.slice(1), {
-        stdio: 'inherit',
-        env: {
-          ...process.env,
-          _BENCH_REEXEC: '1',
-          DYLD_LIBRARY_PATH: [vendorLib, process.env.DYLD_LIBRARY_PATH].filter(Boolean).join(':'),
-          EDITOR_FFMPEG_LIBDIR: process.env.EDITOR_FFMPEG_LIBDIR || vendorLib,
-        },
-      })
-      process.exit(res.status ?? 1)
-    }
-    throw err
-  }
+  const { addonPath, ffmpegLibDir } = resolveAddonAndFfmpeg()
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'video-editor-bench-'))
   try {
-    const videoPath = mediaArg ? path.resolve(mediaArg) : buildSyntheticInputs(tmpDir)
+    const videoPath = mediaArg ? path.resolve(mediaArg) : buildSyntheticInputs(tmpDir, nvencOk)
     assert(fs.existsSync(videoPath), `Media file not found: ${videoPath}`)
     const videoInfo = probeMedia(videoPath)
     const audioDuration = 12
@@ -452,6 +775,7 @@ async function main() {
 
     const cpus = os.cpus()
     const loadAvg = os.loadavg().map((v) => +v.toFixed(2))
+    const loadBefore = await loadSnapshot()
     const machine = {
       platform: `${os.platform()} ${os.release()} (${os.arch()})`,
       cpu: cpus[0]?.model || 'unknown',
@@ -467,6 +791,8 @@ async function main() {
         pixFmt: videoInfo.pixFmt,
         fps: +videoInfo.fps.toFixed(3),
       },
+      ...machineId,
+      loadBefore,
     }
 
     const workloads = [
@@ -518,18 +844,12 @@ async function main() {
     ]
 
     if (withStabilization) {
-      assert.equal(
-        typeof addon.stabilizationMethods,
-        'function',
-        '--with-stabilization requires an addon exposing stabilizationMethods()',
-      )
-      const probe = typeof addon.probeStabilization === 'function' ? addon.probeStabilization(videoPath) : null
-      assert.ok(probe && probe.status === 'ready', `Input media is not gyro-ready: ${JSON.stringify(probe)}`)
       const inputColor = argValue('--input-color=') || undefined
       workloads.push({
         id: 'stabilized-flow-1080p',
         title: 'Single-pass gyro stabilization + D-Log M + optical-flow speed ramp + vector blur (1080x1920 @ 59.94 fps)',
         frames: 300,
+        requireStabilization: videoPath,
         project: makeProject({
           id: 'bench-stabilized-flow-1080p',
           width: 1080,
@@ -569,172 +889,151 @@ async function main() {
 
     const results = []
     for (const w of workloads) {
-      const outPath = path.join(tmpDir, `${w.id}.mp4`)
-      if (!noWarmup) {
-        console.log(`[warmup] ${w.id}...`)
-        await runAddonExport(addon, w.project, outPath, w.frames)
+      const payloadPath = path.join(tmpDir, `${w.id}-payload.json`)
+      fs.writeFileSync(
+        payloadPath,
+        JSON.stringify({
+          addonPath,
+          ffmpegLibDir,
+          project: w.project,
+          frames: w.frames,
+          warmup,
+          runs,
+          outDir: tmpDir,
+          id: w.id,
+          requireStabilization: w.requireStabilization || null,
+        }),
+      )
+      console.log(`[${w.id}] worker: ${warmup} warmup + ${runs} timed exports...`)
+      const worker = runTimedCommand(process.execPath, [__filename, '--worker', `--payload=${payloadPath}`], {
+        timeoutMs: (warmup + runs) * 600_000,
+      })
+      // Per-run CPU is the worker's own counter: the whole tree only while the worker spawns nothing.
+      if (process.platform === 'win32') {
+        assert.equal(worker.processes, 1, `${w.id}: the export worker spawned child processes`)
       }
-      const wallMsList = []
-      const engineMsList = []
-      const fpsList = []
-      let lastSizeMb = 0
-      let pixFmt = ''
-      for (let i = 0; i < runs; i++) {
-        const res = await runAddonExport(addon, w.project, outPath, w.frames)
-        wallMsList.push(res.wallMs)
-        engineMsList.push(res.engineMs)
-        fpsList.push(res.fps)
-        lastSizeMb = res.sizeMb
-        pixFmt = res.pixFmt
+      const exportsDone = worker.stdout
+        .split(/\r?\n/)
+        .filter((l) => l.startsWith('{"benchRun"'))
+        .map((l) => JSON.parse(l).benchRun)
+      assert.equal(exportsDone.length, warmup + runs, `${w.id}: expected ${warmup + runs} exports from the worker`)
+
+      const timed = []
+      for (const run of exportsDone) {
+        const verified = verifyAddonOutput(w.project, run.outPath, w.frames)
+        fs.rmSync(run.outPath, { force: true })
+        if (run.warmup) continue
+        timed.push({ ...run, ...verified, fps: w.frames / (run.wallMs / 1000) })
+        const res = timed[timed.length - 1]
         console.log(
-          `[${w.id} run ${i + 1}/${runs}] wall=${res.wallMs.toFixed(0)} ms (${res.fps.toFixed(2)} fps) engine=${res.engineMs.toFixed(0)} ms size=${res.sizeMb.toFixed(2)} MB`,
+          `[${w.id} run ${timed.length}/${runs}] wall=${res.wallMs.toFixed(0)} ms (${res.fps.toFixed(2)} fps) engine=${res.engineMs.toFixed(0)} ms cpu=${res.cpuSec.toFixed(2)} s size=${res.sizeMb.toFixed(2)} MB`,
         )
       }
-      const wallSummary = summarize(wallMsList)
-      const engineSummary = summarize(engineMsList)
-      const fpsSummary = summarize(fpsList)
+      const fpsSummary = summarize(timed.map((r) => r.fps))
+      const last = timed[timed.length - 1]
       results.push({
         id: w.id,
         title: w.title,
         frames: w.frames,
         clipSeconds: +(w.frames / FPS).toFixed(2),
-        pixFmt,
-        sizeMb: +lastSizeMb.toFixed(2),
-        wallMs: wallSummary,
-        engineMs: engineSummary,
+        pixFmt: last.pixFmt,
+        sizeMb: +last.sizeMb.toFixed(2),
+        wallMs: summarize(timed.map((r) => r.wallMs)),
+        engineMs: summarize(timed.map((r) => r.engineMs)),
         fps: fpsSummary,
         realtimeRatio: +(fpsSummary.median / FPS).toFixed(2),
         errors: 0,
+        totalCpuSec: summarize(timed.map((r) => r.cpuSec)),
+        peakRssMb: summarize([worker.peakRssMb]),
+        worker: {
+          scope: `one process: ${warmup} warmup + ${runs} timed exports`,
+          wallSec: worker.wallSec,
+          userCpuSec: worker.userCpuSec,
+          sysCpuSec: worker.sysCpuSec,
+          ...(process.platform === 'win32'
+            ? { processes: worker.processes, rootPeakWorkingSetMb: worker.rootPeakWorkingSetMb, gpu: worker.gpu }
+            : {}),
+        },
       })
     }
 
     const baselines = []
+    const notMeasured = []
     if (runBaseline) {
       const targetBitrateBps = Math.round(3840 * 2160 * FPS * 0.25)
+      const common = { videoPath, audioPath, startSec, frames: 600, outPath: path.join(tmpDir, 'ffmpeg-baseline-4k10.mp4'), targetBitrateBps }
       if (process.platform === 'darwin') {
-        const vtOut = path.join(tmpDir, 'ffmpeg-vt-4k10.mp4')
-        const vtEncoder = [
-          '-c:v',
-          'hevc_videotoolbox',
-          '-profile:v',
-          'main10',
-          '-pix_fmt',
-          'p010le',
-          '-tag:v',
-          'hvc1',
-        ]
-        if (!noWarmup) {
-          runFfmpegBaseline({
-            label: 'ffmpeg-vt-warmup',
-            videoPath,
-            audioPath,
-            startSec,
-            frames: 600,
-            outPath: vtOut,
-            encoderArgs: vtEncoder,
-            targetBitrateBps,
-          })
+        baselines.push(
+          measureBaseline({
+            id: 'ffmpeg-hevc-videotoolbox-4k10',
+            title: 'FFmpeg raw hevc_videotoolbox 10-bit scale (ceiling baseline, no grading)',
+            runs,
+            warmup,
+            encoderArgs: ['-c:v', 'hevc_videotoolbox', '-profile:v', 'main10', '-pix_fmt', 'p010le', '-tag:v', 'hvc1'],
+            common,
+          }),
+        )
+      } else if (process.platform === 'win32') {
+        const id = 'ffmpeg-hevc-nvenc-4k10'
+        const title = 'FFmpeg raw hevc_nvenc 10-bit preset p4 scale (ceiling baseline, no grading)'
+        if (nvencOk) {
+          baselines.push(measureBaseline({ id, title, runs, warmup, encoderArgs: [...NVENC_HEVC10, '-tag:v', 'hvc1'], common }))
+        } else {
+          notMeasured.push({ id, title, reason: `hevc_nvenc Main 10 does not run with ${FFMPEG}` })
         }
-        const vtWall = []
-        const vtFps = []
-        let vtSize = 0
-        let vtPixFmt = ''
-        for (let i = 0; i < runs; i++) {
-          const r = runFfmpegBaseline({
-            label: 'ffmpeg-vt',
-            videoPath,
-            audioPath,
-            startSec,
-            frames: 600,
-            outPath: vtOut,
-            encoderArgs: vtEncoder,
-            targetBitrateBps,
-          })
-          vtWall.push(r.wallMs)
-          vtFps.push(r.fps)
-          vtSize = r.sizeMb
-          vtPixFmt = r.pixFmt
-          console.log(`[ffmpeg-vt run ${i + 1}/${runs}] wall=${r.wallMs.toFixed(0)} ms (${r.fps.toFixed(2)} fps)`)
-        }
-        baselines.push({
-          id: 'ffmpeg-hevc-videotoolbox-4k10',
-          title: 'FFmpeg raw hevc_videotoolbox 10-bit scale (ceiling baseline, no grading)',
-          frames: 600,
-          pixFmt: vtPixFmt,
-          sizeMb: +vtSize.toFixed(2),
-          wallMs: summarize(vtWall),
-          fps: summarize(vtFps),
-          errors: 0,
-        })
       }
 
-      // CPU libx265 10-bit baseline (1 warmup + `runs` runs when <= 2, or 2 runs capped to keep 16 GB laptop fast;
-      // actually measure the exact same `runs` if <= 3, or 3 runs alternating-safe). Wait: keep exact `runs`!
-      const x265Out = path.join(tmpDir, 'ffmpeg-x265-4k10.mp4')
-      const x265Encoder = [
-        '-c:v',
-        'libx265',
-        '-preset',
-        'medium',
-        '-pix_fmt',
-        'yuv420p10le',
-        '-tag:v',
-        'hvc1',
-      ]
-      const x265Runs = Math.min(runs, 3)
-      const x265Wall = []
-      const x265Fps = []
-      let x265Size = 0
-      let x265PixFmt = ''
-      for (let i = 0; i < x265Runs; i++) {
-        const r = runFfmpegBaseline({
-          label: 'ffmpeg-libx265',
-          videoPath,
-          audioPath,
-          startSec,
-          frames: 600,
-          outPath: x265Out,
-          encoderArgs: x265Encoder,
-          targetBitrateBps,
-        })
-        x265Wall.push(r.wallMs)
-        x265Fps.push(r.fps)
-        x265Size = r.sizeMb
-        x265PixFmt = r.pixFmt
-        console.log(`[ffmpeg-libx265 run ${i + 1}/${x265Runs}] wall=${r.wallMs.toFixed(0)} ms (${r.fps.toFixed(2)} fps)`)
-      }
-      baselines.push({
-        id: 'ffmpeg-libx265-medium-4k10',
-        title: 'FFmpeg CPU libx265 -preset medium 10-bit scale (no grading)',
-        frames: 600,
-        pixFmt: x265PixFmt,
-        sizeMb: +x265Size.toFixed(2),
-        wallMs: summarize(x265Wall),
-        fps: summarize(x265Fps),
-        errors: 0,
-      })
+      // CPU libx265 10-bit baseline: no warmup and at most 3 runs, because each takes minutes.
+      baselines.push(
+        measureBaseline({
+          id: 'ffmpeg-libx265-medium-4k10',
+          title: 'FFmpeg CPU libx265 -preset medium 10-bit scale (no grading)',
+          runs: Math.min(runs, 3),
+          warmup: 0,
+          encoderArgs: ['-c:v', 'libx265', '-preset', 'medium', '-pix_fmt', 'yuv420p10le', '-tag:v', 'hvc1'],
+          common,
+        }),
+      )
     }
 
+    machine.loadAfter = await loadSnapshot()
     const report = {
       timestamp: new Date().toISOString(),
       machine,
       results,
       baselines,
+      notMeasured,
+      measurement: MEASUREMENT,
+      versions: {
+        node: process.version,
+        ffmpeg: tryExec(FFMPEG, ['-hide_banner', '-version']).split(/\r?\n/)[0] || null,
+        ffmpegPath: FFMPEG,
+      },
     }
 
     console.log('\n=== SUMMARY ===')
+    console.log(`Machine: ${machine.id} (${machine.label}), ${machine.cpu}, GPU ${machine.gpu}${machine.gpuDriver ? ` driver ${machine.gpuDriver}` : ''}`)
+    const loadText = (l) =>
+      `CPU ${l.cpuBusyPct}% busy${l.gpu ? `, GPU ${l.gpu.utilPct}% ${l.gpu.tempC} C ${l.gpu.pstate}, ${l.gpu.encoderSessions} NVENC sessions` : ''}`
+    console.log(`Load before: ${loadText(machine.loadBefore)} | after: ${loadText(machine.loadAfter)}`)
+    console.log(`Measured with ${MEASUREMENT.wrapper}; peak memory = ${MEASUREMENT.memory}`)
+    const usage = (r) => `cpu ${r.totalCpuSec?.median ?? 'n/a'} s, peak ${r.peakRssMb ? Math.round(r.peakRssMb.median) : 'n/a'} MB`
     for (const r of results) {
       console.log(
-        `${r.id}: median ${r.fps.median} fps (${r.fps.min}-${r.fps.max} fps), wall ${r.wallMs.median} ms, ${r.realtimeRatio}x real-time, ${r.sizeMb} MB, ${r.pixFmt}, errors=${r.errors} (n=${r.fps.runs})`,
+        `${r.id}: median ${r.fps.median} fps (${r.fps.min}-${r.fps.max} fps), wall ${r.wallMs.median} ms, ${r.realtimeRatio}x real-time, ${r.sizeMb} MB, ${r.pixFmt}, ${usage(r)}, errors=${r.errors} (n=${r.fps.runs})`,
       )
     }
     for (const b of baselines) {
       console.log(
-        `${b.id}: median ${b.fps.median} fps (${b.fps.min}-${b.fps.max} fps), wall ${b.wallMs.median} ms, ${b.sizeMb} MB, ${b.pixFmt}, errors=${b.errors} (n=${b.fps.runs})`,
+        `${b.id}: median ${b.fps.median} fps (${b.fps.min}-${b.fps.max} fps), wall ${b.wallMs.median} ms, ${b.sizeMb} MB, ${b.pixFmt}, ${usage(b)}, errors=${b.errors} (n=${b.fps.runs})`,
       )
+    }
+    for (const n of notMeasured) {
+      console.log(`${n.id}: not measured: ${n.reason}`)
     }
 
     if (outJsonPath) {
+      fs.mkdirSync(path.dirname(path.resolve(outJsonPath)), { recursive: true })
       fs.writeFileSync(outJsonPath, JSON.stringify(report, null, 2) + '\n', 'utf8')
       console.log(`Wrote JSON report to ${outJsonPath}`)
     }

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * Repeatable mixed-codec multi-clip 4K benchmark comparing `video-editor` against
- * FilmCraft CLI, EffectCraft CLI, and ungraded FFmpeg VideoToolbox hardware ceilings.
+ * FilmCraft CLI, EffectCraft CLI, and ungraded FFmpeg hardware ceilings (VideoToolbox on macOS,
+ * NVENC on Windows, where ProRes has no hardware encoder and the row uses `prores_ks` on the CPU).
  *
  * Main workload: a 540-frame (9.01s @ 3840x2160 59.94 fps) timeline combining in ONE sequence:
  *   - 3 distinct video codecs back-to-back: HEVC Main 10 (10-bit), H.264 High (8-bit), Apple ProRes 422 HQ (10-bit)
@@ -12,10 +13,19 @@
  *
  * Measurement rigor (`benchmark-checklist`):
  *   - Runs inside a fresh OS child process via `/usr/bin/time -l` on macOS for identical wall/CPU/RSS accounting.
+ *     On Windows `scripts/bench-wintime.py` runs it inside a job object instead: wall time, user+kernel CPU of
+ *     the whole process tree, and the tree's peak committed memory (`PeakJobMemoryUsed`, not resident set).
  *   - Discards 1 warmup per contender, then interleaves contenders across N rounds (`A,B,C -> B,C,A -> ...`).
  *   - Verifies EVERY output with `ffprobe` (codec, profile, pix_fmt, dimensions, frame count, audio) AND
  *     3-segment `ffmpeg -vf signalstats` checks across clip 1 (1.5s), clip 2 (4.5s), and clip 3 (7.5s).
  *   - Auto-generates synthetic mixed-codec 4K assets when `--media-dir` is omitted.
+ *   - A contender without its binary (`--filmcraft=`, `--effectcraft=`) or encoder is listed under the
+ *     workload's `notMeasured` with the reason, never silently dropped.
+ *
+ * Flags: --runs=N --warmup=N --workloads=a,b --media-dir=DIR --filmcraft=BIN --effectcraft=BIN
+ *        --addon=PATH --ffmpeg=PATH (ffprobe is taken from the same folder) --keep-tmp
+ *        --out-json=PATH | --out-json=auto (docs/bench-data/competitors-<machine id>.json)
+ *        --machine-id=ID --machine-label=TEXT (override the detected ones)
  */
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -61,6 +71,131 @@ function cleanToolEnv() {
   const env = { ...process.env }
   delete env.DYLD_LIBRARY_PATH
   return env
+}
+
+// `--ffmpeg=` or the first ffmpeg on PATH. A Scoop shim is resolved to the real binary, so the
+// measured process tree is FFmpeg itself and not a launcher around it.
+function resolveFfmpegTools() {
+  let ffmpeg = argValue('--ffmpeg=')
+  if (!ffmpeg && process.platform === 'win32') {
+    for (const dir of (process.env.PATH || '').split(path.delimiter)) {
+      const exe = path.join(dir, 'ffmpeg.exe')
+      if (!dir || !fs.existsSync(exe)) continue
+      const shim = path.join(dir, 'ffmpeg.shim')
+      const target = fs.existsSync(shim) && fs.readFileSync(shim, 'utf8').match(/^path\s*=\s*"?([^"\r\n]+)"?/m)
+      ffmpeg = target ? target[1] : exe
+      break
+    }
+  }
+  if (!ffmpeg) return { FFMPEG: 'ffmpeg', FFPROBE: 'ffprobe' }
+  const probe = path.join(path.dirname(ffmpeg), process.platform === 'win32' ? 'ffprobe.exe' : 'ffprobe')
+  return { FFMPEG: ffmpeg, FFPROBE: fs.existsSync(probe) ? probe : 'ffprobe' }
+}
+
+const { FFMPEG, FFPROBE } = resolveFfmpegTools()
+const NVENC_HEVC10 = ['-c:v', 'hevc_nvenc', '-preset', 'p4', '-profile:v', 'main10', '-pix_fmt', 'p010le']
+const NVENC_H264 = ['-c:v', 'h264_nvenc', '-preset', 'p4', '-pix_fmt', 'nv12']
+
+// A one-frame encode proves the encoder runs on this machine, which `ffmpeg -encoders` does not.
+function encoderWorks(encoderArgs) {
+  try {
+    execFileSync(
+      FFMPEG,
+      ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30', '-frames:v', '1', ...encoderArgs, '-f', 'null', '-'],
+      { stdio: 'pipe', env: cleanToolEnv() },
+    )
+    return true
+  } catch {
+    return false
+  }
+}
+
+function tryExec(cmd, args) {
+  try {
+    return execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+  } catch {
+    return ''
+  }
+}
+
+const MEASUREMENT = {
+  darwin: {
+    wrapper: '/usr/bin/time -l',
+    cpu: 'user+sys of the contender process and the children it waited for',
+    memory: 'maximum resident set size (ru_maxrss)',
+  },
+  win32: {
+    wrapper: 'scripts/bench-wintime.py (Windows job object)',
+    cpu: 'TotalUserTime+TotalKernelTime of every process in the job (the whole tree)',
+    memory:
+      'PeakJobMemoryUsed: peak private memory committed by the whole tree at one time (commit, not resident set; GPU VRAM is not counted). rootPeakWorkingSetMb is the top process peak working set',
+  },
+}[process.platform] || { wrapper: 'none (worker process.resourceUsage)', cpu: 'worker only', memory: 'worker maxRSS' }
+
+function gpuState() {
+  const line = tryExec('nvidia-smi', [
+    '--query-gpu=temperature.gpu,utilization.gpu,pstate,clocks.sm,encoder.stats.sessionCount',
+    '--format=csv,noheader,nounits',
+  ]).split(/\r?\n/)[0]
+  if (!line) return null
+  const [tempC, utilPct, pstate, smMhz, encoderSessions] = line.split(',').map((s) => s.trim())
+  return { tempC: Number(tempC), utilPct: Number(utilPct), pstate, smMhz: Number(smMhz), encoderSessions: Number(encoderSessions) }
+}
+
+// CPU busy share across all cores over one second, plus the NVIDIA GPU state: os.loadavg() is always 0 on Windows.
+async function loadSnapshot() {
+  const a = os.cpus()
+  await new Promise((r) => setTimeout(r, 1000))
+  let busy = 0
+  let total = 0
+  os.cpus().forEach((c, i) => {
+    for (const [k, v] of Object.entries(c.times)) {
+      const d = v - a[i].times[k]
+      total += d
+      if (k !== 'idle') busy += d
+    }
+  })
+  return { cpuBusyPct: Number(((100 * busy) / total).toFixed(1)), gpu: gpuState() }
+}
+
+function machineIdentity() {
+  const cpu = (os.cpus()[0]?.model || 'unknown').trim()
+  let osName = `${os.type()} ${os.release()}`
+  let gpu = 'unknown'
+  let gpuShort = gpu
+  let idBase = 'unknown'
+  if (process.platform === 'win32') {
+    osName = `${os.version()} (${os.release()})`
+    const gpus = tryExec('powershell.exe', [
+      '-NoProfile', '-NonInteractive', '-Command', '(Get-CimInstance Win32_VideoController).Name',
+    ]).split(/\r?\n/).map((s) => s.trim()).filter(Boolean)
+    gpu = gpus.find((n) => /nvidia|geforce|radeon rx|arc a|arc b/i.test(n)) || gpus[0] || gpu
+    gpuShort = gpu.match(/(rtx|gtx|rx|arc)\s*[a-z]?\d+\w*(\s+(ti|super|xtx|xt))?/i)?.[0] || gpu
+    idBase = `windows-${gpuShort.toLowerCase().replace(/[^a-z0-9]/g, '')}`
+  } else if (process.platform === 'darwin') {
+    const ver = tryExec('sw_vers', ['-productVersion'])
+    osName = `macOS ${ver || os.release()}`
+    let cores = ''
+    try {
+      const d = JSON.parse(tryExec('system_profiler', ['SPDisplaysDataType', '-json'])).SPDisplaysDataType?.[0]
+      gpu = d?.sppci_model || cpu
+      cores = d?.sppci_cores ? ` (${d.sppci_cores}-core GPU)` : ''
+    } catch {
+      gpu = cpu
+    }
+    gpuShort = gpu
+    gpu = `${gpu}${cores}`
+    idBase = `macos-${cpu.replace(/^apple\s+/i, '').toLowerCase().replace(/[^a-z0-9]/g, '')}`
+  }
+  const driver = process.platform === 'win32' ? tryExec('nvidia-smi', ['--query-gpu=driver_version', '--format=csv,noheader']) : ''
+  return {
+    id: argValue('--machine-id=') || idBase,
+    label: argValue('--machine-label=') || `${gpuShort} (${process.platform === 'win32' ? 'Windows' : process.platform === 'darwin' ? 'macOS' : os.type()})`,
+    os: osName,
+    cpu,
+    gpu,
+    gpuDriver: driver || null,
+  }
 }
 
 function resolveAddonAndFfmpeg() {
@@ -182,11 +317,23 @@ async function runVeWorker() {
   }
 }
 
+let wintimeSeq = 0
+
 function runTimedCommand(cmd, args, { env = cleanToolEnv(), timeoutMs = 300_000 } = {}) {
   const startNs = process.hrtime.bigint()
   let res
+  let wintimeOut = null
   if (process.platform === 'darwin') {
     res = spawnSync('/usr/bin/time', ['-l', cmd, ...args], {
+      encoding: 'utf8',
+      env,
+      timeout: timeoutMs,
+      maxBuffer: 32 * 1024 * 1024,
+    })
+  } else if (process.platform === 'win32') {
+    wintimeOut = path.join(os.tmpdir(), `bench-wintime-${process.pid}-${++wintimeSeq}.json`)
+    const helper = path.join(path.dirname(__filename), 'bench-wintime.py')
+    res = spawnSync(process.env.BENCH_PYTHON || 'python', ['-I', helper, wintimeOut, '--', cmd, ...args], {
       encoding: 'utf8',
       env,
       timeout: timeoutMs,
@@ -201,6 +348,8 @@ function runTimedCommand(cmd, args, { env = cleanToolEnv(), timeoutMs = 300_000 
     })
   }
   const fallbackWallSec = Number(process.hrtime.bigint() - startNs) / 1e9
+  const tree = wintimeOut && fs.existsSync(wintimeOut) ? JSON.parse(fs.readFileSync(wintimeOut, 'utf8')) : null
+  if (wintimeOut) fs.rmSync(wintimeOut, { force: true })
   if (res.error) {
     throw new Error(`Command failed (${cmd}): ${res.error.message}`)
   }
@@ -214,8 +363,21 @@ function runTimedCommand(cmd, args, { env = cleanToolEnv(), timeoutMs = 300_000 
   let userCpuSec = null
   let sysCpuSec = null
   let peakRssMb = null
+  let windowsTree = {}
 
-  if (process.platform === 'darwin') {
+  if (process.platform === 'win32') {
+    assert(tree, `bench-wintime.py wrote no result for ${cmd}`)
+    wallSec = tree.wallSec
+    userCpuSec = tree.userCpuSec
+    sysCpuSec = tree.sysCpuSec
+    peakRssMb = tree.peakJobCommitMb
+    windowsTree = {
+      rootPeakWorkingSetMb: tree.rootPeakWorkingSetMb,
+      processes: tree.processes,
+      lingeringProcesses: tree.lingeringProcesses,
+      gpu: tree.gpu,
+    }
+  } else if (process.platform === 'darwin') {
     const timeMatch = stderr.match(/([\d.]+)\s+real\s+([\d.]+)\s+user\s+([\d.]+)\s+sys/)
     if (timeMatch) {
       wallSec = Number.parseFloat(timeMatch[1])
@@ -240,12 +402,12 @@ function runTimedCommand(cmd, args, { env = cleanToolEnv(), timeoutMs = 300_000 
     }
   }
 
-  return { wallSec, userCpuSec, sysCpuSec, peakRssMb, stdout: res.stdout || '', stderr }
+  return { wallSec, userCpuSec, sysCpuSec, peakRssMb, ...windowsTree, stdout: res.stdout || '', stderr }
 }
 
 function sampleYavgAt(filePath, sec) {
   const sig = execFileSync(
-    'ffmpeg',
+    FFMPEG,
     [
       '-v',
       'error',
@@ -272,7 +434,7 @@ function probeOutput(filePath, expectedFrames, checkMixedSegments = true) {
   assert(fs.existsSync(filePath), `Missing output file: ${filePath}`)
   const env = cleanToolEnv()
   const raw = execFileSync(
-    'ffprobe',
+    FFPROBE,
     ['-v', 'error', '-show_format', '-show_streams', '-of', 'json', filePath],
     { encoding: 'utf8', env },
   )
@@ -394,7 +556,9 @@ function writeBadgePng(outPath) {
   fs.writeFileSync(outPath, png)
 }
 
-function generateSyntheticMixedAssets(dir) {
+// Hardware encoders at 80 Mbps where the machine has them (VideoToolbox, NVENC), so both machines
+// decode sources of the same bitrate; the x264/x265 ultrafast fallback makes much lighter files.
+function generateSyntheticMixedAssets(dir, nvenc) {
   const env = cleanToolEnv()
   fs.mkdirSync(dir, { recursive: true })
   const clip1 = path.join(dir, 'clip1-hevc10.mp4')
@@ -406,11 +570,15 @@ function generateSyntheticMixedAssets(dir) {
   const hevcArgs =
     process.platform === 'darwin'
       ? ['-c:v', 'hevc_videotoolbox', '-profile:v', 'main10', '-pix_fmt', 'p010le', '-b:v', '80M', '-tag:v', 'hvc1']
-      : ['-c:v', 'libx265', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p10le', '-tag:v', 'hvc1']
+      : nvenc.hevc10
+        ? [...NVENC_HEVC10, '-b:v', '80M', '-tag:v', 'hvc1']
+        : ['-c:v', 'libx265', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p10le', '-tag:v', 'hvc1']
   const h264Args =
     process.platform === 'darwin'
       ? ['-c:v', 'h264_videotoolbox', '-pix_fmt', 'nv12', '-b:v', '80M']
-      : ['-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p']
+      : nvenc.h264
+        ? [...NVENC_H264, '-b:v', '80M']
+        : ['-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p']
   const proresArgs =
     process.platform === 'darwin'
       ? ['-c:v', 'prores_videotoolbox', '-profile:v', 'hq']
@@ -418,7 +586,7 @@ function generateSyntheticMixedAssets(dir) {
 
   console.log('Generating synthetic 5-asset mixed-codec 4K 59.94 fps test suite...')
   execFileSync(
-    'ffmpeg',
+    FFMPEG,
     [
       '-y', '-v', 'error',
       '-f', 'lavfi', '-i', 'testsrc2=size=3840x2160:rate=60000/1001:duration=4.5',
@@ -428,7 +596,7 @@ function generateSyntheticMixedAssets(dir) {
     { stdio: 'inherit', env },
   )
   execFileSync(
-    'ffmpeg',
+    FFMPEG,
     [
       '-y', '-v', 'error',
       '-f', 'lavfi', '-i', 'smptebars=size=3840x2160:rate=60000/1001:duration=4.5',
@@ -438,7 +606,7 @@ function generateSyntheticMixedAssets(dir) {
     { stdio: 'inherit', env },
   )
   execFileSync(
-    'ffmpeg',
+    FFMPEG,
     [
       '-y', '-v', 'error',
       '-f', 'lavfi', '-i', 'rgbtestsrc=size=3840x2160:rate=60000/1001:duration=4.5',
@@ -449,7 +617,7 @@ function generateSyntheticMixedAssets(dir) {
   )
   writeBadgePng(badge)
   execFileSync(
-    'ffmpeg',
+    FFMPEG,
     [
       '-y', '-v', 'error',
       '-f', 'lavfi', '-i', 'sine=frequency=110:sample_rate=48000:duration=10.0',
@@ -462,9 +630,9 @@ function generateSyntheticMixedAssets(dir) {
   return { clip1, clip2, clip3, badge, music }
 }
 
-function resolveMixedAssets(mediaDir, tmpDir) {
+function resolveMixedAssets(mediaDir, tmpDir, nvenc) {
   if (!mediaDir) {
-    return generateSyntheticMixedAssets(path.join(tmpDir, 'synthetic-mixed'))
+    return generateSyntheticMixedAssets(path.join(tmpDir, 'synthetic-mixed'), nvenc)
   }
   const dir = path.resolve(mediaDir)
   const assets = {
@@ -483,7 +651,7 @@ function resolveMixedAssets(mediaDir, tmpDir) {
 function probeClipMeta(filePath) {
   const v = JSON.parse(
     execFileSync(
-      'ffprobe',
+      FFPROBE,
       ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height,nb_frames', '-of', 'json', filePath],
       { encoding: 'utf8', env: cleanToolEnv() },
     ),
@@ -844,6 +1012,12 @@ function printMarkdownSummary(report) {
   console.log('\n================ MIXED-CODEC TIMELINE BENCHMARK SUMMARY ================')
   console.log(`Host: ${report.machine.cpuModel} (${report.machine.cpus} cores, ${report.machine.ramGb} GB RAM, ${report.machine.platform} ${report.machine.release})`)
   console.log(`Load avg before: ${report.machine.loadAvgBefore.join(' ')} | after: ${report.machine.loadAvgAfter.join(' ')}`)
+  const { id, label, gpu, gpuDriver, loadBefore, loadAfter } = report.machine
+  const loadText = (l) =>
+    `CPU ${l.cpuBusyPct}% busy${l.gpu ? `, GPU ${l.gpu.utilPct}% ${l.gpu.tempC} C ${l.gpu.pstate} ${l.gpu.smMhz} MHz, ${l.gpu.encoderSessions} NVENC sessions` : ''}`
+  console.log(`Machine: ${id} (${label}), GPU ${gpu}${gpuDriver ? ` driver ${gpuDriver}` : ''}`)
+  console.log(`Load before: ${loadText(loadBefore)} | after: ${loadText(loadAfter)}`)
+  console.log(`Measured with ${report.measurement.wrapper}; peak memory = ${report.measurement.memory}`)
   console.log(`Runs per contender: ${report.config.runs} (after ${report.config.warmup} warmup, interleaved)`)
   for (const wl of report.workloads) {
     console.log(`\n### ${wl.title} (${wl.frames} frames @ 59.94 fps)`)
@@ -858,6 +1032,9 @@ function printMarkdownSummary(report) {
       const rss = s.peakRssMb ? `${Math.round(s.peakRssMb.median)} MB` : 'n/a'
       const cpu = s.totalCpuSec ? `${s.totalCpuSec.median.toFixed(2)} s` : 'n/a'
       console.log(`| ${c.label} | ${wall} | ${range} | ${fps} | ${codecInfo} | ${rss} | ${cpu} |`)
+    }
+    for (const n of wl.notMeasured) {
+      console.log(`| ${n.label} | not measured: ${n.reason} | | | | | |`)
     }
   }
 }
@@ -876,17 +1053,30 @@ async function main() {
   const fcBin = argValue('--filmcraft=') ? path.resolve(argValue('--filmcraft=')) : null
   const ecBin = argValue('--effectcraft=') ? path.resolve(argValue('--effectcraft=')) : null
   const mediaDir = argValue('--media-dir=')
-  const outJsonPath = argValue('--out-json=') ? path.resolve(argValue('--out-json=')) : null
+  const machineId = machineIdentity()
+  const outJsonArg = argValue('--out-json=')
+  const outJsonPath =
+    outJsonArg === 'auto'
+      ? path.join(ROOT_DIR, 'docs/bench-data', `competitors-${machineId.id}.json`)
+      : outJsonArg
+        ? path.resolve(outJsonArg)
+        : null
   const keepTmp = hasFlag('--keep-tmp')
 
   if (fcBin) assert(fs.existsSync(fcBin), `FilmCraft CLI not found: ${fcBin}`)
   if (ecBin) assert(fs.existsSync(ecBin), `EffectCraft CLI not found: ${ecBin}`)
+  const noFc = fcBin ? null : 'pass --filmcraft=<path to filmcraft-cli>'
+  const noEc = ecBin ? null : 'pass --effectcraft=<path to effectcraft-cli>'
+  const nvenc =
+    process.platform === 'win32'
+      ? { hevc10: encoderWorks(NVENC_HEVC10), h264: encoderWorks(NVENC_H264) }
+      : { hevc10: false, h264: false }
 
   const { addonPath, ffmpegLibDir } = resolveAddonAndFfmpeg()
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 've-bench-mixed-'))
 
   try {
-    const assets = resolveMixedAssets(mediaDir, tmpDir)
+    const assets = resolveMixedAssets(mediaDir, tmpDir, nvenc)
     const veProject = createVeMixedProject(assets)
 
     const fcProj = path.join(tmpDir, 'mixed-timeline.fcproj')
@@ -923,31 +1113,29 @@ async function main() {
             ext: '.mp4',
             run: makeVeRunner('hevc_main10', 'aac', 60_000_000),
           },
-          ...(fcBin
-            ? [
-                {
-                  id: 'filmcraft-hevc-auto',
-                  label: 'FilmCraft (HEVC auto - drops to 8-bit)',
-                  ext: '.mp4',
-                  run: (outPath) =>
-                    runTimedCommand(fcBin, [
-                      '--project', fcProj, 'export', outPath,
-                      '--format', 'hevc', '--gpu-rendering', 'auto',
-                      '--settings', '{"hardwareEncoding":"auto","bitrateKbps":60000}',
-                    ]),
-                },
-                {
-                  id: 'filmcraft-h264-10bit',
-                  label: 'FilmCraft (H.264 High 10 Master)',
-                  ext: '.mp4',
-                  run: (outPath) =>
-                    runTimedCommand(fcBin, [
-                      '--project', fcProj, 'export', outPath,
-                      '--preset', 'H.264 High 10 Master', '--gpu-rendering', 'auto',
-                    ]),
-                },
-              ]
-            : []),
+          {
+            id: 'filmcraft-hevc-auto',
+            unavailable: noFc,
+            label: 'FilmCraft (HEVC auto - drops to 8-bit)',
+            ext: '.mp4',
+            run: (outPath) =>
+              runTimedCommand(fcBin, [
+                '--project', fcProj, 'export', outPath,
+                '--format', 'hevc', '--gpu-rendering', 'auto',
+                '--settings', '{"hardwareEncoding":"auto","bitrateKbps":60000}',
+              ]),
+          },
+          {
+            id: 'filmcraft-h264-10bit',
+            unavailable: noFc,
+            label: 'FilmCraft (H.264 High 10 Master)',
+            ext: '.mp4',
+            run: (outPath) =>
+              runTimedCommand(fcBin, [
+                '--project', fcProj, 'export', outPath,
+                '--preset', 'H.264 High 10 Master', '--gpu-rendering', 'auto',
+              ]),
+          },
         ],
       },
       {
@@ -962,34 +1150,28 @@ async function main() {
             ext: '.mov',
             run: makeVeRunner('prores_422_hq', 'pcm', 0),
           },
-          ...(fcBin
-            ? [
-                {
-                  id: 'filmcraft-prores-hq',
-                  label: 'FilmCraft (ProRes 422 HQ)',
-                  ext: '.mov',
-                  run: (outPath) =>
-                    runTimedCommand(fcBin, [
-                      '--project', fcProj, 'export', outPath,
-                      '--preset', 'Apple ProRes 422 HQ', '--gpu-rendering', 'auto',
-                    ]),
-                },
-              ]
-            : []),
-          ...(ecBin
-            ? [
-                {
-                  id: 'effectcraft-prores-hq',
-                  label: 'EffectCraft (ProRes 422 HQ SW)',
-                  ext: '.mov',
-                  run: (outPath) =>
-                    runTimedCommand(ecBin, [
-                      '--project', ecProj, '--gpu', 'render', '--out', outPath,
-                      '--format', 'prores', '--prores', 'hq', '--audio', 'on',
-                    ]),
-                },
-              ]
-            : []),
+          {
+            id: 'filmcraft-prores-hq',
+            unavailable: noFc,
+            label: 'FilmCraft (ProRes 422 HQ)',
+            ext: '.mov',
+            run: (outPath) =>
+              runTimedCommand(fcBin, [
+                '--project', fcProj, 'export', outPath,
+                '--preset', 'Apple ProRes 422 HQ', '--gpu-rendering', 'auto',
+              ]),
+          },
+          {
+            id: 'effectcraft-prores-hq',
+            unavailable: noEc,
+            label: 'EffectCraft (ProRes 422 HQ SW)',
+            ext: '.mov',
+            run: (outPath) =>
+              runTimedCommand(ecBin, [
+                '--project', ecProj, '--gpu', 'render', '--out', outPath,
+                '--format', 'prores', '--prores', 'hq', '--audio', 'on',
+              ]),
+          },
         ],
       },
       {
@@ -1004,35 +1186,29 @@ async function main() {
             ext: '.mp4',
             run: makeVeRunner('h264', 'aac', 60_000_000),
           },
-          ...(fcBin
-            ? [
-                {
-                  id: 'filmcraft-h264-hw',
-                  label: 'FilmCraft (H.264 HW)',
-                  ext: '.mp4',
-                  run: (outPath) =>
-                    runTimedCommand(fcBin, [
-                      '--project', fcProj, 'export', outPath,
-                      '--preset', 'High Quality 2160p 4K', '--gpu-rendering', 'auto',
-                      '--settings', '{"hardwareEncoding":"auto"}',
-                    ]),
-                },
-              ]
-            : []),
-          ...(ecBin
-            ? [
-                {
-                  id: 'effectcraft-h264',
-                  label: 'EffectCraft (H.264 SW)',
-                  ext: '.mp4',
-                  run: (outPath) =>
-                    runTimedCommand(ecBin, [
-                      '--project', ecProj, '--gpu', 'render', '--out', outPath,
-                      '--format', 'h264', '--bitrate', '60000', '--audio', 'on',
-                    ]),
-                },
-              ]
-            : []),
+          {
+            id: 'filmcraft-h264-hw',
+            unavailable: noFc,
+            label: 'FilmCraft (H.264 HW)',
+            ext: '.mp4',
+            run: (outPath) =>
+              runTimedCommand(fcBin, [
+                '--project', fcProj, 'export', outPath,
+                '--preset', 'High Quality 2160p 4K', '--gpu-rendering', 'auto',
+                '--settings', '{"hardwareEncoding":"auto"}',
+              ]),
+          },
+          {
+            id: 'effectcraft-h264',
+            unavailable: noEc,
+            label: 'EffectCraft (H.264 SW)',
+            ext: '.mp4',
+            run: (outPath) =>
+              runTimedCommand(ecBin, [
+                '--project', ecProj, '--gpu', 'render', '--out', outPath,
+                '--format', 'h264', '--bitrate', '60000', '--audio', 'on',
+              ]),
+          },
         ],
       },
       ...(process.platform === 'darwin'
@@ -1048,7 +1224,7 @@ async function main() {
                   label: 'FFmpeg VideoToolbox HEVC 10-bit (ungraded ceiling)',
                   ext: '.mp4',
                   run: (outPath) =>
-                    runTimedCommand('ffmpeg', [
+                    runTimedCommand(FFMPEG, [
                       '-y', '-v', 'error', '-i', assets.clip1, '-frames:v', '240',
                       '-c:v', 'hevc_videotoolbox', '-profile:v', 'main10', '-pix_fmt', 'p010le',
                       '-b:v', '60M', '-tag:v', 'hvc1', '-c:a', 'aac', '-b:a', '320k', outPath,
@@ -1059,7 +1235,7 @@ async function main() {
                   label: 'FFmpeg VideoToolbox ProRes HQ (ungraded ceiling)',
                   ext: '.mov',
                   run: (outPath) =>
-                    runTimedCommand('ffmpeg', [
+                    runTimedCommand(FFMPEG, [
                       '-y', '-v', 'error', '-i', assets.clip1, '-frames:v', '240',
                       '-c:v', 'prores_videotoolbox', '-profile:v', 'hq', '-c:a', 'pcm_s16le', outPath,
                     ]),
@@ -1069,7 +1245,7 @@ async function main() {
                   label: 'FFmpeg VideoToolbox H.264 (ungraded ceiling)',
                   ext: '.mp4',
                   run: (outPath) =>
-                    runTimedCommand('ffmpeg', [
+                    runTimedCommand(FFMPEG, [
                       '-y', '-v', 'error', '-i', assets.clip1, '-frames:v', '240',
                       '-c:v', 'h264_videotoolbox', '-b:v', '60M', '-c:a', 'aac', '-b:a', '320k', outPath,
                     ]),
@@ -1077,10 +1253,62 @@ async function main() {
               ],
             },
           ]
-        : []),
-    ].filter((wl) => !workloadFilter || workloadFilter.has(wl.id))
+        : process.platform === 'win32'
+          ? [
+              {
+                id: 'ceiling-hw-reference',
+                title: 'Ungraded Hardware Ceiling Reference (FFmpeg NVENC, clip1 HEVC 10-bit; ProRes on the CPU)',
+                frames: 240,
+                checkMixedSegments: false,
+                contenders: [
+                  {
+                    id: 'ffmpeg-nvenc-hevc10',
+                    unavailable: nvenc.hevc10 ? null : `hevc_nvenc Main 10 does not run with ${FFMPEG}`,
+                    label: 'FFmpeg NVENC HEVC 10-bit, preset p4 (ungraded ceiling)',
+                    ext: '.mp4',
+                    run: (outPath) =>
+                      runTimedCommand(FFMPEG, [
+                        '-y', '-v', 'error', '-i', assets.clip1, '-frames:v', '240',
+                        ...NVENC_HEVC10, '-b:v', '60M', '-tag:v', 'hvc1', '-c:a', 'aac', '-b:a', '320k', outPath,
+                      ]),
+                  },
+                  {
+                    id: 'ffmpeg-prores-ks-hq',
+                    label: 'FFmpeg prores_ks HQ on the CPU (no hardware ProRes encoder on Windows; ungraded)',
+                    ext: '.mov',
+                    run: (outPath) =>
+                      runTimedCommand(FFMPEG, [
+                        '-y', '-v', 'error', '-i', assets.clip1, '-frames:v', '240',
+                        '-c:v', 'prores_ks', '-profile:v', '3', '-pix_fmt', 'yuv422p10le', '-c:a', 'pcm_s16le', outPath,
+                      ]),
+                  },
+                  {
+                    id: 'ffmpeg-nvenc-h264',
+                    unavailable: nvenc.h264 ? null : `h264_nvenc does not run with ${FFMPEG}`,
+                    label: 'FFmpeg NVENC H.264 8-bit, preset p4 (ungraded ceiling)',
+                    ext: '.mp4',
+                    run: (outPath) =>
+                      runTimedCommand(FFMPEG, [
+                        '-y', '-v', 'error', '-i', assets.clip1, '-frames:v', '240',
+                        ...NVENC_H264, '-b:v', '60M', '-c:a', 'aac', '-b:a', '320k', outPath,
+                      ]),
+                  },
+                ],
+              },
+            ]
+          : []),
+    ]
+      .filter((wl) => !workloadFilter || workloadFilter.has(wl.id))
+      .map((wl) => ({
+        ...wl,
+        contenders: wl.contenders.filter((c) => !c.unavailable),
+        notMeasured: wl.contenders
+          .filter((c) => c.unavailable)
+          .map((c) => ({ id: c.id, label: c.label, reason: c.unavailable })),
+      }))
 
     const loadAvgBefore = os.loadavg().map((v) => Number(v.toFixed(2)))
+    const loadBefore = await loadSnapshot()
     const workloadReports = []
 
     for (const wl of allWorkloads) {
@@ -1121,14 +1349,27 @@ async function main() {
             sysCpuSec: timing.sysCpuSec != null ? Number(timing.sysCpuSec.toFixed(2)) : null,
             totalCpuSec: totalCpuSec != null ? Number(totalCpuSec.toFixed(2)) : null,
             peakRssMb: timing.peakRssMb != null ? Number(timing.peakRssMb.toFixed(1)) : null,
+            ...(process.platform === 'win32'
+              ? {
+                  rootPeakWorkingSetMb: timing.rootPeakWorkingSetMb,
+                  processes: timing.processes,
+                  lingeringProcesses: timing.lingeringProcesses,
+                  gpu: timing.gpu,
+                }
+              : {}),
             probed,
           }
           perContender.get(c.id).push(trial)
           verifiedRef.set(c.id, probed)
 
           const rssText = trial.peakRssMb != null ? `${Math.round(trial.peakRssMb)} MB` : 'n/a'
+          const g = trial.gpu
+          const treeText =
+            process.platform === 'win32'
+              ? `, cpu ${trial.totalCpuSec}s, ${trial.processes} proc, ws ${Math.round(trial.rootPeakWorkingSetMb)} MB${g ? `, gpu sm ${g.smPct?.max}% enc ${g.encPct?.max}% dec ${g.decPct?.max}%` : ''}`
+              : ''
           console.log(
-            `[${wl.id}] round ${r + 1}/${runs} ${c.id}: ${trial.wallSec.toFixed(2)}s (${trial.fps.toFixed(1)} fps, ${rssText}, ${probed.codec}/${probed.pixFmt}, Y=${probed.yavgSegments.join('/')})`,
+            `[${wl.id}] round ${r + 1}/${runs} ${c.id}: ${trial.wallSec.toFixed(2)}s (${trial.fps.toFixed(1)} fps, ${rssText}${treeText}, ${probed.codec}/${probed.pixFmt}, Y=${probed.yavgSegments.join('/')})`,
           )
         }
       }
@@ -1145,10 +1386,13 @@ async function main() {
             fps: summarize(trials.map((t) => t.fps)),
             peakRssMb: summarize(trials.map((t) => t.peakRssMb)),
             totalCpuSec: summarize(trials.map((t) => t.totalCpuSec)),
+            ...(process.platform === 'win32'
+              ? { rootPeakWorkingSetMb: summarize(trials.map((t) => t.rootPeakWorkingSetMb)) }
+              : {}),
           },
         }
       })
-      workloadReports.push({ id: wl.id, title: wl.title, frames: wl.frames, results })
+      workloadReports.push({ id: wl.id, title: wl.title, frames: wl.frames, results, notMeasured: wl.notMeasured })
     }
 
     const report = {
@@ -1162,13 +1406,26 @@ async function main() {
         ramGb: Math.round(os.totalmem() / (1024 * 1024 * 1024)),
         loadAvgBefore,
         loadAvgAfter: os.loadavg().map((v) => Number(v.toFixed(2))),
+        ...machineId,
+        loadBefore,
+        loadAfter: await loadSnapshot(),
       },
+      measurement: MEASUREMENT,
       versions: {
         node: process.version,
         filmcraft: fcBin ? readVersion(fcBin) : null,
         effectcraft: ecBin ? readVersion(ecBin) : null,
+        ffmpeg: tryExec(FFMPEG, ['-hide_banner', '-version']).split(/\r?\n/)[0] || null,
       },
-      config: { runs, warmup, addonPath, mediaDir: mediaDir ? path.resolve(mediaDir) : 'synthetic' },
+      config: {
+        runs,
+        warmup,
+        addonPath,
+        mediaDir: mediaDir ? path.resolve(mediaDir) : 'synthetic',
+        ffmpeg: FFMPEG,
+        filmcraft: fcBin,
+        effectcraft: ecBin,
+      },
       workloads: workloadReports,
     }
 
