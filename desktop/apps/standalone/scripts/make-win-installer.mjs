@@ -7,10 +7,11 @@
  *   node scripts/make-win-installer.mjs
  */
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { appVersion } from './app-version.mjs'
 
 if (process.platform !== 'win32') {
   console.error('package:win-installer only runs on Windows')
@@ -19,8 +20,6 @@ if (process.platform !== 'win32') {
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
 const standaloneDir = path.resolve(scriptDir, '..')
-const pkgJson = JSON.parse(readFileSync(path.join(standaloneDir, 'package.json'), 'utf8'))
-const appVersion = typeof pkgJson.version === 'string' && pkgJson.version.trim() ? pkgJson.version.trim() : '2.0.0'
 const appIconIco = path.join(standaloneDir, 'assets/app-icon.ico')
 const outDir = path.join(standaloneDir, 'out')
 const appBundle = path.join(outDir, 'Video Editor')

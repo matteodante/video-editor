@@ -25,6 +25,7 @@ import {
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { appVersion } from './app-version.mjs'
 
 if (process.platform !== 'darwin') {
   console.error('package:mac only runs on macOS')
@@ -38,8 +39,6 @@ const repoRoot = path.resolve(standaloneDir, '../../..')
 const outDir = path.join(standaloneDir, 'out')
 const appBundle = path.join(outDir, 'Video Editor.app')
 const reuseUi = process.argv.includes('--reuse-ui')
-const pkgJson = JSON.parse(readFileSync(path.join(standaloneDir, 'package.json'), 'utf8'))
-const appVersion = typeof pkgJson.version === 'string' && pkgJson.version.trim() ? pkgJson.version.trim() : '2.0.0'
 
 function run(cmd, args, opts = {}) {
   const res = spawnSync(cmd, args, { stdio: 'inherit', ...opts })
