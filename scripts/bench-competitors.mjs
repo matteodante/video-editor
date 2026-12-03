@@ -98,6 +98,7 @@ function resolveFfmpegTools() {
 
 const { FFMPEG, FFPROBE } = resolveFfmpegTools()
 const NVENC_HEVC10 = ['-c:v', 'hevc_nvenc', '-preset', 'p4', '-profile:v', 'main10', '-pix_fmt', 'p010le']
+const HWDEC = process.platform === 'darwin' ? ['-hwaccel', 'videotoolbox'] : ['-hwaccel', 'd3d11va'] // the ceiling rows decode on the GPU too
 const NVENC_H264 = ['-c:v', 'h264_nvenc', '-preset', 'p4', '-pix_fmt', 'nv12']
 
 // A one-frame encode proves the encoder runs on this machine, which `ffmpeg -encoders` does not.
@@ -1199,7 +1200,7 @@ async function main() {
         ? [
             {
               id: 'ceiling-hw-reference',
-              title: 'Ungraded Hardware Ceiling Reference (FFmpeg VideoToolbox, clip1 HEVC 10-bit)',
+              title: 'Ungraded Hardware Ceiling Reference (FFmpeg, VideoToolbox decode and encode, clip1 HEVC 10-bit)',
               frames: 240,
               checkMixedSegments: false,
               contenders: [
@@ -1209,7 +1210,7 @@ async function main() {
                   ext: '.mp4',
                   run: (outPath) =>
                     runTimedCommand(FFMPEG, [
-                      '-y', '-v', 'error', '-i', assets.clip1, '-frames:v', '240',
+                      '-y', '-v', 'error', ...HWDEC, '-i', assets.clip1, '-frames:v', '240',
                       '-c:v', 'hevc_videotoolbox', '-profile:v', 'main10', '-pix_fmt', 'p010le',
                       '-b:v', '60M', '-tag:v', 'hvc1', '-c:a', 'aac', '-b:a', '320k', outPath,
                     ]),
@@ -1220,7 +1221,7 @@ async function main() {
                   ext: '.mov',
                   run: (outPath) =>
                     runTimedCommand(FFMPEG, [
-                      '-y', '-v', 'error', '-i', assets.clip1, '-frames:v', '240',
+                      '-y', '-v', 'error', ...HWDEC, '-i', assets.clip1, '-frames:v', '240',
                       '-c:v', 'prores_videotoolbox', '-profile:v', 'hq', '-c:a', 'pcm_s16le', outPath,
                     ]),
                 },
@@ -1230,7 +1231,7 @@ async function main() {
                   ext: '.mp4',
                   run: (outPath) =>
                     runTimedCommand(FFMPEG, [
-                      '-y', '-v', 'error', '-i', assets.clip1, '-frames:v', '240',
+                      '-y', '-v', 'error', ...HWDEC, '-i', assets.clip1, '-frames:v', '240',
                       '-c:v', 'h264_videotoolbox', '-b:v', '60M', '-c:a', 'aac', '-b:a', '320k', outPath,
                     ]),
                 },
@@ -1241,7 +1242,7 @@ async function main() {
           ? [
               {
                 id: 'ceiling-hw-reference',
-                title: 'Ungraded Hardware Ceiling Reference (FFmpeg NVENC, clip1 HEVC 10-bit; ProRes on the CPU)',
+                title: 'Ungraded Hardware Ceiling Reference (FFmpeg, D3D11VA decode and NVENC encode, clip1 HEVC 10-bit; ProRes encoded on the CPU)',
                 frames: 240,
                 checkMixedSegments: false,
                 contenders: [
@@ -1252,7 +1253,7 @@ async function main() {
                     ext: '.mp4',
                     run: (outPath) =>
                       runTimedCommand(FFMPEG, [
-                        '-y', '-v', 'error', '-i', assets.clip1, '-frames:v', '240',
+                        '-y', '-v', 'error', ...HWDEC, '-i', assets.clip1, '-frames:v', '240',
                         ...NVENC_HEVC10, '-b:v', '60M', '-tag:v', 'hvc1', '-c:a', 'aac', '-b:a', '320k', outPath,
                       ]),
                   },
@@ -1262,7 +1263,7 @@ async function main() {
                     ext: '.mov',
                     run: (outPath) =>
                       runTimedCommand(FFMPEG, [
-                        '-y', '-v', 'error', '-i', assets.clip1, '-frames:v', '240',
+                        '-y', '-v', 'error', ...HWDEC, '-i', assets.clip1, '-frames:v', '240',
                         '-c:v', 'prores_ks', '-profile:v', '3', '-pix_fmt', 'yuv422p10le', '-c:a', 'pcm_s16le', outPath,
                       ]),
                   },
@@ -1273,7 +1274,7 @@ async function main() {
                     ext: '.mp4',
                     run: (outPath) =>
                       runTimedCommand(FFMPEG, [
-                        '-y', '-v', 'error', '-i', assets.clip1, '-frames:v', '240',
+                        '-y', '-v', 'error', ...HWDEC, '-i', assets.clip1, '-frames:v', '240',
                         ...NVENC_H264, '-b:v', '60M', '-c:a', 'aac', '-b:a', '320k', outPath,
                       ]),
                   },

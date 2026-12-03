@@ -146,6 +146,7 @@ function resolveFfmpegTools() {
 
 const { FFMPEG, FFPROBE } = resolveFfmpegTools()
 const NVENC_HEVC10 = ['-c:v', 'hevc_nvenc', '-preset', 'p4', '-profile:v', 'main10', '-pix_fmt', 'p010le']
+const HWDEC = process.platform === 'darwin' ? ['-hwaccel', 'videotoolbox'] : ['-hwaccel', 'd3d11va'] // the ceiling rows decode on the GPU too
 
 // A one-frame encode proves the encoder runs on this machine, which `ffmpeg -encoders` does not.
 function encoderWorks(encoderArgs) {
@@ -637,13 +638,14 @@ function verifyAddonOutput(project, outPath, expectedFrames) {
   return { sizeMb: probed.sizeBytes / (1024 * 1024), pixFmt: probed.pixFmt }
 }
 
-function runFfmpegBaseline({ label, videoPath, audioPath, startSec, frames, outPath, encoderArgs, targetBitrateBps }) {
+function runFfmpegBaseline({ label, videoPath, audioPath, startSec, frames, outPath, decoderArgs = [], encoderArgs, targetBitrateBps }) {
   const timing = runTimedCommand(
     FFMPEG,
     [
       '-y',
       '-v',
       'error',
+      ...decoderArgs,
       '-ss',
       startSec.toFixed(6),
       '-i',
@@ -691,14 +693,14 @@ function runFfmpegBaseline({ label, videoPath, audioPath, startSec, frames, outP
 }
 
 // Repeats one baseline, each timed run after the idle gate, and folds its runs into the report's baseline row.
-async function measureBaseline({ id, title, runs, warmup, encoderArgs, common, idleGate }) {
+async function measureBaseline({ id, title, runs, warmup, decoderArgs, encoderArgs, common, idleGate }) {
   for (let i = 0; i < warmup; i++) {
-    runFfmpegBaseline({ ...common, label: `${id}-warmup`, encoderArgs })
+    runFfmpegBaseline({ ...common, label: `${id}-warmup`, decoderArgs, encoderArgs })
   }
   const list = []
   for (let i = 0; i < runs; i++) {
     const idle = await waitForIdle(idleGate, `${id} run ${i + 1}/${runs}`)
-    const r = { ...runFfmpegBaseline({ ...common, label: id, encoderArgs }), idle }
+    const r = { ...runFfmpegBaseline({ ...common, label: id, decoderArgs, encoderArgs }), idle }
     list.push(r)
     console.log(
       `[${id} run ${i + 1}/${runs}] wall=${r.wallMs.toFixed(0)} ms (${r.fps.toFixed(2)} fps) cpu=${r.cpuSec?.toFixed(2)} s peak=${Math.round(r.peakRssMb ?? 0)} MB, started at CPU ${idle.cpuBusyPct}%`,
@@ -964,7 +966,8 @@ async function main() {
         baselines.push(
           await measureBaseline({
             id: 'ffmpeg-hevc-videotoolbox-4k10',
-            title: 'FFmpeg raw hevc_videotoolbox 10-bit scale (ceiling baseline, no grading)',
+            title: 'FFmpeg hevc_videotoolbox 10-bit, VideoToolbox decode, scale (ceiling baseline, no grading)',
+            decoderArgs: HWDEC,
             runs,
             warmup,
             encoderArgs: ['-c:v', 'hevc_videotoolbox', '-profile:v', 'main10', '-pix_fmt', 'p010le', '-tag:v', 'hvc1'],
@@ -974,10 +977,10 @@ async function main() {
         )
       } else if (process.platform === 'win32') {
         const id = 'ffmpeg-hevc-nvenc-4k10'
-        const title = 'FFmpeg raw hevc_nvenc 10-bit preset p4 scale (ceiling baseline, no grading)'
+        const title = 'FFmpeg hevc_nvenc 10-bit preset p4, D3D11VA decode, scale (ceiling baseline, no grading)'
         if (nvencOk) {
           baselines.push(
-            await measureBaseline({ id, title, runs, warmup, encoderArgs: [...NVENC_HEVC10, '-tag:v', 'hvc1'], common, idleGate }),
+            await measureBaseline({ id, title, runs, warmup, decoderArgs: HWDEC, encoderArgs: [...NVENC_HEVC10, '-tag:v', 'hvc1'], common, idleGate }),
           )
         } else {
           notMeasured.push({ id, title, reason: `hevc_nvenc Main 10 does not run with the FFmpeg in versions.ffmpeg` })
