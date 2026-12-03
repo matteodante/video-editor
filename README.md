@@ -14,7 +14,9 @@
 
 ### 1. Open the Desktop App (No Terminal Needed)
 
-Download or build **Video Editor** (`Video Editor.app` on macOS, `Video-Editor-x64.exe` on Windows). Import clips, edit on the GPU timeline, and export in 10-bit HEVC, H.264, or ProRes.
+Download **Video Editor** from the [latest release](https://github.com/matteodante/video-editor/releases/latest): `Video-Editor-arm64.dmg` for Apple silicon Macs, `Video-Editor-x64.exe` for Windows 10 and 11. Or build it from source (below). Import clips, edit on the GPU timeline, and export in 10-bit HEVC, H.264, or ProRes (on macOS).
+
+The installers are not signed yet. On macOS, drag the app into Applications, open it once, then choose **System Settings › Privacy & Security › Open Anyway**. On Windows, choose **More info › Run anyway** if SmartScreen warns the first time.
 
 ### 2. Connect Your AI Agent (1 Click)
 
