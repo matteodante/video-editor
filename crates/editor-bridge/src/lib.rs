@@ -207,8 +207,18 @@ pub struct EngineDevice {
 }
 
 impl EngineDevice {
+    /// A device of its own (an export, a still frame).
     pub fn new() -> std::result::Result<Self, String> {
-        let gpu = Gpu::new(false)?;
+        Ok(Self::counting(Gpu::new(false)?))
+    }
+
+    /// The device projects' playbacks share (`Gpu::shared`); its uncaptured errors are counted for the playback
+    /// opening now.
+    pub fn shared() -> std::result::Result<Self, String> {
+        Ok(Self::counting(Gpu::shared(false)?))
+    }
+
+    fn counting(gpu: Gpu) -> Self {
         let errors = Arc::new(AtomicUsize::new(0));
         {
             let errors = errors.clone();
@@ -218,7 +228,7 @@ impl EngineDevice {
                     errors.fetch_add(1, Ordering::Relaxed);
                 }));
         }
-        Ok(Self { gpu, errors })
+        Self { gpu, errors }
     }
 }
 
@@ -231,7 +241,9 @@ pub type EngineClip = EnginePlayback;
 #[napi]
 pub struct EnginePlayback {
     info: PlaybackInfo,
-    device: wgpu::Device,
+    /// The playback's GPU device while open: `close` waits on it for the closed project's last submissions, so their
+    /// textures and buffers are given back then, not when JavaScript collects this object.
+    device: Option<wgpu::Device>,
     /// The playback while open (`close` drops it: threads joined, decoders closed, textures freed).
     playback: Option<Playback<SharedTexturePresenter>>,
     /// A project's document as the editor pushes it (M3: a snapshot, then patches by revision); `None` for a clip.
@@ -306,6 +318,12 @@ pub struct EngineCounts {
     pub leases: u32,
 }
 
+/// Whether the playback device was lost (a driver reset): only a new process gets a new one (`Gpu::shared_lost`).
+#[napi]
+pub fn gpu_device_lost() -> bool {
+    Gpu::shared_lost()
+}
+
 /// The engine's open threads, decoders and leases now.
 #[napi]
 pub fn engine_counts() -> EngineCounts {
@@ -336,6 +354,29 @@ pub struct ProjectDescription {
     pub cache_dir: Option<String>,
 }
 
+/// Makes the shared playback device and compiles the project shaders on a thread of their own, then returns at once:
+/// the first project opens as fast as the next ones (compiling those shaders is most of an open). A project opened
+/// before they are ready waits for them.
+#[napi]
+pub fn prewarm_playback() {
+    let _ = std::thread::Builder::new()
+        .name("prewarm-playback".into())
+        .spawn(|| {
+            let started = Instant::now();
+            let result = Gpu::shared(false).and_then(|gpu| {
+                editor_engine::playback::prewarm_project_kits(&gpu, registered_color_spaces())
+                    .map_err(|e| e.to_string())
+            });
+            match result {
+                Ok(()) => eprintln!(
+                    "[rust-diag] prewarm_playback ready_ms={}",
+                    started.elapsed().as_millis()
+                ),
+                Err(e) => eprintln!("[rust-diag] prewarm_playback failed: {e}"),
+            }
+        });
+}
+
 /// Opens a 0.1.11 project's playback (M2): its layers drawn by the engine's scene (M1's video clips, Gate C's layers;
 /// what it does not draw yet refused by name, frame by frame, as `failure`). Blocks until the producer is ready.
 #[napi]
@@ -353,7 +394,7 @@ pub fn open_project(description: ProjectDescription) -> Result<EnginePlayback> {
         )),
         _ => None,
     };
-    let device = EngineDevice::new().map_err(reason)?;
+    let device = EngineDevice::shared().map_err(reason)?;
     // Merge embedded project.media native disk paths with explicit host media overrides (explicit wins).
     let mut merged = project.media.clone();
     merged.extend(description.media);
@@ -466,7 +507,7 @@ impl EnginePlayback {
         playback.set_audio_sync_deferred(true);
         Ok(Self {
             info,
-            device,
+            device: Some(device),
             playback: Some(playback),
             document: Mutex::new(None),
             sink,
@@ -518,7 +559,7 @@ impl EnginePlayback {
             Playback::spawn(gpu, setup, presenter, on_frame).map_err(|e| e.to_string())?;
         Ok(Self {
             info,
-            device,
+            device: Some(device),
             playback: Some(playback),
             document: Mutex::new(None),
             sink,
@@ -736,6 +777,15 @@ impl EnginePlayback {
         self.sink.lock().unwrap().take();
         self.scope_sink.lock().unwrap().take();
         self.playback.take();
+        self.document.lock().unwrap().take();
+        if let Some(device) = self.device.take() {
+            // wgpu frees what a finished submission used only when the device is polled: wait for the last one here,
+            // so the closed project's textures and buffers are given back now, then the device goes with this handle.
+            let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        }
+        // the closed project's last decoder surfaces went with that poll: what the driver and the heaps keep for it
+        // goes now
+        editor_gpu::interop::trim_after_close();
     }
 
     /// The editor's document whole, at `revision` (M3): the frames made after it are drawn from it. `media` names the
@@ -894,7 +944,11 @@ impl EnginePlayback {
     /// none yet).
     #[napi(getter)]
     pub fn gpu_allocated_mb(&self) -> f64 {
-        editor_gpu::device::allocated_bytes(&self.device).unwrap_or(0) as f64 / 1048576.0
+        self.device
+            .as_ref()
+            .and_then(editor_gpu::device::allocated_bytes)
+            .unwrap_or(0) as f64
+            / 1048576.0
     }
 
     /// wgpu errors so far.

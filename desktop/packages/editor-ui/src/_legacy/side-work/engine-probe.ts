@@ -96,14 +96,18 @@ export function machineKey(input: MachineKeyInput): string {
     .replace(/\s+/g, '_')
 }
 
-function readMachineKey(): string {
+/**
+ * The GPU is named by WebGPU's adapter, which answers asynchronously. A WebGL context made only to read its renderer
+ * name waited on Chromium's GPU process with the page's thread blocked: 2.5 s on Windows at a project's first open,
+ * long enough for Electron's 1 s send of the first frame to time out.
+ */
+async function readMachineKey(): Promise<string> {
   const nav: Navigator | undefined = typeof navigator === 'undefined' ? undefined : navigator
   let gpu = '?'
   try {
-    const canvas = new OffscreenCanvas(1, 1)
-    const gl = canvas.getContext('webgl')
-    const info = gl?.getExtension('WEBGL_debug_renderer_info')
-    if (gl && info) gpu = String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL))
+    const info = (await nav?.gpu?.requestAdapter())?.info
+    const name = info ? [info.vendor, info.architecture, info.device, info.description].filter(Boolean).join(' ') : ''
+    if (name) gpu = name
   } catch {
     // no GPU name: the key is a little less specific, which is safe (it only means a re-probe more often)
   }
@@ -322,7 +326,7 @@ export async function probeEngineLanes(options: ProbeOptions = {}): Promise<Engi
   if (typeof VideoEncoder === 'undefined' || typeof VideoDecoder === 'undefined') {
     return fallback('this browser has no WebCodecs')
   }
-  const key = readMachineKey()
+  const key = await readMachineKey()
   if (!options.force) {
     const cached = readCache(key)
     if (cached) return cached

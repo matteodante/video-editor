@@ -57,6 +57,7 @@ import {
   ENGINE_CACHE_STATUS_CHANNEL,
   ENGINE_CACHE_STATUS_EVENT_CHANNEL,
   ENGINE_CLEAR_RAM_CACHE_CHANNEL,
+  ENGINE_CLOSE_CHANNEL,
   ENGINE_OPEN_CHANNEL,
   ENGINE_RAM_PREVIEW_CHANNEL,
   ENGINE_START_AUDIO_CHANNEL,
@@ -265,6 +266,7 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
       },
       getCacheStatus: () => ipcRenderer.invoke(ENGINE_CACHE_STATUS_CHANNEL) as Promise<RamCacheStatus>,
       clearRamCache: () => ipcRenderer.invoke(ENGINE_CLEAR_RAM_CACHE_CHANNEL) as Promise<void>,
+      close: () => ipcRenderer.invoke(ENGINE_CLOSE_CHANNEL) as Promise<void>,
       onCacheStatus: (listener: (status: RamCacheStatus) => void) => {
         cacheStatusSubscribers.add(listener)
         return () => {

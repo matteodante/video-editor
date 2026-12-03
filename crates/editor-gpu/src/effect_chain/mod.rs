@@ -984,27 +984,36 @@ impl EffectChain {
         pool: TexturePool,
         color_spaces: Arc<ColorSpaceRegistry>,
     ) -> Result<Self, String> {
+        enum Built {
+            Render(Stage),
+            Compute(ComputeStage),
+        }
+        let built = crate::compile::build_each(EFFECT_SHADERS, |s| {
+            if s.compute {
+                compute_stage(device, s.id, s.source, s.entry, s.uniform_size).map(Built::Compute)
+            } else {
+                stage(
+                    device,
+                    s.id,
+                    s.source,
+                    s.entry,
+                    s.uniform_size,
+                    s.data,
+                    wgpu::TextureFormat::Rgba16Float,
+                )
+                .map(Built::Render)
+            }
+        });
         let mut effects = HashMap::new();
         let mut compute_effects = HashMap::new();
-        for s in EFFECT_SHADERS {
-            if s.compute {
-                compute_effects.insert(
-                    s.id,
-                    compute_stage(device, s.id, s.source, s.entry, s.uniform_size)?,
-                );
-            } else {
-                effects.insert(
-                    s.id,
-                    stage(
-                        device,
-                        s.id,
-                        s.source,
-                        s.entry,
-                        s.uniform_size,
-                        s.data,
-                        wgpu::TextureFormat::Rgba16Float,
-                    )?,
-                );
+        for (s, built) in EFFECT_SHADERS.iter().zip(built) {
+            match built? {
+                Built::Render(stage) => {
+                    effects.insert(s.id, stage);
+                }
+                Built::Compute(stage) => {
+                    compute_effects.insert(s.id, stage);
+                }
             }
         }
         let batch = stage(
@@ -1074,6 +1083,20 @@ impl EffectChain {
     /// The registry used to resolve `VideoItem.inputColor` transforms.
     pub fn color_spaces(&self) -> &Arc<ColorSpaceRegistry> {
         &self.color_spaces
+    }
+
+    /// Resolves `VideoItem.inputColor` with `color_spaces` from now on (the chain's shaders serving another project).
+    pub fn set_color_spaces(&mut self, color_spaces: Arc<ColorSpaceRegistry>) {
+        self.color_spaces = color_spaces;
+    }
+
+    /// Lets go of the data textures uploaded for the pictures drawn so far (a closed project's LUTs).
+    pub fn clear_data_cache(&mut self) {
+        self.data_cache
+            .get_mut()
+            .unwrap_or_else(|e| e.into_inner())
+            .entries
+            .clear();
     }
 
     /// Apply a registered [`InputColorSpace`] transform into a pooled `Rgba16Float` [`Picture`].

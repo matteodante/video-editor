@@ -970,6 +970,16 @@ const PreviewBase = memo(function PreviewBase({
     [playerSize.width, playerSize.height, effectiveProject.width, effectiveProject.height, effectiveFps, previewQuality],
   )
 
+  // Leaving the editor closes the engine's project, so its memory goes back at the project list; a resize reopens
+  // through the effect below and never closes.
+  useEffect(() => {
+    const close = host?.engine?.close
+    if (!close) return
+    return () => {
+      void close().catch((error: unknown) => host?.diagnostics?.log(`engine close: ${String(error)}`))
+    }
+  }, [host])
+
   useEffect(() => {
     if (!host || box.width <= 0 || box.height <= 0) return
     const openEngine = host.engine?.open ?? gate?.open
@@ -1231,6 +1241,9 @@ const PreviewBase = memo(function PreviewBase({
                 onPresented={onPresented}
                 onSkipped={(n) => record('skipped', { n, at: now() })}
                 onRealtimeFallbehind={(info) => {
+                  // The engine is reopening, or about to (the viewport was resized, the quality changed): frames stop
+                  // until the new stream is up while the audio clock runs on. That is not the render falling behind.
+                  if (openInFlightRef.current || opened.current?.host !== host || opened.current?.box !== box) return
                   const pb = usePlaybackStore.getState()
                   if (!pb.isPlaying || pb.playbackRate !== 1) return
                   const cacheState = usePreviewCacheStore.getState()
@@ -1259,7 +1272,11 @@ const PreviewBase = memo(function PreviewBase({
                   })
                   void startRamPreviewSession(origin, end, { wrapBeforeOrigin: !hasInOut }).catch(() => {})
                 }}
-                onReady={() => setReady(stream.generation)}
+                onReady={() => {
+                  setReady(stream.generation)
+                  // a presenter made again after its device was lost starts black: draw the paused frame again
+                  redraw.current?.()
+                }}
                 captureRef={captureRef}
                 onError={(message) => log(`viewport: ${message}`)}
               />

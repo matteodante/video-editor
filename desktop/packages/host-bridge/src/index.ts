@@ -456,6 +456,8 @@ export interface EngineControl {
   getCacheStatus?(): Promise<RamCacheStatus>
   /** Clears all frames from the native RAM Preview cache. */
   clearRamCache?(): Promise<void>
+  /** Closes the open project's playback, so the engine gives its memory back; the next `open` starts a new one. */
+  close?(): Promise<void>
   /** Subscribes to throttled cache status changes emitted by the engine worker. */
   onCacheStatus?(listener: (status: RamCacheStatus) => void): () => void
 }

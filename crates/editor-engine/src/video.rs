@@ -141,7 +141,7 @@ impl LookaheadWorker {
                         st.in_flight.insert(job.key.clone());
                         job
                     };
-                    let opened = open_at(backend, &job.path, policy, job.start_seconds);
+                    let opened = open_at(backend.clone(), &job.path, policy, job.start_seconds);
                     let mut st = lock.lock().unwrap();
                     st.in_flight.remove(&job.key);
                     if st.stop {
@@ -275,6 +275,10 @@ pub struct Videos<'a> {
     prewarm_hits: Cell<usize>,
     lookahead_enabled: Cell<bool>,
     lookahead: RefCell<Option<LookaheadWorker>>,
+    /// Close a decoder no frame used in this many retired frames (`with_idle_close`); `None` keeps it until the LRU.
+    idle_close: Option<usize>,
+    /// The clock at each of the last `idle_close` retires.
+    retire_marks: RefCell<VecDeque<u64>>,
     clock: Cell<u64>,
     retired_seeks: Cell<usize>,
     /// Hardware decoder `FrameLease`s queued for retirement right after the next `queue.submit`.
@@ -314,6 +318,8 @@ impl<'a> Videos<'a> {
             prewarm_hits: Cell::new(0),
             lookahead_enabled: Cell::new(false),
             lookahead: RefCell::new(None),
+            idle_close: None,
+            retire_marks: RefCell::new(VecDeque::new()),
             clock: Cell::new(0),
             retired_seeks: Cell::new(0),
             pending: RefCell::new(Vec::new()),
@@ -334,6 +340,18 @@ impl<'a> Videos<'a> {
     fn recycle_texture(&self, tex: Rc<wgpu::Texture>) {
         if let Ok(unique) = Rc::try_unwrap(tex) {
             self.returning.borrow_mut().push(unique);
+        }
+    }
+
+    /// Closes a decoder's stream: its seeks are counted and its held frames' textures go back to the pool.
+    fn close_stream(&self, mut stream: Stream) {
+        self.retired_seeks
+            .set(self.retired_seeks.get() + stream.forward.seeks());
+        for held in [stream.held.take(), stream.before.take()]
+            .into_iter()
+            .flatten()
+        {
+            self.recycle_held(held);
         }
     }
 
@@ -413,6 +431,14 @@ impl<'a> Videos<'a> {
     /// Number of decoder openings satisfied from background lookahead prewarming.
     pub fn prewarm_hits(&self) -> usize {
         self.prewarm_hits.get()
+    }
+
+    /// Closes each decoder that no frame has used in the last `frames` retired frames: for an export, which only goes
+    /// forward, a clip's decoder goes soon after the clip ends instead of at the end (on Windows each 4K decoder keeps
+    /// a D3D11VA surface pool of several hundred MB).
+    pub fn with_idle_close(mut self, frames: usize) -> Self {
+        self.idle_close = Some(frames.max(1));
+        self
     }
 
     /// Enables a bounded background thread to pre-open and seek upcoming clip decoders before cuts.
@@ -746,15 +772,8 @@ impl<'a> Videos<'a> {
                 else {
                     break;
                 };
-                if let Some(mut evicted) = streams.remove(&lru_key) {
-                    self.retired_seeks
-                        .set(self.retired_seeks.get() + evicted.forward.seeks());
-                    for held in [evicted.held.take(), evicted.before.take()]
-                        .into_iter()
-                        .flatten()
-                    {
-                        self.recycle_held(held);
-                    }
+                if let Some(evicted) = streams.remove(&lru_key) {
+                    self.close_stream(evicted);
                 }
             }
             if let Some(prewarmed) = self.take_prewarmed(&key, file) {
@@ -950,6 +969,25 @@ impl<'a> Videos<'a> {
         }
         for cached in self.frame_cache.borrow_mut().iter_mut() {
             cached.fresh = false;
+        }
+        if let Some(frames) = self.idle_close {
+            let mut marks = self.retire_marks.borrow_mut();
+            marks.push_back(self.clock.get());
+            if marks.len() > frames
+                && let Some(since) = marks.pop_front()
+            {
+                let mut streams = self.decoders.borrow_mut();
+                let idle: Vec<String> = streams
+                    .iter()
+                    .filter(|(_, s)| s.last_used <= since)
+                    .map(|(k, _)| k.clone())
+                    .collect();
+                for key in idle {
+                    if let Some(stream) = streams.remove(&key) {
+                        self.close_stream(stream);
+                    }
+                }
+            }
         }
     }
 
@@ -1226,7 +1264,44 @@ mod tests {
     }
 
     #[test]
-    fn lookahead_prewarms_upcoming_clip_without_leak() {
+    fn idle_close_drops_a_finished_clips_decoder() {
+        let gpu = Gpu::new(false).expect("GPU");
+        let importer = Importer::new(&gpu).expect("importer");
+        let clip = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/testsrc2-256x144-30fps.mp4");
+        let videos = Videos::new(
+            &gpu.device,
+            &gpu.queue,
+            &importer,
+            HashMap::from([("m".into(), clip)]),
+        )
+        .with_idle_close(2)
+        .with_frame_cache_bytes(0);
+
+        let draw = |layers: &[&str], frame: usize| {
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            for layer in layers {
+                let f = videos
+                    .frame(&mut enc, layer, "m", frame as f64 / 30.0)
+                    .expect("frame")
+                    .expect("some frame");
+                drop(f);
+            }
+            gpu.queue.submit([enc.finish()]);
+            videos.retire(&gpu.queue);
+            videos.open_decoder_count()
+        };
+        // a crossfade: both clips drawn, both decoders open
+        assert_eq!(draw(&["a", "b"], 0), 2);
+        assert_eq!(draw(&["a", "b"], 1), 2);
+        // clip a has ended: two frames without it close its decoder
+        assert_eq!(draw(&["b"], 2), 2);
+        assert_eq!(draw(&["b"], 3), 1);
+        assert_eq!(draw(&["b"], 4), 1);
+    }
+
+    #[test]
+    fn lookahead_prewarms_upcoming_clips_on_one_device() {
         let gpu = Gpu::new(false).expect("GPU");
         let importer = Importer::new(&gpu).expect("importer");
         let clip = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -1240,16 +1315,20 @@ mod tests {
         .with_lookahead(true)
         .with_frame_cache_bytes(0);
 
-        videos.prewarm_upcoming(&[("layer-next".into(), "m_next".into(), 0.5)]);
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        // two clips from the worker's one backend: on Windows each decoder takes a reference to the D3D11 device
+        let layers = ["layer-a", "layer-b"];
+        let upcoming: Vec<_> = layers
+            .iter()
+            .map(|l| (l.to_string(), "m_next".to_string(), 0.5))
+            .collect();
+        videos.prewarm_upcoming(&upcoming);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         while std::time::Instant::now() < deadline {
             let ready = videos.lookahead.borrow().as_ref().is_some_and(|w| {
-                w.shared
-                    .0
-                    .lock()
-                    .unwrap()
-                    .ready
-                    .contains_key("m_next\u{0}layer-next")
+                let st = w.shared.0.lock().unwrap();
+                layers
+                    .iter()
+                    .all(|l| st.ready.contains_key(&format!("m_next\u{0}{l}")))
             });
             if ready {
                 break;
@@ -1258,13 +1337,16 @@ mod tests {
         }
 
         let mut enc = gpu.device.create_command_encoder(&Default::default());
-        let f = videos
-            .frame(&mut enc, "layer-next", "m_next", 0.5)
-            .expect("prewarmed frame")
-            .expect("some frame");
-        drop(f);
+        for layer in layers.iter().chain(["layer-c"].iter()) {
+            let f = videos
+                .frame(&mut enc, layer, "m_next", 0.5)
+                .expect("frame")
+                .expect("some frame");
+            drop(f);
+        }
         gpu.queue.submit([enc.finish()]);
         videos.retire(&gpu.queue);
-        assert_eq!(videos.prewarm_hits(), 1);
+        assert_eq!(videos.prewarm_hits(), 2);
+        assert_eq!(videos.open_decoder_count(), 3);
     }
 }

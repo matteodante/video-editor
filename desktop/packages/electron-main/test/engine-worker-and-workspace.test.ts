@@ -428,7 +428,8 @@ describe('engine-worker renderProjectFrame & preload', () => {
     expect(JSON.parse(tokenRes.body).access_token).toBe('held-by-the-desktop-app')
     expect(tokenRes.headers['set-cookie']).toBeUndefined()
     const stat = await fs.stat(path.join(userDataDir, 'cloud-auth.bin'))
-    expect(stat.mode & 0o777).toBe(0o600)
+    // Windows has no POSIX modes (Node reports 0o666 for any writable file): the profile folder's ACL guards it there
+    if (process.platform !== 'win32') expect(stat.mode & 0o777).toBe(0o600)
 
     // 5b. Calling /api/auth/sign-out via relay clears the local session on 200
     const relaySignOut = (await call(CLOUD_AUTH_REQUEST_CHANNEL, '/api/auth/sign-out', {

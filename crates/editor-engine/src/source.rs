@@ -11,8 +11,7 @@ use editor_gpu::interop::{FrameLease, Importer};
 use editor_media::decode::{Backend, DecodedFrame, MemoryFrame, SoftwareDecoder, VideoDecoder};
 use std::path::Path;
 
-/// The decoder backend whose frames `importer` reads. On Windows each call hands one reference to the importer's D3D11
-/// device to the decoder it opens: open one decoder per call.
+/// The decoder backend whose frames `importer` reads (on Windows, on the importer's D3D11 device).
 pub fn backend_for(importer: &Importer) -> Backend {
     #[cfg(target_os = "macos")]
     {
@@ -21,12 +20,18 @@ pub fn backend_for(importer: &Importer) -> Backend {
     }
     #[cfg(windows)]
     {
-        Backend::D3d11(editor_media::decode::D3d11Device(
-            importer
-                .decoder_device()
-                .expect("on Windows the importer has a D3D11 device"),
-        ))
+        Backend::D3d11(d3d11_device(importer))
     }
+}
+
+/// The importer's D3D11 device, for a Windows decoder or encoder.
+#[cfg(windows)]
+pub fn d3d11_device(importer: &Importer) -> editor_media::decode::D3d11Device {
+    editor_media::decode::D3d11Device::take(
+        importer
+            .decoder_device()
+            .expect("on Windows the importer has a D3D11 device"),
+    )
 }
 
 /// A file's decoder as [`open`] chose it.

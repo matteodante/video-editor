@@ -149,6 +149,46 @@ pub fn live_leases() -> usize {
     LIVE_LEASES.load(Ordering::Relaxed)
 }
 
+/// Gives back what a closed project leaves committed in the process: on Windows the decoding device's driver memory
+/// when no bridge is on it ([`d3d11::trim_if_idle`]) and the heaps' free pages ([`decommit_free_heap_pages`]);
+/// macOS keeps nothing to give back. For after a closed project's last lease was dropped, which is after its device
+/// was polled.
+pub fn trim_after_close() {
+    #[cfg(windows)]
+    {
+        d3d11::trim_if_idle();
+        decommit_free_heap_pages();
+    }
+}
+
+/// Asks Windows to decommit the free pages of every heap of the process now (`HeapOptimizeResources`). Windows does
+/// so by itself within ~3 s; until then what a closed project freed stays committed (70-90 MB after a 1080x1920
+/// project played).
+#[cfg(windows)]
+fn decommit_free_heap_pages() {
+    use windows::Win32::System::Memory::{HeapOptimizeResources, HeapSetInformation};
+    use windows::Win32::System::SystemServices::{
+        HEAP_OPTIMIZE_RESOURCES_CURRENT_VERSION, HEAP_OPTIMIZE_RESOURCES_INFORMATION,
+    };
+    let info = HEAP_OPTIMIZE_RESOURCES_INFORMATION {
+        Version: HEAP_OPTIMIZE_RESOURCES_CURRENT_VERSION,
+        Flags: 0,
+    };
+    // SAFETY: no heap handle asks for every heap of the process; `info` is the structure this class takes.
+    let result = unsafe {
+        HeapSetInformation(
+            None,
+            HeapOptimizeResources,
+            Some((&raw const info).cast()),
+            std::mem::size_of::<HEAP_OPTIMIZE_RESOURCES_INFORMATION>(),
+        )
+    };
+    // a failure only leaves the pages to Windows' own decommit, but says so in the log
+    if let Err(error) = result {
+        eprintln!("[rust-diag] heap_decommit_failed {error}");
+    }
+}
+
 /// The two planes of a 4:2:0 frame (NV12 / P010 layout) on the engine's device.
 pub struct Planes {
     /// Full-size luma: viewed as `R8Unorm` (NV12) or `R16Unorm` (P010).

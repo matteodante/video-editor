@@ -28,21 +28,69 @@ use std::ptr;
 pub const HELD_OUTSIDE_THE_DECODER: usize = 8;
 
 /// Which decoder a [`VideoDecoder`] uses.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Backend {
     /// Apple's VideoToolbox through FFmpeg's `videotoolbox` hwaccel; frames are `CVPixelBuffer`s.
     VideoToolbox,
     /// Direct3D 11 video decoding on the engine's D3D11 device (`editor_gpu::interop::d3d11::D3d11Bridge`, on the
     /// engine's adapter), Windows' primary decode (plan §15.5): frames are `ID3D11Texture2D` array slices, which the
-    /// bridge copies on the GPU into textures shared with wgpu. The pointer carries one reference, which the decoder takes.
+    /// bridge copies on the GPU into textures shared with wgpu. Clone it for each decoder to open.
     #[cfg(windows)]
     D3d11(D3d11Device),
 }
 
-/// The engine's D3D11 device for the decoder, as a raw COM pointer that carries one reference of its own.
+/// The engine's D3D11 device for a decoder or an encoder, holding one COM reference: a clone takes another, a drop gives
+/// its own back, and the decoder or encoder it opens takes it. Many decoders open from clones of one.
 #[cfg(windows)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct D3d11Device(pub *mut c_void);
+#[derive(Debug, PartialEq, Eq)]
+pub struct D3d11Device(ptr::NonNull<c_void>);
+
+/// The head of every COM object's table of functions (`IUnknown`'s): how a reference is taken and given back.
+#[cfg(windows)]
+#[repr(C)]
+struct ComTable {
+    query_interface: unsafe extern "system" fn(*mut c_void, *const c_void, *mut *mut c_void) -> i32,
+    add_ref: unsafe extern "system" fn(*mut c_void) -> u32,
+    release: unsafe extern "system" fn(*mut c_void) -> u32,
+}
+
+#[cfg(windows)]
+impl D3d11Device {
+    /// The device `raw` points at, taking the reference it carries: `raw` is a D3D11 device pointer with one reference
+    /// of its own, as each call of the importer's `decoder_device` gives.
+    pub fn take(raw: *mut c_void) -> Self {
+        Self(ptr::NonNull::new(raw).expect("a D3D11 device pointer"))
+    }
+
+    fn table(&self) -> &ComTable {
+        // SAFETY: a COM object starts with the pointer to its table of functions, which outlives every reference
+        unsafe { &**(self.0.as_ptr() as *const *const ComTable) }
+    }
+
+    /// The device's pointer, with this value's reference, for FFmpeg to take.
+    fn into_raw(self) -> *mut c_void {
+        let raw = self.0.as_ptr();
+        std::mem::forget(self);
+        raw
+    }
+}
+
+#[cfg(windows)]
+impl Clone for D3d11Device {
+    fn clone(&self) -> Self {
+        // SAFETY: the object is alive while `self` holds its reference
+        unsafe { (self.table().add_ref)(self.0.as_ptr()) };
+        Self(self.0)
+    }
+}
+
+#[cfg(windows)]
+impl Drop for D3d11Device {
+    fn drop(&mut self) {
+        // SAFETY: gives back the reference `self` holds
+        unsafe { (self.table().release)(self.0.as_ptr()) };
+    }
+}
 
 // SAFETY: a COM pointer to a multithread-protected D3D11 device, only handed to FFmpeg.
 #[cfg(windows)]
@@ -63,7 +111,7 @@ struct D3d11DeviceContextHead {
 /// with the context.
 ///
 /// # Safety
-/// `shared` holds a D3D11 device pointer with a reference of its own, not used again by the caller.
+/// `shared` is a D3D11 device.
 #[cfg(windows)]
 pub(crate) unsafe fn d3d11_device_context(
     shared: D3d11Device,
@@ -79,7 +127,7 @@ pub(crate) unsafe fn d3d11_device_context(
         }
         let context = (*device).data as *mut ff::AVHWDeviceContext;
         // FFmpeg fills the rest at init (the immediate context, the video device and context, its lock)
-        (*((*context).hwctx as *mut D3d11DeviceContextHead)).device = shared.0;
+        (*((*context).hwctx as *mut D3d11DeviceContextHead)).device = shared.into_raw();
         let r = ff::av_hwdevice_ctx_init(device);
         if r < 0 {
             ff::av_buffer_unref(&mut device);

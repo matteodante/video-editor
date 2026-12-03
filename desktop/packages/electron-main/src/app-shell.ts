@@ -29,6 +29,7 @@ import {
   ENGINE_CACHE_STATUS_CHANNEL,
   ENGINE_CACHE_STATUS_EVENT_CHANNEL,
   ENGINE_CLEAR_RAM_CACHE_CHANNEL,
+  ENGINE_CLOSE_CHANNEL,
   ENGINE_OPEN_CHANNEL,
   ENGINE_RAM_PREVIEW_CHANNEL,
   ENGINE_START_AUDIO_CHANNEL,
@@ -166,6 +167,9 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
   app.setName(options.appTitle)
 
   app.commandLine.appendSwitch('force-high-performance-gpu')
+  // Chromium blocks WebGL and WebGPU for an origin whose page was blamed for a GPU reset, until the app restarts: the
+  // viewer is the app's one origin, so after any reset (a driver fault, a game) it would stay black
+  app.disableDomainBlockingFor3DAPIs()
   protocol.registerSchemesAsPrivileged([
     {
       scheme: options.scheme,
@@ -190,6 +194,12 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
       watchdogTimer = null
     }
   }
+
+  app.on('child-process-gone', (_e, details) => {
+    if (details.type !== 'GPU') return
+    const released = host?.releaseFramesHeldByGpuProcess() ?? 0
+    liveLog?.write('main', 'gpu_process_gone', { reason: details.reason, exitCode: details.exitCode, released }, 'warn')
+  })
 
   app.on('window-all-closed', () => {
     stopWatchdog()
@@ -351,6 +361,8 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
         if (!win.isDestroyed()) win.webContents.send(ENGINE_CACHE_STATUS_EVENT_CHANNEL, status)
       },
     })
+    // the engine compiles its shaders at start (about 1.2 s on Windows): let it do so while the window loads
+    host.start()
 
     const mergeMedia = (incoming?: Record<string, string>) =>
       incoming ? { ...baseMediaMap, ...incoming } : baseMediaMap
@@ -418,6 +430,9 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
     })
     ipcMain.handle(ENGINE_CLEAR_RAM_CACHE_CHANNEL, async () => {
       await host?.clearRamCache()
+    })
+    ipcMain.handle(ENGINE_CLOSE_CHANNEL, async () => {
+      await host?.close()
     })
     ipcMain.on(DOCUMENT_SNAPSHOT_CHANNEL, (_e, c: DocumentCommand) =>
       host?.documentSnapshot(c.text, c.revision, mergeMedia(c.media)),

@@ -29,6 +29,8 @@ function createMockPresenterHarness() {
 
   const createdTextures: Array<{ width: number; height: number; destroyed: boolean }> = []
   const submittedCalls: number[] = []
+  /** The GPU's answers to onSubmittedWorkDone, given when the test says the GPU has run the work. */
+  const workDone: Array<() => void> = []
 
   const makeView = () => ({})
   const makeTexture = (width: number, height: number) => {
@@ -45,7 +47,11 @@ function createMockPresenterHarness() {
     return tex
   }
 
+  let loseDevice: (info: { reason: string; message: string }) => void = () => {}
   const device = {
+    lost: new Promise<{ reason: string; message: string }>((resolve) => {
+      loseDevice = resolve
+    }),
     addEventListener: vi.fn(),
     createShaderModule: vi.fn(() => ({})),
     createRenderPipeline: vi.fn(() => ({ getBindGroupLayout: () => ({}) })),
@@ -67,6 +73,7 @@ function createMockPresenterHarness() {
       submit: vi.fn(() => {
         submittedCalls.push(1)
       }),
+      onSubmittedWorkDone: () => new Promise<undefined>((resolve) => workDone.push(() => resolve(undefined))),
     },
     destroy: vi.fn(),
   }
@@ -139,6 +146,12 @@ function createMockPresenterHarness() {
     for (const [, cb] of entries) cb(time)
   }
 
+  /** The GPU runs everything submitted so far; the presenter's answers settle before this returns. */
+  const gpuDone = async () => {
+    for (const resolve of workDone.splice(0)) resolve()
+    for (let i = 0; i < 5; i += 1) await Promise.resolve()
+  }
+
   const waitForReady = async () => {
     for (let i = 0; i < 10; i += 1) {
       if (posted.some((m) => m.type === 'ready' || m.type === 'error')) break
@@ -156,7 +169,10 @@ function createMockPresenterHarness() {
     send,
     makePicture,
     flushRaf,
+    gpuDone,
     waitForReady,
+    loseDevice: (info: { reason: string; message: string }) => loseDevice(info),
+    importExternalTexture: device.importExternalTexture,
   }
 }
 
@@ -208,7 +224,55 @@ describe('presenterMain', () => {
     const presented = h.posted.filter((m) => m.type === 'presented')
     expect(presented).toHaveLength(1)
     expect(presented[0]).toMatchObject({ type: 'presented', n: 42, request: 2 })
+    await h.gpuDone()
     expect(h.closedPictures).toEqual([1, 2])
+  })
+
+  it('gives a drawn picture back only once the GPU has run the draw that samples it', async () => {
+    const h = createMockPresenterHarness()
+    h.send({ type: 'init', canvas: h.canvas as unknown as OffscreenCanvas, info: { frames: 100, rate: { num: 30, den: 1 }, preroll: 2 } })
+    await h.waitForReady()
+
+    h.send({ type: 'frame', n: 4, tick: 0, revision: 1, request: 1, picture: h.makePicture(4), arrivedAbs: 1010 })
+    expect(h.submittedCalls).toHaveLength(1)
+    expect(h.closedPictures).toEqual([])
+    await h.gpuDone()
+    expect(h.closedPictures).toEqual([4])
+  })
+
+  it('skips a picture Chromium cannot import, gives it back, and draws the next one', async () => {
+    const h = createMockPresenterHarness()
+    h.send({ type: 'init', canvas: h.canvas as unknown as OffscreenCanvas, info: { frames: 100, rate: { num: 30, den: 1 }, preroll: 2 } })
+    await h.waitForReady()
+
+    // a frame that reached the page after Electron's send of it timed out
+    h.importExternalTexture.mockImplementationOnce(() => {
+      throw new Error("Failed to execute 'importExternalTexture' on 'GPUDevice': Failed to import texture from video")
+    })
+    h.send({ type: 'frame', n: 4, tick: 0, revision: 1, request: 1, picture: h.makePicture(4), arrivedAbs: 1010 })
+    expect(h.closedPictures).toEqual([4])
+    expect(h.submittedCalls).toHaveLength(0)
+    expect(h.posted).toContainEqual({ type: 'skipped', n: 4 })
+    expect(h.posted.some((m) => m.type === 'presented')).toBe(false)
+
+    h.send({ type: 'frame', n: 5, tick: 0, revision: 1, request: 2, picture: h.makePicture(5), arrivedAbs: 1020 })
+    expect(h.posted.filter((m) => m.type === 'presented')).toMatchObject([{ n: 5, request: 2 }])
+    await h.gpuDone()
+    expect(h.closedPictures).toEqual([4, 5])
+  })
+
+  it('closes only after the GPU has run the draws still sampling a picture', async () => {
+    const h = createMockPresenterHarness()
+    h.send({ type: 'init', canvas: h.canvas as unknown as OffscreenCanvas, info: { frames: 100, rate: { num: 30, den: 1 }, preroll: 2 } })
+    await h.waitForReady()
+
+    h.send({ type: 'frame', n: 4, tick: 0, revision: 1, request: 1, picture: h.makePicture(4), arrivedAbs: 1010 })
+    h.send({ type: 'close' })
+    expect(h.closedPictures).toEqual([])
+    expect(h.posted.some((m) => m.type === 'closed')).toBe(false)
+    await h.gpuDone()
+    expect(h.closedPictures).toEqual([4])
+    expect(h.posted.filter((m) => m.type === 'closed')).toHaveLength(1)
   })
 
   it('ignores no-op sub-pixel size updates and retains shown frame on real resize', async () => {
@@ -446,6 +510,33 @@ describe('presenterMain', () => {
     expect(h.posted.some((m) => m.type === 'presented' && m.n === 19)).toBe(true)
     h.flushRaf(900)
     expect(h.posted.filter((m) => m.type === 'realtimeFallbehind')).toHaveLength(0)
+  })
+})
+
+describe('presenterMain device loss', () => {
+  it('reports a lost device once and gives back every queued picture', async () => {
+    const h = createMockPresenterHarness()
+    h.send({ type: 'init', canvas: h.canvas as unknown as OffscreenCanvas, info: { frames: 100, rate: { num: 30, den: 1 }, preroll: 2 } })
+    await h.waitForReady()
+    h.send({ type: 'playing', value: true })
+    h.send({ type: 'frame', n: 3, tick: 0, revision: 1, request: 1, picture: h.makePicture(7), arrivedAbs: 1010 })
+
+    h.loseDevice({ reason: 'unknown', message: 'GPU process exited' })
+    for (let i = 0; i < 5; i += 1) await Promise.resolve()
+
+    expect(h.posted.filter((m) => m.type === 'lost')).toEqual([{ type: 'lost', reason: 'unknown: GPU process exited' }])
+    expect(h.closedPictures).toEqual([7])
+  })
+
+  it('says nothing when the device goes because the page closed the presenter', async () => {
+    const h = createMockPresenterHarness()
+    h.send({ type: 'init', canvas: h.canvas as unknown as OffscreenCanvas, info: { frames: 100, rate: { num: 30, den: 1 }, preroll: 2 } })
+    await h.waitForReady()
+    h.send({ type: 'close' })
+    h.loseDevice({ reason: 'destroyed', message: '' })
+    for (let i = 0; i < 5; i += 1) await Promise.resolve()
+
+    expect(h.posted.some((m) => m.type === 'lost')).toBe(false)
   })
 })
 

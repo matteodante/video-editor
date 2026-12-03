@@ -9,7 +9,8 @@
     "apps/*"
   ],
   "scripts": {
-    "check": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.ui.json --noEmit && node scripts/check-boundaries.mjs --self-test && node scripts/check-boundaries.mjs && node --test test/*.test.ts",
+    "test": "vitest run",
+    "check": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.ui.json --noEmit && node scripts/check-boundaries.mjs --self-test && node scripts/check-boundaries.mjs && node --test test/*.test.ts && vitest run",
     "package:mac": "npm --prefix apps/standalone run package:mac",
     "package:dmg": "npm --prefix apps/standalone run package:dmg",
     "package:win": "npm --prefix apps/standalone run package:win",

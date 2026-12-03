@@ -79,7 +79,7 @@ pub struct AudioEncodeSettings {
 }
 
 /// Which hardware encoder a [`VideoEncoder`] uses (Gate A4 / M8b).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EncodeBackend {
     /// macOS: `hevc_videotoolbox`, `h264_videotoolbox`, or `prores_videotoolbox` via VideoToolbox IOSurface pool.
     VideoToolbox,
@@ -305,7 +305,7 @@ impl VideoEncoder {
             if r < 0 || enc.output.is_null() {
                 return Err(err("avformat_alloc_output_context2", r));
             }
-            let (encoder_name, hw_format) = match (settings.backend, settings.codec) {
+            let (encoder_name, hw_format) = match (&settings.backend, settings.codec) {
                 (EncodeBackend::VideoToolbox, EncodeCodec::HevcMain10) => (
                     "hevc_videotoolbox",
                     ff::AVPixelFormat::AV_PIX_FMT_VIDEOTOOLBOX,
@@ -351,7 +351,7 @@ impl VideoEncoder {
                 return Err(plain("avcodec_alloc_context3", "out of memory"));
             }
             let mut device: *mut ff::AVBufferRef = ptr::null_mut();
-            match settings.backend {
+            match &settings.backend {
                 EncodeBackend::VideoToolbox => {
                     let r = ff::av_hwdevice_ctx_create(
                         &mut device,
@@ -367,7 +367,7 @@ impl VideoEncoder {
                 // the engine's device, so the GPU's frames reach the encoder without leaving the card
                 #[cfg(windows)]
                 EncodeBackend::Nvenc(shared) => {
-                    device = crate::decode::d3d11_device_context(shared)?
+                    device = crate::decode::d3d11_device_context(shared.clone())?
                 }
             }
             enc.frames_ctx = ff::av_hwframe_ctx_alloc(device);

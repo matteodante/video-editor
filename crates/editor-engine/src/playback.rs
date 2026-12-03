@@ -50,7 +50,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, mpsc};
 use std::time::{Duration, Instant};
 
 /// How long the producer waits for another request before it makes the frame after a still ahead: a drag over the
@@ -1662,6 +1662,175 @@ fn produce_project<P: FramePresenter>(
             return;
         }
     };
+    let kits = match ProjectKits::take(&gpu, color_spaces) {
+        Ok(kits) => kits,
+        Err(e) => {
+            let _ = ready.send(Err(e));
+            return;
+        }
+    };
+    serve_project(
+        &gpu,
+        &importer,
+        &kits,
+        setup,
+        presenter,
+        scope_presenter,
+        messages,
+        deliveries,
+        ready,
+        shared,
+        ram_cache,
+        ram_state,
+        readback_pool,
+    );
+    kits.park();
+}
+
+/// The shaders a project's frames are drawn with, compiled for one device: most of an open's time. The producer of a
+/// closed project parks them; the next project on the same device takes them instead of compiling them again.
+struct ProjectKits {
+    device: wgpu::Device,
+    to_code: YuvToLinear,
+    compositor: Compositor,
+    pin: PinWarper,
+    effects: Effects,
+    texts: Texts,
+    transitions: Transitions,
+}
+
+/// The kits between projects: none, being compiled by the prewarm for a device, or parked by the last project closed.
+enum ParkedKits {
+    None,
+    Warming(wgpu::Device),
+    Ready(Box<ProjectKits>),
+}
+
+static PARKED_KITS: Mutex<ParkedKits> = Mutex::new(ParkedKits::None);
+/// Signalled when kits are parked or a prewarm ends, for a project waiting on its device's prewarm.
+static KITS_PARKED: Condvar = Condvar::new();
+
+fn parked_kits() -> MutexGuard<'static, ParkedKits> {
+    PARKED_KITS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Compiles the project shaders for `gpu`'s device and parks them, so the first project to open takes them as the
+/// next ones do; a project opened meanwhile waits for them (kits for that device parked or compiling already stay).
+pub fn prewarm_project_kits(
+    gpu: &Gpu,
+    color_spaces: Arc<ColorSpaceRegistry>,
+) -> Result<(), EngineError> {
+    {
+        let mut parked = parked_kits();
+        match &*parked {
+            ParkedKits::Ready(kits) if kits.device == gpu.device => return Ok(()),
+            ParkedKits::Warming(device) if *device == gpu.device => return Ok(()),
+            _ => *parked = ParkedKits::Warming(gpu.device.clone()),
+        }
+    }
+    let mut warming = Warming(&gpu.device, None);
+    warming.1 = Some(ProjectKits::compile(gpu, color_spaces)?);
+    Ok(())
+}
+
+/// Ends a prewarm: parks its kits, or empties the slot when the compile failed or unwound, so a project waiting for
+/// them compiles its own; then wakes the waiting projects.
+struct Warming<'a>(&'a wgpu::Device, Option<ProjectKits>);
+
+impl Drop for Warming<'_> {
+    fn drop(&mut self) {
+        let mut parked = parked_kits();
+        if matches!(&*parked, ParkedKits::Warming(device) if device == self.0) {
+            *parked = self
+                .1
+                .take()
+                .map_or(ParkedKits::None, |kits| ParkedKits::Ready(Box::new(kits)));
+        }
+        KITS_PARKED.notify_all();
+    }
+}
+
+impl ProjectKits {
+    /// The parked kits when they were compiled for `gpu`'s device (after the prewarm compiling them, if one is), else
+    /// new ones; they resolve input colour with `color_spaces`.
+    fn take(gpu: &Gpu, color_spaces: Arc<ColorSpaceRegistry>) -> Result<Self, EngineError> {
+        let mut parked = parked_kits();
+        // the prewarm already compiling this device's kits finishes sooner than a second compile racing it
+        while matches!(&*parked, ParkedKits::Warming(device) if *device == gpu.device) {
+            parked = KITS_PARKED.wait(parked).unwrap_or_else(|e| e.into_inner());
+        }
+        match std::mem::replace(&mut *parked, ParkedKits::None) {
+            ParkedKits::Ready(mut kits) if kits.device == gpu.device => {
+                kits.effects.set_color_spaces(color_spaces);
+                return Ok(*kits);
+            }
+            // another device's prewarm goes on; kits parked for another device are dropped
+            warming @ ParkedKits::Warming(_) => *parked = warming,
+            _ => {}
+        }
+        drop(parked);
+        Self::compile(gpu, color_spaces)
+    }
+
+    /// New kits for `gpu`'s device, resolving input colour with `color_spaces`.
+    fn compile(gpu: &Gpu, color_spaces: Arc<ColorSpaceRegistry>) -> Result<Self, EngineError> {
+        let device = &gpu.device;
+        let compositor = Compositor::new(device, PICTURE);
+        let pool = compositor.pool().clone();
+        let pin = PinWarper::with_pool(device, PICTURE, pool.clone());
+        // the effects and the transitions compile side by side, each on several threads: about 270 ms cold on the
+        // PC's D3D12, where one pipeline after the other took about a second
+        let (effects, transitions) = std::thread::scope(|scope| {
+            let transitions = scope.spawn(|| Transitions::with_pool(device, PICTURE, pool.clone()));
+            let effects =
+                Effects::with_pool_and_color_spaces(device, PICTURE, pool.clone(), color_spaces);
+            let transitions = transitions
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+            (effects, transitions)
+        });
+        let effects = effects.map_err(|e| EngineError(format!("0.1.11's effect shaders: {e}")))?;
+        let transitions =
+            transitions.map_err(|e| EngineError(format!("0.1.11's transition shaders: {e}")))?;
+        Ok(Self {
+            device: device.clone(),
+            to_code: YuvToLinear::new(device),
+            compositor,
+            pin,
+            effects,
+            texts: Texts::new(device, PICTURE),
+            transitions,
+        })
+    }
+
+    /// Parks the kits for the next project without the closed one's pictures: the pooled textures, the text cache and
+    /// the effects' data textures go now.
+    fn park(mut self) {
+        self.compositor.pool().clear();
+        self.texts.clear_cache();
+        self.effects.clear_data_cache();
+        *parked_kits() = ParkedKits::Ready(Box::new(self));
+        KITS_PARKED.notify_all();
+    }
+}
+
+/// Makes `setup`'s scene with `kits` and serves the requests until the playback is dropped (`produce_project`).
+#[allow(clippy::too_many_arguments)]
+fn serve_project<P: FramePresenter>(
+    gpu: &Gpu,
+    importer: &Importer,
+    kits: &ProjectKits,
+    setup: ProjectSetup,
+    presenter: &Mutex<P>,
+    scope_presenter: Option<&Mutex<P>>,
+    messages: mpsc::Receiver<Message>,
+    deliveries: mpsc::Sender<Delivery>,
+    ready: mpsc::Sender<Result<(), EngineError>>,
+    shared: &Shared,
+    ram_cache: Option<Arc<Mutex<PreviewRamCache>>>,
+    ram_state: Arc<Mutex<RamPreviewTracker>>,
+    readback_pool: Arc<Mutex<Vec<wgpu::Buffer>>>,
+) {
     let size = setup.render_size();
     let ProjectSetup {
         project,
@@ -1671,28 +1840,15 @@ fn produce_project<P: FramePresenter>(
         ..
     } = setup;
     let device = &gpu.device;
-    let to_code = YuvToLinear::new(device);
-    let compositor = Compositor::new(device, PICTURE);
-    let pool = compositor.pool().clone();
-    let pin = PinWarper::with_pool(device, PICTURE, pool.clone());
-    let effects =
-        match Effects::with_pool_and_color_spaces(device, PICTURE, pool.clone(), color_spaces) {
-            Ok(effects) => effects,
-            Err(e) => {
-                let _ = ready.send(Err(EngineError(format!("0.1.11's effect shaders: {e}"))));
-                return;
-            }
-        };
-    let texts = Texts::new(device, PICTURE);
-    let transitions = match Transitions::with_pool(device, PICTURE, pool) {
-        Ok(transitions) => transitions,
-        Err(e) => {
-            let _ = ready.send(Err(EngineError(format!(
-                "0.1.11's transition shaders: {e}"
-            ))));
-            return;
-        }
-    };
+    let ProjectKits {
+        to_code,
+        compositor,
+        pin,
+        effects,
+        texts,
+        transitions,
+        ..
+    } = kits;
     let pictures: HashMap<String, (Picture, (u32, u32))> = pictures
         .into_iter()
         .map(|(id, (rgba, size))| (id, (Picture::upload(device, &gpu.queue, &rgba, size), size)))
@@ -1716,19 +1872,19 @@ fn produce_project<P: FramePresenter>(
     } else {
         Vec::new()
     };
-    let videos = Videos::new(device, &gpu.queue, &importer, files)
+    let videos = Videos::new(device, &gpu.queue, importer, files)
         .with_offline_slate(Some(offline_slate.clone()))
         .with_preview_size(size)
-        .with_lookahead(cfg!(target_os = "macos"));
+        .with_lookahead(true);
     let frames = project.length_in_frames() as usize;
     let maker = ProjectMaker {
         device,
         queue: &gpu.queue,
-        compositor: &compositor,
-        pin: &pin,
-        effects: &effects,
-        texts: &texts,
-        transitions: &transitions,
+        compositor,
+        pin,
+        effects,
+        texts,
+        transitions,
         videos: &videos,
         retime: crate::retime::RetimePasses::for_preview(PICTURE),
         source_cache: LayerSourceCache::default(),
@@ -1743,9 +1899,9 @@ fn produce_project<P: FramePresenter>(
         size,
     };
     let mut producer = Producer::new(
-        &gpu,
-        &importer,
-        &to_code,
+        gpu,
+        importer,
+        to_code,
         Box::new(maker),
         size,
         frames,
@@ -2142,12 +2298,21 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
                 {
                     warned = true;
                     last_warn = Instant::now();
+                    // A slot that never comes back can mean the GPU was reset under the viewer: say whether this
+                    // device survived it (Windows reports why a D3D12 device was removed).
+                    #[cfg(windows)]
+                    let device_removed =
+                        editor_gpu::interop::d3d11::device_removed_reason(&self.gpu.device)
+                            .unwrap_or_else(|| "none".into());
+                    #[cfg(not(windows))]
+                    let device_removed = "n/a";
                     eprintln!(
-                        "[rust-diag] acquire_wait elapsed_ms={} held={} request={} delivery_dead={}",
+                        "[rust-diag] acquire_wait elapsed_ms={} held={} request={} delivery_dead={} device_removed={}",
                         started.elapsed().as_millis(),
                         presenter.held(),
                         self.request,
                         self.shared.delivery_dead.load(Ordering::Acquire),
+                        device_removed,
                     );
                 }
                 target

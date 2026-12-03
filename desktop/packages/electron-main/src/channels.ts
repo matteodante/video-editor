@@ -20,6 +20,7 @@ export const ENGINE_START_AUDIO_CHANNEL = 'editor:engine:startAudio'
 export const ENGINE_RAM_PREVIEW_CHANNEL = 'editor:engine:ramPreview'
 export const ENGINE_CACHE_STATUS_CHANNEL = 'editor:engine:cacheStatus'
 export const ENGINE_CLEAR_RAM_CACHE_CHANNEL = 'editor:engine:clearRamCache'
+export const ENGINE_CLOSE_CHANNEL = 'editor:engine:close'
 export const ENGINE_CACHE_STATUS_EVENT_CHANNEL = 'editor:engine:cacheStatusEvent'
 /** Live JSONL diagnostic log channel from preload/renderer/presenter to main process. */
 export const LIVE_LOG_CHANNEL = 'editor:diagnostics:liveLog'

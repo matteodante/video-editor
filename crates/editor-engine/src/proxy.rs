@@ -158,9 +158,7 @@ pub fn generate_proxy(
             }
             #[cfg(windows)]
             {
-                EncodeBackend::Nvenc(editor_media::decode::D3d11Device(
-                    importer.d3d11().decoder_device(),
-                ))
+                EncodeBackend::Nvenc(crate::source::d3d11_device(&importer))
             }
         };
         let h264_settings = EncodeSettings {

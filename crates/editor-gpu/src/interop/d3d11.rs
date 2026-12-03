@@ -41,7 +41,8 @@ use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_FORMAT_R16_UINT, DXGI_FORMAT_R16G16_UINT, DXGI_SAMPLE_DESC,
 };
 use windows::Win32::Graphics::Dxgi::{
-    DXGI_SHARED_RESOURCE_READ, DXGI_SHARED_RESOURCE_WRITE, IDXGIAdapter, IDXGIResource1,
+    DXGI_SHARED_RESOURCE_READ, DXGI_SHARED_RESOURCE_WRITE, IDXGIAdapter, IDXGIDevice3,
+    IDXGIResource1,
 };
 use windows::core::Interface;
 
@@ -202,13 +203,171 @@ pub struct D3d11Bridge {
     copy: Mutex<Option<CopyQueue>>,
 }
 
+/// The process's D3D11 decoding device for `d3d12` ([`DecoderDevice`]), made on `dxgi` the first time.
+///
+/// # Safety
+/// `dxgi` must be the adapter `d3d12` was made on.
+unsafe fn decoder_device(
+    dxgi: &IDXGIAdapter,
+    d3d12: &ID3D12Device,
+) -> Result<(ID3D11Device, ID3D11DeviceContext4), ImportError> {
+    let mut cached = DECODER_DEVICE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(made) = cached.as_mut()
+        && made.d3d12 == *d3d12
+    {
+        made.bridges += 1;
+        return Ok((made.d3d11.clone(), made.context.clone()));
+    }
+    // SAFETY: COM calls with valid arguments; every failure is returned.
+    unsafe {
+        let mut d3d11: Option<ID3D11Device> = None;
+        let mut context: Option<ID3D11DeviceContext> = None;
+        D3D11CreateDevice(
+            dxgi,
+            D3D_DRIVER_TYPE_UNKNOWN,
+            HMODULE::default(),
+            D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
+            Some(&[D3D_FEATURE_LEVEL_11_1]),
+            D3D11_SDK_VERSION,
+            Some(&mut d3d11),
+            None,
+            Some(&mut context),
+        )
+        .map_err(|e| err(format!("D3D11CreateDevice: {e}")))?;
+        let d3d11 = d3d11.ok_or_else(|| err("D3D11CreateDevice gave no device"))?;
+        let context: ID3D11DeviceContext4 = context
+            .ok_or_else(|| err("D3D11CreateDevice gave no context"))?
+            .cast()
+            .map_err(|e| err(format!("ID3D11DeviceContext4: {e}")))?;
+        let _ = d3d11
+            .cast::<ID3D11Multithread>()
+            .map_err(|e| err(format!("ID3D11Multithread: {e}")))?
+            .SetMultithreadProtected(true);
+        *cached = Some(DecoderDevice {
+            d3d12: d3d12.clone(),
+            d3d11: d3d11.clone(),
+            context: context.clone(),
+            bridges: 1,
+        });
+        Ok((d3d11, context))
+    }
+}
+
 // SAFETY: as SharedSlot; the immediate context is used under the device's multithread protection.
 unsafe impl Send for D3d11Bridge {}
 unsafe impl Sync for D3d11Bridge {}
 
+impl Drop for D3d11Bridge {
+    /// D3D11 destroys a released object later, when it chooses (deferred destruction), and the decoding device
+    /// outlives the bridge. Releasing the pool, then flushing the immediate context, destroys the closed project's
+    /// shared textures and surface pools now. When this was the device's last bridge (no project open, no export), its
+    /// state is cleared too and DXGI asked to trim what the driver keeps for it: the decoders' memory, ~200 MB after a
+    /// 1080x1920 project played, which otherwise stayed with the process.
+    fn drop(&mut self) {
+        if let Ok(mut pool) = self.pool.lock() {
+            pool.slots.clear();
+            pool.bytes = 0;
+        }
+        self.copy
+            .get_mut()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        let mut cached = DECODER_DEVICE.lock().unwrap_or_else(|e| e.into_inner());
+        let last = match cached.as_mut() {
+            Some(made) if made.d3d11 == self.d3d11 => {
+                made.bridges = made.bridges.saturating_sub(1);
+                made.bridges == 0
+            }
+            _ => false,
+        };
+        // SAFETY: the immediate context is valid while `self` is, and multithread-protected; with no other bridge on
+        // the device nothing else uses its state.
+        unsafe {
+            if last {
+                self.context.ClearState();
+            }
+            self.context.Flush();
+            if last && let Ok(dxgi) = self.d3d11.cast::<IDXGIDevice3>() {
+                dxgi.Trim();
+            }
+        }
+    }
+}
+
+/// The D3D11 device decoders decode on, for the D3D12 device it was made beside: one for the process. D3D12 keeps one
+/// device per adapter in a process, so every bridge of a process finds the same one. Making a D3D11 device for each
+/// open cost ~20 ms, and D3D11 gave a released device's memory back only later: a closed project's ~200 MB came back
+/// anywhere from 0.3 to 6 s after close.
+struct DecoderDevice {
+    d3d12: ID3D12Device,
+    d3d11: ID3D11Device,
+    context: ID3D11DeviceContext4,
+    /// The bridges on it now: when the last goes, the device gives its memory back (`D3d11Bridge`'s drop).
+    bridges: usize,
+}
+
+// SAFETY: free-threaded COM objects; the D3D11 device is multithread-protected (`D3d11Bridge::new`).
+unsafe impl Send for DecoderDevice {}
+
+static DECODER_DEVICE: Mutex<Option<DecoderDevice>> = Mutex::new(None);
+
+/// With no bridge on the decoding device, clears its state and asks DXGI to trim what the driver keeps for it. A
+/// bridge's drop does so too, but a playback's bridge goes with its producer, before the delivery thread, the
+/// presenter and the leases the device's last poll drops: what those held (~50 MB of the driver's write-combined
+/// memory after a 1080x1920 project played) the driver otherwise trims by itself ~3 s later.
+pub fn trim_if_idle() {
+    let cached = DECODER_DEVICE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(made) = cached.as_ref()
+        && made.bridges == 0
+    {
+        // SAFETY: the context is valid while the device is, and multithread-protected; with no bridge on the device
+        // nothing else uses its state.
+        unsafe {
+            made.context.ClearState();
+            made.context.Flush();
+            if let Ok(dxgi) = made.d3d11.cast::<IDXGIDevice3>() {
+                dxgi.Trim();
+            }
+        }
+    }
+}
+
+/// A fence made by `d3d12` and opened by `d3d11`: the two devices order their work on it.
+///
+/// # Safety
+/// `d3d12` and `d3d11` must be live devices on the same adapter.
+unsafe fn shared_fence(
+    d3d12: &ID3D12Device,
+    d3d11: &ID3D11Device,
+) -> Result<(ID3D11Fence, ID3D12Fence), ImportError> {
+    // SAFETY: COM calls with valid arguments; every failure is returned and the shared handle is closed.
+    unsafe {
+        let fence12: ID3D12Fence = d3d12
+            .CreateFence(0, D3D12_FENCE_FLAG_SHARED)
+            .map_err(|e| err(format!("CreateFence: {e}")))?;
+        let handle = d3d12
+            .CreateSharedHandle(&fence12, None, GENERIC_ALL.0, None)
+            .map_err(|e| err(format!("CreateSharedHandle(fence): {e}")))?;
+        let mut fence11: Option<ID3D11Fence> = None;
+        let opened = d3d11
+            .cast::<ID3D11Device5>()
+            .map_err(|e| err(format!("ID3D11Device5: {e}")));
+        let opened = opened.and_then(|device| {
+            device
+                .OpenSharedFence(handle, &mut fence11)
+                .map_err(|e| err(format!("OpenSharedFence: {e}")))
+        });
+        let _ = CloseHandle(handle);
+        opened?;
+        let fence11 = fence11.ok_or_else(|| err("OpenSharedFence gave no fence"))?;
+        Ok((fence11, fence12))
+    }
+}
+
 impl D3d11Bridge {
-    /// A D3D11 device on the adapter of wgpu's DX12 `device`, with video support and multithread protection (the
-    /// decoder's thread and the importing one share its immediate context), and a fence shared with `device`.
+    /// A bridge to wgpu's DX12 `device`: the process's D3D11 decoding device on the same adapter (with video support
+    /// and multithread protection: the decoder's thread and the importing one share its immediate context, made the
+    /// first time), and a fence shared with `device`.
     pub fn new(
         adapter: &wgpu::Adapter,
         device: &wgpu::Device,
@@ -230,43 +389,22 @@ impl D3d11Bridge {
                 .ok_or_else(|| err("the wgpu device is not DX12"))?
                 .raw_device()
                 .clone();
-            let mut d3d11: Option<ID3D11Device> = None;
-            let mut context: Option<ID3D11DeviceContext> = None;
-            D3D11CreateDevice(
-                &dxgi,
-                D3D_DRIVER_TYPE_UNKNOWN,
-                HMODULE::default(),
-                D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
-                Some(&[D3D_FEATURE_LEVEL_11_1]),
-                D3D11_SDK_VERSION,
-                Some(&mut d3d11),
-                None,
-                Some(&mut context),
-            )
-            .map_err(|e| err(format!("D3D11CreateDevice: {e}")))?;
-            let d3d11 = d3d11.ok_or_else(|| err("D3D11CreateDevice gave no device"))?;
-            let context: ID3D11DeviceContext4 = context
-                .ok_or_else(|| err("D3D11CreateDevice gave no context"))?
-                .cast()
-                .map_err(|e| err(format!("ID3D11DeviceContext4: {e}")))?;
-            let _ = d3d11
-                .cast::<ID3D11Multithread>()
-                .map_err(|e| err(format!("ID3D11Multithread: {e}")))?
-                .SetMultithreadProtected(true);
-            let fence12: ID3D12Fence = d3d12
-                .CreateFence(0, D3D12_FENCE_FLAG_SHARED)
-                .map_err(|e| err(format!("CreateFence: {e}")))?;
-            let handle = d3d12
-                .CreateSharedHandle(&fence12, None, GENERIC_ALL.0, None)
-                .map_err(|e| err(format!("CreateSharedHandle(fence): {e}")))?;
-            let mut fence11: Option<ID3D11Fence> = None;
-            let opened = d3d11
-                .cast::<ID3D11Device5>()
-                .map_err(|e| err(format!("ID3D11Device5: {e}")))?
-                .OpenSharedFence(handle, &mut fence11);
-            let _ = CloseHandle(handle);
-            opened.map_err(|e| err(format!("OpenSharedFence: {e}")))?;
-            let fence11 = fence11.ok_or_else(|| err("OpenSharedFence gave no fence"))?;
+            let (d3d11, context) = decoder_device(&dxgi, &d3d12)?;
+            let (fence11, fence12) = match shared_fence(&d3d12, &d3d11) {
+                Ok(fences) => fences,
+                Err(e) => {
+                    // no bridge was made: the decoding device's count goes back, so its last bridge still trims it
+                    if let Some(made) = DECODER_DEVICE
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .as_mut()
+                        && made.d3d11 == d3d11
+                    {
+                        made.bridges = made.bridges.saturating_sub(1);
+                    }
+                    return Err(e);
+                }
+            };
             Ok(Self {
                 device: device.clone(),
                 queue: queue.clone(),

@@ -15,6 +15,7 @@
 //! - [`stage`]: the `ClipStage` seam through which a vertical's per-clip GPU stage (the stabilization warp) plugs into
 //!   the render path.
 pub mod color;
+mod compile;
 pub mod compositing;
 pub mod device;
 pub mod effect_chain;

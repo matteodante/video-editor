@@ -56,6 +56,7 @@ fn dxc_path() -> Result<String, String> {
     ))
 }
 
+#[derive(Clone)]
 pub struct Gpu {
     pub adapter: wgpu::Adapter,
     pub device: wgpu::Device,
@@ -64,28 +65,114 @@ pub struct Gpu {
     pub adapter_name: String,
 }
 
+/// The instance and adapter this process makes its devices on, with the `validation` the instance was made with.
+/// Finding the adapter is the slow part of a device: on the PC's DX12 about 300 ms (DXGI lists every adapter and tries
+/// a device on each), against 40 ms for the device itself. Every project opens a device of its own, and a resized
+/// viewport opens the project again, so the adapter is found once and each open makes only its device: a device lost
+/// to a driver reset still leaves the next open a fresh one.
+///
+/// The first device of the process sets `validation` for all of them. On DX12 validation is the D3D12 debug layer,
+/// which belongs to the process: turning it on once a device exists removes that device, and D3D12 keeps one device
+/// per adapter in a process, so every device made so far goes with it. A second instance with other flags would do
+/// exactly that.
+static ADAPTER: std::sync::Mutex<Option<(bool, wgpu::Instance, wgpu::Adapter)>> =
+    std::sync::Mutex::new(None);
+
+/// The device projects' playbacks open on (`Gpu::shared`), and whether wgpu has reported it lost.
+struct SharedDevice {
+    gpu: Gpu,
+    lost: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+static SHARED: std::sync::Mutex<Option<SharedDevice>> = std::sync::Mutex::new(None);
+
+/// A new instance and the high-performance adapter on it.
+fn find_adapter(validation: bool) -> Result<(wgpu::Instance, wgpu::Adapter), String> {
+    let mut flags = wgpu::InstanceFlags::empty();
+    if validation {
+        flags |= wgpu::InstanceFlags::VALIDATION | wgpu::InstanceFlags::DEBUG;
+    }
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends: BACKENDS,
+        flags,
+        backend_options: backend_options()?,
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
+    });
+    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        power_preference: wgpu::PowerPreference::HighPerformance,
+        force_fallback_adapter: false,
+        compatible_surface: None,
+        ..Default::default()
+    }))
+    .map_err(|e| format!("no adapter on {BACKENDS:?}: {e}"))?;
+    Ok((instance, adapter))
+}
+
 impl Gpu {
-    /// A device without a window. `validation` turns on wgpu's validation and the API's debug layer where wgpu can.
-    /// It asks for 16-bit normalized textures, which a P010 frame's planes are, and for blending into 32-bit float
-    /// textures where the adapter has it.
+    /// A device without a window. `validation` turns on wgpu's validation and the API's debug layer where wgpu can,
+    /// when this is the process's first device; later devices keep the first one's ([`ADAPTER`] says why). It asks
+    /// for 16-bit normalized textures, which a P010 frame's planes are, and for blending into 32-bit float textures
+    /// where the adapter has it. The adapter is the one found for this process before; if a device cannot be made on
+    /// it (the adapter went away), the adapter is looked for again once.
     pub fn new(validation: bool) -> Result<Self, String> {
-        let mut flags = wgpu::InstanceFlags::empty();
-        if validation {
-            flags |= wgpu::InstanceFlags::VALIDATION | wgpu::InstanceFlags::DEBUG;
+        let mut cached = ADAPTER.lock().unwrap_or_else(|e| e.into_inner());
+        let (validation, reused) = match cached.as_ref() {
+            Some((first, _, _)) => (*first, true),
+            None => (validation, false),
+        };
+        if !reused {
+            let (instance, adapter) = find_adapter(validation)?;
+            *cached = Some((validation, instance, adapter));
         }
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends: BACKENDS,
-            flags,
-            backend_options: backend_options()?,
-            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        let adapter = cached.as_ref().map(|(_, _, a)| a.clone()).unwrap();
+        match Self::on(adapter) {
+            Err(_) if reused => {
+                let (instance, adapter) = find_adapter(validation)?;
+                *cached = Some((validation, instance, adapter.clone()));
+                Self::on(adapter)
+            }
+            made => made,
+        }
+    }
+
+    /// The process's shared device: the one made before while wgpu has not reported it lost, else a new one (`new`).
+    /// Projects' playbacks open on it, so what one project compiled for the device serves the next: compiling the
+    /// shaders is most of an open (on the PC's DX12 about 0.9 s, against 40 ms for the device). It also keeps a closed
+    /// project's GPU memory from waiting on the device: D3D12 gave a released device's memory back about 3 s later.
+    pub fn shared(validation: bool) -> Result<Self, String> {
+        use std::sync::atomic::Ordering;
+        let mut shared = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(current) = shared.as_ref()
+            && !current.lost.load(Ordering::Acquire)
+        {
+            return Ok(current.gpu.clone());
+        }
+        let gpu = Self::new(validation)?;
+        let lost = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = lost.clone();
+        gpu.device
+            .set_device_lost_callback(move |_, _| flag.store(true, Ordering::Release));
+        *shared = Some(SharedDevice {
+            gpu: gpu.clone(),
+            lost,
         });
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            force_fallback_adapter: false,
-            compatible_surface: None,
-            ..Default::default()
-        }))
-        .map_err(|e| format!("no adapter on {BACKENDS:?}: {e}"))?;
+        Ok(gpu)
+    }
+
+    /// Whether wgpu has reported the shared device lost (a driver reset, a GPU gone). D3D12 keeps one device per
+    /// adapter in a process and gives no new one while anything still holds the removed one, so after this only a new
+    /// process plays again: the engine's worker exits on it and is started anew.
+    pub fn shared_lost() -> bool {
+        use std::sync::atomic::Ordering;
+        SHARED
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .is_some_and(|current| current.lost.load(Ordering::Acquire))
+    }
+
+    /// A device on `adapter` (`new`).
+    fn on(adapter: wgpu::Adapter) -> Result<Self, String> {
         let info = adapter.get_info();
         let needed = wgpu::Features::TEXTURE_FORMAT_16BIT_NORM;
         if !adapter.features().contains(needed) {
@@ -127,5 +214,67 @@ pub fn allocated_bytes(device: &wgpu::Device) -> Option<u64> {
     {
         let _ = device;
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Gpu;
+
+    /// Two projects opened one after the other draw on one device, so the second reuses what the first compiled.
+    #[test]
+    fn the_shared_device_is_the_same_device_each_time() {
+        let first = Gpu::shared(false).expect("the shared device");
+        let second = Gpu::shared(false).expect("the shared device again");
+        assert!(first.device == second.device);
+        let own = Gpu::new(false).expect("a device of its own");
+        assert!(own.device != first.device);
+    }
+
+    /// A device asked for with validation after another device exists must not take that device down: on DX12 a new
+    /// instance with the debug layer would remove every device the process has (the ADAPTER note).
+    #[test]
+    fn a_device_asked_for_with_validation_leaves_the_devices_before_it_working() {
+        let first = Gpu::new(false).expect("the first device");
+        let _second = Gpu::new(true).expect("a device asked for with validation");
+
+        let words: [u32; 4] = [7, 11, 13, 17];
+        let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        let source = first.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("device-test-source"),
+            size: bytes.len() as u64,
+            usage: wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let readback = first.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("device-test-readback"),
+            size: bytes.len() as u64,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        first.queue.write_buffer(&source, 0, &bytes);
+        let mut encoder = first
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        encoder.copy_buffer_to_buffer(&source, 0, &readback, 0, bytes.len() as u64);
+        first.queue.submit([encoder.finish()]);
+        let (sender, receiver) = std::sync::mpsc::channel();
+        readback
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, move |r| sender.send(r).unwrap());
+        first
+            .device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("the first device still finishes its work");
+        receiver
+            .recv()
+            .unwrap()
+            .expect("the first device still maps a buffer");
+        let read = readback
+            .slice(..)
+            .get_mapped_range()
+            .expect("mapped")
+            .to_vec();
+        assert_eq!(read, bytes);
     }
 }

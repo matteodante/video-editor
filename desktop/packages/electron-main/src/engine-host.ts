@@ -16,7 +16,7 @@ import { sendEngineFrame } from './frames'
 const WINDOWS_RUNTIME_DLLS = ['avcodec-63.dll', 'dxcompiler.dll'] as const
 
 /**
- * Ensures the packaged Windows runtime directories (`DroneClean Studio/` and `resources/app/bin/`)
+ * Ensures the packaged Windows runtime directories (the app folder and `resources/app/bin/`)
  * containing vendored FFmpeg and DXC DLLs are prepended to `PATH` before `dlopen` loads `addonPath`.
  * Windows `LoadLibraryExW(..., LOAD_WITH_ALTERED_SEARCH_PATH)` otherwise ignores the `.exe` folder.
  */
@@ -196,6 +196,9 @@ interface PendingOpenEntry {
 
 const absNow = () => performance.timeOrigin + performance.now()
 const DEFAULT_STARTUP_TIMEOUT_MS = 15_000
+// a worker's frames clear its crash count only once it has stayed up this long: one that fails again right after
+// its first frame (a device lost at every start) runs out of restarts instead of restarting without end
+const STABLE_WORKER_MS = 10_000
 
 export class EngineHost {
   private readonly options: EngineHostOptions
@@ -217,6 +220,8 @@ export class EngineHost {
   private patchesSinceSnapshot: PatchRecord[] = []
   private openInFlight = false
   private openLoopPromise: Promise<void> | null = null
+  /** Counts `open` calls, so a `close` knows whether a newer open came while it waited. */
+  private openCalls = 0
   private pendingOpen: PendingOpenEntry | null = null
   private lastScopeConfig: { enabled: boolean; mode: string; intensity?: number } | null = null
   private lastMonitor: { volume: number; muted: boolean } | null = null
@@ -226,11 +231,14 @@ export class EngineHost {
   private recovering: Promise<void> | null = null
   private cancelBackoff: (() => void) | null = null
   private consecutiveCrashes = 0
+  private workerReadyAt = 0
   private lastProxies: Record<string, string> = {}
   private inFlightSlots = new Map<
     string,
-    { openGen: number; slot: number; generation: number; n: number; request: number; sentAt: number }
+    { openGen: number; slot: number; generation: number; n: number; request: number; sentAt: number; release: () => void }
   >()
+  /** The scope pictures out with Chromium, each with its release: a GPU-process exit gives them back too. */
+  private scopeSlotsOut = new Map<string, () => void>()
   private framesDelivered = 0
   private framesDroppedStaleReq = 0
   private framesDroppedStaleGen = 0
@@ -251,6 +259,17 @@ export class EngineHost {
 
   get pid(): number {
     return this.childPid
+  }
+
+  /**
+   * Starts the worker now instead of at the first request, so the shaders it compiles at start are ready, or nearly,
+   * when the first project opens. A worker that fails to start is reported here and started again by that request.
+   */
+  start(): void {
+    this.spawn().catch((err: unknown) => {
+      if (this.shuttingDown) return
+      this.options.onCommandError?.('start', err instanceof Error ? err.message : String(err))
+    })
   }
 
   private async spawn(fromRecovery = false): Promise<void> {
@@ -331,13 +350,14 @@ export class EngineHost {
           ready = true
           clearStartup()
           this.workerReady = true
+          this.workerReadyAt = absNow()
           this.childPid = Number(msg.pid ?? 0)
           this.options.onDiag?.('worker', 'worker.ready', { pid: this.childPid })
           resolve()
           return
         }
         if (msg.type === 'frame') {
-          this.consecutiveCrashes = 0
+          if (absNow() - this.workerReadyAt >= STABLE_WORKER_MS) this.consecutiveCrashes = 0
           this.handleFrame(msg)
           return
         }
@@ -387,7 +407,7 @@ export class EngineHost {
         this.activeOpenGeneration = 0
         this.activeInfo = null
         this.options.onCacheStatus?.(this.emptyCacheStatus())
-        this.inFlightSlots.clear()
+        this.forgetSlotsOut()
         if (this.table) {
           this.table.clear()
           this.table = null
@@ -416,7 +436,11 @@ export class EngineHost {
             return
           }
           const delay = (this.options.restartBackoffMs ?? 250) * 2 ** (this.consecutiveCrashes - 1)
-          this.recovering = this.recoverAfterCrash(delay)
+          const recovery: Promise<void> = this.recoverAfterCrash(delay).finally(() => {
+            // a crash during this recovery's reopen started a newer recovery: that one stays the one to wait for
+            if (this.recovering === recovery) this.recovering = null
+          })
+          this.recovering = recovery
         }
       })
     })
@@ -459,8 +483,6 @@ export class EngineHost {
       this.options.onDiag?.('worker', 'worker.recovered', { pid: this.childPid, recoveryMs: Math.round(recoveryMs) })
     } catch (error) {
       this.options.onCommandError?.('recover', error instanceof Error ? error.message : String(error))
-    } finally {
-      this.recovering = null
     }
   }
 
@@ -537,14 +559,17 @@ export class EngineHost {
     this.lastFrameRevision = revision
     this.lastFrameAt = receivedAt
     const slotKey = `${openGen}:${slot}:${generation}`
-    this.inFlightSlots.set(slotKey, { openGen, slot, generation, n, request, sentAt: receivedAt })
     let releaseSent = false
+    // the release goes only to the worker that drew the frame: a worker started after a crash counts its opens from 1
+    // again, so the same open, slot and generation can name one of its own frames still out with Chromium
+    const worker = this.child
     const sendRelease = () => {
       if (releaseSent) return
       releaseSent = true
-      this.inFlightSlots.delete(slotKey)
-      this.post({ type: 'release', openGeneration: openGen, slot, generation })
+      if (this.inFlightSlots.get(slotKey)?.release === sendRelease) this.inFlightSlots.delete(slotKey)
+      if (this.child === worker) this.post({ type: 'release', openGeneration: openGen, slot, generation })
     }
+    this.inFlightSlots.set(slotKey, { openGen, slot, generation, n, request, sentAt: receivedAt, release: sendRelease })
     sendEngineFrame(
       target,
       {
@@ -584,12 +609,17 @@ export class EngineHost {
       this.post({ type: 'releaseScope', openGeneration: openGen, slot, generation })
       return
     }
+    const slotKey = `${openGen}:${slot}:${generation}`
     let releaseSent = false
+    // only to the worker that drew it, as for a frame (handleFrame)
+    const worker = this.child
     const sendReleaseScope = () => {
       if (releaseSent) return
       releaseSent = true
-      this.post({ type: 'releaseScope', openGeneration: openGen, slot, generation })
+      if (this.scopeSlotsOut.get(slotKey) === sendReleaseScope) this.scopeSlotsOut.delete(slotKey)
+      if (this.child === worker) this.post({ type: 'releaseScope', openGeneration: openGen, slot, generation })
     }
+    this.scopeSlotsOut.set(slotKey, sendReleaseScope)
     sendEngineFrame(
       target,
       {
@@ -680,7 +710,7 @@ export class EngineHost {
     this.openInFlight = true
     this.activeOpenGeneration = 0
     this.activeInfo = null
-    this.inFlightSlots.clear()
+    this.forgetSlotsOut()
     if (!options.fromRecovery) {
       this.lastRequest = 0
     }
@@ -742,6 +772,7 @@ export class EngineHost {
         .catch(() => {})
       this.options.onDiag?.('engine', 'open.ok', {
         durationMs: Math.round(absNow() - openStartedAt),
+        phases: res.phases,
         openGeneration: this.activeOpenGeneration,
         frames: info.frames,
         width: info.width,
@@ -847,6 +878,7 @@ export class EngineHost {
     if (this.shuttingDown) {
       return Promise.reject(new Error('EngineHost is shutting down'))
     }
+    this.openCalls += 1
     return new Promise<EnginePlaybackInfo>((resolve, reject) => {
       const clonedParams: EngineOpenParams = { ...params, media: { ...params.media } }
       const snapshot: SnapshotRecord = {
@@ -1192,6 +1224,43 @@ export class EngineHost {
     return (res.status as RamCacheStatus) ?? this.emptyCacheStatus()
   }
 
+  /**
+   * Closes the open project's playback (the page left the editor): the engine frees the project's decoders, caches and
+   * frames now, and a crash no longer reopens it. Opens already asked for run first; an open asked for after this call
+   * replaces the project itself, so the close is skipped.
+   */
+  async close(): Promise<void> {
+    const calls = this.openCalls
+    // forget the project first: a crash recovery still waiting to restart the worker then does not reopen it
+    this.lastOpen = null
+    this.lastSnapshot = null
+    this.patchesSinceSnapshot = []
+    // a recovery already reopening it, or an open asked for earlier, finishes first, so this close closes what it
+    // opened
+    while (this.recovering || this.openLoopPromise) await (this.recovering ?? this.openLoopPromise)
+    if (this.openCalls !== calls || this.shuttingDown) return
+    this.lastOpen = null
+    this.lastSnapshot = null
+    this.patchesSinceSnapshot = []
+    if (this.activeOpenGeneration <= 0 || !this.child || !this.workerReady) return
+    const child = this.child
+    this.activeOpenGeneration = 0
+    this.activeInfo = null
+    this.forgetSlotsOut()
+    if (this.table) {
+      this.table.clear()
+      this.table = null
+    }
+    if (this.scopeTable) {
+      this.scopeTable.clear()
+      this.scopeTable = null
+    }
+    this.options.onCacheStatus?.(this.emptyCacheStatus())
+    const res = await this.sendWorkerRequest(child, { type: 'close' }, 10000)
+    if (res.closedReport) this.options.onClosedReport?.(res.closedReport as EngineClosedReport)
+    this.options.onDiag?.('engine', 'cmd.close', { counts: res.counts ?? null })
+  }
+
   async clearRamCache(): Promise<void> {
     if (this.shuttingDown || this.activeOpenGeneration <= 0 || !this.child || !this.workerReady) {
       return
@@ -1333,6 +1402,24 @@ export class EngineHost {
     return workerDiagError ? { main, worker, workerDiagError } : { main, worker }
   }
 
+  /**
+   * Gives every frame still out with Chromium back to the engine. Called when Chromium's GPU process is gone: the
+   * textures it had imported have no reader left, and Electron never reports their release, so without this the
+   * engine waits on those slots for ever and the viewer stays black. Returns how many slots went back.
+   */
+  releaseFramesHeldByGpuProcess(): number {
+    const held = [...this.inFlightSlots.values()].map((entry) => entry.release)
+    held.push(...this.scopeSlotsOut.values())
+    for (const release of held) release()
+    return held.length
+  }
+
+  /** Forgets the frames and scope pictures out with Chromium, without releasing them (their tables are gone). */
+  private forgetSlotsOut(): void {
+    this.inFlightSlots.clear()
+    this.scopeSlotsOut.clear()
+  }
+
   /** Triggers a real native `std::process::abort()` inside the isolated worker (for crash-recovery tests). */
   abortForTest(): void {
     this.post({ type: 'abort' })
@@ -1344,7 +1431,7 @@ export class EngineHost {
 
   async closeAndShutdown(): Promise<EngineCounts> {
     this.shuttingDown = true
-    this.inFlightSlots.clear()
+    this.forgetSlotsOut()
     this.cancelBackoff?.()
     if (this.pendingOpen) {
       const cancelled = this.pendingOpen

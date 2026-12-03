@@ -95,6 +95,16 @@ impl Effects {
         self.chain.color_spaces()
     }
 
+    /// Resolves input colour with `color_spaces` from now on (`EffectChain::set_color_spaces`).
+    pub fn set_color_spaces(&mut self, color_spaces: Arc<ColorSpaceRegistry>) {
+        self.chain.set_color_spaces(color_spaces);
+    }
+
+    /// Lets go of the data textures uploaded so far (`EffectChain::clear_data_cache`).
+    pub fn clear_data_cache(&mut self) {
+        self.chain.clear_data_cache();
+    }
+
     /// The kit a [`crate::scene::FrameDrawer`] takes.
     pub fn kit(&self) -> EffectKit<'_> {
         EffectKit {

@@ -35,6 +35,8 @@ export type FromPresenter =
   | { type: 'diag'; event: string; level?: 'info' | 'warn' | 'error'; data?: Record<string, unknown> }
   | { type: 'captured'; id: number; image: { width: number; height: number; data: Uint8ClampedArray } | null }
   | { type: 'closed' }
+  /** The device went away without a `close` (Chromium's GPU process restarted): this presenter can draw no more. */
+  | { type: 'lost'; reason: string }
 
 /** The worker's globals the presenter uses. */
 export interface PresenterScope {
@@ -162,10 +164,14 @@ struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f }
     fromCache: boolean
   }
 
+  /** How long a close waits for the GPU to finish the draws still sampling the engine's pictures. */
+  const CLOSE_WAIT_MS = 1000
   let closed = false
   let playing = false
   let animation = 0
   const queue: Queued[] = []
+  /** Drawn pictures whose draw the GPU has not finished: each keeps its engine slot until then. */
+  const drawing = new Set<VideoFrame>()
   /** The request whose frames are being shown. */
   let request = -1
   /** Messages that came before the device was ready, taken in order once it is. */
@@ -185,6 +191,15 @@ struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f }
     if (!adapter) throw new Error('no WebGPU adapter in the viewport worker')
     const device = await adapter.requestDevice()
     device.addEventListener('uncapturederror', (event) => post({ type: 'error', message: String((event as GPUUncapturedErrorEvent).error.message) }))
+    void device.lost.then((lost) => {
+      if (closed) return
+      closed = true
+      scope.cancelAnimationFrame(animation)
+      for (const queued of queue.splice(0)) queued.picture.close()
+      for (const picture of drawing) picture.close()
+      drawing.clear()
+      post({ type: 'lost', reason: `${lost.reason}: ${lost.message}` })
+    })
     const context = canvas.getContext('webgpu')
     if (!context) throw new Error('no WebGPU context on the viewport canvas')
     const format = scope.navigator.gpu.getPreferredCanvasFormat()
@@ -234,8 +249,19 @@ struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f }
       pass.end()
       device.queue.submit([encoder.finish()])
     }
-    const draw = (picture: VideoFrame) => {
-      const external = device.importExternalTexture({ source: picture })
+    /**
+     * Draws `picture`, or closes it and returns false when Chromium cannot import it: a frame that reached the page
+     * after Electron's 1 s send of it had timed out (the page's thread held up longer) arrives with its texture gone.
+     */
+    const draw = (picture: VideoFrame): boolean => {
+      let external: GPUExternalTexture
+      try {
+        external = device.importExternalTexture({ source: picture })
+      } catch (error) {
+        picture.close()
+        post({ type: 'diag', event: 'import_failed', level: 'warn', data: { message: error instanceof Error ? error.message : String(error) } })
+        return false
+      }
       const group = device.createBindGroup({
         layout: pipeline.getBindGroupLayout(0),
         entries: [
@@ -254,6 +280,14 @@ struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f }
       pass.end()
       encoder.copyTextureToTexture({ texture: kept }, { texture: context.getCurrentTexture() }, [kept.width, kept.height])
       device.queue.submit([encoder.finish()])
+      // closing the picture gives its shared texture back to the engine, which draws into it again: only once the GPU
+      // has run the draw that samples it
+      drawing.add(picture)
+      const done = () => {
+        if (drawing.delete(picture)) picture.close()
+      }
+      device.queue.onSubmittedWorkDone().then(done, done)
+      return true
     }
     const capture = async (id: number) => {
       const texture = shown
@@ -438,12 +472,15 @@ struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f }
             post({ type: 'skipped', n: passed.n })
           }
           const chosen = queue.shift()!
-          draw(chosen.picture)
-          chosen.picture.close()
-          lastPresentedN = chosen.n
-          lastPresentedAt = time
-          lastPresentedFromCache = chosen.fromCache
-          post({ type: 'presented', n: chosen.n, revision: chosen.revision, request, atAbs: abs(at), atRawAbs: abs(time), dueAbs: abs(due(chosen.tick)), arrivedAbs: chosen.arrivedAbs })
+          if (draw(chosen.picture)) {
+            lastPresentedN = chosen.n
+            lastPresentedAt = time
+            lastPresentedFromCache = chosen.fromCache
+            post({ type: 'presented', n: chosen.n, revision: chosen.revision, request, atAbs: abs(at), atRawAbs: abs(time), dueAbs: abs(due(chosen.tick)), arrivedAbs: chosen.arrivedAbs })
+          } else {
+            skippedSinceDiag += 1
+            post({ type: 'skipped', n: chosen.n })
+          }
         } else if (
           queue.length === 0 &&
           lastPresentedAt !== null &&
@@ -540,8 +577,7 @@ struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f }
         }
         if (!playing) {
           // a still frame: drawn now
-          draw(picture)
-          picture.close()
+          if (!draw(picture)) return post({ type: 'skipped', n: message.n })
           const now = scope.performance.now()
           lastPresentedN = message.n
           lastPresentedAt = now
@@ -604,10 +640,25 @@ struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f }
         closed = true
         scope.cancelAnimationFrame(animation)
         for (const queued of queue.splice(0)) queued.picture.close()
-        shown?.destroy()
-        device.destroy()
-        // every picture closed (each engine slot goes back): the page may end the worker now
-        post({ type: 'closed' })
+        const finish = () => {
+          for (const picture of drawing) picture.close()
+          drawing.clear()
+          shown?.destroy()
+          device.destroy()
+          // every picture closed (each engine slot goes back): the page may end the worker now
+          post({ type: 'closed' })
+        }
+        if (drawing.size === 0) return finish()
+        // the pictures still being drawn go back once the GPU has run their draws, as during playback; a GPU that never
+        // answers does not keep the worker
+        let finished = false
+        const once = () => {
+          if (finished) return
+          finished = true
+          finish()
+        }
+        device.queue.onSubmittedWorkDone().then(once, once)
+        setTimeout(once, CLOSE_WAIT_MS)
       }
     }
     for (const message of early.splice(0)) take(message)

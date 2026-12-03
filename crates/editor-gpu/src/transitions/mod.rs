@@ -325,8 +325,7 @@ impl TransitionPainter {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let mut pipelines = HashMap::new();
-        for s in SHADERS {
+        let built = crate::compile::build_each(SHADERS, |s| {
             let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
             let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some(s.id),
@@ -357,13 +356,17 @@ impl TransitionPainter {
                 multiview_mask: None,
                 cache: None,
             });
-            if let Some(e) = pollster::block_on(scope.pop()) {
-                return Err(format!(
+            match pollster::block_on(scope.pop()) {
+                Some(e) => Err(format!(
                     "the transition shader `{}` does not compile: {e}",
                     s.id
-                ));
+                )),
+                None => Ok(pipeline),
             }
-            pipelines.insert(s.id, pipeline);
+        });
+        let mut pipelines = HashMap::new();
+        for (s, pipeline) in SHADERS.iter().zip(built) {
+            pipelines.insert(s.id, pipeline?);
         }
         let load_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("transition load"),

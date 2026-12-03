@@ -29,6 +29,9 @@ use std::time::Instant;
 
 /// Maximum frames simultaneously in flight across GPU rendering and hardware encoding.
 const PIPELINE_DEPTH: usize = 3;
+/// Frames after which an export closes a decoder no frame used: about half a second, so a slow clip whose frames repeat
+/// from the frame cache keeps its decoder.
+const EXPORT_IDLE_DECODER_FRAMES: usize = 30;
 
 /// Output video codec supported by the export pipeline.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -414,7 +417,8 @@ pub fn export_project_with_hooks(
         };
 
         let picture_of = |id: &str| pictures.get(id).map(|(p, d)| (p, *d));
-        let videos = Videos::new(&gpu.device, &gpu.queue, &importer, video_files);
+        let videos = Videos::new(&gpu.device, &gpu.queue, &importer, video_files)
+            .with_idle_close(EXPORT_IDLE_DECODER_FRAMES);
         let frames =
             |e: &mut wgpu::CommandEncoder, l: &str, m: &str, t: f64| videos.frame(e, l, m, t);
         let frame_from_path = |e: &mut wgpu::CommandEncoder, l: &str, k: &str, p: &Path, t: f64| {
@@ -491,9 +495,7 @@ pub fn export_project_with_hooks(
         #[cfg(target_os = "macos")]
         let backend = EncodeBackend::VideoToolbox;
         #[cfg(windows)]
-        let backend = EncodeBackend::Nvenc(editor_media::decode::D3d11Device(
-            importer.d3d11().decoder_device(),
-        ));
+        let backend = EncodeBackend::Nvenc(crate::source::d3d11_device(&importer));
         let mut encoder = VideoEncoder::create(
             out,
             &EncodeSettings {

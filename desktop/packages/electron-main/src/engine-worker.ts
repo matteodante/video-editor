@@ -98,6 +98,10 @@ interface NativePlayback {
 }
 
 interface EngineAddon {
+  /** Compiles the project shaders on a thread of the engine's own, so the first open is as fast as the next ones. */
+  prewarmPlayback?(): void
+  /** Whether the playback device was lost (a driver reset): only a new process gets a new one. */
+  gpuDeviceLost?(): boolean
   openProject(description: Record<string, unknown>): NativePlayback
   engineCounts(): { threads: number; decoders: number; leases: number }
   nativeAbort(): void
@@ -152,6 +156,17 @@ if (!addonPath) throw new Error('EDITOR_ENGINE_ADDON is not set')
 const addon = createRequire(__filename)(addonPath) as EngineAddon
 const port = (process as unknown as { parentPort: Electron.ParentPort }).parentPort
 if (!port) throw new Error('engine-worker must run inside an Electron utilityProcess')
+addon.prewarmPlayback?.()
+
+/** The exit code of a worker whose playback device was lost: EngineHost restarts it as after a crash. */
+const DEVICE_LOST_EXIT_CODE = 75
+// After a driver reset (a game crashing on the shared PC) the device is lost and this process cannot make a new one:
+// exit, so EngineHost starts a new worker and reopens the project where it was.
+setInterval(() => {
+  if (!addon.gpuDeviceLost?.()) return
+  process.stderr.write('[engine-worker] the playback device was lost (a driver reset): restarting the engine\n')
+  process.exit(DEVICE_LOST_EXIT_CODE)
+}, 1000).unref()
 
 let playback: NativePlayback | null = null
 let generation = 0
@@ -245,12 +260,14 @@ port.on('message', async (event: Electron.MessageEvent) => {
     switch (msg.type) {
       case 'open': {
         stopCachePolling()
+        const openStarted = performance.now()
         let closedReport = null
         if (playback) {
           closedReport = reportClose(playback, generation)
           playback = null
           port.postMessage({ type: 'cacheStatus', openGeneration: generation, status: emptyCacheStatus() })
         }
+        const closedAt = performance.now()
         const p = addon.openProject({
           project: msg.project,
           media: msg.media,
@@ -261,8 +278,15 @@ port.on('message', async (event: Electron.MessageEvent) => {
           quality: msg.quality,
           ...(typeof msg.cacheDir === 'string' ? { cacheDir: msg.cacheDir } : {}),
         })
+        const madeAt = performance.now()
         try {
           p.documentSnapshot(msg.project as string, msg.revision as number, msg.media as Record<string, string>)
+          // where an open's time goes, for `open.ok`: closing the playback before, making the new one, its document
+          const phases = {
+            closeMs: Math.round(closedAt - openStarted),
+            openMs: Math.round(madeAt - closedAt),
+            snapshotMs: Math.round(performance.now() - madeAt),
+          }
           generation += 1
           const myGen = generation
           const info = p.info
@@ -292,7 +316,7 @@ port.on('message', async (event: Electron.MessageEvent) => {
             })
           })
           playback = p
-          reply({ type: 'opened', info, openGeneration: myGen, closedReport })
+          reply({ type: 'opened', info, openGeneration: myGen, closedReport, phases })
           startCachePolling()
           emitCacheStatus(true)
         } catch (err) {

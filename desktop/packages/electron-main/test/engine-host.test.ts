@@ -391,6 +391,269 @@ describe('EngineHost', () => {
     await host.closeAndShutdown()
   })
 
+  it('close() closes the open playback and forgets it for recovery; an open asked for after close() wins', async () => {
+    forkBehavior = (child) => {
+      autoRespondOpen(child, 1)
+      queueMicrotask(() => child.emitReady(5000))
+    }
+    const host = new EngineHost({
+      workerScript: '/mock/worker.cjs',
+      addonPath: '/mock/addon.node',
+      getTargetFrame: () => null,
+    })
+
+    await host.open(baseOpenParams())
+    const child = forkedChildren[0]!
+    await host.close()
+    expect(child.posted.filter((m) => m.type === 'close')).toHaveLength(1)
+    // nothing open: a second close sends nothing
+    await host.close()
+    expect(child.posted.filter((m) => m.type === 'close')).toHaveLength(1)
+
+    // the preview unmounts and mounts again at once: the worker gets the close, then the open
+    await host.open(baseOpenParams({ revision: 2 }))
+    const closing = host.close()
+    const reopened = host.open(baseOpenParams({ revision: 3 }))
+    await Promise.all([closing, reopened])
+    expect(child.posted.filter((m) => m.type === 'close' || m.type === 'open').map((m) => m.type).slice(-2)).toEqual([
+      'close',
+      'open',
+    ])
+
+    // a close that waits for an open still running is skipped when a newer open is asked for meanwhile
+    const closesBefore = child.posted.filter((m) => m.type === 'close').length
+    const opening = host.open(baseOpenParams({ revision: 4 }))
+    const waitingClose = host.close()
+    const newer = host.open(baseOpenParams({ revision: 5 }))
+    await Promise.all([opening, waitingClose, newer])
+    expect(child.posted.filter((m) => m.type === 'close')).toHaveLength(closesBefore)
+    expect(child.posted.filter((m) => m.type === 'open').at(-1)?.revision).toBe(5)
+
+    await host.closeAndShutdown()
+  })
+
+  it('start() brings the worker up before any project, and the first open uses that worker', async () => {
+    forkBehavior = (child) => {
+      autoRespondOpen(child, 1)
+      queueMicrotask(() => child.emitReady(5300))
+    }
+    const host = new EngineHost({
+      workerScript: '/mock/worker.cjs',
+      addonPath: '/mock/addon.node',
+      getTargetFrame: () => null,
+    })
+
+    host.start()
+    expect(forkedChildren).toHaveLength(1)
+    await host.open(baseOpenParams())
+    expect(forkedChildren).toHaveLength(1)
+    expect(forkedChildren[0]!.posted.filter((m) => m.type === 'open')).toHaveLength(1)
+
+    await host.closeAndShutdown()
+  })
+
+  it('a worker that fails to start from start() is reported, and the first open starts a new one', async () => {
+    forkBehavior = (child, idx) => {
+      if (idx === 0) {
+        queueMicrotask(() => child.emitExit(1))
+        return
+      }
+      autoRespondOpen(child, 1)
+      queueMicrotask(() => child.emitReady(5400))
+    }
+    const errors: string[] = []
+    const host = new EngineHost({
+      workerScript: '/mock/worker.cjs',
+      addonPath: '/mock/addon.node',
+      getTargetFrame: () => null,
+      onCommandError: (what) => errors.push(what),
+    })
+
+    host.start()
+    await new Promise((r) => setTimeout(r, 10))
+    expect(errors).toEqual(['start'])
+    await host.open(baseOpenParams())
+    expect(forkedChildren).toHaveLength(2)
+    expect(forkedChildren[1]!.posted.filter((m) => m.type === 'open')).toHaveLength(1)
+
+    await host.closeAndShutdown()
+  })
+
+  it('a close asked for while a crashed worker waits to restart keeps the project from being reopened', async () => {
+    forkBehavior = (child, idx) => {
+      autoRespondOpen(child, idx + 1)
+      queueMicrotask(() => child.emitReady(5100 + idx))
+    }
+    const host = new EngineHost({
+      workerScript: '/mock/worker.cjs',
+      addonPath: '/mock/addon.node',
+      getTargetFrame: () => null,
+      restartBackoffMs: 10,
+    })
+
+    await host.open(baseOpenParams())
+    forkedChildren[0]!.emitExit(1)
+    // the page leaves the editor before the worker is brought back
+    await host.close()
+    await host.waitRecovery()
+    expect(forkedChildren).toHaveLength(2)
+    const types = forkedChildren[1]!.posted.map((m) => m.type).filter((t) => t === 'open' || t === 'close')
+    expect(types).toEqual([])
+
+    await host.closeAndShutdown()
+  })
+
+  it('a close asked for while a recovery reopens the project closes what the recovery opened', async () => {
+    const held: { open?: () => void } = {}
+    forkBehavior = (child, idx) => {
+      autoRespondOpen(child, idx + 1)
+      if (idx === 1) {
+        // the recovered worker answers its open only when the test lets it
+        const post = child.postMessage
+        child.postMessage = (msg) => {
+          if (msg.type === 'open') held.open = () => post(msg)
+          else post(msg)
+        }
+      }
+      queueMicrotask(() => child.emitReady(5150 + idx))
+    }
+    const host = new EngineHost({
+      workerScript: '/mock/worker.cjs',
+      addonPath: '/mock/addon.node',
+      getTargetFrame: () => null,
+      restartBackoffMs: 10,
+    })
+
+    await host.open(baseOpenParams())
+    forkedChildren[0]!.emitExit(1)
+    await vi.waitFor(() => expect(held.open).toBeDefined())
+    const closing = host.close()
+    held.open!()
+    await closing
+    await host.waitRecovery()
+    const types = forkedChildren[1]!.posted.map((m) => m.type).filter((t) => t === 'open' || t === 'close')
+    expect(types).toEqual(['open', 'close'])
+
+    await host.closeAndShutdown()
+  })
+
+  it('a crash during a recovery leaves the newer recovery for a close to wait on', async () => {
+    const held: { open?: () => void } = {}
+    forkBehavior = (child, idx) => {
+      autoRespondOpen(child, idx + 1)
+      if (idx === 2) {
+        const post = child.postMessage
+        child.postMessage = (msg) => {
+          if (msg.type === 'open') held.open = () => post(msg)
+          else post(msg)
+        }
+      }
+      if (idx === 1) {
+        // the first recovered worker dies while it reopens the project
+        const post = child.postMessage
+        child.postMessage = (msg) => {
+          post(msg)
+          if (msg.type === 'open') queueMicrotask(() => child.emitExit(1))
+        }
+      }
+      queueMicrotask(() => child.emitReady(5200 + idx))
+    }
+    const host = new EngineHost({
+      workerScript: '/mock/worker.cjs',
+      addonPath: '/mock/addon.node',
+      getTargetFrame: () => null,
+      restartBackoffMs: 10,
+    })
+
+    await host.open(baseOpenParams())
+    forkedChildren[0]!.emitExit(1)
+    await vi.waitFor(() => expect(held.open).toBeDefined())
+    // the page leaves the editor while the second recovery reopens the project
+    const closing = host.close()
+    held.open!()
+    await closing
+    await host.waitRecovery()
+    const types = forkedChildren[2]!.posted.map((m) => m.type).filter((t) => t === 'open' || t === 'close')
+    expect(types).toEqual(['open', 'close'])
+
+    await host.closeAndShutdown()
+  })
+
+  it('a worker that fails again soon after its first frame runs out of restarts', async () => {
+    forkBehavior = (child, idx) => {
+      autoRespondOpen(child, idx + 1)
+      queueMicrotask(() => child.emitReady(5250 + idx))
+    }
+    const errors: string[] = []
+    const host = new EngineHost({
+      workerScript: '/mock/worker.cjs',
+      addonPath: '/mock/addon.node',
+      getTargetFrame: () => null,
+      restartBackoffMs: 1,
+      maxRestarts: 2,
+      onCommandError: (what, message) => errors.push(`${what}: ${message}`),
+    })
+
+    await host.open(baseOpenParams())
+    for (let i = 0; i < 3; i += 1) {
+      const child = forkedChildren[i]!
+      // a frame, then the device is lost (the worker exits with 75)
+      child.emitMessage({ type: 'frame', openGeneration: i + 1, n: 0, tick: 0, revision: 1, request: 0, slot: 1, generation: 1 })
+      child.emitExit(75)
+      await host.waitRecovery()
+    }
+    expect(forkedChildren).toHaveLength(3)
+    expect(errors.at(-1)).toMatch(/automatic restart stopped/)
+
+    await host.closeAndShutdown()
+  })
+
+  it('a quit before the worker started reports no error', async () => {
+    forkBehavior = () => {}
+    const errors: string[] = []
+    const host = new EngineHost({
+      workerScript: '/mock/worker.cjs',
+      addonPath: '/mock/addon.node',
+      getTargetFrame: () => null,
+      onCommandError: (what) => errors.push(what),
+    })
+
+    host.start()
+    await host.closeAndShutdown()
+    await new Promise((r) => setTimeout(r, 10))
+    expect(errors).toEqual([])
+  })
+
+  it('a GPU-process exit gives back the scope pictures Chromium held, as it does the frames', async () => {
+    forkBehavior = (child) => {
+      autoRespondOpen(child, 1)
+      queueMicrotask(() => child.emitReady(5200))
+    }
+    // Chromium imports each picture and never reports its release: its GPU process dies holding them
+    sendFrameMock = vi.fn(async () => {})
+    const host = new EngineHost({
+      workerScript: '/mock/worker.cjs',
+      addonPath: '/mock/addon.node',
+      getTargetFrame: () => ({}) as never,
+    })
+
+    await host.open(baseOpenParams())
+    const child = forkedChildren[0]!
+    child.emitMessage({ type: 'frame', openGeneration: 1, n: 0, tick: 0, revision: 1, request: 0, slot: 2, generation: 1 })
+    child.emitMessage({ type: 'scopeFrame', openGeneration: 1, mode: 'parade', slot: 0, generation: 1 })
+    child.emitMessage({ type: 'scopeFrame', openGeneration: 1, mode: 'parade', slot: 1, generation: 2 })
+    await new Promise((r) => setTimeout(r, 10))
+    expect(child.posted.filter((m) => m.type === 'release' || m.type === 'releaseScope')).toHaveLength(0)
+
+    expect(host.releaseFramesHeldByGpuProcess()).toBe(3)
+    expect(child.posted.filter((m) => m.type === 'release').map((m) => m.slot)).toEqual([2])
+    expect(child.posted.filter((m) => m.type === 'releaseScope').map((m) => m.slot)).toEqual([0, 1])
+    // given back once: a second exit finds nothing held
+    expect(host.releaseFramesHeldByGpuProcess()).toBe(0)
+
+    await host.closeAndShutdown()
+  })
+
   it('guards double release on sendEngineFrame failure, releases dropped stale frames, and skips spawn in cancelProxy', async () => {
     forkBehavior = (child) => {
       autoRespondOpen(child, 1)
@@ -467,6 +730,49 @@ describe('EngineHost', () => {
     await host.closeAndShutdown()
   })
 
+  it('sends a replaced worker\'s frame back to nobody, though the new worker counts its opens from 1 again', async () => {
+    forkBehavior = (child, idx) => {
+      autoRespondOpen(child, 1)
+      queueMicrotask(() => child.emitReady(4000 + idx))
+    }
+    // Chromium keeps every frame until the test lets go of it
+    const held: Array<() => void> = []
+    sendFrameMock = vi.fn(async (_t, _f, released) => {
+      held.push(released)
+    })
+    const host = new EngineHost({
+      workerScript: '/mock/worker.cjs',
+      addonPath: '/mock/addon.node',
+      getTargetFrame: () => ({}) as never,
+      restartBackoffMs: 10,
+      maxRestarts: 2,
+    })
+    await host.open(baseOpenParams())
+    const frame = { type: 'frame', openGeneration: 1, n: 0, tick: 0, revision: 1, request: 1, slot: 0, generation: 1 }
+    const scope = { type: 'scopeFrame', openGeneration: 1, mode: 'parade', slot: 0, generation: 1 }
+    forkedChildren[0]!.emitMessage(frame)
+    forkedChildren[0]!.emitMessage(scope)
+    forkedChildren[0]!.emitExit(1)
+    await host.waitRecovery()
+    const recovered = forkedChildren[1]!
+    recovered.emitMessage(frame)
+    recovered.emitMessage(scope)
+    expect(held).toHaveLength(4)
+
+    // Chromium lets go of the crashed worker's frame and scope picture only now
+    held[0]!()
+    held[1]!()
+    expect(recovered.posted.filter((m) => m.type === 'release' || m.type === 'releaseScope')).toEqual([])
+    // the new worker's own frame and scope picture are still out, and go back to it once each
+    expect(host.releaseFramesHeldByGpuProcess()).toBe(2)
+    expect(recovered.posted.filter((m) => m.type === 'release' || m.type === 'releaseScope')).toEqual([
+      { type: 'release', openGeneration: 1, slot: 0, generation: 1 },
+      { type: 'releaseScope', openGeneration: 1, slot: 0, generation: 1 },
+    ])
+
+    await host.closeAndShutdown()
+  })
+
   it('cleans up timer and rejects cleanly when postMessage throws in request()', async () => {
     forkBehavior = (child) => {
       autoRespondOpen(child, 1)
@@ -488,9 +794,9 @@ describe('EngineHost', () => {
   })
 
   it('prepends Windows DLL dirs to PATH before addon load and leaves macOS untouched', () => {
-    const appDir = 'C:\\Apps\\DroneClean Studio'
+    const appDir = 'C:\\Apps\\Video Editor'
     const binDir = `${appDir}\\resources\\app\\bin`
-    const addonPath = `${appDir}\\resources\\app\\dist\\droneclean.node`
+    const addonPath = `${appDir}\\resources\\app\\dist\\editor_bridge.node`
     const existing = new Set([
       `${appDir}\\avcodec-63.dll`,
       `${appDir}\\dxcompiler.dll`,
@@ -501,7 +807,7 @@ describe('EngineHost', () => {
     const winEnv: NodeJS.ProcessEnv = { Path: 'C:\\Windows\\System32' }
     ensureWindowsAddonRuntimeEnv(addonPath, {
       platform: 'win32',
-      execPath: `${appDir}\\DroneClean Studio.exe`,
+      execPath: `${appDir}\\Video Editor.exe`,
       env: winEnv,
       existsSync: (p) => existing.has(p),
     })
@@ -512,16 +818,16 @@ describe('EngineHost', () => {
     // Idempotent second call avoids duplicating runtime dirs on PATH.
     ensureWindowsAddonRuntimeEnv(addonPath, {
       platform: 'win32',
-      execPath: `${appDir}\\DroneClean Studio.exe`,
+      execPath: `${appDir}\\Video Editor.exe`,
       env: winEnv,
       existsSync: (p) => existing.has(p),
     })
     expect(winEnv.Path).toBe(`${appDir};${binDir};C:\\Windows\\System32`)
 
     const macEnv: NodeJS.ProcessEnv = { PATH: '/usr/bin' }
-    ensureWindowsAddonRuntimeEnv('/Applications/DroneClean Studio.app/Contents/Resources/app/dist/droneclean.node', {
+    ensureWindowsAddonRuntimeEnv('/Applications/Video Editor.app/Contents/Resources/app/dist/editor_bridge.node', {
       platform: 'darwin',
-      execPath: '/Applications/DroneClean Studio.app/Contents/MacOS/DroneClean Studio',
+      execPath: '/Applications/Video Editor.app/Contents/MacOS/Video Editor',
       env: macEnv,
       existsSync: () => true,
     })

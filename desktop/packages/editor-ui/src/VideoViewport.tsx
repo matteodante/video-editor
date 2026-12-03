@@ -35,7 +35,7 @@
  * Each frame is drawn into a texture the presenter keeps, then copied to the canvas, so the picture on screen can be
  * read back (`captureRef`: the project's cover on a save, the scopes, the eyedropper) after the frame itself was closed.
  */
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { EngineFrame, HostBridge, StreamInfo } from '@editor/host-bridge'
 import { subscribeNativeAudioTelemetry } from '@/shared/state/playback/store'
 import { presenterMain, type FromPresenter, type ToPresenter } from './viewport/presenter'
@@ -129,6 +129,8 @@ export function VideoViewport({
   const sizeRef = useRef({ width, height })
   sizeRef.current = { width, height }
   const lastSentSizeRef = useRef<{ width: number; height: number } | null>(null)
+  // a presenter whose device was lost (Chromium's GPU process restarted) is replaced by a new one on a new canvas
+  const [presenterGeneration, setPresenterGeneration] = useState(0)
   const callbacks = useRef({ onPresented, onStart, onSkipped, onRefit, onReady, onError, onResized, onRealtimeFallbehind })
   callbacks.current = { onPresented, onStart, onSkipped, onRefit, onReady, onError, onResized, onRealtimeFallbehind }
   const backing = (w: number, h: number) => ({ width: Math.max(1, Math.round(w * devicePixelRatio)), height: Math.max(1, Math.round(h * devicePixelRatio)) })
@@ -297,6 +299,10 @@ export function VideoViewport({
         case 'closed':
           worker.terminate()
           break
+        case 'lost':
+          host.diagnostics?.emit?.('presenter', 'device_lost', { reason: m.reason, generation: presenterGeneration }, 'warn')
+          if (!stopped) setPresenterGeneration((g) => g + 1)
+          break
       }
     }
     worker.onerror = (event) => fail(`the viewport's presenter: ${event.message}`)
@@ -344,7 +350,7 @@ export function VideoViewport({
       URL.revokeObjectURL(url)
       canvas.remove()
     }
-  }, [host])
+  }, [host, presenterGeneration])
 
   return <div ref={holderRef} style={{ width, height, display: 'block', background: '#000' }} />
 }
