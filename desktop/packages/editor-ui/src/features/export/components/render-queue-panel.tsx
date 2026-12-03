@@ -189,10 +189,6 @@ function JobRow({ job }: { job: RenderJob }) {
   )
 }
 
-/**
- * The render queue: pause/clear controls plus the job list. Presentational —
- * no dialog chrome — so it can be embedded in the Exports dialog's Queue tab.
- */
 export function RenderQueueList() {
   const { t } = useTranslation()
   const jobs = useRenderQueueStore((s) => s.jobs)

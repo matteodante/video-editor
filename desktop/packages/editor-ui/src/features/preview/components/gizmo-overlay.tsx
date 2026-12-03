@@ -85,9 +85,7 @@ interface GizmoOverlayProps {
   playerSize: { width: number; height: number }
   projectSize: { width: number; height: number }
   zoom: number
-  /** Ref to the hit area element for marquee bounds checking */
   hitAreaRef?: React.RefObject<HTMLDivElement>
-  /** Padding around player for marquee display when starting from outside */
   overlayPadding?: number
 }
 
@@ -129,11 +127,6 @@ function toResolvedTransform(transform: Transform): ResolvedTransform {
   }
 }
 
-/**
- * Overlay that renders transform gizmos for selected items
- * and clickable hit areas for all visible items.
- * Positioned absolutely over the video player.
- */
 export function GizmoOverlay({
   itemsSnapshot,
   containerRect,
@@ -145,9 +138,6 @@ export function GizmoOverlay({
 }: GizmoOverlayProps) {
   const overlayRef = useRef<HTMLDivElement>(null)
 
-  // Track the marquee portal target (the full preview background) in state so
-  // React re-renders once the parent's ref is populated. Refs alone don't
-  // trigger re-renders.
   const [marqueePortalTarget, setMarqueePortalTarget] = useState<HTMLElement | null>(null)
   useEffect(() => {
     setMarqueePortalTarget(hitAreaRef?.current ?? null)
@@ -164,18 +154,15 @@ export function GizmoOverlay({
     [],
   )
 
-  // Context menu state for selecting from overlapping items
   const [contextMenu, setContextMenu] = useState<{
     x: number
     y: number
     items: TimelineItem[]
   } | null>(null)
 
-  // Selection state
   const selectedItemIds = useSelectionStore((s) => s.selectedItemIds)
   const selectItems = useSelectionStore((s) => s.selectItems)
 
-  // Create Set for O(1) lookups instead of O(n) includes()
   const selectedItemIdsSet = useMemo(() => new Set(selectedItemIds), [selectedItemIds])
   const marqueeCandidateElementsRef = useRef<Map<string, HTMLElement>>(new Map())
   const marqueeCandidateIdsRef = useRef<Set<string>>(new Set())
@@ -232,9 +219,6 @@ export function GizmoOverlay({
     [itemsSnapshot, liveTransforms],
   )
 
-  // Stay on VideoPreview's transform-stable scene membership while merging
-  // current transforms locally. A transform commit updates this overlay and
-  // its hit targets without invalidating VideoPreview/MainComposition.
   const visualItems = useMemo(
     () =>
       itemsWithLiveTransforms.filter(
@@ -246,25 +230,18 @@ export function GizmoOverlay({
   const fps = useTimelineSettingsStore((s) => s.fps)
   const canvasSnapEnabled = useSettingsStore((s) => s.canvasSnapEnabled)
 
-  // Ref to track if we just finished a drag (to prevent background click from deselecting)
   const justFinishedDragRef = useRef(false)
 
-  // Playback state - only subscribe to isPlaying to avoid re-renders during playback
-  // Read currentFrame directly from store when needed (not during playback)
   const isPlaying = usePlaybackStore((s) => s.isPlaying)
 
-  // Track the "frozen" frame when playback starts - gizmos stay at this frame during playback
-  // This prevents re-renders during playback while maintaining accuracy when paused/skimming
   const initialPlaybackState = {
     ...usePlaybackStore.getState(),
     displayedFrame: usePreviewBridgeStore.getState().displayedFrame,
   }
   const frozenFrameRef = useRef<number>(getResolvedPlaybackFrame(initialPlaybackState))
 
-  // Update frozen frame when playback stops or when paused/skimming frame changes
   useEffect(() => {
     if (!isPlaying) {
-      // When paused/skimming, sync to the effective preview frame
       const nextFrame = getResolvedFrameForPlaybackState(usePlaybackStore.getState())
       if (frozenFrameRef.current !== nextFrame) {
         frozenFrameRef.current = nextFrame
@@ -273,9 +250,6 @@ export function GizmoOverlay({
     }
   }, [getResolvedFrameForPlaybackState, isPlaying])
 
-  // Subscribe to frame changes while paused/skimming. Skip mid-playback clip
-  // boundary updates so React doesn't re-render overlays during Play; the
-  // effect above syncs once when playback pauses.
   useEffect(() => {
     const updatePausedFrame = (
       nextPlaybackState: ReturnType<typeof usePlaybackStore.getState>,
@@ -296,7 +270,6 @@ export function GizmoOverlay({
 
     const unsubscribePlayback = usePlaybackStore.subscribe((state, prevState) => {
       if (!state.isPlaying) {
-        // When paused/skimming, follow whichever source was updated most recently.
         updatePausedFrame(state, prevState)
       }
     })
@@ -315,12 +288,10 @@ export function GizmoOverlay({
       unsubscribePlayback()
       unsubscribeBridge()
     }
-  }, [getResolvedFrameForPlaybackState]) // Reads items on-demand from stores
+  }, [getResolvedFrameForPlaybackState])
 
-  // Force update state to trigger re-render and useMemo recalculation when frame changes while paused/skimming
   const [frameUpdateKey, setForceUpdate] = useState(0)
 
-  // Gizmo store
   const setCanvasSize = useGizmoStore((s) => s.setCanvasSize)
   const setCanvasScale = useGizmoStore((s) => s.setCanvasScale)
   const setSnappingEnabled = useGizmoStore((s) => s.setSnappingEnabled)
@@ -351,7 +322,6 @@ export function GizmoOverlay({
     [],
   )
 
-  // Update canvas size in gizmo store when project size changes
   useEffect(() => {
     setCanvasSize(projectSize.width, projectSize.height)
   }, [projectSize.width, projectSize.height, setCanvasSize])
@@ -360,16 +330,11 @@ export function GizmoOverlay({
     setSnappingEnabled(canvasSnapEnabled)
   }, [canvasSnapEnabled, setSnappingEnabled])
 
-  // Get visual items visible at current frame (excluding hidden tracks and locked tracks)
-  // Sorted by track order: items on top tracks (lower order) come LAST for proper stacking/click priority
-  // Uses frozenFrameRef to avoid re-renders during playback - only updates when paused
   const visibleItems = useMemo(() => {
     void frameUpdateKey
     void isPlaying
-    // Read the frozen frame (updated via effect when paused)
     const frame = frozenFrameRef.current
 
-    // Create maps for track properties
     const trackVisible = new Map<string, boolean>()
     const trackLocked = new Map<string, boolean>()
     const trackOrder = new Map<string, number>()
@@ -379,25 +344,18 @@ export function GizmoOverlay({
       trackOrder.set(track.id, track.order)
     }
 
-    // visualItems already excludes audio and adjustment (filtered in selector)
     return (
       visualItems
         .filter((item) => {
-          // Check if item's track is visible
           if (!trackVisible.get(item.trackId)) return false
-          // Check if item's track is locked (locked items can't be selected)
           if (trackLocked.get(item.trackId)) return false
-          // Check if item is visible at current frame
           const itemEnd = item.from + item.durationInFrames
           return frame >= item.from && frame < itemEnd
         })
-        // Sort by track order descending: higher order (bottom tracks) first, lower order (top tracks) last
-        // This ensures top track items render last (on top) and get click priority (toSorted for immutability)
         .toSorted((a, b) => (trackOrder.get(b.trackId) ?? 0) - (trackOrder.get(a.trackId) ?? 0))
     )
   }, [visualItems, tracks, isPlaying, frameUpdateKey])
 
-  // Get selected items visible on the current preview frame.
   const selectedItems = useMemo(() => {
     return visibleItems.filter((item) => selectedItemIdsSet.has(item.id))
   }, [visibleItems, selectedItemIdsSet])
@@ -454,8 +412,6 @@ export function GizmoOverlay({
     [getPositionLinkFeedback],
   )
 
-  // Associate keyframes with items by id rather than array position so
-  // consumers stay correct if the selection ordering changes.
   const selectedItemKeyframesById = useMemo(() => {
     const map = new Map<string, ItemKeyframes | null>()
     selectedVisibleItemIds.forEach((itemId, index) => {
@@ -464,12 +420,10 @@ export function GizmoOverlay({
     return map
   }, [selectedVisibleItemIds, selectedItemKeyframes])
 
-  // Get unselected visible items (for click-to-select, use Set for O(1) lookups)
   const unselectedItems = useMemo(() => {
     return visibleItems.filter((item) => !selectedItemIdsSet.has(item.id))
   }, [visibleItems, selectedItemIdsSet])
 
-  // Coordinate params for gizmo positioning
   const coordParams: CoordinateParams | null = useMemo(() => {
     if (!containerRect) return null
 
@@ -481,8 +435,6 @@ export function GizmoOverlay({
     }
   }, [containerRect, playerSize, projectSize, zoom])
 
-  // Publish the effective preview scale so snap thresholds (authored in
-  // screen pixels) convert to the correct canvas-pixel distance at any zoom.
   useEffect(() => {
     if (!coordParams) return
     setCanvasScale(getEffectiveScale(coordParams))
@@ -554,8 +506,6 @@ export function GizmoOverlay({
           y: latestValue.y,
           spatial: keyframe.spatial,
         })
-        // The timeline stays untouched during the gesture, while the preview
-        // renderer and transform gizmo still show the pending position.
         setTransformPreview({ [itemId]: latestValue })
       }
 
@@ -707,12 +657,6 @@ export function GizmoOverlay({
     [focusMotionPathFrame],
   )
 
-  // Motion paths describe the whole clip and are independent of the current
-  // preview frame, but `selectedItems` gets a fresh array identity on every
-  // paused/skimming frame. Derive a stable signature from only the fields
-  // `buildMotionPathPoints` actually reads (id, from, durationInFrames,
-  // transform, motionModifiers) so the expensive rebuild runs only when those
-  // change. The items themselves are read via ref to avoid the identity churn.
   const motionPathSignature = useMemo(
     () =>
       selectedItems
@@ -767,9 +711,6 @@ export function GizmoOverlay({
         },
       ]
     })
-    // `selectedItemsRef` is intentionally read via ref; `motionPathSignature`
-    // captures the item fields that affect the result so the rebuild still
-    // reruns when the selection's motion data changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     coordParams,
@@ -787,7 +728,6 @@ export function GizmoOverlay({
     motionPathEditPreview,
   ])
 
-  // Get visual transforms for all visible items (base + keyframes + preview).
   const visualTransformsMap = useVisualTransforms(
     visibleItems,
     projectSize,
@@ -795,12 +735,9 @@ export function GizmoOverlay({
     frozenFrameRef.current,
   )
 
-  // Create marquee items with pre-computed bounding rects for collision detection
-  // Rects are calculated once when items/coords change, not on every mouse move
   const marqueeItems = useMemo(() => {
     if (!coordParams || !containerRect) return []
     return visibleItems.map((item) => {
-      // Get pre-computed visual transform from the hook
       const resolved = visualTransformsMap.get(item.id)
       if (!resolved)
         return {
@@ -835,11 +772,6 @@ export function GizmoOverlay({
     })
   }, [visibleItems, coordParams, containerRect, visualTransformsMap])
 
-  // Marquee selection hook
-  // Use the full preview background as both the hit area and the coordinate
-  // space so drag-started-outside-the-player positions don't get clipped to a
-  // smaller overlay, which previously produced a phantom marquee pinned to the
-  // overlay's edge.
   const marqueeContainerRef = (hitAreaRef ?? overlayRef) as React.RefObject<HTMLElement>
   const { marquee } = useMarqueeSelection({
     containerRef: marqueeContainerRef,
@@ -874,8 +806,6 @@ export function GizmoOverlay({
       playback.setPreviewFrame(null)
     }
 
-    // Collect AABBs of non-selected visible items so snap can align to them.
-    // Snapshot at drag start — other items don't move during the drag.
     const bounds: BoundingBox[] = []
     for (const item of unselectedItems) {
       const resolved = visualTransformsMap.get(item.id)
@@ -907,7 +837,6 @@ export function GizmoOverlay({
     setOtherItemBounds,
   ])
 
-  // Handle transform end - commit the transform to the timeline with auto-keyframing
   const handleTransformEnd = useCallback(
     (
       itemId: string,
@@ -968,17 +897,11 @@ export function GizmoOverlay({
         autoKeyframeOperations: anchorCommit?.autoOps ?? commit.autoOps,
       })
 
-      // Prevent background click from deselecting after drag
       justFinishedDragRef.current = true
       setTimeout(() => {
         justFinishedDragRef.current = false
       }, 100)
       setOtherItemBounds([])
-      // Sync the resolved frame the gizmo/overlay reads to the current (paused)
-      // frame. Otherwise a stale `displayedFrame` (left over from skimming) keeps
-      // resolving the transform at the wrong frame, so the gizmo/motion-path sit
-      // at a different point on the path than the rendered shape until the next
-      // scrub. Then force a recompute of the selection.
       if (!usePlaybackStore.getState().isPlaying) {
         usePreviewBridgeStore.getState().setDisplayedFrame(null)
       }
@@ -1041,7 +964,6 @@ export function GizmoOverlay({
     ],
   )
 
-  // Handle group transform end - commit transforms for all items as a single undo operation
   const handleGroupTransformEnd = useCallback(
     (
       transforms: Map<string, Transform>,
@@ -1049,7 +971,6 @@ export function GizmoOverlay({
       textUpdates?: ReadonlyMap<string, GroupScaledTextProperties>,
     ) => {
       const currentFrame = usePlaybackStore.getState().currentFrame
-      // Convert Transform to TransformProperties for the batch update
       const transformsMap = new Map<string, Partial<TransformProperties>>()
       const autoKeyframeOperations: AutoKeyframeOperation[] = []
       const itemUpdates = new Map<string, Partial<TimelineItem>>()
@@ -1112,16 +1033,12 @@ export function GizmoOverlay({
           }
         }
       }
-      // Use batch update for single undo operation
       updateItemsTransformMap(transformsMap, {
         operation,
         autoKeyframeOperations,
         itemUpdates,
       })
 
-      // Prevent background click from deselecting after drag
-      // Use setTimeout instead of requestAnimationFrame because click events
-      // may fire after the next animation frame
       justFinishedDragRef.current = true
       setTimeout(() => {
         justFinishedDragRef.current = false
@@ -1138,59 +1055,44 @@ export function GizmoOverlay({
     ],
   )
 
-  // Handle click on overlay background to deselect
   const handleBackgroundClick = useCallback(
     (e: React.MouseEvent) => {
       if (isExclusiveCanvasEditorActive) return
-      // Don't deselect if we just finished a drag or marquee operation
       if (justFinishedDragRef.current || isMarqueeJustFinished()) {
         return
       }
-      // Don't clear if clicking on gizmo elements
       const target = e.target as HTMLElement
       if (target.closest('[data-gizmo]')) return
 
-      // Stop propagation so video-preview doesn't also clear
       e.stopPropagation()
       useSelectionStore.getState().clearItemSelection()
     },
     [isExclusiveCanvasEditorActive],
   )
 
-  // Handle clicking an item to select it
-  // For unselected items: select that item (or add to selection with shift)
-  // For selected items in a group: select just that item (break group selection)
   const handleItemClick = useCallback(
     (itemId: string, e: React.MouseEvent) => {
       if (isExclusiveCanvasEditorActive) return
       e.stopPropagation()
-      // A crop handle moves away from the pointer as it is dragged inward.
-      // Suppress the click synthesized after mouseup so it cannot select a
-      // different item that is now underneath the pointer.
       if (justFinishedDragRef.current) return
       const isSelected = selectedItemIdsSet.has(itemId)
       const isGroupSelection = selectedItemIds.length > 1
 
       if (e.shiftKey) {
-        // Shift+click: toggle in selection
         if (isSelected) {
           selectItems(selectedItemIds.filter((id) => id !== itemId))
         } else {
           selectItems([...selectedItemIds, itemId])
         }
       } else if (isSelected && isGroupSelection) {
-        // Clicking on a selected item in a group: select just that item
         selectItems([itemId])
       } else if (!isSelected) {
-        // Clicking on an unselected item: select it
         selectItems([itemId])
       }
-      // If single selected item is clicked again, do nothing (keeps selection)
     },
     [isExclusiveCanvasEditorActive, selectItems, selectedItemIds, selectedItemIdsSet],
   )
 
-  // Helper to find all items at a canvas point (for context menu)
   const findAllItemsAtPoint = useCallback(
     (canvasPoint: Point): TimelineItem[] => {
       const canvasCenterX = projectSize.width / 2
@@ -1198,15 +1100,12 @@ export function GizmoOverlay({
       const result: TimelineItem[] = []
 
       for (const item of visibleItems) {
-        // Get visual transform from the pre-computed map
         const resolved = visualTransformsMap.get(item.id)
         if (!resolved) continue
 
-        // Convert transform position to absolute canvas coordinates
         const itemCenterX = canvasCenterX + resolved.x
         const itemCenterY = canvasCenterY + resolved.y
 
-        // AABB check
         const left = itemCenterX - resolved.width / 2
         const right = itemCenterX + resolved.width / 2
         const top = itemCenterY - resolved.height / 2
@@ -1227,7 +1126,6 @@ export function GizmoOverlay({
     [visibleItems, projectSize, visualTransformsMap],
   )
 
-  // Handle right-click to show context menu for overlapping items
   const handleContextMenu = useCallback(
     (e: React.MouseEvent) => {
       if (!coordParams || isExclusiveCanvasEditorActive) return
@@ -1238,7 +1136,6 @@ export function GizmoOverlay({
       const canvasPoint = screenToCanvas(e.clientX, e.clientY, coordParams)
       const itemsAtPoint = findAllItemsAtPoint(canvasPoint)
 
-      // Only show menu if there are multiple overlapping items
       if (itemsAtPoint.length > 1) {
         setContextMenu({
           x: e.clientX,
@@ -1246,14 +1143,12 @@ export function GizmoOverlay({
           items: itemsAtPoint,
         })
       } else if (itemsAtPoint.length === 1) {
-        // Single item: just select it
         selectItems([itemsAtPoint[0]!.id])
       }
     },
     [coordParams, findAllItemsAtPoint, isExclusiveCanvasEditorActive, selectItems],
   )
 
-  // Handle selecting an item from context menu
   const handleContextMenuSelect = useCallback(
     (itemId: string) => {
       selectItems([itemId])
@@ -1262,7 +1157,6 @@ export function GizmoOverlay({
     [selectItems],
   )
 
-  // Close context menu when clicking elsewhere
   useEffect(() => {
     if (!contextMenu) return
 
@@ -1276,7 +1170,6 @@ export function GizmoOverlay({
     }
   }, [contextMenu])
 
-  // Handle drag start from SelectableItem - select and start dragging in one motion
   const handleItemDragStart = useCallback(
     (itemId: string, e: React.MouseEvent, transform: Transform) => {
       if (!coordParams || isExclusiveCanvasEditorActive) return
@@ -1315,13 +1208,9 @@ export function GizmoOverlay({
     ],
   )
 
-  // Don't render if no coordinate params (container not measured yet)
   if (!coordParams) {
     return null
   }
-
-  // Note: We render even with no visible items so users can still interact
-  // with the canvas (e.g., marquee selection area is ready when items appear)
 
   return (
     <div

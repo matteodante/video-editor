@@ -1,4 +1,3 @@
-// Copied unchanged from 0.1.11 by v2/tools/extract-wgsl.ts: studio/src/studio/motion-blur/vector-kernels.ts TILEMAX_WGSL. Edit there or re-run the tool.
 struct U { fw: u32, fh: u32, T: u32, tw: u32, th: u32, a: u32, b: u32, c: u32 }
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var velocity: texture_2d<f32>;

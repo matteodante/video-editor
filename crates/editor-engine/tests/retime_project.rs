@@ -1,6 +1,3 @@
-//! Integration test for project-level `speedCurve` + `motionBlur` (`OpticalFlow` slow-mo &
-//! `VectorBlur` shutter blur) rendered through [`FrameDrawer`].
-
 use editor_core::project::Project;
 use editor_engine::kits::Effects;
 use editor_engine::retime::RetimePasses;
@@ -259,7 +256,6 @@ fn renders_speed_curve_optical_flow_and_vector_blur_frames() {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/testsrc2-256x144-30fps.mp4");
     let piece_path = "tests/fixtures/testsrc2-256x144-30fps.mp4";
 
-    // 1. Optical-flow slow-mo + 180deg RSMB vs shutter 0deg vs blend.
     let blur_proj =
         Project::parse(&project_json(60, 180.0, "optical-flow", "", true)).expect("blur proj");
     let sharp_proj =
@@ -282,12 +278,10 @@ fn renders_speed_curve_optical_flow_and_vector_blur_frames() {
         "optical-flow slow-mo frame 15 should differ from frame blend (diff={flow_vs_blend})"
     );
 
-    // 2. Clip-end boundary truncation (flow_phase truncated to 1 sample cleanly).
     let clip_end_proj =
         Project::parse(&project_json(24, 180.0, "optical-flow", "", true)).expect("clip end proj");
     render_project_pixels(&gpu, &clip_end_proj, &clip, &[28, 29], false);
 
-    // 3. `shadowRemoval.pieces` + `motionBlur`: shadow piece still swaps inside range without disabling retime.
     let shadow_extra = format!(
         r#", "shadowRemoval": {{"mark": {{"x": 64, "y": 64, "sourceFrame": 10, "radius": 12}}, "ranges": [], "pending": [], "pieces": [{{"jobId": "job-1", "path": "{piece_path}", "startFrame": 10, "frames": 10}}]}}"#
     );
@@ -307,7 +301,6 @@ fn renders_speed_curve_optical_flow_and_vector_blur_frames() {
         "shadow piece relative frame 2 should match clip frame 2"
     );
 
-    // 4. `inputColor` (`rec2020-hlg`) + `motionBlur` runs input color transform before VectorBlur cleanly.
     let hlg_proj = Project::parse(&project_json(
         60,
         180.0,

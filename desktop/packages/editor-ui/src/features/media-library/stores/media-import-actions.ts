@@ -71,22 +71,6 @@ function removeImportPlaceholder(set: Set, tempId: string): void {
   }))
 }
 
-/**
- * Drop the optimistic placeholder and guarantee the resolved media record is
- * visible in the library exactly once.
- *
- * Used for BOTH fresh imports and "duplicate" results. A re-imported file is
- * flagged `isDuplicate` whenever it already has a `media-links.json`
- * association with the project — but that association can outlive the file's
- * presence in the in-memory library (the user removed it from the library
- * view, or the association was re-backfilled from a lingering timeline clip).
- * The old duplicate path only removed the placeholder, so re-importing such a
- * file showed "already exists in library" while the file stayed invisible and
- * un-recoverable without a full reload. Surfacing it here fixes that.
- *
- * Also resilient to a concurrent `loadMediaItems()` wiping the placeholder
- * mid-import: the record is prepended rather than silently dropped.
- */
 function ensureImportedMediaVisible(set: Set, tempId: string, metadata: MediaMetadata): boolean {
   let wasAlreadyVisible = false
   useMediaPreparationStore.getState().clearMedia(tempId)
@@ -118,9 +102,6 @@ function setupImportedVideoProxy(metadata: MediaMetadata): void {
     return
   }
 
-  // ProRes and other browser-undecodable codecs are previewed via live turbores
-  // decode (full fidelity), not an auto-generated proxy. A proxy remains an opt-in
-  // scrub-performance aid via the media library UI, so we still map its key here.
   proxyService.setProxyKey(metadata.id, getSharedProxyKey(metadata))
 }
 
@@ -165,12 +146,6 @@ function processImportResults(
 
       const wasAlreadyVisible = ensureImportedMediaVisible(set, tempId, metadata)
 
-      // "already exists in library" should only fire for a genuine no-op:
-      // re-importing a file that is ALREADY visible in this project's library.
-      // A file flagged `isDuplicate` merely has a project↔media association —
-      // which the by-design cross-workspace dedup re-creates when you re-import
-      // a file you'd removed. Surfacing that as "already exists" is wrong; it's
-      // a normal (re-)add, so fall through to the import branch with no banner.
       if (metadata.isDuplicate && wasAlreadyVisible) {
         duplicateNames.push(file.name)
         if (options?.includeDuplicatesInResults) {
@@ -226,8 +201,6 @@ function buildImportSummaryMessage({
 
   const parts: string[] = []
 
-  // Keep clean imports quiet, but include the successful count when the user
-  // also needs to know what was skipped or failed.
   if (importedCount > 0) {
     parts.push(`Imported ${importedCount} ${pluralFile(importedCount)}.`)
   }
@@ -310,8 +283,6 @@ export function createImportActions(
       try {
         file = await handle.getFile()
       } catch (error) {
-        // getFile() can fail if permission is denied or file is missing —
-        // remove the placeholder that was about to be inserted and skip.
         logger.error(`Failed to read file from handle "${handle.name}":`, error)
         continue
       }
@@ -392,8 +363,6 @@ export function createImportActions(
       fileCount: handles.length,
     })
 
-    // Importing a file the user already has links it in place; copying is an
-    // explicit choice ("Copy to workspace"). Handles are the default path.
     const storageMode = options?.storageMode ?? 'link'
     const serviceModulePromise = loadMediaLibraryService()
     const importTasks = await createOptimisticImportTasks(handles, storageMode)
@@ -478,7 +447,6 @@ export function createImportActions(
         }
       }
 
-      // Check if File System Access API is supported
       if (!hasMediaFilePickerSupport()) {
         const isBrave = 'brave' in navigator
         set({
@@ -496,12 +464,10 @@ export function createImportActions(
       event.set('projectId', currentProjectId)
 
       try {
-        // Open file picker
         const handles = await showMediaFilePicker({ multiple: true })
 
         event.set('fileCount', handles.length)
 
-        // Create optimistic placeholders for all files immediately
         const serviceModulePromise = loadMediaLibraryService()
         const storageMode = options?.storageMode ?? 'link'
         const importTasks = await createOptimisticImportTasks(handles, storageMode)
@@ -532,7 +498,6 @@ export function createImportActions(
 
         return results
       } catch (error) {
-        // User cancelled or error
         if (error instanceof Error && error.name !== 'AbortError') {
           set({ error: error.message })
           event.failure(error)

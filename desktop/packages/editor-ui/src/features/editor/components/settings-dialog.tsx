@@ -75,9 +75,7 @@ import { useNaturalHeight } from '@/shared/ui/use-natural-height'
 
 const log = createLogger('SettingsDialog')
 
-/** Minimum content height so short sections don't collapse the dialog. */
 const MIN_SECTION_HEIGHT = 360
-/** Fraction of the viewport a section may occupy before it scrolls instead. */
 const MAX_SECTION_HEIGHT_VH = 0.7
 
 const SETTINGS_SECTIONS = [
@@ -223,13 +221,6 @@ function showBatchOutcomeToast(
   toast.error(result.succeeded === 0 ? titles.failure : titles.partial, { description })
 }
 
-/**
- * Clear regenerable cache data for the current project's media only.
- * Clears filmstrips, waveforms, GIF frames, and decoded audio
- * scoped to the given media IDs.
- *
- * Does NOT clear thumbnails (not auto-regenerated) or proxies (separate action).
- */
 async function clearProjectCaches(
   mediaItems: Array<Pick<MediaMetadata, 'id' | 'fileName'>>,
 ): Promise<BatchActionResult> {
@@ -249,7 +240,6 @@ async function clearProjectCaches(
     importWaveformCache(),
   ])
 
-  // Clear in-memory preview audio cache (not keyed per-media, so clear all)
   clearPreviewAudioCache()
 
   const failedItems: string[] = []
@@ -283,7 +273,6 @@ async function clearProjectCaches(
   return result
 }
 
-/** Delete all proxy videos for the given media items and clear their store status. */
 async function clearProjectProxies(mediaItems: MediaMetadata[]): Promise<BatchActionResult> {
   if (mediaItems.length === 0) return createBatchResult(0, [])
 
@@ -312,10 +301,6 @@ async function clearProjectProxies(mediaItems: MediaMetadata[]): Promise<BatchAc
   return result
 }
 
-/**
- * Regenerate thumbnails for all media in the current project.
- * Fetches each media file, generates a new thumbnail, and saves it to workspace storage.
- */
 async function regenerateProjectThumbnails(
   mediaItems: Array<{ id: string; fileName: string; mimeType: string }>,
   onProgress?: (done: number, total: number) => void,
@@ -337,7 +322,6 @@ async function regenerateProjectThumbnails(
       const blob = await mediaLibraryService.getMediaFile(media.id)
       if (!blob) continue
 
-      // generateThumbnail expects a File (needs .name for extension-based mime detection)
       const file = new File([blob], media.fileName, { type: media.mimeType })
       const thumbnailBlob = await generateThumbnail(file)
 
@@ -351,10 +335,8 @@ async function regenerateProjectThumbnails(
         height: 180,
       })
 
-      // Update the media record so the new thumbnailId propagates to the store
       await updateMedia(media.id, { thumbnailId })
 
-      // Clear the in-memory blob URL cache so UI picks up the new thumbnail
       mediaLibraryService.clearThumbnailCache(media.id)
       succeeded++
     } catch (err) {
@@ -364,7 +346,6 @@ async function regenerateProjectThumbnails(
     onProgress?.(succeeded + failedItems.length, mediaItems.length)
   }
 
-  // Reload store so MediaCards see the updated thumbnailId and re-fetch
   await useMediaLibraryStore.getState().loadMediaItems()
 
   const result = createBatchResult(mediaItems.length, failedItems)
@@ -402,19 +383,13 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
 
   const [activeSection, setActiveSection] = useState<SettingsSectionId>('general')
 
-  // Animate the content area's height as sections change (width is fixed, so a
-  // pure vertical morph). Measure the active section's natural height and spring
-  // the wrapper to it, clamped to [min, 70vh]; taller sections cap and scroll.
   const reduceMotion = useReducedMotion()
   const contentRef = useRef<HTMLDivElement>(null)
   const naturalHeight = useNaturalHeight(contentRef, open)
   const [heightReady, setHeightReady] = useState(false)
-  // First measured height applies instantly; later section switches animate.
   useEffect(() => {
     if (naturalHeight > 0 && !heightReady) setHeightReady(true)
   }, [naturalHeight, heightReady])
-  // Reset the instant-apply gate on close so reopening doesn't animate from a
-  // stale height.
   useEffect(() => {
     if (!open) setHeightReady(false)
   }, [open])
@@ -579,9 +554,6 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
       proxyStatus.get(media.id) !== 'ready' &&
       proxyStatus.get(media.id) !== 'generating',
   ).length
-  // Agent access is the desktop shell's (task 2.2, slice 7): the browser build
-  // has no MCP server, so it is not offered there at all.
-  // Privacy holds the opt-in reports' switches, offered when this build configures them.
   const extensions = useEditorExtensions()
   const PrivacyPanel = extensions.telemetry?.PrivacyPanel
   const sections = SETTINGS_SECTIONS.filter(
@@ -701,7 +673,6 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
                             checked={uiSoundsEnabled}
                             onCheckedChange={(v) => {
                               setUiSoundEnabled(v)
-                              // Give immediate audible confirmation when turning sounds on.
                               if (v) emitUiSound('confirm')
                             }}
                           />
@@ -716,7 +687,6 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
                                 value={[uiSoundVolume]}
                                 onValueChange={([v]) => {
                                   setUiSoundVolume(v ?? 0.6)
-                                  // Preview the new level as the user drags.
                                   emitUiSound('select')
                                 }}
                                 min={0}
@@ -739,7 +709,6 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
                                 value={uiSoundVoice}
                                 onValueChange={(value) => {
                                   setUiSoundVoice(value as VoiceName)
-                                  // Preview the newly selected voice.
                                   emitUiSound('confirm')
                                 }}
                               >

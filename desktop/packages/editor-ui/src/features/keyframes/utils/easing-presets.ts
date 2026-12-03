@@ -16,12 +16,6 @@ export function getBezierPresetForEasing(easing: EasingType): BezierControlPoint
   return EASING_BEZIER_PRESETS[easing] ? { ...EASING_BEZIER_PRESETS[easing] } : null
 }
 
-/**
- * Named cubic-bezier curves offered in the easing editors. Values are the
- * standard Penner / easings.net cubic-bezier approximations. This is the single
- * source of truth shared by the docked interpolation controls and the
- * dopesheet's per-segment easing popover.
- */
 const BEZIER_PRESETS = [
   {
     value: 'soft',
@@ -53,7 +47,6 @@ const BEZIER_PRESETS = [
     labelKey: 'timeline.keyframeEditor.bezierPreset.snap',
     points: { x1: 0.19, y1: 1, x2: 0.22, y2: 1 },
   },
-  // Standard easing library (Penner / easings.net cubic-bezier approximations).
   {
     value: 'out-cubic',
     labelKey: 'timeline.keyframeEditor.bezierPreset.outCubic',
@@ -118,13 +111,11 @@ function areBezierPointsEqual(a: BezierControlPoints, b: BezierControlPoints): b
   return a.x1 === b.x1 && a.y1 === b.y1 && a.x2 === b.x2 && a.y2 === b.y2
 }
 
-/** Return the named preset matching these control points, or `'custom'`. */
 export function findMatchingBezierPreset(points: BezierControlPoints): BezierPresetValue {
   const match = BEZIER_PRESETS.find((preset) => areBezierPointsEqual(preset.points, points))
   return match?.value ?? 'custom'
 }
 
-/** Clamp a bezier control-point component: x ∈ [0,1], y ∈ [-2,3] (overshoot). */
 export function clampBezierValue(key: keyof BezierControlPoints, value: number): number {
   if (key === 'x1' || key === 'x2') {
     return Math.max(0, Math.min(1, value))
@@ -143,12 +134,6 @@ export function clampSpringValue(key: 'tension' | 'friction' | 'mass', value: nu
   }
 }
 
-/**
- * Build the `easingConfig` that pairs with an easing type. Named eases that map
- * to a fixed bezier (`ease-in`/`out`/`in-out`) resolve to that curve; explicit
- * `cubic-bezier`/`spring` preserve an existing compatible config or fall back to
- * defaults; `linear`/`hold` need no config.
- */
 export function buildEasingConfig(
   easing: EasingType,
   existingConfig?: EasingConfig,

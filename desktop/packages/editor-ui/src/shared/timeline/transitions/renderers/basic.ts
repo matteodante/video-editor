@@ -1,31 +1,15 @@
-/**
- * Basic Transition Renderers
- *
- * Includes: fade
- */
-
 import type { TransitionRegistry, TransitionRenderer } from '../registry'
 import type { TransitionDefinition } from '@/types/transition'
-
-// ============================================================================
-// Fade
-// ============================================================================
 
 function clamp01(value: number): number {
   return Math.max(0, Math.min(1, value))
 }
 
-// cos²/sin² weights — always sum to 1, preserving alpha for soft crop & masks.
-// Mirrors the export path's legacy fade (canvas-transitions.ts) so registering
-// this renderer does not change export output; the dip-through-black look
-// lives on as the `dipToColorDissolve` preset.
 function fadeWeight(progress: number, isOutgoing: boolean): number {
   const c = Math.cos((progress * Math.PI) / 2)
   return isOutgoing ? c * c : 1 - c * c
 }
 
-// The outgoing clip grows from 1 to 1.04 (DroneClean, 20 Nov 2026: FreeCut shrank it to 0.96, leaving a dark border
-// where only the incoming clip's weight showed), so both clips always cover the frame.
 function fadeScale(progress: number, isOutgoing: boolean): number {
   if (isOutgoing) {
     return 1 + 0.04 * progress
@@ -79,10 +63,6 @@ const fadeDef: TransitionDefinition = {
   minDuration: 5,
   maxDuration: 90,
 }
-
-// ============================================================================
-// Registration
-// ============================================================================
 
 export function registerBasicTransitions(registry: TransitionRegistry): void {
   registry.register('fade', fadeDef, fadeRenderer)

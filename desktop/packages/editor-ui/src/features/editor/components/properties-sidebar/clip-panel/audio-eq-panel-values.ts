@@ -27,13 +27,8 @@ import {
 } from './audio-eq-ui'
 import type { AudioEqPatch } from './audio-eq-curve-editor'
 
-/** A displayed EQ value the whole selection agrees on, or `'mixed'`. */
 export type AudioEqDisplayValue<TValue> = TValue | 'mixed'
 
-/**
- * Every band field the panel shows, resolved once per selection so the band
- * cards and the compact rows read the same snapshot.
- */
 export type AudioEqDisplayValues = {
   outputGainDb: AudioEqDisplayValue<number>
   band1Enabled: AudioEqDisplayValue<boolean>
@@ -70,13 +65,6 @@ export type AudioEqDisplayValues = {
   band6SlopeDbPerOct: AudioEqDisplayValue<AudioEqCutSlopeDbPerOct>
 }
 
-/**
- * Resolves one EQ display value with live-preview priority: live patch edits
- * win, then track settings, then the mixed multi-clip value.
- * `resolveAudioEqSettings` always fills every field, so a present track object
- * never falls through to the mixed value. Key pairings below are moved
- * verbatim from the previous inline expressions.
- */
 function resolveEqDisplayValue<TValue>(
   livePatch: AudioEqPatch | null,
   liveKey: keyof AudioEqPatch,
@@ -91,7 +79,6 @@ function resolveEqDisplayValue<TValue>(
   return liveValue ?? trackValue ?? getMixedValue(itemSettings, getItemValue, fallback)
 }
 
-/** Resolves every displayed band field for the current selection. */
 export function resolveEqDisplayValues(
   livePatch: AudioEqPatch | null,
   resolvedTrackEq: ResolvedAudioEqSettings | null,
@@ -398,7 +385,6 @@ export function resolveEqDisplayValues(
   }
 }
 
-/** True while any displayed field disagrees across the selection. */
 export function hasMixedEqDisplayValues(values: AudioEqDisplayValues): boolean {
   for (const value of Object.values(values)) {
     if (value === 'mixed') return true
@@ -406,7 +392,6 @@ export function hasMixedEqDisplayValues(values: AudioEqDisplayValues): boolean {
   return false
 }
 
-/** Preset dropdown placeholder: mixed selection, matched preset, or custom. */
 export function getEqPresetPlaceholder(
   hasMixedEqValues: boolean,
   selectedPresetId: AudioEqPresetId | null,
@@ -416,7 +401,6 @@ export function getEqPresetPlaceholder(
   return getAudioEqPresetById(selectedPresetId)?.label ?? 'Custom'
 }
 
-/** Mixed selections and a disabled EQ both freeze every band control. */
 export function getEqControlsDisabled(
   hasMixedEqValues: boolean,
   isCompactLayout: boolean,
@@ -427,7 +411,6 @@ export function getEqControlsDisabled(
   return isCompactLayout ? !clipEqEnabled : !eqEnabled
 }
 
-/** Frequency axis label: compact `1.4K` above 1 kHz, whole hertz below. */
 export function formatFrequencyRangeLabel(frequencyHz: number): string {
   if (frequencyHz >= 1000) {
     return `${(frequencyHz / 1000).toFixed(1)}K`
@@ -435,7 +418,6 @@ export function formatFrequencyRangeLabel(frequencyHz: number): string {
   return `${Math.round(frequencyHz)}`
 }
 
-/** Which control range a gain band's frequency currently falls in. */
 export function getEffectiveGainBandControlRangeId(
   selectedRangeId: AudioEqControlRangeId,
   frequencyHz: number | 'mixed',
@@ -449,14 +431,12 @@ export function getEffectiveGainBandControlRangeId(
   return inferAudioEqControlRangeId(frequencyHz, preferredRangeId)
 }
 
-/** Clamps a pixel-derived output gain and rounds it to the shown decimal. */
 export function roundOutputGainDb(value: number): number {
   if (!Number.isFinite(value)) return 0
   const clamped = Math.max(AUDIO_EQ_GAIN_DB_MIN, Math.min(AUDIO_EQ_GAIN_DB_MAX, value))
   return Math.round(clamped * 10) / 10
 }
 
-/** Output gain readout: `Mixed` or a signed one-decimal dB value. */
 export function formatOutputGainDb(value: number | 'mixed'): string {
   if (value === 'mixed') return 'Mixed'
   return `${value >= 0 ? '+' : ''}${value.toFixed(1)}`

@@ -221,26 +221,19 @@ function getSupportedEaseOptions(
   return EASE_OPTIONS.filter((option) => supportedTimings.includes(option.value))
 }
 
-/**
- * Transition properties panel - shown when a transition is selected.
- * Allows editing presentation style, duration, timing, and direction.
- */
 export function TransitionPanel() {
   const { t } = useTranslation()
-  // Granular selectors (Zustand v5 best practice)
   const selectedTransitionId = useSelectionStore((s: SelectionState) => s.selectedTransitionId)
   const clearSelection = useSelectionStore((s: SelectionActions) => s.clearSelection)
   const transitions = useTransitionsStore((s) => s.transitions)
   const fps = useTimelineSettingsStore((s) => s.fps)
   const items = useItemsStore((s) => s.items)
 
-  // Derive selected transition
   const selectedTransition = useMemo<Transition | undefined>(
     () => transitions.find((t: Transition) => t.id === selectedTransitionId),
     [transitions, selectedTransitionId],
   )
 
-  // Get config for current transition type
   const transitionConfig =
     selectedTransition && selectedTransition.type in TRANSITION_CONFIGS
       ? TRANSITION_CONFIGS[selectedTransition.type]
@@ -312,7 +305,6 @@ export function TransitionPanel() {
     definitionMaxDuration,
   ])
 
-  // Handle presentation change
   const handlePresentationChange = useCallback(
     (
       presentation: TransitionPresentation,
@@ -444,7 +436,6 @@ export function TransitionPanel() {
     }
   }, [closePresetPicker, presetPickerOpen])
 
-  // Handle duration change (in frames)
   const handleDurationChange = useCallback(
     (durationInFrames: number) => {
       if (selectedTransitionId && transitionConfig) {
@@ -455,10 +446,8 @@ export function TransitionPanel() {
     [selectedTransitionId, transitionConfig, minDuration, maxDuration],
   )
 
-  // Prefer the registry-declared default; clamp into the allowable range.
   const defaultDuration = Math.max(minDuration, Math.min(maxDuration, definitionDefaultDuration))
 
-  // Handle reset duration to default (1 second)
   const handleResetDuration = useCallback(() => {
     if (selectedTransitionId && transitionConfig) {
       const clamped = Math.max(minDuration, Math.min(maxDuration, defaultDuration))
@@ -490,7 +479,6 @@ export function TransitionPanel() {
     [fps, leftClip, rightClip, selectedTransition, selectedTransitionId],
   )
 
-  // Handle timing change
   const handleTimingChange = useCallback(
     (timing: TransitionTiming) => {
       if (selectedTransitionId) {
@@ -545,7 +533,6 @@ export function TransitionPanel() {
     [selectedTransition, selectedTransitionId],
   )
 
-  // Handle delete
   const handleDelete = useCallback(() => {
     if (selectedTransitionId) {
       removeTransition(selectedTransitionId)
@@ -553,7 +540,6 @@ export function TransitionPanel() {
     }
   }, [selectedTransitionId, clearSelection])
 
-  // Format duration for display
   const formatDuration = useCallback(
     (frames: number): string => {
       const seconds = frames / fps

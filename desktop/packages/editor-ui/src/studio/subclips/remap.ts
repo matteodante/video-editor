@@ -2,12 +2,6 @@ import type { ProjectTimeline } from '@/types/project'
 
 type SubclipTimelineFields = Pick<ProjectTimeline, 'subclips' | 'sourceMarks'>
 
-/**
- * The subclips and marks of a project that is imported into another library, whose files got new
- * ids (`mediaIdMap`: old id to new id). A subclip follows its parent; a subclip whose parent is not
- * in the map is dropped, as it would be on the first load. A mark keyed by a media id follows the
- * file, one keyed by a subclip id stays, any other is dropped. Nothing but ids changes.
- */
 export function remapSubclipFields(
   fields: SubclipTimelineFields,
   mediaIdMap: ReadonlyMap<string, string>,

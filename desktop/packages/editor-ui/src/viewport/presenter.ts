@@ -1,17 +1,3 @@
-/**
- * The viewport's presenter, run in a dedicated worker that owns the canvas (an `OffscreenCanvas` the page transferred)
- * and its WebGPU device: the frames' queue, the vsync grid and the drawing live here, off the page's thread, so the
- * editor's own pauses there (Blink's collector sweeping a big DOM, a re-render, a paint) no longer hold back a play
- * whose frames are already queued (plan Appendix C 66, measured in M3's window: a 46-140 ms sweep after the first play
- * of a 500-clip project dropped 1-6 frames on the page's thread). The page only forwards each frame as it arrives.
- *
- * `presenterMain` runs as the worker's whole script (`<VideoViewport/>` makes it from `presenterMain.toString()`), so it
- * refers to nothing outside itself: its helpers are inside it, and the worker's globals reach it through `scope`.
- *
- * Times cross as absolute milliseconds (`timeOrigin + now()`): the page and the worker each have their own clock.
- */
-
-/** What the page sends the presenter. */
 export type ToPresenter =
   | { type: 'init'; canvas: OffscreenCanvas; info: { frames: number; rate: { num: number; den: number }; preroll: number } }
   | { type: 'frame'; n: number; tick: number; revision: number; request: number; picture: VideoFrame; arrivedAbs: number; fromCache?: boolean }
@@ -23,7 +9,6 @@ export type ToPresenter =
   | { type: 'capture'; id: number }
   | { type: 'close' }
 
-/** What the presenter tells the page. */
 export type FromPresenter =
   | { type: 'ready' }
   | { type: 'presented'; n: number; revision: number; request: number; atAbs: number; atRawAbs: number; dueAbs: number; arrivedAbs: number }
@@ -35,10 +20,8 @@ export type FromPresenter =
   | { type: 'diag'; event: string; level?: 'info' | 'warn' | 'error'; data?: Record<string, unknown> }
   | { type: 'captured'; id: number; image: { width: number; height: number; data: Uint8ClampedArray } | null }
   | { type: 'closed' }
-  /** The device went away without a `close` (Chromium's GPU process restarted): this presenter can draw no more. */
   | { type: 'lost'; reason: string }
 
-/** The worker's globals the presenter uses. */
 export interface PresenterScope {
   onmessage: ((event: MessageEvent<ToPresenter>) => void) | null
   postMessage(message: FromPresenter, transfer?: Transferable[]): void
@@ -49,7 +32,6 @@ export interface PresenterScope {
 }
 
 export function presenterMain(scope: PresenterScope): void {
-  /** How many animation frames the vsync fit keeps, and how many before the least-squares fit replaces the median. */
   const FIT_WINDOW = 240
   const FIT_MIN = 15
   const SHADER = `
@@ -83,12 +65,6 @@ struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f }
   const abs = (t: number) => scope.performance.timeOrigin + t
   const post = (message: FromPresenter, transfer?: Transferable[]) => scope.postMessage(message, transfer)
 
-  /**
-   * The display's vsync grid, time = first + a + b k, fitted by least squares to the last FIT_WINDOW animation frames
-   * (times taken from the grid's first one so they stay small), b first the median of the first intervals. A
-   * per-sample estimate is not enough: an error of a few thousandths of a millisecond in b moves a frame due halfway
-   * between two vsyncs to the wrong one. (A closure, not a class: this function runs alone in the worker.)
-   */
   const vsyncGrid = () => {
     let first: number | null = null
     let a = 0
@@ -101,7 +77,6 @@ struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f }
     let skk = 0
     let skt = 0
     const reset = (time: number) => {
-      // the interval estimate keeps its last value until the new intervals replace it
       first = time
       a = 0
       previous = null
@@ -110,7 +85,6 @@ struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f }
       sk = st = skk = skt = 0
     }
     return {
-      /** Takes an animation frame's timestamp; answers its vsync k, and whether the fit started again from it. */
       take(time: number): { k: number; refit: boolean } {
         if (first === null) first = time
         let since = time - first
@@ -148,9 +122,7 @@ struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f }
         }
         return { k, refit }
       },
-      /** The time of vsync k. */
       at: (k: number) => (first ?? 0) + a + b * k,
-      /** The vsync nearest `time`. */
       vsyncOf: (time: number) => Math.round((time - (first ?? 0) - a) / b),
     }
   }
@@ -164,17 +136,13 @@ struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f }
     fromCache: boolean
   }
 
-  /** How long a close waits for the GPU to finish the draws still sampling the engine's pictures. */
   const CLOSE_WAIT_MS = 1000
   let closed = false
   let playing = false
   let animation = 0
   const queue: Queued[] = []
-  /** Drawn pictures whose draw the GPU has not finished: each keeps its engine slot until then. */
   const drawing = new Set<VideoFrame>()
-  /** The request whose frames are being shown. */
   let request = -1
-  /** Messages that came before the device was ready, taken in order once it is. */
   const early: ToPresenter[] = []
   let take: ((message: ToPresenter) => void) | null = null
 
@@ -217,7 +185,6 @@ struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f }
       fragment: { module: blitModule, entryPoint: 'fs', targets: [{ format }] },
     })
     const sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' })
-    // the picture on screen, kept for read-back (the canvas's own texture is gone once presented)
     let shown: GPUTexture | null = null
     const target = () => {
       if (!shown || shown.width !== canvas.width || shown.height !== canvas.height) {
@@ -249,10 +216,6 @@ struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f }
       pass.end()
       device.queue.submit([encoder.finish()])
     }
-    /**
-     * Draws `picture`, or closes it and returns false when Chromium cannot import it: a frame that reached the page
-     * after Electron's 1 s send of it had timed out (the page's thread held up longer) arrives with its texture gone.
-     */
     const draw = (picture: VideoFrame): boolean => {
       let external: GPUExternalTexture
       try {
@@ -280,8 +243,6 @@ struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f }
       pass.end()
       encoder.copyTextureToTexture({ texture: kept }, { texture: context.getCurrentTexture() }, [kept.width, kept.height])
       device.queue.submit([encoder.finish()])
-      // closing the picture gives its shared texture back to the engine, which draws into it again: only once the GPU
-      // has run the draw that samples it
       drawing.add(picture)
       const done = () => {
         if (drawing.delete(picture)) picture.close()
@@ -316,7 +277,6 @@ struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f }
       buffer.destroy()
       post({ type: 'captured', id, image: { width: w, height: h, data } }, [data.buffer])
     }
-    /** Closes every queued frame (a stop, a newer request); `skipped` reports them as passed over by the clock. */
     const empty = (skipped: boolean) => {
       for (const passed of queue.splice(0)) {
         passed.picture.close()
@@ -328,7 +288,6 @@ struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f }
     const grid = vsyncGrid()
     let totalFrames = Math.max(0, info.frames)
     let playbackRate = 1
-    /** The clock: when the first frame of the play (its tick `firstTick`) is due. */
     let start: number | null = null
     let firstTick = 0
     let audioClock: { timeSeconds: number; atLocal: number } | null = null
@@ -395,7 +354,6 @@ struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f }
             const videoFrameAtNow = firstQueued.n + (time - headDue) / period
             errFrames = videoFrameAtNow - audioFrame
             if (Math.abs(errFrames) >= 2.0) {
-              // Pull vsync deadlines toward native AudioClock across any drift magnitude while ignoring CoreAudio callback/IPC jitter.
               const gain = Math.abs(errFrames) >= 15 ? 1.0 : 0.12
               start += errFrames * period * gain
             }
@@ -546,7 +504,6 @@ struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f }
       if (message.type === 'frame') {
         const { picture } = message
         if (closed || message.request < request) {
-          // a frame of an older request still on its way: never shown
           if (!closed && message.request < request) {
             staleFrameDrops += 1
             if (staleFrameDrops === 1) {
@@ -557,7 +514,6 @@ struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f }
           return
         }
         if (message.request > request) {
-          // a newer request: its frames replace whatever was queued, and a play starts its clock again
           const prevReq = request
           const droppedQueued = queue.length
           request = message.request
@@ -576,7 +532,6 @@ struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f }
           })
         }
         if (!playing) {
-          // a still frame: drawn now
           if (!draw(picture)) return post({ type: 'skipped', n: message.n })
           const now = scope.performance.now()
           lastPresentedN = message.n
@@ -645,12 +600,9 @@ struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f }
           drawing.clear()
           shown?.destroy()
           device.destroy()
-          // every picture closed (each engine slot goes back): the page may end the worker now
           post({ type: 'closed' })
         }
         if (drawing.size === 0) return finish()
-        // the pictures still being drawn go back once the GPU has run their draws, as during playback; a GPU that never
-        // answers does not keep the worker
         let finished = false
         const once = () => {
           if (finished) return

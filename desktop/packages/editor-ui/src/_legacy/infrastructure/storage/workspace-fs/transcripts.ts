@@ -1,15 +1,3 @@
-/**
- * Per-media transcripts backed by the workspace folder.
- *
- * Persisted at `media/{mediaId}/cache/ai/transcript.json` as an
- * {@link AiOutput} envelope. Reads fall back to the legacy
- * `cache/transcript.json` path and rewrite-forward on next save, so this is
- * invisible to callers.
- *
- * The public API still exposes {@link MediaTranscript} — the flat record
- * shape predates the envelope and is what the UI and indexers consume.
- */
-
 import type { MediaTranscript } from '@/types/storage'
 import { createLogger } from '@/shared/logging/logger'
 
@@ -78,7 +66,6 @@ export async function saveTranscript(transcript: MediaTranscript): Promise<Media
       data: envelope.data,
     })
 
-    // Fire-and-forget legacy-path cleanup on successful migration.
     const root = requireWorkspaceRoot()
     void removeEntry(root, legacyTranscriptPath(transcript.mediaId)).catch((error) =>
       logger.warn(`legacy transcript cleanup failed for ${transcript.mediaId}`, error),

@@ -81,8 +81,6 @@ export function MiniZoomControl({
   )
 
   const handleDoubleClick = useCallback(() => {
-    // Commit any pointer value first so it cannot overwrite the reset on the
-    // next animation frame.
     flushValueChange()
     onReset?.()
   }, [flushValueChange, onReset])

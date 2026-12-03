@@ -7,7 +7,7 @@ export const pixelate: GpuTransitionDefinition = {
   hasDirection: false,
   entryPoint: 'pixelateFragment',
   uniformSize: 32,
-  shader: /* wgsl */ `
+  shader: `
 struct PixelateParams {
   progress: f32,
   // Pre-computed on CPU: block size in UV space (1/width * blockPx, 1/height * blockPx)
@@ -46,18 +46,15 @@ fn pixelateFragment(input: VertexOutput) -> @location(0) vec4f {
   packUniforms: (progress, width, height, _direction, properties) => {
     const maxBlockSize = (properties?.maxBlockSize as number) ?? 48.0
 
-    // Pixelation ramps up to midpoint, then back down (smooth pow curve)
     const pixelProgress = 1.0 - Math.abs(progress * 2.0 - 1.0)
-    const curved = pixelProgress * pixelProgress // pow2 for snappier ramp
+    const curved = pixelProgress * pixelProgress
     const blockPx = Math.max(1.0, curved * maxBlockSize)
 
-    // Pre-compute block size in UV space on CPU (avoids per-pixel division)
     const blockU = blockPx / width
     const blockV = blockPx / height
 
-    // Crossfade: smooth S-curve switch at midpoint
     const t = Math.max(0, Math.min(1, (progress - 0.45) / 0.1))
-    const crossfade = t * t * (3 - 2 * t) // smoothstep
+    const crossfade = t * t * (3 - 2 * t)
 
     return new Float32Array([progress, blockU, blockV, crossfade, 0, 0, 0, 0])
   },

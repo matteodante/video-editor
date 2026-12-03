@@ -233,7 +233,6 @@ describe('engine-worker renderProjectFrame & preload', () => {
           mediaFiles: { m1: '/tmp/a.mp4' },
         },
       })
-      // the temp dir goes after the reply: wait for both rather than for a fixed time
       await vi.waitFor(
         async () => {
           expect(port.postMessage).toHaveBeenCalledWith({
@@ -246,7 +245,6 @@ describe('engine-worker renderProjectFrame & preload', () => {
         { timeout: 5000 },
       )
 
-      // Error case also cleans up temp dir
       shouldFailRender = true
       port.emit('message', {
         data: {
@@ -268,7 +266,6 @@ describe('engine-worker renderProjectFrame & preload', () => {
         { timeout: 5000 },
       )
 
-      // Partial open failure closes NativePlayback instead of leaking it
       const closeSpy = vi.fn()
       ;(mockAddon as Record<string, unknown>).openProject = vi.fn(() => ({
         documentSnapshot: () => {
@@ -371,7 +368,6 @@ describe('engine-worker renderProjectFrame & preload', () => {
       return new Response('{}', { status: 404 })
     })
 
-    // Seed pre-existing encrypted file on disk BEFORE registering handler
     await fs.writeFile(
       path.join(userDataDir, 'cloud-auth.bin'),
       JSON.stringify({ token: 'disk-tok', email: 'disk@b.test' }),
@@ -388,17 +384,16 @@ describe('engine-worker renderProjectFrame & preload', () => {
         getSelectedStorageBackend: () => 'kwallet5',
       },
       userDataDir,
-      cloudOrigin: 'https://cloud.example.test',
+      cloudOrigin: 'https://cloud.example.com',
+      cloudForwardedHeaders: ['x-test-contract'],
       fetch: fetchMock as unknown as typeof fetch,
     })
 
     const call = (ch: string, ...args: unknown[]) => handlers.get(ch)!(null, ...args)
 
-    // 1. status() checks existence only — NEVER calls decryptString on startup
     expect(await call(CLOUD_AUTH_STATUS_CHANNEL)).toEqual({ signedIn: true })
     expect(decryptSpy).not.toHaveBeenCalled()
 
-    // 2. Rejects cross-origin, protocol-relative, and disallowed routes
     await expect(call(CLOUD_AUTH_REQUEST_CHANNEL, 'https://evil.test/v1/balance')).rejects.toThrow(
       /non-relative/,
     )
@@ -415,16 +410,14 @@ describe('engine-worker renderProjectFrame & preload', () => {
       /managed exclusively/,
     )
 
-    // 3. signOut() decrypts once to call remote /api/auth/sign-out, then deletes disk file
     await call(CLOUD_AUTH_SIGN_OUT_CHANNEL)
     expect(decryptSpy).toHaveBeenCalledTimes(1)
     expect(fetchMock).toHaveBeenCalledWith(
-      'https://cloud.example.test/api/auth/sign-out',
+      'https://cloud.example.com/api/auth/sign-out',
       expect.objectContaining({ method: 'POST' }),
     )
     expect(await call(CLOUD_AUTH_STATUS_CHANNEL)).toEqual({ signedIn: false })
 
-    // 4. Signed-out /v1/* returns structured 401 JSON instead of throwing
     const unauthRes = (await call(CLOUD_AUTH_REQUEST_CHANNEL, '/v1/balance')) as {
       status: number
       body: string
@@ -432,7 +425,6 @@ describe('engine-worker renderProjectFrame & preload', () => {
     expect(unauthRes.status).toBe(401)
     expect(JSON.parse(unauthRes.body).error).toBe('unauthorized')
 
-    // 5. device/token stores secret in main process, hands back placeholder, and strips set-cookie
     const tokenRes = (await call(CLOUD_AUTH_REQUEST_CHANNEL, '/api/auth/device/token', {
       method: 'POST',
       body: '{}',
@@ -440,10 +432,8 @@ describe('engine-worker renderProjectFrame & preload', () => {
     expect(JSON.parse(tokenRes.body).access_token).toBe('held-by-the-desktop-app')
     expect(tokenRes.headers['set-cookie']).toBeUndefined()
     const stat = await fs.stat(path.join(userDataDir, 'cloud-auth.bin'))
-    // Windows has no POSIX modes (Node reports 0o666 for any writable file): the profile folder's ACL guards it there
     if (process.platform !== 'win32') expect(stat.mode & 0o777).toBe(0o600)
 
-    // 5b. Calling /api/auth/sign-out via relay clears the local session on 200
     const relaySignOut = (await call(CLOUD_AUTH_REQUEST_CHANNEL, '/api/auth/sign-out', {
       method: 'POST',
       body: '{}',
@@ -452,7 +442,6 @@ describe('engine-worker renderProjectFrame & preload', () => {
     expect(relaySignOut.headers['set-cookie']).toBeUndefined()
     expect(await call(CLOUD_AUTH_STATUS_CHANNEL)).toEqual({ signedIn: false })
 
-    // 6. basic_text backend refuses to write token to disk and reports signedIn: false
     const basicDir = await makeTempDir('cloud-auth-basic-')
     const handlersBasic = new Map<string, (...args: unknown[]) => unknown>()
     registerShellAndCloudAuthIpc({
@@ -469,7 +458,7 @@ describe('engine-worker renderProjectFrame & preload', () => {
         getSelectedStorageBackend: () => 'basic_text',
       },
       userDataDir: basicDir,
-      cloudOrigin: 'https://cloud.example.test',
+      cloudOrigin: 'https://cloud.example.com',
       fetch: fetchMock as unknown as typeof fetch,
     })
     await handlersBasic.get(CLOUD_AUTH_REQUEST_CHANNEL)!(null, '/api/auth/device/token', {
@@ -482,7 +471,26 @@ describe('engine-worker renderProjectFrame & preload', () => {
       email: 'a@b.test',
     })
 
-    // Fresh process over basicDir cannot read persisted tokens (basic_text refused write)
+    const handlersUnconfigured = new Map<string, (...args: unknown[]) => unknown>()
+    registerShellAndCloudAuthIpc({
+      ipcMain: {
+        handle: (ch: string, fn: (...args: unknown[]) => unknown) => {
+          handlersUnconfigured.set(ch, fn)
+        },
+      } as unknown as Parameters<typeof registerShellAndCloudAuthIpc>[0]['ipcMain'],
+      shell: { openExternal: vi.fn(async () => {}) },
+      safeStorage: {
+        isEncryptionAvailable: () => false,
+        encryptString: encryptSpy,
+        decryptString: decryptSpy,
+      },
+      userDataDir: basicDir,
+      fetch: fetchMock as unknown as typeof fetch,
+    })
+    await expect(
+      handlersUnconfigured.get(CLOUD_AUTH_REQUEST_CHANNEL)!(null, '/v1/balance'),
+    ).rejects.toThrow(/cloudOrigin is not configured/)
+
     const handlersBasicRestart = new Map<string, (...args: unknown[]) => unknown>()
     registerShellAndCloudAuthIpc({
       ipcMain: {
@@ -498,7 +506,6 @@ describe('engine-worker renderProjectFrame & preload', () => {
         getSelectedStorageBackend: () => 'basic_text',
       },
       userDataDir: basicDir,
-      cloudOrigin: 'https://cloud.example.test',
     })
     expect(await handlersBasicRestart.get(CLOUD_AUTH_STATUS_CHANNEL)!(null)).toEqual({
       signedIn: false,

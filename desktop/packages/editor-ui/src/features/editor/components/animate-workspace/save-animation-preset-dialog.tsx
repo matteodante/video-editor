@@ -15,18 +15,11 @@ import { Label } from '@/components/ui/label'
 interface SaveAnimationPresetDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  /** Existing preset names in the project — drives the overwrite warning. */
   existingNames: string[]
-  /** Persist the preset. Resolves false to surface a save failure inline. */
   onSave: (name: string) => Promise<boolean> | boolean
   defaultName?: string
 }
 
-/**
- * Presentational capture dialog (U6/U7). Validates an empty name (save
- * disabled) and warns on a duplicate name, switching the confirm action to
- * "Overwrite". Disk-write failures are surfaced via the `onSave` result.
- */
 export function SaveAnimationPresetDialog({
   open,
   onOpenChange,
@@ -90,8 +83,6 @@ export function SaveAnimationPresetDialog({
             placeholder={t('editor.animatePresets.dialog.namePlaceholder')}
             onChange={(event) => setName(event.target.value)}
             onKeyDown={(event) => {
-              // Guard against committing mid-IME-composition (e.g. Japanese/Korean):
-              // the Enter that confirms a candidate must not trigger the save.
               if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
                 event.preventDefault()
                 void handleSave()

@@ -42,8 +42,6 @@ export function placeItemsWithoutTimelineOverlap(items: TimelineItem[]): Timelin
     trackItems.sort((a, b) => a.from - b.from)
   }
 
-  // Group incoming items by track and sort each group by `from` so
-  // placement is deterministic regardless of input order.
   const itemsByTrack = new Map<string, TimelineItem[]>()
   for (const item of items) {
     const group = itemsByTrack.get(item.trackId)

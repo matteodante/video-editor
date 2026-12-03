@@ -1,8 +1,3 @@
-/**
- * Adapter exports for timeline store dependencies.
- * Editor modules should import timeline store types/selectors from here.
- */
-
 export { useItemsStore } from '@/features/timeline/stores/items-store'
 export { useTimelineSettingsStore } from '@/features/timeline/stores/timeline-settings-store'
 export { useTransitionsStore } from '@/features/timeline/stores/transitions-store'

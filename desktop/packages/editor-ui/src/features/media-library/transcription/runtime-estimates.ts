@@ -4,8 +4,6 @@ import type { MediaTranscriptModel, MediaTranscriptQuantization } from '@/types/
 const MIB = 1024 * 1024
 
 const WHISPER_MODEL_BASE_ESTIMATES_MIB: Record<MediaTranscriptModel, number> = {
-  // Parakeet is sized by backend via estimateParakeetRuntimeBytes(); this entry only
-  // satisfies the exhaustive map and is never scaled by the whisper quantization factor.
   'parakeet-tdt-v3': 1_179,
   'whisper-tiny': 220,
   'whisper-base': 420,
@@ -13,9 +11,6 @@ const WHISPER_MODEL_BASE_ESTIMATES_MIB: Record<MediaTranscriptModel, number> = {
   'whisper-large': 2_600,
 }
 
-// Parakeet ONNX footprint at the pinned revision: fp16 encoder (1,218,263,142 B) + int8
-// decoder_joint (18,203,490 B) + nemo128 preprocessor (139,764 B) on WebGPU; the WASM-only
-// fallback uses the int8 encoder (649,524,002 B) instead of the fp16 one.
 const PARAKEET_RUNTIME_MIB: Record<'webgpu' | 'wasm', number> = {
   webgpu: 1_179,
   wasm: 637,

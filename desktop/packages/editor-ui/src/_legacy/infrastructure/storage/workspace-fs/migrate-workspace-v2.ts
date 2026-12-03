@@ -1,28 +1,3 @@
-/**
- * One-shot v1 → v2 workspace layout migrator.
- *
- * v1 (legacy): per-media caches scattered at the workspace root:
- *   filmstrips/<mediaId>/*.jpg
- *   waveform-bin/<mediaId>.bin
- *   preview-audio/<hex>/<hex>/<mediaId>.wav
- *   proxies/<proxyKey>/*
- *   media/<id>/thumbnail.meta.json                 (sidecar, unused by reads)
- *   media/<projectId>/thumbnail.jpg                (contamination — project cover)
- *
- * v2 (new): everything per-media lives under `media/<id>/cache/`, shared
- *          proxies under `content/proxies/`, project thumbnails under
- *          `projects/<id>/thumbnail.jpg`.
- *
- * Triggered from `bootstrapWorkspace` before any other workspace read. Reads
- * the marker's `schemaVersion` and no-ops when it already says `"2.0"`.
- *
- * All moves use copy-then-delete (bytes read into memory, written to target,
- * source removed) because `WorkspaceRoot.move()` across parent
- * directories is not yet supported across the browsers we target. Individual
- * media migrations are guarded by the per-key lock used elsewhere so a
- * concurrent write in another tab can't race a half-complete migration.
- */
-
 import { createLogger } from '@/shared/logging/logger'
 import {
   MARKER_FILENAME,
@@ -72,11 +47,6 @@ export interface MigrationReport {
   durationMs: number
 }
 
-/**
- * Entry point. Safe to call on every bootstrap — returns early when the
- * marker already claims v2 or is missing (fresh workspace will get a v2
- * marker written by bootstrap).
- */
 export async function migrateWorkspaceV2(
   root: WorkspaceRoot,
 ): Promise<MigrationReport> {
@@ -97,7 +67,6 @@ export async function migrateWorkspaceV2(
 
   const marker = await readJson<WorkspaceMarker>(root, [MARKER_FILENAME])
   if (!marker) {
-    // Fresh workspace — bootstrap will write a v2 marker.
     report.durationMs = performance.now() - start
     return report
   }
@@ -174,8 +143,6 @@ async function collectProjectIds(root: WorkspaceRoot): Promise<Set<string>> {
   return ids
 }
 
-/* ──────────────────────────── filmstrips ─────────────────────────────── */
-
 async function migrateFilmstrips(
   root: WorkspaceRoot,
   errors: string[],
@@ -207,8 +174,6 @@ async function migrateFilmstrips(
   return migrated
 }
 
-/* ──────────────────────────── waveform-bin ───────────────────────────── */
-
 async function migrateWaveformBins(
   root: WorkspaceRoot,
   errors: string[],
@@ -236,12 +201,6 @@ async function migrateWaveformBins(
   return migrated
 }
 
-/* ──────────────────────────── preview-audio ──────────────────────────── */
-
-/**
- * Legacy layout is two-level sharded: `preview-audio/<hex2>/<hex2>/<mediaId>.wav`.
- * Walk the shards and pull every `.wav` up to `media/<id>/cache/preview-audio.wav`.
- */
 async function migratePreviewAudio(
   root: WorkspaceRoot,
   errors: string[],
@@ -284,8 +243,6 @@ async function migratePreviewAudio(
   return migrated
 }
 
-/* ──────────────────────────── proxies ────────────────────────────────── */
-
 async function migrateProxies(root: WorkspaceRoot, errors: string[]): Promise<number> {
   const entries = await listDirectory(root, [LEGACY_PROXIES_DIR])
   let migrated = 0
@@ -314,8 +271,6 @@ async function migrateProxies(root: WorkspaceRoot, errors: string[]): Promise<nu
   return migrated
 }
 
-/* ──────────────────────────── thumbnail.meta sidecars ────────────────── */
-
 async function dropThumbnailMetaSidecars(
   root: WorkspaceRoot,
   errors: string[],
@@ -337,17 +292,6 @@ async function dropThumbnailMetaSidecars(
   return removed
 }
 
-/* ──────────────────────────── project-thumbnail contamination ────────── */
-
-/**
- * Move any `media/<projectId>/thumbnail.jpg` back to `projects/<id>/thumbnail.jpg`.
- *
- * Identified by folder-name collision with a known project id. The legacy
- * contamination only ever wrote `thumbnail.jpg` (and the now-dropped
- * `thumbnail.meta.json`) — the stray media dir has no `metadata.json`, which
- * is what distinguishes it from a real media entry that happens to collide
- * with a project id.
- */
 async function fixProjectThumbnailContamination(
   root: WorkspaceRoot,
   knownProjectIds: Set<string>,
@@ -364,23 +308,15 @@ async function fixProjectThumbnailContamination(
       const contents = await listDirectory(root, mediaDir(id))
       const hasMetadata = contents.some((e) => e.kind === 'file' && e.name === 'metadata.json')
       if (hasMetadata) {
-        // Real media that happens to share an id with a project — leave it
-        // alone. Extremely unlikely but the ids are UUID-ish, not guaranteed
-        // disjoint across namespaces.
         continue
       }
 
       const thumbnailBlob = await readBlob(root, [...mediaDir(id), LEGACY_MEDIA_THUMBNAIL_FILENAME])
       if (!thumbnailBlob) {
-        // Nothing usable to recover; don't drop the directory because we
-        // can't confirm this is actually contaminated state.
         continue
       }
       await writeBlob(root, projectThumbnailPath(id), thumbnailBlob)
 
-      // Only delete the directory when its contents match the expected
-      // contamination shape (just the legacy thumbnail file). Anything else
-      // is unknown state we don't want to silently discard.
       const unexpectedContents = contents.some(
         (e) => !(e.kind === 'file' && e.name === LEGACY_MEDIA_THUMBNAIL_FILENAME),
       )
@@ -395,8 +331,6 @@ async function fixProjectThumbnailContamination(
   }
   return fixed
 }
-
-/* ──────────────────────────── helpers ────────────────────────────────── */
 
 async function removeTopLevelDirIfEmpty(
   root: WorkspaceRoot,
@@ -414,8 +348,6 @@ async function removeDirIfEmpty(
   try {
     await removeEntry(root, segments)
   } catch (error) {
-    // Non-fatal: the dir may have been removed concurrently or was never
-    // created. Callers don't care either way.
     logger.debug('removeDirIfEmpty skipped', { segments, error })
   }
 }

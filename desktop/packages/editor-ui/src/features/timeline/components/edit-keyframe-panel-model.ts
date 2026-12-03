@@ -27,12 +27,6 @@ function scalarTimingsMatch(first: readonly Keyframe[], second: readonly Keyfram
   )
 }
 
-/**
- * Edit treats Position as one coupled lane unless the project explicitly
- * separated it or existing X/Y authoring cannot be represented by one shared
- * timing lane. A legacy one-axis preset is therefore presented as Position,
- * not as two duplicate diamonds.
- */
 export function shouldShowSeparatedPosition(
   itemKeyframes: ItemKeyframes | null | undefined,
 ): boolean {
@@ -60,7 +54,6 @@ export function shouldShowSeparatedPosition(
   return !scalarTimingsMatch(x, y)
 }
 
-/** Behavioral counterpart to the separated-row UI. */
 export function isVectorPropertySeparated(
   itemKeyframes: ItemKeyframes | null | undefined,
   property: VectorAnimatableProperty,
@@ -69,7 +62,6 @@ export function isVectorPropertySeparated(
   return itemKeyframes?.separatedVectorProperties?.includes(property) ?? false
 }
 
-/** Resolve the IDs and values shown by one scalar editor lane. */
 export function resolveEditorScalarLane(
   itemKeyframes: ItemKeyframes | null | undefined,
   vectorProperty: VectorAnimatableProperty,

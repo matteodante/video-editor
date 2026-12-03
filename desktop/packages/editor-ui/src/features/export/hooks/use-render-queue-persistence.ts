@@ -1,21 +1,3 @@
-/**
- * Per-project render-queue persistence.
- *
- * Loads `projects/{id}/render-queue.json` on mount and writes it back when the
- * queue changes, so a refresh (or reopening the project) restores the queue.
- *
- *  - In-flight jobs are failed as interrupted on load (the worker is gone after
- *    a reload; DroneClean, `studio/export/interrupted-job.ts`), and a restored
- *    queue with pending work stays PAUSED until the user resumes — a refresh
- *    never silently kicks off renders.
- *  - Saves fire immediately (coalesced to one per microtask) and are keyed on a
- *    status signature, so per-frame progress updates don't thrash the disk —
- *    only add/remove/status/pause changes write, and a job's terminal state is
- *    on disk before a refresh can lose it.
- *  - Snapshots are de-duplicated by reference, so the many segments of one
- *    "split" share a single stored timeline copy instead of N copies.
- */
-
 import { useEffect } from 'react'
 import { createLogger } from '@/shared/logging/logger'
 import { loadRenderQueue, saveRenderQueue } from '@/_legacy/infrastructure/storage'
@@ -39,7 +21,6 @@ interface PersistedRenderQueue {
   jobs: PersistedJob[]
 }
 
-/** De-duplicate snapshots by reference: segments of one split share one copy. */
 function serialize(jobs: RenderJob[], isPaused: boolean): PersistedRenderQueue {
   const idBySnapshot = new Map<RenderJobSnapshot, string>()
   const snapshots: Record<string, RenderJobSnapshot> = {}
@@ -65,7 +46,6 @@ function deserialize(file: PersistedRenderQueue | null): { jobs: RenderJob[]; is
       const snapshot = file.snapshots?.[persisted.snapshotId]
       if (!snapshot) return null
       const { snapshotId: _snapshotId, ...stored } = persisted
-      // A render in progress can't survive a reload: it failed, interrupted (DroneClean).
       const rest = failInterruptedJob(stored)
       const status = rest.status
       const requeued = status === 'queued'
@@ -81,13 +61,10 @@ function deserialize(file: PersistedRenderQueue | null): { jobs: RenderJob[]; is
       }
     })
     .filter((job): job is RenderJob => job !== null)
-  // Hold a restored queue until the user resumes; nothing to pause when there
-  // is no pending work (so jobs added after a refresh still run normally).
   const hasQueued = jobs.some((job) => job.status === 'queued')
   return { jobs, isPaused: hasQueued }
 }
 
-/** A signature that changes on add/remove/status/pause — but NOT on progress. */
 function queueSignature(): string {
   const { jobs, isPaused } = useRenderQueueStore.getState()
   return `${isPaused ? 'p' : ''}|${jobs.map((j) => `${j.id}:${j.status}`).join('|')}`
@@ -108,8 +85,6 @@ export function useRenderQueuePersistence(projectId: string): void {
       )
     }
 
-    // Coalesce same-tick changes into one write, but flush on the next
-    // microtask — so a job's terminal status lands on disk right away.
     const scheduleSave = () => {
       if (saveQueued) return
       saveQueued = true
@@ -119,9 +94,6 @@ export function useRenderQueuePersistence(projectId: string): void {
       })
     }
 
-    // Clear synchronously before the async load so a project switch can't leave
-    // the previous project's jobs in the (singleton) store for the runner to
-    // pick up. The cleanup below already flushed the previous project's state.
     useRenderQueueStore.getState().hydrate([], false)
 
     void (async () => {
@@ -148,9 +120,6 @@ export function useRenderQueuePersistence(projectId: string): void {
     return () => {
       cancelled = true
       unsubscribe()
-      // Flush the final state for THIS project before the effect re-runs for
-      // another project (only if we actually loaded — avoids clobbering on a
-      // StrictMode double-mount that never hydrated).
       if (hydrated) save()
     }
   }, [projectId])

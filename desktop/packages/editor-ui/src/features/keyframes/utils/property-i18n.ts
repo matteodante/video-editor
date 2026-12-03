@@ -29,7 +29,6 @@ export function getKeyframePropertyLabel(t: TFunction, property: AnimatablePrope
   return parsed.paramKey
 }
 
-/** Parameter-only label for rows nested beneath an effect-instance header. */
 export function getKeyframePropertyShortLabel(t: TFunction, property: AnimatableProperty): string {
   if (isBuiltInAnimatableProperty(property)) {
     return t(`keyframes.properties.${property}`, { defaultValue: PROPERTY_LABELS[property] })

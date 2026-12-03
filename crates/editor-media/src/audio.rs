@@ -1,26 +1,15 @@
-//! Audio decode (Gate C, audio): a file's best audio stream as `f32` samples, one `Vec` per channel, from an exact
-//! sample for a given count, the window the mix asks for (`editor_core::audio::AudioClip::window`).
-//!
-//! The samples are converted as 0.1.11's decoder (mediabunny) converts PCM: 16-bit over 2^15, 32-bit (and 24-bit,
-//! which FFmpeg hands over shifted into 32) over 2^31, floats as they are; each value exact in `f32`, so the two agree
-//! to the bit. The stream is decoded from its start and the samples before the window skipped: the gate's sources are
-//! seconds long (seeking within long files, and an encoder's priming such as AAC's, are for the audio milestone, M9).
-
 use crate::decode::{DecodeError, av_error, checked_build, plain_error};
 use editor_ffmpeg_sys as ff;
 use std::ffi::CString;
 use std::path::Path;
 use std::ptr;
 
-/// Decoded samples at the source's own rate.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Pcm {
     pub rate: u32,
-    /// One `Vec` per channel, in the stream's channel order.
     pub channels: Vec<Vec<f32>>,
 }
 
-/// The samples `start .. start + count` of `path`'s best audio stream (fewer when the stream ends first).
 pub fn read_pcm(path: &Path, start: u64, count: usize) -> Result<Pcm, DecodeError> {
     checked_build()?;
     let c_path = CString::new(path.to_string_lossy().as_bytes())
@@ -207,21 +196,15 @@ unsafe fn append(
     Ok(())
 }
 
-/// Output sample rate used by all real-time and resampled audio decoders in M9+.
 pub const MIX_SAMPLE_RATE: u32 = 48_000;
 
-/// Resampled waveform peak summary returned by [`extract_waveform_peaks`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct WaveformPeaks {
-    /// Absolute amplitude peaks in `0.0..=1.0`, one entry per `1 / samples_per_second` bucket.
     pub peaks: Vec<f32>,
-    /// Stream duration in seconds.
     pub duration: f64,
     pub samples_per_second: u32,
 }
 
-/// Stateful seekable audio decoder that resamples any FFmpeg-supported audio stream to 48 kHz interleaved stereo
-/// `f32` via `libswresample`.
 pub struct AudioDecoder {
     format: *mut ff::AVFormatContext,
     codec_ctx: *mut ff::AVCodecContext,
@@ -236,15 +219,10 @@ pub struct AudioDecoder {
     duration_seconds: f64,
     eof: bool,
     draining: bool,
-    /// Interleaved stereo `f32` samples produced by `swr`.
     pending: Vec<f32>,
-    /// Next unread stereo sample-pair offset into `pending`.
     pending_start: usize,
-    /// Global 48 kHz stereo sample-pair index of `pending[pending_start * 2..]`.
     next_out_sample: u64,
-    /// When set after a seek, discard decoded samples until this 48 kHz stereo sample-pair index.
     seek_target_sample: Option<u64>,
-    /// Scratch buffer for `swr_convert`.
     swr_scratch: Vec<f32>,
     container_seeks: u64,
 }
@@ -253,7 +231,6 @@ pub struct AudioDecoder {
 unsafe impl Send for AudioDecoder {}
 
 impl AudioDecoder {
-    /// Opens the best audio stream of `path` and prepares a 48 kHz stereo `f32` `SwrContext`.
     pub fn open(path: &Path) -> Result<Self, DecodeError> {
         checked_build()?;
         let c_path = CString::new(path.to_string_lossy().as_bytes())
@@ -415,7 +392,6 @@ impl AudioDecoder {
         }
     }
 
-    /// Seeks to `target_sample` at the 48 kHz mix rate.
     pub fn seek_to_sample(&mut self, target_sample: u64) -> Result<(), DecodeError> {
         let pending_empty = self.pending_start * 2 >= self.pending.len();
         if self.eof && pending_empty && target_sample >= self.next_out_sample {
@@ -424,7 +400,6 @@ impl AudioDecoder {
         if target_sample == self.next_out_sample {
             return Ok(());
         }
-        // Small forward step: discard queued/decoded samples instead of seeking the container.
         if target_sample > self.next_out_sample
             && target_sample - self.next_out_sample <= (MIX_SAMPLE_RATE as u64 / 2)
         {
@@ -494,8 +469,6 @@ impl AudioDecoder {
         Ok(())
     }
 
-    /// Reads up to `out_interleaved.len() / 2` stereo 48 kHz frames, returning the number of frames read.
-    /// Returns fewer than `out_interleaved.len() / 2` only when EOF is reached.
     pub fn read_stereo_into(&mut self, out_interleaved: &mut [f32]) -> Result<usize, DecodeError> {
         let want_frames = out_interleaved.len() / 2;
         if want_frames == 0 {
@@ -667,7 +640,6 @@ impl Drop for AudioDecoder {
     }
 }
 
-/// Decodes a resampled 48 kHz interleaved stereo `f32` window `[start_sample .. start_sample + count]`.
 pub fn read_stereo_window(
     path: &Path,
     start_sample: u64,
@@ -681,7 +653,6 @@ pub fn read_stereo_window(
     Ok(out)
 }
 
-/// Streams `path`'s audio stream once and computes peak amplitudes at `samples_per_second`.
 pub fn extract_waveform_peaks(
     path: &Path,
     samples_per_second: u32,
@@ -727,13 +698,11 @@ pub fn extract_waveform_peaks(
     })
 }
 
-/// Decodes and downmixes `path` into mono 16 kHz `f32` PCM samples for speech recognition (Whisper/Parakeet).
 pub fn decode_mono_16k(path: &Path) -> Result<Vec<f32>, DecodeError> {
-    const STRIDE: usize = MIX_SAMPLE_RATE as usize / 16_000; // 48000 / 16000 = 3
+    const STRIDE: usize = MIX_SAMPLE_RATE as usize / 16_000;
     let mut decoder = AudioDecoder::open(path)?;
     let expected = (decoder.duration_seconds * 16_000.0).ceil().max(0.0) as usize;
     let mut mono = Vec::with_capacity(expected.saturating_add(64));
-    // Multiple of STRIDE so chunk boundaries stay aligned to 3 stereo frames per 16 kHz sample.
     let mut buf = vec![0.0_f32; STRIDE * 1024 * 2];
     let mut carry_sum = 0.0_f32;
     let mut carry_count = 0usize;
@@ -801,7 +770,6 @@ mod tests {
     #[test]
     fn decodes_resamples_and_seeks_accurately() {
         let path = temp_wav_path("resample");
-        // 2 seconds of 440 Hz mono sine at 44.1 kHz
         let sr = 44_100u32;
         let n = (sr * 2) as usize;
         let mut samples = Vec::with_capacity(n);
@@ -820,7 +788,6 @@ mod tests {
 
         let inv_sqrt2 = std::f32::consts::FRAC_1_SQRT_2;
 
-        // First window (t = 0.05s..0.15s) should have ~0.25 / sqrt(2) amplitude on both L & R channels
         dec.seek_to_sample(2400).expect("seek 0.05s");
         let mut buf = vec![0.0_f32; 4800 * 2];
         let got = dec.read_stereo_into(&mut buf).expect("read early");
@@ -830,10 +797,8 @@ mod tests {
             (peak_early - 0.25 * inv_sqrt2).abs() < 0.05,
             "early peak {peak_early}"
         );
-        // Mono -> duplicated evenly to L and R
         assert!((buf[100] - buf[101]).abs() < 1e-4);
 
-        // Seek into t = 1.0s (48_000 samples) where amplitude stepped up to 0.75
         dec.seek_to_sample(48_000).expect("seek 1.0s");
         let got2 = dec.read_stereo_into(&mut buf).expect("read late");
         assert_eq!(got2, 4800);
@@ -843,7 +808,6 @@ mod tests {
             "late peak {peak_late}"
         );
 
-        // Seek back to t = 0.1s (4_800) to confirm backward seek
         dec.seek_to_sample(4_800).expect("seek back");
         let got3 = dec.read_stereo_into(&mut buf).expect("read back");
         assert_eq!(got3, 4800);
@@ -928,19 +892,16 @@ mod tests {
         assert_eq!(eof_sample, 48_000);
         assert_eq!(dec.container_seeks(), 0);
 
-        // Advancing 512-sample blocks past EOF must be a no-op without calling av_seek_frame.
         for block in 0..20u64 {
             let target = eof_sample + block * 512;
             dec.seek_to_sample(target).expect("seek past eof");
             let mut block_buf = vec![0.0_f32; 512 * 2];
             assert_eq!(dec.read_stereo_into(&mut block_buf).expect("read eof"), 0);
         }
-        // Even a larger jump past EOF must not seek the container.
         dec.seek_to_sample(eof_sample + 100_000)
             .expect("far seek past eof");
         assert_eq!(dec.container_seeks(), 0);
 
-        // Seeking back into the audio still seeks the container and yields samples.
         dec.seek_to_sample(24_000).expect("seek back");
         assert_eq!(dec.container_seeks(), 1);
         let mut back_buf = vec![0.0_f32; 512 * 2];

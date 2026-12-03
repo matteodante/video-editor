@@ -2,20 +2,11 @@ import { memo } from 'react'
 import { THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT } from '@/features/timeline/constants'
 
 interface FilmstripSkeletonProps {
-  /** Width of the clip in pixels */
   clipWidth: number
-  /** Height of the skeleton (defaults to THUMBNAIL_HEIGHT from constants) */
   height?: number
-  /** Optional className for positioning */
   className?: string
 }
 
-/**
- * Filmstrip Skeleton Component
- *
- * Displays empty placeholder slots while filmstrip thumbnails are loading.
- * Uses a subtle gradient to indicate loading without visual noise from spinners.
- */
 export const FilmstripSkeleton = memo(function FilmstripSkeleton({
   clipWidth,
   height = THUMBNAIL_HEIGHT,
@@ -27,7 +18,6 @@ export const FilmstripSkeleton = memo(function FilmstripSkeleton({
       style={{
         height,
         width: clipWidth,
-        // Subtle shimmer effect using CSS animation
         backgroundImage: `linear-gradient(
           90deg,
           transparent 0%,

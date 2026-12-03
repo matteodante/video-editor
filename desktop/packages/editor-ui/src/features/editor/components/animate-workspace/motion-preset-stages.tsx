@@ -11,22 +11,14 @@ import { MotionPresetSection } from './motion-preset-section'
 import { StageSection } from './stage-section'
 
 interface MotionPresetStagesProps {
-  /** Built-in presets per category, already filtered by search / compatibility. */
   presetsByCategory: Record<MotionPresetCategory, MotionPreset[]>
   selectedTextItems: TextItem[]
-  /** Deferred search query handed to the text-motion rows. */
   query: string
   reasonFor: (preset: MotionPreset) => string | null
   onApply: (preset: MotionPreset) => void
   t: (key: string, options?: Record<string, unknown>) => string
 }
 
-/**
- * One collapsible stage per preset category: the built-in presets as an icon
- * grid, plus the matching text-motion slot when text is selected. Categories
- * that end up empty (filtered out, or text-less for a text-only slot) render
- * nothing, so filtering never leaves an empty stage behind.
- */
 export const MotionPresetStages = memo(function MotionPresetStages({
   presetsByCategory,
   selectedTextItems,

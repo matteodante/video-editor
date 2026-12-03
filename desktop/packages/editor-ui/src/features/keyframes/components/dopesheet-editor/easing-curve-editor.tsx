@@ -45,15 +45,12 @@ const BEZIER_INPUT_KEYS = ['x1', 'y1', 'x2', 'y2'] as const
 const SPRING_INPUT_KEYS = ['tension', 'friction', 'mass'] as const
 type SpringKey = (typeof SPRING_INPUT_KEYS)[number]
 
-// Spring params are user-facing words (unlike the bezier x1/y1 math notation),
-// so they're translated. Fallbacks keep the labels working before locales load.
 const SPRING_LABEL: Record<SpringKey, { key: string; fallback: string }> = {
   tension: { key: 'timeline.keyframeEditor.springTension', fallback: 'Tension' },
   friction: { key: 'timeline.keyframeEditor.springFriction', fallback: 'Friction' },
   mass: { key: 'timeline.keyframeEditor.springMass', fallback: 'Mass' },
 }
 
-// Canvas geometry (px). Vertical headroom shows overshoot/anticipation.
 const SIZE = 176
 const PAD = 16
 const PLOT = SIZE - PAD * 2
@@ -70,10 +67,6 @@ const FIELD_RANGE: Record<BezierKey, { min: number; max: number }> = {
   y2: { min: -1, max: 2 },
 }
 
-// Ranges wide enough for every catalog spring (e.g. tension up to 1000, mass up
-// to 10). Clamps live here so the editor stays self-contained, mirroring the
-// bezier `FIELD_RANGE` above. `decimals` keeps the readout faithful to fractional
-// preset values (e.g. Bob's friction 2.3) rather than rounding them away.
 const SPRING_FIELD_RANGE: Record<
   SpringKey,
   { min: number; max: number; step: number; decimals: number }
@@ -93,12 +86,6 @@ function clampSpringField(key: SpringKey, value: number): number {
   return Math.max(min, Math.min(max, value))
 }
 
-// Preview playback duration for a spring, derived from its physics like
-// easing.dev (which exposes no duration control). The oscillator's decay
-// envelope e^(-(c/2m)t) settles to ~1% at t = ln(100)·2m/c, so it depends only
-// on mass + friction (damping), not tension — a stiffer spring oscillates
-// faster but its settle envelope is unchanged. Matches easing.dev's computed
-// transition-duration (mass 0.3 / friction 18 → 153ms; mass 4 / friction 80 → 460ms).
 const BEZIER_PREVIEW_DURATION = 1
 function springPreviewDuration({ mass, friction }: SpringParameters): number {
   const decay = friction / (2 * mass)
@@ -107,9 +94,6 @@ function springPreviewDuration({ mass, friction }: SpringParameters): number {
 }
 
 function curvePath(config: EasingConfig): string {
-  // For a cubic-bezier, trace the true parametric control-point curve so the
-  // handles' shape reads correctly. Everything else (springs) has no bezier
-  // form — sample the eased value against uniform time instead.
   if (config.type === 'cubic-bezier' && config.bezier) {
     const { x1, y1, x2, y2 } = config.bezier
     const steps = 48
@@ -134,13 +118,9 @@ function curvePath(config: EasingConfig): string {
 }
 
 interface EasingCurveEditorProps {
-  /** The segment's easing type (drives whether bezier or spring rows show). */
   easing: EasingType
-  /** The segment's easing config (spring params / bezier points). */
   config: EasingConfig | undefined
-  /** `commit` is false for live slider drag, true for discrete edits. */
   onChangeBezier: (bezier: BezierControlPoints, commit: boolean) => void
-  /** `commit` is false for live slider drag, true for discrete edits. */
   onChangeSpring: (spring: SpringParameters, commit: boolean) => void
   onDragStart?: () => void
   onDragEnd?: () => void
@@ -163,8 +143,6 @@ export function EasingCurveEditor({
   const previewConfig: EasingConfig = isSpring
     ? { type: 'spring', spring }
     : { type: 'cubic-bezier', bezier }
-  // Two UIs, like easing.dev: springs preview at their derived settling time
-  // (no control); bezier easings get a manual Duration slider.
   const previewDuration = isSpring ? springPreviewDuration(spring) : duration
 
   const setBezierField = useCallback(
@@ -181,8 +159,6 @@ export function EasingCurveEditor({
     [onChangeSpring, spring],
   )
 
-  // Drag a bezier control point (P1 from the start, P2 from the end) on the
-  // canvas; clamps match the slider ranges (x∈[0,1], y∈[-1,2]).
   const setBezierPoint = useCallback(
     (point: 'p1' | 'p2', x: number, y: number, commit: boolean) => {
       const next =
@@ -240,7 +216,6 @@ export function EasingCurveEditor({
               />
             ))}
         {!isSpring && (
-          // Bezier-only manual Duration (springs derive it) — easing.dev range.
           <SliderRow
             label={t('timeline.keyframeEditor.duration', { defaultValue: 'Duration' })}
             value={duration}
@@ -274,8 +249,6 @@ function CurveCanvas({
   const svgRef = useRef<SVGSVGElement>(null)
   const [drag, setDrag] = useState<'p1' | 'p2' | null>(null)
 
-  // While a handle is held, track the pointer on the window (not just the SVG)
-  // so the drag survives leaving the canvas; convert client px → bezier coords.
   useEffect(() => {
     if (!drag || !onBezierPointChange) return
     const toBezier = (clientX: number, clientY: number) => {
@@ -297,8 +270,6 @@ function CurveCanvas({
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
-    // Treat cancellation (e.g. touch interruption) like release so the drag
-    // state clears and onDragEnd always fires exactly once.
     window.addEventListener('pointercancel', up)
     return () => {
       window.removeEventListener('pointermove', move)
@@ -408,8 +379,6 @@ function SliderRow({
   onDragEnd?: () => void
 }) {
   const [draft, setDraft] = useState<string | null>(null)
-  // True only between a slider pointerdown and its release, so keyboard-driven
-  // changes (which have no drag lifecycle) can be committed discretely instead.
   const pointerDraggingRef = useRef(false)
 
   const commitDraft = useCallback(() => {
@@ -433,8 +402,6 @@ function SliderRow({
         }}
         onValueChange={(values) => {
           const next = values[0] ?? value
-          // Pointer drags stream live (committed on release); keyboard/other
-          // discrete changes have no drag lifecycle, so commit immediately.
           if (pointerDraggingRef.current) onLive(next)
           else onCommit(next)
         }}
@@ -471,9 +438,6 @@ function SliderRow({
   )
 }
 
-// The preview drives one normalized value (0→1, with overshoot) through the
-// easing; each mode just maps it to a different property so the curve can be
-// felt the way it will be used (travel / grow / fade).
 type PreviewMode = 'position' | 'scale' | 'rotate' | 'opacity'
 const PREVIEW_MODES: Array<{ mode: PreviewMode; labelKey: string; defaultValue: string }> = [
   {
@@ -500,20 +464,14 @@ function PositionPreview({ config, duration }: { config: EasingConfig; duration:
     if (!playing) return
     let raf = 0
     const start = performance.now()
-    // Mirror ping-pong, matching easing.dev: the dot eases out (overshooting the
-    // far end), then eases *back* — the return leg is the easing flipped in both
-    // time and value (`1 - ease(p)`), so a spring overshoots past the start too.
-    // No explicit end-hold: a spring's own flat settle tail provides the dwell,
-    // and mirroring keeps velocity continuous through the turnaround (an added
-    // freeze reads as a stall). A plain forward-then-teleport loop looks janky.
     const tick = (now: number) => {
       const dur = Math.max(0.05, durationRef.current)
       const cfg = configRef.current
       const phase = ((now - start) / 1000) % (2 * dur)
       const value =
         phase < dur
-          ? applyEasingConfig(phase / dur, cfg) // ease out
-          : 1 - applyEasingConfig((phase - dur) / dur, cfg) // ease back (mirror)
+          ? applyEasingConfig(phase / dur, cfg)
+          : 1 - applyEasingConfig((phase - dur) / dur, cfg)
       setPos(value)
       raf = requestAnimationFrame(tick)
     }
@@ -556,15 +514,12 @@ function PositionPreview({ config, duration }: { config: EasingConfig; duration:
             <div className="absolute inset-x-3 top-1/2 border-t border-dashed border-white/20" />
             <div
               className="absolute top-1/2 h-3.5 w-3.5 -translate-y-1/2 rounded-full bg-orange-400"
-              // pos 0→1 spans the full dashed track (dot center hits each end);
-              // clamp keeps small spring overshoot inside the box instead of clipping.
               style={{
                 left: `clamp(0px, calc(12px + (100% - 24px) * ${pos} - 7px), calc(100% - 14px))`,
               }}
             />
           </>
         ) : mode === 'rotate' ? (
-          // Rounded square + orientation pip so the spin is actually visible.
           <div
             className="relative size-9 rounded-[5px] bg-orange-400"
             style={{ transform: `rotate(${pos * 180}deg)` }}

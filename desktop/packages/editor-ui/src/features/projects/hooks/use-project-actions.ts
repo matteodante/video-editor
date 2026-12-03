@@ -2,9 +2,6 @@ import { useProjectStore } from '../stores/project-store'
 import { useCallback } from 'react'
 import type { ProjectFormData } from '../utils/validation'
 
-/**
- * Hook for project CRUD actions
- */
 export const useProjectActions = () => {
   const loadProjects = useProjectStore((s) => s.loadProjects)
   const loadProject = useProjectStore((s) => s.loadProject)
@@ -27,9 +24,6 @@ export const useProjectActions = () => {
   }
 }
 
-/**
- * Hook for search and filter actions
- */
 export const useProjectFilters = () => {
   const setSearchQuery = useProjectStore((s) => s.setSearchQuery)
   const setSortField = useProjectStore((s) => s.setSortField)
@@ -48,9 +42,6 @@ export const useProjectFilters = () => {
   }
 }
 
-/**
- * Hook for creating a project with error handling
- */
 export const useCreateProject = () => {
   const createProject = useProjectStore((s) => s.createProject)
 
@@ -71,9 +62,6 @@ export const useCreateProject = () => {
   )
 }
 
-/**
- * Hook for deleting a project
- */
 export const useDeleteProject = () => {
   const deleteProject = useProjectStore((s) => s.deleteProject)
 
@@ -104,10 +92,6 @@ export const useDeleteProject = () => {
   )
 }
 
-/**
- * Hook for restoring a soft-deleted project. Pair with `useDeleteProject`
- * to expose an Undo affordance (e.g. via a sonner toast action button).
- */
 export const useRestoreProject = () => {
   const restoreProject = useProjectStore((s) => s.restoreProject)
 
@@ -127,11 +111,6 @@ export const useRestoreProject = () => {
   )
 }
 
-/**
- * Hook for permanently deleting a trashed project. Cleans up media
- * references and wipes the project directory from disk. Cannot be
- * undone — callers should confirm with the user first.
- */
 export const usePermanentlyDeleteProject = () => {
   const permanentlyDeleteProject = useProjectStore((s) => s.permanentlyDeleteProject)
 
@@ -151,9 +130,6 @@ export const usePermanentlyDeleteProject = () => {
   )
 }
 
-/**
- * Hook for duplicating a project
- */
 export const useDuplicateProject = () => {
   const duplicateProject = useProjectStore((s) => s.duplicateProject)
 

@@ -1,8 +1,3 @@
-/**
- * Smart copy block for the export dialog: the pass-through switch, why it is or
- * isn't available, and the bitrate/size the export will end up with.
- */
-
 import { useTranslation } from 'react-i18next'
 import type { Dispatch, SetStateAction } from 'react'
 import { Label } from '@/components/ui/label'
@@ -14,14 +9,10 @@ import { formatFileSize } from '../utils/export-format'
 export interface ExportSmartCopyBlockProps {
   settings: ExportSettings
   setSettings: Dispatch<SetStateAction<ExportSettings>>
-  /** Why smart copy is or isn't available for the current settings. */
   assessment: SmartCopyAssessment
-  /** Whether the export will actually copy the source bytes. */
   willRun: boolean
-  /** Bitrate the encoder would pick on auto. */
   resolvedVideoBitrate: number
   estimatedFileSizeBytes: number
-  /** Encoding of the clip supplying the export, when one is known. */
   sourceVideo: SourceVideoEncodingInfo | undefined
 }
 

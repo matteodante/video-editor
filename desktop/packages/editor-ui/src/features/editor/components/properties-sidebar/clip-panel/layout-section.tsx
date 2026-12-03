@@ -38,7 +38,6 @@ interface LayoutSectionProps {
 type MixedValue = number | 'mixed'
 type PositionAxis = 'x' | 'y'
 
-/** Common transform properties that both gizmo and resolved transforms share */
 type TransformValues = {
   x: number
   y: number
@@ -161,9 +160,6 @@ const PositionAxisControl = memo(function PositionAxisControl({
       [axis, selectedItemIdSet],
     ),
   )
-  // Both selectors recompute against the other store's current snapshot. The
-  // second subscription exists so a keyframe/link-only commit wakes this leaf;
-  // by render time both values describe the same canonical state.
   const canonicalValue =
     canonicalValueFromItems === canonicalValueFromKeyframes
       ? canonicalValueFromItems
@@ -201,10 +197,6 @@ const PositionAxisControl = memo(function PositionAxisControl({
   )
 })
 
-/**
- * Transform section - position, dimensions, and rotation.
- * Memoized to prevent re-renders when props haven't changed.
- */
 export const LayoutSection = memo(function LayoutSection({
   items,
   mediaTransformItems = [],
@@ -221,12 +213,10 @@ export const LayoutSection = memo(function LayoutSection({
   )
   const itemsById = useMemo(() => new Map(items.map((item) => [item.id, item])), [items])
 
-  // Get current playhead frame for keyframe animation (throttled to reduce re-renders)
   const currentFrame = useThrottledFrame()
 
   const keyframesByItemId = useKeyframesByItemId(itemIds)
 
-  // Gizmo store for live preview (both for properties panel and gizmo drag sync)
   const setTransformPreview = useGizmoStore((s) => s.setTransformPreview)
   const clearPreview = useGizmoStore((s) => s.clearPreview)
   const clearInteraction = useGizmoStore((s) => s.clearInteraction)
@@ -236,9 +226,6 @@ export const LayoutSection = memo(function LayoutSection({
     clearInteraction()
   }, [clearInteraction, clearPreview])
 
-  // Resolve committed transforms once for all items. Live gizmo position is
-  // subscribed at the two tiny axis controls below so the full section and its
-  // keyframe controls stay out of the canvas pointer hot path.
   const resolvedTransformsByItem = useMemo(() => {
     const resolved = new Map<string, TransformValues>()
     for (const item of items) {
@@ -262,7 +249,6 @@ export const LayoutSection = memo(function LayoutSection({
     return resolved
   }, [items, canvas, keyframesByItemId, currentFrame])
 
-  // Memoize all transform values at once to avoid repeated iterations.
   const { width, height, rotation } = useMemo(() => {
     if (items.length === 0) {
       return { width: 0, height: 0, rotation: 0 }
@@ -334,13 +320,11 @@ export const LayoutSection = memo(function LayoutSection({
     }
   }, [mediaTransformItems, resolvedTransformsByItem])
 
-  // Store current aspect ratio for linked dimensions
   const currentAspectRatio = useMemo(() => {
     if (width === 'mixed' || height === 'mixed') return 1
     return height > 0 ? width / height : 1
   }, [width, height])
 
-  // Helper: Build auto-keyframe operations for properties that are already animated.
   const getAutoKeyframeOperation = useCallback(
     (
       itemId: string,
@@ -356,7 +340,6 @@ export const LayoutSection = memo(function LayoutSection({
     [currentFrame, itemsById, keyframesByItemId],
   )
 
-  // Live preview for X position (during scrub)
   const handleXLiveChange = useCallback(
     (value: number) => {
       const previews: Record<string, { x: number }> = {}
@@ -368,7 +351,6 @@ export const LayoutSection = memo(function LayoutSection({
     [items, setTransformPreview],
   )
 
-  // Commit X position (with auto-keyframe support)
   const handleXChange = useCallback(
     (value: number) => {
       applyAutoKeyframedTransformChange({
@@ -388,7 +370,6 @@ export const LayoutSection = memo(function LayoutSection({
     ],
   )
 
-  // Live preview for Y position (during scrub)
   const handleYLiveChange = useCallback(
     (value: number) => {
       const previews: Record<string, { y: number }> = {}
@@ -400,7 +381,6 @@ export const LayoutSection = memo(function LayoutSection({
     [items, setTransformPreview],
   )
 
-  // Commit Y position (with auto-keyframe support)
   const handleYChange = useCallback(
     (value: number) => {
       applyAutoKeyframedTransformChange({
@@ -420,7 +400,6 @@ export const LayoutSection = memo(function LayoutSection({
     ],
   )
 
-  // Live preview for width (during scrub)
   const handleWidthLiveChange = useCallback(
     (value: number) => {
       const previews: Record<string, { width: number; height?: number }> = {}
@@ -437,7 +416,6 @@ export const LayoutSection = memo(function LayoutSection({
     [items, setTransformPreview, aspectLocked, height, currentAspectRatio],
   )
 
-  // Commit width (with auto-keyframe support)
   const handleWidthChange = useCallback(
     (value: number) => {
       const newHeight =
@@ -479,7 +457,6 @@ export const LayoutSection = memo(function LayoutSection({
     ],
   )
 
-  // Live preview for height (during scrub)
   const handleHeightLiveChange = useCallback(
     (value: number) => {
       const previews: Record<string, { width?: number; height: number }> = {}
@@ -496,7 +473,6 @@ export const LayoutSection = memo(function LayoutSection({
     [items, setTransformPreview, aspectLocked, width, currentAspectRatio],
   )
 
-  // Commit height (with auto-keyframe support)
   const handleHeightChange = useCallback(
     (value: number) => {
       const newWidth =
@@ -538,7 +514,6 @@ export const LayoutSection = memo(function LayoutSection({
     ],
   )
 
-  // Live preview for rotation (during drag)
   const handleRotationLiveChange = useCallback(
     (value: number) => {
       const previews: Record<string, { rotation: number }> = {}
@@ -550,7 +525,6 @@ export const LayoutSection = memo(function LayoutSection({
     [items, setTransformPreview],
   )
 
-  // Commit rotation (on mouse up, with auto-keyframe support)
   const handleRotationChange = useCallback(
     (value: number) => {
       applyAutoKeyframedTransformChange({
@@ -634,21 +608,15 @@ export const LayoutSection = memo(function LayoutSection({
     ],
   )
 
-  // Get media items for fallback source dimensions lookup
   const mediaById = useMediaLibraryStore((s) => s.mediaById)
 
-  // Reset scale to source dimensions (1:1 scale)
-  // For shapes: reset to 1:1 aspect ratio (square based on smaller dimension)
   const handleResetScale = useCallback(() => {
     const tolerance = 0.5
 
-    // For each item, reset to its source dimensions
     items.forEach((item) => {
-      // Get current dimensions
       const sourceDimensions = getSourceDimensions(item)
       const resolved = resolveTransform(item, canvas, sourceDimensions)
 
-      // For shapes: reset to 1:1 aspect ratio
       if (item.type === 'shape' || item.type === 'text') {
         const size = Math.min(resolved.width, resolved.height)
         const updates: Partial<TransformProperties> = {}
@@ -666,10 +634,8 @@ export const LayoutSection = memo(function LayoutSection({
         return
       }
 
-      // First try to get source dimensions from the item itself
       let source = getSourceDimensions(item)
 
-      // Fallback: look up dimensions from media library if item has mediaId
       if (!source && item.mediaId) {
         const media = mediaById[item.mediaId]
         if (media && media.width && media.height) {
@@ -679,7 +645,6 @@ export const LayoutSection = memo(function LayoutSection({
 
       if (!source) return
 
-      // Only update if dimensions actually changed
       const updates: Partial<TransformProperties> = {}
       if (Math.abs(resolved.width - source.width) > tolerance) {
         updates.width = source.width
@@ -688,7 +653,6 @@ export const LayoutSection = memo(function LayoutSection({
         updates.height = source.height
       }
 
-      // Skip if no actual changes
       if (Object.keys(updates).length === 0) return
 
       onTransformChange([item.id], updates)
@@ -696,7 +660,6 @@ export const LayoutSection = memo(function LayoutSection({
     queueMicrotask(clearTransformUiState)
   }, [items, onTransformChange, mediaById, canvas, clearTransformUiState])
 
-  // Reset position to center (x=0, y=0)
   const handleResetPosition = useCallback(() => {
     const tolerance = 0.5
     items.forEach((item) => {
@@ -713,7 +676,6 @@ export const LayoutSection = memo(function LayoutSection({
     queueMicrotask(clearTransformUiState)
   }, [items, onTransformChange, canvas, clearTransformUiState])
 
-  // Reset rotation to 0°
   const handleResetRotation = useCallback(() => {
     const tolerance = 0.5
     items.forEach((item) => {

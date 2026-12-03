@@ -1,8 +1,3 @@
-//! A project's layer turned into what the compositor draws (`editor_types::compose::LayerPlacement`), or refused when
-//! it needs what v2 does not draw yet: the transform resolved and the media placed by 0.1.11's arithmetic
-//! (`crate::transforms`), the inverse matrix the compositor maps canvas pixels with, and the antialiasing decision
-//! Chrome makes, read from 0.1.11 by a probe (`v2/gates/c1-layer/README.md`).
-
 use std::borrow::Cow;
 
 use crate::graph;
@@ -22,10 +17,6 @@ use editor_types::compose::{
     LayerPlacement, MAX_MASKS, MaskCoverage, MaskSet, MaskShape, PinMesh, RoundedClip,
 };
 
-/// `mask` as the compositor cuts with it, at the canvas `canvas` (0.1.11's `buildPreparedMask` and `applyMasks`,
-/// probed: `v2/gates/c1-layer/README.md`, "Masks" and "Mask shapes"): its outline (`crate::outline`) appended to
-/// `segments`, and how its coverage is made: an axis-aligned rectangle by its exact share, any other outline by its
-/// distance (D20; `editor_types::compose::MaskCoverage`).
 pub fn mask_shape(
     mask: &MaskLayer,
     resolved: &ResolvedTransform,
@@ -36,8 +27,6 @@ pub fn mask_shape(
     mask_shape_scaled(mask, resolved, canvas, 1.0, tessellation, segments)
 }
 
-/// [`mask_shape`] drawn at a scale (`uniform`, the smaller of the scene's two: `scaleShapeItemForCanvas` scales a
-/// mask's corner radius and feather by it; its transform comes already scaled).
 pub fn mask_shape_scaled(
     mask: &MaskLayer,
     resolved: &ResolvedTransform,
@@ -158,24 +147,14 @@ fn mask_shape_with_shape(
     }
 }
 
-/// Where a timeline is drawn: the project's own (its canvas and frame rate), or a sub-composition's (the composition
-/// layer's own `compositionWidth` × `compositionHeight` and the sub-composition's frame rate, as 0.1.11's
-/// `renderCompositionItem` lays it out). Frames given with a scene are the scene's own.
 #[derive(Clone, Copy, Debug)]
 pub struct Scene<'a> {
     pub timeline: &'a Timeline,
-    /// The size drawn at, in pixels.
     pub canvas: (f64, f64),
-    /// The size the scene's items are authored in (0.1.11's `logicalWidth` and `logicalHeight`): the canvas's, but in a
-    /// preview drawn at another size (`crate::preview`), where every item's transform is resolved in it and then scaled
-    /// to the canvas (`canvas-render-scale.ts`).
     pub logical: (f64, f64),
     pub fps: f64,
 }
 
-/// What a layer's default transform fits (`getSourceDimensions`): a composition's instance size, a picture's, a video's or a
-/// Lottie's recorded size (a Lottie's raster is placed as a picture of its `sourceWidth` × `sourceHeight`:
-/// `renderLottieItem` draws it through `drawContainedMediaSource`, as images), nothing for a text.
 fn layer_source(layer: &Layer) -> Option<(f64, f64)> {
     match layer.content {
         Content::Composition { width, height, .. } => Some((width, height)),
@@ -184,7 +163,6 @@ fn layer_source(layer: &Layer) -> Option<(f64, f64)> {
     }
 }
 
-/// `layer` as the transform graph reads it, from the layer given (a transition's participant: its stretched start).
 fn layer_node<'s>(scene: &'s Scene, layer: &'s Layer) -> graph::Node<'s> {
     graph::Node {
         from: layer.from as f64,
@@ -198,8 +176,6 @@ fn layer_node<'s>(scene: &'s Scene, layer: &'s Layer) -> graph::Node<'s> {
     }
 }
 
-/// The scene's items as its transform graph reads them (0.1.11's `getExpressionItem` over the composition's tracks):
-/// its layers, masks and nulls.
 impl graph::Items for Scene<'_> {
     fn node(&self, id: &str) -> Option<graph::Node<'_>> {
         let t = self.timeline;
@@ -241,7 +217,6 @@ impl graph::Items for Scene<'_> {
 }
 
 impl<'a> Scene<'a> {
-    /// The project's own timeline.
     pub fn root(project: &'a Project) -> Self {
         let size = (f64::from(project.width), f64::from(project.height));
         Scene {
@@ -252,8 +227,6 @@ impl<'a> Scene<'a> {
         }
     }
 
-    /// The project's own timeline drawn at `size` pixels (a preview, `crate::preview`), its items authored in the
-    /// project's size.
     pub fn root_at(project: &'a Project, size: (u32, u32)) -> Self {
         Scene {
             canvas: (f64::from(size.0), f64::from(size.1)),
@@ -261,19 +234,16 @@ impl<'a> Scene<'a> {
         }
     }
 
-    /// The canvas over the logical size, each way, and the smaller of the two (`getCanvasRenderScale`).
     pub fn scale(&self) -> (f64, f64, f64) {
         let x = self.canvas.0 / self.logical.0.max(1.0);
         let y = self.canvas.1 / self.logical.1.max(1.0);
         (x, y, x.min(y))
     }
 
-    /// Whether the scene is drawn at its logical size.
     pub fn unscaled(&self) -> bool {
         self.canvas == self.logical
     }
 
-    /// `transform` resolved in the logical size, scaled to the canvas (`scaleResolvedTransformForCanvas`).
     pub fn to_canvas(&self, transform: &mut ResolvedTransform) {
         if self.unscaled() {
             return;
@@ -288,10 +258,6 @@ impl<'a> Scene<'a> {
         transform.corner_radius *= uniform;
     }
 
-    /// The sub-composition a composition `layer` of this scene plays at the scene's `frame`, and the sub-composition's
-    /// own frame then (0.1.11's `resolveCompositionSourceFrame`: its start plus the layer's frames converted at its
-    /// speed, from this scene's rate to its source rate); `None` when the layer plays no composition the project has, or
-    /// when that frame falls outside the sub-composition (0.1.11 draws nothing, no hold).
     pub fn inside(
         &self,
         project: &'a Project,
@@ -320,7 +286,6 @@ impl<'a> Scene<'a> {
         if local < 0 || local >= composition.duration_in_frames {
             return None;
         }
-        // drawn at the composition's size times the scene's scale, at least two pixels each way (`renderCompositionItem`)
         let (sx, sy, _) = self.scale();
         let canvas = if self.unscaled() {
             (*width, *height)
@@ -342,17 +307,14 @@ impl<'a> Scene<'a> {
     }
 }
 
-/// A composition layer's frame of its sub-composition: `start + timelineToSourceFrames(frames, speed, ...)`.
 pub fn composition_frame(start: i64, frames: i64, speed: f64, fps: f64, source_fps: f64) -> i64 {
     start + timeline_to_source_frames(frames as f64, speed, fps, source_fps) as i64
 }
 
-/// The masks that cut `layer` at `frame` (those on tracks above it in its scene), refused past [`MAX_MASKS`].
 pub fn mask_set(scene: &Scene, layer: &Layer, frame: i64) -> Result<MaskSet, ProjectError> {
     mask_set_tessellated(scene, layer, frame, Tessellation::Standard)
 }
 
-/// [`mask_set`] with its curves cut by `tessellation` (anything but Skia's only for a check's mutation).
 pub fn mask_set_tessellated(
     scene: &Scene,
     layer: &Layer,
@@ -370,7 +332,6 @@ pub fn mask_set_tessellated(
     }
     let mut set = MaskSet::default();
     for (slot, mask) in set.masks.iter_mut().zip(&over) {
-        // its keyframes at its own frame, its links, expressions, motion behaviors and parents (`crate::graph`)
         let keyframes = scene.timeline.keyframes(&mask.id);
         let node = graph::Node {
             from: mask.from as f64,
@@ -399,29 +360,19 @@ pub fn mask_set_tessellated(
     Ok(set)
 }
 
-/// The mip level of a picture of `picture` texels drawn over a media rectangle of `media` canvas pixels: the whole
-/// number of halvings in its smaller ratio, as 0.1.11 draws an image the first time it meets it (probed: level 1 between
-/// 0.27 and 0.45 of its size, level 2 from 0.15 to 0.25, each within one level, `editor_gpu::compositing::mip_chain`).
-/// 0.1.11 keeps an image at the level of its first draw, so a later draw at another size can come from another level:
-/// v2 takes the first-draw rule every time (a decision, P8 in the parity matrix).
 pub fn mip_level(picture: (u32, u32), media: (f64, f64)) -> u32 {
     let ratio = (f64::from(picture.0) / media.0.abs()).min(f64::from(picture.1) / media.1.abs());
     if !ratio.is_finite() || ratio < 2.0 {
         return 0;
     }
-    // a power of two exactly is the level it names (a rounding below it would take the one before)
     (ratio.log2() + 1e-9).floor() as u32
 }
 
-/// Whether the rectangle `r` (`[left, top, right, bottom]`) lies inside the box `b` with corners of radius `radius`,
-/// edges included: Skia's test before it applies a clip (`SkRRect::contains`), probed (a media narrower than its
-/// rounded box is drawn unclipped).
 fn inside_rounded(r: [f64; 4], b: [f64; 4], radius: f64) -> bool {
     let corner_inside = |x: f64, y: f64| {
         if x < b[0] || x > b[2] || y < b[1] || y > b[3] {
             return false;
         }
-        // the corners' centres; a radius of half a side meets in the middle, a rounding either side of it
         let cx = x.clamp(b[0] + radius, (b[2] - radius).max(b[0] + radius));
         let cy = y.clamp(b[1] + radius, (b[3] - radius).max(b[1] + radius));
         (x - cx).powi(2) + (y - cy).powi(2) <= radius * radius
@@ -431,7 +382,6 @@ fn inside_rounded(r: [f64; 4], b: [f64; 4], radius: f64) -> bool {
         .all(|(x, y)| corner_inside(x, y))
 }
 
-/// Same as [`layer_placement`] unless `layer` is corner-pinned (then use [`pin_layer`]).
 pub fn layer_placement(
     scene: &Scene,
     layer: &Layer,
@@ -441,8 +391,6 @@ pub fn layer_placement(
     layer_placement_inner(scene, layer, picture_size, frame, false)
 }
 
-/// Unpinned, unrotated, unflipped, opaque placement with empty masks and normal blend mode for
-/// baking a cropped/rounded/contained layer into canvas space before corner-pin warping.
 pub fn pre_pin_layer_placement(
     scene: &Scene,
     layer: &Layer,
@@ -474,13 +422,11 @@ fn layer_placement_inner(
     let composition = match layer.content {
         Content::Composition { width, height, .. } => Some((width, height)),
         Content::Image { .. } | Content::Lottie { .. } | Content::Video { .. } => None,
-        // drawn by `text_frame` / `shape_frame`, never placed as a picture of the library
         Content::Text(_) | Content::Subtitle(_) => {
             return Err(refuse("is a text, which is drawn by `text_frame`"));
         }
         Content::Shape(_) => return Err(refuse("is a shape, which is drawn by `shape_frame`")),
     };
-    // its keyframes at its own frame, its links, expressions and parents (`crate::graph`)
     let mut resolved = graph::world_of(
         scene,
         &layer.id,
@@ -491,8 +437,6 @@ fn layer_placement_inner(
     if !(resolved.width > 0.0 && resolved.height > 0.0) {
         return Ok(None);
     }
-    // Canvas ignores a `globalAlpha` outside 0..1 and keeps drawing opaque (probed: an opacity lane overshooting to
-    // 1.31 or to -0.31 draws the layer whole)
     if !(0.0..=1.0).contains(&resolved.opacity) {
         resolved.opacity = 1.0;
     }
@@ -500,12 +444,8 @@ fn layer_placement_inner(
         resolved.rotation = 0.0;
         resolved.opacity = 1.0;
     }
-    // resolved in the logical size, drawn at the canvas's
     scene.to_canvas(&mut resolved);
-    // normalized on every frame as 0.1.11's canvas path does (no `refit`, no softness alone), animated by the crop lanes
-    // against the source's size (`getCropSourceDimensions`: its recorded size, or the transform's, or the canvas's)
     let dims = match composition {
-        // `max(1, compositionWidth)`, `max(1, compositionHeight)`
         Some((w, h)) => (w.max(1.0), h.max(1.0)),
         None => (
             layer
@@ -588,11 +528,9 @@ fn layer_placement_inner(
         picture_size,
         (placed.media_rect.width, placed.media_rect.height),
     );
-    // a sub-composition is a canvas source, not a decoded image: how Chrome shrinks it below half is not read yet
     if composition.is_some() && level > 0 {
         return Err(refuse("is a composition drawn under half its size"));
     }
-    // a Lottie's raster is a canvas too (an `OffscreenCanvas` the player draws into)
     if matches!(layer.content, Content::Lottie { .. }) && level > 0 {
         return Err(refuse("is a Lottie drawn under half its size"));
     }
@@ -620,9 +558,6 @@ fn layer_placement_inner(
     }))
 }
 
-/// Output of [`pin_layer`]: the single-quad projective warp mesh, the final layer placement
-/// (carrying rotation/flips, opacity, blend mode, and masks), and whether the unpinned source
-/// must be pre-baked at box orientation before warping.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PinnedLayer {
     pub mesh: PinMesh,
@@ -630,9 +565,6 @@ pub struct PinnedLayer {
     pub needs_pre_bake: bool,
 }
 
-/// Resolve corner-pin mesh and final [`LayerPlacement`] for any visual layer (image, video,
-/// composition, lottie, text, subtitle, shape) at `scene.canvas` resolution, supporting crop,
-/// rounded corners, masks, effects, and blend modes.
 pub fn pin_layer(
     scene: &Scene,
     layer: &Layer,
@@ -727,23 +659,16 @@ pub fn pin_layer(
     }))
 }
 
-/// Where a transition's result is laid (`frame-compositing.ts`: a task of its own, drawn source-over at opacity 1, blend
-/// normal): the canvas-sized picture unmoved, cut by the masks over the transition's track
-/// (`applyTrackScopedMasks` over the whole result; its participants are drawn without them).
 pub fn transition_placement(
     scene: &Scene,
     draw: &TransitionDraw,
     frame: i64,
 ) -> Result<LayerPlacement, ProjectError> {
-    // the masks of a layer on the transition's own track
     let mut on_track = draw.left.clone();
     on_track.track_id.clone_from(&draw.transition.track_id);
     canvas_placement(scene, &on_track, frame)
 }
 
-/// A canvas-sized picture laid unmoved at opacity 1, blend normal, cut by the masks over `layer`'s track: a transition's
-/// result, or a layer's canvas after its effects (0.1.11's 2D compositing applies a task's track masks to whatever the
-/// task drew, `applyTrackScopedMasks`).
 pub fn canvas_placement(
     scene: &Scene,
     layer: &Layer,
@@ -763,37 +688,19 @@ pub fn canvas_placement(
     })
 }
 
-/// A text layer at one frame, as 0.1.11's export draws it (`renderItem`, then `renderTextItem` outside preview): its
-/// transform animated by its keyframes, its box grown to fit the wrapped text (`expandTextTransformToFitContent`, the
-/// centre kept), the block laid out in that box (`crate::text::layout`), every element drawn at the layer's opacity, the
-/// whole cut by the box (the export's `ctx.rect` clip, hard) and the masks.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextFrame {
-    /// The block laid out in its box, in the box's own coordinates.
     pub layout: TextLayout,
-    /// The box's top-left corner on the canvas (`canvas / 2 + x - width / 2`, likewise for y).
     pub origin: (f64, f64),
-    /// The layer's opacity, rounded to a byte as Chrome rounds `globalAlpha`: each element (background, then each line)
-    /// is drawn at it, so where they overlap the background shows through (probed), and the text's picture is drawn with
-    /// it already applied.
     pub opacity: f64,
-    /// Where the text's picture, the size of the canvas with the glyphs already at their places on it, is laid: unmoved,
-    /// at opacity 1, clipped by the box (its viewport), cut by the masks above it; a turned box cut by its outline as one
-    /// more mask.
     pub placement: LayerPlacement,
-    /// A turned or flipped text's turn (`applyItemTransformToContext`: about the box's anchor, rotated, then flipped);
-    /// `None` upright. 0.1.11 draws such a text straight onto its canvas under that matrix (no picture turned after).
     pub turn: Option<Turn>,
-    /// Box dimensions `(width, height)` in canvas pixels (used by `textMotion` e.g. `slide-mask`).
     pub box_size: (f64, f64),
-    /// Clip-relative frame (`frame - layer.from`), duration and project fps (used by `textMotion`).
     pub relative_frame: f64,
     pub duration_in_frames: f64,
     pub fps: f64,
 }
 
-/// A text's turn and flips about its anchor, as 0.1.11 sets them on its canvas: `translate(cx, cy)`, `rotate`,
-/// `scale(±1, ±1)`, `translate(-cx, -cy)`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Turn {
     pub cx: f64,
@@ -804,8 +711,6 @@ pub struct Turn {
 }
 
 impl Turn {
-    /// The matrix from the box's own canvas coordinates to the canvas, `[a, b, c, d, e, f]` for
-    /// `(a x + c y + e, b x + d y + f)`.
     pub fn matrix(&self) -> [f64; 6] {
         let mut t = Affine::IDENTITY.translate(self.cx, self.cy);
         if self.degrees != 0.0 {
@@ -821,13 +726,6 @@ impl Turn {
     }
 }
 
-/// `style` at `frame` (relative to the item's start) under the item's keyframes, as 0.1.11's `resolveAnimatedTextItem`
-/// resolves it before laying a text out: each of the nine text lanes with a keyframe overrides its property (the font
-/// size at least 1, the line height 0.1, the padding, the background's radius, the shadow's blur and the stroke's width
-/// 0; the shadow's offsets unlimited), the font size reaching only the spans without their own; the shadow rebuilt from
-/// its offsets and blur (gone when all three are 0, made in black by an animation onto a text without one), the stroke
-/// gone at a width of 0 or under (made in `#111827` by an animation onto a text without one). A `textStyleScale` lane
-/// does nothing without a style preset; with one it rebuilds the preset's style at that scale, refused by name.
 pub fn animated_text(
     style: &TextStyle,
     keyframes: Option<&ItemKeyframes>,
@@ -903,7 +801,6 @@ pub fn animated_text(
     Ok(out)
 }
 
-/// `layer` (a text, of `style`) at `frame` of `scene`, measured by `m`.
 pub fn text_frame(
     scene: &Scene,
     layer: &Layer,
@@ -914,8 +811,6 @@ pub fn text_frame(
     text_frame_inner(scene, layer, style, frame, m, false)
 }
 
-/// Unrotated, unflipped, opaque text frame with empty masks and normal blend mode for baking
-/// before corner-pin warping.
 pub fn pre_pin_text_frame(
     scene: &Scene,
     layer: &Layer,
@@ -949,7 +844,6 @@ fn text_frame_inner(
         scaled_style = style.scaled(sx, sy);
         &scaled_style
     };
-    // its keyframes at its own frame, motion layers/modifiers, links, expressions, and parent
     let mut resolved = graph::world_of(
         scene,
         &layer.id,
@@ -961,11 +855,9 @@ fn text_frame_inner(
     if resolved.corner_radius > 0.0 {
         return Err(refuse("has rounded corners from its keyframes"));
     }
-    // a box of no width clips everything away, a negative one is a rectangle drawn leftward: neither is read yet
     if resolved.width.is_nan() || resolved.width <= 0.0 {
         return Err(refuse("has a box of no width"));
     }
-    // Canvas ignores a `globalAlpha` outside 0..1 (as for every layer)
     let mut opacity = if (0.0..=1.0).contains(&resolved.opacity) {
         resolved.opacity
     } else {
@@ -1027,7 +919,6 @@ fn text_frame_inner(
             snap(ys.iter().copied().fold(f64::MIN, f64::max)),
         ]
     } else {
-        // the turned box clips by its outline, as one more mask
         if masks.count as usize >= MAX_MASKS {
             return Err(refuse(&format!(
                 "is cut by {MAX_MASKS} masks and its turned box"
@@ -1065,7 +956,6 @@ fn text_frame_inner(
         placement: LayerPlacement {
             to_layer: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
             media: [0.0, 0.0, w, h],
-            // the box clips the text (the layer's space is the canvas's): its viewport
             viewport: [clip[0], clip[1], clip[2] - clip[0], clip[3] - clip[1]],
             opacity: 1.0,
             blend_mode: if strip_transform { 0 } else { layer.blend_mode },
@@ -1082,7 +972,6 @@ fn text_frame_inner(
     }))
 }
 
-/// Drawn vector shape (`type: 'shape'`, `isMask: false`, M6) resolved at `frame` of `scene`.
 pub fn shape_frame(
     scene: &Scene,
     layer: &Layer,
@@ -1092,8 +981,6 @@ pub fn shape_frame(
     shape_frame_inner(scene, layer, style, frame, false)
 }
 
-/// Unrotated, opaque shape frame with empty masks and normal blend mode for baking before
-/// corner-pin warping.
 pub fn pre_pin_shape_frame(
     scene: &Scene,
     layer: &Layer,
@@ -1193,7 +1080,6 @@ mod tests {
 
     #[test]
     fn an_editor_holding_an_item_replaces_its_resolved_transform_after_the_keyframes() {
-        // an item animated from x = 0 to x = 100 over its 10 frames, a child of it 20 px to its right
         let p = |live: &str| {
             Project::parse(&format!(
                 r##"{{"schemaVersion": 15, "metadata": {{"width": 320, "height": 180, "fps": 24}},
@@ -1216,7 +1102,6 @@ mod tests {
                 .x
         };
         assert_eq!(x_at(&plain, "a", 5.0), 50.0);
-        // held by the gizmo at x = 300: the keyframes no longer move it, at any frame, and its child follows
         let held = p(r#", "livePreview": {"transform": {"x": 300}}"#);
         for frame in [0.0, 5.0, 9.0] {
             assert_eq!(x_at(&held, "a", frame), 300.0);
@@ -1226,7 +1111,6 @@ mod tests {
             300.0 - 50.0,
             "the child follows the held parent"
         );
-        // a value not given keeps the resolved one
         let wide = p(r#", "livePreview": {"transform": {"width": 200}}"#);
         assert_eq!(x_at(&wide, "a", 5.0), 50.0);
     }
@@ -1261,9 +1145,7 @@ mod tests {
         let live_stretched = layer_placement(&scene, &layers[2], (1920, 1080), 0)
             .unwrap()
             .unwrap();
-        // Locked maintains 16:9 inside 500x1000 (~500x281).
         assert!(locked.media[3] < 300.0);
-        // Stretched fills the full 500x1000 box.
         assert_eq!(&stretched.media[2..], &[500.0, 1000.0]);
         assert_eq!(&live_stretched.media[2..], &[500.0, 1000.0]);
     }
@@ -1284,28 +1166,23 @@ mod tests {
         .unwrap();
         let root = Scene::root(&p);
         let layer = &p.layers()[0];
-        // stretched to its box (fill), not fitted inside it
         let placed = layer_placement(&root, layer, (160, 90), 4)
             .unwrap()
             .unwrap();
         assert_eq!(placed.media, placed.viewport);
         assert_eq!(&placed.media[2..], &[200.0, 60.0]);
-        // laid out at its instance size, its frames from its start, converted from 24 to 30 frames a second
         let (inner, local) = root.inside(&p, layer, 4).unwrap();
         assert_eq!((inner.canvas, inner.fps, local), ((160.0, 90.0), 30.0, 2));
         assert_eq!(root.inside(&p, layer, 8).unwrap().1, 2 + 5);
-        // past the sub-composition's ten frames it draws nothing
         assert!(root.inside(&p, layer, 11).is_none());
     }
 
     #[test]
     fn crops_are_normalized_as_0_1_11_draws_them() {
         let t = r#", "transform": {"width": 160, "height": 90}"#;
-        // `refit` never reaches 0.1.11's drawing: a refit crop places the media as a plain one
         let plain = place(t, r#", "crop": {"left": 0.2, "right": 0.1}"#).unwrap();
         let refit = place(t, r#", "crop": {"left": 0.2, "right": 0.1, "refit": true}"#).unwrap();
         assert_eq!(refit, plain);
-        // a crop of softness alone is no crop
         let soft = place(t, r#", "crop": {"softness": 0.1}"#).unwrap();
         assert_eq!(soft, place(t, "").unwrap());
         assert_eq!(soft.feather, [0.0; 4]);
@@ -1317,8 +1194,6 @@ mod tests {
         for (scale, level) in [
             (1.0, 0),
             (0.6, 0),
-            // at half size exactly both levels give the same picture (level 1's texels are level 0's bilinear samples
-            // at the same points); not measured in 0.1.11
             (0.5, 1),
             (0.45, 1),
             (0.3, 1),
@@ -1333,7 +1208,6 @@ mod tests {
                 "scale {scale}"
             );
         }
-        // the smaller ratio decides: squeezed in one axis only, no level
         assert_eq!(mip_level(pic, (100.0, 180.0)), 0);
         assert_eq!(mip_level(pic, (0.0, 0.0)), 0);
     }
@@ -1389,7 +1263,6 @@ mod tests {
             shape(m(MaskShapeKind::Ellipse, 0.0, true, false, 1.0)),
             MaskCoverage::Outline
         );
-        // a clip under opacity 1 takes the alpha path, as an alpha mask does
         assert_eq!(
             shape(m(rect(), 0.0, true, false, 0.5)),
             MaskCoverage::FillRect
@@ -1402,24 +1275,20 @@ mod tests {
             shape(m(MaskShapeKind::Heart, 0.0, false, false, 1.0)),
             MaskCoverage::FillOutline
         );
-        // the hard rectangle in canvas space: a 100x60 box centred on 320x180, its outline the four sides
         let (hard, segments) = place(m(rect(), 0.0, true, false, 1.0));
         assert_eq!(hard.rect, [110.0, 60.0, 210.0, 120.0]);
         assert_eq!((hard.outline, segments.len()), ([0, 4], 4));
-        // an ellipse's quarters cut by v2's tolerance (D20), closed, its bounds the box
         let (ellipse, segments) = place(m(MaskShapeKind::Ellipse, 0.0, true, false, 1.0));
         let n = ellipse.outline[1] as usize;
         assert!(n >= 4 * 8 && n.is_multiple_of(4), "{n} chords");
         assert_eq!(segments[n - 1][2..], segments[0][..2]);
         assert_eq!(ellipse.rect, [110.0, 60.0, 210.0, 120.0]);
-        // an empty path covers nothing
         let (empty, _) = place(m(MaskShapeKind::Path(Vec::new()), 0.0, true, false, 1.0));
         assert_eq!(empty.outline, [0, 0]);
     }
 
     #[test]
     fn rounded_corners_clip_only_what_leaves_them() {
-        // a picture filling its box: the corners cut it
         let full = place(
             r#", "transform": {"width": 160, "height": 90, "cornerRadius": 12}"#,
             "",
@@ -1427,7 +1296,6 @@ mod tests {
         .unwrap();
         let clip = full.rounded.expect("a clip");
         assert_eq!((clip.rect, clip.radius), ([80.0, 45.0, 160.0, 90.0], 12.0));
-        // a radius over half the short side is limited to it (and half a side of 90.2 is not split by a rounding)
         let big = place(
             r#", "transform": {"width": 160, "height": 90, "cornerRadius": 70}"#,
             "",
@@ -1439,14 +1307,12 @@ mod tests {
             "",
         );
         assert!(odd.unwrap().rounded.is_some());
-        // a picture narrower than its box, clear of the corners: no clip (320x180 in a 400x90 box is 160x90)
         let narrow = place(
             r#", "transform": {"width": 400, "height": 90, "cornerRadius": 12}"#,
             "",
         )
         .unwrap();
         assert_eq!(narrow.rounded, None);
-        // crop + rounded corners now combine cleanly on the visible cropped viewport
         let cropped_rounded = place(
             r#", "transform": {"cornerRadius": 12}"#,
             r#", "crop": {"left": 0.1}"#,
@@ -1460,12 +1326,10 @@ mod tests {
 
     #[test]
     fn refuses_what_the_compositor_does_not_draw() {
-        // a crop is drawn unrotated, under a quarter turn and under rotation (its edges then antialiased)
         let crop = r#", "crop": {"left": 0.1}"#;
         assert!(place("", crop).is_ok());
         assert!(place(r#", "transform": {"rotation": 180}"#, crop).is_ok());
         assert!(place(r#", "transform": {"rotation": 12}"#, crop).is_ok());
-        // soft crop edges are drawn, their widths passed on (softness 0.1 of the media's shorter side, 180)
         let soft = place("", r#", "crop": {"left": 0.1, "softness": 0.1}"#).unwrap();
         assert_eq!(soft.feather, [18.0, 0.0, 0.0, 0.0]);
     }

@@ -1,16 +1,3 @@
-/**
- * Keyframe graph panel — property values and value commits.
- *
- * The current/pre-expression value maps handed to the dopesheet, property
- * expression create/remove, the value commit and live-scrub preview paths, and
- * the effect-property reset command.
- *
- * The maps the panel derives (keyframes by property, resolved transforms,
- * vector control rows) and the editor callbacks it owns arrive as parameters;
- * the scrub bookkeeping ref is shared with the drag commands hook and is
- * injected as a RefObject.
- */
-
 import { useCallback, useMemo, type RefObject } from 'react'
 import {
   buildVectorPromotionPlan,
@@ -100,7 +87,6 @@ interface UseKeyframePropertyValuesParams {
   valueScrubCreatedKeyframesRef: RefObject<Map<AnimatableProperty, string>>
 }
 
-/** Whether the clip already carries keyframes for any of these properties. */
 function hasKeyframesForProperties(
   itemId: string,
   properties: AnimatableProperty[],
@@ -113,10 +99,6 @@ function hasKeyframesForProperties(
   )
 }
 
-/**
- * The effect/property reset plan for a clip, or null when none of the requested
- * properties can actually be reset.
- */
 function buildClipPropertyResetPlan(
   itemId: string,
   properties: AnimatableProperty[],

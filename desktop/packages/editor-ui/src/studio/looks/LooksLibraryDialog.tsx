@@ -1,17 +1,3 @@
-/**
- * The looks library dialog (design 5.1 §4.4, §6 slice 5.2b): the user's `.cube` files in the
- * workspace, added through the file picker or a drop, renamed, re-read in the other row order and
- * removed.
- *
- * A removal that clips use asks first and says how many: the clip keeps its look id, so a removed
- * look leaves those clips without a look (the picker shows "Look not in the library") rather than
- * silently editing the project. The library itself is not timeline history — none of these
- * actions is an undo step.
- *
- * The import rules are `import-cube.ts`'s: 65 points per side at most, `LUT_*_INPUT_RANGE` other
- * than 0…1 refused instead of silently misread, and the failures shown in plain words.
- */
-
 import { useEffect, useState, type DragEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FileUp, Pencil, RefreshCw, Trash2 } from 'lucide-react'
@@ -29,7 +15,6 @@ import { countClipsUsingLook } from './usage'
 import { useLooksStore, type LooksFailure } from './store'
 import type { LookEntry } from './types'
 
-/** One line of the failure, in the user's language and words a pilot understands. */
 function LookFailureMessage({ failure }: { failure: LooksFailure }) {
   const { t } = useTranslation()
   switch (failure.code) {
@@ -50,12 +35,10 @@ function LookFailureMessage({ failure }: { failure: LooksFailure }) {
   }
 }
 
-/** The other row order, for the retry a blue-fastest file needs. */
 function otherOrder(order: CubeEntryOrder): CubeEntryOrder {
   return order === 'red-fastest' ? 'blue-fastest' : 'red-fastest'
 }
 
-/** The library's list of looks, and the dialog's frame. */
 export function LooksLibraryDialog({
   open,
   onOpenChange,
@@ -81,7 +64,6 @@ export function LooksLibraryDialog({
     if (open) void load()
   }, [open, load])
 
-  // A closed dialog does not keep a half-typed name, a pending removal or an old error.
   const handleOpenChange = (next: boolean) => {
     if (!next) {
       setRenaming(null)
@@ -114,7 +96,7 @@ export function LooksLibraryDialog({
         types: [{ description: '3D LUT', accept: { 'application/octet-stream': ['.cube'] } }],
       })
     } catch {
-      return // the user cancelled the picker
+      return
     }
     const handle = handles[0]
     if (handle === undefined) return

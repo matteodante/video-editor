@@ -1,17 +1,6 @@
-/**
- * Test Fixture Generator
- *
- * Generates sample project data for testing, debugging, and development.
- * Provides various project configurations from empty to complex multi-track timelines.
- */
-
 import type { Project, ProjectTimeline } from '@/types/project'
 import type { ProjectSnapshot } from '../types/snapshot'
 import { SNAPSHOT_VERSION } from '../types/snapshot'
-
-// ============================================================================
-// Types
-// ============================================================================
 
 export type FixtureType =
   | 'empty'
@@ -26,21 +15,13 @@ export type FixtureType =
   | 'stress-test'
 
 export interface FixtureOptions {
-  /** Project name override */
   name?: string
-  /** Project resolution width */
   width?: number
-  /** Project resolution height */
   height?: number
-  /** Frames per second */
   fps?: number
-  /** Background color */
   backgroundColor?: string
-  /** Number of tracks (for multi-track fixtures) */
   trackCount?: number
-  /** Number of items per track (for stress test) */
   itemsPerTrack?: number
-  /** Duration in frames for items */
   itemDuration?: number
 }
 
@@ -48,10 +29,6 @@ export interface FixtureResult {
   project: Project
   snapshot: ProjectSnapshot
 }
-
-// ============================================================================
-// Constants
-// ============================================================================
 
 const DEFAULT_OPTIONS: Required<FixtureOptions> = {
   name: 'Test Project',
@@ -61,7 +38,7 @@ const DEFAULT_OPTIONS: Required<FixtureOptions> = {
   backgroundColor: '#000000',
   trackCount: 3,
   itemsPerTrack: 5,
-  itemDuration: 90, // 3 seconds at 30fps
+  itemDuration: 90,
 }
 
 const SAMPLE_COLORS = [
@@ -77,10 +54,6 @@ const SAMPLE_COLORS = [
   '#14b8a6',
 ]
 
-// ============================================================================
-// ID Generators
-// ============================================================================
-
 let idCounter = 0
 
 function generateId(prefix: string = 'id'): string {
@@ -91,10 +64,6 @@ function generateId(prefix: string = 'id'): string {
 function resetIdCounter(): void {
   idCounter = 0
 }
-
-// ============================================================================
-// Base Generators
-// ============================================================================
 
 function createBaseProject(options: FixtureOptions = {}): Project {
   const opts = { ...DEFAULT_OPTIONS, ...options }
@@ -146,7 +115,7 @@ function createVideoItem(
     originId: generateId('origin'),
     sourceStart: 0,
     sourceEnd: duration,
-    sourceDuration: duration * 2, // Source is longer than clip
+    sourceDuration: duration * 2,
     sourceWidth: 1920,
     sourceHeight: 1080,
     volume: 1,
@@ -324,10 +293,6 @@ function createKeyframes(
   }
 }
 
-// ============================================================================
-// Fixture Generators
-// ============================================================================
-
 function generateEmptyProject(options: FixtureOptions = {}): Project {
   const project = createBaseProject({ ...options, name: options.name || 'Empty Project' })
 
@@ -423,20 +388,17 @@ function generateMultiTrackProject(options: FixtureOptions = {}): Project {
 
   const items: ProjectTimeline['items'] = []
 
-  // Video track: 3 video clips
   if (tracks[0]) {
     items.push(createVideoItem(tracks[0].id, 0, duration, 'Video 1'))
     items.push(createVideoItem(tracks[0].id, duration, duration, 'Video 2'))
     items.push(createVideoItem(tracks[0].id, duration * 2, duration, 'Video 3'))
   }
 
-  // Overlay track: text and shapes
   if (tracks[1]) {
     items.push(createTextItem(tracks[1].id, 30, duration - 30, 'Title Text'))
     items.push(createShapeItem(tracks[1].id, duration + 15, 60, 'circle'))
   }
 
-  // Audio track: audio clips
   if (tracks[2]) {
     items.push(createAudioItem(tracks[2].id, 0, duration * 2, 'Background Music'))
     items.push(createAudioItem(tracks[2].id, duration * 2 + 15, duration, 'Sound Effect'))
@@ -465,7 +427,6 @@ function generateWithTransitionsProject(options: FixtureOptions = {}): Project {
   const duration = options.itemDuration || DEFAULT_OPTIONS.itemDuration
   const transitionDuration = 15
 
-  // Create overlapping clips for transitions
   const clip1 = createVideoItem(track.id, 0, duration, 'Clip 1')
   const clip2 = createVideoItem(track.id, duration - transitionDuration, duration, 'Clip 2')
   const clip3 = createVideoItem(track.id, (duration - transitionDuration) * 2, duration, 'Clip 3')
@@ -489,7 +450,7 @@ function generateWithTransitionsProject(options: FixtureOptions = {}): Project {
 function generateWithKeyframesProject(options: FixtureOptions = {}): Project {
   const project = createBaseProject({ ...options, name: options.name || 'Keyframes Project' })
   const track = createTrack(0, 'Animated Track')
-  const duration = options.itemDuration || 150 // 5 seconds for animation
+  const duration = options.itemDuration || 150
 
   const imageItem = createImageItem(track.id, 0, duration, 'Animated Image')
   const textItem = createTextItem(track.id, 30, duration - 60, 'Animated Text')
@@ -501,7 +462,6 @@ function generateWithKeyframesProject(options: FixtureOptions = {}): Project {
     zoomLevel: 1,
     scrollPosition: 0,
     keyframes: [
-      // Image: animate position and opacity
       createKeyframes(imageItem.id, 'x', [
         { frame: 0, value: -200 },
         { frame: 30, value: 960 },
@@ -514,7 +474,6 @@ function generateWithKeyframesProject(options: FixtureOptions = {}): Project {
         { frame: duration - 30, value: 1 },
         { frame: duration, value: 0 },
       ]),
-      // Text: animate rotation
       createKeyframes(textItem.id, 'rotation', [
         { frame: 0, value: -10 },
         { frame: 45, value: 0 },
@@ -544,7 +503,6 @@ function generateComplexProject(options: FixtureOptions = {}): Project {
   const transitions: NonNullable<ProjectTimeline['transitions']> = []
   const keyframes: NonNullable<ProjectTimeline['keyframes']> = []
 
-  // Main video track with transitions
   const mainClip1 = createVideoItem(tracks[0]!.id, 0, duration, 'Interview A')
   const mainClip2 = createVideoItem(
     tracks[0]!.id,
@@ -564,18 +522,15 @@ function generateComplexProject(options: FixtureOptions = {}): Project {
     createTransition(mainClip2.id, mainClip3.id, tracks[0]!.id, transitionDuration),
   )
 
-  // B-Roll track
   items.push(createVideoItem(tracks[1]!.id, 30, 60, 'B-Roll 1'))
   items.push(createVideoItem(tracks[1]!.id, duration + 15, 45, 'B-Roll 2'))
   items.push(createImageItem(tracks[1]!.id, duration * 2, 60, 'Photo Insert'))
 
-  // Graphics track
   const titleText = createTextItem(tracks[2]!.id, 0, 90, 'Documentary Title')
   const lowerThird = createTextItem(tracks[2]!.id, 45, 75, 'John Smith - Director')
   items.push(titleText, lowerThird)
   items.push(createShapeItem(tracks[2]!.id, duration * 2 + 30, 60, 'rectangle'))
 
-  // Keyframes for title
   keyframes.push(
     createKeyframes(titleText.id, 'opacity', [
       { frame: 0, value: 0 },
@@ -589,12 +544,10 @@ function generateComplexProject(options: FixtureOptions = {}): Project {
     ]),
   )
 
-  // Music track
   items.push(
     createAudioItem(tracks[3]!.id, 0, duration * 3 - transitionDuration * 2, 'Background Score'),
   )
 
-  // Voice over track
   items.push(createAudioItem(tracks[4]!.id, 60, duration - 30, 'VO Take 1'))
   items.push(createAudioItem(tracks[4]!.id, duration + 45, duration - 60, 'VO Take 2'))
 
@@ -630,10 +583,9 @@ function generateStressTestProject(options: FixtureOptions = {}): Project {
   const items: ProjectTimeline['items'] = []
   const markers: NonNullable<ProjectTimeline['markers']> = []
 
-  // Generate items for each track
   for (const track of tracks) {
     for (let i = 0; i < itemsPerTrack; i++) {
-      const from = i * (itemDuration + 5) // 5 frame gap between items
+      const from = i * (itemDuration + 5)
       const type = i % 3
 
       if (type === 0) {
@@ -646,7 +598,6 @@ function generateStressTestProject(options: FixtureOptions = {}): Project {
     }
   }
 
-  // Add markers every 100 frames
   const totalDuration = itemsPerTrack * (itemDuration + 5)
   for (let frame = 0; frame < totalDuration; frame += 100) {
     markers.push(
@@ -671,13 +622,6 @@ function generateStressTestProject(options: FixtureOptions = {}): Project {
   return project
 }
 
-// ============================================================================
-// Main API
-// ============================================================================
-
-/**
- * Generate a test fixture project by type
- */
 export function generateFixture(type: FixtureType, options: FixtureOptions = {}): FixtureResult {
   resetIdCounter()
 
@@ -723,15 +667,12 @@ export function generateFixture(type: FixtureType, options: FixtureOptions = {})
     exportedAt: new Date().toISOString(),
     editorVersion: '1.0.0',
     project,
-    mediaReferences: [], // No real media in fixtures
+    mediaReferences: [],
   }
 
   return { project, snapshot }
 }
 
-/**
- * Get list of all available fixture types
- */
 export function getAvailableFixtures(): Array<{
   type: FixtureType
   name: string

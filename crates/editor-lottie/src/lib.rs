@@ -1,16 +1,7 @@
-//! A Lottie animation drawn as 0.1.11 draws it (`studio/src/infrastructure/lottie/lottie-frame-provider.ts`): one player
-//! per animation rendering a requested frame into a canvas of the item's raster size, straight RGBA, which 0.1.11 puts
-//! into its canvas (`putImageData`) and draws as a picture. The player is `dotlottie-rs` with ThorVG's CPU rasterizer,
-//! at the commit 0.1.11's `dotlottie-web` bundles and with its WASM build's features, so the pixels are the oracle's
-//! (measured: `v2/gates/c1-layer/README.md`, "Lottie"). What v2 has not measured inside an animation is refused by name
-//! before it loads ([`check`]).
-
 use dotlottie_rs::{ColorSpace, Player};
 use serde_json::Value;
 use std::ffi::CString;
 
-/// What an animation holds that v2 does not draw yet, by name: text layers and fonts (ThorVG would look for a font the
-/// browser's player may not find), image assets, expressions. `Ok` otherwise.
 pub fn check(json: &str) -> Result<(), String> {
     let root: Value =
         serde_json::from_str(json).map_err(|e| format!("the animation is not JSON: {e}"))?;
@@ -70,7 +61,6 @@ pub fn check(json: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Whether a property anywhere carries an expression (a string under `x`; easing handles keep numbers there).
 fn has_expression(v: &Value) -> bool {
     match v {
         Value::Object(o) => o
@@ -81,16 +71,13 @@ fn has_expression(v: &Value) -> bool {
     }
 }
 
-/// One animation at one raster size.
 pub struct Animation {
     player: Player,
-    /// The canvas the player draws into, ABGR8888S words (RGBA bytes in memory, straight), as the browser binding's.
     buffer: Box<[u32]>,
     rendered: bool,
 }
 
 impl Animation {
-    /// The animation `json` (a Lottie JSON, [`check`]ed) drawn at `width` × `height`.
     pub fn new(json: &str, width: u32, height: u32) -> Result<Animation, String> {
         check(json)?;
         let data = CString::new(json).map_err(|_| "the animation holds a NUL byte".to_owned())?;
@@ -99,7 +86,6 @@ impl Animation {
             buffer: vec![0u32; (width as usize) * (height as usize)].into_boxed_slice(),
             rendered: false,
         };
-        // the buffer is boxed: it stays where the player points while the animation moves
         a.player
             .set_sw_target(&mut a.buffer, width, height, ColorSpace::ABGR8888S)
             .map_err(|e| format!("the player's canvas: {e:?}"))?;
@@ -109,12 +95,8 @@ impl Animation {
         Ok(a)
     }
 
-    /// The animation's frame `no` (`editor_core::lottie::lottie_frame`, taken as an f32 as the browser binding takes
-    /// it), straight RGBA bytes.
     pub fn frame(&mut self, no: f64) -> Result<Vec<u8>, String> {
         let no = no as f32;
-        // ThorVG refuses to go to the frame it is on ("nothing changed"): its pixels are already in the canvas once it
-        // has rendered; a freshly loaded animation sits on its first frame without them, so it steps off and back
         if !self.rendered || self.player.current_frame() != no {
             if self.player.current_frame() == no {
                 let other = if no >= 1.0 { no - 1.0 } else { no + 1.0 };

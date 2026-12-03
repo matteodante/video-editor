@@ -8,17 +8,9 @@ import {
 import { useFilmstrip, type FilmstripFrame } from '@/features/editor/deps/timeline-hooks'
 import type { MiniFilmTileClip } from './types'
 
-/**
- * Resolve poster thumbnails (the per-media frame captured at import) for clips
- * with no inline `thumbnailUrl`, so film tiles show a real frame instead of a
- * flat placeholder. The media library service owns/caches/revokes these blob
- * URLs — read only, never revoke here.
- */
 export function useMediaPosterUrls(mediaIds: readonly string[]): Map<string, string> {
   const [posterUrls, setPosterUrls] = useState<Map<string, string>>(() => new Map())
 
-  // Reactive snapshot of which media have a poster available, so a clip painted
-  // before its thumbnail finishes generating re-resolves once it lands.
   const thumbnailIds = useMediaLibraryStore(
     useShallow((s) => {
       const out: Record<string, string | undefined> = {}
@@ -38,8 +30,6 @@ export function useMediaPosterUrls(mediaIds: readonly string[]): Map<string, str
     let cancelled = false
     void importMediaLibraryService().then(async ({ mediaLibraryService }) => {
       if (cancelled) return
-      // allSettled (not all): one failed thumbnail must not drop the whole
-      // batch of successfully-resolved posters.
       const settled = await Promise.allSettled(
         missing.map(async (id) => [id, await mediaLibraryService.getThumbnailBlobUrl(id)] as const),
       )
@@ -68,12 +58,6 @@ export function useMediaPosterUrls(mediaIds: readonly string[]): Map<string, str
   return posterUrls
 }
 
-/**
- * Extract the frame at a video clip's actual start (DaVinci-style), reusing the
- * shared filmstrip cache (1fps, worker-pooled, deduped per media, disk-cached).
- * Returns null for non-video clips or until the frame lands — callers fall back
- * to the import poster so a tile never flashes black.
- */
 export function useClipStartFrameUrl(clip: MiniFilmTileClip, projectFps: number): string | null {
   const isVideo = clip.type === 'video' && Boolean(clip.mediaId)
   const mediaId = clip.mediaId ?? ''
@@ -85,10 +69,6 @@ export function useClipStartFrameUrl(clip: MiniFilmTileClip, projectFps: number)
     useCallback((s) => s.mediaById[mediaId]?.fps ?? 0, [mediaId]),
   )
 
-  // Tie the resolved URL to the media it belongs to so a tile reused for a new
-  // mediaId (same clip.id, relinked/replaced source) doesn't keep feeding the
-  // old blob URL into useFilmstrip — `blobUrl` falls back to null until the new
-  // media resolves.
   const [resolved, setResolved] = useState<{ mediaId: string; url: string } | null>(null)
   const blobUrl = resolved?.mediaId === mediaId ? resolved.url : null
 
@@ -107,8 +87,6 @@ export function useClipStartFrameUrl(clip: MiniFilmTileClip, projectFps: number)
     }
   }, [isVideo, mediaId, blobUrl])
 
-  // Source-frame -> seconds, mirroring clip-content's conversion. Prefer the
-  // media's real duration (duration-ratio) over source-fps division when known.
   const sourceFps = clip.sourceFps > 0 ? clip.sourceFps : mediaFps > 0 ? mediaFps : 30
   const sourceDurationSeconds =
     mediaDuration > 0 ? mediaDuration : clip.sourceDurationFrames / sourceFps

@@ -1,7 +1,3 @@
-/**
- * Shared helpers for timeline action modules.
- */
-
 import type { TimelineItem, TimelineTrack } from '@/types/timeline'
 import type { Transition } from '@/types/transition'
 import type { ItemKeyframes } from '@/types/keyframe'
@@ -18,8 +14,6 @@ import { useCompositionNavigationStore } from '../composition-navigation-store'
 import { repairTransitions } from '../../utils/transition-auto-repair'
 import { isFrameInTransitionRegion } from '@/features/timeline/deps/keyframes'
 
-// Use function declarations (not const) to avoid temporal dead zone errors
-// in production chunk ordering — see CLAUDE.md gotchas.
 export function getLogger() {
   return createLogger('TimelineActions')
 }
@@ -30,10 +24,6 @@ export function execute<T>(type: string, action: () => T, payload?: Record<strin
   )
 }
 
-/**
- * Apply transition repair results to the store.
- * Replaces the old validate-and-remove pattern with smart repair.
- */
 export function applyTransitionRepairs(
   changedClipIds: string[],
   deletedClipIds?: Set<string>,
@@ -50,18 +40,15 @@ export function applyTransitionRepairs(
     ),
   )
 
-  // Merge valid + repaired transitions
   const repairedTransitions = repaired.map((r) => r.repaired)
   useTransitionsStore.getState().setTransitions([...valid, ...repairedTransitions])
 
-  // Log repairs
   if (repaired.length > 0) {
     for (const r of repaired) {
       getLogger().info(`[TransitionRepair] ${r.action}`)
     }
   }
 
-  // Report breakages
   if (broken.length > 0) {
     emitDomainEvent('timeline.transitionBreakagesDetected', {
       breakages: [...broken],
@@ -69,10 +56,6 @@ export function applyTransitionRepairs(
   }
 }
 
-/**
- * Check if a keyframe can be added at the given frame (not in transition region).
- * Returns true if allowed, false if blocked by transition.
- */
 export function canAddKeyframeAtFrame(itemId: string, frame: number): boolean {
   const items = useItemsStore.getState().items
   const item = items.find((i) => i.id === itemId)
@@ -82,8 +65,6 @@ export function canAddKeyframeAtFrame(itemId: string, frame: number): boolean {
   const blocked = isFrameInTransitionRegion(frame, itemId, item, transitions)
   return blocked === undefined
 }
-
-// --- Shared timeline snapshot helpers ---
 
 export type TimelineSnapshotLike = {
   items: TimelineItem[]
@@ -111,9 +92,6 @@ export function getRootTimelineSnapshot(
   const navState = useCompositionNavigationStore.getState()
   const onMainTab = (navState.breadcrumbs[0]?.compositionId ?? null) === null
 
-  // The "root" is always the Main timeline. Where its content lives depends on
-  // where we are: live (Main tab, no drill-in), stashed under a compound-clip
-  // drill-in from Main, or held aside while a sequence tab is active.
   const emptyRoot: TimelineScopeSnapshot = {
     compositionId: null,
     items: [],
@@ -138,7 +116,6 @@ export function getRootTimelineSnapshot(
       : emptyRoot
   }
 
-  // On a sequence tab: Main is held in mainHolder.
   const main = navState.mainHolder
   return main
     ? {
@@ -178,16 +155,11 @@ export function computeCompositionDuration(
   return Math.max(fallbackDuration, ...items.map((item) => item.from + item.durationInFrames))
 }
 
-/**
- * Dev-mode check: detect non-transition overlapping items after a mutation.
- * Logs a warning with details so overlap-introducing bugs surface early.
- */
 export function warnIfOverlapping(context: string): void {
   if (import.meta.env.PROD) return
   const items = useItemsStore.getState().items
   const transitions = useTransitionsStore.getState().transitions
 
-  // Inline overlap scan to avoid importing collision-utils (circular risk)
   const transitionPairs = new Set<string>()
   for (const t of transitions) {
     transitionPairs.add(`${t.leftClipId}:${t.rightClipId}`)
@@ -218,7 +190,7 @@ export function warnIfOverlapping(context: string): void {
           `[OverlapDetected] ${context}: items "${current.label}" and "${next.label}" overlap by ${currentEnd - next.from} frames on track ${trackId}`,
           { itemA: current.id, itemB: next.id, trackId, overlapFrames: currentEnd - next.from },
         )
-        return // Log once per mutation, not per overlap
+        return
       }
     }
   }

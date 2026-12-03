@@ -1,10 +1,3 @@
-/**
- * Keyframe Graph Panel Component
- *
- * Panel that shows the value graph editor for selected items.
- * Integrates with the timeline to provide visual keyframe editing.
- */
-
 import {
   memo,
   useState,
@@ -55,33 +48,17 @@ import { getDirectPropertyLinks } from '@/types/keyframe'
 import type { KeyframeEditorSurface } from './keyframe-graph-panel-model'
 
 interface KeyframeGraphPanelProps {
-  /** Whether the panel is open */
   isOpen: boolean
-  /** Deprecated: panel no longer collapses from the header */
   onToggle?: () => void
-  /** Callback to close the panel */
   onClose: () => void
-  /** Where the panel is docked in the layout */
   placement?: 'bottom' | 'top' | 'side'
-  /** Side-lane docks stay persistent and should not expose a close affordance. */
   showCloseButton?: boolean
-  /**
-   * Animate-workspace context: keeps the panel persistent/spacious and unlocks
-   * the third "split" view-mode option (sheet + graph stacked) in the toggle.
-   * The user still chooses sheet / graph / split; split is no longer forced.
-   */
   splitView?: boolean
-  /** Whether the Animate workspace has hidden preview chrome for focused editing. */
   isFocusMode?: boolean
-  /** Toggle the Animate workspace's focused keyframe layout. */
   onFocusModeChange?: (isFocusMode: boolean) => void
-  /** Motion workspace context: a dedicated selected-layer value-curve editor. */
   surface?: KeyframeEditorSurface
-  /** Initial parameter groups shown by this workspace; users can change them from Parameters. */
   initialVisibleGroupIds?: readonly string[]
-  /** Optional property-column width for workspace-specific layouts. */
   propertyColumnWidth?: number
-  /** Main Edit timeline scroll surface shared by the docked keyframe ruler. */
   timelineScrollContainerRef?: RefObject<HTMLDivElement | null>
 }
 
@@ -117,11 +94,6 @@ const EASING_OPTIONS: Array<{
   },
 ]
 
-/**
- * Panel showing the keyframe value graph editor.
- * Displays graph for the first selected item that has keyframes.
- * Automatically uses full width of container.
- */
 export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
   isOpen,
   onClose,
@@ -163,7 +135,6 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
   const [isPointerWithinEditor, setIsPointerWithinEditor] = useState(false)
   const [isFocusWithinEditor, setIsFocusWithinEditor] = useState(false)
 
-  // Use _updateKeyframe directly (no undo per call) for dragging
   const _updateKeyframe = useKeyframesStore((s) => s._updateKeyframe)
   const _addKeyframe = useKeyframesStore((s) => s._addKeyframe)
   const _removeKeyframesForProperty = useKeyframesStore((s) => s._removeKeyframesForProperty)
@@ -171,7 +142,6 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
     (s) => s.setKeyframeEditorShortcutScopeActive,
   )
 
-  // Keyframe selection
   const selectKeyframe = useKeyframeSelectionStore((s) => s.selectKeyframe)
   const selectKeyframes = useKeyframeSelectionStore((s) => s.selectKeyframes)
   const clearKeyframeSelection = useKeyframeSelectionStore((s) => s.clearSelection)
@@ -181,8 +151,6 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
   const cutSelectedKeyframes = useKeyframeSelectionStore((s) => s.cutSelectedKeyframes)
   const clearKeyframeClipboard = useKeyframeSelectionStore((s) => s.clearClipboard)
 
-  // View-mode + canvas state, and the derived selection/keyframes model. Both
-  // are called before every hook that consumes their values.
   const {
     canvas,
     selectedProperty,
@@ -407,8 +375,6 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
     valueScrubCreatedKeyframesRef,
   })
 
-  // The view-mode toggle is always visible now, so the hotkeys map to it in
-  // every context (including the Animate workspace's split-capable toggle).
   useHotkeys(
     hotkeys.KEYFRAME_EDITOR_GRAPH,
     (event) => {
@@ -555,14 +521,10 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
   )
   const resolvedContentHeight = isSidePlacement ? sideContentHeight : clampedContentHeight
 
-  // Calculate total panel height for proper flex sizing
-  // When closed, show just the header; when open, show header + resize handle + content
   const panelHeight = isOpen
     ? panelHeaderHeight + RESIZE_HANDLE_HEIGHT + clampedContentHeight
     : panelHeaderHeight
 
-  // Only render the docked editor when explicitly opened from the toolbar/hotkey.
-  // Selecting a clip should not surface the docked panel by itself.
   if (!isOpen) {
     return null
   }
@@ -581,8 +543,6 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
     </div>
   )
 
-  // The editor only renders for a selected item once the container has a
-  // measured width; the props it is passed are built under the same guard.
   const dopesheetEditorProps =
     selectedItemForEditor && containerWidth > 0
       ? buildDopesheetEditorProps({

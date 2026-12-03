@@ -18,48 +18,30 @@ import {
 } from '@/config/hotkeys'
 import { CAPTION_STYLE_PRESETS } from '@/shared/typography/caption-style-presets'
 
-/**
- * App-wide settings stored in localStorage
- */
 interface AppSettings {
-  // Timeline defaults
   snapEnabled: boolean
-  // Vertical position (px) of the A/V section divider. Null = centered default.
-  // A viewport layout preference, persisted globally (not per project).
   timelineSectionDividerPosition: number | null
-  // Canvas/gizmo snap (preview area) — independent from timeline frame snap
   canvasSnapEnabled: boolean
   showWaveforms: boolean
   showFilmstrips: boolean
   enableFilmstripExtraction: boolean
 
-  // Interface
   editorDensity: EditorDensityPresetName
 
-  // Performance
   maxUndoHistory: number
-  autoSaveInterval: number // minutes (0 = disabled)
+  autoSaveInterval: number
 
-  // Whisper defaults
   defaultWhisperModel: MediaTranscriptModel
   defaultWhisperQuantization: MediaTranscriptQuantization
   defaultWhisperLanguage: string
 
-  // AI captioning — interval between sampled frames when running LFM captions.
-  // Frames mode is converted to seconds at capture time using media.fps.
   captioningIntervalUnit: CaptioningIntervalUnit
   captioningIntervalValue: number
 
-  // Scene Browser — how caption search matches queries. `semantic` uses a
-  // sentence-transformer model to rank by meaning; `keyword` uses
-  // substring + fuzzy-prefix matching on caption text.
   captionSearchMode: CaptionSearchMode
 
-  // Caption style preset id applied automatically to captions generated from
-  // transcripts / AI captioning (when not inheriting an existing caption's style).
   defaultCaptionStylePresetId: string
 
-  // Keyboard shortcuts
   hotkeyOverrides: HotkeyOverrideMap
 }
 
@@ -97,11 +79,6 @@ function clampCaptioningIntervalValue(value: unknown, unit: CaptioningIntervalUn
   return Math.min(bounds.max, Math.max(bounds.min, numeric))
 }
 
-/**
- * Derive the effective `sampleIntervalSec` to pass to the captioning provider.
- * Frames mode divides by the source media FPS (falling back to 30 when the
- * media reports no usable frame rate).
- */
 export function resolveCaptioningIntervalSec(
   unit: CaptioningIntervalUnit,
   value: number,
@@ -136,7 +113,6 @@ function areHotkeyOverridesEqual(left: HotkeyOverrideMap, right: HotkeyOverrideM
 }
 
 const DEFAULT_SETTINGS: AppSettings = {
-  // Timeline defaults
   snapEnabled: true,
   timelineSectionDividerPosition: null,
   canvasSnapEnabled: true,
@@ -144,40 +120,25 @@ const DEFAULT_SETTINGS: AppSettings = {
   showFilmstrips: true,
   enableFilmstripExtraction: true,
 
-  // Interface
   editorDensity: DEFAULT_EDITOR_DENSITY_PRESET,
 
-  // Performance
   maxUndoHistory: 50,
-  autoSaveInterval: 5, // Auto-save every 5 min by default — guards against tab crashes / lost work
+  autoSaveInterval: 5,
 
-  // Whisper defaults
   defaultWhisperModel: DEFAULT_WHISPER_MODEL,
   defaultWhisperQuantization: DEFAULT_WHISPER_QUANTIZATION,
   defaultWhisperLanguage: DEFAULT_WHISPER_LANGUAGE,
 
-  // AI captioning defaults
   captioningIntervalUnit: 'seconds',
   captioningIntervalValue: DEFAULT_CAPTIONING_INTERVAL_SECONDS,
 
-  // Scene Browser defaults
   captionSearchMode: 'keyword',
 
-  // Caption styling default
   defaultCaptionStylePresetId: DEFAULT_CAPTION_STYLE_PRESET_ID,
 
-  // Keyboard shortcuts
   hotkeyOverrides: {},
 }
 
-/**
- * Settings store with localStorage persistence.
- *
- * Usage:
- *   const theme = useSettingsStore(s => s.theme);
- *   const setSetting = useSettingsStore(s => s.setSetting);
- *   setSetting('theme', 'light');
- */
 export const useSettingsStore = create<SettingsStore>()(
   persist(
     (set) => ({
@@ -290,14 +251,6 @@ export const useSettingsStore = create<SettingsStore>()(
     {
       name: 'freecut-settings',
       version: 2,
-      // v1: auto-save now defaults on. Enable it for anyone persisted under the old
-      // default (0 = disabled) so a crashed or closed tab can't lose a long edit.
-      // After this one-time bump the user's choice is sticky again (toggle in
-      // Settings → General).
-      // v2: Parakeet TDT is the new default ASR engine (~10x faster than Whisper base
-      // with native punctuation). Upgrade anyone still on the previous default
-      // ('whisper-base') so the speed win applies without manual opt-in; deliberate
-      // tiny/small/large choices are preserved.
       migrate: (persistedState, version) => {
         let state = (persistedState as Partial<AppSettings> | undefined) ?? {}
         if (version < 1 && (state.autoSaveInterval == null || state.autoSaveInterval <= 0)) {

@@ -7,7 +7,6 @@ const MAX_LEGACY_PACKED_RGB = 0xffffff
 const RGBA_PACKED_OFFSET = 0x100000000
 const MAX_PACKED_RGBA = RGBA_PACKED_OFFSET + 0xffffffff
 
-/** Maximum persisted color-keyframe value, including the versioned RGBA encoding. */
 export const MAX_PACKED_RGB = MAX_PACKED_RGBA
 
 interface RgbaColor {
@@ -179,8 +178,6 @@ function interpolateOklch(prevValue: number, nextValue: number, progress: number
   const prevOklch = packedToOklch(prevValue)
   const nextOklch = packedToOklch(nextValue)
 
-  // Hue is undefined for near-neutral colors. Borrow the chromatic endpoint's
-  // hue so gray-to-color transitions do not spin through an arbitrary angle.
   if (prevOklch.c < 1e-7) prevOklch.h = nextOklch.h
   if (nextOklch.c < 1e-7) nextOklch.h = prevOklch.h
 

@@ -1,11 +1,3 @@
-/**
- * Mask Editor Container
- *
- * Bridges between the mask editor store and the mask editor overlay.
- * Reads the editing item's transform from the timeline store and
- * passes coordinate params to the overlay.
- */
-
 import { memo, useCallback, useMemo } from 'react'
 import { useMaskEditorStore } from '../stores/mask-editor-store'
 import { useItemsStore } from '@/features/preview/deps/timeline-store'
@@ -45,7 +37,6 @@ export const MaskEditorContainer = memo(function MaskEditorContainer({
   }, [containerRect, playerSize, projectSize, zoom])
 
   const itemTransform = useMemo((): Transform | null => {
-    // Shape pen mode: use full canvas as the coordinate space
     if (shapePenMode) {
       return {
         x: 0,

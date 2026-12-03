@@ -1,10 +1,3 @@
-/**
- * Copy/paste a clip's color grade (its color-category GPU effects).
- *
- * "Copy grade" snapshots the source clip's color effects into the grade
- * clipboard; "paste grade" replaces the target clips' color effects with the
- * copied ones (non-color effects are untouched) as a single undo step.
- */
 import type { ItemEffect, VisualEffect } from '@/types/effects'
 import type { TimelineItem } from '@/types/timeline'
 import { isColorGradeEffectType } from '@/_legacy/infrastructure/gpu-effects'
@@ -66,7 +59,6 @@ function replaceColorEffectsInPlace(
   return nextEffects
 }
 
-/** Snapshot the item's color effects into the grade clipboard. Returns false when there is nothing to copy. */
 export function copyGradeFromItem(itemId: string): boolean {
   const item = useItemsStore.getState().itemById[itemId]
   if (!item || item.type === 'audio') return false
@@ -80,10 +72,6 @@ export function copyGradeFromItem(itemId: string): boolean {
   return true
 }
 
-/**
- * Replace the color effects on the given items with the copied grade
- * (one undo step). Returns false when the clipboard is empty.
- */
 export function pasteGradeToItems(itemIds: string[]): boolean {
   const grade = useGradeClipboardStore.getState().grade
   if (!grade || grade.length === 0) return false

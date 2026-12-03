@@ -1,11 +1,5 @@
-//! Effects (Gate C, adjustment layers; `v2/gates/c1-layer/README.md`, "Effects"): 0.1.11's GPU effects as its pipeline
-//! runs them on a layer (`studio/src/infrastructure/gpu-effects/`): each effect's uniforms (`packUniforms`), the passes
-//! (`planEffectPasses`: a run of 2 to 12 colour effects in one batch pass, everything else alone) and the batch's
-//! uniform layout, operation for operation, held to 0.1.11's answers by `tests/effects_oracle.rs`.
-
 use std::collections::BTreeMap;
 
-/// A parameter of an effect (`GpuEffect.params`).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Param {
     Number(f64),
@@ -13,18 +7,13 @@ pub enum Param {
     Text(String),
 }
 
-/// An enabled effect of a layer or an adjustment layer (`ItemEffect` with `effect.type: 'gpu-effect'`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Effect {
-    /// `ItemEffect.id`, matched by `effect:<gpuEffectType>:<effectId>:<paramKey>` keyframes.
     pub id: String,
-    /// `gpuEffectType`, one of [`EFFECTS`].
     pub kind: String,
     pub params: BTreeMap<String, Param>,
 }
 
-/// Whether a numeric parameter of `gpu_effect_type` is animatable (`NON_ANIMATABLE_GPU_NUMBER_PARAMS` in
-/// `features/keyframes/utils/effect-animatable-properties.ts`).
 pub fn is_animatable_number_param(gpu_effect_type: &str, param_key: &str) -> bool {
     !matches!(
         (gpu_effect_type, param_key),
@@ -41,8 +30,6 @@ pub fn is_animatable_number_param(gpu_effect_type: &str, param_key: &str) -> boo
     )
 }
 
-/// `resolveAnimatedGpuEffects`: evaluates any `effect:<gpuEffectType>:<effectId>:<paramKey>` numeric keyframes at
-/// `relative_frame` (frames since the item started) over `effects`.
 pub fn resolve_animated_effects(
     effects: &[Effect],
     keyframes: Option<&crate::keyframes::ItemKeyframes>,
@@ -72,57 +59,33 @@ pub fn resolve_animated_effects(
         .collect()
 }
 
-/// A slot of an effect's uniforms, in `packUniforms`'s order.
 #[derive(Clone, Copy)]
 enum Slot {
-    /// `(p.<name> as number) ?? <default>`.
     Num(&'static str, f64),
-    /// `((p.<name> as number) ?? <default>) / <div_by>`.
     Div(&'static str, f64, f64),
-    /// A fixed constant float value.
     Const(f64),
     Width,
     Height,
-    /// `width / height.max(1.0)`.
     Aspect,
-    /// The timeline's time in seconds (`timelineTimeSeconds`).
     Time,
-    /// `timelineTimeSeconds * ((p.speed as number) ?? 1.0)` (`gpu-vhs`).
     VhsTime,
     Zero,
-    /// `p.<name> ? 1 : 0`.
     Truthy(&'static str),
-    /// `p.<name> !== false ? 1 : 0`.
     NotFalse(&'static str),
-    /// `p.<name> === true ? 1 : 0`.
     IsTrue(&'static str),
-    /// `p.<name> == <eq> ? 1 : 0`.
     IsEq(&'static str, &'static str),
-    /// `lookup[(p.<name> as string)] ?? <default>`.
     Mapped(&'static str, &'static [(&'static str, f64)], f64),
-    /// The chroma key's colour, channel `i`: blue `(0, 0, 1)` when `keyColor` is `blue`, green `(0, 1, 0)` otherwise.
     Key(usize),
-    /// Hex colour `#rrggbbaa` channel `channel` (0..=3) with fallback.
     HexRgba(&'static str, [f32; 4], usize),
-    /// Fluted glass per-side margin with fallback to `margin`.
     Margin(&'static str),
-    /// Halftone legacy `spacing` -> `size`.
     HalftoneSize,
-    /// Halftone legacy `dotSize` / `spacing` -> `radius`.
     HalftoneRadius,
-    /// Halftone `inverted ?? invert`.
     HalftoneInverted,
-    /// Halftone `type ?? dotStyle`.
     HalftoneType,
-    /// ASCII atlas glyph count.
     AsciiGlyphCount,
-    /// Pixel sort streak direction X/Y from `direction`.
     PixelSortDir(usize),
-    /// Pixel sort order (`"dark"` -> 0, else 1).
     PixelSortOrder,
-    /// Inline LUT cube edge size parsed from `lutSize`.
     LutSize,
-    /// Motion blur `shutterAngle` default: `180` on empty probe params, `360` on legacy non-empty params.
     MotionShutterAngle,
 }
 
@@ -202,8 +165,6 @@ const ASCII_CHARSET: &[(&str, f64)] = &[
 ];
 const POWER_WINDOW_SHAPE: &[(&str, f64)] = &[("ellipse", 0.0), ("rectangle", 1.0)];
 
-/// An effect v2 draws: its id, its colour-batch kind (`INLINE_COLOR_EFFECT_KINDS`, 0 when it never batches),
-/// its uniforms (`None`: no uniform buffer), optional LUT/data texture builder, and whether it runs as compute.
 struct Def {
     id: &'static str,
     batch_kind: u32,
@@ -581,7 +542,6 @@ const DEFS: &[Def] = &[
             Zero,
         ]),
     ),
-    // Wave 7B Distort (6)
     simple(
         "gpu-trigger-wave",
         0,
@@ -718,7 +678,6 @@ const DEFS: &[Def] = &[
             Zero,
         ]),
     ),
-    // Wave 7B Stylize (10)
     simple(
         "gpu-color-glitch",
         0,
@@ -896,7 +855,6 @@ const DEFS: &[Def] = &[
     },
 ];
 
-/// The effects v2 draws, in 0.1.11's ids.
 pub const EFFECTS: &[&str] = &[
     "gpu-brightness",
     "gpu-contrast",
@@ -959,7 +917,6 @@ fn def(kind: &str) -> Option<&'static Def> {
     DEFS.iter().find(|d| d.id == kind)
 }
 
-/// JavaScript's truthiness of a parameter (absent: false).
 fn truthy(p: Option<&Param>) -> bool {
     match p {
         None => false,
@@ -969,10 +926,6 @@ fn truthy(p: Option<&Param>) -> bool {
     }
 }
 
-/// `packUniforms` of effect `kind` at a layer of `width` × `height` and the timeline's `time` in seconds: `None` for an
-/// effect v2 does not draw, `Some(None)` for one without a uniform buffer. Each word is computed in f64 and stored as
-/// an f32, as `Float32Array` stores it. A number parameter that is not a number reads as its default here; the reader
-/// refuses such a project first.
 pub fn uniforms(effect: &Effect, width: f64, height: f64, time: f64) -> Option<Option<Vec<f32>>> {
     let d = def(&effect.kind)?;
     let Some(slots) = d.slots else {
@@ -1117,14 +1070,12 @@ pub fn uniforms(effect: &Effect, width: f64, height: f64, time: f64) -> Option<O
     ))
 }
 
-/// Texture dimension/format for effects that sample a CPU-generated lookup texture (`@binding(3)`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DataTextureKind {
     Tex2dRgba16F,
     Tex3dRgba16F,
 }
 
-/// CPU-prepared `Rgba16Float` data texture bound at `@binding(3)` for lookup effects.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DataTexture {
     pub kind: DataTextureKind,
@@ -1184,35 +1135,33 @@ fn build_data_texture(kind: DataKind, effect: &Effect) -> DataTexture {
     }
 }
 
-/// One pass of a layer's effect chain.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pass {
-    /// An effect alone, its module by id (`gpu-…`), its uniform bytes (empty: none bound).
-    Single { kind: String, uniforms: Vec<u8> },
-    /// 2 to 12 colour effects in the batch shader, its uniform bytes (`COLOR_BATCH_UNIFORM_SIZE`).
-    Batch { uniforms: Vec<u8> },
-    /// An effect sampling a CPU-built 2D or 3D `Rgba16Float` texture at `@binding(3)`.
+    Single {
+        kind: String,
+        uniforms: Vec<u8>,
+    },
+    Batch {
+        uniforms: Vec<u8>,
+    },
     Data {
         kind: String,
         uniforms: Vec<u8>,
         data: DataTexture,
     },
-    /// A compute-shader effect reading `@binding(0)` and writing `@binding(1)` (`rgba16float`).
-    Compute { kind: String, uniforms: Vec<u8> },
+    Compute {
+        kind: String,
+        uniforms: Vec<u8>,
+    },
 }
 
-/// The most colour effects one batch pass takes (`MAX_INLINE_COLOR_EFFECTS`).
 pub const MAX_BATCH: usize = 12;
-/// The batch's uniform size: a header, then 48 bytes an operation (`COLOR_BATCH_UNIFORM_SIZE`).
 pub const BATCH_UNIFORM_SIZE: usize = 16 + MAX_BATCH * 48;
 
 fn words(values: &[f32]) -> Vec<u8> {
     values.iter().flat_map(|v| v.to_le_bytes()).collect()
 }
 
-/// `planEffectPasses` and the uniforms of each pass (`runEffectChain`): effects in order, each run of 2 to 12 colour
-/// effects one batch (its header the count, each operation its kind then the first 8 words of its own uniforms), every
-/// other effect alone. `None` when an effect is one v2 does not draw.
 pub fn passes(effects: &[Effect], width: f64, height: f64, time: f64) -> Option<Vec<Pass>> {
     let mut out = Vec::new();
     let mut i = 0;

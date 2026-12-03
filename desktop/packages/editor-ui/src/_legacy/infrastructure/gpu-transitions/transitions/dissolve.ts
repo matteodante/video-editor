@@ -7,7 +7,7 @@ export const dissolve: GpuTransitionDefinition = {
   hasDirection: false,
   entryPoint: 'dissolveFragment',
   uniformSize: 16,
-  shader: /* wgsl */ `
+  shader: `
 struct DissolveParams {
   progress: f32,
   width: f32,

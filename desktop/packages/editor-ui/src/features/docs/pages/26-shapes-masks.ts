@@ -1,6 +1,5 @@
 import type { DocPageContent } from '../docs-content'
 
-// order 11.5 places this right after Text, Captions, and Subtitles in Creative Tools.
 const page = {
   order: 11.5,
   slug: 'shapes-masks',

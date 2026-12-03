@@ -42,9 +42,7 @@ interface SharedReverseConformJob {
   promise: Promise<{ blob: Blob; opfsPath: string }>
   progressListeners: Set<(progress: number) => void>
   lastProgress: number
-  /** Cancels the underlying render once every waiter has aborted. */
   controller: AbortController
-  /** Number of prepareVideo callers currently awaiting this job. */
   waiterCount: number
 }
 
@@ -414,8 +412,6 @@ export const reverseConformService = {
 
     let sharedJob = inFlightByKey.get(key)
     if (sharedJob?.controller.signal.aborted) {
-      // A fully-cancelled job is tearing down; wait for its finally() to
-      // remove it from the map so we can start a fresh render below.
       await sharedJob.promise.catch(() => undefined)
       sharedJob = inFlightByKey.get(key)
     }
@@ -498,8 +494,6 @@ export const reverseConformService = {
         if (settled) return
         settled = true
         cleanup()
-        // Last waiter gone — stop the shared render instead of letting it
-        // run to completion as a ghost job nobody will consume.
         if (sharedJob.waiterCount <= 0) {
           sharedJob.controller.abort()
         }

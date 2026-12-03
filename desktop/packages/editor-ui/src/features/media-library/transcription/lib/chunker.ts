@@ -1,11 +1,6 @@
 import type { PCMChunk } from '../types'
 
 const SAMPLE_RATE = 16_000
-// Feed Whisper large, near-contiguous spans rather than 30 s windows. transformers.js
-// windows each span into 30 s segments internally and batches them on WebGPU, so
-// app-level 30 s chunking just forced one un-batched inference call per window and
-// re-decoded the 5 s overlaps. A 120 s span lets ~4 windows batch in a single call.
-// A tiny 2 s overlap only guards words straddling a span boundary (deduped downstream).
 const CHUNK_SECONDS = 120
 const OVERLAP_SECONDS = 2
 const SAMPLES_PER_CHUNK = SAMPLE_RATE * CHUNK_SECONDS
@@ -19,7 +14,6 @@ export class Chunker {
   private bufferedLength = 0
   private emittedSamples = 0
 
-  /** `totalDuration` is the whole audio's length in seconds, or 0 when the producer can't tell. */
   constructor(emit: (chunk: PCMChunk) => void, totalDuration: number) {
     this.emit = emit
     this.totalDuration = totalDuration

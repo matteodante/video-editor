@@ -1,20 +1,9 @@
-/**
- * Dopesheet sheet preview DOM hook.
- * Owns the per-keyframe button refs and the imperative preview writes the sheet
- * needs: the marquee preview selection data attributes, and the drag preview
- * frames (flushSync + direct left/visibility writes so the preview lands before
- * paint). The editor injects its live selection, keyframe metadata, drag state
- * and geometry so the imperative paths keep the same ref identities they had
- * inline.
- */
-
 import { useCallback, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react'
 import { flushSync } from 'react-dom'
 import { arePreviewFramesEqual } from './dopesheet-helpers'
 import type { DragState, KeyframeMeta } from './dopesheet-types'
 
 export interface UseSheetPreviewDomOptions {
-  /** Selection currently owned by the editor, used to diff marquee previews. */
   committedKeyframeSelectionRef: RefObject<Set<string>>
   keyframeMetaByIdRef: RefObject<Map<string, KeyframeMeta>>
   dragStateRef: RefObject<DragState | null>
@@ -29,7 +18,6 @@ export interface UseSheetPreviewDomReturn {
   scheduleDragPreviewFrames: (nextPreviewFrames: Record<string, number> | null) => void
 }
 
-/** Duplicate-preview selection for the live drag, or null when it only moves keys. */
 function resolveDuplicatePreviewIds(
   dragState: DragState | null,
   nextPreviewFrames: Record<string, number> | null,
@@ -38,7 +26,6 @@ function resolveDuplicatePreviewIds(
   return dragState.selectedKeyframeIds
 }
 
-/** Frame a keyframe button should show: its preview frame, else its committed frame. */
 function resolvePreviewFrame(
   keyframeId: string,
   previewFrames: Record<string, number> | null,
@@ -48,7 +35,6 @@ function resolvePreviewFrame(
   return previewFrame ?? keyframeMetaById.get(keyframeId)?.keyframe.frame
 }
 
-/** Move or hide every keyframe button touched by a drag preview change. */
 function writeDragPreviewPositions(
   keyframeButtonRefs: Map<string, HTMLButtonElement>,
   keyframeMetaById: Map<string, KeyframeMeta>,

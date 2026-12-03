@@ -588,8 +588,6 @@ function updateTitle(id: ClipId, patch: TitlePatch): void {
   const text =
     source.text === undefined ? undefined : requireString(source.text, 'text', 'titles.update')
   const updates: Partial<TimelineItem> = {
-    // Spans win over `text` when the renderer lays the title out (`getTextItemSpans`),
-    // so new text replaces them, as the text inspector's own text edit does.
     ...(text !== undefined && { text, textSpans: undefined }),
     ...styleUpdates(source.style, 'titles.update'),
   }

@@ -50,12 +50,6 @@ export interface CompactClipInteraction {
   skipFadeComputation: boolean
 }
 
-/**
- * Hoisted before the fade memos so the compact guard can account for active
- * edits. Selection alone must not promote a narrow clip back to the rich shell:
- * a large marquee would otherwise restore every fade control and its math at
- * once. Active gestures still keep their controls alive while zoom changes.
- */
 export function resolveCompactClipInteraction({
   isCompactWidth,
   isBeingDragged,
@@ -115,11 +109,6 @@ export interface CompactShellSignals {
   hasActiveClipInteraction: boolean
 }
 
-/**
- * A narrow clip drops to the compact shell unless it has detail worth showing:
- * badges, broken media, non-default speed or a linked sync ghost. Active
- * interactions and non-select tools keep the rich shell.
- */
 export function shouldUseCompactClipShell({
   item,
   isBroken,
@@ -146,10 +135,6 @@ interface UseAudioVolumeEditLabelParams {
   audioVolumePreviewRef: MutableRefObject<number>
 }
 
-/**
- * Live volume readout. Reads the preview ref owned by the fade editors, so the
- * drag label tracks the pointer instead of the lagging store value.
- */
 export function useAudioVolumeEditLabel({
   skipFadeComputation,
   audioVolumeEdit,

@@ -1,7 +1,3 @@
-/**
- * Editing shortcuts: Delete, Ripple Delete, Join, Split, Keyframes.
- */
-
 import { useCallback } from 'react'
 import { useHotkeys } from 'react-hotkeys-hook'
 import { usePlaybackStore } from '@/shared/state/playback'
@@ -48,8 +44,6 @@ export function useEditingShortcuts(callbacks: TimelineShortcutCallbacks) {
     (s) => s.transcriptEditorShortcutScopeActive,
   )
   const toggleLinkedSelectionEnabled = useEditorStore((s) => s.toggleLinkedSelectionEnabled)
-  // Another panel (keyframe or transcript editor) owns Delete/Backspace — clip
-  // delete must yield so it doesn't also fire and remove the timeline clip.
   const deleteOwnedByPanel =
     keyframeEditorShortcutScopeActive ||
     (editKeyframePanelOpen && selectedKeyframes.length > 0) ||
@@ -81,7 +75,6 @@ export function useEditingShortcuts(callbacks: TimelineShortcutCallbacks) {
     [selectedItemIds, items],
   )
 
-  // Editing: Delete - Delete selected items, marker, or transition
   useHotkeys(
     hotkeys.DELETE_SELECTED,
     (event) => {
@@ -124,7 +117,6 @@ export function useEditingShortcuts(callbacks: TimelineShortcutCallbacks) {
     ],
   )
 
-  // Editing: Backspace - Delete selected items, marker, or transition (alternative)
   useHotkeys(
     hotkeys.DELETE_SELECTED_ALT,
     (event) => {
@@ -167,7 +159,6 @@ export function useEditingShortcuts(callbacks: TimelineShortcutCallbacks) {
     ],
   )
 
-  // Editing: Ctrl+Delete - Ripple delete selected items (delete + close gap)
   useHotkeys(
     hotkeys.RIPPLE_DELETE,
     (event) => {
@@ -189,7 +180,6 @@ export function useEditingShortcuts(callbacks: TimelineShortcutCallbacks) {
     [deleteOwnedByPanel, selectedItemIds, rippleDeleteItems, clearSelection, callbacks],
   )
 
-  // Editing: Ctrl+Backspace - Ripple delete selected items (alternative)
   useHotkeys(
     hotkeys.RIPPLE_DELETE_ALT,
     (event) => {
@@ -211,7 +201,6 @@ export function useEditingShortcuts(callbacks: TimelineShortcutCallbacks) {
     [deleteOwnedByPanel, selectedItemIds, rippleDeleteItems, clearSelection, callbacks],
   )
 
-  // Editing: Shift+Arrow keys - nudge selected visual items by 1px
   useHotkeys(
     hotkeys.NUDGE_LEFT,
     (event) => {
@@ -252,7 +241,6 @@ export function useEditingShortcuts(callbacks: TimelineShortcutCallbacks) {
     [nudgeSelectedVisualItems],
   )
 
-  // Editing: Cmd/Ctrl+Shift+Arrow keys - nudge selected visual items by 10px
   useHotkeys(
     hotkeys.NUDGE_LEFT_LARGE,
     (event) => {
@@ -293,7 +281,6 @@ export function useEditingShortcuts(callbacks: TimelineShortcutCallbacks) {
     [nudgeSelectedVisualItems],
   )
 
-  // Editing: Shift+J - Join selected clips
   useHotkeys(
     hotkeys.JOIN_ITEMS,
     (event) => {
@@ -357,7 +344,6 @@ export function useEditingShortcuts(callbacks: TimelineShortcutCallbacks) {
     splitAllItemsAtFrame(splitFrame)
   }, [])
 
-  // Editing: Alt+C - Split all items at gray playhead (or main playhead)
   useHotkeys(
     hotkeys.SPLIT_AT_PLAYHEAD_ALT,
     splitAtPlayhead,
@@ -365,7 +351,6 @@ export function useEditingShortcuts(callbacks: TimelineShortcutCallbacks) {
     [splitAtPlayhead],
   )
 
-  // Editing: Shift+F - Insert freeze frame at playhead
   useHotkeys(
     hotkeys.FREEZE_FRAME,
     (event) => {
@@ -374,7 +359,6 @@ export function useEditingShortcuts(callbacks: TimelineShortcutCallbacks) {
       const selectedItem = items.find((i) => i.id === selectedItemIds[0])
       if (!selectedItem || selectedItem.type !== 'video') return
 
-      // Check playhead is within item bounds
       if (
         currentFrame <= selectedItem.from ||
         currentFrame >= selectedItem.from + selectedItem.durationInFrames
@@ -388,7 +372,6 @@ export function useEditingShortcuts(callbacks: TimelineShortcutCallbacks) {
     [selectedItemIds, items],
   )
 
-  // Keyframes: Shift+A - Clear all keyframes for selected items (with confirmation)
   useHotkeys(
     hotkeys.CLEAR_KEYFRAMES,
     (event) => {

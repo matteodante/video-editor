@@ -44,8 +44,6 @@ import {
 
 const TEST_ID_PREFIX = 'color-timeline'
 const STRIP_HEIGHT = 212
-// filmstrip (92) + IO lane (14) + ruler (20) + track area = STRIP_HEIGHT, so
-// every extra pixel goes to the track rows.
 const TRACK_AREA_HEIGHT =
   STRIP_HEIGHT -
   MINI_FILM_TILE_STRIP_HEIGHT -
@@ -53,7 +51,6 @@ const TRACK_AREA_HEIGHT =
   MINI_TIMELINE_RULER_HEIGHT
 const VIDEO_TRACK_NAME_REGEX = /^V\d+$/i
 
-/** Film-tile clip extended with track id (for mini lanes) + the live grade. */
 interface ColorTimelineClip extends MiniFilmTileClip {
   trackId: string
   effects: readonly ItemEffect[]
@@ -81,11 +78,7 @@ function getThumbnailUrl(item: TimelineItem): string | undefined {
   return 'thumbnailUrl' in item ? item.thumbnailUrl : undefined
 }
 
-// Largest source dimension to grade at — keeps the GPU pass + readback cheap
-// while leaving enough detail for the tile's object-cover crop.
 const GRADE_TILE_MAX_DIMENSION = 256
-// Coalesce live color-wheel drags into ~10fps GPU renders so a drag doesn't
-// queue a readback per pointer frame.
 const GRADE_RENDER_DEBOUNCE_MS = 100
 
 function toGpuEffectInstances(effects: readonly ItemEffect[]): GpuEffectInstance[] {
@@ -103,11 +96,6 @@ function toGpuEffectInstances(effects: readonly ItemEffect[]): GpuEffectInstance
     })
 }
 
-/**
- * Bake the clip's real GPU grade onto `baseUrl`, returning a graded object URL
- * (or undefined while rendering / when there is nothing to grade / no GPU).
- * Re-renders are debounced so live color-wheel drags don't thrash the readback.
- */
 function useGradedTileThumbnail(
   baseUrl: string | undefined,
   instances: GpuEffectInstance[],
@@ -115,15 +103,11 @@ function useGradedTileThumbnail(
   const signature = useMemo(() => JSON.stringify(instances), [instances])
   const [gradedUrl, setGradedUrl] = useState<string | undefined>(undefined)
 
-  // Read the latest instances inside the effect without making its array
-  // identity a dependency — `signature` is the reactive digest that gates reruns.
   const instancesRef = useRef(instances)
   instancesRef.current = instances
 
   useEffect(() => {
     const current = instancesRef.current
-    // Drop any previously baked frame immediately so a stale grade/source frame
-    // isn't shown while the new one renders (the revoke effect frees its URL).
     setGradedUrl(undefined)
     if (!baseUrl || current.length === 0) {
       return
@@ -141,7 +125,6 @@ function useGradedTileThumbnail(
     }
   }, [baseUrl, signature])
 
-  // Revoke the previous URL whenever it is replaced or on unmount.
   useEffect(() => {
     return () => {
       if (gradedUrl) URL.revokeObjectURL(gradedUrl)
@@ -160,10 +143,6 @@ interface ColorFilmTileProps {
   onSelect: (clip: ColorTimelineClip) => void
 }
 
-/**
- * Prefer the clip's actual start frame; fall back to the import poster (or any
- * stored thumbnail) so the tile shows real content immediately.
- */
 function resolveColorTileBaseUrl(
   startFrameUrl: string | null | undefined,
   clip: ColorTimelineClip,
@@ -172,11 +151,6 @@ function resolveColorTileBaseUrl(
   return startFrameUrl ?? clip.thumbnailUrl ?? posterUrl
 }
 
-/**
- * Derive the tile's display thumbnail and grade indicators. The real GPU grade
- * baked into the frame wins; until it lands (or when WebGPU is unavailable) the
- * base frame shows with the CSS-approximation grade.
- */
 function resolveColorTileVisuals(
   clip: ColorTimelineClip,
   baseUrl: string | undefined,
@@ -195,11 +169,6 @@ function resolveColorTileVisuals(
   }
 }
 
-/**
- * Color film tile = the shared {@link MiniFilmTile} plus the baked GPU grade:
- * the real grade is rendered onto the start frame (debounced), falling back to
- * the CSS-approximation grade until it lands, with an RGB grade indicator.
- */
 const ColorFilmTile = memo(function ColorFilmTile({
   clip,
   index,
@@ -255,12 +224,6 @@ const ColorFilmTile = memo(function ColorFilmTile({
   )
 })
 
-/**
- * Color workspace timeline navigator: a film-tile clip row over the shared mini
- * timeline (IO bar + annotations + ruler + track lanes + self-tracking
- * playhead). Clicking a tile or mini-clip seeks to + selects that clip; the
- * playhead is pinned while dragging the IO bar so it doesn't chase the markers.
- */
 export const ColorTimelineNavigator = memo(function ColorTimelineNavigator() {
   const { t } = useTranslation()
   const { items, tracks } = useItemsStore(useShallow((s) => ({ items: s.items, tracks: s.tracks })))
@@ -276,8 +239,6 @@ export const ColorTimelineNavigator = memo(function ColorTimelineNavigator() {
   const selectItems = useSelectionStore((s) => s.selectItems)
   const selectMarker = useSelectionStore((s) => s.selectMarker)
   const livePreviewEdits = useGizmoStore((s) => s.preview)
-  // Set while an IO drag is active so the playhead stops chasing the preview
-  // frame (the preview canvas itself keeps updating).
   const suppressPlayheadPreviewRef = useRef(false)
 
   const selectedItemIdSet = useMemo(() => new Set(selectedItemIds), [selectedItemIds])
@@ -306,8 +267,6 @@ export const ColorTimelineNavigator = memo(function ColorTimelineNavigator() {
           sourceFps: item.sourceFps && item.sourceFps > 0 ? item.sourceFps : fps,
           trimStartFrames: item.trimStart ?? 0,
           thumbnailUrl: getThumbnailUrl(item),
-          // Mini-clip lanes key off trackId; films tiles don't, but carrying it
-          // keeps the two clip lists derived from one pass.
           trackId: item.trackId,
           effects: livePreviewEdits?.[item.id]?.effects ?? item.effects ?? [],
           gradeThumbnail: resolveColorGradeThumbnailTreatment(

@@ -1,14 +1,8 @@
-//! Exact time arithmetic, ported from 0.1.11's `studio/src/studio/time/exact.ts` (design 1.5): fractions of arbitrary
-//! size for every floor that picks a frame, and the reading of a stored speed (a double) back as the fraction it
-//! stands for. A frame chosen from a double can land one frame low wherever the true value is a whole frame; a frame
-//! chosen here cannot.
-
 use num_bigint::BigInt;
 use num_integer::Integer;
 use num_traits::{One, Signed, ToPrimitive, Zero};
 use std::cmp::Ordering;
 
-/// A frame rate as an exact fraction of frames per second (60000/1001 for 59.94).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rate {
     pub num: i64,
@@ -20,7 +14,6 @@ impl Rate {
         Self { num, den }
     }
 
-    /// Lowest terms, so two rates compare by value.
     pub fn normalized(self) -> Self {
         let g = self.num.gcd(&self.den);
         Self {
@@ -30,7 +23,6 @@ impl Rate {
     }
 }
 
-/// A fraction in lowest terms with a positive denominator.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Fraction {
     pub num: BigInt,
@@ -38,7 +30,6 @@ pub struct Fraction {
 }
 
 impl Fraction {
-    /// `num / den` in lowest terms. Panics when `den` is 0.
     pub fn new(num: impl Into<BigInt>, den: impl Into<BigInt>) -> Self {
         let mut n: BigInt = num.into();
         let mut d: BigInt = den.into();
@@ -87,12 +78,10 @@ impl Fraction {
         Fraction::new(&self.num * &b.num, &self.den * &b.den)
     }
 
-    /// The largest integer at or below the value (toward minus infinity).
     pub fn floor(&self) -> BigInt {
         self.num.div_floor(&self.den)
     }
 
-    /// The smallest integer at or above the value.
     pub fn ceil(&self) -> BigInt {
         -((-&self.num).div_floor(&self.den))
     }
@@ -105,7 +94,6 @@ impl Fraction {
     }
 }
 
-/// By value: lowest terms with a positive denominator make this agree with `Eq`.
 impl Ord for Fraction {
     fn cmp(&self, b: &Fraction) -> Ordering {
         (&self.num * &b.den).cmp(&(&b.num * &self.den))
@@ -118,26 +106,20 @@ impl PartialOrd for Fraction {
     }
 }
 
-/// The largest integer a double holds exactly, 2^53 - 1 (JavaScript's `Number.MAX_SAFE_INTEGER`).
 const MAX_SAFE: f64 = 9_007_199_254_740_991.0;
 
-/// The double nearest the fraction, within one ulp (0.1.11's `fractionToNumber`, step for step): one correctly
-/// rounded division when both parts fit a double exactly, else a 64-bit quotient scaled by a power of two. For
-/// display and for the motion blur's weights, never for a floor.
 pub fn fraction_to_f64(value: &Fraction) -> f64 {
     let magnitude = value.num.abs();
     let limit = BigInt::from(MAX_SAFE as i64);
     if magnitude <= limit && value.den <= limit {
         return value.num.to_f64().unwrap() / value.den.to_f64().unwrap();
     }
-    // Shift so the integer quotient carries 64 significant bits, then undo the shift.
     let shift = 64 - (magnitude.bits() as i64 - value.den.bits() as i64);
     let scaled = if shift >= 0 {
         (&magnitude << shift as u64) / &value.den
     } else {
         &magnitude / (&value.den << (-shift) as u64)
     };
-    // JavaScript's Number(bigint) rounds to the nearest double, ties to even, as `u128 as f64` does.
     let rounded = scaled.to_u128().expect("a quotient of about 64 bits") as f64;
     let exponent = 1023 - shift;
     assert!(
@@ -152,8 +134,6 @@ pub fn fraction_to_f64(value: &Fraction) -> f64 {
     }
 }
 
-/// `floor(frames · speed · sNum · pDen / (sDen · pNum))` for a signed integer `frames` (0.1.11's `floorScaledFrames`,
-/// step for step: the double division when 0.1.11's double products are safe integers, exact fractions otherwise).
 pub fn floor_scaled_frames(frames: i64, speed: &Fraction, source: Rate, project: Rate) -> i64 {
     let (source, project) = (source.normalized(), project.normalized());
     let speed_num = speed.num.to_f64().unwrap();
@@ -172,7 +152,6 @@ pub fn floor_scaled_frames(frames: i64, speed: &Fraction, source: Rate, project:
     .expect("a frame index")
 }
 
-/// `sNum · pDen / (sDen · pNum)`: source frames per timeline frame at 1x.
 pub fn rate_ratio(source: Rate, project: Rate) -> Fraction {
     Fraction::new(
         BigInt::from(source.num) * project.den,
@@ -180,10 +159,8 @@ pub fn rate_ratio(source: Rate, project: Rate) -> Fraction {
     )
 }
 
-/// The largest denominator a stored speed is read back with: 2^23 (see 0.1.11's `MAX_SPEED_DENOMINATOR`).
 pub const MAX_SPEED_DENOMINATOR: i64 = 1 << 23;
 
-/// The exact value of a finite double >= 0, as `integer / 2^k`.
 fn dyadic(value: f64) -> Fraction {
     let mut scaled = value;
     let mut exponent = 0u32;
@@ -191,7 +168,6 @@ fn dyadic(value: f64) -> Fraction {
         scaled *= 2.0;
         exponent += 1;
     }
-    // `scaled` is an integer-valued double, so this conversion is exact.
     let n = BigInt::from(scaled as u128);
     Fraction::new(n, BigInt::one() << exponent)
 }
@@ -274,8 +250,6 @@ fn bounded(value: &Fraction, max_den: &BigInt, stop_at_double: Option<f64>) -> F
     nearer_bound(value, walk, max_den)
 }
 
-/// The simplest fraction with a denominator up to `max_den` whose double is `value`, or else the nearest one within
-/// that bound (0.1.11's `nearestFraction` for a number).
 pub fn nearest_fraction(value: f64, max_den: i64) -> Fraction {
     assert!(
         value.is_finite() && value >= 0.0,
@@ -284,7 +258,6 @@ pub fn nearest_fraction(value: f64, max_den: i64) -> Fraction {
     bounded(&dyadic(value), &BigInt::from(max_den), Some(value))
 }
 
-/// A stored speed read back as the fraction it stands for: 0.29 is 29/100 (0.1.11's `exactSpeed`).
 pub fn exact_speed(value: f64) -> Fraction {
     assert!(
         value.is_finite() && value > 0.0,
@@ -293,8 +266,6 @@ pub fn exact_speed(value: f64) -> Fraction {
     nearest_fraction(value, MAX_SPEED_DENOMINATOR)
 }
 
-/// 0.1.11's `toRate` (`studio/src/studio/time/rate.ts`): a known rate when the value is within 1e-12 of it, the decimal
-/// names (29.97, ...) as their fractions, anything else in millionths, reduced.
 pub fn to_rate(value: f64) -> Rate {
     const KNOWN: [(i64, i64); 12] = [
         (24000, 1001),
@@ -331,10 +302,6 @@ pub fn to_rate(value: f64) -> Rate {
     Rate::new((value * 1e6).round() as i64, 1_000_000).normalized()
 }
 
-/// 0.1.11's `timelineToSourceFrames` (`features/timeline/utils/source-calculations.ts`), the one a composition layer
-/// reads its frame with: the count unchanged at speed 1 between equal rates, otherwise
-/// `floor(n · speed · sNum · pDen / (sDen · pNum))` in doubles, a negative count moved back by the same magnitude. An
-/// invalid rate falls back to 30 frames a second (the source's to the timeline's).
 pub fn timeline_to_source_frames(
     frames: f64,
     speed: f64,

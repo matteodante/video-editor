@@ -16,7 +16,6 @@ interface AudioScrubPreviewOptions {
   grainDurationSeconds?: number
   fadeSeconds?: number
   gain?: number
-  /** Total decoded-PCM budget for cached scrub buffers. Defaults to 64 MB. */
   maxCachedBufferBytes?: number
 }
 
@@ -63,9 +62,6 @@ export function createAudioScrubPreview(options: AudioScrubPreviewOptions = {}) 
     return context
   }
 
-  // Scrubbing only ever plays one buffer at a time; a full-song decoded PCM is
-  // ~230 MB, so keep the cache under a byte budget instead of retaining every
-  // media ever scrubbed for the lifetime of the session.
   const evictOverBudgetBuffers = () => {
     let totalBytes = 0
     for (const bytes of bufferBytesById.values()) {
@@ -96,7 +92,6 @@ export function createAudioScrubPreview(options: AudioScrubPreviewOptions = {}) 
 
     buffers.set(mediaId, bufferPromise)
     void bufferPromise.catch(() => {
-      // Failed decodes must not poison the cache — a later scrub can retry.
       if (buffers.get(mediaId) === bufferPromise) {
         buffers.delete(mediaId)
         bufferBytesById.delete(mediaId)

@@ -304,21 +304,6 @@ export function trimItemBreakingTransition(
   )
 }
 
-/**
- * Ripple edit: trim a clip and shift all downstream items on the same track.
- *
- * Unlike normal trim which leaves gaps, ripple edit closes or opens gaps by
- * shifting everything after the trim point.
- *
- * End handle: trims the end, shifts downstream items by the change in end position.
- * Start handle: trims the start (changes source/duration), then moves the trimmed
- *   clip back to its original `from` and shifts downstream items by the duration change.
- *
- * @param id - ID of the clip being trimmed
- * @param handle - Which handle is being dragged ('start' or 'end')
- * @param trimDelta - Frames to trim (positive = shrink start / extend end,
- *                    negative = extend start / shrink end)
- */
 export function rippleTrimItem(id: string, handle: 'start' | 'end', trimDelta: number): void {
   if (trimDelta === 0) return
   execute(
@@ -459,15 +444,6 @@ export function rippleTrimItem(id: string, handle: 'start' | 'end', trimDelta: n
   )
 }
 
-/**
- * Rolling edit
- * Trims the left clip's end and the right clip's start by the same amount,
- * keeping total timeline duration unchanged.
- *
- * @param leftId - ID of the left clip (its end edge is being adjusted)
- * @param rightId - ID of the right clip (its start edge is being adjusted)
- * @param editPointDelta - Frames to move the edit point (positive = right, negative = left)
- */
 export function rollingTrimItems(leftId: string, rightId: string, editPointDelta: number): void {
   if (editPointDelta === 0) return
 
@@ -517,15 +493,10 @@ export function rollingTrimItems(leftId: string, rightId: string, editPointDelta
       }
       if (clampedEditPointDelta === 0) return
 
-      // Order matters: shrink first, then extend. The internal _trimItemEnd/_trimItemStart
-      // methods have clampToAdjacentItems guards that prevent extending into a neighbor.
-      // By shrinking the losing clip first, we free up space for the gaining clip to extend into.
       if (clampedEditPointDelta > 0) {
-        // Edit point moves right: right clip shrinks (frees space), then left clip extends
         itemsStore._trimItemStart(rightId, clampedEditPointDelta)
         itemsStore._trimItemEnd(leftId, clampedEditPointDelta)
       } else {
-        // Edit point moves left: left clip shrinks (frees space), then right clip extends
         itemsStore._trimItemEnd(leftId, clampedEditPointDelta)
         itemsStore._trimItemStart(rightId, clampedEditPointDelta)
       }
@@ -551,7 +522,6 @@ export function rollingTrimItems(leftId: string, rightId: string, editPointDelta
         }
       }
 
-      // Repair transitions for both clips
       const affectedIds = counterpartPair
         ? [leftId, rightId, counterpartPair.leftCounterpart.id, counterpartPair.rightCounterpart.id]
         : [leftId, rightId]
@@ -564,15 +534,6 @@ export function rollingTrimItems(leftId: string, rightId: string, editPointDelta
   )
 }
 
-/**
- * Slip edit: shift the source window (sourceStart/sourceEnd) within a clip
- * without changing its position or duration on the timeline.
- *
- * Only works on video/audio items that have explicit source bounds.
- *
- * @param id - ID of the clip to slip
- * @param slipDelta - Frames to shift the source window (positive = later in source, negative = earlier)
- */
 export function slipItem(id: string, slipDelta: number): void {
   if (slipDelta === 0) return
 
@@ -638,16 +599,6 @@ export function slipItem(id: string, slipDelta: number): void {
   )
 }
 
-/**
- * Slide edit: move a clip on the timeline while adjusting its neighboring clips.
- * The left neighbor's end extends/shrinks and the right neighbor's start extends/shrinks,
- * keeping total timeline duration unchanged.
- *
- * @param id - ID of the clip being slid
- * @param slideDelta - Frames to slide (positive = right, negative = left)
- * @param leftNeighborId - ID of the left adjacent clip (null if none)
- * @param rightNeighborId - ID of the right adjacent clip (null if none)
- */
 export function slideItem(
   id: string,
   slideDelta: number,
@@ -662,7 +613,6 @@ export function slideItem(
       const itemsStore = useItemsStore.getState()
       const items = itemsStore.items
       const transitions = useTransitionsStore.getState().transitions
-      // Verify the target clip exists before mutating neighbors
       const item = items.find((i) => i.id === id)
       if (!item) return
       const leftNeighbor = leftNeighborId
@@ -774,8 +724,6 @@ export function slideItem(
       const itemFromBefore = item.from
       const itemSourceStartBefore = item.sourceStart ?? 0
 
-      // For split-contiguous A-B-C chains, preserve source continuity by shifting
-      // the slid clip's source window by the same source-space delta as slide.
       const continuitySourceDelta = computeSlideContinuitySourceDelta(
         item,
         leftNeighbor,
@@ -784,9 +732,7 @@ export function slideItem(
         timelineFps,
       )
 
-      // Adjust neighbors (order: shrink first, then extend — same as rolling edit)
       if (clampedSlideDelta > 0) {
-        // Sliding right: right neighbor shrinks start (frees space), left neighbor extends end
         if (rightNeighborId) {
           itemsStore._trimItemStart(rightNeighborId, clampedSlideDelta, { skipAdjacentClamp: true })
         }
@@ -794,7 +740,6 @@ export function slideItem(
           itemsStore._trimItemEnd(leftNeighborId, clampedSlideDelta, { skipAdjacentClamp: true })
         }
       } else {
-        // Sliding left: left neighbor shrinks end (frees space), right neighbor extends start
         if (leftNeighborId) {
           itemsStore._trimItemEnd(leftNeighborId, clampedSlideDelta, { skipAdjacentClamp: true })
         }
@@ -803,7 +748,6 @@ export function slideItem(
         }
       }
 
-      // Move the slid clip
       itemsStore._moveItem(id, item.from + clampedSlideDelta)
       if (
         continuitySourceDelta !== 0 &&
@@ -823,9 +767,6 @@ export function slideItem(
           ? updatedItem.sourceStart - itemSourceStartBefore
           : 0
 
-      // Find the companion's own adjacent neighbors — may differ from the
-      // primary's linked counterparts (e.g. a solo audio clip next to the
-      // companion that has no video counterpart).
       if (synchronizedCounterpart && actualSlideDelta !== 0) {
         if (actualSlideDelta > 0) {
           if (cpRightAdj) {
@@ -859,7 +800,6 @@ export function slideItem(
         }
       }
 
-      // Repair transitions for all affected items
       const affectedIds = [id]
       if (leftNeighborId) affectedIds.push(leftNeighborId)
       if (rightNeighborId) affectedIds.push(rightNeighborId)

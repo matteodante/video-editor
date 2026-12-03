@@ -142,15 +142,12 @@ fn glassMosaicFragment(input: VertexOutput) -> @location(0) vec4f {
   let aberration = params.settingsB.x;
   let aspect = max(params.settingsB.w, 0.0001);
 
-  // Square-ish cells: cellsX counts columns across the width; rows scale by
-  // aspect so each tile stays roughly square regardless of frame proportions.
   let cellUvSize = vec2f(1.0 / cells, aspect / cells);
   let grid = input.uv / cellUvSize;
-  let local = fract(grid) - 0.5;                 // -0.5..0.5 within the cell
-  let localUv = local * cellUvSize;              // same offset, in uv space
+  let local = fract(grid) - 0.5;
+  let localUv = local * cellUvSize;
 
-  // Spherical lens: magnify toward each cell centre, fading out near the rim.
-  let dd = dot(local * 2.0, local * 2.0);        // 0 centre .. up to 2 at corners
+  let dd = dot(local * 2.0, local * 2.0);
   let lens = amount * pow(clamp(1.0 - dd, 0.0, 1.0), 0.5);
   let sampleUv = input.uv - localUv * lens;
 
@@ -166,20 +163,16 @@ fn glassMosaicFragment(input: VertexOutput) -> @location(0) vec4f {
     color = textureSample(inputTex, texSampler, sampleUv);
   }
 
-  // Rounded-square edge factor: 0 at the cell centre, 1 at the rim.
   let edge = max(abs(local.x), abs(local.y)) * 2.0;
   let fw = fwidth(edge) + 0.001;
 
-  // Bright bevel just inside each cell border.
   var highlights = smoothstep(1.0 - 6.0 * fw, 1.0 - 2.0 * fw, edge);
   highlights *= highlightsAmount;
 
-  // Darker mortar at the seams + a gentle vignette toward the rim.
   let gap = smoothstep(1.0 - 2.0 * fw, 1.0, edge);
   var shadows = pow(edge, 3.0) * 0.5 + gap;
   shadows = clamp(shadows * shadowsAmount, 0.0, 1.0);
 
-  // Diagonal bevel (light from top-left) gives each tile a glassy roundness.
   let bevel = (-local.x - local.y) * amount * 0.5;
 
   let shadowColor = params.colorShadow;

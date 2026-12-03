@@ -1,27 +1,11 @@
-//! What one item's transform reads from the others, as 0.1.11 resolves it for each frame it draws
-//! (`resolveItemTransformAtFrame` in `runtime/composition-runtime/utils/frame-scene.ts`): its keyframes, then a direct
-//! link replacing a property with another layer's (`DirectPropertyLink`), then an expression on top
-//! (`crate::expression`), all in `resolveAnimatedTransform` (`features/keyframes/utils/animated-transform-resolver.ts`);
-//! then its transform parent's change since the two were bound (`shared/utils/transform-parenting.ts`), up the chain of
-//! parents. A null (`controller`) is an item of this graph that draws nothing.
-//!
-//! Ported in 0.1.11's order with its caches and its guard against cycles, so a cycle (a project can carry one though the
-//! editor never makes it) falls back exactly where 0.1.11 does; held to its answers by `tests/transform_graph_oracle.rs`.
-//! A link's source is read without the project's frame rate (0.1.11 resolves it without the context that carries it, so
-//! a temporal ease there times at 30 fps), and without its own expression; an expression's `prop` reads the other
-//! layer's value after its link and expression. Links and parents never leave their composition.
-
 use std::collections::{HashMap, HashSet};
 
 use crate::expression::{self, Value, js_max};
 use crate::keyframes::{ItemKeyframes, Property, VectorProperty, interpolate};
 use crate::transforms::{ResolvedTransform, TransformOverride};
 
-/// The frame rate a vector lane times its temporal ease at when no project frame rate reaches it
-/// (`vector-interpolation.ts`'s `DEFAULT_FPS`).
 const DEFAULT_FPS: f64 = 30.0;
 
-/// A property a link or an expression drives or reads (`DirectLinkableProperty`, but a shape's, which v2 refuses).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Linkable {
     Scalar(Property),
@@ -29,7 +13,6 @@ pub enum Linkable {
 }
 
 impl Linkable {
-    /// The property named `name`, if it is a transform's scalar or one of the three vectors.
     pub fn parse(name: &str) -> Option<Linkable> {
         Some(match name {
             "x" => Linkable::Scalar(Property::X),
@@ -49,7 +32,6 @@ impl Linkable {
     }
 }
 
-/// `isShapeAnimatableProperty`: a shape's property, which a link or an expression may name and v2 does not read yet.
 pub fn is_shape_property(name: &str) -> bool {
     matches!(
         name,
@@ -63,8 +45,6 @@ pub fn is_shape_property(name: &str) -> bool {
     )
 }
 
-/// A direct link (`DirectPropertyLink`): `target` follows `source` of the item `source_item`, read `offset` frames
-/// earlier; a source no link can read (`None`: another animatable property) leaves the target as it is.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Link {
     pub target: Linkable,
@@ -74,7 +54,6 @@ pub struct Link {
     pub offset: f64,
 }
 
-/// An expression on `target` (`PropertyExpression`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Expression {
     pub target: Linkable,
@@ -82,7 +61,6 @@ pub struct Expression {
     pub enabled: bool,
 }
 
-/// A transform's pose kept by a binding (`TransformReference`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Reference {
     pub x: f64,
@@ -92,8 +70,6 @@ pub struct Reference {
     pub rotation: f64,
 }
 
-/// A transform parent (`TransformParentBinding`): the parent (none: a detached basis), its pose and the child's local
-/// and world poses when they were bound.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Binding {
     pub parent: Option<String>,
@@ -102,7 +78,6 @@ pub struct Binding {
     pub child_world: Reference,
 }
 
-/// A stored `TransformReference`: its five numbers, the size positive (`transformReferenceSchema`).
 fn parse_reference(v: &serde_json::Value, what: &str) -> Result<Reference, String> {
     let n = |key: &str| {
         v.get(key)
@@ -122,7 +97,6 @@ fn parse_reference(v: &serde_json::Value, what: &str) -> Result<Reference, Strin
     })
 }
 
-/// A stored `transformParent` (`transformParentSchema`).
 pub fn parse_binding(v: &serde_json::Value, what: &str) -> Result<Binding, String> {
     parse_binding_with_warnings(v, what, &mut Vec::new())
 }
@@ -173,9 +147,6 @@ pub fn parse_binding_with_warnings(
     })
 }
 
-/// An item as the graph reads it: its start, its transform before animation (`resolveTransform` with its source's
-/// size), its keyframes (lanes, links, expressions), its Motion Library live layers and procedural modifiers, its
-/// logical canvas dimensions (for procedural modifiers), its parent and any live preview override.
 #[derive(Clone, Copy)]
 pub struct Node<'a> {
     pub from: f64,
@@ -185,29 +156,22 @@ pub struct Node<'a> {
     pub motion_modifiers: &'a [crate::motion::MotionModifier],
     pub canvas: (f64, f64),
     pub binding: Option<&'a Binding>,
-    /// What an editor holding the item draws in place of its transform (M4): applied to [`local`]'s result.
     pub live: Option<&'a TransformOverride>,
 }
 
-/// The items of one composition, by id (`getItem` with `getKeyframes`).
 pub trait Items {
     fn node(&self, id: &str) -> Option<Node<'_>>;
 }
 
-/// `hasKeyframeAnimation`: a lane with a keyframe, an enabled link or an enabled expression.
 pub fn animates(k: &ItemKeyframes) -> bool {
     k.animates() || k.links.iter().any(|l| l.enabled) || k.expressions.iter().any(|e| e.enabled)
 }
 
-/// `resolveItemTransformAtFrame` with both getters: the item `id`'s transform at the composition's `frame`, its
-/// keyframes, links and expressions resolved at its own frame, then its parents'. `None` when there is no such item.
 pub fn world(items: &dyn Items, id: &str, frame: f64, fps: f64) -> Option<ResolvedTransform> {
     let node = items.node(id)?;
     Some(world_of(items, id, node, frame, fps))
 }
 
-/// [`world`] for an item read as `node` rather than as `items` holds it: a transition's participant, its start
-/// stretched over the transition's window (`applyRenderTimelineSpan`), its parents and sources as stored.
 pub fn world_of(
     items: &dyn Items,
     id: &str,
@@ -219,8 +183,6 @@ pub fn world_of(
     hierarchy(items, id, Some(node), frame, fps, &mut state).expect("the item's own node")
 }
 
-/// `resolveItemTransformAtRelativeFrame` with the context: the item's own transform at the composition's `frame`,
-/// before its parents (`animated` -> `motionLayers` -> `motionModifiers` -> `livePreview.transform`).
 pub fn local(
     items: &dyn Items,
     id: &str,
@@ -244,17 +206,12 @@ pub fn local(
         node.canvas.0,
         node.canvas.1,
     );
-    // an editor holding the item: its values replace the resolved ones, before the parents (0.1.11's preview override)
     if let Some(live) = node.live {
         live.apply(&mut resolved);
     }
     resolved
 }
 
-// ---- links and expressions (`animated-transform-resolver.ts`)
-
-/// The composition time a link or an expression is read at (`LinkedPropertyEvaluationContext`): the frame shared by
-/// the target and its sources, and the project's frame rate.
 #[derive(Clone, Copy)]
 struct Context {
     frame: f64,
@@ -280,7 +237,6 @@ enum Dependency {
     Expression(String, Linkable),
 }
 
-/// `LinkedTransformEvaluationState`: each cache keyed by the dependency and the frame it was read at.
 #[derive(Default)]
 struct State {
     scalars: HashMap<(Dependency, u64), f64>,
@@ -351,8 +307,6 @@ fn expression_for(k: Option<&ItemKeyframes>, target: Linkable) -> Option<&Expres
         .find(|e| e.target == target && e.enabled)
 }
 
-/// The item's transform from its own lanes alone, as a link's source is read (`resolveAnimatedTransform` without a
-/// context).
 fn bare(node: &Node<'_>, frame: f64) -> ResolvedTransform {
     match node.keyframes {
         Some(k) => k.transform(&node.base, frame - node.from, DEFAULT_FPS),
@@ -360,12 +314,10 @@ fn bare(node: &Node<'_>, frame: f64) -> ResolvedTransform {
     }
 }
 
-/// `getPreExpressionValue` for a transform's scalar.
 fn pre_expression(node: &Node<'_>, p: Property, c: Context) -> f64 {
     get(&bare(node, c.frame), p)
 }
 
-/// `getPreLinkVectorValue`.
 fn pre_link_vector(node: &Node<'_>, p: VectorProperty, c: Context) -> [f64; 2] {
     let base = node.base;
     let r = bare(node, c.frame);
@@ -387,7 +339,6 @@ fn pre_link_vector(node: &Node<'_>, p: VectorProperty, c: Context) -> [f64; 2] {
     }
 }
 
-/// `resolveLinkedPropertyValue`.
 fn linked_scalar(
     items: &dyn Items,
     id: &str,
@@ -426,7 +377,6 @@ fn linked_scalar(
     value
 }
 
-/// `resolveLinkedVectorValue`.
 fn linked_vector(
     items: &dyn Items,
     id: &str,
@@ -461,7 +411,6 @@ fn linked_vector(
     value
 }
 
-/// `resolveReferencedExpressionProperty`: what `prop(id, name)` reads.
 fn referenced(items: &dyn Items, id: &str, name: &str, c: Context, s: &mut State) -> Option<Value> {
     let node = items.node(id)?;
     match Linkable::parse(name)? {
@@ -478,7 +427,6 @@ fn referenced(items: &dyn Items, id: &str, name: &str, c: Context, s: &mut State
     }
 }
 
-/// `resolvePropertyExpressionValue`: the value after the target's expression, or the value before it and why.
 fn expressed(
     items: &dyn Items,
     id: &str,
@@ -523,7 +471,6 @@ fn expressed(
     (value, None)
 }
 
-/// `VectorTransformAnimation`: the transform as the coupled lanes leave it, and which of them drive it.
 struct Vectors {
     result: ResolvedTransform,
     position: bool,
@@ -541,7 +488,6 @@ impl Vectors {
         }
     }
 
-    /// `getVectorTransformValue`.
     fn value(&self, p: VectorProperty, base: &ResolvedTransform) -> [f64; 2] {
         let r = &self.result;
         match p {
@@ -562,7 +508,6 @@ impl Vectors {
         }
     }
 
-    /// `applyVectorTransformValue`: the value set, and its lane counted as driving it.
     fn apply(&mut self, p: VectorProperty, [x, y]: [f64; 2], base: &ResolvedTransform) {
         match p {
             VectorProperty::Position => {
@@ -582,7 +527,6 @@ impl Vectors {
     }
 }
 
-/// `resolveAnimatedTransform` with its context (without one it is `ItemKeyframes::transform` at 30 fps, `bare`).
 fn animated(
     items: &dyn Items,
     id: &str,
@@ -591,7 +535,6 @@ fn animated(
     frame: f64,
     c: Context,
 ) -> ResolvedTransform {
-    // the coupled lanes alone, then which of them hold a keyframe
     let mut v = Vectors {
         result: vector_lanes(base, k, frame, c.fps),
         position: !k.vector_lane(VectorProperty::Position).is_empty(),
@@ -654,7 +597,6 @@ fn animated(
     v.result
 }
 
-/// `resolveVectorTransformAnimation`'s result: the coupled lanes over the base, the scalar ones untouched.
 fn vector_lanes(
     base: &ResolvedTransform,
     k: &ItemKeyframes,
@@ -667,8 +609,6 @@ fn vector_lanes(
     };
     only_vectors.transform(base, frame, fps)
 }
-
-// ---- parents (`transform-parenting.ts`)
 
 const MIN_DIMENSION: f64 = 0.000001;
 
@@ -731,8 +671,6 @@ fn reference(t: &ResolvedTransform) -> Reference {
     }
 }
 
-/// V8's `Math.hypot` of two numbers: each normalized by the larger, the squares summed with Kahan's compensation, the
-/// square root scaled back (so its last bit follows 0.1.11's, not the C library's `hypot`).
 fn js_hypot(x: f64, y: f64) -> f64 {
     if x.is_infinite() || y.is_infinite() {
         return f64::INFINITY;
@@ -756,8 +694,6 @@ fn js_hypot(x: f64, y: f64) -> f64 {
     sum.sqrt() * max
 }
 
-/// `applyMatrix`: the local transform placed by `m`, its size, rotation and anchor read back from it (a shear is lost),
-/// its anchor and corner radius scaled with it.
 fn apply(local: &ResolvedTransform, m: Affine) -> ResolvedTransform {
     let width = js_max(MIN_DIMENSION, js_hypot(m.a, m.b));
     let det = m.a * m.d - m.b * m.c;
@@ -777,7 +713,6 @@ fn apply(local: &ResolvedTransform, m: Affine) -> ResolvedTransform {
     }
 }
 
-/// `applyTransformParentBinding`.
 fn apply_binding(
     local: &ResolvedTransform,
     binding: &Binding,
@@ -804,7 +739,6 @@ struct Hierarchy {
     active: HashSet<String>,
 }
 
-/// `resolveTransformHierarchy`.
 fn hierarchy(
     items: &dyn Items,
     id: &str,

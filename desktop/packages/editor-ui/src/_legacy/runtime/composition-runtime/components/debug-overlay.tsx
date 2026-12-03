@@ -2,64 +2,25 @@ import React, { useCallback, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 
 interface DebugOverlayProps {
-  /** Unique identifier for the item */
   id?: string
-  /** Timeline start frame of the item */
   from?: number
-  /** Playback speed multiplier */
   speed: number
-  /** Original trimBefore value (frames) */
   trimBefore: number
-  /** Clamped/safe trimBefore value (frames) */
   safeTrimBefore: number
-  /** Source start position (frames) */
   sourceStart?: number
-  /** Source end position bound (frames) */
   sourceEnd?: number
-  /** Effective source end bound used for clamping (frames) */
   sourceEndBound?: number
-  /** Total source duration (frames) */
   sourceDuration: number
-  /** Timeline duration (frames) */
   durationInFrames: number
-  /** Source frames needed for playback */
   sourceFramesNeeded: number
-  /** Source end position needed (frames) */
   sourceEndPosition: number
-  /** Source media fps used for source frame conversions */
   sourceFps?: number
-  /** Whether seek position is invalid */
   isInvalidSeek: boolean
-  /** Whether playback would exceed source */
   exceedsSource: boolean
-  /** Frames per second for time calculations */
   fps?: number
-  /** Position of overlay */
   position?: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'
 }
 
-/**
- * Debug overlay component for Composition video items
- *
- * Shows detailed information about video timing, trimming, and playback.
- * Useful for diagnosing issues with sped-up clips, trimming, and exports.
- *
- * Usage:
- * ```tsx
- * <DebugOverlay
- *   id={item.id}
- *   speed={playbackRate}
- *   trimBefore={trimBefore}
- *   safeTrimBefore={safeTrimBefore}
- *   sourceDuration={sourceDuration}
- *   durationInFrames={item.durationInFrames}
- *   sourceFramesNeeded={sourceFramesNeeded}
- *   sourceEndPosition={sourceEndPosition}
- *   isInvalidSeek={isInvalidSeek}
- *   exceedsSource={exceedsSource}
- * />
- * ```
- */
 export const DebugOverlay: React.FC<DebugOverlayProps> = ({
   id,
   from,
@@ -79,11 +40,8 @@ export const DebugOverlay: React.FC<DebugOverlayProps> = ({
   exceedsSource,
   position = 'top-left',
 }) => {
-  // Debug overlay is only rendered during preview (not during export)
-  // so we can always assume preview mode
   const isPreview = true
 
-  // Track player container position for portal mode
   const [containerRect, setContainerRect] = useState<DOMRect | null>(null)
 
   useEffect(() => {
@@ -98,7 +56,6 @@ export const DebugOverlay: React.FC<DebugOverlayProps> = ({
 
     updateRect()
 
-    // Update on resize/scroll
     const observer = new ResizeObserver(updateRect)
     observer.observe(container)
     window.addEventListener('scroll', updateRect, true)
@@ -160,7 +117,6 @@ export const DebugOverlay: React.FC<DebugOverlayProps> = ({
     exceedsSource,
   ])
 
-  // Calculate position for portal mode (anchored to player container bottom-right)
   const portalPositionStyles: React.CSSProperties = containerRect
     ? {
         position: 'fixed' as const,
@@ -262,8 +218,6 @@ export const DebugOverlay: React.FC<DebugOverlayProps> = ({
     </div>
   )
 
-  // In preview mode, use portal to escape the player's stacking context
-  // This allows the button to be clickable above the GizmoOverlay
   if (isPreview && typeof document !== 'undefined') {
     return createPortal(content, document.body)
   }

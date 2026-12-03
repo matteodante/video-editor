@@ -4,7 +4,6 @@ interface RecoverDevVitePreloadOptions {
   onSaveFailure: () => void | Promise<void>
 }
 
-/** Save before navigating so stale-module recovery never discards editor changes. */
 export async function recoverDevVitePreload({
   save,
   reload,

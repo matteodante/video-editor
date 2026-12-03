@@ -1,10 +1,3 @@
-/**
- * The two rows under "Smooth slow motion" while it is on Optical flow (design 11.24, option 2b): "Motion detail"
- * (normal, high) and "Hard edges" (mix the frames, nearest frame). `MotionBlurRows` draws them and stores each choice
- * through `setMotionBlur`, so one choice is one undo step for every selected clip; the defaults are the first entries,
- * which a clip stores as nothing.
- */
-
 import { useTranslation } from 'react-i18next'
 import {
   Select,
@@ -18,9 +11,7 @@ import { FLOW_DETAILS, FLOW_EDGES, isFlowDetail, isFlowEdges } from '../settings
 import type { FlowDetail, FlowEdges } from '../types'
 
 interface OpticalFlowRowsProps {
-  /** The motion detail the rows show (the first selected clip's) */
   detail: FlowDetail
-  /** The hard edges choice the rows show */
   edges: FlowEdges
   onDetail: (detail: FlowDetail) => void
   onEdges: (edges: FlowEdges) => void

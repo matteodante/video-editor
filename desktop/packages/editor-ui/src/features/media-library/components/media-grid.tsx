@@ -34,9 +34,7 @@ import {
 
 interface MediaGridProps {
   onMediaSelect?: (mediaId: string) => void
-  /** Grid item size (1 = largest, 5 = smallest) */
   itemSize?: number
-  /** When provided, renders these items instead of pulling from the store */
   items?: MediaMetadata[]
 }
 
@@ -100,7 +98,6 @@ const MediaGridBase = memo(function MediaGridBase({
       const currentFilteredItems = filteredItemsRef.current
       const mediaStore = useMediaLibraryStore.getState()
 
-      // Shift click: select range from last selected item to this item
       if (event?.shiftKey && lastSelectedIdRef.current) {
         const lastIndex = currentFilteredItems.findIndex(
           (item) => item.id === lastSelectedIdRef.current,
@@ -114,7 +111,6 @@ const MediaGridBase = memo(function MediaGridBase({
             .slice(startIndex, endIndex + 1)
             .map((item) => item.id)
 
-          // If Ctrl/Cmd is also held, add range to existing selection
           if (event.ctrlKey || event.metaKey) {
             const newSelection = [...new Set([...mediaStore.selectedMediaIds, ...rangeIds])]
             mediaStore.setSelection({
@@ -122,16 +118,13 @@ const MediaGridBase = memo(function MediaGridBase({
               compositionIds: mediaStore.selectedCompositionIds,
             })
           } else {
-            // Replace selection with range
             mediaStore.setSelection({ mediaIds: rangeIds, compositionIds: [] })
           }
         }
       } else if (event?.ctrlKey || event?.metaKey) {
-        // Ctrl/Cmd click: toggle selection (add/remove from current selection)
         mediaStore.toggleMediaSelection(mediaId)
         lastSelectedIdRef.current = mediaId
       } else {
-        // Normal click: select only this item (clear others)
         mediaStore.setSelection({ mediaIds: [mediaId], compositionIds: [] })
         lastSelectedIdRef.current = mediaId
       }
@@ -140,20 +133,17 @@ const MediaGridBase = memo(function MediaGridBase({
     [onMediaSelect],
   )
 
-  // Show delete confirmation dialog (called from MediaCard)
   const handleCardDelete = useCallback((mediaIds: string[]) => {
     if (mediaIds.length === 0) return
     setMediaIdsToDelete(mediaIds)
     setShowDeleteDialog(true)
   }, [])
 
-  // Actually delete after confirmation
   const handleConfirmDelete = async () => {
     if (mediaIdsToDelete.length === 0 || shadowPieceCount === null) return
 
     setShowDeleteDialog(false)
     try {
-      // First remove timeline items that reference this media
       if (affectedMediaImpact.itemIds.length > 0) {
         const removedTimelineReferences = removeProjectItems(affectedMediaImpact.itemIds)
         const currentProjectId = useMediaLibraryStore.getState().currentProjectId
@@ -173,7 +163,6 @@ const MediaGridBase = memo(function MediaGridBase({
       }
     } catch (error) {
       logger.error('Failed to delete media:', error)
-      // Error is already set in store
     } finally {
       setMediaIdsToDelete([])
     }
@@ -184,7 +173,6 @@ const MediaGridBase = memo(function MediaGridBase({
     setMediaIdsToDelete([])
   }, [])
 
-  // Handle relinking a broken media file
   const handleRelink = useCallback(
     async (mediaId: string) => {
       try {
@@ -209,7 +197,6 @@ const MediaGridBase = memo(function MediaGridBase({
     [relinkMedia, relinkMediaPath],
   )
 
-  // Handle click on empty state to open file picker
   const handleEmptyStateClick = useCallback(async () => {
     try {
       await importMedia()
@@ -236,7 +223,6 @@ const MediaGridBase = memo(function MediaGridBase({
     [filteredItems, handleCardDelete, handleCardSelect, handleRelink, setSourcePreviewMediaId],
   )
 
-  // Main container with dropzone functionality
   return (
     <div>
       {/* Content */}

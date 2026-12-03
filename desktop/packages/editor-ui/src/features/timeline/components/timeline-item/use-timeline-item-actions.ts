@@ -66,12 +66,6 @@ let cachedSelectionCapabilities: SelectionCapabilities = {
   canUnlink: false,
 }
 
-/**
- * Context-menu capabilities are selection-wide, but every mounted clip renders
- * its own menu trigger. Cache the shared calculation by the stable Zustand
- * array references so a multi-select drag does the work once instead of once
- * per selected clip on both drag start and drag end.
- */
 function getSelectionCapabilities(): SelectionCapabilities {
   const selectedItemIds = useSelectionStore.getState().selectedItemIds
   const itemsState = useItemsStore.getState()
@@ -225,9 +219,6 @@ export function useTimelineItemActions({
         return
       }
 
-      // Start directly rather than via requestAnimationFrame: rAF is suspended while the
-      // tab is hidden/occluded, which would leave caption generation hung until the tab
-      // regained focus. Transcription runs in workers, so there's no paint to wait for.
       void generateCaptionItemsForClip(item.mediaId, item.id, { model, ...options })
     },
     [item.id, item.mediaId, item.type, isBroken],
@@ -244,8 +235,6 @@ export function useTimelineItemActions({
       callbacks?: CaptionGenerationCallbacks,
     ) => {
       handleCaptionGeneration(values.model, {
-        // The dialog path is always "generate fresh captions". Existing
-        // transcripts are auto-enabled as virtual captions when clips load.
         forceTranscription: true,
         replaceExisting: hasExistingCaptions,
         quantization: values.quantization,
@@ -267,7 +256,6 @@ export function useTimelineItemActions({
   const clipFrom = item.from
 
   const handleCreatePreComp = useCallback(() => {
-    // Capture selection synchronously - context menu close may clear it before the dynamic import resolves.
     const ids = useSelectionStore.getState().selectedItemIds
     createPreComp(undefined, ids)
   }, [])
@@ -378,8 +366,6 @@ export function useTimelineItemActions({
             },
           })
 
-          // Persist scene cuts to the workspace so the next session/window
-          // doesn't need to recompute. Fire-and-forget — UX proceeds regardless.
           if (cuts.length > 0) {
             void saveScenes({
               mediaId,
@@ -399,7 +385,6 @@ export function useTimelineItemActions({
           }
 
           const clipDuration = item.durationInFrames
-          // Source trims use native FPS; scene boundaries are persisted as source time.
           const sourceStartSeconds = (sourceStart ?? 0) / mediaFps
           const splitFrames = mapSceneCutTimesToTimelineFrames({
             cuts,
@@ -432,7 +417,6 @@ export function useTimelineItemActions({
             video.onerror = null
             video.src = ''
           }
-          // Only remove overlay if this run still owns the controller
           if (sceneDetectionAbortRef.current === abortController) {
             useTimelineItemOverlayStore.getState().removeOverlay(clipId, SCENE_DETECTION_OVERLAY_ID)
           }

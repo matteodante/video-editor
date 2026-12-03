@@ -1,13 +1,3 @@
-/**
- * Drives RIFE frame interpolation jobs and imports each result into the media library.
- *
- * One job at a time: RIFE saturates the GPU, so a second concurrent render makes both slower
- * without finishing either sooner.
- *
- * Statuses are keyed by the *source* media id — that is what the user sees a spinner on. The
- * generated item arrives via `onMediaCreated`, which the store wires to `prependMediaItem`.
- */
-
 import type { InterpolationFactor } from '@/_legacy/infrastructure/interpolation'
 import { createLogger } from '@/shared/logging/logger'
 import { createManagedWorker } from '@/shared/utils/managed-worker'
@@ -58,7 +48,6 @@ type InterpolationSourceInput =
   | InterpolationUrlSource
 
 interface InterpolationRequest {
-  /** The source media item; statuses and progress are reported against this id. */
   mediaId: string
   projectId: string
   fileName: string
@@ -127,7 +116,6 @@ export class FrameInterpolationService {
     this.mediaListener = listener
   }
 
-  /** Only video sources have frames to interpolate between. */
   canInterpolate(mimeType: string): boolean {
     return mimeType.startsWith('video/')
   }
@@ -174,7 +162,6 @@ export class FrameInterpolationService {
     this.workerManager.getWorker().postMessage(message)
   }
 
-  /** Throttled: a render can emit thousands of progress ticks. */
   private emitProgress(
     job: Job,
     progress: number,
@@ -304,11 +291,6 @@ export class FrameInterpolationService {
       const file = new File([rendered], interpolatedFileName(job.fileName, outputFps), {
         type: 'video/mp4',
       })
-      // Imported lazily. The media-library store imports this service, so a static import
-      // would drag media-library-service's whole graph (mediabunny, OPFS, thumbnails) into
-      // every consumer of the store. The `media-library-service-loader` wrapper is avoided
-      // deliberately: it registers a loader at import time, a side effect the store's tests
-      // stub out.
       const { mediaLibraryService } = await import('./media-library-service')
       if (this.cancelledJobIds.has(job.jobId)) return
       const media = await mediaLibraryService.importGeneratedVideo(file, job.projectId, {

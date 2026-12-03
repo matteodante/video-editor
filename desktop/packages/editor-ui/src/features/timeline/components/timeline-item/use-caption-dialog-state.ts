@@ -51,7 +51,6 @@ export interface CaptionDialogState {
   setDialogOpen: (next: boolean) => void
   setDialogError: (message: string | null) => void
   dialogError: string | null
-  /** "Generate Captions" / "Regenerate Captions": insert from the transcript, or ask for one. */
   handleGenerateCaptions: () => void
   handleExtractEmbeddedSubtitles: (() => Promise<void>) | undefined
   handleConsolidateCaptionsToSegment: (() => Promise<void>) | undefined
@@ -201,8 +200,6 @@ export function useCaptionDialogState({
       try {
         const transcript = await mediaTranscriptionService.getTranscript(mediaId)
         if (!transcript) {
-          // No transcript yet: the dialog asks for the model/language first, and its
-          // completion inserts the caption items.
           openDialog()
           return
         }

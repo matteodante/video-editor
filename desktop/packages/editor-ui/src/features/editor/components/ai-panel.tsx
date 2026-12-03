@@ -112,10 +112,6 @@ const MUSIC_PROMPT_PRESETS = [
   },
 ]
 
-/**
- * Measured first-use model transfers in the feature pass (docs/feature-pass.md), in MB.
- * The hint is shown only while the model is not cached.
- */
 const TTS_FIRST_USE_DOWNLOAD_MB: Record<StoredTtsEngine, number> = {
   kokoro: 326,
   moss: 763,
@@ -276,7 +272,6 @@ interface AudioGeneration {
   summary: string
   details: string
   tags: string[]
-  /** null = unsaved, string = saved media ID */
   savedMediaId: string | null
   saving: boolean
 }
@@ -414,7 +409,6 @@ export const AiPanel = memo(function AiPanel() {
   const ttsTextareaRef = useRef<HTMLTextAreaElement>(null)
   const generationUrlsRef = useRef<Set<string>>(new Set())
 
-  // Revoke all blob URLs on unmount
   useEffect(() => {
     setMusicDuration((previous) =>
       Math.min(
@@ -424,7 +418,6 @@ export const AiPanel = memo(function AiPanel() {
     )
   }, [currentMusicModel.maxDurationSeconds, currentMusicModel.minDurationSeconds])
 
-  // Abort in-flight generation and revoke all blob URLs on unmount
   useEffect(() => {
     const urls = generationUrlsRef.current
     return () => {
@@ -438,7 +431,6 @@ export const AiPanel = memo(function AiPanel() {
     }
   }, [])
 
-  // Say what a first use will download, but only while this engine's model is not cached.
   useEffect(() => {
     let cancelled = false
     setTtsDownloadHint(null)
@@ -539,8 +531,6 @@ export const AiPanel = memo(function AiPanel() {
     ttsEngine === 'kokoro' ? 'WebGPU' : ttsEngine === 'moss' ? 'CPU' : 'WebGPU/WASM'
   const currentTtsRuntimeLabel =
     ttsEngine === 'kokoro' ? 'Kokoro TTS Best' : ttsEngine === 'moss' ? 'MOSS Nano' : 'Supertonic 3'
-
-  // --- actions ---
 
   const handleTtsGenerate = useCallback(async () => {
     const requestError = resolveTtsRequestError({
@@ -743,8 +733,6 @@ export const AiPanel = memo(function AiPanel() {
 
         await loadMediaItems()
         selectMedia([media.id])
-        // Remove from tracked URLs so unmount cleanup won't revoke a URL
-        // that may be referenced by a timeline item's src
         generationUrlsRef.current.delete(generation.objectUrl)
         updateGenerationInList(setGenerations, generation.id, {
           saving: false,
@@ -789,8 +777,6 @@ export const AiPanel = memo(function AiPanel() {
       setGenerations: Dispatch<SetStateAction<AudioGeneration[]>>,
       setError: Dispatch<SetStateAction<string | null>>,
     ) => {
-      // Saving is asynchronous, so capture the user's intended insertion point
-      // when they click rather than after the media import finishes.
       const insertionFrame = usePlaybackStore.getState().currentFrame
       const media = await saveGeneration(generation, setGenerations, setError)
       if (!media) return
@@ -811,8 +797,6 @@ export const AiPanel = memo(function AiPanel() {
       setGenerations((prev) => {
         const generation = prev.find((entry) => entry.id === id)
         if (generation) {
-          // Only revoke the blob URL if it has not been saved; saved items may
-          // have their blob URL referenced by a timeline audio item's `src`.
           if (!generation.savedMediaId) {
             URL.revokeObjectURL(generation.objectUrl)
             generationUrlsRef.current.delete(generation.objectUrl)
@@ -826,8 +810,6 @@ export const AiPanel = memo(function AiPanel() {
 
   const clearGenerationList = useCallback(
     (setGenerations: Dispatch<SetStateAction<AudioGeneration[]>>) => {
-      // Only revoke blob URLs for unsaved generations; saved ones may be
-      // referenced by timeline items.
       setGenerations((prev) => {
         for (const generation of prev) {
           if (!generation.savedMediaId) {
@@ -1359,8 +1341,6 @@ export const AiPanel = memo(function AiPanel() {
     </div>
   )
 })
-
-// --- Row component ---
 
 const GenerationRow = memo(function GenerationRow({
   generation: gen,

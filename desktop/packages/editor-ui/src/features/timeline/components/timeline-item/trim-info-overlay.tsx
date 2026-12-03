@@ -1,13 +1,6 @@
 import { useState, useCallback, useLayoutEffect } from 'react'
 import { createPortal } from 'react-dom'
 
-/**
- * Floating timecode readout shown above a clip edge during a trim gesture.
- *
- * Rendered into a body portal so it escapes the clip's `contain: paint` box and
- * is positioned against the live `getBoundingClientRect()` of `anchorRef`.
- * `measureKey` forces a reposition whenever the anchored geometry changes.
- */
 export function TrimInfoOverlay({
   anchorRef,
   side,

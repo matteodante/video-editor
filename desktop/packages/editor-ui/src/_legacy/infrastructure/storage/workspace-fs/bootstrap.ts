@@ -1,8 +1,3 @@
-/**
- * Workspace folder bootstrap: run once after the user picks (or re-grants) a
- * workspace. Writes the marker file + README if they're missing.
- */
-
 import { createLogger } from '@/shared/logging/logger'
 import {
   CONTENT_DIR,
@@ -82,15 +77,11 @@ async function stripProxyKeyPrefixes(root: WorkspaceRoot): Promise<number> {
 
     try {
       if (await exists(root, newDir)) {
-        // New name already present — drop the prefixed copy and move on.
         await removeEntry(root, oldDir, { recursive: true })
         renamed++
         continue
       }
 
-      // Read every file up front. Aborting on the first unreadable file
-      // avoids a destructive half-move: we only delete oldDir once every
-      // expected file has been successfully copied to newDir.
       const files = await listDirectory(root, oldDir)
       const filePayloads: Array<{ name: string; blob: Blob }> = []
       let allReadable = true
@@ -123,8 +114,6 @@ async function stripProxyKeyPrefixes(root: WorkspaceRoot): Promise<number> {
         }
       }
       if (!allWritten) {
-        // Roll back partial writes so we leave the new location empty and the
-        // old directory untouched for a retry on next bootstrap.
         for (const name of written) {
           await removeEntry(root, [...newDir, name], { recursive: false }).catch(() => undefined)
         }
@@ -141,7 +130,6 @@ async function stripProxyKeyPrefixes(root: WorkspaceRoot): Promise<number> {
 }
 
 export async function bootstrapWorkspace(root: WorkspaceRoot): Promise<void> {
-  // README: only write when missing — never overwrite user edits.
   if (!(await exists(root, [README_FILENAME]))) {
     try {
       await writeBlob(root, [README_FILENAME], readmeTemplate)
@@ -150,8 +138,6 @@ export async function bootstrapWorkspace(root: WorkspaceRoot): Promise<void> {
     }
   }
 
-  // Marker: write on first bootstrap so we can detect "this is a real
-  // FreeCut workspace" and attach a schema version for future migrations.
   if (!(await exists(root, [MARKER_FILENAME]))) {
     const marker: WorkspaceMarker = {
       schemaVersion: WORKSPACE_SCHEMA_VERSION,
@@ -163,9 +149,6 @@ export async function bootstrapWorkspace(root: WorkspaceRoot): Promise<void> {
       logger.warn('Failed to write workspace marker', error)
     }
   } else {
-    // Marker present — may need migration. Must run before any other
-    // workspace read path in consumer code that would otherwise fail on
-    // the old layout.
     try {
       const report = await migrateWorkspaceV2(root)
       if (report.ran) {
@@ -187,10 +170,6 @@ export async function bootstrapWorkspace(root: WorkspaceRoot): Promise<void> {
     }
   }
 
-  // One-off cleanup: proxy folders historically carried an `h-`/`o-`/`f-`
-  // source-type tag. The tag carries no information the format's shape
-  // doesn't already convey, so we strip it in place. Idempotent — runs
-  // every bootstrap but is O(0) once no prefixed names remain.
   try {
     const renamed = await stripProxyKeyPrefixes(root)
     if (renamed > 0) {
@@ -200,7 +179,6 @@ export async function bootstrapWorkspace(root: WorkspaceRoot): Promise<void> {
     logger.warn('stripProxyKeyPrefixes failed', error)
   }
 
-  // Clean up any `.tmp` files stranded by a prior crash.
   try {
     const removed = await sweepStrandedTmpFiles(root, [PROJECTS_DIR, MEDIA_DIR, CONTENT_DIR])
     if (removed > 0) {

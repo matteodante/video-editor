@@ -4,10 +4,6 @@ import { Timer, Waves } from 'lucide-react'
 interface DopesheetEmptyStateProps {
   showGuidance: boolean
   fallbackMessage: string
-  /** Shown when the clip has procedural motion (modulators/audio pulse) but no
-   *  keyframes — explains why the sheet is empty even though it's animated.
-   *  Takes precedence over `showGuidance`: when set, the procedural hint is
-   *  rendered instead of the default guidance/fallback UI. */
   proceduralHint?: string
 }
 
@@ -18,7 +14,6 @@ export function DopesheetEmptyState({
 }: DopesheetEmptyStateProps) {
   const { t } = useTranslation()
 
-  // Procedural hint overrides both the guidance and fallback branches below.
   if (proceduralHint) {
     return (
       <div

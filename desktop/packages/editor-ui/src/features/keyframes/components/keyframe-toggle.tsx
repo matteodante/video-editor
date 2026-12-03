@@ -1,11 +1,3 @@
-/**
- * Keyframe toggle button component.
- * Diamond-shaped button that appears next to animatable properties.
- * - Hollow diamond: No keyframe at current frame (click to add)
- * - Filled diamond: Keyframe exists at current frame (click to remove)
- * - Disabled with strikethrough: Frame is in transition region (keyframes not allowed)
- */
-
 import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Diamond } from 'lucide-react'
@@ -26,19 +18,12 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { isFrameInTransitionRegion, getTransitionBlockedMessage } from '../utils/transition-region'
 
 interface KeyframeToggleProps {
-  /** The item ID(s) to toggle keyframes for */
   itemIds: string[]
-  /** The property to animate */
   property: AnimatableProperty
-  /** Current value of the property (used when adding keyframe) */
   currentValue: number
-  /** Resolve the latest value lazily without rerendering the toggle */
   getCurrentValue?: () => number
-  /** Per-item values for mixed selections; falls back to currentValue when omitted */
   currentValuesByItemId?: Readonly<Record<string, number>>
-  /** Optional class name for the button */
   className?: string
-  /** Disabled state */
   disabled?: boolean
 }
 
@@ -290,10 +275,6 @@ function KeyframeToggleButton({
   )
 }
 
-/**
- * Keyframe toggle button for property panels.
- * Adds or removes a keyframe at the current playhead position.
- */
 export function KeyframeToggle({
   itemIds,
   property,
@@ -303,7 +284,6 @@ export function KeyframeToggle({
   className,
   disabled = false,
 }: KeyframeToggleProps) {
-  // Get current frame (throttled to reduce re-renders during playback)
   const currentFrame = useThrottledFrame()
 
   const selectedItemKeyframes = useKeyframesStore(
@@ -322,7 +302,6 @@ export function KeyframeToggle({
     ),
   )
 
-  // Get transitions to check for blocked regions
   const transitions = useTransitionsStore(
     useShallow(useCallback((s) => getRelevantTransitions(s.transitions, itemIds), [itemIds])),
   )
@@ -357,7 +336,6 @@ export function KeyframeToggle({
   )
   const relativeFrame = targetStates[0]?.relativeFrame ?? 0
 
-  // Handle toggle click
   const handleToggle = useCallback(() => {
     if (disabled || isInTransition || isOutsideBounds) return
 
@@ -381,7 +359,6 @@ export function KeyframeToggle({
     getCurrentValue,
   ])
 
-  // Compute effective disabled state
   const effectiveDisabled = disabled || isInTransition || isOutsideBounds
 
   return (

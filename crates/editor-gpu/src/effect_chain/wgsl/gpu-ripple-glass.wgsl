@@ -148,24 +148,19 @@ fn rippleGlassFragment(input: VertexOutput) -> @location(0) vec4f {
   let aberration = params.settingsC.x;
   let aspect = max(params.settingsC.w, 0.0001);
 
-  // Aspect-corrected radial vector from the ripple origin.
   var p = input.uv - origin;
   p.x *= aspect;
   let dist = length(p);
   let dir = p / max(dist, 1e-4);
-  // Radial offset expressed back in uv space (undo the aspect scaling on x).
   let radialUv = vec2f(dir.x / aspect, dir.y);
 
   let ringWidth = 1.0 / rings;
-  let ringCoord = dist / ringWidth - phase;   // integer part = ring index
-  let x = fract(ringCoord);                     // 0..1 within the ring
+  let ringCoord = dist / ringWidth - phase;
+  let x = fract(ringCoord);
   let centered = x - 0.5;
 
-  // Cylindrical lens bend: soft at the ring centre, steep toward the seams,
-  // pulling samples back toward each ring centre (magnifying the band).
   let bend = -sign(centered) * pow(abs(centered) * 2.0, 1.5);
 
-  // Reach envelope — fades the ripple away from the origin.
   let envelope = exp(-dist / falloff);
 
   let push = bend * amount * ringWidth * 1.5 * envelope;
@@ -183,7 +178,6 @@ fn rippleGlassFragment(input: VertexOutput) -> @location(0) vec4f {
     color = textureSample(inputTex, texSampler, input.uv + offsetUv);
   }
 
-  // Thin bright seam between rings + groove shadow that deepens toward it.
   let aa = 2.0 * max(0.001, fwidth(ringCoord));
   var highlights = 1.0 - (smoothstep(0.0, aa, x) * smoothstep(1.0, 1.0 - aa, x));
   highlights = clamp(highlights * highlightsAmount * envelope, 0.0, 1.0);

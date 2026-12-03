@@ -1,7 +1,3 @@
-//! Corner pin (`editor_types::compose::PinMesh`) via O(1) single-quad inverse homography warp
-//! into a half-float texture of the canvas's size (`Rgba16Float`), with analytic octagonal edge
-//! coverage, which the compositor then lays under the layer's matrix, blend mode, opacity, and masks.
-
 use crate::pool::TexturePool;
 use editor_types::compose::PinMesh;
 
@@ -105,7 +101,6 @@ fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
 }
 "#;
 
-/// Single-quad projective corner-pin warper backed by `TexturePool`.
 pub struct PinWarper {
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
@@ -140,7 +135,6 @@ impl PinWarper {
         }
     }
 
-    /// Records `picture` drawn by `mesh` into a new pooled picture of `size`, straight colour.
     pub fn warp(
         &self,
         device: &wgpu::Device,

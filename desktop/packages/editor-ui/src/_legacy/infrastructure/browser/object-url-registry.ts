@@ -37,12 +37,6 @@ export function getObjectUrlSourceMetadata(url: string): ObjectUrlSourceMetadata
   return entriesByUrl.get(url)?.metadata ?? null
 }
 
-/**
- * True while `url` is a live object URL tracked by this context. A `blob:` URL
- * that was persisted into a project (or revoked after the media was deleted)
- * is NOT tracked, so this returns false — callers can use it to avoid handing a
- * dead blob URL to `fetch()` / dotlottie and spamming `net::ERR_FILE_NOT_FOUND`.
- */
 export function isLiveObjectUrl(url: string): boolean {
   return entriesByUrl.has(url)
 }

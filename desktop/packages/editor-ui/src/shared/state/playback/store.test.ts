@@ -35,7 +35,6 @@ describe('usePlaybackStore displayedFrame clearing', () => {
     expect(usePreviewBridgeStore.getState().displayedFrame).toBeNull()
     expect(resolved()).toBe(10)
 
-    // Even when setCurrentFrame is called with the same frame, stale displayedFrame must clear.
     usePreviewBridgeStore.getState().setDisplayedFrame(42)
     usePlaybackStore.getState().setCurrentFrame(10)
     expect(usePreviewBridgeStore.getState().displayedFrame).toBeNull()
@@ -100,13 +99,11 @@ describe('subscribeNativeAudioTelemetry', () => {
     const unsubA = subscribeNativeAudioTelemetry(audioBridge, (t) => gotA.push(t), 50)
     const unsubB = subscribeNativeAudioTelemetry(audioBridge, (t) => gotB.push(t), 33)
 
-    // Initial poll fires immediately once; both listeners receive the result.
     await vi.advanceTimersByTimeAsync(0)
     expect(telemetry).toHaveBeenCalledTimes(1)
     expect(gotA).toHaveLength(1)
     expect(gotB).toHaveLength(1)
 
-    // Shortest interval (33ms) drives both subscribers with 1 IPC call per interval.
     await vi.advanceTimersByTimeAsync(33)
     expect(telemetry).toHaveBeenCalledTimes(2)
     expect(gotA).toHaveLength(2)

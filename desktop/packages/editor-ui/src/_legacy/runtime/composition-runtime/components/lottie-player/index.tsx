@@ -12,14 +12,6 @@ interface LottiePlayerProps {
   item: LottieItem
 }
 
-/**
- * Renders a Lottie animation synced to the timeline frame.
- *
- * dotlottie-web renders the requested frame synchronously into the canvas, so
- * (unlike the GIF player) there is no frame pre-extraction — we just seek on
- * every `localFrame` change. The canvas is sized to the animation's native
- * resolution and CSS-stretched; the surrounding ItemVisualWrapper handles fit.
- */
 export const LottiePlayer: React.FC<LottiePlayerProps> = ({ item }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const rendererRef = useRef<LottieRenderer | null>(null)
@@ -30,8 +22,6 @@ export const LottiePlayer: React.FC<LottiePlayerProps> = ({ item }) => {
   const localFrame = sequenceContext?.localFrame ?? 0
   const { fps } = useVideoConfig()
 
-  // Serialize the render inputs so the renderer only rebuilds when the selected
-  // animation/theme or text/color edits change.
   const overridesKey = useMemo(
     () =>
       JSON.stringify({
@@ -44,8 +34,6 @@ export const LottiePlayer: React.FC<LottiePlayerProps> = ({ item }) => {
     [item.animationId, item.themeId, item.textOverrides, item.colorOverrides, item.slotOverrides],
   )
 
-  // (Re)create the renderer when the source (or text overrides) change.
-  // autoResize lets dotlottie size its render target to the displayed canvas.
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas || !item.src) return
@@ -57,8 +45,6 @@ export const LottiePlayer: React.FC<LottiePlayerProps> = ({ item }) => {
     let renderer: LottieRenderer | null = null
 
     void (async () => {
-      // Resolve the selected animation/theme + text/color edits before render;
-      // `data` is null when nothing needs patching (load `src` directly).
       const spec = await resolveLottieRenderSpec(item.src, item)
       if (cancelled) return
       renderer = new LottieRenderer({
@@ -83,7 +69,6 @@ export const LottiePlayer: React.FC<LottiePlayerProps> = ({ item }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- overridesKey stands in for item.textOverrides
   }, [item.src, overridesKey])
 
-  // Seek to the frame for the current timeline position.
   useEffect(() => {
     const renderer = rendererRef.current
     if (!renderer || !loaded) return

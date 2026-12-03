@@ -1,23 +1,3 @@
-/**
- * Built-in motion presets for the unified Motion workspace.
- *
- * Pure, store-free catalog of After-Effects-style quick-apply animations. Each
- * preset's `build()` emits frame-relative keyframe payloads against a clip's
- * *resting* transform (the value the clip holds without this animation), so the
- * same preset adapts to any clip's position/size. The Animate sidebar resolves
- * the resting transform (via `resolveTransform` + `resolveAnimatedTransform`)
- * and commits the payloads through the same undo-integrated `addKeyframes` path
- * the text-animation presets use.
- *
- * Conventions:
- * - "Scale" is animated through `width`/`height` (there is no scale property);
- *   it reads as a zoom when the clip's anchor is centered. On text clips this
- *   can reflow, so the scale-based presets are best on video/image/shape.
- * - Loops and wiggle are *baked* as discrete keyframes (this is a keyframe
- *   model, not an expression engine). Cycle counts derive from clip duration;
- *   wiggle uses deterministic hash noise so a given clip always bakes the same.
- */
-
 import type { ResolvedTransform } from '@/types/transform'
 import type { AnimatableProperty, EasingConfig, EasingType } from '@/types/keyframe'
 import {
@@ -31,7 +11,6 @@ import {
 export type MotionPresetCategory = 'entrance' | 'exit' | 'emphasis'
 
 export type MotionPresetId =
-  // entrance
   | 'fade-in'
   | 'slide-in-left'
   | 'slide-in-right'
@@ -41,7 +20,6 @@ export type MotionPresetId =
   | 'zoom-in'
   | 'spin-in'
   | 'bounce-in'
-  // exit
   | 'fade-out'
   | 'slide-out-left'
   | 'slide-out-right'
@@ -49,17 +27,11 @@ export type MotionPresetId =
   | 'slide-out-down'
   | 'pop-out'
   | 'zoom-out'
-  // emphasis
   | 'pulse'
   | 'shake'
   | 'wobble'
   | 'flash'
 
-/**
- * Visual descriptor the sidebar uses to render an animated thumbnail. Kept
- * separate from `MotionPresetId` so several presets can share one motion glyph
- * (e.g. all four slide directions reuse the `slide` thumbnail with an angle).
- */
 export interface MotionThumbnail {
   kind:
     | 'fade'
@@ -73,11 +45,8 @@ export interface MotionThumbnail {
     | 'wiggle'
     | 'drift'
     | 'micro-shake'
-  /** Direction in degrees for `slide` (0 = →, 90 = ↓, 180 = ←, 270 = ↑). */
   angle?: number
-  /** `1` grows, `-1` shrinks — for `scale`. */
   direction?: 1 | -1
-  /** Continuous (loop) vs one-shot motion — drives thumbnail timing. */
   loop?: boolean
 }
 
@@ -90,32 +59,21 @@ export interface MotionPresetKeyframePayload {
 }
 
 export interface MotionPresetBuildContext {
-  /** Resting transform — the value the clip holds without this animation. */
   anchor: ResolvedTransform
-  /** Clip duration in project frames. */
   durationInFrames: number
-  /** Project frames per second. */
   fps: number
-  /** Composition width in px — scales slide travel to the canvas. */
   frameWidth: number
-  /** Composition height in px. */
   frameHeight: number
 }
 
 export interface MotionPreset {
   id: MotionPresetId
   category: MotionPresetCategory
-  /** i18n key suffix under `editor.motionPresets.items.*`. */
   labelKey: string
   thumbnail: MotionThumbnail
-  /** Animatable properties the preset writes — drives compatibility gating. */
   properties: AnimatableProperty[]
   build: (ctx: MotionPresetBuildContext) => MotionPresetKeyframePayload[]
 }
-
-// --- Easing -----------------------------------------------------------------
-// Shared curves (EASE_OUT_SOFT / EASE_IN_SOFT / SPRING_SETTLE) come from
-// `animation-easing`; these two overshoot curves are motion-preset specific.
 
 const OVERSHOOT: EasingConfig = {
   type: 'cubic-bezier',
@@ -129,16 +87,9 @@ const BOUNCE: EasingConfig = {
 const LINEAR: EasingType = 'linear'
 const EASE_IN_OUT: EasingType = 'ease-in-out'
 
-// --- Geometry / timing constants --------------------------------------------
-
 const ENTRANCE_SECONDS = 0.5
 const EMPHASIS_SECONDS = 0.6
 
-/**
- * The frame at which the clip sits at its resting transform for `category`.
- * Entrance settles at the end of its window; exit starts settled; emphasis
- * rests at the clip's first frame.
- */
 export function getMotionPresetAnchorFrame(
   category: MotionPresetCategory,
   durationInFrames: number,
@@ -165,7 +116,6 @@ function kf(
   return { property, frame, value, easing, easingConfig }
 }
 
-/** Two-keyframe move from `offset` into the resting `rest` over an entrance window. */
 function entrancePair(
   property: AnimatableProperty,
   startFrame: number,
@@ -180,7 +130,6 @@ function entrancePair(
   ]
 }
 
-/** Two-keyframe move from the resting `rest` out to `offset` over an exit window. */
 function exitPair(
   property: AnimatableProperty,
   startFrame: number,
@@ -197,8 +146,6 @@ function exitPair(
 function slideTravel(frameSize: number): number {
   return clamp(frameSize * 0.25, 80, 600)
 }
-
-// --- Builders ---------------------------------------------------------------
 
 function buildEntrance(
   ctx: MotionPresetBuildContext,
@@ -219,7 +166,6 @@ function buildExit(
   return make(last - len, last)
 }
 
-/** Symmetric rest→peak→rest beat across an emphasis window. */
 function buildEmphasis(
   ctx: MotionPresetBuildContext,
   frames: (start: number, mid: number, end: number) => MotionPresetKeyframePayload[],
@@ -231,7 +177,6 @@ function buildEmphasis(
 }
 
 export const MOTION_PRESETS: MotionPreset[] = [
-  // --- Entrance ---
   {
     id: 'fade-in',
     category: 'entrance',
@@ -386,7 +331,6 @@ export const MOTION_PRESETS: MotionPreset[] = [
       ]),
   },
 
-  // --- Exit ---
   {
     id: 'fade-out',
     category: 'exit',
@@ -470,7 +414,6 @@ export const MOTION_PRESETS: MotionPreset[] = [
       ]),
   },
 
-  // --- Emphasis ---
   {
     id: 'pulse',
     category: 'emphasis',
@@ -545,11 +488,6 @@ export const MOTION_PRESETS_BY_ID: Record<MotionPresetId, MotionPreset> = Object
 
 export const MOTION_PRESET_CATEGORIES: MotionPresetCategory[] = ['entrance', 'exit', 'emphasis']
 
-/**
- * Whether a preset animates the clip box (`width`/`height`). On text clips this
- * reflows the type rather than scaling it, so the Animate grid gates these out
- * for text — text has its own reflow-safe presets in the properties sidebar.
- */
 export function motionPresetScalesBox(preset: MotionPreset): boolean {
   return preset.properties.includes('width') || preset.properties.includes('height')
 }

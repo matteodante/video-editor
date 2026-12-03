@@ -7,9 +7,6 @@ import {
 } from '@/shared/projects/defaults'
 import { isAllowedProjectFps } from './project-fps'
 
-/**
- * Validation schema for project creation/update form
- */
 export function createProjectFormSchema(t: (key: string) => string) {
   return z.object({
     name: z
@@ -55,14 +52,8 @@ export function createProjectFormSchema(t: (key: string) => string) {
 
 const projectFormSchema = createProjectFormSchema(i18n.t.bind(i18n))
 
-/**
- * Type inferred from the schema
- */
 export type ProjectFormData = z.infer<typeof projectFormSchema>
 
-/**
- * Project template interface for preset configurations
- */
 export interface ProjectTemplate {
   id: string
   platform: string
@@ -73,10 +64,6 @@ export interface ProjectTemplate {
   fps: number
 }
 
-/**
- * Project templates for common platforms
- * 6 preset configurations with collision-free naming
- */
 export const PROJECT_TEMPLATES: readonly ProjectTemplate[] = [
   {
     id: 'youtube-1080p',
@@ -134,9 +121,6 @@ export const PROJECT_TEMPLATES: readonly ProjectTemplate[] = [
   },
 ] as const
 
-/**
- * Default form values
- */
 export const DEFAULT_PROJECT_VALUES: ProjectFormData = {
   name: '',
   description: '',
@@ -145,9 +129,6 @@ export const DEFAULT_PROJECT_VALUES: ProjectFormData = {
   fps: DEFAULT_PROJECT_FPS,
 }
 
-/**
- * Get resolution aspect ratio
- */
 export function getAspectRatio(width: number, height: number): string {
   const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b))
   const divisor = gcd(width, height)
@@ -155,7 +136,6 @@ export function getAspectRatio(width: number, height: number): string {
   const ratioWidth = width / divisor
   const ratioHeight = height / divisor
 
-  // Common aspect ratios
   if (ratioWidth === 16 && ratioHeight === 9) return '16:9'
   if (ratioWidth === 9 && ratioHeight === 16) return '9:16'
   if (ratioWidth === 4 && ratioHeight === 3) return '4:3'

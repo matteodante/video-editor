@@ -1,13 +1,3 @@
-/**
- * Drives Anime4K upscale jobs and imports each result into the media library.
- *
- * One job at a time: the render saturates the GPU, so a second concurrent job makes both slower
- * without finishing either sooner.
- *
- * Statuses are keyed by the *source* media id — that is what the user sees a spinner on. The
- * generated item arrives via `onMediaCreated`, which the store wires to `prependMediaItem`.
- */
-
 import { canUpscale, type UpscaleVariant } from '@/_legacy/infrastructure/upscale'
 import { createLogger } from '@/shared/logging/logger'
 import { createManagedWorker } from '@/shared/utils/managed-worker'
@@ -51,7 +41,6 @@ interface UpscaleUrlSource {
 type UpscaleSourceInput = Blob | UpscaleSourceLoader | UpscaleOpfsSource | UpscaleUrlSource
 
 interface UpscaleRequestInput {
-  /** The source media item; statuses and progress are reported against this id. */
   mediaId: string
   projectId: string
   fileName: string
@@ -118,10 +107,6 @@ export class UpscaleService {
     this.mediaListener = listener
   }
 
-  /**
-   * Video sources only, and only when the 2x output stays inside what an encoder will accept —
-   * a 4K source would render for minutes and then fail at `configure()`.
-   */
   canUpscaleMedia(mimeType: string, width: number, height: number): boolean {
     return mimeType.startsWith('video/') && canUpscale(width, height)
   }
@@ -168,7 +153,6 @@ export class UpscaleService {
     this.workerManager.getWorker().postMessage(message)
   }
 
-  /** Throttled: a render can emit thousands of progress ticks. */
   private emitProgress(
     job: Job,
     progress: number,
@@ -303,11 +287,6 @@ export class UpscaleService {
       const file = new File([rendered], upscaledFileName(job.fileName, width, height), {
         type: 'video/mp4',
       })
-      // Imported lazily. The media-library store imports this service, so a static import would
-      // drag media-library-service's whole graph (mediabunny, OPFS, thumbnails) into every
-      // consumer of the store. The `media-library-service-loader` wrapper is avoided
-      // deliberately: it registers a loader at import time, a side effect the store's tests stub
-      // out.
       const { mediaLibraryService } = await import('./media-library-service')
       if (this.cancelledJobIds.has(job.jobId)) return
       const media = await mediaLibraryService.importGeneratedVideo(file, job.projectId, {

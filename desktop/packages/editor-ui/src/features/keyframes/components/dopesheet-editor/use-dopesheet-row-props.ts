@@ -1,12 +1,3 @@
-/**
- * Dopesheet row and group-header prop bundles.
- * Both the sheet rows and the property column render the same row content and
- * the same group headers, so both come from one bundle each. The bundles are
- * memoized on their individual values, never on an options object identity:
- * the row content and the group header are memoized components, and a fresh
- * bundle per render would re-render every visible row on every frame change.
- */
-
 import { useMemo } from 'react'
 import type {
   DopesheetGroupHeaderProps,
@@ -29,7 +20,6 @@ export interface UseDopesheetRowPropsReturn {
   groupHeaderProps: Omit<DopesheetGroupHeaderProps, 'group'>
 }
 
-/** Builds the memoized row-content and group-header bundles. */
 export function useDopesheetRowProps(
   options: UseDopesheetRowPropsOptions,
 ): UseDopesheetRowPropsReturn {

@@ -1,12 +1,3 @@
-/**
- * Per-project render-queue persistence.
- *
- * The render queue is stored as `projects/{id}/render-queue.json` so a page
- * refresh (or reopening the project later) restores the queued/finished jobs.
- * The schema is owned by the export feature; this layer just reads/writes the
- * JSON keyed by project id.
- */
-
 import { requireWorkspaceRoot } from './root'
 import { readJson, writeJsonAtomic } from './fs-primitives'
 import { projectRenderQueuePath } from './paths'

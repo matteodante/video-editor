@@ -1,16 +1,7 @@
-/**
- * Core bundled text fonts shipped with Editor v2 (20 essential display,
- * sans, serif, monospace, and script families). Additional OS system fonts are indexed
- * natively by the Rust font engine (`editor-engine/src/fonts.rs`) without bundling
- * extra webfont packages.
- */
-
 type FontWeightLoader = () => Promise<unknown>
 
 interface BundledCatalogFont {
-  /** CSS font-family the package's stylesheet declares. */
   cssFamily: string
-  /** Catalogue weight -> the stylesheet that provides it. */
   weights: ReadonlyMap<number, FontWeightLoader>
 }
 

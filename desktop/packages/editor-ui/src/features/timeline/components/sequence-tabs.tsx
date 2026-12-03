@@ -31,11 +31,6 @@ import {
   renameCompoundClip,
 } from '../stores/actions/composition-actions'
 
-/**
- * Standalone-timeline tab strip (multi-timeline). Lists the Main timeline plus
- * every top-level sequence; clicking switches which sequence is live. A
- * sequence is the same primitive as a compound clip — see sequences-store.
- */
 export const SequenceTabs = memo(function SequenceTabs() {
   const topLevelSequenceIds = useSequencesStore((s) => s.topLevelSequenceIds)
   const compositionById = useCompositionsStore((s) => s.compositionById)
@@ -56,7 +51,6 @@ export const SequenceTabs = memo(function SequenceTabs() {
 
   const commitRename = useCallback(
     (id: string) => {
-      // Escape sets the cancel guard; the unmount-triggered blur must not commit.
       if (cancelledRef.current) {
         cancelledRef.current = false
         setEditingId(null)
@@ -68,14 +62,10 @@ export const SequenceTabs = memo(function SequenceTabs() {
     [draftName],
   )
 
-  // Only render tabs whose composition still exists (guards against dangling ids
-  // e.g. after an undone create-sequence).
   const tabs = topLevelSequenceIds
     .map((id) => compositionById[id])
     .filter((comp): comp is NonNullable<typeof comp> => Boolean(comp))
 
-  // Main is the active tab whenever the breadcrumb root is Main — including when
-  // drilled into a compound clip from Main (that's the Main lineage, not a tab).
   const isMainActive = activeTabId === null
 
   return (

@@ -70,11 +70,6 @@ interface KeyboardRowPair {
   nav: readonly KeyboardKeySpec[]
 }
 
-// ---------------------------------------------------------------------------
-// Full ANSI keyboard layout — main section + navigation/arrow cluster
-// Each row pair aligns main keys (left) with nav/arrow keys (right).
-// ---------------------------------------------------------------------------
-
 const KEYBOARD_ROWS: readonly KeyboardRowPair[] = [
   {
     main: [
@@ -276,10 +271,6 @@ function HotkeyBindingPill({
   )
 }
 
-// ---------------------------------------------------------------------------
-// Keyboard key cap — renders a single physical key or invisible gap spacer
-// ---------------------------------------------------------------------------
-
 const KEY_BASE_CLASSES =
   'flex h-[3.25rem] items-center justify-center rounded-lg border text-[11px] font-medium tracking-[0.06em] shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_8px_20px_rgba(0,0,0,0.22)] transition-[background-color,border-color,color,box-shadow] duration-150 ease-out motion-reduce:transition-none select-none'
 
@@ -326,9 +317,6 @@ function KeyCap({
         : KEY_IDLE_CLASSES,
   )
 
-  // Interactive caps (an actionable command token) are real buttons so the whole
-  // on-screen keyboard is reachable and operable via Tab/Enter. Modifier caps
-  // (mod/alt/shift) aren't actionable — they render as static, non-focusable caps.
   const keyCap =
     keySpec.token && onClick ? (
       <button
@@ -364,10 +352,6 @@ function KeyCap({
   )
 }
 
-// ---------------------------------------------------------------------------
-// Full-width keyboard preview — ANSI layout with navigation + arrow cluster
-// ---------------------------------------------------------------------------
-
 function KeyboardPreview({
   activeBinding,
   layerTokens,
@@ -401,8 +385,6 @@ function KeyboardPreview({
   const renderRow = (keys: readonly KeyboardKeySpec[]) =>
     keys.map((keySpec) => {
       const token = keySpec.token
-      // Modifier caps are never actionable (handleTokenClick ignores them), so
-      // they stay non-interactive — no click/hover/aria, no tab stop.
       const interactive = Boolean(token && !MODIFIER_TOKENS.has(token))
       const keyLabel = token ? (labelForToken(token) ?? undefined) : undefined
       const printedLabel = keyLabel ?? keySpec.label ?? (token ? formatHotkeyBinding(token) : '')
@@ -464,12 +446,6 @@ function KeyboardPreview({
   )
 }
 
-/**
- * Smoothly expands/collapses its content (height + fade) as it mounts/unmounts
- * inside an `AnimatePresence`. Used for the selected-command panel's contextual
- * blocks — the capture listening box, conflict warnings, browser-override note —
- * so they slide open instead of popping in and shoving the layout.
- */
 function CollapseBlock({ children, reduce }: { children: ReactNode; reduce: boolean | null }) {
   return (
     <motion.div
@@ -501,7 +477,6 @@ interface PendingHotkeyImport {
   changes: ImportChange[]
 }
 
-/** Per-slot diff between the live bindings and the bindings a preset would apply. */
 function buildImportChanges(
   currentBindings: HotkeyBindingMap,
   nextOverrides: HotkeyOverrideMap,
@@ -523,7 +498,6 @@ function buildImportChanges(
   return changes
 }
 
-/** Commands matching a quick filter (customized / conflicting / unassigned). */
 function getHotkeyFilterResults(
   mode: Exclude<HotkeyFilterMode, 'all'>,
   hotkeys: HotkeyBindingMap,
@@ -548,7 +522,6 @@ function getHotkeyFilterResults(
   return results
 }
 
-/** All three quick-filter counts in a single traversal (vs three O(N) passes). */
 function computeHotkeyFilterCounts(
   hotkeys: HotkeyBindingMap,
   overrides: HotkeyOverrideMap,
@@ -583,8 +556,6 @@ export function HotkeyEditor() {
   const layout = useKeyboardLayoutLabels()
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const partialConflictOverrideSnapshotRef = useRef<typeof hotkeyOverrides | null>(null)
-  // Overrides captured when a recording session began, so a completed overwrite
-  // can offer a single "Undo" that reverts every unbind it caused.
   const preCaptureOverridesRef = useRef<HotkeyOverrideMap | null>(null)
 
   const [selectedKey, setSelectedKey] = useState<HotkeyKey>('PLAY_PAUSE')
@@ -599,9 +570,6 @@ export function HotkeyEditor() {
   const [pendingImport, setPendingImport] = useState<PendingHotkeyImport | null>(null)
   const [isResetAllDialogOpen, setIsResetAllDialogOpen] = useState(false)
 
-  // The command list's height animates to fit its content so the dialog shrinks
-  // for short sections instead of leaving dead space; tall content caps and
-  // scrolls. Measured from the natural content height (inside the scroller).
   const commandListRef = useRef<HTMLDivElement | null>(null)
   const commandListNatural = useNaturalHeight(commandListRef)
   const [commandListReady, setCommandListReady] = useState(false)
@@ -758,8 +726,6 @@ export function HotkeyEditor() {
     })
   }
 
-  // Revert to the pre-recording snapshot — used after an overwrite unbinds other
-  // commands, so a single click restores everything the session changed.
   const finishCaptureWithUndo = (message: string) => {
     const snapshot = preCaptureOverridesRef.current
     preCaptureOverridesRef.current = null
@@ -930,8 +896,6 @@ export function HotkeyEditor() {
     }
   }
 
-  // Parse and diff the preset, then stage it for confirmation instead of
-  // silently replacing the user's whole config.
   const importHotkeys = async (file: File) => {
     try {
       const contents = await readTextFile(file)

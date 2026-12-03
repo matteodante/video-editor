@@ -25,11 +25,6 @@ function nextKnownStart(
   return null
 }
 
-/**
- * Whisper can leave the first or final word timestamp open at a decoding boundary.
- * Preserve that recognized text with a conservative inferred span instead of silently
- * dropping it from the saved transcript.
- */
 export function resolveWhisperWordTimings(
   rawWords: readonly RawWhisperWord[],
   chunkTimestamp: number,

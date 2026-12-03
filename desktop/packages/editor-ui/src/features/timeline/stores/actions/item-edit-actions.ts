@@ -1,9 +1,3 @@
-/**
- * Barrel re-export for item edit actions. Implementation lives in ./edit/*.
- * Kept at this path because external callers import from
- * '@/features/timeline/stores/actions/item-edit-actions'.
- */
-
 export type { RemoveSilenceResult } from './edit/range-removal-actions'
 export {
   removeSilenceFromItems,

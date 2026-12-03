@@ -34,7 +34,6 @@ interface FadeEnvelopeOverlayProps {
   audioVolumeLineStroke: string
 }
 
-/** Fade/envelope backdrops drawn behind the clip content. */
 export const FadeEnvelopeOverlay = memo(function FadeEnvelopeOverlay({
   itemType,
   isVisualFadeItem,
@@ -115,7 +114,6 @@ interface VideoFadeHandleLayerProps {
   onFadeHandleDoubleClick: (handle: AudioFadeHandle) => void
 }
 
-/** Video fade drag handles. */
 export const VideoFadeHandleLayer = memo(function VideoFadeHandleLayer({
   isVisualFadeItem,
   trackLocked,
@@ -180,7 +178,6 @@ interface AudioFadeHandleLayerProps {
   onVolumeDoubleClick: () => void
 }
 
-/** Audio fade handles, envelope curve dots and the volume control. */
 export const AudioFadeHandleLayer = memo(function AudioFadeHandleLayer({
   itemType,
   trackLocked,

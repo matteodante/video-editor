@@ -1,9 +1,3 @@
-/**
- * What the export dialog's presets may offer on this run (task 3.4): the web capabilities in a browser, at once;
- * in the desktop app the answer of the shell's FFmpeg, once (`readNativePresetCapabilities`), so "Master ProRes"
- * and "HEVC 10-bit" appear there and nowhere else. And what the active preset means for the export: a master runs
- * through the desktop's native encoder.
- */
 import { useEffect, useMemo, useState } from 'react'
 import {
   hasNativeExportBridge,
@@ -23,7 +17,6 @@ import type { StartExportOptions } from '@/features/export/hooks/use-client-rend
 
 export interface NativePresetCapabilities {
   capabilities: PresetCapabilities
-  /** True where the web limits (8-bit H.265 only) are to be announced: not in the desktop app, and not while it is still being asked. */
   showWebLimits: boolean
 }
 
@@ -49,19 +42,11 @@ export function useNativePresetCapabilities(): NativePresetCapabilities {
 }
 
 export interface ActiveMaster {
-  /** The numbers to show: the active pilot preset's own, else `fallback` (the current settings'). */
   numbers: PresetNumbers
-  /** True when the active preset is a master: the export runs through the desktop's native encoder, not WebCodecs. */
   isNative: boolean
-  /** What `startExport` is given besides the settings. */
   startOptions: StartExportOptions | undefined
 }
 
-/**
- * The active preset as the export sees it. A master's numbers are 10-bit and ProRes runs far above the bitrate
- * field's cap, so they come from the preset, not from the settings; any edit of the settings makes them Custom,
- * which is the WebCodecs path again.
- */
 export function useActiveMaster(
   activePresetId: string | null,
   presetContext: PresetContext,

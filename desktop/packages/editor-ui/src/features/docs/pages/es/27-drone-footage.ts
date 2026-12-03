@@ -1,7 +1,5 @@
 import type { DocPageContent } from '../../docs-content'
 
-// Editor's own tools for drone and FPV footage (19 Nov 2026; the tools of 0.1.3-0.1.4 added 20 Nov 2026):
-// what FreeCut's pages do not cover.
 const page = {
   order: 27,
   slug: 'drone-footage',

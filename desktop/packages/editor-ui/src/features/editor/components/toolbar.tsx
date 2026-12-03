@@ -69,7 +69,6 @@ interface ToolbarProps {
   onExport?: () => void
   onExportBundle?: () => void
   onOpenRenderQueue?: () => void
-  /** Number of queued + rendering jobs, shown as a badge on the queue button. */
   renderQueueCount?: number
 }
 

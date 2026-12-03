@@ -27,19 +27,12 @@ function clampColorGradeSplitPosition(position: number): number {
   )
 }
 
-/**
- * Live Lottie edits previewed without touching the timeline store, so dragging a
- * color / slot / text updates the canvas without spamming undo history. The
- * render engine merges these over the item (see `getLiveItemSnapshot`); each
- * field, when present, replaces the committed map wholesale.
- */
 export interface LottiePreview {
   colorOverrides?: Record<string, string>
   textOverrides?: Record<string, string>
   slotOverrides?: Record<string, number | [number, number]>
 }
 
-/** Item properties that can be previewed (non-transform) */
 type ShapePreviewProperty =
   | 'shapeType'
   | 'fillColor'
@@ -73,7 +66,6 @@ export interface ItemPropertiesPreview extends Partial<Pick<ShapeItem, ShapePrev
   fadeIn?: number
   fadeOut?: number
   crop?: CropSettings
-  // Audio properties
   volume?: number
   audioFadeIn?: number
   audioFadeOut?: number
@@ -123,7 +115,6 @@ export interface ItemPropertiesPreview extends Partial<Pick<ShapeItem, ShapePrev
   audioEqHighCutEnabled?: boolean
   audioEqHighCutFrequencyHz?: number
   audioEqHighCutSlopeDbPerOct?: 6 | 12 | 18 | 24
-  // Text properties
   text?: string
   textSpans?: import('@/types/timeline').TextSpan[]
   fontSize?: number
@@ -145,18 +136,10 @@ export interface ItemPropertiesPreview extends Partial<Pick<ShapeItem, ShapePrev
   }
 }
 
-/**
- * Unified preview for a single item.
- * Consolidates transform, properties, and effects previews.
- */
 export interface ItemPreview {
-  /** Transform preview (can be partial from panel or full from gizmo) */
   transform?: Partial<Transform>
-  /** Non-transform properties (fades, colors, text/shape props) */
   properties?: ItemPropertiesPreview
-  /** Effects preview */
   effects?: ItemEffect[]
-  /** Live Lottie color/text/slot edits (see {@link LottiePreview}) */
   lottie?: LottiePreview
 }
 
@@ -169,70 +152,30 @@ interface GizmoPresentationHandoff {
 }
 
 interface GizmoStoreState {
-  /** Current gizmo interaction state (null when not interacting) */
   activeGizmo: GizmoState | null
-  /** Preview transform during single-item gizmo drag (before commit) */
   previewTransform: Transform | null
-  /**
-   * Final transform retained after input ownership ends. DOM presentation
-   * bridges use this until the committed timeline transform has painted,
-   * avoiding a fixed-RAF race on release.
-   */
   presentationHandoff: GizmoPresentationHandoff | null
-  /** Canvas dimensions for calculations */
   canvasSize: { width: number; height: number }
-  /**
-   * Effective screen-px / canvas-px ratio of the preview area. Used so snap
-   * thresholds (which are authored in screen pixels for a consistent feel)
-   * convert to the correct canvas-pixel amount at any zoom level.
-   */
   canvasScale: number
-  /** Active snap lines for visual feedback */
   snapLines: SnapLine[]
-  /** Whether snapping is enabled */
   snappingEnabled: boolean
-  /**
-   * AABBs (canvas coordinates) of the other visible items that the active
-   * gizmo can align to. Populated by the gizmo overlay at interaction start
-   * and cleared at end. Empty array disables item-to-item snapping.
-   */
   otherItemBounds: BoundingBox[]
-  /**
-   * Unified preview state for all items (itemId -> preview data).
-   * Consolidates: transform previews, item properties, effects.
-   *
-   * Performance note: Use granular selectors when reading!
-   * - Good: useGizmoStore(s => s.preview?.[itemId])
-   * - Avoid: useGizmoStore(s => s.preview) then accessing itemId
-   */
   preview: Record<string, ItemPreview> | null
-  /** Canvas background color preview (during color picker drag) */
   canvasBackgroundPreview: string | null
-  /**
-   * Preview-only bypass of all color-category effects (grade bypass).
-   * Used for before/after comparison while grading; never affects export.
-   */
   colorGradeBypassed: boolean
-  /** Preview-only color grade comparison mode for before/after workflows. */
   colorGradeComparisonMode: ColorGradeComparisonMode
-  /** Preview-only split comparison position as a normalized 0-1 horizontal wipe. */
   colorGradeSplitPosition: number
 }
 
 interface GizmoStoreActions {
-  /** Set canvas size for coordinate calculations */
   setCanvasSize: (width: number, height: number) => void
 
-  /** Set the effective screen-px / canvas-px ratio of the preview area */
   setCanvasScale: (scale: number) => void
 
-  /** Toggle snapping on/off */
   setSnappingEnabled: (enabled: boolean) => void
 
-  /** Replace the set of other-item AABBs used for item-to-item snap. */
   setOtherItemBounds: (bounds: BoundingBox[]) => void
 
-  /** Start translate interaction (drag to move) */
   startTranslate: (
     itemId: string,
     startPoint: Point,
@@ -241,7 +184,6 @@ interface GizmoStoreActions {
     itemType?: TimelineItem['type'],
   ) => number
 
-  /** Start scale interaction (drag handle to resize) */
   startScale: (
     itemId: string,
     handle: GizmoHandle,
@@ -252,7 +194,6 @@ interface GizmoStoreActions {
     strokeWidth?: number,
   ) => number
 
-  /** Start rotate interaction (drag rotation handle) */
   startRotate: (
     itemId: string,
     startPoint: Point,
@@ -261,7 +202,6 @@ interface GizmoStoreActions {
     itemType?: TimelineItem['type'],
   ) => number
 
-  /** Update interaction with current mouse position */
   updateInteraction: (
     currentPoint: Point,
     shiftKey: boolean,
@@ -269,80 +209,44 @@ interface GizmoStoreActions {
     altKey?: boolean,
   ) => void
 
-  /** End interaction and return final transform (or null if cancelled) */
   endInteraction: () => Transform | null
 
-  /** Clear interaction state (call after timeline is updated) */
   clearInteraction: (expectedInteractionId?: number) => void
 
-  /** Clear a final presentation handoff after the canonical transform has painted. */
   completePresentationHandoff: (interactionId: number) => void
 
-  /** Cancel interaction without committing changes */
   cancelInteraction: () => void
 
-  /**
-   * Publish snap lines from external interaction (e.g. GroupGizmo which
-   * manages its own drag state but shares the same SnapGuides overlay).
-   */
   setSnapLines: (lines: SnapLine[]) => void
 
-  // === New unified preview actions ===
-
-  /**
-   * Set unified preview for items.
-   * Merges with existing preview data for each item.
-   */
   setPreview: (previews: Record<string, ItemPreview>) => void
 
-  /** Restore or remove one item's preview without disturbing other live edits. */
   replaceItemPreview: (itemId: string, preview: ItemPreview | null) => void
 
-  /**
-   * Update transform preview for specific items.
-   * Convenience method for panel sliders - merges with existing item preview.
-   */
   setTransformPreview: (transforms: Record<string, Partial<Transform>>) => void
 
-  /**
-   * Update properties preview for specific items.
-   * Convenience method for panel sliders - merges with existing item preview.
-   */
   setPropertiesPreviewNew: (properties: Record<string, ItemPropertiesPreview>) => void
 
-  /**
-   * Update effects preview for specific items.
-   * Convenience method for effects sliders.
-   */
   setEffectsPreviewNew: (effects: Record<string, ItemEffect[]>) => void
 
-  /** Set (or clear, with null) the live Lottie edit preview for one item. */
   setLottiePreviewNew: (itemId: string, lottie: LottiePreview | null) => void
 
-  /** Toggle preview-only color grade bypass (before/after comparison) */
   toggleColorGradeBypass: () => void
 
-  /** Set the preview-only color grade comparison mode */
   setColorGradeComparisonMode: (mode: ColorGradeComparisonMode) => void
 
-  /** Set the preview-only color grade split/wipe position */
   setColorGradeSplitPosition: (position: number) => void
 
-  /** Clear all preview data */
   clearPreview: () => void
 
-  /** Clear preview for specific items */
   clearPreviewForItems: (itemIds: string[]) => void
 
-  /** Set canvas background color preview */
   setCanvasBackgroundPreview: (color: string) => void
 
-  /** Clear canvas background color preview */
   clearCanvasBackgroundPreview: () => void
 }
 
 export const useGizmoStore = create<GizmoStoreState & GizmoStoreActions>((set, get) => ({
-  // State
   activeGizmo: null,
   previewTransform: null,
   presentationHandoff: null,
@@ -357,7 +261,6 @@ export const useGizmoStore = create<GizmoStoreState & GizmoStoreActions>((set, g
   colorGradeComparisonMode: 'off',
   colorGradeSplitPosition: DEFAULT_COLOR_GRADE_SPLIT_POSITION,
 
-  // Actions
   setCanvasSize: (width, height) => set({ canvasSize: { width, height } }),
 
   setCanvasScale: (scale) => set({ canvasScale: scale > 0 ? scale : 1 }),
@@ -443,8 +346,6 @@ export const useGizmoStore = create<GizmoStoreState & GizmoStoreActions>((set, g
     const { activeGizmo, canvasSize, canvasScale, snappingEnabled, otherItemBounds } = get()
     if (!activeGizmo) return
 
-    // Edge handles (n, s, e, w) stretch freely by default so users can deform clips; Shift locks aspect ratio.
-    // Corner handles default to locked aspect ratio (except text/shape), with Shift inverting to free stretch.
     const isEdgeHandle =
       activeGizmo.mode === 'scale' &&
       (activeGizmo.activeHandle === 'n' ||
@@ -460,11 +361,8 @@ export const useGizmoStore = create<GizmoStoreState & GizmoStoreActions>((set, g
       const isTextOrShape = activeGizmo.itemType === 'text' || activeGizmo.itemType === 'shape'
       aspectLocked = !isTextOrShape
     }
-    // Shift key inverts the lock state
     const effectiveAspectLocked = shiftKey ? !aspectLocked : aspectLocked
 
-    // Calculate raw transform (pass !effectiveAspectLocked because calculateTransform expects maintainAspectRatio)
-    // ctrlKey enables corner-anchored scaling instead of center-anchored
     let newTransform = calculateTransform(
       activeGizmo,
       currentPoint,
@@ -474,13 +372,10 @@ export const useGizmoStore = create<GizmoStoreState & GizmoStoreActions>((set, g
       ctrlKey,
     )
 
-    // Apply snapping based on mode (pass current snapLines for hysteresis)
     const { snapLines: currentSnapLines } = get()
     let snapLines: SnapLine[] = []
     const strokeExpansion = activeGizmo.strokeWidth ?? 0
     if (snappingEnabled && !altKey && activeGizmo.mode === 'rotate') {
-      // Snap rotation to 15° increments unless alt overrides. Normalize to
-      // (-180, 180] to keep parity with calculateTransform's output range.
       const step = 15
       let snapped = Math.round(newTransform.rotation / step) * step
       while (snapped > 180) snapped -= 360
@@ -510,7 +405,6 @@ export const useGizmoStore = create<GizmoStoreState & GizmoStoreActions>((set, g
       newTransform = snapResult.transform
       snapLines = snapResult.snapLines
     } else {
-      // Round values when snapping is disabled or altKey overriding
       newTransform = {
         ...newTransform,
         x: Math.round(newTransform.x),
@@ -533,8 +427,6 @@ export const useGizmoStore = create<GizmoStoreState & GizmoStoreActions>((set, g
 
   endInteraction: () => {
     const { previewTransform } = get()
-    // Don't clear state here - let caller clear after timeline update
-    // This prevents a "gap" where preview is null but items aren't updated yet
     return previewTransform
   },
 
@@ -580,8 +472,6 @@ export const useGizmoStore = create<GizmoStoreState & GizmoStoreActions>((set, g
 
   setSnapLines: (lines) => set({ snapLines: lines }),
 
-  // === New unified preview actions ===
-
   setPreview: (previews) => {
     const current = get().preview ?? {}
     const merged: Record<string, ItemPreview> = { ...current }
@@ -589,11 +479,9 @@ export const useGizmoStore = create<GizmoStoreState & GizmoStoreActions>((set, g
       merged[itemId] = {
         ...merged[itemId],
         ...itemPreview,
-        // Deep merge transform if both exist
         transform: itemPreview.transform
           ? { ...merged[itemId]?.transform, ...itemPreview.transform }
           : merged[itemId]?.transform,
-        // Deep merge properties if both exist
         properties: itemPreview.properties
           ? { ...merged[itemId]?.properties, ...itemPreview.properties }
           : merged[itemId]?.properties,
@@ -649,7 +537,7 @@ export const useGizmoStore = create<GizmoStoreState & GizmoStoreActions>((set, g
     const current = get().preview ?? {}
     const existing = current[itemId]
     if (lottie === null) {
-      if (!existing?.lottie) return // nothing to clear
+      if (!existing?.lottie) return
       const { lottie: _dropped, ...rest } = existing
       set({ preview: { ...current, [itemId]: rest } })
       return

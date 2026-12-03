@@ -2054,7 +2054,7 @@ await studio.looks.remove('look-1')
 
 ## studio.shadow
 
-`studio.shadow`: DroneClean shadow removal on a clip. Mark the shadow, follow it (spends credits: `followCredits` of `shadow.get`), read the price of the clean, clean at that price (spends credits). Both paying calls take the credits the caller expects to spend and refuse unless they equal the current price, so an agent never spends credits the user was not shown. Implemented by `createShadowApi(): ShadowApi` in `namespaces/shadow.ts`. An agent cannot sign in: when the service needs it the user approves it in the app.
+`studio.shadow`: Cloud shadow removal on a clip. Mark the shadow, follow it (spends credits: `followCredits` of `shadow.get`), read the price of the clean, clean at that price (spends credits). Both paying calls take the credits the caller expects to spend and refuse unless they equal the current price, so an agent never spends credits the user was not shown. Implemented by `createShadowApi(): ShadowApi` in `namespaces/shadow.ts`. An agent cannot sign in: when the service needs it the user approves it in the app.
 
 ### `studio.shadow.get()`
 

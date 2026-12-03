@@ -6,21 +6,13 @@ import {
 } from "@/config/hotkeys";
 
 export interface HotkeyEditorItem {
-  /** i18n key for the command label */
   labelKey: string;
   keys: readonly HotkeyKey[];
 }
 
 export interface HotkeyEditorSection {
-  /** i18n key for the section title */
   titleKey: string;
-  /** i18n key for the section blurb */
   blurbKey: string;
-  /**
-   * i18n key describing where these shortcuts are active, for sections whose
-   * commands only fire while a specific panel owns focus. Omitted for globally
-   * active sections.
-   */
   scopeKey?: string;
   items: readonly HotkeyEditorItem[];
 }

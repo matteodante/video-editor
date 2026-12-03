@@ -163,13 +163,11 @@ describe('VideoPreview active composition serialization (Bug 1)', () => {
     useItemsStore.getState().setItems([mainItem])
     useCompositionsStore.getState().setCompositions([compoundComp, nestedSub, seqTab])
 
-    // Root Main timeline
     const mainDoc = buildVideoPreviewDocument()
     expect(mainDoc?.timeline.items.map((i) => i.id)).toEqual(['main-clip'])
     expect((mainDoc?.metadata as { width: number; fps: number }).width).toBe(1920)
     expect((mainDoc?.metadata as { width: number; fps: number }).fps).toBe(30)
 
-    // Enter compound clip
     useCompositionNavigationStore.getState().enterComposition('comp-1', 'Compound 1')
     const liveCompItem = makeShapeItem('comp-item-live', 't-comp', 5, 30)
     useItemsStore.getState().setItems([...useItemsStore.getState().items, liveCompItem])
@@ -180,9 +178,7 @@ describe('VideoPreview active composition serialization (Bug 1)', () => {
       'nested-ref',
       'comp-item-live',
     ])
-    // Nested sub-comps remain in compositions array
     expect(compDoc?.timeline.compositions?.map((c) => c.id)).toContain('sub-nested')
-    // Active composition dimensions & fps override project metadata
     expect(compDoc?.metadata).toMatchObject({
       width: 1080,
       height: 1920,
@@ -200,7 +196,6 @@ describe('VideoPreview active composition serialization (Bug 1)', () => {
       effectiveFps: 60,
     })
 
-    // Switch to standalone sequence tab
     useCompositionNavigationStore.getState().switchToSequence('seq-1')
     const seqDoc = buildVideoPreviewDocument()
     expect(seqDoc?.timeline.items.map((i) => i.id)).toEqual(['seq-item-1'])
@@ -293,20 +288,16 @@ describe('createPreviewOpenSession (Bug 2 open/patch races & empty timeline)', (
       record: vi.fn(),
     })
 
-    // Empty timeline (items = []) MUST still open!
     session1.push()
     expect(openEngine).toHaveBeenCalledTimes(1)
-    // openedRef must NOT be set before openEngine resolves.
     expect(openedRef.current).toBeNull()
 
-    // Document updates while open is in flight must NOT call document.patch or a 2nd openEngine.
     items = [makeShapeItem('v1', 't1', 0, 30)]
     session1.push()
     expect(openEngine).toHaveBeenCalledTimes(1)
     expect(patches).toEqual([])
     expect(snapshots).toEqual([])
 
-    // Resolve first open -> marks openedRef, flushes deferred patch!
     resolveFirstOpen({
       frames: 1,
       width: 640,
@@ -320,7 +311,6 @@ describe('createPreviewOpenSession (Bug 2 open/patch races & empty timeline)', (
     expect(streams).toEqual([1])
     expect(patches).toEqual([2])
 
-    // Now test concurrent box change + failed open retry.
     session1.dispose()
     const box2: PreviewBox = { ...box1, quality: 0.5 }
     const session2 = createPreviewOpenSession({
@@ -344,7 +334,6 @@ describe('createPreviewOpenSession (Bug 2 open/patch races & empty timeline)', (
     await vi.advanceTimersByTimeAsync(0)
     expect(openedRef.current).toBeNull()
 
-    // Retry timer fires after 16ms and opens generation 2.
     await vi.advanceTimersByTimeAsync(20)
     expect(openEngine).toHaveBeenCalledTimes(3)
     resolveThirdOpen({
@@ -386,7 +375,6 @@ describe('createPreviewTransportController & resolveVideoPreviewSeekFrame (Bugs 
     const cleanup = controller.init()
     expect(seek).toHaveBeenCalledWith(0)
 
-    // Start playing; extending project length via totalFramesRef must NOT restart play.
     usePlaybackStore.getState().play()
     expect(play).toHaveBeenCalledTimes(1)
     expect(setPlayingSync).toHaveBeenLastCalledWith(true)
@@ -394,7 +382,6 @@ describe('createPreviewTransportController & resolveVideoPreviewSeekFrame (Bugs 
     totalFramesRef.current = 400
     expect(play).toHaveBeenCalledTimes(1)
 
-    // Pause -> synchronous setPlayingSync(false) before stop/seek, and seeks to 250 (> initial 50!).
     usePlaybackStore.getState().setCurrentFrame(250)
     usePlaybackStore.getState().pause()
     expect(setPlayingSync).toHaveBeenLastCalledWith(false)
@@ -431,20 +418,17 @@ describe('createPreviewTransportController & resolveVideoPreviewSeekFrame (Bugs 
     usePlaybackStore.getState().play()
     expect(play).toHaveBeenCalledTimes(1)
 
-    // Press J -> reverse shuttle stops forward playback immediately.
     usePlaybackStore.getState().shuttleReverse()
     expect(setPlayingSync).toHaveBeenLastCalledWith(false)
     expect(stop).toHaveBeenCalledTimes(1)
     expect(rafQueue).toHaveLength(1)
 
-    // First rAF establishes baseline timestamp (dt=0), subsequent 100ms ticks step backward by 3 frames each at 30fps.
     rafQueue.shift()!(1000)
     rafQueue.shift()!(1100)
     expect(usePlaybackStore.getState().currentFrame).toBe(17)
     expect(seek).toHaveBeenLastCalledWith(17)
     expect(usePlaybackStore.getState().isPlaying).toBe(true)
 
-    // Step until reaching frame 0 and verify it pauses cleanly.
     let t = 1100
     while (rafQueue.length > 0 && t < 3000) {
       t += 100
@@ -462,7 +446,6 @@ describe('createPreviewTransportController & resolveVideoPreviewSeekFrame (Bugs 
     usePlaybackStore.getState().setPreviewFrame(40)
     expect(resolveVideoPreviewSeekFrame(usePlaybackStore.getState())).toBe(40)
 
-    // Undo / sub-comp transition updates currentFrame without clearing hover previewFrame.
     usePlaybackStore.getState().setCurrentFrame(15)
     expect(resolveVideoPreviewSeekFrame(usePlaybackStore.getState())).toBe(15)
   })

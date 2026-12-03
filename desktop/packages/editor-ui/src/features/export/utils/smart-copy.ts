@@ -156,8 +156,6 @@ function hasVisualProcessing(item: VideoItem, width: number, height: number): bo
     item.crop,
     item.cornerPin,
     hasEnabledTranscriptCaptions(item),
-    // Stabilization, an input colour profile or a look change every pixel of the picture (design
-    // 3.6 §2.3): copying the source's packets would ship the file, not the clip the user made.
     needsSourceStages(item),
   ].some(Boolean)
   const collectionsChanged = [
@@ -213,28 +211,14 @@ function getSmartCopyCandidate(items: TimelineItem[]): SmartCopyCandidate | null
   return { video, audio }
 }
 
-/**
- * Why a clip with cleaned shadow pieces cannot be copied, or null when it has none: part of its
- * picture was replaced by a file beside the source, so the copy would ship the uncleaned frames the
- * user paid to replace.
- */
 function shadowPiecesCopyRefusal(video: VideoItem): SmartCopyReason | null {
   return (video.shadowRemoval?.pieces.length ?? 0) > 0 ? 'shadow-pieces' : null
 }
 
-/**
- * The source's frame count: the clip's own count when it has one, else the file's duration at its
- * own rate.
- */
 function fullSourceFrameCount(video: VideoItem, source: MediaMetadata): number {
   return video.sourceDuration ?? Math.round(source.duration * source.fps)
 }
 
-/**
- * Why the clip is not the untouched source, or null when it is. A cleaned shadow range has its own
- * reason, so the dialog does not list trims and speed changes such a clip does not have; everything
- * else the copy cannot carry is the one `trimmed-or-retimed` bucket.
- */
 function sourceCopyRefusal(
   video: VideoItem,
   source: MediaMetadata,
@@ -251,9 +235,6 @@ function sourceCopyRefusal(
     (video.trimStart ?? 0) === 0,
     (video.trimEnd ?? 0) === 0,
     (video.speed ?? 1) === 1,
-    // `speed` is a curve's average (design 7.1, 4.1), so a ramp that returns to where it
-    // started can average 1 while the clip plays at up to its peak: the copy would be the
-    // source at a constant rate, not the clip the user made.
     video.speedCurve === undefined,
     video.isReversed !== true,
     Math.abs(video.durationInFrames - expectedTimelineFrames) <= 1,

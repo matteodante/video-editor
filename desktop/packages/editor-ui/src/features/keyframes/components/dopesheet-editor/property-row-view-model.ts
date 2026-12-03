@@ -29,13 +29,11 @@ import {
 import { colorStringToKeyframeValue } from '@/features/keyframes/utils/color-keyframes'
 import type { CompoundPropertyInputConfig } from './compound-property-inputs'
 
-/** The expression editor draft when it targets the given linkable property. */
 export interface PropertyRowExpressionEditor {
   property: DirectLinkableProperty
   source: string
 }
 
-/** Numeric input range policy: colors are free-text, others clamp to their range. */
 export function resolveNumericInputRange(property: AnimatableProperty): {
   step: number | undefined
   min: number | undefined
@@ -61,7 +59,6 @@ export interface RowValueInputKeyDownArgs {
   formatDisplayValue: (property: AnimatableProperty, value: number | undefined) => string
 }
 
-/** Enter commits the draft; Escape restores the formatted base value. */
 export function handleRowValueInputKeyDown(
   event: ReactKeyboardEvent<HTMLInputElement>,
   {
@@ -103,7 +100,6 @@ export interface PropertyRowShellClassArgs {
   rowLocked: boolean
 }
 
-/** Root class list for a dopesheet property row. */
 export function resolvePropertyRowShellClassName({
   isLanes,
   rowOptions,
@@ -117,8 +113,6 @@ export function resolvePropertyRowShellClassName({
   const indented = rowOptions?.indented ?? false
   return cn(
     'group h-full px-1 flex items-center gap-px bg-muted/8',
-    // Motion lanes sit beneath a layer row, so preserve that outer tree
-    // level before applying the existing property-group indentation.
     isLanes &&
       "relative before:absolute before:inset-y-0 before:left-3 before:w-px before:bg-border/40 before:content-['']",
     isLanes ? (indented ? 'pl-9' : 'pl-4') : indented && 'pl-6',
@@ -135,7 +129,6 @@ export function resolvePropertyRowShellClassName({
   )
 }
 
-/** Display labels for a property row. */
 export function resolvePropertyRowLabels(
   property: AnimatableProperty,
   propertyLabels: Partial<Record<AnimatableProperty, string>>,
@@ -150,7 +143,6 @@ export function resolvePropertyRowLabels(
   }
 }
 
-/** Parse a row's raw value draft into a finite value clamped to its range. */
 export function resolvePropertyDraftValue(
   property: AnimatableProperty,
   draft: string | undefined,
@@ -164,7 +156,6 @@ export function resolvePropertyDraftValue(
   return Math.max(range.min, Math.min(range.max, parsed))
 }
 
-/** Linkable property for a row: compound override or the property itself. */
 export function resolvePropertyRowLinkable(
   property: AnimatableProperty,
   compoundRow: CompoundPropertyInputConfig | undefined,
@@ -172,7 +163,6 @@ export function resolvePropertyRowLinkable(
   return compoundRow?.linkProperty ?? (isLinkableAnimatableProperty(property) ? property : null)
 }
 
-/** Pre-expression value feeding the expression preview evaluator. */
 export function resolvePropertyRowPreExpressionValue(
   property: AnimatableProperty,
   compoundRow: CompoundPropertyInputConfig | undefined,
@@ -199,7 +189,6 @@ export interface PropertyRowExpressionErrorArgs {
   ) => ExpressionValue | null
 }
 
-/** Type-compatibility error for a row's live expression preview, if any. */
 export function resolvePropertyRowExpressionError({
   linkableProperty,
   preExpressionValue,
@@ -244,7 +233,6 @@ export interface PropertyRowResetStateArgs {
   t: TFunction
 }
 
-/** Reset-button visibility, style source, and label for a property row. */
 export function resolvePropertyRowResetState({
   property,
   rowLabel,

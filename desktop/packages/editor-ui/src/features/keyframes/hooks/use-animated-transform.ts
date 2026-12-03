@@ -21,11 +21,8 @@ import type { CanvasSettings } from '@/types/transform'
 import type { ItemKeyframes } from '@/types/keyframe'
 
 interface AnimatedTransformResult {
-  /** The fully resolved transform with keyframe animation applied */
   transform: ResolvedTransform
-  /** Whether this item has any keyframes */
   hasKeyframes: boolean
-  /** The current frame relative to the item's start */
   relativeFrame: number
 }
 
@@ -67,21 +64,10 @@ function resolveLocalAnimatedTransform(params: {
   )
 }
 
-/**
- * Hook to get the animated transform for a single item.
- * Handles keyframe interpolation automatically.
- *
- * Use this in gizmo/preview components. For Composition components,
- * use the inline logic with useCurrentFrame() since it's already
- * relative to the item's Sequence.
- */
 export function useAnimatedTransform(
   item: TimelineItem,
   projectSize: ProjectSize,
 ): AnimatedTransformResult {
-  // Important: avoid selectors that close over item.id here. Reading the whole
-  // arrays keeps this hook keyed to store contents rather than to the current
-  // item, so a different item id cannot surface a stale per-item slice.
   const allKeyframes = useKeyframesStore((s) => s.keyframes)
   const allItems = useItemsStore((s) => s.items)
   const itemKeyframes = useMemo(
@@ -91,10 +77,8 @@ export function useAnimatedTransform(
 
   const animationFrame = useResolvedPlaybackFrame()
 
-  // Calculate relative frame
   const relativeFrame = animationFrame - item.from
 
-  // Resolve the animated transform
   const transform = useMemo(() => {
     const canvas = { width: projectSize.width, height: projectSize.height, fps: 30 }
     const itemsById = new Map(allItems.map((candidate) => [candidate.id, candidate]))
@@ -122,22 +106,15 @@ export function useAnimatedTransform(
   }
 }
 
-/**
- * Hook to get animated transforms for multiple items.
- * More efficient than calling useAnimatedTransform multiple times
- * as it shares the store subscriptions.
- */
 export function useAnimatedTransforms(
   items: TimelineItem[],
   projectSize: ProjectSize,
 ): Map<string, ResolvedTransform> {
-  // Get all keyframes
   const allKeyframes = useKeyframesStore((s) => s.keyframes)
   const allItems = useItemsStore((s) => s.items)
 
   const animationFrame = useResolvedPlaybackFrame()
 
-  // Resolve transforms for all items
   return useMemo(() => {
     const transforms = new Map<string, ResolvedTransform>()
     const canvas = { width: projectSize.width, height: projectSize.height, fps: 30 }

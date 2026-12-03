@@ -19,24 +19,12 @@ export interface TimelineLinkedMediaPlacement {
   linkedAudio?: TimelineMediaPlacement
 }
 
-/**
- * A range of source frames `[sourceStart, sourceEnd)` of the dropped media, at the media's own
- * frame rate (design 1.6, D4). Only video and audio carry one.
- */
 export interface DroppedSourceRange {
   sourceStart: number
   sourceEnd: number
-  /** The subclip the range comes from, when it comes from one. */
   subclipId?: string
 }
 
-/**
- * Reads the optional range of a drag payload (a `media-item`, or one entry of `media-items`).
- * No range fields: `{ range: undefined }`. Both fields as whole frames with `0 <= start < end`:
- * the range (`undefined` for a media type that cannot have one). Anything else, such as one
- * field without the other or fractional frames: `{ invalid: true }`, so the caller refuses the
- * drop and never plays other frames than the ones marked.
- */
 export function readDroppedSourceRange(
   payload: { sourceStart?: unknown; sourceEnd?: unknown; subclipId?: unknown },
   mediaType: unknown,
@@ -63,7 +51,6 @@ export function getDroppedMediaDurationInFrames(
 ): number {
   if (mediaType === 'lottie') {
     const lottieFrames = Math.round(media.duration * (media.fps || timelineFps))
-    // Guard against missing/invalid metadata producing a zero-length clip.
     return lottieFrames > 0 ? lottieFrames : timelineFps
   }
 
@@ -72,9 +59,6 @@ export function getDroppedMediaDurationInFrames(
   const sourceFps =
     media.fps !== undefined && Number.isFinite(media.fps) && media.fps > 0 ? media.fps : projectFps
   const sourceRate = toRate(sourceFps)
-  // One conversion from the media's seconds to source frames, then the clip length from those
-  // source frames: the source span and the timeline length cannot round against each other
-  // (design 1.5, 4.2).
   const sourceFrames =
     sourceRange && (mediaType === 'video' || mediaType === 'audio')
       ? Math.max(0, sourceRange.sourceEnd - sourceRange.sourceStart)
@@ -84,8 +68,6 @@ export function getDroppedMediaDurationInFrames(
     return durationInFrames
   }
 
-  // A missing duration falls back to whole frames of the project rate: three seconds for an
-  // image, one second otherwise.
   return mediaType === 'image'
     ? Math.max(1, secondsToFrame(projectRate, 3))
     : Math.max(1, secondsToFrame(projectRate, 1))

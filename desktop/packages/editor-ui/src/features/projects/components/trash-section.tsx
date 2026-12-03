@@ -1,27 +1,3 @@
-/**
- * Trash section on the Projects page.
- *
- * Shows a collapsible panel listing every trashed project (soft-deleted via
- * `softDeleteProject`). Each row offers Restore and Delete forever. A top
- * "Empty trash" action permanently deletes every entry in one go.
- *
- * Data flow:
- *   - Trashed projects live on disk as `projects/{id}/.freecut-trashed.json`
- *     markers; the authoritative list comes from `listTrashedProjects()`.
- *   - The live projects store doesn't track trashed items, so this
- *     component self-manages the list via `useState`.
- *   - Whenever the live projects array changes (soft-delete, restore,
- *     create, delete), we re-fetch the trash list. This covers the Undo
- *     toast path — it calls `restoreProject`, which mutates the live list,
- *     which triggers our refresh.
- *   - Permanent-delete and Empty trash do NOT touch the live list, so
- *     those handlers refresh manually.
- *
- * Auto-hide: when the trash is empty the section collapses to nothing —
- * zero visual noise for the common case. A count badge in the header makes
- * the feature discoverable when something's there.
- */
-
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -63,10 +39,6 @@ export function TrashSection() {
   const restoreProject = useRestoreProject()
   const permanentlyDeleteProject = usePermanentlyDeleteProject()
 
-  // Subscribe to the live projects array so any soft-delete / restore /
-  // create / delete (which mutate the live list) triggers a trash refresh.
-  // Subscribing to the array reference is fine — Zustand returns a new
-  // reference on every update we care about here.
   const projects = useProjectStore((s) => s.projects)
 
   const refresh = useCallback(async () => {
@@ -92,9 +64,6 @@ export function TrashSection() {
       setBusyId(null)
       if (result.success) {
         toast.success(t('projects.toasts.restored', { name: entry.marker.originalName }))
-        // `restoreProject` updates the live projects list which cascades
-        // to our refresh via the useEffect on `projects`. No manual call
-        // needed.
       } else {
         toast.error(t('projects.toasts.restoreFailed'), { description: result.error })
       }
@@ -109,8 +78,6 @@ export function TrashSection() {
       setBusyId(null)
       if (result.success) {
         toast.success(t('projects.trash.deletedForever', { name: entry.marker.originalName }))
-        // Permanent delete doesn't touch the live projects list, so we
-        // refresh the trash list by hand.
         await refresh()
       } else {
         toast.error(t('projects.toasts.deleteFailed'), { description: result.error })
@@ -120,7 +87,6 @@ export function TrashSection() {
   )
 
   const handleEmptyTrash = useCallback(async () => {
-    // Snapshot the current list so we don't race with refresh() mid-loop.
     const snapshot = entries
     setIsEmptying(true)
     let succeeded = 0
@@ -156,9 +122,6 @@ export function TrashSection() {
     }
   }, [confirm, entries, handleDeleteForever, handleEmptyTrash])
 
-  // Render nothing until we've finished the first read, and nothing when
-  // trash is empty. Both cases save a row of visual noise on the Projects
-  // page for the common "no trash" state.
   if (!loaded || entries.length === 0) {
     return null
   }

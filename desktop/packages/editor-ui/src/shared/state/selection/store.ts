@@ -28,12 +28,11 @@ function normalizeDragState(dragState: SelectionDragState): SelectionDragState {
 }
 
 export const useSelectionStore = create<SelectionState & SelectionActions>((set) => ({
-  // State
   selectedItemIds: [],
   selectedItemIdSet: new Set<string>(),
   selectedMarkerId: null,
   selectedTransitionId: null,
-  selectedTrackId: null, // Deprecated
+  selectedTrackId: null,
   selectedTrackIds: [],
   activeTrackId: null,
   selectionType: null,
@@ -44,7 +43,6 @@ export const useSelectionStore = create<SelectionState & SelectionActions>((set)
   editKeyframePanelOpen: false,
   expandedKeyframeLanes: new Set<string>(),
 
-  // Actions
   selectItems: (ids) =>
     set((state) => {
       const nextSelectionType =
@@ -66,27 +64,25 @@ export const useSelectionStore = create<SelectionState & SelectionActions>((set)
             ? new Set([ids[0]!])
             : new Set<string>()
           : state.expandedKeyframeLanes,
-        selectedMarkerId: null, // Clear marker selection (mutually exclusive)
-        selectedTransitionId: null, // Clear transition selection
-        // Preserve track selection when selecting items
+        selectedMarkerId: null,
+        selectedTransitionId: null,
         selectionType: nextSelectionType,
       }
     }),
   selectMarker: (id) =>
     set({
       selectedMarkerId: id,
-      selectedTransitionId: null, // Clear transition selection
-      selectedItemIds: [], // Clear clip selection (mutually exclusive)
+      selectedTransitionId: null,
+      selectedItemIds: [],
       selectedItemIdSet: new Set<string>(),
       expandedKeyframeLanes: new Set<string>(),
-      // Don't clear activeTrackId - it's for track operations, not selection display
       selectionType: id ? 'marker' : null,
     }),
   selectTransition: (id) =>
     set({
       selectedTransitionId: id,
-      selectedMarkerId: null, // Clear marker selection
-      selectedItemIds: [], // Clear clip selection (mutually exclusive)
+      selectedMarkerId: null,
+      selectedItemIds: [],
       selectedItemIdSet: new Set<string>(),
       expandedKeyframeLanes: new Set<string>(),
       selectionType: id ? 'transition' : null,
@@ -99,7 +95,7 @@ export const useSelectionStore = create<SelectionState & SelectionActions>((set)
       selectedItemIds: [],
       selectedItemIdSet: new Set<string>(),
       expandedKeyframeLanes: new Set<string>(),
-      selectedMarkerId: null, // Clear marker selection
+      selectedMarkerId: null,
       selectionType: id ? 'track' : null,
     }),
   selectTracks: (ids, append = false) =>
@@ -107,24 +103,24 @@ export const useSelectionStore = create<SelectionState & SelectionActions>((set)
       const newSelectedIds = append ? Array.from(new Set([...state.selectedTrackIds, ...ids])) : ids
       return {
         selectedTrackIds: newSelectedIds,
-        activeTrackId: ids[0] || null, // First selected becomes active
-        selectedTrackId: ids[0] || null, // Deprecated
+        activeTrackId: ids[0] || null,
+        selectedTrackId: ids[0] || null,
         selectedItemIds: [],
         selectedItemIdSet: new Set<string>(),
         expandedKeyframeLanes: new Set<string>(),
-        selectedMarkerId: null, // Clear marker selection
+        selectedMarkerId: null,
         selectionType: newSelectedIds.length > 0 ? 'track' : null,
       }
     }),
   setActiveTrack: (id) =>
     set({
       activeTrackId: id,
-      selectedTrackId: id, // Deprecated
+      selectedTrackId: id,
       selectedTrackIds: id ? [id] : [],
       selectedItemIds: [],
       selectedItemIdSet: new Set<string>(),
       expandedKeyframeLanes: new Set<string>(),
-      selectedMarkerId: null, // Clear marker selection
+      selectedMarkerId: null,
       selectionType: id ? 'track' : null,
     }),
   toggleTrackSelection: (id) =>
@@ -137,11 +133,11 @@ export const useSelectionStore = create<SelectionState & SelectionActions>((set)
       return {
         selectedTrackIds: newSelectedIds,
         activeTrackId: newSelectedIds[0] || null,
-        selectedTrackId: newSelectedIds[0] || null, // Deprecated
+        selectedTrackId: newSelectedIds[0] || null,
         selectedItemIds: [],
         selectedItemIdSet: new Set<string>(),
         expandedKeyframeLanes: new Set<string>(),
-        selectedMarkerId: null, // Clear marker selection
+        selectedMarkerId: null,
         selectionType: newSelectedIds.length > 0 ? 'track' : null,
       }
     }),
@@ -173,7 +169,6 @@ export const useSelectionStore = create<SelectionState & SelectionActions>((set)
   setActiveSnapTarget: (activeSnapTarget) => set({ activeSnapTarget }),
   setActiveLinkedDropTarget: (activeLinkedDropTarget) => set({ activeLinkedDropTarget }),
   setActiveTool: (tool) => set({ activeTool: tool }),
-  // Edit keyframe panel visibility is independent from its optional clip target.
   toggleEditKeyframePanel: () =>
     set((state) => {
       const open = !state.editKeyframePanelOpen

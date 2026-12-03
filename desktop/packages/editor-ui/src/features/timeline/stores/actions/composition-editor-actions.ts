@@ -1,4 +1,3 @@
-/** Focused editor seam for composition authoring actions. */
 export {
   addCompositionControl,
   removeCompositionControl,

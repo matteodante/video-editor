@@ -1,10 +1,3 @@
-/**
- * Animated thumbnails for the built-in motion presets. Each tile shows a small
- * shape that demonstrates the motion. Animations are paused by default and only
- * run while the tile (or its group) is hovered, so a grid of ~25 thumbnails
- * costs nothing at rest.
- */
-
 .mp-thumb {
   position: relative;
   display: flex;
@@ -167,11 +160,6 @@
   }
 }
 
-/* Micro shake = the modulator (distinct from the bigger .mp-shake preset). A
-   small, fast, organic 2D jitter matching evaluateMicroShake's smooth value
-   noise: x wander ~1.8x wider than y, a tiny ±2° rotation, kept deliberately
-   small so it reads as "micro". Built from summed integer-harmonic sines so it
-   loops with no seam. */
 .mp-micro-shake {
   animation-name: mp-micro-shake;
   animation-duration: 0.8s;
@@ -271,12 +259,6 @@
   }
 }
 
-/* Float drift = a gentle SWAY around the center pivot (rotation, the dominant
-   visual on a full-frame clip — a tiny tilt sweeps the edges further than the
-   positional drift) plus a subtle float. Rotation pivots around the shape center
-   (default transform-origin) and runs at HALF the float frequency (real motion is
-   rot = -sin(ωt/2)), so the loop spans two float circles per sway cycle. The
-   tilt is amplified to read on a 13px glyph; the float is kept small. */
 .mp-drift {
   animation-name: mp-drift;
   animation-duration: 3.2s;

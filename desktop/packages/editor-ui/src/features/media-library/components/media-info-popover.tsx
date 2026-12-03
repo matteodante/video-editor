@@ -31,9 +31,7 @@ function formatTimestamp(sec: number): string {
 
 interface MediaInfoPopoverProps {
   media: MediaMetadata
-  /** Tailwind classes for the trigger button */
   triggerClassName?: string
-  /** Called when user clicks a caption timestamp to open source monitor at that time */
   onSeekToCaption?: (timeSec: number) => void
 }
 
@@ -47,9 +45,6 @@ type SourceStatus =
   | 'changed'
 
 async function resolveSourceStatus(media: MediaMetadata): Promise<SourceStatus> {
-  // A path record is linked through the desktop shell's media route: its bytes
-  // stay where they were named, and it has no handle and no copy here, which
-  // the checks below would read as "unavailable" (task 2.2, design §4.5).
   if (media.storageType === 'path') return 'linked'
 
   const hasWorkspaceCopy = await hasMediaSource(media.id)

@@ -2,17 +2,14 @@ import type { TFunction } from 'i18next'
 import type { ItemKeyframes, Keyframe } from '@/types/keyframe'
 import { getKeyframePropertyLabel } from '@/features/editor/deps/keyframes'
 
-/** Translation function shared by the summary builders. */
 type Translate = TFunction
 
-/** Manual keyframes on the selected clip, summarised for the Applied rows. */
 export interface ManualKeyframeSummary {
   properties: string[]
   keyframeCount: number
   firstFrame: number | null
 }
 
-/** One preset application (all keyframes sharing an applicationId). */
 export interface KeyframeApplicationSummary {
   source: NonNullable<Keyframe['source']>
   properties: Set<string>
@@ -20,12 +17,6 @@ export interface KeyframeApplicationSummary {
   firstFrame: number
 }
 
-/**
- * Groups every generated (preset-applied) keyframe of one clip by application,
- * so each preset application shows up as one removable row. Scalar lanes and
- * coupled vector lanes are both included; manual keyframes are ignored (they
- * carry no source).
- */
 export function collectKeyframeApplications(
   keyframes: ItemKeyframes | null,
   t: Translate,
@@ -55,11 +46,6 @@ export function collectKeyframeApplications(
   return [...applications.values()]
 }
 
-/**
- * Summarises the clip's manual keyframes: which properties carry them, how many
- * there are and where the first one sits. Lanes without manual keyframes are
- * skipped so the row never lists an untouched property.
- */
 export function summarizeManualKeyframes(
   keyframes: ItemKeyframes | null,
   t: Translate,

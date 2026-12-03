@@ -8,7 +8,7 @@ export const chromatic: GpuTransitionDefinition = {
   directions: ['from-left', 'from-right', 'from-top', 'from-bottom'],
   entryPoint: 'chromaticFragment',
   uniformSize: 32,
-  shader: /* wgsl */ `
+  shader: `
 struct ChromaticParams {
   progress: f32,
   width: f32,

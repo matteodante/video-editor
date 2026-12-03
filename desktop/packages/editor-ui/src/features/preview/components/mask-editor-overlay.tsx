@@ -1,17 +1,3 @@
-/**
- * Mask Editor Overlay
- *
- * Interactive bezier mask path editor rendered as an overlay on top
- * of the preview canvas. Two modes:
- *
- * 1. **Edit mode** — drag existing vertices/handles, add/remove vertices
- * 2. **Pen mode** — click to place vertices, click+drag for bezier handles,
- *    click first vertex to close the path
- *
- * Positioned as a sibling to the player container, using the same
- * coordinate transform system as the transform gizmo.
- */
-
 import { useCallback, useEffect, memo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useMaskEditorStore } from '../stores/mask-editor-store'
@@ -101,23 +87,15 @@ import {
 } from '../deps/keyframes'
 import { buildPathGeometryPersistence as planPathGeometryPersistence } from '../utils/path-geometry-persistence'
 
-/** Radius of vertex control points in screen pixels */
 const VERTEX_RADIUS = 5
-/** Radius of bezier handle control points in screen pixels */
 const HANDLE_RADIUS = 4
-/** Hit testing radius (slightly larger than visual for easier clicking) */
 const HIT_RADIUS = 8
-/** Distance threshold to close pen path by clicking first vertex */
 const CLOSE_RADIUS = 12
-/** Distance threshold before click turns into a drag */
 const DRAG_THRESHOLD = 3
-/** Larger threshold before a planted pen point turns into a bezier-handle drag */
 const PEN_BEZIER_DRAG_THRESHOLD = 10
-/** Segment sampling density for interior hit testing on curved paths */
 const CURVE_HIT_TEST_STEPS = 16
 const DEFAULT_PATH_SHAPE_DURATION_SECONDS = 5
 
-/** Paint the pen cursor dot shown before the first point is placed. */
 function drawPenCursorHint(ctx: CanvasRenderingContext2D, hint: PenCursorHint | null): void {
   if (!hint) return
   ctx.beginPath()
@@ -126,7 +104,6 @@ function drawPenCursorHint(ctx: CanvasRenderingContext2D, hint: PenCursorHint | 
   ctx.fill()
 }
 
-/** Paint the segments the pen has already placed. */
 function drawPenSegments(
   ctx: CanvasRenderingContext2D,
   group: PenSegmentGroup | null,
@@ -143,7 +120,6 @@ function drawPenSegments(
   ctx.stroke()
 }
 
-/** Paint the dashed preview of the segment that would close the path. */
 function drawPenClosingPreview(
   ctx: CanvasRenderingContext2D,
   preview: PenClosingPreview | null,
@@ -160,7 +136,6 @@ function drawPenClosingPreview(
   ctx.setLineDash([])
 }
 
-/** Paint the dashed rubber band from the last placed point to the cursor. */
 function drawPenRubberBand(ctx: CanvasRenderingContext2D, band: PenRubberBand | null): void {
   if (!band) return
   ctx.beginPath()
@@ -177,7 +152,6 @@ function drawPenRubberBand(ctx: CanvasRenderingContext2D, band: PenRubberBand | 
   ctx.setLineDash([])
 }
 
-/** Paint one bezier handle: the stem from its anchor, then the knob. */
 function drawPenHandleMark(
   ctx: CanvasRenderingContext2D,
   anchor: OverlayPoint,
@@ -199,7 +173,6 @@ function drawPenHandleMark(
   ctx.stroke()
 }
 
-/** Paint every placed pen point: its handles, selection ring, then the anchor. */
 function drawPenVertexMarks(ctx: CanvasRenderingContext2D, marks: readonly PenVertexMark[]): void {
   for (const mark of marks) {
     if (mark.outHandle) drawPenHandleMark(ctx, mark.position, mark.outHandle)
@@ -246,7 +219,6 @@ export const MaskEditorOverlay = memo(function MaskEditorOverlay({
   )
   const [selectionMarquee, setSelectionMarquee] = useState<SelectionMarquee | null>(null)
 
-  // Edit mode state
   const isEditing = useMaskEditorStore((s) => s.isEditing)
   const editingItemId = useMaskEditorStore((s) => s.editingItemId)
   const editingPathClosed = useItemsStore(
@@ -268,7 +240,6 @@ export const MaskEditorOverlay = memo(function MaskEditorOverlay({
   const hoveredVertexIndex = useMaskEditorStore((s) => s.hoveredVertexIndex)
   const hoveredHandle = useMaskEditorStore((s) => s.hoveredHandle)
 
-  // Pen mode state
   const penMode = useMaskEditorStore((s) => s.penMode)
   const penVertices = useMaskEditorStore((s) => s.penVertices)
   const penDraggingHandle = useMaskEditorStore((s) => s.penDraggingHandle)
@@ -281,7 +252,6 @@ export const MaskEditorOverlay = memo(function MaskEditorOverlay({
   const convertSelectedVertexRequestMode = useMaskEditorStore(
     (s) => s.convertSelectedVertexRequestMode,
   )
-  // Actions
   const selectVertices = useMaskEditorStore((s) => s.selectVertices)
   const selectVertex = useMaskEditorStore((s) => s.selectVertex)
   const startVertexDrag = useMaskEditorStore((s) => s.startVertexDrag)
@@ -320,27 +290,15 @@ export const MaskEditorOverlay = memo(function MaskEditorOverlay({
     [],
   )
 
-  // ============================================================
-  // Shared coordinate helpers
-  // ============================================================
-
   const getItemScreenBounds = useCallback(() => {
     return transformToScreenBounds(effectiveItemTransform, coordParams)
   }, [effectiveItemTransform, coordParams])
 
-  /**
-   * coordParams.containerRect is measured by the preview view-model and only
-   * refreshes on player resize/scroll — layout shifts that move the player
-   * without resizing it (e.g. the pen toolbar mounting below the preview)
-   * leave it stale. The overlay canvas is exactly aligned with the player
-   * container, so its live rect is an exact substitute.
-   */
   const getLiveCoordParams = useCallback((): CoordinateParams => {
     const rect = canvasRef.current?.getBoundingClientRect()
     return rect ? { ...coordParams, containerRect: rect } : coordParams
   }, [coordParams])
 
-  /** Convert normalized vertex position to screen (overlay-local) coords */
   const normToScreen = useCallback(
     (pos: [number, number]): [number, number] => {
       const bounds = getItemScreenBounds()
@@ -349,13 +307,11 @@ export const MaskEditorOverlay = memo(function MaskEditorOverlay({
     [getItemScreenBounds],
   )
 
-  /** Convert vertex to screen coords */
   const vertexToScreen = useCallback(
     (v: MaskVertex): [number, number] => normToScreen(v.position),
     [normToScreen],
   )
 
-  /** Convert handle to screen coords */
   const handleToScreen = useCallback(
     (v: MaskVertex, type: 'in' | 'out'): [number, number] => {
       const h = type === 'in' ? v.inHandle : v.outHandle
@@ -364,7 +320,6 @@ export const MaskEditorOverlay = memo(function MaskEditorOverlay({
     [normToScreen],
   )
 
-  /** Convert screen position to normalized path coords */
   const screenToNorm = useCallback(
     (sx: number, sy: number): [number, number] => {
       const canvasPos = screenToCanvas(sx, sy, getLiveCoordParams())
@@ -378,10 +333,6 @@ export const MaskEditorOverlay = memo(function MaskEditorOverlay({
     },
     [coordParams, getItemScreenBounds, getLiveCoordParams],
   )
-
-  // ============================================================
-  // Edit mode: get existing path vertices
-  // ============================================================
 
   const getVertices = useCallback((): MaskVertex[] | null => {
     if (committedEditSnapshot) return committedEditSnapshot.vertices
@@ -436,11 +387,6 @@ export const MaskEditorOverlay = memo(function MaskEditorOverlay({
     [getVertices, vertexToScreen],
   )
 
-  // ============================================================
-  // Drawing
-  // ============================================================
-
-  /** Draw a single bezier/line segment between two vertices */
   const drawSegment = useCallback(
     (ctx: CanvasRenderingContext2D, curr: MaskVertex, next: MaskVertex) => {
       drawMaskSegment(ctx, curr, next, vertexToScreen, handleToScreen)
@@ -448,7 +394,6 @@ export const MaskEditorOverlay = memo(function MaskEditorOverlay({
     [vertexToScreen, handleToScreen],
   )
 
-  /** Draw a single vertex with its handles */
   const drawVertexWithHandles = useCallback(
     (ctx: CanvasRenderingContext2D, v: MaskVertex, i: number) => {
       drawMaskVertexWithHandles({
@@ -477,13 +422,11 @@ export const MaskEditorOverlay = memo(function MaskEditorOverlay({
     ],
   )
 
-  /** Draw closed path with handles (edit mode) */
   const drawEditPath = useCallback(
     (ctx: CanvasRenderingContext2D) => {
       const vertices = getVertices()
       if (!vertices || vertices.length < 2) return
 
-      // Draw closed path
       ctx.beginPath()
       const [sx, sy] = vertexToScreen(vertices[0]!)
       ctx.moveTo(sx, sy)
@@ -543,7 +486,6 @@ export const MaskEditorOverlay = memo(function MaskEditorOverlay({
         }
       }
 
-      // Draw handles and vertices
       for (let i = 0; i < vertices.length; i++) {
         drawVertexWithHandles(ctx, vertices[i]!, i)
       }
@@ -566,13 +508,6 @@ export const MaskEditorOverlay = memo(function MaskEditorOverlay({
     [selectionMarquee],
   )
 
-  /**
-   * Draw open pen path with rubber-band line.
-   *
-   * The geometry and per-point visuals come from `planPenPathRender`; this
-   * callback only replays the plan as 2D-context calls, in the same order the
-   * pen path has always been painted.
-   */
   const drawPenPath = useCallback(
     (ctx: CanvasRenderingContext2D) => {
       const plan = planPenPathRender({
@@ -628,7 +563,6 @@ export const MaskEditorOverlay = memo(function MaskEditorOverlay({
     }
   }, [drawEditPath, drawPenPath, drawSelectionMarquee, penMode, playerSize])
 
-  // Redraw on state changes
   useEffect(() => {
     draw()
   }, [draw])
@@ -640,10 +574,6 @@ export const MaskEditorOverlay = memo(function MaskEditorOverlay({
     setSelectionMarquee(null)
     selectVertex(null)
   }, [editingItemId, penMode, selectVertex])
-
-  // ============================================================
-  // Edit mode: hit testing
-  // ============================================================
 
   const hitTest = useCallback(
     (screenX: number, screenY: number): MaskHit | null => {
@@ -695,15 +625,7 @@ export const MaskEditorOverlay = memo(function MaskEditorOverlay({
     [hitTest],
   )
 
-  // ============================================================
-  // Edit mode: drag state
-  // ============================================================
-
   const dragStateRef = useRef<EditDragState | null>(null)
-
-  // ============================================================
-  // Pen mode: mouse handlers
-  // ============================================================
 
   const penInteractionRef = useRef<PenInteraction | null>(null)
   const closePenPathRef = useRef<(() => void) | null>(null)
@@ -806,7 +728,6 @@ export const MaskEditorOverlay = memo(function MaskEditorOverlay({
     ],
   )
 
-  /** A pen point planted by the last click turns into a bezier once dragged far enough. */
   const extendPenLastHandle = useCallback(
     (norm: [number, number], vertexIndex: number) => {
       const lastVerts = useMaskEditorStore.getState().penVertices
@@ -925,7 +846,6 @@ export const MaskEditorOverlay = memo(function MaskEditorOverlay({
     [hitTestPenEvent, penVertices, setPenVertices, setHover],
   )
 
-  /** Commit pen vertices as a new ShapeItem with shapeType='path'. */
   const commitShapePenPath = useCallback(
     (verts: MaskVertex[], closed: boolean) => {
       const bounds = getPathBounds(verts)
@@ -940,25 +860,21 @@ export const MaskEditorOverlay = memo(function MaskEditorOverlay({
       const bboxW = spanX * canvasW
       const bboxH = spanY * canvasH
 
-      // Prevent degenerate shapes
       if (bboxW < 2 || bboxH < 2) {
         cancelPenMode()
         return
       }
 
-      // Convert vertices to shape-local normalized coords (0-1 within bounding box)
       const localVerts: MaskVertex[] = verts.map((v) => ({
         ...v,
         position: [
           (v.position[0] - bounds.minX) / spanX,
           (v.position[1] - bounds.minY) / spanY,
         ] as [number, number],
-        // Scale handles proportionally
         inHandle: [v.inHandle[0] / spanX, v.inHandle[1] / spanY] as [number, number],
         outHandle: [v.outHandle[0] / spanX, v.outHandle[1] / spanY] as [number, number],
       }))
 
-      // Bounding box center relative to canvas center
       const centerX = ((bounds.minX + bounds.maxX) / 2 - 0.5) * canvasW
       const centerY = ((bounds.minY + bounds.maxY) / 2 - 0.5) * canvasH
 
@@ -1066,7 +982,6 @@ export const MaskEditorOverlay = memo(function MaskEditorOverlay({
     [coordParams, cancelPenMode, stopEditing],
   )
 
-  /** Finish pen mode as an open path. Clicking the first anchor closes instead. */
   const finishPenMode = useCallback(() => {
     const state = useMaskEditorStore.getState()
     const verts = state.penVertices
@@ -1132,7 +1047,6 @@ export const MaskEditorOverlay = memo(function MaskEditorOverlay({
     setHover(nextVertices.length > 0 ? nextVertices.length - 1 : null)
   }, [endDrag, setHover, setPenDragging, setPenVertices])
 
-  // Keyboard shortcuts for the in-progress pen path.
   useEffect(() => {
     if (!penMode) return
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -1169,13 +1083,8 @@ export const MaskEditorOverlay = memo(function MaskEditorOverlay({
     return () => window.removeEventListener('keydown', handleKeyDown, true)
   }, [penMode, cancelCurrentPenMode, finishPenMode, popLastPenVertex])
 
-  // ============================================================
-  // Edit mode: mouse handlers
-  // ============================================================
-
   const editDraggingRef = useRef(false)
 
-  // Store values in refs for pointer handlers to avoid stale closures
   const coordParamsRef = useRef(coordParams)
   coordParamsRef.current = coordParams
   const getLiveCoordParamsRef = useRef(getLiveCoordParams)
@@ -1270,10 +1179,6 @@ export const MaskEditorOverlay = memo(function MaskEditorOverlay({
           continue
         }
 
-        // Path editing needs the fitted transform to exist at the edited frame.
-        // If this property is already animated but lacks a key here, falling back
-        // to the base transform would make the mask snap back to the interpolated
-        // value on the next render.
         if (isWithinItemBounds && propertyKeyframes && propertyKeyframes.keyframes.length > 0) {
           const transitions = useTransitionsStore.getState().transitions
           const blocked = isFrameInTransitionRegion(relativeFrame, item.id, item, transitions)
@@ -1288,8 +1193,6 @@ export const MaskEditorOverlay = memo(function MaskEditorOverlay({
             })
             continue
           }
-          // Frame is in a transition region — can't add a keyframe, fall through
-          // to baseTransform so the edit isn't silently dropped.
         }
 
         baseTransform[property] = value
@@ -1299,10 +1202,6 @@ export const MaskEditorOverlay = memo(function MaskEditorOverlay({
     },
     [],
   )
-
-  // ============================================================
-  // Commit vertices to timeline store
-  // ============================================================
 
   const commitVertices = useCallback(
     (vertices: MaskVertex[]) => {
@@ -1716,7 +1615,6 @@ export const MaskEditorOverlay = memo(function MaskEditorOverlay({
         return
       }
 
-      // Hover detection (not dragging)
       const rect = canvasRef.current?.getBoundingClientRect()
       if (!rect) return
 
@@ -1848,10 +1746,6 @@ export const MaskEditorOverlay = memo(function MaskEditorOverlay({
     },
     [hitTestEditEvent, getVertices, selectVertex, commitVertices],
   )
-
-  // ============================================================
-  // Render
-  // ============================================================
 
   if (!isEditing) return null
 

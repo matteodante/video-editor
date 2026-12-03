@@ -293,7 +293,6 @@ export const MediaSidebar = memo(function MediaSidebar() {
   const { t } = useTranslation()
   const editorDensity = useSettingsStore((s) => s.editorDensity)
   const editorLayout = getEditorLayout(editorDensity)
-  // Use granular selectors - Zustand v5 best practice
   const leftSidebarOpen = useEditorStore((s) => s.leftSidebarOpen)
   const toggleLeftSidebar = useEditorStore((s) => s.toggleLeftSidebar)
   const mediaFullColumn = useEditorStore((s) => s.mediaFullColumn)
@@ -305,38 +304,17 @@ export const MediaSidebar = memo(function MediaSidebar() {
   const prefersReducedMotion = useReducedMotion()
 
   const [aiTabActivated, setAiTabActivated] = useState(activeTab === 'ai')
-  // The Lottie panel fetches its catalogue and previews only after the user
-  // presses its Browse button, but the panel keeps that state while mounted,
-  // so keep it unmounted until the tab is first opened; it then stays mounted
-  // (state preserved).
   const [lottieTabActivated, setLottieTabActivated] = useState(activeTab === 'lottie')
   useEffect(() => {
     if (activeTab === 'ai') setAiTabActivated(true)
     if (activeTab === 'lottie') setLottieTabActivated(true)
   }, [activeTab])
 
-  // The collapsed panel stays mounted (clipped to 0 width, see NOTE below), so
-  // its buttons/inputs would remain in the tab order while invisible. Mark the
-  // content `inert` once the close animation settles to pull them out of tab
-  // order without yanking focus mid-animation; clear it immediately on open so
-  // the panel is interactive as it slides in. Mirrors the right sidebar's
-  // contentVisible/onAnimationComplete handoff.
   const [contentInert, setContentInert] = useState(!leftSidebarOpen)
   useEffect(() => {
     if (leftSidebarOpen) setContentInert(false)
   }, [leftSidebarOpen])
 
-  // NOTE: the heavy media-library subtree is deliberately NOT gated behind
-  // Activity `hidden` when collapsed. React defers the hidden→visible reveal, so
-  // on open the content lands after the (ease-out) width has already raced open —
-  // reading as a snap. Instead it stays mounted and is promoted to its own GPU
-  // layer (translateZ on the holder below): rasterized once, then the width /
-  // overflow clip reveals it via the compositor — no per-frame repaint (the old
-  // churn) and it slides symmetrically open/closed. When collapsed it's clipped to
-  // 0 width so it isn't painted; the only residual cost is occasional
-  // reconciliation, which is negligible for this panel.
-
-  // Resize handle logic
   const isResizingRef = useRef(false)
   const startXRef = useRef(0)
   const startWidthRef = useRef(0)
@@ -380,15 +358,8 @@ export const MediaSidebar = memo(function MediaSidebar() {
     }
   }, [editorLayout, setSidebarWidth])
 
-  // NOTE: Don't subscribe to tracks, items, currentProject here!
-  // These change frequently and would cause re-renders cascading to MediaLibrary/MediaCards
-  // Read from store directly in callbacks using getState()
-
-  // Add text item on its own new layer at the playhead, matching what dragging
-  // the same preset onto the canvas does (minus the cursor-driven position).
   const handleAddText = useCallback(
     (presetId?: (typeof TEXT_STYLE_PRESETS)[number]['id']) => {
-      // Read all needed state from stores directly to avoid subscriptions
       const { tracks } = useItemsStore.getState()
       const { fps } = useTimelineSettingsStore.getState()
       const { activeTrackId, selectItems, setActiveTrack } = useSelectionStore.getState()
@@ -403,7 +374,6 @@ export const MediaSidebar = memo(function MediaSidebar() {
 
       const durationInFrames = getDefaultGeneratedLayerDurationInFrames(fps)
 
-      // Get canvas dimensions for initial transform
       const canvasWidth = currentProject?.metadata.width ?? DEFAULT_PROJECT_WIDTH
       const canvasHeight = currentProject?.metadata.height ?? DEFAULT_PROJECT_HEIGHT
 
@@ -431,9 +401,7 @@ export const MediaSidebar = memo(function MediaSidebar() {
     [t],
   )
 
-  // Add shape item on its own new layer at the playhead, matching the canvas drop.
   const handleAddShape = useCallback((shapeType: ShapeType, shapePreset?: 'solid' | 'gradient') => {
-    // Read all needed state from stores directly to avoid subscriptions
     const { tracks } = useItemsStore.getState()
     const { fps } = useTimelineSettingsStore.getState()
     const { activeTrackId, selectItems, setActiveTrack } = useSelectionStore.getState()
@@ -476,13 +444,10 @@ export const MediaSidebar = memo(function MediaSidebar() {
     selectItems([shapeItem.id])
   }, [])
 
-  // Add adjustment layer to timeline at the best available position
-  // Optionally with pre-applied effects and custom label
   const handleAddAdjustmentLayer = useCallback((effects?: VisualEffect[], label?: string) => {
     addAdjustmentLayer(effects, label)
   }, [])
 
-  // Create adjustment layer with preset effects
   const handleAddPreset = useCallback(
     (presetId: string) => {
       const preset = EFFECT_PRESETS.find((p) => p.id === presetId)
@@ -492,13 +457,11 @@ export const MediaSidebar = memo(function MediaSidebar() {
     [handleAddAdjustmentLayer],
   )
 
-  // Add a single GPU effect ââ‚¬” to selected clips, or as adjustment layer if nothing selected
   const handleAddGpuEffect = useCallback(
     (gpuEffectId: string) => {
       const { selectedItemIds } = useSelectionStore.getState()
       const { items } = useItemsStore.getState()
 
-      // Find selected visual items (not audio)
       const visualIds = selectedItemIds.filter((id) => {
         const item = items.find((i) => i.id === id)
         return item && item.type !== 'audio'
@@ -513,7 +476,6 @@ export const MediaSidebar = memo(function MediaSidebar() {
         }
         visualIds.forEach((id) => addEffect(id, effect))
       } else {
-        // No visual selection ââ‚¬” create adjustment layer with this effect
         const defaults = getGpuEffectDefaultParams(gpuEffectId)
         handleAddAdjustmentLayer([
           { type: 'gpu-effect', gpuEffectType: gpuEffectId, params: defaults },
@@ -524,7 +486,6 @@ export const MediaSidebar = memo(function MediaSidebar() {
   )
 
   const { gpuCategories, triggerPreviews } = useGpuEffectPreviewData()
-  // Which effect/preset tile is hovered — drives its live sweep animation.
   const [hoveredEffectKey, setHoveredEffectKey] = useState<string | null>(null)
   const textTemplatesByLayout = useMemo(() => {
     const grouped = {
@@ -540,7 +501,6 @@ export const MediaSidebar = memo(function MediaSidebar() {
     return grouped
   }, [])
 
-  // Category items for the vertical nav
   const categories = [
     { id: 'media' as const, icon: Film, label: t('editor.mediaSidebar.media') },
     { id: 'text' as const, icon: Type, label: t('editor.mediaSidebar.text') },

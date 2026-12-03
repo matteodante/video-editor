@@ -43,7 +43,6 @@ interface ModifierEditSettings {
 interface AppliedContinuousMotionControlsProps {
   items: TimelineItem[]
   canvas: CanvasSettings
-  /** Rows slot directly into Motion's existing Applied summary. */
   variant?: 'panel' | 'rows'
   showBakeAction?: boolean
 }
@@ -172,11 +171,6 @@ const AppliedModifierRow = memo(function AppliedModifierRow({
   )
 })
 
-/**
- * Shared access to live whole-layer motion. Edit uses the compact panel for
- * legacy/current timeline clips; Motion embeds the same rows in its Applied
- * summary so both surfaces edit the exact same modifier records.
- */
 export const AppliedContinuousMotionControls = memo(function AppliedContinuousMotionControls({
   items,
   canvas,

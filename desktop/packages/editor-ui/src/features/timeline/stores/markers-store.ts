@@ -1,11 +1,6 @@
 import { create } from 'zustand'
 import type { ProjectMarker } from '@/types/timeline'
 
-/**
- * Markers state - timeline markers and in/out points.
- * Markers are independent of clips - they're reference points on the timeline.
- */
-
 interface MarkersState {
   markers: ProjectMarker[]
   inPoint: number | null
@@ -13,36 +8,29 @@ interface MarkersState {
 }
 
 interface MarkersActions {
-  // Bulk setters for snapshot restore
   setMarkers: (markers: ProjectMarker[]) => void
   setInPoint: (frame: number | null) => void
   setOutPoint: (frame: number | null) => void
-  /** Atomic write of both in/out points in a single store update. */
   setInOutPoints: (inPoint: number | null, outPoint: number | null) => void
 
-  // CRUD operations
   addMarker: (frame: number, color?: string, label?: string) => void
   updateMarker: (id: string, updates: Partial<Omit<ProjectMarker, 'id'>>) => void
   removeMarker: (id: string) => void
   clearAllMarkers: () => void
 
-  // In/out point operations
   clearInOutPoints: () => void
 }
 
 export const useMarkersStore = create<MarkersState & MarkersActions>()((set) => ({
-  // State
   markers: [],
   inPoint: null,
   outPoint: null,
 
-  // Bulk setters
   setMarkers: (markers) => set({ markers }),
   setInPoint: (frame) => set({ inPoint: frame }),
   setOutPoint: (frame) => set({ outPoint: frame }),
   setInOutPoints: (inPoint, outPoint) => set({ inPoint, outPoint }),
 
-  // Marker CRUD
   addMarker: (frame, color = '#3B82F6', label = '') =>
     set((state) => ({
       markers: [
@@ -68,6 +56,5 @@ export const useMarkersStore = create<MarkersState & MarkersActions>()((set) => 
 
   clearAllMarkers: () => set({ markers: [] }),
 
-  // In/out points
   clearInOutPoints: () => set({ inPoint: null, outPoint: null }),
 }))

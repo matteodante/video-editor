@@ -117,7 +117,6 @@ export const TtsGenerateDialog = memo(function TtsGenerateDialog() {
     showNotification,
   })
 
-  // Reset state when dialog opens
   useEffect(() => {
     if (isOpen) {
       resetSession()
@@ -130,7 +129,6 @@ export const TtsGenerateDialog = memo(function TtsGenerateDialog() {
     setStoredTtsEngine(engine)
   }, [engine])
 
-  // Cleanup blob URL when dialog closes
   useEffect(() => {
     if (!isOpen) releaseResult(inserted)
   }, [isOpen, inserted, releaseResult])

@@ -1,10 +1,3 @@
-/**
- * Expression dock layer for the dopesheet.
- * Owns the dock's wiring: the guarded draft edits, the pick-whip arming, and the
- * apply/remove/cancel lifecycle. The editor only decides whether the dock is up
- * and hands over its own state handles.
- */
-
 import type { Dispatch, RefObject, SetStateAction } from 'react'
 import type { DirectLinkableProperty } from '@/types/keyframe'
 import { DopesheetExpressionDock } from './dopesheet-expression-dock'
@@ -16,11 +9,8 @@ import type {
 import type { PropertyExpressionEditorApi } from './use-property-expression-editor'
 
 export interface DopesheetExpressionDockLayerProps {
-  /** Preview data for the property being edited. */
   context: ExpressionDockContext
-  /** Draft source/enabled/selection state for that property. */
   editor: PropertyExpressionDraft
-  /** Whether this property's reference pick-whip is armed. */
   pickingReference: boolean
   itemId: string
   rootRef: RefObject<HTMLElement | null>
@@ -29,17 +19,14 @@ export interface DopesheetExpressionDockLayerProps {
   setReferencePick: Dispatch<SetStateAction<ExpressionReferenceDragOrigin | null>>
   beginReferenceDrag: PropertyExpressionEditorApi['beginExpressionReferenceDrag']
   applyPreset: PropertyExpressionEditorApi['applyExpressionPreset']
-  /** Create or update the sandboxed expression for the edited property. */
   onSetPropertyExpression?: (
     property: DirectLinkableProperty,
     source: string,
     enabled: boolean,
   ) => void
-  /** Remove the sandboxed expression for the edited property. */
   onRemovePropertyExpression?: (property: DirectLinkableProperty) => void
 }
 
-/** Renders the expression dock for the draft it is given. */
 export function DopesheetExpressionDockLayer({
   context,
   editor,

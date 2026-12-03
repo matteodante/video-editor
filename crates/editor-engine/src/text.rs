@@ -1,6 +1,3 @@
-//! Text draw preparation (`paint`): shapes text laid out by `editor_core::compose` via
-//! `editor_text` into exact outline draws with optional shadows, slant, synthetic bold, and text motion.
-
 use editor_core::compose::TextFrame;
 use editor_core::text::{Font, Measurer, TextStyle};
 use editor_core::text_motion::{
@@ -14,14 +11,11 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 const ITALIC_SLANT: f64 = 0.25;
 
-/// Loaded font faces resolved by family and weight.
 pub trait FontBook {
-    /// Available weights for `family`, empty if none loaded.
     fn weights(&self, family: &str) -> Vec<u16>;
     fn face(&self, family: &str, weight: u16) -> Option<Arc<Face>>;
 }
 
-/// Choose the closest CSS Fonts 4 weight from `available` for `asked`, returning `(chosen, synthetic_bold)`.
 pub fn chosen_weight(available: &[u16], asked: u16) -> Option<(u16, bool)> {
     let up = |from: u16, to: u16| {
         available
@@ -45,14 +39,12 @@ pub fn chosen_weight(available: &[u16], asked: u16) -> Option<(u16, bool)> {
     Some((chosen, asked >= 600 && chosen < 600))
 }
 
-/// Resolved font face and whether synthetic emboldening applies.
 #[derive(Clone)]
 pub struct Drawn {
     pub face: Arc<Face>,
     pub bold: bool,
 }
 
-/// Synthetic bold stroke width when a bold face is absent.
 pub fn fake_bold_width(size: f64) -> f64 {
     let s = if size <= 9.0 {
         1.0 / 24.0
@@ -84,8 +76,6 @@ fn lookup_exact(book: &dyn FontBook, family: &str, requested_weight: u16) -> Opt
     })
 }
 
-/// Resolve the [`Drawn`] face for `font` from `book`, falling back to `"Inter"` (with one structured
-/// warning per missing family) when `font.family` is absent on this machine.
 pub fn face_for(book: &dyn FontBook, font: &Font) -> Result<Drawn, String> {
     if let Some(drawn) = lookup_exact(book, &font.family, font.weight) {
         return Ok(drawn);
@@ -102,7 +92,6 @@ pub fn face_for(book: &dyn FontBook, font: &Font) -> Result<Drawn, String> {
     ))
 }
 
-/// Faces by font implementing [`Measurer`].
 pub struct Faces<'f> {
     pub by_font: &'f dyn Fn(&Font) -> Option<Drawn>,
 }
@@ -119,7 +108,6 @@ impl Measurer for Faces<'_> {
     }
 }
 
-/// `[x, y, width, height]` (optionally rounded) mapped through 2D affine `[a, b, c, d, e, f]`.
 fn transformed_rect_verbs(
     rect: [f32; 4],
     radius: f32,
@@ -165,13 +153,11 @@ fn transformed_rect_verbs(
     ]
 }
 
-/// `[r, g, b]` codes at `opacity`, straight.
 fn colour([r, g, b]: [u8; 3], opacity: f64) -> [f32; 4] {
     let c = |v: u8| f32::from(v) / 255.0;
     [c(r), c(g), c(b), opacity as f32]
 }
 
-/// Build draws for `frame` (`style`, resolved via `faces`).
 pub fn paint(
     frame: &TextFrame,
     style: &TextStyle,
@@ -337,7 +323,6 @@ pub fn paint(
     Ok(TextPaint { draws })
 }
 
-/// Apply `motion` about glyph pivot `(cx, cy)` (and optional block `turn` matrix) to outline verbs.
 fn transform_motion_verbs(
     verbs: Vec<PathVerb>,
     cx: f64,
@@ -381,7 +366,6 @@ fn transform_motion_verbs(
         .collect()
 }
 
-/// Per-glyph motion text painter (`studio/src/runtime/renderer/canvas-item-renderer/text.ts:paintTextBlockWithMotion`).
 #[allow(clippy::too_many_arguments)]
 fn paint_with_motion(
     frame: &TextFrame,
@@ -394,7 +378,6 @@ fn paint_with_motion(
 ) -> Result<TextPaint, String> {
     let (left, top) = frame.origin;
     let turn_mat = frame.turn.map(|t| t.matrix());
-    // Map background rectangle under turn if present (before per-glyph draws)
     if let Some(m) = turn_mat {
         for draw in &mut draws {
             if let TextShape::Rect { rect, radius } = draw.shape {

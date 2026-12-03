@@ -1,51 +1,37 @@
-//! Transitions between two clips of a track, as 0.1.11 times them (`studio/src/shared/timeline/transitions/
-//! transition-planner.ts`, `runtime/composition-runtime/utils/transition-scene.ts`, `runtime/renderer/render-span.ts`)
-//! and packs its GPU shaders' uniforms (`infrastructure/gpu-transitions/transitions/*.ts`, `packUniforms`), operation
-//! for operation in f64, held to their answers by `tests/transitions_oracle.rs`.
-
 use crate::keyframes::{Bezier, cubic_bezier};
 use std::collections::BTreeMap;
 
-/// A transition's easing (`timing`; `spring` and anything else unknown is linear, as 0.1.11's progress reads them).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Timing {
     Linear,
     EaseIn,
     EaseOut,
     EaseInOut,
-    /// `cubic-bezier`, linear when it has no points.
     CubicBezier(Option<Bezier>),
 }
 
-/// A property of a transition (`properties`), as its shader's packer reads it: a number, or a list (a colour).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Property {
     Number(f64),
     List(Vec<Option<f64>>),
 }
 
-/// A transition (`Transition`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Transition {
     pub id: String,
-    /// The registry's key (`presentation`): what it looks like.
     pub presentation: String,
     pub timing: Timing,
     pub left_clip_id: String,
     pub right_clip_id: String,
     pub track_id: String,
     pub duration_in_frames: f64,
-    /// `direction` as 0.1.11's shaders take it: from-left 0 (also when absent), from-right 1, from-top 2, from-bottom 3.
     pub direction: u32,
-    /// `alignment` (0.5 when absent).
     pub alignment: Option<f64>,
     pub properties: BTreeMap<String, Property>,
 }
 
-/// A transition's window on the timeline (`ResolvedTransitionWindow`): `[start, end)`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Window {
-    /// The transition's index in the list it was resolved from.
     pub transition: usize,
     pub start_frame: f64,
     pub end_frame: f64,
@@ -57,7 +43,6 @@ pub struct Window {
 
 const FRAME_EPSILON: f64 = 1.0;
 
-/// `calculateTransitionPortions`: the frames of the window before and after the cut.
 pub fn portions(duration_in_frames: f64, alignment: Option<f64>) -> (f64, f64) {
     let safe = 1f64.max(duration_in_frames.floor());
     let clamped = 0f64.max(1f64.min(alignment.unwrap_or(0.5)));
@@ -65,7 +50,6 @@ pub fn portions(duration_in_frames: f64, alignment: Option<f64>) -> (f64, f64) {
     (left, safe - left)
 }
 
-/// `solveClipTransitionPressure`: a clip's incoming and outgoing portions fitted inside its length.
 pub fn solve_pressure(clip_duration: f64, incoming: f64, outgoing: f64) -> (f64, f64) {
     let available = 0f64.max(clip_duration.floor());
     let start_use = 0f64.max(incoming.floor());
@@ -99,7 +83,6 @@ pub fn solve_pressure(clip_duration: f64, incoming: f64, outgoing: f64) -> (f64,
     (new_start, new_end)
 }
 
-/// A JavaScript `Map` keyed by string: `set` replaces a value in place, a new key goes last.
 struct Ordered<T>(Vec<(String, T)>);
 
 impl<T> Ordered<T> {
@@ -124,17 +107,12 @@ struct Resolved {
     cut_centered: bool,
 }
 
-/// `localeCompare` for the ids that decide a tie between two windows starting at the same frame on the same cut: the
-/// letters compared without case first, then as written (ids are ASCII; ICU's full rules are not needed for them).
 fn locale_order(a: &str, b: &str) -> std::cmp::Ordering {
     a.to_ascii_lowercase()
         .cmp(&b.to_ascii_lowercase())
         .then_with(|| b.cmp(a))
 }
 
-/// `resolveTransitionWindows`: each transition whose two clips (`clip(id)`: from and duration) meet within a frame
-/// (cut-centred: the clips stay, the window straddles the cut by the alignment) or overlap (legacy: the overlap is the
-/// window), a clip in two transitions sharing its length between them, sorted by start, cut and id.
 pub fn resolve_windows(
     transitions: &[Transition],
     clip: &dyn Fn(&str) -> Option<(f64, f64)>,
@@ -233,7 +211,6 @@ pub fn resolve_windows(
     windows.into_iter().map(|(_, w)| w).collect()
 }
 
-/// `calculateTransitionProgress`: 0 on the window's first frame, 1 on its last, eased.
 pub fn progress(local_frame: f64, duration: f64, timing: Timing) -> f64 {
     let max_frame = 1f64.max(duration - 1.0);
     let t = 0f64.max(1f64.min(local_frame / max_frame));
@@ -252,15 +229,12 @@ pub fn progress(local_frame: f64, duration: f64, timing: Timing) -> f64 {
     }
 }
 
-/// `resolveTransitionRenderTimelineSpan` for a participant that is not timed by a source (an image): its timeline
-/// window `(from, duration)` stretched to cover the transition's window.
 pub fn participant_span((from, duration): (f64, f64), window: &Window) -> (f64, f64) {
     let before = 0f64.max(from - window.start_frame);
     let after = 0f64.max(window.end_frame - (from + duration));
     (from - before, duration + before + after)
 }
 
-/// A slot of a GPU transition's uniforms, in `packUniforms`'s order.
 #[derive(Clone, Copy)]
 enum Slot {
     Progress,
@@ -268,15 +242,12 @@ enum Slot {
     Height,
     Direction,
     Zero,
-    /// `(properties?.<name> as number) ?? <default>`.
     Prop(&'static str, f64),
-    /// `color[i] ?? 0` of `properties.color` when it is a list, else 0.
     Color(usize),
 }
 
 use Slot::{Color, Direction, Height, Progress, Prop, Width, Zero};
 
-/// Each GPU transition's packer, as 0.1.11 writes it (pixelate's computes its own, below).
 fn slots(id: &str) -> Option<&'static [Slot]> {
     Some(match id {
         "dissolve" | "additiveDissolve" | "nonAdditiveDissolve" | "fade" => {
@@ -397,9 +368,6 @@ fn slots(id: &str) -> Option<&'static [Slot]> {
     })
 }
 
-/// `packUniforms` of GPU transition `id`: its uniform words, each computed in f64 and stored as an f32 as
-/// `Float32Array` stores it; `None` for an id 0.1.11 has no shader for. A property that is not a number reads as its
-/// default here; the reader refuses such a project first.
 pub fn uniforms(
     id: &str,
     progress: f64,
@@ -456,7 +424,6 @@ pub fn uniforms(
     )
 }
 
-/// The GPU transitions 0.1.11 has (its registry's ids).
 pub const GPU_TRANSITIONS: &[&str] = &[
     "dissolve",
     "additiveDissolve",
@@ -481,13 +448,9 @@ pub const GPU_TRANSITIONS: &[&str] = &[
     "filmGateSlip",
 ];
 
-/// The 23 mask/aperture transitions 0.1.11 draws with Canvas 2D (`motion.ts`, `wipe.ts`,
-/// `iris.ts`, `shape.ts`), drawn natively on GPU in v2 via Vello mask coverage + WGSL composite.
 pub const MASK_TRANSITIONS: &[&str] = &[
-    // motion.ts (2)
     "barnDoor",
     "split",
-    // wipe.ts (7)
     "bandWipe",
     "centerWipe",
     "edgeWipe",
@@ -495,7 +458,6 @@ pub const MASK_TRANSITIONS: &[&str] = &[
     "spiralWipe",
     "venetianBlindWipe",
     "xWipe",
-    // iris.ts (9)
     "arrowIris",
     "crossIris",
     "diamondIris",
@@ -505,7 +467,6 @@ pub const MASK_TRANSITIONS: &[&str] = &[
     "pentagonIris",
     "squareIris",
     "triangleIris",
-    // shape.ts (5)
     "boxShape",
     "heartShape",
     "starShape",
@@ -513,21 +474,15 @@ pub const MASK_TRANSITIONS: &[&str] = &[
     "triangleRightShape",
 ];
 
-/// Whether `id` is any of the 44 built-in transitions (21 WGSL + 23 mask).
 pub fn is_supported_transition(id: &str) -> bool {
     GPU_TRANSITIONS.contains(&id) || MASK_TRANSITIONS.contains(&id)
 }
 
-/// Geometry and blending parameters for one of the 23 mask transitions (`MASK_TRANSITIONS`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct MaskTransitionDraw {
-    /// Vello paint whose alpha is the mask coverage (or cutout coverage when `invert_mask` is true).
     pub paint: editor_types::text::TextPaint,
-    /// Outgoing (`left`) opacity multiplier.
     pub left_alpha: f32,
-    /// Incoming (`right`) opacity multiplier.
     pub right_alpha: f32,
-    /// When true, `left` is kept outside the painted mask (`destination-out` for spiral/x wipes).
     pub invert_mask: bool,
 }
 
@@ -597,7 +552,6 @@ fn push_ellipse(verbs: &mut Vec<editor_types::text::PathVerb>, cx: f64, cy: f64,
     verbs.push(PathVerb::Close);
 }
 
-/// Build the Vello mask draw for any of the 23 Canvas 2D transitions (`MASK_TRANSITIONS`).
 pub fn mask_transition(
     id: &str,
     progress: f64,
@@ -624,7 +578,6 @@ pub fn mask_transition(
         _ => default,
     };
 
-    // 1. Cutout stroke transitions (`spiralWipe`, `xWipe`): draw white stroke where left is cut out
     if id == "spiralWipe" {
         let diag = w.hypot(h);
         let spacing = (diag * 0.58) / 3.8;
@@ -702,7 +655,6 @@ pub fn mask_transition(
         });
     }
 
-    // 2. NonZero outgoing mask transitions (`barnDoor`, `split`, `bandWipe`, `centerWipe`, `edgeWipe`, `radialWipe`, `venetianBlindWipe`)
     match id {
         "barnDoor" => {
             let mut verbs = Vec::new();
@@ -810,13 +762,11 @@ pub fn mask_transition(
         }
         "edgeWipe" => {
             let mut verbs = Vec::new();
-            // edgeWipe default direction in wipe.ts is from-top (2) when absent, but reader maps
-            // absent direction to 0 unless set; handle all 4 directions explicitly.
             match direction {
-                0 => push_rect(&mut verbs, w * p, 0.0, w * (1.0 - p), h), // from-left
-                1 => push_rect(&mut verbs, 0.0, 0.0, w * (1.0 - p), h),   // from-right
-                3 => push_rect(&mut verbs, 0.0, 0.0, w, h * (1.0 - p)),   // from-bottom
-                _ => push_rect(&mut verbs, 0.0, h * p, w, h * (1.0 - p)), // from-top
+                0 => push_rect(&mut verbs, w * p, 0.0, w * (1.0 - p), h),
+                1 => push_rect(&mut verbs, 0.0, 0.0, w * (1.0 - p), h),
+                3 => push_rect(&mut verbs, 0.0, 0.0, w, h * (1.0 - p)),
+                _ => push_rect(&mut verbs, 0.0, h * p, w, h * (1.0 - p)),
             }
             return Some(MaskTransitionDraw {
                 paint: TextPaint {
@@ -871,7 +821,6 @@ pub fn mask_transition(
         _ => {}
     }
 
-    // 3. EvenOdd aperture transitions (9 iris + 5 shape): full rect + aperture hole cut out
     let mut verbs = Vec::new();
     push_rect(&mut verbs, 0.0, 0.0, w, h);
     let is_iris = id.ends_with("Iris");

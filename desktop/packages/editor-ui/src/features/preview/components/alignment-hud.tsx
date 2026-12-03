@@ -139,7 +139,6 @@ const AlignmentToolbarCore = memo(function AlignmentToolbarCore({
         const first = sorted[0]!
         const last = sorted[sorted.length - 1]!
 
-        // Distribute gaps evenly between item edges, not centers
         const spanStart = first[axis] - first[size] / 2
         const spanEnd = last[axis] + last[size] / 2
         const totalItemSize = sorted.reduce((sum, e) => sum + e[size], 0)
@@ -188,7 +187,6 @@ const AlignmentToolbarCore = memo(function AlignmentToolbarCore({
 
       if (updates.size === 0) return
 
-      // Split updates into keyframe operations and base transform updates
       const currentFrame = usePlaybackStore.getState().currentFrame
       const autoOps: AutoKeyframeOperation[] = []
       const baseUpdates = new Map<string, Partial<TransformProperties>>()

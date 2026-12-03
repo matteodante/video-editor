@@ -9,25 +9,11 @@ import {
 } from './motion-timeline-primitives'
 import { formatFrameTime, type MotionTimeViewport } from './motion-time-viewport-controller'
 
-/**
- * The imperative time-viewport preview: what it captures off the DOM, and what
- * it paints back between animation frames.
- *
- * The preview exists so a wheel, zoom or scrub can move the axis without a
- * React render. Everything here is called from the one place that owns the
- * preview ref and the playback store. Capture rebuilds the same descriptor list
- * the preview has always held, so it runs once per gesture; paint runs once per
- * animation frame, resolves its geometry as numbers and strings first, and
- * writes straight through without allocating per target.
- */
-
-/** Divisions and border width of a lane that shares one absolute frame grid. */
 interface MotionSharedGridDivision {
   divisionCount: number
   borderWidth: number
 }
 
-/** The frame/inset fields any positioned preview target exposes. */
 interface MotionViewportTargetGeometry {
   frame: number
   frameSpan: number | null
@@ -36,24 +22,16 @@ interface MotionViewportTargetGeometry {
   clampToSurface: boolean
 }
 
-/** What one grid element paints for the current viewport. */
 interface MotionViewportGridPaint {
   frames: number[]
   cssText: string
 }
 
-/** Where the shared playhead sits, and whether the axis should show it. */
 interface MotionViewportPlayheadPaint {
   hidden: boolean
   translateX: number
 }
 
-/**
- * Read the shared-division override off a grid's lane, if it has one.
- *
- * Divided lanes paint one tick per division instead of derived nice-ticks, so
- * the override wins whenever the division count is a real positive number.
- */
 function readMotionSharedGridDivision(element: HTMLElement): MotionSharedGridDivision | null {
   const sharedGridRoot = element.closest<HTMLElement>('[data-motion-shared-grid-divisions]')
   const divisionCount = Number(sharedGridRoot?.dataset.motionSharedGridDivisions)
@@ -64,12 +42,6 @@ function readMotionSharedGridDivision(element: HTMLElement): MotionSharedGridDiv
   }
 }
 
-/**
- * Frames and inline style for one grid at the current viewport.
- *
- * `null` means the grid has nothing to draw, which the caller skips rather than
- * clearing the element's existing ticks.
- */
 function resolveMotionViewportGridPaint(input: {
   viewport: MotionTimeViewport
   nextRange: number
@@ -92,8 +64,6 @@ function resolveMotionViewportGridPaint(input: {
   }
   if (frames.length === 0) return null
 
-  // A divided lane draws from the lane's own edge, so its first tick sits a
-  // border width outside the inset axis the non-shared grid uses.
   const origin = shared ? -shared.borderWidth : edgeInset
   const width = shared ? usableWidth + edgeInset * 2 + shared.borderWidth : usableWidth
   const firstFrame = frames[0]!
@@ -109,7 +79,6 @@ function resolveMotionViewportGridPaint(input: {
   }
 }
 
-/** Left edge of a preview target, clamped to its surface when it asks for it. */
 function resolveMotionViewportTargetLeft(
   target: MotionViewportTargetGeometry,
   viewport: MotionTimeViewport,
@@ -121,13 +90,6 @@ function resolveMotionViewportTargetLeft(
   return Math.max(target.edgeInset, Math.min(target.edgeInset + target.usableWidth, rawLeft))
 }
 
-/**
- * Painted width of a spanned preview target, measured from its unclamped right
- * edge — both edges clamp independently, so `left` is only the floor.
- *
- * `null` for a target that draws a point rather than a span; the caller leaves
- * its width untouched.
- */
 function resolveMotionViewportTargetWidth(
   target: MotionViewportTargetGeometry,
   viewport: MotionTimeViewport,
@@ -145,13 +107,6 @@ function resolveMotionViewportTargetWidth(
   return Math.max(0, right - left)
 }
 
-/**
- * Where the shared playhead sits, and whether the axis should show it at all.
- *
- * While the pointer scrubs, the playhead follows the pointer even when that
- * puts it outside the drawn frame range, so visibility is only derived from the
- * playback frame when there is no scrub progress to follow.
- */
 function resolveMotionViewportPlayheadPaint(input: {
   width: number
   frame: number
@@ -173,7 +128,6 @@ function resolveMotionViewportPlayheadPaint(input: {
   }
 }
 
-/** Retick every grid lane for the viewport the preview is following. */
 export function paintMotionViewportGrids(
   grids: MotionViewportPreviewGrid[],
   viewport: MotionTimeViewport,
@@ -193,7 +147,6 @@ export function paintMotionViewportGrids(
   }
 }
 
-/** Slide every keyframe, span and segment the preview captured. */
 export function paintMotionViewportTargets(
   elements: MotionViewportPreviewElement[],
   viewport: MotionTimeViewport,
@@ -207,7 +160,6 @@ export function paintMotionViewportTargets(
   }
 }
 
-/** Point the shared playhead at the playback frame, or at the scrub pointer. */
 export function paintMotionViewportPlayhead(
   playhead: MotionViewportPreviewPlayhead,
   input: {
@@ -228,7 +180,6 @@ export function paintMotionViewportPlayhead(
   playhead.element.style.transform = `translate3d(${paint.translateX}px, 0, 0)`
 }
 
-/** Refill the ruler's tick labels with the viewport's frame times. */
 export function paintMotionViewportRulerLabels(
   labels: MotionViewportPreviewRulerLabel[],
   viewport: MotionTimeViewport,
@@ -241,7 +192,6 @@ export function paintMotionViewportRulerLabels(
   }
 }
 
-/** Move the navigator's frame range and thumb onto the previewed viewport. */
 export function paintMotionViewportNavigator(
   navigator: MotionViewportPreviewNavigator,
   viewport: MotionTimeViewport,
@@ -259,25 +209,12 @@ export function paintMotionViewportNavigator(
   navigator.thumb.style.width = `${metrics.thumbWidth}px`
 }
 
-/**
- * Inline length as pixels.
- *
- * A percentage is relative to the axis it sits on rather than to the element's
- * own box, and a length that does not parse falls back to the box edge the
- * element was already laid out at.
- */
 function resolveMotionInlinePixels(value: string, referenceWidth: number, fallback: number): number {
   const parsed = Number.parseFloat(value)
   if (!Number.isFinite(parsed)) return fallback
   return value.trim().endsWith('%') ? (parsed / 100) * referenceWidth : parsed
 }
 
-/**
- * One grid lane's captured geometry, or `null` when it has no measurable axis.
- *
- * The frame list is read back so the preview can restore it once the gesture
- * settles, instead of recomputing what the last committed range drew.
- */
 function resolveMotionViewportPreviewGrid(element: HTMLElement): MotionViewportPreviewGrid | null {
   const surface = element.closest<HTMLElement>('[data-motion-viewport-surface]')
   const surfaceWidth = Math.max(
@@ -300,14 +237,6 @@ function resolveMotionViewportPreviewGrid(element: HTMLElement): MotionViewportP
   }
 }
 
-/**
- * The frame and span a positioned preview target stands for.
- *
- * A target that carries semantic frames — a keyframe, a dope-sheet point — is
- * followed through them, so the preview tracks the item rather than the pixels
- * it happened to be painted at. Anything else falls back to the frame its own
- * edge lands on.
- */
 function resolveMotionViewportPreviewElementFrames(input: {
   element: HTMLElement
   edgeInset: number
@@ -339,12 +268,6 @@ function resolveMotionViewportPreviewElementFrames(input: {
   }
 }
 
-/**
- * Capture one positioned target of a viewport surface.
- *
- * `null` for anything the preview leaves alone: another surface's element, a
- * static division, a grid, or an element with no left edge to move.
- */
 function resolveMotionViewportPreviewElement(input: {
   element: HTMLElement
   surface: HTMLElement
@@ -391,7 +314,6 @@ function resolveMotionViewportPreviewElement(input: {
   }
 }
 
-/** Capture every positioned target of one viewport surface. */
 function collectMotionViewportSurfaceElements(input: {
   surface: HTMLElement
   surfaceWidth: number
@@ -405,13 +327,11 @@ function collectMotionViewportSurfaceElements(input: {
     const descriptor = resolveMotionViewportPreviewElement({ element, ...input })
     if (!descriptor) continue
     elements.push(descriptor)
-    // Targets that already carry a width keep it in step with the preview.
     element.style.willChange = element.style.width === '' ? 'left' : 'left, width'
   }
   return elements
 }
 
-/** Capture the grids the preview reticks while it moves the viewport. */
 export function collectMotionViewportPreviewGrids(root: HTMLElement): MotionViewportPreviewGrid[] {
   const grids: MotionViewportPreviewGrid[] = []
   for (const element of root.querySelectorAll<HTMLElement>('[data-motion-grid-frames]')) {
@@ -421,7 +341,6 @@ export function collectMotionViewportPreviewGrids(root: HTMLElement): MotionView
   return grids
 }
 
-/** Capture every positioned target the preview slides while it moves the viewport. */
 export function collectMotionViewportPreviewElements(input: {
   root: HTMLElement
   baseViewport: MotionTimeViewport
@@ -449,7 +368,6 @@ export function collectMotionViewportPreviewElements(input: {
   return elements
 }
 
-/** Capture the shared playhead, unless its axis is too narrow to place it. */
 export function collectMotionViewportPreviewPlayhead(
   element: HTMLElement | null,
 ): MotionViewportPreviewPlayhead | null {
@@ -463,7 +381,6 @@ export function collectMotionViewportPreviewPlayhead(
   }
 }
 
-/** Capture the ruler's tick labels, which the preview refills with frame times. */
 export function collectMotionViewportPreviewRulerLabels(
   root: HTMLElement,
 ): MotionViewportPreviewRulerLabel[] {
@@ -477,7 +394,6 @@ export function collectMotionViewportPreviewRulerLabels(
   )
 }
 
-/** Capture the navigator's range and thumb, while it has one to move. */
 export function collectMotionViewportPreviewNavigator(
   element: HTMLElement | null,
 ): MotionViewportPreviewNavigator | null {

@@ -1,37 +1,15 @@
-//! What the playback's producer does next (`docs/v2/designs/playback.md`), apart from the threads and the GPU so it can
-//! be tested alone. The producer drains every waiting request into [`Scheduler::submit`] between two frames, then asks
-//! [`Scheduler::next`] for one action.
-//!
-//! - **Latest wins.** A `Stop` or a `Seek` ends a play at once (the frame being recorded finishes); of several `Seek`s
-//!   waiting, only the last is made: a drag over the timeline asks for many frames, and the ones it has passed are never
-//!   made (plan Appendix A, invariant 8).
-//! - **Nothing made ahead delays a request.** After a still frame the next one is made ahead, but only when no request is
-//!   waiting ([`Scheduler::next`]'s `idle` argument), and a request drops it.
-
 use std::path::PathBuf;
 
-/// What the caller asks of the playback.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Request {
-    /// Make frames `from, from + 1, ...` ahead of the clock, until the end of the clip, a `Stop` or a `Seek`.
     Play { from: usize },
-    /// A play with an out point, a rate or a loop ([`Span`]).
     PlaySpan(Span),
-    /// Make no more frames.
     Stop,
-    /// Make frame `n` alone (a still: a scrub or a paused seek).
     Seek(usize),
-    /// Render and cache frames `[from, end)` sequentially as an After Effects-style RAM Preview.
     RamPreview { from: usize, end: Option<usize> },
-    /// Play the clip's pre-render from this file instead of making its frames.
     Cached(PathBuf),
 }
 
-/// A play (M2, the transport's rate, loop and in/out): from frame `from` to the out point `end` (exclusive; the clip's
-/// end when `None`), `rate` frames of the clip a tick of the project's clock (a fraction: 2/1 twice as fast, 1/2 half),
-/// back to `repeat` (the in point) at the out point when it loops. The frame shown at tick `k` is the one at
-/// `from + k × rate`, wrapped into the loop; a frame shown for several ticks (a rate under 1) is made once, at its
-/// first tick.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Span {
     pub from: usize,
@@ -41,7 +19,6 @@ pub struct Span {
 }
 
 impl Span {
-    /// A plain play from `from`.
     pub fn from(from: usize) -> Self {
         Self {
             from,
@@ -52,27 +29,19 @@ impl Span {
     }
 }
 
-/// One thing for the producer to do.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
-    /// Make frame `n` of a play and deliver it, due at tick `k` of the play.
     Play(usize, u64),
-    /// Read frame `n` of a play from the pre-render and deliver it.
     Cached(usize),
-    /// Make frame `n` as a still and deliver it.
     Still(usize),
-    /// Render and cache frame `n` for RAM Preview and deliver it as a still.
     RamPreview(usize),
-    /// Make frame `n` ahead (keep it, deliver nothing): the frame after the last still.
     Ahead(usize),
-    /// Nothing to do: wait for a request.
     Wait,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 enum Mode {
     Stopped,
-    /// A play at its next tick, and the last frame it made.
     Playing {
         span: Span,
         tick: u64,
@@ -88,19 +57,15 @@ enum Mode {
     Still(usize),
 }
 
-/// The producer's state between requests.
 #[derive(Debug)]
 pub struct Scheduler {
     frames: usize,
     mode: Mode,
-    /// The frame after the last still, to make ahead while idle.
     ahead: Option<usize>,
-    /// The pre-render the current cached play reads, when it started (the producer opens it on `Cached(0)`).
     cache: Option<PathBuf>,
 }
 
 impl Scheduler {
-    /// A clip of `frames` output frames, stopped.
     pub fn new(frames: usize) -> Self {
         Self {
             frames,
@@ -110,7 +75,6 @@ impl Scheduler {
         }
     }
 
-    /// Updates the clip's or project's frame count (e.g. after a document edit).
     pub fn set_frames(&mut self, frames: usize) {
         self.frames = frames;
         if let Some(n) = self.ahead
@@ -127,17 +91,14 @@ impl Scheduler {
         }
     }
 
-    /// Whether the scheduler is currently stopped (paused).
     pub fn is_stopped(&self) -> bool {
         matches!(self.mode, Mode::Stopped)
     }
 
-    /// Whether the scheduler is currently stepping through a RAM Preview range.
     pub fn is_ram_preview(&self) -> bool {
         matches!(self.mode, Mode::RamPreview { .. })
     }
 
-    /// Takes one request; the latest of several wins.
     pub fn submit(&mut self, request: Request) {
         self.ahead = None;
         self.mode = match request {
@@ -161,15 +122,12 @@ impl Scheduler {
         };
     }
 
-    /// The pre-render a cached play reads.
     pub fn cache(&self) -> Option<&PathBuf> {
         self.cache.as_ref()
     }
 
-    /// The next action. `idle` says no request is waiting (only then is a frame made ahead).
     pub fn next(&mut self, idle: bool) -> Action {
         if let Mode::Playing { span, tick, last } = &mut self.mode {
-            // the next tick whose frame differs from the last made
             loop {
                 match span_frame(span, *tick, self.frames) {
                     None => break,
@@ -212,7 +170,6 @@ impl Scheduler {
                         self.mode,
                         Mode::Playing { .. } | Mode::Cached { .. } | Mode::RamPreview { .. }
                     ) {
-                        // the end of the clip: the play/ram-preview is over
                         self.mode = Mode::Stopped;
                     }
                     Action::Wait
@@ -222,7 +179,6 @@ impl Scheduler {
     }
 }
 
-/// The frame a play shows at tick `k`, or `None` once it is over (past its out point without a loop).
 fn span_frame(span: &Span, k: u64, frames: usize) -> Option<usize> {
     let end = span.end.unwrap_or(frames).min(frames);
     let (num, den) = (
@@ -324,7 +280,6 @@ mod tests {
             s.submit(Request::PlaySpan(span));
             run(&mut s, steps)
         };
-        // twice as fast: every other frame, one a tick, to the out point
         assert_eq!(
             play(
                 Span {
@@ -341,7 +296,6 @@ mod tests {
                 Action::Wait
             ]
         );
-        // half speed: each frame made once, at the first of its two ticks
         assert_eq!(
             play(
                 Span {
@@ -358,7 +312,6 @@ mod tests {
                 Action::Wait
             ]
         );
-        // a loop from the in point 5 to the out point 8, started before it: the ticks go on
         assert_eq!(
             play(
                 Span {
@@ -381,7 +334,6 @@ mod tests {
             .map(|(n, k)| Action::Play(n, k))
             .to_vec()
         );
-        // 1.5x: the frames at 0, 1.5, 3, 4.5 ... floored
         assert_eq!(
             play(
                 Span {
@@ -399,7 +351,6 @@ mod tests {
                 Action::Wait
             ]
         );
-        // an out point past the clip's end stops at its end
         assert_eq!(
             play(
                 Span {
@@ -449,7 +400,6 @@ mod tests {
             vec![Action::Play(4, 0), Action::Play(5, 1), Action::Wait]
         );
 
-        // Rate that steps by an exact multiple of loop length would also repeat the same frame forever.
         s.submit(Request::PlaySpan(Span {
             from: 5,
             end: Some(7),
@@ -468,7 +418,6 @@ mod tests {
         s.set_frames(30);
         s.submit(Request::Seek(25));
         assert_eq!(s.next(false), Action::Still(25));
-        // Ahead frame 26 is scheduled, then invalidated if frames shrinks below 27.
         s.set_frames(20);
         assert_eq!(s.next(true), Action::Wait);
     }

@@ -19,7 +19,6 @@ interface TextBoxControlsProps {
   onBackgroundRadiusLiveChange: (value: number) => void
 }
 
-/** Line height, padding, and corner radius — the text box's metrics. */
 export function TextBoxControls({
   lineHeight,
   textPadding,

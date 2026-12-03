@@ -16,7 +16,6 @@ import {
 import { useCaptionDialogState, type CaptionDialogState } from './use-caption-dialog-state'
 import { useAutoTranscriptCaptions } from './use-auto-transcript-captions'
 
-/** Frozen selector fallbacks: a fresh array per render would thrash subscribers. */
 const EMPTY_SEGMENT_OVERLAYS = [] as const
 export const EMPTY_LINKED_ITEMS: TimelineItemType[] = []
 
@@ -44,40 +43,22 @@ export interface ItemMetadata {
   itemColorClasses: string | undefined
 }
 
-/**
- * Everything the clip reads about its own item: media health, link state,
- * keyframes, motion, transcription and the reverse-menu gate. Subscriptions are
- * granular per item id so a store mutation elsewhere cannot re-render this clip.
- */
 export function useItemMetadata(item: TimelineItemType): ItemMetadata {
-  // Granular selector: check if this item's media is broken (missing/permission denied)
-  // or orphaned (media metadata deleted from IndexedDB)
   const isBroken = useMediaLibraryStore(
     useCallback(
       (s) => {
         if (!item.mediaId) return false
-        // Check for broken file handles
         if (s.brokenMediaIds.includes(item.mediaId)) return true
-        // Check for orphaned clips (deleted media metadata)
         if (s.orphanedClips.some((o) => o.itemId === item.id)) return true
         return false
       },
       [item.mediaId, item.id],
     ),
   )
-  // O(1) via index, including legacy linked audio/video pairs.
   const isLinked = useItemsStore(useCallback((s) => !!s.linkedItemsByItemId[item.id], [item.id]))
   const linkedItemsForCaptionOwnership = useItemsStore(
     useCallback((s) => s.linkedItemsByItemId[item.id] ?? EMPTY_LINKED_ITEMS, [item.id]),
   )
-  // Lazy, items-keyed memo: legacy generated-caption detection rebuilds only
-  // when the items array identity changes (not on every store mutation).
-  //
-  // Two answers, because they are not the same question: the menu label says
-  // "Regenerate Captions" only after real caption items exist, while the
-  // automatic path and the replace flag treat the clip's virtual
-  // `transcriptCaptions` track as captions too (otherwise the effect would
-  // re-enable that track on every remount).
   const hasGeneratedCaptions = useItemsStore(
     useCallback(
       (s) => {
@@ -106,7 +87,6 @@ export function useItemMetadata(item: TimelineItemType): ItemMetadata {
   const segmentOverlays = useTimelineItemOverlayStore(
     useCallback((s) => s.overlaysByItemId[item.id] ?? EMPTY_SEGMENT_OVERLAYS, [item.id]),
   )
-  // O(1) lookup via keyframesByItemId index instead of O(n) array scan
   const itemKeyframes = useKeyframesStore(
     useCallback((s) => s.keyframesByItemId[item.id] ?? null, [item.id]),
   )
@@ -128,12 +108,8 @@ export function useItemMetadata(item: TimelineItemType): ItemMetadata {
     item,
     isBroken,
     linkedItemsForCaptionOwnership,
-    // The dialog's replace flag is about caption items that may exist, so the
-    // virtual track counts: inserting over it must not leave both copies.
     hasGeneratedCaptions: hasReplaceableCaptions,
   })
-  // Keep the automatic path from re-enabling the virtual track after it did:
-  // the guard is "captions of any kind", not the menu label's "real items".
   useAutoTranscriptCaptions({
     item,
     caption,
@@ -155,7 +131,6 @@ export function useItemMetadata(item: TimelineItemType): ItemMetadata {
       reversibleItems.every((candidate) => candidate.isReversed === true)
     )
   }, [item, linkedItemsForCaptionOwnership])
-  // Get color based on item type - memoized
   const itemColorClasses = useMemo(
     () => ITEM_COLOR_CLASSES[item.type] ?? ITEM_COLOR_CLASSES.video,
     [item.type],

@@ -1,19 +1,3 @@
-/**
- * The speed curve dock (design 7.1, section 4.8): the clip's speed over its timeline frames, with a
- * handle per key, a source-frame ruler, a readout, a numeric entry per key and the three presets.
- *
- * It is opened from the clip panel's Playback row ("Curve…") and mounted beside the keyframe editor
- * in the timeline dock, with its own open flag (`panel-store.ts`). Every edit calls the speed
- * module's one action: `setSpeedCurve` for the presets, the flat button and a typed number (one undo
- * step each), and its history-free `applySpeedCurve` while a key is dragged, with one undo entry when
- * the pointer is released. So a mouse and `clips.setSpeedCurve` take the same code path, the clip's
- * source span stays what it was and its length and the clips after it follow the shape's average.
- *
- * A clip without a curve opens as a flat line at its speed: giving it a curve is the first edit.
- * A reversed clip and a composition wrapper cannot hold one (the design's `UNSUPPORTED` cases), so
- * the panel says why and offers no controls.
- */
-
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Gauge, X } from 'lucide-react'
@@ -62,44 +46,31 @@ import {
 import { SpeedCurveGraph } from './speed-curve-graph'
 import { useSpeedCurveKeyDrag } from './use-speed-curve-key-drag'
 
-/** Height of the panel's header row, in pixels. */
 const HEADER_HEIGHT = 36
 
-/** The dock's height when the timeline pane has room for it, in pixels. */
 const DEFAULT_PANEL_HEIGHT = 200
 
-/** The dock's smallest height: a short timeline pane still gets a usable plot. */
 const MIN_PANEL_HEIGHT = 130
 
-/** At most this share of the timeline pane, so the tracks stay in view above the dock. */
 const MAX_PANEL_RATIO = 0.45
 
-/** Room under the graph, so its last row is not on the panel's edge. */
 const PANEL_FOOTER_SPACE = 12
 
-/** The plot height that fills a panel of `panelHeight` pixels, within the graph's own limits. */
 function plotHeightFor(panelHeight: number): number {
   const available =
     panelHeight - HEADER_HEIGHT - SPEED_GRAPH_ROWS_HEIGHT - PANEL_FOOTER_SPACE
   return Math.min(SPEED_GRAPH_PLOT_HEIGHT, Math.max(SPEED_GRAPH_MIN_PLOT_HEIGHT, available))
 }
 
-/** The preset's label key, in the design's order. */
 const PRESET_LABEL_KEYS: Record<SpeedPresetName, SpeedCurveLabelKey> = {
   'ramp-in': 'editor.speedCurve.rampIn',
   'ramp-out': 'editor.speedCurve.rampOut',
   'ramp-in-out': 'editor.speedCurve.rampInOut',
 }
 
-/** The default preset fields, the design's 4x peak and 15-frame ramp (section 4.8). */
 const DEFAULT_PEAK = 4
 const DEFAULT_RAMP_FRAMES = 15
 
-/**
- * The panel's English text, as the fallback of every `t` call: the strings the nine language
- * files receive, and what the panel shows until that wave lands them (the same pattern the
- * keyframe editor's easing labels use).
- */
 const LABELS = {
   'editor.speedCurve.title': 'Speed curve',
   'editor.speedCurve.rampIn': 'Ramp in',
@@ -139,14 +110,12 @@ const LABELS = {
     'Too few frames: {{fps}} a second at the slowest point, the project plays {{projectFps}}. Optical flow makes the frames in between from the motion.',
 } as const
 
-/** The warning's key for a clip's smooth slow motion: frames repeat, are blended, or are made by optical flow. */
 const LOW_FPS_KEYS: Record<SmoothSlowMotion | 'off', SpeedCurveLabelKey> = {
   off: 'editor.speedCurve.lowFps',
   blend: 'editor.speedCurve.lowFpsBlended',
   'optical-flow': 'editor.speedCurve.lowFpsFlow',
 }
 
-/** The label key of each ease's name in the key row's menu. */
 const EASE_LABEL_KEYS: Record<SpeedEase, SpeedCurveLabelKey> = {
   linear: 'editor.speedCurve.easeLinear',
   smooth: 'editor.speedCurve.easeSmooth',
@@ -156,7 +125,6 @@ const EASE_LABEL_KEYS: Record<SpeedEase, SpeedCurveLabelKey> = {
 
 type SpeedCurveLabelKey = keyof typeof LABELS
 
-/** The panel's translated text, with the English default until the language files carry the key. */
 function useSpeedCurveLabels(): (
   key: SpeedCurveLabelKey,
   values?: Record<string, string | number>,
@@ -165,19 +133,16 @@ function useSpeedCurveLabels(): (
   return (key, values) => t(key, { defaultValue: LABELS[key], ...values })
 }
 
-/** A frame rate for the readout: up to two decimals, no trailing zeros (14.99, 30, 59.94). */
 function formatFps(fps: number): string {
   return String(Number(fps.toFixed(2)))
 }
 
-/** Why a clip cannot hold a curve, or null when it can: the design's two hidden cases. */
 function blockedReason(item: TimelineItem): 'reversed' | 'composition' | 'kind' | null {
   if (item.type === 'composition') return 'composition'
   if (canHoldSpeedCurve(item)) return null
   return 'reversed'
 }
 
-/** A small labelled numeric field, committed on blur or Enter. */
 function PanelNumberField({
   label,
   value,
@@ -229,7 +194,6 @@ function PanelNumberField({
   )
 }
 
-/** The frames a second the clip really has at its slowest point, and the warning below the project's rate. */
 function FrameRateReadout({
   curve,
   item,
@@ -275,7 +239,6 @@ function FrameRateReadout({
   )
 }
 
-/** One key's row: its clip-relative frame, its speed and the source frame it shows. */
 function CurveKeyRow({
   index,
   frame,
@@ -351,7 +314,6 @@ function CurveKeyRow({
   )
 }
 
-/** The reason body: the panel's header and why this clip has no curve. */
 function SpeedCurveBlockedBody({
   reason,
   onClose,
@@ -396,7 +358,6 @@ function SpeedCurveBlockedBody({
   )
 }
 
-/** The dock's body: the panel for one clip, mounted only while the dock is open. */
 function SpeedCurvePanelBody({
   itemId,
   onClose,
@@ -425,8 +386,6 @@ function SpeedCurvePanelBody({
   const [timelinePaneHeight, setTimelinePaneHeight] = useState(0)
 
   useEffect(() => {
-    // The dock may not eat the timeline: it takes at most a share of the pane it is docked in,
-    // and the graph follows that height (design 7.1, section 4.8). A taller pane keeps the default.
     const parent = panelRef.current?.parentElement
     if (!parent) return
     const update = () => setTimelinePaneHeight(parent.clientHeight)
@@ -449,14 +408,10 @@ function SpeedCurvePanelBody({
   const keyframePanelOpen = useSelectionStore((state) => state.editKeyframePanelOpen)
 
   useEffect(() => {
-    // The clip went away (deleted, or the tab switched): the dock has nothing to show.
     if (!item) onClose()
   }, [item, onClose])
 
   useEffect(() => {
-    // One dock at a time: the keyframe editor and this panel share the timeline's bottom, and two
-    // of them would take more room than the pane has. "Curve…" closes the keyframe dock first, so
-    // this only closes the curve dock when the user opens the keyframe editor.
     if (keyframePanelOpen) onClose()
   }, [keyframePanelOpen, onClose])
 
@@ -509,7 +464,6 @@ function SpeedCurvePanelBody({
     commitCurve(speedPresetCurve(preset, duration, peak, rampFrames))
   }
 
-  // `setSpeedCurve` with null is the action's "no curve, one speed at the average" (design 4.9).
   const flat = () => setSpeedCurve(item.id, null)
 
   return (
@@ -652,20 +606,12 @@ function SpeedCurvePanelBody({
 }
 
 interface SpeedCurvePanelProps {
-  /** The clip whose curve the dock shows, or null when the dock is closed. */
   itemId: string | null
-  /** Close the dock. */
   onClose: () => void
-  /** Width of the timeline's track-header column, so the graph lines up with the timeline content. */
   propertyColumnWidth: number
-  /** The timeline's scroll container, which the graph's x axis follows. */
   timelineScrollContainerRef?: RefObject<HTMLDivElement | null>
 }
 
-/**
- * The speed curve dock. It has no hooks before the open check, so a closed dock mounts nothing and
- * the timeline keeps its room.
- */
 export function SpeedCurvePanel({
   itemId,
   onClose,

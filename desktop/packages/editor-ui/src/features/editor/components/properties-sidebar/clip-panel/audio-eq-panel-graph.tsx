@@ -7,10 +7,8 @@ interface AudioEqPanelGraphProps {
   settings: ResolvedAudioEqSettings
   outputGainDb: number | 'mixed'
   disabled: boolean
-  /** Detached panels stretch the curve graph, floating ones keep it compact. */
   detached: boolean
   compact: boolean
-  /** Track panels do not show the selected-clip count badge. */
   trackMode: boolean
   clipCount: number
   onPatchLiveChange: (patch: AudioEqPatch) => void
@@ -21,7 +19,6 @@ interface AudioEqPanelGraphProps {
   ) => void
 }
 
-/** Curve editor plus the output-gain fader sitting next to it. */
 export function AudioEqPanelGraph({
   settings,
   outputGainDb,

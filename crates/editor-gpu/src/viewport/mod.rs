@@ -1,13 +1,3 @@
-//! Presentation, the last step of a frame, behind [`FramePresenter`] (Master Plan v8, section 5.4, the third
-//! boundary). The render graph, the decoders and the shaders draw into a target the presenter gives out and never
-//! see how the frame reaches the screen. One implementation today, [`SharedTexturePresenter`]: a bounded ring of
-//! textures in memory the shell can open (an IOSurface on macOS), which Electron imports with `sharedTexture` (the
-//! path Gate A3 proved). A slot is given out again only after the shell says it has let go of it
-//! (`allReferencesReleased`). A second presenter (a `wgpu::Surface` for a native shell) would implement the same
-//! trait; nothing else would change.
-//!
-//! [`Blit`] draws a working-space picture into a target of the presenter's format.
-
 #[cfg(windows)]
 mod dx12;
 #[cfg(target_os = "macos")]
@@ -18,10 +8,6 @@ pub use dx12::{SharedTexturePresenter, SurfaceTable};
 #[cfg(target_os = "macos")]
 pub use iosurface::{SharedTexturePresenter, SurfaceTable};
 
-/// What the shell needs to show a delivered frame: the slot and its round (to name in `release`) and the shared
-/// texture's handle as Electron reads it, `size_of::<usize>()` bytes in native byte order (macOS: the `IOSurfaceRef`
-/// value; Windows: the NT handle's). The handle stays valid while the presenter lives (it owns the surface; Electron
-/// retains or duplicates it on import).
 #[derive(Clone, Debug)]
 pub struct SharedFrame {
     pub slot: usize,
@@ -29,8 +15,6 @@ pub struct SharedFrame {
     pub handle: [u8; size_of::<usize>()],
 }
 
-/// A target to draw the next frame into: the presenter's slot `slot`, in its round `generation` (each acquire of a slot
-/// starts a new round; the release must name the same round).
 pub struct Target {
     pub slot: usize,
     pub generation: u64,
@@ -48,23 +32,15 @@ impl std::fmt::Display for PresentError {
 
 impl std::error::Error for PresentError {}
 
-/// The final stage of presentation: acquire a free target, deliver the frame once the GPU has finished it, have the
-/// target back when the shell releases it.
 pub trait FramePresenter {
-    /// What the shell needs to show a delivered frame.
     type Delivery;
 
-    /// The format every target has.
     fn format(&self) -> wgpu::TextureFormat;
 
-    /// The size every target has.
     fn size(&self) -> (u32, u32);
 
-    /// A free target, or `None` while every slot is being drawn into or held by the shell.
     fn acquire(&mut self) -> Option<Target>;
 
-    /// Hands slot `slot`'s frame to the shell once the GPU has finished `after` (blocks until then): the shell never
-    /// reads a frame the GPU is still writing.
     fn deliver(
         &mut self,
         device: &wgpu::Device,
@@ -72,20 +48,13 @@ pub trait FramePresenter {
         after: wgpu::SubmissionIndex,
     ) -> Result<Self::Delivery, PresentError>;
 
-    /// The shell has let go of slot `slot` in its round `generation`: it can be drawn into again. A release that names
-    /// another round (a stale one, after the slot was given out again) is refused, so it can never free a surface the
-    /// shell is still showing.
     fn release(&mut self, slot: usize, generation: u64) -> Result<(), PresentError>;
 
-    /// Gives back a slot acquired but never delivered (the frame drawn into it failed, or was dropped for a newer
-    /// request): without it the slot would stay out of the ring for good.
     fn cancel(&mut self, slot: usize) -> Result<(), PresentError>;
 
-    /// How many slots the shell holds now.
     fn held(&self) -> usize;
 }
 
-/// Where a slot is in its round.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SlotState {
     Free,
@@ -93,9 +62,6 @@ pub(crate) enum SlotState {
     Held,
 }
 
-/// The ring's bookkeeping, the same for every presenter: a slot goes Free -> Drawing (acquire) -> Held (deliver) ->
-/// Free (release), or Drawing -> Free (cancel, a frame never delivered), each acquire starting a new round of the slot,
-/// and any other step (or a release naming another round) is refused.
 #[derive(Debug)]
 pub(crate) struct Ring {
     states: Vec<SlotState>,
@@ -110,7 +76,6 @@ impl Ring {
         }
     }
 
-    /// A free slot and its new round.
     pub(crate) fn acquire(&mut self) -> Option<(usize, u64)> {
         let slot = self.states.iter().position(|s| *s == SlotState::Free)?;
         self.states[slot] = SlotState::Drawing;
@@ -176,8 +141,6 @@ fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
 }
 "#;
 
-/// Draws a picture into a target of the same size, pixel for pixel, its values clamped to [0, 1] and alpha 1: a
-/// working-space frame (`rgba16float`) into the presenter's format (`bgra8unorm` rounds each value to 8 bits).
 pub struct Blit {
     pipeline: wgpu::RenderPipeline,
 }
@@ -212,7 +175,6 @@ impl Blit {
         Self { pipeline }
     }
 
-    /// Records the draw of `picture` into `target` (the same size).
     pub fn encode(
         &self,
         device: &wgpu::Device,

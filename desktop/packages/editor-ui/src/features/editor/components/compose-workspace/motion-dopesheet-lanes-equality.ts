@@ -42,9 +42,6 @@ function areItemsEqualForMotionDopesheet(previous: TimelineItem, next: TimelineI
   const nextRecord = next as unknown as Record<string, unknown>
   const keys = new Set([...Object.keys(previousRecord), ...Object.keys(nextRecord)])
   for (const key of keys) {
-    // Text-motion bands are rendered by TextMotionTimelineLanes. Their live
-    // duration edits do not affect keyframes or base property values, so they
-    // must not invalidate the much heavier dopesheet subtree.
     if (key === 'textMotion') continue
     if (previousRecord[key] !== nextRecord[key]) return false
   }

@@ -15,7 +15,6 @@ const KEYFRAME_MARQUEE_CLASSNAME =
 
 interface KeyframeMarqueeOverlayProps {
   rect: KeyframeMarqueeRect | null
-  /** Keep the node mounted so pointer hot paths can update it without React renders. */
   persistent?: boolean
   className?: string
   style?: CSSProperties

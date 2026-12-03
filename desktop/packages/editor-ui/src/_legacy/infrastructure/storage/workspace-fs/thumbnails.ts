@@ -1,23 +1,3 @@
-/**
- * Media thumbnails backed by the workspace folder.
- *
- * One thumbnail per media, stored as:
- *   `media/{mediaId}/thumbnail.jpg`
- *
- * The legacy IDB supported multiple thumbnails per media but in practice
- * getThumbnailByMediaId always returned the first — so we collapse to one
- * per media. If a caller saves a new thumbnail it overwrites the existing.
- *
- * v2 note: the `thumbnail.meta.json` sidecar was dropped. `ThumbnailData.id`
- * is derived from `mediaId` on read; callers that want a change-marker
- * (cache-busting) should keep tracking `media.thumbnailId` on the media
- * metadata record rather than reading it from the blob.
- *
- * Project thumbnails live under `projects/{projectId}/thumbnail.jpg`
- * (see `saveProjectThumbnail` / `loadProjectThumbnail`) — do not pass
- * project ids into the media-scoped helpers below.
- */
-
 import type { ThumbnailData } from '@/types/storage'
 import { createLogger } from '@/shared/logging/logger'
 import { requireWorkspaceOwnership } from '@/studio/agent/workspace-owner'
@@ -33,8 +13,6 @@ import { mapWithConcurrency } from '@/shared/utils/async-utils'
 
 const logger = createLogger('WorkspaceFS:Thumbnails')
 
-/* ────────────────────────────── Public API ───────────────────────────── */
-
 export async function saveThumbnail(thumbnail: ThumbnailData): Promise<void> {
   const root = requireWorkspaceRoot()
   try {
@@ -46,11 +24,6 @@ export async function saveThumbnail(thumbnail: ThumbnailData): Promise<void> {
   }
 }
 
-/**
- * Legacy lookup-by-thumbnail-id. In v2 the id is derived from mediaId, so
- * `id` and `mediaId` are interchangeable — callers should migrate to
- * `getThumbnailByMediaId`.
- */
 export async function getThumbnail(id: string): Promise<ThumbnailData | undefined> {
   return getThumbnailByMediaId(id)
 }
@@ -74,16 +47,6 @@ export async function getThumbnailByMediaId(mediaId: string): Promise<ThumbnailD
   }
 }
 
-/**
- * Batch-read thumbnails for many media at once.
- *
- * Resolving the shared `media/` directory handle a single time and reusing it
- * for every id avoids the per-id re-walk that `getThumbnailByMediaId` incurs
- * (`readBlob` re-resolves `media/` on each call). Reads run with bounded
- * concurrency; missing thumbnails are simply absent from the returned map.
- * This warms callers' caches on project load so cards render without each
- * mounting an independent async fetch.
- */
 const THUMBNAIL_READ_CONCURRENCY = 8
 
 export async function getThumbnailsByMediaIds(mediaIds: string[]): Promise<Map<string, Blob>> {
@@ -121,11 +84,8 @@ export async function deleteThumbnailsByMediaId(mediaId: string): Promise<void> 
   }
 }
 
-/* ─────────────────────────── Project thumbnails ───────────────────────── */
-
 export async function saveProjectThumbnail(projectId: string, blob: Blob): Promise<void> {
   const root = requireWorkspaceRoot()
-  // One owner of the workspace (task 2.3): the cover of a project a read-only page saves is not written either.
   await requireWorkspaceOwnership()
   try {
     const bytes = new Uint8Array(await blobToArrayBuffer(blob))

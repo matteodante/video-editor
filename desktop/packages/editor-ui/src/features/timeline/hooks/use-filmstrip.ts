@@ -9,44 +9,24 @@ import {
 export type { FilmstripFrame }
 
 interface UseFilmstripOptions {
-  /** Media ID from the timeline item */
   mediaId: string
-  /** Blob URL for the video file */
   blobUrl: string | null
-  /** Total source duration in seconds */
   duration: number
-  /** Whether the clip is currently visible in viewport */
   isVisible: boolean
-  /** Whether to enable filmstrip (allows conditional disabling) */
   enabled?: boolean
-  /** Source window to prioritize for extraction (seconds) */
   priorityWindow?: { startTime: number; endTime: number } | null
-  /** Approximate number of frames needed for the current viewport */
   targetFrameCount?: number
-  /** Exact 1fps frame indices needed for the current viewport */
   targetFrameIndices?: number[]
 }
 
 interface UseFilmstripResult {
-  /** Array of frames with URLs for img src */
   frames: FilmstripFrame[] | null
-  /** Whether filmstrip is currently loading/extracting */
   isLoading: boolean
-  /** Whether extraction is complete */
   isComplete: boolean
-  /** Loading progress (0-100) */
   progress: number
-  /** Error message if generation failed */
   error: string | null
 }
 
-/**
- * Hook for managing filmstrip thumbnails for a video clip
- *
- * Returns object URLs for use in <img src> tags.
- * Progressive loading: updates as frames are extracted.
- * Startup is deferred to idle/interaction budget so timeline creation stays responsive.
- */
 export function useFilmstrip({
   mediaId,
   blobUrl,
@@ -57,7 +37,6 @@ export function useFilmstrip({
   targetFrameCount,
   targetFrameIndices,
 }: UseFilmstripOptions): UseFilmstripResult {
-  // Initialize from cache to avoid flash on remount
   const [filmstrip, setFilmstrip] = useState<Filmstrip | null>(() => {
     return filmstripCache.getFromCacheSync(mediaId)
   })
@@ -72,7 +51,6 @@ export function useFilmstrip({
   const hasPendingStartRef = useRef(false)
   const lastMediaIdRef = useRef<string>(mediaId)
 
-  // Reset state when mediaId changes (e.g., after relinking orphaned clip)
   useEffect(() => {
     if (lastMediaIdRef.current !== mediaId) {
       lastMediaIdRef.current = mediaId
@@ -90,9 +68,6 @@ export function useFilmstrip({
     setProgress(nextProgress)
   })
 
-  // Hold a consumer refcount lease while this clip is actively displaying
-  // filmstrips so one split clip scrolling offscreen or unmounting does not
-  // abort extraction for sibling visible split clips of the same media.
   useEffect(() => {
     if (!enabled || !isVisible || !blobUrl || !duration || duration <= 0) {
       return
@@ -100,8 +75,6 @@ export function useFilmstrip({
     return filmstripCache.acquireConsumer(mediaId)
   }, [mediaId, enabled, isVisible, blobUrl, duration])
 
-  // Filmstrip extraction runs at 1fps, so quantize the requested source
-  // window to frame indices before passing it to the cache.
   const priorityRange = useMemo(() => {
     if (!priorityWindow) return null
 
@@ -138,9 +111,6 @@ export function useFilmstrip({
     return normalized.length > 0 ? normalized : undefined
   }, [targetFrameIndices])
 
-  // Subscribe to progressive updates. Intentionally does not require blobUrl —
-  // cached filmstrip frames live on disk and can be displayed before the source
-  // video blob URL resolves.
   useEffect(() => {
     if (!enabled || !duration || duration <= 0) {
       return
@@ -155,22 +125,10 @@ export function useFilmstrip({
     return unsubscribe
   }, [mediaId, enabled, duration])
 
-  // Hydrate from persisted storage as soon as we know the clip exists — does
-  // not wait for the source blob URL or for visibility. Disk reads are cheap
-  // and parallel, so prefetching off-viewport clips lets them paint instantly
-  // when scrolled into view. The extraction effect below still no-ops when it
-  // finds a complete cache.
   const hasInMemoryFrames = (filmstrip?.frames?.length ?? 0) > 0
   useEffect(() => {
     if (!enabled || !duration || duration <= 0) return
     if (filmstrip?.isComplete) return
-    // Frames already live in the (singleton) in-memory cache, so re-reading
-    // every tile from disk on remount would only re-mint identical object URLs
-    // and thrash OPFS — which is exactly what happens while scrolling an
-    // incomplete (long-video) filmstrip in and out of view. The live extraction
-    // path keeps the in-memory cache current via notifyUpdate, and a fully
-    // evicted entry resets this to 0 (so a genuine reload still runs), so
-    // skipping here is safe.
     if (hasInMemoryFrames) return
 
     void filmstripCache.loadFromDisk(mediaId, duration).catch(() => {
@@ -178,8 +136,6 @@ export function useFilmstrip({
     })
   }, [mediaId, enabled, duration, filmstrip?.isComplete, hasInMemoryFrames])
 
-  // Once a clip leaves the active workset, stop tracking its local loading state.
-  // Extraction abort itself is gated by filmstripCache's per-media consumer refcount.
   useEffect(() => {
     if (enabled && blobUrl && duration > 0 && isVisible) {
       return
@@ -190,7 +146,6 @@ export function useFilmstrip({
     setIsLoading(false)
   }, [mediaId, enabled, blobUrl, duration, isVisible])
 
-  // Load filmstrip when visible
   useEffect(() => {
     if (!enabled || !blobUrl || !duration || duration <= 0) {
       return
@@ -264,8 +219,6 @@ export function useFilmstrip({
       },
       {
         delayMs: shouldStartImmediately ? 0 : getPreviewStartupDelayMs(duration),
-        // Cold-start (no frames yet): don't let extraction sit waiting for an
-        // idle slot for over a second. After this window, fire anyway.
         idleTimeoutMs: shouldStartImmediately ? PREVIEW_IMMEDIATE_IDLE_TIMEOUT_MS : undefined,
         ignoreAudioStartupHold: true,
       },

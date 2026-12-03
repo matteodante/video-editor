@@ -19,11 +19,6 @@ const LazyEffectsSection = lazy(() =>
   })),
 )
 
-/**
- * Color workspace inspector: always-visible grade controls (wheels + curves)
- * on top, with the remaining effect stack below. Shown in place of the
- * regular clip panel while the Color workspace is active.
- */
 const COLOR_PANEL_EFFECT_TYPES = ['gpu-color-wheels', 'gpu-curves'] as const
 const COLOR_KEYFRAME_VISIBLE_GROUPS = ['effects'] as const
 const COLOR_KEYFRAME_PROPERTY_COLUMN_WIDTH = 336
@@ -59,8 +54,6 @@ export const ColorGradePanel = memo(function ColorGradePanel({
     addAdjustmentLayer(undefined, t('editor.colorPanel.adjustmentLayerLabel'))
   }, [t])
   const handleKeepKeyframesOpen = useCallback(() => {
-    // The Color page owns this dock; the shared keyframe editor needs a close
-    // callback for its sidebar placement but the color lane is intentionally fixed.
   }, [])
 
   const hasVisualSelection = useMemo(() => visualItems.length > 0, [visualItems])

@@ -40,10 +40,6 @@ export interface PropertyExpressionEditorApi {
   applyExpressionPreset: (property: DirectLinkableProperty, source: string) => void
 }
 
-/**
- * Owns the sandboxed expression editor: draft state, open/preset/reference
- * editing operations, pick-whip linking, and dock reveal/height effects.
- */
 export function usePropertyExpressionEditor({
   onExpressionDockHeightChange,
   pickWhipRootRef,

@@ -1,14 +1,3 @@
-/**
- * Filmstrip Cache Service
- *
- * Simple service that:
- * 1. Manages extraction worker
- * 2. Provides object URLs from persisted filmstrip storage
- * 3. Notifies subscribers when new frames are available
- *
- * No ImageBitmaps in memory - just URLs for <img> tags.
- */
-
 import { createLogger } from '@/shared/logging/logger'
 import { getSideWork } from '@/_legacy/side-work'
 import {
@@ -89,7 +78,6 @@ interface PendingExtraction {
   persistCompleteToStorage: boolean
   completedWorkers: number
   onProgress?: (progress: number) => void
-  // Track frames incrementally during extraction
   extractedFrames: Map<number, FilmstripFrame>
   lastNotifyAt: number
   lastNotifiedFrameCount: number
@@ -131,9 +119,6 @@ class FilmstripCacheService {
   setMediaPathResolver(resolver: (mediaId: string) => string | undefined): void {
     this.mediaPathResolver = resolver
   }
-  // Generation counters guard against clearMedia/clearAll racing with an
-  // in-flight loadFromDisk: an async hydration captures the token at the
-  // start and discards its writes when the token has moved on.
   private mediaGeneration = new Map<string, number>()
   private globalGeneration = 0
   private activeConsumerCounts = new Map<string, number>()
@@ -179,11 +164,6 @@ class FilmstripCacheService {
     return pending.metrics.framesToExtract
   }
 
-  /**
-   * `performance.memory` is Chrome-only.
-   * On browsers without it (e.g. Firefox/Safari), `isSoftMemoryPressure`/`isHardMemoryPressure`
-   * use cache-bytes-only heuristics, so external tab/browser memory pressure is not observable.
-   */
   private getUsedJsHeapBytes(): number | null {
     if (typeof performance === 'undefined') return null
     const withMemory = performance as Performance & {
@@ -197,9 +177,6 @@ class FilmstripCacheService {
   }
 
   private isSoftMemoryPressure(): boolean {
-    // `usedJSHeapSize` is process-wide JS heap, not filmstrip-only memory. Unrelated
-    // allocations can trigger this branch, which intentionally throttles extraction
-    // concurrency in `getMaxConcurrentExtractions()` even when `cacheBytes` is low.
     const usedHeap = this.getUsedJsHeapBytes()
     if (usedHeap !== null && usedHeap >= MEMORY_SOFT_LIMIT_BYTES) {
       return true
@@ -208,8 +185,6 @@ class FilmstripCacheService {
   }
 
   private isHardMemoryPressure(): boolean {
-    // Same caveat as soft pressure: a large non-filmstrip heap spike can trip this
-    // check and defer work in `startPendingExtraction()` until pressure clears.
     const usedHeap = this.getUsedJsHeapBytes()
     if (usedHeap !== null && usedHeap >= MEMORY_TARGET_BYTES) {
       return true
@@ -276,9 +251,6 @@ class FilmstripCacheService {
     if (!this.cache.has(mediaId)) return
 
     this.memoryState.scheduleIdleTimer(mediaId, CACHE_EVICT_IDLE_MS, () => {
-      // Idle eviction: close decoded bitmaps to free GPU/heap memory but keep
-      // the cache entry + object URLs alive. Re-display will hit the cache
-      // (no OPFS read) and render as <img src> instead of bitmap-canvas.
       this.softEvictMedia(mediaId, 'idle-timeout')
     })
   }
@@ -292,25 +264,15 @@ class FilmstripCacheService {
     return this.pendingExtractions.has(mediaId) || this.loadingPromises.has(mediaId)
   }
 
-  /**
-   * Soft eviction: close decoded bitmaps but keep frames + object URLs in the
-   * in-memory cache. Memory cost drops from ~14MB/clip (bitmaps) to ~300KB/clip
-   * (JPEG blobs referenced by object URLs). Re-display reuses the cached URLs
-   * with no OPFS round-trip.
-   */
   private softEvictMedia(mediaId: string, reason: string): boolean {
     if (this.pendingExtractions.has(mediaId)) return false
     const cached = this.cache.get(mediaId)
     if (!cached) return false
     if (!cached.frames.some((frame) => frame.bitmap)) {
-      // Nothing to free — entry is already bitmap-less.
       this.clearIdleEvictionTimer(mediaId)
       return false
     }
 
-    // Build a new frames array with bitmaps removed. Frames that have a
-    // bitmap but no URL are unrenderable without the bitmap, so leave those
-    // untouched (extraction is still in flight or never persisted JPEGs).
     const bitmapsToClose: ImageBitmap[] = []
     const downgradedFrames = cached.frames.map((frame) => {
       if (!frame.bitmap) return frame
@@ -329,9 +291,6 @@ class FilmstripCacheService {
     }
     this.clearIdleEvictionTimer(mediaId)
 
-    // Notify mounted subscribers so any visible <canvas> tiles re-render as
-    // <img>. In practice idle eviction only fires after subscribers have
-    // dropped, but this is safe either way.
     const callbacks = this.updateCallbacks.get(mediaId)
     if (callbacks) {
       for (const callback of callbacks) {
@@ -389,10 +348,8 @@ class FilmstripCacheService {
   private getMaxConcurrentExtractions(): number {
     const sideWork = getSideWork()
     if (!this.sideWorkSubscription) {
-      // A wider lane (or the end of a hold) lets queued extractions start.
       this.sideWorkSubscription = sideWork.subscribe(() => this.startNextQueuedExtraction())
     }
-    // The pilot is playing or exporting: one extraction at a time.
     const base = sideWork.isHeld() ? 1 : sideWork.width('decode')
 
     if (this.isHardMemoryPressure()) {
@@ -590,10 +547,6 @@ class FilmstripCacheService {
       return Array.from(target).sort((a, b) => a - b)
     }
 
-    // Adaptive background sampling:
-    // - Keep priority range dense.
-    // - Sample the non-priority tail with a duration-based stride.
-    // - Treat budget as an upper bound, not a fill target.
     const stride = this.getBackgroundStride(totalFrames)
     const backgroundCandidates: number[] = []
     for (let i = 0; i < totalFrames; i += stride) {
@@ -722,10 +675,6 @@ class FilmstripCacheService {
       return false
     }
 
-    // The current phase is complete, so its workers can go back to the pool.
-    // Keep the logical extraction pending and start one follow-up phase for the
-    // append-only target union. This avoids aborting/restarting useful work when
-    // multiple visible splits of the same media request different source frames.
     if (pending.workers.some((workerState) => !workerState.completed)) {
       return false
     }
@@ -900,14 +849,6 @@ class FilmstripCacheService {
     }
 
     const blobUrl = URL.createObjectURL(source)
-    // Register so the worker-dispatch path (`startExtraction` → postMessage)
-    // can look the blob up synchronously via `getObjectUrlBlob(blobUrl)` and
-    // ship it to the worker as `fallbackBlob`. Without this, the worker has
-    // neither `sourceMetadata` (no opfsPath is known at import time yet)
-    // nor `fallbackBlob`, so mediabunny's input-source factory falls through
-    // to `new UrlSource(blobUrl)` — which then calls `fetch(blobUrl)` from
-    // the worker context and occasionally trips "Failed to fetch" retries.
-    // Registering here keeps the BlobSource path hot and silent.
     registerObjectUrl(blobUrl, source)
     let cleanedUp = false
     let needsDeferredUnsubscribe = false
@@ -960,12 +901,7 @@ class FilmstripCacheService {
     }
   }
 
-  /**
-   * Subscribe to filmstrip updates
-   */
   subscribe(mediaId: string, callback: FilmstripUpdateCallback): () => void {
-    // Active interest in any filmstrip is the cue to prewarm the worker pool.
-    // Idempotent — only the first call does work.
     this.prewarm()
     this.clearIdleEvictionTimer(mediaId)
     if (!this.updateCallbacks.has(mediaId)) {
@@ -973,7 +909,6 @@ class FilmstripCacheService {
     }
     this.updateCallbacks.get(mediaId)!.add(callback)
 
-    // Immediately call with current state if available
     const current = this.cache.get(mediaId)
     if (current) {
       this.touchCacheEntry(mediaId)
@@ -1009,9 +944,6 @@ class FilmstripCacheService {
     }
   }
 
-  /**
-   * Get filmstrip - loads from storage and starts extraction if needed
-   */
   async getFilmstrip(
     mediaId: string,
     blobUrl: string,
@@ -1029,7 +961,6 @@ class FilmstripCacheService {
       options?.targetFrameIndices,
     )
 
-    // Return cached if complete
     const cached = this.cache.get(mediaId)
     if (cached?.isComplete && !cached.isExtracting) {
       const needsRefinement = this.needsRefinementForTarget(
@@ -1045,7 +976,6 @@ class FilmstripCacheService {
         return cached
       }
 
-      // Kick off a focused refinement pass for the active priority window.
       const existingIndices = cached.frames.map((frame) => frame.index)
       this.startExtraction(
         mediaId,
@@ -1080,9 +1010,6 @@ class FilmstripCacheService {
         nextTotalFrames,
         options?.targetFrameIndices,
       )
-      // Public getFilmstrip() requests are full preparation requests. If they
-      // arrive while an import-time priority warmup is pending, promote the
-      // work to the full target instead of resolving on the warm subset.
       const nextPriorityOnly = false
       const nextTargetIndices = this.buildTargetIndices(
         nextTotalFrames,
@@ -1147,8 +1074,6 @@ class FilmstripCacheService {
           mergedPriorityRange,
         ).length
 
-        // A queued extraction has not dispatched its phase targets yet, so it
-        // can absorb the union directly without needing a follow-up phase.
         if (!this.activeExtractions.has(mediaId) && pending.workers.length === 0) {
           pending.phaseTargetIndices = [...mergedTargetIndices]
           this.extractionQueue.sort((a, b) => this.getQueueScore(a) - this.getQueueScore(b))
@@ -1193,7 +1118,6 @@ class FilmstripCacheService {
       return this.waitForSettledFilmstrip(mediaId)
     }
 
-    // Check for pending load
     const loading = this.loadingPromises.get(mediaId)
     if (loading) {
       return loading
@@ -1227,9 +1151,6 @@ class FilmstripCacheService {
     priorityRange?: PriorityFrameRange,
     options?: FilmstripLoadOptions,
   ): Promise<Filmstrip> {
-    // If a disk hydration is already in flight or just completed, reuse those
-    // frames instead of re-reading the OPFS directory. The in-memory cache is
-    // populated by loadFromDisk via notifyUpdate.
     const tokenAtStart = this.currentGenerationToken(mediaId)
     await this.diskHydrationPromises.get(mediaId)?.catch(() => undefined)
     if (this.currentGenerationToken(mediaId) !== tokenAtStart) {
@@ -1240,7 +1161,6 @@ class FilmstripCacheService {
       return cachedAfterHydration
     }
 
-    // Try loading from storage when we haven't already
     const stored = cachedAfterHydration?.frames.length
       ? {
           metadata: {
@@ -1258,7 +1178,6 @@ class FilmstripCacheService {
     }
 
     if (stored?.metadata.isComplete) {
-      // Complete - return immediately
       const filmstrip: Filmstrip = {
         frames: stored.frames,
         isComplete: true,
@@ -1269,7 +1188,6 @@ class FilmstripCacheService {
       return filmstrip
     }
 
-    // Notify with existing frames (if any)
     const existingFrames = stored?.frames || []
     const existingIndices = stored?.existingIndices || []
     const totalFrames = Math.ceil(duration * FRAME_RATE)
@@ -1296,7 +1214,6 @@ class FilmstripCacheService {
     }
     this.notifyUpdate(mediaId, initialFilmstrip)
 
-    // Start extraction (pass existing frames to avoid reloading)
     this.startExtraction(
       mediaId,
       blobUrl,
@@ -1326,12 +1243,10 @@ class FilmstripCacheService {
     priorityRange?: PriorityFrameRange,
     options?: StartExtractionOptions,
   ): void {
-    // Check if already extracting
     if (this.pendingExtractions.has(mediaId)) {
       return
     }
 
-    // Calculate total frames and worker count
     const totalFrames = Math.ceil(duration * FRAME_RATE)
     const skipSet = new Set(skipIndices)
     const normalizedPriorityRange = this.normalizePriorityRange(priorityRange, totalFrames)
@@ -1366,13 +1281,11 @@ class FilmstripCacheService {
     )
     const framesToExtract = Math.max(0, targetIndices.length - existingTargetCount)
 
-    // Initialize with existing frames
     const extractedFrames = new Map<number, FilmstripFrame>()
     for (const frame of existingFrames) {
       extractedFrames.set(frame.index, frame)
     }
 
-    // Create pending extraction state
     const pending: PendingExtraction = {
       mediaId,
       blobUrl,
@@ -1996,7 +1909,6 @@ class FilmstripCacheService {
     const pending = this.pendingExtractions.get(mediaId)
     if (!pending) return
 
-    // Keep any frames we have
     const currentFrames = Array.from(pending.extractedFrames.values()).sort(
       (a, b) => a.index - b.index,
     )
@@ -2121,9 +2033,6 @@ class FilmstripCacheService {
     }
   }
 
-  /**
-   * Abort extraction
-   */
   abort(mediaId: string): void {
     const pending = this.pendingExtractions.get(mediaId)
     if (pending) {
@@ -2148,9 +2057,6 @@ class FilmstripCacheService {
     }
   }
 
-  /**
-   * Get synchronously from cache (for avoiding flash on remount)
-   */
   getFromCacheSync(mediaId: string): Filmstrip | null {
     const cached = this.cache.get(mediaId) || null
     if (cached) {
@@ -2162,18 +2068,6 @@ class FilmstripCacheService {
 
   private diskHydrationPromises = new Map<string, Promise<Filmstrip | null>>()
 
-  /**
-   * Hydrate from persisted storage without starting extraction.
-   *
-   * Filmstrip display does not need the source video blob URL — JPEGs on disk
-   * are enough. This lets a clip show its cached frames before useMediaBlobUrl
-   * resolves the source, which otherwise serializes (visibility → blobUrl →
-   * filmstrip) and adds 50-200ms+ to re-display.
-   *
-   * Tracked in its own dedupe map (not loadingPromises) so that a later
-   * getFilmstrip() call still starts extraction when needed instead of just
-   * returning this hydration result.
-   */
   async loadFromDisk(mediaId: string, duration: number): Promise<Filmstrip | null> {
     if (duration <= 0) return null
 
@@ -2191,8 +2085,6 @@ class FilmstripCacheService {
     const tokenAtStart = this.currentGenerationToken(mediaId)
     const promise = (async (): Promise<Filmstrip | null> => {
       const stored = await filmstripStorage.load(mediaId)
-      // If clearMedia/clearAll ran while we were reading from OPFS, abandon —
-      // re-inserting these frames would resurrect just-cleared cache state.
       if (this.currentGenerationToken(mediaId) !== tokenAtStart) {
         return this.cache.get(mediaId) ?? null
       }
@@ -2230,9 +2122,6 @@ class FilmstripCacheService {
     }
   }
 
-  /**
-   * Refresh cached frame URLs from persisted storage when a visible tile reports a stale source.
-   */
   async refreshFrames(mediaId: string, frameIndices: number[]): Promise<void> {
     const normalizedIndices = Array.from(
       new Set(frameIndices.filter((index) => Number.isInteger(index) && index >= 0)),
@@ -2311,9 +2200,6 @@ class FilmstripCacheService {
     })
   }
 
-  /**
-   * Clear filmstrip for a media item
-   */
   async clearMedia(mediaId: string): Promise<void> {
     this.bumpMediaGeneration(mediaId)
     this.unavailableIndicesByMedia.delete(mediaId)
@@ -2338,9 +2224,6 @@ class FilmstripCacheService {
     await filmstripStorage.delete(mediaId)
   }
 
-  /**
-   * Clear all
-   */
   async clearAll(): Promise<void> {
     this.globalGeneration += 1
     this.mediaGeneration.clear()
@@ -2359,15 +2242,6 @@ class FilmstripCacheService {
     await filmstripStorage.clearAll()
   }
 
-  /**
-   * Dispose
-   *
-   * IMPORTANT:
-   * - This is runtime cleanup only (workers, timers, in-memory URLs/cache).
-   * - Do NOT clear persisted filmstrip files here.
-   *   Persistent filmstrip data must survive page refresh so F5 can reuse cache.
-   * - Use clearAll()/clearMedia() only for explicit user/debug cache reset flows.
-   */
   async dispose(): Promise<void> {
     this.globalGeneration += 1
     this.mediaGeneration.clear()
@@ -2376,7 +2250,6 @@ class FilmstripCacheService {
     for (const mediaId of Array.from(this.pendingExtractions.keys())) {
       this.abort(mediaId)
     }
-    // Revoke in-memory object URLs only; keep persisted filmstrip files.
     for (const mediaId of this.cache.keys()) {
       this.clearIdleEvictionTimer(mediaId)
       filmstripStorage.revokeUrls(mediaId)
@@ -2396,7 +2269,6 @@ class FilmstripCacheService {
   }
 }
 
-// Singleton
 export const filmstripCache = new FilmstripCacheService()
 
 declare global {

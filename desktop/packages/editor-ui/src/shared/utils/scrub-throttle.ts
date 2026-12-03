@@ -17,11 +17,6 @@ interface ShouldCommitScrubFrameParams {
   targetFrame: number
   pixelsPerSecond: number
   nowMs: number
-  /**
-   * Overview timelines compress very long durations into a small surface.
-   * Their target-frame deltas are too large to be useful as a throttle bypass,
-   * so they need a time-based cadence that lets the latest render settle.
-   */
   overview?: boolean
 }
 

@@ -35,9 +35,6 @@ interface TrackHeaderProps {
   onDeleteEmptyTracks: () => void
 }
 
-/**
- * Custom equality for TrackHeader memo - ignores callback props which are recreated each render
- */
 function areTrackHeaderPropsEqual(prev: TrackHeaderProps, next: TrackHeaderProps): boolean {
   return (
     prev.track === next.track &&
@@ -46,18 +43,8 @@ function areTrackHeaderPropsEqual(prev: TrackHeaderProps, next: TrackHeaderProps
     prev.canDeleteTrack === next.canDeleteTrack &&
     prev.canDeleteEmptyTracks === next.canDeleteEmptyTracks
   )
-  // Callbacks (onToggleLock, etc.) are ignored - they're recreated each render but functionality is same
 }
 
-/**
- * Track Header Component
- *
- * Displays track name, controls, and handles selection.
- * Shows active state with background color.
- * Supports group tracks with collapse/expand and indentation.
- * Right-click context menu for track actions.
- * Memoized to prevent re-renders when props haven't changed.
- */
 export const TrackHeader = memo(function TrackHeader({
   track,
   isActive,
@@ -80,7 +67,6 @@ export const TrackHeader = memo(function TrackHeader({
   const syncLockEnabled = isTrackSyncLockActive(track)
   const trackDisabled = isTrackDisabled(track)
 
-  // Use track drag hook (visuals handled centrally by timeline.tsx via DOM)
   const { handleDragStart } = useTrackDrag(track)
   const itemCountLabel = t('timeline.trackHeader.clipCount', { count: itemCount })
 

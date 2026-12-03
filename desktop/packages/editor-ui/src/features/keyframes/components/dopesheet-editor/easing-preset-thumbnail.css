@@ -1,11 +1,3 @@
-/**
- * Square easing-preset thumbnails. Each tile shows a muted dot grid, a white
- * easing curve, and an orange marker resting at the curve's start. On hover the
- * marker rides the curve (via CSS motion path) to preview the timing. The
- * animation is paused at rest, so a grid of ~25 thumbnails costs nothing until
- * hovered — matching motion-preset-thumbnail.css.
- */
-
 .ep-thumb {
   --ep-grid: color-mix(in oklab, var(--muted-foreground) 42%, transparent);
   position: relative;
@@ -21,7 +13,7 @@
   height: 7px;
   width: 7px;
   border-radius: 9999px;
-  background: #fb923c; /* orange-400 */
+  background: #fb923c;
   offset-anchor: center;
   offset-distance: 0%;
   animation: ep-run 1.15s ease-in-out infinite alternate;

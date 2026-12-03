@@ -166,17 +166,6 @@ const ProgramPreviewSurface = memo(function ProgramPreviewSurface({
   )
 })
 
-/**
- * Preview Area Component
- *
- * Modular composition of preview-related components:
- * - VideoPreview: Canvas with grid, rulers, frame counter
- * - PlaybackControls: Transport controls with React 19 patterns
- * - TimecodeDisplay: Current time display
- * - PreviewZoomControls: Fit-to-panel zoom control
- *
- * Uses granular Zustand selectors in child components
- */
 export const PreviewArea = memo(function PreviewArea({
   project,
   durationInFrames,
@@ -212,8 +201,6 @@ export const PreviewArea = memo(function PreviewArea({
     ),
   )
 
-  // Read current project from store for live updates (e.g., dimension swaps)
-  // Use granular selectors to avoid re-renders when unrelated properties change
   const projectWidth = useProjectStore((s) => s.currentProject?.metadata.width)
   const projectHeight = useProjectStore((s) => s.currentProject?.metadata.height)
   const projectFps = useProjectStore((s) => s.currentProject?.metadata.fps)
@@ -226,7 +213,6 @@ export const PreviewArea = memo(function PreviewArea({
     ? (projectBgColor ?? project.backgroundColor ?? '#000000')
     : (project.backgroundColor ?? '#000000')
 
-  // Use the precomputed index from items-store; returns 0 when there are no items.
   const maxItemEndFrame = useItemsStore((s) => s.maxItemEndFrame)
   const totalFrames =
     durationInFrames !== undefined
@@ -256,7 +242,6 @@ export const PreviewArea = memo(function PreviewArea({
         ? `Point ${selectedVertexIndex + 1} selected for knot conversion.`
         : `${selectedVertexCount} points selected for knot conversion.`
 
-  // Measure preview container size for zoom calculations
   useEffect(() => {
     const element = previewContainerRef.current
     if (!element) return
@@ -268,7 +253,6 @@ export const PreviewArea = memo(function PreviewArea({
       const nextWidth = Math.max(0, Math.floor(rect.width - editorLayout.previewPadding))
       const nextHeight = Math.max(0, Math.floor(rect.height - editorLayout.previewPadding))
 
-      // Bail out when dimensions are unchanged to avoid redundant re-renders.
       setContainerSize((prev) => {
         if (prev.width === nextWidth && prev.height === nextHeight) {
           return prev
@@ -342,7 +326,6 @@ export const PreviewArea = memo(function PreviewArea({
     useEditorStore.getState().setColorScopesOpen(false)
   }, [])
 
-  // Scopes get their absolute percentage (clamped independently)
   const displayedScopesSplitPercent = scopesPanelOpen
     ? Math.max(
         PREVIEW_SIDE_PANEL_MIN_PERCENT,
@@ -350,8 +333,6 @@ export const PreviewArea = memo(function PreviewArea({
       )
     : 0
 
-  // sourceSplitPercent is a ratio (0-100) of the source+program space.
-  // Both panels shrink proportionally when scopes open.
   const availableForSourceProgram = 100 - displayedScopesSplitPercent
   const proportionalSource = (sourceSplitPercent / 100) * availableForSourceProgram
   const displayedSourceSplitPercent = sourcePreviewMediaId
@@ -384,7 +365,6 @@ export const PreviewArea = memo(function PreviewArea({
         if (!isDraggingSourceSplitRef.current || !splitContainerRef.current) return
         const rect = splitContainerRef.current.getBoundingClientRect()
         const absPercent = ((mouseEvent.clientX - rect.left) / rect.width) * 100
-        // Convert absolute position to ratio of source+program space
         const available = 100 - (scopesPanelOpen ? displayedScopesSplitPercent : 0)
         pendingSourceSplitPercentRef.current =
           available > 0 ? Math.max(0, Math.min(100, (absPercent / available) * 100)) : 50

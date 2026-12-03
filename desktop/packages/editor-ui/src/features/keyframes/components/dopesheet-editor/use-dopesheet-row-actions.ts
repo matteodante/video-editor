@@ -1,12 +1,3 @@
-/**
- * Row actions for the dopesheet sheet.
- * Owns every per-row command the row controls fire: clearing, property
- * activation, the add/toggle keyframe buttons, the auto-key switch and the
- * nudge shared by the graph pane and the shortcuts. The editor keeps the one
- * handler that has to sit next to state declared below this cluster
- * (`handleRowNavigate`, which writes the range-selection anchor).
- */
-
 import { useCallback } from 'react'
 import type { AnimatableProperty, Keyframe } from '@/types/keyframe'
 import type { DopesheetEditorProps } from './dopesheet-editor-props'
@@ -31,13 +22,10 @@ export interface UseDopesheetRowActionsOptions
   isPropertyLocked: (property: AnimatableProperty) => boolean
   itemId: string
   currentFrame: number
-  /** Whether the playhead sits inside a transition region (adds are rejected). */
   isCurrentFrameBlocked: boolean
-  /** Surfaces a rejected add (playhead inside a transition region). */
   notifyKeyframeBlocked: () => void
   propertyRowByProperty: Map<AnimatableProperty, DopesheetPropertyRow>
   selectedKeyframeIds: Set<string>
-  /** Whether the graph pane is visible, so activation also drives its curve. */
   showGraphPane: boolean
   singleCurveMode: boolean
   setGraphVisibleProperties: (properties: Set<AnimatableProperty>) => void
@@ -57,7 +45,6 @@ interface DopesheetRowActions {
   nudgeSelectedKeyframes: (deltaFrames: number) => void
 }
 
-/** Builds the sheet's per-row commands. */
 export function useDopesheetRowActions({
   disabled,
   isPropertyLocked,

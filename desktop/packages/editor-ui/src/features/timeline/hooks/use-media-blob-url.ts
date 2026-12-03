@@ -8,14 +8,6 @@ interface UseMediaBlobUrlResult {
   blobUrlVersion: number
 }
 
-/**
- * Shared blob URL state used by timeline media components.
- *
- * Handles:
- * - initialization from BlobUrlManager
- * - mediaId change resets
- * - blob URL invalidation sync keyed on manager version
- */
 export function useMediaBlobUrl(mediaId: string): UseMediaBlobUrlResult {
   const initialBlobUrl = blobUrlManager.get(mediaId)
   const [blobUrlState, setBlobUrlState] = useState<string | null>(initialBlobUrl)
@@ -29,7 +21,6 @@ export function useMediaBlobUrl(mediaId: string): UseMediaBlobUrlResult {
     setBlobUrlState(nextUrl)
   }, [])
 
-  // Reset loading state when mediaId changes (e.g., after relinking/orphan repair).
   useEffect(() => {
     if (lastMediaIdRef.current !== null && lastMediaIdRef.current !== mediaId) {
       hasStartedLoadingRef.current = false
@@ -40,7 +31,6 @@ export function useMediaBlobUrl(mediaId: string): UseMediaBlobUrlResult {
     lastMediaIdRef.current = mediaId
   }, [mediaId])
 
-  // Keep local state aligned with centralized blob URL invalidations.
   useEffect(() => {
     const cached = blobUrlManager.get(mediaId)
     if (cached !== lastBlobUrlRef.current) {

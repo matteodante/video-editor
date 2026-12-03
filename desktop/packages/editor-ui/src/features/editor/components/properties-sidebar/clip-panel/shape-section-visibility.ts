@@ -30,10 +30,6 @@ function pathHasJoin(shape: ShapeItem): boolean {
   return (shape.pathClosed ?? true) || (shape.pathVertices?.length ?? 0) >= 3
 }
 
-/**
- * Keeps the inspector aligned with geometry that can visibly use each option.
- * Open paths are stroke-only; masks expose geometry/mask controls only.
- */
 export function getShapeSectionControlVisibility(
   shapes: ShapeItem[],
 ): ShapeSectionControlVisibility {
@@ -67,7 +63,6 @@ export function getShapeSectionControlVisibility(
   }
 }
 
-/** Preserve visibility when a filled closed path becomes stroke-only. */
 export function getPathClosureUpdates(shape: ShapeItem, closed: boolean): Partial<ShapeItem> {
   if (closed) return { pathClosed: true }
 

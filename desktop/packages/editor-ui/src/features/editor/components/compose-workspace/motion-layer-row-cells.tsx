@@ -105,7 +105,6 @@ interface LayerRenameInputProps {
   onCancel: () => void
 }
 
-/** The one inline rename field, shared by layer rows and layer-group headers. */
 export function LayerRenameInput({
   value,
   ariaLabel,
@@ -183,7 +182,6 @@ interface MotionLayerVisibilityToggleProps {
   updateLayerTrack: (trackId: string, updates: Partial<TimelineTrack>) => void
 }
 
-/** Eye toggle, or the null-object placeholder that keeps controller rows aligned. */
 function MotionLayerVisibilityToggle({
   item,
   track,
@@ -239,7 +237,6 @@ function getLockToggleLabels(
   return { label: action, title: `${action} — ${t('editor.compose.lockAllLayersHint')}` }
 }
 
-/** Lock toggle; shift-click applies the row's next state to every track. */
 function MotionLayerLockToggle({
   track,
   isLayerLocked,
@@ -277,7 +274,6 @@ interface MotionLayerSoloToggleProps {
   updateLayerTrack: (trackId: string, updates: Partial<TimelineTrack>) => void
 }
 
-/** Solo toggle, or the placeholder that keeps controller rows aligned. */
 function MotionLayerSoloToggle({ item, track, t, updateLayerTrack }: MotionLayerSoloToggleProps) {
   if (item.type === 'controller') {
     return <span className="h-5 w-5 shrink-0" aria-hidden="true" />
@@ -313,7 +309,6 @@ interface LayerNameLabelProps {
   setRenameTarget: Dispatch<SetStateAction<RenameTarget | null>>
 }
 
-/** The layer name: an inline rename input while renaming, a select button otherwise. */
 function LayerNameLabel({
   item,
   index,
@@ -400,7 +395,6 @@ export interface MotionLayerNameCellProps {
   setRenameTarget: Dispatch<SetStateAction<RenameTarget | null>>
 }
 
-/** Reorder handle, expand toggle, per-track toggles and the layer name. */
 export function MotionLayerNameCell({
   item,
   index,
@@ -539,7 +533,6 @@ function getParentCandidateLabel(candidate: TimelineItem, t: TFunction): string 
   })
 }
 
-/** Pick-whip plus the parent select for one layer. */
 export function MotionLayerParentCell({
   item,
   parentItemId,
@@ -627,7 +620,6 @@ export interface MotionLayerTimingCellProps {
   updateItem: (itemId: string, updates: Partial<TimelineItem>) => void
 }
 
-/** In/out frame inputs for one layer. */
 export function MotionLayerTimingCell({
   item,
   isLayerLocked,
@@ -679,7 +671,6 @@ export interface MotionLayerModeCellProps {
   updateItem: (itemId: string, updates: Partial<TimelineItem>) => void
 }
 
-/** Blend-mode select for one layer. */
 export function MotionLayerModeCell({
   item,
   isLayerLocked,

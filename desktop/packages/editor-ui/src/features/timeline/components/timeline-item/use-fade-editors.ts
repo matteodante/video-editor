@@ -240,11 +240,6 @@ export function useFadeEditors({
     applyAudioVolumeVisualPreview(itemVolume ?? 0)
   }, [applyAudioVolumeVisualPreview, audioVolumeEdit, itemType, itemVolume])
 
-  // Runs post-paint (not useLayoutEffect): the line is already correctly placed
-  // by its `top: var(--timeline-audio-volume-line-y)` CSS, so this only refines
-  // it to a crisp whole pixel. Keeping the getBoundingClientRect read out of the
-  // commit phase avoids a forced reflow per audio clip when many mount at once
-  // (e.g. zooming out brings a batch into view).
   useEffect(() => {
     if (itemType !== 'audio') return
     const container = audioControlsRef.current
@@ -293,7 +288,6 @@ export function useFadeEditors({
     [applyAudioVolumeVisualPreview, item, updateTimelineItem],
   )
 
-  // Auto-clear isCommitting once the persisted value matches the preview.
   useEffect(() => {
     if (!videoFadeEdit?.isCommitting || !isVisualFadeItem) {
       return
@@ -565,9 +559,6 @@ export function useFadeEditors({
         return
       }
 
-      // Locally compute the fade ratio for this gesture's bounds check.
-      // We use item.durationInFrames here (no trim/stretch preview in progress
-      // at mouseDown), which avoids a circular dep on visualWidthFrames.
       const clipFadeDurationFrames = Math.max(1, Math.round(item.durationInFrames))
       const fadeRatio =
         handle === 'in'

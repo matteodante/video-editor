@@ -1,31 +1,3 @@
-/**
- * Soft-delete ("trash") for projects.
- *
- * A soft-deleted project keeps its directory intact under `projects/{id}/`
- * with an added marker file `.freecut-trashed.json`. The marker is the
- * source of truth: its presence hides the project from the projects list
- * and from the workspace index. Its absence restores visibility.
- *
- * Why marker-in-place instead of directory-move:
- *   - File System Access API lacks reliable directory move across
- *     Chromium versions; would require a recursive copy+delete fallback
- *     that can leave half-moved trees on crash.
- *   - Atomic state change (marker exists or doesn't) via `writeJsonAtomic`.
- *   - Browsing the workspace externally makes the trashed state visible
- *     as a file named `.freecut-trashed.json` — self-explanatory to any
- *     agent or human poking around.
- *
- * Permanent deletion is not done here. Callers (typically
- * `project-store.permanentlyDeleteProject`) read the trashed project's
- * media-links, delegate media cleanup to `mediaLibraryService`, then call
- * the regular `deleteProject` to wipe the directory.
- *
- * A periodic sweep (`sweepTrashOlderThan`) auto-purges trashed projects
- * whose `deletedAt` is older than a configured TTL (default 30 days),
- * invoked via a caller-supplied purge callback so the workspace-fs
- * layer stays free of media-library dependencies.
- */
-
 import { createLogger } from '@/shared/logging/logger'
 import { requireWorkspaceRoot, type WorkspaceRoot } from './root'
 import {
@@ -41,19 +13,12 @@ import { withKeyLock } from './with-key-lock'
 
 const logger = createLogger('WorkspaceFS:Trash')
 
-/** Default TTL for auto-purge: 30 days. */
 export const DEFAULT_TRASH_TTL_MS = 30 * 24 * 60 * 60 * 1000
 
-/** Lock key shared with projects.refreshIndex so trash ops don't race with it. */
 const INDEX_LOCK_KEY = 'projects:index'
 
-/* ────────────────────────────── Types ──────────────────────────────── */
-
 export interface TrashMarker {
-  /** ms since epoch when the project was soft-deleted. */
   deletedAt: number
-  /** Project name at the time of deletion — survives if project.json is
-   *  changed before restore. */
   originalName: string
 }
 
@@ -61,8 +26,6 @@ export interface TrashedProjectEntry {
   id: string
   marker: TrashMarker
 }
-
-/* ────────────────────────────── Helpers ────────────────────────────── */
 
 async function readMarker(
   root: WorkspaceRoot,
@@ -75,11 +38,6 @@ async function markerExists(root: WorkspaceRoot, id: string): Promise<boolean> {
   return exists(root, projectTrashedMarkerPath(id))
 }
 
-/**
- * Rebuild `index.json` from every live (non-trashed) project directory.
- * Used by soft-delete and restore to keep the index in sync without
- * touching live-project code paths.
- */
 async function rebuildAndWriteIndex(root: WorkspaceRoot): Promise<void> {
   const entries = await listDirectory(root, [PROJECTS_DIR])
   const indexEntries: WorkspaceIndexEntry[] = []
@@ -107,17 +65,8 @@ async function rebuildAndWriteIndex(root: WorkspaceRoot): Promise<void> {
   await writeWorkspaceIndex(root, indexEntries)
 }
 
-/* ────────────────────────────── Public API ─────────────────────────── */
-
-/**
- * Soft-delete a project. The directory is preserved; a marker file hides
- * it from the projects list. Idempotent — re-trashing an already-trashed
- * project is a no-op that returns the original marker.
- */
 export async function softDeleteProject(id: string): Promise<TrashMarker> {
   const root = requireWorkspaceRoot()
-  // Read project name before anything else; if the project doesn't exist
-  // there's nothing to trash.
   const project = await readJson<{ name?: string }>(root, projectJsonPath(id))
   if (!project) {
     throw new Error(`Project not found: ${id}`)
@@ -140,11 +89,6 @@ export async function softDeleteProject(id: string): Promise<TrashMarker> {
   return marker
 }
 
-/**
- * Restore a trashed project by removing its marker and refreshing the
- * workspace index. Idempotent — restoring a live project is a no-op.
- * Throws if the project directory no longer exists (e.g. already purged).
- */
 export async function restoreProject(id: string): Promise<void> {
   const root = requireWorkspaceRoot()
   const project = await readJson<{ id: string }>(root, projectJsonPath(id))
@@ -163,19 +107,11 @@ export async function restoreProject(id: string): Promise<void> {
   logger.info(`Restored project ${id}`)
 }
 
-/**
- * Return whether a project is currently in the trash. Cheap (single
- * exists() check).
- */
 export async function isProjectTrashed(id: string): Promise<boolean> {
   const root = requireWorkspaceRoot()
   return markerExists(root, id)
 }
 
-/**
- * List every trashed project with its marker, sorted most-recently-deleted
- * first. Used by the Trash UI and by `sweepTrashOlderThan`.
- */
 export async function listTrashedProjects(): Promise<TrashedProjectEntry[]> {
   const root = requireWorkspaceRoot()
   const entries = await listDirectory(root, [PROJECTS_DIR])
@@ -187,11 +123,6 @@ export async function listTrashedProjects(): Promise<TrashedProjectEntry[]> {
       marker = await readMarker(root, entry.name)
     } catch (error) {
       if (!(error instanceof WorkspaceFileCorruptError)) throw error
-      // The marker file exists (isTrashed returns true via markerExists) but is
-      // unreadable. Do NOT skip — a corrupt marker hides the project from the
-      // projects list AND from the trash list, making it invisible everywhere.
-      // Use Date.now() as deletedAt so sweepTrashOlderThan treats the project as
-      // freshly trashed rather than auto-purging it as if deleted in epoch 0.
       logger.warn(
         `listTrashedProjects: corrupt marker for ${entry.name}, using fallback entry`,
         error,
@@ -210,14 +141,6 @@ export async function listTrashedProjects(): Promise<TrashedProjectEntry[]> {
   return trashed
 }
 
-/**
- * Get the list of media ids that were associated with a trashed project
- * at delete time. Callers use this to decide which media to clean up
- * during permanent deletion.
- *
- * Trashed projects still have their `media-links.json` intact, so this
- * is just a direct read.
- */
 export async function getTrashedProjectMediaIds(id: string): Promise<string[]> {
   const root = requireWorkspaceRoot()
   if (!(await markerExists(root, id))) {
@@ -231,15 +154,6 @@ export async function getTrashedProjectMediaIds(id: string): Promise<string[]> {
   return links?.mediaIds?.map((m) => m.id) ?? []
 }
 
-/**
- * Sweep trashed projects whose `deletedAt` is older than `ttlMs`.
- * For each expired project, invoke `onPurge(id)` — callers typically
- * wire this to a function that runs media cleanup and then calls
- * `deleteProject(id)`. Errors in `onPurge` are logged per-id and do
- * NOT stop the sweep.
- *
- * Returns the list of ids that were fully purged.
- */
 export async function sweepTrashOlderThan(
   ttlMs: number,
   onPurge: (id: string) => Promise<void>,

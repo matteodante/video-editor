@@ -1,9 +1,3 @@
-//! Hardware-accelerated H.264 720p preview proxy transcoder (M8b).
-//!
-//! Writes to `<out>.tmp.mp4` and atomically renames on completion. Uses FFmpeg/VideoToolbox `h264_videotoolbox`
-//! (`NV12`, GOP 15, no B-frames for instant keyframe scrubbing) with automatic fallback to `hevc_videotoolbox` if
-//! `h264_videotoolbox` cannot initialize.
-
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
@@ -24,7 +18,6 @@ impl Drop for TempProxyCleanup {
     }
 }
 
-/// Parameters controlling preview proxy generation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProxyOptions {
     pub max_width: u32,
@@ -44,7 +37,6 @@ impl Default for ProxyOptions {
     }
 }
 
-/// Summary of a completed preview proxy file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProxySummary {
     pub path: PathBuf,
@@ -55,7 +47,6 @@ pub struct ProxySummary {
     pub codec: String,
 }
 
-/// Computes even target dimensions fitting inside `(max_w, max_h)` while preserving aspect ratio (never upscales).
 pub fn fit_proxy_size(src_w: u32, src_h: u32, max_w: u32, max_h: u32) -> (u32, u32) {
     let sw = src_w.max(2);
     let sh = src_h.max(2);
@@ -78,7 +69,6 @@ pub fn fit_proxy_size(src_w: u32, src_h: u32, max_w: u32, max_h: u32) -> (u32, u
     )
 }
 
-/// Transcodes `source` to an intra/short-GOP 720p hardware proxy at `out`, honoring `cancel` and reporting `0.0..=1.0`.
 pub fn generate_proxy(
     source: &Path,
     out: &Path,

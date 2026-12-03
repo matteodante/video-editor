@@ -46,10 +46,6 @@ export function getTimelineWidth({ contentWidth, viewportWidth }: TimelineWidthI
   return Math.max(viewportWidth, contentWidth + getTimelineRightScrollRoom(viewportWidth))
 }
 
-/**
- * Stop edge scrubbing when the real content end reaches the viewport edge.
- * The extra right-side navigation room remains available to deliberate scroll.
- */
 export function getContentBoundedEdgeScrollLeft({
   contentWidth,
   viewportWidth,

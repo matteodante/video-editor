@@ -1,11 +1,3 @@
-/**
- * Plumbing shared by the workers that re-render a video frame by frame — frame interpolation and
- * upscaling. Both decode with `VideoSampleSink`, replace or invent frames, and encode with
- * `VideoSampleSource`; only the middle differs.
- *
- * Kept out of the feature barrel on purpose: nothing outside `workers/` should reach for this.
- */
-
 import { createLogger } from '@/shared/logging/logger'
 import { clampPacketToTimeline } from '../utils/audio-packet-timeline'
 
@@ -26,7 +18,6 @@ export class Cancelled extends Error {
   }
 }
 
-/** Job-scoped cancellation, checked between frames. */
 export class CancellationRegistry {
   private readonly cancelled = new Set<string>()
 
@@ -47,16 +38,6 @@ export class CancellationRegistry {
   }
 }
 
-/**
- * Hands samples to the encoder one deep, so the hardware encode of frame N overlaps the decode and
- * inference that produce frame N+1. Awaiting every `add()` inline instead — the obvious way to
- * write it — serializes encode behind inference and costs roughly a third of the wall clock.
- *
- * Depth of one, not unbounded: `add()` is mediabunny's backpressure signal, and a fully un-awaited
- * queue would buffer raw frames until memory ran out.
- *
- * `add()` takes ownership of the sample and closes it even when the encode rejects.
- */
 export class EncodeQueue {
   private pending: Promise<void> | null = null
   private encoded = 0
@@ -80,17 +61,6 @@ export class EncodeQueue {
   }
 }
 
-/**
- * Copies the source's audio into the output **without re-encoding**. Both renders preserve the
- * source duration, so its packets are still valid verbatim; passthrough keeps the original quality
- * and costs nothing next to the render.
- *
- * Packets are pumped in step with the video timeline rather than all up front — the muxer would
- * otherwise buffer the entire video track while waiting for audio to catch up.
- *
- * When the source has no audio, or its codec cannot live in an MP4, this becomes a no-op rather
- * than a `null` the render loop has to branch on.
- */
 interface AudioStream {
   readonly source: EncodedAudioPacketSourceInstance
   readonly packets: AsyncGenerator<EncodedPacketInstance>
@@ -100,7 +70,6 @@ class AudioCopier {
   private nextPacket: EncodedPacketInstance | null = null
   private meta: EncodedAudioChunkMetadata | undefined
 
-  /** Null once exhausted, and from the start when there is no audio to copy. */
   private stream: AudioStream | null
 
   private constructor(stream: AudioStream | null, decoderConfig: AudioDecoderConfig | null) {
@@ -116,7 +85,6 @@ class AudioCopier {
     return new AudioCopier(stream, decoderConfig)
   }
 
-  /** Emit every packet whose presentation time has been reached by the video track. */
   async pumpUntil(timestamp: number): Promise<void> {
     const stream = this.stream
     if (!stream) return
@@ -134,7 +102,6 @@ class AudioCopier {
       const clamped = clampPacketToTimeline(packet)
       if (!clamped) continue
 
-      // `meta` carries the decoder config and is only required on the first packet emitted.
       await stream.source.add(clamped, this.meta)
       this.meta = undefined
     }
@@ -145,7 +112,6 @@ class AudioCopier {
   }
 }
 
-/** Passthrough is only possible when MP4 can carry the source's audio codec verbatim. */
 export async function setupAudioCopy(
   mb: Mediabunny,
   input: InputInstance,
@@ -180,7 +146,6 @@ export async function getSourceBlobFromOpfs(path: string, mimeType?: string): Pr
   return !mimeType || file.type ? file : new Blob([file], { type: mimeType })
 }
 
-/** Scratch `.mp4` files under one OPFS directory, keyed by job id. */
 export class OpfsScratch {
   constructor(private readonly directory: string) {}
 
@@ -203,10 +168,6 @@ export class OpfsScratch {
   }
 }
 
-/**
- * Frame rate implied by the median inter-frame gap. Median, not mean: one long gap at a dropped
- * frame or a scene cut would otherwise drag the estimate down.
- */
 export function medianFps(gaps: number[], fallback: number): number {
   if (gaps.length === 0) return fallback
   const sorted = [...gaps].sort((a, b) => a - b)
@@ -232,12 +193,6 @@ interface VideoEncodeSettings {
 
 type EncodableCodec = 'hevc' | 'avc' | 'vp9' | 'av1'
 
-/**
- * Preference order. HEVC and H.264 come first because they are hardware-encoded and universally
- * playable, but neither survives every frame size: a 1080x1920 phone video upscales to 2160x3840,
- * and hardware encoders commonly cap height near 2304. VP9 and AV1 are software-encoded — slower,
- * but they accept sizes the hardware refuses, and MP4 carries both.
- */
 const CODEC_PREFERENCE: readonly EncodableCodec[] = ['hevc', 'avc', 'vp9', 'av1']
 
 function addVideoTrack(
@@ -257,12 +212,6 @@ function addVideoTrack(
   return source
 }
 
-/**
- * Exercise Mediabunny's real encoder path with one blank frame. `canEncodeVideo()` cannot perform
- * this preflight faithfully: it omits the output track's frame rate and the sample's display size,
- * while `VideoSampleSource` adds both to the WebCodecs config. Chrome can approve that incomplete
- * HEVC probe and reject the encoder when the first frame arrives.
- */
 async function canEncodeFrame(
   mb: Mediabunny,
   codec: EncodableCodec,
@@ -335,16 +284,6 @@ export async function createMp4Encoder(
   return { output, videoSource, codec }
 }
 
-/**
- * The frame size `VideoSample.draw()` will actually produce, which is not always what the
- * container claims.
- *
- * `InputVideoTrack.displayWidth` prefers the container's own display metadata, and plenty of
- * encoders write a rotated track's `tkhd` dimensions as the *coded* (landscape) size while also
- * setting a 90-degree rotation matrix. Sizing a canvas from that and then calling `draw()` — which
- * honours rotation — squashes a portrait video into a landscape frame. `VideoSample` derives its
- * own display size from square-pixel dimensions and rotation, ignoring that metadata; so do we.
- */
 export function displaySize(
   squarePixelWidth: number,
   squarePixelHeight: number,
@@ -357,10 +296,6 @@ export function displaySize(
   }
 }
 
-/**
- * Open the source and hand back a video sink plus the true display size of its frames. Disposes
- * the decoder if anything throws.
- */
 export async function openVideoSource(
   mb: Mediabunny,
   sourceInput: Blob | string,
@@ -375,8 +310,6 @@ export async function openVideoSource(
     source: typeof sourceInput === 'string' ? new mb.UrlSource(sourceInput) : new mb.BlobSource(sourceInput),
     formats: [mb.MP4, mb.QTFF, mb.WEBM, mb.MATROSKA],
   })
-  // Anything that throws past this point must release the decoder — these workers outlive the
-  // job, so a leaked Input holds its decoder for the life of the page.
   try {
     const videoTrack = await input.getPrimaryVideoTrack()
     if (!videoTrack) throw new Error('Source has no video track')

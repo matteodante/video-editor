@@ -1,20 +1,5 @@
-/**
- * Pen Path Render Plan
- *
- * The pen overlay paints a fixed sequence of canvas calls every frame. Every
- * decision behind that sequence — how many points to draw, where each vertex
- * and bezier handle lands, whether the path is previewing its closing segment,
- * whether the rubber band is a line or a curve, and which fill/stroke each
- * control point uses — is derived here as plain data.
- *
- * The overlay component only applies the plan, so its drawing loop stays a
- * flat, branch-free list of 2D-context calls and the geometry can be verified
- * without a canvas.
- */
-
 import type { MaskVertex } from '@/types/masks'
 
-/** Overlay-local screen bounds of the item being edited. */
 export interface ItemScreenBounds {
   left: number
   top: number
@@ -22,7 +7,6 @@ export interface ItemScreenBounds {
   height: number
 }
 
-/** A point in overlay-local screen pixels. */
 export interface OverlayPoint {
   x: number
   y: number
@@ -34,7 +18,6 @@ export interface PenCursorHint {
   fill: string
 }
 
-/** A bezier handle knob plus the stem that ties it to its anchor. */
 export interface PenHandleMark {
   stemEnd: OverlayPoint
   fill: string
@@ -46,7 +29,6 @@ export interface PenVertexMark {
   fill: string
   stroke: string
   lineWidth: number
-  /** Painted before `inHandle`, matching the order the pen path was drawn in. */
   outHandle: PenHandleMark | null
   inHandle: PenHandleMark | null
 }
@@ -75,7 +57,6 @@ export interface PenClosingPreview {
 export interface PenRubberBand {
   moveTo: OverlayPoint
   to: OverlayPoint
-  /** Out-handle control point of the last vertex, or `null` for a straight line. */
   control: OverlayPoint | null
   stroke: string
   lineWidth: number
@@ -100,7 +81,6 @@ export interface PenPathRenderState {
   selectedVertexIndices: readonly number[]
   hoveredVertexIndex: number | null
   hoveredHandle: 'in' | 'out' | null
-  /** Distance in screen pixels below which the first anchor reads as clickable to close. */
   closeRadius: number
 }
 
@@ -158,11 +138,6 @@ const PEN_VERTEX_LINE_WIDTH_BY_VISUAL: Record<PenVertexVisual, number> = {
   idle: 1.5,
 }
 
-/**
- * The one projection from normalized path coordinates to overlay-local screen
- * pixels. It has to stay in lockstep with the overlay's `vertexToScreen`, which
- * is what every hit test and drag delta is measured against.
- */
 function projectOverlayPoint(
   bounds: ItemScreenBounds,
   position: readonly [number, number],
@@ -173,10 +148,6 @@ function projectOverlayPoint(
   }
 }
 
-/**
- * Handle positions are stored relative to their anchor (not absolute), so a
- * handle projects as anchor + offset — the same pairing `handleToScreen` uses.
- */
 function projectOverlayHandlePoint(
   bounds: ItemScreenBounds,
   anchor: readonly [number, number],
@@ -205,7 +176,6 @@ function resolvePenVertexVisual(
   return isHovered ? 'hovered' : 'idle'
 }
 
-/** Whether the cursor sits close enough to the first anchor to close the path. */
 function isPenCloseHovered(
   state: PenPathRenderState,
   positions: readonly OverlayPoint[],
@@ -322,7 +292,6 @@ function buildPenVertexMarks(
   return marks
 }
 
-/** Everything the pen overlay draws this frame, with no canvas involved. */
 export function planPenPathRender(state: PenPathRenderState): PenPathRenderPlan {
   const positions = state.vertices.map((vertex) =>
     projectOverlayPoint(state.bounds, vertex.position),

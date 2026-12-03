@@ -112,8 +112,6 @@ function mergeFields(current: SelectionInfo, named: Partial<SelectionInfo>): Sel
 function applyPrimaryRule(named: Partial<SelectionInfo>, fields: SelectionInfo): SelectionInfo {
   let { clips, marker, transition } = fields
   if (named.tracks !== undefined && fields.tracks.length > 0) {
-    // selectTracks also leaves a selected transition behind, which the rest of
-    // the editor treats as no longer current, so the namespace clears it too.
     clips = []
     marker = null
     transition = null

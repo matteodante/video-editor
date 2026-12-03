@@ -7,7 +7,6 @@ interface LayerEntry {
 }
 
 export interface MotionLayerSelectionState {
-  /** Last clicked layer, used as the anchor for Shift ranges. */
   anchorIdRef: { current: string | null }
 }
 
@@ -30,16 +29,6 @@ export interface MotionLayerSelectionCommands {
   ungroupTracks: (groupId: string) => void
 }
 
-/**
- * Selection and grouping for layer rows.
- *
- * A plain click replaces the selection, Ctrl/Cmd toggles one layer and Shift
- * extends from the anchor through the *visible* order — so collapsing rows
- * changes what a range means, which is why the range is computed from
- * `visibleLayerIds` rather than the item list. Grouping needs two selected
- * tracks to be worth doing; ungrouping clears the parent link instead of deleting
- * the group's children.
- */
 export function createMotionLayerSelectionCommands(input: {
   state: MotionLayerSelectionState
   deps: MotionLayerSelectionDeps

@@ -17,12 +17,6 @@ import type { ResolvedShapePaint, ResolvedShapeProps } from './shape-content-pro
 import type { ShapeLayout } from './shape-content-layout'
 import { resolvePathTaperedOutline } from './shape-content-path'
 
-/**
- * Draws the SVG geometry for one shape kind from already-resolved values.
- * Every prop here is derived by the caller; this module only picks the
- * primitive, so it holds no state and reads no store.
- */
-
 export interface ShapeGeometryProps {
   shapeProps: ResolvedShapeProps
   paint: ResolvedShapePaint
@@ -31,7 +25,6 @@ export interface ShapeGeometryProps {
   pathVertices: MaskVertex[] | undefined
 }
 
-/** Centering wrapper for every SVG shape (constant, so it never re-allocates). */
 const SHAPE_CENTER_STYLE: React.CSSProperties = {
   width: '100%',
   height: '100%',
@@ -47,7 +40,6 @@ interface ShapeFillDefinitionProps {
   gradientId: string
 }
 
-/** Two-stop linear fill definition; renders nothing for solid fills. */
 function ShapeFillDefinition({ gradient, width, height, gradientId }: ShapeFillDefinitionProps) {
   if (!gradient) return null
 
@@ -76,7 +68,6 @@ interface ShapeKindProps {
   fillDefinition: React.ReactNode
 }
 
-/** Rectangle fills the entire container (naturally supports non-proportional). */
 function RectangleShape({ shapeProps, paint, layout, fillDefinition }: ShapeKindProps) {
   return (
     <div style={SHAPE_CENTER_STYLE}>
@@ -94,7 +85,6 @@ function RectangleShape({ shapeProps, paint, layout, fillDefinition }: ShapeKind
   )
 }
 
-/** Circle, triangle, star, polygon and heart squish/squash when unlocked. */
 function CircleShape({ shapeProps, paint, layout, fillDefinition }: ShapeKindProps) {
   const radius = layout.baseSize / 2
   return (
@@ -132,7 +122,6 @@ function TriangleShape({ shapeProps, paint, layout, fillDefinition }: ShapeKindP
   )
 }
 
-/** Ellipse naturally supports non-proportional via rx/ry. */
 function EllipseShape({ shapeProps, paint, layout, fillDefinition }: ShapeKindProps) {
   return (
     <div style={SHAPE_CENTER_STYLE}>
@@ -191,11 +180,6 @@ function PolygonShape({ shapeProps, paint, layout, fillDefinition }: ShapeKindPr
   )
 }
 
-/**
- * Heart uses Composition's Heart component for consistency with mask path
- * generation. Heart output width = 1.1 × input height, so the input is scaled
- * to fit within baseSize (height = baseSize / 1.1 keeps the width at baseSize).
- */
 function HeartShape({ shapeProps, paint, layout, fillDefinition }: ShapeKindProps) {
   const heartHeight = layout.baseSize / 1.1
   return (
@@ -214,7 +198,6 @@ function HeartShape({ shapeProps, paint, layout, fillDefinition }: ShapeKindProp
   )
 }
 
-/** Custom bezier path drawn with the pen tool. */
 function PathShape({
   shapeProps,
   paint,
@@ -267,7 +250,6 @@ function PathShape({
   )
 }
 
-/** Simple coloured div for shape kinds this build does not draw. */
 function FallbackShape({ shapeProps, paint }: ShapeKindProps) {
   return (
     <div

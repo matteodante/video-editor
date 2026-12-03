@@ -13,27 +13,10 @@ import {
 } from '../utils/timeline-dom-density'
 import { getTimelineItemsForFrameRange } from '../utils/timeline-item-range-index'
 
-/**
- * Pixels of buffer beyond viewport edges for mounting items.
- * 2000px mounts clips well before they enter the viewport, so the mount
- * jank (~100-170ms per clip) happens while the user is looking at content
- * further from the edge. Dense tracks use a smaller stable buffer because
- * their narrow clips remain lightweight DOM shells; mounting thousands of
- * offscreen shells makes every real-pixel zoom layout unnecessarily expensive.
- */
-
-/**
- * Inner buffer (pixels) — recomputation is skipped when the visible frame
- * range shifts by less than this amount. Avoids filtering items/transitions
- * on small scroll deltas that can't change the result. Must be smaller
- * than the active cull buffer to guarantee items mount before they enter the
- * viewport.
- */
 const HYSTERESIS_PX = 800
 const DEFAULT_CULL_CONTRACTION_QUIET_MS = 600
 const DENSE_CULL_CONTRACTION_QUIET_MS = 120
 
-/** Sentinel arrays to avoid re-renders when track has no items */
 const EMPTY_TRANSITIONS: Transition[] = []
 
 export interface VisibleFrameRange {
@@ -126,13 +109,6 @@ function visibleRangesOverlap(
   return firstRange.end > secondRange.start && secondRange.end > firstRange.start
 }
 
-/**
- * Grow `current` toward `target` (a superset) by at most `maxAdd` clips,
- * choosing the clips nearest the current edges first. Returns `target` (and the
- * exact count added) when the remaining clips fit within `maxAdd`. Lets a
- * zoom-out gesture trickle clip mounts a few per frame instead of mounting a
- * whole cluster in one commit.
- */
 function expandRangeByClipBudget(
   items: TimelineItem[] | undefined,
   current: VisibleFrameRange,
@@ -174,12 +150,6 @@ function expandRangeByClipBudget(
   return { range, added }
 }
 
-/**
- * Shrink `current` toward `target` (a subset) by at most `maxRemove` clips.
- * Clips furthest from the final viewport retire first. Keeping the intermediate
- * range contiguous means transition filtering and the next scroll event can
- * continue using the same range model.
- */
 function contractRangeByClipBudget(
   items: TimelineItem[] | undefined,
   current: VisibleFrameRange,
@@ -246,23 +216,10 @@ function contractRangeByClipBudget(
   return { range, removed: actualRemoved }
 }
 
-/**
- * A track's in-flight staged zoom-out expansion. `advance` mounts up to
- * `budget` more clips toward its target and returns how many it actually
- * mounted; it unregisters itself once the target is reached.
- */
 interface StagedExpander {
   advance: (budget: number) => number
 }
 
-/**
- * Global per-frame clip-mount budget shared across ALL track hooks. Each
- * useVisibleItems instance stages its own zoom-out expansion, but the mount
- * cost is global (one main thread), so the budget must be global too —
- * otherwise N tracks each mounting their own quota per frame multiplies the
- * per-frame work and re-introduces the spike. A single shared rAF hands out the
- * budget round-robin so no track starves.
- */
 const GLOBAL_MOUNT_BUDGET_PER_FRAME = 2
 const activeExpanders = new Set<StagedExpander>()
 let sharedExpansionRaf: number | null = null
@@ -280,7 +237,6 @@ function runSharedExpansionFrame() {
   if (expanders.length === 0) return
 
   let budget = GLOBAL_MOUNT_BUDGET_PER_FRAME
-  // Round-robin one clip at a time so no track starves; safety bounds the loop.
   let safety = budget + expanders.length
   while (budget > 0 && activeExpanders.size > 0 && safety-- > 0) {
     const expander = expanders[expanderCursor % expanders.length]!
@@ -305,11 +261,6 @@ function unregisterExpander(expander: StagedExpander) {
   }
 }
 
-/**
- * Retiring already-offscreen clips is cheaper than mounting rich clip trees,
- * but it still tears down context-menu/provider subtrees. Keep that cleanup
- * globally bounded too so several tracks cannot create one large settle task.
- */
 const GLOBAL_UNMOUNT_BUDGET_PER_FRAME = 4
 const activeContractors = new Set<StagedExpander>()
 let sharedContractionRaf: number | null = null
@@ -366,10 +317,6 @@ function getCullingPixelsPerSecond(zoomState: ReturnType<typeof useZoomStore.get
     return zoomState.contentPixelsPerSecond
   }
 
-  // During zoom interaction the viewport's scrollLeft is in the LIVE coordinate
-  // space (cursor-anchor adjusted), so culling must use the live pps to avoid a
-  // coordinate-space mismatch that unmounts visible items.  Quantize in coarse
-  // 20% log-steps to avoid recomputing on every single wheel tick.
   return quantizeInteractionPixelsPerSecond(zoomState.pixelsPerSecond)
 }
 
@@ -398,11 +345,6 @@ function getDetailRangeSnapshot(trackId: string): VisibleFrameRange {
   return initialRange
 }
 
-/**
- * The current live viewport + cull buffer, independent from the larger cohort
- * retained temporarily for smooth zoom reversal. Consumers can keep retained
- * roots mounted while suppressing expensive detail outside this range.
- */
 export function useVisibleItemDetailRange(trackId: string): VisibleFrameRange {
   const subscribe = useCallback(
     (listener: () => void) => subscribeToDetailRange(trackId, listener),
@@ -428,21 +370,11 @@ function computeVisibleItemsSnapshot(trackId: string): VisibleItemsSnapshot {
   return { visibleItems, visibleTransitions }
 }
 
-/**
- * Returns only the items and transitions that overlap the visible viewport + buffer
- * for a given track. Items fully outside the range are not rendered as React components.
- */
 export function useVisibleItems(trackId: string) {
   const [snapshot, setSnapshot] = useState<VisibleItemsSnapshot>(() =>
     computeVisibleItemsSnapshot(trackId),
   )
-  // Track the frame range used for the last committed result so we can skip
-  // recomputation when scroll hasn't moved enough to change the item set.
   const lastRangeRef = useRef<VisibleFrameRange | null>(null)
-  // Track last zoom/settings/data versions to detect non-scroll changes.
-  // itemsRef/transRef use array references (not lengths) because the items
-  // store preserves references for unchanged tracks — a new reference means
-  // at least one item was mutated (move, trim, property change, etc.).
   const lastVersionRef = useRef<{
     pps: number
     fps: number
@@ -451,7 +383,6 @@ export function useVisibleItems(trackId: string) {
   }>({ pps: 0, fps: 0, itemsRef: undefined, transRef: undefined })
 
   useEffect(() => {
-    // Commit a concrete visible range: filter items/transitions and publish.
     const commit = (range: VisibleFrameRange) => {
       const itemsState = useItemsStore.getState()
       const items = itemsState.itemsByTrackId[trackId]
@@ -478,9 +409,6 @@ export function useVisibleItems(trackId: string) {
       setSnapshot((prevSnap) => (areVisibleSnapshotsEqual(prevSnap, next) ? prevSnap : next))
     }
 
-    // Staged zoom-out expansion. `expansionTarget` is the range we're chasing;
-    // the shared coordinator calls `expander.advance` with a slice of the global
-    // per-frame mount budget until we reach it.
     let expansionTarget: VisibleFrameRange | null = null
     let retainZoomCohort = false
     let exactRangeAfterZoom: VisibleFrameRange | null = null
@@ -603,10 +531,6 @@ export function useVisibleItems(trackId: string) {
 
     const scheduleStagedExpansion = (target: VisibleFrameRange) => {
       expansionTarget = target
-      // Register and let the shared coordinator mount the clips under the global
-      // budget. Mounting synchronously here would bypass that budget: all tracks
-      // schedule within the same store-notify, so N synchronous commits would
-      // land in one frame — the exact spike we're avoiding.
       registerExpander(expander)
     }
 
@@ -628,9 +552,6 @@ export function useVisibleItems(trackId: string) {
         fps,
         cullBufferPx,
       )
-      // Follow live, quantized geometry even while `lastRange` intentionally
-      // retains a larger mounted cohort for immediate zoom reversal. Rich clip
-      // detail can stay bounded without root unmount/remount churn.
       publishDetailRange(trackId, newRange)
       const viewportRange = getVisibleFrameRange(
         scrollLeft,
@@ -648,29 +569,15 @@ export function useVisibleItems(trackId: string) {
         cancelStagedContraction(true)
       }
 
-      // Keep the mounted cohort monotonic from the first live wheel update
-      // through a separate post-settle quiet window. Zoom-in therefore removes
-      // nothing. Zoom-out may add only what is needed for real viewport coverage
-      // plus globally-budgeted overscan.
       if (lastRange && (zoomState.isZoomInteracting || retainZoomCohort)) {
         if (!visibleRangesOverlap(lastRange, viewportRange)) {
           if (zoomState.isZoomInteracting) {
-            // TimelineContent publishes live zoom before it writes the matching
-            // anchored scroll offset in the same RAF. The intermediate pair can
-            // look disjoint even though the following viewport notification is
-            // continuous. Keep the old roots for the whole gesture so a later
-            // viewport notification or direction reversal cannot swap cohorts.
             return
           }
-          // The retained zoom cohort can still look disjoint at settle when the
-          // anchor moved a long way. Preserve it through the quiet window; the
-          // staged coordinator will expand/contract under the shared budget.
           if (retainZoomCohort) {
             scheduleStagedContraction(newRange)
             return
           }
-          // A scrollbar jump to a disjoint window must replace the range. A
-          // union would mount every clip in the potentially enormous gap.
           cancelStagedExpansion()
           commit(newRange)
         } else {
@@ -679,8 +586,6 @@ export function useVisibleItems(trackId: string) {
             retainedRange = mergeVisibleRanges(retainedRange, viewportRange)
             commit(retainedRange)
           } else if (prev.fps !== fps || prev.itemsRef !== items || prev.transRef !== transitions) {
-            // Apply data edits immediately without using the new zoom range to
-            // retire unrelated mounted clips.
             commit(retainedRange)
           }
 
@@ -702,15 +607,8 @@ export function useVisibleItems(trackId: string) {
         return
       }
 
-      // Any non-interacting recompute (settle, scroll, data/fps change)
-      // supersedes an in-flight staged expansion.
       cancelStagedExpansion()
 
-      // Fast path: if only scroll changed and the range shift is within
-      // hysteresis, the visible item set is guaranteed unchanged.
-      // Array references are compared (not lengths) so in-place mutations
-      // (move, trim, property edits) that produce a new array always
-      // bypass the fast path and recompute.
       if (
         lastRange &&
         prev.pps === cullingPixelsPerSecond &&
@@ -722,15 +620,13 @@ export function useVisibleItems(trackId: string) {
           Math.abs(newRange.start - lastRange.start) < hysteresisFrames &&
           Math.abs(newRange.end - lastRange.end) < hysteresisFrames
         ) {
-          return // Skip — too small a shift to affect results
+          return
         }
       }
 
       commit(newRange)
     }
 
-    // Zoom-specific subscriber: skip when the quantized culling pps hasn't
-    // changed — avoids redundant store reads on every wheel tick.
     let lastCullingPps = getCullingPixelsPerSecond(useZoomStore.getState())
     let wasZoomInteracting = useZoomStore.getState().isZoomInteracting
     const applyZoom = () => {
@@ -738,8 +634,6 @@ export function useVisibleItems(trackId: string) {
       const nextPps = getCullingPixelsPerSecond(zoomState)
       if (zoomState.isZoomInteracting) {
         wasZoomInteracting = true
-        // Even raw zoom values within one quantized culling bucket extend the
-        // quiet window and can reverse an in-flight expansion target.
         cancelStagedContraction(true)
         retainZoomCohort = true
         if (nextPps === lastCullingPps) return

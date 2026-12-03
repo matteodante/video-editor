@@ -1,11 +1,6 @@
-//! Pure-Rust LUT, spline, colour, and `.cube` parsing helpers for M7 effects and looks (`gpu-curves`,
-//! `gpu-gradient-map`, `gpu-lut`, `gpu-sky`, and `VideoItem.look`). Zero external dependencies;
-//! builds ready-to-upload `Rgba16Float` payloads.
-
 use crate::effects::Param;
 use std::collections::BTreeMap;
 
-/// IEEE-754 binary16 bits for `value`, matching WGSL/Metal/DX12 `rgba16float` representation.
 pub fn f32_to_f16(value: f32) -> u16 {
     let bits = value.to_bits();
     let sign = ((bits >> 16) & 0x8000) as u16;
@@ -32,7 +27,6 @@ pub fn f32_to_f16(value: f32) -> u16 {
     sign | ((exp16 as u16) << 10) | ((frac >> 13) as u16)
 }
 
-/// Convert RGB floats `[r, g, b]` to `Rgba16Float` with alpha 1.0.
 pub fn push_rgba16f(out: &mut Vec<u16>, r: f32, g: f32, b: f32, a: f32) {
     out.push(f32_to_f16(r));
     out.push(f32_to_f16(g));
@@ -40,14 +34,11 @@ pub fn push_rgba16f(out: &mut Vec<u16>, r: f32, g: f32, b: f32, a: f32) {
     out.push(f32_to_f16(a));
 }
 
-/// Parse `#rgb`, `#rrggbb`, or `#rrggbbaa` into normalized `[r, g, b]` (`0..1`), returning `fallback`
-/// if malformed or not a hex string.
 pub fn parse_hex_color_rgb(hex: &str, fallback: [f32; 3]) -> [f32; 3] {
     let rgba = parse_hex_color_rgba(hex, [fallback[0], fallback[1], fallback[2], 1.0]);
     [rgba[0], rgba[1], rgba[2]]
 }
 
-/// Parse `#rgb`, `#rgba`, `#rrggbb`, or `#rrggbbaa` into normalized `[r, g, b, a]` (`0..1`).
 pub fn parse_hex_color_rgba(hex: &str, fallback: [f32; 4]) -> [f32; 4] {
     let Some(digits) = hex.strip_prefix('#') else {
         return fallback;
@@ -72,7 +63,6 @@ pub fn parse_hex_color_rgba(hex: &str, fallback: [f32; 4]) -> [f32; 4] {
     [byte(0..2), byte(2..4), byte(4..6), byte(6..8)]
 }
 
-/// Decode standard base64 (ignoring ASCII whitespace) into raw bytes.
 pub fn decode_base64(input: &str) -> Result<Vec<u8>, String> {
     let val = |b: u8| -> Option<u8> {
         match b {
@@ -107,10 +97,6 @@ pub fn decode_base64(input: &str) -> Result<Vec<u8>, String> {
     }
     Ok(out)
 }
-
-// ---------------------------------------------------------------------------
-// Curves (Fritsch-Carlson monotone cubic Hermite spline -> 256x1 Rgba16Float)
-// ---------------------------------------------------------------------------
 
 pub const CURVES_LUT_WIDTH: u32 = 256;
 const CURVES_MAX_POINTS: usize = 16;
@@ -361,7 +347,6 @@ fn channel_points(params: &BTreeMap<String, Param>, channel: &str) -> Vec<CurveP
     sanitize_two_point(0.25, 0.25 + off, 0.75, 0.75 + off)
 }
 
-/// Build the `256x1` `Rgba16Float` LUT and stable cache key for `gpu-curves`.
 pub fn build_curves_lut(params: &BTreeMap<String, Param>) -> (String, Vec<u16>) {
     let master = channel_points(params, "master");
     let red = channel_points(params, "red");
@@ -388,10 +373,6 @@ pub fn build_curves_lut(params: &BTreeMap<String, Param>) -> (String, Vec<u16>) 
     (key, out)
 }
 
-// ---------------------------------------------------------------------------
-// Gradient Map -> 256x1 Rgba16Float LUT
-// ---------------------------------------------------------------------------
-
 fn gradient_preset_stops(preset: &str) -> Option<&'static [&'static str]> {
     Some(match preset {
         "inferno" => &[
@@ -415,7 +396,6 @@ fn gradient_preset_stops(preset: &str) -> Option<&'static [&'static str]> {
     })
 }
 
-/// Build the `256x1` `Rgba16Float` LUT and cache key for `gpu-gradient-map`.
 pub fn build_gradient_map_lut(params: &BTreeMap<String, Param>) -> (String, Vec<u16>) {
     let preset = match params.get("preset") {
         Some(Param::Text(s)) => s.as_str(),
@@ -471,10 +451,6 @@ pub fn build_gradient_map_lut(params: &BTreeMap<String, Param>) -> (String, Vec<
     (key, out)
 }
 
-// ---------------------------------------------------------------------------
-// Inline Base64 3D LUT (`gpu-lut`)
-// ---------------------------------------------------------------------------
-
 pub fn identity_3d_rgba16f(size: u32) -> Vec<u16> {
     let n = size.max(2);
     let max_idx = (n - 1) as f32;
@@ -507,7 +483,6 @@ pub fn read_lut_size(params: &BTreeMap<String, Param>) -> u32 {
     }
 }
 
-/// Build the `size^3` `Rgba16Float` 3D LUT and cache key for inline `gpu-lut`.
 pub fn build_inline_lut_3d(params: &BTreeMap<String, Param>) -> (String, u32, Vec<u16>) {
     let size = read_lut_size(params);
     let encoded = match params.get("lutData") {
@@ -535,10 +510,6 @@ pub fn build_inline_lut_3d(params: &BTreeMap<String, Param>) -> (String, u32, Ve
     ("lut3d:identity:2".to_owned(), 2, identity_3d_rgba16f(2))
 }
 
-// ---------------------------------------------------------------------------
-// Iridas / Adobe `.cube` Parser (float, up to 65^3 + 1D shaper) for `VideoItem.look`
-// ---------------------------------------------------------------------------
-
 pub const CUBE_MIN_SIZE: usize = 2;
 pub const CUBE_MAX_SIZE: usize = 65;
 pub const CUBE_MAX_SHAPER_SIZE: usize = 65536;
@@ -549,7 +520,6 @@ pub struct CubeLut3D {
     pub size: u32,
     pub domain_min: [f32; 3],
     pub domain_max: [f32; 3],
-    /// `size^3 * 3` red-fastest RGB floats.
     pub data: Vec<f32>,
 }
 
@@ -558,7 +528,6 @@ pub struct CubeLut1D {
     pub size: usize,
     pub domain_min: [f32; 3],
     pub domain_max: [f32; 3],
-    /// `size * 3` RGB floats.
     pub data: Vec<f32>,
 }
 
@@ -569,8 +538,6 @@ pub struct ParsedCube {
     pub shaper: Option<CubeLut1D>,
 }
 
-/// Parse an Iridas/Adobe `.cube` file (supporting `LUT_3D_SIZE` up to 65, optional `LUT_1D_SIZE`
-/// shaper, `DOMAIN_MIN`, `DOMAIN_MAX`, comments, `TITLE`, and both red-fastest / blue-fastest orders).
 pub fn parse_cube(text: &str, blue_fastest: bool) -> Result<ParsedCube, String> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut title: Option<String> = None;
@@ -767,7 +734,6 @@ fn parse_domain_triple(rest: &str, line_no: usize) -> Result<[f32; 3], String> {
     Ok([vals[0], vals[1], vals[2]])
 }
 
-/// Encode a parsed 3D cube LUT grid as `size^3` `Rgba16Float` texels (preserving float precision & headroom).
 pub fn encode_look_grid_rgba16f(lut: &CubeLut3D) -> Vec<u16> {
     let count = (lut.size as usize).pow(3);
     let mut out = Vec::with_capacity(count * 4);
@@ -777,7 +743,6 @@ pub fn encode_look_grid_rgba16f(lut: &CubeLut3D) -> Vec<u16> {
     out
 }
 
-/// Resample a 1D shaper table into `1024x1` `Rgba16Float` texels over `[domain_min, domain_max]`.
 pub fn encode_look_shaper_rgba16f(shaper: &CubeLut1D) -> Vec<u16> {
     let mut out = Vec::with_capacity(LOOK_SHAPER_SIZE * 4);
     let max_idx = (shaper.size - 1) as f32;
@@ -797,7 +762,6 @@ pub fn encode_look_shaper_rgba16f(shaper: &CubeLut1D) -> Vec<u16> {
     out
 }
 
-/// Identity `1024x1` shaper `Rgba16Float` texels.
 pub fn identity_look_shaper_rgba16f() -> Vec<u16> {
     let mut out = Vec::with_capacity(LOOK_SHAPER_SIZE * 4);
     for i in 0..LOOK_SHAPER_SIZE {
@@ -806,10 +770,6 @@ pub fn identity_look_shaper_rgba16f() -> Vec<u16> {
     }
     out
 }
-
-// ---------------------------------------------------------------------------
-// ASCII Glyph Atlas (`gpu-ascii`) — compact pure-Rust 5x7 bitmap font (core)
-// ---------------------------------------------------------------------------
 
 const ASCII_ATLAS_CELL: u32 = 24;
 const ASCII_ATLAS_MAX_GLYPHS: usize = 64;
@@ -842,7 +802,6 @@ pub fn ascii_glyph_count(params: &BTreeMap<String, Param>) -> usize {
         .unwrap_or(0)
 }
 
-/// 5x7 row bitmaps (MSB=leftmost of 5 bits, top row first) for common ASCII ramp glyphs.
 fn glyph_5x7(ch: char) -> [u8; 7] {
     match ch {
         ' ' => [0, 0, 0, 0, 0, 0, 0],
@@ -893,7 +852,6 @@ fn glyph_5x7(ch: char) -> [u8; 7] {
     }
 }
 
-/// Build the horizontal glyph strip `Rgba16Float` texture for `gpu-ascii`.
 pub fn build_ascii_atlas(params: &BTreeMap<String, Param>) -> (String, u32, u32, Vec<u16>) {
     let Some(ramp) = ascii_atlas_ramp(params) else {
         return ("ascii:empty".to_owned(), 1, 1, vec![0, 0, 0, 0]);
@@ -909,7 +867,6 @@ pub fn build_ascii_atlas(params: &BTreeMap<String, Param>) -> (String, u32, u32,
         let rows = glyph_5x7(ch);
         let x0 = gi as u32 * cell;
         for py in 0..cell {
-            // Map 24x24 cell with a 3px margin to 5x7 glyph bitmap
             if !(3..21).contains(&py) {
                 continue;
             }

@@ -1,11 +1,3 @@
-/**
- * Motion modifier actions — attach/remove procedural motion modifiers on items.
- *
- * Modifiers live on the timeline item (like effects), so these wrap
- * `_updateItem` in a single undo block. Applying a modifier replaces any
- * existing modifier of the same type on that item (apply == set, not stack).
- */
-
 import type {
   MotionAnimationLayer,
   MotionModifier,
@@ -22,8 +14,6 @@ import type { TimelineSnapshot } from '../commands/types'
 import { execute, canAddKeyframeAtFrame } from './shared'
 import { createLogger, createOperationId } from '@/shared/logging/logger'
 
-// Function declaration (not a module-scope const) to avoid temporal dead zone
-// errors in production chunk ordering — see CLAUDE.md gotchas / shared.ts.
 function getLog() {
   return createLogger('MotionModifierActions')
 }
@@ -38,7 +28,6 @@ export interface MotionLayerAssignment {
   layer: MotionAnimationLayer
 }
 
-/** Attach one independently removable additive animation layer per item. */
 export function applyMotionLayersToItems(assignments: MotionLayerAssignment[]): number {
   if (assignments.length === 0) return 0
   return execute(
@@ -59,7 +48,6 @@ export function applyMotionLayersToItems(assignments: MotionLayerAssignment[]): 
   )
 }
 
-/** Remove a named additive layer without touching base keyframes or modifiers. */
 export function removeMotionLayerFromItems(itemIds: string[], layerId: string): number {
   if (itemIds.length === 0) return 0
   return execute(
@@ -90,10 +78,6 @@ function withModifier(
   return [...kept, modifier]
 }
 
-/**
- * Apply one modifier to each listed item (single undo entry). Replaces any
- * existing modifier of the same type. Returns the number of items updated.
- */
 export function applyMotionModifierToItems(assignments: MotionModifierAssignment[]): number {
   if (assignments.length === 0) return 0
 
@@ -132,11 +116,6 @@ export function applyMotionModifierToItems(assignments: MotionModifierAssignment
   }
 }
 
-/**
- * Live (no-undo) replace of same-type modifiers — for flyout slider drags. Each
- * call mutates the store directly so the preview tracks the drag; undo is added
- * once at the end of the gesture via {@link commitMotionModifierEdit}.
- */
 export function updateMotionModifiersLive(assignments: MotionModifierAssignment[]): void {
   if (assignments.length === 0) return
   const store = useItemsStore.getState()
@@ -149,21 +128,14 @@ export function updateMotionModifiersLive(assignments: MotionModifierAssignment[
   }
 }
 
-/** Snapshot before a live modifier-edit gesture (drag start). */
 export function beginMotionModifierEdit(): TimelineSnapshot {
   return captureSnapshot()
 }
 
-/**
- * Close a live modifier-edit gesture: record a single undo entry spanning the
- * whole drag (against the pre-drag `before` snapshot) and mark the project dirty.
- */
 export function commitMotionModifierEdit(
   before: TimelineSnapshot,
   meta?: { type?: MotionModifierType; itemIds?: string[] },
 ): void {
-  // Thread the gesture's modifier type + edited items into the command payload so
-  // the undo entry carries context (and `ids` feeds the count in its label).
   const payload: Record<string, unknown> = {}
   if (meta?.type) payload.modifierType = meta.type
   if (meta?.itemIds && meta.itemIds.length > 0) payload.ids = meta.itemIds
@@ -175,23 +147,13 @@ export function commitMotionModifierEdit(
 
 export interface BakeMotionPlanEntry {
   itemId: string
-  /** Baked keyframes to add (already item-scoped). */
   keyframes: KeyframeAddPayload[]
-  /** Properties whose existing keyframes are wiped before adding the baked set. */
   clearProperties: AnimatableProperty[]
-  /** Drop all transform motion modifiers from the item. */
   clearMotionModifiers: boolean
-  /** Drop all non-destructive preset animation layers from the item. */
   clearMotionLayers: boolean
-  /** Effect ids whose audio-pulse modulation should be removed. */
   clearAudioPulseEffectIds: string[]
 }
 
-/**
- * Bake procedural motion into keyframes: replace the baked properties' keyframes
- * with the sampled set and drop the procedural sources — all in one undo entry.
- * Returns the number of items baked.
- */
 export function bakeMotionToKeyframes(plan: BakeMotionPlanEntry[]): number {
   if (plan.length === 0) return 0
 
@@ -264,10 +226,6 @@ export function bakeMotionToKeyframes(plan: BakeMotionPlanEntry[]): number {
   }
 }
 
-/**
- * Remove a modifier type from each listed item (single undo entry). Returns the
- * number of items that actually had the modifier removed.
- */
 export function removeMotionModifierFromItems(itemIds: string[], type: MotionModifierType): number {
   if (itemIds.length === 0) return 0
 
@@ -293,7 +251,6 @@ export function removeMotionModifierFromItems(itemIds: string[], type: MotionMod
   )
 }
 
-/** Remove live audio-pulse modulation while leaving the visual effect itself intact. */
 export function removeAudioPulseFromItems(itemIds: string[]): number {
   if (itemIds.length === 0) return 0
 

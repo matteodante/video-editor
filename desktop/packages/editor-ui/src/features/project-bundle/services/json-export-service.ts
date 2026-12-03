@@ -1,10 +1,3 @@
-/**
- * Lightweight JSON Export Service
- *
- * Exports project data as JSON for debugging, testing, and sharing
- * project structure without media files.
- */
-
 import type { Project } from '@/types/project'
 import type { MediaMetadata } from '@/types/storage'
 import {
@@ -18,12 +11,8 @@ import { getProject, getProjectMediaIds } from '@/_legacy/infrastructure/storage
 import { importMediaLibraryService } from '@/features/project-bundle/deps/media-library'
 import { computeSnapshotChecksum, sanitizeDownloadFilename } from './pure-utils'
 
-// App version - should be imported from a config
 const APP_VERSION = '1.0.0'
 
-/**
- * Export a project as a lightweight JSON snapshot
- */
 export async function exportProjectJson(
   projectId: string,
   options: SnapshotExportOptions = {},
@@ -34,16 +23,13 @@ export async function exportProjectJson(
     includeChecksum = true,
   } = options
 
-  // Get project data
   const project = await getProject(projectId)
   if (!project) {
     throw new Error(`Project not found: ${projectId}`)
   }
 
-  // Prepare project data
   let projectData: Project = { ...project }
 
-  // Strip volatile fields if requested
   if (stripVolatileFields && projectData.timeline) {
     projectData = {
       ...projectData,
@@ -56,7 +42,6 @@ export async function exportProjectJson(
     }
   }
 
-  // Collect media references if requested
   const mediaReferences: SnapshotMediaReference[] = []
   if (includeMediaReferences) {
     const { mediaLibraryService } = await importMediaLibraryService()
@@ -69,7 +54,6 @@ export async function exportProjectJson(
     }
   }
 
-  // Create snapshot
   const snapshot: ProjectSnapshot = {
     version: SNAPSHOT_VERSION,
     exportedAt: new Date().toISOString(),
@@ -78,7 +62,6 @@ export async function exportProjectJson(
     mediaReferences,
   }
 
-  // Compute checksum if requested
   if (includeChecksum) {
     snapshot.checksum = await computeSnapshotChecksum(snapshot)
   }
@@ -86,9 +69,6 @@ export async function exportProjectJson(
   return snapshot
 }
 
-/**
- * Export a project snapshot as a JSON string
- */
 export async function exportProjectJsonString(
   projectId: string,
   options: SnapshotExportOptions = {},
@@ -98,10 +78,6 @@ export async function exportProjectJsonString(
   return JSON.stringify(snapshot, null, prettyPrint ? 2 : 0)
 }
 
-/**
- * Export current timeline state (for debugging)
- * Takes a project object directly instead of loading from DB
- */
 export function createSnapshotFromProject(
   project: Project,
   mediaMetadata: MediaMetadata[] = [],
@@ -132,9 +108,6 @@ export function createSnapshotFromProject(
   }
 }
 
-/**
- * Download snapshot as a JSON file
- */
 export function downloadSnapshotJson(snapshot: ProjectSnapshot, filename?: string): void {
   const json = JSON.stringify(snapshot, null, 2)
   const blob = new Blob([json], { type: 'application/json' })
@@ -150,9 +123,6 @@ export function downloadSnapshotJson(snapshot: ProjectSnapshot, filename?: strin
   URL.revokeObjectURL(url)
 }
 
-/**
- * Download project directly as JSON file
- */
 export async function downloadProjectJson(
   projectId: string,
   options: SnapshotExportOptions = {},
@@ -161,17 +131,11 @@ export async function downloadProjectJson(
   downloadSnapshotJson(snapshot)
 }
 
-/**
- * Copy snapshot to clipboard as JSON
- */
 async function copySnapshotToClipboard(snapshot: ProjectSnapshot): Promise<void> {
   const json = JSON.stringify(snapshot, null, 2)
   await navigator.clipboard.writeText(json)
 }
 
-/**
- * Copy project to clipboard as JSON
- */
 export async function copyProjectToClipboard(
   projectId: string,
   options: SnapshotExportOptions = {},
@@ -180,12 +144,9 @@ export async function copyProjectToClipboard(
   await copySnapshotToClipboard(snapshot)
 }
 
-/**
- * Verify snapshot checksum
- */
 export async function verifySnapshotChecksum(snapshot: ProjectSnapshot): Promise<boolean> {
   if (!snapshot.checksum) {
-    return true // No checksum to verify
+    return true
   }
 
   const expectedChecksum = snapshot.checksum
@@ -193,9 +154,6 @@ export async function verifySnapshotChecksum(snapshot: ProjectSnapshot): Promise
   return expectedChecksum === actualChecksum
 }
 
-/**
- * Get snapshot statistics for display
- */
 export function getSnapshotStats(snapshot: ProjectSnapshot): {
   trackCount: number
   itemCount: number

@@ -32,10 +32,6 @@ const CORNER_LABELS: Record<CornerKey, string> = {
   bottomLeft: 'BL',
 }
 
-/**
- * Corner Pin section — perspective warp via 4 corner offsets.
- * Only shown for single-item selection.
- */
 export const CornerPinSection = memo(function CornerPinSection({ items }: CornerPinSectionProps) {
   const { t } = useTranslation()
   const isCornerPinEditing = useCornerPinStore((s) => s.isEditing)
@@ -76,7 +72,6 @@ export const CornerPinSection = memo(function CornerPinSection({ items }: Corner
     )
   }, [cornerPin])
 
-  // Update a single corner's X or Y value
   const handleCornerChange = useCallback(
     (corner: CornerKey, axis: 0 | 1, value: number) => {
       if (!item) return
@@ -105,13 +100,11 @@ export const CornerPinSection = memo(function CornerPinSection({ items }: Corner
     [item],
   )
 
-  // Reset all corners to [0, 0]
   const handleReset = useCallback(() => {
     if (!item) return
     updateItem(item.id, { cornerPin: undefined })
   }, [item])
 
-  // Toggle interactive editing
   const toggleEditMode = useCallback(() => {
     if (isEditingThisItem) {
       stopEditing()

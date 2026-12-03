@@ -65,12 +65,10 @@ fn reads_masks_and_whom_they_cut() {
         (&MaskShapeKind::Ellipse, false, true, 0.7)
     );
     assert!(cut[0].aspect_locked);
-    // outside its frames, or on the layer's own track or below, a mask cuts nothing
     assert!(p.masks_over(&p.layers()[0], 48).is_empty());
     let same = format!(r#"{}, {}"#, mask("").replace("track-0", "track-1"), under);
     let p = Project::parse(&project(&same, "")).unwrap();
     assert!(p.masks_over(&p.layers()[0], 0).is_empty());
-    // every shape, with what each reads and 0.1.11's defaults
     let shaped = |shape: &str, extra: &str| {
         let m = mask(extra).replace(r#""ellipse""#, &format!(r#""{shape}""#));
         let p = Project::parse(&project(&format!("{m}, {under}"), "")).unwrap();
@@ -114,7 +112,6 @@ fn reads_masks_and_whom_they_cut() {
     );
     let p = Project::parse(&project(&format!("{free}, {under}"), "")).unwrap();
     assert!(!p.masks_over(&p.layers()[0], 0)[0].aspect_locked);
-    // unknown extra keys on a mask emit warnings instead of refusing the project (D24)
     let pinned = mask(r#", "cornerPin": {"topLeft": [0, 0]}"#);
     let p = Project::parse(&project(&format!("{pinned}, {under}"), "")).unwrap();
     assert!(
@@ -151,7 +148,6 @@ fn reads_masks_and_whom_they_cut() {
             .any(|l| matches!(l.content, Content::Shape(_))),
         "drawn shape should parse as a Content::Shape layer"
     );
-    // a feather on a clip mask is ignored, as 0.1.11 forces it to 0; an alpha mask keeps it
     let clip = mask(r#", "maskFeather": 9"#);
     let p = Project::parse(&project(&format!("{clip}, {under}"), "")).unwrap();
     assert_eq!(p.masks_over(&p.layers()[0], 0)[0].feather, 0.0);
@@ -195,7 +191,6 @@ fn reads_sub_compositions_and_their_layers() {
     let s = &p.compositions["S"];
     assert_eq!((s.fps, s.duration_in_frames), (30.0, 12));
     assert_eq!(s.timeline.layers().len(), 1);
-    // blend modes and transitions inside sub-compositions are unlocked (D24)
     let blended = IMAGE.replace(
         r#""type": "image""#,
         r#""type": "image", "blendMode": "multiply""#,
@@ -222,7 +217,6 @@ fn reads_sub_compositions_and_their_layers() {
             composition(IMAGE, r#", "compositionControls": [{"id": "c"}]"#),
             "controls",
         ),
-        // a composition playing itself, through another
         (
             layer(""),
             composition(&layer("").replace(r#""k""#, r#""inner""#), ""),
@@ -261,10 +255,8 @@ fn reads_nulls_parents_links_and_expressions() {
         Some("n")
     );
     let k = t.keyframes("a").expect("a link animates its item");
-    // the link on `volume` is kept by no drawing of 0.1.11's, so not by v2's
     assert_eq!((k.links.len(), k.expressions.len()), (1, 1));
     assert_eq!(k.links[0].offset, 2.0);
-    // the null draws nothing
     assert_eq!(p.layers_at(0).len(), 1);
 }
 
@@ -281,7 +273,6 @@ fn refuses_the_graph_it_does_not_resolve() {
     };
     let adjustment = r#"{"id": "adj", "trackId": "track-1", "from": 0, "durationInFrames": 48, "type": "adjustment",
             "effects": []}"#;
-    // text with a parent and as a parent now parse cleanly (M6, Appendix C #41)
     assert!(
         Project::parse(&project(
             &format!(
@@ -416,7 +407,6 @@ fn audio_items_join_their_tracks_in_the_order_of_the_sum() {
         );
     let p = Project::parse(&json).unwrap();
     let plan = p.audio().unwrap();
-    // tracks by descending order: track-1 first
     let ids: Vec<&str> = plan.clips.iter().map(|c| c.id.as_str()).collect();
     assert_eq!(ids, ["b", "a"]);
     let (b, a) = (&plan.clips[0], &plan.clips[1]);
@@ -455,7 +445,6 @@ fn refuses_the_audio_it_does_not_mix() {
         "warnings should name effects: {:?}",
         extra_field.warnings
     );
-    // M9 unlocks: speed, reverse, pitch, EQ, ducking, fractional sourceStart, and busAudioEq.
     let unlocked = Project::parse(&project(
         &audio(
             r#", "speed": 1.5, "isReversed": true, "audioPitchSemitones": 2, "audioPitchCents": 50, "audioEqEnabled": true, "audioEqLowGainDb": 3, "audioDucking": {"enabled": true, "targetGainDb": -9}, "sourceStart": 2.5"#,
@@ -476,7 +465,6 @@ fn refuses_the_audio_it_does_not_mix() {
     assert!(c.eq.as_ref().is_some_and(|e| e.low_gain_db == 3.0));
     assert!(c.ducking.as_ref().is_some_and(|d| d.target_gain_db == -9.0));
 
-    // shorter than a second at 59.94 with something to mix: 0.1.11's grid throws on its length
     let ntsc = project(&audio(""), "").replace(r#""fps": 24"#, r#""fps": 59.94"#);
     let e = Project::parse(&ntsc).unwrap().audio().unwrap_err();
     assert!(e.0.contains("shorter than a second"), "{e}");
@@ -501,7 +489,6 @@ fn reads_a_video_layer_with_both_of_its_source_starts() {
         panic!("a video");
     };
     assert_eq!((media_id.as_str(), *speaks), ("m", true));
-    // the mapping reads `sourceStart` alone, the span `sourceStart ?? trimStart ?? offset ?? 0`
     assert_eq!(clip.timing.source_start, None);
     assert_eq!(clip.span_source_start, 11.0);
     assert_eq!(
@@ -593,7 +580,6 @@ fn refuses_the_audio_it_does_not_mix_and_invalid_video_stages() {
     assert!(mb.nearest_edges);
     assert!(parsed.audio().unwrap().clips.is_empty());
 
-    // `sourceFrameOffset`, legacy `blendSlowMotion`, and volume keyframes on base `-60 dB` clips:
     let remainder_and_blend = project(
         &VIDEO
             .replace(r#""volume": 0"#, r#""volume": -60"#)
@@ -623,7 +609,6 @@ fn refuses_the_audio_it_does_not_mix_and_invalid_video_stages() {
     );
     assert_eq!(parsed_rem.audio().unwrap().clips.len(), 1);
 
-    // `inputColor` and `look` are parsed (M7)
     let graded = VIDEO.replace(
         r#""volume": 0"#,
         r#""volume": 0, "inputColor": "dlog-m", "look": {"id": "teal", "intensity": 0.75}"#,
@@ -655,10 +640,8 @@ fn refuses_the_audio_it_does_not_mix_and_invalid_video_stages() {
         "warnings should name unknownFutureKey: {:?}",
         parsed.warnings
     );
-    // `none` is an answer: no input transform
     let none = VIDEO.replace(r#""volume": 0"#, r#""volume": 0, "inputColor": "none""#);
     assert!(Project::parse(&project(&none, "")).is_ok());
-    // M9 unlocks embedded video audio in the mix; muted or without `src` remains silent.
     let video_plan = Project::parse(&project(VIDEO, ""))
         .unwrap()
         .audio()
@@ -730,7 +713,6 @@ fn mixes_solo_tracks_subcompositions_and_audio_transitions() {
     assert!(plan.clips.iter().any(|c| c.id == "bg" && c.muted));
 }
 
-/// An image's `"type"` with one enabled effect (`body` inside `effect`).
 fn effect(body: &str) -> String {
     format!(
         r#""type": "image", "effects": [{{"id": "e", "enabled": true, "effect": {{"type": "gpu-effect", {body}}}}}]"#
@@ -761,7 +743,6 @@ fn effects_run_adjustment_layers_above_first_topmost_first_then_the_item_s() {
     };
     let items = [
         item,
-        // listed lower first: the order comes from the tracks, not the list
         adjustment("lower", "track-1", 0, &fx("l", "gpu-invert", true)),
         adjustment(
             "upper",
@@ -792,7 +773,6 @@ fn effects_run_adjustment_layers_above_first_topmost_first_then_the_item_s() {
     };
     assert_eq!(kinds(0), ["gpu-grayscale", "gpu-invert", "gpu-sepia"]);
     assert_eq!(kinds(9), ["gpu-grayscale", "gpu-invert", "gpu-sepia"]);
-    // both ended at 10; `later` starts at 20
     assert_eq!(kinds(10), ["gpu-sepia"]);
     assert_eq!(kinds(20), ["gpu-exposure", "gpu-sepia"]);
 }
@@ -837,7 +817,6 @@ fn reads_a_text_s_stroke_and_underline() {
         (style.underline, style.stroke, style.background_radius),
         (true, Some((2.5, [0x10, 0x20, 0x30])), 6.0)
     );
-    // a stroke of no width is no stroke (`paintLaidOutLine`)
     let item = TEXT.replace(
         r##""text": "Hi""##,
         r##""text": "Hi", "stroke": {"width": 0, "color": "#102030"}"##,
@@ -863,7 +842,6 @@ fn reads_a_text_s_spans_over_its_style() {
         panic!("a text layer");
     };
     assert!(style.inline);
-    // the span without text is left out (`getTextItemSpans`); each field its own or the item's
     assert_eq!(style.spans.len(), 2);
     let (a, b) = (&style.spans[0], &style.spans[1]);
     assert_eq!(
@@ -894,7 +872,6 @@ fn reads_a_text_s_spans_over_its_style() {
             2.0
         )
     );
-    // no spans: the item's text as one
     let p = Project::parse(&project(TEXT, "")).unwrap();
     let Content::Text(style) = &p.layers_at(0)[0].content else {
         panic!("a text layer");
@@ -926,7 +903,6 @@ fn reads_a_text_s_spans_over_its_style() {
         let e = Project::parse(&project(&item, "")).unwrap_err();
         assert!(e.0.contains(needle), "{e} should name {needle}");
     }
-    // OS/custom font families parse cleanly on both item and span level
     let span_sys = TEXT.replace(
         r##""text": "Hi""##,
         r##""text": "Hi", "textSpans": [{"text": "x", "fontFamily": "Comic Sans MS"}]"##,
@@ -946,7 +922,6 @@ fn reads_a_text_s_spans_over_its_style() {
         "warnings should name shadow: {:?}",
         p_warn.warnings
     );
-    // an italic item, its spans italic unless they say otherwise
     let item = TEXT.replace(
         r##""text": "Hi""##,
         r##""text": "Hi", "fontStyle": "italic",
@@ -1130,7 +1105,6 @@ fn a_transition_draws_its_clips_over_its_window() {
             })
             .collect()
     };
-    // the window is [25, 35): the clips leave the track's items for it, the transition draws under the top track's
     assert_eq!(ids(24), ["a", "top"]);
     assert_eq!(ids(25), ["t:0>25@0.0000", "top"]);
     assert_eq!(ids(30), ["t:0>25@0.5556", "top"]);
@@ -1410,7 +1384,6 @@ fn visual_frame_hashes_invalidate_transition_overlap_when_participating_clip_cha
     let h2 = Project::parse(&make(0.4))
         .unwrap()
         .visual_frame_hashes((270, 480), &HashMap::new());
-    // Transition centers on cut at 20 -> covers [15..25), so editing c1 must also invalidate 20..25 on c2.
     assert_ne!(h1[15..25], h2[15..25]);
     assert_eq!(h1[25..40], h2[25..40]);
 }
@@ -1446,7 +1419,6 @@ fn upcoming_video_clips_sorts_filters_hidden_and_prerolls_motion_blur() {
     assert_eq!(upcoming[0].layer_id, "c-first-mb");
     assert_eq!(upcoming[0].media_id, "m1");
     assert_eq!(upcoming[0].from_frame, 60);
-    // Motion blur subtracts 1 frame from sourceStart=100 -> frame 99 at 60fps = 1.65s.
     assert!((upcoming[0].start_seconds - 99.0 / 60.0).abs() < 1e-6);
 
     assert_eq!(upcoming[1].layer_id, "c-second");

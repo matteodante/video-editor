@@ -1,6 +1,3 @@
-//! `editor_core::preview` against 0.1.11's own preview size functions, over the table `v2/tools/preview-size-fixture.mjs`
-//! wrote (`tests/fixtures/preview-size-0.1.11.json`): every case equal.
-
 use editor_core::preview::{realtime_render_size, scale_for_quality};
 
 #[test]

@@ -270,7 +270,6 @@ export function AudioEqPanelContent({
       setLivePatch(normalizedPatch)
       if (!isTrackMode) {
         if (isCompactLayout) {
-          // Throttle audio preview for clip EQ to avoid audio jitter during drag
           pendingPreviewRef.current = normalizedPatch
           if (!previewThrottleRef.current) {
             previewThrottleRef.current = setTimeout(() => {
@@ -300,7 +299,6 @@ export function AudioEqPanelContent({
 
   const handleEqPatchChange = useCallback(
     (patch: AudioEqPatch) => {
-      // Flush any pending throttled preview
       if (previewThrottleRef.current) {
         clearTimeout(previewThrottleRef.current)
         previewThrottleRef.current = null

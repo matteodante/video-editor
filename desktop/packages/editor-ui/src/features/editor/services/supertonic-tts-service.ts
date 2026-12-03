@@ -574,11 +574,6 @@ class SupertonicTtsService {
     return this.ortPromise
   }
 
-  /**
-   * Whether the complete model is in Cache Storage: all four ONNX files plus the two
-   * config assets. The UI uses this to decide whether the first-use download size is
-   * worth showing.
-   */
   async isModelCached(): Promise<boolean> {
     try {
       const cacheStorage = globalThis.caches
@@ -595,7 +590,6 @@ class SupertonicTtsService {
     }
   }
 
-  /** Drop what an aborted first download left in Cache Storage; a complete model stays. */
   private async deleteIncompleteModelCache(): Promise<void> {
     if (await this.isModelCached()) return
 
@@ -706,11 +700,6 @@ class SupertonicTtsService {
       }
     }
 
-    // Settle every load before deciding success/failure. With a plain
-    // Promise.all, a single rejection (which triggers the WebGPU→WASM retry in
-    // ensureRuntime) would leave the other sessions that DID load orphaned —
-    // their GPU/WASM resources never released. Collect them and release the
-    // successful ones before propagating the error so the retry starts clean.
     const results = await Promise.allSettled(
       modelFiles.map(async ([key, label, fileName]) => {
         const url = `${ONNX_BASE_URL}/${fileName}`

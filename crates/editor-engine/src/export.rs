@@ -1,8 +1,3 @@
-//! A project's export (M2 base, M10 pipelined multi-codec + muxed audio): draws every frame of a range through
-//! the GPU compositor, converts to the target YUV layout (`P010` HEVC Main 10, `NV12` H.264, `P210` ProRes), mixes
-//! frame-aligned 48 kHz stereo audio via `AudioMixer`, and feeds a hardware encoder thread with a bounded number of
-//! frames in flight (`DEPTH` of the platform's pipeline module).
-
 use crate::audio_mixer::{AUDIO_MIX_RATE, AudioMixer};
 use crate::scene::ClipStageProvider;
 #[cfg(any(target_os = "macos", windows))]
@@ -26,8 +21,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::Instant;
 
-// What differs between the platforms (where the GPU writes a frame's codes, when the encoder may have them, how many
-// frames are in flight) sits behind one `Pipeline` type with the same methods in each module; the loop below has none.
 #[cfg(target_os = "macos")]
 mod pipeline_macos;
 #[cfg(target_os = "macos")]
@@ -37,11 +30,8 @@ mod pipeline_windows;
 #[cfg(windows)]
 use pipeline_windows as platform;
 
-/// Frames after which an export closes a decoder no frame used: about half a second, so a slow clip whose frames repeat
-/// from the frame cache keeps its decoder.
 const EXPORT_IDLE_DECODER_FRAMES: usize = 30;
 
-/// Output video codec supported by the export pipeline.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum ExportCodec {
     #[default]
@@ -82,7 +72,6 @@ impl ExportCodec {
     }
 }
 
-/// Output audio codec muxed during export.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum ExportAudioCodec {
     #[default]
@@ -123,18 +112,13 @@ impl ExportAudioCodec {
     }
 }
 
-/// Options controlling an export run.
 #[derive(Clone, Debug)]
 pub struct ExportOptions {
     pub codec: ExportCodec,
     pub audio_codec: ExportAudioCodec,
-    /// Bits per pixel used when `bit_rate` is `None` (0.1.11's presets sit between 0.1 and 0.4).
     pub bits_per_pixel: f64,
-    /// Explicit video bitrate in bits/s; overrides `bits_per_pixel` when `Some`. Ignored by ProRes.
     pub bit_rate: Option<i64>,
-    /// Target audio bitrate in bits/s for AAC (default 192_000). Ignored by PCM.
     pub audio_bit_rate: i64,
-    /// Optional explicit output size `(width, height)` (must be even and >= 2).
     pub size: Option<(u32, u32)>,
 }
 
@@ -151,7 +135,6 @@ impl Default for ExportOptions {
     }
 }
 
-/// Optional vertical hooks attached to export runs (custom color spaces and clip stages such as Gyroflow).
 #[derive(Clone)]
 pub struct ExportHooks {
     pub color_spaces: Arc<ColorSpaceRegistry>,
@@ -167,7 +150,6 @@ impl Default for ExportHooks {
     }
 }
 
-/// Progress snapshot emitted after each completed frame in [`export_project_with_options`].
 #[derive(Clone, Debug)]
 pub struct ExportProgress {
     pub done_frames: usize,
@@ -177,7 +159,6 @@ pub struct ExportProgress {
     pub eta_ms: Option<u64>,
 }
 
-/// What a finished export wrote.
 #[derive(Clone, Debug)]
 pub struct ExportSummary {
     pub path: PathBuf,
@@ -190,7 +171,6 @@ pub struct ExportSummary {
     pub audio_codec: ExportAudioCodec,
 }
 
-/// Legacy M2 summary kept for `export_project` callers.
 #[derive(Debug)]
 pub struct Exported {
     pub frames: usize,
@@ -198,7 +178,6 @@ pub struct Exported {
     pub bytes: u64,
 }
 
-/// Platform export capabilities reported to the UI / CLI.
 #[derive(Clone, Debug)]
 pub struct ExportCapabilities {
     pub codecs: Vec<&'static str>,
@@ -225,19 +204,15 @@ pub fn capabilities() -> ExportCapabilities {
     }
 }
 
-/// The working canvas the frames are drawn in before they are written as codes.
 #[cfg(any(target_os = "macos", windows))]
 const CANVAS: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
-/// The project's frame rate as the fraction it stands for (59.94 as 60000 / 1001).
 #[cfg(any(target_os = "macos", windows))]
 fn project_rate(fps: f64) -> Rational {
     let r = editor_core::time::to_rate(fps);
     Rational::new(r.num, r.den).expect("a frame rate")
 }
 
-/// Scale a dimension and round up to the nearest even number (0.1.11's `scaledResolution` in `export-options.ts`,
-/// used for the 1.0, 0.666 and 0.5 export sizes).
 pub fn scaled_export_size(project: (u32, u32), scale: f64) -> (u32, u32) {
     let dim = |v: u32| {
         let scaled = (f64::from(v) * scale).round().max(2.0) as u32;
@@ -250,7 +225,6 @@ pub fn scaled_export_size(project: (u32, u32), scale: f64) -> (u32, u32) {
     (dim(project.0), dim(project.1))
 }
 
-/// Exports `range` of `project` using the default M2 signature (HEVC Main 10 + AAC if the project has audio).
 #[allow(clippy::too_many_arguments)]
 pub fn export_project(
     gpu: &Gpu,
@@ -290,8 +264,6 @@ pub fn export_project(
     })
 }
 
-/// Exports `range` of `project` to `out` with bounded GPU->encoder overlap, muxed 48 kHz audio, progress
-/// telemetry, and cooperative cancellation.
 #[allow(clippy::too_many_arguments)]
 pub fn export_project_with_options(
     gpu: &Gpu,
@@ -316,7 +288,6 @@ pub fn export_project_with_options(
     )
 }
 
-/// Same as [`export_project_with_options`] with vertical [`ExportHooks`] (`ColorSpaceRegistry` and [`ClipStageProvider`]).
 #[allow(clippy::too_many_arguments)]
 pub fn export_project_with_hooks(
     gpu: &Gpu,
@@ -517,7 +488,6 @@ pub fn export_project_with_hooks(
             surface: EncoderSurface,
             index: i64,
             audio: Vec<f32>,
-            /// What the encoder waits for before it sends `surface`.
             ready: platform::Ready,
         }
         let (ready_tx, ready_rx) = mpsc::sync_channel::<Option<EncodedPayload>>(platform::DEPTH);
@@ -579,7 +549,6 @@ pub fn export_project_with_hooks(
             })
             .map_err(|e| format!("spawn encoder thread: {e}"))?;
 
-        /// A frame between its submit and the encoder thread, at most `platform::DEPTH` of them, first in first out.
         struct InFlightFrame {
             index: i64,
             audio: Vec<f32>,
@@ -613,8 +582,6 @@ pub fn export_project_with_hooks(
             });
         };
 
-        // Hands the finished frames at the front to the encoder thread, in order; with `wait_next`, blocks until the
-        // front one is finished and hands over that one alone while the pipeline has room.
         let flush_completed = |pipeline: &mut platform::Pipeline,
                                recycle_rx: &mpsc::Receiver<EncoderSurface>,
                                in_flight: &mut VecDeque<InFlightFrame>,
@@ -641,7 +608,6 @@ pub fn export_project_with_hooks(
                     return Err("encoder thread terminated early".into());
                 }
                 record_progress(done_frames, progress);
-                // Only block on one frame per `wait_next` call so GPU can overlap with encode.
                 if wait_next && in_flight.len() < platform::DEPTH {
                     break;
                 }

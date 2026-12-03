@@ -40,12 +40,6 @@ interface ClipFloatingLayerProps {
   onGenerateCaption: ComponentProps<typeof TranscribeDialogController>['onGenerate']
 }
 
-/**
- * Overlays that anchor to a timeline clip but render as siblings outside its
- * `contain: paint` box: trim/move readouts, the track-push affordance, the
- * tool-operation bounds box, edge halos, the transition drop ghost, alt-drag
- * ghosts, the drag-blocked tooltip, and the transcription dialog controller.
- */
 export function ClipFloatingLayer({
   transformRef,
   ghostRef,

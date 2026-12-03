@@ -4,7 +4,6 @@ import { formatMiniTimelineClock } from './utils'
 
 const RULER_RATIOS = [0, 0.25, 0.5, 0.75, 1] as const
 
-/** Quarter-mark time ruler aligned to the track content (inset by labelWidth). */
 export const MiniTimelineRuler = memo(function MiniTimelineRuler({
   labelWidth,
   maxFrame,

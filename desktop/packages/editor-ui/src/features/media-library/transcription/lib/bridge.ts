@@ -29,9 +29,6 @@ export interface BridgeCallbacks {
 
 export class Bridge {
   private readonly callbacks: BridgeCallbacks
-  // Only the decoder is per-job. Both transcription engines run on shared, persistent
-  // workers (see transcription-worker-pool) so their compiled models are reused across
-  // jobs instead of recompiling each time.
   private readonly session = createManagedWorkerSession({
     decoder: {
       createWorker: () =>
@@ -54,8 +51,6 @@ export class Bridge {
     },
   })
 
-  // The engine + shared worker driving the active job. The worker is owned by the pool, not
-  // this Bridge, so it survives across jobs; the Bridge only attaches/detaches its handlers.
   private activeEngine: TranscriptionEngine = 'whisper'
   private sharedWorker: Worker | null = null
   private detachShared: (() => void) | null = null
@@ -100,8 +95,6 @@ export class Bridge {
     void this.decodeWithAudioContext(file, port1)
   }
 
-  // Attach this job's message handlers to the engine's shared, persistent worker without
-  // taking ownership of its lifecycle (it survives across jobs to avoid recompiling).
   private attachSharedWorker(engine: TranscriptionEngine): Worker {
     const worker = acquireTranscriptionWorker(engine)
     this.sharedWorker = worker
@@ -122,9 +115,6 @@ export class Bridge {
     return worker
   }
 
-  // Tear down the job. `disposeShared` controls whether the persistent transcription worker
-  // is also destroyed (true on error/cancel) or kept warm for the next job (false on clean
-  // done) so its compiled model is reused.
   private teardown(disposeShared: boolean): void {
     if (this.torndown) {
       return
@@ -257,9 +247,6 @@ export class Bridge {
         break
       case 'done':
         this.callbacks.onDone()
-        // Both whisper and parakeet run on shared, persistent workers from the pool,
-        // so teardown(false) detaches this job's handlers but keeps the worker warm
-        // for the next job regardless of which engine ran.
         this.teardown(false)
         break
       case 'error':

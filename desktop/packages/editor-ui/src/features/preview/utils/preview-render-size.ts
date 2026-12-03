@@ -8,10 +8,6 @@ function even(value: number): number {
   return rounded % 2 === 0 ? rounded : rounded + 1
 }
 
-/**
- * Resolve a stable preview backing size close to the visible device-pixel size.
- * Authored project dimensions remain the renderer's logical coordinate space.
- */
 export function getRealtimePreviewRenderSize(
   projectSize: Size,
   playerSize: Size,

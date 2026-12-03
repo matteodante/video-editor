@@ -1,27 +1,17 @@
 import { create } from 'zustand'
 
 interface DebugState {
-  /** Show debug overlay on video clips */
   showVideoDebugOverlay: boolean
   setShowVideoDebugOverlay: (show: boolean) => void
   toggleVideoDebugOverlay: () => void
-  /** Show preview performance diagnostics panel */
   showPreviewPerfPanel: boolean
   setShowPreviewPerfPanel: (show: boolean) => void
   togglePreviewPerfPanel: () => void
-  /** Debug panel open state */
   debugPanelOpen: boolean
   setDebugPanelOpen: (open: boolean) => void
   toggleDebugPanel: () => void
 }
 
-/**
- * Debug store for development-only settings
- * In production, all values are false/no-op for tree-shaking
- *
- * Note: Safe check for import.meta.env to support both Vite (client) and
- * webpack (Composition server-side rendering) bundlers
- */
 export const useDebugStore = create<DebugState>((set) => ({
   showVideoDebugOverlay: false,
   setShowVideoDebugOverlay: (show) => set({ showVideoDebugOverlay: show }),

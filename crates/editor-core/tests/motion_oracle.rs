@@ -1,6 +1,3 @@
-//! Motion Library live behaviors, animated mask path vertices and animated GPU effect parameters against 0.1.11's own
-//! evaluators (`tests/fixtures/motion-0.1.11.json`, made by `v2/tools/motion-fixture.mjs` running studio/'s code).
-
 use editor_core::compose::{Scene, mask_set};
 use editor_core::effects::{Effect, Param, resolve_animated_effects};
 use editor_core::graph::{self, Items, Node};
@@ -77,7 +74,6 @@ fn motion_layers_match_0_1_11() {
             let frame = res["frame"].as_f64().unwrap();
             let want = read_transform(&res["transform"]);
             let got = apply_motion_layers(base, &layers, frame);
-            // spring uses exp/sin/cos so allow 1e-12 when spring is present, else exact
             let tol = if name == "single-additive-and-scale" {
                 1e-12
             } else {
@@ -104,7 +100,6 @@ fn motion_modifiers_match_0_1_11() {
             let frame = res["frame"].as_f64().unwrap();
             let want = read_transform(&res["transform"]);
             let got = apply_motion_modifiers(base, &mods, frame, fps, fw, fh);
-            // sin() in V8 vs libm can differ in the last ULP (scaled up by 43758.5453 in hashNoise)
             assert_transform(got, want, 1e-9, &format!("{name}@{frame}"));
         }
     }
@@ -151,7 +146,6 @@ fn combined_graph_with_parent_motion_and_live_override_matches_0_1_11() {
             1e-9,
             &format!("child@{frame}"),
         );
-        // Live preview override wins over keyframes + motionLayers + motionModifiers, before parenting
         let mut live_node: Node<'_> = scene.node("child-1").unwrap();
         let override_t = TransformOverride {
             x: Some(333.0),
@@ -204,7 +198,6 @@ fn animated_path_vertices_and_live_preview_override_match_0_1_11() {
         }
     }
 
-    // Verify end-to-end mask_set uses animated vertices AND livePreview.pathVertices overrides them (Appendix C #69)
     let mut mask = path["shapeItem"].clone();
     mask["transform"] = json!({ "x": 0, "y": 0, "width": 320, "height": 180, "rotation": 0 });
     let layer = json!({
@@ -245,7 +238,6 @@ fn animated_path_vertices_and_live_preview_override_match_0_1_11() {
         "animated path mask outline must move between frames 0 and 20"
     );
 
-    // Attach livePreview.pathVertices at frame 20 -> must override animated keyframes
     let live_verts = json!([
         { "position": [0.25, 0.25], "inHandle": [0, 0], "outHandle": [0, 0] },
         { "position": [0.75, 0.25], "inHandle": [0, 0], "outHandle": [0, 0] },
@@ -257,7 +249,6 @@ fn animated_path_vertices_and_live_preview_override_match_0_1_11() {
     let proj_live = make_project(&mask_live);
     let scene_live = Scene::root(&proj_live);
     let ms_live = mask_set(&scene_live, proj_live.timeline.layer("img-1").unwrap(), 20).unwrap();
-    // Compare against a non-animated mask with those exact committed vertices
     let mut mask_committed = mask.clone();
     mask_committed["pathVertices"] = live_verts;
     let proj_committed = Project::from_value(&json!({
@@ -337,7 +328,6 @@ fn animated_gpu_effects_and_live_preview_override_match_0_1_11() {
         }
     }
 
-    // Verify Timeline::effects_for evaluates animated adjustment + layer effects AND livePreview.effects overrides
     let proj = Project::from_value(&json!({
         "schemaVersion": 15,
         "metadata": { "width": 320, "height": 180, "fps": 30 },
@@ -393,13 +383,10 @@ fn animated_gpu_effects_and_live_preview_override_match_0_1_11() {
     let img = proj.timeline.layer("img-1").unwrap();
     let resolved = proj.timeline.effects_for(img, 10);
     assert_eq!(resolved.len(), 3);
-    // Adjustment layer's livePreview.effects overrides its keyframe (-0.5 -> 0.77)
     assert_eq!(resolved[0].params["amount"], Param::Number(0.77));
-    // Layer's own animated brightness at frame 10 (-0.2 .. 0.4 -> 0.1)
     let Param::Number(b10) = resolved[1].params["amount"] else {
         panic!("expected number");
     };
     assert_same(b10, 0.1, 1e-12, "img-1 brightness@10");
-    // Non-animatable `samples` stays at 12 (never interpolated)
     assert_eq!(resolved[2].params["samples"], Param::Number(12.0));
 }

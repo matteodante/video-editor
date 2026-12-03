@@ -18,9 +18,6 @@ export function TimelineJoinIndicatorsZoomGate({ children }: { children: ReactNo
     )
   })
   const deferredEnabled = useDeferredValue(enabledAtRenderZoom)
-  // Promotion can wait for React's transition lane, but zoom-out demotion must
-  // be immediate so even a saturated split cohort removes its indicator leaves
-  // before the settle commit.
   const enabled = enabledAtRenderZoom && deferredEnabled
 
   return (
@@ -41,11 +38,6 @@ interface JoinIndicatorsProps {
   isBeingDragged: boolean
 }
 
-/**
- * Keeps the global 30 PPS branch off the TimelineItem render path. Crossing
- * that threshold updates these tiny leaves through a transition, so a dense
- * split cohort cannot synchronously rerender every full clip component.
- */
 export const ZoomGatedJoinIndicators = memo(function ZoomGatedJoinIndicators(
   props: JoinIndicatorsProps,
 ) {
@@ -53,10 +45,6 @@ export const ZoomGatedJoinIndicators = memo(function ZoomGatedJoinIndicators(
   return enabled ? <JoinIndicators {...props} /> : null
 })
 
-/**
- * Join indicators for timeline items
- * Shows glowing edges when clips can be joined with neighbors
- */
 const JoinIndicators = memo(function JoinIndicators({
   hasJoinableLeft,
   hasJoinableRight,
@@ -68,8 +56,6 @@ const JoinIndicators = memo(function JoinIndicators({
   isBeingDragged,
 }: JoinIndicatorsProps) {
   const { t } = useTranslation()
-  // Hide join indicators when this item is being dragged (anchor or follower)
-  // This ensures indicators don't show when moving to a different track
   const showLeft =
     hasJoinableLeft &&
     !trackLocked &&

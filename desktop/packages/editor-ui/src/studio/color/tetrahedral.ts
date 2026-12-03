@@ -1,38 +1,3 @@
-/**
- * Tetrahedral interpolation of a `.cube` look in float, the CPU reference for the WGSL the precise
- * render path (3.2, 5.1c) runs on an `rgba16float` 3D texture with `textureLoad` and no sampler
- * (design 5.1 §4.4).
- *
- * `sampleTetrahedral` is the float64 reference. `sampleTetrahedralFloat32` is the same algorithm
- * with every operation in float32 — one `Math.fround` per WGSL operation, in the same order — so
- * the shader can be transcribed from it line for line:
- *
- *     let t = clamp((value - domainMin) / (domainMax - domainMin), vec3f(0.0), vec3f(1.0));
- *     let c = t * f32(size - 1u);                    // size: the grid's points per side
- *     let i0 = min(vec3u(floor(c)), vec3u(size - 2u));
- *     let f = c - vec3f(i0);
- *     // one of the six tetrahedra below; four texels, four weights that sum to 1
- *
- * The table fills the texture with the entry `r + g·size + b·size²` at texel `(x, y, z) = (r, g,
- * b)`, so a shader reads `textureLoad(lut, vec3<i32>(i0 + offset), 0)` directly.
- *
- * The six tetrahedra, with `f = (x, y, z)` and the same conditions in both functions:
- *
- *     x > y > z      c000(1-x) + c100(x-y) + c110(y-z) + c111 z
- *     x > z >= y     c000(1-x) + c100(x-z) + c101(z-y) + c111 y
- *     z >= x > y     c000(1-z) + c001(z-x) + c101(x-y) + c111 y
- *     z > y >= x     c000(1-z) + c001(z-y) + c011(y-x) + c111 x
- *     y >= z > x     c000(1-y) + c010(y-z) + c011(z-x) + c111 x
- *     y >= x >= z    c000(1-y) + c010(y-x) + c110(x-z) + c111 z
- *
- * In every case the 000 corner's weight is `1 - max(x, y, z)` and the 111 corner's is `min(x, y,
- * z)`; each channel's products are summed left to right.
- *
- * The input domain is the file's `DOMAIN_MIN`/`DOMAIN_MAX` and is clamped: `DOMAIN_MAX 2 2 2`
- * reads the last grid point at input 2.0 (design 5.1 §4.4). A 1D shaper, when the file has one,
- * runs first and its output (0…1) indexes the grid.
- */
-
 import {
   CUBE_MAX_SHAPER_SIZE,
   CUBE_MAX_SIZE,
@@ -41,24 +6,17 @@ import {
   type CubeLut3D,
 } from './cube'
 
-/**
- * A colour's three components. Look inputs are normalized display values (0…1); outputs are
- * whatever the table holds.
- */
 export type Rgb = readonly [number, number, number]
 
 const ZERO: Rgb = [0, 0, 0]
 const ONE: Rgb = [1, 1, 1]
 
-/** One operation's rounding: the identity for the float64 reference, `Math.fround` for float32. */
 type Rounding = (value: number) => number
 
 const NO_ROUNDING: Rounding = (value) => value
 
 interface LatticePoint {
-  /** The cell's lower grid index, `0 … size - 2`. */
   readonly index: number
-  /** The position inside the cell, 0…1. */
   readonly fraction: number
 }
 
@@ -107,10 +65,6 @@ function assertLut1D(functionName: string, shaper: CubeLut1D): void {
   assertTable(functionName, shaper.size, shaper.data.length, shaper.size, CUBE_MAX_SHAPER_SIZE)
 }
 
-/**
- * Where `value` falls in a table of `size` points over `min…max`: the cell's lower index and the
- * fraction inside it. The domain is clamped; a zero-width domain reads the first point.
- */
 function latticePoint(
   value: number,
   min: number,
@@ -127,7 +81,6 @@ function latticePoint(
   return { index, fraction: round(coordinate - index) }
 }
 
-/** The shaper's output for one channel: a 1D lookup, linearly interpolated between entries. */
 function shaperChannel(shaper: CubeLut1D, value: number, channel: number, round: Rounding): number {
   const point = latticePoint(
     value,
@@ -142,10 +95,6 @@ function shaperChannel(shaper: CubeLut1D, value: number, channel: number, round:
   return round(from + round(round(to - from) * point.fraction))
 }
 
-/**
- * The three cell coordinates for `input`: through the shaper first when there is one, otherwise
- * straight through the grid's input domain.
- */
 function latticeFor(
   lut: CubeLut3D,
   input: Rgb,
@@ -174,10 +123,6 @@ function latticeFor(
   }
 }
 
-/**
- * One channel of a tetrahedron: four corners and four weights, multiplied and summed left to
- * right (`(c0·w0 + c1·w1) + c2·w2 + c3·w3`), one `round` per operation.
- */
 function blend4(
   c0: number,
   c1: number,
@@ -194,7 +139,6 @@ function blend4(
   return round(sum012 + round(c3 * round(w3)))
 }
 
-/** One channel of the tetrahedral blend: the corner texels of the sample's cell. */
 function tetrahedralChannel(sample: LatticeSample, channel: number, round: Rounding): number {
   const stride = sample.size
   const base = (sample.z.index * stride + sample.y.index) * stride + sample.x.index
@@ -257,13 +201,6 @@ function blend(
   ]
 }
 
-/**
- * The float64 reference: the colour `lut` maps `input` to, interpolated tetrahedrally.
- *
- * `shaper`, when the file has one, runs first; its output is the grid's input. The grid's input
- * domain is clamped to the table, so inputs below `DOMAIN_MIN` read the first point and inputs
- * above `DOMAIN_MAX` read the last one.
- */
 export function sampleTetrahedral(
   lut: CubeLut3D,
   input: Rgb,
@@ -272,11 +209,6 @@ export function sampleTetrahedral(
   return blend(lut, input, shaper, NO_ROUNDING, 'sampleTetrahedral')
 }
 
-/**
- * The same interpolation with every operation in float32, in the order the WGSL runs it (see the
- * module comment). On the design's 33³ and 65³ tables it stays within 0.0004 levels of 1023 of
- * `sampleTetrahedral` (design 5.1 §5 M6: 0.000 mean and max; measured in the test).
- */
 export function sampleTetrahedralFloat32(
   lut: CubeLut3D,
   input: Rgb,
@@ -285,11 +217,6 @@ export function sampleTetrahedralFloat32(
   return blend(lut, input, shaper, Math.fround, 'sampleTetrahedralFloat32')
 }
 
-/**
- * Trilinear interpolation of the same table in float64: the baseline design 5.1 §5 compares
- * tetrahedral against (mean 2.413 vs 1.757 levels of 1023 on a 33³ `rgba16float` table of the
- * input transform). Not used by the render path.
- */
 export function sampleTrilinear(lut: CubeLut3D, input: Rgb, shaper: CubeLut1D | null = null): Rgb {
   const sample = latticeFor(lut, input, shaper, NO_ROUNDING, 'sampleTrilinear')
   return [trilinearChannel(sample, 0), trilinearChannel(sample, 1), trilinearChannel(sample, 2)]

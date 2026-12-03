@@ -1,4 +1,3 @@
-// Sets N-API linker flags (e.g. -undefined dynamic_lookup on macOS) and embeds FFmpeg rpath.
 fn main() {
     napi_build::setup();
     let macos = std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "macos");

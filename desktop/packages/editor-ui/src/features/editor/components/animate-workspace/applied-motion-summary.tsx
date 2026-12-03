@@ -10,17 +10,14 @@ import type {
   ManualKeyframeSummary,
 } from './motion-clip-summary'
 
-/** One live text-motion slot applied to the selected clip. */
 export interface ActiveTextMotionEntry {
   slot: TextMotionSlot
   effect: TextMotionEffect
 }
 
 interface AppliedMotionSummaryProps {
-  /** `panel` is the sidebar section; `edit` is the clip-level card. */
   variant: 'panel' | 'edit'
   manualKeyframeSummary: ManualKeyframeSummary
-  /** Trimmed-out keyframes (edit variant only; the panel hides them). */
   trimmedKeyframeCount: number
   keyframeApplications: KeyframeApplicationSummary[]
   activeTextMotion: ActiveTextMotionEntry[]
@@ -35,12 +32,6 @@ interface AppliedMotionSummaryProps {
   t: (key: string, options?: Record<string, unknown>) => string
 }
 
-/**
- * "Applied to this clip" summary — manual keyframes, generated keyframe
- * applications, live modulators and text motion, each removable. Shared by the
- * Motion sidebar and the Edit panel's compact card, so the two surfaces cannot
- * drift apart.
- */
 export const AppliedMotionSummary = memo(function AppliedMotionSummary({
   variant,
   manualKeyframeSummary,

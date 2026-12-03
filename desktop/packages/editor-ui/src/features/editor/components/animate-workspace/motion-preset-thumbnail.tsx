@@ -20,10 +20,6 @@ interface AngleStyle extends CSSProperties {
   '--mp-angle'?: string
 }
 
-/**
- * A small animated glyph that demonstrates a motion preset. The motion runs
- * only on hover (see the co-located CSS) so the full grid is idle at rest.
- */
 export const MotionPresetThumbnail = memo(function MotionPresetThumbnail({
   thumbnail,
 }: {

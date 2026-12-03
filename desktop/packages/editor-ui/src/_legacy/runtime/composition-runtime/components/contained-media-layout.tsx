@@ -23,13 +23,6 @@ function percent(value: number, total: number): string {
   return `${(value / total) * 100}%`
 }
 
-/**
- * Build a single composite CSS mask-image that handles both hard crop edges
- * and soft feather in one shot. Each cropped edge gets a gradient layer;
- * layers are intersected so all edges apply simultaneously.
- *
- * Returns undefined when no crop is active (no mask needed).
- */
 function buildCropMask(layout: MediaCropLayout): string | undefined {
   const { mediaRect, viewportRect, featherPixels, crop } = layout
   const hasCrop = crop.left > 0 || crop.right > 0 || crop.top > 0 || crop.bottom > 0
@@ -39,13 +32,11 @@ function buildCropMask(layout: MediaCropLayout): string | undefined {
   const mh = mediaRect.height
   if (mw <= 0 || mh <= 0) return undefined
 
-  // Viewport edges in media-relative percentages
   const vpLeft = ((viewportRect.x - mediaRect.x) / mw) * 100
   const vpRight = ((viewportRect.x - mediaRect.x + viewportRect.width) / mw) * 100
   const vpTop = ((viewportRect.y - mediaRect.y) / mh) * 100
   const vpBottom = ((viewportRect.y - mediaRect.y + viewportRect.height) / mh) * 100
 
-  // Feather in media-relative percentages
   const fl = mw > 0 ? (featherPixels.left / mw) * 100 : 0
   const fr = mw > 0 ? (featherPixels.right / mw) * 100 : 0
   const ft = mh > 0 ? (featherPixels.top / mh) * 100 : 0
@@ -53,8 +44,6 @@ function buildCropMask(layout: MediaCropLayout): string | undefined {
 
   const layers: string[] = []
 
-  // Each cropped edge gets a gradient: transparent outside, opaque inside,
-  // with optional feather ramp at the boundary.
   if (crop.left > 0) {
     const opaqueStart = vpLeft + fl
     layers.push(`linear-gradient(90deg, transparent ${vpLeft}%, black ${opaqueStart}%, black 100%)`)
@@ -76,10 +65,6 @@ function buildCropMask(layout: MediaCropLayout): string | undefined {
   return layers.join(', ')
 }
 
-/**
- * Explicit contain-fit wrapper for media content.
- * This makes media framing deterministic so crop preview and export use the same geometry.
- */
 export function ContainedMediaLayout({
   sourceWidth,
   sourceHeight,
@@ -102,9 +87,6 @@ export function ContainedMediaLayout({
     return <div style={{ position: 'relative', width: '100%', height: '100%' }} />
   }
 
-  // Single composite mask handles both hard crop and soft feather.
-  // No intermediate viewport div with overflow:hidden — eliminates sub-pixel
-  // seams from CSS percentage rounding entirely.
   const maskImage = buildCropMask(layout)
   const maskComposite = maskImage?.includes(', ') ? 'intersect' : undefined
 

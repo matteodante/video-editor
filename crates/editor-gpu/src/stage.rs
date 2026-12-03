@@ -1,9 +1,3 @@
-//! An extension's per-clip GPU stage, the seam through which code outside the core editor plugs into its render
-//! path (Master Plan v8, section 2.4, `editor-core/extensions`; `docs/v2/designs/stage-seam.md`). The stabilization
-//! warp is the first: GPL, implemented by `drone-gyroflow`, registered by the product's composition. The render path
-//! prepares a frame of the stage on the CPU (ahead of the GPU when it can) and records it into its encoder; it never
-//! learns what the stage does. Provisional until Gate C (plan section 13).
-
 use std::any::Any;
 
 #[derive(Debug)]
@@ -17,7 +11,6 @@ impl std::fmt::Display for StageError {
 
 impl std::error::Error for StageError {}
 
-/// What a stage worked out for one frame, opaque to the render path.
 pub struct StageFrame(Box<dyn Any + Send + Sync>);
 
 impl StageFrame {
@@ -25,16 +18,12 @@ impl StageFrame {
         Self(Box::new(value))
     }
 
-    /// The stage's own value back (`None` when `T` is not what the stage stored: a frame from another stage).
     pub fn get<T: Any>(&self) -> Option<&T> {
         self.0.downcast_ref()
     }
 }
 
-/// A per-clip GPU stage.
 pub trait ClipStage: Send + Sync {
-    /// What the stage needs for the source frame at `position` (source frames, fractional), drawn from a picture of
-    /// `input` size into one of `output` size: CPU work, which the render path may do ahead of the GPU.
     fn prepare(
         &self,
         position: f64,
@@ -42,7 +31,6 @@ pub trait ClipStage: Send + Sync {
         output: (u32, u32),
     ) -> Result<StageFrame, StageError>;
 
-    /// Records the stage for a prepared frame, `input` into `output` (the caller submits).
     fn record(
         &self,
         device: &wgpu::Device,
@@ -52,7 +40,6 @@ pub trait ClipStage: Send + Sync {
         output: &wgpu::Texture,
     ) -> Result<(), StageError>;
 
-    /// The size the stage draws a source picture of `input` size at.
     fn output_size(&self, input: (u32, u32)) -> (u32, u32);
 }
 
@@ -61,7 +48,6 @@ mod tests {
     use super::*;
     use crate::device::Gpu;
 
-    /// A stand-in stage: fills the output with a grey level taken from the frame's position, at half the input's height.
     struct Grey;
 
     struct GreyFrame {
@@ -188,7 +174,6 @@ mod tests {
             (127..=128).contains(&first),
             "position 5 is grey 0.5, got {first}"
         );
-        // a frame prepared for another size, or from another stage, is refused
         let wrong = stage.prepare(5.0, (64, 64), (64, 64)).unwrap();
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         assert!(

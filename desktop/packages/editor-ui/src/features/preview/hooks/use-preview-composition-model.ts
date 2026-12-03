@@ -27,7 +27,6 @@ import {
   type VideoSourceSpan,
 } from '../utils/preview-constants'
 
-/** Return the effects list with enabled color-category effects switched off. */
 function withColorGradeBypassed(effects: ItemEffect[] | undefined): ItemEffect[] | undefined {
   if (!effects || effects.length === 0) return effects
   let changed = false
@@ -45,7 +44,6 @@ function withColorGradeBypassed(effects: ItemEffect[] | undefined): ItemEffect[]
   return changed ? next : effects
 }
 
-/** Resolve an item's current effects, including items inside sub-compositions. */
 function findCurrentItemEffects(itemId: string): ItemEffect[] | undefined {
   const item = useItemsStore.getState().itemById[itemId]
   if (item) return item.effects
@@ -104,11 +102,6 @@ interface UsePreviewCompositionBaseModelParams {
   mediaById: Record<string, Parameters<typeof getMediaResolveCost>[0]>
 }
 
-/**
- * Apply transient panel edits to the item snapshot consumed by the canvas
- * renderer. The DOM player subscribes to the same preview store directly, but
- * the paused fast-scrub canvas needs the values merged into its live snapshot.
- */
 export function mergeLiveItemPreview(
   item: TimelineItem,
   preview: ItemPreview | undefined,
@@ -122,24 +115,12 @@ export function mergeLiveItemPreview(
   return liveItem
 }
 
-/**
- * The live item's cleaned shadow record, when it was written after the composition snapshot was
- * taken. A piece recorded while the project is open changes which file the clip's frames read
- * (`resolveShadowSource`) without changing the composition's topology, so it travels with the
- * presentation merged on every draw instead of waiting for a new composition.
- */
 function withLiveShadowRecord(item: TimelineItem, liveItem: TimelineItem): TimelineItem {
   return liveItem.shadowRemoval === item.shadowRemoval
     ? item
     : ({ ...item, shadowRemoval: liveItem.shadowRemoval } as TimelineItem)
 }
 
-/**
- * Keep item-local presentation fields current while the composition-wide item
- * snapshot is deferred. Timeline placement/topology still comes from the
- * stable snapshot, but a just-committed text resize must not briefly combine
- * its new transform with stale typography after the gizmo preview clears.
- */
 export function mergeLiveItemPresentation(
   item: TimelineItem,
   liveItem: TimelineItem | undefined,
@@ -181,14 +162,6 @@ export function mergeLiveItemPresentation(
   } as TimelineItem
 }
 
-/**
- * Whether this clip answers `frame` with a cleaned piece.
- *
- * This is the renderer's own question, asked with the renderer's own arithmetic
- * (`resolveShadowVideoFrame`): the timeline frame becomes the clip's source time through the
- * span the renderer builds (`getItemRenderTimelineSpan`, which carries a curved clip's cut
- * `sourceFrameOffset`) and its mapping, then the integer source frame asks the record.
- */
 function clipReadsCleanedPiece(item: VideoItem, frame: number, fps: number): boolean {
   const record = item.shadowRemoval
   if (record === undefined || record.pieces.length === 0) return false
@@ -203,12 +176,6 @@ function clipReadsCleanedPiece(item: VideoItem, frame: number, fps: number): boo
   return getEditorExtensions().mediaLifecycle?.hasCleanedSourceAtFrame?.(record, Math.round(sourceTime * sourceFps)) ?? false
 }
 
-/**
- * Whether a cleaned piece answers the frame the preview shows at `frame`.
- *
- * The DOM Player cannot answer it — one `<video>` plays one file per clip — so the preview must
- * take the rendered path while the playhead is on such a frame.
- */
 export function frameReadsCleanedPiece(
   tracks: TimelineTrack[],
   frame: number,
@@ -226,8 +193,6 @@ export function usePreviewCompositionBaseModel({
   itemsByTrackId,
   mediaById,
 }: UsePreviewCompositionBaseModelParams) {
-  // resolveEffectiveTrackStates applies parent layer-group state (mute/hide/lock/solo)
-  // and filters out Layer Group containers (which hold no items)
   const combinedTracks = useMemo(() => {
     const effectiveTracks = resolveEffectiveTrackStates(tracks).toSorted(
       (a, b) => b.order - a.order,
@@ -270,7 +235,6 @@ export function usePreviewCompositionModel({
   const projectHeight = project.height
   const playerWidth = playerSize.width
   const playerHeight = playerSize.height
-  // DroneClean: the preview quality (Full, 1/2, 1/4) scales the size the preview renders at
   const previewQuality = usePlaybackStore((s) => s.previewQuality)
   const calculatedPreviewRenderSize = scalePreviewRenderSize(
     getRealtimePreviewRenderSize(
@@ -281,8 +245,6 @@ export function usePreviewCompositionModel({
   )
   const previewRenderWidth = calculatedPreviewRenderSize.width
   const previewRenderHeight = calculatedPreviewRenderSize.height
-  // Keep renderer identity stable while the layout changes inside the same
-  // physical-size bucket (especially <=1080p projects, which stay full-size).
   const previewRenderSize = useMemo(
     () => ({ width: previewRenderWidth, height: previewRenderHeight }),
     [previewRenderHeight, previewRenderWidth],
@@ -343,8 +305,6 @@ export function usePreviewCompositionModel({
     if (!shouldBypassGrade) {
       return overriddenEffects
     }
-    // Grade bypass: disable color-category effects in the preview only.
-    // Export never receives this override, so renders are unaffected.
     return withColorGradeBypassed(overriddenEffects ?? findCurrentItemEffects(itemId))
   }, [])
 

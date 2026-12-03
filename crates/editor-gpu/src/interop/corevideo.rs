@@ -1,6 +1,3 @@
-//! macOS: VideoToolbox's `CVPixelBuffer`s as Metal textures on the engine's own `MTLDevice`, through a
-//! `CVMetalTextureCache` (Master Plan v8, section 4.3). The textures alias the IOSurface the decoder wrote: no copy.
-
 use super::{FrameLease, ImportError, ImportPath, Plane, Planes};
 use editor_types::{FrameInfo, PixelFormat};
 use objc2_core_foundation::{CFDictionary, CFNumber, CFRetained, CFString};
@@ -17,7 +14,6 @@ use std::ffi::c_void;
 use std::ptr::{self, NonNull};
 use wgpu_hal::api::Metal;
 
-/// A CoreVideo object held for the GPU: CoreVideo's types may be retained and released from any thread.
 struct Held<T: ?Sized>(#[allow(dead_code)] CFRetained<T>);
 // SAFETY: CVMetalTexture and CVMetalTextureCache are documented thread-safe CF types; we only release them.
 unsafe impl<T: ?Sized> Send for Held<T> {}
@@ -26,22 +22,17 @@ unsafe impl<T: ?Sized> Sync for Held<T> {}
 const fn fourcc(code: &[u8; 4]) -> u32 {
     u32::from_be_bytes(*code)
 }
-/// `kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange` / `...FullRange`.
 pub const NV12_VIDEO: u32 = fourcc(b"420v");
 pub const NV12_FULL: u32 = fourcc(b"420f");
-/// `kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange` / `...FullRange`.
 pub const P010_VIDEO: u32 = fourcc(b"x420");
 pub const P010_FULL: u32 = fourcc(b"xf20");
-/// `kCVPixelFormatType_422YpCbCr10BiPlanarVideoRange` / `...FullRange`.
 pub const P210_VIDEO: u32 = fourcc(b"x422");
 pub const P210_FULL: u32 = fourcc(b"xf22");
 
-/// What a pixel buffer really is, read from CoreVideo (not from what the decoder said).
 #[derive(Clone, Debug)]
 pub struct PixelBufferInfo {
     pub fourcc: String,
     pub iosurface_backed: bool,
-    /// Width, height and bytes per row of each plane.
     pub planes: Vec<(usize, usize, usize)>,
 }
 
@@ -91,7 +82,6 @@ pub unsafe fn read_planes(
         let height = CVPixelBufferGetHeightOfPlane(pb, plane);
         let stride = CVPixelBufferGetBytesPerRowOfPlane(pb, plane);
         let base = CVPixelBufferGetBaseAddressOfPlane(pb, plane) as *const u8;
-        // Luma has one sample per texel, the CbCr plane two.
         let row = width * sample * (plane + 1);
         dst.reserve(row * height);
         for y in 0..height {
@@ -103,28 +93,22 @@ pub unsafe fn read_planes(
     Ok(out)
 }
 
-/// The memory the engine's Metal device has allocated now (`MTLDevice.currentAllocatedSize`: its textures and
-/// buffers), the nearest macOS gives to a process's video memory on unified memory; `None` off Metal.
 pub fn device_allocated_bytes(device: &wgpu::Device) -> Option<u64> {
     // SAFETY: the raw device is only read.
     let hal = unsafe { device.as_hal::<Metal>() }?;
     Some(hal.raw_device().currentAllocatedSize() as u64)
 }
 
-/// Imports `CVPixelBuffer`s into the engine's device. One per device; it keeps CoreVideo's texture cache.
 pub struct CoreVideoImporter {
     cache: Held<CVMetalTextureCache>,
-    /// Textures the GPU may render into (an encoder's buffers), not only read (a decoder's).
     writable: bool,
 }
 
 impl CoreVideoImporter {
-    /// For decoded frames: read-only textures.
     pub fn new(device: &wgpu::Device) -> Result<Self, ImportError> {
         Self::with_usage(device, false)
     }
 
-    /// For an encoder's empty buffers: textures the GPU renders the frame into (Gate A4).
     pub fn new_writable(device: &wgpu::Device) -> Result<Self, ImportError> {
         Self::with_usage(device, true)
     }
@@ -133,7 +117,6 @@ impl CoreVideoImporter {
         // SAFETY: the raw device is only used to make textures that come back to this same wgpu device.
         let hal = unsafe { device.as_hal::<Metal>() }
             .ok_or_else(|| ImportError("the wgpu device is not Metal".into()))?;
-        // MTLTextureUsage: ShaderRead (1), plus RenderTarget (4) for an encoder's buffers.
         let usage = CFNumber::new_i32(if writable { 1 | 4 } else { 1 });
         // SAFETY: a documented CoreVideo key valued with a CFNumber of MTLTextureUsage bits.
         let key = unsafe { kCVMetalTextureUsage };
@@ -158,12 +141,10 @@ impl CoreVideoImporter {
         })
     }
 
-    /// Lets CoreVideo recycle textures whose buffers are gone; called now and then (each few dozen frames).
     pub fn flush(&self) {
         self.cache.0.flush(0);
     }
 
-    /// [`Self::import`] for a surface that owns its buffer: the safe form, which every caller outside the gates uses.
     pub fn import_surface<S: editor_types::NativeSurface>(
         &self,
         device: &wgpu::Device,
@@ -230,7 +211,7 @@ impl CoreVideoImporter {
         // the texture cache they came from. A wrapper's release reports to its cache, and a lease can be retired after
         // the importer is gone (its work-done callback fired by a later poll on another thread, at a playback's close):
         // without the reference that report reached a freed cache (a SIGSEGV in `CVMetalTextureCache::
-        // bufferBackingNotInUse` on the delivery thread, plan Appendix C 61).
+        // bufferBackingNotInUse` on the delivery thread).
         let keep: Vec<Box<dyn Any + Send>> = vec![
             Box::new(luma_cv),
             Box::new(chroma_cv),

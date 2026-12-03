@@ -49,15 +49,6 @@ interface SubtitleScanOptions {
 }
 
 class SubtitleSidecarService {
-  /**
-   * Walk the source bytes for `media` and return its embedded text-subtitle
-   * tracks. Cached in workspace-fs after the first scan so re-opening the
-   * picker is instant. Cache is invalidated when the source's `fileSize`
-   * (or `lastModified`, when available) changes.
-   *
-   * `onProgress` fires periodically during the parse with read/total bytes;
-   * `signal` aborts mid-scan.
-   */
   async scanEmbeddedSubtitleTracks(
     media: MediaMetadata,
     file: Blob,
@@ -69,8 +60,6 @@ class SubtitleSidecarService {
     }
     const cached = await getEmbeddedSubtitleSidecar(media.id, fingerprint)
     if (cached) {
-      // Surface a single 100% tick so callers showing a progress bar can
-      // settle their UI even when we short-circuit the parse.
       options.onProgress?.({ bytesRead: file.size, totalBytes: file.size, clusters: 0 })
       return { tracks: cached.tracks, scannedAt: cached.scannedAt, fromCache: true }
     }
@@ -89,13 +78,6 @@ class SubtitleSidecarService {
     return { tracks, scannedAt, fromCache: false }
   }
 
-  /**
-   * Insert a specific embedded subtitle track's cues on the timeline as one
-   * {@link SubtitleSegmentItem} per clip. Any existing subtitle segment
-   * already attached to a target clip (via `captionSource.clipId`) is
-   * removed first so the user gets a single, current segment per clip
-   * instead of stacking duplicates each time they re-extract.
-   */
   insertEmbeddedSubtitleTrack(
     media: MediaMetadata,
     track: EmbeddedSubtitleTrack,
@@ -122,11 +104,6 @@ class SubtitleSidecarService {
     const clips = findCaptionTargetClipsForMedia(items, media.id)
     if (clips.length === 0) return 0
 
-    // Drop any subtitle segments already attached to one of the target
-    // clips so the user ends up with one segment per clip instead of
-    // stacking a new layer on top with each re-extract. We also clean up
-    // legacy per-cue caption text items linked to those same clipIds —
-    // they'd otherwise sit underneath the new segment with stale text.
     const clipIdSet = new Set(clips.map((c) => c.id))
     const obsoleteIds = items
       .filter((item) => isSubtitleForClip(item, clipIdSet))
@@ -156,33 +133,18 @@ class SubtitleSidecarService {
       if (segment) segments.push(segment)
     }
     if (segments.length === 0) {
-      // Nothing new to insert; still remove the obsolete entries so a
-      // re-extract that produced no usable cues at least clears the stale
-      // segment instead of leaving the user looking at outdated text.
       if (obsoleteIds.length > 0) removeTimelineItemsExact(obsoleteIds)
       return 0
     }
 
     if (obsoleteIds.length > 0) removeTimelineItemsExact(obsoleteIds)
 
-    // Pick a single track that can host every segment's range so captions
-    // stay on one row rather than scattering across several.
     const ranges = segments.map((s) => ({
       startFrame: s.from,
       endFrame: s.from + s.durationInFrames,
     }))
     let nextTracks: TimelineTrack[] = [...tracks]
-    // After removing the obsolete items, look up the timeline state again so
-    // findCompatibleCaptionTrackForRanges sees the post-removal items.
     const refreshed = useItemsStore.getState()
-    // A subtitle item is an ordinary layer: on a track below a picture track it
-    // is covered by the picture and never seen (or burned into an export).
-    // Only tracks in front of every visible picture track are eligible, and a
-    // new caption track goes in front of them all — the same rule the
-    // transcript-caption flow uses. The front order is read before the obsolete
-    // segments are removed, so a caption track whose only items are being
-    // replaced is still recognised as a caption layer (and reused), not as an
-    // empty picture track.
     const captionFrontOrder = resolveCaptionFrontOrder(nextTracks, items)
     const captionTrackCandidates = Number.isFinite(captionFrontOrder)
       ? nextTracks.filter((track) => track.order < captionFrontOrder)
@@ -193,9 +155,6 @@ class SubtitleSidecarService {
       ranges,
     )
     if (!target) {
-      // With no picture track (an audio-only edit) there is nothing a caption
-      // track could hide behind, so any free position is visible; keep the
-      // append-to-bottom placement there.
       target = Number.isFinite(captionFrontOrder)
         ? buildCaptionTrackAbove(nextTracks, captionFrontOrder)
         : buildCaptionTrack(nextTracks)
@@ -209,15 +168,6 @@ class SubtitleSidecarService {
     return placedSegments.length
   }
 
-  /**
-   * One-shot migration: collapse all per-cue caption text items for the
-   * given clip (or every clip, if no clipId is provided) into a single
-   * {@link SubtitleSegmentItem} per clip group.
-   *
-   * Returns the number of segments created and the total cue count packed
-   * into them. Caller-side undo/redo is handled by the timeline command
-   * boundary that wraps the addItems/removeItems pair.
-   */
   consolidatePerCueCaptionsToSegments(options: { clipId?: string } = {}): {
     segmentsCreated: number
     cuesConsolidated: number
@@ -241,16 +191,6 @@ class SubtitleSidecarService {
   }
 }
 
-/**
- * Treat a timeline item as "the existing subtitle for one of `clipIds`"
- * if it's either:
- *  - a {@link SubtitleSegmentItem} whose source.clipId matches, or
- *  - a legacy per-cue caption text item linked to that clipId via
- *    `captionSource.clipId`.
- *
- * Both shapes get cleared on re-extract so the user always sees a single,
- * fresh subtitle entity per clip.
- */
 function isSubtitleForClip(item: TimelineItem, clipIds: ReadonlySet<string>): boolean {
   if (item.type === 'subtitle') {
     return item.source.type === 'embedded-subtitles' && clipIds.has(item.source.clipId)
@@ -264,17 +204,10 @@ function isSubtitleForClip(item: TimelineItem, clipIds: ReadonlySet<string>): bo
   )
 }
 
-/** A subtitle segment, or a caption text item — a layer that only draws words. */
 function isCaptionLayerItem(item: TimelineItem): boolean {
   return item.type === 'subtitle' || (item.type === 'text' && item.textRole === 'caption')
 }
 
-/**
- * Lowest `order` among the visible video tracks that carry picture — the front-most picture
- * layer. Caption layers must sit at a smaller order than this to be in front of the picture;
- * a track that holds nothing but caption items is itself a caption layer, so it does not
- * count. Returns `Infinity` when the timeline has no picture track (an audio-only edit).
- */
 function resolveCaptionFrontOrder(
   tracks: readonly TimelineTrack[],
   items: readonly TimelineItem[],

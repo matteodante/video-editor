@@ -41,7 +41,7 @@ export const pixelate: GpuEffectDefinition = {
   category: 'distort',
   entryPoint: 'pixelateFragment',
   uniformSize: 16,
-  shader: /* wgsl */ `
+  shader: `
 struct PixelateParams { pixelSize: f32, width: f32, height: f32, _p: f32 };
 @group(0) @binding(0) var texSampler: sampler;
 @group(0) @binding(1) var inputTex: texture_2d<f32>;
@@ -76,7 +76,7 @@ export const rgbSplit: GpuEffectDefinition = {
   category: 'distort',
   entryPoint: 'rgbSplitFragment',
   uniformSize: 16,
-  shader: /* wgsl */ `
+  shader: `
 struct RGBSplitParams { amount: f32, angle: f32, _p1: f32, _p2: f32 };
 @group(0) @binding(0) var texSampler: sampler;
 @group(0) @binding(1) var inputTex: texture_2d<f32>;
@@ -120,7 +120,7 @@ export const twirl: GpuEffectDefinition = {
   category: 'distort',
   entryPoint: 'twirlFragment',
   uniformSize: 16,
-  shader: /* wgsl */ `
+  shader: `
 struct TwirlParams { amount: f32, radius: f32, centerX: f32, centerY: f32 };
 @group(0) @binding(0) var texSampler: sampler;
 @group(0) @binding(1) var inputTex: texture_2d<f32>;
@@ -194,7 +194,7 @@ export const wave: GpuEffectDefinition = {
   category: 'distort',
   entryPoint: 'waveFragment',
   uniformSize: 16,
-  shader: /* wgsl */ `
+  shader: `
 struct WaveParams { amplitudeX: f32, amplitudeY: f32, frequencyX: f32, frequencyY: f32 };
 @group(0) @binding(0) var texSampler: sampler;
 @group(0) @binding(1) var inputTex: texture_2d<f32>;
@@ -259,7 +259,7 @@ export const triggerWave: GpuEffectDefinition = {
   category: 'distort',
   entryPoint: 'triggerWaveFragment',
   uniformSize: 64,
-  shader: /* wgsl */ `
+  shader: `
 struct TriggerWaveParams {
   settingsA: vec4f,
   settingsB: vec4f,
@@ -441,7 +441,7 @@ export const bulge: GpuEffectDefinition = {
   category: 'distort',
   entryPoint: 'bulgeFragment',
   uniformSize: 16,
-  shader: /* wgsl */ `
+  shader: `
 struct BulgeParams { amount: f32, radius: f32, centerX: f32, centerY: f32 };
 @group(0) @binding(0) var texSampler: sampler;
 @group(0) @binding(1) var inputTex: texture_2d<f32>;
@@ -514,7 +514,7 @@ export const kaleidoscope: GpuEffectDefinition = {
   category: 'distort',
   entryPoint: 'kaleidoscopeFragment',
   uniformSize: 16,
-  shader: /* wgsl */ `
+  shader: `
 struct KaleidoscopeParams { segments: f32, rotation: f32, _p1: f32, _p2: f32 };
 @group(0) @binding(0) var texSampler: sampler;
 @group(0) @binding(1) var inputTex: texture_2d<f32>;
@@ -560,7 +560,7 @@ export const mirror: GpuEffectDefinition = {
   category: 'distort',
   entryPoint: 'mirrorFragment',
   uniformSize: 16,
-  shader: /* wgsl */ `
+  shader: `
 struct MirrorParams { horizontal: f32, vertical: f32, _p1: f32, _p2: f32 };
 @group(0) @binding(0) var texSampler: sampler;
 @group(0) @binding(1) var inputTex: texture_2d<f32>;
@@ -587,7 +587,7 @@ export const flutedGlass: GpuEffectDefinition = {
   category: 'distort',
   entryPoint: 'flutedGlassFragment',
   uniformSize: 128,
-  shader: /* wgsl */ `
+  shader: `
 struct FlutedGlassParams {
   colorBack: vec4f,
   colorShadow: vec4f,
@@ -1163,16 +1163,13 @@ fn flutedGlassFragment(input: VertexOutput) -> @location(0) vec4f {
   },
 }
 
-// Radial sibling of Fluted Glass: concentric-ring lens refraction from an
-// origin (bullseye / rippled-pond glass). Shares the shadow/highlight lighting
-// model with the fluted shader.
 export const rippleGlass: GpuEffectDefinition = {
   id: 'gpu-ripple-glass',
   name: 'Ripple Glass',
   category: 'distort',
   entryPoint: 'rippleGlassFragment',
   uniformSize: 80,
-  shader: /* wgsl */ `
+  shader: `
 struct RippleGlassParams {
   colorShadow: vec4f,
   colorHighlight: vec4f,
@@ -1369,15 +1366,13 @@ fn rippleGlassFragment(input: VertexOutput) -> @location(0) vec4f {
   },
 }
 
-// 2D sibling of Fluted Glass: a grid of rounded lens cells, each magnifying
-// its own patch (privacy-glass block wall). Reuses the shadow/highlight model.
 export const glassMosaic: GpuEffectDefinition = {
   id: 'gpu-glass-mosaic',
   name: 'Glass Mosaic',
   category: 'distort',
   entryPoint: 'glassMosaicFragment',
   uniformSize: 64,
-  shader: /* wgsl */ `
+  shader: `
 struct GlassMosaicParams {
   colorShadow: vec4f,
   colorHighlight: vec4f,
@@ -1531,7 +1526,7 @@ export const blocks: GpuEffectDefinition = {
   category: 'distort',
   entryPoint: 'blocksFragment',
   uniformSize: 32,
-  shader: /* wgsl */ `
+  shader: `
 struct BlocksParams {
   size: f32, depth: f32, studSize: f32, gap: f32,
   width: f32, height: f32, pad0: f32, pad1: f32
@@ -1624,7 +1619,7 @@ export const droste: GpuEffectDefinition = {
   category: 'distort',
   entryPoint: 'drosteFragment',
   uniformSize: 32,
-  shader: /* wgsl */ `
+  shader: `
 struct DrosteParams {
   strength: f32, scale: f32, centerX: f32, centerY: f32,
   spin: f32, width: f32, height: f32, pad: f32

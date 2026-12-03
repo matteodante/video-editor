@@ -1,8 +1,3 @@
-//! A project's video frames for [`crate::scene::FrameDrawer`] (M1 / M8b): decoder pool with an LRU cap
-//! (`DEFAULT_MAX_DECODERS = 8`), preview-only proxy substitution (`set_proxies`), immediate hardware [`FrameLease`]
-//! retirement after GPU YUV-to-linear conversion, and a 256 MB byte-budgeted `Rgba16Float` decoded-frame cache
-//! (`DEFAULT_FRAME_CACHE_BYTES`) checked before touching FFmpeg.
-
 use crate::source::{Advance, Forward, Frame, Policy, backend_for, import, open_at};
 use editor_gpu::color::{Conversion, YuvToLinear};
 use editor_gpu::compositing::Picture;
@@ -16,51 +11,36 @@ use std::rc::Rc;
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 
-/// How a frame's codes become the compositor's values: [`Conversion::display_referred`] for the product, a check's
-/// variant otherwise.
 pub type Convert<'a> = dyn Fn(PixelFormat, ColorInfo) -> Result<Conversion, String> + 'a;
 
-/// Maximum open FFmpeg hardware/software decoders retained per project (M8b).
 pub const DEFAULT_MAX_DECODERS: usize = 8;
 
-/// Maximum total GPU memory for cached decoded `Rgba16Float` frames per project (256 MB, M8b).
 pub const DEFAULT_FRAME_CACHE_BYTES: usize = 256 * 1024 * 1024;
 
-/// The format of a video layer's decoded pictures and their backing textures: linear, in half floats.
 pub const FRAME_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
-/// A frame of a video layer: converted to a picture, and its size.
 #[derive(Clone)]
 pub struct VideoFrame {
     pub picture: Rc<Picture>,
     pub size: (u32, u32),
-    /// Linear `Rgba16Float` backing texture for native pre-color clip stages (`None` for offline slates).
     pub texture: Option<Rc<wgpu::Texture>>,
-    /// True when substituted with the preview Media Offline slate because the clip is missing or unreadable.
     pub offline: bool,
 }
 
-/// A media's reader and the last two decoded frame references it held.
 struct Stream {
     forward: Forward,
     held: Option<Held>,
-    /// The frame held before it, kept while the reader is past it: a request back into it is answered without a seek.
     before: Option<Held>,
     last_used: u64,
 }
 
-/// A frame a stream holds: its picture and shared reference to its linear GPU texture (hardware `FrameLease`s are
-/// retired immediately once YUV->linear GPU conversion is recorded).
 struct Held {
     frame: VideoFrame,
-    /// When in the source it starts being shown (its presentation time, in seconds).
     from: f64,
     fresh: bool,
-    /// Shared texture handle returned to the pool once no `Held` or `CachedFrame` references it.
     texture: Rc<wgpu::Texture>,
 }
 
-/// A decoded `Rgba16Float` frame cached by `(media_id, [from, until))` for instant scrubbing hits.
 struct CachedFrame {
     media_id: String,
     from: f64,
@@ -72,7 +52,6 @@ struct CachedFrame {
     last_used: u64,
 }
 
-/// Largest even reduction factor (`8`, `4`, `2`, else `1`) whose output stays at least `preview` on both axes.
 pub(crate) fn preview_reduction_factor(source: (u32, u32), preview: (u32, u32)) -> u32 {
     let pw = preview.0.max(1);
     let ph = preview.1.max(1);
@@ -88,7 +67,6 @@ pub(crate) fn preview_reduction_factor(source: (u32, u32), preview: (u32, u32)) 
     1
 }
 
-/// The most converted pictures of one size kept for reuse.
 const POOLED: usize = 4;
 const MAX_LOOKAHEAD_PENDING: usize = 2;
 const MAX_LOOKAHEAD_READY: usize = 2;
@@ -250,27 +228,19 @@ impl Drop for LookaheadWorker {
     }
 }
 
-/// The video frames of one project.
 pub struct Videos<'a> {
     device: &'a wgpu::Device,
     queue: &'a wgpu::Queue,
     importer: &'a Importer,
     policy: Policy,
     to_code: YuvToLinear,
-    /// Original media files by media id (always kept untouched for export).
     files: RefCell<HashMap<String, PathBuf>>,
-    /// Preview-only proxy files by media id (`None` / absent means read original in `files`).
     proxies: RefCell<HashMap<String, PathBuf>>,
-    /// Media ids known missing/unopenable (cleared when `add_files` or `set_proxies` updates them).
     offline: RefCell<HashSet<String>>,
-    /// Optional preview-only offline placeholder slate (`None` in export/strict paths).
     offline_slate: Option<(Rc<Picture>, (u32, u32))>,
-    /// Optional target preview render size; enables 1-pass `YuvToLinear::encode_reduced` staging in preview.
     preview_size: Option<(u32, u32)>,
-    /// Open readers keyed by `<media_id>\0<layer>`, bounded by `max_decoders` via LRU.
     decoders: RefCell<HashMap<String, Stream>>,
     max_decoders: usize,
-    /// Decoded `Rgba16Float` frame cache checked before opening or advancing decoders.
     frame_cache: RefCell<Vec<CachedFrame>>,
     cache_bytes: Cell<usize>,
     max_cache_bytes: usize,
@@ -278,23 +248,17 @@ pub struct Videos<'a> {
     prewarm_hits: Cell<usize>,
     lookahead_enabled: Cell<bool>,
     lookahead: RefCell<Option<LookaheadWorker>>,
-    /// Close a decoder no frame used in this many retired frames (`with_idle_close`); `None` keeps it until the LRU.
     idle_close: Option<usize>,
-    /// The clock at each of the last `idle_close` retires.
     retire_marks: RefCell<VecDeque<u64>>,
     clock: Cell<u64>,
     retired_seeks: Cell<usize>,
-    /// Hardware decoder `FrameLease`s queued for retirement right after the next `queue.submit`.
     pending: RefCell<Vec<FrameLease>>,
-    /// Pooled linear `Rgba16Float` textures ready for reuse across frames of the same dimensions.
     pool: RefCell<Vec<wgpu::Texture>>,
-    /// Unshared linear textures dropped since the last submit; moved into `pool` in `retire`.
     returning: RefCell<Vec<wgpu::Texture>>,
     convert: Box<Convert<'a>>,
 }
 
 impl<'a> Videos<'a> {
-    /// The frames of the media in `files` (media id to file), converted as the product converts them.
     pub fn new(
         device: &'a wgpu::Device,
         queue: &'a wgpu::Queue,
@@ -346,7 +310,6 @@ impl<'a> Videos<'a> {
         }
     }
 
-    /// Closes a decoder's stream: its seeks are counted and its held frames' textures go back to the pool.
     fn close_stream(&self, mut stream: Stream) {
         self.retired_seeks
             .set(self.retired_seeks.get() + stream.forward.seeks());
@@ -409,42 +372,33 @@ impl<'a> Videos<'a> {
         }
     }
 
-    /// Sets the maximum number of open decoders kept in the LRU cache (minimum 1).
     pub fn with_max_decoders(mut self, max: usize) -> Self {
         self.max_decoders = max.max(1);
         self
     }
 
-    /// Sets the byte budget for the decoded `Rgba16Float` texture cache (`0` disables frame caching).
     pub fn with_frame_cache_bytes(mut self, bytes: usize) -> Self {
         self.max_cache_bytes = bytes;
         self
     }
 
-    /// Number of currently open FFmpeg decoders in this instance.
     pub fn open_decoder_count(&self) -> usize {
         self.decoders.borrow().len()
     }
 
-    /// Number of frame requests answered from the `Rgba16Float` cache without decoding.
     pub fn cache_hits(&self) -> usize {
         self.cache_hits.get()
     }
 
-    /// Number of decoder openings satisfied from background lookahead prewarming.
     pub fn prewarm_hits(&self) -> usize {
         self.prewarm_hits.get()
     }
 
-    /// Closes each decoder that no frame has used in the last `frames` retired frames: for an export, which only goes
-    /// forward, a clip's decoder goes soon after the clip ends instead of at the end (on Windows each 4K decoder keeps
-    /// a D3D11VA surface pool of several hundred MB).
     pub fn with_idle_close(mut self, frames: usize) -> Self {
         self.idle_close = Some(frames.max(1));
         self
     }
 
-    /// Enables a bounded background thread to pre-open and seek upcoming clip decoders before cuts.
     pub fn with_lookahead(self, enabled: bool) -> Self {
         self.lookahead_enabled.set(enabled);
         if !enabled {
@@ -453,7 +407,6 @@ impl<'a> Videos<'a> {
         self
     }
 
-    /// Schedules background pre-open + seek for upcoming `(layer_id, media_id, start_seconds)` clips.
     pub fn prewarm_upcoming(&self, clips: &[(String, String, f64)]) {
         if !self.lookahead_enabled.get() || clips.is_empty() {
             return;
@@ -487,20 +440,16 @@ impl<'a> Videos<'a> {
         }
     }
 
-    /// Enables a preview Media Offline slate fallback instead of failing the frame when a file is missing/unreadable.
     pub fn with_offline_slate(mut self, slate: Option<(Rc<Picture>, (u32, u32))>) -> Self {
         self.offline_slate = slate;
         self
     }
 
-    /// Targets preview render dimensions so oversized sources (e.g. 4K) stage directly into an even reduction
-    /// matching `preview_size` instead of full native dimensions.
     pub fn with_preview_size(mut self, size: (u32, u32)) -> Self {
         self.preview_size = Some((size.0.max(1), size.1.max(1)));
         self
     }
 
-    /// More media, by id (a document update naming files the playback had not or relinked paths).
     pub fn add_files(&self, files: HashMap<String, PathBuf>) {
         let mut current = self.files.borrow_mut();
         let mut offline = self.offline.borrow_mut();
@@ -515,8 +464,6 @@ impl<'a> Videos<'a> {
         }
     }
 
-    /// Replaces the preview-only proxy file map (`media_id -> proxy mp4 path`), evicting decoders whose resolved
-    /// source path changed. Originals in `files` are never altered.
     pub fn set_proxies(&self, new_proxies: HashMap<String, PathBuf>) {
         let files = self.files.borrow();
         let mut proxies = self.proxies.borrow_mut();
@@ -533,13 +480,11 @@ impl<'a> Videos<'a> {
         }
     }
 
-    /// The same, decoding by another policy (a check's variant).
     pub fn with_policy(mut self, policy: Policy) -> Self {
         self.policy = policy;
         self
     }
 
-    /// The media decoded in software so far, each with why the hardware decoder refused it.
     pub fn refusals(&self) -> Vec<(String, String)> {
         let mut out: Vec<(String, String)> = self
             .decoders
@@ -558,28 +503,23 @@ impl<'a> Videos<'a> {
         out
     }
 
-    /// The same, with another conversion (a check's mutation).
     pub fn with_conversion(mut self, convert: Box<Convert<'a>>) -> Self {
         self.convert = convert;
         self
     }
 
-    /// Original source path (never proxy) for stages that need original file metadata (e.g., Gyroflow).
     pub fn original_path(&self, media_id: &str) -> Option<PathBuf> {
         self.files.borrow().get(media_id).cloned()
     }
 
-    /// Snapshot of all original media paths by id.
     pub fn original_files_snapshot(&self) -> HashMap<String, PathBuf> {
         self.files.borrow().clone()
     }
 
-    /// Snapshot of active preview proxy paths by media id.
     pub fn proxies_snapshot(&self) -> HashMap<String, PathBuf> {
         self.proxies.borrow().clone()
     }
 
-    /// Active preview path (proxy if enabled, otherwise original file path) for `media_id`.
     pub fn resolved_path(&self, media_id: &str) -> Option<PathBuf> {
         self.proxies
             .borrow()
@@ -681,7 +621,6 @@ impl<'a> Videos<'a> {
         self.cache_bytes.set(self.cache_bytes.get() + bytes);
     }
 
-    /// The frame of `media_id` shown at `seconds` of its source for the layer `layer`.
     pub fn frame(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -718,7 +657,6 @@ impl<'a> Videos<'a> {
         }
     }
 
-    /// Decodes a frame from an explicit file path (e.g., a cleaned shadow-removal piece) using the same LRU pool and cache.
     pub fn frame_from_path(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -827,7 +765,6 @@ impl<'a> Videos<'a> {
         let decoded = if let Some(frame) = initial_decoded {
             frame
         } else {
-            // a time inside the frame before the one held: that frame, and the reader stays where it is
             if let (Some(b), Some(h)) = (&stream.before, &stream.held)
                 && seconds + 1e-4 >= b.from
                 && seconds + 1e-4 < h.from
@@ -929,7 +866,6 @@ impl<'a> Videos<'a> {
                 .encode(self.device, encoder, &lease.planes, &conversion, &candidate);
             candidate
         };
-        // Hardware decoder surface lease is returned right after GPU submit (never held across timeline seeks).
         self.pending.borrow_mut().push(lease);
 
         let picture = Picture::from_view(texture.create_view(&Default::default()));
@@ -959,7 +895,6 @@ impl<'a> Videos<'a> {
         Ok(Some(frame))
     }
 
-    /// After the submit that carries the frames converted so far: retire hardware leases and return released textures.
     pub fn retire(&self, queue: &wgpu::Queue) {
         for lease in self.pending.borrow_mut().drain(..) {
             lease.retire(queue);
@@ -994,8 +929,6 @@ impl<'a> Videos<'a> {
         }
     }
 
-    /// When the work the frames were recorded into was dropped unsubmitted: drop fresh frames/cache entries and forget
-    /// reader position so the next request re-decodes cleanly.
     pub fn abandon(&self) {
         if let Some(worker) = self.lookahead.borrow().as_ref() {
             worker.clear_all();
@@ -1048,7 +981,6 @@ impl<'a> Videos<'a> {
         self.give_back();
     }
 
-    /// The textures let go since the last submit, back to the pool (a few of each size at most).
     fn give_back(&self) {
         let mut pool = self.pool.borrow_mut();
         for t in self.returning.borrow_mut().drain(..) {
@@ -1062,12 +994,10 @@ impl<'a> Videos<'a> {
         }
     }
 
-    /// The leases waiting for [`Videos::retire`] or [`Videos::abandon`].
     pub fn pending(&self) -> usize {
         self.pending.borrow().len()
     }
 
-    /// Total seeks made across active and LRU-evicted readers.
     pub fn seeks(&self) -> usize {
         self.retired_seeks.get()
             + self
@@ -1125,7 +1055,6 @@ mod tests {
     fn cache_insert_backward_scrub_clamps_until_and_updates_duplicate_from() {
         let gpu = Gpu::new(false).expect("GPU");
         let importer = Importer::new(&gpu).expect("importer");
-        // Budget for 2 frames of 64x64 Rgba16Float (32768 bytes each) = 65536 bytes.
         let videos = Videos::new(&gpu.device, &gpu.queue, &importer, HashMap::new())
             .with_frame_cache_bytes(65_536);
 
@@ -1133,15 +1062,12 @@ mod tests {
         let (frame_a, tex_a) = dummy_frame(&gpu.device, (64, 64));
         let (frame_evict, tex_evict) = dummy_frame(&gpu.device, (64, 64));
 
-        // Insert B first (e.g. VFR / 60fps at 0.0167), then scrub backward to A at 0.0 with fallback until=0.0333.
         videos.cache_insert("m", 0.0167, 0.0500, &frame_b, &tex_b);
         videos.cache_insert("m", 0.0, 0.0333, &frame_a, &tex_a);
 
-        // Touch B so it stays newer than A, then insert an unrelated entry that evicts an earlier slot or forces swap_remove.
         let hit_b = videos.cache_lookup("m", 0.020).expect("hit B");
         assert!(Rc::ptr_eq(&hit_b.picture, &frame_b.picture));
 
-        // Verify A's until was clamped to B.from (0.0167), never overlapping B.
         {
             let cache = videos.frame_cache.borrow();
             let entry_a = cache
@@ -1155,7 +1081,6 @@ mod tests {
             );
         }
 
-        // Duplicate `from` updates `until` (clamped by later entries).
         videos.cache_insert("m", 0.0167, 0.0800, &frame_b, &tex_b);
         {
             let cache = videos.frame_cache.borrow();
@@ -1166,12 +1091,10 @@ mod tests {
             assert!((entry_b.until - 0.0800).abs() < 1e-9);
         }
 
-        // Force A to be moved to index 0 via swap_remove by inserting a third entry after A is oldest.
         videos.retire(&gpu.queue);
         let _ = videos.cache_lookup("m", 0.0);
         let _ = videos.cache_lookup("m", 0.020);
         videos.cache_insert("other", 0.0, 0.033, &frame_evict, &tex_evict);
-        // Re-insert A if evicted, or insert another frame at 0.05 so A sits before B; lookup at 0.020 must still hit B!
         let _ = tex_evict;
         if let Some(hit) = videos.cache_lookup("m", 0.020) {
             assert!(Rc::ptr_eq(&hit.picture, &frame_b.picture));
@@ -1242,7 +1165,6 @@ mod tests {
         videos.retire(&gpu.queue);
         assert_eq!(videos.pool.borrow().len(), 0);
 
-        // Opening k2 evicts k1 from the 1-slot decoder LRU; k1's held texture must return to `returning` -> `pool`.
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         let f2 = videos
             .frame_from_path(&mut enc, "layer-2", "k2", &clip, 0.0)
@@ -1294,10 +1216,8 @@ mod tests {
             videos.retire(&gpu.queue);
             videos.open_decoder_count()
         };
-        // a crossfade: both clips drawn, both decoders open
         assert_eq!(draw(&["a", "b"], 0), 2);
         assert_eq!(draw(&["a", "b"], 1), 2);
-        // clip a has ended: two frames without it close its decoder
         assert_eq!(draw(&["b"], 2), 2);
         assert_eq!(draw(&["b"], 3), 1);
         assert_eq!(draw(&["b"], 4), 1);
@@ -1318,7 +1238,6 @@ mod tests {
         .with_lookahead(true)
         .with_frame_cache_bytes(0);
 
-        // two clips from the worker's one backend: on Windows each decoder takes a reference to the D3D11 device
         let layers = ["layer-a", "layer-b"];
         let upcoming: Vec<_> = layers
             .iter()

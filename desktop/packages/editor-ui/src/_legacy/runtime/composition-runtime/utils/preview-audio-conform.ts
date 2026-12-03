@@ -23,13 +23,6 @@ function getPreviewAudioConformCacheKey(mediaId: string): string {
   return `preview-audio:${mediaId}`
 }
 
-/**
- * True when the conform WAV has already been persisted for this media and the
- * file is still present. Callers use this to skip the (expensive) decode +
- * AudioBuffer rebuild that would otherwise run purely to feed a conform that is
- * already on disk — the dominant source of jank when audio clips scroll back
- * into view.
- */
 export async function isPreviewAudioConformed(mediaId: string): Promise<boolean> {
   const media = await getMedia(mediaId)
   if (!media?.previewAudioConformedAt) {
@@ -70,9 +63,6 @@ export async function resolvePreviewAudioConformUrl(mediaId: string): Promise<st
         )
       }
 
-      // Legacy fallback: older sessions wrote only to OPFS under a sharded
-      // path recorded in `previewAudioOpfsPath`. If found there, hydrate the
-      // workspace v2 copy so subsequent reads stay workspace-first.
       const legacyPath = media.previewAudioOpfsPath
       if (!legacyPath) {
         return null
@@ -101,11 +91,6 @@ export async function resolvePreviewAudioConformUrl(mediaId: string): Promise<st
   return promise
 }
 
-/**
- * Encode and persist the conform WAV. `buildBlob` is a lazy factory so the
- * (potentially expensive) encode only runs once the in-flight guard and the
- * already-conformed check have cleared — never speculatively per call.
- */
 function persistConform(mediaId: string, buildBlob: () => Blob): Promise<void> {
   const pending = pendingPreviewAudioConformPersists.get(mediaId)
   if (pending) {
@@ -118,10 +103,6 @@ function persistConform(mediaId: string, buildBlob: () => Blob): Promise<void> {
       return
     }
 
-    // Already conformed in a prior visit/session — the WAV is on disk. Clips
-    // re-enter the viewport constantly while scrolling and each remount retries
-    // the conform; re-encoding the whole WAV every time is pure main-thread
-    // waste, so bail when the persisted asset is still present.
     if (media.previewAudioConformedAt) {
       try {
         if (await exists(requireWorkspaceRoot(), previewAudioPath(mediaId))) {
@@ -161,11 +142,6 @@ export function persistPreviewAudioConform(mediaId: string, buffer: AudioBuffer)
   return persistConform(mediaId, () => audioBufferToWavBlob(buffer))
 }
 
-/**
- * Conform straight from persisted Int16 bins, avoiding the AudioBuffer
- * Int16→Float32→Int16 round-trip. Preferred on the fresh-decode path where the
- * raw Int16 samples are already in hand.
- */
 export function persistPreviewAudioConformFromInt16(
   mediaId: string,
   left: Int16Array,

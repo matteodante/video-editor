@@ -13,7 +13,6 @@ interface FillerRemovalDialogState {
   settings: FillerRemovalSettings
   rangesByMediaId: FillerRangesByMediaId
   summary: FillerPreviewSummary
-  /** Set when the first analysis would start a model download the user has not asked for yet. */
   pendingDownload: PendingTranscriptionDownload | null
 }
 

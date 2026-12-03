@@ -75,8 +75,6 @@ function AxisInput({
       <input
         ref={inputRef}
         aria-label={`${propertyLabel} ${axis.toUpperCase()}`}
-        // Timeline parameter fields are never credentials. Keep password-manager
-        // overlays from rescanning this dense surface on every playback mutation.
         autoComplete="off"
         className="min-w-0 flex-1 cursor-ew-resize select-none bg-transparent text-right font-mono text-[9px] tabular-nums outline-none disabled:cursor-default disabled:opacity-50"
         data-bwignore="true"
@@ -166,17 +164,10 @@ function AxisInput({
 export interface CompoundPropertyInputConfig {
   label: string
   value: { x: number; y: number }
-  /**
-   * Optional high-frequency presentation value. Each axis subscribes directly,
-   * so a live canvas gesture can refresh these two inputs without re-rendering
-   * the parent DopesheetEditor.
-   */
   liveValueSource?: CompoundPropertyLiveValueSource
   preExpressionValue?: { x: number; y: number }
   unit: string
-  /** Vector2 property exposed by the row's Property Link pick whip. */
   linkProperty?: import('@/types/keyframe').VectorAnimatableProperty
-  /** Keeps axis semantics accessible while allowing compact Motion rows to omit visible X/Y. */
   showAxisLabels?: boolean
   linked?: boolean
   disabled?: boolean
@@ -190,9 +181,7 @@ export interface CompoundPropertyInputConfig {
   onScrubPreview?: (axis: 'x' | 'y', value: number) => void
   onScrubEnd?: (axis: 'x' | 'y', value: number) => void
   onScrubCancel?: (axis: 'x' | 'y') => void
-  /** Value change per horizontal pixel. Defaults to the displayed precision. */
   scrubStep?: number
-  /** Display and typed-value precision. Position uses 0 for whole pixels. */
   decimals?: number
 }
 

@@ -1,8 +1,3 @@
-/**
- * Adapter exports for timeline utility dependencies.
- * Editor modules should import timeline utility helpers from here.
- */
-
 export { createClassicTrack, getTrackKind } from '@/features/timeline/utils/classic-tracks'
 export {
   createDefaultAdjustmentItem,

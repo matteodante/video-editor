@@ -1,13 +1,5 @@
 import type { CompositionSpace } from '../contexts/composition-space-context'
 
-/**
- * Derives the runtime inputs ShapeContent lays a shape out with: the
- * composition-space render scale, the shape's own frame, and its on-canvas
- * size/scale. All of it is pure — the component owns every subscription and
- * passes the values in.
- */
-
-/** The sequence fields a shape's relative frame is derived from. */
 export interface ShapeSequenceContext {
   from: number
   parentFrom: number
@@ -17,11 +9,9 @@ export interface ShapeSequenceContext {
 export interface ShapeRenderScale {
   scaleX: number
   scaleY: number
-  /** Uniform scale used for stroke width and corner radius. */
   scale: number
 }
 
-/** The composition-space scale, defaulted to 1 for a missing provider. */
 export function resolveRenderScale(space: CompositionSpace | null | undefined): ShapeRenderScale {
   return {
     scaleX: space?.scaleX ?? 1,
@@ -30,7 +20,6 @@ export function resolveRenderScale(space: CompositionSpace | null | undefined): 
   }
 }
 
-/** The item's frame relative to its sequence, for keyframe resolution. */
 export function resolveShapeRelativeFrame(
   item: { from: number; _sequenceFrameOffset?: number },
   sequenceContext: ShapeSequenceContext | null | undefined,
@@ -41,14 +30,12 @@ export function resolveShapeRelativeFrame(
   return (sequenceContext?.localFrame ?? 0) - sequenceFrameOffset
 }
 
-/** Width/height fields shared by the item transform and the item preview. */
 export interface ShapeTransformSize {
   width?: number
   height?: number
   aspectRatioLocked?: boolean
 }
 
-/** A gizmo preview transform always carries a concrete size. */
 export interface ShapeGizmoSize {
   width: number
   height: number
@@ -56,14 +43,10 @@ export interface ShapeGizmoSize {
 }
 
 export interface ShapeLayoutInput {
-  /** The item itself: its transform is the base size and aspect-lock source. */
   item: { id: string; transform?: ShapeTransformSize | undefined }
-  /** Evaluated visual size from the item wrapper; wins over every preview. */
   visualTransform: { width: number; height: number } | null
   itemPreviewTransform: ShapeTransformSize | undefined
-  /** Gizmo drag transform; only read while that gizmo is active. */
   previewTransform: ShapeGizmoSize | null
-  /** True when the active gizmo (and so its preview transform) is this item's. */
   isGizmoPreviewActive: boolean
   renderScaleX: number
   renderScaleY: number
@@ -74,7 +57,6 @@ export interface ShapeSize {
   height: number
 }
 
-/** Base size at render scale: evaluated visual size, then item, then default. */
 function resolveBaseShapeSize(input: ShapeLayoutInput): ShapeSize {
   return {
     width:
@@ -84,7 +66,6 @@ function resolveBaseShapeSize(input: ShapeLayoutInput): ShapeSize {
   }
 }
 
-/** One axis of a preview size, kept at the same render scale as the base. */
 function resolvePreviewedShapeSize(
   preview: ShapeTransformSize,
   base: ShapeSize,
@@ -97,10 +78,6 @@ function resolvePreviewedShapeSize(
   }
 }
 
-/**
- * Raw on-canvas size: the item/visual transform scaled into render space, then
- * overridden by a live preview when no visual transform already resolved it.
- */
 function resolveShapeSize(input: ShapeLayoutInput): ShapeSize {
   const base = resolveBaseShapeSize(input)
   if (input.visualTransform) return base
@@ -124,7 +101,6 @@ function resolveShapeSize(input: ShapeLayoutInput): ShapeSize {
   return base
 }
 
-/** Aspect-ratio lock: preview transforms win, then item transform, else locked. */
 function resolveShapeAspectLocked(input: ShapeLayoutInput): boolean {
   if (input.itemPreviewTransform?.aspectRatioLocked !== undefined) {
     return input.itemPreviewTransform.aspectRatioLocked
@@ -138,16 +114,10 @@ function resolveShapeAspectLocked(input: ShapeLayoutInput): boolean {
 }
 
 export interface ShapeScaleStyle {
-  /** Side of the square the shape is drawn at before squish/squash. */
   baseSize: number
   scaleStyle: React.CSSProperties
 }
 
-/**
- * Squish/squash policy: shapes that cannot express non-proportional geometry
- * are drawn at their smaller side and stretched to fill the box. A locked
- * aspect — or an unlocked one whose ratios already match — stays unstyled.
- */
 function resolveShapeScaleStyle(
   width: number,
   height: number,
@@ -163,11 +133,6 @@ function resolveShapeScaleStyle(
 
 export interface ShapeLayout extends ShapeSize, ShapeScaleStyle {}
 
-/**
- * Resolves everything the shape geometry needs to be placed: the size it is
- * drawn at, the square side the non-proportional shapes use, and the CSS
- * scale transform that stretches them to the box.
- */
 export function resolveShapeLayout(
   input: Omit<ShapeLayoutInput, 'isGizmoPreviewActive'> & {
     activeGizmo: { itemId: string } | null

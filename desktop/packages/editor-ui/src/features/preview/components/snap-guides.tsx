@@ -8,15 +8,9 @@ interface SnapGuidesProps {
   coordParams: CoordinateParams
 }
 
-/**
- * Renders visual guides for active snap lines.
- * Shows colored lines across the canvas when items snap to edges or percentage positions.
- */
 export function SnapGuides({ snapLines, coordParams }: SnapGuidesProps) {
   const scale = useMemo(() => getEffectiveScale(coordParams), [coordParams])
 
-  // Always keep an isolated compositor layer mounted so entering/leaving a snap never invalidates
-  // layout or paint across the 500-clip timeline (Master Plan Appendix C #67).
   return (
     <div
       className="absolute inset-0 pointer-events-none"
@@ -27,7 +21,6 @@ export function SnapGuides({ snapLines, coordParams }: SnapGuidesProps) {
       }}
     >
       {snapLines.map((line, index) => {
-        // Convert canvas coordinate to screen coordinate
         const screenPos = line.position * scale
 
         if (line.type === 'vertical') {
@@ -40,7 +33,7 @@ export function SnapGuides({ snapLines, coordParams }: SnapGuidesProps) {
                 top: 0,
                 width: 1,
                 height: '100%',
-                backgroundColor: '#f472b6', // Pink color for visibility
+                backgroundColor: '#f472b6',
                 boxShadow: '0 0 4px #f472b6',
               }}
             >
@@ -64,7 +57,6 @@ export function SnapGuides({ snapLines, coordParams }: SnapGuidesProps) {
           )
         }
 
-        // Horizontal line
         return (
           <div
             key={`h-${index}-${line.position}`}

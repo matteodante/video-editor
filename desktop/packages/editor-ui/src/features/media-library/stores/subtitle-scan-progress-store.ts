@@ -1,11 +1,3 @@
-/**
- * Open-state store for the subtitle scan progress dialog used by the
- * media-library "Extract Embedded Subtitles" flow. Pure cache operation —
- * unlike the timeline insert flow, this never opens the track picker. The
- * dialog is mounted once at the editor root via
- * {@link SubtitleScanProgressDialog}.
- */
-
 import { create } from 'zustand'
 
 interface SubtitleScanProgressEntry {
@@ -17,13 +9,9 @@ interface SubtitleScanProgressEntry {
 
 interface SubtitleScanProgressState {
   open: boolean
-  /** Files in the current batch (single or multi-target). */
   entries: SubtitleScanProgressEntry[]
-  /** Index of the file currently being scanned. */
   currentIndex: number
-  /** Final summary line shown when the batch finishes. */
   summary: string | null
-  /** Used to cancel a long scan from the dialog's "Cancel" button. */
   abort: (() => void) | null
   start: (input: {
     files: ReadonlyArray<{ fileName: string; totalBytes: number }>
@@ -87,9 +75,6 @@ export const useSubtitleScanProgressStore = create<SubtitleScanProgressState>((s
     try {
       if (abort) abort()
     } finally {
-      // Always reset state — if the caller-supplied abort throws we still
-      // want the dialog closed and the stale abort reference cleared so
-      // the next scan starts from a clean slate.
       set({ open: false, entries: [], currentIndex: 0, summary: null, abort: null })
     }
   },

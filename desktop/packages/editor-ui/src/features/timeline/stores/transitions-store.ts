@@ -9,11 +9,6 @@ import type {
 } from '@/types/transition'
 import { TRANSITION_CONFIGS } from '@/types/transition'
 
-/**
- * Transitions state - cut transitions between adjacent clips.
- * Transitions reference clips by leftClipId/rightClipId.
- */
-
 interface TransitionOverlap {
   left: number
   right: number
@@ -26,10 +21,8 @@ interface TransitionsState {
 }
 
 interface TransitionsActions {
-  // Bulk setters for snapshot restore
   setTransitions: (transitions: Transition[]) => void
 
-  // Internal mutations (prefixed with _ to indicate called by command system)
   _addTransition: (
     leftClipId: string,
     rightClipId: string,
@@ -163,19 +156,16 @@ function withTransitionIndexes(
 }
 
 export const useTransitionsStore = create<TransitionsState & TransitionsActions>()((set) => ({
-  // State
   transitions: [],
   transitionsByTrackId: {},
   transitionOverlapByItemId: {},
 
-  // Bulk setters
   setTransitions: (transitions) =>
     set((state) => {
       const normalizedTransitions = transitions.map((transition) => normalizeTransition(transition))
       return withTransitionIndexes(normalizedTransitions, state)
     }),
 
-  // Add transition
   _addTransition: (
     leftClipId,
     rightClipId,
@@ -212,7 +202,6 @@ export const useTransitionsStore = create<TransitionsState & TransitionsActions>
     return id
   },
 
-  // Update transition
   _updateTransition: (id, updates) =>
     set((state) => {
       const nextTransitions = state.transitions.map((t) => {
@@ -229,14 +218,12 @@ export const useTransitionsStore = create<TransitionsState & TransitionsActions>
       return withTransitionIndexes(nextTransitions, state)
     }),
 
-  // Remove single transition
   _removeTransition: (id) =>
     set((state) => {
       const nextTransitions = state.transitions.filter((t) => t.id !== id)
       return withTransitionIndexes(nextTransitions, state)
     }),
 
-  // Remove multiple transitions
   _removeTransitions: (ids) =>
     set((state) => {
       const idsSet = new Set(ids)
@@ -244,7 +231,6 @@ export const useTransitionsStore = create<TransitionsState & TransitionsActions>
       return withTransitionIndexes(nextTransitions, state)
     }),
 
-  // Remove transitions referencing deleted items (cascade delete)
   _removeTransitionsForItems: (itemIds) =>
     set((state) => {
       const idsSet = new Set(itemIds)

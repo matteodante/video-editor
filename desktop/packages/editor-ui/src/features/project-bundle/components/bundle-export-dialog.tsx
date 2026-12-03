@@ -34,7 +34,6 @@ export interface BundleExportDialogProps {
   onClose: () => void
   projectId: string
   onBeforeExport?: () => Promise<void>
-  /** Pre-acquired file handle for streaming export (avoids native picker inside modal) */
   fileHandle?: FileSystemFileHandle
 }
 
@@ -75,10 +74,8 @@ export function BundleExportDialog({
   const isFailed = status === 'failed'
   const preventClose = isExporting || isCompleted
 
-  // Whether the completed export used streaming (file already on disk)
   const usedStreaming = isCompleted && !!fileHandle
 
-  // Track elapsed time
   useEffect(() => {
     if (isExporting && !startTime) {
       setStartTime(Date.now())
@@ -99,7 +96,6 @@ export function BundleExportDialog({
     return () => clearInterval(interval)
   }, [startTime, isExporting])
 
-  // Start export when dialog opens
   const startExport = useCallback(async () => {
     setStatus('saving')
     setError(null)
@@ -107,7 +103,6 @@ export function BundleExportDialog({
     setProgress({ percent: 0, stage: 'collecting' })
 
     try {
-      // Save project first if callback provided
       if (onBeforeExport) {
         await onBeforeExport()
       }
@@ -117,12 +112,10 @@ export function BundleExportDialog({
       let exportResult: ExportResult
 
       if (fileHandle) {
-        // Streaming path: write directly to the pre-acquired file handle
         exportResult = await exportProjectBundleStreaming(projectId, fileHandle, (p) => {
           setProgress(p)
         })
       } else {
-        // Fallback: in-memory export
         exportResult = await exportProjectBundle(projectId, (p) => {
           setProgress(p)
         })
@@ -136,14 +129,12 @@ export function BundleExportDialog({
     }
   }, [projectId, onBeforeExport, fileHandle, t])
 
-  // Auto-start export when dialog opens
   useEffect(() => {
     if (open && status === 'idle') {
       startExport()
     }
   }, [open, status, startExport])
 
-  // Reset state when dialog closes
   useEffect(() => {
     if (!open) {
       setStatus('idle')
@@ -155,14 +146,12 @@ export function BundleExportDialog({
     }
   }, [open])
 
-  // Handle download
   const handleDownload = () => {
     if (result) {
       downloadBundle(result)
     }
   }
 
-  // Prevent closing during export
   const handleOpenChange = (newOpen: boolean) => {
     if (!newOpen && !isExporting) {
       onClose()

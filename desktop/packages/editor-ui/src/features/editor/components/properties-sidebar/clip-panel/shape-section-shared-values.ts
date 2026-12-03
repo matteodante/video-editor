@@ -4,14 +4,8 @@ import {
   DEFAULT_SHAPE_GRADIENT_END_COLOR,
 } from '@/shared/graphics/shapes/linear-gradient'
 
-/** A value that every selected shape agrees on, or `'mixed'` when they differ. */
 export type SharedShapeValue<T> = T | 'mixed'
 
-/**
- * Values shared by the whole shape selection, as the inspector shows them.
- * `undefined` marks a disagreement for enum-like fields so the control falls
- * back to its placeholder; numeric/boolean fields use `'mixed'`.
- */
 export interface ShapeSharedValues {
   shapeType: ShapeItem['shapeType'] | undefined
   fillColor: string | undefined
@@ -45,10 +39,6 @@ export interface ShapeSharedValues {
   maskInvert: SharedShapeValue<boolean>
 }
 
-/**
- * Reads the same property from every shape and keeps it only while all of them
- * still agree; the first disagreement yields `fallback`.
- */
 function readSharedValue<TValue, TFallback>(
   shapes: ShapeItem[],
   read: (shape: ShapeItem) => TValue,
@@ -61,7 +51,6 @@ function readSharedValue<TValue, TFallback>(
   return first
 }
 
-/** Shared shape values for the selection, or `null` when nothing is selected. */
 export function getSharedShapeValues(shapes: ShapeItem[]): ShapeSharedValues | null {
   if (shapes.length === 0) return null
 

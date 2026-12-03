@@ -1,51 +1,21 @@
-/**
- * Preview render/overlay trace (DEV-only diagnostics).
- *
- * Captures, per playback frame, which overlay path the preview pump chose and
- * which transition participants the renderer actually composited. Built to make
- * "the live preview looks wrong but export is fine" bugs trivial to diagnose
- * without hand-pasting probes — drive it via `window.__DEBUG__.captureTransition()`.
- *
- * Zero overhead when not recording (the record fns early-return on a boolean),
- * and every call site is wrapped in `import.meta.env.DEV` so the whole thing is
- * tree-shaken out of production builds. The browser-automation environment is
- * far too slow to profile the real-time pump, so this is designed to be run on
- * a real machine and dumped/analyzed in one call.
- */
-
-/** One overlay decision the pump made for a priority playback frame. */
 export interface PreviewPumpTraceEvent {
   ch: 'pump'
-  /** Timeline frame the pump rendered. */
   f: number
-  /** Which overlay path was shown for this frame. */
   act: 'transition-overlay' | 'fast-scrub' | 'hide' | 'fallback-hide'
-  /** Whether the playback transition overlay was eligible this frame. */
   shouldShow: boolean
-  /** Whether a transition window is active at this frame. */
   hasActive: boolean
-  /** Whether the overlay is being held during the post-window cooldown. */
   hold: boolean
-  /** `forceFastScrubOverlay` — true keeps the smooth per-frame overlay on. */
   forceFast: boolean
-  /** Whether the pump fell back to the DOM Player. */
   fallback: boolean
 }
 
-/** One transition-participant draw the renderer performed. */
 export interface PreviewRenderTraceEvent {
   ch: 'render'
-  /** Timeline frame being rendered. */
   f: number
-  /** Participant clip id (first 8 chars). */
   id: string
-  /** Whether the clip is reversed (pre-conform). */
   rev: boolean
-  /** Requested source time (seconds, rounded). */
   src: number
-  /** Whether a DOM video element served this frame (zero-copy). */
   hasDom: boolean
-  /** Whether mediabunny decode was available for this item. */
   useMb: boolean
 }
 
@@ -91,19 +61,14 @@ export interface PreviewTraceWindow {
   startFrame: number
   cutPoint: number
   endFrame: number
-  /** Optional ids so the analysis can label outgoing/incoming participants. */
   leftClipId?: string
   rightClipId?: string
 }
 
 export interface PreviewTraceHalfStats {
-  /** Frames in this half that the pump rendered an overlay for. */
   pumpFrames: number
-  /** Frames in this half that composited the transition (render events). */
   compositedFrames: number
-  /** Window frames in this half the pump never rendered (visible as stalls). */
   gapFrames: number
-  /** Overlay action counts in this half. */
   acts: Record<string, number>
 }
 
@@ -112,11 +77,8 @@ export interface PreviewTraceAnalysis {
   windowFrames: number
   firstHalf: PreviewTraceHalfStats
   secondHalf: PreviewTraceHalfStats
-  /** Contiguous ranges of window frames with no pump render (stalls). */
   gapRanges: Array<{ from: number; to: number }>
-  /** True if `forceFast` changed value within the window (a mid-wipe path switch). */
   forceFastFlipped: boolean
-  /** Plain-language read of what the trace shows. */
   verdict: string
 }
 
@@ -164,12 +126,6 @@ function summarizeHalf(
   }
 }
 
-/**
- * Reduce raw trace events to a per-half summary that surfaces the common
- * preview-transition failure modes: the overlay dropping to the buffered/Player
- * path mid-wipe, frame gaps (stalls), and one half compositing far fewer frames
- * than the other.
- */
 export function analyzePreviewTrace(
   events: readonly PreviewTraceEvent[],
   window: PreviewTraceWindow,

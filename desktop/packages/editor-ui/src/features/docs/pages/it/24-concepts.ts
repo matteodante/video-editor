@@ -1,6 +1,5 @@
 import type { DocPageContent } from '../../docs-content'
 
-// L’ordine 1.5 colloca questa pagina subito dopo Per iniziare nel gruppo Start.
 const page = {
   order: 1.5,
   slug: 'concepts',

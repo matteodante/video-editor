@@ -78,11 +78,6 @@ struct FadeParams {
 fn fadeFragment(input: VertexOutput) -> @location(0) vec4f {
   let p = clamp(params.progress, 0.0, 1.0);
 
-  // cos²/sin² weights summing to 1, plus a 4% scale drift — mirrors the
-  // Canvas2D fade renderer so GPU preview matches CPU export exactly. The
-  // outgoing clip grows from 1 to 1.04 (DroneClean, 20 Nov 2026: FreeCut shrank
-  // it to 0.96, leaving a dark border where only the incoming clip's weight
-  // showed), so both clips always cover the frame and need no mask.
   let c = cos(p * PI / 2.0);
   let wOut = c * c;
   let wIn = 1.0 - c * c;

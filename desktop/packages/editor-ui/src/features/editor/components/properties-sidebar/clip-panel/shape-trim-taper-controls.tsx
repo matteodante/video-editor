@@ -22,14 +22,12 @@ interface ShapeTrimTaperControlsProps {
   taperEndWidth: SharedShapeValue<number>
   taperStartLength: SharedShapeValue<number>
   taperEndLength: SharedShapeValue<number>
-  /** Shape ids the keyframe toggles attach to. */
   itemIds: string[]
   onPreviewProperty: (property: StrokePathProperty, value: number) => void
   onCommitProperty: (property: StrokePathProperty, value: number) => void
   onResetProperty: (property: StrokePathProperty, value: number) => void
 }
 
-/** Trim-path and taper sliders, shown only for stroke shapes. */
 export function ShapeTrimTaperControls({
   showTrimPaths,
   showTaper,

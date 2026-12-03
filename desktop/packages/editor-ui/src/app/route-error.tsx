@@ -1,12 +1,3 @@
-/**
- * Router-level error screen.
- *
- * Route loaders fail before a component mounts, so the router owns their
- * recovery UI. Expected failures such as a stale project link get a specific
- * path forward, while technical details stay available through a copy action
- * instead of taking over the screen.
- */
-
 import { useEffect, useRef, useState } from 'react'
 import type { ErrorComponentProps } from '@tanstack/react-router'
 import { Link, useRouter } from '@tanstack/react-router'
@@ -34,7 +25,6 @@ import {
 
 const logger = createLogger('RouteError')
 
-/** Known DOMException names get a plain-language explanation; others don't. */
 const CAUSE_EXPLANATION_KEYS: Record<string, string> = {
   NotAllowedError: 'app.routeError.causePermission',
   NotFoundError: 'app.routeError.causeMissing',
@@ -61,7 +51,6 @@ export function RouteErrorScreen({ error, reset }: ErrorComponentProps) {
       ? t(explanationKey)
       : t('app.routeError.description')
 
-  // An opt-in crash report (a no-op unless the user switched them on); a stale project link is expected.
   useEffect(() => {
     if (!projectNotFound) getEditorExtensions().telemetry?.reportError?.(error, 'route')
   }, [error, projectNotFound])
@@ -91,11 +80,6 @@ export function RouteErrorScreen({ error, reset }: ErrorComponentProps) {
     copyResetTimer.current = setTimeout(() => setCopyStatus('idle'), 2000)
   }
 
-  /**
-   * Forget the active workspace so `WorkspaceGate` reverts to its pick-folder
-   * state on the next render. This only deletes the handle registry record,
-   * never the user's files.
-   */
   const handleChooseDifferentFolder = async () => {
     setIsSwitchingFolder(true)
     try {

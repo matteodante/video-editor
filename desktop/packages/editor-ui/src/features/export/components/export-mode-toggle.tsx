@@ -1,8 +1,3 @@
-/**
- * Export type switch for the export dialog: whether the render carries video
- * (with its container/codec settings) or audio only.
- */
-
 import { useTranslation } from 'react-i18next'
 import { Music, Video } from 'lucide-react'
 import { Label } from '@/components/ui/label'

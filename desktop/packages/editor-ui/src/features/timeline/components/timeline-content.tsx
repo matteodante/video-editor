@@ -1,7 +1,6 @@
 import { useMemo, useRef, useEffect, useLayoutEffect, useState, useCallback, memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
-// Stores and selectors
 import { setScrollPosition } from '../stores/timeline-actions'
 import { useItemsStore } from '../stores/items-store'
 import { selectItemIds } from '../stores/items-store-indexes'
@@ -12,13 +11,11 @@ import { usePlaybackStore } from '@/shared/state/playback'
 import { useEditorStore } from '@/shared/state/editor'
 import { useSelectionStore } from '@/shared/state/selection'
 
-// Hooks
 import { useMarqueeSelection } from '@/shared/marquee/use-marquee-selection'
 import { useWaveformPrefetch } from '../hooks/use-waveform-prefetch'
 import { useTimelineAudioSkimPreview } from '../hooks/use-timeline-audio-skim-preview'
 import { withPerfMeasure, perfMarkRender } from '@/shared/logging/perf-marks'
 
-// Constants
 import {
   SCROLL_SENSITIVITY,
   SCROLL_FRICTION,
@@ -35,7 +32,6 @@ import {
   computeWheelZoomStep,
 } from '../constants'
 
-// Components
 import { TimelinePlayhead } from './timeline-playhead'
 import { TimelinePreviewScrubber } from './timeline-preview-scrubber'
 import { TimelineRulerSurface } from './timeline-ruler-surface'
@@ -48,7 +44,6 @@ import { FirstTrackRowFrame, TrackRowFrame, TrackSectionDivider } from './track-
 import { MarqueeOverlay } from '@/shared/marquee/marquee-overlay'
 import { announceTimelineMarqueeActive } from '../utils/timeline-interaction-events'
 
-// Group utilities
 import { getVisibleTrackIds } from '../utils/group-utils'
 import { getRazorSplitPosition } from '../utils/razor-snap'
 import { getTrackKind } from '../utils/classic-tracks'
@@ -118,11 +113,6 @@ function revealTrackInScrollContainer(container: HTMLDivElement | null, trackId:
   return true
 }
 
-/**
- * Tracks whether a scroll container has vertical overflow.
- * Only re-renders the parent when overflow state changes (resize/content change),
- * NOT on scroll events.
- */
 function useTrackSectionHasOverflow(
   scrollRef?: React.RefObject<HTMLDivElement | null>,
   hasTrackSections?: boolean,
@@ -169,10 +159,6 @@ function useTrackSectionHasOverflow(
   return hasOverflow
 }
 
-/**
- * Scrollbar that tracks scroll position imperatively via DOM manipulation.
- * No React state for scrollTop — thumb updates bypass the React render cycle.
- */
 function TrackSectionScrollbarOverlay({
   section,
   height,
@@ -186,12 +172,9 @@ function TrackSectionScrollbarOverlay({
   const thumbRef = useRef<HTMLDivElement | null>(null)
   const dragOffsetRef = useRef(0)
   const detachDragListenersRef = useRef<(() => void) | null>(null)
-  // Cache layout-derived values in refs so drag/scroll handlers use current values
-  // without needing React re-renders
   const layoutRef = useRef({ railHeight: 0, thumbHeight: 0, maxThumbTravel: 0, overflowHeight: 0 })
   const railInset = 4
 
-  // Compute layout metrics and update thumb size/position imperatively
   const updateThumbLayout = useCallback(() => {
     const element = scrollRef?.current
     const thumb = thumbRef.current
@@ -216,7 +199,6 @@ function TrackSectionScrollbarOverlay({
     thumb.style.display = thumbHeight > 0 ? '' : 'none'
   }, [height, scrollRef])
 
-  // Update thumb position only (cheaper — called on scroll)
   const updateThumbPosition = useCallback(() => {
     const element = scrollRef?.current
     const thumb = thumbRef.current
@@ -229,7 +211,6 @@ function TrackSectionScrollbarOverlay({
     thumb.style.top = `${railInset + thumbTop}px`
   }, [scrollRef])
 
-  // Listen for scroll + resize, update thumb imperatively (no setState)
   useEffect(() => {
     const element = scrollRef?.current
     if (!element) return
@@ -243,7 +224,6 @@ function TrackSectionScrollbarOverlay({
       })
     }
 
-    // Full layout recalc on resize
     const resizeObserver = new ResizeObserver(() => {
       updateThumbLayout()
     })
@@ -255,7 +235,6 @@ function TrackSectionScrollbarOverlay({
 
     element.addEventListener('scroll', scheduleThumbUpdate, { passive: true })
 
-    // Initial layout
     updateThumbLayout()
 
     return () => {
@@ -265,7 +244,6 @@ function TrackSectionScrollbarOverlay({
     }
   }, [scrollRef, updateThumbLayout, updateThumbPosition])
 
-  // Also recalc on height prop change
   useEffect(() => {
     updateThumbLayout()
   }, [height, updateThumbLayout])
@@ -372,9 +350,9 @@ function TrackSectionScrollbarOverlay({
 }
 
 interface TimelineContentProps {
-  duration: number // Total timeline duration in seconds
+  duration: number
   tracks: TimelineTrackType[]
-  scrollRef?: React.RefObject<HTMLDivElement | null> // Optional ref for scroll syncing
+  scrollRef?: React.RefObject<HTMLDivElement | null>
   allTracksScrollRef?: React.RefObject<HTMLDivElement | null>
   videoTracksScrollRef?: React.RefObject<HTMLDivElement | null>
   audioTracksScrollRef?: React.RefObject<HTMLDivElement | null>
@@ -455,8 +433,6 @@ const TimelineMarqueeLayer = memo(function TimelineMarqueeLayer({
       itemIds.map((id) => ({
         id,
         getBoundingRect: () => {
-          // Scope query to timeline container to avoid matching preview player elements
-          // (video-content.tsx also uses data-item-id for the composition runtime)
           const element = containerRef.current?.querySelector(`[data-item-id="${id}"]`)
           if (!element) {
             return null
@@ -721,17 +697,6 @@ const TimelineTrackSectionsSurface = memo(function TimelineTrackSectionsSurface(
   )
 })
 
-/**
- * Timeline Content Component
- *
- * Main timeline rendering area that composes:
- * - TimelineMarkers (time ruler)
- * - TimelineTracks (all tracks with items)
- * - One full-height TimelinePlayhead (flag + line)
- *
- * Dynamically calculates width based on furthest item
- * Memoized to prevent re-renders when props haven't changed.
- */
 export const TimelineContent = memo(function TimelineContent({
   duration,
   tracks,
@@ -749,10 +714,8 @@ export const TimelineContent = memo(function TimelineContent({
   perfMarkRender('TimelineContent')
   const { t } = useTranslation()
 
-  // Prefetch waveforms for clips approaching the viewport
   useWaveformPrefetch()
 
-  // Use granular selectors - Zustand v5 best practice
   const fps = useTimelineSettingsStore((s) => s.fps)
 
   const videoTracks = useMemo(
@@ -787,20 +750,13 @@ export const TimelineContent = memo(function TimelineContent({
     [audioPaneHeight, audioSectionContentHeight],
   )
 
-  // PERFORMANCE: Don't subscribe to items directly - it causes ALL tracks to re-render
-  // when ANY item changes. Instead, use derived selectors for specific needs.
-
-  // O(1) pre-computed value from items store instead of O(n) reduce on every change
   const furthestItemEndFrame = useItemsStore((s) => s.maxItemEndFrame)
   const maxTimelineFrame = Math.floor(Math.max(furthestItemEndFrame / fps, 10) * fps)
-  // NOTE: Don't subscribe to currentFrame here - it would cause re-renders every frame!
-  // Use refs to access it in callbacks instead (see currentFrameRef below)
   const selectItems = useSelectionStore((s) => s.selectItems)
   const selectMarker = useSelectionStore((s) => s.selectMarker)
   const clearItemSelection = useSelectionStore((s) => s.clearItemSelection)
   const activeTrackId = useSelectionStore((s) => s.activeTrackId)
   const isTranscriptionDialogOpen = useEditorStore((s) => s.transcriptionDialogDepth > 0)
-  // Granular selectors for drag state - avoid subscribing to entire dragState object
   const isDragging = useSelectionStore((s) => !!s.dragState?.isDragging)
   const containerRef = useRef<HTMLDivElement>(null)
   const zoomInteractionShieldRef = useRef<HTMLDivElement>(null)
@@ -818,7 +774,6 @@ export const TimelineContent = memo(function TimelineContent({
   const scrubTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const verticalScrollTargetRef = useRef<HTMLDivElement | null>(null)
 
-  // Preview frame hover state
   const setPreviewFrame = usePlaybackStore((s) => s.setPreviewFrame)
   const setPreviewFrameRef = useRef(setPreviewFrame)
   setPreviewFrameRef.current = setPreviewFrame
@@ -840,7 +795,6 @@ export const TimelineContent = memo(function TimelineContent({
   const maxTimelineFrameRef = useRef(maxTimelineFrame)
   maxTimelineFrameRef.current = maxTimelineFrame
 
-  // Clear previewFrame when playback starts
   useEffect(() => {
     return usePlaybackStore.subscribe((state, prev) => {
       if (state.isPlaying && !prev.isPlaying) {
@@ -862,15 +816,12 @@ export const TimelineContent = memo(function TimelineContent({
     }
   }, [isTranscriptionDialogOpen])
 
-  // Cleanup preview RAF on unmount
   useEffect(() => {
     return () => {
       cancelPendingHoverPreview()
     }
   }, [cancelPendingHoverPreview])
 
-  // Use refs to avoid callback recreation on every frame/zoom change
-  // Access currentFrame via store subscription (no re-renders) instead of hook
   const currentFrameRef = useRef(usePlaybackStore.getState().currentFrame)
   useEffect(() => {
     return usePlaybackStore.subscribe((state) => {
@@ -880,40 +831,25 @@ export const TimelineContent = memo(function TimelineContent({
 
   const frameToPixelsRef = useRef(frameToPixelsNow)
 
-  const actualDurationRef = useRef(10) // Initialize with minimum duration
+  const actualDurationRef = useRef(10)
 
-  // NOTE: itemsRef removed - use getState() on-demand or actualDurationRef for duration
-
-  // Momentum scrolling state
   const velocityXRef = useRef(0)
   const velocityYRef = useRef(0)
   const velocityZoomRef = useRef(0)
   const momentumIdRef = useRef<number | null>(null)
-  // Last momentum-frame timestamp; drives frame-rate-independent decay so flick
-  // and smoothed-wheel scrolling feel identical on 60/120/144Hz displays.
   const momentumLastTimeRef = useRef(0)
   const lastWheelTimeRef = useRef(0)
-  const zoomCursorXRef = useRef(0) // Cursor X position (relative to container) for zoom anchor
-  const pendingScrollRef = useRef<number | null>(null) // Queued scroll to apply after render
-  const lastZoomApplyTimeRef = useRef(0) // Throttle zoom updates in momentum loop
-  const ZOOM_UPDATE_INTERVAL = 50 // Match store throttle - update at most 20fps during momentum
+  const zoomCursorXRef = useRef(0)
+  const pendingScrollRef = useRef<number | null>(null)
+  const lastZoomApplyTimeRef = useRef(0)
+  const ZOOM_UPDATE_INTERVAL = 50
   const viewportSyncRafRef = useRef<number | null>(null)
   const queuedZoomLevelRef = useRef<number | null>(null)
   const queuedZoomScrollLeftRef = useRef<number | null>(null)
   const zoomApplyRafRef = useRef<number | null>(null)
-  // Latest known scrollLeft, kept fresh by the scroll handler. Declared here so
-  // scheduleViewportSync can hand it to syncViewportFromContainer instead of
-  // reading container.scrollLeft back (a forced reflow after a width write).
   const scrollLeftRef = useRef(0)
-  // The rendered content width is derived below and changes only with content,
-  // viewport size, or settled zoom. Keep it available to playback follow-scroll
-  // without reading container.scrollWidth on every clock frame.
   const timelineWidthRef = useRef(0)
 
-  // Cached viewport box dimensions. clientWidth/clientHeight are invariant under
-  // scroll and horizontal zoom (only the *content* width changes), so reading
-  // them every scroll/zoom frame forces a needless layout flush. A ResizeObserver
-  // refreshes this cache; we fall back to a live read until it has measured once.
   const viewportDimsRef = useRef<{
     width: number
     height: number
@@ -929,11 +865,6 @@ export const TimelineContent = memo(function TimelineContent({
     const viewportWidth = dims?.width ?? container.clientWidth
     const viewportHeight =
       dims?.height ?? tracksContainerRef.current?.clientHeight ?? container.clientHeight
-    // When the caller just wrote scrollLeft it passes that value so we can skip
-    // the read-back. Reading scrollLeft/scrollTop after a write forces a
-    // synchronous reflow — negligible normally, but ~16ms/frame at extreme zoom
-    // widths (>1M px). The main scroll container is overflow-y-hidden, so its
-    // scrollTop is always 0 in the known-value path.
     const scrollLeft = knownScrollLeft ?? container.scrollLeft
     const scrollTop = knownScrollLeft !== undefined ? 0 : container.scrollTop
     const viewport = {
@@ -954,14 +885,10 @@ export const TimelineContent = memo(function TimelineContent({
     if (viewportSyncRafRef.current !== null) return
     viewportSyncRafRef.current = requestAnimationFrame(() => {
       viewportSyncRafRef.current = null
-      // Pass the tracked scrollLeft (handleScroll updates it before scheduling)
-      // so the sync skips a container.scrollLeft read-back, which would force a
-      // synchronous reflow when a zoom width write landed the same frame.
       withPerfMeasure('tl.raf.viewportSync', () => syncViewportFromContainer(scrollLeftRef.current))
     })
   }, [syncViewportFromContainer])
 
-  // Merge external scrollRef with internal containerRef
   const mergedRef = useCallback(
     (node: HTMLDivElement | null) => {
       containerRef.current = node
@@ -981,13 +908,10 @@ export const TimelineContent = memo(function TimelineContent({
     [scrollRef],
   )
 
-  // Measure container width - run after render and on resize
   useEffect(() => {
     const updateWidth = () => {
       const container = containerRef.current
       if (!container) return
-      // Refresh the cached box dims (read here, on actual resizes only, instead
-      // of every scroll/zoom frame).
       const containerRect = container.getBoundingClientRect()
       viewportDimsRef.current = {
         width: container.clientWidth,
@@ -1000,14 +924,10 @@ export const TimelineContent = memo(function TimelineContent({
       syncViewportFromContainer()
     }
 
-    // Measure immediately
     updateWidth()
 
-    // Re-measure during idle in case DOM wasn't fully laid out on mount
     const idleId = requestIdleCallback(updateWidth)
 
-    // Measure on resize. A ResizeObserver catches panel/track-height changes that
-    // the window 'resize' event misses, and keeps the cached dims fresh.
     window.addEventListener('resize', updateWidth)
     const observedContainer = containerRef.current
     const observedTracks = tracksContainerRef.current
@@ -1017,10 +937,6 @@ export const TimelineContent = memo(function TimelineContent({
         if (entry.target === observedContainer) return true
         if (entry.target !== observedTracks) return false
 
-        // Live zoom intentionally changes the track surface width. Ignore those
-        // width-only notifications; measuring them would put a synchronous
-        // layout read back onto every zoom frame. Track-pane height changes still
-        // refresh viewport culling.
         const nextHeight = entry.contentRect.height
         if (Math.abs(nextHeight - lastTracksHeight) < 0.5) return false
         lastTracksHeight = nextHeight
@@ -1042,7 +958,6 @@ export const TimelineContent = memo(function TimelineContent({
     }
   }, [syncViewportFromContainer])
 
-  // Also remeasure when timeline content changes (might resize)
   useEffect(() => {
     if (containerRef.current) {
       const width = containerRef.current.clientWidth
@@ -1051,11 +966,8 @@ export const TimelineContent = memo(function TimelineContent({
       }
       syncViewportFromContainer()
     }
-  }, [furthestItemEndFrame, containerWidth, syncViewportFromContainer]) // Depends on content end, not full items array
+  }, [furthestItemEndFrame, containerWidth, syncViewportFromContainer])
 
-  // Persist scroll position after scrolling settles. Viewport culling already
-  // uses the dedicated viewport store on RAF; publishing this persistence-only
-  // value during the gesture wakes every subscriber to the timeline settings store.
   const scrollUpdateTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const SCROLL_PERSIST_DEBOUNCE_MS = 150
 
@@ -1090,7 +1002,6 @@ export const TimelineContent = memo(function TimelineContent({
     }
   }, [scheduleViewportSync])
 
-  // Restore scroll position from store on initial mount
   const initialScrollRestored = useRef(false)
   useEffect(() => {
     if (initialScrollRestored.current) return
@@ -1106,22 +1017,17 @@ export const TimelineContent = memo(function TimelineContent({
     initialScrollRestored.current = true
   }, [syncViewportFromContainer])
 
-  // Apply pending scroll AFTER render when DOM has updated width
-  // This ensures zoom anchor works correctly even when timeline extends beyond content
   useLayoutEffect(() => {
     const container = containerRef.current
     if (pendingScrollRef.current !== null && container) {
       const next = pendingScrollRef.current
       container.scrollLeft = next
       pendingScrollRef.current = null
-      // Keep scrollLeftRef fresh so the clamp effect below can decide without a
-      // forced scrollLeft read, and pass the known value to skip the read-back.
       scrollLeftRef.current = next
       syncViewportFromContainer(next)
     }
   })
 
-  // Scroll the timeline so a specific frame is visible (requested externally)
   const pendingScrollToFrame = useTimelineViewportStore((s) => s.pendingScrollToFrame)
   useEffect(() => {
     if (pendingScrollToFrame === null) return
@@ -1132,10 +1038,8 @@ export const TimelineContent = memo(function TimelineContent({
     const frameX = frameToPixelsRef.current(pendingScrollToFrame)
     const sl = container.scrollLeft
     const vw = container.clientWidth
-    // Already visible — nothing to do
     if (frameX >= sl && frameX <= sl + vw) return
 
-    // Center the frame in the viewport
     container.scrollLeft = Math.max(0, frameX - vw / 2)
     syncViewportFromContainer()
   }, [pendingScrollToFrame, syncViewportFromContainer])
@@ -1166,9 +1070,6 @@ export const TimelineContent = memo(function TimelineContent({
     allTracksScrollRef,
   ])
 
-  // Marquee selection - create items array for getBoundingRect lookups.
-  // selectItemIds memoizes the id array per items revision so the marquee layer
-  // doesn't re-allocate (or re-render) on unrelated item property updates.
   const itemIds = useItemsStore(selectItemIds)
 
   const handleMarqueeSelectionChange = useCallback(
@@ -1221,12 +1122,10 @@ export const TimelineContent = memo(function TimelineContent({
     }
   }, [])
 
-  // Track drag state to prevent deselection after drop
   useEffect(() => {
     if (isDragging) {
       dragWasActiveRef.current = true
     } else if (dragWasActiveRef.current) {
-      // Reset after a short delay when drag ends
       const timeout = setTimeout(() => {
         dragWasActiveRef.current = false
       }, 100)
@@ -1234,11 +1133,9 @@ export const TimelineContent = memo(function TimelineContent({
     }
   }, [isDragging])
 
-  // Track playhead/ruler scrubbing to prevent deselection after scrub ends
   useEffect(() => {
     const handleScrubStart = (e: MouseEvent) => {
       const target = e.target as HTMLElement
-      // Check if mousedown is on a playhead handle or timeline ruler
       if (target.closest('[data-playhead-handle]') || target.closest('.timeline-ruler')) {
         scrubWasActiveRef.current = true
       }
@@ -1246,13 +1143,11 @@ export const TimelineContent = memo(function TimelineContent({
 
     const handleScrubEnd = () => {
       if (scrubWasActiveRef.current) {
-        // Clear any existing timeout before scheduling a new one
         if (scrubTimeoutRef.current !== null) {
           clearTimeout(scrubTimeoutRef.current)
           scrubTimeoutRef.current = null
         }
 
-        // Reset after a short delay when scrub ends
         scrubTimeoutRef.current = setTimeout(() => {
           scrubWasActiveRef.current = false
           scrubTimeoutRef.current = null
@@ -1273,45 +1168,34 @@ export const TimelineContent = memo(function TimelineContent({
     }
   }, [])
 
-  // Click empty space to deselect items and markers (but preserve track selection)
   const handleContainerClick = (e: React.MouseEvent) => {
-    // Don't deselect if marquee selection, drag, or scrubbing just finished
     if (marqueeWasActiveRef.current || dragWasActiveRef.current || scrubWasActiveRef.current) {
       return
     }
 
-    // Don't deselect if clicking inside a context menu portal (Radix renders
-    // menus in a portal outside the timeline DOM, but React synthetic events
-    // still bubble through the component tree)
     const target = e.target as HTMLElement
     if (target.closest('[role="menu"]')) {
       return
     }
 
-    // Deselect items and markers if NOT clicking on a timeline item
     const clickedOnItem = target.closest('[data-item-id]')
 
     if (!clickedOnItem) {
       clearItemSelection()
-      selectMarker(null) // Also clear marker selection
+      selectMarker(null)
     }
   }
 
-  // Build snap targets for razor shift-snap (item edges, grid, playhead, markers)
-  // Called on-demand during mouse move — reads stores directly to avoid subscriptions
   const buildRazorSnapTargets = useCallback((): RazorSnapTarget[] => {
     const items = useItemsStore.getState().items
     const tracks = useItemsStore.getState().tracks
     const transitions = useTransitionsStore.getState().transitions
     const visibleTrackIds = getVisibleTrackIds(tracks)
 
-    // Item edges + transition midpoints
     const targets: RazorSnapTarget[] = getFilteredItemSnapEdges(items, transitions, visibleTrackIds)
 
-    // Playhead
     targets.push({ frame: Math.round(currentFrameRef.current), type: 'playhead' })
 
-    // Markers
     const markers = useMarkersStore.getState().markers
     for (const marker of markers) {
       targets.push({ frame: marker.frame, type: 'marker' })
@@ -1320,7 +1204,6 @@ export const TimelineContent = memo(function TimelineContent({
     return targets
   }, [])
 
-  // Preview scrubber: show ghost playhead on hover
   const handleTimelineMouseDownCapture = useCallback((e: React.MouseEvent) => {
     if (e.button !== 0) return
 
@@ -1333,9 +1216,6 @@ export const TimelineContent = memo(function TimelineContent({
       return
     }
 
-    // A press on track background is a potential marquee gesture. Freeze the
-    // skim target immediately so the few pixels before marquee activation do
-    // not briefly seek the preview away from the mouse-down frame.
     marqueePointerDownRef.current = true
     if (marqueeReleaseRafRef.current !== null) {
       cancelAnimationFrame(marqueeReleaseRafRef.current)
@@ -1372,8 +1252,6 @@ export const TimelineContent = memo(function TimelineContent({
       e.clientY <= rect.bottom
 
     if (pointerIsInsideTimeline && releasePreview) {
-      // Complete marquee teardown first. Its mouseup path may clear transient
-      // preview state later in the same event dispatch.
       marqueeReleaseRafRef.current = requestAnimationFrame(() => {
         marqueeReleaseRafRef.current = null
         setPreviewFrameRef.current(releasePreview.frame, releasePreview.itemId)
@@ -1408,10 +1286,6 @@ export const TimelineContent = memo(function TimelineContent({
 
   const handleTimelineMouseMove = useCallback(
     (e: React.MouseEvent) => {
-      // A hover-skim request that lands in the same frame as the first zoom
-      // wheel update makes the program monitor render a new preview frame while
-      // the dense timeline is also changing scale. Keep the last settled
-      // preview during zoom; the next real pointer move refreshes it.
       if (useZoomStore.getState().isZoomInteracting) {
         cancelPendingHoverPreview()
         return
@@ -1425,7 +1299,6 @@ export const TimelineContent = memo(function TimelineContent({
         return
       }
 
-      // Skip during playback
       if (usePlaybackStore.getState().isPlaying) {
         cancelPendingHoverPreview()
         if (usePlaybackStore.getState().previewFrame !== null) {
@@ -1447,7 +1320,6 @@ export const TimelineContent = memo(function TimelineContent({
         return
       }
 
-      // Skip during any drag (playhead drag, item drag, marquee)
       if (
         !marqueePointerDownRef.current &&
         (dragWasActiveRef.current || scrubWasActiveRef.current)
@@ -1459,13 +1331,10 @@ export const TimelineContent = memo(function TimelineContent({
       const scrollContainer = containerRef.current
       if (!scrollContainer) return
 
-      // Prefer the ResizeObserver-maintained box cache; a live rect read on every
-      // hover move can force a layout flush after gesture transform writes.
       const containerLeft =
         viewportDimsRef.current?.left ?? scrollContainer.getBoundingClientRect().left
       const x = e.clientX - containerLeft + scrollContainer.scrollLeft
 
-      // In razor mode with Shift held, snap to nearby targets
       const isRazor = useSelectionStore.getState().activeTool === 'razor'
       let frame: number
       if (isRazor && e.shiftKey) {
@@ -1487,7 +1356,6 @@ export const TimelineContent = memo(function TimelineContent({
         )
       }
 
-      // Detect hovered item
       const target = e.target as HTMLElement
       const itemEl = target.closest('[data-item-id]') as HTMLElement | null
       const itemId = itemEl?.dataset.itemId
@@ -1497,10 +1365,6 @@ export const TimelineContent = memo(function TimelineContent({
         return
       }
 
-      // Dense timelines give a wheel gesture one short intent window before
-      // starting the comparatively expensive program-monitor skim. This keeps
-      // normal hover responsive while allowing Ctrl/Cmd-wheel to cancel the
-      // pending preview before it can compete with the first zoom frame.
       cancelPendingHoverPreview()
       const schedulePreviewFrame = () => {
         previewDelayTimeoutRef.current = null
@@ -1531,22 +1395,14 @@ export const TimelineContent = memo(function TimelineContent({
     setPreviewFrameRef.current(null)
   }, [cancelPendingHoverPreview])
 
-  // Calculate the actual timeline duration and width based on content
-  // Uses derived furthestItemEndFrame selector instead of full items array
   const { actualDuration, timelineWidth } = useMemo(() => {
-    // Convert furthest item end from frames to seconds
     const furthestItemEnd = furthestItemEndFrame / fps
 
-    // Use actual content end, with minimum of 10 seconds for empty timelines
     const contentDuration = Math.max(furthestItemEnd, 10)
 
-    // Keep the visible fit behavior, but leave extra space after the project end
-    // so the user can still scroll a bit farther to the right when needed.
     const effectiveContainerWidth = containerWidth > 0 ? containerWidth : 1920
     const settledContentWidth = contentDuration * useZoomStore.getState().contentPixelsPerSecond
 
-    // Timeline width is based on content only - don't depend on scroll position
-    // This prevents feedback loops during zoom where scroll->width->scroll causes gradual shifts
     return {
       actualDuration: contentDuration,
       timelineWidth: getTimelineWidth({
@@ -1565,13 +1421,6 @@ export const TimelineContent = memo(function TimelineContent({
       return
     }
 
-    // Use the cached viewport width and tracked scrollLeft instead of reading
-    // container.clientWidth / container.scrollLeft. Both are layout reads that,
-    // after this render's width write, force a synchronous reflow every frame —
-    // ~16ms at extreme zoom widths. clientWidth is invariant under horizontal
-    // zoom, and scrollLeftRef is kept fresh by the scroll handler and the
-    // pending-scroll effect above. Fall back to a live read only before the
-    // ResizeObserver has measured (mount).
     const cachedWidth = viewportDimsRef.current?.width
     const viewportWidthForClamp = cachedWidth ?? container.clientWidth
     const maxScrollLeft = Math.max(0, timelineWidth - viewportWidthForClamp)
@@ -1581,15 +1430,10 @@ export const TimelineContent = memo(function TimelineContent({
       return
     }
 
-    // Clamp stale scroll after timeline shrink so ruler and tracks stay aligned
-    // without subscribing broad UI surfaces to item-array churn.
     container.scrollLeft = maxScrollLeft
     scrollLeftRef.current = maxScrollLeft
     syncViewportFromContainer(maxScrollLeft)
   }, [timelineWidth, syncViewportFromContainer])
-
-  // NOTE: itemsByTrack removed - TimelineTrack now fetches its own items
-  // This prevents cascade re-renders when only one track's items change
 
   const scheduleZoomApply = useCallback(
     (nextZoomLevel: number, nextScrollLeft: number) => {
@@ -1613,18 +1457,10 @@ export const TimelineContent = memo(function TimelineContent({
           }
 
           useZoomStore.getState().setZoomLevelImmediate(queuedZoomLevel)
-          // Live geometry subscribers update the scrollable width synchronously.
-          // Apply the matching anchor offset in the same frame so direction
-          // changes cannot paint at the previous scroll position.
           const container = containerRef.current
           if (container) {
             container.scrollLeft = queuedScrollLeft
             scrollLeftRef.current = queuedScrollLeft
-            // Edit's lower keyframe timeline derives its axis from this shared
-            // viewport plus the live zoom store. Publish the matching scroll
-            // immediately in the same RAF as the zoom update; the normal
-            // throttled scroll path would briefly combine the new scale with an
-            // old offset and put its playhead at a different screen position.
             syncViewportFromContainer(queuedScrollLeft, true)
             notifyTimelineLiveScroll(container)
           }
@@ -1724,7 +1560,6 @@ export const TimelineContent = memo(function TimelineContent({
     applyZoomWithPlayheadAnchor(newZoomLevel)
   }, [applyZoomWithPlayheadAnchor])
 
-  // Keep a ref to containerWidth for use in stable callbacks
   const containerWidthRef = useRef(containerWidth)
   containerWidthRef.current = containerWidth
 
@@ -1733,19 +1568,13 @@ export const TimelineContent = memo(function TimelineContent({
     if (!container) return
     clearQueuedZoomApply()
 
-    // Use refs for dynamic values to keep callback stable
     const effectiveContainerWidth =
       containerWidthRef.current > 0 ? containerWidthRef.current : container.clientWidth
 
-    // Use actualDurationRef which is kept in sync with timeline content
     const contentDuration = actualDurationRef.current
 
     const newZoomLevel = getZoomToFitLevel(effectiveContainerWidth, contentDuration)
 
-    // Apply zoom and reset scroll to start. This scroll is applied immediately,
-    // so do not leave a pending value behind: TimelineContent intentionally does
-    // not re-render for live wheel zoom and the stale zero would override the
-    // real anchored position on the next wheel event.
     pendingScrollRef.current = null
     scrollLeftRef.current = 0
     useZoomStore.getState().setZoomLevelSynchronized(newZoomLevel)
@@ -1761,13 +1590,11 @@ export const TimelineContent = memo(function TimelineContent({
 
       const currentFps = useTimelineSettingsStore.getState().fps
 
-      // At zoom 1, pixelsPerSecond = 100
       const targetPixelX = (centerFrame / currentFps) * 100
       const effectiveWidth =
         containerWidthRef.current > 0 ? containerWidthRef.current : container.clientWidth
       const newScrollLeft = Math.max(0, targetPixelX - effectiveWidth / 2)
 
-      // Queue scroll via pendingScrollRef so it applies AFTER the re-render
       pendingScrollRef.current = newScrollLeft
       scrollLeftRef.current = newScrollLeft
 
@@ -1776,13 +1603,11 @@ export const TimelineContent = memo(function TimelineContent({
     [clearQueuedZoomApply],
   )
 
-  // Register zoom-to-100 handler globally so keyboard shortcuts can use it
   useEffect(() => {
     registerZoomTo100(handleZoomTo100)
     return () => registerZoomTo100(null)
   }, [handleZoomTo100])
 
-  // Expose zoom handlers to parent component (only once on mount)
   useEffect(() => {
     if (onZoomHandlersReady) {
       onZoomHandlersReady({
@@ -1805,17 +1630,10 @@ export const TimelineContent = memo(function TimelineContent({
     [],
   )
 
-  // Momentum scroll/zoom loop using requestAnimationFrame
   const startMomentumScroll = useCallback(() => {
-    // Already running: the wheel handler has updated the velocity refs in place,
-    // so let the active RAF pick them up next frame. Cancelling and restarting on
-    // every wheel event during a continuous gesture would reset the frame-time to
-    // 0 each frame, corrupting the frame-rate-independent decay below.
     if (momentumIdRef.current !== null) {
       return
     }
-    // Starting from idle: reset frame-time so the first momentum frame is a clean
-    // 1-frame step rather than measuring the gap since the last gesture.
     momentumLastTimeRef.current = 0
 
     const momentumLoop = () => {
@@ -1829,21 +1647,14 @@ export const TimelineContent = memo(function TimelineContent({
       let hasScrollMomentum = false
       let hasZoomMomentum = false
 
-      // Frame-rate-independent decay: normalise to a 60Hz reference frame so the
-      // hand-tuned feel is preserved at 60Hz (frames ≈ 1) but no longer dies
-      // twice as fast on 120/144Hz displays. Clamp to avoid a jump on the first
-      // frame or after a tab stall.
       const now = performance.now()
       const last = momentumLastTimeRef.current
       momentumLastTimeRef.current = now
       const frames = last === 0 ? 1 : Math.min(4, Math.max(0, (now - last) / MOMENTUM_REF_FRAME_MS))
       const scrollDecay = Math.pow(SCROLL_FRICTION, frames)
 
-      // Apply velocity to scroll position
       if (Math.abs(velocityXRef.current) > SCROLL_MIN_VELOCITY) {
         container.scrollLeft += velocityXRef.current * frames
-        // Linked panels live outside this native scroller. Notify them inside
-        // the same RAF so their ruler/playhead update before this frame paints.
         notifyTimelineLiveScroll(container)
         velocityXRef.current *= scrollDecay
         hasScrollMomentum = true
@@ -1860,21 +1671,16 @@ export const TimelineContent = memo(function TimelineContent({
         velocityYRef.current = 0
       }
 
-      // Apply velocity to zoom using logarithmic scale for symmetric feel
-      // This makes zoom in and zoom out feel equally fast
       if (Math.abs(velocityZoomRef.current) > ZOOM_MIN_VELOCITY) {
         const timeSinceLastApply = now - lastZoomApplyTimeRef.current
 
-        // Calculate new velocity after decay
         const newVelocity = velocityZoomRef.current * ZOOM_FRICTION
         const isFinalUpdate = Math.abs(newVelocity) <= ZOOM_MIN_VELOCITY
 
-        // Apply zoom to store at throttled rate, or always on final update
         if (timeSinceLastApply >= ZOOM_UPDATE_INTERVAL || isFinalUpdate) {
           const currentZoom = useZoomStore.getState().level
-          // Work in log space: add velocity to log(zoom), then exponentiate
           const logZoom = Math.log(currentZoom)
-          const newLogZoom = logZoom - velocityZoomRef.current * 1.2 // Scale factor for feel
+          const newLogZoom = logZoom - velocityZoomRef.current * 1.2
           const newZoomLevel = Math.exp(newLogZoom)
           applyZoomWithCursorAnchor(newZoomLevel)
           lastZoomApplyTimeRef.current = now
@@ -1886,7 +1692,6 @@ export const TimelineContent = memo(function TimelineContent({
         velocityZoomRef.current = 0
       }
 
-      // Continue loop if still moving
       if (hasScrollMomentum || hasZoomMomentum) {
         momentumIdRef.current = requestAnimationFrame(momentumLoop)
       } else {
@@ -1911,8 +1716,6 @@ export const TimelineContent = memo(function TimelineContent({
       height: cached?.fullHeight ?? rect?.height ?? container.clientHeight,
     })
     shield.style.left = `${shieldBounds.left}px`
-    // Keep the ruler interactive while content geometry settles. A ruler press
-    // owns transport immediately and must never land on this track-only shield.
     shield.style.top = `${shieldBounds.top}px`
     shield.style.width = `${shieldBounds.width}px`
     shield.style.height = `${shieldBounds.height}px`
@@ -1926,8 +1729,6 @@ export const TimelineContent = memo(function TimelineContent({
       if (shield) shield.style.display = 'none'
     }
 
-    // HMR or a remount can preserve an imperative `display: block` write after
-    // the zoom store has already settled. Reconcile the DOM immediately.
     hideShieldIfSettled(useZoomStore.getState().isZoomInteracting)
     return useZoomStore.subscribe((state, previousState) => {
       if (!state.isZoomInteracting && previousState.isZoomInteracting) {
@@ -1936,7 +1737,6 @@ export const TimelineContent = memo(function TimelineContent({
     })
   }, [])
 
-  // Cleanup momentum on unmount
   useEffect(() => {
     return () => {
       if (momentumIdRef.current !== null) {
@@ -1948,39 +1748,30 @@ export const TimelineContent = memo(function TimelineContent({
     }
   }, [])
 
-  // Attach non-passive wheel event listener to allow preventDefault
-  // React's onWheel is passive by default in modern browsers
   useEffect(() => {
     const container = containerRef.current
     if (!container) return
 
     const wheelHandler = (event: WheelEvent) => {
-      // Prevent native scroll/zoom behavior for all cases we handle
       event.preventDefault()
 
       const now = performance.now()
       const timeDelta = now - lastWheelTimeRef.current
       lastWheelTimeRef.current = now
 
-      // If a new gesture starts (after pause), reset all velocities
       if (timeDelta > SCROLL_GESTURE_TIMEOUT) {
         velocityXRef.current = 0
         velocityYRef.current = 0
         velocityZoomRef.current = 0
       }
 
-      // Ctrl/Cmd + scroll = discrete zoom in 10% increments (anchored to cursor position)
       if (event.ctrlKey || event.metaKey) {
         velocityXRef.current = 0
         velocityYRef.current = 0
         velocityZoomRef.current = 0
         showZoomInteractionShield()
-        // The pointer move that positions a cursor for zoom may have queued a
-        // hover preview for this same RAF. Cancel it before scheduling zoom so
-        // preview rendering cannot compete with the first scale frame.
         cancelPendingHoverPreview()
 
-        // Capture cursor position for anchor zoom
         const containerLeft =
           viewportDimsRef.current?.left ?? container.getBoundingClientRect().left
         zoomCursorXRef.current = event.clientX - containerLeft
@@ -1990,7 +1781,6 @@ export const TimelineContent = memo(function TimelineContent({
         return
       }
 
-      // Alt + scroll = resize track heights in the hovered zone
       if (event.altKey) {
         const sectionEl =
           event.target instanceof Element
@@ -2009,11 +1799,9 @@ export const TimelineContent = memo(function TimelineContent({
         return
       }
 
-      // Reset zoom velocity for scroll operations
       velocityZoomRef.current = 0
       const smoothingFactor = 1 - SCROLL_SMOOTHING
 
-      // Shift + scroll = vertical scroll ONLY
       if (event.shiftKey) {
         verticalScrollTargetRef.current = getVerticalScrollTarget(event.target)
         velocityXRef.current = 0
@@ -2021,7 +1809,6 @@ export const TimelineContent = memo(function TimelineContent({
         velocityYRef.current = velocityYRef.current * smoothingFactor + delta * SCROLL_SMOOTHING
       } else {
         verticalScrollTargetRef.current = null
-        // Default scroll = horizontal scroll ONLY
         velocityYRef.current = 0
         const delta = (event.deltaY || event.deltaX) * SCROLL_SENSITIVITY
         velocityXRef.current = velocityXRef.current * smoothingFactor + delta * SCROLL_SMOOTHING
@@ -2030,7 +1817,6 @@ export const TimelineContent = memo(function TimelineContent({
       startMomentumScroll()
     }
 
-    // Add with { passive: false } to allow preventDefault
     container.addEventListener('wheel', wheelHandler, { passive: false })
 
     return () => {
@@ -2077,7 +1863,6 @@ export const TimelineContent = memo(function TimelineContent({
     ? videoSectionHasOverflow || audioSectionHasOverflow
     : singleSectionHasOverflow
 
-  // Stable children reference for TimelineTrackSectionsSurface memo boundary
   const trackSurfaceOverlayChildren = useMemo(
     () => (
       <>

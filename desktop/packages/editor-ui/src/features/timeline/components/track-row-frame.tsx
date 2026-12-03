@@ -20,9 +20,6 @@ interface TrackSectionDividerProps {
   onMouseDown?: (event: MouseEvent<HTMLButtonElement>) => void
 }
 
-/**
- * Keeps the row separator outside the lane content so clips can fill the row.
- */
 function TrackRowFrameBase({
   children,
   className,

@@ -1,14 +1,3 @@
-/**
- * The rows of the clip panel's Playback section that set motion blur (design 7.2, section 4.7; design 9.2, section
- * 7): a switch, and while it is on the amount (a slider in RSMB's units, 0.5 = 180 degrees) and the smooth slow
- * motion. `video-section.tsx` draws them with one line, so the fork needs no other element in the clip panel.
- *
- * They are hidden while the `motionBlur` feature switch is off, and for a selection with no clip that can carry blur.
- * Every change goes through `setMotionBlur`, so the switch, each amount and each smooth slow motion choice (off, frame
- * blending, optical flow: task 11.12) are one undo step however many clips are selected; the slider stores once, on
- * release. With optical flow, `OpticalFlowRows` adds its motion detail and hard edges (design 11.24).
- */
-
 import { useTranslation } from 'react-i18next'
 import { Switch } from '@/components/ui/switch'
 import {
@@ -35,21 +24,16 @@ import {
 } from '../settings'
 import type { FlowDetail, FlowEdges, MotionBlurSettings, ShutterDegrees, SmoothSlowMotion } from '../types'
 
-/** The select's value for "off": smooth slow motion is absent from the settings */
 const SMOOTH_OFF = 'off'
 
-/** The smooth slow motion select's choices, in its order */
 const SMOOTH_CHOICES: readonly (SmoothSlowMotion | typeof SMOOTH_OFF)[] = [SMOOTH_OFF, ...SMOOTH_SLOW_MOTION]
 
-/** The slider stores on release only: a drag previews nothing (each stored value is a blur the renderer must redo) */
 const NO_LIVE_CHANGE = () => {}
 
 interface MotionBlurRowsProps {
-  /** The selected items; the rows work on the video clips among them that can carry blur */
   items: TimelineItem[]
 }
 
-/** The fastest speed of a clip: its constant speed, or its curve's peak. */
 function peakSpeed(item: VideoItem): number {
   const keys = item.speedCurve?.keys
   if (keys !== undefined && keys.length > 0) return Math.max(...keys.map((key) => key.speed))
@@ -79,7 +63,6 @@ export function MotionBlurRows({ items }: MotionBlurRowsProps) {
     blend: t('editor.videoSection.smoothSlowMotionBlend', { defaultValue: 'Frame blending' }),
     'optical-flow': t('editor.videoSection.smoothSlowMotionFlow', { defaultValue: 'Optical flow' }),
   }
-  /** The blur settings the rows show (shutter, smooth slow motion, optical flow's two), one of them changed. */
   const settingsWith = (change: {
     shutterDegrees?: ShutterDegrees
     smoothSlowMotion?: SmoothSlowMotion | typeof SMOOTH_OFF

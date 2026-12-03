@@ -1,11 +1,3 @@
-/**
- * Motion-text actions — apply/update/remove per-slot text animations on text
- * items. The spec lives on the timeline item (`TextItem.textMotion`, see
- * src/types/text-motion.ts), so these wrap `_updateItem` in a single undo
- * block, mirroring motion-modifier-actions.ts. Applying a slot replaces any
- * existing effect in that slot (apply == set, not stack).
- */
-
 import type {
   TextMotionEffect,
   TextMotionEffectBase,
@@ -25,8 +17,6 @@ import type { TimelineSnapshot } from '../commands/types'
 import { execute } from './shared'
 import { createLogger, createOperationId } from '@/shared/logging/logger'
 
-// Function declaration (not a module-scope const) to avoid temporal dead zone
-// errors in production chunk ordering — see CLAUDE.md gotchas / shared.ts.
 function getLog() {
   return createLogger('TextMotionActions')
 }
@@ -37,11 +27,6 @@ const SLOT_PRESET_IDS: Record<TextMotionSlot, readonly string[]> = {
   loop: TEXT_MOTION_LOOP_PRESET_IDS,
 }
 
-/**
- * Guard against a slot/effect mismatch — `TextMotionEffect` is a per-slot
- * presetId union, so a `loop` preset written into the `in` slot would be
- * silently invalid data (and dropped by the load sanitizer).
- */
 function effectMatchesSlot(slot: TextMotionSlot, effect: TextMotionEffect): boolean {
   return SLOT_PRESET_IDS[slot].includes(effect.presetId)
 }
@@ -54,7 +39,6 @@ function withSlotEffect(
   return { ...existing, [slot]: effect } as TextMotionSpec
 }
 
-/** Remove one slot; an empty spec collapses to `undefined` (field cleared). */
 function withoutSlotEffect(
   existing: TextMotionSpec | undefined,
   slot: TextMotionSlot,
@@ -66,10 +50,6 @@ function withoutSlotEffect(
   return next
 }
 
-/**
- * Set a slot's effect on every text item in the selection (single undo
- * entry). Non-text items are skipped. Returns the number of items updated.
- */
 export function applyTextMotionEffect(
   itemIds: string[],
   slot: TextMotionSlot,
@@ -113,13 +93,6 @@ export function applyTextMotionEffect(
   }
 }
 
-/**
- * Live (no-undo) partial update of a slot's parameters — for panel slider
- * drags. Each call mutates the store directly so the preview tracks the drag;
- * undo is added once at the end of the gesture via
- * {@link commitTextMotionEdit}. Items without the slot are skipped (there is
- * nothing to partially update).
- */
 export function updateTextMotionLive(
   itemIds: string[],
   slot: TextMotionSlot,
@@ -138,22 +111,14 @@ export function updateTextMotionLive(
   }
 }
 
-/** Snapshot before a live text-motion edit gesture (drag start). */
 export function beginTextMotionEdit(): TimelineSnapshot {
   return captureSnapshot()
 }
 
-/**
- * Close a live text-motion edit gesture: record a single undo entry spanning
- * the whole drag (against the pre-drag `before` snapshot) and mark the
- * project dirty.
- */
 export function commitTextMotionEdit(
   before: TimelineSnapshot,
   meta?: { slot?: TextMotionSlot; itemIds?: string[] },
 ): void {
-  // Thread the gesture's slot + edited items into the command payload so the
-  // undo entry carries context (and `ids` feeds the count in its label).
   const payload: Record<string, unknown> = {}
   if (meta?.slot) payload.slot = meta.slot
   if (meta?.itemIds && meta.itemIds.length > 0) payload.ids = meta.itemIds
@@ -161,11 +126,6 @@ export function commitTextMotionEdit(
   useTimelineSettingsStore.getState().markDirty()
 }
 
-/**
- * Remove a slot's effect from every listed item (single undo entry). When the
- * last slot is removed, `textMotion` collapses to `undefined`. Returns the
- * number of items that actually had the slot removed.
- */
 export function removeTextMotionEffect(itemIds: string[], slot: TextMotionSlot): number {
   if (itemIds.length === 0) return 0
 

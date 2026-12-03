@@ -5,7 +5,6 @@ import { Input } from '@/components/ui/input'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
 interface AnimationPresetToolbarProps {
-  /** Whether the selection carries anything capturable (gates the save button). */
   canCapture: boolean
   searchQuery: string
   onSearchQueryChange: (value: string) => void
@@ -15,7 +14,6 @@ interface AnimationPresetToolbarProps {
   t: (key: string, options?: Record<string, unknown>) => string
 }
 
-/** Library header (title + save) and the search / compatible-only filter row. */
 export const AnimationPresetToolbar = memo(function AnimationPresetToolbar({
   canCapture,
   searchQuery,

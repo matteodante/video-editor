@@ -31,7 +31,6 @@ interface TtsEngineVoiceFieldsProps {
   t: TFunction
 }
 
-/** Engine picker with its support popover, plus the voice and language pickers. */
 export function TtsEngineVoiceFields({
   engine,
   onEngineChange,

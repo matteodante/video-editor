@@ -1,8 +1,3 @@
-/**
- * Cross-feature contract — scene-browser uses the embeddings provider for
- * semantic search (query embedding + background indexer).
- */
-
 export {
   embeddingsProvider,
   EMBEDDING_MODEL_ID,

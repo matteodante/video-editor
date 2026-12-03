@@ -12,17 +12,12 @@ import numpy as np
 import onnx
 from onnx import TensorProto, helper, numpy_helper
 
-OFF = [(-1,-1),(-1,0),(-1,1),(0,-1),(0,0),(0,1),(1,-1),(1,0),(1,1)]  # (dx, dy)
+OFF = [(-1,-1),(-1,0),(-1,1),(0,-1),(0,0),(0,1),(1,-1),(1,0),(1,1)]
 
 def mats(flat, n):
-    a = np.asarray(flat, np.float32).reshape(n, 4, 4)   # [tap][col][row] (WGSL column-major)
-    return np.transpose(a, (0, 2, 1))                   # [tap][out][in]
+    a = np.asarray(flat, np.float32).reshape(n, 4, 4)
+    return np.transpose(a, (0, 2, 1))
 
-# A WebGPU compute stage may bind at most `maxStorageBuffersPerShaderStage` buffers, and the
-# default is 8. onnxruntime-web's Concat kernel binds one per input plus one for the output, so a
-# 14-way concat needs 15 and the pipeline silently fails to compile -- as an uncaptured validation
-# error, not a thrown exception, so nothing falls back to wasm. Concatenation along the channel
-# axis is associative, so build a tree instead. Arity 4 keeps every node at 5 buffers.
 MAX_CONCAT_ARITY = 4
 
 
@@ -37,7 +32,7 @@ def concat_tree(nodes, inputs, output, tag=None):
     partials = []
     for gi, group in enumerate(groups):
         if len(group) == 1:
-            partials.append(group[0])  # already a single tensor; nothing to join
+            partials.append(group[0])
             continue
         name = f'{tag}_g{gi}'
         nodes.append(helper.make_node('Concat', group, [name], axis=1))
@@ -80,10 +75,9 @@ def build(weights_path, out_path):
     names = [n for n, l in layers.items() if l['type'] == 'conv']
     first, mids, head = names[0], names[1:7], names[7:10]
 
-    # --- first conv: 4 input channels with alpha == 1; fold that column into the bias ---
     l = layers[first]
-    K = mats(l['weights'], 9)                       # [tap][out][in=4]
-    b = np.asarray(l['bias'], np.float32) + K[:, :, 3].sum(axis=0)   # alpha contribution
+    K = mats(l['weights'], 9)
+    b = np.asarray(l['bias'], np.float32) + K[:, :, 3].sum(axis=0)
     W = np.zeros((4, 3, 3, 3), np.float32)
     for i, (dx, dy) in enumerate(OFF):
         W[:, :, dy + 1, dx + 1] = K[i][:, 0:3]
@@ -106,7 +100,6 @@ def build(weights_path, out_path):
                                       [f'a{j}'], kernel_shape=[3, 3], pads=[1, 1, 1, 1]))
         acts.append(f'a{j}')
 
-    # --- head: 1x1 over CReLU of all 7 skip buffers (56 channels) ---
     parts = []
     for k, a in enumerate(acts):
         p, n = crelu(a, f'h{k}')
@@ -115,7 +108,7 @@ def build(weights_path, out_path):
 
     outs = []
     for hi, name in enumerate(head):
-        M = mats(layers[name]['weights'], 14)        # [2b] pos, [2b+1] neg
+        M = mats(layers[name]['weights'], 14)
         W = np.zeros((4, 56, 1, 1), np.float32)
         for b_i in range(7):
             W[:, b_i*8 : b_i*8+4, 0, 0] = M[2*b_i]

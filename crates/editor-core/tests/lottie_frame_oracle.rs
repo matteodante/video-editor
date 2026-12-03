@@ -1,6 +1,3 @@
-//! Lottie timing against 0.1.11's own answers (`tests/fixtures/lottie-frame-0.1.11.json`, made by
-//! `v2/tools/lottie-frame-fixture.mjs` running `mapTimelineFrameToLottieFrame`): every frame equal to its bits.
-
 use editor_core::lottie::{LoopMode, LottieTiming, lottie_frame};
 use serde_json::Value;
 

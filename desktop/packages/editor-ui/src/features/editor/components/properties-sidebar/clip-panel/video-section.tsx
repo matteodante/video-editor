@@ -159,13 +159,6 @@ function getCropPropertyValuesByItemId(
   )
 }
 
-/**
- * Playback section - playback rate, video fades, and edge crop.
- *
- * Speed changes affect clip duration (rate stretch behavior):
- * - Faster speed = shorter clip (same content plays faster)
- * - Slower speed = longer clip (same content plays slower)
- */
 export function VideoSection({ items }: VideoSectionProps) {
   const { t } = useTranslation()
   const currentFrame = useThrottledFrame()
@@ -223,9 +216,6 @@ export function VideoSection({ items }: VideoSectionProps) {
   }, [cropItems, currentFrame, keyframesByItemId])
 
   const speed = getMixedValue(videoItems, (item) => item.speed, 1)
-  // "Curve…" opens the speed curve dock for exactly one clip: the design's panel edits one curve,
-  // so a multi-selection and a composition (whose time is not source frames) are disabled with the
-  // reason on the button (design 7.1, sections 4.6 and 4.8).
   const openSpeedCurvePanel = useSpeedCurvePanelStore((s) => s.open)
   const speedCurveTarget = items.length === 1 ? (items[0] ?? null) : null
   const speedCurveDisabledReason =
@@ -589,7 +579,6 @@ export function VideoSection({ items }: VideoSectionProps) {
                 title={speedCurveDisabledReason ?? undefined}
                 onClick={() => {
                   if (!speedCurveTarget) return
-                  // One dock at a time: the keyframe editor and the curve editor share the bottom.
                   useSelectionStore.getState().setEditKeyframePanelOpen(false)
                   openSpeedCurvePanel(speedCurveTarget.id)
                 }}

@@ -59,11 +59,10 @@ Options:
 }
 
 function resolveBundledOrRepoPaths() {
-  // Packaged layout: <resources>/app/mcp/{setup-agent.mjs, launcher.mjs, skills/video-editor/SKILL.md}
   const packagedLauncher = path.join(SCRIPT_DIR, 'launcher.mjs')
   const packagedSkill = path.join(SCRIPT_DIR, 'skills', 'video-editor', 'SKILL.md')
   if (existsSync(packagedLauncher) && existsSync(path.join(SCRIPT_DIR, 'server', 'src', 'index.mjs'))) {
-    const appDir = path.dirname(SCRIPT_DIR) // .../Resources/app
+    const appDir = path.dirname(SCRIPT_DIR)
     let runtimeCommand = process.execPath
     let needsElectronAsNode = Boolean(process.versions.electron)
     if (!needsElectronAsNode) {
@@ -92,7 +91,6 @@ function resolveBundledOrRepoPaths() {
     }
   }
 
-  // Source checkout layout: <repo>/scripts/setup-agent.mjs
   const repoRoot = path.resolve(SCRIPT_DIR, '..')
   const workspaceLauncher = path.join(repoRoot, 'desktop', 'apps', 'standalone', 'scripts', 'mcp-launcher.mjs')
   const workspaceSkill = path.join(repoRoot, 'skills', 'video-editor', 'SKILL.md')

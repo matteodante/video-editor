@@ -126,11 +126,6 @@ export function getPropertyAccordionGroups(
   return groups
 }
 
-/**
- * Visual row hierarchy. The Parameters menu keeps one top-level Effects toggle,
- * while the editor itself splits those rows by effect instance so parameter
- * names can stay short and readable.
- */
 export function getPropertyDisplayGroups(
   properties: readonly AnimatableProperty[],
 ): PropertyAccordionGroup[] {

@@ -1,4 +1,3 @@
-/** Shared pointer lifecycle for Parent, Property Link, and Expression pick whips. */
 import {
   useCallback,
   useEffect,

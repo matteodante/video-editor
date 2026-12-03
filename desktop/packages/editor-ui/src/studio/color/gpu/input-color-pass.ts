@@ -1,74 +1,31 @@
-/**
- * The input colour stage on the GPU: one render pipeline that turns a source frame's code values
- * into display-referred RGB, implementing `InputColorPass` (design 5.1 §4.6).
- *
- * The shader is `transform()` of `../display.ts` in WGSL, in its order: decode the code with the
- * profile's curve, map linear light with the profile's gamut matrix, apply the shoulder, and encode
- * with the sRGB transfer function. `none` copies the input through untouched. The fragment stage
- * reads the input with `textureLoad`, so a pixel is never filtered and the frame keeps its size.
- *
- * **The uniform.** One buffer of 16 floats per profile, in the layout `inputColorShader`'s
- * `Uniforms` struct declares: the decode's mode and D-Log M's three fitted constants, the 9 gamut
- * coefficients, and the shoulder's two numbers and its on/off flag. The published D-Log formula's
- * constants do not fit in a uniform of 16 floats beside the fitted curve's, so they are compiled
- * into the shader from `DLOG_CURVE` (as `source-pass.ts` compiles in `PRECISE_SOURCE_CODE_MAX`):
- * they are a published, fixed formula, while the fitted D-Log M numbers are data a later DJI family
- * replaces. The buffer is written once per profile at build time — `encode` records a pass, and two
- * passes recorded into one encoder before a submit would otherwise both read the last profile.
- *
- * Both target formats the product has are supported: `rgba16float` (the precise path) and
- * `rgba8unorm` (today's preview, 8 bits per design 3.1 §0 decision 7). One pass instance is built
- * per target format, as with the stabilization stage; the input may be either format, and the
- * shader's binding is `unfilterable-float` so no filtering is ever applied.
- */
-
 import { D_GAMUT_TO_REC709, DLOG_M_TO_REC709, type Matrix3 } from '../gamut'
 import { DLOG_CURVE, DLOG_M_CURVE, DLOG_SHOULDER, type Shoulder } from '../profiles'
 import type { ColorProfileId, InputColorPass } from '../types'
 import { FULLSCREEN_VERTEX_WGSL, assertPassSize, createPassPipeline } from './pass'
 
-/** Floats in the input colour pass's uniform: the four `vec4f` of the shader's `Uniforms` struct. */
 export const INPUT_COLOR_UNIFORM_FLOATS = 16
 
-/** Bytes in that uniform: 16 floats. */
 export const INPUT_COLOR_UNIFORM_BYTES = INPUT_COLOR_UNIFORM_FLOATS * 4
 
-/**
- * The texture formats the pass reads and writes: the normalized float formats of design 5.1's
- * precise path and of today's 8-bit preview. An integer texture has no code in 0..1 to transform.
- */
 export const INPUT_COLOR_FORMATS: readonly GPUTextureFormat[] = ['rgba8unorm', 'rgba16float']
 
-/**
- * The profile ids as the uniform's first float spells them: the shader switches on this number, and
- * `packInputColorUniforms` writes it.
- */
 export const INPUT_COLOR_MODES: Record<ColorProfileId, number> = {
   none: 0,
   dlog: 1,
   'dlog-m': 2,
 }
 
-/** The profile ids, in one place for building their uniform buffers. */
 const PROFILES: readonly ColorProfileId[] = ['none', 'dlog', 'dlog-m']
 
-/** The identity, for the profile whose matrix is never applied ('none' returns before it). */
 const IDENTITY_MATRIX: Matrix3 = [1, 0, 0, 0, 1, 0, 0, 0, 1]
 
-/** What one profile's uniform holds: its mode, its fitted curve, its matrix and its shoulder. */
 interface ColorPipeline {
   readonly mode: number
-  /** The fitted three constants `(x^p − b·x^q)/(1 − b)`, for D-Log M only. */
   readonly decode: { readonly p: number; readonly q: number; readonly b: number } | null
   readonly matrix: Matrix3
   readonly shoulder: Shoulder | null
 }
 
-/**
- * The two transforms of `../display.ts`, with the same constants: D-Log is the published decode
- * plus D-Gamut and the fitted shoulder, D-Log M is the fitted curve and matrix with no shoulder
- * (design 5.1 §4.1, §4.2).
- */
 const PIPELINES: Record<ColorProfileId, ColorPipeline> = {
   none: { mode: INPUT_COLOR_MODES.none, decode: null, matrix: IDENTITY_MATRIX, shoulder: null },
   dlog: {
@@ -85,16 +42,6 @@ const PIPELINES: Record<ColorProfileId, ColorPipeline> = {
   },
 }
 
-/**
- * One profile's 16 uniform floats, in the layout `inputColorShader`'s `Uniforms` struct declares:
- *
- * ```
- * 0..3    decode.x: the mode; decode.y/z/w: D-Log M's p, q and b
- * 4..7    row0.xyz: the matrix's first row; row0.w: the shoulder's exposure
- * 8..11   row1.xyz: the matrix's second row; row1.w: the shoulder's white point
- * 12..15  row2.xyz: the matrix's third row; row2.w: 1 when the shoulder applies, 0 when it does not
- * ```
- */
 export function packInputColorUniforms(profile: ColorProfileId): Float32Array {
   const pipeline = PIPELINES[profile]
   const floats = new Float32Array(INPUT_COLOR_UNIFORM_FLOATS)
@@ -118,20 +65,11 @@ export function packInputColorUniforms(profile: ColorProfileId): Float32Array {
   return floats
 }
 
-/**
- * A constant as WGSL spells a float: an integer gets its `.0`, so `1` never compiles as an integer
- * where the shader's `f32` is wanted.
- */
 function wgslFloat(value: number): string {
   return Number.isInteger(value) ? `${value}.0` : `${value}`
 }
 
-/**
- * The input colour pass's fragment stage: `transform()` of `../display.ts`, in its order. The D-Log
- * decode's published constants are compiled in from `DLOG_CURVE`; everything that changes per
- * profile arrives in the uniform. The text is a module constant: it is data, not a step.
- */
-const INPUT_COLOR_FRAGMENT_WGSL = /* wgsl */ `
+const INPUT_COLOR_FRAGMENT_WGSL = `
 struct Uniforms {
   decode: vec4f,
   row0: vec4f,
@@ -224,21 +162,15 @@ fn fragmentMain(@builtin(position) position: vec4f) -> @location(0) vec4f {
 }
 `
 
-/**
- * The input colour pass's shader: the full-screen vertex stage and the fragment stage that ports
- * `transform()` of `../display.ts`.
- */
 export function inputColorShader(): string {
   return `${FULLSCREEN_VERTEX_WGSL}${INPUT_COLOR_FRAGMENT_WGSL}`
 }
 
-/** The pass's formats: what the caller feeds it and what it draws into. */
 export interface InputColorFormats {
   readonly input: GPUTextureFormat
   readonly output: GPUTextureFormat
 }
 
-/** Throws unless a format is one the pass's shader reads or writes. */
 function assertFormat(
   functionName: string,
   what: 'input' | 'output',
@@ -252,7 +184,6 @@ function assertFormat(
   }
 }
 
-/** The pass's bindings: the profile's uniform and the frame it reads. */
 function inputColorLayout(device: GPUDevice): GPUBindGroupLayout {
   return device.createBindGroupLayout({
     label: 'input colour',
@@ -271,11 +202,6 @@ function inputColorLayout(device: GPUDevice): GPUBindGroupLayout {
   })
 }
 
-/**
- * One uniform buffer for each profile, written once: `encode` records a pass, and two passes
- * recorded into one encoder before a submit would both read the last profile if the buffer were
- * shared and rewritten.
- */
 function profileUniforms(device: GPUDevice): Record<ColorProfileId, GPUBuffer> {
   const uniforms = {} as Record<ColorProfileId, GPUBuffer>
   for (const profile of PROFILES) {
@@ -290,11 +216,6 @@ function profileUniforms(device: GPUDevice): Record<ColorProfileId, GPUBuffer> {
   return uniforms
 }
 
-/**
- * Builds the input colour pass for one target format, as the stabilization stage does for its own:
- * the pipeline, its bind group layout, and the profiles' uniform buffers. Build it once per device
- * and format, not per frame; `encode` records one draw into the caller's encoder.
- */
 export async function createInputColorPass(
   device: GPUDevice,
   formats: InputColorFormats,
@@ -335,8 +256,6 @@ export async function createInputColorPass(
       })
       pass.setPipeline(pipeline)
       pass.setBindGroup(0, bindGroup)
-      // The viewport is the size the caller names, so a view of a larger texture draws the frame
-      // and not its padding; a size larger than the target is a WebGPU validation error.
       pass.setViewport(0, 0, size.width, size.height, 0, 1)
       pass.draw(3)
       pass.end()

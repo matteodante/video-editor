@@ -1,34 +1,17 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
-
 export interface WindowPortalProps {
-  /** Content rendered inside the external window */
   children: ReactNode
-  /** Window title */
   title: string
-  /** Window width (inner/content-area pixels) */
   width?: number
-  /** Window height (inner/content-area pixels) */
   height?: number
-  /** localStorage key for persisting window position */
   storageKey?: string
-  /** Reuse an already-opened window (useful for pop-out actions initiated by a click) */
   externalWindow?: Window | null
-  /** Called when opening a fresh external window is blocked */
   onBlocked?: () => void
-  /** When true, window height fits content after first render */
   autoHeight?: boolean
-  /** Called when the external window is closed by the user */
   onClose: () => void
 }
-
-// ---------------------------------------------------------------------------
-// Helpers — position only (size comes from props)
-// ---------------------------------------------------------------------------
 
 interface WindowPosition {
   left: number
@@ -67,12 +50,7 @@ function savePosition(key: string, pos: WindowPosition): void {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Copy styles from parent window to child window
-// ---------------------------------------------------------------------------
-
 function copyStyles(sourceDoc: Document, targetDoc: Document): void {
-  // Copy <link> stylesheets
   for (const link of Array.from(sourceDoc.querySelectorAll('link[rel="stylesheet"]'))) {
     const clone = targetDoc.createElement('link')
     clone.rel = 'stylesheet'
@@ -80,35 +58,27 @@ function copyStyles(sourceDoc: Document, targetDoc: Document): void {
     targetDoc.head.appendChild(clone)
   }
 
-  // Copy <style> elements (includes Tailwind's generated styles)
   for (const style of Array.from(sourceDoc.querySelectorAll('style'))) {
     const clone = targetDoc.createElement('style')
     clone.textContent = style.textContent
     targetDoc.head.appendChild(clone)
   }
 
-  // Copy CSS custom properties from :root / <html>
   const rootStyles = sourceDoc.documentElement.getAttribute('style')
   if (rootStyles) {
     targetDoc.documentElement.setAttribute('style', rootStyles)
   }
 
-  // Copy class names from <html> (dark mode class, etc.)
   const rootClasses = sourceDoc.documentElement.className
   if (rootClasses) {
     targetDoc.documentElement.className = rootClasses
   }
 
-  // Copy inline styles from <body> if any
   const bodyStyles = sourceDoc.body.getAttribute('style')
   if (bodyStyles) {
     targetDoc.body.setAttribute('style', bodyStyles)
   }
 }
-
-// ---------------------------------------------------------------------------
-// Component
-// ---------------------------------------------------------------------------
 
 export function WindowPortal({
   children,
@@ -127,8 +97,6 @@ export function WindowPortal({
   onCloseRef.current = onClose
   const onBlockedRef = useRef(onBlocked)
   onBlockedRef.current = onBlocked
-  // Track whether the component is mounted. Used to distinguish real unmount
-  // from StrictMode cleanup — we only close the window on real unmount.
   const mountedRef = useRef(true)
 
   useEffect(() => {
@@ -146,7 +114,6 @@ export function WindowPortal({
     }
     const pos = storageKey ? loadPosition(storageKey, defaultPos, width, height) : defaultPos
 
-    // Reuse a provided window or one from a previous mount (survives StrictMode double-mount)
     let externalWindow = providedExternalWindow ?? externalWindowRef.current
     if (!(externalWindow && !externalWindow.closed)) {
       const features = [
@@ -191,7 +158,6 @@ export function WindowPortal({
     }
     setContainer(root)
 
-    // Force correct size — window.open() features are unreliable on Windows Chrome.
     try {
       const chromeW = Math.max(0, externalWindow.outerWidth - externalWindow.innerWidth)
       const chromeH = Math.max(0, externalWindow.outerHeight - externalWindow.innerHeight)
@@ -211,7 +177,6 @@ export function WindowPortal({
       savePosition(storageKey, { left: win.screenX, top: win.screenY })
     }
 
-    // Child window closed by user
     const handleUnload = () => {
       persistPosition()
       externalWindowRef.current = null
@@ -219,7 +184,6 @@ export function WindowPortal({
       onCloseRef.current()
     }
 
-    // Parent window refresh/close → close child
     const handleParentUnload = () => {
       if (!win.closed) win.close()
     }
@@ -227,7 +191,6 @@ export function WindowPortal({
     win.addEventListener('beforeunload', handleUnload)
     window.addEventListener('beforeunload', handleParentUnload)
 
-    // autoHeight: wait for stylesheets to load, then measure content and resize
     let cancelled = false
     if (autoHeight && root) {
       const rootEl = root
@@ -239,7 +202,6 @@ export function WindowPortal({
           win.resizeTo(win.outerWidth, contentHeight + chromeHeight)
         }
       }
-      // Wait for all <link> stylesheets in the popup to finish loading
       const links = Array.from(win.document.querySelectorAll('link[rel="stylesheet"]'))
       const pending = links.filter((link) => !(link as HTMLLinkElement).sheet)
       if (pending.length === 0) {
@@ -259,7 +221,6 @@ export function WindowPortal({
       }
     }
 
-    // Observe content size changes for autoHeight windows
     let resizeObserver: ResizeObserver | undefined
     if (autoHeight && root) {
       const rootEl = root
@@ -281,9 +242,6 @@ export function WindowPortal({
       win.removeEventListener('beforeunload', handleUnload)
       window.removeEventListener('beforeunload', handleParentUnload)
       persistPosition()
-      // Don't close the window here — it may be a StrictMode remount.
-      // Schedule a deferred close that only fires if the component
-      // doesn't remount (i.e. it was a real unmount).
       setTimeout(() => {
         if (!mountedRef.current && !win.closed) {
           win.close()

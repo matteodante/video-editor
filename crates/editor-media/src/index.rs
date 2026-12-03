@@ -1,5 +1,3 @@
-//! Demux-only packet PTS & keyframe index for O(log N) VFR seeking and GOP/VFR metrics (M8b).
-
 use crate::decode::{DecodeError, av_error, checked_build, plain_error};
 use editor_ffmpeg_sys as ff;
 use editor_types::Rational;
@@ -35,7 +33,6 @@ pub struct VideoIndex {
 }
 
 impl VideoIndex {
-    /// Scans container packet headers (demux only, zero frame decoding) to build a presentation-time index.
     pub fn build(path: &Path) -> Result<Self, DecodeError> {
         checked_build()?;
         let c_path = CString::new(path.to_string_lossy().as_bytes())
@@ -165,7 +162,6 @@ impl VideoIndex {
             let nom = 1.0 / median_dt;
             let min_f = 1.0 / max_dt;
             let max_f = 1.0 / min_dt;
-            // Tolerate small integer timebase rounding jitter (~1.5% / 0.5 fps); larger delta spread is real VFR.
             let spread_ratio = (max_dt - min_dt) / median_dt;
             let is_vfr = deltas.len() >= 3 && spread_ratio > 0.08 && (max_f - min_f) > 1.5;
             (nom, min_f, max_f, is_vfr)
@@ -189,7 +185,6 @@ impl VideoIndex {
         }
     }
 
-    /// O(log N) lookup of the entry index shown at `seconds`.
     pub fn frame_for_time(&self, seconds: f64) -> Option<usize> {
         if self.entries.is_empty() {
             return None;
@@ -199,7 +194,6 @@ impl VideoIndex {
         Some(pos.saturating_sub(1))
     }
 
-    /// O(log K) lookup of the keyframe PTS at or before `seconds`.
     pub fn keyframe_pts_at_or_before(&self, seconds: f64) -> Option<i64> {
         if self.keyframes.is_empty() {
             return None;
@@ -221,7 +215,6 @@ mod tests {
     #[test]
     fn vfr_index_detects_variable_rate_and_seeks_accurately() {
         let tb = Rational { num: 1, den: 1000 };
-        // Alternating ~30 fps (33ms) and ~60 fps (16ms) with keyframes at 0ms and 166ms.
         let pts_ms = [0, 33, 66, 82, 98, 131, 166, 182, 198, 231];
         let entries: Vec<PacketEntry> = pts_ms
             .iter()

@@ -10,16 +10,8 @@ interface PropertySectionProps {
   children: React.ReactNode
 }
 
-/** Every mounted PropertySection, so a shift-click can drive all of them at once. */
 const openStateSubscribers = new Set<(open: boolean) => void>()
 
-/**
- * Collapsible section wrapper for property groups.
- * Used for Source, Layout, Fill, Video, Audio sections.
- *
- * Shift-clicking a header collapses every section (or expands them all, when the
- * clicked header was already collapsed).
- */
 export function PropertySection({
   title,
   icon: Icon,
@@ -41,16 +33,10 @@ export function PropertySection({
 
   const handleTriggerClick = (event: React.MouseEvent<HTMLButtonElement>) => {
     if (!event.shiftKey) return
-    // Radix skips its own toggle when the click is default-prevented, so this
-    // header is driven by the broadcast like every other one.
     event.preventDefault()
     setAllSectionsOpen(!open)
   }
 
-  // Activating the button by key synthesizes a click, but only carries shiftKey
-  // if Shift is still held when that click is dispatched — and Space dispatches
-  // it on keyup. Read the modifier off the keydown, where it is unambiguous, and
-  // suppress the activation so no click follows.
   const handleTriggerKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
     if (!event.shiftKey || event.repeat) return
     if (event.key !== 'Enter' && event.key !== ' ') return

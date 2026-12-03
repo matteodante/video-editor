@@ -42,12 +42,6 @@ interface TransitionItemProps {
   trackHidden?: boolean
 }
 
-/**
- * Transition Item Component
- *
- * Renders a cut-centered transition bridge overlay between adjacent clips.
- * The clips keep their full visual width under the bridge, similar to DaVinci.
- */
 const BRIDGE_SELECT_SIDE_INSET = 6
 const CUT_PASS_THROUGH_ZONE = 24
 
@@ -168,13 +162,9 @@ export const TransitionItem = memo(function TransitionItem({
   trackHidden = false,
 }: TransitionItemProps) {
   perfMarkRender('TransitionItem')
-  // React keeps transition controls on settled geometry. The bridge shell
-  // samples live zoom imperatively below, so it stays pinned to clip edges
-  // without rerendering the surrounding context-menu tree every wheel frame.
   const { pixelsPerSecond } = useTimelineCommittedZoomContext()
   const fps = useTimelineSettingsStore((s) => s.fps)
 
-  // Get the clips involved in this transition
   const leftClip = useItemsStore(
     useCallback((s) => s.itemById[transition.leftClipId], [transition.leftClipId]),
   )
@@ -182,16 +172,13 @@ export const TransitionItem = memo(function TransitionItem({
     useCallback((s) => s.itemById[transition.rightClipId], [transition.rightClipId]),
   )
 
-  // Check if transition is selected
   const isSelected = useSelectionStore(
     useCallback((s: SelectionState) => s.selectedTransitionId === transition.id, [transition.id]),
   )
   const selectTransition = useSelectionStore((s: SelectionActions) => s.selectTransition)
 
-  // Resize functionality
   const { isResizing, handleResizeStart, previewDuration } = useTransitionResize(transition)
 
-  // Rolling preview (only when this transition's clips are involved)
   const rollingPreview = useRollingEditPreviewStore(
     useShallow(
       useCallback(
@@ -223,7 +210,6 @@ export const TransitionItem = memo(function TransitionItem({
     ),
   )
 
-  // Slide preview (only when this transition's clips are involved)
   const slidePreview = useSlideEditPreviewStore(
     useShallow(
       useCallback(
@@ -257,7 +243,6 @@ export const TransitionItem = memo(function TransitionItem({
     ),
   )
 
-  // Ripple preview (trimmed item + downstream shifts)
   const ripplePreview = useRippleEditPreviewStore(
     useShallow(
       useCallback(
@@ -300,9 +285,6 @@ export const TransitionItem = memo(function TransitionItem({
     ),
   )
 
-  // Linked edit preview (rate stretch ripple and other generic previews)
-  // Extract only the geometry fields the bridge needs, with useShallow to prevent
-  // re-renders when the store rebuilds objects with identical values.
   const leftLinkedEditPreview = useLinkedEditPreviewStore(
     useShallow(
       useCallback(
@@ -336,8 +318,6 @@ export const TransitionItem = memo(function TransitionItem({
     ),
   )
 
-  // Track push preview: only subscribe to delta when this clip is shifted.
-  // Return undefined for non-shifted clips so they skip re-renders entirely.
   const trackPushLeft = useTrackPushPreviewStore(
     useShallow(
       useCallback(
@@ -361,13 +341,9 @@ export const TransitionItem = memo(function TransitionItem({
     ),
   )
 
-  // Track hovered edge for showing resize handles
   const [hoveredEdge, setHoveredEdge] = useState<'left' | 'right' | null>(null)
   const [isBridgeHovered, setIsBridgeHovered] = useState(false)
 
-  // Ref for applying the live drag offset to the bridge so it follows whichever of
-  // its clips is being dragged — instead of staying frozen at the old cut until
-  // release. `draggedSide` is the dragged clip we anchor to ('left'/'right'/null).
   const containerRef = useRef<HTMLDivElement>(null)
   const rafIdRef = useRef<number | null>(null)
   const draggedSide = useSelectionStore(
@@ -387,14 +363,6 @@ export const TransitionItem = memo(function TransitionItem({
     ),
   )
 
-  // Horizontal pixels the bridge's computed position has ALREADY shifted because
-  // the linked-move preview moved the dragged clip's geometry (only happens for
-  // clips that have a linked companion). The RAF subtracts this so we don't double
-  // the horizontal motion — for a linked clip it cancels offset.x to ~0 (position
-  // handles X) leaving only the vertical follow; for an unlinked clip it's 0 so the
-  // full offset applies. Either way the bridge stays pinned to the dragged clip,
-  // including when it moves to another lane (the vertical axis the position never
-  // tracks). Updated during render and read live in the RAF.
   const positionShiftXRef = useRef(0)
   positionShiftXRef.current =
     draggedSide === 'left' && leftClip && leftLinkedEditPreview?.from != null
@@ -403,12 +371,6 @@ export const TransitionItem = memo(function TransitionItem({
         ? frameToPixelsAtScale(rightLinkedEditPreview.from - rightClip.from, fps, pixelsPerSecond)
         : 0
 
-  /*
-   * This effect subscribes to a small enum derived from selection state instead
-   * of the full drag payload. Per-frame movement still comes directly from
-   * dragOffsetRef in RAF so the bridge follows the dragged clip without waking
-   * every transition instance on each selection-store drag UI churn.
-   */
   useEffect(() => {
     const container = containerRef.current
     const updateDragOffset = () => {
@@ -442,10 +404,6 @@ export const TransitionItem = memo(function TransitionItem({
       }
     }
   }, [draggedSide])
-  // Calculate position and size for the transition indicator.
-  // The bridge covers the actual overlap region: from (leftEnd - duration) to leftEnd.
-  // The right edge is anchored at leftEnd (the left clip's end); the left edge moves
-  // as the duration changes. The left handle tracks the cursor 1:1.
   const effectiveLeftClip = useMemo(() => {
     if (!leftClip) return null
     if (leftLinkedEditPreview?.hidden) return null
@@ -524,7 +482,6 @@ export const TransitionItem = memo(function TransitionItem({
     })
   }, [])
 
-  // Duration in seconds for display (use previewDuration for visual feedback)
   const durationSec = useMemo(() => {
     return (previewDuration / fps).toFixed(1)
   }, [previewDuration, fps])
@@ -533,11 +490,9 @@ export const TransitionItem = memo(function TransitionItem({
     useCallback((s) => s.preview?.existingTransitionId === transition.id, [transition.id]),
   )
 
-  // Handle click to select (only if not resizing)
   const handleClick = useCallback(
     (e: React.MouseEvent) => {
       e.stopPropagation()
-      // Don't select if we just finished resizing
       if (!isResizing) {
         selectTransition(transition.id)
       }
@@ -545,15 +500,12 @@ export const TransitionItem = memo(function TransitionItem({
     [transition.id, selectTransition, isResizing],
   )
 
-  // Stop all events on resize handles from bubbling
   const stopEvent = useCallback((e: React.MouseEvent) => {
     e.preventDefault()
     e.stopPropagation()
   }, [])
 
-  // Handle mousedown on main container - stop propagation when on resize edge
   const handleMouseDown = useCallback((e: React.MouseEvent) => {
-    // Always stop propagation to prevent timeline drag
     e.stopPropagation()
   }, [])
 
@@ -565,7 +517,6 @@ export const TransitionItem = memo(function TransitionItem({
     [handleResizeStart, selectTransition, transition.id],
   )
 
-  // Handle delete
   const handleDelete = useCallback(() => {
     removeTransition(transition.id)
   }, [transition.id])
@@ -622,12 +573,8 @@ export const TransitionItem = memo(function TransitionItem({
   const presentationLabel =
     transition.presentation?.charAt(0).toUpperCase() + transition.presentation?.slice(1) || 'Fade'
 
-  // Determine cursor based on hover state
   const cursor = hoveredEdge ? 'ew-resize' : 'pointer'
   const showOrangeBridge = isSelected || isBridgeHovered || hoveredEdge !== null
-  // Persisted alignment can drift outside [0,1] — sanitize before deciding
-  // which resize handles to expose so a bad value never hides both handles
-  // or shows a handle that has no slack to drag.
   const rawAlignment = transition.alignment
   const alignment =
     typeof rawAlignment === 'number' && Number.isFinite(rawAlignment)

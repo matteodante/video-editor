@@ -66,8 +66,6 @@ export {
   renameCompoundClip,
   setTracks,
   updateItem,
-  // Domain stores re-exported for the store-level adapter without adding a
-  // cross-feature import specifier (see check-feature-edge-budgets).
   useItemsStore,
   useTimelineSettingsStore,
 }

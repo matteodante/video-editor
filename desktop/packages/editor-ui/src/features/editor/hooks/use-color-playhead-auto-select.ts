@@ -4,7 +4,6 @@ import { useSelectionStore } from '@/shared/state/selection'
 import { useItemsStore } from '@/features/editor/deps/timeline-store'
 import type { TimelineItem } from '@/types/timeline'
 
-// Lower value wins — grade the actual footage before overlays sharing the frame.
 const GRADE_TYPE_PRIORITY: Record<TimelineItem['type'], number> = {
   video: 0,
   image: 1,
@@ -43,21 +42,10 @@ function findGradeTargetAtFrame(frame: number): TimelineItem | null {
   return best
 }
 
-/**
- * Color-workspace selection follower: keeps a visual clip targeted for
- * grading. When the current selection no longer covers a visual clip under
- * the playhead (selection cleared, clip ended, playhead moved on), the best
- * clip at the current frame is selected automatically. Manual selections of
- * another clip at the same frame are left alone, and the last selection is
- * kept while the playhead sits in a gap.
- */
 export function useColorPlayheadAutoSelect(): void {
   useEffect(() => {
     const apply = () => {
       const playback = usePlaybackStore.getState()
-      // Defer while a scrub preview is in flight — re-selecting per scrub frame
-      // re-renders the grading panels mid-gesture. The previewFrame -> null
-      // transition on release triggers the catch-up apply below.
       if (playback.previewFrame !== null) return
       const frame = playback.currentFrame
       const selection = useSelectionStore.getState()

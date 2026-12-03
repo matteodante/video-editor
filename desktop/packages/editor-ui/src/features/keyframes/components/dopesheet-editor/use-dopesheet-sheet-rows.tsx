@@ -1,11 +1,3 @@
-/**
- * Sheet row assembly.
- * Owns the props the owner rows and group headers are rendered from, and the
- * React nodes the sheet body and the property column reuse. The editor keeps
- * the viewport-sensitive inputs; caching the heavier row controls next to the
- * elements they build keeps a pan/zoom from re-running their 60-prop pass.
- */
-
 import {
   useMemo,
   type ComponentProps,
@@ -33,10 +25,8 @@ import type { SegmentEasingChange } from './segment-easing-popover'
 import type { UseSheetPreviewDomReturn } from './sheet-preview-dom'
 import type { KeyframeDrag } from './use-keyframe-drag'
 
-/** Frame-independent group entry the memoized timeline cells remap previews from. */
 type GroupStructureEntry = ReturnType<typeof buildGroupedPropertyStructure>[number]
 
-/** Band-row handlers the classic presentation forwards to the text-motion rows. */
 type TextMotionBandHandlers = Pick<
   ComponentProps<typeof TextMotionTimelineRows>,
   | 'onDurationDragStart'
@@ -48,19 +38,14 @@ type TextMotionBandHandlers = Pick<
   | 'onBandClick'
 >
 
-// Stable empty fallbacks so memoized timeline cells don't see fresh `[]` refs.
 const EMPTY_KEYFRAMES: Keyframe[] = []
 const EMPTY_STRUCTURE_ROWS: GroupStructureEntry['rows'] = []
 const EMPTY_FRAME_GROUPS: GroupStructureEntry['frameGroups'] = []
 
 export interface UseDopesheetSheetRowsOptions {
-  /** Row content props shared by the sheet rows and the property column. */
   rowContentProps: Omit<DopesheetPropertyRowContentProps, 'row' | 'options'>
-  /** Group header props shared by the sheet rows and the property column. */
   groupHeaderProps: Omit<DopesheetGroupHeaderProps, 'group'>
-  /** Rendered sheet entries (groups and rows) with their vertical offsets. */
   renderedSheetEntries: { entries: RenderedSheetEntry[]; contentHeight: number }
-  /** Stable, frame-independent group structure keyed by group id. */
   groupTimelineById: Map<string, GroupStructureEntry>
   groupedPropertyRows: DopesheetPropertyGroup[]
   expandedGroups: Record<string, boolean>
@@ -97,7 +82,6 @@ export interface UseDopesheetSheetRowsOptions {
   onSegmentEasingChange?: SegmentEasingChange
   onDragStart?: () => void
   onDragEnd?: () => void
-  /** Edit text-motion band handlers, forwarded straight to the band rows. */
   textMotionHandlers: TextMotionBandHandlers
 }
 
@@ -106,11 +90,6 @@ export interface UseDopesheetSheetRowsReturn {
   propertyColumnElements: React.ReactNode[]
 }
 
-/**
- * Everything a sheet row element needs besides the entry it renders. Grouped so
- * the two row shapes stay single-purpose builders instead of one branchy inline
- * arrow that grows with every row control.
- */
 interface SheetRowElementContext {
   groupTimelineRowStyle: CSSProperties
   propertyTimelineRowStyle: CSSProperties
@@ -152,7 +131,6 @@ interface SheetRowElementContext {
   textMotionHandlers: TextMotionBandHandlers
 }
 
-/** Classic Edit lists the text-motion bands above the property rows; other presentations do not. */
 function buildTextMotionRowsElement(ctx: SheetRowElementContext): React.ReactNode {
   if (ctx.presentation !== 'classic' || ctx.textMotionBands.length === 0) return null
 
@@ -309,9 +287,6 @@ export function useDopesheetSheetRows({
     onBandClick,
   } = textMotionHandlers
 
-  // The property controls are substantially heavier than the timeline cells,
-  // but their output does not depend on the time viewport. Cache those React
-  // nodes separately so zooming only reconciles keyframe/tick geometry.
   const sheetPropertyContentByProperty = useMemo(() => {
     const content = new Map<AnimatableProperty, React.ReactNode>()
     for (const entry of renderedSheetEntries.entries) {

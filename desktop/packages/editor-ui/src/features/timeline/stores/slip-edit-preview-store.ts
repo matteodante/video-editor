@@ -1,11 +1,8 @@
 import { createEditPreviewStore } from './edit-preview-store-factory'
 
 interface SlipEditPreviewState {
-  /** The item being slipped */
   itemId: string | null
-  /** Track ID of the slipped item */
   trackId: string | null
-  /** Delta in source frames (positive = shift source right, negative = shift source left) */
   slipDelta: number
 }
 

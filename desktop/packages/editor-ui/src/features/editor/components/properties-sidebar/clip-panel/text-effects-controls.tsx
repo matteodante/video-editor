@@ -13,7 +13,6 @@ interface TextEffectsControlsProps {
   shadowBlur: SharedTextValue<number>
   strokeWidth: SharedTextValue<number>
   strokeColor: string | undefined
-  /** Committed shadow/stroke values, for the keyframe toggles. */
   shadowOffsetXCurrentValue: number
   shadowOffsetYCurrentValue: number
   shadowBlurCurrentValue: number
@@ -33,7 +32,6 @@ interface TextEffectsControlsProps {
   onStrokeColorLiveChange: (value: string) => void
 }
 
-/** Effect presets, shadow controls, and the stroke width/color pair. */
 export function TextEffectsControls({
   itemIds,
   shadowColor,

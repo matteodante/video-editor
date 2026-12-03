@@ -1,21 +1,3 @@
-/**
- * Normalization Utilities
- *
- * Applied on every project load to ensure data conforms to current defaults.
- * Unlike migrations, normalization is not versioned - it always applies
- * the current expected defaults and constraints.
- *
- * Use normalization for:
- * - Applying default values for missing optional fields
- * - Clamping values to valid ranges
- * - Ensuring type consistency
- *
- * Use migrations for:
- * - Breaking schema changes
- * - Renaming fields
- * - Restructuring data
- */
-
 import type { Project, ProjectTimeline } from '@/types/project'
 import { DEFAULT_TRACK_HEIGHT, DEFAULT_FPS } from '@/shared/timeline/defaults'
 import { normalizeAudioEqSettings } from '@/shared/utils/audio-eq'
@@ -23,9 +5,6 @@ import { applyOptionalClamps } from '@/shared/timeline/item-clamps'
 import { sanitizeTextMotion } from './sanitize-text-motion'
 import type { ProjectWarning } from './types'
 
-/**
- * Normalize a track to ensure all fields have valid values.
- */
 function normalizeTrack(
   track: ProjectTimeline['tracks'][number],
   index: number,
@@ -34,11 +13,7 @@ function normalizeTrack(
   const normalizedKind = track.kind === 'video' || track.kind === 'audio' ? track.kind : undefined
   return {
     ...track,
-    // Track height is a local view preference, persisted to localStorage and
-    // re-derived by items-store.setTracks() on load. The field is kept at the
-    // default so project files stay stable; its stored value is never read.
     height: DEFAULT_TRACK_HEIGHT,
-    // Ensure boolean fields have defaults
     locked: track.locked ?? false,
     syncLock: track.syncLock ?? true,
     visible: track.visible ?? true,
@@ -47,14 +22,10 @@ function normalizeTrack(
     volume: normalizedVolume === undefined ? 0 : Math.max(-60, Math.min(12, normalizedVolume)),
     audioEq: normalizeAudioEqSettings(track.audioEq),
     kind: normalizedKind,
-    // Ensure order is set (fallback to index if missing)
     order: track.order ?? index,
   }
 }
 
-/**
- * Normalize a timeline item to ensure all fields have valid values.
- */
 function normalizeItem(
   item: ProjectTimeline['items'][number],
   warnings?: ProjectWarning[],
@@ -62,13 +33,9 @@ function normalizeItem(
 ): ProjectTimeline['items'][number] {
   const normalized = { ...item }
 
-  // Keep timeline coordinates aligned to whole frames.
   normalized.from = Math.max(0, Math.round(normalized.from ?? 0))
   normalized.durationInFrames = Math.max(1, Math.round(normalized.durationInFrames ?? 1))
 
-  // A shape item without `shapeType` passes schema validation (the field is
-  // optional there) but the renderer draws nothing — report it loudly instead
-  // of letting the element vanish from the frame.
   if (normalized.type === 'shape' && !(normalized as { shapeType?: unknown }).shapeType) {
     warnings?.push({
       code: 'SHAPE_MISSING_TYPE',
@@ -79,26 +46,20 @@ function normalizeItem(
     })
   }
 
-  // Frame/audio/EQ optional-field clamps — shared with the runtime items-store
-  // normalizer so adding a new clamped field only needs registering once.
   applyOptionalClamps(normalized as Record<string, unknown>)
 
-  // Motion-text spec: drop malformed slots and clamp numerics on every load.
   if (normalized.textMotion !== undefined) {
     normalized.textMotion = sanitizeTextMotion(normalized.textMotion)
   }
 
-  // Ensure speed is valid (default 1.0, range 0.1-10.0)
   if (normalized.speed !== undefined) {
     normalized.speed = Math.max(0.1, Math.min(10.0, normalized.speed))
   }
 
-  // Ensure volume is valid (default 0dB, range -60 to +12)
   if (normalized.volume !== undefined) {
     normalized.volume = Math.max(-60, Math.min(12, normalized.volume))
   }
 
-  // Ensure fade values are non-negative
   if (normalized.fadeIn !== undefined) {
     normalized.fadeIn = Math.max(0, normalized.fadeIn)
   }
@@ -112,11 +73,9 @@ function normalizeItem(
     normalized.audioFadeOut = Math.max(0, normalized.audioFadeOut)
   }
 
-  // Normalize transform if present
   if (normalized.transform) {
     normalized.transform = {
       ...normalized.transform,
-      // Ensure rotation is normalized to 0-360
       rotation:
         normalized.transform.rotation !== undefined
           ? ((normalized.transform.rotation % 360) + 360) % 360
@@ -131,12 +90,10 @@ function normalizeItem(
         normalized.transform.flipVertical !== undefined
           ? !!normalized.transform.flipVertical
           : undefined,
-      // Ensure opacity is 0-1
       opacity:
         normalized.transform.opacity !== undefined
           ? Math.max(0, Math.min(1, normalized.transform.opacity))
           : undefined,
-      // Ensure cornerRadius is non-negative
       cornerRadius:
         normalized.transform.cornerRadius !== undefined
           ? Math.max(0, normalized.transform.cornerRadius)
@@ -147,9 +104,6 @@ function normalizeItem(
   return normalized
 }
 
-/**
- * Normalize a transition to ensure all fields have valid values.
- */
 function normalizeTransition(
   transition: NonNullable<ProjectTimeline['transitions']>[number],
 ): NonNullable<ProjectTimeline['transitions']>[number] {
@@ -158,7 +112,6 @@ function normalizeTransition(
 
   return {
     ...transition,
-    // Ensure duration is at least 1 frame
     durationInFrames: Math.max(1, Math.round(transition.durationInFrames)),
     timing: timing ?? 'linear',
   }
@@ -176,30 +129,18 @@ function flattenTrackGroups(tracks: ProjectTimeline['tracks']): ProjectTimeline[
     .sort((a, b) => a.order - b.order)
 }
 
-/**
- * Build a set of item ID pairs that are linked by a transition.
- * Overlaps between transition-linked clips are intentional and must not be repaired.
- */
 function buildTransitionPairs(
   transitions?: NonNullable<ProjectTimeline['transitions']>,
 ): Set<string> {
   const pairs = new Set<string>()
   if (!transitions) return pairs
   for (const t of transitions) {
-    // Store both directions for O(1) lookup
     pairs.add(`${t.leftClipId}:${t.rightClipId}`)
     pairs.add(`${t.rightClipId}:${t.leftClipId}`)
   }
   return pairs
 }
 
-/**
- * Detect and repair overlapping items on the same track.
- * Pushes later-starting items forward to eliminate overlaps.
- * Transition-linked overlaps are intentional and left untouched.
- * Every repair is reported to `warnings` — for hand-built projects a silent
- * shift reads as "the item vanished from its window".
- */
 function repairOverlappingItems(
   items: ProjectTimeline['items'],
   transitions?: NonNullable<ProjectTimeline['transitions']>,
@@ -208,7 +149,6 @@ function repairOverlappingItems(
 ): ProjectTimeline['items'] {
   const transitionPairs = buildTransitionPairs(transitions)
 
-  // Group items by track, sorted by start frame
   const byTrack = new Map<
     string,
     Array<{ index: number; item: ProjectTimeline['items'][number] }>
@@ -234,13 +174,11 @@ function repairOverlappingItems(
 
       for (let j = i + 1; j < group.length; j++) {
         const next = group[j]!
-        if (next.item.from >= currentEnd) break // No overlap
+        if (next.item.from >= currentEnd) break
 
-        // Skip transition-linked overlaps — they're intentional
         const pairKey = `${current.item.id}:${next.item.id}`
         if (transitionPairs.has(pairKey)) continue
 
-        // Push the later item to start right after the current one
         warnings?.push({
           code: 'TRACK_OVERLAP_REPAIRED',
           message:
@@ -261,9 +199,6 @@ function repairOverlappingItems(
   return repaired
 }
 
-/**
- * Normalize a timeline to ensure all data conforms to current defaults.
- */
 function normalizeTimeline(
   timeline: ProjectTimeline,
   warnings?: ProjectWarning[],
@@ -275,8 +210,6 @@ function normalizeTimeline(
   const normalizedItems = timeline.items.map((item) => normalizeItem(item, warnings))
   const normalizedTransitions = timeline.transitions?.map(normalizeTransition)
 
-  // Drop tab ids that don't resolve to a composition (and any duplicates), so
-  // standalone-timeline tabs never dangle after a composition is deleted.
   const validSequenceIds = new Set(
     (timeline.compositions ?? [])
       .filter((comp) => comp.editorKind !== 'composite-2d')
@@ -289,14 +222,10 @@ function normalizeTimeline(
   return {
     ...timeline,
     topLevelSequenceIds: normalizedTopLevelSequenceIds,
-    // Normalize tracks
     tracks: normalizedTracks,
     busAudioEq: normalizeAudioEqSettings(timeline.busAudioEq),
-    // Normalize items and repair overlaps
     items: repairOverlappingItems(normalizedItems, normalizedTransitions, warnings),
-    // Normalize transitions if present
     transitions: normalizedTransitions,
-    // Normalize sub-composition tracks and items
     compositions: timeline.compositions?.map((comp) => {
       const compItems = comp.items.map((item) => normalizeItem(item, warnings, comp.id))
       const compTransitions = comp.transitions?.map(normalizeTransition)
@@ -309,42 +238,27 @@ function normalizeTimeline(
         transitions: compTransitions,
       }
     }),
-    // Ensure frame values are non-negative integers
     currentFrame: Math.max(0, Math.floor(timeline.currentFrame ?? 0)),
-    // Ensure zoom is positive
     zoomLevel: Math.max(0.01, timeline.zoomLevel ?? 1),
-    // Ensure scroll is non-negative
     scrollPosition: Math.max(0, timeline.scrollPosition ?? 0),
   }
 }
 
-/**
- * Normalize project metadata.
- */
 function normalizeMetadata(metadata: Project['metadata']): Project['metadata'] {
   return {
     ...metadata,
-    // Ensure dimensions are positive
     width: Math.max(1, metadata.width),
     height: Math.max(1, metadata.height),
-    // Ensure FPS is valid. The bound is the stored schema's (1..240, which includes the
-    // legacy 120 and 240 rates), and nothing here rounds: 59.94005994005994 stays exact.
     fps: Math.max(1, Math.min(240, metadata.fps ?? DEFAULT_FPS)),
   }
 }
 
-/**
- * Normalize a project to ensure all data conforms to current defaults.
- * This is applied after migrations on every load.
- */
 export function normalizeProject(project: Project, warnings?: ProjectWarning[]): Project {
   const normalized: Project = {
     ...project,
-    // Normalize metadata
     metadata: normalizeMetadata(project.metadata),
   }
 
-  // Normalize timeline if present
   if (normalized.timeline) {
     normalized.timeline = normalizeTimeline(normalized.timeline, warnings)
   }
@@ -352,10 +266,6 @@ export function normalizeProject(project: Project, warnings?: ProjectWarning[]):
   return normalized
 }
 
-/**
- * Check if normalization changed the project.
- * Uses JSON comparison for simplicity (works for our data types).
- */
 export function didNormalizationChange(original: Project, normalized: Project): boolean {
   return JSON.stringify(original) !== JSON.stringify(normalized)
 }

@@ -1,16 +1,7 @@
-//! Keyframes, as 0.1.11 stores and evaluates them (`studio/src/types/keyframe.ts`; `shared/utils/easing.ts`,
-//! `features/keyframes/utils/interpolation.ts`, `vector-interpolation.ts`, `animated-transform-resolver.ts`,
-//! `animated-crop-resolver.ts`), operation for operation in f64, held to 0.1.11's answers by `tests/keyframes_oracle.rs`.
-//! A keyframe's frame is relative to its item's start; a lane holds its first value before it and its last after it;
-//! the easing of the keyframe a segment starts from shapes the segment. What the canvas renderer reads: the nine
-//! transform properties (scalar lanes, and the coupled position, scale and anchor lanes, which win over the scalar
-//! lanes of the properties they set) and the five crop properties. Links and expressions are refused by the reader.
-
 use crate::graph::{Expression, Link, Linkable, is_shape_property};
 use crate::transforms::{CropSettings, ResolvedTransform, normalize_crop};
 use serde_json::{Map, Value};
 
-/// An easing (`EasingType`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Easing {
     Linear,
@@ -22,7 +13,6 @@ pub enum Easing {
     Spring,
 }
 
-/// A cubic Bézier timing curve's two control points (`BezierControlPoints`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Bezier {
     pub x1: f64,
@@ -31,7 +21,6 @@ pub struct Bezier {
     pub y2: f64,
 }
 
-/// `DEFAULT_BEZIER_POINTS`.
 const DEFAULT_BEZIER: Bezier = Bezier {
     x1: 0.42,
     y1: 0.0,
@@ -39,7 +28,6 @@ const DEFAULT_BEZIER: Bezier = Bezier {
     y2: 1.0,
 };
 
-/// A spring's parameters (`SpringParameters`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Spring {
     pub tension: f64,
@@ -47,14 +35,12 @@ pub struct Spring {
     pub mass: f64,
 }
 
-/// `DEFAULT_SPRING_PARAMS`.
 const DEFAULT_SPRING: Spring = Spring {
     tension: 170.0,
     friction: 26.0,
     mass: 1.0,
 };
 
-/// An easing with its parameters (`EasingConfig`); when a keyframe has one, it is read instead of the keyframe's easing.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EasingConfig {
     pub kind: Easing,
@@ -62,7 +48,6 @@ pub struct EasingConfig {
     pub spring: Option<Spring>,
 }
 
-/// A keyframe of a scalar lane.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Keyframe {
     pub frame: f64,
@@ -71,22 +56,18 @@ pub struct Keyframe {
     pub config: Option<EasingConfig>,
 }
 
-/// One side of a vector keyframe's temporal ease (`TemporalEaseHandle`): speed in property units a second, influence in
-/// percent; an absent side is no handle, a side with neither value is a handle at their defaults.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TemporalHandle {
     pub speed: Option<f64>,
     pub influence: Option<f64>,
 }
 
-/// A position keyframe's spatial tangents (offsets from its value); present at all, it makes its segments Bézier paths.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Spatial {
     pub in_tangent: Option<[f64; 2]>,
     pub out_tangent: Option<[f64; 2]>,
 }
 
-/// A keyframe of a coupled lane (`VectorKeyframe`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct VectorKeyframe {
     pub frame: f64,
@@ -98,7 +79,6 @@ pub struct VectorKeyframe {
     pub spatial: Option<Spatial>,
 }
 
-/// The scalar properties the canvas renderer animates.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Property {
     X,
@@ -115,9 +95,7 @@ pub enum Property {
     CropTop,
     CropBottom,
     CropSoftness,
-    /// An audio clip's gain in dB (`runtime/renderer/audio`), not drawn.
     Volume,
-    /// A text's own properties (`TEXT_ANIMATABLE_PROPERTIES`): `editor_core::compose::animated_text`.
     TextStyleScale,
     FontSize,
     LineHeight,
@@ -127,7 +105,6 @@ pub enum Property {
     TextShadowOffsetY,
     TextShadowBlur,
     StrokeWidth,
-    /// A shape's own animatable properties (`SHAPE_ANIMATABLE_PROPERTIES`, M6).
     TrimPathStart,
     TrimPathEnd,
     TrimPathOffset,
@@ -135,12 +112,10 @@ pub enum Property {
     TaperEndWidth,
     TaperStartLength,
     TaperEndLength,
-    /// Stabilization framing offsets (`framingX`, `framingY`), clamped -1..1 by the stage.
     FramingX,
     FramingY,
 }
 
-/// `ANIMATABLE_TRANSFORM_PROPERTIES`.
 const TRANSFORM_PROPERTIES: [Property; 9] = [
     Property::X,
     Property::Y,
@@ -153,7 +128,6 @@ const TRANSFORM_PROPERTIES: [Property; 9] = [
     Property::CornerRadius,
 ];
 
-/// `CROP_ANIMATABLE_PROPERTIES`, in the order they are applied.
 const CROP_PROPERTIES: [Property; 5] = [
     Property::CropLeft,
     Property::CropRight,
@@ -162,7 +136,6 @@ const CROP_PROPERTIES: [Property; 5] = [
     Property::CropSoftness,
 ];
 
-/// The coupled lanes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum VectorProperty {
     Position,
@@ -170,7 +143,6 @@ pub enum VectorProperty {
     Anchor,
 }
 
-/// One component of a path mask vertex (`PathVertexAnimatableComponent`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PathVertexComponent {
     PositionX,
@@ -181,7 +153,6 @@ pub enum PathVertexComponent {
     OutY,
 }
 
-/// One animated GPU effect parameter key (`effect:<gpuEffectType>:<effectId>:<paramKey>`).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct EffectParamKey {
     pub gpu_effect_type: String,
@@ -189,10 +160,6 @@ pub struct EffectParamKey {
     pub param_key: String,
 }
 
-/// An item's keyframes (`ItemKeyframes`): its lanes in the order stored (a repeated property: the first is read), its
-/// path-vertex and GPU-effect parameter lanes, its direct links (`getDirectPropertyLinks`: `propertyLinks`, then the
-/// links stored among `expressions` by older projects) and its expressions, each kept only where 0.1.11's drawing reads
-/// it (`crate::graph`).
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct ItemKeyframes {
     pub properties: Vec<(Property, Vec<Keyframe>)>,
@@ -203,10 +170,6 @@ pub struct ItemKeyframes {
     pub expressions: Vec<Expression>,
 }
 
-// ---- easing (`shared/utils/easing.ts`)
-
-/// `cubicBezier`: x solved for `t` by eight Newton steps (stopping within 1e-6, or on a flat slope), the parameter kept in
-/// 0..1 after each step, then y; an overshoot of y is kept.
 pub fn cubic_bezier(t: f64, p: Bezier) -> f64 {
     if t == 0.0 {
         return 0.0;
@@ -237,7 +200,6 @@ pub fn cubic_bezier(t: f64, p: Bezier) -> f64 {
     ((ay * curve + by) * curve + cy) * curve
 }
 
-/// `springEasing`: a damped spring settled in four time constants, limited to 0..1.2.
 pub fn spring(t: f64, s: Spring) -> f64 {
     if t == 0.0 {
         return 0.0;
@@ -260,7 +222,6 @@ pub fn spring(t: f64, s: Spring) -> f64 {
         let s2 = -omega0 * (zeta + (zeta * zeta - 1.0).sqrt());
         1.0 - (s2 * (s1 * st).exp() - s1 * (s2 * st).exp()) / (s2 - s1)
     };
-    // `Math.max(0, Math.min(1.2, value))`
     value.clamp(0.0, 1.2)
 }
 
@@ -282,17 +243,14 @@ fn eased(t: f64, easing: Easing) -> f64 {
     }
 }
 
-/// `Math.max(0, Math.min(1, t))`.
 fn clamp_unit(t: f64) -> f64 {
     t.clamp(0.0, 1.0)
 }
 
-/// `applyEasing`.
 pub fn apply_easing(t: f64, easing: Easing) -> f64 {
     eased(clamp_unit(t), easing)
 }
 
-/// `applyEasingConfig`.
 pub fn apply_easing_config(t: f64, config: &EasingConfig) -> f64 {
     let t = clamp_unit(t);
     match config.kind {
@@ -309,10 +267,6 @@ fn timing(progress: f64, easing: Easing, config: Option<&EasingConfig>) -> f64 {
     }
 }
 
-// ---- scalar lanes (`interpolation.ts`)
-
-/// `interpolatePropertyValue`: the lane's value at `frame` (relative to the item's start), `base` when it is empty.
-/// Keyframes are taken in the order stored, as 0.1.11 takes them.
 pub fn interpolate(keyframes: &[Keyframe], frame: f64, base: f64) -> f64 {
     let (Some(first), Some(last)) = (keyframes.first(), keyframes.last()) else {
         return base;
@@ -338,12 +292,8 @@ pub fn interpolate(keyframes: &[Keyframe], frame: f64, base: f64) -> f64 {
     base
 }
 
-// ---- coupled lanes (`vector-interpolation.ts`)
-
 const DEFAULT_INFLUENCE: f64 = 100.0 / 3.0;
 
-/// The timing of a coupled segment: the fallback easing, or, when either side carries a temporal ease, a cubic Bézier
-/// built from its speeds and influences against the segment's average speed.
 fn temporal_timing(prev: &VectorKeyframe, next: &VectorKeyframe, progress: f64, fps: f64) -> f64 {
     let fallback = || timing(progress, prev.easing, prev.config.as_ref());
     if prev.ease_out.is_none() && next.ease_in.is_none() {
@@ -377,7 +327,6 @@ fn temporal_timing(prev: &VectorKeyframe, next: &VectorKeyframe, progress: f64, 
     )
 }
 
-/// `interpolateVectorPropertyValue`.
 pub fn interpolate_vector(
     property: VectorProperty,
     keyframes: &[VectorKeyframe],
@@ -398,7 +347,6 @@ pub fn interpolate_vector(
         let (prev, next) = (&pair[0], &pair[1]);
         if prev.frame <= frame && next.frame > frame {
             let range = next.frame - prev.frame;
-            // a coupled lane holds on its easing alone, whatever its config says
             if range <= 0.0 || prev.easing == Easing::Hold {
                 return prev.value;
             }
@@ -426,8 +374,6 @@ pub fn interpolate_vector(
     }
     base
 }
-
-// ---- an item's transform and crop (`animated-transform-resolver.ts`, `animated-crop-resolver.ts`)
 
 fn get(t: &ResolvedTransform, p: Property) -> f64 {
     match p {
@@ -460,7 +406,6 @@ fn set(t: &mut ResolvedTransform, p: Property, v: f64) {
 }
 
 impl ItemKeyframes {
-    /// `getPropertyKeyframes`: the first lane of `property`.
     pub fn lane(&self, property: Property) -> &[Keyframe] {
         self.properties
             .iter()
@@ -468,7 +413,6 @@ impl ItemKeyframes {
             .map_or(&[], |(_, k)| k.as_slice())
     }
 
-    /// `getVectorPropertyKeyframes`.
     pub fn vector_lane(&self, property: VectorProperty) -> &[VectorKeyframe] {
         self.vectors
             .iter()
@@ -476,7 +420,6 @@ impl ItemKeyframes {
             .map_or(&[], |(_, k)| k.as_slice())
     }
 
-    /// The first lane animating component `component` of vertex `index` (`pathVertex:<index>:<component>`).
     pub fn path_vertex_lane(&self, index: usize, component: PathVertexComponent) -> &[Keyframe] {
         self.path_vertices
             .iter()
@@ -484,7 +427,6 @@ impl ItemKeyframes {
             .map_or(&[], |(_, _, k)| k.as_slice())
     }
 
-    /// The first lane animating an effect parameter (`effect:<gpuEffectType>:<effectId>:<paramKey>`).
     pub fn effect_param_lane(
         &self,
         gpu_effect_type: &str,
@@ -501,7 +443,6 @@ impl ItemKeyframes {
             .map_or(&[], |(_, k)| k.as_slice())
     }
 
-    /// Whether any transform lane, coupled vector lane, link or expression animates this item's transform.
     pub fn animates_transform(&self) -> bool {
         self.properties.iter().any(|(_, k)| !k.is_empty())
             || self.vectors.iter().any(|(_, k)| !k.is_empty())
@@ -509,7 +450,6 @@ impl ItemKeyframes {
             || self.expressions.iter().any(|e| e.enabled)
     }
 
-    /// Any lane with a keyframe (`hasKeyframeAnimation` counts enabled links and expressions too: `crate::graph::animates`).
     pub fn animates(&self) -> bool {
         self.properties.iter().any(|(_, k)| !k.is_empty())
             || self.vectors.iter().any(|(_, k)| !k.is_empty())
@@ -517,9 +457,6 @@ impl ItemKeyframes {
             || self.effect_params.iter().any(|(_, k)| !k.is_empty())
     }
 
-    /// `resolveAnimatedTransform` at `frame` (relative to the item's start) in a project of `fps` frames a second: the
-    /// coupled lanes first (position sets x and y, scale the base size times its percentages, anchor the anchor), then
-    /// each scalar lane of a property no coupled lane sets. Nothing is limited (an opacity above 1 stays so).
     pub fn transform(&self, base: &ResolvedTransform, frame: f64, fps: f64) -> ResolvedTransform {
         let mut result = *base;
         let position = self.vector_lane(VectorProperty::Position);
@@ -567,7 +504,6 @@ impl ItemKeyframes {
     }
 }
 
-/// `cropRatioToPixels` / `cropSignedRatioToPixels`.
 fn ratio_to_pixels(ratio: Option<f64>, dimension: f64, signed: bool) -> f64 {
     if !dimension.is_finite() || dimension <= 0.0 {
         return 0.0;
@@ -577,7 +513,6 @@ fn ratio_to_pixels(ratio: Option<f64>, dimension: f64, signed: bool) -> f64 {
     r * dimension
 }
 
-/// `cropPixelsToRatio` / `cropSignedPixelsToRatio`.
 fn pixels_to_ratio(pixels: f64, dimension: f64, signed: bool) -> f64 {
     if !dimension.is_finite() || dimension <= 0.0 {
         return 0.0;
@@ -586,7 +521,6 @@ fn pixels_to_ratio(pixels: f64, dimension: f64, signed: bool) -> f64 {
     if signed { signed_unit(r) } else { unit(r) }
 }
 
-/// `clamp01`.
 fn unit(v: f64) -> f64 {
     if !v.is_finite() || v <= 0.0 {
         0.0
@@ -597,7 +531,6 @@ fn unit(v: f64) -> f64 {
     }
 }
 
-/// `clampSigned01`.
 fn signed_unit(v: f64) -> f64 {
     if !v.is_finite() {
         0.0
@@ -606,10 +539,6 @@ fn signed_unit(v: f64) -> f64 {
     }
 }
 
-/// `resolveAnimatedCrop` at `frame` for a source of `dims` (width, height): the crop normalized (`normalize_crop`), then
-/// each crop lane with a keyframe, in order, its value in source pixels from the crop so far, set back as a ratio and
-/// normalized again (so edges driven past each other are scaled back, and all four reaching zero drop the crop and its
-/// softness). Without keyframes, the normalized crop.
 pub fn animated_crop(
     crop: Option<&CropSettings>,
     keyframes: Option<&ItemKeyframes>,
@@ -628,7 +557,6 @@ pub fn animated_crop(
         if lane.is_empty() {
             continue;
         }
-        // `getCropPropertyValue` on the crop so far (none: every edge 0)
         let c = resolved.unwrap_or_default();
         let (ratio, dimension, signed) = match property {
             Property::CropLeft => (c.left, width, false),
@@ -651,8 +579,6 @@ pub fn animated_crop(
     }
     resolved
 }
-
-// ---- reading 0.1.11's JSON (`types/keyframe.ts`)
 
 fn number(map: &Map<String, Value>, key: &str, what: &str) -> Result<Option<f64>, String> {
     match map.get(key) {
@@ -747,15 +673,12 @@ fn easing_config(
     }))
 }
 
-/// A link or an expression's `enabled`.
 fn enabled(map: &Map<String, Value>, what: &str) -> Result<bool, String> {
     map.get("enabled")
         .and_then(Value::as_bool)
         .ok_or_else(|| format!("{what}: a link or an expression has no `enabled`"))
 }
 
-/// A property a link or an expression names: a transform's or a vector (`Some`), another animatable property, which
-/// 0.1.11's drawing never resolves a link or an expression for (`None`), or a shape's, refused while enabled.
 fn linkable(name: &str, enabled: bool, what: &str) -> Result<Option<Linkable>, String> {
     if let Some(l) = Linkable::parse(name) {
         return Ok(Some(l));
@@ -773,8 +696,6 @@ fn linkable(name: &str, enabled: bool, what: &str) -> Result<Option<Linkable>, S
     ))
 }
 
-/// A direct link (`DirectPropertyLink`), kept when it drives a transform's property (0.1.11 resolves no other); its
-/// source may be any property, one a link cannot read making it fall back to the target's own value.
 fn link(v: &Value, what: &str, warnings: &mut Vec<String>) -> Result<Option<Link>, String> {
     let map = object(v, what)?;
     warn_unknown(
@@ -807,8 +728,6 @@ fn link(v: &Value, what: &str, warnings: &mut Vec<String>) -> Result<Option<Link
     }))
 }
 
-/// An expression (`PropertyExpression`), kept when it drives a transform's property; one whose `prop` reads a shape's
-/// property is refused while enabled.
 fn expression(
     v: &Value,
     what: &str,
@@ -915,7 +834,6 @@ fn temporal(
     }))
 }
 
-/// Parses a single scalar keyframe object (`Keyframe` or `MotionLayerKeyframe`).
 pub(crate) fn parse_scalar_keyframe_with_warnings(
     v: &Value,
     what: &str,
@@ -975,8 +893,6 @@ fn parse_effect_property(name: &str) -> Option<EffectParamKey> {
     })
 }
 
-/// One entry of `timeline.keyframes`: its item's id, lanes, links and expressions, refusing by name what v2 does not
-/// evaluate (another property's lane, a link or an expression reading a shape's property).
 pub fn parse_item_keyframes(v: &Value) -> Result<(String, ItemKeyframes), String> {
     parse_item_keyframes_with_warnings(v, &mut Vec::new())
 }

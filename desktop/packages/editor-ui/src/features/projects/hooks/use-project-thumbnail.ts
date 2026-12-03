@@ -5,13 +5,6 @@ import { createLogger } from '@/shared/logging/logger'
 
 const logger = createLogger('ProjectThumbnail')
 
-/**
- * Hook to load a project thumbnail from workspace-backed blob storage.
- * Falls back to the deprecated base64 thumbnail for backward compatibility.
- *
- * @param project - The project to get thumbnail for
- * @returns Object URL for the thumbnail, or undefined if not available
- */
 export function useProjectThumbnail(project: Project): string | undefined {
   const [thumbnailUrl, setThumbnailUrl] = useState<string | undefined>(undefined)
 
@@ -20,7 +13,6 @@ export function useProjectThumbnail(project: Project): string | undefined {
     let cancelled = false
 
     async function loadThumbnail() {
-      // Try to load the workspace-backed project thumbnail blob.
       if (project.thumbnailId) {
         try {
           const blob = await loadProjectThumbnail(project.id)
@@ -34,7 +26,6 @@ export function useProjectThumbnail(project: Project): string | undefined {
         }
       }
 
-      // Fall back to deprecated base64 thumbnail
       if (project.thumbnail && !cancelled) {
         setThumbnailUrl(project.thumbnail)
       }
@@ -42,7 +33,6 @@ export function useProjectThumbnail(project: Project): string | undefined {
 
     loadThumbnail()
 
-    // Cleanup object URL on unmount or when project changes
     return () => {
       cancelled = true
       if (objectUrl) {

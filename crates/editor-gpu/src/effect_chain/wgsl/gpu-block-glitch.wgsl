@@ -136,28 +136,22 @@ fn blockGlitchFragment(input: VertexOutput) -> @location(0) vec4f {
   let amt = clamp(params.intensity, 0.0, 1.0);
   let cov = clamp(params.coverage, 0.0, 1.0);
 
-  // Discrete, wrapped time step — keeps the sin() hash seed in its precise range
-  // so the glitch stays alive at any speed / session length.
   let rawStep = floor(params.time * params.speed * 8.0);
   let t = rawStep - floor(rawStep / 64.0) * 64.0;
 
-  // Block grid in pixels.
   let cell = max(params.blockSize, 2.0);
   let cols = max(params.width / cell, 1.0);
   let rows = max(params.height / cell, 1.0);
   let block = vec2f(floor(uv.x * cols), floor(uv.y * rows));
 
-  // Per-block, per-step decision: does this block glitch?
   let r1 = hash(vec2f(block.x + block.y * 3.0, t));
   let glitchOn = step(1.0 - cov, r1);
 
-  // Block displacement: a horizontal datamosh slab plus a smaller vertical jump.
   let dispX = (hash(vec2f(block.y, t + 5.0)) - 0.5) * 0.25 * amt * glitchOn;
   let vJump = step(0.6, hash(vec2f(block.x + block.y, t + 13.0)));
   let dispY = (hash(vec2f(block.x, t + 9.0)) - 0.5) * 0.06 * amt * glitchOn * vJump;
   let srcUv = vec2f(uv.x + dispX, uv.y + dispY);
 
-  // RGB channel split on glitched blocks.
   let split = (0.01 + 0.03 * amt) * glitchOn;
   let rr = textureSample(inputTex, texSampler, srcUv + vec2f(split, 0.0)).r;
   let gg = textureSample(inputTex, texSampler, srcUv).g;
@@ -165,8 +159,6 @@ fn blockGlitchFragment(input: VertexOutput) -> @location(0) vec4f {
   let aa = textureSample(inputTex, texSampler, srcUv).a;
   let rgb = vec3f(rr, gg, bb);
 
-  // Digital corruption on a subset of glitched blocks: channel rotate / invert /
-  // posterize. Sampling already done above, so this control flow is safe.
   let corrupt = step(0.7, hash(vec2f(block.x * 1.3 + block.y, t + 21.0))) * glitchOn;
   let mode = hash(vec2f(block.y * 2.1 + block.x, t + 27.0));
   var c = rgb;

@@ -16,18 +16,15 @@ import type { FontWeightOption } from './text-section-constants'
 import type { SharedTextValue } from './text-section-shared-values'
 
 interface TextTypographyControlsProps {
-  /** Structured spans replace the whole-selection controls with per-span ones. */
   enabled: boolean
   fontFamily: string | undefined
   fontSize: SharedTextValue<number>
   fontWeight: TextItem['fontWeight']
   fontStyle: TextItem['fontStyle']
   underline: TextItem['underline']
-  /** Text the font picker renders in each face. */
   fontPreviewText: string
   supportedFontWeightOptions: readonly FontWeightOption[]
   itemIds: string[]
-  /** Committed font size, for the keyframe toggle. */
   fontSizeCurrentValue: number
   onFontFamilyChange: (value: string) => void
   onFontSizeChange: (value: number) => void
@@ -38,7 +35,6 @@ interface TextTypographyControlsProps {
   onUnderlineToggle: () => void
 }
 
-/** Font, size, weight, and the bold/italic/underline toggles for an unstyled selection. */
 export function TextTypographyControls({
   enabled,
   fontFamily,

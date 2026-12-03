@@ -5,11 +5,6 @@ export interface MotionPathPointerInteractionOptions {
   onCancel?: () => void
 }
 
-/**
- * Own a direct motion-path pointer gesture until release. Pointer cancellation
- * deliberately skips the commit callback so abandoned edits never enter undo
- * history.
- */
 export function attachWindowMotionPathPointerInteraction({
   pointerId,
   onMove,

@@ -1,10 +1,3 @@
-/**
- * Motion Transition Renderers
- *
- * Includes shape-split reveals that complement the directional Push and Slide
- * transitions registered by the existing slide/wipe renderers.
- */
-
 import type { TransitionRegistry, TransitionRenderer } from '../registry'
 import type { TransitionDefinition } from '@/types/transition'
 

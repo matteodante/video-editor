@@ -51,36 +51,22 @@ export type AutoKeyframeOperation =
   | VectorAutoKeyframeAddOperation
   | VectorAutoKeyframeUpdateOperation
 
-/**
- * Result of auto-keyframing a property
- */
 interface AutoKeyframeResult {
-  /** Whether this property was auto-keyframed */
   handled: boolean
-  /** Action to perform: 'add' new keyframe or 'update' existing */
   action?: 'add' | 'update'
-  /** Existing keyframe ID if updating */
   existingKeyframeId?: string
 }
 
-/**
- * Check if a property should be auto-keyframed and get the action to perform.
- * Existing keyframes at the current frame are always updated.
- * Once a property has an animated lane, edits at another frame extend that lane.
- * The explicit dopesheet auto-key toggle is only needed to start a new lane.
- */
 function shouldAutoKeyframe(
   item: TimelineItem,
   itemKeyframes: ItemKeyframes | undefined,
   property: AnimatableProperty,
   relativeFrame: number,
 ): AutoKeyframeResult {
-  // Frame is outside item bounds
   if (relativeFrame < 0 || relativeFrame >= item.durationInFrames) {
     return { handled: false }
   }
 
-  // Find keyframes for this property
   const propKeyframes = itemKeyframes?.properties.find((p) => p.property === property)
 
   const existingKeyframe = propKeyframes?.keyframes.find((k) => k.frame === relativeFrame)
@@ -117,7 +103,6 @@ const VECTOR_AUTO_KEY_ALIASES: Record<
   anchor: ['anchorX', 'anchorY'],
 }
 
-/** Coupled equivalent of getAutoKeyframeOperation for Position/Scale/Anchor. */
 export function getVectorAutoKeyframeOperation(
   item: TimelineItem,
   itemKeyframes: ItemKeyframes | undefined,
@@ -166,10 +151,6 @@ export function getVectorAutoKeyframeOperation(
   }
 }
 
-/**
- * Determines the auto-keyframe operation for a single property.
- * Returns null when the current edit should fall back to the base property value.
- */
 export function getAutoKeyframeOperation(
   item: TimelineItem,
   itemKeyframes: ItemKeyframes | undefined,
@@ -204,6 +185,3 @@ export function getAutoKeyframeOperation(
   }
 }
 
-/**
- * All animatable transform properties
- */

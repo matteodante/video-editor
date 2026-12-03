@@ -20,49 +20,15 @@ export interface RankedScenesResult {
   totalScenes: number
   totalClips: number
   clipsWithCaptions: number
-  /**
-   * Filenames of media currently being Analyzed-with-AI (and therefore
-   * excluded from the scene list above). Exposed so the panel can surface
-   * a "re-analyzing" indicator while the old entries are hidden and the
-   * new ones haven't landed yet.
-   */
   reanalyzingMedia: Array<{ id: string; fileName: string }>
-  /**
-   * Whether the active search mode produced the shown ranking. Semantic
-   * mode falls back to keyword while the query embedding is in flight —
-   * the panel can use this to show a subtle "embedding…" indicator.
-   */
   activeMode: 'keyword' | 'semantic'
-  /**
-   * True when a non-empty query is being ranked — toggles per-row score
-   * chrome so browsing without a query doesn't look cluttered with 0%
-   * badges on every scene.
-   */
   isQuerying: boolean
-  /**
-   * Count of scenes (not clips) whose text embedding is currently loaded
-   * in memory, vs. the total visible scene count. Gives the status-bar
-   * something concrete to say while the background indexer is still
-   * filling things in.
-   */
   sceneTextIndexed: number
-  /** Same, for CLIP image embeddings. */
   sceneImageIndexed: number
-  /**
-   * True while we're waiting on the query's semantic text embedding —
-   * old scenes still render via keyword fallback, but the panel can show
-   * a subtle "embedding query…" pill so the delay isn't mysterious.
-   */
   queryTextEmbedding: 'idle' | 'embedding' | 'ready'
-  /** Same, for the CLIP text-encoder half of the query. */
   queryImageEmbedding: 'idle' | 'embedding' | 'ready'
 }
 
-/**
- * Build the ranked scene list for the Scene Browser. The hook owns all
- * joining between media metadata and caption records so components can
- * treat each row as a self-contained record (filename, timestamp, thumb path).
- */
 export function useRankedScenes(): RankedScenesResult {
   const mediaItems = useMediaLibraryStore((s) => s.mediaItems)
   const taggingMediaIds = useMediaLibraryStore((s) => s.taggingMediaIds)
@@ -73,10 +39,6 @@ export function useRankedScenes(): RankedScenesResult {
   const captionSearchMode = useSettingsStore((s) => s.captionSearchMode)
   const colorQuery = useMemo(() => parseColorQuery(query), [query])
 
-  // Embed the query with both text models when semantic mode is active.
-  // Keeping each in a separate state slot (rather than a Suspense promise
-  // or sync read) means typing stays fluid — old scenes remain visible
-  // while the new embedding is in flight.
   const [queryEmbedding, setQueryEmbedding] = useState<Float32Array | null>(null)
   const [queryImageEmbedding, setQueryImageEmbedding] = useState<Float32Array | null>(null)
   const [queryTextState, setQueryTextState] = useState<'idle' | 'embedding' | 'ready'>('idle')
@@ -114,9 +76,6 @@ export function useRankedScenes(): RankedScenesResult {
     }
   }, [captionSearchMode, query, colorQuery.paletteOnly])
 
-  // CLIP text-encoder embedding for the visual side. Loaded independently
-  // so a slow CLIP download doesn't block text-side ranking — scenes can
-  // be shown via text-only cosine until the CLIP query vector lands.
   useEffect(() => {
     if (captionSearchMode !== 'semantic' || query.trim().length === 0 || colorQuery.paletteOnly) {
       setQueryImageEmbedding(null)
@@ -125,10 +84,6 @@ export function useRankedScenes(): RankedScenesResult {
     }
     let cancelled = false
     setQueryImageState('embedding')
-    // Use the ensembled path so a one-word query ("fighting") gets
-    // wrapped in natural-sentence templates before embedding — CLIP is
-    // badly behaved on bare tokens and the averaged vector materially
-    // reduces false positives like "a tower matches fighting".
     void clipProvider
       .embedQueryForImages(query.trim())
       .then((vector) => {
@@ -159,9 +114,6 @@ export function useRankedScenes(): RankedScenesResult {
 
     for (const media of mediaItems) {
       if (scope && media.id !== scope) continue
-      // Hide entries for media that's actively being Analyzed-with-AI —
-      // the old captions are about to be replaced, and surfacing them
-      // alongside "re-analyzing" state would be misleading.
       if (taggingMediaIds.has(media.id)) {
         if (media.aiCaptions && media.aiCaptions.length > 0) {
           reanalyzingMedia.push({ id: media.id, fileName: media.fileName })
@@ -191,9 +143,6 @@ export function useRankedScenes(): RankedScenesResult {
     const imageEmbeddings = getImageEmbeddingsSnapshot()
     const paletteSnapshot = getPalettesSnapshot()
 
-    // A reference palette forces semantic-lane ranking (palette-only
-    // scoring inside semanticRank). The query stays visible in the input
-    // but is ignored until the reference is cleared.
     let ranked
     if (reference) {
       ranked = semanticRank(new Float32Array(0), allScenes, textEmbeddings, {
@@ -211,9 +160,6 @@ export function useRankedScenes(): RankedScenesResult {
       ranked = rankScenes(query, allScenes)
     }
 
-    // Coverage stats over the scenes the user can currently see, not
-    // over the whole library — keeps the "indexed" counter honest when
-    // scoped to a single media.
     let sceneTextIndexed = 0
     let sceneImageIndexed = 0
     for (const scene of allScenes) {
@@ -230,7 +176,6 @@ export function useRankedScenes(): RankedScenesResult {
         return a.timeSec - b.timeSec
       })
     }
-    // relevance sort is the default output of rankScenes / semanticRank.
 
     return {
       scenes: ranked,

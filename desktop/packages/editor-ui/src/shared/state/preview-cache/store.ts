@@ -12,9 +12,7 @@ export interface LastPrerenderSummary {
 }
 
 export interface PreviewCacheState extends RamCacheStatus {
-  /** Frame where the latest completed or active RAM preview started (used for After Effects-style replay). */
   lastOriginFrame: number | null
-  /** When wrapping an un-bounded full-project pre-render from origin > 0, the [0..pendingWrapEnd) tail to fill next. */
   pendingWrapEnd: number | null
   lastResult: LastPrerenderSummary | null
   setStatus: (status: RamCacheStatus) => void
@@ -22,9 +20,7 @@ export interface PreviewCacheState extends RamCacheStatus {
 }
 
 export interface StartRamPreviewOptions {
-  /** After caching `[from..end)`, automatically continue from `0..from` so the whole timeline is covered. */
   wrapBeforeOrigin?: boolean
-  /** Keep the user's original replay start frame (`lastOriginFrame`) instead of overwriting it with `from`. */
   preserveOrigin?: boolean
 }
 

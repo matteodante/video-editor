@@ -10,7 +10,6 @@ import { getSharedShapeValues, type ShapeSharedValues } from './shape-section-sh
 
 export interface ShapeSectionSelectionParams {
   items: TimelineItem[]
-  /** Mask-editor state that decides whether the path editor is open. */
   isEditing: boolean
   editingItemId: string | null
   penMode: boolean
@@ -18,33 +17,27 @@ export interface ShapeSectionSelectionParams {
 
 export interface ShapeSectionSelection {
   shapeItems: ShapeItem[]
-  /** Ids of {@link shapeItems}, stable across renders while the selection is unchanged. */
   itemIds: string[]
   sharedValues: ShapeSharedValues | null
-  /** The single selected path shape, if the selection is exactly one path. */
   singlePathShape: ShapeItem | null
   pathTopologyLocked: boolean
   isEditingPathShape: boolean
   controlVisibility: ShapeSectionControlVisibility
 }
 
-/** Everything the shape inspector derives from the current selection. */
 export function useShapeSectionSelection({
   items,
   isEditing,
   editingItemId,
   penMode,
 }: ShapeSectionSelectionParams): ShapeSectionSelection {
-  // Filter to only shape items
   const shapeItems = useMemo(
     () => items.filter((item): item is ShapeItem => item.type === 'shape'),
     [items],
   )
 
-  // Memoize item IDs for stable callback dependencies
   const itemIds = useMemo(() => shapeItems.map((item) => item.id), [shapeItems])
 
-  // Get shared values across selected shape items
   const sharedValues = useMemo(() => getSharedShapeValues(shapeItems), [shapeItems])
 
   const singlePathShape =

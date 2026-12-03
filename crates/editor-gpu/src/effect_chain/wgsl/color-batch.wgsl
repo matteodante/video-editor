@@ -192,10 +192,6 @@ fn colorBatchFragment(input: VertexOutput) -> @location(0) vec4f {
         let value = select(0.0, 1.0, luminance(color) > op.values0.x);
         color = vec3f(value);
       }
-      // Separate 8-bit passes clamp at their store target after every
-      // operation. Keep the clamp so each effect keeps its behaviour, and drop
-      // only the quantisation: the chain runs in float and rounds once, when it
-      // reaches the 8-bit surface.
       color = clamp(color, vec3f(0.0), vec3f(1.0));
     }
   }

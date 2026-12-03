@@ -1,32 +1,14 @@
-/**
- * Cache Versioning System
- *
- * Provides automatic cache invalidation when format versions change.
- * Each cache type has its own version that can be bumped independently.
- *
- * Usage:
- *   const migration = getCacheMigration('filmstrip', 2);
- *   if (migration.needsMigration) {
- *     await clearCacheData();
- *     migration.markComplete();
- *   }
- */
-
 import { createLogger } from '@/shared/logging/logger'
 
 const logger = createLogger('CacheVersion')
 
 const VERSION_PREFIX = 'cache-version-'
 
-/**
- * Cache version configuration
- * Bump version numbers here when format changes require cache invalidation
- */
 const CACHE_VERSIONS = {
-  filmstrip: 9, // OPFS filmstrip frames (v9: invalidate incorrect partial-complete prewarms)
-  waveform: 4, // OPFS waveform data (v4: 500 samples/sec top level)
-  thumbnail: 1, // Workspace-backed thumbnails
-  media: 1, // OPFS media files
+  filmstrip: 9,
+  waveform: 4,
+  thumbnail: 1,
+  media: 1,
 } as const
 
 type CacheType = keyof typeof CACHE_VERSIONS
@@ -38,9 +20,6 @@ interface CacheMigration {
   markComplete: () => void
 }
 
-/**
- * Check if a cache needs migration and get a helper to mark it complete
- */
 export function getCacheMigration(cacheType: CacheType): CacheMigration {
   const key = `${VERSION_PREFIX}${cacheType}`
   const stored = localStorage.getItem(key)

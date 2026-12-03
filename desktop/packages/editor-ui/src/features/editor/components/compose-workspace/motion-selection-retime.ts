@@ -17,12 +17,6 @@ import {
 } from './motion-keyframe-selection'
 import type { MotionTimeViewport } from './motion-time-viewport-controller'
 import type { TimelineItem } from '@/types/timeline'
-// Selection retime: the batch keyframe move driven from the ruler range handles.
-//
-// The drag previews by writing inline transforms and widths straight to the rendered
-// keyframe diamonds, connectors and range element, and commits through the keyframes
-// store once on release — previewing through React state would re-render the whole
-// timeline on every pointer move.
 export interface MotionSelectionRetimeDragState {
   pointerId: number
   edge: 'start' | 'end'
@@ -342,11 +336,6 @@ function applyMotionSelectionRetimeVisuals(
   applyRetimeRangeVisual(rangeVisual, preview, viewport, visibleFrameRange)
 }
 
-/**
- * Places the range element, its label and its handle ARIA values for the
- * previewed selection, hiding the element entirely when the range scrolls out of
- * view rather than leaving a stale bar on the ruler.
- */
 function applyRetimeRangeVisual(
   rangeVisual: MotionSelectionRetimeRangeVisual,
   preview: { range: MotionSelectionTimeRange },
@@ -478,16 +467,6 @@ export interface MotionSelectionRetimeCommands {
   cancel: (event: ReactPointerEvent<HTMLButtonElement>) => void
 }
 
-/**
- * Batch-retiming the selected keyframes from the ruler range handles.
- *
- * A drag captures the rendered keyframe diamonds, connectors and range element up
- * front, previews by writing to them directly on one animation frame, and commits
- * once on release — one undo entry for the whole gesture, and no React render per
- * pointer move. Restoring differs by outcome: a cancelled drag puts the captured
- * inline styles back, a committed drag keeps the previewed geometry and lets the
- * store render own it.
- */
 export function createMotionSelectionRetimeCommands(input: {
   state: MotionSelectionRetimeState
   deps: MotionSelectionRetimeDeps

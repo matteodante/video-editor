@@ -1,11 +1,3 @@
-/**
- * Lightweight per-item gain overrides for real-time mixer fader adjustments.
- *
- * During fader drag, the mixer sets linear gain multipliers keyed by itemId.
- * Audio components subscribe per item, so only affected audio nodes re-render.
- * On fader release, overrides are cleared and the committed store value takes over.
- */
-
 import { useCallback, useMemo, useSyncExternalStore } from 'react'
 
 const DEFAULT_LAYER_ID = 'default'

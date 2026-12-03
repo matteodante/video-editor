@@ -14,7 +14,6 @@ interface EffectPanelHeaderActionsProps extends EffectMoveProps {
   onReset: (effectId: string) => void
   onToggle: (effectId: string) => void
   onRemove: (effectId: string) => void
-  /** When set, render a button that jumps to the Color workspace. */
   onEditInColor?: () => void
 }
 
@@ -97,10 +96,6 @@ function EffectPanelHeaderActions({
 
 interface EffectPanelHeaderRowProps extends EffectPanelHeaderActionsProps {
   label: string
-  /**
-   * When provided, the row becomes a collapsible disclosure: a chevron + label
-   * on the left toggle the panel body. `collapsed` reflects the current state.
-   */
   collapsed?: boolean
   onToggleCollapsed?: () => void
 }
@@ -113,8 +108,6 @@ export function EffectPanelHeaderRow({
 }: EffectPanelHeaderRowProps) {
   const { t } = useTranslation()
   if (onToggleCollapsed) {
-    // Surface a "modified" dot while collapsed so a graded clip reads as graded
-    // without expanding the panel.
     const showModifiedDot = collapsed === true && !actions.isDefault
     const modifiedLabel = t('effects.panel.modifiedFromDefaults', {
       defaultValue: 'Modified from defaults',

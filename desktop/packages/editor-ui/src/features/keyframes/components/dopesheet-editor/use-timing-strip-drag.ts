@@ -1,10 +1,3 @@
-/**
- * Timing-strip drag hook.
- * Owns the preview-frames state surfaced to KeyframeTimingStrip + graph
- * preview, the ref mirror used during slide-end commit, and the four
- * timing-strip handlers (selection change, slide start/change/end).
- */
-
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 type PreviewFrames = Record<string, number> | null

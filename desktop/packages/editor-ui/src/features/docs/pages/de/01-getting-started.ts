@@ -5,7 +5,7 @@ const page = {
   slug: 'getting-started',
   title: 'Erste Schritte',
   description:
-    'Was Editor ist, was dein Browser braucht und dein erster Schnitt vom Start bis zum Export.',
+    'Was Editor ist, Systemanforderungen und dein erster Schnitt vom Start bis zum Export.',
   category: 'Start',
   related: ['concepts', 'workspaces', 'export'],
   sections: [
@@ -14,43 +14,34 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'Editor ist ein **Local-first**-Videoeditor, der vollständig in deinem Browser läuft – ohne Konto, ohne Upload und ohne Server-Rendering. Schnitt, Effekte, Farbe, KI-Werkzeuge und Export laufen komplett auf deinem eigenen Rechner mit deiner GPU und CPU.',
+          text: 'Editor ist ein **Local-first**-Desktop-Videoeditor mit einer nativen Rust-, GPU- und FFmpeg-Engine – ohne Konto, ohne Upload und ohne Server-Rendering. Schnitt, Effekte, Farbe, KI-Werkzeuge und Export laufen komplett lokal auf deinem eigenen Rechner mit deiner GPU und CPU.',
         },
         {
           kind: 'note',
           tone: 'tip',
-          text: 'Deine Medien bleiben auf deinem Gerät. Editor verknüpft die Originaldateien und schreibt Projekte, Caches und Exporte in einen **Arbeitsbereich-Ordner**, den du auswählst – nichts wird in die Cloud gesendet.',
+          text: 'Deine Medien bleiben auf deinem Gerät. Editor verknüpft die Originaldateien und schreibt Projekte, Caches und Exporte in einen **Arbeitsbereich-Ordner**, den du auf der Festplatte auswählst.',
         },
       ],
     },
     {
-      title: 'Was dein Browser braucht',
+      title: 'Systemanforderungen',
       blocks: [
         {
           kind: 'paragraph',
-          text: 'Editor setzt auf moderne Web-APIs, daher ist ein aktueller Chromium-Browser der unterstützte Weg.',
+          text: 'Editor läuft nativ auf Desktop-Betriebssystemen mit GPU-beschleunigtem Compositing und Hardware-De- und -Encodierung.',
         },
         {
           kind: 'table',
-          headers: ['Browser', 'Status'],
+          headers: ['Plattform', 'Anforderungen'],
           rows: [
-            ['Chrome / Edge 113+', 'Vollständig unterstützt'],
-            [
-              'Brave',
-              'Funktioniert, nachdem du das Flag für die File System Access API aktiviert hast',
-            ],
-            ['Safari / Firefox', 'Für den vollständigen Workflow noch nicht unterstützt'],
+            ['macOS', 'Apple Silicon (M-Serie), Metal- und VideoToolbox-Hardwarebeschleunigung'],
+            ['Windows', '64-Bit-Windows, DirectX-12-GPU mit aktuellen Treibern (D3D11VA / Hardware-Encoding)'],
           ],
         },
         {
           kind: 'note',
           tone: 'info',
-          text: 'Editor nutzt die File System Access API (Arbeitsbereich-Ordner), WebCodecs (Decodierung und Export), WebGPU (Effekte, Farbe, KI) und OPFS (Caches). Lass die Hardwarebeschleunigung eingeschaltet und halte die GPU-Treiber aktuell.',
-        },
-        {
-          kind: 'note',
-          tone: 'warning',
-          text: 'Brave kann den Ordnerzugriff blockieren. Öffne `brave://flags/#file-system-access-api`, stelle es auf **Enabled** und starte Brave neu.',
+          text: 'Die native Engine decodiert und rendert auf der GPU und speichert Projekte und Caches direkt in deinem gewählten Arbeitsbereich-Ordner. Halte GPU-Treiber unter Windows aktuell und sorge für freien Speicherplatz für Caches und Exporte.',
         },
       ],
     },
@@ -60,12 +51,12 @@ const page = {
         {
           kind: 'steps',
           items: [
-            'Öffne Editor in einem unterstützten Browser und wähle, wenn du dazu aufgefordert wirst, einen **Arbeitsbereich-Ordner**, den du lesen und beschreiben kannst.',
+            'Starte die App und wähle, wenn du dazu aufgefordert wirst, einen **Arbeitsbereich-Ordner** auf einem lokalen Laufwerk, den du lesen und beschreiben kannst.',
             'Wähle auf der Projektseite **Neues Projekt** und lege Auflösung und Bildrate für den Schnitt fest.',
             'Öffne den Tab **Medien** und füge mit **Importieren** Dateien hinzu, oder ziehe Medien direkt in die Bibliothek.',
             'Ziehe einen Clip aus dem Medien-Panel auf eine Spur der Zeitleiste.',
             'Drücke `Space` zum Abspielen und nutze `Left` und `Right`, um bildweise vor- und zurückzugehen.',
-            'Speichere beim Arbeiten mit `Ctrl+S` und wähle dann **Exportieren**, um das fertige Video zu rendern.',
+            'Speichere beim Arbeiten mit `Cmd+S` / `Ctrl+S` und wähle dann **Exportieren**, um das fertige Video zu rendern.',
           ],
         },
       ],

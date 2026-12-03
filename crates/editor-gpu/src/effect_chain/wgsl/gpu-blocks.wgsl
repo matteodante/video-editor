@@ -138,21 +138,17 @@ fn blocksFragment(input: VertexOutput) -> @location(0) vec4f {
   let cellCenter = vec2f((cellIndex.x + 0.5) * cellX, (cellIndex.y + 0.5) * cellY);
   let color = textureSample(inputTex, texSampler, cellCenter);
 
-  // local position within the cell, centered at 0 (range -0.5..0.5)
   let local = vec2f(fract(input.uv.x / cellX), fract(input.uv.y / cellY)) - vec2f(0.5);
   let edge = max(abs(local.x), abs(local.y));
 
-  // bevel: light from top-left, shadow toward bottom-right
   let shade = (-local.x - local.y) * params.depth;
 
-  // raised stud at the cell center with its own bevel
   let studR = clamp(params.studSize, 0.0, 1.0) * 0.4;
   let stud = smoothstep(studR, studR - 0.03, length(local));
   let studShade = stud * ((-local.x - local.y) * params.depth * 2.0 + params.depth * 0.18);
 
   var rgb = color.rgb * (1.0 + shade) + color.rgb * studShade;
 
-  // darken the mortar gap between blocks
   let gapMask = step(edge, 0.5 - clamp(params.gap, 0.0, 0.4));
   rgb = rgb * mix(0.55, 1.0, gapMask);
 

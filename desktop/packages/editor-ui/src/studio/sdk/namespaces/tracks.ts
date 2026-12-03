@@ -123,8 +123,6 @@ function requireVolume(value: unknown): number {
  * project data, so the SDK does not change it (it stays readable).
  */
 function rejectHeight(patch: TrackPatch): void {
-  // Read past the public type: a JSON caller can still send the field after
-  // `TrackPatch` stops declaring it.
   const height = (patch as TrackPatch & { height?: unknown }).height
   if (height === undefined) return
   throw invalidArgumentError({
@@ -252,8 +250,6 @@ export function createTracksApi(): TracksApi {
         setTracks(tracks.filter((track) => track.id !== id))
       })
 
-      // `removeItems` may also drop linked partners outside the track, so the
-      // removed clips are what the store no longer holds, not just `clipIds`.
       const removedClipIds = new Set(
         [...itemIdsBefore].filter(
           (clipId) => useItemsStore.getState().itemById[clipId] === undefined,

@@ -9,17 +9,17 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-const repoRoot = path.resolve(here, '../../../..')
+const v2Root = path.resolve(here, '../../../../..')
 const serverEntry = path.resolve(here, '../src/index.mjs')
 const fixtureClip = path.resolve(
-  repoRoot,
-  'crates/editor-engine/tests/fixtures/testsrc2-256x144-30fps.mp4',
+  v2Root,
+  'video-editor/crates/editor-engine/tests/fixtures/testsrc2-256x144-30fps.mp4',
 )
 
 function findEditorCli() {
   const exe = process.platform === 'win32' ? 'editor.exe' : 'editor'
   for (const dir of ['debug', 'release']) {
-    const candidate = path.join(repoRoot, 'target', dir, exe)
+    const candidate = path.join(v2Root, 'target', dir, exe)
     if (existsSync(candidate)) return candidate
   }
   return null
@@ -27,7 +27,7 @@ function findEditorCli() {
 
 test('headless 4-tool MCP server speaks initialize, search, run, frame & export over stdio', async () => {
   const cli = findEditorCli()
-  assert.ok(cli, 'expected built `editor` CLI binary in target/{debug,release}')
+  assert.ok(cli, 'expected built `editor` CLI binary in v2/target/{debug,release}')
 
   const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'editor-mcp-test-'))
   try {

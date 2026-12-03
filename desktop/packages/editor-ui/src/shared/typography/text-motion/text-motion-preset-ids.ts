@@ -1,9 +1,3 @@
-/**
- * Motion-text preset ids, split by slot. Kept in a leaf module (like
- * `text-style-preset-ids.ts`) so `src/types/*` can reference the unions
- * without pulling in the preset catalog implementation.
- */
-
 export const TEXT_MOTION_IN_PRESET_IDS = [
   'typewriter',
   'fade-up',

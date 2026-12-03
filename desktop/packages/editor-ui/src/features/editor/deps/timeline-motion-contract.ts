@@ -1,5 +1,3 @@
-/** Focused editor seam for the Motion workspace timeline. */
-
 export {
   CompactNavigator,
   getKeyframeNavigatorThumbMetrics,

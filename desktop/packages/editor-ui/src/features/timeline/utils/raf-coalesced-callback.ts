@@ -4,11 +4,6 @@ export interface RafCoalescedCallback<T> {
   cancel: () => void
 }
 
-/**
- * Coalesces a high-frequency browser event stream to the newest value once per
- * painted frame. `flush` synchronously applies the final queued value before an
- * interaction commits on pointer release.
- */
 export function createRafCoalescedCallback<T>(
   callback: (value: T) => void,
 ): RafCoalescedCallback<T> {

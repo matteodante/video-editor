@@ -103,14 +103,13 @@ describe('WaveformCache & WaveformOPFSStorage', () => {
       storage: { getDirectory: vi.fn(async () => dirHandle) },
     })
 
-    // 10s range starting at 60s @ 25Hz = 250 samples starting at index 0.
     const rangePeaks = new Float32Array(250)
     for (let i = 0; i < rangePeaks.length; i++) {
       rangePeaks[i] = (i + 1) / 250
     }
 
     await waveformOPFSStorage.saveRange('m-range', {
-      duration: 69.5, // slightly shorter than 70s to verify bounds expansion in getCachedRange
+      duration: 69.5,
       channels: 1,
       sampleRate: 25,
       startTime: 60,
@@ -164,7 +163,6 @@ describe('WaveformCache & WaveformOPFSStorage', () => {
     expect(first).not.toBeNull()
     expect(extractWaveform).toHaveBeenCalledTimes(1)
 
-    // Scrolling to 200..220s at the same resolution hits cache without re-decoding.
     const second = await waveformCache.prepareVisibleWaveformRange('long-1', 'blob:long', 200, 220, 60)
     expect(second).not.toBeNull()
     expect(extractWaveform).toHaveBeenCalledTimes(1)

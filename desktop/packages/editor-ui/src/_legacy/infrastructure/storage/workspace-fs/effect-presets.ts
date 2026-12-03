@@ -1,11 +1,3 @@
-/**
- * User-saved effect presets (grades).
- *
- * Stored at `app/effect-presets.json` in the workspace — presets are
- * app-level (shared across projects) and travel with the user's workspace
- * folder like every other piece of FreeCut state.
- */
-
 import type { VisualEffect } from '@/types/effects'
 import { createLogger } from '@/shared/logging/logger'
 

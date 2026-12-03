@@ -1,8 +1,3 @@
-// The page `probe.mjs` drives: the two colour passes on this machine's GPU against the CPU references of
-// `src/studio/color` — `transform()` for the input pass, `sampleTetrahedral()` and
-// `sampleTetrahedralFloat32()` for the look pass. Everything it returns is plain JSON; the buffers
-// stay here, where the comparisons happen.
-
 import type { CubeLut1D, CubeLut3D, ParsedCube } from '../cube'
 import { transform } from '../display'
 import { floatToHalfBits, halfBitsToFloat } from '../lut-texture'
@@ -11,11 +6,9 @@ import type { ColorProfileId, InputColorPass } from '../types'
 import { createInputColorPass } from './input-color-pass'
 import { createLookPass, type LookStage } from './look-pass'
 
-/** How one pass's output differs from its reference, in levels of 1023. */
 interface Statistics {
   mean: number
   max: number
-  /** The sample the largest difference is at. */
   at: number
 }
 
@@ -70,12 +63,10 @@ function createTexture(
   })
 }
 
-/** A row pitch a buffer copy accepts: 256 bytes, as `copyTextureToBuffer` requires. */
 function rowStride(width: number): number {
   return Math.ceil((width * BYTES_PER_TEXEL) / 256) * 256
 }
 
-/** Uploads `width × height` rgba16float texels, four half-floats each, into `texture`. */
 function uploadHalves(
   gpuDevice: GPUDevice,
   texture: GPUTexture,
@@ -101,7 +92,6 @@ function uploadHalves(
   )
 }
 
-/** Reads `width × height` rgba16float texels back as their half-float bit patterns. */
 async function downloadHalves(
   gpuDevice: GPUDevice,
   texture: GPUTexture,
@@ -137,7 +127,6 @@ async function downloadHalves(
   return halves
 }
 
-/** An rgba16float texture of `width × height` texels read from `pixel(index)` as four half-floats. */
 function writePixels(
   gpuDevice: GPUDevice,
   texture: GPUTexture,
@@ -175,17 +164,12 @@ async function lookStage(target: GPUTextureFormat): Promise<LookStage> {
   return stage
 }
 
-/** The codes of the design's bench ramp (`bench/lib/inputs.mjs`: 64 + mod(X, 877)). */
 function benchCodes(): number[] {
   const codes: number[] = []
   for (let code = 64; code <= 940; code++) codes.push(code)
   return codes
 }
 
-/**
- * The input pass on a list of 10-bit codes, each written as `code/1023` in rgba16float, against
- * `transform()`: once on the exact code and once on the code the half-float input actually stored.
- */
 async function runCodes(
   profile: ColorProfileId,
   codes: readonly number[],
@@ -194,7 +178,6 @@ async function runCodes(
   codes: number
   stored: Statistics
   exact: Statistics
-  /** The sign of the differences: a store that truncates never goes above the reference. */
   signed: { min: number; max: number; positive: number; samples: number }
   inputStorageMax: number
   values: Float32Array
@@ -267,7 +250,6 @@ async function runCodes(
   }
 }
 
-/** The bench ramp's distinct levels, monotonicity and largest step, GPU and CPU transform. */
 function rampShape(profile: ColorProfileId, codes: readonly number[], values: Float32Array) {
   const levels = codes.map((_code, index) => Math.round((values[index * 3] as number) * 1023))
   const reference = codes.map((code) => {
@@ -297,7 +279,6 @@ function rampShape(profile: ColorProfileId, codes: readonly number[], values: Fl
   }
 }
 
-/** The input pass's writes in 8-bit: the same maths, the target today's preview renders into. */
 async function inputEightBit(profile: ColorProfileId) {
   const gpuDevice = await gpu()
   const codes = Array.from({ length: 1024 }, (_unused, code) => code)
@@ -363,7 +344,6 @@ async function inputEightBit(profile: ColorProfileId) {
   }
 }
 
-/** The f16 value toward zero for `value` (a probe-only comparison of the store's rounding). */
 function truncateHalf(value: number): number {
   const buffer = new ArrayBuffer(4)
   const floats = new Float32Array(buffer)
@@ -376,7 +356,6 @@ function truncateHalf(value: number): number {
   return halfBitsToFloat(sign | (exponent << 10) | ((bits & 0x7fffff) >>> 13))
 }
 
-/** A deterministic pseudo-random generator, so two runs compare the same samples. */
 function randomSequence(seed: number): () => number {
   let state = seed >>> 0
   return () => {
@@ -385,7 +364,6 @@ function randomSequence(seed: number): () => number {
   }
 }
 
-/** A 3D table of `size` points per side sampled from the input transform. */
 function generatedTable(size: number): CubeLut3D {
   const data = new Float32Array(size ** 3 * 3)
   for (let blue = 0; blue < size; blue++) {
@@ -402,7 +380,6 @@ function generatedTable(size: number): CubeLut3D {
   return { size, domainMin: [0, 0, 0], domainMax: [1, 1, 1], data }
 }
 
-/** The table as the `rgba16float` texture holds it: every entry rounded to a half-float. */
 function throughHalf(table: CubeLut3D): CubeLut3D {
   const data = new Float32Array(table.data.length)
   for (let index = 0; index < table.data.length; index++) {
@@ -411,7 +388,6 @@ function throughHalf(table: CubeLut3D): CubeLut3D {
   return { size: table.size, domainMin: table.domainMin, domainMax: table.domainMax, data }
 }
 
-/** A running mean and max of differences in levels of 1023, and where the largest one is. */
 function statistics() {
   let sum = 0
   let count = 0
@@ -436,7 +412,6 @@ interface LookSample {
   readonly input: readonly [number, number, number]
 }
 
-/** Random colours plus the 1024-step grey ramp, the sample set design 5.1 §5 M6 used. */
 function lookSamples(): LookSample[] {
   const random = randomSequence(7)
   const samples: LookSample[] = []
@@ -451,7 +426,6 @@ function lookSamples(): LookSample[] {
 
 const LOOK_WIDTH = 512
 
-/** The look pass on one table, its samples against `sampleTetrahedral` and its float32 twin. */
 async function runLook(
   cube: ParsedCube,
   samples: readonly LookSample[],
@@ -491,10 +465,6 @@ async function runLook(
   const readbackMs = performance.now() - readStarted
 
   const half = throughHalf(table)
-  // The input texture is rgba16float, so the shader reads every sample rounded to a half-float; the
-  // references are given the same values. `total` is the stage's own difference from the float64
-  // reference; `versusTwin` is that plus the output's half-float store, which is the shader's
-  // arithmetic against the CPU's float32 twin from the same half-float table.
   const stored = samples.map((sample) => ({
     input: sample.input.map((value) => halfBitsToFloat(floatToHalfBits(value))) as [
       number,
@@ -554,7 +524,6 @@ async function runLook(
   }
 }
 
-/** The half-float storage of the table's own entries, in levels of 1023: design 5.1 §5 M6. */
 function texelStorage(table: CubeLut3D): Statistics {
   const counter = statistics()
   for (let index = 0; index < table.data.length; index++) {
@@ -564,7 +533,6 @@ function texelStorage(table: CubeLut3D): Statistics {
   return counter.result()
 }
 
-/** A 17-entry gamma shaper, the way a combined `.cube` pairs `LUT_1D_SIZE` with its grid. */
 function gammaShaper(): CubeLut1D {
   const entries = 17
   const data = new Float32Array(entries * 3)
@@ -577,7 +545,6 @@ function gammaShaper(): CubeLut1D {
   return { size: entries, data, domainMin: [0, 0, 0], domainMax: [1, 1, 1] }
 }
 
-/** The 65³ table of D-Log M the look checks and the timing share. */
 let probeTable: CubeLut3D | null = null
 
 function probeCube(): ParsedCube {
@@ -585,7 +552,6 @@ function probeCube(): ParsedCube {
   return { title: null, lut3d: probeTable, shaper: null }
 }
 
-/** How long one draw of a pass takes, over `frames` draws with no readback. */
 async function timeDraw(draw: () => void, frames = 20): Promise<number> {
   const gpuDevice = await gpu()
   draw()
@@ -652,7 +618,6 @@ const probe = {
     }
   },
 
-  /** (a) All 1024 codes through the input pass, against transform(), for one profile. */
   async inputRamp(profile: ColorProfileId) {
     const codes = Array.from({ length: 1024 }, (_unused, code) => code)
     const result = await runCodes(profile, codes)
@@ -666,7 +631,6 @@ const probe = {
     }
   },
 
-  /** (a) The bench ramp's shape: distinct levels, monotonicity, largest step. */
   async benchRamp(profile: ColorProfileId) {
     const codes = benchCodes()
     const result = await runCodes(profile, codes)
@@ -677,10 +641,8 @@ const probe = {
     }
   },
 
-  /** (a) The 8-bit target: the same maths, within one 8-bit code. */
   inputEightBit,
 
-  /** (c) The identity: every texel through the 'none' profile, bit for bit. */
   async identity() {
     const gpuDevice = await gpu()
     const width = 1024
@@ -693,7 +655,6 @@ const probe = {
         halves[index * 4 + channel] = floatToHalfBits(channel === 3 ? 1 : value)
       }
     }
-    // A second row of values a frame can hold: the ends, a subnormal, negative zero, fractions
     for (let index = 0; index < width; index++) {
       const offset = (width + index) * 4
       halves[offset] = floatToHalfBits(index === 0 ? 0 : random())
@@ -720,7 +681,6 @@ const probe = {
     return { texels: width * height, channels: halves.length, differing, firstDiffering }
   },
 
-  /** (b) A generated 65³ table against sampleTetrahedral, and against its float32 twin. */
   async look() {
     const generatedStarted = performance.now()
     probeTable = generatedTable(65)
@@ -736,7 +696,6 @@ const probe = {
     }
   },
 
-  /** A combined .cube: a 33³ table behind a 17-entry shaper, against sampleTetrahedral. */
   async shapedLook() {
     const cube: ParsedCube = {
       title: null,
@@ -748,7 +707,6 @@ const probe = {
     return { tableSize: 33, shaperSize: 17, samples: samples.length, ...result }
   },
 
-  /** What every pass costs a 4K frame: 20 draws back to back, the readback left out. */
   async timing() {
     if (probeTable === null) probeTable = generatedTable(65)
     return {
@@ -766,7 +724,6 @@ const probe = {
     }
   },
 
-  /** A look's lifetime on a stage of its own: set, encode, remove, and the stage's textures freed. */
   async lookLifecycle() {
     const gpuDevice = await gpu()
     const stage = await createLookPass(gpuDevice, { input: 'rgba16float', output: 'rgba16float' })
@@ -790,7 +747,6 @@ const probe = {
     const first = encode('lifecycle')
     stage.removeLook('lifecycle')
     const removed = encode('lifecycle')
-    // Removing a look that is not there is not an error, the way a library drops a file twice
     stage.removeLook('lifecycle')
     stage.setLook('lifecycle', { title: null, lut3d: table, shaper: null })
     const second = encode('lifecycle')
@@ -798,7 +754,6 @@ const probe = {
     return { first, removed, second, freed: true }
   },
 
-  /** The refusals a running pass must make, on the real device. */
   async rejects() {
     const gpuDevice = await gpu()
     const stage = await lookStage('rgba16float')

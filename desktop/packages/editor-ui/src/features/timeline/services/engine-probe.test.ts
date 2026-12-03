@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { machineKey, probeEngineLanes } from '@/_legacy/side-work/engine-probe'
 
-// The side-work scheduler the filmstrip cache sizes its extractions by starts this probe at a project's first open.
 describe('probeEngineLanes', () => {
   afterEach(() => {
     vi.unstubAllGlobals()

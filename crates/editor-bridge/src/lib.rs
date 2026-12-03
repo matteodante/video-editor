@@ -1,12 +1,3 @@
-//! The engine's Node API (plan 5.4's `HostBridge` reaches it through the shell): a playback (`editor_engine::playback`)
-//! as a JavaScript object, [`EnginePlayback`], whose frames are IOSurface handles Electron's `sharedTexture` imports. A
-//! clip's playback is opened by the addon that composes the engine (the product's, which adds the stabilization warp;
-//! `v2/droneclean/addon`) with [`EnginePlayback::open`]; a 0.1.11 project's by JavaScript itself, [`open_project`]
-//! (M2: the engine's scene, at the preview's size).
-//!
-//! Every request answers its number, and every frame carries the number of the request that made it: the shell drops
-//! (and releases) a frame of an older request still on its way, such as a play frame arriving after a seek.
-
 use editor_core::document::Document;
 use editor_core::preview::viewport_preview_render_size;
 use editor_core::project::Project;
@@ -29,7 +20,6 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::Instant;
 
-/// Core metadata returned by an optional vertical stabilization inspector.
 #[derive(Clone, Debug)]
 pub struct SmoothingParamInfo {
     pub name: String,
@@ -59,7 +49,6 @@ pub struct StabilizationProbeInfo {
     pub fps: f64,
 }
 
-/// Optional vertical inspector hook for discovering smoothing methods and probing clip gyro/lens metadata.
 pub trait StabilizationInspector: Send + Sync {
     fn smoothing_methods(&self) -> std::result::Result<Vec<SmoothingMethodInfo>, String>;
     fn probe_clip(&self, path: &Path) -> std::result::Result<StabilizationProbeInfo, String>;
@@ -77,7 +66,6 @@ fn extension_registry() -> &'static RwLock<ExtensionRegistry> {
     REG.get_or_init(|| RwLock::new(ExtensionRegistry::default()))
 }
 
-/// Registers an extensible input color space (e.g., DJI D-Log / D-Log M from `droneclean-addon`).
 pub fn register_color_space(space: Arc<dyn InputColorSpace>) {
     if let Ok(mut reg) = extension_registry().write()
         && !reg.color_spaces.iter().any(|s| s.id() == space.id())
@@ -86,21 +74,18 @@ pub fn register_color_space(space: Arc<dyn InputColorSpace>) {
     }
 }
 
-/// Registers a pre-color native video clip stage provider (e.g., Gyroflow warp from `droneclean-addon`).
 pub fn register_clip_stage_provider(provider: Arc<dyn ClipStageProvider>) {
     if let Ok(mut reg) = extension_registry().write() {
         reg.stage_provider = Some(provider);
     }
 }
 
-/// Registers a stabilization metadata/methods inspector (e.g., `droneclean-addon`).
 pub fn register_stabilization_inspector(inspector: Arc<dyn StabilizationInspector>) {
     if let Ok(mut reg) = extension_registry().write() {
         reg.stabilization_inspector = Some(inspector);
     }
 }
 
-/// Builds a [`ColorSpaceRegistry`] containing built-in spaces plus any vertical-registered transforms.
 pub fn registered_color_spaces() -> Arc<ColorSpaceRegistry> {
     let registry = ColorSpaceRegistry::with_defaults();
     if let Ok(reg) = extension_registry().read() {
@@ -111,7 +96,6 @@ pub fn registered_color_spaces() -> Arc<ColorSpaceRegistry> {
     Arc::new(registry)
 }
 
-/// Returns the registered vertical [`ClipStageProvider`], if any.
 pub fn registered_stage_provider() -> Option<Arc<dyn ClipStageProvider>> {
     extension_registry()
         .read()
@@ -119,36 +103,25 @@ pub fn registered_stage_provider() -> Option<Arc<dyn ClipStageProvider>> {
         .and_then(|reg| reg.stage_provider.clone())
 }
 
-/// A frame the GPU has finished, for the viewport.
 #[napi(object)]
 pub struct EngineFrame {
-    /// The output frame's index in the clip.
     pub n: u32,
-    /// The document's revision it was drawn at (M3; 0 for a clip).
     pub revision: u32,
-    /// The tick of the play it is due at (a play at another rate or looping shows frames out of their own order).
     pub tick: u32,
-    /// The number of the request that made it.
     pub request: u32,
     pub slot: u32,
-    /// The slot's round: name it with the slot in `release`.
     pub generation: u32,
-    /// The `IOSurfaceRef` value in native byte order (`Buffer.from` it for `importSharedTexture`).
     pub handle: Vec<u8>,
-    /// When the frame's GPU work finished, in milliseconds since the clip was connected.
     pub ready_ms: f64,
-    /// True when served directly from the native RAM Preview cache.
     pub from_cache: bool,
 }
 
-/// One contiguous cached `[start, end)` frame interval in the RAM Preview cache.
 #[napi(object)]
 pub struct RamCacheRangeJs {
     pub start: u32,
     pub end: u32,
 }
 
-/// Snapshot of the native RAM Preview cache and background render state.
 #[napi(object)]
 pub struct RamCacheStatusJs {
     pub cached_ranges: Vec<RamCacheRangeJs>,
@@ -164,27 +137,20 @@ pub struct RamCacheStatusJs {
     pub version: u32,
 }
 
-/// What the playback shows, for the viewport.
 #[napi(object)]
 pub struct PlaybackInfo {
     pub frames: u32,
     pub width: u32,
     pub height: u32,
-    /// The project's frame rate as a fraction (60000 / 1001).
     pub rate_num: u32,
     pub rate_den: u32,
-    /// The ring's depth: frames made ahead of the clock.
     pub ring: u32,
-    /// `importSharedTexture`'s `pixelFormat`.
     pub pixel_format: String,
     pub adapter: String,
-    /// Cross-process `IOSurfaceID` per slot (macOS) for isolated `utilityProcess` delivery (D23, Gate A3b).
     pub surface_ids: Vec<u32>,
-    /// Cross-process `IOSurfaceID` per scope slot (`1024x512` `Bgra8Unorm`, Wave 7D); empty for clip playback.
     pub scope_surface_ids: Vec<u32>,
 }
 
-/// A finished native GPU scope frame for JavaScript.
 #[napi(object)]
 pub struct ScopeFrame {
     pub mode: String,
@@ -196,24 +162,19 @@ pub struct ScopeFrame {
 type FrameCallback = ThreadsafeFunction<EngineFrame, (), EngineFrame, Status, false>;
 type ScopeCallback = ThreadsafeFunction<ScopeFrame, (), ScopeFrame, Status, false>;
 
-/// Where delivered frames go once connected, and when the connection was made (`ready_ms` counts from it).
 type Sink = Arc<Mutex<Option<(FrameCallback, Instant)>>>;
 type ScopeSink = Arc<Mutex<Option<ScopeCallback>>>;
 
-/// The engine's GPU device, with a count of the errors it raised (wgpu's uncaptured errors).
 pub struct EngineDevice {
     pub gpu: Gpu,
     errors: Arc<AtomicUsize>,
 }
 
 impl EngineDevice {
-    /// A device of its own (an export, a still frame).
     pub fn new() -> std::result::Result<Self, String> {
         Ok(Self::counting(Gpu::new(false)?))
     }
 
-    /// The device projects' playbacks share (`Gpu::shared`); its uncaptured errors are counted for the playback
-    /// opening now.
     pub fn shared() -> std::result::Result<Self, String> {
         Ok(Self::counting(Gpu::shared(false)?))
     }
@@ -232,21 +193,14 @@ impl EngineDevice {
     }
 }
 
-/// The name the clip's addon has always used.
 pub type ClipInfo = PlaybackInfo;
-/// The name the clip's addon has always used.
 pub type EngineClip = EnginePlayback;
 
-/// A playback, a clip's or a project's, for JavaScript (module documentation).
 #[napi]
 pub struct EnginePlayback {
     info: PlaybackInfo,
-    /// The playback's GPU device while open: `close` waits on it for the closed project's last submissions, so their
-    /// textures and buffers are given back then, not when JavaScript collects this object.
     device: Option<wgpu::Device>,
-    /// The playback while open (`close` drops it: threads joined, decoders closed, textures freed).
     playback: Option<Playback<SharedTexturePresenter>>,
-    /// A project's document as the editor pushes it (M3: a snapshot, then patches by revision); `None` for a clip.
     document: Mutex<Option<Document>>,
     sink: Sink,
     scope_sink: ScopeSink,
@@ -257,7 +211,6 @@ fn reason(e: impl std::fmt::Display) -> Error {
     Error::from_reason(e.to_string())
 }
 
-/// A media map from JavaScript as files.
 fn files_of(media: Option<HashMap<String, String>>) -> HashMap<String, PathBuf> {
     media
         .unwrap_or_default()
@@ -266,7 +219,6 @@ fn files_of(media: Option<HashMap<String, String>>) -> HashMap<String, PathBuf> 
         .collect()
 }
 
-/// What the playback calls with each delivered frame: the frame sent to JavaScript once it is connected.
 fn deliver(sink: Sink) -> impl FnMut(Delivered<SharedFrame>) + Send + 'static {
     move |frame: Delivered<SharedFrame>| {
         if let Some((callback, connected)) = sink.lock().unwrap().as_ref() {
@@ -292,7 +244,6 @@ fn deliver(sink: Sink) -> impl FnMut(Delivered<SharedFrame>) + Send + 'static {
     }
 }
 
-/// What the playback calls with each delivered scope frame once connected.
 fn deliver_scope(sink: ScopeSink) -> impl FnMut(ScopeDelivered<SharedFrame>) + Send + 'static {
     move |scope: ScopeDelivered<SharedFrame>| {
         if let Some(callback) = sink.lock().unwrap().as_ref() {
@@ -309,8 +260,6 @@ fn deliver_scope(sink: ScopeSink) -> impl FnMut(ScopeDelivered<SharedFrame>) + S
     }
 }
 
-/// What the engine holds open in this process: its playback threads, decoders and frame leases (M2's lifecycle: all
-/// zero once every playback is closed).
 #[napi(object)]
 pub struct EngineCounts {
     pub threads: u32,
@@ -318,13 +267,11 @@ pub struct EngineCounts {
     pub leases: u32,
 }
 
-/// Whether the playback device was lost (a driver reset): only a new process gets a new one (`Gpu::shared_lost`).
 #[napi]
 pub fn gpu_device_lost() -> bool {
     Gpu::shared_lost()
 }
 
-/// The engine's open threads, decoders and leases now.
 #[napi]
 pub fn engine_counts() -> EngineCounts {
     EngineCounts {
@@ -334,29 +281,18 @@ pub fn engine_counts() -> EngineCounts {
     }
 }
 
-/// A 0.1.11 project to play (`open_project`).
 #[napi(object)]
 pub struct ProjectDescription {
-    /// The project file's text, as 0.1.11 saves it.
     pub project: String,
-    /// Each media's file, by media id.
     pub media: HashMap<String, String>,
-    /// The ring's depth: frames made ahead of the clock.
     pub ring: u32,
-    /// The preview's player box in CSS pixels and its device pixel ratio: the frames are drawn at the size 0.1.11's
-    /// preview takes there (`editor_core::preview`), the project's items scaled; absent, at the project's own size.
     pub player_width: Option<f64>,
     pub player_height: Option<f64>,
     pub device_pixel_ratio: Option<f64>,
-    /// Playback resolution scale (1.0 full, 0.5 half, 0.33 third, 0.25 quarter); defaults to 1.0.
     pub quality: Option<f64>,
-    /// Optional host-managed cache directory outside project folders.
     pub cache_dir: Option<String>,
 }
 
-/// Makes the shared playback device and compiles the project shaders on a thread of their own, then returns at once:
-/// the first project opens as fast as the next ones (compiling those shaders is most of an open). A project opened
-/// before they are ready waits for them.
 #[napi]
 pub fn prewarm_playback() {
     let _ = std::thread::Builder::new()
@@ -377,8 +313,6 @@ pub fn prewarm_playback() {
         });
 }
 
-/// Opens a 0.1.11 project's playback (M2): its layers drawn by the engine's scene (M1's video clips, Gate C's layers;
-/// what it does not draw yet refused by name, frame by frame, as `failure`). Blocks until the producer is ready.
 #[napi]
 pub fn open_project(description: ProjectDescription) -> Result<EnginePlayback> {
     if let Some(provider) = registered_stage_provider() {
@@ -394,10 +328,8 @@ pub fn open_project(description: ProjectDescription) -> Result<EnginePlayback> {
         )),
         _ => None,
     };
-    // Merge embedded project.media native disk paths with explicit host media overrides (explicit wins).
     let mut merged = project.media.clone();
     merged.extend(description.media);
-    // Still pictures (.png) are read eagerly when present; missing images fall back to the preview Media Offline slate.
     let mut files = HashMap::new();
     let mut pictures = HashMap::new();
     for (id, file) in merged {
@@ -417,7 +349,6 @@ pub fn open_project(description: ProjectDescription) -> Result<EnginePlayback> {
         size,
         stage_provider: registered_stage_provider(),
     };
-    // the stabilizer's analysis starts before the device and the shaders, which it then runs beside
     setup.prewarm_stages();
     let device = EngineDevice::shared().map_err(reason)?;
     EnginePlayback::open_project_with_color_spaces(
@@ -430,7 +361,6 @@ pub fn open_project(description: ProjectDescription) -> Result<EnginePlayback> {
 }
 
 impl EnginePlayback {
-    /// Opens `setup`'s project on `device` with a ring of `ring` slots (`Playback::spawn_project`).
     pub fn open_project(
         device: EngineDevice,
         setup: ProjectSetup,
@@ -444,7 +374,6 @@ impl EnginePlayback {
         )
     }
 
-    /// Opens `setup`'s project with a caller-supplied [`ColorSpaceRegistry`].
     pub fn open_project_with_color_spaces(
         device: EngineDevice,
         setup: ProjectSetup,
@@ -457,7 +386,6 @@ impl EnginePlayback {
         let EngineDevice { gpu, errors } = device;
         let size = setup.render_size();
         let fps = setup.project.fps;
-        // the project's rate as the fraction it stands for (59.94 as 60000 / 1001)
         let rate = if (fps * 1001.0 / 1000.0 - (fps * 1001.0 / 1000.0).round()).abs() < 1e-6
             && fps.fract() != 0.0
         {
@@ -519,8 +447,6 @@ impl EnginePlayback {
         })
     }
 
-    /// Opens `setup`'s clip on `device` with a ring of `ring` slots; `rate` is the project's frame rate. Returns once
-    /// the player is ready (`Playback::spawn`).
     pub fn open(
         device: EngineDevice,
         setup: ClipSetup,
@@ -571,7 +497,6 @@ impl EnginePlayback {
         })
     }
 
-    /// The playback, unless closed.
     fn live(&self) -> Result<&Playback<SharedTexturePresenter>> {
         self.playback
             .as_ref()
@@ -588,8 +513,6 @@ impl EnginePlayback {
         }
     }
 
-    /// Sends `request`, numbered `number` when the shell numbers its requests (greater than every number before), or
-    /// next; answers its number.
     fn request(&self, request: Request, number: Option<u32>) -> Result<u32> {
         self.connected()?;
         let playback = self.live()?;
@@ -605,7 +528,6 @@ impl EnginePlayback {
 
 #[napi]
 impl EnginePlayback {
-    /// Where frames go: `on_frame` is called with each frame the GPU has finished. Once, before any request.
     #[napi]
     pub fn connect(&self, on_frame: FrameCallback) -> Result<()> {
         let mut sink = self.sink.lock().unwrap();
@@ -616,7 +538,6 @@ impl EnginePlayback {
         Ok(())
     }
 
-    /// Registers `on_scope` for finished native GPU scope frames (`1024x512` `Bgra8Unorm`).
     #[napi]
     pub fn connect_scopes(&self, on_scope: ScopeCallback) -> Result<()> {
         let mut sink = self.scope_sink.lock().unwrap();
@@ -624,7 +545,6 @@ impl EnginePlayback {
         Ok(())
     }
 
-    /// Enables/disables native GPU scopes and selects mode (`parade`, `vectorscope`, `waveform-*`, `histogram-*`, `quad`).
     #[napi]
     pub fn configure_scopes(&self, enabled: bool, mode: String, intensity: Option<f64>) {
         if let Some(p) = &self.playback {
@@ -637,8 +557,6 @@ impl EnginePlayback {
         }
     }
 
-    /// Makes frames `from, from + 1, ...` ahead of the clock, to the end of the clip or the next request. Every request
-    /// takes the shell's own number (`request`, greater than every number before) or the next one, and answers it.
     #[napi]
     pub fn play(&self, from: u32, request: Option<u32>) -> Result<u32> {
         self.request(
@@ -649,8 +567,6 @@ impl EnginePlayback {
         )
     }
 
-    /// Plays from `from` to the out point `end` (exclusive; the end when absent) at `rate_num / rate_den` frames a tick,
-    /// back to `repeat` (the in point) at the out point when given: the transport's rate, loop and in/out.
     #[napi]
     pub fn play_span(
         &self,
@@ -675,25 +591,21 @@ impl EnginePlayback {
         )
     }
 
-    /// Makes no more frames (frames delivered stay the viewport's until it releases them).
     #[napi]
     pub fn stop(&self, request: Option<u32>) -> Result<u32> {
         self.request(Request::Stop, request)
     }
 
-    /// Makes frame `n` alone (a still: a scrub or a paused seek). Of several seeks waiting, only the last is made.
     #[napi]
     pub fn seek(&self, n: u32, request: Option<u32>) -> Result<u32> {
         self.request(Request::Seek(n as usize), request)
     }
 
-    /// Plays the clip's pre-render at `path` (decoded and shown, not made again).
     #[napi]
     pub fn play_cached(&self, path: String, request: Option<u32>) -> Result<u32> {
         self.request(Request::Cached(PathBuf::from(path)), request)
     }
 
-    /// Starts previously deferred native audio once the viewport begins presenting `request` at `from_frame`.
     #[napi]
     pub fn start_audio(&self, request: u32, from_frame: Option<u32>) {
         if let Some(p) = &self.playback {
@@ -701,7 +613,6 @@ impl EnginePlayback {
         }
     }
 
-    /// Renders `[from, end)` silently into the native RAM Preview cache (After Effects-style green bar).
     #[napi]
     pub fn ram_preview(&self, from: u32, end: Option<u32>, request: Option<u32>) -> Result<u32> {
         self.request(
@@ -713,7 +624,6 @@ impl EnginePlayback {
         )
     }
 
-    /// Snapshot of cached frame spans and active RAM Preview progress.
     #[napi]
     pub fn cache_status(&self) -> RamCacheStatusJs {
         let Some(p) = &self.playback else {
@@ -764,7 +674,6 @@ impl EnginePlayback {
         }
     }
 
-    /// Clears all frames stored in the native RAM Preview cache.
     #[napi]
     pub fn clear_ram_cache(&self) {
         if let Some(p) = &self.playback {
@@ -772,27 +681,15 @@ impl EnginePlayback {
         }
     }
 
-    /// Closes the playback (the project closed): its threads end and are joined, its decoders close, its textures and
-    /// frames are given back; every request after answers that it is closed. Frames still with the shell are released
-    /// into nothing.
     #[napi]
     pub fn close(&mut self) {
         self.sink.lock().unwrap().take();
         self.scope_sink.lock().unwrap().take();
         self.playback.take();
         self.document.lock().unwrap().take();
-        if let Some(device) = self.device.take() {
-            // wgpu frees what a finished submission used only when the device is polled: wait for the last one here,
-            // so the closed project's textures and buffers are given back now, then the device goes with this handle.
-            let _ = device.poll(wgpu::PollType::wait_indefinitely());
-        }
-        // the closed project's last decoder surfaces went with that poll: what the driver and the heaps keep for it
-        // goes now
-        editor_gpu::interop::trim_after_close();
+        editor_gpu::interop::poll_and_trim_after_close(self.device.take());
     }
 
-    /// The editor's document whole, at `revision` (M3): the frames made after it are drawn from it. `media` names the
-    /// files of media ids it adds.
     #[napi]
     pub fn document_snapshot(
         &self,
@@ -813,9 +710,6 @@ impl EnginePlayback {
         Ok(())
     }
 
-    /// What changed in the editor's document since its last revision (`editor_core::document`'s patch), at
-    /// `revision`: the frames made after it are drawn from the patched document. A patch that does not apply leaves
-    /// the document as it was and answers why.
     #[napi]
     pub fn document_patch(
         &self,
@@ -839,7 +733,6 @@ impl EnginePlayback {
             .map_err(reason)
     }
 
-    /// Updates preview-only proxy files (`mediaId -> proxy mp4 path`) on the live playback without modifying originals.
     #[napi]
     pub fn set_proxies(&self, proxies: HashMap<String, String>) -> Result<()> {
         self.live()?
@@ -847,7 +740,6 @@ impl EnginePlayback {
             .map_err(reason)
     }
 
-    /// Updates monitor speaker volume (`0.0..=2.0`) and mute state without stopping playback.
     #[napi]
     pub fn set_monitor_audio(&self, volume: f64, muted: bool) {
         if let Some(p) = &self.playback {
@@ -855,7 +747,6 @@ impl EnginePlayback {
         }
     }
 
-    /// Latest lock-free audio clock position and stereo VU levels.
     #[napi]
     pub fn audio_telemetry(&self) -> AudioTelemetryJs {
         let t = self
@@ -877,7 +768,6 @@ impl EnginePlayback {
         }
     }
 
-    /// The shell has let go of `slot` in its round `generation` (Electron's `allReferencesReleased`).
     #[napi]
     pub fn release(&self, slot: u32, generation: u32) {
         if let Some(p) = &self.playback {
@@ -885,7 +775,6 @@ impl EnginePlayback {
         }
     }
 
-    /// The shell has let go of scope `slot` in its round `generation`.
     #[napi]
     pub fn release_scope(&self, slot: u32, generation: u32) {
         if let Some(p) = &self.playback {
@@ -909,13 +798,11 @@ impl EnginePlayback {
         }
     }
 
-    /// The decoder's seeks while serving the latest request.
     #[napi(getter)]
     pub fn reseeks(&self) -> u32 {
         self.playback.as_ref().map_or(0, |p| p.reseeks() as u32)
     }
 
-    /// The decoder's seeks since the clip was opened.
     #[napi(getter)]
     pub fn total_reseeks(&self) -> u32 {
         self.playback
@@ -923,7 +810,6 @@ impl EnginePlayback {
             .map_or(0, |p| p.total_reseeks() as u32)
     }
 
-    /// Releases refused so far (a slot released twice, or a stale round).
     #[napi(getter)]
     pub fn release_errors(&self) -> u32 {
         self.playback
@@ -931,20 +817,16 @@ impl EnginePlayback {
             .map_or(0, |p| p.release_errors() as u32)
     }
 
-    /// The first failure of the engine, if any.
     #[napi(getter)]
     pub fn failure(&self) -> Option<String> {
         self.playback.as_ref().and_then(|p| p.failure())
     }
 
-    /// How many slots the shell holds now.
     #[napi(getter)]
     pub fn held(&self) -> u32 {
         self.playback.as_ref().map_or(0, |p| p.held() as u32)
     }
 
-    /// The engine's GPU memory now, in megabytes (`editor_gpu::device::allocated_bytes`; 0 where the platform gives
-    /// none yet).
     #[napi(getter)]
     pub fn gpu_allocated_mb(&self) -> f64 {
         self.device
@@ -954,14 +836,12 @@ impl EnginePlayback {
             / 1048576.0
     }
 
-    /// wgpu errors so far.
     #[napi(getter)]
     pub fn gpu_errors(&self) -> u32 {
         self.errors.load(Ordering::Relaxed) as u32
     }
 }
 
-/// Main-process table of cross-process `IOSurfaceRef` handles opened once per ring (D23, Gate A3b).
 #[napi]
 pub struct SurfaceTable {
     inner: GpuSurfaceTable,
@@ -988,13 +868,11 @@ impl SurfaceTable {
     }
 }
 
-/// Intentionally aborts the current process (isolated engine crash-recovery tests, D23).
 #[napi]
 pub fn native_abort() {
     std::process::abort();
 }
 
-/// Complete probed metadata returned to Electron (`HostBridge.media.probe`).
 #[napi(object)]
 pub struct MediaProbeJs {
     pub media_type: String,
@@ -1022,7 +900,6 @@ pub struct MediaProbeJs {
     pub keyframe_timestamps: Vec<f64>,
 }
 
-/// One extracted filmstrip PNG tile returned by [`extract_filmstrip_files`].
 #[napi(object)]
 pub struct FilmstripTileJs {
     pub timestamp: f64,
@@ -1031,7 +908,6 @@ pub struct FilmstripTileJs {
     pub path: String,
 }
 
-/// Result of hardware proxy generation returned by [`generate_proxy_file`].
 #[napi(object)]
 pub struct ProxyResultJs {
     pub path: String,
@@ -1111,7 +987,6 @@ impl Task for ProbeMediaTask {
     }
 }
 
-/// Probes any video, audio, or still image file on a libuv worker thread.
 #[napi]
 pub fn probe_media_file(path: String) -> AsyncTask<ProbeMediaTask> {
     AsyncTask::new(ProbeMediaTask { path })
@@ -1162,7 +1037,6 @@ impl Task for ExtractThumbnailTask {
     }
 }
 
-/// Extracts one PNG thumbnail to `out_path` on a libuv worker thread.
 #[napi]
 pub fn extract_thumbnail_file(
     path: String,
@@ -1221,7 +1095,6 @@ impl Task for ExtractFilmstripTask {
     }
 }
 
-/// Extracts a sorted timeline filmstrip into `out_dir` on a libuv worker thread.
 #[napi]
 pub fn extract_filmstrip_files(
     path: String,
@@ -1297,7 +1170,6 @@ impl Task for GenerateProxyTask {
     }
 }
 
-/// Generates a hardware 720p H.264 preview proxy for `media_id` on a libuv worker thread.
 #[napi]
 pub fn generate_proxy_file(
     media_id: String,
@@ -1334,7 +1206,6 @@ pub fn generate_proxy_file(
     })
 }
 
-/// Current normalized `0.0..=1.0` proxy generation progress for `media_id` (`-1.0` if no job is active).
 #[napi]
 pub fn proxy_progress(media_id: String) -> f64 {
     proxy_jobs()
@@ -1344,7 +1215,6 @@ pub fn proxy_progress(media_id: String) -> f64 {
         .map_or(-1.0, |j| f64::from(j.progress))
 }
 
-/// Cancels an active proxy generation job for `media_id` if running.
 #[napi]
 pub fn cancel_proxy_generation(media_id: String) {
     if let Some(job) = proxy_jobs().lock().unwrap().get(&media_id) {
@@ -1352,7 +1222,6 @@ pub fn cancel_proxy_generation(media_id: String) {
     }
 }
 
-/// Real-time audio clock and stereo VU meter snapshot returned by [`EnginePlayback::audio_telemetry`].
 #[napi(object)]
 pub struct AudioTelemetryJs {
     pub sample_position: f64,
@@ -1367,7 +1236,6 @@ pub struct AudioTelemetryJs {
     pub headless: bool,
 }
 
-/// Resampled waveform peaks extracted natively by `editor_media::audio::extract_waveform_peaks`.
 #[napi(object)]
 pub struct WaveformPeaksJs {
     pub peaks: Float32Array,
@@ -1401,7 +1269,6 @@ impl Task for ExtractWaveformTask {
     }
 }
 
-/// Extracts audio waveform peak amplitudes natively on a libuv worker thread.
 #[napi]
 pub fn extract_waveform_file(
     path: String,
@@ -1431,13 +1298,11 @@ impl Task for DecodeMono16kTask {
     }
 }
 
-/// Decodes an audio/video file natively to 16 kHz mono `Float32Array` PCM on a libuv thread for ASR.
 #[napi(js_name = "decodeAudioMono16k")]
 pub fn decode_audio_mono_16k(path: String) -> AsyncTask<DecodeMono16kTask> {
     AsyncTask::new(DecodeMono16kTask { path })
 }
 
-/// Platform export capabilities advertised to the Electron UI.
 #[napi(object)]
 pub struct ExportCapabilitiesJs {
     pub codecs: Vec<String>,
@@ -1445,7 +1310,6 @@ pub struct ExportCapabilitiesJs {
     pub hardware_prores: bool,
 }
 
-/// Parameters for launching an async multi-codec export job via [`start_export`].
 #[napi(object)]
 pub struct ExportJobRequestJs {
     pub project_json: String,
@@ -1463,7 +1327,6 @@ pub struct ExportJobRequestJs {
     pub overwrite: Option<bool>,
 }
 
-/// Summary of a completed export job.
 #[derive(Clone)]
 #[napi(object)]
 pub struct ExportSummaryJs {
@@ -1478,7 +1341,6 @@ pub struct ExportSummaryJs {
     pub audio_codec: String,
 }
 
-/// Progress snapshot for an active or recently finished export job.
 #[napi(object)]
 pub struct ExportProgressJs {
     pub job_id: String,
@@ -1585,7 +1447,6 @@ pub fn start_export(req: ExportJobRequestJs) -> Result<String> {
     let total_frames = (to - from) as u32;
     {
         let mut jobs = export_jobs().lock().unwrap();
-        // Prune finished jobs beyond a small bounded history so long sessions don't accumulate state.
         if jobs.len() >= 32 {
             let dead: Vec<String> = jobs
                 .iter()
@@ -1824,7 +1685,6 @@ pub fn probe_stabilization(path: String) -> Result<StabilizationProbeJs> {
     })
 }
 
-/// Result returned by [`render_project_frame`] after rendering one frame to PNG via the GPU engine.
 #[napi(object)]
 pub struct RenderFrameResultJs {
     pub path: String,
@@ -1833,8 +1693,6 @@ pub struct RenderFrameResultJs {
     pub layers: u32,
 }
 
-/// Renders one project frame natively on the GPU (including any registered vertical color spaces and pre-color clip
-/// stages such as Gyroflow) and writes an 8-bit straight RGBA PNG to `out_path`.
 #[napi]
 pub fn render_project_frame(
     project_json: String,
@@ -2055,11 +1913,9 @@ mod tests {
                 },
             );
         }
-        // An older cancelled job finishing must not remove the newer job's entry.
         remove_proxy_job_if_matches(&key, &cancel_old);
         assert!(proxy_jobs().lock().unwrap().contains_key(&key));
 
-        // The owning job removes its own entry.
         remove_proxy_job_if_matches(&key, &cancel_new);
         assert!(!proxy_jobs().lock().unwrap().contains_key(&key));
     }

@@ -101,9 +101,6 @@ import {
 } from 'react'
 import { toast } from 'sonner'
 
-// The embedded dopesheet: the row/property model, the content tree and the
-// classic lanes view that the timeline core renders.
-
 const POSITION_VECTOR_ROW = MOTION_VECTOR_ROW_DEFINITIONS.find(
   (row) => row.property === 'position',
 )!
@@ -586,10 +583,6 @@ interface MotionDopesheetContentProps extends MotionDopesheetLanesProps {
   onRenderedHeightChange?: (height: number) => void
 }
 
-// This orchestration component coordinates independent memoized lane interactions.
-// It is mounted only by the near-viewport shell below so its store subscriptions
-// and property derivations never run for distant expanded rows.
-// fallow-ignore-next-line complexity
 const MotionDopesheetContent = memo(function MotionDopesheetContent({
   item,
   itemKeyframes,
@@ -615,8 +608,6 @@ const MotionDopesheetContent = memo(function MotionDopesheetContent({
   onRenderedHeightChange,
   itemById,
 }: MotionDopesheetContentProps) {
-  // The graph's pixel bounds follow the project frame. Set while rendering (an idempotent
-  // module value) so the children's first render already sees the right bounds.
   setPropertyRangeCanvas(canvas)
   const currentFrame = useSettledMotionFrame()
   const rootRef = useRef<HTMLDivElement>(null)
@@ -1591,9 +1582,6 @@ const MotionDopesheetContent = memo(function MotionDopesheetContent({
     [clearKeyframeSelection, item.id, itemKeyframes],
   )
 
-  // In Motion's embedded lane view, an animated-only filter with no keyed
-  // properties should consume no vertical space beneath the layer header.
-  // The full graph editor keeps its empty guidance because it owns the pane.
   if (paneMode === 'lanes' && propertyFilter === 'keyframed' && visiblePropertyCount === 0) {
     return null
   }

@@ -1,14 +1,8 @@
 import type { TextItem } from '@/types/timeline'
 import { getTextItemPlainText } from '@/shared/utils/text-item-spans'
 
-/** A value that every selected text item agrees on, or `'mixed'` when they differ. */
 export type SharedTextValue<T> = T | 'mixed'
 
-/**
- * Values shared by the whole text selection, as the inspector shows them.
- * `undefined` marks a disagreement for enum-like fields so the control falls
- * back to its placeholder; numeric/boolean fields use `'mixed'`.
- */
 export interface TextSharedValues {
   text: string | undefined
   fontSize: SharedTextValue<number>
@@ -34,10 +28,6 @@ export interface TextSharedValues {
   strokeWidth: SharedTextValue<number>
 }
 
-/**
- * Reads the same property from every text item and keeps it only while all of
- * them still agree; the first disagreement yields `fallback`.
- */
 function readSharedValue<TValue, TFallback>(
   items: TextItem[],
   read: (item: TextItem) => TValue,
@@ -50,7 +40,6 @@ function readSharedValue<TValue, TFallback>(
   return first
 }
 
-/** Shared text values for the selection, or `null` when nothing is selected. */
 export function getSharedTextValues(items: TextItem[]): TextSharedValues | null {
   if (items.length === 0) return null
 

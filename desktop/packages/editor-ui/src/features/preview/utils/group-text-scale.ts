@@ -64,11 +64,6 @@ function scaleTextProperties(item: TextItem, factor: number): GroupScaledTextPro
   }
 }
 
-/**
- * Build the non-transform updates that make text content participate in a
- * Figma-style group resize. Media content already follows its resized wrapper;
- * text metrics are authored independently and therefore need to be scaled too.
- */
 export function buildGroupScaledTextProperties(
   items: readonly TimelineItem[],
   startTransforms: ReadonlyMap<string, Transform>,
@@ -131,11 +126,6 @@ function getGroupTextKeyframeOperation(
   }
 }
 
-/**
- * Split a grouped text resize into frame-specific typography keyframes and
- * base-item writes. A keyed Scale/width/height commit forces the scalable text
- * metrics into the same frame even when those text lanes do not exist yet.
- */
 export function buildGroupTextScaleCommit(
   item: TextItem,
   itemKeyframes: ItemKeyframes | undefined,

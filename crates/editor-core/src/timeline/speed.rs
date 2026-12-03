@@ -1,11 +1,3 @@
-//! A clip's speed curve and the time mapping it implies, ported from 0.1.11 (`studio/src/studio/speed/{curve,ease,
-//! exact-curve,mapping}.ts` and the constant-speed mapping of `studio/src/studio/time/frame-mapping.ts`; design 7.1).
-//!
-//! Keys sit on clip-relative timeline frames; the speed is linear between them, or follows an ease, and holds after the
-//! last key. The double functions (`area_at`, `frame_at_area`, `speed_at`) repeat 0.1.11's operations in the same order,
-//! so they return the same bits; every frame that is *chosen* (`source_frame_at`, `timeline_frames_for_source`) comes
-//! from exact fractions, as in 0.1.11, never from a double. `tests/speed_oracle.rs` holds both to 0.1.11's answers.
-
 use crate::time::{Fraction, Rate, exact_speed, rate_ratio};
 use num_bigint::BigInt;
 use num_traits::ToPrimitive;
@@ -14,7 +6,6 @@ use std::cmp::Ordering;
 pub const MIN_CURVE_SPEED: f64 = 0.1;
 pub const MAX_CURVE_SPEED: f64 = 10.0;
 
-/// The shape of a segment between two keys.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ease {
     Linear,
@@ -34,7 +25,6 @@ impl Ease {
         }
     }
 
-    /// The shape's value at `x` in [0, 1].
     pub fn value(self, x: f64) -> f64 {
         match self {
             Self::Linear => x,
@@ -44,7 +34,6 @@ impl Ease {
         }
     }
 
-    /// The integral of the shape from 0 to `x`.
     pub fn integral(self, x: f64) -> f64 {
         match self {
             Self::Linear => (x * x) / 2.0,
@@ -84,7 +73,6 @@ impl Ease {
     }
 }
 
-/// A piece of a longer eased ramp, left by a cut: the segment's speeds stay the parent ramp's.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EaseSlice {
     pub offset: i64,
@@ -95,11 +83,8 @@ pub struct EaseSlice {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SpeedKey {
-    /// Clip-relative timeline frame: the first key's 0, strictly increasing.
     pub frame: i64,
-    /// In `MIN_CURVE_SPEED..=MAX_CURVE_SPEED`.
     pub speed: f64,
-    /// The shape of the segment that starts here; `None` is linear.
     pub ease: Option<Ease>,
     pub ease_slice: Option<EaseSlice>,
 }
@@ -113,7 +98,6 @@ pub struct SpeedCurve {
 pub struct CurveError(pub String);
 
 impl SpeedCurve {
-    /// The keys checked as 0.1.11's `checkedCurve` does.
     pub fn new(keys: Vec<SpeedKey>) -> Result<Self, CurveError> {
         if keys.is_empty() {
             return Err(CurveError("a curve needs at least one key".into()));
@@ -179,7 +163,6 @@ impl SpeedCurve {
         }
     }
 
-    /// The integral of the speed from 0 to `frame`, in speed x timeline frames.
     pub fn area_at(&self, frame: f64) -> f64 {
         let mut area = 0.0;
         let mut start = &self.keys[0];
@@ -195,7 +178,6 @@ impl SpeedCurve {
         area + (frame - start.frame as f64) * start.speed
     }
 
-    /// The frame at which the area reaches `area`: the inverse of [`Self::area_at`].
     pub fn frame_at_area(&self, area: f64) -> f64 {
         let mut consumed = 0.0;
         let mut start = &self.keys[0];
@@ -234,7 +216,6 @@ impl SpeedCurve {
         self.area_at(last.frame as f64) / last.frame as f64
     }
 
-    /// The speed when it never changes, else `None`.
     pub fn constant_speed(&self) -> Option<f64> {
         let first = self.keys[0].speed;
         for key in &self.keys {
@@ -277,7 +258,6 @@ impl SpeedCurve {
         }
     }
 
-    /// The area at a whole frame, exactly.
     pub fn exact_area_at(&self, frame: i64) -> Fraction {
         assert!(frame >= 0, "exact_area_at: frame must be >= 0");
         let mut area = Fraction::zero();
@@ -294,7 +274,6 @@ impl SpeedCurve {
         area.add(&exact_speed(start.speed).mul(&Fraction::integer(frame - start.frame)))
     }
 
-    /// The speed at a whole frame, exactly.
     pub fn exact_speed_at(&self, frame: i64) -> Fraction {
         let mut start = &self.keys[0];
         for i in 1..self.keys.len() {
@@ -316,7 +295,6 @@ impl SpeedCurve {
         exact_speed(start.speed)
     }
 
-    /// The source frame shown at `timeline_frame` of a clip that starts at `source_start` (0.1.11's `sourceFrameAt`).
     pub fn source_frame_at(
         &self,
         timeline_frame: i64,
@@ -342,7 +320,6 @@ impl SpeedCurve {
         source_start + exact.floor().to_i64().unwrap()
     }
 
-    /// How long, in timeline frames, the clip plays `source_frames` source frames, as a double.
     pub fn timeline_duration_for_source(
         &self,
         source_frames: i64,
@@ -361,8 +338,6 @@ impl SpeedCurve {
         )
     }
 
-    /// The whole timeline frames the clip needs to show `source_frames` source frames (0.1.11's
-    /// `timelineFramesForSource`).
     pub fn timeline_frames_for_source(
         &self,
         source_frames: i64,

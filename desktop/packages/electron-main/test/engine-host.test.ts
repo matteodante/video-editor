@@ -200,10 +200,8 @@ describe('EngineHost', () => {
     host.documentPatch('{"ops":[{"op":"upsert","in":"items","value":{"id":"b"}}]}', 3)
     host.playSpan(77, 120, 1, 1, undefined, 5)
 
-    // Crash worker 0
     forkedChildren[0]!.emitExit(1)
 
-    // During recovery backoff, audioTelemetry returns default without spawning a competing worker
     const duringBackoff = await host.audioTelemetry()
     expect(duringBackoff.playing).toBe(false)
     expect(forkedChildren.length).toBe(1)
@@ -251,10 +249,8 @@ describe('EngineHost', () => {
     })
 
     await host.open(baseOpenParams())
-    // Crash #1 triggers recovery with 25ms backoff
     forkedChildren[0]!.emitExit(1)
 
-    // Probe called during backoff waits for recovery instead of spawning a racing worker
     const probePromise = host.probeMedia('/tmp/clip.mp4')
     expect(forkedChildren.length).toBe(1)
 
@@ -262,7 +258,6 @@ describe('EngineHost', () => {
     expect(probeResult).toEqual({ ok: true })
     expect(forkedChildren.length).toBe(2)
 
-    // Crash #2 exceeds maxRestarts=1 -> recovery stops and activeOpenGeneration is 0
     forkedChildren[1]!.emitExit(1)
     const telemetry = await host.audioTelemetry()
     expect(telemetry.frame).toBe(0)
@@ -273,7 +268,6 @@ describe('EngineHost', () => {
   })
 
   it('times out stalled startup and skips close request in closeAndShutdown if startup never settled', async () => {
-    // Worker never emits ready
     forkBehavior = () => {}
 
     const host1 = new EngineHost({
@@ -286,7 +280,6 @@ describe('EngineHost', () => {
     expect(forkedChildren[0]!.killed).toBe(true)
     await host1.closeAndShutdown()
 
-    // Now test closeAndShutdown while startup is still hanging
     const host2 = new EngineHost({
       workerScript: '/mock/worker.cjs',
       addonPath: '/mock/addon.node',
@@ -339,11 +332,9 @@ describe('EngineHost', () => {
     })
 
     const open1 = host.open(baseOpenParams({ revision: 1 }))
-    // Arrives before open1 finishes spawning/opening
     host.documentPatch('{"ops":[{"op":"upsert","in":"items","value":{"id":"early"}}]}', 2)
 
     await new Promise((r) => setTimeout(r, 10))
-    // Patch must NOT have been posted before open1 completed!
     expect(forkedChildren[0]!.posted.some((m) => m.type === 'patch')).toBe(false)
 
     releaseOpen!()
@@ -352,7 +343,6 @@ describe('EngineHost', () => {
     const types = forkedChildren[0]!.posted.map((m) => m.type)
     expect(types).toEqual(['open', 'cacheStatus', 'patch'])
 
-    // Now test coalescing two concurrent opens while a third is in flight
     releaseOpen = null
     const oA = host.open(baseOpenParams({ playerWidth: 400, revision: 10 }))
     const oB = host.open(baseOpenParams({ playerWidth: 500, revision: 11 }))
@@ -364,7 +354,6 @@ describe('EngineHost', () => {
     const openWidths = forkedChildren[0]!.posted
       .filter((m) => m.type === 'open')
       .map((m) => m.playerWidth)
-    // Initial open (640), oA (400), and coalesced oC (600) — oB (500) skipped!
     expect(openWidths).toEqual([640, 400, 600])
 
     await host.closeAndShutdown()
@@ -406,11 +395,9 @@ describe('EngineHost', () => {
     const child = forkedChildren[0]!
     await host.close()
     expect(child.posted.filter((m) => m.type === 'close')).toHaveLength(1)
-    // nothing open: a second close sends nothing
     await host.close()
     expect(child.posted.filter((m) => m.type === 'close')).toHaveLength(1)
 
-    // the preview unmounts and mounts again at once: the worker gets the close, then the open
     await host.open(baseOpenParams({ revision: 2 }))
     const closing = host.close()
     const reopened = host.open(baseOpenParams({ revision: 3 }))
@@ -420,7 +407,6 @@ describe('EngineHost', () => {
       'open',
     ])
 
-    // a close that waits for an open still running is skipped when a newer open is asked for meanwhile
     const closesBefore = child.posted.filter((m) => m.type === 'close').length
     const opening = host.open(baseOpenParams({ revision: 4 }))
     const waitingClose = host.close()
@@ -493,7 +479,6 @@ describe('EngineHost', () => {
 
     await host.open(baseOpenParams())
     forkedChildren[0]!.emitExit(1)
-    // the page leaves the editor before the worker is brought back
     await host.close()
     await host.waitRecovery()
     expect(forkedChildren).toHaveLength(2)
@@ -508,7 +493,6 @@ describe('EngineHost', () => {
     forkBehavior = (child, idx) => {
       autoRespondOpen(child, idx + 1)
       if (idx === 1) {
-        // the recovered worker answers its open only when the test lets it
         const post = child.postMessage
         child.postMessage = (msg) => {
           if (msg.type === 'open') held.open = () => post(msg)
@@ -549,7 +533,6 @@ describe('EngineHost', () => {
         }
       }
       if (idx === 1) {
-        // the first recovered worker dies while it reopens the project
         const post = child.postMessage
         child.postMessage = (msg) => {
           post(msg)
@@ -568,7 +551,6 @@ describe('EngineHost', () => {
     await host.open(baseOpenParams())
     forkedChildren[0]!.emitExit(1)
     await vi.waitFor(() => expect(held.open).toBeDefined())
-    // the page leaves the editor while the second recovery reopens the project
     const closing = host.close()
     held.open!()
     await closing
@@ -597,7 +579,6 @@ describe('EngineHost', () => {
     await host.open(baseOpenParams())
     for (let i = 0; i < 3; i += 1) {
       const child = forkedChildren[i]!
-      // a frame, then the device is lost (the worker exits with 75)
       child.emitMessage({ type: 'frame', openGeneration: i + 1, n: 0, tick: 0, revision: 1, request: 0, slot: 1, generation: 1 })
       child.emitExit(75)
       await host.waitRecovery()
@@ -629,7 +610,6 @@ describe('EngineHost', () => {
       autoRespondOpen(child, 1)
       queueMicrotask(() => child.emitReady(5200))
     }
-    // Chromium imports each picture and never reports its release: its GPU process dies holding them
     sendFrameMock = vi.fn(async () => {})
     const host = new EngineHost({
       workerScript: '/mock/worker.cjs',
@@ -648,7 +628,6 @@ describe('EngineHost', () => {
     expect(host.releaseFramesHeldByGpuProcess()).toBe(3)
     expect(child.posted.filter((m) => m.type === 'release').map((m) => m.slot)).toEqual([2])
     expect(child.posted.filter((m) => m.type === 'releaseScope').map((m) => m.slot)).toEqual([0, 1])
-    // given back once: a second exit finds nothing held
     expect(host.releaseFramesHeldByGpuProcess()).toBe(0)
 
     await host.closeAndShutdown()
@@ -666,14 +645,12 @@ describe('EngineHost', () => {
       getTargetFrame: () => ({}) as never,
     })
 
-    // cancelProxy when child is null must not spawn a worker
     await host.cancelProxy('media-1')
     expect(forkedChildren.length).toBe(0)
 
     await host.open(baseOpenParams())
     const child = forkedChildren[0]!
 
-    // 1. Stale frame (request 2 < lastRequest 5): dropped without sendEngineFrame, but release IS posted
     host.seek(10, 5)
     child.emitMessage({
       type: 'frame',
@@ -688,7 +665,6 @@ describe('EngineHost', () => {
     expect(sendFrameMock).not.toHaveBeenCalled()
     expect(child.posted.filter((m) => m.type === 'release')).toHaveLength(1)
 
-    // 2. sendEngineFrame calls released() (via imported.release in finally) AND rejects -> must only release ONCE
     sendFrameMock.mockImplementationOnce(async (_t, _f, released) => {
       released()
       throw new Error('sendSharedTexture failed')
@@ -707,7 +683,6 @@ describe('EngineHost', () => {
     const slot1Releases = child.posted.filter((m) => m.type === 'release' && m.slot === 1)
     expect(slot1Releases).toHaveLength(1)
 
-    // 3. Same for scopeFrame: released() + reject -> only one releaseScope
     sendFrameMock.mockImplementationOnce(async (_t, _f, released) => {
       released()
       throw new Error('scope send failed')
@@ -723,7 +698,6 @@ describe('EngineHost', () => {
     const scopeReleases = child.posted.filter((m) => m.type === 'releaseScope' && m.slot === 3)
     expect(scopeReleases).toHaveLength(1)
 
-    // 4. renderProjectFrame returns data URI from worker
     const dataUri = await host.renderProjectFrame('{"timeline":{}}', 12, { m1: '/tmp/a.mp4' })
     expect(dataUri).toBe('data:image/png;base64,AQID')
 
@@ -735,7 +709,6 @@ describe('EngineHost', () => {
       autoRespondOpen(child, 1)
       queueMicrotask(() => child.emitReady(4000 + idx))
     }
-    // Chromium keeps every frame until the test lets go of it
     const held: Array<() => void> = []
     sendFrameMock = vi.fn(async (_t, _f, released) => {
       held.push(released)
@@ -759,12 +732,12 @@ describe('EngineHost', () => {
     recovered.emitMessage(scope)
     expect(held).toHaveLength(4)
 
-    // Chromium lets go of the crashed worker's frame and scope picture only now
     held[0]!()
     held[1]!()
     expect(recovered.posted.filter((m) => m.type === 'release' || m.type === 'releaseScope')).toEqual([])
-    // the new worker's own frame and scope picture are still out, and go back to it once each
+    expect(((await host.collectDiagnostics()).main as { inFlightCount: number }).inFlightCount).toBe(1)
     expect(host.releaseFramesHeldByGpuProcess()).toBe(2)
+    expect(((await host.collectDiagnostics()).main as { inFlightCount: number }).inFlightCount).toBe(0)
     expect(recovered.posted.filter((m) => m.type === 'release' || m.type === 'releaseScope')).toEqual([
       { type: 'release', openGeneration: 1, slot: 0, generation: 1 },
       { type: 'releaseScope', openGeneration: 1, slot: 0, generation: 1 },
@@ -815,7 +788,6 @@ describe('EngineHost', () => {
     expect(winEnv.EDITOR_FFMPEG_LIBDIR).toBe(appDir)
     expect(winEnv.EDITOR_DXC_DLL).toBe(`${appDir}\\dxcompiler.dll`)
 
-    // Idempotent second call avoids duplicating runtime dirs on PATH.
     ensureWindowsAddonRuntimeEnv(addonPath, {
       platform: 'win32',
       execPath: `${appDir}\\Video Editor.exe`,

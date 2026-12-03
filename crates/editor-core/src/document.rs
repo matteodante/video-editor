@@ -1,23 +1,6 @@
-//! A project's document as the editor pushes it (M3, D21): 0.1.11's stores stay TypeScript, and after an edit they
-//! send the engine only what changed, as a patch of operations on the project file's own shape, each patch with the
-//! revision the editor's undo stack is at. The engine keeps the file as JSON, applies the patch in place and reads the
-//! project again, reading only the records whose JSON changed ([`Project::from_value_memo`]).
-//!
-//! A patch is `{"ops": [...]}`; an operation:
-//! - `{"op": "upsert", "in": <collection>, "value": {...}}` puts the record in, replacing the one with its id (a
-//!   keyframe record is keyed by its `itemId`);
-//! - `{"op": "remove", "in": <collection>, "id": <id>}` takes it out (nothing to remove is not an error: the stores
-//!   may send a removal twice);
-//! - `{"op": "set", "key": "metadata" | "tracks", "value": ...}` replaces the project's metadata or its tracks.
-//!
-//! Collections: `items`, `tracks`, `transitions`, `keyframes`, `compositions` of the timeline, or, with
-//! `"composition": <id>`, `items`, `keyframes` and `transitions` of that sub-composition.
-
 use crate::project::{Project, ProjectError, ReadMemo};
 use serde_json::Value;
 
-/// The project file the engine draws, as JSON, and its revision; and what the last read kept, so a patch reads again
-/// only the records it changed (a drag on a project of hundreds of items changes one).
 pub struct Document {
     value: Value,
     revision: u64,
@@ -29,7 +12,6 @@ fn refuse(what: impl Into<String>) -> ProjectError {
 }
 
 impl Document {
-    /// A snapshot: the whole project file at `revision`.
     pub fn snapshot(text: &str, revision: u64) -> Result<(Self, Project), ProjectError> {
         let value: Value =
             serde_json::from_str(text).map_err(|e| refuse(format!("not JSON: {e}")))?;
@@ -49,9 +31,6 @@ impl Document {
         self.revision
     }
 
-    /// `patch` applied for `revision` (later than the document's): the project it gives. A patch that does not read
-    /// leaves the document as it was. The operations change the file in place, each keeping what it replaced, so a
-    /// patch that fails is undone without a copy of the whole file.
     pub fn apply(&mut self, patch: &str, revision: u64) -> Result<Project, ProjectError> {
         if revision <= self.revision {
             return Err(refuse(format!(
@@ -87,7 +66,6 @@ impl Document {
     }
 }
 
-/// The key a collection's records are named by.
 fn key_of(collection: &str) -> &'static str {
     if collection == "keyframes" {
         "itemId"
@@ -96,23 +74,21 @@ fn key_of(collection: &str) -> &'static str {
     }
 }
 
-/// A list a patch names: a collection of the timeline, or of a sub-composition.
 struct ListPath {
     collection: String,
     composition: Option<String>,
 }
 
-/// What an operation replaced, to undo it.
 enum Undo {
-    /// The metadata or the tracks as they were.
-    Set { key: &'static str, old: Value },
-    /// The record at `index` before an upsert (`None`: the upsert added it there).
+    Set {
+        key: &'static str,
+        old: Value,
+    },
     Put {
         list: ListPath,
         index: usize,
         old: Option<Value>,
     },
-    /// The records a removal took out, each with its index, in order.
     Removed {
         list: ListPath,
         removed: Vec<(usize, Value)>,
@@ -141,7 +117,6 @@ fn list_mut<'a>(root: &'a mut Value, path: &ListPath) -> Result<&'a mut Vec<Valu
         .ok_or_else(|| refuse(format!("`{}` is not a list", path.collection)))
 }
 
-/// The operations of a patch undone, the last first.
 fn revert(root: &mut Value, undo: Vec<Undo>) {
     for u in undo.into_iter().rev() {
         match u {
@@ -299,7 +274,6 @@ mod tests {
     fn a_patch_upserts_removes_and_sets_by_revision() {
         let (mut doc, project) = Document::snapshot(PROJECT, 1).unwrap();
         assert_eq!(project.length_in_frames(), 30);
-        // a new item after the first, then the first moved
         let p = doc
             .apply(
                 r##"{"ops": [
@@ -311,12 +285,10 @@ mod tests {
             .unwrap();
         assert_eq!(p.length_in_frames(), 45);
         assert_eq!(doc.revision(), 2);
-        // a stale revision is refused, and a bad patch leaves the document as it was
         assert!(doc.apply(r#"{"ops": []}"#, 2).is_err());
         assert!(doc.apply(r#"{"ops": [{"op": "upsert", "in": "items", "value": {"id": "c", "type": "nonsense"}}]}"#, 3).is_err());
         assert_eq!(doc.revision(), 2);
         let p = doc.apply(r#"{"ops": [{"op": "remove", "in": "items", "id": "b"}, {"op": "remove", "in": "items", "id": "b"}]}"#, 3).unwrap();
-        // the item ends at 25; 0.1.11's project lasts a second at least
         assert_eq!(p.length_in_frames(), 30);
         assert_eq!(p.layers().len(), 1);
         let p = doc
@@ -370,7 +342,6 @@ mod tests {
         ];
         for (k, patch) in patches.iter().enumerate() {
             let read = doc.apply(patch, k as u64 + 2).unwrap();
-            // the project the kept read gives is the one a fresh read of the same file gives
             assert_eq!(
                 read,
                 Project::from_value(&doc.value).unwrap(),
@@ -384,7 +355,6 @@ mod tests {
     fn a_patch_that_fails_halfway_leaves_every_record_as_it_was() {
         let (mut doc, _) = Document::snapshot(PROJECT, 1).unwrap();
         let moved = r#"{"id": "a", "trackId": "t", "from": 7, "durationInFrames": 30, "type": "video", "mediaId": "m", "sourceWidth": 320, "sourceHeight": 180, "sourceFps": 30, "sourceStart": 0, "sourceDuration": 300, "speed": 1}"#;
-        // the first operation reads, the second does not (an item on a track the project has not): both are undone
         let bad = format!(
             r#"{{"ops": [{{"op": "upsert", "in": "items", "value": {moved}}}, {{"op": "remove", "in": "items", "id": "a"}}, {{"op": "upsert", "in": "items", "value": {{"id": "z", "trackId": "nowhere", "from": 0, "durationInFrames": 5, "type": "video", "mediaId": "m", "sourceWidth": 320, "sourceHeight": 180, "sourceFps": 30, "sourceStart": 0, "sourceDuration": 300, "speed": 1}}}}]}}"#
         );
@@ -397,7 +367,6 @@ mod tests {
             0,
             "the item is where it was before the failed patch"
         );
-        // a record changed is read again (the read memo keeps only records whose JSON is unchanged)
         let p = doc
             .apply(
                 &format!(r#"{{"ops": [{{"op": "upsert", "in": "items", "value": {moved}}}]}}"#),

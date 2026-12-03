@@ -1,8 +1,3 @@
-/**
- * Adapter exports for media-library dependencies.
- * Preview modules should import media-library stores/services/utils from here.
- */
-
 export { useMediaLibraryStore } from '@/features/media-library/stores/media-library-store'
 export { proxyService } from '@/features/media-library/services/proxy-service'
 export { mediaProcessorService } from '@/features/media-library/services/media-processor-service'

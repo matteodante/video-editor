@@ -3,20 +3,17 @@ import { cn } from '@/shared/ui/cn'
 
 type MixedValue = number | 'mixed'
 
-const LIVE_CHANGE_THROTTLE_MS = 16 // ~60fps max
-const CLICK_THRESHOLD = 3 // px — distinguishes click from drag
-const SNAP_TOLERANCE = 0.03125 // 1/32 — magnetic snap to deciles
-const MAX_STRETCH = 6 // px — max rubber-band overflow
-const DEAD_ZONE = 24 // px — distance past edge before rubber-band starts
-const MAX_CURSOR_RANGE = 160 // px — cursor distance at max stretch
+const LIVE_CHANGE_THROTTLE_MS = 16
+const CLICK_THRESHOLD = 3
+const SNAP_TOLERANCE = 0.03125
+const MAX_STRETCH = 6
+const DEAD_ZONE = 24
+const MAX_CURSOR_RANGE = 160
 
 interface SliderInputProps {
   value: MixedValue
-  /** Called on final commit (mouse up). Updates the actual value. */
   onChange: (value: number) => void
-  /** Called during drag for live preview. If not provided, onChange is used. */
   onLiveChange?: (value: number) => void
-  /** Optional throttle for live preview updates during drag. Set to 0 for every pointer move. */
   liveChangeThrottleMs?: number
   label?: string
   min: number
@@ -50,7 +47,6 @@ function snapToDecile(rawValue: number, min: number, max: number): number {
   return rawValue
 }
 
-/** Simple spring animation using rAF */
 function animateSpring(
   from: number,
   to: number,
@@ -94,16 +90,6 @@ function animateSpring(
   }
 }
 
-/**
- * DialKit-inspired slider with:
- * - Label + value inline inside the track
- * - Click-to-snap with spring animation
- * - Rubber-band overflow when dragging past bounds
- * - Smart magnetic snapping to deciles on click
- * - Handle dodge (fades when overlapping text)
- * - Click value or double-click track to type exact value
- * - Hash marks at decile intervals
- */
 export const SliderInput = memo(function SliderInput({
   value,
   onChange,
@@ -123,7 +109,6 @@ export const SliderInput = memo(function SliderInput({
   const isMixed = value === 'mixed'
   const numericValue = isMixed ? (min + max) / 2 : value
 
-  // Refs
   const trackRef = useRef<HTMLDivElement>(null)
   const fillRef = useRef<HTMLDivElement>(null)
   const handleRef = useRef<HTMLDivElement>(null)
@@ -135,10 +120,8 @@ export const SliderInput = memo(function SliderInput({
   const isClickRef = useRef(true)
   const rectRef = useRef<DOMRect | null>(null)
   const cancelSpringRef = useRef<(() => void) | null>(null)
-  // Use ref for input value to avoid stale closures in blur handlers
   const inputValueRef = useRef('')
 
-  // State
   const [fillPercent, setFillPercent] = useState(() => ((numericValue - min) / (max - min)) * 100)
   const [rubberStretch, setRubberStretch] = useState(0)
   const [isInteracting, setIsInteracting] = useState(false)
@@ -158,7 +141,6 @@ export const SliderInput = memo(function SliderInput({
 
   const displayNumericValue = localValue ?? numericValue
 
-  // Sync fill from props when not interacting and no spring is running
   useEffect(() => {
     if (!isInteracting && !cancelSpringRef.current) {
       const nextFillPercent = ((numericValue - min) / (max - min)) * 100
@@ -233,9 +215,6 @@ export const SliderInput = memo(function SliderInput({
       const isDraggingNow = options?.dragging ?? isDragging
       let valueDodge = false
 
-      // Inactive sliders hide their handle, so measuring label/value overlap is
-      // wasted work. offsetWidth would also force layout when an unrelated
-      // property update rerenders a large inspector.
       if (isActiveNow) {
         const trackWidth = trackRef.current?.offsetWidth ?? 200
         const labelWidth = labelRef.current?.offsetWidth ?? 30
@@ -357,7 +336,6 @@ export const SliderInput = memo(function SliderInput({
     (e: React.PointerEvent) => {
       if (showInputRef.current || disabled) return
 
-      // Let clicks on the value span through for direct click-to-edit
       if (valueSpanRef.current && valueSpanRef.current.contains(e.target as Node)) {
         return
       }
@@ -433,7 +411,6 @@ export const SliderInput = memo(function SliderInput({
     (e: React.PointerEvent) => {
       if (!isInteracting) return
 
-      // If text input is open (e.g. from double-click), don't snap or blur
       if (showInputRef.current) {
         setIsInteracting(false)
         setIsDragging(false)
@@ -507,7 +484,6 @@ export const SliderInput = memo(function SliderInput({
     ],
   )
 
-  // Focus input when it appears
   useEffect(() => {
     if (showInput && inputRef.current) {
       inputRef.current.focus()
@@ -515,14 +491,12 @@ export const SliderInput = memo(function SliderInput({
     }
   }, [showInput])
 
-  // Click on value span → open text input immediately
   const handleValueClick = (e: React.MouseEvent) => {
     e.stopPropagation()
     e.preventDefault()
     openTextInput()
   }
 
-  // Double-click anywhere on track → open text input
   const handleDoubleClick = useCallback(
     (e: React.MouseEvent) => {
       if (showInputRef.current || disabled) return
@@ -548,13 +522,9 @@ export const SliderInput = memo(function SliderInput({
     inputValueRef.current = e.target.value
   }
 
-  // Handle dodge — fade handle when it overlaps label or value
   const isActive = isInteracting || isHovered
-  // Accurate overlap styling is applied imperatively by updateFillVisual after
-  // render. Avoid synchronous DOM measurements in React's render phase.
   const handleOpacity = !isActive ? 0 : isDragging ? 0.9 : 0.5
 
-  // Hash marks — decile tick marks
   const discreteSteps = (max - min) / step
   const hashMarks =
     discreteSteps <= 10

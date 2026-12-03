@@ -1,5 +1,5 @@
 /**
- * The MCP contract of Editor (the old plan's task 2.2, design
+ * The MCP contract of DroneClean Studio (the old plan's task 2.2, design
  * `docs/designs/2.2-mcp.md` §0 decision 1 and §4): the four tools' requests and
  * results, the per-user socket, the handshake, the agent log's line, the
  * "Allow AI agents" setting and the launcher's exit codes.
@@ -140,7 +140,7 @@ export interface StudioErrorJson {
 // ---------------------------------------------------------------------------
 
 /** Value of the `serverInfo` an `initialize` result carries. */
-export type ServerName = 'video-editor'
+export type ServerName = 'droneclean'
 
 /** Version of the server's tool surface; bump it when a tool changes shape. */
 export type ServerVersion = '1'
@@ -470,7 +470,7 @@ export type SocketFileName = 'mcp.sock'
  * the first 16 hex digits of the SHA-256 of the lower-cased user name, so each
  * user of a machine has their own pipe.
  */
-export type WindowsPipeNamePrefix = '\\\\.\\pipe\\video-editor-mcp-'
+export type WindowsPipeNamePrefix = '\\\\.\\pipe\\droneclean-studio-mcp-'
 
 /** File name of the setting inside Electron's `userData` folder. */
 export type SettingsFileName = 'agent-access.json'

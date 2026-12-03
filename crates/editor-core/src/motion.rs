@@ -1,14 +1,3 @@
-//! Motion Library live behaviors, as 0.1.11 evaluates them per frame (`types/motion.ts`,
-//! `features/keyframes/utils/motion-layer-eval.ts`, `features/keyframes/utils/motion-modifier-eval.ts`):
-//!
-//! - [`MotionAnimationLayer`]: named additive/multiplicative keyframe tracks applied after base keyframes/links/
-//!   expressions and before procedural modifiers.
-//! - [`MotionModifier`]: continuous analytic modifiers (`float-drift`, `breath-pulse`, `micro-shake`, `sway`, `spin`)
-//!   evaluated from frame, fps and logical canvas dimensions, applied after motion layers and before live preview
-//!   overrides and transform parenting.
-//!
-//! Held to 0.1.11's answers by `tests/motion_oracle.rs`.
-
 use std::f64::consts::{FRAC_PI_2, PI};
 
 use serde_json::{Map, Value};
@@ -18,14 +7,12 @@ use crate::transforms::ResolvedTransform;
 
 const TWO_PI: f64 = PI * 2.0;
 
-/// How a motion-layer track combines with the resolved transform (`MotionLayerBlendMode`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MotionLayerBlendMode {
     Add,
     Multiply,
 }
 
-/// One animated track inside a [`MotionAnimationLayer`] (`MotionLayerTrack`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct MotionLayerTrack {
     pub property: Property,
@@ -33,14 +20,12 @@ pub struct MotionLayerTrack {
     pub keyframes: Vec<Keyframe>,
 }
 
-/// A non-destructive named motion layer (`MotionAnimationLayer`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct MotionAnimationLayer {
     pub enabled: bool,
     pub tracks: Vec<MotionLayerTrack>,
 }
 
-/// Procedural modifier kind (`MotionModifierType`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MotionModifierKind {
     FloatDrift,
@@ -50,7 +35,6 @@ pub enum MotionModifierKind {
     Spin,
 }
 
-/// Per-channel gain map (`MotionModifierChannelGains`). `None` means omitted (defaults to 1.0 on supported channels).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct MotionModifierChannelGains {
     pub x: Option<f64>,
@@ -61,7 +45,6 @@ pub struct MotionModifierChannelGains {
     pub opacity: Option<f64>,
 }
 
-/// A live procedural motion modifier (`MotionModifier`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct MotionModifier {
     pub kind: MotionModifierKind,
@@ -73,7 +56,6 @@ pub struct MotionModifier {
     pub channel_gains: MotionModifierChannelGains,
 }
 
-/// Combined additive/multiplicative contribution (`MotionContribution`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MotionContribution {
     pub dx: f64,
@@ -161,7 +143,6 @@ fn timing(m: &MotionModifier, frame: f64, fps: f64) -> (f64, f64) {
     (t, phase)
 }
 
-/// `evaluateMotionAnimationLayers` (`motion-layer-eval.ts`).
 pub fn evaluate_motion_layers(layers: &[MotionAnimationLayer], frame: f64) -> MotionContribution {
     let mut out = MotionContribution::default();
     for layer in layers {
@@ -192,7 +173,6 @@ pub fn evaluate_motion_layers(layers: &[MotionAnimationLayer], frame: f64) -> Mo
     out
 }
 
-/// `applyMotionAnimationLayers` (`motion-layer-eval.ts`).
 pub fn apply_motion_layers(
     resolved: ResolvedTransform,
     layers: &[MotionAnimationLayer],
@@ -213,7 +193,6 @@ pub fn apply_motion_layers(
     }
 }
 
-/// `evaluateMotionModifiers` (`motion-modifier-eval.ts`).
 pub fn evaluate_motion_modifiers(
     modifiers: &[MotionModifier],
     frame: f64,
@@ -279,7 +258,6 @@ pub fn evaluate_motion_modifiers(
     out
 }
 
-/// `applyMotionModifiers` (`motion-modifier-eval.ts`).
 pub fn apply_motion_modifiers(
     resolved: ResolvedTransform,
     modifiers: &[MotionModifier],
@@ -311,8 +289,6 @@ pub fn apply_motion_modifiers(
         ..resolved
     }
 }
-
-// ---- JSON parsing (`types/motion.ts`)
 
 fn object<'a>(v: &'a Value, what: &str) -> Result<&'a Map<String, Value>, String> {
     v.as_object()
@@ -362,7 +338,6 @@ fn transform_property(name: &str) -> Option<Property> {
     })
 }
 
-/// Parses an item's `motionLayers` list (absent or null -> empty).
 pub fn parse_motion_layers(
     map: &Map<String, Value>,
     what: &str,
@@ -441,7 +416,6 @@ pub fn parse_motion_layers_with_warnings(
     Ok(out)
 }
 
-/// Parses an item's `motionModifiers` list (absent or null -> empty).
 pub fn parse_motion_modifiers(
     map: &Map<String, Value>,
     what: &str,

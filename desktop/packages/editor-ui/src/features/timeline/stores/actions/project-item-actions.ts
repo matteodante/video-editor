@@ -225,7 +225,6 @@ export function removeProjectItems(itemIds: string[]): boolean {
             }
       })
 
-      // Main, held aside while a sequence tab is active, must lose the items too.
       const mainHolder = latestNavState.mainHolder
       let nextMainHolder = mainHolder
       if (mainHolder) {
@@ -311,7 +310,6 @@ export function updateProjectItem(itemId: string, updates: Partial<TimelineItem>
           : stash
       })
 
-      // Main, held aside while a sequence tab is active, must see the update too.
       const mainHolder = latestNavState.mainHolder
       let nextMainHolder = mainHolder
       if (mainHolder) {

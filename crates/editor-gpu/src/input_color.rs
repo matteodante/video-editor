@@ -1,26 +1,15 @@
-//! Extensible input color-space transform registry (`ColorSpaceRegistry`, Wave 7C).
-//!
-//! Converts camera/stream log or HDR input encodings (`rec709`, `srgb`, `rec2020-hlg`, `rec2020-pq`,
-//! plus vertical-registered transforms such as DJI D-Log/D-Log M in M11) into the engine's
-//! `Rgba16Float` display-referred working space before creative LUT looks and effect chains run.
-
 use crate::compositing::Picture;
 use crate::pool::TexturePool;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, RwLock};
 
-/// A single input color transform pluggable into [`ColorSpaceRegistry`].
 pub trait InputColorSpace: Send + Sync {
-    /// Wire identifier stored in `VideoItem.inputColor` (e.g. `"rec709"`, `"dlog-m"`).
     fn id(&self) -> &'static str;
 
-    /// Human-readable name for UI menus.
     fn display_name(&self) -> &'static str;
 
-    /// WGSL function body implementing `fn transformInput(c: vec3f) -> vec3f { ... }`.
     fn wgsl_transform_fn(&self) -> &'static str;
 
-    /// CPU f64 reference transform for verification against GPU `Rgba16Float` output.
     fn cpu_reference(&self, rgb: [f64; 3]) -> [f64; 3];
 }
 
@@ -211,8 +200,6 @@ fn transformInput(c: vec3f) -> vec3f {
     }
 }
 
-/// Thread-safe registry of input color transforms. Verticals register proprietary or camera-specific
-/// transforms (such as DJI D-Log/D-Log M) here at startup without modifying `video-editor/`.
 pub struct ColorSpaceRegistry {
     spaces: RwLock<BTreeMap<String, Arc<dyn InputColorSpace>>>,
 }
@@ -224,7 +211,6 @@ impl ColorSpaceRegistry {
         }
     }
 
-    /// Registry pre-populated with built-in standards (`rec709`, `srgb`, `rec2020-hlg`, `rec2020-pq`).
     pub fn with_defaults() -> Self {
         let reg = Self::empty();
         reg.register(Arc::new(Rec709Space));
@@ -279,7 +265,6 @@ fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
 }
 "#;
 
-/// Lazily compiles and runs input color transform pipelines into pooled `Rgba16Float` pictures.
 pub struct InputColorPass {
     layout: wgpu::BindGroupLayout,
     pipeline_layout: wgpu::PipelineLayout,

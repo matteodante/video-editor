@@ -11,11 +11,6 @@ interface TimelineRulerSurfaceProps {
   coordinateSurfaceRef?: RefObject<HTMLDivElement | null>
 }
 
-/**
- * Keeps live wheel zoom local to the ruler instead of re-rendering the entire
- * TimelineContent tree. TimelineMarkers still receives live zoom from its own
- * focused store subscription, while this shell updates width imperatively.
- */
 export const TimelineRulerSurface = memo(function TimelineRulerSurface({
   duration,
   containerWidth,

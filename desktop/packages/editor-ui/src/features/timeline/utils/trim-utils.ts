@@ -17,11 +17,6 @@ interface TrimClampResult {
   maxExtend: number | null
 }
 
-/**
- * For composition wrappers, the cached sourceDuration can grow stale when
- * inner edits extend the sub-comp. Read the live sub-comp duration instead
- * so the wrapper can be ripple/slide resized to match.
- */
 function getEffectiveSourceDuration(item: TimelineItem): number | undefined {
   const compositionId =
     item.type === 'composition'
@@ -36,23 +31,6 @@ function getEffectiveSourceDuration(item: TimelineItem): number | undefined {
   return getSourceProperties(item).sourceDuration
 }
 
-/**
- * Calculate the clamped trim amount respecting source boundaries.
- *
- * For media items (video/audio), trimming is constrained by:
- * - Start handle: can't extend past source start (0)
- * - End handle: can't extend past source end (sourceDuration)
- * - Both: can't shrink below 1 frame duration
- *
- * Speed is accounted for: timeline frames = source frames / speed
- *
- * @param item - The timeline item being trimmed
- * @param handle - Which handle is being dragged ('start' or 'end')
- * @param trimAmount - The requested trim amount in timeline frames
- *                     Positive = shrink for start, extend for end
- *                     Negative = extend for start, shrink for end
- * @returns The clamped trim amount and max extend value (if applicable)
- */
 export function clampTrimAmount(
   item: TimelineItem,
   handle: TrimHandle,
@@ -70,21 +48,17 @@ export function clampTrimAmount(
     }
   }
 
-  // Clamp to minimum duration of 1 frame (applies to all items)
   clampedAmount = clampToMinDuration(item.durationInFrames, handle, clampedAmount)
 
   return { clampedAmount, maxExtend }
 }
 
-/** The extension clamp of a media item, per handle; `null` when the trim does not extend. */
 function clampMediaExtension(
   item: TimelineItem,
   handle: TrimHandle,
   trimAmount: number,
   timelineFps: number,
 ): TrimClampResult | null {
-  // DroneClean: a curved clip extends as far as its exact mapping allows, at the speed its curve
-  // holds at that edge (design 7.1, section 4.6). `null` keeps FreeCut's clamp below.
   const exact = clampTrimExtension(
     { ...item, sourceDuration: getEffectiveSourceDuration(item) },
     handle,
@@ -97,7 +71,6 @@ function clampMediaExtension(
     : clampEndExtension(item, trimAmount, timelineFps)
 }
 
-/** Start handle: negative trimAmount = extending left, bounded by the source before the clip. */
 function clampStartExtension(
   item: TimelineItem,
   trimAmount: number,
@@ -119,7 +92,6 @@ function clampStartExtension(
   return { clampedAmount: Math.max(-maxExtend, trimAmount), maxExtend }
 }
 
-/** End handle: positive trimAmount = extending right, bounded by the source after the clip. */
 function clampEndExtension(
   item: TimelineItem,
   trimAmount: number,
@@ -129,8 +101,6 @@ function clampEndExtension(
   const { sourceStart, sourceFps, speed } = getSourceProperties(item)
   const sourceDuration = getEffectiveSourceDuration(item)
   const effectiveSourceFps = sourceFps ?? timelineFps
-  // Always use sourceDuration - trimming should always be reversible
-  // (user can extend back to full source regardless of rate stretch state)
   if (item.isReversed === true) {
     const maxDuration =
       item.durationInFrames +
@@ -150,15 +120,6 @@ function clampEndExtension(
   return { clampedAmount: Math.min(trimAmount, maxExtend), maxExtend }
 }
 
-/**
- * Clamp trim amount so the item doesn't overlap adjacent items on the same track.
- *
- * For start handle (extending left): can't extend past the end of the previous item.
- * For end handle (extending right): can't extend past the start of the next item.
- *
- * @param transitionLinkedIds - IDs of clips that have a transition with this item.
- *   These clips are allowed to overlap (they already do in the overlap model).
- */
 export function clampToAdjacentItems(
   item: TimelineItem,
   handle: TrimHandle,
@@ -169,12 +130,10 @@ export function clampToAdjacentItems(
   const itemEnd = item.from + item.durationInFrames
 
   if (handle === 'end' && trimAmount > 0) {
-    // Extending right — find nearest item that starts at or after our current end
     let nearestStart = Infinity
     for (const other of allItems) {
       if (other.id === item.id) continue
       if (other.trackId !== item.trackId) continue
-      // Skip transition-linked clips — they're allowed to overlap
       if (transitionLinkedIds?.has(other.id)) continue
       if (other.from >= itemEnd) {
         nearestStart = Math.min(nearestStart, other.from)
@@ -187,12 +146,10 @@ export function clampToAdjacentItems(
       }
     }
   } else if (handle === 'start' && trimAmount < 0) {
-    // Extending left — find nearest item that ends at or before our current start
     let nearestEnd = -Infinity
     for (const other of allItems) {
       if (other.id === item.id) continue
       if (other.trackId !== item.trackId) continue
-      // Skip transition-linked clips — they're allowed to overlap
       if (transitionLinkedIds?.has(other.id)) continue
       const otherEnd = other.from + other.durationInFrames
       if (otherEnd <= item.from) {
@@ -210,22 +167,17 @@ export function clampToAdjacentItems(
   return trimAmount
 }
 
-/**
- * Clamp trim amount to ensure minimum duration of 1 frame.
- */
 function clampToMinDuration(
   currentDuration: number,
   handle: TrimHandle,
   trimAmount: number,
 ): number {
   if (handle === 'start') {
-    // Start: positive trim shrinks, negative extends
     const newDuration = currentDuration - trimAmount
     if (newDuration <= 0) {
       return currentDuration - 1
     }
   } else {
-    // End: positive trim extends, negative shrinks
     const newDuration = currentDuration + trimAmount
     if (newDuration <= 0) {
       return -currentDuration + 1
@@ -234,9 +186,6 @@ function clampToMinDuration(
   return trimAmount
 }
 
-/**
- * Calculate new source boundaries after a trim operation.
- */
 type TrimSourceUpdate = ClipTimingUpdate
 
 export function calculateTrimSourceUpdate(
@@ -247,8 +196,6 @@ export function calculateTrimSourceUpdate(
   timelineFps: number = 30,
 ): TrimSourceUpdate | null {
   if (!isMediaItem(item)) return null
-  // DroneClean: a forward media clip is trimmed by its exact mapping (speed curve, cut
-  // remainder; design 7.1, section 4.6). `null` keeps FreeCut's maths below.
   const exact = trimClipTiming(
     { ...item, sourceDuration: getEffectiveSourceDuration(item) },
     handle,
@@ -281,9 +228,6 @@ export function calculateTrimSourceUpdate(
     }
     return { sourceStart: sourceStart + sourceFramesDelta }
   } else {
-    // Trimming end: update sourceEnd.
-    // For clips with explicit sourceEnd, update by delta to avoid
-    // cumulative one-frame loss from duration-based recomputation.
     const sourceFramesDelta = timelineToSourceFrames(
       clampedAmount,
       speed,
@@ -302,7 +246,6 @@ export function calculateTrimSourceUpdate(
     const newSourceEnd =
       explicitSourceEnd !== undefined ? explicitSourceEnd + sourceFramesDelta : recomputedSourceEnd
 
-    // Keep at least 1 source frame and clamp to media bounds.
     const minSourceEnd = sourceStart + 1
     const boundedByMin = Math.max(minSourceEnd, newSourceEnd)
     const clampedSourceEnd =

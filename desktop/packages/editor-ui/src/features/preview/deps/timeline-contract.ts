@@ -1,7 +1,3 @@
-/**
- * Single import seam for preview -> timeline dependencies.
- */
-
 export type {
   DroppableMediaType,
   DroppedSourceRange,

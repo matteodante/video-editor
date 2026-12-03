@@ -1,36 +1,17 @@
-/**
- * Client-side video renderer using mediabunny
- *
- * Renders the Composition composition to a canvas and encodes it to video
- * using mediabunny's WebCodecs-based encoder.
- *
- * Architecture:
- * 1. Mount a hidden Composition Player at the export resolution
- * 2. For each frame, seek to that frame and capture to canvas
- * 3. Feed canvas frames to mediabunny CanvasSource for encoding
- * 4. Collect audio from media items and encode with AudioDataSource
- * 5. Finalize and return the video blob
- */
-
 import type { ExportSettings, ExtendedExportSettings, SubtitleExportMode } from '@/types/export'
 import { DEFAULT_PROJECT_HEIGHT } from '@/shared/projects/defaults'
 import type { ExportOutputDestination } from '@/studio/export-file/writable'
 import { resolveVideoBitrate } from './video-bitrate'
 
-// Codec mapping for mediabunny
 type ClientVideoCodec = 'avc' | 'hevc' | 'vp8' | 'vp9' | 'av1'
 export type ClientAudioCodec = 'aac' | 'opus' | 'mp3' | 'pcm-s16'
-export type ClientCodec = ClientVideoCodec // Alias for backwards compatibility
+export type ClientCodec = ClientVideoCodec
 
-// Video containers
 export type ClientVideoContainer = 'mp4' | 'webm' | 'mov' | 'mkv'
-// Audio-only containers
 export type ClientAudioContainer = 'mp3' | 'aac' | 'wav'
-// All containers
 export type ClientContainer = ClientVideoContainer | ClientAudioContainer
 type ExportVideoCodec = Exclude<ExportSettings['codec'], 'prores'>
 
-// Export mode
 export type ExportMode = 'video' | 'audio'
 
 export interface ClientExportSettings {
@@ -45,34 +26,26 @@ export interface ClientExportSettings {
   videoBitrate?: number
   bitrateMode?: 'constant' | 'variable'
   smartCopy?: boolean
-  sampleRate?: number // For audio exports (default: 48000)
+  sampleRate?: number
   subtitleMode?: SubtitleExportMode
-  /**
-   * Where the muxer writes: straight into a file the caller chose (task 3.5). Absent, the output goes
-   * to a scratch file in the browser's private storage, or into memory where there is none.
-   */
   destination?: ExportOutputDestination
 }
 
 export interface RenderProgress {
   phase: 'preparing' | 'rendering' | 'encoding' | 'finalizing'
-  progress: number // 0-100
+  progress: number
   currentFrame?: number
   totalFrames?: number
   message?: string
 }
 
 export interface ClientRenderResult {
-  /** The output; empty (size 0) when `directOutput` is set, because the bytes are in the file the caller chose. */
   blob: Blob
   mimeType: string
   duration: number
   fileSize: number
-  /** OPFS scratch backing for large streamed outputs; remove when no longer used. */
   temporaryOutput?: import('./export-output-target').TemporaryExportOutput
-  /** The bytes went straight into `ClientExportSettings.destination`: `fileSize` is the file's size, `blob` is empty. */
   directOutput?: true
-  /** Separate subtitle file to download alongside the video (sidecar mode). */
   subtitleSidecar?: { filename: string; content: string }
 }
 
@@ -88,7 +61,7 @@ const EXPORT_CODEC_TO_CLIENT_CODEC: Record<ExportSettings['codec'], ClientCodec>
   vp8: 'vp8',
   vp9: 'vp9',
   av1: 'av1',
-  prores: 'avc', // ProRes not supported client-side, fallback to H.264
+  prores: 'avc',
 }
 
 const CLIENT_CODEC_TO_CONTAINER: Record<ClientCodec, ClientVideoContainer> = {
@@ -170,7 +143,6 @@ export function selectFallbackVideoCodec(
   return candidates.find((codec) => supportedCodecs.includes(codec)) ?? null
 }
 
-/** `'128k'` (the export settings' form) as bits per second; undefined for anything else, so the default applies. */
 export function parseAudioBitrate(value: string | undefined): number | undefined {
   const match = /^(\d+)k$/i.exec(value?.trim() ?? '')
   if (!match) return undefined
@@ -178,17 +150,12 @@ export function parseAudioBitrate(value: string | undefined): number | undefined
   return bitrate >= 32_000 && bitrate <= 512_000 ? bitrate : undefined
 }
 
-/**
- * Maps export settings to client-compatible settings
- */
 export function mapToClientSettings(
   settings: ExportSettings | ExtendedExportSettings,
   fps: number,
 ): ClientExportSettings {
   const codec = mapExportCodecToClientCodec(settings.codec)
   const container = getPreferredContainerForCodec(codec)
-  // `subtitleMode` only lives on the extended settings — a base ExportSettings
-  // caller leaves it undefined which downstream code reads as the default.
   const subtitleMode =
     'subtitleMode' in settings ? (settings as ExtendedExportSettings).subtitleMode : undefined
 
@@ -216,9 +183,6 @@ export function mapToClientSettings(
   }
 }
 
-/**
- * Get default audio codec for a container
- */
 export function getDefaultAudioCodec(container: ClientContainer): ClientAudioCodec {
   switch (container) {
     case 'mp4':
@@ -236,16 +200,10 @@ export function getDefaultAudioCodec(container: ClientContainer): ClientAudioCod
   }
 }
 
-/**
- * Check if a container is audio-only
- */
 function isAudioOnlyContainer(container: ClientContainer): container is ClientAudioContainer {
   return ['mp3', 'wav', 'aac'].includes(container)
 }
 
-/**
- * Check if a codec is supported by WebCodecs in this browser
- */
 async function isCodecSupported(
   codec: ClientCodec,
   options: CodecSupportCheckOptions,
@@ -263,9 +221,6 @@ async function isCodecSupported(
   }
 }
 
-/**
- * Get list of supported codecs for client-side rendering
- */
 export async function getSupportedCodecs(
   widthOrOptions: number | CodecSupportCheckOptions,
   height?: number,
@@ -286,19 +241,11 @@ export async function getSupportedCodecs(
   return supported
 }
 
-/**
- * Create mediabunny output format based on container type
- */
 export type OutputFastStart = false | 'in-memory' | 'reserve'
 
 export async function createOutputFormat(
   container: ClientContainer,
   options?: {
-    /**
-     * Where the MP4/MOV `moov` box goes. `false`: at the end. `'in-memory'`: at the front, the media held
-     * in memory until the end. `'reserve'`: at the front, space left for it and filled in at the end, so
-     * the media streams to the file (every track must then carry a `maximumPacketCount`).
-     */
     fastStart?: OutputFastStart
   },
 ) {
@@ -334,16 +281,11 @@ export async function createOutputFormat(
   }
 }
 
-/**
- * Get the MIME type for a container/codec combination
- */
 export function getMimeType(container: ClientContainer, codec?: ClientCodec): string {
-  // Audio-only containers
   if (container === 'mp3') return 'audio/mpeg'
   if (container === 'aac') return 'audio/aac'
   if (container === 'wav') return 'audio/wav'
 
-  // Video containers
   if (container === 'mp4' || container === 'mov') {
     if (codec === 'avc') return `video/${container}; codecs="avc1.42E01E"`
     if (codec === 'hevc') return `video/${container}; codecs="hvc1.1.6.L93.B0"`
@@ -359,9 +301,6 @@ export function getMimeType(container: ClientContainer, codec?: ClientCodec): st
   return 'video/mp4'
 }
 
-/**
- * Validate client export settings
- */
 export function validateSettings(settings: ClientExportSettings): {
   valid: boolean
   error?: string
@@ -391,8 +330,6 @@ export function validateSettings(settings: ClientExportSettings): {
     }
   }
 
-  // Auto-round odd dimensions to even (required by video codecs).
-  // Mutates in place so the rest of the export pipeline sees clean values.
   if (settings.resolution.width % 2 !== 0) {
     settings.resolution.width = Math.round(settings.resolution.width / 2) * 2
   }
@@ -403,34 +340,26 @@ export function validateSettings(settings: ClientExportSettings): {
   return { valid: true }
 }
 
-/**
- * Estimate file size based on settings and duration
- */
 export function estimateFileSize(settings: ClientExportSettings, durationSeconds: number): number {
   if (settings.mode === 'audio' || isAudioOnlyContainer(settings.container)) {
-    // Audio-only estimation
     const audioBits = (settings.audioBitrate ?? 192_000) * durationSeconds
     const totalBytes = audioBits / 8
-    return Math.round(totalBytes * 1.05) // 5% overhead for container
+    return Math.round(totalBytes * 1.05)
   }
 
   const videoBits = (settings.videoBitrate ?? 5_000_000) * durationSeconds
   const audioBits = (settings.audioBitrate ?? 192_000) * durationSeconds
   const totalBytes = (videoBits + audioBits) / 8
 
-  // Add ~10% overhead for container
   return Math.round(totalBytes * 1.1)
 }
 
-/**
- * Get audio bitrate options based on quality
- */
 export function getAudioBitrateForQuality(quality: ClientExportSettings['quality']): number {
   const bitrateMap: Record<ClientExportSettings['quality'], number> = {
-    low: 96_000, // 96 kbps
-    medium: 192_000, // 192 kbps
-    high: 256_000, // 256 kbps
-    ultra: 320_000, // 320 kbps
+    low: 96_000,
+    medium: 192_000,
+    high: 256_000,
+    ultra: 320_000,
   }
   return bitrateMap[quality]
 }
@@ -445,5 +374,4 @@ export function getVideoBitrateForQuality(quality: ExportSettings['quality']): n
   })
 }
 
-// Re-export formatBytes from central location
 export { formatBytes } from '@/shared/utils/format-utils'

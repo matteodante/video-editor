@@ -24,7 +24,6 @@ import {
   type DocSection,
 } from './docs-content'
 
-/** The translated heading of a category (the category itself stays the English key). */
 function groupLabel(t: TFunction, group: DocCategory): string {
   switch (group) {
     case 'Start':
@@ -40,7 +39,6 @@ function groupLabel(t: TFunction, group: DocCategory): string {
   }
 }
 
-/** Free-text haystack for a page, used by the sidebar search filter. */
 function pageSearchText(page: DocPage): string {
   const parts = [page.title, page.description]
   for (const section of page.sections) {
@@ -169,7 +167,7 @@ function DocsNavigation({ currentSlug }: { currentSlug?: string }) {
         )
       })}
 
-      {/* DroneClean: the licence notices live here, one click from every page's Docs button. */}
+      {/* Licence notices live here, one click from every page's Docs button. */}
       <Link
         to="/licenses"
         className="block rounded-md border-t border-border px-2 pt-3 text-sm text-muted-foreground hover:text-foreground"
@@ -449,7 +447,6 @@ function Figure({ figure }: { figure: { src: string; alt: string; caption?: stri
   )
 }
 
-/** Renders inline `**bold**`, `` `code` ``, and `[text](page-slug)` links inside doc strings. */
 function RichText({ text }: { text: string }) {
   const tokens = text.split(/(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)]+\))/g).filter(Boolean)
 

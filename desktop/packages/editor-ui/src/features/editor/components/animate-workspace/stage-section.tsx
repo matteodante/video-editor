@@ -4,18 +4,12 @@ import { cn } from '@/shared/ui/cn'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 
 interface StageSectionProps {
-  /** Uppercase intent label (e.g. "Entrance", "Loop & behaviors"). */
   title: string
-  /** One-line description of what the stage does / how it behaves. */
   hint?: string
   defaultOpen?: boolean
   children: ReactNode
 }
 
-/**
- * Collapsible intent stage. Keyframed layer recipes and live text/layer motion
- * can share a stage without coupling their specialized render engines.
- */
 export const StageSection = memo(function StageSection({
   title,
   hint,

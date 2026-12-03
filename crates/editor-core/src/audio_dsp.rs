@@ -1,10 +1,3 @@
-//! Pure-Rust core digital signal processing for Editor M9+:
-//! - 6-band + low/high-cut RBJ biquad parametric EQ (`AudioEqSettings`, `EqProcessor`)
-//! - WSOLA time-stretch + cubic-Hermite pitch shifter (`stretch_and_pitch_stereo`)
-//! - Stereo reversal (`reverse_stereo`)
-//! - Attack/release audio ducking envelope (`AudioDuckingSettings`, `DuckingEnvelope`)
-//! - Equal-power crossfade curve (`equal_power_gains`)
-
 use serde_json::{Map, Value};
 use std::f64::consts::{PI, SQRT_2};
 
@@ -34,7 +27,6 @@ impl EqBandType {
     }
 }
 
-/// 6-band + cut parametric EQ settings matching `editor-ui`'s `AudioEqSettings`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AudioEqSettings {
     pub enabled: bool,
@@ -159,13 +151,11 @@ fn lower_first(suffix: &str) -> String {
 }
 
 impl AudioEqSettings {
-    /// Parses a `busAudioEq` JSON object (`None` if null or missing).
     pub fn from_value(value: &Value) -> Option<Self> {
         let map = value.as_object()?;
         Some(Self::from_prefixed_map(map, ""))
     }
 
-    /// Parses flat `audioEq*` fields on an `AudioItem` / `VideoItem` object (`None` if none present).
     pub fn from_item_map(map: &Map<String, Value>) -> Option<Self> {
         if !map
             .iter()
@@ -309,7 +299,6 @@ impl AudioEqSettings {
         }
         s.high_cut_slope_db = opt_slope(map, &key("HighCutSlopeDbPerOct"), s.high_cut_slope_db);
 
-        // If item specifies non-zero gains without explicit `enabled: false`, treat it as enabled.
         if !prefix.is_empty() && opt_bool(map, &key("Enabled")).is_none() {
             s.enabled = s.has_non_flat_bands();
         }
@@ -330,7 +319,6 @@ impl AudioEqSettings {
     }
 }
 
-/// Auto-ducking parameters attached to a clip (`audioDucking`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct AudioDuckingSettings {
     pub enabled: bool,
@@ -383,7 +371,6 @@ impl AudioDuckingSettings {
     }
 }
 
-/// Attack/release ducking envelope follower at 48 kHz.
 #[derive(Debug, Clone)]
 pub struct DuckingEnvelope {
     env: f64,
@@ -411,7 +398,6 @@ impl DuckingEnvelope {
         self.env = 0.0;
     }
 
-    /// Advances one sample given the trigger RMS/amplitude, returning linear gain in `[target_gain_lin, 1.0]`.
     #[inline]
     pub fn step(&mut self, trigger_level: f64) -> f64 {
         let target = if trigger_level >= self.threshold_lin {
@@ -429,7 +415,6 @@ impl DuckingEnvelope {
     }
 }
 
-/// Robert Bristow-Johnson biquad filter (normalized Direct Form II Transposed), stereo state.
 #[derive(Debug, Clone)]
 pub struct Biquad {
     b0: f64,
@@ -562,7 +547,6 @@ impl Biquad {
     }
 }
 
-/// Multi-stage parametric EQ processor for interleaved stereo `f32` audio.
 #[derive(Debug, Clone)]
 pub struct EqProcessor {
     stages: Vec<Biquad>,
@@ -728,7 +712,6 @@ impl EqProcessor {
     }
 }
 
-/// Reverses interleaved stereo frames in place (`[L0, R0, L1, R1, ...]` -> `[..., L1, R1, L0, R0]`).
 pub fn reverse_stereo(interleaved: &mut [f32]) {
     let frames = interleaved.len() / 2;
     for i in 0..(frames / 2) {
@@ -738,8 +721,6 @@ pub fn reverse_stereo(interleaved: &mut [f32]) {
     }
 }
 
-/// Time-stretches (`speed` playback speed, e.g. `2.0` halves duration, `0.5` doubles duration) and shifts
-/// pitch by `pitch_semitones` (`12.0` = +1 octave) at 48 kHz using pure-Rust WSOLA + cubic-Hermite interpolation.
 pub fn stretch_and_pitch_stereo(input: &[f32], speed: f64, pitch_semitones: f64) -> Vec<f32> {
     let in_frames = input.len() / 2;
     if in_frames == 0 {
@@ -751,8 +732,6 @@ pub fn stretch_and_pitch_stereo(input: &[f32], speed: f64, pitch_semitones: f64)
         return input.to_vec();
     }
 
-    // Time-stretch first by `speed / pitch_ratio` (`rate < 1` expands length),
-    // so resampling at step `pitch_ratio` yields exact output length `in_frames / speed` at target pitch!
     let wsola_rate = speed / pitch_ratio;
     let stretched = if (wsola_rate - 1.0).abs() < 1e-5 {
         input.to_vec()
@@ -777,7 +756,6 @@ fn wsola_time_scale(input: &[f32], rate: f64) -> Vec<f32> {
         return resample_cubic_hermite(input, rate, target_frames);
     }
 
-    // 20 ms Hann window @ 48 kHz = 960 frames, 50% overlap (hop = 480)
     let win = (960usize).min(in_frames / 2 * 2).max(64);
     let syn_hop = win / 2;
     let ana_hop_nominal = syn_hop as f64 * rate;
@@ -790,7 +768,6 @@ fn wsola_time_scale(input: &[f32], rate: f64) -> Vec<f32> {
     let mut out = vec![0.0_f32; (target_frames + win) * 2];
     let mut norm = vec![0.0_f32; target_frames + win];
 
-    // Copy initial frame directly
     let first_len = win.min(in_frames);
     for i in 0..first_len {
         let w = hann[i];
@@ -812,11 +789,9 @@ fn wsola_time_scale(input: &[f32], rate: f64) -> Vec<f32> {
         let chosen = if search_hi <= search_lo || natural_pos + syn_hop > in_frames {
             search_lo.min(in_frames.saturating_sub(win))
         } else {
-            // Normalized cross-correlation on mono-summed overlap segment of length `syn_hop`
             let cmp_len = syn_hop.min(in_frames.saturating_sub(natural_pos)).min(256);
             let mut best_pos = search_lo;
             let mut best_score = f64::NEG_INFINITY;
-            // Subsample coarse search by step 2 then refine +/- 1 for fast real-time CPU
             for cand in (search_lo..=search_hi).step_by(2) {
                 let mut dot = 0.0_f64;
                 let mut e1 = 1e-12_f64;
@@ -885,7 +860,6 @@ fn resample_cubic_hermite(input: &[f32], step: f64, target_frames: usize) -> Vec
             let y1 = sample_at(idx, ch);
             let y2 = sample_at(idx + 1, ch);
             let y3 = sample_at(idx + 2, ch);
-            // Catmull-Rom / cubic Hermite spline
             let c0 = y1;
             let c1 = 0.5 * (y2 - y0);
             let c2 = y0 - 2.5 * y1 + 2.0 * y2 - 0.5 * y3;
@@ -897,7 +871,6 @@ fn resample_cubic_hermite(input: &[f32], step: f64, target_frames: usize) -> Vec
     out
 }
 
-/// Equal-power stereo transition gains `(outgoing_gain, incoming_gain)` for normalized progress `0.0..=1.0`.
 #[inline]
 pub fn equal_power_gains(progress: f64) -> (f64, f64) {
     let t = progress.clamp(0.0, 1.0);
@@ -929,7 +902,6 @@ mod tests {
     }
 
     fn dominant_freq_hz(samples: &[f32]) -> f64 {
-        // Zero-crossing frequency estimator on left channel
         let frames = samples.len() / 2;
         let skip = frames / 8;
         let end = frames - skip;

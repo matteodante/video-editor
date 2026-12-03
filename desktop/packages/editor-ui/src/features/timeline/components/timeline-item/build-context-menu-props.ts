@@ -48,10 +48,6 @@ export interface TimelineItemContextMenuParams {
   handleDelete: () => void
 }
 
-/**
- * Every capability flag the item context menu needs, derived from the item
- * type, media state, selection and the item's action callbacks.
- */
 export function buildTimelineItemContextMenuProps({
   item,
   trackLocked,
@@ -121,8 +117,6 @@ export function buildTimelineItemContextMenuProps({
       isReversed: reverseMenuShowsUnreverse,
       onReverse: handleReverseSelected,
       isVideoItem: item.type === 'video',
-      // Deliberate render-time, non-reactive read: the menu only opens on a
-      // user gesture, so subscribing here would re-render every item on scrub.
       playheadInBounds: (() => {
         const frame = usePlaybackStore.getState().currentFrame
         return frame > item.from && frame < item.from + item.durationInFrames

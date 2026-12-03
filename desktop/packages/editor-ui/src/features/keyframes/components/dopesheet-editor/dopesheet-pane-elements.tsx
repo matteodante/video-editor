@@ -1,13 +1,3 @@
-/**
- * Dopesheet pane elements.
- * The editor derives the ruler, sheet, graph and header-frame state; this module
- * turns that state into the panes the presentation shells place, so the
- * exclusive (`dopesheet`/`graph`) modes and the `split` view compose the same
- * elements. Every pane stays a plain node rebuilt per render, exactly as it was
- * while this code lived in the editor: the panes own their own memoization, so
- * nothing here may be memoized on an injected value's identity.
- */
-
 import type { ComponentProps, ReactNode, RefObject } from 'react'
 import type { TFunction } from 'i18next'
 import type { AnimatableProperty } from '@/types/keyframe'
@@ -29,13 +19,10 @@ type RulerHeaderProps = ComponentProps<typeof DopesheetRulerHeader>
 type SheetBodyProps = ComponentProps<typeof DopesheetSheetBody>
 type GraphPaneProps = ComponentProps<typeof DopesheetGraphPane>
 
-/** Everything the pane elements read: the editor's resolved props and derived state. */
 export interface DopesheetPaneElementsState {
-  // Empty-state copy
   t: TFunction
   hasPropertyFilters: boolean
   hasProceduralMotion: boolean
-  // Ruler header
   propertyGridStyle: RulerHeaderProps['propertyGridStyle']
   timelineRef: RulerHeaderProps['timelineRef']
   handleRulerPointerDown: RulerHeaderProps['onRulerPointerDown']
@@ -55,7 +42,6 @@ export interface DopesheetPaneElementsState {
   getTimelineLivePixelsPerSecond: DopesheetEditorProps['getTimelineLivePixelsPerSecond']
   timelinePixelsPerSecond: number
   itemFrom: number
-  // Playhead overlays
   columnWidth: number
   showPlayhead: boolean
   onSkim: DopesheetEditorProps['onSkim']
@@ -69,14 +55,12 @@ export interface DopesheetPaneElementsState {
   effectiveTimelineWidth: number
   fps: number
   isRulerScrubbing: boolean
-  // Sheet body
   scrollAreaRef: RefObject<HTMLDivElement | null>
   sheetRows: DopesheetPropertyRow[]
   textMotionBands: NonNullable<DopesheetEditorProps['textMotionBands']>
   rowElements: ReactNode
   marqueeOverlayRef: RefObject<HTMLDivElement | null>
   handleTimelineBackgroundPointerDown: SheetBodyProps['onTimelineBackgroundPointerDown']
-  // Graph pane
   propertyColumnElements: ReactNode
   graphPaneRef: RefObject<HTMLDivElement | null>
   disabled: boolean
@@ -116,10 +100,8 @@ export interface DopesheetPaneElementsState {
   isSplitView: boolean
   graphMode: NonNullable<DopesheetEditorProps['graphMode']>
   speedGraphContent: DopesheetEditorProps['speedGraphContent']
-  // Affected frame range overlay
   affectedFrameRange: DopesheetEditorProps['affectedFrameRange']
   affectedFrameRangeGeometry: { left: number; width: number } | null
-  // Header frame inputs
   selectedFrameSummary: UseDopesheetSelectionMetaReturn['selectedFrameSummary']
   globalFrame: number | null
   localFrameInputValue: UseHeaderFrameInputsReturn['localFrameInputValue']
@@ -132,7 +114,6 @@ export interface DopesheetPaneElementsState {
   handleHeaderFrameInputKeyDown: UseHeaderFrameInputsReturn['handleHeaderFrameInputKeyDown']
 }
 
-/** Copy for the sheet and graph empty states. */
 function resolveDopesheetEmptyState(state: DopesheetPaneElementsState) {
   const { t, hasPropertyFilters, hasProceduralMotion } = state
 
@@ -140,8 +121,6 @@ function resolveDopesheetEmptyState(state: DopesheetPaneElementsState) {
     ? t('timeline.keyframeEditor.noParametersMatch')
     : t('timeline.keyframeEditor.noKeyframesToDisplay')
   const showEmptyGuidance = !hasPropertyFilters
-  // A clip can be animated by procedural modulators / audio pulse yet have no
-  // keyframes — the sheet would otherwise look empty and "unanimated".
   const proceduralHint =
     showEmptyGuidance && hasProceduralMotion
       ? t('timeline.keyframeEditor.proceduralMotionHint')
@@ -150,11 +129,6 @@ function resolveDopesheetEmptyState(state: DopesheetPaneElementsState) {
   return { emptyStateMessage, showEmptyGuidance, proceduralHint }
 }
 
-/**
- * The sheet side of the editor: the ruler header (with its live canvas), the
- * playhead overlays and the sheet body, so the exclusive and split shells
- * compose the same nodes.
- */
 export type DopesheetSheetPaneElements = Pick<
   DopesheetPaneElements,
   | 'rulerHeaderElement'
@@ -164,10 +138,6 @@ export type DopesheetSheetPaneElements = Pick<
   | 'skimPlayheadOverlayElement'
 >
 
-/**
- * Properties shown in the graph pane: in single-curve mode only the selected
- * property (plus its compound secondary), otherwise all visible properties.
- */
 function resolveGraphVisiblePropertyList(
   singleCurveMode: boolean | undefined,
   graphDisplayProperty: AnimatableProperty | null,
@@ -242,8 +212,6 @@ export function buildDopesheetSheetPaneElements(
       />
     ) : null
 
-  // Hoisted so the graph pane and sheet body can be composed once and reused
-  // across the exclusive (`graph`/`dopesheet`) and the `split` placements.
   const rulerHeaderElement = (
     <DopesheetRulerHeader
       propertyGridStyle={propertyGridStyle}
@@ -268,9 +236,6 @@ export function buildDopesheetSheetPaneElements(
     />
   )
 
-  // Standalone cells begin after their 1px border. A linked Edit axis pulls its
-  // cell surfaces over that border, so its playhead must begin at the shared
-  // main-timeline origin too.
   const timelineContentLeft = columnWidth + (hasLinkedTimelineAxis ? 0 : 1)
   const {
     sheet: playheadOverlayElement,
@@ -298,7 +263,6 @@ export function buildDopesheetSheetPaneElements(
   const sheetBodyElement = (
     <DopesheetSheetBody
       scrollAreaRef={scrollAreaRef}
-      // Classic also lists text-motion bands, so bands alone give the body rows.
       hasRows={sheetRows.length > 0 || (presentation === 'classic' && textMotionBands.length > 0)}
       emptyStateMessage={emptyStateMessage}
       showEmptyGuidance={showEmptyGuidance}
@@ -319,7 +283,6 @@ export function buildDopesheetSheetPaneElements(
   }
 }
 
-/** The graph pane, sharing the sheet's empty-state copy. */
 export function buildDopesheetGraphPaneElement(state: DopesheetPaneElementsState): ReactNode {
   const {
     graphRulerUnit,
@@ -434,7 +397,6 @@ export function buildDopesheetGraphPaneElement(state: DopesheetPaneElementsState
   return graphPaneElement
 }
 
-/** The affected-frame-range band the classic shell places over the sheet. */
 export function buildDopesheetAffectedFrameRangeOverlayElement(
   state: DopesheetPaneElementsState,
 ): ReactNode {
@@ -455,7 +417,6 @@ export function buildDopesheetAffectedFrameRangeOverlayElement(
   return affectedFrameRangeOverlayElement
 }
 
-/** Header frame inputs the workspace toolbar and the classic shell share. */
 export function buildDopesheetHeaderFrameInputs(
   state: DopesheetPaneElementsState,
 ): DopesheetHeaderFrameInputsProps {
@@ -475,8 +436,6 @@ export function buildDopesheetHeaderFrameInputs(
     handleHeaderFrameInputKeyDown,
   } = state
 
-  // The workspace toolbar and the classic shell render the same header frame
-  // inputs, so both build them from one source.
   const headerFrameInputs = {
     disabled,
     inputsEnabled:

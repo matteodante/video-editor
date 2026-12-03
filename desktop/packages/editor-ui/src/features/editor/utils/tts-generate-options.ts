@@ -20,7 +20,6 @@ export interface TtsVoiceOption {
   label: string
 }
 
-/** The voice each engine currently has selected in the dialog. */
 export interface TtsVoiceSelection {
   kokoro: KokoroTtsVoice
   moss: MossTtsVoice
@@ -35,10 +34,6 @@ export interface TtsVoiceSetters {
 
 export type TtsTranslate = TFunction
 
-/**
- * Engine-keyed presentation data. Callers index these records instead of
- * branching on the engine, so a new engine is one entry here and nothing else.
- */
 export const TTS_VOICE_OPTIONS_BY_ENGINE: Record<StoredTtsEngine, readonly TtsVoiceOption[]> = {
   kokoro: KOKORO_TTS_VOICE_OPTIONS,
   moss: MOSS_TTS_VOICE_OPTIONS,
@@ -51,7 +46,6 @@ export const TTS_VOICE_KEY_BY_ENGINE: Record<StoredTtsEngine, keyof TtsVoiceSele
   supertonic: 'supertonic',
 }
 
-/** Resolves the selected value to its option, falling back to the raw value as its label. */
 export const TTS_VOICE_OPTION_RESOLVERS: Record<
   StoredTtsEngine,
   (voice: string) => TtsVoiceOption
@@ -80,7 +74,6 @@ export const TTS_SPEED_RANGE_BY_ENGINE: Record<StoredTtsEngine, { min: number; m
   supertonic: { min: 0.8, max: 1.3 },
 }
 
-// Engines whose runtime applies the slider speed itself; the others synthesize at 1x.
 export const NATIVE_SPEED_ENGINES: readonly StoredTtsEngine[] = ['kokoro', 'supertonic']
 
 export interface TtsGenerateGuards {
@@ -136,7 +129,6 @@ export function resolveTtsUnsupportedMessage(engine: StoredTtsEngine, t: TtsTran
   return fallback === null ? t(key) : t(key, { defaultValue: fallback })
 }
 
-/** First reason the dialog cannot start a generation, or null when it can. */
 export function resolveTtsGenerateError(guards: TtsGenerateGuards, t: TtsTranslate): string | null {
   if (!guards.hasProject) return t('editor.tts.errors.openProject')
   if (guards.trimmedText.length === 0) return t('editor.tts.errors.enterText')

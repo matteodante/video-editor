@@ -1,17 +1,6 @@
-/**
- * Zod Validation Schemas for Project Data
- *
- * Provides validation for project snapshots during import/export.
- * Ensures data integrity and provides helpful error messages.
- */
-
 import { z } from 'zod'
 import { TEXT_STYLE_PRESET_IDS } from '@/shared/typography/text-style-preset-ids'
 import { SNAPSHOT_VERSION } from '../types/snapshot'
-
-// ============================================================================
-// Keyframe Schemas
-// ============================================================================
 
 const animatablePropertySchema = z.string().min(1)
 
@@ -141,10 +130,6 @@ const itemKeyframesSchema = z.object({
     .optional(),
 })
 
-// ============================================================================
-// Timeline Item Schemas
-// ============================================================================
-
 const itemTypeSchema = z.enum([
   'video',
   'audio',
@@ -170,7 +155,6 @@ const shapeTypeSchema = z.enum([
 
 const directionSchema = z.enum(['up', 'down', 'left', 'right'])
 
-// Text-specific schemas
 const fontWeightSchema = z.enum(['normal', 'medium', 'semibold', 'bold'])
 const fontStyleSchema = z.enum(['normal', 'italic'])
 const textStylePresetIdSchema = z.enum(TEXT_STYLE_PRESET_IDS)
@@ -218,15 +202,11 @@ const textLayoutDraftsSchema = z.object({
 })
 
 const captionSourceSchema = z.object({
-  // Mirrors GeneratedCaptionSource['type'] in src/types/timeline.ts. Keep
-  // both enums in sync — bundles produced from imports/embedded subtitle
-  // tracks otherwise fail validation on re-import.
   type: z.enum(['transcript', 'ai-captions', 'subtitle-import', 'embedded-subtitles']),
   clipId: z.string().min(1),
   mediaId: z.string().min(1),
 })
 
-// Mask schemas
 const maskTypeSchema = z.enum(['clip', 'alpha'])
 
 const maskVertexSchema = z.object({
@@ -235,10 +215,6 @@ const maskVertexSchema = z.object({
   outHandle: z.tuple([z.number(), z.number()]),
   tangentMode: z.enum(['corner', 'smooth', 'continuous', 'broken']).optional(),
 })
-
-// ============================================================================
-// Effect Schemas
-// ============================================================================
 
 const cssFilterTypeSchema = z.enum([
   'brightness',
@@ -451,11 +427,9 @@ const compositionControlSchema = z.object({
   ),
 })
 
-/** One key of a clip's speed curve: a clip-relative frame and the speed there (design 7.1). */
 const speedKeySchema = z.object({
   frame: z.number().int().min(0),
   speed: z.number().min(0.1).max(10),
-  // How the speed moves to the next key; absent is linear (task 11.11).
   ease: z.enum(['linear', 'smooth', 'ease-in', 'ease-out']).optional(),
   easeSlice: z
     .object({
@@ -467,19 +441,10 @@ const speedKeySchema = z.object({
     .optional(),
 })
 
-/**
- * A clip's speed curve (design 7.1, section 4.1): at least two keys with the speed linear
- * between them. The store normaliser owns the rest — sorted keys, the endpoints pinned to 0 and
- * the clip's duration, `speed` set to the average — so the schema only has to carry the shape.
- */
 const speedCurveSchema = z.object({
   keys: z.array(speedKeySchema).min(2),
 })
 
-/**
- * A clip's motion blur (design 7.2, section 4.7). The angle is not checked here: the store
- * normaliser falls an unknown value back to 360, so a hand-edited file still opens.
- */
 const motionBlurSchema = z.object({ shutterDegrees: z.unknown() }).passthrough()
 
 const timelineItemSchema = z
@@ -493,19 +458,16 @@ const timelineItemSchema = z
     originId: z.string().optional(),
     linkedGroupId: z.string().optional(),
     type: itemTypeSchema,
-    // Source fields
     src: z.string().optional(),
     thumbnailUrl: z.string().optional(),
-    offset: z.number().optional(), // deprecated
+    offset: z.number().optional(),
     waveformData: z.array(z.number()).optional(),
     sourceStart: z.number().optional(),
     sourceEnd: z.number().optional(),
     sourceDuration: z.number().optional(),
     sourceFps: z.number().positive().optional(),
-    // Trim fields
     trimStart: z.number().optional(),
     trimEnd: z.number().optional(),
-    // Text fields
     text: z.string().optional(),
     textSpans: z.array(textSpanSchema).optional(),
     spanLayout: z.enum(['stack', 'inline']).optional(),
@@ -529,7 +491,6 @@ const timelineItemSchema = z
     textPadding: z.number().min(0).optional(),
     textShadow: textShadowSchema.optional(),
     stroke: textStrokeSchema.optional(),
-    // Shape fields
     shapeType: shapeTypeSchema.optional(),
     fillColor: z.string().optional(),
     fillEnabled: z.boolean().optional(),
@@ -555,39 +516,26 @@ const timelineItemSchema = z
     innerRadius: z.number().optional(),
     pathVertices: z.array(maskVertexSchema).optional(),
     pathClosed: z.boolean().optional(),
-    // Mask fields
     isMask: z.boolean().optional(),
     maskType: maskTypeSchema.optional(),
     maskFeather: z.number().min(0).max(100).optional(),
     maskOpacity: z.number().min(0).max(100).optional(),
     maskInvert: z.boolean().optional(),
-    // Speed
     speed: z.number().min(0.1).max(10).optional(),
-    // Speed curve (design 7.1): clip-relative keys with a linear speed between them. The store
-    // normaliser pins the endpoints and writes `speed` as the average; the schema documents the
-    // shape and the 0.1-10 range of every key.
     speedCurve: speedCurveSchema.optional(),
-    // Motion blur (design 7.2): the shutter angle of the blend across the frames a speed-up skips.
     motionBlur: motionBlurSchema.optional(),
-    // The remainder of the source position at a clip's first frame (design 7.1, section 4.6):
-    // `{ num, den }` source frames, so a clip cut between two source frames shows its parent's
-    // frames. An old project's double in [0, 1) is still accepted; the store normaliser reads
-    // it as the nearest fraction up to 1,000,000. Absent means 0.
     sourceFrameOffset: z
       .union([
         z.number().min(0).lt(1),
         z.object({ num: z.number().int().min(0), den: z.number().int().positive() }),
       ])
       .optional(),
-    // Source dimensions
     sourceWidth: z.number().optional(),
     sourceHeight: z.number().optional(),
-    // Transform
     transform: transformSchema.optional(),
     transformParent: transformParentSchema.optional(),
     controllerKind: z.literal('null').optional(),
     crop: cropSchema.optional(),
-    // Audio properties
     volume: z.number().min(-60).max(12).optional(),
     audioFadeIn: z.number().min(0).optional(),
     audioFadeOut: z.number().min(0).optional(),
@@ -645,26 +593,17 @@ const timelineItemSchema = z
         targetTrackIds: z.array(z.string().min(1)).optional(),
       })
       .optional(),
-    // Video properties
     fadeIn: z.number().min(0).optional(),
     fadeOut: z.number().min(0).optional(),
-    // Effects
     effects: z.array(itemEffectSchema).optional(),
-    // Adjustment layer
     effectOpacity: z.number().min(0).max(1).optional(),
-    // Composition item fields
     compositionWidth: z.number().optional(),
     compositionHeight: z.number().optional(),
     compositionControlOverrides: z.record(z.string(), z.string()).optional(),
-    // Layer compositing
     blendMode: z.string().optional(),
     cornerPin: cornerPinSchema.optional(),
   })
   .passthrough()
-
-// ============================================================================
-// Track Schema
-// ============================================================================
 
 const trackSchema = z
   .object({
@@ -682,10 +621,6 @@ const trackSchema = z
     isCollapsed: z.boolean().optional(),
   })
   .passthrough()
-
-// ============================================================================
-// Marker and Transition Schemas
-// ============================================================================
 
 const markerSchema = z.object({
   id: z.string().min(1),
@@ -718,10 +653,6 @@ const transitionSchema = z.object({
   createdAt: z.number().int().min(0).optional(),
   lastModifiedAt: z.number().int().min(0).optional(),
 })
-
-// ============================================================================
-// Timeline Schema
-// ============================================================================
 
 const compositionSchema = z
   .object({
@@ -761,10 +692,6 @@ const timelineSchema = z
   })
   .passthrough()
 
-// ============================================================================
-// Project Resolution Schema
-// ============================================================================
-
 const projectResolutionSchema = z.object({
   width: z.number().int().min(320).max(7680),
   height: z.number().int().min(240).max(4320),
@@ -774,10 +701,6 @@ const projectResolutionSchema = z.object({
     .regex(/^#[0-9A-Fa-f]{6}$/)
     .optional(),
 })
-
-// ============================================================================
-// Project Schema
-// ============================================================================
 
 const projectSchema = z
   .object({
@@ -796,10 +719,6 @@ const projectSchema = z
   })
   .strict()
 
-// ============================================================================
-// Media Reference Schema
-// ============================================================================
-
 const mediaReferenceSchema = z.object({
   id: z.string().min(1),
   fileName: z.string().min(1),
@@ -814,14 +733,6 @@ const mediaReferenceSchema = z.object({
   contentHash: z.string().optional(),
 })
 
-// ============================================================================
-// Animation Presets Manifest + Sidecar Schemas
-// ============================================================================
-
-/**
- * Manifest entry pointing at the independently-collected animation presets
- * sidecar file (mirrors how media entries reference a bundled file).
- */
 const animationPresetsManifestEntrySchema = z.object({
   relativePath: z.string().min(1),
   count: z.number().int().min(0),
@@ -845,17 +756,12 @@ const animationPresetSchema = z
   })
   .passthrough()
 
-/** The animation presets sidecar file (`animation-presets.json`). */
 const animationPresetsFileSchema = z
   .object({
     version: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
     presets: z.array(animationPresetSchema),
   })
   .passthrough()
-
-// ============================================================================
-// Snapshot Schema
-// ============================================================================
 
 const snapshotSchema = z
   .object({
@@ -868,20 +774,9 @@ const snapshotSchema = z
   })
   .passthrough()
 
-// ============================================================================
-// Type Exports (inferred from schemas)
-// ============================================================================
-
 type ValidatedProject = z.infer<typeof projectSchema>
 type ValidatedSnapshot = z.infer<typeof snapshotSchema>
 
-// ============================================================================
-// Validation Functions
-// ============================================================================
-
-/**
- * Validate a project object
- */
 export function validateProject(data: unknown): {
   success: boolean
   data?: ValidatedProject
@@ -894,9 +789,6 @@ export function validateProject(data: unknown): {
   return { success: false, errors: result.error }
 }
 
-/**
- * Validate a snapshot object
- */
 export function validateSnapshot(data: unknown): {
   success: boolean
   data?: ValidatedSnapshot
@@ -912,11 +804,6 @@ export function validateSnapshot(data: unknown): {
 type ValidatedAnimationPresetsFile = z.infer<typeof animationPresetsFileSchema>
 type ValidatedAnimationPresetsManifestEntry = z.infer<typeof animationPresetsManifestEntrySchema>
 
-/**
- * Validate the animation presets manifest entry (shape only — the sidecar
- * file's contents are validated separately and sanitized at restore time).
- */
-// fallow-ignore-next-line unused-export
 export function validateAnimationPresetsManifestEntry(data: unknown): {
   success: boolean
   data?: ValidatedAnimationPresetsManifestEntry
@@ -929,11 +816,6 @@ export function validateAnimationPresetsManifestEntry(data: unknown): {
   return { success: false, errors: result.error }
 }
 
-/**
- * Validate the animation presets sidecar file envelope. Restore additionally
- * runs the defensive runtime sanitizer; this is the structural gate.
- */
-// fallow-ignore-next-line unused-export
 export function validateAnimationPresetsFile(data: unknown): {
   success: boolean
   data?: ValidatedAnimationPresetsFile
@@ -946,9 +828,6 @@ export function validateAnimationPresetsFile(data: unknown): {
   return { success: false, errors: result.error }
 }
 
-/**
- * Format Zod errors into human-readable messages
- */
 export function formatValidationErrors(errors: z.ZodError): string[] {
   return errors.issues.map((issue) => {
     const path = issue.path.join('.')
@@ -956,9 +835,6 @@ export function formatValidationErrors(errors: z.ZodError): string[] {
   })
 }
 
-/**
- * Check if snapshot version is compatible
- */
 export function isVersionCompatible(version: string): boolean {
   const [major] = version.split('.')
   const [currentMajor] = SNAPSHOT_VERSION.split('.')

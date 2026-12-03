@@ -10,7 +10,6 @@ interface DopesheetRulerHeaderProps {
   onRulerPointerMove: (event: ReactPointerEvent<HTMLDivElement>) => void
   onRulerPointerUp: (event: ReactPointerEvent<HTMLDivElement>) => void
   onRulerPointerLeave: (event: ReactPointerEvent<HTMLDivElement>) => void
-  /** Tick marks the standalone axis draws; the linked-axis canvas replaces them. */
   ticks: number[]
   frameToX: (frame: number) => number
   fps: number
@@ -113,10 +112,6 @@ export function DopesheetRulerHeader({
   )
 }
 
-/**
- * Ruler tick labels. Standalone axes show item-local frames; a linked main
- * timeline axis shows the timeline's own frame numbers.
- */
 function formatRulerTick(
   frame: number,
   rulerLabelFrameOffset: number,
@@ -130,11 +125,6 @@ function formatRulerTick(
   return formatRulerSeconds(displayFrame / fps)
 }
 
-/**
- * Major ticks with a pooled minor-tick background between them. The layer spans
- * from the first to the last tick plus one major spacing so the pooled gradient
- * lands on the same pixels as the marks it sits under.
- */
 function DopesheetRulerTicks({
   ticks,
   frameToX,

@@ -16,7 +16,6 @@ export const FREE_COLORS: EdgeColors = {
   fade: 'rgba(74, 222, 128, 0.3)',
 }
 
-/** Describes which edges are actively being operated on and their constraint state */
 export interface ActiveEdgeState {
   start: boolean
   end: boolean

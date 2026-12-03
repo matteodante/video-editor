@@ -5,9 +5,6 @@ interface DragBlockedTooltipProps {
   hint: { x: number; y: number; message: string; tone?: 'warning' | 'danger' } | null
 }
 
-/**
- * Tooltip shown when trying to drag in rate-stretch mode
- */
 export const DragBlockedTooltip = memo(function DragBlockedTooltip({
   hint,
 }: DragBlockedTooltipProps) {

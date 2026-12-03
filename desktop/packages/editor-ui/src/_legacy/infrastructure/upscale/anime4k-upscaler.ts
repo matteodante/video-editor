@@ -1,23 +1,3 @@
-/**
- * Anime4K CNN 2x (M) super-resolution on onnxruntime-web.
- *
- * The network is 2,584 parameters and 12.7KB per weight set, so all three ship in the bundle rather
- * than being downloaded. See `models/NOTICE.md` for provenance and `models/convert-weights.py` for
- * the conversion from WebSR's JSON weights.
- *
- * What it is: ten 3x3 convolutions over four channels with a CReLU activation, a 1x1 head over
- * seven skip connections, a pixel shuffle, and the result added as a *residual to a bilinear
- * upscale of the input*. It therefore cannot do worse than bilinear, and it cannot invent detail.
- * On live action it is a very good learned sharpener. It is not Real-ESRGAN, which reconstructs
- * texture but costs ~1770x as much per frame and takes minutes per second of footage.
- *
- * As with RIFE, `freeDimensionOverrides` is load-bearing rather than an optimization: pinning the
- * input dims folds the graph to 42 nodes with zero shape-computation ops, all on the WebGPU EP.
- * Sessions are therefore per (variant, resolution) and cached across a whole bake.
- *
- * Worker-safe: no DOM access.
- */
-
 import { createLogger } from '@/shared/logging/logger'
 import { getOrt, type OrtModule, type OrtSession } from '@/shared/utils/ort-runtime'
 import { planarRgbLength } from '@/shared/utils/planar-rgb'
@@ -37,10 +17,6 @@ const MODEL_URLS: Record<UpscaleVariant, string> = {
 
 export type UpscaleBackend = 'webgpu' | 'wasm'
 
-/**
- * Holds the model bytes for one variant plus a cache of compiled per-resolution sessions.
- * Construct once per worker and keep it warm across a bake; terminating the worker frees it.
- */
 export class Anime4kUpscaler {
   private modelBytes: Uint8Array | null = null
   private ort: OrtModule | null = null
@@ -50,19 +26,13 @@ export class Anime4kUpscaler {
 
   constructor(private readonly variant: UpscaleVariant) {}
 
-  // The three public members below are reached only from `upscale-worker.ts`, across a
-  // `new Worker(new URL(...))` edge that static analysis cannot follow.
-  // fallow-ignore-next-line unused-class-member
   get activeBackend(): UpscaleBackend {
     return this.backend
   }
 
-  /** Load the bundled weights and probe for WebGPU. Idempotent and concurrency-safe. */
-  // fallow-ignore-next-line unused-class-member
   ready(): Promise<void> {
     if (!this.readyPromise) {
       this.readyPromise = this.load().catch((error) => {
-        // Let a later call retry rather than caching a rejected promise forever.
         this.readyPromise = null
         throw error
       })
@@ -105,8 +75,6 @@ export class Anime4kUpscaler {
       ort.InferenceSession.create(bytes, {
         executionProviders: [backend],
         graphOptimizationLevel: 'all',
-        // See file header: without these the meshgrid-free graph still keeps shape ops
-        // outside the WebGPU EP.
         freeDimensionOverrides: { batch: 1, height, width },
       })
 
@@ -124,13 +92,6 @@ export class Anime4kUpscaler {
     return session
   }
 
-  /**
-   * Upscale one planar RGB frame `[3, H, W]` in [0,1] to `[3, 2H, 2W]`.
-   *
-   * The result is freshly allocated and the input is not mutated. Values may overshoot [0,1]
-   * slightly — the residual is unbounded — so callers must saturate on the way to 8 bits.
-   */
-  // fallow-ignore-next-line unused-class-member
   async upscale(planar: Float32Array, width: number, height: number): Promise<Float32Array> {
     const ort = this.ort
     if (!ort) throw new Error('Anime4kUpscaler.ready() must resolve before upscale()')
@@ -153,7 +114,6 @@ export class Anime4kUpscaler {
       if (data.length !== expectedOut) {
         throw new Error(`Anime4K output length ${data.length}, expected ${expectedOut}`)
       }
-      // Copy out: ORT reuses/owns the backing buffer once the tensor is disposed.
       const frame = new Float32Array(data)
       output.dispose?.()
       return frame

@@ -29,16 +29,6 @@ function buildCssTransform(rotation: number, transform?: TransformProperties): s
   return transforms.length > 0 ? transforms.join(' ') : undefined
 }
 
-/**
- * Resolve transform properties to concrete values for rendering.
- *
- * Strategy:
- * 1. If explicit values provided, use them
- * 2. Otherwise, compute "fit-to-canvas" defaults:
- *    - Scale to fit within canvas bounds (maintain aspect ratio)
- *    - Center horizontally and vertically
- *    - No rotation, full opacity
- */
 export function resolveTransform(
   item: TimelineItem,
   canvas: CanvasSettings,
@@ -46,27 +36,23 @@ export function resolveTransform(
 ): ResolvedTransform {
   const transform = item.transform
 
-  // Get source dimensions (from item, parameter, or default to canvas size)
   const sourceWidth = sourceDimensions?.width ?? canvas.width
   const sourceHeight = sourceDimensions?.height ?? canvas.height
 
-  // Compute fit-to-canvas scale (maintains aspect ratio)
   const scaleX = canvas.width / sourceWidth
   const scaleY = canvas.height / sourceHeight
-  const fitScale = Math.min(scaleX, scaleY) // Fit within bounds
+  const fitScale = Math.min(scaleX, scaleY)
 
-  // Default dimensions (fit-to-canvas)
   const defaultWidth = sourceWidth * fitScale
   const defaultHeight = sourceHeight * fitScale
 
-  // Resolve each property (use explicit value or compute default)
   const width = transform?.width ?? defaultWidth
   const height = transform?.height ?? defaultHeight
   const anchorX = transform?.anchorX ?? width / 2
   const anchorY = transform?.anchorY ?? height / 2
 
   return {
-    x: transform?.x ?? 0, // Centered (offset from center)
+    x: transform?.x ?? 0,
     y: transform?.y ?? 0,
     width,
     height,
@@ -78,10 +64,6 @@ export function resolveTransform(
   }
 }
 
-/**
- * Get source dimensions for an item.
- * Returns undefined if dimensions are not available.
- */
 export function getSourceDimensions(item: TimelineItem): SourceDimensions | undefined {
   if (item.type === 'video') {
     const videoItem = item as VideoItem
@@ -117,10 +99,6 @@ export function getSourceDimensions(item: TimelineItem): SourceDimensions | unde
   return undefined
 }
 
-/**
- * Convert resolved transform to CSS properties for Composition rendering.
- * Positions relative to canvas center, rotates around item center.
- */
 export function toTransformStyle(
   resolved: ResolvedTransform,
   canvas: CanvasSettings,
@@ -129,12 +107,9 @@ export function toTransformStyle(
   const centerX = canvas.width / 2
   const centerY = canvas.height / 2
 
-  // Position from center: resolved.x/y is offset from center
-  // This gives the top-left corner position
   const left = centerX + resolved.x - resolved.width / 2
   const top = centerY + resolved.y - resolved.height / 2
 
-  // Round rotation to avoid floating point precision issues
   const rotation =
     Math.abs(resolved.rotation) < 0.01 ? 0 : Math.round(resolved.rotation * 100) / 100
 
@@ -144,11 +119,10 @@ export function toTransformStyle(
     top,
     width: resolved.width,
     height: resolved.height,
-    // Rotate/flip around center (matches canvas/export item transforms)
     transform: buildCssTransform(rotation, transform),
     transformOrigin: `${resolved.anchorX}px ${resolved.anchorY}px`,
     opacity: resolved.opacity,
     borderRadius: resolved.cornerRadius > 0 ? resolved.cornerRadius : undefined,
-    willChange: 'transform', // Hint for GPU acceleration
+    willChange: 'transform',
   }
 }

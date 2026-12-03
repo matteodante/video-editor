@@ -11,13 +11,6 @@ function rotateVector(point: Point, angleDegrees: number): Point {
   }
 }
 
-/**
- * Move an item's local anchor while preserving its visible world-space pose.
- *
- * The pointer delta is converted into the item's unrotated local basis. Position
- * is compensated by the difference between that local delta and its rotated
- * world-space delta, so moving the pivot does not make the layer jump.
- */
 export function calculateAnchorDrag(
   startTransform: Transform,
   startPoint: Point,
@@ -62,11 +55,6 @@ interface WindowAnchorInteractionOptions {
   onFinish?: () => void
 }
 
-/**
- * Owns the complete anchor pointer interaction until release or cancellation.
- * The mouseup sample is flushed synchronously so fast drags commit the same
- * endpoint that the pointer reached.
- */
 export function attachWindowAnchorInteraction({
   startTransform,
   startPoint,

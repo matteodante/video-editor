@@ -1,16 +1,3 @@
-/**
- * MonitorVolumeControl
- *
- * Per-device monitor-gain slider that sits next to the playback transport
- * controls. Drives `usePlaybackStore.volume` / `.muted` — which are
- * persisted per-origin in localStorage and applied only to preview, NOT
- * to exports. The project-scoped master bus fader lives in the audio
- * mixer panel.
- *
- * Click the icon button to toggle the slider popover. Mute toggles via
- * the mute button inside the popover.
- */
-
 import { useMemo, type CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Volume1, Volume2, VolumeX } from 'lucide-react'
@@ -20,7 +7,6 @@ import { Slider } from '@/components/ui/slider'
 import { usePlaybackStore } from '@/shared/state/playback'
 
 interface MonitorVolumeControlProps {
-  /** Style forwarded to the trigger button so it matches sibling controls. */
   buttonStyle?: CSSProperties
 }
 

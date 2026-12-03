@@ -12,14 +12,6 @@ export interface MiniTimelineScrubHandlers {
   onPointerCancel: (event: PointerEvent<HTMLDivElement>) => void
 }
 
-/**
- * Fast-scrub engine shared by the Color navigator and Animate strip. The
- * surface rect is captured once on pointer down (no per-move layout reads),
- * commits are rAF-batched and gated by the adaptive scrub throttle, and the
- * transient preview frame is updated during the drag without waking every
- * authoritative-current-frame consumer, and the exact pointer position is
- * committed on release. Spread the returned handlers onto the scrub surface.
- */
 export function useMiniTimelineScrub({
   maxFrame,
   fps,
@@ -39,8 +31,6 @@ export function useMiniTimelineScrub({
   const scrubThrottleRef = useRef(createScrubThrottleState())
   const pendingClientXRef = useRef<number | null>(null)
   const scrubRafRef = useRef<number | null>(null)
-  // Latest geometry in refs so the rAF loop / handlers read fresh values
-  // without being recreated on every frame-count change.
   const maxFrameRef = useRef(maxFrame)
   maxFrameRef.current = maxFrame
   const fpsRef = useRef(fps)

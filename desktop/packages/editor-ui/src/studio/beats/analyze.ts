@@ -1,15 +1,7 @@
-/**
- * Decode the audio of a clip's source span and find its beats, off the main
- * thread. The decode is the one the timeline's silence removal uses
- * (`getOrDecodeAudioSliceForPlayback`: cached, shared with playback); only the
- * analysis moves to a worker, with the mono mix transferred, not copied.
- */
-
 import { getOrDecodeAudioSliceForPlayback } from '@/features/timeline/deps/composition-runtime'
 import { resolveMediaUrl } from '@/features/timeline/deps/media-library-resolver'
 import { detectBeats, type BeatDetectionOptions } from './detect'
 
-/** Seconds of the media's own timeline: `start` is where the analysed span begins. */
 export interface BeatSpan {
   start: number
   end: number
@@ -21,7 +13,6 @@ interface BeatsResponse {
   times?: number[]
 }
 
-/** The channels of `buffer` between `span.start` and `span.end`, averaged into a new mono array. */
 export function mixToMono(
   buffer: AudioBuffer,
   sliceStartTime: number,
@@ -43,7 +34,6 @@ export function mixToMono(
   return mono
 }
 
-/** Run `detectBeats` in a worker, or on this thread where there are no workers. */
 export function detectBeatsOffThread(
   samples: Float32Array,
   sampleRate: number,
@@ -75,11 +65,6 @@ export function detectBeatsOffThread(
   })
 }
 
-/**
- * Beat times, in seconds of the media's own timeline, inside `span` of a
- * library media.
- * @throws Error when the media's file cannot be loaded or decoded
- */
 export async function analyzeMediaBeats(
   mediaId: string,
   span: BeatSpan,

@@ -236,8 +236,6 @@ function getPerformanceState(): PreviewScrubPerformanceState | null {
     root.__PREVIEW_SCRUB_PERF__ = createPerformanceState()
     return root.__PREVIEW_SCRUB_PERF__
   } catch {
-    // Some embedded runtimes make their global object non-extensible. The
-    // profiler is diagnostic-only, so preview rendering must keep working.
     return null
   }
 }
@@ -250,9 +248,6 @@ export function recordPreviewScrubRequest(
   const state = getPerformanceState()
   if (!state) return
 
-  // A new pointer target supersedes every outstanding fallback handoff. Exact
-  // frames that arrive for an older target must not be attributed to this
-  // request, including when the user later revisits the same frame.
   for (const pendingFrame of fallbackPresentationByFrame.keys()) {
     if (pendingFrame !== frame) fallbackPresentationByFrame.delete(pendingFrame)
   }
@@ -399,6 +394,4 @@ export function recordPreviewDecoderMetrics(sample: PreviewDecoderMetricsSample)
   scheduleDomSnapshot(state)
 }
 
-// Publish the diagnostics object while application code still owns its global
-// realm. Browser automation may run in a non-extensible isolated Window proxy.
 getPerformanceState()

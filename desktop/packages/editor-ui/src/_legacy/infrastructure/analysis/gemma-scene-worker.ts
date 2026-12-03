@@ -1,19 +1,3 @@
-/**
- * Web Worker for Gemma-4 scene cut verification.
- *
- * Loads Gemma-4-E4B-it-ONNX via @huggingface/transformers (bundled by Vite).
- * Runs inside a Worker so that model loading and inference don't block the
- * main thread.
- *
- * Messages:
- *   → { type: 'init' }                         — preload model
- *   → { type: 'verify', id, before, after }     — verify a candidate cut
- *   ← { type: 'ready' }                         — model loaded
- *   ← { type: 'progress', stage, percent }       — loading progress
- *   ← { type: 'result', id, isSceneCut, reason } — verification result
- *   ← { type: 'error', message }                 — error
- */
-
 import {
   AutoProcessor,
   Gemma4ForConditionalGeneration,
@@ -25,7 +9,6 @@ import { TRANSFORMERS_WASM_PATHS } from '@/shared/utils/ort-runtime'
 
 const MODEL_ID = 'onnx-community/gemma-4-E4B-it-ONNX'
 
-// Configure transformers.js for browser worker context
 env.useBrowserCache = true
 env.allowLocalModels = false
 env.backends.onnx.wasm!.wasmPaths = TRANSFORMERS_WASM_PATHS
@@ -60,9 +43,6 @@ async function loadModel(): Promise<void> {
 
     if (disposed || thisGen !== loadGeneration) return
 
-    // Model card recommends 70–140 tokens for classification/video understanding.
-    // Default 280 is more than needed; 140 halves the image tokens while keeping
-    // enough visual detail to distinguish different scenes.
     if (loadedProcessor.image_processor) {
       ;(loadedProcessor.image_processor as { max_soft_tokens?: number }).max_soft_tokens = 140
     }
@@ -164,9 +144,6 @@ async function verifyCandidate(id: number, beforeBlob: Blob, afterBlob: Blob): P
     )
 
     const raw = (decoded[0] ?? '').trim()
-    // Robust keyword detection — handles preamble or explanation from the model.
-    // Conservative: default to SAME (not a cut) when ambiguous, since optical
-    // flow already flagged this as a candidate.
     const hasCut = /\bCUT\b/i.test(raw)
     const hasSame = /\bSAME\b/i.test(raw)
     const isCut = hasCut && !hasSame
@@ -176,11 +153,9 @@ async function verifyCandidate(id: number, beforeBlob: Blob, afterBlob: Blob): P
   }
 }
 
-/** Release model and processor to free VRAM. */
 function dispose(): void {
   disposed = true
   if (model) {
-    // transformers.js models expose a dispose() that releases WebGPU buffers
     if (typeof model.dispose === 'function') model.dispose()
     model = null
   }
@@ -189,8 +164,6 @@ function dispose(): void {
   post({ type: 'disposed' })
 }
 
-// Use addEventListener (not self.onmessage =) so the bootstrap wrapper
-// can set onmessage for message buffering without conflicting.
 self.addEventListener('message', (event: MessageEvent) => {
   const msg = event.data
   if (msg.type === 'init') {

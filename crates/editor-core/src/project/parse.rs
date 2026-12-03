@@ -78,7 +78,6 @@ pub(super) fn object<'a>(
         .ok_or_else(|| refuse(format!("{what} is not an object")))
 }
 
-/// Records structured warnings for unknown extra UI keys while allowing parsing to succeed (D24).
 pub(super) fn warn_unknown_keys(
     map: &Map<String, Value>,
     keys: &[&str],
@@ -95,7 +94,6 @@ pub(super) fn warn_unknown_keys(
     }
 }
 
-/// A number, `None` for an absent key or `null`.
 pub(super) fn number(
     map: &Map<String, Value>,
     key: &str,
@@ -154,7 +152,6 @@ pub(super) fn whole_frames(
     Ok(v as i64)
 }
 
-/// `#rrggbb` (opaque) or `#rrggbbaa`.
 pub(super) fn hex_colour_alpha(text: &str) -> Option<[u8; 4]> {
     let digits = text.strip_prefix('#')?;
     match digits.len() {
@@ -181,7 +178,6 @@ pub(super) fn hex_colour(text: &str) -> Option<[u8; 3]> {
     Some([(value >> 16) as u8, (value >> 8) as u8, value as u8])
 }
 
-/// Whether a controls-override value overrides nothing (absent, null, an empty object or list).
 pub(super) fn empty_overrides(v: Option<&Value>) -> bool {
     match v {
         None | Some(Value::Null) => true,
@@ -191,7 +187,6 @@ pub(super) fn empty_overrides(v: Option<&Value>) -> bool {
     }
 }
 
-/// An item's `livePreview` (M4/M5): transform, pathVertices (on masks/shapes) and effects.
 pub(super) fn live_preview(
     map: &Map<String, Value>,
     what: &str,
@@ -307,7 +302,6 @@ pub(super) fn crop(
     })
 }
 
-/// An item's `transformParent`, if it has one.
 pub(super) fn binding(
     map: &Map<String, Value>,
     what: &str,
@@ -321,7 +315,6 @@ pub(super) fn binding(
     }
 }
 
-/// Mask vertex list used by masks and vector shapes.
 pub(super) fn parse_mask_vertices(
     map: &Map<String, Value>,
     what: &str,

@@ -1,13 +1,3 @@
-/**
- * Dopesheet selection frame actions hook.
- * Owns the selection-level frame mutators the sheet calls from the header
- * inputs, the timing strip and the graph: remove selected keyframes, build a
- * preview for a requested delta, commit or duplicate that preview, and the
- * preview+commit+undo-bracketed delta move. The action layer stays in
- * selection-frame-actions; this hook only injects the component's refs,
- * lock check and move callbacks.
- */
-
 import { useCallback, type RefObject } from 'react'
 import type { AnimatableProperty, Keyframe, KeyframeRef } from '@/types/keyframe'
 import type { BlockedFrameRange } from '../../utils/transition-region'
@@ -20,7 +10,6 @@ import {
 } from './selection-frame-actions'
 
 export interface UseSelectionFrameActionsOptions {
-  /** Selected refs, already filtered by lock state and existing metadata. */
   selectedRefs: KeyframeRef[]
   selectedRefIds: string[]
   keyframeMetaByIdRef: RefObject<Map<string, KeyframeMeta>>

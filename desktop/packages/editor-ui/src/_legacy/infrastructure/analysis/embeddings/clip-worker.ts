@@ -1,29 +1,3 @@
-/**
- * Web Worker for CLIP image + text embeddings.
- *
- * Loads both halves of `Xenova/clip-vit-base-patch32` (q8 quantized,
- * ~90 MB total) so the same worker can embed:
- *   - scene thumbnails at caption time (image encoder), producing
- *     vectors that get stored in `captions-image-embeddings.bin`, and
- *   - search queries at query time (text encoder), producing a vector
- *     in the *same* 512-dim space so cosine similarity against image
- *     embeddings is meaningful.
- *
- * Kept separate from the all-MiniLM text worker because the models are
- * large and users who never switch to semantic search shouldn't pay the
- * CLIP download cost.
- *
- * Messages:
- *   → { type: 'init' }
- *   → { type: 'embed-images', id, blobs: Blob[] }
- *   → { type: 'embed-text',   id, texts: string[] }
- *   → { type: 'dispose' }
- *   ← { type: 'ready', dim: number }
- *   ← { type: 'progress', percent: number }
- *   ← { type: 'vectors', id, vectors: Float32Array[] }
- *   ← { type: 'error', id?, message }
- */
-
 import {
   AutoProcessor,
   AutoTokenizer,
@@ -101,9 +75,6 @@ async function loadModel(): Promise<void> {
     textModel = loadedTextModel
     visionModel = loadedVisionModel
 
-    // Probe the projection dim with a tiny warmup; different CLIP
-    // variants project to 512, 768, or 1024 dims and we want to be sure
-    // before callers start packing bins.
     try {
       const tokens = tokenizer(['probe'], { padding: true, truncation: true }) as any
       const output = (await (textModel as any)(tokens)) as any
@@ -112,8 +83,6 @@ async function loadModel(): Promise<void> {
         embeddingDim = Number(dims[dims.length - 1])
       }
     } catch {
-      // Stick with the default dim if the probe fails — the real embed
-      // calls will surface a more specific error if the model is bad.
     }
 
     post({ type: 'ready', dim: embeddingDim })

@@ -8,10 +8,6 @@ import {
 import { createClassicTrack } from '@/features/editor/deps/timeline-utils'
 import { useSelectionStore } from '@/shared/state/selection'
 
-/**
- * Add generated audio to a fresh audio track at the requested playhead frame.
- * The track and item are committed together so one undo removes both.
- */
 export function insertGeneratedAudioOnNewTrack(
   media: MediaMetadata,
   blobUrl: string,

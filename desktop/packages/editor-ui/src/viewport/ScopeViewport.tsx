@@ -145,8 +145,6 @@ export function ScopeViewport({
       return
     }
 
-    // The picture last drawn stays open until the next one is drawn: closing it gives its shared texture back to the
-    // engine, which draws into it again, and the canvas gives no sign of when the GPU has read it.
     let drawn: VideoFrame | null = null
     const unsubscribe = scopes.subscribe((frame: ScopeEngineFrame) => {
       const vf = frame.open()

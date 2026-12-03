@@ -1,20 +1,6 @@
 import { memo } from 'react'
 import { useMarkersStore } from '@/features/editor/deps/timeline-store'
 
-/**
- * The two regions an After Effects timeline draws over its layers: the comp's own
- * extent, and the active (work) region inside it.
- *
- * Both matter here because the Motion axis is `max(comp duration, content end)` —
- * a layer is free to run past the end of the comp, where it is simply not
- * rendered. Without the comp end marked, that overhang looks like ordinary
- * timeline. The active region is the in/out range: what a render actually covers.
- *
- * Bands are pure paint (`pointer-events-none`) positioned in `%` of the caller's
- * viewport box, so they line up with the ruler ticks and the layer spans without
- * knowing the pixel width of either.
- */
-
 interface MotionRegionViewport {
   startFrame: number
   endFrame: number
@@ -29,7 +15,6 @@ function clampPercent(percent: number): number {
   return Math.max(0, Math.min(100, percent))
 }
 
-/** Ruler decoration that dims the inspectable axis past the authored comp end. */
 export const MotionCompEndRulerDim = memo(function MotionCompEndRulerDim({
   viewport,
   compositionEndFrame,
@@ -51,10 +36,6 @@ export const MotionCompEndRulerDim = memo(function MotionCompEndRulerDim({
   )
 })
 
-/**
- * Layer-row shading: everything outside the active (in/out) region, and
- * everything past the end of the comp.
- */
 export const MotionActiveRegionOverlay = memo(function MotionActiveRegionOverlay({
   viewport,
   compositionEndFrame,

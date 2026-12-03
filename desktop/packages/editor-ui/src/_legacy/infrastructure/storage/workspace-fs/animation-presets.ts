@@ -1,15 +1,3 @@
-/**
- * User-saved animation presets.
- *
- * Stored at `projects/{id}/animation-presets.json` in the workspace —
- * unlike effect presets (which are app-level and shared across projects),
- * animation presets are scoped to a single project, rooted under the
- * project directory like `render-queue.json`.
- *
- * The envelope + defensive sanitizer mirror `effect-presets.ts` so the
- * bundle import path (U8) can reuse `sanitizeAnimationPresets`.
- */
-
 import type {
   AnimatableProperty,
   EasingConfig,
@@ -40,7 +28,6 @@ import { projectAnimationPresetsPath } from './paths'
 
 const logger = createLogger('WorkspaceFS:AnimationPresets')
 
-/** Keyframes for a single animatable property, frame-normalized to 0. */
 export interface AnimationPresetProperty {
   property: AnimatableProperty
   keyframes: Keyframe[]
@@ -54,21 +41,13 @@ export interface AnimationPresetVectorProperty {
 export interface AnimationPreset {
   id: string
   name: string
-  /** The source clip type the preset was captured from. */
   sourceItemType: TimelineItem['type']
-  /** Keyframes-by-property, frame-normalized so the earliest frame is 0. */
   properties: AnimationPresetProperty[]
-  /** Coupled Position/Scale keyframes, including temporal and spatial handles. */
   vectorProperties?: AnimationPresetVectorProperty[]
-  /** Effect definitions the effect-param keyframes animate. */
   effects: VisualEffect[]
-  /** Live whole-layer behaviours captured from the source clip. */
   motionModifiers?: MotionModifier[]
-  /** Named additive keyframe layers captured from the source clip. */
   motionLayers?: MotionAnimationLayer[]
-  /** Per-character/word/line motion captured from a text clip. */
   textMotion?: TextMotionSpec
-  /** Source clip duration in project frames, for optional retiming on apply. */
   sourceDurationInFrames: number
   createdAt: number
 }
@@ -185,7 +164,6 @@ function sanitizeKeyframe(value: unknown): Keyframe | null {
   const candidate = value as Partial<Keyframe>
   if (typeof candidate.frame !== 'number' || !Number.isFinite(candidate.frame)) return null
   if (typeof candidate.value !== 'number' || !Number.isFinite(candidate.value)) return null
-  // Preserve id/easing/easingConfig as-is when present; fall back defensively.
   const keyframe: Keyframe = {
     id: typeof candidate.id === 'string' ? candidate.id : '',
     frame: candidate.frame,
@@ -370,10 +348,6 @@ function sanitizeVectorProperty(value: unknown): AnimationPresetVectorProperty |
   return { property: candidate.property, keyframes }
 }
 
-/**
- * Defensive sanitizer — drops bad entries, never throws. Exported so the
- * project-bundle import path can reuse the same validation.
- */
 export function sanitizeAnimationPresets(value: unknown): AnimationPreset[] {
   if (!value || typeof value !== 'object') return []
   const presets = (value as Partial<AnimationPresetsFile>).presets

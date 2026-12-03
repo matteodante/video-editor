@@ -1,13 +1,3 @@
-/**
- * Render queue store.
- *
- * Holds the list of queued/rendering/finished export jobs. Jobs are processed
- * serially by `useRenderQueueRunner` (one at a time — the WebGPU device is a
- * tab-wide singleton, so concurrent renders would contend). Each job carries a
- * frozen snapshot of the timeline taken at enqueue time, so continuing to edit
- * the project doesn't change what an already-queued job renders.
- */
-
 import { create } from 'zustand'
 import type { TimelineTrack, TimelineItem } from '@/types/timeline'
 import type { Transition } from '@/types/transition'
@@ -18,7 +8,6 @@ import { abortJob } from '../utils/render-queue-control'
 
 export type RenderJobStatus = 'queued' | 'rendering' | 'completed' | 'failed' | 'cancelled'
 
-/** Frozen timeline data captured when a job is enqueued. */
 export interface RenderJobSnapshot {
   tracks: TimelineTrack[]
   items: TimelineItem[]
@@ -34,7 +23,6 @@ export interface RenderJobSnapshot {
 
 export interface RenderJob {
   id: string
-  /** Human-readable label shown in the queue panel. */
   name: string
   projectId?: string
   status: RenderJobStatus
@@ -43,16 +31,13 @@ export interface RenderJob {
   progressMessage?: string
   renderedFrames?: number
   totalFrames?: number
-  /** Render range in project frames; null = whole project. */
   inPoint: number | null
   outPoint: number | null
   durationFrames: number
   exportMode: 'video' | 'audio'
   clientSettings: ClientExportSettings
   snapshot: RenderJobSnapshot
-  /** Suggested on-disk filename (incl. extension). */
   fileName: string
-  /** Workspace-relative path once saved. */
   savedPath?: string
   fileSize?: number
   error?: string
@@ -70,19 +55,14 @@ interface RenderQueueState {
 interface RenderQueueActions {
   enqueueJobs: (jobs: RenderJob[]) => void
   removeJob: (id: string) => void
-  /** Cancel a job: aborts it if rendering, otherwise marks it cancelled. */
   cancelJob: (id: string) => void
-  /** Requeue a finished/failed/cancelled job to render again. */
   retryJob: (id: string) => void
   clearFinished: () => void
   clearAll: () => void
-  /** Reorder a job up (-1) or down (+1) in the list. */
   moveJob: (id: string, direction: -1 | 1) => void
   setPaused: (paused: boolean) => void
-  /** Replace the whole queue (used when restoring a project's persisted jobs). */
   hydrate: (jobs: RenderJob[], isPaused: boolean) => void
 
-  // Runner-internal mutators
   markRendering: (id: string) => void
   updateJobProgress: (id: string, progress: RenderProgress) => void
   markCompleted: (
@@ -113,7 +93,6 @@ export const useRenderQueueStore = create<RenderQueueState & RenderQueueActions>
 
   removeJob: (id) =>
     set((state) => {
-      // Removing the active job: abort it first so the runner stops.
       if (state.activeJobId === id) abortJob(id)
       return {
         jobs: state.jobs.filter((job) => job.id !== id),
@@ -125,7 +104,6 @@ export const useRenderQueueStore = create<RenderQueueState & RenderQueueActions>
     const job = get().jobs.find((j) => j.id === id)
     if (!job) return
     if (job.status === 'rendering') {
-      // The runner's catch will mark it cancelled when the abort propagates.
       abortJob(id)
       return
     }
@@ -225,7 +203,6 @@ export const useRenderQueueStore = create<RenderQueueState & RenderQueueActions>
         progress: 100,
         savedPath: info.savedPath,
         fileSize: info.fileSize,
-        // The name the file really got (a taken name is numbered), not the one asked for.
         ...(info.fileName !== undefined && { fileName: info.fileName }),
         finishedAt: Date.now(),
       })),
@@ -253,7 +230,6 @@ export const useRenderQueueStore = create<RenderQueueState & RenderQueueActions>
     })),
 }))
 
-/** The next job waiting to render (FIFO), or undefined. */
 export function getNextQueuedJob(jobs: RenderJob[]): RenderJob | undefined {
   return jobs.find((job) => job.status === 'queued')
 }

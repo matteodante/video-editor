@@ -1,8 +1,3 @@
-/**
- * Value Graph Editor - Main container component.
- * Interactive graph for editing keyframe values and timing.
- */
-
 import { memo, useState, useCallback, useMemo, useEffect, useRef, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
@@ -54,87 +49,45 @@ import type { TransformAnimatableProperty } from '@/types/keyframe'
 const OVERLAY_COLORS = ['#6366f1', '#22d3ee', '#a3e635', '#f472b6', '#fb923c', '#a78bfa', '#34d399']
 
 interface ValueGraphEditorSharedProps {
-  /** Shared time viewport when split mode needs synchronized frame zoom/pan */
   frameViewport?: { startFrame: number; endFrame: number }
-  /** Callback when the shared time viewport changes */
   onFrameViewportChange?: (viewport: { startFrame: number; endFrame: number }) => void
-  /** Item ID to show keyframes for */
   itemId: string
-  /** Keyframes organized by property */
   keyframesByProperty: Partial<Record<AnimatableProperty, Keyframe[]>>
-  /** Currently selected property (or null to show all) */
   selectedProperty?: AnimatableProperty | null
-  /** Additional properties to render as overlay curves (visual only, no interaction) */
   overlayProperties?: AnimatableProperty[]
-  /** Selected keyframe IDs */
   selectedKeyframeIds?: Set<string>
-  /** Current playhead frame (clip-relative) */
   currentFrame?: number
-  /** Absolute timeline frame where the edited item starts (for live playhead) */
   itemFrom?: number
-  /** Total duration in frames */
   totalFrames?: number
-  /** Timeline FPS for time ruler formatting */
   fps?: number
-  /** Width of the editor */
   width?: number
-  /** Height of the editor */
   height?: number
-  /** Callback when keyframe is moved */
   onKeyframeMove?: (ref: KeyframeRef, newFrame: number, newValue: number) => void
-  /** Callback when keyframes are duplicated to explicit targets */
   onDuplicateKeyframes?: (
     entries: Array<{ ref: KeyframeRef; frame: number; value: number }>,
   ) => void
-  /** Optional frame preview override for external X-axis scrubbing */
   previewFramesById?: Record<string, number> | null
-  /** Optional frame-delta constraint for horizontal drags */
   constrainFrameDelta?: (deltaFrames: number, draggedKeyframeIds: string[]) => number
-  /** Callback when bezier handles are moved */
   onBezierHandleMove?: (ref: KeyframeRef, bezier: BezierControlPoints) => void
-  /** Callback when selection changes */
   onSelectionChange?: (keyframeIds: Set<string>) => void
-  /** Callback when property selection changes */
   onPropertyChange?: (property: AnimatableProperty | null) => void
-  /** Callback when playhead is scrubbed (frame is clip-relative) */
   onScrub?: (frame: number) => void
-  /** Callback when scrubbing starts */
   onScrubStart?: () => void
-  /** Callback when scrubbing ends */
   onScrubEnd?: () => void
-  /** Callback when drag starts (for undo batching) */
   onDragStart?: () => void
-  /** Callback when drag ends (for undo batching) */
   onDragEnd?: () => void
-  /** Callback to add a keyframe at the current frame */
   onAddKeyframe?: (property: AnimatableProperty, frame: number) => void
-  /** Callback to remove selected keyframes */
   onRemoveKeyframes?: (refs: KeyframeRef[]) => void
-  /** Callback to navigate to a keyframe (sets playhead to that frame) */
   onNavigateToKeyframe?: (frame: number) => void
-  /** Transition-blocked frame ranges (keyframes cannot be placed here) */
   transitionBlockedRanges?: BlockedFrameRange[]
-  /** Procedural generator inputs for dashed ghost curves (base + modifiers). */
   proceduralPreview?: ProceduralPreviewInput
-  /** Controls whether snapping is enabled */
   snapEnabled?: boolean
-  /** Which bezier handles should be visible */
   handleVisibility?: 'selected' | 'all'
-  /** How to render the time ruler */
   rulerUnit?: 'frames' | 'seconds'
-  /** Automatically fit the Y range to the active curve values */
   autoZoomGraphHeight?: boolean
-  /** Optional externally controlled Y zoom level (0-100) */
   externalValueZoomLevel?: number
-  /** Whether the editor is disabled */
   disabled?: boolean
-  /**
-   * Hide the graph's own playhead line/flag visuals (the scrub hit-area stays).
-   * Used when an outer editor (e.g. the dopesheet split view) draws a single
-   * shared playhead line spanning both panes instead.
-   */
   hidePlayhead?: boolean
-  /** Additional class name */
   className?: string
 }
 
@@ -149,10 +102,6 @@ export function EmbeddedValueGraphEditor(props: EmbeddedValueGraphEditorProps) {
   return <ValueGraphEditorBase {...props} chrome="embedded" />
 }
 
-/**
- * Full-featured value graph editor for keyframe animation.
- * Shows keyframes as draggable points with interpolation curves.
- */
 export const ValueGraphEditor = memo(function ValueGraphEditor(props: ValueGraphEditorProps) {
   return <ValueGraphEditorBase {...props} chrome="full" />
 })
@@ -211,11 +160,8 @@ const ValueGraphEditorBase = memo(function ValueGraphEditorBase({
   const svgRef = useRef<SVGSVGElement>(null)
   const graphClipPathId = useId().replace(/[^a-zA-Z0-9_-]/g, '')
 
-  // Track if playhead is being scrubbed (to prevent background click deselection)
   const isScrrubbingRef = useRef(false)
 
-  // Calculate heights for layout
-  // Toolbar: ~28px (min-h-7), gaps: ~4px (gap-1)
   const toolbarHeight = showToolbar ? 28 : 0
   const gaps = showToolbar ? 4 : 0
   const totalFixedHeight = toolbarHeight + gaps
@@ -223,7 +169,6 @@ const ValueGraphEditorBase = memo(function ValueGraphEditorBase({
   const graphAreaWidth = width - padding.left - padding.right
   const graphAreaHeight = graphHeight - padding.top - padding.bottom
 
-  // Get available properties
   const availableProperties = useMemo(
     () => Object.keys(keyframesByProperty) as AnimatableProperty[],
     [keyframesByProperty],
@@ -236,18 +181,15 @@ const ValueGraphEditorBase = memo(function ValueGraphEditorBase({
     [availableProperties, overlayProperties],
   )
 
-  // Determine which property is active vs just visible
   const displayProperty =
     selectedProperty && visibleProperties.includes(selectedProperty) ? selectedProperty : null
   const viewportProperty = displayProperty ?? visibleProperties[0] ?? null
 
-  // Get keyframes for the selected property
   const keyframes = useMemo(
     () => (displayProperty ? keyframesByProperty[displayProperty] || [] : []),
     [displayProperty, keyframesByProperty],
   )
 
-  // Get property value range for fixed viewport bounds
   const propertyRange = viewportProperty ? PROPERTY_VALUE_RANGES[viewportProperty] : null
   const viewportValueRange = useMemo(
     () =>
@@ -268,7 +210,6 @@ const ValueGraphEditorBase = memo(function ValueGraphEditorBase({
     [baseValueSpan, minZoomValueSpan],
   )
 
-  // Calculate viewport with fixed bounds based on property range and clip duration
   const calculateFittedViewport = useCallback((): GraphViewport => {
     return {
       width,
@@ -299,7 +240,6 @@ const ValueGraphEditorBase = memo(function ValueGraphEditorBase({
 
   const snapEnabled = controlledSnapEnabled ?? true
 
-  // Update viewport when keyframes or property changes
   useEffect(() => {
     const next = calculateFittedViewport()
     setViewport(
@@ -415,14 +355,11 @@ const ValueGraphEditorBase = memo(function ValueGraphEditorBase({
     [itemId, keyframesByProperty, padding, selectedKeyframeIds, viewport],
   )
 
-  // Convert keyframes to graph points
   const points = useMemo((): GraphKeyframePoint[] => {
     if (!displayProperty) return []
     return createPointsForProperty(displayProperty)
   }, [createPointsForProperty, displayProperty])
 
-  // Dashed ghost curves for procedural generators (drift/breath/shake/audio),
-  // sampled analytically across the viewport — non-interactive, until baked.
   const proceduralCurvePaths = useMemo((): Array<{
     property: AnimatableProperty
     d: string
@@ -441,7 +378,6 @@ const ValueGraphEditorBase = memo(function ValueGraphEditorBase({
     const valueRange = Math.max(0.0001, viewport.maxValue - viewport.minValue)
     const fromFrame = Math.max(0, Math.floor(viewport.startFrame))
     const toFrame = Math.ceil(viewport.endFrame)
-    // ~1 sample per 2px keeps the curve smooth without oversampling.
     const step = Math.max(1, Math.round((toFrame - fromFrame) / Math.max(1, graphWidth / 2)))
 
     const candidates = [displayProperty, ...(overlayProperties ?? [])].filter(
@@ -478,7 +414,6 @@ const ValueGraphEditorBase = memo(function ValueGraphEditorBase({
     return result
   }, [proceduralPreview, viewport, padding, displayProperty, overlayProperties, fps])
 
-  // Generate overlay points for additional properties (visual-only curves)
   const overlayPointSets = useMemo((): Array<{
     property: AnimatableProperty
     points: GraphKeyframePoint[]
@@ -487,7 +422,7 @@ const ValueGraphEditorBase = memo(function ValueGraphEditorBase({
     if (!overlayProperties || overlayProperties.length === 0) return []
 
     return overlayProperties
-      .filter((prop) => prop !== displayProperty) // skip the primary property
+      .filter((prop) => prop !== displayProperty)
       .map((prop, index) => {
         const points = createPointsForProperty(prop)
         if (points.length === 0) return null
@@ -501,32 +436,24 @@ const ValueGraphEditorBase = memo(function ValueGraphEditorBase({
     [overlayPointSets, points],
   )
 
-  // Calculate snap targets for keyframe dragging
   const snapTargets = useMemo(() => {
-    // Frame targets: other keyframe frames, playhead position
     const frameTargets: number[] = []
-    // Value targets: 0, min, max, and other keyframe values
     const valueTargets: number[] = []
 
-    // Add special frame targets
-    frameTargets.push(0) // Start of clip
-    frameTargets.push(currentFrame) // Playhead position
+    frameTargets.push(0)
+    frameTargets.push(currentFrame)
 
-    // Add special value targets based on property range
     if (propertyRange) {
       valueTargets.push(propertyRange.min)
       valueTargets.push(propertyRange.max)
-      // Add 0 if it's within range
       if (propertyRange.min <= 0 && propertyRange.max >= 0) {
         valueTargets.push(0)
       }
-      // Add 1 for normalized properties (opacity, scale)
       if (propertyRange.min <= 1 && propertyRange.max >= 1) {
         valueTargets.push(1)
       }
     }
 
-    // Add other keyframes' positions (excluding currently selected ones)
     for (const kf of keyframes) {
       if (!selectedKeyframeIds.has(kf.id)) {
         frameTargets.push(kf.frame)
@@ -534,14 +461,12 @@ const ValueGraphEditorBase = memo(function ValueGraphEditorBase({
       }
     }
 
-    // Remove duplicates
     return {
       frameTargets: [...new Set(frameTargets)],
       valueTargets: [...new Set(valueTargets)],
     }
   }, [keyframes, selectedKeyframeIds, currentFrame, propertyRange])
 
-  // Interaction handlers
   const {
     dragState,
     isDragging,
@@ -585,9 +510,7 @@ const ValueGraphEditorBase = memo(function ValueGraphEditorBase({
     disabled,
   })
 
-  // Update points with drag state and preview positions
   const pointsWithDragState = useMemo(() => {
-    // If we're dragging and have preview values, update every dragged point's position
     if (isDragging && dragState?.type === 'keyframe' && previewValues) {
       const { graphLeft, graphTop, graphWidth, graphHeight, frameRange } = getGraphDimensions(
         viewport,
@@ -598,7 +521,6 @@ const ValueGraphEditorBase = memo(function ValueGraphEditorBase({
         const previewValue = previewValues[point.keyframe.id]
         if (previewValue) {
           const pointValueRange = Math.max(0.0001, viewport.maxValue - viewport.minValue)
-          // Calculate new screen position from preview values
           const newX =
             graphLeft + ((previewValue.frame - viewport.startFrame) / frameRange) * graphWidth
           const newY =
@@ -638,7 +560,6 @@ const ValueGraphEditorBase = memo(function ValueGraphEditorBase({
       })
     }
 
-    // Not dragging - just update isDragging flag
     return interactivePoints.map((point) => ({
       ...point,
       isDragging: dragState?.draggedKeyframeIds?.includes(point.keyframe.id) ?? false,
@@ -705,12 +626,10 @@ const ValueGraphEditorBase = memo(function ValueGraphEditorBase({
     [displayProperty, handleKeyframeClick, onPropertyChange],
   )
 
-  // Reset viewport (fit to content)
   const resetViewport = useCallback(() => {
     updateViewport(calculateFittedViewport())
   }, [calculateFittedViewport, updateViewport])
 
-  // Handle property change
   const handlePropertySelect = useCallback(
     (value: string) => {
       const newProperty = value === 'all' ? null : (value as AnimatableProperty)
@@ -719,12 +638,10 @@ const ValueGraphEditorBase = memo(function ValueGraphEditorBase({
     [onPropertyChange],
   )
 
-  // Get sorted keyframe frames for navigation
   const sortedKeyframeFrames = useMemo(() => {
     return keyframes.map((kf) => kf.frame).toSorted((a, b) => a - b)
   }, [keyframes])
 
-  // Find previous keyframe frame
   const prevKeyframeFrame = useMemo(() => {
     for (let i = sortedKeyframeFrames.length - 1; i >= 0; i--) {
       if (sortedKeyframeFrames[i]! < currentFrame) {
@@ -734,7 +651,6 @@ const ValueGraphEditorBase = memo(function ValueGraphEditorBase({
     return null
   }, [sortedKeyframeFrames, currentFrame])
 
-  // Find next keyframe frame
   const nextKeyframeFrame = useMemo(() => {
     for (const frame of sortedKeyframeFrames) {
       if (frame > currentFrame) {
@@ -744,26 +660,21 @@ const ValueGraphEditorBase = memo(function ValueGraphEditorBase({
     return null
   }, [sortedKeyframeFrames, currentFrame])
 
-  // Check if there's a keyframe at the current frame
   const hasKeyframeAtCurrentFrame = useMemo(() => {
     return keyframes.some((kf) => kf.frame === currentFrame)
   }, [keyframes, currentFrame])
 
-  // Get selected keyframe (only when exactly one is selected)
   const selectedKeyframe = useMemo(() => {
     if (selectedKeyframeIds.size !== 1) return null
     const selectedId = [...selectedKeyframeIds][0]
     return keyframes.find((kf) => kf.id === selectedId) ?? null
   }, [selectedKeyframeIds, keyframes])
 
-  // Local state for input fields (commit on Enter/blur)
   const [frameInputValue, setFrameInputValue] = useState<string>('')
   const [valueInputValue, setValueInputValue] = useState<string>('')
 
-  // Get decimal places for current property
   const valueDecimals = propertyRange?.decimals ?? 2
 
-  // Format value based on property's decimal setting
   const formatValue = useCallback(
     (value: number) => {
       return valueDecimals === 0 ? String(Math.round(value)) : value.toFixed(valueDecimals)
@@ -771,7 +682,6 @@ const ValueGraphEditorBase = memo(function ValueGraphEditorBase({
     [valueDecimals],
   )
 
-  // Sync local input state when selected keyframe changes
   useEffect(() => {
     if (selectedKeyframe) {
       setFrameInputValue(String(selectedKeyframe.frame))
@@ -779,27 +689,22 @@ const ValueGraphEditorBase = memo(function ValueGraphEditorBase({
     }
   }, [formatValue, selectedKeyframe])
 
-  // Commit frame value
   const commitFrameValue = useCallback(() => {
     if (!selectedKeyframe || !displayProperty || !onKeyframeMove) return
 
     const newFrame = Math.round(Number(frameInputValue))
     if (isNaN(newFrame)) {
-      // Reset to current value if invalid
       setFrameInputValue(String(selectedKeyframe.frame))
       return
     }
 
-    // Clamp to valid range
     const clampedFrame = Math.max(0, Math.min(totalFrames - 1, newFrame))
 
-    // Skip if no change
     if (clampedFrame === selectedKeyframe.frame) {
       setFrameInputValue(String(selectedKeyframe.frame))
       return
     }
 
-    // Wrap in undo batch
     onDragStart?.()
     onKeyframeMove(
       { itemId, property: displayProperty, keyframeId: selectedKeyframe.id },
@@ -808,7 +713,6 @@ const ValueGraphEditorBase = memo(function ValueGraphEditorBase({
     )
     onDragEnd?.()
 
-    // Move playhead to the new frame
     onNavigateToKeyframe?.(clampedFrame)
   }, [
     selectedKeyframe,
@@ -822,28 +726,23 @@ const ValueGraphEditorBase = memo(function ValueGraphEditorBase({
     onNavigateToKeyframe,
   ])
 
-  // Commit value
   const commitValueInput = useCallback(() => {
     if (!selectedKeyframe || !displayProperty || !onKeyframeMove) return
 
     const newValue = Number(valueInputValue)
     if (isNaN(newValue)) {
-      // Reset to current value if invalid
       setValueInputValue(formatValue(selectedKeyframe.value))
       return
     }
 
-    // Clamp to property range
     const range = PROPERTY_VALUE_RANGES[displayProperty]
     const clampedValue = range ? Math.max(range.min, Math.min(range.max, newValue)) : newValue
 
-    // Skip if no change (with small epsilon for floating point)
     if (Math.abs(clampedValue - selectedKeyframe.value) < 0.0001) {
       setValueInputValue(formatValue(selectedKeyframe.value))
       return
     }
 
-    // Wrap in undo batch
     onDragStart?.()
     onKeyframeMove(
       { itemId, property: displayProperty, keyframeId: selectedKeyframe.id },
@@ -862,14 +761,12 @@ const ValueGraphEditorBase = memo(function ValueGraphEditorBase({
     formatValue,
   ])
 
-  // Handle key down for Enter to commit
   const handleInputKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLInputElement>, commitFn: () => void) => {
       if (e.key === 'Enter') {
         e.currentTarget.blur()
         commitFn()
       } else if (e.key === 'Escape') {
-        // Reset on escape
         if (selectedKeyframe) {
           setFrameInputValue(String(selectedKeyframe.frame))
           setValueInputValue(formatValue(selectedKeyframe.value))
@@ -880,11 +777,9 @@ const ValueGraphEditorBase = memo(function ValueGraphEditorBase({
     [selectedKeyframe, formatValue],
   )
 
-  // Navigate to previous keyframe and select it
   const goToPrevKeyframe = useCallback(() => {
     if (prevKeyframeFrame !== null && prevKeyframeFrame !== undefined && onNavigateToKeyframe) {
       onNavigateToKeyframe(prevKeyframeFrame)
-      // Select the keyframe at that frame
       const keyframeAtFrame = keyframes.find((kf) => kf.frame === prevKeyframeFrame)
       if (keyframeAtFrame && onSelectionChange) {
         onSelectionChange(new Set([keyframeAtFrame.id]))
@@ -892,11 +787,9 @@ const ValueGraphEditorBase = memo(function ValueGraphEditorBase({
     }
   }, [prevKeyframeFrame, onNavigateToKeyframe, keyframes, onSelectionChange])
 
-  // Navigate to next keyframe and select it
   const goToNextKeyframe = useCallback(() => {
     if (nextKeyframeFrame !== null && onNavigateToKeyframe) {
       onNavigateToKeyframe(nextKeyframeFrame)
-      // Select the keyframe at that frame
       const keyframeAtFrame = keyframes.find((kf) => kf.frame === nextKeyframeFrame)
       if (keyframeAtFrame && onSelectionChange) {
         onSelectionChange(new Set([keyframeAtFrame.id]))
@@ -904,14 +797,12 @@ const ValueGraphEditorBase = memo(function ValueGraphEditorBase({
     }
   }, [nextKeyframeFrame, onNavigateToKeyframe, keyframes, onSelectionChange])
 
-  // Add keyframe at current frame
   const handleAddKeyframe = useCallback(() => {
     if (displayProperty && onAddKeyframe) {
       onAddKeyframe(displayProperty, currentFrame)
     }
   }, [displayProperty, currentFrame, onAddKeyframe])
 
-  // Remove selected keyframes
   const handleRemoveKeyframes = useCallback(() => {
     if (!displayProperty || !onRemoveKeyframes) return
 
@@ -929,7 +820,6 @@ const ValueGraphEditorBase = memo(function ValueGraphEditorBase({
     }
   }, [displayProperty, selectedKeyframeIds, itemId, onRemoveKeyframes])
 
-  // Wrapped scrub handler that tracks scrubbing state
   const handlePlayheadScrubStart = useCallback(() => {
     isScrrubbingRef.current = true
     onScrubStart?.()
@@ -937,7 +827,6 @@ const ValueGraphEditorBase = memo(function ValueGraphEditorBase({
 
   const handlePlayheadScrubEnd = useCallback(() => {
     onScrubEnd?.()
-    // Delay clearing the flag to prevent click event from deselecting
     setTimeout(() => {
       isScrrubbingRef.current = false
     }, 100)
@@ -957,7 +846,6 @@ const ValueGraphEditorBase = memo(function ValueGraphEditorBase({
     [handleBackgroundClick],
   )
 
-  // Attach native wheel event listener with passive: false to prevent page scroll
   useEffect(() => {
     const svg = svgRef.current
     if (!svg) return
@@ -1383,7 +1271,6 @@ const ValueGraphEditorBase = memo(function ValueGraphEditorBase({
               const graphBottom = graphTop + graphHeight
 
               return constraintAxis === 'x' ? (
-                // Horizontal constraint line (frame only movement)
                 <line
                   x1={graphLeft}
                   y1={draggingPoint.y}
@@ -1396,7 +1283,6 @@ const ValueGraphEditorBase = memo(function ValueGraphEditorBase({
                   pointerEvents="none"
                 />
               ) : (
-                // Vertical constraint line (value only movement)
                 <line
                   x1={draggingPoint.x}
                   y1={graphTop}

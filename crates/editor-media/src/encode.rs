@@ -1,11 +1,3 @@
-//! Video encode with FFmpeg and the platform's hardware encoder, into an MP4 (Master Plan v8, section 8).
-//!
-//! A [`VideoEncoder`] owns the encoder's own pool of hardware frames: [`VideoEncoder::surface`] hands out an empty
-//! [`EncoderSurface`] (on macOS an IOSurface-backed `CVPixelBuffer` from VideoToolbox's pool; on Windows a P010 D3D11
-//! texture on the engine's device, for NVENC), the GPU writes its planes, and [`VideoEncoder::send`] gives it back to
-//! the encoder, which must only happen once the GPU has finished writing (the caller's fence). There is no software
-//! fallback: if the hardware encoder cannot open, `create` fails.
-
 use crate::decode::DecodeError as Error;
 use editor_ffmpeg_sys as ff;
 use editor_types::{ColorInfo, Matrix, Primaries, Range, Rational, Transfer};
@@ -31,7 +23,6 @@ fn plain(op: &'static str, message: impl Into<String>) -> Error {
     }
 }
 
-/// Hardware video codec for [`VideoEncoder`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum EncodeCodec {
     #[default]
@@ -42,7 +33,6 @@ pub enum EncodeCodec {
 }
 
 impl EncodeCodec {
-    /// Pixel format expected by this codec (`P010` for HEVC 10-bit, `Nv12` for H.264 8-bit, `P210` for ProRes).
     pub fn pixel_format(self) -> editor_types::PixelFormat {
         match self {
             Self::HevcMain10 => editor_types::PixelFormat::P010,
@@ -51,7 +41,6 @@ impl EncodeCodec {
         }
     }
 
-    /// Standard container file extension for this codec (`mp4` or `mov`).
     pub fn container_extension(self) -> &'static str {
         match self {
             Self::HevcMain10 | Self::H264Nv12 => "mp4",
@@ -60,7 +49,6 @@ impl EncodeCodec {
     }
 }
 
-/// Audio codec muxed alongside video by [`VideoEncoder`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum AudioEncodeCodec {
     #[default]
@@ -69,7 +57,6 @@ pub enum AudioEncodeCodec {
     PcmS24Le,
 }
 
-/// Audio encode settings (input to [`VideoEncoder::send_audio`] is always interleaved `f32` at `sample_rate`).
 #[derive(Clone, Debug)]
 pub struct AudioEncodeSettings {
     pub codec: AudioEncodeCodec,
@@ -78,17 +65,13 @@ pub struct AudioEncodeSettings {
     pub bit_rate: i64,
 }
 
-/// Which hardware encoder a [`VideoEncoder`] uses (Gate A4 / M8b).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EncodeBackend {
-    /// macOS: `hevc_videotoolbox`, `h264_videotoolbox`, or `prores_videotoolbox` via VideoToolbox IOSurface pool.
     VideoToolbox,
-    /// Windows: `hevc_nvenc` or `h264_nvenc` on the engine's D3D11 device.
     #[cfg(windows)]
     Nvenc(crate::decode::D3d11Device),
 }
 
-/// What to encode.
 #[derive(Clone, Debug)]
 pub struct EncodeSettings {
     pub backend: EncodeBackend,
@@ -103,7 +86,6 @@ pub struct EncodeSettings {
     pub audio: Option<AudioEncodeSettings>,
 }
 
-/// An empty frame of the encoder's own pool, for the GPU to fill.
 pub struct EncoderSurface {
     frame: *mut ff::AVFrame,
     sw_format: editor_types::PixelFormat,
@@ -114,14 +96,12 @@ unsafe impl Send for EncoderSurface {}
 unsafe impl Sync for EncoderSurface {}
 
 impl EncoderSurface {
-    /// The frame's `CVPixelBufferRef`, valid while `self` lives.
     #[cfg(target_os = "macos")]
     pub fn cv_pixel_buffer(&self) -> *mut c_void {
         // SAFETY: a VIDEOTOOLBOX frame from av_hwframe_get_buffer keeps its buffer in data[3].
         unsafe { (*self.frame).data[3] as *mut c_void }
     }
 
-    /// The frame's two planes copied to the CPU by FFmpeg (`av_hwframe_transfer_data`).
     pub fn read_planes(&self, width: u32, height: u32) -> Result<[Vec<u8>; 2], Error> {
         let info = editor_types::FrameInfo {
             pts: 0,
@@ -162,7 +142,6 @@ impl Drop for EncoderSurface {
     }
 }
 
-/// What a finished export wrote.
 #[derive(Clone, Debug)]
 pub struct EncodeSummary {
     pub path: PathBuf,
@@ -198,9 +177,7 @@ pub struct VideoEncoder {
     audio_samples: i64,
     audio_packets: i64,
     header_written: bool,
-    /// The file exists (opened by this encoder); until `complete`, dropping the encoder removes it.
     opened: bool,
-    /// `finish` wrote the trailer and closed the file.
     complete: bool,
 }
 
@@ -250,9 +227,6 @@ fn color_fields(color: ColorInfo) -> (u32, u32, u32, u32) {
 }
 
 impl VideoEncoder {
-    /// Opens the backend's video encoder (plus optional muxed audio track) into an MP4 or MOV container at `path`.
-    /// Refuses a path where a file already exists (overwriting is the caller's decision, made by removing it first).
-    /// Until `finish` succeeds the file is partial: an error, a `cancel` or a drop removes it.
     pub fn create(path: &Path, settings: &EncodeSettings) -> Result<Self, Error> {
         if path.exists() {
             return Err(plain(
@@ -364,7 +338,6 @@ impl VideoEncoder {
                         return Err(err("av_hwdevice_ctx_create(videotoolbox)", r));
                     }
                 }
-                // the engine's device, so the GPU's frames reach the encoder without leaving the card
                 #[cfg(windows)]
                 EncodeBackend::Nvenc(shared) => {
                     device = crate::decode::d3d11_device_context(shared.clone())?
@@ -497,7 +470,6 @@ impl VideoEncoder {
         Ok(enc)
     }
 
-    /// An empty frame from the encoder's pool.
     pub fn surface(&mut self) -> Result<EncoderSurface, Error> {
         // SAFETY: a fresh frame filled by the frames context this encoder owns.
         unsafe {
@@ -518,8 +490,6 @@ impl VideoEncoder {
         }
     }
 
-    /// Encodes `surface` as frame number `index` (its time is `index` frame durations). Call only once the GPU has
-    /// finished writing it.
     pub fn send(&mut self, surface: EncoderSurface, index: i64) -> Result<(), Error> {
         // SAFETY: the frame came from this encoder's pool; send copies its reference.
         unsafe {
@@ -555,8 +525,6 @@ impl VideoEncoder {
         Ok(())
     }
 
-    /// Queues interleaved `f32` audio samples (`channels` floats per frame at the stream's sample rate) and muxes
-    /// completed audio frames interleaved with video.
     pub fn send_audio(&mut self, interleaved_f32: &[f32]) -> Result<(), Error> {
         if interleaved_f32.is_empty() {
             return Ok(());
@@ -595,7 +563,6 @@ impl VideoEncoder {
         Ok(())
     }
 
-    /// Flushes video and audio encoders, writes the trailer and closes the file.
     pub fn finish(mut self) -> Result<EncodeSummary, Error> {
         // SAFETY: the flush frame, then the trailer, on contexts this value owns.
         unsafe {
@@ -639,7 +606,6 @@ impl VideoEncoder {
                 }
                 Ok(())
             })();
-            // Always free `audio` before checking `res` / returning so Drop can clean up cleanly.
             unsafe { free_audio_state(&mut audio) };
             self.audio_packets += packets;
             res?;
@@ -666,7 +632,6 @@ impl VideoEncoder {
         })
     }
 
-    /// Stops without finishing: the partial file is removed (by `Drop`, as after an error).
     pub fn cancel(self) {
         drop(self);
     }
@@ -883,7 +848,6 @@ impl Drop for VideoEncoder {
                 self.output = ptr::null_mut();
             }
         }
-        // An unfinished file is not a video: an error, a cancel or a drop leaves nothing behind
         if self.opened && !self.complete {
             let _ = std::fs::remove_file(&self.path);
         }

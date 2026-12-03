@@ -1,25 +1,3 @@
-/**
- * Per-media AI captions (vision-language-model frame descriptions), with a
- * content-addressable cache so multiple mediaIds resolving to the same source
- * bytes share caption generation cost.
- *
- * Two-location layout:
- *  - Per-media envelope lives at `media/{mediaId}/cache/ai/captions.json`
- *    and mirrors `MediaMetadata.aiCaptions`. It records whether the
- *    companion heavy assets (embeddings bins, thumbnail JPEGs) live under
- *    the per-media cache dir or the shared content tree.
- *  - When the source's SHA-256 is known at save time, embedding bins and
- *    caption thumbnails are written once to `content/{shard}/{hash}/ai/`.
- *    The envelope carries `contentHash` so readers route their bin/thumb
- *    lookups there. The ai-refs file (`content/{shard}/{hash}/ai/refs.json`)
- *    tracks which mediaIds share the cache so the directory can be GC'd
- *    when the last reference goes away.
- *
- * Callers that only know a mediaId still work — lookup helpers consult the
- * envelope to decide whether heavy assets live per-media or shared. Callers
- * that want dedup at save time pass `contentHash` in the options.
- */
-
 import type { MediaCaption } from '@/_legacy/infrastructure/analysis/media-tagger'
 import { createLogger } from '@/shared/logging/logger'
 
@@ -54,41 +32,18 @@ const logger = createLogger('WorkspaceFS:Captions')
 interface SaveCaptionsInput {
   mediaId: string
   captions: MediaCaption[]
-  /** Stable provider id, e.g. `"lfm-captioning"`. */
   service: string
-  /** Model id/version reported by the provider, e.g. `"lfm-2.5-vl"`. */
   model: string
-  /** Sample interval used at generation time — kept for invalidation. */
   sampleIntervalSec?: number
-  /** Text-embedding model id whose vectors are stored in the companion `.bin`. */
   embeddingModel?: string
-  /** Dimension of each text embedding vector. */
   embeddingDim?: number
-  /** CLIP image-embedding model id (separate bin). */
   imageEmbeddingModel?: string
-  /** Dimension of each image embedding vector. */
   imageEmbeddingDim?: number
-  /**
-   * SHA-256 of the source media bytes. When provided, the envelope and heavy
-   * assets are mirrored into the shared content cache and this mediaId is
-   * registered as a ref-holder.
-   */
   contentHash?: string
 }
 
-/** Options common to most read/write helpers. */
 interface ContentKeyedOptions {
-  /**
-   * SHA-256 of the source bytes. When present, the helper targets the shared
-   * content-addressable location; when absent, falls back to the per-media
-   * location for backwards compatibility with pre-cache saves.
-   */
   contentHash?: string
-  /**
-   * Caption sampling interval that produced this cache entry. Shared caption
-   * assets are versioned by this value so different analysis cadences do not
-   * overwrite one another.
-   */
   sampleIntervalSec?: number
 }
 
@@ -121,9 +76,6 @@ async function resolveSharedCaptionCache(
   const legacyEnvelope = await readAiOutputAt(contentCaptionsJsonPath(hash), 'captions')
   if (!legacyEnvelope) return undefined
   const legacyInterval = resolveSampleIntervalSec(legacyEnvelope.data, legacyEnvelope.params)
-  // When a specific interval was requested, a legacy envelope is only
-  // acceptable if its resolved interval matches — otherwise callers would
-  // silently reuse captions generated at a different density.
   if (
     sampleIntervalSec !== undefined &&
     legacyInterval !== undefined &&
@@ -137,11 +89,6 @@ async function resolveSharedCaptionCache(
   }
 }
 
-/**
- * Look up the shared-cache captions envelope by content hash. Used at the
- * start of analysis so the expensive captioner can be skipped when another
- * media item has already produced captions for the same source bytes.
- */
 export async function getCaptionsByContentHash(
   hash: string,
   sampleIntervalSec?: number,
@@ -165,9 +112,6 @@ export async function saveCaptions(input: SaveCaptionsInput): Promise<MediaCapti
     captions: input.captions,
   }
 
-  // Read any prior per-media envelope *before* overwriting — when the same
-  // media is re-analyzed with different source bytes, we need to release the
-  // old shared-cache ref so it doesn't leak a stale entry.
   let priorContentHash: string | undefined
   let priorSampleIntervalSec: number | undefined
   if (input.contentHash) {
@@ -209,9 +153,6 @@ export async function saveCaptions(input: SaveCaptionsInput): Promise<MediaCapti
         })
         mirrorWritten = true
         await addAiContentRef(input.contentHash, input.mediaId, input.sampleIntervalSec)
-        // Release the prior ref once the new ref has landed. Same hash/interval
-        // is idempotent so we skip; only call for genuine changes. Failures are
-        // logged, not rethrown — the new ref is already in place.
         if (
           priorContentHash &&
           (priorContentHash !== input.contentHash ||
@@ -231,10 +172,6 @@ export async function saveCaptions(input: SaveCaptionsInput): Promise<MediaCapti
           }
         }
       } catch (error) {
-        // Per-media envelope is already the authoritative record; log and move
-        // on so caption save doesn't fail the whole analyze pipeline. If the
-        // mirror was written but ref registration failed, roll back the mirror
-        // so it doesn't orphan — GC only runs when a ref is removed.
         logger.warn(`saveCaptions: content-cache mirror failed for ${input.contentHash}`, error)
         if (mirrorWritten) {
           await deleteAiOutputAt(mirrorPath).catch((rollbackError) => {
@@ -254,11 +191,6 @@ export async function saveCaptions(input: SaveCaptionsInput): Promise<MediaCapti
   }
 }
 
-/**
- * Read the raw embedding metadata saved alongside captions — both text
- * and image model identifiers so ranking can decide whether each bin is
- * safe to load back in.
- */
 export async function getCaptionsEmbeddingsMeta(mediaId: string): Promise<{
   sampleIntervalSec?: number
   embeddingModel?: string
@@ -279,15 +211,6 @@ export async function getCaptionsEmbeddingsMeta(mediaId: string): Promise<{
   }
 }
 
-/**
- * Persist caption embeddings as a contiguous `Float32Array`. Layout is
- * `captionCount * embeddingDim` floats, stored in caption index order.
- * The companion `captions.json` records {@link embeddingModel} and
- * {@link embeddingDim} so a later read can detect model-drift before
- * trusting the payload. Writes to the shared content cache when
- * {@link ContentKeyedOptions.contentHash} is provided, otherwise to the
- * per-media cache dir.
- */
 export async function saveCaptionEmbeddings(
   mediaId: string,
   vectors: Float32Array[],
@@ -316,13 +239,6 @@ export async function saveCaptionEmbeddings(
   }
 }
 
-/**
- * Load caption embeddings back into an array of `Float32Array`s. Returns
- * `null` when no `.bin` exists (pre-feature captions) or when the saved
- * vector count doesn't match `expectedCount` (captions changed under our
- * feet and the bin is stale). Reads from the shared content cache when
- * {@link ContentKeyedOptions.contentHash} is provided, otherwise per-media.
- */
 export async function getCaptionEmbeddings(
   mediaId: string,
   embeddingDim: number,
@@ -368,7 +284,6 @@ export async function deleteCaptionEmbeddings(
   opts: ContentKeyedOptions = {},
 ): Promise<void> {
   const root = requireWorkspaceRoot()
-  // Always clear the per-media location — safe no-op when file is absent.
   try {
     await removeEntry(root, captionEmbeddingsPath(mediaId))
   } catch (error) {
@@ -379,17 +294,9 @@ export async function deleteCaptionEmbeddings(
   } catch (error) {
     logger.warn(`deleteCaptionImageEmbeddings(${mediaId}) failed`, error)
   }
-  // Shared content-tree bins are GC'd by deleteSharedCaptionsIfUnreferenced
-  // when the last ref goes away; individual deletes don't touch them.
   void opts.contentHash
 }
 
-/**
- * Persist per-caption CLIP image embeddings. Same layout as text
- * embeddings — `captionCount * embeddingDim` packed floats in caption
- * order. Safe to call independently of {@link saveCaptionEmbeddings};
- * either bin can exist without the other.
- */
 export async function saveCaptionImageEmbeddings(
   mediaId: string,
   vectors: Float32Array[],
@@ -458,13 +365,6 @@ export async function getCaptionImageEmbeddings(
   }
 }
 
-/**
- * Persist a single caption thumbnail JPEG. Returns the workspace-relative
- * path to stash on the corresponding `MediaCaption.thumbRelPath` so the
- * Scene Browser can load the blob back on demand. Writes to the shared
- * content tree when {@link ContentKeyedOptions.contentHash} is provided
- * so duplicate imports of the same source share a single thumbnail set.
- */
 export async function saveCaptionThumbnail(
   mediaId: string,
   index: number,
@@ -487,12 +387,6 @@ export async function saveCaptionThumbnail(
   }
 }
 
-/**
- * Load a previously-saved caption thumbnail by its workspace-relative path.
- * Returns `null` when the file is missing (captions from before the feature
- * landed, or the directory was pruned). Works for both per-media and
- * content-tree paths since the relPath encodes the full location.
- */
 export async function getCaptionThumbnailBlob(relPath: string): Promise<Blob | null> {
   const root = requireWorkspaceRoot()
   const segments = relPath.split('/').filter(Boolean)
@@ -505,14 +399,6 @@ export async function getCaptionThumbnailBlob(relPath: string): Promise<Blob | n
   }
 }
 
-/**
- * Probe the conventional caption thumbnail path for a (mediaId, captionIndex)
- * pair. Returns the workspace-relative path when the file exists so the
- * caller can reuse it without regenerating — useful for captions whose
- * `thumbRelPath` pointer was dropped across a reload but whose JPEG is
- * still on disk. When `contentHash` is provided the content-tree location
- * is probed first.
- */
 export async function probeCaptionThumbnail(
   mediaId: string,
   captionIndex: number,
@@ -534,11 +420,6 @@ export async function probeCaptionThumbnail(
   return (await getCaptionThumbnailBlob(local)) ? local : null
 }
 
-/**
- * Remove the per-media `captions-thumbs` directory. Shared thumbnails in the
- * content tree are untouched — they're GC'd via
- * {@link deleteSharedCaptionsIfUnreferenced} when the last media ref drops.
- */
 export async function deleteCaptionThumbnails(mediaId: string): Promise<void> {
   const root = requireWorkspaceRoot()
   try {
@@ -548,12 +429,6 @@ export async function deleteCaptionThumbnails(mediaId: string): Promise<void> {
   }
 }
 
-/**
- * Decrement the shared content cache for `hash` on behalf of `mediaId`. If
- * no mediaIds remain, tears down the entire `content/{shard}/{hash}/ai/`
- * subtree — captions envelope, bins, and thumbnails in one sweep. Safe to
- * call when the hash has no shared cache (returns early).
- */
 async function deleteSharedCaptionsIfUnreferenced(
   hash: string,
   mediaId: string,
@@ -562,7 +437,6 @@ async function deleteSharedCaptionsIfUnreferenced(
   try {
     const remaining = await removeAiContentRef(hash, mediaId, sampleIntervalSec)
     if (remaining === 0) {
-      // deleteAiContent is a warn-and-continue no-op when the dir is absent.
       await deleteAiContent(hash, sampleIntervalSec)
     }
   } catch (error) {
@@ -571,8 +445,6 @@ async function deleteSharedCaptionsIfUnreferenced(
 }
 
 export async function deleteCaptions(mediaId: string): Promise<void> {
-  // Read the envelope first so we know whether a shared cache ref needs to
-  // be released. Missing envelope means there's nothing to deref.
   let contentHash: string | undefined
   let sampleIntervalSec: number | undefined
   try {
@@ -598,17 +470,6 @@ export async function deleteCaptions(mediaId: string): Promise<void> {
   }
 }
 
-/**
- * Populate a media item's per-media caption state from the shared content
- * cache. Writes `media/{mediaId}/cache/ai/captions.json` from the shared
- * envelope (so subsequent reads are cheap local reads) and registers this
- * media as a ref-holder. Heavy assets (bins, thumbnails) are not copied —
- * they stay shared in the content tree and are resolved by readers that
- * carry `contentHash` through.
- *
- * Returns the persisted captions on success, or `undefined` when the cache
- * miss (so the caller falls through to full analysis).
- */
 export async function adoptCaptionsFromCache(
   mediaId: string,
   hash: string,
@@ -640,8 +501,6 @@ export async function adoptCaptionsFromCache(
     return adoptedEnvelope
   } catch (error) {
     logger.warn(`adoptCaptionsFromCache(${mediaId}, ${hash}) failed`, error)
-    // On failure the mediaId has no local envelope — caller should fall
-    // through to regenerating captions rather than trusting a partial state.
     try {
       await deleteAiOutputAt(
         aiOutputPath(mediaId, 'captions'),

@@ -28,7 +28,6 @@ function restoreMotionReturnTimeline(): void {
   const composeUi = useComposeUiStore.getState()
   if (!composeUi.motionReturnTabCaptured) return
   const returnTabId = composeUi.motionReturnTabId
-  // Clear first so navigation-triggered store updates cannot re-enter this path.
   composeUi.clearMotionReturnTab()
   useCompositionNavigationStore.getState().switchToSequence(returnTabId)
 }
@@ -38,17 +37,10 @@ function getMotionReturnTabAtMount(): string | null {
   const activeComposition = navigation.activeCompositionId
     ? useCompositionsStore.getState().compositionById[navigation.activeCompositionId]
     : undefined
-  // On refresh/HMR the ephemeral Motion session state may be gone while the
-  // persisted navigation is still inside Motion. Never capture that Motion id
-  // as an Edit return target; Main is the safe editorial fallback.
   if (activeComposition?.editorKind === 'composite-2d') return null
   return getActiveTabId(navigation.breadcrumbs)
 }
 
-/**
- * Shared preview adapter for Motion. The preview surface stays the same; only
- * its canvas settings follow the active 2D composition.
- */
 export const MotionPreviewArea = memo(function MotionPreviewArea({
   project,
 }: {
@@ -127,10 +119,6 @@ export const MotionPreviewArea = memo(function MotionPreviewArea({
   )
 })
 
-/**
- * Motion owns only the bottom dock. It captures the outgoing editorial tab so
- * Edit, Color, and Animate return to the exact sequence the user left.
- */
 export const MotionTimelineDock = memo(function MotionTimelineDock({
   project,
 }: {
@@ -155,14 +143,11 @@ export const MotionTimelineDock = memo(function MotionTimelineDock({
     useComposeUiStore.getState().captureMotionReturnTab(returnTabIdRef.current)
     const unsubscribeWorkspace = useEditorStore.subscribe((state, previousState) => {
       if (previousState.workspace === 'motion' && state.workspace !== 'motion') {
-        // Zustand subscriptions run synchronously. Restore the editorial stores
-        // before React renders the destination workspace's classic timeline.
         restoreMotionReturnTimeline()
       }
     })
     return () => {
       unsubscribeWorkspace()
-      // Fallback for teardown paths that bypass the normal workspace setter.
       if (useEditorStore.getState().workspace !== 'motion') {
         restoreMotionReturnTimeline()
       }
@@ -189,10 +174,6 @@ export const MotionTimelineDock = memo(function MotionTimelineDock({
   }, [activeComposition, activeCompositionId, mainHolder, setLastOpenedCompositionId])
 
   useEffect(() => {
-    // On refresh the persisted workspace can mount Motion before Main has
-    // finished hydrating. Opening a composition during that window lets the
-    // root loader write editorial items into the composition's live stores.
-    // Wait until hydration is fully complete before restoring the last comp.
     if (isTimelineLoading) return
     if (useEditorStore.getState().workspace !== 'motion') return
     if (activeComposition?.editorKind === 'composite-2d' && mainHolder) return
@@ -210,9 +191,6 @@ export const MotionTimelineDock = memo(function MotionTimelineDock({
     motionCompositions,
   ])
 
-  // Never mount the Motion timeline against root/editorial stores. During an
-  // F5 it intentionally stays empty for a frame, then mounts only after the
-  // hydrated Motion composition has become the active runtime context.
   if (isTimelineLoading || !mainHolder || activeComposition?.editorKind !== 'composite-2d') {
     return <div className="h-full bg-background" data-testid="motion-timeline-empty" />
   }

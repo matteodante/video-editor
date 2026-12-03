@@ -69,8 +69,11 @@ if (!reuseUi || !existsSync(path.join(standaloneDir, 'dist/ui/index.html'))) {
 }
 runNpm(['run', 'build:electron'], standaloneDir)
 
-const addonBin = path.join(repoRoot, 'target/release/editor_addon.dll')
-const editorBin = path.join(repoRoot, 'target/release/editor.exe')
+const cargoTargetDir = process.env.CARGO_TARGET_DIR
+  ? path.resolve(process.env.CARGO_TARGET_DIR)
+  : path.join(repoRoot, 'target')
+const addonBin = path.join(cargoTargetDir, 'release/editor_addon.dll')
+const editorBin = path.join(cargoTargetDir, 'release/editor.exe')
 const ffmpegRootDir = path.join(repoRoot, 'vendor/ffmpeg/windows-x86_64')
 const ffmpegBinDir = path.join(ffmpegRootDir, 'bin')
 const dxcDir = path.join(repoRoot, 'vendor/dxc/windows-x86_64')

@@ -3,16 +3,11 @@ import { ChevronDown, ChevronUp } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
 export interface EffectMoveProps {
-  /** Move the effect within the item's effect stack. Omitted = reordering unavailable. */
   onMove?: (effectId: string, direction: -1 | 1) => void
   canMoveUp?: boolean
   canMoveDown?: boolean
 }
 
-/**
- * Up/down reorder buttons shared by all effect panel headers.
- * Effect order matters — color operations are not commutative.
- */
 export function EffectMoveButtons({
   effectId,
   onMove,

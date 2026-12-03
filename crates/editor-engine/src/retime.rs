@@ -1,6 +1,3 @@
-//! GPU optical-flow interpolation (Twixtor-style smooth slow motion) and vector motion blur
-//! (RSMB-style shutter blur) for timeline [`Content::Video`] layers with `motionBlur` / `speedCurve`.
-
 use crate::scene::{EffectKit, VideoKit, VideoStageRequest, fetch_video_source_frame};
 use editor_core::project::{MotionBlurSpec, ShadowPiece, ShadowRange, StabilizationSettings};
 use editor_core::time::{Rate, to_rate};
@@ -45,7 +42,6 @@ struct StagedCacheKey {
     stage_tag: u64,
 }
 
-/// Output produced by [`RetimePasses::render_video_layer`].
 pub(crate) struct RetimedFrame {
     pub picture: Rc<Picture>,
     pub size: (u32, u32),
@@ -149,7 +145,6 @@ impl RetimeState {
     }
 }
 
-/// Cached GPU optical-flow and vector-blur passes plus reusable gap buffers.
 pub struct RetimePasses {
     format: wgpu::TextureFormat,
     preview_fast_ramp: bool,
@@ -230,7 +225,6 @@ fn compute_stage_tag(
     h.finish()
 }
 
-/// Bounds fast-forward preview shutter gathers to at most two endpoint source frames without optical-flow blur.
 fn compact_preview_ramp_samples(samples: &[MotionBlurSample]) -> Vec<MotionBlurSample> {
     if samples.len() <= MAX_PREVIEW_RAMP_SAMPLES {
         return samples
@@ -275,7 +269,6 @@ fn compact_preview_ramp_samples(samples: &[MotionBlurSample]) -> Vec<MotionBlurS
 }
 
 impl RetimePasses {
-    /// Creates an empty cache targeting textures in `format`.
     pub fn new(format: wgpu::TextureFormat) -> Self {
         Self {
             format,
@@ -284,7 +277,6 @@ impl RetimePasses {
         }
     }
 
-    /// Creates a preview cache that bounds fast-forward multi-sample ramp gathers to stay within frame budget.
     pub fn for_preview(format: wgpu::TextureFormat) -> Self {
         Self {
             format,
@@ -293,7 +285,6 @@ impl RetimePasses {
         }
     }
 
-    /// Renders one output frame for a `Content::Video` layer carrying `motion_blur` / `speedCurve`.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn render_video_layer(
         &self,
@@ -431,7 +422,6 @@ impl RetimePasses {
             Ok(Some(result))
         };
 
-        // Transition pre-roll before `clip.from`: roll linearly at `clip.timing.speed`.
         if timeline_frame < clip.from {
             let pre_idx = source_frame(clip, timeline_frame, project_fps);
             return Ok(decode_and_stage(encoder, pre_idx)?.map(StagedSource::into_retimed));
@@ -461,15 +451,12 @@ impl RetimePasses {
             samples = compact_preview_ramp_samples(&samples);
         }
 
-        // Fast path: 1 sample with no blur extent.
         if samples.len() == 1 && flow_phase.is_none() && (samples[0].extent as f32) <= 0.0 {
             return Ok(
                 decode_and_stage(encoder, samples[0].source_frame)?.map(StagedSource::into_retimed)
             );
         }
 
-        // Collect all unique integer source frame indices needed, decoded strictly in ascending order
-        // so forward decoders never seek backwards inside one output frame.
         let mut needed = BTreeSet::new();
         for s in &samples {
             needed.insert(s.source_frame);
@@ -496,7 +483,6 @@ impl RetimePasses {
             }
         }
 
-        // Optical-flow intermediate synthesis (Twixtor slow-motion path).
         if let Some(phase) = flow_phase {
             let f0_idx = samples[0].source_frame;
             let f1_idx = samples[1].source_frame;
@@ -605,7 +591,6 @@ impl RetimePasses {
             }));
         }
 
-        // Vector motion blur gather across 1..N samples (RSMB shutter / frame-blend path; always Normal flow detail).
         let Some(first_src) = staged.get(&samples[0].source_frame) else {
             return Ok(None);
         };
@@ -987,14 +972,12 @@ mod tests {
             preview.state.borrow().staged.len() <= MAX_STAGED_ENTRIES,
             "staged cache exceeded bound"
         );
-        // On fast-forward ramp (frame 0..2), preview avoids measuring gap flows completely.
         let fast_only = RetimePasses::for_preview(format);
         let _ = render_with(&fast_only, &[0, 1, 28, 29]);
         assert!(
             fast_only.state.borrow().gaps.is_empty(),
             "for_preview must skip optical-flow measurements on fast-forward ramp frames"
         );
-        // On slow-motion (frame 15), preview and export must match identically.
         let max_diff = preview_frames[4]
             .iter()
             .zip(export_slowmo[0].iter())

@@ -4,11 +4,6 @@ function clampUnit(value: number): number {
   return Math.min(1, Math.max(0, value))
 }
 
-/**
- * Spatial GPU effects run over the project-sized texture after clip transform
- * and crop composition, so their point parameters are project UVs—not local
- * clip coordinates.
- */
 export function canvasPointToSpatialEffectUv(
   point: Point,
   projectSize: { width: number; height: number },

@@ -14,12 +14,6 @@ interface ShellStyleSignals {
   isCompactShell: boolean
 }
 
-/**
- * Drag translate. The refs are read directly: a dragged clip that is not the
- * anchor follows the cohort offset, which lands after the anchor's own state
- * updates. Respecting the order the ternaries evaluate in matters — the refs
- * are only touched for an anchored, non-alt drag.
- */
 function resolveShellDragTransform({
   itemId,
   isBeingDragged,
@@ -47,7 +41,6 @@ function resolveShellOpacity({
   return 1
 }
 
-/** Shell style properties for this render. */
 export function getTimelineItemShellStyle(signals: ShellStyleSignals): CSSProperties {
   const { isBeingDragged, isCompactShell } = signals
 
@@ -57,11 +50,6 @@ export function getTimelineItemShellStyle(signals: ShellStyleSignals): CSSProper
     pointerEvents: isBeingDragged ? 'none' : 'auto',
     zIndex: isBeingDragged ? 50 : undefined,
     transition: isBeingDragged ? 'none' : undefined,
-    // Compact shells already suppress rich content, and almost all of them are
-    // onscreen in a dense track. Avoid giving each one a paint-containment
-    // boundary that Layerize must revisit on every real-width zoom step.
-    // Full-detail buffered clips keep browser layout/paint skipping while
-    // offscreen.
     contain: isCompactShell ? 'layout style' : 'layout style paint',
     contentVisibility: isCompactShell ? 'visible' : 'auto',
   }

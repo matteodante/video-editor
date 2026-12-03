@@ -1,10 +1,3 @@
-/**
- * Text-motion band editing for the keyframe graph panel: the clip-local motion
- * bands shown by the dopesheet and the drag/commit handlers that resize or
- * shift them. The drag snapshot ref is owned here — it is only ever used by
- * these handlers.
- */
-
 import { useCallback, useMemo, useRef } from 'react'
 import { getTextMotionTimelineBands } from '@/shared/timeline/text-motion-timeline'
 import { useEditorStore } from '@/shared/state/editor'

@@ -20,12 +20,6 @@ import { resolveItemTransformAtFrame } from '@/features/preview/deps/composition
 const SCALAR_GIZMO_PROPERTIES = ['x', 'y', 'width', 'height', 'rotation'] as const
 const ANCHOR_GIZMO_PROPERTIES = ['x', 'y', 'anchorX', 'anchorY'] as const
 
-/**
- * Resolve the parent's hierarchy transform in the same coordinate space used
- * to create transform-parent bindings. Display transforms can include a second
- * text-bounds expansion for inspector/gizmo presentation, so they are not safe
- * inputs for converting a child's world-space drag back to local space.
- */
 export function resolveGizmoCommitParentWorld(params: {
   item: TimelineItem
   canvas: CanvasSettings

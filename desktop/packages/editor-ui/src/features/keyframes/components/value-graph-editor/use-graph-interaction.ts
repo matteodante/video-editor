@@ -1,9 +1,3 @@
-/**
- * Graph interaction hook.
- * Handles pointer events, dragging, zoom, and pan for the value graph editor.
- * Uses pointer capture for reliable dragging even outside SVG bounds.
- */
-
 import { useState, useCallback, useRef, useEffect } from 'react'
 import { useGraphSnapping } from './use-graph-snapping'
 import { useGraphViewport } from './use-graph-viewport'
@@ -24,9 +18,6 @@ import {
   type UseGraphInteractionReturn,
 } from './graph-interaction-types'
 
-/**
- * Hook for managing graph interactions with proper pointer capture.
- */
 export function useGraphInteraction({
   viewport,
   padding,
@@ -66,7 +57,6 @@ export function useGraphInteraction({
   > | null>(null)
   const [constraintAxis, setConstraintAxis] = useState<'x' | 'y' | null>(null)
 
-  // Refs for stable values during drag
   const dragStartRef = useRef<DragStartState | null>(null)
   const bezierDragStartRef = useRef<BezierDragStartState | null>(null)
   const svgRef = useRef<SVGSVGElement | null>(null)
@@ -83,7 +73,6 @@ export function useGraphInteraction({
     previewBezierConfigsRef.current = previewBezierConfigs
   }, [previewBezierConfigs])
 
-  // Ref for latest callbacks to avoid stale closures
   const callbacksRef = useRef({
     onKeyframeMove,
     onDuplicateKeyframes,
@@ -116,11 +105,8 @@ export function useGraphInteraction({
     onDragEnd,
   ])
 
-  // Track whether we've called onDragStart for the current drag operation
   const dragStartCalledRef = useRef(false)
 
-  // Timestamp of last keyframe/handle interaction (used to ignore click events
-  // that fire on the SVG after pointer capture redirects them away from the original target)
   const lastInteractionTimeRef = useRef(0)
 
   const {
@@ -160,7 +146,6 @@ export function useGraphInteraction({
     blockedFrameRanges,
   })
 
-  // Handle keyframe pointer down (start potential drag)
   const handleKeyframePointerDown = useCallback(
     (point: GraphKeyframePoint, event: React.PointerEvent) => {
       if (disabled) return
@@ -169,14 +154,12 @@ export function useGraphInteraction({
       event.stopPropagation()
       lastInteractionTimeRef.current = Date.now()
 
-      // Capture pointer on the SVG element (not the keyframe itself)
       const svg = event.currentTarget.closest('svg')
       if (svg) {
         svg.setPointerCapture(event.pointerId)
         svgRef.current = svg as SVGSVGElement
       }
 
-      // If not already selected, select it (clear others unless shift)
       const selectionForDrag = selectedKeyframeIds.has(point.keyframe.id)
         ? new Set(selectedKeyframeIds)
         : event.shiftKey
@@ -207,7 +190,6 @@ export function useGraphInteraction({
         ]),
       )
 
-      // Store initial state in ref (with cached bounding rect!)
       dragStartRef.current = {
         mouseX: event.clientX,
         mouseY: event.clientY,
@@ -235,14 +217,12 @@ export function useGraphInteraction({
     [disabled, onDuplicateKeyframes, points, selectedKeyframeIds],
   )
 
-  // Handle keyframe click (selection only - called when drag threshold not met)
   const handleKeyframeClick = useCallback(
     (point: GraphKeyframePoint, event: React.MouseEvent) => {
       if (disabled) return
 
       let newSelection: Set<string>
       if (event.shiftKey) {
-        // Toggle selection
         newSelection = new Set(selectedKeyframeIds)
         if (newSelection.has(point.keyframe.id)) {
           newSelection.delete(point.keyframe.id)
@@ -250,10 +230,8 @@ export function useGraphInteraction({
           newSelection.add(point.keyframe.id)
         }
       } else if (event.ctrlKey || event.metaKey) {
-        // Add to selection
         newSelection = new Set([...selectedKeyframeIds, point.keyframe.id])
       } else {
-        // Single select
         newSelection = new Set([point.keyframe.id])
       }
 
@@ -262,7 +240,6 @@ export function useGraphInteraction({
     [disabled, selectedKeyframeIds],
   )
 
-  // Handle bezier handle pointer down
   const handleBezierPointerDown = useCallback(
     (handle: GraphBezierHandle, event: React.PointerEvent) => {
       if (disabled) return
@@ -278,7 +255,6 @@ export function useGraphInteraction({
         point.keyframe.easingConfig?.bezier ?? getBezierPresetForEasing(point.keyframe.easing)
       if (!bezier) return
 
-      // Find start and end points for this segment
       const sortedPoints = [...points].sort((a, b) => a.keyframe.frame - b.keyframe.frame)
       const pointIndex = sortedPoints.findIndex((p) => p.keyframe.id === handle.keyframeId)
       if (pointIndex === -1 || pointIndex >= sortedPoints.length - 1) return
@@ -286,19 +262,16 @@ export function useGraphInteraction({
       const startPoint = sortedPoints[pointIndex]
       const endPoint = sortedPoints[pointIndex + 1]
 
-      // Capture pointer on the SVG element
       const svg = event.currentTarget.closest('svg')
       if (svg) {
         svg.setPointerCapture(event.pointerId)
         svgRef.current = svg as SVGSVGElement
       }
 
-      // Determine mid-point and adjacent segment for tangent mirroring
       let adjacent: AdjacentSegmentInfo | null = null
       let midPoint: { x: number; y: number }
 
       if (handle.type === 'out') {
-        // Anchor (mid-point) is startPoint; adjacent is the previous segment ending at startPoint
         midPoint = { x: startPoint!.x, y: startPoint!.y }
         const prevPoint = pointIndex > 0 ? sortedPoints[pointIndex - 1] : undefined
         if (prevPoint) {
@@ -306,7 +279,6 @@ export function useGraphInteraction({
             prevPoint.keyframe.easingConfig?.bezier ??
             getBezierPresetForEasing(prevPoint.keyframe.easing)
           if (adjBezier) {
-            // Opposite handle is the 'in' handle of prev segment (x2, y2), anchored at startPoint
             const segW = startPoint!.x - prevPoint.x
             const segH = startPoint!.y - prevPoint.y
             const oppX = prevPoint.x + adjBezier.x2 * segW
@@ -326,7 +298,6 @@ export function useGraphInteraction({
           }
         }
       } else {
-        // handle.type === 'in': anchor (mid-point) is endPoint; adjacent is the next segment starting at endPoint
         midPoint = { x: endPoint!.x, y: endPoint!.y }
         const nextNextPoint =
           pointIndex + 2 < sortedPoints.length ? sortedPoints[pointIndex + 2] : undefined
@@ -335,7 +306,6 @@ export function useGraphInteraction({
             endPoint!.keyframe.easingConfig?.bezier ??
             getBezierPresetForEasing(endPoint!.keyframe.easing)
           if (adjBezier) {
-            // Opposite handle is the 'out' handle of next segment (x1, y1), anchored at endPoint
             const segW = nextNextPoint.x - endPoint!.x
             const segH = nextNextPoint.y - endPoint!.y
             const oppX = endPoint!.x + adjBezier.x1 * segW
@@ -369,7 +339,6 @@ export function useGraphInteraction({
         midPoint,
       }
 
-      // Call onDragStart for bezier handle drag (no threshold, starts immediately)
       if (!dragStartCalledRef.current) {
         dragStartCalledRef.current = true
         callbacksRef.current.onDragStart?.()
@@ -394,18 +363,15 @@ export function useGraphInteraction({
     [disabled, points],
   )
 
-  // Handle pointer move (SVG level)
   const handlePointerMove = useCallback(
     (event: React.PointerEvent) => {
       if (disabled) return
 
-      // Handle keyframe dragging
       if (dragStartRef.current && dragState?.type === 'keyframe') {
         const { mouseX, mouseY, point, initialKeyframeStates } = dragStartRef.current
         const anchorInitialState = initialKeyframeStates.get(point.keyframe.id)
         if (!anchorInitialState) return
 
-        // Use fresh viewport dimensions (not cached) to handle resize during drag
         const graphWidth = viewport.width - padding.left - padding.right
         const graphHeight = viewport.height - padding.top - padding.bottom
         const frameRange = viewport.endFrame - viewport.startFrame
@@ -413,10 +379,8 @@ export function useGraphInteraction({
         const dx = event.clientX - mouseX
         const dy = event.clientY - mouseY
 
-        // Check threshold before committing to drag
         if (!isDragging && (Math.abs(dx) > DRAG_THRESHOLD || Math.abs(dy) > DRAG_THRESHOLD)) {
           setIsDragging(true)
-          // Call onDragStart when we first exceed threshold
           if (!dragStartCalledRef.current && !dragStartRef.current.duplicateOnCommit) {
             dragStartCalledRef.current = true
             callbacksRef.current.onDragStart?.()
@@ -427,11 +391,9 @@ export function useGraphInteraction({
           return
         }
 
-        // Calculate DELTA in graph coordinates (relative movement)
         let frameDelta = (dx / graphWidth) * frameRange
         let valueDelta = -(dy / graphHeight) * valueRange
 
-        // Alt = fine adjustment (half speed)
         if (event.altKey && !dragStartRef.current.duplicateOnCommit) {
           frameDelta *= 0.5
           valueDelta *= 0.5
@@ -440,44 +402,37 @@ export function useGraphInteraction({
         let newFrame = anchorInitialState.frame + frameDelta
         let newValue = anchorInitialState.value + valueDelta
 
-        // Shift = constrain to axis
         if (event.shiftKey) {
           if (Math.abs(dx) > Math.abs(dy)) {
-            newValue = anchorInitialState.value // Lock Y (only change frame)
-            setConstraintAxis('x') // Horizontal constraint (frame only)
+            newValue = anchorInitialState.value
+            setConstraintAxis('x')
           } else {
-            newFrame = anchorInitialState.frame // Lock X (only change value)
-            setConstraintAxis('y') // Vertical constraint (value only)
+            newFrame = anchorInitialState.frame
+            setConstraintAxis('y')
           }
         } else {
           setConstraintAxis(null)
         }
 
-        // Bounds checking - clamp to valid frame range [0, maxFrame]
         newFrame = Math.round(newFrame)
         newFrame = Math.max(0, newFrame)
         if (maxFrame !== undefined) {
-          newFrame = Math.min(maxFrame - 1, newFrame) // -1 because last valid frame is maxFrame - 1
+          newFrame = Math.min(maxFrame - 1, newFrame)
         }
 
-        // Bounds checking - clamp to valid value range
         newValue = Math.max(
           anchorInitialState.minValue,
           Math.min(anchorInitialState.maxValue, newValue),
         )
 
-        // Apply snapping if enabled (but not when Ctrl is held to temporarily disable)
         if (snapEnabled && !event.ctrlKey && !event.metaKey) {
-          // Snap frame to targets
           const frameSnap = snapToTargets(newFrame, snapFrameTargets, snapThresholds.frameThreshold)
           newFrame = frameSnap.snapped
 
-          // Snap value to targets
           const valueSnap = snapToTargets(newValue, snapValueTargets, snapThresholds.valueThreshold)
           newValue = valueSnap.snapped
         }
 
-        // Prevent dragging into blocked (transition) regions
         newFrame = clampToAvoidBlockedRanges(newFrame, anchorInitialState.frame)
 
         const constrainedFrameDelta = constrainFrameDelta
@@ -512,7 +467,6 @@ export function useGraphInteraction({
         return
       }
 
-      // Handle bezier handle dragging — use local preview, commit on pointer up
       if (bezierDragStartRef.current && dragState?.type === 'bezier-handle') {
         const { boundingRect, startPoint, endPoint, handle, initialBezier, adjacent, midPoint } =
           bezierDragStartRef.current
@@ -520,7 +474,6 @@ export function useGraphInteraction({
         const mouseX = event.clientX - boundingRect.left
         const mouseY = event.clientY - boundingRect.top
 
-        // Calculate new handle position in segment-relative coordinates
         const segmentWidth = endPoint.x - startPoint.x
         const segmentHeight = endPoint.y - startPoint.y
 
@@ -529,18 +482,15 @@ export function useGraphInteraction({
         let newX = (mouseX - startPoint.x) / segmentWidth
         let newY = segmentHeight === 0 ? 0.5 : (mouseY - startPoint.y) / segmentHeight
 
-        // Shift = constrain to initial direction (scale length only)
         if (event.shiftKey) {
           const initX = handle.type === 'out' ? initialBezier.x1 : initialBezier.x2
           const initY = handle.type === 'out' ? initialBezier.y1 : initialBezier.y2
-          // Anchor in segment-relative coords: 'out' anchored at (0,0), 'in' anchored at (1,1)
           const anchorX = handle.type === 'out' ? 0 : 1
           const anchorY = handle.type === 'out' ? 0 : 1
           const dirX = initX - anchorX
           const dirY = initY - anchorY
           const dirLen = Math.hypot(dirX, dirY)
           if (dirLen > 0) {
-            // Project mouse onto the initial direction line
             const toMouseX = newX - anchorX
             const toMouseY = newY - anchorY
             const dot = (toMouseX * dirX + toMouseY * dirY) / (dirLen * dirLen)
@@ -551,14 +501,12 @@ export function useGraphInteraction({
 
         const clampedNewX = Math.max(0, Math.min(1, newX))
 
-        // Compute preview bezier for the dragged handle
         const newBezier = updateBezierFromHandle(initialBezier, handle.type, clampedNewX, newY)
 
         const nextPreview: Record<string, BezierControlPoints> = {
           [handle.keyframeId]: newBezier,
         }
 
-        // Compute mirrored bezier for mid-point tangent continuity
         if (adjacent && adjacent.initialLength > 0) {
           const handleAbsX = startPoint.x + clampedNewX * segmentWidth
           const handleAbsY = startPoint.y + newY * segmentHeight
@@ -608,11 +556,9 @@ export function useGraphInteraction({
     ],
   )
 
-  // Handle pointer up (SVG level)
   const dragStateType = dragState?.type
   const handlePointerUp = useCallback(
     (event: React.PointerEvent) => {
-      // Release pointer capture
       if (
         svgRef.current &&
         (dragStartRef.current || bezierDragStartRef.current || marqueeStateRef.current)
@@ -623,9 +569,6 @@ export function useGraphInteraction({
           // Pointer capture may have been lost
         }
       }
-
-      // If we never exceeded threshold, treat as click (selection only)
-      // Selection was already handled in pointerDown, no additional action needed
 
       if (dragStateType === 'keyframe' && dragStartRef.current && previewValuesRef.current) {
         if (dragStartRef.current.duplicateOnCommit) {
@@ -670,7 +613,6 @@ export function useGraphInteraction({
         }
       }
 
-      // Commit bezier handle preview on pointer up
       if (
         dragStateType === 'bezier-handle' &&
         bezierDragStartRef.current &&
@@ -679,7 +621,6 @@ export function useGraphInteraction({
         const { handle, startPoint, adjacent } = bezierDragStartRef.current
         const previews = previewBezierConfigsRef.current
 
-        // Commit the primary handle
         const primaryBezier = previews[handle.keyframeId]
         if (primaryBezier) {
           callbacksRef.current.onBezierHandleMove?.(
@@ -692,7 +633,6 @@ export function useGraphInteraction({
           )
         }
 
-        // Commit the mirrored adjacent handle
         if (adjacent) {
           const adjBezier = previews[adjacent.keyframeId]
           if (adjBezier) {
@@ -708,19 +648,15 @@ export function useGraphInteraction({
         }
       }
 
-      // Call onDragEnd if we actually started a drag operation
       if (dragStartCalledRef.current) {
         dragStartCalledRef.current = false
         callbacksRef.current.onDragEnd?.()
       }
 
-      // Stamp interaction time so the post-drag click doesn't deselect
-      // Only stamp when there was an actual keyframe/handle interaction
       if (dragStartRef.current || bezierDragStartRef.current) {
         lastInteractionTimeRef.current = Date.now()
       }
 
-      // Reset all drag state
       dragStartRef.current = null
       bezierDragStartRef.current = null
       svgRef.current = null
@@ -746,13 +682,10 @@ export function useGraphInteraction({
     onViewportChange,
   })
 
-  // Handle background click (deselect)
   const handleBackgroundClick = useCallback(
     (_event: React.MouseEvent) => {
       if (disabled) return
       if (marqueeJustEndedRef.current) return
-      // Pointer capture redirects click targets to SVG — ignore clicks
-      // that happen right after a keyframe/handle interaction
       if (Date.now() - lastInteractionTimeRef.current < 300) return
       callbacksRef.current.onSelectionChange?.(new Set())
       callbacksRef.current.onBackgroundClick?.()

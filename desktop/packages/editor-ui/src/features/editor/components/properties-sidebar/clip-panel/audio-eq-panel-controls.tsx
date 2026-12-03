@@ -275,10 +275,6 @@ const BAND_CARD_CHROME = {
   },
 } as const
 
-/**
- * Band name pill: a toggle while the band can be switched off, otherwise a
- * static active label.
- */
 function BandTitlePill({
   title,
   active,
@@ -320,7 +316,6 @@ function BandTitlePill({
   )
 }
 
-/** Band filter-type cell: a dropdown when the band's type is editable. */
 function BandFilterCell({
   filterType,
   filterOptions,

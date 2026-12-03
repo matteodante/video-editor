@@ -72,8 +72,6 @@ class ComparisonCompositionRenderSession {
       this.resolveRenderReady = resolve
     })
 
-    // Defer boot by one microtask so sibling 2-up/4-up panels mounted in the
-    // same React commit can contribute all of their exact target frames.
     void Promise.resolve().then(() => this.initialize())
   }
 

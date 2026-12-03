@@ -37,10 +37,6 @@ export function audioBufferToWavBlob(buffer: AudioBuffer): Blob {
   const frameCount = buffer.length
   const out = allocWav(channels, frameCount, buffer.sampleRate)
 
-  // Write PCM samples through an Int16Array view over the data region rather
-  // than per-sample DataView.setInt16. Int16Array writes in platform byte
-  // order, and every browser target runs on little-endian hardware (which is
-  // what WAV requires), so this is correct and ~7x faster on long buffers.
   const pcm = new Int16Array(out, HEADER_SIZE, frameCount * channels)
   const left = buffer.getChannelData(0)
 
@@ -61,14 +57,6 @@ export function audioBufferToWavBlob(buffer: AudioBuffer): Blob {
   return new Blob([out], { type: 'audio/wav' })
 }
 
-/**
- * Build a stereo WAV blob directly from already-quantized Int16 channels.
- *
- * The decode pipeline persists bins as Int16 PCM, so the conform asset can be
- * interleaved straight from those samples — skipping the Int16→Float32→Int16
- * round-trip (and per-sample clamp/round) that `audioBufferToWavBlob` pays when
- * it has to re-quantize an AudioBuffer.
- */
 export function int16StereoToWavBlob(
   left: Int16Array,
   right: Int16Array,

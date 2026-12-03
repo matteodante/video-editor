@@ -8,41 +8,23 @@ import { computeFilmstripRenderWindow } from './render-window'
 const logger = createLogger('ImageFilmstrip')
 
 interface ImageFilmstripProps {
-  /** Media ID from the timeline item */
   mediaId: string
-  /** Whether the image is an animated format (GIF/WebP) */
   isAnimated: boolean
-  /** Animation format for frame extraction */
   animationFormat?: 'gif' | 'webp'
-  /** Visible width of the clip in pixels */
   clipWidth: number
-  /** Optional overscan width used to hide trailing-edge width commit lag */
   renderWidth?: number
-  /** Whether the clip is visible (from IntersectionObserver) */
   isVisible: boolean
-  /** Source URL for the image (blob URL) */
   src: string
-  /** Source start time in seconds */
   sourceStart: number
-  /** Total source duration in seconds */
   sourceDuration: number
-  /** Trim start in seconds */
   trimStart: number
-  /** Playback speed multiplier */
   speed: number
-  /** Frames per second */
   fps: number
-  /** Visible horizontal range within this clip (0-1 ratios) */
   visibleStartRatio?: number
   visibleEndRatio?: number
-  /** Pixels per second from parent */
   pixelsPerSecond: number
 }
 
-/**
- * A single tile for an animated image filmstrip.
- * Renders an ImageBitmap via canvas.
- */
 const AnimatedTile = memo(function AnimatedTile({
   bitmap,
   x,
@@ -89,12 +71,6 @@ function canUseItemSrcFallback(src: string): boolean {
   }
 }
 
-/**
- * Image Filmstrip Component
- *
- * For static images: tiles the image across the clip width.
- * For animated images (GIF/WebP): extracts frames and tiles them like a video filmstrip.
- */
 export const ImageFilmstrip = memo(function ImageFilmstrip({
   mediaId,
   isAnimated,
@@ -113,7 +89,6 @@ export const ImageFilmstrip = memo(function ImageFilmstrip({
   const containerRef = useRef<HTMLDivElement>(null)
   const [height, setHeight] = useState(0)
 
-  // Measure container height
   useEffect(() => {
     const container = containerRef.current
     if (!container) return
@@ -129,7 +104,6 @@ export const ImageFilmstrip = memo(function ImageFilmstrip({
     return () => resizeObserver.disconnect()
   }, [])
 
-  // Resolve a fresh blob URL from the media library (survives page refresh)
   const { blobUrl, setBlobUrl, hasStartedLoadingRef, blobUrlVersion } = useMediaBlobUrl(mediaId)
 
   useEffect(() => {
@@ -155,18 +129,13 @@ export const ImageFilmstrip = memo(function ImageFilmstrip({
     format: animationFormat,
   })
 
-  // Calculate thumbnail tile width based on height (maintain source aspect ratio roughly as 16:9)
   const tileWidth = Math.round(height * (16 / 9)) || 80
   const renderClipWidth = Math.max(clipWidth, renderWidth ?? clipWidth)
 
-  // Resolve the URL to use: prefer freshly resolved blobUrl. Only use the
-  // saved item src if it is not a stale blob URL from another origin.
   const resolvedSrc = blobUrl || (canUseItemSrcFallback(src) ? src : '')
 
   const effectiveStart = Math.max(0, sourceStart + trimStart)
 
-  // Animated image filmstrip: tile extracted frames.
-  // Must be called unconditionally (Rules of Hooks) — returns [] when not animated.
   const tiles = useMemo(() => {
     if (
       !isAnimated ||
@@ -183,7 +152,6 @@ export const ImageFilmstrip = memo(function ImageFilmstrip({
     const tileCount = Math.ceil(renderClipWidth / tileWidth)
     if (tileCount <= 0) return []
 
-    // Viewport culling — only generate tiles in the visible range + padding
     const { startTile, endTile } = computeFilmstripRenderWindow({
       renderWidth: renderClipWidth,
       visibleWidth: clipWidth,
@@ -194,7 +162,6 @@ export const ImageFilmstrip = memo(function ImageFilmstrip({
       minimumPadPx: VIEWPORT_PAD_PX,
     })
 
-    // Build cumulative durations for frame lookup
     const cumDurations: number[] = []
     let cumMs = 0
     for (const d of durations) {
@@ -209,12 +176,10 @@ export const ImageFilmstrip = memo(function ImageFilmstrip({
       const w = Math.min(tileWidth, renderClipWidth - x)
       if (w <= 0) break
 
-      // Map tile center pixel to source time in seconds, then to animation time (looped)
       const tileCenterX = x + w * 0.5
       const sourceTimeSeconds = effectiveStart + (tileCenterX / pixelsPerSecond) * speed
       const timeMs = (sourceTimeSeconds * 1000) % totalDuration
 
-      // Find the frame at this time using cumulative durations
       let frameIndex = 0
       for (let f = 0; f < cumDurations.length; f++) {
         if ((cumDurations[f] ?? 0) > timeMs) {
@@ -247,7 +212,6 @@ export const ImageFilmstrip = memo(function ImageFilmstrip({
     visibleEndRatio,
   ])
 
-  // Static image filmstrip: tile the image using CSS background-repeat
   if (!isAnimated) {
     if (height === 0 || !resolvedSrc) {
       return <div ref={containerRef} className="absolute inset-0" />

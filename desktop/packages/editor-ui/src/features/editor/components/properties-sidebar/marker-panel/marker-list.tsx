@@ -14,14 +14,6 @@ import { formatTimecodeDotFrames } from '@/shared/utils/time-utils'
 import { resolveMarkerNames } from '@/shared/timeline/marker-names'
 import { PropertySection } from '../components'
 
-/**
- * List of all project markers, sorted by frame. Provides the global "manage
- * markers" surface that the per-marker MarkerPanel lacks: click a row to select
- * the marker and seek the playhead to it, remove individual markers, or clear
- * all. Rendered both below the individual editor in MarkerPanel and in
- * CanvasPanel (the default panel), so markers are reachable regardless of
- * selection state.
- */
 export function MarkerList({ defaultOpen = true }: { defaultOpen?: boolean }) {
   const { t } = useTranslation()
   const markers = useMarkersStore((s) => s.markers)
@@ -31,7 +23,6 @@ export function MarkerList({ defaultOpen = true }: { defaultOpen?: boolean }) {
   const clearSelection = useSelectionStore((s) => s.clearSelection)
   const setCurrentFrame = usePlaybackStore((s) => s.setCurrentFrame)
 
-  // Don't mutate the store array; sort a copy for stable display order.
   const sortedMarkers = useMemo(() => [...markers].sort((a, b) => a.frame - b.frame), [markers])
 
   const markerNames = useMemo(
@@ -51,7 +42,6 @@ export function MarkerList({ defaultOpen = true }: { defaultOpen?: boolean }) {
     (e: React.MouseEvent, id: string) => {
       e.stopPropagation()
       removeMarker(id)
-      // Only drop selection if we just deleted the selected marker.
       if (useSelectionStore.getState().selectedMarkerId === id) {
         clearSelection()
       }

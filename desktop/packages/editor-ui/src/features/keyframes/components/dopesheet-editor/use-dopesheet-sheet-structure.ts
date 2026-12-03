@@ -1,14 +1,3 @@
-/**
- * Dopesheet sheet structure.
- * Owns the rows the sheet is built from: the visible property list and its
- * filters, the frame-independent keyframe map, the grouped rows the group cells
- * read, and the flattened keyframe list the header counts read. Everything
- * here derives from the keyframe map and the property settings, so it
- * recomputes on data changes rather than on viewport or playhead movement —
- * except the per-row `controls`, which are deliberately playhead-dependent so
- * the memoized timeline cells can skip re-rendering during a scrub.
- */
-
 import { useMemo } from 'react'
 import type { AnimatableProperty, Keyframe } from '@/types/keyframe'
 import {
@@ -23,7 +12,6 @@ import type { PropertyAccordionGroup } from './property-groups'
 import type { DopesheetEditorProps } from './dopesheet-editor-props'
 import { getDopesheetRowControlState } from './row-controls'
 
-/** A sheet row before the playhead-dependent control state is attached. */
 export interface DopesheetSheetRowStructure {
   property: AnimatableProperty
   keyframes: Keyframe[]
@@ -65,7 +53,6 @@ export interface UseDopesheetSheetStructureReturn {
   setAllGroupsExpanded: (expanded: boolean) => void
 }
 
-/** Derives the sheet's rows, group structure and flattened keyframe list. */
 export function useDopesheetSheetStructure({
   availableProperties,
   hiddenPropertyRowSet,
@@ -133,9 +120,6 @@ export function useDopesheetSheetStructure({
   const hasPropertyFilters =
     filterKeyframedOnly || allPropertyGroups.some((group) => visibleGroups[group.id] === false)
 
-  // Frame-independent keyframe data. These references only change when the
-  // properties or keyframes change — NOT when the playhead moves — so the
-  // memoized timeline grid cells can skip re-rendering during scrubs.
   const sheetKeyframesByProperty = useMemo(() => {
     const map = new Map<AnimatableProperty, Keyframe[]>()
     for (const property of visibleProperties) {
@@ -156,8 +140,6 @@ export function useDopesheetSheetStructure({
     [visibleProperties, sheetKeyframesByProperty],
   )
 
-  // Stable, frame-independent group structure keyed by group id — used to feed
-  // the memoized group timeline cells.
   const groupTimelineById = useMemo(() => {
     const map = new Map<string, DopesheetPropertyGroupStructure<DopesheetSheetRowStructure>>()
     for (const group of buildGroupedPropertyStructure(sheetRowsStructure)) {
@@ -166,8 +148,6 @@ export function useDopesheetSheetStructure({
     return map
   }, [sheetRowsStructure])
 
-  // Playhead-dependent rows (carry the per-frame `controls`). `propertyColumnProperties`
-  // is the same list as `visibleProperties`, so the column/sheet rows are identical.
   const sheetRows = useMemo<DopesheetPropertyRow[]>(
     () =>
       sheetRowsStructure.map((row) => ({

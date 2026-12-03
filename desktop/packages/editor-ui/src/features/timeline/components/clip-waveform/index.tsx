@@ -22,53 +22,27 @@ import { drawnSourceSeconds } from '@/studio/speed'
 
 const logger = createLogger('ClipWaveform')
 
-// Continuous filled-path waveform styling (NLE-style)
 const WAVEFORM_VERTICAL_PADDING_PX = 3
 
 interface ClipWaveformProps {
-  /** Media ID from the timeline item */
   mediaId: string
-  /** Visible width of the clip in pixels */
   clipWidth: number
-  /** Optional overscan width used to hide trailing-edge width commit lag */
   renderWidth?: number
-  /** Source start time in seconds (for trimmed clips) */
   sourceStart: number
-  /** Source end time in seconds (for trimmed clips) */
   sourceEnd?: number
-  /** Total source duration in seconds */
   sourceDuration: number
-  /** Trim start in seconds (how much trimmed from beginning) */
   trimStart: number
-  /** Playback speed multiplier */
   speed: number
-  /**
-   * DroneClean: the source seconds the clip has advanced at a clip-relative time — its speed
-   * curve and cut remainder through the one mapping (review finding T8). Absent, `speed` maps
-   * linearly.
-   */
   sourceOffsetAt?: (clipSeconds: number) => number
-  /** Whether the clip plays source media in reverse */
   isReversed?: boolean
-  /** Frames per second */
   fps: number
-  /** Whether the clip is visible (from IntersectionObserver) */
   isVisible: boolean
-  /** Visible horizontal range within this clip (0-1 ratios) */
   visibleStartRatio?: number
   visibleEndRatio?: number
-  /** Pixels per second from parent (avoids redundant zoom subscription) */
   pixelsPerSecond: number
-  /** Track the main timeline's live zoom while parent geometry stays settled. */
   liveTimelineZoom?: boolean
 }
 
-/**
- * Clip Waveform Component
- *
- * Renders audio waveform as a symmetrical mirrored visualization for timeline clips.
- * Uses tiled canvas for large clips and shows skeleton while loading.
- */
 export const ClipWaveform = memo(function ClipWaveform({
   mediaId,
   clipWidth,
@@ -96,15 +70,10 @@ export const ClipWaveform = memo(function ClipWaveform({
   const conformStartedRef = useRef(false)
   const { blobUrl, setBlobUrl, hasStartedLoadingRef, blobUrlVersion } = useMediaBlobUrl(mediaId)
 
-  // Measure container height. useLayoutEffect (not useEffect) so the initial
-  // measurement commits before paint: when a clip remounts under a new track
-  // (moving a segment across tracks), height would otherwise start at 0 for one
-  // painted frame and flash the loading skeleton even though peaks are cached.
   useLayoutEffect(() => {
     return observeParentElementHeight(containerRef.current, setHeight)
   }, [])
 
-  // Track if audio codec is supported for waveform generation
   const [audioCodecSupported, setAudioCodecSupported] = useState(true)
   const visibleClipWidth = clipWidth
   const settledRenderClipWidth = Math.max(visibleClipWidth, renderWidth ?? visibleClipWidth)
@@ -127,9 +96,6 @@ export const ClipWaveform = memo(function ClipWaveform({
       visibleStartRatio,
     ],
   )
-  // The bounded canvas owns live timeline zoom imperatively. Keep React on the
-  // settled scale so a wheel burst cannot enqueue one component update per
-  // visible waveform and repeatedly restart the content-zoom transition.
   const renderPixelsPerSecond = pixelsPerSecond
   pixelsPerSecondRef.current = renderPixelsPerSecond
   const clipTimelineDuration = visibleClipWidth / Math.max(1, pixelsPerSecond)
@@ -182,14 +148,11 @@ export const ClipWaveform = memo(function ClipWaveform({
     conformStartedRef.current = false
   }, [mediaId])
 
-  // Load blob URL for the media when visible, including post-invalidation retries.
   useEffect(() => {
-    // Skip if already started loading (prevents re-triggering on visibility changes)
     if (hasStartedLoadingRef.current) {
       return
     }
 
-    // Only start loading when visible
     if (!isVisible || !mediaId) {
       return
     }
@@ -199,22 +162,16 @@ export const ClipWaveform = memo(function ClipWaveform({
 
     const loadBlobUrl = async () => {
       try {
-        // First check if audio codec is supported
         const { mediaLibraryService } = await importMediaLibraryService()
         const media = await mediaLibraryService.getMedia(mediaId)
         if (!mounted) return
 
-        // A video clip with no audio track has no waveform to draw. Skip generation
-        // entirely — otherwise we'd request a pointless decode of a silent clip, which
-        // also trips a worker source error. (Audio-type media always has audio.)
         const isAudioMedia = media?.mimeType.startsWith('audio/') ?? false
         if (media && !isAudioMedia && media.audioCodec == null) {
           setAudioCodecSupported(false)
           return
         }
 
-        // AC-3/E-AC-3 can still generate waveform via mediabunny even if old metadata
-        // marked codec unsupported before custom decode was added.
         const previewAudioCodec = isAudioMedia ? media?.codec : (media?.audioCodec ?? media?.codec)
         const requiresCustomDecode = needsCustomAudioDecoder(previewAudioCodec)
         const codecSupported = media
@@ -223,7 +180,6 @@ export const ClipWaveform = memo(function ClipWaveform({
         setAudioCodecSupported(codecSupported)
 
         if (!codecSupported) {
-          // Skip waveform generation for unsupported codecs
           return
         }
 
@@ -254,8 +210,6 @@ export const ClipWaveform = memo(function ClipWaveform({
     }
   }, [mediaId, isVisible, blobUrlVersion, hasStartedLoadingRef, setBlobUrl])
 
-  // Use waveform hook. It can hydrate persisted waveforms before blobUrl is
-  // available; blobUrl is only required when the cache has to generate.
   const { peaks, duration, sampleRate, stereo, maxPeak, loadedSamples, isLoading, error } =
     useWaveform({
       mediaId,
@@ -274,8 +228,6 @@ export const ClipWaveform = memo(function ClipWaveform({
   )
   const { visibleStartPx, visibleEndPx } = settledRenderWindow
 
-  // Render one final amplitude column per visible timeline pixel. Keep the
-  // callback stable through zoom and use versioning to trigger redraws.
   const renderWindow = useCallback(
     (ctx: CanvasRenderingContext2D, windowOffset: number, windowWidth: number) => {
       if (!peaks || peakSampleCount === 0 || duration === 0) {
@@ -283,9 +235,6 @@ export const ClipWaveform = memo(function ClipWaveform({
       }
 
       const effectiveStart = sourceStart + trimStart
-      // An edge canvas can grow imperatively before React's cadence-limited
-      // waveform state commits. Sample the live store for that redraw so its
-      // new pixels map to the same zoom geometry that was just measured.
       const currentPps = Math.max(
         1,
         liveTimelineZoom ? useZoomStore.getState().pixelsPerSecond : pixelsPerSecondRef.current,
@@ -320,8 +269,6 @@ export const ClipWaveform = memo(function ClipWaveform({
           continue
         }
 
-        // Window sampling to avoid aliasing: half the source one pixel spans, at the speed the
-        // clip plays there (its curve's, when it has one).
         const nextSourceTime = drawnSourceSeconds({
           ...mapping,
           clipSeconds: timelinePosition + 1 / currentPps,
@@ -369,7 +316,6 @@ export const ClipWaveform = memo(function ClipWaveform({
       ctx.fillStyle = WAVEFORM_FILL_COLOR
       ctx.fill()
 
-      // Thin stroke along the top contour for definition
       ctx.strokeStyle = WAVEFORM_STROKE_COLOR
       ctx.lineWidth = 0.75
       ctx.stroke()
@@ -398,7 +344,6 @@ export const ClipWaveform = memo(function ClipWaveform({
     renderPixelsPerSecond * 1000,
   )}:w${Math.round(settledRenderClipWidth)}`
 
-  // Show empty state for unsupported/failed waveforms (no infinite skeleton).
   if (!audioCodecSupported || !!error) {
     return (
       <div ref={containerRef} className="absolute inset-0 flex items-center">
@@ -408,7 +353,6 @@ export const ClipWaveform = memo(function ClipWaveform({
     )
   }
 
-  // Show skeleton only while actively loading.
   if (!peaks || peaks.length === 0 || height === 0) {
     if (!isLoading && height > 0) {
       return (

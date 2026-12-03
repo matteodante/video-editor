@@ -24,12 +24,6 @@ import { formatTimecodeDotFrames } from '@/shared/utils/time-utils'
 import { commitProjectMetadataChange } from '@/features/editor/utils/project-metadata-history'
 import { CompositionControlsAuthoringSection } from './composition-controls-authoring-section'
 
-/**
- * Isolated color picker using react-colorful.
- * Local state for instant preview, commits on mouse release.
- * Uses gizmo store for live canvas preview during drag.
- * Click outside to close.
- */
 const ColorPicker = memo(function ColorPicker({
   initialColor,
   onColorChange,
@@ -43,7 +37,6 @@ const ColorPicker = memo(function ColorPicker({
   const setCanvasBackgroundPreview = useGizmoStore((s) => s.setCanvasBackgroundPreview)
   const clearCanvasBackgroundPreview = useGizmoStore((s) => s.clearCanvasBackgroundPreview)
 
-  // Sync local state when initialColor changes from outside (e.g., reset button)
   useEffect(() => {
     setColor(initialColor)
   }, [initialColor])
@@ -51,14 +44,12 @@ const ColorPicker = memo(function ColorPicker({
   const handleColorChange = useCallback(
     (newColor: string) => {
       setColor(newColor)
-      // Live preview on canvas
       setCanvasBackgroundPreview(newColor)
     },
     [setCanvasBackgroundPreview],
   )
 
   const handleCommit = useCallback(() => {
-    // Clear preview and commit to store
     clearCanvasBackgroundPreview()
     onColorChange(color)
   }, [color, onColorChange, clearCanvasBackgroundPreview])
@@ -68,7 +59,6 @@ const ColorPicker = memo(function ColorPicker({
     setIsOpen(false)
   }, [handleCommit])
 
-  // Click outside to close
   useEffect(() => {
     if (!isOpen) return
 
@@ -105,18 +95,11 @@ const ColorPicker = memo(function ColorPicker({
   )
 })
 
-/**
- * No-selection canvas inspector. In a layer composition it authors that
- * composition's independent canvas; at the root it authors project metadata.
- */
 export const CanvasPanel = memo(function CanvasPanel() {
   const { t } = useTranslation()
-  // Granular selectors
   const currentProject = useProjectStore((s) => s.currentProject)
   const updateProject = useProjectStore((s) => s.updateProject)
   const fps = useTimelineSettingsStore((s) => s.fps)
-  // Inside a composition (Motion, or a drilled compound clip) the duration on
-  // show is the comp's authored canvas length, and it is editable here.
   const activeCompositionId = useCompositionNavigationStore((s) => s.activeCompositionId)
   const activeComposition = useCompositionsStore((s) =>
     activeCompositionId ? s.compositionById[activeCompositionId] : undefined,
@@ -124,15 +107,12 @@ export const CanvasPanel = memo(function CanvasPanel() {
   const isLayerComposition = activeComposition?.editorKind === 'composite-2d'
   const markerCount = useMarkersStore((s) => s.markers.length)
 
-  // Derived selector: only returns the computed duration, not the full items array
-  // This prevents re-renders when items change but duration stays the same
   const timelineDuration = useItemsStore((s) =>
     s.items.length === 0
       ? 0
       : Math.max(...s.items.map((item) => item.from + item.durationInFrames)),
   )
 
-  // All handlers must be defined before any early returns (Rules of Hooks)
   const projectWidth = currentProject?.metadata.width ?? DEFAULT_PROJECT_WIDTH
   const projectHeight = currentProject?.metadata.height ?? DEFAULT_PROJECT_HEIGHT
   const projectBackgroundColor = currentProject?.metadata.backgroundColor ?? '#000000'
@@ -235,7 +215,6 @@ export const CanvasPanel = memo(function CanvasPanel() {
     projectWidth,
   ])
 
-  // Commit background color to store on release
   const handleBackgroundColorChange = useCallback(
     (color: string) => {
       if (isLayerComposition && activeCompositionId) {
@@ -250,7 +229,6 @@ export const CanvasPanel = memo(function CanvasPanel() {
     [activeCompositionId, applyProjectMetadataChange, isLayerComposition],
   )
 
-  // The duration field accepts either unit; the stored value is always frames.
   const [durationUnit, setDurationUnit] = useState<'frames' | 'seconds'>('frames')
   const toggleDurationUnit = useCallback(() => {
     setDurationUnit((current) => (current === 'frames' ? 'seconds' : 'frames'))
@@ -268,7 +246,6 @@ export const CanvasPanel = memo(function CanvasPanel() {
     [activeCompositionId, compositionFps, durationUnit],
   )
 
-  // Reset background color to black
   const handleResetBackgroundColor = useCallback(() => {
     const resetColor = isLayerComposition ? projectBackgroundColor : '#000000'
     if (storedBackgroundColor === resetColor) return
@@ -393,8 +370,6 @@ export const CanvasPanel = memo(function CanvasPanel() {
                 </span>
               ) : (
                 <NumberInput
-                  // Free to set shorter than the layers: whatever hangs past the end
-                  // of the comp is simply not rendered.
                   {...(durationUnit === 'seconds'
                     ? {
                         value: activeComposition.durationInFrames / activeComposition.fps,

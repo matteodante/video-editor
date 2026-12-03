@@ -8,7 +8,7 @@ export const wipe: GpuTransitionDefinition = {
   directions: ['from-left', 'from-right', 'from-top', 'from-bottom'],
   entryPoint: 'wipeFragment',
   uniformSize: 16,
-  shader: /* wgsl */ `
+  shader: `
 struct WipeParams {
   progress: f32,
   width: f32,

@@ -1,8 +1,3 @@
-/**
- * Adapter exports for media-library dependencies.
- * Editor modules should import media-library stores/components/utils/services from here.
- */
-
 export { useMediaLibraryStore } from '@/features/media-library/stores/media-library-store'
 export { useEmbeddedSubtitlePickerStore } from '@/features/media-library/stores/embedded-subtitle-picker-store'
 export { useSubtitleScanProgressStore } from '@/features/media-library/stores/subtitle-scan-progress-store'

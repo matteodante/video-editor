@@ -1,12 +1,3 @@
-/**
- * GPU Transition Renderers
- *
- * Registers WebGPU-accelerated transitions into the transition registry.
- * Each GPU transition provides:
- * - renderCanvas: Canvas 2D fallback for non-GPU environments
- * - gpuTransitionId: ID for GPU-accelerated rendering via TransitionPipeline
- */
-
 import type { TransitionRegistry, TransitionRenderer } from '../registry'
 import type { TransitionDefinition, WipeDirection } from '@/types/transition'
 
@@ -335,10 +326,6 @@ function renderSparklesCanvas(
   ctx.restore()
 }
 
-// ============================================================================
-// Dissolve
-// ============================================================================
-
 const dissolveRenderer: TransitionRenderer = {
   gpuTransitionId: 'dissolve',
   renderCanvas(ctx, leftCanvas, rightCanvas, progress, _direction, canvas) {
@@ -529,10 +516,6 @@ const smoothCutDef: TransitionDefinition = {
   ],
 }
 
-// ============================================================================
-// Sparkles
-// ============================================================================
-
 const sparklesRenderer: TransitionRenderer = {
   gpuTransitionId: 'sparkles',
   renderCanvas(ctx, leftCanvas, rightCanvas, progress, _direction, canvas, properties) {
@@ -595,14 +578,9 @@ const sparklesDef: TransitionDefinition = {
   ],
 }
 
-// ============================================================================
-// Glitch
-// ============================================================================
-
 const glitchRenderer: TransitionRenderer = {
   gpuTransitionId: 'glitch',
   renderCanvas(ctx, leftCanvas, rightCanvas, progress) {
-    // Canvas 2D fallback: simple hard cut
     const p = clamp01(progress)
     if (p < 0.5) {
       ctx.drawImage(leftCanvas, 0, 0)
@@ -658,14 +636,9 @@ const glitchDef: TransitionDefinition = {
   ],
 }
 
-// ============================================================================
-// Pixelate
-// ============================================================================
-
 const pixelateRenderer: TransitionRenderer = {
   gpuTransitionId: 'pixelate',
   renderCanvas(ctx, leftCanvas, rightCanvas, progress) {
-    // Canvas 2D fallback: hard cut at midpoint
     const p = clamp01(progress)
     if (p < 0.5) {
       ctx.drawImage(leftCanvas, 0, 0)
@@ -701,14 +674,9 @@ const pixelateDef: TransitionDefinition = {
   ],
 }
 
-// ============================================================================
-// Chromatic
-// ============================================================================
-
 const chromaticRenderer: TransitionRenderer = {
   gpuTransitionId: 'chromatic',
   renderCanvas(ctx, leftCanvas, rightCanvas, progress, _direction, canvas) {
-    // Canvas 2D fallback: directional crossfade
     const p = clamp01(progress)
     const w = canvas?.width ?? leftCanvas.width
     const h = canvas?.height ?? leftCanvas.height
@@ -761,14 +729,9 @@ const chromaticDef: TransitionDefinition = {
   ],
 }
 
-// ============================================================================
-// Radial Blur
-// ============================================================================
-
 const radialBlurRenderer: TransitionRenderer = {
   gpuTransitionId: 'radialBlur',
   renderCanvas(ctx, leftCanvas, rightCanvas, progress) {
-    // Canvas 2D fallback: crossfade
     const p = clamp01(progress)
     ctx.save()
     ctx.globalAlpha = fadeOpacity(p, false)
@@ -816,10 +779,6 @@ const radialBlurDef: TransitionDefinition = {
     },
   ],
 }
-
-// ============================================================================
-// Liquid Distort
-// ============================================================================
 
 const liquidDistortRenderer: TransitionRenderer = {
   gpuTransitionId: 'liquidDistort',
@@ -927,10 +886,6 @@ const liquidDistortDef: TransitionDefinition = {
   ],
 }
 
-// ============================================================================
-// Lens Warp Zoom
-// ============================================================================
-
 const lensWarpZoomRenderer: TransitionRenderer = {
   gpuTransitionId: 'lensWarpZoom',
   renderCanvas(ctx, leftCanvas, rightCanvas, progress, _direction, canvas) {
@@ -1037,10 +992,6 @@ const lensWarpZoomDef: TransitionDefinition = {
     },
   ],
 }
-
-// ============================================================================
-// Light Leak Burn
-// ============================================================================
 
 const lightLeakBurnRenderer: TransitionRenderer = {
   gpuTransitionId: 'lightLeakBurn',
@@ -1153,10 +1104,6 @@ const lightLeakBurnDef: TransitionDefinition = {
     },
   ],
 }
-
-// ============================================================================
-// Film Gate Slip
-// ============================================================================
 
 const filmGateSlipRenderer: TransitionRenderer = {
   gpuTransitionId: 'filmGateSlip',
@@ -1274,10 +1221,6 @@ const filmGateSlipDef: TransitionDefinition = {
     },
   ],
 }
-
-// ============================================================================
-// Registration
-// ============================================================================
 
 export function registerGpuTransitions(registry: TransitionRegistry): void {
   registry.register('dissolve', dissolveDef, dissolveRenderer)

@@ -131,9 +131,6 @@ struct HueShiftParams { shift: f32, span: f32, flow: f32, time: f32 };
 fn hueShiftFragment(input: VertexOutput) -> @location(0) vec4f {
   let color = textureSample(inputTex, texSampler, input.uv);
   var hsv = rgb2hsv(color.rgb);
-  // span compresses (<1) or expands (>1) the hue range around the shift offset;
-  // span = 1 is a plain hue rotation (backward compatible), span = 0 maps every
-  // pixel to a single hue (monochrome tint). flow cycles the offset over time.
   hsv.x = fract(params.shift + params.flow * params.time + hsv.x * params.span);
   return vec4f(hsv2rgb(hsv), color.a);
 }

@@ -1,5 +1,3 @@
-//! A small least-recently-used store by key, as 0.1.11's preview keeps its staged frames and gaps.
-
 use std::collections::HashMap;
 
 pub struct Lru<V> {
@@ -9,7 +7,6 @@ pub struct Lru<V> {
 }
 
 impl<V> Lru<V> {
-    /// Takes every value out (the caller gives them back).
     pub fn drain(&mut self) -> Vec<V> {
         self.order.clear();
         self.map.drain().map(|(_, v)| v).collect()
@@ -23,7 +20,6 @@ impl<V> Lru<V> {
         }
     }
 
-    /// The value at `k`, which becomes the most recently used.
     pub fn get(&mut self, k: i64) -> Option<&V> {
         if self.map.contains_key(&k) {
             self.order.retain(|x| *x != k);
@@ -32,8 +28,6 @@ impl<V> Lru<V> {
         self.map.get(&k)
     }
 
-    /// Stores `v` at `k`; answers what it pushed out: the value `k` held before, and the least recently used beyond the
-    /// capacity (for the caller to give back).
     #[must_use = "the values pushed out go back to their pool, or are dropped on purpose"]
     pub fn put(&mut self, k: i64, v: V) -> Vec<V> {
         let mut out: Vec<V> = self.map.insert(k, v).into_iter().collect();

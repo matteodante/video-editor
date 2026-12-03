@@ -32,13 +32,11 @@ interface TtsGenerationResult {
 export interface TtsGenerationParams {
   projectId: string | null
   sourceItemId: string | null
-  /** Script text with surrounding whitespace already removed. */
   text: string
   engine: StoredTtsEngine
   voice: string
   voiceLabel: string
   language: SupertonicTtsLanguageSelection
-  /** Effective speed: 1 for engines that ignore the slider. */
   speed: number
   model: KokoroTtsModel
   isSupported: boolean
@@ -46,10 +44,6 @@ export interface TtsGenerationParams {
   showNotification: (notification: { type: 'success' | 'warning'; message: string }) => void
 }
 
-/**
- * Request/progress state machine for the TTS dialog: synthesizes the script, keeps the
- * result blob URL alive exactly as long as the dialog does, and inserts the clip.
- */
 export function useTtsGeneration(params: TtsGenerationParams) {
   const { t } = useTranslation()
   const { projectId, sourceItemId, text, engine, voice, voiceLabel, language, speed, model } =
@@ -78,7 +72,6 @@ export function useTtsGeneration(params: TtsGenerationParams) {
     !isSupported,
   ].every((isBlocked) => !isBlocked)
 
-  /** Drop the previous result's blob URL unless its clip already went to the timeline. */
   const releasePendingResult = useCallback(() => {
     if (!resultUrlRef.current || insertedRef.current) return
 
@@ -86,7 +79,6 @@ export function useTtsGeneration(params: TtsGenerationParams) {
     resultUrlRef.current = null
   }, [])
 
-  /** Invalidate the in-flight session, then clear every piece of result state. */
   const resetSession = useCallback(() => {
     sessionIdRef.current++
     abortRef.current?.abort()
@@ -98,7 +90,6 @@ export function useTtsGeneration(params: TtsGenerationParams) {
     setInserted(false)
   }, [releasePendingResult])
 
-  /** Dialog close: the timeline item keeps its URL when the clip was inserted. */
   const releaseResult = useCallback((keepInserted: boolean) => {
     if (!resultUrlRef.current) return
     if (!keepInserted) URL.revokeObjectURL(resultUrlRef.current)
@@ -164,7 +155,6 @@ export function useTtsGeneration(params: TtsGenerationParams) {
       abortRef.current = null
     }
 
-    // Dialog was closed/reopened — discard the stale result
     if (sessionIdRef.current !== session) return
 
     setIsGenerating(false)

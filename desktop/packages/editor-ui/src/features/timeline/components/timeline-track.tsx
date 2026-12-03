@@ -104,11 +104,6 @@ import { getTimelineTrackItemRangeIndex } from '../utils/timeline-item-range-ind
 
 const EMPTY_TRACK_ITEMS: TimelineItemType[] = []
 
-/**
- * Lightweight on-demand context menu for track gaps.
- * Only mounts the Radix ContextMenu tree when the user actually right-clicks a gap,
- * avoiding the per-frame Popper/Menu provider cascade during drag operations.
- */
 interface TrackGapContextMenuRequest {
   frame: number
   pointer: LazyContextMenuEventInit
@@ -208,23 +203,9 @@ type PendingDragPreview = {
 
 const MULTI_DROP_METADATA_CONCURRENCY = 3
 
-/**
- * Custom equality for TimelineTrack memo - only track identity matters.
- * Items and transitions are fetched from stores internally.
- */
 function areTrackPropsEqual(prev: TimelineTrackProps, next: TimelineTrackProps): boolean {
   return prev.track === next.track
 }
-
-/**
- * Timeline Track Component
- *
- * Renders a single timeline track with:
- * - All items belonging to this track
- * - Appropriate height based on track settings
- * - Generic container that accepts any item types
- * - Drag-and-drop support for media from library
- */
 
 export const TimelineTrack = memo(function TimelineTrack({ track }: TimelineTrackProps) {
   perfMarkRender('TimelineTrack')
@@ -266,10 +247,6 @@ export const TimelineTrack = memo(function TimelineTrack({ track }: TimelineTrac
   const pendingDragPreviewRef = useRef<PendingDragPreview | null>(null)
   const dragOverFlagsRef = useRef({ isDragOver: false, isExternalDragOver: false })
 
-  // Resolve inherited parent-group state through the store, but derive this
-  // row's own state directly from the current `track` prop. The store selector
-  // only re-runs when the tracks state changes; closing over `track` inside it
-  // can return the previous track state for one render after toggles.
   const parentInteractionState = useItemsStore((s) => {
     const parentGroup = track.parentTrackId
       ? s.tracks.find((t) => t.id === track.parentTrackId && t.isGroup)
@@ -292,11 +269,9 @@ export const TimelineTrack = memo(function TimelineTrack({ track }: TimelineTrac
   })
   const isDropDisabled = isTrackLocked
   const trackKind = getTrackKind(track)
-  // Virtualized items/transitions — only those overlapping the visible viewport + buffer
   const { visibleItems: trackItems, visibleTransitions: trackTransitions } = useVisibleItems(
     track.id,
   )
-  // Full item count — context-menu and overview policy must not depend on virtualization.
   const trackItemRangeIndex = useItemsStore((s) =>
     getTimelineTrackItemRangeIndex(s.itemsByTrackId[track.id] ?? EMPTY_TRACK_ITEMS),
   )
@@ -885,9 +860,6 @@ export const TimelineTrack = memo(function TimelineTrack({ track }: TimelineTrac
     updateDragOverFlags,
   ])
 
-  // Check if any item on this track is being dragged.
-  // Reads items from getState() inside the selector to avoid a separate useItemsStore
-  // subscription that would cause ALL tracks to re-render on every items-store change.
   const hasItemBeingDragged = useSelectionStore(
     useCallback(
       (s) => {
@@ -901,9 +873,6 @@ export const TimelineTrack = memo(function TimelineTrack({ track }: TimelineTrac
     ),
   )
 
-  // Check if a frame position is inside a real gap (between clips, not after the last clip).
-  // Reads full item list from store (not the virtualized subset) so gaps near viewport edges
-  // are detected correctly even when the clip after the gap is outside the visible buffer.
   const isFrameInGap = useCallback(
     (frame: number) => {
       const allTrackItems = useItemsStore.getState().itemsByTrackId[track.id]
@@ -911,31 +880,25 @@ export const TimelineTrack = memo(function TimelineTrack({ track }: TimelineTrac
 
       const sortedItems = allTrackItems.toSorted((a, b) => a.from - b.from)
 
-      // Check if frame is inside any clip
       for (const item of sortedItems) {
         if (frame >= item.from && frame < item.from + item.durationInFrames) {
-          return false // Inside a clip
+          return false
         }
       }
 
-      // Check if there's a clip AFTER this frame (otherwise it's just empty space, not a gap)
       const hasClipAfter = sortedItems.some((item) => item.from > frame)
       return hasClipAfter
     },
     [track.id],
   )
 
-  // Handle context menu on track (for empty space)
   const handleContextMenu = useCallback(
     (e: React.MouseEvent) => {
-      // Check if clicking on a clip (has data-item-id ancestor)
       const target = e.target as HTMLElement
       if (target.closest('[data-item-id], [data-item-context-anchor]')) {
-        // Let the clip's context menu handle it
         return
       }
 
-      // Calculate clicked frame position
       if (!trackRef.current) return
       const timelineContainer = trackRef.current.closest('.timeline-container') as HTMLElement
       if (!timelineContainer) return
@@ -945,7 +908,6 @@ export const TimelineTrack = memo(function TimelineTrack({ track }: TimelineTrac
       const offsetX = e.clientX - containerRect.left + scrollLeft
       const clickedFrame = pixelsToFrameNow(offsetX)
 
-      // Check if this frame is in a gap - just track the frame, let Radix handle menu
       if (isFrameInGap(clickedFrame)) {
         e.preventDefault()
         gapContextMenuTokenRef.current += 1
@@ -955,7 +917,6 @@ export const TimelineTrack = memo(function TimelineTrack({ track }: TimelineTrac
           token: gapContextMenuTokenRef.current,
         })
       } else {
-        // Clicked on a clip area, prevent track menu so clip menu can show
         e.preventDefault()
         setGapContextMenuRequest(null)
       }
@@ -963,7 +924,6 @@ export const TimelineTrack = memo(function TimelineTrack({ track }: TimelineTrac
     [isFrameInGap],
   )
 
-  // Handle closing the gap
   const handleCloseGap = useCallback(() => {
     if (gapContextMenuRequest) {
       closeGapAtPosition(track.id, gapContextMenuRequest.frame)
@@ -1247,10 +1207,7 @@ export const TimelineTrack = memo(function TimelineTrack({ track }: TimelineTrac
         className="relative"
         style={{
           height: `${track.height}px`,
-          // CSS containment tells browser this element's layout is independent
-          // This significantly improves scroll/paint performance for large timelines
           contain: 'layout style',
-          // Elevate track above others when it contains a dragging clip
           zIndex: hasItemBeingDragged ? 100 : undefined,
         }}
         onDragEnterCapture={handleDragEnterCapture}

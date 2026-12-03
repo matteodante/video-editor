@@ -3,15 +3,6 @@ import { useSelectionStore } from '@/shared/state/selection'
 import type { SnapTarget } from '../types/drag'
 import { useTimelineZoomContext } from '../contexts/timeline-zoom-context'
 
-/**
- * Timeline Guidelines Component
- *
- * Renders vertical snap line for the active snap target during drag operations
- * - Green line for magnetic snap (item edges)
- * - Primary color for playhead snap
- *
- * Only shows when actively snapping to magnetic or playhead targets
- */
 export function TimelineGuidelines() {
   const { frameToPixels } = useTimelineZoomContext()
   const containerRef = useRef<HTMLDivElement>(null)

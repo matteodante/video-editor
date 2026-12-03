@@ -22,11 +22,6 @@ function toResolvedTransform(transform: Transform): ResolvedTransform {
   }
 }
 
-/**
- * Gizmo transforms are authored in fully resolved canvas/world coordinates.
- * Render resolvers accept local preview overrides before applying parenting,
- * so convert the live world preview back into that local visual space first.
- */
 export function resolveGizmoWorldPreviewAsLocal({
   itemId,
   worldPreviewTransform,

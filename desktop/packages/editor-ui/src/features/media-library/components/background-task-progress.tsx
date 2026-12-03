@@ -11,9 +11,7 @@ interface BackgroundTaskProgressProps {
   meta?: ReactNode
   trailing?: ReactNode
   fillClassName: string
-  /** Optional per-item breakdown revealed via a disclosure toggle on the label. */
   details?: ReactNode
-  /** Accessible label for the expand/collapse toggle. */
   detailsToggleAriaLabel?: string
 }
 

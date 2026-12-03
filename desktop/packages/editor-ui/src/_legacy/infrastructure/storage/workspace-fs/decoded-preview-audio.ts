@@ -1,16 +1,3 @@
-/**
- * Decoded preview audio (for non-browser codecs like AC-3/EC-3) backed by
- * the workspace folder.
- *
- *   media/{mediaId}/cache/decoded-audio/meta.json            ← DecodedPreviewAudioMeta
- *   media/{mediaId}/cache/decoded-audio/bin-{N}.meta.json    ← DecodedPreviewAudioBin minus {left,right}
- *   media/{mediaId}/cache/decoded-audio/left-{N}.bin         ← Int16 PCM binary (left channel)
- *   media/{mediaId}/cache/decoded-audio/right-{N}.bin        ← Int16 PCM binary (right channel)
- *
- * Preserves the legacy API exactly: `get/saveDecodedPreviewAudio(id)`
- * where id is either `mediaId` (meta) or `${mediaId}:bin:${binIndex}` (bin).
- */
-
 import type {
   DecodedPreviewAudio,
   DecodedPreviewAudioBin,
@@ -49,8 +36,6 @@ function decodedAudioBinMetaPath(mediaId: string, binIndex: number): string[] {
   return [...decodedAudioDir(mediaId), `bin-${binIndex}.meta.json`]
 }
 
-/* ────────────────────────────── Read ─────────────────────────────────── */
-
 type StoredBinMeta = Omit<DecodedPreviewAudioBin, 'left' | 'right'>
 
 async function readMeta(
@@ -74,8 +59,6 @@ async function readBin(
   return { ...binMeta, left, right }
 }
 
-/* ────────────────────────────── Public API ───────────────────────────── */
-
 export async function getDecodedPreviewAudio(id: string): Promise<DecodedPreviewAudio | undefined> {
   const root = requireWorkspaceRoot()
   try {
@@ -90,11 +73,6 @@ export async function getDecodedPreviewAudio(id: string): Promise<DecodedPreview
   }
 }
 
-/**
- * Root-parameterized write. Identical format to {@link saveDecodedPreviewAudio}
- * but takes the workspace handle explicitly so it can run in a Web Worker that
- * was handed the workspace root (which has no module-global root of its own).
- */
 export async function writeDecodedPreviewAudioToRoot(
   root: WorkspaceRoot,
   data: DecodedPreviewAudio,

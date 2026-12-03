@@ -1,17 +1,3 @@
-/**
- * Named caption/subtitle look-and-feel presets.
- *
- * Each preset is a *patch* of style fields shared between {@link TextItem}
- * and {@link SubtitleSegmentItem}. Applying a preset overlays these onto
- * the target item(s).
- *
- * `layout` carries canvas-relative tweaks (font size, vertical position,
- * box width). They're stored as ratios of the canvas so the same preset
- * looks right on a 720p edit, a 1080p edit, and a vertical 9:16 edit
- * without per-resolution tuning. Resolved into absolute pixels at apply
- * time by `resolveCaptionStylePatch`.
- */
-
 import type { TransformProperties } from '@/types/transform'
 import type { SubtitleSegmentItem, TextItem } from '@/types/timeline'
 
@@ -37,18 +23,12 @@ export type CaptionStylePatch = Pick<
 export interface CaptionStylePreset {
   id: string
   label: string
-  /** i18n key for the one-line description shown as button tooltip. */
   hintKey: string
   patch: Omit<CaptionStylePatch, 'transform' | 'fontSize'>
-  /** Canvas-relative layout overrides — see top-of-file comment. */
   layout?: {
-    /** fontSize = round(canvasHeight * fontSizeRatio). */
     fontSizeRatio?: number
-    /** transform.y = round(canvasHeight * yRatio). 0 = vertical center, +ve = below. */
     yRatio?: number
-    /** transform.width = round(canvasWidth * widthRatio). */
     widthRatio?: number
-    /** transform.height = round(canvasHeight * heightRatio). */
     heightRatio?: number
   }
 }
@@ -166,11 +146,6 @@ export const CAPTION_STYLE_PRESETS: readonly CaptionStylePreset[] = [
   },
 ] as const
 
-/**
- * Heuristic match: pick the preset whose patch most closely matches the
- * given item's current style. Used to highlight the active preset chip in
- * the UI. Returns null when nothing matches well — the user has tweaked.
- */
 export function detectActiveCaptionPreset(
   item: SubtitleSegmentItem | (TextItem & { textRole?: 'caption' }),
 ): CaptionStylePreset | null {
@@ -180,12 +155,6 @@ export function detectActiveCaptionPreset(
   return null
 }
 
-/**
- * Resolve a preset into a fully concrete patch for the given canvas. Layout
- * ratios become absolute fontSize / transform values; the user's existing
- * transform.x / rotation / opacity is preserved so applying a preset
- * doesn't reset position tweaks the user made by hand.
- */
 export function resolveCaptionStylePatch(
   preset: CaptionStylePreset,
   canvasWidth: number,

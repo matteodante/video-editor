@@ -64,7 +64,6 @@ interface DataTextureCacheEntry {
 }
 
 interface SharedEffectPipelineState {
-  // Effect and compute pipelines are keyed `${format}|${id}`: the chain is compiled once per format.
   pipelines: Map<string, GPURenderPipeline>
   bindGroupLayouts: Map<string, GPUBindGroupLayout>
   computePipelines: Map<string, GPUComputePipeline>
@@ -84,7 +83,7 @@ function getLogger() {
 
 const FULLSCREEN_VERTEX = FULLSCREEN_QUAD_WGSL
 
-const BLIT_SHADER = /* wgsl */ `
+const BLIT_SHADER = `
 ${FULLSCREEN_VERTEX}
 @group(0) @binding(0) var texSampler: sampler;
 @group(0) @binding(1) var inputTex: texture_2d<f32>;
@@ -100,13 +99,7 @@ fn blitFragment(input: VertexOutput) -> @location(0) vec4f {
 }
 `
 
-/**
- * Copies a same-size texture into another, converting its format if they differ.
- * `textureLoad` at the fragment's own pixel is an exact read, so a same-format
- * copy is bit-identical and an 8-bit target rounds exactly once; effect textures
- * carry straight alpha, so unlike the canvas blit this does not premultiply.
- */
-const TEXTURE_CONVERT_SHADER = /* wgsl */ `
+const TEXTURE_CONVERT_SHADER = `
 ${FULLSCREEN_VERTEX}
 @group(0) @binding(0) var inputTex: texture_2d<f32>;
 @fragment
@@ -117,17 +110,9 @@ fn convertFragment(input: VertexOutput) -> @location(0) vec4f {
 }
 `
 
-/**
- * The two formats the chain runs in: the 8-bit one of a caller still on
- * today's path, and the precise path's `rgba16float`. The caller's output
- * texture picks one, so an 8-bit caller keeps today's pixels exactly (a half
- * float cannot hold an 8-bit code value exactly) while the precise path gets
- * the float chain.
- */
 const BYTE_CHAIN_FORMAT: EffectChainFormat = 'rgba8unorm'
 const CHAIN_FORMATS: readonly EffectChainFormat[] = [BYTE_CHAIN_FORMAT, EFFECT_TEXTURE_FORMAT]
 
-/** The chain format for a boundary texture's format, or null when it is neither. */
 function chainFormatFor(format: GPUTextureFormat): EffectChainFormat | null {
   return (CHAIN_FORMATS as readonly GPUTextureFormat[]).includes(format)
     ? (format as EffectChainFormat)
@@ -152,7 +137,7 @@ const INLINE_COLOR_EFFECT_KINDS = new Map<string, number>([
   ['gpu-threshold', 13],
 ])
 
-const COLOR_BATCH_SHADER = /* wgsl */ `
+const COLOR_BATCH_SHADER = `
 struct ColorOp {
   header: vec4u,
   values0: vec4f,
@@ -268,15 +253,7 @@ function planEffectPasses(
   return passes
 }
 
-/**
- * Shader for importing an external video texture (texture_external) into the
- * ping texture with positioning. Uses importExternalTexture for zero-copy
- * GPU access to the video decoder's output buffer.
- *
- * destRect uniform: (left, top, right, bottom) in UV space [0..1].
- * Pixels outside the rect are transparent; pixels inside sample the video.
- */
-const IMPORT_EXTERNAL_SHADER = /* wgsl */ `
+const IMPORT_EXTERNAL_SHADER = `
 ${FULLSCREEN_VERTEX}
 @group(0) @binding(0) var texSampler: sampler;
 @group(0) @binding(1) var videoTex: texture_external;
@@ -305,7 +282,6 @@ function getExternalImageSourceDimensions(source: GpuExternalImageSource): {
   width: number
   height: number
 } {
-  // The export worker has no DOM element classes (DroneClean: an unguarded check threw there).
   if (typeof HTMLVideoElement !== 'undefined' && source instanceof HTMLVideoElement) {
     return { width: source.videoWidth, height: source.videoHeight }
   }
@@ -319,31 +295,24 @@ function getExternalImageSourceDimensions(source: GpuExternalImageSource): {
   return { width: sizedSource.width, height: sizedSource.height }
 }
 
-/** Whether a texture is exactly the frame's size — a chain never crops or pads. */
 function isFrameSized(texture: GPUTexture, width: number, height: number): boolean {
   return texture.width === width && texture.height === height
 }
 
 export class EffectsPipeline {
-  /** Immutable shader pipelines are device-owned and safe to share across render sessions. */
   private static sharedPipelineState = new WeakMap<GPUDevice, SharedEffectPipelineState>()
 
   private device: GPUDevice
   private format: GPUTextureFormat
   private pipelines = new Map<string, GPURenderPipeline>()
   private bindGroupLayouts = new Map<string, GPUBindGroupLayout>()
-  // Compute-variant effects (definition.compute set) get their own pipeline +
-  // layout maps; the fragment maps above stay untouched. Both are keyed
-  // `${format}|${id}` because the storage format is part of the layout.
   private computePipelines = new Map<string, GPUComputePipeline>()
   private computeBindGroupLayouts = new Map<string, GPUBindGroupLayout>()
   private sampler: GPUSampler
   private blitPipeline: GPURenderPipeline | null = null
   private blitBindGroupLayout: GPUBindGroupLayout | null = null
-  // Format-converting copy at the chain's boundary: one pipeline per target format.
   private convertBindGroupLayout: GPUBindGroupLayout | null = null
   private convertPipelines = new Map<GPUTextureFormat, GPURenderPipeline | null>()
-  // importExternalTexture pipeline for zero-copy video → GPU, one per chain format
   private importPipelines = new Map<string, GPURenderPipeline>()
   private importBindGroupLayout: GPUBindGroupLayout | null = null
   private importUniformBuffer: GPUBuffer | null = null
@@ -356,27 +325,17 @@ export class EffectsPipeline {
   private texFormat: GPUTextureFormat | null = null
   private initialized = false
 
-  // Reusable uniform buffers per effect-chain pass. A pass must own its buffer
-  // because multiple passes are encoded before the command buffer is submitted.
   private uniformBuffers: GPUBuffer[] = []
-  // Cached texture views for ping/pong (recreated when textures change)
   private pingView: GPUTextureView | null = null
   private pongView: GPUTextureView | null = null
-  // Cached bind groups keyed by "effectId:ping|pong" — invalidated when textures change
   private effectBindGroupCache = new Map<string, GPUBindGroup>()
-  // Auxiliary data textures (curve/color LUTs) keyed by "passIndex:effectType".
-  // Contents are rewritten in place when the build key changes; the texture is
-  // recreated (and bind groups invalidated) only when dimensions change.
   private dataTextureCache = new Map<string, DataTextureCacheEntry>()
-  // Cached blit bind groups for ping/pong input views
   private blitBindGroupPing: GPUBindGroup | null = null
   private blitBindGroupPong: GPUBindGroup | null = null
-  // Reusable offscreen canvas for applyEffectsToCanvas output (non-batch)
   private outputCanvas: OffscreenCanvas | null = null
   private outputCtx: GPUCanvasContext | null = null
   private outputW = 0
   private outputH = 0
-  // Pooled output mode: per-item output canvases for deferred compositing
   private poolMode = false
   private outputPool: { canvas: OffscreenCanvas; ctx: GPUCanvasContext; w: number; h: number }[] =
     []
@@ -388,9 +347,6 @@ export class EffectsPipeline {
     this.sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' })
   }
 
-  // Cached GPU device — requesting a WebGPU adapter + device is the most
-  // expensive single operation (~50-100ms). Cache it so subsequent
-  // EffectsPipeline instances skip the device request entirely.
   private static _cachedDevice: GPUDevice | null = null
   private static _devicePromise: Promise<GPUDevice | null> | null = null
 
@@ -438,7 +394,6 @@ export class EffectsPipeline {
 
     const shared = EffectsPipeline.sharedPipelineState.get(this.device)
     if (shared) {
-      // Keep per-instance maps so destroy() cannot invalidate another renderer.
       this.pipelines = new Map(shared.pipelines)
       this.bindGroupLayouts = new Map(shared.bindGroupLayouts)
       this.computePipelines = new Map(shared.computePipelines)
@@ -454,7 +409,6 @@ export class EffectsPipeline {
       return
     }
 
-    // Create blit (passthrough) pipeline for final canvas output
     this.createBlitPipeline()
     this.createImportResources()
     this.createColorBatchResources()
@@ -519,7 +473,6 @@ export class EffectsPipeline {
     return this.convertBindGroupLayout
   }
 
-  /** The copy pipeline for a boundary target format, compiled once per format. */
   private getConvertPipeline(format: GPUTextureFormat): GPURenderPipeline | null {
     const cached = this.convertPipelines.get(format)
     if (cached !== undefined) return cached
@@ -546,14 +499,6 @@ export class EffectsPipeline {
     return pipeline
   }
 
-  /**
-   * Copy one same-size texture into another in the encoder, converting formats
-   * when they differ. The source is read with `textureLoad` at each pixel, so no
-   * sampling filter can touch it; the target is where an 8-bit format rounds.
-   *
-   * The source must be sampled (`TEXTURE_BINDING`), the target rendered into
-   * (`RENDER_ATTACHMENT`); neither needs `COPY_SRC`/`COPY_DST`.
-   */
   private encodeTextureConvert(
     commandEncoder: GPUCommandEncoder,
     sourceView: GPUTextureView,
@@ -591,14 +536,12 @@ export class EffectsPipeline {
           ],
         })
       }
-      // Per instance: it carries one call's destination rect.
       this.importUniformBuffer?.destroy()
       this.importUniformBuffer = this.device.createBuffer({
-        size: 16, // vec4f = 4 floats × 4 bytes
+        size: 16,
         usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
       })
     } catch {
-      // importExternalTexture may not be supported — fall back to copyExternalImageToTexture path
       this.importBindGroupLayout = null
       this.importUniformBuffer?.destroy()
       this.importUniformBuffer = null
@@ -673,7 +616,6 @@ export class EffectsPipeline {
         }),
       )
     } catch (error) {
-      // Keep the established one-pass-per-effect path as a capability fallback.
       getLogger().warn(`Failed to create the ${format} inline color batch pipeline`, error)
     }
   }
@@ -740,8 +682,6 @@ export class EffectsPipeline {
     effect: GpuEffectDefinition,
   ): void {
     try {
-      // WGSL has no generic storage format: the effect declares the token and
-      // the pipeline substitutes the chain format it is compiled for.
       const shaderCode = `${COMMON_WGSL}\n${effect.shader.replaceAll(
         EFFECT_CHAIN_STORAGE_FORMAT,
         format,
@@ -751,8 +691,6 @@ export class EffectsPipeline {
         code: shaderCode,
       })
 
-      // Compute layout: input as a loadable texture (no sampler — textureLoad),
-      // output as a write-only storage texture, uniforms at binding 2.
       const entries: GPUBindGroupLayoutEntry[] = [
         { binding: 0, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: 'float' } },
         {
@@ -798,9 +736,6 @@ export class EffectsPipeline {
     const desc: GPUTextureDescriptor = {
       size: { width: w, height: h },
       format,
-      // STORAGE_BINDING lets compute-variant effects write these textures via
-      // textureStore. rgba16float is a core writable-storage format, so this
-      // needs no extra device feature. Fragment effects ignore the extra usage.
       usage:
         GPUTextureUsage.TEXTURE_BINDING |
         GPUTextureUsage.STORAGE_BINDING |
@@ -812,7 +747,6 @@ export class EffectsPipeline {
     this.pongTexture = this.device.createTexture(desc)
     this.pingView = this.pingTexture.createView()
     this.pongView = this.pongTexture.createView()
-    // Invalidate bind group caches — they reference old texture views
     this.effectBindGroupCache.clear()
     this.blitBindGroupPing = null
     this.blitBindGroupPong = null
@@ -821,11 +755,6 @@ export class EffectsPipeline {
     this.texFormat = format
   }
 
-  /**
-   * Ensure the auxiliary data texture for this pass is up to date.
-   * Rewrites contents in place when only the data changed; recreates the
-   * texture (invalidating cached bind groups) when dimensions changed.
-   */
   private getOrUpdateDataTexture(
     passIndex: number,
     effect: GpuEffectInstance,
@@ -860,7 +789,6 @@ export class EffectsPipeline {
     return entry.view
   }
 
-  /** Reuse the cached texture when dimensions match; otherwise recreate it. */
   private acquireDataTextureEntry(
     cacheId: string,
     effectType: string,
@@ -897,7 +825,6 @@ export class EffectsPipeline {
       depth: payload.depth,
     }
     this.dataTextureCache.set(cacheId, entry)
-    // Bind groups reference the old texture view — rebuild them lazily.
     this.effectBindGroupCache.clear()
     return entry
   }
@@ -1001,14 +928,8 @@ export class EffectsPipeline {
         this.device.queue.writeBuffer(uniformBuffer, 0, uniformData.buffer)
       }
 
-      // Bind groups are cached by pass, effect type, and input view identity.
-      // Uniform contents change via writeBuffer, but each encoded pass gets a
-      // stable buffer object of its own, so the cached group stays valid.
       const viewKey = inputView === this.pingView ? 'ping' : 'pong'
 
-      // Compute-variant effects: read input via textureLoad, scatter to the
-      // output storage texture. Output is the opposite ping/pong texture, so no
-      // read-after-write hazard within the pass.
       if (definition.compute) {
         const computePipeline = this.computePipelines.get(`${format}|${effect.type}`)
         const computeLayout = this.computeBindGroupLayouts.get(`${format}|${effect.type}`)
@@ -1048,7 +969,6 @@ export class EffectsPipeline {
       const layout = this.bindGroupLayouts.get(effect.type)
       if (!pipeline || !layout) continue
 
-      // Auxiliary data texture (curve/color LUT) — kept current before binding.
       let dataTextureView: GPUTextureView | null = null
       if (definition.dataTexture) {
         dataTextureView = this.getOrUpdateDataTexture(passIndex, effect, definition)
@@ -1097,11 +1017,6 @@ export class EffectsPipeline {
     return inputTex
   }
 
-  /**
-   * Finish a chain whose source already sits in the ping texture: run the
-   * effects and write the result into the caller's texture through the
-   * conversion pass. The caller has checked the ping/pong pair.
-   */
   private finishChainIntoTexture(
     commandEncoder: GPUCommandEncoder,
     effects: GpuEffectInstance[],
@@ -1139,21 +1054,11 @@ export class EffectsPipeline {
     }
   }
 
-  /**
-   * Begin pooled output mode. Each applyEffectsToCanvas call gets its own
-   * output canvas from a pool and submits immediately. This allows the GPU
-   * to pipeline work across items. Callers should defer compositing
-   * (drawImage) until all items are processed — the first drawImage stalls
-   * for all preceding GPU work, subsequent ones are free.
-   */
   beginBatch(): void {
     this.poolMode = true
     this.batchIndex = 0
   }
 
-  /**
-   * End pooled output mode. Reset pool index for next frame.
-   */
   endBatch(): void {
     this.poolMode = false
     this.batchIndex = 0
@@ -1193,20 +1098,6 @@ export class EffectsPipeline {
     return entry
   }
 
-  /**
-   * Apply effects to a canvas source and return a canvas with the result.
-   * Zero-copy input via copyExternalImageToTexture, GPU-rendered output.
-   *
-   * The chain runs in `rgba8unorm`: the source and the canvas are both 8-bit, so
-   * this is today's path and keeps its exact pixels (the precise path's float
-   * chain reaches the canvas through a texture output instead).
-   *
-   * In pool mode (beginBatch/endBatch): each call gets its own output canvas
-   * from a pool and submits immediately. The GPU pipelines work across items.
-   * Callers should defer compositing (drawImage) until all items are processed.
-   *
-   * Outside pool mode: uses a single reusable output canvas.
-   */
   applyEffectsToCanvas(
     source: OffscreenCanvas | HTMLCanvasElement | HTMLVideoElement,
     effects: GpuEffectInstance[],
@@ -1218,7 +1109,6 @@ export class EffectsPipeline {
     const { width: w, height: h } = getExternalImageSourceDimensions(source)
     if (w < 2 || h < 2) return null
 
-    // Get output canvas — from pool in pool mode, reusable single otherwise
     let outCanvas: OffscreenCanvas
     let outCtx: GPUCanvasContext
 
@@ -1242,7 +1132,6 @@ export class EffectsPipeline {
     this.ensurePingPong(w, h, BYTE_CHAIN_FORMAT)
     if (!this.pingTexture || !this.pongTexture) return null
 
-    // Upload source → GPU texture (zero-copy path, no ImageData)
     this.device.queue.copyExternalImageToTexture(
       { source, flipY: false },
       { texture: this.pingTexture },
@@ -1261,7 +1150,6 @@ export class EffectsPipeline {
       BYTE_CHAIN_FORMAT,
     )
 
-    // Blit to output canvas (cached bind group for ping/pong input)
     const isPingFinal = finalTex === this.pingTexture
     const blitBindGroup = isPingFinal
       ? (this.blitBindGroupPing ??= this.device.createBindGroup({
@@ -1290,19 +1178,6 @@ export class EffectsPipeline {
     return outCanvas
   }
 
-  /**
-   * Apply effects into a caller-owned GPU texture.
-   *
-   * This keeps the effect output GPU-native for downstream passes such as
-   * transitions or compositing. The source is still uploaded when it is a canvas,
-   * but the effect result no longer bounces through a WebGPU canvas just to be
-   * uploaded again by the next GPU stage.
-   *
-   * The chain runs in the output texture's format: `EFFECT_TEXTURE_FORMAT` for
-   * the precise path, `rgba8unorm` for the 8-bit path, which keeps today's
-   * pixels exactly. A conversion pass writes the result, so the output must be
-   * renderable; with no effects the source is uploaded straight into it.
-   */
   applyEffectsToTexture(
     source: GpuExternalImageSource,
     effects: GpuEffectInstance[],
@@ -1341,18 +1216,6 @@ export class EffectsPipeline {
     return true
   }
 
-  /**
-   * Apply effects from one GPU texture into another: the source texture in, the
-   * texture the composite reads out.
-   *
-   * Both textures may be `EFFECT_TEXTURE_FORMAT` (the precise path) or
-   * `rgba8unorm` (the preview's 8-bit path), and the two may differ. The chain
-   * runs in the output texture's format, so an 8-bit output keeps today's
-   * pixels exactly; the source is read by a conversion pass into the ping
-   * texture and the result is written by another into the output. The source
-   * must be sampled and the output renderable, but neither needs
-   * `COPY_SRC`/`COPY_DST`.
-   */
   applyTextureEffectsToTexture(
     sourceTexture: GPUTexture,
     effects: GpuEffectInstance[],
@@ -1406,13 +1269,6 @@ export class EffectsPipeline {
     return true
   }
 
-  /**
-   * Apply effects directly from an HTMLVideoElement via importExternalTexture.
-   * Zero-copy: the GPU reads directly from the video decoder's output buffer.
-   * Positions the video at `destRect` on a canvas of `canvasWidth × canvasHeight`.
-   *
-   * Falls back to null if importExternalTexture is not supported or fails.
-   */
   applyEffectsToVideo(
     video: HTMLVideoElement,
     effects: GpuEffectInstance[],
@@ -1431,7 +1287,6 @@ export class EffectsPipeline {
     const h = canvasHeight
     if (w < 2 || h < 2) return null
 
-    // Get output canvas
     let outCanvas: OffscreenCanvas
     let outCtx: GPUCanvasContext
     if (this.poolMode) {
@@ -1454,15 +1309,13 @@ export class EffectsPipeline {
     this.ensurePingPong(w, h, BYTE_CHAIN_FORMAT)
     if (!this.pingTexture || !this.pongTexture) return null
 
-    // Import video as external texture (truly zero-copy — no pixel transfer)
     let externalTexture: GPUExternalTexture
     try {
       externalTexture = this.device.importExternalTexture({ source: video })
     } catch {
-      return null // importExternalTexture failed — caller should fall back
+      return null
     }
 
-    // Compute destination rect in UV space [0..1]
     const uvRect = new Float32Array([
       destRect.x / w,
       destRect.y / h,
@@ -1473,7 +1326,6 @@ export class EffectsPipeline {
 
     const commandEncoder = this.device.createCommandEncoder()
 
-    // Pass 1: Import external texture → ping texture (with positioning)
     const importBindGroup = this.device.createBindGroup({
       layout: this.importBindGroupLayout,
       entries: [
@@ -1498,7 +1350,6 @@ export class EffectsPipeline {
     importPass.draw(6)
     importPass.end()
 
-    // Pass 2+: Effect chain (ping/pong as usual)
     const finalTex = this.runEffectChain(
       commandEncoder,
       enabled,
@@ -1509,7 +1360,6 @@ export class EffectsPipeline {
       BYTE_CHAIN_FORMAT,
     )
 
-    // Final blit to output canvas (cached bind group for ping/pong input)
     const isPingFinal = finalTex === this.pingTexture
     const blitBindGroup = isPingFinal
       ? (this.blitBindGroupPing ??= this.device.createBindGroup({
@@ -1538,20 +1388,6 @@ export class EffectsPipeline {
     return outCanvas
   }
 
-  /**
-   * Like applyEffectsToVideo, but writes the result into a caller-owned
-   * GPUTexture instead of blitting to a WebGPU canvas. Keeps the effected video
-   * frame GPU-native so it can be fed straight into the GPU compositor as a
-   * layer — avoiding the per-item `drawImage(gpuCanvas -> 2D canvas)` readback
-   * the canvas-output path forces during preview compositing.
-   *
-   * Zero-copy source (importExternalTexture). Returns false if
-   * importExternalTexture is unsupported, the video isn't ready, the output
-   * texture's dimensions don't match canvasWidth/canvasHeight, or its format is
-   * neither boundary format. The chain runs in that format, so an 8-bit output
-   * keeps today's pixels exactly; the result reaches it through a conversion
-   * pass, so it must be renderable.
-   */
   applyEffectsToVideoTexture(
     video: HTMLVideoElement,
     effects: GpuEffectInstance[],
@@ -1592,7 +1428,6 @@ export class EffectsPipeline {
 
     const commandEncoder = this.device.createCommandEncoder()
 
-    // Pass 1: import external video texture → ping (with positioning).
     const importBindGroup = this.device.createBindGroup({
       layout: this.importBindGroupLayout,
       entries: [
@@ -1616,7 +1451,6 @@ export class EffectsPipeline {
     importPass.draw(6)
     importPass.end()
 
-    // Pass 2+: effect chain (a no-op when empty — ping already holds the frame).
     if (!this.finishChainIntoTexture(commandEncoder, enabled, w, h, chainFormat, outputTexture)) {
       return false
     }
@@ -1643,9 +1477,6 @@ export class EffectsPipeline {
     this.poolMode = false
     this.outputPool = []
     this.batchIndex = 0
-    // `uniformBuffers` is indexed by effect position, so a skipped or
-    // uniform-less effect leaves a hole. `for...of` yields `undefined` for
-    // sparse holes (unlike `.forEach`), so guard before destroying.
     for (const buf of this.uniformBuffers) {
       buf?.destroy()
     }

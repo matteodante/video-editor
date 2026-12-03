@@ -28,7 +28,6 @@ const log = createLogger('Export')
 export interface ExportsDialogProps {
   open: boolean
   onClose: () => void
-  /** Active project — new renders save to `projects/<id>/exports/`. */
   projectId: string
 }
 
@@ -125,7 +124,6 @@ function ExportsList({ projectId }: { projectId: string }) {
   const { t } = useTranslation()
   const [entries, setEntries] = useState<ExportFileEntry[] | null>(null)
   const [loading, setLoading] = useState(false)
-  // Re-list whenever a job finishes saving a new file.
   const completedCount = useRenderQueueStore(
     (s) => s.jobs.filter((j) => j.status === 'completed').length,
   )
@@ -193,11 +191,6 @@ function ExportsList({ projectId }: { projectId: string }) {
   )
 }
 
-/**
- * Dedicated dialog for the render queue and the saved export files. The Queue
- * tab shows this session's jobs; the Exports tab browses the project's
- * `projects/<id>/exports/` folder and lets you download / delete them.
- */
 export function ExportsDialog({ open, onClose, projectId }: ExportsDialogProps) {
   const { t } = useTranslation()
   const activeCount = useRenderQueueStore(

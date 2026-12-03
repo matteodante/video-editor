@@ -1,10 +1,3 @@
-/**
- * Media metadata store backed by the native disk workspace (`media/{id}/metadata.json`).
- *
- * Linked local files record `storageType: 'path'` with `filePath` pointing directly
- * to the original disk file (validated via `window.editorHost.files.statPaths`).
- */
-
 import type { MediaMetadata } from '@/types/storage'
 import { createLogger } from '@/shared/logging/logger'
 import { getHostBridge } from '@/studio/desktop/bridge'

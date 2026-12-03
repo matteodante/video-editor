@@ -1,7 +1,3 @@
-//! A project's engine opened and closed again and again (M2's lifecycle): once a playback is dropped, its threads have
-//! ended, its decoders are closed, its frames' leases are back, and the GPU memory it took is given back (the same after
-//! the fifth close as after the first). One test in its own binary: the counters are the process's.
-
 use editor_core::project::Project;
 use editor_engine::playback::{Delivered, Playback, ProjectSetup, live_threads};
 use editor_engine::schedule::Request;
@@ -26,7 +22,6 @@ const PROJECT: &str = r##"{"schemaVersion": 15, "id": "p", "name": "p",
       "sourceWidth": 256, "sourceHeight": 144, "sourceFps": 30, "sourceStart": 10, "sourceDuration": 50, "speed": 1}],
     "transitions": [], "keyframes": [], "compositions": []}}"##;
 
-/// Targets that are handed over and given back at once.
 struct Slots {
     targets: Vec<(wgpu::Texture, u64, bool)>,
 }
@@ -123,7 +118,6 @@ fn open_play_close(clip: &Path) {
     .expect("the playback");
     assert_eq!(live_threads(), 2, "two threads while it is open");
     playback.request(Request::Play { from: 50 }).expect("play");
-    // across the cut at 60, into the second clip's reader
     for _ in 0..20 {
         let f = frames.recv_timeout(WAIT).expect("a frame");
         playback.release(f.frame.0, f.frame.1);
@@ -132,7 +126,6 @@ fn open_play_close(clip: &Path) {
     let f = frames.recv_timeout(WAIT).expect("the still");
     playback.release(f.frame.0, f.frame.1);
     assert_eq!(playback.failure(), None);
-    // closed in the middle of making more (a play, its ring full)
     playback
         .request(Request::Play { from: 0 })
         .expect("play again");
@@ -160,7 +153,6 @@ fn a_closed_project_leaves_nothing_behind() {
             memory.push(bytes);
         }
     }
-    // the GPU memory after each close: no growth from the first close to the last (Metal's count; none elsewhere yet)
     if let (Some(first), Some(last)) = (memory.first(), memory.last()) {
         assert!(
             *last <= first + (8 << 20),

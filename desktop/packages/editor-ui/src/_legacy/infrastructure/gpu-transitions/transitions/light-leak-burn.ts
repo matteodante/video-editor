@@ -8,7 +8,7 @@ export const lightLeakBurn: GpuTransitionDefinition = {
   directions: ['from-left', 'from-right', 'from-top', 'from-bottom'],
   entryPoint: 'lightLeakBurnFragment',
   uniformSize: 48,
-  shader: /* wgsl */ `
+  shader: `
 struct LightLeakBurnParams {
   progress: f32,
   width: f32,

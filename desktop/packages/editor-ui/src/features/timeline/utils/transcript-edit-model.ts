@@ -1,33 +1,16 @@
-/**
- * Pure model for the transcript editor.
- *
- * Turns the Whisper word-level transcript of one or more selected clips into a
- * flat, document-ordered list of {@link TranscriptToken}s. Each token carries
- * both its source-time span (seconds, for building removal ranges) and its
- * timeline-frame span (for click-to-seek and active-word highlighting).
- *
- * Kept free of store access so it can be unit-tested directly — callers resolve
- * the per-media transcripts and hand them in.
- */
-
 import type { TimelineItem } from '@/types/timeline'
 import type { MediaTranscript, MediaTranscriptWord } from '@/types/storage'
 import { getItemSourceSpanSeconds, sourceSecondsToTimelineFrame } from './media-item-frames'
 import type { RemoveSilenceRange } from '../stores/actions/edit/range-removal-actions'
 
 export interface TranscriptToken {
-  /** Stable identity for React keys and selection — `${itemId}:${wordIndex}`. */
   key: string
   itemId: string
   mediaId: string
   text: string
-  /** Word start in source-native seconds. */
   sourceStart: number
-  /** Word end in source-native seconds. */
   sourceEnd: number
-  /** Inclusive timeline frame where the word begins. */
   startFrame: number
-  /** Exclusive timeline frame where the word ends. */
   endFrame: number
 }
 
@@ -51,25 +34,14 @@ function collectWords(transcript: MediaTranscript): MediaTranscriptWord[] {
     .toSorted((left, right) => left.start - right.start)
 }
 
-/**
- * Build the document-ordered token list for the given clips. Words that fall
- * outside a clip's trimmed source span are dropped, so a trimmed clip only
- * shows the words it actually contains.
- */
 export function buildTranscriptTokens(
   items: readonly TimelineItem[],
   transcriptsByMediaId: Readonly<Record<string, MediaTranscript | undefined>>,
   timelineFps: number,
 ): TranscriptToken[] {
   const tokens: TranscriptToken[] = []
-  // Timeline ranges already emitted per media. A linked audio companion shares
-  // the exact `from`/duration of its video, so deduping on the timeline range
-  // (rather than the source span, which can differ between a video and its
-  // separately-based audio frames) reliably drops the companion. Distinct trims
-  // of the same media sit at different timeline positions and are both kept.
   const acceptedRangesByMedia = new Map<string, Array<{ from: number; to: number }>>()
 
-  // Prefer the video item when a video/audio pair covers the same range.
   const ordered = [...items].sort((a, b) => Number(a.type !== 'video') - Number(b.type !== 'video'))
 
   for (const item of ordered) {
@@ -88,7 +60,6 @@ export function buildTranscriptTokens(
 
     const words = collectWords(transcript)
     words.forEach((word, index) => {
-      // Keep any word that overlaps the trimmed clip, even partially.
       if (word.end <= span.start || word.start >= span.end) return
 
       const clampedStart = Math.max(word.start, span.start)
@@ -108,11 +79,6 @@ export function buildTranscriptTokens(
 
   const sorted = tokens.toSorted((left, right) => left.startFrame - right.startFrame)
 
-  // Final safety net: collapse tokens identical in text AND exact timeline timing.
-  // Two sources of the same spoken content (a linked companion, or the same
-  // footage imported as separate media so it escapes per-media dedup above) emit
-  // word-for-word identical, identically-timed tokens. Genuinely distinct clips
-  // map to different frames, so real repeated words are preserved.
   const seen = new Set<string>()
   return sorted.filter((token) => {
     const signature = `${token.startFrame}:${token.endFrame}:${token.text}`
@@ -122,11 +88,6 @@ export function buildTranscriptTokens(
   })
 }
 
-/**
- * Index of the token under the playhead, or -1. Picks the word whose
- * [startFrame, endFrame) contains the frame; if the playhead sits in a gap
- * between words it returns -1.
- */
 export function findActiveTokenIndex(
   tokens: readonly TranscriptToken[],
   currentFrame: number,
@@ -136,12 +97,6 @@ export function findActiveTokenIndex(
   )
 }
 
-/**
- * Group a contiguous selection of tokens into source-time removal ranges keyed
- * by mediaId. Consecutive tokens from the same clip merge into one span (so the
- * silence between selected words is removed too); a selection that crosses clip
- * boundaries yields one range per clip run.
- */
 export function buildRemovalRangesByMediaId(
   selectedTokens: readonly TranscriptToken[],
 ): Record<string, RemoveSilenceRange[]> {
@@ -174,7 +129,6 @@ export function buildRemovalRangesByMediaId(
   return rangesByMediaId
 }
 
-/** Resolve a contiguous index range [anchor, focus] into the tokens it covers. */
 export function getSelectedTokenSlice(
   tokens: readonly TranscriptToken[],
   anchorIndex: number,

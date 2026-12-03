@@ -21,7 +21,6 @@ interface TimelinePreviewScrubberProps {
   zIndex?: number
 }
 
-/** Main timeline adapter for the shared preview scrubber visual. */
 export function TimelinePreviewScrubber({
   inRuler = false,
   maxFrame,

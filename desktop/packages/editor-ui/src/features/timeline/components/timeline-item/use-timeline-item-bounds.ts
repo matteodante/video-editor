@@ -14,16 +14,13 @@ interface UseTimelineItemBoundsParams {
   previewBaseItem: TimelineItemType
   fps: number
 
-  // Trim state
   isTrimming: boolean
   trimHandle: 'start' | 'end' | null
   trimDelta: number
 
-  // Stretch state
   isStretching: boolean
   stretchFeedback: RateStretchVisualFeedback | null
 
-  // Slip/slide
   isSlipSlideActive: boolean
   slipEditDelta: number
   slideEditOffset: number
@@ -32,7 +29,6 @@ interface UseTimelineItemBoundsParams {
   slideLeftNeighborForSlidItem: TimelineItemType | null
   slideRightNeighborForSlidItem: TimelineItemType | null
 
-  // Rolling/ripple/track-push
   rollingEditDelta: number
   rollingEditHandle: 'start' | 'end' | null
   rippleEditOffset: number

@@ -23,13 +23,10 @@ import {
 } from '../services/subtitle-sidecar-service'
 
 interface EmbeddedSubtitleTrackPickerProps {
-  /** When non-null, the picker is open scanning/listing tracks for this media. */
   media: MediaMetadata | null
-  /** Resolved blob — caller is responsible for permission + opening. */
   blob: Blob | null
   onClose: () => void
   onTrackPicked: (track: EmbeddedSubtitleTrack) => void
-  /** Optional notice rendered in the body (used to surface scan errors). */
   errorMessage?: string | null
 }
 

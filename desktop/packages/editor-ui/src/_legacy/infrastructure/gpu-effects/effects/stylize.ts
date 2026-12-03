@@ -10,7 +10,7 @@ export const vignette: GpuEffectDefinition = {
   category: 'stylize',
   entryPoint: 'vignetteFragment',
   uniformSize: 16,
-  shader: /* wgsl */ `
+  shader: `
 struct VignetteParams { amount: f32, size: f32, softness: f32, roundness: f32 };
 @group(0) @binding(0) var texSampler: sampler;
 @group(0) @binding(1) var inputTex: texture_2d<f32>;
@@ -78,7 +78,7 @@ export const grain: GpuEffectDefinition = {
   category: 'stylize',
   entryPoint: 'grainFragment',
   uniformSize: 16,
-  shader: /* wgsl */ `
+  shader: `
 struct GrainParams { amount: f32, size: f32, speed: f32, time: f32 };
 @group(0) @binding(0) var texSampler: sampler;
 @group(0) @binding(1) var inputTex: texture_2d<f32>;
@@ -147,7 +147,7 @@ export const sharpen: GpuEffectDefinition = {
   category: 'stylize',
   entryPoint: 'sharpenFragment',
   uniformSize: 16,
-  shader: /* wgsl */ `
+  shader: `
 struct SharpenParams { amount: f32, radius: f32, width: f32, height: f32 };
 @group(0) @binding(0) var texSampler: sampler;
 @group(0) @binding(1) var inputTex: texture_2d<f32>;
@@ -203,7 +203,7 @@ export const posterize: GpuEffectDefinition = {
   category: 'stylize',
   entryPoint: 'posterizeFragment',
   uniformSize: 16,
-  shader: /* wgsl */ `
+  shader: `
 struct PosterizeParams { levels: f32, _p1: f32, _p2: f32, _p3: f32 };
 @group(0) @binding(0) var texSampler: sampler;
 @group(0) @binding(1) var inputTex: texture_2d<f32>;
@@ -235,7 +235,7 @@ export const glow: GpuEffectDefinition = {
   category: 'stylize',
   entryPoint: 'glowFragment',
   uniformSize: 32,
-  shader: /* wgsl */ `
+  shader: `
 struct GlowParams {
   amount: f32, threshold: f32, radius: f32, softness: f32,
   width: f32, height: f32, rings: f32, samplesPerRing: f32,
@@ -350,7 +350,7 @@ export const edgeDetect: GpuEffectDefinition = {
   category: 'stylize',
   entryPoint: 'edgeDetectFragment',
   uniformSize: 16,
-  shader: /* wgsl */ `
+  shader: `
 struct EdgeDetectParams { strength: f32, width: f32, height: f32, invertFlag: f32 };
 @group(0) @binding(0) var texSampler: sampler;
 @group(0) @binding(1) var inputTex: texture_2d<f32>;
@@ -395,7 +395,7 @@ export const scanlines: GpuEffectDefinition = {
   category: 'stylize',
   entryPoint: 'scanlinesFragment',
   uniformSize: 16,
-  shader: /* wgsl */ `
+  shader: `
 struct ScanlinesParams { density: f32, opacity: f32, speed: f32, time: f32 };
 @group(0) @binding(0) var texSampler: sampler;
 @group(0) @binding(1) var inputTex: texture_2d<f32>;
@@ -454,7 +454,7 @@ export const colorGlitch: GpuEffectDefinition = {
   category: 'stylize',
   entryPoint: 'colorGlitchFragment',
   uniformSize: 16,
-  shader: /* wgsl */ `
+  shader: `
 struct ColorGlitchParams { intensity: f32, speed: f32, time: f32, _pad: f32 };
 @group(0) @binding(0) var texSampler: sampler;
 @group(0) @binding(1) var inputTex: texture_2d<f32>;
@@ -540,7 +540,7 @@ export const blockGlitch: GpuEffectDefinition = {
   category: 'stylize',
   entryPoint: 'blockGlitchFragment',
   uniformSize: 32,
-  shader: /* wgsl */ `
+  shader: `
 struct BlockGlitchParams {
   coverage: f32, intensity: f32, blockSize: f32, speed: f32,
   time: f32, width: f32, height: f32, pad: f32
@@ -655,7 +655,7 @@ export const crt: GpuEffectDefinition = {
   category: 'stylize',
   entryPoint: 'crtFragment',
   uniformSize: 32,
-  shader: /* wgsl */ `
+  shader: `
 struct CrtParams {
   curvature: f32, scanlines: f32, vignette: f32, chroma: f32,
   width: f32, height: f32, pad0: f32, pad1: f32
@@ -802,7 +802,7 @@ export const halftone: GpuEffectDefinition = {
   category: 'stylize',
   entryPoint: 'halftoneFragment',
   uniformSize: 80,
-  shader: /* wgsl */ `
+  shader: `
 struct HalftoneParams {
   colorFront: vec4f,
   colorBack: vec4f,
@@ -1343,9 +1343,6 @@ const ASCII_CHARSET_MAP: Record<string, number> = {
   minimal: 4,
 }
 
-// Atlas-based character sets render real glyphs (vs the procedural masks of the
-// legacy charsets above). Ramps are ordered DENSE -> LIGHT so a dark pixel maps
-// to the densest glyph and a bright pixel to the lightest (trailing space).
 const ASCII_ATLAS_RAMPS: Record<string, string> = {
   ascii: '@%#*+=-:. ',
   dense: '@WB#$oahkbn+=-:. ',
@@ -1356,9 +1353,6 @@ const ASCII_ATLAS_RAMPS: Record<string, string> = {
 const ASCII_ATLAS_CELL = 24
 const ASCII_ATLAS_MAX_GLYPHS = 64
 
-// CSS font-family stacks per font option. All fall back to generic monospace so
-// the atlas still rasterizes even where the named font is unavailable (e.g. the
-// export Web Worker, which may not resolve system fonts).
 const ASCII_FONT_STACK: Record<string, string> = {
   monospace: 'monospace',
   courier: '"Courier New", Courier, monospace',
@@ -1366,7 +1360,6 @@ const ASCII_FONT_STACK: Record<string, string> = {
   lucida: '"Lucida Console", Monaco, monospace',
 }
 
-/** Ordered glyph ramp for atlas charsets, or null for the procedural-mask path. */
 function asciiAtlasRamp(charSet: string, customChars: string): string | null {
   if (charSet === 'custom') {
     const chars = [...customChars].slice(0, ASCII_ATLAS_MAX_GLYPHS)
@@ -1375,7 +1368,6 @@ function asciiAtlasRamp(charSet: string, customChars: string): string | null {
   return ASCII_ATLAS_RAMPS[charSet] ?? null
 }
 
-/** Rasterize the ramp into a horizontal-strip glyph atlas (one cell per glyph). */
 function buildAsciiAtlas(ramp: string, font: string): EffectDataTexturePayload {
   const chars = [...ramp].slice(0, ASCII_ATLAS_MAX_GLYPHS)
   const cell = ASCII_ATLAS_CELL
@@ -1390,7 +1382,7 @@ function buildAsciiAtlas(ramp: string, font: string): EffectDataTexturePayload {
     | null
     | undefined
   if (!ctx) {
-    data.fill(255) // No canvas available: solid coverage so the effect still draws.
+    data.fill(255)
     return { width, height, depth: 1, data }
   }
 
@@ -1405,7 +1397,7 @@ function buildAsciiAtlas(ramp: string, font: string): EffectDataTexturePayload {
   }
   const img = ctx.getImageData(0, 0, width, height).data
   for (let i = 0; i < width * height; i++) {
-    const a = img[i * 4 + 3] ?? 0 // rendered alpha = glyph coverage, stored in every channel
+    const a = img[i * 4 + 3] ?? 0
     data[i * 4] = a
     data[i * 4 + 1] = a
     data[i * 4 + 2] = a
@@ -1420,7 +1412,7 @@ export const dither: GpuEffectDefinition = {
   category: 'stylize',
   entryPoint: 'ditherFragment',
   uniformSize: 48,
-  shader: /* wgsl */ `
+  shader: `
 struct DitherParams {
   cellSize: f32, angleDeg: f32, scalePercent: f32, width: f32,
   height: f32, offsetX: f32, offsetY: f32, patternKind: f32,
@@ -1806,15 +1798,13 @@ fn ditherFragment(input: VertexOutput) -> @location(0) vec4f {
     ]),
 }
 
-// Inspired by Studio's cell-based ASCII renderer. This keeps the shader-friendly
-// subset: per-cell sampling, preset character sets, and source/mono coloring.
 export const ascii: GpuEffectDefinition = {
   id: 'gpu-ascii',
   name: 'ASCII',
   category: 'stylize',
   entryPoint: 'asciiFragment',
   uniformSize: 96,
-  shader: /* wgsl */ `
+  shader: `
 struct AsciiParams {
   fontSize: f32, letterSpacing: f32, lineHeight: f32, charsetKind: f32,
   matchSourceColor: f32, invert: f32, asciiOpacity: f32, originalOpacity: f32,
@@ -2314,7 +2304,7 @@ export const threshold: GpuEffectDefinition = {
   category: 'stylize',
   entryPoint: 'thresholdFragment',
   uniformSize: 16,
-  shader: /* wgsl */ `
+  shader: `
 struct ThresholdParams { level: f32, _p1: f32, _p2: f32, _p3: f32 };
 @group(0) @binding(0) var texSampler: sampler;
 @group(0) @binding(1) var inputTex: texture_2d<f32>;
@@ -2346,7 +2336,7 @@ export const vhs: GpuEffectDefinition = {
   category: 'stylize',
   entryPoint: 'vhsFragment',
   uniformSize: 32,
-  shader: /* wgsl */ `
+  shader: `
 struct VhsParams {
   bleed: f32, waviness: f32, noise: f32, scanline: f32,
   time: f32, width: f32, height: f32, pad: f32
@@ -2453,17 +2443,13 @@ fn vhsFragment(input: VertexOutput) -> @location(0) vec4f {
     ]),
 }
 
-// Pen-and-ink / cross-hatch stylization. Tonal shading is drawn with layers of
-// parallel hatch lines that fade in as the source darkens, plus a Sobel contour
-// pass for outlines — the whole frame is remapped onto a two-colour ink/paper
-// palette. Single fullscreen pass; deterministic (no time term).
 export const ink: GpuEffectDefinition = {
   id: 'gpu-ink',
   name: 'Ink',
   category: 'stylize',
   entryPoint: 'inkFragment',
   uniformSize: 64,
-  shader: /* wgsl */ `
+  shader: `
 struct InkParams {
   strength: f32, spacing: f32, thickness: f32, edgeStrength: f32,
   tone: f32, width: f32, height: f32, _pad0: f32,
@@ -2600,21 +2586,13 @@ fn inkFragment(input: VertexOutput) -> @location(0) vec4f {
   },
 }
 
-// Pixel sort (streak approximation). A true comparison sort needs a compute
-// shader or O(width) ping-pong passes, which this single-pass fragment pipeline
-// can't express — so each pixel inside the brightness mask instead adopts the
-// most-extreme key found by scanning up to \`length\` pixels along the sort
-// direction, stopping at the span boundary (first pixel outside the mask). This
-// bounded, mask-gated directional max/min filter yields the signature melting /
-// sorted streaks. The loop uses textureSampleLevel (not textureSample) because
-// data-dependent control flow forbids implicit-derivative sampling.
 export const pixelSort: GpuEffectDefinition = {
   id: 'gpu-pixel-sort',
   name: 'Pixel Sort (Streak)',
   category: 'stylize',
   entryPoint: 'pixelSortFragment',
   uniformSize: 32,
-  shader: /* wgsl */ `
+  shader: `
 struct PixelSortParams {
   dirX: f32, dirY: f32, low: f32, high: f32,
   length: f32, order: f32, width: f32, height: f32,
@@ -2741,16 +2719,6 @@ fn pixelSortFragment(input: VertexOutput) -> @location(0) vec4f {
   },
 }
 
-// True pixel sort (compute pass). Each masked pixel is placed at its exact
-// sorted rank within its contiguous threshold span — a genuine per-span sort,
-// not the fragment "streak" approximation above. Only a compute shader can do
-// this: an invocation reads its neighbours via textureLoad, computes where it
-// belongs, and scatters itself there with textureStore (fragment shaders can
-// only write their own texel). Ranks within a span are a collision-free
-// permutation (ties broken by original index), so every output texel is written
-// exactly once. Cost is O(span) per pixel via textureLoad; pixel-sort spans are
-// threshold-bounded so this stays cheap in practice — a workgroup-shared-memory
-// row cache is the natural next optimization for pathological full-width spans.
 export const pixelSortHq: GpuEffectDefinition = {
   id: 'gpu-pixel-sort-hq',
   name: 'Pixel Sort',
@@ -2760,7 +2728,7 @@ export const pixelSortHq: GpuEffectDefinition = {
   compute: {
     dispatch: (w, h) => [Math.ceil(w / 8), Math.ceil(h / 8), 1],
   },
-  shader: /* wgsl */ `
+  shader: `
 struct PixelSortHqParams {
   low: f32, high: f32, vertical: f32, descending: f32,
   width: f32, height: f32, _p0: f32, _p1: f32,

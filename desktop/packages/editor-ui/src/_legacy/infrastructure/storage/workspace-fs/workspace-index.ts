@@ -1,11 +1,3 @@
-/**
- * Workspace-level index.json — fast project list.
- *
- * Kept in sync by create/update/delete operations in `projects.ts`.
- * Stored as:
- *   { version: "1.0", updatedAt: number, projects: [{id, name, updatedAt}] }
- */
-
 import { createLogger } from '@/shared/logging/logger'
 import { INDEX_FILENAME } from './paths'
 import type { WorkspaceRoot } from './root'
@@ -39,11 +31,6 @@ export async function readWorkspaceIndex(root: WorkspaceRoot): Promise<Workspace
   return { version: INDEX_VERSION, updatedAt: 0, projects: [] }
 }
 
-/**
- * Newest first — the order `index.json` is persisted in, and therefore the
- * order callers reading it back observe. Callers that serve entries without a
- * round-trip through disk must apply this themselves to match.
- */
 export function sortIndexEntries(entries: WorkspaceIndexEntry[]): WorkspaceIndexEntry[] {
   return [...entries].sort((a, b) => b.updatedAt - a.updatedAt)
 }

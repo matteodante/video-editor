@@ -1,9 +1,3 @@
-/**
- * Footer actions for the settings step: cancel, the render-queue menu that adds
- * whole/segment jobs, and the export button. The queue handlers live in the
- * dialog — this only places the buttons that call them.
- */
-
 import { useTranslation } from 'react-i18next'
 import { ChevronDown, ListPlus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -17,14 +11,11 @@ import {
 } from '@/components/ui/dropdown-menu'
 import type { ExportMode } from '@/types/export'
 
-/** Chunk lengths the queue menu offers for splitting a sequence. */
 const SPLIT_CHUNK_SECONDS = [10, 30, 60]
 
 export interface ExportSettingsFooterProps {
   mode: ExportMode
-  /** The render path isn't ready (probe running, blocked, unsupported…) — both actions stay off. */
   actionsDisabled: boolean
-  /** False hides the queue menu (a native master cannot be queued); absent means available. */
   queueAvailable?: boolean
   onClose: () => void
   onExport: () => void

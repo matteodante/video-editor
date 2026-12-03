@@ -1,14 +1,3 @@
-/**
- * Waveform Cache Service
- *
- * Manages waveform data caching with:
- * - In-memory LRU cache for fast access
- * - IndexedDB binned persistence for progressive decode durability
- * - OPFS multi-resolution persistence for zoom/range reads
- * - Off-main-thread native Rust waveform extraction (`HostBridge.media.extractWaveform`), with WebAudio fallback for non-disk blobs
- * - Auto-migration from legacy IndexedDB storage
- */
-
 import { createLogger } from '@/shared/logging/logger'
 import { getSideWork } from '@/_legacy/side-work'
 import {
@@ -31,27 +20,12 @@ import {
 
 const logger = createLogger('WaveformCache')
 
-// Memory cache budget — the working-set ceiling for resident waveforms.
-// Full-resolution peaks are ~14.4MB/hour (500 samples/sec, stereo), so the old
-// 20MB held only a small working set and a single long clip could evict
-// everything else. 128MB keeps several hours of waveform resident so the clips around the
-// viewport stay cached and remounts (e.g. dragging a clip to another track) hit
-// the sync cache instead of reloading with a skeleton flash.
-// Note: SizedAccessedMemoryCache retains entries larger than this budget rather
-// than dropping them, so a single clip longer than ~4.5h is still cached (it
-// just evicts the rest of the working set while resident).
-const MAX_CACHE_SIZE_BYTES = 128 * 1024 * 1024 // 128MB
-// Separate, smaller budget for downsampled display levels (see getDisplayLevel).
-// These are what the timeline renders: a zoom-appropriate resolution level
-// (e.g. 10–50 samples/sec when zoomed out) is a fraction of the full-res peaks,
-// so the working set of visible clips stays tiny regardless of clip length.
-const MAX_LEVEL_CACHE_SIZE_BYTES = 64 * 1024 * 1024 // 64MB
-/** Waveform decodes at once: the width of the side-work scheduler's cpu lane (was 1). */
+const MAX_CACHE_SIZE_BYTES = 128 * 1024 * 1024
+const MAX_LEVEL_CACHE_SIZE_BYTES = 64 * 1024 * 1024
 const maxConcurrentWaveformGenerations = () => getSideWork().width('cpu')
 
-// Samples per second for waveform generation (highest resolution)
-const SAMPLES_PER_SECOND: number = WAVEFORM_LEVELS[0] // 500 samples/sec
-const WAVEFORM_OVERVIEW_SAMPLES_PER_SECOND: number = WAVEFORM_LEVELS[WAVEFORM_LEVELS.length - 1]! // 10 samples/sec
+const SAMPLES_PER_SECOND: number = WAVEFORM_LEVELS[0]
+const WAVEFORM_OVERVIEW_SAMPLES_PER_SECOND: number = WAVEFORM_LEVELS[WAVEFORM_LEVELS.length - 1]!
 const WAVEFORM_VISIBLE_RANGE_MAX_SAMPLES_PER_SECOND = 100
 const WAVEFORM_BIN_DURATION_SEC = 30
 const WAVEFORM_BIN_SAMPLES = SAMPLES_PER_SECOND * WAVEFORM_BIN_DURATION_SEC
@@ -69,11 +43,6 @@ export interface CachedWaveform {
   isComplete: boolean
 }
 
-/**
- * A single downsampled resolution level used for timeline rendering. Unlike
- * CachedWaveform this never holds full-resolution peaks unless the chosen zoom
- * level is the highest one — when zoomed out it is a small fraction of the size.
- */
 export interface CachedWaveformLevel {
   peaks: Float32Array
   sampleRate: number
@@ -130,9 +99,6 @@ class WaveformCacheService {
   private rangeCache = new SizedAccessedMemoryCache<CachedWaveform>(MAX_LEVEL_CACHE_SIZE_BYTES)
   private pendingLevelRequests = new Map<string, Promise<CachedWaveformLevel | null>>()
   private pendingRangeRequests = new Map<string, Promise<CachedWaveform | null>>()
-  // Generation tokens guard against clearMedia/clearAll racing with in-flight
-  // OPFS reads or native/JS waveform decodes: async operations capture the
-  // token at the start and drop their writes/cache inserts if it moved on.
   private mediaGeneration = new Map<string, number>()
   private globalGeneration = 0
   private activeConsumerCounts = new Map<string, number>()
@@ -267,8 +233,6 @@ class WaveformCacheService {
     } catch (error) {
       queued.reject(error instanceof Error ? error : new Error(String(error)))
     } finally {
-      // Guard deletes with requestId so a stale finally from an aborted
-      // run doesn't stomp a newer generation's tracking entries.
       const pending = this.pendingQueueRequests.get(queued.queueKey)
       const isStale = pending && pending.requestId !== queued.requestId
       if (!isStale) {
@@ -285,9 +249,6 @@ class WaveformCacheService {
     }
   }
 
-  /**
-   * Subscribe to waveform updates for progressive loading
-   */
   subscribe(mediaId: string, callback: WaveformUpdateCallback): () => void {
     if (!this.updateCallbacks.has(mediaId)) {
       this.updateCallbacks.set(mediaId, new Set())
@@ -320,9 +281,6 @@ class WaveformCacheService {
     }
   }
 
-  /**
-   * Notify subscribers of waveform updates
-   */
   private notifyUpdate(mediaId: string, waveform: CachedWaveform): void {
     const callbacks = this.updateCallbacks.get(mediaId)
     if (callbacks) {
@@ -332,17 +290,10 @@ class WaveformCacheService {
     }
   }
 
-  /**
-   * Get waveform from memory cache (private)
-   */
   private getFromMemoryCache(mediaId: string): CachedWaveform | null {
     return this.memoryCache.get(mediaId)
   }
 
-  /**
-   * Check if waveform exists in memory cache (synchronous)
-   * Used to avoid skeleton flash when component remounts
-   */
   getFromMemoryCacheSync(mediaId: string): CachedWaveform | null {
     return this.getFromMemoryCache(mediaId)
   }
@@ -351,9 +302,6 @@ class WaveformCacheService {
     return this.pendingRequests.has(mediaId)
   }
 
-  /**
-   * Add waveform to memory cache with LRU eviction
-   */
   private addToMemoryCache(mediaId: string, data: CachedWaveform): void {
     this.memoryCache.add(mediaId, data)
   }
@@ -366,32 +314,15 @@ class WaveformCacheService {
     return this.currentGenerationToken(mediaId)
   }
 
-  /**
-   * Synchronously read a cached display level. Lets a remounting clip render
-   * immediately (no skeleton) when the level was already loaded this session.
-   */
   getDisplayLevelSync(mediaId: string, levelIndex: number): CachedWaveformLevel | null {
     return this.levelCache.get(this.levelCacheKey(mediaId, levelIndex))
   }
 
-  /**
-   * Load a single downsampled resolution level for display, from the persisted
-   * OPFS multi-resolution file. Returns null when no persisted waveform exists
-   * (caller should fall back to the full-resolution generate/load path).
-   *
-   * This is what the timeline should render from: it keeps only a
-   * zoom-appropriate level resident (tiny when zoomed out) instead of the full
-   * 500-samples/sec peaks, so display memory is bounded regardless of clip
-   * length. Max-pooling during downsampling preserves the global peak, so
-   * normalization is consistent across levels.
-   */
   async getDisplayLevel(mediaId: string, levelIndex: number): Promise<CachedWaveformLevel | null> {
     const key = this.levelCacheKey(mediaId, levelIndex)
     const cached = this.levelCache.get(key)
     if (cached) return cached
 
-    // De-dupe concurrent loads of the same level (e.g. several clips of the
-    // same media entering the viewport at once).
     const inFlight = this.pendingLevelRequests.get(key)
     if (inFlight) return inFlight
 
@@ -400,8 +331,6 @@ class WaveformCacheService {
       const level = await waveformOPFSStorage.getLevel(mediaId, levelIndex)
       if (!level) return null
 
-      // If clearMedia/clearAll ran while we were reading OPFS, drop the result —
-      // re-inserting it would resurrect a just-cleared level.
       if (this.currentLevelToken(mediaId) !== tokenAtStart) return null
 
       const floatsPerSample = level.channels >= 2 ? 2 : 1
@@ -549,17 +478,10 @@ class WaveformCacheService {
     })
   }
 
-  /**
-   * Load waveform from storage:
-   * 1) IndexedDB streamed bins (meta + bins)
-   * 2) OPFS multi-resolution cache
-   * 3) Legacy IndexedDB single-record waveform
-   */
   private async loadFromStorage(mediaId: string): Promise<CachedWaveform | null> {
     const tokenAtStart = this.currentGenerationToken(mediaId)
     const isTokenCurrent = () => this.currentGenerationToken(mediaId) === tokenAtStart
 
-    // Try binned IndexedDB first (new progressive format).
     try {
       const meta = await getWaveformMetaFromIndexedDB(mediaId)
       if (!isTokenCurrent()) return null
@@ -574,7 +496,6 @@ class WaveformCacheService {
           return null
         }
 
-        // Reject old mono data for multi-channel sources — force regeneration as stereo
         if (meta.channels >= 2 && !meta.stereo) {
           logger.debug(
             `Stale mono waveform for stereo source ${mediaId}; clearing and regenerating`,
@@ -639,8 +560,6 @@ class WaveformCacheService {
         return null
       }
 
-      // If bins exist but meta completion marker is missing, treat as interrupted decode.
-      // Do not fall back to potentially stale legacy/OPFS data for this media.
       const firstBin = await getWaveformRecordFromIndexedDB(`${mediaId}:bin:0`)
       if (!isTokenCurrent()) return null
       if (firstBin && 'kind' in firstBin && firstBin.kind === 'bin') {
@@ -654,13 +573,10 @@ class WaveformCacheService {
       logger.warn(`Failed to load binned waveform from IndexedDB: ${mediaId}`, error)
     }
 
-    // Fallback: try OPFS.
     try {
       const level = await waveformOPFSStorage.getLevel(mediaId, 0)
       if (!isTokenCurrent()) return null
       if (level) {
-        // Level 0 may be an import-time overview waveform. It is useful for
-        // display-level reads, but getWaveform() means "full detail".
         if (level.sampleRate !== SAMPLES_PER_SECOND) {
           return null
         }
@@ -690,7 +606,6 @@ class WaveformCacheService {
       })
     }
 
-    // Fallback: Try legacy IndexedDB and migrate.
     try {
       const stored = await getLegacyWaveformFromIndexedDB(mediaId)
       if (!isTokenCurrent()) return null
@@ -737,9 +652,6 @@ class WaveformCacheService {
     return null
   }
 
-  /**
-   * Migrate waveform from IndexedDB to OPFS with multi-resolution
-   */
   private async migrateToOPFS(
     mediaId: string,
     peaks: Float32Array,
@@ -747,10 +659,9 @@ class WaveformCacheService {
     channels: number,
   ): Promise<void> {
     try {
-      // Generate multi-resolution levels from source peaks
       const levels = waveformOPFSStorage.generateMultiResolution(
         peaks,
-        100, // Legacy IndexedDB stored at 100 samples/sec
+        100,
         duration,
       )
 
@@ -762,7 +673,6 @@ class WaveformCacheService {
 
       await waveformOPFSStorage.save(mediaId, multiRes)
 
-      // Delete from IndexedDB after successful migration
       await deleteWaveformFromIndexedDB(mediaId)
       logger.debug(`Migrated waveform ${mediaId} from IndexedDB to OPFS`)
     } catch (err) {
@@ -770,9 +680,6 @@ class WaveformCacheService {
     }
   }
 
-  /**
-   * Generate waveform via native Rust `extractWaveform` IPC.
-   */
   private async generateNativeWaveform(
     mediaId: string,
     onProgress?: (progress: number) => void,
@@ -861,9 +768,6 @@ class WaveformCacheService {
     return cached
   }
 
-  /**
-   * Generate stereo interleaved peaks from an AudioBuffer (fallback path)
-   */
   private generateStereoPeaksFallback(
     audioBuffer: AudioBuffer,
     channels: number,
@@ -898,7 +802,6 @@ class WaveformCacheService {
     onProgress?.(85)
     throwIfAborted()
 
-    // Normalize to 0-1 range
     let maxPeak = 0
     for (let i = 0; i < peaks.length; i++) {
       if (peaks[i]! > maxPeak) maxPeak = peaks[i]!
@@ -912,9 +815,6 @@ class WaveformCacheService {
     return this.makeCachedWaveform(peaks, duration, channels, true, true)
   }
 
-  /**
-   * Generate mono peaks from an AudioBuffer (fallback path)
-   */
   private generateMonoPeaksFallback(
     audioBuffer: AudioBuffer,
     channels: number,
@@ -924,7 +824,6 @@ class WaveformCacheService {
     throwIfAborted: () => void,
     onProgress?: (progress: number) => void,
   ): CachedWaveform {
-    // Mix channels to mono
     const monoSamples = new Float32Array(audioBuffer.length)
     for (let c = 0; c < channels; c++) {
       const channelData = audioBuffer.getChannelData(c)
@@ -957,7 +856,6 @@ class WaveformCacheService {
     onProgress?.(85)
     throwIfAborted()
 
-    // Normalize to 0-1 range
     let maxPeak = 0
     for (let i = 0; i < peaks.length; i++) {
       if (peaks[i]! > maxPeak) maxPeak = peaks[i]!
@@ -971,10 +869,6 @@ class WaveformCacheService {
     return this.makeCachedWaveform(peaks, duration, channels, true, false)
   }
 
-  /**
-   * Fallback: Generate waveform using AudioContext on main thread
-   * Used when worker fails (e.g., mediabunny not available)
-   */
   private async generateWaveformFallback(
     mediaId: string,
     blobUrl: string,
@@ -994,7 +888,6 @@ class WaveformCacheService {
     }
 
     try {
-      // Fetch the audio file
       const response = await fetch(blobUrl, signal ? { signal } : undefined)
       throwIfAborted()
 
@@ -1002,7 +895,6 @@ class WaveformCacheService {
       onProgress?.(30)
       throwIfAborted()
 
-      // Decode with AudioContext
       const audioContext = new AudioContext()
       const closeContext = () => {
         void audioContext.close().catch((e) => {
@@ -1020,7 +912,6 @@ class WaveformCacheService {
         const channels = audioBuffer.numberOfChannels
         const stereo = channels >= 2
 
-        // Downsample to target samples per second
         const numOutputSamples = Math.ceil(duration * SAMPLES_PER_SECOND)
         const samplesPerOutput = Math.floor(audioBuffer.length / numOutputSamples)
 
@@ -1044,7 +935,6 @@ class WaveformCacheService {
               onProgress,
             )
 
-        // Add to memory cache
         throwIfAborted()
         this.storageMissMediaIds.delete(mediaId)
         this.addToMemoryCache(mediaId, cached)
@@ -1090,9 +980,6 @@ class WaveformCacheService {
     }
   }
 
-  /**
-   * Generate waveform natively via Rust FFmpeg/swresample, falling back to AudioContext only for non-disk blobs.
-   */
   private async generateWaveform(
     mediaId: string,
     blobUrl: string,
@@ -1135,24 +1022,16 @@ class WaveformCacheService {
     }
   }
 
-  /**
-   * Get waveform for a media item
-   * Checks memory cache, then IndexedDB, then generates if needed
-   */
   async getWaveform(
     mediaId: string,
     blobUrl: string,
     onProgress?: (progress: number) => void,
   ): Promise<CachedWaveform> {
-    // Prefer complete cached waveforms, but keep in-flight generations attached
-    // to their running promise so callers do not accidentally "complete" on a
-    // partial progressive snapshot.
     const memoryCached = this.getFromMemoryCache(mediaId)
     if (memoryCached?.isComplete && memoryCached.sampleRate === SAMPLES_PER_SECOND) {
       return memoryCached
     }
 
-    // Check for pending request
     const pending = this.pendingRequests.get(mediaId)
     if (pending) {
       return pending.promise
@@ -1162,7 +1041,6 @@ class WaveformCacheService {
       return memoryCached
     }
 
-    // Check OPFS/IndexedDB for persisted waveform
     const tokenAtStart = this.currentGenerationToken(mediaId)
     const storedCached = await this.loadFromStorage(mediaId)
     if (this.currentGenerationToken(mediaId) !== tokenAtStart) {
@@ -1172,7 +1050,6 @@ class WaveformCacheService {
       return storedCached
     }
 
-    // Re-check after storage load to avoid duplicate generation races.
     const pendingAfterStorage = this.pendingRequests.get(mediaId)
     if (pendingAfterStorage) {
       return pendingAfterStorage.promise
@@ -1362,7 +1239,6 @@ class WaveformCacheService {
         return nativeRange
       }
 
-      // Non-disk blob fallback: decodes full 500Hz waveform and persists to IDB/OPFS.
       return await this.generateWaveform(mediaId, blobUrl, requestId, onProgress, signal)
     })
       .catch((error) => {
@@ -1381,11 +1257,6 @@ class WaveformCacheService {
     return request
   }
 
-  /**
-   * Load an existing waveform without requiring source media access.
-   * Checks memory first, then persisted IndexedDB/OPFS/workspace-backed cache.
-   * Returns null when the waveform needs generation from the source blob.
-   */
   async getCachedWaveform(mediaId: string): Promise<CachedWaveform | null> {
     const memoryCached = this.getFromMemoryCache(mediaId)
     if (memoryCached) {
@@ -1395,12 +1266,8 @@ class WaveformCacheService {
     return this.loadFromStorage(mediaId)
   }
 
-  /**
-   * Prefetch waveform in background
-   */
   prefetch(mediaId: string, blobUrl?: string | null): void {
     void blobUrl
-    // Skip if already cached, pending, known storage miss, or prefetching
     if (
       this.getFromMemoryCache(mediaId) ||
       this.pendingRequests.has(mediaId) ||
@@ -1411,9 +1278,6 @@ class WaveformCacheService {
     }
 
     this.inFlightPrefetches.add(mediaId)
-    // Only hydrate persisted peaks. A fresh waveform requires a full-source
-    // audio decode, which stays demand-driven from visible clips so scroll
-    // prefetch cannot queue long decodes ahead of immediate import/drop work.
     this.loadFromStorage(mediaId)
       .then((loaded) => {
         if (!loaded) {
@@ -1428,9 +1292,6 @@ class WaveformCacheService {
       })
   }
 
-  /**
-   * Abort pending generation for a media item
-   */
   abort(mediaId: string): void {
     const matchingKeys: string[] = []
     for (const [queueKey, pending] of this.pendingQueueRequests) {
@@ -1475,17 +1336,11 @@ class WaveformCacheService {
     }
   }
 
-  /**
-   * Clear waveform for a media item from all caches
-   */
   async clearMedia(mediaId: string): Promise<void> {
-    // Bump the token first and abort any in-flight generation so late
-    // completions can't resurrect cleared memory/IDB/OPFS state.
     this.bumpMediaGeneration(mediaId)
     this.abort(mediaId)
     this.storageMissMediaIds.delete(mediaId)
 
-    // Clear from memory cache (full-res, display levels, and cached ranges)
     this.memoryCache.delete(mediaId)
     for (let levelIndex = 0; levelIndex < WAVEFORM_LEVELS.length; levelIndex++) {
       this.levelCache.delete(this.levelCacheKey(mediaId, levelIndex))
@@ -1506,20 +1361,13 @@ class WaveformCacheService {
       }
     }
 
-    // Clear from OPFS
     await waveformOPFSStorage.delete(mediaId)
-    // Also clear IndexedDB waveform bins/meta (and legacy single record).
     await deleteWaveformFromIndexedDB(mediaId).catch((e) => {
       logger.debug('Failed to clear waveform from IndexedDB during cache clear:', mediaId, e)
     })
   }
 
-  /**
-   * Clear all cached waveforms
-   */
   clearAll(): void {
-    // Invalidate every in-flight OPFS/native/JS operation so late completions
-    // can't re-insert state we just cleared.
     this.globalGeneration += 1
     this.mediaGeneration.clear()
     this.storageMissMediaIds.clear()
@@ -1530,14 +1378,9 @@ class WaveformCacheService {
     this.pendingRangeRequests.clear()
   }
 
-  /**
-   * Cleanup
-   */
   dispose(): void {
     this.clearAll()
     this.activeConsumerCounts.clear()
-    // Clear queue first so abort-triggered processGenerationQueue cannot start
-    // new work while we're disposing.
     const queuedItems = this.generationQueue
     this.generationQueue = []
     for (const queued of queuedItems) {
@@ -1562,10 +1405,6 @@ class WaveformCacheService {
     this.clearCallbacks.clear()
   }
 
-  /**
-   * Get waveform peaks for a specific time range at appropriate resolution
-   * Used for rendering only the visible portion of long audio files
-   */
   async getWaveformRange(
     mediaId: string,
     startTime: number,
@@ -1580,10 +1419,6 @@ class WaveformCacheService {
     return waveformOPFSStorage.getLevelRange(mediaId, levelIndex, startTime, endTime)
   }
 
-  /**
-   * Get waveform at a specific resolution level
-   * Useful for zoom-optimized rendering
-   */
   async getWaveformLevel(
     mediaId: string,
     pixelsPerSecond: number,
@@ -1597,21 +1432,13 @@ class WaveformCacheService {
   }
 }
 
-// Singleton instance
 export const waveformCache = new WaveformCacheService()
 
-/**
- * Downmix stereo interleaved peaks to mono by taking max(L, R) per sample.
- * Returns the original peaks array unchanged for mono waveforms.
- * Results are cached via WeakMap keyed on the source Float32Array.
- */
 const monoPeaksCache = new WeakMap<Float32Array, Float32Array>()
 
 export function getMonoPeaks(waveform: CachedWaveform): Float32Array {
   if (!waveform.stereo) return waveform.peaks
 
-  // Only use cache for complete waveforms — progressive loading mutates the
-  // peaks Float32Array in-place, so a cached derivation would be stale.
   if (waveform.isComplete) {
     const cached = monoPeaksCache.get(waveform.peaks)
     if (cached) return cached

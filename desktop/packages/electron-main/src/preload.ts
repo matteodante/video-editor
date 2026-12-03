@@ -1,8 +1,3 @@
-/**
- * ElectronHostBridge, the preload half: implements `HostBridge` with Electron's IPC and `sharedTexture`, and exposes
- * it to the page as `window.editorHost` (contextIsolation on, no Node in the page). The page's root hands it to the
- * UI; nothing in `@editor/ui` imports Electron (plan 5.4, checked by `scripts/check-boundaries.mjs`).
- */
 import { contextBridge, ipcRenderer, sharedTexture, webUtils } from 'electron'
 import type {
   AiModelCacheEntry,
@@ -111,7 +106,6 @@ import {
 } from './channels'
 
 export interface ExposeHostBridgeOptions {
-  /** Optional diagnostics hooks (used by automated gates; omitted in normal app runs). */
   diagnostics?: {
     record(kind: string, value: unknown): void
     log(line: string): void
@@ -156,8 +150,6 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
     } catch {}
   }
 
-  // The page numbers its transport requests, so it knows a request's number the moment it sends it: a frame made for
-  // an older request than the latest is dropped here, never opened (its texture goes back to the engine at once).
   let latest = 0
   let staleDropCount = 0
   let lastStaleDropWarnAt = 0

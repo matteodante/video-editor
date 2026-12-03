@@ -31,7 +31,6 @@ import { mergeTranscriptionProgress } from '@/shared/utils/transcription-progres
 
 const logger = createLogger('MediaLibraryStore')
 
-/** Tracked timeout for notification auto-clear */
 let notificationTimeoutId: ReturnType<typeof setTimeout> | null = null
 
 function sameStringList(a: readonly string[], b: readonly string[]): boolean {
@@ -105,11 +104,10 @@ const newStore: MediaLibraryStoreApi =
   create<MediaLibraryState & MediaLibraryActions>()(
     devtools(
       (set, get) => ({
-        // Initial state
-        currentProjectId: null, // v3: Project context
+        currentProjectId: null,
         mediaItems: [],
         mediaById: {},
-        isLoading: false, // Only load once a project context is available
+        isLoading: false,
         importingIds: [],
         error: null,
         errorLink: null,
@@ -122,47 +120,38 @@ const newStore: MediaLibraryStoreApi =
         viewMode: 'grid',
         mediaItemSize: 1,
 
-        // Broken media tracking (lazy/proactive detection)
         brokenMediaIds: [],
         brokenMediaInfo: new Map<string, BrokenMediaInfo>(),
         dismissedMissingMediaIds: [],
         showMissingMediaDialog: false,
         isScanningMediaHealth: false,
 
-        // Orphaned clips tracking (clips referencing deleted media)
         orphanedClips: [],
         showOrphanedClipsDialog: false,
 
-        // Unsupported audio codec confirmation
         unsupportedCodecFiles: [],
         showUnsupportedCodecDialog: false,
         unsupportedCodecResolver: null,
 
-        // Proxy video generation
         proxyStatus: new Map(),
         proxyProgress: new Map(),
 
-        // RIFE frame interpolation
         interpolationStatus: new Map(),
         interpolationProgress: new Map(),
         interpolationStage: new Map(),
         interpolationEtaSeconds: new Map(),
 
-        // Anime4K upscaling
         upscaleStatus: new Map(),
         upscaleProgress: new Map(),
         upscaleStage: new Map(),
         upscaleEtaSeconds: new Map(),
 
-        // Transcript generation
         transcriptStatus: new Map(),
         transcriptProgress: new Map(),
 
-        // AI tagging
         taggingMediaIds: new Set(),
         analysisProgress: null,
 
-        // v3: Set current project context
         setCurrentProject: (projectId: string | null) => {
           const previousProjectId = get().currentProjectId
           if (previousProjectId !== projectId) {
@@ -176,14 +165,13 @@ const newStore: MediaLibraryStoreApi =
             }
           }
 
-          // Clear items and set loading state immediately to prevent flash
           set({
             currentProjectId: projectId,
             mediaItems: [],
             mediaById: {},
             selectedMediaIds: [],
             selectedCompositionIds: [],
-            isLoading: !!projectId, // Set loading if switching to a project
+            isLoading: !!projectId,
             proxyStatus: new Map(),
             proxyProgress: new Map(),
             interpolationStatus: new Map(),
@@ -202,15 +190,11 @@ const newStore: MediaLibraryStoreApi =
             isScanningMediaHealth: false,
           })
           useMediaPreparationStore.getState().clearAll()
-          // Note: loadMediaItems is triggered by the component's useEffect
-          // Don't call it here to avoid double loading
         },
 
-        // Load media items for current project (v3: project-scoped)
         loadMediaItems: async () => {
           const { currentProjectId } = get()
 
-          // Don't load without project context; ensure loading state is cleared.
           if (!currentProjectId) {
             set({ isLoading: false })
             return
@@ -223,7 +207,6 @@ const newStore: MediaLibraryStoreApi =
           event.set('projectId', currentProjectId)
 
           try {
-            // v3: Load project-scoped media only
             const { mediaLibraryService } = await loadMediaLibraryService()
             const mediaItems = await mediaLibraryService.getMediaForProject(currentProjectId)
             if (get().currentProjectId !== currentProjectId) {
@@ -238,9 +221,6 @@ const newStore: MediaLibraryStoreApi =
 
             event.set('mediaCount', mediaItems.length)
 
-            // Warm the thumbnail cache in one batched pass so cards render
-            // their thumbnails on mount without each firing an independent
-            // FSA read. Best-effort; never blocks the grid.
             void mediaLibraryService
               .prefetchThumbnails(mediaItems.map((m) => ({ id: m.id, thumbnailId: m.thumbnailId })))
               .catch((error) =>
@@ -249,9 +229,6 @@ const newStore: MediaLibraryStoreApi =
 
             void get().scanMediaHealth()
 
-            // Repair sweep: mirror any legacy OPFS-only source media into the
-            // workspace folder so it's durable and visible across origins.
-            // Background + best-effort; never blocks load.
             void mediaLibraryService
               .mirrorOpfsMediaToWorkspace(mediaItems)
               .catch((error) =>
@@ -272,7 +249,6 @@ const newStore: MediaLibraryStoreApi =
               [...transcriptStatus.values()].filter((s) => s === 'ready').length,
             )
 
-            // Load existing proxies from OPFS and clean up interrupted/failed entries.
             try {
               if (get().currentProjectId !== currentProjectId) {
                 return
@@ -291,7 +267,6 @@ const newStore: MediaLibraryStoreApi =
           }
         },
 
-        // Extracted action groups
         ...createImportActions(set, get),
         ...createDeleteActions(set, get),
         ...createRelinkingActions(set, get),
@@ -333,13 +308,10 @@ const newStore: MediaLibraryStoreApi =
           set((state) => ({ mediaItems: [media, ...state.mediaItems] }))
         },
 
-        // Selection management
         setSelection: ({ mediaIds, compositionIds }) => {
           const state = get()
           const mediaUnchanged = sameStringList(state.selectedMediaIds, mediaIds)
           const compUnchanged = sameStringList(state.selectedCompositionIds, compositionIds)
-          // Marquee live-commits fire at ~15fps even when the intersecting set
-          // hasn't changed — skip the write so subscribers don't thrash.
           if (mediaUnchanged && compUnchanged) return
           set({
             selectedMediaIds: mediaUnchanged ? state.selectedMediaIds : mediaIds,
@@ -380,23 +352,19 @@ const newStore: MediaLibraryStoreApi =
           set({ selectedMediaIds: [], selectedCompositionIds: [] })
         },
 
-        // Filters and search
         setSearchQuery: (query) => set({ searchQuery: query }),
         setFilterByType: (type) => set({ filterByType: type }),
         setSortBy: (sortBy) => set({ sortBy }),
         setViewMode: (viewMode) => set({ viewMode }),
         setMediaItemSize: (size) => set({ mediaItemSize: Math.max(1, Math.min(5, size)) }),
 
-        // Utility actions
         clearError: () => set({ error: null, errorLink: null }),
 
         showNotification: (notification: MediaLibraryNotification) => {
           set({ notification })
-          // Clear any previous auto-clear timer
           if (notificationTimeoutId !== null) {
             clearTimeout(notificationTimeoutId)
           }
-          // Auto-clear after 4 seconds
           notificationTimeoutId = setTimeout(() => {
             notificationTimeoutId = null
             set((state) => (state.notification === notification ? { notification: null } : state))
@@ -411,7 +379,6 @@ const newStore: MediaLibraryStoreApi =
           set({ notification: null })
         },
 
-        // Unsupported audio codec dialog actions
         confirmUnsupportedCodecs: (files: UnsupportedCodecFile[]) => {
           return new Promise<boolean>((resolve) => {
             set({
@@ -434,7 +401,6 @@ const newStore: MediaLibraryStoreApi =
           })
         },
 
-        // Proxy video generation
         setProxyStatus: (mediaId: string, status: 'generating' | 'ready' | 'error') => {
           set((state) => {
             if (state.proxyStatus.get(mediaId) === status) {
@@ -464,7 +430,6 @@ const newStore: MediaLibraryStoreApi =
           })
         },
 
-        // RIFE frame interpolation
         setInterpolationStatus: (mediaId: string, status: 'generating' | 'ready' | 'error') => {
           set((state) => {
             const interpolationStatus = new Map(state.interpolationStatus)
@@ -500,8 +465,6 @@ const newStore: MediaLibraryStoreApi =
             interpolationStage.set(mediaId, stage)
 
             const interpolationEtaSeconds = new Map(state.interpolationEtaSeconds)
-            // A null ETA means "still warming up"; keep the last good value rather than
-            // flickering the label away.
             if (typeof etaSeconds === 'number') {
               interpolationEtaSeconds.set(mediaId, etaSeconds)
             }
@@ -509,7 +472,6 @@ const newStore: MediaLibraryStoreApi =
           })
         },
 
-        // Anime4K upscaling
         setUpscaleStatus: (mediaId: string, status: 'generating' | 'ready' | 'error') => {
           set((state) => {
             const upscaleStatus = new Map(state.upscaleStatus)
@@ -540,8 +502,6 @@ const newStore: MediaLibraryStoreApi =
             upscaleStage.set(mediaId, stage)
 
             const upscaleEtaSeconds = new Map(state.upscaleEtaSeconds)
-            // A null ETA means "still warming up"; keep the last good value rather than
-            // flickering the label away.
             if (typeof etaSeconds === 'number') {
               upscaleEtaSeconds.set(mediaId, etaSeconds)
             }
@@ -576,7 +536,6 @@ const newStore: MediaLibraryStoreApi =
           })
         },
 
-        // AI tagging
         setTaggingMedia: (mediaId, active) => {
           set((state) => {
             const taggingMediaIds = new Set(state.taggingMediaIds)
@@ -605,9 +564,6 @@ const newStore: MediaLibraryStoreApi =
             if (!current) {
               return { analysisProgress: { total: count, completed: 0, cancelRequested: false } }
             }
-            // Merge concurrent runs (e.g. a per-card analyze while a batch is
-            // in flight) by growing the total so the percent keeps decreasing
-            // toward completion instead of snapping back.
             return {
               analysisProgress: {
                 total: current.total + count,
@@ -653,24 +609,13 @@ const newStore: MediaLibraryStoreApi =
     ),
   )
 
-// Preserve the store instance across Vite HMR so that mediaItems and the
-// rest of project state don't reset to `[]` on every file save — without
-// this, editing a feature component wipes the scene browser's "X clips · Y
-// scenes" and requires a hard refresh to reload via `loadMediaItems`.
-// DEV-only: prod builds don't HMR so the cache is harmless to skip.
 if (import.meta.env.DEV) {
   globalThis.__FREECUT_MEDIA_LIBRARY_STORE__ = newStore
 }
 
 export const useMediaLibraryStore = newStore
 
-// Subscriptions (below) must only be wired the first time the store is
-// created. On HMR, `hotStore` is non-null and the subscription from the
-// previous module execution is still live on the store — re-wiring here
-// would leak a listener on every file save, eventually double-updating
-// `mediaById` and double-firing proxy status changes.
 if (!hotStore) {
-  // Keep mediaById synchronized even when action modules update mediaItems directly.
   let prevMediaItemsRef = useMediaLibraryStore.getState().mediaItems
   useMediaLibraryStore.subscribe((state) => {
     if (state.mediaItems === prevMediaItemsRef) {
@@ -680,7 +625,6 @@ if (!hotStore) {
     useMediaLibraryStore.setState({ mediaById: buildMediaById(state.mediaItems) })
   })
 
-  // Wire up proxy service status listener to update store state
   proxyService.onStatusChange((mediaId, status, progress) => {
     const store = useMediaLibraryStore.getState()
     if (status === 'idle') {
@@ -693,8 +637,6 @@ if (!hotStore) {
     }
   })
 
-  // Frame interpolation reports against the SOURCE media id; the rendered result arrives as a
-  // brand-new library item via onMediaCreated.
   frameInterpolationService.onStatusChange((mediaId, status, progress, stage, etaSeconds) => {
     const store = useMediaLibraryStore.getState()
     if (status === 'idle' || status === 'ready') {
@@ -762,14 +704,12 @@ if (!hotStore) {
     .catch(() => {})
 }
 
-// Selector hooks for common use cases (optional, but recommended)
 export const useFilteredMediaItems = () => {
   const mediaItems = useMediaLibraryStore((s) => s.mediaItems)
   const searchQuery = useMediaLibraryStore((s) => s.searchQuery)
   const filterByType = useMediaLibraryStore((s) => s.filterByType)
   const sortBy = useMediaLibraryStore((s) => s.sortBy)
 
-  // Filter by search query (matches filename and AI-generated captions)
   let filtered = mediaItems
   if (searchQuery) {
     const query = searchQuery.toLowerCase()
@@ -780,21 +720,18 @@ export const useFilteredMediaItems = () => {
     )
   }
 
-  // Filter by type — getMediaType maps mime → kind (handles application/lottie+json,
-  // which a `mimeType.startsWith('lottie')` check would miss).
   if (filterByType) {
     filtered = filtered.filter((item) => getMediaType(item.mimeType) === filterByType)
   }
 
-  // Sort
   const sorted = [...filtered].sort((a, b) => {
     switch (sortBy) {
       case 'name':
         return a.fileName.localeCompare(b.fileName)
       case 'date':
-        return b.createdAt - a.createdAt // Newest first
+        return b.createdAt - a.createdAt
       case 'size':
-        return b.fileSize - a.fileSize // Largest first
+        return b.fileSize - a.fileSize
       default:
         return 0
     }

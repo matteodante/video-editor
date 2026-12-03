@@ -1,9 +1,3 @@
-//! Block-based 48 kHz stereo real-time & offline audio mixer (M9).
-//!
-//! Reads an immutable [`AudioPlan`] + media path map and mixes 512-sample blocks from an LRU pool of
-//! [`AudioDecoder`]s with fades, volume keyframes, RBJ parametric EQ, WSOLA speed/pitch, reverse, ducking,
-//! equal-power audio transitions, master EQ, soft clip, and click-free ramps.
-
 use editor_core::audio::{AudioClip, AudioPlan, MIX_RATE, db_to_gain, fade_in_gain, fade_out_gain};
 use editor_core::audio_dsp::{
     DSP_SAMPLE_RATE, DuckingEnvelope, EqProcessor, equal_power_gains, reverse_stereo,
@@ -18,7 +12,7 @@ use std::sync::Arc;
 pub const BLOCK_FRAMES: usize = 512;
 pub const AUDIO_MIX_RATE: u32 = 48_000;
 const MAX_DECODERS: usize = 12;
-const RAMP_SAMPLES: u32 = 240; // 5 ms at 48 kHz
+const RAMP_SAMPLES: u32 = 240;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct MixMeter {
@@ -40,7 +34,6 @@ struct CachedDuck {
     envelope: DuckingEnvelope,
 }
 
-/// Real-time & offline 48 kHz stereo block mixer.
 pub struct AudioMixer {
     plan: Arc<AudioPlan>,
     files: HashMap<String, PathBuf>,
@@ -86,7 +79,6 @@ impl AudioMixer {
         self.plan = plan;
         self.files = files;
         self.no_audio_paths.clear();
-        // Drop any cached decoder whose clip id disappeared or whose file path changed.
         let valid: HashMap<&str, &PathBuf> = self
             .plan
             .clips
@@ -161,7 +153,6 @@ impl AudioMixer {
         });
     }
 
-    /// Mixes `out_interleaved.len() / 2` stereo 48 kHz frames starting at timeline `start_sample`.
     pub fn mix_block(
         &mut self,
         start_sample: u64,
@@ -188,10 +179,8 @@ impl AudioMixer {
         self.scratch_mix.fill(0.0);
         self.clip_buffers.clear();
 
-        // Track peak levels per track ID for ducking sidechains in this block.
         let mut track_levels: HashMap<&str, Vec<f64>> = HashMap::new();
 
-        // Stage 1: Decode and apply clip DSP (volume, fades, transitions, clip EQ) into per-clip buffers.
         for (idx, clip) in plan.clips.iter().enumerate() {
             if clip.muted {
                 continue;
@@ -226,7 +215,6 @@ impl AudioMixer {
                 continue;
             }
 
-            // Apply clip gain, keyframes, curved fades, and audio transitions over active span.
             let clip_total = (clip_end - clip_start).max(1) as usize;
             for i in 0..ov_len {
                 let sample_in_clip = rel_in_clip + i;
@@ -267,7 +255,6 @@ impl AudioMixer {
                     }
                 }
 
-                // Equal-power transition curves if clip participates in a transition at `global_sample`.
                 for tr in &plan.transitions {
                     if tr.left_clip_id == clip.id || tr.right_clip_id == clip.id {
                         let tr_start =
@@ -309,7 +296,6 @@ impl AudioMixer {
             self.clip_buffers.push((idx, buf));
         }
 
-        // Stage 2: Apply ducking envelopes & sum into `scratch_mix`.
         for (clip_idx, buf) in self.clip_buffers.drain(..) {
             let clip = &plan.clips[clip_idx];
             if let Some(ref mut duck_state) = self.clip_duck.get_mut(&clip.id) {
@@ -341,7 +327,6 @@ impl AudioMixer {
             }
         }
 
-        // Stage 3: Master bus EQ, soft clip, master dB, meter computation, and speaker monitor gain/ramp.
         if let Some((_, ref mut b_eq)) = self.bus_eq
             && b_eq.is_active()
         {
@@ -455,8 +440,6 @@ impl AudioMixer {
                 self.scratch_raw = raw;
                 return true;
             }
-            // Reverse the exact [raw_start .. raw_start + exact_src] window before any lookahead padding
-            // so reversed samples are never shifted earlier by stretch lookahead.
             reverse_stereo(&mut raw[..exact_src * 2]);
             if (speed - 1.0).abs() < 1e-4 && pitch.abs() < 1e-4 {
                 let copy_frames = out_len.min(exact_src);
@@ -512,7 +495,6 @@ impl AudioMixer {
         let decoder = match AudioDecoder::open(path) {
             Ok(d) => d,
             Err(_) => {
-                // Likely a video-only file with no audio track; remember so we don't re-probe every block.
                 self.no_audio_paths.insert(path.clone());
                 return None;
             }
@@ -564,7 +546,6 @@ mod tests {
         out.extend_from_slice(b"data");
         out.extend_from_slice(&data_bytes.to_le_bytes());
         for i in 0..total_frames {
-            // Distinct ascending values up to sample 2000; 0 beyond 2000 so +64 leak would show.
             let v = ((i + 1).min(30_000)) as i16;
             out.extend_from_slice(&v.to_le_bytes());
             out.extend_from_slice(&v.to_le_bytes());
@@ -584,7 +565,6 @@ mod tests {
         ));
         write_ramp_wav_s16(&wav_path, 48_000, 4_000);
 
-        // 48 fps => 1 frame = 1000 samples. Duration 1 frame => src_window_len = 1000.
         let plan = AudioPlan {
             fps: 48.0,
             rate: Rate::new(48, 1),
@@ -626,8 +606,6 @@ mod tests {
         let mut block = vec![0.0_f32; BLOCK_FRAMES * 2];
         mixer.mix_block(0, &mut block, 1.0, false);
 
-        // Ramp saturates soft-clip above 1.0 only if > 32767; values 1..=1000 are < 0.031 so linear.
-        // RAMP_SAMPLES = 240 applies on block 0; sample 250 has ramp = 1.0 and must equal src[999 - 250] = src[749].
         let expected = 750.0_f32 / 32768.0_f32;
         let actual = block[250 * 2];
         assert!(
@@ -635,7 +613,6 @@ mod tests {
             "reversed sample 250 should match src[749]={expected}, got {actual} (a +64 shift would be ~{})",
             814.0_f32 / 32768.0_f32
         );
-        // Also check sample 251 descends by 1/32768, confirming reverse direction.
         assert!(
             block[251 * 2] < block[250 * 2],
             "reversed samples must descend: {} -> {}",

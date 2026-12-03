@@ -1,7 +1,3 @@
-/**
- * A clickable span between two consecutive keyframes, carrying the "from" datum
- * whose outgoing easing governs the interpolation across it.
- */
 export interface SegmentSpan<T> {
   from: T
   fromFrame: number
@@ -10,7 +6,6 @@ export interface SegmentSpan<T> {
   width: number
 }
 
-/** Build clickable spans between consecutive plotted points, sorted by frame. */
 export function buildSegmentSpans<T>(
   entries: Array<{ from: T; frame: number; x: number }>,
 ): SegmentSpan<T>[] {

@@ -1,8 +1,3 @@
-/**
- * Shared helpers for item edit actions: link-selection toggle, post-edit warm-frame
- * scheduling, and transition-overlap detection. Internal to the edit/ subdirectory.
- */
-
 import type { TimelineItem } from '@/types/timeline'
 import { useEditorStore } from '@/shared/state/editor'
 import { usePlaybackStore } from '@/shared/state/playback'
@@ -76,11 +71,6 @@ export function requestPostEditWarmForItems(
   usePreviewBridgeStore.getState().requestPostEditWarm(primaryFrame, uniqueItemIds, warmFrames)
 }
 
-/**
- * Check if a frame falls inside any transition bridge zone for a given item.
- * Uses cut-centered consumed portions so splits are only blocked on the actual
- * frames participating in the transition for that clip.
- */
 export function isInTransitionOverlap(
   itemId: string,
   relativeFrame: number,

@@ -83,7 +83,6 @@ fn sampleWithRadialBlur(tex: texture_2d<f32>, uv: vec2f, strength: f32, spinAmou
   let dir = uv - center;
   let dist = length(dir);
 
-  // Combine zoom blur + spin blur
   let numSamples = u32(params.samples);
   var color = vec4f(0.0);
   var totalWeight = 0.0;
@@ -91,10 +90,8 @@ fn sampleWithRadialBlur(tex: texture_2d<f32>, uv: vec2f, strength: f32, spinAmou
   for (var i = 0u; i < numSamples; i++) {
     let t = f32(i) / f32(numSamples - 1u) - 0.5;
 
-    // Zoom: offset along radial direction
     let zoomOffset = dir * t * strength;
 
-    // Spin: rotate around center
     let angle = t * spinAmount;
     let cosA = cos(angle);
     let sinA = sin(angle);
@@ -106,7 +103,6 @@ fn sampleWithRadialBlur(tex: texture_2d<f32>, uv: vec2f, strength: f32, spinAmou
 
     let sampleUv = clamp(uv + zoomOffset + spinOffset, vec2f(0.0), vec2f(1.0));
 
-    // Gaussian-ish weight (center samples contribute more)
     let weight = exp(-t * t * 4.0);
     color += textureSample(tex, texSampler, sampleUv) * weight;
     totalWeight += weight;
@@ -120,21 +116,17 @@ fn radialBlurFragment(input: VertexOutput) -> @location(0) vec4f {
   let uv = input.uv;
   let p = params.progress;
 
-  // Blur envelope: ramp up → peak at midpoint → ramp down
   let blurEnvelope = sin(p * PI);
   let strength = blurEnvelope * params.blurStrength * 0.15;
   let spinAmount = blurEnvelope * params.spin * 0.3;
 
-  // Sample both clips with radial blur
   let left = sampleWithRadialBlur(leftTex, uv, strength, spinAmount);
   let right = sampleWithRadialBlur(rightTex, uv, strength, spinAmount);
 
-  // Crossfade with smooth S-curve
   let t = smoothstep(0.3, 0.7, p);
 
   var color = mix(left, right, t);
 
-  // Subtle vignette darkening during blur peak
   let center = uv - vec2f(0.5);
   let vignette = 1.0 - dot(center, center) * blurEnvelope * 0.5;
   color = vec4f(color.rgb * vignette, color.a);

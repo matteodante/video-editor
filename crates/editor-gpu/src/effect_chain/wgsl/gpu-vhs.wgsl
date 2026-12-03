@@ -135,20 +135,15 @@ fn vhsFragment(input: VertexOutput) -> @location(0) vec4f {
   let t = params.time;
   var uv = input.uv;
 
-  // horizontal tracking wobble (sin-based, stable at any phase)
   let wave = (sin(uv.y * 120.0 + t * 5.0) + sin(uv.y * 17.0 - t * 2.3)) * 0.5;
   uv.x = uv.x + wave * params.waviness * 0.015;
 
-  // occasional tracking-band jump. Wrap every time-derived term before it feeds
-  // hash() — the sin()-based hash collapses to a constant once the unbounded
-  // (time * speed) seed grows large, killing the jumps over a session / at speed.
   let bandScroll = (t * 0.7) - floor((t * 0.7) / 64.0) * 64.0;
   let jumpStep = floor(t * 3.0) - floor(floor(t * 3.0) / 64.0) * 64.0;
   let bandId = floor(uv.y * 6.0 + bandScroll);
   let bandHit = step(0.92, hash(vec2f(bandId, jumpStep)));
   uv.x = uv.x + bandHit * (hash(vec2f(bandId, 7.0)) - 0.5) * 0.06;
 
-  // chroma bleed (luma/chroma drift)
   let off = params.bleed * 0.012;
   let r = textureSample(inputTex, texSampler, vec2f(uv.x + off, uv.y)).r;
   let g = textureSample(inputTex, texSampler, uv).g;
@@ -156,12 +151,9 @@ fn vhsFragment(input: VertexOutput) -> @location(0) vec4f {
   let a = textureSample(inputTex, texSampler, uv).a;
   var rgb = vec3f(r, g, b);
 
-  // scanlines
   let sl = 0.82 + 0.18 * sin(input.position.y * PI);
   rgb = mix(rgb, rgb * sl, clamp(params.scanline, 0.0, 1.0));
 
-  // tape noise — wrap the (unbounded) time addends so the per-pixel seed stays
-  // bounded and the noise doesn't go static after ~30min of playback.
   let tnx = (t * 120.0) - floor((t * 120.0) / 512.0) * 512.0;
   let tny = (t * 60.0) - floor((t * 60.0) / 512.0) * 512.0;
   let n = hash(uv * vec2f(params.width, params.height) * 0.5 + vec2f(tnx, tny)) - 0.5;

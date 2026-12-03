@@ -83,11 +83,9 @@ fn glitchFragment(input: VertexOutput) -> @location(0) vec4f {
   let uv = input.uv;
   let p = params.progress;
 
-  // Intensity envelope — ramps up, holds, eases out
   let envelope = smoothstep(0.0, 0.2, p) * (1.0 - smoothstep(0.8, 1.0, p));
   let strength = envelope * params.intensity;
 
-  // --- Block displacement (two scales) ---
   let bigBlockH = params.blockSize * 2.0 / params.height;
   let bigBlockY = floor(uv.y / bigBlockH);
   let bigSeed = hash(vec2f(bigBlockY * 17.3, floor(p * 8.0)));
@@ -105,19 +103,16 @@ fn glitchFragment(input: VertexOutput) -> @location(0) vec4f {
   let totalShift = bigShift + sliceShift;
   let dUv = vec2f(clamp(uv.x + totalShift, 0.0, 1.0), uv.y);
 
-  // --- RGB split (horizontal chromatic aberration) ---
   let split = params.rgbSplit * strength * 0.015 + abs(totalShift) * 0.2;
   let uvR = vec2f(clamp(dUv.x + split, 0.0, 1.0), dUv.y);
   let uvB = vec2f(clamp(dUv.x - split, 0.0, 1.0), dUv.y);
 
-  // --- Per-block clip switching ---
   let switchBlockH = bigBlockH * 0.7;
   let switchY = floor(uv.y / switchBlockH);
   let switchSeed = hash(vec2f(switchY * 7.3, floor(p * 6.0)));
   let threshold = switchSeed * 0.7 + 0.15;
   let useRight = smoothstep(threshold - 0.12, threshold + 0.12, p);
 
-  // Sample both clips with chromatic aberration
   let lR = textureSample(leftTex, texSampler, uvR).r;
   let lG = textureSample(leftTex, texSampler, dUv).g;
   let lB = textureSample(leftTex, texSampler, uvB).b;
@@ -130,8 +125,6 @@ fn glitchFragment(input: VertexOutput) -> @location(0) vec4f {
   let rA = textureSample(rightTex, texSampler, dUv).a;
   let rightColor = vec4f(rR, rG, rB, rA);
 
-  // Detect truly empty samples using the alpha channel; fall back to
-  // luminance only when alpha is not a reliable signal.
   let leftEmpty  = leftColor.a  < 0.01;
   let rightEmpty = rightColor.a < 0.01;
   let safeLeft  = select(leftColor,  rightColor, leftEmpty  && !rightEmpty);
@@ -139,13 +132,11 @@ fn glitchFragment(input: VertexOutput) -> @location(0) vec4f {
 
   var color = mix(safeLeft, safeRight, useRight);
 
-  // --- Digital noise on glitched regions ---
   let noiseSeed = hash(vec2f(uv.x * params.width * 0.5,
                               uv.y * params.height * 0.5 + p * 1000.0));
   let noiseAmt = strength * 0.1 * max(bigActive, sliceActive);
   color = vec4f(mix(color.rgb, vec3f(noiseSeed), noiseAmt), color.a);
 
-  // --- Subtle posterization on displaced blocks ---
   let levels = mix(256.0, 24.0, strength * bigActive * 0.4);
   color = vec4f(floor(color.rgb * levels + 0.5) / levels, color.a);
 

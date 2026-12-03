@@ -24,9 +24,6 @@ interface ShapeSectionProps {
   items: TimelineItem[]
 }
 
-/**
- * Shape section - properties for shape items (shapeType, colors, stroke, etc.)
- */
 export function ShapeSection({ items }: ShapeSectionProps) {
   const { t } = useTranslation()
   const isEditing = useMaskEditorStore((s) => s.isEditing)
@@ -36,7 +33,6 @@ export function ShapeSection({ items }: ShapeSectionProps) {
   const startEditing = useMaskEditorStore((s) => s.startEditing)
   const stopEditing = useMaskEditorStore((s) => s.stopEditing)
 
-  // Gizmo store for live property preview
   const setPropertiesPreviewNew = useGizmoStore((s) => s.setPropertiesPreviewNew)
   const clearPreview = useGizmoStore((s) => s.clearPreview)
 

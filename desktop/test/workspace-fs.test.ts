@@ -33,7 +33,6 @@ test('atomic writes rotate up to maxBackups and recover from corrupt primary JSO
     const backups = await wfs.list('projects/p1/backups')
     assert.equal(backups.length, 5, 'keeps only newest 5 backups')
 
-    // Corrupt primary JSON directly on disk.
     const primaryAbs = await wfs.resolvePath('projects/p1/project.json')
     await fs.writeFile(primaryAbs, '{corrupt json', 'utf8')
 

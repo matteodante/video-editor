@@ -328,8 +328,6 @@ fn asciiGlyphIndex(brightness: f32, charsetKind: i32) -> i32 {
   return i32(clamp(scaled, 0.0, f32(maxIndex)));
 }
 
-// Sobel edge magnitude sampled at cell scale (steps = one cell), used to drive
-// glyph density in edge-detection mode so glyphs trace contours instead of tone.
 fn asciiEdgeStrength(centerPx: vec2f, texSize: vec2i, stepX: f32, stepY: f32) -> f32 {
   let sx = max(stepX, 1.0);
   let sy = max(stepY, 1.0);
@@ -375,8 +373,6 @@ fn asciiFragment(input: VertexOutput) -> @location(0) vec4f {
     pixelPos.x >= origin.x + gridSize.x ||
     pixelPos.y >= origin.y + gridSize.y
   ) {
-    // Border (grid letterboxing): no glyphs here. Transparent mode shows only the
-    // original at its opacity; opaque mode shows the filled background.
     if (transparent) {
       return vec4f(adjustedBase, base.a * params.originalOpacity);
     }
@@ -390,7 +386,6 @@ fn asciiFragment(input: VertexOutput) -> @location(0) vec4f {
   let sampleColor = asciiLoadTexel(vec2i(samplePos), texSizeI);
   let adjustedSample = asciiAdjustColor(sampleColor.rgb, params.contrast, params.brightness);
 
-  // Glyph density is driven by tone, or by edge magnitude in edge-detection mode.
   var density = luminance601(adjustedSample);
   if (params.edgeDetect >= 0.5) {
     density = asciiEdgeStrength(samplePos, texSizeI, cellWidth, cellHeight);
@@ -399,8 +394,6 @@ fn asciiFragment(input: VertexOutput) -> @location(0) vec4f {
     density = 1.0 - density;
   }
 
-  // Atlas charsets (glyphCount > 0) sample real glyphs; otherwise fall back to
-  // the procedural mask shapes of the legacy charsets.
   var mask = 0.0;
   if (params.glyphCount > 0.5) {
     let n = i32(params.glyphCount + 0.5);
@@ -423,7 +416,6 @@ fn asciiFragment(input: VertexOutput) -> @location(0) vec4f {
   let inkAlpha = clamp(mask * params.asciiOpacity, 0.0, 1.0);
 
   if (transparent) {
-    // Composite glyph ink over the (optional) original underlay over transparency.
     let underA = params.originalOpacity * (1.0 - inkAlpha);
     let outA = inkAlpha + underA;
     let outRGB = (glyphColor * inkAlpha + adjustedBase * underA) / max(outA, 0.0001);

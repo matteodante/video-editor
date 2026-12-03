@@ -1,9 +1,3 @@
-/**
- * Constants and pure utility functions for VideoPreview.
- * Extracted from video-preview.tsx to reduce file size.
- */
-
-// Preload media files ahead of the playhead to reduce buffering
 export const PRELOAD_AHEAD_SECONDS = 5
 const PRELOAD_MAX_IDS_PER_TICK_PLAYING = 10
 const PRELOAD_MAX_IDS_PER_TICK_IDLE = 6
@@ -172,11 +166,6 @@ declare global {
 import type { PreviewInteractionMode } from './preview-interaction-mode'
 import type { CompositionInputProps } from '@/types/export'
 
-/**
- * Fingerprint only the stable renderer topology: track visibility/order and
- * item identity/source membership. Timing trims and source-window shifts
- * should invalidate frame ranges, not tear down the whole fast-scrub renderer.
- */
 export function toTrackTopologyFingerprint(tracks: CompositionInputProps['tracks']): string {
   const parts: string[] = []
   for (const track of tracks) {

@@ -115,11 +115,8 @@ function replaceColorEffectsInPlace(
 }
 
 interface ColorGradeSectionProps {
-  /** Visual items (already filtered to exclude audio) */
   items: TimelineItem[]
-  /** Sidebar keeps the legacy stacked inspector; dock renders fitted color-page panes. */
   layout?: 'sidebar' | 'dock'
-  /** Optional quick action: create an adjustment layer for scene-wide grading */
   onCreateAdjustmentLayer?: () => void
 }
 
@@ -131,13 +128,6 @@ function DockPane({ className, children }: { className?: string; children: React
   )
 }
 
-/**
- * DaVinci-style grade controls: color wheels and curves are always visible
- * for the selected clip — no "Add Effect" ceremony. When the clip has no
- * grade yet, the panels render at defaults and the underlying effect is
- * created lazily on the first adjustment (live drags preview through the
- * gizmo effects-preview path before the effect exists).
- */
 export const ColorGradeSection = memo(function ColorGradeSection({
   items,
   layout = 'sidebar',
@@ -156,8 +146,6 @@ export const ColorGradeSection = memo(function ColorGradeSection({
   const displayItem = visualItems[0] ?? null
   const keyframesByItemId = useKeyframesByItemId(itemIds)
 
-  // Params accumulated from live events for a grade effect that doesn't
-  // exist yet (created on commit at gesture end).
   const pendingParamsRef = useRef<Partial<Record<GradeEffectType, EffectParams>>>({})
 
   const displayEntries = useMemo(() => {
@@ -189,8 +177,6 @@ export const ColorGradeSection = memo(function ColorGradeSection({
     [displayEntries],
   )
 
-  // Commit param updates: update existing grade effects, lazily create the
-  // effect (defaults + pending live params + this update) where missing.
   const commitParams = useCallback(
     (type: GradeEffectType, updates: EffectParams) => {
       const pending = pendingParamsRef.current[type]
@@ -259,9 +245,6 @@ export const ColorGradeSection = memo(function ColorGradeSection({
     ],
   )
 
-  // Live preview during drags. For items without the grade effect, the
-  // preview list gains a synthetic entry — the gizmo preview replaces the
-  // item's effects wholesale, so previewing a not-yet-created effect works.
   const liveParams = useCallback(
     (type: GradeEffectType, updates: EffectParams) => {
       pendingParamsRef.current[type] = { ...pendingParamsRef.current[type], ...updates }
@@ -384,8 +367,6 @@ export const ColorGradeSection = memo(function ColorGradeSection({
     [displayEntries],
   )
 
-  // Save the display item's current grade (its color-category effects) as a
-  // named preset in the workspace.
   const addPreset = useUserPresetsStore((s) => s.addPreset)
   const userPresets = useUserPresetsStore((s) => s.presets)
   const loadUserPresets = useUserPresetsStore((s) => s.loadPresets)

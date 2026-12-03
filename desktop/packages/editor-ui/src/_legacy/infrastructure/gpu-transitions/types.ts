@@ -6,11 +6,9 @@ export interface GpuTransitionDefinition {
   category: TransitionCategory
   shader: string
   entryPoint: string
-  /** Total uniform buffer size in bytes (must be multiple of 16) */
   uniformSize: number
   hasDirection: boolean
   directions?: string[]
-  /** Pack progress + custom params into a Float32Array for the uniform buffer */
   packUniforms: (
     progress: number,
     width: number,

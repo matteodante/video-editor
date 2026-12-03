@@ -6,7 +6,6 @@ export interface FilmstripRenderWindowOptions {
   visibleEndRatio?: number
   minimumPadTiles?: number
   minimumPadPx?: number
-  /** Hard redraw budget, normally viewport width plus prefetch margins. */
   maxWindowWidth?: number
 }
 
@@ -55,10 +54,6 @@ export function computeFilmstripRenderWindow({
   const safeMaxWindowWidth = Math.max(0, maxWindowWidth)
   if (paddedEndX - paddedStartX > safeMaxWindowWidth) {
     const cappedWidth = Math.min(safeRenderWidth, safeMaxWindowWidth)
-    // Keep the capped canvas centered on the actual visible range. The render
-    // overflow is intentionally one-sided so trailing width commits stay
-    // covered, but centering on that asymmetric padded range can move the whole
-    // bounded canvas beyond the viewport on long clips.
     const center = (visibleStartX + visibleEndX) / 2
     paddedStartX = Math.max(
       0,

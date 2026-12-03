@@ -8,13 +8,6 @@ const DEFAULT_ERROR_MESSAGES: OpfsFileAccessErrorMessages = {
   missingFileName: 'Invalid OPFS path: missing filename',
 }
 
-/**
- * Narrow browser OPFS file access helpers.
- *
- * This facade intentionally only covers direct FileSystemHandle access used by
- * browser infrastructure consumers. Media-library keeps ownership of the OPFS
- * worker singleton, message protocol, directory layout, and upload/read APIs.
- */
 export async function getOpfsFileHandle(
   path: string,
   errorMessages: OpfsFileAccessErrorMessages = DEFAULT_ERROR_MESSAGES,

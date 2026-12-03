@@ -2,11 +2,6 @@ import { useCallback } from 'react'
 import { useGizmoStore } from './gizmo-store'
 
 interface ItemGizmoPreviewOptions {
-  /**
-   * The item wrapper presents translate deltas directly on its DOM node. In
-   * that mode React only needs the interaction boundary, not every pointer
-   * position.
-   */
   imperativeTranslate?: boolean
 }
 

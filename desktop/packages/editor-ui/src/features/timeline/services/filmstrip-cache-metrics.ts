@@ -1,15 +1,3 @@
-/**
- * Per-extraction metrics tracking for the filmstrip cache.
- *
- * Owns a ring buffer of recent extraction samples and the lifetime totals
- * (`started/completed/failed/aborted`). The cache layer constructs an
- * {@link ExtractionMetrics} when it begins extracting a clip and finalizes
- * it on completion/failure; the accumulator then exposes an aggregated
- * {@link FilmstripMetricsSnapshot} for the debug UI.
- *
- * Memory-related fields in the snapshot are supplied by the cache itself —
- * this module owns only the extraction-timing portion.
- */
 import { METRICS_HISTORY_LIMIT } from './filmstrip-cache-config'
 
 export type ExtractionOutcome = 'completed' | 'failed' | 'aborted'
@@ -87,11 +75,6 @@ export class FilmstripMetricsAccumulator {
     this.totals.started++
   }
 
-  /**
-   * Marks the time the first frame was decoded — used to compute
-   * time-to-first-pixel. If the clip already had cached frames at start,
-   * the caller seeds this immediately.
-   */
   noteFirstFrame(metrics: ExtractionMetrics): void {
     if (metrics.firstFrameAtMs === null) {
       metrics.firstFrameAtMs = Date.now()
@@ -133,8 +116,6 @@ export class FilmstripMetricsAccumulator {
   snapshot(memory: FilmstripMetricsMemory): FilmstripMetricsSnapshot {
     const recent = [...this.history]
     const completed = recent.filter((sample) => sample.outcome === 'completed')
-    // Exclude trivial extractions (single-frame or sub-250ms) from averages
-    // so a burst of cache hits doesn't skew throughput numbers downward.
     const completedForAverages = completed.filter(
       (sample) => sample.framesToExtract > 1 && sample.durationMs >= 250,
     )

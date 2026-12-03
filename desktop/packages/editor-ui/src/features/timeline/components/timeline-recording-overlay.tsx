@@ -5,16 +5,6 @@ import { useMicRecordingStore } from '@/shared/state/mic-recording-store'
 import { useTimelineSettingsStore } from '../stores/timeline-settings-store'
 import { useZoomStore } from '../stores/zoom-store'
 
-/**
- * Live "recording" bar drawn over the timeline while a voiceover take is being
- * captured. It grows from the record-start frame to the live playhead.
- *
- * It is NOT a real timeline item — mutating an item every frame would pollute
- * undo history and trigger transition repairs. Instead it's a lightweight
- * overlay positioned with direct real-pixel values. Anchoring the width to the
- * playhead (not an independent timer) keeps it exactly aligned with where the
- * committed clip will land, and self-heals after clock catch-up or live zoom.
- */
 export const TimelineRecordingOverlay = memo(function TimelineRecordingOverlay() {
   const { t } = useTranslation()
   const status = useMicRecordingStore((s) => s.status)

@@ -10,15 +10,6 @@ export interface TimelineItemCompareProps {
   onHoverChange?: (itemId: string, hovered: boolean) => void
 }
 
-/**
- * `React.memo` comparator for `TimelineItem`. Returns `true` when the props are
- * equal enough to skip a re-render.
- *
- * This whitelists the item properties that affect a clip's timeline rendering.
- * It is the twin of `areGroupPropsEqual` in `stable-video-sequence.tsx`: when a
- * new visual property is added to `TimelineItem`, add it to BOTH comparators or
- * clips will render stale during playback.
- */
 export function areTimelineItemPropsEqual(
   prevProps: TimelineItemCompareProps,
   nextProps: TimelineItemCompareProps,

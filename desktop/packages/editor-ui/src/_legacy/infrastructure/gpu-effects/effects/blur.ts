@@ -6,7 +6,7 @@ export const gaussianBlur: GpuEffectDefinition = {
   category: 'blur',
   entryPoint: 'gaussianBlurFragment',
   uniformSize: 16,
-  shader: /* wgsl */ `
+  shader: `
 struct GaussianBlurParams { radius: f32, width: f32, height: f32, samples: f32 };
 @group(0) @binding(0) var texSampler: sampler;
 @group(0) @binding(1) var inputTex: texture_2d<f32>;
@@ -64,7 +64,7 @@ export const boxBlur: GpuEffectDefinition = {
   category: 'blur',
   entryPoint: 'boxBlurFragment',
   uniformSize: 16,
-  shader: /* wgsl */ `
+  shader: `
 struct BoxBlurParams { radius: f32, width: f32, height: f32, _pad: f32 };
 @group(0) @binding(0) var texSampler: sampler;
 @group(0) @binding(1) var inputTex: texture_2d<f32>;
@@ -106,11 +106,8 @@ export const motionBlur: GpuEffectDefinition = {
   name: 'Motion Blur',
   category: 'blur',
   entryPoint: 'motionBlurFragment',
-  // Two vec4-aligned rows. The second row carries the hard radius bound so
-  // corrupted/legacy project values cannot turn one layer into an unbounded
-  // full-frame texture walk.
   uniformSize: 32,
-  shader: /* wgsl */ `
+  shader: `
 struct MotionBlurParams {
   amount: f32,
   angle: f32,
@@ -188,8 +185,6 @@ fn motionBlurFragment(input: VertexOutput) -> @location(0) vec4f {
     new Float32Array([
       (p.amount as number) ?? 0.05,
       (p.angle as number) ?? 0,
-      // Existing effect instances have legacy params but no shutterAngle;
-      // a truly empty params object is the registry's "use defaults" probe.
       (p.shutterAngle as number | undefined) ??
         (Object.keys(p).length > 0 ? 360 : 180),
       (p.samples as number) ?? 16,
@@ -206,7 +201,7 @@ export const radialBlur: GpuEffectDefinition = {
   category: 'blur',
   entryPoint: 'radialBlurFragment',
   uniformSize: 16,
-  shader: /* wgsl */ `
+  shader: `
 struct RadialBlurParams { amount: f32, centerX: f32, centerY: f32, samples: f32 };
 @group(0) @binding(0) var texSampler: sampler;
 @group(0) @binding(1) var inputTex: texture_2d<f32>;
@@ -287,7 +282,7 @@ export const zoomBlur: GpuEffectDefinition = {
   category: 'blur',
   entryPoint: 'zoomBlurFragment',
   uniformSize: 16,
-  shader: /* wgsl */ `
+  shader: `
 struct ZoomBlurParams { amount: f32, centerX: f32, centerY: f32, samples: f32 };
 @group(0) @binding(0) var texSampler: sampler;
 @group(0) @binding(1) var inputTex: texture_2d<f32>;

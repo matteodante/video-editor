@@ -7,7 +7,6 @@ import {
 } from '@/features/keyframes/property-value-ranges'
 import { keyframeValueToHexColor } from '@/features/keyframes/utils/color-keyframes'
 
-/** Minimal row shape needed to build the frame-independent group structure. */
 interface GroupableRow {
   property: AnimatableProperty
   keyframes: Keyframe[]
@@ -18,7 +17,6 @@ type GroupFrameGroups = Array<{
   keyframes: Array<{ property: AnimatableProperty; keyframe: Keyframe }>
 }>
 
-/** Frame-independent portion of a property group (stable across playhead scrubs). */
 export interface DopesheetPropertyGroupStructure<R extends GroupableRow = DopesheetPropertyRow> {
   id: string
   label: string
@@ -26,7 +24,6 @@ export interface DopesheetPropertyGroupStructure<R extends GroupableRow = Dopesh
   frameGroups: GroupFrameGroups
 }
 
-/** Playhead-derived group state — cheap to recompute as the current frame changes. */
 interface GroupFrameState {
   currentKeyframes: Array<{ property: AnimatableProperty; keyframe: Keyframe }>
   hasKeyframeAtCurrentFrame: boolean
@@ -62,12 +59,6 @@ export function arePreviewFramesEqual(
   return true
 }
 
-/**
- * Builds the frame-independent group structure (membership + keyframe frame
- * groups). The result only changes when properties/keyframes change, so callers
- * can memoize it across playhead scrubs and keep stable references for the
- * (expensive) timeline grid render.
- */
 export function buildGroupedPropertyStructure<R extends GroupableRow>(
   rows: R[],
 ): DopesheetPropertyGroupStructure<R>[] {
@@ -105,7 +96,6 @@ export function buildGroupedPropertyStructure<R extends GroupableRow>(
     .filter((group) => group.rows.length > 0)
 }
 
-/** Derives the playhead-relative state for a group's frame groups. */
 function computeGroupFrameState(
   frameGroups: GroupFrameGroups,
   currentFrame: number,
@@ -149,7 +139,6 @@ export function buildGroupedPropertyRows(
   }))
 }
 
-/** Frame span of every keyframe in a property map, or null when it holds none. */
 export function computeKeyframeFrameBounds(
   keyframesByProperty: Partial<Record<AnimatableProperty, Keyframe[]>>,
 ): { min: number; max: number } | null {
@@ -164,7 +153,6 @@ export function computeKeyframeFrameBounds(
   return max >= min ? { min, max } : null
 }
 
-/** Display text for a property value: hex for colours, fixed decimals otherwise. */
 export function formatDopesheetPropertyValue(
   property: AnimatableProperty,
   value: number | undefined,

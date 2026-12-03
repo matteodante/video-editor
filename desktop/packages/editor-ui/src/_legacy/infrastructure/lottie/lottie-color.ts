@@ -1,65 +1,31 @@
-/**
- * WASM-free helpers for reading and overriding shape colors in a Lottie
- * animation object. Covers solid fills (`ty:'fl'`) and strokes (`ty:'st'`),
- * static (`c.a !== 1`) or animated (`c.a === 1`; overriding freezes every
- * keyframe to the chosen color). Gradients (`gf`/`gs`) are intentionally not
- * edited inline — themeable gradients are recolored through their color slots
- * instead, which is the author-intended and renderer-reliable path.
- * Colors are normalized `[r, g, b]` floats. Shapes nest inside group shapes
- * (`ty:'gr'`, `item.it`), which are walked recursively. Author-defined color
- * *slots* (the canonical theming mechanism — a top-level `slots` table
- * referenced by `sid`) are also surfaced and patched (keyed `s:<id>`). Kept
- * separate from the dotlottie renderer so import/editing can inspect and patch
- * colors without the WASM.
- *
- * Callers pass an already-parsed animation object (see
- * `extractLottieAnimation` / `fetchLottieAnimation`, which handle `.json` and
- * `.lottie` archives). Extraction and patching walk in the same deterministic
- * order so ordinal keys (`c0`, `c1`, …) stay aligned. Animated gradients are out
- * of scope.
- */
-
 import { parseLottieJsonObject as parseJson } from './lottie-json'
 
-/** A single editable color discovered in a Lottie animation. */
 export interface LottieColorLayer {
-  /** Stable ordinal key (document-order index of the color) addressing the override. */
   key: string
-  /** Current color as `#rrggbb`. */
   color: string
-  /** Human-readable label (shape/layer name, or a positional fallback). */
   label: string
-  /**
-   * Whether `label` is an author-given name (a color slot, or a shape with its
-   * own `nm`) rather than a generated fallback like `Fill`/`Stroke`. Named
-   * colors are the template's intended customization points; the UI surfaces
-   * them first and tucks the rest away.
-   */
   named: boolean
 }
 
 type Rgb = [number, number, number]
 
-/** A color the traversal can read and rewrite in place. */
 interface ColorSlot {
   read: () => Rgb
   write: (rgb: Rgb) => void
   label: string
-  /** True when `label` is the shape's own `nm` (not a generated fallback). */
   named: boolean
 }
 
 interface AnimatedValue {
   a?: unknown
   k?: unknown
-  /** Slot reference — when set, the value is themed via the top-level `slots` table. */
   sid?: unknown
 }
 interface LottieShapeItem {
   ty?: unknown
   nm?: unknown
-  c?: AnimatedValue // solid fill/stroke color
-  it?: unknown // group children
+  c?: AnimatedValue
+  it?: unknown
 }
 
 function clamp01(n: number): number {
@@ -72,12 +38,10 @@ function channelToHex(c: number): string {
     .padStart(2, '0')
 }
 
-/** Normalized `[r, g, b]` floats (0..1) → `#rrggbb`. */
 export function lottieRgbToHex(k: readonly number[]): string {
   return `#${channelToHex(k[0] ?? 0)}${channelToHex(k[1] ?? 0)}${channelToHex(k[2] ?? 0)}`
 }
 
-/** `#rrggbb` → normalized `[r, g, b]` floats (0..1), or null if malformed. */
 export function hexToLottieRgb(hex: string): Rgb | null {
   const match = /^#?([0-9a-f]{6})$/i.exec(hex.trim())
   if (!match) return null
@@ -93,29 +57,18 @@ function trimmedName(v: unknown): string {
   return typeof v === 'string' && v.trim() ? v.trim() : ''
 }
 
-// After Effects / Lottie editors auto-name every fill/stroke "Fill", "Fill 1",
-// "Stroke 2", etc. Those defaults are noise, not author intent, so they don't
-// count as a "named" (customization-point) color.
 const GENERATED_COLOR_NAME = /^(fill|stroke)(\s+\d+)?$/i
 
-/** True when `name` is a real author name rather than an editor-generated default. */
 function isAuthorColorName(name: string): boolean {
   return name.length > 0 && !GENERATED_COLOR_NAME.test(name)
 }
 
-/**
- * The color slot of one fill/stroke shape item, or none for non-color/gradient
- * shapes. Solid fills/strokes contribute one slot (static or animated).
- */
 function slotsForShapeItem(item: LottieShapeItem, label: string, named: boolean): ColorSlot[] {
-  // Solid fill / stroke.
   if (item.ty === 'fl' || item.ty === 'st') {
     const c = item.c
     if (!c || typeof c !== 'object') return []
-    // Slot-bound color: exposed/patched via the top-level `slots` table instead.
     if (typeof c.sid === 'string') return []
     if (c.a === 1) {
-      // Animated color: read the first keyframe, write every keyframe's value.
       const keyframes = c.k
       if (!Array.isArray(keyframes) || !isRgbArray((keyframes[0] as { s?: unknown })?.s)) return []
       return [
@@ -152,11 +105,6 @@ function slotsForShapeItem(item: LottieShapeItem, label: string, named: boolean)
   return []
 }
 
-/**
- * Visit every editable color in the animation in a deterministic depth-first
- * order, assigning each a stable ordinal `key` (`c0`, `c1`, …). Shared by
- * extraction and patching so keys line up between the two passes.
- */
 function walkColorSlots(
   data: Record<string, unknown> | null,
   visit: (slot: ColorSlot, key: string) => void,
@@ -190,19 +138,11 @@ function walkColorSlots(
   }
 }
 
-// --- Lottie slots (the canonical theming mechanism) --------------------------
-// A themeable Lottie defines colors once in a top-level `slots` table and points
-// shape colors at them via `sid`. Those colors have no inline `c.k`, so the
-// tree-walk above skips them; we surface and patch them here instead, keyed
-// `s:<slotId>`. On write we also bake the value into every referencing fill/
-// stroke so the change renders regardless of whether the renderer resolves slots.
-
 interface SlotDef {
   p?: AnimatedValue
   nm?: unknown
 }
 
-/** Read a slot property's color, whether static (`p.k`) or animated (`p.k[0].s`). */
 function slotColorValue(p: AnimatedValue | undefined): Rgb | null {
   if (!p || typeof p !== 'object') return null
   if (p.a === 1) {
@@ -219,7 +159,6 @@ function slotColorLayers(data: Record<string, unknown>): LottieColorLayer[] {
   for (const [id, def] of Object.entries(slots as Record<string, SlotDef>)) {
     const rgb = slotColorValue(def?.p)
     if (!rgb) continue
-    // A slot is an explicit author theming point — always treated as named.
     result.push({
       key: `s:${id}`,
       color: lottieRgbToHex(rgb),
@@ -230,7 +169,6 @@ function slotColorLayers(data: Record<string, unknown>): LottieColorLayer[] {
   return result
 }
 
-/** Visit every fill/stroke shape item in document order (for slot baking). */
 function forEachShapeItem(
   data: Record<string, unknown>,
   fn: (item: LottieShapeItem) => void,
@@ -251,7 +189,6 @@ function forEachShapeItem(
   }
 }
 
-/** Patch a color slot's value and bake it into every fill/stroke that references it. */
 function applyColorSlot(data: Record<string, unknown>, slotId: string, rgb: Rgb): boolean {
   let changed = false
   const slots = data.slots as Record<string, SlotDef> | undefined
@@ -273,7 +210,6 @@ function applyColorSlot(data: Record<string, unknown>, slotId: string, rgb: Rgb)
       changed = true
     }
   }
-  // Bake into referencing fills/strokes so non-slot-aware renderers show it too.
   forEachShapeItem(data, (item) => {
     if (item.ty !== 'fl' && item.ty !== 'st') return
     const c = item.c
@@ -285,11 +221,6 @@ function applyColorSlot(data: Record<string, unknown>, slotId: string, rgb: Rgb)
   return changed
 }
 
-/**
- * List the editable colors of a Lottie animation object. Author-defined color
- * slots come first (keyed `s:<id>`), then every inline shape color in document
- * order (keyed `c<n>`). Returns an empty array for non-shape or unparseable input.
- */
 export function extractLottieColorLayers(json: unknown): LottieColorLayer[] {
   const data = parseJson(json)
   if (!data) return []
@@ -300,13 +231,6 @@ export function extractLottieColorLayers(json: unknown): LottieColorLayer[] {
   return result
 }
 
-/**
- * Apply per-color overrides to a Lottie animation object and return the patched
- * JSON string. Overrides are keyed by the color's stable ordinal key (see
- * {@link extractLottieColorLayers}) with `#rrggbb` hex values; unknown or
- * malformed values are ignored. Returns null when the input can't be parsed or
- * nothing changes.
- */
 export function applyLottieColorOverrides(
   json: unknown,
   overrides: Record<string, string>,
@@ -316,13 +240,11 @@ export function applyLottieColorOverrides(
   if (Object.keys(overrides).length === 0) return null
 
   let changed = false
-  // Slot overrides (keyed `s:<id>`): patch the slot value + bake references.
   for (const [key, hex] of Object.entries(overrides)) {
     if (!key.startsWith('s:')) continue
     const rgb = hexToLottieRgb(hex)
     if (rgb && applyColorSlot(data, key.slice(2), rgb)) changed = true
   }
-  // Inline shape overrides (keyed `c<n>`).
   walkColorSlots(data, (slot, key) => {
     const hex = overrides[key]
     if (hex === undefined) return

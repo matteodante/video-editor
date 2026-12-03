@@ -1,8 +1,3 @@
-/**
- * Terminal step of the export dialog that only reports an outcome: the failure
- * message, or the note that the export was cancelled. Both offer just "Close".
- */
-
 import { useTranslation } from 'react-i18next'
 import { AlertCircle, X } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -10,7 +5,6 @@ import { Button } from '@/components/ui/button'
 
 export interface ExportNoticeViewProps {
   variant: 'error' | 'cancelled'
-  /** Failure text — only read for the error variant. */
   message: string | null
   onClose: () => void
 }

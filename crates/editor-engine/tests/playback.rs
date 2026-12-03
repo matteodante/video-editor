@@ -1,7 +1,3 @@
-//! The playback's threads on a real clip (`tests/fixtures`), the GPU and the shared-texture presenter. Ordering between
-//! the test and the producer never rests on timing: a full ring is the latch (the producer cannot draw a frame until the
-//! test releases a slot), and a message sent before a release reaches the producer before it (one inbox).
-
 use editor_core::time::Rate;
 use editor_core::timeline::position::ClipTiming;
 use editor_engine::plan::{ClipPlayback, FramePlan};
@@ -19,9 +15,7 @@ use std::time::{Duration, Instant};
 
 const FRAMES: usize = 60;
 const RATE: Rate = Rate::new(30, 1);
-/// Long enough for any frame of the clip; a test that waits this long has failed.
 const FRAME_WAIT: Duration = Duration::from_secs(10);
-/// How long "nothing more comes" is watched for.
 const QUIET: Duration = Duration::from_millis(400);
 
 fn clip() -> PathBuf {
@@ -72,7 +66,6 @@ impl Rig {
         Self { playback, frames }
     }
 
-    /// The next frame delivered.
     fn next(&self) -> Delivered<SharedFrame> {
         self.frames.recv_timeout(FRAME_WAIT).unwrap_or_else(|_| {
             panic!(
@@ -87,7 +80,6 @@ impl Rig {
             .release(frame.frame.slot, frame.frame.generation);
     }
 
-    /// Nothing more is delivered.
     fn quiet(&self) {
         if let Ok(frame) = self.frames.recv_timeout(QUIET) {
             panic!(
@@ -97,7 +89,6 @@ impl Rig {
         }
     }
 
-    /// Waits until the shell holds no slot (the releases sent are applied by the producer).
     fn none_held(&self) {
         let until = Instant::now() + FRAME_WAIT;
         while self.playback.held() != 0 {
@@ -140,7 +131,6 @@ fn the_clip_decodes_frame_k_at_k_thirtieths_of_a_second() {
 
 #[test]
 fn a_play_delivers_every_frame_in_order_without_seeking() {
-    // the staging's one-pass reduction (256x144 to 128x72) on every frame
     let rig = Rig::new(3, (128, 72));
     let request = rig.playback.request(Request::Play { from: 0 }).unwrap();
     for n in 0..FRAMES {
@@ -155,7 +145,6 @@ fn a_play_delivers_every_frame_in_order_without_seeking() {
         0,
         "a play from where the decoder is never seeks"
     );
-    // a frame behind the decoder: one seek, counted for this request alone
     let seek = rig.playback.request(Request::Seek(10)).unwrap();
     let still = rig.next();
     assert_eq!((still.n, still.request), (10, seek));
@@ -171,7 +160,6 @@ fn a_play_delivers_every_frame_in_order_without_seeking() {
 fn a_seek_during_a_play_stops_it_within_one_frame() {
     let rig = Rig::new(2, (128, 72));
     let play = rig.playback.request(Request::Play { from: 0 }).unwrap();
-    // both slots held: the producer cannot draw frame 2
     let held = [rig.next(), rig.next()];
     assert_eq!(
         held.iter().map(|f| (f.n, f.request)).collect::<Vec<_>>(),
@@ -205,7 +193,6 @@ fn of_three_waiting_seeks_only_the_last_is_made() {
     rig.playback.request(Request::Seek(5)).unwrap();
     let first = rig.next();
     assert_eq!(first.n, 5);
-    // the one slot held: none of these can be drawn before the release that follows them
     let numbers: Vec<u64> = [10, 20, 30]
         .into_iter()
         .map(|n| rig.playback.request(Request::Seek(n)).unwrap())
@@ -230,7 +217,6 @@ fn a_stop_leaves_no_slot_held_and_the_whole_ring_comes_back() {
     }
     rig.quiet();
     rig.none_held();
-    // every slot is free again: a new play fills the whole ring without a release
     let play = rig.playback.request(Request::Play { from: 10 }).unwrap();
     let again = [rig.next(), rig.next(), rig.next()];
     assert_eq!(
@@ -248,7 +234,6 @@ fn a_stop_leaves_no_slot_held_and_the_whole_ring_comes_back() {
 
 #[test]
 fn a_cached_play_reads_every_frame_of_its_file() {
-    // the clip at its own size is its own pre-render
     let rig = Rig::new(2, (256, 144));
     let request = rig.playback.request(Request::Cached(clip())).unwrap();
     for n in 0..FRAMES {

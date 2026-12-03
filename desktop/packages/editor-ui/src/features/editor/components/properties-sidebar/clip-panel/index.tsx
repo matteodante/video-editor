@@ -72,17 +72,10 @@ const LazyAnimationPresetLibrary = lazy(() =>
   })),
 )
 
-/**
- * Check if an item is a GIF (image with .gif extension)
- */
 function isGifItem(item: TimelineItem): boolean {
   return item.type === 'image' && (item.label?.toLowerCase().endsWith('.gif') ?? false)
 }
 
-/**
- * Compute item type information in a single pass for efficiency.
- * Uses Set for O(1) type lookups instead of repeated array iterations.
- */
 function computeItemTypeInfo(items: TimelineItem[]) {
   const types = new Set(items.map((item) => item.type))
   const hasGifItems = items.some(isGifItem)
@@ -116,10 +109,7 @@ function computeItemTypeInfo(items: TimelineItem[]) {
     ),
     isOnlyTextOrShape:
       items.length > 0 && items.every((item) => item.type === 'text' || item.type === 'shape'),
-    // Pure text selection gets a text-specific tab layout: Text / Animation /
-    // Effects instead of Video / Audio / Effects.
     isOnlyText: items.length > 0 && items.every((item) => item.type === 'text'),
-    // Pure shape selection gets a Shape tab (no audio) instead of Video.
     isOnlyShape: items.length > 0 && items.every((item) => item.type === 'shape'),
     isOnlyController: items.length > 0 && items.every((item) => item.type === 'controller'),
   }
@@ -140,10 +130,6 @@ export const ClipPanel = memo(function ClipPanel() {
   )
   const selectionKey = selectedItemIds.join('\u001f')
 
-  // A new selection must replace the inspector synchronously. Reusing the
-  // deferred boundary here can leave its controls one selection behind while
-  // playback keeps higher-priority preview work active. Remounting only when
-  // the selected IDs change preserves deferred same-item store updates.
   return <DeferredClipPanel key={selectionKey} snapshot={snapshot} />
 })
 
@@ -341,9 +327,6 @@ function createClipPanelSnapshotBridge(selectedIds: readonly string[]): {
         : null
     if (handoffInteractionId === lastObservedHandoffInteractionId) return
     lastObservedHandoffInteractionId = handoffInteractionId
-    // Canonical visual acknowledgement clears the handoff quickly. Keep the
-    // already scheduled inspector catch-up alive; only a new interaction
-    // should cancel it.
     if (handoffInteractionId === null) return
 
     cancelScheduledCatchUp?.()
@@ -380,18 +363,12 @@ function createClipPanelSnapshotBridge(selectedIds: readonly string[]): {
   }
 }
 
-/**
- * Keep transition state on a component that does not subscribe to the external
- * items store. Otherwise a later synchronous store notification can promote an
- * unfinished inspector render back into the canvas pointer-up task.
- */
 const DeferredClipPanel = memo(function DeferredClipPanel({
   snapshot,
 }: {
   snapshot: ClipPanelSnapshot
 }) {
   const deferredSnapshot = useDeferredValue(snapshot)
-  // Controlled text fields must receive edits synchronously to retain the caret.
   const textChanged = snapshot.selectedItems.some((item, index) => {
     const deferredItem = deferredSnapshot.selectedItems[index]
     return (
@@ -408,14 +385,6 @@ const DeferredClipPanel = memo(function DeferredClipPanel({
   )
 })
 
-/**
- * Clip properties panel - shown when one or more clips are selected.
- * Displays and allows editing of clip visual, audio, and effect properties.
- *
- * The store bridge above defers transform-only snapshots so the large inspector
- * does not join the canvas mouseup commit. The final gizmo handoff keeps the
- * preview exact while these controls catch up.
- */
 const ClipPanelCore = memo(function ClipPanelCore({
   selectedItems,
   audioPanelItems,
@@ -426,7 +395,6 @@ const ClipPanelCore = memo(function ClipPanelCore({
   const { t } = useTranslation()
   const extensions = useEditorExtensions()
   const extraClipSections = extensions.clipPropertySections ?? []
-  // Granular selectors with explicit types
   const clipInspectorTab = useEditorStore((s) => s.clipInspectorTab)
   const workspace = useEditorStore((s) => s.workspace)
   const setClipInspectorTab = useEditorStore((s) => s.setClipInspectorTab)
@@ -439,7 +407,6 @@ const ClipPanelCore = memo(function ClipPanelCore({
     (s) => s.currentProject?.metadata.height ?? DEFAULT_PROJECT_HEIGHT,
   )
   const projectFps = useProjectStore((s) => s.currentProject?.metadata.fps ?? DEFAULT_PROJECT_FPS)
-  // Canvas settings
   const canvas = useMemo(
     () => ({
       width: projectWidth,
@@ -449,10 +416,8 @@ const ClipPanelCore = memo(function ClipPanelCore({
     [projectFps, projectHeight, projectWidth],
   )
 
-  // CONSOLIDATED: Single pass for all item type checks
   const itemTypeInfo = useMemo(() => computeItemTypeInfo(selectedItems), [selectedItems])
 
-  // Destructure for cleaner usage
   const {
     hasVisualItems,
     hasVideoItems,
@@ -471,7 +436,6 @@ const ClipPanelCore = memo(function ClipPanelCore({
     isOnlyController,
   } = itemTypeInfo
 
-  // Memoized filtered arrays for child components - prevents new array creation each render
   const layoutFillItems = useMemo(
     () =>
       selectedItems.filter(
@@ -501,12 +465,9 @@ const ClipPanelCore = memo(function ClipPanelCore({
     [layoutFillItems],
   )
 
-  // Compute aspectLocked from items' transforms
-  // If any item has explicit aspectRatioLocked, use that; otherwise use default based on type
   const aspectLocked = useMemo(() => {
     if (selectedItems.length === 0) return true
 
-    // Check if any item has explicit aspectRatioLocked set
     const firstWithExplicit = selectedItems.find(
       (item: TimelineItem) => item.transform?.aspectRatioLocked !== undefined,
     )
@@ -514,18 +475,15 @@ const ClipPanelCore = memo(function ClipPanelCore({
       return firstWithExplicit.transform!.aspectRatioLocked!
     }
 
-    // Default based on item types: text/shape = unlocked, others = locked
     return !isOnlyTextOrShape
   }, [selectedItems, isOnlyTextOrShape])
 
-  // Toggle aspect lock - updates all selected items' transforms
   const handleAspectLockToggle = useCallback(() => {
     const newValue = !aspectLocked
     const itemIds = selectedItems.map((item: TimelineItem) => item.id)
     updateItemsTransform(itemIds, { aspectRatioLocked: newValue })
   }, [aspectLocked, selectedItems])
 
-  // Handle transform changes
   const handleTransformChange = useCallback(
     (ids: string[], updates: Partial<TransformProperties>) => {
       updateItemsTransform(ids, updates)
@@ -533,9 +491,6 @@ const ClipPanelCore = memo(function ClipPanelCore({
     [],
   )
 
-  // Edit always exposes one clip-level Animation surface. Motion uses the same
-  // tab id for its full authoring library, preserving inspector state while the
-  // user-facing concepts remain distinct.
   const showVideoTab = layoutFillItems.length > 0
   const showAudioTab = hasAudioItems
   const showFullMotionLibrary = workspace === 'motion' && hasVisualItems
@@ -570,10 +525,6 @@ const ClipPanelCore = memo(function ClipPanelCore({
 
   const handleTabChange = useCallback(
     (value: string) => {
-      // Playback can keep the main thread busy with synchronous GPU canvas
-      // handoffs. Commit this discrete inspector interaction before returning
-      // to that loop so the requested tab never sits blank until playback
-      // pauses.
       flushSync(() => {
         setClipInspectorTab(value as ClipInspectorTab)
       })
@@ -581,8 +532,6 @@ const ClipPanelCore = memo(function ClipPanelCore({
     [setClipInspectorTab],
   )
 
-  // Per-tab label + icon. Motion presents base properties, animation authoring,
-  // then effects; Edit retains its media-first inspector ordering.
   const getTabMeta = (value: ClipInspectorTab): { label: string; icon: LucideIcon } => {
     if (value === 'video') {
       if (workspace === 'motion') {

@@ -1,7 +1,3 @@
-/**
- * Timeline in/out shortcuts: I, O, Shift+I/O, Alt+X.
- */
-
 import { useHotkeys } from 'react-hotkeys-hook'
 import { HOTKEY_OPTIONS } from '@/config/hotkeys'
 import { usePlaybackStore } from '@/shared/state/playback'

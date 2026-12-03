@@ -1,8 +1,3 @@
-/**
- * Adapter exports for shared store dependencies.
- * Composition runtime modules should import store hooks/types from here.
- */
-
 export { useMediaLibraryStore } from '@/features/media-library/stores/media-library-store'
 export { useGizmoStore } from '@/features/preview/stores/gizmo-store'
 export { useItemGizmoPreview } from '@/features/preview/stores/use-item-gizmo-preview'

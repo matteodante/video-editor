@@ -1,6 +1,5 @@
 import type { DocPageContent } from '../../docs-content'
 
-// order 1.5 places this right after Getting Started in the Start group.
 const page = {
   order: 1.5,
   slug: 'concepts',

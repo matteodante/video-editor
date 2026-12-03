@@ -1,4 +1,3 @@
-/** Fits a filmstrip frame inside the extraction budget without changing its aspect ratio. */
 export function fitFilmstripFrameSize(
   sourceWidth: number,
   sourceHeight: number,

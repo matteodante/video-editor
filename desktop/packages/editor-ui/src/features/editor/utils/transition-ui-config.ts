@@ -1,9 +1,3 @@
-/**
- * Shared transition UI configuration.
- * Single source of truth for transition presentation configs,
- * icons, and category metadata — derived from the transition registry.
- */
-
 import {
   Blend,
   ArrowRight,
@@ -52,7 +46,6 @@ import {
 import { transitionRegistry } from '@/shared/timeline/transitions'
 import type { PresentationConfig, TransitionCategory } from '@/types/transition'
 
-/** Lucide icon lookup by name string */
 export const TRANSITION_ICON_MAP: Record<string, LucideIcon> = {
   Blend,
   ArrowRight,
@@ -100,7 +93,6 @@ export const TRANSITION_ICON_MAP: Record<string, LucideIcon> = {
   CircleDot,
 }
 
-/** i18n keys for transition category display labels */
 export const TRANSITION_CATEGORY_INFO: Record<string, { titleKey: string }> = {
   basic: { titleKey: 'editor.transitions.category.basic' },
   dissolve: { titleKey: 'editor.transitions.category.dissolve' },
@@ -116,7 +108,6 @@ export const TRANSITION_CATEGORY_INFO: Record<string, { titleKey: string }> = {
   custom: { titleKey: 'editor.transitions.category.custom' },
 }
 
-/** Ordered list of categories for UI rendering */
 export const TRANSITION_CATEGORY_ORDER: TransitionCategory[] = [
   'basic',
   'dissolve',
@@ -128,7 +119,6 @@ export const TRANSITION_CATEGORY_ORDER: TransitionCategory[] = [
   'custom',
 ]
 
-/** Direction string â†’ display label + icon name */
 function createConfigsForDefinition(
   def: ReturnType<typeof transitionRegistry.getDefinitions>[number],
 ): PresentationConfig[] {
@@ -145,12 +135,6 @@ function createConfigsForDefinition(
   ]
 }
 
-/**
- * Generate PresentationConfig array from the transition registry.
- * Directional transitions produce one config and expose direction as a property.
- * The flat list is grouped in the same category order used by picker UIs so
- * category-based index math stays stable.
- */
 function generateConfigsFromRegistry(): PresentationConfig[] {
   const groupedConfigs = new Map<string, PresentationConfig[]>()
   const uncategorizedConfigs: PresentationConfig[] = []
@@ -174,8 +158,6 @@ function generateConfigsFromRegistry(): PresentationConfig[] {
   ]
 }
 
-// Lazy-initialized caches — avoids TDZ when bundler orders this module
-// before the transition registry is populated (see CLAUDE.md gotchas).
 let _presentationConfigs: PresentationConfig[] | null = null
 let _configsByCategory: Record<string, PresentationConfig[]> | null = null
 let _categoryStartIndices: Record<string, number> | null = null
@@ -201,19 +183,16 @@ function ensureInitialized(): void {
   }
 }
 
-/** All presentation configs, generated once from the registry */
 export function getTransitionPresentationConfigs(): PresentationConfig[] {
   ensureInitialized()
   return _presentationConfigs!
 }
 
-/** Configs grouped by category (for picker UIs) */
 export function getTransitionConfigsByCategory(): Record<string, PresentationConfig[]> {
   ensureInitialized()
   return _configsByCategory!
 }
 
-/** Start indices per category (for flat-list indexing) */
 export function getTransitionCategoryStartIndices(): Record<string, number> {
   ensureInitialized()
   return _categoryStartIndices!

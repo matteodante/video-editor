@@ -1,7 +1,3 @@
-//! The Rust clip mapping and motion-blur plan against 0.1.11's own answers (`tests/fixtures/plan-0.1.11.json`, made
-//! by `v2/tools/plan-fixture.ts` running studio/'s code): every source frame and exact position equal, every double
-//! (the span, the weights, the extents, the phase) equal to its bits, and the same refusals.
-
 use editor_core::time::Rate;
 use editor_core::timeline::motion_blur::{
     MotionBlurSample, SmoothSlowMotion, plan_motion_blur, restrict_to_source_range,
@@ -173,8 +169,6 @@ fn every_plan_is_0_1_11s_to_the_bit() {
     assert!(checked > 500, "{checked} plans");
 }
 
-/// 0.1.11's `restrictToSourceRange` on the fixture's samples: the same samples kept, the same weights to their bits, the
-/// same nearest frame, the same refusals (a fractional frame count, which a Rust integer cannot hold, is skipped).
 #[test]
 fn samples_are_restricted_to_the_file_as_0_1_11_restricts_them() {
     let fixture = fixture();

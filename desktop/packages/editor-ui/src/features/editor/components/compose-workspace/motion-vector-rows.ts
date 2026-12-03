@@ -20,8 +20,6 @@ export interface MotionVectorRowDefinition extends VectorPropertyPair {
   unit: string
 }
 
-/** Presentation metadata for the coupled transform rows. Keyed by the canonical
- *  mapping so labels can never drift from the property pairs. */
 const MOTION_VECTOR_ROW_PRESENTATION: Record<
   VectorAnimatableProperty,
   { label: string; unit: string }
@@ -57,11 +55,6 @@ function hasScalarAuthoring(
   return hasScalarKeys || hasScalarLink || Boolean(hasScalarExpression)
 }
 
-/**
- * Motion defaults to coupled transform rows. Existing component-level authoring
- * remains separated until the user explicitly migrates it, so legacy projects
- * never lose an axis-specific link, expression, or timing lane.
- */
 export function shouldUseMotionVectorRow(
   itemKeyframes: ItemKeyframes | undefined,
   row: MotionVectorRowDefinition,
@@ -81,7 +74,6 @@ function easingConfigsMatch(left: Keyframe, right: Keyframe): boolean {
   return JSON.stringify(left.easingConfig ?? null) === JSON.stringify(right.easingConfig ?? null)
 }
 
-/** A shared vector timing curve can exactly represent these scalar lanes. */
 export function canCombineMotionVectorRowWithoutBake(
   itemKeyframes: ItemKeyframes | undefined,
   row: MotionVectorRowDefinition,

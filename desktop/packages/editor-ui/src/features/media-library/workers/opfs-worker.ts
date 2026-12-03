@@ -1,12 +1,3 @@
-/**
- * OPFS Worker - Web Worker for high-performance file operations
- *
- * Uses the synchronous FileSystemSyncAccessHandle API for maximum performance.
- * This API is only available in Web Workers.
- *
- * File structure: media/{uuid}/{filename}
- */
-
 import { createLogger } from '@/shared/logging/logger'
 
 const logger = createLogger('OPFSWorker')
@@ -19,7 +10,7 @@ export interface OPFSWorkerMessage {
     directory?: string
     file?: File
     fileSize?: number
-    targetPath?: string // For saveUpload - direct path without hashing
+    targetPath?: string
   }
 }
 
@@ -40,9 +31,6 @@ export interface UploadProgress {
 
 let opfsRoot: FileSystemDirectoryHandle | null = null
 
-/**
- * Initialize OPFS root directory
- */
 async function initOPFS(): Promise<FileSystemDirectoryHandle> {
   if (!opfsRoot) {
     opfsRoot = await navigator.storage.getDirectory()
@@ -50,9 +38,6 @@ async function initOPFS(): Promise<FileSystemDirectoryHandle> {
   return opfsRoot
 }
 
-/**
- * Navigate to a file's directory, creating directories as needed
- */
 async function navigateToDirectory(
   path: string,
 ): Promise<{ dir: FileSystemDirectoryHandle; fileName: string }> {
@@ -65,7 +50,6 @@ async function navigateToDirectory(
 
   let dir = root
 
-  // Navigate through directories (all parts except the last which is the filename)
   for (let i = 0; i < parts.length - 1; i++) {
     const part = parts[i]
     if (part) {
@@ -81,38 +65,26 @@ async function navigateToDirectory(
   return { dir, fileName }
 }
 
-/**
- * Write a file to OPFS using synchronous access handle
- */
 async function saveFile(path: string, data: ArrayBuffer): Promise<void> {
   const { dir, fileName } = await navigateToDirectory(path)
 
-  // Get file handle (create if doesn't exist)
   const fileHandle = await dir.getFileHandle(fileName, { create: true })
 
-  // Use synchronous API for maximum performance
   const syncHandle = await fileHandle.createSyncAccessHandle()
 
   try {
     const buffer = new Uint8Array(data)
 
-    // Truncate file to 0 (clear existing content)
     syncHandle.truncate(0)
 
-    // Write data
     syncHandle.write(buffer, { at: 0 })
 
-    // Ensure data is persisted to disk
     syncHandle.flush()
   } finally {
-    // Always close the handle
     syncHandle.close()
   }
 }
 
-/**
- * Read a file from OPFS
- */
 async function getFile(path: string): Promise<ArrayBuffer> {
   const { dir, fileName } = await navigateToDirectory(path)
 
@@ -136,9 +108,6 @@ async function getFile(path: string): Promise<ArrayBuffer> {
   }
 }
 
-/**
- * Delete a file from OPFS
- */
 async function deleteFile(path: string): Promise<void> {
   const { dir, fileName } = await navigateToDirectory(path)
 
@@ -146,36 +115,29 @@ async function deleteFile(path: string): Promise<void> {
     await dir.removeEntry(fileName)
   } catch (error) {
     if (error instanceof Error && error.name === 'NotFoundError') {
-      // File doesn't exist, consider it deleted
       return
     }
     throw error
   }
 }
 
-/**
- * List all files in a directory
- */
 async function listFiles(directory: string): Promise<string[]> {
   const root = await initOPFS()
   const parts = directory.split('/').filter((p) => p)
 
   let dir = root
 
-  // Navigate to the target directory
   for (const part of parts) {
     try {
       dir = await dir.getDirectoryHandle(part)
     } catch (error) {
       if (error instanceof Error && error.name === 'NotFoundError') {
-        // Directory doesn't exist, return empty list
         return []
       }
       throw error
     }
   }
 
-  // List all files in the directory
   const files: string[] = []
 
   for await (const [name, handle] of dir.entries()) {
@@ -187,41 +149,21 @@ async function listFiles(directory: string): Promise<string[]> {
   return files
 }
 
-/**
- * Generate content-addressable path from hash
- */
 function getContentPath(contentHash: string): string {
   const shard1 = contentHash.substring(0, 2)
   const shard2 = contentHash.substring(2, 4)
   return `content/${shard1}/${shard2}/${contentHash}/data`
 }
 
-/**
- * Convert ArrayBuffer to hex string (for hash)
- */
 function bufferToHex(buffer: ArrayBuffer): string {
   const hashArray = Array.from(new Uint8Array(buffer))
   return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('')
 }
 
-/**
- * Process upload: stream file, compute hash, and save to content-addressable storage
- *
- * This function handles the entire upload pipeline off the main thread:
- * 1. Streams the file in chunks using file.stream()
- * 2. Writes chunks to a temporary OPFS location
- * 3. Accumulates chunks for SHA-256 hash computation
- * 4. Computes hash and renames to content-addressable path
- *
- * @param file - The File object to process
- * @param onProgress - Progress callback for UI updates
- * @returns Object with hash and bytesWritten
- */
 async function processUploadStreaming(
   file: File,
   onProgress?: (progress: { bytesWritten: number; percent: number }) => void,
 ): Promise<{ hash: string; bytesWritten: number; opfsPath: string }> {
-  // Create temp directory path
   const tempId = `temp-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`
   const tempPath = `content/temp/${tempId}/data`
 
@@ -229,7 +171,6 @@ async function processUploadStreaming(
   const fileHandle = await dir.getFileHandle(fileName, { create: true })
   const syncHandle = await fileHandle.createSyncAccessHandle()
 
-  // Stream file and accumulate chunks for hashing
   const stream = file.stream()
   const reader = stream.getReader()
   const chunks: Uint8Array[] = []
@@ -242,14 +183,11 @@ async function processUploadStreaming(
       const { done, value } = await reader.read()
       if (done) break
 
-      // Write chunk to OPFS
       syncHandle.write(value, { at: bytesWritten })
       bytesWritten += value.byteLength
 
-      // Accumulate for hash computation
       chunks.push(value)
 
-      // Report progress
       onProgress?.({
         bytesWritten,
         percent: (bytesWritten / file.size) * 100,
@@ -261,7 +199,6 @@ async function processUploadStreaming(
     syncHandle.close()
   }
 
-  // Compute SHA-256 hash from accumulated chunks
   const totalLength = chunks.reduce((sum, chunk) => sum + chunk.byteLength, 0)
   const combined = new Uint8Array(totalLength)
   let offset = 0
@@ -273,10 +210,8 @@ async function processUploadStreaming(
   const hashBuffer = await crypto.subtle.digest('SHA-256', combined)
   const hash = bufferToHex(hashBuffer)
 
-  // Generate final content-addressable path
   const finalPath = getContentPath(hash)
 
-  // Read temp file and write to final location
   const { dir: finalDir, fileName: finalFileName } = await navigateToDirectory(finalPath)
   const finalFileHandle = await finalDir.getFileHandle(finalFileName, {
     create: true,
@@ -291,7 +226,6 @@ async function processUploadStreaming(
     finalSyncHandle.close()
   }
 
-  // Clean up temp file
   try {
     const { dir: tempDir, fileName: tempFileName } = await navigateToDirectory(tempPath)
     await tempDir.removeEntry(tempFileName)
@@ -302,17 +236,6 @@ async function processUploadStreaming(
   return { hash, bytesWritten, opfsPath: finalPath }
 }
 
-/**
- * Save upload: stream file directly to target path WITHOUT hashing
- *
- * Used when file size is unique (no potential duplicates), skipping hash computation.
- * Much faster for large files since we don't accumulate chunks for hashing.
- *
- * @param file - The File object to process
- * @param targetPath - Direct OPFS path to save to
- * @param onProgress - Progress callback for UI updates
- * @returns Object with bytesWritten and opfsPath
- */
 async function saveUploadStreaming(
   file: File,
   targetPath: string,
@@ -333,11 +256,9 @@ async function saveUploadStreaming(
       const { done, value } = await reader.read()
       if (done) break
 
-      // Write chunk directly to final location
       syncHandle.write(value, { at: bytesWritten })
       bytesWritten += value.byteLength
 
-      // Report progress
       onProgress?.({
         bytesWritten,
         percent: (bytesWritten / file.size) * 100,
@@ -352,9 +273,6 @@ async function saveUploadStreaming(
   return { bytesWritten, opfsPath: targetPath }
 }
 
-/**
- * Message handler
- */
 self.onmessage = async (event: MessageEvent<OPFSWorkerMessage>) => {
   const { type, payload } = event.data
   const port = event.ports[0]
@@ -407,7 +325,6 @@ self.onmessage = async (event: MessageEvent<OPFSWorkerMessage>) => {
           throw new Error('Missing file for processUpload operation')
         }
         const uploadResult = await processUploadStreaming(payload.file, (progress) => {
-          // Send progress updates back through the port
           port.postMessage({ type: 'progress', ...progress } as UploadProgress)
         })
         response = {
@@ -451,5 +368,4 @@ self.onmessage = async (event: MessageEvent<OPFSWorkerMessage>) => {
   port.postMessage(response)
 }
 
-// Export for TypeScript
 export {}

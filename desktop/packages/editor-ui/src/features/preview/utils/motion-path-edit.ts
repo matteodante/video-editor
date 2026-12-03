@@ -19,7 +19,6 @@ function subtract(from: Vector2, to: Vector2): Vector2 {
   return { x: from.x - to.x, y: from.y - to.y }
 }
 
-/** Create smooth one-third spatial handles aligned with adjacent keyframes. */
 export function buildDefaultSpatialTangents(
   keyframes: VectorKeyframe[],
   keyframeId: string,
@@ -61,7 +60,6 @@ export function buildDefaultSpatialTangents(
   }
 }
 
-/** Move one tangent and mirror the opposite tangent when continuity is enabled. */
 export function updateSpatialTangent(
   spatial: SpatialBezierTangents,
   handle: 'in' | 'out',
@@ -81,11 +79,6 @@ export function updateSpatialTangent(
   }
 }
 
-/**
- * Convert a canvas/world pointer into the value stored by a Position keyframe.
- * The delta form deliberately preserves procedural offsets that are evaluated
- * after the keyframe while still undoing the complete parent hierarchy.
- */
 export function worldPointToPositionKeyframeValue(params: {
   item: TimelineItem
   itemKeyframes: ItemKeyframes

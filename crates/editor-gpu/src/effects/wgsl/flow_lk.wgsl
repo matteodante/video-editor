@@ -1,4 +1,3 @@
-// Copied unchanged from 0.1.11 by v2/tools/extract-wgsl.ts: studio/src/studio/optical-flow/kernels.ts FLOW_KERNELS.lk. Edit there or re-run the tool.
 struct U { w: u32, h: u32, R: i32, maxStep: f32 }
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var<storage, read> gr: array<vec2<f32>>;

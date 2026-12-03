@@ -1,33 +1,13 @@
-/**
- * Cheap dominant-color extractor that turns a scene thumbnail into
- * either a short English phrase ("warm orange, teal, near black")
- * for embedding context, or a structural Lab palette for exact
- * color-query ranking — we run one pass and emit both.
- *
- * Runs in ~5-15 ms per thumbnail on a downsampled 64×64 grid — much
- * cheaper than k-means. Quantizes each pixel into a 4×4×4 RGB bucket
- * (64 bins total), takes the most populated ones, and reports either
- * a label string or the Lab + weight tuple. Lab coordinates use
- * D65 sRGB as the source and are the canonical input for ∆E queries.
- */
-
 import { rgbToLab } from './lab-color'
 
 const SAMPLE_SIZE = 64
-const TOP_COLOR_COUNT = 4 // one more than the phrase variant — palette ranking benefits from extra context
-const MIN_BIN_FRACTION = 0.04 // ignore colors that cover <4% of the frame
+const TOP_COLOR_COUNT = 4
+const MIN_BIN_FRACTION = 0.04
 
-/**
- * Structural entry in a scene's dominant color palette. Stored
- * per-caption and queried at rank time via ∆E 2000 against user
- * color terms.
- */
 export interface PaletteEntry {
-  /** CIELAB components; `l` ∈ [0, 100], `a`/`b` ≈ [-128, 128]. */
   l: number
   a: number
   b: number
-  /** 0–1 fraction of thumbnail pixels assigned to this bin. */
   weight: number
 }
 
@@ -67,9 +47,6 @@ function rgbToHsl(r: number, g: number, b: number): { h: number; s: number; l: n
 }
 
 function hueLabel(hue: number): string {
-  // 8-way hue wheel — generic enough that a query like "orange sky"
-  // reliably hits thumbs with warm sunset tones, specific enough that
-  // "green" doesn't collapse into "yellow-green".
   if (hue < 15 || hue >= 345) return 'red'
   if (hue < 40) return 'orange'
   if (hue < 65) return 'yellow'
@@ -102,17 +79,10 @@ function colorLabel(r: number, g: number, b: number): string {
 }
 
 interface ExtractedColors {
-  /** Human-readable phrase for the embedding input. */
   phrase: string
-  /** Lab+weight entries ranked by coverage, ready to ∆E against. */
   palette: PaletteEntry[]
 }
 
-/**
- * One-pass dominant-color extraction. Returns both the labeled
- * phrase (for the transformer-visible COLORS: line) and the
- * structural Lab palette (for ∆E color-query ranking).
- */
 export async function extractDominantColors(blob: Blob): Promise<ExtractedColors> {
   let bitmap: ImageBitmap | null = null
   try {

@@ -1,23 +1,3 @@
-/**
- * Motion-text spec sanitizer.
- *
- * Pure validation/clamping for `TextItem.textMotion` (see
- * src/types/text-motion.ts). Used by the v12 versioned migration and by the
- * per-load normalization pass so a malformed or hand-edited spec can never
- * reach the evaluator/renderer.
- *
- * Rules:
- * - Non-object spec → `undefined`
- * - Unknown/malformed slot value → drop that slot
- * - `presetId` not in the slot's preset id list → drop that slot
- * - Numerics clamped: durationFrames int ≥ 1, optional offsetFrames int ≥ 0,
- *   staggerFrames int ≥ 0,
- *   intensity 0–2, seed finite int — defaults applied when missing/invalid
- * - `order` / `easing` outside their enums → 'forward' / 'ease-out'
- * - `unit` outside its enum (or absent) → dropped (preset default applies)
- * - Spec with no surviving slots → `undefined`
- */
-
 import type {
   TextMotionEasing,
   TextMotionEffectBase,
@@ -77,8 +57,6 @@ function sanitizeEasing(value: unknown): TextMotionEasing {
     : 'ease-out'
 }
 
-/** Optional unit override: keep only valid values; anything else → undefined
- * (so the preset's default unit applies). */
 function sanitizeUnit(value: unknown): TextMotionUnit | undefined {
   return TEXT_MOTION_UNITS.includes(value as TextMotionUnit) ? (value as TextMotionUnit) : undefined
 }
@@ -107,10 +85,6 @@ function sanitizeSlot<Id extends string>(
   }
 }
 
-/**
- * Sanitize an unknown value into a valid `TextMotionSpec`, or `undefined`
- * when nothing valid survives. Pure — never throws, never mutates input.
- */
 export function sanitizeTextMotion(value: unknown): TextMotionSpec | undefined {
   if (!isPlainObject(value)) return undefined
 

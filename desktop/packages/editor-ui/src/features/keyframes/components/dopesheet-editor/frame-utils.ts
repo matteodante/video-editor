@@ -15,7 +15,6 @@ export function clampToAvoidBlockedRanges(
   let candidate = frame
   let changed = true
 
-  // Re-scan all ranges until the candidate settles outside every range.
   while (changed) {
     changed = false
     for (const range of blockedRanges) {

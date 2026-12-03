@@ -50,17 +50,16 @@ describe('filmstrip-cache, filmstrip-image-cache, and filmstrip-storage', () => 
     const extractFilmstrip = vi.fn(
       async (_mediaId: string, _path: string, timestamps: readonly number[]) => {
         if (timestamps.includes(10)) {
-          // Index 11 is skipped (EOF / missing frame) -> only 10 and 12 return!
           return [
-            { timestamp: 10, width: 160, height: 90, url: 'droneclean://frame_10000_160x90.png' },
-            { timestamp: 12, width: 160, height: 90, url: 'droneclean://frame_12000_160x90.png' },
+            { timestamp: 10, width: 160, height: 90, url: 'editor://frame_10000_160x90.png' },
+            { timestamp: 12, width: 160, height: 90, url: 'editor://frame_12000_160x90.png' },
           ]
         }
         return timestamps.map((ts) => ({
           timestamp: ts,
           width: 160,
           height: 90,
-          url: `droneclean://frame_${Math.round(ts * 1000)}_160x90.png`,
+          url: `editor://frame_${Math.round(ts * 1000)}_160x90.png`,
         }))
       },
     )
@@ -75,18 +74,16 @@ describe('filmstrip-cache, filmstrip-image-cache, and filmstrip-storage', () => 
     expect(first.isComplete).toBe(true)
     expect(first.progress).toBe(100)
     expect(first.frames.map((f) => [f.index, f.url])).toEqual([
-      [10, 'droneclean://frame_10000_160x90.png'],
-      [12, 'droneclean://frame_12000_160x90.png'],
+      [10, 'editor://frame_10000_160x90.png'],
+      [12, 'editor://frame_12000_160x90.png'],
     ])
 
-    // Re-requesting [10, 11, 12] must not re-extract known unavailable frame 11.
     const cachedAgain = await filmstripCache.getFilmstrip('m1', 'blob:m1', 100, undefined, undefined, {
       targetFrameIndices: [10, 11, 12],
     })
     expect(extractFilmstrip).toHaveBeenCalledTimes(1)
     expect(cachedAgain.isComplete).toBe(true)
 
-    // Subsequent pan/zoom requesting [50, 51] must extract distinct tiles and merge cleanly.
     await filmstripCache.getFilmstrip('m1', 'blob:m1', 100, undefined, undefined, {
       targetFrameIndices: [50, 51],
     })
@@ -98,10 +95,10 @@ describe('filmstrip-cache, filmstrip-image-cache, and filmstrip-storage', () => 
     const second = filmstripCache.getFromCacheSync('m1')!
     expect(extractFilmstrip).toHaveBeenCalledTimes(2)
     expect(second.frames.map((f) => [f.index, f.url])).toEqual([
-      [10, 'droneclean://frame_10000_160x90.png'],
-      [12, 'droneclean://frame_12000_160x90.png'],
-      [50, 'droneclean://frame_50000_160x90.png'],
-      [51, 'droneclean://frame_51000_160x90.png'],
+      [10, 'editor://frame_10000_160x90.png'],
+      [12, 'editor://frame_12000_160x90.png'],
+      [50, 'editor://frame_50000_160x90.png'],
+      [51, 'editor://frame_51000_160x90.png'],
     ])
   })
 
@@ -130,13 +127,12 @@ describe('filmstrip-cache, filmstrip-image-cache, and filmstrip-storage', () => 
     })
     expect(filmstripCache.hasPendingExtraction('shared-media')).toBe(true)
 
-    // Clip A scrolls offscreen while Clip B remains visible.
     releaseClipA()
     expect(filmstripCache.hasPendingExtraction('shared-media')).toBe(true)
 
     resolveExtract([
-      { timestamp: 0, width: 160, height: 90, url: 'droneclean://frame_0_160x90.png' },
-      { timestamp: 1, width: 160, height: 90, url: 'droneclean://frame_1000_160x90.png' },
+      { timestamp: 0, width: 160, height: 90, url: 'editor://frame_0_160x90.png' },
+      { timestamp: 1, width: 160, height: 90, url: 'editor://frame_1000_160x90.png' },
     ])
     const settled = await promise
     expect(settled.isComplete).toBe(true)
@@ -165,23 +161,22 @@ describe('filmstrip-cache, filmstrip-image-cache, and filmstrip-storage', () => 
 
     const onChange1 = vi.fn()
     const onError1 = vi.fn()
-    const unsub1 = subscribeFilmstripImage('droneclean://tile.png', onChange1, onError1)
+    const unsub1 = subscribeFilmstripImage('editor://tile.png', onChange1, onError1)
     expect(created).toHaveLength(1)
     created[0]!.onerror?.()
     expect(onError1).toHaveBeenCalledTimes(1)
     unsub1()
 
-    // Second subscriber must create a fresh Image rather than staying poisoned on error.
     const onChange2 = vi.fn()
     const onError2 = vi.fn()
-    const unsub2 = subscribeFilmstripImage('droneclean://tile.png', onChange2, onError2)
+    const unsub2 = subscribeFilmstripImage('editor://tile.png', onChange2, onError2)
     expect(created).toHaveLength(2)
     created[1]!.onload?.()
     expect(onChange2).toHaveBeenCalledTimes(1)
-    expect(getDecodedFilmstripImage('droneclean://tile.png')).toBe(created[1])
+    expect(getDecodedFilmstripImage('editor://tile.png')).toBe(created[1])
 
-    invalidateFilmstripImage('droneclean://tile.png')
-    expect(getDecodedFilmstripImage('droneclean://tile.png')).toBeNull()
+    invalidateFilmstripImage('editor://tile.png')
+    expect(getDecodedFilmstripImage('editor://tile.png')).toBeNull()
     unsub2()
   })
 

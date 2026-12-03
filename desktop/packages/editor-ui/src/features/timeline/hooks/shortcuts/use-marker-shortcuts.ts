@@ -1,7 +1,3 @@
-/**
- * Marker shortcuts: M (add), Shift+M (remove), [ ] (navigate).
- */
-
 import { useHotkeys } from 'react-hotkeys-hook'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { useMarkersStore } from '../../stores/markers-store'
@@ -15,7 +11,6 @@ export function useMarkerShortcuts() {
   const setCurrentFrame = usePlaybackStore((s) => s.setCurrentFrame)
   const clearSelection = useSelectionStore((s) => s.clearSelection)
 
-  // Markers: M - Add marker at playhead
   useHotkeys(
     hotkeys.ADD_MARKER,
     (event) => {
@@ -27,7 +22,6 @@ export function useMarkerShortcuts() {
     [],
   )
 
-  // Markers: Shift+M - Remove selected marker
   useHotkeys(
     hotkeys.REMOVE_MARKER,
     (event) => {
@@ -42,7 +36,6 @@ export function useMarkerShortcuts() {
     [clearSelection],
   )
 
-  // Markers: [ - Jump to previous marker
   useHotkeys(
     hotkeys.PREVIOUS_MARKER,
     (event) => {
@@ -66,7 +59,6 @@ export function useMarkerShortcuts() {
     [setCurrentFrame],
   )
 
-  // Markers: ] - Jump to next marker
   useHotkeys(
     hotkeys.NEXT_MARKER,
     (event) => {

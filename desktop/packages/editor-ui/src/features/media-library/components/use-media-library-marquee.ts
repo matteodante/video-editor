@@ -11,12 +11,6 @@ interface UseMediaLibraryMarqueeParams {
   setSelection: (selection: { mediaIds: string[]; compositionIds: string[] }) => void
 }
 
-/**
- * Marquee (drag-rectangle) selection for the media library grid, including the
- * live preview highlight applied directly to media/composition card DOM nodes
- * (bypassing React for throttled per-frame updates). Commits the final selection
- * to the media-library store. Extracted verbatim from `MediaLibrary`.
- */
 export function useMediaLibraryMarquee({
   compositions,
   filteredMediaItems,

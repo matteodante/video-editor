@@ -64,7 +64,6 @@ fn fbm(p: vec2f) -> f32 {
 
 struct PixelateParams {
   progress: f32,
-  // Pre-computed on CPU: block size in UV space (1/width * blockPx, 1/height * blockPx)
   blockU: f32,
   blockV: f32,
   crossfade: f32,
@@ -83,7 +82,6 @@ struct PixelateParams {
 fn pixelateFragment(input: VertexOutput) -> @location(0) vec4f {
   let uv = input.uv;
 
-  // Snap UV to block grid center (block size pre-computed on CPU)
   let snappedUv = clamp(
     floor(uv / vec2f(params.blockU, params.blockV)) * vec2f(params.blockU, params.blockV)
       + vec2f(params.blockU, params.blockV) * 0.5,
@@ -91,7 +89,6 @@ fn pixelateFragment(input: VertexOutput) -> @location(0) vec4f {
     vec2f(1.0)
   );
 
-  // Sample both clips at the pixelated UV — only 2 texture reads
   let left = textureSample(leftTex, texSampler, snappedUv);
   let right = textureSample(rightTex, texSampler, snappedUv);
 

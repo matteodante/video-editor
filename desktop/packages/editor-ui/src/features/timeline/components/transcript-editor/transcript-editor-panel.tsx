@@ -73,13 +73,10 @@ const logger = createLogger('TranscriptEditorPanel')
 type MediaStatus = 'loading' | 'ready' | 'needs' | 'error' | 'transcribing'
 type TranscriptScope = 'selection' | 'project'
 
-/** Pause (seconds) that starts a new transcript paragraph. */
 const PARAGRAPH_GAP_SECONDS = 0.6
-/** Soft/hard word caps so pause-less speech still breaks into readable blocks. */
 const SEGMENT_SOFT_MAX_WORDS = 28
 const SEGMENT_HARD_MAX_WORDS = 40
 
-/** Timeline seconds → compact `m:ss` (or `h:mm:ss`) timecode. */
 function formatTimecode(totalSeconds: number): string {
   const whole = Math.max(0, Math.floor(totalSeconds))
   const hours = Math.floor(whole / 3600)
@@ -102,7 +99,6 @@ function hasWordTimings(
   return !!transcript && transcript.segments.some((segment) => (segment.words?.length ?? 0) > 0)
 }
 
-/** A run of words rendered as one timestamped paragraph. */
 interface TranscriptSegment {
   key: string
   startFrame: number
@@ -110,17 +106,11 @@ interface TranscriptSegment {
   firstIndex: number
   lastIndex: number
   indices: number[]
-  /** True when this paragraph opens a new source clip (draws a divider). */
   isClipStart: boolean
 }
 
 const SENTENCE_END = /[.?!]["')\]]?$/
 
-/**
- * Group the flat token stream into timestamped paragraphs. Breaks fall at clip
- * changes and real pauses; soft/hard word caps keep pause-less speech from
- * collapsing back into a wall.
- */
 function buildSegments(
   tokens: readonly TranscriptToken[],
   timelineFps: number,
@@ -162,7 +152,6 @@ function buildSegments(
 interface TranscriptSegmentRowProps {
   segment: TranscriptSegment
   tokens: readonly TranscriptToken[]
-  /** Global index of the active word, or -1 when it falls outside this segment. */
   activeIndex: number
   selectedKeys: ReadonlySet<string>
   matchKeys: ReadonlySet<string>
@@ -172,12 +161,6 @@ interface TranscriptSegmentRowProps {
   onPointerDown: (index: number, event: ReactPointerEvent) => void
 }
 
-/**
- * One timestamped paragraph. Memoized so the per-frame playhead highlight only
- * re-renders the segment that gains/loses the active word — the parent passes
- * activeIndex={-1} to every other segment, so React.memo bails on them and the
- * full transcript no longer reconciles each frame during playback/skim.
- */
 const TranscriptSegmentRow = memo(function TranscriptSegmentRow({
   segment,
   tokens,
@@ -255,7 +238,6 @@ const TranscriptSegmentRow = memo(function TranscriptSegmentRow({
 })
 
 export interface TranscriptEditorPanelProps {
-  /** Only fetch/transcribe while the tab is actually visible. */
   active: boolean
 }
 
@@ -265,11 +247,6 @@ export function TranscriptEditorPanel({ active }: TranscriptEditorPanelProps) {
   const itemById = useItemsStore((s) => s.itemById)
   const allItems = useItemsStore((s) => s.items)
   const timelineFps = useTimelineSettingsStore((s) => s.fps)
-  // Only track the playhead while the tab is visible. The panel is always mounted
-  // (media-sidebar toggles a CSS `hidden` class, never unmounts), so subscribing to
-  // currentFrame unconditionally would re-render + reconcile the whole token list on
-  // every playback/skim frame even when hidden. When inactive the selector returns a
-  // constant, so zustand skips the re-render entirely.
   const currentFrame = usePlaybackStore((s) => (active ? s.currentFrame : 0))
   const isPlaying = usePlaybackStore((s) => s.isPlaying)
   const ignoreRanges = useTranscriptIgnoreStore((s) => s.ranges)
@@ -281,10 +258,7 @@ export function TranscriptEditorPanel({ active }: TranscriptEditorPanelProps) {
   const [focusIndex, setFocusIndex] = useState(-1)
   const [query, setQuery] = useState('')
   const [transcribeDialogOpen, setTranscribeDialogOpen] = useState(false)
-  // -1 means "no match shown yet", so the first Next/Enter lands on match 0.
   const [matchCursor, setMatchCursor] = useState(-1)
-  // Bumped when a stored transcript changes externally (e.g. deleted from the media
-  // library) to force the load effect to re-fetch instead of serving the stale cache.
   const [refreshNonce, setRefreshNonce] = useState(0)
 
   const [pointerWithin, setPointerWithin] = useState(false)
@@ -293,18 +267,11 @@ export function TranscriptEditorPanel({ active }: TranscriptEditorPanelProps) {
   const isSelectingRef = useRef(false)
   const scrollRef = useRef<HTMLDivElement>(null)
   const rootRef = useRef<HTMLDivElement>(null)
-  // mediaIds we've already kicked off a load for — keeps the load effect from
-  // depending on `mediaState` (which would re-run it and cancel its own fetch).
   const requestedRef = useRef<Set<string>>(new Set())
   const mountedRef = useRef(true)
-  // Mirror anchorIndex so handlePointerDown can read it without listing it as a
-  // dependency — otherwise every selection click swaps the callback reference and
-  // re-renders all TranscriptSegmentRows, defeating their React.memo.
   const anchorIndexRef = useRef(anchorIndex)
   anchorIndexRef.current = anchorIndex
 
-  // Own Delete/Backspace whenever the pointer or focus is inside the panel, so
-  // the timeline's clip-delete shortcut yields to us (see use-editing-shortcuts).
   useEffect(() => {
     setTranscriptShortcutScope(active && (pointerWithin || focusWithin))
   }, [active, pointerWithin, focusWithin, setTranscriptShortcutScope])
@@ -386,8 +353,6 @@ export function TranscriptEditorPanel({ active }: TranscriptEditorPanelProps) {
   const matchSpans = searchResult.spans
   const matchesApproximate = searchResult.approximate
 
-  // One phrase = one navigable result (count + next/prev use matchSpans); every
-  // token inside a span is highlighted.
   const matchKeys = useMemo(() => {
     const keys = new Set<string>()
     for (const span of matchSpans) {
@@ -399,7 +364,6 @@ export function TranscriptEditorPanel({ active }: TranscriptEditorPanelProps) {
     return keys
   }, [matchSpans, tokens])
 
-  // Reset transient UI when the document changes (clips or scope).
   useEffect(() => {
     setAnchorIndex(-1)
     setFocusIndex(-1)
@@ -413,9 +377,6 @@ export function TranscriptEditorPanel({ active }: TranscriptEditorPanelProps) {
     }
   }, [])
 
-  // Invalidate our cached transcript when the stored one changes elsewhere (deleted from
-  // the media library, or (re)generated). Drop it from the dedup set + local state and
-  // nudge the load effect so it re-fetches the current state instead of the stale copy.
   useEffect(() => {
     return mediaTranscriptionService.onTranscriptChanged((mediaId) => {
       if (!requestedRef.current.has(mediaId)) return
@@ -430,9 +391,6 @@ export function TranscriptEditorPanel({ active }: TranscriptEditorPanelProps) {
     })
   }, [])
 
-  // Load transcripts for any media we haven't requested yet. Dedupe is tracked in
-  // a ref so this effect never depends on `mediaState` — depending on it would
-  // re-run the effect after the `loading` write and strand the fetch.
   useEffect(() => {
     if (!active) return
     const missing = uniqueMediaIds.filter((id) => !requestedRef.current.has(id))
@@ -475,8 +433,6 @@ export function TranscriptEditorPanel({ active }: TranscriptEditorPanelProps) {
     )
   }, [active, uniqueMediaIds, refreshNonce, t])
 
-  // Keep the active word in view during playback. Skip entirely when hidden — a
-  // querySelector + scrollIntoView every frame on an off-screen panel is pure waste.
   useEffect(() => {
     if (!active || !isPlaying || activeIndex < 0) return
     const key = tokens[activeIndex]?.key
@@ -510,22 +466,13 @@ export function TranscriptEditorPanel({ active }: TranscriptEditorPanelProps) {
         setAnchorIndex(index)
         setFocusIndex(index)
       }
-      // Focus the panel so Delete/Backspace land on our handler (which marks the
-      // selection) instead of leaking to the timeline.
       rootRef.current?.focus({ preventScroll: true })
-      // Capture the pointer so the drag keeps extending even when the cursor
-      // outruns the words or strays into padding/gaps — pointermove then routes
-      // here regardless of what's under the cursor.
       scrollRef.current?.setPointerCapture(event.pointerId)
       seekToToken(token.startFrame)
     },
     [tokens, seekToToken],
   )
 
-  // Drag-extend by hit-testing the word under the cursor on every move. This is
-  // far smoother than per-span onPointerEnter (which skips words on fast drags
-  // and stalls over any non-word pixel). setFocusIndex bails out when the index
-  // is unchanged, so this only re-renders on an actual word boundary crossing.
   const handlePointerMove = useCallback((event: ReactPointerEvent) => {
     if (!isSelectingRef.current) return
     const el = document
@@ -536,8 +483,6 @@ export function TranscriptEditorPanel({ active }: TranscriptEditorPanelProps) {
     if (Number.isInteger(index)) setFocusIndex(index)
   }, [])
 
-  // Non-destructive: striking words stages them as "ignored" (restorable) rather
-  // than cutting the timeline. Re-striking an already-ignored selection restores it.
   const handleIgnoreToggle = useCallback(() => {
     if (selectedSlice.length === 0) return
     const ranges = buildRemovalRangesByMediaId(selectedSlice)
@@ -549,10 +494,6 @@ export function TranscriptEditorPanel({ active }: TranscriptEditorPanelProps) {
     }
   }, [selectedSlice, ignoredKeys])
 
-  // Word-level copy/cut that carries the media: each run of selected words
-  // becomes a trimmed clone of its clip, placed on the shared clipboard so the
-  // existing global paste (Ctrl+V) drops the spans onto the timeline. Cut also
-  // removes the words from the timeline immediately.
   const handleCopyWords = useCallback(
     (cut: boolean) => {
       if (selectedSlice.length === 0) return
@@ -589,10 +530,6 @@ export function TranscriptEditorPanel({ active }: TranscriptEditorPanelProps) {
     [selectedSlice, itemById, timelineFps, t],
   )
 
-  // Bridge Ctrl+C / Ctrl+X to word-level copy/cut. The global clipboard hotkeys
-  // fire on the capture phase before this panel sees the key, so we register a
-  // handler they consult first — claiming the keys only while the transcript tab
-  // is visible and words are selected (otherwise they copy the clip as usual).
   const handleCopyWordsRef = useRef(handleCopyWords)
   handleCopyWordsRef.current = handleCopyWords
   const copyActiveRef = useRef(false)
@@ -607,7 +544,6 @@ export function TranscriptEditorPanel({ active }: TranscriptEditorPanelProps) {
   const selectionAllIgnored =
     selectedSlice.length > 0 && selectedSlice.every((token) => ignoredKeys.has(token.key))
 
-  // Commit: turn every staged ignore into a real, single undoable timeline edit.
   const handleApply = useCallback(() => {
     const ignoredMediaIds = Object.keys(useTranscriptIgnoreStore.getState().ranges)
     if (ignoredMediaIds.length === 0) return
@@ -637,7 +573,6 @@ export function TranscriptEditorPanel({ active }: TranscriptEditorPanelProps) {
       return
     }
 
-    // Re-select every surviving piece of the edited clips so the document stays whole.
     if (scope === 'selection') {
       const survivors = useItemsStore
         .getState()
@@ -653,9 +588,6 @@ export function TranscriptEditorPanel({ active }: TranscriptEditorPanelProps) {
     useTranscriptIgnoreStore.getState().clear()
   }, [])
 
-  // Jump to a specific match. Callers own the cursor math (next/prev/Enter) and
-  // pass the target index; this normalizes, selects, and records the cursor in a
-  // single update so navigation never double-increments.
   const goToMatch = useCallback(
     (target: number) => {
       if (matchSpans.length === 0) return
@@ -664,7 +596,6 @@ export function TranscriptEditorPanel({ active }: TranscriptEditorPanelProps) {
       if (!span) return
       const token = tokens[span.start]
       if (!token) return
-      // Select the whole matched run so a phrase jump highlights the phrase.
       setAnchorIndex(span.start)
       setFocusIndex(span.end)
       seekToToken(token.startFrame)
@@ -679,15 +610,12 @@ export function TranscriptEditorPanel({ active }: TranscriptEditorPanelProps) {
 
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent) => {
-      // Never hijack typing in the search box (or any input that bubbles here).
       const target = event.target as HTMLElement
       if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) {
         return
       }
 
       if (event.key === 'Delete' || event.key === 'Backspace') {
-        // Always own these so they never fall through to the timeline's clip
-        // delete — even with no selection (then it's simply a no-op).
         event.preventDefault()
         event.stopPropagation()
         if (selectedKeys.size > 0) handleIgnoreToggle()

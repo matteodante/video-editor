@@ -1,14 +1,3 @@
-/**
- * Derives a non-keyframe visual representation of procedural motion modifiers so
- * the dopesheet and graph can show that a clip is animated by a generator (and
- * how) before it is baked into diamonds. Pure functions over `motionModifiers`.
- *
- * - Bands (dopesheet): the frame range a modifier occupies per property, plus a
- *   kind ('wave' | 'noise' | 'beats') for the glyph and beat ticks for audio.
- * - Sampling (graph): evaluate the modifier contribution into absolute property
- *   values across a frame range for a dashed ghost curve.
- */
-
 import type { ResolvedTransform } from '@/types/transform'
 import type { AnimatableProperty, TransformAnimatableProperty } from '@/types/keyframe'
 import type { ItemKeyframes } from '@/types/keyframe'
@@ -20,10 +9,6 @@ import {
 } from './motion-layer-eval'
 import { resolveAnimatedTransform } from './animated-transform-resolver'
 
-/**
- * Inputs needed to sample procedural ghost curves in the graph. Threaded from
- * the panel (which owns the canvas + resolved base transform) into the graph.
- */
 export interface ProceduralPreviewInput {
   base: ResolvedTransform
   keyframes?: ItemKeyframes
@@ -38,7 +23,6 @@ export type ProceduralBandKind = 'wave' | 'noise'
 export interface ProceduralBand {
   property: TransformAnimatableProperty
   kind: ProceduralBandKind
-  /** Inclusive clip-relative frame range the band spans. */
   fromFrame: number
   toFrame: number
 }
@@ -47,11 +31,6 @@ function modifierKind(modifier: MotionModifier): ProceduralBandKind {
   return modifier.type === 'micro-shake' ? 'noise' : 'wave'
 }
 
-/**
- * One band per property a modifier drives. When several modifiers target the
- * same property the bands are merged into the widest span ('noise' wins the
- * kind so its glyph stays meaningful).
- */
 export function getProceduralBands(
   modifiers: readonly MotionModifier[] | undefined,
   durationInFrames: number,
@@ -84,11 +63,6 @@ export interface ProceduralSamplePoint {
   value: number
 }
 
-/**
- * Sample the fully-resolved value (base + keyframes + modifiers) of one property
- * across [fromFrame, toFrame] at `step` frames for a dashed ghost curve. Returns
- * an empty array when no enabled modifier drives the property.
- */
 export function sampleProceduralCurve(params: {
   property: TransformAnimatableProperty
   base: ResolvedTransform
@@ -138,7 +112,6 @@ export function sampleProceduralCurve(params: {
     })
     points.push({ frame, value: resolved[property] })
   }
-  // Ensure the final frame is represented for a clean curve end.
   if (points.length > 0 && points[points.length - 1]!.frame !== toFrame) {
     const animated = resolveAnimatedTransform(base, keyframes, toFrame)
     const layered = applyMotionAnimationLayers(animated, layers, toFrame)

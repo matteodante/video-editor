@@ -27,7 +27,6 @@ export interface TrimVisualState {
   endTone: 'ripple' | 'default'
 }
 
-/** Halo edges for the active trim/roll/slip/slide/stretch gesture. */
 export function resolveActiveEdgeState({
   isTrimming,
   trimHandle,
@@ -78,7 +77,6 @@ export function resolveActiveEdgeState({
   return null
 }
 
-/** Handle cursor classes and ripple tones for the trim handles overlay. */
 export function resolveTrimCursorAndTones({
   isTrimming,
   trimHandle,
@@ -109,10 +107,6 @@ export function resolveTrimCursorAndTones({
   }
 }
 
-/**
- * Single source of truth for trim-related visuals: halo edges, handle cursor
- * classes, and ripple tones for the trim handles overlay.
- */
 export function resolveTrimVisualState(args: TrimVisualStateInput): TrimVisualState {
   return {
     activeEdges: resolveActiveEdgeState(args),

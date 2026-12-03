@@ -1,12 +1,3 @@
-/**
- * Build render-queue jobs from the current editor state.
- *
- * A job freezes a deep copy of the timeline (tracks/items/transitions/
- * keyframes) plus the project metadata and audio bus state at enqueue time, so
- * later edits don't change what an already-queued job renders. Settings are
- * resolved (codec fallback) up front so the queue shows the real output format.
- */
-
 import type { ExtendedExportSettings } from '@/types/export'
 import type { ProjectMarker } from '@/types/timeline'
 import {
@@ -31,7 +22,6 @@ function clone<T>(value: T): T {
     : (JSON.parse(JSON.stringify(value)) as T)
 }
 
-/** End frame of the last item on the timeline (0 when empty). */
 function timelineDurationFrames(
   items: ReadonlyArray<{ from: number; durationInFrames: number }>,
 ): number {
@@ -50,11 +40,6 @@ interface TimelineCapture {
   markers: ProjectMarker[]
 }
 
-/**
- * Read + deep-copy everything a render needs for a chosen sequence (Main or a
- * standalone sequence tab). Defaults to the active tab — "export what you see" —
- * so callers that don't pick a sequence behave exactly as before.
- */
 function captureTimeline(sequence?: ExportableSequence): TimelineCapture {
   const seq = sequence ?? getExportableSequence(getActiveExportSequenceId())
   const currentProject = useProjectStore.getState().currentProject
@@ -72,7 +57,6 @@ function captureTimeline(sequence?: ExportableSequence): TimelineCapture {
     masterBusDb: seq.masterBusDb,
   }
 
-  // Distinguish exported sequence files from the Main-timeline export.
   const baseName = currentProject?.name ?? 'export'
   const projectName = seq.id === null ? baseName : `${baseName} - ${seq.name}`
 
@@ -88,7 +72,6 @@ function captureTimeline(sequence?: ExportableSequence): TimelineCapture {
   }
 }
 
-/** `Reel.mp4` named for an mp4 export is the stem `Reel`: the file is not `Reel.mp4.mp4`. */
 function stripExtension(stem: string, container: string): string {
   const suffix = `.${container}`
   const trimmed = stem.trim()
@@ -106,28 +89,14 @@ function rangeLabel(inPoint: number | null, outPoint: number | null, fps: number
 
 export interface BuildRenderJobOptions {
   settings: ExtendedExportSettings
-  /** Render range in project frames; null/null = whole project. */
   inPoint?: number | null
   outPoint?: number | null
-  /** Overrides the auto-generated display name. */
   name?: string
-  /**
-   * The file's name without its extension, when the caller names the file (the SDK's `export.start({ name })`):
-   * the file is then `<fileStem>.<container>`, and gets ` (2)` only if that file already exists. Absent: the
-   * project's name and the range, as the dialog has always named it.
-   */
   fileStem?: string
-  /** Reuse a single capture across many segment jobs (avoids re-cloning). */
   capture?: TimelineCapture
-  /** Which sequence to export (Main or a standalone tab). Defaults to active. */
   sequence?: ExportableSequence
 }
 
-/**
- * Assemble a RenderJob from an already-resolved capture + settings (synchronous,
- * no codec probe). Segment building resolves settings ONCE and assembles many
- * jobs from it — avoiding one WebCodecs probe per segment.
- */
 function assembleJob(
   capture: TimelineCapture,
   clientSettings: ClientExportSettings,
@@ -161,7 +130,6 @@ function assembleJob(
   }
 }
 
-/** Build one queued render job from the current editor state. */
 export async function buildRenderJob({
   settings,
   inPoint = null,
@@ -193,14 +161,6 @@ export async function buildRenderJob({
   return assembleJob(cap, clientSettings, exportMode, inPoint, outPoint, name, fileStem)
 }
 
-/* ─────────────────────────── Segment generators ─────────────────────────── */
-
-/**
- * Split the window [rangeStart, rangeEnd) at each marker inside it into
- * consecutive ranges. Markers on the bounds (and duplicates) collapse;
- * zero-length ranges are dropped. With no interior markers this returns a
- * single range spanning the whole window.
- */
 export function rangesFromMarkers(
   markers: ProjectMarker[],
   rangeStart: number,
@@ -222,10 +182,6 @@ export function rangesFromMarkers(
   return ranges
 }
 
-/**
- * Split the window [rangeStart, rangeEnd) into fixed-length chunks; the last
- * chunk holds the remainder.
- */
 export function rangesFromFixedDuration(
   rangeStart: number,
   rangeEnd: number,
@@ -239,11 +195,6 @@ export function rangesFromFixedDuration(
   return ranges
 }
 
-/**
- * Build one job per range, sharing a single timeline capture AND a single
- * resolved codec (one WebCodecs probe for the whole batch — not one per
- * segment). Names are provided by `partLabel` with a 0-based index.
- */
 export async function buildSegmentJobs(
   settings: ExtendedExportSettings,
   ranges: FrameRange[],

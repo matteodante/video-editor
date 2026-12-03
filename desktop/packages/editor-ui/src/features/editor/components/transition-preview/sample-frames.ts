@@ -1,22 +1,9 @@
-/**
- * Sample A/B stills for transition previews.
- *
- * Two contrasting bundled images (warm sunset vs. cool night sea) are decoded
- * once into offscreen canvases sized to the preview, then fed as the outgoing
- * (A) and incoming (B) frames to a renderer's `renderCanvas()`. Like an NLE
- * picker, the contrast makes wipes/dissolves/slides actually read.
- *
- * Swap these SVGs for real photos (or wire in live timeline frames) without
- * touching the preview component — this module is the only A/B source.
- */
-
 import frameAUrl from './frame-a.svg'
 import frameBUrl from './frame-b.svg'
 import { createLogger } from '@/shared/logging/logger'
 
 const log = createLogger('TransitionPreviewFrames')
 
-/** Backing-store size of the preview frames (16:9). CSS scales the canvas down. */
 export const PREVIEW_WIDTH = 160
 export const PREVIEW_HEIGHT = 90
 
@@ -38,11 +25,6 @@ async function loadFrame(url: string): Promise<OffscreenCanvas> {
   return oc
 }
 
-/**
- * Decode the A/B sample frames once and cache the promise. Resolves to `null`
- * when OffscreenCanvas is unavailable or decode fails — callers fall back to
- * the static icon.
- */
 export function getSampleFrames(): Promise<SampleFrames | null> {
   if (cache) return cache
   cache = (async () => {

@@ -2,19 +2,9 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { DEFAULT_VOICE, type VoiceName } from '@/_legacy/infrastructure/audio/ui-sound'
 
-/**
- * Persisted preferences for interface sounds.
- *
- * Sound is opt-in (`enabled` defaults to false) — a video editor is an
- * audio-sensitive tool and pros should never get surprise chirps while
- * monitoring. The choice is remembered across sessions in localStorage.
- */
 interface UiSoundState {
-  /** Master on/off. Off by default (opt-in). */
   enabled: boolean
-  /** User volume for interface sounds, 0..1. */
   volume: number
-  /** Active sonic palette. */
   voice: VoiceName
   setEnabled: (enabled: boolean) => void
   setVolume: (volume: number) => void

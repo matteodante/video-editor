@@ -162,10 +162,6 @@ async function run(file: File): Promise<void> {
 
   decoder.configure(decoderConfig)
 
-  // Throttle decoding progress to whole-percent steps. Audio has dozens of packets per
-  // second (thousands for a multi-minute clip) and decoding outruns realtime, so emitting
-  // per packet floods the main thread with progress events — which, when a consumer mirrors
-  // them into a store that the media library subscribes to, pins the UI in a re-render storm.
   let lastDecodePct = -1
   try {
     const sink = new EncodedPacketSink(audioTrack)

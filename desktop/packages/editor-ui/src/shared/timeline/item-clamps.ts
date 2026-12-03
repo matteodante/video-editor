@@ -1,8 +1,3 @@
-// Single source of truth for "if-defined-then-clamp" timeline-item field
-// normalization. Used by both the runtime items-store normalizer and the
-// project-load migration normalizer so a new audio/frame field only needs to
-// be registered once.
-
 import { clampAudioFadeCurve, clampAudioFadeCurveX } from '@/shared/utils/audio-fade-curve'
 import {
   AUDIO_EQ_HIGH_CUT_FREQUENCY_HZ,
@@ -63,9 +58,6 @@ interface EqBandSpec {
   hasSlope?: boolean
 }
 
-// EQ bands ordered low → high. Band1 and Band6 are full-featured aliases
-// for the cut bands kept for legacy projects; LowCut and HighCut carry the
-// enabled/freq/slope subset used by the simplified UI.
 const EQ_BANDS: readonly EqBandSpec[] = [
   {
     prefix: 'audioEqBand1',
@@ -195,7 +187,6 @@ function buildEqBandClamps(band: EqBandSpec): FieldClamp[] {
 }
 
 const OPTIONAL_FIELD_CLAMPS: ReadonlyArray<FieldClamp> = [
-  // Frame fields
   { key: 'trimStart', clamp: (v) => roundFrame(v as number) },
   { key: 'trimEnd', clamp: (v) => roundFrame(v as number) },
   { key: 'sourceStart', clamp: (v) => roundFrame(v as number) },
@@ -203,15 +194,12 @@ const OPTIONAL_FIELD_CLAMPS: ReadonlyArray<FieldClamp> = [
   { key: 'sourceDuration', clamp: (v) => roundFrame(v as number) },
   { key: 'sourceFps', clamp: (v) => normalizeOptionalFps(v as number) },
   { key: 'crop', clamp: (v) => normalizeCropSettings(v as CropSettings) },
-  // Audio fades
   { key: 'audioFadeInCurve', clamp: (v) => clampAudioFadeCurve(v as number) },
   { key: 'audioFadeOutCurve', clamp: (v) => clampAudioFadeCurve(v as number) },
   { key: 'audioFadeInCurveX', clamp: (v) => clampAudioFadeCurveX(v as number) },
   { key: 'audioFadeOutCurveX', clamp: (v) => clampAudioFadeCurveX(v as number) },
-  // Pitch
   { key: 'audioPitchSemitones', clamp: (v) => clampAudioPitchSemitones(v as number) },
   { key: 'audioPitchCents', clamp: (v) => clampAudioPitchCents(v as number) },
-  // EQ output + bands
   { key: 'audioEqOutputGainDb', clamp: (v) => clampAudioEqGainDb(v as number) },
   ...EQ_BANDS.flatMap(buildEqBandClamps),
 ]

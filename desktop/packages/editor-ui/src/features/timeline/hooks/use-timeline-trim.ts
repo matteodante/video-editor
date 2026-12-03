@@ -56,7 +56,7 @@ interface TrimState {
   startX: number
   initialFrom: number
   initialDuration: number
-  currentDelta: number // Track current delta for visual feedback
+  currentDelta: number
   isRollingEdit: boolean
   isRippleEdit: boolean
   neighborId: string | null
@@ -72,17 +72,6 @@ const TRIM_EDGE_ALIGNMENT_EPSILON = 1e-6
 function areTrimEdgesAligned(left: number, right: number): boolean {
   return Math.abs(left - right) <= TRIM_EDGE_ALIGNMENT_EPSILON
 }
-
-/**
- * Hook for handling timeline item trimming
- *
- * Optimized approach:
- * - Visual feedback via local state during drag (no store updates)
- * - Only commit to store on mouseup (single undo entry)
- * - Smooth performance with RAF updates
- * - Snapping support for trim edges to grid and item boundaries
- * - Source boundary clamping for accurate visual feedback
- */
 
 interface TrimPointerDrag {
   handle: TrimHandle
@@ -149,8 +138,6 @@ function addSegmentFamilyExclusions(
   currentItem: TimelineItem,
   allItems: TimelineItem[],
 ): void {
-  // Split segments from the same origin can create self-referential
-  // snap targets during ripple drags; exclude the whole segment family.
   if (!currentItem.originId) return
   for (const other of allItems) {
     if (
@@ -191,9 +178,6 @@ function addTransitionExclusions(
   currentItem: TimelineItem,
   transitions: Transition[],
 ): void {
-  // Also exclude transition-connected neighbors in both directions — in
-  // the overlap model, their `from` can be before currentEnd, but their
-  // edges/midpoints still sit on the active edit region.
   for (const t of transitions) {
     if (t.leftClipId === currentItem.id) snapExcludeIds.add(t.rightClipId)
     if (t.rightClipId === currentItem.id) snapExcludeIds.add(t.leftClipId)
@@ -209,9 +193,6 @@ function buildTrimSnapExclusions(options: {
   transitions: Transition[]
 }): Set<string> {
   const { trimmedItemIds, currentItem, neighborId, isRippleEdit, allItems, transitions } = options
-  // During rolling edit, exclude the neighbor from snap targets.
-  // During ripple edit, exclude downstream same-track items — their positions
-  // are stale because they will shift by the trim amount on commit.
   const snapExcludeIds = new Set<string>(trimmedItemIds)
   snapExcludeIds.add(currentItem.id)
   if (neighborId) snapExcludeIds.add(neighborId)
@@ -231,19 +212,14 @@ function snapTrimDeltaToEdge(options: {
   snapExcludeIds: Set<string>
 }): { deltaFrames: number; snapTarget: SnapTarget | null } {
   const { handle, initialFrom, initialEnd, findSnapForFrame, snapExcludeIds } = options
-  // Snap the edge the user is dragging — always the handle edge,
-  // regardless of edit mode. Ripple commit logic (anchor from, move end,
-  // shift downstream) is separate from the snap target.
   const targetEdgeFrame =
     handle === 'start' ? initialFrom + options.deltaFrames : initialEnd + options.deltaFrames
 
-  // Find snap target for the edge being trimmed
   const { snappedFrame, snapTarget } = findSnapForFrame(
     targetEdgeFrame,
     snapExcludeIds.size > 0 ? snapExcludeIds : undefined,
   )
 
-  // If snapped, adjust deltaFrames accordingly
   if (!snapTarget) return { deltaFrames: options.deltaFrames, snapTarget }
   if (handle === 'start') {
     return { deltaFrames: snappedFrame - initialFrom, snapTarget }
@@ -257,8 +233,6 @@ function clampTrimItemToSource(
   handle: TrimHandle,
   fps: number,
 ): TrimClampResult {
-  // Apply source boundary clamping for media items
-  // This ensures visual feedback matches what the store will actually commit
   const { clampedAmount } = clampTrimAmount(trimConstraintItem, handle, prev.deltaFrames, fps)
   if (clampedAmount === prev.deltaFrames) return prev
   return { deltaFrames: clampedAmount, isConstrained: true, constraintLabel: 'no handle' }
@@ -287,7 +261,6 @@ function clampTrimItemToNeighbors(
     destroyTransitionAtHandle,
     neighborId,
   } = options
-  // Clamp to adjacent items on the same track (allow overlap with transition-linked clips)
   const transitionLinkedIds = new Set<string>()
   if (!destroyTransitionAtHandle || trimConstraintItem.id !== currentItem.id) {
     for (const t of transitions) {
@@ -295,8 +268,6 @@ function clampTrimItemToNeighbors(
       if (t.rightClipId === trimConstraintItem.id) transitionLinkedIds.add(t.leftClipId)
     }
   }
-  // During rolling edit, exclude the neighbor from adjacency constraints —
-  // it moves with the edit point, so the rolling edit clamp below handles it.
   if (isRollingEdit && neighborId) {
     transitionLinkedIds.add(neighborId)
   }
@@ -342,7 +313,6 @@ function clampTrimDeltaToSourcesAndNeighbors(
   const trimConstraintItems = isRollingEdit || isRippleEdit ? [currentItem] : normalTrimItems
   for (const trimConstraintItem of trimConstraintItems) {
     result = clampTrimItemToSource(result, trimConstraintItem, handle, fps)
-    // During ripple edit, skip adjacency clamping — downstream clips shift with the trim.
     if (isRippleEdit) continue
     result = clampTrimItemToNeighbors(result, {
       trimConstraintItem,
@@ -372,21 +342,15 @@ function clampRollingEditDelta(
 ): TrimClampResult {
   const { currentItem, handle, neighborId, allItems, transitions, keyframesByItemId, fps } = options
   let { deltaFrames, isConstrained, constraintLabel } = prev
-  // Rolling edit: clamp to both clips' source limits
   const neighbor = allItems.find((i) => i.id === neighborId)!
   if (handle === 'end') {
-    // Neighbor's start is trimmed by the same delta (positive = shrink start)
     const { clampedAmount: neighborClamped } = clampTrimAmount(neighbor, 'start', deltaFrames, fps)
-    // Use tighter constraint of both clips
     if (Math.abs(neighborClamped) < Math.abs(deltaFrames)) {
       isConstrained = true
       constraintLabel = 'cut limit'
       deltaFrames = neighborClamped
     }
   } else {
-    // For the left neighbor's end, pass deltaFrames directly to clampTrimAmount
-    // delta > 0 (shrink this item's start, edit point moves right) → neighbor extends end (positive for trimEnd = extend)
-    // delta < 0 (extend this item's start, edit point moves left) → neighbor shrinks end (negative for trimEnd = shrink)
     const { clampedAmount: neighborClamped } = clampTrimAmount(neighbor, 'end', deltaFrames, fps)
     if (Math.abs(neighborClamped) < Math.abs(deltaFrames)) {
       isConstrained = true
@@ -466,7 +430,6 @@ function syncRollingEditPreview(options: {
   isConstrained: boolean
 }): void {
   const { itemId, neighborId, handle, deltaFrames, isConstrained } = options
-  // Update rolling edit preview store
   if (neighborId) {
     const previewStore = useRollingEditPreviewStore.getState()
     if (
@@ -488,7 +451,6 @@ function syncRollingEditPreview(options: {
       previewStore.setNeighborDelta(deltaFrames, isConstrained)
     }
   } else {
-    // Clear preview when Alt is released or no neighbor found
     const previewStore = useRollingEditPreviewStore.getState()
     if (previewStore.trimmedItemId) {
       previewStore.clearPreview()
@@ -497,7 +459,6 @@ function syncRollingEditPreview(options: {
 }
 
 function computeRippleShift(handle: TrimHandle, deltaFrames: number): number {
-  // Start handle: anchor-from model — downstream shifts by -delta
   return handle === 'end' ? deltaFrames : -deltaFrames
 }
 
@@ -506,13 +467,10 @@ function collectRippleDownstreamIds(
   allItems: TimelineItem[],
   transitions: Transition[],
 ): Set<string> {
-  // Compute downstream item IDs once — includes transition-connected
-  // neighbors whose `from` may be before the trimmed clip's end (overlap model).
   const dsIds = new Set<string>()
   forEachDownstreamSameTrackItem(currentItem, allItems, (other) => {
     dsIds.add(other.id)
   })
-  // Transition-connected neighbors in the overlap model
   for (const t of transitions) {
     if (t.leftClipId === currentItem.id) dsIds.add(t.rightClipId)
   }
@@ -529,19 +487,13 @@ function syncRippleEditPreview(options: {
   transitions: Transition[]
 }): void {
   const { isRippleEdit, itemId, handle, currentItem, deltaFrames, allItems, transitions } = options
-  // Update ripple edit preview store for downstream item visual feedback.
-  // Both the trimmed item's delta and the downstream shift are stored in the
-  // same Zustand store so they commit in a single render — preventing a
-  // one-frame gap between the extending clip and the shifting neighbours.
   if (!isRippleEdit) {
-    // Clear ripple preview when Shift is released or not in ripple mode
     const rippleStore = useRippleEditPreviewStore.getState()
     if (rippleStore.trimmedItemId) {
       rippleStore.clearPreview()
     }
     return
   }
-  // Calculate the shift that downstream items would experience
   const rippleShift = computeRippleShift(handle, deltaFrames)
 
   const rippleStore = useRippleEditPreviewStore.getState()
@@ -690,9 +642,6 @@ function buildRippleDownstreamMoveUpdates(
   )
   return (
     buildSynchronizedLinkedMoveUpdates(allItems, baseDeltaByItemId)
-      // Same-track downstream clips already get their live ripple shift from
-      // `useRippleEditPreviewStore`; duplicating that here moves them twice,
-      // which creates the temporary gap/ghost before mouseup snaps back.
       .filter((update) => allItemsById.get(update.id)?.trackId !== currentItem.trackId)
       .map((update) => {
         const sourceItem = allItemsById.get(update.id)
@@ -926,7 +875,6 @@ function resolveBrokenTransitionIds(state: TrimState, itemId: string): string[] 
 
 function commitTrimStateToStore(itemId: string, state: TrimState): void {
   const deltaFrames = state.currentDelta
-  // Only update store if there was actual change
   if (deltaFrames === 0) return
   if (state.destroyTransitionAtHandle && state.handle) {
     trimItemBreakingTransition(
@@ -939,23 +887,17 @@ function commitTrimStateToStore(itemId: string, state: TrimState): void {
     return
   }
   if (state.isRippleEdit) {
-    // Ripple edit: trim + shift downstream items
     rippleTrimItem(itemId, state.handle!, deltaFrames)
     return
   }
   if (state.isRollingEdit && state.neighborId) {
-    // Rolling edit: determine left/right clip IDs and edit point delta
     if (state.handle === 'end') {
-      // Trimming end handle: this item is the left clip
       rollingTrimItems(itemId, state.neighborId, deltaFrames)
     } else {
-      // Trimming start handle: this item is the right clip, neighbor is left
-      // rollingTrimItems convention: positive delta = edit point moves right
       rollingTrimItems(state.neighborId, itemId, deltaFrames)
     }
     return
   }
-  // Normal trim
   if (state.handle === 'start') {
     trimSelectedItemStarts(itemId, deltaFrames, { itemIds: state.trimmedItemIds })
   } else if (state.handle === 'end') {
@@ -978,7 +920,6 @@ export function useTimelineTrim(
     isSnapEnabled,
   } = useDragInteractionPreamble(item, timelineDuration)
 
-  // Get fresh item from store to ensure we have latest values after previous trims
   const getItemFromStore = useCallback(() => {
     return useItemsStore.getState().items.find((i) => i.id === item.id) ?? item
   }, [item])
@@ -1003,20 +944,13 @@ export function useTimelineTrim(
   const trimStateRef = useRef(trimState)
   trimStateRef.current = trimState
 
-  // Track Alt key state for rolling edit
   const altKeyRef = useRef(false)
 
-  // Track Shift key state for ripple edit
   const shiftKeyRef = useRef(false)
 
-  // Track previous snap target to avoid unnecessary store updates
   const prevSnapTargetRef = useRef<{ frame: number; type: string } | null>(null)
   const magneticSnapTargetsRef = useRef<SnapTarget[]>([])
 
-  /**
-   * Find nearest snap target for a given frame position
-   * @param excludeItemId - Optional item ID to exclude from snap targets (e.g. rolling edit neighbor)
-   */
   const findSnapForFrame = useCallback(
     (
       targetFrame: number,
@@ -1047,7 +981,6 @@ export function useTimelineTrim(
     [getSnapThresholdFrames, isSnapEnabled],
   )
 
-  // Mouse move handler - only updates local state for visual feedback
   const handleMouseMove = useCallback(
     (e: MouseEvent) => {
       if (!trimStateRef.current.isTrimming || trackLocked) return
@@ -1112,7 +1045,6 @@ export function useTimelineTrim(
         neighborId,
       })
 
-      // Rolling edit: clamp to both clips' source limits
       if (isRollingEdit && neighborId) {
         clamped = clampRollingEditDelta(clamped, {
           currentItem,
@@ -1162,7 +1094,6 @@ export function useTimelineTrim(
         deltaFrames,
       })
 
-      // Update local state for visual feedback
       const isRolling = isRollingEdit && neighborId !== null
       const linkedPreviewUpdates: PreviewItemUpdate[] = []
       const linkedSelectionEnabled = useEditorStore.getState().linkedSelectionEnabled
@@ -1245,26 +1176,21 @@ export function useTimelineTrim(
     ],
   )
 
-  // Mouse up handler - commits changes to store (single update)
   const handleMouseUp = useCallback(() => {
     if (!trimStateRef.current.isTrimming) return
     commitTrimStateToStore(item.id, trimStateRef.current)
 
-    // Clear rolling edit preview
     useRollingEditPreviewStore.getState().clearPreview()
 
-    // Clear ripple edit preview
     useRippleEditPreviewStore.getState().clearPreview()
     useTransitionBreakPreviewStore.getState().clearPreview()
     useLinkedEditPreviewStore.getState().clear()
 
-    // Clear drag state (including snap indicator)
     setActiveSnapTarget(null)
     setDragState(null)
     prevSnapTargetRef.current = null
     magneticSnapTargetsRef.current = []
 
-    // Reset modifier key refs
     altKeyRef.current = false
     shiftKeyRef.current = false
 
@@ -1286,7 +1212,6 @@ export function useTimelineTrim(
     })
   }, [item.id, setActiveSnapTarget, setDragState])
 
-  // Setup and cleanup mouse event listeners
   useEffect(() => {
     if (trimState.isTrimming) {
       const coalescedMouseMove = createRafCoalescedCallback(handleMouseMove)
@@ -1296,7 +1221,7 @@ export function useTimelineTrim(
       }
       const handleKeyDown = (e: KeyboardEvent) => {
         if (e.key === 'Alt') {
-          e.preventDefault() // Prevent browser menu activation on Windows
+          e.preventDefault()
           altKeyRef.current = true
         }
         if (e.key === 'Shift') {
@@ -1327,7 +1252,6 @@ export function useTimelineTrim(
     }
   }, [trimState.isTrimming, handleMouseMove, handleMouseUp])
 
-  // Start trim drag
   const handleTrimStart = useCallback(
     (
       e: React.MouseEvent,
@@ -1337,12 +1261,9 @@ export function useTimelineTrim(
         destroyTransitionAtHandle?: boolean
       },
     ) => {
-      // Only respond to left mouse button
       if (e.button !== 0) return
       if (trackLocked) return
 
-      // Always prevent default trim-handle mouse behavior for all paths,
-      // including guardrail early returns.
       e.stopPropagation()
       e.preventDefault()
       commitPreviewFrameToCurrentFrame()
@@ -1365,8 +1286,6 @@ export function useTimelineTrim(
       magneticSnapTargetsRef.current = getMagneticSnapTargets()
       setDragState({
         isDragging: true,
-        // The pointer gesture belongs to the anchor. Other selected items get
-        // their culled geometry from linked trim previews, not move-drag shells.
         draggedItemIds: [currentItem.id],
         offset: { x: 0, y: 0 },
       })

@@ -5,7 +5,6 @@ import type { ShapeItem } from '@/types/timeline'
 import { NumberInput, PropertyRow, PropertySliderControl } from '../components'
 import type { SharedShapeValue } from './shape-section-shared-values'
 
-// Triangle direction options
 const DIRECTION_OPTIONS: {
   value: 'up' | 'down' | 'left' | 'right'
   labelKey: string
@@ -18,7 +17,6 @@ const DIRECTION_OPTIONS: {
 ]
 
 interface ShapeKindControlsProps {
-  /** Shared shape type of the selection — each control shows only for the kinds that use it. */
   shapeType: ShapeItem['shapeType'] | undefined
   cornerRadius: SharedShapeValue<number>
   direction: ShapeItem['direction']
@@ -35,7 +33,6 @@ interface ShapeKindControlsProps {
   onInnerRadiusReset: () => void
 }
 
-/** Geometry knobs only some shape kinds expose: corner radius, direction, points, inner radius. */
 export function ShapeKindControls({
   shapeType,
   cornerRadius,

@@ -57,10 +57,6 @@ const INVALID_REASON_DEFAULTS: Record<SubclipInvalidReason, string> = {
   'rate-changed': 'The original file now has a different frame rate',
 }
 
-/**
- * The poster of a subclip: the parent's thumbnail at once, replaced by the frame at the start of
- * the range when that is ready. A file this process cannot read keeps the parent's thumbnail.
- */
 function useSubclipPoster(subclip: Subclip, media: MediaMetadata | undefined): string | null {
   const [parentUrl, setParentUrl] = useState<string | null>(null)
   const [posterUrl, setPosterUrl] = useState<{ key: string; url: string } | null>(null)
@@ -89,14 +85,12 @@ function useSubclipPoster(subclip: Subclip, media: MediaMetadata | undefined): s
     return () => {
       mounted = false
     }
-    // `subclip` is read for its range only: `key` names exactly those fields.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, hasParent])
 
   return posterUrl?.key === key ? posterUrl.url : parentUrl
 }
 
-/** Subclips section of the media library: hidden when the project has none. */
 export function SubclipsSection() {
   const { t } = useTranslation()
   const subclips = useSubclipsStore((s) => s.subclips)
@@ -194,7 +188,6 @@ interface SubclipCardProps {
   onDelete: (subclip: Subclip) => void
 }
 
-/** The inline rename of a subclip's name: Enter keeps it, Escape or an empty name does not. */
 function useSubclipRename(subclip: Subclip) {
   const [isEditing, setIsEditing] = useState(false)
   const [editValue, setEditValue] = useState(subclip.name)
@@ -431,7 +424,6 @@ function SubclipCard({ subclip, media, layout, onDelete }: SubclipCardProps) {
       </ContextMenuTrigger>
       <ContextMenuContent
         onCloseAutoFocus={(event) => {
-          // The menu would hand focus back to the row, away from the name being typed.
           if (!renameRequestedRef.current) return
           renameRequestedRef.current = false
           event.preventDefault()

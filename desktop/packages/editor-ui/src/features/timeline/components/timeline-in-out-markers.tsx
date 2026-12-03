@@ -9,16 +9,8 @@ import { beginIoPointerDrag, IoRangeHandles } from '@/shared/timeline/io-range'
 import { formatTimecodeCompact } from '@/shared/utils/time-utils'
 import { pixelsToFrameNow } from '../utils/zoom-conversions'
 
-// Matches the ruler's top IO lane height in timeline-markers.tsx.
 const IO_LANE_HEIGHT = 12
 
-/**
- * Timeline In/Out Markers — isolated in its own memo boundary so zoom-driven
- * position updates only re-render these 2 marker divs, not the parent ruler.
- * Handle grip/hit-area rendering (incl. collapse-safe sizing when the range is
- * narrow) lives in the shared `IoRangeHandles`; this component owns only the
- * Edit-workspace drag behavior + pixel positioning.
- */
 export const TimelineInOutMarkers = memo(function TimelineInOutMarkers() {
   const { inPoint, outPoint, setInPoint, setOutPoint } = useInOutPoints()
   const fps = useTimelineSettingsStore((s) => s.fps)
@@ -32,7 +24,6 @@ export const TimelineInOutMarkers = memo(function TimelineInOutMarkers() {
   setOutPointRef.current = setOutPoint
   fpsRef.current = fps
 
-  // Store active drag cleanup so we can tear down on unmount
   const dragCleanupRef = useRef<(() => void) | null>(null)
 
   const startDrag = useCallback(
@@ -49,8 +40,6 @@ export const TimelineInOutMarkers = memo(function TimelineInOutMarkers() {
           const x = clientX - rect.left
           const frame = Math.max(0, pixelsToFrameRef.current(x))
           setter.current(frame)
-          // Skim the preview to the boundary frame. Out is exclusive, so show the
-          // last included frame (out - 1) rather than the frame just past it.
           const previewFrame =
             handle === 'out' ? Math.max(0, Math.round(frame) - 1) : Math.round(frame)
           usePlaybackStore.getState().setPreviewFrame(previewFrame)
@@ -65,15 +54,12 @@ export const TimelineInOutMarkers = memo(function TimelineInOutMarkers() {
       )
       if (!cleanup) return
       document.body.style.cursor = 'col-resize'
-      // Keep the preview canvas refreshing but pin the ghost skimmer so it
-      // doesn't chase the marker (matches the Color workspace IO drag).
       previewScrubberSuppressRef.current = true
       dragCleanupRef.current = cleanup
     },
     [],
   )
 
-  // Tear down listeners if component unmounts mid-drag
   useEffect(
     () => () => {
       dragCleanupRef.current?.()

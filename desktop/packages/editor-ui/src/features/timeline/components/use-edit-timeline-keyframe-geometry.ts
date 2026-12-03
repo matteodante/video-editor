@@ -1,12 +1,3 @@
-/**
- * Edit-timeline geometry for the docked keyframe editor.
- *
- * Perf-critical: live wheel zoom must NOT re-render the editor tree — the
- * settle-then-commit geometry from useSettledTimelineGeometry is what the
- * keyframe graph panel's render-isolation test pins, so this block moves
- * verbatim (same subscriptions, same order, same memo dependencies).
- */
-
 import { useCallback, useMemo, type RefObject } from 'react'
 import { useTimelineSettingsStore } from '../stores/timeline-settings-store'
 import { useTimelineViewportStore } from '../stores/timeline-viewport-store'
@@ -33,8 +24,6 @@ export function useEditTimelineKeyframeGeometry({
   selectedItemForEditor,
 }: EditTimelineKeyframeGeometryParams) {
   const editTimelineViewportWidth = useTimelineViewportStore((state) => state.viewportWidth)
-  // The expensive editor tree follows settled geometry. Live wheel zoom is
-  // applied by the dopesheet root's compositor axis transform instead.
   const editTimelineContentPixelsPerSecond = useZoomStore((state) => state.contentPixelsPerSecond)
   const editTimelineFps = useTimelineSettingsStore((state) => state.fps)
   const editTimelineGeometry = useSettledTimelineGeometry(
@@ -72,19 +61,12 @@ export function useEditTimelineKeyframeGeometry({
   ])
   const editTimelineGlobalFrameToPixels = useCallback(
     (globalFrame: number) => {
-      // The main timeline content moves natively with scrollLeft on every frame,
-      // while the general viewport store is intentionally throttled for heavy
-      // culling subscribers. Playheads are lightweight, so read the live DOM
-      // axis here to keep the upper and lower lines in the same scroll frame.
       const pixelsPerSecond = timelineScrollContainerRef?.current
         ? useZoomStore.getState().pixelsPerSecond
         : editTimelinePixelsPerSecond
       const scrollLeft =
         timelineScrollContainerRef?.current?.scrollLeft ??
         useTimelineViewportStore.getState().scrollLeft
-      // Match TimelinePlayhead's whole-pixel frame position exactly. Keeping
-      // the lower line sub-pixel while the main line rounds makes an otherwise
-      // synchronized playhead look faintly doubled at some zoom levels.
       return Math.round((globalFrame / editTimelineFps) * pixelsPerSecond) - scrollLeft
     },
     [editTimelineFps, editTimelinePixelsPerSecond, timelineScrollContainerRef],
@@ -112,8 +94,6 @@ export function useEditTimelineKeyframeGeometry({
       const nextScrollLeft = container.scrollLeft
       const appliedPixels = nextScrollLeft - previousScrollLeft
       if (appliedPixels !== 0) {
-        // Native scroll may arrive after the next paint. Broadcast the applied
-        // DOM position so both playheads consume this scrollLeft immediately.
         notifyTimelineLiveScroll(container)
         const timelineViewport = useTimelineViewportStore.getState()
         timelineViewport.setViewportImmediate({

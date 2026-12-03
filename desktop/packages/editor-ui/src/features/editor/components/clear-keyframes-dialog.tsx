@@ -16,10 +16,6 @@ import {
 import { PROPERTY_LABELS } from '@/types/keyframe'
 import { useClearKeyframesDialogStore } from '@/shared/state/clear-keyframes-dialog'
 
-/**
- * Confirmation dialog for clearing keyframes from selected items.
- * Triggered by Shift+A hotkey or context menu actions.
- */
 export function ClearKeyframesDialog() {
   const { t } = useTranslation()
   const isOpen = useClearKeyframesDialogStore((s) => s.isOpen)
@@ -29,12 +25,10 @@ export function ClearKeyframesDialog() {
 
   const handleConfirm = () => {
     if (property) {
-      // Clear keyframes for specific property
       for (const itemId of itemIds) {
         removeKeyframesForProperty(itemId, property)
       }
     } else {
-      // Clear all keyframes
       for (const itemId of itemIds) {
         removeKeyframesForItem(itemId)
       }

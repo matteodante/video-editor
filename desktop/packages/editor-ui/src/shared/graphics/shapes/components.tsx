@@ -1,9 +1,3 @@
-/**
- * Native SVG shape components to replace @legacy-video/shapes
- *
- * These components render SVG elements that match the Composition shapes API.
- */
-
 import React from 'react'
 import {
   makeRect,
@@ -89,9 +83,6 @@ function getPathPresentationProps(props: Partial<BaseShapeProps>) {
   }
 }
 
-/**
- * Rectangle shape component
- */
 export const Rect: React.FC<
   BaseShapeProps & {
     width: number
@@ -127,9 +118,6 @@ export const Rect: React.FC<
   )
 }
 
-/**
- * Circle shape component
- */
 export const Circle: React.FC<
   BaseShapeProps & {
     radius: number
@@ -152,9 +140,6 @@ export const Circle: React.FC<
   )
 }
 
-/**
- * Ellipse shape component
- */
 export const Ellipse: React.FC<
   BaseShapeProps & {
     rx: number
@@ -178,9 +163,6 @@ export const Ellipse: React.FC<
   )
 }
 
-/**
- * Triangle shape component
- */
 export const Triangle: React.FC<
   BaseShapeProps & {
     length: number
@@ -216,9 +198,6 @@ export const Triangle: React.FC<
   )
 }
 
-/**
- * Star shape component
- */
 export const Star: React.FC<
   BaseShapeProps & {
     points: number
@@ -256,9 +235,6 @@ export const Star: React.FC<
   )
 }
 
-/**
- * Polygon shape component
- */
 export const Polygon: React.FC<
   BaseShapeProps & {
     points: number
@@ -294,9 +270,6 @@ export const Polygon: React.FC<
   )
 }
 
-/**
- * Heart shape component
- */
 export const Heart: React.FC<
   BaseShapeProps & {
     height: number

@@ -40,14 +40,6 @@ export interface ToolOperationOverlayInput {
   previewBaseItem: TimelineItemType
 }
 
-/**
- * Computes the bounds-box overlay shown while a trim / stretch / slip / slide
- * gesture is active (including linked companion clips). Returns `null` when no
- * such gesture is in progress or the clip has no visible width.
- *
- * Branch order is significant: primary gestures (trim → stretch → slide → slip)
- * are resolved before the linked-companion fallbacks. Keep behaviour-preserving.
- */
 export function useToolOperationOverlay({
   item,
   fps,
@@ -114,8 +106,6 @@ export function useToolOperationOverlay({
       const { items } = useItemsStore.getState()
       const { transitions } = useTransitionsStore.getState()
 
-      // Compute wall positions across all participants (primary + companions).
-      // Each participant's own adjacent neighbors are excluded (they get trimmed).
       const linkedSelectionEnabled = useEditorStore.getState().linkedSelectionEnabled
       const participants = linkedSelectionEnabled
         ? getSynchronizedLinkedItems(items, item.id)
@@ -180,7 +170,6 @@ export function useToolOperationOverlay({
       })
     }
 
-    // Linked slide companion: use the same effective range as the primary
     if (isLinkedSlideCompanion && slideRange) {
       return getSlideOperationBoundsVisual({
         item,
@@ -199,7 +188,6 @@ export function useToolOperationOverlay({
       })
     }
 
-    // Linked slip companion: show the limit box for this item's own source bounds
     if (isLinkedSlipCompanion) {
       return getSlipOperationBoundsVisual({
         item: previewBaseItem,

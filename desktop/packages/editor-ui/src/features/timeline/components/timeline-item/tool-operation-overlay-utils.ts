@@ -66,12 +66,8 @@ interface SlideBoundsOptions {
   constrained: boolean
   currentLeftPx: number
   currentRightPx: number
-  /** Frame position of a non-adjacent wall on the left (blocks leftward movement) */
   leftWallFrame?: number | null
-  /** Frame position of a non-adjacent wall on the right (blocks rightward movement) */
   rightWallFrame?: number | null
-  /** Pre-computed min/max deltas from the hook (tightest across all tracks).
-   *  When provided, overrides the internal neighbor + wall computation. */
   effectiveMinDelta?: number
   effectiveMaxDelta?: number
 }
@@ -422,7 +418,6 @@ export function getSlideOperationBoundsVisual({
   let maxDelta: number
 
   if (effectiveMinDelta !== undefined && effectiveMaxDelta !== undefined) {
-    // Use pre-computed range (tightest across all tracks from the hook)
     minDelta = effectiveMinDelta
     maxDelta = effectiveMaxDelta
   } else {

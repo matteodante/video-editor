@@ -22,11 +22,6 @@ export interface DopesheetPlayheadOverlayProps {
   isRulerScrubbing: boolean
 }
 
-/**
- * Playhead overlay for a dopesheet pane. `sheet`/`split` share the GPU playhead
- * line (differing only in stacking/positioning); `skim` shows the preview
- * scrubber visual instead.
- */
 export function DopesheetPlayheadOverlay({
   variant,
   left,

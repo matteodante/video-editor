@@ -89,7 +89,6 @@ interface TtsDialogActionsProps {
   t: TFunction
 }
 
-/** Footer actions: synthesize (or re-synthesize), cancel a download, and insert-and-link. */
 export function TtsDialogActions({
   isGenerating,
   isInserting,

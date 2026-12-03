@@ -1,7 +1,3 @@
-/**
- * Transform Actions - Item transform operations with undo/redo support.
- */
-
 import type { TransformProperties } from '@/types/transform'
 import type { AnimatableProperty } from '@/types/keyframe'
 import type { MaskVertex } from '@/types/masks'
@@ -273,7 +269,6 @@ export function updateItemsTransformMap(
   )
 }
 
-/** Transform properties that bento layout controls (cleared from keyframes) */
 const BENTO_PROPERTIES: AnimatableProperty[] = ['x', 'y', 'width', 'height', 'rotation']
 
 export function applyBentoLayout(
@@ -281,12 +276,10 @@ export function applyBentoLayout(
   canvasWidth: number,
   canvasHeight: number,
   config?: LayoutConfig,
-  /** Pre-ordered chains from dialog drag-swap; skips buildTransitionChains when provided */
   orderedChains?: string[][],
 ): void {
   const items = useItemsStore.getState().items
 
-  // Filter to visual items only (exclude audio)
   const visualItemIds = itemIds.filter((id) => {
     const item = items.find((i) => i.id === id)
     return item != null && item.type !== 'audio'
@@ -294,10 +287,8 @@ export function applyBentoLayout(
 
   if (visualItemIds.length < 2) return
 
-  // Use caller-provided chains (preserves user's drag-swap order) or rebuild from transitions
   let chains: string[][]
   if (orderedChains && orderedChains.length > 0) {
-    // Filter out any audio-only chains and ensure all IDs are in visualItemIds
     const visualSet = new Set(visualItemIds)
     chains = orderedChains
       .map((chain) => chain.filter((id) => visualSet.has(id)))
@@ -308,7 +299,6 @@ export function applyBentoLayout(
     chains = buildTransitionChains(visualItemIds, transitionsByClipId)
   }
 
-  // One layout item per chain (use first item's source dimensions as representative)
   const layoutItems = chains.map((chain) => {
     const firstItem = items.find((i) => i.id === chain[0])
     const sw = (firstItem && 'sourceWidth' in firstItem && firstItem.sourceWidth) || canvasWidth
@@ -319,7 +309,6 @@ export function applyBentoLayout(
   const resolvedConfig: LayoutConfig = config ?? { preset: 'auto' }
   const chainTransformsMap = computeLayout(layoutItems, canvasWidth, canvasHeight, resolvedConfig)
 
-  // Expand chain transforms to all items in each chain
   const transformsMap = new Map<string, TransformProperties>()
   for (const chain of chains) {
     const transform = chainTransformsMap.get(chain[0]!)
@@ -332,7 +321,6 @@ export function applyBentoLayout(
   execute(
     'APPLY_BENTO_LAYOUT',
     () => {
-      // Clear transform keyframes that would conflict
       const kfStore = useKeyframesStore.getState()
       for (const id of visualItemIds) {
         for (const prop of BENTO_PROPERTIES) {
@@ -340,7 +328,6 @@ export function applyBentoLayout(
         }
       }
 
-      // Apply computed transforms
       useItemsStore.getState()._updateItemsTransformMap(transformsMap)
       useTimelineSettingsStore.getState().markDirty()
     },

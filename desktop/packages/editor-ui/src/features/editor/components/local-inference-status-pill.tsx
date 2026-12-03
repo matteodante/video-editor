@@ -20,9 +20,6 @@ export function LocalInferenceStatusPill() {
   function getStateLabel(summary: LocalInferenceSummary): string {
     switch (summary.state) {
       case 'loading':
-        // "Loading" hides a multi-minute weight download behind the same word as a 20 s
-        // graph compile. Name whichever one is actually happening — and never call a
-        // seconds-long read from local cache a download.
         if (summary.loadingPhase === 'downloading') {
           return summary.loadingFromCache
             ? t('editor.localInferencePill.loadingCache')
@@ -41,8 +38,6 @@ export function LocalInferenceStatusPill() {
     }
   }
 
-  // While weights stream in, the size slot shows how far along the transfer is rather than a
-  // static "~1.2 GB est" that never changes.
   const sizeLabel =
     summary && summary.loadingPhase === 'downloading' && summary.totalEstimatedBytes > 0
       ? `${formatBytes(summary.loadedBytes)} of ${formatBytes(summary.totalEstimatedBytes)}`
@@ -61,8 +56,6 @@ export function LocalInferenceStatusPill() {
       ].filter(Boolean)
     : []
 
-  // AnimatePresence keeps the pill mounted long enough to play the exit fade
-  // when local inference finishes, so it eases out instead of popping away.
   return (
     <AnimatePresence>
       {summary && (

@@ -12,38 +12,23 @@ import {
   getShowcaseParams,
 } from './engine'
 
-/** One full original→effect→original sweep in ms; ping-pongs so it never cuts. */
 const SWEEP_MS = 1100
-/** Resting state shows the effect at full strength so the grid reads at a glance. */
 const POSTER_STRENGTH = 1
 
 type EffectParams = Record<string, number | boolean | string>
 
-/** A single effect in the preview chain, with the params to sweep toward. */
 interface PreviewSpec {
   gpuEffectType: string
   target: EffectParams
 }
 
 interface EffectThumbnailProps {
-  /** Single GPU effect by registry id. Showcase params are derived. */
   effectId?: string
-  /**
-   * An explicit effect chain (e.g. a preset). Each entry's params are the
-   * sweep target. Pass a referentially stable array so the thumbnail can memoize.
-   */
   effects?: ReadonlyArray<{ gpuEffectType: string; params: EffectParams }>
-  /** True while the host row is hovered — drives the animation loop. */
   active: boolean
   className?: string
 }
 
-/**
- * A small canvas that previews a GPU effect over a bundled sample frame.
- * Renders through the real WebGPU `EffectsPipeline` for true fidelity: idle at
- * full strength, sweeping strength 0 → full → 0 while `active` (hovered),
- * mirroring the transition-picker previews.
- */
 export const EffectThumbnail = memo(function EffectThumbnail({
   effectId,
   effects,
@@ -89,15 +74,12 @@ export const EffectThumbnail = memo(function EffectThumbnail({
         }
       }
 
-      // Fallback: paint the raw sample (pipeline not ready / unavailable).
       ctx.clearRect(0, 0, canvas.width, canvas.height)
       ctx.drawImage(sample, 0, 0, canvas.width, canvas.height)
     },
     [specs],
   )
 
-  // Decode the sample once and paint the poster. Kick off GPU init, then repaint
-  // the poster through the real shaders once the pipeline is ready.
   useEffect(() => {
     let cancelled = false
     getEffectPreviewSample().then((sample) => {
@@ -113,7 +95,6 @@ export const EffectThumbnail = memo(function EffectThumbnail({
     }
   }, [draw])
 
-  // Animate while hovered; reset to the poster frame on leave.
   useEffect(() => {
     if (!active) return
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
@@ -122,7 +103,6 @@ export const EffectThumbnail = memo(function EffectThumbnail({
     let start = 0
     const tick = (now: number) => {
       if (!start) start = now
-      // Triangle wave 0→1→0 so the loop is seamless (no flash back to original).
       const phase = ((now - start) % (SWEEP_MS * 2)) / SWEEP_MS
       draw(phase <= 1 ? phase : 2 - phase)
       raf = requestAnimationFrame(tick)

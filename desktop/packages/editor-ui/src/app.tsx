@@ -17,30 +17,24 @@ export function App() {
   const extensions = useEditorExtensions()
   const AppNotices = extensions.telemetry?.AppNotices
 
-  // Prevent default browser zoom application-wide
   useEffect(() => {
     const wheelListenerOptions: AddEventListenerOptions = { passive: false, capture: true }
     const keyListenerOptions: AddEventListenerOptions = { capture: true }
 
     const preventBrowserZoom = (e: WheelEvent) => {
-      // Prevent browser zoom when Ctrl/Cmd is held
       if (e.ctrlKey || e.metaKey) {
         e.preventDefault()
       }
     }
 
     const preventKeyboardZoom = (e: KeyboardEvent) => {
-      // Prevent browser zoom shortcuts: Ctrl+=/+/-, Ctrl+0
-      // Only preventDefault (blocks browser zoom), event still propagates to react-hotkeys-hook
       if (e.ctrlKey || e.metaKey) {
         if (e.key === '+' || e.key === '=' || e.key === '-' || e.key === '_' || e.key === '0') {
           e.preventDefault()
-          // DO NOT call stopPropagation() - we want react-hotkeys-hook to still receive this
         }
       }
     }
 
-    // Add listeners at capture phase to intercept before browser handles them
     document.addEventListener('wheel', preventBrowserZoom, wheelListenerOptions)
     document.addEventListener('keydown', preventKeyboardZoom, keyListenerOptions)
 
@@ -58,13 +52,6 @@ export function App() {
     }
   }, [])
 
-  // TooltipProvider is required for Radix tooltip consumers across editor surfaces.
-  // GlobalTooltip handles lightweight data-tooltip attributes without per-item providers.
-  // Toaster for toast notifications
-  // ErrorBoundary for graceful error recovery
-  // WorkspaceGate blocks RouterProvider until a workspace handle is granted.
-  // Mounted HERE (not inside __root.tsx) so route loaders — which run before
-  // children components mount — never see an uninitialized workspace root.
   return (
     <ErrorBoundary level="app">
       <TooltipProvider delayDuration={300}>

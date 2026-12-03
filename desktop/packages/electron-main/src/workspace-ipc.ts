@@ -1,7 +1,3 @@
-/**
- * Reusable Electron main-process IPC & protocol handlers for native workspace disk storage and media serving (M8a).
- * Shared by `app-shell.ts` and `v2/gates/m3-editor/app/main.ts`.
- */
 import type { BrowserWindow, Dialog, IpcMain, SafeStorage, Shell } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { createReadStream, existsSync, statSync } from 'node:fs'
@@ -443,7 +439,7 @@ const MAX_CLOUD_RESPONSE_BYTES = 16 * 1024 * 1024
 const CLOUD_REQUEST_TIMEOUT_MS = 30_000
 const CLOUD_SIGN_OUT_TIMEOUT_MS = 5000
 const ALLOWED_CLOUD_METHODS = new Set(['GET', 'POST', 'DELETE'])
-const ALLOWED_CLOUD_FORWARDED_HEADERS = new Set(['accept', 'content-type', 'x-editor-contract'])
+const BASE_ALLOWED_CLOUD_FORWARDED_HEADERS = ['accept', 'content-type'] as const
 const DEVICE_CODE_PATH = '/api/auth/device/code'
 const DEVICE_TOKEN_PATH = '/api/auth/device/token'
 const SIGN_OUT_PATH = '/api/auth/sign-out'
@@ -501,10 +497,15 @@ export function registerShellAndCloudAuthIpc(options: {
   readonly safeStorage: SafeStorageLike
   readonly userDataDir: string
   readonly cloudOrigin?: string
+  readonly cloudForwardedHeaders?: readonly string[]
   readonly fetch?: typeof fetch
 }): void {
   const { ipcMain, shell, safeStorage, userDataDir } = options
   const doFetch = options.fetch ?? fetch
+  const allowedForwardedHeaders = new Set<string>([
+    ...BASE_ALLOWED_CLOUD_FORWARDED_HEADERS,
+    ...(options.cloudForwardedHeaders ?? []).map((h) => h.toLowerCase()),
+  ])
   const tokenFile = path.join(userDataDir, 'cloud-auth.bin')
   let memorySession: StoredCloudSession | null = null
   let sessionLoaded = false
@@ -713,7 +714,7 @@ export function registerShellAndCloudAuthIpc(options: {
       if (init?.headers) {
         for (const [key, value] of Object.entries(init.headers)) {
           const lower = key.toLowerCase()
-          if (ALLOWED_CLOUD_FORWARDED_HEADERS.has(lower) && typeof value === 'string') {
+          if (allowedForwardedHeaders.has(lower) && typeof value === 'string') {
             headers.set(lower, value)
           }
         }

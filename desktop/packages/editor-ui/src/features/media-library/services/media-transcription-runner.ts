@@ -18,10 +18,6 @@ export interface RunMediaTranscriptionJobOptions {
   model?: MediaTranscriptModel
   quantization?: MediaTranscriptQuantization
   language?: string
-  /**
-   * Defaults to true. Keep this centralized so all UI launch paths either get
-   * the same throttled background progress or intentionally opt out.
-   */
   updateProgress?: boolean
   onProgress?: TranscribeOptions['onProgress']
   onQueueStatusChange?: (state: QueueState) => void

@@ -1,13 +1,3 @@
-/**
- * Vector keyframe editing for the keyframe graph panel: the coupled
- * position/scale/anchor rows, dimension separation, live promotion of legacy
- * scalar lanes, value and temporal-ease commits and the speed-graph pane.
- *
- * Everything the panel derives (selected item, preview keyframe maps, resolved
- * transforms, control rows) is injected, and the panel keeps ownership of the
- * shared refs and its graph-mode state.
- */
-
 import {
   useCallback,
   useEffect,

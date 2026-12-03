@@ -14,7 +14,6 @@ export interface RowReorderDragState {
   dropIndicator: HTMLDivElement
 }
 
-/** Ref slots the drag owns; they stay with the component so its render tree can read them. */
 export interface MotionRowReorderState {
   dragRef: { current: RowReorderDragState | null }
   animationFrameRef: { current: number | null }
@@ -22,7 +21,6 @@ export interface MotionRowReorderState {
 }
 
 export interface MotionRowReorderDeps {
-  /** Publishes the drag to React so rows can render their dragging state. */
   setDrag: (drag: RowReorderDragState | null) => void
 }
 
@@ -31,14 +29,9 @@ export interface MotionRowReorderCommands {
   move: (event: React.PointerEvent<HTMLButtonElement>) => void
   end: (event: React.PointerEvent<HTMLButtonElement>) => void
   cancel: (event: React.PointerEvent<HTMLButtonElement>) => void
-  /** Drops an in-flight drag and its inline transforms (unmount). */
   dispose: () => void
 }
 
-/**
- * The index the dragged row would land on, counted against the sibling rows it
- * can drop between. A pointer past the last candidate lands after it.
- */
 function resolveDropTarget(
   drag: RowReorderDragState,
   clientY: number,
@@ -50,11 +43,6 @@ function resolveDropTarget(
   return { targetIndex, dropAfterLast: targetIndex >= drag.dropCandidates.length }
 }
 
-/**
- * Applies the drop: siblings are renumbered in their own list, then every track
- * keeps its identity and only `order` changes, so the reorder is one undoable
- * step and unrelated tracks are untouched by reference.
- */
 function commitRowReorder(drag: RowReorderDragState): void {
   const latestTracks = useItemsStore.getState().tracks
   const siblings = latestTracks
@@ -74,15 +62,6 @@ function commitRowReorder(drag: RowReorderDragState): void {
   )
 }
 
-/**
- * Reordering layer rows by dragging the three-dot handle.
- *
- * The row follows the pointer by transform while a drop indicator marks the gap
- * it would land in; nothing is committed until release, and the commit renumbers
- * only the sibling list the row belongs to. Previews are coalesced to one
- * animation frame, and the pointer's latest position is kept in a ref so a
- * release that arrives before the preview frame still commits the right target.
- */
 export function createMotionRowReorderCommands(input: {
   state: MotionRowReorderState
   deps: MotionRowReorderDeps

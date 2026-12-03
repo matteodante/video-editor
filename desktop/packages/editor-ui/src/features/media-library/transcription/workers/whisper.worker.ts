@@ -64,7 +64,6 @@ let port: MessagePort | null = null
 let language: string | undefined
 let pipelineReady = false
 let paused = false
-// Serializes init so a pre-warm init and the real job's init can't load concurrently.
 let initChain: Promise<void> = Promise.resolve()
 const queue: PCMChunk[] = []
 const recentWords: TranscriptWord[] = []
@@ -102,7 +101,6 @@ self.onmessage = async (event: MessageEvent) => {
   }
 
   if (message.type === 'init') {
-    // Reset per-job state — the worker (and its compiled pipeline) is reused across jobs.
     language = message.language
     recentWords.length = 0
     queue.length = 0
@@ -209,8 +207,6 @@ async function initPipeline(modelId: string, quantization: QuantizationType): Pr
         postMain({ type: 'runtime', info: { backend: 'wasm' } })
       }
 
-      // Weights are down; what remains is graph compile + the pre-warm inference below,
-      // neither of which reports progress.
       postMain({ type: 'progress', event: { stage: 'preparing', progress: 0 } })
       try {
         await asrPipeline(new Float32Array(1_600), {

@@ -111,12 +111,6 @@ export function _resetTimelineDetailPromotionForTest() {
   stableDetailPromotionFrameCount = 0
 }
 
-/**
- * Demotion is synchronous, while newly eligible rich clip content is admitted
- * through one animation-frame budget shared by every track. This prevents a
- * multi-track detailed-view transition from multiplying filmstrip/waveform
- * mounts by the number of visible tracks.
- */
 export function useStagedTimelineDetailIds(
   eligibleIds: ReadonlyArray<string>,
   immediateIds: ReadonlySet<string>,
@@ -167,9 +161,6 @@ export function useStagedTimelineDetailIds(
         const next = new Set(promotedIdsRef.current)
         for (; nextIndex < batchEnd; nextIndex++) next.add(pendingIds[nextIndex]!)
         promotedIdsRef.current = next
-        // The shared RAF scheduler already limits this update to 1-4 clips per
-        // frame. A transition here adds no useful budget and can be starved by
-        // continuous playback store updates until the user pauses.
         setPromotedIds(next)
         return batchEnd - batchStart
       },

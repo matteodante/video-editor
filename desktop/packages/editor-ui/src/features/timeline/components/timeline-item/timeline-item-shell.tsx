@@ -51,12 +51,6 @@ interface TimelineItemShellProps {
   children: ReactNode
 }
 
-/**
- * The clip's positioned, styled and interactive shell: the absolutely placed
- * box that carries the item's geometry, selection/compact data attributes,
- * drag transform and pointer/drag handlers, plus the layers that must sit
- * above the clip body (selection ring, effect-drop overlay).
- */
 export const TimelineItemShell = memo(function TimelineItemShell({
   transformRef,
   itemId,

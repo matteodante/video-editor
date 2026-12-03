@@ -437,54 +437,44 @@ fn track(value: &Value, warnings: &mut Vec<String>) -> Result<Track, ProjectErro
 }
 
 impl Project {
-    /// The keyframes of the root timeline's item `id` (`Timeline::keyframes`).
     pub fn keyframes(&self, id: &str) -> Option<&ItemKeyframes> {
         self.timeline.keyframes(id)
     }
 
-    /// The root timeline's masks over `layer` (`Timeline::masks_over`).
     pub fn masks_over(&self, layer: &Layer, frame: i64) -> Vec<&MaskLayer> {
         self.timeline.masks_over(layer, frame)
     }
 
-    /// The root timeline's layers shown at `frame` (`Timeline::layers_at`).
     pub fn layers_at(&self, frame: i64) -> Vec<&Layer> {
         self.timeline.layers_at(frame)
     }
 
-    /// The root timeline's layers.
     pub fn layers(&self) -> &[Layer] {
         self.timeline.layers()
     }
 
-    /// The project's length in frames: the end of its last item, at least a second.
     pub fn length_in_frames(&self) -> i64 {
         project_length(self.timeline.last_end, self.fps).unwrap_or(self.timeline.last_end)
     }
 }
 
 impl Timeline {
-    /// The keyframes of the item `id`, when they animate it.
     pub fn keyframes(&self, id: &str) -> Option<&ItemKeyframes> {
         self.keyframes.get(id).filter(|k| crate::graph::animates(k))
     }
 
-    /// The layer `id`.
     pub fn layer(&self, id: &str) -> Option<&Layer> {
         self.layers.iter().find(|l| l.id == id)
     }
 
-    /// The mask `id`.
     pub fn mask(&self, id: &str) -> Option<&MaskLayer> {
         self.masks.iter().find(|m| m.id == id)
     }
 
-    /// The null `id`.
     pub fn controller(&self, id: &str) -> Option<&Controller> {
         self.controllers.iter().find(|c| c.id == id)
     }
 
-    /// The masks shown at `frame` that cut `layer`.
     pub fn masks_over(&self, layer: &Layer, frame: i64) -> Vec<&MaskLayer> {
         let order = |track_id: &str| {
             self.tracks
@@ -506,7 +496,6 @@ impl Timeline {
         masks
     }
 
-    /// The layers shown at `frame`, bottom first.
     pub fn layers_at(&self, frame: i64) -> Vec<&Layer> {
         let mut tracks: Vec<&Track> = self.tracks.iter().filter(|t| t.visible).collect();
         tracks.sort_by(|a, b| b.order.total_cmp(&a.order));
@@ -520,17 +509,14 @@ impl Timeline {
             .collect()
     }
 
-    /// Every layer of the timeline.
     pub fn layers(&self) -> &[Layer] {
         &self.layers
     }
 
-    /// The timeline's adjustment layers.
     pub fn adjustments(&self) -> &[AdjustmentLayer] {
         &self.adjustments
     }
 
-    /// The `order` of the track `id` (0 when the timeline has no such track).
     pub fn track_order(&self, id: &str) -> f64 {
         self.tracks
             .iter()
@@ -538,7 +524,6 @@ impl Timeline {
             .map_or(0.0, |t| t.order)
     }
 
-    /// The effects run on `layer` at `frame` (adjustment layers above first, topmost first, then the layer's own).
     pub fn effects_for(&self, layer: &Layer, frame: i64) -> Vec<Effect> {
         let order = |track_id: &str| {
             self.tracks
@@ -581,7 +566,6 @@ impl Timeline {
         out
     }
 
-    /// What `frame` draws, bottom first.
     pub fn draws_at(&self, frame: i64) -> Vec<Draw<'_>> {
         let f = frame as f64;
         let active: Vec<&Window> = self

@@ -1,7 +1,3 @@
-//! macOS: the shared-texture presenter's slots are IOSurfaces wrapped as Metal textures on the engine's own
-//! `MTLDevice` (Gate A3's `native/src/metal.rs`, made product code). Electron receives a slot's `IOSurfaceRef` and
-//! retains it on import (`sharedTexture.importSharedTexture`, `handle: { ioSurface }`).
-
 use super::{FramePresenter, PresentError, Ring, SharedFrame, Target};
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
@@ -28,7 +24,6 @@ struct Slot {
     texture: wgpu::Texture,
     surface: CFRetained<IOSurfaceRef>,
     surface_id: u32,
-    // The Metal view of the surface; wgpu holds its own reference too.
     _metal: Retained<ProtocolObject<dyn MTLTexture>>,
 }
 
@@ -37,7 +32,6 @@ struct Slot {
 unsafe impl Send for Slot {}
 unsafe impl Sync for Slot {}
 
-/// A ring of IOSurface-backed textures the shell opens with `sharedTexture` (plan section 5.1).
 pub struct SharedTexturePresenter {
     slots: Vec<Slot>,
     ring: Ring,
@@ -46,8 +40,6 @@ pub struct SharedTexturePresenter {
 }
 
 impl SharedTexturePresenter {
-    /// `slots` textures of `size` in `format` (`bgra8unorm`, which Electron imports as `bgra`, or `rgba16float`,
-    /// `rgbaf16`).
     pub fn new(
         device: &wgpu::Device,
         size: (u32, u32),
@@ -70,7 +62,6 @@ impl SharedTexturePresenter {
         })
     }
 
-    /// The name Electron gives the format in `importSharedTexture`'s `pixelFormat`.
     pub fn electron_pixel_format(&self) -> &'static str {
         match self.format {
             wgpu::TextureFormat::Rgba16Float => "rgbaf16",
@@ -78,12 +69,10 @@ impl SharedTexturePresenter {
         }
     }
 
-    /// Global `IOSurfaceID` of each slot in ring order, for cross-process lookup via [`SurfaceTable`] (D23, Gate A3b).
     pub fn surface_ids(&self) -> Vec<u32> {
         self.slots.iter().map(|s| s.surface_id).collect()
     }
 
-    /// Reads slot `slot`'s texel at (x, y) from the IOSurface's own memory, as the shell would see it (tests).
     #[cfg(test)]
     fn texel(&self, slot: usize, x: u32, y: u32) -> Vec<u8> {
         use objc2_io_surface::IOSurfaceLockOptions;
@@ -175,11 +164,9 @@ fn slot(
 ) -> Result<Slot, PresentError> {
     let bpp = bytes_per_pixel(format)?;
     let (fourcc, metal_format) = match format {
-        // kCVPixelFormatType_64RGBAHalf
         wgpu::TextureFormat::Rgba16Float => {
             (u32::from_be_bytes(*b"RGhA"), MTLPixelFormat::RGBA16Float)
         }
-        // kCVPixelFormatType_32BGRA
         _ => (u32::from_be_bytes(*b"BGRA"), MTLPixelFormat::BGRA8Unorm),
     };
     let w = CFNumber::new_i32(width as i32);
@@ -280,9 +267,6 @@ fn slot(
     })
 }
 
-/// Main-process receiver table for cross-process IOSurface handles (D23, Gate A3b): opens each `IOSurfaceID` once via
-/// `IOSurfaceLookup` and hands its process-local `IOSurfaceRef` bytes to Electron's `sharedTexture.importSharedTexture`,
-/// without touching `wgpu`, Metal or FFmpeg in Electron's main process.
 pub struct SurfaceTable {
     surfaces: Vec<CFRetained<IOSurfaceRef>>,
 }
@@ -332,8 +316,6 @@ mod tests {
     use crate::device::Gpu;
     use crate::viewport::Blit;
 
-    /// A picture drawn through the blit into a slot reaches the IOSurface's memory, rounded to 8 bits, and the ring
-    /// refuses to give a held slot out again.
     #[test]
     fn a_frame_reaches_the_shared_surface_and_its_slot_comes_back_only_when_released() {
         let gpu = Gpu::new(true).expect("the GPU");
@@ -355,7 +337,6 @@ mod tests {
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
-        // (0.25, 0.5, 1.5) in half floats: 1.5 is clamped to 1
         let texel: Vec<u8> = [0.25f32, 0.5, 1.5, 1.0]
             .iter()
             .flat_map(|v| f16_bits(*v).to_le_bytes())
@@ -382,7 +363,6 @@ mod tests {
             .expect("delivered");
         assert_eq!(frame.slot, target.slot);
         assert_ne!(frame.handle, [0; size_of::<usize>()]);
-        // BGRA: blue 1.0 (clamped), green 0.5, red 0.25, alpha 1
         assert_eq!(presenter.texel(target.slot, 10, 7), vec![255, 128, 64, 255]);
         let other = presenter.acquire().expect("the second slot");
         assert!(
@@ -399,7 +379,6 @@ mod tests {
     }
 
     fn f16_bits(v: f32) -> u16 {
-        // exact for the values above (powers of two and 1.5)
         let bits = v.to_bits();
         let sign = ((bits >> 16) & 0x8000) as u16;
         let exp = ((bits >> 23) & 0xff) as i32 - 127 + 15;

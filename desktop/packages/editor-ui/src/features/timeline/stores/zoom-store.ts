@@ -4,10 +4,8 @@ import { getZoomToFitLevel } from '../utils/timeline-layout'
 import { usePlaybackStore } from '@/shared/state/playback'
 
 interface ZoomState {
-  // Visual zoom drives cursor anchoring and shell layout during interaction.
   level: number
   pixelsPerSecond: number
-  // Content zoom is the settled value used by expensive consumers such as culling.
   contentLevel: number
   contentPixelsPerSecond: number
   isZoomInteracting: boolean
@@ -17,7 +15,7 @@ interface ZoomActions {
   beginZoomGesture: () => void
   endZoomGesture: () => void
   setZoomLevel: (level: number) => void
-  setZoomLevelImmediate: (level: number) => void // Bypasses throttle for smooth momentum zoom
+  setZoomLevelImmediate: (level: number) => void
   setZoomLevelSynchronized: (level: number) => void
   zoomIn: () => void
   zoomOut: () => void
@@ -29,25 +27,12 @@ interface SettledZoomState {
   contentPixelsPerSecond: number
 }
 
-/**
- * Content-only zoom channel.
- *
- * The live zoom store publishes on every wheel frame. Expensive clip selectors
- * only care about the committed content scale, so keeping that pair in a
- * separate store prevents every mounted clip from evaluating its selector on
- * each live update.
- */
 export const useSettledZoomStore = create<SettledZoomState>(() => ({
   contentLevel: 1,
   contentPixelsPerSecond: 100,
 }))
 
-// Throttle visual zoom updates a bit for non-immediate callers like the header
-// slider, then let committed content zoom catch up only after interaction settles.
 const VISUAL_ZOOM_THROTTLE_MS = 120
-// Keep rich clip content/culling frozen across a wheel burst, including slower
-// mouse-wheel notches. Track shells, canvases, and the ruler still update live;
-// this only keeps a late content commit from colliding with the next wheel task.
 const CONTENT_ZOOM_SETTLE_MS = 200
 const PLAYBACK_CONTENT_ZOOM_COMMIT_DEADLINE_MS = 200
 let lastVisualZoomUpdate = 0
@@ -150,9 +135,6 @@ function schedulePlaybackAwareContentCommit(set: (partial: Partial<ZoomState>) =
     return
   }
 
-  // Let the current preview frame paint first, then use the browser's idle
-  // slice for the one expensive committed-geometry update. A new wheel event
-  // cancels both callbacks while the lightweight live geometry remains current.
   contentZoomCommitRaf = requestAnimationFrame(() => {
     contentZoomCommitRaf = null
     const commitFromIdle = () => {
@@ -162,9 +144,6 @@ function schedulePlaybackAwareContentCommit(set: (partial: Partial<ZoomState>) =
     contentZoomCommitIdleCallback = requestIdleCallback(commitFromIdle, {
       timeout: PLAYBACK_CONTENT_ZOOM_COMMIT_DEADLINE_MS,
     })
-    // Chrome's idle timeout can still be postponed by a continuously busy
-    // playback/render loop. Keep the idle fast path, but back it with a real
-    // task deadline so wheel/trackpad settle cannot depend on pausing playback.
     contentZoomCommitDeadlineTimeout = setTimeout(() => {
       contentZoomCommitDeadlineTimeout = null
       if (contentZoomCommitIdleCallback !== null && typeof cancelIdleCallback === 'function') {
@@ -240,12 +219,6 @@ export const useZoomStore = create<ZoomState & ZoomActions>((set, get) => ({
       return
     }
     if (pendingContentZoomLevel !== null) {
-      // Pointer-up is an explicit end boundary, so the wheel-burst debounce is
-      // no longer useful. Commit the settled geometry synchronously even during
-      // playback: routing this boundary through requestIdleCallback can leave
-      // isZoomInteracting and rich-content geometry pending indefinitely while
-      // continuous preview frames keep the main thread busy. Dense detail and
-      // culling consumers already stage their own mount/unmount work.
       clearContentZoomSettleTimeout()
       commitPendingContentZoom(set)
     } else if (get().isZoomInteracting) {
@@ -257,7 +230,6 @@ export const useZoomStore = create<ZoomState & ZoomActions>((set, get) => ({
     pendingVisualZoomLevel = level
     stageContentZoomCommit(set, level)
 
-    // If enough time has passed, update immediately
     if (now - lastVisualZoomUpdate >= VISUAL_ZOOM_THROTTLE_MS) {
       lastVisualZoomUpdate = now
       setVisualZoom(set, level, true)
@@ -265,7 +237,6 @@ export const useZoomStore = create<ZoomState & ZoomActions>((set, get) => ({
       return
     }
 
-    // Otherwise, schedule update for next throttle window
     if (!visualZoomThrottleTimeout) {
       visualZoomThrottleTimeout = setTimeout(
         () => {
@@ -282,21 +253,18 @@ export const useZoomStore = create<ZoomState & ZoomActions>((set, get) => ({
     }
   },
 
-  // Immediate zoom update - bypasses throttle for synchronized scroll calculations
   setZoomLevelImmediate: (level) => {
     clearVisualZoomThrottle()
     pendingVisualZoomLevel = null
     lastVisualZoomUpdate = performance.now()
     setVisualZoom(set, level, true)
-    // setVisualZoom already publishes isZoomInteracting=true with the live
-    // geometry. Do not publish a second identical interaction-only state.
     stageContentZoomCommit(set, level, true)
   },
   setZoomLevelSynchronized: (level) => {
     applySynchronizedZoom(set, level)
   },
   zoomIn: () => {
-    const newLevel = Math.min(get().level * 1.1, 50) // 10% per step for finer control
+    const newLevel = Math.min(get().level * 1.1, 50)
     applySynchronizedZoom(set, newLevel)
   },
   zoomOut: () => {
@@ -309,8 +277,6 @@ export const useZoomStore = create<ZoomState & ZoomActions>((set, get) => ({
   },
 }))
 
-// Keep direct `useZoomStore.setState(...)` calls (including focused tests and
-// restore paths) synchronized without adding more than one live subscriber.
 useZoomStore.subscribe((state, previousState) => {
   if (
     state.contentLevel === previousState.contentLevel &&
@@ -324,7 +290,6 @@ useZoomStore.subscribe((state, previousState) => {
   })
 })
 
-// Non-reactive handler registration — avoids unnecessary subscriber notifications
 let _zoomTo100Handler: ((centerFrame: number) => void) | null = null
 
 export function registerZoomTo100(handler: ((centerFrame: number) => void) | null) {

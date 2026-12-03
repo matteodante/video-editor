@@ -1,11 +1,3 @@
-/**
- * Dopesheet row renderers.
- * Presentation-only components for the property column: one property group
- * header, and one property row's controls. Both receive the state the
- * orchestrator already derives, so the editor stops threading multi-entry
- * callback dependency lists through its render trees.
- */
-
 import {
   memo,
   type Dispatch,
@@ -61,7 +53,6 @@ import {
 } from './property-row-view-model'
 import { getKeyframeGroupLabel } from '@/features/keyframes/utils/property-i18n'
 
-/** First row in the group whose control owns a coupled/separated dimension pair. */
 function findGroupDimensionSeparation(
   rows: readonly DopesheetPropertyRow[],
   controls: Partial<Record<AnimatableProperty, DopesheetDimensionSeparationControl>>,
@@ -216,7 +207,6 @@ export function DopesheetGroupHeader({
 
 export interface DopesheetPropertyRowContentProps {
   row: DopesheetPropertyRow
-  /** Row presentation flags from the sheet or lane layout. */
   options?: { classic?: boolean; indented?: boolean }
   activateProperty: (property: AnimatableProperty) => void
   axisConstraintByProperty: Partial<
@@ -291,11 +281,6 @@ export interface DopesheetPropertyRowContentProps {
   valueDrafts: Partial<Record<AnimatableProperty, string>>
 }
 
-/**
- * One property row's controls. Memoized because the sheet caches the row
- * elements it builds per property; a stable element must not re-render the row
- * (and the memoized timeline cells under it) on every viewport change.
- */
 export const DopesheetPropertyRowContent = memo(function DopesheetPropertyRowContent({
   row,
   options,

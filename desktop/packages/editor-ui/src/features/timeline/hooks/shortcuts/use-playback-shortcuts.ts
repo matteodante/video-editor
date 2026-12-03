@@ -1,7 +1,3 @@
-/**
- * Playback & Navigation shortcuts: Space, Arrow Left/Right, Home/End, Up/Down snap points.
- */
-
 import { useCallback } from 'react'
 import { useHotkeys } from 'react-hotkeys-hook'
 import { usePlaybackStore } from '@/shared/state/playback'
@@ -21,7 +17,6 @@ import { getFilteredItemSnapEdges } from '../../utils/timeline-snap-utils'
 import { getVisibleTrackIds } from '../../utils/group-utils'
 import { useResolvedHotkeys } from '@/features/timeline/deps/settings'
 
-/** Compute snap points on-demand from current store state (avoids reactive subscriptions). */
 function getSnapPoints(): number[] {
   const items = useItemsStore.getState().items
   const markers = useMarkersStore.getState().markers
@@ -58,7 +53,6 @@ export function usePlaybackShortcuts(callbacks: TimelineShortcutCallbacks) {
     [setPreviewFrame, setDisplayedFrame, setCurrentFrame],
   )
 
-  // Playback: Space - Play/Pause
   useHotkeys(
     hotkeys.PLAY_PAUSE,
     (event) => {
@@ -70,7 +64,6 @@ export function usePlaybackShortcuts(callbacks: TimelineShortcutCallbacks) {
       }
       const cache = usePreviewCacheStore.getState()
       if (cache.active) {
-        // After Effects-style second press of Spacebar: stop background render and immediately play from its origin.
         const replayFrom = Math.max(0, cache.lastOriginFrame ?? cache.rangeStart)
         commitTimelineSeek(replayFrom)
         usePlaybackStore.getState().play()
@@ -88,7 +81,6 @@ export function usePlaybackShortcuts(callbacks: TimelineShortcutCallbacks) {
     [togglePlayPause, isPlaying, callbacks, commitTimelineSeek],
   )
 
-  // RAM Preview: Enter toggles pre-rendering In..Out (or playhead..end)
   useHotkeys(
     hotkeys.RENDER_PREVIEW,
     (event) => {
@@ -116,7 +108,6 @@ export function usePlaybackShortcuts(callbacks: TimelineShortcutCallbacks) {
     [],
   )
 
-  // Escape cancels an active RAM Preview without clearing already-cached frames
   useHotkeys(
     'escape',
     () => {
@@ -128,8 +119,6 @@ export function usePlaybackShortcuts(callbacks: TimelineShortcutCallbacks) {
     [],
   )
 
-  // Shuttle: L advances forward through 1x, 2x, and 4x. Ignore browser key
-  // repeat so one physical press produces one transport transition.
   useHotkeys(
     'l',
     (event) => {
@@ -150,8 +139,6 @@ export function usePlaybackShortcuts(callbacks: TimelineShortcutCallbacks) {
     [callbacks, shuttleForward],
   )
 
-  // Shuttle: J mirrors L in reverse. Browser media stays on a paused visual
-  // seek path for negative rates; the Clock still advances at display cadence.
   useHotkeys(
     'j',
     (event) => {
@@ -172,8 +159,6 @@ export function usePlaybackShortcuts(callbacks: TimelineShortcutCallbacks) {
     [callbacks, shuttleReverse],
   )
 
-  // K owns pause only while a transport is active. When already paused it
-  // yields to the existing Edit keyframe shortcut.
   useHotkeys(
     'k',
     (event) => {
@@ -196,7 +181,6 @@ export function usePlaybackShortcuts(callbacks: TimelineShortcutCallbacks) {
     [callbacks, pause],
   )
 
-  // Navigation: Arrow Left - Previous frame
   useHotkeys(
     hotkeys.PREVIOUS_FRAME,
     (event) => {
@@ -213,7 +197,6 @@ export function usePlaybackShortcuts(callbacks: TimelineShortcutCallbacks) {
     [commitTimelineSeek],
   )
 
-  // Navigation: Arrow Right - Next frame
   useHotkeys(
     hotkeys.NEXT_FRAME,
     (event) => {
@@ -230,7 +213,6 @@ export function usePlaybackShortcuts(callbacks: TimelineShortcutCallbacks) {
     [commitTimelineSeek],
   )
 
-  // Navigation: Home - Go to start
   useHotkeys(
     hotkeys.GO_TO_START,
     (event) => {
@@ -246,7 +228,6 @@ export function usePlaybackShortcuts(callbacks: TimelineShortcutCallbacks) {
     [commitTimelineSeek],
   )
 
-  // Navigation: End - Go to end of timeline (last frame of last item)
   useHotkeys(
     hotkeys.GO_TO_END,
     (event) => {
@@ -267,7 +248,6 @@ export function usePlaybackShortcuts(callbacks: TimelineShortcutCallbacks) {
     [commitTimelineSeek],
   )
 
-  // Navigation: Down - Jump to next snap point (clip edge or marker)
   useHotkeys(
     hotkeys.NEXT_SNAP_POINT,
     (event) => {
@@ -282,7 +262,6 @@ export function usePlaybackShortcuts(callbacks: TimelineShortcutCallbacks) {
     [commitTimelineSeek],
   )
 
-  // Navigation: Up - Jump to previous snap point (clip edge or marker)
   useHotkeys(
     hotkeys.PREVIOUS_SNAP_POINT,
     (event) => {

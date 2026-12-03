@@ -37,10 +37,6 @@ function resolveHexes(preset: string, customStops: unknown): string[] {
   return GRADIENT_MAP_PRESETS[preset] ?? GRADIENT_MAP_PRESETS.inferno ?? FALLBACK_STOPS
 }
 
-/**
- * Panel for gpu-gradient-map: a palette picker, an editable color-stop list for
- * custom palettes, a live gradient preview, and the mix slider.
- */
 export const GpuGradientMapPanel = memo(function GpuGradientMapPanel({
   itemIds,
   effect,

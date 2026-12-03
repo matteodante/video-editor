@@ -31,7 +31,6 @@ interface VisibleFilmstripCanvasProps {
   effectiveStart: number
   effectiveEnd: number
   speed: number
-  /** DroneClean: the clip's speed curve as source seconds per clip time (review finding T8). */
   sourceOffsetAt?: (clipSeconds: number) => number
   isReversed: boolean
   tileWidth: number
@@ -175,10 +174,6 @@ function flushLiveFilmstripCanvasUpdate(): void {
     canvasWindow: LiveFilmstripCanvasWindow
   }> = []
 
-    // Ordinary timeline items use arithmetic from one shared live snapshot.
-    // Only transformed items, compound segments, or malformed legacy markup
-    // fall back to rectangles. Resolve every fallback read before painting any
-    // canvas so the batch never alternates layout reads and writes.
   for (const registration of liveFilmstripCanvasRegistrations) {
     if (!registration.canvas.isConnected) continue
     let canvasWindow = registration.requiresMeasuredGeometry
@@ -502,8 +497,6 @@ export const VisibleFilmstripCanvas = memo(function VisibleFilmstripCanvas({
         try {
           ctx.drawImage(source, localX + drawRect.x, drawRect.y, drawRect.width, drawRect.height)
         } catch {
-          // A transferred ImageBitmap can be replaced and closed between render
-          // and paint. The next cache update supplies its persisted URL frame.
         }
         ctx.restore()
       }
@@ -569,8 +562,6 @@ export const VisibleFilmstripCanvas = memo(function VisibleFilmstripCanvas({
   ])
 
   useLayoutEffect(() => {
-    // Store-driven callbacks must use the last committed tile metadata. Refs are
-    // shared with work-in-progress fibers, so publish only after React commits.
     onSourceErrorRef.current = onSourceError
     paintLiveRef.current = drawWindow
     redrawRef.current = redrawCurrent

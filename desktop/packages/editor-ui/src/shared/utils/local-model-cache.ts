@@ -171,12 +171,6 @@ export function supportsLocalModelCacheInspection(): boolean {
   return getCacheStorage() !== null || Boolean(window.editorHost?.ai?.models)
 }
 
-/**
- * Fast check for a UI hint ("first use downloads ≈N MB"): whether Cache Storage already
- * holds at least one file of a model. It does not measure or validate the model; any
- * matching entry counts as warm. An aborted download leaves nothing behind (the fetchers
- * cache only complete files), so this stays false until a model actually arrived.
- */
 export async function hasCachedModelEntries(
   cacheName: string,
   matchPathFragments: readonly string[],
@@ -202,10 +196,6 @@ export async function hasCachedModelEntries(
   }
 }
 
-/**
- * Delete every Cache Storage entry of a model, used when a cancelled download left an
- * incomplete model behind. A complete model is kept by the caller, which checks first.
- */
 export async function deleteCachedModelEntries(
   cacheName: string,
   matchPathFragments: readonly string[],

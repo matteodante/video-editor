@@ -1,13 +1,3 @@
-//! A project's frame as the compositor draws it (Gate C, `v2/gates/c1-layer`): each layer of a timeline placed by
-//! `editor_core::compose`, a composition layer's sub-composition drawn first into a picture of its own, at the layer's
-//! instance size and the sub-composition's own frame, then placed as a picture stretched to the layer's box (0.1.11's
-//! `renderCompositionItem`), to any depth. Masks and keyframes stay inside the timeline that holds them. A text layer is
-//! laid out by `editor_core::compose::text_frame`, its draws made by [`crate::text`] and filled by
-//! `editor_gpu::text` into a picture the size of its canvas, laid unmoved. A Lottie layer's raster comes from the
-//! caller's [`LottieFrames`] at its own frame and is placed as a picture. A video layer's frame comes from the caller's
-//! [`VideoFrames`] (`crate::video::Videos` for the product) at the source time `editor_core::timeline::video` gives for
-//! the frame of the timeline that holds it, and is placed as a picture of its decoded size, as any picture is.
-
 use crate::retime::RetimePasses;
 use crate::text::{Faces, FontBook, face_for, paint};
 use crate::video::VideoFrame;
@@ -243,41 +233,29 @@ fn apply_inline_look(
     )
 }
 
-/// What a placed layer draws: a picture of the media library (by its id), or a sub-composition drawn for this frame.
 #[derive(Clone)]
 pub enum Source {
     Media(String),
     Drawn(Rc<Picture>),
 }
 
-/// How a layer is placed: `editor_core::compose::layer_placement`, or a check's variant of it (the gate's mutations).
 pub type Place<'a> =
     dyn Fn(&Scene, &Layer, (u32, u32), i64) -> Result<Option<LayerPlacement>, ProjectError> + 'a;
 
-/// A media picture and its size, by media id.
 pub type Pictures<'a> = dyn Fn(&str) -> Option<(&'a Picture, (u32, u32))> + 'a;
 
-/// How a text layer is laid out: `editor_core::compose::text_frame`, or a check's variant of it.
 pub type PlaceText<'a> = dyn Fn(&Scene, &Layer, &TextStyle, i64, &dyn Measurer) -> Result<Option<TextFrame>, ProjectError>
     + 'a;
 
-/// A Lottie layer's raster for one frame: its animation (media id), its timing, the frames since the layer began and its
-/// timeline's frame rate, the raster's size. The engine links no Lottie player; whoever draws with it does
-/// (`editor-lottie`, through `editor_core::lottie::lottie_frame`).
 pub type LottieFrames<'a> =
     dyn Fn(&str, &LottieTiming, i64, f64, (u32, u32)) -> Result<Rc<Picture>, String> + 'a;
 
-/// A video layer's frame: the layer, its media, the source time in seconds, converted by work recorded into the encoder;
-/// `None` when the file has no frame to show. Whoever provides it keeps the frames it imported valid until that work
-/// has run (`crate::video::Videos`).
 pub type VideoFrames<'a> =
     dyn Fn(&mut wgpu::CommandEncoder, &str, &str, f64) -> Result<Option<VideoFrame>, String> + 'a;
 
-/// Decodes a frame from an explicit file path (for cleaned shadow pieces) using the caller's decoder LRU.
 pub type PathVideoFrames<'a> = dyn Fn(&mut wgpu::CommandEncoder, &str, &str, &Path, f64) -> Result<Option<VideoFrame>, String>
     + 'a;
 
-/// Inputs passed to [`ClipStageProvider::apply_video_stage`] before input color transforms and look LUTs run.
 pub struct VideoStageRequest<'a> {
     pub layer_id: &'a str,
     pub media_id: &'a str,
@@ -290,13 +268,10 @@ pub struct VideoStageRequest<'a> {
     pub settings: &'a StabilizationSettings,
 }
 
-/// Pre-color GPU video stage output: a transformed picture and its pixel dimensions.
 pub type StageOutput = Option<(Picture, (u32, u32))>;
 
-/// Lookup callback mapping a media/piece key to an on-disk path.
 pub type PathLookupFn<'a> = dyn Fn(&str) -> Option<PathBuf> + 'a;
 
-/// Description of a stabilized video layer used to warm stage caches ahead of playback.
 #[derive(Clone, Debug, PartialEq)]
 pub struct VideoStagePrewarm {
     pub original_path: PathBuf,
@@ -305,7 +280,6 @@ pub struct VideoStagePrewarm {
     pub settings: StabilizationSettings,
 }
 
-/// Extensible native GPU video stage hook (e.g., GPLv3 Gyroflow lens+gyro warp registered by `droneclean`).
 pub trait ClipStageProvider: Send + Sync {
     #[allow(clippy::too_many_arguments)]
     fn apply_video_stage(
@@ -319,14 +293,8 @@ pub trait ClipStageProvider: Send + Sync {
         req: &VideoStageRequest<'_>,
     ) -> Result<StageOutput, String>;
 
-    /// Optionally warms CPU/metadata caches for stabilized clips on a background thread. A newer list replaces the
-    /// pending one; clips already in flight or cached are skipped, so asking twice for the same clips costs nothing.
     fn prewarm_video_stages(&self, _requests: &[VideoStagePrewarm]) {}
 
-    /// Optionally compiles the GPU stages of the clips being warmed on `device`, reading pictures in `input` and
-    /// writing them in `output` (the formats [`Self::apply_video_stage`] will be given), so the first frame does not
-    /// wait for their pipelines. Called once the device exists, before or after the clips' warming has read what each
-    /// stage needs.
     fn prewarm_gpu_stages(
         &self,
         _device: &wgpu::Device,
@@ -335,24 +303,18 @@ pub trait ClipStageProvider: Send + Sync {
     ) {
     }
 
-    /// Updates the host-managed cache directory used for external stage sidecars.
     fn set_cache_dir(&self, _dir: Option<std::path::PathBuf>) {}
 }
 
-/// Small bounded LRU cache of pre-composited video layer pictures (post-decode, post-Gyroflow,
-/// post-retime, post-color/LUT) so live transform/crop/effect drags reuse the source picture.
 #[derive(Default)]
 pub struct LayerSourceCache {
     entries: RefCell<VecDeque<LayerSourceEntry>>,
 }
 
-/// Cached pre-composited video layer picture with its working and optional staged dimensions.
 #[derive(Clone)]
 pub struct LayerSourceEntry {
     key: u64,
     pub picture: Rc<Picture>,
-    /// Retains ownership of un-pooled decoded `VideoFrame` textures while cached so `Videos::recycle_texture`
-    /// cannot return an aliased backing texture to `Videos::pool`.
     pub _backing_texture: Option<Rc<wgpu::Texture>>,
     pub working_size: (u32, u32),
     pub staged_size: Option<(u32, u32)>,
@@ -443,7 +405,6 @@ fn video_layer_source_cache_key(
     hasher.finish()
 }
 
-/// What video layers are drawn with: their frames and optional native clip stages / shadow piece paths / retime passes.
 pub struct VideoKit<'a> {
     pub frames: &'a VideoFrames<'a>,
     pub frame_from_path: Option<&'a PathVideoFrames<'a>>,
@@ -521,20 +482,13 @@ fn resolve_shadow_piece_path(
     None
 }
 
-/// What transitions are drawn with: 0.1.11's shaders, and the progress of a transition at its frame (`draw.progress`;
-/// a check's variant otherwise).
 pub struct TransitionKit<'a> {
     pub painter: &'a TransitionPainter,
     pub progress: &'a dyn Fn(&TransitionDraw<'_>, i64) -> f64,
 }
 
-/// How a layer's effects are cut into passes at a canvas width and height and a time in seconds.
 pub type PlanEffects<'a> = dyn Fn(&[Effect], f64, f64, f64) -> Option<Vec<Pass>> + 'a;
 
-/// What effects are drawn with: 0.1.11's effect shaders, which effects run on a layer at a frame
-/// (`Timeline::effects_for`), how they are cut into passes (`editor_core::effects::passes`, at a canvas size and the
-/// timeline's time in seconds), and whether the layer's masks cut its canvas before the chain as well as after it
-/// (0.1.11's 2D compositing: yes); the last three a check's variant otherwise.
 pub struct EffectKit<'a> {
     pub chain: &'a EffectChain,
     pub effects_for: &'a dyn Fn(&Timeline, &Layer, i64) -> Vec<Effect>,
@@ -542,24 +496,18 @@ pub struct EffectKit<'a> {
     pub masks_before: bool,
 }
 
-/// What text layers are drawn with.
 pub struct TextKit<'a> {
     pub queue: &'a wgpu::Queue,
     pub fonts: &'a dyn FontBook,
     pub painter: &'a RefCell<TextPainter>,
     pub place: &'a PlaceText<'a>,
-    /// Changes the draws before they are painted: nothing for the product, a check's variant otherwise.
     pub retouch: &'a dyn Fn(&mut TextPaint),
-    /// A text's style at a frame under its keyframes: [`editor_core::compose::animated_text`] for the product, a
-    /// check's variant otherwise.
     pub animate: &'a AnimateText<'a>,
 }
 
-/// How a text's style is resolved at a frame (relative to the item's start) under its keyframes.
 pub type AnimateText<'a> =
     dyn Fn(&TextStyle, Option<&ItemKeyframes>, f64) -> Result<TextStyle, String> + 'a;
 
-/// The default text layout.
 pub fn place_text(
     scene: &Scene,
     layer: &Layer,
@@ -570,7 +518,6 @@ pub fn place_text(
     text_frame(scene, layer, style, frame, m)
 }
 
-/// The default placement.
 pub fn place(
     scene: &Scene,
     layer: &Layer,
@@ -580,35 +527,23 @@ pub fn place(
     layer_placement(scene, layer, picture, frame)
 }
 
-/// Draws frames of one project with one compositor (`'k`: what text layers are drawn with, kept across projects).
 pub struct FrameDrawer<'a, 'k> {
     pub device: &'a wgpu::Device,
     pub compositor: &'a Compositor,
-    /// The compositor's format, the sub-compositions' pictures are drawn in.
     pub format: wgpu::TextureFormat,
     pub project: &'a Project,
-    /// A media picture and its size, by media id.
     pub pictures: &'a Pictures<'a>,
     pub place: &'a Place<'a>,
-    /// Fonts and the text painter, for a project with text layers (`None`: they are refused).
     pub text: Option<&'a TextKit<'k>>,
-    /// Lottie rasters, for a project with Lottie layers (`None`: they are refused).
     pub lottie: Option<&'a LottieFrames<'a>>,
-    /// Transitions' shaders, for a project with transitions (`None`: they are refused).
     pub transitions: Option<&'a TransitionKit<'a>>,
-    /// Effects' shaders, for a project with effects or adjustment layers (`None`: they are refused).
     pub effects: Option<&'a EffectKit<'a>>,
-    /// The corner pin's drawing, for a project with pinned layers (`None`: they are refused).
     pub pin: Option<&'a PinWarper>,
-    /// Video frames, for a project with video layers (`None`: they are refused).
     pub video: Option<&'a VideoKit<'a>>,
 }
 
-/// One resolved layer `(placement, picture, optional_raster_mask)` for [`Compositor::encode_layers`].
 pub type ResolvedLayer<'b> = (LayerPlacement, &'b Picture, Option<&'b Picture>);
 
-/// A resolved scene layer ready for [`FrameDrawer::resolve`] and [`Compositor::encode_layers`],
-/// optionally carrying a Vello-rasterized vector/feathered mask picture.
 #[derive(Clone)]
 pub struct PlacedLayer {
     pub placement: LayerPlacement,
@@ -617,8 +552,6 @@ pub struct PlacedLayer {
 }
 
 impl<'a, 'k> FrameDrawer<'a, 'k> {
-    /// The project's layers at `frame`, bottom first, each with what it draws; every sub-composition they play is
-    /// recorded into `encoder` on the way (before the caller records the frame itself, as `encode_layers` asks).
     pub fn layers(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -627,8 +560,6 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         self.scene_layers(encoder, &Scene::root(self.project), frame)
     }
 
-    /// [`Self::layers`] drawn at `size` pixels, the project's items scaled to it as 0.1.11's preview scales them
-    /// (`editor_core::preview`, `Scene::root_at`).
     pub fn layers_at(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -674,7 +605,6 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
             };
             let before = raw.len();
             self.draw_layer(encoder, scene, layer, frame, &mut raw)?;
-            // the layer's effects (its own and the adjustment layers' over it): its canvas run through the chain
             if raw.len() > before {
                 let effects = match self.effects {
                     Some(kit) => (kit.effects_for)(scene.timeline, layer, frame),
@@ -765,8 +695,6 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         Ok(())
     }
 
-    /// Draw a single layer (image, video, composition, Lottie, text, subtitle, or vector shape)
-    /// into `out`. Shared between `scene_layers` and `transition` so transitions work on every clip kind.
     fn draw_layer(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -1207,7 +1135,6 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
             else {
                 return Ok(());
             };
-            // Composite through text.placement first so overflow text is clipped to its box before warping
             let usage =
                 wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
             let pre_target =
@@ -1229,8 +1156,6 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         Ok(())
     }
 
-    /// A layer's canvas through its effect chain into a half-float canvas, cut by its masks,
-    /// preserving the layer's blend mode on the resulting canvas placement.
     fn effected(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -1273,7 +1198,6 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
             &[(before, picture, before_mask.as_deref())],
         );
         let canvas_pic = Picture::from_pooled(canvas);
-        // `timelineTimeSeconds`: the frame over its timeline's rate
         let time = frame as f64 / scene.fps;
         let passes =
             (kit.plan)(effects, scene.canvas.0, scene.canvas.1, time).ok_or_else(|| {
@@ -1317,8 +1241,6 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         Ok((after, Source::Drawn(Rc::new(result))))
     }
 
-    /// A transition's result at `frame`: each participant drawn (with its effects if any) into a
-    /// canvas-sized picture, then the transition shader between them, cut by the track's masks.
     fn transition(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -1429,7 +1351,6 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         Ok((placement, Source::Drawn(Rc::new(result))))
     }
 
-    /// A resolved layer tuple for [`Compositor::encode_layers`].
     pub fn resolve<'b>(
         &'b self,
         layers: &'b [PlacedLayer],
@@ -1444,7 +1365,6 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
     }
 }
 
-/// Builds a `640x360` GPU "MEDIA OFFLINE" placeholder slate used by preview when a clip file is missing.
 pub fn offline_slate_picture(
     device: &wgpu::Device,
     queue: &wgpu::Queue,

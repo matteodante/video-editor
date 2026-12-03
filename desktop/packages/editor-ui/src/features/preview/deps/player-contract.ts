@@ -1,7 +1,3 @@
-/**
- * Single import seam for preview -> player dependencies.
- */
-
 export type { PlayerRef } from '@/_legacy/runtime/player/contracts/preview'
 export {
   AbsoluteFill,

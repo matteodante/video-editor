@@ -1,11 +1,3 @@
-/**
- * Dopesheet graph-pane display state.
- * Owns what the graph pane shows: the visible property list and its value
- * scale, which property's curve is drawn, and the keys the focused pane
- * claims. The decisions themselves live in dopesheet-graph-display; this hook
- * is the React wiring around them.
- */
-
 import { useCallback, useMemo, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react'
 import type { AnimatableProperty, Keyframe, KeyframeRef } from '@/types/keyframe'
 import { getCombinedGraphValueRange } from '../value-graph-editor/value-range-utils'
@@ -96,10 +88,6 @@ export function useDopesheetGraphDisplay({
     ? isPropertyLocked(graphDisplayProperty)
     : false
   const focusGraphPane = useCallback(() => {
-    // `preventScroll` is essential: focusing a tabIndex={-1} element inside a
-    // scrollable container makes the browser scroll it into view. Without this,
-    // pressing a keyframe (which focuses the pane via onPointerDownCapture)
-    // shifts the entire dopesheet scroll.
     graphPaneRef.current?.focus({ preventScroll: true })
   }, [graphPaneRef])
   const handleGraphPaneKeyDown = useCallback(

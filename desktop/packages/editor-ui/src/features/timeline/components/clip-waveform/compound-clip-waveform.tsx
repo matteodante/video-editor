@@ -210,9 +210,6 @@ export const CompoundClipWaveform = memo(function CompoundClipWaveform({
         return
       }
 
-      // The visible canvas can grow imperatively at a clip edge before the
-      // cadence-limited React redraw. Use the same live zoom value as the DOM
-      // measurement so newly exposed pixels are drawn at the correct scale.
       const currentPps = Math.max(1, useZoomStore.getState().pixelsPerSecond)
       const centerY = height / 2
       const maxWaveHeight = Math.max(1, height / 2 - WAVEFORM_VERTICAL_PADDING_PX)
@@ -282,9 +279,6 @@ export const CompoundClipWaveform = memo(function CompoundClipWaveform({
     [height, normalizationPeak, peaks, sampleRate, sourceDuration, sourceStart],
   )
 
-  // Live timeline canvases redraw imperatively from the current zoom store.
-  // Keeping adaptive zoom state here would only rerender this React subtree;
-  // content and geometry revisions already cover every required canvas draw.
   const renderVersion = `${peaks?.length ?? 0}:${height}:${waveformsByMediaId.size}:w${Math.round(
     settledRenderClipWidth,
   )}`

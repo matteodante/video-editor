@@ -1,12 +1,3 @@
-/**
- * Scene detection service.
- *
- * - `histogram`: sparse, fast video-element sampling.
- * - `adaptive`: frame-accurate sequential decode with rolling content-change classification.
- *
- * Either path can optionally feed deterministic candidates into a local VLM verifier.
- */
-
 import {
   getObjectUrlBlob,
   getObjectUrlSourceMetadata,
@@ -39,14 +30,11 @@ const resultsCache = new Map<string, SceneCut[]>()
 
 export interface DetectScenesOptions {
   method?: SceneDetectionMethod
-  /** Sparse histogram sampling interval. Ignored by the adaptive detector. */
   sampleIntervalMs?: number
-  /** Local VLM used to verify deterministic candidates. */
   verificationModel?: VerificationModel | null
   onProgress?: (progress: SceneDetectionProgress) => void
   signal?: AbortSignal
   mediaId?: string
-  /** Native source FPS, used to capture adjacent verification frames. */
   sourceFps?: number
 }
 

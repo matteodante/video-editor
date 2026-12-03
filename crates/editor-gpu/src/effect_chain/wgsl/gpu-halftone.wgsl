@@ -346,10 +346,6 @@ fn halftoneFragment(input: VertexOutput) -> @location(0) vec4f {
   if (styleType == 1 && gridType == 1) {
     pad *= 0.7;
   }
-  // Snap to whole cells AND force odd counts.  With an odd cell count the
-  // centered grid puts uv = ±N.5 at the texture edges, which lands at
-  // fract = 0.5 — right on the dot center.  Even counts land at fract = 0
-  // (cell boundary), exposing the paper/background as a rectangular border.
   var rawCols = max(1.0, round(1.0 / max(pad.x, 1e-4)));
   var rawRows = max(1.0, round(1.0 / max(pad.y, 1e-4)));
   let cols = rawCols + select(0.0, 1.0, fract(rawCols * 0.5) < 0.25);
@@ -478,10 +474,5 @@ fn halftoneFragment(input: VertexOutput) -> @location(0) vec4f {
 
   opacity = clamp(opacity, 0.0, 1.0) * sourceAlpha;
 
-  // Output STRAIGHT alpha (RGB not premultiplied) — the final blit premultiplies
-  // once for the premultiplied output canvas. Multiplying RGB by sourceAlpha here
-  // too would premultiply twice on masked/transparent content (sourceAlpha^2),
-  // darkening the mask edge into a visible seam. Opaque pixels (sourceAlpha = 1)
-  // are unchanged.
   return vec4f(clamp(color, vec3f(0.0), vec3f(1.0)), opacity);
 }

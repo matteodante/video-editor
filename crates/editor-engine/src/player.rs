@@ -1,16 +1,3 @@
-//! The render path of one clip, frame by frame (the player Gate B measured in `v2/gates/b2-fluidity`, moved here):
-//! decode (ahead, seeking in place), import without a copy, staging at the preview's size in one pass, the clip's
-//! stage through the [`ClipStage`] seam (the stabilization warp, when the composition registers it), 0.1.11's optical
-//! flow and vector blur, and the caches 0.1.11's preview keeps (decoded frames back to two before the current one, 8
-//! staged frames, 8 gaps between staged frames, 4 between raw frames).
-//!
-//! One output frame is recorded into the caller's encoder ([`Player::render`]); the caller submits, then retires the
-//! frame leases ([`Player::leases`]) so the decoder's frames come back only after the GPU has finished with them.
-//!
-//! The textures and gaps the player lets go of are taken again instead of allocated anew ([`TexturePool`], and the
-//! gaps' buffers through `OpticalFlow::measure_into`); a picture is shared (`Rc`), so one a caller still holds is never
-//! drawn over.
-
 use crate::lru::Lru;
 use crate::plan::FramePlan;
 use crate::pool::TexturePool;
@@ -28,10 +15,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-/// The working space's format: every staged picture, flow input and blur output.
 pub const PICTURE: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
-/// A frame further ahead of the decoder than this is reached by seeking, not by decoding every frame on the way.
 pub const SEEK_AHEAD: i64 = 90;
 
 #[derive(Debug)]
@@ -49,48 +34,33 @@ fn err(what: impl std::fmt::Display) -> EngineError {
     EngineError(what.to_string())
 }
 
-/// The GPU passes a player uses, made once per device and size.
 pub struct Passes<'a> {
     pub gpu: &'a Gpu,
     pub importer: &'a Importer,
     pub to_code: &'a YuvToLinear,
     pub reduce: &'a Reduce,
-    /// The clip's stage, `None` when the clip has none (the picture is then the staged frame as it is).
     pub stage: Option<&'a dyn ClipStage>,
-    /// The optical flow at the decoded (raw) size, for the interpolation, and at the staged size, for the blur.
     pub flow_raw: &'a OpticalFlow,
     pub flow_staged: &'a OpticalFlow,
     pub blur: &'a VectorBlur,
 }
 
-/// How a player is set up.
 pub struct PlayerOptions {
-    /// The size each decoded frame is staged at (the frame's own size, or a reduction of it).
     pub raw_size: (u32, u32),
-    /// The size the clip's stage draws at (the raw size without a stage).
     pub staged_size: (u32, u32),
-    /// The file's frame rate, which a decoded frame's time is turned into its index with.
     pub source_rate: Rate,
-    /// The file's frame count.
     pub source_frames: i64,
-    /// Keep every decoded frame (a measurement that stages them all beforehand).
     pub keep_all: bool,
-    /// Whether a frame behind the decoder (or far ahead of it) may be reached by seeking (scrubbing); off while
-    /// playing, where that would be a mistake in the frame order.
     pub seekable: bool,
-    /// Stage in two passes (full-size conversion, then 0.1.11's reduction) instead of one, for comparisons.
     pub two_pass_staging: bool,
 }
 
-/// Work done for the current frame: sources staged, stage draws, gaps between staged frames, gaps between raw frames,
-/// interpolations, blur passes.
 pub type Counts = [usize; 6];
 
 pub struct Player<'a> {
     passes: Passes<'a>,
     options: PlayerOptions,
     source: FrameSource,
-    /// The first source frame the decoder delivers from where it was last sent.
     source_at: i64,
     last_decoded: i64,
     full_temp: Option<wgpu::Texture>,
@@ -98,20 +68,15 @@ pub struct Player<'a> {
     staged: Lru<Rc<wgpu::Texture>>,
     gaps: Lru<Rc<GapFlow>>,
     raw_gaps: Lru<Rc<GapFlow>>,
-    /// Textures let go of, for the next of their kind.
     pool: TexturePool,
-    /// Gaps let go of (at the staged size, at the raw size), whose buffers the next measurement writes again.
     spare_gaps: Vec<GapFlow>,
     spare_raw_gaps: Vec<GapFlow>,
     prepared: HashMap<u64, StageFrame>,
-    /// The frame leases of the frames recorded since the last [`Player::leases`] (retire them after the submit).
     leases: Vec<FrameLease>,
-    /// Keys inserted into `raw` since the last [`Player::leases`] or [`Player::abandon`].
     unsubmitted_raw: Vec<i64>,
     pub decoded: usize,
     pub decode_time: Duration,
     pub counts: Counts,
-    /// How many times the decoder was sent to a new place.
     pub reseeks: usize,
 }
 
@@ -119,10 +84,8 @@ fn key(position: f64) -> u64 {
     position.to_bits()
 }
 
-/// Textures of one kind waiting in the pool, and gaps of one size kept spare, at most.
 const SPARE: usize = 16;
 
-/// Keeps the gaps the player held alone, for their buffers.
 fn spare(into: &mut Vec<GapFlow>, gaps: Vec<Rc<GapFlow>>) {
     for gap in gaps {
         if into.len() < SPARE
@@ -150,7 +113,6 @@ pub(crate) fn texture(gpu: &Gpu, (w, h): (u32, u32), usage: wgpu::TextureUsages)
     })
 }
 
-/// The gather steps of a blend of `count` samples.
 pub fn gather_steps(count: usize) -> Vec<GatherStep> {
     if count == 1 {
         return vec![GatherStep::Only];
@@ -165,7 +127,6 @@ pub fn gather_steps(count: usize) -> Vec<GatherStep> {
 }
 
 impl<'a> Player<'a> {
-    /// A player reading `source`, which the caller opened two frames before `first_source`.
     pub fn new(
         passes: Passes<'a>,
         options: PlayerOptions,
@@ -196,7 +157,6 @@ impl<'a> Player<'a> {
         }
     }
 
-    /// Works out the stage's frames at `positions` now (CPU work a playing editor does ahead).
     pub fn prepare_positions(
         &mut self,
         positions: impl IntoIterator<Item = f64>,
@@ -218,14 +178,11 @@ impl<'a> Player<'a> {
         Ok(())
     }
 
-    /// The frame leases of what was recorded since the last call, to retire once submitted.
     pub fn leases(&mut self) -> Vec<FrameLease> {
         self.unsubmitted_raw.clear();
         std::mem::take(&mut self.leases)
     }
 
-    /// Purges unsubmitted cache entries and leases after an aborted render so uninitialized GPU
-    /// textures and flows are never reused by later frames.
     pub fn abandon(&mut self) {
         self.leases.clear();
         for k in std::mem::take(&mut self.unsubmitted_raw) {
@@ -257,11 +214,9 @@ impl<'a> Player<'a> {
     }
 
     fn reseek(&mut self, index: i64) -> Result<(), EngineError> {
-        // from two frames before (a keyframe at or before the file's start for the first two)
         self.reseek_to((index - 2).max(0))
     }
 
-    /// The decoded frame `index`, staged at the raw size, decoding forward to it (or seeking, when allowed).
     pub fn raw(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
@@ -321,7 +276,7 @@ impl<'a> Player<'a> {
             self.last_decoded = at;
             self.decoded += 1;
             if at < index - 3 {
-                continue; // decoded only to reach the frames this output frame reads
+                continue;
             }
             let info = frame.info;
             let lease = self
@@ -349,7 +304,6 @@ impl<'a> Player<'a> {
                     .encode_reduced(&gpu.device, encoder, &lease.planes, &conv, &out, factor)
                     .is_ok()
             {
-                // converted and reduced in one pass
             } else {
                 let full = self
                     .full_temp
@@ -390,7 +344,6 @@ impl<'a> Player<'a> {
         Err(err(format!("raw frame {index} is not in the file")))
     }
 
-    /// The clip's stage from `picture` (at the source `position`) into `into`; without a stage, a copy.
     fn stage_into(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
@@ -425,7 +378,6 @@ impl<'a> Player<'a> {
         Ok(())
     }
 
-    /// The staged frame `index` (0.1.11's staged frame: through the clip's stage).
     pub fn staged(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
@@ -455,12 +407,10 @@ impl<'a> Player<'a> {
         )
     }
 
-    /// Textures made and taken again so far (the pool's counts).
     pub fn pool_counts(&self) -> (usize, usize) {
         (self.pool.made, self.pool.reused)
     }
 
-    /// The gap from staged frame `first` to `first + 1`, measured at the default detail.
     fn gap(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
@@ -487,7 +437,6 @@ impl<'a> Player<'a> {
         Ok(g)
     }
 
-    /// The gap from raw frame `first` to `first + 1`, for the interpolation.
     fn raw_gap(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
@@ -515,8 +464,6 @@ impl<'a> Player<'a> {
         i >= 0 && i < self.options.source_frames
     }
 
-    /// One output frame into `output` (a `PICTURE` texture of the staged size), recorded into `encoder`; returns
-    /// which path made it.
     pub fn render(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
@@ -558,7 +505,6 @@ impl<'a> Player<'a> {
                             self.counts[4] += 1;
                             let staged = self.staged_texture();
                             self.stage_into(encoder, &interpolated, i as f64 + t, &staged)?;
-                            // read by the stage just recorded: a later command may write it again
                             self.pool.give(interpolated);
                             let gap = self.gap(encoder, i)?;
                             let staged = Rc::new(staged);
@@ -597,7 +543,6 @@ impl<'a> Player<'a> {
                         .pass(&self.passes.gpu.device, encoder, &sample, step, into)
                         .map_err(err)?;
                     self.counts[5] += 1;
-                    // an interpolated frame's picture is this pass's alone; a staged frame stays in its cache
                     self.pool.give_shared(picture);
                 }
                 Ok(if phase.is_some() {
@@ -706,7 +651,6 @@ mod tests {
                 | wgpu::TextureUsages::COPY_DST,
         );
 
-        // Submit frame 5 cleanly first.
         let mut enc0 = gpu.device.create_command_encoder(&Default::default());
         player
             .render(&mut enc0, &FramePlan::Frame(5), &out)
@@ -717,8 +661,6 @@ mod tests {
         }
         assert!(player.raw.contains_key(&5));
 
-        // Now start a Vector render whose first job succeeds (populating raw(6..=7), staged, gaps)
-        // and whose second job fails (1 <= last_decoded with seekable = false).
         let mut enc1 = gpu.device.create_command_encoder(&Default::default());
         let bad_plan = FramePlan::Vector {
             jobs: vec![(6, 0.5, 1.0), (1, 0.5, 1.0)],
@@ -728,7 +670,6 @@ mod tests {
         drop(enc1);
         player.abandon();
 
-        // Previously submitted frame 5 remains; unsubmitted raw(6..=7), staged, gaps, and leases are purged.
         assert!(player.raw.contains_key(&5));
         assert!(!player.raw.contains_key(&6));
         assert!(!player.raw.contains_key(&7));
@@ -774,7 +715,6 @@ mod tests {
             flow_staged.flow_size,
         );
 
-        // 1. VFR gap: 30fps stream indexed at 60fps puts decoded frames on 0, 2, 4, 6... (odd frames skipped).
         let source_vfr =
             FrameSource::open(&clip, backend_for(&importer), 0.0, false).expect("open vfr");
         let mut player_vfr = Player::new(
@@ -815,7 +755,6 @@ mod tests {
             l.retire(&gpu.queue);
         }
 
-        // 2. Open-GOP overshoot: open decoder at 1.0s (frame 30) while Player thinks source_at = 8 (first_source = 10).
         let source_gop =
             FrameSource::open(&clip, backend_for(&importer), 1.0, false).expect("open gop");
         let mut player_gop = Player::new(

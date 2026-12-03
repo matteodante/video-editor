@@ -1,8 +1,3 @@
-/**
- * Native Rust pipelined multi-codec export runner (`window.editorHost.export`).
- * Replaces the legacy browser WebCodecs / worker render pipeline for v2 desktop exports (M10).
- */
-
 import type { CompositionInputProps, ExportSettings, ExtendedExportSettings } from '@/types/export'
 import type { NativeMasterFormat } from '@/studio/export/presets'
 import {
@@ -46,7 +41,6 @@ export interface NativeProjectPayload {
   toFrame?: number
 }
 
-/** Narrow ExportSettings to the extended variant (has a `mode`). */
 export function isExtendedSettings(
   settings: ExportSettings | ExtendedExportSettings,
 ): settings is ExtendedExportSettings {
@@ -60,7 +54,6 @@ export interface ResolvedClientSettings {
   codecFallback?: ClientCodec
 }
 
-/** Map the requested UI settings without probing encoder support. */
 export function mapRequestedClientSettings(
   settings: ExportSettings | ExtendedExportSettings,
   fps: number,
@@ -88,7 +81,6 @@ export function mapRequestedClientSettings(
   return { clientSettings, exportMode, renderWholeProject }
 }
 
-/** Map UI export settings to ClientExportSettings against native hardware capabilities (or browser WebCodecs if absent). */
 export async function resolveClientSettings(
   settings: ExportSettings | ExtendedExportSettings,
   fps: number,
@@ -138,7 +130,6 @@ export async function resolveClientSettings(
   return { clientSettings, exportMode, renderWholeProject, codecFallback }
 }
 
-/** Serializes the active project stores + resolved media path map into the Rust `Project` JSON schema. */
 export function buildNativeProjectPayload(range?: {
   inPoint?: number | null
   outPoint?: number | null
@@ -147,7 +138,6 @@ export function buildNativeProjectPayload(range?: {
   if (!currentProject) {
     throw new Error('No active project to export')
   }
-  // Ensure timeline/store selectors stay referenced so bundler keeps them bound.
   void useItemsStore.getState()
   void useTransitionsStore.getState()
   void useKeyframesStore.getState()
@@ -277,7 +267,6 @@ async function assertShadowPiecesPresent(
   }
 }
 
-/** Runs export natively via `window.editorHost.export` with 100 ms progress polling and abort cleanup. */
 export async function runRender({
   clientSettings,
   composition,

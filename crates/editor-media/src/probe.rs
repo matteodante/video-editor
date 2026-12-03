@@ -1,24 +1,3 @@
-//! What 0.1.11's media library records for a video file (`MediaMetadata`, made by its media processor over mediabunny:
-//! `studio/src/features/media-library/workers/media-processor.worker.ts`), read with FFmpeg. Held to 0.1.11's own records
-//! by `v2/gates/m1-video` ("Probe"): FFmpeg's packet times equal mediabunny's on every file measured (MP4 and MOV, edit
-//! lists, a late start, AAC, AC-3 and DTS sound, DJI's files), so the duration is computed as mediabunny computes it.
-//!
-//! - **MIME type**: by the file's extension (0.1.11's `getMimeType`, its table).
-//! - **Duration**: the latest end of any track's last packet, the packet with the latest time, its time plus its
-//!   duration (mediabunny's `computeDuration`, every track it lists: video and sound, not data tracks or a cover picture).
-//! - **Size**: the primary video track's display size (a quarter turn in its matrix swaps the two).
-//! - **Codec**: the video codec's name as mediabunny names it, `unknown` for one it does not know.
-//! - **Bitrate**: the file's average, its size over its duration (0.1.11's `computeAverageBitrate`).
-//! - **Sound**: the primary sound track's codec as mediabunny names it, and whether 0.1.11 can make a waveform of it (its
-//!   list of codecs it cannot decode).
-//! - **Drone model**: the first DJI model named in the file's `©too` tag (0.1.11's `droneModelFromTags`).
-//!
-//! Not read here, each said by name where it is left out: the frame rate (mediabunny's estimate from the packet times,
-//! whose code is MPL-2.0: a licensing decision, plan Appendix C), whether Chrome can decode the stream (0.1.11's
-//! `videoCodecSupported` is Chrome's answer, not the file's), and the keyframe times of a full import. Refused by name
-//! until measured: other containers, more than one video or sound track, a codec whose mediabunny name is not measured,
-//! a turn that is not a quarter.
-
 use crate::decode::{DecodeError, av_error, checked_build, plain_error};
 use crate::index::VideoIndex;
 use editor_ffmpeg_sys as ff;
@@ -28,7 +7,6 @@ use std::io::Read;
 use std::path::Path;
 use std::ptr;
 
-/// Complete media metadata returned by [`probe_media`] for UI import, library persistence, and CLI inspection (M8b).
 #[derive(Clone, Debug, PartialEq)]
 pub struct MediaProbe {
     pub media_type: String,
@@ -55,7 +33,6 @@ pub struct MediaProbe {
     pub keyframe_timestamps: Vec<f64>,
 }
 
-/// 0.1.11's record of a video file (`MediaMetadata`'s fields its probe fills, the frame rate apart).
 #[derive(Clone, Debug, PartialEq)]
 pub struct LibraryRecord {
     pub mime_type: String,
@@ -64,18 +41,13 @@ pub struct LibraryRecord {
     pub height: u32,
     pub codec: String,
     pub bitrate: u64,
-    /// The primary sound track's codec (`None` without one; a codec whose mediabunny name is not measured is refused).
     pub audio_codec: Option<String>,
     pub audio_codec_supported: bool,
     pub drone_model: Option<String>,
-    /// The video's frame rate, v2's own reading (D20; [`frame_rate`]): `fps` as a number, and as the fraction it
-    /// came from.
     pub fps: f64,
     pub fps_fraction: (u32, u32),
 }
 
-/// The extensions 0.1.11 maps to a MIME type (`EXTENSION_TO_MIME`); its probe passes a file name without a type, so the
-/// extension decides.
 const EXTENSION_TO_MIME: &[(&str, &str)] = &[
     (".mp4", "video/mp4"),
     (".webm", "video/webm"),
@@ -98,7 +70,6 @@ const EXTENSION_TO_MIME: &[(&str, &str)] = &[
     (".lottie", "application/lottie+json"),
 ];
 
-/// 0.1.11's `getMimeType` for a file name with no reported type.
 pub fn mime_type(file_name: &str) -> String {
     let lower = file_name.to_lowercase();
     let ext = lower.rfind('.').map(|i| &lower[i..]);
@@ -107,7 +78,6 @@ pub fn mime_type(file_name: &str) -> String {
         .unwrap_or_default()
 }
 
-/// 0.1.11's `computeAverageBitrate`: bits a second over the file, rounded; 0 without a size or a duration.
 pub fn average_bitrate(size: u64, duration: f64) -> u64 {
     if size == 0 || !(duration.is_finite() && duration > 0.0) {
         return 0;
@@ -115,12 +85,9 @@ pub fn average_bitrate(size: u64, duration: f64) -> u64 {
     ((size as f64 * 8.0) / duration).round() as u64
 }
 
-/// The sound codecs 0.1.11 cannot decode for a waveform (`UNSUPPORTED_AUDIO_CODECS`), matched as it matches them: the
-/// name lower-cased, trimmed, containing one.
 const UNSUPPORTED_AUDIO_CODECS: &[&str] =
     &["dts", "dtsc", "dtse", "dtsh", "dtsl", "truehd", "mlpa"];
 
-/// 0.1.11's `isAudioCodecSupported`: no codec name counts as supported.
 pub fn audio_codec_supported(codec: Option<&str>) -> bool {
     let Some(codec) = codec else { return true };
     let normalized = codec.to_lowercase();
@@ -130,8 +97,6 @@ pub fn audio_codec_supported(codec: Option<&str>) -> bool {
         .any(|u| normalized.contains(u))
 }
 
-/// 0.1.11's `djiModelIn`: the first `DJI` model name in a tag's text (`/\bDJI[ -][A-Za-z0-9][A-Za-z0-9 -]{0,30}/`, the
-/// trailing spaces and hyphens trimmed).
 pub fn dji_model(text: &str) -> Option<String> {
     let b = text.as_bytes();
     let word = |c: u8| c.is_ascii_alphanumeric() || c == b'_';
@@ -156,7 +121,6 @@ pub fn dji_model(text: &str) -> Option<String> {
     None
 }
 
-/// mediabunny's name of a video codec, for the codecs measured against 0.1.11 (`None`: not measured).
 fn video_codec_name(id: ff::AVCodecID::Type) -> Option<&'static str> {
     use ff::AVCodecID as C;
     Some(match id {
@@ -165,13 +129,11 @@ fn video_codec_name(id: ff::AVCodecID::Type) -> Option<&'static str> {
         C::AV_CODEC_ID_VP9 => "vp9",
         C::AV_CODEC_ID_AV1 => "av1",
         C::AV_CODEC_ID_PRORES => "prores",
-        // mediabunny names neither (its `codec` is null: 0.1.11 records `unknown`)
         C::AV_CODEC_ID_MPEG2VIDEO | C::AV_CODEC_ID_MPEG4 => "unknown",
         _ => return None,
     })
 }
 
-/// mediabunny's name of a sound codec, for the codecs measured against 0.1.11 (`None`: not measured).
 fn audio_codec_name(id: ff::AVCodecID::Type) -> Option<&'static str> {
     use ff::AVCodecID as C;
     Some(match id {
@@ -193,15 +155,7 @@ fn display_rotation(m: &[i32; 9]) -> Option<f64> {
     Some(-((f(m[1]) / s1).atan2(f(m[0]) / s0).to_degrees()))
 }
 
-/// 0.1.11's record of `path` (the module's notes).
 pub fn library_record(path: &Path) -> Result<LibraryRecord, DecodeError> {
-    library_record_with(path, 0)
-}
-
-/// [`library_record`] under a check's mutation: 1 the container's duration, 3 a quarter turn ignored, 4 the `©too` tag
-/// ignored, 5 the frame rate from the mean step between frames instead of the median. (The latest end of any packet instead of the latest packet's end is the same reading on every MP4: a
-/// packet's duration is its decode-time step, so nothing after the latest packet in time can end later.)
-pub fn library_record_with(path: &Path, mutation: u32) -> Result<LibraryRecord, DecodeError> {
     checked_build()?;
     let refuse = |what: String| plain_error("probe", what);
     let size = std::fs::metadata(path)
@@ -211,8 +165,6 @@ pub fn library_record_with(path: &Path, mutation: u32) -> Result<LibraryRecord, 
         .map_err(|_| refuse("path has a NUL".into()))?;
     // SAFETY: one format context opened, read and closed on every path; streams and packets read within it.
     unsafe {
-        // packets as the container times them: without FFmpeg's parsers, which give a sound frame's own length where
-        // the container's last sample is shorter (an AC-3 track's last frame, 904 of 1536 samples: mediabunny reads 904)
         let mut format: *mut ff::AVFormatContext = ff::avformat_alloc_context();
         if format.is_null() {
             return Err(plain_error("avformat_alloc_context", "out of memory"));
@@ -233,7 +185,6 @@ pub fn library_record_with(path: &Path, mutation: u32) -> Result<LibraryRecord, 
                     "the container {container}: what 0.1.11 records for it is not measured yet"
                 )));
             }
-            // mediabunny's tracks: video and sound, not data tracks nor a cover picture FFmpeg shows as a stream
             let streams: Vec<*mut ff::AVStream> = (0..(*format).nb_streams as usize)
                 .map(|i| *(*format).streams.add(i))
                 .filter(|&s| {
@@ -287,7 +238,6 @@ pub fn library_record_with(path: &Path, mutation: u32) -> Result<LibraryRecord, 
                     Some(name.to_string())
                 }
             };
-            // the display size: a quarter turn in the track's matrix swaps the two
             let (mut width, mut height) = ((*params).width as u32, (*params).height as u32);
             let side = ff::av_packet_side_data_get(
                 (*params).coded_side_data,
@@ -307,19 +257,15 @@ pub fn library_record_with(path: &Path, mutation: u32) -> Result<LibraryRecord, 
                     if (turn - quarter * 90.0).abs() > 0.5 {
                         return Err(refuse(format!("a turn of {turn}° that is not a quarter")));
                     }
-                    if (quarter as i64).rem_euclid(2) == 1 && mutation != 3 {
+                    if (quarter as i64).rem_euclid(2) == 1 {
                         std::mem::swap(&mut width, &mut height);
                     }
                 }
             }
-            let fps_fraction = frame_rate(format, video, mutation == 5)?;
-            let duration = if mutation == 1 {
-                (*format).duration as f64 / ff::AV_TIME_BASE as f64
-            } else {
-                last_packets_end(format, &streams)?
-            };
+            let fps_fraction = frame_rate(format, video)?;
+            let duration = last_packets_end(format, &streams)?;
             let encoder = ff::av_dict_get((*format).metadata, c"encoder".as_ptr(), ptr::null(), 0);
-            let drone_model = if encoder.is_null() || mutation == 4 {
+            let drone_model = if encoder.is_null() {
                 None
             } else {
                 dji_model(&CStr::from_ptr((*encoder).value).to_string_lossy())
@@ -349,28 +295,22 @@ pub fn library_record_with(path: &Path, mutation: u32) -> Result<LibraryRecord, 
     }
 }
 
-/// The standard rates a measured rate is taken to (D20: v2's own reading): every whole rate up to 480 and every one of
-/// them slowed by 1000/1001 (NTSC's 23.976, 29.97, 59.94, 119.88 ...).
 fn standard_rates() -> impl Iterator<Item = (u32, u32)> {
     (1..=480u32).flat_map(|k| [(k, 1), (k * 1000, 1001)])
 }
 
-/// How near a measured rate must be to a standard one to be taken as it: a twentieth of a percent (29.97 and 30 are a
-/// tenth apart).
 const SNAP: f64 = 5e-4;
 
 /// A video's frame rate, read v2's own way (D20, 27 Nov 2026; not mediabunny's estimate, whose code is MPL-2.0): the
 /// presentation times of its first packets (up to 240), sorted, their median step in the stream's time base, the rate
 /// that step gives, taken to the nearest standard rate within [`SNAP`] (a constant-rate clip's own fraction, exactly;
-/// a jittered one's, the rate the eye sees). A clip of one frame takes FFmpeg's average rate, or 30. `mean` takes the
-/// mean step instead (a check's mutation).
+/// a jittered one's, the rate the eye sees). A clip of one frame takes FFmpeg's average rate, or 30.
 ///
 /// # Safety
 /// `format` is an open format context and `video` one of its streams.
 unsafe fn frame_rate(
     format: *mut ff::AVFormatContext,
     video: *mut ff::AVStream,
-    mean: bool,
 ) -> Result<(u32, u32), DecodeError> {
     unsafe {
         let r = ff::av_seek_frame(format, (*video).index, 0, ff::AVSEEK_FLAG_BACKWARD as i32);
@@ -410,11 +350,7 @@ unsafe fn frame_rate(
             }
         } else {
             steps.sort_unstable();
-            let step = if mean {
-                steps.iter().sum::<i64>() as f64 / steps.len() as f64
-            } else {
-                steps[steps.len() / 2] as f64
-            };
+            let step = steps[steps.len() / 2] as f64;
             f64::from(tb.den) / (step * f64::from(tb.num))
         };
         let near = standard_rates()
@@ -430,7 +366,6 @@ unsafe fn frame_rate(
         if near.2 <= SNAP {
             return Ok((near.0, near.1));
         }
-        // off every standard rate: the measured one, in thousandths
         Ok(((measured * 1000.0).round().max(1.0) as u32, 1000))
     }
 }
@@ -494,7 +429,6 @@ unsafe fn last_packets_end(
                 ));
             }
             if let Some((pts, duration)) = latest[k] {
-                // mediabunny's `roundToDivisor(timestamp + duration, timeResolution)`: the end's ticks over the rate
                 end = end.max((pts + duration) as f64 / f64::from(tb.den));
             }
         }
@@ -596,7 +530,6 @@ unsafe fn stream_rotation_degrees(params: *const ff::AVCodecParameters) -> f64 {
     }
 }
 
-/// Probes any supported media file (video, audio-only, or still image) with FFmpeg and header inspection.
 pub fn probe_media(path: &Path) -> Result<MediaProbe, DecodeError> {
     checked_build()?;
     let refuse = |what: String| plain_error("probe", what);
@@ -698,7 +631,7 @@ pub fn probe_media(path: &Path) -> Result<MediaProbe, DecodeError> {
                     } else {
                         Some(8)
                     };
-                    let fps_frac = frame_rate(format, v, false).unwrap_or((30, 1));
+                    let fps_frac = frame_rate(format, v).unwrap_or((30, 1));
                     let fps_val = f64::from(fps_frac.0) / f64::from(fps_frac.1.max(1));
                     (w, h, Some(codec_name), depth, rot, fps_frac, fps_val)
                 } else {

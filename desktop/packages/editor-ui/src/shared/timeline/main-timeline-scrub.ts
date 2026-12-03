@@ -1,10 +1,3 @@
-/**
- * Imperative gesture state shared by the Edit timeline and its keyframe sheet.
- *
- * This intentionally is not React state: both playheads already follow the
- * playback store directly during a scrub, so publishing a render per pointer
- * frame would only add work to the hot path.
- */
 export const mainTimelineScrubActiveRef = { current: false }
 
 type TimelineSkimmerScrubOwner = object
@@ -13,7 +6,6 @@ type TimelineSkimmerScrubListener = () => void
 const timelineSkimmerScrubOwners = new Set<TimelineSkimmerScrubOwner>()
 const timelineSkimmerScrubListeners = new Set<TimelineSkimmerScrubListener>()
 
-/** Reactive imperative signal for any linked scrub that owns the cursor visual. */
 export const timelineSkimmerScrubSignal = {
   get current(): boolean {
     return timelineSkimmerScrubOwners.size > 0
@@ -47,7 +39,6 @@ export function resetTimelineSkimmerScrubForTest(): void {
   publishTimelineSkimmerScrubChange(wasActive)
 }
 
-/** Final global frame retained until the linked editor's props catch up. */
 export const mainTimelineScrubHandoffFrameRef: { current: number | null } = {
   current: null,
 }

@@ -22,16 +22,13 @@ import {
 import { TEXT_STYLE_PRESETS, type TextStylePresetId } from './text-style-presets'
 
 interface TextLayoutControlsProps {
-  /** Whether the selection is already split into spans. */
   hasStructuredSpans: boolean
-  /** Span count of the selection, which marks the active layout button. */
   activeSpanCount: number
   presetId: TextItem['textStylePresetId']
   onApplyLayout: (layout: 'single' | 'two' | 'three') => void
   onApplyStylePreset: (presetId: TextStylePresetId) => void
 }
 
-/** Layout switch (single / two / three spans) plus the style-preset picker. */
 export function TextLayoutControls({
   hasStructuredSpans,
   activeSpanCount,
@@ -96,7 +93,6 @@ export function TextLayoutControls({
 
 interface TextSpanEditorsProps {
   spans: TextSpan[]
-  /** First selected item, whose style fills in whatever a span leaves unset. */
   fallbackItem: TextItem
   onSpanTextChange: (index: number, value: string) => void
   onSpanFontFamilyChange: (index: number, value: string) => void
@@ -111,7 +107,6 @@ interface TextSpanEditorsProps {
   onSpanUnderlineToggle: (index: number) => void
 }
 
-/** One editor card per span (eyebrow / headline / subtitle) of a structured text item. */
 export function TextSpanEditors({
   spans,
   fallbackItem,
@@ -246,12 +241,10 @@ export function TextSpanEditors({
 
 interface TextPlainEditorProps {
   value: string
-  /** True while the selection disagrees on the text, so the field shows a placeholder. */
   isMixed: boolean
   onChange: ChangeEventHandler<HTMLTextAreaElement>
 }
 
-/** The single plain-text field used when the selection has no structured spans. */
 export function TextPlainEditor({ value, isMixed, onChange }: TextPlainEditorProps) {
   const { t } = useTranslation()
 

@@ -20,10 +20,6 @@ import {
 } from './audio-meter-utils'
 import { getMixerLiveGain, setMixerLiveGains } from '@/shared/state/mixer-live-gain'
 
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
-
 export interface AudioMixerTrack {
   id: string
   name: string
@@ -31,9 +27,9 @@ export interface AudioMixerTrack {
   color?: string
   muted: boolean
   solo: boolean
-  volume: number // dB, -60 to +12
+  volume: number
   eqEnabled?: boolean
-  itemIds: string[] // item IDs on this track (for live gain during fader drag)
+  itemIds: string[]
 }
 
 interface AudioMixerViewProps {
@@ -67,22 +63,17 @@ interface AudioMixerViewProps {
   busEqActive?: boolean
   busEqEnabled?: boolean
   headerExtra?: ReactNode
-  /** Expanded layout for floating panel — wider strips, bigger meters */
   expanded?: boolean
 }
 
-// ---------------------------------------------------------------------------
-// dB <-> fader mapping
-// ---------------------------------------------------------------------------
-
 const FADER_DB_MIN = -60
 const FADER_DB_MAX = 12
-const FADER_DB_RANGE = FADER_DB_MAX - FADER_DB_MIN // 72
+const FADER_DB_RANGE = FADER_DB_MAX - FADER_DB_MIN
 const FADER_KNOB_HEIGHT_PX = 22
 const FADER_KNOB_DRAG_TOLERANCE_PX = 14
 
 function dbToFaderPercent(db: number): number {
-  if (!Number.isFinite(db)) return 83.33 // 0 dB default for NaN/Infinity
+  if (!Number.isFinite(db)) return 83.33
   const clamped = Math.max(FADER_DB_MIN, Math.min(FADER_DB_MAX, db))
   if (clamped <= FADER_DB_MIN) return 0
   if (clamped >= FADER_DB_MAX) return 100
@@ -100,30 +91,17 @@ function formatFaderDb(db: number): string {
   return `${db >= 0 ? '+' : ''}${db.toFixed(1)}`
 }
 
-// ---------------------------------------------------------------------------
-// Segmented LED meter (shared between channel strips & bus)
-// ---------------------------------------------------------------------------
-
-// Segment dimensions: 3px tall segments with 1px gaps = 4px pitch.
-// CSS mask-image creates the segmented look over the existing gradient fill.
-// This keeps the same animation system (height %) while adding the hardware feel.
 const SEGMENT_MASK =
   'repeating-linear-gradient(to top, black 0px, black 3px, transparent 3px, transparent 4px)'
 const UNLIT_LED_BG =
   'repeating-linear-gradient(to top, rgba(255,255,255,0.03) 0px, rgba(255,255,255,0.03) 3px, transparent 3px, transparent 4px)'
 
 interface SegmentedMeterBarProps {
-  /** CSS height value, e.g. "42%" */
   height: string
-  /** CSS bottom value for peak hold, e.g. "58%" */
   peakBottom?: string
-  /** Whether the source is still scanning (unresolved waveform) */
   scanning?: boolean
-  /** Additional className for the outer container */
   className?: string
-  /** Optional attributes for the active fill element */
   fillProps?: HTMLAttributes<HTMLDivElement> & Record<`data-${string}`, string | undefined>
-  /** Imperative ref used for smooth local meter preview during fader drag */
   fillRef?: RefObject<HTMLDivElement | null>
 }
 
@@ -169,10 +147,6 @@ const SegmentedMeterBar = memo(function SegmentedMeterBar({
   )
 })
 
-// ---------------------------------------------------------------------------
-// Scale marks (shared left column)
-// ---------------------------------------------------------------------------
-
 const FADER_SCALE_MARKS = [12, 6, 0, -6, -12, -20, -30, -40, -50, -60] as const
 
 function getMeterFallbackPercent(params: {
@@ -191,20 +165,12 @@ function getMeterFallbackPercent(params: {
   return 0
 }
 
-// ---------------------------------------------------------------------------
-// Channel strip fader (per track)
-// ---------------------------------------------------------------------------
-
 interface ChannelFaderProps {
   trackId: string
   volumeDb: number
-  /** Item IDs on this track — used to set per-item live gain during drag */
   itemIds: string[]
-  /** Called once on drag end — triggers store update + markDirty */
   onVolumeChange: (trackId: string, volumeDb: number) => void
-  /** Imperative ref for updating the dB readout during drag (no re-render) */
   dbReadoutRef?: RefObject<HTMLDivElement | null>
-  /** Immediate visual preview for the per-track meter while graph estimates catch up */
   onMeterPreviewChange?: (previewDb: number | null) => void
 }
 
@@ -230,7 +196,6 @@ const ChannelFader = memo(function ChannelFader({
     }) => void
   >(() => {})
 
-  // Sync from props when not dragging
   if (!isDraggingRef.current) {
     latestDbRef.current = volumeDb
   }
@@ -265,7 +230,6 @@ const ChannelFader = memo(function ChannelFader({
     return currentPercent - (pointerYFromBottom / rect.height) * 100
   }, [])
 
-  // Pure DOM update + live audio gain — zero store writes, zero React renders of composition
   const applyDragValue = useCallback(
     (db: number) => {
       latestDbRef.current = db
@@ -275,7 +239,6 @@ const ChannelFader = memo(function ChannelFader({
       if (dbReadoutRef?.current) {
         dbReadoutRef.current.textContent = formatFaderDb(db)
       }
-      // Compute gain multiplier relative to the committed track volume.
       const committedDb = dragStartDbRef.current
       const gainRatio = Math.pow(10, (db - committedDb) / 20)
       setMixerLiveGains(
@@ -285,8 +248,6 @@ const ChannelFader = memo(function ChannelFader({
         })),
       )
 
-      // Feed live volume into the meter source builder so both per-track
-      // and bus meters update in real-time during drag.
       setLiveTrackVolumeOverride(trackId, db)
       onMeterPreviewChange?.(db)
     },
@@ -333,8 +294,6 @@ const ChannelFader = memo(function ChannelFader({
       if (target && pointerId !== undefined) {
         target.releasePointerCapture?.(pointerId)
       }
-      // Commit to store first so the graph recompiles with the new value,
-      // then clear the live override so the next resolution uses the compiled value.
       onVolumeChange(trackId, latestDbRef.current)
       clearLiveTrackVolumeOverride(trackId)
       onMeterPreviewChange?.(null)
@@ -417,10 +376,6 @@ const ChannelFader = memo(function ChannelFader({
   )
 })
 
-// ---------------------------------------------------------------------------
-// Channel strip
-// ---------------------------------------------------------------------------
-
 interface ChannelStripProps {
   track: AudioMixerTrack
   level:
@@ -495,7 +450,6 @@ const ChannelStrip = memo(function ChannelStrip({
     syncMeterBars()
   }, [syncMeterBars, leftPercent, rightPercent])
 
-  // dB readout color: green at unity, amber when boosted, dim when cut
   const dbColor =
     track.volume > 0.05
       ? 'text-amber-400/90'
@@ -619,10 +573,6 @@ const ChannelStrip = memo(function ChannelStrip({
   )
 })
 
-// ---------------------------------------------------------------------------
-// Bus / master meter
-// ---------------------------------------------------------------------------
-
 interface BusMeterProps {
   masterEstimate: AudioMixerViewProps['masterEstimate']
   isPlaying: boolean
@@ -650,7 +600,6 @@ const BusMeter = memo(function BusMeter({
   const rightBarRef = useRef<HTMLDivElement | null>(null)
   const dbReadoutRef = useRef<HTMLDivElement | null>(null)
 
-  // Bus fader state
   const trackRef = useRef<HTMLDivElement | null>(null)
   const knobRef = useRef<HTMLDivElement | null>(null)
   const isDraggingRef = useRef(false)
@@ -659,7 +608,6 @@ const BusMeter = memo(function BusMeter({
   const dragStartDbRef = useRef(volumeDb)
   const dragStartGainsRef = useRef<Map<string, number>>(new Map())
 
-  // Sync from props when not dragging
   if (!isDraggingRef.current) {
     latestDbRef.current = volumeDb
   }
@@ -704,7 +652,6 @@ const BusMeter = memo(function BusMeter({
               : 'text-muted-foreground/60'
         }`
       }
-      // Apply live gain to all items (bus = master gain offset)
       const committedDb = dragStartDbRef.current
       const gainRatio = Math.pow(10, (db - committedDb) / 20)
       setMixerLiveGains(
@@ -780,7 +727,6 @@ const BusMeter = memo(function BusMeter({
     clearLiveBusVolumeOverride()
   }, [applyBusDragValue, onVolumeChange])
 
-  // Smooth the bus meter with CSS transitions rather than rAF
   const fallbackPercent = getMeterFallbackPercent({
     unresolvedSourceCount: masterEstimate.unresolvedSourceCount,
     resolvedSourceCount: masterEstimate.resolvedSourceCount,
@@ -794,7 +740,6 @@ const BusMeter = memo(function BusMeter({
     : 0
   const showScanningFallback = fallbackPercent > 0
 
-  // Use refs to imperatively update for smoother animation
   useEffect(() => {
     if (leftBarRef.current) leftBarRef.current.style.height = `${leftPercent}%`
     if (rightBarRef.current) rightBarRef.current.style.height = `${rightPercent}%`
@@ -953,10 +898,6 @@ const BusMeter = memo(function BusMeter({
   )
 })
 
-// ---------------------------------------------------------------------------
-// Scale column (dB marks on the left side)
-// ---------------------------------------------------------------------------
-
 const ScaleColumn = memo(function ScaleColumn() {
   return (
     <div className="relative w-[24px] min-w-[24px] shrink-0">
@@ -984,11 +925,7 @@ const ScaleColumn = memo(function ScaleColumn() {
   )
 })
 
-// ---------------------------------------------------------------------------
-// Tracks resize handle — drag to tuck channel strips behind the bus
-// ---------------------------------------------------------------------------
-
-const TRACKS_PEEK_WIDTH = 4 // min visible sliver when fully tucked
+const TRACKS_PEEK_WIDTH = 4
 
 interface MixerBodyProps {
   tracks: AudioMixerTrack[]
@@ -1028,17 +965,15 @@ const MixerBody = memo(function MixerBody({
   busEqEnabled,
 }: MixerBodyProps) {
   const stripPx = expanded ? 68 : 52
-  // Channel strips + trailing border (scale column is outside the tuckable area)
   const MIN_EMPTY_WIDTH = 80
   const naturalWidth = tracks.length > 0 ? tracks.length * stripPx + 2 : MIN_EMPTY_WIDTH
-  const [tracksWidth, setTracksWidth] = useState<number | null>(null) // null = natural
+  const [tracksWidth, setTracksWidth] = useState<number | null>(null)
   const [animating, setAnimating] = useState(false)
   const dragRef = useRef<{ startX: number; startWidth: number } | null>(null)
   const didDragRef = useRef(false)
   const tracksWidthRef = useRef<number | null>(tracksWidth)
   tracksWidthRef.current = tracksWidth
 
-  // Reset to natural width when track count changes
   useEffect(() => {
     setTracksWidth(null)
   }, [tracks.length])
@@ -1046,7 +981,7 @@ const MixerBody = memo(function MixerBody({
   const handlePointerDown = useCallback(
     (e: React.PointerEvent) => {
       e.preventDefault()
-      setAnimating(false) // kill transition during drag
+      setAnimating(false)
       const current = tracksWidthRef.current ?? naturalWidth
       dragRef.current = { startX: e.clientX, startWidth: current }
       didDragRef.current = false
@@ -1061,7 +996,6 @@ const MixerBody = memo(function MixerBody({
       if (!drag) return
       const dx = e.clientX - drag.startX
       if (Math.abs(dx) > 2) didDragRef.current = true
-      // Left-edge resize: drag left = wider, drag right = narrower
       const next = Math.max(TRACKS_PEEK_WIDTH, Math.min(naturalWidth, drag.startWidth - dx))
       setTracksWidth(next)
     },
@@ -1076,7 +1010,7 @@ const MixerBody = memo(function MixerBody({
   const isTucked = effectiveWidth < naturalWidth
 
   const handleClick = useCallback(() => {
-    if (didDragRef.current) return // don't toggle after a drag
+    if (didDragRef.current) return
     setAnimating(true)
     setTracksWidth(isTucked ? null : TRACKS_PEEK_WIDTH)
   }, [isTucked])
@@ -1157,10 +1091,6 @@ const MixerBody = memo(function MixerBody({
     </div>
   )
 })
-
-// ---------------------------------------------------------------------------
-// Main mixer view
-// ---------------------------------------------------------------------------
 
 export const AudioMixerView = memo(function AudioMixerView({
   tracks,

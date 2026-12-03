@@ -1,22 +1,3 @@
-//! A transport on its own threads (`docs/v2/designs/playback.md`): a clip's or a project's frames drawn into a
-//! [`FramePresenter`]'s slots and handed to the caller once the GPU has finished them (the producer Gate B measured in
-//! `v2/gates/b2-fluidity/src/addon.rs`, moved here with the review's debts designed out). What makes the frames is a
-//! [`Maker`]: a clip's player ([`Playback::spawn`]) or a project's scene ([`Playback::spawn_project`], M2); the threads,
-//! the requests and the ring are the same for both.
-//!
-//! - **The producer thread** owns the player, the pictures and the [`Scheduler`]; it is the only thread that touches
-//!   the player. Requests and releases come through one inbox: between two frames it takes every waiting message
-//!   (requests: latest wins; releases: applied whatever it is doing, so a stopped play never leaves the ring held), and
-//!   while it waits for a free slot a request ends the wait (a full ring never makes a `Stop` or a `Seek` wait).
-//! - **The delivery thread** waits for each frame's GPU work, delivers its slot and calls the caller's `on_frame`.
-//! - **The caller** sends [`Request`]s and releases. Every request gets a number ([`Playback::request`]'s answer) that
-//!   the frames it makes carry, so the shell can drop (and release) a frame of an older request still on its way: a play
-//!   frame that arrives after a seek.
-//!
-//! A frame that fails is recorded ([`Playback::failure`]), its slot goes back to the ring and the play stops; the
-//! producer keeps serving requests. The producer, the delivery and the decoder's thread run in the user-interactive
-//! QoS class on macOS (`editor_media::thread::mark_playback`), ahead of a compile or an export beside the editor.
-
 use crate::audio_out::{AudioOutput, AudioTelemetry};
 use crate::kits::{Effects, Texts, Transitions};
 use crate::lru::Lru;
@@ -53,55 +34,33 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, mpsc};
 use std::time::{Duration, Instant};
 
-/// How long the producer waits for another request before it makes the frame after a still ahead: a drag over the
-/// timeline sends its next seek within this, and a frame being made (tens of milliseconds) would delay it. A request
-/// never waits for it.
 const GRACE: Duration = Duration::from_millis(5);
 
-/// How many still pictures are kept: the last ones shown and the one made ahead.
 const STILLS: usize = 4;
 
-/// What a playback plays.
 pub struct ClipSetup {
     pub path: PathBuf,
-    /// How the clip's frames are made. Its `source_frames` (the file's frame count) also keeps the player's reads inside
-    /// the file.
     pub playback: ClipPlayback,
-    /// The clip's output frames.
     pub frames: usize,
-    /// The clip's stage (the stabilization warp, registered by the product), `None` for none.
     pub stage: Option<Box<dyn ClipStage>>,
-    /// The size each decoded frame is staged at: the file's frame size or an even reduction of it.
     pub raw_size: (u32, u32),
-    /// The file's frame rate.
     pub source_rate: Rate,
 }
 
-/// What a project's playback plays (M2): the project as v2's reader read it, its media (video files by media id, and
-/// pictures as straight 8-bit RGBA with their size), drawn at the project's size. What the scene does not draw yet (a
-/// text, a Lottie, a transition, an effect) fails the frame by name.
 pub struct ProjectSetup {
     pub project: Project,
     pub files: HashMap<String, PathBuf>,
     pub pictures: HashMap<String, (Vec<u8>, (u32, u32))>,
-    /// The size the frames are drawn at (a preview's, `editor_core::preview`; its items scaled as 0.1.11's preview
-    /// scales them), or the project's own.
     pub size: Option<(u32, u32)>,
-    /// Optional vertical video-stage provider (e.g., GPLv3 Gyroflow stabilization registered by `droneclean`).
     pub stage_provider: Option<Arc<dyn ClipStageProvider>>,
 }
 
 impl ProjectSetup {
-    /// The size the frames are drawn at.
     pub fn render_size(&self) -> (u32, u32) {
         self.size
             .unwrap_or((self.project.width, self.project.height))
     }
 
-    /// Asks the stage provider to warm the stabilized clips from the project's start, and returns what it asked for.
-    /// The producer asks while it makes the scene. An opener holding the setup before the GPU device asks first, so the
-    /// stabilizer's analysis (CPU threads, about 0.75 s for a 4K drone clip) runs while the device and the shaders are
-    /// made; the producer's ask then finds those clips in flight.
     pub fn prewarm_stages(&self) -> Vec<VideoStagePrewarm> {
         let Some(provider) = &self.stage_provider else {
             return Vec::new();
@@ -114,25 +73,16 @@ impl ProjectSetup {
     }
 }
 
-/// A frame the GPU has finished, for the shell.
 pub struct Delivered<D> {
-    /// The output frame's index in the clip.
     pub n: usize,
-    /// The document's revision it was drawn at (a project's; 0 for a clip).
     pub revision: u64,
-    /// The tick of the play it is due at (`schedule::Span`; a still's is 0, a cached play's its index).
     pub tick: u64,
-    /// The number of the request that made it.
     pub request: u64,
-    /// What the presenter hands the shell (the slot, its round, the handle).
     pub frame: D,
-    /// True when served directly from `PreviewRamCache` without live rendering.
     pub from_cache: bool,
-    /// When its GPU work had finished.
     pub ready: Instant,
 }
 
-/// A native GPU scope frame delivered by [`Playback`].
 pub struct ScopeDelivered<D> {
     pub mode: ScopeMode,
     pub frame: D,
@@ -143,25 +93,17 @@ enum Message {
     Release(usize, u64),
     ReleaseScope(usize, u64),
     ConfigureScopes(ScopeConfig),
-    /// A project's document at a revision, and the files of its media (M3).
     Document(u64, Box<Project>, HashMap<String, PathBuf>),
-    /// Preview-only proxy files mapped by media id (M8b).
     Proxies(HashMap<String, PathBuf>),
 }
 
 #[derive(Default)]
 struct Shared {
-    /// The decoder's seeks while serving the latest request (a play from where the decoder is makes none).
     reseeks: AtomicUsize,
-    /// The decoder's seeks since the clip was opened.
     total_reseeks: AtomicUsize,
-    /// Releases the presenter refused (a slot released twice, or a stale round).
     release_errors: AtomicUsize,
-    /// Set when the delivery thread exits due to a fatal video poll error so `Producer::acquire` unblocks.
     delivery_dead: AtomicBool,
-    /// Number of private RAM-preview readback submissions currently queued or polling on the delivery thread.
     ram_readbacks_in_flight: AtomicUsize,
-    /// The first failure.
     failure: Mutex<Option<String>>,
 }
 
@@ -190,7 +132,6 @@ struct RamPreviewTracker {
     cursor: usize,
 }
 
-/// GPU work recorded for delivery on the single delivery thread.
 enum Delivery {
     Video {
         n: usize,
@@ -216,12 +157,8 @@ enum Delivery {
     },
 }
 
-/// One clip's transport (module documentation).
 pub struct Playback<P: FramePresenter> {
-    /// The last request's number, held while it is sent so numbers reach the producer in order.
     requests: Mutex<(u64, mpsc::Sender<Message>)>,
-    /// The producer and delivery threads, joined when the playback is dropped (M2's lifecycle: a closed project leaves
-    /// no thread, decoder, lease or texture behind).
     threads: Vec<std::thread::JoinHandle<()>>,
     presenter: Arc<Mutex<P>>,
     shared: Arc<Shared>,
@@ -235,15 +172,12 @@ pub struct Playback<P: FramePresenter> {
     size: (u32, u32),
 }
 
-/// The playback threads running in this process.
 static LIVE_THREADS: AtomicUsize = AtomicUsize::new(0);
 
-/// How many playback threads are running in this process (two a playback while it is open).
 pub fn live_threads() -> usize {
     LIVE_THREADS.load(Ordering::Relaxed)
 }
 
-/// Counts a playback thread while it lives.
 struct Running;
 
 impl Running {
@@ -260,10 +194,6 @@ impl Drop for Running {
 }
 
 impl<P: FramePresenter> Drop for Playback<P> {
-    /// Closes the playback: the producer sees its requests end and stops (its decoders and textures with it), the
-    /// delivery thread then runs out of frames; both are joined, so nothing of the playback is left when this returns.
-    /// Not to be dropped from the delivery thread's `on_frame` (it would wait for itself): there the threads are let
-    /// go and end on their own.
     fn drop(&mut self) {
         let (dead, _) = mpsc::channel();
         drop(std::mem::replace(
@@ -543,10 +473,6 @@ where
     P: FramePresenter + Send + 'static,
     P::Delivery: Send + 'static,
 {
-    /// Opens the clip and readies the player on its own thread (the stage's CPU work for every frame, the decoder, a
-    /// first frame decoded and staged), then returns: what an editor does when a clip is opened, not when play is
-    /// pressed. Nothing is made until a request. `presenter`'s targets must be the size of the clip's pictures (the
-    /// stage's output, or the raw size without a stage). `on_frame` is called on the delivery thread.
     pub fn spawn(
         gpu: Gpu,
         setup: ClipSetup,
@@ -580,9 +506,6 @@ where
         )
     }
 
-    /// Opens a project and readies its scene on its own thread (the media's decoders open at the first frame that
-    /// shows them), then returns; nothing is made until a request. `presenter`'s targets must be the project's size.
-    /// `on_frame` is called on the delivery thread.
     pub fn spawn_project(
         gpu: Gpu,
         setup: ProjectSetup,
@@ -598,7 +521,6 @@ where
         )
     }
 
-    /// Starts the producer with an explicit [`ColorSpaceRegistry`] (so verticals can plug in log transforms).
     pub fn spawn_project_with_color_spaces(
         gpu: Gpu,
         setup: ProjectSetup,
@@ -609,7 +531,6 @@ where
         Self::spawn_project_with_scopes(gpu, setup, presenter, color_spaces, None, on_frame, |_| {})
     }
 
-    /// Starts the producer with an explicit [`ColorSpaceRegistry`] and an optional secondary scope presenter.
     pub fn spawn_project_with_scopes(
         gpu: Gpu,
         setup: ProjectSetup,
@@ -686,7 +607,6 @@ where
         )
     }
 
-    /// The delivery and the producer threads, the producer running `produce` (which says on `ready` once it is open).
     fn start(
         gpu: Gpu,
         size: (u32, u32),
@@ -875,7 +795,6 @@ where
                     .unwrap_or_else(|| "the producer stopped while opening the clip".into()),
             ),
         };
-        // a playback that did not open leaves nothing either: its threads end and are joined
         drop(message_tx);
         for thread in threads {
             let _ = thread.join();
@@ -883,13 +802,10 @@ where
         Err(failed)
     }
 
-    /// When `true`, `Play` / `PlaySpan` seek and arm audio without starting playback until
-    /// [`Self::start_audio_for_request`] is invoked by the viewport once preroll finishes.
     pub fn set_audio_sync_deferred(&self, deferred: bool) {
         self.audio_sync_deferred.store(deferred, Ordering::Release);
     }
 
-    /// Starts previously armed deferred audio once the viewport begins presenting `request` at optional `from_frame`.
     pub fn start_audio_for_request(&self, request: u64, from_frame: Option<usize>) {
         let mut armed = self.armed_audio.lock().unwrap();
         let Some((req, mut span)) = armed.take() else {
@@ -910,7 +826,6 @@ where
         }
     }
 
-    /// Returns a snapshot of the native RAM Preview cache state and cached frame ranges.
     pub fn cache_status(&self) -> RamCacheStatus {
         let (state, origin, end, cursor) = {
             let st = self.ram_state.lock().unwrap();
@@ -944,7 +859,6 @@ where
         }
     }
 
-    /// Clears all frames from the native RAM Preview cache while resetting active caching state.
     pub fn clear_ram_cache(&self) {
         if let Ok(mut st) = self.ram_state.lock()
             && st.state != RamPreviewState::Caching
@@ -958,13 +872,10 @@ where
         }
     }
 
-    /// Sends a request numbered after the last; answers its number, which the frames it makes carry.
     pub fn request(&self, request: Request) -> Result<u64, EngineError> {
         self.send(request, None)
     }
 
-    /// Sends a request with the caller's own number, greater than every number before (the shell counts its requests
-    /// itself, so it knows a request's number when it sends it and can drop an older request's frames at once).
     pub fn request_numbered(&self, request: Request, number: u64) -> Result<(), EngineError> {
         self.send(request, Some(number)).map(|_| ())
     }
@@ -1085,9 +996,6 @@ where
         Ok(number)
     }
 
-    /// A project's document at `revision` (M3: the editor's stores pushed after an edit), with the files of its media:
-    /// the frames made after it are drawn from it (each carries its revision), the frames kept for a seek are dropped.
-    /// A clip's playback refuses it (in `failure`). Ordered with the requests: a seek sent after it draws it.
     pub fn update(
         &self,
         revision: u64,
@@ -1130,9 +1038,7 @@ where
         Ok(())
     }
 
-    /// The shell has let go of `slot` in its round `generation`.
     pub fn release(&self, slot: usize, generation: u64) {
-        // a send fails only when the producer has stopped, and then nothing waits for the slot
         let _ = self
             .requests
             .lock()
@@ -1141,7 +1047,6 @@ where
             .send(Message::Release(slot, generation));
     }
 
-    /// Replaces the preview-only proxy files (`media_id -> proxy mp4 path`) used during interactive playback.
     pub fn set_proxies(&self, proxies: HashMap<String, PathBuf>) -> Result<(), EngineError> {
         self.requests
             .lock()
@@ -1151,7 +1056,6 @@ where
             .map_err(|_| EngineError("the playback has stopped".into()))
     }
 
-    /// Configures the optional secondary native GPU scope stream.
     pub fn configure_scopes(&self, config: ScopeConfig) {
         let _ = self
             .requests
@@ -1161,7 +1065,6 @@ where
             .send(Message::ConfigureScopes(config));
     }
 
-    /// The shell has let go of scope `slot` in its round `generation`.
     pub fn release_scope(&self, slot: usize, generation: u64) {
         let _ = self
             .requests
@@ -1171,7 +1074,6 @@ where
             .send(Message::ReleaseScope(slot, generation));
     }
 
-    /// Sets speaker monitor volume (`0.0..=2.0`) and mute state immediately without rebuilding the mix.
     pub fn set_monitor_audio(&self, volume: f32, muted: bool) {
         *self.monitor.lock().unwrap() = (volume, muted);
         if let Some(audio) = self.audio.lock().unwrap().as_ref() {
@@ -1179,7 +1081,6 @@ where
         }
     }
 
-    /// Latest lock-free audio clock position and stereo VU levels.
     pub fn audio_telemetry(&self) -> AudioTelemetry {
         self.audio
             .lock()
@@ -1189,43 +1090,35 @@ where
             .unwrap_or_default()
     }
 
-    /// The clip's output frames.
     pub fn frames(&self) -> usize {
         self.frames.load(Ordering::Relaxed)
     }
 
-    /// The size of the frames delivered.
     pub fn size(&self) -> (u32, u32) {
         self.size
     }
 
-    /// How many slots the shell holds now.
     pub fn held(&self) -> usize {
         self.presenter.lock().unwrap().held()
     }
 
-    /// The decoder's seeks while serving the latest request.
     pub fn reseeks(&self) -> usize {
         self.shared.reseeks.load(Ordering::Relaxed)
     }
 
-    /// The decoder's seeks since the clip was opened.
     pub fn total_reseeks(&self) -> usize {
         self.shared.total_reseeks.load(Ordering::Relaxed)
     }
 
-    /// Releases the presenter refused so far.
     pub fn release_errors(&self) -> usize {
         self.shared.release_errors.load(Ordering::Relaxed)
     }
 
-    /// The first failure of the producer or the delivery, if any.
     pub fn failure(&self) -> Option<String> {
         self.shared.failure.lock().unwrap().clone()
     }
 }
 
-/// The GPU passes a player borrows, owned by the producer thread.
 struct Stages {
     importer: Importer,
     to_code: YuvToLinear,
@@ -1274,24 +1167,16 @@ impl Stages {
     }
 }
 
-/// What a producer makes its frames with (module documentation). Everything it records goes into the encoder it is
-/// given; it is told when that work was submitted or dropped, so the decoded frames it read stay valid until the GPU has
-/// run it (plan Appendix A, rule 2).
 pub trait Maker {
-    /// Records output frame `n` into `picture` (a [`PICTURE`] texture of the playback's size).
     fn render(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
         n: usize,
         picture: &wgpu::Texture,
     ) -> Result<(), EngineError>;
-    /// The work recorded since the last call was submitted.
     fn submitted(&mut self, queue: &wgpu::Queue);
-    /// The work recorded since the last call will never be submitted.
     fn abandoned(&mut self, queue: &wgpu::Queue);
-    /// The decoder's seeks so far.
     fn reseeks(&self) -> usize;
-    /// A document at a revision (a project's playback; a clip's has none).
     fn update(
         &mut self,
         _revision: u64,
@@ -1300,21 +1185,16 @@ pub trait Maker {
     ) -> Result<(), EngineError> {
         Err(EngineError("a clip's playback takes no document".into()))
     }
-    /// Preview-only proxy file substitution (a project's playback; a clip's ignores it).
     fn set_proxies(&mut self, _proxies: HashMap<String, PathBuf>) {}
-    /// Re-orders external stage prewarm tasks around `playhead` on seek/play changes.
     fn reprioritize_stage_prewarms(&mut self, _playhead: i64) {}
-    /// Visual frame hashes at the current render size + proxies, if applicable (`ProjectMaker`).
     fn ram_hashes(&self) -> Option<Vec<u64>> {
         None
     }
-    /// The revision the frames are drawn at.
     fn revision(&self) -> u64 {
         0
     }
 }
 
-/// A clip's frames: its player, each output frame's plan.
 struct ClipMaker<'a> {
     player: Player<'a>,
     plans: Vec<FramePlan>,
@@ -1339,7 +1219,6 @@ impl Maker for ClipMaker<'_> {
     }
 
     fn abandoned(&mut self, _queue: &wgpu::Queue) {
-        // nothing submitted reads the leases or unsubmitted cache entries of a failed frame
         self.player.abandon();
     }
 
@@ -1348,18 +1227,13 @@ impl Maker for ClipMaker<'_> {
     }
 }
 
-/// A project's frames: the scene drawn by the compositor at the render size (`FrameDrawer::layers_at`), the video
-/// layers' frames read forward (`crate::video::Videos`), the pictures uploaded once.
 struct ProjectMaker<'a> {
     device: &'a wgpu::Device,
     queue: &'a wgpu::Queue,
     compositor: &'a Compositor,
     pin: &'a PinWarper,
-    /// Effects and adjustment layers (`crate::kits`, M4).
     effects: &'a Effects,
-    /// Bundled Latin fonts + Vello text/vector/mask painter (`crate::kits`, M6).
     texts: &'a Texts,
-    /// All 44 transition shaders (`crate::kits`, M6).
     transitions: &'a Transitions,
     videos: &'a Videos<'a>,
     retime: crate::retime::RetimePasses,
@@ -1367,7 +1241,6 @@ struct ProjectMaker<'a> {
     stage_provider: Option<Arc<dyn ClipStageProvider>>,
     last_prewarms: Vec<VideoStagePrewarm>,
     last_prewarm_playhead: i64,
-    /// The document drawn, and its revision (a document update replaces both).
     project: Project,
     revision: u64,
     pictures: HashMap<String, (Picture, (u32, u32))>,
@@ -1596,7 +1469,6 @@ fn collect_stage_prewarms(
         .collect()
 }
 
-/// The first source frame `plan` reads.
 fn first_source(plan: &FramePlan) -> i64 {
     match plan {
         FramePlan::Frame(i) => *i,
@@ -1657,7 +1529,6 @@ fn produce<P: FramePresenter>(
     }
 }
 
-/// A project's producer: its scene's resources made on the producer's thread, then the requests served.
 #[allow(clippy::too_many_arguments)]
 fn produce_project<P: FramePresenter>(
     gpu: Gpu,
@@ -1705,8 +1576,6 @@ fn produce_project<P: FramePresenter>(
     kits.park();
 }
 
-/// The shaders a project's frames are drawn with, compiled for one device: most of an open's time. The producer of a
-/// closed project parks them; the next project on the same device takes them instead of compiling them again.
 struct ProjectKits {
     device: wgpu::Device,
     to_code: YuvToLinear,
@@ -1717,7 +1586,6 @@ struct ProjectKits {
     transitions: Transitions,
 }
 
-/// The kits between projects: none, being compiled by the prewarm for a device, or parked by the last project closed.
 enum ParkedKits {
     None,
     Warming(wgpu::Device),
@@ -1725,15 +1593,12 @@ enum ParkedKits {
 }
 
 static PARKED_KITS: Mutex<ParkedKits> = Mutex::new(ParkedKits::None);
-/// Signalled when kits are parked or a prewarm ends, for a project waiting on its device's prewarm.
 static KITS_PARKED: Condvar = Condvar::new();
 
 fn parked_kits() -> MutexGuard<'static, ParkedKits> {
     PARKED_KITS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Compiles the project shaders for `gpu`'s device and parks them, so the first project to open takes them as the
-/// next ones do; a project opened meanwhile waits for them (kits for that device parked or compiling already stay).
 pub fn prewarm_project_kits(
     gpu: &Gpu,
     color_spaces: Arc<ColorSpaceRegistry>,
@@ -1751,8 +1616,6 @@ pub fn prewarm_project_kits(
     Ok(())
 }
 
-/// Ends a prewarm: parks its kits, or empties the slot when the compile failed or unwound, so a project waiting for
-/// them compiles its own; then wakes the waiting projects.
 struct Warming<'a>(&'a wgpu::Device, Option<ProjectKits>);
 
 impl Drop for Warming<'_> {
@@ -1769,11 +1632,8 @@ impl Drop for Warming<'_> {
 }
 
 impl ProjectKits {
-    /// The parked kits when they were compiled for `gpu`'s device (after the prewarm compiling them, if one is), else
-    /// new ones; they resolve input colour with `color_spaces`.
     fn take(gpu: &Gpu, color_spaces: Arc<ColorSpaceRegistry>) -> Result<Self, EngineError> {
         let mut parked = parked_kits();
-        // the prewarm already compiling this device's kits finishes sooner than a second compile racing it
         while matches!(&*parked, ParkedKits::Warming(device) if *device == gpu.device) {
             parked = KITS_PARKED.wait(parked).unwrap_or_else(|e| e.into_inner());
         }
@@ -1782,7 +1642,6 @@ impl ProjectKits {
                 kits.effects.set_color_spaces(color_spaces);
                 return Ok(*kits);
             }
-            // another device's prewarm goes on; kits parked for another device are dropped
             warming @ ParkedKits::Warming(_) => *parked = warming,
             _ => {}
         }
@@ -1790,15 +1649,11 @@ impl ProjectKits {
         Self::compile(gpu, color_spaces)
     }
 
-    /// New kits for `gpu`'s device, resolving input colour with `color_spaces`.
     fn compile(gpu: &Gpu, color_spaces: Arc<ColorSpaceRegistry>) -> Result<Self, EngineError> {
         let device = &gpu.device;
         let compositor = Compositor::new(device, PICTURE);
         let pool = compositor.pool().clone();
         let pin = PinWarper::with_pool(device, PICTURE, pool.clone());
-        // the effects, the transitions and the texts' vello pipelines compile side by side, each on several threads:
-        // about 270 ms cold on Windows' D3D12, where one pipeline after the other took about a second (vello's alone,
-        // left to the first text drawn, held the first frame about 0.2 s)
         let (effects, transitions, texts) = std::thread::scope(|scope| {
             let transitions = scope.spawn(|| Transitions::with_pool(device, PICTURE, pool.clone()));
             let texts = scope.spawn(|| {
@@ -1830,8 +1685,6 @@ impl ProjectKits {
         })
     }
 
-    /// Parks the kits for the next project without the closed one's pictures: the pooled textures, the text cache and
-    /// the effects' data textures go now.
     fn park(mut self) {
         self.compositor.pool().clear();
         self.texts.clear_cache();
@@ -1841,7 +1694,6 @@ impl ProjectKits {
     }
 }
 
-/// Makes `setup`'s scene with `kits` and serves the requests until the playback is dropped (`produce_project`).
 #[allow(clippy::too_many_arguments)]
 fn serve_project<P: FramePresenter>(
     gpu: &Gpu,
@@ -1947,7 +1799,6 @@ struct Opening {
     source_rate: Rate,
 }
 
-/// The playback was dropped: the producer has nothing more to do.
 struct Gone;
 
 struct Producer<'a, P> {
@@ -1965,18 +1816,13 @@ struct Producer<'a, P> {
     deliveries: mpsc::Sender<Delivery>,
     shared: &'a Shared,
     scheduler: Scheduler,
-    /// The latest request's number, which the frames made for it carry.
     request: u64,
-    /// The player's seeks when the latest request came.
     reseeks_before: usize,
     blit: Blit,
     staged_size: (u32, u32),
-    /// The picture a played frame is made in, then drawn into its slot.
     picture: wgpu::Texture,
-    /// A pre-rendered frame converted back to the working space.
     cached_picture: wgpu::Texture,
     stills: Lru<wgpu::Texture>,
-    /// The pre-render a cached play reads.
     cache: Option<FrameSource>,
     ram_cache: Option<Arc<Mutex<PreviewRamCache>>>,
     ram_state: Option<Arc<Mutex<RamPreviewTracker>>>,
@@ -1984,7 +1830,6 @@ struct Producer<'a, P> {
     ram_upload_tex: Option<wgpu::Texture>,
     ram_render_tex: Option<wgpu::Texture>,
     ram_decode_scratch: Vec<u8>,
-    /// Frames submitted, for the importer's flush.
     submitted: u64,
 }
 
@@ -2040,7 +1885,6 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
             first,
         );
         player.prepare_positions(positions.into_iter().map(f64::from_bits))?;
-        // a first frame decoded and staged, so a play's first frame does not pay for the decoder's start
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         player.raw(&mut encoder, (first - 1).max(0))?;
         gpu.queue.submit([encoder.finish()]);
@@ -2064,7 +1908,6 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
         ))
     }
 
-    /// A producer making `frames` frames of `size` with `maker`.
     #[allow(clippy::too_many_arguments)]
     fn new(
         gpu: &'a Gpu,
@@ -2120,7 +1963,6 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
         while self.step().is_ok() {}
     }
 
-    /// Takes the waiting messages, then does one thing.
     fn step(&mut self) -> Result<(), Gone> {
         self.drain()?;
         let was_ram_preview = self.scheduler.is_ram_preview();
@@ -2181,7 +2023,6 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
         }
     }
 
-    /// Takes one message; says whether it was a request.
     fn take(&mut self, message: Message) -> bool {
         match message {
             Message::Release(slot, generation) => {
@@ -2221,7 +2062,6 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
             Message::Document(revision, project, files) => {
                 let len = project.length_in_frames();
                 match self.maker.update(revision, *project, files) {
-                    // the frames kept for seeks were drawn from the document before
                     Ok(()) => {
                         drop(self.stills.drain());
                         if len > 0 {
@@ -2298,8 +2138,6 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
 
     const RAM_PREVIEW_MAX_IN_FLIGHT: usize = 3;
 
-    /// A free slot, applying releases while every slot is out; `None` when a request comes first (the action it
-    /// interrupts is dropped: the scheduler now follows the request).
     fn acquire(&mut self) -> Result<Option<Target>, Gone> {
         let started = Instant::now();
         let mut last_warn = Instant::now();
@@ -2317,8 +2155,6 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
                 {
                     warned = true;
                     last_warn = Instant::now();
-                    // A slot that never comes back can mean the GPU was reset under the viewer: say whether this
-                    // device survived it (Windows reports why a D3D12 device was removed).
                     #[cfg(windows)]
                     let device_removed =
                         editor_gpu::interop::d3d11::device_removed_reason(&self.gpu.device)
@@ -2351,8 +2187,6 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
         }
     }
 
-    /// Waits until fewer than `RAM_PREVIEW_MAX_IN_FLIGHT` private readbacks are pending, or yields early (`Ok(false)`)
-    /// when a newer request arrives.
     fn wait_ram_readback_slot(&mut self) -> Result<bool, Gone> {
         loop {
             if self.shared.delivery_dead.load(Ordering::Acquire) {
@@ -2375,7 +2209,6 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
         }
     }
 
-    /// Records a failed frame: its slot back to the ring, the play stopped.
     fn fail(&mut self, what: String, slot: Option<usize>) {
         eprintln!(
             "[rust-diag] producer_fail request={} slot={:?} msg={}",
@@ -2417,9 +2250,6 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
             .store(self.maker.reseeks(), Ordering::Relaxed);
     }
 
-    /// Non-blocking emission of a native GPU scope frame from the pre-blit working-space `source`.
-    /// During continuous playback this is throttled to ~15 fps (`>= 66 ms`) and skips silently if all
-    /// scope slots are busy, so video presentation timing is never affected.
     fn maybe_emit_scope(&mut self, source: &wgpu::Texture, force: bool) -> Result<(), Gone> {
         let Some(sp) = self.scope_presenter else {
             return Ok(());
@@ -2466,7 +2296,6 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
         Ok(())
     }
 
-    /// Submits a frame recorded into `slot`, retires its leases and hands it to the delivery thread.
     fn submit_video(
         &mut self,
         encoder: wgpu::CommandEncoder,
@@ -2483,7 +2312,6 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
         }
         self.submitted += 1;
         if self.submitted.is_multiple_of(64) {
-            // the platform's wrappers of frames given back (CoreVideo's texture cache) are dropped now and then
             self.importer.flush();
         }
         self.deliveries
@@ -2799,7 +2627,6 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
         Ok(())
     }
 
-    /// Frame `n` made into a picture of its own (a still), submitted.
     fn make(&mut self, n: usize) -> Result<wgpu::Texture, EngineError> {
         use wgpu::TextureUsages as U;
         let still = texture(
@@ -2842,7 +2669,6 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
             Some(still) => still.clone(),
             None => match self.make(n) {
                 Ok(still) => {
-                    // a still pushed out is dropped (stills are few, made apart from the player's pool)
                     drop(self.stills.put(n as i64, still.clone()));
                     still
                 }
@@ -2875,7 +2701,6 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
         if self.stills.get(n as i64).is_some() {
             return;
         }
-        // Speculative ahead work must not permanently fail the playback if a future frame fails.
         if let Ok(still) = self.make(n) {
             drop(self.stills.put(n as i64, still));
         }
@@ -3085,7 +2910,6 @@ mod tests {
         let scope_presenter = Mutex::new(DummyPresenter::new(&gpu, 1));
         let shared = Shared::default();
 
-        // 1. Scope poll failure cancels scope slot and returns true (keeps video delivery alive).
         let scope_target = scope_presenter.lock().unwrap().acquire().unwrap();
         let mut frames = Vec::new();
         let mut scopes = Vec::new();
@@ -3114,7 +2938,6 @@ mod tests {
             assert_eq!(scope_presenter.lock().unwrap().held(), 0);
             assert!(!shared.delivery_dead.load(Ordering::Acquire));
 
-            // 2. Subsequent video frame still delivers cleanly.
             let video_target = presenter.lock().unwrap().acquire().unwrap();
             let keep2 = handle_delivery(
                 Delivery::Video {
@@ -3139,7 +2962,6 @@ mod tests {
         }
         assert_eq!(frames, vec![3]);
 
-        // 3. Video poll failure cancels the slot, marks delivery_dead, and unblocks Producer::acquire().
         let t2 = presenter.lock().unwrap().acquire().unwrap();
         let mut ctx2 = DeliveryTarget {
             device: &gpu.device,
@@ -3170,7 +2992,6 @@ mod tests {
         assert_eq!(presenter.lock().unwrap().held(), 0);
         assert!(shared.delivery_dead.load(Ordering::Acquire));
 
-        // Hold all slots so acquire() would block, then verify delivery_dead unblocks it.
         let _held = presenter.lock().unwrap().acquire().unwrap();
         let importer = Importer::new(&gpu).unwrap();
         let to_code = YuvToLinear::new(&gpu.device);
@@ -3216,7 +3037,6 @@ mod tests {
         producer.ahead(5);
         assert_eq!(*shared.failure.lock().unwrap(), None);
 
-        // Demanded still(5) DOES record failure.
         let _ = producer.still(5);
         assert!(shared.failure.lock().unwrap().is_some());
     }
@@ -3340,7 +3160,6 @@ mod tests {
             size: (16, 16),
         };
 
-        // 1. Initial upload loads png_a.
         maker
             .update(
                 1,
@@ -3351,7 +3170,6 @@ mod tests {
         assert!(maker.pictures.contains_key("img"));
         assert_eq!(maker.picture_paths.get("img"), Some(&png_a));
 
-        // 2. Corrupt/delete png_a on disk while keeping the same path: unchanged path skips re-reading.
         std::fs::write(&png_a, b"not a png").unwrap();
         maker
             .update(
@@ -3365,7 +3183,6 @@ mod tests {
             "unchanged path must not re-read disk"
         );
 
-        // 3. Changing path to png_b re-reads and updates picture_paths.
         maker
             .update(
                 3,
@@ -3376,7 +3193,6 @@ mod tests {
         assert!(maker.pictures.contains_key("img"));
         assert_eq!(maker.picture_paths.get("img"), Some(&png_b));
 
-        // 4. Removing "img" from files prunes both pictures and picture_paths.
         maker.update(4, project, HashMap::new()).unwrap();
         assert!(!maker.pictures.contains_key("img"));
         assert!(!maker.picture_paths.contains_key("img"));
@@ -3502,7 +3318,6 @@ mod tests {
         .expect("spawn project");
         playback.set_audio_sync_deferred(true);
 
-        // Trigger RAM preview over [0, 3); readbacks use private GPU textures and touch zero presenter slots.
         playback
             .request(Request::RamPreview {
                 from: 0,
@@ -3529,7 +3344,6 @@ mod tests {
         assert_eq!(st.ram_preview_state, RamPreviewState::Done);
         assert_eq!(st.ranges, vec![(0, 3)]);
 
-        // Deferred audio stays paused on Play until start_audio_for_request matches request.
         let play_req = playback
             .request(Request::PlaySpan(Span {
                 from: 0,
@@ -3539,7 +3353,6 @@ mod tests {
             }))
             .expect("play");
         assert!(!playback.audio_telemetry().playing);
-        // Mismatched request must not arm audio.
         playback.start_audio_for_request(play_req + 99, None);
         assert!(!playback.audio_telemetry().playing);
 

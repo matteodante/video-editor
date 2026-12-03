@@ -1,8 +1,3 @@
-/**
- * Adapter exports for composition-runtime dependencies.
- * Timeline modules should import composition-runtime utilities from here.
- */
-
 export {
   resolveTransform,
   getSourceDimensions,

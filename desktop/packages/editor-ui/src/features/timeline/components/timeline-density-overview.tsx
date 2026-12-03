@@ -60,8 +60,6 @@ function suppressTransferredPointerClick() {
     cleanup()
   }
   const handleMouseUp = () => {
-    // A click is dispatched after mouseup in the same task. Keep the capture
-    // listener through that dispatch, then remove it if this became a drag.
     window.setTimeout(cleanup, 0)
   }
 
@@ -189,8 +187,6 @@ export const TimelineDensityOverview = memo(function TimelineDensityOverview({
               }
 
               emitUiSound('select')
-              // The native root must exist before the physical pointer is
-              // released so its drag/trim listeners receive the real mouseup.
               flushSync(() => selection.selectItems(targetIds))
               const { clientX, clientY, shiftKey, altKey } = event
               const promoted = Array.from(
@@ -208,9 +204,6 @@ export const TimelineDensityOverview = memo(function TimelineDensityOverview({
                   altKey,
                 }),
               )
-              // Promotion changes the physical mouseup target, so the browser
-              // will not synthesize a click for the original bucket. Razor has
-              // no held gesture; transfer its click while the native root is live.
               if (activeTool === 'razor') {
                 promoted?.dispatchEvent(
                   new MouseEvent('click', {

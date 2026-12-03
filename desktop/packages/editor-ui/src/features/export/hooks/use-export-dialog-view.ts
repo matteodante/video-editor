@@ -1,18 +1,10 @@
-/**
- * Step state machine for the export dialog: which view is showing, how long the
- * export has been running, and the preview URL of a finished render. The dialog
- * keeps the settings/session state; this hook owns only the step wiring.
- */
-
 import { useCallback, useEffect, useState } from 'react'
 import type { ClientRenderResult } from '../deps/renderer'
 
 export type DialogView = 'settings' | 'progress' | 'complete' | 'error' | 'cancelled'
 
 export interface ExportDialogViewOptions {
-  /** Render status; the terminal statuses advance the step. */
   status: string
-  /** Finished render, once there is one. */
   result: ClientRenderResult | null
   resetState: () => void
   onClose: () => void
@@ -28,7 +20,6 @@ export function useExportDialogView({
   const [startTime, setStartTime] = useState<number | null>(null)
   const [elapsedSeconds, setElapsedSeconds] = useState(0)
 
-  // Track elapsed time
   useEffect(() => {
     if (view === 'progress' && !startTime) {
       setStartTime(Date.now())
@@ -49,7 +40,6 @@ export function useExportDialogView({
     return () => clearInterval(interval)
   }, [startTime, view])
 
-  // Watch status changes to update view
   useEffect(() => {
     if (status === 'completed') {
       setView('complete')
@@ -60,11 +50,9 @@ export function useExportDialogView({
     }
   }, [status])
 
-  // Preview blob URL for completed exports
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
 
   useEffect(() => {
-    // A file saved where the user chose holds no blob to play.
     const blob = result?.directOutput ? undefined : result?.blob
     if (!blob) {
       setPreviewUrl(null)
@@ -75,19 +63,14 @@ export function useExportDialogView({
     return () => URL.revokeObjectURL(url)
   }, [result?.blob, result?.directOutput])
 
-  /**
-   * Back to the first step, forgetting the previous run's timing. Memoized
-   * because the dialog resets the step from an effect dependency list.
-   */
   const resetView = useCallback(() => {
     setView('settings')
     setStartTime(null)
     setElapsedSeconds(0)
   }, [])
 
-  // Handle close
   const handleClose = () => {
-    if (view === 'progress') return // Prevent closing during export
+    if (view === 'progress') return
     setView('settings')
     resetState()
     onClose()

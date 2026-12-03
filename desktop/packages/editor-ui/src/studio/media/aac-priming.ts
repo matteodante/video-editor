@@ -1,5 +1,5 @@
 /**
- * AAC encoder delay declared only in an `iTunSMPB` tag (task 11.22).
+ * AAC encoder delay declared only in an `iTunSMPB` tag.
  *
  * An AAC file says how many samples at the start of the decoded audio are encoder priming in one of two ways:
  * an edit list (`edts/elst`, which mediabunny reads: it gives the priming packets a negative timestamp) or the
@@ -15,15 +15,12 @@ type MediabunnyModule = typeof import('mediabunny')
 type AudioSampleSinkInstance = InstanceType<MediabunnyModule['AudioSampleSink']>
 type AudioSampleInstance = InstanceType<MediabunnyModule['AudioSample']>
 
-/** Largest `moov` box read to look for the tag (a very long video's `moov` is a few MB). */
 const MAX_MOOV_BYTES = 64 * 1024 * 1024
 const TAG_NAME = 'iTunSMPB'
 
 interface Box {
   type: string
-  /** Offset of the box's content (after the header) in the buffer. */
   start: number
-  /** Offset just past the box. */
   end: number
 }
 
@@ -59,11 +56,6 @@ function findBox(bytes: Uint8Array, within: Box | null, path: string[]): Box | n
   return current
 }
 
-/**
- * The encoder delay in samples declared by the `iTunSMPB` tag among the children of an `ilst` box's content
- * (a freeform `----` atom: `mean`, `name`, then a `data` atom holding hex fields: 0, delay, padding, length...).
- * Null when there is no such tag or its value cannot be read.
- */
 export function parseItunSmpbFromIlst(ilst: Uint8Array): number | null {
   const decoder = new TextDecoder()
   for (const atom of readBoxes(ilst, 0, ilst.byteLength)) {
@@ -72,7 +64,6 @@ export function parseItunSmpbFromIlst(ilst: Uint8Array): number | null {
     const name = children.find((box) => box.type === 'name')
     const data = children.find((box) => box.type === 'data')
     if (!name || !data) continue
-    // `name`: version/flags (4 bytes) then the text; `data`: type (4) + locale (4) then the text.
     if (decoder.decode(ilst.subarray(name.start + 4, name.end)) !== TAG_NAME) continue
     const fields = decoder
       .decode(ilst.subarray(data.start + 8, data.end))
@@ -85,10 +76,6 @@ export function parseItunSmpbFromIlst(ilst: Uint8Array): number | null {
   return null
 }
 
-/**
- * The delay declared by the tag of a `moov` box (its whole bytes, header included), or null when the movie
- * has an edit list (mediabunny already handles that) or no tag.
- */
 export function readAacDelayFromMoov(moovBox: Uint8Array): number | null {
   const moov = findBox(moovBox, null, ['moov'])
   if (!moov) return null
@@ -106,7 +93,6 @@ export function readAacDelayFromMoov(moovBox: Uint8Array): number | null {
   return parseItunSmpbFromIlst(moovBox.subarray(ilst.start, ilst.end))
 }
 
-/** The part of mediabunny's `Source` read here: not public API, so it is checked before use. */
 interface RawSource {
   getSizeOrNull?: () => Promise<number | null>
   _read?: (
@@ -128,13 +114,11 @@ async function readRange(
 ): Promise<Uint8Array | null> {
   const slice = await source._read!(start, end, 0, Infinity)
   if (!slice || !(slice.bytes instanceof Uint8Array)) return null
-  // `offset` is the file position at which `bytes` begins, not an index into it
   const from = start - slice.offset
   if (from < 0 || from + (end - start) > slice.bytes.byteLength) return null
   return slice.bytes.subarray(from, from + (end - start))
 }
 
-/** The size a box header declares (32-bit, 64-bit when 1, to the end of the file when 0), or null if unreadable. */
 function declaredBoxSize(header: Uint8Array, remaining: number): number | null {
   const view = new DataView(header.buffer, header.byteOffset, header.byteLength)
   const declared = view.getUint32(0)
@@ -143,7 +127,6 @@ function declaredBoxSize(header: Uint8Array, remaining: number): number | null {
   return header.byteLength >= 16 ? Number(view.getBigUint64(8)) : null
 }
 
-/** The type and total size of the top-level box at `at`, or null when it cannot be read or does not fit. */
 async function readTopLevelHeader(
   source: RawSource,
   at: number,
@@ -156,7 +139,6 @@ async function readTopLevelHeader(
   return { type: String.fromCharCode(...header.subarray(4, 8)), size }
 }
 
-/** Finds the top-level `moov` box of an MP4 by walking box headers, and returns its bytes. */
 async function readMoovBox(source: RawSource): Promise<Uint8Array | null> {
   const fileSize = await source.getSizeOrNull!()
   if (fileSize === null) return null
@@ -171,11 +153,6 @@ async function readMoovBox(source: RawSource): Promise<Uint8Array | null> {
   return null
 }
 
-/**
- * The AAC encoder delay (samples) that the file declares only through an `iTunSMPB` tag, or null: the track is
- * not AAC, the file is not an MP4/M4A, it has an edit list, or it has no tag. Never throws: if the probe fails
- * the audio decodes as it did before this module existed.
- */
 async function readItunSmpbDelay(
   input: InstanceType<MediabunnyModule['Input']>,
   audioTrack: { codec: string | null },
@@ -216,10 +193,6 @@ function shiftSample(
   return trimmed
 }
 
-/**
- * Wraps a sink so that the first `delaySamples` decoded samples are dropped and every timestamp moves back by
- * the delay. Only `samples` and `getSample` are shifted (the two the editor uses); the rest is the sink's own.
- */
 function trimAudioSinkPriming(
   sink: AudioSampleSinkInstance,
   delaySamples: number,
@@ -250,10 +223,6 @@ function trimAudioSinkPriming(
   })
 }
 
-/**
- * What every audio decode path calls instead of `new AudioSampleSink(track)`: the same sink, with the encoder
- * delay of an AAC file that declares it only in an `iTunSMPB` tag removed from the start.
- */
 export async function createPrimedAudioSampleSink(
   mb: MediabunnyModule,
   input: InstanceType<MediabunnyModule['Input']>,

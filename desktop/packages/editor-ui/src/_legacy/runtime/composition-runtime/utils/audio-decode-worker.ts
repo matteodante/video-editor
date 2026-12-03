@@ -1,15 +1,3 @@
-/**
- * Audio Decode Worker
- *
- * Runs the expensive full-audio decode off the main thread: mediabunny decode →
- * downmix to stereo → downsample → Int16. Decoded bins are streamed back as
- * transferable Int16 PCM so the main thread only has to persist them and wrap
- * the assembled result in an AudioBuffer (a cheap memcpy).
- *
- * AudioBuffer / OfflineAudioContext are unavailable in workers, so all DSP runs
- * on plain TypedArrays via the shared audio-decode-dsp module.
- */
-
 import { createMediabunnyInputSource } from '@/_legacy/infrastructure/browser/mediabunny-input-source'
 import { createPrimedAudioSampleSink } from '@/studio/media/aac-priming'
 import { writeDecodedPreviewAudioToRoot } from '@/_legacy/infrastructure/storage/workspace-fs/decoded-preview-audio'
@@ -124,9 +112,6 @@ async function decode(
     let binAccumFrames = 0
     let binIndex = 0
 
-    // Persist the bin (when we own the workspace handle) BEFORE transferring its
-    // buffers to the main thread — transfer neuters the ArrayBuffers, so the
-    // write must read them first.
     const flushBin = async () => {
       const bin = produceDecodedBin(
         binIndex,
@@ -196,11 +181,6 @@ async function decode(
   }
 }
 
-/**
- * Decode a single playback window for fast preview start. Mirrors the
- * main-thread decodeAudioWindow but uses AudioSampleSink (AudioBuffer is not
- * available in workers) and returns Float32 stereo for direct playback.
- */
 function getDecodeSampleEndTime(sample: DecodeSampleData): number | null {
   if (
     !Number.isFinite(sample.timestamp) ||
@@ -289,8 +269,6 @@ async function decodeWindow(
     }
 
     if (mode === 'sequential') {
-      // Some custom decoders can only advance from the beginning. Decode and
-      // discard early samples, retaining Float32 chunks only for this window.
       for await (const sample of sink.samples() as AsyncIterable<DecodeSampleData>) {
         try {
           const sampleStartTime = Number.isFinite(sample.timestamp)
@@ -368,7 +346,6 @@ async function decodeWindow(
   }
 }
 
-/** Reassemble persisted Int16 bins into Float32 stereo channels off-thread. */
 function assembleBins(message: AudioAssembleBinsRequest): void {
   const { requestId, totalFrames, bins } = message
   const left = new Float32Array(totalFrames)

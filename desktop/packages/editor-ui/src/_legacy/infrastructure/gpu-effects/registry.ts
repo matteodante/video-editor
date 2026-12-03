@@ -62,7 +62,6 @@ export function getGpuEffectDefaultParams(id: string): Record<string, number | b
   return defaults
 }
 
-/** True when the gpu effect type belongs to the color category (a "grade" effect). */
 export function isColorGradeEffectType(gpuEffectType: string): boolean {
   return GPU_EFFECT_REGISTRY.get(gpuEffectType)?.category === 'color'
 }

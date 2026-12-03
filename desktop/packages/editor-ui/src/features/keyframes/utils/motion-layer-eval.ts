@@ -51,7 +51,6 @@ function contributionValue(
   return value - anchor[property]
 }
 
-/** Convert absolute preset output into a named offset/multiplier animation layer. */
 export function createMotionAnimationLayer(params: {
   id?: string
   name: string
@@ -164,8 +163,6 @@ function evaluateMotionAnimationLayers(
         case 'height':
           out.scaleHeight *= value
           break
-        // Built-in motion presets do not currently author these channels. Keep
-        // the exhaustive cases explicit so extending the layer catalog is safe.
         case 'anchorX':
         case 'anchorY':
         case 'cornerRadius':
@@ -198,7 +195,6 @@ export function applyMotionAnimationLayers(
   }
 }
 
-/** Invert a layer contribution before a final visual transform is committed. */
 export function removeMotionAnimationLayers(
   resolved: ResolvedTransform,
   layers: readonly MotionAnimationLayer[] | undefined,

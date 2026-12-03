@@ -1,19 +1,3 @@
-/**
- * The smooth edit of the whole timeline, in one action: the video clips are laid end to end from the song's
- * first downbeat, each cut to a number of bars, each given the smooth-edit look, with a short crossfade at
- * each cut.
- *
- * It is what an agent did clip by clip through the SDK (beat markers, shots one bar long, `applySmoothEdit`,
- * crossfades), minus the choice of which part of each clip to use: a clip keeps the in-point it has. The
- * panel's dialog and `studio.clips.smoothEditTimeline` both call it, so a click and a script lay out the
- * same timeline.
- *
- * The beats are found first, off the main thread (`findBeatFrames`, which writes nothing); everything after
- * is one synchronous transaction, so the whole edit is one undo step and a failure puts the project back.
- * Nothing is deleted: a clip that cannot take a shot (too little footage, a reversed clip) is left as it is,
- * with the clips that would start after the song's end, and goes after the last shot.
- */
-
 import type { TimelineItem } from '@/types/timeline'
 import { useItemsStore } from '@/features/timeline/stores/items-store'
 import { useTransitionsStore } from '@/features/timeline/stores/transitions-store'
@@ -43,10 +27,8 @@ import { planSmoothEdit, SMOOTH_SHOT_BARS, type PlanClip, type SmoothPlan } from
 
 const METHOD = 'clips.smoothEditTimeline'
 
-/** The crossfade's length, in seconds: short enough to read as a cut with a soft edge. */
 const SMOOTH_CROSSFADE_SECONDS = 0.25
 
-/** One candidate song: an audio clip that is not the sound of a video clip. */
 export interface SongInfo {
   id: string
   label: string
@@ -54,12 +36,9 @@ export interface SongInfo {
   durationInFrames: number
 }
 
-/** What the dialog shows before anything is applied. */
 export interface SmoothEditPreview {
   plan: SmoothPlan
-  /** The video clips the edit looked at, in the order they play. */
   clipCount: number
-  /** The clips that cannot take the smooth edit at all (reversed, or no speed curve), left as they are. */
   unsupported: string[]
 }
 
@@ -67,7 +46,6 @@ function timelineFps(): number {
   return useTimelineSettingsStore.getState().fps
 }
 
-/** The audio clips that are songs: not the sound a video clip carries, longest first. */
 export function listSongs(): SongInfo[] {
   const items = useItemsStore.getState().items
   const videoGroups = new Set(
@@ -84,7 +62,6 @@ export function listSongs(): SongInfo[] {
     .map((item) => ({ id: item.id, label: item.label, from: item.from, durationInFrames: item.durationInFrames }))
 }
 
-/** The video clips of the timeline in the order they play. */
 function videoClips(): TimelineItem[] {
   return useItemsStore
     .getState()
@@ -92,12 +69,10 @@ function videoClips(): TimelineItem[] {
     .toSorted((a, b) => a.from - b.from || a.trackId.localeCompare(b.trackId))
 }
 
-/** The source rate of a clip: its file's, else the project's. */
 function sourceRateOf(item: TimelineItem): number {
   return item.sourceFps ?? timelineFps()
 }
 
-/** The frames a clip's footage plays at normal speed from its in-point to the end of its file. */
 function availableFrames(item: TimelineItem): number {
   const start = item.sourceStart ?? 0
   const end = item.sourceDuration ?? item.sourceEnd
@@ -105,7 +80,6 @@ function availableFrames(item: TimelineItem): number {
   return sourceToTimelineFrames(Math.max(0, end - start), 1, sourceRateOf(item), timelineFps())
 }
 
-/** The source frames a clip plays now: its trim window. */
 function sourceSpanOf(item: TimelineItem): number {
   const start = item.sourceStart ?? 0
   if (item.sourceEnd !== undefined) return Math.max(1, item.sourceEnd - start)
@@ -115,11 +89,6 @@ function sourceSpanOf(item: TimelineItem): number {
   )
 }
 
-/**
- * The length, at normal speed, a clip must have before the recipe so that the recipe leaves it `shotFrames`
- * long: the shot's length times the curve's average speed, then the nearest whole frame that the recipe's own
- * arithmetic turns into exactly `shotFrames`.
- */
 export function startLengthFor(shotFrames: number, sourceFps: number, projectFps: number): number {
   const { peak, slow } = SMOOTH_EDIT_DEFAULTS
   const shape = smoothEditCurve(shotFrames, peak, slow)
@@ -133,7 +102,6 @@ export function startLengthFor(shotFrames: number, sourceFps: number, projectFps
   return guess
 }
 
-/** The plan for a song's beats over the clips now on the timeline. */
 export function previewSmoothEdit(songId: string, beats: readonly number[], bars: number): SmoothEditPreview {
   const song = useItemsStore.getState().itemById[songId]
   const fps = timelineFps()
@@ -153,7 +121,6 @@ export function previewSmoothEdit(songId: string, beats: readonly number[], bars
   return { plan, clipCount: clips.length, unsupported }
 }
 
-/** Move a clip and the clips linked to it (its sound) so that the clip starts at `to`. */
 function moveGroup(id: string, to: number, trackId?: string): void {
   const items = useItemsStore.getState().items
   const anchor = items.find((item) => item.id === id)
@@ -174,10 +141,6 @@ function stored(id: string): TimelineItem {
   return item
 }
 
-/**
- * Cut a clip so that the recipe leaves it `shotFrames` long: normal speed, then the footage the recipe's own
- * arithmetic needs, nudged a frame at a time if the file's rate made the first guess miss. The in-point stays.
- */
 function prepareClip(id: string, shotFrames: number): void {
   if (stored(id).speedCurve !== undefined) applySpeedCurve(id, null)
   if (Math.abs((stored(id).speed ?? 1) - 1) > 1e-9) resetSpeedWithRipple([id])
@@ -185,7 +148,6 @@ function prepareClip(id: string, shotFrames: number): void {
   let start = startLengthFor(shotFrames, sourceRateOf(stored(id)), fps)
   for (let attempt = 0; attempt < 6; attempt += 1) {
     const delta = start - stored(id).durationInFrames
-    // The store's end handle reads a positive amount as "extend".
     if (delta !== 0) trimItemEnd(id, delta)
     const item = stored(id)
     const got = smoothEditLength(item.durationInFrames, sourceSpanOf(item), sourceRateOf(item), fps)
@@ -194,7 +156,6 @@ function prepareClip(id: string, shotFrames: number): void {
   }
 }
 
-/** A crossfade at the cut between two shots; false when the clips have no footage to fade with. */
 function crossfade(left: string, right: string, frames: number): boolean {
   const transitions = createTransitionsApi()
   const tries: Array<{ durationInFrames: number; alignment?: number }> = []
@@ -213,7 +174,6 @@ function crossfade(left: string, right: string, frames: number): boolean {
   return false
 }
 
-/** Remove the transitions of the old layout that touch a clip about to move: they would break at the first move. */
 function removeTransitionsOf(touched: ReadonlySet<string>): void {
   for (const transition of useTransitionsStore.getState().transitions) {
     if (touched.has(transition.leftClipId) || touched.has(transition.rightClipId)) {
@@ -222,7 +182,6 @@ function removeTransitionsOf(touched: ReadonlySet<string>): void {
   }
 }
 
-/** Park every clip far apart, past everything, so cutting one never meets another and a move never overlaps. */
 function parkClips(ids: readonly string[], songEnd: number): void {
   const items = useItemsStore.getState().items
   const farthest = Math.max(songEnd, ...items.map((item) => item.from + item.durationInFrames))
@@ -233,7 +192,6 @@ function parkClips(ids: readonly string[], songEnd: number): void {
   })
 }
 
-/** Cut each planned clip to its shot, give it the look and put it on its beat, on one track. */
 function layShots(shots: SmoothPlan['shots'], track: string): void {
   for (const shot of shots) {
     prepareClip(shot.clipId, shot.durationInFrames)
@@ -244,7 +202,6 @@ function layShots(shots: SmoothPlan['shots'], track: string): void {
   }
 }
 
-/** Put the clips that were not cut one after the other from `start`, as they were. */
 function layLeftovers(ids: readonly string[], start: number): void {
   let next = start
   for (const id of ids) {
@@ -253,7 +210,6 @@ function layLeftovers(ids: readonly string[], start: number): void {
   }
 }
 
-/** A crossfade at each cut between shots that meet; answers how many cuts got one. */
 function crossfadeCuts(shots: SmoothPlan['shots'], frames: number): number {
   let added = 0
   for (let index = 1; index < shots.length; index += 1) {
@@ -266,7 +222,6 @@ function crossfadeCuts(shots: SmoothPlan['shots'], frames: number): number {
   return added
 }
 
-/** The plan with a reason it has no shot, as the error says it. */
 function emptyPlanError(plan: SmoothPlan, songId: string): StudioError {
   return studioError({
     code: 'CONFLICT',
@@ -279,10 +234,6 @@ function emptyPlanError(plan: SmoothPlan, songId: string): StudioError {
   })
 }
 
-/**
- * Lay the plan on the timeline: one undo step, the beats marked, the shots placed and given the look.
- * @throws StudioError CONFLICT when the plan has no shot
- */
 export function applySmoothPlan(
   songId: string,
   beats: readonly number[],
@@ -329,7 +280,6 @@ export function applySmoothPlan(
   }
 }
 
-/** The song `songId` names, or the longest song on the timeline. */
 function resolveSong(songId: string | undefined): SongInfo {
   const songs = listSongs()
   const found = songId === undefined ? songs[0] : songs.find((song) => song.id === songId)
@@ -352,15 +302,10 @@ function resolveSong(songId: string | undefined): SongInfo {
   })
 }
 
-/** Whether a number of bars is one the edit offers. */
 export function isShotBars(value: unknown): value is (typeof SMOOTH_SHOT_BARS)[number] {
   return SMOOTH_SHOT_BARS.some((bars) => bars === value)
 }
 
-/**
- * Find the song's beats, then lay out the timeline: what `studio.clips.smoothEditTimeline` and the dialog's
- * Apply run. Resolves with what was laid out.
- */
 export async function smoothEditTimeline(
   options: SmoothEditTimelineOptions = {},
 ): Promise<SmoothEditTimelineResult> {

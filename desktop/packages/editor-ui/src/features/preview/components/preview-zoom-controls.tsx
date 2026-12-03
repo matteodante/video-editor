@@ -40,7 +40,6 @@ export function PreviewZoomControls() {
           data-tooltip={t('preview.zoom.tooltip', { label: currentLabel })}
           aria-label={t('preview.zoom.ariaLabel', { label: currentLabel })}
           onKeyDown={(e) => {
-            // Space is reserved for global play/pause
             if (e.key === ' ' || e.code === 'Space') e.preventDefault()
           }}
         >

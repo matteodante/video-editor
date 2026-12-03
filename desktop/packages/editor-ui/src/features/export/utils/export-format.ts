@@ -1,8 +1,3 @@
-/**
- * Display formatting for the export surfaces: seconds to a compact runtime
- * string, bytes to a compact size string.
- */
-
 export function formatTime(seconds: number): string {
   if (seconds < 60) return `${Math.round(seconds)}s`
   const minutes = Math.floor(seconds / 60)

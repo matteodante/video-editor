@@ -98,7 +98,6 @@ interface SourceMonitorProps {
 
 const SOURCE_MONITOR_RESIZE_MIN_UPDATE_MS = 33
 
-// Height of the IO lane strip (matches the `h-2.5` container below).
 const SOURCE_IO_LANE_HEIGHT = 10
 
 function getDevicePixelRatio(): number {
@@ -223,14 +222,10 @@ const SourceMonitorContent = memo(function SourceMonitorContent({
   const [blobUrl, setBlobUrl] = useState<string>('')
   const media = useMediaLibraryStore((s) => s.mediaById[mediaId])
 
-  // Sync current media ID into source player store for I/O points
   useEffect(() => {
     if (!interactive) return
     useSourcePlayerStore.getState().setCurrentMediaId(mediaId)
     return () => {
-      // In React Strict Mode the source monitor may mount, clean up, and remount
-      // while still representing the same open panel. Only release ownership once
-      // the editor has actually switched away from this source monitor.
       if (useEditorStore.getState().sourcePreviewMediaId === mediaId) {
         return
       }
@@ -238,15 +233,12 @@ const SourceMonitorContent = memo(function SourceMonitorContent({
     }
   }, [interactive, mediaId])
 
-  // Auto-close if media is deleted
   useEffect(() => {
     if (!media) {
       onClose?.()
     }
   }, [media, onClose])
 
-  // Resolve the original source URL once. SourceComposition can swap to a
-  // ready proxy for video preview without losing the original fallback URL.
   useEffect(() => {
     let cancelled = false
     resolveMediaUrl(mediaId)
@@ -302,8 +294,6 @@ const SourceMonitorContent = memo(function SourceMonitorContent({
     </PlayerEmitterProvider>
   )
 })
-
-// -- Inner component (rendered inside provider tree) --
 
 interface SourceMonitorInnerProps {
   mediaId: string
@@ -439,8 +429,6 @@ function SourceMonitorInner({
     }
   }, [updateLayout])
 
-  // When media URL resolves, the preview host nodes mount after the initial
-  // layout pass. Force one more measurement so the source appears immediately.
   useEffect(() => {
     if (!src) return
     const rafId = requestAnimationFrame(() => {
@@ -454,7 +442,6 @@ function SourceMonitorInner({
   const setHoveredPanel = useSourcePlayerStore((s) => s.setHoveredPanel)
   const setPlayerMethods = useSourcePlayerStore((s) => s.setPlayerMethods)
 
-  // Reset hover and player methods on unmount
   useEffect(() => {
     if (!interactive) return
     return () => {
@@ -463,11 +450,9 @@ function SourceMonitorInner({
     }
   }, [interactive, setHoveredPanel, setPlayerMethods])
 
-  // Handle I/O shortcuts locally on this element (not global useHotkeys)
   const wrapperRef = useRef<HTMLDivElement>(null)
   const hadFocusRef = useRef(false)
 
-  // Create subclip from the marked range (design 1.6, D3): a record of the project, not an undo step.
   const handleCreateSubclip = useCallback(() => {
     if (!interactive) return
     const { inPoint: ip, outPoint: op, activeWindow: aw } = useSourcePlayerStore.getState()
@@ -479,7 +464,6 @@ function SourceMonitorInner({
       window: resolveSourceWindow(aw ?? null, durationInFrames),
     })
     if (made) {
-      // A subclip is project state: only a change that marks the project dirty reaches autosave.
       useTimelineSettingsStore.getState().markDirty()
       toast.success(
         t('editor.sourceMonitor.subclipCreated', {
@@ -494,7 +478,6 @@ function SourceMonitorInner({
     }
   }, [durationInFrames, fileName, interactive, mediaDuration, mediaFps, mediaId, t])
 
-  // Dragging the picture with a marked range starts the media drag with that range (D4).
   const inMark = useSourcePlayerStore((s) => (interactive ? (s.inPoint ?? null) : null))
   const outMark = useSourcePlayerStore((s) => (interactive ? (s.outPoint ?? null) : null))
   const openSubclipId = useSourcePlayerStore((s) =>
@@ -505,7 +488,6 @@ function SourceMonitorInner({
   )
   const dragCleanupRef = useRef<(() => void) | null>(null)
   const cleanupDrag = useCallback(() => {
-    // Only a drag this monitor started is cleared: another source's cached drag is not ours.
     if (!dragCleanupRef.current) return
     dragCleanupRef.current()
     dragCleanupRef.current = null
@@ -572,7 +554,6 @@ function SourceMonitorInner({
           clampOutMark(getExclusiveSourceOutPoint(currentSourceFrame, durationInFrames), win),
         )
       } else if (e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey && e.code === 'KeyS') {
-        // Alt+S: Create subclip (matched on the physical key: Option+S types a symbol on a Mac)
         e.preventDefault()
         e.stopPropagation()
         handleCreateSubclip()
@@ -589,7 +570,6 @@ function SourceMonitorInner({
   const handleMouseEnter = useCallback(() => {
     if (!interactive) return
     setHoveredPanel('source')
-    // Only grab focus if nothing meaningful is focused (avoid stealing from inputs)
     const active = document.activeElement
     if (active === document.body || wrapperRef.current?.contains(active)) {
       wrapperRef.current?.focus()
@@ -678,8 +658,6 @@ function SourceMonitorInner({
   )
 }
 
-// -- Playback controls for the source monitor --
-
 function SourcePlaybackControls({
   durationInFrames,
   fps,
@@ -704,8 +682,6 @@ function SourcePlaybackControls({
   const playbackRate = useClockPlaybackRate()
   const shuttleActiveRef = useRef(false)
   const lastFrame = Math.max(0, durationInFrames - 1)
-  // The open subclip's window: the monitor plays, scrubs and marks only inside it, with the parent's
-  // frame numbers (design 1.6, D3). Null for the whole file, where nothing below changes.
   const rawWindow = useSourcePlayerStore((s) => (interactive ? (s.activeWindow ?? null) : null))
   const windowStart = rawWindow ? Math.min(rawWindow.start, lastFrame) : null
   const windowEnd = rawWindow ? Math.min(rawWindow.end, durationInFrames) : null
@@ -793,13 +769,11 @@ function SourcePlaybackControls({
     [clearPreviewSourceFrame, player, updateFrameDisplay],
   )
 
-  // Play from the window's start when the playhead already sits on its last frame.
   const restartAtWindowEnd = useCallback(() => {
     const w = activeWindowRef.current
     if (w && currentFrameRef.current >= w.end - 1) commitSourceSeek(w.start)
   }, [commitSourceSeek])
 
-  // Bridge player methods into the source player store for keyboard shortcuts
   useEffect(() => {
     if (!interactive) return
     const setPlayerMethods = useSourcePlayerStore.getState().setPlayerMethods
@@ -877,7 +851,6 @@ function SourcePlaybackControls({
         replayingRef.current = false
       }
 
-      // Inside a subclip window playback stops on its last frame and never leaves it.
       const w = activeWindowRef.current
       if (w) {
         const last = w.end - 1
@@ -897,20 +870,13 @@ function SourcePlaybackControls({
     })
   }, [clock, commitSourceSeek, player, updateFrameDisplay])
 
-  // Opening a subclip puts the playhead on its first frame.
   useEffect(() => {
     if (windowStart === null) return
     player.pause()
     commitSourceSeek(windowStart)
-    // Only a different window moves the playhead.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [windowStart, windowEnd])
 
-  // Consume pending seek. Always pause → seek → (optionally) play so
-  // switching scenes lands a clean transition: no `player.play()` short-
-  // circuiting because the previous scene was still playing (the ref
-  // `imperativePlaying.current` blocks a second play), and the video
-  // element isn't decoding the old frame while the seek is in flight.
   const pendingSeekFrame = useSourcePlayerStore((s) => s.pendingSeekFrame)
   useEffect(() => {
     if (!interactive) return
@@ -934,14 +900,12 @@ function SourcePlaybackControls({
     commitSourceSeek(seekFrame)
   }, [commitSourceSeek, seekFrame])
 
-  // Read I/O points from store
   const inPoint = useSourcePlayerStore((s) => s.inPoint)
   const outPoint = useSourcePlayerStore((s) => s.outPoint)
   useEffect(() => {
     outPointRef.current = outPoint
   }, [outPoint])
 
-  // Progress bar with drag support
   const barRef = useRef<HTMLDivElement>(null)
   const draggingRef = useRef(false)
   const onMoveRef = useRef<((ev: MouseEvent) => void) | null>(null)
@@ -1094,7 +1058,6 @@ function SourcePlaybackControls({
     [flushBarSeekFrame, frameFromBarX, player, playing, scheduleBarSeekFrame],
   )
 
-  // Clean up document listeners on unmount
   useEffect(() => {
     return () => {
       pendingBarSeekFrameRef.current = null
@@ -1116,7 +1079,6 @@ function SourcePlaybackControls({
     }
   }, [])
 
-  // I/O marker positions as percentages
   const inPct = interactive
     ? getSourcePointPercent(inPoint === null ? null : inPoint - winStart, winLength)
     : null
@@ -1124,12 +1086,7 @@ function SourcePlaybackControls({
     ? getSourcePointPercent(outPoint === null ? null : outPoint - winStart, winLength)
     : null
 
-  // Draggable I/O handles + range
   const ioStripRef = useRef<HTMLDivElement>(null)
-  // Strip pixel width — handles position via `%` but need the px span to stay
-  // collapse-safe (they'd otherwise overlap into a block on a short range). The
-  // strip mounts late (only once an in/out point exists), so measure via the
-  // callback ref to catch that mount.
   const { width: ioStripWidth, measureRef: ioStripMeasureRef } = useMeasuredWidth(ioStripRef)
   const ioDragCleanupRef = useRef<(() => void) | null>(null)
 
@@ -1163,7 +1120,6 @@ function SourcePlaybackControls({
           const inRel = store().inPoint === null ? null : store().inPoint! - winStart
           const nextOut = winStart + clampDraggedSourceOutPoint(point - winStart, inRel, winLength)
           store().setOutPoint(nextOut)
-          // Out is exclusive — skim to the last included frame (out - 1).
           store().setPreviewSourceFrame(Math.max(0, nextOut - 1))
           return formatTime(nextOut)
         },
@@ -1199,7 +1155,6 @@ function SourcePlaybackControls({
           }
           store().setInPoint(nextRange.inPoint)
           store().setOutPoint(nextRange.outPoint)
-          // Skim the preview to the range's leading (in) edge as it slides.
           store().setPreviewSourceFrame(nextRange.inPoint)
           return `${formatTime(nextRange.inPoint)} → ${formatTime(nextRange.outPoint)}`
         },
@@ -1220,7 +1175,6 @@ function SourcePlaybackControls({
     return () => ioDragCleanupRef.current?.()
   }, [])
 
-  // Duration display when both I/O are set
   const ioDuration =
     interactive && inPoint !== null && outPoint !== null ? formatTime(outPoint - inPoint) : null
 
@@ -1243,7 +1197,6 @@ function SourcePlaybackControls({
     useSourcePlayerStore.getState().clearInOutPoints()
   }, [])
 
-  // Auto-stop playback at out point
   const replayingRef = useRef(false)
 
   useEffect(() => {

@@ -1,8 +1,3 @@
-/**
- * Video format fields for the export dialog: container, codec, quality and
- * resolution, each option gated by what the browser codec probe supported.
- */
-
 import { useTranslation } from 'react-i18next'
 import type { Dispatch, SetStateAction } from 'react'
 import { Label } from '@/components/ui/label'

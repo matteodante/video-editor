@@ -1,7 +1,3 @@
-/**
- * Transition Renderers - Barrel Export
- */
-
 export { registerBasicTransitions } from './basic'
 export { registerMotionTransitions } from './motion'
 export { registerWipeTransitions } from './wipe'

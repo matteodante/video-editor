@@ -1,30 +1,7 @@
-/**
- * Microphone recorder engine — a thin, framework-agnostic wrapper around
- * `getUserMedia` + `MediaRecorder` used by the timeline voiceover feature.
- *
- * Responsibilities:
- * - Acquire a mic stream (optionally a specific device) with the usual voice
- *   processing (echo cancellation / noise suppression / auto gain).
- * - Meter input level (RMS 0..1) via a dedicated {@link AudioContext} +
- *   `AnalyserNode`, starting the moment the stream is live so a picker can show
- *   levels before the user commits to recording.
- * - Record to a single {@link Blob} using the best-supported container/codec.
- * - Track wall-clock duration excluding paused spans.
- *
- * It deliberately does NOT route the mic to the speakers (no monitoring) to
- * avoid feedback, and knows nothing about the timeline, playback, or React.
- */
-
 import { createMicLevelMeter } from './meter'
 
-/**
- * How long the microphone may take to come up. `getUserMedia` has no timeout of its own: when the system's
- * permission prompt never shows (or never gets an answer) it waits for ever and the record button spins.
- * The desktop app asks the system first, so a real prompt is already answered by the time this runs.
- */
 const MIC_START_TIMEOUT_MS = 15_000
 
-/** The microphone did not come up in time ({@link MIC_START_TIMEOUT_MS}). */
 export class MicStartTimeoutError extends Error {
   constructor(what: string) {
     super(`${what} did not start within ${MIC_START_TIMEOUT_MS / 1000} seconds`)
@@ -32,7 +9,6 @@ export class MicStartTimeoutError extends Error {
   }
 }
 
-/** `promise`'s result, or a {@link MicStartTimeoutError}; `onLate` receives a result that arrives after it. */
 async function withStartTimeout<T>(
   promise: Promise<T>,
   what: string,
@@ -63,14 +39,9 @@ const MIME_CANDIDATES = [
   'audio/webm;codecs=opus',
   'audio/webm',
   'audio/ogg;codecs=opus',
-  'audio/mp4', // Safari
+  'audio/mp4',
 ] as const
 
-/**
- * Pick the first container/codec this browser can actually record. Returns an
- * empty string to let `MediaRecorder` choose its own default when none of the
- * known-good candidates are supported.
- */
 export function pickRecorderMimeType(): string {
   if (typeof MediaRecorder === 'undefined') {
     return ''
@@ -83,7 +54,6 @@ export function pickRecorderMimeType(): string {
   return ''
 }
 
-/** Map a recording mime type to a sensible file extension. */
 export function extensionForMimeType(mimeType: string): string {
   if (mimeType.includes('ogg')) return 'ogg'
   if (mimeType.includes('mp4')) return 'm4a'
@@ -93,25 +63,16 @@ export function extensionForMimeType(mimeType: string): string {
 export interface MicRecorderResult {
   blob: Blob
   mimeType: string
-  /** Recorded audio duration in milliseconds, excluding paused spans. */
   durationMs: number
 }
 
 export interface MicRecorderOptions {
   deviceId?: string
-  /** Suppress steady background noise (browser DSP). Default true. */
   noiseSuppression?: boolean
-  /** Auto-level the input. Default false (cleaner for narration). */
   autoGainControl?: boolean
-  /** Called ~30x/s with the current input level (RMS, 0..1) while a stream is live. */
   onLevel?: (level: number) => void
 }
 
-/**
- * Build the `audio` constraints shared by recording and the pre-record monitor.
- * Echo cancellation stays on (harmless, helps when monitoring on speakers);
- * noise suppression and auto gain are caller-controlled.
- */
 export function buildAudioConstraints(options: {
   deviceId?: string
   noiseSuppression?: boolean
@@ -134,13 +95,11 @@ export class MicRecorder {
   private chunks: Blob[] = []
   private mimeType = ''
 
-  /** Overridable so a test need not wait {@link MIC_START_TIMEOUT_MS}. */
   constructor(private readonly startTimeoutMs: number = MIC_START_TIMEOUT_MS) {}
 
   private meterStop: (() => void) | null = null
   private onLevel: ((level: number) => void) | undefined
 
-  // Duration accounting (excludes paused spans).
   private startedAtMs = 0
   private accumulatedMs = 0
 
@@ -148,11 +107,6 @@ export class MicRecorder {
     return this.state
   }
 
-  /**
-   * Acquire the mic and begin recording. Resolves once `MediaRecorder` has
-   * fired its `start` event, i.e. capture is genuinely underway — the caller
-   * uses that moment to align the recording with the playhead.
-   */
   async start(options: MicRecorderOptions = {}): Promise<void> {
     if (this.state !== 'idle') {
       throw new Error('MicRecorder is already active')
@@ -164,7 +118,6 @@ export class MicRecorder {
       video: false,
     }
 
-    // A stream that arrives after the timeout is released at once: nobody is going to use it.
     this.stream = await withStartTimeout(
       navigator.mediaDevices.getUserMedia(constraints),
       'The microphone',
@@ -178,7 +131,6 @@ export class MicRecorder {
     const recorder = this.mimeType
       ? new MediaRecorder(this.stream, { mimeType: this.mimeType })
       : new MediaRecorder(this.stream)
-    // The browser may have picked a different container than we requested.
     this.mimeType = recorder.mimeType || this.mimeType
     this.recorder = recorder
 
@@ -225,7 +177,6 @@ export class MicRecorder {
     this.state = 'recording'
   }
 
-  /** Duration recorded so far in ms, excluding paused spans. */
   elapsedMs(): number {
     if (this.state === 'recording') {
       return this.accumulatedMs + (performance.now() - this.startedAtMs)
@@ -233,10 +184,6 @@ export class MicRecorder {
     return this.accumulatedMs
   }
 
-  /**
-   * Stop recording and resolve with the assembled blob. Releases the mic and
-   * audio context. Safe to call from either recording or paused state.
-   */
   async stop(): Promise<MicRecorderResult> {
     const recorder = this.recorder
     if (!recorder || this.state === 'idle') {
@@ -268,7 +215,6 @@ export class MicRecorder {
     return { blob, mimeType, durationMs }
   }
 
-  /** Tear down the mic stream, recorder, and metering. Idempotent. */
   dispose(): void {
     this.state = 'idle'
     this.stopMetering()

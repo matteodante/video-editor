@@ -13,44 +13,29 @@ const logger = createLogger('LottieBrowserStore')
 
 export const LOTTIE_PAGE_SIZE = 24
 
-// Cancels the previous page fetch when a newer one starts, so superseded
-// requests don't linger on the network.
 let inFlightController: AbortController | null = null
 
 type LottieBrowserStatus = 'idle' | 'loading' | 'error'
 
 interface LottieBrowserState {
   category: LottieBrowseCategory
-  /** The committed (debounced) search query driving results. */
   query: string
-  /** Current 0-based page index. */
   page: number
-  /** Animations on the current page only. */
   items: LottieFilesAnimation[]
   status: LottieBrowserStatus
   error: string | null
-  /** True once the first fetch has resolved (avoids an initial empty-state flash). */
   hasFetched: boolean
-  /** True once the user asked for the catalogue; the tab itself never fetches. */
   hasStarted: boolean
-  /** Total matches across all pages, for the page counter. */
   totalCount: number
-  /** Animations with an import in flight. */
   importingIds: Set<string>
-  /** Animations already added to the media library this session. */
   importedIds: Set<string>
-  /** Animations whose last import attempt failed (click again to retry). */
   failedIds: Set<string>
-  /** Bumped on every fetch so late responses can be discarded. */
   requestId: number
 
   setCategory: (category: LottieBrowseCategory) => void
   setQuery: (query: string) => void
-  /** Start browsing: the panel's effect then loads page 1 for the current feed/query. */
   startBrowsing: () => void
-  /** Fetch a specific page for the current feed/query. */
   goToPage: (page: number) => Promise<void>
-  /** Reload from the first page (used on feed/query change). */
   refresh: () => Promise<void>
   importAnimation: (animation: LottieFilesAnimation) => Promise<void>
 }
@@ -98,14 +83,11 @@ export const useLottieBrowserStore = create<LottieBrowserState>()((set, get) => 
   goToPage: async (page) => {
     const target = Math.max(0, page)
 
-    // Cancel any in-flight fetch so a superseded page load doesn't linger.
     inFlightController?.abort()
     const controller = new AbortController()
     inFlightController = controller
 
     const requestId = get().requestId + 1
-    // Keep the existing grid visible during the fetch to avoid a flash; the
-    // pager is disabled via `status` while loading.
     set({ requestId, status: 'loading', error: null })
 
     const { category, query } = get()
@@ -127,7 +109,6 @@ export const useLottieBrowserStore = create<LottieBrowserState>()((set, get) => 
         hasFetched: true,
       })
     } catch (error) {
-      // A newer request aborted this one — it owns the loading/error state now.
       if (controller.signal.aborted) return
       if (get().requestId !== requestId) return
       logger.warn('Failed to load animations', error)
@@ -143,7 +124,6 @@ export const useLottieBrowserStore = create<LottieBrowserState>()((set, get) => 
     const state = get()
     if (state.importingIds.has(animation.id) || state.importedIds.has(animation.id)) return
 
-    // Mark in-flight and clear any prior failure (this may be a retry).
     set({
       importingIds: new Set(state.importingIds).add(animation.id),
       failedIds: withoutId(state.failedIds, animation.id),
@@ -162,13 +142,10 @@ export const useLottieBrowserStore = create<LottieBrowserState>()((set, get) => 
         attribution: buildLottieAttribution(animation),
       })
       if (!result) {
-        // The action reports failures as null (it surfaces them via its own
-        // notifications, which aren't visible from this tab) — flag the card.
         logger.warn('Import returned no media for animation', animation.id)
         markFailed()
         return
       }
-      // Imported, or already present in the library — either way it's available.
       set((current) => ({
         importingIds: withoutId(current.importingIds, animation.id),
         importedIds: new Set(current.importedIds).add(animation.id),

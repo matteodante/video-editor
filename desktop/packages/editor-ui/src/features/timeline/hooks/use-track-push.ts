@@ -14,16 +14,9 @@ interface TrackPushState {
   isActive: boolean
   startX: number
   currentDelta: number
-  /** Max frames the items can move left (negative direction clamp) */
   maxLeftFrames: number
 }
 
-/**
- * Hook for track push/pull — drag the left edge of a clip that has a gap
- * before it to move ALL items at or after that time position (across every
- * track) left or right.  The left clamp is the tightest gap across all
- * tracks so no overlaps are created.
- */
 export function useTrackPush(
   item: TimelineItem,
   timelineDuration: number,
@@ -79,10 +72,8 @@ export function useTrackPush(
       const deltaTime = pixelsToTime(deltaX)
       let deltaFrames = Math.round(deltaTime * fps)
 
-      // Clamp: can't push left beyond the tightest gap across all tracks
       deltaFrames = Math.max(deltaFrames, -stateRef.current.maxLeftFrames)
 
-      // Snap the anchor item's new start edge
       const anchorFrom = item.from + deltaFrames
       const { snappedFrame, snapTarget } = findSnapForFrame(anchorFrom)
       if (snapTarget) {
@@ -90,15 +81,11 @@ export function useTrackPush(
         deltaFrames = Math.max(deltaFrames, -stateRef.current.maxLeftFrames)
       }
 
-      // Update preview store
       const previewStore = useTrackPushPreviewStore.getState()
       if (previewStore.delta !== deltaFrames) {
         previewStore.setDelta(deltaFrames)
       }
 
-      // The delta is only read imperatively (mouseup commit) and by the
-      // preview store above; keeping it in React state re-rendered the clip
-      // on every pointer frame for nothing.
       stateRef.current.currentDelta = deltaFrames
 
       setActiveSnapTargetIfChanged({
@@ -126,7 +113,6 @@ export function useTrackPush(
 
   useEffect(() => {
     if (state.isActive) {
-      // Coalesce the pointer stream to one preview update per painted frame.
       const coalescedMouseMove = createRafCoalescedCallback(handleMouseMove)
       const queueMouseMove = (event: MouseEvent) => coalescedMouseMove.queue(event)
       const handleCoalescedMouseUp = () => {
@@ -158,7 +144,6 @@ export function useTrackPush(
       const { items: allItems, itemsByTrackId } = useItemsStore.getState()
       const cutFrame = item.from
 
-      // Collect ALL items at or after the anchor's position, across every track
       const shiftedIds = new Set<string>()
       for (const ti of allItems) {
         if (ti.from >= cutFrame) {
@@ -166,9 +151,6 @@ export function useTrackPush(
         }
       }
 
-      // Compute the tightest gap across all tracks.
-      // Per track, find the first shifted item and the last non-shifted item
-      // before it — the gap between them constrains the max leftward push.
       let minGap = Infinity
       for (const trackId in itemsByTrackId) {
         const trackItems = itemsByTrackId[trackId]

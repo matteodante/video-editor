@@ -3,10 +3,8 @@ import type { TimelineTrack } from './timeline'
 import type { Transition } from './transition'
 import type { ItemKeyframes } from './keyframe'
 
-// Export modes
 export type ExportMode = 'video' | 'audio'
 
-// Container formats
 export type VideoContainer = 'mp4' | 'mov' | 'webm' | 'mkv'
 export type AudioContainer = 'mp3' | 'aac' | 'wav'
 
@@ -18,44 +16,25 @@ export interface SourceVideoEncodingInfo {
   codec: string
 }
 
-/**
- * How timeline transcript subtitles are handled on export:
- * - `off`: no captions in the output.
- * - `burn`: rendered into the video frames (hardsub) — universal.
- * - `sidecar`: clean video + a separate `.srt` file downloaded alongside.
- * - `embedded`: soft, toggleable subtitle track. Only usable for containers
- *   whose muxer supports it (WebM/MKV); MP4/MOV can't (mediabunny WebVTT bug +
- *   poor player support), so the dialog doesn't offer it there.
- */
 export type SubtitleExportMode = 'off' | 'burn' | 'sidecar' | 'embedded'
 
 export interface ExportSettings {
   codec: 'h264' | 'h265' | 'vp8' | 'vp9' | 'av1' | 'prores'
   quality: 'low' | 'medium' | 'high' | 'ultra'
   resolution: { width: number; height: number }
-  /** Auto uses codec/resolution/FPS and, when available, source encoding metadata. */
   rateControl?: VideoRateControl
-  /** Target video bitrate in bits per second for custom VBR/CBR exports. */
   videoBitrate?: number
-  /** Dominant source encoding metadata used by source-aware Auto mode. */
   sourceVideo?: SourceVideoEncodingInfo
-  /** Copy the original bytes when the timeline is provably passthrough-safe. */
   smartCopy?: boolean
   audioBitrate?: string
   proResProfile?: 'proxy' | 'light' | 'standard' | 'hq' | '4444' | '4444-xq'
 }
 
-/**
- * Extended export settings for client-side rendering
- * Includes container format and export mode options
- */
 export interface ExtendedExportSettings extends ExportSettings {
   mode: ExportMode
   videoContainer?: VideoContainer
   audioContainer?: AudioContainer
-  /** How timeline transcript subtitles are handled (defaults to `burn`). */
   subtitleMode?: SubtitleExportMode
-  /** When true, ignores in/out points and exports the full timeline */
   renderWholeProject?: boolean
 }
 
@@ -65,10 +44,9 @@ export interface CompositionInputProps {
   width?: number
   height?: number
   tracks: TimelineTrack[]
-  transitions?: Transition[] // Transitions between clips
-  backgroundColor?: string // Hex color for canvas background
-  keyframes?: ItemKeyframes[] // Keyframe animations for items
+  transitions?: Transition[]
+  backgroundColor?: string
+  keyframes?: ItemKeyframes[]
   busAudioEq?: AudioEqSettings
-  /** Project-scoped master bus gain in dB (0 = unity). Applied to final mix. */
   masterBusDb?: number
 }

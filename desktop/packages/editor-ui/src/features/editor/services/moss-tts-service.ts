@@ -459,7 +459,6 @@ class MossTtsService {
     })
   }
 
-  /** Whether a complete model is already in OPFS (used for the first-use size hint). */
   async isModelCached(): Promise<boolean> {
     if (!this.isSupported()) return false
 
@@ -471,7 +470,6 @@ class MossTtsService {
     }
   }
 
-  /** Remove what a cancelled download left in OPFS; a complete model stays. */
   private async cleanupPartialModel(): Promise<void> {
     try {
       await this.requestWorker('cleanup', {})
@@ -569,8 +567,6 @@ class MossTtsService {
     try {
       await this.ensurePrepared(onProgress, signal)
     } catch (error) {
-      // Partial files are never reused (the model is all-or-nothing), so a failed or
-      // cancelled download must not leave them in OPFS.
       await this.cleanupPartialModel()
       if (signal?.aborted) {
         throw this.abortError()

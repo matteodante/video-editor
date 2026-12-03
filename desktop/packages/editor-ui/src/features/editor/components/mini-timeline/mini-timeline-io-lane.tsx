@@ -18,14 +18,6 @@ import {
 import { MINI_TIMELINE_IO_HANDLE_WIDTH, MINI_TIMELINE_IO_LANE_HEIGHT } from './constants'
 import { formatTimecodeCompact } from '@/shared/utils/time-utils'
 
-/**
- * The IO bar's own lane (DaVinci-style). Renders the in/out range strip (drag
- * the body to slide the whole range, preserving length) and the in/out drag
- * handles, mirroring the Edit-workspace in/out markers. While dragging it pins
- * the host playhead via `suppressPlayheadPreviewRef` so the playhead doesn't
- * chase the markers while the preview canvas keeps updating. The guide lines
- * that span the track rows below live in {@link MiniTimelineAnnotations}.
- */
 export const MiniTimelineIoLane = memo(function MiniTimelineIoLane({
   model,
   timelineMaxFrame,
@@ -45,8 +37,6 @@ export const MiniTimelineIoLane = memo(function MiniTimelineIoLane({
   const fps = useTimelineSettingsStore((s) => s.fps)
 
   const laneRef = useRef<HTMLDivElement>(null)
-  // Lane pixel width — the ratios above render fluidly, but the handles need the
-  // real span in px to avoid overlapping into a block when the range is narrow.
   const { width: laneWidth, measureRef: laneMeasureRef } = useMeasuredWidth(laneRef)
   const dragCleanupRef = useRef<(() => void) | null>(null)
   const maxFrameRef = useRef(timelineMaxFrame)
@@ -58,12 +48,8 @@ export const MiniTimelineIoLane = memo(function MiniTimelineIoLane({
   const fpsRef = useRef(fps)
   fpsRef.current = fps
 
-  // Tear down any in-flight drag if the lane unmounts mid-gesture.
   useEffect(() => () => dragCleanupRef.current?.(), [])
 
-  // Drag the whole strip to slide the in/out range together, preserving its
-  // length (mirrors the Edit-workspace ruler range drag: no history per move,
-  // mark dirty on release).
   const startRangeDrag = useCallback(
     (event: PointerEvent) => {
       const { in: startIn, out: startOut } = inOutRef.current
@@ -90,7 +76,6 @@ export const MiniTimelineIoLane = memo(function MiniTimelineIoLane({
           if (nextIn === lastIn) return label
           lastIn = nextIn
           setInOutPointsWithoutHistory(nextIn, nextIn + span)
-          // Preview follows the leading edge; the playhead stays put (suppressed).
           usePlaybackStore.getState().setPreviewFrame(nextIn)
           return label
         },
@@ -104,7 +89,6 @@ export const MiniTimelineIoLane = memo(function MiniTimelineIoLane({
       )
       if (!cleanup) return
       document.body.style.cursor = 'grabbing'
-      // Keep the preview live but pin the host playhead while dragging.
       suppressPlayheadPreviewRef.current = true
       dragCleanupRef.current = cleanup
     },
@@ -127,7 +111,6 @@ export const MiniTimelineIoLane = memo(function MiniTimelineIoLane({
           const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width))
           const frame = Math.round(ratio * maxFrameRef.current)
           setFrame(frame)
-          // Skim the preview to the boundary; out is exclusive, so show out - 1.
           const previewFrame = side === 'out' ? Math.max(0, frame - 1) : frame
           usePlaybackStore.getState().setPreviewFrame(previewFrame)
           return formatTimecodeCompact(frame, fpsRef.current)
@@ -141,7 +124,6 @@ export const MiniTimelineIoLane = memo(function MiniTimelineIoLane({
       )
       if (!cleanup) return
       document.body.style.cursor = 'col-resize'
-      // Keep the preview live but pin the host playhead while dragging.
       suppressPlayheadPreviewRef.current = true
       dragCleanupRef.current = cleanup
     },

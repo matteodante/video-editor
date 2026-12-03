@@ -15,11 +15,6 @@ import {
 } from './color-keyframes'
 import { evaluateAudioPulseParams, type AudioPulseFrameValues } from './trigger-wave-motion-layer'
 
-/**
- * Evaluate a trigger-wave effect's audio-pulse frame values once (or null when
- * the entry has no active pulse). Hoist this out of per-param loops so the
- * envelope math runs once per effect/frame rather than once per param.
- */
 function evaluateEffectAudioPulse(
   effectEntry: ItemEffect,
   relativeFrame: number,
@@ -35,7 +30,6 @@ function evaluateEffectAudioPulse(
   return evaluateAudioPulseParams(modulation, relativeFrame)
 }
 
-/** Map already-evaluated audio-pulse values to a single param's override. */
 function audioPulseParamValue(
   values: AudioPulseFrameValues,
   paramKey: string,
@@ -54,11 +48,6 @@ function audioPulseParamValue(
   }
 }
 
-/**
- * Procedural audio-pulse override for a trigger-wave param at a frame.
- * Returns null when the entry has no active pulse or the param isn't driven,
- * so callers fall through to keyframe/base resolution.
- */
 function getAudioPulseParamOverride(
   effectEntry: ItemEffect,
   relativeFrame: number,
@@ -256,7 +245,6 @@ export function getResolvedAnimatedEffectParamValue(
 
   const gpuEffect = effectEntry.effect
 
-  // Procedural audio-pulse takes precedence over keyframes/base for its params.
   const pulseOverride = getAudioPulseParamOverride(effectEntry, relativeFrame, paramKey)
   if (pulseOverride !== null) {
     return pulseOverride
@@ -328,7 +316,6 @@ export function resolveAnimatedGpuEffects(
     let nextParams = gpuEffect.params
     let paramsChanged = false
 
-    // Evaluate the audio-pulse envelope once per effect (not once per param).
     const audioPulseValues = evaluateEffectAudioPulse(effectEntry, relativeFrame)
 
     const paramKeys = new Set([
@@ -345,7 +332,6 @@ export function resolveAnimatedGpuEffects(
         continue
       }
 
-      // Procedural audio-pulse wins over keyframes/base for its driven params.
       const pulseOverride = audioPulseValues
         ? audioPulseParamValue(audioPulseValues, paramKey)
         : null

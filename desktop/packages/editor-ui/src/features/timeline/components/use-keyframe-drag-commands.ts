@@ -1,18 +1,3 @@
-/**
- * Keyframe graph panel — drag, selection, clipboard and removal commands.
- *
- * The snapshot-bracketed drag lifecycle (`onDragStart`/`onDragEnd`/
- * `onDragCancel`), the keyframe / keyframes / bezier move handlers, segment
- * easing, graph selection, copy/cut/paste, keyframe removal and keyframe
- * navigation.
- *
- * Everything the panel owns arrives as a parameter: the selected item and its
- * keyframe maps, the resolved editor callbacks (including the ones owned by
- * `useVectorKeyframeEditing`), the store selectors the panel read, and the
- * refs shared with the other keyframe-editing hooks. The two drag snapshot refs
- * are private to this hook — nothing else reads them.
- */
-
 import { useCallback, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react'
 import { toast } from 'sonner'
 import type { TFunction } from 'i18next'
@@ -97,11 +82,6 @@ interface UseKeyframeDragCommandsParams {
   valueScrubCreatedKeyframesRef: RefObject<Map<AnimatableProperty, string>>
 }
 
-/**
- * Materialize the vector half of a paste plan. Vector payloads need the clip's
- * resolved base transform; without one they are skipped and the caller falls
- * back to the scalar payloads.
- */
 function insertVectorPastePayloads({
   vectorPayloads,
   item,
@@ -134,7 +114,6 @@ function insertVectorPastePayloads({
   return insertedRefs
 }
 
-/** Report a finished paste: moved vs copied, plus any skipped keyframes. */
 function reportPasteOutcome({
   t,
   isCut,
@@ -194,11 +173,9 @@ export function useKeyframeDragCommands({
   promotedVectorDragIdsRef,
   valueScrubCreatedKeyframesRef,
 }: UseKeyframeDragCommandsParams) {
-  // Snapshot captured on drag start for undo batching.
   const dragSnapshotRef = useRef<TimelineSnapshot | null>(null)
   const dragSelectionSnapshotRef = useRef<KeyframeRef[] | null>(null)
 
-  // Handle drag start - capture snapshot for undo batching
   const handleDragStart = useCallback(() => {
     valueScrubCreatedKeyframesRef.current.clear()
     promotedVectorDragIdsRef.current.clear()
@@ -206,7 +183,6 @@ export function useKeyframeDragCommands({
     dragSelectionSnapshotRef.current = [...useKeyframeSelectionStore.getState().selectedKeyframes]
   }, [promotedVectorDragIdsRef, valueScrubCreatedKeyframesRef])
 
-  // Handle drag end - commit undo entry with pre-captured snapshot
   const handleDragEnd = useCallback(() => {
     const beforeSnapshot = dragSnapshotRef.current
     if (beforeSnapshot) {
@@ -223,8 +199,6 @@ export function useKeyframeDragCommands({
     dragSelectionSnapshotRef.current = null
   }, [promotedVectorDragIdsRef, valueScrubCreatedKeyframesRef])
 
-  // Pointer cancellation is not a commit: restore the exact pre-drag data and
-  // ephemeral keyframe selection without adding an undo entry.
   const handleDragCancel = useCallback(() => {
     const beforeSnapshot = dragSnapshotRef.current
     const beforeSelection = dragSelectionSnapshotRef.current
@@ -236,7 +210,6 @@ export function useKeyframeDragCommands({
     promotedVectorDragIdsRef.current.clear()
   }, [promotedVectorDragIdsRef, selectKeyframes, valueScrubCreatedKeyframesRef])
 
-  // Handle keyframe move in graph editor (no undo per call - batched via drag start/end)
   const handleKeyframeMove = useCallback(
     (ref: KeyframeRef, newFrame: number, newValue: number) => {
       const vector = ensureVectorKeyframeForLiveEdit(ref)
@@ -286,9 +259,6 @@ export function useKeyframeDragCommands({
       let remappedSelection = useKeyframeSelectionStore.getState().selectedKeyframes
       let selectionChanged = false
 
-      // Promote every legacy vector lane before applying any frame updates.
-      // Otherwise promoting the next selected legacy key replaces the lane and
-      // resets the key that was just moved earlier in the same drag commit.
       for (const entry of entries) {
         const identityRemap = promoteLegacyVectorEntryForMove({
           entry,
@@ -374,10 +344,6 @@ export function useKeyframeDragCommands({
     [_updateKeyframe, ensureVectorKeyframeForLiveEdit, selectedItemKeyframes],
   )
 
-  // Apply an easing change from the dopesheet's per-segment popover to explicit
-  // keyframe refs. Live drag frames (`commit: false`) go through the no-undo
-  // path and are bracketed by handleDragStart/handleDragEnd; everything else
-  // commits its own undo entry.
   const handleSegmentEasingChange = useCallback(
     (
       refs: KeyframeRef[],
@@ -405,13 +371,9 @@ export function useKeyframeDragCommands({
         })),
       )
     },
-    // `timelineActions` is an `import * as` module namespace — a stable, immutable
-    // reference, so it's intentionally not a dependency (consistent with the
-    // other keyframe handlers in this file).
     [_updateKeyframe, applyVectorKeyframeUpdates],
   )
 
-  // Handle selection change in graph editor
   const handleSelectionChange = useCallback(
     (keyframeIds: Set<string>) => {
       if (!selectedItemForEditor) return
@@ -448,7 +410,6 @@ export function useKeyframeDragCommands({
     ],
   )
 
-  // Handle property change in graph editor
   const handlePropertyChange = useCallback((property: AnimatableProperty | null) => {
     setSelectedProperty(property)
   }, [setSelectedProperty])
@@ -580,7 +541,6 @@ export function useKeyframeDragCommands({
     vectorBaseTransform,
   ])
 
-  // Handle removing keyframes
   const handleRemoveKeyframes = useCallback(
     (refs: KeyframeRef[]) => {
       if (!selectedItemForEditor) {
@@ -621,7 +581,6 @@ export function useKeyframeDragCommands({
     [keyframesByProperty, selectedItemForEditor, selectedItemKeyframes, vectorBaseTransform],
   )
 
-  // Handle navigation to a keyframe - convert clip-relative frame to absolute
   const handleNavigateToKeyframe = useCallback(
     (clipRelativeFrame: number) => {
       if (!selectedItemForEditor) return

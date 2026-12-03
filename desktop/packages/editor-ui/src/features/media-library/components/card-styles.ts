@@ -1,5 +1,3 @@
-/** Shared card wrapper classes for media and composition cards */
-
 export const CARD_GRID_BASE =
   'group relative panel-bg border-2 rounded-lg overflow-hidden transition-colors aspect-square flex flex-col'
 

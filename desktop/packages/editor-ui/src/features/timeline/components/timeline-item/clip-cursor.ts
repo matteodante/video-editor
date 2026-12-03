@@ -20,14 +20,6 @@ const SLIP_SLIDE_ITEM_TYPES: ReadonlySet<TimelineItem['type']> = new Set([
   'composition',
 ])
 
-/**
- * Resolve the Tailwind cursor class for a timeline clip given the active tool and
- * the current smart-trim / smart-body hover intent.
- *
- * Branch order is significant and mirrors the original inline ternary in
- * `TimelineItem` exactly — edge intents win over body intents, which win over the
- * tool-default cursors. Keep this behaviour-preserving when editing.
- */
 export function getClipCursorClass({
   trackLocked,
   activeTool,

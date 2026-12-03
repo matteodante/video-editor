@@ -1,4 +1,3 @@
-// Bridge for player timing context.
 export {
   useClock,
   useClockFrame,

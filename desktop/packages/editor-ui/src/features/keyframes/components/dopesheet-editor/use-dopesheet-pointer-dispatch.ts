@@ -1,11 +1,3 @@
-/**
- * Dopesheet pointer dispatch.
- * Owns the two marquee entry points the sheet exposes (row surface and timeline
- * background) and the wheel forwarding the docked Edit presentation uses to hand
- * its navigation gestures to the main timeline. Pure wiring: every collaborator,
- * including the marquee controller, is injected by the editor.
- */
-
 import { useCallback, useEffect, type RefObject } from 'react'
 import type { AnimatableProperty } from '@/types/keyframe'
 import type { PointerEvent as ReactPointerEvent } from 'react'
@@ -95,16 +87,11 @@ export interface UseLinkedTimelineWheelForwardingOptions {
   viewportInteractionEnabled: boolean
 }
 
-/** Forwards navigation gestures of a linked Edit sheet to the main timeline. */
 export function useLinkedTimelineWheelForwarding({
   rootRef,
   timelineScrollContainerRef,
   viewportInteractionEnabled,
 }: UseLinkedTimelineWheelForwardingOptions): void {
-  // Edit shares the main timeline axis and deliberately disables the local
-  // viewport mutators. Forward its navigation gestures to the main timeline's
-  // non-passive wheel listener so momentum, bounds, cursor anchoring, live DOM
-  // geometry, and store throttling remain one implementation.
   useEffect(() => {
     const root = rootRef.current
     const timeline = timelineScrollContainerRef?.current
@@ -112,9 +99,6 @@ export function useLinkedTimelineWheelForwarding({
 
     const forwardLinkedTimelineWheel = (event: WheelEvent) => {
       const isZoomGesture = event.ctrlKey || event.metaKey
-      // App.tsx prevents native browser zoom during document capture, so a
-      // Ctrl/Cmd-wheel event arrives here with defaultPrevented already set.
-      // It still needs to reach the main timeline's anchored zoom handler.
       if ((!isZoomGesture && event.defaultPrevented) || event.shiftKey || event.altKey) return
       event.preventDefault()
       event.stopPropagation()

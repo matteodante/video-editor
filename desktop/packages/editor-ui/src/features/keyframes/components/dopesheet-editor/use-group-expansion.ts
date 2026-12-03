@@ -1,12 +1,3 @@
-/**
- * Group expansion hook.
- * Owns expanded/collapsed state for property accordion groups, the
- * normalization effect that prunes/adds entries as groups appear and
- * disappear, and the auto-open-on-active-property behavior. Lives in a
- * separate hook from property filters because it depends on the grouped
- * rows that are derived from the filtered properties.
- */
-
 import { useCallback, useEffect, useState } from 'react'
 import type { AnimatableProperty } from '@/types/keyframe'
 import type { DopesheetPropertyGroup } from './dopesheet-types'
@@ -43,7 +34,6 @@ export function useGroupExpansion({
     onExpandedGroupsChange?.(expandedGroups)
   }, [expandedGroups, onExpandedGroupsChange])
 
-  // Keep expandedGroups in sync with the actual rendered groups
   useEffect(() => {
     const groupIds = new Set([
       ...groupedSheetRows.map((group) => group.id),
@@ -72,7 +62,6 @@ export function useGroupExpansion({
     })
   }, [groupedPropertyRows, groupedSheetRows])
 
-  // Auto-expand the group containing the selected property when it changes
   useEffect(() => {
     if (!activeSelectedProperty) return
 

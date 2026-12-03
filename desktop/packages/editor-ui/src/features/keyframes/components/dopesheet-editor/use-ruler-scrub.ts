@@ -17,7 +17,6 @@ import { setPointerCaptureSafely } from './dopesheet-utils'
 import { clampFrame } from './frame-utils'
 import { getFrameFromAxisX } from './layout'
 
-/** Frame under the pointer, derived from the live scroll geometry when available. */
 function getLiveRulerFrame({
   viewportX,
   fallbackFrame,
@@ -72,7 +71,6 @@ export interface UseRulerScrubParams {
   onScrubStart?: () => void
   onScrubEnd?: () => void
   onSkim?: (frame: number | null) => void
-  /** Applies a horizontal scroll of the linked timeline; returns pixels applied. */
   onRulerEdgeScroll?: (deltaPixels: number) => number
 }
 
@@ -86,16 +84,6 @@ export interface RulerScrub {
   handleRulerPointerUp: (event: React.PointerEvent<HTMLDivElement>) => void
 }
 
-/**
- * Ruler scrubbing for the dopesheet: the pointer drags the playhead, and holding
- * it near either edge auto-scrolls the linked timeline on an animation frame while
- * the scrub follows the scroll.
- *
- * Two render-time rebindings are deliberate and must survive any refactor:
- * `rulerScrubViewportRef` tracks the current viewport while no drag is active, and
- * `rulerEdgeScrollLoopRef` is reassigned every render so the rAF loop reads this
- * render's geometry instead of a stale closure.
- */
 export function useRulerScrub(params: UseRulerScrubParams): RulerScrub {
   const {
     disabled,

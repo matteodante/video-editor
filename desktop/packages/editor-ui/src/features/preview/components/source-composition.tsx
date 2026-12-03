@@ -113,7 +113,6 @@ function LottieSource({ src }: { src: string }) {
     renderer.ready.then(() => {
       loaded = renderer.isLoaded
     })
-    // Drive frames from the source clock imperatively (no per-frame React render).
     const tick = () => {
       if (loaded) {
         const total = renderer.totalFrames
@@ -517,7 +516,6 @@ function VideoSource({
     void run()
   }, [drawDecodedFrame, queueDirectionalPrewarm])
 
-  // Acquire/release pooled element when source changes.
   useEffect(() => {
     if (!activeSrc) return
 
@@ -751,7 +749,6 @@ function VideoSource({
     })
   }, [followSourcePlayerFrames, syncSourceFrame])
 
-  // Handle play/pause sync
   useEffect(() => {
     const video = videoRef.current
     if (!video || !activeSrc) return
@@ -882,7 +879,6 @@ function AudioSource({ mediaId, src }: { mediaId?: string; src: string }) {
     syncAudioFrame(clock.currentFrame)
   }, [clock, playing, syncAudioFrame])
 
-  // Handle play/pause
   useEffect(() => {
     const audio = audioRef.current
     if (!audio || !src) return

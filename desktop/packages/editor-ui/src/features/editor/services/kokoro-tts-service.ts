@@ -317,8 +317,6 @@ class KokoroTtsService {
 
       const cache = await cacheStorage.open(TRANSFORMERS_CACHE_NAME)
       const keys = await cache.keys()
-      // Both fragments must be on the same key, so a `model.onnx` from another model in
-      // the same cache bucket does not count as this one.
       const { cacheMatchFragments } = MODEL_CONFIGS[model]
       return keys.some((request) => {
         const url = request.url.toLowerCase()
@@ -329,12 +327,6 @@ class KokoroTtsService {
     }
   }
 
-  /**
-   * kokoro-js delegates downloads to transformers.js, which has no `signal` option, so the
-   * fetch it calls is wrapped for the duration of this generation: every request to the
-   * Kokoro repo (weights, config, tokenizer, voice) is given the caller's signal and is
-   * aborted with it. Other fetches are passed through untouched.
-   */
   private installAbortableModelFetch(signal: AbortSignal): () => void {
     const rawFetch = globalThis.fetch
     const originalFetch = rawFetch.bind(globalThis)
@@ -362,7 +354,6 @@ class KokoroTtsService {
     }
   }
 
-  /** Drop what an aborted first download left in Cache Storage; a complete model stays. */
   private async deleteIncompleteModelCache(model: KokoroTtsModel): Promise<void> {
     if (await this.isModelCached(model)) return
 

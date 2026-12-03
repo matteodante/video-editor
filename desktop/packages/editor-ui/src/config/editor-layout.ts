@@ -1,10 +1,3 @@
-/**
- * Editor density presets.
- *
- * `compact` is tuned to keep more of the editor visible on a 1920x1080 display.
- *
- * Prefer changing presets here before editing one-off component sizes.
- */
 const EDIT_DOPESHEET_COLUMN_WIDTH = 288
 
 const EDITOR_DENSITY_PRESETS = {
@@ -29,12 +22,8 @@ const EDITOR_DENSITY_PRESETS = {
     timelineMaxSize: 80,
     graphPanelSizeIncrease: 10,
     timelineHeaderHeight: 40,
-    // Ruler + its left-column header are kept equal so track rows align on both
-    // sides. The ruler now hosts a top IO lane (12px) + a shorter tick ruler.
     timelineTracksHeaderHeight: 34,
     timelineRulerHeight: 34,
-    // The Edit track header follows the classic dopesheet property column so
-    // both timeline surfaces share the same ruler and playhead origin.
     timelineSidebarWidth: EDIT_DOPESHEET_COLUMN_WIDTH,
     timelineMeterWidth: 84,
     timelineMixerWidth: 260,

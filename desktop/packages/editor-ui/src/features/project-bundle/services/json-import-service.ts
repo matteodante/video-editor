@@ -1,10 +1,3 @@
-/**
- * Lightweight JSON Import Service
- *
- * Imports project data from JSON snapshots for debugging, testing,
- * and restoring project structure.
- */
-
 import type { Project } from '@/types/project'
 import {
   ProjectSnapshot,
@@ -25,14 +18,10 @@ import { createProject, getAllMedia, associateMediaWithProject } from '@/_legacy
 import { migrateProject } from '@/shared/projects/migrations'
 import { remapSubclipFields } from '@/studio/subclips/remap'
 
-/**
- * Validate a snapshot without importing
- */
 export async function validateSnapshotData(data: unknown): Promise<SnapshotValidationResult> {
   const errors: SnapshotValidationError[] = []
   const warnings: SnapshotValidationWarning[] = []
 
-  // Check if it's an object
   if (!data || typeof data !== 'object') {
     errors.push({
       path: '',
@@ -44,7 +33,6 @@ export async function validateSnapshotData(data: unknown): Promise<SnapshotValid
 
   const snapshot = data as Record<string, unknown>
 
-  // Check version
   if (typeof snapshot.version !== 'string') {
     errors.push({
       path: 'version',
@@ -59,7 +47,6 @@ export async function validateSnapshotData(data: unknown): Promise<SnapshotValid
     })
   }
 
-  // Run Zod validation
   const validation = validateSnapshot(data)
   if (!validation.success && validation.errors) {
     const formattedErrors = formatValidationErrors(validation.errors)
@@ -99,7 +86,6 @@ export async function validateSnapshotData(data: unknown): Promise<SnapshotValid
     }
   }
 
-  // Verify checksum if present
   if (validation.success && validation.data?.checksum) {
     const checksumValid = await verifySnapshotChecksum(validation.data as ProjectSnapshot)
     if (!checksumValid) {
@@ -118,9 +104,6 @@ export async function validateSnapshotData(data: unknown): Promise<SnapshotValid
   }
 }
 
-/**
- * Parse JSON string to snapshot object
- */
 function parseSnapshotJson(jsonString: string): unknown {
   try {
     return JSON.parse(jsonString)
@@ -129,9 +112,6 @@ function parseSnapshotJson(jsonString: string): unknown {
   }
 }
 
-/**
- * Import a project from a snapshot
- */
 async function importProjectFromSnapshot(
   snapshot: ProjectSnapshot,
   options: SnapshotImportOptions = {},
@@ -146,7 +126,6 @@ async function importProjectFromSnapshot(
 
   const warnings: string[] = []
 
-  // Validate if not skipped
   if (!skipValidation) {
     const validation = await validateSnapshotData(snapshot)
     if (!validation.valid) {
@@ -155,7 +134,6 @@ async function importProjectFromSnapshot(
     warnings.push(...validation.warnings.map((w) => w.message))
   }
 
-  // Prepare project data
   const migrationResult = migrateProject(snapshot.project as Project)
   let project: Project = { ...migrationResult.project }
   if (migrationResult.migrated) {
@@ -166,7 +144,6 @@ async function importProjectFromSnapshot(
     warnings.push(appliedRange)
   }
 
-  // Generate new ID if requested
   if (generateNewIds) {
     project = {
       ...project,
@@ -175,19 +152,16 @@ async function importProjectFromSnapshot(
       updatedAt: Date.now(),
     }
 
-    // Generate new IDs for timeline items
     if (project.timeline) {
       const trackIdMap = new Map<string, string>()
       const itemIdMap = new Map<string, string>()
 
-      // Remap track IDs
       const newTracks = project.timeline.tracks.map((track) => {
         const newId = crypto.randomUUID()
         trackIdMap.set(track.id, newId)
         return { ...track, id: newId }
       })
 
-      // Remap item IDs and track references
       const newItems = project.timeline.items.map((item) => {
         const newId = crypto.randomUUID()
         itemIdMap.set(item.id, newId)
@@ -195,17 +169,15 @@ async function importProjectFromSnapshot(
           ...item,
           id: newId,
           trackId: trackIdMap.get(item.trackId) || item.trackId,
-          originId: newId, // Reset originId
+          originId: newId,
         }
       })
 
-      // Remap marker IDs
       const newMarkers = project.timeline.markers?.map((marker) => ({
         ...marker,
         id: crypto.randomUUID(),
       }))
 
-      // Remap transition IDs and clip references
       const newTransitions = project.timeline.transitions?.map((transition) => ({
         ...transition,
         id: crypto.randomUUID(),
@@ -214,7 +186,6 @@ async function importProjectFromSnapshot(
         rightClipId: itemIdMap.get(transition.rightClipId) || transition.rightClipId,
       }))
 
-      // Remap keyframe item references
       const newKeyframes = project.timeline.keyframes?.map((itemKeyframes) => ({
         ...itemKeyframes,
         itemId: itemIdMap.get(itemKeyframes.itemId) || itemKeyframes.itemId,
@@ -269,12 +240,10 @@ async function importProjectFromSnapshot(
     }
   }
 
-  // Override name if provided
   if (newProjectName) {
     project.name = newProjectName
   }
 
-  // Match media references to existing media
   const matchedMedia: SnapshotImportResult['matchedMedia'] = []
   const unmatchedMedia: string[] = []
 
@@ -284,7 +253,6 @@ async function importProjectFromSnapshot(
     for (const ref of snapshot.mediaReferences) {
       let matched = false
 
-      // Try to match by exact ID first
       const exactMatch = existingMedia.find((m) => m.id === ref.id)
       if (exactMatch) {
         matchedMedia.push({
@@ -296,7 +264,6 @@ async function importProjectFromSnapshot(
         continue
       }
 
-      // Try to match by content hash
       if (matchMediaByHash && ref.contentHash) {
         const hashMatch = existingMedia.find(
           (m) => m.contentHash && m.contentHash === ref.contentHash,
@@ -312,7 +279,6 @@ async function importProjectFromSnapshot(
         }
       }
 
-      // Try to match by filename and size
       if (matchMediaByName) {
         const nameMatch = existingMedia.find(
           (m) =>
@@ -336,7 +302,6 @@ async function importProjectFromSnapshot(
       }
     }
 
-    // Remap media IDs in timeline items
     if (project.timeline && matchedMedia.length > 0) {
       const mediaIdMap = new Map(matchedMedia.map((m) => [m.snapshotMediaId, m.localMediaId]))
 
@@ -351,7 +316,6 @@ async function importProjectFromSnapshot(
           return {
             ...item,
             mediaId: mediaIdMap.get(item.mediaId),
-            // Clear cached URLs so they get regenerated
             src: undefined,
             thumbnailUrl: undefined,
           }
@@ -360,16 +324,13 @@ async function importProjectFromSnapshot(
       })
     }
 
-    // Add warnings for unmatched media
     if (unmatchedMedia.length > 0) {
       warnings.push(`${unmatchedMedia.length} media file(s) could not be matched to existing media`)
     }
   }
 
-  // Save project to database
   await createProject(project)
 
-  // Associate matched media with project
   for (const match of matchedMedia) {
     await associateMediaWithProject(project.id, match.localMediaId)
   }
@@ -382,9 +343,6 @@ async function importProjectFromSnapshot(
   }
 }
 
-/**
- * Import a project from a JSON string
- */
 export async function importProjectFromJsonString(
   jsonString: string,
   options: SnapshotImportOptions = {},
@@ -398,13 +356,10 @@ export async function importProjectFromJsonString(
 
   return importProjectFromSnapshot(data as ProjectSnapshot, {
     ...options,
-    skipValidation: true, // Already validated
+    skipValidation: true,
   })
 }
 
-/**
- * Import a project from a file
- */
 async function importProjectFromFile(
   file: File,
   options: SnapshotImportOptions = {},
@@ -413,9 +368,6 @@ async function importProjectFromFile(
   return importProjectFromJsonString(text, options)
 }
 
-/**
- * Read snapshot from clipboard
- */
 async function readSnapshotFromClipboard(): Promise<ProjectSnapshot> {
   const text = await navigator.clipboard.readText()
   const data = parseSnapshotJson(text)
@@ -430,26 +382,19 @@ async function readSnapshotFromClipboard(): Promise<ProjectSnapshot> {
   return data as ProjectSnapshot
 }
 
-/**
- * Import a project from clipboard
- */
 export async function importProjectFromClipboard(
   options: SnapshotImportOptions = {},
 ): Promise<SnapshotImportResult> {
   const snapshot = await readSnapshotFromClipboard()
   return importProjectFromSnapshot(snapshot, {
     ...options,
-    skipValidation: true, // Already validated
+    skipValidation: true,
   })
 }
 
-/**
- * Show file picker and import snapshot
- */
 export async function showImportFilePicker(
   options: SnapshotImportOptions = {},
 ): Promise<SnapshotImportResult | null> {
-  // Create file input
   const input = document.createElement('input')
   input.type = 'file'
   input.accept = '.json,.freecut.json'

@@ -38,167 +38,117 @@ interface TimelineTranscriptCaptions {
   mediaId: string
   enabled: boolean
   updatedAt: number
-  /** Version of the stored media transcript these cues were generated from. */
   sourceTranscriptUpdatedAt?: number
-  /** Bump when transcript-to-caption phrase timing rules change. */
   timingVersion?: number
-  /** Source-relative transcript cues. Render/export trims them to the clip. */
   cues: TimelineTranscriptCaptionCue[]
   style?: TimelineTranscriptCaptionStyle
 }
 
-/** Sidechain ducking settings carried by a duck-source item. */
 export interface AudioDuckingSettings {
-  /** Attenuation applied to other audio while this item is audible, in dB (<= 0). */
   duckOthersDb: number
-  /** Ramp-down time into the duck, seconds (default 0.08). */
   attackSec?: number
-  /** Ramp-up time out of the duck, seconds (default 0.25). */
   releaseSec?: number
-  /** Restrict ducking to these tracks (default: all other audible tracks). */
   targetTrackIds?: string[]
 }
 
-// Base type for all timeline items (following Composition pattern)
 type BaseTimelineItem = {
   id: string
   trackId: string
-  from: number // Start frame (Composition convention)
-  durationInFrames: number // Duration in frames (Composition convention)
+  from: number
+  durationInFrames: number
   label: string
   mediaId?: string
-  compositionId?: string // Reference to a sub-composition for compound wrappers
-  originId?: string // Tracks lineage - items from same split share this for stable React keys
-  linkedGroupId?: string // Links paired timeline items like synced video/audio companions
-  // Trim properties for media items
-  trimStart?: number // Frames trimmed from start of source media
-  trimEnd?: number // Frames trimmed from end of source media
-  sourceStart?: number // Original start frame in source media (default 0)
-  sourceEnd?: number // Original end frame in source media (default sourceDuration)
-  sourceDuration?: number // Total duration of source media in frames (for boundary checks)
-  sourceFps?: number // Source media frame rate used for source* frame conversions
-  speed?: number // Playback speed multiplier (default 1.0, range 0.1-10.0)
-  // Speed curve (design 7.1): clip-relative keys with the speed linear between them. A video
-  // or audio clip's `speed` is its average, so every length calculation still holds. The store
-  // normaliser pins the keys to the clip's duration and drops the curve from a reversed clip.
+  compositionId?: string
+  originId?: string
+  linkedGroupId?: string
+  trimStart?: number
+  trimEnd?: number
+  sourceStart?: number
+  sourceEnd?: number
+  sourceDuration?: number
+  sourceFps?: number
+  speed?: number
   speedCurve?: SpeedCurve
-  // The remainder a cut leaves (design 7.1, section 4.6; review finding T4): the fractional part
-  // of the source position at the clip's first frame, as the fraction `num / den` of source
-  // frames. A cut or trim of any forward clip, curved or at one speed, can land between two
-  // source frames; the remainder is added to the mapping before the floor
-  // (`clipSourcePosition`), so the frames after the cut are the parent's. Absent means 0. A
-  // speed change, curve edit or edge stretch drops it; an old project's double is read as the
-  // nearest fraction up to 1,000,000 by the store normaliser.
   sourceFrameOffset?: SourceRemainder
-  isReversed?: boolean // Play media source range from end to start
-  reverseConformSrc?: string // Full-res prepared reversed media blob URL for export
-  reverseConformPath?: string // OPFS/workspace cache path for the full-res reversed media
-  reverseConformKey?: string // Cache key describing the full-res reversed source range
-  reverseConformPreviewSrc?: string // Proxy/preview prepared reversed media blob URL for smooth playback
-  reverseConformPreviewPath?: string // OPFS/workspace cache path for the preview reversed media
-  reverseConformPreviewKey?: string // Cache key describing the preview reversed source range
-  reverseConformPreviewUsesProxy?: boolean // Whether the preview reversed media was generated from a proxy
-  reverseConformPreviewIsSourceLevel?: boolean // Preview conform contains the entire reversed source
-  reverseConformPreviewSourceDuration?: number // Source duration, in source-native frames, used by the conform
-  reverseConformPreviewFps?: number // Frame rate of the source-level preview conform
+  isReversed?: boolean
+  reverseConformSrc?: string
+  reverseConformPath?: string
+  reverseConformKey?: string
+  reverseConformPreviewSrc?: string
+  reverseConformPreviewPath?: string
+  reverseConformPreviewKey?: string
+  reverseConformPreviewUsesProxy?: boolean
+  reverseConformPreviewIsSourceLevel?: boolean
+  reverseConformPreviewSourceDuration?: number
+  reverseConformPreviewFps?: number
   reverseConformStatus?: 'pending' | 'ready' | 'error'
-  // Timeline-frame offset into reverseConform{Src,PreviewSrc} where this clip starts
-  // playing. Set on split halves so they share the parent's conform but read
-  // different ranges. Omit/0 = play from the start of the conform.
   reverseConformLocalStart?: number
-  /** DroneClean shadow removal: the mark, ranges and cleaned pieces, in source frames. */
   shadowRemoval?: ShadowRemoval
-  // Transform properties (optional - defaults computed at render time)
   transform?: TransformProperties
-  // Optional bind-space parent. Missing on legacy and unparented items.
   transformParent?: TransformParentBinding
-  // Source-relative media crop (normalized edge ratios)
   crop?: CropSettings
-  // Audio properties (for video/audio items)
-  volume?: number // Volume in dB, -60 to +12 (default: 0)
-  audioFadeIn?: number // Audio fade in duration in seconds (default: 0)
-  audioFadeOut?: number // Audio fade out duration in seconds (default: 0)
-  audioFadeInCurve?: number // Audio fade in curve shape (-1..1, default: 0 linear)
-  audioFadeOutCurve?: number // Audio fade out curve shape (-1..1, default: 0 linear)
-  audioFadeInCurveX?: number // Audio fade in curve horizontal bias (0..1, default: ~0.52)
-  audioFadeOutCurveX?: number // Audio fade out curve horizontal bias (0..1, default: ~0.52)
-  audioPitchSemitones?: number // Clip pitch offset in semitones (-12..12)
-  audioPitchCents?: number // Fine pitch offset in cents (-100..100)
-  audioEqEnabled?: boolean // Master clip EQ on/off (default: true)
-  audioEqOutputGainDb?: number // Post-EQ output trim in dB
-  audioEqBand1Enabled?: boolean // Outer left EQ band on/off
+  volume?: number
+  audioFadeIn?: number
+  audioFadeOut?: number
+  audioFadeInCurve?: number
+  audioFadeOutCurve?: number
+  audioFadeInCurveX?: number
+  audioFadeOutCurveX?: number
+  audioPitchSemitones?: number
+  audioPitchCents?: number
+  audioEqEnabled?: boolean
+  audioEqOutputGainDb?: number
+  audioEqBand1Enabled?: boolean
   audioEqBand1Type?: import('@/types/audio').AudioEqBand1Type
   audioEqBand1FrequencyHz?: number
   audioEqBand1GainDb?: number
   audioEqBand1Q?: number
   audioEqBand1SlopeDbPerOct?: 6 | 12 | 18 | 24
-  audioEqLowCutEnabled?: boolean // Enable low cut / high-pass filter
-  audioEqLowCutFrequencyHz?: number // Low cut frequency in Hz
-  audioEqLowCutSlopeDbPerOct?: 6 | 12 | 18 | 24 // Low cut slope
+  audioEqLowCutEnabled?: boolean
+  audioEqLowCutFrequencyHz?: number
+  audioEqLowCutSlopeDbPerOct?: 6 | 12 | 18 | 24
   audioEqLowEnabled?: boolean
   audioEqLowType?: import('@/types/audio').AudioEqInnerBandType
-  audioEqLowGainDb?: number // Low shelf EQ gain in dB (default: 0)
-  audioEqLowFrequencyHz?: number // Low shelf center frequency in Hz
-  audioEqLowQ?: number // Low band Q for peak/notch/shelf shape
+  audioEqLowGainDb?: number
+  audioEqLowFrequencyHz?: number
+  audioEqLowQ?: number
   audioEqLowMidEnabled?: boolean
   audioEqLowMidType?: import('@/types/audio').AudioEqInnerBandType
-  audioEqLowMidGainDb?: number // Low-mid peaking EQ gain in dB (default: 0)
-  audioEqLowMidFrequencyHz?: number // Low-mid center frequency in Hz
-  audioEqLowMidQ?: number // Low-mid bandwidth/Q
-  audioEqMidGainDb?: number // Legacy center band gain in dB (default: 0)
+  audioEqLowMidGainDb?: number
+  audioEqLowMidFrequencyHz?: number
+  audioEqLowMidQ?: number
+  audioEqMidGainDb?: number
   audioEqHighMidEnabled?: boolean
   audioEqHighMidType?: import('@/types/audio').AudioEqInnerBandType
-  audioEqHighMidGainDb?: number // High-mid peaking EQ gain in dB (default: 0)
-  audioEqHighMidFrequencyHz?: number // High-mid center frequency in Hz
-  audioEqHighMidQ?: number // High-mid bandwidth/Q
+  audioEqHighMidGainDb?: number
+  audioEqHighMidFrequencyHz?: number
+  audioEqHighMidQ?: number
   audioEqHighEnabled?: boolean
   audioEqHighType?: import('@/types/audio').AudioEqInnerBandType
-  audioEqHighGainDb?: number // High shelf EQ gain in dB (default: 0)
-  audioEqHighFrequencyHz?: number // High shelf center frequency in Hz
-  audioEqHighQ?: number // High band Q for peak/notch/shelf shape
-  audioEqBand6Enabled?: boolean // Outer right EQ band on/off
+  audioEqHighGainDb?: number
+  audioEqHighFrequencyHz?: number
+  audioEqHighQ?: number
+  audioEqBand6Enabled?: boolean
   audioEqBand6Type?: import('@/types/audio').AudioEqBand6Type
   audioEqBand6FrequencyHz?: number
   audioEqBand6GainDb?: number
   audioEqBand6Q?: number
   audioEqBand6SlopeDbPerOct?: 6 | 12 | 18 | 24
-  audioEqHighCutEnabled?: boolean // Enable high cut / low-pass filter
-  audioEqHighCutFrequencyHz?: number // High cut frequency in Hz
-  audioEqHighCutSlopeDbPerOct?: 6 | 12 | 18 | 24 // High cut slope
-  /**
-   * Sidechain ducking: while THIS item is audible, other audio in the mix is
-   * attenuated by `duckOthersDb` with attack/release ramps. Scope with
-   * `targetTrackIds` (default: every other audible track). The source itself
-   * is never ducked by its own envelope.
-   */
+  audioEqHighCutEnabled?: boolean
+  audioEqHighCutFrequencyHz?: number
+  audioEqHighCutSlopeDbPerOct?: 6 | 12 | 18 | 24
   audioDucking?: AudioDuckingSettings
-  // Video properties (for video items)
-  fadeIn?: number // Video fade in duration in seconds (default: 0)
-  fadeOut?: number // Video fade out duration in seconds (default: 0)
-  // Visual effects (GPU shader effects)
+  fadeIn?: number
+  fadeOut?: number
   effects?: ItemEffect[]
-  // Procedural motion modifiers — continuous drift/breath/shake evaluated at
-  // render time (no baked keyframes). See @/types/motion.
   motionModifiers?: MotionModifier[]
-  // Named post-keyframe animation layers. Unlike Merge Keys, these remain
-  // independently removable and preserve the underlying editable animation.
   motionLayers?: MotionAnimationLayer[]
-  // Blend mode for layer compositing (default: 'normal')
   blendMode?: BlendMode
-  // Corner pin transform (perspective warp)
   cornerPin?: TimelineItemCornerPin
   transcriptCaptions?: TimelineTranscriptCaptions
 }
 
 export interface GeneratedCaptionSource {
-  /**
-   * `transcript` — generated from whisper speech-to-text segments.
-   * `ai-captions` — generated from vision-language-model frame descriptions
-   *   (e.g. LFM captioning). Distinguished so replace/remove flows can target
-   *   one kind without disturbing the other on the same clip.
-   * `subtitle-import` — imported from a sidecar subtitle file such as SRT/VTT.
-   * `embedded-subtitles` — extracted from an embedded media subtitle track.
-   */
   type: 'transcript' | 'ai-captions' | 'subtitle-import' | 'embedded-subtitles'
   clipId: string
   mediaId: string
@@ -207,34 +157,18 @@ export interface GeneratedCaptionSource {
   importedAt?: number
 }
 
-// Discriminated union types for different item types
 export type VideoItem = BaseTimelineItem & {
   type: 'video'
   src: string
-  audioSrc?: string // Optional source used for audio playback when visuals use a silent proxy
+  audioSrc?: string
   thumbnailUrl?: string
-  offset?: number // Trim offset in source video
-  embeddedAudioMuted?: boolean // Suppress embedded audio after unlinking from audio companion
-  // Source dimensions (intrinsic size from media metadata)
+  offset?: number
+  embeddedAudioMuted?: boolean
   sourceWidth?: number
   sourceHeight?: number
-  /** DroneClean stabilization: the clip's settings (the stabilized size is derived, never stored here). */
   stabilization?: StabilizationSettings
-  /**
-   * The clip's input colour profile (design 5.1, section 4.6): the transform that maps the
-   * source's code values to display-referred Rec.709. Unset means no input transform — nobody
-   * has answered for this clip yet; `none` means the user answered that it is not log. The GPU
-   * stage that draws it is slice 5.1c.
-   */
   inputColor?: ColorProfileId
-  /**
-   * The clip's creative look (design 5.1, sections 4.4 and 4.6; slice 5.2b): a `.cube` file in
-   * the workspace's looks library, applied after the input transform, and the 0…1 blend it is
-   * applied with. Only the look's id is stored, never its table; the `looks` feature switch and
-   * the look's render seat decide whether it is drawn.
-   */
   look?: ClipLook
-  /** DroneClean motion blur (design 7.2, section 4.7): absent is off; the identity at and below 1x. */
   motionBlur?: MotionBlurSettings
 }
 
@@ -242,7 +176,7 @@ export type AudioItem = BaseTimelineItem & {
   type: 'audio'
   src: string
   waveformData?: number[]
-  offset?: number // Trim offset in source audio
+  offset?: number
 }
 
 export type { TextLayoutDrafts, TextSingleLayoutDraft, TextSpan } from './text'
@@ -252,87 +186,41 @@ export type TextItem = BaseTimelineItem &
     type: 'text'
     text: string
     textSpans?: TextSpan[]
-    /**
-     * How `textSpans` flow: 'stack' (default) lays every span out as its own
-     * line group; 'inline' concatenates spans into one wrapped text stream so
-     * a span can recolor/underline words INSIDE a line (karaoke/keyword
-     * accents). Inline flow uses the first span's font/size/letter-spacing for
-     * the whole stream — per-span font/size differences are ignored there.
-     */
     spanLayout?: 'stack' | 'inline'
     textLayoutDrafts?: TextLayoutDrafts
     textStylePresetId?: TextStylePresetId
     textStyleScale?: number
-    /** Per-character/word/line animation (see src/types/text-motion.ts). */
     textMotion?: TextMotionSpec
     textRole?: 'caption'
     captionSource?: GeneratedCaptionSource
-    color: string // Text color (hex or oklch)
+    color: string
   }
 
 export type ImageItem = BaseTimelineItem & {
   type: 'image'
   src: string
   thumbnailUrl?: string
-  // Source dimensions (intrinsic size from media metadata)
   sourceWidth?: number
   sourceHeight?: number
 }
 
 export type LottieItem = BaseTimelineItem & {
   type: 'lottie'
-  src: string // blob URL to the Lottie JSON
+  src: string
   thumbnailUrl?: string
-  // Source dimensions (intrinsic size from the animation's w/h)
   sourceWidth?: number
   sourceHeight?: number
-  // Animation timing (from the Lottie's fr / op-ip), for timeline<->lottie frame mapping
   frameRate: number
   totalFrames: number
-  // Loop the animation when the clip outlives one playthrough (default true)
   loop?: boolean
-  // --- Editing controls (all optional; consumed by mapTimelineFrameToLottieFrame) ---
-  // `speed` and `isReversed` are inherited from BaseTimelineItem but note: Lottie
-  // uses a dedicated `reversed` flag so it never triggers video reverse-conform.
-  /** Play the animation backward. */
   reversed?: boolean
-  /** How the animation repeats while looping (default 'loop'). */
   loopMode?: 'loop' | 'pingpong'
-  /** First source frame of the animation to play (default 0). */
   segmentStart?: number
-  /** Last source frame of the animation to play (default totalFrames - 1). */
   segmentEnd?: number
-  /**
-   * Selected animation id for a multi-animation `.lottie` archive (default: the
-   * manifest's primary animation). Switching this re-derives the clip's
-   * timing/size from the chosen animation.
-   */
   animationId?: string
-  /**
-   * Selected dotLottie theme id — a named rule set (from the `.lottie` manifest)
-   * recoloring/retexting the animation's slots, applied via `setThemeData`.
-   * Undefined renders the animation as authored.
-   */
   themeId?: string
-  /**
-   * Per-layer text replacements for template Lotties, keyed by the text layer's
-   * stable key (see `extractLottieTextLayers`). Applied before render to both
-   * raw `.json` and `.lottie` archives (images inlined).
-   */
   textOverrides?: Record<string, string>
-  /**
-   * Per-color solid fill/stroke replacements for template Lotties, keyed by the
-   * color's stable ordinal key (see `extractLottieColorLayers`) with `#rrggbb`
-   * hex values. Applied before render to both raw `.json` and `.lottie`
-   * archives. Animated colors freeze to the chosen color; gradients are
-   * recolored via themes/slots, not here.
-   */
   colorOverrides?: Record<string, string>
-  /**
-   * Scalar/vector value-slot overrides keyed by slot id (see
-   * `extractLottieValueSlots`): a number for a scalar slot, `[x, y]` for a
-   * vector slot. Applied natively via dotlottie's slot setters after load.
-   */
   slotOverrides?: Record<string, number | [number, number]>
 }
 
@@ -347,37 +235,24 @@ export type ShapeType =
   | 'path'
 
 export interface ShapeStyleFields {
-  // Fill
   fillColor: string
   fillEnabled?: boolean
-  /** Solid remains the default for legacy projects. */
   fillType?: 'solid' | 'linear'
-  /** First color of a two-stop linear fill. `fillColor` remains its legacy fallback. */
   gradientStartColor?: string
-  /** Second color of a two-stop linear fill. */
   gradientEndColor?: string
-  /** Linear fill direction in degrees. Zero runs left-to-right. */
   gradientAngle?: number
-  // Stroke
   strokeColor?: string
   strokeWidth?: number
   strokeEnabled?: boolean
   strokeLineCap?: 'butt' | 'round' | 'square'
   strokeLineJoin?: 'miter' | 'round' | 'bevel'
   strokeMiterLimit?: number
-  /** Percentage of the outline at which the visible stroke begins (0-100). */
   trimPathStart?: number
-  /** Percentage of the outline at which the visible stroke ends (0-100). */
   trimPathEnd?: number
-  /** Rotates the trimmed stroke around the outline, in degrees. */
   trimPathOffset?: number
-  /** Stroke width at the beginning of the visible path, as a percentage. */
   taperStartWidth?: number
-  /** Stroke width at the end of the visible path, as a percentage. */
   taperEndWidth?: number
-  /** Percentage of the visible path used to blend from the start width. */
   taperStartLength?: number
-  /** Percentage of the visible path used to blend toward the end width. */
   taperEndLength?: number
 }
 
@@ -385,64 +260,39 @@ export type ShapeItem = BaseTimelineItem &
   ShapeStyleFields & {
     type: 'shape'
     shapeType: ShapeType
-    // Shape-specific
-    /**
-     * Corner rounding baked into the shape's PATH geometry (Rect, Triangle,
-     * Star, Polygon) — the stroke follows the rounded outline. Not the same
-     * property as `transform.cornerRadius`, which clips an item's rendered
-     * bounding box: setting THAT on a shape clips the box straight through
-     * the stroke instead of rounding the outline. Round a shape here.
-     */
     cornerRadius?: number
-    direction?: 'up' | 'down' | 'left' | 'right' // Triangle only
-    points?: number // Star (5 default), Polygon (6 default)
-    innerRadius?: number // Star only (ratio 0-1 of outer)
-    // Path shape (custom bezier path drawn with pen tool)
-    pathVertices?: import('@/types/masks').MaskVertex[] // Normalized 0-1 vertices for 'path' shapeType
-    /** Whether a custom path connects its final vertex back to its first. Legacy paths are closed. */
+    direction?: 'up' | 'down' | 'left' | 'right'
+    points?: number
+    innerRadius?: number
+    pathVertices?: import('@/types/masks').MaskVertex[]
     pathClosed?: boolean
-    // Mask properties
-    isMask?: boolean // When true, shape acts as mask for lower tracks
-    maskType?: 'clip' | 'alpha' // clip = hard edges, alpha = soft edges
-    maskFeather?: number // Feather amount for alpha masks (0-100px, default: 10)
-    maskOpacity?: number // Matte strength (0-100%, default: 100)
-    maskInvert?: boolean // Invert mask (show outside, hide inside)
+    isMask?: boolean
+    maskType?: 'clip' | 'alpha'
+    maskFeather?: number
+    maskOpacity?: number
+    maskInvert?: boolean
   }
 
-// Adjustment layer - applies effects to all items on tracks ABOVE this track
 export type AdjustmentItem = BaseTimelineItem & {
   type: 'adjustment'
-  // Uses existing effects?: ItemEffect[] from BaseTimelineItem
-  // Effects apply to all items on tracks ABOVE this track (higher track order)
 
-  // Optional: intensity control for all effects
-  effectOpacity?: number // 0-1, defaults to 1
+  effectOpacity?: number
 }
 
-/** Invisible, animatable Null Object; `controller` remains the persisted legacy discriminator. */
 export type ControllerItem = BaseTimelineItem & {
   type: 'controller'
   controllerKind: 'null'
   transform: TransformProperties
 }
 
-// Composition item - references a sub-composition (pre-comp)
 export type CompositionItem = BaseTimelineItem & {
   type: 'composition'
-  compositionId: string // References a SubComposition in compositions-store
-  /** Values customized on this instance of the reusable composition. */
+  compositionId: string
   compositionControlOverrides?: CompositionControlOverrides
-  // Dimensions of the sub-composition canvas
   compositionWidth: number
   compositionHeight: number
 }
 
-/**
- * A single cue inside a {@link SubtitleSegmentItem}. Times are seconds
- * relative to the segment's `from` (after speed scaling) — i.e. the same
- * model as imported SRT/VTT, so a cue payload survives `from` changes,
- * trims, and splits without rewriting timestamps.
- */
 export interface SubtitleSegmentCue {
   id: string
   startSeconds: number
@@ -450,26 +300,11 @@ export interface SubtitleSegmentCue {
   text: string
 }
 
-/**
- * One timeline item that owns an entire subtitle track's cues.
- *
- * Replaces the historical "one TextItem per cue" approach for
- * embedded-subtitle / SRT-import flows: instead of stamping out N
- * caption items, we get one segment that renders the active cue per
- * frame from `cues`, applying the segment's style block uniformly.
- *
- * Style fields mirror the subset of {@link TextItem}'s typography that
- * makes sense applied to all cues at once. Per-cue styling can be
- * layered on later via `cue.style?` if needed.
- */
 export type SubtitleSegmentItem = BaseTimelineItem &
   TextStyleFields & {
     type: 'subtitle'
-    /** Source-track origin (e.g. "Squid.Game.S02E01.mkv - en (Track 6)"). */
     sourceLabel?: string
-    /** How the cues were obtained — drives replace/refresh affordances. */
     source: SubtitleSegmentSource
-    /** Cue list, sorted by `startSeconds`. Times are segment-relative. */
     cues: SubtitleSegmentCue[]
     color: string
   }
@@ -497,7 +332,6 @@ export type SubtitleSegmentSource =
       importedAt: number
     }
 
-// Union type for all timeline items
 export type TimelineItem =
   | VideoItem
   | AudioItem
@@ -516,29 +350,23 @@ export interface TimelineTrack {
   kind?: 'video' | 'audio'
   height: number
   locked: boolean
-  syncLock?: boolean // Defaults to true - controls whether ripple edits propagate to this track
-  visible: boolean // Visual visibility (Eye icon)
-  muted: boolean // Audio muting (Volume icon)
+  syncLock?: boolean
+  visible: boolean
+  muted: boolean
   solo: boolean
-  volume?: number // Track gain in dB (default: 0)
-  audioEq?: AudioEqSettings // Per-track EQ (separate from per-clip EQ)
-  color?: string // Optional - tracks are generic containers, items have colors
+  volume?: number
+  audioEq?: AudioEqSettings
+  color?: string
   order: number
   items: TimelineItem[]
-  // Track grouping (subsequences)
-  parentTrackId?: string // ID of the Layer Group track this track belongs to
-  isGroup?: boolean // true = organizational Layer Group (no items, only children)
-  isCollapsed?: boolean // Whether the group's children are collapsed
+  parentTrackId?: string
+  isGroup?: boolean
+  isCollapsed?: boolean
 }
 
-// Project markers (user-created timeline markers)
 export interface ProjectMarker {
   id: string
   frame: number
-  /**
-   * Usually empty — every surface falls back to an ordinal name via
-   * `shared/timeline/marker-names`.
-   */
   label?: string
   color: string
 }

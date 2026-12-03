@@ -9,8 +9,6 @@ import { useItemsStore } from '../../stores/items-store'
 import { getTransitionBridgeBounds } from '../../utils/transition-preview-geometry'
 import { frameToPixelsNow } from '../../utils/zoom-conversions'
 
-// Cut-drop hit zones: wide enough to stay hittable when zoomed out, bounded so
-// neighbouring clips keep their own drop area.
 const TRANSITION_DROP_HIT_MIN_WIDTH_PX = 72
 const TRANSITION_DROP_HIT_MAX_WIDTH_PX = 240
 const TRANSITION_DROP_GHOST_MIN_WIDTH_PX = 32
@@ -26,10 +24,6 @@ interface UseTransitionDropPreviewParams {
   previewBaseItem: TimelineItemType
 }
 
-/**
- * Transition-drag state for one clip: whether a transition is being dragged,
- * the bridge ghost this clip anchors, and the cut-drop hit width.
- */
 export function useTransitionDropPreview({
   itemId,
   previewBaseItem,

@@ -5,11 +5,6 @@ interface FollowerDragGhostProps {
   width: number
 }
 
-/**
- * Ghost element for every item participating in an alt-drag, including the anchor.
- * Visibility and transform are controlled by the same RAF path so the whole
- * duplicate preview paints in lockstep.
- */
 export const FollowerDragGhost = memo(
   forwardRef<HTMLDivElement, FollowerDragGhostProps>(function FollowerDragGhost(
     { left, width },

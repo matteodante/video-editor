@@ -1,7 +1,3 @@
-/**
- * WorkspaceIndicator (native disk workspace switcher).
- */
-
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Check, ChevronDown, FolderOpen, Plus, Trash2 } from 'lucide-react'

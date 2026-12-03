@@ -25,7 +25,7 @@ export interface AudioEqSettings {
   lowMidGainDb?: number
   lowMidFrequencyHz?: number
   lowMidQ?: number
-  midGainDb?: number // Legacy center band retained for backward compatibility
+  midGainDb?: number
   highMidEnabled?: boolean
   highMidType?: AudioEqInnerBandType
   highMidGainDb?: number

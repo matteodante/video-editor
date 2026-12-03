@@ -23,27 +23,15 @@ export interface CompositionVisualSource {
   speed: number
 }
 
-/**
- * A single visual clip from the sub-composition, mapped into the parent
- * wrapper's local timeline. Multiple segments can cover a compound clip
- * when the sub-comp contains several video clips. Segments on lower tracks
- * (smaller `trackOrder`) render on top.
- */
 export interface CompositionVisualSegment {
   itemId: string
   mediaId: string
-  /** Source-media start frame (native source fps) */
   sourceStart: number
-  /** Source-media total duration in native source frames (for the media file, not the sub-clip) */
   sourceDurationFrames: number
   sourceFps: number
-  /** Effective speed = nested item speed × wrapper speed */
   speed: number
-  /** Wrapper-local start frame in parent timeline fps */
   from: number
-  /** Wrapper-local duration in parent timeline frames */
   durationInFrames: number
-  /** Track order from the sub-comp (smaller = visually higher) */
   trackOrder: number
 }
 
@@ -334,14 +322,6 @@ export function getCompositionOwnedAudioSources(params: {
   })
 }
 
-/**
- * Return ordered visual segments for a compound clip wrapper.
- * Each segment represents one video clip from the sub-comp that covers part
- * of the wrapper's displayed window. Nested composition items are recursed
- * into so arbitrarily deep compounds contribute their own video segments.
- * Segments are sorted with bottom tracks first so the DOM render order puts
- * top tracks on top.
- */
 export function getCompositionVisualSegments(params: {
   wrapper: TimelineItem
   parentFps: number
@@ -388,8 +368,6 @@ export function getCompositionVisualSegments(params: {
 
     if (mapped.type === 'video' && mapped.mediaId) {
       const sourceFps = mapped.sourceFps ?? mediaFpsById?.[mapped.mediaId] ?? parentFps
-      // `durationInFrames` is in project FPS; convert to source-native frames
-      // when falling back so `sourceDurationFrames` is always consistent.
       const sourceDurationFrames =
         mediaDurationFramesById?.[mapped.mediaId] ??
         mapped.sourceDuration ??
@@ -422,16 +400,12 @@ export function getCompositionVisualSegments(params: {
         segments.push({
           ...nested,
           from: mapped.from + nested.from,
-          // Collapse nested ordering onto the outer item's track so DOM
-          // layering respects the sub-comp's track stack, not the grandchild's.
           trackOrder,
         })
       }
     }
   }
 
-  // Higher trackOrder = visually lower. Render those first so lower-order
-  // (topmost) segments paint on top via DOM order.
   segments.sort((a, b) => b.trackOrder - a.trackOrder)
   return segments
 }

@@ -24,8 +24,6 @@ import { buildTransitionIndexes } from '../utils/transition-indexes'
 import type { LayoutPresetType, LayoutConfig, BentoLayoutItem } from '../utils/bento-layout'
 import type { TimelineItem } from '@/types/timeline'
 
-// â”€â”€ Built-in presets â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
 interface BuiltInPreset {
   type: LayoutPresetType
   labelKey: string
@@ -43,8 +41,6 @@ const BUILT_IN_PRESETS: BuiltInPreset[] = [
   { type: 'grid', labelKey: 'timeline.bento.presetGrid3', cols: 3, rows: 3 },
 ]
 
-// â”€â”€ Item type colors â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
 const ITEM_TYPE_COLORS: Record<string, { bg: string; border: string }> = {
   video: { bg: 'bg-blue-500/60', border: 'border-blue-400/80' },
   image: { bg: 'bg-green-500/60', border: 'border-green-400/80' },
@@ -58,8 +54,6 @@ const DEFAULT_COLOR = { bg: 'bg-muted-foreground/40', border: 'border-muted-fore
 function getItemColor(type: string) {
   return ITEM_TYPE_COLORS[type] ?? DEFAULT_COLOR
 }
-
-// â”€â”€ Number input helper â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 function NumberInput({
   label,
@@ -88,8 +82,6 @@ function NumberInput({
     </div>
   )
 }
-
-// â”€â”€ Layout canvas item â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 interface CanvasItemRect {
   id: string
@@ -151,8 +143,6 @@ function CanvasItem({
   )
 }
 
-// â”€â”€ Layout canvas â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
 function LayoutCanvas({
   chainOrder,
   onSwap,
@@ -161,7 +151,6 @@ function LayoutCanvas({
   config,
   itemsLookup,
 }: {
-  /** Ordered chains — each chain is a group of item IDs sharing one layout cell */
   chainOrder: string[][]
   onSwap: (fromIndex: number, toIndex: number) => void
   canvasWidth: number
@@ -173,7 +162,6 @@ function LayoutCanvas({
   const containerRef = useRef<HTMLDivElement>(null)
   const [containerWidth, setContainerWidth] = useState(0)
 
-  // Measure container width
   useEffect(() => {
     const el = containerRef.current
     if (!el) return
@@ -186,7 +174,6 @@ function LayoutCanvas({
     return () => observer.disconnect()
   }, [])
 
-  // Compute display scale (guard against zero/missing canvas dimensions)
   const safeCanvasWidth = canvasWidth > 0 ? canvasWidth : 1920
   const safeCanvasHeight = canvasHeight > 0 ? canvasHeight : 1080
   const aspectRatio = safeCanvasWidth / safeCanvasHeight
@@ -194,7 +181,6 @@ function LayoutCanvas({
   const displayHeight = containerWidth > 0 ? displayWidth / aspectRatio : 200
   const scale = containerWidth > 0 ? displayWidth / safeCanvasWidth : 1
 
-  // Build one layout item per chain (representative = first item in chain)
   const layoutItems: BentoLayoutItem[] = useMemo(() => {
     return chainOrder.map((chain) => {
       const repId = chain[0]!
@@ -213,7 +199,6 @@ function LayoutCanvas({
     return computeLayout(layoutItems, safeCanvasWidth, safeCanvasHeight, config)
   }, [layoutItems, safeCanvasWidth, safeCanvasHeight, config])
 
-  // Convert center-relative coords to absolute top-left, then scale — one rect per chain
   const canvasRects: CanvasItemRect[] = useMemo(() => {
     const cx = safeCanvasWidth / 2
     const cy = safeCanvasHeight / 2
@@ -225,7 +210,6 @@ function LayoutCanvas({
       const h = t?.height ?? safeCanvasHeight
       const absLeft = cx + (t?.x ?? 0) - w / 2
       const absTop = cy + (t?.y ?? 0) - h / 2
-      // Build label: show all item labels in the chain
       const label =
         chain.length === 1
           ? (item?.label ?? repId.slice(0, 6))
@@ -242,13 +226,11 @@ function LayoutCanvas({
     })
   }, [chainOrder, transformsMap, itemsLookup, safeCanvasWidth, safeCanvasHeight, scale])
 
-  // Drag state
   const [dragIndex, setDragIndex] = useState<number | null>(null)
   const [dragOffset, setDragOffset] = useState<{ x: number; y: number } | null>(null)
   const [dropTargetIndex, setDropTargetIndex] = useState<number | null>(null)
   const dragStartPos = useRef<{ x: number; y: number } | null>(null)
 
-  // Hit-test: find which canvas rect the cursor is over
   const hitTest = useCallback(
     (clientX: number, clientY: number): number | null => {
       const el = containerRef.current
@@ -267,7 +249,6 @@ function LayoutCanvas({
     [canvasRects],
   )
 
-  // Window-level mouse handlers for drag
   useEffect(() => {
     if (dragIndex === null) return
 
@@ -331,8 +312,6 @@ function LayoutCanvas({
   )
 }
 
-// â”€â”€ Preset strip â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
 type SelectedPreset = { kind: 'builtin'; index: number } | { kind: 'custom'; id: string }
 
 function buildChainOrder(
@@ -372,14 +351,11 @@ function BentoLayoutDialogBody({
   const [selected, setSelected] = useState<SelectedPreset>({ kind: 'builtin', index: 0 })
   const [gap, setGap] = useState(0)
   const [padding, setPadding] = useState(0)
-  /** Chain order — each entry is a chain (group of transition-connected item IDs) */
   const [chainOrder, setChainOrder] = useState<string[][]>(() => initialChainOrder)
 
-  // Save preset inline state
   const [isSaving, setIsSaving] = useState(false)
   const [presetName, setPresetName] = useState('')
 
-  // Look up items from store (reactive)
   const items = useItemsStore((state) => state.items)
   const itemsLookup = useMemo(() => {
     const map = new Map<string, TimelineItem>()
@@ -434,7 +410,6 @@ function BentoLayoutDialogBody({
     const flatIds = chainOrder.flat()
     if (flatIds.length < 2) return
     const cfg = resolveConfig()
-    // Pass user's drag-swap ordered chains to preserve layout order
     applyBentoLayout(flatIds, canvasWidth, canvasHeight, cfg, chainOrder)
     close()
   }, [chainOrder, canvasWidth, canvasHeight, resolveConfig, close])
@@ -462,10 +437,8 @@ function BentoLayoutDialogBody({
   const handleSelectPreset = useCallback(
     (sel: SelectedPreset) => {
       setSelected(sel)
-      // Reset chain order to original when switching presets
       setChainOrder(initialChainOrder)
 
-      // For custom presets, also apply their gap/padding
       if (sel.kind === 'custom') {
         const preset = customPresets.find((p) => p.id === sel.id)
         if (preset) {
@@ -624,8 +597,6 @@ function BentoLayoutDialogBody({
   )
 }
 
-// â”€â”€ Main dialog â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
 export function BentoLayoutDialog() {
   const isOpen = useBentoLayoutDialogStore((s) => s.isOpen)
   const itemIds = useBentoLayoutDialogStore((s) => s.itemIds)
@@ -642,7 +613,6 @@ export function BentoLayoutDialog() {
     (s) => s.currentProject?.metadata.height ?? DEFAULT_PROJECT_HEIGHT,
   )
 
-  // Build transition chains when dialog opens
   const transitions = useTransitionsStore((s) => s.transitions)
   const dialogBodyKey = useMemo(
     () =>

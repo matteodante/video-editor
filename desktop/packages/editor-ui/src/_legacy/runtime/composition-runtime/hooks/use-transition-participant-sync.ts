@@ -12,9 +12,7 @@ export interface TransitionSyncParticipant {
   playbackRate: number
   sequenceFrameOffset: number
   role: 'leader' | 'follower'
-  /** The clip's speed curve (design 7.1); the sync places the element by it. */
   speedCurve?: SpeedCurve
-  /** The cut's remainder, exact (design 7.1, section 4.6). */
   sourceFrameOffset?: SourceRemainder
 }
 
@@ -55,9 +53,6 @@ export function useTransitionParticipantSync(
       for (const participant of participants) {
         const video = pool.getClipElement(participant.poolClipId)
         if (!video) continue
-        // The preview transition session owns held elements, including A-A
-        // source-time ramps. Nominal sequence sync would overwrite its exact
-        // target time and playback rate once per clock frame.
         if (video.dataset.transitionHold === '1') continue
 
         const relativeFrame = sequenceLocalFrame - participant.sequenceFrameOffset
@@ -66,8 +61,6 @@ export function useTransitionParticipantSync(
         const clampTime = (time: number) => Math.min(Math.max(0, time), videoDuration - 0.05)
 
         if (relativeFrame < 0) {
-          // Skip premount pause/seek if the element is held by a transition
-          // session — the canvas overlay needs it playing for frame reads.
           if (video.dataset.transitionHold !== '1') {
             const premountTarget = clampTime(startTime)
             if (!video.paused) {

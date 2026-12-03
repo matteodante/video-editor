@@ -214,9 +214,6 @@ function resolveSlipDelta(options: {
   linkedSelectionEnabled: boolean
 }): SlipSlideClampResult {
   const { currentItem, deltaFrames, fps, clampSlipDelta, allItems, transitions } = options
-  // Convert timeline frame delta to source frame delta.
-  // Inverted: drag right → source window moves left (reveals earlier content),
-  // matching DaVinci Resolve convention.
   const { speed, sourceFps } = getSourceProperties(currentItem)
   const effectiveSourceFps = sourceFps ?? fps
   const sourceFramesDelta = -timelineToSourceFrames(deltaFrames, speed, fps, effectiveSourceFps)
@@ -259,7 +256,6 @@ function resolveSlipDelta(options: {
 
 function syncSlipPreview(options: { itemId: string; trackId: string; clamped: number }): void {
   const { itemId, trackId, clamped } = options
-  // Update preview store
   const previewStore = useSlipEditPreviewStore.getState()
   if (previewStore.itemId !== itemId || previewStore.trackId !== trackId) {
     previewStore.setPreview({
@@ -284,8 +280,6 @@ function commitDragLocalState(refs: SlipSlideLocalRefs, result: SlipSlideClampRe
     return
   }
   latestDeltaRef.current = clamped
-  // Only constraint transitions are rendered (they drive the halo/label), so a
-  // delta-only frame must not re-render the clip; the commit reads the ref.
   if (constraintChanged) {
     setState((prev) => ({
       ...prev,
@@ -332,7 +326,6 @@ function snapSlideDelta(options: {
     getSnapThresholdFrames,
   } = options
   let { deltaFrames } = options
-  // Apply snapping for slide (clip edges snap to items/playhead/grid)
   if (!isSnapEnabled()) return deltaFrames
   const targets = slideContext?.snapTargets ?? getMagneticSnapTargets()
   const excludeIds =
@@ -499,7 +492,6 @@ function syncSlidePreview(options: {
   clamped: number
 }): void {
   const { itemId, storeItem, leftNeighborId, rightNeighborId, clamped } = options
-  // Update preview store
   const previewStore = useSlideEditPreviewStore.getState()
   if (
     previewStore.itemId !== itemId ||
@@ -616,14 +608,6 @@ function buildSlideLinkedUpdates(options: {
   return linkedPreviewUpdates
 }
 
-/**
- * Hook for handling slip and slide editing on timeline items.
- *
- * Slip: shifts source content within a fixed clip window.
- * Slide: moves clip on timeline, adjusting adjacent neighbors.
- *
- * Only operates on source-bounded items (video/audio/compound wrappers).
- */
 export function useTimelineSlipSlide(
   item: TimelineItem,
   timelineDuration: number,
@@ -663,10 +647,6 @@ export function useTimelineSlipSlide(
     (delta: number, leftNeighborId: string | null, rightNeighborId: string | null) => number
   >((_delta: number, _leftNeighborId: string | null, _rightNeighborId: string | null) => 0)
 
-  /**
-   * Find immediate edit neighbors (strict adjacency / transition-linked).
-   * Only adjacent neighbors get trimmed during slide.
-   */
   const findNeighbors = useCallback(() => {
     const allItems = useItemsStore.getState().items
     const currentItem = getItemFromStore()
@@ -711,9 +691,6 @@ export function useTimelineSlipSlide(
         [currentItem.id, leftNeighbor?.id ?? '', rightNeighbor?.id ?? ''].filter(Boolean),
       )
       const snapExcludeIds = new Set<string>(slideItemIds)
-      // Cache targets for the whole gesture even when snapping starts disabled.
-      // This lets S enable snapping mid-drag without rebuilding the gesture
-      // context (which also owns the stable preview bounds).
       const snapTargets = getMagneticSnapTargets()
       const primaryNearestNeighbors = findNearestNeighbors(currentItem, allItems)
       const leftNeighborNearestStart = leftNeighbor
@@ -813,8 +790,6 @@ export function useTimelineSlipSlide(
       })
       latestDeltaRef.current = 0
 
-      // Seed preview stores immediately so linked companions show their
-      // overlays on the same frame as the primary clip (no 1-frame delay).
       if (mode === 'slip') {
         useSlipEditPreviewStore.getState().setPreview({
           itemId: item.id,
@@ -823,9 +798,6 @@ export function useTimelineSlipSlide(
         })
         slideGestureContextRef.current = null
       } else {
-        // Compute the effective slide range (tightest across all tracks),
-        // incorporating transition constraints so the initial limit box matches
-        // the bounds used during dragging.
         const allItems = useItemsStore.getState().items
         const transitions = useTransitionsStore.getState().transitions
         const sourceMinDelta = clampSlideDeltaRef.current(
@@ -872,7 +844,6 @@ export function useTimelineSlipSlide(
         )
       }
 
-      // Seed linked companion previews with zero-delta so their overlays appear immediately
       const linkedSelectionEnabled = useEditorStore.getState().linkedSelectionEnabled
       if (linkedSelectionEnabled) {
         const allItems = useItemsStore.getState().items
@@ -886,16 +857,10 @@ export function useTimelineSlipSlide(
           useLinkedEditPreviewStore.getState().setUpdates(updates)
         }
       }
-      // Note: clampSlideDelta intentionally omitted — it reads fps from store at
-      // call time, and including it would cause a TDZ error (defined after this hook).
     },
     [buildSlideGestureContext, findNeighbors, fps, getItemFromStore, item.id, setDragState],
   )
 
-  /**
-   * Clamp slip delta to source boundaries.
-   * slipDelta is in source-native frames.
-   */
   const clampSlipDelta = useCallback(
     (delta: number): number => {
       const currentItem = getItemFromStore()
@@ -907,16 +872,11 @@ export function useTimelineSlipSlide(
     [getItemFromStore],
   )
 
-  /**
-   * Clamp slide delta to neighbor source boundaries, timeline start,
-   * and non-adjacent clip boundaries (can't overlap clips across a gap).
-   */
   const clampSlideDelta = useCallback(
     (delta: number, leftNeighborId: string | null, rightNeighborId: string | null): number => {
       const currentItem = getItemFromStore()
       let clamped = delta
 
-      // Can't slide past timeline start
       if (currentItem.from + clamped < 0) {
         clamped = -currentItem.from
       }
@@ -926,7 +886,6 @@ export function useTimelineSlipSlide(
         [item.id, leftNeighborId, rightNeighborId].filter(Boolean) as string[],
       )
 
-      // Adjacent neighbors: clamp by source limits (standard slide behavior)
       if (leftNeighborId) {
         const leftNeighbor = allItems.find((i) => i.id === leftNeighborId)
         if (leftNeighbor) {
@@ -967,39 +926,33 @@ export function useTimelineSlipSlide(
         }
       }
 
-      // Clamp by linked companions' adjacent neighbors' source limits and
-      // treat non-adjacent clips across all participant tracks as walls.
       const linkedSelectionEnabled = useEditorStore.getState().linkedSelectionEnabled
       const participants = linkedSelectionEnabled
         ? getSynchronizedLinkedItems(allItems, currentItem.id)
         : [currentItem]
 
       for (const participant of participants) {
-        if (participant.id === currentItem.id) continue // primary already handled above
+        if (participant.id === currentItem.id) continue
 
         const pEnd = participant.from + participant.durationInFrames
         const participantExcludeIds = new Set<string>(slideItemIds)
         for (const p of participants) participantExcludeIds.add(p.id)
 
-        // Find this companion's own adjacent neighbors and clamp by their source limits
         for (const other of allItems) {
           if (other.trackId !== participant.trackId || other.id === participant.id) continue
           const otherEnd = other.from + other.durationInFrames
           if (otherEnd === participant.from) {
-            // Left-adjacent neighbor on companion's track
             participantExcludeIds.add(other.id)
             const { clampedAmount } = clampTrimAmount(other, 'end', clamped, fps)
             if (Math.abs(clampedAmount) < Math.abs(clamped)) clamped = clampedAmount
           }
           if (other.from === pEnd) {
-            // Right-adjacent neighbor on companion's track
             participantExcludeIds.add(other.id)
             const { clampedAmount } = clampTrimAmount(other, 'start', clamped, fps)
             if (Math.abs(clampedAmount) < Math.abs(clamped)) clamped = clampedAmount
           }
         }
 
-        // Non-adjacent clips on this companion's track act as walls
         const nearest = findNearestNeighbors(participant, allItems)
         if (nearest.leftNeighbor && !participantExcludeIds.has(nearest.leftNeighbor.id)) {
           const wallRight = nearest.leftNeighbor.from + nearest.leftNeighbor.durationInFrames
@@ -1013,7 +966,6 @@ export function useTimelineSlipSlide(
         }
       }
 
-      // Also check the primary clip's track for non-adjacent walls
       {
         const primaryEnd = currentItem.from + currentItem.durationInFrames
         const nearest = findNearestNeighbors(currentItem, allItems)
@@ -1259,7 +1211,6 @@ export function useTimelineSlipSlide(
     [fps],
   )
 
-  // Mouse move handler
   const handleMouseMove = useCallback(
     (e: MouseEvent) => {
       if (!stateRef.current.isActive || trackLocked) return
@@ -1305,7 +1256,6 @@ export function useTimelineSlipSlide(
         const transitions = useTransitionsStore.getState().transitions
         const keyframesByItemId = useKeyframesStore.getState().keyframesByItemId
 
-        // Apply snapping for slide (clip edges snap to items/playhead/grid)
         deltaFrames = snapSlideDelta({
           slideContext,
           storeItem,
@@ -1371,7 +1321,6 @@ export function useTimelineSlipSlide(
     ],
   )
 
-  // Mouse up handler — commits changes
   const handleMouseUp = useCallback(() => {
     if (!stateRef.current.isActive) return
 
@@ -1387,12 +1336,10 @@ export function useTimelineSlipSlide(
         }
       }
     } finally {
-      // Clear preview stores
       useSlipEditPreviewStore.getState().clearPreview()
       useSlideEditPreviewStore.getState().clearPreview()
       useLinkedEditPreviewStore.getState().clear()
 
-      // Clear drag state
       setDragState(null)
 
       setState({
@@ -1411,10 +1358,8 @@ export function useTimelineSlipSlide(
     }
   }, [item.id, setDragState])
 
-  // Setup/cleanup mouse event listeners
   useEffect(() => {
     if (state.isActive) {
-      // Coalesce the pointer stream to one preview/store update per painted frame.
       const coalescedMouseMove = createRafCoalescedCallback(handleMouseMove)
       const queueMouseMove = (event: MouseEvent) => coalescedMouseMove.queue(event)
       const handleCoalescedMouseUp = () => {
@@ -1436,8 +1381,6 @@ export function useTimelineSlipSlide(
   useEffect(
     () => () => {
       pendingStartCleanupRef.current?.()
-      // Effect dependency changes may replace the window listeners during an
-      // active gesture. Only a true unmount should abandon its preview state.
       if (stateRef.current.isActive) {
         useSlipEditPreviewStore.getState().clearPreview()
         useSlideEditPreviewStore.getState().clearPreview()
@@ -1450,7 +1393,6 @@ export function useTimelineSlipSlide(
     [],
   )
 
-  // Start slip/slide drag
   const handleSlipSlideStart = useCallback(
     (e: React.MouseEvent, mode: 'slip' | 'slide', options?: SlipSlideStartOptions) => {
       if (e.button !== 0) return

@@ -1,7 +1,3 @@
-//! Transitions against 0.1.11's own answers (`tests/fixtures/transitions-0.1.11.json`, made by
-//! `v2/tools/transition-fixture.mjs` running its planner, progress, participant spans and `packUniforms`): every
-//! window, progress, span and uniform word equal to its bits.
-
 use editor_core::keyframes::Bezier;
 use editor_core::transitions::{
     Property, Timing, Transition, participant_span, progress, resolve_windows, uniforms,

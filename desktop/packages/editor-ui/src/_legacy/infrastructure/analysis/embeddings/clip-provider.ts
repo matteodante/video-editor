@@ -1,12 +1,3 @@
-/**
- * Singleton provider over the CLIP image/text worker.
- *
- * Exposes three operations — `ensureReady`, `embedImages`, and
- * `embedTextForImages` — that together let the Scene Browser index
- * thumbnails and search them by free-form text queries, both running
- * off-thread so the UI stays responsive while the model downloads.
- */
-
 import { createLogger } from '@/shared/logging/logger'
 import { createClipWorker } from './create-clip-worker'
 import type { EmbeddingsOptions } from './types'
@@ -143,19 +134,6 @@ function runEmbed(request: EmbedRequest, options: EmbeddingsOptions = {}): Promi
   )
 }
 
-/**
- * Natural-sentence templates for CLIP query expansion. CLIP was trained
- * on descriptive captions (`"a photo of a cat sitting on a windowsill"`),
- * not bare keywords, so a one-word query like `"fighting"` embeds into a
- * lonely corner of the joint space where random unrelated images can
- * score higher than they should (a vertical tower against "fighting"
- * scored 0.21 in one test run — classic short-query noise).
- *
- * Embedding the query through each template and averaging the resulting
- * vectors re-anchors it inside the distribution of sentences CLIP was
- * trained on, boosting real matches and suppressing noise. Standard
- * retrieval-quality trick; ~5–15 points of nDCG in the literature.
- */
 const CLIP_QUERY_TEMPLATES = [
   (q: string) => `a photo of ${q}`,
   (q: string) => `a picture of ${q}`,
@@ -179,33 +157,14 @@ function averageAndNormalize(vectors: Float32Array[]): Float32Array {
 export const clipProvider = {
   ensureReady,
 
-  /**
-   * Embed a batch of image blobs with the CLIP vision encoder. Returned
-   * vectors live in the 512-dim joint space, so cosine similarity against
-   * text-encoder outputs is meaningful.
-   */
   embedImages(blobs: Blob[], options?: EmbeddingsOptions): Promise<Float32Array[]> {
     return runEmbed({ kind: 'images', payload: blobs }, options)
   },
 
-  /**
-   * Embed text with the CLIP text encoder so results can be compared to
-   * stored image embeddings. This is the low-level path — call it when
-   * you're indexing canonical text (e.g. captions). For user search
-   * queries use {@link embedQueryForImages} instead; it averages a few
-   * natural-language templates to counter CLIP's well-known short-query
-   * noise.
-   */
   embedTextForImages(texts: string[], options?: EmbeddingsOptions): Promise<Float32Array[]> {
     return runEmbed({ kind: 'text', payload: texts }, options)
   },
 
-  /**
-   * Embed a single user query by ensembling across {@link CLIP_QUERY_TEMPLATES}.
-   * Returns one 512-dim vector — the L2-normalized mean of the
-   * per-template embeddings — suitable for cosine-similarity ranking
-   * against stored image embeddings.
-   */
   async embedQueryForImages(
     query: string,
     options?: EmbeddingsOptions,

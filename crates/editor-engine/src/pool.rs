@@ -1,25 +1,12 @@
-//! The player's GPU memory taken again instead of allocated anew (slice 0's debt from the review of 26 Nov 2026; plan
-//! section 9): a texture the player has let go of (evicted from a cache, or a frame's own temporary once its pass is
-//! recorded) goes back to a pool by size, format and use, and the next texture of that kind comes from there. Gate B's
-//! heavy ramp allocated every frame's textures and buffers anew, and with eight frames in flight and the decoder's
-//! queue its engine peaked at 2.2-3.4 GB.
-//!
-//! A texture is given back only when the player holds the last handle to it (`Rc::try_unwrap`), so a picture a caller
-//! still holds is never drawn over. Taking it again in a later command is safe on the GPU: one queue runs commands in
-//! the order they were recorded, and wgpu orders a write after an earlier read of the same texture.
-
 use editor_gpu::device::Gpu;
 use std::collections::HashMap;
 use std::rc::Rc;
 
 type Key = (u32, u32, wgpu::TextureFormat, wgpu::TextureUsages);
 
-/// Textures by kind, for the next one of the same kind.
 pub struct TexturePool {
     free: HashMap<Key, Vec<wgpu::Texture>>,
-    /// Kept at most per kind; beyond it a texture given back is dropped.
     cap: usize,
-    /// Textures made, and textures taken again, so far.
     pub made: usize,
     pub reused: usize,
 }
@@ -34,7 +21,6 @@ impl TexturePool {
         }
     }
 
-    /// A texture of `size`, `format` and `usage`: one given back, or a new one.
     pub fn take(
         &mut self,
         gpu: &Gpu,
@@ -67,7 +53,6 @@ impl TexturePool {
         })
     }
 
-    /// Gives `texture` back, for the next one of its kind.
     pub fn give(&mut self, texture: wgpu::Texture) {
         let key = (
             texture.width(),
@@ -81,14 +66,12 @@ impl TexturePool {
         }
     }
 
-    /// Gives back a shared texture if the player holds its last handle; otherwise it stays with its other holder.
     pub fn give_shared(&mut self, texture: Rc<wgpu::Texture>) {
         if let Ok(texture) = Rc::try_unwrap(texture) {
             self.give(texture);
         }
     }
 
-    /// How many textures wait to be taken again.
     pub fn waiting(&self) -> usize {
         self.free.values().map(Vec::len).sum()
     }
@@ -115,7 +98,6 @@ mod tests {
         );
         let again = pool.take(&gpu, (64, 32), format, usage);
         assert_eq!((pool.made, pool.reused), (2, 1));
-        // shared: the other holder keeps it
         let shared = Rc::new(again);
         let held = shared.clone();
         pool.give_shared(shared);

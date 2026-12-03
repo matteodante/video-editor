@@ -1,8 +1,3 @@
-/**
- * Graph bezier handles component.
- * Renders draggable bezier control point handles for cubic-bezier keyframes.
- */
-
 import { memo, useMemo, useCallback } from 'react'
 import { cn } from '@/shared/ui/cn'
 import { getBezierPresetForEasing } from '@/features/keyframes/utils/easing-presets'
@@ -12,25 +7,15 @@ import type { GraphKeyframePoint, GraphBezierHandle } from './types'
 const MIN_VISIBLE_HANDLE_DISTANCE = 2
 
 interface GraphHandlesProps {
-  /** All keyframe points */
   points: GraphKeyframePoint[]
-  /** Selected keyframe IDs (only show handles for selected keyframes) */
   selectedKeyframeIds: Set<string>
-  /** Callback when handle pointer down (starts drag) */
   onHandlePointerDown?: (handle: GraphBezierHandle, event: React.PointerEvent) => void
-  /** Currently dragging handle (for visual feedback) */
   draggingHandle?: { keyframeId: string; type: 'in' | 'out' } | null
-  /** Preview bezier configs during drag (overrides keyframe data for lag-free rendering) */
   previewBezierConfigs?: Record<string, BezierControlPoints> | null
-  /** Which bezier handles should be visible */
   handleVisibility?: 'selected' | 'all'
-  /** Whether the graph is disabled */
   disabled?: boolean
 }
 
-/**
- * Renders bezier handles for selected keyframes with cubic-bezier easing.
- */
 export const GraphHandles = memo(function GraphHandles({
   points,
   selectedKeyframeIds,
@@ -42,13 +27,11 @@ export const GraphHandles = memo(function GraphHandles({
 }: GraphHandlesProps) {
   const showAllHandles = handleVisibility === 'all'
 
-  // Sort points by frame (toSorted for immutability)
   const sortedPoints = useMemo(
     () => points.toSorted((a, b) => a.keyframe.frame - b.keyframe.frame),
     [points],
   )
 
-  // Generate handles for selected keyframes with cubic-bezier easing
   const handles = useMemo(() => {
     const result: GraphBezierHandle[] = []
 
@@ -63,7 +46,6 @@ export const GraphHandles = memo(function GraphHandles({
         return
       }
 
-      // Use preview bezier config if available (during drag), otherwise use keyframe data
       const previewBezier = previewBezierConfigs?.[point.keyframe.id]
       const config = point.keyframe.easingConfig
       const bezier =
@@ -73,16 +55,13 @@ export const GraphHandles = memo(function GraphHandles({
           : getBezierPresetForEasing(point.keyframe.easing))
       if (!bezier) return
 
-      // Calculate the curve segment dimensions
       const segmentWidth = nextPoint.x - point.x
       const segmentHeight = nextPoint.y - point.y
 
-      // Determine which handles to show based on easing type
       const easing = point.keyframe.easing
-      const showOut = easing !== 'ease-out' // ease-in and ease-in-out show the out handle
-      const showIn = easing !== 'ease-in' // ease-out and ease-in-out show the in handle
+      const showOut = easing !== 'ease-out'
+      const showIn = easing !== 'ease-in'
 
-      // Control point 1 (outgoing, anchored at startPoint) — only show if startPoint is selected
       if (showOut && (showAllHandles || startSelected)) {
         const cp1X = point.x + bezier.x1 * segmentWidth
         const cp1Y = point.y + bezier.y1 * segmentHeight
@@ -99,7 +78,6 @@ export const GraphHandles = memo(function GraphHandles({
         }
       }
 
-      // Control point 2 (incoming, anchored at endPoint) — only show if endPoint is selected
       if (showIn && (showAllHandles || endSelected)) {
         const cp2X = point.x + bezier.x2 * segmentWidth
         const cp2Y = point.y + bezier.y2 * segmentHeight
@@ -146,10 +124,6 @@ interface BezierHandleProps {
   disabled: boolean
 }
 
-/**
- * Single bezier control point handle.
- * Uses pointer events for reliable drag behavior.
- */
 const BezierHandle = memo(function BezierHandle({
   handle,
   isDragging,
@@ -159,7 +133,6 @@ const BezierHandle = memo(function BezierHandle({
   const handlePointerDown = useCallback(
     (e: React.PointerEvent) => {
       if (disabled) return
-      // Don't prevent default - let the hook handle pointer capture
       onPointerDown?.(handle, e)
     },
     [disabled, onPointerDown, handle],

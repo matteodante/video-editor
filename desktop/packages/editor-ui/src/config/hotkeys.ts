@@ -1,12 +1,4 @@
-/**
- * Centralized keyboard shortcut configuration
- *
- * Uses `mod` for cross-platform Cmd (Mac) / Ctrl (Windows/Linux) handling.
- * react-hotkeys-hook automatically handles this translation.
- */
-
 export const HOTKEYS = {
-  // Playback controls
   PLAY_PAUSE: "space",
   PREVIOUS_FRAME: "left",
   NEXT_FRAME: "right",
@@ -14,10 +6,8 @@ export const HOTKEYS = {
   GO_TO_END: "end",
   NEXT_SNAP_POINT: "down",
   PREVIOUS_SNAP_POINT: "up",
-  // DroneClean: render the In/Out range (or the whole timeline) ahead, as Premiere's "Render In to Out"
   RENDER_PREVIEW: "enter",
 
-  // Timeline editing
   SPLIT_AT_PLAYHEAD_ALT: "alt+c",
   JOIN_ITEMS: "shift+j",
   DELETE_SELECTED: "delete",
@@ -37,23 +27,19 @@ export const HOTKEYS = {
   NUDGE_UP_LARGE: "mod+shift+up",
   NUDGE_DOWN_LARGE: "mod+shift+down",
 
-  // History
   UNDO: "mod+z",
   REDO: "mod+shift+z",
 
-  // Zoom
   ZOOM_IN: "mod+equal",
   ZOOM_OUT: "mod+minus",
   ZOOM_TO_FIT: "backslash",
   ZOOM_TO_100: "shift+backslash",
   ZOOM_TO_100_ALT: "mod+0",
 
-  // Clipboard
   COPY: "mod+c",
   CUT: "mod+x",
   PASTE: "mod+v",
 
-  // Tools
   SELECTION_TOOL: "v",
   TRIM_EDIT_TOOL: "t",
   RAZOR_TOOL: "c",
@@ -62,11 +48,9 @@ export const HOTKEYS = {
   SLIP_TOOL: "y",
   SLIDE_TOOL: "u",
 
-  // Project
   SAVE: "mod+s",
   EXPORT: "mod+shift+e",
 
-  // UI
   TOGGLE_SNAP: "s",
   TOGGLE_CANVAS_SNAP: "shift+s",
   OPEN_SCENE_BROWSER: "mod+shift+f",
@@ -74,13 +58,11 @@ export const HOTKEYS = {
   WORKSPACE_COLOR: "alt+2",
   WORKSPACE_ANIMATE: "alt+3",
 
-  // Markers
   ADD_MARKER: "m",
   REMOVE_MARKER: "shift+m",
   PREVIOUS_MARKER: "bracketleft",
   NEXT_MARKER: "bracketright",
 
-  // Keyframes
   CLEAR_KEYFRAMES: "shift+a",
   KEYFRAME_EDITOR_GRAPH: "1",
   KEYFRAME_EDITOR_DOPESHEET: "2",
@@ -91,7 +73,6 @@ export const HOTKEYS = {
   KEYFRAME_TOGGLE_AUTO: "a",
   KEYFRAME_FIT: "f",
 
-  // Source Monitor
   MARK_IN: "i",
   MARK_OUT: "o",
   CLEAR_IN_OUT: "alt+x",
@@ -278,12 +259,7 @@ export interface HotkeyEventData {
   shiftKey?: boolean;
 }
 
-/**
- * Human-readable descriptions for keyboard shortcuts.
- * Used for tooltips, help dialogs, and documentation.
- */
 const HOTKEY_DESCRIPTIONS: Record<HotkeyKey, string> = {
-  // Playback
   PLAY_PAUSE: "Play/Pause",
   PREVIOUS_FRAME: "Previous frame",
   NEXT_FRAME: "Next frame",
@@ -293,7 +269,6 @@ const HOTKEY_DESCRIPTIONS: Record<HotkeyKey, string> = {
   PREVIOUS_SNAP_POINT: "Previous snap point",
   RENDER_PREVIEW: "Render preview (In to Out, or the whole timeline)",
 
-  // Timeline editing
   SPLIT_AT_PLAYHEAD_ALT: "Split at playhead",
   JOIN_ITEMS: "Join selected clips",
   DELETE_SELECTED: "Delete selected items",
@@ -313,23 +288,19 @@ const HOTKEY_DESCRIPTIONS: Record<HotkeyKey, string> = {
   NUDGE_UP_LARGE: "Nudge selected visual items up (10px)",
   NUDGE_DOWN_LARGE: "Nudge selected visual items down (10px)",
 
-  // History
   UNDO: "Undo",
   REDO: "Redo",
 
-  // Zoom
   ZOOM_IN: "Zoom in timeline",
   ZOOM_OUT: "Zoom out timeline",
   ZOOM_TO_FIT: "Zoom to fit all content",
   ZOOM_TO_100: "Zoom to 100% at cursor or playhead",
   ZOOM_TO_100_ALT: "Zoom to 100% at cursor or playhead (alternative)",
 
-  // Clipboard
   COPY: "Copy selected items or keyframes",
   CUT: "Cut selected items or keyframes",
   PASTE: "Paste items or keyframes",
 
-  // Tools
   SELECTION_TOOL: "Selection tool",
   TRIM_EDIT_TOOL: "Trim edit tool",
   RAZOR_TOOL: "Razor tool",
@@ -338,11 +309,9 @@ const HOTKEY_DESCRIPTIONS: Record<HotkeyKey, string> = {
   SLIP_TOOL: "Slip tool",
   SLIDE_TOOL: "Slide tool",
 
-  // Project
   SAVE: "Save project",
   EXPORT: "Export video",
 
-  // UI
   TOGGLE_SNAP: "Toggle snap",
   TOGGLE_CANVAS_SNAP: "Toggle canvas (gizmo) snap",
   OPEN_SCENE_BROWSER: "Open Scene Browser (search AI captions)",
@@ -350,13 +319,11 @@ const HOTKEY_DESCRIPTIONS: Record<HotkeyKey, string> = {
   WORKSPACE_COLOR: "Switch to Color workspace",
   WORKSPACE_ANIMATE: "Switch to Motion workspace",
 
-  // Markers
   ADD_MARKER: "Add marker at playhead",
   REMOVE_MARKER: "Remove selected marker",
   PREVIOUS_MARKER: "Jump to previous marker",
   NEXT_MARKER: "Jump to next marker",
 
-  // Keyframes
   CLEAR_KEYFRAMES: "Clear all keyframes from selected items",
   KEYFRAME_EDITOR_GRAPH: "Switch keyframe editor to graph view",
   KEYFRAME_EDITOR_DOPESHEET: "Switch keyframe editor to dopesheet view",
@@ -367,7 +334,6 @@ const HOTKEY_DESCRIPTIONS: Record<HotkeyKey, string> = {
   KEYFRAME_TOGGLE_AUTO: "Toggle auto-key for active property",
   KEYFRAME_FIT: "Fit selected keyframes in view",
 
-  // Source Monitor
   MARK_IN: "Mark In point",
   MARK_OUT: "Mark Out point",
   CLEAR_IN_OUT: "Clear In/Out points",
@@ -894,12 +860,6 @@ export function parseHotkeyImportDocument(source: unknown): HotkeyImportResult {
   };
 }
 
-/**
- * A Select (Radix) is a button with role "combobox" plus a portalled listbox of
- * "option"s, not a form tag, so `enableOnFormTags: false` does not cover it. The
- * keys that drive it (Home/End, arrows, Space, Enter, letters for typeahead) are
- * also timeline shortcuts, and the document-level listener would run both.
- */
 const SELECT_WIDGET_SELECTOR = '[role="combobox"], [role="listbox"], [role="option"]';
 
 function isKeyboardEventInSelectWidget(event: KeyboardEvent): boolean {
@@ -907,10 +867,6 @@ function isKeyboardEventInSelectWidget(event: KeyboardEvent): boolean {
   return target instanceof Element && target.closest(SELECT_WIDGET_SELECTOR) !== null;
 }
 
-/**
- * Options for react-hotkeys-hook.
- * Prevents shortcuts from firing in input fields and in Select dropdowns.
- */
 export const HOTKEY_OPTIONS = {
   enableOnFormTags: false,
   preventDefault: true,

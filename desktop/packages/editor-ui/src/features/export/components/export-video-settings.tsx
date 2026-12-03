@@ -1,9 +1,3 @@
-/**
- * Video side of the export settings: quick presets, capability warnings, format
- * fields, rate control, smart copy and subtitles. Layout only — every value it
- * shows is prepared by the dialog, which owns the state behind them.
- */
-
 import { ExportPresetGrid, type ExportPresetGridProps } from './export-preset-grid'
 import { ExportCapabilityAlerts, type ExportCapabilityAlertsProps } from './export-capability-alerts'
 import {

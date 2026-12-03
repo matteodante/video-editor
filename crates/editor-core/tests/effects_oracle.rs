@@ -1,7 +1,3 @@
-//! Effects against 0.1.11's own answers (`tests/fixtures/effects-0.1.11.json`, made by `v2/tools/effect-fixture.mjs`
-//! running each effect's `packUniforms` and `planEffectPasses`): every uniform word equal to its bits, every chain cut
-//! into the same passes, each batch's header and operations where its shader reads them.
-
 use editor_core::effects::{BATCH_UNIFORM_SIZE, Effect, Param, Pass, passes, uniforms};
 use serde_json::Value;
 use std::collections::BTreeMap;

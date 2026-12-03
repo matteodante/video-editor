@@ -1,19 +1,3 @@
-/**
- * Frame Interpolation Worker
- *
- * Renders a higher-frame-rate copy of a video: same duration, `factor`x the frames, with the
- * in-between frames synthesized by RIFE on WebGPU. The output is written to an OPFS scratch
- * file; the service imports it into the media library and deletes the scratch copy.
- *
- * This cannot use mediabunny's high-level `Conversion` API the way proxy generation does —
- * `Conversion` is a straight transcode with no hook to inject invented frames. So we drive
- * `VideoSampleSink` for decode and `VideoSampleSource` for encode, with RIFE in between.
- *
- * Audio is copied through without re-encoding. The output has the same duration as the source,
- * so the original packets stay valid; they are pumped in step with the video timeline rather
- * than up front, or the muxer buffers the entire video track.
- */
-
 import { ensureProResDecoderRegistered } from '@/_legacy/infrastructure/browser/register-prores-decoder'
 import {
   clampRenderSize,
@@ -55,7 +39,6 @@ export interface InterpolateRequest {
   sourceUrl?: string
   sourceOpfsPath?: string
   sourceMimeType?: string
-  /** Only a hint, for the ETA before the first frame decodes. The true rate is measured. */
   sourceFps: number
   factor: InterpolationFactor
 }
@@ -69,9 +52,7 @@ export interface InterpolationProgressResponse {
   type: 'progress'
   jobId: string
   stage: InterpolationStage
-  /** 0..1 within the current stage. */
   progress: number
-  /** Seconds left in the render, or null while the rate estimate warms up. */
   etaSeconds?: number | null
   fromCache?: boolean
 }
@@ -104,7 +85,6 @@ export type InterpolationWorkerResponse =
 const jobs = new CancellationRegistry()
 const scratch = new OpfsScratch(INTERPOLATION_TMP_DIR)
 
-/** Compiled sessions and model bytes survive across jobs — each session costs ~500ms. */
 let interpolator: RifeInterpolator | null = null
 
 const loadMediabunny = async () => import('mediabunny')
@@ -119,12 +99,10 @@ function assertUsableSourceFps(sourceFps: number): void {
   }
 }
 
-/** Release a decoded frame the encode queue never took ownership of. */
 function releaseUnqueuedFrame(frame: { encoded: VideoSampleInstance | null } | null): void {
   frame?.encoded?.close()
 }
 
-/** Warm the shared RIFE session, reporting the one-time model download against `jobId`. */
 async function ensureInterpolator(jobId: string): Promise<RifeInterpolator> {
   if (!interpolator) {
     interpolator = new RifeInterpolator({
@@ -144,7 +122,6 @@ async function ensureInterpolator(jobId: string): Promise<RifeInterpolator> {
   return rife
 }
 
-/** Render target + encoder. Split out so `interpolate` can dispose the decoder if it throws. */
 async function setupRender(
   mb: Mediabunny,
   request: InterpolateRequest,
@@ -160,7 +137,6 @@ async function setupRender(
     await scratch.createWritable(request.jobId),
     { width, height, fps: outputFps },
   )
-  // Every track must be declared before `start()`.
   const audio = await setupAudioCopy(mb, input, output)
   await output.start()
   return { width, height, outputFps, canvas, ctx, output, videoSource, audio, codec }
@@ -182,9 +158,6 @@ async function interpolate(request: InterpolateRequest): Promise<void> {
     : request.sourceUrl
       ? request.sourceUrl
       : await getSourceBlobFromOpfs(request.sourceOpfsPath!, request.sourceMimeType)
-  // Frame size comes from the decoder, not from the media library. A rotated phone video reports
-  // landscape dimensions in its container metadata while decoding to portrait frames; trusting the
-  // library would squash it into the wrong aspect.
   const {
     input,
     sink,
@@ -206,36 +179,24 @@ async function interpolate(request: InterpolateRequest): Promise<void> {
   const scratchRgba = new Uint8ClampedArray(width * height * 4)
   const queue = new EncodeQueue(videoSource)
 
-  /** Encode a frame RIFE invented. Only synthesized frames pay the float -> RGBA cost. */
   const encodePlanar = (planar: Float32Array, timestamp: number, duration: number) => {
     planarRgbToRgba(planar, width, height, scratchRgba)
     ctx.putImageData(new ImageData(scratchRgba, width, height), 0, 0)
     return queue.add(new mb.VideoSample(canvas, { timestamp, duration }))
   }
 
-  /**
-   * Draw a decoded frame once, then take two things from the canvas: the planar tensor RIFE
-   * needs, and an encoder-ready snapshot. Source frames used to be rebuilt from their own
-   * float tensor on the way out — a pointless round trip through 921k pixels of JS.
-   * `VideoSample` copies the canvas, so overwriting it for the next frame is safe.
-   */
   const decodeFrame = (sample: InstanceType<typeof mb.VideoSample>) => {
     sample.draw(ctx, 0, 0, width, height)
     return {
       planar: rgbaToPlanarRgb(ctx.getImageData(0, 0, width, height).data, width, height),
-      // Timestamps are rewritten once the gap to the next frame is known.
       encoded: new mb.VideoSample(canvas, { timestamp: 0, duration: 0 }),
     }
   }
 
-  // `sourceFps` is a timestamp-derived best guess. The output and progress estimate still
-  // re-derive the de facto cadence from decoded timestamps for VFR or dropped-frame sources.
   const gaps: number[] = []
   const progress = new RenderProgress(totalSeconds, sourceFps)
   let sourceFramesSeen = 0
 
-  // `encoded` is nulled the moment the queue takes ownership, so the error path can close a
-  // frame that was never handed over without risking a double close.
   let prev: { planar: Float32Array; encoded: VideoSampleInstance | null } | null = null
   let prevTimestamp = 0
   let lastGap = 1 / sourceFps
@@ -254,8 +215,6 @@ async function interpolate(request: InterpolateRequest): Promise<void> {
 
       let gapSeconds: number | null = null
       if (prev?.encoded) {
-        // Derive the sub-frame step from the real gap rather than 1/sourceFps, so
-        // variable-frame-rate sources keep their timing instead of being resampled.
         const gap = Math.max(timestamp - prevTimestamp, 1e-6)
         gapSeconds = gap
         lastGap = gap
@@ -279,7 +238,6 @@ async function interpolate(request: InterpolateRequest): Promise<void> {
           await encodePlanar(between[k]!, prevTimestamp + step * (k + 1), step)
         }
 
-        // Keep the audio track level with the video the muxer has just received.
         await audio.pumpUntil(timestamp)
       }
 
@@ -299,7 +257,6 @@ async function interpolate(request: InterpolateRequest): Promise<void> {
 
     if (!prev?.encoded) throw new Error('Source produced no decodable video frames')
 
-    // Trailing source frame: nothing follows it, so it gets one inter-frame duration.
     const lastFrame = prev.encoded
     prev.encoded = null
     lastFrame.setTimestamp(prevTimestamp)
@@ -335,12 +292,8 @@ async function interpolate(request: InterpolateRequest): Promise<void> {
     })
     post({ type: 'complete', jobId, opfsPath: interpolationTmpPath(jobId), result })
   } catch (error) {
-    // Release the frame the queue never took, and settle the in-flight encode before
-    // cancelling — an un-awaited rejected `add()` would surface as an unhandled rejection.
     releaseUnqueuedFrame(prev)
     await queue.drain().catch(() => {})
-    // `output.cancel()` releases the encoder and closes the writable. Without it the partial
-    // OPFS file stays locked and a retry cannot reopen it.
     await output.cancel().catch(() => {})
     await scratch.remove(jobId)
     throw error

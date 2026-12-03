@@ -59,10 +59,6 @@ function findTransitionLinkedNeighbors(
   return { leftNeighbor, rightNeighbor }
 }
 
-/**
- * Resolve edit neighbors with transition awareness.
- * Prefer strict edge-adjacent neighbors, fallback to transition-linked neighbors.
- */
 export function findEditNeighborsWithTransitions(
   item: TimelineItem,
   items: TimelineItem[],
@@ -80,10 +76,6 @@ export function findEditNeighborsWithTransitions(
   }
 }
 
-/**
- * Find the nearest same-track neighbors regardless of adjacency.
- * Used by slide edit so that non-adjacent clips are still considered.
- */
 export function findNearestNeighbors(item: TimelineItem, items: TimelineItem[]): NeighborPair {
   const itemEnd = item.from + item.durationInFrames
   let leftNeighbor: TimelineItem | null = null
@@ -94,14 +86,12 @@ export function findNearestNeighbors(item: TimelineItem, items: TimelineItem[]):
 
     const otherEnd = other.from + other.durationInFrames
 
-    // Nearest clip whose end is at or before our start
     if (otherEnd <= item.from) {
       if (!leftNeighbor || otherEnd > leftNeighbor.from + leftNeighbor.durationInFrames) {
         leftNeighbor = other
       }
     }
 
-    // Nearest clip whose start is at or after our end
     if (other.from >= itemEnd) {
       if (!rightNeighbor || other.from < rightNeighbor.from) {
         rightNeighbor = other

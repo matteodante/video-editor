@@ -9,13 +9,11 @@ import type { AudioEqControlRangeId, AudioEqFilterType } from './audio-eq-ui'
 import { BandCard, RangeButtons, SlopeButtons } from './audio-eq-panel-controls'
 import type { AudioEqPatch } from './audio-eq-curve-editor'
 
-/** Gain readout uses no sign for the (negative) minimum and a `+` above zero. */
 const GAIN_MAX_LABEL =
   AUDIO_EQ_GAIN_DB_MAX > 0 ? `+${AUDIO_EQ_GAIN_DB_MAX}` : String(AUDIO_EQ_GAIN_DB_MAX)
 
 interface EqBandCardProps {
   view: AudioEqBandView
-  /** Detached layout stretches the cards; the floating one packs them. */
   detached: boolean
   onFieldChange: <K extends keyof AudioEqPatch>(
     field: K,
@@ -124,7 +122,6 @@ function EqBandGainFields({ view, onFieldChange, onFieldLiveChange }: EqBandFiel
   )
 }
 
-/** Gain, Q and Q-slope region, or the cut-slope buttons the cut types use. */
 function EqBandBody({
   view,
   onFieldChange,
@@ -152,7 +149,6 @@ function EqBandBody({
   )
 }
 
-/** One band card: frequency row, then the band body. */
 function EqBandCard({
   view,
   detached,
@@ -202,7 +198,6 @@ interface AudioEqPanelGainBandsProps {
   portalContainer?: HTMLElement | null
 }
 
-/** The six band cards, as laid out by the floating and detached panels. */
 export function AudioEqPanelGainBands({
   views,
   detached,

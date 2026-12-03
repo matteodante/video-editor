@@ -61,7 +61,6 @@ const ASPECT_RATIO_LABELS: readonly { readonly ratio: number; readonly label: st
   { ratio: 21 / 9, label: '21:9' },
 ]
 
-/** The card's ratio label: a known ratio within 1%, else the dimensions themselves. */
 function getAspectRatioLabel(width: number, height: number): string {
   const aspectRatio = width / height
   const match = ASPECT_RATIO_LABELS.find(({ ratio }) => Math.abs(aspectRatio - ratio) < 0.01)
@@ -182,7 +181,6 @@ export function ProjectCard({
     onCardMouseDown?.(e, project)
   }
 
-  // Safe metadata access with defaults
   const width = project?.metadata?.width || DEFAULT_PROJECT_WIDTH
   const height = project?.metadata?.height || DEFAULT_PROJECT_HEIGHT
   const fps = project?.metadata?.fps || DEFAULT_PROJECT_FPS

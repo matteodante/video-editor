@@ -2,16 +2,10 @@ import { memo } from 'react'
 
 interface HighlightedTextProps {
   text: string
-  /** Sorted, non-overlapping ranges (output of `findMatchSpans`). */
   spans: Array<[number, number]>
   className?: string
 }
 
-/**
- * Render `text` with `<mark/>` wrappers around each match span. Assumes
- * spans are sorted and non-overlapping — rank.ts merges overlaps before
- * returning them.
- */
 export const HighlightedText = memo(function HighlightedText({
   text,
   spans,

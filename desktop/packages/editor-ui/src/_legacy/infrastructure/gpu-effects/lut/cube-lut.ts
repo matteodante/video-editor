@@ -1,14 +1,6 @@
-/**
- * Parser and utilities for the Adobe/Resolve `.cube` 3D LUT format.
- *
- * Data is stored as rgba8 with the red axis varying fastest
- * (standard .cube ordering), alpha fixed at 255.
- */
-
 export interface ParsedCubeLut {
   title: string | null
   size: number
-  /** rgba8: size*size*size*4 bytes, red fastest axis (standard .cube order), alpha=255 */
   data: Uint8Array
 }
 
@@ -63,7 +55,6 @@ function parseDomainTriple(line: string, context: string, target: [number, numbe
   }
 }
 
-/** Handles header keywords. Returns true when the line was consumed. */
 function handleHeaderKeyword(line: string, state: CubeParseState): boolean {
   if (line.startsWith('TITLE')) {
     const match = line.match(/^TITLE\s+"(.*)"\s*$/)
@@ -88,18 +79,16 @@ function handleHeaderKeyword(line: string, state: CubeParseState): boolean {
   return false
 }
 
-/** Data lines always start with a digit, '-', '+', or '.'. */
 function isCubeDataLine(line: string): boolean {
   const firstChar = line.charCodeAt(0)
   return (
-    (firstChar >= 48 && firstChar <= 57) || // 0-9
-    firstChar === 45 || // -
-    firstChar === 43 || // +
-    firstChar === 46 // .
+    (firstChar >= 48 && firstChar <= 57) ||
+    firstChar === 45 ||
+    firstChar === 43 ||
+    firstChar === 46
   )
 }
 
-/** Normalizes a raw channel value into the domain and quantizes to a byte. */
 function quantizeChannel(raw: number, min: number, max: number): number {
   const range = max - min
   const normalized = range !== 0 ? (raw - min) / range : 0
@@ -147,8 +136,6 @@ export function parseCubeLut(text: string): ParsedCubeLut {
     const line = rawLine.trim()
     if (line.length === 0 || line.startsWith('#')) continue
     if (handleHeaderKeyword(line, state)) continue
-    // Skip other known keywords (e.g. LUT_3D_INPUT_RANGE variants) that start
-    // with a letter — data lines always start with a digit, '-', '+', or '.'.
     if (!isCubeDataLine(line)) continue
     parseDataLine(line, state)
   }

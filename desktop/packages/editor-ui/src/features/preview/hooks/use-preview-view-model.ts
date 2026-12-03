@@ -144,9 +144,6 @@ export function usePreviewViewModel({
       window.removeEventListener('scroll', updateRect, true)
       window.removeEventListener('resize', updateRect)
     }
-    // isMaskEditingActive: entering/leaving mask edit mounts a toolbar below
-    // the preview, moving the player without resizing it — ResizeObserver
-    // can't see that, so re-measure when the mode toggles.
   }, [suspendOverlay, isMaskEditingActive])
 
   const handleBackgroundClick = useCallback(

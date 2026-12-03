@@ -34,7 +34,6 @@ function replaceMediaItem(set: Set, mediaId: string, updated: MediaMetadata): vo
 }
 
 function applySuccessfulRelink(set: Set, get: Get, mediaId: string, updated: MediaMetadata): void {
-  // Invalidate stale blob URL so preview re-fetches from the new handle.
   blobUrlManager.invalidate(mediaId)
   proxyService.cancelProxy(mediaId)
   proxyService.setProxyKey(mediaId, getSharedProxyKey(updated))
@@ -86,10 +85,8 @@ function buildOrphanedClipRelinkUpdates(
   const updates: Record<string, unknown> = {
     mediaId: newMedia.id,
     label: newMedia.fileName,
-    // Clear cached URLs to force re-resolution
     src: undefined,
     thumbnailUrl: undefined,
-    // Clear waveform data for audio clips to force regeneration
     waveformData: undefined,
   }
 
@@ -174,7 +171,6 @@ export function createRelinkingActions(
   return {
     markMediaBroken: (id: string, info: BrokenMediaInfo) => {
       set((state) => {
-        // Don't add if already marked
         if (state.brokenMediaIds.includes(id)) {
           return state
         }
@@ -197,10 +193,6 @@ export function createRelinkingActions(
           dismissedMissingMediaIds: (state.dismissedMissingMediaIds ?? []).filter(
             (bid) => bid !== id,
           ),
-          // Drop orphan entries for the recovered media so the
-          // orphaned-clips dialog's auto-close effect can fire once the
-          // last one clears. Without this the dialog stays open with
-          // stale content after the media resolves healthy.
           orphanedClips: (state.orphanedClips ?? []).filter((orphan) => orphan.mediaId !== id),
         }
       })
@@ -217,7 +209,6 @@ export function createRelinkingActions(
 
     relinkMedia: async (mediaId: string, newHandle: FileSystemFileHandle) => {
       try {
-        // Update in service/DB
         const { mediaLibraryService } = await loadMediaLibraryService()
         const updated = await mediaLibraryService.relinkMediaHandle(mediaId, newHandle)
         applySuccessfulRelink(set, get, mediaId, updated)
@@ -253,7 +244,6 @@ export function createRelinkingActions(
         }
       }
 
-      // Show summary notification
       if (success.length > 0) {
         get().showNotification({
           type: failed.length > 0 ? 'warning' : 'success',
@@ -323,7 +313,6 @@ export function createRelinkingActions(
     openMissingMediaDialog: () => set({ showMissingMediaDialog: true }),
     closeMissingMediaDialog: () => set({ showMissingMediaDialog: false }),
 
-    // Orphaned clips management
     setOrphanedClips: (clips: OrphanedClipInfo[]) => set({ orphanedClips: clips }),
     clearOrphanedClips: () => set({ orphanedClips: [] }),
     openOrphanedClipsDialog: () => set({ showOrphanedClipsDialog: true }),
@@ -331,7 +320,6 @@ export function createRelinkingActions(
 
     relinkOrphanedClip: async (itemId: string, newMediaId: string) => {
       try {
-        // Get the new media metadata
         const { mediaLibraryService } = await loadMediaLibraryService()
         const newMedia = await mediaLibraryService.getMedia(newMediaId)
         if (!newMedia) {
@@ -382,13 +370,10 @@ export function createRelinkingActions(
           return false
         }
 
-        // Clear any cached blob URLs for the old media
-        // The new media will be resolved on next render
         logger.debug(`[relinkOrphanedClip] Relinked clip ${itemId} to media ${newMediaId}`, {
           relinkedItemIds,
         })
 
-        // Remove from orphaned clips list
         set((state) => ({
           orphanedClips: state.orphanedClips.filter((o) => !relinkedItemIds.includes(o.itemId)),
         }))
@@ -426,7 +411,6 @@ export function createRelinkingActions(
         }
         timelineActions.removeProjectItems(targetItemIds)
 
-        // Remove from orphaned clips list
         set((state) => ({
           orphanedClips: state.orphanedClips.filter((o) => !itemIds.includes(o.itemId)),
         }))

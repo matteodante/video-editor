@@ -1,12 +1,3 @@
-/**
- * Singleton sentence-embedding provider built on top of `embeddings-worker`.
- *
- * A single worker instance is reused for the lifetime of the tab —
- * re-instantiating would force another model download. The module-scoped
- * state is intentional; callers should go through the exported
- * {@link embeddingsProvider} rather than constructing anything themselves.
- */
-
 import { createLogger } from '@/shared/logging/logger'
 import { createEmbeddingsWorker } from './create-embeddings-worker'
 import {
@@ -86,8 +77,6 @@ function ensureReady(options: EmbeddingsOptions = {}): Promise<void> {
   })
 
   readyPromise.catch(() => {
-    // A failed init should not pin the promise forever — subsequent calls
-    // will retry (model might have been offline, transient error, etc.).
     readyPromise = null
   })
 

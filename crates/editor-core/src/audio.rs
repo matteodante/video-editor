@@ -1,40 +1,20 @@
-//! 0.1.11's export mix (Gate C, audio): the sound of a project as its native export hands it to FFmpeg, 48 kHz
-//! stereo `f32`. Ported from `runtime/renderer/audio` (`pipeline.ts` `processAudio`, `dsp.ts`, `mixdown.ts`,
-//! `clip-fades.ts`), `shared/utils/audio-fade-curve.ts` and `studio/time/audio-samples.ts`, for the plain clips of
-//! this slice: an audio item at speed 1 with its gain, volume keyframes and curved fades, summed in 0.1.11's track
-//! order, soft-clipped above 1, then the master bus. What the slice does not mix is refused by the project parser.
-//!
-//! Every stage mirrors 0.1.11's `Float32Array` writes: the sum and each gain are computed in `f64` and rounded to `f32`
-//! where 0.1.11 stores, never fused. `pow` and `tanh` are the system's, as Chrome's are (measured: every one of 400,000
-//! arguments the same bits); `log`, which only shapes a curved fade's exponent, is within one unit in the last place
-//! of Chrome's on 0.1% of arguments (the gate's README, "The arithmetic").
-//!
-//! One deliberate difference, at the decode boundary: a clip's samples start exactly on its cut, at
-//! [`AudioClip::window`], and last its span on the mix grid. 0.1.11 starts at the packet before the cut and runs past
-//! the end (P18 in the parity matrix).
-
 use crate::audio_dsp::{AudioDuckingSettings, AudioEqSettings};
 use crate::keyframes::{Keyframe, interpolate};
 use crate::time::{Rate, to_rate};
 
-/// The rate every export mixes at (`AudioProcessingConfig.sampleRate`).
 pub const MIX_RATE: i64 = 48_000;
-/// The channels of every export mix.
 pub const MIX_CHANNELS: usize = 2;
 
-/// `sampleAt`: the output sample at which `frame` starts, `floor(frame · sampleRate · den / num)`, exactly.
 pub fn sample_at(frame: i64, rate: Rate, sample_rate: i64) -> i64 {
     assert!(frame >= 0, "sample_at: frame must be >= 0, got {frame}");
     let n = frame as i128 * sample_rate as i128 * rate.den as i128;
     (n / rate.num as i128) as i64
 }
 
-/// Exact floating-point sample position for fractional `sourceStart` frames.
 pub fn sample_at_f64(frame: f64, rate: Rate, sample_rate: i64) -> i64 {
     ((frame.max(0.0) * sample_rate as f64 * rate.den as f64) / rate.num as f64).floor() as i64
 }
 
-/// `bufferSamples`: the samples that cover `frames` frames, `ceil(frames · sampleRate · den / num)`.
 pub fn buffer_samples(frames: i64, rate: Rate, sample_rate: i64) -> i64 {
     assert!(
         frames >= 0,
@@ -45,34 +25,27 @@ pub fn buffer_samples(frames: i64, rate: Rate, sample_rate: i64) -> i64 {
     ((n + d - 1) / d) as i64
 }
 
-/// JavaScript's `Math.round`: halves go up (toward +infinity).
 fn js_round(x: f64) -> f64 {
     let floor = x.floor();
     if x - floor >= 0.5 { floor + 1.0 } else { floor }
 }
 
-/// `secondsToFrame`: `Math.round(seconds · num / den)`.
 pub fn seconds_to_frame(rate: Rate, seconds: f64) -> i64 {
     js_round(seconds * rate.num as f64 / rate.den as f64) as i64
 }
 
-/// `dbToGain`.
 pub fn db_to_gain(db: f64) -> f64 {
     10f64.powf(db / 20.0)
 }
 
-/// A clip's fade, as `resolveItemFadeFields` resolves it: whole frames at the project rate and its curve.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Fade {
     pub frames: i64,
-    /// -1 to 1, 0 linear (`audioFade*Curve`).
     pub curve: f64,
-    /// The control point's horizontal place (`audioFade*CurveX`, 0.52 by default).
     pub curve_x: f64,
 }
 
 impl Fade {
-    /// `resolveItemFadeFields` for one side: `max(0, secondsToFrame(seconds))`.
     pub fn new(seconds: f64, curve: f64, curve_x: f64, rate: Rate) -> Self {
         Self {
             frames: seconds_to_frame(rate, seconds).max(0),
@@ -82,28 +55,20 @@ impl Fade {
     }
 }
 
-/// One audio item of the mix (`buildPlainAudioSegment`), extended with M9 DSP and speed/pitch/reverse fields.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AudioClip {
     pub id: String,
     pub track_id: String,
-    /// The source, by its media id.
     pub media_id: String,
     pub from: i64,
     pub duration_in_frames: i64,
-    /// `sourceStart ?? trimStart ?? 0`, whole frames of the source rate.
     pub source_start: i64,
-    /// Exact fractional `sourceStart` in source frames.
     pub source_start_exact: f64,
-    /// `toRate(sourceFps ?? fps)`.
     pub source_rate: Rate,
-    /// The item's `volume` plus its track's, in dB.
     pub volume_db: f64,
-    /// The item's `volume` keyframes, frames relative to its start (empty: the static volume).
     pub volume_keyframes: Vec<Keyframe>,
     pub fade_in: Fade,
     pub fade_out: Fade,
-    /// Its track's `muted` (or suppressed by another track's `solo`).
     pub muted: bool,
     pub speed: f64,
     pub is_reversed: bool,
@@ -112,7 +77,6 @@ pub struct AudioClip {
     pub ducking: Option<AudioDuckingSettings>,
 }
 
-/// An equal-power audio transition overlapping `left_clip_id` and `right_clip_id`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AudioTransition {
     pub id: String,
@@ -123,7 +87,6 @@ pub struct AudioTransition {
 }
 
 impl AudioClip {
-    /// Where the clip sits on the mix grid: its first sample and the one after its last (`segmentSampleSpan`).
     pub fn span(&self, rate: Rate) -> (i64, i64) {
         (
             sample_at(self.from, rate, MIX_RATE),
@@ -131,8 +94,6 @@ impl AudioClip {
         )
     }
 
-    /// The source samples the clip plays: the first, `sampleAt(sourceStart, sourceRate)`, and how many, its span's
-    /// length. The decoder hands these over (fewer when the source ends first).
     pub fn window(&self, rate: Rate) -> (i64, usize) {
         let (start, end) = self.span(rate);
         let src = if self.source_start_exact.fract().abs() > 1e-6 {
@@ -144,33 +105,22 @@ impl AudioClip {
     }
 }
 
-/// A project's sound, as 0.1.11's export and v2's real-time audio engine plan it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AudioPlan {
-    /// The project's frame rate as stored (`metadata.fps`): the animated volume reads it as a number.
     pub fps: f64,
-    /// `toRate(fps)`.
     pub rate: Rate,
-    /// The project's length (`convertTimelineToComposition`): its last item's end, at least one second.
     pub duration_in_frames: i64,
-    /// `masterBusDb`.
     pub master_db: f64,
-    /// `timeline.busAudioEq`.
     pub bus_audio_eq: Option<AudioEqSettings>,
-    /// The clips in 0.1.11's order of the sum: tracks by descending `order`, items as listed.
     pub clips: Vec<AudioClip>,
-    /// Resolved audio transition windows between adjacent clips.
     pub transitions: Vec<AudioTransition>,
 }
 
 impl AudioPlan {
-    /// The clips that sound (`processAudio` drops the muted before anything).
     pub fn active(&self) -> impl Iterator<Item = &AudioClip> {
         self.clips.iter().filter(|c| !c.muted)
     }
 }
-
-// ---- the fade curves (`audio-fade-curve.ts`)
 
 const CURVE_X_DEFAULT: f64 = 0.52;
 const SOLVE_EPSILON: f64 = 0.0001;
@@ -215,7 +165,6 @@ fn power(progress: f64, exponent: f64) -> f64 {
     progress.clamp(0.0, 1.0).powf(exponent)
 }
 
-/// `evaluateAudioFadeInCurve`.
 pub fn fade_in_gain(progress: f64, curve: f64, curve_x: f64) -> f64 {
     let p = progress.clamp(0.0, 1.0);
     let x = clamp_curve_x(curve_x);
@@ -229,7 +178,6 @@ pub fn fade_in_gain(progress: f64, curve: f64, curve_x: f64) -> f64 {
     power(p, solve_exponent(x, y))
 }
 
-/// `evaluateAudioFadeOutCurve`.
 pub fn fade_out_gain(progress: f64, curve: f64, curve_x: f64) -> f64 {
     let p = progress.clamp(0.0, 1.0);
     let x = clamp_curve_x(curve_x);
@@ -244,9 +192,6 @@ pub fn fade_out_gain(progress: f64, curve: f64, curve_x: f64) -> f64 {
     power(1.0 - p, solve_exponent(1.0 - x, y))
 }
 
-// ---- the stages of one clip (`dsp.ts`), each on one channel
-
-/// `applyVolume`.
 pub fn apply_volume(samples: &mut [f32], volume_db: f64) {
     let gain = db_to_gain(volume_db);
     for s in samples {
@@ -254,7 +199,6 @@ pub fn apply_volume(samples: &mut [f32], volume_db: f64) {
     }
 }
 
-/// `applyAnimatedVolume`: the dB value at each sample's timeline frame, `from + (i / sampleRate) · fps`.
 pub fn apply_animated_volume(samples: &mut [f32], clip: &AudioClip, fps: f64) {
     let rate = MIX_RATE as f64;
     for (i, s) in samples.iter_mut().enumerate() {
@@ -265,7 +209,6 @@ pub fn apply_animated_volume(samples: &mut [f32], clip: &AudioClip, fps: f64) {
     }
 }
 
-/// `applyClipFadeSpans` with the one span a plain clip carries (`startFrame` 0, its whole duration).
 pub fn apply_fades(samples: &mut [f32], clip: &AudioClip, rate: Rate) {
     let span_end = (samples.len() as i64).min(sample_at(clip.duration_in_frames, rate, MIX_RATE));
     let span = span_end.max(0);
@@ -297,7 +240,6 @@ pub fn apply_fades(samples: &mut [f32], clip: &AudioClip, rate: Rate) {
     }
 }
 
-/// One clip's channels after its gain and fades, as `processAudio` prepares a plain segment.
 pub fn process_clip(channels: &mut [Vec<f32>], clip: &AudioClip, plan: &AudioPlan) {
     for channel in channels.iter_mut() {
         if !clip.volume_keyframes.is_empty() {
@@ -309,10 +251,6 @@ pub fn process_clip(channels: &mut [Vec<f32>], clip: &AudioClip, plan: &AudioPla
     }
 }
 
-// ---- the sum (`mixdown.ts`)
-
-/// `downmixToOutputChannels` to stereo: as it is, a lone channel twice, more through ITU-R BS.775's coefficients
-/// (`L, R, C, LFE, Ls, Rs, Lr, Rr`; the LFE dropped).
 pub fn downmix_to_stereo(source: Vec<Vec<f32>>) -> [Vec<f32>; 2] {
     match source.len() {
         0 => [Vec::new(), Vec::new()],
@@ -358,7 +296,6 @@ pub fn downmix_to_stereo(source: Vec<Vec<f32>>) -> [Vec<f32>; 2] {
     }
 }
 
-/// `mixAudioSegmentInto`: adds a clip's stereo samples into the mix from `start`, cut to the buffer.
 pub fn mix_into(mix: &mut [Vec<f32>; 2], samples: &[Vec<f32>; 2], start: i64) {
     for (out, channel) in mix.iter_mut().zip(samples) {
         let total = out.len() as i64;
@@ -371,7 +308,6 @@ pub fn mix_into(mix: &mut [Vec<f32>; 2], samples: &[Vec<f32>; 2], start: i64) {
     }
 }
 
-/// `softClipAudioMix`: `tanh` of every sample beyond ±1, the rest untouched (1.0 stays 1.0).
 pub fn soft_clip(mix: &mut [Vec<f32>; 2]) {
     for s in mix.iter_mut().flatten() {
         if (*s).abs() > 1.0 {
@@ -380,7 +316,6 @@ pub fn soft_clip(mix: &mut [Vec<f32>; 2]) {
     }
 }
 
-/// The master bus, after the soft clip (`masterBusDb`; 0 leaves the mix as it is).
 pub fn apply_master(mix: &mut [Vec<f32>; 2], master_db: f64) {
     if master_db == 0.0 {
         return;
@@ -391,11 +326,8 @@ pub fn apply_master(mix: &mut [Vec<f32>; 2], master_db: f64) {
     }
 }
 
-/// What the mix reads a clip's samples with: its [`AudioClip::window`] at 48 kHz, one `Vec` per channel.
 pub type Decode<'a> = dyn FnMut(&AudioClip) -> Result<Vec<Vec<f32>>, String> + 'a;
 
-/// `processAudio`: the project's mix, or `None` when nothing sounds (no clip, or every one muted). `decode` hands over
-/// a clip's [`AudioClip::window`] at 48 kHz, one `Vec` per channel.
 pub fn mix(plan: &AudioPlan, decode: &mut Decode<'_>) -> Result<Option<[Vec<f32>; 2]>, String> {
     let active: Vec<&AudioClip> = plan.active().collect();
     if active.is_empty() {
@@ -414,15 +346,11 @@ pub fn mix(plan: &AudioPlan, decode: &mut Decode<'_>) -> Result<Option<[Vec<f32>
     Ok(Some(out))
 }
 
-/// The project's length as `convertTimelineToComposition` takes it: its last item's end, at least `fps` frames (one
-/// second). 0.1.11 cannot mix a project shorter than a second at a fractional rate (its length is then not a whole
-/// number of frames and its sample grid throws): `None`.
 pub fn project_length(last_end: i64, fps: f64) -> Option<i64> {
     let length = (last_end as f64).max(fps);
     (length.fract() == 0.0).then_some(length as i64)
 }
 
-/// `toRate` of a stored frame rate.
 pub fn rate_of(fps: f64) -> Rate {
     to_rate(fps)
 }

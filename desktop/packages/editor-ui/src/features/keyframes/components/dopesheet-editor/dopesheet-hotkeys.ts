@@ -1,7 +1,6 @@
 import type { AnimatableProperty, Keyframe, KeyframeRef } from '@/types/keyframe'
 import type { DopesheetPropertyRow } from './dopesheet-types'
 
-/** User-configurable bindings for high-frequency keyframe actions. */
 export interface DopesheetShortcutMap {
   addKeyframe: string
   previousKeyframe: string
@@ -38,7 +37,6 @@ export interface DopesheetHotkeyBindings {
   }
 }
 
-/** Resolves key strings for every dopesheet shortcut. */
 function resolveDopesheetHotkeyKeys(
   shortcuts: DopesheetShortcutMap | undefined,
 ): DopesheetHotkeyBindings['keys'] {
@@ -51,10 +49,6 @@ function resolveDopesheetHotkeyKeys(
   }
 }
 
-/**
- * Shared enablement shape for every shortcut: master switch on, editor
- * enabled, binding present, and the editing context ready.
- */
 function isBindingEnabled(
   masterEnabled: boolean,
   disabled: boolean,
@@ -64,7 +58,6 @@ function isBindingEnabled(
   return masterEnabled && !disabled && Boolean(key && contextReady)
 }
 
-/** Resolves enablement for every dopesheet shortcut. */
 function resolveDopesheetHotkeyEnabled(
   state: DopesheetHotkeyState,
 ): DopesheetHotkeyBindings['enabled'] {
@@ -107,7 +100,6 @@ function resolveDopesheetHotkeyEnabled(
   }
 }
 
-/** Resolves key strings and enablement for every dopesheet shortcut. */
 export function resolveDopesheetHotkeys(state: DopesheetHotkeyState): DopesheetHotkeyBindings {
   return {
     keys: resolveDopesheetHotkeyKeys(state.shortcuts),

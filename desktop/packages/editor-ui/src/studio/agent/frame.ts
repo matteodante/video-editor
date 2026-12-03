@@ -1,32 +1,3 @@
-/**
- * The page side of the `frame` tool (task 2.2 slice 3, design §4.6).
- *
- * The MCP server in the Electron main process renders nothing itself: it sends
- * a plan through `webContents.executeJavaScript` to this page, which reads the
- * live stores, builds the composition exactly as the export does
- * (`getExportableSequence` + `convertTimelineToComposition` +
- * `resolveMediaUrls`), and calls `renderSingleFrame` — the export's own renderer
- * (`canvas-render-orchestrator.ts`), fed with an integer timeline frame. What
- * the agent sees is therefore what the export will write, including unsaved
- * edits, and no frame index is turned into seconds on the way. The timeline is
- * the one the SDK edits — the Main timeline, or the composition that is open
- * for editing — so a frame number means the same thing to `frame` and to
- * `studio.clips`.
- *
- * One call renders one frame at a long edge (1280 px by default) and answers it
- * as base64 (`FramePngResult`), writes the project's own size to
- * `projects/{id}/frames/frame-N-<time>-<counter>.png` (a new file per render) and answers the path (`FramePathResult`)
- * when the plan says `full`, or tiles up to 12 sampled frames into one PNG and
- * answers that (the contact sheet), as base64 or, with `full`, as the path of the sheet written the same way. Every
- * cell of a sheet is a full-size render downscaled by `renderSingleFrame`, not a cheap thumbnail: the sheet is for
- * judging the edit, so its cells come from the same pixels as a single frame.
- *
- * The module is installed on the page by `installAgentFrame()`, which the app
- * entry point calls beside `installStudio()`; `frameTool` in the desktop shell
- * is its only caller. Rendering is serial by construction (the WebGPU device is
- * a tab-wide singleton); two MCP calls never overlap because main serialises
- * them.
- */
 import type { FrameResult, StudioErrorJson } from './protocol'
 import { getExportableSequence } from '@/features/export/deps/timeline-compositions'
 import { getActiveCompositionId } from '@/features/timeline/stores/composition-navigation-active'
@@ -36,73 +7,41 @@ import { projectDir } from '@/_legacy/infrastructure/storage/workspace-fs/paths'
 import { getWorkspaceRoot } from '@/_legacy/infrastructure/storage/workspace-fs/root'
 import { invalidArgumentError, studioError, StudioError } from '@/studio/sdk/errors'
 
-/** Folder of written frames inside one project (design §4.6). */
 const FRAMES_DIR = 'frames'
 
-/**
- * One frame, at a long edge or at the project's own size (`full`).
- *
- * The plan is the MCP tool's resolved request: the tool has already validated
- * the caller's arguments and, for a sheet, chosen the sampled frames and the
- * grid. It crosses the page boundary as JSON, so it is plain data only.
- */
 export interface SingleFramePlan {
   readonly kind: 'frame'
-  /** Timeline frame to render, an integer from 0. */
   readonly frame: number
-  /** Long edge of the answered PNG; ignored when `full` is set. */
   readonly width: number
-  /** Write the PNG at the project's own size into `projects/{id}/frames/`. */
   readonly full: boolean
 }
 
-/** Frames sampled from a range and tiled into one PNG. */
 export interface ContactSheetPlan {
   readonly kind: 'sheet'
-  /** Timeline frames to render, in reading order. */
   readonly frames: readonly number[]
-  /** Tile columns, 1 or more. */
   readonly columns: number
-  /** Tile rows, 1 or more. */
   readonly rows: number
-  /** Long edge of the composed sheet, in pixels. */
   readonly width: number
-  /** Write the sheet into `projects/{id}/frames/` and answer its path instead of base64. */
   readonly full: boolean
 }
 
-/** What the tool asks the page for. */
 export type FramePlan = SingleFramePlan | ContactSheetPlan
 
-/** What the page answers: the contract's result, or a `StudioError` JSON. */
 export type FramePageAnswer =
   | { readonly result: FrameResult; readonly durationMs: number }
   | { readonly error: StudioErrorJson; readonly durationMs: number }
 
-/** The live timeline the export would render, as much of it as a frame needs. */
 export interface FrameSequenceView {
-  /** Workspace id of the open project, or `null` when none is open. */
   readonly projectId: string | null
-  /** Timeline length in frames; a valid frame is `0 … frames - 1`. */
   readonly frames: number
-  /** Canvas width of the project, in pixels. */
   readonly width: number
-  /** Canvas height of the project, in pixels. */
   readonly height: number
 }
 
-/**
- * The page work a plan needs, behind an interface so a test can run the rules
- * without a GPU. The default is `liveFrameEnvironment()`.
- */
 export interface FrameEnvironment {
-  /** Read the live sequence, as the export sees it. */
   sequence(): FrameSequenceView
-  /** Render frames of the live sequence, in order, as PNG blobs at `width` × `height`. */
   render(frames: readonly number[], width: number, height: number): Promise<Blob[]>
-  /** Write a PNG into the project's `frames/` folder; returns its workspace-relative path. */
   write(projectId: string, fileName: string, png: Blob): Promise<string>
-  /** Tile cell PNGs into one sheet PNG of `columns` × `rows` cells. */
   compose(
     cells: readonly Blob[],
     columns: number,
@@ -112,27 +51,19 @@ export interface FrameEnvironment {
   ): Promise<Blob>
 }
 
-/** What the app entry point installs on the page for the MCP tool to call. */
 export interface AgentFrame {
-  /** Render one plan; never throws: a failure is a `StudioError` JSON. */
   render(plan: FramePlan): Promise<FramePageAnswer>
 }
 
 declare global {
-  // The MCP `frame` tool in the desktop shell reaches this through executeJavaScript.
   var studioAgentFrame: AgentFrame | undefined
 }
 
-/** A size in pixels, both edges whole numbers of at least one. */
 interface PixelSize {
   readonly width: number
   readonly height: number
 }
 
-/**
- * The size of a frame whose long edge is `longEdge`, keeping the project's
- * aspect: 3840×2880 at 1280 is 1280×960, 1080×1920 at 1280 is 720×1280.
- */
 function fitToLongEdge(longEdge: number, width: number, height: number): PixelSize {
   if (width >= height) {
     return { width: longEdge, height: Math.max(1, Math.round((longEdge * height) / width)) }
@@ -140,7 +71,6 @@ function fitToLongEdge(longEdge: number, width: number, height: number): PixelSi
   return { width: Math.max(1, Math.round((longEdge * width) / height)), height: longEdge }
 }
 
-/** The sheet's cell and image sizes for a grid over a project of `width` × `height`. */
 interface SheetGeometry {
   readonly cellWidth: number
   readonly cellHeight: number
@@ -148,11 +78,6 @@ interface SheetGeometry {
   readonly height: number
 }
 
-/**
- * Lay a grid of project-shaped cells out so the sheet's long edge is `longEdge`:
- * cells are as large as that edge allows, and a grid taller than it is wide is
- * shrunk so neither edge of the sheet passes it.
- */
 function sheetGeometry(
   longEdge: number,
   columns: number,
@@ -176,25 +101,14 @@ function sheetGeometry(
   }
 }
 
-/** Frames written by this page so far; keeps two names of the same millisecond apart. */
 let writtenFrames = 0
 
-/**
- * The file name of one written frame: the frame number, the time in base 36
- * and a counter, e.g. `frame-42-mhx3k9z1-0.png`. Every render gets its own
- * file, so rendering a frame again after an edit keeps the first one (a
- * before/after pair).
- */
 function frameFileName(frame: number, now: number = Date.now()): string {
   const name = `frame-${frame}-${now.toString(36)}-${writtenFrames}.png`
   writtenFrames += 1
   return name
 }
 
-/**
- * Base64 of a blob's bytes. `FileReader` is in every browser page and in the
- * jsdom tests alike, and encodes a multi-megabyte PNG in one go.
- */
 function blobToBase64(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
@@ -214,10 +128,8 @@ function blobToBase64(blob: Blob): Promise<string> {
   })
 }
 
-/** The `StudioError` JSON of a failure inside the page. */
 function errorJson(error: unknown): StudioErrorJson {
   if (error instanceof StudioError) return error.toJSON()
-  // A StudioError carried across a chunk boundary is still a StudioError.
   if (
     typeof error === 'object' &&
     error !== null &&
@@ -233,20 +145,14 @@ function errorJson(error: unknown): StudioErrorJson {
   }
 }
 
-/** Every frame a plan renders, in order. */
 function planFrames(plan: FramePlan): readonly number[] {
   return plan.kind === 'frame' ? [plan.frame] : plan.frames
 }
 
-/** The argument name a rejected frame is reported under. */
 function frameArgument(plan: FramePlan): string {
   return plan.kind === 'frame' ? 'frame' : 'contactSheet'
 }
 
-/**
- * Check every frame against the live timeline. A frame outside it is the one
- * error only the page can raise, because only the page knows the length.
- */
 function requireFramesInRange(plan: FramePlan, sequence: FrameSequenceView): void {
   const lastFrame = sequence.frames - 1
   for (const frame of planFrames(plan)) {
@@ -276,7 +182,6 @@ function requireFramesInRange(plan: FramePlan, sequence: FrameSequenceView): voi
   }
 }
 
-/** The one PNG the renderer answered, or an `INTERNAL` error when it answered none. */
 function requirePng(png: Blob | undefined): Blob {
   if (!png) {
     throw studioError({
@@ -288,7 +193,6 @@ function requirePng(png: Blob | undefined): Blob {
   return png
 }
 
-/** One frame, at the plan's long edge or at the project's own size. */
 async function renderSingle(
   plan: SingleFramePlan,
   sequence: FrameSequenceView,
@@ -317,7 +221,6 @@ async function renderSingle(
   }
 }
 
-/** The sampled frames tiled into one PNG. */
 async function renderSheet(
   plan: ContactSheetPlan,
   sequence: FrameSequenceView,
@@ -341,7 +244,6 @@ async function renderSheet(
     geometry.cellHeight,
   )
   if (plan.full) {
-    // Named like a single frame, after the sheet's first frame, so a before and an after both stay.
     const path = await environment.write(projectId, frameFileName(plan.frames[0] ?? 0), sheet)
     return { path, bytes: sheet.size, width: geometry.width, height: geometry.height }
   }
@@ -353,12 +255,6 @@ async function renderSheet(
   }
 }
 
-/**
- * Render one plan against the live editor and answer the contract's result, or
- * a `StudioError` JSON. It never throws: the MCP tool turns either into a tool
- * result.
- * @example await renderFramePlan({ kind: 'frame', frame: 120, width: 1280, full: false })
- */
 export async function renderFramePlan(
   plan: FramePlan,
   environment: FrameEnvironment = liveFrameEnvironment(),
@@ -393,11 +289,6 @@ export async function renderFramePlan(
   }
 }
 
-/**
- * Tile rendered cells into one PNG. Cells are drawn in reading order; a grid
- * with more tiles than cells leaves its last tiles transparent (the tool only
- * chooses grids with room for every cell).
- */
 async function composeSheetCells(
   cells: readonly Blob[],
   columns: number,
@@ -426,20 +317,9 @@ async function composeSheetCells(
   return sheet.convertToBlob({ type: 'image/png' })
 }
 
-/**
- * The real environment: the export's own snapshot and composition, the
- * export's own single-frame renderer, and the workspace writer.
- *
- * Everything heavy is imported when a frame is first asked for (as the
- * thumbnail path does), so carrying `frame` in the page costs nothing at
- * startup.
- */
 function liveFrameEnvironment(): FrameEnvironment {
   return {
     sequence() {
-      // The context the SDK edits: the Main timeline, or the composition that
-      // is open for editing — the same timeline `studio.clips.list()` reads, so
-      // a frame number means the same thing to `frame` and to an edit.
       const sequence = getExportableSequence(getActiveCompositionId())
       return {
         projectId: useProjectStore.getState().currentProject?.id ?? null,
@@ -476,12 +356,6 @@ function liveFrameEnvironment(): FrameEnvironment {
   }
 }
 
-/**
- * Put the frame renderer on the page as `globalThis.studioAgentFrame`. The app
- * entry point calls this once, beside `installStudio()`; calling it again
- * replaces the object with an identical one.
- * @example installAgentFrame().render({ kind: 'frame', frame: 0, width: 1280, full: false })
- */
 export function installAgentFrame(): AgentFrame {
   const agentFrame: AgentFrame = {
     render(plan) {

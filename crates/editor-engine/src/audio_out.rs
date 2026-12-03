@@ -1,9 +1,3 @@
-//! Real-time `cpal` + lock-free SPSC `ringbuf` audio output and master A/V clock (`AudioClock`, `AudioOutput`).
-//!
-//! When `EDITOR_AUDIO_HEADLESS=1` or no host audio output device exists, [`AudioOutput`] transparently runs a
-//! monotonic 48 kHz timer loop so [`AudioClock`], seek, monitor controls, and VU telemetry behave identically in
-//! headless tests and over SSH without stalling video playback.
-
 use crate::audio_mixer::{AUDIO_MIX_RATE, AudioMixer, BLOCK_FRAMES, MixMeter};
 use crate::schedule::Span;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -29,7 +23,6 @@ struct RingFrame {
     r: f32,
 }
 
-/// Snapshot of real-time audio clock and stereo levels returned to Electron/UI and tests.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AudioTelemetry {
     pub sample_position: u64,
@@ -44,9 +37,7 @@ pub struct AudioTelemetry {
     pub headless: bool,
 }
 
-/// Shared lock-free master A/V clock and VU meter state.
 pub struct AudioClock {
-    /// Lower [`SAMPLE_BITS`] hold timeline `sample_position`; upper bits hold the `flush_seq` epoch that wrote it.
     pos_and_epoch: AtomicU64,
     playing: AtomicBool,
     fps_bits: AtomicU64,
@@ -177,7 +168,6 @@ fn frame_to_sample(frame: usize, fps: f64) -> u64 {
         .max(0.0) as u64
 }
 
-/// Real-time audio mixer thread + optional `cpal` stream.
 pub struct AudioOutput {
     tx: mpsc::Sender<AudioCmd>,
     clock: Arc<AudioClock>,
@@ -267,7 +257,6 @@ struct LiveStream {
     disconnected: Arc<AtomicBool>,
 }
 
-/// Pre-allocated, zero-allocation linear resampler from 48 kHz stereo `RingFrame`s to arbitrary device rate/channels.
 struct FallbackResampler {
     out_rate: u32,
     out_ch: usize,
@@ -545,7 +534,6 @@ fn try_open_cpal(clock: &Arc<AudioClock>) -> Option<LiveStream> {
     let err_flag = Arc::clone(&disconnected);
     let cb_clock = Arc::clone(clock);
 
-    // Prefer native 48 kHz stereo; if device rejects it, fall back to device default config with linear resample.
     let err_cb = move |_err| {
         err_flag.store(true, Ordering::Release);
     };
@@ -560,7 +548,6 @@ fn try_open_cpal(clock: &Arc<AudioClock>) -> Option<LiveStream> {
         });
     }
 
-    // Re-create ringbuf for fallback default config if 48k stereo rejected.
     let rb2 = HeapRb::<RingFrame>::new(RING_CAPACITY_FRAMES);
     let (prod2, mut cons2) = rb2.split();
     let err_flag2 = Arc::clone(&disconnected);
@@ -712,7 +699,6 @@ fn audio_thread(
     let mut last_reconnect = Instant::now();
 
     'outer: loop {
-        // Drain pending control messages first so Play/Seek/Pause/Shutdown take effect immediately.
         loop {
             let cmd = if playing {
                 match rx.try_recv() {
@@ -821,7 +807,6 @@ fn audio_thread(
             }
         }
 
-        // Reconnect audio device if CoreAudio/WASAPI dropped or switched default output (e.g. Bluetooth).
         if let Some(ref l) = live
             && l.disconnected.load(Ordering::Acquire)
             && last_reconnect.elapsed() > Duration::from_millis(500)
@@ -999,7 +984,6 @@ mod tests {
 
     #[test]
     fn resampler_44100_96000_mono_and_surround_preserve_phase_and_clock() {
-        // 1. 44.1 kHz stereo across multiple callbacks: no dropped frames, exact sample_position, no frac reset.
         let rb = HeapRb::<RingFrame>::new(RING_CAPACITY_FRAMES);
         let (mut prod, mut cons) = rb.split();
         let clock = Arc::new(AudioClock::new(30.0));
@@ -1021,10 +1005,8 @@ mod tests {
             }
             prev_l = Some(out[511 * 2]);
         }
-        // 4 * 512 frames @ 44.1kHz = 2048 * 48000 / 44100 = 2229.1156... -> 2229 consumed frames.
         assert_eq!(clock.telemetry().sample_position, 2229);
 
-        // 2. 96 kHz stereo: 1024 output frames consume 512 input frames cleanly.
         let rb96 = HeapRb::<RingFrame>::new(RING_CAPACITY_FRAMES);
         let (mut prod96, mut cons96) = rb96.split();
         let clock96 = Arc::new(AudioClock::new(30.0));
@@ -1036,7 +1018,6 @@ mod tests {
         assert_eq!(clock96.underruns.load(Ordering::Relaxed), 0);
         assert_eq!(clock96.telemetry().sample_position, 512);
 
-        // 3. Mono downmix 0.5 * (L + R) and >=2 channel zero-fill + short read zero-fill.
         let rb_ch = HeapRb::<RingFrame>::new(RING_CAPACITY_FRAMES);
         let (mut prod_ch, mut cons_ch) = rb_ch.split();
         let clock_ch = Arc::new(AudioClock::new(30.0));
@@ -1064,7 +1045,6 @@ mod tests {
         assert_eq!(mono_out[3], 0.0);
         assert_eq!(clock_ch.underruns.load(Ordering::Relaxed), 1);
 
-        // 4-channel surround: ch0=L, ch1=R, ch2..3=0.0.
         let rb_4ch = HeapRb::<RingFrame>::new(RING_CAPACITY_FRAMES);
         let (mut prod_4ch, mut cons_4ch) = rb_4ch.split();
         let clock_4ch = Arc::new(AudioClock::new(30.0));
@@ -1109,7 +1089,6 @@ mod tests {
         let clock = Arc::new(AudioClock::new(30.0));
         clock.playing.store(true, Ordering::Release);
 
-        // Push stale pre-seek frames from epoch 0.
         let stale: Vec<RingFrame> = (0..256)
             .map(|i| RingFrame {
                 epoch: 0,
@@ -1120,8 +1099,6 @@ mod tests {
             .collect();
         prod.push_slice(&stale);
 
-        // Simulate Seek/PlayFrom(48_000) followed immediately by audio_thread pushing post-seek epoch 1 frames
-        // BEFORE the cpal callback wakes up.
         let new_epoch = clock.set_sample_position_and_bump_epoch(48_000);
         let post_seek: Vec<RingFrame> = (0..512)
             .map(|i| RingFrame {

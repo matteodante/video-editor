@@ -18,10 +18,6 @@ function isLegacyLinkedPair(anchor: TimelineItem, candidate: TimelineItem): bool
 }
 
 export function getLinkedItems(items: TimelineItem[], itemId: string): TimelineItem[] {
-  // Fast path: when the caller passes the live store array, use the precomputed
-  // per-item linked index instead of a linear find+filter. The index contains
-  // both explicit linkedGroupId groups and legacy originId/mediaId pairs, which
-  // matches getLinkedItems' semantics exactly for grouped items.
   if (items === useItemsStore.getState().items) {
     const storeState = useItemsStore.getState()
     const indexed = storeState.linkedItemsByItemId[itemId]
@@ -48,8 +44,6 @@ export function getLinkedItemIds(items: TimelineItem[], itemId: string): string[
 }
 
 export function getAttachedCaptionItemIds(items: TimelineItem[], itemId: string): string[] {
-  // Fast path: when the caller passes the live store array, use the precomputed
-  // caption index instead of a linear find+filter.
   if (items === useItemsStore.getState().items) {
     const storeState = useItemsStore.getState()
     const anchor = storeState.itemById[itemId]

@@ -1,16 +1,3 @@
-/**
- * Dopesheet selection metadata.
- * One render-time pass over the frame-independent sheet structure builds the
- * keyframe meta map; the selection summaries and the KeyframeRef list the
- * action layer needs are derived from it. The meta map is mirrored into a ref
- * so drag handlers can read the latest meta without subscribing to it.
- *
- * The follow-up effect that pushes the selected curve onto the active graph
- * property deliberately stays in the editor: it is the editor's
- * selection→active-property contract and must keep its place in the
- * passive-effect order.
- */
-
 import { useMemo, useRef, type RefObject } from 'react'
 import type { AnimatableProperty, Keyframe, KeyframeRef } from '@/types/keyframe'
 import type { KeyframeMeta } from './dopesheet-types'

@@ -3,7 +3,6 @@ import type { MaskVertex } from '@/types/masks'
 export interface FlattenedPathPoint {
   x: number
   y: number
-  /** Normalized cumulative arc length at this point. */
   progress: number
 }
 

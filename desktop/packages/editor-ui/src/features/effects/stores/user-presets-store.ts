@@ -15,16 +15,11 @@ interface UserPresetsState {
 }
 
 interface UserPresetsActions {
-  /** Load presets from the workspace (idempotent; first call wins). */
   loadPresets: () => Promise<void>
   addPreset: (name: string, effects: VisualEffect[]) => Promise<UserEffectPreset | null>
   removePreset: (presetId: string) => Promise<void>
 }
 
-/**
- * User-saved effect presets (grades), persisted to the workspace folder
- * (`app/effect-presets.json`) so they are shared across projects.
- */
 export const useUserPresetsStore = create<UserPresetsState & UserPresetsActions>((set, get) => ({
   presets: [],
   loaded: false,

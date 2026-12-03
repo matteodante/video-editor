@@ -1,25 +1,6 @@
 import type { TimelineItem } from '@/types/timeline'
 import { ratesEqual, toRate } from '@/studio/time'
 
-/**
- * Core utilities for source/timeline frame conversions.
- *
- * Terminology:
- * - Timeline frames: Frames as they appear on the timeline (affected by speed)
- * - Source frames: Actual frames in the source media file
- * - Speed: Playback rate (1 = normal, 2 = 2x faster, 0.5 = half speed)
- *
- * Relationships:
- * - sourceFrames = timelineFrames * speed
- * - timelineFrames = sourceFrames / speed
- *
- * The two conversions are the exact mapping of design 1.5, section 4.2: both rates become
- * fractions, the whole product is one integer expression, and the result is floored. A
- * conversion of a negative delta keeps its sign and its magnitude, so moving a clip back and
- * forth over the same number of frames returns to the same source position.
- */
-
-// Speed constraints
 export const MIN_SPEED = 0.1
 export const MAX_SPEED = 16
 export const DEFAULT_SPEED = 1
@@ -30,18 +11,11 @@ function normalizeFps(fps: number | undefined, fallback: number): number {
   return fps
 }
 
-/**
- * Floor a scaled frame delta, keeping the sign of the delta: a positive delta is floored like a
- * frame index, a negative one moves back by the same magnitude.
- */
 function floorScaledFrames(scaledFrames: number): number {
   if (!(scaledFrames < 0)) return Math.floor(scaledFrames)
   return -Math.floor(-scaledFrames)
 }
 
-/**
- * Extract source properties from a media item with defaults.
- */
 interface SourceProperties {
   sourceStart: number
   sourceEnd: number | undefined
@@ -70,11 +44,6 @@ export function getSourceProperties(item: TimelineItem): SourceProperties {
   }
 }
 
-/**
- * Convert timeline frames to source frames, exactly: `floor(n · speed · sourceFps /
- * timelineFps)` with both rates taken as fractions (design 1.5, 4.2). Equal rates at speed 1
- * return the count unchanged, with no division at all.
- */
 export function timelineToSourceFrames(
   timelineFrames: number,
   speed: number,
@@ -94,11 +63,6 @@ export function timelineToSourceFrames(
   )
 }
 
-/**
- * Convert source frames to timeline frames, exactly: the timeline frame that holds that source
- * position, `floor(n · timelineFps / (sourceFps · speed))`, floored so a seek never runs past
- * the source. Equal rates at speed 1 return the count unchanged, with no division at all.
- */
 export function sourceToTimelineFrames(
   sourceFrames: number,
   speed: number,
@@ -186,16 +150,10 @@ export function mapSourceWindowOverlap(params: {
   }
 }
 
-/**
- * Calculate available source frames from current position to end.
- */
 export function getAvailableSourceFrames(sourceDuration: number, sourceStart: number): number {
   return Math.max(0, sourceDuration - sourceStart)
 }
 
-/**
- * Calculate max timeline duration based on available source frames.
- */
 export function getMaxTimelineDuration(
   sourceDuration: number,
   sourceStart: number,
@@ -207,9 +165,6 @@ export function getMaxTimelineDuration(
   return sourceToTimelineFrames(available, speed, sourceFps, timelineFps)
 }
 
-/**
- * Calculate max extension towards source start (in timeline frames).
- */
 export function getMaxStartExtension(
   sourceStart: number,
   speed: number,
@@ -219,9 +174,6 @@ export function getMaxStartExtension(
   return sourceToTimelineFrames(sourceStart, speed, sourceFps, timelineFps)
 }
 
-/**
- * Calculate speed from source duration and desired timeline duration.
- */
 export function calculateSpeed(
   sourceDuration: number,
   timelineDuration: number,
@@ -234,21 +186,10 @@ export function calculateSpeed(
   return (sourceDuration * safeTimelineFps) / (timelineDuration * safeSourceFps)
 }
 
-/**
- * Clamp speed to valid range and round to 2 decimal places.
- */
-/**
- * Clamp speed to valid range without rounding.
- * Speed is stored with full precision for accurate calculations.
- * UI should format to 2 decimal places for display only.
- */
 export function clampSpeed(speed: number): number {
   return Math.max(MIN_SPEED, Math.min(MAX_SPEED, speed))
 }
 
-/**
- * Validate that a seek position is within source bounds.
- */
 export function isValidSeekPosition(
   seekFrame: number,
   sourceDuration: number | undefined,
@@ -257,10 +198,6 @@ export function isValidSeekPosition(
   return seekFrame >= 0 && seekFrame < sourceDuration
 }
 
-/**
- * Validate that playback won't exceed source duration.
- * @param tolerance Number of frames tolerance for floating-point errors
- */
 export function isWithinSourceBounds(
   sourceStart: number,
   timelineDuration: number,
@@ -276,9 +213,6 @@ export function isWithinSourceBounds(
   return sourceEnd <= sourceDuration + tolerance
 }
 
-/**
- * Calculate safe trim position that doesn't exceed source bounds.
- */
 export function getSafeTrimBefore(
   trimBefore: number,
   timelineDuration: number,
@@ -295,9 +229,6 @@ export function getSafeTrimBefore(
   return Math.min(trimBefore, maxTrimBefore)
 }
 
-/**
- * Check if an item is a media item (has source properties).
- */
 export function isMediaItem(item: TimelineItem): item is TimelineItem & {
   type: 'video' | 'audio' | 'composition'
   sourceDuration?: number
@@ -309,10 +240,6 @@ export function isMediaItem(item: TimelineItem): item is TimelineItem & {
   return item.type === 'video' || item.type === 'audio' || item.type === 'composition'
 }
 
-/**
- * Calculate source boundaries for split items.
- * Returns source positions for left and right items after a split.
- */
 interface SplitSourceBoundaries {
   left: { sourceEnd: number }
   right: { sourceStart: number; sourceEnd: number }

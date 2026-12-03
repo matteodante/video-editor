@@ -8,10 +8,6 @@ interface PropertyRowProps {
   className?: string
 }
 
-/**
- * Consistent two-column layout for property controls.
- * Label on left, control on right.
- */
 export function PropertyRow({ label, children, tooltip, className }: PropertyRowProps) {
   const labelContent = <span className="text-xs text-muted-foreground min-w-[56px]">{label}</span>
 

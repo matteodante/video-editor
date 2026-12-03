@@ -42,10 +42,6 @@ export interface FilmstripCanvasTilesOptions {
   effectiveEnd: number
   speed: number
   isReversed: boolean
-  /**
-   * DroneClean: the source seconds a forward clip has advanced at a clip-relative time — its
-   * speed curve through the one mapping (review finding T8). Absent, `speed` maps linearly.
-   */
   sourceOffsetAt?: (clipSeconds: number) => number
 }
 
@@ -70,9 +66,6 @@ export function computeFilmstripCanvasGeometry(
   if (boundedEnd <= boundedStart) {
     return { left, width: 0 }
   }
-  // Round both CSS and backing geometry to the same real-pixel window. The
-  // filmstrip host clips the sub-pixel excess at its edge; retaining a
-  // fractional CSS width would resample the integer backing bitmap.
   const right = Math.max(left, Math.ceil(boundedEnd))
 
   return {
@@ -81,11 +74,6 @@ export function computeFilmstripCanvasGeometry(
   }
 }
 
-/**
- * Computes a clip-local filmstrip window from timeline model coordinates.
- * This is the layout-read-free equivalent of intersecting the filmstrip host
- * and timeline viewport DOM rectangles.
- */
 export function computeTimelineFilmstripCanvasWindow({
   startFrame,
   durationFrames,
@@ -135,13 +123,6 @@ export function computeTimelineFilmstripCanvasWindow({
   }
 }
 
-/**
- * Builds the real-pixel thumbnail grid for a bounded canvas window.
- *
- * Both the settled React render and the live zoom painter use this function so
- * the final interaction frame cannot be replaced by a differently sampled
- * filmstrip when settled content catches up.
- */
 export function computeFilmstripCanvasTiles({
   frames,
   renderWidth,
@@ -198,8 +179,6 @@ export function computeFilmstripCanvasTiles({
   const tiles: FilmstripCanvasTile[] = []
   for (let slot = startTile; slot < endTile; slot += tileStride) {
     const x = slot * safeTileWidth
-    // Retain a full logical tile at the clip edge; the bounded canvas clips it.
-    // This preserves cover-crop geometry for short clips and merged dense slots.
     const width = safeTileWidth * tileStride
     const centerX = x + width * 0.5
     const targetTime = isReversed

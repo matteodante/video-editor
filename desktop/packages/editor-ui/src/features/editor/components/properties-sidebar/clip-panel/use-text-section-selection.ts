@@ -14,31 +14,23 @@ import { getSharedTextValues, type TextSharedValues } from './text-section-share
 
 export interface TextSectionSelection {
   textItems: TextItem[]
-  /** Ids of {@link textItems}, stable across renders while the selection is unchanged. */
   itemIds: string[]
   sharedValues: TextSharedValues | null
-  /** The first item's shadow/stroke, filled in with the empty template. */
   baseShadow: NonNullable<TextItem['textShadow']>
   baseStroke: NonNullable<TextItem['stroke']>
-  /** Spans every selected item agrees on, or `undefined` when they differ. */
   sharedTextSpans: TextSpan[] | undefined
-  /** The spans the span editors edit: the shared ones, else the first item's. */
   activeEditorSpans: TextSpan[]
   firstTextItem: TextItem | undefined
   hasStructuredSpanEditor: boolean
-  /** Weights the selected font actually ships, falling back to the full list. */
   supportedFontWeightOptions: readonly FontWeightOption[]
 }
 
-/** Everything the text inspector derives from the current selection. */
 export function useTextSectionSelection(items: TimelineItem[]): TextSectionSelection {
-  // Filter to only text items
   const textItems = useMemo(
     () => items.filter((item): item is TextItem => item.type === 'text'),
     [items],
   )
 
-  // Memoize item IDs for stable callback dependencies
   const itemIds = useMemo(() => textItems.map((item) => item.id), [textItems])
   const baseShadow = useMemo(
     () => ({ ...EMPTY_TEXT_SHADOW, ...(textItems[0]?.textShadow ?? {}) }),
@@ -62,7 +54,6 @@ export function useTextSectionSelection(items: TimelineItem[]): TextSectionSelec
   const firstTextItem = textItems[0]
   const hasStructuredSpanEditor = Boolean(firstTextItem?.textSpans?.length)
 
-  // Get shared values across selected text items
   const sharedValues = useMemo(() => getSharedTextValues(textItems), [textItems])
 
   const supportedFontWeightOptions = useMemo(() => {

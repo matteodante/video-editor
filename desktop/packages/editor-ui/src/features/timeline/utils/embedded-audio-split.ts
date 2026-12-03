@@ -1,20 +1,3 @@
-/**
- * Embedded-audio splitting.
- *
- * Audio and video are kept on separate tracks in this editor: a video clip's
- * embedded audio is meant to live on its own linked audio track, never baked
- * into the video item. Most entry points already do this (timeline drop,
- * source edit), but two do not by themselves:
- *
- *  - the preview canvas drop, which places a bare visual item, and
- *  - legacy / pre-existing projects whose videos were never split.
- *
- * The helpers here produce the missing linked audio item (reusing
- * {@link makeGeneratedAudioItem} so every audio-specific field is carried over)
- * and pick — or create — an audio track to hold it without disturbing the
- * existing track layout.
- */
-
 import type { AudioItem, TimelineItem, TimelineTrack, VideoItem } from '@/types/timeline'
 import type { ItemKeyframes } from '@/types/keyframe'
 import { getLinkedAudioCompanion } from '@/shared/utils/linked-media'
@@ -63,20 +46,11 @@ function buildAudioTrack(tracks: readonly TimelineTrack[], createId: () => strin
 }
 
 export interface LinkedAudioForVideo {
-  /** The video item, with a `linkedGroupId` assigned if it lacked one. */
   updatedVideo: VideoItem
-  /** The generated linked audio companion. */
   audioItem: AudioItem
-  /** A freshly created audio track to append, or `null` if an existing one was reused. */
   newTrack: TimelineTrack | null
 }
 
-/**
- * Build a linked audio companion for a single video and decide which audio
- * track should hold it: the first existing audio track with free space at the
- * video's time range, otherwise a brand-new audio track placed below the rest.
- * Pure — returns the pieces for the caller to commit.
- */
 export function buildLinkedAudioForVideo(params: {
   video: VideoItem
   tracks: readonly TimelineTrack[]
@@ -116,7 +90,6 @@ export function buildLinkedAudioForVideo(params: {
   return { updatedVideo, audioItem, newTrack }
 }
 
-/** A video qualifies for splitting when it has audible media and no companion. */
 function isUnpairedAudibleVideo(
   item: TimelineItem,
   items: readonly TimelineItem[],
@@ -138,13 +111,6 @@ export interface SplitUnpairedResult {
   changed: boolean
 }
 
-/**
- * Surgically split every audible video that lacks a linked audio companion.
- *
- * Existing track names and order are preserved; this only appends generated
- * audio items (and audio tracks, when no existing track has room). Companion
- * detection uses the input `items`, so already-split videos are left untouched.
- */
 export function splitUnpairedVideoAudio(params: {
   tracks: readonly TimelineTrack[]
   items: readonly TimelineItem[]
@@ -167,7 +133,6 @@ export function splitUnpairedVideoAudio(params: {
     }
   }
 
-  // Deterministic order so generated ids / track assignment are stable.
   const trackOrderById = new Map(params.tracks.map((track) => [track.id, track.order ?? 0]))
   const ordered = [...unpaired].sort((a, b) => {
     const orderA = trackOrderById.get(a.trackId) ?? 0
@@ -200,7 +165,6 @@ export function splitUnpairedVideoAudio(params: {
     }
     generatedAudio.push(audioItem)
 
-    // Track the new occupant so the next split on this track sees it.
     const occupants = itemsByTrackId.get(audioItem.trackId) ?? []
     itemsByTrackId.set(audioItem.trackId, [...occupants, audioItem])
 

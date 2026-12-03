@@ -1,14 +1,11 @@
-// React and external libraries
 import { useState, useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
 
-// Stores and selectors
 import { usePlaybackStore } from '@/shared/state/playback'
 import { useMicRecordingStore, isMicRecordingActive } from '@/shared/state/mic-recording-store'
 import { useSelectionStore } from '@/shared/state/selection'
 import { useZoomStore } from '../stores/zoom-store'
 import { useTimelineSettingsStore } from '../stores/timeline-settings-store'
 
-// Utilities and hooks
 import { createScrubThrottleState, shouldCommitScrubFrame } from '../utils/scrub-throttle'
 import {
   frameToPixelsNow,
@@ -32,9 +29,8 @@ import {
 import { getEdgeScrollDelta, getPlayheadEdgeScrollVelocity } from '../utils/playhead-edge-scroll'
 
 interface TimelinePlayheadProps {
-  inRuler?: boolean // If true, shows diamond indicator for ruler
-  maxFrame?: number // Maximum frame the playhead can be dragged to (content duration)
-  // Drop the marks below the ruler's top IO lane so the flag doesn't share it.
+  inRuler?: boolean
+  maxFrame?: number
   topOffsetPx?: number
   coordinateSurfaceRef?: RefObject<HTMLDivElement | null>
 }
@@ -93,15 +89,6 @@ function getPlayheadPointerX(
   return fallbackX
 }
 
-/**
- * Timeline Playhead Component
- *
- * Renders the playhead indicator that shows the current frame position
- * - Vertical line across all tracks
- * - Diamond indicator in ruler when inRuler=true
- * - Synchronized with playback store via manual subscription (no re-renders during playback)
- * - Draggable for scrubbing through timeline
- */
 export function TimelinePlayhead({
   inRuler = false,
   maxFrame,
@@ -109,7 +96,6 @@ export function TimelinePlayhead({
   coordinateSurfaceRef,
 }: TimelinePlayheadProps) {
   perfMarkRender('TimelinePlayhead')
-  // Don't subscribe to currentFrame - use ref + manual subscription instead
   const setScrubFrame = usePlaybackStore((s) => s.setScrubFrame)
 
   const [isDragging, setIsDragging] = useState(false)
@@ -117,8 +103,6 @@ export function TimelinePlayhead({
   const playheadRef = useRef<HTMLDivElement>(null)
   const isDraggingRef = useRef(false)
 
-  // Track activeTool via ref subscription to avoid re-renders during playback
-  // This prevents mode toggle from interrupting frame updates
   const activeToolRef = useRef(useSelectionStore.getState().activeTool)
   useEffect(() => {
     return useSelectionStore.subscribe((state) => {
@@ -126,14 +110,12 @@ export function TimelinePlayhead({
     })
   }, [])
 
-  // Use refs to avoid stale closures
   const pixelsToFrameRef = useRef(pixelsToFrameNow)
   const setScrubFrameRef = useRef(setScrubFrame)
   const maxFrameRef = useRef(maxFrame)
   const frameToPixelsRef = useRef(frameToPixelsNow)
   const pixelsPerSecondRef = useRef(getPixelsPerSecondNow())
 
-  // RAF throttling refs for smooth scrubbing without excessive state updates
   const rafIdRef = useRef<number | null>(null)
   const scrubClientXRef = useRef<number | null>(null)
   const scrubAnimationTimeRef = useRef<number | null>(null)
@@ -157,7 +139,6 @@ export function TimelinePlayhead({
     })
   }, [])
 
-  // Update prop/action refs without subscribing the component to live zoom.
   useEffect(() => {
     setScrubFrameRef.current = setScrubFrame
     maxFrameRef.current = maxFrame
@@ -183,9 +164,6 @@ export function TimelinePlayhead({
     }
   }, [])
 
-  // Subscribe to playback frame changes and update position directly.
-  // During playhead drags, use the same atomic scrub state as the main ruler
-  // so the fast-scrub overlay hands back to the player consistently.
   useLayoutEffect(() => {
     const updateCurrentPosition = () => {
       const playbackState = usePlaybackStore.getState()
@@ -197,7 +175,6 @@ export function TimelinePlayhead({
       )
     }
 
-    // Initial update
     updateCurrentPosition()
 
     const unsubscribePlayback = usePlaybackStore.subscribe((state) => {
@@ -247,7 +224,6 @@ export function TimelinePlayhead({
     }
   }, [])
 
-  // Track external drag operations to disable pointer events on hit areas
   useEffect(() => {
     const handleDragStart = () => setIsExternalDrag(true)
     const handleDragEnd = () => setIsExternalDrag(false)
@@ -263,12 +239,10 @@ export function TimelinePlayhead({
     }
   }, [])
 
-  // Handle drag start
   const handleMouseDown = useCallback(
     (e: React.MouseEvent) => {
       e.preventDefault()
       e.stopPropagation()
-      // Seeking is disabled during a voiceover take (see timeline-markers).
       if (isMicRecordingActive(useMicRecordingStore.getState().status)) return
       const playbackState = usePlaybackStore.getState()
       if (resumePlaybackRafRef.current !== null) {
@@ -276,8 +250,6 @@ export function TimelinePlayhead({
         resumePlaybackRafRef.current = null
         playbackState.cancelPlaybackScrubResume()
       }
-      // Match ruler scrubbing: grabbing the playhead takes transport ownership
-      // immediately so the playback clock cannot overwrite the drag.
       playbackState.beginPlaybackScrub()
       const { scrollContainer, coordinateSurface } = getPlayheadDragSurfaces({
         playhead: playheadRef.current,
@@ -325,12 +297,10 @@ export function TimelinePlayhead({
     [coordinateSurfaceRef, inRuler],
   )
 
-  // Handle dragging
   useEffect(() => {
     if (!isDragging) return
     const skimmerScrubOwner = skimmerScrubOwnerRef.current
 
-    // Keep the horizontal scrub cursor stable while crossing timeline children.
     const originalCursor = document.body.style.cursor
     document.body.style.cursor = 'ew-resize'
 
@@ -417,8 +387,6 @@ export function TimelinePlayhead({
         }
 
         const viewportBounds = bounds ?? activeCoordinateBounds
-        // Match the committed playhead's integer-frame position during the
-        // gesture so a stationary press/release cannot visibly settle sideways.
         const frameTimelineX = Math.round(frameToPixelsRef.current(targetFrame))
         const maxTimelineX =
           maxFrameRef.current === undefined
@@ -453,7 +421,6 @@ export function TimelinePlayhead({
     }
 
     const finishDrag = (resumePlayback: boolean) => {
-      // Cancel any pending RAF before clearing preview to prevent resurrection
       if (rafIdRef.current !== null) {
         cancelAnimationFrame(rafIdRef.current)
         rafIdRef.current = null
@@ -481,16 +448,11 @@ export function TimelinePlayhead({
       scrubCoordBoundsRef.current = null
       scrubPlayheadElementsRef.current = []
       setPreviewFrameRef.current(null)
-      // Keep the shared flag set through the preview-clear notification so the
-      // keyframe playhead retains the final scrub position until props settle.
       mainTimelineScrubActiveRef.current = false
       endTimelineSkimmerScrub(skimmerScrubOwner)
       setIsDragging(false)
 
       if (resumePlayback) {
-        // Give the paused seek one paint boundary to settle before restarting.
-        // Resuming in the mouseup event lets React batch pause + resume and the
-        // previous playback clock can overwrite the released frame.
         resumePlaybackRafRef.current = requestAnimationFrame(() => {
           resumePlaybackRafRef.current = null
           usePlaybackStore.getState().resumePlaybackAfterScrub()
@@ -513,9 +475,7 @@ export function TimelinePlayhead({
       window.removeEventListener('blur', handleWindowBlur)
       window.removeEventListener('resize', invalidateDragBounds)
       resizeObserver?.disconnect()
-      // Restore original cursor
       document.body.style.cursor = originalCursor
-      // Cancel any pending RAF to prevent memory leaks
       if (rafIdRef.current !== null) {
         cancelAnimationFrame(rafIdRef.current)
         rafIdRef.current = null
@@ -534,7 +494,6 @@ export function TimelinePlayhead({
       data-timeline-playhead={inRuler ? 'ruler' : 'tracks'}
       className="absolute top-0 bottom-0"
       style={{
-        // left is set via ref subscription in useEffect (no re-renders during playback)
         pointerEvents: 'none',
         zIndex: 9999,
         contain: 'layout style',
@@ -556,7 +515,6 @@ export function TimelinePlayhead({
             height: '20px',
             transform: 'translateX(-50%)',
             cursor: activeToolRef.current === 'razor' ? 'default' : 'ew-resize',
-            // Pass through pointer events in razor mode or during external drag operations
             pointerEvents: activeToolRef.current === 'razor' || isExternalDrag ? 'none' : 'auto',
             backgroundColor: 'transparent',
           }}

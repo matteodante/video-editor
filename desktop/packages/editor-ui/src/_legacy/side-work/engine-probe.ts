@@ -1,40 +1,13 @@
-/**
- * How many parallel lanes the machine's media engine sustains (task 8.7, design section 4.1).
- *
- * The hardware that decodes and encodes video (VideoToolbox, NVDEC/NVENC, Quick Sync) is a fixed resource: past some
- * number of simultaneous streams a new one only takes a share of what the others had. The probe finds that number
- * by running 1, 2, 3 ... synthetic streams at once for a fraction of a second each and keeping the widest count
- * whose total throughput still grows by at least {@link MIN_LANE_GAIN} over the count below it.
- *
- * The load measured is a transcode: a hardware encode of every frame followed by a hardware decode, which is what a
- * proxy does and what saturates the engine first (measured on the M4 with FFmpeg: 195 frames/s with one process,
- * 221 with four). Decode alone is not probed: at a probe-sized picture it is limited by the JavaScript that feeds
- * it, not by the engine (2400 frames/s on the M4), so it would say nothing about 4K clips.
- *
- * The probe uses WebCodecs only, no file and no network, and takes under 2 s. The width is cached per machine in the
- * app's local storage; a different machine (cores, memory, GPU, browser) has another key and probes again. When the
- * browser has no WebCodecs or no hardware codec the width is 1: nothing is promised that was not measured.
- *
- * This module imports nothing from the app: the bench measurement `engine-lanes` loads it into a bare page.
- */
-
 export interface EngineProbeResult {
-  /** Lanes of work that keeps the encoder and the decoder busy (proxies) */
   transcode: number
-  /** Total frames per second at 1, 2, 3 ... lanes: the evidence for the width */
   framesPerSecond: number[]
-  /** Where the answer came from */
   source: 'measured' | 'cached' | 'fallback'
-  /** Why a fallback was used */
   reason?: string
   codec?: string
-  /** Wall time of the measurement itself, 0 for a cached or fallback answer */
   probeMs: number
 }
 
-/** A count of lanes is kept only if it delivers at least this much more than the count below it. */
 const MIN_LANE_GAIN = 1.25
-/** Most lanes the probe will try. */
 const MAX_PROBED_LANES = 4
 
 const WIDTH = 1920
@@ -42,7 +15,6 @@ const HEIGHT = 1080
 const FRAME_RATE = 30
 const KEY_INTERVAL = 30
 const POOL_FRAMES = 6
-/** Per trial: the first part is left out (codec start-up), the rest is counted. */
 const TRIAL_WARMUP_MS = 80
 const TRIAL_WINDOW_MS = 170
 const MAX_QUEUE = 6
@@ -51,10 +23,6 @@ const CACHE_PREFIX = 'droneclean.side-work.engine-lanes.v2:'
 const HEVC = 'hvc1.1.6.L123.B0'
 const AVC = 'avc1.640028'
 
-/**
- * Widest lane count whose throughput grew by `minGain` at every step. `rates[i]` is the total throughput of i + 1
- * lanes. Pure: this is the rule, the browser part only feeds it.
- */
 export function chooseWidth(rates: number[], minGain = MIN_LANE_GAIN): number {
   let width = 1
   for (let n = 2; n <= rates.length; n++) {
@@ -66,7 +34,6 @@ export function chooseWidth(rates: number[], minGain = MIN_LANE_GAIN): number {
   return width
 }
 
-/** Whether to try one lane more: the last count still gained enough. */
 export function shouldTryMore(rates: number[], limit: number, minGain = MIN_LANE_GAIN): boolean {
   if (rates.length >= limit) return false
   if (rates.length < 2) return true
@@ -83,7 +50,6 @@ export interface MachineKeyInput {
   browser?: string
 }
 
-/** Cache key of one machine and browser build. */
 export function machineKey(input: MachineKeyInput): string {
   return [
     input.platform ?? '?',
@@ -96,11 +62,6 @@ export function machineKey(input: MachineKeyInput): string {
     .replace(/\s+/g, '_')
 }
 
-/**
- * The GPU is named by WebGPU's adapter, which answers asynchronously. A WebGL context made only to read its renderer
- * name waited on Chromium's GPU process with the page's thread blocked: 2.5 s on Windows at a project's first open,
- * long enough for Electron's 1 s send of the first frame to time out.
- */
 async function readMachineKey(): Promise<string> {
   const nav: Navigator | undefined = typeof navigator === 'undefined' ? undefined : navigator
   let gpu = '?'
@@ -142,7 +103,6 @@ function writeCache(key: string, result: EngineProbeResult): void {
 }
 
 interface LaneContext {
-  /** Counts a frame that came out of the decoder */
   count: () => void
   stopAt: number
 }
@@ -188,7 +148,6 @@ function makeFramePool(): VideoFrame[] {
   return frames
 }
 
-/** One transcode lane: encode synthetic frames, decode what comes out, until `stopAt`. */
 async function transcodeLane(codec: string, pool: VideoFrame[], lane: LaneContext): Promise<void> {
   const state: { decoder: VideoDecoder | null; failed: Error | null } = {
     decoder: null,
@@ -276,7 +235,6 @@ async function runLanes(
   await Promise.all(Array.from({ length: lanes }, () => transcodeLane(codec, pool, lane)))
 }
 
-/** Total frames per second of `lanes` lanes started together, counted after the warm-up. */
 async function trial(
   lanes: number,
   startLane: (lane: LaneContext) => Promise<void>,
@@ -308,13 +266,10 @@ async function measureLoad(
 }
 
 export interface ProbeOptions {
-  /** Most lanes to try, default {@link MAX_PROBED_LANES} capped by half the cores */
   maxLanes?: number
-  /** Ignore the cache and measure again */
   force?: boolean
 }
 
-/** Measure (or read from the cache) the lanes this machine's media engine sustains. */
 export async function probeEngineLanes(options: ProbeOptions = {}): Promise<EngineProbeResult> {
   const fallback = (reason: string): EngineProbeResult => ({
     transcode: 1,
@@ -339,7 +294,6 @@ export async function probeEngineLanes(options: ProbeOptions = {}): Promise<Engi
     const codec = await pickCodec()
     if (!codec) return fallback('no hardware video encoder')
     pool = makeFramePool()
-    // The first stream of a cold codec starts slowly: one short run that is not counted.
     await runLanes(1, WARMUP_TRIAL_MS, pool, codec)
     const rates = await measureLoad(limit, (lane) => transcodeLane(codec, pool, lane))
     const result: EngineProbeResult = {

@@ -32,18 +32,6 @@ interface SubtitleSectionProps {
   items: TimelineItem[]
 }
 
-/**
- * Properties panel for selected subtitle segments.
- *
- * Renders three stacked blocks:
- *  1. Style presets + quick controls (font/color/position/background)
- *  2. Source label + cue count
- *  3. Cue list editor
- *
- * Multi-select hides the cue list (cue identities differ across segments)
- * but keeps style controls active so a "make all my subtitle tracks
- * Netflix-style" workflow takes one click.
- */
 interface CanvasContext {
   width: number
   height: number
@@ -328,11 +316,6 @@ const SingleSubtitleSegmentEditor = memo(function SingleSubtitleSegmentEditor({
   const fps = useTimelineSettingsStore((s) => s.fps)
   const setCurrentFrame = usePlaybackStore((s) => s.setCurrentFrame)
 
-  // Keep a ref to the latest cues so `updateCue`'s identity stays stable
-  // across edits. Without this the callback re-creates on every keystroke
-  // (segment.cues becomes a new array each edit), which busts every memoed
-  // SubtitleCueRow and re-renders the entire 600-row list when the user
-  // edits a single cue.
   const cuesRef = useRef(segment.cues)
   useEffect(() => {
     cuesRef.current = segment.cues
@@ -363,8 +346,6 @@ const SingleSubtitleSegmentEditor = memo(function SingleSubtitleSegmentEditor({
         ? segment.source.fileName
         : i18n.t('editor.subtitleSection.transcript')
 
-  // Memoize the items array passed to CaptionStyleControls so identity is
-  // stable across re-renders that don't actually change the segment object.
   const styleItems = useMemo(() => [segment], [segment])
 
   return (
@@ -391,13 +372,8 @@ const SingleSubtitleSegmentEditor = memo(function SingleSubtitleSegmentEditor({
   )
 })
 
-/** Estimated rendered height of a {@link SubtitleCueRow} including the
- *  `gap-2` between siblings. Used as the virtualizer's seed; rows then
- *  self-measure for any variation (e.g. alignment badge present/absent). */
 const CUE_ROW_ESTIMATE_PX = 116
 
-/** Minimum cue duration (10ms) — prevents start/end inputs from collapsing
- *  the cue to a zero or negative-length range. */
 const MIN_CUE_DURATION_SECONDS = 0.01
 
 interface VirtualCueListProps {
@@ -406,12 +382,6 @@ interface VirtualCueListProps {
   onSeek: SubtitleCueRowProps['onSeek']
 }
 
-/**
- * Windowed cue list for long subtitle segments. A 65-min episode can
- * easily carry 600+ cues; rendering them all blows out the React tree
- * even with memoed rows. The virtualizer keeps only the visible rows
- * (plus a small overscan) mounted.
- */
 const VirtualCueList = memo(function VirtualCueList({
   cues,
   onChange,
@@ -473,18 +443,6 @@ interface SubtitleCueRowProps {
   onSeek?: (startSeconds: number) => void
 }
 
-/**
- * Editor row for a single cue.
- *
- * The textarea shows plain text — markup is hidden so users don't see
- * literal `<i>` brackets. The Italic/Bold/Underline toggles below wrap
- * (or unwrap) the entire cue with the corresponding tag, and any ASS
- * `{\anN}` alignment in the original cue text is preserved across edits.
- *
- * Trade-off: cues with mixed-run formatting (e.g. half italic) collapse
- * to whole-cue formatting on first text edit. That's rare in real subs
- * and the alternative — rich-text editing — is a much bigger surface.
- */
 const SubtitleCueRow = memo(function SubtitleCueRow({
   index,
   cueId,
@@ -535,8 +493,6 @@ const SubtitleCueRow = memo(function SubtitleCueRow({
           onChange={(event) => {
             const value = Number(event.target.value)
             if (!Number.isFinite(value)) return
-            // Clamp against the cue's end so dragging start past end can't
-            // produce a zero/negative-length cue.
             const clamped = Math.max(0, Math.min(value, endSeconds - MIN_CUE_DURATION_SECONDS))
             onChange(cueId, { startSeconds: clamped })
           }}

@@ -1,11 +1,3 @@
-/**
- * Graph view state hook.
- * Owns the curve visibility set (with localStorage persistence per item),
- * the ruler unit, the show-all-handles + auto-zoom toggles, and the
- * vertical zoom level. Also exposes the toggle callbacks for individual
- * property curves and group curve batches.
- */
-
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AnimatableProperty } from '@/types/keyframe'
 import {
@@ -17,7 +9,6 @@ import {
 interface UseGraphViewStateOptions {
   itemId: string
   availableProperties: AnimatableProperty[]
-  /** Properties that actually have a drawable curve (>= 2 keyframes). */
   graphableProperties: AnimatableProperty[]
   selectedProperty: AnimatableProperty | null
   onPropertyChange?: (property: AnimatableProperty | null) => void
@@ -66,12 +57,8 @@ export function useGraphViewState({
       ),
   )
 
-  // Keep the visible-curve set in sync as the clip or its keyframed properties
-  // change. The refs snapshot selection/graphable lists so this only re-runs on
-  // clip or available-property changes.
   useEffect(() => {
     if (prevItemIdRef.current !== itemId) {
-      // Switched clip: restore that clip's saved curves.
       prevItemIdRef.current = itemId
       prevGraphableRef.current = graphableProperties
       skipNextSaveRef.current = true
@@ -86,10 +73,6 @@ export function useGraphViewState({
       return
     }
 
-    // Same clip, but its drawable curves changed (e.g. a preset just added
-    // keyframes). We key off GRAPHABLE properties (>= 2 keyframes), not merely
-    // "available" ones — `keyframesByProperty` carries empty entries for every
-    // property, so availability never changes when a preset animates one.
     const prevGraphable = prevGraphableRef.current
     prevGraphableRef.current = graphableProperties
     const newlyGraphable = graphableProperties.filter(
@@ -100,11 +83,7 @@ export function useGraphViewState({
       const available = new Set(availableProperties)
       const graphable = new Set(graphableProperties)
       const next = new Set([...prev].filter((property) => available.has(property)))
-      // Reveal curves that just became drawable (the preset's properties).
       for (const property of newlyGraphable) next.add(property)
-      // If no drawable curve is shown but the clip has some, fall back to a
-      // default so the graph isn't blank. Toggling a curve off doesn't change
-      // `graphableProperties`, so an intentional hide-all is left alone.
       const showsAGraphable = [...next].some((property) => graphable.has(property))
       if (!showsAGraphable && graphableProperties.length > 0) {
         return getDefaultGraphVisibleProperties(
@@ -122,7 +101,6 @@ export function useGraphViewState({
     selectedPropertyRef.current = selectedProperty
   }, [selectedProperty])
 
-  // Persist visible curves whenever they change (skip the restore-driven update).
   useEffect(() => {
     if (skipNextSaveRef.current) {
       skipNextSaveRef.current = false
@@ -132,7 +110,6 @@ export function useGraphViewState({
     saveGraphVisibleProperties(itemId, graphVisibleProperties)
   }, [graphVisibleProperties, itemId])
 
-  // Reset vertical zoom when the clip changes or auto-zoom mode toggles
   useEffect(() => {
     setGraphVerticalZoomValue(0)
   }, [itemId, autoZoomGraphHeight])
@@ -146,12 +123,10 @@ export function useGraphViewState({
         } else {
           next.add(property)
         }
-        // Set primary to this property when toggling on
         if (next.has(property)) {
           onPropertyChange?.(property)
           onActivePropertyChange?.(property)
         } else if (next.size > 0) {
-          // Switch primary to first remaining visible
           const first = [...next][0]!
           onPropertyChange?.(first)
           onActivePropertyChange?.(first)
@@ -169,7 +144,6 @@ export function useGraphViewState({
         const anyVisible = properties.some((p) => prev.has(p))
         const next = new Set(prev)
         if (anyVisible) {
-          // Turn all off
           for (const p of properties) next.delete(p)
           if (next.size > 0) {
             const first = [...next][0]!
@@ -177,7 +151,6 @@ export function useGraphViewState({
             onActivePropertyChange?.(first)
           }
         } else {
-          // Turn all on
           for (const p of properties) next.add(p)
           onPropertyChange?.(properties[0]!)
           onActivePropertyChange?.(properties[0]!)

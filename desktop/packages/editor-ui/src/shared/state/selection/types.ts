@@ -14,47 +14,43 @@ export type SelectionDragState = {
   isDragging: boolean
   draggedItemIds: string[]
   draggedItemIdSet?: Set<string>
-  draggedTrackIds?: string[] // For track dragging
+  draggedTrackIds?: string[]
   draggedTrackIdSet?: Set<string>
   offset: { x: number; y: number }
-  isAltDrag?: boolean // Whether Alt key is held (triggers duplication)
+  isAltDrag?: boolean
 } | null
 
 export interface SelectionState {
   selectedItemIds: string[]
   selectedItemIdSet: Set<string>
-  selectedMarkerId: string | null // Selected marker ID
-  selectedTransitionId: string | null // Selected transition ID
-  selectedTrackId: string | null // Deprecated: use activeTrackId
-  selectedTrackIds: string[] // Multi-track selection
-  activeTrackId: string | null // Single active track
+  selectedMarkerId: string | null
+  selectedTransitionId: string | null
+  selectedTrackId: string | null
+  selectedTrackIds: string[]
+  activeTrackId: string | null
   selectionType: 'item' | 'track' | 'marker' | 'transition' | null
-  activeTool: 'select' | 'trim-edit' | 'razor' | 'rate-stretch' | 'slip' | 'slide' // Active timeline tool
+  activeTool: 'select' | 'trim-edit' | 'razor' | 'rate-stretch' | 'slip' | 'slide'
   activeSnapTarget: SelectionSnapTarget
   activeLinkedDropTarget: SelectionLinkedDropTarget
-  // Drag state for visual feedback
   dragState: SelectionDragState
-  /** Whether Edit's bottom keyframe panel is visible, independently of clip selection. */
   editKeyframePanelOpen: boolean
-  /** Current Edit keyframe panel target. Kept as a set for compatibility; at most one ID is stored. */
   expandedKeyframeLanes: Set<string>
 }
 
 export interface SelectionActions {
   selectItems: (ids: string[]) => void
-  selectMarker: (id: string | null) => void // Select a marker
-  selectTransition: (id: string | null) => void // Select a transition
-  selectTrack: (id: string | null) => void // Deprecated: use setActiveTrack
+  selectMarker: (id: string | null) => void
+  selectTransition: (id: string | null) => void
+  selectTrack: (id: string | null) => void
   selectTracks: (ids: string[], append?: boolean) => void
   setActiveTrack: (id: string | null) => void
   toggleTrackSelection: (id: string) => void
   clearSelection: () => void
-  clearItemSelection: () => void // Clears only items, preserves track selection
+  clearItemSelection: () => void
   setDragState: (dragState: SelectionState['dragState']) => void
   setActiveSnapTarget: (target: SelectionSnapTarget) => void
   setActiveLinkedDropTarget: (target: SelectionLinkedDropTarget) => void
   setActiveTool: (tool: SelectionState['activeTool']) => void
-  // Edit keyframe panel visibility
   toggleEditKeyframePanel: () => void
   setEditKeyframePanelOpen: (open: boolean) => void
   toggleKeyframeLanes: (itemId: string) => void

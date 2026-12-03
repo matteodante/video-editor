@@ -1,32 +1,3 @@
-/**
- * OPFS Waveform Storage
- *
- * Multi-resolution binary format for efficient waveform storage with random access:
- *
- * Header (48 bytes):
- *   - Magic: "WFORM" (5 bytes)
- *   - Version: uint8 (1 byte)
- *   - Duration: float32 (4 bytes)
- *   - Channels: uint8 (1 byte)
- *   - Level count: uint8 (1 byte)
- *   - Reserved: (36 bytes)
- *
- * Level Index (12 bytes per level):
- *   - Sample rate: uint16 (2 bytes)
- *   - Sample count: uint32 (4 bytes)
- *   - Data offset: uint32 (4 bytes)
- *   - Reserved: (2 bytes)
- *
- * Data:
- *   - Float32 peak values for each level, concatenated
- *
- * Resolution levels (for efficient zoom rendering):
- *   - Level 0: 500 samples/sec (highest detail, zoomed in)
- *   - Level 1: 100 samples/sec (medium detail)
- *   - Level 2: 25 samples/sec (low detail, zoomed out)
- *   - Level 3: 10 samples/sec (overview)
- */
-
 import { createLogger } from '@/shared/logging/logger'
 import { getCacheMigration } from '@/_legacy/infrastructure/storage/cache-version'
 import {
@@ -40,13 +11,12 @@ const logger = createLogger('WaveformOPFS')
 
 const MAGIC = 'WFORM'
 const RANGE_MAGIC = 'WFRNG'
-const BINARY_VERSION = 1 // Version stored in file header (for parsing)
+const BINARY_VERSION = 1
 const HEADER_SIZE = 48
 const RANGE_HEADER_SIZE = 64
 const LEVEL_INDEX_SIZE = 12
 const WAVEFORM_DIR = 'waveforms'
 
-// Multi-resolution levels (samples per second)
 export const WAVEFORM_LEVELS = [500, 100, 25, 10] as const
 
 function getFloatsPerSample(channels: number): number {
@@ -90,12 +60,7 @@ interface WaveformRange {
   peaks: Float32Array
 }
 
-/**
- * Choose a resolution level for range-based reads where bars are a few pixels
- * wide (used by getWaveformRange/getWaveformLevel).
- */
 export function chooseLevelForZoom(pixelsPerSecond: number): number {
-  // Bars are typically 2-3 pixels wide, so we want ~1 sample per 3 pixels
   const desiredSamplesPerSecond = pixelsPerSecond / 3
 
   for (let i = 0; i < WAVEFORM_LEVELS.length; i++) {
@@ -106,28 +71,14 @@ export function chooseLevelForZoom(pixelsPerSecond: number): number {
   return WAVEFORM_LEVELS.length - 1
 }
 
-// At or above this zoom we render full resolution (level 0). Any downsampled
-// level visibly loses transient detail when scrutinizing a waveform, so we only
-// drop below full-res at overview zoom, where the whole (often long) clip is on
-// screen — there the detail is imperceptible but the memory savings are largest
-// (16 px/s ≈ a full minute of audio across a ~960px viewport).
 const DISPLAY_FULL_RES_MIN_PIXELS_PER_SECOND = 16
 
-/**
- * Choose the resolution level for rendering a full clip's waveform at a given
- * zoom. Returns full resolution (level 0) whenever zoomed in enough to inspect
- * detail; only at overview zoom does it step down to the coarsest level that
- * still keeps comfortably more than one sample per pixel (so it stays smooth
- * while using a fraction of the memory for a long clip).
- */
 export function chooseDisplayLevelForZoom(pixelsPerSecond: number): number {
   if (pixelsPerSecond >= DISPLAY_FULL_RES_MIN_PIXELS_PER_SECOND) {
     return 0
   }
 
   const neededSamplesPerSecond = Math.max(1, pixelsPerSecond * 1.5)
-  // WAVEFORM_LEVELS is descending; walk from coarsest to finest and take the
-  // first (coarsest) level that still meets the needed density.
   for (let i = WAVEFORM_LEVELS.length - 1; i >= 0; i--) {
     if (WAVEFORM_LEVELS[i]! >= neededSamplesPerSecond) {
       return i
@@ -136,32 +87,20 @@ export function chooseDisplayLevelForZoom(pixelsPerSecond: number): number {
   return 0
 }
 
-/**
- * OPFS Waveform Storage Service
- * Provides efficient multi-resolution binary storage with range-based access
- */
 class WaveformOPFSStorage {
   private rootHandle: FileSystemDirectoryHandle | null = null
   private dirHandle: FileSystemDirectoryHandle | null = null
   private initPromise: Promise<FileSystemDirectoryHandle> | null = null
 
-  /**
-   * Initialize OPFS directory (with migration)
-   */
   private async ensureDirectory(): Promise<FileSystemDirectoryHandle> {
-    // Return cached handle if ready
     if (this.dirHandle) return this.dirHandle
 
-    // Ensure only one initialization runs
     if (this.initPromise) return this.initPromise
 
     this.initPromise = this.initializeWithMigration()
     return this.initPromise
   }
 
-  /**
-   * Initialize directory and run migration if needed
-   */
   private async initializeWithMigration(): Promise<FileSystemDirectoryHandle> {
     try {
       this.rootHandle = await navigator.storage.getDirectory()
@@ -169,7 +108,6 @@ class WaveformOPFSStorage {
         create: true,
       })
 
-      // Run migration BEFORE setting dirHandle (blocks all access until complete)
       const migration = getCacheMigration('waveform')
       if (migration.needsMigration) {
         const entries: string[] = []
@@ -200,40 +138,27 @@ class WaveformOPFSStorage {
     }
   }
 
-  /**
-   * Write header to buffer
-   */
   private writeHeader(view: DataView, header: WaveformHeader): void {
     let offset = 0
 
-    // Magic bytes
     for (let i = 0; i < MAGIC.length; i++) {
       view.setUint8(offset++, MAGIC.charCodeAt(i))
     }
 
-    // Version
     view.setUint8(offset++, BINARY_VERSION)
 
-    // Duration (float32)
     view.setFloat32(offset, header.duration, true)
     offset += 4
 
-    // Channels
     view.setUint8(offset++, header.channels)
 
-    // Level count
     view.setUint8(offset++, header.levelCount)
 
-    // Reserved bytes (remaining up to HEADER_SIZE)
   }
 
-  /**
-   * Read header from buffer
-   */
   private readHeader(view: DataView): WaveformHeader | null {
     let offset = 0
 
-    // Verify magic
     let magic = ''
     for (let i = 0; i < MAGIC.length; i++) {
       magic += String.fromCharCode(view.getUint8(offset++))
@@ -243,40 +168,28 @@ class WaveformOPFSStorage {
       return null
     }
 
-    // Check version
     const version = view.getUint8(offset++)
     if (version !== BINARY_VERSION) {
-      // Old version - will be auto-cleared by migration
       return null
     }
 
-    // Duration
     const duration = view.getFloat32(offset, true)
     offset += 4
 
-    // Channels
     const channels = view.getUint8(offset++)
 
-    // Level count
     const levelCount = view.getUint8(offset)
 
     return { duration, channels, levelCount }
   }
 
-  /**
-   * Write level index entry
-   */
   private writeLevelIndex(view: DataView, index: number, entry: LevelIndex): void {
     const offset = HEADER_SIZE + index * LEVEL_INDEX_SIZE
     view.setUint16(offset, entry.sampleRate, true)
     view.setUint32(offset + 2, entry.sampleCount, true)
     view.setUint32(offset + 6, entry.offset, true)
-    // 2 bytes reserved
   }
 
-  /**
-   * Read level index entry
-   */
   private readLevelIndex(view: DataView, index: number): LevelIndex {
     const offset = HEADER_SIZE + index * LEVEL_INDEX_SIZE
     return {
@@ -372,9 +285,6 @@ class WaveformOPFSStorage {
     return { duration, channels, sampleRate, startSample, sampleCount }
   }
 
-  /**
-   * Generate multi-resolution peaks from source peaks
-   */
   generateMultiResolution(
     sourcePeaks: Float32Array,
     sourceSampleRate: number,
@@ -386,18 +296,14 @@ class WaveformOPFSStorage {
 
     for (const targetRate of WAVEFORM_LEVELS) {
       if (targetRate >= sourceSampleRate) {
-        // Can't upsample. Keep a source-rate entry for this slot so partially
-        // prepared overview files still satisfy every display-level index.
         levels.push({ sampleRate: sourceSampleRate, peaks: sourcePeaks })
         continue
       }
 
-      // Downsample from source
       const numSamples = Math.ceil(duration * targetRate)
       const ratio = sourceSampleRate / targetRate
 
       if (stereo) {
-        // Interleaved L/R: downsample each channel independently
         const downsampled = new Float32Array(numSamples * 2)
         const sourcePerChannel = sourcePeaks.length / 2
 
@@ -419,7 +325,6 @@ class WaveformOPFSStorage {
 
         levels.push({ sampleRate: targetRate, peaks: downsampled })
       } else {
-        // Mono: original behavior
         const downsampled = new Float32Array(numSamples)
 
         for (let i = 0; i < numSamples; i++) {
@@ -441,9 +346,6 @@ class WaveformOPFSStorage {
     return levels
   }
 
-  /**
-   * Save waveform to OPFS with multi-resolution levels
-   */
   async save(mediaId: string, waveform: MultiResolutionWaveform): Promise<void> {
     const dir = await this.ensureDirectory()
     const fileName = `${mediaId}.bin`
@@ -453,39 +355,33 @@ class WaveformOPFSStorage {
       const indexSize = levelCount * LEVEL_INDEX_SIZE
       const headerAndIndexSize = HEADER_SIZE + indexSize
 
-      // Calculate total data size
       let totalDataSize = 0
       for (const level of waveform.levels) {
         totalDataSize += level.peaks.byteLength
       }
 
-      // Create buffer
       const totalSize = headerAndIndexSize + totalDataSize
       const buffer = new ArrayBuffer(totalSize)
       const view = new DataView(buffer)
       const uint8 = new Uint8Array(buffer)
 
-      // Write header
       this.writeHeader(view, {
         duration: waveform.duration,
         channels: waveform.channels,
         levelCount,
       })
 
-      // Write index and data
       let dataOffset = headerAndIndexSize
       for (let i = 0; i < levelCount; i++) {
         const level = waveform.levels[i]!
         const floatsPerSample = getFloatsPerSample(waveform.channels)
 
-        // Write index entry
         this.writeLevelIndex(view, i, {
           sampleRate: level.sampleRate,
           sampleCount: level.peaks.length / floatsPerSample,
           offset: dataOffset,
         })
 
-        // Write level data
         uint8.set(
           new Uint8Array(level.peaks.buffer, level.peaks.byteOffset, level.peaks.byteLength),
           dataOffset,
@@ -493,14 +389,11 @@ class WaveformOPFSStorage {
         dataOffset += level.peaks.byteLength
       }
 
-      // Write to OPFS
       const fileHandle = await dir.getFileHandle(fileName, { create: true })
       const writable = await fileHandle.createWritable()
       await writable.write(buffer)
       await writable.close()
 
-      // Mirror the binary to the workspace folder so other origins can reuse
-      // the multi-resolution waveform without regenerating. Fire-and-forget.
       void mirrorBytesToWorkspace(waveformMultiResPath(mediaId), buffer)
 
       logger.debug(
@@ -535,7 +428,6 @@ class WaveformOPFSStorage {
     const sampleCount = Math.min(availableSamples, requestedEndSample - startSample)
     if (sampleCount <= 0) return
 
-    // `range.peaks` already begins at `range.startTime` (`index 0 == startSample`).
     const compactPeaks = range.peaks.subarray(0, sampleCount * floatsPerSample)
     const totalSize = RANGE_HEADER_SIZE + compactPeaks.byteLength
     const buffer = new ArrayBuffer(totalSize)
@@ -658,9 +550,6 @@ class WaveformOPFSStorage {
     }
   }
 
-  /**
-   * Check if waveform exists
-   */
   async exists(mediaId: string): Promise<boolean> {
     try {
       const dir = await this.ensureDirectory()
@@ -671,11 +560,6 @@ class WaveformOPFSStorage {
     }
   }
 
-  /**
-   * If OPFS has no binary for this media, try pulling it from the workspace
-   * folder and copying it into OPFS. Returns true when a file was restored.
-   * Used by all read paths to transparently recover across origins.
-   */
   private async hydrateFromWorkspace(mediaId: string): Promise<boolean> {
     try {
       const blob = await readWorkspaceBlob(waveformMultiResPath(mediaId))
@@ -707,9 +591,6 @@ class WaveformOPFSStorage {
     return fileHandle.getFile()
   }
 
-  /**
-   * Get waveform metadata without loading data
-   */
   async getMetadata(
     mediaId: string,
   ): Promise<{ header: WaveformHeader; levels: LevelIndex[] } | null> {
@@ -717,12 +598,10 @@ class WaveformOPFSStorage {
       const file = await this.getWaveformFile(mediaId)
       if (!file) return null
 
-      // Read header
       const headerBuffer = await file.slice(0, HEADER_SIZE).arrayBuffer()
       const header = this.readHeader(new DataView(headerBuffer))
       if (!header) return null
 
-      // Read level index
       const indexSize = header.levelCount * LEVEL_INDEX_SIZE
       const indexBuffer = await file.slice(HEADER_SIZE, HEADER_SIZE + indexSize).arrayBuffer()
       const indexView = new DataView(indexBuffer)
@@ -738,9 +617,6 @@ class WaveformOPFSStorage {
     }
   }
 
-  /**
-   * Get a specific resolution level (full)
-   */
   async getLevel(
     mediaId: string,
     levelIndex: number,
@@ -749,20 +625,17 @@ class WaveformOPFSStorage {
       const file = await this.getWaveformFile(mediaId)
       if (!file) return null
 
-      // Read entire file at once to avoid OPFS concurrency issues with multiple slice() calls
       const buffer = await file.arrayBuffer()
       const view = new DataView(buffer)
 
-      // Parse header
       const header = this.readHeader(view)
       if (!header || levelIndex >= header.levelCount) {
         return null
       }
 
-      // Read level index and extract data
       const level = this.readLevelIndex(view, levelIndex)
       const floatsPerSample = getFloatsPerSample(header.channels)
-      const dataSize = level.sampleCount * floatsPerSample * 4 // Float32 = 4 bytes
+      const dataSize = level.sampleCount * floatsPerSample * 4
       const peaks = new Float32Array(buffer.slice(level.offset, level.offset + dataSize))
       return {
         sampleRate: level.sampleRate,
@@ -770,11 +643,9 @@ class WaveformOPFSStorage {
         channels: header.channels,
       }
     } catch (error) {
-      // NotFoundError is expected when cache doesn't exist - return null silently
       if (error instanceof DOMException && error.name === 'NotFoundError') {
         return null
       }
-      // RangeError means corrupted/old format data - silently delete so it regenerates
       if (error instanceof RangeError) {
         await this.delete(mediaId).catch((deleteError) => {
           logger.warn(`Failed to delete corrupted waveform cache for ${mediaId}`, deleteError)
@@ -786,10 +657,6 @@ class WaveformOPFSStorage {
     }
   }
 
-  /**
-   * Get a range of samples from a specific level
-   * For range-based loading of visible portion only
-   */
   async getLevelRange(
     mediaId: string,
     levelIndex: number,
@@ -800,26 +667,21 @@ class WaveformOPFSStorage {
       const file = await this.getWaveformFile(mediaId)
       if (!file) return null
 
-      // Read entire file at once to avoid OPFS concurrency issues
       const buffer = await file.arrayBuffer()
       const view = new DataView(buffer)
 
-      // Parse header
       const header = this.readHeader(view)
       if (!header || levelIndex >= header.levelCount) return null
 
-      // Read level index
       const level = this.readLevelIndex(view, levelIndex)
       const floatsPerSample = getFloatsPerSample(header.channels)
 
-      // Calculate sample range
       const startSample = Math.max(0, Math.floor(startTime * level.sampleRate))
       const endSample = Math.min(level.sampleCount, Math.ceil(endTime * level.sampleRate))
       const sampleCount = endSample - startSample
 
       if (sampleCount <= 0) return null
 
-      // Extract range from buffer
       const rangeOffset = level.offset + startSample * floatsPerSample * 4
       const rangeSize = sampleCount * floatsPerSample * 4
       const peaks = new Float32Array(buffer.slice(rangeOffset, rangeOffset + rangeSize))
@@ -830,7 +692,6 @@ class WaveformOPFSStorage {
         startSample,
       }
     } catch (error) {
-      // RangeError means corrupted/old format data - silently delete so it regenerates
       if (error instanceof RangeError) {
         await this.delete(mediaId).catch((deleteError) => {
           logger.warn(`Failed to delete corrupted waveform cache for ${mediaId}`, deleteError)
@@ -842,23 +703,17 @@ class WaveformOPFSStorage {
     }
   }
 
-  /**
-   * Load all levels (for full waveform load)
-   */
   async getAllLevels(mediaId: string): Promise<MultiResolutionWaveform | null> {
     try {
       const file = await this.getWaveformFile(mediaId)
       if (!file) return null
 
-      // Read entire file
       const buffer = await file.arrayBuffer()
       const view = new DataView(buffer)
 
-      // Parse header
       const header = this.readHeader(view)
       if (!header) return null
 
-      // Parse levels
       const levels: { sampleRate: number; peaks: Float32Array }[] = []
       for (let i = 0; i < header.levelCount; i++) {
         const levelIndex = this.readLevelIndex(view, i)
@@ -883,9 +738,6 @@ class WaveformOPFSStorage {
     }
   }
 
-  /**
-   * Delete waveform
-   */
   async delete(mediaId: string): Promise<void> {
     try {
       const dir = await this.ensureDirectory()
@@ -901,9 +753,6 @@ class WaveformOPFSStorage {
     await removeWorkspaceCacheEntry(waveformMultiResPath(mediaId))
   }
 
-  /**
-   * List all stored waveforms
-   */
   async list(): Promise<string[]> {
     try {
       const dir = await this.ensureDirectory()
@@ -925,9 +774,6 @@ class WaveformOPFSStorage {
     }
   }
 
-  /**
-   * Get storage usage
-   */
   async getStorageUsage(): Promise<{ count: number; totalBytes: number }> {
     try {
       const dir = await this.ensureDirectory()
@@ -949,9 +795,6 @@ class WaveformOPFSStorage {
     }
   }
 
-  /**
-   * Clear all waveforms
-   */
   async clearAll(): Promise<void> {
     try {
       const dir = await this.ensureDirectory()
@@ -965,8 +808,6 @@ class WaveformOPFSStorage {
 
       for (const name of entries) {
         await dir.removeEntry(name)
-        // Remove the corresponding workspace mirror so a later hydrate can't
-        // silently restore a waveform we just cleared.
         if (name.endsWith('.bin') && !this.parseRangeFileName(name)) {
           const mediaId = name.slice(0, -'.bin'.length)
           await removeWorkspaceCacheEntry(waveformMultiResPath(mediaId))
@@ -980,5 +821,4 @@ class WaveformOPFSStorage {
   }
 }
 
-// Singleton instance
 export const waveformOPFSStorage = new WaveformOPFSStorage()

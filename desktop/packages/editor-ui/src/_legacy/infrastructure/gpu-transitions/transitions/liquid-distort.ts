@@ -8,7 +8,7 @@ export const liquidDistort: GpuTransitionDefinition = {
   directions: ['from-left', 'from-right', 'from-top', 'from-bottom'],
   entryPoint: 'liquidDistortFragment',
   uniformSize: 48,
-  shader: /* wgsl */ `
+  shader: `
 struct LiquidDistortParams {
   progress: f32,
   width: f32,

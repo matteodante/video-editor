@@ -1,8 +1,3 @@
-/**
- * Shared easing functions for animation and interpolation.
- * Each function takes a progress value (0-1) and returns an eased value.
- */
-
 import type {
   EasingType,
   EasingConfig,

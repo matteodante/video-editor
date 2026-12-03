@@ -11,12 +11,6 @@ interface UseMediaLibraryDragDropParams {
   importHandles: (handles: FileSystemFileHandle[]) => Promise<void>
 }
 
-/**
- * Panel-level drag/drop handling for importing media files. Uses an enter/leave
- * counter so the drop overlay doesn't flicker when dragging over child elements,
- * ignores in-app media/composition drags, and routes valid file handles to the
- * import path. Extracted verbatim from `MediaLibrary`.
- */
 export function useMediaLibraryDragDrop({
   showNotification,
   importHandles,
@@ -57,7 +51,6 @@ export function useMediaLibraryDragDrop({
       dragCounterRef.current = 0
       setIsDragging(false)
 
-      // Ignore media items being dragged from the grid itself
       try {
         const jsonData = e.dataTransfer.getData('application/json')
         if (jsonData) {

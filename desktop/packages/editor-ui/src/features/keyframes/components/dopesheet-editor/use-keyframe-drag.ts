@@ -27,7 +27,6 @@ function syncSelectionAnchors(
   for (const { property, keyframe } of entries) anchors.current.set(property, keyframe.id)
 }
 
-/** Arms the drag. The window pointer listener decides what the gesture actually does. */
 function beginKeyframeDrag(
   dragStateRef: RefObject<DragState | null>,
   scheduleDragPreviewFrames: (frames: Record<string, number> | null) => void,
@@ -59,9 +58,7 @@ export interface UseKeyframeDragParams {
   selectedKeyframeIds: ReadonlySet<string>
   rowKeyframesByProperty: Map<AnimatableProperty, Keyframe[]>
   keyframeMetaByIdRef: RefObject<Map<string, KeyframeMeta>>
-  /** Shared with the marquee applier, which reads the arming drag to echo its preview. */
   dragStateRef: RefObject<DragState | null>
-  /** Shared with the marquee selection path, which advances the per-property anchor. */
   selectionAnchorByPropertyRef: RefObject<Map<AnimatableProperty, string>>
   scheduleDragPreviewFrames: (frames: Record<string, number> | null) => void
   buildSelectionFramePreview: (
@@ -85,7 +82,6 @@ export interface UseKeyframeDragParams {
   onDragStart?: () => void
   onDragEnd?: () => void
   onDragCancel?: () => void
-  /** Returns true when the caller handled the frames itself (delegated drag). */
   onSelectionFrameDelta?: (deltaFrames: number, phase: 'preview' | 'commit' | 'cancel') => boolean
   onKeyframeMove?: unknown
   onDuplicateKeyframes?: unknown
@@ -103,16 +99,6 @@ export interface KeyframeDrag {
   ) => void
 }
 
-/**
- * Keyframe dragging in the dopesheet.
- *
- * A pointer-down only arms the drag: it records the selection and where the pointer
- * started. The window-level pointer listener decides what happens next — movement
- * previews frames and never commits, release commits exactly once, cancel restores
- * and reports the applied delta. A caller that handles frames itself (delegated
- * composition drags) returns true from `onSelectionFrameDelta`, which suppresses the
- * local commit so the gesture cannot be applied twice.
- */
 export function useKeyframeDrag(params: UseKeyframeDragParams): KeyframeDrag {
   const {
     disabled,

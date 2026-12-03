@@ -5,7 +5,7 @@ const page = {
   slug: 'getting-started',
   title: 'Per iniziare',
   description:
-    'Che cos’è Editor, che cosa serve al tuo browser e il tuo primo montaggio, dall’avvio all’esportazione.',
+    'Che cos’è Editor, i requisiti di sistema e il tuo primo montaggio, dall’avvio all’esportazione.',
   category: 'Start',
   related: ['concepts', 'workspaces', 'export'],
   sections: [
@@ -14,40 +14,34 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'Editor è un editor video **local-first** che gira interamente nel tuo browser: niente account, niente caricamenti, niente rendering su un server. Montaggio, effetti, colore, strumenti IA ed esportazione funzionano tutti sul tuo computer, con la tua GPU e la tua CPU.',
+          text: 'Editor è un editor video desktop **local-first** basato su un motore nativo in Rust, GPU e FFmpeg: niente account, niente caricamenti, niente rendering su un server. Montaggio, effetti, colore, strumenti IA ed esportazione funzionano localmente sul tuo computer, con la tua GPU e la tua CPU.',
         },
         {
           kind: 'note',
           tone: 'tip',
-          text: 'I tuoi media restano sul tuo dispositivo. Editor si collega ai file originali e scrive progetti, cache ed esportazioni in una **cartella dello spazio di lavoro** che scegli tu: non viene inviato nulla al cloud.',
+          text: 'I tuoi media restano sul tuo dispositivo. Editor si collega ai file originali e scrive progetti, cache ed esportazioni in una **cartella dello spazio di lavoro** che scegli tu sul disco.',
         },
       ],
     },
     {
-      title: 'Che cosa serve al tuo browser',
+      title: 'Requisiti di sistema',
       blocks: [
         {
           kind: 'paragraph',
-          text: 'Editor usa API web moderne, quindi il percorso supportato è un browser Chromium recente.',
+          text: 'Editor gira in modo nativo su desktop con compositing accelerato su GPU e decodifica e codifica hardware.',
         },
         {
           kind: 'table',
-          headers: ['Browser', 'Stato'],
+          headers: ['Piattaforma', 'Requisiti'],
           rows: [
-            ['Chrome / Edge 113+', 'Supporto completo'],
-            ['Brave', 'Funziona dopo aver attivato il flag della File System Access API'],
-            ['Safari / Firefox', 'Non ancora supportati per il flusso di lavoro completo'],
+            ['macOS', 'Apple silicon (serie M), accelerazione hardware Metal e VideoToolbox'],
+            ['Windows', 'Windows a 64 bit, GPU DirectX 12 con driver aggiornati (D3D11VA / codifica hardware)'],
           ],
         },
         {
           kind: 'note',
           tone: 'info',
-          text: 'Editor usa la File System Access API (cartelle dello spazio di lavoro), WebCodecs (decodifica ed esportazione), WebGPU (effetti, colore, IA) e OPFS (cache). Tieni attiva l’accelerazione hardware e i driver della GPU aggiornati.',
-        },
-        {
-          kind: 'note',
-          tone: 'warning',
-          text: 'Brave può bloccare l’accesso alle cartelle. Apri `brave://flags/#file-system-access-api`, impostalo su **Enabled**, poi riavvia Brave.',
+          text: 'Il motore nativo decodifica e compone su GPU e salva progetti e cache direttamente nella cartella dello spazio di lavoro scelta. Tieni aggiornati i driver della GPU su Windows e lascia spazio libero su disco per cache ed esportazioni.',
         },
       ],
     },
@@ -57,12 +51,12 @@ const page = {
         {
           kind: 'steps',
           items: [
-            'Apri Editor in un browser supportato e, quando richiesto, scegli una **cartella dello spazio di lavoro** in cui puoi leggere e scrivere.',
+            'Avvia l’app e, quando richiesto, scegli una **cartella dello spazio di lavoro** su un disco locale in cui puoi leggere e scrivere.',
             'Nella pagina Progetti scegli **Nuovo progetto** e imposta risoluzione e frequenza fotogrammi del montaggio.',
             'Apri la scheda **Media** e usa **Importa** per aggiungere i file, oppure trascina i media direttamente nella libreria.',
             'Trascina una clip dal pannello Media su una traccia della timeline.',
             'Premi `Space` per riprodurre e usa `Left` e `Right` per avanzare di un fotogramma alla volta.',
-            'Salva con `Ctrl+S` mentre lavori, poi scegli **Esporta** per renderizzare il video finito.',
+            'Salva con `Cmd+S` / `Ctrl+S` mentre lavori, poi scegli **Esporta** per renderizzare il video finito.',
           ],
         },
       ],

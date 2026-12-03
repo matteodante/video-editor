@@ -1,13 +1,3 @@
-/**
- * Dopesheet sheet layout metrics.
- * Owns how wide the shared time axis really is: the measured sheet width, the
- * linked main-timeline width when the Edit lane shares its axis, the cell
- * border, the reserved scrollbar gutter and the zoom ratios the toolbar
- * reports for it. The linked main timeline is authoritative whenever it is
- * linked: the Edit lane's own grid is a couple of pixels narrower, so using it
- * would drift the time-to-pixel mapping.
- */
-
 import { useCallback, useMemo, type CSSProperties } from 'react'
 import { getDopesheetDragPixelsPerFrame } from './dopesheet-drag-math'
 
@@ -74,10 +64,6 @@ export function useDopesheetSheetMetrics({
       ? Math.min(fullTimelineWidth, sheetTimelineWidth)
       : fullTimelineWidth
   const reservedScrollbarGutterWidth = Math.max(0, fullTimelineWidth - alignedTimelineWidth)
-  // The Edit lane shares the main timeline's axis. Its own grid is a couple of
-  // pixels narrower because of a border and scrollbar gutter, so using its
-  // measured width introduces a small but persistent time-to-pixel drift. Let
-  // the main viewport be authoritative whenever it is linked.
   const hasLinkedTimelineAxis =
     presentation === 'classic' &&
     linkedTimelineViewportWidth !== undefined &&

@@ -1,7 +1,3 @@
-/**
- * Authored canvas settings for a layer-based composition.
- */
-
 import { useCompositionsStore } from '../compositions-store'
 import { useTimelineSettingsStore } from '../timeline-settings-store'
 import { execute } from './shared'
@@ -17,13 +13,6 @@ function normalizeDimension(value: number, max: number): number | undefined {
   return Math.max(1, Math.min(max, Math.round(value)))
 }
 
-/**
- * Update a composition's own canvas rather than the root project canvas.
- *
- * Composition instances share their source composition, so this intentionally
- * changes every reuse of the composition. The command snapshot makes the whole
- * update undoable as one editor action.
- */
 export function setCompositionCanvasSettings(
   compositionId: string,
   updates: CompositionCanvasSettingsUpdate,

@@ -1,11 +1,3 @@
-/**
- * Media Processor Service (M8b)
- *
- * Routes all probing and thumbnail extraction directly through the native Rust
- * FFmpeg/GPU host bridge (`window.editorHost.media`), replacing legacy browser
- * mediabunny WebCodecs workers.
- */
-
 import type { VideoFrameRateMetrics } from '@/types/storage'
 
 export interface VideoMetadata {

@@ -21,7 +21,6 @@ export interface EasingPreset {
   name: string
   type: 'Easing' | 'Spring'
   bezier?: BezierControlPoints
-  /** Already mapped to our runtime units (tension = stiffness, friction = damping). */
   spring?: SpringParameters
 }
 
@@ -84,11 +83,6 @@ export const SPRING_PRESETS = EASINGS_DEV_PRESETS.filter((p) => p.type === 'Spri
 
 export type EasingDirection = 'in' | 'out' | 'inout' | 'other'
 
-/**
- * Classify an easing preset by direction for the filter bar. `other` covers
- * curves that aren't a plain in/out/in-out (e.g. `Anticipate`, `Linear`) — they
- * only appear under the "All" filter.
- */
 export function presetDirection(name: string): EasingDirection {
   const lower = name.toLowerCase()
   if (lower.includes('in out')) return 'inout'
@@ -97,7 +91,6 @@ export function presetDirection(name: string): EasingDirection {
   return 'other'
 }
 
-/** The concrete keyframe easing + config a preset applies. */
 export function presetToEasing(preset: EasingPreset): {
   easing: EasingType
   easingConfig: EasingConfig
@@ -111,11 +104,6 @@ export function presetToEasing(preset: EasingPreset): {
   }
 }
 
-/**
- * The bezier a given easing renders as. Named eases resolve to their fixed
- * curve; anything unshaped (linear / a spring / hold) falls back to the linear
- * diagonal so the curve editor always has something to show.
- */
 export function effectiveBezier(
   easing: EasingType,
   config: EasingConfig | undefined,
@@ -131,7 +119,6 @@ function near(a: number, b: number): boolean {
   return Math.abs(a - b) < EPS
 }
 
-/** Whether a specific catalog preset produces the given easing + config. */
 export function presetMatchesEasing(
   preset: EasingPreset,
   easing: EasingType,

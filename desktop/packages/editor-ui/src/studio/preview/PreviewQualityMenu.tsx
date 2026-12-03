@@ -1,7 +1,3 @@
-// The program monitor's playback resolution (Full, 1/2, 1/4), in the transport bar beside the proxy switch: the
-// control FreeCut's `previewQuality` setting never had. Lowering it lowers the size the preview renders at
-// (`quality.ts`), and with it the work of every rendered frame and of a pre-render.
-
 import type { CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
@@ -32,7 +28,6 @@ export function PreviewQualityMenu({ buttonStyle }: { buttonStyle: CSSProperties
   const quality = usePlaybackStore((s) => s.previewQuality)
   const setPreviewQuality = usePlaybackStore((s) => s.setPreviewQuality)
   const current = PREVIEW_QUALITY_LEVELS.find((level) => level === quality)
-  // A quality the menu does not offer (FreeCut's 1/3, written by an older version) reads as its fraction
   const currentLabel =
     current === undefined ? `1/${Math.round(1 / quality)}` : qualityLabel(t, current)
   const tooltip = t('preview.previewRender.quality.tooltip', { value: currentLabel })

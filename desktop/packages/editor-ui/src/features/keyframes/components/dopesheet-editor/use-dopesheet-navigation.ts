@@ -1,11 +1,3 @@
-/**
- * Dopesheet viewport navigation hook.
- * Owns every local viewport mutator the sheet exposes: cursor-anchored zoom,
- * the horizontal zoom slider, frame panning, fit-to-keyframes, and the wheel
- * gesture policy. The viewport itself stays owned by useDopesheetViewport; this
- * hook only receives its mutators plus the geometry they need.
- */
-
 import { useCallback, type WheelEvent as ReactWheelEvent } from 'react'
 import { ZOOM_IN_FACTOR, ZOOM_OUT_FACTOR } from './dopesheet-constants'
 import type { KeyframeMeta, Viewport } from './dopesheet-types'
@@ -169,10 +161,6 @@ export function useDopesheetNavigation({
     updateViewport,
   ])
 
-  // Match the main timeline navigation model for standalone keyframe editors:
-  // - Ctrl/Cmd+wheel zooms the time axis about the cursor.
-  // - Plain wheel / trackpad swipe pans the time axis horizontally.
-  // - Shift+wheel is left to the native property-row vertical scroller.
   const handleWheel = useCallback(
     (event: ReactWheelEvent<HTMLDivElement>) => {
       if (disabled) return

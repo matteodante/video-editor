@@ -120,12 +120,6 @@ function cleanupVectorLane(
   }
 }
 
-/**
- * Destructively consolidate animation to the current clip duration.
- * Ordinary trims do not call this: out-of-range keys remain stored so extending
- * the clip restores them. This explicit cleanup writes the evaluated value at
- * the final visible frame before removing those parked keys.
- */
 export function cleanupTrimmedKeyframes(
   itemKeyframes: ItemKeyframes,
   durationInFrames: number,

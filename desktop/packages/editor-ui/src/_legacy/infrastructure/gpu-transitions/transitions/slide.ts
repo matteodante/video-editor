@@ -8,7 +8,7 @@ export const slide: GpuTransitionDefinition = {
   directions: ['from-left', 'from-right', 'from-top', 'from-bottom'],
   entryPoint: 'slideFragment',
   uniformSize: 16,
-  shader: /* wgsl */ `
+  shader: `
 struct SlideParams {
   progress: f32,
   width: f32,

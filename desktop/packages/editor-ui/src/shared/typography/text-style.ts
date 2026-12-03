@@ -1,18 +1,7 @@
-/**
- * Single source of truth for text-item style resolution.
- *
- * Every text renderer (DOM/CSS preview, Canvas 2D skim+export, GPU glyph
- * atlas) and the auto-fit height calculator resolve a {@link TextItem}'s
- * typography through the helpers here, so defaults and the span cascade
- * (span ?? item ?? default) are defined exactly once. This is what keeps the
- * paths from drifting apart.
- */
-
 import type { TextItem } from '@/types/timeline'
 import { FONT_WEIGHT_MAP } from '@/shared/typography/fonts'
 import { getTextItemSpans } from '@/shared/utils/text-item-spans'
 
-/** Authoritative fallbacks for unspecified text-item properties. */
 export const TEXT_DEFAULTS = {
   fontSize: 60,
   fontFamily: 'Inter',
@@ -32,7 +21,6 @@ export type TextFontStyle = NonNullable<TextItem['fontStyle']>
 export type TextHorizontalAlign = NonNullable<TextItem['textAlign']>
 export type TextVerticalAlign = NonNullable<TextItem['verticalAlign']>
 
-/** Block-level (whole text box) resolved style. */
 export interface ResolvedTextStyle {
   lineHeight: number
   letterSpacing: number
@@ -46,7 +34,6 @@ export interface ResolvedTextStyle {
   stroke?: TextItem['stroke']
 }
 
-/** Per-span resolved style; one per visual span/line group. */
 export interface ResolvedSpanStyle {
   text: string
   fontSize: number
@@ -57,11 +44,9 @@ export interface ResolvedSpanStyle {
   letterSpacing: number
   color: string
   underline: boolean
-  /** Canvas/CSS `font` shorthand — identical string across all renderers. */
   cssFont: string
 }
 
-/** Style fields shared by {@link TextItem} (and ephemeral subtitle items). */
 export type TextStyleInput = Pick<
   TextItem,
   | 'text'
@@ -83,11 +68,6 @@ export type TextStyleInput = Pick<
   | 'stroke'
 >
 
-/**
- * Build the canvas/CSS `font` shorthand used by every renderer. The trailing
- * `sans-serif` fallback matches the DOM preview so metrics stay consistent if
- * the primary family is still loading.
- */
 function buildCssFont(
   fontStyle: string,
   fontWeight: number,

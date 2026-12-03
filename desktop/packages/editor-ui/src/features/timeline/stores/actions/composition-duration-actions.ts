@@ -1,8 +1,3 @@
-/**
- * Composition canvas duration — the authored length of a layer composition,
- * independent of how long its layers happen to be.
- */
-
 import type { TimelineItem } from '@/types/timeline'
 import type { ItemKeyframes } from '@/types/keyframe'
 import { usePlaybackStore } from '@/shared/state/playback'
@@ -16,14 +11,6 @@ import { useTimelineSettingsStore } from '../timeline-settings-store'
 import { calculateTrimSourceUpdate } from '../../utils/trim-utils'
 import { execute } from './shared'
 
-/**
- * Set a composition's canvas duration in frames (undoable).
- *
- * The authored value wins outright — including shorter than the last layer, which
- * then simply hangs past the end of the comp and is not rendered. Clamping to the
- * content extent instead would make the field silently refuse most edits, since a
- * layer usually spans the whole comp.
- */
 export function setCompositionDuration(compositionId: string, durationInFrames: number): void {
   execute(
     'SET_COMPOSITION_DURATION',
@@ -43,11 +30,6 @@ export function setCompositionDuration(compositionId: string, durationInFrames: 
   )
 }
 
-/**
- * Pull the in/out range back inside a composition after its canvas shrank.
- * Without this the active region — and so the export range — could still point
- * past the end of the comp at frames that no longer render.
- */
 function sanitizeCompositionRange(compositionId: string, durationInFrames: number): void {
   const isActive = getActiveCompositionId() === compositionId
 
@@ -71,13 +53,6 @@ function sanitizeCompositionRange(compositionId: string, durationInFrames: numbe
   })
 }
 
-/**
- * Drop the animation of removed layers and re-anchor what a head trim moved.
- * Keyframes are stored relative to their item, so shifting an item's start by N
- * frames moves its keyframes N frames later in comp time unless they follow.
- * Keys that end up before the new start are dropped — their values are outside the
- * region being kept.
- */
 function rebaseKeyframesOnTrimmedItems(
   keyframes: ItemKeyframes[],
   keptItemIds: ReadonlySet<string>,
@@ -100,10 +75,6 @@ function rebaseKeyframesOnTrimmedItems(
           ...property,
           keyframes: shift(property.keyframes),
         })),
-        // Separated vectors store their component lanes in `properties`
-        // (position => x/y, scale => width/height, anchor => anchorX/anchorY).
-        // Those keys were shifted above; retain the separation-mode metadata
-        // explicitly so hydration does not recombine the rebased lanes.
         ...(entry.separatedVectorProperties
           ? { separatedVectorProperties: [...entry.separatedVectorProperties] }
           : {}),
@@ -120,10 +91,6 @@ function rebaseKeyframesOnTrimmedItems(
   })
 }
 
-/**
- * Keep the playhead inside the comp when its canvas shrinks under it — After
- * Effects never leaves the time indicator outside the composition.
- */
 function clampPlayheadToComposition(compositionId: string, durationInFrames: number): void {
   if (getActiveCompositionId() !== compositionId) return
   const lastFrame = Math.max(0, durationInFrames - 1)
@@ -132,19 +99,6 @@ function clampPlayheadToComposition(compositionId: string, durationInFrames: num
   playback.setCurrentFrame(lastFrame)
 }
 
-/**
- * AE's "Trim Comp to Work Area": the active (in/out) region becomes the whole
- * composition. Layers keep their timing relative to each other — everything
- * shifts back by the in point — and the canvas becomes the region's length.
- *
- * Layers wholly outside the region are dropped; a layer straddling the in point is
- * head-trimmed to it, source window and subtitle cues included. Its keyframes are
- * re-anchored to the new start (they are stored relative to the item) so the region
- * keeps the animation it had — a plain head trim leaves them alone, but the point
- * of trimming a comp is that what was inside the region still looks the same.
- *
- * Returns false (no history entry) when there is nothing to trim.
- */
 export function trimCompositionToActiveRegion(): boolean {
   const compositionId = getActiveCompositionId()
   if (compositionId === null) return false
@@ -159,8 +113,6 @@ export function trimCompositionToActiveRegion(): boolean {
   return execute(
     'TRIM_COMPOSITION_TO_ACTIVE_REGION',
     () => {
-      // Placement frames are in the comp's own FPS, which is also what the source
-      // trim math needs as its timeline FPS.
       const fps = composition.fps
       const nextItems: TimelineItem[] = []
       const keptItemIds = new Set<string>()
@@ -216,9 +168,6 @@ export function trimCompositionToActiveRegion(): boolean {
       useCompositionsStore
         .getState()
         .updateComposition(compositionId, { durationInFrames: nextDuration })
-      // The old absolute points would sit outside the rebased canvas. Publish
-      // the new duration first, then keep the I/O affordance active and
-      // constrained to that authored range.
       markersState.setInOutPoints(0, nextDuration)
       useTimelineSettingsStore.getState().markDirty()
       return true

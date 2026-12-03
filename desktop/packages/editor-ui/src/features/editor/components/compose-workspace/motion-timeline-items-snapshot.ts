@@ -1,13 +1,11 @@
 import type { TimelineItem, TimelineTrack } from '@/types/timeline'
 
-/** Coherent item/track snapshot the Motion timeline renders a frame from. */
 export interface CompositingTimelineItemsSnapshot {
   items: TimelineItem[]
   tracks: TimelineTrack[]
   itemById: Record<string, TimelineItem>
 }
 
-/** The translate interaction the gizmo is presenting for a preview. */
 export interface TranslatePresentation {
   interactionId: number
   itemId: string
@@ -19,11 +17,6 @@ interface TranslateGizmoState {
   itemId: string
 }
 
-/**
- * The translate interaction currently presented for the preview: the live gizmo
- * first, then the handoff that outlives it so DOM presentation can bridge to the
- * committed timeline transform.
- */
 export function resolveTranslatePresentation(
   activeGizmo: TranslateGizmoState | null | undefined,
   presentationHandoff: TranslateGizmoState | null | undefined,
@@ -43,7 +36,6 @@ export function resolveTranslatePresentation(
 const IGNORED_ITEM_KEYS: Record<string, true> = { transform: true }
 const IGNORED_TRANSFORM_KEYS: Record<string, true> = { x: true, y: true }
 
-/** Whether two records agree on every key except the ignored ones. */
 function hasSameValuesExcept(
   previous: Record<string, unknown>,
   next: Record<string, unknown>,
@@ -67,7 +59,6 @@ function isSameTransformExceptPosition(previous: unknown, next: unknown): boolea
   )
 }
 
-/** Whether two versions of a layer differ only by its transform position. */
 function isSameItemExceptPosition(previous: TimelineItem, next: TimelineItem): boolean {
   if (previous === next) return true
   if (previous.id !== next.id || previous.type !== next.type) return false
@@ -83,7 +74,6 @@ function isSameItemExceptPosition(previous: TimelineItem, next: TimelineItem): b
   return isSameTransformExceptPosition(previous.transform, next.transform)
 }
 
-/** Whether the layers differ only by the given item's transform position. */
 function hasOnlyTranslateChangeForItem(
   previousItems: readonly TimelineItem[],
   nextItems: readonly TimelineItem[],
@@ -103,10 +93,6 @@ function hasOnlyTranslateChangeForItem(
   return changedItemFound
 }
 
-/**
- * Whether the only difference between two snapshots is the translate of one
- * item: the single commit the Motion tree may render concurrently.
- */
 export function isTranslateOnlyItemsSnapshotChange(
   previous: CompositingTimelineItemsSnapshot,
   next: CompositingTimelineItemsSnapshot,

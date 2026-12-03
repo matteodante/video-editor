@@ -1,20 +1,3 @@
-/**
- * Keyframe graph panel — selection/keyframes derived model.
- *
- * The panel's derived-values cluster, moved verbatim out of KeyframeGraphPanel:
- * the item / keyframe / transition store selectors, the selected item's
- * keyframe map, the editor's selected keyframes (ids, entries, shared easing),
- * the playhead frame the editor commits, the transition-blocked ranges and the
- * trim banner, the resolved vector transforms and control rows, and the
- * procedural-preview inputs the dopesheet/graph draw before a bake.
- *
- * The hook owns those subscriptions and memos exactly as the component did: the
- * memoized inline selectors keep their `useCallback` identity, the memo
- * dependency arrays and their order are unchanged, and the frozen `[]` / `Set`
- * results stay referentially stable — so the panel's re-render behaviour is
- * unchanged. The panel keeps ownership of every ref and passes it in.
- */
-
 import { useCallback, useMemo, type RefObject } from 'react'
 import type { TFunction } from 'i18next'
 import { toast } from 'sonner'
@@ -71,7 +54,6 @@ export function useKeyframeGraphPanelModel({
   t,
   keyframeEditorScrubbingRef,
 }: UseKeyframeGraphPanelModelParams) {
-  // Selected items
   const selectedItemIds = useSelectionStore((s) => s.selectedItemIds)
 
   const selectedItemForEditor = useItemsStore(
@@ -137,8 +119,6 @@ export function useKeyframeGraphPanelModel({
     [allAvailableProperties, selectedItemForEditor, surface],
   )
 
-  // Inputs for the dopesheet/graph to draw procedural generators (dashed ghost
-  // curves) before they're baked — base transform + active modifiers + canvas.
   const proceduralPreview = useMemo<ProceduralPreviewInput | undefined>(() => {
     if (!selectedItemForEditor) return undefined
     const modifiers =
@@ -161,7 +141,6 @@ export function useKeyframeGraphPanelModel({
     }
   }, [selectedItemForEditor, canvas, allKeyframesByItemId])
 
-  // The edited clip can be baked when it carries any procedural motion.
   const canBakeProceduralMotion =
     !!selectedItemForEditor && hasEnabledProceduralMotion(selectedItemForEditor)
 
@@ -182,7 +161,6 @@ export function useKeyframeGraphPanelModel({
     return compoundPrimary && availableProperties.includes(compoundPrimary) ? compoundPrimary : null
   }, [availableProperties, selectedProperty, surface])
 
-  // Build keyframes by property for the graph editor
   const keyframesByProperty = useMemo(
     () =>
       buildEditorKeyframesByProperty({
@@ -230,7 +208,6 @@ export function useKeyframeGraphPanelModel({
     )
   }, [selectedItemForEditor, t])
 
-  // Selected keyframe IDs for the current item
   const selectedKeyframeIds = useMemo(() => {
     if (!selectedItemForEditor) return new Set<string>()
 
@@ -273,13 +250,11 @@ export function useKeyframeGraphPanelModel({
       : undefined
   }, [selectedEditorKeyframes])
 
-  // Calculate relative frame for the current item
   const relativeFrame = useMemo(() => {
     if (!selectedItemForEditor) return 0
     return Math.max(0, currentFrame - selectedItemForEditor.from)
   }, [currentFrame, selectedItemForEditor])
 
-  // Calculate transition-blocked frame ranges for the selected item
   const transitionBlockedRanges = useMemo(() => {
     if (!selectedItemForEditor) return []
     return getTransitionBlockedRanges(

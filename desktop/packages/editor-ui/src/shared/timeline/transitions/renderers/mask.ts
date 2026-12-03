@@ -1,9 +1,3 @@
-/**
- * Mask Transition Renderers
- *
- * Includes: clockWipe, iris
- */
-
 import type { TransitionRegistry, TransitionRenderer } from '../registry'
 import type { TransitionDefinition } from '@/types/transition'
 
@@ -16,10 +10,6 @@ function clamp01(value: number): number {
 function getIrisMaxRadius(width: number, height: number): number {
   return Math.sqrt(Math.pow(width / 2, 2) + Math.pow(height / 2, 2)) * 1.2
 }
-
-// ============================================================================
-// Clock Wipe
-// ============================================================================
 
 export const clockWipeRenderer: TransitionRenderer = {
   gpuTransitionId: 'clockWipe',
@@ -77,10 +67,6 @@ export const clockWipeDef: TransitionDefinition = {
   ],
 }
 
-// ============================================================================
-// Iris
-// ============================================================================
-
 const irisRenderer: TransitionRenderer = {
   gpuTransitionId: 'iris',
   renderCanvas(ctx, leftCanvas, rightCanvas, progress, _dir, canvas) {
@@ -133,10 +119,6 @@ const irisDef: TransitionDefinition = {
     },
   ],
 }
-
-// ============================================================================
-// Registration
-// ============================================================================
 
 export function registerMaskTransitions(registry: TransitionRegistry): void {
   if (!registry.has('clockWipe')) {

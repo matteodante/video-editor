@@ -6,7 +6,7 @@ export const chromaKey: GpuEffectDefinition = {
   category: 'keying',
   entryPoint: 'chromaKeyFragment',
   uniformSize: 32,
-  shader: /* wgsl */ `
+  shader: `
 struct ChromaKeyParams {
   keyR: f32, keyG: f32, keyB: f32, tolerance: f32,
   softness: f32, spillSuppression: f32, _p1: f32, _p2: f32,

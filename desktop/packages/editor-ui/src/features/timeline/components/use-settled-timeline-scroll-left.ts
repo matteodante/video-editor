@@ -10,12 +10,6 @@ export interface SettledTimelineGeometry {
   pixelsPerSecond: number
 }
 
-/**
- * Publishes the expensive Edit dopesheet's zoom and scroll geometry as one
- * snapshot. Wheel zoom updates both values in the same animation frame, but
- * their separate settled subscriptions can otherwise briefly pair a new zoom
- * with the previous scroll anchor and move every ruler tick offscreen.
- */
 export function useSettledTimelineGeometry(
   scrollContainerRef: RefObject<HTMLDivElement | null> | undefined,
   enabled: boolean,
@@ -39,8 +33,6 @@ export function useSettledTimelineGeometry(
     const publish = () => {
       publishFrame = null
       const zoomState = useZoomStore.getState()
-      // Keep the previous coherent snapshot while the compositor handles the
-      // live gesture. The content zoom commit below will schedule one publish.
       if (zoomState.isZoomInteracting) return
 
       const nextGeometry = {
@@ -78,9 +70,6 @@ export function useSettledTimelineGeometry(
       settleTimeout = setTimeout(publish, EDIT_DOPESHEET_PAN_SETTLE_MS)
     }
 
-    // A synchronized zoom updates the store before its anchor scrollLeft is
-    // assigned. Waiting for the next frame lets us read both final values
-    // together, while the old surface remains correctly transformed meanwhile.
     schedulePublishFrame()
     container.addEventListener('scroll', handleScroll, { passive: true })
     const unsubscribeZoom = useZoomStore.subscribe((state, previousState) => {
@@ -99,11 +88,6 @@ export function useSettledTimelineGeometry(
   return geometry
 }
 
-/**
- * Keeps expensive keyframe geometry off the main timeline's per-frame pan path.
- * The dopesheet translates its already-rendered geometry from live scrollLeft;
- * this value only refreshes the React geometry occasionally and after settling.
- */
 export function useSettledTimelineScrollLeft(
   scrollContainerRef: RefObject<HTMLDivElement | null> | undefined,
   enabled: boolean,
@@ -141,8 +125,6 @@ export function useSettledTimelineScrollLeft(
       settleTimeout = setTimeout(publish, EDIT_DOPESHEET_PAN_SETTLE_MS)
     }
 
-    // The DOM is authoritative and may be ahead of the throttled viewport store
-    // when the panel opens in the middle of a momentum gesture.
     publish()
     container.addEventListener('scroll', handleScroll, { passive: true })
     return () => {

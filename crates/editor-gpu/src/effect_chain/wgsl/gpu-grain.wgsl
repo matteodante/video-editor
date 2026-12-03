@@ -135,9 +135,6 @@ fn grainNoise(uv: vec2f, t: f32) -> f32 {
 fn grainFragment(input: VertexOutput) -> @location(0) vec4f {
   let color = textureSample(inputTex, texSampler, input.uv);
   let grainUV = input.uv * (100.0 / params.size);
-  // Wrap the time seed: the sin() inside grainNoise loses precision once the
-  // unbounded (time * speed) term grows large, freezing the grain over long
-  // sessions. The 600s period is imperceptible but keeps the seed bounded.
   let gt = params.time * params.speed;
   let noise = grainNoise(grainUV, gt - floor(gt / 600.0) * 600.0) * 2.0 - 1.0;
   let luma = luminance(color.rgb);

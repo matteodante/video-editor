@@ -1,12 +1,3 @@
-/**
- * The editor's document as the engine takes it (M3, D21): the patch between two versions of the project file
- * (0.1.11's shape), the records compared by id in each collection the engine's `editor_core::document` names. The
- * editor's stores keep unchanged records as the same objects (immutable updates), so a record is compared by identity
- * first and by its text only when the object changed. What a patch cannot say (a change elsewhere in the file) answers
- * `null`: the caller sends a snapshot.
- */
-
-/** The parts of a project file a patch speaks of. */
 export interface ProjectFile {
   metadata: unknown
   timeline: {
@@ -29,7 +20,6 @@ export type Op =
 
 const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b)
 
-/** The operations that take `before` to `after` in one collection (`key`: the field records are named by). */
 function collectionOps(name: string, key: 'id' | 'itemId', before: Keyed[] = [], after: Keyed[] = [], composition?: string): Op[] {
   const ops: Op[] = []
   const old = new Map(before.map((r) => [String(r[key]), r]))
@@ -44,7 +34,6 @@ function collectionOps(name: string, key: 'id' | 'itemId', before: Keyed[] = [],
   return ops
 }
 
-/** The patch from `before` to `after`, or `null` when only a snapshot can say it. */
 export function patchOf(before: ProjectFile, after: ProjectFile): { ops: Op[] } | null {
   const outside = (f: ProjectFile) => {
     const { metadata: _m, timeline, ...rest } = f
@@ -75,7 +64,6 @@ export function patchOf(before: ProjectFile, after: ProjectFile): { ops: Op[] } 
   ops.push(...collectionOps('items', 'id', b.items, a.items))
   ops.push(...collectionOps('transitions', 'id', b.transitions, a.transitions))
   ops.push(...collectionOps('keyframes', 'itemId', b.keyframes, a.keyframes))
-  // a composition's own fields (its size, rate) change it whole; its items, keyframes and transitions by record
   const strip = (c: Keyed) => {
     const { items: _i, keyframes: _k, transitions: _t, ...own } = c as Record<string, unknown>
     return own
@@ -97,11 +85,6 @@ export function patchOf(before: ProjectFile, after: ProjectFile): { ops: Op[] } 
   return { ops }
 }
 
-/**
- * Pushes the editor's document to the engine: the first version as a snapshot, each later one as its patch (or a
- * snapshot when a patch cannot say it), each with the next revision. Answers the revision sent, or the same one when
- * nothing changed.
- */
 export class DocumentSync {
   private last: ProjectFile | null = null
   private revision = 0
@@ -111,7 +94,6 @@ export class DocumentSync {
     this.push = push
   }
 
-  /** Forgets what the engine holds: the next update goes as a snapshot (the engine was opened again, or failed to open). */
   resync(): void {
     this.last = null
   }

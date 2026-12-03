@@ -1,16 +1,3 @@
-/**
- * Transition Auto-Repair System
- *
- * Smart repair of broken transitions instead of silent removal.
- * Tries multiple strategies in order before giving up.
- *
- * Repair strategies (in priority order):
- * 1. Adjust duration — If clips trimmed shorter, reduce transition duration to fit
- * 2. Adjust alignment — If cut point shifted, adjust alignment to keep transition valid
- * 3. Reassign clip — If clip deleted but a new clip is adjacent at same position, reassign
- * 4. Remove — If no repair possible, mark as broken
- */
-
 import type { TimelineItem } from '@/types/timeline'
 import type {
   Transition,
@@ -24,19 +11,8 @@ import {
   getMaxTransitionDurationForHandles,
 } from './transition-utils'
 
-/**
- * Clip types that can have transitions.
- * Must stay in sync with `canAddTransition()` in transition-utils.ts — otherwise
- * a transition that was legitimately created (e.g. between composition clips) gets
- * flagged `invalid_type` and removed by the repair pass on the next clip change
- * (a false positive, e.g. when reordering whole tracks).
- */
 const VALID_TRANSITION_TYPES = new Set(['video', 'image', 'composition'])
 
-/**
- * Repair transitions after clip changes.
- * Replaces `validateTransitions()` — returns valid, repaired, and broken transitions.
- */
 export function repairTransitions(
   changedClipIds: string[],
   currentItems: TimelineItem[],
@@ -48,20 +24,17 @@ export function repairTransitions(
   const repaired: TransitionRepairResult['repaired'] = []
   const broken: TransitionBreakage[] = []
 
-  // Build item lookup map for O(1) access
   const itemsById = new Map<string, TimelineItem>()
   for (const item of currentItems) {
     itemsById.set(item.id, item)
   }
 
-  // Build track adjacency index for reassignment
   const trackItems = new Map<string, TimelineItem[]>()
   for (const item of currentItems) {
     if (!VALID_TRANSITION_TYPES.has(item.type)) continue
     if (!trackItems.has(item.trackId)) trackItems.set(item.trackId, [])
     trackItems.get(item.trackId)!.push(item)
   }
-  // Sort each track's items by position
   for (const items of trackItems.values()) {
     items.sort((a, b) => a.from - b.from)
   }
@@ -118,7 +91,6 @@ function tryRepairTransition(
   const leftClip = itemsById.get(transition.leftClipId)
   const rightClip = itemsById.get(transition.rightClipId)
 
-  // Strategy 3: Reassign clip (if one clip was deleted)
   if (!leftClip || !rightClip) {
     const reassigned = tryReassignClip(
       transition,
@@ -145,7 +117,6 @@ function tryRepairTransition(
     }
   }
 
-  // Check cross-track
   if (leftClip.trackId !== rightClip.trackId) {
     return {
       status: 'broken',
@@ -158,7 +129,6 @@ function tryRepairTransition(
     }
   }
 
-  // Check cut relationship (adjacent in current model, overlapping for legacy compatibility)
   const leftEnd = leftClip.from + leftClip.durationInFrames
   const isAdjacent = areFramesAligned(leftEnd, rightClip.from)
   const isOverlapping = areFramesOverlapping(leftEnd, rightClip.from)
@@ -174,7 +144,6 @@ function tryRepairTransition(
     }
   }
 
-  // Check types
   if (!VALID_TRANSITION_TYPES.has(leftClip.type) || !VALID_TRANSITION_TYPES.has(rightClip.type)) {
     return {
       status: 'broken',
@@ -217,7 +186,6 @@ function tryRepairTransition(
     return { status: 'valid' }
   }
 
-  // Legacy overlap model compatibility
   const actualOverlap = leftEnd - rightClip.from
   if (actualOverlap < transition.durationInFrames) {
     const newDuration = Math.max(2, Math.floor(actualOverlap))
@@ -244,7 +212,6 @@ function tryRepairTransition(
     }
   }
 
-  // Check that transition duration doesn't exceed either clip
   if (
     transition.durationInFrames >= leftClip.durationInFrames ||
     transition.durationInFrames >= rightClip.durationInFrames
@@ -270,7 +237,6 @@ function tryRepairTransition(
     }
   }
 
-  // All checks passed
   return { status: 'valid' }
 }
 
@@ -282,7 +248,6 @@ function tryReassignClip(
   _deletedClipIds: Set<string>,
   trackItems: Map<string, TimelineItem[]>,
 ): RepairAttemptResult | null {
-  // Only attempt reassignment if exactly one clip is missing
   if (!leftClip && !rightClip) return null
 
   const existingClip = leftClip || rightClip
@@ -295,10 +260,8 @@ function tryReassignClip(
   const existingIndex = trackClips.findIndex((c) => c.id === existingClip.id)
   if (existingIndex === -1) return null
 
-  // Find an overlapping clip that could replace the deleted one
   let candidate: TimelineItem | undefined
   if (isLeftMissing) {
-    // Need a clip that overlaps with the existing right clip (its end > right clip's start)
     candidate = trackClips[existingIndex - 1]
     if (candidate) {
       const candidateEnd = candidate.from + candidate.durationInFrames
@@ -310,7 +273,6 @@ function tryReassignClip(
       }
     }
   } else {
-    // Need a clip that overlaps with the existing left clip (starts before left clip's end)
     candidate = trackClips[existingIndex + 1]
     if (candidate) {
       const existingEnd = existingClip.from + existingClip.durationInFrames
@@ -325,7 +287,6 @@ function tryReassignClip(
 
   if (!candidate || !VALID_TRANSITION_TYPES.has(candidate.type)) return null
 
-  // Found a valid replacement
   const repairedTransition: Transition = {
     ...transition,
     leftClipId: isLeftMissing ? candidate.id : transition.leftClipId,

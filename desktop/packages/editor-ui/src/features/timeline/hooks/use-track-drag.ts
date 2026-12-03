@@ -10,17 +10,14 @@ import {
   resolveTrackContentDragPlan,
 } from '../utils/track-content-drag'
 
-// Shared ref for drag offset (avoids re-renders from store updates)
 export const trackDragOffsetRef = { current: 0 }
 
-// Flag to suppress the click event that fires after a drag drop
 export const trackDragJustDroppedRef = { current: false }
 
-// Shared ref for drop index indicator (gap between visible tracks)
 export const trackDropIndexRef = { current: -1 }
 
 interface DragState {
-  trackId: string // Anchor track
+  trackId: string
   startMouseY: number
   currentMouseY: number
   kind: 'video' | 'audio'
@@ -33,41 +30,29 @@ interface DragState {
 interface UseTrackDragReturn {
   isDragging: boolean
   dragOffset: number
-  dropIndex: number // Index where tracks will be dropped (-1 if not dragging)
+  dropIndex: number
   handleDragStart: (e: React.MouseEvent) => void
 }
 
-/**
- * Track drag-and-drop hook for moving track contents within fixed lanes
- *
- * Keeps V/A lane indexes fixed and remaps clip contents inside the dragged section.
- * Supports multi-track selection and drag.
- *
- * @param track - The track to make draggable
- */
 export function useTrackDrag(track: TimelineTrack): UseTrackDragReturn {
   const [isDragging, setIsDragging] = useState(false)
   const [dragOffset, setDragOffset] = useState(0)
   const [dropIndex, setDropIndex] = useState(-1)
   const dragStateRef = useRef<DragState | null>(null)
 
-  // Get store state with granular selectors
   const tracks = useItemsStore((s) => s.tracks)
   const items = useItemsStore((s) => s.items)
 
-  // Selection store
   const selectedTrackIds = useSelectionStore((s) => s.selectedTrackIds)
   const selectTracks = useSelectionStore((s) => s.selectTracks)
   const setDragState = useSelectionStore((s) => s.setDragState)
 
-  // Create stable refs to avoid stale closures
   const tracksRef = useRef(tracks)
   const itemsRef = useRef(items)
   const selectedTrackIdsRef = useRef(selectedTrackIds)
   const moveItemsRef = useRef(moveItems)
   const moveItemsWithTrackChangesRef = useRef(moveItemsWithTrackChanges)
 
-  // Update refs when dependencies change
   useEffect(() => {
     tracksRef.current = tracks
     itemsRef.current = items
@@ -96,9 +81,6 @@ export function useTrackDrag(track: TimelineTrack): UseTrackDragReturn {
     return null
   }, [])
 
-  /**
-   * Handle mouse down - start dragging
-   */
   const handleDragStart = useCallback(
     (e: React.MouseEvent) => {
       if (e.button !== 0) return
@@ -112,21 +94,17 @@ export function useTrackDrag(track: TimelineTrack): UseTrackDragReturn {
 
       e.stopPropagation()
 
-      // Don't modify selection during Ctrl/Cmd+click or Shift+click - let the click handler deal with it
       if (e.ctrlKey || e.metaKey || e.shiftKey) {
         return
       }
 
-      // Check if this track is in current selection
       const currentSelectedIds = selectedTrackIdsRef.current
       const isInSelection = currentSelectedIds.includes(track.id)
 
-      // If not in selection, select it
       if (!isInSelection) {
         selectTracks([track.id])
       }
 
-      // Determine which tracks to drag
       const tracksToDrag = isInSelection ? [...currentSelectedIds] : [track.id]
       const allTracks = tracksRef.current
       const dragPlan = resolveTrackContentDragPlan({
@@ -139,7 +117,6 @@ export function useTrackDrag(track: TimelineTrack): UseTrackDragReturn {
         return
       }
 
-      // Store initial state for all dragged tracks
       const draggedTracks = dragPlan.draggedTrackIds
         .map((id) => {
           const trackIndex = allTracks.findIndex((t) => t.id === id)
@@ -148,7 +125,6 @@ export function useTrackDrag(track: TimelineTrack): UseTrackDragReturn {
         })
         .filter((t) => t !== null) as Array<{ id: string }>
 
-      // Initialize drag state
       dragStateRef.current = {
         trackId: track.id,
         startMouseY: e.clientY,
@@ -158,20 +134,16 @@ export function useTrackDrag(track: TimelineTrack): UseTrackDragReturn {
         draggedTracks,
       }
 
-      // Attach a temporary mousemove listener to detect drag threshold
       const checkDragThreshold = (e: MouseEvent) => {
         if (!dragStateRef.current) return
 
         const deltaY = e.clientY - dragStateRef.current.startMouseY
 
-        // Check if we've moved enough to start dragging
         if (Math.abs(deltaY) > DRAG_THRESHOLD_PIXELS) {
-          // Start the drag
           setIsDragging(true)
           document.body.style.cursor = 'grabbing'
           document.body.style.userSelect = 'none'
 
-          // Broadcast drag state
           const draggedIds = dragStateRef.current?.draggedTracks.map((t) => t.id) || []
           setDragState({
             isDragging: true,
@@ -180,14 +152,12 @@ export function useTrackDrag(track: TimelineTrack): UseTrackDragReturn {
             offset: { x: 0, y: 0 },
           })
 
-          // Remove this listener
           window.removeEventListener('mousemove', checkDragThreshold)
           window.removeEventListener('mouseup', cancelDrag)
         }
       }
 
       const cancelDrag = () => {
-        // Clean up if mouse released before threshold
         dragStateRef.current = null
         window.removeEventListener('mousemove', checkDragThreshold)
         window.removeEventListener('mouseup', cancelDrag)
@@ -199,9 +169,6 @@ export function useTrackDrag(track: TimelineTrack): UseTrackDragReturn {
     [track.id, selectTracks, setDragState],
   )
 
-  /**
-   * Handle mouse move and mouse up during drag
-   */
   useEffect(() => {
     if (!dragStateRef.current || !isDragging) return
 
@@ -222,10 +189,8 @@ export function useTrackDrag(track: TimelineTrack): UseTrackDragReturn {
 
       const deltaY = e.clientY - dragStateRef.current.startMouseY
 
-      // Update drag offset for visual preview (anchor track)
       setDragOffset(deltaY)
 
-      // Update shared ref for other tracks to read (no re-renders)
       trackDragOffsetRef.current = deltaY
 
       const allTracks = tracksRef.current
@@ -246,7 +211,6 @@ export function useTrackDrag(track: TimelineTrack): UseTrackDragReturn {
           return
         }
 
-        // Calculate cumulative heights for each visible track boundary
         const cumulativeHeights: number[] = [0]
         for (let i = 0; i < visibleTracks.length; i++) {
           const vt = visibleTracks[i]
@@ -256,7 +220,6 @@ export function useTrackDrag(track: TimelineTrack): UseTrackDragReturn {
           }
         }
 
-        // Find the dragged track's position in visible tracks
         const startVisibleIndex = visibleTracks.findIndex(
           (t) => t.id === dragStateRef.current!.trackId,
         )
@@ -298,7 +261,6 @@ export function useTrackDrag(track: TimelineTrack): UseTrackDragReturn {
     }
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Cancel drag on Escape
       if (e.key === 'Escape' && isDragging) {
         cleanup()
       }
@@ -314,7 +276,6 @@ export function useTrackDrag(track: TimelineTrack): UseTrackDragReturn {
         .filter((track): track is TimelineTrack => track !== undefined)
       const createNewZone = getCreateNewZoneAtMouseY(dragState.currentMouseY)
 
-      // Guard against empty tracks array
       if (allTracks.length === 0 || visibleTracks.length === 0) {
         cleanup()
         return
@@ -322,7 +283,6 @@ export function useTrackDrag(track: TimelineTrack): UseTrackDragReturn {
 
       const draggedIds = dragState.draggedTracks.map((t) => t.id)
       const deltaY = dragState.currentMouseY - dragState.startMouseY
-      // Calculate cumulative heights for visible tracks
       const cumulativeHeights: number[] = [0]
       for (let i = 0; i < visibleTracks.length; i++) {
         const vt = visibleTracks[i]
@@ -332,7 +292,6 @@ export function useTrackDrag(track: TimelineTrack): UseTrackDragReturn {
         }
       }
 
-      // Find dragged track position in visible tracks
       const startVisibleIndex = visibleTracks.findIndex((t) => t.id === dragState.trackId)
       if (startVisibleIndex === -1) {
         cleanup()
@@ -385,13 +344,11 @@ export function useTrackDrag(track: TimelineTrack): UseTrackDragReturn {
         }
       }
 
-      // Suppress the click event that fires after mouseup to retain selection
       trackDragJustDroppedRef.current = true
       requestAnimationFrame(() => {
         trackDragJustDroppedRef.current = false
       })
 
-      // Clean up
       cleanup()
     }
 

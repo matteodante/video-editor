@@ -1,9 +1,3 @@
-/**
- * Adapter exports for composition-runtime dependencies.
- * Preview modules should import composition-runtime modules from here.
- */
-
-export { MainComposition } from '@/_legacy/runtime/composition-runtime/compositions/main-composition'
 export {
   resolveTransform,
   getSourceDimensions,

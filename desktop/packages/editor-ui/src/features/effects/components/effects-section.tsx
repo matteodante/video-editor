@@ -51,27 +51,14 @@ import {
 import { useKeyframesByItemId } from '../hooks/use-keyframes-by-item-id'
 
 interface EffectsSectionProps {
-  /** Visual items (already filtered to exclude audio) */
   items: TimelineItem[]
-  /** Effect types rendered by a parent-specific control surface. */
   hiddenGpuEffectTypes?: readonly string[]
-  /** Sidebar keeps the legacy inspector shell; dock fits inside the Color page lane. */
   layout?: 'sidebar' | 'dock'
-  /**
-   * Jump to the Color workspace. When provided, heavyweight grade panels
-   * (wheels, curves) render collapsed in the sidebar with an "Edit in Color"
-   * affordance instead of the full grading surface.
-   */
   onEditInColor?: () => void
 }
 
 const EMPTY_HIDDEN_GPU_EFFECT_TYPES: readonly string[] = []
 
-/**
- * Effects section - GPU shader effects for visual items.
- * Only shown when selection includes video, image, text, or shape clips.
- * Memoized to prevent re-renders when items prop hasn't changed.
- */
 export const EffectsSection = memo(function EffectsSection({
   items,
   hiddenGpuEffectTypes = EMPTY_HIDDEN_GPU_EFFECT_TYPES,
@@ -80,20 +67,15 @@ export const EffectsSection = memo(function EffectsSection({
 }: EffectsSectionProps) {
   const { t } = useTranslation()
   const isDock = layout === 'dock'
-  // Grade panels collapse to a summary row in the sidebar (the Edit workspace);
-  // the dock owns the full grading surface, so it never collapses.
   const gradePanelCollapsible = !isDock
-  // Gizmo store for live effect preview
   const setEffectsPreviewNew = useGizmoStore((s) => s.setEffectsPreviewNew)
   const clearPreview = useGizmoStore((s) => s.clearPreview)
   const startPowerWindowEditing = usePowerWindowEditorStore((s) => s.startEditing)
   const stopSpatialEffectEditing = useSpatialEffectEditorStore((s) => s.stopEditing)
   const currentFrame = useThrottledFrame({ updateDuringScrub: !isDock })
 
-  // Items are already filtered by parent - use directly
   const visualItems = items
 
-  // Memoize item IDs for stable callback dependencies
   const itemIds = useMemo(() => visualItems.map((item) => item.id), [visualItems])
   const hiddenGpuEffectTypeSet = useMemo(
     () => new Set(hiddenGpuEffectTypes),
@@ -110,8 +92,6 @@ export const EffectsSection = memo(function EffectsSection({
     [hiddenGpuEffectTypeSet],
   )
 
-  // Get effects from first selected item (for display)
-  // Multi-select shows first item's effects
   const effects = useMemo<ItemEffect[]>(
     () => (visualItems[0]?.effects ?? []).filter((entry) => !isHiddenEffectEntry(entry)),
     [isHiddenEffectEntry, visualItems],
@@ -148,7 +128,6 @@ export const EffectsSection = memo(function EffectsSection({
     [currentFrame, displayItem, keyframesByItemId],
   )
 
-  // Add a GPU shader effect
   const handleAddGpuEffect = useCallback(
     (gpuEffectId: string) => {
       const defaults = getGpuEffectDefaultParams(gpuEffectId)
@@ -177,10 +156,8 @@ export const EffectsSection = memo(function EffectsSection({
   )
 
   const { gpuCategories, triggerPreviews } = useGpuEffectPreviewData()
-  // Which picker row is hovered — drives that thumbnail's live sweep animation.
   const [hoveredPickerKey, setHoveredPickerKey] = useState<string | null>(null)
 
-  // Update GPU effect parameter(s)
   const handleGpuParamChange = useCallback(
     (effectId: string, paramKey: string, value: number | boolean | string) => {
       const effect = effects.find((e) => e.id === effectId)
@@ -256,7 +233,6 @@ export const EffectsSection = memo(function EffectsSection({
     ],
   )
 
-  // Batch update multiple GPU effect params atomically
   const handleGpuParamsBatchChange = useCallback(
     (effectId: string, updates: Record<string, number | boolean | string>) => {
       const effect = effects.find((e) => e.id === effectId)
@@ -338,7 +314,6 @@ export const EffectsSection = memo(function EffectsSection({
     ],
   )
 
-  // Live preview for GPU effect parameter
   const handleGpuParamLiveChange = useCallback(
     (effectId: string, paramKey: string, value: number | boolean | string) => {
       const previews: Record<string, ItemEffect[]> = {}
@@ -362,7 +337,6 @@ export const EffectsSection = memo(function EffectsSection({
     [getMappedEffectEntry, setEffectsPreviewNew, visualItems],
   )
 
-  // Batch live preview for multiple GPU effect params atomically
   const handleGpuParamsBatchLiveChange = useCallback(
     (effectId: string, updates: Record<string, number | boolean | string>) => {
       const previews: Record<string, ItemEffect[]> = {}
@@ -386,7 +360,6 @@ export const EffectsSection = memo(function EffectsSection({
     [getMappedEffectEntry, setEffectsPreviewNew, visualItems],
   )
 
-  // Reset GPU effect to defaults
   const handleResetGpuEffect = useCallback(
     (effectId: string) => {
       visualItems.forEach((item) => {
@@ -404,13 +377,11 @@ export const EffectsSection = memo(function EffectsSection({
     [getMappedEffectEntry, visualItems],
   )
 
-  // Apply a preset (adds multiple GPU effects as single undo/redo action)
   const handleApplyPreset = useCallback(
     (presetId: string) => {
       const preset = EFFECT_PRESETS.find((p) => p.id === presetId)
       if (!preset) return
 
-      // Batch all effects for all items into a single store update
       const updates = itemIds.map((id) => ({
         itemId: id,
         effects: preset.effects,
@@ -420,7 +391,6 @@ export const EffectsSection = memo(function EffectsSection({
     [itemIds],
   )
 
-  // Toggle effect visibility
   const handleToggle = useCallback(
     (effectId: string) => {
       visualItems.forEach((item) => {
@@ -433,19 +403,16 @@ export const EffectsSection = memo(function EffectsSection({
     [getMappedEffectEntry, visualItems],
   )
 
-  // Check if all effects are enabled
   const allEffectsEnabled = useMemo(
     () => effects.length > 0 && effects.every((e) => e.enabled),
     [effects],
   )
 
-  // Toggle all effects on/off
   const handleToggleAll = useCallback(() => {
     const newEnabled = !allEffectsEnabled
     visualItems.forEach((item) => {
       effects.forEach((effect) => {
         const targetEffect = getMappedEffectEntry(item, effect.id)
-        // Only toggle if current state differs from target
         if (targetEffect && targetEffect.enabled !== newEnabled) {
           toggleEffect(item.id, targetEffect.id)
         }
@@ -453,8 +420,6 @@ export const EffectsSection = memo(function EffectsSection({
     })
   }, [allEffectsEnabled, effects, getMappedEffectEntry, visualItems])
 
-  // Move effect up/down within the stack (order matters for color math).
-  // One undo step across all selected items.
   const handleMoveEffect = useCallback(
     (effectId: string, direction: -1 | 1) => {
       const updates: Array<{ itemId: string; effects: ItemEffect[] }> = []
@@ -484,7 +449,6 @@ export const EffectsSection = memo(function EffectsSection({
     [getMappedEffectEntry, isHiddenEffectEntry, visualItems],
   )
 
-  // Remove effect
   const handleRemove = useCallback(
     (effectId: string) => {
       visualItems.forEach((item) => {
@@ -497,21 +461,18 @@ export const EffectsSection = memo(function EffectsSection({
     [getMappedEffectEntry, visualItems],
   )
 
-  // Effect picker popover state
   const [pickerOpen, setPickerOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const triggerRef = useRef<HTMLButtonElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
 
-  // Position the picker panel below the trigger button
   const [panelStyle, setPanelStyle] = useState<CSSProperties>({})
 
   const userPresets = useUserPresetsStore((s) => s.presets)
   const loadUserPresets = useUserPresetsStore((s) => s.loadPresets)
   const removeUserPreset = useUserPresetsStore((s) => s.removePreset)
 
-  // Apply a user-saved preset (grade) to all selected items as one batch
   const handleApplyUserPreset = useCallback(
     (presetId: string) => {
       const preset = useUserPresetsStore.getState().presets.find((p) => p.id === presetId)
@@ -525,9 +486,6 @@ export const EffectsSection = memo(function EffectsSection({
     triggerPreviews()
     void loadUserPresets()
     setSearchQuery('')
-    // Measure the trigger synchronously so the portal mounts already
-    // positioned — otherwise the first render flashes a full-width,
-    // unconstrained panel before the positioning effect runs.
     if (triggerRef.current) {
       const rect = triggerRef.current.getBoundingClientRect()
       setPanelStyle({
@@ -546,13 +504,11 @@ export const EffectsSection = memo(function EffectsSection({
     triggerRef.current?.blur()
   }, [])
 
-  // Focus the search input after the panel mounts.
   useEffect(() => {
     if (!pickerOpen) return
     requestAnimationFrame(() => searchInputRef.current?.focus())
   }, [pickerOpen])
 
-  // Close on click outside
   useEffect(() => {
     if (!pickerOpen) return
     const handlePointerDown = (e: PointerEvent) => {
@@ -574,7 +530,6 @@ export const EffectsSection = memo(function EffectsSection({
     }
   }, [pickerOpen, closePicker])
 
-  // Filter effects and presets by search query
   const filteredCategories = useMemo(() => {
     const visibleCategories =
       hiddenGpuEffectTypeSet.size === 0

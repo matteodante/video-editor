@@ -1,14 +1,9 @@
-//! Native GPU Video Scopes (`Waveform`, `Parade`, `Vectorscope`, `Histogram`, and `Quad` layout,
-//! Wave 7D): runs compute accumulation passes directly on pre-blit `Rgba16Float` composed frames and
-//! resolves graticules + phosphor traces into a `1024x512` `Bgra8Unorm` presentation target.
-
 use std::num::NonZeroU64;
 
 pub const SCOPE_WIDTH: u32 = 1024;
 pub const SCOPE_HEIGHT: u32 = 512;
 pub const VECTOR_SIZE: u32 = 512;
 
-/// Active scope visualization mode streamed from the engine.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ScopeMode {
     WaveformRgb,
@@ -23,7 +18,6 @@ pub enum ScopeMode {
     HistogramG,
     HistogramB,
     HistogramLuma,
-    /// Multi-panel grid: Waveform (TL), Parade (TR), Histogram (BL), Vectorscope (BR).
     Quad,
 }
 
@@ -89,7 +83,6 @@ impl ScopeMode {
     }
 }
 
-/// Configuration pushed to the engine (`Message::ConfigureScopes`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ScopeConfig {
     pub enabled: bool,
@@ -580,7 +573,6 @@ fn fs(in: VertexOutput) -> @location(0) vec4f {
 }
 "#;
 
-/// Stateful GPU scope evaluator & renderer (one per engine producer).
 pub struct ScopeRenderer {
     wf_compute: wgpu::ComputePipeline,
     wf_compute_bgl: wgpu::BindGroupLayout,
@@ -855,7 +847,6 @@ impl ScopeRenderer {
         }
     }
 
-    /// Encode compute analysis on `source` (`src_size`) and draw the requested scope into `target` (`1024x512`).
     pub fn encode(
         &self,
         device: &wgpu::Device,
@@ -1183,7 +1174,6 @@ impl ScopeRenderer {
         if matches!(config.mode, ScopeMode::Quad) {
             let hw = (SCOPE_WIDTH / 2) as f32;
             let hh = (SCOPE_HEIGHT / 2) as f32;
-            // TL: Waveform Luma/RGB, TR: Parade, BL: Histogram, BR: Vectorscope
             rp.set_viewport(0.0, 0.0, hw, hh, 0.0, 1.0);
             rp.set_pipeline(&self.wf_render);
             rp.set_bind_group(0, bg_wf_main.as_ref().unwrap(), &[]);
@@ -1315,7 +1305,6 @@ mod tests {
         for y in 0..SCOPE_HEIGHT as usize {
             for x in 0..SCOPE_WIDTH as usize {
                 let off = y * padded + x * 4;
-                // BGRA -> [R, G, B, A]
                 out.push([
                     mapped[off + 2],
                     mapped[off + 1],
@@ -1346,7 +1335,6 @@ mod tests {
             view_formats: &[],
         });
 
-        // Pure mid-gray frame (0.5, 0.5, 0.5): Parade lights row 255 in R, G, and B thirds
         let gray_src = upload_test_src(&gpu, 64, 64, |_, _| [0.5, 0.5, 0.5, 1.0]);
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         scopes.encode(
@@ -1379,7 +1367,6 @@ mod tests {
             "Parade right third not blue: {b_mid:?}"
         );
 
-        // Saturated red/green/blue frame -> Vectorscope + Histogram + Waveform + Quad all render cleanly
         let bars_src = upload_test_src(&gpu, 64, 64, |x, _| {
             if x < 21 {
                 [0.8, 0.1, 0.1, 1.0]

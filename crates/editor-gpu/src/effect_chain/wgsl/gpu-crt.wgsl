@@ -132,19 +132,16 @@ struct CrtParams {
 @group(0) @binding(2) var<uniform> params: CrtParams;
 @fragment
 fn crtFragment(input: VertexOutput) -> @location(0) vec4f {
-  // Barrel-warp the sampling coordinate around the screen centre.
   let curveAmt = clamp(params.curvature, 0.0, 1.0) * 0.35;
   let cc = input.uv * 2.0 - 1.0;
   let r2 = dot(cc, cc);
   let warped = cc * (1.0 + r2 * curveAmt);
   let cuv = warped * 0.5 + 0.5;
 
-  // Soft black border where the warped image leaves the tube.
   let edge = 0.004 + curveAmt * 0.02;
   let mask = smoothstep(0.0, edge, cuv.x) * smoothstep(0.0, edge, 1.0 - cuv.x)
            * smoothstep(0.0, edge, cuv.y) * smoothstep(0.0, edge, 1.0 - cuv.y);
 
-  // Chromatic aberration that grows toward the edges.
   let ca = params.chroma * 0.012 * r2;
   let dir = normalize(cc + vec2f(0.00001, 0.00001));
   let rC = textureSample(inputTex, texSampler, cuv + dir * ca).r;
@@ -153,11 +150,9 @@ fn crtFragment(input: VertexOutput) -> @location(0) vec4f {
   let aC = textureSample(inputTex, texSampler, cuv).a;
   var rgb = vec3f(rC, gC, bC);
 
-  // Scanlines (resolution-independent line count).
   let sl = 0.5 + 0.5 * sin(cuv.y * 320.0 * PI);
   rgb = rgb * (1.0 - clamp(params.scanlines, 0.0, 1.0) * (1.0 - sl));
 
-  // Vignette toward the corners.
   rgb = rgb * (1.0 - clamp(params.vignette, 0.0, 1.0) * smoothstep(0.35, 1.5, r2));
 
   return vec4f(rgb * mask, aC);

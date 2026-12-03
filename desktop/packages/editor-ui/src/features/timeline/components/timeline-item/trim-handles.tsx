@@ -42,7 +42,6 @@ interface TrimHandlesProps {
   hoveredEdge: 'start' | 'end' | null
   smartTrimIntent: SmartTrimIntent
   rollHoverEdge: 'start' | 'end' | null
-  /** Active edge state from any gesture (trim, roll-neighbor, slip, slide, stretch) */
   activeEdges: ActiveEdgeState | null
   startCursorClass: string
   endCursorClass: string
@@ -67,12 +66,6 @@ function resolveEdgeColors(
   return TRIM_COLORS
 }
 
-/**
- * Trim handles for timeline items.
- * All modes (trim, ripple, roll, slip, slide) use a solid edge + gradient fade halo.
- * During active operations the halo turns green (free) or red (constrained).
- * Roll mode additionally renders a double-edge across the edit point.
- */
 export const TrimHandles = memo(function TrimHandles({
   trackLocked,
   isAnyDragActive,

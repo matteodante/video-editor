@@ -1,21 +1,11 @@
-//! Compressed in-memory RAM Preview cache for rendered BGRA8 viewport frames (D25 / After Effects style).
-//!
-//! Stores each frame as tightly packed planar Y'CbCr 4:2:0 (`1.5 bytes/pixel`, clamped full-range
-//! BT.709 coefficients) keyed by frame index and visual fingerprint hash. Only the frames whose visual
-//! fingerprint changed on an edit are invalidated; audio-only edits keep every cached video frame.
-
 use std::collections::HashMap;
 
-/// Default RAM Preview memory budget: 1.5 GiB.
 pub const DEFAULT_RAM_CACHE_BYTES: usize = 1536 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EvictPolicy {
-    /// Evict any least-recently-used cached frame.
     Lru,
-    /// Evict least-recently-used frames strictly outside `[start, end)`; refuse once only in-range frames remain.
     OutsideRange(usize, usize),
-    /// Never evict any cached frame.
     Never,
 }
 
@@ -67,7 +57,6 @@ struct CachedEntry {
     last_used: u64,
 }
 
-/// Byte size of one planar 4:2:0 frame (`width * height + 2 * ceil(width/2) * ceil(height/2)`).
 pub fn ycbcr420_bytes(width: u32, height: u32) -> usize {
     let w = width as usize;
     let h = height as usize;
@@ -76,7 +65,6 @@ pub fn ycbcr420_bytes(width: u32, height: u32) -> usize {
     w * h + 2 * cw * ch
 }
 
-/// Converts BGRA8 (`B, G, R, A`) rows with `stride_bytes` into planar full-range BT.709 YCbCr 4:2:0.
 pub fn encode_bgra_to_ycbcr420(
     bgra: &[u8],
     width: u32,
@@ -96,10 +84,6 @@ pub fn encode_bgra_to_ycbcr420(
     let (y_plane, uv_planes) = out.split_at_mut(y_len);
     let (cb_plane, cr_plane) = uv_planes.split_at_mut(c_len);
 
-    // BT.709 full-range integer approximations scaled by 256:
-    // Y  = (  54*R + 183*G +  19*B + 128) >> 8
-    // Cb = ( -29*R -  99*G + 128*B + 32896) >> 8
-    // Cr = ( 128*R - 116*G -  12*B + 32896) >> 8
     for y in 0..h {
         let row = &bgra[y * stride_bytes..y * stride_bytes + w * 4];
         let y_row = &mut y_plane[y * w..(y + 1) * w];
@@ -136,7 +120,6 @@ pub fn encode_bgra_to_ycbcr420(
     out
 }
 
-/// Decodes planar full-range BT.709 YCbCr 4:2:0 into tightly packed BGRA8 (`width * height * 4`).
 pub fn decode_ycbcr420_to_bgra(
     ycbcr: &[u8],
     width: u32,
@@ -160,10 +143,6 @@ pub fn decode_ycbcr420_to_bgra(
     let (y_plane, uv_planes) = ycbcr.split_at(y_len);
     let (cb_plane, cr_plane) = uv_planes.split_at(c_len);
 
-    // BT.709 full-range inverse coefficients scaled by 256:
-    // R = Y + (403 * (Cr - 128)) >> 8
-    // G = Y - ( 48 * (Cb - 128) + 120 * (Cr - 128)) >> 8
-    // B = Y + (475 * (Cb - 128)) >> 8
     for y in 0..h {
         let cy = y >> 1;
         let y_row = &y_plane[y * w..(y + 1) * w];
@@ -187,7 +166,6 @@ pub fn decode_ycbcr420_to_bgra(
     true
 }
 
-/// Bounded RAM cache holding compressed BGRA viewport frames validated by per-frame hashes.
 pub struct PreviewRamCache {
     width: u32,
     height: u32,
@@ -241,7 +219,6 @@ impl PreviewRamCache {
         self.version = self.version.wrapping_add(1);
     }
 
-    /// Updates resolution and visual frame hashes, retaining every cached frame whose size and hash still match.
     pub fn configure(&mut self, width: u32, height: u32, hashes: Vec<u64>) {
         if self.width != width || self.height != height {
             let had = !self.entries.is_empty() || self.hashes.len() != hashes.len();
@@ -339,8 +316,6 @@ impl PreviewRamCache {
         decode_ycbcr420_to_bgra(&entry.data, self.width, self.height, out_bgra)
     }
 
-    /// Inserts an encoded YCbCr 4:2:0 frame if its `hash` matches the current visual hash for `frame`.
-    /// Evicts existing frames according to `policy` when needed to fit within `max_bytes`.
     pub fn insert_encoded(
         &mut self,
         frame: usize,
@@ -422,7 +397,6 @@ impl PreviewRamCache {
         InsertOutcome::Inserted
     }
 
-    /// Returns coalesced sorted `[start, end)` ranges of valid cached frames.
     pub fn cached_ranges(&self) -> Vec<(usize, usize)> {
         let mut frames: Vec<usize> = self
             .entries
@@ -462,7 +436,6 @@ mod tests {
             for y in 0..h as usize {
                 for x in 0..w as usize {
                     let p = y * stride + x * 4;
-                    // Smooth ramp within 0..=255 (no modulo-256 wrap discontinuity inside a 2x2 block)
                     src[p] = (20 + x * 12 + y * 10) as u8;
                     src[p + 1] = (30 + x * 8 + y * 14) as u8;
                     src[p + 2] = (40 + x * 14 + y * 6) as u8;
@@ -474,7 +447,6 @@ mod tests {
             let mut decoded = Vec::new();
             assert!(decode_ycbcr420_to_bgra(&encoded, w, h, &mut decoded));
             assert_eq!(decoded.len(), (w * h * 4) as usize);
-            // Verify BT.709 YCbCr 4:2:0 round-trip accuracy across smooth luma and chroma gradients
             let y_diff: i32 = (0..h as usize)
                 .flat_map(|y| {
                     let src_ref = &src;
@@ -512,26 +484,22 @@ mod tests {
             cache.insert_encoded(3, 20, dummy.clone(), EvictPolicy::Never),
             InsertOutcome::Inserted
         );
-        // 4th insert without eviction must fail with BudgetFull (budget = 3 frames)
         assert_eq!(
             cache.insert_encoded(4, 30, dummy.clone(), EvictPolicy::Never),
             InsertOutcome::BudgetFull
         );
-        // Stale hash returns StaleHash rather than BudgetFull
         assert_eq!(
             cache.insert_encoded(4, 999, dummy.clone(), EvictPolicy::Never),
             InsertOutcome::StaleHash
         );
         assert_eq!(cache.cached_ranges(), vec![(0, 2), (3, 4)]);
 
-        // Reconfigure where only frame 1's hash changed: frames 0 and 3 remain cached
         cache.configure(8, 8, vec![10, 99, 20, 20, 30]);
         assert!(cache.is_cached(0));
         assert!(!cache.is_cached(1));
         assert!(cache.is_cached(3));
         assert_eq!(cache.cached_ranges(), vec![(0, 1), (3, 4)]);
 
-        // LRU eviction works when EvictPolicy::Lru is used
         assert_eq!(
             cache.insert_encoded(2, 20, dummy.clone(), EvictPolicy::Lru),
             InsertOutcome::Inserted
@@ -551,7 +519,6 @@ mod tests {
         cache.configure(8, 8, hashes);
         let dummy = vec![128u8; frame_bytes];
 
-        // Fill cache with stale pre-origin frames 0, 1, 2
         assert_eq!(
             cache.insert_encoded(0, 1, dummy.clone(), EvictPolicy::Lru),
             InsertOutcome::Inserted
@@ -566,7 +533,6 @@ mod tests {
         );
         assert!(cache.is_full_for_frame());
 
-        // Building RAM Preview for [10, 20) can evict 0, 1, 2
         let policy = EvictPolicy::OutsideRange(10, 20);
         assert!(!cache.is_full_for_policy(policy));
         assert_eq!(
@@ -585,7 +551,6 @@ mod tests {
         assert!(!cache.is_cached(1));
         assert!(!cache.is_cached(2));
 
-        // Once only in-range frames remain, capacity reports full and 13 is refused without evicting 10..=12
         assert!(cache.is_full_for_policy(policy));
         assert_eq!(
             cache.insert_encoded(13, 1, dummy, policy),

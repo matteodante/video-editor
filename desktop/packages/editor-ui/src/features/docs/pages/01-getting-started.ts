@@ -5,7 +5,7 @@ const page = {
   slug: 'getting-started',
   title: 'Getting Started',
   description:
-    'What Editor is, what your browser needs, and your first edit from launch to export.',
+    'What Editor is, system requirements, and your first edit from launch to export.',
   category: 'Start',
   related: ['concepts', 'workspaces', 'export'],
   sections: [
@@ -14,40 +14,34 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'Editor is a **local-first** video editor that runs entirely in your browser — there is no account, upload, or server render. Editing, effects, color, AI tools, and export all run on your own machine using your GPU and CPU.',
+          text: 'Editor is a **local-first** desktop video editor powered by a native Rust, GPU, and FFmpeg engine — there is no account, upload, or server render. Editing, effects, color, AI tools, and export all run on your own machine using your GPU and CPU.',
         },
         {
           kind: 'note',
           tone: 'tip',
-          text: 'Your media stays on your device. Editor links to the original files and writes projects, caches, and exports to a **workspace folder** you choose — nothing is sent to the cloud.',
+          text: 'Your media stays on your device. Editor links to the original files and writes projects, caches, and exports to a **workspace folder** you choose on disk.',
         },
       ],
     },
     {
-      title: 'What your browser needs',
+      title: 'System requirements',
       blocks: [
         {
           kind: 'paragraph',
-          text: 'Editor relies on modern web APIs, so a recent Chromium browser is the supported path.',
+          text: 'Editor runs natively on desktop operating systems with GPU-accelerated compositing and video hardware encode/decode.',
         },
         {
           kind: 'table',
-          headers: ['Browser', 'Status'],
+          headers: ['Platform', 'Requirements'],
           rows: [
-            ['Chrome / Edge 113+', 'Fully supported'],
-            ['Brave', 'Works after enabling the File System Access API flag'],
-            ['Safari / Firefox', 'Not yet supported for the full workflow'],
+            ['macOS', 'Apple silicon (M-series), Metal and VideoToolbox hardware acceleration'],
+            ['Windows', '64-bit Windows, DirectX 12 GPU with current drivers (D3D11VA / hardware encode)'],
           ],
         },
         {
           kind: 'note',
           tone: 'info',
-          text: 'Editor uses the File System Access API (workspace folders), WebCodecs (decode and export), WebGPU (effects, color, AI), and OPFS (caches). Keep hardware acceleration on and GPU drivers current.',
-        },
-        {
-          kind: 'note',
-          tone: 'warning',
-          text: 'Brave may block folder access. Open `brave://flags/#file-system-access-api`, set it to **Enabled**, then relaunch Brave.',
+          text: 'The native engine decodes and composites on the GPU and stores projects and caches directly in your chosen workspace folder. Keep GPU drivers current on Windows and leave free disk space for caches and exports.',
         },
       ],
     },
@@ -57,12 +51,12 @@ const page = {
         {
           kind: 'steps',
           items: [
-            'Open Editor in a supported browser and, when prompted, pick a **workspace folder** you can read and write.',
+            'Launch the app and, when prompted, pick a **workspace folder** on a local disk you can read and write.',
             'On the Projects page, choose **New Project** and set the resolution and frame rate for the edit.',
             'Open the **Media** tab and use **Import** to add files, or drag media straight into the library.',
             'Drag a clip from the Media panel onto a timeline track.',
             'Press `Space` to play, and use `Left` and `Right` to step one frame at a time.',
-            'Save with `Ctrl+S` as you work, then choose **Export** to render the finished video.',
+            'Save with `Cmd+S` / `Ctrl+S` as you work, then choose **Export** to render the finished video.',
           ],
         },
       ],

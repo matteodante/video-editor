@@ -102,22 +102,10 @@ export function extractMatroskaTextSubtitleTracks(buffer: ArrayBuffer): Embedded
 }
 
 export interface ExtractFromBlobOptions {
-  /** Optional progress callback — fired roughly every 100 clusters. */
   onProgress?: (info: { bytesRead: number; totalBytes: number; clusters: number }) => void
-  /** Optional abort signal; honored between cluster reads. */
   signal?: AbortSignal
 }
 
-/**
- * Streaming variant that walks a Matroska/WebM blob without ever materializing
- * the full file into memory. Required for >2 GB sources because Chromium's
- * `Blob.arrayBuffer()` throws `NotReadableError` past that limit.
- *
- * Walks the segment element-by-element, slicing only the bytes each top-level
- * element needs (Info/Tracks: small; Cluster: typically a few MB). Subtitle
- * cues are still well under the per-cluster slice budget, so the only real
- * memory footprint is the active cluster's payload.
- */
 export async function extractMatroskaTextSubtitleTracksFromBlob(
   blob: Blob,
   options: ExtractFromBlobOptions = {},
@@ -187,12 +175,6 @@ function finalizeTracks(tracks: Map<number, EmbeddedSubtitleTrack>): EmbeddedSub
     .filter((track) => track.cues.length > 0)
 }
 
-/**
- * The inner parsers expect (bytes, ElementHeader) and read inside
- * [dataStart, dataEnd). When we slice an element's payload into its own
- * Uint8Array the relative bounds are simply [0, length) — this builds the
- * matching header so the existing parsers can be reused unchanged.
- */
 function makeWholeBufferHeader(bytes: Uint8Array): ElementHeader {
   return { id: 0, dataStart: 0, dataEnd: bytes.length, next: bytes.length }
 }
@@ -202,7 +184,6 @@ async function readBlobSlice(blob: Blob, start: number, end: number): Promise<Ui
   return new Uint8Array(buffer)
 }
 
-/** Maximum bytes needed to parse one EBML element header (id vint + size vint). */
 const MAX_ELEMENT_HEADER_BYTES = 16
 
 async function readElementHeaderFromBlob(
@@ -340,9 +321,6 @@ function extractClusterCues(
       if (!cue) return
       const track = tracks.get(cue.trackNumber)
       if (!track) return
-      // SimpleBlock has no BlockDuration; fall back to the track's
-      // DefaultDuration so MKVs that publish a track-wide cue length stay
-      // consistent with the BlockGroup path (which already prefers it).
       const duration = track.defaultDurationSeconds ?? DEFAULT_CUE_DURATION_SECONDS
       track.cues.push({
         id: `embedded-${track.trackNumber}-${track.cues.length + 1}`,
@@ -423,9 +401,6 @@ function decodeSubtitlePayload(payload: Uint8Array, codecId: string): string {
     return (
       stripAssDialoguePrefix(text)
         .replaceAll('\\N', '\n')
-        // Strip ASS override blocks except `{\anN}` alignment, which the cue
-        // parser in subtitle-cue-format.ts consumes to position the cue.
-        // Wholesale stripping silently drops alignment from real-world MKVs.
         .replace(/\{(?!\\an[1-9]\})[^}]*\}/g, '')
         .trim()
     )

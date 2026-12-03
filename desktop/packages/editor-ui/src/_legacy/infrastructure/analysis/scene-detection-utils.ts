@@ -1,9 +1,5 @@
 import type { SceneCut } from './scene-detection-types'
 
-/**
- * Seek video and wait for the requested time. A timed-out or mismatched seek
- * rejects so callers never analyze a silently stale frame.
- */
 export async function seekVideo(
   video: HTMLVideoElement,
   timeSec: number,
@@ -49,10 +45,6 @@ export async function seekVideo(
   })
 }
 
-/**
- * Cluster scene cuts that are closer than `minGapSec` and keep only
- * the one with the highest detector score in each fixed window.
- */
 export function deduplicateCuts(cuts: SceneCut[], minGapSec: number): SceneCut[] {
   if (cuts.length <= 1) return cuts
 

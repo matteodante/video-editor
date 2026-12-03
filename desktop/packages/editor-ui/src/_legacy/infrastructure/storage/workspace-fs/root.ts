@@ -1,11 +1,3 @@
-/**
- * Active workspace folder root (native disk path).
- *
- * `setWorkspaceRoot` is called once by WorkspaceGate from the native
- * Electron host bridge (`window.editorHost.workspace.getState()`), and
- * again when the user switches workspace folder.
- */
-
 export type WorkspaceRoot = string
 
 let activeRoot: WorkspaceRoot | null = null

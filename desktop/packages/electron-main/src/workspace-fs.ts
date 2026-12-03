@@ -1,8 +1,3 @@
-/**
- * Native disk workspace filesystem manager (M8a): pure Node `fs/promises` + safe path resolution +
- * crash-safe atomic writes (`tmp` + `fsync` + `rename`) with rotating JSON backups + native media
- * allowlist & HTTP Byte-Range streaming. Zero Electron imports so Node tests run directly.
- */
 import { createHash } from 'node:crypto'
 import { createReadStream, existsSync, statSync } from 'node:fs'
 import * as fs from 'node:fs/promises'

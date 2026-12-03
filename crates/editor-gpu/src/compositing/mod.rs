@@ -1,23 +1,3 @@
-//! Layers drawn onto the canvas (Master Plan v8, section 2.4: `compositing`), as 0.1.11 composites a frame: each layer's
-//! picture stretched over its media rectangle, shown inside its viewport rectangle (both in the layer's own space,
-//! which the layer's matrix places on the canvas), at the layer's opacity, composited in order onto an accumulator that
-//! starts transparent, by its blend mode; the accumulator then laid over the project's background. A blend mode's first
-//! layer meets the transparent accumulator, not the background, as in 0.1.11's GPU compositor
-//! (`studio/src/infrastructure/gpu-compositor/compositor-pipeline.ts`).
-//!
-//! Values are display-referred (D17 in AGENTS.md): an 8-bit code `c` of a picture or of the background is the value
-//! `c / 255`. The picture is sampled bilinearly over texel centres with its edge texel repeated, premultiplied, at the
-//! pixel's centre clamped into the drawn rectangle (the media and the viewport intersected). A layer's edges follow one
-//! rule of v2's own (D20 in AGENTS.md; `docs/v2/SLICES.md`, "The simplification pass", S1), the same for every layer at
-//! every scale, in preview and export: the share of the pixel inside the drawn rectangle, taken as a unit square in the
-//! layer's space, each axis apart; rounded corners bound it by the share inside the arc; soft crop edges ramp from the
-//! viewport's edge to a feather's width in. A layer with a blend mode goes through FreeCut's own blend functions and
-//! straight-alpha source-over ([`blend`]).
-//!
-//! Every step is computed in the shader, in f32, into two `rgba32float` accumulators used in turn (each layer reads one
-//! and writes the other), so no fixed-function blending or half-float store rounds between layers and every GPU gives
-//! the same result.
-
 pub mod blend;
 pub mod pin;
 
@@ -263,14 +243,12 @@ fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
 }
 "#;
 
-/// Draws layers onto a canvas texture.
 pub struct Compositor {
     layer_pipeline: wgpu::RenderPipeline,
     final_pipeline: wgpu::RenderPipeline,
     layer_layout: wgpu::BindGroupLayout,
     final_layout: wgpu::BindGroupLayout,
     pool: TexturePool,
-    /// A check's mutation (0: none), for the gate's mutations only.
     mutation: u32,
 }
 
@@ -279,7 +257,6 @@ fn texture_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
         binding,
         visibility: wgpu::ShaderStages::FRAGMENT,
         ty: wgpu::BindingType::Texture {
-            // read with textureLoad: the accumulators (rgba32float) need no filtering
             sample_type: wgpu::TextureSampleType::Float { filterable: false },
             view_dimension: wgpu::TextureViewDimension::D2,
             multisampled: false,
@@ -340,8 +317,6 @@ fn pipeline(
     })
 }
 
-/// The members of the layer shader's `Layer` uniform, in order, each four words: [`layer_words`] packs them and a test
-/// holds the shader's struct to the same offsets.
 const LAYER_MEMBERS: [&str; 11] = [
     "row0",
     "row1",
@@ -356,10 +331,8 @@ const LAYER_MEMBERS: [&str; 11] = [
     "masks",
 ];
 
-/// The words of one mask in the `Layer` uniform's `masks` array (three vec4s).
 const MASK_WORDS: usize = 12;
 
-/// `placement` as the layer shader's `Layer` uniform (`LAYER_MEMBERS`, four words each).
 fn layer_words(
     p: &LayerPlacement,
     mutation: u32,
@@ -392,7 +365,6 @@ fn layer_words(
     for m in &p.masks.masks {
         let mut one = mask_words(m);
         if mutation == 15 {
-            // the check mutation 15: feathers drawn hard
             one[6] = 0.0;
         }
         words.extend_from_slice(&one);
@@ -404,7 +376,6 @@ fn layer_words(
     words
 }
 
-/// One mask's words, as the shaders' `Mask` struct reads them (three vec4s).
 fn mask_words(m: &MaskShape) -> [f32; MASK_WORDS] {
     let coverage = match m.coverage {
         MaskCoverage::Rect => 0.0,
@@ -429,12 +400,6 @@ fn mask_words(m: &MaskShape) -> [f32; MASK_WORDS] {
     ]
 }
 
-/// A picture's mip chain as 0.1.11's image cache makes one (probed, `v2/gates/c1-layer/README.md`, "Downscales"): each
-/// level the whole picture scaled in one bilinear step to half, a quarter ... of its size, rounded up (161x91 at half
-/// is 81x46: rounded down, the odd picture's scene missed by 107 levels): a texel of
-/// level k the bilinear sample of level 0 at its centre, premultiplied, stored straight in 8 bits. At half size that is
-/// the mean of 2x2 texels, at a quarter the mean of the central 2x2 of each 4x4 block (within one level of 0.1.11 at
-/// 0.15 to 0.45). Level 0 is `rgba` itself.
 pub fn mip_chain(rgba: &[u8], width: u32, height: u32) -> Vec<(Vec<u8>, u32, u32)> {
     let texel = |x: i64, y: i64| {
         let x = x.clamp(0, i64::from(width) - 1) as u32;
@@ -455,7 +420,6 @@ pub fn mip_chain(rgba: &[u8], width: u32, height: u32) -> Vec<(Vec<u8>, u32, u32
         let mut dst = vec![0u8; (nw * nh * 4) as usize];
         for y in 0..nh {
             for x in 0..nw {
-                // the texel's centre in level 0's texel space, then bilinear over level 0's texel centres
                 let u = (f64::from(x) + 0.5) * f64::from(width) / f64::from(nw) - 0.5;
                 let v = (f64::from(y) + 0.5) * f64::from(height) / f64::from(nh) - 0.5;
                 let (x0, y0) = (u.floor(), v.floor());
@@ -490,8 +454,6 @@ pub fn mip_chain(rgba: &[u8], width: u32, height: u32) -> Vec<(Vec<u8>, u32, u32
     levels
 }
 
-/// A picture as the compositor reads it: each level of its [`mip_chain`] a texture of its own size (0.1.11's levels
-/// round up, a GPU's mip levels round down, so they cannot share one texture).
 #[derive(Clone)]
 pub struct Picture {
     levels: Vec<wgpu::TextureView>,
@@ -499,7 +461,6 @@ pub struct Picture {
 }
 
 impl Picture {
-    /// `rgba` (straight, 8 bits) with its whole mip chain, each level an `rgba8unorm` texture.
     pub fn upload(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -542,7 +503,6 @@ impl Picture {
         }
     }
 
-    /// A picture of one level, from a texture the caller made (no mip chain: every layer reads it whole).
     pub fn from_view(view: wgpu::TextureView) -> Self {
         Self {
             levels: vec![view],
@@ -550,7 +510,6 @@ impl Picture {
         }
     }
 
-    /// A picture backed by a [`PooledTexture`], returning the texture to the pool when all references drop.
     pub fn from_pooled(pooled: PooledTexture) -> Self {
         let view = pooled.view().clone();
         Self {
@@ -559,13 +518,10 @@ impl Picture {
         }
     }
 
-    /// The level `level`, or the smallest the picture has: a picture made by [`Picture::from_view`] has only its full
-    /// size, so every downscale of it reads the full picture (the engine uploads pictures with [`Picture::upload`]).
     pub fn level(&self, level: u32) -> &wgpu::TextureView {
         &self.levels[(level as usize).min(self.levels.len() - 1)]
     }
 
-    /// Underlying pooled texture when created via [`Picture::from_pooled`].
     pub fn texture(&self) -> Option<&wgpu::Texture> {
         self._backing.as_deref().map(PooledTexture::texture)
     }
@@ -593,13 +549,10 @@ fn buffer(device: &wgpu::Device, words: &[f32], usage: wgpu::BufferUsages) -> wg
 }
 
 impl Compositor {
-    /// A compositor for canvases of `format` (the working space's `rgba16float`, or `rgba32float` for checks that read
-    /// the frame at the precision it was computed in).
     pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
         Self::with_pool(device, format, TexturePool::default())
     }
 
-    /// A compositor sharing `pool` for its intermediate accumulators and mask textures.
     pub fn with_pool(
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
@@ -645,12 +598,10 @@ impl Compositor {
         }
     }
 
-    /// Returns the shared texture pool used by this compositor.
     pub fn pool(&self) -> &TexturePool {
         &self.pool
     }
 
-    /// The compositor with one of the gate's mutations (for gate checks).
     pub fn with_mutation(mut self, mutation: u32) -> Self {
         self.mutation = mutation;
         self
@@ -718,8 +669,6 @@ impl Compositor {
         }
     }
 
-    /// Records a frame into `canvas`: layers with optional pre-rasterized Vello mask pictures
-    /// (`TextPainter::rasterize_masks`), over `background`.
     pub fn encode_layers(
         &self,
         device: &wgpu::Device,
@@ -738,8 +687,6 @@ impl Compositor {
         self.composite(device, encoder, canvas, background, layers);
     }
 
-    /// Records a frame into `canvas`: the layers composited in order (the first at the bottom), each with its picture,
-    /// over the project's `background` (8-bit codes).
     pub fn encode(
         &self,
         device: &wgpu::Device,
@@ -755,8 +702,6 @@ impl Compositor {
         self.encode_layers(device, encoder, canvas, background, &wrapped);
     }
 
-    /// Records a sub-composition or layer canvas into `target` (straight half-float), supporting
-    /// optional pre-rasterized Vello mask pictures.
     pub fn encode_picture_layers(
         &self,
         device: &wgpu::Device,
@@ -767,8 +712,6 @@ impl Compositor {
         self.composite(device, encoder, target, [0.0, 0.0, 0.0, -1.0], layers);
     }
 
-    /// Records a sub-composition or layer canvas into `target` (the compositor's half-float format,
-    /// stored straight).
     pub fn encode_picture(
         &self,
         device: &wgpu::Device,
@@ -783,8 +726,6 @@ impl Compositor {
         self.encode_picture_layers(device, encoder, target, &wrapped);
     }
 
-    /// The layers composited into the accumulators, then the final pass: over `background` (alpha 1), or kept as a
-    /// picture (alpha below 0).
     fn composite(
         &self,
         device: &wgpu::Device,
@@ -795,7 +736,6 @@ impl Compositor {
     ) {
         let size = (canvas.width(), canvas.height());
         let accumulators = self.accumulators(device, size);
-        // the accumulator starts transparent
         Self::pass(encoder, accumulators[0].view(), None);
         let mut current = 0;
         let ones = if layers.iter().any(|(_, _, mask)| mask.is_none()) {
@@ -826,7 +766,6 @@ impl Compositor {
                 entries: &[
                     wgpu::BindGroupEntry {
                         binding: 0,
-                        // the layer's mip level (level 0 under the check mutation 10)
                         resource: wgpu::BindingResource::TextureView(picture.level(
                             if self.mutation == 10 {
                                 0
@@ -937,7 +876,6 @@ mod tests {
         })
     }
 
-    /// The canvas read back and encoded to 8-bit codes, `round(v × 255)`, from a half- or single-float canvas.
     fn codes(gpu: &Gpu, canvas: &wgpu::Texture, mut encoder: wgpu::CommandEncoder) -> Vec<u8> {
         let (w, h) = (canvas.width(), canvas.height());
         let texel = if canvas.format() == wgpu::TextureFormat::Rgba32Float {
@@ -989,7 +927,6 @@ mod tests {
 
     const IDENTITY: [f32; 6] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0];
 
-    /// A texture's values as they are stored: halves widened to f32, or 8-bit codes over 255.
     fn stored(gpu: &Gpu, canvas: &wgpu::Texture, mut encoder: wgpu::CommandEncoder) -> Vec<f32> {
         let (w, h) = (canvas.width(), canvas.height());
         let texel = match canvas.format() {
@@ -1041,13 +978,12 @@ mod tests {
     fn a_picture_kept_in_half_floats_preserves_sub_8bit_precision() {
         let gpu = Gpu::new(true).expect("the GPU");
         let size = (4, 1);
-        // White opaque source modulated by opacity that falls between 8-bit steps (0.5 / 255 -> 1/512)
         let rgba = [255u8, 255, 255, 255].repeat(4);
         let pic = picture(&gpu, size, &rgba);
         let view = Picture::from_view(pic.create_view(&Default::default()));
         let compositor = Compositor::new(&gpu.device, wgpu::TextureFormat::Rgba16Float);
         let mut placement = whole(size);
-        let exact_alpha = 128.5 / 255.0; // midway between 128/255 and 129/255
+        let exact_alpha = 128.5 / 255.0;
         placement.opacity = exact_alpha;
         let layers = [(placement, &view)];
         let half = gpu.device.create_texture(&wgpu::TextureDescriptor {
@@ -1095,7 +1031,6 @@ mod tests {
 
     #[test]
     fn every_code_comes_back_through_the_canvas() {
-        // all 256 codes in each channel, placed pixel for pixel: code → c / 255 → code, in both canvas formats
         let gpu = Gpu::new(true).expect("the GPU");
         let rgba: Vec<u8> = (0..=255u8)
             .flat_map(|c| [c, 255 - c, c / 2 + 64, 255])
@@ -1122,8 +1057,6 @@ mod tests {
 
     #[test]
     fn the_layer_uniform_is_packed_where_the_shader_reads_it() {
-        // the shader's own offsets, from its source as wgpu compiles it: each member of `Layer` four words after the
-        // last, in the order `layer_words` packs them (a member moved or added on one side only fails here)
         let source = format!(
             "{FULL_TRIANGLE_WGSL}{}{MASK_COMMON_WGSL}{LAYER_WGSL}",
             blend::BLEND_MODES_WGSL
@@ -1151,7 +1084,6 @@ mod tests {
         assert_eq!(read, packed);
         let words = layer_words(&whole((4, 2)), 0, (4, 2), false);
         assert_eq!(span as usize, 4 * words.len());
-        // each mask three vec4s, as `layer_words` packs them
         let mask = module
             .types
             .iter()
@@ -1164,28 +1096,23 @@ mod tests {
             })
             .expect("the shader's Mask struct");
         assert_eq!(mask, (vec![0, 16, 32], 4 * MASK_WORDS as u32));
-        // a few words where their member says
         assert_eq!(&words[20..22], &[4.0, 2.0], "canvas");
     }
 
     #[test]
     fn a_mip_level_is_the_mean_of_four_premultiplied() {
-        // 2x2: white opaque, black opaque, red at half alpha, transparent: level 1 is their mean, premultiplied
         let rgba = [255, 255, 255, 255, 0, 0, 0, 255, 255, 0, 0, 128, 0, 0, 0, 0];
         let chain = mip_chain(&rgba, 2, 2);
         assert_eq!(chain.len(), 2);
         let (one, w, h) = &chain[1];
         assert_eq!((*w, *h), (1, 1));
-        // alpha (1 + 1 + 0.502 + 0) / 4 = 0.6255; red premultiplied (1 + 0 + 0.502) / 4 over it = 0.6003
         assert_eq!(one, &vec![153, 102, 102, 160]);
-        // a row of 8: level 2 (2 texels) samples level 0 at 1.5 and 5.5, the central pair of each block of four
         let row: Vec<u8> = [0u8, 40, 80, 120, 160, 200, 240, 255]
             .iter()
             .flat_map(|&v| [v, v, v, 255])
             .collect();
         let chain = mip_chain(&row, 8, 1);
         assert_eq!(chain[2].0, vec![60, 60, 60, 255, 220, 220, 220, 255]);
-        // an odd size rounds up and scales by its own ratio: 3 to 2 samples at 0.75 and 2.25 texels
         let odd = [10, 10, 10, 255, 20, 20, 20, 255, 200, 200, 200, 255];
         let level = &mip_chain(&odd, 3, 1)[1];
         assert_eq!((level.1, level.2), (2, 1));
@@ -1202,7 +1129,6 @@ mod tests {
         let compositor = Compositor::new(&gpu.device, format);
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         let view = Picture::from_view(pic.create_view(&Default::default()));
-        // a flip about the centre (x' = 8 - x), the picture shown only in x 2..6, y 1..3 (the same on the canvas)
         let placement = LayerPlacement {
             to_layer: [-1.0, 0.0, 8.0, 0.0, 1.0, 0.0],
             viewport: [2.0, 1.0, 4.0, 2.0],
@@ -1241,7 +1167,6 @@ mod tests {
             blend_mode: blend_index("multiply").unwrap(),
             ..whole((4, 1))
         };
-        // over a layer: 200 × 100 / 255 = 78.4, rounded as 0.1.11's 8-bit accumulator stores it
         let target = canvas(&gpu, (4, 1), format);
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         compositor.encode(
@@ -1252,7 +1177,6 @@ mod tests {
             &[(whole((4, 1)), &under_view), (multiply.clone(), &top_view)],
         );
         assert_eq!(codes(&gpu, &target, encoder)[0], 78);
-        // straight over the background: the accumulator is transparent there, so the layer shows as it is
         let target = canvas(&gpu, (4, 1), format);
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         compositor.encode(

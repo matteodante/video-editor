@@ -66,7 +66,6 @@ const MAX_TRANSCRIPT_CAPTION_WORDS = 8
 const MAX_TRANSCRIPT_CAPTION_SECONDS = 2.2
 const PREFERRED_TRANSCRIPT_CAPTION_SECONDS = 1.4
 const MIN_TRANSCRIPT_CAPTION_WORDS = 2
-// A short but audible pause is a better phrase boundary than a blanket timing offset.
 const TRANSCRIPT_CAPTION_BREAK_GAP_SECONDS = 0.18
 const TRANSCRIPT_CAPTION_TIMING_VERSION = 4
 const SENTENCE_END_PATTERN = /[.!?。！？]$/
@@ -74,7 +73,6 @@ const DEFAULT_QUANTIZATION = DEFAULT_WHISPER_QUANTIZATION
 
 type CaptionableClip = AudioItem | VideoItem
 
-/** A subtitle segment, or a caption text item — a layer that only draws words. */
 function isCaptionLayerItem(item: TimelineItem): boolean {
   return item.type === 'subtitle' || (item.type === 'text' && item.textRole === 'caption')
 }
@@ -253,7 +251,6 @@ function segmentTranscriptForCaptions(segments: TranscriptSegment[]): MediaTrans
 
   if (currentWords.length > 0) captionWordGroups.push(currentWords)
 
-  // Avoid ending on a one-word flash. Rebalance with the preceding phrase when possible.
   const trailingGroup = captionWordGroups.at(-1)
   const previousGroup = captionWordGroups.at(-2)
   if (trailingGroup?.length === 1 && previousGroup) {
@@ -359,7 +356,6 @@ class MediaTranscriptionService {
   getTranscript = getTranscript
   getTranscriptMediaIds = getTranscriptMediaIds
 
-  /** Notifies subscribers when a media's stored transcript is created, replaced, or deleted. */
   onTranscriptChanged(listener: (mediaId: string) => void): () => void {
     this.transcriptChangeListeners.add(listener)
     return () => {
@@ -682,10 +678,6 @@ class MediaTranscriptionService {
     return transcript
   }
 
-  /**
-   * Refresh transcript-derived cues already attached to timeline clips. Caption
-   * visibility and styling remain clip-owned and are intentionally preserved.
-   */
   syncExistingTranscriptCaptions(mediaId: string, transcript: MediaTranscript): number {
     const { items } = useItemsStore.getState()
     const sourceCues = buildTimelineTranscriptCaptionCues(mediaId, transcript.segments)
@@ -700,9 +692,6 @@ class MediaTranscriptionService {
       updatedClipCount += 1
     }
 
-    // Compound contents are stored outside the active timeline. Refresh every
-    // registered composition so deeply nested and reused instances cannot keep
-    // an older transcript snapshot.
     const compositionsState = useCompositionsStore.getState()
     for (const composition of compositionsState.compositions) {
       const synced = syncTranscriptCaptionItems(
@@ -716,9 +705,6 @@ class MediaTranscriptionService {
       updatedClipCount += synced.updatedClipCount
     }
 
-    // While drilling through compounds, parent timelines are held in navigation
-    // stashes and can later overwrite the composition registry. Keep those
-    // snapshots in sync too.
     const navigationState = useCompositionNavigationStore.getState()
     let updatedStashedClipCount = 0
     const syncStash = <T extends { items: TimelineItem[] }>(stash: T): T => {
@@ -808,9 +794,6 @@ class MediaTranscriptionService {
     const plannedItems = items.filter((item) => !generatedCaptionIdsToRemove.has(item.id))
     const insertedItems: SubtitleSegmentItem[] = []
 
-    // A subtitle item is an ordinary layer: on a track below a video track it is covered by
-    // the picture and never seen (or burned into an export). Only tracks in front of every
-    // visible video track are eligible, and a new caption track goes above them all.
     const captionFrontOrder = this.resolveCaptionFrontOrder(newTracks, items)
     const captionTrackCandidates = Number.isFinite(captionFrontOrder)
       ? newTracks.filter((track) => track.order < captionFrontOrder)
@@ -881,9 +864,6 @@ class MediaTranscriptionService {
       newTracks.length !== tracks.length ||
       newTracks.some((track, index) => track.id !== tracks[index]?.id)
 
-    // Real caption items and the clip's virtual transcript-caption track would render the
-    // same words twice, so the insert clears the virtual copy on every target clip. It ships
-    // in the same commit below: one click, one undo step.
     const clearedVirtualCaptions = targetClips
       .filter((clip) => clip.transcriptCaptions !== undefined)
       .map((clip) => ({
@@ -1043,12 +1023,6 @@ class MediaTranscriptionService {
     return []
   }
 
-  /**
-   * Lowest `order` among the visible video tracks that carry picture — the front-most picture
-   * layer. Caption layers must sit at a smaller order than this to be in front of the picture;
-   * a track that holds nothing but caption items is itself a caption layer, so it does not
-   * count. Returns `Infinity` when the timeline has no picture track (an audio-only edit).
-   */
   private resolveCaptionFrontOrder(
     tracks: readonly TimelineTrack[],
     items: readonly TimelineItem[],

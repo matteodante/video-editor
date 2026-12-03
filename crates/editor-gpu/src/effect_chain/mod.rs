@@ -1,12 +1,3 @@
-//! A layer's effect chain (Gate C, effects; `v2/gates/c1-layer/README.md`, "Effects"): 0.1.11's GPU effects, each
-//! module exactly as its pipeline compiles it (`wgsl/`, written by `v2/tools/effect-fixture.mjs wgsl` from studio/'s
-//! registry: the common prelude with its fullscreen quad, then the shader; never edited here), the colour batch and the
-//! canvas blit, run as 0.1.11's canvas route runs them (`EffectsPipeline.applyEffectsToCanvas`): the layer's 8-bit
-//! premultiplied canvas copied un-premultiplied (`copyExternalImageToTexture` with `premultipliedAlpha: false`), every
-//! pass in `rgba8unorm` ping-pong with a linear clamped sampler and six vertices, the blit premultiplying into an 8-bit
-//! canvas, then stored straight in the compositor's format. The passes come planned and packed
-//! (`editor_core::effects::passes`).
-
 use crate::compositing::Picture;
 use crate::input_color::{ColorSpaceRegistry, InputColorPass, InputColorSpace};
 use crate::pool::TexturePool;
@@ -14,23 +5,18 @@ use std::collections::{HashMap, VecDeque};
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex};
 
-/// Optional `@binding(3)` texture dimension required by lookup effects (`gpu-curves`, `gpu-gradient-map`, `gpu-lut`, `gpu-ascii`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DataBinding {
     D2,
     D3,
 }
 
-/// One of 0.1.11's / v2's GPU effects.
 pub struct EffectShader {
     pub id: &'static str,
     pub source: &'static str,
     pub entry: &'static str,
-    /// Its uniform buffer's size in bytes (`uniformSize`; 0: none bound).
     pub uniform_size: u64,
-    /// Optional `@binding(3)` data texture dimension.
     pub data: Option<DataBinding>,
-    /// True when the shader uses a compute entry point instead of a fragment pass.
     pub compute: bool,
 }
 
@@ -83,7 +69,6 @@ const fn compute_fx(
     }
 }
 
-/// The effects v2 draws.
 pub const EFFECT_SHADERS: &[EffectShader] = &[
     simple(
         "gpu-brightness",
@@ -421,13 +406,9 @@ pub const EFFECT_SHADERS: &[EffectShader] = &[
     ),
 ];
 
-/// The colour batch (`COLOR_BATCH_SHADER`, with the common prelude), 2 to 12 colour effects in one pass.
 const COLOR_BATCH: &str = include_str!("wgsl/color-batch.wgsl");
-/// Tetrahedral `.cube` 3D LUT + optional 1D shaper pass (`VideoItem.look`).
 const LOOK_PASS: &str = include_str!("wgsl/look-pass.wgsl");
 
-/// Zeroes RGB when alpha is zero so transparent pixels never bleed into neighbours during
-/// subsequent bilinear sampling, keeping full half-float precision.
 const SANITIZE_WGSL: &str = r"
 @group(0) @binding(0) var picture: texture_2d<f32>;
 
@@ -447,18 +428,15 @@ fn sanitize(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
 }
 ";
 
-/// CPU-prepared `Rgba16Float` data texture bound at `@binding(3)` (`gpu-curves`, `gpu-gradient-map`, `gpu-lut`, `gpu-ascii`, `.cube` look).
 pub struct ChainDataTexture<'a> {
     pub dimension: DataBinding,
     pub key: &'a str,
     pub width: u32,
     pub height: u32,
     pub depth: u32,
-    /// `Rgba16Float` IEEE half-float words (`width * height * depth * 4`).
     pub rgba16f: &'a [u16],
 }
 
-/// A pass of a chain, as `editor_core::effects::Pass` plans it.
 pub enum ChainPass<'a> {
     Single {
         kind: &'a str,
@@ -640,7 +618,6 @@ struct LookStage {
     layout: wgpu::BindGroupLayout,
 }
 
-/// Runs effect chains for canvases of one format (full 16-bit half-float precision).
 pub struct EffectChain {
     format: wgpu::TextureFormat,
     sampler: wgpu::Sampler,
@@ -958,12 +935,10 @@ fn convert_pipeline(
 }
 
 impl EffectChain {
-    /// A chain whose results are in `format` (the compositor's half-float working space).
     pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Result<Self, String> {
         Self::with_pool(device, format, TexturePool::default())
     }
 
-    /// A chain sharing `pool` for its intermediate ping-pong and output textures.
     pub fn with_pool(
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
@@ -977,7 +952,6 @@ impl EffectChain {
         )
     }
 
-    /// A chain sharing `pool` and an explicit [`ColorSpaceRegistry`].
     pub fn with_pool_and_color_spaces(
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
@@ -1080,17 +1054,14 @@ impl EffectChain {
         })
     }
 
-    /// The registry used to resolve `VideoItem.inputColor` transforms.
     pub fn color_spaces(&self) -> &Arc<ColorSpaceRegistry> {
         &self.color_spaces
     }
 
-    /// Resolves `VideoItem.inputColor` with `color_spaces` from now on (the chain's shaders serving another project).
     pub fn set_color_spaces(&mut self, color_spaces: Arc<ColorSpaceRegistry>) {
         self.color_spaces = color_spaces;
     }
 
-    /// Lets go of the data textures uploaded for the pictures drawn so far (a closed project's LUTs).
     pub fn clear_data_cache(&mut self) {
         self.data_cache
             .get_mut()
@@ -1099,7 +1070,6 @@ impl EffectChain {
             .clear();
     }
 
-    /// Apply a registered [`InputColorSpace`] transform into a pooled `Rgba16Float` [`Picture`].
     pub fn apply_input_color(
         &self,
         device: &wgpu::Device,
@@ -1112,12 +1082,10 @@ impl EffectChain {
             .apply(device, encoder, &self.pool, source, size, space)
     }
 
-    /// Whether v2 draws effect `kind`.
     pub fn has(&self, kind: &str) -> bool {
         self.effects.contains_key(kind) || self.compute_effects.contains_key(kind)
     }
 
-    /// Apply a tetrahedral 3D `.cube` LUT + optional 1D shaper pass (`VideoItem.look`) into a pooled `Rgba16Float` [`Picture`].
     #[allow(clippy::too_many_arguments)]
     pub fn apply_look(
         &self,
@@ -1226,8 +1194,6 @@ impl EffectChain {
         pass.draw(0..vertices, 0..1);
     }
 
-    /// Records the chain of `passes` over straight-alpha `source` (`size`) into `encoder`,
-    /// returning a straight half-float [`Picture`] backed by `self.pool`.
     pub fn paint(
         &self,
         device: &wgpu::Device,
@@ -1446,7 +1412,6 @@ impl EffectChain {
     }
 }
 
-/// The colour batch's uniform size (`COLOR_BATCH_UNIFORM_SIZE`: a header and 12 operations of 48 bytes).
 const BATCH_UNIFORM_SIZE: u64 = 16 + 12 * 48;
 
 #[cfg(test)]
@@ -1526,7 +1491,6 @@ mod tests {
             tex.size(),
         );
         let src = Picture::from_view(tex.create_view(&Default::default()));
-        // brightness amount = +1/1024 -> output 0.5 + 1/1024 (falls strictly between 8-bit 127 and 128)
         let delta = 1.0f32 / 1024.0;
         let uniforms: Vec<u8> = [delta, 0.0, 0.0, 0.0]
             .into_iter()
@@ -1773,7 +1737,6 @@ mod tests {
         let words =
             |vals: &[f32]| -> Vec<u8> { vals.iter().flat_map(|v| v.to_le_bytes()).collect() };
 
-        // 1. Curves: 256x1 squared ramp (x^2) lifts dark/mid non-linearly: input 0.5 -> ~0.25
         let mut curve_words = Vec::with_capacity(256 * 4);
         for i in 0..256 {
             let t = i as f32 / 255.0;
@@ -1812,15 +1775,14 @@ mod tests {
             got[0][0]
         );
 
-        // 2. Color wheels: gain 2.0 on 0.7 preserves >1.0 highlight headroom
         let mut wheels = [0.0f32; 28];
-        wheels[10] = 1.0; // contrast
-        wheels[11] = 0.5; // pivot
-        wheels[13] = 1.0; // gamma
-        wheels[14] = 2.0; // gain
-        wheels[17] = 1.0; // whitePoint
-        wheels[24] = 50.0; // hue
-        wheels[25] = 100.0; // lumMix
+        wheels[10] = 1.0;
+        wheels[11] = 0.5;
+        wheels[13] = 1.0;
+        wheels[14] = 2.0;
+        wheels[17] = 1.0;
+        wheels[24] = 50.0;
+        wheels[25] = 100.0;
         let (_tex, src_hl) =
             upload_rgba16f_picture(&gpu.device, &gpu.queue, 4, 4, &[[0.7, 0.7, 0.7, 1.0]; 16]);
         let u_wheels = words(&wheels);
@@ -1845,7 +1807,6 @@ mod tests {
             got[0][0]
         );
 
-        // 3. Inline 3D LUT + Tetrahedral LookPass (swapping R and B)
         let mut swap_lut = Vec::with_capacity(8 * 4);
         for b in 0..2 {
             for g in 0..2 {
@@ -1888,10 +1849,7 @@ mod tests {
         assert!((got[0][0] - 0.8).abs() < 0.02 && (got[0][2] - 0.3).abs() < 0.02);
 
         let look_u: [f32; 16] = [
-            0.0, 0.0, 0.0, 1.0, // gridMin + intensity=1
-            1.0, 1.0, 1.0, 2.0, // gridMax + size=2
-            0.0, 0.0, 0.0, 0.0, // no shaper
-            1.0, 1.0, 1.0, 0.0,
+            0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 2.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0,
         ];
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         let look_pic = chain
@@ -1920,7 +1878,6 @@ mod tests {
             got[0]
         );
 
-        // 4. Secondary Qualifier (showMask isolates red top row vs cyan bottom row)
         let mut split_pixels = [[0.0f32; 4]; 16];
         for y in 0..4 {
             for x in 0..4 {
@@ -1953,7 +1910,6 @@ mod tests {
         let got = read_picture_rgba(&gpu, &sq_pic, 4, 4);
         assert!(got[0][0] > 0.9 && got[3 * 4][0] < 0.05);
 
-        // 5. Power Window + Glow + Gradient Map + Sky + Blurs (left bright half, right dark half)
         let mut step_pixels = [[0.0f32; 4]; 64];
         for y in 0..8 {
             for x in 0..8 {
@@ -2044,7 +2000,6 @@ mod tests {
         let words =
             |vals: &[f32]| -> Vec<u8> { vals.iter().flat_map(|v| v.to_le_bytes()).collect() };
 
-        // Compute shader: gpu-pixel-sort-hq sorts horizontal span [0.8, 0.3, 0.6, 0.4] -> [0.3, 0.4, 0.6, 0.8]
         let mut row_pixels = [[0.0f32; 4]; 16];
         for y in 0..4 {
             row_pixels[y * 4] = [0.8, 0.8, 0.8, 1.0];
@@ -2075,7 +2030,6 @@ mod tests {
             &got[0..4]
         );
 
-        // Ascii data texture: 48x24 strip with 2 glyphs (blank at idx 0, filled white at idx 1)
         let mut atlas = vec![0u16; 48 * 24 * 4];
         let one = f32_to_f16_word(1.0);
         for y in 0..24 {
@@ -2123,7 +2077,6 @@ mod tests {
             "ascii filled cell should draw glyph color"
         );
 
-        // Remaining Wave 7B render passes execute cleanly on GPU
         let u_halftone = words(&[
             0.2, 0.2, 0.2, 1.0, 0.9, 0.9, 0.9, 1.0, 0.5, 1.25, 0.4, 1.0, 0.0, 0.0, 0.2, 0.2, 0.5,
             1.0, 1.0, 0.0,
@@ -2172,12 +2125,8 @@ mod tests {
         let (_tex, src) =
             upload_rgba16f_picture(&gpu.device, &gpu.queue, 2, 2, &[[0.8, 0.4, 0.2, 1.0]; 4]);
         let uniforms: [f32; 16] = [
-            0.0, 0.0, 0.0, 1.0, //
-            1.0, 1.0, 1.0, 2.0, //
-            0.0, 0.0, 0.0, 0.0, //
-            1.0, 1.0, 1.0, 0.0,
+            0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 2.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0,
         ];
-        // Build two 2x2x2 LUTs with identical key & extent: identity vs inverted output.
         let mut identity = Vec::with_capacity(8 * 4);
         let mut inverted = Vec::with_capacity(8 * 4);
         for b in 0..2 {

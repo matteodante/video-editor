@@ -18,7 +18,6 @@ interface TtsAudioPlacement {
   sourceFps: number
 }
 
-/** Frame placement for the generated audio, nudged off the text item's start if occupied. */
 function computeTtsAudioPlacement(
   media: MediaMetadata,
   fps: number,
@@ -69,10 +68,6 @@ function buildTtsAudioItem({
   }
 }
 
-/**
- * Insert an audio item aligned to the source text item's position,
- * then link the two together.
- */
 export function insertAndLinkTtsAudioAtTextItem(
   media: MediaMetadata,
   blobUrl: string,
@@ -105,7 +100,6 @@ export function insertAndLinkTtsAudioAtTextItem(
   const added = useItemsStore.getState().items.some((item) => item.id === audioItem.id)
   if (!added) return { inserted: false, audioItemId: null }
 
-  // Link the text item and audio item (linkItems also updates selection)
   linkItems([sourceItemId, audioItem.id])
 
   return { inserted: true, audioItemId: audioItem.id }

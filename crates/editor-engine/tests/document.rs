@@ -1,8 +1,3 @@
-//! A project's document updated as the editor pushes it (M3, D21's condition, the engine's half): a project of 500
-//! clips on 20 tracks, one clip moved by a pixel at a time through a patch (`editor_core::document`), the still at the
-//! playhead made again from it; the time from the patch to that frame delivered, at its revision, held under one frame
-//! at 60 (16 ms) in the optimized build.
-
 use editor_core::document::Document;
 use editor_engine::playback::{Delivered, Playback, ProjectSetup};
 use editor_engine::schedule::Request;
@@ -44,7 +39,6 @@ fn project() -> String {
     )
 }
 
-/// Targets that are handed over and given back at once.
 struct Slots {
     targets: Vec<(wgpu::Texture, u64, bool)>,
 }
@@ -145,7 +139,6 @@ fn an_edit_reaches_the_picture_within_a_frame_on_a_large_project() {
         },
     )
     .expect("the playback");
-    // the playhead where 20 clips are stacked: warm
     const AT: usize = 310;
     playback.request(Request::Seek(AT)).expect("seek");
     let f = frames.recv_timeout(WAIT).expect("the still");
@@ -154,7 +147,6 @@ fn an_edit_reaches_the_picture_within_a_frame_on_a_large_project() {
     let mut applied = Vec::new();
     for revision in 2..42u64 {
         let started = Instant::now();
-        // clip c200 (on the playhead) one pixel further right each time, as a drag sends it
         let patch = format!(
             r#"{{"ops": [{{"op": "upsert", "in": "items", "value": {}}}]}}"#,
             item(200, revision as i64)
@@ -187,8 +179,6 @@ fn an_edit_reaches_the_picture_within_a_frame_on_a_large_project() {
         "an edit to its frame on {CLIPS} clips: p50 {p50:.2} ms, p95 {p95:.2} ms, max {:.2} ms",
         times[times.len() - 1]
     );
-    // a drag starts after a pause (M3 step 3, plan Appendix C 67): bursts of edits 8 ms apart after 300 ms of nothing,
-    // the first edit of each burst timed apart
     let mut firsts = Vec::new();
     let mut revision = 42u64;
     for _burst in 0..4 {
@@ -228,8 +218,6 @@ fn an_edit_reaches_the_picture_within_a_frame_on_a_large_project() {
         let worst = firsts.iter().copied().fold(0.0, f64::max);
         assert!(worst < 16.0, "the first edit after a pause: {worst:.2} ms");
     }
-    // the bound holds for the optimized build (`cargo test --release -p editor-engine --test document`); `cargo xtask
-    // verify` runs the debug build, where only the revisions and frames are checked
     if !cfg!(debug_assertions) {
         assert!(p95 < 16.0, "an edit to its frame: p95 {p95:.2} ms");
     }
@@ -260,7 +248,6 @@ fn document_update_syncs_scheduler_frames_and_toggles_audio_output() {
         })
         .collect();
 
-    // Start with a 30-frame (< 1s @ 59.94fps) project containing an active audio item -> project.audio() is Err.
     let short_json = r##"{
         "schemaVersion": 15,
         "id": "p",
@@ -308,7 +295,6 @@ fn document_update_syncs_scheduler_frames_and_toggles_audio_output() {
     .expect("spawn short project");
     assert_eq!(playback.frames(), 30);
 
-    // Patch project to extend to 120 frames (>= 1s): Scheduler.frames grows and AudioOutput spawns lazily.
     let long_patch = r##"{"ops":[
         {"op":"upsert","in":"items","value":{
             "id":"v0","trackId":"t0","from":0,"durationInFrames":120,"type":"video","mediaId":"m",
@@ -325,7 +311,6 @@ fn document_update_syncs_scheduler_frames_and_toggles_audio_output() {
         .expect("update long");
     assert_eq!(playback.frames(), 120);
 
-    // Seek to frame 100 (previously clamped to 59 by stale Scheduler.frames).
     playback.request(Request::Seek(100)).expect("seek 100");
     let f = loop {
         let f = frames.recv_timeout(WAIT).expect("frame 100");
@@ -336,7 +321,6 @@ fn document_update_syncs_scheduler_frames_and_toggles_audio_output() {
     };
     assert_eq!(f.n, 100);
 
-    // Play from frame 118 -> audio lazily initialized and plays; then shrinking back to <1s pauses audio.
     playback
         .request(Request::Play { from: 118 })
         .expect("play 118");

@@ -1,24 +1,8 @@
-/**
- * Parse a subtitle cue's raw text into formatted runs plus optional
- * positioning overrides.
- *
- * Handles the inline markup that shows up in real-world SRT/VTT/ASS:
- *   - `<i>...</i>`        → fontStyle: italic
- *   - `<b>...</b>`        → fontWeight: bold
- *   - `<u>...</u>`        → underline
- *   - `<font color="X">…` → color (X is any CSS color)
- *   - `{\anN}` (1-9)      → ASS positioning override (numpad layout)
- *
- * Anything we don't recognize is left alone; the parser is intentionally
- * permissive so a cue containing a literal `<` doesn't get mangled.
- */
 import type { TextSpan } from '@/types/timeline'
 
 export interface ParsedSubtitleCue {
   spans: TextSpan[]
-  /** Plain text concatenation of every span — useful for fallback rendering. */
   plainText: string
-  /** Empty string when the cue resolves to no visible text. */
   isEmpty: boolean
   alignment?: {
     textAlign: 'left' | 'center' | 'right'
@@ -33,10 +17,6 @@ interface SpanFormat {
   color?: string
 }
 
-/**
- * ASS `\anN` numpad layout — 7=top-left, 8=top-center, …, 5=middle-center,
- * …, 2=bottom-center, 3=bottom-right.
- */
 const ASS_ALIGNMENT_MAP: Record<
   string,
   { textAlign: 'left' | 'center' | 'right'; verticalAlign: 'top' | 'middle' | 'bottom' }
@@ -62,7 +42,6 @@ export function parseSubtitleCueText(raw: string): ParsedSubtitleCue {
   let alignment: ParsedSubtitleCue['alignment']
   const tokens = tokenize(raw)
 
-  // Walk tokens, maintaining a format stack for nested tags.
   const formatStack: SpanFormat[] = [{}]
   const spans: TextSpan[] = []
   let plainText = ''
@@ -72,9 +51,6 @@ export function parseSubtitleCueText(raw: string): ParsedSubtitleCue {
       const current = formatStack[formatStack.length - 1]!
       if (token.value.length === 0) continue
       const last = spans[spans.length - 1]
-      // Coalesce adjacent runs with the same formatting so the resulting
-      // span list is as short as possible (matters for storage and the
-      // text-spans renderer's per-span DOM cost).
       if (last && spanFormatMatches(last, current)) {
         last.text += token.value
       } else {
@@ -91,7 +67,6 @@ export function parseSubtitleCueText(raw: string): ParsedSubtitleCue {
     }
 
     if (token.kind === 'close') {
-      // Pop the matching tag; if the cue is malformed we just keep going.
       if (formatStack.length > 1) formatStack.pop()
       continue
     }
@@ -99,7 +74,6 @@ export function parseSubtitleCueText(raw: string): ParsedSubtitleCue {
     if (token.kind === 'alignment') {
       alignment = token.alignment
     }
-    // 'unknown' braces (other ASS overrides) are silently dropped.
   }
 
   return {
@@ -150,14 +124,12 @@ function tokenize(raw: string): Token[] {
 }
 
 function classifyTag(tag: string): Token {
-  // ASS `{\anN}` alignment override.
   const ann = /^\{\\an([1-9])\}$/i.exec(tag)
   if (ann) {
     const value = ASS_ALIGNMENT_MAP[ann[1]!]
     if (value) return { kind: 'alignment', alignment: value }
     return { kind: 'unknown' }
   }
-  // Other ASS overrides — `{\i1}`, `{\b1}`, etc. Could be handled later.
   if (tag.startsWith('{')) return { kind: 'unknown' }
 
   const closing = /^<\/([a-z]+)\b/i.exec(tag)
@@ -203,12 +175,6 @@ export interface CueFormatFlags {
   underline: boolean
 }
 
-/**
- * Inspect a cue's parsed spans and return whether the *entire* cue is
- * italic/bold/underlined. Mixed-formatting cues (some runs italic, some
- * not) are reported as `false` for that flag — the inspector treats
- * formatting as cue-wide because per-run editing isn't currently exposed.
- */
 export function getCueFormatFlags(parsed: ParsedSubtitleCue): CueFormatFlags {
   if (parsed.spans.length === 0) return { italic: false, bold: false, underline: false }
   return {
@@ -232,14 +198,6 @@ function alignmentToAnNumber(
   return ALIGNMENT_TO_AN[`${alignment.textAlign}|${alignment.verticalAlign}`] ?? null
 }
 
-/**
- * Re-emit cue text from a plain-text body plus desired formatting flags.
- * Preserves any ASS `{\anN}` alignment that was present in `previousText`
- * so editing the textarea doesn't drop the cue's positioning.
- *
- * Output order: `{\anN}<b><i><u>text</u></i></b>` — fixed nesting keeps
- * round-trips stable.
- */
 export function buildCueText(
   plainText: string,
   flags: CueFormatFlags,
@@ -257,10 +215,6 @@ export function buildCueText(
   return result
 }
 
-/**
- * Toggle a single format flag for an existing cue. Reads current flags
- * from the cue's parsed spans, flips the requested one, and rebuilds.
- */
 export function toggleCueFormat(text: string, format: keyof CueFormatFlags): string {
   const parsed = parseSubtitleCueText(text)
   const current = getCueFormatFlags(parsed)

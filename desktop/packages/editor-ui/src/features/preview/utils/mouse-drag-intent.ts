@@ -13,10 +13,6 @@ interface MouseDragIntentOptions {
   onEnd?: () => void
 }
 
-/**
- * Runs a callback only after the pointer moves far enough to represent a drag.
- * A click or mouse-up without movement remains passive.
- */
 function notifyOnMouseDragIntent(
   start: MouseDragIntentStart,
   onDragIntent: () => void,
@@ -52,10 +48,6 @@ function notifyOnMouseDragIntent(
   return cleanup
 }
 
-/**
- * Presents link-owned translation feedback only for the duration of a real
- * blocked drag attempt.
- */
 export function notifyOnBlockedMouseDragIntent(
   start: MouseDragIntentStart,
   onDragIntent: () => void,

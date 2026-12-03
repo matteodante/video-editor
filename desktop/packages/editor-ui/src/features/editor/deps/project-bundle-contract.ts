@@ -1,8 +1,3 @@
-/**
- * Adapter exports for project-bundle dependencies.
- * Editor modules should import project-bundle modules from here.
- */
-
 export type { FixtureType } from '@/features/project-bundle/services/test-fixtures'
 
 export const importBundleExportDialog = () =>

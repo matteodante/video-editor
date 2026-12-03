@@ -17,11 +17,6 @@ export const CROP_EDGE_PROPERTY = {
 
 const MIN_VISIBLE_RATIO = 0.001
 
-/**
- * Resolve one crop-handle drag in item-local coordinates. Crop is stored as a
- * source ratio, while pointer positions arrive in canvas pixels; the contained
- * media rectangle is the bridge between the two spaces.
- */
 export function calculateCropFromDrag({
   edge,
   startCrop,
@@ -37,7 +32,6 @@ export function calculateCropFromDrag({
   currentPoint: Point
   rotation: number
   mediaRect: Rect
-  /** Intrinsic source width/height for the dragged edge, in pixels. */
   sourceDimension: number
 }): ResolvedCropSettings {
   const crop = resolveCropSettings(startCrop)
@@ -47,8 +41,6 @@ export function calculateCropFromDrag({
   const worldDeltaX = currentPoint.x - startPoint.x
   const worldDeltaY = currentPoint.y - startPoint.y
 
-  // Inverse-rotate the pointer delta so a rotated clip still crops along its
-  // own horizontal and vertical axes.
   const localDeltaX = worldDeltaX * cos + worldDeltaY * sin
   const localDeltaY = -worldDeltaX * sin + worldDeltaY * cos
   const horizontal = edge === 'left' || edge === 'right'
@@ -82,7 +74,6 @@ export function calculateCropFromDrag({
   const maxInset = Math.max(0, (1 - opposite - MIN_VISIBLE_RATIO) * dimension)
   const nextInset = Math.min(maxInset, Math.max(0, startInset + signedDelta))
   const requestedSourcePixels = Math.round((nextInset / dimension) * sourceDimension)
-  // Keep at least one intrinsic source pixel visible on this axis.
   const maxSourcePixels = Math.max(0, Math.floor((1 - opposite) * sourceDimension) - 1)
   const nextSourcePixels = Math.min(maxSourcePixels, Math.max(0, requestedSourcePixels))
 

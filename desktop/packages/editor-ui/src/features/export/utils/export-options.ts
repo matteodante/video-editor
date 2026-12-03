@@ -1,10 +1,3 @@
-/**
- * Option catalogs and derivations for the export dialog: resolution choices,
- * one-click quality presets, and the container/codec lists gated by the probed
- * browser capability matrix. Pure — callers supply translations and (when the
- * probe has finished) the supported client codecs.
- */
-
 import type { ExportSettings } from '@/types/export'
 import {
   getCompatibleVideoCodecs,
@@ -53,14 +46,8 @@ const VIDEO_CONTAINER_DESCRIPTION_KEYS: Record<ClientVideoContainer, string> = {
 
 const VIDEO_CONTAINERS: ClientVideoContainer[] = ['mp4', 'mov', 'webm', 'mkv']
 
-/** i18next's translator, narrowed to the key/params shape these builders need. */
 type Translate = (key: string, options?: Record<string, unknown>) => string
 
-/**
- * Scale a dimension and round to the nearest even number (encoders require
- * even dimensions). Shared by the resolution dropdown and the quick presets so
- * preset detection compares against identical values.
- */
 function scaleDimension(value: number, scale: number): number {
   const scaled = Math.round(value * scale)
   return scaled % 2 === 0 ? scaled : scaled + 1
@@ -73,10 +60,8 @@ export function scaledResolution(projectWidth: number, projectHeight: number, sc
   }
 }
 
-/** FreeCut's own presets plus the pilot presets (`@/studio/export/presets`). */
 export type ExportPresetId = 'max' | 'recommended' | 'balanced' | 'small' | PilotPresetId
 
-/** What the preset grid needs of any preset: an id and a label. */
 export type ExportPresetChoice = { id: ExportPresetId; labelKey: string }
 
 export type ExportPreset = ExportPresetChoice & {
@@ -86,9 +71,6 @@ export type ExportPreset = ExportPresetChoice & {
   scale: number
 }
 
-// One-click targets that bundle container/codec/quality/resolution. All keep the
-// project's aspect ratio (scale only) so output is never distorted; they vary the
-// quality/size tradeoff, which is the part users shouldn't need codec knowledge for.
 export const EXPORT_PRESETS: ExportPreset[] = [
   {
     id: 'max',
@@ -124,9 +106,6 @@ export const EXPORT_PRESETS: ExportPreset[] = [
   },
 ]
 
-/**
- * Generate resolution options based on project dimensions.
- */
 export function getResolutionOptions(
   projectWidth: number,
   projectHeight: number,
@@ -146,10 +125,6 @@ export function getResolutionOptions(
   })
 }
 
-/**
- * `supportedVideoCodecs === null` means the capability probe has not reported
- * yet, so every container/codec stays selectable until it does.
- */
 export function getVideoContainerOptions(
   supportedVideoCodecs: ClientCodec[] | null,
   t: Translate,
@@ -179,11 +154,6 @@ export function getVideoCodecOptions(
   }))
 }
 
-/**
- * Signature of the fields a preset pins: container, codec, quality, rate
- * control and the resolution its scale produces. Settings and presets are
- * compared as one string so preset detection stays branch-free.
- */
 function presetSignature(preset: ExportPreset, projectWidth: number, projectHeight: number): string {
   const resolution = scaledResolution(projectWidth, projectHeight, preset.scale)
   return [
@@ -209,7 +179,6 @@ function settingsSignature(
   ].join('|')
 }
 
-/** Which preset (if any) the current settings exactly match. null = "Custom". */
 export function findActivePresetId(
   videoContainer: ClientVideoContainer,
   settings: ExportSettings,

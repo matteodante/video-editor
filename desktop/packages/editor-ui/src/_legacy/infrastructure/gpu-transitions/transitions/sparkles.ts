@@ -7,7 +7,7 @@ export const sparkles: GpuTransitionDefinition = {
   hasDirection: false,
   entryPoint: 'sparklesFragment',
   uniformSize: 32,
-  shader: /* wgsl */ `
+  shader: `
 struct SparklesParams {
   progress: f32,
   width: f32,

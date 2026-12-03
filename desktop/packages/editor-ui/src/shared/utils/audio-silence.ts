@@ -4,17 +4,13 @@ export interface AudioSilenceRange {
 }
 
 export interface AudioSilenceDetectionOptions {
-  /** Legacy alias for silenceThresholdDb. */
   thresholdDb?: number
   silenceThresholdDb?: number
   audioThresholdDb?: number
   minSilenceMs?: number
   minAudioMs?: number
-  /** Legacy symmetric padding alias. */
   paddingMs?: number
-  /** Silence retained after the preceding audible section. */
   paddingStartMs?: number
-  /** Silence retained before the following audible section. */
   paddingEndMs?: number
   smoothingMs?: number
   windowMs?: number

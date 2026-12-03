@@ -159,15 +159,6 @@ export interface ItemContextMenuProps {
   compositionActions?: CompositionActionsConfig
 }
 
-/**
- * Context menu for timeline items
- * Provides delete, ripple delete, join, and keyframe clearing operations
- *
- * Uses lazy mounting: the heavy Radix ContextMenu tree (10+ provider components)
- * is only mounted after the user first right-clicks. Before that, children render
- * directly without the ContextMenu wrapper, eliminating thousands of unnecessary
- * re-renders during drag operations (119 items × ~10 Radix components each).
- */
 export const ItemContextMenu = memo(function ItemContextMenu({
   children,
   trackLocked,
@@ -181,10 +172,6 @@ export const ItemContextMenu = memo(function ItemContextMenu({
   captionActions,
   compositionActions,
 }: ItemContextMenuProps) {
-  // Lazy mount: defer the full Radix ContextMenu tree until first right-click.
-  // This eliminates ~10 Radix provider components per item from the render tree
-  // during normal operation (drag, playback, scrub), where context menus are never
-  // needed. With 100+ items, this avoids millions of unnecessary re-renders.
   const [hasActivated, setHasActivated] = useState(false)
   const [pendingActivation, setPendingActivation] = useState<LazyContextMenuEventInit | null>(null)
 
@@ -222,10 +209,6 @@ export const ItemContextMenu = memo(function ItemContextMenu({
   )
 })
 
-/**
- * Lightweight placeholder: just renders children with a contextmenu listener.
- * No Radix providers, no Popper, no Menu — zero overhead.
- */
 const ItemContextMenuTriggerOnly = memo(function ItemContextMenuTriggerOnly({
   children,
   trackLocked,
@@ -251,9 +234,6 @@ const ItemContextMenuTriggerOnly = memo(function ItemContextMenuTriggerOnly({
   )
 })
 
-/**
- * Full Radix ContextMenu tree — only mounted after first right-click activation.
- */
 const ItemContextMenuFull = memo(function ItemContextMenuFull({
   children,
   trackLocked,
@@ -277,7 +257,6 @@ const ItemContextMenuFull = memo(function ItemContextMenuFull({
   const triggerRef = useRef<HTMLSpanElement | null>(null)
   const hotkeys = useResolvedHotkeys()
   const selectedCount = useSelectionStore((s) => s.selectedItemIds.length)
-  // Filter to only properties that actually have keyframes
   const propertiesWithKeyframes = useMemo(() => {
     if (!keyframeActions?.keyframedProperties) return []
     return keyframeActions.keyframedProperties.filter((p) => p.keyframes.length > 0)
@@ -294,10 +273,6 @@ const ItemContextMenuFull = memo(function ItemContextMenuFull({
   }, [onPendingActivationHandled, pendingActivation])
 
   return (
-    // Keep the timeline menu non-modal. Several actions (including Reverse)
-    // hand off directly to a dialog; overlapping Radix modal layers can race
-    // while restoring `body` pointer events and leave the timeline unable to
-    // receive hover/move events after the dialog closes.
     <ContextMenu modal={false}>
       <ContextMenuTrigger asChild disabled={trackLocked}>
         <span ref={triggerRef} data-item-context-anchor style={{ display: 'contents' }}>
@@ -340,10 +315,6 @@ const ItemContextMenuFull = memo(function ItemContextMenuFull({
   )
 })
 
-/**
- * Copy/paste color grade. Self-contained: reads selection, items, and the
- * grade clipboard directly instead of threading config through the host.
- */
 function GradeActions({ t }: { t: ReturnType<typeof useTranslation>['t'] }) {
   const selectedItemIds = useSelectionStore((s) => s.selectedItemIds)
   const hasCopiedGrade = useGradeClipboardStore((s) => s.grade !== null && s.grade.length > 0)
@@ -587,10 +558,6 @@ function MediaActions({
   )
 }
 
-/**
- * Per-clip manual proxy control in the timeline clip right-click menu.
- * Reads and updates only the single right-clicked clip (and its shared alias cleanup on delete).
- */
 function ClipProxyActions({
   t,
   mediaId,

@@ -1,19 +1,14 @@
-/** Blend modes for layer compositing (GPU compositor) */
 export type BlendMode =
-  // Normal
   | 'normal'
   | 'dissolve'
-  // Darken
   | 'darken'
   | 'multiply'
   | 'color-burn'
   | 'linear-burn'
-  // Lighten
   | 'lighten'
   | 'screen'
   | 'color-dodge'
   | 'linear-dodge'
-  // Contrast
   | 'overlay'
   | 'soft-light'
   | 'hard-light'
@@ -21,18 +16,15 @@ export type BlendMode =
   | 'linear-light'
   | 'pin-light'
   | 'hard-mix'
-  // Inversion
   | 'difference'
   | 'exclusion'
   | 'subtract'
   | 'divide'
-  // Component (HSL)
   | 'hue'
   | 'saturation'
   | 'color'
   | 'luminosity'
 
-/** Map blend mode string to u32 index for GPU shader */
 export const BLEND_MODE_INDEX: Record<BlendMode, number> = {
   normal: 0,
   dissolve: 1,
@@ -89,7 +81,6 @@ export const BLEND_MODE_LABELS: Record<BlendMode, string> = {
   luminosity: 'Luminosity',
 }
 
-/** Grouped blend modes for UI dropdown */
 export const BLEND_MODE_GROUPS: { label: string; modes: BlendMode[] }[] = [
   { label: 'Normal', modes: ['normal', 'dissolve'] },
   { label: 'Darken', modes: ['darken', 'multiply', 'color-burn', 'linear-burn'] },

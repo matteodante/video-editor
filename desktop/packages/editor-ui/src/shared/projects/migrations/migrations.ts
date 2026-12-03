@@ -1,19 +1,7 @@
-/**
- * Migration Definitions
- *
- * Each migration transforms projects from version N to N+1.
- * Migrations are run in order when loading older projects.
- *
- * IMPORTANT: Never modify existing migrations. Always add new ones.
- */
-
 import type { Migration } from './types'
 import type { Project, ProjectTimeline } from '@/types/project'
 import { sanitizeTextMotion } from './sanitize-text-motion'
 
-// Historical constants used by specific migrations.
-// Keep these as literals so old migration behavior doesn't drift when
-// current UI defaults change.
 const TRACK_HEIGHT_V2_TARGET = 64
 const TRACK_HEIGHT_V4_TARGET = 80
 
@@ -293,20 +281,7 @@ function migrateTimelineIdentityFields(timeline: ProjectTimeline): ProjectTimeli
   }
 }
 
-/**
- * Migration registry.
- * Key is the target version number.
- */
 const migrations: Record<number, Migration> = {
-  /**
-   * Version 2: Fix track height inconsistency
-   *
-   * Bug: timeline-store-facade.ts had a local DEFAULT_TRACK_HEIGHT = 80
-   * that shadowed the constants.ts value of 64. This caused Track 1 to
-   * be created with 80px height instead of 64px.
-   *
-   * Fix: Reset tracks with height 80 to the correct DEFAULT_TRACK_HEIGHT (64).
-   */
   2: {
     version: 2,
     description: 'Fix track height from 80px to 64px (constants consistency)',
@@ -316,7 +291,6 @@ const migrations: Record<number, Migration> = {
       }
 
       const updatedTracks = project.timeline.tracks.map((track) => {
-        // Only fix tracks that have the buggy 80px height
         if (track.height === 80) {
           return { ...track, height: TRACK_HEIGHT_V2_TARGET }
         }
@@ -333,13 +307,6 @@ const migrations: Record<number, Migration> = {
     },
   },
 
-  /**
-   * Version 3: Transition system overhaul
-   *
-   * Adds default `alignment: 0.5` to all existing transitions for the new
-   * asymmetric timing feature. Existing presentation/timing/direction values
-   * remain valid as registry keys — no data loss.
-   */
   3: {
     version: 3,
     description: 'Add alignment default (0.5) to transitions for asymmetric timing',
@@ -362,13 +329,6 @@ const migrations: Record<number, Migration> = {
       }
     },
   },
-  /**
-   * Version 4: Increase default track height for 3-row clip layout
-   *
-   * The clip layout changed from 2-row (filmstrip with overlaid label + waveform)
-   * to 3-row (label | filmstrip | waveform). Increase track height from 64 to 80
-   * to accommodate the dedicated label row.
-   */
   4: {
     version: 4,
     description: 'Increase track height from 64px to 80px for 3-row clip layout',
@@ -394,16 +354,6 @@ const migrations: Record<number, Migration> = {
     },
   },
 
-  /**
-   * Version 5: FCP-style overlap transition model
-   *
-   * Converts adjacent clips with transitions to overlapping clips.
-   * For each transition:
-   * - Right clip slides left by transition.durationInFrames
-   * - Right clip's sourceStart adjusted back by equivalent source frames
-   * - All subsequent items on the same track ripple left
-   * - If right clip doesn't have enough handle, clamp transition duration
-   */
   5: {
     version: 5,
     description: 'Convert transitions from virtual-window model to FCP-style overlap model',
@@ -416,7 +366,6 @@ const migrations: Record<number, Migration> = {
       const transitions = [...project.timeline.transitions]
       const itemsById = new Map(items.map((item) => [item.id, item]))
 
-      // Process each transition: convert adjacent clips to overlapping
       const updatedTransitions = []
 
       for (const transition of transitions) {
@@ -427,16 +376,13 @@ const migrations: Record<number, Migration> = {
           continue
         }
 
-        // Check if clips are adjacent (old model) — if already overlapping, skip
         const leftEnd = leftClip.from + leftClip.durationInFrames
         const isAdjacent = Math.abs(leftEnd - rightClip.from) <= 1
         if (!isAdjacent) {
-          // Already overlapping or separated — keep as is
           updatedTransitions.push(transition)
           continue
         }
 
-        // Clamp transition duration to clip durations
         let duration = transition.durationInFrames
         const maxByClip = Math.min(leftClip.durationInFrames, rightClip.durationInFrames) - 1
         if (duration > maxByClip) {
@@ -444,16 +390,12 @@ const migrations: Record<number, Migration> = {
         }
 
         if (duration < 1) {
-          // Can't convert — remove transition
           continue
         }
 
-        // Slide right clip left (sourceStart stays unchanged — the first D
-        // source frames become the transition-in region)
         rightClip.from -= duration
 
-        // Ripple all items after the right clip's original position on the same track
-        const originalRightFrom = rightClip.from + duration // original position before slide
+        const originalRightFrom = rightClip.from + duration
         for (const item of items) {
           if (item.id === rightClip.id) continue
           if (item.trackId !== rightClip.trackId) continue
@@ -462,7 +404,6 @@ const migrations: Record<number, Migration> = {
           }
         }
 
-        // Update transition duration if clamped
         updatedTransitions.push(
           duration !== transition.durationInFrames
             ? { ...transition, durationInFrames: duration }
@@ -481,13 +422,6 @@ const migrations: Record<number, Migration> = {
     },
   },
 
-  /**
-   * Version 6: Migrate legacy effects to GPU shader effects
-   *
-   * Converts CSS filter, glitch, canvas-effect (halftone), overlay-effect (vignette),
-   * and color-grading effects to their GPU equivalents. LUT effects are dropped
-   * (no GPU equivalent for custom .cube files).
-   */
   6: {
     version: 6,
     description:
@@ -516,7 +450,6 @@ const migrations: Record<number, Migration> = {
           const effect = entry.effect
           const type = effect.type as string
 
-          // Pass through existing gpu-effect entries unchanged
           if (type === 'gpu-effect') {
             convertedEffects.push(entry)
             continue
@@ -585,7 +518,6 @@ const migrations: Record<number, Migration> = {
                 }
                 break
               default:
-                // Unknown css-filter variant — pass through as-is
                 convertedEffects.push(entry)
                 continue
             }
@@ -666,7 +598,6 @@ const migrations: Record<number, Migration> = {
             const variant = effect.variant as string
 
             if (variant === 'lut') {
-              // Drop LUT effects — no GPU equivalent for custom .cube files
               continue
             }
 
@@ -709,7 +640,6 @@ const migrations: Record<number, Migration> = {
             }
           }
 
-          // Unknown effect type — pass through as-is
           convertedEffects.push(entry)
         }
 
@@ -729,33 +659,12 @@ const migrations: Record<number, Migration> = {
     },
   },
 
-  /**
-   * Version 7: Add blend mode, masks, and corner pin fields
-   *
-   * New optional fields on timeline items:
-   * - blendMode: layer compositing blend mode (default: 'normal')
-   * - masks: bezier mask paths array (default: [])
-   * - cornerPin: perspective warp corners (default: undefined)
-   *
-   * These fields are all optional with sensible defaults so no data
-   * transformation is needed — this migration just bumps the version.
-   */
   7: {
     version: 7,
     description: 'Add blend mode, masks, and corner pin fields to timeline items',
     migrate: (project: Project): Project => project,
   },
 
-  /**
-   * Version 8: Normalize legacy overlap transitions back to cut-centered transitions
-   *
-   * Reverses the old overlap storage model so transitions live on adjacent cuts again.
-   * For each overlapping transition:
-   * - Move the incoming clip back to the cut
-   * - Ripple later clips on the same track right to restore adjacency
-   * - Move synchronized linked audio companions with the same ripple behavior
-   * - Clamp or drop transitions that no longer have enough source handle
-   */
   8: {
     version: 8,
     description: 'Convert legacy overlap transitions back to cut-centered handle-based transitions',
@@ -794,13 +703,6 @@ const migrations: Record<number, Migration> = {
     },
   },
 
-  /**
-   * Version 9: Normalize track ordering and backfill stable identity fields
-   *
-   * Older projects can carry negative/non-sequential track orders and items
-   * without originId. Current snapshots assume sequential track ordering, and
-   * newer rendering paths benefit from every item having a stable originId.
-   */
   9: {
     version: 9,
     description: 'Renumber legacy track orders and backfill missing originId fields',
@@ -852,7 +754,7 @@ const migrations: Record<number, Migration> = {
             return entry
           }
           const params = (effect.params ?? {}) as Record<string, unknown>
-          if ('preset' in params || 'customStops' in params) return entry // already migrated
+          if ('preset' in params || 'customStops' in params) return entry
 
           const shadow = typeof params.shadowColor === 'string' ? params.shadowColor : '#241634'
           const mid = typeof params.midColor === 'string' ? params.midColor : '#c2456b'
@@ -885,15 +787,6 @@ const migrations: Record<number, Migration> = {
       } as Project
     },
   },
-  /**
-   * Version 12: Sanitize motion-text specs (textMotion) on text items
-   *
-   * Motion text stores an optional parametric `textMotion` record on text
-   * items (see src/types/text-motion.ts). Sanitize any pre-existing value:
-   * drop slots with unknown preset ids or malformed shapes, clamp numerics,
-   * and remove empty specs entirely. Normalization re-applies the same
-   * sanitizer on every load.
-   */
   12: {
     version: 12,
     description: 'Sanitize motion-text specs (textMotion) on text items',
@@ -921,27 +814,11 @@ const migrations: Record<number, Migration> = {
       } as Project
     },
   },
-  /**
-   * Version 13: Introduce standalone timeline tabs (multi-timeline)
-   *
-   * Adds the optional `timeline.topLevelSequenceIds` field — the ordered set of
-   * sub-compositions promoted to standalone timeline tabs ("sequences"). This
-   * is a purely additive optional field: existing projects have only the Main
-   * timeline, so the field stays absent and no data transform is required.
-   * Normalization prunes any ids that don't resolve to a composition.
-   */
   13: {
     version: 13,
     description: 'Add topLevelSequenceIds for standalone timeline tabs (multi-timeline)',
     migrate: (project: Project): Project => project,
   },
-  /**
-   * Version 14: Persist the composition editing surface.
-   *
-   * Every composition created before the dedicated compositing workspace is a
-   * classic sequence/compound timeline. Mark those explicitly so opening a
-   * legacy project can never silently route it into the new layer editor.
-   */
   14: {
     version: 14,
     description: 'Add sequence vs composite-2d composition editor kind',
@@ -959,13 +836,6 @@ const migrations: Record<number, Migration> = {
       }
     },
   },
-  /**
-   * Version 15: Mark animation records as Animation Core v2.
-   *
-   * Legacy scalar lanes remain intact and continue to evaluate exactly as
-   * authored. The marker makes the additive vector lanes unambiguous while
-   * allowing projects to transition property-by-property.
-   */
   15: {
     version: 15,
     description: 'Version animation records for vector Position and Scale lanes',
@@ -992,10 +862,6 @@ const migrations: Record<number, Migration> = {
   },
 }
 
-/**
- * Get all migrations that need to be applied for a given version.
- * Returns migrations in order from lowest to highest version.
- */
 export function getMigrationsToApply(fromVersion: number, toVersion: number): Migration[] {
   const result: Migration[] = []
 

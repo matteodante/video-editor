@@ -1,16 +1,3 @@
-/**
- * Reference tracking for AI outputs stored in the content-addressable tree.
- *
- * Parallel to `content.ts` (which tracks source-blob refs) — this one tracks
- * which `mediaId`s reference the shared AI cache at `content/{shard}/{hash}/ai/`.
- * Separate lifecycle so a media item with `handle` storage (no source blob in
- * the content tree) still benefits from caption dedup.
- *
- * The refs file is a `Set<mediaId>` serialized as a sorted array. Adding /
- * removing is idempotent. When the set empties, the caller is responsible
- * for tearing down the `ai/` subtree (see `captions.ts:deleteCaptionsCache`).
- */
-
 import { createLogger } from '@/shared/logging/logger'
 
 import { listDirectory, readJson, removeEntry, writeJsonAtomic } from './fs-primitives'
@@ -30,9 +17,7 @@ import { withKeyLock } from './with-key-lock'
 const logger = createLogger('WorkspaceFS:AiContentRefs')
 
 interface AiContentRefs {
-  /** Schema version for this refs file. Bump when the shape changes. */
   schemaVersion: 1
-  /** Sorted list of mediaIds that reference the cached AI outputs. */
   mediaIds: string[]
   createdAt: number
   updatedAt: number
@@ -43,11 +28,6 @@ function lockKey(hash: string, sampleIntervalSec?: number): string {
   return `ai-content-refs:${hash}:${variantKey}`
 }
 
-/**
- * Add `mediaId` to the reference set for `hash`, creating the file when it
- * doesn't exist. Returns the post-add reference count. Idempotent — calling
- * twice with the same mediaId is a no-op.
- */
 export async function addAiContentRef(
   hash: string,
   mediaId: string,
@@ -78,11 +58,6 @@ export async function addAiContentRef(
   }
 }
 
-/**
- * Drop `mediaId` from the reference set. Returns the post-remove count.
- * Idempotent — removing a mediaId that isn't in the set is a no-op that
- * returns the unchanged count. Missing refs file also returns 0.
- */
 export async function removeAiContentRef(
   hash: string,
   mediaId: string,
@@ -114,18 +89,10 @@ export async function removeAiContentRef(
   }
 }
 
-/**
- * Remove the `content/{shard}/{hash}/ai/` subtree. Caller is expected to do
- * this only after {@link removeAiContentRef} returns 0 — this is the GC step
- * for the shared cache.
- */
 export async function deleteAiContent(hash: string, sampleIntervalSec?: number): Promise<void> {
   const root = requireWorkspaceRoot()
   try {
     await withKeyLock(lockKey(hash, sampleIntervalSec), async () => {
-      // Re-check for refs inside the lock. A concurrent `addAiContentRef` that
-      // landed between the caller's ref-removal and our lock acquisition would
-      // otherwise be orphaned by the deletion below.
       const currentRefs = await readJson<AiContentRefs>(
         root,
         contentAiRefsPath(hash, sampleIntervalSec),
@@ -138,7 +105,6 @@ export async function deleteAiContent(hash: string, sampleIntervalSec?: number):
         await removeEntry(root, contentCaptionCacheDir(hash, sampleIntervalSec), {
           recursive: true,
         })
-        // Sweep the parent ai/ dir if this was the last variant.
         const remaining = await listDirectory(root, contentAiDir(hash)).catch(() => [])
         if (remaining.length === 0) {
           await removeEntry(root, contentAiDir(hash), { recursive: true }).catch(() => undefined)

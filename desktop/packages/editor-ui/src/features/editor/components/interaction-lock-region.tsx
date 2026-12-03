@@ -10,10 +10,6 @@ interface InteractionLockRegionProps {
   style?: CSSProperties
 }
 
-/**
- * Blocks pointer interaction for a region while leaving the DOM mounted.
- * Used to keep mask editing modal without tearing down editor panels.
- */
 export function InteractionLockRegion({
   locked,
   children,

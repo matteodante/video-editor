@@ -16,7 +16,6 @@ import { ColorPicker, PropertyRow, PropertySliderControl } from '../components'
 import type { SharedShapeValue } from './shape-section-shared-values'
 
 interface ShapeFillControlsProps {
-  /** Whether the selection shows a fill at all — hidden for open paths and mask-only selections. */
   visible: boolean
   fillEnabled: SharedShapeValue<boolean>
   fillType: ShapeStyleFields['fillType']
@@ -37,7 +36,6 @@ interface ShapeFillControlsProps {
   onSwapGradientColors: () => void
 }
 
-/** Fill toggle plus the solid / linear color controls it reveals. */
 export function ShapeFillControls({
   visible,
   fillEnabled,

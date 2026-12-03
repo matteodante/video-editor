@@ -1,16 +1,3 @@
-/**
- * The speed graph: the clip's curve over its own timeline frames, with a handle per key, a row of
- * source-frame labels and a row of timeline-frame ticks (design 7.1, section 4.8).
- *
- * The horizontal axis is the timeline's own: `frameToPlotX` is the expression the timeline ruler
- * uses, so the graph sits under the frames it describes while the dock is scrolled with the timeline.
- * The vertical axis is speed, 0.1 at the bottom and 10 at the top, with 1x marked. A handle is a key;
- * its pointer down is handed to the panel, which owns the drag and its single undo entry.
- *
- * Kept presentational: it draws what the store holds and reports a pointer down, so the panel's
- * numbers and the drag are testable without measuring the SVG beyond its top-left corner.
- */
-
 import { useRef, type PointerEvent as ReactPointerEvent } from 'react'
 import type { SpeedCurve } from '@/studio/speed'
 import {
@@ -26,33 +13,19 @@ import { plottedCurvePoints } from './curve-on-item'
 import type { SpeedKeyDragStart } from './use-speed-curve-key-drag'
 
 interface SpeedCurveGraphProps {
-  /** The clip's curve; the last key sits at the clip's length. */
   curve: SpeedCurve
-  /** The clip's timeline length, in frames. */
   duration: number
-  /** The clip's first timeline frame. */
   clipFrom: number
-  /** The playhead's timeline frame. */
   playhead: number
-  /** The project's frame rate. */
   fps: number
-  /** The timeline's settled zoom. */
   pixelsPerSecond: number
-  /** The timeline content's scroll left. */
   scrollLeft: number
-  /** The visible width of the timeline content, for the tick row. */
   viewportWidth: number
-  /** The source frame at each key, in key order. */
   sourceFramesByKey: readonly number[]
-  /** The source frame at the playhead, when the playhead is inside the clip. */
   sourceFrameAtPlayhead: number | null
-  /** Height of the plot, so a short dock still draws a curve (the panel measures it). */
   plotHeight: number
-  /** The key being dragged, for its highlighted handle. */
   draggingIndex: number | null
-  /** A key's pointer down, with the pointer and the plot's top edge in client pixels. */
   onKeyPointerDown: (start: SpeedKeyDragStart) => void
-  /** Accessible name of the graph. */
   label: string
 }
 

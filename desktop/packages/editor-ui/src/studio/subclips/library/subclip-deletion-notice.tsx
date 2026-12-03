@@ -3,10 +3,6 @@ import { useTranslation } from 'react-i18next'
 import { Scissors } from 'lucide-react'
 import { countSubclipsForMedia, useSubclipsStore } from '@/studio/subclips'
 
-/**
- * In the delete-media dialogs: deleting a file also deletes its subclips (design 1.6, D6), and the
- * confirmation says how many. Nothing is shown when the files have none.
- */
 export function SubclipDeletionNotice({ mediaIds }: { mediaIds: readonly string[] }) {
   const { t } = useTranslation()
   const subclips = useSubclipsStore((s) => s.subclips)

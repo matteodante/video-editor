@@ -1,29 +1,3 @@
-/**
- * One scheduler for the work an import leads to (task 8.7, design section 4.1): filmstrips, thumbnails, proxies,
- * waveforms, motion data. Before it every producer had its own queue, one job wide whatever the machine, and nothing
- * put the clip the pilot is looking at before a proxy of a clip he never opened.
- *
- * Work runs in **lanes**, by what it waits for:
- *  - `transcode`: the media engine's encoder and decoder together (proxies). Width: what the engine-lane probe measured;
- *  - `decode`: seek-and-decode of a few frames (filmstrips, thumbnails). Mostly waiting on the file and the engine's
- *    start-up, so it is wider than `transcode`;
- *  - `cpu`: parsing and audio decode on a core (waveforms, post-import jobs). Width: the cores left over and the
- *    memory an engine of the gyro kind needs;
- *  - `motion`: opens of a clip on a gyro engine (about 1.6 GB each while it parses and smooths). Width: bounded by the
- *    machine's memory alone (`motionLaneWidth`), so a wide cpu lane never means that many engines.
- *
- * Each job has a priority: `interactive` (the clip the pilot is looking at), `import` (the clips just imported) or
- * `background` (everything else, proxies among it). A job starts when fewer jobs of its own priority or a more urgent
- * one are running in its lane than the lane is wide, so a proxy running in the lane never keeps a filmstrip from
- * starting, and an interactive job never waits for an import job. While the pilot plays or exports the scheduler is
- * **held**: nothing but interactive jobs starts, and running jobs are told to yield (`shouldYield`) at their next
- * safe point. A job that was cancelled before it started never runs; one that was cancelled while running gets its
- * abort signal.
- *
- * The scheduler has no timers and no browser dependency: widths, the hold and the clock are inputs, so it is tested
- * as plain code. `index.ts` builds the one the app uses.
- */
-
 export type Lane = 'transcode' | 'decode' | 'cpu' | 'motion'
 export type Priority = 'interactive' | 'import' | 'background'
 
@@ -33,17 +7,13 @@ const RANK: Record<Priority, number> = { interactive: 0, import: 1, background: 
 export interface JobSpec {
   lane: Lane
   priority: Priority
-  /** Among jobs of one priority, the lower goes first; ties go in the order they were queued. */
   order?: number
-  /** A name for logs and stats. */
   label?: string
-  /** Aborting it removes the job from the queue, or tells a running job to stop. */
   signal?: AbortSignal
 }
 
 export interface JobContext {
   signal: AbortSignal
-  /** True when this job should pause or stop at its next safe point: the scheduler is held, or a more urgent job waits. */
   shouldYield: () => boolean
 }
 
@@ -92,7 +62,6 @@ export class SideWorkScheduler {
     for (const lane of LANES) this.widths.set(lane, widths[lane] ?? 1)
   }
 
-  /** How many jobs the lane runs at once. At least 1. */
   width(lane: Lane): number {
     const source = this.widths.get(lane) ?? 1
     const value = typeof source === 'function' ? source() : source
@@ -105,7 +74,6 @@ export class SideWorkScheduler {
     this.notify()
   }
 
-  /** Stop starting background and import work (the pilot is playing or exporting). Returns the release. */
   hold(reason: string): () => void {
     this.holds.add(reason)
     this.notify()
@@ -119,7 +87,6 @@ export class SideWorkScheduler {
     }
   }
 
-  /** Set or clear a named hold (for a source that reports on/off, like a store subscription). */
   setHeld(reason: string, held: boolean): void {
     if (held === this.holds.has(reason)) return
     if (held) this.holds.add(reason)
@@ -132,7 +99,6 @@ export class SideWorkScheduler {
     return this.holds.size > 0
   }
 
-  /** Called whenever a width, a hold or the queues change (a producer with a queue of its own re-checks it). */
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener)
     return () => {
@@ -156,10 +122,6 @@ export class SideWorkScheduler {
     return result
   }
 
-  /**
-   * Queue `work` in its lane. Resolves with its result. Rejects with `JobCancelledError` when the signal fired before
-   * the job started; a job that already runs gets the signal and decides itself.
-   */
   run<T>(spec: JobSpec, work: (context: JobContext) => Promise<T>): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       if (spec.signal?.aborted) {
@@ -213,7 +175,6 @@ export class SideWorkScheduler {
     return (this.sequence.get(a) ?? 0) - (this.sequence.get(b) ?? 0)
   }
 
-  /** True when a job of strictly higher priority waits in the lane. */
   private moreUrgentWaiting(lane: Lane, priority: Priority): boolean {
     return (this.queues.get(lane) ?? []).some((job) => RANK[job.spec.priority] < RANK[priority])
   }
@@ -279,19 +240,16 @@ export class SideWorkScheduler {
   }
 }
 
-/** Width of the `cpu` lane: the cores left over, and the memory an engine of the gyro kind (1.6 GB) needs. */
 export function cpuLaneWidth(cores: number, memoryGb: number, engineGb = 1.6): number {
   const byCores = Math.max(1, cores - 2)
   const byMemory = Math.max(1, Math.floor((memoryGb * 0.5) / engineGb))
   return Math.min(byCores, byMemory)
 }
 
-/** Width of the `decode` lane: a third of the cores, between 2 and 4 (filmstrips are mostly waiting, not computing). */
 export function decodeLaneWidth(cores: number): number {
   return Math.max(2, Math.min(4, Math.floor(cores / 3)))
 }
 
-/** Width of the `motion` lane: one gyro open per 8 GB of the machine's memory, between 1 and 4 (2 on a 16 GB Mac). */
 export function motionLaneWidth(totalMemoryGb: number): number {
   const byMemory = Number.isFinite(totalMemoryGb) ? Math.floor(totalMemoryGb / 8) : 1
   return Math.min(4, Math.max(1, byMemory))

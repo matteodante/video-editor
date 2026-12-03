@@ -124,10 +124,6 @@ const MEMORY_KINDS = {
 /** The one word that follows a memory figure in a table that holds machines which count memory differently. */
 const MEMORY_WORDS = { resident: 'resident', committed: 'committed' }
 
-// ---------------------------------------------------------------------------------------------------------------
-// Data: files -> one model
-// ---------------------------------------------------------------------------------------------------------------
-
 function loadFiles(dirs) {
   const found = new Map()
   for (const dir of dirs) {
@@ -438,10 +434,6 @@ function buildModel(files) {
   return model
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// Words and numbers
-// ---------------------------------------------------------------------------------------------------------------
-
 /**
  * A number with a fixed count of decimals, a tie rounded up on the decimal the report stores: 10.35 reads 10.4.
  * `toFixed` alone prints 10.3, because the nearest double to 10.35 is just under it, and a page that formats the
@@ -577,10 +569,6 @@ function oursNotMeasured(workload) {
   const entry = workload?.notMeasured.find((e) => e.role === 'ours')
   return entry ? entry.reason.replace(/\s*\(.*\)\s*$/, '') : null
 }
-
-// ---------------------------------------------------------------------------------------------------------------
-// SVG
-// ---------------------------------------------------------------------------------------------------------------
 
 const THEMES = {
   dark: {
@@ -1204,10 +1192,6 @@ function charts(model) {
   return Object.fromEntries(Object.entries(files).filter(([, content]) => content))
 }
 
-// ---------------------------------------------------------------------------------------------------------------
-// Markdown: the regions of README.md and docs/BENCHMARKS.md between <!-- bench:name --> and <!-- /bench:name -->
-// ---------------------------------------------------------------------------------------------------------------
-
 const table = (head, align, rows) =>
   [`| ${head.join(' | ')} |`, `|${align.map((a) => (a === 'r' ? '---:' : '---')).join('|')}|`, ...rows.map((r) => `| ${r.join(' | ')} |`)].join('\n')
 
@@ -1684,10 +1668,6 @@ function fillRegions(file, text, blocks, model) {
   }
   return text
 }
-
-// ---------------------------------------------------------------------------------------------------------------
-// Main
-// ---------------------------------------------------------------------------------------------------------------
 
 const flags = (name) =>
   process.argv.filter((arg) => arg.startsWith(`--${name}=`)).map((arg) => arg.slice(name.length + 3))

@@ -1,20 +1,3 @@
-/**
- * Web Worker for sentence-embedding generation using Xenova/all-MiniLM-L6-v2.
- *
- * The model is quantized (~22 MB) and runs via `pipeline('feature-extraction')`
- * from @huggingface/transformers. Loaded lazily on first init, cached in the
- * browser after download.
- *
- * Messages:
- *   → { type: 'init' }                      — preload model
- *   → { type: 'embed', id, texts: string[] } — batch embed
- *   → { type: 'dispose' }                    — release model
- *   ← { type: 'ready', dim: number }         — model loaded; embedding dimension
- *   ← { type: 'progress', percent: number }  — model download progress
- *   ← { type: 'embeddings', id, vectors: Float32Array[] } — batch result
- *   ← { type: 'error', id?, message }        — error
- */
-
 import { pipeline, env, type FeatureExtractionPipeline } from '@huggingface/transformers'
 import { TRANSFORMERS_WASM_PATHS } from '@/shared/utils/ort-runtime'
 
@@ -64,8 +47,6 @@ async function loadModel(): Promise<void> {
     }
 
     extractor = loaded as FeatureExtractionPipeline
-    // Probe dimension with a one-token warmup so the first real query isn't
-    // the one that pays the shape-inference cost.
     const warmup = await extractor('probe', { pooling: 'mean', normalize: true })
     embeddingDim = Array.isArray(warmup.dims) ? Number(warmup.dims[warmup.dims.length - 1]) : 384
 
@@ -83,8 +64,6 @@ async function embedBatch(id: number, texts: string[]): Promise<void> {
     return
   }
   try {
-    // Mean-pool + L2-normalize so cosine similarity becomes a dot product
-    // at the ranking site — no per-row normalization needed downstream.
     const tensor = await extractor(texts, { pooling: 'mean', normalize: true })
     const flat = tensor.data as Float32Array
     const dim = embeddingDim
@@ -94,8 +73,6 @@ async function embedBatch(id: number, texts: string[]): Promise<void> {
     }
     post(
       { type: 'embeddings', id, vectors },
-      // Transfer underlying buffers when possible — avoids a copy for each
-      // 384-dim vector across the worker boundary.
     )
   } catch (error) {
     post({ type: 'error', id, message: error instanceof Error ? error.message : String(error) })

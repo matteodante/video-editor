@@ -3,19 +3,13 @@ import { createIdentityLutData, decodeLutData } from '../lut/cube-lut'
 
 const IDENTITY_LUT_SIZE = 2
 
-/**
- * 3D LUT (.cube) color grade. The LUT data is embedded in the effect params
- * (base64 rgba8, resampled to ≤33³ on import) so it travels with the project
- * and reaches the export worker without a side channel. Sampled trilinearly
- * from a 3D texture at @binding(3).
- */
 export const lut3d: GpuEffectDefinition = {
   id: 'gpu-lut',
   name: 'LUT (.cube)',
   category: 'color',
   entryPoint: 'lutFragment',
   uniformSize: 16,
-  shader: /* wgsl */ `
+  shader: `
 struct LutParams { intensity: f32, size: f32, _p2: f32, _p3: f32 };
 @group(0) @binding(0) var texSampler: sampler;
 @group(0) @binding(1) var inputTex: texture_2d<f32>;
@@ -50,9 +44,6 @@ fn lutFragment(input: VertexOutput) -> @location(0) vec4f {
   },
   dataTexture: {
     dimension: '3d',
-    // The base64 payload is the texture's identity. Returning the string
-    // itself (no concatenation) keeps the per-frame key comparison a cheap
-    // same-reference check for unchanged params.
     key: (p) => (typeof p.lutData === 'string' ? p.lutData : ''),
     build: (p) => {
       const size = readLutSize(p)

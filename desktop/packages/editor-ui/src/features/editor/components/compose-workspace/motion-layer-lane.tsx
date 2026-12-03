@@ -18,7 +18,6 @@ interface MotionLayerSpanProps {
   spanTrim: MotionSpanTrimCommands
 }
 
-/** The draggable layer span: body text, the two trim handles and the fx badge. */
 function MotionLayerSpan({
   item,
   isLayerLocked,
@@ -132,10 +131,6 @@ export interface MotionLayerLaneProps {
   endPlayheadScrub: (event: React.PointerEvent<HTMLDivElement>) => void
 }
 
-/**
- * One row's slice of the motion timeline: the scrub surface, the static
- * divisions and — while no inline curve pane is open — the layer span.
- */
 export function MotionLayerLane({
   item,
   isLayerLocked,

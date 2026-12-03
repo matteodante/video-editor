@@ -2,11 +2,6 @@ import { memo, useMemo } from 'react'
 import type { TimelineTrack } from '@/types/timeline'
 import type { MiniTimelineClip } from './types'
 
-/**
- * Track label gutter + lane dividers + the compact clip bars. Clip selection is
- * delegated to `onSelectClip` so the Color (seek + select) and Animate (pick
- * animation target) workspaces can supply their own behavior.
- */
 export const MiniTimelineTrackLanes = memo(function MiniTimelineTrackLanes({
   tracks,
   clips,
@@ -28,11 +23,6 @@ export const MiniTimelineTrackLanes = memo(function MiniTimelineTrackLanes({
   onSelectClip: (clip: MiniTimelineClip) => void
   fallbackLabelPrefix?: string
   clipTestId?: string
-  /**
-   * Clips drawn as dimmed, secondary context rather than primary targets (e.g.
-   * a linked-audio companion in the Animate workspace). Still clickable —
-   * `onSelectClip` is expected to forward the press to the primary partner.
-   */
   mutedClipIds?: ReadonlySet<string>
 }) {
   const laneIndexById = useMemo(

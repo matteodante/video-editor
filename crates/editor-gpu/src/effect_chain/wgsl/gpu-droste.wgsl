@@ -141,13 +141,11 @@ fn drosteFragment(input: VertexOutput) -> @location(0) vec4f {
   var z = vec2f(log(r), a);
 
   let period = log(max(params.scale, 1.0001));
-  // Escher twist; strength dials from plain recursive zoom (0) to full spiral
   let alpha = atan2(period, TAU) * clamp(params.strength, 0.0, 2.0);
   let co = max(cos(alpha), 1e-3);
   let si = sin(alpha);
   z = vec2f(z.x * co - z.y * si, z.x * si + z.y * co) / co;
 
-  // tile the log-radius into a single repeating band
   z.x = z.x - period * floor(z.x / period);
 
   let er = exp(z.x);

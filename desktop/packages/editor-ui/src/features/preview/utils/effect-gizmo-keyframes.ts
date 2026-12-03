@@ -9,10 +9,6 @@ interface EffectGizmoCommitPlan {
   baseParamUpdates: Record<string, number>
 }
 
-/**
- * Split a gizmo's numeric parameter edits into keyframe operations and base
- * effect updates using the same auto-key rules as inspector sliders.
- */
 export function planEffectGizmoCommit(
   item: TimelineItem,
   effect: ItemEffect,

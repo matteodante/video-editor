@@ -50,14 +50,11 @@ interface TimelinePreviewScrubberVisualProps {
   suppressed?: boolean
   suppressRefs?: ReadonlyArray<MutableRefObject<boolean>>
   suppressSignal?: ImperativeBooleanSignal
-  /** Reposition from the live mapper when external geometry changes. */
   repositionSignal?: ImperativeSignal
-  /** Reposition from the live mapper whenever an external timeline scrolls. */
   positionSyncTargetRef?: RefObject<HTMLElement | null>
   zIndex?: number
 }
 
-/** Shared ghost playhead visual used by every Edit timeline surface. */
 export function TimelinePreviewScrubberVisual({
   frameToPixels,
   fps,
@@ -82,9 +79,6 @@ export function TimelinePreviewScrubberVisual({
   const suppressedRef = useRef(suppressed)
   const suppressStateRefsRef = useRef(suppressRefs)
   const suppressSignalRef = useRef(suppressSignal)
-  // Positioning runs in a layout effect below, so these refs must already hold
-  // this render's mapper. Updating them in a passive effect leaves the skim line
-  // one zoom render behind.
   frameToPixelsRef.current = frameToPixels
   fpsRef.current = fps
   maxFrameRef.current = maxFrame
@@ -114,10 +108,6 @@ export function TimelinePreviewScrubberVisual({
       clampedFrame = Math.min(clampedFrame, maxFrameRef.current)
     }
 
-    // Preserve the exact mapped coordinate. The main timeline is a scrolled
-    // content surface while the keyframe timeline is a fixed viewport surface;
-    // rounding on different sides of scrollLeft makes their skim lines disagree
-    // by a pixel during wheel zoom.
     const leftPosition = frameToPixelsRef.current(clampedFrame)
     if (node.style.display !== '') node.style.display = ''
     const transform = `translate3d(${leftPosition}px, 0, 0)`

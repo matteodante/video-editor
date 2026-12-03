@@ -71,7 +71,6 @@ export function createStudio(): Studio {
       return transaction(label, () => fn(studio))
     },
     reference() {
-      // A copy: a caller that rewrites the reference cannot corrupt the module.
       return structuredClone(SDK_REFERENCE)
     },
   }

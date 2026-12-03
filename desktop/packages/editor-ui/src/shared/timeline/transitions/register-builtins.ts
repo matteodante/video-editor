@@ -1,10 +1,3 @@
-/**
- * Register Built-in Transitions
- *
- * Calls all renderer registration functions to populate the global registry.
- * Called once at module load time.
- */
-
 import { transitionRegistry } from './registry'
 import {
   registerBasicTransitions,

@@ -27,7 +27,6 @@ const OOM_PATTERNS = [
 ]
 
 export function isTranscriptionOutOfMemoryError(error: unknown): boolean {
-  // RangeError from buffer allocation is the clearest OOM signal from browsers.
   if (error instanceof RangeError) return true
 
   if (!(error instanceof Error)) {

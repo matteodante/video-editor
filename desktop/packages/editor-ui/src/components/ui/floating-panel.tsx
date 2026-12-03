@@ -2,10 +2,6 @@ import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from '
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
-
 interface FloatingPanelBounds {
   x: number
   y: number
@@ -14,35 +10,19 @@ interface FloatingPanelBounds {
 }
 
 interface FloatingPanelProps {
-  /** Content rendered inside the panel body */
   children: ReactNode
-  /** Panel title shown in the drag handle header */
   title?: string
-  /** Extra content rendered in the header (right side) */
   headerExtra?: ReactNode
-  /** Initial / default bounds when no persisted state exists */
   defaultBounds: FloatingPanelBounds
-  /** Minimum width */
   minWidth?: number
-  /** Minimum height */
   minHeight?: number
-  /** localStorage key for persisting position & size */
   storageKey?: string
-  /** Whether the panel can be resized */
   resizable?: boolean
-  /** When true, panel height fits content instead of using a fixed value */
   autoHeight?: boolean
-  /** When true, panel width fits content instead of using a fixed value */
   autoWidth?: boolean
-  /** Called when the panel requests to close / dock */
   onClose?: () => void
-  /** Additional className on the outer container */
   className?: string
 }
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
 
 const EDGE_MARGIN = 8
 
@@ -102,10 +82,6 @@ const RESIZE_CURSORS: Record<ResizeEdge, string> = {
   sw: 'cursor-nesw-resize',
 }
 
-// ---------------------------------------------------------------------------
-// Component
-// ---------------------------------------------------------------------------
-
 export const FloatingPanel = memo(function FloatingPanel({
   children,
   title,
@@ -123,8 +99,6 @@ export const FloatingPanel = memo(function FloatingPanel({
   const { t } = useTranslation()
   const [bounds, setBounds] = useState<FloatingPanelBounds>(() => {
     const initial = storageKey ? loadBounds(storageKey, defaultBounds) : defaultBounds
-    // When autoHeight/autoWidth, use small placeholders for positioning
-    // so the panel isn't clamped too far. Actual size comes from content.
     const heightForLayout = autoHeight ? 100 : initial.height
     const widthForLayout = autoWidth ? 200 : initial.width
     const resolved = {

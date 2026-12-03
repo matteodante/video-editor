@@ -16,23 +16,13 @@ import {
 } from '../timeline-canvas-update-scheduler'
 
 interface VisibleWaveformCanvasProps {
-  /** Total logical width of the clip waveform. */
   width: number
   height: number
-  /** Visible logical pixel range within the clip. */
   visibleStartPx: number
   visibleEndPx: number
-  /**
-   * Changes when the viewport ratios change. Unlike the pixel range, this stays
-   * stable while zoom geometry is changing, so zoom redraws remain throttled by
-   * `version`.
-   */
   viewportVersion: string
-  /** Throttled content/zoom version. */
   version: string | number
-  /** Waveform data revision, excluding zoom-only changes. */
   contentVersion?: string | number
-  /** Track the real live clip/viewport intersection before drawing. */
   liveTimelineViewport?: boolean
   liveViewportOverscanPx?: number
   renderWindow: (
@@ -157,9 +147,6 @@ function flushLiveCanvasPositionUpdate(): void {
     needsRedraw: boolean
   }> = []
 
-    // Timeline items use arithmetic from the shared live zoom/viewport snapshot.
-    // Only transformed items or legacy/malformed markup fall back to DOM reads.
-    // Read every fallback rect before writing any style to avoid layout thrash.
   for (const registration of liveCanvasRegistrations) {
     if (!registration.canvas.isConnected) continue
     let geometry = computeLiveTimelineGeometryFromItem(
@@ -190,15 +177,9 @@ function flushLiveCanvasPositionUpdate(): void {
   }
   for (const update of updates) {
     if (update.needsRedraw) {
-        // A scale change needs real new pixels even when the bounded window is
-        // shrinking. Redraw imperatively from the current live store snapshot;
-        // React remains on settled geometry and therefore cannot fan out one
-        // state update per waveform during the wheel gesture.
       update.registration.redraw(update.geometry)
       update.registration.lastPixelsPerSecond = snapshot.pixelsPerSecond
     } else {
-        // Keep the existing sharp bitmap and backing size; only move it into the
-        // new viewport window until the cadence-limited redraw catches up.
       update.registration.canvas.style.left = `${update.geometry.left}px`
     }
   }
@@ -270,13 +251,6 @@ function registerLiveCanvasPositionUpdates(
   }
 }
 
-/**
- * A single viewport-bounded waveform canvas.
- *
- * The element's CSS size and backing bitmap are committed together. In
- * particular, width changes never stretch an older bitmap while a zoom redraw
- * is waiting for its cadence-limited commit.
- */
 export const VisibleWaveformCanvas = memo(function VisibleWaveformCanvas({
   width,
   height,
@@ -340,9 +314,6 @@ export const VisibleWaveformCanvas = memo(function VisibleWaveformCanvas({
         return
       }
 
-      // Assigning either backing dimension resets the 2D context even when the
-      // value is unchanged. Preserve it for content-only redraws while still
-      // resizing to the exact rounded DPR dimensions whenever geometry changes.
       canvas.style.display = 'block'
       canvas.style.left = `${geometry.left}px`
       canvas.style.width = `${geometry.width}px`
@@ -376,9 +347,6 @@ export const VisibleWaveformCanvas = memo(function VisibleWaveformCanvas({
   useLayoutEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
-    // Store-driven callbacks must keep using the last committed render. Refs
-    // are shared by current and work-in-progress fibers, so publishing this
-    // during render would let an abandoned zoom transition affect the canvas.
     redrawGeometryRef.current = redrawGeometry
 
     let geometry = computeVisibleWaveformCanvasGeometry(width, visibleStartPx, visibleEndPx)

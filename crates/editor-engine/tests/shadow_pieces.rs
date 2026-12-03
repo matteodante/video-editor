@@ -1,5 +1,3 @@
-//! Shadow-removal cleaned piece frame swapping (`shadowRemoval.pieces`, Wave 11C).
-
 use editor_core::project::Project;
 use editor_engine::scene::{FrameDrawer, VideoKit, place};
 use editor_engine::video::Videos;
@@ -139,11 +137,9 @@ fn shadow_piece_swaps_frames_in_range_and_falls_back_outside() {
     let base_f5 = render_frame_bytes(&gpu, &base_proj, &clip, 5);
     let base_f12 = render_frame_bytes(&gpu, &base_proj, &clip, 12);
 
-    // Outside [10, 15): frame 5 plays original frame 5.
     let swap_f5 = render_frame_bytes(&gpu, &swap_proj, &clip, 5);
     assert_eq!(swap_f5, base_f5, "outside piece range should play original");
 
-    // Inside [10, 15): frame 12 decodes relative frame (12 - 10) = 2 of piece!
     let swap_f12 = render_frame_bytes(&gpu, &swap_proj, &clip, 12);
     assert_eq!(
         swap_f12, base_f2,
@@ -208,7 +204,6 @@ fn shadow_piece_resolves_workspace_relative_path_and_newest_overlapping_range_pr
     let overlap_proj = Project::parse(overlap_json).expect("overlap");
     let fallback_proj = Project::parse(fallback_newest_json).expect("fallback");
 
-    // Workspace-relative `piece.path` resolved ONLY through `media` map (not on disk relative to `clip`).
     let media_map = || {
         HashMap::from([
             ("m".into(), clip.clone()),
@@ -221,21 +216,18 @@ fn shadow_piece_resolves_workspace_relative_path_and_newest_overlapping_range_pr
     let base_f6 = render_frame_bytes(&gpu, &base_proj, &clip, 6);
     let base_f12 = render_frame_bytes(&gpu, &base_proj, &clip, 12);
 
-    // At frame 22: both job-1 [10,30) and job-2 [20,40) cover 22, only job-1's range [10,25) owns it -> job-1 relative frame 12.
     let f22 = render_frame_bytes_with_media(&gpu, &overlap_proj, media_map(), 22);
     assert_eq!(
         f22, base_f12,
         "older job-1 must win when its own range covers 22 and newer job-2 did not"
     );
 
-    // At frame 26: job-2's range [25,35) covers 26 -> newest job-2 wins -> relative frame 6.
     let f26 = render_frame_bytes_with_media(&gpu, &overlap_proj, media_map(), 26);
     assert_eq!(
         f26, base_f6,
         "newer job-2 must win when its own range covers 26"
     );
 
-    // With empty ranges at overlap frame 22: newest covering piece (job-2) wins -> relative frame 2.
     let f22_newest = render_frame_bytes_with_media(&gpu, &fallback_proj, media_map(), 22);
     assert_eq!(
         f22_newest, base_f2,

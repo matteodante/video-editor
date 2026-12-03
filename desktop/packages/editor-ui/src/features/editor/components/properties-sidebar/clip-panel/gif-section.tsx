@@ -12,7 +12,6 @@ import {
 import { PropertySection, PropertyRow, NumberInput } from '../components'
 import { getMixedValue } from '../utils'
 
-// Speed limits (matching rate-stretch)
 const MIN_SPEED = 0.1
 const MAX_SPEED = 10.0
 
@@ -20,39 +19,24 @@ interface GifSectionProps {
   items: TimelineItem[]
 }
 
-/**
- * Check if an image item is an animated image (GIF or WebP) based on its label
- */
 function isAnimatedImageItem(item: TimelineItem): item is ImageItem {
   if (item.type !== 'image') return false
   const label = item.label?.toLowerCase() ?? ''
   return label.endsWith('.gif') || label.endsWith('.webp')
 }
 
-/**
- * Animation section - playback speed for animated GIFs and animated WebP.
- * Only shown when selection includes animated image clips.
- *
- * Unlike videos, animated image speed changes don't affect duration (they loop):
- * - Faster speed = animation plays faster within same duration
- * - Slower speed = animation plays slower within same duration
- */
 export function GifSection({ items }: GifSectionProps) {
   const { t } = useTranslation()
   const gifItems = useMemo(() => items.filter(isAnimatedImageItem), [items])
 
-  // Memoize item IDs for stable callback dependencies
   const itemIds = useMemo(() => gifItems.map((item) => item.id), [gifItems])
   const speedDragSnapshotRef = useRef<ReturnType<typeof captureSnapshot> | null>(null)
 
-  // Get current speed (defaults to 1)
   const speed = getMixedValue(gifItems, (item) => item.speed, 1)
 
   const applySpeedChangeWithoutHistory = useCallback(
     (newSpeed: number) => {
-      // Round to 2 decimal places to match clip label precision and avoid floating point drift
       const roundedSpeed = Math.round(newSpeed * 100) / 100
-      // Clamp speed to valid range
       const clampedSpeed = Math.max(MIN_SPEED, Math.min(MAX_SPEED, roundedSpeed))
 
       const currentItems = useItemsStore.getState().items
@@ -96,7 +80,6 @@ export function GifSection({ items }: GifSectionProps) {
     [applySpeedChangeWithoutHistory],
   )
 
-  // Reset speed to 1x
   const handleResetSpeed = useCallback(() => {
     const tolerance = 0.01
     const needsReset = useItemsStore

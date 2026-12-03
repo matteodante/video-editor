@@ -134,8 +134,6 @@ struct InkParams {
 @group(0) @binding(1) var inputTex: texture_2d<f32>;
 @group(0) @binding(2) var<uniform> params: InkParams;
 
-// Coverage of a single hatch-line set at `angle`, in screen-space pixels.
-// Returns 1 on a line, fading to 0 between lines (smoothstep gives spatial AA).
 fn inkHatch(p: vec2f, angle: f32, spacing: f32, thickness: f32) -> f32 {
   let s = sin(angle);
   let c = cos(angle);
@@ -145,8 +143,6 @@ fn inkHatch(p: vec2f, angle: f32, spacing: f32, thickness: f32) -> f32 {
   return 1.0 - smoothstep(thickness * 0.5, thickness * 0.5 + 1.0, d);
 }
 
-// A hatch layer that fades in as tone drops below `hi` (over a soft window) so
-// the four tonal bands blend smoothly instead of popping on gradients.
 fn inkLayer(p: vec2f, angle: f32, spacing: f32, thickness: f32, lum: f32, hi: f32) -> f32 {
   let w = 1.0 - smoothstep(hi - 0.15, hi, lum);
   return inkHatch(p, angle, spacing, thickness) * w;
@@ -157,7 +153,6 @@ fn inkFragment(input: VertexOutput) -> @location(0) vec4f {
   let src = textureSample(inputTex, texSampler, input.uv);
   let texel = vec2f(1.0 / params.width, 1.0 / params.height);
 
-  // Sobel magnitude → contour outlines.
   let tl = luminance(textureSample(inputTex, texSampler, input.uv + vec2f(-texel.x, -texel.y)).rgb);
   let t  = luminance(textureSample(inputTex, texSampler, input.uv + vec2f(0.0, -texel.y)).rgb);
   let tr = luminance(textureSample(inputTex, texSampler, input.uv + vec2f(texel.x, -texel.y)).rgb);
@@ -176,10 +171,10 @@ fn inkFragment(input: VertexOutput) -> @location(0) vec4f {
   let th = params.thickness;
 
   var hatch = 0.0;
-  hatch = max(hatch, inkLayer(p, 0.7854, sp, th, lum, 0.85));   // 45°
-  hatch = max(hatch, inkLayer(p, -0.7854, sp, th, lum, 0.65));  // -45°
-  hatch = max(hatch, inkLayer(p, 0.0, sp, th, lum, 0.45));      // horizontal
-  hatch = max(hatch, inkLayer(p, 1.5708, sp, th, lum, 0.25));   // vertical
+  hatch = max(hatch, inkLayer(p, 0.7854, sp, th, lum, 0.85));
+  hatch = max(hatch, inkLayer(p, -0.7854, sp, th, lum, 0.65));
+  hatch = max(hatch, inkLayer(p, 0.0, sp, th, lum, 0.45));
+  hatch = max(hatch, inkLayer(p, 1.5708, sp, th, lum, 0.25));
 
   let inkAmt = clamp(max(hatch, edge) * params.strength, 0.0, 1.0);
   let paper = vec3f(params.paperR, params.paperG, params.paperB);

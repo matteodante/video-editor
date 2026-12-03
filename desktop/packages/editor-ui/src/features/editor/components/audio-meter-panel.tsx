@@ -212,9 +212,6 @@ export const AudioMeterPanel = memo(function AudioMeterPanel() {
   const transitions = useTransitionsStore((s) => s.transitions)
   const fps = useTimelineSettingsStore((s) => s.fps)
   const audioSkimmingEnabled = useTimelineSettingsStore((s) => s.audioSkimmingEnabled)
-  // Purely visual layers cannot contribute audio. Keep them out of this
-  // subscription so moving text/shapes does not rebuild the complete mixer
-  // graph on gizmo release.
   const audioGraphItems = useItemsStore(selectAudioGraphItems)
   const itemsByTrackId = useMemo(() => {
     const grouped: Record<string, typeof audioGraphItems> = {}
@@ -228,9 +225,6 @@ export const AudioMeterPanel = memo(function AudioMeterPanel() {
   const isPlaying = usePlaybackStore((s) => s.isPlaying)
   const isMixerVisible = panelMode === 'mixer' || mixerFloating
   const hasNativeAudioBridge = typeof window !== 'undefined' && Boolean(window.editorHost?.audio)
-  // In meter mode with native audio telemetry active, the 33ms IPC subscription
-  // drives both the compositor meter bars and the dB readout DOM ref directly,
-  // avoiding React re-renders during playback.
   const currentFrame = useThrottledFrame({
     updateDuringPlayback: !hasNativeAudioBridge || isMixerVisible,
     throttleMs: 66,
@@ -239,9 +233,6 @@ export const AudioMeterPanel = memo(function AudioMeterPanel() {
   const previewFrame = usePlaybackStore((s) => s.previewFrame)
   const masterBusDb = usePlaybackStore((s) => s.masterBusDb)
   const setMasterBusDb = usePlaybackStore((s) => s.setMasterBusDb)
-  // Monitor (per-device) values — used only to post-multiply meter readings
-  // so the display matches what the user actually hears. Does not affect
-  // the master fader (which drives the project-scoped masterBusDb).
   const monitorVolume = usePlaybackStore((s) => s.volume)
   const muted = usePlaybackStore((s) => s.muted)
   const toggleMute = usePlaybackStore((s) => s.toggleMute)
@@ -330,19 +321,13 @@ export const AudioMeterPanel = memo(function AudioMeterPanel() {
     [combinedCompositionsById, combinedTracks, fps, transitions],
   )
 
-  // Re-resolve sources when live fader overrides change (fader drag in progress).
   const liveOverrideVersion = useSyncExternalStore(
     subscribeLiveOverrideVersion,
     getLiveOverrideVersion,
     getLiveOverrideVersion,
   )
 
-  // Read bus override inside the same version-gated render cycle so playbackGain
-  // recomputes whenever the bus fader moves (subscription above guarantees re-render).
   const liveBusOverrideDb = getLiveBusVolumeOverride()
-  // Meter readings reflect what the user hears: project master bus (or live
-  // drag override) × per-device monitor volume. Fader drags bypass the
-  // stored masterBusDb via liveBusOverrideDb for no-lag feedback.
   const effectiveMasterGain =
     liveBusOverrideDb !== null
       ? Math.pow(10, liveBusOverrideDb / 20)
@@ -360,13 +345,11 @@ export const AudioMeterPanel = memo(function AudioMeterPanel() {
     })
   }, [compiledGraph, effectiveFrame, liveOverrideVersion])
 
-  // Per-track sources include track volume but not master/bus volume.
   const perTrackSources = useMemo(() => {
     if (!isMeterActive || muted) return []
     return preloadSources
   }, [isMeterActive, muted, preloadSources])
 
-  // Bus/master sources include both track volume and master volume.
   const sources = useMemo(() => {
     if (playbackGain <= 0.0001) {
       return []
@@ -646,10 +629,6 @@ export const AudioMeterPanel = memo(function AudioMeterPanel() {
     }
   }, [applyMeterVisuals])
 
-  // ---------------------------------------------------------------------------
-  // Mixer-mode data
-  // ---------------------------------------------------------------------------
-
   const mixerSourceTracks = useMemo(() => {
     return combinedTracks.filter((track) => isAudioMixerTrack(track))
   }, [combinedTracks])
@@ -715,7 +694,6 @@ export const AudioMeterPanel = memo(function AudioMeterPanel() {
     }
   }, [eqPanelDescriptor, eqPanelTarget])
 
-  // Immutable update so DocumentSync incrementally patches Rust's audio engine cleanly.
   const handleTrackVolumeChange = useCallback((trackId: string, volumeDb: number) => {
     if (!Number.isFinite(volumeDb)) return
     const edit = getTrackEditContext(trackId)
@@ -828,9 +806,6 @@ export const AudioMeterPanel = memo(function AudioMeterPanel() {
       return true
     }
 
-    // Size is fixed from DETACHED_EQ_DEFAULT_BOUNDS; position is a hint ââ‚¬”
-    // WindowPortal will apply the persisted position and force correct size
-    // via resizeTo on mount.
     const nextWindow = window.open(
       '',
       '',
@@ -854,15 +829,11 @@ export const AudioMeterPanel = memo(function AudioMeterPanel() {
     return true
   }, [])
 
-  // Collect all item IDs for a track (needed for live gain bridging)
   const getTrackItemIds = useCallback((trackId: string): string[] => {
     const items = useItemsStore.getState().itemsByTrackId[trackId]
     return items ? items.map((item) => item.id) : []
   }, [])
 
-  // Apply live gains to reflect current mute/solo state across all mixer tracks.
-  // Called after in-place mutation so the audio path picks up changes immediately
-  // without waiting for a full composition re-render.
   const applyMuteSoloLiveGains = useCallback(() => {
     const currentTracks = useItemsStore.getState().tracks
     const currentItemsByTrackId = useItemsStore.getState().itemsByTrackId
@@ -895,7 +866,6 @@ export const AudioMeterPanel = memo(function AudioMeterPanel() {
     }
   }, [getTrackItemIds])
 
-  // Immutable updates for mute/solo so DocumentSync patches Rust tracks cleanly.
   const handleTrackMuteToggle = useCallback(
     (trackId: string) => {
       const itemsState = useItemsStore.getState()
@@ -984,12 +954,6 @@ export const AudioMeterPanel = memo(function AudioMeterPanel() {
     setEqPanelTarget({ kind: 'bus' })
   }, [ensureDetachedEqWindow, eqPanelTarget, handleBusEqEnabledChange])
 
-  // ---------------------------------------------------------------------------
-  // Master bus fader — drives the project-scoped masterBusDb. This affects
-  // both preview and export and is saved with the project. The per-device
-  // monitor slider near the playback controls is a separate post-bus gain.
-  // ---------------------------------------------------------------------------
-
   const masterVolumeDb = useMemo(() => Math.max(-60, Math.min(12, masterBusDb)), [masterBusDb])
 
   const handleMasterVolumeChange = useCallback(
@@ -998,10 +962,6 @@ export const AudioMeterPanel = memo(function AudioMeterPanel() {
     },
     [setMasterBusDb],
   )
-
-  // ---------------------------------------------------------------------------
-  // Mode dropdown (shared across both views)
-  // ---------------------------------------------------------------------------
 
   const modeDropdown = (
     <DropdownMenu>
@@ -1075,10 +1035,6 @@ export const AudioMeterPanel = memo(function AudioMeterPanel() {
     handleTrackEqEnabledChange,
   ])
 
-  // ---------------------------------------------------------------------------
-  // Floating mixer (rendered via portal, independent of panel mode)
-  // ---------------------------------------------------------------------------
-
   const floatingMixer = mixerFloating ? (
     <FloatingPanel
       title={t('editor.audioMeters.mixer')}
@@ -1134,10 +1090,6 @@ export const AudioMeterPanel = memo(function AudioMeterPanel() {
       </WindowPortal>
     ) : null
 
-  // ---------------------------------------------------------------------------
-  // Mixer mode (docked)
-  // ---------------------------------------------------------------------------
-
   if (panelMode === 'mixer' && !mixerFloating) {
     return (
       <>
@@ -1165,11 +1117,6 @@ export const AudioMeterPanel = memo(function AudioMeterPanel() {
     )
   }
 
-  // ---------------------------------------------------------------------------
-  // Meter mode (default) ââ‚¬” also shows floating mixer if enabled
-  // ---------------------------------------------------------------------------
-
-  // Segmented LED mask ââ‚¬” matches the mixer view segments
   const segmentMask =
     'repeating-linear-gradient(to top, black 0px, black 3px, transparent 3px, transparent 4px)'
   const unlitLedBg =

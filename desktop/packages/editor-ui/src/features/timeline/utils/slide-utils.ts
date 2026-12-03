@@ -3,16 +3,6 @@ import { canJoinItems } from './clip-utils'
 import { isMediaItem, timelineToSourceFrames } from './source-calculations'
 import { computeClampedSlipDelta } from './slip-utils'
 
-/**
- * Compute source-window delta needed to preserve split-chain continuity during slide.
- *
- * Returns 0 unless ALL conditions are true:
- * - Left + slid + right form a split-contiguous chain (joinable pairs).
- * - Slid item is media with explicit sourceEnd.
- * The returned source delta is clamped continuously at source bounds. This
- * avoids snapping the slid clip's source window back to its original position
- * when a drag crosses the last available source frame.
- */
 export function computeSlideContinuitySourceDelta(
   slidItem: TimelineItem,
   leftNeighbor: TimelineItem | null,

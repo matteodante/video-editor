@@ -99,20 +99,15 @@ fn clockWipeFragment(input: VertexOutput) -> @location(0) vec4f {
   let uv = input.uv;
   let p = clamp(params.progress, 0.0, 1.0);
 
-  // Compute angle from center in pixel space (preserves aspect ratio)
   let pixelPos = uv * vec2f(params.width, params.height);
   let center = vec2f(params.width * 0.5, params.height * 0.5);
   let delta = pixelPos - center;
 
-  // atan2(x, -y) gives angle from 12 o'clock (top), clockwise positive
   let angle = atan2(delta.x, -delta.y);
 
-  // Normalize angle from [-PI, PI] to [0, TAU]
   let normalizedAngle = select(angle, angle + TAU, angle < 0.0);
   let sweepAngle = p * TAU;
   let feather = max(0.0, min(params.edgeSoftness * TAU / 360.0, min(sweepAngle, TAU - sweepAngle)));
-  // The outgoing clip grows from 1 to 1.04 (DroneClean, 20 Nov 2026: FreeCut shrank it to 0.96, which stretched the
-  // edge pixels into a band 40 px wide at 4K), so both clips always cover the frame.
   let outgoingScale = 1.0 + (0.04 * p);
   let incomingScale = 1.04 - (0.04 * p);
   let outgoingOpacity = 1.0 - (0.1 * p);
@@ -120,13 +115,11 @@ fn clockWipeFragment(input: VertexOutput) -> @location(0) vec4f {
   let leftUv = scaleUv(uv, outgoingScale);
   let rightUv = scaleUv(uv, incomingScale);
 
-  // Sample both textures upfront (uniform control flow required)
   let left = textureSample(leftTex, texSampler, leftUv);
   let right = textureSample(rightTex, texSampler, rightUv);
   let outgoingColor = vec4f(left.rgb * outgoingOpacity, left.a * outgoingOpacity);
   let incomingColor = vec4f(right.rgb * incomingOpacity, right.a * incomingOpacity);
 
-  // Swept region with soft edge: incoming; un-swept: outgoing
   let swept = clockSweepMask(normalizedAngle, sweepAngle, feather);
   return mix(outgoingColor, incomingColor, swept);
 }

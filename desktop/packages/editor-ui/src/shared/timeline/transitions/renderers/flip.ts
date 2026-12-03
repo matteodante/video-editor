@@ -1,18 +1,8 @@
-/**
- * Flip Transition Renderers
- *
- * Includes: flip
- */
-
 import type { TransitionRegistry, TransitionRenderer } from '../registry'
 import type { TransitionDefinition, FlipDirection } from '@/types/transition'
 
 const ALL_DIRECTIONS: FlipDirection[] = ['from-left', 'from-right', 'from-top', 'from-bottom']
 const ALL_TIMINGS = ['linear', 'ease-in', 'ease-out', 'ease-in-out', 'cubic-bezier'] as const
-
-// ============================================================================
-// Flip
-// ============================================================================
 
 const flipRenderer: TransitionRenderer = {
   gpuTransitionId: 'flip',
@@ -67,10 +57,6 @@ const flipDef: TransitionDefinition = {
   minDuration: 10,
   maxDuration: 60,
 }
-
-// ============================================================================
-// Registration
-// ============================================================================
 
 export function registerFlipTransitions(registry: TransitionRegistry): void {
   registry.register('flip', flipDef, flipRenderer)

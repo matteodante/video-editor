@@ -80,14 +80,6 @@ fn slideFragment(input: VertexOutput) -> @location(0) vec4f {
   let p = params.progress;
   let dir = u32(params.direction);
 
-  // Push-slide: both clips move together.
-  // Compute offset UVs for both clips, then sample upfront.
-
-  // Offset vectors per direction:
-  // from-left:   outgoing shifts right by p, incoming shifts from left (offset = p-1)
-  // from-right:  outgoing shifts left by p, incoming shifts from right
-  // from-top:    outgoing shifts down by p, incoming shifts from top
-  // from-bottom: outgoing shifts up by p, incoming shifts from bottom
   var leftUv: vec2f;
   var rightUv: vec2f;
   var splitTest: f32;
@@ -110,7 +102,6 @@ fn slideFragment(input: VertexOutput) -> @location(0) vec4f {
     splitTest = step(1.0 - p, uv.y);
   }
 
-  // Sample both textures upfront (uniform control flow required)
   let left = textureSample(leftTex, texSampler, leftUv);
   let right = textureSample(rightTex, texSampler, rightUv);
 

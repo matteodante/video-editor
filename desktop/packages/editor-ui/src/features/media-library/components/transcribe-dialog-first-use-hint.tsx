@@ -9,11 +9,6 @@ interface FirstUseDownloadHintProps {
   model: MediaTranscriptModel
 }
 
-/**
- * The same first-use hint the other local AI features show: the measured download,
- * until Cache Storage holds the model. It follows the selected model, so switching
- * engines updates it before the job starts.
- */
 export function FirstUseDownloadHint({ open, model }: FirstUseDownloadHintProps) {
   const { t } = useTranslation()
   const download = TRANSCRIPTION_FIRST_USE_DOWNLOADS[model]

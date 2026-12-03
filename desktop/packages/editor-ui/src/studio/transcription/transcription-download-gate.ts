@@ -20,12 +20,6 @@ function getMediaIdsForItems(itemIds: readonly string[]): string[] {
   )
 }
 
-/**
- * What a transcription-based analysis of these items would download on its own
- * the moment it starts: the default model's first-use download, when some item
- * has no usable transcript yet and the model is not cached. Null means the run
- * would start no download, so the dialog may analyse at once.
- */
 export async function getPendingTranscriptionDownload(
   itemIds: readonly string[],
   options: { needsWords: boolean },

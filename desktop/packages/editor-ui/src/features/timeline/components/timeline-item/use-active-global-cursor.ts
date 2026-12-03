@@ -23,12 +23,6 @@ export interface ActiveGlobalCursorInput {
   isTrackPushActive: boolean
 }
 
-/**
- * Applies a document-wide cursor class while a clip gesture (trim/roll/ripple/
- * stretch/slip/slide/track-push) is active, so the cursor stays consistent even
- * when the pointer leaves the clip during the drag. Clears on gesture end and
- * unmount. Side-effecting only — returns nothing.
- */
 export function useActiveGlobalCursor({
   isTrimming,
   trimHandle,

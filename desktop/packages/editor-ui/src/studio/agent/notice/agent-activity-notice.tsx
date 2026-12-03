@@ -1,8 +1,3 @@
-/**
- * Mounts the agent activity notice (`./agent-activity`) on the page: the real
- * command store, the app's toast, and the user's own pointer and key presses as
- * the "next user action" that clears it. Renders nothing.
- */
 import { useEffect } from 'react'
 import i18n from 'i18next'
 import { createLogger } from '@/shared/logging/logger'
@@ -15,7 +10,6 @@ import {
 
 const log = createLogger('AgentNotice')
 
-/** "Agent: N edits", in the user's language. */
 export function agentNoticeMessage(count: number): string {
   return i18n.t('editor.agentNotice.edits', {
     count,
@@ -24,10 +18,6 @@ export function agentNoticeMessage(count: number): string {
   })
 }
 
-/**
- * The app's toast. The toaster mounts lazily on `freecut:ensure-toaster`
- * (`src/app.tsx`), like every other toast outside a feature.
- */
 const pageToast: NoticeToast = {
   show(id: string, message: string, phase: NoticePhase) {
     window.dispatchEvent(new Event('freecut:ensure-toaster'))
@@ -54,7 +44,6 @@ export function AgentActivityNotice(): null {
       message: agentNoticeMessage,
     })
     const stop = notice.start()
-    // Only the user's own input counts; a script cannot clear the notice with a synthetic event.
     const onUserInput = (event: Event) => {
       if (event.isTrusted) notice.userAction()
     }

@@ -1,8 +1,3 @@
-//! Layer placement against 0.1.11's own answers (`tests/fixtures/placement-0.1.11.json`, made by
-//! `v2/tools/placement-fixture.mjs` running studio/'s code): the resolved transform, the crop layout and the draw layout
-//! equal to their bits; the context's matrix within a rounding of the sine and cosine (Blink's and Rust's `sin`, `cos`
-//! may differ in the last bit).
-
 use editor_core::transforms::{
     CropSettings, FitMode, Insets, Rect, TransformProperties, layer_matrix, media_crop_layout,
     place_media, resolve_transform,
@@ -57,7 +52,6 @@ fn crop(v: &Value) -> Option<CropSettings> {
     })
 }
 
-/// Equal to the bit (the doubles JavaScript printed read back to the same bits).
 fn same(name: &str, what: &str, ours: f64, theirs: &Value) {
     let theirs = theirs
         .as_f64()
@@ -197,7 +191,6 @@ fn placement_equals_0_1_11() {
             ("f", m.f),
         ] {
             let theirs = e[what].as_f64().unwrap();
-            // a few ulps of the sine and cosine, scaled by the canvas coordinates they multiply
             let tolerance = 1e-12 * (1.0 + canvas.0.max(canvas.1));
             assert!(
                 (ours - theirs).abs() <= tolerance,

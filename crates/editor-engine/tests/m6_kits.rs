@@ -1,9 +1,3 @@
-//! M6 integration check for product kits (`kits::Texts`, `kits::Transitions`, `FrameDrawer::layers_at`):
-//! verifies that a project containing a Vello vector shape (linear gradient + stroke), animated
-//! `textMotion` text, a formatted timed `subtitle` segment, and a Canvas-2D-ported transition
-//! (`barnDoor` and `heartShape`) between two drawn items renders cleanly at both full resolution
-//! and preview scale with zero wgpu errors and visibly changing frames across time.
-
 use editor_core::project::Project;
 use editor_engine::kits::{Effects, Texts, Transitions};
 use editor_engine::scene::{FrameDrawer, place};
@@ -16,7 +10,6 @@ const CANVAS: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 fn readback(gpu: &Gpu, texture: &wgpu::Texture, mut encoder: wgpu::CommandEncoder) -> Vec<u8> {
     let (w, h) = (texture.width(), texture.height());
-    // Rgba16Float = 8 bytes/pixel
     let row = (w * 8).next_multiple_of(256);
     let buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("m6 readback"),
@@ -205,7 +198,6 @@ fn product_kits_draw_text_motion_captions_vello_shapes_and_mask_transitions_at_p
         video: None,
     };
 
-    // Draw at half preview scale (320x180) across textMotion in, barnDoor transition midpoint, and cue 2
     let size = (320u32, 180u32);
     let render_at = |frame: i64| -> Vec<u8> {
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
@@ -240,7 +232,7 @@ fn product_kits_draw_text_motion_captions_vello_shapes_and_mask_transitions_at_p
 
     let f2 = render_at(2);
     let f10 = render_at(10);
-    let f30 = render_at(30); // midpoint of barnDoor transition between two shapes + Cue Two
+    let f30 = render_at(30);
     let f45 = render_at(45);
 
     assert_eq!(errors.load(Ordering::Relaxed), 0, "zero wgpu errors");
@@ -497,7 +489,7 @@ fn unlocked_gpu_combinations_render_cleanly() {
     };
 
     let f5 = render_at(5);
-    let f15 = render_at(15); // midpoint of fade transition on effected + blended bg1 -> bg2
+    let f15 = render_at(15);
     let f25 = render_at(25);
     assert_eq!(errors.load(Ordering::Relaxed), 0, "zero wgpu errors");
     let changed = f5

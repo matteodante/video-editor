@@ -70,8 +70,6 @@ export const TextMotionTimelineLanes = memo(function TextMotionTimelineLanes({
       const durationFrames = Math.max(1, Math.round(drag.startDurationFrames + directedDelta))
       if (durationFrames === drag.currentDurationFrames) return
       drag.currentDurationFrames = durationFrames
-      // Keep the high-frequency preview local to these tiny band rows. A live
-      // item-store write invalidates the full expanded dopesheet on every tick.
       setPreviewDurationBySlot((previous) => ({ ...previous, [drag.slot]: durationFrames }))
     },
     [visibleFrameRange],

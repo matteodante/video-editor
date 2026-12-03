@@ -1,11 +1,6 @@
 import type { Transition } from '@/types/transition'
 import type { TrimHandle } from './trim-utils'
 
-/**
- * Returns true when trimming this item edge would directly edit a transition bridge.
- * - start edge: item is transition incoming clip (rightClipId)
- * - end edge: item is transition outgoing clip (leftClipId)
- */
 export function hasTransitionBridgeAtHandle(
   transitions: Transition[],
   itemId: string,
@@ -28,9 +23,6 @@ export function getTransitionBridgeAtHandle(
   return transitions.find((t) => t.leftClipId === itemId) ?? null
 }
 
-/**
- * Returns true when any of the provided clip IDs participates in any transition.
- */
 export function hasAnyTransitionBridge(
   transitions: Transition[],
   itemIds: Iterable<string>,

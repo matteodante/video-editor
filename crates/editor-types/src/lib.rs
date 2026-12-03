@@ -1,12 +1,7 @@
-//! Types every crate of the v2 engine shares (Master Plan v8, section 2.5). Nothing here depends on FFmpeg, a GPU
-//! API or a platform: a decoder describes its frames with these, and the GPU side reads them, without either knowing
-//! the other.
-
 pub mod blend;
 pub mod compose;
 pub mod text;
 
-/// An exact fraction, as FFmpeg's time bases and frame rates are (`AVRational`), always with a positive denominator.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Rational {
     pub num: i64,
@@ -14,7 +9,6 @@ pub struct Rational {
 }
 
 impl Rational {
-    /// `None` when `den` is zero.
     pub fn new(num: i64, den: i64) -> Option<Self> {
         match den {
             0 => None,
@@ -28,14 +22,10 @@ impl Rational {
     }
 }
 
-/// How a frame's pixels are laid out in memory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PixelFormat {
-    /// 8-bit 4:2:0, a luma plane and an interleaved CbCr plane at half size.
     Nv12,
-    /// 10-bit 4:2:0 in 16-bit words (the 10 bits are the high ones), laid out as NV12.
     P010,
-    /// 10-bit 4:2:2 in 16-bit words (the 10 bits are the high ones), a luma plane and a full-height half-width CbCr plane.
     P210,
 }
 
@@ -47,7 +37,6 @@ impl PixelFormat {
         }
     }
 
-    /// Bytes of one sample in memory.
     pub fn bytes_per_sample(self) -> u32 {
         match self {
             Self::Nv12 => 1,
@@ -55,7 +44,6 @@ impl PixelFormat {
         }
     }
 
-    /// Height in rows of the interleaved CbCr plane for a luma plane of `height` rows.
     pub fn chroma_height(self, height: u32) -> u32 {
         match self {
             Self::Nv12 | Self::P010 => height.div_ceil(2),
@@ -64,7 +52,6 @@ impl PixelFormat {
     }
 }
 
-/// The colour primaries a stream signals (ITU-T H.273 code points, the same numbers as FFmpeg's `AVColorPrimaries`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Primaries {
     Bt709,
@@ -74,7 +61,6 @@ pub enum Primaries {
     Other(u32),
 }
 
-/// The transfer characteristic a stream signals (H.273, FFmpeg's `AVColorTransferCharacteristic`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Transfer {
     /// BT.709 / BT.601 / BT.2020 10-bit: the same camera curve (H.273 values 1, 6, 14).
@@ -87,7 +73,6 @@ pub enum Transfer {
     Other(u32),
 }
 
-/// The YCbCr matrix a stream signals (H.273, FFmpeg's `AVColorSpace`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Matrix {
     Bt709,
@@ -97,7 +82,6 @@ pub enum Matrix {
     Other(u32),
 }
 
-/// Whether the samples use the limited ("video", 16-235 at 8 bits) or the full range.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Range {
     Limited,
@@ -105,8 +89,6 @@ pub enum Range {
     Unspecified,
 }
 
-/// What a stream says about its colour; `Unspecified` stays unspecified here and is resolved by the colour engine,
-/// never silently by a decoder.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ColorInfo {
     pub primaries: Primaries,
@@ -115,10 +97,8 @@ pub struct ColorInfo {
     pub range: Range,
 }
 
-/// What a decoded frame is, apart from where its pixels are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FrameInfo {
-    /// Presentation time in `time_base` units.
     pub pts: i64,
     pub time_base: Rational,
     pub width: u32,
@@ -145,6 +125,17 @@ impl FrameInfo {
 /// mismatch, but relies on the kind. The value may be moved to and dropped on another thread.
 pub unsafe trait NativeSurface: Send + Sync + 'static {
     fn raw(&self) -> *mut core::ffi::c_void;
+}
+
+/// An owned platform hardware decoder device handed from `editor-gpu` to `editor-media` without either crate
+/// depending on the other or `editor-engine` touching `unsafe` or raw pointers.
+///
+/// # Safety
+/// `into_raw` consumes `self` and transfers ownership of one valid, non-null COM reference to a
+/// multithread-protected `ID3D11Device` (Windows). Dropping `self` without calling `into_raw` must release that
+/// reference.
+pub unsafe trait NativeDecoderDevice: Send + Sync + 'static {
+    fn into_raw(self) -> *mut core::ffi::c_void;
 }
 
 #[cfg(test)]

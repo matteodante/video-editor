@@ -3,15 +3,9 @@ import type { CropEdge } from '../utils/crop-gizmo'
 import type { GizmoHandle } from '../types/gizmo'
 import { getScaleCursor, HANDLE_SIZE, ROTATION_HANDLE_OFFSET } from '../utils/coordinate-transform'
 
-/**
- * Scale handle positions (corners and edges).
- */
 const SCALE_HANDLES: GizmoHandle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
 const CORNER_SCALE_HANDLES = new Set<GizmoHandle>(['nw', 'ne', 'se', 'sw'])
 
-/**
- * Screen bounds for the gizmo container.
- */
 interface ScreenBounds {
   left: number
   top: number
@@ -19,43 +13,20 @@ interface ScreenBounds {
   height: number
 }
 
-/**
- * Props for GizmoHandles component.
- */
 interface GizmoHandlesProps {
-  /** Screen bounds of the gizmo */
   bounds: ScreenBounds
-  /** Current rotation of the item (for cursor calculation) */
   rotation: number
-  /** Whether currently interacting (darker border color) */
   isInteracting: boolean
-  /** Whether this is a mask shape (uses cyan instead of orange) */
   isMask?: boolean
-  /** Called when dragging starts on the border (translate) */
   onTranslateStart: (e: React.MouseEvent) => void
-  /** Whether translation is owned by a linked Position property. */
   translateBlocked?: boolean
   translateBlockedLabel?: string
-  /** Called when dragging starts on a scale handle */
   onScaleStart: (handle: GizmoHandle, e: React.MouseEvent) => void
-  /** Called when dragging starts on the rotation handle */
   onRotateStart: (e: React.MouseEvent) => void
-  /** Current crop viewport in screen pixels, relative to the gizmo container */
   cropRect?: { left: number; top: number; width: number; height: number }
-  /** Called when dragging starts on a crop edge handle */
   onCropStart?: (edge: CropEdge, e: React.MouseEvent) => void
 }
 
-/**
- * Shared handle rendering for transform gizmos.
- *
- * Renders:
- * - Dashed selection border
- * - 8 scale handles (corners and edges)
- * - Rotation handle with guide line
- *
- * Used by both TransformGizmo and GroupGizmo.
- */
 export function GizmoHandles({
   bounds,
   rotation,
@@ -69,7 +40,6 @@ export function GizmoHandles({
   cropRect,
   onCropStart,
 }: GizmoHandlesProps) {
-  // Get style for a scale handle
   const getHandleStyle = (handle: GizmoHandle): CSSProperties => {
     const half = HANDLE_SIZE / 2
     const { width, height } = bounds
@@ -94,14 +64,13 @@ export function GizmoHandles({
     }
   }
 
-  // Border color based on mask state and interaction
   const borderColor = isMask
     ? isInteracting
       ? '#0891b2'
-      : '#06b6d4' // Cyan for masks
+      : '#06b6d4'
     : isInteracting
       ? '#ea580c'
-      : '#f97316' // Orange for regular
+      : '#f97316'
 
   return (
     <>

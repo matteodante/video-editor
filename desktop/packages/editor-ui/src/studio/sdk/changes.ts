@@ -189,8 +189,6 @@ function compositionCollections(
   timeline: ProjectTimeline,
   compositionId: string,
 ): TimelineCollections {
-  // A composition that is open for editing replaces the stored content with
-  // the live stores inside `buildTimelineFromStores` (`getEffectiveCompositions`).
   const composition = timeline.compositions?.find((candidate) => candidate.id === compositionId)
   if (!composition) {
     return {
@@ -402,9 +400,6 @@ export function diffChangeBaselines(
     removed: [],
     updated: [],
   }
-  // Another project opened (or the first one): its timeline is a different project, not an edit of the one before.
-  // Only the two projects are named; listing both timelines entry by entry ran to hundreds of lines in an agent's
-  // result (20 Nov 2026: opening the 12-clip reel listed 150 entries, and leaving it listed them again as removed).
   if ((before.project?.id ?? null) !== (after.project?.id ?? null)) {
     diffProject(before.project, after.project, changes)
     return changes

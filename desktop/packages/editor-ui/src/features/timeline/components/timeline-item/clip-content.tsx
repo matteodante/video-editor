@@ -167,12 +167,6 @@ function CompositionFilmstripSegment({
   )
 }
 
-/**
- * Small render buffer: filmstrip/waveform are rendered slightly wider than the
- * clip width.  The parent's overflow:hidden clips the excess invisibly.
- * Protects against sub-frame timing where the CSS variable has updated but
- * React hasn't committed the filmstrip width yet.
- */
 const RENDER_BUFFER = 1.03
 
 interface ClipContentProps {
@@ -271,15 +265,6 @@ function MediaClipLabel({
   )
 }
 
-/**
- * Renders the visual content of a timeline clip based on its type.
- * - Video: 2-row layout — label | filmstrip
- * - Audio: Label row + waveform
- * - Composition (with video): Label | filmstrip | waveform
- * - Text: Text content preview
- * - Adjustment: Effects summary
- * - Image/Shape: Simple label
- */
 type MediaTimelineItem = Extract<TimelineItem, { type: 'video' | 'audio' | 'image' }> & {
   mediaId: string
 }
@@ -331,10 +316,6 @@ interface MediaSourceTiming {
   trimStart: number
   speed: number
   isReversed: boolean
-  /**
-   * DroneClean: the source seconds the clip has advanced at a clip-relative time — its speed
-   * curve and cut remainder, through the one mapping — or `undefined` where `speed` is exact.
-   */
   sourceOffsetAt: ((clipSeconds: number) => number) | undefined
 }
 
@@ -366,7 +347,6 @@ function useMediaSourceTiming(item: MediaTimelineItem, fps: number): MediaSource
         ? (sourceEndFrames / sourceDurationFrames) * mediaDuration
         : sourceEndFrames / sourceFps
 
-  // DroneClean: the filmstrip and waveform ask the one mapping (review finding T8).
   const { type, speedCurve, sourceFrameOffset, speed, isReversed } = item
   const sourceOffsetAt = useMemo(
     () =>
@@ -598,17 +578,6 @@ const DetailedCompositionClipContent = memo(function DetailedCompositionClipCont
   linkedSyncOffsetFrames = null,
 }: ClipContentProps) {
   perfMarkRender('ClipContent')
-  // Keep ClipContent measurements on the SETTLED zoom
-  // (contentPixelsPerSecond) by default. The clip shell itself resizes smoothly
-  // through the live-width percentage geometry layer without rerendering this subtree. Filmstrips
-  // remain on this settled geometry and use their cached repeating cover while
-  // zoom is live. Mounted waveforms independently sample the live zoom at a
-  // bounded redraw cadence, so they stay sharp without putting ClipContent back
-  // on the per-frame zoom hot path.
-  //
-  // preferImmediateRendering (active edit previews — trim/slide) opts back into
-  // the live pps so the content tracks the shell frame-for-frame while the user
-  // is actively dragging an edge, where the settle lag would be distracting.
   const pixelsPerSecond = useTimelineContentPixelsPerSecond(preferImmediateRendering)
   const showWaveforms = useSettingsStore((s) => s.showWaveforms)
   const showVideoFilmstrips = useSettingsStore(
@@ -623,12 +592,10 @@ const DetailedCompositionClipContent = memo(function DetailedCompositionClipCont
     () => Math.max(0, fps > 0 ? (clipWidthFrames / fps) * pixelsPerSecond : 0),
     [clipWidthFrames, fps, pixelsPerSecond],
   )
-  // Small safety buffer - clips the excess via overflow:hidden.
   const renderWidth = Math.ceil(clipWidth * RENDER_BUFFER)
   const clipVisibility = useClipVisibility(clipLeftPx, clipWidth, pixelsPerSecond)
   const isCompositionAudioWrapper = item.type === 'audio' && !!item.compositionId
 
-  // For composition items: find the topmost video in the sub-comp for filmstrip.
   const compositionId =
     item.type === 'composition' || isCompositionAudioWrapper ? item.compositionId : undefined
   const composition = useCompositionsStore(
@@ -643,8 +610,6 @@ const DetailedCompositionClipContent = memo(function DetailedCompositionClipCont
       [compositionId],
     ),
   )
-  // A clip that references a standalone sequence reads "Sequence", a Motion
-  // composition reads "Composition", and a classic pre-comp reads "Compound".
   const isSequenceClip = useSequencesStore(
     useCallback(
       (s) => (compositionId ? s.topLevelSequenceIds.includes(compositionId) : false),
@@ -740,8 +705,6 @@ const DetailedCompositionClipContent = memo(function DetailedCompositionClipCont
     [compositionKindLabel, renderTitleText],
   )
 
-  // Resolve-style visual LOD: a thumbnail needs more real pixel width to remain
-  // legible, while a waveform is still useful in a much narrower clip.
   const showFilmstripContent = clipWidth >= FILMSTRIP_MIN_WIDTH_PX
   const showWaveformContent = clipWidth >= WAVEFORM_MIN_WIDTH_PX
   const showFilmstripRow = showFilmstripContent && showVideoFilmstrips
@@ -771,7 +734,6 @@ const DetailedCompositionClipContent = memo(function DetailedCompositionClipCont
     )
   }
 
-  // Composition item - multi-segment filmstrip from visible sub-comp videos, or label fallback
   if (item.type === 'composition') {
     if (visualSegments.length > 0) {
       return (
@@ -855,7 +817,6 @@ const DetailedCompositionClipContent = memo(function DetailedCompositionClipCont
     )
   }
 
-  // Missing composition data keeps the legacy simple-label fallback.
   return <div className="px-2 py-1 text-xs font-medium truncate">{item.label}</div>
 })
 
@@ -905,10 +866,6 @@ const WidthGatedMediaClipContent = memo(function WidthGatedMediaClipContent(
     linkedSyncOffsetFrames === null ? null : formatSignedFrameDelta(linkedSyncOffsetFrames, fps)
   const syncOffsetBadgeMinWidthPx =
     linkedSyncOffsetLabel === null ? null : getSyncOffsetBadgeMinWidthPx(linkedSyncOffsetLabel)
-  // This selector still evaluates on live zoom updates, but its integer bitmask
-  // changes only when the clip crosses a real-pixel detail boundary. Expensive
-  // filmstrips, waveforms, labels, and icons therefore demote across the gesture
-  // instead of batching hundreds of React commits into the settle frame.
   const mediaLod = useZoomStore(
     useCallback(
       (state) => {
@@ -957,8 +914,6 @@ const WidthGatedMediaClipContent = memo(function WidthGatedMediaClipContent(
       ],
     ),
   )
-  // Intersect with the deferred mask: removed bits disappear immediately,
-  // while ordinary detail promotion can use React's deferred lane.
   const deferredMediaLod = useDeferredValue(mediaLod)
   const visibleMediaLod = mediaLod & deferredMediaLod
   const showVisualDetail = (visibleMediaLod & MEDIA_LOD_VISUAL) !== 0
@@ -998,11 +953,6 @@ const WidthGatedMediaClipContent = memo(function WidthGatedMediaClipContent(
 })
 
 export const ClipContent = memo(function ClipContent(props: ClipContentProps) {
-  // Compact clips already retain the full interactive TimelineItem root. Do
-  // not also mount a label/filmstrip/waveform subtree that cannot be read at
-  // this width. Besides reducing layout work, returning before the width-gated
-  // media component avoids one live zoom-store subscription per compact clip.
-  // Detail is restored only by real-pixel zoom, never by hover or selection.
   if (props.isCompactWidth === true) {
     return null
   }

@@ -1,19 +1,8 @@
-/**
- * Pure pointer-drag decisions for the mask editor overlay.
- *
- * Everything here is a plain answer to a pointer question: what drag does this
- * pen hit start, how does the start vertex move for a canvas delta, which
- * vertices is the pen rubber-banding? The module owns no state, no refs and no
- * canvas context — the overlay keeps the interaction refs, the pointer capture
- * and the store calls, and only sequences these answers around them.
- */
-
 import type { MaskVertex } from '@/types/masks'
 import type { Transform } from '../types/gizmo'
 import type { MaskHit, PenHit } from './mask-editor-hit-testing'
 import { cloneVertices } from './mask-editor-overlay-utils'
 
-/** An edit-mode drag in flight: the control point or shape body being dragged. */
 export type EditDragState =
   | {
       type: 'vertex' | 'handle'
@@ -34,7 +23,6 @@ export type EditDragState =
       hasMoved: boolean
     }
 
-/** The vertex/handle drag an edit-mode hit starts, or null for any other hit. */
 export function createVertexHandleDragState(
   vertices: MaskVertex[],
   hit: MaskHit,
@@ -63,7 +51,6 @@ export function createVertexHandleDragState(
   return null
 }
 
-/** A pen pointer drag in flight: what was grabbed, and where it started. */
 export type PenInteraction =
   | {
       type: 'create'
@@ -80,20 +67,16 @@ export type PenInteraction =
       hasMoved: boolean
     }
 
-/** The store drag a pen interaction switches into. */
 export type PenDragStart =
   | { kind: 'vertex'; index: number }
   | { kind: 'handle'; index: number; handleType: 'in' | 'out' }
 
-/** Minimum planted points before the first anchor can close the path. */
 const PEN_CLOSING_MIN_VERTICES = 3
 
-/** Whether a pen hit means "close the path", which only the first anchor does. */
 function isPenClosingVertex(hit: PenHit, vertexCount: number): boolean {
   return hit.type === 'vertex' && hit.index === 0 && vertexCount >= PEN_CLOSING_MIN_VERTICES
 }
 
-/** The handle a pen hit addresses, or null when it addresses an anchor. */
 export function resolvePenHitHandle(hit: PenHit): 'in' | 'out' | null {
   if (hit.type === 'inHandle') {
     return 'in'
@@ -102,7 +85,6 @@ export function resolvePenHitHandle(hit: PenHit): 'in' | 'out' | null {
   return hit.type === 'outHandle' ? 'out' : null
 }
 
-/** The interaction a pen pointer-down on an existing point or handle starts. */
 export function createPenHitInteraction(params: {
   hit: PenHit
   screenPos: [number, number]
@@ -115,8 +97,6 @@ export function createPenHitInteraction(params: {
   return {
     type: hit.type === 'vertex' ? (isClosingVertex ? 'close-or-drag' : 'vertex') : 'handle',
     vertexIndex: hit.index,
-    // Closing the path drags the anchor's outgoing direction, matching what a
-    // freshly planted point would do.
     handleType: isClosingVertex ? 'out' : resolvePenHitHandle(hit),
     startScreenPos: screenPos,
     startCanvasPos: canvasPos,
@@ -125,7 +105,6 @@ export function createPenHitInteraction(params: {
   }
 }
 
-/** The drag a pen pointer-down starts right away; a closing anchor waits for movement. */
 export function resolvePenPointerDownDragStart(
   hit: PenHit,
   vertexCount: number,
@@ -142,7 +121,6 @@ export function resolvePenPointerDownDragStart(
   return null
 }
 
-/** The drag a moved pen interaction switches into once it passes its threshold. */
 export function resolvePenDragStart(interaction: PenInteraction): PenDragStart | null {
   if (interaction.type === 'create') {
     return null
@@ -158,12 +136,6 @@ export function resolvePenDragStart(interaction: PenInteraction): PenDragStart |
   return handleType ? { kind: 'handle', index: interaction.vertexIndex, handleType } : null
 }
 
-/**
- * Move a dragged vertex or handle by a canvas-space delta, in item units.
- *
- * `smoothTangentOnDrag` is the pen's close-or-drag gesture: it mirrors the
- * anchor's handles (a smooth knot) unless the user breaks tangents.
- */
 export function dragVerticesByCanvasDelta(params: {
   startVertices: MaskVertex[]
   vertexIndex: number

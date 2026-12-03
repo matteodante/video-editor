@@ -28,7 +28,6 @@ interface ShapeMaskControlsProps {
   onMaskInvertChange: (checked: boolean) => void
 }
 
-/** The "use as mask" toggle and the mask type / feather / opacity / invert settings it reveals. */
 export function ShapeMaskControls({
   isMask,
   maskType,

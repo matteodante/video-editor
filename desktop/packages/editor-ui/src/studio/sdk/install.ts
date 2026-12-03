@@ -13,7 +13,6 @@ import { getEditorExtensions } from '@/extensions'
 import type { Studio } from './types'
 
 declare global {
-  // The global the page's scripts see, installed by `installStudio()` below.
   var studio: Studio
 }
 

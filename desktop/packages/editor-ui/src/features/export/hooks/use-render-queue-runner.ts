@@ -1,16 +1,3 @@
-/**
- * Render queue runner.
- *
- * Drains the render queue one job at a time (serial — the WebGPU device is a
- * tab-wide singleton, so concurrent renders would contend and gain nothing).
- * Mount this once near the editor root via <RenderQueueRunner/>; it keeps
- * processing even when the queue panel is closed.
- *
- * The heavy render engine is imported lazily inside the job loop so the
- * always-mounted runner adds (almost) nothing to the editor's main bundle —
- * the engine chunk loads only when the first job starts.
- */
-
 import { useEffect } from 'react'
 import { createLogger, createOperationId } from '@/shared/logging/logger'
 import { getEditorExtensions } from '@/extensions'
@@ -21,7 +8,6 @@ import { registerJobController, unregisterJobController } from '../utils/render-
 
 const log = createLogger('RenderQueue')
 
-// Module-level so React StrictMode's double-mount can't start two drains.
 let running = false
 
 async function renderQueuedJob(job: RenderJob): Promise<void> {
@@ -46,7 +32,6 @@ async function renderQueuedJob(job: RenderJob): Promise<void> {
   store.markRendering(job.id)
 
   try {
-    // Lazy-load the render engine + deps only when a job actually runs.
     const [
       { runRender },
       { trySmartCopyExport },
@@ -113,7 +98,6 @@ async function renderQueuedJob(job: RenderJob): Promise<void> {
       snapshot.masterBusDb,
     )
 
-    // Resolve mediaIds → blob URLs fresh at render time (export never proxies).
     composition.tracks = await resolveMediaUrls(composition.tracks, { useProxy: false })
 
     const workspace = typeof window !== 'undefined' ? window.editorHost?.workspace : undefined
@@ -206,7 +190,6 @@ async function drain(): Promise<void> {
     await renderQueuedJob(job)
   } finally {
     running = false
-    // A slot just freed and the store changed — pick up the next queued job.
     queueMicrotask(() => void drain())
   }
 }

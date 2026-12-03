@@ -94,13 +94,6 @@ import {
 } from './animation-preset-catalogue'
 import { selectPresetSelectedItems } from './preset-selection'
 
-/**
- * Animation preset library (U7, R16): browse and save/apply the project's saved
- * animation presets from the unified Motion workspace. Presentational shell over the
- * storage layer (U5) and apply path (U6); presets incompatible with the current
- * selection render disabled with a reason tooltip. (Per-keyframe easing curves
- * live in the dopesheet's interpolation icon row, not here.)
- */
 export const AnimationPresetLibrary = memo(function AnimationPresetLibrary({
   canvas,
   embedded = false,
@@ -108,11 +101,8 @@ export const AnimationPresetLibrary = memo(function AnimationPresetLibrary({
   itemIds,
 }: {
   canvas: CanvasSettings
-  /** Fill the shared Motion inspector rather than rendering a standalone sidebar. */
   embedded?: boolean
-  /** Edit exposes a compact clip-level surface; Motion keeps the full authoring library. */
   variant?: 'full' | 'edit'
-  /** Optional explicit targets, used to omit linked audio from clip-level animation. */
   itemIds?: string[]
 }) {
   const { t } = useTranslation()
@@ -125,8 +115,6 @@ export const AnimationPresetLibrary = memo(function AnimationPresetLibrary({
     ),
   )
   const selectedItem = selectedItems[0] ?? null
-  // Motion-text stage targets the text items in the selection (the actions
-  // skip non-text items anyway; this also gates the stage's visibility).
   const selectedTextItems = useMemo(
     () => selectedItems.filter((item): item is TextItem => item.type === 'text'),
     [selectedItems],
@@ -142,14 +130,9 @@ export const AnimationPresetLibrary = memo(function AnimationPresetLibrary({
   const [presets, setPresets] = useState<AnimationPreset[]>([])
   const [dialogOpen, setDialogOpen] = useState(false)
   const [bakeDialogOpen, setBakeDialogOpen] = useState(false)
-  // 'replace' (default) clears a preset's target properties before applying so
-  // reapplying an entrance/exit preset swaps it; 'add' layers onto what's there.
   const [applyMode, setApplyMode] = useState<MotionApplyMode>('replace')
   const [searchQuery, setSearchQuery] = useState('')
   const [compatibleOnly, setCompatibleOnly] = useState(false)
-  // Keyframe-preset parameters are authoring inputs, not timeline state. Keep
-  // the live slider state inside MotionPresetControls and expose the current
-  // value through a ref so dragging does not re-render the full preset grid.
   const motionGeneratorSettingsRef = useRef<MotionGeneratorSettings>({
     ...DEFAULT_MOTION_GENERATOR_SETTINGS,
   })
@@ -222,8 +205,6 @@ export const AnimationPresetLibrary = memo(function AnimationPresetLibrary({
       const result = applyAnimationPreset(selectedItem.id, preset, 0, {
         replace: applyMode === 'replace',
       })
-      // Report failure only when nothing was committed. An effect can be added
-      // even if every keyframe clamped out — that still mutated the clip.
       if (
         result.incompatible ||
         (result.applied === 0 && result.addedEffects === 0 && result.appliedProcedural === 0)
@@ -236,9 +217,6 @@ export const AnimationPresetLibrary = memo(function AnimationPresetLibrary({
     [applyMode, selectedItem, t],
   )
 
-  // Built-in motion presets resolve the clip's resting transform, build their
-  // keyframes against it, then commit through the same undo-integrated path as
-  // the text-animation presets.
   const motionPropertySets = useMemo(
     () =>
       new Map(
@@ -250,8 +228,6 @@ export const AnimationPresetLibrary = memo(function AnimationPresetLibrary({
     [selectedItems],
   )
 
-  // Disabled reason for a motion preset on the current selection, or null when
-  // it can apply. Scale presets reflow text, so they are gated for text clips.
   const motionReason = useCallback(
     (preset: MotionPreset): string | null => {
       if (selectedItems.length === 0) return t('editor.animatePresets.selectClipFirst')
@@ -345,9 +321,6 @@ export const AnimationPresetLibrary = memo(function AnimationPresetLibrary({
 
       selectedItems.forEach((item, index) => {
         const itemKeyframes = keyframesByItemId[item.id]
-        // In Replace mode the preset defines this clip's animation, so anchor the
-        // resting pose off the BASE transform, ignoring existing keyframes on any
-        // preset-owned property (they're about to be cleared in this region).
         const anchorKeyframes =
           replace && itemKeyframes
             ? {
@@ -489,9 +462,6 @@ export const AnimationPresetLibrary = memo(function AnimationPresetLibrary({
         }
 
         if (replace) {
-          // Clear every preset-owned property within THIS preset's frame window,
-          // so a new entrance wipes a previous entrance (whatever properties it
-          // used) while an exit at the other end of the clip is left intact.
           const frames = built.map((keyframe) => keyframe.frame)
           const fromFrame = Math.min(...frames)
           const toFrame = Math.max(...frames)
@@ -518,8 +488,6 @@ export const AnimationPresetLibrary = memo(function AnimationPresetLibrary({
         toast.warning(t('editor.animatePresets.applyFailed'))
         return
       }
-      // The action drops keyframes that land inside a transition region; if every
-      // keyframe was dropped nothing was applied, so don't claim success.
       const mergePayloads = replace
         ? payloads
         : payloads.filter((payload) => {
@@ -547,8 +515,6 @@ export const AnimationPresetLibrary = memo(function AnimationPresetLibrary({
     [applyMode, canvas, keyframesByItemId, selectedItems, t],
   )
 
-  // A modulator is "active" when every selected clip already carries it — used
-  // to drive the toggle-off behavior and the button's pressed state.
   const activeModulatorIds = useMemo(() => {
     const active = new Set<string>()
     if (selectedItems.length === 0) return active
@@ -561,9 +527,6 @@ export const AnimationPresetLibrary = memo(function AnimationPresetLibrary({
     return active
   }, [selectedItems])
 
-  // Apply-on-click: attach a parametric modifier with sensible defaults. It runs
-  // live at render time (non-destructive); the per-row flyout tunes it afterward.
-  // Per-item index staggers phase/seed across a multi-clip selection.
   const handleApplyModulator = useCallback(
     (modulator: MotionModulator) => {
       const reason = modulatorReason(modulator)
@@ -606,8 +569,6 @@ export const AnimationPresetLibrary = memo(function AnimationPresetLibrary({
     [selectedItems, t],
   )
 
-  // Live settings of each applied modulator on the first selected clip — seeds
-  // the flyout sliders so they open showing the modifier's current values.
   const modulatorSettingsByType = useMemo(() => {
     const map = new Map<MotionModifierType, ReturnType<typeof getMotionModifierSettings>>()
     for (const modifier of selectedItem?.motionModifiers ?? []) {
@@ -616,9 +577,6 @@ export const AnimationPresetLibrary = memo(function AnimationPresetLibrary({
     return map
   }, [selectedItem])
 
-  // One coalesced undo per flyout drag: snapshot on the first live change, commit
-  // on release. A plain click (no drag) commits directly. Only one flyout opens
-  // at a time, so a single ref tracks the active gesture.
   const modifierEditRef = useRef<ReturnType<typeof beginMotionModifierEdit> | null>(null)
   const buildModifierEditAssignments = useCallback(
     (type: MotionModifierType, settings: ModifierEditSettings) =>
@@ -657,8 +615,6 @@ export const AnimationPresetLibrary = memo(function AnimationPresetLibrary({
     [buildModifierEditAssignments],
   )
 
-  // Bake bridge: any selected clip carrying procedural motion can be flattened
-  // to editable keyframes (drift/breath/shake transforms + audio-pulse effects).
   const hasBakeableMotion = useMemo(
     () =>
       selectedItems.some(
@@ -704,9 +660,6 @@ export const AnimationPresetLibrary = memo(function AnimationPresetLibrary({
     [presets, projectId, t],
   )
 
-  // Compatibility depends only on the presets and the target item, so compute
-  // it once per change rather than per preset on every render (the component
-  // also re-renders on keyframe-selection changes for the easing section).
   const compatibilityByPresetId = useMemo(() => {
     const map = new Map<string, ReturnType<typeof getPresetCompatibility>>()
     if (!selectedItem) return map
@@ -757,7 +710,6 @@ export const AnimationPresetLibrary = memo(function AnimationPresetLibrary({
     selectedTextItems.length,
   )
 
-  // --- "Applied to this clip" summary (state the panel otherwise hides) ---
   const keyframeApplications = useMemo(
     () => collectKeyframeApplications(selectedItemKeyframes, t),
     [selectedItemKeyframes, t],

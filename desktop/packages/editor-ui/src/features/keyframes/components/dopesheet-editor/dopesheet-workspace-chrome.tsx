@@ -1,10 +1,3 @@
-/**
- * Dopesheet workspace chrome.
- * The toolbar, the timing strip and the navigator belong to the default
- * workspace shell only, so they are built after the exclusive (`lanes` and
- * `classic`) shells have already returned: those modes allocate none of this.
- */
-
 import type { ComponentProps, CSSProperties, Dispatch, ReactNode, SetStateAction } from 'react'
 import type { AnimatableProperty } from '@/types/keyframe'
 import { CompactNavigator } from './compact-navigator'
@@ -19,9 +12,7 @@ type ToolbarProps = ComponentProps<typeof DopesheetToolbar>
 type TimingStripProps = ComponentProps<typeof KeyframeTimingStrip>
 type NavigatorProps = ComponentProps<typeof CompactNavigator>
 
-/** Everything the workspace chrome reads, from the editor's resolved state. */
 export interface DopesheetWorkspaceChromeState {
-  // Toolbar
   availableProperties: AnimatableProperty[]
   filterKeyframedOnly: boolean
   setShowKeyframedOnly: Dispatch<SetStateAction<boolean>>
@@ -68,7 +59,6 @@ export interface DopesheetWorkspaceChromeState {
   autoZoomGraphHeight: boolean
   setAutoZoomGraphHeight: Dispatch<SetStateAction<boolean>>
   headerFrameInputs: DopesheetHeaderFrameInputsProps
-  // Timing strip + navigator
   propertyGridStyle: CSSProperties
   viewport: TimingStripProps['viewport']
   contentFrameMax: number
@@ -84,14 +74,12 @@ export interface DopesheetWorkspaceChromeState {
   updateViewport: NavigatorProps['onViewportChange']
 }
 
-/** The elements the workspace shell places around the panes. */
 export interface DopesheetWorkspaceChrome {
   toolbarElement: ReactNode
   timingStripElement: ReactNode
   navigatorElement: ReactNode
 }
 
-/** Builds the workspace-only chrome from one state object. */
 export function buildDopesheetWorkspaceChrome(
   state: DopesheetWorkspaceChromeState,
 ): DopesheetWorkspaceChrome {

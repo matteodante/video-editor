@@ -1,10 +1,3 @@
-/**
- * Isolated Node/ONNX AI inference worker (Electron `utilityProcess`, M11).
- *
- * Spawned lazily on demand by `AiHost` (`ai-host.ts`), loads `@huggingface/transformers` with
- * `onnxruntime-node` and disk-backed caches in `<userData>/models/`, and shuts down automatically
- * after 5 minutes of idle time so steady-state editor memory stays low.
- */
 import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
@@ -85,8 +78,8 @@ function loadTransformers(): TransformersModule {
     path.join(process.cwd(), 'package.json'),
     path.resolve(__dirname, '../package.json'),
     path.resolve(__dirname, '../../package.json'),
-    path.resolve(__dirname, '../../../desktop/package.json'),
-    path.resolve(__dirname, '../../../../desktop/package.json'),
+    path.resolve(__dirname, '../../../video-editor/desktop/package.json'),
+    path.resolve(__dirname, '../../../../video-editor/desktop/package.json'),
   ]
   for (const anchor of candidates) {
     if (!existsSync(anchor)) continue

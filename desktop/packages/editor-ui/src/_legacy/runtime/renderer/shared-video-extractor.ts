@@ -38,7 +38,6 @@ export interface VideoFrameSource {
   getLastFailureKind(): VideoFrameFailureKind
   getDimensions(): { width: number; height: number }
   getDuration(): number
-  /** Whether the source may carry alpha (transparent video). False until init resolves it. */
   getCanBeTransparent(): boolean
   prewarmBatch(
     ctx: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D,
@@ -56,7 +55,6 @@ interface SourceLane {
   extractor: VideoFrameExtractor
   initialized: boolean
   initPromise: Promise<boolean> | null
-  /** Serializes drawFrame calls to prevent concurrent mutable-state corruption. */
   drawLock: Promise<void> | null
 }
 
@@ -114,12 +112,6 @@ let sharedPreviewPoolState:
 const SHOULD_PUBLISH_PREVIEW_EXTRACTOR_STATS =
   import.meta.env.DEV || import.meta.env.MODE === 'perf'
 
-/**
- * The key one item reads one file under, in the pool and in a renderer's
- * `videoExtractors` map. An item normally reads its own source; a clip with a
- * cleaned shadow range reads the cleaned piece inside it, so the file is part of
- * the identity and the two decoders stay apart.
- */
 export function videoExtractorKey(itemId: string, src: string): string {
   return `${itemId}\u0000${src}`
 }
@@ -137,11 +129,6 @@ function publishSharedPreviewPoolStats(): void {
   }
 }
 
-/**
- * Preview canvases (main overlay, scopes, transitions, comparisons) render the
- * same project media. Share their decoder lanes so compatible renderer
- * instances do not each open the same source independently.
- */
 export function acquireSharedPreviewVideoExtractorPool(): SharedPreviewVideoExtractorPoolLease {
   if (!sharedPreviewPoolState) {
     const pool = new SharedVideoExtractorPool({
@@ -271,7 +258,6 @@ class SharedItemVideoSource implements VideoFrameSource {
     return this.pool.isItemBatchPrewarmAvailable(this.itemId, this.src)
   }
 
-  // Shared lanes are owned/disposed by the pool.
   dispose(): void {}
 }
 
@@ -384,8 +370,6 @@ export class SharedVideoExtractorPool {
       const sourceReady = await this.initSource(src)
       if (!sourceReady) return false
 
-      // Serialize drawFrame calls per lane to prevent concurrent mutable-state corruption
-      // inside VideoFrameExtractor (ensureSampleForTimestamp / recoverAndPrime).
       const lane = await this.getInitializedLaneForItem(state, itemId)
       if (!lane) return false
       const prev = lane.drawLock ?? Promise.resolve()
@@ -489,11 +473,6 @@ export class SharedVideoExtractorPool {
     return extractor?.getCanBeTransparent() ?? false
   }
 
-  /**
-   * Batch prewarm via the first lane's extractor. samplesAtTimestamps creates
-   * its own independent decode pipeline, so it doesn't conflict with the
-   * persistent samples() iterator used by drawFrame.
-   */
   async prewarmItemBatch(
     itemId: string,
     src: string,
@@ -651,8 +630,6 @@ export class SharedVideoExtractorPool {
       }
     }
 
-    // Scale to a few lanes per source so simultaneous transition draws can
-    // advance independent decode timelines without per-clip duplication.
     if (bestAssignments > 0 && state.lanes.length < this.maxLanesPerSource) {
       bestLane = state.lanes.length
       state.lanes.push(this.createLane(state.src))

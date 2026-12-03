@@ -121,8 +121,8 @@ function resolveAddonPath() {
 function resolveWebMediaDir() {
   const explicit = argValue('--web-dir=')
   if (explicit) return path.resolve(explicit)
-  const sibling = path.resolve(ROOT_DIR, '../droneclean/cloud/apps/web/public/media')
-  return fs.existsSync(sibling) ? sibling : null
+  const envDir = process.env.FX_DEMO_EXTRA_OUT_DIR?.trim()
+  return envDir && fs.existsSync(envDir) ? path.resolve(envDir) : null
 }
 
 function sleep(ms) {
@@ -457,7 +457,6 @@ async function main() {
     const slowWebp = path.join(DOCS_MEDIA_DIR, 'compare-slowmo.webp')
 
     if (doSlowmo) {
-      // 1. Slow-Mo comparison: 240 frames (4.0 s @ source fps) over a crisp high-motion slice
       const slowSliceFrames = 36
       const slowTotalFrames = 240
 
@@ -550,7 +549,6 @@ async function main() {
     const rsmbWebp = path.join(DOCS_MEDIA_DIR, 'compare-rsmb.webp')
 
     if (doRsmb) {
-      // 2. Motion Blur / RSMB comparison (24 fps cinema export + optional 1x -> 2.6x -> 1x speed ramp)
       const rateRatio = meta.fps / rsmbFps
       const availSource = Math.max(30, meta.nbFrames - startFrame - 2)
       let rsmbTotalFrames

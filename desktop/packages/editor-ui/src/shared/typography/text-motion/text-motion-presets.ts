@@ -1,19 +1,3 @@
-/**
- * Motion-text preset catalog — one entry per id in `text-motion-preset-ids`.
- *
- * A preset is a pure channel builder: eased per-unit progress in, partial
- * {@link GlyphMotionState} out. Travel distances are font-relative
- * (`fontSize` multiples) so presets read the same at any text size; the
- * slide-mask preset travels by `boxWidth` because its whole point is the
- * clip-at-box masked reveal (design D7).
- *
- * Progress conventions:
- * - in presets:  p = 0 → hidden start state, p = 1 → settled (identity).
- * - out presets: p = 0 → settled (identity),  p = 1 → fully exited.
- * - loop presets: p is the raw cycle phase in [0, 1), starting at 0 when the
- *   unit's cycle begins (sine-based presets therefore enter smoothly).
- */
-
 import type { TextMotionEffectBase, TextMotionSlot, TextMotionUnit } from '@/types/text-motion'
 import type {
   TextMotionInEffect,
@@ -38,20 +22,15 @@ export interface TextMotionChannelContext {
   fontSize: number
   boxWidth: number
   boxHeight: number
-  /** Effect intensity, clamped to 0–2 by the evaluator. */
   intensity: number
-  /** Effect seed (deterministic randomness, e.g. shimmer twinkle phase). */
   seed: number
 }
 
 export interface TextMotionPreset {
   id: TextMotionPresetId
   slot: TextMotionSlot
-  /** i18n key: `textMotion.presets.<id>`. */
   labelKey: string
-  /** Default animation unit for the preset. */
   unit: TextMotionUnit
-  /** Default effect parameters (everything but `presetId`). */
   defaults: TextMotionEffectBase
   channels: (easedP: number, ctx: TextMotionChannelContext) => Partial<GlyphMotionState>
 }
@@ -62,11 +41,6 @@ function clamp01(value: number): number {
   return value < 0 ? 0 : value > 1 ? 1 : value
 }
 
-/**
- * Hash a seed to [0, 1). The seed is wrapped small before the sin() hash —
- * large/unbounded seeds collapse sin()-based hashes (see WGSL pitfalls memo;
- * the same failure mode applies in JS).
- */
 function hash01(seed: number): number {
   const wrapped = ((seed % 4096) + 4096) % 4096
   const x = Math.sin(wrapped * 12.9898 + 78.233) * 43758.5453
@@ -102,13 +76,10 @@ function definePreset(input: PresetInput): TextMotionPreset {
 }
 
 const PRESETS: Record<TextMotionPresetId, TextMotionPreset> = {
-  // ── In ────────────────────────────────────────────────────────────────
   typewriter: definePreset({
     id: 'typewriter',
     slot: 'in',
     unit: 'character',
-    // Step/hold reveal lives in the channel fn (alpha 0 until p ≥ 1), so
-    // typewriter needs no special-casing anywhere else.
     defaults: { durationFrames: 1, staggerFrames: 2, easing: 'linear' },
     channels: (p) => ({ alpha: p >= 1 ? 1 : 0 }),
   }),
@@ -166,8 +137,6 @@ const PRESETS: Record<TextMotionPresetId, TextMotionPreset> = {
     slot: 'in',
     unit: 'line',
     defaults: { staggerFrames: 5 },
-    // Travels by boxWidth so the line enters from the box edge; the text
-    // texture clips at the box, giving the masked-reveal look for free.
     channels: (p, ctx) => ({ dx: -(1 - p) * ctx.boxWidth * ctx.intensity }),
   }),
   'wave-in': definePreset({
@@ -181,7 +150,6 @@ const PRESETS: Record<TextMotionPresetId, TextMotionPreset> = {
     }),
   }),
 
-  // ── Out ───────────────────────────────────────────────────────────────
   'fade-down': definePreset({
     id: 'fade-down',
     slot: 'out',
@@ -226,13 +194,10 @@ const PRESETS: Record<TextMotionPresetId, TextMotionPreset> = {
     id: 'typewriter-erase',
     slot: 'out',
     unit: 'character',
-    // Reverse reveal: each character stays visible until its step completes.
-    // Default backward order erases from the end, like backspacing.
     defaults: { durationFrames: 1, staggerFrames: 2, easing: 'linear', order: 'backward' },
     channels: (p) => ({ alpha: p >= 1 ? 0 : 1 }),
   }),
 
-  // ── Loop ──────────────────────────────────────────────────────────────
   pulse: definePreset({
     id: 'pulse',
     slot: 'loop',
@@ -276,10 +241,6 @@ export function getTextMotionPreset(presetId: TextMotionPresetId): TextMotionPre
   return PRESETS[presetId]
 }
 
-/**
- * Build a full effect record for a preset (defaults + seed). Pass a
- * random-ish seed for `order: 'random'` / shimmer variety; defaults to 0.
- */
 export function createTextMotionEffect(
   presetId: TextMotionInPresetId,
   seed?: number,
@@ -298,12 +259,9 @@ export function createTextMotionEffect(
 ): TextMotionEffect
 export function createTextMotionEffect(presetId: TextMotionPresetId, seed = 0): TextMotionEffect {
   const preset = getTextMotionPreset(presetId)
-  // The id unions guarantee the presetId matches its slot's effect type; the
-  // cast just recombines what the overloads keep separate.
   return { ...preset.defaults, presetId, seed } as TextMotionEffect
 }
 
-/** Per-slot preset lists for the UI, in catalog order. */
 export const TEXT_MOTION_IN_PRESETS: readonly TextMotionPreset[] = TEXT_MOTION_IN_PRESET_IDS.map(
   (id) => PRESETS[id],
 )

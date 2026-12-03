@@ -1,20 +1,3 @@
-/**
- * Waveform storage backed by the workspace folder.
- *
- *   media/{mediaId}/cache/waveform/meta.json             ← WaveformMeta (kind:'meta')
- *   media/{mediaId}/cache/waveform/legacy.json           ← WaveformData (pre-bin schema, rare)
- *   media/{mediaId}/cache/waveform/bin-{N}.bin           ← Float32 peaks binary
- *   media/{mediaId}/cache/waveform/bin-{N}.meta.json     ← WaveformBin minus peaks
- *
- * Record ids follow the legacy convention:
- *   - mediaId                       → meta or legacy
- *   - `${mediaId}:bin:${binIndex}`  → bin record
- *
- * This module preserves the exact public API of the legacy IDB module so
- * consumer code doesn't change: saveWaveformRecord discriminates on shape
- * (legacy has no `kind`; meta has kind='meta'; bin has kind='bin').
- */
-
 import type { WaveformBin, WaveformData, WaveformMeta, WaveformRecord } from '@/types/storage'
 import { createLogger } from '@/shared/logging/logger'
 
@@ -54,8 +37,6 @@ function waveformBinMetaPath(mediaId: string, binIndex: number): string[] {
   return [...waveformDir(mediaId), `bin-${binIndex}.meta.json`]
 }
 
-/* ────────────────────────────── Read ─────────────────────────────────── */
-
 type StoredLegacy = Omit<WaveformData, 'peaks'>
 type StoredMeta = WaveformMeta
 type StoredBinMeta = Omit<WaveformBin, 'peaks'>
@@ -91,13 +72,6 @@ async function readBin(
   return { ...meta, peaks }
 }
 
-/* ────────────────────────────── Public API ───────────────────────────── */
-
-/**
- * Legacy getter — returns only pre-bin single-record waveforms.
- * Records with `kind` ('meta' or 'bin') are filtered out, matching
- * the legacy IDB behavior.
- */
 export async function getWaveform(id: string): Promise<WaveformData | undefined> {
   const root = requireWorkspaceRoot()
   try {
@@ -134,7 +108,6 @@ export async function saveWaveformRecord(data: WaveformRecord): Promise<void> {
   const root = requireWorkspaceRoot()
   try {
     if (!('kind' in data)) {
-      // Legacy single-record shape.
       const { peaks, ...rest } = data
       await writeJsonAtomic(root, waveformLegacyPath(data.mediaId), rest)
       await writeBlob(root, [...waveformDir(data.mediaId), 'legacy.bin'], new Uint8Array(peaks))

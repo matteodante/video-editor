@@ -1,14 +1,3 @@
-/**
- * The side work of an import, as the media library runs it (task 8.7, slice I1): the first imported clip's filmstrip and
- * motion data at interactive priority, the other clips' at import priority; proxies stay what the pilot asks for. The
- * queueing is `createImportWork` (`import-work.ts`); this file is the part that knows the library's filmstrip cache and
- * the gyro engine. Motion opens run in the scheduler's `motion` lane, bounded by the machine's memory.
- *
- * Motion data at import is an open of the clip's file on the gyro engine: the engine records the bytes its parsers read
- * into the motion cache (`src/studio/stabilization/motion-cache.ts`, OPFS), and the engine is closed straight away. The
- * next open of the clip, from the clip panel or the export, replays the trace and does not read the file again.
- * A file with no gyro data, or a build without the gyro package, is not an error: the clip simply has no motion data.
- */
 import type { MediaMetadata } from '@/types/storage'
 import { useSettingsStore } from '@/features/settings/stores/settings-store'
 import { emitImportedClip } from './imported-clips'
@@ -76,7 +65,6 @@ function appImportWork(): ImportWork<ImportedClip> {
   return importWork
 }
 
-/** Queues the side work of a freshly imported clip (not a duplicate: its caches already exist) */
 export function queueImportSideWork(clip: ImportedClip): void {
   emitImportedClip(clip.media)
   appImportWork().queue(clip)

@@ -27,7 +27,6 @@ function NewProject() {
       const result = await createProject(data)
 
       if (result.success && result.project) {
-        // Navigate to editor with new project
         navigate({
           to: '/editor/$projectId',
           params: { projectId: result.project.id },

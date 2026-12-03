@@ -11,10 +11,6 @@ export const I18N_STORAGE_KEY = 'freecut-language'
 
 type LocaleTree = Record<string, unknown>
 
-// English is the fallback language and must be available synchronously at
-// module init. Every other base locale loads on demand in
-// loadLanguageResources() — non-English users already await that before first
-// render, so this only removes dead weight from the initial bundle.
 const enBase: LocaleTree = en as LocaleTree
 
 const lazyBaseLocaleModules = import.meta.glob<{ default: LocaleTree }>([
@@ -45,28 +41,20 @@ function normalizePartialSlice(path: string, slice: LocaleTree): LocaleTree {
   return slice
 }
 
-// Eager: English partials only (statically imported, bundled into app-shell).
 const enPartialModules = import.meta.glob<{ default: LocaleTree }>('./locales/partials/en/*.json', {
   eager: true,
 })
 
-// Lazy: non-English partial dirs — loaded on demand when switching language.
-// English partials stay out: they are bundled eagerly above, and
-// loadLanguageResources() early-returns for the default language anyway.
 const lazyPartialModules = import.meta.glob<{ default: LocaleTree }>([
   './locales/partials/*/*.json',
   '!./locales/partials/en/*.json',
 ])
 
-// Build the merged English tree eagerly.
 const enMerged: LocaleTree = structuredClone(enBase)
 for (const [path, mod] of Object.entries(enPartialModules).sort(([a], [b]) => a.localeCompare(b))) {
   deepMerge(enMerged, normalizePartialSlice(path, mod.default ?? {}))
 }
 
-// Only English ships in the initial resources: it is the fallback language,
-// and every other language is added by loadLanguageResources() before the
-// first render or on language switch.
 const resources = {
   [DEFAULT_LANGUAGE]: {
     translation: enMerged,
@@ -82,7 +70,6 @@ void i18n
     supportedLngs: SUPPORTED_LANGUAGE_CODES as string[],
     load: 'currentOnly',
     interpolation: {
-      // React already escapes values to prevent XSS.
       escapeValue: false,
     },
     detection: {
@@ -105,8 +92,22 @@ function syncDocumentLanguage(lng: string): void {
 syncDocumentLanguage(i18n.resolvedLanguage ?? i18n.language ?? DEFAULT_LANGUAGE)
 i18n.on('languageChanged', syncDocumentLanguage)
 
-// Track which languages have been fully loaded (base locale + partials).
 const loadedLanguages = new Set<string>([DEFAULT_LANGUAGE])
+let activeI18nOverrides: Readonly<Record<string, LocaleTree>> = {}
+
+export function applyI18nOverrides(
+  overrides?: Readonly<Record<string, Record<string, unknown>>>,
+): void {
+  activeI18nOverrides = overrides ?? {}
+  for (const lang of loadedLanguages) {
+    const patch = activeI18nOverrides[lang]
+    if (!patch) continue
+    if (lang === DEFAULT_LANGUAGE) {
+      deepMerge(enMerged, patch)
+    }
+    i18n.addResourceBundle(lang, 'translation', structuredClone(patch), true, true)
+  }
+}
 
 export async function loadLanguageResources(lang: string): Promise<void> {
   const resolved = resolveSupportedLanguage(lang)
@@ -123,6 +124,10 @@ export async function loadLanguageResources(lang: string): Promise<void> {
     const mod = await loader()
     deepMerge(tree, normalizePartialSlice(path, mod.default ?? {}))
   }
+  const override = activeI18nOverrides[resolved]
+  if (override) {
+    deepMerge(tree, override)
+  }
   i18n.addResourceBundle(resolved, 'translation', tree, false, true)
   loadedLanguages.add(resolved)
 }
@@ -133,8 +138,6 @@ export async function changeAppLanguage(lang: string): Promise<void> {
   await i18n.changeLanguage(resolved)
 }
 
-// Preload the user's persisted/detected language before first render.
-// Errors are caught so the app still renders with English fallback.
 export const i18nReady: Promise<void> = (async () => {
   const persistedLanguage =
     typeof localStorage === 'undefined' ? null : localStorage.getItem(I18N_STORAGE_KEY)

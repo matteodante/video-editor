@@ -220,8 +220,6 @@ export function createMediaApi(): MediaApi {
     async import(handles, options) {
       const requested = requireHandles(handles)
       const storageMode = requireStorageMode(options?.storageMode)
-      // An empty import asks the browser to read nothing, so it is a no-op
-      // wherever the SDK runs.
       if (requested.length === 0) return []
       requireFileHandleSupport()
 
@@ -247,9 +245,6 @@ export function createMediaApi(): MediaApi {
         })
       }
 
-      // The import action skips handles it cannot read (permission denied, file
-      // gone, the worker rejected the file) and resolves with what it imported.
-      // Nothing imported is a failure the caller must see, not an empty list.
       if (imported.length === 0) {
         throw studioError({
           code: 'MEDIA_UNAVAILABLE',
@@ -264,8 +259,6 @@ export function createMediaApi(): MediaApi {
 
     async remove(ids) {
       const requested = [...new Set(requireMediaIds(ids))]
-      // Validate every id first: a batch that names one missing item deletes
-      // nothing, so the caller fixes the list and retries.
       for (const id of requested) requireMedia(id, 'media.remove', 'ids')
       if (requested.length === 0) return
 
@@ -292,8 +285,6 @@ export function createMediaApi(): MediaApi {
           message: `could not resolve media ${JSON.stringify(id)}: ${failureMessage(error)}`,
         })
       }
-      // The resolver answers an empty string when the record exists but its
-      // bytes do not; the SDK's contract calls that null.
       return resolved === '' ? null : resolved
     },
 
@@ -317,8 +308,6 @@ export function createMediaApi(): MediaApi {
           message: `the transcription failed: ${failureMessage(error)}`,
         })
       }
-      // A cancelled job answered nothing; the caller sees it as a conflict it
-      // can resolve by running the transcription again.
       if (result.status === 'cancelled') {
         throw studioError({
           code: 'CONFLICT',

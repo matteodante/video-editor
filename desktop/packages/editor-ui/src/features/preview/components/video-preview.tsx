@@ -1,11 +1,3 @@
-/**
- * Native v2 preview component mounted directly inside `@editor/ui` (D23 Slice B, replacing 0.1.11's legacy Canvas2D/
- * WebGPU preview player).
- *
- * The native Rust engine (`editor-engine` in an isolated Electron `utilityProcess`) draws every frame, `<VideoViewport/>`
- * presents it over zero-copy shared textures via `HostBridge`, and the interactive overlays (gizmo, masks, corner pin,
- * power windows, spatial points, plus any vertical `extensions.previewOverlays`) sit directly over the viewport.
- */
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { VideoViewport, type Presented } from '@/VideoViewport'
 import { DocumentSync, type ProjectFile } from '@/document-patch'
@@ -93,10 +85,8 @@ type Overlay = NonNullable<VideoPreviewProps['chrome']>
 
 const now = () => performance.timeOrigin + performance.now()
 
-/** The transform values the engine takes in an item's `livePreview.transform` (`editor_core::transforms::TransformOverride`). */
 const LIVE_KEYS = new Set(['x', 'y', 'width', 'height', 'anchorX', 'anchorY', 'rotation', 'opacity', 'cornerRadius'])
 
-/** The fields of the saved timeline that only say where the user looks (they change on a scrub or a zoom, never the picture). */
 const VIEW_ONLY = ['currentFrame', 'zoomLevel', 'scrollPosition'] as const
 
 const MAX_OPEN_RETRIES = 5
@@ -515,7 +505,6 @@ export function createPreviewTransportController(params: PreviewTransportControl
       inFlightRedraw.frame === targetFrame &&
       nowMs - inFlightRedraw.startedAt < 180
     ) {
-      // Keep the current same-frame GPU render alive and queue one follow-up redraw for the newest transform.
       inFlightRedraw.pending = true
       return
     }
@@ -970,8 +959,6 @@ const PreviewBase = memo(function PreviewBase({
     [playerSize.width, playerSize.height, effectiveProject.width, effectiveProject.height, effectiveFps, previewQuality],
   )
 
-  // Leaving the editor closes the engine's project, so its memory goes back at the project list; a resize reopens
-  // through the effect below and never closes.
   useEffect(() => {
     const close = host?.engine?.close
     if (!close) return
@@ -1241,8 +1228,6 @@ const PreviewBase = memo(function PreviewBase({
                 onPresented={onPresented}
                 onSkipped={(n) => record('skipped', { n, at: now() })}
                 onRealtimeFallbehind={(info) => {
-                  // The engine is reopening, or about to (the viewport was resized, the quality changed): frames stop
-                  // until the new stream is up while the audio clock runs on. That is not the render falling behind.
                   if (openInFlightRef.current || opened.current?.host !== host || opened.current?.box !== box) return
                   const pb = usePlaybackStore.getState()
                   if (!pb.isPlaying || pb.playbackRate !== 1) return
@@ -1274,7 +1259,6 @@ const PreviewBase = memo(function PreviewBase({
                 }}
                 onReady={() => {
                   setReady(stream.generation)
-                  // a presenter made again after its device was lost starts black: draw the paused frame again
                   redraw.current?.()
                 }}
                 captureRef={captureRef}

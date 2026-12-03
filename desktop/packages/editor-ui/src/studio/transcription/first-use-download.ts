@@ -11,12 +11,6 @@ export interface FirstUseDownload {
   sizeLabel: string
 }
 
-/**
- * Measured first-use downloads for the engines a user is expected to start with.
- * The other Whisper tiers have no measured size, so the UI stays quiet rather
- * than quoting an estimate as a fact. Parakeet's files live in the onnx-model
- * cache; Whisper's are written by transformers.js.
- */
 export const TRANSCRIPTION_FIRST_USE_DOWNLOADS: Partial<
   Record<MediaTranscriptModel, FirstUseDownload>
 > = {
@@ -37,10 +31,6 @@ export interface PendingTranscriptionDownload {
   sizeLabel: string
 }
 
-/**
- * The download a transcription run with the default model would start right now,
- * or null when the model is already in Cache Storage (or has no measured size).
- */
 export async function getPendingDefaultTranscriptionDownload(): Promise<PendingTranscriptionDownload | null> {
   const model = useSettingsStore.getState().defaultWhisperModel ?? DEFAULT_WHISPER_MODEL
   const download = TRANSCRIPTION_FIRST_USE_DOWNLOADS[model]

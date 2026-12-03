@@ -1,6 +1,5 @@
 import type { DocPageContent } from '../../docs-content'
 
-// L’ordine 11.5 colloca questa pagina subito dopo Testo, didascalie e sottotitoli in Creative Tools.
 const page = {
   order: 11.5,
   slug: 'shapes-masks',

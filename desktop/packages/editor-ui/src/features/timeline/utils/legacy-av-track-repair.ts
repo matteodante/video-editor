@@ -215,8 +215,6 @@ export function makeGeneratedAudioItem(
     sourceDuration: video.sourceDuration,
     sourceFps: video.sourceFps,
     speed: video.speed,
-    // DroneClean: the audio plays the video's own mapping — its speed curve and cut remainder
-    // (review finding T1).
     speedCurve: video.speedCurve,
     sourceFrameOffset: video.sourceFrameOffset,
     volume: video.volume,

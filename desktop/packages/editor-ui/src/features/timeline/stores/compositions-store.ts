@@ -7,15 +7,9 @@ import type { CompositionEditorKind } from '@/types/project'
 import type { CompositionControlSchema } from '@/types/composition-controls'
 import { normalizeSubComposition } from '../utils/sub-composition-normalizer'
 
-/**
- * Sub-composition data — a self-contained mini-timeline stored independently.
- * Multiple CompositionItem instances can reference the same compositionId,
- * enabling reuse of pre-comp contents across the project.
- */
 export interface SubComposition {
   id: string
   name: string
-  /** Missing only in legacy/test inputs; the store normalizer writes sequence. */
   editorKind?: CompositionEditorKind
   items: TimelineItem[]
   tracks: TimelineTrack[]
@@ -26,12 +20,9 @@ export interface SubComposition {
   height: number
   durationInFrames: number
   backgroundColor?: string
-  /** Authored parameters shown on every CompositionItem instance. */
   compositionControls?: CompositionControlSchema
   busAudioEq?: AudioEqSettings
-  /** Per-sequence timeline markers (independent of Main's). */
   markers?: ProjectMarker[]
-  /** Per-sequence in/out playback range. */
   inPoint?: number | null
   outPoint?: number | null
 }

@@ -13,11 +13,6 @@ export type DragInteractionPreamble = ReturnType<typeof useSnapCalculator> & {
   setActiveSnapTarget: SelectionState['setActiveSnapTarget']
 }
 
-/**
- * Shared preamble for pointer-drag item hooks (trim, slip/slide, track push).
- * Subscribes to the stable selection actions plus fps, and wires the magnetic
- * snap calculator for the dragged item.
- */
 export function useDragInteractionPreamble(
   item: TimelineItem,
   timelineDuration: number,

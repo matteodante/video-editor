@@ -44,10 +44,6 @@ export interface PreviewGeometry {
   durationInFrames: number
 }
 
-/**
- * Apply timeline preview deltas to clip geometry without mutating timeline state.
- * Used by transition overlay rendering so bridges move in real time during edits.
- */
 export function applyPreviewGeometryToClip(
   clipId: string,
   baseFrom: number,
@@ -59,7 +55,6 @@ export function applyPreviewGeometryToClip(
 
   const { slide, rolling, ripple } = adjustments
 
-  // Slide preview
   if (slide.itemId === clipId) {
     from += slide.delta
   }
@@ -71,7 +66,6 @@ export function applyPreviewGeometryToClip(
     durationInFrames -= slide.delta
   }
 
-  // Rolling preview
   if (rolling.trimmedItemId === clipId && rolling.handle === 'start') {
     from += rolling.delta
     durationInFrames -= rolling.delta
@@ -87,7 +81,6 @@ export function applyPreviewGeometryToClip(
     durationInFrames -= rolling.delta
   }
 
-  // Ripple preview
   if (ripple.trimmedItemId === clipId) {
     durationInFrames += ripple.delta
   }
@@ -95,12 +88,10 @@ export function applyPreviewGeometryToClip(
     from += ripple.delta
   }
 
-  // Track push preview: shifted items move by delta
   if (adjustments.trackPush?.isShifted) {
     from += adjustments.trackPush.delta
   }
 
-  // Linked edit preview (rate stretch and other generic previews)
   const { linkedEdit } = adjustments
   if (linkedEdit) {
     if (linkedEdit.from !== undefined) from = linkedEdit.from

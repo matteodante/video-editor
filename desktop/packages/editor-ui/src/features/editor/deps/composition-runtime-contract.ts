@@ -1,8 +1,3 @@
-/**
- * Adapter exports for composition-runtime dependencies.
- * Editor modules should import composition-runtime modules from here.
- */
-
 export {
   type AudioSegment,
   type CompoundAudioSegment,

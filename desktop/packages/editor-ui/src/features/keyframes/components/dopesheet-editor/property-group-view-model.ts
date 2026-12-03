@@ -13,7 +13,6 @@ export interface GroupHeaderStateArgs {
   t: TFunction
 }
 
-/** Derived visibility, lock, and reset state for a property group header. */
 export function resolveGroupHeaderState({
   group,
   graphProperties,

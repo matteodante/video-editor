@@ -1,9 +1,3 @@
-/**
- * Iris Transition Renderers
- *
- * Shape-based aperture reveals inspired by editorial NLE iris transitions.
- */
-
 import type { TransitionRegistry, TransitionRenderer } from '../registry'
 import type { TransitionDefinition } from '@/types/transition'
 

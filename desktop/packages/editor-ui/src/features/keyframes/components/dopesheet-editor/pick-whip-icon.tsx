@@ -1,6 +1,5 @@
 import type { SVGProps } from 'react'
 
-/** After Effects-style pick whip: drag from the spiral tail to a source property. */
 export function PickWhipIcon({ className, ...props }: SVGProps<SVGSVGElement>) {
   return (
     <svg

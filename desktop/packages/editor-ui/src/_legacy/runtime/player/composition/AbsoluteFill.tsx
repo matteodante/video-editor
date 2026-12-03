@@ -1,24 +1,11 @@
-/**
- * AbsoluteFill.tsx - Full container positioning component
- *
- * A simple component that fills its parent container absolutely.
- * Replacement for Composition's AbsoluteFill.
- */
-
 import React, { memo, forwardRef } from 'react'
 
 interface AbsoluteFillProps {
-  /** Children to render */
   children?: React.ReactNode
-  /** Custom styles (merged with absolute fill styles) */
   style?: React.CSSProperties
-  /** Custom class name */
   className?: string
 }
 
-/**
- * Base style for absolute fill
- */
 const absoluteFillStyle: React.CSSProperties = {
   position: 'absolute',
   top: 0,
@@ -31,15 +18,8 @@ const absoluteFillStyle: React.CSSProperties = {
   flexDirection: 'column',
 }
 
-/**
- * AbsoluteFill Component
- *
- * Fills its parent container with absolute positioning.
- * Useful as a container for compositing layers.
- */
 export const AbsoluteFill = memo(
   forwardRef<HTMLDivElement, AbsoluteFillProps>(({ children, style, className }, ref) => {
-    // Merge styles
     const mergedStyle = style ? { ...absoluteFillStyle, ...style } : absoluteFillStyle
 
     return (

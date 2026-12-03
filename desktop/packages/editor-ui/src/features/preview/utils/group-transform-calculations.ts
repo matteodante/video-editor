@@ -3,10 +3,6 @@ import { rotatePoint, getTransformCenter } from './coordinate-transform'
 
 const MIN_SIZE = 20
 
-/**
- * Calculate the axis-aligned bounding box that encompasses all rotated items.
- * Accounts for item rotation by computing rotated corner positions.
- */
 export function calculateGroupBounds(
   transforms: Map<string, Transform>,
   canvasWidth: number,
@@ -18,12 +14,10 @@ export function calculateGroupBounds(
   let maxY = -Infinity
 
   for (const transform of transforms.values()) {
-    // Get item center in canvas coordinates
     const center = getTransformCenter(transform, canvasWidth, canvasHeight)
     const halfWidth = transform.width / 2
     const halfHeight = transform.height / 2
 
-    // If no rotation, use simple bounds
     if (transform.rotation === 0) {
       minX = Math.min(minX, center.x - halfWidth)
       minY = Math.min(minY, center.y - halfHeight)
@@ -32,7 +26,6 @@ export function calculateGroupBounds(
       continue
     }
 
-    // With rotation, calculate all 4 corners
     const corners = [
       { x: center.x - halfWidth, y: center.y - halfHeight },
       { x: center.x + halfWidth, y: center.y - halfHeight },
@@ -59,9 +52,6 @@ export function calculateGroupBounds(
   }
 }
 
-/**
- * Initialize group transform state with relative offsets from group center.
- */
 export function initializeGroupState(
   itemIds: string[],
   transforms: Map<string, Transform>,
@@ -78,10 +68,8 @@ export function initializeGroupState(
   const itemRotations = new Map<string, number>()
 
   for (const [id, transform] of transforms) {
-    // Item center in canvas coordinates
     const itemCenter = getTransformCenter(transform, canvasWidth, canvasHeight)
 
-    // Offset from group center
     itemOffsets.set(id, {
       x: itemCenter.x - groupCenter.x,
       y: itemCenter.y - groupCenter.y,
@@ -100,9 +88,6 @@ export function initializeGroupState(
   }
 }
 
-/**
- * Apply group translation to all items.
- */
 export function applyGroupTranslation(
   groupState: GroupTransformState,
   deltaX: number,
@@ -121,10 +106,6 @@ export function applyGroupTranslation(
   return result
 }
 
-/**
- * Apply group scale to all items (Figma-like behavior).
- * Scale is relative to group center, maintaining relative positions.
- */
 export function applyGroupScale(
   groupState: GroupTransformState,
   scaleFactorX: number,
@@ -136,12 +117,10 @@ export function applyGroupScale(
   const result = new Map<string, Transform>()
   const { groupCenter, itemOffsets, itemTransforms } = groupState
 
-  // For aspect ratio lock, use uniform scale
   const scaleFactor = maintainAspectRatio ? Math.max(scaleFactorX, scaleFactorY) : 1
   const finalScaleX = maintainAspectRatio ? scaleFactor : scaleFactorX
   const finalScaleY = maintainAspectRatio ? scaleFactor : scaleFactorY
 
-  // Enforce minimum scale to prevent collapse
   const minScaleX = MIN_SIZE / Math.max(...Array.from(itemTransforms.values()).map((t) => t.width))
   const minScaleY = MIN_SIZE / Math.max(...Array.from(itemTransforms.values()).map((t) => t.height))
   const clampedScaleX = Math.max(minScaleX, finalScaleX)
@@ -150,15 +129,12 @@ export function applyGroupScale(
   for (const [id, startTransform] of itemTransforms) {
     const offset = itemOffsets.get(id)!
 
-    // Scale the offset from group center
     const newOffsetX = offset.x * clampedScaleX
     const newOffsetY = offset.y * clampedScaleY
 
-    // New center in canvas coordinates
     const newCenterX = groupCenter.x + newOffsetX
     const newCenterY = groupCenter.y + newOffsetY
 
-    // Convert back to transform coordinates (offset from canvas center)
     result.set(id, {
       ...startTransform,
       x: newCenterX - canvasWidth / 2,
@@ -171,10 +147,6 @@ export function applyGroupScale(
   return result
 }
 
-/**
- * Apply group rotation to all items (Figma-like behavior).
- * Items rotate around the group center, and their individual rotations are updated.
- */
 export function applyGroupRotation(
   groupState: GroupTransformState,
   rotationDelta: number,
@@ -188,20 +160,16 @@ export function applyGroupRotation(
     const offset = itemOffsets.get(id)!
     const startRotation = itemRotations.get(id)!
 
-    // Calculate item center in canvas coordinates
     const itemCenter: Point = {
       x: groupCenter.x + offset.x,
       y: groupCenter.y + offset.y,
     }
 
-    // Rotate the item center around group center
     const rotatedCenter = rotatePoint(itemCenter, groupCenter, rotationDelta)
 
-    // Convert back to transform coordinates
     const newX = rotatedCenter.x - canvasWidth / 2
     const newY = rotatedCenter.y - canvasHeight / 2
 
-    // Add rotation delta to item's own rotation
     let newRotation = startRotation + rotationDelta
     while (newRotation > 180) newRotation -= 360
     while (newRotation < -180) newRotation += 360
@@ -217,10 +185,6 @@ export function applyGroupRotation(
   return result
 }
 
-/**
- * Calculate scale factor based on corner handle drag.
- * Uses distance from group center similar to single-item scaling.
- */
 export function calculateGroupScaleFactor(
   groupState: GroupTransformState,
   startPoint: Point,
@@ -228,7 +192,6 @@ export function calculateGroupScaleFactor(
 ): number {
   const { groupCenter } = groupState
 
-  // Calculate distances from group center
   const startDist = Math.sqrt(
     Math.pow(startPoint.x - groupCenter.x, 2) + Math.pow(startPoint.y - groupCenter.y, 2),
   )
@@ -236,13 +199,9 @@ export function calculateGroupScaleFactor(
     Math.pow(currentPoint.x - groupCenter.x, 2) + Math.pow(currentPoint.y - groupCenter.y, 2),
   )
 
-  // Avoid division by zero
   return startDist > 0 ? currentDist / startDist : 1
 }
 
-/**
- * Calculate rotation delta based on drag around group center.
- */
 export function calculateGroupRotationDelta(
   groupState: GroupTransformState,
   startPoint: Point,

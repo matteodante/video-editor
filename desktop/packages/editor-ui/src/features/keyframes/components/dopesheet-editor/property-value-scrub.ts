@@ -5,7 +5,6 @@ interface PropertyValueScrubOptions {
   startValue: number
   deltaX: number
   decimals: number
-  /** Value change per horizontal pixel before fine-control modifiers. */
   step?: number
   min?: number
   max?: number
@@ -32,13 +31,11 @@ export function getScrubbedPropertyValue({
   return { value, display: value.toFixed(precision) }
 }
 
-/** Identity fields shared by every in-progress value scrub. */
 export interface ValueScrubPointer {
   property: AnimatableProperty
   pointerId: number
 }
 
-/** Whether a pointer event continues the in-progress scrub of `property`. */
 export function matchesValueScrubPointer<T extends ValueScrubPointer>(
   scrub: T | null,
   event: { pointerId: number },
@@ -47,7 +44,6 @@ export function matchesValueScrubPointer<T extends ValueScrubPointer>(
   return scrub !== null && scrub.pointerId === event.pointerId && scrub.property === property
 }
 
-/** Next value/display for a scrub delta, using the property's own range policy. */
 export function getPropertyScrubbedValue(
   property: AnimatableProperty,
   startValue: number,

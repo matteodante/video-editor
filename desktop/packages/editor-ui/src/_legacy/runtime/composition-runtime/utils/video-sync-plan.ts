@@ -61,8 +61,6 @@ export function getVideoSyncTargetContext(input: {
   const effectiveTargetTime = isPremounted
     ? input.safeTrimBefore / input.sourceFps
     : input.targetTime
-  // Clamp away from the exact video end to avoid browser/decoder quirks
-  // (some decoders stall or return empty frames at the very last sample).
   const END_CLAMP_BUFFER = 0.05
   const clampedTargetTime = Math.min(
     Math.max(0, effectiveTargetTime),
@@ -197,10 +195,6 @@ export function planPlayingVideoDriftCorrection(input: {
 
   const drift = input.currentTime - input.targetTime
   const timeSinceLastSync = input.nowMs - input.lastSyncTimeMs
-  // Asymmetric thresholds: tolerate small negative drift (video can catch up
-  // naturally) but use a larger positive threshold for far-ahead cases where
-  // an immediate seek is needed. The 80ms debounce for the behind case avoids
-  // jitter from transient drift spikes.
   const videoBehind = drift < -0.2
   const videoFarAhead = drift > 0.5
 
@@ -225,9 +219,6 @@ export function planPausedVideoFrameSync(input: {
   }
 }
 
-// Continuous playback drift is corrected by rate. Hard seeks are reserved for
-// actual Clock target discontinuities, because every media seek can restart a
-// keyframe/GOP decode and amplify an overloaded pipeline.
 const LARGE_DRIFT_SECONDS = 0.2
 const MAX_LARGE_DRIFT_RATE_CORRECTION = 0.15
 
@@ -262,7 +253,6 @@ export function planVideoFrameCallbackCorrection(input: {
   targetTime: number
   nominalRate: number
   readyState: number
-  /** True only when the Clock target jumped independently of elapsed playback. */
   targetDiscontinuity?: boolean
 }): VideoFrameCallbackCorrectionPlan {
   const drift = input.currentTime - input.targetTime
@@ -270,9 +260,6 @@ export function planVideoFrameCallbackCorrection(input: {
 
   if (absDrift > LARGE_DRIFT_SECONDS) {
     if (input.readyState >= 1) {
-      // Decoder overload is not a transport discontinuity. Re-seeking the
-      // advancing Clock target would force another keyframe/GOP decode and keep
-      // the media pipeline behind. Only real Clock jumps should hard-seek.
       if (input.targetDiscontinuity) {
         return {
           kind: 'seek',

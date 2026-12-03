@@ -262,13 +262,9 @@ export function createScenesApi(): ScenesApi {
   return {
     async analyze(ids, options) {
       const requested = ids === undefined ? undefined : [...new Set(requireAnalyzeIds(ids))]
-      // Named ids are validated before the pass starts: a batch that names one
-      // missing file analyzes nothing, so the caller fixes the list and retries.
       if (requested) {
         for (const id of requested) requireMedia(id, 'scenes.analyze', 'ids')
       }
-      // One pass at a time, as the editor runs it: a second call while one is
-      // running would silently analyze nothing.
       if (useMediaLibraryStore.getState().analysisProgress) {
         throw studioError({
           code: 'CONFLICT',

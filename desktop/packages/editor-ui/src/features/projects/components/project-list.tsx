@@ -116,7 +116,6 @@ export function ProjectList({ onEditProject, onImportProject }: ProjectListProps
   const [showBulkDeleteDialog, setShowBulkDeleteDialog] = useState(false)
   const [isBulkDeleting, setIsBulkDeleting] = useState(false)
 
-  // Marquee state
   const containerRef = useRef<HTMLDivElement>(null)
   const [marquee, setMarquee] = useState<MarqueeRect | null>(null)
   const marqueeStartRef = useRef<{
@@ -147,7 +146,6 @@ export function ProjectList({ onEditProject, onImportProject }: ProjectListProps
   const uniqueResolutions = useMemo(() => getUniqueResolutions(allProjects), [allProjects])
   const uniqueFps = useMemo(() => getUniqueFps(allProjects), [allProjects])
 
-  // Prune selections that disappear (e.g. after deletion or filtering changes)
   useEffect(() => {
     const visibleIds = new Set(filteredProjects.map((p) => p.id))
     setSelectedIds((prev) => {
@@ -188,12 +186,10 @@ export function ProjectList({ onEditProject, onImportProject }: ProjectListProps
 
   const handleCardClick = useCallback(
     (e: React.MouseEvent, project: Project) => {
-      // If marquee actually dragged, cancel click-selection
       if (marqueeStartRef.current) return
 
       const id = project.id
       if (e.shiftKey && anchorId) {
-        // Range select
         const startIdx = filteredProjects.findIndex((p) => p.id === anchorId)
         const endIdx = filteredProjects.findIndex((p) => p.id === id)
         if (startIdx >= 0 && endIdx >= 0) {
@@ -218,39 +214,32 @@ export function ProjectList({ onEditProject, onImportProject }: ProjectListProps
         return
       }
 
-      // Plain click: select only this one
       setSelectedIds(new Set([id]))
       setAnchorId(id)
     },
     [anchorId, filteredProjects],
   )
 
-  // Marquee/deselect: listen at the document level so it works from the
-  // viewport gutters (outside the centered content container), not just
-  // inside the grid box.
   useEffect(() => {
     const INTERACTIVE_SELECTOR =
       'button, a, input, textarea, select, label, [role="menu"], [role="menuitem"], [role="dialog"], [role="listbox"], [role="combobox"], [role="option"], [role="alertdialog"], [data-project-card], [data-radix-popper-content-wrapper], [data-radix-dialog-overlay]'
 
     const isMarqueeBlocked = (target: EventTarget | null): boolean => {
       if (!(target instanceof Element)) return true
-      // Block if inside any interactive widget, dropdown, or modal
       if (target.closest(INTERACTIVE_SELECTOR)) return true
-      // Block if any modal is open (e.g. Edit dialog, bulk delete confirm)
       if (
         document.querySelector(
           '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]',
         )
       )
         return true
-      // Block in the Trash section — it has its own interactions
       if (target.closest('[data-no-marquee]')) return true
       return false
     }
 
     const handleMouseDown = (e: MouseEvent) => {
       if (e.button !== 0) return
-      if (!containerRef.current) return // ProjectList not mounted
+      if (!containerRef.current) return
       if (isMarqueeBlocked(e.target)) return
 
       const additive = e.ctrlKey || e.metaKey || e.shiftKey
@@ -271,7 +260,6 @@ export function ProjectList({ onEditProject, onImportProject }: ProjectListProps
 
       if (!marquee && Math.hypot(dx, dy) < MARQUEE_DRAG_THRESHOLD) return
 
-      // Viewport-space rectangle
       const x = Math.min(start.x, e.clientX)
       const y = Math.min(start.y, e.clientY)
       const width = Math.abs(dx)
@@ -305,7 +293,6 @@ export function ProjectList({ onEditProject, onImportProject }: ProjectListProps
       marqueeStartRef.current = null
       setMarquee(null)
 
-      // Plain click in the gutter / empty area → deselect
       if (hadStart && !wasMarquee) {
         clearSelection()
       }
@@ -321,7 +308,6 @@ export function ProjectList({ onEditProject, onImportProject }: ProjectListProps
     }
   }, [marquee, clearSelection, selectedIds])
 
-  // Keyboard: Escape clears, Delete triggers bulk delete, Ctrl/Cmd+A selects all
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null

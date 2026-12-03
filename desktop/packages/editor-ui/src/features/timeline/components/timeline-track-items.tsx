@@ -57,11 +57,6 @@ function getTimelineItemPresentation(
   return { item, isDetailEligible, isCompactByWidth }
 }
 
-/**
- * Sparse tracks retain one interactive root per mounted clip. Dense tracks
- * compress compact clips into bounded DOM overview buckets, promoting native
- * TimelineItem roots for selected and detailed clips.
- */
 export const TimelineTrackItems = memo(function TimelineTrackItems({
   trackId,
   trackItems,
@@ -78,9 +73,6 @@ export const TimelineTrackItems = memo(function TimelineTrackItems({
     [trackItems],
   )
   const durationBounds = trackItemDurationBounds ?? visibleItemRangeIndex
-  // Full-track duration bounds are stable while staged culling changes the
-  // visible array. The selector publishes only cohort boundaries/coarse mixed
-  // buckets instead of sorting every newly mounted cohort.
   const compactCohortSignal = useZoomStore(
     useCallback(
       (state) => {

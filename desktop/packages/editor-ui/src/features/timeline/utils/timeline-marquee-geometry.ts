@@ -13,11 +13,6 @@ function readRect(element: Element): Rect {
   }
 }
 
-/**
- * Capture timeline geometry once at marquee activation. Native clip roots win
- * when present; compact density clips use frame geometry plus their track row.
- * Resolving the remaining items is O(n) arithmetic with no per-item DOM query.
- */
 export function resolveTimelineMarqueeItems(
   container: HTMLElement,
   itemIds: ReadonlyArray<string>,
@@ -58,10 +53,6 @@ export function resolveTimelineMarqueeItems(
       return { id, rect: null }
     }
 
-    // Clips resolve their percentage-based horizontal geometry against the
-    // registered content layer, not the wider track row. The row includes
-    // deliberate right-side scroll room; folding that padding into the frame
-    // scale accumulates a visible marquee offset late in long timelines.
     const { rowRect, contentRect } = geometry
     const pixelsPerFrame = contentRect.width / totalFrames
     const left = contentRect.left + item.from * pixelsPerFrame

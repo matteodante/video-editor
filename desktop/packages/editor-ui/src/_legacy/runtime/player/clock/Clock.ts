@@ -3,30 +3,11 @@ import { frameToSeconds, secondsToFrame, toRate, type Rate } from '@/studio/time
 
 const logger = createLogger('Clock')
 
-// DEV-only: cached jitter monitor reference loaded via dynamic import.
-// Typed inline to avoid cross-feature import boundary violation.
 let _devJitterMonitor: {
   recordClockFrame: (frame: number, inTransition: boolean) => void
   setFps: (fps: number) => void
   onPlaybackStart: () => void
 } | null = null
-
-/**
- * Clock.ts - Central timing system for the video player
- *
- * The Clock is the single source of truth for playback timing.
- * It manages:
- * - Current frame/time position
- * - Play/pause state
- * - Playback rate
- * - Frame change events
- *
- * Design principles:
- * - Independent of React render cycle for performance
- * - Event-driven updates to minimize re-renders
- * - Supports both frame-based and time-based operations
- * - Handles variable playback rates
- */
 
 type ClockEventType =
   | 'framechange'
@@ -55,45 +36,31 @@ export interface ClockConfig {
   onEnded?: () => void
 }
 
-/**
- * Clock class - manages playback timing independent of React
- */
 export class Clock {
-  // Configuration
   private _fps: number
-  // The rate as an exact fraction, derived from `_fps`: every conversion between frames and
-  // seconds goes through it, so 59.94 is 60000/1001 and not the double 59.94 (design 1.5, 4.4).
   private _rate: Rate
   private _durationInFrames: number
   private _loop: boolean
   private _onEnded?: () => void
 
-  // State
   private _currentFrame: number
   private _isPlaying: boolean = false
   private _playbackRate: number = 1
 
-  // Animation loop
   private _animationFrameId: number | null = null
   private _playbackStartTime: number = 0
   private _playbackStartFrame: number = 0
 
-  // Audio-as-ground-truth: when set, playback timing derives from the
-  // hardware audio clock (AudioContext.currentTime) instead of
-  // performance.now(). This eliminates audio-video drift by definition.
   private _audioContext: AudioContext | null = null
   private _activeTimeSource: AudioContext | null | undefined
   private _timeSourceOffsetMs = 0
   private _lastNowMs: number | null = null
 
-  // In/out points for range playback
   private _inFrame: number | null = null
   private _outFrame: number | null = null
 
-  // Event listeners
   private _listeners: Map<ClockEventType, Set<ClockEventCallback>> = new Map()
 
-  // Throttling for timeupdate events
   private _lastTimeUpdateEmit: number = 0
   private readonly TIME_UPDATE_INTERVAL_MS = 100
   private readonly _handleVisibilityChange = (): void => {
@@ -116,7 +83,6 @@ export class Clock {
     this._loop = config.loop ?? false
     this._onEnded = config.onEnded
 
-    // Initialize listener maps
     const eventTypes: ClockEventType[] = [
       'framechange',
       'play',
@@ -138,10 +104,6 @@ export class Clock {
       window.addEventListener('pageshow', this._handlePageShow)
     }
   }
-
-  // ============================================
-  // Getters
-  // ============================================
 
   get fps(): number {
     return this._fps
@@ -191,10 +153,6 @@ export class Clock {
     return this._outFrame ?? this._durationInFrames - 1
   }
 
-  // ============================================
-  // Setters
-  // ============================================
-
   set fps(value: number) {
     if (value <= 0) {
       throw new Error('FPS must be positive')
@@ -208,7 +166,6 @@ export class Clock {
       throw new Error('Duration must be positive')
     }
     this._durationInFrames = value
-    // Clamp current frame if it exceeds new duration
     if (this._currentFrame >= value) {
       this.seekToFrame(value - 1)
     }
@@ -218,14 +175,8 @@ export class Clock {
     this._loop = value
   }
 
-  /**
-   * Attach an AudioContext to use as the timing ground truth.
-   * When set and running, the Clock derives elapsed time from the
-   * hardware audio clock instead of performance.now().
-   */
   setAudioContext(ctx: AudioContext | null): void {
     this._audioContext = ctx
-    // Re-anchor if playing so the new time source takes effect immediately
     if (this._isPlaying) {
       this._playbackStartTime = this._now()
       this._playbackStartFrame = this._currentFrame
@@ -239,7 +190,6 @@ export class Clock {
     const oldRate = this._playbackRate
     this._playbackRate = value
 
-    // If playing, reset the playback start point to maintain continuity
     if (this._isPlaying) {
       this._playbackStartTime = this._now()
       this._playbackStartFrame = this._currentFrame
@@ -249,10 +199,6 @@ export class Clock {
       this._emit('ratechange')
     }
   }
-
-  // ============================================
-  // In/Out Point Methods
-  // ============================================
 
   setInPoint(frame: number | null): void {
     if (frame !== null) {
@@ -275,16 +221,11 @@ export class Clock {
     this._outFrame = null
   }
 
-  // ============================================
-  // Playback Control Methods
-  // ============================================
-
   play(): void {
     if (this._isPlaying) {
       return
     }
 
-    // Restart from the opposite boundary when replaying past the active edge.
     if (this._playbackRate >= 0 && this._currentFrame >= this.actualLastFrame) {
       this._currentFrame = this.actualFirstFrame
     } else if (
@@ -328,16 +269,12 @@ export class Clock {
     }
   }
 
-  /**
-   * Seek to a specific frame
-   */
   seekToFrame(frame: number): void {
     const clampedFrame = this._clampFrame(frame)
     const frameChanged = clampedFrame !== this._currentFrame
 
     this._currentFrame = clampedFrame
 
-    // Reset playback reference point if playing
     if (this._isPlaying) {
       this._playbackStartTime = this._now()
       this._playbackStartFrame = clampedFrame
@@ -349,46 +286,27 @@ export class Clock {
     }
   }
 
-  /**
-   * Seek to a specific time in seconds
-   */
   seekToTime(time: number): void {
     this.seekToFrame(secondsToFrame(this._rate, time))
   }
 
-  /**
-   * Move forward by a number of frames
-   */
   stepForward(frames: number = 1): void {
     if (this._isPlaying) return
     this.seekToFrame(this._currentFrame + frames)
   }
 
-  /**
-   * Move backward by a number of frames
-   */
   stepBackward(frames: number = 1): void {
     if (this._isPlaying) return
     this.seekToFrame(this._currentFrame - frames)
   }
 
-  /**
-   * Go to the first frame (or in point)
-   */
   goToStart(): void {
     this.seekToFrame(this.actualFirstFrame)
   }
 
-  /**
-   * Go to the last frame (or out point)
-   */
   goToEnd(): void {
     this.seekToFrame(this.actualLastFrame)
   }
-
-  // ============================================
-  // Event System
-  // ============================================
 
   addEventListener(type: ClockEventType, callback: ClockEventCallback): void {
     const listeners = this._listeners.get(type)
@@ -404,9 +322,6 @@ export class Clock {
     }
   }
 
-  /**
-   * Subscribe to frame changes - returns unsubscribe function
-   */
   onFrameChange(callback: (frame: number) => void): () => void {
     const wrappedCallback: ClockEventCallback = (event) => {
       callback(event.frame)
@@ -415,9 +330,6 @@ export class Clock {
     return () => this.removeEventListener('framechange', wrappedCallback)
   }
 
-  /**
-   * Subscribe to play state changes - returns unsubscribe function
-   */
   onPlayStateChange(callback: (isPlaying: boolean) => void): () => void {
     const playCallback: ClockEventCallback = () => callback(true)
     const pauseCallback: ClockEventCallback = () => callback(false)
@@ -431,34 +343,18 @@ export class Clock {
     }
   }
 
-  // ============================================
-  // Utility Methods
-  // ============================================
-
-  /**
-   * Convert frame number to time in seconds
-   */
   frameToTime(frame: number): number {
     return frameToSeconds(this._rate, frame)
   }
 
-  /**
-   * Convert time in seconds to frame number
-   */
   timeToFrame(time: number): number {
     return secondsToFrame(this._rate, time)
   }
 
-  /**
-   * Check if a frame is within the current in/out range
-   */
   isFrameInRange(frame: number): boolean {
     return frame >= this.actualFirstFrame && frame <= this.actualLastFrame
   }
 
-  /**
-   * Get the current state as an object
-   */
   getState(): ClockEvent {
     return {
       type: 'timeupdate',
@@ -469,9 +365,6 @@ export class Clock {
     }
   }
 
-  /**
-   * Dispose of the clock and clean up resources
-   */
   dispose(): void {
     this._stopAnimationLoop()
     this._listeners.forEach((listeners) => listeners.clear())
@@ -484,24 +377,12 @@ export class Clock {
     }
   }
 
-  // ============================================
-  // Private Methods
-  // ============================================
-
-  /**
-   * Current time in ms from the best available clock.
-   * Prefers AudioContext.currentTime (hardware audio clock) when attached
-   * and running; falls back to performance.now() otherwise.
-   */
   private _now(): number {
     const ctx = this._audioContext
     const nextTimeSource = ctx?.state === 'running' ? ctx : null
     const rawNow = nextTimeSource ? nextTimeSource.currentTime * 1000 : performance.now()
 
     if (nextTimeSource !== this._activeTimeSource) {
-      // AudioContext.currentTime and performance.now() have unrelated epochs.
-      // Resume/suspend can switch sources between two animation frames, so map
-      // the new source onto the existing monotonic timeline before using it.
       this._timeSourceOffsetMs = this._lastNowMs === null ? 0 : this._lastNowMs - rawNow
       this._activeTimeSource = nextTimeSource
     }
@@ -540,10 +421,6 @@ export class Clock {
 
   private _computeFrameAtTime(now: number): number {
     const elapsedMs = now - this._playbackStartTime
-    // Elapsed frames of the timeline, from the rate's fraction: at 59.94 the product
-    // elapsedMs · 60000 is exact in a double (7.2e10 after 20 minutes), so one division
-    // carries the only rounding, ≤ 1e-5 frames over 20 minutes (design 1.5, 4.4). The frame
-    // is always computed from the anchor, never summed, so it cannot drift.
     const framesElapsed =
       ((elapsedMs * this._rate.num) / (1000 * this._rate.den)) * this._playbackRate
 
@@ -603,8 +480,6 @@ export class Clock {
       return
     }
 
-    // Re-anchor to "now" so the next visible RAF continues smoothly instead of
-    // replaying the same background catch-up delta.
     this._playbackStartTime = now
     this._playbackStartFrame = this._currentFrame
   }
@@ -627,7 +502,6 @@ export class Clock {
         return
       }
 
-      // Continue the loop
       this._animationFrameId = requestAnimationFrame(tick)
     }
 
@@ -642,9 +516,6 @@ export class Clock {
   }
 }
 
-/**
- * Factory function to create a Clock instance
- */
 export function createClock(config: ClockConfig): Clock {
   return new Clock(config)
 }

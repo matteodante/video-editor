@@ -42,7 +42,6 @@ export function UnsavedChangesDialog({
       navigate({ to: '/projects' })
     } catch (error) {
       logger.error('Failed to save project:', error)
-      // Keep dialog open on error
     } finally {
       setIsSaving(false)
     }

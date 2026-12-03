@@ -58,11 +58,6 @@ import { createRafCoalescedCallback } from '../utils/raf-coalesced-callback'
 
 const logger = createLogger('Timeline')
 
-/**
- * Track height presets exposed through the track-size flyout. Their heights
- * live in `TRACK_SIZE_PRESET_HEIGHTS`; picking one is a local view preference,
- * not a project edit.
- */
 const TRACK_SIZE_OPTIONS = [
   { id: 'compact', icon: Rows4, labelKey: 'timeline.trackSize.compact' },
   { id: 'medium', icon: Rows3, labelKey: 'timeline.trackSize.medium' },
@@ -70,19 +65,9 @@ const TRACK_SIZE_OPTIONS = [
 ] as const
 
 interface TimelineProps {
-  duration: number // Total timeline duration in seconds
+  duration: number
 }
 
-/**
- * Complete Timeline Component
- *
- * Combines:
- * - TimelineHeader (controls, zoom, snap)
- * - Track Headers Sidebar (track labels and controls)
- * - TimelineContent (markers, playhead, tracks, items)
- *
- * Follows modular architecture with granular Zustand selectors
- */
 export const Timeline = memo(function Timeline({ duration }: TimelineProps) {
   const { t } = useTranslation()
   const editorDensity = useSettingsStore((s) => s.editorDensity)
@@ -96,7 +81,6 @@ export const Timeline = memo(function Timeline({ duration }: TimelineProps) {
     toggleTrackSyncLock,
     toggleTrackSolo,
   } = useTimelineTracks()
-  // Selection state - use granular selectors
   const activeTrackId = useSelectionStore((s) => s.activeTrackId)
   const selectedTrackIds = useSelectionStore((s) => s.selectedTrackIds)
   const setActiveTrack = useSelectionStore((s) => s.setActiveTrack)
@@ -137,7 +121,6 @@ export const Timeline = memo(function Timeline({ duration }: TimelineProps) {
   const closeSpeedCurvePanel = useSpeedCurvePanelStore((s) => s.close)
   const hasTrackSections = videoTracks.length > 0 && audioTracks.length > 0
 
-  // Refs for syncing scroll between track headers and timeline content
   const trackHeadersViewportRef = useRef<HTMLDivElement>(null)
   const trackHeadersRootRef = useRef<HTMLDivElement>(null)
   const timelineContentRef = useRef<HTMLDivElement>(null)
@@ -151,7 +134,6 @@ export const Timeline = memo(function Timeline({ duration }: TimelineProps) {
     null,
   )
 
-  // Store zoom handlers from TimelineContent
   const [zoomHandlers, setZoomHandlers] = useState<{
     handleZoomChange: (newZoom: number) => void
     handleZoomIn: () => void
@@ -159,9 +141,6 @@ export const Timeline = memo(function Timeline({ duration }: TimelineProps) {
     handleZoomToFit: () => void
   } | null>(null)
   const [trackRowsViewportHeight, setTrackRowsViewportHeight] = useState(0)
-  // A/V divider position is a viewport layout preference, persisted globally in
-  // localStorage (null = centered default). Seed the live value once from the
-  // saved preference; the drag handler commits the final value back on mouseup.
   const [sectionDividerPosition, setSectionDividerPosition] = useState<number | null>(
     () => useSettingsStore.getState().timelineSectionDividerPosition,
   )
@@ -212,10 +191,8 @@ export const Timeline = memo(function Timeline({ duration }: TimelineProps) {
     }
   }, [])
 
-  // State for drop indicator (updated via RAF from drag hook)
   const [dropIndicatorIndex, setDropIndicatorIndex] = useState(-1)
 
-  // Granular selector: only re-render when track dragging state actually changes
   const isTrackDragging = useSelectionStore(
     (s) =>
       (s.dragState?.isDragging &&
@@ -283,10 +260,6 @@ export const Timeline = memo(function Timeline({ duration }: TimelineProps) {
     return () => observer.disconnect()
   }, [])
 
-  // Wheel handling in track headers:
-  //   Alt+scroll  = resize track heights in the hovered zone
-  //   Shift+scroll = vertical scroll of the hovered zone
-  //   Ctrl/Cmd+scroll = zoom timeline in/out
   const zoomHandlersRef = useRef(zoomHandlers)
   useEffect(() => {
     zoomHandlersRef.current = zoomHandlers
@@ -379,9 +352,6 @@ export const Timeline = memo(function Timeline({ duration }: TimelineProps) {
           root.style.setProperty('--timeline-audio-zone-height', `${audioZoneHeight}px`)
         }
 
-        // Video tracks grow upward from the divider. Keep both synchronized
-        // scroll surfaces bottom-anchored during the RAF preview so the rows
-        // move with MMB instead of snapping into place on mouse release.
         const videoScrollTop = getBottomAnchoredSectionScrollTop(
           previewLayout.videoPaneHeight,
           videoDisplayHeight,
@@ -405,13 +375,10 @@ export const Timeline = memo(function Timeline({ duration }: TimelineProps) {
           requestedDividerPosition: dragState.startDividerPosition + deltaY,
           trackTitleBarHeight: editorLayout.timelineClipLabelRowHeight,
         })
-        // Preview outside React so the full timeline tree is not reconciled for
-        // every mouse sample. Both panes inherit these values from one root.
         dividerPreview.queue(latestPosition)
       }
 
       const handleMouseUp = () => {
-        // Apply the last pointer sample before the committed render catches up.
         dividerPreview.flush()
         sectionDividerDragRef.current = null
         document.body.style.userSelect = ''
@@ -419,8 +386,6 @@ export const Timeline = memo(function Timeline({ duration }: TimelineProps) {
         window.removeEventListener('mousemove', handleMouseMove)
         window.removeEventListener('mouseup', handleMouseUp)
         setSectionDividerPosition(latestPosition)
-        // Persist to localStorage so the split survives a refresh (one write
-        // per gesture, on release — not on every mousemove frame).
         useSettingsStore.getState().setSetting('timelineSectionDividerPosition', latestPosition)
       }
 
@@ -442,17 +407,11 @@ export const Timeline = memo(function Timeline({ duration }: TimelineProps) {
     (event: React.MouseEvent) => {
       if (event.button !== 1) return
       if (!hasTrackSections) return
-      // Intentional: middle-click anywhere in the timeline area drags the A/V
-      // section divider — headers, ruler, clip rows, everywhere. coderabbitai
-      // flagged this as "hijacking clips/gizmos" in PR #202 review and we
-      // narrowed it to divider-only; that was wrong — MMB is reserved for this
-      // gesture across the whole timeline. Do not re-narrow.
       handleSectionDividerMouseDown(event)
     },
     [handleSectionDividerMouseDown, hasTrackSections],
   )
 
-  // Set the default edit target on mount.
   const tracksLength = tracks.length
   const defaultActiveTrackId = useMemo(() => getDefaultActiveTrackId(tracks), [tracks])
   useEffect(() => {
@@ -529,8 +488,6 @@ export const Timeline = memo(function Timeline({ duration }: TimelineProps) {
     videoTracks.length,
   ])
 
-  // Update drop indicator from shared ref (only during drag)
-  // Only runs RAF loop when track dragging is active to avoid unnecessary renders
   useEffect(() => {
     if (!isTrackDragging) {
       setDropIndicatorIndex(-1)
@@ -550,10 +507,6 @@ export const Timeline = memo(function Timeline({ duration }: TimelineProps) {
     }
   }, [isTrackDragging])
 
-  // Drag visuals: move all dragged track headers together with their clip rows via
-  // direct DOM manipulation. Headers and content rows both carry data-track-id, so the
-  // dragged track's clips ghost-follow the header in lockstep.
-  // This handles groups (header + children move as one) and multi-select drag.
   useEffect(() => {
     if (!isTrackDragging) return
 
@@ -564,9 +517,6 @@ export const Timeline = memo(function Timeline({ duration }: TimelineProps) {
     const container = trackHeadersRootRef.current
     if (!container) return
 
-    // Content clip rows live under the track-sections surface, scoped here so we don't
-    // also match the header rows (both use data-track-id). The row set is stable for
-    // the duration of a track drag, so query it once instead of every frame.
     const headerRows = Array.from(container.querySelectorAll<HTMLElement>('[data-track-id]'))
     const contentRows = Array.from(
       document
@@ -587,8 +537,6 @@ export const Timeline = memo(function Timeline({ duration }: TimelineProps) {
           el.style.boxShadow = '0 4px 6px -1px rgba(0,0,0,0.1)'
         }
       }
-      // Clip rows ghost-follow the header. No horizontal scale here — it would shift the
-      // clips sideways; just translate + dim so the clips track the drag.
       for (const el of contentRows) {
         const trackId = el.getAttribute('data-track-id')
         if (trackId && draggedIds.has(trackId)) {
@@ -604,7 +552,6 @@ export const Timeline = memo(function Timeline({ duration }: TimelineProps) {
     rafId = requestAnimationFrame(updateDragVisuals)
     return () => {
       cancelAnimationFrame(rafId)
-      // Reset styles on all track headers
       for (const el of headerRows) {
         el.style.transform = ''
         el.style.zIndex = ''
@@ -612,7 +559,6 @@ export const Timeline = memo(function Timeline({ duration }: TimelineProps) {
         el.style.transition = ''
         el.style.boxShadow = ''
       }
-      // Reset styles on the clip rows
       for (const el of contentRows) {
         el.style.transform = ''
         el.style.zIndex = ''
@@ -622,15 +568,10 @@ export const Timeline = memo(function Timeline({ duration }: TimelineProps) {
     }
   }, [isTrackDragging])
 
-  // Keyboard shortcut: Escape exits the active composition.
-  // In/out shortcuts are registered by useTimelineShortcuts so they remain
-  // available when the compact Color timeline replaces this component.
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Another focused panel (e.g. Source Monitor) already handled this key.
       if (e.defaultPrevented) return
 
-      // Ignore if typing in an input, textarea, or contenteditable
       const target = e.target as HTMLElement
       if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) {
         return
@@ -638,7 +579,6 @@ export const Timeline = memo(function Timeline({ duration }: TimelineProps) {
 
       const key = e.key.toLowerCase()
 
-      // Escape - exit composition if inside one
       if (key === 'escape' && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
         const navStore = useCompositionNavigationStore.getState()
         if (navStore.activeCompositionId !== null) {
@@ -707,15 +647,9 @@ export const Timeline = memo(function Timeline({ duration }: TimelineProps) {
     }, 0)
   }, [audioTracks, setActiveTrack, setTimelineTracks, tracks, videoTracks])
 
-  // Trigger reflects the persisted preset (saved as a local editor setting).
   const ActiveTrackSizeIcon =
     TRACK_SIZE_OPTIONS.find((option) => option.id === trackSizePreset)?.icon ?? Rows3
 
-  /**
-   * Apply a track-size preset: save the choice locally and re-derive every
-   * track's height from it, dropping any per-track overrides. Not a project
-   * edit — no undo entry, no dirty flag.
-   */
   const handleSelectTrackSize = useCallback((preset: (typeof TRACK_SIZE_OPTIONS)[number]) => {
     applyTrackSizePreset(preset.id)
   }, [])
@@ -753,18 +687,12 @@ export const Timeline = memo(function Timeline({ duration }: TimelineProps) {
     [removeTracks, syncTrackSelectionAfterRemoval, tracks],
   )
 
-  /**
-   * Handle removing selected tracks
-   * Removes all selected tracks or the active track if none selected.
-   * Keeps at least one track in the timeline.
-   */
   const handleRemoveTracks = useCallback(() => {
     const tracksToRemove =
       selectedTrackIds.length > 0 ? [...selectedTrackIds] : activeTrackId ? [activeTrackId] : []
 
     if (tracksToRemove.length === 0) return
 
-    // Don't allow removing all tracks
     const tracksToRemoveSet = new Set(tracksToRemove)
     if (tracksToRemoveSet.size >= tracks.length) {
       logger.warn('Cannot remove all tracks')

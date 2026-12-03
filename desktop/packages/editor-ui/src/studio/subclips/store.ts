@@ -8,7 +8,6 @@ export interface CreateSubclipInput {
   startFrame: number
   endFrame: number
   sourceFps: number
-  /** Parent's frame count: when given, a range past the end of the file is refused. */
   parentFrameCount?: number
 }
 
@@ -17,15 +16,10 @@ interface SubclipsState {
 }
 
 interface SubclipsActions {
-  /** Adds a subclip. Throws a `RangeError` for a bad range or an empty name; nothing is clamped. */
   create: (input: CreateSubclipInput) => Subclip
-  /** Renames one. False when it does not exist or the name is empty. */
   rename: (id: string, name: string) => boolean
-  /** Removes by id; the number removed. Clips already on the timeline are not touched. */
   remove: (ids: readonly string[]) => number
-  /** Removes every subclip of a parent (D6); the records removed. */
   removeForMedia: (mediaId: string) => Subclip[]
-  /** Replaces all records (project open): malformed ones and repeated ids are dropped. */
   setSubclips: (records: readonly unknown[]) => void
   reset: () => void
 }
@@ -94,12 +88,10 @@ export const useSubclipsStore = create<SubclipsState & SubclipsActions>()((set, 
   reset: () => set({ subclips: [] }),
 }))
 
-/** The subclips of one library file, in the order they were made. */
 export function getSubclipsForMedia(mediaId: string): Subclip[] {
   return useSubclipsStore.getState().subclips.filter((subclip) => subclip.mediaId === mediaId)
 }
 
-/** How many subclips deleting these files would also delete: the count the confirmation names. */
 export function countSubclipsForMedia(mediaIds: readonly string[]): number {
   const ids = new Set(mediaIds)
   return useSubclipsStore.getState().subclips.filter((subclip) => ids.has(subclip.mediaId)).length

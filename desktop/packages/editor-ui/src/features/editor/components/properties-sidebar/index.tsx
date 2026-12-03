@@ -54,10 +54,6 @@ function PropertiesPanelLoadingFallback() {
 
 type HeaderItem = Pick<TimelineItem, 'id' | 'label' | 'linkedGroupId' | 'type'>
 
-// Selection headers are derived per items-store update. A module cache keyed on
-// the selection contents returns the same array identity while the selected
-// items' header fields are unchanged, so unrelated item edits don't re-render
-// the sidebar header (previously done by stringifying/parsing a JSON signature).
 let selectedItemHeadersCache: { ids: string[]; headers: HeaderItem[] } | null = null
 
 function areIdListsEqual(previous: readonly string[], next: readonly string[]): boolean {
@@ -180,16 +176,10 @@ function getClipHeader(items: HeaderItem[]) {
   }
 }
 
-/**
- * Properties sidebar - right panel for editing properties.
- * Shows TransitionPanel when a transition is selected, MarkerPanel when a marker
- * is selected, ClipPanel when clips are selected, CanvasPanel otherwise.
- */
 export const PropertiesSidebar = memo(function PropertiesSidebar() {
   const { t } = useTranslation()
   const editorDensity = useSettingsStore((s) => s.editorDensity)
   const editorLayout = getEditorLayout(editorDensity)
-  // Use granular selectors - Zustand v5 best practice
   const rightSidebarOpen = useEditorStore((s) => s.rightSidebarOpen)
   const toggleRightSidebar = useEditorStore((s) => s.toggleRightSidebar)
   const rightSidebarWidth = useEditorStore((s) => s.rightSidebarWidth)
@@ -233,15 +223,11 @@ export const PropertiesSidebar = memo(function PropertiesSidebar() {
   const headerContext = activeClipHeader?.text ?? motionCompositionHeader
   const headerTitle = activeClipHeader?.title ?? motionCompositionHeader ?? undefined
 
-  // Keep the panel content mounted + visible while the collapse animation plays
-  // so it slides out smoothly instead of blinking away. Only switch Activity to
-  // `hidden` (the perf win) once the close animation has actually settled.
   const [contentVisible, setContentVisible] = useState(rightSidebarOpen)
   useEffect(() => {
     if (rightSidebarOpen) setContentVisible(true)
   }, [rightSidebarOpen])
 
-  // Resize handle logic
   const isResizingRef = useRef(false)
   const startXRef = useRef(0)
   const startWidthRef = useRef(0)
@@ -261,7 +247,6 @@ export const PropertiesSidebar = memo(function PropertiesSidebar() {
   useEffect(() => {
     const handleMouseMove = (e: MouseEvent) => {
       if (!isResizingRef.current) return
-      // Dragging left increases width for right sidebar
       const delta = startXRef.current - e.clientX
       const newWidth = clampRightEditorSidebarWidth(startWidthRef.current + delta, editorLayout)
       setRightSidebarWidth(newWidth)

@@ -7,7 +7,7 @@ export const fade: GpuTransitionDefinition = {
   hasDirection: false,
   entryPoint: 'fadeFragment',
   uniformSize: 16,
-  shader: /* wgsl */ `
+  shader: `
 struct FadeParams {
   progress: f32,
   width: f32,
@@ -26,7 +26,7 @@ fn fadeFragment(input: VertexOutput) -> @location(0) vec4f {
 
   // cos²/sin² weights summing to 1, plus a 4% scale drift — mirrors the
   // Canvas2D fade renderer so GPU preview matches CPU export exactly. The
-  // outgoing clip grows from 1 to 1.04 (DroneClean, 20 Nov 2026: FreeCut shrank
+  // outgoing clip grows from 1 to 1.04 (20 Nov 2026: FreeCut shrank
   // it to 0.96, leaving a dark border where only the incoming clip's weight
   // showed), so both clips always cover the frame and need no mask.
   let c = cos(p * PI / 2.0);

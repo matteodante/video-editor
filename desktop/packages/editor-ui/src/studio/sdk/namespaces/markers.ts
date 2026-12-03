@@ -168,8 +168,6 @@ function range(): RangeInfo {
 /** Set or clear the in point; `SET_IN_POINT` also moves a missing out point. */
 function setIn(frame: Frame | null): void {
   if (frame === null) {
-    // No action clears one point (`clearInOutPoints` clears both): the store
-    // setter inside the transaction is what makes this a single undo step.
     transaction('MARKERS_SET_IN', () => {
       useMarkersStore.getState().setInPoint(null)
       useTimelineSettingsStore.getState().markDirty()
@@ -184,7 +182,6 @@ function setIn(frame: Frame | null): void {
 /** Set or clear the out point; `SET_OUT_POINT` also moves a missing in point. */
 function setOut(frame: Frame | null): void {
   if (frame === null) {
-    // See `setIn`: clearing one point has no action of its own.
     transaction('MARKERS_SET_OUT', () => {
       useMarkersStore.getState().setOutPoint(null)
       useTimelineSettingsStore.getState().markDirty()

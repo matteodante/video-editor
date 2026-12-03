@@ -219,8 +219,6 @@ function requirePatchObject(patch: unknown, method: string, argument: string): E
 function pickSettings(patch: ExportSettingsPatch): Partial<ExportSettingsInfo> {
   const fields: Partial<ExportSettingsInfo> = {}
   const source = patch as Partial<Record<keyof ExportSettingsInfo, unknown>>
-  // The field and its value are correlated; a computed key hides that from the
-  // compiler, so the writes go through an index signature.
   const writes = fields as Record<string, unknown>
   for (const field of SETTING_FIELDS) {
     const value = source[field]
@@ -344,8 +342,6 @@ function validateCombination(
   method: string,
   path: string,
 ): void {
-  // An audio export never muxes a video track or captions, so those settings
-  // are not constrained (`validateSettings` does the same, client-renderer.ts:356).
   if (settings.mode === 'audio') return
   validateVideoFormat(settings, fields, method, path)
 }
@@ -394,8 +390,6 @@ export function resolveExportSettings(
   const settings: ExportSettingsInfo = {
     ...current,
     ...fields,
-    // The exporter rounds odd sizes in place (`client-renderer.ts:373-380`), so
-    // the settings this call hands out own their resolution object.
     resolution: { ...(fields.resolution ?? current.resolution) },
   }
   validateCombination(settings, fields, method, argument)

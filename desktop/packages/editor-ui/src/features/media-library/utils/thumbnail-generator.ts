@@ -1,18 +1,10 @@
-/**
- * Thumbnail generation utilities for media library
- *
- * Uses mediabunny for video frame extraction with proper aspect ratio preservation.
- * Images use browser's Image API with aspect ratio preservation.
- * Audio files get a generated waveform placeholder.
- */
-
 import { ensureProResDecoderRegistered } from '@/_legacy/infrastructure/browser/register-prores-decoder'
 import { getMimeType } from './validation'
 
 interface ThumbnailOptions {
-  maxSize?: number // Max dimension (width or height) - aspect ratio preserved
+  maxSize?: number
   quality?: number
-  timestamp?: number // For video, timestamp in seconds
+  timestamp?: number
 }
 
 const DEFAULT_THUMBNAIL_OPTIONS: Required<ThumbnailOptions> = {
@@ -21,13 +13,8 @@ const DEFAULT_THUMBNAIL_OPTIONS: Required<ThumbnailOptions> = {
   timestamp: 1,
 }
 
-// Dynamically import mediabunny (heavy library)
 const loadMediabunny = () => import('mediabunny')
 
-/**
- * Generate thumbnail for video file using mediabunny
- * Preserves aspect ratio - portrait videos stay portrait, landscape stays landscape
- */
 async function generateVideoThumbnail(file: File, options: ThumbnailOptions = {}): Promise<Blob> {
   const opts = { ...DEFAULT_THUMBNAIL_OPTIONS, ...options }
 
@@ -47,18 +34,14 @@ async function generateVideoThumbnail(file: File, options: ThumbnailOptions = {}
       throw new Error('No video track found')
     }
 
-    // Calculate dimensions preserving aspect ratio - larger dimension = maxSize
     const dw = videoTrack.displayWidth || 1
     const dh = videoTrack.displayHeight || 1
     const width = dw > dh ? opts.maxSize : Math.floor((opts.maxSize * dw) / dh)
     const height = dh > dw ? opts.maxSize : Math.floor((opts.maxSize * dh) / dw)
 
-    // Get timestamp, clamped to valid range
     const duration = await input.computeDuration()
     const timestamp = Math.max(0, Math.min(opts.timestamp, duration - 0.1))
 
-    // ProRes decodes through the registered @mediabunny/prores decoder like any other
-    // codec, so CanvasSink handles it directly.
     sink = new CanvasSink(videoTrack, {
       width,
       height,
@@ -72,7 +55,6 @@ async function generateVideoThumbnail(file: File, options: ThumbnailOptions = {}
 
     const canvas = wrapped.canvas as OffscreenCanvas | HTMLCanvasElement
 
-    // Convert to blob
     if ('convertToBlob' in canvas) {
       return canvas.convertToBlob({ type: 'image/webp', quality: opts.quality })
     }
@@ -96,9 +78,6 @@ async function generateVideoThumbnail(file: File, options: ThumbnailOptions = {}
   }
 }
 
-/**
- * Generate thumbnail for audio file (waveform placeholder)
- */
 async function generateAudioThumbnail(file: File, options: ThumbnailOptions = {}): Promise<Blob> {
   const opts = { ...DEFAULT_THUMBNAIL_OPTIONS, ...options }
   const width = opts.maxSize
@@ -115,14 +94,12 @@ async function generateAudioThumbnail(file: File, options: ThumbnailOptions = {}
     canvas.width = width
     canvas.height = height
 
-    // Gradient background
     const gradient = ctx.createLinearGradient(0, 0, width, height)
     gradient.addColorStop(0, '#1a1a1a')
     gradient.addColorStop(1, '#0a0a0a')
     ctx.fillStyle = gradient
     ctx.fillRect(0, 0, width, height)
 
-    // Waveform
     ctx.strokeStyle = '#00ff88'
     ctx.lineWidth = 2
     ctx.beginPath()
@@ -138,7 +115,6 @@ async function generateAudioThumbnail(file: File, options: ThumbnailOptions = {}
     }
     ctx.stroke()
 
-    // Filename
     ctx.fillStyle = '#ffffff'
     ctx.font = 'bold 14px "IBM Plex Sans", sans-serif'
     ctx.textAlign = 'center'
@@ -154,9 +130,6 @@ async function generateAudioThumbnail(file: File, options: ThumbnailOptions = {}
   })
 }
 
-/**
- * Generate thumbnail for image file (resized, preserving aspect ratio)
- */
 async function generateImageThumbnail(file: File, options: ThumbnailOptions = {}): Promise<Blob> {
   const opts = { ...DEFAULT_THUMBNAIL_OPTIONS, ...options }
 
@@ -170,7 +143,6 @@ async function generateImageThumbnail(file: File, options: ThumbnailOptions = {}
     }
 
     img.onload = () => {
-      // Calculate dimensions - larger dimension = maxSize
       const width =
         img.naturalWidth > img.naturalHeight
           ? opts.maxSize
@@ -207,9 +179,6 @@ async function generateImageThumbnail(file: File, options: ThumbnailOptions = {}
   })
 }
 
-/**
- * Generate thumbnail based on file type
- */
 export async function generateThumbnail(file: File, options: ThumbnailOptions = {}): Promise<Blob> {
   const mimeType = getMimeType(file)
 

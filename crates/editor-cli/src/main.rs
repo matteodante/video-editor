@@ -1,22 +1,3 @@
-//! `editor`: the v2 engine without a window or Chromium (Master Plan v8, Step 1's headless entry point; the CLI of
-//! section 10 grows from here).
-//!
-//!   editor probe <file>                              what the file's video stream is, which decoder v2 decodes it
-//!                                                    with, and what 0.1.11's media library records for it, as JSON
-//!   editor frame <file> --at <seconds> --out <png>   the frame on screen at that time, rendered on the GPU
-//!                [--assume-transfer bt709|srgb]      what to take when the file does not say its transfer
-//!   editor render <project.json> --frame <n> --out <png> --media <id>=<file>...
-//!                                                    a frame of a 0.1.11 project, as 0.1.11 draws it
-//!
-//! `render` reads the project file with v2's project reader and draws the frame with the engine's scene
-//! (`editor_engine::scene::FrameDrawer`): video layers from their files (`--media`, one per media id the project uses),
-//! image layers from PNG files the same way; what the engine does not draw yet is refused by name. Held to 0.1.11's
-//! frames by `v2/gates/m1-video`.
-//!
-//! `frame` decodes with the platform's hardware decoder, imports the frame without a copy, converts it to the working
-//! space (linear Rec.2020) and from there to an 8-bit sRGB picture: the same passes the editor will use, not a
-//! separate CPU path.
-
 use editor_core::project::{Content, Project};
 use editor_engine::scene::{FrameDrawer, VideoKit, place};
 use editor_engine::source::{self, Policy, backend_for};
@@ -232,8 +213,6 @@ fn main() -> ExitCode {
 
 const USAGE: &str = "usage: editor probe <file>\n       editor thumbnail <file> --at <seconds> --out <file.png> [--width W] [--height H]\n       editor filmstrip <file> --out-dir <dir> [--count N] [--width W] [--height H]\n       editor proxy <file> --out <file.mp4> [--max-width W] [--max-height H] [--bitrate BPS] [--gop G]\n       editor frame <file> --at <seconds> --out <file.png> [--assume-transfer bt709|srgb] [--reading scene]\n       editor render <project.json> --frame <n> --out <file.png> --media <id>=<file>...\n       editor export <project.json> --out <file> --media <id>=<file>... [--from <n>] [--to <n>] [--codec hevc_main10|h264|prores_422|prores_422_hq] [--audio-codec aac|pcm_s16le|pcm_s24le|none] [--bitrate <bps>] [--audio-bitrate <bps>] [--width W --height H] [--bits-per-pixel <b>] [--scale <1|0.666|0.5>]";
 
-/// `editor export`: frames `from..to` (the project's end when `to` is absent) of the project exported to `out` (M2's
-/// export base: HEVC Main 10 by the platform's hardware encoder, `editor_engine::export`).
 fn resolve_project_media(
     project_file: &Path,
     project: &Project,
@@ -348,7 +327,6 @@ fn export(
     Ok(())
 }
 
-/// An IEEE half float's value.
 fn half_to_f32(h: u16) -> f32 {
     let sign = if h & 0x8000 != 0 { -1.0 } else { 1.0 };
     let exponent = i32::from((h >> 10) & 0x1f);
@@ -360,7 +338,6 @@ fn half_to_f32(h: u16) -> f32 {
     }
 }
 
-/// Every `--media <id>=<file>` given.
 fn media_flags(args: &[String]) -> Result<HashMap<String, PathBuf>, String> {
     let mut media = HashMap::new();
     for (i, a) in args.iter().enumerate() {
@@ -376,7 +353,6 @@ fn media_flags(args: &[String]) -> Result<HashMap<String, PathBuf>, String> {
     Ok(media)
 }
 
-/// A frame of a 0.1.11 project drawn by the engine's scene into a PNG (the module's notes).
 fn render(
     project_file: &Path,
     frame: i64,
@@ -389,7 +365,6 @@ fn render(
     let resolved_media = resolve_project_media(project_file, &project, media);
     let gpu = Gpu::new(false)?;
     let importer = Importer::new(&gpu).map_err(|e| e.0)?;
-    // the media every layer uses, the root's and its sub-compositions', each with its file
     let mut videos_used = HashMap::new();
     let mut pictures = HashMap::new();
     let layers = project.layers().iter().chain(
@@ -437,10 +412,8 @@ fn render(
         source_cache: None,
     };
     let picture_of = |id: &str| pictures.get(id).map(|(p, s)| (p, *s));
-    // read at the precision the compositor computes in, then rounded to 8 bits as 0.1.11's canvas is
     let compositor = Compositor::new(&gpu.device, format);
     let pool = compositor.pool().clone();
-    // effects, adjustment layers, corner pin, text/shapes/captions and all 44 transitions (M4 + M6)
     let effects = editor_engine::kits::Effects::with_pool(&gpu.device, format, pool.clone())?;
     let effect_kit = effects.kit();
     let texts = editor_engine::kits::Texts::new(&gpu.device, format);
@@ -515,7 +488,6 @@ fn render(
         canvas.size(),
     );
     gpu.queue.submit([encoder.finish()]);
-    // the video frames' leases, after the submit that carried them
     videos.retire(&gpu.queue);
     let slice = buffer.slice(..);
     slice.map_async(wgpu::MapMode::Read, |r| r.expect("map"));
@@ -539,7 +511,6 @@ fn render(
     png.write_header()
         .and_then(|mut w| w.write_image_data(&pixels))
         .map_err(|e| e.to_string())?;
-    // a stream the hardware decoder refused, decoded in software: said by name
     for (id, refusal) in videos.refusals() {
         eprintln!("editor: the media `{id}` was decoded in software: {refusal}");
     }
@@ -552,9 +523,6 @@ fn render(
     Ok(())
 }
 
-/// What to take for a stream that does not say its transfer function or primaries: nothing unless asked. `bt709`
-/// reads the codes through BT.709's camera curve; `srgb` treats them as display-referred sRGB values (what a browser
-/// shows). Either assumes BT.709 primaries. The choice is the editor's, so it is never made silently.
 fn assumption(value: Option<&str>) -> Result<Option<Transfer>, String> {
     match value {
         None => Ok(None),
@@ -592,7 +560,6 @@ fn probe(path: &Path) -> Result<(), String> {
     let info = VideoDecoder::probe(path).map_err(|e| e.to_string())?;
     let gpu = Gpu::new(false)?;
     let importer = Importer::new(&gpu).map_err(|e| e.0)?;
-    // which decoder v2 decodes it with (the engine's opening policy), and its first frame
     let (decoded_by, first) = match source::open(&importer, path, Policy::Fallback) {
         Ok(mut decoder) => {
             let by = match decoder.refusal() {
@@ -752,9 +719,6 @@ fn proxy(
     Ok(())
 }
 
-/// `editor frame`: the frame shown at `at`, as the product reads it (D17: the codes taken as display values, chroma
-/// interpolated where the codec sites it), or, with `scene`, through the stream's own transfer function (the reading
-/// D17 set aside, kept for the passthrough parity's comparison of the two).
 fn frame(
     path: &Path,
     at: f64,
@@ -788,7 +752,6 @@ fn frame(
             );
         }
     }
-    // A picture to look at: chroma interpolated where the codec sites it, as a player shows it.
     let conv = if scene {
         Conversion::for_frame(info.format, info.color).map_err(|e| e.0)?
     } else {
@@ -807,8 +770,6 @@ fn frame(
     let to_srgb = LinearToSrgb8::new(&gpu.device);
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
     YuvToLinear::new(&gpu.device).encode(&gpu.device, &mut encoder, &lease.planes, &conv, &linear);
-    // the scene reading's values are linear light, written through sRGB's encoding; the product's are display values
-    // already, written as codes (`round(v x 255)`, as `editor render` writes the compositor's)
     let (read, texel) = if scene {
         to_srgb.encode(&gpu.device, &mut encoder, &linear, &srgb);
         (&srgb, 4)

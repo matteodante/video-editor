@@ -1,11 +1,3 @@
-/**
- * Dopesheet frame targets and guards.
- * Owns which frames a drag may snap to, and which frames reject a new keyframe
- * because they sit inside a transition. Both read the same playhead and the
- * same flattened keyframe list, and both are consulted from event handlers
- * (per drag move and per add), so they stay callbacks rather than state.
- */
-
 import { useCallback, useMemo } from 'react'
 import { toast } from 'sonner'
 import { useTranslation } from 'react-i18next'
@@ -24,13 +16,11 @@ export interface UseDopesheetFrameTargetsOptions {
 }
 
 export interface UseDopesheetFrameTargetsReturn {
-  /** Snaps a frame to the nearest target within the threshold. */
   snapFrame: (frame: number) => number
   isCurrentFrameBlocked: boolean
   notifyKeyframeBlocked: () => void
 }
 
-/** Derives the drag snap targets and the transition-blocked frame guard. */
 export function useDopesheetFrameTargets({
   visibleKeyframes,
   selectedKeyframeIds,
@@ -49,9 +39,6 @@ export function useDopesheetFrameTargets({
     [transitionBlockedRanges, currentFrame],
   )
 
-  // Adds inside a transition region are rejected by the action layer; surface
-  // that instead of failing silently. A fixed toast id prevents stacking on
-  // repeated clicks.
   const notifyKeyframeBlocked = useCallback(() => {
     toast.warning(t('timeline.keyframeEditor.transitionBlocked'), {
       id: 'keyframe-transition-blocked',

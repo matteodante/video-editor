@@ -11,7 +11,6 @@ interface ApplyModeSelectorProps {
   t: (key: string, options?: Record<string, unknown>) => string
 }
 
-/** Replace / merge / layer switch for keyframe-preset applications. */
 export const ApplyModeSelector = memo(function ApplyModeSelector({
   mode,
   onChange,

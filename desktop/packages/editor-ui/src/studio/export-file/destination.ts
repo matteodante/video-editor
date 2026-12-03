@@ -1,21 +1,8 @@
-/**
- * Where the export dialog's file goes (task 3.5): asked before the export starts, written
- * by the muxer as it encodes, and completed or thrown away at the end.
- *
- * - **Desktop app:** the shell's save dialog; the muxer's bytes stream into a hidden temporary file
- *   beside the chosen path and a successful export renames it to the chosen name. A failure or a
- *   cancel removes it, and a file already at that name is never touched until the rename.
- * - **Web build:** `showSaveFilePicker`, where the browser has it: the writable the picker gives is
- *   itself atomic (the browser replaces the file when the stream is closed).
- * - **Neither:** `unsupported`, and the export keeps its old route (a scratch file in the browser's
- *   private storage, then a download).
- */
 import { i18n } from '@/i18n'
 import { getDesktopBridge } from '@/studio/desktop/bridge'
 import { openDestination, type ExportOutputDestination } from './writable'
 import type { ExportFileBridge } from './wire'
 
-/** The extension and the MIME type of what each container writes. */
 const CONTAINERS: Readonly<Record<string, { extension: string; mimeType: string }>> = {
   mp4: { extension: 'mp4', mimeType: 'video/mp4' },
   mov: { extension: 'mov', mimeType: 'video/quicktime' },
@@ -26,7 +13,6 @@ const CONTAINERS: Readonly<Record<string, { extension: string; mimeType: string 
   wav: { extension: 'wav', mimeType: 'audio/wav' },
 }
 
-/** The container a MIME type is written by (smart copy hands over the source file's own type), or null. */
 export function containerForMimeType(mimeType: string): string | null {
   const mime = mimeType.toLowerCase()
   if (mime.includes('webm')) return 'webm'
@@ -39,23 +25,11 @@ export function containerForMimeType(mimeType: string): string | null {
   return null
 }
 
-/** A chosen destination. */
 export interface ExportDestination {
-  /** What the renderer is given (plain data, so the export worker can be handed it). */
   readonly output: ExportOutputDestination
-  /** What the dialog says it was saved as: the full path in the desktop app, the file name in a browser. */
   readonly label: string
-  /**
-   * The absolute path of a file only the desktop's native encoder writes (a `native` choice), else null: every
-   * other destination is written through `output`.
-   */
   readonly nativePath: string | null
-  /**
-   * The export finished: the file takes its name. A subtitle sidecar goes beside it. Answers the file's size in
-   * bytes where the shell knows it (the desktop app), else null.
-   */
   commit(sidecar?: { readonly content: string }): Promise<number | null>
-  /** The export failed or was cancelled: nothing is left, and a file of that name is as it was. */
   discard(): Promise<void>
 }
 
@@ -69,12 +43,9 @@ function exportFileBridge(): ExportFileBridge | undefined {
   return bridge?.exportFile
 }
 
-/** Asks for the file. `declined` is the user closing the dialog; a refusal of the shell throws with its sentence. */
 export async function chooseExportDestination(request: {
   readonly container: string
-  /** The name the dialog suggests, without its extension. */
   readonly baseName: string
-  /** The desktop's native encoder writes the file (the 10-bit export): the path is granted to it, nothing is streamed. */
   readonly native?: true
 }): Promise<ExportDestinationChoice> {
   const container = CONTAINERS[request.container]
@@ -105,7 +76,6 @@ export async function chooseExportDestination(request: {
 
   const shell = exportFileBridge()
   if (shell !== undefined) return chooseInDesktopShell(shell, suggestedName, container.extension, request.native)
-  // The browser's save picker has no native encoder behind it: a native export is the desktop app's alone.
   if (request.native === true) return { status: 'unsupported' }
   if (typeof window !== 'undefined' && typeof window.showSaveFilePicker === 'function') {
     return chooseWithSavePicker(suggestedName, container)
@@ -138,7 +108,6 @@ async function chooseInDesktopShell(
         if (!committed.ok) throw new Error(committed.message)
         return committed.value.size
       },
-      // Best effort by design: the shell also removes the file when the window goes away.
       discard: async () => {
         await shell.discard({ id }).catch(() => undefined)
       },
@@ -170,16 +139,13 @@ async function chooseWithSavePicker(
         if (sidecar !== undefined) downloadText(`${handle.name.replace(/\.[^.]+$/, '')}.srt`, sidecar.content)
         return Promise.resolve(null)
       },
-      // The browser drops its swap file when the writable is aborted; the file the picker made stays as the user left it.
       discard: () => Promise.resolve(),
     },
   }
 }
 
-/** The bytes a smart copy hands over, written in 4 MiB pieces through the same stream the muxer uses. */
 const COPY_PIECE_BYTES = 4 * 1024 * 1024
 
-/** Writes a finished blob into the destination (smart copy: the source file as it is) and answers its size. */
 export async function writeBlobToDestination(
   destination: ExportDestination,
   blob: Blob,

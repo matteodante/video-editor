@@ -1,20 +1,3 @@
-/**
- * Preview Audio Decode Cache
- *
- * Caches decoded AudioBuffers for custom-decoded audio tracks so that
- * split clips from the same source share a single decode.
- *
- * Storage: Decoded audio is persisted to workspace-backed files in 10-second bins
- * (Int16 @ 22050 Hz stereo ~ 0.84 MB/bin). This avoids large single
- * records and allows progressive persistence during decode.
- *
- * On refresh, bins are loaded from the workspace cache in parallel and
- * reassembled into an AudioBuffer with no re-decode needed.
- *
- * Surround (5.1/7.1) sources are downmixed to stereo during decode
- * to keep memory reasonable.
- */
-
 import { createLogger } from '@/shared/logging/logger'
 import { createMediabunnyInputSource } from '@/_legacy/infrastructure/browser/mediabunny-input-source'
 import { createPrimedAudioSampleSink } from '@/studio/media/aac-priming'
@@ -61,15 +44,13 @@ const pendingPlaybackSliceDecodes = new Map<
     promise: Promise<PlaybackAudioSlice>
   }
 >()
-/** LRU access order — most recently accessed at the end. */
 const accessOrder: string[] = []
 
-/** Max audio cache memory budget in bytes (~200MB). */
 const MAX_CACHE_BYTES = 200 * 1024 * 1024
 let currentCacheBytes = 0
 
 function estimateBufferBytes(buffer: AudioBuffer): number {
-  return buffer.numberOfChannels * buffer.length * 4 // Float32 = 4 bytes per sample
+  return buffer.numberOfChannels * buffer.length * 4
 }
 
 function touchCacheEntry(mediaId: string): void {
@@ -97,10 +78,8 @@ const PLAYABLE_PARTIAL_PREROLL_SECONDS = 0.25
 const STARTUP_PLAYABLE_PARTIAL_READY_SECONDS = 1
 const PENDING_PLAYBACK_SLICE_REUSE_HEADROOM_SECONDS = 1
 
-/** Sample rate for persisted preview-audio bins; 22050 Hz is sufficient for preview. */
 const STORAGE_SAMPLE_RATE = 22050
 
-/** Bin duration in seconds for chunked persisted storage. */
 const BIN_DURATION_SEC = 10
 
 export interface PlaybackAudioSlice {
@@ -209,10 +188,6 @@ function rememberPlaybackSlice(mediaId: string, slice: PlaybackAudioSlice): void
   }
 }
 
-// ---------------------------------------------------------------------------
-// Bin key helpers
-// ---------------------------------------------------------------------------
-
 function binKey(mediaId: string, binIndex: number): string {
   return `${mediaId}:bin:${binIndex}`
 }
@@ -221,15 +196,6 @@ function createInputSource(mb: Awaited<typeof import('mediabunny')>, src: Previe
   return createMediabunnyInputSource(mb, src)
 }
 
-// ---------------------------------------------------------------------------
-// Public API
-// ---------------------------------------------------------------------------
-
-/**
- * Get a cached AudioBuffer or decode one via mediabunny.
- * Checks: memory cache -> persisted bins -> decode (persists bins progressively).
- * Concurrent calls for the same mediaId share a single promise.
- */
 function ensureDecodeStarted(mediaId: string, src: PreviewAudioSource): Promise<AudioBuffer> {
   const pending = pendingDecodes.get(mediaId)
   if (pending) return pending
@@ -267,10 +233,6 @@ export async function startPreviewAudioConform(
   mediaId: string,
   src: PreviewAudioSource,
 ): Promise<void> {
-  // Bail before the decode/AudioBuffer rebuild when the conform asset already
-  // exists. Otherwise every time the clip scrolls back into view we pay the
-  // full `loadFromBins` Int16→Float32 reconstruction (~hundreds of ms, on the
-  // main thread) just to feed a WAV that is already persisted.
   if (await isPreviewAudioConformed(mediaId)) {
     return
   }
@@ -296,7 +258,6 @@ export async function startPreviewAudioStartupWarm(
   })
 }
 
-/** Returns true when a full decode/rebuild is currently in progress. */
 export function isPreviewAudioDecodePending(mediaId: string): boolean {
   return pendingDecodes.has(mediaId)
 }
@@ -331,8 +292,6 @@ async function loadPartialFromBins(
   let totalFrames = 0
   const sliceStartTime = startBinIndex * binDurationSec
   let coverageEndTime = sliceStartTime
-  // Load contiguous bins around the requested target until we cover the
-  // desired playback headroom or hit a gap in persisted decode bins.
   for (let i = startBinIndex; i < startBinIndex + 512; i++) {
     const record = await getDecodedPreviewAudio(binKey(mediaId, i))
     if (!(record && 'kind' in record && record.kind === 'bin')) {
@@ -342,7 +301,6 @@ async function loadPartialFromBins(
     if (bin.binIndex !== i || bin.frames <= 0) {
       break
     }
-    // Derive sample rate from first bin when meta is unavailable.
     if (
       storedSampleRate <= 0 &&
       bin.sampleRate &&
@@ -418,10 +376,6 @@ async function decodeAudioWindow(
 
       const safeStartTime = Math.max(0, startTime)
       const targetCoverageEndTime = safeStartTime + Math.max(0.5, durationSeconds)
-      // Use AudioSampleSink here as well as in the proven full-decode path.
-      // AudioBufferSink can fail for custom codecs even after their decoder is
-      // registered, which used to turn a small playback-window request into a
-      // slow full decode and leave transport advancing without audio.
       const sink = await createPrimedAudioSampleSink(mb, input, audioTrack)
 
       let sliceStartTime: number | null = null
@@ -466,8 +420,6 @@ async function decodeAudioWindow(
       }
 
       if (mode === 'sequential') {
-        // A custom decoder may support only forward decoding from the start.
-        // Discard early samples and retain chunks only for the requested window.
         for await (const sample of sink.samples() as AsyncIterable<DecodeAudioSampleData>) {
           try {
             const sampleStartTime = Number.isFinite(sample.timestamp)
@@ -551,18 +503,11 @@ async function decodeAudioWindow(
   }
 }
 
-/**
- * Playback-first helper for custom-decoded audio:
- * returns a bounded buffer around the requested playback position. This path
- * deliberately never starts a whole-file decode: callers retain the returned
- * AudioBuffer, so a long source would otherwise defeat the shared cache budget.
- */
 export async function getOrDecodeAudioSliceForPlayback(
   mediaId: string,
   src: PreviewAudioSource,
   options?: {
     minReadySeconds?: number
-    /** @deprecated Retained for call-site compatibility; window decoding no longer escalates. */
     waitTimeoutMs?: number
     targetTimeSeconds?: number
     preRollSeconds?: number
@@ -605,10 +550,6 @@ export async function getOrDecodeAudioSliceForPlayback(
   const partialDurationSeconds = minReadySeconds + preRollSeconds
   const requiredCoverageEnd = targetTimeSeconds + minReadySeconds
   const partialPromise = (async (): Promise<PlaybackAudioSlice> => {
-    // If bins are already present from a previous run/decode, use them immediately
-    // only when they cover the current target plus enough headroom to keep
-    // playback continuous. Returning a slice that merely contains the current
-    // position can strand the preview path at the tail of the rebuilt bins.
     const immediatePartial = await loadPartialFromBins(
       mediaId,
       targetTimeSeconds,
@@ -676,7 +617,6 @@ export async function getOrDecodeAudioSliceForPlayback(
   }
 }
 
-/** Clear all cached preview audio buffers (call on project unload). */
 export function clearPreviewAudioCache(): void {
   cache.clear()
   playbackSliceCache.clear()
@@ -686,12 +626,6 @@ export function clearPreviewAudioCache(): void {
   log.debug('Preview audio cache cleared')
 }
 
-// ---------------------------------------------------------------------------
-// Off-thread full decode (worker)
-// ---------------------------------------------------------------------------
-
-// Two lanes so a foreground playback-window decode is never stuck behind a slow
-// background full decode on the same worker thread.
 let audioDecodeWorkerManager: ManagedWorker | null = null
 let audioWindowWorkerManager: ManagedWorker | null = null
 let audioDecodeRequestCounter = 0
@@ -704,7 +638,6 @@ function createAudioDecodeWorker(): Worker {
   return new Worker(new URL('./audio-decode-worker.ts', import.meta.url), { type: 'module' })
 }
 
-/** Background lane for full decodes. */
 function getAudioDecodeWorker(): Worker {
   if (!audioDecodeWorkerManager) {
     audioDecodeWorkerManager = createManagedWorker({ createWorker: createAudioDecodeWorker })
@@ -712,7 +645,6 @@ function getAudioDecodeWorker(): Worker {
   return audioDecodeWorkerManager.getWorker()
 }
 
-/** Foreground lane for latency-sensitive playback-window decodes. */
 function getAudioWindowWorker(): Worker {
   if (!audioWindowWorkerManager) {
     audioWindowWorkerManager = createManagedWorker({ createWorker: createAudioDecodeWorker })
@@ -720,11 +652,6 @@ function getAudioWindowWorker(): Worker {
   return audioWindowWorkerManager.getWorker()
 }
 
-/**
- * Resolve a preview-audio source into a form the worker can use. Blobs cross the
- * worker boundary directly; object-URL strings carry along their registry
- * metadata (file handle / fallback blob) so the worker can stream from disk.
- */
 function prepareWorkerSource(src: PreviewAudioSource): {
   src: string | Blob
   sourceMetadata: ObjectUrlSourceMetadata | null
@@ -744,7 +671,6 @@ function decodeFullAudioViaWorker(mediaId: string, src: PreviewAudioSource): Pro
   return new Promise<AudioBuffer>((resolve, reject) => {
     const worker = getAudioDecodeWorker()
     const requestId = `audio-decode-${++audioDecodeRequestCounter}`
-    // Web Workers have no HostBridge, so the main thread persists decoded bins.
     const workspaceRoot = getWorkspaceRoot() ? null : null
     const workerPersistsBins = false
     const persistedBins: DecodedAudioBinData[] = []
@@ -826,12 +752,6 @@ interface AssembleBinInput {
   right: ArrayBuffer
 }
 
-/**
- * Reassemble persisted Int16 bins into Float32 stereo channels on the decode
- * worker so the (potentially ~second-long) dequant loop stays off the main
- * thread. Bin buffers are copied (not transferred) so the caller can fall back
- * to the synchronous main-thread path if the worker errors.
- */
 function assembleBinsViaWorker(
   totalFrames: number,
   bins: AssembleBinInput[],
@@ -933,7 +853,6 @@ function decodeAudioWindowViaWorker(
   })
 }
 
-/** Prefer an off-thread window decode; fall back to the main thread on failure. */
 async function decodeAudioWindowPreferWorker(
   mediaId: string,
   src: PreviewAudioSource,
@@ -955,12 +874,7 @@ async function decodeAudioWindowPreferWorker(
   return decodeAudioWindow(mediaId, src, startTime, durationSeconds, mode)
 }
 
-// ---------------------------------------------------------------------------
-// Load from persisted bins
-// ---------------------------------------------------------------------------
-
 async function loadOrDecodeAudio(mediaId: string, src: PreviewAudioSource): Promise<AudioBuffer> {
-  // Try persisted workspace cache
   try {
     const cached = await getDecodedPreviewAudio(mediaId)
     if (cached && 'kind' in cached && cached.kind === 'meta') {
@@ -971,16 +885,12 @@ async function loadOrDecodeAudio(mediaId: string, src: PreviewAudioSource): Prom
         await deleteDecodedPreviewAudio(mediaId).catch(() => undefined)
       }
     } else if (cached) {
-      // Legacy single-record cache format - remove and re-decode.
       await deleteDecodedPreviewAudio(mediaId).catch(() => undefined)
     }
   } catch (err) {
     log.warn('Failed to load persisted decoded audio, will decode', { mediaId, err })
   }
 
-  // Full decode with progressive bin persistence. Prefer the worker so the
-  // decode + DSP stays off the main thread; fall back to a main-thread decode
-  // when workers are unavailable (e.g. tests) or the worker errors.
   if (canUseAudioDecodeWorker()) {
     try {
       return await decodeFullAudioViaWorker(mediaId, src)
@@ -1009,7 +919,6 @@ async function loadFromBins(meta: DecodedPreviewAudioMeta): Promise<AudioBuffer>
   const leftChannel = buffer.getChannelData(0)
   const rightChannel = buffer.getChannelData(1)
 
-  // Load all bins in parallel
   const binPromises = Array.from({ length: binCount }, (_, i) =>
     getDecodedPreviewAudio(binKey(mediaId, i)),
   )
@@ -1042,9 +951,6 @@ async function loadFromBins(meta: DecodedPreviewAudioMeta): Promise<AudioBuffer>
     throw new Error(`Decoded audio bins incomplete: ${offset}/${totalFrames} frames`)
   }
 
-  // Reassemble off the main thread when possible — the Int16→Float32 dequant is
-  // O(totalFrames) and blocks the main thread for ~hundreds of ms on long clips.
-  // Falls back to the synchronous loop when the worker is unavailable or errors.
   let assembledViaWorker = false
   if (canUseAudioDecodeWorker()) {
     try {
@@ -1080,10 +986,6 @@ async function loadFromBins(meta: DecodedPreviewAudioMeta): Promise<AudioBuffer>
   return buffer
 }
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
 async function buildPreviewStereoBuffer(
   leftChunks: Float32Array[],
   rightChunks: Float32Array[],
@@ -1118,11 +1020,6 @@ async function saveDecodedBin(mediaId: string, bin: DecodedAudioBinData): Promis
   })
 }
 
-/**
- * Downsample, convert to Int16, and persist one bin to workspace-backed storage.
- * Returns persisted Int16 data so playback can be assembled without
- * retaining a massive full-resolution decode in memory.
- */
 async function persistBin(
   mediaId: string,
   binIdx: number,
@@ -1143,11 +1040,6 @@ async function persistBin(
   return bin
 }
 
-/**
- * Assemble persisted Int16 bins into a playback AudioBuffer, then fire-and-forget
- * the WAV conform asset and the decode-complete meta marker. Shared by the
- * main-thread and worker decode paths so their output stays identical.
- */
 function finalizeDecodedAudio(
   mediaId: string,
   persistedBins: DecodedAudioBinData[],
@@ -1166,9 +1058,6 @@ function finalizeDecodedAudio(
   const outLeft = combined.getChannelData(0)
   const outRight = combined.getChannelData(1)
 
-  // Assemble the playback float buffer and a planar Int16 copy in one pass. The
-  // Int16 copy feeds the conform WAV directly, avoiding a redundant
-  // Float32→Int16 re-quantization of the whole buffer.
   const wavLeft = new Int16Array(storedTotalFrames)
   const wavRight = new Int16Array(storedTotalFrames)
   let offset = 0
@@ -1193,7 +1082,6 @@ function finalizeDecodedAudio(
 
   void persistPreviewAudioConformFromInt16(mediaId, wavLeft, wavRight, storedSampleRate)
 
-  // Save meta last as the decode-complete marker.
   void saveDecodedPreviewAudio({
     id: mediaId,
     mediaId,
@@ -1213,10 +1101,6 @@ function finalizeDecodedAudio(
 
   return combined
 }
-
-// ---------------------------------------------------------------------------
-// Full decode with progressive bin persistence
-// ---------------------------------------------------------------------------
 
 async function shouldPreRegisterAc3Decoder(mediaId: string): Promise<boolean> {
   try {
@@ -1265,7 +1149,6 @@ async function decodeFullAudio(
 
       let sampleRate = 48000
 
-      // Per-bin accumulation for progressive persistence
       let binLeftChunks: Float32Array[] = []
       let binRightChunks: Float32Array[] = []
       let binAccumFrames = 0
@@ -1283,12 +1166,10 @@ async function decodeFullAudio(
             sampleRate = sampleData.sampleRate
           }
 
-          // Accumulate for current bin
           binLeftChunks.push(chunk.left)
           binRightChunks.push(chunk.right)
           binAccumFrames += chunk.frameCount
 
-          // Flush bin when it reaches the target duration
           const binFramesAtSource = BIN_DURATION_SEC * sampleRate
           if (binAccumFrames >= binFramesAtSource) {
             binFlushPromises.push(
@@ -1311,7 +1192,6 @@ async function decodeFullAudio(
         }
       }
 
-      // Flush final partial bin
       if (binAccumFrames > 0) {
         binFlushPromises.push(
           persistBin(mediaId, binIndex, binLeftChunks, binRightChunks, binAccumFrames, sampleRate),
@@ -1319,7 +1199,6 @@ async function decodeFullAudio(
         binIndex++
       }
 
-      // Wait for all bins and assemble playback buffer from downsampled bins.
       const totalBins = binIndex
       const persistedBins = await Promise.all(binFlushPromises)
       return finalizeDecodedAudio(mediaId, persistedBins, totalBins)

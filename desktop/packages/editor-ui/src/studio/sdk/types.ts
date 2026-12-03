@@ -12,10 +12,6 @@
  * keep in seconds (audio fades, subtitle cues).
  */
 
-// ---------------------------------------------------------------------------
-// Ids, units and rates
-// ---------------------------------------------------------------------------
-
 /** Opaque id of a timeline clip (a `TimelineItem`). Never parse it. */
 export type ClipId = string
 
@@ -59,10 +55,6 @@ export interface Rate {
   den: number
 }
 
-// ---------------------------------------------------------------------------
-// Editing context
-// ---------------------------------------------------------------------------
-
 /**
  * The context the SDK reads and writes: the Main timeline, or the composition
  * that is open for editing in the app (design §4.3). Ids and the undo history
@@ -83,10 +75,6 @@ export interface CompositionTimelineContext {
   /** Display name of the open composition. */
   name: string
 }
-
-// ---------------------------------------------------------------------------
-// Project
-// ---------------------------------------------------------------------------
 
 /** What `project.delete` answers: the project that is gone and that it cannot come back. */
 export interface ProjectDeleteResult {
@@ -146,10 +134,6 @@ export interface ProjectPatch {
   backgroundColor?: string
 }
 
-// ---------------------------------------------------------------------------
-// Media
-// ---------------------------------------------------------------------------
-
 /** Kind of a media library item, derived from its MIME type. */
 export type MediaType = 'video' | 'audio' | 'image' | 'lottie' | 'unknown'
 
@@ -196,10 +180,6 @@ export interface MediaFilter {
   /** Only items of this kind. */
   type?: MediaType
 }
-
-// ---------------------------------------------------------------------------
-// Subclips
-// ---------------------------------------------------------------------------
 
 /** Id of a subclip. */
 export type SubclipId = string
@@ -254,10 +234,6 @@ export interface SubclipFilter {
   /** Only the subclips of this library file. */
   mediaId?: MediaId
 }
-
-// ---------------------------------------------------------------------------
-// Tracks
-// ---------------------------------------------------------------------------
 
 /** A track is either a video or an audio track. */
 export type TrackKind = 'video' | 'audio'
@@ -321,10 +297,6 @@ export interface TrackPatch {
   /** Track colour, e.g. `#RRGGBB`; any CSS colour string is stored as given. */
   color?: string
 }
-
-// ---------------------------------------------------------------------------
-// Clips and titles
-// ---------------------------------------------------------------------------
 
 /** Kind of a timeline clip (the discriminator of `TimelineItem`). */
 export type ClipType =
@@ -909,10 +881,6 @@ export interface TitlePatch {
   style?: TitleStyle
 }
 
-// ---------------------------------------------------------------------------
-// Effects
-// ---------------------------------------------------------------------------
-
 /** A value an effect parameter can hold (`GpuEffect.params`). */
 export type EffectParamValue = number | boolean | string
 
@@ -966,10 +934,6 @@ export interface EffectPatch {
   /** Whether the effect is applied. */
   enabled?: boolean
 }
-
-// ---------------------------------------------------------------------------
-// Keyframes
-// ---------------------------------------------------------------------------
 
 /** Easing between one keyframe and the next (`EasingType`). */
 export type Easing =
@@ -1082,10 +1046,6 @@ export interface KeyframePatch {
   frame?: Frame
 }
 
-// ---------------------------------------------------------------------------
-// Transitions
-// ---------------------------------------------------------------------------
-
 /** Timing function of a transition (`TransitionTiming`). */
 export type TransitionTiming = 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out' | 'cubic-bezier'
 
@@ -1161,10 +1121,6 @@ export interface TransitionPatch {
   alignment?: number
 }
 
-// ---------------------------------------------------------------------------
-// Markers
-// ---------------------------------------------------------------------------
-
 /** A timeline marker (`ProjectMarker`). */
 export interface MarkerInfo {
   id: MarkerId
@@ -1212,10 +1168,6 @@ export interface RangeInfo {
   /** Out point, or null when unset. */
   out: Frame | null
 }
-
-// ---------------------------------------------------------------------------
-// Selection and playback
-// ---------------------------------------------------------------------------
 
 /** What is selected in the editor. */
 export interface SelectionInfo {
@@ -1304,10 +1256,6 @@ export interface PrerenderStatus {
   /** How the last pre-render of this session ended. */
   last: PrerenderResult | null
 }
-
-// ---------------------------------------------------------------------------
-// Export
-// ---------------------------------------------------------------------------
 
 /** Video codec of an export (`ExportSettings['codec']`). */
 export type ExportCodec = 'h264' | 'h265' | 'vp8' | 'vp9' | 'av1'
@@ -1450,10 +1398,6 @@ export interface ExportJobInfo {
   finishedAt?: number
 }
 
-// ---------------------------------------------------------------------------
-// What a call changed
-// ---------------------------------------------------------------------------
-
 /** Kind of an entity the SDK can name (design §4.5, §4.6). */
 export type EntityKind =
   | 'clip'
@@ -1549,10 +1493,6 @@ export interface TransactionResult<T> {
   settled?: Promise<Changes>
 }
 
-// ---------------------------------------------------------------------------
-// Reference and errors
-// ---------------------------------------------------------------------------
-
 /** One method of the generated reference (design §4.9). */
 export interface SdkMethodReference {
   /** Method name inside its namespace. */
@@ -1636,10 +1576,6 @@ export interface StudioErrorJson {
   /** What the caller can do to fix it. */
   hint?: string
 }
-
-// ---------------------------------------------------------------------------
-// The namespaces
-// ---------------------------------------------------------------------------
 
 /**
  * `studio.project`: the open project and its metadata (design §4.2, §0.6).
@@ -3089,7 +3025,7 @@ export interface LooksApi {
 }
 
 /**
- * `studio.shadow`: DroneClean shadow removal on a clip. Mark the shadow, follow
+ * `studio.shadow`: Cloud shadow removal on a clip. Mark the shadow, follow
  * it (spends credits: `followCredits` of `shadow.get`), read the price of the
  * clean, clean at that price (spends credits). Both paying calls take the
  * credits the caller expects to spend and refuse unless they equal the current
@@ -3293,7 +3229,7 @@ export interface Studio {
   readonly workspace: WorkspaceApi
   /** The looks library. */
   readonly looks: LooksApi
-  /** DroneClean shadow removal. */
+  /** Cloud shadow removal. */
   readonly shadow: ShadowApi
   /** The playback resolution and the pre-render. */
   readonly preview: PreviewApi

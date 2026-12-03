@@ -40,7 +40,6 @@ import { createRafCoalescedCallback } from '../utils/raf-coalesced-callback'
 
 const logger = createLogger('TimelineDrag')
 
-// Shared ref for drag offset (avoids re-renders from store updates)
 export const dragOffsetRef = { current: { x: 0, y: 0 } }
 export const dragPreviewOffsetByItemRef = {
   current: {} as Record<string, { x: number; y: number }>,
@@ -155,11 +154,6 @@ function updateLargeAltDragCanvas(
   }
 }
 
-/**
- * Clamp a proposed frame so the item doesn't visually overlap other items
- * on the target track during drag preview. Returns the clamped frame.
- * Excludes items in `excludeIds` (the dragged items themselves).
- */
 function clampToTrackWalls(
   proposedFrom: number,
   durationInFrames: number,
@@ -169,8 +163,8 @@ function clampToTrackWalls(
   itemsByTrackId?: ReadonlyMap<string, ReadonlyArray<TimelineItem>>,
 ): number {
   const proposedEnd = proposedFrom + durationInFrames
-  let leftWall = 0 // rightmost end of items to the left
-  let rightWall = Infinity // leftmost start of items to the right
+  let leftWall = 0
+  let rightWall = Infinity
 
   const trackItems = itemsByTrackId?.get(trackId) ?? allItems
   for (const other of trackItems) {
@@ -178,21 +172,15 @@ function clampToTrackWalls(
     const otherEnd = other.from + other.durationInFrames
 
     if (otherEnd <= proposedFrom) {
-      // Item fully to the left — track its right edge as potential wall
       if (otherEnd > leftWall) leftWall = otherEnd
     } else if (other.from >= proposedEnd) {
-      // Item fully to the right — track its left edge as potential wall
       if (other.from < rightWall) rightWall = other.from
     } else {
-      // Item overlaps the proposed position — find which side is closer
-      // and use the tighter wall
       const distToLeft = proposedFrom - other.from
       const distToRight = otherEnd - proposedFrom
       if (distToLeft >= 0 && distToLeft <= distToRight) {
-        // We're overlapping from the right side of other
         if (otherEnd > leftWall) leftWall = otherEnd
       } else {
-        // We're overlapping from the left side of other
         if (other.from < rightWall) rightWall = other.from
       }
     }
@@ -229,7 +217,6 @@ function getDraggedLinkedPair(
     return null
   }
 
-  // Any visual item (non-audio) paired with an audio item counts as a linked pair
   const visualItem = draggedItems.find((draggedItem) => draggedItem.type !== 'audio')
   const audioItem = draggedItems.find((draggedItem) => draggedItem.type === 'audio')
   if (!visualItem || !audioItem) {
@@ -380,7 +367,6 @@ function buildTrackVisualTopMap(
 
 interface DragDropRowGeometry {
   trackId: string
-  /** Row top relative to its scroll pane's content box (stable while the pane scrolls). */
   top: number
   bottom: number
   pane: HTMLElement | null
@@ -392,13 +378,6 @@ interface DragDropGeometry {
   rows: DragDropRowGeometry[]
 }
 
-/**
- * Snapshot row geometry once per tracks-array identity. Pane scroll offsets are
- * re-applied on every read (see resolveDragDropRowBounds), so drag pointer
- * handling no longer runs querySelectorAll + getBoundingClientRect over every
- * track row each frame — those reads forced a synchronous layout after the
- * previous frame's transform write.
- */
 function captureDragDropGeometry(tracks: TimelineTrack[]): DragDropGeometry {
   const trackContainerEl = document.querySelector('.timeline-tracks')
   const containerEl = document.querySelector('.timeline-container')
@@ -459,12 +438,6 @@ interface DraggedItemState {
   initialTrackId: string
 }
 
-/**
- * Resolve the full set of items a drag should move and their initial positions:
- * expand the base selection (linked items when enabled, else the raw selection
- * or the just-clicked clip), attach captions, drop locked items, and snapshot
- * each survivor's starting frame + track.
- */
 function resolveDraggedItemStates(
   allItems: TimelineItem[],
   currentTracks: TimelineTrack[],
@@ -494,21 +467,6 @@ function resolveDraggedItemStates(
   return { baseItemsToDrag, draggableItemIds, draggedItems }
 }
 
-/**
- * Timeline drag-and-drop hook - Phase 2 Enhanced
- *
- * Features:
- * - Single and multi-select drag
- * - Horizontal (time) and vertical (track) movement
- * - Grid + magnetic snapping (adaptive threshold)
- * - Collision detection with push-forward
- * - Undo/redo support (automatic via Zundo)
- *
- * @param item - The timeline item to make draggable
- * @param timelineDuration - Total timeline duration in seconds
- * @param trackLocked - Whether the track is locked (prevents dragging)
- */
-
 interface PreviewMovedItem {
   id: string
   initialFrame: number
@@ -531,7 +489,6 @@ function syncAltDragToggle(
   getMagneticSnapTargets: (excludeIds: string[] | null) => SnapTarget[],
   magneticSnapTargetsRef: { current: SnapTarget[] },
 ): boolean {
-  // Dynamic Alt key toggle - update state and cursor
   const altKeyChanged = isAltDragRef.current !== e.altKey
   isAltDragRef.current = e.altKey
   if (!altKeyChanged) return false
@@ -550,7 +507,6 @@ function clampDragDeltaToZero(
   deltaFrames: number,
   deltaX: number,
 ): { clampedDeltaFrames: number; clampedDeltaX: number } {
-  // Find the minimum starting frame among all dragged items
   let minInitialFrame = Infinity
   for (const draggedItem of draggedItems) {
     if (draggedItem.initialFrame < minInitialFrame) {
@@ -558,13 +514,9 @@ function clampDragDeltaToZero(
     }
   }
 
-  // Calculate the maximum allowed negative delta (in frames)
-  // to prevent the earliest item from going below frame 0
   const maxNegativeDeltaFrames = -minInitialFrame
   const clampedDeltaFrames = Math.max(maxNegativeDeltaFrames, deltaFrames)
 
-  // Convert back to pixels for the clamped X offset
-  // Use the ratio of clamped to original to maintain precision
   const clampedDeltaX = deltaFrames !== 0 ? deltaX * (clampedDeltaFrames / deltaFrames) : deltaX
   return { clampedDeltaFrames, clampedDeltaX }
 }
@@ -600,7 +552,6 @@ function buildGroupSnapWindow(options: {
 }): { snapStartFrame: number; snapDuration: number; rawGroupStartFrame: number } {
   const { draggedItems, currentItemById, deltaFrames, startFrame, itemId } = options
   if (draggedItems.length <= 1) {
-    // Single item drag - use anchor item
     const draggedItem = currentItemById.get(itemId)
     return {
       snapStartFrame: Math.max(0, startFrame + deltaFrames),
@@ -608,7 +559,6 @@ function buildGroupSnapWindow(options: {
       rawGroupStartFrame: 0,
     }
   }
-  // Calculate group bounds
   let groupStartFrame = Infinity
   let groupEndFrame = -Infinity
 
@@ -720,8 +670,6 @@ function clampPreviewGroupToWalls(options: {
 }): void {
   const { previewMovedItems, currentItems, currentItemsByTrackId, isAltDrag } = options
   if (isAltDrag) return
-  // Wall-clamp the group: find tightest constraint across all items,
-  // then shift the entire group by the same delta so they stay together.
   const groupExcludeIds = new Set(previewMovedItems.map((m) => m.id))
   let wallClampDelta = 0
   for (const previewItem of previewMovedItems) {
@@ -734,7 +682,6 @@ function clampPreviewGroupToWalls(options: {
       currentItemsByTrackId,
     )
     const itemDelta = clamped - previewItem.newFrom
-    // Pick the tightest (smallest magnitude) clamp in each direction
     if (itemDelta < 0 && (wallClampDelta >= 0 || itemDelta > wallClampDelta)) {
       wallClampDelta = itemDelta
     } else if (itemDelta > 0 && (wallClampDelta <= 0 || itemDelta < wallClampDelta)) {
@@ -889,7 +836,6 @@ function buildSingleItemDragPreview(options: {
   const previewProposedFrame = Math.max(0, snapResult.snappedFrame)
   const previewTargetTrackId =
     previewTrackTargets?.trackAssignments.get(itemId) ?? previewAnchorTrackId
-  // Clamp to track walls so the preview can't visually overlap other clips
   const dragExcludeIds = new Set(draggedItems.map((d) => d.id))
   const previewFinalFrame = isAltDrag
     ? previewProposedFrame
@@ -1089,20 +1035,12 @@ export function useTimelineDrag(
   } | null>(null)
   const linkedMovePreviewSignatureRef = useRef('')
 
-  // Track Alt key state for duplication mode (dynamic toggle during drag)
   const isAltDragRef = useRef(false)
 
-  // Track previous snap target to avoid unnecessary store updates
   const prevSnapTargetRef = useRef<{ frame: number; type: string } | null>(null)
 
-  // Get store state with granular selectors
   const tracks = useItemsStore((s) => s.tracks)
-  // NOTE: Don't subscribe to items here! Every TimelineItem has this hook,
-  // subscribing to items would cause ALL items to re-render when ANY item changes.
-  // Instead, read items on-demand in callbacks using getState().
 
-  // Selection store - use granular selectors to prevent re-renders
-  // NOTE: dragState subscription removed - activeSnapTarget is read directly in timeline-content.tsx
   const selectItems = useSelectionStore((s) => s.selectItems)
   const setDragState = useSelectionStore((s) => s.setDragState)
   const setActiveSnapTarget = useSelectionStore((s) => s.setActiveSnapTarget)
@@ -1140,21 +1078,15 @@ export function useTimelineDrag(
     [],
   )
 
-  // Get zoom utilities
-  // Zoom conversions are read imperatively (via store.getState()) at call-time
-  // to avoid subscribing every TimelineItem to the live zoom store.
   const pixelsToFramePrecise = pixelsToFramePreciseNow
   const frameToPixels = frameToPixelsNow
 
-  // Build magnetic targets only after the drag threshold is crossed. The
-  // gesture's actual cohort is excluded for moves; Alt-drag keeps originals.
   const { getMagneticSnapTargets, getSnapThresholdFrames, isSnapEnabled } = useSnapCalculator(
     timelineDuration,
     item.id,
     { includeTransitionMidpoints: false },
   )
 
-  // Create stable refs to avoid stale closures in event listeners
   const frameToPixelsRef = useRef(frameToPixels)
   const pixelsToFramePreciseRef = useRef(pixelsToFramePrecise)
   const moveItemRef = useRef(moveItem)
@@ -1164,10 +1096,7 @@ export function useTimelineDrag(
   const duplicateItemsWithTrackChangesRef = useRef(duplicateItemsWithTrackChanges)
   const tracksRef = useRef(tracks)
 
-  // Helper to get items on-demand (avoids subscription that would cause all items to re-render)
   const getItems = useCallback(() => useItemsStore.getState().items, [])
-  // Item/track lookup maps are stable for a given items-array + tracks-array
-  // pair, so pointer moves can reuse them instead of rebuilding Maps per frame.
   const getDragItemIndexes = useCallback((items: TimelineItem[], tracks: TimelineTrack[]) => {
     const cached = dragItemIndexCacheRef.current
     if (cached && cached.items === items && cached.tracks === tracks) {
@@ -1177,12 +1106,10 @@ export function useTimelineDrag(
     dragItemIndexCacheRef.current = { items, tracks, value }
     return value
   }, [])
-  // Update refs synchronously (not in useEffect) so they're always current
   const magneticSnapTargetsRef = useRef<SnapTarget[]>([])
   const getSnapThresholdFramesRef = useRef(getSnapThresholdFrames)
   getSnapThresholdFramesRef.current = getSnapThresholdFrames
 
-  // Update refs when dependencies change
   useEffect(() => {
     frameToPixelsRef.current = frameToPixels
     pixelsToFramePreciseRef.current = pixelsToFramePrecise
@@ -1194,11 +1121,6 @@ export function useTimelineDrag(
     tracksRef.current = tracks
   }, [frameToPixels, pixelsToFramePrecise, tracks])
 
-  /**
-   * Cached row geometry for the current tracks array, with live pane scroll
-   * offsets applied. Reading DOM rects for every row on every pointer move
-   * forced a layout each frame; this keeps reads to one rect per pane.
-   */
   const getDragDropGeometry = useCallback((tracks: TimelineTrack[]) => {
     const cached = dragDropGeometryRef.current
     const geometry = cached && cached.tracks === tracks ? cached : captureDragDropGeometry(tracks)
@@ -1206,22 +1128,17 @@ export function useTimelineDrag(
     return { trackContainer: geometry.trackContainer, rows: resolveDragDropRowBounds(geometry) }
   }, [])
 
-  /**
-   * Calculate which track the mouse is over based on Y position
-   */
   const getTrackIdFromMouseY = useCallback(
     (mouseY: number, startTrackId: string): string => {
       const tracks = tracksRef.current
       const { rows } = getDragDropGeometry(tracks)
 
-      // Find track row under cursor
       for (const row of rows) {
         if (mouseY >= row.top && mouseY <= row.bottom) {
           return row.trackId
         }
       }
 
-      // Fallback to calculating by track height
       const startTrack = tracks.find((t) => t.id === startTrackId)
       if (!startTrack) return startTrackId
 
@@ -1314,10 +1231,6 @@ export function useTimelineDrag(
     [getItems, getTrackIdFromMouseY],
   )
 
-  /**
-   * Calculate magnetic snap for item position (start and end edges)
-   * Only snaps to other item edges, not grid lines
-   */
   const calculateMagneticSnap = useCallback(
     (
       targetStartFrame: number,
@@ -1333,13 +1246,11 @@ export function useTimelineDrag(
 
       const targetEndFrame = targetStartFrame + itemDurationInFrames
 
-      // Find nearest snap for start position
       const nearestStartTarget = findNearestSnapTarget(
         targetStartFrame,
         targets,
         threshold,
       )
-      // Find nearest snap for end position
       const nearestEndTarget = findNearestSnapTarget(targetEndFrame, targets, threshold)
 
       const startDistance = nearestStartTarget
@@ -1349,11 +1260,9 @@ export function useTimelineDrag(
         ? Math.abs(targetEndFrame - nearestEndTarget.frame)
         : Infinity
 
-      // Use the closer snap
       if (startDistance < endDistance && nearestStartTarget) {
         return { snappedFrame: nearestStartTarget.frame, snapTarget: nearestStartTarget }
       } else if (nearestEndTarget) {
-        // Snap end, adjust start position
         return {
           snappedFrame: nearestEndTarget.frame - itemDurationInFrames,
           snapTarget: nearestEndTarget,
@@ -1365,17 +1274,12 @@ export function useTimelineDrag(
     [isSnapEnabled],
   )
 
-  /**
-   * Handle mouse down - start dragging
-   */
   const handleDragStart = useCallback(
     (e: React.MouseEvent) => {
-      // Don't allow dragging on locked tracks
       if (trackLocked) {
         return
       }
 
-      // Prevent if clicking on resize handles
       const target = e.target as HTMLElement
       if (target.classList.contains('cursor-ew-resize')) {
         return
@@ -1383,7 +1287,6 @@ export function useTimelineDrag(
 
       e.stopPropagation()
 
-      // Check if this item is in current selection
       const currentSelectedIds = useSelectionStore.getState().selectedItemIds
       const isInSelection = currentSelectedIds.includes(item.id)
 
@@ -1391,17 +1294,12 @@ export function useTimelineDrag(
       const currentTracks = tracksRef.current
       const linkedSelectionEnabled = useEditorStore.getState().linkedSelectionEnabled
 
-      // If not in selection, select it (multi-select handled by TimelineItem's onClick).
-      // Skip when a multi-select modifier is held: replacing the selection here
-      // would wipe the existing multi-selection, and the click handler's additive
-      // toggle would then read this clip as "already selected" and remove it again.
       const isMultiSelectClick = e.ctrlKey || e.metaKey
       const linkedIds = linkedSelectionEnabled ? getLinkedItemIds(allItems, item.id) : [item.id]
       if (!isInSelection && !isMultiSelectClick) {
         selectItems(linkedIds)
       }
 
-      // Determine which items to drag and snapshot their initial positions
       const { baseItemsToDrag, draggedItems } = resolveDraggedItemStates(
         allItems,
         currentTracks,
@@ -1410,9 +1308,6 @@ export function useTimelineDrag(
         linkedIds,
         linkedSelectionEnabled,
       )
-      // Compare cohort *contents*, not just lengths: a same-size but
-      // differently-composed drag cohort (e.g. linked items swapped in) must
-      // still re-sync the selection.
       const selectedIdSet = new Set(currentSelectedIds)
       const cohortMatchesSelection =
         baseItemsToDrag.length === selectedIdSet.size &&
@@ -1421,9 +1316,8 @@ export function useTimelineDrag(
         selectItems(baseItemsToDrag)
       }
 
-      // Initialize drag state
       dragStateRef.current = {
-        itemId: item.id, // Anchor item
+        itemId: item.id,
         startFrame: item.from,
         startTrackId: item.trackId,
         startMouseX: e.clientX,
@@ -1432,30 +1326,21 @@ export function useTimelineDrag(
         currentMouseY: e.clientY,
         draggedItems,
       }
-      // Capture geometry before any selected clip receives a preview transform.
-      // Relative track deltas stay stable during vertical scrolling, so pointer
-      // moves can derive every preview offset without forcing layout again.
       dragVisualTopByTrackIdRef.current = captureTrackVisualTops()
       dragDropGeometryRef.current = null
 
-      // Don't set cursor immediately - wait for drag threshold
-
-      // Attach a temporary mousemove listener to detect drag threshold
       const checkDragThreshold = (e: MouseEvent) => {
         if (!dragStateRef.current) return
 
         const deltaX = e.clientX - dragStateRef.current.startMouseX
         const deltaY = e.clientY - dragStateRef.current.startMouseY
 
-        // Check if we've moved enough to start dragging
         if (Math.abs(deltaX) > DRAG_THRESHOLD_PIXELS || Math.abs(deltaY) > DRAG_THRESHOLD_PIXELS) {
-          // Start the drag - track Alt key state
           isAltDragRef.current = e.altKey
           setIsDragging(true)
           setGlobalDragCursor(e.altKey ? 'copy' : 'grabbing')
           document.body.style.userSelect = 'none'
 
-          // Broadcast drag state to all selected items
           const draggedIds = dragStateRef.current?.draggedItems.map((item) => item.id) || []
           magneticSnapTargetsRef.current = getMagneticSnapTargets(e.altKey ? null : draggedIds)
           if (e.altKey) {
@@ -1471,14 +1356,12 @@ export function useTimelineDrag(
           setActiveLinkedDropTarget(null)
           clearLinkedMovePreview()
 
-          // Remove this listener - the main useEffect will handle it now
           window.removeEventListener('mousemove', checkDragThreshold)
           window.removeEventListener('mouseup', cancelDrag)
         }
       }
 
       const cancelDrag = () => {
-        // Clean up if mouse released before threshold
         dragStateRef.current = null
         magneticSnapTargetsRef.current = []
         dragVisualTopByTrackIdRef.current.clear()
@@ -1508,9 +1391,6 @@ export function useTimelineDrag(
     ],
   )
 
-  /**
-   * Handle mouse move - update drag position
-   */
   useEffect(() => {
     if (!dragStateRef.current || !isDragging) return
 
@@ -1520,7 +1400,6 @@ export function useTimelineDrag(
       const deltaX = e.clientX - dragStateRef.current.startMouseX
       const deltaY = e.clientY - dragStateRef.current.startMouseY
 
-      // Dynamic Alt key toggle - update state and cursor
       const altKeyChanged = syncAltDragToggle(
         e,
         isAltDragRef,
@@ -1529,7 +1408,6 @@ export function useTimelineDrag(
         magneticSnapTargetsRef,
       )
 
-      // Calculate clamped delta to prevent visual preview from going below frame 0
       const deltaFrames = pixelsToFramePreciseRef.current(deltaX)
       const draggedItems = dragStateRef.current.draggedItems
       const { clampedDeltaX } = clampDragDeltaToZero(draggedItems, deltaFrames, deltaX)
@@ -1560,8 +1438,6 @@ export function useTimelineDrag(
 
       setGlobalDragCursor(resolveDragCursor(hasInvalidExplicitDropTarget, e.altKey))
 
-      // For multi-item drag, calculate group bounding box for snap visualization
-      // Note: deltaFrames and draggedItems already calculated above for clamping
       const { snapStartFrame, snapDuration, rawGroupStartFrame } = buildGroupSnapWindow({
         draggedItems,
         currentItemById,
@@ -1649,7 +1525,6 @@ export function useTimelineDrag(
       }
       setDragOffset(anchorPreviewOffset)
 
-      // Only update store when snap target or alt state actually changes to reduce re-renders
       syncDragPreviewStores({
         prevSnapTargetRef,
         snapTarget: snapResult.snapTarget,
@@ -1673,7 +1548,6 @@ export function useTimelineDrag(
       const deltaX = dragState.currentMouseX - dragState.startMouseX
       const isAltDrag = isAltDragRef.current
 
-      // Calculate frame delta
       const deltaFrames = pixelsToFramePreciseRef.current(deltaX)
 
       const currentItems = getItems()
@@ -1689,17 +1563,13 @@ export function useTimelineDrag(
           64,
       })
 
-      // Calculate new track for anchor item
       const newTrackId =
         resolvedTrackTargets?.trackAssignments.get(dragState.itemId) ??
         getCompatibleTrackIdFromMouseY(dragState.currentMouseY, dragState.startTrackId, item.type)
 
-      // Multi-item drag or single?
       if (newTrackId === null) {
         logger.warn('Cannot move items to an incompatible track')
       } else if (dragState.draggedItems.length > 1) {
-        // Multi-item drag: calculate group bounding box for snapping
-        // Snap should only happen at the edges of the entire selection, not individual items
         let groupStartFrame = Infinity
         let groupEndFrame = -Infinity
 
@@ -1714,19 +1584,15 @@ export function useTimelineDrag(
           if (proposedEnd > groupEndFrame) groupEndFrame = proposedEnd
         }
 
-        // Ensure valid bounds
         groupStartFrame = Math.max(0, groupStartFrame)
         const groupDuration = groupEndFrame - groupStartFrame
 
-        // Calculate snap using the group's bounding box
         let snapDelta = 0
         if (groupDuration > 0) {
           const snapResult = calculateMagneticSnap(groupStartFrame, groupDuration)
           snapDelta = snapResult.snappedFrame - groupStartFrame
         }
 
-        // Calculate how much we need to clamp the group to prevent any item going below frame 0
-        // Find the minimum proposed start frame across all items
         let minProposedFrame = Infinity
         for (const draggedItem of dragState.draggedItems) {
           const proposedStart = draggedItem.initialFrame + deltaFrames + snapDelta
@@ -1735,17 +1601,13 @@ export function useTimelineDrag(
           }
         }
 
-        // Calculate group clamp offset - if any item would go below 0, shift the whole group
         const groupClampOffset = minProposedFrame < 0 ? -minProposedFrame : 0
 
-        // Multi-item drag: calculate new positions for all items
         const movedItems = dragState.draggedItems
           .map((draggedItem) => {
             const sourceItem = currentItems.find((i) => i.id === draggedItem.id)
             if (!sourceItem) return null
 
-            // Calculate new frame (maintain relative offset from anchor)
-            // Apply frame delta, snap adjustment, AND group clamp offset to all items uniformly
             const newFrom = draggedItem.initialFrame + deltaFrames + snapDelta + groupClampOffset
 
             let itemNewTrackId = resolvedTrackTargets?.trackAssignments.get(draggedItem.id)
@@ -1781,16 +1643,13 @@ export function useTimelineDrag(
           durationInFrames: number
         }>
 
-        // For multi-item drag: check if ANY item would collide, and if so, snap the whole group forward
-        // Find the earliest collision among all moved items
         const draggedItemIds = movedItems.map((m) => m.id)
-        // For alt-drag (duplicate), include all items in collision check since originals stay in place
         const itemsExcludingDragged = isAltDrag
           ? currentItems
           : currentItems.filter((i) => !draggedItemIds.includes(i.id))
 
-        let maxSnapForward = 0 // largest positive shift needed
-        let maxSnapBackward = 0 // largest negative shift needed (stored as negative)
+        let maxSnapForward = 0
+        let maxSnapBackward = 0
 
         for (const movedItem of movedItems) {
           const finalPosition = findNearestAvailableSpace(
@@ -1806,7 +1665,6 @@ export function useTimelineDrag(
                 ? 'Cannot duplicate items: no available space'
                 : 'Cannot move items: no available space',
             )
-            // Clean up and cancel - defer drag state to avoid render cascade
             if (elementRef?.current) {
               elementRef.current.style.transform = ''
             }
@@ -1841,12 +1699,10 @@ export function useTimelineDrag(
           }
         }
 
-        // Pick whichever direction has the larger correction needed
         const groupSnapDelta =
           Math.abs(maxSnapForward) >= Math.abs(maxSnapBackward) ? maxSnapForward : maxSnapBackward
 
         if (isAltDrag) {
-          // ALT-DRAG: Duplicate items at new positions
           const itemIds = movedItems.map((m) => m.id)
           const positions = movedItems.map((m) => ({
             from: Math.round(m.newFrom + groupSnapDelta),
@@ -1863,7 +1719,6 @@ export function useTimelineDrag(
             duplicateItemsRef.current(itemIds, positions)
           }
         } else {
-          // Normal drag: Apply the snap to ALL items in the group
           const currentItemsById = new Map(currentItems.map((item) => [item.id, item]))
           const allUpdates = movedItems.map((m) => ({
             id: m.id,
@@ -1881,16 +1736,11 @@ export function useTimelineDrag(
           }
         }
       } else {
-        // Single item drag
         let proposedFrame = Math.max(0, dragState.startFrame + deltaFrames)
 
-        // Apply snapping
         const snapResult = calculateMagneticSnap(proposedFrame, item.durationInFrames)
-        // Clamp after snapping to ensure we don't go below frame 0
         proposedFrame = Math.max(0, snapResult.snappedFrame)
 
-        // Find nearest available space (snaps forward if collision)
-        // For alt-drag, include the original item in collision check since it stays in place
         const itemsExcludingDragged = isAltDrag
           ? currentItems
           : currentItems.filter((i) => i.id !== item.id)
@@ -1904,7 +1754,6 @@ export function useTimelineDrag(
         if (finalFrame !== null) {
           const roundedFinalFrame = Math.round(finalFrame)
           if (isAltDrag) {
-            // ALT-DRAG: Duplicate item at new position
             if (resolvedTrackTargets) {
               duplicateItemsWithTrackChangesRef.current(
                 resolvedTrackTargets.tracks,
@@ -1918,7 +1767,6 @@ export function useTimelineDrag(
               )
             }
           } else {
-            // Normal drag: Move item
             const trackChanged = newTrackId !== dragState.startTrackId
             if (resolvedTrackTargets) {
               moveItemsWithTrackChangesRef.current(resolvedTrackTargets.tracks, [
@@ -1929,7 +1777,6 @@ export function useTimelineDrag(
             }
           }
         } else {
-          // No space available - cancel drag (keep at original position)
           logger.warn(
             isAltDrag
               ? 'Cannot duplicate item: no available space'
@@ -1938,31 +1785,25 @@ export function useTimelineDrag(
         }
       }
 
-      // Clean up - defer drag state clearing to avoid multiple render cycles
-      // The move operation already triggered a re-render; clearing drag state
-      // should happen after that render completes
       if (elementRef?.current) {
         elementRef.current.style.transform = ''
       }
-      dragOffsetRef.current = { x: 0, y: 0 } // Reset shared ref immediately
+      dragOffsetRef.current = { x: 0, y: 0 }
       dragVisualTopByTrackIdRef.current.clear()
       dragDropGeometryRef.current = null
       dragPreviewOffsetByItemRef.current = {}
       clearLargeAltDragCanvas()
       clearLinkedMovePreview()
-      prevSnapTargetRef.current = null // Reset snap target tracking
+      prevSnapTargetRef.current = null
       magneticSnapTargetsRef.current = []
       dragStateRef.current = null
-      isAltDragRef.current = false // Reset alt drag state
+      isAltDragRef.current = false
       clearGlobalDragCursor()
       document.body.style.userSelect = ''
 
-      // Batch React state updates (React 18 batches these automatically)
       setIsDragging(false)
       setDragOffset({ x: 0, y: 0 })
 
-      // Defer selection store cleanup to next microtask to avoid
-      // synchronous re-render cascade after move operation
       queueMicrotask(() => {
         setActiveSnapTarget(null)
         setActiveLinkedDropTarget(null)

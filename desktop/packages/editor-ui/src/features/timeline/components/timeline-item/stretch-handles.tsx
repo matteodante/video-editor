@@ -11,10 +11,6 @@ interface StretchHandlesProps {
   onStretchStart: (e: React.MouseEvent, handle: 'start' | 'end') => void
 }
 
-/**
- * Rate stretch handles for media items
- * Renders left and right stretch handles for adjusting playback speed
- */
 export const StretchHandles = memo(function StretchHandles({
   trackLocked,
   isAnyDragActive,

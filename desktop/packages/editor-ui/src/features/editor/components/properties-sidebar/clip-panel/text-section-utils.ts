@@ -36,18 +36,13 @@ export function getLayoutDraftKey(
 }
 
 export interface SpanEditTextParams {
-  /** Spans of the pending edit; `undefined` means the edit leaves them untouched. */
   sanitizedSpans: TextSpan[] | undefined
-  /** True when the edit folds a structured item back into a single text. */
   collapseToSingle: boolean
-  /** The spans the span editors were showing when the edit started. */
   activeEditorSpans: TextSpan[]
   firstTextItem: TextItem | undefined
-  /** Text every selected item agrees on, if any. */
   sharedText: string | undefined
 }
 
-/** The plain text written alongside a pending span edit. */
 export function getSpanEditPlainText({
   sanitizedSpans,
   collapseToSingle,
@@ -73,7 +68,6 @@ interface SpanEditorTypography {
   letterSpacing: number
 }
 
-/** Typography a span card shows: the span's own style, its item's, then the defaults. */
 export function getSpanEditorTypography(
   span: TextSpan,
   fallbackItem: TextItem,
@@ -92,7 +86,6 @@ interface SpanEditorEmphasis {
   isUnderline: boolean
 }
 
-/** Emphasis a span card shows, resolved like {@link getSpanEditorTypography}. */
 export function getSpanEditorEmphasis(span: TextSpan, fallbackItem: TextItem): SpanEditorEmphasis {
   return {
     color: span.color ?? fallbackItem.color ?? '#ffffff',
@@ -102,11 +95,8 @@ export function getSpanEditorEmphasis(span: TextSpan, fallbackItem: TextItem): S
 }
 
 interface SpanTemplate {
-  /** Text when neither an existing span nor the item's primary text fills the slot. */
   fallbackText: string
-  /** Whether the item's primary text seeds this slot before the static fallback. */
   usesPrimaryText: boolean
-  /** Size/weight/color the slot's default span carries. */
   style?: {
     sizeFactor: number
     minSize: number

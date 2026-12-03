@@ -1,9 +1,3 @@
-/**
- * Timeline Zoom Utilities
- *
- * Provides zoom-related values and helper functions for timeline components.
- */
-
 import { createContext, useContext, useMemo, useSyncExternalStore } from 'react'
 import { useSettledZoomStore, useZoomStore } from '../stores/zoom-store'
 import { useTimelineSettingsStore } from '../stores/timeline-settings-store'
@@ -19,12 +13,6 @@ const getLivePixelsPerSecondSnapshot = () => useZoomStore.getState().pixelsPerSe
 const getSettledPixelsPerSecondSnapshot = () =>
   useSettledZoomStore.getState().contentPixelsPerSecond
 
-/**
- * Reads settled content geometry through the concurrent bridge when mounted in
- * the main timeline. Standalone consumers (including focused tests) retain the
- * direct store fallback. Active edit previews deliberately bypass the bridge
- * and stay on the live zoom value.
- */
 export function useTimelineContentPixelsPerSecond(preferImmediateRendering = false): number {
   const bridgedPixelsPerSecond = useContext(SettledContentPixelsPerSecondContext)
   const useDirectSettledZoom = !preferImmediateRendering && bridgedPixelsPerSecond === null
@@ -84,11 +72,6 @@ function useTimelineZoomValue(
   )
 }
 
-/**
- * Hook to get timeline zoom values and helper functions.
- *
- * Reads directly from Zustand stores.
- */
 export function useTimelineZoomContext(): TimelineZoomValue {
   return useTimelineZoomValue(
     (s) => s.level,
@@ -96,7 +79,6 @@ export function useTimelineZoomContext(): TimelineZoomValue {
   )
 }
 
-/** Settled geometry hook for expensive clip and waveform content. */
 export function useTimelineCommittedZoomContext(): TimelineZoomValue {
   const zoomLevel = useSettledZoomStore((state) => state.contentLevel)
   const pixelsPerSecond = useSettledZoomStore((state) => state.contentPixelsPerSecond)

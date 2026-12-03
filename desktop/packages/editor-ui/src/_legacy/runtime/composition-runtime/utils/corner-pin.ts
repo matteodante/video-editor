@@ -1,20 +1,3 @@
-/**
- * Corner Pin Utilities
- *
- * Computes CSS matrix3d transforms and Canvas2D mesh-based rendering
- * for perspective warp (4-corner pin distortion).
- *
- * Corner pin offsets are in pin-target-local pixel space:
- * - topLeft: offset from (0, 0)
- * - topRight: offset from (width, 0)
- * - bottomRight: offset from (width, height)
- * - bottomLeft: offset from (0, height)
- *
- * For normal items, the pin target is the full item box.
- * For contain-fit media, the pin target is the contained media rect.
- * When all offsets are [0, 0], there is no distortion.
- */
-
 import type { TimelineItemCornerPin } from '@/types/timeline'
 import type { CropSettings } from '@/types/transform'
 import {
@@ -49,7 +32,6 @@ export type CornerPinHomography = [
   number,
 ]
 
-/** Check if corner pin has any non-zero offset */
 export function hasCornerPin(pin: CornerPinOffsets | undefined): boolean {
   if (!pin) return false
   return (
@@ -128,16 +110,11 @@ export function resolveCornerPinTargetRect(
   }
 }
 
-/**
- * Compute 3x3 homography matrix (flattened as 9-element array)
- * that maps from source rect (0,0)-(w,h) to corner-pinned quad.
- */
 export function computeCornerPinHomography(
   w: number,
   h: number,
   pin: CornerPinOffsets,
 ): CornerPinHomography {
-  // Destination corners
   const x0 = pin.topLeft[0]
   const y0 = pin.topLeft[1]
   const x1 = w + pin.topRight[0]
@@ -147,7 +124,6 @@ export function computeCornerPinHomography(
   const x3 = pin.bottomLeft[0]
   const y3 = h + pin.bottomLeft[1]
 
-  // Compute unit-square-to-quad homography
   const dx1 = x1 - x2
   const dx2 = x3 - x2
   const sx = x0 - x1 + x2 - x3
@@ -157,13 +133,12 @@ export function computeCornerPinHomography(
 
   const det = dx1 * dy2 - dy1 * dx2
   if (Math.abs(det) < 1e-10) {
-    return [1, 0, 0, 0, 1, 0, 0, 0, 1] // Identity (degenerate)
+    return [1, 0, 0, 0, 1, 0, 0, 0, 1]
   }
 
   const g = (sx * dy2 - sy * dx2) / det
   const hCoeff = (dx1 * sy - dy1 * sx) / det
 
-  // Scale from rect to unit square: divide column 0 by w, column 1 by h
   const a = (x1 - x0 + g * x1) / w
   const b = (x3 - x0 + hCoeff * x3) / h
   const c = x0
@@ -201,31 +176,17 @@ export function invertCornerPinHomography(m: CornerPinHomography): CornerPinHomo
   ]
 }
 
-/**
- * Compute CSS matrix3d string for a corner pin distortion.
- *
- * The returned matrix3d should be used with transformOrigin: '0 0'.
- */
 export function computeCornerPinMatrix3d(w: number, h: number, pin: CornerPinOffsets): string {
   const H = computeCornerPinHomography(w, h, pin)
-  // CSS matrix3d (column-major):
-  // matrix3d(m00, m10, 0, m20, m01, m11, 0, m21, 0, 0, 1, 0, m02, m12, 0, m22)
   return `matrix3d(${H[0]},${H[3]},0,${H[6]},${H[1]},${H[4]},0,${H[7]},0,0,1,0,${H[2]},${H[5]},0,${H[8]})`
 }
 
-/**
- * Apply a 3x3 homography to a 2D point.
- */
 function projectPoint(H: number[], x: number, y: number): [number, number] {
   const pw = H[6]! * x + H[7]! * y + H[8]!
   if (Math.abs(pw) < 1e-10) return [x, y]
   return [(H[0]! * x + H[1]! * y + H[2]!) / pw, (H[3]! * x + H[4]! * y + H[5]!) / pw]
 }
 
-/**
- * Draw a textured triangle by computing the affine transform
- * that maps source triangle to destination triangle, then clipping and drawing.
- */
 function drawTexturedTriangle(
   ctx: OffscreenCanvasRenderingContext2D,
   source: CanvasImageSource,
@@ -244,8 +205,6 @@ function drawTexturedTriangle(
 ): void {
   ctx.save()
 
-  // Expand clip triangle slightly outward from centroid to eliminate
-  // anti-aliasing seams between adjacent mesh triangles.
   const cx = (dx0 + dx1 + dx2) / 3
   const cy = (dy0 + dy1 + dy2) / 3
   const EXPAND = 1.5
@@ -260,7 +219,6 @@ function drawTexturedTriangle(
   const [ex1, ey1] = expand(dx1, dy1)
   const [ex2, ey2] = expand(dx2, dy2)
 
-  // Clip to expanded destination triangle
   ctx.beginPath()
   ctx.moveTo(ex0, ey0)
   ctx.lineTo(ex1, ey1)
@@ -268,7 +226,6 @@ function drawTexturedTriangle(
   ctx.closePath()
   ctx.clip()
 
-  // Solve for affine: [dx] = [a c e] * [sx, sy, 1]^T
   const det = sx0 * (sy1 - sy2) + sx1 * (sy2 - sy0) + sx2 * (sy0 - sy1)
   if (Math.abs(det) < 1e-10) {
     ctx.restore()
@@ -296,18 +253,6 @@ function drawTexturedTriangle(
   ctx.restore()
 }
 
-/**
- * Draw an image warped by corner pin onto a canvas using mesh subdivision.
- *
- * @param ctx - Destination canvas context
- * @param source - Source image/canvas to warp
- * @param srcW - Source width
- * @param srcH - Source height
- * @param dstX - Destination X offset (item position on canvas)
- * @param dstY - Destination Y offset
- * @param pin - Corner pin offsets
- * @param subdivisions - Grid subdivision count (higher = smoother, 16 is good)
- */
 export function drawCornerPinImage(
   ctx: OffscreenCanvasRenderingContext2D,
   source: CanvasImageSource,
@@ -338,7 +283,6 @@ export function drawCornerPinImage(
       const [px2, py2] = projectPoint(H, sx1, sy1)
       const [px3, py3] = projectPoint(H, sx0, sy1)
 
-      // Triangle 1: top-left diagonal
       drawTexturedTriangle(
         ctx,
         source,
@@ -355,7 +299,6 @@ export function drawCornerPinImage(
         dstX + px2,
         dstY + py2,
       )
-      // Triangle 2: bottom-right diagonal
       drawTexturedTriangle(
         ctx,
         source,
@@ -376,7 +319,6 @@ export function drawCornerPinImage(
   }
 }
 
-/** Upper bound on a warp canvas edge — the widely-supported 2D canvas max. */
 const MAX_WARP_DIMENSION = 16384
 
 function createWarpCanvas(
@@ -421,10 +363,6 @@ function sampleBilinear(
   const i01 = (y1 * width + x0) * 4
   const i11 = (y1 * width + x1) * 4
 
-  // Premultiplied bilinear: interpolating straight RGBA across an alpha
-  // discontinuity bleeds opaque colors into transparent pixels (visible as
-  // dark halos on text/shape edges). Premultiply RGB by alpha first,
-  // interpolate, then unpremultiply.
   const a00 = sourceData[i00 + 3]! / 255
   const a10 = sourceData[i10 + 3]! / 255
   const a01 = sourceData[i01 + 3]! / 255
@@ -462,15 +400,6 @@ function sampleBilinear(
   return [r / aOut, g / aOut, b / aOut, aOut * 255]
 }
 
-/**
- * Result of a projective corner-pin warp, in source-local space (computed as if
- * the source were drawn at the origin). `offsetX/offsetY` are where the warped
- * bitmap's top-left sits relative to the destination origin — so the caller
- * places it at `(dstX + offsetX, dstY + offsetY)`. Because the warp is computed
- * position-independently, the returned bitmap depends only on the source pixels,
- * size and pin offsets — making it safe to cache across frames for static
- * content (e.g. corner-pinned text during scrub).
- */
 export interface ProjectiveCornerPinWarp {
   canvas: OffscreenCanvas | HTMLCanvasElement
   offsetX: number
@@ -496,7 +425,6 @@ export function computeProjectiveCornerPinWarp(
     return null
   }
 
-  // Corners computed with the destination origin at (0, 0); the caller offsets.
   const corners: [number, number][] = [
     [pin.topLeft[0], pin.topLeft[1]],
     [srcW + pin.topRight[0], pin.topRight[1]],
@@ -509,9 +437,6 @@ export function computeProjectiveCornerPinWarp(
   const maxY = Math.ceil(Math.max(...corners.map(([, y]) => y))) + 1
   const outW = Math.max(1, maxX - minX)
   const outH = Math.max(1, maxY - minY)
-  // Pin offsets are user-controlled and can balloon the output far beyond any
-  // real canvas size; bail before allocating (createWarpCanvas would throw on an
-  // oversized OffscreenCanvas, and the per-pixel loop below would freeze).
   if (outW > MAX_WARP_DIMENSION || outH > MAX_WARP_DIMENSION) return null
   const outputCanvas = createWarpCanvas(outW, outH)
   if (!outputCanvas) return null

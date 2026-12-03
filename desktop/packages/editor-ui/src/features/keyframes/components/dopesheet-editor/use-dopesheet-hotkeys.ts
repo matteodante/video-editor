@@ -1,11 +1,3 @@
-/**
- * Dopesheet hotkey registration.
- * Every editing shortcut the sheet owns is registered here, next to the pure
- * helpers that resolve and dispatch them, so the editor body stays free of the
- * ten identical `useHotkeys` blocks. Registration order is the order the
- * bindings were installed in before the extraction.
- */
-
 import { useHotkeys } from 'react-hotkeys-hook'
 import type { AnimatableProperty, Keyframe, KeyframeRef } from '@/types/keyframe'
 import { HOTKEY_OPTIONS } from '@/config/hotkeys'
@@ -22,17 +14,12 @@ import {
 import type { DopesheetPropertyRow } from './dopesheet-types'
 
 export interface UseDopesheetHotkeysOptions {
-  /** Activate editor-only shortcuts when this surface owns pointer or keyboard focus. */
   shortcutsEnabled: boolean
-  /** Keep the Edit add-keyframe shortcut active while its dock is open. */
   addKeyframeShortcutEnabled: boolean
   disabled: boolean
-  /** User-configurable bindings for high-frequency keyframe actions. */
   shortcuts?: DopesheetShortcutMap | undefined
-  /** The selected property's row, when it is visible. */
   activePropertyRow: DopesheetPropertyRow | undefined
   hasSelection: boolean
-  /** Whether the owner can commit value edits (gates the auto-key shortcut). */
   canCommitValues: boolean
   selectedRefs: KeyframeRef[]
   onRemoveKeyframes?: ((refs: KeyframeRef[]) => void) | undefined
@@ -43,7 +30,6 @@ export interface UseDopesheetHotkeysOptions {
   nudgeSelectedKeyframes: (deltaFrames: number) => void
 }
 
-/** Registers every dopesheet shortcut. Returns nothing; the bindings are the output. */
 export function useDopesheetHotkeys({
   shortcutsEnabled,
   addKeyframeShortcutEnabled,

@@ -20,7 +20,6 @@ import type {
 } from './motion-clip-summary'
 
 interface AnimationPresetLibraryEditProps {
-  /** The compact quick-preset grid (six built-ins). */
   quickPresets: MotionPreset[]
   reasonFor: (preset: MotionPreset) => string | null
   onApplyPreset: (preset: MotionPreset) => void
@@ -43,11 +42,6 @@ interface AnimationPresetLibraryEditProps {
   t: (key: string, options?: Record<string, unknown>) => string
 }
 
-/**
- * Clip-level animation surface (the Edit inspector's Motion area): the quick
- * preset grid, the applied-motion card, text-motion rows and the Motion-clip
- * bridge. The full library lives in animation-preset-library.tsx.
- */
 export const AnimationPresetLibraryEdit = memo(function AnimationPresetLibraryEdit({
   quickPresets,
   reasonFor,

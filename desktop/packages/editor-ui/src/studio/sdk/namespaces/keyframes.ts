@@ -149,7 +149,6 @@ function easingUpdates(patch: KeyframePatch, method: string): Partial<Omit<Keyfr
   }
   if (patch.easing !== undefined) {
     const easing = requireEasing(patch.easing, method)
-    // A curve easing named without its curve keeps the curve the keyframe has; a plain easing drops it.
     return easing === 'cubic-bezier' || easing === 'spring'
       ? { easing }
       : { easing, easingConfig: undefined }
@@ -451,8 +450,6 @@ function update(clip: ClipId, keyframe: KeyframeId, patch: KeyframePatch): void 
   const updates = patchUpdates(item, found.property, patch, METHODS.update)
 
   transaction('KEYFRAMES_UPDATE', () => {
-    // An empty update would still replace the keyframe arrays, so it would
-    // commit an undo entry that changes nothing: leave the store alone.
     if (Object.keys(updates).length === 0) return
     updateKeyframe(item.id, found.property, found.keyframe.id, updates)
   })
@@ -477,8 +474,6 @@ function removeAll(clip: ClipId, property?: KeyframeProperty): void {
       if (hasAnyKeyframe(item)) removeKeyframesForItem(item.id)
       return
     }
-    // No lane for this property: the action would still replace the keyframe
-    // arrays and so commit an undo entry that changes nothing.
     const keyframes = keyframesOf(item)
     if (!keyframes.some((keyframe) => keyframe.property === property)) return
     removeKeyframesForProperty(item.id, property as AnimatableProperty)

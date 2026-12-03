@@ -1,10 +1,3 @@
-/**
- * Typed extension seam injected by a composition root (`apps/standalone` passes core defaults; `v2/droneclean/desktop`
- * passes DroneClean's GPLv3 vertical modules). Everything here is optional and defaults to a no-op so `@editor/ui`
- * stays clean (`AGPL-3.0-or-later` / Commercial) with zero dependency on `v2/droneclean/`.
- *
- * Designed in `docs/v2/designs/UI_MIGRATION.md` (D19, D23).
- */
 import type { ComponentType } from 'react'
 
 export interface LogoProps {
@@ -16,6 +9,7 @@ export interface LogoProps {
 export interface BrandExtension {
   readonly appName: string
   readonly Logo: ComponentType<LogoProps>
+  readonly mcpServerName?: string
   readonly themeVars?: Readonly<Record<string, string>>
   readonly extraLicenseNotices?: ComponentType
 }
@@ -92,12 +86,9 @@ export interface SdkExtension {
   readonly onInstall?: () => void
 }
 
-/**
- * The 7 typed slots of `docs/v2/designs/UI_MIGRATION.md`, plus optional SDK & startup hooks so DroneClean's vertical
- * modules stay completely outside the core `v2/video-editor/` tree.
- */
 export interface EditorExtensions {
   readonly brand?: Partial<BrandExtension>
+  readonly i18nOverrides?: Readonly<Record<string, Record<string, unknown>>>
   readonly previewOverlays?: readonly ComponentType<PreviewOverlayProps>[]
   readonly clipPropertySections?: readonly ComponentType<ClipPropertySectionProps>[]
   readonly mediaLifecycle?: MediaLifecycleExtension

@@ -1,6 +1,6 @@
-# Third-Party Notices
+# Third-Party Notices (`video-editor`)
 
-This repository is dual-licensed under the **GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`, [`LICENSE`](LICENSE))** or a **paid Commercial License ([`LICENSE-COMMERCIAL.md`](LICENSE-COMMERCIAL.md))**. It provides the standalone generic editor engine, desktop shell, standalone app, MCP server, and migrated UI cleanly separated from downstream product integrations. File provenance is recorded in `ORIGINS.md`.
+`video-editor/` is dual-licensed under the GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`, `LICENSE` in the public mirror) or a paid Commercial License. It isolates the generic editor engine, desktop shell, standalone app, MCP server, and migrated UI away from DroneClean extensions and Gyroflow (`droneclean/` and `gyroflow/`). File provenance is recorded in `ORIGINS.md`.
 
 ## Upstream & Derived MIT Software
 
@@ -11,6 +11,7 @@ This repository is dual-licensed under the **GNU Affero General Public License v
 | wgpu / naga / glow | Rust GPU stack | MIT OR Apache-2.0 | Standard Cargo dependency notices |
 | cpal / ringbuf / rustfft | Rust audio & FFT | Apache-2.0 / MIT | Standard Cargo dependency notices |
 | dotlottie-rs / vello / parley | Vector & text rendering | MIT OR Apache-2.0 | Build-time `cbindgen` (`MPL-2.0`, not linked) |
+| DirectX Shader Compiler (`dxcompiler.dll`, Windows only) | `v1.9.2609`, fetched by `scripts/fetch-dxc.sh` | Apache-2.0 WITH LLVM-exception / NCSA (LLVM Release License) and MIT | `LICENSE-LLVM.txt` and `LICENCE-MIT.txt` shipped beside `dxcompiler.dll` (`dxil.dll` is not bundled) |
 | onnxruntime-web / onnxruntime-node / `@huggingface/transformers` | Local ONNX AI runtimes | MIT / Apache-2.0 | Packaged headers; native `sharp` (`@img/sharp-libvips-*`, LGPL-3.0) excluded from app bundles |
 
 ## Weak Copyleft / Shared Native Dependencies

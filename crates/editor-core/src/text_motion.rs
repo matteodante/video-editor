@@ -1,12 +1,6 @@
-//! Analytic per-unit text motion evaluator (`studio/src/shared/typography/text-motion/{evaluate,text-motion-presets,segment-units}.ts`).
-//!
-//! Deterministic function of the clip-relative frame: no state, no baked keyframes, so preview,
-//! scrub, and export agree by construction. Held to 0.1.11's evaluator by `tests/text_motion_oracle.rs`.
-
 use serde_json::{Map, Value};
 use std::f64::consts::TAU;
 
-/// Which animation unit a text motion effect segments lines into.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextMotionUnit {
     Character,
@@ -15,7 +9,6 @@ pub enum TextMotionUnit {
     WholeClip,
 }
 
-/// Ordering of units for stagger delays.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextMotionOrder {
     Forward,
@@ -24,7 +17,6 @@ pub enum TextMotionOrder {
     Random,
 }
 
-/// Per-unit easing curve for one-shot (`in`/`out`) slots.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextMotionEasing {
     Linear,
@@ -34,7 +26,6 @@ pub enum TextMotionEasing {
     Overshoot,
 }
 
-/// Which slot owns a given frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextMotionSlot {
     In,
@@ -42,10 +33,8 @@ pub enum TextMotionSlot {
     Loop,
 }
 
-/// All 17 built-in text motion presets (8 in, 5 out, 4 loop).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextMotionPresetId {
-    // In
     Typewriter,
     FadeUp,
     Rise,
@@ -54,13 +43,11 @@ pub enum TextMotionPresetId {
     BlurIn,
     SlideMask,
     WaveIn,
-    // Out
     FadeDown,
     Sink,
     PopOut,
     BlurOut,
     TypewriterErase,
-    // Loop
     Pulse,
     Wave,
     Shimmer,
@@ -114,7 +101,6 @@ impl TextMotionPresetId {
     }
 }
 
-/// Parameters for one text motion slot (`TextMotionEffect`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TextMotionEffect {
     pub preset_id: TextMotionPresetId,
@@ -128,7 +114,6 @@ pub struct TextMotionEffect {
     pub offset_frames: f64,
 }
 
-/// Per-clip text motion specification (`TextMotionSpec`).
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct TextMotionSpec {
     pub r#in: Option<TextMotionEffect>,
@@ -136,18 +121,13 @@ pub struct TextMotionSpec {
     pub r#loop: Option<TextMotionEffect>,
 }
 
-/// Evaluated per-unit motion transform at a frame (`GlyphMotionState`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GlyphMotionState {
     pub dx: f64,
     pub dy: f64,
-    /// Uniform scale about the glyph center. 1 = identity.
     pub scale: f64,
-    /// Rotation about the glyph center, radians.
     pub rotation: f64,
-    /// Opacity multiplier, 0..=1.
     pub alpha: f64,
-    /// Edge blur radius in pixels. 0 = crisp.
     pub soften: f64,
 }
 
@@ -171,7 +151,6 @@ impl GlyphMotionState {
     }
 }
 
-/// Evaluation context for one unit (`GlyphMotionContext`).
 #[derive(Clone, Copy, Debug)]
 pub struct GlyphMotionContext {
     pub relative_frame: f64,
@@ -184,10 +163,8 @@ pub struct GlyphMotionContext {
     pub box_height: f64,
 }
 
-/// Segmentation output (`TextUnitSegmentation`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TextUnitSegmentation {
-    /// Parallel to each line's `chars()`; `None` means whitespace.
     pub line_unit_indices: Vec<Vec<Option<usize>>>,
     pub unit_count: usize,
 }
@@ -224,7 +201,6 @@ fn hash01(seed: f64) -> f64 {
     x - x.floor()
 }
 
-/// Mulberry32 PRNG matching JS `(seed | 0) + 0x9e3779b9`.
 fn random_ranks(unit_count: usize, seed: f64) -> Vec<usize> {
     let mut a = ((seed as i64 as i32) as u32).wrapping_add(0x9e37_79b9);
     let mut next_random = || -> f64 {
@@ -372,13 +348,11 @@ fn resolve_active_slot(
     None
 }
 
-/// Which slot owns `relative_frame` (matches `getActiveTextMotionSlot`).
 pub fn get_active_slot(
     spec: &TextMotionSpec,
     relative_frame: f64,
     duration_in_frames: f64,
 ) -> Option<(TextMotionSlot, &TextMotionEffect)> {
-    // 9_007_199_254_740_991.0 == Number.MAX_SAFE_INTEGER
     let active = resolve_active_slot(
         spec,
         relative_frame,
@@ -397,7 +371,6 @@ fn eval_preset(
 ) -> GlyphMotionState {
     let mut s = GlyphMotionState::IDENTITY;
     match preset {
-        // In
         TextMotionPresetId::Typewriter => {
             s.alpha = if p >= 1.0 { 1.0 } else { 0.0 };
         }
@@ -429,7 +402,6 @@ fn eval_preset(
             s.dy =
                 (1.0 - p) * (ctx.unit_index as f64 * 0.9).sin() * 0.5 * ctx.font_size * intensity;
         }
-        // Out
         TextMotionPresetId::FadeDown => {
             s.alpha = clamp01(1.0 - p);
             s.dy = p * 0.25 * ctx.font_size * intensity;
@@ -449,7 +421,6 @@ fn eval_preset(
         TextMotionPresetId::TypewriterErase => {
             s.alpha = if p >= 1.0 { 0.0 } else { 1.0 };
         }
-        // Loop
         TextMotionPresetId::Pulse => {
             s.scale = 1.0 + 0.06 * intensity * (TAU * p).sin();
         }
@@ -470,7 +441,6 @@ fn eval_preset(
     s
 }
 
-/// Evaluate per-unit glyph motion at one frame (`evaluateGlyphMotion`). Returns `None` for identity.
 pub fn evaluate_glyph_motion(
     spec: &TextMotionSpec,
     ctx: &GlyphMotionContext,
@@ -532,10 +502,6 @@ pub fn evaluate_glyph_motion(
     }
 }
 
-/// Segment laid-out lines into animation units (`segmentTextUnits`).
-/// Latin word segmentation follows `segmentLineWords`: word-like alphanumeric runs (with inner
-/// apostrophes like `don't`) are units; punctuation attaches to the preceding unit on the line
-/// or the next word; pure punctuation lines form one unit.
 pub fn segment_text_units<S: AsRef<str>>(
     lines: &[S],
     unit: TextMotionUnit,
@@ -731,7 +697,6 @@ fn parse_effect(
     })
 }
 
-/// Parse an item's `textMotion` object, returning `Ok(None)` when absent or empty.
 pub fn parse_text_motion(
     map: &Map<String, Value>,
     what: &str,

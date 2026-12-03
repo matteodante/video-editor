@@ -1,9 +1,3 @@
-/**
- * Project Bundle Types
- *
- * Defines the format for exportable/importable project bundles (.freecut.zip)
- */
-
 import type { Project, ProjectTimeline } from '@/types/project'
 
 export interface BundleShadowPieceEntry {
@@ -29,15 +23,10 @@ type BundleTimeline = Omit<ProjectTimeline, 'items' | 'compositions'> & {
   compositions?: BundleComposition[]
 }
 
-// Bundle format version
 export const BUNDLE_VERSION = '1.0'
 
-// Bundle file extension
 export const BUNDLE_EXTENSION = '.freecut.zip'
 
-/**
- * Manifest file structure (manifest.json in bundle)
- */
 export interface BundleManifest {
   version: string
   createdAt: number
@@ -45,43 +34,24 @@ export interface BundleManifest {
   projectId: string
   projectName: string
   media: BundleMediaEntry[]
-  /**
-   * Animation presets sidecar entry. Present only when the project has at
-   * least one saved preset; absent bundles import with an empty preset set.
-   */
   animationPresets?: BundleAnimationPresetsEntry
-  /**
-   * The cleaned shadow pieces the project's clips use (files the user paid for). Present only
-   * when there is at least one; bundles without it import with the clips' pieces missing.
-   */
   shadowPieces?: BundleShadowPieceEntry[]
-  checksum: string // SHA-256 of manifest (excluding this field)
+  checksum: string
 }
 
-/**
- * Animation presets sidecar entry in manifest. Mirrors how media entries
- * point at an independently-collected file in the bundle.
- */
 export interface BundleAnimationPresetsEntry {
-  relativePath: string // Path within bundle (BUNDLE_ANIMATION_PRESETS_PATH)
-  count: number // Number of presets in the sidecar file
+  relativePath: string
+  count: number
 }
 
-/**
- * Stable bundle-root path for the animation presets sidecar, mirroring how
- * `project.json` sits at the bundle root.
- */
 export const BUNDLE_ANIMATION_PRESETS_PATH = 'animation-presets.json'
 
-/**
- * Media file entry in manifest
- */
 export interface BundleMediaEntry {
-  originalId: string // Original mediaId in source project
-  relativePath: string // Path within bundle: media/{hash}/{filename}
+  originalId: string
+  relativePath: string
   fileName: string
   fileSize: number
-  sha256: string // Content hash for integrity verification
+  sha256: string
   mimeType: string
   metadata: {
     duration: number
@@ -93,26 +63,17 @@ export interface BundleMediaEntry {
   }
 }
 
-/**
- * Project data in bundle (project.json)
- */
 export interface BundleProject extends Omit<Project, 'id' | 'timeline'> {
-  id: string // Will be regenerated on import
+  id: string
   timeline?: BundleTimeline
 }
 
-/**
- * Export progress tracking
- */
 export interface ExportProgress {
   percent: number
   stage: 'collecting' | 'hashing' | 'packaging' | 'complete'
   currentFile?: string
 }
 
-/**
- * Import progress tracking
- */
 export interface ImportProgress {
   percent: number
   stage:
@@ -125,9 +86,6 @@ export interface ImportProgress {
   currentFile?: string
 }
 
-/**
- * Import conflict types
- */
 export interface ImportConflict {
   type: 'project_name' | 'media_duplicate'
   description: string
@@ -136,18 +94,12 @@ export interface ImportConflict {
   suggestedValue?: string
 }
 
-/**
- * Import options
- */
 export interface ImportOptions {
-  newProjectName?: string // Override project name
-  skipDuplicateMedia?: boolean // Skip importing media that already exists
-  destinationDirectory?: FileSystemDirectoryHandle // Where to extract media files
+  newProjectName?: string
+  skipDuplicateMedia?: boolean
+  destinationDirectory?: FileSystemDirectoryHandle
 }
 
-/**
- * Export result
- */
 export interface ExportResult {
   blob?: Blob
   filename: string
@@ -155,9 +107,6 @@ export interface ExportResult {
   mediaCount: number
 }
 
-/**
- * Import result
- */
 export interface ImportResult {
   project: Project
   mediaImported: number

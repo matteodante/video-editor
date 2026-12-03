@@ -28,27 +28,18 @@ import {
 
 export interface TextSectionHandlerParams {
   textItems: TextItem[]
-  /** Ids of {@link textItems}, stable across renders while the selection is unchanged. */
   itemIds: string[]
   sharedValues: TextSharedValues | null
-  /** First item's shadow, filled in with the empty template. */
   baseShadow: NonNullable<TextItem['textShadow']>
-  /** First item's stroke, filled in with the empty template. */
   baseStroke: NonNullable<TextItem['stroke']>
-  /** Spans the span editors edit: the shared ones, else the first item's. */
   activeEditorSpans: TextSpan[]
   firstTextItem: TextItem | undefined
   supportedFontWeightOptions: readonly { readonly value: TextItem['fontWeight'] }[]
   canvas: CanvasSettings
-  /** Gizmo preview sink for live drag feedback. */
   setPropertiesPreviewNew: (previews: Record<string, ItemPropertiesPreview>) => void
   clearPreview: () => void
 }
 
-/**
- * Every mutation the text inspector performs, with its live-preview twin.
- * Collaborators are injected so the section owns the store subscriptions.
- */
 export function useTextSectionHandlers({
   textItems,
   itemIds,
@@ -136,7 +127,6 @@ export function useTextSectionHandlers({
     [activeEditorSpans, firstTextItem, sharedValues?.text, textItems],
   )
 
-  // Handlers
   const handleTextChange = useCallback(
     (e: React.ChangeEvent<HTMLTextAreaElement>) => {
       const newText = e.target.value
@@ -336,7 +326,6 @@ export function useTextSectionHandlers({
     [activeEditorSpans, firstTextItem?.underline, updateTextItemsFromSpans],
   )
 
-  // Live preview for fontSize (during drag)
   const handleFontSizeLiveChange = useCallback(
     (value: number) => {
       setTextPropertiesPreview({ fontSize: value })
@@ -344,7 +333,6 @@ export function useTextSectionHandlers({
     [setTextPropertiesPreview],
   )
 
-  // Commit fontSize (on mouse up)
   const handleFontSizeChange = useCallback(
     (value: number) => {
       updateTextItems({ fontSize: value })
@@ -389,7 +377,6 @@ export function useTextSectionHandlers({
     updateTextItems({ underline: !(sharedValues?.underline ?? false) })
   }, [sharedValues?.underline, updateTextItems])
 
-  // Live preview for color (during picker drag)
   const handleColorLiveChange = useCallback(
     (value: string) => {
       setTextPropertiesPreview({ color: value })
@@ -397,7 +384,6 @@ export function useTextSectionHandlers({
     [setTextPropertiesPreview],
   )
 
-  // Commit color (on picker close)
   const handleColorChange = useCallback(
     (value: string) => {
       updateTextItems({ color: value })
@@ -455,7 +441,6 @@ export function useTextSectionHandlers({
     [updateTextItems],
   )
 
-  // Live preview for letterSpacing (during drag)
   const handleLetterSpacingLiveChange = useCallback(
     (value: number) => {
       setTextPropertiesPreview({ letterSpacing: value })
@@ -463,7 +448,6 @@ export function useTextSectionHandlers({
     [setTextPropertiesPreview],
   )
 
-  // Commit letterSpacing (on mouse up)
   const handleLetterSpacingChange = useCallback(
     (value: number) => {
       updateTextItems({ letterSpacing: value })
@@ -472,7 +456,6 @@ export function useTextSectionHandlers({
     [finalizePreviewChange, updateTextItems],
   )
 
-  // Live preview for lineHeight (during drag)
   const handleLineHeightLiveChange = useCallback(
     (value: number) => {
       setTextPropertiesPreview({ lineHeight: value })
@@ -480,7 +463,6 @@ export function useTextSectionHandlers({
     [setTextPropertiesPreview],
   )
 
-  // Commit lineHeight (on mouse up)
   const handleLineHeightChange = useCallback(
     (value: number) => {
       updateTextItems({ lineHeight: value })

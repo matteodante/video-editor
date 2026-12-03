@@ -8,13 +8,6 @@ import {
 } from '@/features/timeline/utils/filler-word-removal-preview'
 import { getPendingTranscriptionDownload } from './transcription-download-gate'
 
-/**
- * Opens the filler-word panel for these items. When the clip has no word-level
- * transcript yet and the default transcription model is not downloaded, the
- * panel opens empty and says which model it needs and how big it is; the
- * download starts only when the user presses Update Preview. Otherwise the clip
- * is analysed first, as before.
- */
 export async function launchFillerRemoval(targetItemIds: string[]): Promise<void> {
   const pendingDownload = await getPendingTranscriptionDownload(targetItemIds, {
     needsWords: true,

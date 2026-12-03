@@ -1,15 +1,3 @@
-/**
- * Animation preset apply — adds a saved preset's keyframes to a target clip as
- * a single undo step (U6, R14).
- *
- * Transform/opacity/text/crop/volume properties map directly. Effect-param
- * properties carry a per-instance `effectId`, so each is remapped onto the
- * target's matching effect by `gpuEffectType`; where the target lacks the
- * effect, it is added from the preset's carried definitions before binding.
- * Compatibility is whole-or-block — `getPresetCompatibility` gates entry and an
- * incompatible target mutates nothing.
- */
-
 import {
   buildEffectAnimatableProperty,
   cloneVectorKeyframe,
@@ -160,8 +148,6 @@ function mergeVectorPropertyKeyframes(
   }
   for (const keyframe of incoming) {
     const existingAtFrame = byFrame.get(keyframe.frame)
-    // Merge is non-destructive: an authored key already at this frame wins.
-    // Replace removes the range above, so no collision remains in that mode.
     if (!existingAtFrame) byFrame.set(keyframe.frame, keyframe)
   }
   return {
@@ -170,11 +156,6 @@ function mergeVectorPropertyKeyframes(
   }
 }
 
-/**
- * Apply `preset` to `targetItemId`, anchoring the preset's frame-0 at
- * `anchorFrame` (clip-relative). Returns counts plus an `incompatible` flag;
- * an incompatible or missing target leaves the timeline untouched.
- */
 export function applyAnimationPreset(
   targetItemId: string,
   preset: AnimationPreset,
@@ -214,7 +195,6 @@ export function applyAnimationPreset(
     presetName: preset.name,
   }
 
-  // 1. Resolve the effect-id remap by `gpuEffectType`, adding missing effects.
   const typesNeeded = new Set<string>()
   for (const property of preset.properties) {
     const parsed = parseEffectAnimatableProperty(property.property)
@@ -231,8 +211,6 @@ export function applyAnimationPreset(
   for (const type of typesNeeded) {
     if (effectIdByType.has(type)) continue
     const presetEffect = preset.effects.find((effect) => effect.gpuEffectType === type)
-    // Clone so the applied clip never aliases the in-memory preset's params
-    // (a later in-place param edit would otherwise mutate the saved preset).
     if (presetEffect) {
       effectsToAdd.push({ ...presetEffect, params: { ...presetEffect.params } })
     }
@@ -243,8 +221,6 @@ export function applyAnimationPreset(
     useItemsStore.getState()._addEffects([{ itemId: targetItemId, effects: effectsToAdd }])
     addedEffects = effectsToAdd.length
 
-    // Newly added effects are appended at the tail; the last entry of each
-    // needed type is the freshly inserted instance.
     const updatedEffects = useItemsStore.getState().itemById[targetItemId]?.effects ?? []
     for (const type of typesNeeded) {
       if (effectIdByType.has(type)) continue
@@ -258,7 +234,6 @@ export function applyAnimationPreset(
     }
   }
 
-  // 2. Build remapped, frame-clamped keyframe payloads.
   const resolvedItem = useItemsStore.getState().itemById[targetItemId] ?? item
   const available = new Set(getAnimatablePropertiesForItem(resolvedItem))
   const maxFrame = Math.max(0, resolvedItem.durationInFrames - 1)
@@ -313,8 +288,6 @@ export function applyAnimationPreset(
   if (payloads.length > 0) {
     const keyframesStore = useKeyframesStore.getState()
     let payloadsToAdd = payloads
-    // Replace only the authored window, matching built-in presets. Keyframes
-    // before/after the incoming recipe survive; Merge keeps the whole lane.
     if (options.replace) {
       const replacedProperties = new Set(payloads.map((payload) => payload.property))
       for (const property of replacedProperties) {
@@ -336,8 +309,6 @@ export function applyAnimationPreset(
         if (refs.length > 0) keyframesStore._removeKeyframes(refs)
       }
     } else {
-      // Merge adds missing diamonds but never changes an authored key already
-      // occupying the same property/frame.
       const current = keyframesStore.getKeyframesForItem(targetItemId)
       payloadsToAdd = payloads.filter((payload) => {
         const lane = current?.properties.find(
@@ -397,9 +368,6 @@ export function applyAnimationPreset(
     applied += incomingKeyframes.length
   }
 
-  // 3. Restore the live parts of the recipe. Replace mode makes the saved
-  // procedural set authoritative; Add mode merges modifier types and text
-  // slots while preserving unrelated live motion on the target.
   let appliedProcedural = 0
   const itemsStore = useItemsStore.getState()
   if (preset.motionModifiers && preset.motionModifiers.length > 0) {

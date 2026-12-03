@@ -1,16 +1,7 @@
 #!/bin/sh
-# FFmpeg 9.0.2 as shared LGPL libraries for the editor engine: the .dylib files, headers and pkg-config files
-# `editor-ffmpeg-sys` binds and links against, into vendor/ffmpeg/<os>-<arch>/.
-#
-#   sh scripts/build-ffmpeg-shared.sh
-#
-# macOS only; the Windows DLL and MSVC import-library build is `scripts/build-ffmpeg-shared-win.sh`.
-# Built without --enable-gpl and without external libraries (VideoToolbox and AudioToolbox from the system),
-# shared and installed with @rpath names so the app can bundle them. A build whose stamp matches is not built again.
-# Never link Homebrew's FFmpeg: `editor-ffmpeg-sys` refuses any FFmpeg that is not this folder's.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
-root=$(cd "$here/.." && pwd)
+root=$(cd "$here/../.." && pwd)
 
 VERSION=9.0.2
 URL="https://ffmpeg.org/releases/ffmpeg-$VERSION.tar.xz"
@@ -18,7 +9,7 @@ SHA256=8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e
 MIN_MACOS=13.0
 
 if [ "$(uname -s)" != "Darwin" ]; then
-  echo "build-ffmpeg-shared: macOS only (use scripts/build-ffmpeg-shared-win.sh for Windows)" >&2
+  echo "build-ffmpeg-shared: macOS only for now (the Windows build is a separate script)" >&2
   exit 1
 fi
 arch=$(uname -m)
@@ -54,8 +45,6 @@ jobs=${FFMPEG_JOBS:-$(sysctl -n hw.ncpu)}
 # shellcheck disable=SC2086
 (cd "$SRC" && ./configure --prefix="$OUT" $CONFIGURE && make -j"$jobs" && make install)
 
-# The licence FFmpeg's own configure settled on, and no library outside the system: both are what the LGPL build
-# promises, so a difference stops here rather than in a test run later.
 license=$(sed -n 's/^#define FFMPEG_LICENSE "\(.*\)"/\1/p' "$SRC/config.h")
 if [ "$license" != "LGPL version 2.1 or later" ]; then
   echo "build-ffmpeg-shared: configure chose the licence '$license'" >&2
@@ -72,7 +61,7 @@ done
 
 cp "$SRC/COPYING.LGPLv2.1" "$OUT/COPYING.LGPLv2.1"
 cat > "$OUT/NOTICE.txt" <<EOF
-FFmpeg $VERSION, built for the editor engine from the official source:
+FFmpeg $VERSION, built for the video-editor engine from the official source:
   $URL
   SHA-256 $SHA256
 configure $CONFIGURE

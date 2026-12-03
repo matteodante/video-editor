@@ -26,12 +26,6 @@ function hasReadyReversePreviewConform(
   )
 }
 
-/**
- * Whether a clip has cleaned shadow pieces. They are stretches of the source's own frames, and a
- * reverse conform is a different file in the opposite order, so such a clip is never reversed and
- * never mapped into a conform: reversing would silently drop the paid cleaning (review finding C5).
- * The reverse actions refuse it; the cleaning is removed first, from the shadow section.
- */
 export function hasCleanedShadowPieces(item: TimelineItem): boolean {
   return item.type === 'video' && (item.shadowRemoval?.pieces.length ?? 0) > 0
 }
@@ -98,8 +92,6 @@ function mapLegacyConform<TItem extends VideoItem>(
   conformSrc: string,
   timelineFps: number,
 ): TItem {
-  // Legacy per-clip conforms use a timeline-frame offset into the rendered clip.
-  // Split halves share the conform reference but read different ranges from it.
   const conformLocalStart = item.reverseConformLocalStart ?? 0
   const conformLocalEnd = conformLocalStart + item.durationInFrames
 
@@ -123,7 +115,6 @@ export function resolveReverseConformedVideoItem<TItem extends VideoItem>(
   timelineFps: number,
   options: ReverseConformOptions = {},
 ): TItem {
-  // Never map a cleaned clip into a conform: its pieces would stop resolving to their frames.
   if (hasCleanedShadowPieces(item)) return item
 
   const canUsePreviewConform = canUsePreviewConformFor(item, options)

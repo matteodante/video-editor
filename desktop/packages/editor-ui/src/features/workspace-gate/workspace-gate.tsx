@@ -1,10 +1,3 @@
-/**
- * WorkspaceGate (native disk workspace).
- *
- * Resolves `window.editorHost.workspace.getState()` before storage-protected
- * routes (`/projects*`, `/editor*`) render.
- */
-
 import { useCallback, useEffect, useState } from 'react'
 import { createLogger } from '@/shared/logging/logger'
 import { requireWorkspaceHost } from '@/studio/desktop/bridge'

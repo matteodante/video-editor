@@ -1,10 +1,3 @@
-/**
- * Self-positioning unified playhead for the dope sheet timeline.
- *
- * The flag and full-height line are rendered by one element. During playback
- * this component updates its position directly so the editor does not need to
- * re-render on every frame.
- */
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { PlayheadMarks } from '@/shared/ui/playhead-marks'
@@ -25,29 +18,17 @@ function setTranslateXIfChanged(element: HTMLElement, left: number): void {
 }
 
 interface DopesheetPlayheadLineProps {
-  /** Clip-relative playhead frame for paused seek and zoom updates. */
   relativeFrame: number
-  /** Absolute timeline frame where the edited item starts. */
   itemFrom: number
-  /** Item duration in frames. */
   totalFrames: number
-  /** Whether live playback should stop at the edited clip's bounds. */
   clampToItemBounds?: boolean
-  /** Whether the committed playhead should follow transient preview/skim frames. */
   followPreviewFrame?: boolean
-  /** Local ruler ownership allows scrub previews without following ordinary hover skims. */
   localScrubActiveRef?: RefObject<boolean>
-  /** Last local ruler frame held until the deferred editor prop catches up. */
   localScrubHandoffFrameRef?: RefObject<number | null>
-  /** Convert a clip-relative frame to x within the timeline viewport. */
   frameToX: (frame: number) => number
-  /** Exact shared Edit-axis mapper. Receives an absolute timeline frame. */
   globalFrameToX?: (globalFrame: number) => number
-  /** Live scroll surface that should reposition this playhead before React commits. */
   positionSyncTargetRef?: RefObject<HTMLElement | null>
-  /** Upper clamp for the playhead's left position. */
   maxLeft: number
-  /** Pin the playhead to the visible viewport instead of letting its clip hide it. */
   clampToViewport?: boolean
   className?: string
 }
@@ -208,9 +189,6 @@ export function DopesheetPlayheadLine({
 
   useLayoutEffect(() => {
     if (!ref.current) return
-    // The local ruler drag owns the visual position until its queued scrub
-    // frame catches up with a live edge-scroll. Reapplying settled props here
-    // would briefly map the previous frame against the new scroll position.
     if (localScrubActiveRef?.current === true || mainTimelineScrubActiveRef.current) return
     const liveRelativeFrame = livePlaybackRelFrame()
     const x = clampLeft(liveRelativeFrame ?? posRef.current.relativeFrame)
@@ -226,8 +204,6 @@ export function DopesheetPlayheadLine({
       }
     }
     const updateFromScroll = () => {
-      // Edge scrolling broadcasts scrollLeft before the coalesced scrub frame.
-      // Preserve the cursor-locked visual until the playback-store update.
       if (localScrubActiveRef?.current === true || mainTimelineScrubActiveRef.current) return
       update()
     }
@@ -248,7 +224,6 @@ export function DopesheetPlayheadLine({
       target?.removeEventListener(TIMELINE_LIVE_SCROLL_EVENT, updateFromScroll)
       target?.removeEventListener(TIMELINE_SCRUB_VISUAL_FRAME_EVENT, updateFromScrubVisualFrame)
     }
-    // Positioning inputs are read from posRef so this subscription stays stable.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [localScrubActiveRef, localScrubHandoffFrameRef, positionSyncTargetRef])
 

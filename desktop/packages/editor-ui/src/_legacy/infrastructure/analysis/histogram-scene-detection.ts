@@ -1,40 +1,19 @@
-/**
- * Fast histogram-based scene detection — CPU-only, no WebGPU required.
- *
- * Compares consecutive frames using RGB color histograms. A scene cut is
- * detected when the chi-squared distance between histograms exceeds a
- * threshold. This sparse path favors speed over frame-accurate timing.
- */
-
 import { createLogger } from '@/shared/logging/logger'
 import type { SceneCut, SceneDetectionProgress } from './scene-detection-types'
 import { seekVideo, deduplicateCuts } from './scene-detection-utils'
 
 const log = createLogger('HistogramSceneDetection')
 
-/** Number of bins per RGB channel */
 const BINS_PER_CHANNEL = 32
 const TOTAL_BINS = BINS_PER_CHANNEL * 3
 
-/** Analysis resolution — small enough for speed, large enough for accuracy */
 const HIST_WIDTH = 160
 const HIST_HEIGHT = 90
 
-/**
- * Chi-squared distance threshold for a scene cut.
- * Empirically tuned: hard cuts typically score 0.5–2.0+, same-scene
- * frames score < 0.15. Threshold of 0.3 catches most hard cuts with
- * few false positives.
- */
 const CHI_SQUARED_THRESHOLD = 0.3
 
-/** Cluster only duplicate candidates from the same sparse sampling window. */
 const MAX_CANDIDATE_CLUSTER_SEC = 0.25
 
-/**
- * Compute a normalized RGB histogram from pixel data.
- * Returns an array of TOTAL_BINS floats summing to 3.0 (1.0 per channel).
- */
 export function computeHistogram(pixels: Uint8ClampedArray): Float32Array {
   const hist = new Float32Array(TOTAL_BINS)
   const binScale = BINS_PER_CHANNEL / 256
@@ -49,7 +28,6 @@ export function computeHistogram(pixels: Uint8ClampedArray): Float32Array {
     hist[BINS_PER_CHANNEL * 2 + bBin]!++
   }
 
-  // Normalize each channel to sum to 1.0
   for (let c = 0; c < 3; c++) {
     const offset = c * BINS_PER_CHANNEL
     for (let b = 0; b < BINS_PER_CHANNEL; b++) {
@@ -60,10 +38,6 @@ export function computeHistogram(pixels: Uint8ClampedArray): Float32Array {
   return hist
 }
 
-/**
- * Chi-squared distance between two normalized histograms.
- * Returns 0 for identical histograms, higher values for more difference.
- */
 export function chiSquaredDistance(a: Float32Array, b: Float32Array): number {
   let distance = 0
   for (let i = 0; i < a.length; i++) {
@@ -77,20 +51,12 @@ export function chiSquaredDistance(a: Float32Array, b: Float32Array): number {
 }
 
 export interface HistogramDetectOptions {
-  /** Time between samples in ms (default: 250) */
   sampleIntervalMs?: number
-  /** Chi-squared threshold for cut detection (default: 0.3) */
   threshold?: number
-  /** Progress callback */
   onProgress?: (progress: SceneDetectionProgress) => void
-  /** AbortSignal for cancellation */
   signal?: AbortSignal
 }
 
-/**
- * Detect scene cuts using color histogram comparison.
- * Returns cuts sorted by time.
- */
 export async function detectScenesHistogram(
   video: HTMLVideoElement,
   options: HistogramDetectOptions = {},

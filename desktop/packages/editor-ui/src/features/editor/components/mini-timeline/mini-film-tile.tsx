@@ -1,12 +1,6 @@
 import { memo, type CSSProperties, type ReactNode } from 'react'
 import { MINI_FILM_TILE_HEIGHT, MINI_FILM_TILE_WIDTH } from './constants'
 
-/**
- * Presentational film tile: numbered badge + timecode + track name header, a
- * thumbnail body, and a label footer. The Color workspace layers its baked-grade
- * thumbnail + grade indicator on top via `overlay`/`imageDataAttributes`; the
- * Animate workspace uses it bare. Selection/click behavior is delegated.
- */
 export const MiniFilmTile = memo(function MiniFilmTile({
   index,
   label,
@@ -48,8 +42,6 @@ export const MiniFilmTile = memo(function MiniFilmTile({
       }`}
       style={{ width: MINI_FILM_TILE_WIDTH, height: MINI_FILM_TILE_HEIGHT }}
       onClick={(event) => {
-        // Mouse clicks are already handled by onPointerDown; only act on
-        // keyboard activation (Enter/Space), which fires click with detail === 0.
         if (event.detail !== 0) return
         onSelect()
       }}

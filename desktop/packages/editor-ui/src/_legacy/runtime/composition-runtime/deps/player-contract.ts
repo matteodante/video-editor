@@ -1,8 +1,3 @@
-/**
- * Adapter exports for player-layer dependencies.
- * Composition runtime modules should import player hooks/components from here.
- */
-
 export {
   AbsoluteFill,
   Sequence,

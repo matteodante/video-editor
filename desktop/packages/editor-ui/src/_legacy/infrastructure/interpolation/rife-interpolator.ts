@@ -6,10 +6,9 @@
  * `Constant` and leaving a graph that could only ever emit the midpoint of its two inputs. The
  * constant is promoted to a scalar `timestep` input, which restores arbitrary-phase
  * interpolation. Output at `t = 0.5` is bit-identical to the original, and the folded graph has
- * the same node count, so the extra input costs nothing. The repo carries the patch script.
+ * the same node count, so the extra input costs nothing.
  *
- * Two non-obvious things, both measured against this exact file (see
- * `docs/plans/2026-07-09-001-feat-rife-frame-interpolation-plan.md`):
+ * Two non-obvious things, both measured against this exact file:
  *
  * 1. `freeDimensionOverrides` is load-bearing, not an optimization. Left dynamic, the graph's
  *    per-warp meshgrid construction leaves 18 `ConstantOfShape` nodes on the CPU EP, and each
@@ -23,10 +22,7 @@
  * The endpoints are not exact: `t = 0` does not reproduce `left`, nor `t = 1` `right`. That is a
  * property of the upstream weights and is harmless here, because the source frames are passed
  * through verbatim and never synthesized. Only `0 < t < 1` is meaningful.
- *
- * Worker-safe: no DOM access.
  */
-
 import { createLogger } from '@/shared/logging/logger'
 import { fetchOnnxModelBytes } from '@/shared/utils/onnx-model-cache'
 import { getOrt, type OrtModule, type OrtSession } from '@/shared/utils/ort-runtime'
@@ -35,24 +31,9 @@ import { concatPlanarPair } from './frame-tensor'
 
 const logger = createLogger('RifeInterpolator')
 
-/**
- * Settings' model-cache inspector matches this by the `/RIFE_fp32_timestep/` path fragment; keep
- * the two in sync (`shared/utils/local-model-cache.ts`).
- */
 const RIFE_MODEL_URL =
   'https://huggingface.co/walterlow/RIFE_fp32_timestep/resolve/main/RIFE_fp32_timestep.onnx'
 
-/**
- * Ceiling on the resolution an interpolated video is rendered at, and therefore on the
- * resolution RIFE runs at. 1080p is the practical limit: the folded meshgrid constants (one
- * full-resolution grid per warp, 14 of them) put the WebGPU backend under memory pressure,
- * and 1080p measures 5.6x the time of 720p for only 2.4x the pixels.
- *
- * Sources at or below this render natively. Larger sources render downscaled — every frame of
- * the output. It is tempting to keep real frames at native resolution and upscale only the
- * synthesized ones, but at 4x that alternates one sharp frame with three soft ones, which reads
- * as sharpness pumping. One resolution for all frames is the lesser evil.
- */
 export const RIFE_MAX_RENDER_PIXELS = 1920 * 1088
 
 export type RifeBackend = 'webgpu' | 'wasm'
@@ -73,10 +54,6 @@ interface SessionEntry {
   height: number
 }
 
-/**
- * Holds the model bytes plus a cache of compiled per-resolution sessions.
- * Construct once per worker and keep it warm across jobs; terminating the worker frees it.
- */
 export class RifeInterpolator {
   private modelBytes: Uint8Array | null = null
   private ort: OrtModule | null = null
@@ -86,19 +63,13 @@ export class RifeInterpolator {
 
   constructor(private readonly options: RifeInterpolatorOptions = {}) {}
 
-  // The three public members below are reached only from `frame-interpolation-worker.ts`,
-  // across a `new Worker(new URL(...))` edge that static analysis cannot follow.
-  // fallow-ignore-next-line unused-class-member
   get activeBackend(): RifeBackend {
     return this.backend
   }
 
-  /** Download weights and probe for WebGPU. Idempotent and concurrency-safe. */
-  // fallow-ignore-next-line unused-class-member
   ready(): Promise<void> {
     if (!this.readyPromise) {
       this.readyPromise = this.load().catch((error) => {
-        // Let a later call retry rather than caching a rejected promise forever.
         this.readyPromise = null
         throw error
       })
@@ -145,8 +116,6 @@ export class RifeInterpolator {
       ort.InferenceSession.create(bytes, {
         executionProviders: [backend],
         graphOptimizationLevel: 'all',
-        // Without these the graph keeps 18 CPU-EP nodes and every GridSample warp
-        // round-trips a full-resolution grid across the GPU boundary. See file header.
         freeDimensionOverrides: {
           dynamic_dim_0: 1,
           dynamic_dim_1: 6,
@@ -169,14 +138,6 @@ export class RifeInterpolator {
     return session
   }
 
-  /**
-   * Synthesize the frame at `timestep` of the way from `left` to `right`.
-   *
-   * Both operands are planar RGB float `[3, H, W]` in [0,1]; the result is a freshly
-   * allocated planar RGB frame of the same shape. Inputs are not mutated. `timestep` must lie
-   * strictly between 0 and 1 — see the note on endpoints in the file header.
-   */
-  // fallow-ignore-next-line unused-class-member
   async interpolate(
     left: Float32Array,
     right: Float32Array,
@@ -194,7 +155,6 @@ export class RifeInterpolator {
     const input = concatPlanarPair(left, right, width, height)
 
     const tensor = new ort.Tensor('float32', input, [1, 6, height, width])
-    // Rank-0: the graph broadcasts this scalar into the timestep plane every IFBlock reads.
     const phase = new ort.Tensor('float32', new Float32Array([timestep]), [])
     try {
       const results = await session.run({ input: tensor, timestep: phase })
@@ -206,7 +166,6 @@ export class RifeInterpolator {
       if (data.length !== expected) {
         throw new Error(`RIFE output length ${data.length}, expected ${expected}`)
       }
-      // Copy out: ORT reuses/owns the backing buffer once the tensor is disposed.
       const frame = new Float32Array(data)
       output.dispose?.()
       return frame
@@ -219,11 +178,6 @@ export class RifeInterpolator {
 
 const evenFloor = (value: number): number => Math.max(2, Math.floor(value / 2) * 2)
 
-/**
- * Resolution to render an interpolated video at: the source size, capped to `maxPixels` with the
- * aspect ratio preserved. Dimensions are forced even because H.264/HEVC encoders reject odd
- * ones, so a source with an odd dimension loses its last row or column.
- */
 export function clampRenderSize(
   width: number,
   height: number,

@@ -42,11 +42,6 @@ interface TextParamRowProps {
   defaultValue: string
 }
 
-/**
- * Text param row. Mirrors the number/color rows' live-then-commit pattern: the
- * input drives a local draft + live preview on each keystroke and only commits
- * to history on blur, instead of committing on every keystroke.
- */
 const TextParamRow = memo(function TextParamRow({
   effectId,
   paramKey,
@@ -61,8 +56,6 @@ const TextParamRow = memo(function TextParamRow({
   const [draft, setDraft] = useState(value)
   const isEditingRef = useRef(false)
 
-  // Keep the draft in sync with external updates (undo/redo, keyframes, reset)
-  // while the field isn't being actively edited.
   useEffect(() => {
     if (!isEditingRef.current) setDraft(value)
   }, [value])
@@ -175,7 +168,6 @@ export const GpuEffectPanel = memo(function GpuEffectPanel({
     if (isEditingOnCanvas && (!effect.enabled || !editableItemId)) stopSpatialEditing()
   }, [editableItemId, effect.enabled, isEditingOnCanvas, stopSpatialEditing])
 
-  // Zero params: header-only row with action buttons
   if (paramEntries.length === 0) {
     return (
       <EffectPanelHeaderRow
@@ -193,7 +185,6 @@ export const GpuEffectPanel = memo(function GpuEffectPanel({
     )
   }
 
-  // Multi-param: header row with buttons, then one row per param
   return (
     <div className="space-y-0">
       <EffectPanelHeaderRow

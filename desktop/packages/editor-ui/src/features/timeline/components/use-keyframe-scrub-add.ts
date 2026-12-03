@@ -1,14 +1,3 @@
-/**
- * Keyframe graph panel — scrub, skim and keyframe-authoring commands.
- *
- * The editor's scrub lifecycle (`onScrub`/`onScrubStart`/`onScrubEnd`) and
- * preview scrubbing (`onSkim`, routed through the preview fast-scrub path), plus
- * adding a keyframe at a frame and duplicating a set of keyframes.
- *
- * The panel owns the item, its keyframe maps and the refs shared with the other
- * keyframe hooks; all of them arrive as parameters.
- */
-
 import { useCallback, type RefObject } from 'react'
 import { toast } from 'sonner'
 import type { TFunction } from 'i18next'
@@ -68,16 +57,12 @@ export function useKeyframeScrubAdd({
   selectKeyframes,
   keyframeEditorScrubbingRef,
 }: UseKeyframeScrubAddParams) {
-  // Handle scrubbing in graph editor - convert clip-relative frame to absolute frame
   const handleScrub = useCallback(
     (clipRelativeFrame: number) => {
       if (!selectedItemForEditor) return
 
-      // Convert clip-relative frame to absolute frame
       const absoluteFrame = selectedItemForEditor.from + clipRelativeFrame
 
-      // Route editor scrubbing through the preview scrub path so the preview
-      // can stay on its fast-scrub presentation instead of doing full seeks.
       usePlaybackStore.getState().setScrubFrame(absoluteFrame, selectedItemForEditor.id)
     },
     [selectedItemForEditor],
@@ -165,7 +150,6 @@ export function useKeyframeScrubAdd({
     ],
   )
 
-  // Handle adding a keyframe at the current frame
   const handleAddKeyframe = useCallback(
     (property: AnimatableProperty, frame: number) => {
       if (!selectedItemForEditor) return

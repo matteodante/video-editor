@@ -7,7 +7,7 @@ export const radialBlur: GpuTransitionDefinition = {
   hasDirection: false,
   entryPoint: 'radialBlurFragment',
   uniformSize: 32,
-  shader: /* wgsl */ `
+  shader: `
 struct RadialBlurParams {
   progress: f32,
   width: f32,

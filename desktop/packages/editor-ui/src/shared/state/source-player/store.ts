@@ -7,7 +7,6 @@ function marksOf(marksByKey: Record<string, SourceMarkPair>, key: string | null)
   return (key !== null ? marksByKey[key] : undefined) ?? NO_MARKS
 }
 
-/** Writes the pair of the open key; with nothing open the marks only live in `inPoint`/`outPoint`. */
 function withMarks(
   state: SourcePlayerState,
   inPoint: number | null,

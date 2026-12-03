@@ -1,35 +1,18 @@
-/**
- * Minimal client for the public LottieFiles GraphQL API.
- *
- * The endpoint is token-free and serves `Access-Control-Allow-Origin: *` on
- * both the API and its asset CDN (`assets-v2.lottiefiles.com`), so the browser
- * can query and download animations directly — no backend proxy required.
- *
- * Only the small slice of the schema this feature needs is modelled here.
- */
-
 import type { MediaAttribution } from '@/types/storage'
 
 const ENDPOINT = 'https://graphql.lottiefiles.com/2022-08'
 
-/** Free LottieFiles animations are distributed under this license. */
 const LOTTIEFILES_LICENSE = 'Lottie Simple License (FL 9.13.21)'
 
-/** Browse feeds (used when there is no active search query). */
 export type LottieBrowseCategory = 'featured' | 'popular' | 'recent'
 
 export interface LottieFilesAnimation {
   id: string
   name: string
-  /** Direct `.lottie` archive URL — what we import. */
   lottieUrl: string
-  /** Still preview URL for the grid thumbnail (may be null). */
   imageUrl: string | null
-  /** Suggested background color for the preview cell (may be null). */
   bgColor: string | null
-  /** Creator display name (may be null). */
   author: string | null
-  /** Creator profile path, e.g. "/animoox" (may be null). */
   authorPath: string | null
 }
 
@@ -64,12 +47,6 @@ const NODE_FIELDS = `
   createdBy { name username }
 `
 
-/**
- * Cursor for a 0-based item offset. LottieFiles' list connections use the
- * graphql-relay `arrayconnection:<index>` scheme, so a cursor can be built for
- * any offset — enabling direct page jumps, not just next/prev. `after` is
- * exclusive, so to start a page at offset N pass `offsetToCursor(N - 1)`.
- */
 export function offsetToCursor(offset: number): string {
   return btoa(`arrayconnection:${offset}`)
 }
@@ -98,7 +75,6 @@ function buildQuery(field: string, isSearch: boolean): string {
 }
 
 function mapNode(node: RawNode): LottieFilesAnimation | null {
-  // The `.lottie` URL is what we import — skip entries without one.
   if (!node.lottieUrl) return null
   return {
     id: String(node.id),
@@ -111,11 +87,6 @@ function mapNode(node: RawNode): LottieFilesAnimation | null {
   }
 }
 
-/**
- * Fetch one page of public animations — a search result when `query` is
- * non-empty, otherwise the selected browse feed. Pass `after` (an `endCursor`
- * from a previous page) to paginate.
- */
 export async function fetchLottieAnimations(params: {
   category: LottieBrowseCategory
   query?: string
@@ -170,11 +141,6 @@ export async function fetchLottieAnimations(params: {
   }
 }
 
-/**
- * Build the attribution/license record persisted with an imported animation.
- * The creator profile link is reliably reconstructable from `authorPath`; we
- * omit a per-animation source URL rather than fabricate one that may 404.
- */
 export function buildLottieAttribution(animation: LottieFilesAnimation): MediaAttribution {
   return {
     provider: 'LottieFiles',

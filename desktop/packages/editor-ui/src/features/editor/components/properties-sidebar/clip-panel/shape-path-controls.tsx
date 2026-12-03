@@ -5,7 +5,6 @@ import { PropertyRow } from '../components'
 import type { SharedShapeValue } from './shape-section-shared-values'
 
 interface ShapePathControlsProps {
-  /** Id of the single selected path shape; null hides every path control. */
   pathItemId: string | null
   isEditingPath: boolean
   isMaskOnly: boolean
@@ -19,7 +18,6 @@ interface ShapePathControlsProps {
   onSetFirstVertex: () => void
 }
 
-/** Editing entry point, vertex order, closure, and start-vertex controls for a bezier path shape. */
 export function ShapePathControls({
   pathItemId,
   isEditingPath,

@@ -181,12 +181,6 @@ function isPositiveFinite(value: number): boolean {
   return Number.isFinite(value) && value > 0
 }
 
-/**
- * `refit`: fit the CROPPED region (not the full source) into the container,
- * then position the full-source rect so the cropped window lands there —
- * downstream math (crop pixels, viewport, softness) is unchanged.
- * See CropSettings in src/types/transform.ts for both semantics.
- */
 function calculateRefitMediaRect(
   sourceWidth: number,
   sourceHeight: number,
@@ -220,8 +214,6 @@ function resolveMediaRect(
   const validDims = [sourceWidth, sourceHeight, containerWidth, containerHeight].every(
     isPositiveFinite,
   )
-  // `refit` wins over `fitMode`: it is an explicit per-crop request to frame the
-  // cropped window, which 'fill' would otherwise override.
   if (crop?.refit === true && validDims) {
     return calculateRefitMediaRect(
       sourceWidth,
@@ -288,8 +280,6 @@ export function calculateMediaCropLayout(
           bottom: cropPixels.bottom > 0 ? Math.min(softnessPixels, cropPixels.bottom) : 0,
         }
       : { left: 0, right: 0, top: 0, bottom: 0 }
-  // Round to pixel boundaries — fractional viewport edges cause 1px seams
-  // in both DOM (percentage rounding) and canvas (sub-pixel clip rects).
   const rawVpX = cropViewportRect.x - outerExpansion.left
   const rawVpY = cropViewportRect.y - outerExpansion.top
   const rawVpR =

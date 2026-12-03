@@ -51,12 +51,9 @@ interface TranscribeDialogProps {
   fileName: string
   hasTranscript: boolean
   isRunning: boolean
-  /** Progress within the current stage, not across the whole job. */
   progressPercent: number | null
-  /** Set while a stage reports no progress (ONNX graph compile) — render a moving bar, not a stalled one. */
   progressIndeterminate?: boolean
   progressLabel: string
-  /** Secondary line: a byte counter while downloading, prose while compiling. */
   progressDetail?: string | null
   errorMessage?: string | null
   onStart: (values: TranscribeDialogValues) => void
@@ -70,10 +67,6 @@ interface TranscribeFailureAlertProps {
   onUseWhisperInstead: () => void
 }
 
-/**
- * The in-place failure state: the error, a retry, and — for the engine most likely to fail to
- * load its weights — one click onto Whisper instead of a dead end.
- */
 function TranscribeFailureAlert({
   message,
   offerWhisperFallback,
@@ -176,9 +169,6 @@ export function TranscribeDialog({
     })
   }
 
-  // The failure a user is most likely to meet is Parakeet's model files not loading. Rather
-  // than leaving them stuck on a dead engine, start the same job on the Whisper tier that the
-  // language/backend routing already uses, so the way out is one click and no re-typing.
   const handleUseWhisperInstead = () => {
     const fallbackModel: MediaTranscriptModel = 'whisper-base'
     setModel(fallbackModel)
@@ -194,8 +184,6 @@ export function TranscribeDialog({
     const nextModel = value as MediaTranscriptModel
     setModel(nextModel)
     if (isParakeetModel(nextModel)) {
-      // Parakeet detects its supported languages itself and does not accept a language hint.
-      // Clear a previous Whisper-only choice so the visible model always matches the engine used.
       setLanguageValue(WHISPER_AUTO_LANGUAGE_VALUE)
     }
   }

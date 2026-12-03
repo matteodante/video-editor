@@ -1,9 +1,3 @@
-/**
- * Pure JSON data-shape types carried on `TimelineItem` for vertical extensions (shadow removal and gyro stabilization).
- * Kept as data-only TypeScript interfaces in `@editor/ui` so the project file schema round-trips cleanly without
- * importing any code from `v2/droneclean/`.
- */
-
 export interface ShadowMark {
   x: number
   y: number

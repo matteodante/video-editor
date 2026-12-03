@@ -1,8 +1,3 @@
-/**
- * Audio side of the export settings: the audio-only note, the file format and
- * the quality the encoder targets.
- */
-
 import { useTranslation } from 'react-i18next'
 import type { Dispatch, SetStateAction } from 'react'
 import { Music } from 'lucide-react'

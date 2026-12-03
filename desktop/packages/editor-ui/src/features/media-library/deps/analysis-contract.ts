@@ -1,10 +1,3 @@
-/**
- * Cross-feature contract — analysis infrastructure used by media-library.
- *
- * Split out of `analysis.ts` so additional analysis imports (embeddings,
- * future providers) stay in one auditable place for the boundary checker.
- */
-
 export { captionVideo, captionImage } from '@/_legacy/infrastructure/analysis/media-tagger'
 export type { MediaCaption } from '@/_legacy/infrastructure/analysis/media-tagger'
 export {

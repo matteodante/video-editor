@@ -83,10 +83,6 @@ import {
 
 const logger = createLogger('TimelineStore')
 
-/**
- * Progressive downscale a canvas to a JPEG blob.
- * Halves dimensions repeatedly to avoid aliasing with high-frequency effects.
- */
 async function scaleCanvasToBlob(
   source: OffscreenCanvas | HTMLCanvasElement,
   targetW: number,
@@ -146,19 +142,6 @@ function cloneTransitionForProject(transition: Transition): Transition {
   }
 }
 
-/**
- * Strip ephemeral (never-persist) fields from a timeline item:
- *  - `thumbnailUrl` — a transient object URL for the clip thumbnail.
- *  - `src` / `audioSrc` when they are `blob:` URLs on a media-backed item.
- *    Blob URLs are session-scoped: persisting one bakes a dead URL into the
- *    project file that fails to `fetch()` on the next load (the recurring
- *    `net::ERR_FILE_NOT_FOUND` from dotlottie/video). Media-backed items
- *    re-resolve their src from `mediaId` on load, so the stored value is
- *    redundant anyway — drop it.
- *
- * Returns the SAME reference when nothing changed so callers can detect a
- * mutation by identity.
- */
 function stripTimelineItemEphemeralFields<
   T extends { thumbnailUrl?: string; mediaId?: string; src?: string; audioSrc?: string },
 >(item: T): T {
@@ -432,7 +415,6 @@ function repairCompoundClipWrappers(project: Project): { project: Project; repai
         src: '',
         ...sourceFields,
       } as AudioItem
-      // Remove the existing audio companion to avoid a duplicate overlapping audio item
       if (existingAudioCompanion) {
         const companionIndex = items.findIndex((i) => i.id === existingAudioCompanion.id)
         if (companionIndex !== -1) {
@@ -566,13 +548,6 @@ function repairCompoundClipWrappers(project: Project): { project: Project; repai
   }
 }
 
-/**
- * Surgically split any audible video that lacks a linked audio companion,
- * across the root timeline and every composition. Preserves track names/order;
- * only appends generated audio (and audio tracks when needed). This catches
- * correctly-laid-out projects that {@link repairLegacyAvTrackLayout} skips —
- * e.g. a video placed via the preview canvas whose audio was never split.
- */
 function backfillUnpairedVideoAudio(
   project: Project,
   videoHasAudioByMediaId: Record<string, boolean | undefined>,
@@ -735,14 +710,6 @@ interface TimelinePersistenceSnapshot {
   isRootTimelineLive: boolean
 }
 
-/**
- * Capture a Main-rooted project snapshot without navigating the live editor.
- *
- * Main may be live, stashed under a drilled-in composition, or held aside
- * while a sequence/Motion composition is active. The active composition's
- * domain stores can contain edits newer than its registry entry, so fold those
- * live values into the serialized composition without mutating either store.
- */
 function captureTimelinePersistenceSnapshot(): TimelinePersistenceSnapshot {
   const currentTimeline = getCurrentTimelineSnapshot()
   const rootTimeline = getRootTimelineSnapshot(currentTimeline)
@@ -803,15 +770,6 @@ function captureTimelinePersistenceSnapshot(): TimelinePersistenceSnapshot {
   }
 }
 
-/**
- * Serialize the current timeline domain stores into a {@link ProjectTimeline}.
- *
- * This is the pure store-serialization half of {@link saveTimeline}, factored
- * out so callers that don't persist through workspace storage (e.g. the
- * headless edit harness, which writes project.json itself) can obtain the
- * timeline shape without the thumbnail-generation / storage-write side
- * effects. fps lives in project.metadata, not the timeline.
- */
 function buildTimelineFromPersistenceSnapshot(
   snapshot: TimelinePersistenceSnapshot,
 ): ProjectTimeline {
@@ -869,7 +827,6 @@ function buildTimelineFromPersistenceSnapshot(
         }),
       })),
     }),
-    // Sub-compositions (pre-comps)
     ...(() => {
       const comps = snapshot.compositions
       if (comps.length === 0) return {}
@@ -899,8 +856,6 @@ function buildTimelineFromPersistenceSnapshot(
         })),
       }
     })(),
-    // Standalone timeline tabs (multi-timeline) — keep only ids that resolve to
-    // an existing composition so tabs never dangle.
     ...(() => {
       const sequenceIds = new Set(
         snapshot.compositions
@@ -935,12 +890,9 @@ export async function saveTimeline(projectId: string): Promise<void> {
   const event = logger.startEvent('saveTimeline', opId)
   event.set('projectId', projectId)
 
-  // Saving must not navigate the live editor. A temporary Main swap is still
-  // observable by Motion's store subscribers and asynchronous preview renderer.
   const persistenceSnapshot = captureTimelinePersistenceSnapshot()
   const rootTimeline = persistenceSnapshot.rootTimeline
 
-  // Keep the existing thumbnail/event code rooted in Main's captured data.
   const itemsState = {
     items: rootTimeline.items,
     tracks: rootTimeline.tracks,
@@ -949,7 +901,6 @@ export async function saveTimeline(projectId: string): Promise<void> {
   const keyframesState = { keyframes: rootTimeline.keyframes }
   const currentFrame = persistenceSnapshot.currentFrame
 
-  // Serialize the same immutable snapshot used by events and thumbnails.
   const sanitizedTimeline = buildTimelineFromPersistenceSnapshot(persistenceSnapshot)
 
   event.merge({
@@ -972,17 +923,12 @@ export async function saveTimeline(projectId: string): Promise<void> {
       height: project.metadata?.height,
     })
 
-    // Generate thumbnail — prefer capturing the existing preview canvas
-    // (near-free: reuses the already-initialized scrub renderer with cached
-    // media + GPU pipeline) and fall back to a full renderSingleFrame only
-    // when the preview capture path is unavailable.
     let thumbnailId: string | undefined
     if (itemsState.items.length > 0) {
       try {
         const width = project.metadata?.width || DEFAULT_PROJECT_WIDTH
         const height = project.metadata?.height || DEFAULT_PROJECT_HEIGHT
 
-        // Calculate thumbnail dimensions preserving project aspect ratio
         const maxThumbWidth = 320
         const maxThumbHeight = 180
         const projectAspectRatio = width / height
@@ -1000,9 +946,6 @@ export async function saveTimeline(projectId: string): Promise<void> {
 
         let thumbnailBlob: Blob | null = null
 
-        // Fast path is valid only while Main owns the live preview. In Motion,
-        // render Main from its held snapshot instead of saving the Motion canvas
-        // as the project cover.
         const captureCanvasSource = usePreviewBridgeStore.getState().captureCanvasSource
         if (captureCanvasSource && persistenceSnapshot.isRootTimelineLive) {
           try {
@@ -1015,7 +958,6 @@ export async function saveTimeline(projectId: string): Promise<void> {
           }
         }
 
-        // Slow path: full render from scratch (when preview isn't available)
         if (!thumbnailBlob) {
           const fps = project.metadata?.fps || 30
           const backgroundColor = project.metadata?.backgroundColor
@@ -1044,11 +986,9 @@ export async function saveTimeline(projectId: string): Promise<void> {
           })
         }
 
-        // Save thumbnail to workspace storage
         thumbnailId = `project:${projectId}:cover`
         await saveProjectThumbnail(projectId, thumbnailBlob)
       } catch (thumbError) {
-        // Thumbnail generation failure shouldn't block save
         event.set(
           'thumbnailError',
           thumbError instanceof Error ? thumbError.message : String(thumbError),
@@ -1056,12 +996,6 @@ export async function saveTimeline(projectId: string): Promise<void> {
       }
     }
 
-    // Persist as a PARTIAL update: updateProject re-reads project.json right
-    // before writing and merges only these fields, so a concurrent rename /
-    // description / metadata / root-folder edit that lands during the async
-    // thumbnail work above is preserved. Writing a full record from the
-    // pre-await `project` snapshot would clobber those newer fields.
-    // Clear the deprecated inline thumbnail field when using thumbnailId.
     const updatedAt = Date.now()
     const allItems: unknown[] = [
       ...(sanitizedTimeline.items ?? []),
@@ -1080,7 +1014,6 @@ export async function saveTimeline(projectId: string): Promise<void> {
       updatedAt,
     })
 
-    // Mark as clean after successful save
     useTimelineSettingsStore.getState().markClean()
 
     event.success({ updatedAt, thumbnailId })
@@ -1090,37 +1023,9 @@ export async function saveTimeline(projectId: string): Promise<void> {
   }
 }
 
-/**
- * Load timeline from project in IndexedDB.
- * Single source of truth for all timeline loading (project open, refresh, etc.)
- *
- * This function:
- * 1. Loads the project from storage
- * 2. Runs migrations if the project schema is outdated
- * 3. Normalizes data to apply current defaults
- * 4. Persists migrated projects back to storage
- * 5. Restores timeline state to stores
- */
-/**
- * Populate the timeline domain stores from an already-migrated Project object.
- *
- * This is the pure store-hydration half of {@link loadTimeline}, factored out
- * so callers that already hold a Project (e.g. the headless render/edit
- * harness, which has no workspace storage layer) can hydrate the stores
- * without the storage read, migrated-project persist, or orphaned-media
- * dialog side effects. {@link loadTimeline} calls this after reading +
- * migrating from storage; it then runs media validation on top.
- */
 export async function hydrateTimelineStoresFromProject(project: Project): Promise<void> {
-  // Unwind the outgoing runtime context before replacing any live domain
-  // stores. If a Motion composition is active and root items are loaded first,
-  // resetToRoot() mistakes those freshly loaded root items for composition
-  // contents and saves them into the active composition on refresh.
   useCompositionNavigationStore.getState().resetToRoot()
 
-  // Swap in this project's saved track heights before any setTracks call, since
-  // that is what resolves each track's height. Heights are a local view
-  // preference and never come out of the project file.
   loadTrackHeightOverrides(project.id)
 
   if (project.timeline && project.timeline.tracks?.length > 0) {
@@ -1134,17 +1039,14 @@ export async function hydrateTimelineStoresFromProject(project: Project): Promis
       schemaVersion: project.schemaVersion ?? 1,
     })
 
-    // Restore tracks and items from project
-    // Sort tracks by order property to preserve user's track arrangement
     const sortedTracks = [...(t.tracks || [])]
       .map((track, index) => ({ track, originalIndex: index }))
       .sort((a, b) => (a.track.order ?? a.originalIndex) - (b.track.order ?? b.originalIndex))
       .map(({ track }) => ({
         ...track,
-        items: [], // Items are stored separately
+        items: [],
       }))
 
-    // Restore all state to domain stores
     const projectFps = project.metadata?.fps || 30
     const sanitizedInOutPoints = sanitizeInOutPoints({
       inPoint: t.inPoint ?? null,
@@ -1168,7 +1070,6 @@ export async function hydrateTimelineStoresFromProject(project: Project): Promis
     usePlaybackStore.getState().setBusAudioEq(t.busAudioEq)
     usePlaybackStore.getState().setMasterBusDb(t.masterBusDb ?? 0)
 
-    // Restore sub-compositions
     if (t.compositions && t.compositions.length > 0) {
       const hydratedCompositions = await Promise.all(
         t.compositions.map(async (c) => ({
@@ -1203,8 +1104,6 @@ export async function hydrateTimelineStoresFromProject(project: Project): Promis
       useCompositionsStore.getState().setCompositions([])
     }
 
-    // Restore standalone timeline tabs (multi-timeline). Filter to ids that
-    // resolve to a hydrated composition so tabs never dangle.
     const hydratedSequenceIds = new Set(
       useCompositionsStore
         .getState()
@@ -1218,7 +1117,6 @@ export async function hydrateTimelineStoresFromProject(project: Project): Promis
         (t.topLevelSequenceIds ?? []).filter((id) => hydratedSequenceIds.has(id)),
       )
 
-    // Restore zoom and playback
     if (t.zoomLevel !== undefined) {
       useZoomStore.getState().setZoomLevel(t.zoomLevel)
     } else {
@@ -1232,7 +1130,6 @@ export async function hydrateTimelineStoresFromProject(project: Project): Promis
   } else {
     logger.debug('hydrateTimelineStoresFromProject: initializing new project with default track')
 
-    // Initialize with default tracks for new projects
     useItemsStore.getState().setTracks(createDefaultClassicTracks())
     useItemsStore.getState().setItems([])
     useTransitionsStore.getState().setTransitions([])
@@ -1248,17 +1145,12 @@ export async function hydrateTimelineStoresFromProject(project: Project): Promis
     usePlaybackStore.getState().setBusAudioEq(undefined)
   }
 
-  // Subclips and remembered in/out marks belong to the project, not to the Main timeline's tracks
   restoreSubclipTimelineFields(project.timeline ?? undefined)
 
-  // Common setup for both cases
-  // fps is stored in project.metadata, not timeline
   useTimelineSettingsStore.getState().setFps(project.metadata?.fps || 30)
-  // snapEnabled is UI state, seeded from the app-level default
   useTimelineSettingsStore.getState().setSnapEnabled(useSettingsStore.getState().snapEnabled)
   useTimelineSettingsStore.getState().markClean()
 
-  // Clear undo history when loading
   useTimelineCommandStore.getState().clearHistory()
 }
 
@@ -1274,9 +1166,6 @@ export function loadTimeline(projectId: string, options: LoadTimelineOptions = {
   const inFlightLoad = inFlightTimelineLoads.get(loadKey)
   if (inFlightLoad) return inFlightLoad
 
-  // Keep all project hydration serialized because every load writes into the
-  // same live timeline stores. An earlier slow read can no longer finish after
-  // and overwrite a later distinct project request.
   useTimelineSettingsStore.getState().setTimelineLoading(true)
   const queueStart = timelineLoadQueueTail
     ? timelineLoadQueueTail.catch(() => undefined)
@@ -1299,7 +1188,6 @@ export function loadTimeline(projectId: string, options: LoadTimelineOptions = {
   return pendingLoad
 }
 
-/** Drops the subclips and marks whose file is no longer in the project's library. */
 async function reconcileSubclipsWithProjectMedia(projectId: string): Promise<void> {
   if (
     useSubclipsStore.getState().subclips.length === 0 &&
@@ -1329,7 +1217,6 @@ async function loadTimelineOnce(
       )
     }
 
-    // Run migrations and normalization
     const migrationResult = migrateProject(rawProject)
     const repairedLegacyLayouts = await repairLegacyProjectAvLayouts(migrationResult.project)
     const sanitizedTimeline = repairedLegacyLayouts.project.timeline
@@ -1342,7 +1229,6 @@ async function loadTimelineOnce(
         }
       : repairedLegacyLayouts.project
 
-    // Log migration activity
     if (migrationResult.migrated || repairedLegacyLayouts.repaired || sanitizedTimeline.cleaned) {
       if (migrationResult.appliedMigrations.length > 0) {
         logger.info(
@@ -1357,7 +1243,6 @@ async function loadTimelineOnce(
         logger.debug('Project normalized with current defaults')
       }
 
-      // Persist migrated project back to storage
       await updateProject(projectId, {
         ...project,
         schemaVersion: CURRENT_SCHEMA_VERSION,
@@ -1369,7 +1254,6 @@ async function loadTimelineOnce(
 
     await reconcileSubclipsWithProjectMedia(projectId)
 
-    // Validate media references after loading timeline
     const loadedItems = useItemsStore.getState().items
     const orphans = await validateProjectMediaReferences({
       rootItems: loadedItems,

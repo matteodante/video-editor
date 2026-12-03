@@ -1,34 +1,11 @@
-/**
- * Framework-agnostic text block layout — the single geometry source consumed
- * by the Canvas 2D renderer (skim + export) and the GPU glyph atlas. Given a
- * text item, a box size, and a {@link TextMeasurer}, it produces wrapped lines
- * with box-local positions (line top, alphabetic baseline, left-anchored draw
- * origin) plus the optional background rect.
- *
- * All coordinates are box-local (relative to the text box top-left). Canvas
- * callers add the item's on-canvas offset; the GPU pipeline renders into the
- * box directly and uses them as-is.
- *
- * Letter-spacing follows CSS: `width` includes the trailing spacing after the
- * last glyph, and centered/right-aligned origins are derived from that width,
- * so the ink lands exactly where the DOM preview puts it.
- */
-
 import type { TextStyleInput } from './text-style'
 import { resolveSpanStyles, resolveTextStyle } from './text-style'
 import type { TextMeasurer } from './text-measurer'
 
-/**
- * A styled sub-range of an inline-flowed line (`spanLayout: 'inline'`).
- * Runs share the line's font/size/letter-spacing; only color and underline
- * vary. Painters that ignore `runs` still draw the full line in the line's
- * base style — geometry is identical either way.
- */
 export interface LaidOutRun {
   text: string
   color: string
   underline: boolean
-  /** Advance offset from the line's startX. */
   offsetX: number
   width: number
 }
@@ -40,16 +17,11 @@ export interface LaidOutLine {
   color: string
   letterSpacing: number
   underline: boolean
-  /** Occupied advance width incl. trailing letter-spacing. */
   width: number
-  /** Box-local y of the line-box top. */
   top: number
-  /** Box-local y of the alphabetic baseline. */
   baselineY: number
-  /** Box-local x of the left edge of the occupied box (left-anchored origin). */
   startX: number
   lineHeightPx: number
-  /** Present only for inline span flow — color/underline sub-ranges. */
   runs?: LaidOutRun[]
 }
 
@@ -124,23 +96,11 @@ function wrapText(
 
 interface InlineWord {
   text: string
-  /** Style index (into spans) per character of `text`. */
   charStyles: number[]
-  /**
-   * The exact run of spaces authored before this word, kept verbatim.
-   *
-   * The DOM preview renders span text with `white-space: pre-wrap`, so repeated,
-   * leading and trailing spaces are all visible there. Normalising them to a
-   * single separator here would make canvas/GPU export and `dumpLayout` measure
-   * and wrap differently from what the preview shows — the exact silent
-   * divergence this layout path exists to avoid.
-   */
   leading: string
-  /** Style index per character of `leading`. */
   leadingStyles: number[]
 }
 
-/** Split concatenated inline spans into paragraphs of words with per-char style ids. */
 function tokenizeInlineSpans(spans: ReturnType<typeof resolveSpanStyles>): InlineWord[][] {
   const paragraphs: InlineWord[][] = [[]]
   let currentWord: InlineWord | null = null
@@ -162,8 +122,6 @@ function tokenizeInlineSpans(spans: ReturnType<typeof resolveSpanStyles>): Inlin
     if (currentWord) paragraphs[paragraphs.length - 1]!.push(currentWord)
     currentWord = null
   }
-  // Spaces with nothing after them still occupy the line (pre-wrap keeps them),
-  // so they are emitted as a text-less word rather than dropped.
   const flushDanglingSpaces = () => {
     if (pendingSpaces.length > 0) paragraphs[paragraphs.length - 1]!.push(startWord())
   }
@@ -190,7 +148,6 @@ function tokenizeInlineSpans(spans: ReturnType<typeof resolveSpanStyles>): Inlin
   return paragraphs
 }
 
-/** Group a line's chars into color/underline runs with prefix-measured offsets. */
 function buildLineRuns(
   text: string,
   charStyles: number[],
@@ -215,13 +172,6 @@ function buildLineRuns(
   return runs
 }
 
-/**
- * Inline span flow (`spanLayout: 'inline'`): spans are concatenated into one
- * text stream and wrapped by box width; each wrapped line carries `runs`
- * describing the color/underline sub-ranges. All runs share the FIRST span's
- * font/size/letter-spacing — mixed fonts/sizes on one line are out of scope
- * (such spans render in the base font).
- */
 function layoutInlineSpanLines(
   spans: ReturnType<typeof resolveSpanStyles>,
   lineHeightFactor: number,
@@ -239,13 +189,6 @@ function layoutInlineSpanLines(
   const measure = (text: string) => measurer.measure(text, base.cssFont, base.letterSpacing)
 
   const lines: LaidOutLine[] = []
-  /**
-   * `isContinuation` marks a line produced by wrapping rather than by a newline.
-   * The space run that caused the break is consumed by it — pre-wrap hangs those
-   * spaces at the end of the previous line instead of indenting the next one —
-   * whereas spaces at the start of an authored paragraph are a real indent and
-   * are kept.
-   */
   const pushLine = (words: InlineWord[], isContinuation = false) => {
     let text = ''
     const charStyles: number[] = []
@@ -269,7 +212,7 @@ function layoutInlineSpanLines(
       underline: false,
       width: measure(text),
       top: 0,
-      baselineY: baselineOffset, // refined by the caller once block top is known
+      baselineY: baselineOffset,
       startX: 0,
       lineHeightPx,
       runs,
@@ -285,9 +228,6 @@ function layoutInlineSpanLines(
     let lineText = ''
     let isContinuation = false
     for (const word of words) {
-      // Measure with the authored spacing, not a normalised single space —
-      // otherwise a run of spaces wraps at the wrong point. The condition must
-      // match pushLine's exactly, or measurement and output disagree.
       const leading = lineWords.length > 0 || !isContinuation ? word.leading : ''
       const testText = lineText + leading + word.text
       if (measure(testText) > availableWidth && lineWords.length > 0) {
@@ -299,8 +239,6 @@ function layoutInlineSpanLines(
         lineWords.push(word)
         lineText = testText
       }
-      // Overlong single words fall through un-broken (rare for inline accents);
-      // the stack path's char-breaking can be ported here if it ever matters.
     }
     if (lineWords.length > 0) pushLine(lineWords, isContinuation)
   }
@@ -348,7 +286,7 @@ export function layoutTextBlock(
           underline: span.underline,
           width: measurer.measure(text, span.cssFont, span.letterSpacing),
           top: 0,
-          baselineY: baselineOffset, // refined below once block top is known
+          baselineY: baselineOffset,
           startX: 0,
           lineHeightPx,
         })
@@ -368,7 +306,6 @@ export function layoutTextBlock(
   for (const line of lines) {
     line.top = cursorTop
     line.baselineY = cursorTop + line.baselineY
-    // Center ignores padding (centers in the full box); left/right respect it.
     line.startX =
       style.textAlign === 'left'
         ? padding
@@ -394,9 +331,6 @@ export function layoutTextBlock(
       y: blockTop - padding,
       width,
       height,
-      // Clamp to the background rect (not the box) so the rounded corners can't
-      // exceed half the rect — both canvas roundRect and the GPU SDF re-clamp,
-      // so the rendered result is identical either way.
       radius: Math.max(0, Math.min(style.backgroundRadius, width / 2, height / 2)),
     }
   }
@@ -404,7 +338,6 @@ export function layoutTextBlock(
   return { lines, totalHeight, background }
 }
 
-/** Width of the visible ink (excludes the trailing letter-spacing). */
 export function lineInkWidth(line: LaidOutLine): number {
   return Math.max(0, line.width - line.letterSpacing)
 }

@@ -1,10 +1,3 @@
-/**
- * Debug Utilities for Project Data
- *
- * Exposes debugging functions on window.__DEBUG__ in development mode.
- * Useful for testing, debugging, and inspecting project state.
- */
-
 import type { Project } from '@/types/project'
 import type {
   ProjectSnapshot,
@@ -47,28 +40,21 @@ import {
   type OrphanSweepReport,
 } from '@/_legacy/infrastructure/storage'
 
-/**
- * Debug API interface
- */
 interface ProjectDebugAPI {
-  // Export functions
   exportProject: (projectId: string, options?: SnapshotExportOptions) => Promise<ProjectSnapshot>
   exportProjectString: (projectId: string, options?: SnapshotExportOptions) => Promise<string>
   downloadProject: (projectId: string, options?: SnapshotExportOptions) => Promise<void>
   copyProjectToClipboard: (projectId: string, options?: SnapshotExportOptions) => Promise<void>
 
-  // Import functions
   importFromJson: (json: string, options?: SnapshotImportOptions) => Promise<Project>
   importFromClipboard: (options?: SnapshotImportOptions) => Promise<Project>
   importFromFile: (options?: SnapshotImportOptions) => Promise<Project | null>
 
-  // Validation functions
   validateProject: (data: unknown) => { valid: boolean; errors?: string[] }
   validateSnapshot: (
     data: unknown,
   ) => Promise<{ valid: boolean; errors?: string[]; warnings?: string[] }>
 
-  // Inspection functions
   getProject: (projectId: string) => Promise<Project | undefined>
   getAllProjects: () => Promise<Project[]>
   getProjectMedia: (projectId: string) => Promise<string[]>
@@ -76,27 +62,22 @@ interface ProjectDebugAPI {
   getDBStats: () => Promise<unknown>
   getSnapshotStats: (snapshot: ProjectSnapshot) => ReturnType<typeof getSnapshotStats>
 
-  // Utility functions
   createSnapshot: (project: Project) => ProjectSnapshot
   parseJson: (json: string) => unknown
 
-  // Fixture functions
   generateFixture: (type: FixtureType, options?: FixtureOptions) => Promise<FixtureResult>
   createFixtureProject: (type: FixtureType, options?: FixtureOptions) => Promise<Project>
   listFixtures: () => Promise<Array<{ type: FixtureType; name: string; description: string }>>
 
-  // Playback control (for debugging)
   seekTo: (frame: number) => void
   play: () => void
   pause: () => void
 
-  // Timeline inspection
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   getItemsAtFrame: (frame: number) => Promise<any[]>
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   getUpcomingItems: (frame: number, lookahead: number) => Promise<any[]>
 
-  // Live store inspection — always available, reads current state on demand
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   stores: () => Promise<Record<string, any>>
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -112,12 +93,9 @@ interface ProjectDebugAPI {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   jitter: () => any
 
-  // Timeline integrity
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   overlaps: () => Promise<any>
 
-  // User Timing summary: aggregates `performance.measure` entries (default
-  // `tl.*` prefix from timeline perf-marks) into a per-name stat row.
   perfSummary: (prefix?: string) => Array<{
     name: string
     count: number
@@ -129,14 +107,6 @@ interface ProjectDebugAPI {
   }>
   perfClear: () => void
 
-  /**
-   * Micro-benchmark a single GPU effect's shader cost in isolation. Runs the
-   * effect over a fixed off-screen texture `iterations` times, timing actual
-   * GPU completion via `onSubmittedWorkDone` — no decode / rAF / React / encode
-   * noise, so it's deterministic and the right tool to validate a shader change.
-   * Pass param overrides to A/B settings (e.g. `{ grainMixer: 0.5 }` vs the
-   * default `0`). Call `benchmarkEffect('list')` for the available effect ids.
-   */
   benchmarkEffect: (
     effectType: string,
     params?: Record<string, unknown>,
@@ -152,22 +122,12 @@ interface ProjectDebugAPI {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
   ) => Promise<any>
 
-  // Render pipeline diagnostics — delegates to existing ad-hoc window globals
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   previewPerf: () => any
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   transitionTrace: () => any
-  /**
-   * Capture and analyze the live preview render path through a transition.
-   * One call: seeks ahead of the transition, plays through it while recording
-   * which overlay path the pump chose and which participants composited per
-   * frame, then returns a per-half analysis with a plain-language verdict.
-   * Pass a frame near the transition; omit to use the nearest at/after the
-   * current playhead. Requires a foreground tab (playback needs rAF).
-   */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   captureTransition: (targetFrame?: number) => Promise<any>
-  /** Low-level preview-trace controls (start/stop/dump the raw event buffer). */
   previewTrace: {
     start: () => void
     stop: () => void
@@ -186,23 +146,13 @@ interface ProjectDebugAPI {
   filmstripMetrics: () => any
   clearFilmstripCache: () => void
 
-  /**
-   * Scan workspace-folder mirror caches for entries whose mediaId is no
-   * longer in `media/` and remove them. Pass `{ dryRun: true }` to get
-   * a report without touching disk.
-   */
   cleanOrphans: (options?: OrphanSweepOptions) => Promise<OrphanSweepReport>
 
-  // Version info
   version: string
 }
 
-/**
- * Create the debug API object
- */
 function createDebugAPI(): ProjectDebugAPI {
   return {
-    // Export functions
     exportProject: async (projectId, options) => {
       return exportProjectJson(projectId, options)
     },
@@ -219,7 +169,6 @@ function createDebugAPI(): ProjectDebugAPI {
       await copyProjectToClipboard(projectId, options)
     },
 
-    // Import functions
     importFromJson: async (json, options) => {
       const result = await importProjectFromJsonString(json, options)
       return result.project
@@ -235,7 +184,6 @@ function createDebugAPI(): ProjectDebugAPI {
       return result?.project ?? null
     },
 
-    // Validation functions
     validateProject: (data) => {
       const result = validateProject(data)
       if (result.success) {
@@ -256,7 +204,6 @@ function createDebugAPI(): ProjectDebugAPI {
       }
     },
 
-    // Inspection functions
     getProject: async (projectId) => {
       return getProject(projectId)
     },
@@ -281,7 +228,6 @@ function createDebugAPI(): ProjectDebugAPI {
       return getSnapshotStats(snapshot)
     },
 
-    // Utility functions
     createSnapshot: (project) => {
       return createSnapshotFromProject(project)
     },
@@ -290,7 +236,6 @@ function createDebugAPI(): ProjectDebugAPI {
       return JSON.parse(json)
     },
 
-    // Fixture functions
     generateFixture: async (type, options) => {
       const { generateFixture } = await import('@/features/project-bundle/services/test-fixtures')
       return generateFixture(type, options)
@@ -309,7 +254,6 @@ function createDebugAPI(): ProjectDebugAPI {
       return getAvailableFixtures()
     },
 
-    // Playback control (for debugging)
     seekTo: async (frame) => {
       const { usePlaybackStore } = await import('@/shared/state/playback')
       usePlaybackStore.getState().setCurrentFrame(frame)
@@ -323,7 +267,6 @@ function createDebugAPI(): ProjectDebugAPI {
       usePlaybackStore.getState().pause()
     },
 
-    // Timeline item inspection
     getItemsAtFrame: async (frame: number) => {
       const { useItemsStore } = await import('@/features/timeline/stores/items-store')
       const state = useItemsStore.getState()
@@ -373,7 +316,6 @@ function createDebugAPI(): ProjectDebugAPI {
       return results
     },
 
-    // Live store inspection
     stores: async () => {
       const [
         { usePlaybackStore },
@@ -605,9 +547,6 @@ function createDebugAPI(): ProjectDebugAPI {
         }
       }
 
-      // Coerce options to finite positive numbers — a stray NaN/0/negative from
-      // the console must not become an Infinity loop bound or an invalid texture
-      // size. width/height need >= 2 (the pipeline rejects < 2); warmup may be 0.
       const toCount = (value: number | undefined, fallback: number, min: number) => {
         const n = Math.floor(Number(value))
         return Number.isFinite(n) && n >= min ? n : fallback
@@ -637,17 +576,12 @@ function createDebugAPI(): ProjectDebugAPI {
         usage,
       })
 
-      // Shared cleanup for every exit path. The pipeline + textures are allocated
-      // before the no-ready-video early return below, so that path must release
-      // them too — not just the success path's finally — or each call leaks a full
-      // EffectsPipeline (device, ping/pong textures, buffers) until GC.
       const releaseGpuResources = () => {
         sourceTexture.destroy()
         outputTexture.destroy()
         pipeline.destroy()
       }
 
-      // Non-uniform source content so texture sampling isn't degenerately cheap.
       const pixels = new Uint8Array(width * height * 4)
       for (let i = 0; i < pixels.length; i += 4) {
         pixels[i] = (i * 7) & 0xff
@@ -662,8 +596,6 @@ function createDebugAPI(): ProjectDebugAPI {
         { width, height },
       )
 
-      // paramOverrides is intentionally loose (Record<string, unknown>) for ad-hoc
-      // debugging; cast back to the instance param shape for the pipeline call.
       const params = {
         ...getGpuEffectDefaultParams(effectType),
         ...(paramOverrides ?? {}),
@@ -672,14 +604,6 @@ function createDebugAPI(): ProjectDebugAPI {
         { id: 'bench', type: effectType, name: effectType, enabled: true, params },
       ]
 
-      // `source` selects which real entry point to time, isolating cost layers:
-      //  - 'texture' (default): passes only (texture -> texture). Pure shader ALU.
-      //  - 'canvas': copyExternalImageToTexture upload + passes + blit to a
-      //    WebGPU output canvas. Upper bound on the live video fast path's
-      //    per-frame GPU cost (the video path imports zero-copy instead of
-      //    uploading, but pays the same passes + blit).
-      // `readback: true` additionally drawImage()s the result onto a 2D canvas
-      // each frame — the compositing cost the preview pays after the effect.
       const sourceMode = opts?.source ?? 'texture'
       const readback = opts?.readback === true
       let sourceCanvas: OffscreenCanvas | null = null
@@ -699,12 +623,6 @@ function createDebugAPI(): ProjectDebugAPI {
         readbackCtx = new OffscreenCanvas(width, height).getContext('2d')
       }
 
-      // Video modes compare the two preview paths on the real zero-copy import:
-      //  - 'video': prototype — applyEffectsToVideoTexture (GPU-native, fed to
-      //    the GPU compositor; no per-item drawImage readback).
-      //  - 'video-canvas': current path — applyEffectsToVideo (OffscreenCanvas)
-      //    + drawImage onto a 2D canvas (the readback we want to kill).
-      // Both need a ready <video> in the DOM (seek onto a video clip first).
       let benchVideo: HTMLVideoElement | null = null
       if (sourceMode === 'video' || sourceMode === 'video-canvas') {
         benchVideo =
@@ -755,12 +673,6 @@ function createDebugAPI(): ProjectDebugAPI {
         for (let i = 0; i < warmup; i++) runOnce()
         await pipeline.waitForSubmittedWork()
 
-        // Amortized throughput: a single 1080p pass is GPU-trivial (<1ms), so
-        // awaiting onSubmittedWorkDone per submit is dominated by the ~3ms fence
-        // latency and can't resolve shader cost. Instead submit a batch of
-        // `batchSize` passes, fence once, and divide — the fence is then a few
-        // percent of the batch, not 100% of one pass. Each sample is a batch's
-        // mean per-pass GPU time; the distribution comes from many batches.
         const batchSize = toCount(opts?.batchSize, 50, 1)
         const batches = Math.max(1, Math.round(iterations / batchSize))
         const samples: number[] = []
@@ -793,8 +705,6 @@ function createDebugAPI(): ProjectDebugAPI {
       }
     },
 
-    // Render pipeline diagnostics — thin delegates to existing window globals
-    // so we never need to add/remove ad-hoc globals in components again.
     previewPerf: () => {
       return (window as unknown as Record<string, unknown>).__PREVIEW_PERF__ ?? null
     },
@@ -857,7 +767,6 @@ function createDebugAPI(): ProjectDebugAPI {
 
       const playback = usePlaybackStore.getState()
       const ref = targetFrame ?? playback.currentFrame
-      // Prefer a window containing the reference frame, else the nearest by start.
       const containing = windows.find((w) => ref >= w.startFrame && ref < w.endFrame)
       const win =
         containing ??
@@ -879,7 +788,6 @@ function createDebugAPI(): ProjectDebugAPI {
       trace.startPreviewTrace()
       usePlaybackStore.getState().play()
 
-      // Play until past the window end, with a hard timeout.
       const deadline = Date.now() + 12000
       // eslint-disable-next-line no-constant-condition
       while (true) {
@@ -893,7 +801,6 @@ function createDebugAPI(): ProjectDebugAPI {
       trace.stopPreviewTrace()
 
       const events = trace.getPreviewTraceEvents()
-      // Stash raw events so previewTrace.events() can return them post-capture.
       ;(window as unknown as { __PREVIEW_TRACE_LAST__?: unknown }).__PREVIEW_TRACE_LAST__ = [
         ...events,
       ]
@@ -967,21 +874,15 @@ function createDebugAPI(): ProjectDebugAPI {
       return sweepWorkspaceOrphans(options)
     },
 
-    // Version info
     version: '1.0.0',
   }
 }
 
-/**
- * Initialize debug utilities and expose `window.__DEBUG__`.
- */
 export function initializeDebugUtils(): void {
   const api = createDebugAPI()
-  // Extend window type
   ;(window as unknown as { __DEBUG__: ProjectDebugAPI }).__DEBUG__ = api
 }
 
-// Type declaration for global window object
 declare global {
   interface Window {
     __DEBUG__?: ProjectDebugAPI

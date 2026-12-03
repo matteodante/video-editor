@@ -31,14 +31,6 @@ export interface RemoveSilenceResult {
   splitCount: number
 }
 
-// A post-split segment is removed when at least this fraction of its source-time
-// span is covered by detected silence. The threshold guards two cases:
-//   1. Frames that couldn't be split cleanly (e.g. inside a transition overlap)
-//      leave a partial segment whose start/end still bracket loud audio — we
-//      keep those so users don't lose speech to the silence cutter.
-//   2. Floating-point rounding when converting source seconds → timeline frames
-//      can leave a few frames of audible content on either side of a "fully
-//      silent" segment — 0.75 is permissive enough to remove those anyway.
 const SILENCE_COVERAGE_REMOVAL_THRESHOLD = 0.75
 
 function isMostlyInsideRanges(
@@ -189,12 +181,6 @@ export function removeFillerWordsFromItems(
   return removeTimelineRangesFromItems('REMOVE_FILLER_WORDS', itemIds, fillerRangesByMediaId)
 }
 
-/**
- * Remove the source-time ranges a user selected in the transcript editor.
- * Ranges are in source-native seconds, keyed by mediaId — the same shape the
- * silence/filler removers use — so this reuses the split-then-ripple machinery
- * and lands as a single "remove transcript selection" undo step.
- */
 export function removeTranscriptRangesFromItems(
   itemIds: string[],
   rangesByMediaId: Record<string, RemoveSilenceRange[]>,

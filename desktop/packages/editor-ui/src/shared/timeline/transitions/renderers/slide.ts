@@ -1,9 +1,3 @@
-/**
- * Slide Transition Renderers
- *
- * Includes: slide
- */
-
 import type { TransitionRegistry, TransitionRenderer } from '../registry'
 import type { TransitionDefinition, SlideDirection } from '@/types/transition'
 
@@ -18,9 +12,6 @@ function getSlideOffset(
   h: number,
 ): { x: number; y: number } {
   const p = isOutgoing ? progress : progress - 1
-  // Round to whole pixels — sub-pixel offsets cause drawImage to
-  // interpolate between source pixels, producing visible shimmering
-  // on high-frequency content (text, edges, fine detail).
   switch (direction) {
     case 'from-left':
       return { x: Math.round(p * w), y: 0 }
@@ -34,10 +25,6 @@ function getSlideOffset(
       return { x: 0, y: 0 }
   }
 }
-
-// ============================================================================
-// Slide
-// ============================================================================
 
 const slideRenderer: TransitionRenderer = {
   gpuTransitionId: 'slide',
@@ -65,10 +52,6 @@ const slideDef: TransitionDefinition = {
   minDuration: 5,
   maxDuration: 90,
 }
-
-// ============================================================================
-// Registration
-// ============================================================================
 
 export function registerSlideTransitions(registry: TransitionRegistry): void {
   registry.register('slide', slideDef, slideRenderer)

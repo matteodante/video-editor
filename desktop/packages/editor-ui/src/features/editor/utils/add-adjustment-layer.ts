@@ -1,9 +1,3 @@
-/**
- * Create an adjustment layer at the best available timeline position
- * (playhead, nearest free space, topmost compatible track) and select it.
- * Adjustment layers grade every clip below them — the scene-wide
- * counterpart to per-clip grading.
- */
 import type { AdjustmentItem } from '@/types/timeline'
 import type { VisualEffect } from '@/types/effects'
 import {
@@ -35,7 +29,6 @@ export function addAdjustmentLayer(
   label?: string,
   options: AddAdjustmentLayerOptions = {},
 ): boolean {
-  // Read all needed state from stores directly to avoid subscriptions
   const { tracks, items } = useItemsStore.getState()
   const { fps } = useTimelineSettingsStore.getState()
   const { activeTrackId, selectItems } = useSelectionStore.getState()
@@ -105,7 +98,6 @@ export function addAdjustmentLayer(
     },
     { itemId: adjustmentItem.id, trackCreated: createdTrack },
   )
-  // Select the new item
   selectItems([adjustmentItem.id])
   return true
 }

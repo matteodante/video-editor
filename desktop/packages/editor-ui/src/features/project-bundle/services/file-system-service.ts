@@ -1,10 +1,3 @@
-/**
- * File System Service
- *
- * Abstracts File System Access API operations for directory picking
- * and file writing during bundle import.
- */
-
 import { sanitizeBundleDirectoryName, sanitizeBundleFileName } from './pure-utils'
 
 interface FileSystemServiceError {
@@ -13,9 +6,6 @@ interface FileSystemServiceError {
   originalError?: unknown
 }
 
-/**
- * Request user to pick a directory via the File System Access API
- */
 async function pickDirectory(options?: DirectoryPickerOptions): Promise<FileSystemDirectoryHandle> {
   try {
     return await window.showDirectoryPicker({
@@ -36,9 +26,6 @@ async function pickDirectory(options?: DirectoryPickerOptions): Promise<FileSyst
   }
 }
 
-/**
- * Create a subdirectory within a parent directory
- */
 async function getOrCreateSubdirectory(
   parent: FileSystemDirectoryHandle,
   name: string,
@@ -55,9 +42,6 @@ async function getOrCreateSubdirectory(
   }
 }
 
-/**
- * Write a file to a directory and return the file handle
- */
 async function writeFile(
   directory: FileSystemDirectoryHandle,
   fileName: string,
@@ -73,10 +57,8 @@ async function writeFile(
       if (content instanceof Blob) {
         await writable.write(content)
       } else if (content instanceof Uint8Array) {
-        // Uint8Array can be written directly
         await writable.write(content as unknown as BufferSource)
       } else {
-        // ArrayBuffer
         await writable.write(content as BufferSource)
       }
     } finally {
@@ -97,9 +79,6 @@ async function writeFile(
   }
 }
 
-/**
- * Check if a file exists in a directory
- */
 async function fileExists(
   directory: FileSystemDirectoryHandle,
   fileName: string,
@@ -112,9 +91,6 @@ async function fileExists(
   }
 }
 
-/**
- * Generate a unique filename if the target already exists
- */
 async function getUniqueFileName(
   directory: FileSystemDirectoryHandle,
   fileName: string,
@@ -137,9 +113,6 @@ async function getUniqueFileName(
   return newName
 }
 
-/**
- * Create a standardized error object
- */
 function createError(
   type: FileSystemServiceError['type'],
   message: string,
@@ -148,9 +121,6 @@ function createError(
   return { type, message, originalError }
 }
 
-/**
- * Grouped exports for convenient import
- */
 export const fileSystemService = {
   pickDirectory,
   getOrCreateSubdirectory,

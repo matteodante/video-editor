@@ -1,8 +1,3 @@
-/**
- * Subtitle fields for the export dialog: which subtitle mode the video carries,
- * or why there is nothing to offer when the timeline has no transcript.
- */
-
 import { useTranslation } from 'react-i18next'
 import { Label } from '@/components/ui/label'
 import {
@@ -15,12 +10,9 @@ import {
 import type { SubtitleExportMode } from '@/types/export'
 
 export interface ExportSubtitleFieldsProps {
-  /** The subtitle mode the export will use, coerced to one the container supports. */
   mode: SubtitleExportMode
   onModeChange: (mode: SubtitleExportMode) => void
-  /** Modes the current container can carry. */
   modeOptions: SubtitleExportMode[]
-  /** Whether the timeline holds transcript captions to act on. */
   hasTranscriptSubtitles: boolean
 }
 

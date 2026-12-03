@@ -5,9 +5,7 @@ type MixedValue = number | 'mixed'
 
 interface NumberInputProps {
   value: MixedValue
-  /** Called on final commit (blur, enter, mouseup). Updates the actual value. */
   onChange: (value: number) => void
-  /** Called during scrub/drag for live preview. If not provided, onChange is used. */
   onLiveChange?: (value: number) => void
   label?: string
   unit?: string
@@ -20,22 +18,11 @@ interface NumberInputProps {
   scrubEnabled?: boolean
   placeholder?: string
   className?: string
-  /** Width of the unit suffix area - use consistent value across inputs for alignment */
   unitWidth?: number
-  /** Makes the unit suffix a button — for inputs whose unit can be switched. */
   onUnitClick?: () => void
-  /** Tooltip / accessible name for the unit button. */
   unitTitle?: string
 }
 
-/**
- * Compact number input with optional label prefix and unit suffix.
- * Supports:
- * - Click-drag (scrub) to adjust value
- * - Arrow keys for increment/decrement
- * - Shift+Arrow for 10x step
- * - 'Mixed' state for multi-selection with different values
- */
 export function NumberInput({
   value,
   onChange,
@@ -64,9 +51,8 @@ export function NumberInput({
   const [isScrubbing, setIsScrubbing] = useState(false)
   const scrubStartRef = useRef<{ x: number; startValue: number } | null>(null)
   const scrubValueRef = useRef<number | null>(null)
-  // Throttle live change calls to prevent overwhelming composition re-renders
   const lastLiveChangeRef = useRef<number>(0)
-  const LIVE_CHANGE_THROTTLE_MS = 16 // ~60fps max
+  const LIVE_CHANGE_THROTTLE_MS = 16
 
   const clamp = useCallback(
     (v: number) => {
@@ -78,7 +64,6 @@ export function NumberInput({
     [min, max],
   )
 
-  // Format number for display (2 decimal places for decimal steps, integer for step=1)
   const formatValue = useCallback(
     (v: number) => {
       if (formatInputValue) return formatInputValue(v)
@@ -109,7 +94,6 @@ export function NumberInput({
     [clamp, formatValue, onChange, parseInputValue, resetLocalValue],
   )
 
-  // Sync local value with prop value
   useEffect(() => {
     if (!inputRef.current || document.activeElement !== inputRef.current) {
       const nextValue = value === 'mixed' ? '' : formatValue(value)
@@ -144,10 +128,9 @@ export function NumberInput({
     }
   }
 
-  // Scrub handling - uses onLiveChange during drag, onChange on commit
   const handleMouseDown = (e: React.MouseEvent) => {
     if (!scrubEnabled || disabled) return
-    if (e.target === inputRef.current) return // Don't scrub when clicking input
+    if (e.target === inputRef.current) return
 
     const startValue = value === 'mixed' ? 0 : value
     scrubStartRef.current = { x: e.clientX, startValue }
@@ -161,9 +144,7 @@ export function NumberInput({
       const delta = dx * sensitivity * step
       const newValue = clamp(scrubStartRef.current.startValue + delta)
       scrubValueRef.current = newValue
-      // Update displayed value during scrub
       setLocalValue(formatValue(newValue))
-      // Use live change for preview - throttled to prevent overwhelming composition
       if (onLiveChange) {
         const now = performance.now()
         if (now - lastLiveChangeRef.current >= LIVE_CHANGE_THROTTLE_MS) {
@@ -174,7 +155,6 @@ export function NumberInput({
     }
 
     const handleMouseUp = () => {
-      // Commit final value on mouseup
       if (scrubValueRef.current !== null) {
         onChange(scrubValueRef.current)
       }
@@ -183,7 +163,6 @@ export function NumberInput({
       scrubStartRef.current = null
       window.removeEventListener('mousemove', handleMouseMove)
       window.removeEventListener('mouseup', handleMouseUp)
-      // Blur to release focus for keyboard shortcuts
       if (document.activeElement instanceof HTMLElement) {
         document.activeElement.blur()
       }
@@ -193,11 +172,9 @@ export function NumberInput({
     window.addEventListener('mouseup', handleMouseUp)
   }
 
-  // Scroll wheel to adjust value (Shift = fine, normal = step)
   const handleWheel = useCallback(
     (e: React.WheelEvent) => {
       if (disabled) return
-      // Only respond when hovered, not when text-editing
       if (document.activeElement === inputRef.current) return
       e.preventDefault()
       const currentValue = value === 'mixed' ? 0 : value
@@ -213,8 +190,6 @@ export function NumberInput({
 
   const isMixed = value === 'mixed'
 
-  // Never narrower than what it shows: four- and five-digit values (a 1440x2560 project) stay whole.
-  // The width is the digits (ch of the mono font), the label, the unit and the padding.
   const digitCount = Math.max(3, localValue.length)
   const minWidth = `calc(${digitCount}ch + ${(label ? 20 : 0) + (unit ? unitWidth : 0) + 12}px)`
 

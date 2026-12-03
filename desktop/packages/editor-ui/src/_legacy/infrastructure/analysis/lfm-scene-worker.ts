@@ -1,21 +1,3 @@
-/**
- * Web Worker for LFM-2.5-VL scene cut verification.
- *
- * Loads LFM2.5-VL-450M-ONNX via @huggingface/transformers (bundled by Vite).
- * Runs inside a Worker so that model loading and inference don't block the
- * main thread.
- *
- * Messages:
- *   → { type: 'init' }                         — preload model
- *   → { type: 'verify', id, before, after }     — verify a candidate cut
- *   → { type: 'describe', id, image }           — describe an image with tags
- *   ← { type: 'ready' }                         — model loaded
- *   ← { type: 'progress', stage, percent }       — loading progress
- *   ← { type: 'result', id, isSceneCut, reason } — verification result
- *   ← { type: 'caption', id, caption }             — image caption
- *   ← { type: 'error', message }                 — error
- */
-
 import {
   AutoProcessor,
   AutoModelForImageTextToText,
@@ -31,7 +13,6 @@ import { TRANSFORMERS_WASM_PATHS } from '@/shared/utils/ort-runtime'
 
 const MODEL_ID = 'LiquidAI/LFM2.5-VL-450M-ONNX'
 
-// Configure transformers.js for browser worker context
 env.useBrowserCache = true
 env.allowLocalModels = false
 env.backends.onnx.wasm!.wasmPaths = TRANSFORMERS_WASM_PATHS
@@ -108,7 +89,6 @@ const VERIFY_PROMPT =
   '- Abrupt jump to a different camera angle\n\n' +
   'Answer exactly one word: CUT or SAME'
 
-/** Stitch two frame blobs side-by-side into a single image for single-image VLMs. */
 async function stitchSideBySide(beforeBlob: Blob, afterBlob: Blob): Promise<RawImage> {
   const [beforeBmp, afterBmp] = await Promise.all([
     createImageBitmap(beforeBlob),
@@ -179,9 +159,6 @@ async function verifyCandidate(id: number, beforeBlob: Blob, afterBlob: Blob): P
     )
 
     const raw = (decoded[0] ?? '').trim()
-    // Robust keyword detection — handles preamble or explanation from the model.
-    // Conservative: default to SAME (not a cut) when ambiguous, since optical
-    // flow already flagged this as a candidate.
     const hasCut = /\bCUT\b/i.test(raw)
     const hasSame = /\bSAME\b/i.test(raw)
     const isCut = hasCut && !hasSame
@@ -237,11 +214,9 @@ async function describeImage(id: number, imageBlob: Blob): Promise<void> {
   }
 }
 
-/** Release model and processor to free VRAM. */
 function dispose(): void {
   disposed = true
   if (model) {
-    // transformers.js models expose a dispose() that releases WebGPU buffers
     if (typeof model.dispose === 'function') model.dispose()
     model = null
   }
@@ -250,8 +225,6 @@ function dispose(): void {
   post({ type: 'disposed' })
 }
 
-// Use addEventListener (not self.onmessage =) so the bootstrap wrapper
-// can set onmessage for message buffering without conflicting.
 self.addEventListener('message', (event: MessageEvent) => {
   const msg = event.data
   if (msg.type === 'init') {

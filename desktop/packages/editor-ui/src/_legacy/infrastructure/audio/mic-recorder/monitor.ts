@@ -1,9 +1,3 @@
-/**
- * Pre-record microphone monitor — a lightweight `getUserMedia` + level meter
- * with NO `MediaRecorder`. Powers the live input meter in the device picker so
- * users can confirm the right mic is working before committing to a take.
- */
-
 import { buildAudioConstraints } from './mic-recorder'
 import { createMicLevelMeter } from './meter'
 
@@ -18,10 +12,6 @@ export interface MicMonitorOptions {
   onLevel: (level: number) => void
 }
 
-/**
- * Open a mic stream purely for metering. Resolves once the stream is live.
- * Call `stop()` to release the mic and end the meter loop.
- */
 export async function startMicLevelMonitor(options: MicMonitorOptions): Promise<MicMonitorHandle> {
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: buildAudioConstraints(options),

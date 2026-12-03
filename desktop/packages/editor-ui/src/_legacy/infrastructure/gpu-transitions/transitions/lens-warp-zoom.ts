@@ -7,7 +7,7 @@ export const lensWarpZoom: GpuTransitionDefinition = {
   hasDirection: false,
   entryPoint: 'lensWarpZoomFragment',
   uniformSize: 48,
-  shader: /* wgsl */ `
+  shader: `
 struct LensWarpZoomParams {
   progress: f32,
   width: f32,

@@ -9,11 +9,6 @@ import { createLogger } from '@/shared/logging/logger'
 
 const logger = createLogger('MediaResolver')
 
-/**
- * A file the desktop links by path has no bytes here: the shell serves it,
- * registered now if this launch has not yet (Editor). Null for any
- * other record, and for a linked file that did not come back.
- */
 async function linkedPathUrl(media: {
   id: string
   storageType: string
@@ -26,13 +21,6 @@ async function linkedPathUrl(media: {
   return url
 }
 
-/**
- * The media record exists but its bytes can't be resolved (no valid storage
- * path — e.g. opened on an origin whose OPFS lacks it and the workspace folder
- * has no copy). getMediaFile returns null WITHOUT a FileAccessError, so surface
- * it into the broken-media system here so the clip shows a relink state and the
- * missing-media dialog lights up. Answers the empty URL the Composition skips.
- */
 function markBlobMissing(mediaId: string, fileName: string | undefined): string {
   logger.warn(`Media blob not found: ${mediaId}`)
   useMediaLibraryStore.getState().markMediaBroken(mediaId, {
@@ -43,46 +31,32 @@ function markBlobMissing(mediaId: string, fileName: string | undefined): string 
   return ''
 }
 
-/**
- * Resolves a mediaId to a blob URL for use in Composition Player
- *
- * @param mediaId - The ID of the media in the media library
- * @returns Blob URL for the media, or empty string if not found
- */
 export async function resolveMediaUrl(mediaId: string): Promise<string> {
-  // Check centralized manager first - URLs persist until explicit release
   const cached = blobUrlManager.get(mediaId)
   if (cached) {
     return cached
   }
 
-  // Check if there's already a pending request for this media
   if (pendingRequests.has(mediaId)) {
     return pendingRequests.get(mediaId)!
   }
 
-  // Create the request promise
   const requestPromise = (async () => {
     const { mediaLibraryService, FileAccessError } =
       await import('@/features/media-library/services/media-library-service')
 
     try {
-      // Get media metadata from library
       const media = await mediaLibraryService.getMedia(mediaId)
 
       if (!media) {
         logger.warn(`Media not found: ${mediaId}`)
-        return '' // Fallback: empty string (Composition will skip)
+        return ''
       }
 
-      // Get the source blob without an extra validation pass; getMediaFile
-      // surfaces permission/missing-file errors with the same relink UI.
       const blob = await mediaLibraryService.getMediaFile(media)
 
-      // A file linked by path has no blob: the shell's URL, or the missing state
       if (!blob) return (await linkedPathUrl(media)) ?? markBlobMissing(mediaId, media.fileName)
 
-      // Acquire blob URL through centralized manager (handles caching + ref counting)
       const blobUrl = blobUrlManager.acquire(mediaId, blob, {
         mediaId,
         storageType: media.storageType,
@@ -91,21 +65,16 @@ export async function resolveMediaUrl(mediaId: string): Promise<string> {
         fileSize: media.fileSize,
       })
 
-      // Register keyframe index for adaptive seek backtracking
       if (media.keyframeTimestamps && media.keyframeTimestamps.length > 0) {
         registerKeyframeIndex(blobUrl, media.keyframeTimestamps)
       }
 
-      // Resolved successfully — clear any stale broken flag (e.g. the repair
-      // sweep just restored the workspace copy) so the clip stops showing the
-      // offline state without needing a reload.
       useMediaLibraryStore.getState().markMediaHealthy(mediaId)
 
       return blobUrl
     } catch (error) {
       logger.error(`Failed to resolve media ${mediaId}:`, error)
 
-      // Mark media as broken if it's a file access error
       if (error instanceof FileAccessError) {
         const media = await mediaLibraryService.getMedia(mediaId)
         useMediaLibraryStore.getState().markMediaBroken(mediaId, {
@@ -115,28 +84,21 @@ export async function resolveMediaUrl(mediaId: string): Promise<string> {
         })
       }
 
-      return '' // Fallback: empty string
+      return ''
     } finally {
-      // Clean up pending request
       pendingRequests.delete(mediaId)
     }
   })()
 
-  // Store the pending request
   pendingRequests.set(mediaId, requestPromise)
 
   return requestPromise
 }
 
-/**
- * Resolves a proxy URL for a media item if available.
- * Returns null if no proxy exists (caller should fall back to full-res).
- */
 export function resolveProxyUrl(mediaId: string): string | null {
   const media = useMediaLibraryStore.getState().mediaById[mediaId]
   if (media) {
     const proxyKey = getSharedProxyKey(media)
-    // Safety net for legacy state restores where the mapping may be missing.
     if (proxyService.getProxyKey(mediaId) !== proxyKey) {
       proxyService.setProxyKey(mediaId, proxyKey)
     }
@@ -146,14 +108,6 @@ export function resolveProxyUrl(mediaId: string): string | null {
   return proxyService.getProxyBlobUrl(mediaId)
 }
 
-/**
- * Resolves all media URLs in timeline tracks
- * Creates a deep clone of tracks with resolved blob URLs
- *
- * @param tracks - Timeline tracks with media items
- * @param options.useProxy - If true, prefer proxy URLs for video items (default: true)
- * @returns Tracks with resolved blob URLs in item.src
- */
 export async function resolveMediaUrls(
   tracks: TimelineTrack[],
   options?: { useProxy?: boolean; signal?: AbortSignal },
@@ -161,15 +115,12 @@ export async function resolveMediaUrls(
   const useProxy = options?.useProxy ?? true
   const signal = options?.signal
 
-  // Deep clone tracks to avoid mutating original
   const resolvedTracks: TimelineTrack[] = structuredClone(tracks)
 
-  // Resolve all media URLs in parallel
   const resolutionPromises: Promise<void>[] = []
 
   for (const track of resolvedTracks) {
     for (const item of track.items) {
-      // Only resolve media items with mediaId
       if (
         item.mediaId &&
         (item.type === 'video' ||
@@ -178,7 +129,6 @@ export async function resolveMediaUrls(
           item.type === 'lottie')
       ) {
         const promise = resolveMediaUrl(item.mediaId).then((blobUrl) => {
-          // For video items in preview mode, prefer proxy URL if available
           if (useProxy && item.type === 'video') {
             const proxyUrl = resolveProxyUrl(item.mediaId!)
             item.src = proxyUrl || blobUrl
@@ -195,10 +145,8 @@ export async function resolveMediaUrls(
     }
   }
 
-  // Wait for all resolutions to complete
   await Promise.all(resolutionPromises)
 
-  // Check if aborted after resolution
   if (signal?.aborted) {
     throw new DOMException('Media resolution aborted', 'AbortError')
   }

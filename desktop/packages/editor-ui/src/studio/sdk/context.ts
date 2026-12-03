@@ -79,8 +79,6 @@ export function getTimelineContext(): TimelineContext {
  */
 export function timelineDuration(): Frame {
   const context = getTimelineContext()
-  // A composition has an authored canvas length of its own; the Main timeline
-  // has none and starts from zero.
   const fallback =
     context.kind === 'composition'
       ? (useCompositionsStore.getState().compositionById[context.id]?.durationInFrames ?? 0)

@@ -18,43 +18,33 @@ import { MarkerList } from './marker-list'
 
 const DEFAULT_MARKER_COLOR = 'oklch(0.65 0.20 250)'
 
-// Preset colors for quick selection
 const MARKER_PRESET_COLORS = [
-  'oklch(0.65 0.20 250)', // Blue (default)
-  'oklch(0.65 0.20 30)', // Red
-  'oklch(0.70 0.20 140)', // Green
-  'oklch(0.70 0.18 85)', // Yellow
-  'oklch(0.60 0.20 310)', // Purple
-  'oklch(0.70 0.15 180)', // Cyan
+  'oklch(0.65 0.20 250)',
+  'oklch(0.65 0.20 30)',
+  'oklch(0.70 0.20 140)',
+  'oklch(0.70 0.18 85)',
+  'oklch(0.60 0.20 310)',
+  'oklch(0.70 0.15 180)',
 ]
 
-/**
- * Marker properties panel - shown when a marker is selected.
- * Allows editing frame position, label, and color.
- */
 export function MarkerPanel() {
   const { t } = useTranslation()
-  // Granular selectors (Zustand v5 best practice)
   const selectedMarkerId = useSelectionStore((s) => s.selectedMarkerId)
   const clearSelection = useSelectionStore((s) => s.clearSelection)
   const markers = useMarkersStore((s) => s.markers)
   const fps = useTimelineSettingsStore((s) => s.fps)
 
-  // Derive selected marker
   const selectedMarker = useMemo(
     () => markers.find((m) => m.id === selectedMarkerId),
     [markers, selectedMarkerId],
   )
 
-  // The name this marker shows while its label is empty, used as the input's
-  // placeholder so the field previews what the ruler and list already display.
   const defaultName = useMemo(() => {
     if (!selectedMarkerId) return ''
     const ordinal = getMarkerOrdinals(markers).get(selectedMarkerId)
     return ordinal === undefined ? '' : t('timeline.markerName', { index: ordinal })
   }, [markers, selectedMarkerId, t])
 
-  // Handle frame change
   const handleFrameChange = useCallback(
     (frame: number) => {
       if (selectedMarkerId) {
@@ -64,18 +54,15 @@ export function MarkerPanel() {
     [selectedMarkerId],
   )
 
-  // Handle label change
   const handleLabelChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
       if (selectedMarkerId) {
-        // Store undefined if empty string to keep data clean
         updateMarker(selectedMarkerId, { label: e.target.value || undefined })
       }
     },
     [selectedMarkerId],
   )
 
-  // Handle color change
   const handleColorChange = useCallback(
     (color: string) => {
       if (selectedMarkerId) {
@@ -85,7 +72,6 @@ export function MarkerPanel() {
     [selectedMarkerId],
   )
 
-  // Handle delete
   const handleDelete = useCallback(() => {
     if (selectedMarkerId) {
       removeMarker(selectedMarkerId)
@@ -93,7 +79,6 @@ export function MarkerPanel() {
     }
   }, [selectedMarkerId, clearSelection])
 
-  // Handle reset color to default
   const handleResetColor = useCallback(() => {
     if (selectedMarkerId && selectedMarker?.color !== DEFAULT_MARKER_COLOR) {
       updateMarker(selectedMarkerId, { color: DEFAULT_MARKER_COLOR })

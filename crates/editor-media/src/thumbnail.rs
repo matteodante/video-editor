@@ -1,5 +1,3 @@
-//! Hardware-first thumbnail & filmstrip extraction to PNG using vendored `png = "0.18"` (M8b).
-
 #[cfg(target_os = "macos")]
 use crate::decode::{Backend, VideoDecoder};
 use crate::decode::{DecodeError, SoftwareDecoder, plain_error};
@@ -81,7 +79,6 @@ fn fit_bounds(src_w: u32, src_h: u32, max_w: u32, max_h: u32) -> (u32, u32) {
 
 #[inline]
 fn ycbcr_to_rgb8(y: f32, cb: f32, cr: f32, full_range: bool) -> [u8; 3] {
-    // BT.709 limited/full conversion
     let (yn, cbn, crn) = if full_range {
         (y, cb - 0.5, cr - 0.5)
     } else {
@@ -254,7 +251,6 @@ fn write_atomic_bytes(path: &Path, bytes: &[u8]) -> Result<(), DecodeError> {
     Ok(())
 }
 
-/// Extracts a single resized PNG thumbnail at `at_seconds` (fast hardware path with software fallback).
 pub fn extract_thumbnail(
     path: &Path,
     at_seconds: f64,
@@ -276,7 +272,6 @@ pub fn extract_thumbnail(
     })
 }
 
-/// Extracts a filmstrip of PNG tiles sorted by timestamp, reusing one decoder and optionally persisting tiles to `out_dir`.
 pub fn extract_filmstrip(
     path: &Path,
     timestamps: &[f64],
@@ -301,7 +296,6 @@ pub fn extract_filmstrip(
         .fold(f64::INFINITY, f64::min);
 
     let mut dec = BestDecoder::open(path)?;
-    // Fast keyframe-only discard when consecutive requested tiles are spaced well past the GOP interval.
     if gop > 0.0 && min_gap >= gop * 1.5 {
         dec.set_skip_nonkey(true);
     }
@@ -374,7 +368,6 @@ mod tests {
                 .exists()
         );
 
-        // Extracting a different timestamp subset into the same directory must not overwrite earlier tiles.
         let extra_tiles = extract_filmstrip(&fixture, &[0.25, 0.75], 128, 72, Some(&strip_dir))
             .expect("extract_filmstrip extra");
         assert_eq!(extra_tiles.len(), 2);

@@ -22,15 +22,11 @@ export interface HistogramSceneCutMetrics {
 export type SceneCutMetrics = AdaptiveSceneCutMetrics | HistogramSceneCutMetrics
 
 export interface SceneCut {
-  /** Authoritative presentation time in the source media, in seconds. */
   time: number
-  /** Raw detector score used to rank nearby candidates. */
   score: number
-  /** Normalized detector confidence in the range 0..1. */
   confidence: number
   type: 'cut'
   metrics: SceneCutMetrics
-  /** Whether a verification model confirmed the candidate. */
   verified?: boolean
 }
 

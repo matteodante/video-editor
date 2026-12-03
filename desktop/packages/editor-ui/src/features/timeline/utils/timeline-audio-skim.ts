@@ -25,11 +25,6 @@ export interface LatestOnlyAsyncFrameRunner {
   cancelPending: () => void
 }
 
-/**
- * Run at most one asynchronous frame request at a time. Pointer motion that
- * arrives while a request is settling replaces the pending target, so a slow
- * media seek cannot make the skim path replay every obsolete position.
- */
 export function createLatestOnlyAsyncFrameRunner(
   run: (frame: number) => Promise<void>,
 ): LatestOnlyAsyncFrameRunner {
@@ -115,18 +110,14 @@ export interface TimelineSkimSource {
   gain: number
 }
 
-/** A sub-composition's playable contents, supplied by the caller. */
 export interface CompositionLookup {
   items: TimelineItem[]
   tracks: TimelineTrack[]
   fps: number
 }
 
-// Compound clips can nest (a composition containing another composition). Recurse
-// a few levels to reach real media; the depth guard prevents runaway/self-cycles.
 const MAX_SKIM_COMPOSITION_DEPTH = 4
 
-/** Map an outer-timeline frame to the inner frame of a referenced composition. */
 function mapToInnerCompositionFrame(
   item: TimelineItem,
   frame: number,
@@ -173,20 +164,6 @@ function getTimelineSkimItemGain(
   return dbToLinear(item.volume) * dbToLinear(trackVolumeDb) * fadeGain * getMixerLiveGain(item.id)
 }
 
-/**
- * Pick the audio source that should be heard when the playhead sits on a given
- * frame (ruler scrubbing). Considers every audio clip and every video clip with
- * embedded audio whose span covers the frame, honouring track mute/solo (group
- * states resolved). Prefers audio clips over video, then the topmost track, so a
- * single representative grain is played — the grain engine only supports one
- * voice at a time.
- *
- * Compound clips (composition items, or audio/video members that carry a
- * `compositionId` instead of a media file) have no standalone media to grain, so
- * the selector recurses one level into the referenced sub-composition and skims
- * whatever leaf clip is audible there. Returns null when nothing audible sits
- * under the frame.
- */
 export function selectTimelineSkimSourceAtFrame(
   frame: number,
   items: TimelineItem[],
@@ -201,9 +178,6 @@ export function selectTimelineSkimSourceAtFrame(
   const trackById = new Map(effectiveTracks.map((track) => [track.id, track] as const))
   const soloActive = effectiveTracks.some((track) => track.solo)
 
-  // Audio wins over video (-1000 bias); within a kind, the topmost track (lowest
-  // order) wins. Leaf sources (real media) are preferred over recursing into a
-  // composition at the same rank.
   let bestLeaf: { item: AudioOrVideoItem; gain: number } | null = null
   let bestLeafRank = Number.POSITIVE_INFINITY
   let bestNested: { item: TimelineItem; gain: number } | null = null
@@ -230,7 +204,6 @@ export function selectTimelineSkimSourceAtFrame(
         bestLeaf = { item: item as AudioOrVideoItem, gain: itemGain }
       }
     } else if (compositionId && resolveComposition && depth < MAX_SKIM_COMPOSITION_DEPTH) {
-      // Audio members rank like audio; the composition (video) item ranks like video.
       const rank = order + (item.type === 'audio' ? -1000 : 0)
       if (rank < bestNestedRank) {
         bestNestedRank = rank
@@ -252,7 +225,6 @@ export function selectTimelineSkimSourceAtFrame(
     return timeSeconds === null ? null : { item: entry.item, timeSeconds, gain: entry.gain }
   }
 
-  // A direct leaf beats recursion when it ranks at least as well.
   if (bestLeaf && bestLeafRank <= bestNestedRank) {
     const leaf = resolveLeaf(bestLeaf)
     if (leaf) return leaf
@@ -282,7 +254,6 @@ export function selectTimelineSkimSourceAtFrame(
     }
   }
 
-  // Nested resolution failed — fall back to any leaf we found.
   if (bestLeaf) {
     const leaf = resolveLeaf(bestLeaf)
     if (leaf) return leaf

@@ -1,10 +1,3 @@
-/**
- * Licences of the fonts the editor ships and uses for its interface.
- *
- * The fonts slice of the brand task bundles the font files; every font it adds
- * and every font already in use is listed here so `/licenses` can show the
- * notice that comes with it.
- */
 export interface FontLicense {
   family: string
   license: 'OFL-1.1' | 'Apache-2.0' | 'UFL-1.0'

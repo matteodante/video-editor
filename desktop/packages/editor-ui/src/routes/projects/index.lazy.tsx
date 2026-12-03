@@ -44,13 +44,12 @@ function ProjectsIndex() {
   const [editingProject, setEditingProject] = useState<Project | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
 
-  // Import state - two-step flow
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [pendingImportFile, setPendingImportFile] = useState<File | null>(null)
   const [projectNameFromFile, setProjectNameFromFile] = useState<string | null>(null)
   const [destinationDir, setDestinationDir] = useState<FileSystemDirectoryHandle | null>(null)
   const [destinationName, setDestinationName] = useState<string | null>(null)
-  const [useProjectsFolder, setUseProjectsFolder] = useState(true) // Create StudioProjects subfolder
+  const [useProjectsFolder, setUseProjectsFolder] = useState(true)
   const [importDialogOpen, setImportDialogOpen] = useState(false)
   const [importProgress, setImportProgress] = useState<ImportProgress | null>(null)
   const [importError, setImportError] = useState<string | null>(null)
@@ -58,21 +57,14 @@ function ProjectsIndex() {
 
   const PROJECTS_FOLDER_NAME = 'StudioProjects'
 
-  // Extract project name from bundle filename
-  // Handles both "myproject.freecut.zip" and browser-renamed "myproject.freecut (1).zip"
   const extractProjectName = (fileName: string): string => {
-    // Remove .zip extension first
     let name = fileName.replace(/\.zip$/i, '')
-    // Remove browser duplicate suffix like " (1)", " (2)", etc.
     name = name.replace(/\s*\(\d+\)$/, '')
-    // Remove .freecut suffix
     name = name.replace(/\.freecut$/i, '')
     return name
   }
 
-  // Check if file is a valid bundle (handles browser-renamed files like "project.freecut (1).zip")
   const isValidBundleFile = (fileName: string): boolean => {
-    // Match: anything.freecut.zip or anything.freecut (N).zip
     return /\.freecut(\s*\(\d+\))?\.zip$/i.test(fileName)
   }
 
@@ -81,36 +73,28 @@ function ProjectsIndex() {
   const error = useProjectsError()
   const { loadProjects, updateProject } = useProjectActions()
 
-  // Only show the full-page spinner for the genuine initial load — mutations
-  // (delete/duplicate/update) should never blank the populated list.
   const showInitialLoadingSpinner = isLoading && projects.length === 0
 
-  // Load projects on mount
   useEffect(() => {
     loadProjects()
   }, [loadProjects])
 
-  // Handle import file selection
   const handleImportClick = () => {
     fileInputRef.current?.click()
   }
 
-  // Step 1: File selected - show destination selection dialog
   const handleFileSelect = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
     if (!file) return
 
-    // Reset file input for next selection
     event.target.value = ''
 
-    // Validate file extension (handles browser-renamed files like "project.freecut (1).zip")
     if (!isValidBundleFile(file.name)) {
       setImportError(t('projects.import.invalidFile', { extension: BUNDLE_EXTENSION }))
       setImportDialogOpen(true)
       return
     }
 
-    // Store file and extract project name, then show destination selection dialog
     setPendingImportFile(file)
     setProjectNameFromFile(extractProjectName(file.name))
     setDestinationDir(null)
@@ -121,7 +105,6 @@ function ProjectsIndex() {
     setImportDialogOpen(true)
   }
 
-  // Step 2: User clicks to select destination folder (fresh user gesture!)
   const handleSelectDestination = async () => {
     try {
       const dirHandle = await window.showDirectoryPicker({
@@ -133,11 +116,9 @@ function ProjectsIndex() {
       setDestinationName(dirHandle.name)
       setImportError(null)
     } catch (err) {
-      // User cancelled - ignore
       if (err instanceof DOMException && err.name === 'AbortError') {
         return
       }
-      // Handle "contains system files" or permission errors
       if (
         err instanceof DOMException &&
         (err.name === 'NotAllowedError' || err.name === 'SecurityError')
@@ -150,7 +131,6 @@ function ProjectsIndex() {
     }
   }
 
-  // Step 3: User clicks "Start Import" - begin actual import
   const handleStartImport = async () => {
     if (!pendingImportFile || !destinationDir) return
 
@@ -158,7 +138,6 @@ function ProjectsIndex() {
     setImportProgress({ percent: 0, stage: 'validating' })
 
     try {
-      // If useProjectsFolder is enabled, create/get the FreeCutProjects subfolder first
       let finalDestination = destinationDir
       if (useProjectsFolder) {
         try {
@@ -183,10 +162,8 @@ function ProjectsIndex() {
         },
       )
 
-      // Reload projects list
       await loadProjects()
 
-      // Close dialog and navigate to the imported project
       handleCloseImportDialog()
       navigate({ to: '/editor/$projectId', params: { projectId: result.project.id } })
     } catch (err) {
@@ -197,9 +174,8 @@ function ProjectsIndex() {
     }
   }
 
-  // Reset import dialog state
   const handleCloseImportDialog = () => {
-    if (isImporting) return // Don't close while importing
+    if (isImporting) return
     setImportDialogOpen(false)
     setPendingImportFile(null)
     setProjectNameFromFile(null)
@@ -210,7 +186,6 @@ function ProjectsIndex() {
     setIsImporting(false)
   }
 
-  // Compute full destination path for display
   const getFullDestinationPath = (): string => {
     if (!destinationName) return ''
     const parts = [destinationName]
@@ -219,7 +194,6 @@ function ProjectsIndex() {
     return parts.join('/')
   }
 
-  // Format file size for display
   const formatFileSize = (bytes: number): string => {
     if (bytes < 1024) return `${bytes} B`
     if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
@@ -320,7 +294,6 @@ function ProjectsIndex() {
             </div>
           </div>
         ) : (
-          /* Projects List */
           <div className="max-w-[1920px] mx-auto px-6 py-8">
             <ProjectList onEditProject={handleEditProject} onImportProject={handleImportClick} />
             <TrashSection />
@@ -391,7 +364,6 @@ function ProjectsIndex() {
           </DialogHeader>
 
           {importError && !pendingImportFile ? (
-            /* Fatal error state - no file */
             <div className="space-y-4">
               <p className="text-sm text-destructive">{importError}</p>
               <Button variant="outline" className="w-full" onClick={handleCloseImportDialog}>
@@ -399,7 +371,6 @@ function ProjectsIndex() {
               </Button>
             </div>
           ) : isImporting && importProgress ? (
-            /* Importing state - show progress */
             <div className="space-y-4">
               <Progress value={importProgress.percent} className="h-2" />
               <p className="text-sm text-muted-foreground text-center">
@@ -407,7 +378,6 @@ function ProjectsIndex() {
               </p>
             </div>
           ) : pendingImportFile ? (
-            /* Destination selection state */
             <div className="space-y-4">
               {/* File info */}
               <div className="flex items-center gap-3 p-3 bg-muted rounded-lg">

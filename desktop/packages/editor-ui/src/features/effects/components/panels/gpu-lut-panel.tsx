@@ -17,17 +17,12 @@ import type { GpuKeyframePanelProps, GpuParamUpdates } from './panel-props'
 
 const logger = createLogger('GpuLutPanel')
 
-/** Imported LUTs are resampled down to this grid to bound param/project size (~143KB rgba8). */
 const MAX_EMBEDDED_LUT_SIZE = 33
 
 interface GpuLutPanelProps extends GpuKeyframePanelProps {
   onParamsBatchChange: (effectId: string, updates: GpuParamUpdates) => void
 }
 
-/**
- * Panel for the gpu-lut effect: imports a .cube file, embeds the (resampled)
- * LUT into the effect params, and exposes an intensity slider.
- */
 export const GpuLutPanel = memo(function GpuLutPanel({
   itemIds,
   effect,
@@ -82,7 +77,7 @@ export const GpuLutPanel = memo(function GpuLutPanel({
         ],
       })
     } catch {
-      return // user cancelled the picker
+      return
     }
 
     const handle = handles[0]

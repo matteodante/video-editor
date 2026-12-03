@@ -1,12 +1,12 @@
 import type { GpuTransitionDefinition } from '../types'
 
-const bindings = /* wgsl */ `
+const bindings = `
 @group(0) @binding(0) var texSampler: sampler;
 @group(0) @binding(1) var leftTex: texture_2d<f32>;
 @group(0) @binding(2) var rightTex: texture_2d<f32>;
 `
 
-const sampleBlur = /* wgsl */ `
+const sampleBlur = `
 fn sampleSoft(tex: texture_2d<f32>, uv: vec2f, radius: vec2f) -> vec4f {
   let center = textureSample(tex, texSampler, uv);
   let a = textureSample(tex, texSampler, clamp(uv + vec2f(radius.x, 0.0), vec2f(0.0), vec2f(1.0)));
@@ -24,7 +24,7 @@ export const additiveDissolve: GpuTransitionDefinition = {
   hasDirection: false,
   entryPoint: 'additiveDissolveFragment',
   uniformSize: 16,
-  shader: /* wgsl */ `
+  shader: `
 struct AdditiveDissolveParams {
   progress: f32,
   width: f32,
@@ -54,7 +54,7 @@ export const blurDissolve: GpuTransitionDefinition = {
   hasDirection: false,
   entryPoint: 'blurDissolveFragment',
   uniformSize: 16,
-  shader: /* wgsl */ `
+  shader: `
 struct BlurDissolveParams {
   progress: f32,
   width: f32,
@@ -89,7 +89,7 @@ export const dipToColorDissolve: GpuTransitionDefinition = {
   hasDirection: false,
   entryPoint: 'dipToColorDissolveFragment',
   uniformSize: 32,
-  shader: /* wgsl */ `
+  shader: `
 struct DipToColorDissolveParams {
   progress: f32,
   width: f32,
@@ -137,7 +137,7 @@ export const nonAdditiveDissolve: GpuTransitionDefinition = {
   hasDirection: false,
   entryPoint: 'nonAdditiveDissolveFragment',
   uniformSize: 16,
-  shader: /* wgsl */ `
+  shader: `
 struct NonAdditiveDissolveParams {
   progress: f32,
   width: f32,
@@ -168,7 +168,7 @@ export const smoothCut: GpuTransitionDefinition = {
   hasDirection: false,
   entryPoint: 'smoothCutFragment',
   uniformSize: 16,
-  shader: /* wgsl */ `
+  shader: `
 struct SmoothCutParams {
   progress: f32,
   width: f32,

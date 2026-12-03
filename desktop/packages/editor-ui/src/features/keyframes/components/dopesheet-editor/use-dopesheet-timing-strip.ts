@@ -1,12 +1,3 @@
-/**
- * Dopesheet timing-strip wiring.
- * Owns the markers the strip draws, the frame-delta constraint the graph pane
- * clamps its drags to, the strip's own drag controller, and the effect that
- * mirrors the strip preview into the sheet's drag preview. That mirror is the
- * reason the strip and the sheet agree during a slide, so it lives here rather
- * than in the editor.
- */
-
 import { useCallback, useEffect, useMemo } from 'react'
 import type { AnimatableProperty, Keyframe } from '@/types/keyframe'
 import { constrainSelectedKeyframeDelta } from '@/features/keyframes/utils/frame-move-constraints'
@@ -52,7 +43,6 @@ export interface UseDopesheetTimingStripReturn
   constrainGraphFrameDelta: (deltaFrames: number, draggedKeyframeIds: string[]) => number
 }
 
-/** Derives the timing strip's markers and wires its drag controller. */
 export function useDopesheetTimingStrip({
   showGraphPane,
   showSheetPane,
@@ -130,8 +120,6 @@ export function useDopesheetTimingStrip({
     commitSelectionFramePreview,
   })
 
-  // Mirror timing-strip preview into the sheet drag preview. The sheet shows in
-  // both `dopesheet` and `split`, so mirror whenever the sheet pane is visible.
   useEffect(() => {
     if (!showSheetPane) {
       scheduleDragPreviewFrames(null)

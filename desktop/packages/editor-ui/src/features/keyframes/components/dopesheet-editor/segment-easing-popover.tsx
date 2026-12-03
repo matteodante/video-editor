@@ -43,12 +43,8 @@ const DIRECTION_FILTERS: Array<{ value: DirectionFilter; labelKey: string; defau
     { value: 'inout', labelKey: 'timeline.keyframeEditor.filterInOut', defaultValue: 'In-Out' },
   ]
 
-// Both views share one width so switching between them animates height only —
-// a pure vertical morph. Changing width too would move the panel's edges
-// horizontally at the same time, which reads as a diagonal resize.
 const PANEL_WIDTH = 480
 
-/** Easing updates applied to a segment's originating keyframe(s). */
 export interface SegmentEasingUpdate {
   easing: EasingType
   easingConfig?: EasingConfig
@@ -61,22 +57,14 @@ export type SegmentEasingChange = (
 ) => void
 
 interface SegmentEasingPopoverProps {
-  /** Left offset of the connector band, in px within the timeline cell. */
   left: number
-  /** Width of the connector band, in px. */
   width: number
-  /** Relative frames used to keep the hit target aligned during live zoom. */
   fromFrame: number
   toFrame: number
-  /** Keyframe(s) that begin this segment (one per property for group rows). */
   refs: KeyframeRef[]
-  /** Representative easing (first ref). */
   easing: EasingType
-  /** Representative easing config (first ref). */
   easingConfig?: EasingConfig
-  /** True when a group segment's properties don't all share the same easing. */
   mixed?: boolean
-  /** Held segments render dashed; used only for the band's resting style. */
   held?: boolean
   onChange: SegmentEasingChange
   onDragStart?: () => void
@@ -102,33 +90,16 @@ export function SegmentEasingPopover({
   const [open, setOpen] = useState(false)
   const [presetType, setPresetType] = useState<PresetType>('Easing')
   const [direction, setDirection] = useState<DirectionFilter>('all')
-  // The user's last explicit preset pick, used to disambiguate identical-curve
-  // presets (e.g. Snappy Out vs Out Expo) when highlighting the active one.
   const [pickedName, setPickedName] = useState<string | null>(null)
   const [customPresets, setCustomPresets] = useState<EasingPreset[]>(() => loadCustomPresets())
-  // null = not naming; string = the Save name field is open with this draft.
   const [savingName, setSavingName] = useState<string | null>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
-  // The side (top/bottom) Radix resolved on first open, pinned for the rest of
-  // the session. The preset grid and the taller spring/bezier editor differ in
-  // height, and `ResizePanel` animates between them — without pinning, Radix
-  // re-runs collision detection on that height change and can flip the panel to
-  // the opposite side mid-transition. `sideLocked` gates avoidCollisions so the
-  // FIRST view still gets a collision-aware placement; we then freeze it.
   const [lockedSide, setLockedSide] = useState<'top' | 'bottom'>('top')
   const [sideLocked, setSideLocked] = useState(false)
-  // Horizontal anchor for the popover, in the cell's coordinate space. Set from
-  // the pointer position on open so the panel grows out of where the user
-  // clicked the connector band, not from its center.
   const [anchorLeft, setAnchorLeft] = useState<number | null>(null)
-  // The easing as it was when the popover opened — the Reset fallback when the
-  // curve isn't based on a named preset.
   const openBaselineRef = useRef<SegmentEasingUpdate | null>(null)
 
-  // The timeline stops `pointerdown` propagation, which swallows Radix's own
-  // outside-click dismissal. Listen in the capture phase (runs top-down, before
-  // the timeline handlers) so an outside click reliably closes the popover.
   useEffect(() => {
     if (!open) return
     const handlePointerDown = (event: PointerEvent) => {
@@ -136,8 +107,6 @@ export function SegmentEasingPopover({
       if (!target) return
       if (contentRef.current?.contains(target)) return
       if (triggerRef.current?.contains(target)) return
-      // Nested Radix poppers (the preview-mode dropdown) portal to the body, so
-      // they're outside contentRef — clicking one must not close the popover.
       const el = target instanceof Element ? target : target.parentElement
       if (el?.closest('[data-radix-popper-content-wrapper]')) return
       setOpen(false)
@@ -146,12 +115,7 @@ export function SegmentEasingPopover({
     return () => document.removeEventListener('pointerdown', handlePointerDown, true)
   }, [open])
 
-  // Pin the resolved side once Radix has positioned the initial (preset) view.
-  // Read `data-side` after a frame — Radix sets it after its floating-position
-  // pass — then lock it so later height changes (Edit ↔ Presets) don't re-flip.
   useEffect(() => {
-    // Don't unlock on close — that would flip the side back mid-exit-animation
-    // and cause a flicker. Unlocking happens synchronously on open (below).
     if (!open) return
     const raf = requestAnimationFrame(() => {
       const side = contentRef.current?.getAttribute('data-side')
@@ -163,25 +127,14 @@ export function SegmentEasingPopover({
     return () => cancelAnimationFrame(raf)
   }, [open])
 
-  // Center a padded band on the connector so it never covers the diamond hit
-  // targets at either end; fall back to the full span for very short segments.
   const inset = width > 22 ? 8 : 0
   const bandLeft = left + inset
   const bandWidth = Math.max(2, width - inset * 2)
-  // Clamp the click anchor to the band so the panel always tethers to the
-  // segment; default to the band center before the first click.
   const bandCenter = bandLeft + bandWidth / 2
   const effectiveAnchor =
     anchorLeft != null ? Math.min(bandLeft + bandWidth, Math.max(bandLeft, anchorLeft)) : bandCenter
-  // The band (trigger) is the positioning reference. With `align="start"` the
-  // panel's left edge sits at the band's left edge; `alignOffset` then shifts it
-  // so the fixed-width panel is centered on the click point. Uses the static
-  // width, never a measurement, so positioning doesn't depend on layout timing.
   const alignOffset = effectiveAnchor - bandLeft - PANEL_WIDTH / 2
 
-  // Prefer the user's explicit pick when its curve still matches the segment, so
-  // an identical-curve twin (e.g. Snappy Out vs Out Expo) can't steal the
-  // highlight; otherwise fall back to the first matching preset.
   const pickedPreset =
     pickedName != null
       ? [...EASING_PRESETS, ...SPRING_PRESETS, ...customPresets].find(
@@ -223,9 +176,6 @@ export function SegmentEasingPopover({
     onChange(refs, { easing: 'hold', easingConfig: undefined })
   }
 
-  // Reset: jump back to the preset the curve is based on (the last one picked),
-  // or the value the popover opened with if it was never a named preset. Unlike
-  // undo, this is a single step back to the clean curve.
   const sameEasing = (a: SegmentEasingUpdate, b: SegmentEasingUpdate) =>
     a.easing === b.easing &&
     JSON.stringify(a.easingConfig ?? null) === JSON.stringify(b.easingConfig ?? null)
@@ -237,12 +187,9 @@ export function SegmentEasingPopover({
     if (resetTarget) onChange(refs, resetTarget)
   }
 
-  // Save: persist the current tweaked curve as a reusable custom preset.
   const canSave = !mixed && (easing === 'cubic-bezier' || easing === 'spring')
-  // The saved custom preset this curve came from (if any) — the Update target.
   const activeCustomName =
     pickedName && customPresets.some((preset) => preset.name === pickedName) ? pickedName : null
-  // Name for a brand-new preset (Save As) — the next free "Custom N".
   const newSuggestedName = () => {
     let n = customPresets.length + 1
     const taken = new Set(customPresets.map((preset) => preset.name))
@@ -273,7 +220,6 @@ export function SegmentEasingPopover({
     setPresetType(preset.type)
     setSavingName(null)
   }
-  // Header name of the curve being edited.
   const editingName =
     activeCustomName ??
     activePresetName ??
@@ -294,8 +240,6 @@ export function SegmentEasingPopover({
         setOpen(next)
         if (next) {
           openBaselineRef.current = { easing, easingConfig }
-          // Unlock before the content mounts so the fresh open gets a
-          // collision-aware placement; the effect re-pins it a frame later.
           setSideLocked(false)
         } else {
           setEditing(false)
@@ -320,8 +264,6 @@ export function SegmentEasingPopover({
           style={{ left: bandLeft, width: bandWidth, top: '50%' }}
           onPointerDown={(event) => {
             event.stopPropagation()
-            // Record where along the band the user pressed (in cell coords) so
-            // the popover anchors there. Runs before the click that opens it.
             const rect = event.currentTarget.getBoundingClientRect()
             setAnchorLeft(event.currentTarget.offsetLeft + (event.clientX - rect.left))
           }}
@@ -337,17 +279,10 @@ export function SegmentEasingPopover({
         align="start"
         alignOffset={alignOffset}
         collisionPadding={12}
-        // Until the initial view is placed, let Radix pick the side with
-        // collision avoidance; afterwards pin that side so switching to the
-        // taller editor view can't flip the panel to the opposite direction.
         side={sideLocked ? lockedSide : 'top'}
         avoidCollisions={!sideLocked}
         className="w-auto max-w-[calc(100vw-24px)] overflow-hidden p-0"
         onPointerDown={(event) => event.stopPropagation()}
-        // Disable Radix's automatic dismissal (focus-out, internal focus shifts,
-        // its own outside detection). The popover closes ONLY via our explicit
-        // capture-phase outside-click listener above, so interacting with the
-        // sliders / inputs / preset grid never auto-closes it.
         onOpenAutoFocus={(event) => event.preventDefault()}
         onFocusOutside={(event) => event.preventDefault()}
         onInteractOutside={(event) => event.preventDefault()}
@@ -452,8 +387,6 @@ export function SegmentEasingPopover({
                         value={savingName}
                         onChange={(event) => setSavingName(event.target.value)}
                         onKeyDown={(event) => {
-                          // Keep Enter/Escape inside the field so they don't reach
-                          // Radix (close popover) or the timeline key handlers.
                           event.stopPropagation()
                           if (event.key === 'Enter') {
                             event.preventDefault()
@@ -579,21 +512,11 @@ export function SegmentEasingPopover({
   )
 }
 
-/**
- * Wraps the popover's two views (presets grid / curve editor) and animates the
- * panel's height whenever the active view — or the content within a view (tab,
- * direction filter) — changes. Width is fixed, so this is a pure vertical morph:
- * the visible content cross-fades while the container springs to the new
- * measured height, reading as a single fluid resize rather than a hard jump.
- */
 function ResizePanel({ viewKey, children }: { viewKey: string; children: ReactNode }) {
   const reduce = useReducedMotion()
   const measureRef = useRef<HTMLDivElement>(null)
   const { height } = useElementSize(measureRef)
   const measured = height > 0
-  // Apply the first measured height instantly; only animate height changes that
-  // happen afterwards (tab / view switches). Without this, the panel visibly
-  // grows to its natural height the moment it opens.
   const [ready, setReady] = useState(false)
   useEffect(() => {
     if (measured && !ready) setReady(true)
@@ -642,13 +565,9 @@ function PresetChip({
   active: boolean
   onClick: () => void
   thumb: ReactNode
-  /** When set, renders a hover-reveal delete affordance in the top-right corner. */
   onDelete?: () => void
   deleteLabel?: string
 }) {
-  // The select action and the delete action are sibling buttons inside a group
-  // container (not a control nested in a button), so both have real button
-  // semantics and are keyboard-reachable.
   return (
     <div
       className={cn(
@@ -673,8 +592,6 @@ function PresetChip({
         <button
           type="button"
           aria-label={deleteLabel}
-          // Sibling of the select button, so this can't also apply the preset;
-          // stopPropagation is belt-and-suspenders against any container handler.
           onClick={(event) => {
             event.stopPropagation()
             onDelete()
@@ -688,9 +605,6 @@ function PresetChip({
   )
 }
 
-// Thumbnail geometry — square tile. Y range shows anticipation (<0) and
-// overshoot (>1). Path coords are in px so the SVG curve and the marker's CSS
-// motion path (offset-path) share one coordinate space.
 const T_SIZE = 44
 const T_PAD = 7
 const T_YMIN = -0.3
@@ -699,8 +613,6 @@ const T_YMAX = 1.3
 const projX = (t: number) => T_PAD + t * (T_SIZE - T_PAD * 2)
 const projY = (v: number) => T_PAD + ((T_YMAX - v) / (T_YMAX - T_YMIN)) * (T_SIZE - T_PAD * 2)
 
-// Wrapper: muted dot grid + square SVG curve + orange marker that rides the
-// curve on hover (animation defined in easing-preset-thumbnail.css).
 function ThumbFrame({ d }: { d: string }) {
   return (
     <div
@@ -739,7 +651,6 @@ function PresetThumb({ preset }: { preset: EasingPreset }) {
 }
 
 function HoldThumb() {
-  // A step: flat, then a vertical jump at the end.
   const midY = projY(0)
   const topY = projY(1)
   const right = T_SIZE - T_PAD

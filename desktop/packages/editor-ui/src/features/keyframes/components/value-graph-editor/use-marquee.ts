@@ -1,16 +1,3 @@
-/**
- * Marquee selection hook.
- * Owns the marquee rectangle, its drag-to-select state, and the
- * global pointer listeners that drive it. Started by
- * handleBackgroundPointerDown; produces selection changes via
- * onSelectionChange and a visible rect via marqueeRect.
- *
- * Shares svgRef and the two drag refs with the orchestrator so a marquee
- * does not start on top of an active keyframe or bezier-handle drag,
- * and so pointer capture cleanup in the orchestrator can see whether a
- * marquee was active.
- */
-
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { KEYFRAME_MARQUEE_THRESHOLD, type KeyframeMarqueeRect } from '../keyframe-marquee'
 import { resolveMarqueeSelection } from '../marquee-selection'
@@ -33,7 +20,6 @@ interface UseMarqueeOptions {
   onSelectionChange?: (keyframeIds: Set<string>) => void
 }
 
-/** Rendered graph keyframe diamond half-extent (GraphKeyframe size 10 → ±5). */
 const KEYFRAME_HIT_RADIUS = 5
 
 export interface UseMarqueeReturn {
@@ -69,8 +55,6 @@ export function useMarquee({
       const minY = Math.min(state.startY, state.currentY)
       const maxY = Math.max(state.startY, state.currentY)
 
-      // Partial hit: select when the marquee overlaps any part of the keyframe
-      // diamond (size 10 → ±5 half-extent), not only when it covers the center.
       const r = KEYFRAME_HIT_RADIUS
       const hitIds = new Set<string>()
       for (const point of pointsRef.current) {

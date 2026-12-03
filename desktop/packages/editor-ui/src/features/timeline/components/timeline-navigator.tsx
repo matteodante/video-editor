@@ -171,9 +171,6 @@ export function TimelineNavigator({ actualDuration, scrollContainerRef }: Timeli
     return Math.max(actualDuration, furthestEndSeconds, 10)
   }, [actualDuration, fps, maxFrame])
 
-  // The timeline content deliberately defers its expensive settled geometry
-  // while wheel zoom is active. The navigator is lightweight and should mirror
-  // the live geometry so its thumb does not jump only after input settles.
   const navigatorTimelineWidth = getTimelineWidth({
     contentWidth: contentDuration * livePixelsPerSecondRef.current,
     viewportWidth,
@@ -204,11 +201,6 @@ export function TimelineNavigator({ actualDuration, scrollContainerRef }: Timeli
       if (!node) return
       node.scrollLeft = nextScrollLeft
       liveScrollLeftRef.current = node.scrollLeft
-      // The Edit keyframe lane lives outside this native scroller. Publish the
-      // navigator's zoom/pan geometry in the same RAF as the DOM write so it can
-      // update its compositor transform before paint instead of waiting for the
-      // browser's later native scroll event. This is intentionally imperative:
-      // no React/store update is added to the pointer hot path.
       notifyTimelineLiveScroll(node)
     },
     [scrollContainerRef],
@@ -475,10 +467,6 @@ export function TimelineNavigator({ actualDuration, scrollContainerRef }: Timeli
       const snapshot = dragSnapshotRef.current
       const finalPreview = latestPreviewRef.current
       if (finalPreview?.zoom !== undefined) {
-        // The live resize uses deferred content geometry for responsiveness.
-        // Settle that geometry before the final scroll write so a later width
-        // commit cannot clamp the old scroll position and move the navigator
-        // after the pointer has already been released.
         setZoomSynchronized(finalPreview.zoom)
         setScrollLeftOnContainer(finalPreview.scrollLeft)
         releaseScrollRafRef.current = requestAnimationFrame(() => {

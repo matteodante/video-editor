@@ -1,12 +1,3 @@
-/**
- * Graph viewport hook.
- * Owns coordinate math, viewport clamping, focus-point selection,
- * and zoom controls (in/out/fit) for the value graph editor.
- *
- * Extracted from useGraphInteraction so the orchestrator hook can be
- * a thinner composition of independent interaction surfaces.
- */
-
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import type { GraphKeyframePoint, GraphPadding, GraphViewport } from './types'
 
@@ -38,9 +29,7 @@ interface UseGraphViewportOptions {
   points: GraphKeyframePoint[]
   selectedKeyframeIds: Set<string>
   maxFrame?: number
-  /** Lower bound for the value axis (renamed internally to clampMinValue) */
   minValue?: number
-  /** Upper bound for the value axis (renamed internally to clampMaxValue) */
   maxValue?: number
   onViewportChange?: (viewport: GraphViewport) => void
 }
@@ -66,7 +55,6 @@ export function useGraphViewport({
   maxValue: clampMaxValue,
   onViewportChange,
 }: UseGraphViewportOptions): UseGraphViewportReturn {
-  // Stash callback in a ref so zoom controls stay stable
   const onViewportChangeRef = useRef(onViewportChange)
   useEffect(() => {
     onViewportChangeRef.current = onViewportChange

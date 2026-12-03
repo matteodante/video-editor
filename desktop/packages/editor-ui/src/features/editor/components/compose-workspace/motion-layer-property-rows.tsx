@@ -27,7 +27,6 @@ function getPathVertexSummary(
   return `${count} selected ${count === 1 ? 'vertex' : 'vertices'}`
 }
 
-/** A path shape's visible-vertex switch and the hint that explains it. */
 function PathVertexToolbar({
   itemId,
   showAllPathVertices,
@@ -116,10 +115,6 @@ export interface MotionLayerPropertyRowsProps {
   handleRemovePropertyExpression: (itemId: string, property: DirectLinkableProperty) => void
 }
 
-/**
- * Everything a layer row expands into: the path-vertex switch, the text-motion
- * lanes and the dope-sheet property rows. Renders nothing while collapsed.
- */
 export function MotionLayerPropertyRows({
   item,
   expanded,

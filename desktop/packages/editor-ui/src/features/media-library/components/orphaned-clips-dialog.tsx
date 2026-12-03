@@ -55,7 +55,6 @@ export function OrphanedClipsDialog() {
         return
       }
 
-      // Relink all matches
       for (const [itemId, mediaId] of matches) {
         setRelinking(itemId)
         const success = await relinkOrphanedClip(itemId, mediaId)
@@ -116,7 +115,6 @@ export function OrphanedClipsDialog() {
   }, [remainingOrphans, removeOrphanedClips, closeDialog])
 
   const handleDismiss = useCallback(() => {
-    // Keep clips as broken in timeline, just close the dialog
     setRelinkedIds(new Set())
     closeDialog()
   }, [closeDialog])
@@ -126,14 +124,12 @@ export function OrphanedClipsDialog() {
     closeDialog()
   }, [closeDialog])
 
-  // Auto-close if no more orphaned clips (using useEffect to avoid setState during render)
   useEffect(() => {
     if (showDialog && remainingOrphans.length === 0) {
       handleClose()
     }
   }, [showDialog, remainingOrphans.length, handleClose])
 
-  // Don't render if no orphans
   if (!showDialog || remainingOrphans.length === 0) {
     return null
   }

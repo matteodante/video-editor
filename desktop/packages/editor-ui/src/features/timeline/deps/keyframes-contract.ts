@@ -1,8 +1,3 @@
-/**
- * Adapter exports for keyframes dependencies.
- * Timeline modules should import keyframe components/utilities from here.
- */
-
 export type { AutoKeyframeOperation } from '@/features/keyframes/utils/auto-keyframe'
 export { interpolatePropertyValue } from '@/features/keyframes/utils/interpolation'
 export { sampleVectorSpeedGraph } from '@/features/keyframes/utils/vector-interpolation'

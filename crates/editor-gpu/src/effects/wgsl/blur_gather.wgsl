@@ -1,5 +1,3 @@
-// Copied unchanged from 0.1.11 by v2/tools/extract-wgsl.ts: studio/src/studio/motion-blur/vector-kernels.ts BLUR_WGSL. Edit there or re-run the tool.
-
 @vertex
 fn vertexMain(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
   var corners = array<vec2f, 3>(vec2f(-1.0, -1.0), vec2f(3.0, -1.0), vec2f(-1.0, 3.0));
@@ -21,7 +19,6 @@ fn from_linear(linear: vec3f) -> vec3f {
   return sign(linear) * select(high, low, a <= vec3f(0.0031308));
 }
 
-// The GPU truncates the value it stores in a half float: the encoded picture is rounded to the nearest half first.
 fn round_half(value: vec3f) -> vec3f {
   let a = abs(value);
   let step = exp2(floor(log2(max(a, vec3f(6.1035156e-5)))) - 10.0);
@@ -50,9 +47,6 @@ fn limited(h: vec2f) -> vec2f {
   if (l > u.maxR) { return h * (u.maxR / l); }
   return h;
 }
-// interleaved gradient noise (Jimenez 2014): a fixed offset of each pixel's taps, so the steps between taps become
-// fine grain; a function of the pixel alone, so a render is deterministic. Taps 1 px apart or closer show no steps, so
-// the offset grows from nothing at 1 px to half the spacing at 2 px (only a blur longer than the taps can cover).
 fn ign(p: vec2f) -> f32 { return fract(52.9829189 * fract(dot(p, vec2f(0.06711056, 0.00583715)))); }
 
 struct Blurred { light: vec3f, still: bool }
@@ -76,7 +70,6 @@ fn blurred(position: vec4f) -> Blurred {
     var total = vec3f(0.0);
     for (var k = 0.0; k < n1; k += 1.0) {
       let s = ((k + 0.5 + jitter) / n1) * 2.0 - 1.0;
-      // the content at X a fraction s of the shutter after the frame came from X - s F; before it, from X - |s| B
       total += lightAt(select(X + s * hB, X - s * hF, s >= 0.0));
     }
     own = total / n1;
@@ -100,7 +93,6 @@ fn blurred(position: vec4f) -> Blurred {
         let mY = motion(Y);
         let hY = limited(0.5 * (mY.xy - mY.zw) * u.half);
         let lenY = length(hY);
-        // in front only across a jump in speed (a nearer object), not along a smooth change (receding ground)
         let dv = lenY - lenX;
         let ahead = smoothstep(0.25, 0.5, dv / max(lenY, 1.0)) * smoothstep(1.0, 3.0, dv);
         let reach = 1.0 - smoothstep(lenY - 0.5, lenY + 0.5, r);

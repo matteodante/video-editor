@@ -1,15 +1,3 @@
-//! Video decode with FFmpeg and the platform's hardware decoder.
-//!
-//! A [`VideoDecoder`] opens one file's best video stream and gives [`DecodedFrame`]s. With [`Backend::VideoToolbox`]
-//! each frame stays in the decoder's own `CVPixelBuffer` (IOSurface-backed), owned by the [`HwSurface`] that holds the
-//! FFmpeg frame: the GPU side imports that buffer (Gate A2) and keeps the surface alive until the GPU has finished
-//! reading it. When the hardware decoder is asked for and FFmpeg does not offer it, decoding fails: a
-//! [`VideoDecoder`] never falls back to software by itself (plan 4.1, "never a hidden CPU round trip").
-//!
-//! The fallback is a decoder of its own, [`SoftwareDecoder`], whose frames are [`MemoryFrame`]s (planes in memory, in
-//! the layout a hardware frame's planes have), a type the GPU's import of a hardware surface does not take: whoever
-//! opens one says so by name and uploads its frames (`editor_engine::source` holds the one opening policy).
-
 use editor_ffmpeg_sys as ff;
 use editor_types::{
     ColorInfo, FrameInfo, Matrix, PixelFormat, Primaries, Range, Rational, Transfer,
@@ -19,32 +7,20 @@ use std::fmt;
 use std::path::Path;
 use std::ptr;
 
-/// Frames a caller may hold at once besides the decoder's own references, decoded and not yet imported: the decode
-/// ahead queue's frames, the one its thread holds while the queue is full, and the one being imported
-/// (`ahead::AHEAD` + 2, checked there). Windows' D3D11VA decodes into a pool of surfaces fixed when the decoder opens,
-/// grown by this many; an imported frame no longer counts, since the importer gives its surface back once the copy is
-/// recorded.
 pub const HELD_OUTSIDE_THE_DECODER: usize = 8;
+const PTS_MATCH_TOLERANCE_SECONDS: f64 = 1e-4;
 
-/// Which decoder a [`VideoDecoder`] uses.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Backend {
-    /// Apple's VideoToolbox through FFmpeg's `videotoolbox` hwaccel; frames are `CVPixelBuffer`s.
     VideoToolbox,
-    /// Direct3D 11 video decoding on the engine's D3D11 device (`editor_gpu::interop::d3d11::D3d11Bridge`, on the
-    /// engine's adapter), Windows' primary decode (plan §15.5): frames are `ID3D11Texture2D` array slices, which the
-    /// bridge copies on the GPU into textures shared with wgpu. Clone it for each decoder to open.
     #[cfg(windows)]
     D3d11(D3d11Device),
 }
 
-/// The engine's D3D11 device for a decoder or an encoder, holding one COM reference: a clone takes another, a drop gives
-/// its own back, and the decoder or encoder it opens takes it. Many decoders open from clones of one.
 #[cfg(windows)]
 #[derive(Debug, PartialEq, Eq)]
 pub struct D3d11Device(ptr::NonNull<c_void>);
 
-/// The head of every COM object's table of functions (`IUnknown`'s): how a reference is taken and given back.
 #[cfg(windows)]
 #[repr(C)]
 struct ComTable {
@@ -55,10 +31,8 @@ struct ComTable {
 
 #[cfg(windows)]
 impl D3d11Device {
-    /// The device `raw` points at, taking the reference it carries: `raw` is a D3D11 device pointer with one reference
-    /// of its own, as each call of the importer's `decoder_device` gives.
-    pub fn take(raw: *mut c_void) -> Self {
-        Self(ptr::NonNull::new(raw).expect("a D3D11 device pointer"))
+    pub fn take(device: impl editor_types::NativeDecoderDevice) -> Self {
+        Self(ptr::NonNull::new(device.into_raw()).expect("a D3D11 device pointer"))
     }
 
     fn table(&self) -> &ComTable {
@@ -125,7 +99,6 @@ pub(crate) unsafe fn d3d11_device_context(
             ));
         }
         let context = (*device).data as *mut ff::AVHWDeviceContext;
-        // FFmpeg fills the rest at init (the immediate context, the video device and context, its lock)
         (*((*context).hwctx as *mut D3d11DeviceContextHead)).device = shared.into_raw();
         let r = ff::av_hwdevice_ctx_init(device);
         if r < 0 {
@@ -169,27 +142,21 @@ pub(crate) fn plain_error(op: &'static str, message: impl Into<String>) -> Decod
     }
 }
 
-/// What the stream says about itself before any frame is decoded.
 #[derive(Clone, Debug)]
 pub struct StreamInfo {
     pub codec: String,
     pub width: u32,
     pub height: u32,
     pub time_base: Rational,
-    /// The stream's average frame rate, when the container gives one.
     pub frame_rate: Option<Rational>,
     pub duration_seconds: Option<f64>,
 }
 
-/// A decoded frame: what it is, and the surface that holds its pixels.
 pub struct DecodedFrame {
     pub info: FrameInfo,
     pub surface: HwSurface,
 }
 
-/// One decoded hardware frame, owned: the FFmpeg frame and, through it, the platform surface. Dropping it gives the
-/// surface back to the decoder's pool, so whoever reads the surface on the GPU keeps this alive until that read has
-/// completed.
 pub struct HwSurface {
     frame: *mut ff::AVFrame,
 }
@@ -200,8 +167,6 @@ unsafe impl Send for HwSurface {}
 unsafe impl Sync for HwSurface {}
 
 impl HwSurface {
-    /// The frame's `CVPixelBufferRef` (FFmpeg keeps it in `data[3]` for `AV_PIX_FMT_VIDEOTOOLBOX`). Valid while
-    /// `self` lives; the caller retains it if it needs it longer.
     #[cfg(target_os = "macos")]
     pub fn cv_pixel_buffer(&self) -> *mut c_void {
         // SAFETY: self.frame is a valid VIDEOTOOLBOX frame for as long as self lives.
@@ -225,9 +190,6 @@ unsafe impl editor_types::NativeSurface for HwSurface {
 }
 
 impl HwSurface {
-    /// The frame's two planes copied to the CPU by FFmpeg (`av_hwframe_transfer_data`): rows of the picture's width
-    /// without padding, luma then interleaved CbCr, 1 byte a sample (NV12) or 2 (P010, little-endian words). For checks:
-    /// the copy goes through FFmpeg's own path, not the GPU import being checked.
     pub fn read_planes(&self, info: &FrameInfo) -> Result<[Vec<u8>; 2], DecodeError> {
         // SAFETY: the frame is this surface's own hardware frame, alive while `self` lives.
         unsafe { transfer_planes(self.frame, info) }
@@ -283,16 +245,11 @@ impl Drop for HwSurface {
     }
 }
 
-/// A frame the software decoder decoded, in memory: its two planes in the layout a hardware frame's have
-/// ([`HwSurface::read_planes`]): rows of the picture's width without padding, luma then interleaved CbCr, 1 byte a sample
-/// (NV12) or 2 (P010: little-endian words, the 10-bit code in the high bits).
 pub struct MemoryFrame {
     pub info: FrameInfo,
     pub planes: [Vec<u8>; 2],
 }
 
-/// What a decoder hands out for its current frame: a hardware frame ([`DecodedFrame`]) or one in memory
-/// ([`MemoryFrame`]); the seek and the sample rules are the same for both.
 trait Taken: Sized {
     /// Takes the decoder's frame of `info` out of `frame` (left unreferenced), under the decoder's check `mutation`.
     ///
@@ -414,7 +371,6 @@ unsafe fn memory_planes(
     }
 }
 
-/// `src`'s little-endian words moved left by `shift` bits into `out`.
 fn shift_words(out: &mut [u8], src: &[u8], shift: u32) {
     for (o, s) in out
         .as_chunks_mut::<2>()
@@ -426,7 +382,6 @@ fn shift_words(out: &mut [u8], src: &[u8], shift: u32) {
     }
 }
 
-/// A row of Cb words and a row of Cr words, interleaved CbCr into `out`, each moved left by `shift` bits.
 fn interleave_words(out: &mut [u8], cb: &[u8], cr: &[u8], shift: u32) {
     for ((o, b), r) in out
         .as_chunks_mut::<4>()
@@ -441,14 +396,12 @@ fn interleave_words(out: &mut [u8], cb: &[u8], cr: &[u8], shift: u32) {
     }
 }
 
-/// A row of Cb bytes and a row of Cr bytes, interleaved CbCr into `out`.
 fn interleave_bytes(out: &mut [u8], cb: &[u8], cr: &[u8]) {
     for ((o, &b), &r) in out.as_chunks_mut::<2>().0.iter_mut().zip(cb).zip(cr) {
         *o = [b, r];
     }
 }
 
-/// An interleaved CbCr row into `out` with the two samples (`size` bytes each) of every pair swapped.
 fn swap_pairs(out: &mut [u8], src: &[u8], size: usize) {
     for (o, pair) in out
         .chunks_exact_mut(2 * size)
@@ -459,7 +412,6 @@ fn swap_pairs(out: &mut [u8], src: &[u8], size: usize) {
     }
 }
 
-/// The layouts the software decoder's frames come in that v2 reads, as the hardware layout they become.
 fn software_format(format: ff::AVPixelFormat::Type) -> Option<PixelFormat> {
     use ff::AVPixelFormat as F;
     match format {
@@ -472,11 +424,8 @@ fn software_format(format: ff::AVPixelFormat::Type) -> Option<PixelFormat> {
     }
 }
 
-/// What a search for a time finds: the last frame at or before it, the first frame when there is none, the frame read
-/// past it.
 type Found<T> = (Option<T>, Option<T>, Option<T>);
 
-/// One file's best video stream, decoded in presentation order.
 pub struct VideoDecoder {
     format: *mut ff::AVFormatContext,
     codec: *mut ff::AVCodecContext,
@@ -486,7 +435,6 @@ pub struct VideoDecoder {
     info: StreamInfo,
     draining: bool,
     finished: bool,
-    /// Decoding in software (a [`SoftwareDecoder`]'s), and its check mutation.
     software: bool,
     mutation: u32,
 }
@@ -494,25 +442,19 @@ pub struct VideoDecoder {
 // SAFETY: the FFmpeg contexts are owned by this value and used from one thread at a time (&mut self).
 unsafe impl Send for VideoDecoder {}
 
-/// The decoders open in this process (M2's lifecycle check: a closed project leaves none).
 static LIVE_DECODERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-/// How many decoders are open in this process (hardware and software).
 pub fn live_decoders() -> usize {
     LIVE_DECODERS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// One file's best video stream decoded by FFmpeg's own software decoder, the fallback for a stream the hardware decoder
-/// refuses: the same seek and sample rules as [`VideoDecoder`], its frames [`MemoryFrame`]s.
 pub struct SoftwareDecoder(VideoDecoder);
 
 impl SoftwareDecoder {
-    /// Opens `path`'s best video stream in software, on as many threads as FFmpeg chooses.
     pub fn open(path: &Path) -> Result<Self, DecodeError> {
         VideoDecoder::open_as(path, None).map(SoftwareDecoder)
     }
 
-    /// The check mutations (`memory_planes`): 1 a 10-bit code left in the low bits, 2 Cb and Cr swapped.
     pub fn with_mutation(mut self, mutation: u32) -> Self {
         self.0.mutation = mutation;
         self
@@ -522,29 +464,29 @@ impl SoftwareDecoder {
         &self.0.info
     }
 
-    /// The next frame in presentation order, or `None` at the end of the stream.
     pub fn next_frame(&mut self) -> Result<Option<MemoryFrame>, DecodeError> {
         self.0.next_of()
     }
 
-    /// [`VideoDecoder::frame_at`]'s rule.
     pub fn frame_at(&mut self, seconds: f64) -> Result<Option<MemoryFrame>, DecodeError> {
         let (last, first) = self.0.last_at_or_before(seconds, seconds + 5e-7)?;
         Ok(last.or(first))
     }
 
-    /// [`VideoDecoder::sample_at`]'s rule.
     pub fn sample_at(&mut self, seconds: f64) -> Result<Option<MemoryFrame>, DecodeError> {
-        let (last, first) = self.0.last_at_or_before(seconds, seconds + 1e-4)?;
+        let (last, first) = self
+            .0
+            .last_at_or_before(seconds, seconds + PTS_MATCH_TOLERANCE_SECONDS)?;
         Ok(last.or(first))
     }
 
-    /// [`VideoDecoder::sample_and_ahead`]'s rule.
     pub fn sample_and_ahead(
         &mut self,
         seconds: f64,
     ) -> Result<(Option<MemoryFrame>, Option<MemoryFrame>), DecodeError> {
-        let (last, first, ahead) = self.0.last_and_ahead(seconds, seconds + 1e-4)?;
+        let (last, first, ahead) = self
+            .0
+            .last_and_ahead(seconds, seconds + PTS_MATCH_TOLERANCE_SECONDS)?;
         Ok((last.or(first), ahead))
     }
 
@@ -571,7 +513,6 @@ unsafe extern "C" fn pick_videotoolbox(
             p = p.add(1);
         }
     }
-    // Not offered: decoding fails instead of falling back to software.
     ff::AVPixelFormat::AV_PIX_FMT_NONE
 }
 
@@ -593,8 +534,6 @@ unsafe extern "C" fn pick_d3d11(
     ff::AVPixelFormat::AV_PIX_FMT_NONE
 }
 
-/// The loaded FFmpeg is the workspace's LGPL build, checked once per process before the first file is opened, so
-/// every program that decodes inherits the check (plan section 11).
 pub(crate) fn checked_build() -> Result<(), DecodeError> {
     static CHECK: std::sync::OnceLock<Result<(), String>> = std::sync::OnceLock::new();
     CHECK
@@ -604,8 +543,6 @@ pub(crate) fn checked_build() -> Result<(), DecodeError> {
 }
 
 impl VideoDecoder {
-    /// The file's best video stream described without a decoder (no device, no hardware): its codec, size, time base,
-    /// frame rate and duration.
     pub fn probe(path: &Path) -> Result<StreamInfo, DecodeError> {
         checked_build()?;
         let c_path = CString::new(path.to_string_lossy().as_bytes())
@@ -670,7 +607,6 @@ impl VideoDecoder {
         Self::open_as(path, Some(backend))
     }
 
-    /// Opens `path` with the hardware `backend`, or in software (`None`, a [`SoftwareDecoder`]'s).
     fn open_as(path: &Path, backend: Option<Backend>) -> Result<Self, DecodeError> {
         checked_build()?;
         let c_path = CString::new(path.to_string_lossy().as_bytes())
@@ -694,7 +630,6 @@ impl VideoDecoder {
             software: backend.is_none(),
             mutation: 0,
         };
-        // counted from here: every path out of this function drops it (and uncounts it) or returns it
         LIVE_DECODERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         // SAFETY: standard FFmpeg open sequence; every pointer is checked, and Drop frees whatever was made.
         unsafe {
@@ -735,7 +670,6 @@ impl VideoDecoder {
                 return Err(av_error("avcodec_parameters_to_context", r));
             }
             match backend {
-                // FFmpeg's own decoder, its frames in memory, on as many threads as it chooses
                 None => (*decoder.codec).thread_count = 0,
                 Some(Backend::VideoToolbox) => {
                     let mut device: *mut ff::AVBufferRef = ptr::null_mut();
@@ -799,7 +733,6 @@ impl VideoDecoder {
         &self.info
     }
 
-    /// The next frame in presentation order, or `None` at the end of the stream.
     pub fn next_frame(&mut self) -> Result<Option<DecodedFrame>, DecodeError> {
         self.next_of()
     }
@@ -823,7 +756,6 @@ impl VideoDecoder {
                     return Err(av_error("avcodec_receive_frame", r));
                 }
                 if self.draining {
-                    // EAGAIN after the flush packet: nothing more will come.
                     self.finished = true;
                     return Ok(None);
                 }
@@ -832,7 +764,6 @@ impl VideoDecoder {
         }
     }
 
-    /// Reads packets until one of the video stream is sent, or sends the flush packet at the end of the file.
     unsafe fn feed(&mut self) -> Result<(), DecodeError> {
         unsafe {
             loop {
@@ -921,7 +852,6 @@ impl VideoDecoder {
                     }
                 }
             };
-            // a `yuvj` layout is full range whatever the frame says
             let full_layout = (*f).format == ff::AVPixelFormat::AV_PIX_FMT_YUVJ420P;
             let pts = if (*f).best_effort_timestamp != ff::AV_NOPTS_VALUE {
                 (*f).best_effort_timestamp
@@ -949,20 +879,14 @@ impl VideoDecoder {
         }
     }
 
-    /// The frame on screen at `seconds`: the last one whose time is at or before it (the first frame if `seconds` is
-    /// before it). Seeks to the keyframe before, then decodes forward; exact to the frame, not to the keyframe.
     pub fn frame_at(&mut self, seconds: f64) -> Result<Option<DecodedFrame>, DecodeError> {
-        // Half a microsecond of slack for time stamps that do not land exactly on the fraction.
         let (last, first) = self.last_at_or_before(seconds, seconds + 5e-7)?;
         Ok(last.or(first))
     }
 
-    /// The frame 0.1.11's canvas path draws for the source time `seconds`: the last frame whose time is at or before
-    /// `seconds` plus a tenth of a millisecond (its `VideoFrameExtractor` over mediabunny's sample stream); before the
-    /// first frame the first frame, which the canvas path's fallback to the page's `<video>` element shows when the
-    /// extractor has no sample there (measured half a second ahead, `v2/gates/m1-video`, "late-first").
     pub fn sample_at(&mut self, seconds: f64) -> Result<Option<DecodedFrame>, DecodeError> {
-        let (last, first) = self.last_at_or_before(seconds, seconds + 1e-4)?;
+        let (last, first) =
+            self.last_at_or_before(seconds, seconds + PTS_MATCH_TOLERANCE_SECONDS)?;
         Ok(last.or(first))
     }
 
@@ -982,7 +906,6 @@ impl VideoDecoder {
         Ok((last, first))
     }
 
-    /// When `skip_nonkey` is true, asks FFmpeg to discard non-reference/non-key frames for fast filmstrip seeks.
     pub fn set_skip_nonkey(&mut self, skip_nonkey: bool) {
         // SAFETY: `self.codec` is a live AVCodecContext owned by self.
         unsafe {
@@ -994,8 +917,6 @@ impl VideoDecoder {
         }
     }
 
-    /// [`Self::last_at_or_before`], with the frame read past `target` (the next frame shown after it), which a reader
-    /// going forward keeps rather than decoding again.
     fn last_and_ahead<T: Taken>(
         &mut self,
         seconds: f64,
@@ -1028,16 +949,15 @@ impl VideoDecoder {
         }
     }
 
-    /// [`Self::sample_at`], with the frame read past the time (the next frame shown after it, when the stream has one).
     pub fn sample_and_ahead(
         &mut self,
         seconds: f64,
     ) -> Result<(Option<DecodedFrame>, Option<DecodedFrame>), DecodeError> {
-        let (last, first, ahead) = self.last_and_ahead(seconds, seconds + 1e-4)?;
+        let (last, first, ahead) =
+            self.last_and_ahead(seconds, seconds + PTS_MATCH_TOLERANCE_SECONDS)?;
         Ok((last.or(first), ahead))
     }
 
-    /// The stream's start time in seconds (0 when the container does not say).
     fn start_seconds(&self) -> f64 {
         // SAFETY: the stream belongs to the format context this value owns.
         let start =
@@ -1049,8 +969,6 @@ impl VideoDecoder {
         }
     }
 
-    /// Goes back to the keyframe at or before `seconds`; the frames after it come next (the caller drops the ones
-    /// before the time it wants).
     pub fn seek(&mut self, seconds: f64) -> Result<(), DecodeError> {
         let tb = self.info.time_base;
         let ts = (seconds * tb.den as f64 / tb.num as f64).round() as i64;
@@ -1217,10 +1135,6 @@ mod memory_planes_tests {
         }
     }
 
-    /// Every frame of `fixture`, asked at its own time and halfway to the next, in an order that seeks backwards and
-    /// forwards, is the picture a decode from the start gives there, with the next one ahead. A time before the first
-    /// frame gives the first, with nothing ahead (the first is itself the frame past the time); a time past the last
-    /// gives the last, with nothing ahead.
     fn assert_every_frame_through_the_seek(fixture: &str, count: usize) {
         let clip = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../editor-engine/tests/fixtures")
@@ -1281,14 +1195,11 @@ mod memory_planes_tests {
         check(time(0), 0, Some(1));
     }
 
-    /// In the B-frame fixture a keyframe's leading pictures come before it on screen and are dropped after a seek to
-    /// it, so the seek for frame 23 lands on keyframe 24, whose picture comes after the time, and must go back a second.
     #[test]
     fn frame_at_lands_on_every_frame_of_a_stream_with_b_frames() {
         assert_every_frame_through_the_seek("testsrc2-256x144-30fps-bframes.mp4", 60);
     }
 
-    /// The same at a variable frame rate: 20 frames at 30 fps, 20 at 60, 20 at 24, with B-frames and open GOPs.
     #[test]
     fn frame_at_lands_on_every_frame_of_a_variable_frame_rate_stream() {
         assert_every_frame_through_the_seek("testsrc2-256x144-vfr.mp4", 60);
@@ -1306,7 +1217,6 @@ mod memory_planes_tests {
             (F::AV_PIX_FMT_YUV422P10LE, PixelFormat::P210),
             (F::AV_PIX_FMT_P210LE, PixelFormat::P210),
         ];
-        // an odd width and height, so the chroma rounds up, and rows padded past the picture by FFmpeg's alignment
         let (w, h) = (37u32, 11u32);
         for (av_format, format) in layouts {
             assert_eq!(software_format(av_format), Some(format));

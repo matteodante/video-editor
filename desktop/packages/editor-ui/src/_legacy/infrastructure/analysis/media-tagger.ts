@@ -1,11 +1,3 @@
-/**
- * Media captioning facade.
- *
- * Consumers keep using `captionVideo` / `captionImage`, while the underlying
- * model-specific implementation is resolved through the captioning provider
- * registry. That lets us swap captioning models without changing call sites.
- */
-
 import { getDefaultMediaCaptioningProvider } from './captioning/registry'
 import type { CaptioningOptions, MediaCaption } from './captioning/types'
 

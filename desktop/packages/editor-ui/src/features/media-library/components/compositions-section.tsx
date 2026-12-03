@@ -48,11 +48,6 @@ function getSkimIndicatorStyle(progress: number): CSSProperties {
   }
 }
 
-/**
- * Compositions section in the media library.
- * Displays all sub-compositions as reusable assets.
- * Hidden when no compositions exist.
- */
 export function CompositionsSection() {
   const { t } = useTranslation()
   const compositions = useCompositionsStore((s) => s.compositions)
@@ -73,8 +68,6 @@ export function CompositionsSection() {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editValue, setEditValue] = useState('')
 
-  // Classic sequences/compound clips and layer-based compositions share the
-  // render primitive but open in different editing surfaces.
   const sequenceIdSet = useMemo(() => new Set(topLevelSequenceIds), [topLevelSequenceIds])
   const { sequences, compositeCompositions, compoundClips } = useMemo(() => {
     const seqs: SubComposition[] = []
@@ -91,9 +84,6 @@ export function CompositionsSection() {
     () => [...sequences, ...compositeCompositions, ...compoundClips],
     [sequences, compositeCompositions, compoundClips],
   )
-  // Only show the per-group sub-headers when both groups are populated —
-  // otherwise the section header alone is enough and a lone sub-header reads
-  // as redundant chrome.
   const showGroupHeaders =
     [sequences, compositeCompositions, compoundClips].filter((group) => group.length > 0).length > 1
 
@@ -220,9 +210,6 @@ export function CompositionsSection() {
   const deleteImpact = deleteTarget
     ? getCompoundClipDeletionImpact([deleteTarget.id])
     : { rootReferenceCount: 0, nestedReferenceCount: 0, totalReferenceCount: 0 }
-  // A sequence is the same primitive as a compound clip — only the label
-  // differs (top-level tab vs embed-only). Membership is stable while the
-  // dialog is open, so a non-reactive read is fine.
   const isSequenceTarget = deleteTarget
     ? useSequencesStore.getState().isTopLevelSequence(deleteTarget.id)
     : false

@@ -1,9 +1,3 @@
-//! Project JSON reader (`SCHEMA_VERSION` 15).
-//!
-//! Parses project metadata, tracks, items, compositions, transitions, masks, and keyframes into
-//! [`Project`]. Unknown extra UI fields emit non-fatal warnings in [`Project::warnings`] instead
-//! of breaking parsing (D24), while genuinely unimplemented product features still fail clearly.
-
 mod audio;
 mod items;
 mod parse;
@@ -20,7 +14,6 @@ pub use types::{
     StabilizationSettings, Timeline, TransitionDraw, TriangleDirection,
 };
 
-/// Next upcoming video clip metadata used to pre-open decoders before cut boundaries.
 #[derive(Clone, Debug, PartialEq)]
 pub struct UpcomingVideoClip {
     pub layer_id: String,
@@ -40,7 +33,6 @@ use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 use timeline::{composition, timeline_body};
 
-/// The project schema this reader reads.
 pub const SCHEMA_VERSION: u64 = 15;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -59,19 +51,16 @@ pub(super) fn refuse(message: impl Into<String>) -> ProjectError {
 }
 
 impl Project {
-    /// Reads a project file's JSON.
     pub fn parse(json: &str) -> Result<Self, ProjectError> {
         let root: Value =
             serde_json::from_str(json).map_err(|e| refuse(format!("not JSON: {e}")))?;
         Self::from_value(&root)
     }
 
-    /// A project file already read as JSON (`crate::document` keeps one and patches it).
     pub fn from_value(root: &Value) -> Result<Self, ProjectError> {
         Self::read(root, None)
     }
 
-    /// Keeps each root item and keyframe record read in `memo` and re-reads only changed records.
     pub fn from_value_memo(root: &Value, memo: &mut ReadMemo) -> Result<Self, ProjectError> {
         Self::read(root, Some(memo))
     }
@@ -179,14 +168,10 @@ impl Project {
         Ok(())
     }
 
-    /// Stabilized video `(media_id, source_fps, settings)` tuples sorted by timeline order across the root timeline and sub-compositions.
     pub fn stabilized_clips(&self) -> Vec<(String, f64, StabilizationSettings)> {
         self.stabilized_clips_from(0)
     }
 
-    /// Stabilized video `(media_id, source_fps, settings)` tuples prioritized from `playhead`
-    /// (active/upcoming root layers first in ascending `from` order, passed root layers afterwards,
-    /// then sub-compositions).
     pub fn stabilized_clips_from(
         &self,
         playhead: i64,
@@ -243,7 +228,6 @@ impl Project {
         upcoming
     }
 
-    /// Upcoming visible root video clips starting in `(frame, frame + lookahead_frames]`, sorted by timeline start.
     pub fn upcoming_video_clips(
         &self,
         frame: i64,
@@ -287,8 +271,6 @@ impl Project {
                     return None;
                 };
                 let src_idx = crate::timeline::video::source_frame(clip, layer.from, self.fps);
-                // Motion blur samples `source_frame - 1` on the clip's first frame; seek 1 frame earlier
-                // so the forward decoder never re-seeks backwards at the cut.
                 let first_idx = if motion_blur
                     .as_ref()
                     .is_some_and(|mb| mb.shutter_degrees > 0.0)
@@ -309,13 +291,6 @@ impl Project {
             .collect()
     }
 
-    /// Computes a deterministic visual fingerprint for each frame `0..length_in_frames()`.
-    ///
-    /// Ignores audio-only state (`timeline.audio`, `master_bus_db`, `bus_audio_eq`, `EmbeddedAudio`)
-    /// so audio changes never invalidate cached preview frames, while edits to one clip only alter
-    /// the frames overlapping that clip's range (plus any transition windows, parented dependents,
-    /// or sub-compositions covering it). `effective_media` carries the active per-media paths
-    /// (proxies overriding host/relocated files overriding embedded `self.media`).
     pub fn visual_frame_hashes(
         &self,
         render_size: (u32, u32),
@@ -423,7 +398,6 @@ impl Project {
             })
         };
 
-        // Collect item IDs referenced as transform parents so edits to a parent invalidate dependents.
         let mut referenced_parents: HashSet<String> = HashSet::new();
         for b in self
             .timeline
@@ -492,7 +466,6 @@ impl Project {
             }
         };
 
-        // Expand layer spans to include any transition window referencing them as left/right clip.
         let mut transition_extents: HashMap<String, (i64, i64)> = HashMap::new();
         for win in &self.timeline.windows {
             if let Some(tr) = self.timeline.transitions.get(win.transition) {

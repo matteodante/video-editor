@@ -7,7 +7,7 @@ export const filmGateSlip: GpuTransitionDefinition = {
   hasDirection: false,
   entryPoint: 'filmGateSlipFragment',
   uniformSize: 48,
-  shader: /* wgsl */ `
+  shader: `
 struct FilmGateSlipParams {
   progress: f32,
   width: f32,

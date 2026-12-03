@@ -19,9 +19,7 @@ export interface ModifierEditSettings {
 interface ContinuousMotionRowProps {
   modulator: MotionModulator
   active: boolean
-  /** Disabled reason (incompatible selection) or null. */
   reason: string | null
-  /** Live settings of the applied modifier (seeds the flyout sliders). */
   settings: {
     intensityScale: number
     durationScale: number
@@ -34,14 +32,6 @@ interface ContinuousMotionRowProps {
   t: (key: string, options?: Record<string, unknown>) => string
 }
 
-/**
- * One continuous-motion generator, rendered as an animated tile (the glyph
- * demonstrates the motion on hover, mirroring the keyframe-preset grid). Not
- * applied → click applies it with sensible defaults. Applied → the tile is a
- * flyout (popover) whose Intensity/Duration sliders tune the LIVE modifier on
- * the clip (preview updates as you drag, one undo per gesture) and remove it. No
- * tuning happens before applying.
- */
 export const ContinuousMotionRow = memo(function ContinuousMotionRow({
   modulator,
   active,

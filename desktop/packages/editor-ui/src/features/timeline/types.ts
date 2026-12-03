@@ -34,12 +34,10 @@ export type TransformHistoryOperation =
 
 export interface TransformCommandOptions {
   operation?: TransformHistoryOperation
-  /** Optional keyframe writes committed in the same undoable transform gesture. */
   autoKeyframeOperations?: AutoKeyframeOperation[]
 }
 
 export interface BatchTransformCommandOptions extends TransformCommandOptions {
-  /** Optional non-transform item writes committed with the same batch gesture. */
   itemUpdates?: ReadonlyMap<string, Partial<TimelineItem>>
 }
 
@@ -59,7 +57,7 @@ export interface TimelineState {
   audioSkimmingEnabled: boolean
   inPoint: number | null
   outPoint: number | null
-  isDirty: boolean // Track unsaved changes
+  isDirty: boolean
 }
 
 export interface TimelineActions {
@@ -128,12 +126,10 @@ export interface TimelineActions {
   setInPoint: (frame: number) => void
   setOutPoint: (frame: number) => void
   clearInOutPoints: () => void
-  // Marker actions
   addMarker: (frame: number, color?: string, label?: string) => void
   updateMarker: (id: string, updates: Partial<Omit<ProjectMarker, 'id'>>) => void
   removeMarker: (id: string) => void
   clearAllMarkers: () => void
-  // Transform actions
   updateItemTransform: (
     id: string,
     transform: Partial<TransformProperties>,
@@ -158,7 +154,6 @@ export interface TimelineActions {
     },
     options?: TransformCommandOptions,
   ) => void
-  // Effect actions
   addEffect: (itemId: string, effect: VisualEffect) => void
   addEffects: (updates: Array<{ itemId: string; effects: VisualEffect[] }>) => void
   updateEffect: (
@@ -169,7 +164,6 @@ export interface TimelineActions {
   removeEffect: (itemId: string, effectId: string) => void
   toggleEffect: (itemId: string, effectId: string) => void
   setItemEffects: (updates: Array<{ itemId: string; effects: ItemEffect[] }>) => void
-  // Transition actions
   addTransition: (
     leftClipId: string,
     rightClipId: string,
@@ -195,7 +189,6 @@ export interface TimelineActions {
     >,
   ) => void
   removeTransition: (id: string) => void
-  // Keyframe actions
   addKeyframe: (
     itemId: string,
     property: AnimatableProperty,

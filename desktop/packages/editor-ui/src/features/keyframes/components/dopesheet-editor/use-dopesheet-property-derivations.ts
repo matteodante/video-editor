@@ -1,11 +1,3 @@
-/**
- * Property-derivation memos for the dopesheet.
- * Resolves the property list the sheet shows, its graphable subset, the
- * accordion groups, filters and procedural bands. They depend only on the
- * keyframe map and the editor's property settings, so they recompute on data
- * changes rather than on viewport or playhead movement.
- */
-
 import { useMemo } from 'react'
 import type { AnimatableProperty, Keyframe } from '@/types/keyframe'
 import type { MotionModifier } from '@/types/motion'
@@ -18,9 +10,7 @@ import { getPropertyAccordionGroups, type PropertyAccordionGroup } from './prope
 
 export interface UseDopesheetPropertyDerivationsOptions {
   keyframesByProperty: Partial<Record<AnimatableProperty, Keyframe[]>>
-  /** Property rows the caller hides outright. */
   hiddenPropertyRows: readonly AnimatableProperty[]
-  /** Groups rendered inline (no header row) inside their parent list. */
   inlinePropertyGroupIds: readonly string[]
   motionModifiers: readonly MotionModifier[] | undefined
   proceduralDurationInFrames: number
@@ -38,7 +28,6 @@ export interface DopesheetPropertyDerivations {
   proceduralBandByProperty: Map<AnimatableProperty, ProceduralBand>
 }
 
-/** Derives the sheet's property lists, groups and procedural bands. */
 export function useDopesheetPropertyDerivations({
   keyframesByProperty,
   hiddenPropertyRows,
@@ -55,9 +44,6 @@ export function useDopesheetPropertyDerivations({
     () => new Set<AnimatableProperty>(hiddenPropertyRows),
     [hiddenPropertyRows],
   )
-  // Properties with an actual curve to draw (>= 2 keyframes). The graph picks a
-  // default from these so it isn't blank when the selected/first property only
-  // has a single keyframe.
   const graphableProperties = useMemo(
     () =>
       availableProperties.filter(

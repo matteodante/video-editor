@@ -1,10 +1,3 @@
-/**
- * Project Debug Panel
- *
- * Project data operations UI rendered inside the toolbar popover.
- * Visibility is controlled by the parent DebugPopover component.
- */
-
 import { useState, useCallback, useEffect } from 'react'
 import { Button } from '@/components/ui/button'
 import { createLogger } from '@/shared/logging/logger'
@@ -75,7 +68,6 @@ export function ProjectDebugPanel({ projectId }: ProjectDebugPanelProps) {
     Array<{ type: FixtureType; name: string; description: string }>
   >([])
 
-  // Load available fixtures on mount
   useEffect(() => {
     importTestFixtures().then(({ getAvailableFixtures }) => {
       setAvailableFixtures(getAvailableFixtures())
@@ -110,7 +102,6 @@ export function ProjectDebugPanel({ projectId }: ProjectDebugPanelProps) {
   const handleImportFromClipboard = useCallback(async () => {
     const { importProjectFromClipboard } = await importJsonImportService()
     const result = await importProjectFromClipboard()
-    // Reload to show new project
     window.location.href = `/editor/${result.project.id}`
   }, [])
 
@@ -118,7 +109,6 @@ export function ProjectDebugPanel({ projectId }: ProjectDebugPanelProps) {
     const { showImportFilePicker } = await importJsonImportService()
     const result = await showImportFilePicker()
     if (result) {
-      // Reload to show new project
       window.location.href = `/editor/${result.project.id}`
     }
   }, [])
@@ -214,7 +204,6 @@ export function ProjectDebugPanel({ projectId }: ProjectDebugPanelProps) {
     const { project } = generateFixture(selectedFixture)
     await createProject(project)
 
-    // Navigate to the new project
     window.location.href = `/editor/${project.id}`
   }, [selectedFixture])
 

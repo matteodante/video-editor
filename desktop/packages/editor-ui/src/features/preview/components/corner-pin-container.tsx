@@ -1,11 +1,3 @@
-/**
- * Corner Pin Container
- *
- * Bridges between the corner pin store and the overlay.
- * Reads the editing item's transform from the timeline store and
- * passes coordinate params to the overlay.
- */
-
 import { memo, useMemo, useEffect } from 'react'
 import { useCornerPinStore } from '../stores/corner-pin-store'
 import { useSelectionStore } from '@/shared/state/selection'
@@ -34,7 +26,6 @@ export const CornerPinContainer = memo(function CornerPinContainer({
   const selectedItemIds = useSelectionStore((s) => s.selectedItemIds)
   const items = useItemsStore((s) => s.items)
 
-  // Stop editing when the edited item is deselected
   useEffect(() => {
     if (isEditing && editingItemId && !selectedItemIds.includes(editingItemId)) {
       stopEditing()

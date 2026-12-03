@@ -1,7 +1,3 @@
-//! A project's playback (`Playback::spawn_project`, M2) on a real clip (`tests/fixtures`), the real GPU and a presenter
-//! that reads each delivered frame back: every frame of a play in order, each the frame a seek shows alone, read forward
-//! with one seek; a seek during a play stops it. Ordering never rests on timing: a full ring is the latch.
-
 use editor_core::project::Project;
 use editor_engine::playback::{Delivered, Playback, ProjectSetup, ScopeDelivered};
 use editor_engine::schedule::{Request, Span};
@@ -25,7 +21,6 @@ const PROJECT: &str = r##"{"schemaVersion": 15, "id": "p", "name": "p",
       "transform": {"x": 0, "y": 0, "width": 256, "height": 144, "rotation": 0, "opacity": 1}}],
     "transitions": [], "keyframes": [], "compositions": []}}"##;
 
-/// A ring of targets whose frames are read back to memory when delivered.
 struct Readback {
     slots: Vec<(wgpu::Texture, u64, State)>,
     queue: wgpu::Queue,
@@ -68,7 +63,6 @@ impl Readback {
     }
 }
 
-/// A delivered frame: its slot, its round, its pixels.
 struct Read {
     slot: usize,
     generation: u64,
@@ -191,7 +185,6 @@ fn a_project_plays_every_frame_in_order_each_the_frame_a_seek_shows() {
     };
     let release = |f: &Delivered<Read>| playback.release(f.frame.slot, f.frame.generation);
 
-    // a play: every frame in order, read forward after one seek
     playback.request(Request::Play { from: 0 }).expect("play");
     let mut played = Vec::new();
     for n in 0..FRAMES {
@@ -206,7 +199,6 @@ fn a_project_plays_every_frame_in_order_each_the_frame_a_seek_shows() {
         "a play reads forward after its first seek"
     );
 
-    // each frame shown alone by a seek is the frame the play made
     for n in [0, 1, 29, 30, 59, 7] {
         playback.request(Request::Seek(n)).expect("seek");
         let f = next();
@@ -217,7 +209,6 @@ fn a_project_plays_every_frame_in_order_each_the_frame_a_seek_shows() {
         );
         release(&f);
     }
-    // frames differ from one another (the clip moves), so the comparison above can fail
     assert!(played[0] != played[30]);
     assert_eq!(playback.failure(), None);
     assert_eq!(playback.release_errors(), 0);
@@ -256,7 +247,6 @@ fn a_span_plays_at_its_rate_to_its_out_point_and_loops() {
             })
             .collect()
     };
-    // twice as fast from 10 to the out point 20: frames 10, 12 ... 18, one a tick
     playback
         .request(Request::PlaySpan(Span {
             end: Some(20),
@@ -268,7 +258,6 @@ fn a_span_plays_at_its_rate_to_its_out_point_and_loops() {
         take(5),
         (0..5).map(|k| (10 + 2 * k as usize, k)).collect::<Vec<_>>()
     );
-    // a loop from the in point 40 to the out point 43, twice round: the ticks go on
     playback
         .request(Request::PlaySpan(Span {
             end: Some(43),
@@ -322,7 +311,6 @@ fn offline_media_renders_slate_and_recovers_on_relink() {
     );
     playback.release(offline_frame.frame.slot, offline_frame.frame.generation);
 
-    // Relink `m` live via update() to the real fixture clip and render frame 5.
     let clip =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/testsrc2-256x144-30fps.mp4");
     playback
@@ -414,7 +402,6 @@ fn proxy_swaps_preview_while_export_uses_original() {
     let _ = std::fs::remove_file(&proxy_out);
     let _ = std::fs::remove_file(&export_out);
 
-    // 1. Force a tiny 128x72 proxy from the 256x144 source.
     let cancel = AtomicBool::new(false);
     let summary = editor_engine::proxy::generate_proxy(
         &clip,
@@ -431,7 +418,6 @@ fn proxy_swaps_preview_while_export_uses_original() {
     .expect("generate proxy");
     assert_eq!((summary.width, summary.height), (128, 72));
 
-    // 2. Preview `Videos` uses proxy resolution once `set_proxies` is set, and reverts on empty map.
     let gpu = Gpu::new(false).expect("the GPU");
     let importer = editor_gpu::interop::Importer::new(&gpu).expect("importer");
     let videos = editor_engine::video::Videos::new(
@@ -450,7 +436,6 @@ fn proxy_swaps_preview_while_export_uses_original() {
     videos.retire(&gpu.queue);
     assert_eq!(f_proxy.size, (128, 72));
 
-    // 3. Export takes original files directly and produces full 256x144 HEVC output.
     let project = Project::parse(PROJECT).expect("project");
     let exported = editor_engine::export::export_project(
         &gpu,
@@ -500,7 +485,6 @@ fn single_frame_loop_and_paused_scope_or_proxy_updates_work_cleanly() {
     )
     .expect("spawn with scopes");
 
-    // 1. Play a few frames, then Stop -> paused on last_scope_frame which is NOT in stills.
     playback.request(Request::Play { from: 0 }).expect("play");
     let mut last_n = 0;
     for _ in 0..4 {
@@ -509,13 +493,11 @@ fn single_frame_loop_and_paused_scope_or_proxy_updates_work_cleanly() {
         playback.release(f.frame.slot, f.frame.generation);
     }
     playback.request(Request::Stop).expect("stop");
-    // Drain any already in-flight play frames.
     while let Ok(f) = frames.recv_timeout(Duration::from_millis(80)) {
         last_n = f.n;
         playback.release(f.frame.slot, f.frame.generation);
     }
 
-    // 2. Enabling scopes while paused after Play must still emit a scope frame.
     playback.configure_scopes(ScopeConfig {
         enabled: true,
         mode: ScopeMode::Parade,
@@ -524,7 +506,6 @@ fn single_frame_loop_and_paused_scope_or_proxy_updates_work_cleanly() {
     let s = scopes.recv_timeout(WAIT).expect("scope frame after pause");
     playback.release_scope(s.frame.slot, s.frame.generation);
 
-    // 3. Updating proxies while paused must trigger a redraw and re-emit scope.
     playback.set_proxies(HashMap::new()).expect("set_proxies");
     let redrawn = frames
         .recv_timeout(WAIT)
@@ -536,7 +517,6 @@ fn single_frame_loop_and_paused_scope_or_proxy_updates_work_cleanly() {
         .expect("re-emitted scope on proxy toggle");
     playback.release_scope(s2.frame.slot, s2.frame.generation);
 
-    // 4. Single-frame PlaySpan loop must not hang producer or Drop::join().
     playback
         .request(Request::PlaySpan(Span {
             from: 5,

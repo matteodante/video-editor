@@ -1,12 +1,3 @@
-/**
- * Pure audio decode DSP — no AudioBuffer, no storage, no DOM.
- *
- * These helpers operate purely on TypedArrays so they can run in a Web Worker
- * (where `AudioBuffer`/`OfflineAudioContext` are not available) as well as on
- * the main thread. The main-thread decode path and the worker decode path both
- * import from here so their bin output stays byte-identical.
- */
-
 export interface DecodedAudioBinData {
   binIndex: number
   frames: number
@@ -45,13 +36,6 @@ export function int16ToFloat32(int16: Int16Array): Float32Array {
   return float32
 }
 
-/**
- * Dequantize Int16 samples straight into a destination Float32 buffer at the
- * given offset. Avoids the throwaway Float32Array allocation (and the second
- * copy) that `int16ToFloat32` + `Float32Array.set` pays when filling a larger
- * channel buffer bin-by-bin — both the allocation churn and the extra pass show
- * up on the AudioBuffer-assembly hot path.
- */
 export function int16ToFloat32Into(int16: Int16Array, dst: Float32Array, dstOffset: number): void {
   const n = int16.length
   for (let i = 0; i < n; i++) {
@@ -60,13 +44,6 @@ export function int16ToFloat32Into(int16: Int16Array, dst: Float32Array, dstOffs
   }
 }
 
-/**
- * Downmix N-channel audio to stereo using standard ITU-R BS.775 coefficients.
- * 5.1 layout: L R C LFE Ls Rs
- * 7.1 layout: L R C LFE Ls Rs Lrs Rrs (rear surrounds folded into Ls/Rs)
- *
- * For mono/stereo input, returns the data unchanged (or duplicated for mono).
- */
 export function downmixToStereo(
   channels: Float32Array[],
   totalFrames: number,
@@ -79,9 +56,8 @@ export function downmixToStereo(
     return { left, right }
   }
 
-  // ITU coefficients for 5.1 downmix
-  const centerGain = 0.7071 // -3 dB
-  const lfeGain = 0 // discard LFE for preview
+  const centerGain = 0.7071
+  const lfeGain = 0
   const surroundGain = 0.7071
 
   const left = new Float32Array(totalFrames)
@@ -90,10 +66,9 @@ export function downmixToStereo(
   const L = channels[0]!
   const R = channels[1]!
   const C = channels[2]
-  const LFE = channels[3] // used with lfeGain (0)
+  const LFE = channels[3]
   const Ls = channels[4]
   const Rs = channels[5]
-  // 7.1 rear surrounds (fold into Ls/Rs)
   const Lrs = channels[6]
   const Rrs = channels[7]
 
@@ -149,14 +124,6 @@ function resampleChannel(
   }
 }
 
-/**
- * Downsample a stereo pair via manual linear interpolation — ~10x faster than
- * OfflineAudioContext for preview-quality downsampling (22050 Hz). Anti-aliasing
- * is handled by the Nyquist limit at the target rate.
- *
- * When the source is already at or below the target rate, the inputs are
- * returned unchanged at the source rate.
- */
 export function downsampleStereo(
   left: Float32Array,
   right: Float32Array,
@@ -177,7 +144,6 @@ export function downsampleStereo(
   return { left: outLeft, right: outRight, frames: targetFrames, sampleRate: targetRate }
 }
 
-/** Assemble accumulated chunks into a stereo pair and downsample to the target rate. */
 export function buildDownsampledStereo(
   leftChunks: Float32Array[],
   rightChunks: Float32Array[],
@@ -190,7 +156,6 @@ export function buildDownsampledStereo(
   return downsampleStereo(left, right, sourceRate, targetRate)
 }
 
-/** Build one persisted bin (downsampled, Int16) from accumulated decode chunks. */
 export function produceDecodedBin(
   binIndex: number,
   leftChunks: Float32Array[],

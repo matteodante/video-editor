@@ -1,12 +1,3 @@
-/**
- * Graph wheel hook. Standard scroll model:
- * - Ctrl/Cmd+wheel zooms the time axis about the mouse.
- * - Shift+wheel / trackpad horizontal swipe pans the time axis.
- * - Plain wheel pans the value (vertical) axis.
- * Gates against active drags via shared refs so the wheel does not interrupt a
- * pointer drag in flight.
- */
-
 import { useCallback, useEffect, useRef } from 'react'
 import type { GraphViewport } from './types'
 import {
@@ -58,7 +49,6 @@ export function useGraphWheel({
   const handleWheel = useCallback(
     (event: React.WheelEvent) => {
       if (disabled) return
-      // Don't zoom/pan while dragging a keyframe or bezier handle
       if (dragStartRef.current || bezierDragStartRef.current) return
 
       event.preventDefault()
@@ -70,7 +60,6 @@ export function useGraphWheel({
       const { frameRange, graphWidth, graphHeight, valueRange } = graphDimensions
       const { frame: mouseFrame } = screenToGraph(mouseX, mouseY)
 
-      // Ctrl/Cmd → zoom the time axis about the cursor.
       if (event.ctrlKey || event.metaKey) {
         const zoomFactor = event.deltaY > 0 ? FRAME_ZOOM_OUT_FACTOR : FRAME_ZOOM_IN_FACTOR
         const newFrameRange = frameRange * zoomFactor
@@ -92,7 +81,6 @@ export function useGraphWheel({
         return
       }
 
-      // Shift / trackpad horizontal swipe → pan the time axis.
       const horizontalDelta = event.deltaX !== 0 ? event.deltaX : event.shiftKey ? event.deltaY : 0
       if (horizontalDelta !== 0) {
         const deltaFrames = Math.round((horizontalDelta / Math.max(1, graphWidth)) * frameRange)
@@ -106,8 +94,6 @@ export function useGraphWheel({
         return
       }
 
-      // Plain wheel → pan the value (vertical) axis. A no-op when the value axis
-      // is fully fit; meaningful once it's zoomed via the vertical-zoom control.
       const deltaValue = (event.deltaY / Math.max(1, graphHeight)) * valueRange
       onViewportChangeRef.current?.(
         clampViewportToBounds({

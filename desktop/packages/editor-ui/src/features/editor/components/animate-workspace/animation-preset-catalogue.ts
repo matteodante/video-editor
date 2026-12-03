@@ -7,9 +7,6 @@ import {
   type MotionPresetCategory,
 } from '@/features/editor/deps/keyframes'
 
-// Every transform/opacity property any built-in motion preset can write. In
-// Replace mode we clear these (within the new preset's frame window) so a fresh
-// preset fully supersedes whatever animation occupied that region.
 export const MOTION_PRESET_PROPERTIES: AnimatableProperty[] = Array.from(
   new Set(MOTION_PRESETS.flatMap((preset) => preset.properties)),
 )

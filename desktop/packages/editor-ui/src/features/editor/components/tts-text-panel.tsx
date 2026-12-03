@@ -15,7 +15,6 @@ interface TtsTextPanelProps {
   t: TFunction
 }
 
-/** Script textarea, plus the Supertonic expressive-tag shortcuts. */
 export function TtsTextPanel({ engine, text, onTextChange, busy, t }: TtsTextPanelProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 

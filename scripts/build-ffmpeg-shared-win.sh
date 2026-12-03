@@ -1,17 +1,7 @@
 #!/bin/sh
-# FFmpeg 9.0.2 as shared LGPL DLLs for the editor engine on Windows: the DLLs, headers and MSVC import libraries
-# `editor-ffmpeg-sys` binds and links against, into vendor/ffmpeg/windows-x86_64/ (bin/ the DLLs, lib/ the .lib
-# import libraries, include/ the headers).
-#
-#   sh scripts/build-ffmpeg-shared-win.sh        (inside WSL, from the repository root)
-#
-# Cross-compiled with mingw-w64 without GPL or non-free parts, with Windows hardware paths (D3D11VA, D3D12VA,
-# DXVA2, Media Foundation) and NVIDIA/AMD MIT headers (nv-codec-headers: NVDEC, CUVID, NVENC; AMF). Threads use
-# Windows w32threads and libgcc is linked statically so the DLLs only depend on Windows system DLLs.
-# Never link a system FFmpeg: `editor-ffmpeg-sys` refuses any FFmpeg that is not this folder's.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
-root=$(cd "$here/.." && pwd)
+v2=$(cd "$here/../.." && pwd)
 
 FFMPEG_VERSION=9.0.2
 FFMPEG_URL="https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz"
@@ -25,9 +15,6 @@ AMF_SHA256=0f521ad98041f8001147cded4a660127f18b1c27a801a5cd691bda1fa48381be
 ZLIB_VERSION=1.3.1
 ZLIB_URL="https://github.com/madler/zlib/releases/download/v$ZLIB_VERSION/zlib-$ZLIB_VERSION.tar.gz"
 ZLIB_SHA256=9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23
-# Ubuntu 24.04's mingw-w64 compiler and nasm, and mingw-w64 12's Windows headers and import libraries: 24.04's own
-# (11.0.1) have no d3d12video.h, which FFmpeg's D3D12VA needs. 12.0.0, from a later Ubuntu, has it (the header in
-# mingw-w64-common, linked from mingw-w64-x86-64-dev's include folder) and its IIDs in libdxguid.a.
 # The win32 thread model's compiler: the posix one's runtime pulls libwinpthread-1.dll into avutil even with FFmpeg's
 # own Windows threads (found on Windows, 26 Nov 2026).
 TOOLCHAIN_PACKAGES="binutils-mingw-w64-x86-64 gcc-mingw-w64-base gcc-mingw-w64-x86-64-win32 \
@@ -52,13 +39,12 @@ if [ "$(uname -s)" != "Linux" ]; then
   echo "build-ffmpeg-shared-win: this script cross-compiles on Linux (on Windows: inside WSL)" >&2
   exit 1
 fi
-OUT="$root/vendor/ffmpeg/windows-x86_64"
-WORK="${WORK:-$HOME/.cache/editor-ffmpeg-win}"
+OUT="$v2/vendor/ffmpeg/windows-x86_64"
+WORK="${WORK:-$HOME/.cache/video-editor-ffmpeg-win}"
 if [ -f "$OUT/lib/avcodec.lib" ] && [ "$(cat "$OUT/stamp.txt" 2>/dev/null)" = "$STAMP" ]; then
   echo "build-ffmpeg-shared-win: $OUT is already FFmpeg $FFMPEG_VERSION built this way"
   exit 0
 fi
-# MSVC's lib.exe, through WSL's interop
 LIBEXE=$(ls -d "/mnt/c/Program Files/Microsoft Visual Studio/2022/"*/VC/Tools/MSVC/*/bin/Hostx64/x64/lib.exe 2>/dev/null | sort | tail -1)
 if [ -z "$LIBEXE" ]; then
   echo "build-ffmpeg-shared-win: no MSVC lib.exe under C:\\Program Files\\Microsoft Visual Studio\\2022" >&2
@@ -67,7 +53,6 @@ fi
 mkdir -p "$WORK/downloads"
 JOBS=$(nproc 2>/dev/null || echo 4)
 
-# fetch <url> <sha256> <file name>: download once into the work folder, refuse a file whose checksum differs
 fetch() {
   target="$WORK/downloads/$3"
   if [ ! -f "$target" ]; then
@@ -83,8 +68,6 @@ fetch() {
   echo "$target"
 }
 
-# The compiler: always Ubuntu's packages unpacked under $WORK/toolchain (relocatable, no root), never an installed one,
-# so the Windows headers are the pinned ones
 TOOLROOT="$WORK/toolchain/root"
 if [ "$(cat "$WORK/toolchain/stamp.txt" 2>/dev/null)" != "$TOOLCHAIN_PACKAGES $MINGW_DEV_VERSION" ]; then
   rm -rf "$WORK/toolchain"
@@ -107,7 +90,6 @@ PREFIX="$WORK/prefix"
 rm -rf "$PREFIX" "$WORK/src" "$WORK/install"
 mkdir -p "$PREFIX/include" "$PREFIX/lib/pkgconfig" "$WORK/src"
 
-# zlib, static (linked into the DLLs that use it)
 tar -xzf "$(fetch "$ZLIB_URL" "$ZLIB_SHA256" "zlib-$ZLIB_VERSION.tar.gz")" -C "$WORK/src"
 (cd "$WORK/src/zlib-$ZLIB_VERSION" && make -f win32/Makefile.gcc PREFIX="$HOST-" -j"$JOBS" libz.a >/dev/null &&
   cp zlib.h zconf.h "$PREFIX/include/" && cp libz.a "$PREFIX/lib/")
@@ -120,15 +102,12 @@ Libs: -L\${prefix}/lib -lz
 Cflags: -I\${prefix}/include
 PC
 
-# nv-codec-headers: headers and ffnvcodec.pc
 tar -xzf "$(fetch "$NVCODEC_URL" "$NVCODEC_SHA256" "nv-codec-headers-$NVCODEC_VERSION.tar.gz")" -C "$WORK/src"
 (cd "$WORK/src/nv-codec-headers-$NVCODEC_VERSION" && make PREFIX="$PREFIX" install >/dev/null)
 
-# AMF: headers only, where FFmpeg looks for them (<AMF/core/Factory.h>)
 tar -xzf "$(fetch "$AMF_URL" "$AMF_SHA256" "AMF-headers-$AMF_VERSION.tar.gz")" -C "$WORK/src"
 cp -R "$WORK/src/amf-headers-$AMF_VERSION/AMF" "$PREFIX/include/AMF"
 
-# FFmpeg
 tar -xJf "$(fetch "$FFMPEG_URL" "$FFMPEG_SHA256" "ffmpeg-$FFMPEG_VERSION.tar.xz")" -C "$WORK/src"
 FFSRC="$WORK/src/ffmpeg-$FFMPEG_VERSION"
 # shellcheck disable=SC2086
@@ -137,8 +116,6 @@ FFSRC="$WORK/src/ffmpeg-$FFMPEG_VERSION"
   --extra-ldflags="-L$PREFIX/lib" $CONFIGURE >/dev/null || { tail -30 ffbuild/config.log >&2; exit 1; })
 (cd "$FFSRC" && make -j"$JOBS" >/dev/null && make install >/dev/null)
 
-# The DLLs need no mingw runtime DLL (libgcc, libwinpthread, libstdc++, ...: every one is named lib*), only each
-# other and Windows' own: every DLL they import, listed and checked
 for dll in "$WORK"/install/bin/*.dll; do
   for dep in $("$HOST-objdump" -p "$dll" | sed -n 's/^\s*DLL Name: //p'); do
     name=$(echo "$dep" | tr 'A-Z' 'a-z')
@@ -153,7 +130,6 @@ rm -rf "$OUT"
 mkdir -p "$OUT/bin" "$OUT/lib" "$OUT/include"
 cp "$WORK"/install/bin/*.dll "$OUT/bin/"
 cp -R "$WORK"/install/include/* "$OUT/include/"
-# MSVC import libraries from FFmpeg's .def files (avcodec-62.def -> avcodec.lib)
 for def in "$WORK"/install/lib/*.def "$FFSRC"/lib*/*.def; do
   [ -f "$def" ] || continue
   base=$(basename "$def" .def)
@@ -168,7 +144,7 @@ done
 rm -f "$OUT"/lib/*.exp
 cp "$FFSRC/COPYING.LGPLv2.1" "$OUT/COPYING.LGPLv2.1"
 cat > "$OUT/NOTICE.txt" <<NOTICE
-FFmpeg $FFMPEG_VERSION for Windows x64 as shared libraries, built for the editor engine from the official source:
+FFmpeg $FFMPEG_VERSION for Windows x64 as shared libraries, built for the video-editor engine from the official source:
   $FFMPEG_URL
   SHA-256 $FFMPEG_SHA256
 configure $CONFIGURE

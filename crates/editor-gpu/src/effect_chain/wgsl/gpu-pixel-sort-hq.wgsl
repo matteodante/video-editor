@@ -7,7 +7,6 @@ struct PixelSortHqParams {
   width: f32, height: f32, _p0: f32, _p1: f32,
 };
 @group(0) @binding(0) var inputTex: texture_2d<f32>;
-// The pipeline substitutes the chain format (16-bit float or 8-bit) for this token.
 @group(0) @binding(1) var outputTex: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(2) var<uniform> params: PixelSortHqParams;
 
@@ -15,7 +14,6 @@ fn psInBand(l: f32) -> bool {
   return l >= params.low && l <= params.high;
 }
 
-// Luminance at an axis index `i` (perpendicular coordinate fixed at `perp`).
 fn psLumAt(i: i32, perp: i32, vertical: bool) -> f32 {
   let c = select(vec2i(i, perp), vec2i(perp, i), vertical);
   return luminance(textureLoad(inputTex, c, 0).rgb);
@@ -32,7 +30,6 @@ fn pixelSortHqMain(@builtin(global_invocation_id) gid: vec3u) {
   let selfColor = textureLoad(inputTex, vec2i(x, y), 0);
   let selfLum = luminance(selfColor.rgb);
 
-  // Pixels outside the brightness band stay exactly where they are.
   if (!psInBand(selfLum)) {
     textureStore(outputTex, vec2i(x, y), selfColor);
     return;
@@ -43,7 +40,6 @@ fn pixelSortHqMain(@builtin(global_invocation_id) gid: vec3u) {
   let perp = select(y, x, vertical);
   let pos = select(x, y, vertical);
 
-  // Grow the contiguous masked span [s, e] that contains this pixel.
   var s = pos;
   loop {
     if (s == 0) { break; }
@@ -57,9 +53,6 @@ fn pixelSortHqMain(@builtin(global_invocation_id) gid: vec3u) {
     e = e + 1;
   }
 
-  // Rank = count of span pixels that sort before this one. Equal luminances are
-  // ordered by original index so ranks are unique across the span (a bijection
-  // onto [s, e]) — every destination texel receives exactly one writer.
   var rank = 0;
   for (var i = s; i <= e; i = i + 1) {
     if (i == pos) { continue; }
@@ -69,7 +62,6 @@ fn pixelSortHqMain(@builtin(global_invocation_id) gid: vec3u) {
     }
   }
 
-  // Ascending places the darkest at `s`; descending flips the span end-for-end.
   let dstIndex = select(s + rank, e - rank, params.descending > 0.5);
   let outCoord = select(vec2i(dstIndex, perp), vec2i(perp, dstIndex), vertical);
   textureStore(outputTex, outCoord, selfColor);

@@ -7,12 +7,7 @@ export interface EffectDropTargetState {
   multiEffectDropTargetCount: number
 }
 
-/**
- * Effect-drop hover state for a single clip plus the global drag-end cleanup:
- * the preview clears as soon as the browser drag gesture ends anywhere.
- */
 export function useEffectDropTarget(itemId: string): EffectDropTargetState {
-  // Single shallow read replaces three subscriptions on the same store.
   const effectDropPreview = useEffectDropPreviewStore(
     useShallow(
       useCallback(

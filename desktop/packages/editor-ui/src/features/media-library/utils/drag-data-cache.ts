@@ -1,24 +1,13 @@
 import type { VisualEffect } from '@/types/effects'
 import type { TextStylePresetId } from '@/shared/typography/text-style-presets'
 
-/**
- * Cache for media drag data
- *
- * This module provides a way to share drag data between the media library
- * and timeline components. This is necessary because dataTransfer.getData()
- * is not accessible during dragover events for security reasons.
- */
-
 interface DragMediaItem {
   mediaId: string
   mediaType: string
   fileName: string
-  /** Seconds: the media's, or the range's when `sourceStart`/`sourceEnd` are set. */
   duration: number
-  /** Source frame range `[sourceStart, sourceEnd)` of the media, at its own rate (design 1.6, D4). */
   sourceStart?: number
   sourceEnd?: number
-  /** The subclip this range comes from, when it comes from one. */
   subclipId?: string
 }
 

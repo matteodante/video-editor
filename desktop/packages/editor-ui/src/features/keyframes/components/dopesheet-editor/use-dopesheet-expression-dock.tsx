@@ -1,11 +1,3 @@
-/**
- * Dopesheet expression dock wiring.
- * Builds the dock's context from the open draft, the sheet rows and the
- * property values, closes a dock whose context can no longer be built, and
- * renders the dock layer. The dock component itself stays presentational; this
- * hook owns the plumbing between the editor's expression state and it.
- */
-
 import { useEffect, useMemo, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { buildExpressionDockContext } from './expression-dock-context'
@@ -39,10 +31,6 @@ export interface UseDopesheetExpressionDockOptions {
   onRemovePropertyExpression: DopesheetEditorProps['onRemovePropertyExpression']
 }
 
-/**
- * Renders the expression dock layer for the open draft, or nothing when no
- * draft is open. The returned element is placed by the presentation shell.
- */
 export function useDopesheetExpressionDock({
   editor,
   referencePick,

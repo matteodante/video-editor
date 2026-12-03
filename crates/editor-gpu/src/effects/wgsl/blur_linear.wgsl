@@ -1,5 +1,3 @@
-// Copied unchanged from 0.1.11 by v2/tools/extract-wgsl.ts: studio/src/studio/motion-blur/vector-kernels.ts LINEAR_WGSL. Edit there or re-run the tool.
-
 @vertex
 fn vertexMain(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
   var corners = array<vec2f, 3>(vec2f(-1.0, -1.0), vec2f(3.0, -1.0), vec2f(-1.0, 3.0));
@@ -21,7 +19,6 @@ fn from_linear(linear: vec3f) -> vec3f {
   return sign(linear) * select(high, low, a <= vec3f(0.0031308));
 }
 
-// The GPU truncates the value it stores in a half float: the encoded picture is rounded to the nearest half first.
 fn round_half(value: vec3f) -> vec3f {
   let a = abs(value);
   let step = exp2(floor(log2(max(a, vec3f(6.1035156e-5)))) - 10.0);

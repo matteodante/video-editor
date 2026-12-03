@@ -1,22 +1,3 @@
-/**
- * Settings → Agent access (task 2.2 slice 7, design §0 decisions 1 and 3).
- *
- * The one place a user meets the MCP server: a switch that starts and stops the
- * per-user socket ("Allow AI agents", on by default), the socket's path, the
- * three stdio client configurations with their real launcher path, and the last
- * calls the server logged. Nothing here carries a token or a port: v1 speaks
- * stdio only (design §0), and the launcher's file mode is the access control.
- *
- * The panel is offered only in the desktop shell (`hasAgentAccess()`), so the
- * browser build has no dead switch. Every state comes from the shell through
- * `window.dronecleanAgentAccess` (`src/studio/agent/access.ts`); a turn-on that
- * fails still answers the state, with the reason in `error`, so the switch and
- * the message come from one call.
- *
- * The log is read when the panel is opened: selecting the section mounts the
- * component, and the settings dialog unmounts it when another section is
- * chosen, so opening it again re-reads the last 50 lines.
- */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
@@ -27,18 +8,17 @@ import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
 import { createLogger } from '@/shared/logging/logger'
 import { cn } from '@/shared/ui/cn'
+import { useEditorExtensions } from '@/extensions'
 import { getAgentAccess, type AgentAccessInfo, type AgentLogLine } from '@/studio/agent/access'
 import { agentAccessSnippets } from './agent-access-snippets'
 
 const log = createLogger('AgentAccessPanel')
 
-/** The clock time of a log line, or its raw timestamp when the field is not a date. */
 function formatTime(at: string): string {
   const date = new Date(at)
   return Number.isNaN(date.getTime()) ? at : date.toLocaleTimeString()
 }
 
-/** A small copy control that says it copied, for two seconds. */
 function CopyButton({ text, label }: { text: string; label: string }) {
   const { t } = useTranslation()
   const [copied, setCopied] = useState(false)
@@ -82,7 +62,6 @@ function CopyButton({ text, label }: { text: string; label: string }) {
   )
 }
 
-/** One log line: when, which tool, what it was asked, and how it ended. */
 function LogLine({ line, t }: { line: AgentLogLine; t: TFunction }) {
   return (
     <li className="flex items-baseline gap-2 px-2 py-1">
@@ -109,7 +88,6 @@ function LogLine({ line, t }: { line: AgentLogLine; t: TFunction }) {
   )
 }
 
-/** Why the switch is not simply on or off, when the shell reported a problem. */
 function problemFor(info: AgentAccessInfo | null, t: TFunction): string | null {
   if (!info) return null
   if (info.error) return info.error
@@ -118,7 +96,6 @@ function problemFor(info: AgentAccessInfo | null, t: TFunction): string | null {
   return null
 }
 
-/** The switch, what it does in plain words, and why the last turn failed. */
 function AccessSwitch({
   info,
   stateFailed,
@@ -155,7 +132,6 @@ function AccessSwitch({
   )
 }
 
-/** The socket the launcher connects to, with a copy button. */
 function SocketPath({ info }: { info: AgentAccessInfo }) {
   const { t } = useTranslation()
 
@@ -170,13 +146,13 @@ function SocketPath({ info }: { info: AgentAccessInfo }) {
   )
 }
 
-/** The three stdio client configurations, each paste-ready. */
 function SnippetList({ launcherPath }: { launcherPath: string }) {
   const { t } = useTranslation()
+  const { brand } = useEditorExtensions()
 
   return (
     <>
-      {agentAccessSnippets(launcherPath).map((snippet) => (
+      {agentAccessSnippets(launcherPath, undefined, brand?.mcpServerName).map((snippet) => (
         <div key={snippet.id} className="space-y-1.5">
           <div className="flex items-center justify-between gap-4">
             <span className="text-xs font-medium">{t(snippet.titleKey)}</span>
@@ -192,7 +168,6 @@ function SnippetList({ launcherPath }: { launcherPath: string }) {
   )
 }
 
-/** The last calls, newest first; the panel's way to see what an agent did. */
 function CallList({ lines, failed }: { lines: AgentLogLine[] | null; failed: boolean }) {
   const { t } = useTranslation()
 
@@ -210,11 +185,6 @@ function CallList({ lines, failed }: { lines: AgentLogLine[] | null; failed: boo
   )
 }
 
-/**
- * The panel. It renders nothing outside the desktop shell; the settings dialog
- * also hides the section there, so the null is a second guard rather than the
- * way the browser is handled.
- */
 export function AgentAccessPanel() {
   const { t } = useTranslation()
   const bridge = getAgentAccess()

@@ -17,10 +17,6 @@ async function registerAacEncoderOnce(): Promise<void> {
   return aacRegistrationPromise
 }
 
-/**
- * Check audio encoder availability and install Mediabunny's AAC WASM fallback
- * when Chromium cannot provide a native AAC encoder (notably on Linux).
- */
 export async function ensureAudioEncoderSupport(
   codec: ExportAudioCodec,
   options: AudioEncoderSupportOptions = {},

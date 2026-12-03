@@ -12,65 +12,29 @@ const logger = createLogger('useWaveform')
 const RANGE_FIRST_MIN_DURATION_SEC = 5 * 60
 
 interface UseWaveformOptions {
-  /** Media ID from the timeline item */
   mediaId: string
-  /** Blob URL for the audio file */
   blobUrl: string | null
-  /** Whether the clip is currently visible in viewport */
   isVisible: boolean
-  /** Whether to enable waveform (allows conditional disabling) */
   enabled?: boolean
-  /** Source/media duration used to size the deferred startup budget */
   deferDurationSec?: number
-  /**
-   * Current timeline zoom (pixels/sec). Selects which downsampled resolution
-   * level to render so memory stays bounded regardless of clip length. Omit to
-   * render the full-resolution peaks (legacy behavior).
-   */
   pixelsPerSecond?: number
-  /** Visible source window in seconds, used for range-first generation. */
   visibleSourceStartSec?: number
   visibleSourceEndSec?: number
 }
 
 interface UseWaveformResult {
-  /** Peak amplitude data (raw mono or stereo-interleaved waveform) */
   peaks: Float32Array | null
-  /** Audio duration in seconds */
   duration: number
-  /** Samples per second in peaks data */
   sampleRate: number
-  /** Number of audio channels */
   channels: number
-  /** Whether peak data is stereo interleaved [L0, R0, L1, R1, ...] */
   stereo: boolean
-  /** Highest peak observed so far */
   maxPeak: number
-  /** Number of decoded peak entries available so far */
   loadedSamples: number
-  /** Whether waveform is currently loading */
   isLoading: boolean
-  /** Loading progress (0-100) */
   progress: number
-  /** Error message if generation failed */
   error: string | null
 }
 
-/**
- * Hook for managing waveform data for an audio clip.
- *
- * Rendering source priority:
- * 1. A zoom-appropriate downsampled level from the persisted OPFS
- *    multi-resolution file (small, bounded memory) — preferred when available.
- * 2. The full-resolution peaks (memory cache → IndexedDB/OPFS → worker
- *    generation) — used while a waveform is still being generated, or for media
- *    that has no persisted multi-resolution file yet.
- *
- * Loading a level instead of the full-res peaks keeps only a fraction of the
- * data resident when zoomed out, so a long clip no longer pins tens of MB in
- * memory — and a clip that remounts (e.g. dragged to another track) renders
- * from the synchronously-cached level without a skeleton flash.
- */
 export function useWaveform({
   mediaId,
   blobUrl,
@@ -81,25 +45,17 @@ export function useWaveform({
   visibleSourceStartSec,
   visibleSourceEndSec,
 }: UseWaveformOptions): UseWaveformResult {
-  // Which downsampled level the current zoom wants. When pixelsPerSecond is
-  // omitted, force the full-res path by treating the level as unavailable.
   const useLevels = pixelsPerSecond !== undefined
   const levelIndex = chooseDisplayLevelForZoom(pixelsPerSecond ?? 0)
 
-  // Preferred display source: a single downsampled level. Seeded synchronously
-  // so a remount with an already-loaded level shows no skeleton.
   const [displayLevel, setDisplayLevel] = useState<CachedWaveformLevel | null>(() =>
     useLevels && enabled ? waveformCache.getDisplayLevelSync(mediaId, levelIndex) : null,
   )
-  // Whether we've checked OPFS for a persisted level for the current media.
-  // Generation is gated on this so we never regenerate a clip that already has
-  // a persisted multi-resolution file.
   const [levelProbed, setLevelProbed] = useState<boolean>(
     () =>
       !useLevels || (enabled && waveformCache.getDisplayLevelSync(mediaId, levelIndex) !== null),
   )
 
-  // Full-resolution fallback state (generation + progressive streaming).
   const [waveform, setWaveform] = useState<CachedWaveform | null>(() => {
     return waveformCache.getFromMemoryCacheSync(mediaId)
   })
@@ -110,7 +66,6 @@ export function useWaveform({
   })
   const [error, setError] = useState<string | null>(null)
 
-  // Refs to avoid duplicate starts when visibility/layout churns.
   const isGeneratingRef = useRef(false)
   const hasPendingStartRef = useRef(false)
   const rangeRequestKeyRef = useRef<string | null>(null)
@@ -118,7 +73,6 @@ export function useWaveform({
   const pixelsPerSecondRef = useRef(pixelsPerSecond ?? 0)
   pixelsPerSecondRef.current = pixelsPerSecond ?? 0
 
-  // Reset state when mediaId changes (e.g., after relinking orphaned clip)
   useEffect(() => {
     if (lastMediaIdRef.current !== mediaId) {
       lastMediaIdRef.current = mediaId
@@ -136,9 +90,6 @@ export function useWaveform({
     }
   }, [mediaId, useLevels, enabled, levelIndex])
 
-  // Load the zoom-appropriate display level. Re-runs when the level changes
-  // (zoom crossing a resolution threshold). The previous level stays visible
-  // until the new one loads, so zooming never flashes a skeleton.
   useEffect(() => {
     if (!useLevels || !enabled || !isVisible) {
       return
@@ -157,11 +108,6 @@ export function useWaveform({
       .getDisplayLevel(mediaId, levelIndex)
       .then((level) => {
         if (cancelled || lastMediaIdRef.current !== requestMediaId) return
-        // A null result means this zoom's level isn't persisted: clear any
-        // previously-shown (now stale) level so `needsFullRes` flips true and
-        // the full-resolution generation path takes over. Leaving a stale
-        // coarser level in place would keep `needsFullRes` false forever and
-        // permanently strand the clip on the wrong level's peaks.
         setDisplayLevel(level)
         setLevelProbed(true)
       })
@@ -176,14 +122,10 @@ export function useWaveform({
     }
   }, [mediaId, levelIndex, isVisible, enabled, useLevels])
 
-  // Progress callback - using useEffectEvent so it doesn't need to be in effect deps
   const onProgress = useEffectEvent((nextProgress: number) => {
     setProgress(nextProgress)
   })
 
-  // Subscribe to progressive updates and storage hydration. This intentionally
-  // does not require blobUrl: persisted waveforms can hydrate before the media
-  // source is resolved.
   useEffect(() => {
     if (!enabled) {
       return
@@ -214,9 +156,6 @@ export function useWaveform({
     }
   }, [mediaId, enabled, useLevels])
 
-  // Hold a consumer refcount lease while this clip is actively displaying
-  // waveforms so one split clip scrolling offscreen or unmounting does not
-  // abort generation for sibling visible split clips of the same media.
   useEffect(() => {
     if (!enabled || !isVisible) {
       isGeneratingRef.current = false
@@ -227,10 +166,6 @@ export function useWaveform({
     return waveformCache.acquireConsumer(mediaId)
   }, [mediaId, enabled, isVisible])
 
-  // Generate the full-resolution waveform — only when no persisted display
-  // level exists (levelProbed && !displayLevel) or when levels are disabled.
-  // A clip with a persisted multi-resolution file renders from its level and
-  // never reaches this path, so its full-res peaks stay off the heap.
   const needsFullRes = !useLevels || (levelProbed && !displayLevel)
   const hasWaveform = waveform !== null
   const isWaveformComplete = Boolean(waveform?.isComplete)
@@ -418,8 +353,6 @@ export function useWaveform({
       },
     )
 
-    // Don't abort on effect re-runs - let generation continue in background.
-    // The cache will hold the result for when we need it.
     return () => {
       cancelled = true
       if (!isGeneratingRef.current) {
@@ -438,8 +371,6 @@ export function useWaveform({
     canUseVisibleRange,
   ])
 
-  // Prefer the downsampled display level; fall back to full-resolution peaks
-  // while generating or for media without a persisted multi-resolution file.
   if (displayLevel) {
     return {
       peaks: displayLevel.peaks,
@@ -455,8 +386,6 @@ export function useWaveform({
     }
   }
 
-  // No level yet: show full-res if present, otherwise report loading until the
-  // OPFS probe (and any generation) resolves.
   const loadingUntilResolved = useLevels && !levelProbed && isVisible && enabled && !waveform
   return {
     peaks: waveform?.peaks ?? null,

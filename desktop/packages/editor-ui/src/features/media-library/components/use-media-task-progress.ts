@@ -11,13 +11,6 @@ import { formatDuration } from '@/shared/utils/time-utils'
 import { useMediaLibraryStore } from '../stores/media-library-store'
 import { useMediaPreparationStore } from '../stores/media-preparation-store'
 
-/**
- * Derives all background-task progress display state (proxy generation,
- * transcription, AI analysis, and media preparation): aggregate counts, average
- * progress, single-item stage labels, and the per-item rows shown when a
- * progress bar is expanded. Pure derivations extracted verbatim from
- * `MediaLibrary`; reads its own store slices.
- */
 export function useMediaTaskProgress() {
   const { t } = useTranslation()
   const proxyStatus = useMediaLibraryStore((s) => s.proxyStatus)
@@ -64,10 +57,6 @@ export function useMediaTaskProgress() {
     return count > 0 ? total / count : 0
   }, [interpolationStatus, interpolationProgress, interpolatingCount])
 
-  /**
-   * The one-time 21MB RIFE download is worth calling out — otherwise the first run looks like
-   * a stalled render. Any job still downloading flips the whole label.
-   */
   const isDownloadingInterpolationModel = useMemo(() => {
     for (const [id, status] of interpolationStatus.entries()) {
       if (status === 'generating' && interpolationStage.get(id) === 'downloading-model') return true
@@ -75,10 +64,6 @@ export function useMediaTaskProgress() {
     return false
   }, [interpolationStatus, interpolationStage])
 
-  /**
-   * Only one interpolation renders at a time, so the longest remaining estimate is the active
-   * job's. Queued jobs have no estimate at all, which is why this is a max and not a sum.
-   */
   const interpolationEtaLabel = useMemo(() => {
     let longest: number | null = null
     for (const [id, status] of interpolationStatus.entries()) {
@@ -125,10 +110,6 @@ export function useMediaTaskProgress() {
     return count > 0 ? total / count : 0
   }, [upscaleStatus, upscaleProgress, upscalingCount])
 
-  /**
-   * Only one upscale renders at a time, so the longest remaining estimate is the active job's.
-   * Queued jobs have no estimate at all, which is why this is a max and not a sum.
-   */
   const upscaleEtaLabel = useMemo(() => {
     let longest: number | null = null
     for (const [id, status] of upscaleStatus.entries()) {
@@ -175,7 +156,6 @@ export function useMediaTaskProgress() {
     return count
   }, [transcriptStatus])
 
-  // Average progress of all generating proxies
   const generatingAvgProgress = useMemo(() => {
     if (generatingCount === 0) return 0
     let total = 0
@@ -203,7 +183,6 @@ export function useMediaTaskProgress() {
     return count > 0 ? total / count : 0
   }, [transcriptStatus, transcriptProgress, transcribingCount])
 
-  // Only meaningful for a single job — with several in flight there is no one stage to name.
   const singleTranscriptionProgress = useMemo(() => {
     if (transcribingCount !== 1) return null
     for (const [id, status] of transcriptStatus.entries()) {
@@ -218,20 +197,15 @@ export function useMediaTaskProgress() {
     ? getTranscriptionProgressLabel(singleTranscriptionProgress)
     : null
 
-  // Only the byte counter, never the compile prose: this bar lives in a ~250px panel, where
-  // "Optimizing for your hardware" truncates to noise. The pulsing indeterminate bar alongside
-  // "Preparing model" already says the compile is working. The dialog has room for the prose.
   const singleTranscriptionDetail =
     singleTranscriptionProgress?.stage === 'downloading'
       ? getTranscriptionProgressDetail(singleTranscriptionProgress)
       : null
 
-  /** Some stages report no fraction at all — show a moving bar, not a stalled one. */
   const singleTranscriptionIndeterminate = singleTranscriptionProgress
     ? isIndeterminateTranscriptionProgress(singleTranscriptionProgress)
     : false
 
-  // Per-item breakdowns shown when the aggregate progress bar is expanded.
   const proxyItemRows = useMemo(() => {
     const rows: Array<{ id: string; name: string; percent: number }> = []
     for (const [id, status] of proxyStatus.entries()) {

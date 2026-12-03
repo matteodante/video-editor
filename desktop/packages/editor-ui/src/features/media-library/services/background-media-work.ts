@@ -19,7 +19,6 @@ interface BackgroundMediaWorkJob {
   run: () => void | Promise<void>
 }
 
-/** How many of these jobs run at once: the width of the side-work scheduler's cpu lane (was 1). */
 const maxConcurrentBackgroundMediaJobs = () => getSideWork().width('cpu')
 
 let nextBackgroundMediaJobId = 1

@@ -1,19 +1,4 @@
-/**
- * What both colour passes share: the full-screen triangle that covers the target, the one way a
- * pass compiles its shader for a target format, and the size check every `encode` makes.
- *
- * A pass is one render pipeline that reads one texture with `textureLoad` (no sampler, no vertex
- * buffer) and writes one target; the caller owns both textures and the command encoder (design 5.1
- * §4.6). The pipeline's target format is fixed when the pass is built, because a
- * `GPUTextureView` carries no format to check at draw time.
- */
-
-/**
- * The vertex stage of every colour pass: three vertices outside the target, one triangle that
- * covers all of it. `@builtin(position)` in the fragment stage is then the target pixel itself,
- * so the shader reads the input at exactly the pixel it writes.
- */
-export const FULLSCREEN_VERTEX_WGSL = /* wgsl */ `
+export const FULLSCREEN_VERTEX_WGSL = `
 struct VertexOut {
   @builtin(position) position: vec4f,
 }
@@ -27,21 +12,13 @@ fn vertexMain(@builtin(vertex_index) index: u32) -> VertexOut {
 }
 `
 
-/** What one pass's pipeline is made of. */
 export interface PassPipelineOptions {
-  /** The pass's name in the device's debug messages, such as "input colour". */
   readonly label: string
-  /** The whole shader: `FULLSCREEN_VERTEX_WGSL` followed by the pass's fragment stage. */
   readonly code: string
   readonly layout: GPUBindGroupLayout
-  /** The fragment target's format. */
   readonly format: GPUTextureFormat
 }
 
-/**
- * Compiles one pass's shader for one target format. A shader that does not compile fails here,
- * with the compiler's own messages, where a caller builds the stage — not on the first frame.
- */
 export async function createPassPipeline(
   device: GPUDevice,
   options: PassPipelineOptions,
@@ -68,11 +45,6 @@ export async function createPassPipeline(
   })
 }
 
-/**
- * Throws unless `size` is a positive whole number of pixels. The textures are the caller's, so a
- * view has no size to read; what can be checked is the size the pass is told, and a zero or
- * fractional one is a bug in the call, not a frame.
- */
 export function assertPassSize(
   functionName: string,
   size: { readonly width: number; readonly height: number },

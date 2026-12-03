@@ -7,7 +7,7 @@ export const glitch: GpuTransitionDefinition = {
   hasDirection: false,
   entryPoint: 'glitchFragment',
   uniformSize: 32,
-  shader: /* wgsl */ `
+  shader: `
 struct GlitchParams {
   progress: f32,
   width: f32,

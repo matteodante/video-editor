@@ -1,8 +1,3 @@
-/**
- * Dialog header for the export dialog: the title and description of the step
- * currently showing.
- */
-
 import { useTranslation } from 'react-i18next'
 import { AlertCircle, CheckCircle2, Loader2, X } from 'lucide-react'
 import {
@@ -15,7 +10,6 @@ import type { DialogView } from '../hooks/use-export-dialog-view'
 export function ExportDialogHeading({ view }: { view: DialogView }) {
   const { t } = useTranslation()
 
-  // Dynamic title and description
   const getTitle = () => {
     switch (view) {
       case 'settings':

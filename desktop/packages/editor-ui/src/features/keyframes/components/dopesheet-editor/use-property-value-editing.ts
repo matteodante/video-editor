@@ -1,12 +1,3 @@
-/**
- * Dopesheet property value editing hook.
- * Owns the row value drafts (their text state, the sync effect that mirrors
- * committed values into them) and the drag-scrub lifecycle for numeric value
- * inputs: start, move, end, cancel. The component keeps the row inputs'
- * presentation and only receives these handlers plus the draft state the rows
- * render from.
- */
-
 import {
   useCallback,
   useEffect,
@@ -37,7 +28,6 @@ interface ValueScrubState extends ValueScrubPointer {
 }
 
 export interface UsePropertyValueEditingOptions {
-  /** Properties currently shown in the value column, in column order. */
   propertyColumnProperties: AnimatableProperty[]
   propertyValues: Partial<Record<AnimatableProperty, number>>
   formatPropertyValue: (property: AnimatableProperty, value: number | undefined) => string

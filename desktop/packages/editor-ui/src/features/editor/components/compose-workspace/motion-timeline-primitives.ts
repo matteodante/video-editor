@@ -15,7 +15,6 @@ export const LAYER_ROW_HEIGHT = 34
 
 export const RULER_DIVISIONS = 10
 
-/** Sentinel for the parent column's "no parent" option. */
 export const NO_TRANSFORM_PARENT = '__none__'
 
 export interface MotionViewportPreviewElement {
@@ -89,13 +88,6 @@ export interface RenameTarget {
   kind: 'layer' | 'group'
   id: string
 }
-
-/**
- * Property editors need the frame while paused/scrubbing, but feeding every
- * playback tick through React makes every expanded dopesheet rerender. During
- * playback the selector collapses to a stable sentinel; pausing publishes the
- * latest frame once so inputs and keyframe controls catch up immediately.
- */
 
 export function useSettledMotionFrame(): number {
   const [settledFrame, setSettledFrame] = useState(

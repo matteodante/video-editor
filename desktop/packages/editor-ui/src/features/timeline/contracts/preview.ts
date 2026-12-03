@@ -1,7 +1,3 @@
-/**
- * Timeline contract consumed by preview feature adapters.
- */
-
 export { useItemsStore } from '../stores/items-store'
 export { useKeyframesStore } from '../stores/keyframes-store'
 export { useTransitionsStore } from '../stores/transitions-store'

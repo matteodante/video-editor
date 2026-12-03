@@ -122,10 +122,6 @@ const VOLUME_MAX_DB = 12
 /** Kinds of media `clips.add` can place on a track. */
 const PLACEABLE_MEDIA_TYPES: readonly DroppableMediaType[] = ['video', 'audio', 'image', 'lottie']
 
-// ---------------------------------------------------------------------------
-// Reads: store objects to plain copies
-// ---------------------------------------------------------------------------
-
 /** Optional store fields `ClipInfo` publishes under the same name. */
 const CLIP_INFO_FIELDS = [
   'mediaId',
@@ -196,10 +192,6 @@ function toClipInfo(item: TimelineItem): ClipInfo {
   return copy
 }
 
-// ---------------------------------------------------------------------------
-// Argument checks
-// ---------------------------------------------------------------------------
-
 /** A number of frames that may also be negative: positive shortens, negative extends. */
 function requireIntegerFrames(value: unknown, argument: string, method: string): number {
   if (typeof value === 'number' && Number.isInteger(value)) return value
@@ -246,10 +238,6 @@ function requireSpeed(value: unknown, method: string): number {
     value,
   })
 }
-
-// ---------------------------------------------------------------------------
-// Speed curves: the clip, the keys and the preset options
-// ---------------------------------------------------------------------------
 
 /**
  * The clip a speed-curve method works on, required to be one whose curve the
@@ -638,10 +626,6 @@ function requireCompatibleTrack(
   })
 }
 
-// ---------------------------------------------------------------------------
-// Building a clip from the media library
-// ---------------------------------------------------------------------------
-
 /** The placeable kind of a media item, or `UNSUPPORTED` when it cannot sit on a track. */
 function placeableMediaType(media: MediaMetadata, method: string): DroppableMediaType {
   const type = getMediaType(media.mimeType)
@@ -701,8 +685,6 @@ function buildClipItem(input: ClipAddInput, method: string): TimelineItem {
     placement: {
       trackId: track.id,
       from,
-      // With a range the clip is as long as the range plays; without one, the
-      // caller's length or the file's own.
       durationInFrames: range
         ? undefined
         : input.durationInFrames === undefined
@@ -811,10 +793,6 @@ function optionalSourceRange(
   )
 }
 
-// ---------------------------------------------------------------------------
-// Update: a patch to the store fields it writes
-// ---------------------------------------------------------------------------
-
 /** `ClipPatch` fields the store item also calls by that name. */
 const DIRECT_UPDATE_FIELDS = [
   'label',
@@ -858,7 +836,6 @@ function transformUpdate(
  */
 function clipUpdates(item: TimelineItem, patch: ClipPatch): ClipUpdate {
   const updates: ClipUpdate = {}
-  // Validate the gain even when it equals the current one: a bad value always throws.
   if (patch.volume !== undefined) requireVolume(patch.volume, 'volume', 'clips.update')
   for (const field of DIRECT_UPDATE_FIELDS) {
     const value = patch[field]
@@ -872,10 +849,6 @@ function clipUpdates(item: TimelineItem, patch: ClipPatch): ClipUpdate {
   if (transform !== undefined) updates.transform = transform
   return updates
 }
-
-// ---------------------------------------------------------------------------
-// Duplicate: the copy count and where each copy goes
-// ---------------------------------------------------------------------------
 
 /** One copy `duplicateItems` makes, and where it lands. */
 interface DuplicatePlacement {
@@ -926,10 +899,6 @@ function duplicatePlacements(
   }
   return placements
 }
-
-// ---------------------------------------------------------------------------
-// The namespace
-// ---------------------------------------------------------------------------
 
 /** `ClipsApi` over the items store and the timeline actions (design §4.2). */
 export function createClipsApi(): ClipsApi {
@@ -982,13 +951,8 @@ export function createClipsApi(): ClipsApi {
           value: inputs,
         })
       }
-      // Validate and build every item first: a rejected input must leave the
-      // project untouched. Placement still runs per item, in order, so each
-      // clip is checked against the ones added before it — as two `add` calls would.
       const modes = inputs.map((input) => requireOnOverlap(input, method))
       const items = inputs.map((input) => buildClipItem(input, method))
-      // An overlap with `fail` throws inside the transaction, which restores the project and
-      // adds no undo entry: the call changes nothing.
       const { value: results } = transaction('CLIPS_ADD_MANY', () =>
         items.map((item, index): ClipId | ClipPlacement => {
           const firstFree = placeItemsWithoutTimelineOverlap([item])[0]?.from ?? item.from
@@ -1082,8 +1046,6 @@ export function createClipsApi(): ClipsApi {
       }
 
       return transaction('CLIPS_SPLIT', () => {
-        // The action returns null when it cannot split; throwing here rolls the
-        // transaction back, so a failed split leaves the project unchanged.
         const result = splitItem(id, at)
         if (!result) {
           throw studioError({
@@ -1113,9 +1075,6 @@ export function createClipsApi(): ClipsApi {
       const amount = requireIntegerFrames(frames, 'frames', 'clips.trimEnd')
       if (amount === 0) return
       transaction('CLIPS_TRIM_END', () => {
-        // The store's end handle reads a positive amount as "extend right"
-        // (trim-utils.ts:35), while `ClipsApi.trimEnd` documents positive as
-        // "shortens"; the sign flips here.
         trimItemEnd(id, -amount)
       })
     },
@@ -1136,9 +1095,6 @@ export function createClipsApi(): ClipsApi {
       }
       const currentSpeed = item.speed ?? 1
       if (Math.abs(currentSpeed - target) < 1e-9) {
-        // The clip already plays at the target, but a curve is the second half of a speed:
-        // setting one clears it, and the average being the target cannot exempt it
-        // (design 7.1, section 4.1).
         if (item.speedCurve !== undefined) {
           transaction('CLIPS_SET_SPEED', () =>
             updateItem(id, { speedCurve: undefined, sourceFrameOffset: undefined }),
@@ -1149,14 +1105,10 @@ export function createClipsApi(): ClipsApi {
 
       const timelineFps = useTimelineSettingsStore.getState().fps || DEFAULT_PROJECT_FPS
       const sourceFps = item.sourceFps ?? timelineFps
-      // The source range the clip plays: the trim window when the item has one,
-      // otherwise the span its current duration covers at the current speed.
       const sourceSpan =
         item.sourceStart !== undefined && item.sourceEnd !== undefined
           ? item.sourceEnd - item.sourceStart
           : timelineToSourceFrames(item.durationInFrames, currentSpeed, timelineFps, sourceFps)
-      // The UI's solver (use-rate-stretch.ts:211) keeps the whole source range
-      // covered after frame rounding and clamps the speed to 0.1..16.
       const proposedDuration = Math.max(
         1,
         sourceToTimelineFrames(sourceSpan, target, sourceFps, timelineFps),
@@ -1200,7 +1152,6 @@ export function createClipsApi(): ClipsApi {
         : {
             shutterDegrees: settings.shutterDegrees,
             smoothSlowMotion: settings.smoothSlowMotion,
-            // the optical flow's settings, when not the defaults (design 11.24)
             ...flowSettingsOf(settings.smoothSlowMotion, settings),
           }
     },

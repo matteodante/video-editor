@@ -7,18 +7,6 @@ import { useLibraryPalette } from '../hooks/use-library-palette'
 import { useSceneBrowserStore } from '../stores/scene-browser-store'
 import { labToRgb } from '../utils/color-convert'
 
-/**
- * Color Mode picker — a weighted-k-means grid of the library's actual
- * dominant colors. Clicking a swatch pins it as a single-entry reference
- * palette, which the existing ranker turns into a similarity search.
- *
- * The grid caps at two visible rows. When more swatches exist than fit,
- * the tail collapses behind a "+N" button that opens a flyout containing
- * every cluster. The auto-fill track sizing keeps the visible rows tidy
- * at any container width; the overflow button always occupies the last
- * grid cell so the rows stay aligned.
- */
-
 interface LibraryPaletteGridProps {
   scope: string | null
   className?: string
@@ -54,7 +42,6 @@ export const LibraryPaletteGrid = memo(function LibraryPaletteGrid({
     const update = () => {
       const width = el.clientWidth
       if (width <= 0) return
-      // Match the grid's auto-fill math: floor((W + gap) / (size + gap)).
       const perRow = Math.max(1, Math.floor((width + GAP_PX) / (SWATCH_SIZE_PX + GAP_PX)))
       setColumns(perRow)
     }
@@ -93,8 +80,6 @@ export const LibraryPaletteGrid = memo(function LibraryPaletteGrid({
   const totalWeight = clusters.reduce((sum, c) => sum + c.weight, 0) || 1
   const capacity = columns > 0 ? columns * MAX_ROWS : clusters.length
   const overflow = columns > 0 && clusters.length > capacity
-  // Reserve the last cell for the "more" button when overflowing so rows
-  // stay aligned. Otherwise show every cluster.
   const visibleCount = overflow ? capacity - 1 : clusters.length
   const visible = clusters.slice(0, visibleCount)
   const hidden = overflow ? clusters.slice(visibleCount) : []

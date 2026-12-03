@@ -15,13 +15,6 @@ interface UseAutoTranscriptCaptionsParams {
   isBroken: boolean
 }
 
-/**
- * Auto-enables transcript-backed captions for a video/audio clip the first time
- * its media has a transcript and no captions yet. Runs once per item+media pair
- * (tracked by a ref). A failure is reported with a toast naming the clip: the
- * user never sees captions silently missing, and "Generate Captions" remains the
- * explicit way to insert real caption items.
- */
 export function useAutoTranscriptCaptions({
   item,
   caption,

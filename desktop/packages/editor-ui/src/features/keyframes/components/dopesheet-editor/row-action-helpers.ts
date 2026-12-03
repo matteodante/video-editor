@@ -64,11 +64,6 @@ export function getRemovableGroupCurrentKeyframes(
   return currentKeyframes.filter(({ property }) => !isPropertyLocked(property))
 }
 
-/**
- * Shift-click range selection: selects every keyframe between the clicked
- * keyframe and the anchor (inclusive). Falls back to selecting just the
- * clicked keyframe when either endpoint has no index.
- */
 export function resolveShiftRangeSelection(
   propertyKeyframes: readonly Keyframe[],
   clickedKeyframeId: string,
@@ -93,7 +88,6 @@ export function resolveShiftRangeSelection(
   return nextSelection
 }
 
-/** Ctrl/Cmd-click: toggles a single keyframe in the selection. */
 export function toggleKeyframeInSelection(
   selectedKeyframeIds: ReadonlySet<string>,
   keyframeId: string,
@@ -107,7 +101,6 @@ export function toggleKeyframeInSelection(
   return nextSelection
 }
 
-/** Ctrl/Cmd-click on a group: toggles every keyframe in the group. */
 export function toggleKeyframesInSelection(
   selectedKeyframeIds: ReadonlySet<string>,
   keyframeIds: readonly string[],
@@ -123,7 +116,6 @@ export function toggleKeyframesInSelection(
   return nextSelection
 }
 
-/** Resolves drag-start frames for a keyframe id list, skipping unknown ids. */
 export function collectInitialFrames(
   keyframeIds: readonly string[],
   metaById: ReadonlyMap<string, KeyframeMeta>,
@@ -139,7 +131,6 @@ export function collectInitialFrames(
 
 export type PointerSelectionModifier = 'shift' | 'toggle' | 'replace'
 
-/** Which selection gesture a pointer-down carries, from its modifier keys alone. */
 export function getPointerSelectionModifier(event: {
   shiftKey: boolean
   ctrlKey: boolean
@@ -150,12 +141,6 @@ export function getPointerSelectionModifier(event: {
   return 'replace'
 }
 
-/**
- * The selection a click lands on: the existing selection when the clicked keyframe
- * is part of it, otherwise that keyframe alone. `selectedIdsForDrag` stays narrower
- * than `baseSelection` for a click on an unselected keyframe, so the drag moves only
- * what the click just selected.
- */
 export function resolveClickSelection(
   selected: ReadonlySet<string>,
   keyframeId: string,
@@ -166,7 +151,6 @@ export function resolveClickSelection(
   return { baseSelection, selectedIdsForDrag }
 }
 
-/** Group equivalent of {@link resolveClickSelection}: all-or-nothing per frame group. */
 export function resolveGroupClickSelection(
   selected: ReadonlySet<string>,
   keyframeIds: string[],
@@ -178,7 +162,6 @@ export function resolveGroupClickSelection(
   return { baseSelection, selectedIdsForDrag, allSelected }
 }
 
-/** Modifier-driven selection for one keyframe; null when the gesture is a plain click. */
 export function resolveKeyframeModifierSelection(
   modifier: PointerSelectionModifier,
   selected: ReadonlySet<string>,
@@ -192,7 +175,6 @@ export function resolveKeyframeModifierSelection(
     : toggleKeyframeInSelection(selected, keyframeId)
 }
 
-/** Modifier-driven selection for a frame group; null when the gesture is a plain click. */
 export function resolveGroupModifierSelection(
   modifier: PointerSelectionModifier,
   selected: ReadonlySet<string>,
@@ -204,7 +186,6 @@ export function resolveGroupModifierSelection(
     : toggleKeyframesInSelection(selected, keyframeIds)
 }
 
-/** Whether a group pointer-down should be ignored outright (disabled row or non-primary button). */
 export function isGroupPointerDownIgnored(
   disabled: boolean,
   event: { button: number },
@@ -212,7 +193,6 @@ export function isGroupPointerDownIgnored(
   return disabled || event.button !== 0
 }
 
-/** The frame-group entries a drag may move: those whose property is not locked. */
 export function getMovableGroupEntries<T extends { property: AnimatableProperty }>(
   entries: T[],
   isPropertyLocked: (property: AnimatableProperty) => boolean,

@@ -18,7 +18,6 @@ import {
   type VideoAudioSegment,
 } from '@/features/editor/deps/composition-runtime'
 
-// Safety guard against corrupted circular composition graphs while allowing deep nesting.
 const AUDIO_METER_MAX_DEPTH = 16
 const AUDIO_METER_MIN_DB = -54
 const AUDIO_METER_MAX_DB = 6
@@ -76,9 +75,7 @@ type EnrichedCompositionItem = CompositionItem & {
 
 export interface AudioMeterSource {
   mediaId: string
-  /** Item-level gain (fades, crossfades, item volumeDb) — excludes track and master faders. */
   gain: number
-  /** Live fader correction applied on top of the gain already baked into the source graph. */
   trackVolumeGain: number
   sourceTimeSeconds: number
   windowSeconds: number
@@ -88,7 +85,7 @@ export interface AudioMeterSource {
 export interface AudioMeterWaveform {
   peaks: Float32Array
   sampleRate: number
-  channels: number // 1 = mono, 2 = interleaved stereo
+  channels: number
 }
 
 export interface AudioMeterEstimate {
@@ -98,9 +95,6 @@ export interface AudioMeterEstimate {
   unresolvedSourceCount: number
 }
 
-// Live track volume overrides (dB) set during fader drag.
-// The meter source builder reads these to produce real-time post-fader levels
-// without waiting for the store to commit on drag release.
 const liveTrackVolumeOverrides = new Map<string, number>()
 let liveOverrideVersion = 0
 const liveOverrideListeners = new Set<() => void>()
@@ -135,7 +129,6 @@ export function clearLiveTrackVolumeOverride(trackId: string): void {
   notifyLiveOverrideListeners()
 }
 
-// Live bus/master volume override (dB) set during bus fader drag.
 let liveBusVolumeOverrideDb: number | null = null
 
 export function setLiveBusVolumeOverride(volumeDb: number): void {
@@ -1057,7 +1050,6 @@ function estimateWaveformStereoLevelAtTime(params: {
     return { left: level, right: level }
   }
 
-  // Stereo interleaved: L at even indices, R at odd indices
   if (waveform.sampleRate <= 0 || waveform.peaks.length === 0) {
     return { left: 0, right: 0 }
   }
@@ -1183,9 +1175,6 @@ export function isAudioMixerTrack(track: TimelineTrack): boolean {
 
   const trackKind = getTrackKind(track)
 
-  // Audio and video live on separate tracks by design: a video track never gets
-  // a mixer channel strip, even if a clip on it still carries un-split embedded
-  // audio. The mixer is audio-track-only.
   if (trackKind === 'video') {
     return false
   }
@@ -1194,7 +1183,6 @@ export function isAudioMixerTrack(track: TimelineTrack): boolean {
     return true
   }
 
-  // Untyped/legacy tracks (kind === null) qualify only when they actually hold audio.
   return track.items.some((item) => item.type === 'audio')
 }
 

@@ -26,7 +26,7 @@ const typeIcons: Record<string, typeof Video> = {
   video: Video,
   audio: FileAudio,
   image: ImageIcon,
-  unknown: Video, // Fallback
+  unknown: Video,
 }
 
 function MediaPickerItem({ media, onSelect }: { media: MediaMetadata; onSelect: () => void }) {

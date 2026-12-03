@@ -18,7 +18,6 @@ export interface MotionPathPoint {
   x: number
   y: number
   isKeyframe: boolean
-  /** Present for editable Animation Core v2 Position keyframes. */
   keyframeId?: string
   spatial?: SpatialBezierTangents
 }
@@ -50,7 +49,6 @@ function hasPositionAnimation(itemKeyframes: ItemKeyframes | undefined): boolean
   )
 }
 
-/** Procedural modifiers that move the item's position (drive a motion path). */
 function hasPositionModifiers(item: TimelineItem): boolean {
   return (
     item.motionModifiers?.some(
@@ -135,14 +133,8 @@ function resolveWorldSpatialTangents(params: {
   }
 }
 
-/** Temporary id for the injected drag-preview keyframe (never persisted). */
 const PREVIEW_KEYFRAME_ID = '__motion-path-preview__'
 
-/**
- * Fold a live gizmo-drag position into the item's x/y keyframes as a keyframe at
- * the dragged frame — an upsert — so the motion path previews the pending edit
- * (matching the auto-keyframe the drag will commit) without waiting for release.
- */
 function applyPreviewKeyframe(
   itemKeyframes: ItemKeyframes,
   preview: {
@@ -197,12 +189,9 @@ function applyPreviewKeyframe(
   }
 
   const upsert = (properties: PropertyKeyframes[], property: 'x' | 'y', value: number) => {
-    // Distinct per-axis id so consumers that dedupe keyframes by id never collide.
     const previewId = `${PREVIEW_KEYFRAME_ID}-${property}`
     const index = properties.findIndex((group) => group.property === property)
     if (index === -1) {
-      // No group for this axis yet — seed one with the preview keyframe so the
-      // dragged axis still moves instead of silently staying put.
       const seededGroup: PropertyKeyframes = {
         property,
         keyframes: [{ id: previewId, frame: preview.frame, value, easing: 'linear' }],
@@ -216,7 +205,6 @@ function applyPreviewKeyframe(
         keyframe.frame === preview.frame ? { ...keyframe, value } : keyframe,
       )
     } else {
-      // Inherit the incoming segment's easing so the previewed curve matches.
       const easing =
         group.keyframes.filter((keyframe) => keyframe.frame < preview.frame).at(-1)?.easing ??
         'linear'
@@ -242,10 +230,6 @@ export function buildMotionPathPoints(params: {
   maxSamples?: number
   getItem?: (itemId: string) => TimelineItem | undefined
   getKeyframes?: (itemId: string) => ItemKeyframes | undefined
-  /**
-   * Local-only edit preview. Gizmo drags provide frame/x/y; direct v2 path
-   * editing additionally identifies the keyframe and may preview tangents.
-   */
   preview?: {
     frame: number
     x: number

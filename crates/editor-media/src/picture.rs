@@ -1,16 +1,11 @@
-//! Still pictures for the engine (M4): a PNG file as straight 8-bit RGBA, as a project's image item draws it
-//! (`ProjectSetup::pictures`). Other formats (JPEG, WebP, HEIC) come with the media library's import (plan Appendix C 68).
-
 use std::path::Path;
 
-/// Whether `file` is a picture this module reads (by its extension).
 pub fn is_picture(file: &Path) -> bool {
     file.extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| e.eq_ignore_ascii_case("png"))
 }
 
-/// A PNG file as straight RGBA, 8 bits a channel.
 pub fn read_png(file: &Path) -> Result<(Vec<u8>, (u32, u32)), String> {
     let what = |e: &dyn std::fmt::Display| format!("{}: {e}", file.display());
     let f = std::fs::File::open(file).map_err(|e| what(&e))?;
@@ -39,7 +34,6 @@ pub fn read_png(file: &Path) -> Result<(Vec<u8>, (u32, u32)), String> {
     Ok((rgba, (info.width, info.height)))
 }
 
-/// Writes an 8-bit straight RGBA pixel buffer as a PNG file, creating parent directories if needed.
 pub fn write_rgba8_png(path: &Path, width: u32, height: u32, rgba: &[u8]) -> Result<(), String> {
     let expected = (width as usize)
         .checked_mul(height as usize)

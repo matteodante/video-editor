@@ -1,7 +1,3 @@
-//! Drawn vector shapes (`type: 'shape'`, `isMask: false`, M6): ports 0.1.11's `canvas-shapes.ts`,
-//! `linear-gradient.ts`, `taper-path.ts`, `taper-outline.ts`, and `animated-shape-item.ts` into
-//! `editor_types::text::TextPaint` for `vello_gpu` rasterization.
-
 use crate::keyframes::{ItemKeyframes, PathVertexComponent, Property, interpolate};
 use crate::outline::{self, ShapeBox};
 use crate::project::{MaskShapeKind, MaskVertex, TriangleDirection};
@@ -9,7 +5,6 @@ use crate::transforms::ResolvedTransform;
 use editor_types::text::{PathVerb, StrokeCap, StrokeJoin, TextDraw, TextPaint, TextShape};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
-/// Linear gradient fill for a drawn vector shape (`resolveShapeLinearGradient`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ShapeLinearGradient {
     pub start_color: [u8; 3],
@@ -17,7 +12,6 @@ pub struct ShapeLinearGradient {
     pub angle_degrees: f64,
 }
 
-/// Complete style and geometry of a drawn vector shape (`ShapeItem` with `isMask: false`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ShapeStyle {
     pub shape: MaskShapeKind,
@@ -43,7 +37,6 @@ pub struct ShapeStyle {
     pub live_path_vertices: Option<Vec<MaskVertex>>,
 }
 
-/// Resolve animated shape properties (`trimPath*`, `taper*`, `pathVertex:*`, and `livePreview.pathVertices`).
 pub fn animated_shape(
     style: &ShapeStyle,
     keyframes: Option<&ItemKeyframes>,
@@ -336,7 +329,6 @@ fn add_circle_verbs(cx: f64, cy: f64, r: f64, out: &mut Vec<PathVerb>) {
     if r <= 0.0 {
         return;
     }
-    // 4-cubic circle approximation (kappa = 0.5522847498)
     let k = r * 0.552_284_749_8;
     let p = |x: f64, y: f64| [x as f32, y as f32];
     out.push(PathVerb::Move(p(cx + r, cy)));
@@ -481,7 +473,6 @@ fn build_tapered_path_verbs(
     Some(verbs)
 }
 
-/// Build the `TextPaint` draws for a vector shape layer at `resolved` (already scaled to `canvas`).
 pub fn shape_paint(
     style: &ShapeStyle,
     resolved: &ResolvedTransform,
@@ -510,7 +501,6 @@ pub fn shape_paint(
         return TextPaint { draws };
     }
 
-    // 1. Fill (skipped for open custom paths, matching `canvas-shapes.ts`)
     let fill_enabled = !(matches!(style.shape, MaskShapeKind::Path(_)) && !style.path_closed)
         && style.fill_enabled;
     if fill_enabled {
@@ -553,7 +543,6 @@ pub fn shape_paint(
         }
     }
 
-    // 2. Stroke (solid, trimmed, or tapered)
     if style.stroke_enabled
         && stroke_width > 0.0
         && let Some(rgb) = style.stroke_color

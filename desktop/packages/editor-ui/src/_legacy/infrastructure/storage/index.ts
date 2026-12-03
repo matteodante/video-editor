@@ -1,12 +1,3 @@
-/**
- * Storage barrel — re-exports the workspace-fs layer.
- *
- * All storage now lives in the user-picked workspace folder via
- * `workspace-fs/*`. Legacy `video-editor-db` IndexedDB reads live under
- * `legacy-idb/` and are only touched by the one-time migration banner.
- */
-
-// Projects
 export {
   getAllProjects,
   getProject,
@@ -16,7 +7,6 @@ export {
   getDBStats,
 } from '@/_legacy/infrastructure/storage/workspace-fs/projects'
 
-// Media
 export {
   getAllMedia,
   getAllMediaMetadata,
@@ -28,7 +18,6 @@ export {
   type MediaHandleValidation,
 } from '@/_legacy/infrastructure/storage/workspace-fs/media'
 
-// Thumbnails
 export {
   saveThumbnail,
   getThumbnailByMediaId,
@@ -38,14 +27,12 @@ export {
   loadProjectThumbnail,
 } from '@/_legacy/infrastructure/storage/workspace-fs/thumbnails'
 
-// Content-addressable blob references
 export {
   incrementContentRef,
   decrementContentRef,
   deleteContent,
 } from '@/_legacy/infrastructure/storage/workspace-fs/content'
 
-// Project-media associations
 export {
   associateMediaWithProject,
   removeMediaFromProject,
@@ -55,7 +42,6 @@ export {
   getMediaForProject,
 } from '@/_legacy/infrastructure/storage/workspace-fs/project-media'
 
-// Waveforms
 export {
   getWaveform,
   getWaveformRecord,
@@ -66,7 +52,6 @@ export {
   deleteWaveform,
 } from '@/_legacy/infrastructure/storage/workspace-fs/waveforms'
 
-// GIF frames
 export {
   saveGifFrames,
   getGifFrames,
@@ -74,14 +59,12 @@ export {
   clearAllGifFrames,
 } from '@/_legacy/infrastructure/storage/workspace-fs/gif-frames'
 
-// Decoded preview audio
 export {
   getDecodedPreviewAudio,
   saveDecodedPreviewAudio,
   deleteDecodedPreviewAudio,
 } from '@/_legacy/infrastructure/storage/workspace-fs/decoded-preview-audio'
 
-// Transcripts
 export {
   getTranscript,
   getTranscriptMediaIds,
@@ -89,7 +72,6 @@ export {
   deleteTranscript,
 } from '@/_legacy/infrastructure/storage/workspace-fs/transcripts'
 
-// AI captions (vision-language-model frame descriptions)
 export {
   getCaptionsByContentHash,
   saveCaptions,
@@ -107,14 +89,12 @@ export {
   getCaptionImageEmbeddings,
 } from '@/_legacy/infrastructure/storage/workspace-fs/captions'
 
-// Media source files
 export {
   hasMediaSource,
   readMediaSource,
   writeMediaSource,
 } from '@/_legacy/infrastructure/storage/workspace-fs/media-source'
 
-// Workspace cache mirror helpers
 export {
   mirrorBlobToWorkspace,
   mirrorJsonToWorkspace,
@@ -122,29 +102,23 @@ export {
   removeWorkspaceCacheEntry,
 } from '@/_legacy/infrastructure/storage/workspace-fs/cache-mirror'
 
-// Workspace cache path helpers
 export { proxyDir, proxyFilePath, proxyMetaPath } from '@/_legacy/infrastructure/storage/workspace-fs/paths'
 
-// Embedded text-subtitle track cache (parsed once per source fingerprint)
 export {
   getEmbeddedSubtitleSidecar,
   saveEmbeddedSubtitleSidecar,
 } from '@/_legacy/infrastructure/storage/workspace-fs/embedded-subtitles'
 
-// Scene-detection results
 export { deleteScenes } from '@/_legacy/infrastructure/storage/workspace-fs/scenes'
 
-// Generic AI-output envelope (use these directly for new AI services)
 export { readAiOutput } from '@/_legacy/infrastructure/storage/workspace-fs/ai-outputs'
 
-// Orphan cache sweep
 export {
   sweepWorkspaceOrphans,
   type OrphanSweepReport,
   type OrphanSweepOptions,
 } from '@/_legacy/infrastructure/storage/workspace-fs/orphan-sweep'
 
-// Final render outputs (export queue)
 export {
   saveExportFile,
   listExportFiles,
@@ -154,13 +128,11 @@ export {
   type ExportFileEntry,
 } from '@/_legacy/infrastructure/storage/workspace-fs/exports'
 
-// Per-project render-queue persistence
 export {
   loadRenderQueue,
   saveRenderQueue,
 } from '@/_legacy/infrastructure/storage/workspace-fs/render-queue'
 
-// Soft-delete / trash for projects
 export {
   softDeleteProject,
   restoreProject,
@@ -171,14 +143,12 @@ export {
   type TrashedProjectEntry,
 } from '@/_legacy/infrastructure/storage/workspace-fs/trash'
 
-// User-saved effect presets (grades)
 export {
   readUserEffectPresets,
   saveUserEffectPresets,
   type UserEffectPreset,
 } from '@/_legacy/infrastructure/storage/workspace-fs/effect-presets'
 
-// Per-project animation presets
 export {
   readAnimationPresets,
   saveAnimationPresets,

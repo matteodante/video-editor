@@ -7,15 +7,10 @@ function rateOf(fps: number | undefined): number {
   return fps !== undefined && Number.isFinite(fps) && fps > 0 ? fps : FALLBACK_FPS
 }
 
-/** The number of source frames of a file: the same count the timeline's clip builder uses. */
 export function getParentFrameCount(parent: SubclipParentInfo): number {
   return Math.max(1, secondsToFrame(toRate(rateOf(parent.fps)), parent.duration))
 }
 
-/**
- * The reason a range cannot be a subclip, or `null`: `0 <= start < end`, both whole frames.
- * With the parent's frame count, a range past the end of the file is refused too.
- */
 export function getRangeError(
   startFrame: number,
   endFrame: number,
@@ -32,11 +27,6 @@ export function getRangeError(
   return null
 }
 
-/**
- * Whether a subclip still means what it did: its parent exists, the file still has every frame of
- * the range, and the file's frame rate is the one the range was cut at. Nothing is clamped: a
- * clamp would silently change which frames a clip plays (design 1.6, D6).
- */
 export function getSubclipValidity(
   subclip: Subclip,
   parent: SubclipParentInfo | undefined,
@@ -51,7 +41,6 @@ export function getSubclipValidity(
   return { valid: true }
 }
 
-/** A subclip read back from a saved project, or `null` when the record is malformed. */
 export function parseStoredSubclip(value: unknown): Subclip | null {
   if (typeof value !== 'object' || value === null) return null
   const record = value as Record<string, unknown>

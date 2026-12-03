@@ -1,12 +1,3 @@
-/**
- * Isolated Rust engine worker (Electron `utilityProcess`, D23 / Gate A3b).
- *
- * Owns the native engine addon (`openProject`, `engineCounts`, `nativeAbort`), GPU device, FFmpeg decoders and
- * `SharedTexturePresenter` ring. Never runs in Electron's main process: if FFmpeg or a GPU driver aborts, only this
- * child process exits and `EngineHost` restarts it seamlessly without losing the app window or unsaved edits.
- *
- * Started by `EngineHost` via `utilityProcess.fork(...)` with `EDITOR_ENGINE_ADDON` pointing to the `.node` addon.
- */
 import * as fs from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import os from 'node:os'
@@ -98,9 +89,7 @@ interface NativePlayback {
 }
 
 interface EngineAddon {
-  /** Compiles the project shaders on a thread of the engine's own, so the first open is as fast as the next ones. */
   prewarmPlayback?(): void
-  /** Whether the playback device was lost (a driver reset): only a new process gets a new one. */
   gpuDeviceLost?(): boolean
   openProject(description: Record<string, unknown>): NativePlayback
   engineCounts(): { threads: number; decoders: number; leases: number }
@@ -158,10 +147,7 @@ const port = (process as unknown as { parentPort: Electron.ParentPort }).parentP
 if (!port) throw new Error('engine-worker must run inside an Electron utilityProcess')
 addon.prewarmPlayback?.()
 
-/** The exit code of a worker whose playback device was lost: EngineHost restarts it as after a crash. */
 const DEVICE_LOST_EXIT_CODE = 75
-// After a driver reset (a game crashing on the shared PC) the device is lost and this process cannot make a new one:
-// exit, so EngineHost starts a new worker and reopens the project where it was.
 setInterval(() => {
   if (!addon.gpuDeviceLost?.()) return
   process.stderr.write('[engine-worker] the playback device was lost (a driver reset): restarting the engine\n')
@@ -281,7 +267,6 @@ port.on('message', async (event: Electron.MessageEvent) => {
         const madeAt = performance.now()
         try {
           p.documentSnapshot(msg.project as string, msg.revision as number, msg.media as Record<string, string>)
-          // where an open's time goes, for `open.ok`: closing the playback before, making the new one, its document
           const phases = {
             closeMs: Math.round(closedAt - openStarted),
             openMs: Math.round(madeAt - closedAt),

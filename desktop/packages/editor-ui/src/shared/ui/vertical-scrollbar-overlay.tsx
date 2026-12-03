@@ -11,7 +11,6 @@ interface VerticalScrollbarOverlayProps {
   testId?: string
 }
 
-/** Shared imperative scrollbar used by timeline surfaces with hidden native rails. */
 export function VerticalScrollbarOverlay({
   scrollRef,
   ariaLabel,

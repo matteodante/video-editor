@@ -20,7 +20,6 @@ interface SceneRowBaseProps {
 
 interface SceneRowVariantProps {
   scene: ScoredScene
-  /** Present while a search is active; toggling it preserves the fiber instead of remounting. */
   match?: SceneMatchState
 }
 
@@ -120,8 +119,6 @@ function SceneRowBase({ scene, mediaName, match }: SceneRowBaseProps) {
         'text-left transition-colors',
         'hover:border-border/60 hover:bg-foreground/5 focus-visible:outline-none',
         'focus-visible:border-primary/60 focus-visible:bg-primary/10',
-        // A subtle backdrop on the top match so it stands out without
-        // stealing focus from lower-scoring but still-relevant rows.
         isTopMatch && 'bg-primary/5',
       )}
       title={t('sceneBrowser.scene.previewAndDragHint')}

@@ -29,7 +29,6 @@ function computeMonotoneTangents(points: CurvePoint[]): number[] {
     tangents[i] = prev * next <= 0 ? 0 : (prev + next) / 2
   }
 
-  // Fritsch-Carlson slope limiter to preserve monotonicity.
   for (let i = 0; i < segmentCount; i += 1) {
     const slope = slopes[i]!
     if (Math.abs(slope) < 0.000001) {

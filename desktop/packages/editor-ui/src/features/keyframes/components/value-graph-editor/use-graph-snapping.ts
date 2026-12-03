@@ -1,11 +1,3 @@
-/**
- * Graph snapping hook.
- * Provides snap-to-target math, pixel-to-graph-unit threshold conversion,
- * and clamping logic to keep dragged keyframes out of transition-blocked
- * frame ranges. Pure functions of viewport dimensions and the input
- * snap/block configuration — no internal state.
- */
-
 import { useCallback, useMemo } from 'react'
 import type { BlockedFrameRange } from '../../utils/transition-region'
 import { SNAP_THRESHOLD_PX } from './graph-interaction-types'
@@ -81,13 +73,10 @@ export function useGraphSnapping({
       for (const range of blockedFrameRanges) {
         if (frame >= range.start && frame < range.end) {
           if (initialFrame < range.start) {
-            // Coming from the left, clamp to left edge
             return range.start - 1
           } else if (initialFrame >= range.end) {
-            // Coming from the right, clamp to right edge
             return range.end
           } else {
-            // Started inside the blocked range — clamp to nearest edge
             const distToStart = frame - range.start
             const distToEnd = range.end - frame
             return distToStart < distToEnd ? range.start - 1 : range.end

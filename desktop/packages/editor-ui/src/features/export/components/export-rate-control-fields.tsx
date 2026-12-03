@@ -1,8 +1,3 @@
-/**
- * Rate control fields for the export dialog: the auto/VBR/CBR mode, the target
- * bitrate it lets you override, and a shortcut to the source clip's own rate.
- */
-
 import { useTranslation } from 'react-i18next'
 import type { Dispatch, SetStateAction } from 'react'
 import { Button } from '@/components/ui/button'
@@ -20,9 +15,7 @@ import type { ExportSettings, SourceVideoEncodingInfo } from '@/types/export'
 export interface ExportRateControlFieldsProps {
   settings: ExportSettings
   setSettings: Dispatch<SetStateAction<ExportSettings>>
-  /** Bitrate the encoder would pick on auto — the input's fallback value. */
   resolvedVideoBitrate: number
-  /** Encoding of the clip supplying the export, when one is known. */
   sourceVideo: SourceVideoEncodingInfo | undefined
 }
 

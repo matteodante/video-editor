@@ -1,13 +1,9 @@
 import { createEditPreviewStore } from './edit-preview-store-factory'
 
 interface TrackPushPreviewState {
-  /** The anchor item being pushed */
   anchorItemId: string | null
-  /** Track ID of the anchor item */
   trackId: string | null
-  /** IDs of items that shift (anchor + downstream) */
   shiftedItemIds: Set<string>
-  /** Shift delta in frames (positive = right, negative = left) */
   delta: number
 }
 

@@ -17,15 +17,6 @@ interface ResizeState {
   currentDelta: number
 }
 
-/**
- * Hook for handling transition duration resizing via drag handles.
- *
- * Optimized approach:
- * - Visual feedback via local state during drag (no store updates)
- * - Only commit to store on mouseup (single undo entry)
- * - Smooth performance with RAF updates
- * - Respects min/max duration constraints
- */
 export function useTransitionResize(transition: Transition) {
   const pixelsToTime = pixelsToTimeNow
   const fps = useTimelineSettingsStore((s) => s.fps)
@@ -68,12 +59,10 @@ export function useTransitionResize(transition: Transition) {
   const resizeStateRef = useRef(resizeState)
   resizeStateRef.current = resizeState
 
-  // Mouse move handler - updates local state for visual feedback
   const handleMouseMove = useCallback(
     (e: MouseEvent) => {
       if (!resizeStateRef.current.isResizing) return
 
-      // Prevent other drag behaviors during resize
       e.preventDefault()
       e.stopPropagation()
 
@@ -81,13 +70,10 @@ export function useTransitionResize(transition: Transition) {
       const deltaTime = pixelsToTime(deltaX)
       let deltaFrames = Math.round(deltaTime * fps)
 
-      // Left handle: negative deltaX = increase duration
-      // Right handle: positive deltaX = increase duration
       if (resizeStateRef.current.handle === 'left') {
         deltaFrames = -deltaFrames
       }
 
-      // Calculate new duration and clamp
       const newDuration = Math.max(
         1,
         Math.min(maxDuration, resizeStateRef.current.initialDuration + deltaFrames),
@@ -102,19 +88,16 @@ export function useTransitionResize(transition: Transition) {
     [pixelsToTime, fps, maxDuration],
   )
 
-  // Mouse up handler - commits changes to store
   const handleMouseUp = useCallback(
     (e: MouseEvent) => {
       if (!resizeStateRef.current.isResizing) return
 
-      // Prevent other behaviors when finishing resize
       e.preventDefault()
       e.stopPropagation()
 
       const { initialDuration, currentDelta } = resizeStateRef.current
       const newDuration = initialDuration + currentDelta
 
-      // Only update if duration actually changed
       if (currentDelta !== 0) {
         updateTransition(transition.id, { durationInFrames: newDuration })
       }
@@ -132,7 +115,6 @@ export function useTransitionResize(transition: Transition) {
     [transition.id],
   )
 
-  // Start resizing
   const handleResizeStart = useCallback(
     (e: React.MouseEvent, handle: ResizeHandle) => {
       e.preventDefault()
@@ -153,13 +135,10 @@ export function useTransitionResize(transition: Transition) {
     [transition.durationInFrames],
   )
 
-  // Add/remove global listeners with capture to intercept events first
   useEffect(() => {
     if (resizeState.isResizing) {
-      // Use capture phase to ensure these handlers run before other listeners
       document.addEventListener('mousemove', handleMouseMove, { capture: true })
       document.addEventListener('mouseup', handleMouseUp, { capture: true })
-      // Also prevent click events that might fire after mouseup
       const preventClick = (e: MouseEvent) => {
         e.preventDefault()
         e.stopPropagation()
@@ -179,7 +158,6 @@ export function useTransitionResize(transition: Transition) {
     resizeHandle: resizeState.handle,
     resizeDelta: resizeState.currentDelta,
     handleResizeStart,
-    /** Preview duration during resize */
     previewDuration: resizeState.isResizing
       ? resizeState.initialDuration + resizeState.currentDelta
       : transition.durationInFrames,

@@ -19,7 +19,6 @@ interface SceneCardBaseProps {
 
 interface SceneCardVariantProps {
   scene: ScoredScene
-  /** Present while a search is active; toggling it preserves the fiber instead of remounting. */
   match?: SceneMatchState
 }
 

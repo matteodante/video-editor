@@ -118,13 +118,9 @@ export function getAudioFadeCurveFromOffset(params: {
   } else {
     curveX = clampAudioFadeCurveX((params.pointerOffsetX - startX) / Math.max(1, endX - startX))
   }
-  // Dampen curve sensitivity near edges. The power curve model amplifies
-  // small curve changes when curveX is near 0 or 1, so we raise the raw
-  // curve through a higher exponent near the edges to require more pointer
-  // travel for the same visual change.
   const edgeDistance = Math.min(curveX, 1 - curveX)
-  const edgeDampingRamp = Math.min(1, edgeDistance * 5) // 0 at edge, 1 at curveX ≥ 0.2
-  const edgeDampingExponent = 1 + (1 - edgeDampingRamp) * 2 // 3 at edge, 1 past 0.2
+  const edgeDampingRamp = Math.min(1, edgeDistance * 5)
+  const edgeDampingExponent = 1 + (1 - edgeDampingRamp) * 2
 
   const y = Math.max(0, Math.min(100, (params.pointerOffsetY / params.rowHeight) * 100))
   const startY = params.handle === 'in' ? 100 : 0

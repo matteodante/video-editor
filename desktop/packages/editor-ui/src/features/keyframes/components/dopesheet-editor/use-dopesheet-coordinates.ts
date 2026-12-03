@@ -1,13 +1,3 @@
-/**
- * Dopesheet sheet coordinates.
- * Owns the frame→pixel mappers, the rendered-sheet position pass, the ruler
- * ticks and the client→sheet converters. These callback identities gate the
- * memoized timeline cells and the row elements, so each one keeps the exact
- * dependency array it had inline: a viewport change must move it, an unrelated
- * change must not. The lane content-height report deliberately stays in the
- * editor, where its layout-effect registration order is unchanged.
- */
-
 import { useCallback, useMemo, type RefObject } from 'react'
 import type { AnimatableProperty, Keyframe } from '@/types/keyframe'
 import { getFrameAxisX, getFrameFromAxisX, getVisibleKeyframeX } from './layout'
@@ -133,9 +123,6 @@ export function useDopesheetCoordinates({
       textMotionBandCount,
     ],
   )
-  // Marquee points are only needed while a selection marquee is moving.
-  // Building them eagerly duplicated the viewport-sensitive keyframe position
-  // pass on every zoom frame, even when no marquee interaction was active.
   const getKeyframePoints = useCallback(
     () =>
       buildMarqueeKeyframePoints(
@@ -167,8 +154,6 @@ export function useDopesheetCoordinates({
       scrubClampToItemBounds,
       scrubFrameBounds,
       timelineCellBorderWidth,
-      // Injected refs: stable identities, listed only because the hook can no
-      // longer see that they come from useRef.
       timelineRef,
       totalFrames,
       xToFrame,
@@ -207,10 +192,6 @@ export function useDopesheetCoordinates({
         endFrame: viewport.endFrame,
         frameRange,
         timelineGridDivisions,
-        // Edit pans the already-rendered sheet on the compositor while expensive
-        // keyframe rows settle less frequently. Keep a generous ruler-only buffer
-        // on both sides so incoming tick marks are already present and move with
-        // the main ruler instead of appearing at the next settled React update.
         rulerOverscanFrames: timelineScrollContainerRef ? frameRange * 2 : 0,
       }),
     [

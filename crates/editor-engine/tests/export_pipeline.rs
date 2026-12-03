@@ -104,7 +104,6 @@ fn exports_multicodec_with_muxed_audio_and_supports_cancel_and_soak() {
         );
     }
 
-    // 1. Multi-codec + muxed audio
     let cases = [
         (
             "hevc",
@@ -178,7 +177,6 @@ fn exports_multicodec_with_muxed_audio_and_supports_cancel_and_soak() {
         let _ = fs::remove_file(&out);
     }
 
-    // 2. Cooperative cancellation deletes partial output cleanly and leaks 0 leases
     let cancel_out = std::env::temp_dir().join(format!("dcs_m10_cancel_{pid}.mp4"));
     let _ = fs::remove_file(&cancel_out);
     let project_120 = Project::parse(&sample_project_json(120)).expect("project 120");
@@ -204,7 +202,6 @@ fn exports_multicodec_with_muxed_audio_and_supports_cancel_and_soak() {
         "cancelled export must delete partial output file"
     );
 
-    // 3. 120-frame pipelined soak
     let soak_out = std::env::temp_dir().join(format!("dcs_m10_soak_{pid}.mp4"));
     let _ = fs::remove_file(&soak_out);
     let soak_cancel = AtomicBool::new(false);

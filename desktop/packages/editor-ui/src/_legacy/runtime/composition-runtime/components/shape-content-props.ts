@@ -7,11 +7,6 @@ import {
 } from '@/shared/graphics/shapes/linear-gradient'
 import type { ShapeItem } from '@/types/timeline'
 
-/**
- * Resolves one shape property with live-preview priority: gizmo preview
- * values win, then keyframe-resolved values, then the fallback. Key pairings
- * below are moved verbatim from the previous inline expressions.
- */
 function resolveShapeProp<
   TPreview extends object,
   TResolved extends object,
@@ -31,7 +26,6 @@ function resolveShapeProp<
   >
 }
 
-/** Preview-over-resolved lookup without a fallback (result stays optional). */
 function resolveShapePropValue<
   TPreview extends object,
   TResolved extends object,
@@ -44,7 +38,6 @@ function resolveShapePropValue<
   return preview?.[key] ?? resolved[key]
 }
 
-/** Stroke attributes spread onto a shape; empty while the stroke is off. */
 export interface ShapeStrokePaintProps {
   stroke?: string
   strokeWidth?: number
@@ -53,7 +46,6 @@ export interface ShapeStrokePaintProps {
   strokeMiterlimit?: number
 }
 
-/** Every shape property ShapeContent renders from, after preview resolution. */
 export interface ResolvedShapeProps {
   fillColor: string
   fillType: 'solid' | 'linear'
@@ -78,12 +70,6 @@ export interface ResolvedShapeProps {
   strokePaint: ShapeStrokePaintProps
 }
 
-/**
- * Resolves every shape property once per render: live gizmo-preview values
- * first, then the keyframe-resolved item, then the stored defaults. The
- * open-path fill rule and the stroke-enabled fallback used to be inline
- * ternaries at the call site and stay here, one branch each.
- */
 export function resolveShapeRenderProps(
   preview: ItemPropertiesPreview | undefined | null,
   resolved: ShapeItem,
@@ -157,7 +143,6 @@ export function resolveShapeRenderProps(
     innerRadius: resolveShapeProp(preview, 'innerRadius', resolved, 'innerRadius', 0.5),
     shapeType,
     pathClosed,
-    // An open custom path is never filled, whatever the item or preview says.
     fillEnabled:
       shapeType === 'path' && !pathClosed
         ? false
@@ -181,19 +166,12 @@ export function resolveShapeRenderProps(
   }
 }
 
-/** The resolved two-stop gradient and the two paint strings it feeds. */
 export interface ResolvedShapePaint {
   linearGradient: ResolvedShapeLinearGradient | null
   fillPaint: string
-  /** Used where a real SVG shape cannot be drawn (fallback divs). */
   fallbackBackground: string
 }
 
-/**
- * Resolves the fill paint plus the CSS fallback offered to the non-SVG
- * fallback regions. The gradient definition itself is rendered from
- * `linearGradient` by the fill-definition component.
- */
 export function resolveShapePaint(
   props: ResolvedShapeProps,
   gradientId: string,

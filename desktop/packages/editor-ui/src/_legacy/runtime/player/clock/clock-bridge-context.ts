@@ -31,12 +31,6 @@ export const BridgedTimelinePlaybackContext = createContext<TimelinePlaybackCont
 export const BridgedTimelineBoundsContext = createContext<TimelineBoundsContextValue | null>(null)
 export const BridgedSetTimelineContext = createContext<SetTimelineContextValue | null>(null)
 
-/**
- * Play transport state without the per-frame context. Components that only
- * need play/pause/rate (e.g. the Player shell and usePlayer) must use this
- * instead of subscribing to the frame context so a frame tick cannot
- * re-render them.
- */
 export function useBridgedTimelinePlayback(): TimelinePlaybackContextValue {
   const playback = useContext(BridgedTimelinePlaybackContext)
   if (!playback) {

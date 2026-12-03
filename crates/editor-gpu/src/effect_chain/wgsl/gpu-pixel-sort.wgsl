@@ -131,11 +131,8 @@ struct PixelSortParams {
 @group(0) @binding(1) var inputTex: texture_2d<f32>;
 @group(0) @binding(2) var<uniform> params: PixelSortParams;
 
-// Statically-bounded scan cap keeps the loop compilable and its cost bounded;
-// the animatable `length` param clamps the effective steps below this ceiling.
 const PS_MAX_STEPS: i32 = 512;
 
-// Sort key: carry the brightest value (order>0.5) or the darkest (order<=0.5).
 fn psKey(lum: f32, order: f32) -> f32 {
   return select(-lum, lum, order > 0.5);
 }
@@ -145,8 +142,6 @@ fn pixelSortFragment(input: VertexOutput) -> @location(0) vec4f {
   let src = textureSample(inputTex, texSampler, input.uv);
   let lum0 = luminance(src.rgb);
 
-  // Pixels outside the brightness band are left untouched — only masked spans
-  // are sorted (the classic pixel-sort threshold behaviour).
   if (lum0 < params.low || lum0 > params.high) {
     return src;
   }
@@ -164,7 +159,7 @@ fn pixelSortFragment(input: VertexOutput) -> @location(0) vec4f {
     if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) { break; }
     let s = textureSampleLevel(inputTex, texSampler, uv, 0.0);
     let l = luminance(s.rgb);
-    if (l < params.low || l > params.high) { break; } // span boundary
+    if (l < params.low || l > params.high) { break; }
     let k = psKey(l, params.order);
     if (k > bestKey) {
       bestKey = k;

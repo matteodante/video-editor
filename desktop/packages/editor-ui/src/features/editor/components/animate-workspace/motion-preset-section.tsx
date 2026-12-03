@@ -16,7 +16,6 @@ interface MotionPresetSectionProps {
   t: (key: string, options?: Record<string, unknown>) => string
 }
 
-/** One category of built-in motion presets, rendered as an animated icon grid. */
 export const MotionPresetSection = memo(function MotionPresetSection({
   category,
   presets,

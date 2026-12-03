@@ -22,22 +22,12 @@ import {
   type RenameTarget,
 } from './motion-timeline-primitives'
 
-/**
- * The cells of a layer-group row.
- *
- * A group row looks like a layer row but acts on the tracks under it, so it has
- * its own toggles: the labels and the shift-click scope differ from a layer's
- * even though the markup matches. Each control is its own component for the same
- * reason a layer row's are — a group header carries six of them.
- */
-
 interface MotionGroupCollapseToggleProps {
   track: TimelineTrack
   t: TFunction
   updateLayerTrack: (trackId: string, updates: Partial<TimelineTrack>) => void
 }
 
-/** Collapses the group's child rows without touching the group's own row. */
 function MotionGroupCollapseToggle({
   track,
   t,
@@ -67,7 +57,6 @@ interface MotionGroupVisibilityToggleProps {
   updateLayerTrack: (trackId: string, updates: Partial<TimelineTrack>) => void
 }
 
-/** Eye toggle for the whole group. */
 function MotionGroupVisibilityToggle({
   track,
   t,
@@ -96,7 +85,6 @@ interface MotionGroupLockToggleProps {
   setAllTracksLocked: (locked: boolean) => void
 }
 
-/** Lock toggle; shift-click applies the group's next lock state to every track. */
 function MotionGroupLockToggle({
   track,
   t,
@@ -129,7 +117,6 @@ interface MotionGroupSoloToggleProps {
   updateLayerTrack: (trackId: string, updates: Partial<TimelineTrack>) => void
 }
 
-/** Solo toggle for the whole group. */
 function MotionGroupSoloToggle({ track, t, updateLayerTrack }: MotionGroupSoloToggleProps) {
   return (
     <button
@@ -166,7 +153,6 @@ export interface MotionGroupNameCellProps {
   setRenameTarget: Dispatch<SetStateAction<RenameTarget | null>>
 }
 
-/** Reorder handle, group toggles, inline rename and ungroup for one layer group. */
 export function MotionGroupNameCell({
   track,
   layerCount,
@@ -261,10 +247,6 @@ export interface MotionGroupLaneCellProps {
   endPlayheadScrub: (event: ReactPointerEvent<HTMLDivElement>) => void
 }
 
-/**
- * The group's slice of the motion timeline: the scrub surface, the static
- * divisions and — while no inline curve pane is open — the group span.
- */
 export function MotionGroupLaneCell({
   track,
   groupItemIds,

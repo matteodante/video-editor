@@ -1,4 +1,3 @@
-/** Current persisted schema for authored controls exposed by a composition. */
 export const COMPOSITION_CONTROLS_VERSION = 1 as const
 
 export type CompositionControlProperty =

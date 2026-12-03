@@ -19,11 +19,6 @@ const PREVIEW_UPDATE_KEYS = [
   'hidden',
 ] as const satisfies ReadonlyArray<keyof PreviewItemUpdate>
 
-/**
- * Gestures call setUpdates on every pointer frame with freshly built objects.
- * Comparing values (not identity) lets unchanged frames skip the store write,
- * so subscribed clips only re-run their selectors when an update actually moved.
- */
 function areUpdatesEqual(
   previous: Record<string, PreviewItemUpdate>,
   next: Record<string, PreviewItemUpdate>,

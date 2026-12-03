@@ -51,17 +51,10 @@ export interface VectorPromotionPlan {
 }
 
 export interface LegacyVectorPromotionIdentityRemap {
-  /** Stored vector keyframe id keyed by the legacy editor-facing id. */
   storedIdByLegacyEditorId: Map<string, string>
-  /** Active selection rewritten to the promoted editor-facing ids. */
   selectedKeyframes: KeyframeRef[]
 }
 
-/**
- * Preserve a live editor selection while legacy scalar transform lanes are
- * promoted to a vector lane. Promotion replaces every keyframe id in the lane,
- * so a multi-key drag must remap the whole selection before its first update.
- */
 export function remapLegacyVectorPromotionIdentities(params: {
   itemId: string
   property: VectorAnimatableProperty
@@ -184,17 +177,10 @@ function resolveVectorValue(
   return resolveAnchorValue(firstAxis, secondAxis, frame, base)
 }
 
-/**
- * Convert legacy scalar transform lanes into one coupled Animation Core v2
- * lane. The union of authored frames preserves both axes' timing landmarks;
- * a requested playhead frame is included so promotion also creates the key the
- * user asked for.
- */
 export function buildVectorPromotionPlan(params: {
   property: VectorAnimatableProperty
   itemKeyframes: ItemKeyframes | undefined
   baseTransform: ResolvedTransform
-  /** Optional authored frame to seed while promoting from the inspector. */
   includeFrame?: number
   createId?: (frame: number) => string
 }): VectorPromotionPlan {

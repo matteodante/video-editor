@@ -17,8 +17,6 @@ import { drawnSourceSeconds } from '@/studio/speed'
 
 const logger = createLogger('ClipFilmstrip')
 
-// Pad the rendered tile window beyond the visible range so a fast scrub never
-// outruns the mounted tiles within a frame. Matches the animated-image filmstrip.
 const VIEWPORT_PAD_TILES = 2
 const VIEWPORT_PAD_PX = 600
 const coverFrameIndexByMediaId = new Map<string, number>()
@@ -32,51 +30,24 @@ export function clearCoverFrameCache(mediaId?: string): void {
 }
 
 interface ClipFilmstripProps {
-  /** Media ID from the timeline item */
   mediaId: string
-  /** Visible width of the clip in pixels */
   clipWidth: number
-  /** Optional overscan width used to hide trailing-edge width commit lag */
   renderWidth?: number
-  /** Source start time in seconds (for trimmed clips) */
   sourceStart: number
-  /** Source end time in seconds (for trimmed clips) */
   sourceEnd?: number
-  /** Total source duration in seconds */
   sourceDuration: number
-  /** Trim start in seconds (how much trimmed from beginning) */
   trimStart: number
-  /** Playback speed multiplier */
   speed: number
-  /**
-   * DroneClean: the source seconds the clip has advanced at a clip-relative time — its speed
-   * curve and cut remainder through the one mapping (review finding T8). Absent, `speed` maps
-   * linearly.
-   */
   sourceOffsetAt?: (clipSeconds: number) => number
-  /** Whether the clip plays source media in reverse */
   isReversed?: boolean
-  /** Frames per second */
   fps: number
-  /** Whether the clip is visible (from IntersectionObserver) */
   isVisible: boolean
-  /** Visible horizontal range within this clip (0-1 ratios) */
   visibleStartRatio?: number
   visibleEndRatio?: number
-  /** Pixels per second from parent (avoids redundant zoom subscription) */
   pixelsPerSecond: number
-  /** Disable deferred width/zoom while active edit previews are running */
   preferImmediateRendering?: boolean
 }
 
-/**
- * Clip Filmstrip Component
- *
- * Renders video frame thumbnails as a tiled filmstrip.
- * Uses adaptive tile density during active zoom to keep interactions responsive
- * without deferring the zoom state itself.
- * Auto-fills container height.
- */
 export const ClipFilmstrip = memo(function ClipFilmstrip({
   mediaId,
   clipWidth,
@@ -101,17 +72,13 @@ export const ClipFilmstrip = memo(function ClipFilmstrip({
   const refreshingFrameIndicesRef = useRef<Set<number>>(new Set())
   const proxyStatus = useMediaLibraryStore((s) => s.proxyStatus.get(mediaId) ?? null)
 
-  // A tab-wake refresh replaces the proxy URL while its status stays `ready`.
-  // Re-read it on render so the blob URL version update cannot retain a revoked URL.
   const proxyBlobUrl = proxyStatus === 'ready' ? resolveProxyUrl(mediaId) : null
   const filmstripSourceUrl = proxyBlobUrl ?? blobUrl
 
-  // Measure container height
   useEffect(() => {
     return observeParentElementHeight(containerRef.current, setHeight)
   }, [])
 
-  // Calculate thumbnail width based on height (16:9 aspect ratio)
   const thumbnailWidth = Math.round(height * (16 / 9)) || THUMBNAIL_WIDTH
 
   const renderPixelsPerSecond = pixelsPerSecond
@@ -150,9 +117,6 @@ export const ClipFilmstrip = memo(function ClipFilmstrip({
     }
   }
 
-  // Prioritize the first visible source window once per media item. Keeping this
-  // stable avoids the old zoom-driven target churn while still making a freshly
-  // dropped visible clip fill in the part the user can actually see first.
   const priorityWindow =
     initialPriorityWindowRef.current?.mediaId === mediaId
       ? initialPriorityWindowRef.current.window
@@ -222,7 +186,6 @@ export const ClipFilmstrip = memo(function ClipFilmstrip({
     isReversed,
   ])
 
-  // Load blob URL lazily when visible, and retry after global invalidation.
   useEffect(() => {
     if (!isVisible || !mediaId || proxyBlobUrl || hasStartedLoadingRef.current) {
       return
@@ -248,9 +211,6 @@ export const ClipFilmstrip = memo(function ClipFilmstrip({
     }
   }, [mediaId, isVisible, proxyBlobUrl, blobUrlVersion, hasStartedLoadingRef, setBlobUrl])
 
-  // Use filmstrip hook. `enabled` no longer requires the source blob URL —
-  // disk-cached frames can render before useMediaBlobUrl resolves. The
-  // extraction path inside the hook still gates on blobUrl.
   const { frames, isLoading, error } = useFilmstrip({
     mediaId,
     blobUrl: filmstripSourceUrl,
@@ -310,8 +270,6 @@ export const ClipFilmstrip = memo(function ClipFilmstrip({
     [mediaId, renderFrames],
   )
 
-  // Share one stable fallback frame per media item. Every clip instance then
-  // reuses the same decoded source across virtualization and zoom remounts.
   const coverFrame = useMemo(() => {
     if (!renderFrames || renderFrames.length === 0) return null
     const cachedIndex = coverFrameIndexByMediaId.get(mediaId)
@@ -329,7 +287,6 @@ export const ClipFilmstrip = memo(function ClipFilmstrip({
     return null
   }
 
-  // Show skeleton while actively loading.
   if (!renderFrames || renderFrames.length === 0 || height === 0) {
     if (!isLoading && height > 0) {
       return <div ref={containerRef} className="absolute inset-0" />

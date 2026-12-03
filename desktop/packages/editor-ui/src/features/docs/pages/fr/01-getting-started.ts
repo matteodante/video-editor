@@ -5,7 +5,7 @@ const page = {
   slug: 'getting-started',
   title: 'Prise en main',
   description:
-    'Ce qu’est Editor, ce dont votre navigateur a besoin et votre premier montage, du lancement à l’exportation.',
+    'Ce qu’est Editor, la configuration requise et votre premier montage, du lancement à l’exportation.',
   category: 'Start',
   related: ['concepts', 'workspaces', 'export'],
   sections: [
@@ -14,40 +14,34 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'Editor est un éditeur vidéo **local-first** qui s’exécute entièrement dans votre navigateur : pas de compte, pas de téléversement, pas de rendu sur un serveur. Le montage, les effets, l’étalonnage, les outils d’IA et l’exportation s’exécutent tous sur votre propre machine, avec votre GPU et votre CPU.',
+          text: 'Editor est un éditeur vidéo de bureau **local-first** doté d’un moteur natif Rust, GPU et FFmpeg : pas de compte, pas de téléversement, pas de rendu sur un serveur. Le montage, les effets, l’étalonnage, les outils d’IA et l’exportation s’exécutent localement sur votre machine, avec votre GPU et votre CPU.',
         },
         {
           kind: 'note',
           tone: 'tip',
-          text: 'Vos médias restent sur votre appareil. Editor crée un lien vers les fichiers d’origine et écrit les projets, les caches et les exports dans un **dossier d’espace de travail** que vous choisissez : rien n’est envoyé dans le cloud.',
+          text: 'Vos médias restent sur votre appareil. Editor crée un lien vers les fichiers d’origine et écrit les projets, les caches et les exports dans un **dossier d’espace de travail** que vous choisissez sur le disque.',
         },
       ],
     },
     {
-      title: 'Ce dont votre navigateur a besoin',
+      title: 'Configuration requise',
       blocks: [
         {
           kind: 'paragraph',
-          text: 'Editor s’appuie sur des API web récentes : un navigateur Chromium récent est donc la voie prise en charge.',
+          text: 'Editor fonctionne nativement sur ordinateur avec composition accélérée par GPU et décodage/encodage matériel.',
         },
         {
           kind: 'table',
-          headers: ['Navigateur', 'État'],
+          headers: ['Plateforme', 'Configuration'],
           rows: [
-            ['Chrome / Edge 113+', 'Entièrement pris en charge'],
-            ['Brave', 'Fonctionne après avoir activé l’option de l’API File System Access'],
-            ['Safari / Firefox', 'Pas encore pris en charge pour l’ensemble du flux de travail'],
+            ['macOS', 'Apple silicon (série M), accélération matérielle Metal et VideoToolbox'],
+            ['Windows', 'Windows 64 bits, GPU DirectX 12 avec pilotes à jour (D3D11VA / encodage matériel)'],
           ],
         },
         {
           kind: 'note',
           tone: 'info',
-          text: 'Editor utilise l’API File System Access (dossiers d’espace de travail), WebCodecs (décodage et exportation), WebGPU (effets, étalonnage, IA) et OPFS (caches). Gardez l’accélération matérielle activée et les pilotes de GPU à jour.',
-        },
-        {
-          kind: 'note',
-          tone: 'warning',
-          text: 'Brave peut bloquer l’accès aux dossiers. Ouvrez `brave://flags/#file-system-access-api`, réglez l’option sur **Enabled**, puis relancez Brave.',
+          text: 'Le moteur natif décode et compose sur le GPU et enregistre les projets et caches directement dans votre dossier d’espace de travail. Gardez les pilotes GPU à jour sous Windows et prévoyez de l’espace disque libre pour les caches et les exports.',
         },
       ],
     },
@@ -57,12 +51,12 @@ const page = {
         {
           kind: 'steps',
           items: [
-            'Ouvrez Editor dans un navigateur pris en charge et, lorsque l’application le demande, choisissez un **dossier d’espace de travail** en lecture et en écriture.',
+            'Lancez l’application et, lorsque demandé, choisissez un **dossier d’espace de travail** sur un disque local en lecture et en écriture.',
             'Sur la page Projets, choisissez **Nouveau projet** et définissez la résolution et la cadence d’images du montage.',
             'Ouvrez l’onglet **Médias** et utilisez **Importer** pour ajouter des fichiers, ou glissez les médias directement dans la bibliothèque.',
             'Glissez un clip du panneau Médias vers une piste de la timeline.',
             'Appuyez sur `Space` pour lire, et sur `Left` et `Right` pour avancer ou reculer d’une image à la fois.',
-            'Enregistrez avec `Ctrl+S` au fil du travail, puis choisissez **Exporter** pour rendre la vidéo terminée.',
+            'Enregistrez avec `Cmd+S` / `Ctrl+S` au fil du travail, puis choisissez **Exporter** pour rendre la vidéo terminée.',
           ],
         },
       ],

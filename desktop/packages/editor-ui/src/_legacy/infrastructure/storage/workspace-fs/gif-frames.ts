@@ -1,13 +1,3 @@
-/**
- * Pre-extracted GIF frames backed by the workspace folder.
- *
- *   media/{mediaId}/cache/gif-frames/meta.json      ← record minus frames
- *   media/{mediaId}/cache/gif-frames/frame-{N}.png  ← per-frame binary
- *
- * Binary frames let you inspect/replace them with normal tools. Saving
- * writes all frames in parallel; reading pulls them back as Blobs.
- */
-
 import type { GifFrameData } from '@/types/storage'
 import { createLogger } from '@/shared/logging/logger'
 

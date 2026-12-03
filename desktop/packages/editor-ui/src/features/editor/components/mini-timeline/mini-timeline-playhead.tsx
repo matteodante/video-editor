@@ -4,13 +4,6 @@ import { PlayheadMarks } from '@/shared/ui/playhead-marks'
 import { MINI_TIMELINE_MIN_FRAMES } from './constants'
 import { getMiniTimelineDisplayFrame } from './utils'
 
-/**
- * Self-tracking playhead overlay. Subscribes to the playback store and moves
- * itself via a transform so per-frame scrub updates never re-render the host
- * strip (see CLAUDE.md render gotchas). Pass `suppressPreviewRef` to pin the
- * playhead at the committed frame during an IO drag while the preview canvas
- * keeps updating.
- */
 export const MiniTimelinePlayhead = memo(function MiniTimelinePlayhead({
   labelWidth,
   maxFrame,
@@ -29,8 +22,6 @@ export const MiniTimelinePlayhead = memo(function MiniTimelinePlayhead({
   const playheadRef = useRef<HTMLDivElement>(null)
   const maxFrameRef = useRef(maxFrame)
   maxFrameRef.current = maxFrame
-  // Container width is cached so per-frame position updates stay layout-free
-  // (getBoundingClientRect forces layout on every playback store change).
   const containerWidthRef = useRef(0)
 
   const updatePosition = useCallback(

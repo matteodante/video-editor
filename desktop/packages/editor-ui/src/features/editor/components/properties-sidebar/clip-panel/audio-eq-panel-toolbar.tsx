@@ -20,7 +20,6 @@ interface EqPresetPickerProps {
   compact: boolean
 }
 
-/** Preset dropdown shared by the floating header and the compact toolbar. */
 function EqPresetPicker({
   presetId,
   placeholder,
@@ -58,7 +57,6 @@ interface EqResetButtonProps {
   compact: boolean
 }
 
-/** Reset-to-flat button: labelled in the floating header, iconic when compact. */
 function EqResetButton({ disabled, onReset, compact }: EqResetButtonProps) {
   if (compact) {
     return (
@@ -103,7 +101,6 @@ interface AudioEqPanelHeaderProps {
   portalContainer?: HTMLElement | null
 }
 
-/** Title bar of the floating and detached panels. */
 export function AudioEqPanelHeader({
   targetLabel,
   eqEnabled,
@@ -157,7 +154,6 @@ interface AudioEqPanelCompactToolbarProps {
   portalContainer?: HTMLElement | null
 }
 
-/** Clip EQ switch, preset picker and reset, as used inside clip panels. */
 export function AudioEqPanelCompactToolbar({
   clipEqEnabled,
   presetId,

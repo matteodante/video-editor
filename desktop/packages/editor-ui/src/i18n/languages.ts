@@ -1,15 +1,7 @@
-/**
- * Supported UI languages.
- *
- * `code` matches the i18next resource key and the persisted setting value.
- * `nativeName` is shown in the language selector (in the language's own script).
- * `englishName` is used for accessibility/searching.
- */
 export interface AppLanguage {
   code: string
   nativeName: string
   englishName: string
-  /** Text direction — all currently supported languages are LTR. */
   dir: 'ltr' | 'rtl'
 }
 
@@ -39,10 +31,6 @@ function isSupportedLanguage(code: string | null | undefined): boolean {
   return !!code && SUPPORTED_LANGUAGE_CODES.includes(code)
 }
 
-/**
- * Normalize an arbitrary locale string (e.g. `pt`, `pt-PT`, `zh-CN`, `en-US`)
- * to one of our supported codes, falling back to {@link DEFAULT_LANGUAGE}.
- */
 export function resolveSupportedLanguage(code: string | null | undefined): string {
   if (!code) return DEFAULT_LANGUAGE
   if (isSupportedLanguage(code)) return code

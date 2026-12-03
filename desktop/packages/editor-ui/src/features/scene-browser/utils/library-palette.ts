@@ -1,31 +1,10 @@
-/**
- * Weighted k-means clustering of palette entries across the library.
- *
- * Color Mode shows a small grid of "the unique colors this library is
- * made of" — for that to be usable we need to collapse the hundreds of
- * per-scene palette entries into ~12 cluster centers in CIELAB space,
- * weighted by each entry's pixel coverage so a vivid accent color
- * doesn't get drowned out by huge neutral expanses of sky/wall.
- *
- * Init: deterministic k-means++ (heaviest entry, then farthest-weighted).
- * Iteration: weighted mean in Lab.
- * Distance: ∆E 2000 so perceptual differences drive cluster membership.
- */
-
 import { deltaE2000, type LabColor, type PaletteEntry } from '../deps/analysis'
 
 export interface LabCluster extends LabColor {
-  /** Sum of pixel-coverage weights of all entries in the cluster. */
   weight: number
-  /** Count of raw palette entries that landed here. */
   count: number
 }
 
-/**
- * Fold all media palettes into a single flat list, scaled so every
- * scene contributes equally. Without the per-palette normalization a
- * long clip would dominate just by having more caption frames indexed.
- */
 export function flattenLibraryPalettes(
   palettesBySource: Iterable<PaletteEntry[] | undefined>,
 ): PaletteEntry[] {
@@ -46,11 +25,6 @@ export function flattenLibraryPalettes(
   return flat
 }
 
-/**
- * Weighted k-means in Lab. Returns at most `k` cluster centers; empty
- * clusters are dropped rather than re-seeded since for this UI "give me
- * the N colors that actually exist" is more useful than "exactly N".
- */
 export function clusterPaletteEntries(
   entries: PaletteEntry[],
   k: number,
@@ -91,7 +65,6 @@ export function clusterPaletteEntries(
     }
   }
 
-  // Final assignment for weights/counts when we exhaust iterations.
   const assignments = assignEntriesToCenters(entries, centers)
   const weights = new Array<number>(centers.length).fill(0)
   const counts = new Array<number>(centers.length).fill(0)
@@ -110,11 +83,6 @@ export function clusterPaletteEntries(
 }
 
 function seedCentersKMeansPP(entries: PaletteEntry[], k: number): LabColor[] {
-  // Deterministic init so the grid doesn't re-order on every render.
-  // Pick the heaviest entry first, then greedily take the entry that
-  // maximizes min-distance-to-existing × weight (D² weighted sampling
-  // argmax instead of random sampling — same asymptotic quality, stable
-  // output).
   let heaviest = 0
   for (let i = 1; i < entries.length; i += 1) {
     if (entries[i]!.weight > entries[heaviest]!.weight) heaviest = i

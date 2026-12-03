@@ -18,7 +18,6 @@ interface TextAlignControlsProps {
   onVerticalAlignChange: (value: string) => void
 }
 
-/** Horizontal and vertical text alignment, sharing one row. */
 export function TextAlignControls({
   textAlign,
   verticalAlign,

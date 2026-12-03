@@ -32,9 +32,6 @@ function applyTextExpansion(
   return expandTextTransformForPreview(item, transform, previewProperties)
 }
 
-/**
- * Resolve visual transforms for multiple items (base -> keyframes -> preview).
- */
 export function useVisualTransforms(
   items: TimelineItem[],
   projectSize: ProjectSize,
@@ -44,9 +41,6 @@ export function useVisualTransforms(
   const fps = useTimelineSettingsStore((s) => s.fps)
   const allItems = useItemsStore((state) => allItemsOverride ?? state.items)
   const keyframesByItemId = useKeyframesStore((state) => state.keyframesByItemId)
-  // Translate previews are presented imperatively by the item wrapper and
-  // transform gizmo. Keeping them out of this scene-wide resolver prevents
-  // every pointer sample from recomputing every visible item's transform.
   const activeGizmoItemId = useGizmoStore((s) =>
     s.activeGizmo?.mode === 'translate' ? undefined : s.activeGizmo?.itemId,
   )
@@ -54,10 +48,6 @@ export function useVisualTransforms(
     s.activeGizmo?.mode === 'translate' ? null : s.previewTransform,
   )
   const preview = useGizmoStore((s) => s.preview)
-  // Frozen editor chrome (notably GizmoOverlay during playback) can provide
-  // its presentation frame explicitly. Keeping the external-store snapshot
-  // disabled in that mode prevents live playback ticks from re-rendering a
-  // scene-wide overlay whose controls are not being presented.
   const resolvedPlaybackFrame = useResolvedPlaybackFrame(
     frameOverride === undefined && items.length > 0,
   )

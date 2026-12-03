@@ -94,11 +94,6 @@ export function SceneBrowserPanel({ className }: SceneBrowserPanelProps) {
     return () => observer.disconnect()
   }, [])
 
-  // Two thresholds for compacting — buttons (Color/Keyword/Analyze) carry
-  // fixed-width labels and only need to collapse when genuinely cramped,
-  // but the scope `<Select>` shows arbitrary-length filenames in a 144px
-  // pill, so we collapse it earlier and much earlier when a specific
-  // media is picked (any real filename truncates in that width).
   const compact = headerWidth < 360
   const compactScope = headerWidth < 440 || (scope !== null && headerWidth < 560)
 
@@ -315,12 +310,6 @@ function ReanalyzingBanner({ items }: { items: Array<{ id: string; fileName: str
   )
 }
 
-/**
- * Compact replacement for the scope `<Select>` used when the browser header
- * is too narrow to fit the full pill. Renders a small filter-icon button
- * (with a dot when a specific clip is scoped) that opens a dropdown listing
- * "All media" + every captioned clip.
- */
 function CompactScopePicker({
   scope,
   scopedMedia,

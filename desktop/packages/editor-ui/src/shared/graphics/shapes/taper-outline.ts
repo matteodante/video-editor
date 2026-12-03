@@ -21,11 +21,6 @@ function buildCirclePath({ x, y, radius }: TaperOutlineCap): string {
   ].join(' ')
 }
 
-/**
- * Return one compound fill path for the tapered body and its round caps.
- * Painting the cap as a separate translucent shape darkens its overlap with
- * the body, so consumers should fill this path in one operation.
- */
 export function getTaperedOutlineFillPath(outline: TaperOutline): string {
   return [outline.path, ...outline.caps.map(buildCirclePath)].join(' ')
 }
@@ -91,9 +86,6 @@ function getVisibleRanges(path: FlattenedPath, options: TaperOutlineOptions): Vi
     return [{ start: shiftedStart, length, visibleProgressStart: 0 }]
   }
 
-  // An AE-style trim phase is cyclic even on an open path. When the visible
-  // interval crosses an endpoint, keep both endpoint fragments instead of
-  // clamping/shrinking the stroke or joining the open endpoints together.
   const firstLength = 1 - shiftedStart
   const secondLength = length - firstLength
   return [

@@ -16,9 +16,7 @@ import {
 import type { CaptionDialogState } from './use-caption-dialog-state'
 
 export interface CaptionGenerationCallbacks {
-  /** Called after the captions were inserted, so the dialog can close. */
   onSuccess?: () => void
-  /** Called with the failure; the dialog stays open and shows it. */
   onError?: (error: unknown) => void
 }
 
@@ -55,9 +53,6 @@ export const TranscribeDialogController = memo(function TranscribeDialogControll
       fileName={mediaFileName}
       hasTranscript={mediaHasTranscript}
       isRunning={transcriptStatus === 'queued' || transcriptStatus === 'transcribing'}
-      // The bar tracks the *current stage*, not the whole job. Overall percent (which the
-      // collapsed media-library bar still uses, having room for only one number) would crawl
-      // across the first tenth of the track for a multi-minute download and read as a hang.
       progressPercent={transcriptProgress ? Math.round(transcriptProgress.progress * 100) : null}
       progressIndeterminate={
         transcriptProgress ? isIndeterminateTranscriptionProgress(transcriptProgress) : false
@@ -80,8 +75,6 @@ export const TranscribeDialogController = memo(function TranscribeDialogControll
         try {
           onGenerate(values, hasGeneratedCaptions, {
             onError: handleError,
-            // The dialog closes only on a completed insertion. A failure or a user Stop
-            // leaves it open, showing the error or the model picker.
             onSuccess: () => setDialogOpen(false),
           })
         } catch (error) {

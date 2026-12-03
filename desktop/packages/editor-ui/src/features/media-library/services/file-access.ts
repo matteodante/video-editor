@@ -2,9 +2,6 @@ import { createLogger, createOperationId } from '@/shared/logging/logger'
 
 const logger = createLogger('FileAccess')
 
-/**
- * Error thrown when file handle permission is denied or file is missing.
- */
 export class FileAccessError extends Error {
   constructor(
     message: string,
@@ -15,10 +12,6 @@ export class FileAccessError extends Error {
   }
 }
 
-/**
- * Check and request permission for a file handle.
- * Returns true if permission is granted, false otherwise.
- */
 export async function ensureFileHandlePermission(handle: FileSystemFileHandle): Promise<boolean> {
   const opId = createOperationId()
   const event = logger.startEvent('file.permission.check', opId)

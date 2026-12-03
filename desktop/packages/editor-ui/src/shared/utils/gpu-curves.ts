@@ -216,14 +216,6 @@ export function getGpuCurvesDraftParams(params: EffectParams): Record<string, nu
   }, {})
 }
 
-// --- Multi-point curves -----------------------------------------------------
-//
-// Curves historically had two draggable points per channel (shadow/highlight,
-// stored as 16 numeric params). Channels now support arbitrary control points
-// stored as a JSON param per channel (`masterPoints`, `redPoints`, ...). When
-// the JSON param is empty, the channel falls back to the legacy 2-point
-// params, so existing projects (and keyframed 2-point curves) keep working.
-
 export const GPU_CURVES_LUT_WIDTH = 256
 export const GPU_CURVES_MAX_POINTS = 16
 
@@ -235,7 +227,6 @@ export function serializeGpuCurvesChannelPoints(points: GpuCurvesControlPoint[])
   return JSON.stringify(points.map((point) => [point.x, point.y]))
 }
 
-/** Sort by x, clamp to [0,1], enforce a minimum x gap, cap the point count. */
 export function sanitizeGpuCurvesChannelPoints(
   points: GpuCurvesControlPoint[],
 ): GpuCurvesControlPoint[] {
@@ -278,10 +269,6 @@ function parseGpuCurvesChannelPoints(raw: string): GpuCurvesControlPoint[] | nul
   }
 }
 
-/**
- * The channel's full control point list (endpoints included). Prefers the
- * multi-point JSON param; falls back to the legacy 2-point controls.
- */
 export function readGpuCurvesChannelPoints(
   params: EffectParams,
   channel: GpuCurvesChannelKey,
@@ -294,7 +281,6 @@ export function readGpuCurvesChannelPoints(
   return buildGpuCurvesChannelPoints(readGpuCurvesChannelControl(params, channel))
 }
 
-/** True when the channel's points are the identity line. */
 export function isGpuCurvesChannelIdentity(points: GpuCurvesControlPoint[]): boolean {
   return points.every((point) => Math.abs(point.y - point.x) < 0.0005)
 }
@@ -311,10 +297,6 @@ export function evaluateGpuCurvesEffectChannel(
   return evaluateMonotoneCurve(readGpuCurvesChannelPoints(params, channel), masterValue)
 }
 
-/**
- * Bake the combined per-channel transfer functions into a 256x1 rgba8 LUT:
- * texel.r/g/b = red/green/blue(master(x)), sampled in the curves shader.
- */
 export function buildGpuCurvesLutData(params: EffectParams): Float32Array {
   const width = GPU_CURVES_LUT_WIDTH
   const masterPoints = readGpuCurvesChannelPoints(params, 'master')
@@ -334,7 +316,6 @@ export function buildGpuCurvesLutData(params: EffectParams): Float32Array {
   return data
 }
 
-/** Cheap change-detection key over every param the LUT bake depends on. */
 export function getGpuCurvesLutKey(params: EffectParams): string {
   const parts: Array<string | number> = []
   for (const channel of GPU_CURVES_CHANNELS) {

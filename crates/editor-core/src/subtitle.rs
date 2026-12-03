@@ -1,9 +1,5 @@
-//! Timed subtitle segments and inline SRT/VTT/ASS cue formatting
-//! (`studio/src/shared/utils/subtitle-cue-format.ts`, `canvas-item-renderer/text.ts:renderSubtitleSegmentItem`).
-
 use crate::text::{Font, HAlign, Span, TextShadow, TextStyle, VAlign};
 
-/// One timed cue inside a `SubtitleSegmentItem` (`startSeconds` / `endSeconds` are segment-relative).
 #[derive(Clone, Debug, PartialEq)]
 pub struct SubtitleCue {
     pub start_seconds: f64,
@@ -11,7 +7,6 @@ pub struct SubtitleCue {
     pub text: String,
 }
 
-/// A `SubtitleSegmentItem`'s cues and base text styling.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SubtitleSegment {
     pub cues: Vec<SubtitleCue>,
@@ -32,7 +27,6 @@ pub struct SubtitleSegment {
     pub shadow: Option<TextShadow>,
 }
 
-/// Binary-search for the active cue at segment-relative `seconds` (`[start_seconds, end_seconds)`).
 pub fn find_active_cue(cues: &[SubtitleCue], seconds: f64) -> Option<&SubtitleCue> {
     if cues.is_empty() {
         return None;
@@ -103,8 +97,6 @@ fn ass_alignment(n: char) -> Option<(HAlign, VAlign)> {
     })
 }
 
-/// Resolve the subtitle segment at timeline frame `frame` (relative to `item_from` at `fps`)
-/// into an ephemeral [`TextStyle`], or `None` when no cue is active or the cue text is empty.
 pub fn resolve_subtitle_text(
     segment: &SubtitleSegment,
     frame: i64,
@@ -135,8 +127,6 @@ pub fn resolve_subtitle_text(
             own_size: false,
         })
         .collect();
-    // D24: render mixed-format subtitle runs inline on the same line (fixing 0.1.11's bug where
-    // omitting `spanLayout` split every `<b>`/`<i>`/`<font>` run onto its own stacked line).
     let inline = spans.len() > 1;
     Some(TextStyle {
         text: plain.trim().to_owned(),

@@ -1,37 +1,18 @@
-/**
- * Graph keyframe point component.
- * Renders a draggable keyframe point on the value graph.
- * Uses pointer events for reliable drag behavior with pointer capture.
- */
-
 import { memo, useCallback } from 'react'
 import type { GraphKeyframePoint } from './types'
 
 interface GraphKeyframeProps {
-  /** Keyframe point data */
   point: GraphKeyframePoint
-  /** Size of the point in pixels */
   size?: number
-  /** Preview values during drag (frame and value the keyframe will move to) */
   previewValue?: { frame: number; value: number } | null
-  /** Callback when pointer down on point (starts drag) */
   onPointerDown?: (point: GraphKeyframePoint, event: React.PointerEvent) => void
-  /** Callback when point is clicked (selection only, no drag) */
   onClick?: (point: GraphKeyframePoint, event: React.MouseEvent) => void
-  /** Callback when point is double-clicked */
   onDoubleClick?: (point: GraphKeyframePoint, event: React.MouseEvent) => void
-  /** How to display time in the drag tooltip */
   rulerUnit?: 'frames' | 'seconds'
-  /** FPS for seconds conversion */
   fps?: number
-  /** Whether the graph is disabled */
   disabled?: boolean
 }
 
-/**
- * A single keyframe point on the graph.
- * Uses pointer events with pointer capture for reliable dragging.
- */
 const GraphKeyframe = memo(function GraphKeyframe({
   point,
   size = 10,
@@ -46,7 +27,6 @@ const GraphKeyframe = memo(function GraphKeyframe({
   const handlePointerDown = useCallback(
     (e: React.PointerEvent) => {
       if (disabled) return
-      // Don't prevent default here - let the hook handle pointer capture
       onPointerDown?.(point, e)
     },
     [disabled, onPointerDown, point],
@@ -73,7 +53,6 @@ const GraphKeyframe = memo(function GraphKeyframe({
   const halfSize = size / 2
   const showDragPreview = point.isDragging || previewValue !== null
 
-  // Use preview values when dragging, otherwise use current keyframe values
   const displayFrame = previewValue ? previewValue.frame : point.keyframe.frame
   const displayValue = previewValue ? previewValue.value : point.keyframe.value
 
@@ -153,9 +132,6 @@ const GraphKeyframe = memo(function GraphKeyframe({
   )
 })
 
-/**
- * Batch of keyframe points (optimized rendering).
- */
 export const GraphKeyframes = memo(function GraphKeyframes({
   points,
   size = 10,
@@ -197,9 +173,6 @@ export const GraphKeyframes = memo(function GraphKeyframes({
   )
 })
 
-/**
- * Format a keyframe value for display.
- */
 function formatDragTooltip(
   frame: number,
   value: number,

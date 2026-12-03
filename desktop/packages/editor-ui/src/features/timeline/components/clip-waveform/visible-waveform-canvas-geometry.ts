@@ -43,11 +43,6 @@ export function computeLiveViewportWaveformCanvasGeometry({
   }
 }
 
-/**
- * Computes the live viewport window from timeline coordinates without reading
- * DOM layout. The content insets describe the waveform host inside the outer
- * timeline item; they remain real pixels while the frame geometry zooms.
- */
 export function computeTimelineWaveformCanvasGeometry({
   startFrame,
   durationFrames,

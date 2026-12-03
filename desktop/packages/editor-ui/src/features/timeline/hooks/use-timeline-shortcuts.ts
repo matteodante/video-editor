@@ -17,20 +17,6 @@ export interface TimelineShortcutCallbacks {
   onZoomToFit?: () => void
 }
 
-/**
- * Timeline keyboard shortcuts hook
- *
- * Composes domain-specific shortcut hooks for:
- * - Playback & navigation (Space, arrows, Home/End, snap points)
- * - Editing (Delete, split, join, keyframes)
- * - Tools (V/C/R tool switching)
- * - Markers (M add/remove, [ ] navigate)
- * - In/Out markers (I, O, Shift+I/O, Alt+X)
- * - UI (S snap, Z zoom, undo/redo)
- * - Clipboard (Ctrl+C/X/V)
- *
- * Note: Zoom is handled via Ctrl+Scroll only (see TimelineContent component)
- */
 export function useTimelineShortcuts(callbacks: TimelineShortcutCallbacks = {}) {
   usePlaybackShortcuts(callbacks)
   useEditingShortcuts(callbacks)

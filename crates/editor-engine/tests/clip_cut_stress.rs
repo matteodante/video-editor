@@ -1,6 +1,3 @@
-//! Multi-clip cut boundary stress test modeling a real multi-shot timeline with distinct media
-//! decoders per cut, `speedCurve`, `motionBlur` (`optical-flow`), and an adjustment layer.
-
 use editor_core::project::Project;
 use editor_engine::playback::{Playback, ProjectSetup, live_threads};
 use editor_engine::schedule::Request;
@@ -227,7 +224,6 @@ fn plays_across_six_distinct_clip_cuts_with_retime_and_adjustment_layer_without_
         playback.failure()
     );
     assert_eq!(playback.release_errors(), 0);
-    // Single-open + lookahead + forward decoding keeps total seeks bounded (never double-open).
     assert!(
         playback.total_reseeks() <= CLIPS * 2 + 2,
         "too many reseeks across clip cuts: {}",

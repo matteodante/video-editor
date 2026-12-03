@@ -1,7 +1,3 @@
-/**
- * Effect Actions - Visual effect operations with undo/redo support.
- */
-
 import type { ItemEffect, VisualEffect } from '@/types/effects'
 import { useItemsStore } from '../items-store'
 import { useTimelineSettingsStore } from '../timeline-settings-store'
@@ -56,11 +52,6 @@ export function removeEffect(itemId: string, effectId: string): void {
   )
 }
 
-/**
- * Replace the full effects list on multiple items as one undo step.
- * Used for effect reordering and grade paste, where the new list is
- * derived from the existing one (retained effects keep their ids).
- */
 export function setItemEffects(updates: Array<{ itemId: string; effects: ItemEffect[] }>): void {
   execute(
     'SET_ITEM_EFFECTS',

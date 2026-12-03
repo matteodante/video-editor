@@ -17,24 +17,12 @@ import {
 type CaptionStylableItem = SubtitleSegmentItem | TextItem
 
 interface CaptionStyleControlsProps {
-  /**
-   * Items the controls should affect. Typically a single subtitle segment,
-   * but the panel handles multi-select by writing the same patch to each.
-   */
   items: CaptionStylableItem[]
   canvasWidth: number
   canvasHeight: number
   onApplyPatch?: (patch: Partial<CaptionStylableItem>) => void
 }
 
-/**
- * Caption / subtitle look-and-feel editor.
- *
- * Surfaces the typography subset shared between {@link TextItem} (captions)
- * and {@link SubtitleSegmentItem}: presets, color, font size, vertical
- * position, and a background-box toggle. Designed to be embedded inside a
- * larger section (e.g. {@link SubtitleSection}).
- */
 export const CaptionStyleControls = memo(function CaptionStyleControls({
   items,
   canvasWidth,
@@ -56,9 +44,6 @@ export const CaptionStyleControls = memo(function CaptionStyleControls({
 
   const applyPreset = useCallback(
     (preset: CaptionStylePreset) => {
-      // Resolve the preset's canvas-relative layout (font size, transform.y,
-      // etc.) into absolute values for THIS canvas, anchored to the
-      // first-selected item's existing transform so we preserve x/rotation.
       const baseTransform = items[0]?.transform
       const resolved = resolveCaptionStylePatch(preset, canvasWidth, canvasHeight, baseTransform)
       applyPatch(resolved as Partial<CaptionStylableItem>)
@@ -66,9 +51,6 @@ export const CaptionStyleControls = memo(function CaptionStyleControls({
     [applyPatch, canvasHeight, canvasWidth, items],
   )
 
-  // Prefer the first item as the canonical sample for displaying current
-  // values — multi-select with mismatched values shows the first's value
-  // and the user can override it for everyone in one click.
   const sample = items[0]
   const activePreset = useMemo(() => (sample ? detectActiveCaptionPreset(sample) : null), [sample])
 

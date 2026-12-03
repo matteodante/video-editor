@@ -31,16 +31,13 @@ import {
 } from './audio-eq-panel-values'
 import type { AudioEqPatch } from './audio-eq-curve-editor'
 
-/** The six bands the panel exposes, in the order they are laid out. */
 export type AudioEqBandKey = 'band1' | 'low' | 'lowMid' | 'highMid' | 'high' | 'band6'
 
-/** Bands whose frequency is pinned; the rest follow their control range. */
 type AudioEqBandFrequencySource =
   | { rangeKey: AudioEqGainBandControlKey }
   | { bounds: { minFrequencyHz: number; maxFrequencyHz: number } }
 
 interface AudioEqBandSlopeConfig {
-  /** Filter type that swaps the gain body for cut-slope buttons. */
   type: AudioEqFilterType
   field: keyof AudioEqPatch
   value: AudioEqCutSlopeDbPerOct | 'mixed'
@@ -48,13 +45,10 @@ interface AudioEqBandSlopeConfig {
 
 interface AudioEqBandConfig {
   key: AudioEqBandKey
-  /** Short label used by the compact row layout. */
   label: string
-  /** Full label used by the band cards. */
   title: string
   defaultType: AudioEqFilterType
   slope?: AudioEqBandSlopeConfig
-  /** Filter types that hide the band body entirely. */
   suppressedTypes: ReadonlyArray<AudioEqFilterType>
   type: AudioEqFilterType | 'mixed'
   enabled: boolean | 'mixed'
@@ -72,7 +66,6 @@ interface AudioEqBandConfig {
   qField: keyof AudioEqPatch
 }
 
-/** One band resolved for rendering: display values plus the band's wiring. */
 export interface AudioEqBandView {
   key: AudioEqBandKey
   label: string
@@ -82,12 +75,10 @@ export interface AudioEqBandView {
   frequencyHz: number | 'mixed'
   gainDb: number | 'mixed'
   q: number | 'mixed'
-  /** Cut-slope control, present only for the band types that use one. */
   slope: { field: keyof AudioEqPatch; value: AudioEqCutSlopeDbPerOct | 'mixed' } | null
   minFrequencyHz: number
   maxFrequencyHz: number
   rangeId: AudioEqControlRangeId | null
-  /** Control-range key of the band's frequency, or `null` when pinned. */
   rangeKey: AudioEqGainBandControlKey | null
   filterOptions: ReadonlyArray<AudioEqFilterType>
   coerceFilterType: (value: AudioEqFilterType) => AudioEqFilterType
@@ -102,7 +93,6 @@ export interface AudioEqBandView {
 
 const NO_SUPPRESSED_TYPES: ReadonlyArray<AudioEqFilterType> = Object.freeze([])
 
-/** Pinned frequency bounds of a band, plus the control range it sits in. */
 function getBandFrequencyBounds(
   source: AudioEqBandFrequencySource,
   frequencyHz: number | 'mixed',
@@ -135,7 +125,6 @@ function getBandFrequencyBounds(
   }
 }
 
-/** Resolves one band config into the view both layouts render from. */
 function defineBandView(
   config: AudioEqBandConfig,
   controlRanges: AudioEqGainBandControlRanges,
@@ -175,7 +164,6 @@ function defineBandView(
   }
 }
 
-/** The six bands of the panel, resolved for the current selection. */
 export function getAudioEqPanelBandViews(
   values: AudioEqDisplayValues,
   controlRanges: AudioEqGainBandControlRanges,
@@ -391,12 +379,10 @@ export function getAudioEqPanelBandViews(
   ]
 }
 
-/** Bands whose type still carries a gain value. */
 export function bandShowsGain(type: AudioEqFilterType): boolean {
   return type !== 'high-pass' && type !== 'low-pass' && type !== 'notch'
 }
 
-/** Bands whose type carries a Q factor. */
 export function bandShowsQ(type: AudioEqFilterType): boolean {
   return type === 'peaking'
 }

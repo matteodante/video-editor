@@ -29,11 +29,6 @@ function runScheduledUpdates(timestamp: number) {
   }
 }
 
-/**
- * Coalesces zoom and anchored-scroll canvas work onto display frames. Each
- * caller owns a stable key, so bursts retain only the latest snapshot callback
- * and can opt into a workload-aware sharp redraw cadence.
- */
 export function scheduleTimelineCanvasUpdate(
   key: object,
   run: () => void,

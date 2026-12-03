@@ -34,15 +34,8 @@ interface AudioSectionProps {
 
 const AUDIO_GAIN_DB_MIN = -60
 const AUDIO_GAIN_DB_MAX = 12
-// SoundTouch's WSOLA pipeline produces audible artifacts when the pitch factor
-// is reassigned at 60Hz. 50ms is still perceptually live but lets each window
-// settle between updates.
 const AUDIO_PITCH_LIVE_THROTTLE_MS = 50
 
-/**
- * Audio section - volume, EQ, and audio fades.
- * Shown for video and audio clips.
- */
 export function AudioSection({ items }: AudioSectionProps) {
   const { t } = useTranslation()
   const setPropertiesPreviewNew = useGizmoStore((s) => s.setPropertiesPreviewNew)

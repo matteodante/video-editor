@@ -29,7 +29,6 @@ function createMockPresenterHarness() {
 
   const createdTextures: Array<{ width: number; height: number; destroyed: boolean }> = []
   const submittedCalls: number[] = []
-  /** The GPU's answers to onSubmittedWorkDone, given when the test says the GPU has run the work. */
   const workDone: Array<() => void> = []
 
   const makeView = () => ({})
@@ -146,7 +145,6 @@ function createMockPresenterHarness() {
     for (const [, cb] of entries) cb(time)
   }
 
-  /** The GPU runs everything submitted so far; the presenter's answers settle before this returns. */
   const gpuDone = async () => {
     for (const resolve of workDone.splice(0)) resolve()
     for (let i = 0; i < 5; i += 1) await Promise.resolve()
@@ -192,7 +190,6 @@ describe('presenterMain', () => {
 
     expect(h.posted.some((m) => m.type === 'ready')).toBe(true)
 
-    // Enter playback and buffer one play frame (not enough for preroll=2).
     h.send({ type: 'playing', value: true })
     h.send({
       type: 'frame',
@@ -204,11 +201,9 @@ describe('presenterMain', () => {
       arrivedAbs: 1010,
     })
 
-    // Synchronous pause sets playing=false and empties queued play frames immediately.
     h.send({ type: 'playing', value: false })
     expect(h.closedPictures).toEqual([1])
 
-    // A fast still LRU hit from seek(42) arrives immediately (even before the next rAF).
     h.send({
       type: 'frame',
       n: 42,
@@ -219,7 +214,6 @@ describe('presenterMain', () => {
       arrivedAbs: 1020,
     })
 
-    // Next rAF tick must NOT drop frame 42; it was already presented immediately.
     h.flushRaf(100)
     const presented = h.posted.filter((m) => m.type === 'presented')
     expect(presented).toHaveLength(1)
@@ -245,7 +239,6 @@ describe('presenterMain', () => {
     h.send({ type: 'init', canvas: h.canvas as unknown as OffscreenCanvas, info: { frames: 100, rate: { num: 30, den: 1 }, preroll: 2 } })
     await h.waitForReady()
 
-    // a frame that reached the page after Electron's send of it timed out
     h.importExternalTexture.mockImplementationOnce(() => {
       throw new Error("Failed to execute 'importExternalTexture' on 'GPUDevice': Failed to import texture from video")
     })
@@ -295,12 +288,10 @@ describe('presenterMain', () => {
     })
     expect(h.submittedCalls).toHaveLength(1)
 
-    // Same integer size: must not assign canvas.width/height (which clears canvas) or re-submit.
     h.send({ type: 'size', width: 640, height: 360 })
     expect(h.getCanvasResizeCounts()).toEqual({ widthSets: 0, heightSets: 0 })
     expect(h.submittedCalls).toHaveLength(1)
 
-    // Actual size change: updates canvas dimensions and blits the retained shown texture.
     h.send({ type: 'size', width: 800, height: 450 })
     expect(h.getCanvasResizeCounts()).toEqual({ widthSets: 1, heightSets: 1 })
     expect(h.canvas.width).toBe(800)
@@ -318,7 +309,6 @@ describe('presenterMain', () => {
     await h.waitForReady()
 
     h.send({ type: 'playing', value: true })
-    // Uncached frame at tick 0 when audio clock is already 45 frames ahead (~1.5s) -> beyond old 30-frame cap
     h.send({
       type: 'frame',
       n: 0,
@@ -339,11 +329,9 @@ describe('presenterMain', () => {
       arrivedAbs: 1055,
       fromCache: false,
     })
-    // First rAF starts playback at n=0, tick=0
     h.flushRaf(66)
     expect(h.posted.some((m) => m.type === 'start' && m.first === 0 && m.request === 1)).toBe(true)
 
-    // Audio clock is at 1.5s (frame 45) while head queued frame is n=45 due 1500ms after start (errFrames ~ -44)
     h.send({
       type: 'audioClock',
       frame: 45,
@@ -356,11 +344,9 @@ describe('presenterMain', () => {
     const fallbehindEvents = h.posted.filter((m) => m.type === 'realtimeFallbehind')
     expect(fallbehindEvents).toHaveLength(1)
     expect(fallbehindEvents[0]).toMatchObject({ type: 'realtimeFallbehind', request: 1 })
-    // Drift >30 must pull `start` backward enough for frame 45 to catch up and present cleanly
     h.flushRaf(99)
     expect(h.posted.some((m) => m.type === 'presented' && m.n === 45)).toBe(true)
 
-    // Cached frames (`fromCache: true`) must NOT emit realtimeFallbehind
     h.posted.length = 0
     h.send({
       type: 'frame',
@@ -417,8 +403,6 @@ describe('presenterMain', () => {
     h.flushRaf(66)
     expect(h.posted.some((m) => m.type === 'presented' && m.n === 100)).toBe(true)
 
-    // Next frame arrives 1000ms later (slow uncached decode); due(tick=1)=99ms so videoFrameAtNow ~ 128,
-    // which used to mask the real lag even when audio was already at frame 118.
     h.send({
       type: 'frame',
       n: 101,
@@ -452,7 +436,6 @@ describe('presenterMain', () => {
     })
     await h.waitForReady()
 
-    // Stale audioClock sent while paused or before playing must be ignored once playing starts.
     h.send({
       type: 'audioClock',
       frame: 250,
@@ -475,7 +458,6 @@ describe('presenterMain', () => {
     h.flushRaf(33)
     expect(h.posted.some((m) => m.type === 'presented' && m.n === 0)).toBe(true)
 
-    // At 2x shuttle rate, apparent lag against audioClock must NOT emit realtimeFallbehind.
     h.send({
       type: 'audioClock',
       frame: 18,
@@ -486,7 +468,6 @@ describe('presenterMain', () => {
     h.flushRaf(66)
     expect(h.posted.filter((m) => m.type === 'realtimeFallbehind')).toHaveLength(0)
 
-    // Changing request clears stale audioClock from previous request and honors dynamic frames updates.
     h.send({ type: 'rate', rate: 1 })
     h.send({ type: 'frames', frames: 20 })
     h.send({
@@ -570,7 +551,6 @@ describe('resizeScopeCanvasWithRetention', () => {
       getContext: () => mainCtx,
     } as unknown as HTMLCanvasElement
 
-    // Identical backing size: early return, no canvas reset.
     expect(resizeScopeCanvasWithRetention(canvas, 400, 200, true)).toBe(false)
     expect(widthSetCount).toBe(0)
     expect(heightSetCount).toBe(0)
@@ -584,7 +564,6 @@ describe('resizeScopeCanvasWithRetention', () => {
       }),
     } as unknown as HTMLCanvasElement
 
-    // Real resize when drawn: snapshots before resize and draws back at new size.
     expect(
       resizeScopeCanvasWithRetention(canvas, 512, 256, true, () => snapshotCanvas),
     ).toBe(true)

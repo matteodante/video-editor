@@ -1,8 +1,3 @@
-//! Vello-based text, vector, and shadow rasterizer outputting straight-alpha `Picture`s in
-//! `Compositor`'s format (`Rgba16Float`), with 2-pass separable Gaussian shadows (supporting
-//! fractional offsets), one `vello_gpu::Renderer` for every picture size (a depth buffer per 64 px
-//! quantized size, max-8 LRU), and a bounded static picture LRU cache (64 MiB / 32 entries).
-
 use crate::compositing::Picture;
 use crate::pool::TexturePool;
 use editor_types::compose::{MaskCoverage, MaskSet, MaskShape};
@@ -165,7 +160,6 @@ fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
 }
 ";
 
-/// The premultiplied picture divided by its alpha, texel for texel (nothing where nothing was drawn).
 const STRAIGHTEN_WGSL: &str = r"
 @group(0) @binding(0) var picture: texture_2d<f32>;
 
@@ -179,9 +173,6 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
 }
 ";
 
-/// One direction of a shadow's blur. `params`: x the direction (0 across, 1 down), y the kind (0 a Gaussian of σ = z
-/// over w pixels each side; 1 a box of z pixels whose window starts w pixels before the texel), and `channel.x` the
-/// channel read (1 the alpha of the shape's 8-bit coverage, 0 the red of a blurred pass). Outside the texture: nothing.
 const SHADOW_BLUR_WGSL: &str = r"
 struct Pass {
     params: vec4<f32>,
@@ -229,8 +220,6 @@ fn fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 }
 ";
 
-/// A shadow laid over what was drawn: its colour (premultiplied) times its blurred coverage, sampled bilinearly
-/// back by `offset` (supporting fractional offsets) within padded `[bounds.x, bounds.y]`.
 const SHADOW_LAY_WGSL: &str = r"
 struct Lay {
     color: vec4<f32>,
@@ -262,8 +251,6 @@ fn fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 }
 ";
 
-/// Multiplies one rasterized mask (inverted when `params.x > 0.5`, times `params.y` opacity, reading
-/// alpha when `params.z > 0.5` or blurred red otherwise) into the running mask product (`r32float`).
 const MASK_COMBINE_WGSL: &str = r"
 struct Combine {
     params: vec4<f32>,
@@ -286,14 +273,11 @@ fn fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 }
 ";
 
-/// vello's renderer and its resources. Its pipelines depend only on the target's format (the target's size is a
-/// uniform it sets at each render), so one serves every picture size.
 struct Vello {
     renderer: vello_gpu::Renderer,
     resources: vello_gpu::Resources,
 }
 
-/// A fullscreen pass's pipeline and the layout of its bind group (a texture, then a uniform buffer when it has one).
 struct Pass {
     layout: wgpu::BindGroupLayout,
     pipeline: wgpu::RenderPipeline,
@@ -305,8 +289,6 @@ struct CachedPicture {
     picture: Picture,
 }
 
-/// Draws texts' and shapes' pictures; one per engine, with one vello renderer (made by [`Self::warm`] or the first
-/// picture drawn), a depth buffer per quantized size (max 8) and a bounded 64 MiB / 32-entry static picture LRU cache.
 pub struct TextPainter {
     format: wgpu::TextureFormat,
     straighten: Pass,
@@ -315,18 +297,15 @@ pub struct TextPainter {
     mask_combine: Pass,
     pool: TexturePool,
     vello: Option<Vello>,
-    /// The depth buffer of each quantized picture size, the most recently used last.
     depths: Vec<((u16, u16), wgpu::TextureView)>,
     cache: Vec<CachedPicture>,
     cache_bytes: usize,
 }
 
-/// vello's colour for `[r, g, b, a]`, straight, as the paint gives it.
 fn color([r, g, b, a]: [f32; 4]) -> Color {
     Color::new([r, g, b, a])
 }
 
-/// The glyphs' outlines as one path.
 fn path(verbs: &[PathVerb]) -> BezPath {
     let p = |[x, y]: [f32; 2]| (f64::from(x), f64::from(y));
     let mut path = BezPath::new();
@@ -342,7 +321,6 @@ fn path(verbs: &[PathVerb]) -> BezPath {
     path
 }
 
-/// `shape` filled into `scene` with its current paint (or its own linear gradient when `LinearGradientFill`).
 fn fill_shape(scene: &mut vello_gpu::Scene, shape: &TextShape) -> Result<(), String> {
     match shape {
         TextShape::Rect { rect, radius } => {
@@ -383,7 +361,6 @@ fn fill_shape(scene: &mut vello_gpu::Scene, shape: &TextShape) -> Result<(), Str
             scene.fill_path(&path(verbs));
         }
         TextShape::Bold { path: verbs, width } => {
-            // the outline and its stroke, both filled: one shape, as Skia's stroke-and-fill makes it
             scene.set_fill_rule(Fill::NonZero);
             let outline = path(verbs);
             scene.fill_path(&outline);
@@ -451,7 +428,6 @@ fn fill_shape(scene: &mut vello_gpu::Scene, shape: &TextShape) -> Result<(), Str
     Ok(())
 }
 
-/// Clean 2-pass separable Gaussian shadow blur (σ = blur / 2), or 1-pass copy when blur <= 0.
 fn blur_passes(shadow: &Shadow) -> Vec<[f32; 4]> {
     if shadow.blur <= 0.0 {
         return vec![[0.0, 1.0, 1.0, 0.0]];
@@ -462,9 +438,6 @@ fn blur_passes(shadow: &Shadow) -> Vec<[f32; 4]> {
 }
 
 impl TextPainter {
-    /// A painter whose pictures are in `format` (the compositor's), owning a dedicated 64 MiB
-    /// texture pool so immediate `queue.submit` rasterization never aliases textures from an open
-    /// frame `CommandEncoder`.
     pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
         let pool = TexturePool::with_budget_bytes(64 * 1024 * 1024);
         let pass = |label: &str, wgsl: &str, uniform: bool, target: wgpu::ColorTargetState| {
@@ -628,7 +601,6 @@ impl TextPainter {
         }
     }
 
-    /// Clear cached static pictures (returning pooled textures).
     pub fn clear_cache(&mut self) {
         self.cache.clear();
         self.cache_bytes = 0;
@@ -664,14 +636,12 @@ impl TextPainter {
         });
     }
 
-    /// Compiles vello's pipelines now rather than at the first picture drawn (about 0.2 s on Windows' D3D12).
     pub fn warm(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
         self.vello(device, queue);
     }
 
     fn vello(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) -> &mut Vello {
         self.vello.get_or_insert_with(|| {
-            // the size only seeds the target-size uniform, which each render sets to its target's
             let (renderer, resources) = vello_gpu::Renderer::new(
                 device,
                 queue,
@@ -688,7 +658,6 @@ impl TextPainter {
         })
     }
 
-    /// The depth buffer for pictures of `size`.
     fn depth(
         &mut self,
         device: &wgpu::Device,
@@ -714,8 +683,6 @@ impl TextPainter {
         self.depths.last().expect("just inserted").1.clone()
     }
 
-    /// `scene` rendered by vello into `target`, cleared first or drawn over it, and submitted (vello writes its buffers
-    /// through the queue).
     fn render(
         &mut self,
         device: &wgpu::Device,
@@ -750,8 +717,6 @@ impl TextPainter {
         Ok(())
     }
 
-    /// A fullscreen pass of `pass` from `source` into `target`, with `uniform` as its bind group's buffer when it has
-    /// one.
     #[allow(clippy::too_many_arguments)]
     fn fullscreen(
         device: &wgpu::Device,
@@ -798,7 +763,6 @@ impl TextPainter {
         rp.draw(0..3, 0..1);
     }
 
-    /// A uniform buffer holding `values`.
     fn uniform(device: &wgpu::Device, queue: &wgpu::Queue, values: &[f32; 8]) -> wgpu::Buffer {
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("text shadow uniform"),
@@ -811,10 +775,6 @@ impl TextPainter {
         buffer
     }
 
-    /// One or more consecutive shadow draws sharing `shadow` and RGB laid over `drawn` (cleared first when `clear`).
-    /// Single-draw calls keep full 8-bit coverage precision (`alpha = 1.0` in coverage, `draw.color` in `lay`);
-    /// multi-draw batches (e.g. per-glyph `textMotion` shadows) rasterize all glyphs into one coverage texture and
-    /// blur once instead of allocating and blurring per glyph.
     #[allow(clippy::too_many_arguments)]
     fn shadow_batch(
         &mut self,
@@ -826,7 +786,6 @@ impl TextPainter {
         drawn: &wgpu::TextureView,
         clear: bool,
     ) -> Result<(), String> {
-        // the shape's coverage is taken around the canvas too, so a glyph beside it casts its shadow onto it
         let ox = shadow.offset[0].abs().ceil() as u32;
         let oy = shadow.offset[1].abs().ceil() as u32;
         let reach = ox.max(oy) + (2.0 * shadow.blur).ceil() as u32 + 4;
@@ -932,8 +891,6 @@ impl TextPainter {
         Ok(())
     }
 
-    /// Render `paint` at `size` into a straight-alpha pooled `Picture` (serving hits from the
-    /// bounded static picture LRU cache).
     pub fn paint(
         &mut self,
         device: &wgpu::Device,
@@ -959,7 +916,6 @@ impl TextPainter {
             wgpu::TextureFormat::Rgba8Unorm,
             usage,
         );
-        // the draws between two shadows go to vello in one scene, each shadow after them
         let mut drawn_once = false;
         let mut batch: Vec<&TextDraw> = Vec::new();
         let flush =
@@ -1044,12 +1000,6 @@ impl TextPainter {
         Ok(out)
     }
 
-    /// Rasterize and blur all non-analytic masks (polygon/Bezier outlines or any feathered mask)
-    /// in `masks` at canvas `(width, height)` using `vello_gpu` and 2-pass separable Gaussian
-    /// blur, serving steady-state static masks from the bounded static LRU cache.
-    ///
-    /// Returns `Ok(None)` when `masks` contains only unfeathered axis-aligned `Rect` / `FillRect`
-    /// masks (which `Compositor` evaluates analytically in O(1)).
     pub fn rasterize_masks(
         &mut self,
         device: &wgpu::Device,
@@ -1380,7 +1330,6 @@ mod tests {
             ],
         };
 
-        // 15 distinct 64 px size buckets should never let `depths` exceed MAX_DEPTHS (8)
         for i in 0..15u32 {
             let w = 100 + i * 70;
             let h = 100 + i * 70;
@@ -1394,7 +1343,6 @@ mod tests {
             painter.depths.len()
         );
 
-        // Repeat paint at identical size hits static picture cache without growing cache len
         let before_entries = painter.cache.len();
         let before_bytes = painter.cache_bytes;
         let _ = painter
@@ -1407,7 +1355,6 @@ mod tests {
         assert_eq!(painter.cache.len(), 0);
         assert_eq!(painter.cache_bytes, 0);
 
-        // Analytic-only Rect mask returns None; feathered polygon mask rasterizes and caches cleanly
         let rect_only = MaskSet {
             count: 1,
             masks: {

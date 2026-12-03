@@ -110,20 +110,6 @@ function normalizeLegacySourceStart(item: TimelineItem): void {
   }
 }
 
-/**
- * The speed curve's invariants on every write (design 7.1, 4.1): the keys are pinned to the
- * clip's duration and the clip's `speed` becomes the curve's average, so every length
- * calculation (`timelineToSourceFrames`, trims, ripples, the schema) returns the curve's
- * source span without knowing about curves. A curve the normaliser cannot repair is dropped
- * and `speed` is left as it was.
- *
- * A curve that holds one speed is that speed (review finding T6): it is stored as no curve and
- * that speed, so the preview and the export both play it as the clip of one speed, pitch kept.
- *
- * A reversed clip's curve is dropped here, not repaired: v1 hides a curve on a reversed clip
- * (its source mapping runs backwards, design 7.1, section 4.6) and the render path ignores the
- * field there, so the clip keeps its constant `speed` — the average the curve last wrote.
- */
 function normalizeSpeedCurveFields(item: TimelineItem): void {
   const curve = item.speedCurve
   if (curve === undefined) {
@@ -141,12 +127,6 @@ function normalizeSpeedCurveFields(item: TimelineItem): void {
   item.speed = speedOfCurve(normalized)
 }
 
-/**
- * The cut's remainder (design 7.1, section 4.6; review finding T4): kept on a forward video or
- * audio clip of a media source as a reduced fraction in `[0, 1)` — an old project's double read
- * as the nearest fraction up to 1,000,000 — and dropped everywhere else: a reversed clip's
- * mapping runs backwards, and a composition's time is not source frames.
- */
 function normalizeSourceFrameOffsetField(item: TimelineItem): void {
   if (item.sourceFrameOffset === undefined) {
     delete item.sourceFrameOffset
@@ -165,8 +145,6 @@ function normalizeSourceFrameOffsetField(item: TimelineItem): void {
 }
 
 export function normalizeFrameFields<T extends TimelineItem>(item: T): T {
-  // Start from a shallow copy so the optional-clamp loop can rewrite fields
-  // in place without mutating the caller's object.
   const normalized = { ...item } as Record<string, unknown>
   normalized.from = roundFrame(item.from)
   normalized.durationInFrames = roundDuration(item.durationInFrames)
@@ -200,11 +178,6 @@ export function normalizeItemUpdates(updates: Partial<TimelineItem>): Partial<Ti
     normalized.strokeWidth = MIN_ENABLED_STROKE_WIDTH
   }
 
-  // DroneClean: no `sourceStart = 0` back-fill here. A patch that sets only `sourceEnd` (a speed
-  // curve edit does) leaves the clip's own start alone; a legacy end-only item still gets 0 from
-  // `normalizeLegacySourceStart` once the patch is merged (`normalizeFrameFields`). In a patch the
-  // back-fill moved every trimmed clip given a curve to the file's first frame (19 Nov 2026).
-
   return normalized as Partial<TimelineItem>
 }
 
@@ -216,13 +189,6 @@ export function normalizeTrack(track: TimelineTrack): TimelineTrack {
   }
 }
 
-/**
- * Trim a subtitle segment from its start: re-anchor every cue's time so the
- * new `from` becomes 0, dropping cues entirely before the new boundary and
- * clamping cues that straddle it.
- *
- * `clampedAmount` is in timeline frames — positive means trimming inward.
- */
 export function trimSubtitleCuesAtStart(
   item: SubtitleSegmentItem,
   clampedAmount: number,
@@ -232,7 +198,7 @@ export function trimSubtitleCuesAtStart(
   const offsetSeconds = clampedAmount / timelineFps
   const nextCues: SubtitleSegmentItem['cues'] = []
   for (const cue of item.cues) {
-    if (cue.endSeconds <= offsetSeconds) continue // entirely outside new window
+    if (cue.endSeconds <= offsetSeconds) continue
     const startSeconds = Math.max(0, cue.startSeconds - offsetSeconds)
     const endSeconds = cue.endSeconds - offsetSeconds
     if (endSeconds <= startSeconds) continue
@@ -241,10 +207,6 @@ export function trimSubtitleCuesAtStart(
   return { cues: nextCues }
 }
 
-/**
- * Trim a subtitle segment from its end: drop cues past the new duration and
- * clamp cues that straddle the boundary.
- */
 export function trimSubtitleCuesAtEnd(
   item: SubtitleSegmentItem,
   newDurationFrames: number,

@@ -4,10 +4,6 @@ import { mapWithConcurrency } from '@/shared/utils/async-utils'
 
 const logger = createLogger('MediaLibraryService')
 
-/**
- * Safe wrapper around workspace-fs readMediaSource that never throws —
- * used as a last-resort fallback in getMediaFile.
- */
 async function readMediaSourceSafe(id: string): Promise<Blob | null> {
   try {
     return await readMediaSource(id)
@@ -17,11 +13,6 @@ async function readMediaSourceSafe(id: string): Promise<Blob | null> {
   }
 }
 
-/**
- * Fire-and-forget mirror of a successfully-read source file into the
- * workspace folder so other origins (and coding agents) can read the
- * bytes from disk. No-op when already mirrored.
- */
 function mirrorSourceToWorkspaceInBackground(
   id: string,
   blob: Blob,
@@ -48,11 +39,9 @@ import {
   getThumbnailByMediaId,
   getThumbnailsByMediaIds,
   deleteThumbnailsByMediaId,
-  // v3: Content-addressable storage
   incrementContentRef,
   decrementContentRef,
   deleteContent,
-  // v3: Project-media associations
   associateMediaWithProject,
   removeMediaBatchFromProject as removeMediaBatchFromProjectDB,
   removeMediaFromProject as removeMediaFromProjectDB,
@@ -107,49 +96,27 @@ export { FileAccessError } from './file-access'
 const IMPORT_BACKGROUND_WARM_DELAY_MS = 600
 const IMPORT_BACKGROUND_HEAVY_DELAY_MS = 2200
 
-/**
- * A media file the desktop shell named by absolute path and serves on the app's
- * own scheme (task 2.2, design §4.5). Structurally the shell bridge's
- * `DesktopMediaFile`: the page module `src/studio/agent/media.ts` passes what
- * `mediaPaths.describe` answered straight through.
- */
 export interface LinkedPathSource {
-  /** Real path of the file on disk. */
   readonly path: string
-  /** Base name, used as the media library's title. */
   readonly name: string
-  /** Size in bytes. */
   readonly size: number
-  /** Modification time, epoch milliseconds (`File.lastModified`). */
   readonly lastModified: number
-  /** `droneclean://app/__media/<id>`, read with `Range` by the probe. */
   readonly url: string
 }
 
-/**
- * Probes in flight at once during a path import. Two 4K thumbnails at a time
- * keeps the memory of six 3.8 GB clips far below one copy of one of them.
- */
 const LINKED_PATH_PROBE_CONCURRENCY = 2
 
-/** What a path import's probe found: the MIME type, the metadata and a thumbnail. */
 interface LinkedPathProbe {
   readonly mimeType: string
   readonly metadata: VideoMetadata | AudioMetadata | ImageMetadata
   readonly thumbnail?: Blob
 }
 
-/** A source to import, with the library record the project already has for it. */
 interface PlannedLinkedPath {
   readonly source: LinkedPathSource
   readonly existing?: MediaMetadata
 }
 
-/**
- * The record a path import reuses instead of creating a second one: the same
- * file already recorded by its path, or the record a picker made of the same
- * name, size and modification time (the identity the handle import dedupes by).
- */
 function findExistingMediaForPath(
   media: readonly MediaMetadata[],
   source: LinkedPathSource,
@@ -164,7 +131,6 @@ function findExistingMediaForPath(
   )
 }
 
-/** The fields a video probe adds to a library record. */
 function applyVideoProbeFields(record: MediaMetadata, metadata: VideoMetadata): void {
   record.droneModel = metadata.droneModel
   record.fps = metadata.fps
@@ -177,7 +143,6 @@ function applyVideoProbeFields(record: MediaMetadata, metadata: VideoMetadata): 
   record.gopInterval = metadata.gopInterval
 }
 
-/** A duration or dimension a probe reported, or 0 for a media kind that has none. */
 function probeNumber(
   metadata: VideoMetadata | AudioMetadata | ImageMetadata,
   field: 'duration' | 'width' | 'height',
@@ -299,11 +264,6 @@ function parseMediaImportUrl(input: string): URL {
   return parsedUrl
 }
 
-/**
- * Turn a provider-supplied animation title into a safe base file name.
- * Strips filesystem-hostile characters, collapses whitespace, and caps the
- * length so metadata stays tidy. Falls back to a generic name when empty.
- */
 function sanitizeLottieFileName(rawName: string | undefined): string {
   const cleaned = (rawName ?? '')
     .trim()
@@ -314,20 +274,6 @@ function sanitizeLottieFileName(rawName: string | undefined): string {
   return cleaned.length > 0 ? cleaned : 'lottie-animation'
 }
 
-/**
- * Media Library Service - Coordinates handle/OPFS media access with
- * workspace-backed metadata, thumbnails, and derived caches.
- *
- * Includes in-memory thumbnail URL cache to prevent flicker on re-renders.
- *
- * Provides atomic operations for media management while keeping origin-scoped
- * sources and the workspace folder in sync.
- */
-
-/**
- * Decode an audio blob to read its exact duration in seconds. Falls back to the
- * provided value when Web Audio is unavailable or decoding fails.
- */
 async function decodeAudioDurationSeconds(blob: Blob, fallbackSeconds: number): Promise<number> {
   const safeFallback = Math.max(0, fallbackSeconds)
   const Ctor =
@@ -367,10 +313,6 @@ function resolveGeneratedThumbnailSize(
   )
 }
 
-/**
- * `options.fps` wins over the probed rate: the caller (frame interpolation) computes the
- * output rate exactly, which beats estimating it back off the encoded packet timestamps.
- */
 function buildGeneratedVideoMetadata(
   file: File,
   mimeType: string,
@@ -406,21 +348,6 @@ function buildGeneratedVideoMetadata(
   }
 }
 
-/**
- * The path a relink names for its record: the picked file's absolute path, for
- * the records that keep one. A media linked by its path is reached through
- * that path, never through a handle (`getMediaFile` reads no bytes for it),
- * so a relink that keeps the old path leaves the record pointing at the moved
- * file and the media comes back broken on the next resolution.
- *
- * The picker cannot name the picked file's path: Electron's
- * `webUtils.getPathForFile` reads the paths of files an `<input>` or a drop
- * carried, and returns the empty string for a `FileSystemFileHandle`'s file —
- * the packaged e2e measures exactly that. A path record can therefore not be
- * re-pointed from the Missing Media dialog (yet: a native picker, as an
- * additive member of the shell's bridge, is the follow-up), and the call says
- * so instead of silently succeeding and re-breaking.
- */
 function relinkedPath(
   media: Pick<MediaMetadata, 'storageType' | 'fileName'>,
   file: File,
@@ -439,12 +366,6 @@ function relinkedPath(
 }
 
 class MediaLibraryService {
-  /**
-   * In-memory cache for thumbnail blob URLs to prevent flicker on re-renders.
-   * `marker` is the media's `thumbnailId` change-token at the time the URL was
-   * created; a changed marker invalidates the entry so regenerated thumbnails
-   * are re-read from disk instead of served stale.
-   */
   private thumbnailUrlCache = new Map<string, { url: string; marker: string | undefined }>()
   private preparationPromises = new Map<string, Set<Promise<void>>>()
 
@@ -456,20 +377,9 @@ class MediaLibraryService {
     await Promise.allSettled(promises)
   }
 
-  /**
-   * Parse a Lottie JSON file into the intrinsic fields needed to populate a
-   * `MediaMetadata` record. Lottie can't go through the metadata worker's
-   * `createImageBitmap` path (it's JSON, not a rasterizable image), so this
-   * runs on the main thread — mirroring the SVG main-thread thumbnail fallback.
-   *
-   * Uses the WASM-free `lottie-metadata` module (fflate unzip for `.lottie`),
-   * so no dotlottie-web WASM is pulled into the import path.
-   */
   private async parseLottieFile(
     file: File,
   ): Promise<{ width: number; height: number; fps: number; duration: number }> {
-    // Read raw bytes so we can handle both `.json` Lottie and `.lottie`
-    // (dotLottie ZIP archive) — `parseLottieFileBytes` auto-detects the format.
     const bytes = new Uint8Array(await file.arrayBuffer())
     const meta = parseLottieFileBytes(bytes)
     if (!meta) {
@@ -484,11 +394,6 @@ class MediaLibraryService {
     }
   }
 
-  /**
-   * Render a representative frame of a Lottie to a thumbnail blob (fit within
-   * 320px, preserving aspect). Lazily imports the dotlottie-web renderer so the
-   * WASM isn't pulled into the import path unless a Lottie is actually imported.
-   */
   private async generateLottieThumbnailBlob(
     file: File,
     width: number,
@@ -553,11 +458,6 @@ class MediaLibraryService {
     }
   }
 
-  /**
-   * Clear the filmstrip cache for a fully-dereferenced media item. Removes
-   * both the OPFS primary copy and the workspace-folder mirror so the
-   * workspace stays tidy after the last project using this media is gone.
-   */
   private async clearFilmstripCacheSafely(mediaId: string): Promise<void> {
     try {
       const { filmstripCache } = await importFilmstripCache()
@@ -567,11 +467,6 @@ class MediaLibraryService {
     }
   }
 
-  /**
-   * Clear waveform caches for a fully-dereferenced media item. Removes
-   * the in-memory LRU entry, the persisted binned waveform cache, and the
-   * OPFS + workspace-folder multi-resolution mirrors.
-   */
   private async clearWaveformCacheSafely(mediaId: string): Promise<void> {
     try {
       const { waveformCache } = await importWaveformCache()
@@ -623,8 +518,6 @@ class MediaLibraryService {
       return
     }
 
-    // If contentHash is missing but opfsPath exists, delete the OPFS file directly
-    // to avoid orphaning files that were stored without content-addressing.
     if (!media.contentHash) {
       if (media.opfsPath) {
         try {
@@ -683,9 +576,7 @@ class MediaLibraryService {
     options: {
       isVideo: boolean
       previewAudioCodec?: string
-      /** A fresh import (not a duplicate): its filmstrip, motion data and, if asked, proxy go through the side-work scheduler. */
       freshImport?: boolean
-      /** A file linked by path has no `File`: the shell's media-route URL is what the side work reads. */
       sourceUrl?: string
     },
   ): void {
@@ -754,8 +645,6 @@ class MediaLibraryService {
 
     const resolvedMimeType = getMimeType(file)
 
-    // Lottie is JSON/ZIP, not a rasterizable image — parse metadata and render a
-    // thumbnail on the main thread (mirrors the SVG fallback), skipping the worker.
     if (isLottieMime(resolvedMimeType)) {
       const lottie = await this.parseLottieFile(file)
       const thumb = await this.generateLottieThumbnailBlob(file, lottie.width, lottie.height)
@@ -874,19 +763,6 @@ class MediaLibraryService {
     }
   }
 
-  /**
-   * Import an in-memory microphone recording (webm/opus, ogg/opus, or mp4) into
-   * OPFS-backed storage for the timeline voiceover feature. Returns metadata
-   * whose `duration` is always finite and positive.
-   *
-   * Mirrors the audio branch of {@link importMediaFileToOpfs} but is resilient to
-   * headerless `MediaRecorder` output, whose container duration frequently probes
-   * as `0`/`Infinity` and would otherwise poison downstream waveform/trim math.
-   * Duration is resolved once, here, from the best available source:
-   * mediabunny probe → sample-accurate `decodeAudioData` → the recorder's wall
-   * clock (`fallbackDurationMs`). The caller then reuses the returned `duration`
-   * instead of decoding again.
-   */
   async importRecordedAudio(
     file: File,
     projectId: string,
@@ -896,9 +772,6 @@ class MediaLibraryService {
       throw new Error('No project selected')
     }
 
-    // Strip codec parameters (MediaRecorder yields `audio/webm;codecs=opus`) and
-    // fall back to a WebM/Opus container so the media library classifies the
-    // take as audio rather than "unknown".
     const rawMimeType = file.type || getMimeType(file)
     const resolvedMimeType = (rawMimeType.split(';')[0]?.trim() || 'audio/webm').replace(
       /^video\/webm$/,
@@ -927,8 +800,6 @@ class MediaLibraryService {
 
     let duration = Number.isFinite(probedDuration) && probedDuration > 0 ? probedDuration : 0
     if (duration <= 0) {
-      // Probe was unusable (common for headerless WebM) — decode for an exact
-      // duration, then fall back to the recorder's wall-clock timer.
       duration = await decodeAudioDurationSeconds(file, options.fallbackDurationMs / 1000)
     }
 
@@ -961,7 +832,6 @@ class MediaLibraryService {
       thumbnailHeight: thumbnailBlob ? 180 : undefined,
     })
 
-    // Schedules waveform decode so the clip renders its waveform like any audio.
     this.schedulePostImportWork(file, persistedMedia, {
       isVideo: false,
       previewAudioCodec: probedCodec,
@@ -1020,26 +890,15 @@ class MediaLibraryService {
     })
   }
 
-  /**
-   * Get all media items from workspace storage
-   */
   async getAllMedia(): Promise<MediaMetadata[]> {
     return getAllMediaDB()
   }
 
-  /**
-   * Get a single media item by ID
-   */
   async getMedia(id: string): Promise<MediaMetadata | null> {
     const media = await getMediaDB(id)
     return media || null
   }
 
-  /**
-   * The library record an import writes from its probe. The handle import and
-   * the path import record the same fields; they differ only in how the source
-   * is reached (`fileHandle` against `filePath` + `storageType: 'path'`).
-   */
   private buildImportedMediaRecord(
     id: string,
     source: {
@@ -1086,25 +945,11 @@ class MediaLibraryService {
     return record
   }
 
-  /**
-   * Import media using FileSystemFileHandle (instant, no copy)
-   *
-   * This is the preferred method for local-first experience. The file stays
-   * on the user's disk and is read on-demand. No copying or uploading.
-   *
-   * Duplicate detection: If a file with the same name and size already exists
-   * in the project, returns the existing media with `isDuplicate: true`.
-   *
-   * @param handle - FileSystemFileHandle from showOpenFilePicker
-   * @param projectId - The project to associate the media with
-   * @returns MediaMetadata with optional isDuplicate flag
-   */
   async importMediaWithHandle(
     handle: FileSystemFileHandle,
     projectId: string,
     options?: { storageMode?: 'copy' | 'link' },
   ): Promise<MediaMetadata & { isDuplicate?: boolean; hasUnsupportedCodec?: boolean }> {
-    // Stage 1: Get file from handle (instant)
     const hasPermission = await ensureFileHandlePermission(handle)
     if (!hasPermission) {
       throw new FileAccessError('Permission denied to access file', 'permission_denied')
@@ -1116,33 +961,13 @@ class MediaLibraryService {
       return this.importMediaFileToOpfs(file, projectId)
     }
 
-    // The desktop shell reports the real path of a file that lives on disk;
-    // the browser has no path to report. Recorded on the media and in the
-    // `source.link.json` descriptor, never used to read bytes here.
     const filePath = getLinkedFilePath(file)
 
-    // Stage 2: Validation
     const validationResult = await validateMediaFileContent(file)
     if (!validationResult.valid) {
       throw new Error(validationResult.error)
     }
 
-    // Stage 3a: Cross-workspace dedup by (fileName + fileSize + lastModified).
-    // A File's triple-tuple is effectively unique: the same bytes re-saved
-    // bumps lastModified, and two different files sharing name + exact byte
-    // size + exact mtime is a practical non-occurrence. Zero file I/O — all
-    // three fields come from File metadata — so unique imports pay nothing.
-    // A match reuses the existing media record across projects instead of
-    // re-mirroring the bytes into a fresh `media/{id}/` directory.
-    //
-    // `isDuplicate` is only set when the matched media is already in THIS
-    // project. Cross-project reuse (new project importing the same file) is
-    // a successful import from the UI's perspective — the media just happens
-    // to already live in the workspace, so we associate and return it as a
-    // regular import result. `getAllMedia` includes media whose only project
-    // is trashed; re-associating into the new project effectively brings
-    // those records forward, and the trash sweep's ref-counted delete still
-    // keeps the bytes alive because the new project now references them.
     const workspaceMedia = await getAllMediaMetadataDB()
     const workspaceDuplicate = workspaceMedia.find(
       (m) =>
@@ -1163,11 +988,8 @@ class MediaLibraryService {
         })
       }
       if (resolvedDuplicate.storageType === 'handle') {
-        // Linked media: record the external file, never mirror its bytes.
         await persistMediaSourceLink(resolvedDuplicate.id, file, filePath)
       } else {
-        // Workspace/OPFS records from older builds: keep the durable copy up
-        // to date (a no-op when it already exists).
         mirrorSourceToWorkspaceInBackground(resolvedDuplicate.id, file, file.name)
       }
       this.schedulePostImportWork(file, resolvedDuplicate, {
@@ -1184,10 +1006,6 @@ class MediaLibraryService {
       return { ...resolvedDuplicate, isDuplicate: alreadyInThisProject }
     }
 
-    // Stage 3b: Project-scoped name+size fallback for legacy records missing
-    // `fileLastModified` (imported before that field was persisted). Only
-    // fires for records already in the current project — cross-project
-    // reuse is covered by 3a.
     const projectMediaIds = await getProjectMediaIds(projectId).catch(() => [] as string[])
     const projectMediaIdSet = new Set(projectMediaIds)
     const projectMedia = workspaceMedia.filter((media) => projectMediaIdSet.has(media.id))
@@ -1195,9 +1013,6 @@ class MediaLibraryService {
       (m) =>
         m.fileName === file.name &&
         m.fileSize === file.size &&
-        // Only consider legacy records that lack `fileLastModified` — current
-        // records with a different mtime must not be collapsed onto the new
-        // file since they describe different bytes.
         (m.fileLastModified === null || m.fileLastModified === undefined),
     )
     if (existingMedia) {
@@ -1234,11 +1049,8 @@ class MediaLibraryService {
       return { ...refreshedMedia, isDuplicate: true }
     }
 
-    // Stage 4: Process media in worker (metadata + thumbnail in one pass, off main thread)
     const resolvedMimeType = getMimeType(file)
 
-    // Lottie is JSON/ZIP, not a rasterizable image — parse metadata and render a
-    // thumbnail on the main thread (mirrors the SVG fallback), skipping the worker.
     if (isLottieMime(resolvedMimeType)) {
       const lottie = await this.parseLottieFile(file)
       const id = crypto.randomUUID()
@@ -1300,9 +1112,6 @@ class MediaLibraryService {
       { thumbnailTimestamp: 1, fastMetadata: true },
     )
 
-    // Stage 5: Save thumbnail if generated
-    // SVG thumbnails can't be generated in the worker (createImageBitmap doesn't
-    // support SVGs in workers), so fall back to main-thread generation.
     let thumbnailBlob = thumbnail
     if (!thumbnailBlob && resolvedMimeType === 'image/svg+xml') {
       try {
@@ -1329,10 +1138,8 @@ class MediaLibraryService {
       }
     }
 
-    // Check for unsupported audio codec (included in metadata from worker)
     const codecCheck = mediaProcessorService.hasUnsupportedAudioCodec(metadata)
 
-    // Stage 6: Save metadata with the file handle-backed source reference
     const mediaMetadata: MediaMetadata = this.buildImportedMediaRecord(
       id,
       filePath
@@ -1357,10 +1164,8 @@ class MediaLibraryService {
 
     await createMediaDB(mediaMetadata)
 
-    // Linked media: the workspace records the external file, never its bytes.
     await persistMediaSourceLink(id, file, filePath)
 
-    // Stage 7: Associate with project
     await associateMediaWithProject(projectId, id)
 
     const previewAudioCodec =
@@ -1381,9 +1186,6 @@ class MediaLibraryService {
     }
   }
 
-  /**
-   * Import multiple files using FileSystemFileHandles (instant, no copy)
-   */
   async importMediaBatchWithHandles(
     handles: FileSystemFileHandle[],
     projectId: string,
@@ -1418,28 +1220,6 @@ class MediaLibraryService {
     return results
   }
 
-  /**
-   * Import the media an agent named by absolute path (task 2.2 slice 5, design
-   * §4.5).
-   *
-   * A path cannot become a `File`/`FileSystemFileHandle` in the page, so the
-   * shell serves the bytes on `droneclean://app/__media/{id}` and the worker
-   * probes that URL with mediabunny's `UrlSource` (`processMediaFromUrl`), the
-   * same probe task 1.2 gave the headless harness. The record is
-   * `storageType: 'path'` with `filePath`; the workspace gets only the small
-   * `source.link.json` descriptor, never the bytes.
-   *
-   * A source already in the library — by its path, or by the name, size and
-   * modification time the handle import records — is associated with the
-   * project and returned, so an agent naming a clip the user already imported
-   * does not create a second record. Every new source is probed before any
-   * record is written: one unreadable file fails the call whole, naming the
-   * file, instead of leaving half an import behind.
-   *
-   * @param sources - what the desktop shell's `mediaPaths.describe` answered
-   * @param projectId - the project to associate the media with
-   * @returns one record per source, in the order given
-   */
   async importLinkedPaths(
     sources: readonly LinkedPathSource[],
     projectId: string,
@@ -1482,7 +1262,6 @@ class MediaLibraryService {
     return imported
   }
 
-  /** Probe one path-served file through the media worker; a failure names the file. */
   private async probeLinkedPath(source: LinkedPathSource): Promise<LinkedPathProbe> {
     const mimeType = getMimeType({ name: source.name, type: '' })
     if (getMediaType(mimeType) === 'unknown') {
@@ -1501,10 +1280,6 @@ class MediaLibraryService {
     }
   }
 
-  /**
-   * Probe every new source, two at a time. The first failure stops the queue and
-   * is thrown, so a call never leaves half its records behind.
-   */
   private async probeLinkedPaths(
     planned: readonly PlannedLinkedPath[],
   ): Promise<Map<string, LinkedPathProbe>> {
@@ -1528,10 +1303,6 @@ class MediaLibraryService {
     return probes
   }
 
-  /**
-   * Write one probed path record: its thumbnail, the record itself and the
-   * `source.link.json` descriptor that says which external file it points at.
-   */
   private async writeLinkedPathRecord(
     source: LinkedPathSource,
     probe: LinkedPathProbe,
@@ -1569,8 +1340,6 @@ class MediaLibraryService {
       thumbnailId,
     )
     await createMediaDB(record)
-    // The workspace records which external file the media points at; its bytes
-    // stay where the user keeps them.
     await writeMediaSourceLink(id, {
       version: 1,
       fileName: source.name,
@@ -1582,16 +1351,6 @@ class MediaLibraryService {
     return record
   }
 
-  /**
-   * Import media from a direct URL.
-   *
-   * Since remote URLs do not provide a durable FileSystemFileHandle, the
-   * downloaded bytes are stored in OPFS and mirrored into the workspace.
-   *
-   * Works with direct media URLs that allow browser-side fetches. Page URLs
-   * such as YouTube/Vimeo watch pages typically do not expose a fetchable
-   * media file and should be handled upstream.
-   */
   async importMediaFromUrl(
     url: string,
     projectId: string,
@@ -1604,15 +1363,6 @@ class MediaLibraryService {
     return this.importMediaFileToOpfs(file, projectId)
   }
 
-  /**
-   * Import a Lottie animation from a direct `.lottie`/`.json` URL into
-   * OPFS-backed storage. Unlike {@link importMediaFromUrl}, the file is named
-   * from `fileName` (so the library shows a human-readable title instead of a
-   * CDN hash) and `attribution` is persisted for licensing/credits.
-   *
-   * The provider CDN must allow cross-origin fetches (LottieFiles serves
-   * `Access-Control-Allow-Origin: *`).
-   */
   async importLottieFromUrl(
     url: string,
     projectId: string,
@@ -1648,11 +1398,6 @@ class MediaLibraryService {
     return this.importMediaFileToOpfs(file, projectId, { attribution: options?.attribution })
   }
 
-  /**
-   * Save a generated still image into a project-backed media library entry.
-   *
-   * Used for editor-generated assets such as preview frame captures.
-   */
   async importGeneratedImage(
     file: File,
     projectId: string,
@@ -1736,14 +1481,6 @@ class MediaLibraryService {
     })
   }
 
-  /**
-   * Save a generated video (e.g. a frame-interpolated render) into the project media library
-   * as an OPFS-backed asset.
-   *
-   * Unlike regular imports this also extracts the keyframe index immediately. `options.fps`
-   * overrides the timestamp-derived probe when the caller already knows the exact encoded rate,
-   * which is more reliable than estimating it back off the encoded packets.
-   */
   async importGeneratedVideo(
     file: File,
     projectId: string,
@@ -1780,9 +1517,6 @@ class MediaLibraryService {
     })
   }
 
-  /**
-   * Save generated audio into the project media library as an OPFS-backed asset.
-   */
   async importGeneratedAudio(
     file: File,
     projectId: string,
@@ -1821,8 +1555,6 @@ class MediaLibraryService {
     const mediaId = crypto.randomUUID()
     const createdAt = Date.now()
     const codec = options?.codec ?? metadata.codec ?? resolvedMimeType.split('/')[1] ?? 'unknown'
-    // Nominal height — audio waveform thumbnails don't have intrinsic dimensions,
-    // so we use a 16:9 placeholder ratio for the DB record.
     const thumbnailHeight = Math.max(1, Math.round(thumbnailMaxSize * (9 / 16)))
     const mediaMetadata: MediaMetadata = {
       id: mediaId,
@@ -1851,43 +1583,23 @@ class MediaLibraryService {
     })
   }
 
-  /**
-   * Delete media from a project with reference counting
-   *
-   * Removes the media association from the project. If no other projects
-   * use this media, the metadata is deleted.
-   *
-   * For OPFS storage: Also deletes the file if no more references.
-   * For handle storage: Just removes metadata (file stays on user's disk).
-   *
-   * @param projectId - The project to remove media from
-   * @param mediaId - The media to remove
-   */
   async deleteMediaFromProject(projectId: string, mediaId: string): Promise<void> {
-    // Get media metadata
     const media = await getMediaDB(mediaId)
     if (!media) {
       throw new Error(`Media not found: ${mediaId}`)
     }
 
-    // Remove project-media association
     await removeMediaFromProjectDB(projectId, mediaId)
 
     await this.cleanupMediaIfUnreferenced(media)
   }
 
-  /**
-   * Delete multiple media items from a project in batch.
-   * Unlinks the whole batch from the project in one write, then cleans up any
-   * media no longer referenced by another project.
-   */
   async deleteMediaBatchFromProject(projectId: string, mediaIds: string[]): Promise<void> {
     const uniqueMediaIds = Array.from(new Set(mediaIds.filter(Boolean)))
     if (uniqueMediaIds.length === 0) {
       return
     }
 
-    // Snapshot metadata first so missing-media failures preserve old behavior.
     const mediaById = new Map<string, MediaMetadata>()
     const errors: Array<{ id: string; error: unknown }> = []
     for (const mediaId of uniqueMediaIds) {
@@ -1912,8 +1624,6 @@ class MediaLibraryService {
     const unlinkIds = uniqueMediaIds.filter((id) => mediaById.has(id))
     await removeMediaBatchFromProjectDB(projectId, unlinkIds)
 
-    // After the atomic unlink, slow cleanup can stay serialized to avoid races
-    // on shared proxy aliases, content ref-counts, and OPFS deletes.
     for (const mediaId of unlinkIds) {
       try {
         const media = mediaById.get(mediaId)
@@ -1938,10 +1648,6 @@ class MediaLibraryService {
     }
   }
 
-  /**
-   * Delete all media associations for a project.
-   * Used when deleting a project. Uses parallel deletion for better performance.
-   */
   async deleteAllMediaFromProject(projectId: string): Promise<void> {
     const mediaIds = await getProjectMediaIds(projectId)
 
@@ -1954,24 +1660,12 @@ class MediaLibraryService {
     }
   }
 
-  /**
-   * Delete a media item globally — removes it from every project that uses
-   * it, then deletes metadata, thumbnails, transcripts, proxies, and any
-   * OPFS content when no longer referenced.
-   *
-   * Prefer `deleteMediaFromProject(projectId, mediaId)` when a project
-   * context exists: it preserves the media for other projects via
-   * reference counting. Use this variant only from the no-project view
-   * (global media library), or when the user explicitly wants a
-   * "delete everywhere" action.
-   */
   async deleteMedia(id: string): Promise<void> {
     const media = await getMediaDB(id)
     if (!media) {
       throw new Error(`Media not found: ${id}`)
     }
 
-    // Clean up all project-media associations for this media
     const projectIds = await getProjectsUsingMedia(id)
     for (const projectId of projectIds) {
       try {
@@ -1981,9 +1675,7 @@ class MediaLibraryService {
       }
     }
 
-    // Handle OPFS storage cleanup
     await this.deleteOpfsContentIfUnreferenced(media)
-    // Handle storage: nothing to delete, file stays on disk
 
     await this.deleteThumbnailsSafely(id)
     await this.clearGifFrameCacheSafely(id)
@@ -2000,10 +1692,6 @@ class MediaLibraryService {
     await this.deleteScenesSafely(id)
   }
 
-  /**
-   * Batch variant of `deleteMedia` — see its docs for when to use this
-   * vs. `deleteMediaBatchFromProject`.
-   */
   async deleteMediaBatch(ids: string[]): Promise<void> {
     const errors: Array<{ id: string; error: unknown }> = []
 
@@ -2027,48 +1715,23 @@ class MediaLibraryService {
     }
   }
 
-  /**
-   * Get all media for a specific project
-   */
   async getMediaForProject(projectId: string): Promise<MediaMetadata[]> {
     return getMediaForProjectDB(projectId)
   }
 
-  /**
-   * Copy media to another project (no file duplication)
-   *
-   * For handle-based media, the file handle is shared.
-   * For OPFS-based media, the content reference is incremented.
-   */
   async copyMediaToProject(mediaId: string, targetProjectId: string): Promise<void> {
     const media = await getMediaDB(mediaId)
     if (!media) {
       throw new Error(`Media not found: ${mediaId}`)
     }
 
-    // Create project association
     await associateMediaWithProject(targetProjectId, mediaId)
 
-    // For OPFS storage, increment content reference
     if (media.storageType === 'opfs' && media.contentHash) {
       await incrementContentRef(media.contentHash)
     }
-    // For handle storage, no additional action needed - handle is shared
   }
 
-  /**
-   * Get media file as Blob object
-   *
-   * Supports the storage types that keep bytes here:
-   * - 'workspace': Reads from the workspace folder (durable, cross-origin)
-   * - 'handle': Reads from the user's disk via FileSystemFileHandle (instant)
-   * - 'opfs': Reads from Origin Private File System (legacy/fallback)
-   * - 'path': Answers null: the bytes are read only through the desktop
-   *   shell's media route (`droneclean://app/__media/{id}`), which
-   *   `resolveMediaUrl` returns from `blobUrlManager` (task 2.2, design §4.5).
-   *
-   * @throws FileAccessError if permission denied or file missing
-   */
   async getMediaFile(idOrMedia: string | MediaMetadata): Promise<Blob | null> {
     const media = typeof idOrMedia === 'string' ? await getMediaDB(idOrMedia) : idOrMedia
 
@@ -2077,14 +1740,10 @@ class MediaLibraryService {
     }
     const id = media.id
 
-    // Path records have no bytes in this origin: the shell serves them, and a
-    // caller that wants them reads their media-route URL instead.
     if (media.storageType === 'path') {
       return null
     }
 
-    // Workspace-folder storage (durable, cross-origin source of truth).
-    // Source bytes live at `media/{id}/{filename}` in the user-picked folder.
     if (media.storageType === 'workspace') {
       const workspaceSource = await readMediaSourceSafe(id)
       if (workspaceSource) return workspaceSource
@@ -2092,10 +1751,6 @@ class MediaLibraryService {
       return null
     }
 
-    // Handle file handle storage (local-first, origin-scoped). Linked media
-    // has no copy in the workspace: when the handle cannot be read, the media
-    // is reported as broken (permission/missing) so the relink dialog can
-    // re-grant or point at the file — never silently read stale bytes.
     if (media.storageType === 'handle' && media.fileHandle) {
       try {
         const hasPermission = await ensureFileHandlePermission(media.fileHandle)
@@ -2111,7 +1766,6 @@ class MediaLibraryService {
         if (error instanceof FileAccessError) {
           throw error
         }
-        // File might have been moved/deleted.
         logger.warn('Failed to get file from handle:', error)
         throw new FileAccessError(
           `File "${media.fileName}" not found. It may have been moved or deleted.`,
@@ -2120,7 +1774,6 @@ class MediaLibraryService {
       }
     }
 
-    // OPFS storage (origin-scoped).
     if (media.opfsPath) {
       try {
         const blob = await opfsService.getFileBlob(media.opfsPath)
@@ -2150,9 +1803,6 @@ class MediaLibraryService {
       }
     }
 
-    // Cross-origin path: the record was authored on a different origin, so
-    // neither the handle nor OPFS is populated here — but the workspace
-    // folder is shared by every origin that picked it. Try that last.
     const workspaceSource = await readMediaSourceSafe(id)
     if (workspaceSource) return workspaceSource
 
@@ -2160,20 +1810,6 @@ class MediaLibraryService {
     return null
   }
 
-  /**
-   * Repair sweep: mirror legacy OPFS-backed source media into the workspace
-   * folder so it becomes durable and visible across origins.
-   *
-   * Source media is now written to the workspace folder directly at import
-   * (`storageType: 'workspace'`), but records imported by older builds still
-   * live only in this origin's OPFS. OPFS is origin-scoped, so opening the same
-   * project on another origin (or after clearing site data) can't see them —
-   * the symptom is "Media has no valid storage path". This runs on load and
-   * copies any OPFS source that isn't already in the workspace folder into it.
-   *
-   * Best-effort and idempotent: a media already mirrored (or whose OPFS copy is
-   * gone on this origin) is skipped. Runs in the background; never throws.
-   */
   async mirrorOpfsMediaToWorkspace(media: MediaMetadata[]): Promise<{ mirrored: number }> {
     const candidates = media.filter((m) => m.storageType === 'opfs' && !!m.opfsPath)
     if (candidates.length === 0) return { mirrored: 0 }
@@ -2186,8 +1822,6 @@ class MediaLibraryService {
         await writeMediaSource(m.id, blob, m.fileName, { strict: true })
         mirrored++
       } catch (error) {
-        // OPFS copy missing on this origin, or a workspace write failure — the
-        // record simply stays OPFS-only here. Nothing actionable; keep going.
         logger.warn(`mirrorOpfsMediaToWorkspace(${m.id}) skipped:`, error)
       }
     })
@@ -2198,10 +1832,6 @@ class MediaLibraryService {
     return { mirrored }
   }
 
-  /**
-   * Check if a file handle needs permission re-request
-   * Returns true if permission is needed, false if already granted or not a handle
-   */
   async needsPermission(id: string): Promise<boolean> {
     const media = await getMediaDB(id)
     if (!media || media.storageType !== 'handle' || !media.fileHandle) {
@@ -2212,26 +1842,19 @@ class MediaLibraryService {
       const permission = await media.fileHandle.queryPermission({ mode: 'read' })
       return permission !== 'granted'
     } catch {
-      return true // Error means we likely need permission
+      return true
     }
   }
 
-  /**
-   * Request permission for a file handle
-   * Returns true if granted, false otherwise
-   */
   async requestPermission(id: string): Promise<boolean> {
     const media = await getMediaDB(id)
     if (!media || media.storageType !== 'handle' || !media.fileHandle) {
-      return true // Not a handle, no permission needed
+      return true
     }
 
     return ensureFileHandlePermission(media.fileHandle)
   }
 
-  /**
-   * Get all media items that need permission re-request
-   */
   async getMediaNeedingPermission(): Promise<MediaMetadata[]> {
     const allMedia = await getAllMediaDB()
     const needsPermission: MediaMetadata[] = []
@@ -2252,48 +1875,24 @@ class MediaLibraryService {
     return needsPermission
   }
 
-  /**
-   * Relink a media item with a new file handle
-   *
-   * Updates the file handle for a media item that has become inaccessible
-   * (file moved, renamed, or deleted). Only updates the handle and basic
-   * file info - does not re-extract metadata or regenerate thumbnails.
-   *
-   * A media linked by its path is relinked by its new absolute path instead:
-   * it is served through that path, never through a handle (`getMediaFile`
-   * reads no bytes for it), so the record has to name the file's new home.
-   * The picker cannot read that path (`getPathForFile` returns the empty
-   * string for a `FileSystemFileHandle`'s file, as the packaged e2e
-   * measures), so a path record cannot be re-pointed from the dialog yet and
-   * the call says so.
-   *
-   * @param mediaId - The media ID to relink
-   * @param newHandle - The new FileSystemFileHandle
-   * @returns Updated MediaMetadata
-   * @throws FileAccessError if permission denied or file inaccessible
-   */
   async relinkMediaHandle(
     mediaId: string,
     newHandle: FileSystemFileHandle,
   ): Promise<MediaMetadata> {
-    // Get existing media
     const media = await getMediaDB(mediaId)
     if (!media) {
       throw new Error(`Media not found: ${mediaId}`)
     }
 
-    // Verify we have permission to access the new file
     const hasPermission = await ensureFileHandlePermission(newHandle)
     if (!hasPermission) {
       throw new FileAccessError('Permission denied for the selected file', 'permission_denied')
     }
 
-    // Verify file exists and get basic info
     const file = await newHandle.getFile()
     const filePath = relinkedPath(media, file, getLinkedFilePath(file))
     const linked = media.storageType === 'handle'
 
-    // Update metadata with new handle/path and file info
     const updated = await updateMediaDB(mediaId, {
       ...(filePath ? { storageType: 'path' as const, filePath, fileHandle: undefined } : { fileHandle: newHandle }),
       fileName: file.name,
@@ -2302,7 +1901,6 @@ class MediaLibraryService {
       updatedAt: Date.now(),
     })
 
-    // A relinked media may have moved on disk: keep its descriptor in step.
     if (filePath || linked) {
       await persistMediaSourceLink(mediaId, file, filePath)
     }
@@ -2310,9 +1908,6 @@ class MediaLibraryService {
     return updated
   }
 
-  /**
-   * Relink a media item directly to a native disk file path (desktop HostBridge).
-   */
   async relinkMediaPath(
     mediaId: string,
     info: { path: string; name: string; size: number; mtimeMs: number },
@@ -2340,15 +1935,6 @@ class MediaLibraryService {
     return updated
   }
 
-  /**
-   * Update AI-generated captions for a media item.
-   *
-   * Captions live in `cache/ai/captions.json` as the authoritative source.
-   * We also mirror them onto `MediaMetadata.aiCaptions` so in-memory zustand
-   * consumers and search (`media-library-store.ts`) don't need a separate
-   * hydration pass — the mirror stays consistent because this is the only
-   * writer.
-   */
   async updateMediaCaptions(
     mediaId: string,
     captions: NonNullable<MediaMetadata['aiCaptions']>,
@@ -2360,11 +1946,6 @@ class MediaLibraryService {
       embeddingDim?: number
       imageEmbeddingModel?: string
       imageEmbeddingDim?: number
-      /**
-       * When provided, the captions envelope and heavy assets are mirrored
-       * into the shared content-addressable cache so other mediaIds with the
-       * same source bytes skip re-analysis.
-       */
       contentHash?: string
     },
   ): Promise<MediaMetadata> {
@@ -2411,9 +1992,6 @@ class MediaLibraryService {
     return updateMediaDB(mediaId, { aiCaptions: captions })
   }
 
-  /**
-   * Get media file as blob URL (for preview/playback)
-   */
   async getMediaBlobUrl(id: string): Promise<string | null> {
     const file = await this.getMediaFile(id)
 
@@ -2424,21 +2002,12 @@ class MediaLibraryService {
     return URL.createObjectURL(file)
   }
 
-  /**
-   * Get thumbnail for a media item
-   */
   async getThumbnail(mediaId: string): Promise<ThumbnailData | null> {
     const thumbnail = await getThumbnailByMediaId(mediaId)
     return thumbnail || null
   }
 
-  /**
-   * Get thumbnail as blob URL (cached in memory to prevent flicker)
-   */
   async getThumbnailBlobUrl(mediaId: string, thumbnailId?: string): Promise<string | null> {
-    // Serve from cache only when the change-marker still matches. A caller
-    // without a marker (undefined) accepts whatever is cached; a caller with a
-    // marker that differs falls through to a fresh read.
     const cached = this.thumbnailUrlCache.get(mediaId)
     if (cached && (thumbnailId === undefined || cached.marker === thumbnailId)) {
       return cached.url
@@ -2450,9 +2019,6 @@ class MediaLibraryService {
       return null
     }
 
-    // The prefetch batch (or another caller) may have populated the cache
-    // during the await above — reuse it when its marker matches rather than
-    // leaking a second URL.
     const raced = this.thumbnailUrlCache.get(mediaId)
     if (raced && (thumbnailId === undefined || raced.marker === thumbnailId)) {
       return raced.url
@@ -2461,10 +2027,6 @@ class MediaLibraryService {
     return this.cacheThumbnailUrl(mediaId, thumbnail.blob, thumbnailId)
   }
 
-  /**
-   * Store a thumbnail blob URL for `mediaId`, revoking any prior URL (e.g. a
-   * stale entry from a superseded `thumbnailId`) so it can't leak.
-   */
   private cacheThumbnailUrl(mediaId: string, blob: Blob, marker: string | undefined): string {
     const existing = this.thumbnailUrlCache.get(mediaId)
     if (existing) {
@@ -2475,14 +2037,6 @@ class MediaLibraryService {
     return url
   }
 
-  /**
-   * Warm the in-memory thumbnail-URL cache for many media in one batched pass.
-   *
-   * Called on project load so each card's mount is a synchronous cache hit
-   * instead of an independent async FSA read. Only fetches ids not already
-   * cached with a matching change-marker, and reuses the shared `media/`
-   * directory handle for all reads.
-   */
   async prefetchThumbnails(items: Array<{ id: string; thumbnailId?: string }>): Promise<void> {
     const markerById = new Map(items.map((item) => [item.id, item.thumbnailId]))
     const uncached = items
@@ -2496,17 +2050,12 @@ class MediaLibraryService {
     const blobs = await getThumbnailsByMediaIds(uncached)
     for (const [mediaId, blob] of blobs) {
       const marker = markerById.get(mediaId)
-      // A concurrent getThumbnailBlobUrl() may have already cached this id with
-      // the same marker while the batch was in flight — don't re-create it.
       const cached = this.thumbnailUrlCache.get(mediaId)
       if (cached && cached.marker === marker) continue
       this.cacheThumbnailUrl(mediaId, blob, marker)
     }
   }
 
-  /**
-   * Clear thumbnail URL from cache (call when media is deleted)
-   */
   clearThumbnailCache(mediaId: string): void {
     const cached = this.thumbnailUrlCache.get(mediaId)
     if (cached) {
@@ -2515,49 +2064,30 @@ class MediaLibraryService {
     }
   }
 
-  /**
-   * Validate sync between OPFS and workspace-backed metadata
-   * Returns list of issues found
-   *
-   * Note: Only validates OPFS-based media. Handle-based media is validated
-   * separately via permission checks.
-   */
   async validateSync(): Promise<{
-    orphanedMetadata: string[] // Metadata without OPFS file
-    orphanedFiles: string[] // OPFS files without metadata
+    orphanedMetadata: string[]
+    orphanedFiles: string[]
   }> {
     const allMedia = await getAllMediaDB()
     const orphanedMetadata: string[] = []
     const orphanedFiles: string[] = []
 
-    // Check each OPFS-based metadata entry has corresponding OPFS file
     for (const media of allMedia) {
-      // Only check OPFS storage type
       if (media.storageType === 'opfs' && media.opfsPath) {
         try {
           await opfsService.getFile(media.opfsPath)
         } catch {
-          // File not found in OPFS
           orphanedMetadata.push(media.id)
         }
       }
-      // Handle-based storage is checked via needsPermission() instead
     }
-
-    // Note: Checking for orphaned OPFS files would require listing all
-    // files in OPFS and cross-referencing with metadata, which is expensive.
-    // Can be implemented if needed.
 
     return { orphanedMetadata, orphanedFiles }
   }
 
-  /**
-   * Repair sync issues
-   */
   async repairSync(): Promise<{ cleaned: number }> {
     const { orphanedMetadata } = await this.validateSync()
 
-    // Clean up orphaned metadata
     for (const id of orphanedMetadata) {
       try {
         const media = await getMediaDB(id)
@@ -2575,5 +2105,4 @@ class MediaLibraryService {
   }
 }
 
-// Singleton instance
 export const mediaLibraryService = new MediaLibraryService()

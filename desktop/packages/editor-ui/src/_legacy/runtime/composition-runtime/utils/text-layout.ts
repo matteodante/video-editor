@@ -47,11 +47,6 @@ function getMeasureContext(): TextMeasureContext | null {
   return measureCtx
 }
 
-/**
- * Measurer used for auto-fit height. Shares the canvas measurer (native
- * letter-spacing) when a 2D context is available so wrap points match the
- * actual render; falls back to an advance estimate in non-canvas environments.
- */
 function getHeightMeasurer(): TextMeasurer {
   const ctx = getMeasureContext()
   if (ctx) {
@@ -69,7 +64,6 @@ function getHeightMeasurer(): TextMeasurer {
   }
 }
 
-/** Merge live preview overrides onto the item before measuring. */
 function applyPreviewProperties(
   item: TextItem,
   previewProperties?: TextLayoutPreviewProperties,
@@ -98,8 +92,6 @@ function getTextRequiredHeight(
 ): number {
   const merged = applyPreviewProperties(item, previewProperties)
   const style = resolveTextStyle(merged)
-  // boxHeight is irrelevant to content height (vertical-align only shifts the
-  // block, never its size), so pass 0 and read the wrapped content height.
   const layout = layoutTextBlock(merged, width, 0, getHeightMeasurer())
 
   const strokePad = (style.stroke?.width ?? 0) * 2
@@ -110,10 +102,6 @@ function getTextRequiredHeight(
   return layout.totalHeight + style.textPadding * 2 + strokePad + shadowPad * 2
 }
 
-/**
- * Expands text height to fit wrapped content. This never shrinks the authored
- * bounds, so manual sizing still acts as a minimum box size.
- */
 export function expandTextTransformToFitContent(
   item: TextItem,
   transform: ResolvedTransform,

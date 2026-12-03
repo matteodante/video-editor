@@ -1,9 +1,6 @@
 import { DRAG_THRESHOLD } from './dopesheet-constants'
 import type { DragState } from './dopesheet-types'
 import { clampFrame } from './frame-utils'
-// Pure drag math for the dopesheet: which drag a pointer continues, the frame
-// delta a pointer position implies, and the pixels-per-frame scale the preview and
-// the commit must agree on.
 
 export function getMatchingDragState(
   dragState: DragState | null,

@@ -1,14 +1,3 @@
-/**
- * The Sky effect for the GPU effect chain (plan 11.14): a graduated fill from a sky colour at the
- * top to a horizon colour, put only on bright, low-saturation pixels. The maths is in
- * `sky-math.ts` (the CPU reference the tests check); the shader below mirrors it. It is a colour
- * effect, so it sits in the chain wherever the pilot adds it, like the power window, and runs in
- * the chain's float format.
- *
- * The registry picks it up through `registerEffects` in `infrastructure/gpu-effects/registry.ts`:
- * the one hook in FreeCut's files.
- */
-
 import type { GpuEffectDefinition } from '@/_legacy/infrastructure/gpu-effects/types'
 import { LUMA_RAMP, SAT_RAMP, SKY_DEFAULTS } from './sky-math'
 
@@ -18,7 +7,6 @@ const hex = (rgb: readonly [number, number, number]): string =>
 const SKY_HEX = hex(SKY_DEFAULTS.skyColor)
 const HORIZON_HEX = hex(SKY_DEFAULTS.horizonColor)
 
-/** A `#rrggbb` (or `#rgb`) colour as 0..1 floats; anything else gives the fallback. */
 export function parseSkyColor(
   value: unknown,
   fallback: readonly [number, number, number],
@@ -53,7 +41,7 @@ export const sky: GpuEffectDefinition = {
   category: 'color',
   entryPoint: 'skyFragment',
   uniformSize: 64,
-  shader: /* wgsl */ `
+  shader: `
 struct SkyParams {
   skyR: f32, skyG: f32, skyB: f32, horizon: f32,
   horR: f32, horG: f32, horB: f32, angle: f32,

@@ -2,16 +2,6 @@ import { createLogger } from '@/shared/logging/logger'
 
 const logger = createLogger('VideoSourcePool')
 
-/**
- * VideoSourcePool.ts - Manages video elements by source URL
- *
- * Core concept: Instead of one <video> per clip, we share elements by source.
- * Multiple clips from the same source file share the same video element(s).
- *
- * This dramatically reduces memory usage and improves performance when
- * users split clips or have multiple clips from the same source.
- */
-
 interface EnsureReadyLanesOptions {
   targetTimeSeconds?: number[]
   warmDecode?: boolean
@@ -30,35 +20,20 @@ export function isVideoPoolAbortError(error: unknown): boolean {
   return error.name === 'AbortError' || error.message.startsWith(VIDEO_POOL_ABORT_PREFIX)
 }
 
-/**
- * SourceController - Manages video elements for a single source URL
- *
- * Handles:
- * - Primary element (always loaded, handles most cases)
- * - Overflow elements (for simultaneous clips: transitions, PIP)
- * - Assignment tracking (which clip is using which element)
- */
 class SourceController {
   readonly sourceUrl: string
   private primary: HTMLVideoElement | null = null
   private overflow: HTMLVideoElement[] = []
   private assignments: Map<string, HTMLVideoElement> = new Map()
   private loadPromise: Promise<void> | null = null
-  // Element being loaded by ensureLoaded() but not yet promoted to primary.
-  // Allows acquire() to reuse it instead of creating a redundant overflow element.
   private _pendingPrimary: HTMLVideoElement | null = null
 
-  // Callbacks
   private onElementReady?: (element: HTMLVideoElement) => void
   private onElementError?: (element: HTMLVideoElement, error: Error) => void
 
-  // Configuration
-  // Need enough concurrent elements for same-source split transitions:
-  // left main clip + right main clip + transition left + transition right = 4 total.
   private static readonly MAX_OVERFLOW_ELEMENTS = 3
   private static readonly LOAD_TIMEOUT_MS = 15_000
 
-  // Stored so dispose() can cancel a pending load timeout
   private _loadTimeoutId: ReturnType<typeof setTimeout> | null = null
 
   constructor(
@@ -73,13 +48,6 @@ class SourceController {
     this.onElementError = options?.onElementError
   }
 
-  /**
-   * Ensure the primary element is loaded and ready.
-   *
-   * The element is created synchronously and stored as `_pendingPrimary` so
-   * that a concurrent `acquire()` call can reuse it instead of creating a
-   * redundant overflow element (the common race on first mount).
-   */
   async ensureLoaded(): Promise<HTMLVideoElement> {
     if (this.primary) {
       return this.primary
@@ -90,7 +58,6 @@ class SourceController {
       return this.primary!
     }
 
-    // Create element synchronously so acquire() can grab it immediately.
     const element = this.createElementSync()
     this._pendingPrimary = element
 
@@ -125,9 +92,6 @@ class SourceController {
       element.addEventListener('canplay', onCanPlay)
       element.addEventListener('error', onError)
 
-      // Reject if the element never fires canplay or error (stale blob URL,
-      // broken file, browser bug). Without this, the promise hangs forever
-      // and blocks subsequent preloadSource() calls for the same URL.
       this._loadTimeoutId = setTimeout(() => {
         if (!(element.getAttribute('src') ?? '')) {
           cleanup()
@@ -143,22 +107,17 @@ class SourceController {
         )
       }, SourceController.LOAD_TIMEOUT_MS)
 
-      // Trigger load
       element.load()
     })
       .then(() => {
-        // acquire() may have already promoted _pendingPrimary to primary;
-        // this is a harmless no-op in that case.
         this.primary = element
         this._pendingPrimary = null
       })
       .catch((err) => {
-        // Tear down the failed element so it doesn't linger in memory
         if (this._pendingPrimary === element) {
           this._pendingPrimary = null
         }
         this.disposeElement(element)
-        // Allow retries by clearing the rejected promise
         this.loadPromise = null
         throw err
       })
@@ -196,26 +155,17 @@ class SourceController {
     }
   }
 
-  /**
-   * Acquire a video element for a clip
-   * Returns an element seeked to the correct source time
-   */
   acquire(clipId: string): HTMLVideoElement | null {
-    // Check if clip already has an assignment
     const existing = this.assignments.get(clipId)
     if (existing) {
       return existing
     }
 
-    // Try to use primary if available
     if (this.primary && !this.isElementInUse(this.primary)) {
       this.assignments.set(clipId, this.primary)
       return this.primary
     }
 
-    // Use the pending primary if preloadSource() started loading but hasn't
-    // resolved yet. This avoids creating a redundant overflow element when
-    // preload and acquire race (the common case on first mount).
     if (this._pendingPrimary && !this.isElementInUse(this._pendingPrimary)) {
       this.primary = this._pendingPrimary
       this._pendingPrimary = null
@@ -223,7 +173,6 @@ class SourceController {
       return this.primary
     }
 
-    // Try to find an available overflow element
     for (const element of this.overflow) {
       if (!this.isElementInUse(element)) {
         this.assignments.set(clipId, element)
@@ -231,7 +180,6 @@ class SourceController {
       }
     }
 
-    // Need to create overflow element if under limit
     if (this.overflow.length < SourceController.MAX_OVERFLOW_ELEMENTS) {
       const element = this.createElementSync()
       this.overflow.push(element)
@@ -239,10 +187,6 @@ class SourceController {
       return element
     }
 
-    // All pooled elements are currently in use.
-    // Do NOT reuse an in-use element: this can cause cross-clip state conflicts
-    // (mute/seek/playback race) and audible dropouts during transitions.
-    // Instead, create an extra overflow element for this rare overlap.
     logger.warn(`All pooled elements in use for ${this.sourceUrl}, creating extra overflow element`)
     const extraElement = this.createElementSync()
     this.overflow.push(extraElement)
@@ -250,33 +194,24 @@ class SourceController {
     return extraElement
   }
 
-  /**
-   * Release a clip's element back to the pool
-   */
   release(clipId: string): void {
     this.assignments.delete(clipId)
     this.pruneIdleOverflowElements()
   }
 
-  /**
-   * Seek an element to a specific source time
-   */
   seekElement(
     element: HTMLVideoElement,
     sourceTimeSeconds: number,
     options?: { fast?: boolean },
   ): void {
-    // Clamp to valid range
     const duration = element.duration || Infinity
     const clampedTime = Math.max(0, Math.min(sourceTimeSeconds, duration - 0.001))
 
-    // Skip if already at target (within tolerance)
-    const tolerance = options?.fast ? 0.1 : 0.016 // ~1 frame at 60fps
+    const tolerance = options?.fast ? 0.1 : 0.016
     if (Math.abs(element.currentTime - clampedTime) < tolerance) {
       return
     }
 
-    // Use fastSeek for scrubbing if available, currentTime for accuracy
     if (options?.fast && 'fastSeek' in element) {
       ;(element as HTMLVideoElement & { fastSeek: (time: number) => void }).fastSeek(clampedTime)
     } else {
@@ -284,45 +219,28 @@ class SourceController {
     }
   }
 
-  /**
-   * Get the element assigned to a clip
-   */
   getAssignedElement(clipId: string): HTMLVideoElement | null {
     return this.assignments.get(clipId) || null
   }
 
-  /**
-   * Get count of active assignments
-   */
   getActiveCount(): number {
     return this.assignments.size
   }
 
-  /**
-   * Get total number of video elements managed by this controller
-   */
   getElementCount(): number {
     return (this.primary ? 1 : 0) + (this._pendingPrimary ? 1 : 0) + this.overflow.length
   }
 
-  /**
-   * Check if any clips are using this source
-   */
   isInUse(): boolean {
     return this.assignments.size > 0
   }
 
-  /**
-   * Dispose all elements
-   */
   dispose(): void {
-    // Cancel any in-flight load timeout so it can't reject after disposal
     if (this._loadTimeoutId !== null) {
       clearTimeout(this._loadTimeoutId)
       this._loadTimeoutId = null
     }
 
-    // Pause and clear all elements
     if (this.primary) {
       this.disposeElement(this.primary)
     }
@@ -341,8 +259,6 @@ class SourceController {
     this.assignments.clear()
     this.loadPromise = null
   }
-
-  // --- Private methods ---
 
   private disposeElement(element: HTMLVideoElement): void {
     element.pause()
@@ -448,7 +364,7 @@ class SourceController {
     element.src = this.sourceUrl
     element.preload = 'auto'
     element.playsInline = true
-    element.muted = true // Start muted, unmute when needed
+    element.muted = true
 
     element.addEventListener('loadedmetadata', () => {
       this.onElementReady?.(element)
@@ -463,21 +379,11 @@ class SourceController {
   }
 }
 
-/**
- * VideoSourcePool - Global pool managing all source controllers
- *
- * Usage:
- *   const pool = new VideoSourcePool();
- *   const element = await pool.acquireForClip('clip-1', 'video.mp4');
- *   pool.seekClip('clip-1', 5.5); // Seek to 5.5 seconds in source
- *   pool.releaseClip('clip-1');
- */
 export class VideoSourcePool {
   private sources: Map<string, SourceController> = new Map()
   private clipToSource: Map<string, string> = new Map()
   private pendingReleaseTimers: Map<string, ReturnType<typeof setTimeout>> = new Map()
 
-  // Callbacks
   private onElementReady?: (sourceUrl: string, element: HTMLVideoElement) => void
   private onElementError?: (sourceUrl: string, error: Error) => void
 
@@ -489,9 +395,6 @@ export class VideoSourcePool {
     this.onElementError = options?.onElementError
   }
 
-  /**
-   * Get or create a source controller
-   */
   getSource(sourceUrl: string): SourceController {
     let controller = this.sources.get(sourceUrl)
 
@@ -510,17 +413,11 @@ export class VideoSourcePool {
     return controller
   }
 
-  /**
-   * Ensure a source is preloaded
-   */
   async preloadSource(sourceUrl: string): Promise<void> {
     const controller = this.getSource(sourceUrl)
     await controller.ensureLoaded()
   }
 
-  /**
-   * Acquire a video element for a clip
-   */
   acquireForClip(clipId: string, sourceUrl: string): HTMLVideoElement | null {
     this.cancelPendingRelease(clipId)
 
@@ -548,9 +445,6 @@ export class VideoSourcePool {
     return element
   }
 
-  /**
-   * Release a clip's element
-   */
   releaseClip(clipId: string, options?: { delayMs?: number }): void {
     const delayMs = Math.max(0, options?.delayMs ?? 0)
     this.cancelPendingRelease(clipId)
@@ -576,9 +470,6 @@ export class VideoSourcePool {
     await controller.ensureReadyLanes(minTotalLanes, options)
   }
 
-  /**
-   * Seek a clip's element to a source time
-   */
   seekClip(clipId: string, sourceTimeSeconds: number, options?: { fast?: boolean }): void {
     const sourceUrl = this.clipToSource.get(clipId)
     if (!sourceUrl) return
@@ -592,9 +483,6 @@ export class VideoSourcePool {
     controller.seekElement(element, sourceTimeSeconds, options)
   }
 
-  /**
-   * Get the element for a clip
-   */
   getClipElement(clipId: string): HTMLVideoElement | null {
     const sourceUrl = this.clipToSource.get(clipId)
     if (!sourceUrl) return null
@@ -603,9 +491,6 @@ export class VideoSourcePool {
     return controller?.getAssignedElement(clipId) || null
   }
 
-  /**
-   * Prune sources that are no longer in use
-   */
   pruneUnused(activeSourceUrls: Set<string>): void {
     for (const [url, controller] of this.sources.entries()) {
       if (!activeSourceUrls.has(url) && !controller.isInUse()) {
@@ -615,9 +500,6 @@ export class VideoSourcePool {
     }
   }
 
-  /**
-   * Get pool statistics
-   */
   getStats(): {
     sourceCount: number
     totalElements: number
@@ -638,9 +520,6 @@ export class VideoSourcePool {
     }
   }
 
-  /**
-   * Dispose entire pool
-   */
   dispose(): void {
     for (const timerId of this.pendingReleaseTimers.values()) {
       clearTimeout(timerId)
@@ -671,7 +550,6 @@ export class VideoSourcePool {
   }
 }
 
-// Singleton instance for app-wide use
 let globalPool: VideoSourcePool | null = null
 
 export function getGlobalVideoSourcePool(): VideoSourcePool {

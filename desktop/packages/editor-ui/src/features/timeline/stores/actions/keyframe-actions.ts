@@ -1,7 +1,3 @@
-/**
- * Keyframe Actions - Animation keyframe operations with undo/redo support.
- */
-
 import type {
   AnimatableProperty,
   EasingType,
@@ -40,7 +36,6 @@ export function addKeyframe(
   value: number,
   easing?: EasingType,
 ): string {
-  // Validate: keyframes cannot be added in transition regions
   if (!canAddKeyframeAtFrame(itemId, frame)) {
     getLogger().warn('Cannot add keyframe in transition region', { itemId, property, frame })
     return ''
@@ -132,7 +127,6 @@ export function removePropertyExpression(itemId: string, property: DirectLinkabl
   )
 }
 
-/** Add or replace a coupled Position/Scale keyframe in Animation Core v2. */
 export function upsertVectorKeyframe(
   itemId: string,
   property: VectorAnimatableProperty,
@@ -199,7 +193,6 @@ export function removeVectorKeyframe(
   )
 }
 
-/** Replace legacy scalar transform lanes with one coupled v2 vector lane. */
 export function promoteTransformToVector(
   itemId: string,
   vectorProperty: VectorPropertyKeyframes,
@@ -239,14 +232,9 @@ export function setVectorDimensionsSeparated(
   )
 }
 
-/**
- * Add multiple keyframes at once (batched as single undo operation).
- * Keyframes in transition regions are filtered out.
- */
 export function addKeyframes(payloads: KeyframeAddPayload[]): string[] {
   if (payloads.length === 0) return []
 
-  // Filter out keyframes that would be placed in transition regions
   const validPayloads = payloads.filter((p) => canAddKeyframeAtFrame(p.itemId, p.frame))
 
   if (validPayloads.length === 0) {
@@ -274,12 +262,6 @@ export function addKeyframes(payloads: KeyframeAddPayload[]): string[] {
   )
 }
 
-/**
- * One property to clear before a preset applies. With `fromFrame`/`toFrame` only
- * keyframes inside that window are removed (region-aware Replace — a new entrance
- * preset clears the entrance window across all preset-owned properties while an
- * exit at the other end survives); without a range the whole property is cleared.
- */
 export interface MotionPresetClear {
   itemId: string
   property: AnimatableProperty
@@ -291,7 +273,6 @@ export interface MotionPresetVectorApply {
   itemId: string
   property: VectorAnimatableProperty
   keyframes: VectorKeyframeInput[]
-  /** Present for Replace region; absent for collision-safe Merge. */
   replaceRange?: { fromFrame: number; toFrame: number }
 }
 
@@ -304,12 +285,6 @@ const VECTOR_SCALAR_PROPERTIES: Record<
   anchor: ['anchorX', 'anchorY'],
 }
 
-/**
- * Apply a motion preset's keyframes, optionally clearing target properties first
- * so reapplying a preset REPLACES the previous one instead of silently
- * overwriting only the frames that collide. The clear + add run inside a single
- * undo block so one Ctrl+Z reverts the whole apply.
- */
 export function applyMotionPresetKeyframes(
   payloads: KeyframeAddPayload[],
   clearProperties: MotionPresetClear[] = [],
@@ -324,11 +299,6 @@ export function applyMotionPresetKeyframes(
   const validVectorFrames = vectorFrames.filter((entry) =>
     canAddKeyframeAtFrame(entry.itemId, entry.frame),
   )
-  // All-or-nothing: if ANY payload is blocked (e.g. lands in a transition
-  // region), abort before the clear loop runs. The clear windows are derived
-  // from the pre-filtered set, so clearing while only some replacements survive
-  // would silently delete keyframes we can't re-add. A partial apply must be a
-  // no-op instead.
   if (validPayloads.length < payloads.length || validVectorFrames.length < vectorFrames.length) {
     getLogger().warn('Preset keyframes blocked by transition regions; skipping apply', {
       originalCount: payloads.length,
@@ -374,7 +344,6 @@ export function applyMotionPresetKeyframes(
             .map((keyframe) => [keyframe.frame, keyframe]),
         )
         for (const input of apply.keyframes) {
-          // Merge keeps an existing authored Vector2 diamond at collisions.
           if (!apply.replaceRange && byFrame.has(input.frame)) continue
           const existingAtFrame = byFrame.get(input.frame)
           const id = existingAtFrame?.id ?? crypto.randomUUID()
@@ -468,9 +437,6 @@ export function updateKeyframes(updates: KeyframeUpdatePayload[]): void {
   )
 }
 
-/**
- * Apply mixed auto-keyframe operations (adds + updates) in a single undo block.
- */
 export function applyAutoKeyframeOperations(operations: AutoKeyframeOperation[]): void {
   if (operations.length === 0) return
 
@@ -607,11 +573,6 @@ export function removeManualKeyframes(itemId: string): void {
   )
 }
 
-/**
- * Explicitly remove keyframes parked beyond the item's current out point.
- * A boundary keyframe is inserted first so the final visible frame retains its
- * evaluated value. Ordinary trim actions intentionally never call this.
- */
 export function trimAnimationToItemBounds(itemId: string): number {
   return execute(
     'TRIM_ANIMATION_TO_BOUNDS',
@@ -640,9 +601,6 @@ export function trimAnimationToItemBounds(itemId: string): number {
   )
 }
 
-/**
- * Remove multiple keyframes at once.
- */
 export function removeKeyframes(refs: KeyframeRef[]): void {
   if (refs.length === 0) return
 

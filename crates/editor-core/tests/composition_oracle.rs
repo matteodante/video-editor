@@ -1,8 +1,3 @@
-//! A composition layer's frame of its sub-composition against 0.1.11's own answers
-//! (`tests/fixtures/composition-frame-0.1.11.json`, made by `v2/tools/composition-frame-fixture.mjs` running
-//! `resolveCompositionSourceFrame`): starts, speeds, the parent's, the sub-composition's and the layer's source rates,
-//! frames before the layer and far into it; every frame equal.
-
 use editor_core::compose::composition_frame;
 use serde_json::Value;
 
@@ -14,7 +9,6 @@ fn composition_frames_equal_0_1_11() {
     for case in fx.as_array().expect("a list of cases") {
         let item = &case["item"];
         let n = |v: &Value| v.as_f64();
-        // `sourceStart ?? trimStart ?? offset ?? 0`, as the reader takes it
         let start = n(&item["sourceStart"])
             .or(n(&item["trimStart"]))
             .or(n(&item["offset"]))

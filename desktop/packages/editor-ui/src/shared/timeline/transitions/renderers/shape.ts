@@ -1,9 +1,3 @@
-/**
- * Shape Transition Renderers
- *
- * Shape aperture reveals inspired by editorial NLE shape transitions.
- */
-
 import type { TransitionRegistry, TransitionRenderer } from '../registry'
 import type { TransitionDefinition } from '@/types/transition'
 

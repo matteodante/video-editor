@@ -1,7 +1,3 @@
-/**
- * Adapter exports for keyframe-layer dependencies.
- */
-
 export {
   resolveAnimatedTransform,
   hasKeyframeAnimation,

@@ -1,14 +1,3 @@
-/**
- * Client-side render hook
- *
- * Provides a React hook for video rendering using mediabunny.
- * Uses blob URLs directly, runs entirely in the browser with WebCodecs.
- *
- * Settings resolution (codec fallback) and worker orchestration live in
- * `../utils/render-pipeline` so this hook and the render queue runner stay in
- * lockstep.
- */
-
 import { useState, useCallback, useEffect, useRef } from 'react'
 import type { ExportSettings, ExtendedExportSettings } from '@/types/export'
 import type { RenderProgress, ClientRenderResult, ClientCodec } from '../deps/renderer'
@@ -55,18 +44,12 @@ import { getEditorExtensions } from '@/extensions'
 
 const log = createLogger('Export')
 
-/** The container each native master is written in (`EXPORT_FORMATS` of the render contract). */
 const NATIVE_CONTAINERS: Record<NativeMasterFormat, 'mp4' | 'mov'> = {
   'hevc-main10': 'mp4',
   'prores-422-hq': 'mov',
 }
 
-/** What `startExport` can be asked besides the settings. */
 export interface StartExportOptions {
-  /**
-   * Run the export through the desktop's native encoder in this format (a master preset): true 10-bit, each clip read
-   * from its file on disk. The settings then carry the project's size and the bitrate; WebCodecs is not asked.
-   */
   nativeFormat?: NativeMasterFormat
 }
 
@@ -81,7 +64,6 @@ export type ClientRenderStatus =
   | 'cancelled'
 
 interface UseClientRenderReturn {
-  // State
   isExporting: boolean
   progress: number
   progressMessage?: string
@@ -90,11 +72,8 @@ interface UseClientRenderReturn {
   status: ClientRenderStatus
   error: string | null
   result: ClientRenderResult | null
-  /** Where the finished export was saved when it went straight to a file the user chose (path or file name), else null. */
   savedTo: string | null
 
-  // Actions
-  /** Resolves `declined` when the user closed the save dialog, so nothing started; `finished` once the export ended any other way. */
   startExport: (
     settings: ExportSettings | ExtendedExportSettings,
     options?: StartExportOptions,
@@ -103,7 +82,6 @@ interface UseClientRenderReturn {
   downloadVideo: () => void
   resetState: () => void
 
-  // Utilities
   getSupportedCodecs: (options?: {
     resolution?: { width: number; height: number }
     quality?: ExportSettings['quality']
@@ -124,26 +102,19 @@ export function useClientRender(): UseClientRenderReturn {
   const [savedTo, setSavedTo] = useState<string | null>(null)
   const resultRef = useRef<ClientRenderResult | null>(null)
 
-  // AbortController for cancellation
   const abortControllerRef = useRef<AbortController | null>(null)
 
-  // An export that does not go through the render queue still holds the side-work scheduler, until it ends
-  // (finished, failed, cancelled, reset or unmounted: each of them clears `isExporting`).
   useEffect(() => {
     if (!isExporting) return
     return getSideWork().hold('client-export')
   }, [isExporting])
 
-  /**
-   * Handle progress updates from the render engine
-   */
   const handleProgress = useCallback((progressData: RenderProgress) => {
     setProgress(progressData.progress)
     setProgressMessage(progressData.message)
     setRenderedFrames(progressData.currentFrame)
     setTotalFrames(progressData.totalFrames)
 
-    // Map phase to status
     switch (progressData.phase) {
       case 'preparing':
         setStatus('preparing')
@@ -160,9 +131,6 @@ export function useClientRender(): UseClientRenderReturn {
     }
   }, [])
 
-  /**
-   * Start client-side export
-   */
   const startExport = useCallback(
     async (
       settings: ExportSettings | ExtendedExportSettings,
@@ -171,10 +139,8 @@ export function useClientRender(): UseClientRenderReturn {
       const nativeFormat = options?.nativeFormat
       const opId = createOperationId()
       const event = log.startEvent('render', opId)
-      // The file the user chose, once there is one: completed at the end, thrown away on a failure or a cancel.
       let destination: ExportDestination | null = null
 
-      /** Asks where the file goes: `unsupported` where nothing can ask (the old scratch-file route), `declined` when the user closed the dialog. */
       const chooseDestination = async (
         container: string,
         native?: true,
@@ -187,7 +153,6 @@ export function useClientRender(): UseClientRenderReturn {
         return choice.status === 'chosen' ? choice.destination : choice.status
       }
 
-      /** The user closed the save dialog: nothing has started, and the dialog goes back to its settings. */
       const abandon = (): 'declined' => {
         log.event('render', { opId, outcome: 'declined' })
         setStatus('idle')
@@ -206,33 +171,27 @@ export function useClientRender(): UseClientRenderReturn {
         setSavedTo(null)
         setStatus('preparing')
 
-        // Create abort controller for cancellation
         abortControllerRef.current = new AbortController()
 
-        // Read current state from stores
         const { tracks, items } = useItemsStore.getState()
         const { transitions } = useTransitionsStore.getState()
         const { keyframes } = useKeyframesStore.getState()
         const { inPoint, outPoint } = useMarkersStore.getState()
         const { fps } = useTimelineSettingsStore.getState()
 
-        // Get project metadata (background color and native resolution)
         const currentProject = useProjectStore.getState().currentProject
         const busAudioEq = usePlaybackStore.getState().busAudioEq
         const masterBusDb = usePlaybackStore.getState().masterBusDb
         const backgroundColor = currentProject?.metadata?.backgroundColor
-        // Use PROJECT resolution for composition (transform calculations match preview)
         const projectWidth = currentProject?.metadata?.width ?? DEFAULT_PROJECT_WIDTH
         const projectHeight = currentProject?.metadata?.height ?? DEFAULT_PROJECT_HEIGHT
 
         const requested = mapRequestedClientSettings(settings, fps)
-        // When renderWholeProject is true, ignore in/out points.
         const { exportMode, renderWholeProject } = requested
         const effectiveInPoint = renderWholeProject ? null : inPoint
         const effectiveOutPoint = renderWholeProject ? null : outPoint
         const signal = abortControllerRef.current.signal
 
-        // A native master states its own format: the source's bytes are never copied for it.
         const smartCopy =
           nativeFormat !== undefined
             ? null
@@ -263,7 +222,6 @@ export function useClientRender(): UseClientRenderReturn {
           if (copyDestination === 'declined') return abandon()
           if (copyDestination !== 'unsupported') {
             destination = copyDestination
-            // The original file, as it is, goes into the file the user chose.
             const fileSize = await writeBlobToDestination(destination, copied.blob, signal)
             await destination.commit()
             setSavedTo(destination.label)
@@ -288,8 +246,6 @@ export function useClientRender(): UseClientRenderReturn {
           return 'finished'
         }
 
-        // Resolve settings + codec fallback only when an encoder is required. A native master asks WebCodecs for
-        // nothing: the desktop's encoder writes it.
         const resolved =
           nativeFormat === undefined
             ? await resolveClientSettings(settings, fps)
@@ -298,8 +254,6 @@ export function useClientRender(): UseClientRenderReturn {
         let clientSettings = resolved.clientSettings
         if (codecFallback) event.set('codecFallback', codecFallback)
 
-        // Ask where the file goes before any work starts, so a long export streams straight into it. A native
-        // master's path is granted to the desktop's encoder instead, which writes (and renames) the file itself.
         let native: { format: NativeMasterFormat; path: string; bitrate: number } | undefined
         if (nativeFormat !== undefined) {
           const chosenNative = await chooseDestination(NATIVE_CONTAINERS[nativeFormat], true)
@@ -343,8 +297,6 @@ export function useClientRender(): UseClientRenderReturn {
           resolution: `${clientSettings.resolution.width}x${clientSettings.resolution.height}`,
         })
 
-        // Convert timeline to Composition format (handles I/O point trimming)
-        // Use PROJECT resolution so transforms match preview (will scale to export res later)
         const composition = convertTimelineToComposition(
           tracks,
           items,
@@ -373,12 +325,9 @@ export function useClientRender(): UseClientRenderReturn {
           compositionItems: totalCompositionItems,
         })
 
-        // Resolve media URLs (convert mediaIds to blob URLs)
-        // Export always uses full-res source, never proxies
         const resolvedTracks = await resolveMediaUrls(composition.tracks, { useProxy: false })
         composition.tracks = resolvedTracks
 
-        // Count resolved items for diagnostics
         let totalResolvedItems = 0
         let itemsWithSrc = 0
         let itemsMissingSrc = 0
@@ -415,7 +364,6 @@ export function useClientRender(): UseClientRenderReturn {
           outPoint: effectiveOutPoint,
         })
 
-        // Run native desktop export (or browser fallback if outside Electron).
         const {
           result: renderResult,
           renderPath,
@@ -432,16 +380,12 @@ export function useClientRender(): UseClientRenderReturn {
         })
         if (fallbackReason) event.set('workerFallbackReason', fallbackReason)
 
-        // Sidecar mode: the video is muxed clean; build the .srt from the same
-        // (export-trimmed) composition on the main thread and attach it so the
-        // dialog can offer it as a second download.
         let finalResult = renderResult
         let sidecarText: string | undefined
         if (clientSettings.subtitleMode === 'sidecar') {
           const cues = buildTranscriptSubtitleCues(composition)
           if (cues.length > 0) {
             sidecarText = serializeSrt(cues)
-            // A file the user chose gets its sidecar beside it at commit; otherwise the dialog offers it as a download.
             if (!destination) {
               finalResult = {
                 ...renderResult,
@@ -484,7 +428,6 @@ export function useClientRender(): UseClientRenderReturn {
         })
         return 'finished'
       } catch (err) {
-        // Nothing is left of a failed or cancelled export, and a file of that name stays as it was.
         await destination?.discard()
         if (err instanceof DOMException && err.name === 'AbortError') {
           event.set('outcome', 'cancelled')
@@ -506,10 +449,6 @@ export function useClientRender(): UseClientRenderReturn {
     [handleProgress],
   )
 
-  /**
-   * Cancel the current export. Aborting the controller signals `runRender`,
-   * which posts the cancel to its worker and terminates it.
-   */
   const cancelExport = useCallback(() => {
     if (abortControllerRef.current) {
       abortControllerRef.current.abort()
@@ -518,18 +457,13 @@ export function useClientRender(): UseClientRenderReturn {
     }
   }, [])
 
-  /**
-   * Download the rendered video/audio
-   */
   const downloadVideo = useCallback(() => {
-    // A file saved where the user chose has nothing to download.
     if (!result || result.directOutput) return
 
     const url = URL.createObjectURL(result.blob)
     const a = document.createElement('a')
     a.href = url
 
-    // Determine file extension from MIME type
     let extension = 'mp4'
     const mime = result.mimeType.toLowerCase()
     if (mime.includes('webm')) extension = 'webm'
@@ -545,10 +479,8 @@ export function useClientRender(): UseClientRenderReturn {
     a.click()
     document.body.removeChild(a)
 
-    // Revoke during idle — download has already started by then
     requestIdleCallback(() => URL.revokeObjectURL(url))
 
-    // Sidecar mode: download the .srt alongside, sharing the video's base name.
     const sidecar = result.subtitleSidecar
     if (sidecar) {
       const sidecarExt = sidecar.filename.split('.').pop() ?? 'srt'
@@ -564,9 +496,6 @@ export function useClientRender(): UseClientRenderReturn {
     }
   }, [result])
 
-  /**
-   * Reset state
-   */
   const resetState = useCallback(() => {
     abortControllerRef.current?.abort()
     abortControllerRef.current = null
@@ -592,9 +521,6 @@ export function useClientRender(): UseClientRenderReturn {
     [],
   )
 
-  /**
-   * Get supported codecs for the current resolution
-   */
   const getSupportedCodecsForResolution = useCallback(
     async (options?: {
       resolution?: { width: number; height: number }
@@ -616,9 +542,6 @@ export function useClientRender(): UseClientRenderReturn {
     [],
   )
 
-  /**
-   * Estimate file size for given settings
-   */
   const estimateFileSizeForSettings = useCallback(
     (settings: ExportSettings, durationSeconds: number) => {
       const fps = useTimelineSettingsStore.getState().fps

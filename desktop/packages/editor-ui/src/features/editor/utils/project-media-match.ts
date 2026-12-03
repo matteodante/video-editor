@@ -7,7 +7,6 @@ import { formatFpsValue, resolveAutoMatchProjectFps } from '@/features/editor/de
 export interface ProjectMediaMatchSuggestion {
   width: number
   height: number
-  /** The exact project rate to match the clip to; the stored value is `rateValue(rate)`. */
   rate: Rate
   sourceFpsLabel: string
   matchedFpsLabel: string

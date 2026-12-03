@@ -1,10 +1,5 @@
 import type { EasingPreset } from './easings-dev-presets'
 
-/**
- * User-saved easing presets, persisted globally in localStorage so a curve the
- * user tweaks in one project is available in every project. Shape mirrors the
- * built-in {@link EasingPreset} catalog so both render through the same grid.
- */
 const STORAGE_KEY = 'freecut-easing-presets'
 
 function isFiniteNumber(value: unknown): value is number {

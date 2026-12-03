@@ -38,7 +38,6 @@ export interface LayerParentCandidate extends LayerEntry {
   layerNumber: number
 }
 
-/** Every layer a row can parent to: anything but itself and the non-rendering types. */
 function getLayerParentCandidates(
   layerEntries: readonly LayerEntry[],
   itemId: string,
@@ -72,10 +71,6 @@ function isKeyedOrProceduralProperty(
   return keyed === true
 }
 
-/**
- * Whether the row has anything to expand into: either every property is shown,
- * or at least one visible property carries keyframes or procedural motion.
- */
 function hasVisibleLayerChildProperties(input: LayerPropertyVisibilityInput): boolean {
   if (input.propertyFilter === 'all') return true
   if (input.textMotionBands.length > 0) return true
@@ -162,25 +157,14 @@ function getRowVisibleProperties(
 }
 
 export interface MotionGroupRowModel {
-  /** Every layer inside the group is selected, so the header reads as selected. */
   groupSelected: boolean
-  /** First frame the group covers, for the span it draws. */
   groupFrom: number
-  /** Frame the group's longest layer ends on. */
   groupEnd: number
   groupItemIds: string[]
-  /** Tracks parented to the group, taken with it when the group is deleted. */
   groupTrackIds: string[]
-  /** The group's own row is the one being reordered. */
   isDragging: boolean
 }
 
-/**
- * What a layer-group row derives from its items and the tracks below it.
- *
- * A group with no layers left has no span to draw, so its range collapses to
- * zero instead of inheriting a neighbour's extent.
- */
 export function buildMotionGroupRowModel(input: {
   row: Extract<MotionRow, { kind: 'group' }>
   tracks: readonly TimelineTrack[]
@@ -237,7 +221,6 @@ export function buildMotionLayerRowModel(input: MotionLayerRowModelInput): Motio
   }
 }
 
-/** Track order for the row list: manual order, then id so it stays stable. */
 function compareTracksByOrder(a: TimelineTrack, b: TimelineTrack): number {
   return a.order - b.order || a.id.localeCompare(b.id)
 }
@@ -254,12 +237,6 @@ function groupLayerEntriesByTrackId(
   return entriesByTrackId
 }
 
-/**
- * Every layer of one track, in the order its entries were collected.
- *
- * Rows are appended to the caller's array rather than returned so the row
- * objects keep the exact order and identity the panes render.
- */
 function appendTrackRows(
   rows: MotionRow[],
   input: {
@@ -276,10 +253,6 @@ function appendTrackRows(
   }
 }
 
-/**
- * A layer group contributes its header row, then its child tracks' layers —
- * unless it is collapsed, in which case those layers are only marked as placed.
- */
 function appendGroupRows(
   rows: MotionRow[],
   input: {
@@ -304,7 +277,6 @@ function appendGroupRows(
   }
 }
 
-/** Layers whose track never made the row list still render, after the others. */
 function appendUnmatchedLayerRows(
   rows: MotionRow[],
   layerEntries: readonly LayerEntry[],
@@ -316,10 +288,6 @@ function appendUnmatchedLayerRows(
   }
 }
 
-/**
- * Rows in render order: every top-level track in manual order, a layer group's
- * children nested under its header, then any layer left over.
- */
 export function buildMotionRows(
   layerEntries: readonly LayerEntry[],
   tracks: readonly TimelineTrack[],

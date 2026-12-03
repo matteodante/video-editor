@@ -1,7 +1,3 @@
-/**
- * Player contract consumed by preview feature adapters.
- */
-
 export { AbsoluteFill } from '../composition'
 export { HeadlessPlayer, type PlayerRef } from '..'
 export { PlayerEmitterProvider } from '../event-emitter'

@@ -21,10 +21,7 @@ function LottieCardComponent({
 }: LottieCardProps) {
   const { t } = useTranslation()
   const disabled = isImporting || isImported
-  // Some (often freshly uploaded) animations have no rendered still yet.
   const [previewFailed, setPreviewFailed] = useState(false)
-  // The still is a cross-origin image like the GIF was, but a page of them is
-  // about a megabyte: load one only after its card has scrolled into view.
   const [previewRequested, setPreviewRequested] = useState(false)
   const cardRef = useRef<HTMLButtonElement>(null)
   const showPreview = Boolean(animation.imageUrl) && !previewFailed
@@ -70,9 +67,6 @@ function LottieCardComponent({
       >
         {showPreview && previewRequested ? (
           <img
-            // COEP is `require-corp`; a cross-origin <img> must be a CORS
-            // request or it is blocked. The CDN serves `Access-Control-Allow-
-            // Origin: *`, so anonymous CORS loads fine.
             crossOrigin="anonymous"
             src={animation.imageUrl ?? undefined}
             alt={animation.name}

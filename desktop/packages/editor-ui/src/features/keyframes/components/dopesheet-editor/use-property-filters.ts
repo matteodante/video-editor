@@ -1,14 +1,3 @@
-/**
- * Property filter hook.
- * Owns the dopesheet's filter state — group visibility, keyframed-only
- * mode, and per-property lock state — plus the normalization effects
- * that keep each map in sync with the current set of properties/groups,
- * and the mutators (toggle, group-set).
- *
- * Kept separate from useGroupExpansion because filtered rows depend on
- * this hook's output, and group-expanded state depends on those rows.
- */
-
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AnimatableProperty } from '@/types/keyframe'
 import type { PropertyAccordionGroup } from './property-groups'
@@ -52,7 +41,6 @@ export function usePropertyFilters({
     Partial<Record<AnimatableProperty, boolean>>
   >({})
 
-  // Keep visibleGroups in sync with the actual set of groups
   useEffect(() => {
     const groupIds = new Set(allPropertyGroups.map((group) => group.id))
 
@@ -78,7 +66,6 @@ export function usePropertyFilters({
     })
   }, [allPropertyGroups])
 
-  // Keep lockedProperties in sync with the actual set of properties
   useEffect(() => {
     const propertyIds = new Set(availableProperties)
 

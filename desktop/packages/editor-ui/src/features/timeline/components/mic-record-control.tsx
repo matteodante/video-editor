@@ -45,10 +45,8 @@ function formatElapsed(ms: number): string {
   return `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`
 }
 
-/** Live input-level meter — subscribes only to `level` so the toolbar body doesn't re-render. */
 const MicLevelMeter = memo(function MicLevelMeter() {
   const level = useMicRecordingStore((s) => s.level)
-  // Gentle perceptual curve so quiet speech is still visible.
   const width = Math.min(100, Math.round(Math.pow(level, 0.6) * 130))
   return (
     <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
@@ -63,7 +61,6 @@ const MicLevelMeter = memo(function MicLevelMeter() {
   )
 })
 
-/** Elapsed-time readout — subscribes only to `elapsedMs`. */
 const MicElapsed = memo(function MicElapsed() {
   const elapsedMs = useMicRecordingStore((s) => s.elapsedMs)
   return (
@@ -73,7 +70,6 @@ const MicElapsed = memo(function MicElapsed() {
   )
 })
 
-/** A menu row that toggles a boolean preference without closing the menu. */
 function MicToggleRow({
   label,
   checked,
@@ -110,8 +106,6 @@ const MicDevicePicker = memo(function MicDevicePicker({ disabled }: { disabled?:
   const setMuteWhileRecording = useMicRecordingStore((s) => s.setMuteWhileRecording)
   const setSyncOffsetMs = useMicRecordingStore((s) => s.setSyncOffsetMs)
 
-  // Re-opening the picker re-reads the (possibly changed) device selection, so
-  // restart the monitor when a toggle that affects the stream changes.
   const handleDeviceChange = (deviceId: string | null) => {
     setSelectedDeviceId(deviceId)
     stopMicMonitor()
@@ -223,20 +217,12 @@ const MicDevicePicker = memo(function MicDevicePicker({ disabled }: { disabled?:
   )
 })
 
-/**
- * Timeline-toolbar microphone control. Records a live voiceover synced to the
- * playhead: pressing record starts playback and lays the finished take onto a
- * new audio track. See `mic-recording-controller.ts`.
- */
 export const MicRecordControl = memo(function MicRecordControl() {
   const { t } = useTranslation()
   const status = useMicRecordingStore((s) => s.status)
   const error = useMicRecordingStore((s) => s.error)
   const setError = useMicRecordingStore((s) => s.setError)
 
-  // Populate device labels once on mount (real names appear after first grant).
-  // On unmount (e.g. leaving the editor / switching projects) tear down any live
-  // take or monitor so the mic stream never stays hot in the background.
   useEffect(() => {
     void refreshMicDevices()
     return () => {
@@ -244,8 +230,6 @@ export const MicRecordControl = memo(function MicRecordControl() {
       if (isMicRecordingActive(status)) {
         cancelMicRecording()
       } else if (status === 'requesting') {
-        // A permission prompt / getUserMedia is still pending — cancel it so the
-        // mic doesn't go live and start the transport after we've unmounted.
         cancelPendingMicRecording()
       } else {
         stopMicMonitor()
@@ -253,7 +237,6 @@ export const MicRecordControl = memo(function MicRecordControl() {
     }
   }, [])
 
-  // Surface controller errors as a toast, then clear so they don't re-fire.
   useEffect(() => {
     if (!error) return
     toast.error(error)
@@ -276,7 +259,6 @@ export const MicRecordControl = memo(function MicRecordControl() {
   const isRequesting = status === 'requesting'
 
   if (!active && !isFinalizing) {
-    // Idle: record button + device picker.
     return (
       <div className="flex items-center gap-0.5">
         <Button

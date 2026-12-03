@@ -1,11 +1,3 @@
-/**
- * Filesystem primitives backed natively by `window.editorHost.workspace`.
- *
- * Path inputs remain arrays of segments so higher-level workspace-fs modules
- * keep exact relative layout (`projects/<id>/project.json`, `media/<id>/...`),
- * while reads/writes/atomic backups run directly through Node fs in main.
- */
-
 import type { AtomicWriteOptions } from '@editor/host-bridge'
 import { createLogger } from '@/shared/logging/logger'
 import { requireWorkspaceHost } from '@/studio/desktop/bridge'
@@ -17,7 +9,6 @@ const PROJECT_FILENAME = 'project.json'
 const logger = createLogger('WorkspaceFS')
 const PROJECT_BACKUP_COUNT = 5
 
-/** A file exists but its content is not valid JSON. */
 export class WorkspaceFileCorruptError extends Error {
   constructor(
     public readonly path: string,
@@ -80,8 +71,6 @@ async function toUint8Array(data: WritableBlobData): Promise<Uint8Array> {
   return new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
 }
 
-/* ────────────────────────────── Read helpers ─────────────────────────── */
-
 export async function readJson<T>(root: WorkspaceRoot, segments: string[]): Promise<T | null> {
   await ensureActiveWorkspace(root)
   const relPath = joinSegments(segments)
@@ -137,8 +126,6 @@ export async function readArrayBuffer(
   }
 }
 
-/* ────────────────────────────── Write helpers ────────────────────────── */
-
 export async function writeJsonAtomic(
   root: WorkspaceRoot,
   segments: string[],
@@ -168,8 +155,6 @@ export async function writeBlob(
   await requireWorkspaceHost().writeBytes(relPath, bytes)
 }
 
-/* ────────────────────────────── Delete helper ────────────────────────── */
-
 export async function removeEntry(
   root: WorkspaceRoot,
   segments: string[],
@@ -187,8 +172,6 @@ export async function removeEntry(
     throw error
   }
 }
-
-/* ────────────────────────────── Enumeration ──────────────────────────── */
 
 export async function listDirectory(
   root: WorkspaceRoot,

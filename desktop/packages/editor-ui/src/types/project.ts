@@ -10,14 +10,6 @@ import type { ShapeStyleFields } from './timeline'
 import type { CompositionControlOverrides, CompositionControlSchema } from './composition-controls'
 import type { Subclip } from '@/studio/subclips/model'
 
-/**
- * Selects the editing surface a stored composition naturally opens in.
- *
- * Both kinds use the same renderer and can be nested as timeline items. The
- * distinction is deliberately editorial: sequences use the classic
- * track/clip editor, while composite-2d compositions use the layer/property
- * compositing workspace.
- */
 export type CompositionEditorKind = 'sequence' | 'composite-2d'
 
 export interface Project {
@@ -27,36 +19,17 @@ export interface Project {
   createdAt: number
   updatedAt: number
   duration: number
-  /**
-   * Schema version for migrations. Projects without this field are version 1.
-   * Increment CURRENT_SCHEMA_VERSION in lib/migrations when adding migrations.
-   */
   schemaVersion?: number
-  thumbnailId?: string // Reference to workspace-backed ThumbnailData
-  thumbnail?: string // @deprecated Base64 data URL (for backward compatibility)
+  thumbnailId?: string
+  thumbnail?: string
   metadata: ProjectResolution
   timeline?: ProjectTimeline
-  /**
-   * Optional root folder path on disk for smart relinking.
-   */
   rootFolderPath?: string
-  /**
-   * Display name for the root folder.
-   */
   rootFolderName?: string
-  /**
-   * Embedded native media path map (`mediaId -> path`, optionally relative to project dir).
-   */
   media?: Record<string, string>
 }
 
 export interface ProjectTimeline {
-  /**
-   * Master bus gain in dB applied after all track-level volume/fade math but
-   * before the per-device monitor gain. Stored with the project so exports
-   * and cross-device previews see the same audible level. Defaults to 0
-   * (unity) when absent.
-   */
   masterBusDb?: number
   tracks: Array<{
     id: string
@@ -85,7 +58,7 @@ export interface ProjectTimeline {
       durationInFrames: number
       label: string
       mediaId?: string
-      originId?: string // Tracks lineage for stable React keys
+      originId?: string
       linkedGroupId?: string
       type:
         | 'video'
@@ -96,17 +69,15 @@ export interface ProjectTimeline {
         | 'composition'
         | 'adjustment'
         | 'controller'
-      // Type-specific fields stored as optional for flexibility
       src?: string
       thumbnailUrl?: string
-      offset?: number // @deprecated Use sourceStart instead
+      offset?: number
       waveformData?: number[]
-      // Source boundaries for media items (video/audio)
-      sourceStart?: number // Start position in source media (frames)
-      sourceEnd?: number // End position in source media (frames)
-      sourceDuration?: number // Total duration of source media (frames)
-      sourceFps?: number // Source media frame rate for source* frame fields
-      isReversed?: boolean // Play media source range from end to start
+      sourceStart?: number
+      sourceEnd?: number
+      sourceDuration?: number
+      sourceFps?: number
+      isReversed?: boolean
       reverseConformSrc?: string
       reverseConformPath?: string
       reverseConformKey?: string
@@ -133,7 +104,6 @@ export interface ProjectTimeline {
       textStyleScale?: number
       textSpans?: TextSpan[]
       textLayoutDrafts?: TextLayoutDrafts
-      /** Per-character/word/line animation (see ./text-motion). */
       textMotion?: TextMotionSpec
       shapeType?:
         | 'rectangle'
@@ -154,16 +124,13 @@ export interface ProjectTimeline {
       maskFeather?: number
       maskOpacity?: number
       maskInvert?: boolean
-      speed?: number // Playback speed multiplier (default 1.0)
-      // Composition item fields
-      compositionId?: string // Reference to a sub-composition
+      speed?: number
+      compositionId?: string
       compositionWidth?: number
       compositionHeight?: number
       compositionControlOverrides?: CompositionControlOverrides
-      // Source dimensions (for video/image items)
       sourceWidth?: number
       sourceHeight?: number
-      // Transform properties
       transform?: {
         x?: number
         y?: number
@@ -181,7 +148,6 @@ export interface ProjectTimeline {
       transformParent?: import('./transform').TransformParentBinding
       controllerKind?: 'null'
       crop?: CropSettings
-      // Audio properties
       volume?: number
       audioFadeIn?: number
       audioFadeOut?: number
@@ -231,49 +197,28 @@ export interface ProjectTimeline {
       audioEqHighCutEnabled?: boolean
       audioEqHighCutFrequencyHz?: number
       audioEqHighCutSlopeDbPerOct?: 6 | 12 | 18 | 24
-      // Video properties
       fadeIn?: number
       fadeOut?: number
     } & TextStyleFields
   >
-  // Playback and view state
   currentFrame?: number
   zoomLevel?: number
   scrollPosition?: number
-  // In/Out markers
   inPoint?: number
   outPoint?: number
-  // Project markers
   markers?: Array<{
     id: string
     frame: number
     label?: string
     color: string
   }>
-  /**
-   * Subclips: named ranges of one library file, never a media record (design 1.6, D1). Frames are
-   * the parent's source frames at `sourceFps`, `[startFrame, endFrame)`. Absent in older projects.
-   */
   subclips?: Subclip[]
-  /**
-   * In/out marks remembered per library file or subclip (key = subclip id, else media id), whole
-   * source frames, out exclusive (design 1.6, D5). Absent in older projects.
-   */
   sourceMarks?: Record<string, { in: number | null; out: number | null }>
-  // Transitions between clips
   transitions?: Transition[]
-  /**
-   * Ordered ids of sub-compositions promoted to standalone timeline tabs
-   * ("sequences"), shown alongside the implicit Main timeline. Order = tab
-   * order. Ids that don't resolve to an entry in `compositions` are pruned on
-   * load. Absent/empty means the project has only the Main timeline.
-   */
   topLevelSequenceIds?: string[]
-  // Sub-compositions (pre-comps)
   compositions?: Array<{
     id: string
     name: string
-    /** Missing on projects created before schema v14; normalized to sequence. */
     editorKind?: CompositionEditorKind
     items: ProjectTimeline['items']
     tracks: ProjectTimeline['tracks']
@@ -290,7 +235,6 @@ export interface ProjectTimeline {
     inPoint?: number
     outPoint?: number
   }>
-  // Keyframe animations
   keyframes?: ItemKeyframes[]
 }
 
@@ -298,5 +242,5 @@ export interface ProjectResolution {
   width: number
   height: number
   fps: number
-  backgroundColor?: string // Hex color, defaults to #000000
+  backgroundColor?: string
 }

@@ -1,12 +1,3 @@
-/**
- * Read-only snapshots of any timeline "sequence" (Main or a standalone
- * sequence tab) for the export dialog's sequence picker. Sourcing is done from
- * the registry + held-aside Main so the user can export a sequence *without*
- * switching the editor to it. Active live edits are reflected via the same
- * getEffectiveCompositions / getRootTimelineSnapshot helpers the persistence
- * paths use.
- */
-
 import type { TimelineItem, TimelineTrack, ProjectMarker } from '@/types/timeline'
 import type { Transition } from '@/types/transition'
 import type { ItemKeyframes } from '@/types/keyframe'
@@ -26,7 +17,6 @@ import {
 } from './shared'
 
 export interface ExportableSequence {
-  /** null = the Main timeline. */
   id: string | null
   name: string
   tracks: TimelineTrack[]
@@ -52,12 +42,10 @@ function furthestItemEnd(items: TimelineItem[]): number {
   return Math.max(...items.map((item) => item.from + item.durationInFrames))
 }
 
-/** The active top-level tab (null = Main) — the picker's default selection. */
 export function getActiveExportSequenceId(): string | null {
   return getActiveTabId(useCompositionNavigationStore.getState().breadcrumbs)
 }
 
-/** Main + classic sequence tabs + layer compositions for the export picker. */
 export function listExportableSequences(): Array<{ id: string | null; name: string }> {
   const compositionsState = useCompositionsStore.getState()
   const compositionById = compositionsState.compositionById
@@ -77,10 +65,6 @@ export function listExportableSequences(): Array<{ id: string | null; name: stri
   ]
 }
 
-/**
- * Build an export snapshot for a sequence (null = Main) reflecting the current
- * editor state, without navigating to it.
- */
 export function getExportableSequence(sequenceId: string | null): ExportableSequence {
   const current = getCurrentTimelineSnapshot()
   const nav = useCompositionNavigationStore.getState()
@@ -88,17 +72,8 @@ export function getExportableSequence(sequenceId: string | null): ExportableSequ
   const playback = usePlaybackStore.getState()
   const markersState = useMarkersStore.getState()
   const isActiveTab = sequenceId === activeTabId
-  // The markers store holds the range of whatever timeline is *loaded* — the
-  // deepest drill level, which is not the tab root once you drill into a comp.
-  // Keying this on the tab id reported a drilled-into comp's range as Main's,
-  // and read a stale registry range for the comp actually being edited (the one
-  // the Motion IO lane writes to). Ancestors are safe to read from the registry:
-  // `enterComposition` flushes the parent before loading a child.
   const holdsLiveRange = sequenceId === nav.activeCompositionId
 
-  // Markers + in/out are per-sequence timeline data now, swapped like clips: the
-  // live markers store holds the loaded timeline's; the rest live in mainHolder
-  // (Main held aside) or the composition registry.
   const range = (
     held:
       | {
@@ -124,7 +99,6 @@ export function getExportableSequence(sequenceId: string | null): ExportableSequ
   if (sequenceId === null) {
     const root = getRootTimelineSnapshot(current)
     const metadata = useProjectStore.getState().currentProject?.metadata
-    // Main's audio bus / range are live when Main is active, else held aside.
     const busAudioEq = activeTabId === null ? playback.busAudioEq : nav.mainHolder?.busAudioEq
     return {
       id: null,
@@ -146,7 +120,6 @@ export function getExportableSequence(sequenceId: string | null): ExportableSequ
 
   const comp = getEffectiveCompositions(current).find((c) => c.id === sequenceId)
   if (!comp) {
-    // Sequence vanished (e.g. deleted mid-dialog) — fall back to Main.
     return getExportableSequence(null)
   }
   return {
@@ -160,8 +133,6 @@ export function getExportableSequence(sequenceId: string | null): ExportableSequ
     width: comp.width,
     height: comp.height,
     backgroundColor: comp.backgroundColor,
-    // Live mixer edits live in the playback store for the active sequence; the
-    // registry entry is only up to date once we've switched away from it.
     busAudioEq: isActiveTab ? playback.busAudioEq : comp.busAudioEq,
     masterBusDb: playback.masterBusDb,
     durationFrames: comp.durationInFrames || furthestItemEnd(comp.items),

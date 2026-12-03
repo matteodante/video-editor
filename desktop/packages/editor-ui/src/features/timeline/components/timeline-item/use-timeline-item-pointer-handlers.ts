@@ -74,16 +74,6 @@ export interface TimelineItemPointerHandlers {
   handleSmartTrimStart: (e: React.MouseEvent, handle: 'start' | 'end') => void
 }
 
-/**
- * The pointer-gesture router for a timeline clip. Resolves click / double-click /
- * mouse-down / smart-trim-start into the correct action based on the active tool
- * and smart-trim/body hover intent: razor split, transition-bridge selection,
- * item selection, source-monitor open, composition entry, slip/slide, rate
- * stretch, drag, and edge trim.
- *
- * Behaviour and `useCallback` dependency arrays are preserved verbatim from the
- * original inline handlers — keep them in sync when editing.
- */
 export function useTimelineItemPointerHandlers({
   item,
   trackLocked,
@@ -113,7 +103,6 @@ export function useTimelineItemPointerHandlers({
       if (shouldSuppressTimelineItemClickAfterDrag(activeToolRef.current, dragWasActiveRef.current))
         return
 
-      // Razor tool: split item at click position
       if (activeToolRef.current === 'razor') {
         const tracksContainer = e.currentTarget.closest('.timeline-tracks') as HTMLElement | null
         const tracksRect = tracksContainer?.getBoundingClientRect()
@@ -122,14 +111,12 @@ export function useTimelineItemPointerHandlers({
           : frameToPixelsNow(item.from) + (e.clientX - e.currentTarget.getBoundingClientRect().left)
         const { currentFrame, isPlaying } = usePlaybackStore.getState()
 
-        // Build snap targets when Shift is held
         let snapTargets: RazorSnapTarget[] | undefined
         if (e.shiftKey) {
           const timelineState = useItemsStore.getState()
           const transitions = useTransitionsStore.getState().transitions
           const visibleTrackIds = getVisibleTrackIds(timelineState.tracks)
 
-          // Item edges + transition midpoints
           snapTargets = getFilteredItemSnapEdges(timelineState.items, transitions, visibleTrackIds)
           snapTargets.push({ frame: Math.round(currentFrame), type: 'playhead' })
           for (const marker of useMarkersStore.getState().markers) {
@@ -147,8 +134,6 @@ export function useTimelineItemPointerHandlers({
           snapTargets,
         })
         splitItem(item.id, splitFrame)
-        // Keep selection focused on the split clip so downstream panels
-        // (like transitions) immediately evaluate the new adjacency.
         const items = useItemsStore.getState().items
         const linkedSelectionEnabled = useEditorStore.getState().linkedSelectionEnabled
         useSelectionStore
@@ -172,7 +157,6 @@ export function useTimelineItemPointerHandlers({
         }
       }
 
-      // Selection tool: handle item selection
       emitUiSound('select')
       const { selectedItemIds, selectItems } = useSelectionStore.getState()
       const items = useItemsStore.getState().items
@@ -197,16 +181,12 @@ export function useTimelineItemPointerHandlers({
     [activeToolRef, dragWasActiveRef, trackLocked, item.from, item.id, smartTrimIntentRef],
   )
 
-  // Double-click: open media in source monitor with clip's source range as I/O
-  // For composition items: enter the sub-composition for editing
   const handleDoubleClick = useCallback(
     (e: React.MouseEvent) => {
       e.stopPropagation()
       if (trackLocked) return
       if (activeToolRef.current === 'razor') return
 
-      // Compound clip wrappers: open the sub-composition. A sequence tab
-      // switches to its tab (its own root); a plain compound clip drills in.
       if (
         (item.type === 'composition' || (item.type === 'audio' && item.compositionId)) &&
         item.compositionId
@@ -217,11 +197,9 @@ export function useTimelineItemPointerHandlers({
 
       if (!item.mediaId) return
 
-      // Pre-set currentMediaId so SourceMonitor's useEffect is a no-op
       const sourceStore = useSourcePlayerStore.getState()
       sourceStore.setCurrentMediaId(item.mediaId)
 
-      // Clear any existing I/O then transfer the clip's source range
       sourceStore.clearInOutPoints()
       if (item.sourceStart !== undefined) {
         sourceStore.setInPoint(item.sourceStart)
@@ -230,10 +208,8 @@ export function useTimelineItemPointerHandlers({
         sourceStore.setOutPoint(item.sourceEnd)
       }
 
-      // Seek source playhead to In point once the player is ready
       sourceStore.setPendingSeekFrame(item.sourceStart ?? 0)
 
-      // Open the source monitor (triggers SourceMonitor render)
       useEditorStore.getState().setSourcePreviewMediaId(item.mediaId)
     },
     [activeToolRef, trackLocked, item],
@@ -241,9 +217,6 @@ export function useTimelineItemPointerHandlers({
 
   const handleMouseDown = useCallback(
     (e: React.MouseEvent) => {
-      // Only the left button starts clip interactions. Middle-button (1) is
-      // reserved for timeline panning — bail without stopPropagation so the
-      // event bubbles to the timeline area's MMB handler instead of a drag.
       if (e.button !== 0) return
 
       const rect = e.currentTarget.getBoundingClientRect()
@@ -301,7 +274,6 @@ export function useTimelineItemPointerHandlers({
         return
       }
 
-      // Slip/Slide tool: initiate on clip body for media items
       if ((activeTool === 'slip' || activeTool === 'slide') && !trackLocked) {
         if (item.type === 'video' || item.type === 'audio' || item.type === 'composition') {
           handleSlipSlideStart(e, activeTool)
@@ -326,7 +298,6 @@ export function useTimelineItemPointerHandlers({
           return
         }
 
-        // Directional rate stretch anchors the clip start so left = faster and right = slower.
         handleStretchStart(e, 'end')
         return
       }

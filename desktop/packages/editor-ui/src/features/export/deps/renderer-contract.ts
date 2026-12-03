@@ -1,12 +1,3 @@
-/**
- * Adapter exports for renderer dependencies.
- *
- * The canvas/WebGPU render engine lives in `src/runtime/renderer/`; the export
- * feature drives it through this contract (job pipeline, codec/settings model,
- * subtitle and output-target helpers). Export modules must not reach into
- * `@/runtime/renderer/**` directly.
- */
-
 export type {
   ClientAudioContainer,
   ClientCodec,

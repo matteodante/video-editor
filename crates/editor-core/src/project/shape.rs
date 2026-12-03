@@ -43,7 +43,6 @@ pub(super) const SHAPE_ITEM_KEYS: &[&str] = &[
     "taperEndEase",
 ];
 
-/// Parse a drawn vector shape (`type: 'shape'`, `isMask: false`, M6).
 pub(super) fn shape_style(
     map: &Map<String, Value>,
     what: &str,

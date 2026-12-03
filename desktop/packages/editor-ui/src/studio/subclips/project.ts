@@ -1,9 +1,3 @@
-// How subclips and the remembered in/out marks live in a project file (design 1.6, D1 and D5).
-//
-// Both are optional fields of `ProjectTimeline` (`subclips`, `sourceMarks`): a project saved
-// before them has neither and opens unchanged, so there is no schema bump. They are written
-// only when there is something to write.
-
 import type { ProjectTimeline } from '@/types/project'
 import { useSourcePlayerStore } from '@/shared/state/source-player'
 import type { SourceMarkPair } from '@/shared/state/source-player'
@@ -27,7 +21,6 @@ function readMarkPair(value: unknown): SourceMarkPair | null {
   return pair.in === null && pair.out === null ? null : pair
 }
 
-/** The fields the timeline writer spreads into the saved timeline: empty when there is nothing. */
 export function buildSubclipTimelineFields(): SubclipTimelineFields {
   const { subclips } = useSubclipsStore.getState()
   const { marksByKey } = useSourcePlayerStore.getState()
@@ -41,7 +34,6 @@ export function buildSubclipTimelineFields(): SubclipTimelineFields {
   }
 }
 
-/** Loads a project's subclips and marks into the stores; a project without them clears both. */
 export function restoreSubclipTimelineFields(timeline: SubclipTimelineFields | undefined): void {
   useSubclipsStore.getState().setSubclips(timeline?.subclips ?? [])
   const marksByKey: Record<string, SourceMarkPair> = {}
@@ -52,12 +44,6 @@ export function restoreSubclipTimelineFields(timeline: SubclipTimelineFields | u
   useSourcePlayerStore.getState().setMarksByKey(marksByKey)
 }
 
-/**
- * After a project opens, with the files its library really holds: drops the subclips whose
- * parent is gone, and the marks of a file that is gone, of a subclip that is gone, or that lie
- * beyond the file's last frame. A subclip whose parent merely got shorter or changed rate is
- * kept: it is shown as invalid, never clamped or removed (D6).
- */
 export function reconcileSubclipsWithMedia(
   media: ReadonlyArray<SubclipParentInfo & { id: string }>,
 ): void {

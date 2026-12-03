@@ -47,17 +47,8 @@ export type GetItemKeyframes = (itemId: string) => ItemKeyframes | undefined
 const getNoItemKeyframes: GetItemKeyframes = () => undefined
 
 export interface ItemTransformDependencyPlan {
-  /** Every item whose committed transform can affect the target. */
   sourceItemIds: ReadonlySet<string>
-  /**
-   * Sources whose translate preview can be presented as the same world-space
-   * DOM delta without re-resolving the target.
-   */
   linearTranslateSourceItemIds: ReadonlySet<string>
-  /**
-   * Expressions may reference any item through prop("id", "property"). Until
-   * expression references are indexed, treat them as a conservative wildcard.
-   */
   hasExpressionDependencies: boolean
 }
 
@@ -71,15 +62,6 @@ function getEnabledPositionLink(itemId: string, getKeyframes: GetItemKeyframes) 
   )
 }
 
-/**
- * Build the cross-item transform dependency graph for one rendered item.
- *
- * Canonical invalidation follows every parent and direct-link edge
- * transitively. The imperative translate subset is deliberately stricter:
- * transform ancestors are always world-linear, while Position links are only
- * world-linear when every link source shares the target's immediate parent
- * basis (including the common root/null basis).
- */
 export function buildItemTransformDependencyPlan(
   item: TimelineItem,
   getItem: GetItem,
@@ -116,8 +98,6 @@ export function buildItemTransformDependencyPlan(
 
   const linearTranslateSourceItemIds = new Set<string>()
 
-  // Translating any transform ancestor applies the same world-space delta to
-  // every descendant, regardless of the descendant's local transform.
   let parentId = item.transformParent?.parentItemId
   const visitedParents = new Set<string>()
   while (parentId && !visitedParents.has(parentId)) {
@@ -126,8 +106,6 @@ export function buildItemTransformDependencyPlan(
     parentId = getItem(parentId)?.transformParent?.parentItemId
   }
 
-  // A Position link copies local coordinates. Its source can use the fast
-  // world-delta bridge only when target and source share that local basis.
   const targetParentBasis = item.transformParent?.parentItemId
   let linkedTarget = item
   const visitedPositionLinks = new Set<string>()
@@ -141,9 +119,6 @@ export function buildItemTransformDependencyPlan(
     linkedTarget = source
   }
 
-  // An arbitrary expression can also consume the active source. Without a
-  // parsed property-level dependency index, no raw-delta route is provably
-  // equivalent to re-evaluating it.
   if (hasExpressionDependencies) {
     linearTranslateSourceItemIds.clear()
   }
@@ -155,13 +130,6 @@ export function buildItemTransformDependencyPlan(
   }
 }
 
-/**
- * Merge only the live transform onto a runtime-enriched item.
- *
- * The fallback may contain resolved media URLs, track visibility/audio fields,
- * or StableVideoSequence metadata that does not exist in the editor item
- * store, so replacing the complete object would be unsafe.
- */
 export function useLiveItemTransform<TItem extends TimelineItem>(fallback: TItem): TItem {
   const source = useContext(LiveItemTransformContext)
   const fallbackTransform = getItemTransform(fallback)
@@ -256,14 +224,6 @@ function createContentTransformBridge({
   }
 }
 
-/**
- * Keeps content components idle for position-only commits.
- *
- * Position is rendered by ItemVisualWrapper, which has its own full live
- * transform subscription. Content still refreshes immediately for size,
- * rotation, opacity, transform flags, and every non-transform item edit
- * delivered through the regular composition snapshot.
- */
 export function useLiveItemContentTransform<TItem extends TimelineItem>(fallback: TItem): TItem {
   const source = useContext(LiveItemTransformContext)
   const fallbackTransform = getItemTransform(fallback)
@@ -294,11 +254,6 @@ export function useLiveItemContentTransform<TItem extends TimelineItem>(fallback
   }, [contentTransform, fallback])
 }
 
-/**
- * Returns a stable resolver for hierarchy/expression reads. Store items are
- * safe here because transform resolution only consumes item geometry and
- * relationship fields; rendered content continues to use enriched props.
- */
 export function useLiveTimelineItemResolver(): (itemId: string) => TimelineItem | undefined {
   const source = useContext(LiveItemTransformContext)
   return useCallback((itemId: string) => source?.getState().itemById[itemId], [source])
@@ -323,9 +278,6 @@ function collectTransformDependencySignature(
     hasExpressionDependencies ||= plan.hasExpressionDependencies
   }
 
-  // Expressions can reference any layer by ID. Conservatively subscribing to
-  // every live transform is still far cheaper than waking the whole stable
-  // composition tree, and expression-bearing items are uncommon.
   if (hasExpressionDependencies) {
     for (const itemId of Object.keys(itemById)) dependencyIds.add(itemId)
   }
@@ -339,11 +291,6 @@ function collectTransformDependencySignature(
     .join('|')
 }
 
-/**
- * Re-renders a visual only when one of its transitive transform dependencies
- * changes. The returned signature belongs in the transform useMemo dependency
- * list; unrelated item commits keep it referentially stable.
- */
 export function useLiveTransformDependencySignature(
   item: TimelineItem,
   getKeyframes?: GetItemKeyframes,
@@ -359,10 +306,6 @@ export function useLiveTransformDependencySignature(
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
 }
 
-/**
- * Aggregate variant for composition-wide consumers such as the active mask
- * plan. It avoids one external-store subscription per mask.
- */
 export function useLiveTransformDependencySignatureForItems(
   items: readonly TimelineItem[],
   getKeyframes?: GetItemKeyframes,

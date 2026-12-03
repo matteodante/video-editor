@@ -1,11 +1,3 @@
-/**
- * Decoder Prewarm Stub (M8b)
- *
- * Frame decoding and the 256 MB decoded-frame cache live in the native Rust engine
- * (`Videos`), so browser WebCodecs prewarm workers are retired. Retains lightweight
- * signature-compatible exports for remaining `_legacy/` callers.
- */
-
 export interface DecoderPrewarmMetricsSnapshot {
   requests: number
   cacheHits: number

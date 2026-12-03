@@ -3,23 +3,10 @@ import { useTranslation } from 'react-i18next'
 import { AbsoluteFill } from '@/_legacy/runtime/composition-runtime/deps/player'
 
 interface MediaOfflinePlaceholderProps {
-  /**
-   * True when the item's media is known-missing/broken (relink needed). False
-   * while the source is merely still resolving — we show a neutral loading hint
-   * instead of alarming the user during a normal load.
-   */
   offline: boolean
-  /** File name / clip label to help the user identify which media is missing. */
   label?: string
 }
 
-/**
- * Clean fallback shown in the preview when an item's media source can't be
- * rendered — either it's still resolving, or it's genuinely missing and needs
- * relinking. Replaces the ad-hoc per-type "not loaded" cards so video, image
- * and Lottie all read the same, and so a dead source shows an actionable state
- * instead of letting the renderer spam the console with failed blob fetches.
- */
 export const MediaOfflinePlaceholder: React.FC<MediaOfflinePlaceholderProps> = ({
   offline,
   label,

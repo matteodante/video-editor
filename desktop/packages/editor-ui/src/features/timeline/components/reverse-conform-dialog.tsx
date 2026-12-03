@@ -89,10 +89,6 @@ export function ReverseConformDialog() {
         close(request.id)
       } catch (caught) {
         if (isAbortError(caught) || controller.signal.aborted) {
-          // Only dismiss the request when the user explicitly cancelled.
-          // Effect cleanup also aborts (e.g. StrictMode's mount→cleanup→mount
-          // cycle); closing here would tear down the request the replacement
-          // effect run is still working with.
           if (userCancelledRef.current) {
             close(request.id)
           }

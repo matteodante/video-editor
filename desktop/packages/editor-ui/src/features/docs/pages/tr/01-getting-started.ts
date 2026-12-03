@@ -5,7 +5,7 @@ const page = {
   slug: 'getting-started',
   title: 'Başlarken',
   description:
-    'Editor nedir, tarayıcınızın neye ihtiyacı var ve ilk kurgunuz açılıştan dışa aktarmaya kadar nasıl yapılır.',
+    'Editor nedir, sistem gereksinimleri nelerdir ve ilk kurgunuz açılıştan dışa aktarmaya kadar nasıl yapılır.',
   category: 'Start',
   related: ['concepts', 'workspaces', 'export'],
   sections: [
@@ -14,40 +14,34 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'Editor, tamamen tarayıcınızda çalışan, **local-first** bir video düzenleyicidir. Hesap, yükleme ya da sunucuda render yoktur. Kurgu, efektler, renk, YZ araçları ve dışa aktarma, GPU ve CPU kullanılarak tümüyle sizin bilgisayarınızda çalışır.',
+          text: 'Editor, yerel Rust, GPU ve FFmpeg motoruyla çalışan **local-first** bir masaüstü video düzenleyicidir. Hesap, yükleme ya da sunucuda render yoktur. Kurgu, efektler, renk, YZ araçları ve dışa aktarma, GPU ve CPU kullanılarak tümüyle kendi bilgisayarınızda çalışır.',
         },
         {
           kind: 'note',
           tone: 'tip',
-          text: 'Medyanız cihazınızda kalır. Editor orijinal dosyalara bağlantı kurar; projeleri, önbellekleri ve dışa aktarmaları sizin seçtiğiniz bir **çalışma alanı klasörüne** yazar. Buluta hiçbir şey gönderilmez.',
+          text: 'Medyanız cihazınızda kalır. Editor orijinal dosyalara bağlantı kurar; projeleri, önbellekleri ve dışa aktarmaları diskte sizin seçtiğiniz bir **çalışma alanı klasörüne** yazar.',
         },
       ],
     },
     {
-      title: 'Tarayıcınızın ihtiyaçları',
+      title: 'Sistem gereksinimleri',
       blocks: [
         {
           kind: 'paragraph',
-          text: "Editor modern web API'lerine dayanır; bu yüzden desteklenen yol, güncel bir Chromium tarayıcıdır.",
+          text: 'Editor, GPU hızlandırmalı birleştirme ve donanım kod çözme/kodlama ile masaüstü işletim sistemlerinde yerel olarak çalışır.',
         },
         {
           kind: 'table',
-          headers: ['Tarayıcı', 'Durum'],
+          headers: ['Platform', 'Gereksinimler'],
           rows: [
-            ['Chrome / Edge 113+', 'Tam destekleniyor'],
-            ['Brave', 'File System Access API bayrağı etkinleştirildikten sonra çalışır'],
-            ['Safari / Firefox', 'Tam iş akışı için henüz desteklenmiyor'],
+            ['macOS', 'Apple silicon (M serisi), Metal ve VideoToolbox donanım hızlandırma'],
+            ['Windows', '64 bit Windows, güncel sürücülü DirectX 12 GPU (D3D11VA / donanım kodlama)'],
           ],
         },
         {
           kind: 'note',
           tone: 'info',
-          text: 'Editor, File System Access API (çalışma alanı klasörleri), WebCodecs (kod çözme ve dışa aktarma), WebGPU (efektler, renk, YZ) ve OPFS (önbellekler) kullanır. Donanım hızlandırmayı açık tutun ve GPU sürücülerinizi güncel tutun.',
-        },
-        {
-          kind: 'note',
-          tone: 'warning',
-          text: "Brave klasör erişimini engelleyebilir. `brave://flags/#file-system-access-api` adresini açın, değeri **Enabled** yapın ve Brave'i yeniden başlatın.",
+          text: 'Yerel motor, kod çözme ve birleştirme işlemlerini GPU üzerinde yürütür; projeleri ve önbellekleri doğrudan seçtiğiniz çalışma alanı klasörüne kaydeder. Windows üzerinde GPU sürücülerinizi güncel tutun ve önbellek ile dışa aktarmalar için boş disk alanı bırakın.',
         },
       ],
     },
@@ -57,12 +51,12 @@ const page = {
         {
           kind: 'steps',
           items: [
-            "Editor'yu desteklenen bir tarayıcıda açın ve istendiğinde okuyup yazabileceğiniz bir **çalışma alanı klasörü** seçin.",
+            'Uygulamayı başlatın ve istendiğinde yerel diskte okuyup yazabileceğiniz bir **çalışma alanı klasörü** seçin.',
             'Projeler sayfasında **Yeni Proje** düğmesini seçin ve kurgunun çözünürlüğünü ile kare hızını belirleyin.',
             '**Medya** sekmesini açın ve dosya eklemek için **İçe aktar** düğmesini kullanın; medyayı doğrudan kitaplığa da sürükleyebilirsiniz.',
             'Medya panelinden bir klibi zaman çizelgesindeki bir parçaya sürükleyin.',
             'Oynatmak için `Space` tuşuna basın; kare kare ilerlemek için `Left` ve `Right` tuşlarını kullanın.',
-            'Çalışırken `Ctrl+S` ile kaydedin; bitmiş videoyu oluşturmak için **Dışa Aktar** seçeneğini kullanın.',
+            'Çalışırken `Cmd+S` / `Ctrl+S` ile kaydedin; bitmiş videoyu oluşturmak için **Dışa Aktar** seçeneğini kullanın.',
           ],
         },
       ],

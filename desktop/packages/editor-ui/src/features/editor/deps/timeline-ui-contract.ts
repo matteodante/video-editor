@@ -1,8 +1,3 @@
-/**
- * Adapter exports for timeline UI dependencies.
- * Editor modules should import timeline feature UI components from here.
- */
-
 export { useBentoLayoutDialogStore } from '@/features/timeline/components/bento-layout-dialog-store'
 export { useFillerRemovalDialogStore } from '@/features/timeline/stores/filler-removal-dialog-store'
 export { useReverseConformDialogStore } from '@/features/timeline/stores/reverse-conform-dialog-store'

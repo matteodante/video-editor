@@ -198,9 +198,6 @@ const TimelineZoomControls = memo(function TimelineZoomControls({
 
   const finishSliderZoomInteraction = useCallback(() => {
     releaseSliderZoomGesture()
-    // Radix can restore thumb focus after onValueCommit returns. Defer the
-    // blur until the pointer/key event has fully finished so Space immediately
-    // returns to the editor transport.
     queueMicrotask(() => blurSliderFocus(sliderRef.current))
   }, [releaseSliderZoomGesture])
 
@@ -227,8 +224,6 @@ const TimelineZoomControls = memo(function TimelineZoomControls({
     if (sliderPreviewValue !== null && sliderInteractionRef.current !== 'dragging') {
       const commitBaseZoom = sliderCommitBaseZoomRef.current
       if (commitBaseZoom === null || !isSameZoomLevel(liveZoomLevel, commitBaseZoom)) {
-        // The first store update after release owns the controlled value even when
-        // another zoom gesture superseded the slider's queued target.
         latestSliderValueRef.current = null
         sliderCommitBaseZoomRef.current = null
         sliderInteractionRef.current = 'idle'
@@ -285,9 +280,6 @@ const TimelineZoomControls = memo(function TimelineZoomControls({
       latestSliderValueRef.current = sliderValue
       renderSliderPreview(sliderValue)
       if (sliderKeyboardInputRef.current) {
-        // Radix derives the next arrow-key step from its controlled value. Keep
-        // that value current for keyboard input even though wheel zoom remains
-        // on the imperative DOM path until content zoom settles.
         forceKeyboardSliderRender()
         if (onZoomChange) {
           applyZoom(sliderToZoom(sliderValue))
@@ -405,8 +397,6 @@ const TimelineZoomControls = memo(function TimelineZoomControls({
           sliderKeyboardInputRef.current = true
         }}
         onKeyUpCapture={() => {
-          // Keep the keyboard marker set through Radix's onValueCommit, which
-          // runs later in this keyup event. The next microtask ends the input.
           queueMicrotask(() => {
             sliderKeyboardInputRef.current = false
           })
@@ -446,15 +436,6 @@ const TimelineZoomControls = memo(function TimelineZoomControls({
   )
 })
 
-/**
- * Timeline Toolbar Component
- *
- * Unified toolbar for timeline controls:
- * - Select/Razor tools
- * - Undo/Redo
- * - In/Out points, Snap toggle
- * - Zoom controls
- */
 export const TimelineHeader = memo(function TimelineHeader({
   onZoomChange,
   onZoomIn,
@@ -466,10 +447,7 @@ export const TimelineHeader = memo(function TimelineHeader({
   const snapEnabled = useTimelineSettingsStore((s) => s.snapEnabled)
   const audioSkimmingEnabled = useTimelineSettingsStore((s) => s.audioSkimmingEnabled)
   const { inPoint, outPoint, setInPoint, setOutPoint } = useInOutPoints()
-  // Only subscribe to marker count for disabled state - avoids re-render on marker changes
   const hasMarkers = useMarkersStore((s) => s.markers.length > 0)
-  // NOTE: Don't subscribe to currentFrame - only needed in click handlers
-  // Read from store directly when needed to avoid re-renders every frame
   const activeTool = useSelectionStore((s) => s.activeTool)
   const setActiveTool = useSelectionStore((s) => s.setActiveTool)
   const selectedMarkerId = useSelectionStore((s) => s.selectedMarkerId)

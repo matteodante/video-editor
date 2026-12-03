@@ -13,14 +13,10 @@ import { ContinuousMotionRow, type ModifierEditSettings } from './continuous-mot
 import { StageSection } from './stage-section'
 
 interface ContinuousMotionStageProps {
-  /** Live generators matching the current search / compatibility filters. */
   modulators: MotionModulator[]
-  /** Generators already applied to every selected clip. */
   activeModulatorIds: ReadonlySet<string>
-  /** Live settings of the applied generators, keyed by type. */
   settingsByModulator: ReadonlyMap<MotionModifierType, ReturnType<typeof getMotionModifierSettings>>
   selectedTextItems: TextItem[]
-  /** Deferred search query handed to the text-motion rows. */
   query: string
   reasonFor: (modulator: MotionModulator) => string | null
   onApplyModulator: (modulator: MotionModulator) => void
@@ -32,11 +28,6 @@ interface ContinuousMotionStageProps {
   t: (key: string, options?: Record<string, unknown>) => string
 }
 
-/**
- * "Layer behaviours" stage: the live motion generators as tiles, the bake
- * bridge, and the text loop rows that share the same intent. Hidden entirely
- * when neither applies to the current selection.
- */
 export const ContinuousMotionStage = memo(function ContinuousMotionStage({
   modulators,
   activeModulatorIds,

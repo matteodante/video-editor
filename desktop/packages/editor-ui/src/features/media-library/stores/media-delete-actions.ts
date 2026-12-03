@@ -34,10 +34,6 @@ function releaseDeletedMediaResources(
   for (const id of ids) {
     blobUrlManager.release(id)
     proxyService.clearProxyKey(id)
-    // Drop every Scene Browser cache tied to this media — thumbnail blob
-    // URLs (which otherwise pin the JPEG in memory forever), lazy-thumb
-    // result memos, and both text + image embedding maps. Disk-side
-    // cleanup is already handled by the recursive `media/{id}/` removal.
     invalidateMediaCaptionCaches(id, getCaptionThumbRelPaths(previousMediaById.get(id)))
     useMediaPreparationStore.getState().clearMedia(id)
   }
@@ -69,12 +65,10 @@ export function createDeleteActions(
       })
       throw error
     }
-    // After the files are really gone: a failed delete leaves their subclips alone.
     removeSubclipsOfMedia(ids)
   }
 
   return {
-    // Delete a media item (v3: project-scoped with reference counting)
     deleteMedia: async (id: string) => {
       const { currentProjectId } = get()
       await deleteMediaInternal(
@@ -89,7 +83,6 @@ export function createDeleteActions(
       )
     },
 
-    // Delete multiple media items in batch (v3: project-scoped)
     deleteMediaBatch: async (ids: string[]) => {
       const { currentProjectId } = get()
       await deleteMediaInternal(

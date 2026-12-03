@@ -1,8 +1,5 @@
-//! Windows: the shared-texture presenter's slots are D3D12 committed resources on a shared heap, each opened by Electron
-//! through its NT handle (Gate A3's `native/src/dx12.rs`, made product code; Chromium opens it on its own D3D11 device,
-//! `sharedTexture.importSharedTexture` with `handle: { ntHandle }`).
-
 use super::{FramePresenter, PresentError, Ring, SharedFrame, Target};
+use std::mem::ManuallyDrop;
 use wgpu_hal::api::Dx12;
 use windows::Win32::Foundation::{
     CloseHandle, DUPLICATE_SAME_ACCESS, DuplicateHandle, GENERIC_ALL, HANDLE,
@@ -19,9 +16,8 @@ use windows::Win32::Graphics::Dxgi::Common::{
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcess, PROCESS_DUP_HANDLE};
 
 struct Slot {
-    // Release the raw D3D12 COM reference before dropping the wgpu handle wrapper.
-    _resource: ID3D12Resource,
-    texture: wgpu::Texture,
+    resource: ManuallyDrop<ID3D12Resource>,
+    texture: ManuallyDrop<wgpu::Texture>,
     handle: HANDLE,
 }
 
@@ -31,26 +27,31 @@ unsafe impl Sync for Slot {}
 
 impl Drop for Slot {
     fn drop(&mut self) {
-        // SAFETY: the handle came from CreateSharedHandle and is closed once, here (Electron duplicates it on import).
+        // SAFETY: `texture` wraps `resource`, so drop the wgpu texture before releasing the underlying D3D12 resource
+        // and closing the shared handle; each is dropped or closed once here (Electron duplicates the handle on import).
         unsafe {
+            ManuallyDrop::drop(&mut self.texture);
+            ManuallyDrop::drop(&mut self.resource);
             let _ = CloseHandle(self.handle);
         }
     }
 }
 
-/// A ring of shared D3D12 textures the shell opens with `sharedTexture` (plan section 5.1).
 pub struct SharedTexturePresenter {
     slots: Vec<Slot>,
     ring: Ring,
     format: wgpu::TextureFormat,
     size: (u32, u32),
-    // Keep the wgpu/DX12 device alive until every Slot and its raw D3D12 resource have dropped.
     _device: wgpu::Device,
 }
 
+impl Drop for SharedTexturePresenter {
+    fn drop(&mut self) {
+        self.slots.clear();
+    }
+}
+
 impl SharedTexturePresenter {
-    /// `slots` textures of `size` in `format` (`bgra8unorm`, which Electron imports as `bgra`, or `rgba16float`,
-    /// `rgbaf16`).
     pub fn new(
         device: &wgpu::Device,
         size: (u32, u32),
@@ -74,7 +75,6 @@ impl SharedTexturePresenter {
         })
     }
 
-    /// The name Electron gives the format in `importSharedTexture`'s `pixelFormat`.
     pub fn electron_pixel_format(&self) -> &'static str {
         match self.format {
             wgpu::TextureFormat::Rgba16Float => "rgbaf16",
@@ -92,9 +92,6 @@ impl SharedTexturePresenter {
     }
 }
 
-/// Main-process receiver table for cross-process DX12 NT handles (D18/D23): duplicates each handle from the engine
-/// `utilityProcess` via Win32 `DuplicateHandle` once per ring, hands its process-local NT handle bytes to Electron's
-/// `sharedTexture.importSharedTexture`, and closes all duplicated handles on `clear`/`Drop`.
 pub struct SurfaceTable {
     handles: Vec<HANDLE>,
 }
@@ -199,7 +196,7 @@ impl FramePresenter for SharedTexturePresenter {
         Some(Target {
             slot,
             generation,
-            texture: self.slots[slot].texture.clone(),
+            texture: (*self.slots[slot].texture).clone(),
         })
     }
 
@@ -327,8 +324,8 @@ fn slot(
         )
     };
     Ok(Slot {
-        _resource: resource,
-        texture,
+        resource: ManuallyDrop::new(resource),
+        texture: ManuallyDrop::new(texture),
         handle,
     })
 }

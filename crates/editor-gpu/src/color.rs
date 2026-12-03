@@ -1,51 +1,26 @@
-//! The input transform's first form (Master Plan v8, section 6, stage 1): a decoded 4:2:0 frame (NV12 or P010, as
-//! [`crate::interop::Planes`]) to linear Rec.2020 RGB in `rgba16float`, the working space.
-//!
-//! What it does, in order, per output pixel: the sample codes from the planes (8 or 10 bits; chroma taken from the
-//! co-sited 2x2 block, nearest, which the gate's CPU reference matches exactly; siting-aware upsampling comes with the
-//! full colour engine), range expansion (limited or full), the stream's YCbCr matrix, the inverse of its transfer
-//! function, and the primaries conversion to BT.2020. The same arithmetic in f64 is [`reference_pixel`], which the
-//! gate compares the GPU's output with. Anything the stream leaves unspecified, or a transfer not handled yet (PQ,
-//! HLG), is refused when the pass is set up: the engine never guesses a colour space silently.
-
 pub use crate::input_color::{ColorSpaceRegistry, InputColorPass, InputColorSpace};
 use crate::interop::Planes;
 use editor_types::{ColorInfo, FrameInfo, Matrix, PixelFormat, Primaries, Range, Transfer};
 use wgpu::util::DeviceExt;
 
-/// The numbers the shader needs, worked out on the CPU from the frame's [`ColorInfo`].
 #[derive(Clone, Copy, Debug)]
 pub struct Conversion {
-    /// Code of black and of one unit of luma; code of zero chroma and of one unit of chroma.
     pub y_offset: f64,
     pub y_scale: f64,
     pub c_offset: f64,
     pub c_scale: f64,
-    /// How a texel's normalized value becomes a code: `round(v * code_max) / code_shift`.
     pub code_max: f64,
     pub code_shift: f64,
-    /// Y'CbCr to R'G'B', row-major.
     pub ycbcr_to_rgb: [[f64; 3]; 3],
     pub transfer: Transfer,
-    /// Linear source RGB to linear BT.2020 RGB, row-major.
     pub to_bt2020: [[f64; 3]; 3],
-    /// How a pixel's chroma is read from the half-size plane.
     pub chroma: ChromaFilter,
-    /// Each converted value clamped to 0..1, as Chrome stores a video frame it shows ([`Self::display_referred`]): a
-    /// chroma edge's overshoot is cut where the frame is converted, before anything resamples it.
     pub clamp: bool,
 }
 
-/// How [`YuvToLinear`] reads the chroma of a 4:2:0 frame for each pixel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChromaFilter {
-    /// The co-sited sample of the pixel's 2x2 block, as stored: exact, what a decode-and-encode round trip needs
-    /// (Gates A2 and A4) and what [`reference_pixel`] computes.
     Nearest,
-    /// Bilinear between samples centred in their 2x2 block, both ways: how Chrome, and so 0.1.11, shows a 4:2:0 frame
-    /// that does not state its chroma location (measured against 0.1.11's golden frames, 26 Nov 2026: left-sited
-    /// horizontally left 1,266 pixels off at every chroma edge, centred left none). Per-stream siting comes with the
-    /// colour engine (M7).
     Bilinear,
 }
 
@@ -75,7 +50,6 @@ impl Conversion {
         };
         let (code_max, code_shift) = match format {
             PixelFormat::Nv12 => (255.0, 1.0),
-            // P010/P210: the 10-bit code is the high bits of a 16-bit word.
             PixelFormat::P010 | PixelFormat::P210 => (65535.0, 64.0),
         };
         let (kr, kb) = match color.matrix {
@@ -125,19 +99,6 @@ impl Conversion {
         self
     }
 
-    /// The reading of an ordinary video that 0.1.11 and Chrome show (D17, 26 Nov 2026): the decoded R'G'B'
-    /// taken as the values themselves (display-referred, no inverse transfer, no gamut conversion), chroma bilinear
-    /// between centred samples. The working values are then code values, and blur and blends mix them as 0.1.11 does.
-    ///
-    /// Each value is clamped to 0..1 where the frame is converted (measured against 0.1.11 by `v2/gates/m1-video`: a
-    /// shrunk or turned clip's chroma edges, 26 levels off when the overshoot was kept and resampled).
-    ///
-    /// The transfer and primaries are not used, only checked: a stream that does not state them is shown as BT.709, as
-    /// Chrome shows it (an untagged file: measured against 0.1.11 by `v2/gates/m1-video`), and one Chrome would convert
-    /// for the display (HDR's PQ and HLG, a linear transfer, BT.2020's or P3's gamut) is refused by name until v2 reads
-    /// it as 0.1.11 shows it. Streams that omit `range` or `matrix` (such as Windows screen recordings and untagged H.264
-    /// captures) fall back to `Range::Limited` and `Matrix::Bt709`, matching Chrome; [`Self::for_frame`] still
-    /// refuses unspecified metadata. Unknown `Matrix::Other` values are still refused.
     pub fn display_referred(format: PixelFormat, mut color: ColorInfo) -> Result<Self, ColorError> {
         match color.transfer {
             Transfer::Bt709 | Transfer::Srgb | Transfer::Unspecified => {}
@@ -171,7 +132,6 @@ impl Conversion {
     }
 }
 
-/// Chromaticities (x, y) of red, green, blue and white.
 type Chromaticities = [[f64; 2]; 4];
 const D65: [f64; 2] = [0.3127, 0.3290];
 const BT709: Chromaticities = [[0.640, 0.330], [0.300, 0.600], [0.150, 0.060], D65];
@@ -226,10 +186,8 @@ fn invert(m: &[[f64; 3]; 3]) -> [[f64; 3]; 3] {
     ]
 }
 
-/// The inverse of the transfer function: the curve's value back to linear light (relative, 1 = reference white).
 pub fn to_linear(transfer: Transfer, v: f64) -> f64 {
     match transfer {
-        // BT.709's camera curve, inverted; the linear segment is extended below zero (sub-black codes stay negative).
         Transfer::Bt709 => {
             if v < 0.081 {
                 v / 4.5
@@ -248,8 +206,6 @@ pub fn to_linear(transfer: Transfer, v: f64) -> f64 {
     }
 }
 
-/// One output pixel computed on the CPU in f64: the gate's reference. The words are the raw texel values as stored
-/// (8-bit codes for NV12, 16-bit words for P010).
 pub fn reference_pixel(conv: &Conversion, y_word: u16, cb_word: u16, cr_word: u16) -> [f64; 3] {
     let code = |w: u16| w as f64 / conv.code_shift;
     let y = (code(y_word) - conv.y_offset) / conv.y_scale;
@@ -364,8 +320,6 @@ fn reduced(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 "#;
 
-/// The compute pass that applies a [`Conversion`] to a frame's planes, at the frame's size ([`Self::encode`]) or
-/// reduced by a box ([`Self::encode_reduced`]).
 pub struct YuvToLinear {
     pipeline: wgpu::ComputePipeline,
     reduced: wgpu::ComputePipeline,
@@ -437,7 +391,6 @@ impl YuvToLinear {
         }
     }
 
-    /// A working-space texture the size of `info`'s frame, ready for [`Self::encode`].
     pub fn output_texture(
         device: &wgpu::Device,
         info: &FrameInfo,
@@ -459,7 +412,6 @@ impl YuvToLinear {
         })
     }
 
-    /// Records the conversion of `planes` into `output` (an `rgba16float` storage texture of the luma's size).
     pub fn encode(
         &self,
         device: &wgpu::Device,
@@ -480,12 +432,6 @@ impl YuvToLinear {
         );
     }
 
-    /// Records the conversion of `planes` reduced by `factor` into `output` (an `rgba16float` storage texture of the
-    /// luma's size divided by `factor`): each output pixel the mean of the converted pixels of its `factor` x
-    /// `factor` block, in one pass. With an even factor that is what [`Self::encode`] followed by 0.1.11's preview
-    /// reduction computes (`ceil(scale / 2)` bilinear taps a side, each halfway between two pixels, so the plain mean
-    /// of the block), without the full-size picture in between: the same numbers but for the half float's rounding of
-    /// that picture. Refuses an odd factor (0.1.11's taps are no longer a plain mean) and a size that does not divide.
     pub fn encode_reduced(
         &self,
         device: &wgpu::Device,
@@ -617,18 +563,12 @@ impl YuvToLinear {
     }
 }
 
-/// The output transform's first form, the inverse of [`YuvToLinear`]: linear BT.2020 (`rgba16float`) to the
-/// stream's primaries, its transfer function and YCbCr codes, rendered as integer words straight into a 4:2:0 frame's
-/// two planes, imported writable (`R16Uint`/`Rg16Uint` views of an encoder's own buffer, Gate A4). Chroma is taken from the co-sited (top-left) sample of each 2x2 block, the exact
-/// inverse of what [`YuvToLinear`] reads, so a decode-and-encode round trip returns the same codes within rounding;
-/// a filtered, siting-aware downsample comes with the full colour engine.
 pub struct LinearToYuv {
     luma: [wgpu::RenderPipeline; 2],
     chroma: [wgpu::RenderPipeline; 2],
     layout: wgpu::BindGroupLayout,
 }
 
-/// The forward transfer function: linear light to the curve's value.
 pub fn from_linear(transfer: Transfer, l: f64) -> f64 {
     match transfer {
         Transfer::Bt709 => {
@@ -784,7 +724,6 @@ impl LinearToYuv {
         }
     }
 
-    /// Records the frame `linear` (rgba16float, the luma's size) into `planes` with the stream's `conv`.
     pub fn encode(
         &self,
         device: &wgpu::Device,
@@ -867,7 +806,6 @@ impl LinearToYuv {
                     view: &view,
                     depth_slice: None,
                     resolve_target: None,
-                    // Every texel is written, so nothing is loaded or cleared first.
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
                         store: wgpu::StoreOp::Store,
@@ -885,9 +823,6 @@ impl LinearToYuv {
     }
 }
 
-/// The working space shown on an SDR display or written to an 8-bit picture: linear BT.2020 to BT.709 primaries,
-/// clipped to [0, 1], the sRGB curve, `rgba8unorm`. No tone mapping (values above 1 clip): the display transforms
-/// of plan section 6 replace this with the colour engine (M7).
 pub struct LinearToSrgb8 {
     pipeline: wgpu::ComputePipeline,
     layout: wgpu::BindGroupLayout,
@@ -972,7 +907,6 @@ impl LinearToSrgb8 {
         Self { pipeline, layout }
     }
 
-    /// An `rgba8unorm` picture of `linear`'s size, ready for [`Self::encode`] and a copy to the CPU.
     pub fn output_texture(device: &wgpu::Device, width: u32, height: u32) -> wgpu::Texture {
         device.create_texture(&wgpu::TextureDescriptor {
             label: Some("srgb8"),
@@ -1059,7 +993,6 @@ mod tests {
     #[test]
     fn limited_range_black_and_white_land_on_zero_and_one() {
         let conv = Conversion::for_frame(PixelFormat::P010, bt709_limited()).unwrap();
-        // P010 words: the 10-bit code << 6.
         let black = reference_pixel(&conv, 64 << 6, 512 << 6, 512 << 6);
         let white = reference_pixel(&conv, 940 << 6, 512 << 6, 512 << 6);
         for c in 0..3 {
@@ -1071,7 +1004,6 @@ mod tests {
     #[test]
     fn bt709_to_bt2020_matches_bt2087() {
         let conv = Conversion::for_frame(PixelFormat::Nv12, bt709_limited()).unwrap();
-        // ITU-R BT.2087's matrix, to its printed four decimals.
         let expected = [
             [0.6274, 0.3293, 0.0433],
             [0.0691, 0.9195, 0.0114],
@@ -1136,7 +1068,6 @@ mod tests {
         let yuv_to_lin = YuvToLinear::new(&gpu.device);
         let lin_to_yuv = LinearToYuv::new(&gpu.device);
 
-        // 4x2 P210 frame where row 0 and row 1 have identical luma but distinct Cb/Cr.
         let (w, h) = (4u32, 2u32);
         let info = FrameInfo {
             pts: 0,

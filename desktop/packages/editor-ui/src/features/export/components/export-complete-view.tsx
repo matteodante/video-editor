@@ -1,8 +1,3 @@
-/**
- * Complete step of the export dialog: the preview player, the success note, the
- * output size and time, and the download/close actions.
- */
-
 import { useTranslation } from 'react-i18next'
 import { CheckCircle2, Clock, Download, HardDrive } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -13,11 +8,9 @@ import { formatFileSize, formatTime } from '../utils/export-format'
 
 export interface ExportCompleteViewProps {
   mode: ExportMode
-  /** Blob URL of the finished render, when it produced one. */
   previewUrl: string | null
   isVideoResult: boolean
   fileSize: number | undefined
-  /** Where the export was saved when it went straight to a file the user chose; then there is nothing to download. */
   savedTo?: string | null
   elapsedSeconds: number
   onClose: () => void

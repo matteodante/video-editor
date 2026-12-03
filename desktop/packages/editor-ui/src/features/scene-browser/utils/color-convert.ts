@@ -1,7 +1,3 @@
-/**
- * Inverse of sRGB → Lab conversion: Lab → XYZ → linear sRGB → gamma.
- * Used to render palette swatches back to their display colors.
- */
 export function labToRgb(l: number, a: number, b: number): [number, number, number] {
   const fy = (l + 16) / 116
   const fx = a / 500 + fy
@@ -20,7 +16,6 @@ export function labToRgb(l: number, a: number, b: number): [number, number, numb
   const Y = yr * 1.0
   const Z = zr * refZ
 
-  // XYZ → linear sRGB
   let rLin = 3.2404542 * X + -1.5371385 * Y + -0.4985314 * Z
   let gLin = -0.969266 * X + 1.8760108 * Y + 0.041556 * Z
   let bLin = 0.0556434 * X + -0.2040259 * Y + 1.0572252 * Z

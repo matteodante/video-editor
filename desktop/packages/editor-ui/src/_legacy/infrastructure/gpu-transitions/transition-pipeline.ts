@@ -10,14 +10,7 @@ interface TransitionPipelineRecord {
   bindGroupLayout: GPUBindGroupLayout
 }
 
-/**
- * GPU Transition Pipeline
- *
- * Renders transitions between two clip textures using WebGPU shaders.
- * Single-pass: transition shader renders directly to the output canvas.
- */
 export class TransitionPipeline {
-  /** Compiled transition shaders are immutable and shared by every renderer on a device. */
   private static sharedPipelines = new WeakMap<GPUDevice, Map<string, TransitionPipelineRecord>>()
 
   private device: GPUDevice
@@ -26,22 +19,17 @@ export class TransitionPipeline {
   private pipelines = new Map<string, TransitionPipelineRecord>()
   private uniformBuffers = new Map<string, GPUBuffer>()
   private cachedBindGroups = new Map<string, GPUBindGroup>()
-  // GPU-native transition participants usually come from a stable texture pool.
-  // Cache their views and bind groups by texture identity so repeated frames do
-  // not recreate short-lived WebGPU wrapper objects.
   private textureViews = new WeakMap<GPUTexture, GPUTextureView>()
   private textureBindGroups = new WeakMap<
     GPUTexture,
     WeakMap<GPUTexture, Map<string, GPUBindGroup>>
   >()
 
-  // Input textures (left/right clip content)
   private leftTexture: GPUTexture | null = null
   private rightTexture: GPUTexture | null = null
   private leftView: GPUTextureView | null = null
   private rightView: GPUTextureView | null = null
 
-  // Output canvas with WebGPU context
   private outputCanvas: OffscreenCanvas | null = null
   private outputCtx: GPUCanvasContext | null = null
 
@@ -72,7 +60,6 @@ export class TransitionPipeline {
 
     const shared = TransitionPipeline.sharedPipelines.get(this.device)
     if (shared) {
-      // Keep a private map so destroy() only tears down this session's state.
       this.pipelines = new Map(shared)
       this.initialized = true
       return
@@ -94,7 +81,6 @@ export class TransitionPipeline {
         code: shaderCode,
       })
 
-      // Log shader compilation errors (one-time at init, not per-frame)
       shaderModule
         .getCompilationInfo()
         .then((info) => {
@@ -128,7 +114,6 @@ export class TransitionPipeline {
         entries,
       })
 
-      // Render directly to the output canvas format (single-pass, no intermediate blit)
       const pipeline = this.device.createRenderPipeline({
         label: `transition-${id}-pipeline`,
         layout: this.device.createPipelineLayout({ bindGroupLayouts: [bindGroupLayout] }),
@@ -152,7 +137,6 @@ export class TransitionPipeline {
     this.leftTexture?.destroy()
     this.rightTexture?.destroy()
 
-    // copyExternalImageToTexture requires BOTH COPY_DST and RENDER_ATTACHMENT on destination
     const inputDesc: GPUTextureDescriptor = {
       size: { width: w, height: h },
       format: 'rgba8unorm',
@@ -166,7 +150,6 @@ export class TransitionPipeline {
     this.leftView = this.leftTexture.createView()
     this.rightView = this.rightTexture.createView()
 
-    // Invalidate cached bind groups (textures changed)
     this.cachedBindGroups.clear()
 
     this.texW = w
@@ -368,13 +351,6 @@ export class TransitionPipeline {
     return true
   }
 
-  /**
-   * Render a GPU transition.
-   * Returns an OffscreenCanvas with the composited result, or null on failure.
-   *
-   * Single-pass: transition shader renders left+right directly to the output canvas.
-   * Bind groups are cached and reused when texture size is unchanged.
-   */
   render(
     transitionId: string,
     leftCanvas: OffscreenCanvas,
@@ -390,7 +366,6 @@ export class TransitionPipeline {
 
     if (!this.uploadInputs(leftCanvas, rightCanvas, width, height)) return null
 
-    // Ensure output canvas
     if (
       !this.outputCanvas ||
       this.outputCanvas.width !== width ||
@@ -418,13 +393,6 @@ export class TransitionPipeline {
     return this.outputCanvas
   }
 
-  /**
-   * Render a GPU transition directly into a caller-owned GPU texture.
-   *
-   * This still uploads the participant canvases today, but it keeps the
-   * transition output GPU-native so a downstream GPU compositor can consume it
-   * without drawing through an intermediate canvas and uploading again.
-   */
   renderToTexture(
     transitionId: string,
     leftCanvas: OffscreenCanvas,
@@ -452,11 +420,6 @@ export class TransitionPipeline {
     )
   }
 
-  /**
-   * Render a transition from existing GPU textures into a caller-owned GPU
-   * texture. This is the zero-upload transition path for render graph nodes that
-   * already keep clip/effect output on the GPU.
-   */
   renderTexturesToTexture(
     transitionId: string,
     leftTexture: GPUTexture,

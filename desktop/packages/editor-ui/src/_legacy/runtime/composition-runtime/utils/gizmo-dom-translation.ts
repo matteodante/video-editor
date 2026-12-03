@@ -18,15 +18,6 @@ interface ResolveGizmoDomTranslationParams {
   scaleY: number
 }
 
-/**
- * Resolve a small imperative translation that bridges the gap between the
- * latest gizmo store value and the last React-painted item transform.
- *
- * The selected item follows the preview directly. A Position-linked follower
- * or transform descendant receives the same source delta, preserving its
- * offset without re-resolving the full composition tree in the pointer hot
- * path.
- */
 export function resolveGizmoDomTranslation({
   itemId,
   positionSourceItemId,

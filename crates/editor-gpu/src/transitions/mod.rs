@@ -1,25 +1,14 @@
-//! Transitions (Gate C; `v2/gates/c1-layer/README.md`, "Transitions"): 0.1.11's 21 GPU transition shaders, each module
-//! exactly as 0.1.11 compiles it (`wgsl/`, written by `v2/tools/transition-fixture.mjs wgsl` from studio/'s registry:
-//! the common prelude with its fullscreen quad, then the shader; never edited here), run as 0.1.11 runs them: both
-//! participants as 8-bit premultiplied textures (Chrome's canvases copied with `premultipliedAlpha: true`), a linear
-//! clamped sampler, six vertices, the result into an 8-bit premultiplied target (0.1.11's WebGPU canvas), then stored
-//! straight in the compositor's format for [`crate::compositing::Compositor`], which reads pictures straight. The
-//! uniforms come packed (`editor_core::transitions::uniforms`, held to 0.1.11's `packUniforms`).
-
 use crate::compositing::Picture;
 use crate::pool::TexturePool;
 use std::collections::HashMap;
 
-/// One of 0.1.11's GPU transitions.
 pub struct Shader {
     pub id: &'static str,
     pub source: &'static str,
     pub entry: &'static str,
-    /// The uniform buffer's size in bytes (`uniformSize`).
     pub uniform_size: u64,
 }
 
-/// 0.1.11's GPU transitions, in its registry's order (`infrastructure/gpu-transitions/registry.ts`).
 pub const SHADERS: &[Shader] = &[
     Shader {
         id: "dissolve",
@@ -149,8 +138,6 @@ pub const SHADERS: &[Shader] = &[
     },
 ];
 
-/// The participant's straight picture back to 8-bit premultiplied, the bytes Chrome's canvas held (`textureLoad`, one
-/// texel to one texel; the target rounds to the nearest code).
 const PREMULTIPLY_WGSL: &str = r"
 @group(0) @binding(0) var picture: texture_2d<f32>;
 
@@ -181,9 +168,6 @@ fn straighten(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
 }
 ";
 
-/// Masked transition composite (M6, the 23 Canvas 2D transitions): draws `right` at `right_alpha`
-/// underneath, then `left` masked by Vello's `mask.a` (optionally inverted for `destination-out`
-/// cutouts like spiral/x) at `left_alpha` via Porter-Duff source-over, returning straight RGBA.
 const MASK_COMPOSITE_WGSL: &str = r"
 struct MaskParams {
     left_alpha: f32,
@@ -222,7 +206,6 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
 }
 ";
 
-/// Runs transitions for canvases of one format.
 pub struct TransitionPainter {
     format: wgpu::TextureFormat,
     sampler: wgpu::Sampler,
@@ -233,8 +216,6 @@ pub struct TransitionPainter {
     straighten: wgpu::RenderPipeline,
     mask_layout: wgpu::BindGroupLayout,
     mask_composite: wgpu::RenderPipeline,
-    /// A check's variant (the gate's mutations; 0 in the product): 1 samples the participants nearest, 2 hands them to
-    /// the shader straight instead of premultiplied.
     mutation: u32,
     nearest: wgpu::Sampler,
     copy: wgpu::RenderPipeline,
@@ -276,12 +257,10 @@ fn load_pipeline(
 }
 
 impl TransitionPainter {
-    /// A painter whose results are in `format` (the compositor's half-float working space).
     pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Result<Self, String> {
         Self::with_pool(device, format, TexturePool::default())
     }
 
-    /// A painter sharing `pool` for its intermediate transition textures.
     pub fn with_pool(
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
@@ -472,13 +451,11 @@ impl TransitionPainter {
         })
     }
 
-    /// The painter with a check's variant (`mutation` above).
     pub fn with_mutation(mut self, mutation: u32) -> Self {
         self.mutation = mutation;
         self
     }
 
-    /// Whether 0.1.11 has a GPU transition `id`.
     pub fn has(&self, id: &str) -> bool {
         self.pipelines.contains_key(id)
     }
@@ -511,9 +488,6 @@ impl TransitionPainter {
         pass.draw(0..vertices, 0..1);
     }
 
-    /// Records transition `id` between its `participants` (the outgoing clip's, then the incoming one's: straight
-    /// pictures of `size` in the painter's format), with its packed `uniforms`, into `encoder`; the result as a straight
-    /// picture of `size`.
     pub fn paint(
         &self,
         device: &wgpu::Device,
@@ -629,8 +603,6 @@ impl TransitionPainter {
         Ok(Picture::from_pooled(result))
     }
 
-    /// Composite two straight participants through a Vello-rasterized mask picture (M6: the 23
-    /// Canvas 2D wipe/motion/iris/shape transitions).
     #[allow(clippy::too_many_arguments)]
     pub fn paint_masked(
         &self,
@@ -780,7 +752,6 @@ mod tests {
         };
         let a = make_half(128.0 / 255.0);
         let b = make_half(129.0 / 255.0);
-        // dissolve at progress 0.5 -> midpoint between 128/255 and 129/255 = 128.5/255
         let uniforms = [0.5f32, 0.0, 0.0, 0.0];
         let mut out_pic = None;
         for _ in 0..3 {
@@ -816,7 +787,6 @@ mod tests {
         }
         assert_eq!(pool.made(), made_after_steady, "steady-state pool reuse");
 
-        // Read back result from out_pic via copy_texture_to_buffer
         let pic = out_pic.unwrap();
         let readback = gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("readback"),
@@ -838,8 +808,6 @@ mod tests {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
-        // Re-render into `tex` via a quick copy-free paint? Instead just check `pool.reused() > 0` and verify
-        // precision by reading back via Compositor into a COPY_SRC target.
         let comp =
             crate::compositing::Compositor::new(&gpu.device, wgpu::TextureFormat::Rgba16Float);
         let placement = crate::compositing::LayerPlacement {

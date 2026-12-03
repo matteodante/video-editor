@@ -1,7 +1,3 @@
-/**
- * Holds the side-work scheduler while the pilot plays or exports: the editor's playback store and render queue say
- * when. The stores are loaded on demand, so the producers that use the scheduler do not import them statically.
- */
 import type { SideWorkScheduler } from './scheduler'
 
 export function startActivityHolds(scheduler: SideWorkScheduler): void {

@@ -1,14 +1,3 @@
-//! 0.1.11's property expressions (`studio/src/features/keyframes/utils/property-expression.ts`): a small language of
-//! numbers and two-component vectors, `+ - * /`, parentheses, `[x, y]`, the names `value`, `preValue`, `frame` and
-//! `time`, the functions `abs`, `sin`, `cos`, `min`, `max`, `clamp`, `lerp` and `prop("item", "property")`, read by a
-//! recursive descent that evaluates as it parses, in 0.1.11's order (a `prop` reference is resolved where it is read,
-//! before whatever error follows it). Any error, a non-finite result included, gives back the value before the
-//! expression and its message.
-//!
-//! The source is read as JavaScript reads it, in UTF-16 units: its length limit, the positions in the messages, the
-//! whitespace (`\s`) and a character outside the language all count units.
-
-/// A property's value: a number or a vector (`ExpressionValue`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Value {
     Scalar(f64),
@@ -21,8 +10,6 @@ impl Value {
     }
 }
 
-/// The properties an expression may read with `prop` and a link or an expression may drive
-/// (`isDirectLinkableProperty`): the transform's scalars, a shape's, and the three vectors.
 pub const DIRECT_LINKABLE: [&str; 19] = [
     "x",
     "y",
@@ -45,18 +32,14 @@ pub const DIRECT_LINKABLE: [&str; 19] = [
     "anchor",
 ];
 
-/// The vector properties (`isVectorAnimatableProperty`).
 pub fn is_vector_property(name: &str) -> bool {
     matches!(name, "position" | "scale" | "anchor")
 }
 
-/// `isExpressionValueCompatible`: a vector for a vector property, a number for any other.
 pub fn compatible(property: &str, value: Value) -> bool {
     is_vector_property(property) == value.is_vector()
 }
 
-/// What an expression reads besides its source (`PropertyExpressionContext`): the value before it, the composition's
-/// frame and frame rate, and another layer's property (`None` when it cannot be read).
 pub struct Context<'a> {
     pub pre_value: Value,
     pub global_frame: f64,
@@ -79,7 +62,6 @@ enum Kind {
 
 struct Token {
     kind: Kind,
-    /// the token's text (a string's without its quotes and escapes), as UTF-16 units
     text: Vec<u16>,
     position: usize,
 }
@@ -90,7 +72,6 @@ impl Token {
     }
 }
 
-/// JavaScript's `\s` on one UTF-16 unit.
 fn is_space(u: u16) -> bool {
     matches!(
         u,
@@ -126,8 +107,6 @@ fn text(units: &[u16]) -> String {
     String::from_utf16_lossy(units)
 }
 
-/// A unit as JavaScript would put it in a message; a lone surrogate (half of a character outside the language) as
-/// `\u` and its hexadecimal code, as the fixture writes it.
 fn unit_text(u: u16) -> String {
     if (0xD800..=0xDFFF).contains(&u) {
         format!("\\u{u:x}")
@@ -226,7 +205,6 @@ fn tokenize(source: &[u16]) -> Result<Vec<Token>, String> {
     Ok(tokens)
 }
 
-/// `Math.min` and `Math.max`: NaN wins, and of two zeros the negative is the smaller.
 fn js_min(a: f64, b: f64) -> f64 {
     if a.is_nan() || b.is_nan() {
         f64::NAN
@@ -308,7 +286,6 @@ impl Parser<'_, '_, '_> {
         Ok(value)
     }
 
-    /// whether the current token is the punctuation `p` (an operator is matched on the token's text, as 0.1.11 does)
     fn at(&self, p: char) -> bool {
         self.current().is(p)
     }
@@ -506,7 +483,6 @@ fn builtin(name: &str, args: &[Value]) -> Result<Value, String> {
     }
 }
 
-/// `evaluatePropertyExpression`: the expression's value, or the value before it and the error's message.
 pub fn evaluate(source: &str, context: &mut Context<'_>) -> (Value, Option<String>) {
     let units: Vec<u16> = source.encode_utf16().collect();
     let pre = context.pre_value;
@@ -525,8 +501,6 @@ pub fn evaluate(source: &str, context: &mut Context<'_>) -> (Value, Option<Strin
     }
 }
 
-/// The names of the items a source's `prop` references read, as the tokenizer sees them: every string token that
-/// follows `prop (`; a source the tokenizer refuses reads none.
 pub fn referenced_properties(source: &str) -> Vec<(String, String)> {
     let units: Vec<u16> = source.encode_utf16().collect();
     let Ok(tokens) = tokenize(&units) else {

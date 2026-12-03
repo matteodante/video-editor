@@ -40,10 +40,6 @@ interface FillSectionProps {
 
 type MixedValue = number | 'mixed'
 
-/**
- * Composite section - opacity, blend mode, and corner radius.
- * Memoized to prevent re-renders when props haven't changed.
- */
 export const FillSection = memo(function FillSection({
   items,
   canvas,
@@ -53,17 +49,13 @@ export const FillSection = memo(function FillSection({
   const itemIds = useMemo(() => items.map((item) => item.id), [items])
   const itemsById = useMemo(() => new Map(items.map((item) => [item.id, item])), [items])
 
-  // Get current playhead frame for keyframe animation (throttled to reduce re-renders)
   const currentFrame = useThrottledFrame()
 
   const keyframesByItemId = useKeyframesByItemId(itemIds)
 
-  // Gizmo store for live preview
   const setTransformPreview = useGizmoStore((s) => s.setTransformPreview)
   const clearPreview = useGizmoStore((s) => s.clearPreview)
 
-  // Get current values with keyframe animation applied
-  // Opacity is 0-1, display as 0-100%
   const { opacityRaw, cornerRadius } = useMemo(() => {
     if (items.length === 0) {
       return { opacityRaw: 1 as MixedValue, cornerRadius: 0 as MixedValue }
@@ -73,7 +65,6 @@ export const FillSection = memo(function FillSection({
       const sourceDimensions = getSourceDimensions(item)
       const baseResolved = resolveTransform(item, canvas, sourceDimensions)
 
-      // Apply keyframe animation if item has keyframes
       const itemKeyframes = keyframesByItemId.get(item.id) ?? undefined
       if (itemKeyframes) {
         const relativeFrame = currentFrame - item.from
@@ -97,7 +88,6 @@ export const FillSection = memo(function FillSection({
 
   const opacity = opacityRaw === 'mixed' ? 'mixed' : Math.round(opacityRaw * 100)
 
-  // Helper: Check if opacity has keyframes and auto-keyframe on value change
   const autoKeyframeOpacity = useCallback(
     (itemId: string, value: number): AutoKeyframeOperation | null => {
       const item = itemsById.get(itemId)
@@ -109,7 +99,6 @@ export const FillSection = memo(function FillSection({
     [currentFrame, itemsById, keyframesByItemId],
   )
 
-  // Helper: Check if cornerRadius has keyframes and auto-keyframe on value change
   const autoKeyframeCornerRadius = useCallback(
     (itemId: string, value: number): AutoKeyframeOperation | null => {
       const item = itemsById.get(itemId)
@@ -121,7 +110,6 @@ export const FillSection = memo(function FillSection({
     [currentFrame, itemsById, keyframesByItemId],
   )
 
-  // Live preview for opacity (during drag)
   const handleOpacityLiveChange = useCallback(
     (value: number) => {
       const previews: Record<string, { opacity: number }> = {}
@@ -133,10 +121,9 @@ export const FillSection = memo(function FillSection({
     [items, setTransformPreview],
   )
 
-  // Commit opacity (on mouse up, with auto-keyframe support)
   const handleOpacityChange = useCallback(
     (value: number) => {
-      const opacityValue = value / 100 // Convert from 0-100 to 0-1
+      const opacityValue = value / 100
 
       applyAutoKeyframedTransformChange({
         itemIds,
@@ -150,7 +137,6 @@ export const FillSection = memo(function FillSection({
     [itemIds, onTransformChange, clearPreview, autoKeyframeOpacity],
   )
 
-  // Live preview for corner radius (during drag)
   const handleCornerRadiusLiveChange = useCallback(
     (value: number) => {
       const previews: Record<string, { cornerRadius: number }> = {}
@@ -162,7 +148,6 @@ export const FillSection = memo(function FillSection({
     [items, setTransformPreview],
   )
 
-  // Commit corner radius (on mouse up, with auto-keyframe support)
   const handleCornerRadiusChange = useCallback(
     (value: number) => {
       applyAutoKeyframedTransformChange({
@@ -182,7 +167,6 @@ export const FillSection = memo(function FillSection({
     ],
   )
 
-  // Get current blend mode (shared across selected items)
   const blendMode = useMemo(() => {
     if (items.length === 0) return 'normal' as BlendMode
     const first = items[0]!.blendMode ?? 'normal'
@@ -194,7 +178,6 @@ export const FillSection = memo(function FillSection({
     [items],
   )
 
-  // Handle blend mode change
   const handleBlendModeChange = useCallback(
     (value: string) => {
       for (const item of items) {
@@ -205,7 +188,6 @@ export const FillSection = memo(function FillSection({
     [items],
   )
 
-  // Reset opacity to 100%
   const handleResetOpacity = useCallback(() => {
     const tolerance = 0.01
     const needsUpdate = items.some((item) => {
@@ -218,7 +200,6 @@ export const FillSection = memo(function FillSection({
     }
   }, [items, itemIds, onTransformChange, canvas])
 
-  // Reset corner radius to 0
   const handleResetCornerRadius = useCallback(() => {
     const tolerance = 0.5
     const needsUpdate = items.some((item) => {

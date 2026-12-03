@@ -5,7 +5,7 @@ const page = {
   slug: 'getting-started',
   title: 'Primeros pasos',
   description:
-    'Qué es Editor, qué necesita tu navegador y tu primera edición, desde el arranque hasta la exportación.',
+    'Qué es Editor, requisitos del sistema y tu primera edición, desde el arranque hasta la exportación.',
   category: 'Start',
   related: ['concepts', 'workspaces', 'export'],
   sections: [
@@ -14,40 +14,34 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'Editor es un editor de vídeo **local-first** que se ejecuta por completo en tu navegador: no hay cuenta, ni subidas, ni renderizado en un servidor. La edición, los efectos, el color, las herramientas de IA y la exportación funcionan en tu propio equipo, con tu GPU y tu CPU.',
+          text: 'Editor es un editor de vídeo de escritorio **local-first** con un motor nativo en Rust, GPU y FFmpeg: sin cuenta, sin subidas y sin renderizado en servidor. La edición, los efectos, el color, las herramientas de IA y la exportación funcionan en tu propio equipo con tu GPU y tu CPU.',
         },
         {
           kind: 'note',
           tone: 'tip',
-          text: 'Tus archivos multimedia se quedan en tu dispositivo. Editor enlaza los archivos originales y escribe los proyectos, las cachés y las exportaciones en una **carpeta de espacio de trabajo** que tú eliges; no se envía nada a la nube.',
+          text: 'Tus archivos multimedia se quedan en tu dispositivo. Editor enlaza los archivos originales y escribe proyectos, cachés y exportaciones en una **carpeta de espacio de trabajo** que tú eliges en el disco.',
         },
       ],
     },
     {
-      title: 'Qué necesita tu navegador',
+      title: 'Requisitos del sistema',
       blocks: [
         {
           kind: 'paragraph',
-          text: 'Editor se apoya en API web modernas, así que la vía compatible es un navegador Chromium reciente.',
+          text: 'Editor funciona de forma nativa en sistemas de escritorio con composición acelerada por GPU y decodificación y codificación por hardware.',
         },
         {
           kind: 'table',
-          headers: ['Navegador', 'Estado'],
+          headers: ['Plataforma', 'Requisitos'],
           rows: [
-            ['Chrome / Edge 113+', 'Totalmente compatible'],
-            ['Brave', 'Funciona tras activar el indicador de la File System Access API'],
-            ['Safari / Firefox', 'Aún no son compatibles con el flujo de trabajo completo'],
+            ['macOS', 'Apple silicon (serie M), aceleración por hardware con Metal y VideoToolbox'],
+            ['Windows', 'Windows de 64 bits, GPU compatible con DirectX 12 y controladores al día (D3D11VA / codificación por hardware)'],
           ],
         },
         {
           kind: 'note',
           tone: 'info',
-          text: 'Editor usa la File System Access API (carpetas de espacio de trabajo), WebCodecs (decodificación y exportación), WebGPU (efectos, color, IA) y OPFS (cachés). Mantén activada la aceleración por hardware y los controladores de la GPU al día.',
-        },
-        {
-          kind: 'note',
-          tone: 'warning',
-          text: 'Brave puede bloquear el acceso a carpetas. Abre `brave://flags/#file-system-access-api`, ponlo en **Enabled** y vuelve a abrir Brave.',
+          text: 'El motor nativo decodifica y compone en la GPU y guarda los proyectos y cachés directamente en la carpeta de espacio de trabajo que elijas. Mantén actualizados los controladores de la GPU en Windows y deja espacio libre en disco para cachés y exportaciones.',
         },
       ],
     },
@@ -57,12 +51,12 @@ const page = {
         {
           kind: 'steps',
           items: [
-            'Abre Editor en un navegador compatible y, cuando te lo pida, elige una **carpeta de espacio de trabajo** en la que puedas leer y escribir.',
+            'Abre la aplicación y, cuando te lo pida, elige una **carpeta de espacio de trabajo** en un disco local en el que puedas leer y escribir.',
             'En la página de Proyectos, elige **Nuevo proyecto** y define la resolución y la velocidad de fotogramas de la edición.',
             'Abre la pestaña **Medios** y usa **Importar** para añadir archivos, o arrastra los medios directamente a la biblioteca.',
             'Arrastra un clip desde el panel de Medios a una pista de la línea de tiempo.',
             'Pulsa `Space` para reproducir y usa `Left` y `Right` para avanzar o retroceder un fotograma cada vez.',
-            'Guarda con `Ctrl+S` mientras trabajas y elige **Exportar** para renderizar el vídeo terminado.',
+            'Guarda con `Cmd+S` / `Ctrl+S` mientras trabajas y elige **Exportar** para renderizar el vídeo terminado.',
           ],
         },
       ],

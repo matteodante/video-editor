@@ -1,8 +1,3 @@
-//! 0.1.11's preview frame reduction (`studio/src/studio/render/stages/reduce-frame.ts`, its WGSL copied): each output
-//! pixel the mean of the source block it covers, from `ceil(scale / 2)` bilinear taps a side. The engine stages in one
-//! pass where it can (`color::YuvToLinear::encode_reduced`, the same numbers for even factors); this is the two-pass
-//! form, for other factors and for comparisons.
-
 pub struct Reduce {
     pipeline: wgpu::RenderPipeline,
     sampler: wgpu::Sampler,

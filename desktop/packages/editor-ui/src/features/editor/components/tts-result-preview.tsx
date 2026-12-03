@@ -16,8 +16,6 @@ const RESULT_CARD_CLASS = {
   pending: 'border-border bg-secondary/20',
 } as const
 
-// --- Mini audio player for previewing the result ---
-
 const MiniAudioPlayer = memo(function MiniAudioPlayer({ src }: { src: string }) {
   const audioRef = useRef<HTMLAudioElement>(null)
   const [isPlaying, setIsPlaying] = useState(false)
@@ -101,7 +99,6 @@ interface TtsResultPreviewProps {
   t: TFunction
 }
 
-/** Generated-clip card: metadata line, preview player and the linked badge. */
 export function TtsResultPreview({ result, inserted, t }: TtsResultPreviewProps) {
   const cardClass = inserted ? RESULT_CARD_CLASS.inserted : RESULT_CARD_CLASS.pending
 

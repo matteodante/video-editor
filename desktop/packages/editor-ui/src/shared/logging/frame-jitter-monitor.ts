@@ -1,29 +1,8 @@
-/**
- * Frame Jitter Monitor — DEV-only instrumentation for detecting playback stalls
- *
- * Tracks frame-to-frame timing at two levels:
- *   1. Clock level  — time between consecutive `framechange` emissions
- *   2. Render level — time between consecutive frame presentations (rAF pump)
- *
- * Exposes results on `window.__FRAME_JITTER__` for console inspection.
- *
- * Usage (browser console):
- *   __FRAME_JITTER__.dump()        — summary table
- *   __FRAME_JITTER__.stalls        — all detected stalls
- *   __FRAME_JITTER__.transitions   — transition-area frame log
- *   __FRAME_JITTER__.reset()       — clear accumulated data
- *   __FRAME_JITTER__.histogram()   — frame time distribution
- */
-
 interface FrameTimingSample {
   frame: number
-  /** ms since previous sample */
   deltaMs: number
-  /** wall-clock timestamp (performance.now) */
   ts: number
-  /** whether this frame falls inside a transition window */
   inTransition: boolean
-  /** source: 'clock' | 'render' */
   source: 'clock' | 'render'
 }
 

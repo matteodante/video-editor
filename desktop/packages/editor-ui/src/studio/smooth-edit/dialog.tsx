@@ -1,11 +1,3 @@
-/**
- * The timeline's "Smooth edit…" button and its dialog: the song, the shot length in bars, the crossfade, and
- * Apply. It shows, before anything changes, how many clips will change; Apply is one undo step.
- *
- * The beats are found when the dialog opens and again when another song is picked (a few seconds for a
- * three-minute song, off the main thread); changing the shot length only re-plans, so it is instant.
- */
-
 import { memo, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
@@ -39,7 +31,6 @@ const logger = createLogger('SmoothEdit')
 
 type Beats = { songId: string; frames: number[] } | 'loading' | 'failed'
 
-/** The beats of a song: found when the song changes, off the main thread, and `loading` meanwhile. */
 function useSongBeats(songId: string | undefined): Beats {
   const [beats, setBeats] = useState<Beats>('loading')
   useEffect(() => {
@@ -62,7 +53,6 @@ function useSongBeats(songId: string | undefined): Beats {
   return beats
 }
 
-/** The translation key of what stops an Apply, or undefined when the edit can go ahead. */
 function blockingStatus(
   beats: Beats,
   frames: number[] | undefined,
@@ -164,14 +154,12 @@ interface SummaryProps {
   preview: SmoothEditPreview | undefined
 }
 
-/** The sentence for a blocking status, in the interface language. */
 function statusText(status: string, t: TFunction): string {
   if (status === 'noBeats') return t('timeline.smoothEdit.noBeats')
   if (status === 'noVideo') return t('timeline.smoothEdit.noVideo')
   return t('timeline.smoothEdit.finding')
 }
 
-/** What the edit will do, or what is stopping it, under the options. */
 function Summary({ status, loading, preview }: SummaryProps) {
   const { t } = useTranslation()
   const shots = preview?.plan.shots.length ?? 0
@@ -198,7 +186,6 @@ function Summary({ status, loading, preview }: SummaryProps) {
   )
 }
 
-/** The plan for the song and shot length chosen: the beats, the clips' preview, and what stops an Apply. */
 function useSmoothPlanState(songId: string | undefined, bars: SmoothShotBars) {
   const items = useItemsStore((state) => state.items)
   const beats = useSongBeats(songId)
@@ -212,7 +199,6 @@ function useSmoothPlanState(songId: string | undefined, bars: SmoothShotBars) {
   return { frames, preview, status, canApply }
 }
 
-/** Apply: runs the edit after the button has shown "Applying…", tells the person, and closes on success. */
 function useApplyEdit(onClose: () => void) {
   const { t } = useTranslation()
   const [applying, setApplying] = useState(false)
@@ -234,7 +220,6 @@ function useApplyEdit(onClose: () => void) {
   return { applying, apply }
 }
 
-/** What the dialog says and lets a person do, for the clips and songs on the timeline right now. */
 function SmoothEditBody({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation()
   const items = useItemsStore((state) => state.items)
@@ -282,7 +267,6 @@ function SmoothEditBody({ onClose }: { onClose: () => void }) {
   )
 }
 
-/** The Timeline toolbar's "Smooth edit…" button; its dialog is built only while it is open. */
 export const SmoothEditControl = memo(function SmoothEditControl() {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)

@@ -22,11 +22,6 @@ import {
   resolveCaptionStylePatch,
 } from '@/shared/typography/caption-style-presets'
 
-/**
- * Fallback segment duration when AI captions can't infer an `end` time from
- * the next caption (i.e. for the last caption, or when the sample interval is
- * unknown). Seconds.
- */
 const AI_CAPTION_FALLBACK_DURATION_SEC = 3
 
 interface BuildCaptionTextItemsOptions {
@@ -38,12 +33,6 @@ interface BuildCaptionTextItemsOptions {
   canvasWidth: number
   canvasHeight: number
   styleTemplate?: CaptionTextItemTemplate
-  /**
-   * Discriminator for the `captionSource.type` stamped on the generated
-   * text items. Defaults to `'transcript'` (whisper flow); AI captioning
-   * flows pass `'ai-captions'` so later replace/remove operations can tell
-   * the two kinds apart on the same clip.
-   */
   sourceType?: GeneratedCaptionSource['type']
 }
 
@@ -327,16 +316,6 @@ export function buildCaptionTrack(tracks: readonly TimelineTrack[]): TimelineTra
   }
 }
 
-/**
- * Build a captions track positioned *above* a reference track (the clip's
- * own track in the AI-captions flow). The new track's `order` is set halfway
- * between `referenceOrder` and the next track up, so both stay unique and no
- * existing tracks need to shift.
- *
- * If nothing sits above the reference, we land a full integer lower than it.
- * Matches the fractional-order pattern used by `insertTrack` in
- * `use-timeline-tracks.ts`.
- */
 export function buildCaptionTrackAbove(
   tracks: readonly TimelineTrack[],
   referenceOrder: number,
@@ -376,14 +355,6 @@ function buildCaptionSource(
   }
 }
 
-/**
- * Convert AI captions (point-in-time frame descriptions) into segments with
- * start/end pairs consumable by {@link buildCaptionTextItems}.
- *
- * AI captions have no intrinsic duration — the end time is derived from the
- * next caption's `timeSec`, with a fallback to the provider's sample interval
- * (or {@link AI_CAPTION_FALLBACK_DURATION_SEC}) for the final caption.
- */
 export function aiCaptionsToSegments(
   captions: readonly MediaCaption[],
   sampleIntervalSec?: number,
@@ -421,14 +392,6 @@ function isGeneratedCaptionTextItem(
   )
 }
 
-/**
- * Subtitle segments that preserve clip identity — the segment source carries
- * a clipId/mediaId pair tying it back to a specific timeline media item.
- *
- * Currently `transcript` and `embedded-subtitles` sources qualify;
- * `subtitle-import` is excluded because that source describes an external
- * SRT/VTT file and has no clipId field.
- */
 type ClipBoundSubtitleSegmentSource = Extract<
   import('@/types/timeline').SubtitleSegmentSource,
   { clipId: string }
@@ -465,8 +428,6 @@ export function findGeneratedCaptionItemsForClip(
       }
       if (!isGeneratedCaptionSegmentItem(item)) return false
       if (item.source.clipId !== clipId) return false
-      // Segment sources carry their own discriminator, so apply the same
-      // filter that text items get.
       return sourceType === undefined || item.source.type === sourceType
     },
   )
@@ -500,19 +461,12 @@ export function findReplaceableCaptionItemsForClip(
     return generatedCaptionItems
   }
 
-  // Legacy fallback only applies to transcript-generated captions (the only
-  // kind that predates the `captionSource` discriminator).
   if (sourceType !== undefined && sourceType !== 'transcript') {
     return []
   }
   return items.filter((item): item is TextItem => isLegacyGeneratedCaptionItemForClip(item, clip))
 }
 
-/**
- * Resolve a named caption style preset into a template applied to freshly
- * generated captions. Returns undefined when the preset id is unknown so the
- * builders fall back to their hardcoded default look.
- */
 export function getCaptionStyleTemplateFromPreset(
   presetId: string,
   canvasWidth: number,
@@ -700,13 +654,6 @@ export function buildSubtitleTextItems({
   })
 }
 
-/**
- * Same as {@link buildSubtitleTextItems} but anchors each cue to a specific
- * clip on the timeline. Cues whose source-time range falls entirely outside
- * the clip's `[sourceStart, sourceEnd]` window are dropped; cues that
- * straddle a boundary are clipped to fit. Honors `clip.speed` so a cue at
- * source second 30 of a 2x clip lands 15 timeline-seconds after `clip.from`.
- */
 export function buildSubtitleTextItemsForClip({
   trackId,
   cues,
@@ -791,11 +738,6 @@ export function buildSubtitleTextItemsForClip({
   })
 }
 
-/**
- * Find the timeline clips that should receive subtitles for `mediaId`. Each
- * `linkedGroupId` (synced video/audio companion pair) only contributes one
- * clip — preferring the video so captions don't render twice.
- */
 export function findCaptionTargetClipsForMedia(
   items: readonly TimelineItem[],
   mediaId: string,
@@ -834,19 +776,9 @@ interface BuildSubtitleSegmentForClipOptions {
   canvasHeight: number
   source: import('@/types/timeline').SubtitleSegmentSource
   styleTemplate?: CaptionTextItemTemplate
-  /** Label shown in the timeline-item UI; defaults to the source-track label. */
   label?: string
 }
 
-/**
- * Build ONE {@link SubtitleSegmentItem} that owns all cues overlapping
- * `clip`'s source window. Replaces the per-cue {@link buildSubtitleTextItemsForClip}
- * for callers that want a single, coherent timeline item — matches the way
- * caption tracks work in dedicated NLEs.
- *
- * Cue times are stored segment-relative (start = 0) so the segment can be
- * dragged, trimmed, or split without rewriting timestamps.
- */
 export function buildSubtitleSegmentForClip(
   options: BuildSubtitleSegmentForClipOptions,
 ): import('@/types/timeline').SubtitleSegmentItem | null {
@@ -874,8 +806,6 @@ export function buildSubtitleSegmentForClip(
     const overlapEndSec = Math.min(cue.endSeconds, sourceEndSeconds)
     if (overlapEndSec <= overlapStartSec) continue
 
-    // Convert source seconds → timeline seconds relative to clip.from / speed,
-    // then keep cue times relative to the segment's eventual `from`.
     const cueStartTimeline = (overlapStartSec - sourceStartSeconds) / speed
     const cueEndTimeline = (overlapEndSec - sourceStartSeconds) / speed
     const cueStartFrames = Math.floor(cueStartTimeline * timelineFps)
@@ -902,7 +832,6 @@ export function buildSubtitleSegmentForClip(
   const from = clip.from + segmentFromOffset
   const durationInFrames = Math.max(1, segmentEndOffset - segmentFromOffset)
 
-  // Cue times are now stored segment-relative (start = 0 at the segment's `from`).
   const segmentRelativeCues = overlappingCues.map((cue) => ({
     id: cue.id,
     startSeconds: cue.startSeconds - segmentFromOffset / timelineFps,
@@ -952,8 +881,6 @@ export function buildSubtitleSegmentForClip(
           ? source.fileName
           : 'Transcript'),
     mediaId: clip.mediaId,
-    // Tie the segment to the clip's A/V link group so move/delete/copy on the
-    // pair pulls the subtitle along (and re-extracts inherit the group too).
     linkedGroupId: clip.linkedGroupId,
     sourceLabel: label,
     source,
@@ -1064,19 +991,6 @@ export function appendVirtualTranscriptCaptionTrack(
   return [...baseTracks, virtualTrack]
 }
 
-/**
- * Group caption text items by their `captionSource.clipId` and produce one
- * {@link SubtitleSegmentItem} per clip — used for the "consolidate per-cue
- * captions into a segment" migration.
- *
- * Reads each text item's `from`/`durationInFrames` (in timeline frames),
- * derives the segment's `from` from the earliest caption, and stores cue
- * times segment-relative (in seconds) so subsequent splits/trims work.
- *
- * Returns:
- *   - `segments`: one {@link SubtitleSegmentItem} per matched clip group
- *   - `consumedItemIds`: text-item ids that should be removed by the caller
- */
 export function consolidateCaptionTextItemsToSegments(
   items: readonly TimelineItem[],
   timelineFps: number,
@@ -1114,8 +1028,6 @@ export function consolidateCaptionTextItemsToSegments(
     const segmentFrom = first.from
     const segmentEnd = last.from + last.durationInFrames
 
-    // Inherit the source clip's linkedGroupId so the consolidated segment
-    // tracks with the A/V pair, matching the fresh-extract path.
     const sourceClip = items.find(
       (candidate) =>
         (candidate.type === 'video' || candidate.type === 'audio') && candidate.id === clipId,
@@ -1129,9 +1041,6 @@ export function consolidateCaptionTextItemsToSegments(
             type: 'embedded-subtitles',
             mediaId: sampleSource.mediaId,
             clipId,
-            // Original text-item captionSource doesn't carry the source track
-            // metadata. Mark trackNumber: 0 so consumers can tell this came
-            // from a consolidation (vs a fresh extraction).
             trackNumber: 0,
             language: undefined,
             trackName: undefined,
@@ -1152,8 +1061,6 @@ export function consolidateCaptionTextItemsToSegments(
       text: item.text,
     }))
 
-    // Style: pick up the first item's typography so consolidation is visually
-    // continuous with the per-cue version it's replacing.
     const segment: import('@/types/timeline').SubtitleSegmentItem = {
       id: crypto.randomUUID(),
       type: 'subtitle',

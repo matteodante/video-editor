@@ -69,7 +69,6 @@ import {
 } from './motion-timeline-items-snapshot'
 
 const TIMELINE_CONTENT_LEFT = LAYER_COLUMN_WIDTH + 1
-// Tick labels on top, the in/out render-range lane along the bottom.
 const RULER_HEIGHT = 28 + MOTION_IO_LANE_HEIGHT
 type GeneratedLayerKind = 'text' | 'solid' | 'gradient' | 'shape' | 'controller'
 type GeneratedLayerPlacement = Parameters<typeof createDefaultSolidColorItem>[0]
@@ -364,15 +363,6 @@ interface CompositingTimelineCoreProps extends CompositingTimelineProps {
 }
 
 
-/**
- * Dedicated layer/property timeline for the Motion workspace.
- *
- * This surface intentionally does not render or import the classic Timeline.
- * It shares domain stores, playback, undoable actions, and the dope-sheet's
- * row and inline curve primitives with the rest of the application.
- */
-// This workspace shell intentionally owns the composition-wide interaction state.
-// fallow-ignore-next-line complexity
 const CompositingTimelineCore = memo(function CompositingTimelineCore({
   className,
   defaults,
@@ -446,10 +436,6 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
     },
     [],
   )
-  // Wheel navigation state lives in its own controller: queued viewport
-  // previews, the settle timer and the gesture's locked pan axis. The mirrors
-  // below keep it reading the current render without re-creating it, since a
-  // re-created controller would orphan an in-flight settle timer.
   const durationInFramesRef = useRef(0)
   const preparePreviewRef = useRef<() => void>(() => {})
   const previewViewportRef = useRef<(viewport: MotionTimeViewport) => void>(() => {})
@@ -523,13 +509,7 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
   const canPasteLayers = useClipboardStore((state) => (state.itemsClipboard?.items.length ?? 0) > 0)
 
   const isComposite = composition?.editorKind === 'composite-2d'
-  // The axis covers the comp *and* anything hanging past it; the comp's own end is
-  // tracked separately so the overhang can be marked as outside the comp (and is
-  // not what Zoom To Fit fits).
   const compositionEndFrame = composition ? Math.max(1, composition.durationInFrames) : null
-  // Keep this a boolean selector so an I/O drag does not invalidate the whole
-  // timeline on every frame. A full-comp range stays visible/editable after a
-  // trim, but cannot be trimmed again.
   const canTrimToActiveRegion = useMarkersStore(
     useCallback(
       (state) => {
@@ -570,9 +550,6 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
   )
   const { drag: transformParentDrag, begin: beginTransformParentDrag } =
     useTransformParentPickWhip(transformParentCanvas)
-  // Fit the entire composition before paint whenever Motion opens or switches
-  // compositions. Subsequent duration changes only clamp the user's viewport,
-  // so manual zoom/pan remains stable while editing.
   useLayoutEffect(() => {
     if (viewportCompositionIdRef.current !== activeCompositionId) {
       viewportCompositionIdRef.current = activeCompositionId
@@ -682,9 +659,6 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
   )
   const commitMotionTimeViewport = useCallback(
     (viewport: MotionTimeViewport, roundToFrames = true) => {
-      // Wheel preview is imperative and RAF-local. Settle synchronously so a
-      // following discrete mouse notch cannot be overwritten by an older
-      // deferred React viewport render.
       flushSync(() => updateTimeViewport(viewport, roundToFrames))
       discardMotionTimeViewportPreview()
     },
@@ -692,9 +666,6 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
   )
   const fitMotionTimeViewport = useCallback(() => {
     viewportController.cancel()
-    // Fit the active region when one is marked, else the comp itself — never the
-    // content overhang past the comp end, which does not render. Read in/out at
-    // click time so an IO drag doesn't re-render this whole timeline per frame.
     const { inPoint, outPoint } = useMarkersStore.getState()
     const fittedViewport =
       inPoint !== null && outPoint !== null && outPoint > inPoint
@@ -711,15 +682,9 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
   ])
   const trimAndFitMotionTimeViewport = useCallback(() => {
     if (!trimCompositionToActiveRegion()) return
-    // Trimming rebases I/O to 0..newDuration. Reuse the same fit path as the
-    // toolbar control so preview, navigator handoff and settled geometry stay
-    // identical without reacting to unrelated duration changes.
     fitMotionTimeViewport()
   }, [fitMotionTimeViewport])
   useEffect(() => clearMotionTimeViewportPreview, [clearMotionTimeViewportPreview])
-  // Wire the controller to this render's viewport inputs. Assigned every render
-  // rather than captured at creation, so a composition switch cannot leave a
-  // queued preview working against a stale duration.
   durationInFramesRef.current = durationInFrames
   preparePreviewRef.current = prepareMotionTimeViewportPreview
   previewViewportRef.current = previewMotionTimeViewport
@@ -825,8 +790,6 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
     [layerEntries, selectedItemIdSet],
   )
 
-  // Retiming commands over the drag's refs: the refs keep an in-flight gesture
-  // (and its preview frame) alive while the callbacks come from this render.
   const selectionRetime = useMemo(
     () =>
       createMotionSelectionRetimeCommands({
@@ -935,11 +898,6 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
     [items, tracks],
   )
 
-  // Shift-clicking any row's lock icon applies that row's next state to every
-  // row — layers and layer groups alike — so "lock everything except this one"
-  // is two clicks. Groups are included so a header can't read unlocked while its
-  // children are locked; a locked group disables its children's buttons, so the
-  // group row is the way back out.
   const setAllTracksLocked = useCallback(
     (locked: boolean) => {
       setTracks(tracks.map((track) => (track.locked === locked ? track : { ...track, locked })))
@@ -947,8 +905,6 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
     [tracks],
   )
 
-  // Selection and grouping are commands over the current selection and row
-  // order; the anchor ref survives re-renders so Shift ranges keep their origin.
   const layerSelection = useMemo(
     () =>
       createMotionLayerSelectionCommands({
@@ -993,8 +949,6 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
     setRenameDraft('')
   }, [items, renameDraft, renameTarget, updateLayerTrack])
 
-  // Layer clipboard commands. Rebuilt when the data they read changes; the
-  // clipboard itself lives in its own store and is read at call time.
   const layerClipboard = useMemo(
     () =>
       createMotionLayerClipboardCommands({
@@ -1022,9 +976,6 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
   const pasteLayers = layerClipboard.paste
   const deleteLayers = layerClipboard.delete
 
-  // Span dragging is a command object over the component's drag refs, rebuilt
-  // when its inputs change; the refs keep an in-flight drag (and its preview
-  // frame) alive across renders.
   const spanDrag = useMemo(
     () =>
       createMotionSpanDragCommands({
@@ -1302,9 +1253,6 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
         latestScrubFrameRef.current = paint.frame
         setPreviewFrame(paint.frame)
       }
-      // Keep the drag visual locked to the pointer. The preview frame remains
-      // integer-quantized, which otherwise produces a visible sawtooth while
-      // the viewport itself advances by fractional frames.
       if (paint.viewport) previewMotionTimeViewport(paint.viewport, paint.progress)
 
       if (pan.panning) {
@@ -2144,11 +2092,6 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
   )
 })
 
-/**
- * Keep the mandatory external-store notification tiny. The canonical timeline
- * transform and undo entry are still committed synchronously, while the large
- * Motion tree consumes the coherent item/index snapshot as interruptible work.
- */
 export const CompositingTimeline = memo(function CompositingTimeline(
   props: CompositingTimelineProps,
 ) {
@@ -2162,12 +2105,6 @@ export const CompositingTimeline = memo(function CompositingTimeline(
   return <DeferredCompositingTimeline {...props} itemsSnapshot={itemsSnapshot} />
 })
 
-/**
- * The external-store bridge above stays on a separate fiber so a later store
- * notification cannot promote this transition into the pointer-up task.
- * Structural edits remain synchronous; only the one translate commit that
- * matches the current gizmo interaction is allowed to catch up concurrently.
- */
 const DeferredCompositingTimeline = memo(function DeferredCompositingTimeline({
   itemsSnapshot,
   ...props

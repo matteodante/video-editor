@@ -1,12 +1,3 @@
-/**
- * Attach an RMS level meter to a live {@link MediaStream}.
- *
- * Owns a dedicated {@link AudioContext} + `AnalyserNode` and reports the input
- * level (RMS, 0..1) on every animation frame via `onLevel`. Best-effort: if Web
- * Audio is unavailable or setup throws, it silently reports nothing rather than
- * breaking the caller. Returns a stop function that cancels the loop and closes
- * the context (it does NOT stop the stream's tracks — the caller owns those).
- */
 export function createMicLevelMeter(
   stream: MediaStream,
   onLevel: (level: number) => void,
@@ -34,7 +25,6 @@ export function createMicLevelMeter(
       analyser.getByteTimeDomainData(data)
       let sumSquares = 0
       for (let i = 0; i < data.length; i += 1) {
-        // Byte samples are centered at 128; normalize to [-1, 1].
         const sample = (data[i]! - 128) / 128
         sumSquares += sample * sample
       }
@@ -43,7 +33,6 @@ export function createMicLevelMeter(
     }
     tick()
   } catch {
-    // Metering is best-effort — never let it break recording/monitoring.
     if (context) void context.close().catch(() => {})
     context = null
   }

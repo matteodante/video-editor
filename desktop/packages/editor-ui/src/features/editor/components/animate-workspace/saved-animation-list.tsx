@@ -7,12 +7,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { cn } from '@/shared/ui/cn'
 
 interface SavedAnimationListProps {
-  /** Every saved preset (an empty list renders the empty-state copy). */
   presets: AnimationPreset[]
-  /** Presets surviving the search / compatible-only filters. */
   visiblePresets: AnimationPreset[]
   filtersActive: boolean
-  /** Whether any preset, modulator or text-motion row matches the filters. */
   hasVisibleResults: boolean
   reasonFor: (preset: AnimationPreset) => string | null
   onApply: (preset: AnimationPreset) => void
@@ -20,11 +17,6 @@ interface SavedAnimationListProps {
   t: (key: string, options?: Record<string, unknown>) => string
 }
 
-/**
- * The no-match notice, separator and saved-animation list that close the
- * library's scroll area. Filtering hides the saved section entirely (its
- * presets are not part of the built-in catalogue the user is searching).
- */
 export const SavedAnimationList = memo(function SavedAnimationList({
   presets,
   visiblePresets,

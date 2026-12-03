@@ -13,10 +13,6 @@ export interface AudioVolumeCssVarsParams {
   audioVisualizationScale: number
 }
 
-/**
- * Audio envelope custom properties for the clip shell. While a volume drag is
- * live the preview ref is the source of truth (the store value lags the drag).
- */
 export function getAudioVolumeCssVars({
   itemType,
   audioVolumeEdit,

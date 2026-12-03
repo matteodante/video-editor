@@ -1,14 +1,10 @@
 import type { ReactNode, RefObject } from 'react'
 import { DopesheetPlayheadOverlay } from './dopesheet-playhead-overlays'
 
-/** Geometry the three dopesheet playhead overlays share. */
 export interface DopesheetPlayheadElementsProps {
-  /** Off when the parent owns one shared overlay, so nothing is built below. */
   showPlayhead: boolean
-  /** Skim mode: the sheet follows the preview scrubber instead of owning a scrub. */
   skim: boolean
   left: number
-  /** Item-local playhead frame. The skim visual follows the global playhead. */
   playheadFrame?: number
   currentFrame: number
   itemFrom: number
@@ -24,18 +20,12 @@ export interface DopesheetPlayheadElementsProps {
   isRulerScrubbing: boolean
 }
 
-/** The `sheet` pane overlay, the `split` view's spanning overlay, and the skimmer. */
 export interface DopesheetPlayheadElements {
   sheet: ReactNode
   split: ReactNode
   skim: ReactNode
 }
 
-/**
- * Builds the three playhead overlays from one geometry bundle. The exclusive
- * (`dopesheet`/`graph`) and `split` shells place them differently, so they come
- * back as elements rather than a single component.
- */
 export function buildDopesheetPlayheadElements({
   showPlayhead,
   skim,

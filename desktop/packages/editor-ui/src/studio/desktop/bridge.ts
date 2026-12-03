@@ -1,9 +1,3 @@
-/**
- * Access to the desktop shell's preload API.
- *
- * `@editor/electron-main` exposes `window.editorHost` from its preload script.
- */
-
 import type {
   HostBridge,
   NativeFilesBridge,
@@ -13,7 +7,6 @@ import type {
 export interface DesktopBridge {
   readonly version: 1
   readonly platform: 'darwin' | 'win32' | 'linux'
-  /** Absolute path of a File that comes from the local disk, '' otherwise. */
   getPathForFile(file: File): string
 }
 
@@ -53,7 +46,6 @@ export function requireNativeFilesHost(): NativeFilesBridge {
   return files
 }
 
-/** Compatibility helper returning desktop path resolution via either bridge. */
 export function getDesktopBridge(): DesktopBridge | undefined {
   if (typeof window === 'undefined') return undefined
   const bridge = window.dronecleanDesktop

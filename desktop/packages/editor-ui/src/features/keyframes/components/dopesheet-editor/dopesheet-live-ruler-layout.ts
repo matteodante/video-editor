@@ -32,7 +32,6 @@ export function getDopesheetRulerTickLayout({
   }
 }
 
-/** `m:ss.s` past a minute, otherwise seconds with a stable precision. */
 export function formatRulerSeconds(seconds: number): string {
   if (seconds >= 60) {
     const minutes = Math.floor(seconds / 60)

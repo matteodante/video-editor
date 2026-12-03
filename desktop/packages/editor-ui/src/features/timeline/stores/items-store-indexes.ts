@@ -28,21 +28,10 @@ interface TrackRelationIndex {
 }
 
 export interface TrackItemRelations {
-  /**
-   * Matches the legacy reactive selector: the last left/right ids encountered
-   * in track order, with a left match taking precedence over a right match.
-   */
   neighborKey: string
-  /** Matches the legacy `Array.find` lookup: first adjacent item in track order. */
   leftNeighbor: TimelineItem | null
-  /** Matches the legacy `Array.find` lookup: first adjacent item in track order. */
   rightNeighbor: TimelineItem | null
-  /** Maximum empty span immediately before the item. */
   gapBeforeFrames: number
-  /**
-   * Matches the drag-join scan, which stops as soon as both sides have been
-   * found and therefore has different duplicate-boundary tie behavior.
-   */
   dragNeighborIds: {
     leftId: string | null
     rightId: string | null
@@ -60,11 +49,6 @@ const EMPTY_TRACK_ITEM_RELATIONS: TrackItemRelations = Object.freeze({
   }),
 })
 
-/**
- * Per-track arrays retain their identity when another track changes. Cache the
- * boundary index by that identity so one item-store update pays for at most one
- * relation build per changed track instead of every mounted clip rescanning it.
- */
 const trackRelationIndexCache = new WeakMap<ReadonlyArray<TimelineItem>, TrackRelationIndex>()
 
 function appendBoundaryCandidate(
@@ -143,10 +127,6 @@ function resolveTrackItemRelations(
   const targetEnd = target.from + target.durationInFrames
   const leftCandidates = index.candidatesByEnd.get(target.from)
   const rightCandidates = index.candidatesByStart.get(targetEnd)
-  // The legacy neighbor-key/drag scans use `if (...) left; else if (...) right`.
-  // A malformed zero-duration candidate that matches both boundaries therefore
-  // belongs only to the left side. Normalized timeline items are at least 1 frame,
-  // but retaining this precedence keeps the index behavior exact for raw callers.
   const isRightOnlyCandidate = (candidate: TrackBoundaryCandidate) =>
     candidate.item.from + candidate.item.durationInFrames !== target.from
 
@@ -208,13 +188,6 @@ function buildTrackRelationIndex(trackItems: ReadonlyArray<TimelineItem>): Track
   return index
 }
 
-/**
- * Return spatial relations for one item without rescanning its entire track.
- *
- * Store-backed callers hit the prebuilt id map. The geometry fallback preserves
- * behavior for tests or preview callers that pass an item not present in the
- * supplied array.
- */
 export function getTrackItemRelations(
   trackItems: ReadonlyArray<TimelineItem> | undefined,
   target: TrackRelationTarget,
@@ -325,20 +298,9 @@ function isLegacyGeneratedCaptionItem(item: TimelineItem): item is TextItem {
   )
 }
 
-// Lazy, items-keyed memoization. The legacy caption-detection pass is O(N) with
-// string slicing + per-mediaId sorts; running it inside withItemIndexes makes
-// every drag-frame mutation pay for it. Callers go through
-// `selectReplaceableCaptionClipIds` instead, which rebuilds only when `items`
-// changes identity.
 let captionCacheItems: TimelineItem[] | null = null
 let captionCacheSet: Set<string> = new Set()
 
-/**
- * Clip ids whose caption items can be replaced by a new insertion: real caption
- * text/subtitle items and legacy generated captions, plus a clip's virtual
- * `transcriptCaptions` track. The virtual track counts here because the
- * automatic path must not re-enable it on every remount of the clip.
- */
 export function selectReplaceableCaptionClipIds(state: { items: TimelineItem[] }): Set<string> {
   if (captionCacheItems === state.items) return captionCacheSet
   captionCacheItems = state.items
@@ -348,10 +310,6 @@ export function selectReplaceableCaptionClipIds(state: { items: TimelineItem[] }
   return captionCacheSet
 }
 
-// Items-keyed memo of the same pass with the virtual transcript captions left
-// out. The context-menu label asks whether an insertion actually happened: a
-// clip that only carries the automatic virtual track still says "Generate
-// Captions".
 let captionItemCacheItems: TimelineItem[] | null = null
 let captionItemCacheSet: Set<string> = new Set()
 
@@ -364,9 +322,6 @@ export function selectCaptionItemClipIds(state: { items: TimelineItem[] }): Set<
   return captionItemCacheSet
 }
 
-// Items-keyed memo for per-cue caption ownership (embedded subtitles and
-// subtitle imports). Every mounted clip asks whether it owns consolidatable
-// captions on each store notification; a raw scan would be O(N²).
 let consolidatableCaptionItems: TimelineItem[] | null = null
 let consolidatableCaptionClipIds: Set<string> = new Set()
 
@@ -391,9 +346,6 @@ export function selectConsolidatableCaptionClipIds(state: {
   return ids
 }
 
-// Items-keyed memo for the audio mixer graph. Returning the same array while
-// items are unchanged keeps the mixer panel from re-filtering (and rebuilding
-// its graph) on every unrelated item edit.
 let audioGraphItemsCacheItems: TimelineItem[] | null = null
 let audioGraphItemsCache: TimelineItem[] = []
 
@@ -406,9 +358,6 @@ export function selectAudioGraphItems(state: { items: TimelineItem[] }): Timelin
   return audioGraphItemsCache
 }
 
-// Items-keyed memo for consumers that only need stable item ids (marquee hit
-// testing at the timeline root). Avoids re-allocating the id array on every
-// unrelated items update.
 let itemIdsCacheItems: TimelineItem[] | null = null
 let itemIdsCache: string[] = []
 
@@ -419,10 +368,6 @@ export function selectItemIds(state: { items: TimelineItem[] }): string[] {
   return itemIdsCache
 }
 
-/**
- * A clip whose own virtual transcript-caption track holds cues. This is not a
- * timeline item; the menu label ignores it, while the automatic path counts it.
- */
 function hasVirtualTranscriptCaptions(item: TimelineItem): boolean {
   return (
     isCaptionableClip(item) &&
@@ -653,10 +598,6 @@ export function withItemIndexes(
   }
 }
 
-/**
- * Get IDs of clips that have a transition with the given item.
- * These clips are allowed to overlap during trim operations.
- */
 export function getTransitionLinkedIds(itemId: string): Set<string> {
   const transitions = useTransitionsStore.getState().transitions
   const linkedIds = new Set<string>()
@@ -691,8 +632,6 @@ export function buildRippleShiftByItemId(
   for (const item of items) {
     if (visited.has(item.id)) continue
 
-    // Use the precomputed linked index (which also covers legacy pairs) instead
-    // of re-scanning the whole array with getLinkedItems per item (O(N²)).
     const linkedItems = linkedItemsByItemId[item.id] ?? [item]
     for (const linkedItem of linkedItems) {
       visited.add(linkedItem.id)

@@ -1,7 +1,3 @@
-/**
- * Composition Actions — create, dissolve, and manage pre-compositions.
- */
-
 import type { AudioItem, TimelineItem, TimelineTrack, CompositionItem } from '@/types/timeline'
 import {
   createClassicTrack,
@@ -263,7 +259,6 @@ export function renameCompoundClip(compositionId: string, nextName: string): boo
           ...stash,
           items: renameCompositionReferences(stash.items, compositionId, trimmedName),
         })),
-        // Keep Main (held aside on a sequence tab) consistent with the rename.
         mainHolder: state.mainHolder
           ? {
               ...state.mainHolder,
@@ -417,17 +412,6 @@ function mapSubCompItemToWrapperWindow(params: {
   return mappedItem
 }
 
-/**
- * Create a pre-composition from the currently selected items.
- *
- * 1. Calculates bounding box of selected items (earliest from, latest end).
- * 2. Creates a SubComposition with repositioned items (starting at frame 0).
- * 3. Creates tracks within the sub-composition.
- * 4. Removes original items from the main timeline.
- * 5. Inserts linked compound wrappers on the target video/audio lanes.
- *
- * Supports nested compound clips, but prevents circular composition references.
- */
 interface CreatePreCompOptions {
   editorKind?: SubComposition['editorKind']
   openAfterCreate?: boolean
@@ -929,12 +913,6 @@ export function createPreComp(
   return created
 }
 
-/**
- * Promote editorial clips into a layer-based Motion composition.
- *
- * The selected clips keep their existing animation inside the new composition;
- * the returned wrapper is the simple clip-level animation surface in Edit.
- */
 export function createMotionClip(name?: string, itemIds?: string[]): TimelineItem | null {
   return createPreComp(name, itemIds, {
     editorKind: 'composite-2d',
@@ -942,10 +920,6 @@ export function createMotionClip(name?: string, itemIds?: string[]): TimelineIte
   })
 }
 
-/**
- * Dissolve a CompositionItem back into individual items on the main timeline.
- * This is the inverse of createPreComp.
- */
 export function dissolvePreComp(compositionItemId: string): boolean {
   return execute(
     'DISSOLVE_PRE_COMP',
@@ -1069,13 +1043,11 @@ export function dissolvePreComp(compositionItemId: string): boolean {
         newTracks,
       })
 
-      // Add new tracks to the store (only if we couldn't reuse existing ones)
       if (newTracks.length > 0) {
         nextTracks = [...nextTracks, ...newTracks]
         useItemsStore.getState().setTracks(nextTracks)
       }
 
-      // Reposition items back to absolute timeline positions with correct track mapping
       const itemIdMapping = new Map<string, string>()
       const restoredItems: TimelineItem[] = subComp.items.flatMap((item) => {
         const mappedItem = mapSubCompItemToWrapperWindow({
@@ -1101,20 +1073,16 @@ export function dissolvePreComp(compositionItemId: string): boolean {
         ]
       })
 
-      // Remove the compound wrappers
       if (wrapperIds.length > 0) {
         useItemsStore.getState()._removeItems(wrapperIds)
       }
 
-      // Add restored items
       if (restoredItems.length > 0) {
         useItemsStore.getState()._addItems(restoredItems)
       }
 
-      // Repair any external transitions that referenced the removed wrapper clips.
       applyTransitionRepairs(wrapperIds, new Set(wrapperIds))
 
-      // Restore transitions with remapped IDs after the restored clips exist.
       const subTransitions = subComp.transitions ?? []
       if (subTransitions.length > 0) {
         const currentTransitions = useTransitionsStore.getState().transitions
@@ -1141,7 +1109,6 @@ export function dissolvePreComp(compositionItemId: string): boolean {
         }
       }
 
-      // Restore keyframes with remapped item IDs
       const subKeyframes = subComp.keyframes ?? []
       if (subKeyframes.length > 0) {
         const currentKeyframes = useKeyframesStore.getState().keyframes
@@ -1152,12 +1119,10 @@ export function dissolvePreComp(compositionItemId: string): boolean {
         useKeyframesStore.getState().setKeyframes([...currentKeyframes, ...restoredKeyframes])
       }
 
-      // Only remove the compound definition when nothing else in the project references it.
       if (getCompoundClipDeletionImpact([compositionId]).totalReferenceCount === 0) {
         useCompositionsStore.getState().removeComposition(compositionId)
       }
 
-      // Select the restored items
       useSelectionStore.getState().selectItems(restoredItems.map((i) => i.id))
 
       useTimelineSettingsStore.getState().markDirty()
@@ -1232,9 +1197,7 @@ export function deleteCompoundClips(compositionIds: string[]): boolean {
           ]
         })
       useCompositionsStore.getState().setCompositions(nextCompositions)
-      // Drop any deleted sequences from the standalone-timeline tab set.
       useSequencesStore.getState().pruneToValidSequenceIds(nextCompositions.map((c) => c.id))
-      // Drop each deleted composition's parked undo history so it can't linger.
       for (const deletedId of targetIds) {
         useTimelineCommandStore.getState().removeContext(deletedId)
       }
@@ -1251,7 +1214,6 @@ export function deleteCompoundClips(compositionIds: string[]): boolean {
               keyframes: sanitized.keyframes,
             }
           }),
-          // Main (held aside on a sequence tab) must also drop deleted references.
           mainHolder: state.mainHolder
             ? (() => {
                 const sanitized = sanitizeTimelineSnapshot(state.mainHolder, targetIdSet)
@@ -1274,7 +1236,6 @@ export function deleteCompoundClips(compositionIds: string[]): boolean {
   )
 }
 
-/** Generate a default, non-colliding name for a new standalone sequence. */
 function nextSequenceName(): string {
   const existing = new Set(useCompositionsStore.getState().compositions.map((c) => c.name))
   let n = useSequencesStore.getState().topLevelSequenceIds.length + 1
@@ -1286,13 +1247,6 @@ function nextSequenceName(): string {
   return candidate
 }
 
-/**
- * Create a new empty standalone sequence (a top-level timeline tab) and switch
- * to it. The sequence is a {@link SubComposition} with its own tracks that
- * inherits the project canvas + fps. Registry creation is undoable; tab
- * membership is derived state (the tab bar intersects with existing
- * compositions), so it is added outside the command wrapper.
- */
 export function createSequence(name?: string): string {
   const id = crypto.randomUUID()
   const projectMetadata = useProjectStore.getState().currentProject?.metadata
@@ -1336,8 +1290,6 @@ export function createSequence(name?: string): string {
     'CREATE_SEQUENCE',
     () => {
       useCompositionsStore.getState().addComposition(sequence)
-      // Tab membership is captured by the undo snapshot, so add it inside the
-      // command — undo/redo then roll it back with the composition.
       useSequencesStore.getState().addTopLevelSequence(id)
     },
     { sequenceId: id },
@@ -1366,7 +1318,6 @@ function finiteClampedInteger(
   return Math.max(min, Math.min(max, Math.round(candidate)))
 }
 
-/** Generate a default, non-colliding name for a new 2D composition. */
 function nextCompositeCompositionName(): string {
   const existing = new Set(useCompositionsStore.getState().compositions.map((c) => c.name))
   let n =
@@ -1400,8 +1351,6 @@ function openCompositeCompositionInMotionWorkspace(compositionId: string): void 
   }
 
   editor.setWorkspace('motion')
-  // Let the Motion shell mount and capture the outgoing editorial timeline
-  // before the live timeline stores are swapped to the Motion composition.
   if (typeof requestAnimationFrame === 'function') {
     requestAnimationFrame(switchComposition)
   } else {
@@ -1409,14 +1358,6 @@ function openCompositeCompositionInMotionWorkspace(compositionId: string): void 
   }
 }
 
-/**
- * Create an empty layer-based 2D composition and open it as the active root.
- *
- * It deliberately does not join `topLevelSequenceIds`: those ids drive the
- * classic editorial tab strip. Compose owns its own browser/navigation UI.
- * The shared composition registry still makes the result reusable and
- * nestable everywhere a CompositionItem is accepted.
- */
 export function createCompositeComposition(
   options: CreateCompositeCompositionOptions = {},
 ): string {
@@ -1472,11 +1413,6 @@ export function createCompositeComposition(
   return id
 }
 
-/**
- * Open a composition for editing. If it's a top-level sequence tab, switch to
- * that tab (its own root — no Main above it); otherwise drill into it as a
- * compound clip from the current context.
- */
 export function openComposition(compositionId: string, label?: string, entryItemId?: string): void {
   const composition = useCompositionsStore.getState().getComposition(compositionId)
   if (composition?.editorKind === 'composite-2d') {
@@ -1550,7 +1486,6 @@ export function repairCompositeCompositionEditorialLeak(params: {
   return leakedItemIds.size
 }
 
-/** Promote an existing composition (compound clip) to a standalone tab and open it. */
 export function openCompositionAsTab(compositionId: string): void {
   const composition = useCompositionsStore.getState().getComposition(compositionId)
   if (!composition || composition.editorKind !== 'sequence') return
@@ -1559,12 +1494,6 @@ export function openCompositionAsTab(compositionId: string): void {
   useCompositionNavigationStore.getState().switchToSequence(compositionId)
 }
 
-/**
- * Close a standalone-sequence tab. The underlying composition stays in the
- * registry (still reachable from the media library and any wrapper clips that
- * reference it); only the tab membership is removed. Switches to Main first if
- * the closed tab is currently active.
- */
 export function closeSequenceTab(compositionId: string): void {
   const nav = useCompositionNavigationStore.getState()
   if (getActiveTabId(nav.breadcrumbs) === compositionId) {

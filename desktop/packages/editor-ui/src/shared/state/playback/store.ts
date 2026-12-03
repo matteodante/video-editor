@@ -16,10 +16,6 @@ interface SharedTelemetryPoller {
 
 const telemetryPollers = new WeakMap<AudioBridge, SharedTelemetryPoller>()
 
-/**
- * Share a single native `audio.telemetry()` IPC polling loop across consumers
- * (e.g. `<VideoViewport/>` audio clock sync and `<AudioMeterPanel/>` VU meter).
- */
 export function subscribeNativeAudioTelemetry(
   audioBridge: AudioBridge,
   listener: AudioTelemetryListener,
@@ -196,7 +192,6 @@ function updatePausedScrubFrame(
 export const usePlaybackStore = create<PlaybackState & PlaybackActions>()(
   persist(
     (set, get) => ({
-      // State
       currentFrame: 0,
       currentFrameEpoch: 0,
       isPlaying: false,
@@ -208,7 +203,7 @@ export const usePlaybackStore = create<PlaybackState & PlaybackActions>()(
       muted: false,
       masterBusDb: 0,
       busAudioEq: undefined,
-      zoom: -1, // -1 = auto-fit, positive values = specific zoom percentage
+      zoom: -1,
       previewFrame: null,
       previewFrameEpoch: 0,
       frameUpdateEpoch: 0,
@@ -217,7 +212,6 @@ export const usePlaybackStore = create<PlaybackState & PlaybackActions>()(
       previewQuality: 1 as PreviewQuality,
       compositionVisualFrozen: false,
 
-      // Actions
       setCurrentFrame: (frame) => {
         clearDisplayedFrame()
         set((state) => {

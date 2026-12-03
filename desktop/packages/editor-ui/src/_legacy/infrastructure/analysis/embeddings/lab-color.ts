@@ -1,58 +1,33 @@
-/**
- * sRGB → CIELAB conversion and Delta E perceptual distance.
- *
- * Color-by-query is notoriously hard for CLIP — CLIP was trained on
- * captions like `"a photo of a red firetruck"` where color is attached
- * to an object, so bare color queries drift to weak matches. Industry
- * CBIR systems (Imgix, TinEye, classic color histograms) use the
- * CIELAB color space with ∆E distance because Lab is approximately
- * perceptually uniform — equal ∆E steps correspond to equal visible
- * differences. This module provides that pipeline.
- *
- * Conversion constants come from the D65 reference illuminant, which
- * matches sRGB's standard viewing conditions. The ∆E 2000 formula is
- * the industry standard for perceptual distance; ∆E 76 is the
- * simpler Euclidean version used as a fast fallback.
- */
-
 export interface LabColor {
   l: number
   a: number
   b: number
 }
 
-// D65 reference white in XYZ.
 const REF_X = 0.95047
 const REF_Y = 1.0
 const REF_Z = 1.08883
 
 function sRgbCompand(v: number): number {
-  // Inverse of the sRGB gamma companding — get back to linear light.
   const normalized = v / 255
   return normalized <= 0.04045 ? normalized / 12.92 : Math.pow((normalized + 0.055) / 1.055, 2.4)
 }
 
 function labFTransform(t: number): number {
-  const epsilon = 216 / 24389 // 0.008856...
-  const kappa = 24389 / 27 // 903.3...
+  const epsilon = 216 / 24389
+  const kappa = 24389 / 27
   return t > epsilon ? Math.cbrt(t) : (kappa * t + 16) / 116
 }
 
-/**
- * Convert 0–255 sRGB values to CIELAB. Input assumed gamma-encoded
- * (as JPEGs are). Output `l` is in 0–100, `a`/`b` roughly in -128..127.
- */
 export function rgbToLab(r: number, g: number, b: number): LabColor {
   const rLin = sRgbCompand(r)
   const gLin = sRgbCompand(g)
   const bLin = sRgbCompand(b)
 
-  // sRGB → XYZ (D65)
   const x = rLin * 0.4124564 + gLin * 0.3575761 + bLin * 0.1804375
   const y = rLin * 0.2126729 + gLin * 0.7151522 + bLin * 0.072175
   const z = rLin * 0.0193339 + gLin * 0.119192 + bLin * 0.9503041
 
-  // XYZ → Lab
   const fx = labFTransform(x / REF_X)
   const fy = labFTransform(y / REF_Y)
   const fz = labFTransform(z / REF_Z)
@@ -64,11 +39,6 @@ export function rgbToLab(r: number, g: number, b: number): LabColor {
   }
 }
 
-/**
- * Simple Euclidean distance in Lab (∆E 76). Cheap, approximate —
- * values below ~2 are visually indistinguishable, 2–10 is a subtle
- * change, 10+ is obviously different.
- */
 export function deltaE76(a: LabColor, b: LabColor): number {
   const dL = a.l - b.l
   const dA = a.a - b.a
@@ -76,16 +46,6 @@ export function deltaE76(a: LabColor, b: LabColor): number {
   return Math.sqrt(dL * dL + dA * dA + dB * dB)
 }
 
-/**
- * CIEDE 2000 — industry-standard perceptual distance. Corrects for
- * known issues with ∆E 76 (hue non-linearity, blue/purple cluster
- * distortion). More expensive but still cheap enough to run per
- * palette entry per query on the hot path.
- *
- * Formula source: Sharma et al. (2005), "The CIEDE2000 Color-Difference
- * Formula: Implementation Notes, Supplementary Test Data, and
- * Mathematical Observations."
- */
 export function deltaE2000(c1: LabColor, c2: LabColor): number {
   const { l: l1, a: a1, b: b1 } = c1
   const { l: l2, a: a2, b: b2 } = c2

@@ -8,7 +8,7 @@ export const flip: GpuTransitionDefinition = {
   directions: ['from-left', 'from-right', 'from-top', 'from-bottom'],
   entryPoint: 'flipFragment',
   uniformSize: 16,
-  shader: /* wgsl */ `
+  shader: `
 struct FlipParams {
   progress: f32,
   width: f32,

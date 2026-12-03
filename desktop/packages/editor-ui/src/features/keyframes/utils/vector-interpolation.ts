@@ -39,11 +39,6 @@ function normalizeTemporalHandle(
   }
 }
 
-/**
- * Convert velocity/influence handles into a normalized cubic timing curve.
- * This keeps the persisted handles meaningful across frame rates and allows a
- * speed graph to edit the same data used by preview and export.
- */
 function getTemporalTimingProgress(
   previous: VectorKeyframe,
   next: VectorKeyframe,
@@ -150,7 +145,6 @@ function interpolateVectorSegment(
     : interpolateLinear(previous.value, next.value, timedProgress)
 }
 
-/** Evaluate a coupled Position, Scale, or Anchor lane at an item-relative frame. */
 export function interpolateVectorPropertyValue(
   property: VectorAnimatableProperty,
   keyframes: VectorKeyframe[],
@@ -179,15 +173,9 @@ export function interpolateVectorPropertyValue(
 
 export interface VectorSpeedSample {
   frame: number
-  /** Property units per second along the vector path. */
   speed: number
 }
 
-/**
- * Sample the actual rendered vector velocity for a speed graph. Temporal ease,
- * spatial Beziers, frame rate, and hold segments all flow through the same
- * interpolation path used by preview/export.
- */
 export function sampleVectorSpeedGraph(
   property: VectorAnimatableProperty,
   keyframes: VectorKeyframe[],

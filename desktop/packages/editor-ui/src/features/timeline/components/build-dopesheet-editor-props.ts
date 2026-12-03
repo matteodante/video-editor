@@ -1,17 +1,3 @@
-/**
- * Keyframe graph panel — DopesheetEditor wiring.
- *
- * Builds the (large) prop object the docked dopesheet/graph editor is rendered
- * with. Every value is injected: the panel's derived maps, the callbacks owned
- * by its collaborating hooks, and the raw switches (`surface`, editor mode,
- * clipboard state) the conditional props are resolved from.
- *
- * Pure on purpose — the panel keeps the memos and the subscriptions, this
- * module only decides what the editor receives. The parts that differ per
- * surface live in the profile table and the guarded prop groups below, so the
- * wiring itself stays a flat, branch-light pass-through.
- */
-
 import type { ComponentProps, Dispatch, RefObject, SetStateAction } from 'react'
 import { DopesheetEditor } from '@/features/timeline/deps/keyframe-editors'
 import { getDirectPropertyLinks } from '@/types/keyframe'
@@ -34,15 +20,8 @@ import type { TimelineItem } from '@/types/timeline'
 
 type DopesheetProps = ComponentProps<typeof DopesheetEditor>
 
-/** The `inlinePropertyGroupIds` the Animate workspace shows inline. */
 const MOTION_INLINE_PROPERTY_GROUP_IDS = ['transform'] as const
 
-/**
- * What each editor surface resolves to regardless of the panel's inputs: the
- * docked Edit sheet scrubs the shared timeline and presents as the classic
- * sheet, while the value-graph workspaces clamp to the item and keep the
- * add-keyframe shortcut for the workspace itself.
- */
 interface EditorSurfaceProfile
   extends Pick<
     DopesheetProps,
@@ -85,18 +64,14 @@ const SURFACE_PROFILES: Record<KeyframeEditorSurface, EditorSurfaceProfile> = {
   },
 }
 
-/** Everything the panel injects into `buildDopesheetEditorProps`. */
 export interface DopesheetEditorPropsInput {
-  /** Where the panel is docked; drives the classic/split presentation. */
   surface: KeyframeEditorSurface
   selectedItemForEditor: TimelineItem
   containerWidth: number
   resolvedContentHeight: number
   maxItemEndFrame: number
   canvas: CanvasSettings
-  /** Absolute playhead frame. */
   currentFrame: number
-  /** Playhead frame relative to the selected item's start. */
   relativeFrame: number
 
   effectiveEditorMode: KeyframeEditorMode
@@ -196,11 +171,6 @@ export interface DopesheetEditorPropsInput {
   }
 }
 
-/**
- * The docked Edit sheet renders against the main timeline's ruler, so it needs
- * the shared scroll mapping and pan plumbing. The floating workspaces own their
- * viewport and leave all of it unset.
- */
 function buildLinkedTimelineProps({
   surface,
   editTimelineGlobalFrameToPixels,
@@ -243,11 +213,6 @@ function buildLinkedTimelineProps({
   }
 }
 
-/**
- * The docked Edit sheet scrubs the shared timeline rather than the item: its
- * playhead, the frames its trims affect and its scrub span all come from the
- * item's own bounds. The floating workspaces leave these to the editor.
- */
 function buildDockedSheetProps({
   surface,
   currentFrame,
@@ -278,7 +243,6 @@ function buildDockedSheetProps({
     playheadFrame: currentFrame - itemFrom,
     affectedFrameRange: { fromFrame: 0, toFrame: totalFrames },
     onTrimAnimation: handleTrimAnimation,
-    // The scrubbable span never shrinks below the ten-second floor.
     scrubFrameBounds: {
       minFrame: -itemFrom,
       maxFrame: Math.floor(Math.max(maxItemEndFrame / editTimelineFps, 10) * editTimelineFps) -
@@ -288,7 +252,6 @@ function buildDockedSheetProps({
   }
 }
 
-/** Keyboard wiring: only the docked sheet owns the add-keyframe shortcut. */
 function buildShortcutProps({
   surface,
   splitView,
@@ -312,14 +275,12 @@ function buildShortcutProps({
   }
 }
 
-/** The enabled expressions the clip carries, if any. */
 function buildPropertyExpressions(
   itemKeyframes: ItemKeyframes | null,
 ): DopesheetProps['propertyExpressions'] {
   return itemKeyframes?.expressions?.filter((expression) => expression.type === 'expression')
 }
 
-/** Compound rows are hidden only for clips that cannot be transformed as vectors. */
 function buildHiddenPropertyRows(
   item: TimelineItem,
   rows: DopesheetProps['hiddenPropertyRows'],
@@ -421,9 +382,6 @@ export function buildDopesheetEditorProps({
   const itemFrom = selectedItemForEditor.from
   const totalFrames = selectedItemForEditor.durationInFrames
   const editorInset = surface === 'edit' ? 0 : 16
-  // The docked editor spans the full timeline row. Its own 12px custom
-  // scrollbar then occupies the same right-edge column as the main timeline's
-  // scrollbar instead of subtracting a second gutter from the shared axis.
   const editorWidth = Math.max(0, containerWidth - editorInset)
   const editorHeight = Math.max(0, resolvedContentHeight - editorInset)
   const profile = SURFACE_PROFILES[surface]

@@ -1,7 +1,5 @@
 import type { DocPageContent } from '../../docs-content'
 
-// Gli strumenti propri di Editor per il girato da drone e FPV (19 nov 2026; gli strumenti delle versioni 0.1.3-0.1.4 aggiunti il 20 nov 2026):
-// ciò che le pagine di FreeCut non coprono.
 const page = {
   order: 27,
   slug: 'drone-footage',

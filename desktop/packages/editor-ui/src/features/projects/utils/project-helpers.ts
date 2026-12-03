@@ -1,14 +1,8 @@
-// Import the constant from the leaf module (not the migrations barrel) so
-// shell-reachable callers don't pull migrations/normalize/audio-eq into the
-// initial bundle for a single number.
 import { CURRENT_SCHEMA_VERSION } from '@/shared/projects/migrations/types'
 import { i18n } from '@/i18n'
 import type { Project } from '@/types/project'
 import { projectFpsValue } from './project-fps'
 
-/**
- * Generate a unique project ID (8-character base62 hash)
- */
 function generateProjectId(): string {
   const chars = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'
   const array = new Uint8Array(8)
@@ -18,9 +12,6 @@ function generateProjectId(): string {
     .join('')
 }
 
-/**
- * Format date to relative time (e.g., "2 hours ago", "3 days ago")
- */
 export function formatRelativeTime(timestamp: number): string {
   const now = Date.now()
   const diff = now - timestamp
@@ -42,9 +33,6 @@ export function formatRelativeTime(timestamp: number): string {
   return i18n.t('projects.relativeTime.yearsAgo', { count: years })
 }
 
-/**
- * Search filter function
- */
 export function filterProjects(projects: Project[], searchQuery: string): Project[] {
   if (!searchQuery.trim()) return projects
 
@@ -57,9 +45,6 @@ export function filterProjects(projects: Project[], searchQuery: string): Projec
   )
 }
 
-/**
- * Filter projects by resolution
- */
 export function filterByResolution(projects: Project[], resolution?: string): Project[] {
   if (!resolution) return projects
 
@@ -70,10 +55,6 @@ export function filterByResolution(projects: Project[], resolution?: string): Pr
   })
 }
 
-/**
- * Filter projects by FPS, comparing rates: a project stored as 59.94 and one stored as
- * 59.94005994005994 are the same rate and both match.
- */
 export function filterByFps(projects: Project[], fps?: number): Project[] {
   if (!fps) return projects
 
@@ -84,9 +65,6 @@ export function filterByFps(projects: Project[], fps?: number): Project[] {
   })
 }
 
-/**
- * Sort projects
- */
 type SortField = 'name' | 'createdAt' | 'updatedAt' | 'resolution'
 type SortDirection = 'asc' | 'desc'
 
@@ -122,9 +100,6 @@ export function sortProjects(
   return sorted
 }
 
-/**
- * Get unique resolutions from projects
- */
 export function getUniqueResolutions(projects: Project[]): string[] {
   const resolutions = new Set(
     projects
@@ -134,10 +109,6 @@ export function getUniqueResolutions(projects: Project[]): string[] {
   return Array.from(resolutions).sort()
 }
 
-/**
- * Get unique FPS values from projects, one per rate: a project stored as 59.94 and one
- * stored as 59.94005994005994 share the entry `59.94005994005994`.
- */
 export function getUniqueFps(projects: Project[]): number[] {
   const fpsSet = new Set(
     projects.filter((p) => p?.metadata?.fps).map((p) => projectFpsValue(p.metadata.fps)),
@@ -145,9 +116,6 @@ export function getUniqueFps(projects: Project[]): number[] {
   return Array.from(fpsSet).sort((a, b) => a - b)
 }
 
-/**
- * Create a new project object
- */
 export function createProjectObject(
   formData: {
     name: string
@@ -177,9 +145,6 @@ export function createProjectObject(
   }
 }
 
-/**
- * Duplicate project with new ID and name
- */
 export function duplicateProject(project: Project): Project {
   const now = Date.now()
 
@@ -192,9 +157,6 @@ export function duplicateProject(project: Project): Project {
   }
 }
 
-/**
- * Format the default backup name used before upgrading a legacy project.
- */
 export function formatProjectUpgradeBackupName(
   projectName: string,
   fromVersion: number,
@@ -207,13 +169,6 @@ export function formatProjectUpgradeBackupName(
   })
 }
 
-/**
- * Generate a unique project name from a template prefix
- * Finds the maximum numeric suffix and increments it
- * @param namePrefix - The prefix for the project name (e.g., "YouTube")
- * @param existingNames - Array of existing project names to check for collisions
- * @returns A unique project name (e.g., "YouTube (1)", "YouTube (2)")
- */
 export function generateTemplateName(namePrefix: string, existingNames: string[]): string {
   const escapedPrefix = namePrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const pattern = new RegExp(`^${escapedPrefix}\\s*\\((\\d+)\\)$`)

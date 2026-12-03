@@ -1,7 +1,5 @@
-// React and external libraries
 import { useCallback, useRef, useState, useEffect, useMemo, memo } from 'react'
 
-// Stores and selectors
 import { useMarkersStore } from '../stores/markers-store'
 import { useTimelineSettingsStore } from '../stores/timeline-settings-store'
 import { markDirty } from '../stores/timeline-actions'
@@ -12,7 +10,6 @@ import { useMicRecordingStore, isMicRecordingActive } from '@/shared/state/mic-r
 import { useSelectionStore } from '@/shared/state/selection'
 import { perfMarkRender } from '@/shared/logging/perf-marks'
 
-// Components
 import { TimelineInOutMarkers } from './timeline-in-out-markers'
 import { TimelineProjectMarkers } from './timeline-project-markers'
 import { previewScrubberSuppressRef } from './preview-scrubber-suppress'
@@ -28,7 +25,6 @@ import {
 } from '@/shared/timeline/live-scroll-sync'
 import { useSettingsStore } from '@/features/timeline/deps/settings'
 
-// Utilities and hooks
 import { useTimelineCommittedZoomContext } from '../contexts/timeline-zoom-context'
 import { useZoomStore } from '../stores/zoom-store'
 import { formatTimecodeCompact } from '@/shared/utils/time-utils'
@@ -40,13 +36,10 @@ import { getEdgeScrollDelta, getPlayheadEdgeScrollVelocity } from '../utils/play
 import { drawTimelineRulerViewportCanvas } from './timeline-ruler-viewport-canvas'
 
 interface TimelineMarkersProps {
-  duration: number // Total timeline duration in seconds
-  width?: number // Explicit width in pixels (optional)
+  duration: number
+  width?: number
 }
 
-// The in/out (IO) bar gets its own lane at the top of the ruler; the tick ruler
-// occupies the remaining height below it (mirrors the Color workspace). Exported
-// so the ruler playhead can drop its flag below the lane.
 export const IO_LANE_HEIGHT = 12
 
 function applyMainTimelineScrubVisual({
@@ -65,9 +58,6 @@ function applyMainTimelineScrubVisual({
   playheadElements: HTMLElement[]
 }): void {
   if (!scrollContainer || !viewportRect) return
-  // Keep the transient visual on the same integer-frame pixel as the committed
-  // playhead. Following the raw pointer here makes a stationary click appear to
-  // shift on release even when both positions resolve to the same frame.
   const frameTimelineX = Math.round(frameToPixels(frame))
   const visualTimelineX = Math.max(
     scrollContainer.scrollLeft,
@@ -113,9 +103,6 @@ function applyMainTimelineEdgeScroll(
   return timestamp
 }
 
-/**
- * Timeline markers with a single viewport-sized ruler canvas.
- */
 export const TimelineMarkers = memo(function TimelineMarkers({
   duration,
   width,
@@ -138,12 +125,9 @@ export const TimelineMarkers = memo(function TimelineMarkers({
   const containerRef = useRef<HTMLDivElement>(null)
   const rulerCanvasRef = useRef<HTMLCanvasElement>(null)
   const [viewportWidth, setViewportWidth] = useState(0)
-  // scrollLeft is ref-only — the viewport canvas updates imperatively from
-  // the scroll RAF callback without a React render.
   const [isDragging, setIsDragging] = useState(false)
   const [isRangeDragging, setIsRangeDragging] = useState(false)
 
-  // Refs for drag handlers
   const pixelsToFrameRef = useRef(pixelsToFrameNow)
   const frameToPixelsRef = useRef(frameToPixels)
   const setCurrentFrameRef = useRef(setCurrentFrame)
@@ -198,7 +182,6 @@ export const TimelineMarkers = memo(function TimelineMarkers({
     setInOutPointsWithoutHistory(safeInPoint, safeOutPoint)
   }, [inPoint, outPoint, safeInPoint, safeOutPoint])
 
-  // Track viewport and scroll
   const scrollLeftRef = useRef(0)
   const rafIdRef = useRef<number | null>(null)
   const syncRulerScrollRef = useRef<(() => void) | null>(null)
@@ -216,7 +199,6 @@ export const TimelineMarkers = memo(function TimelineMarkers({
     pendingHoverPreviewFrameRef.current = null
   }, [])
 
-  // Unified scrubbing refs (scroll + playhead in same RAF frame)
   const scrollContainerRef = useRef<HTMLDivElement | null>(null)
   const scrubViewportRectRef = useRef<{ left: number; right: number; width: number } | null>(null)
   const scrubMouseClientXRef = useRef<number>(0)
@@ -230,12 +212,10 @@ export const TimelineMarkers = memo(function TimelineMarkers({
   useEffect(() => {
     if (!containerRef.current) return
 
-    // Find the actual scroll container (not the sticky parent)
     const scrollContainer = containerRef.current.closest('.timeline-container') as HTMLElement
     if (!scrollContainer) return
 
     const updateViewport = () => {
-      // Measure scroll container - that's the actual viewport
       invalidateContainerLeft()
       scrubViewportRectRef.current = null
       setViewportWidth(scrollContainer.clientWidth)
@@ -257,9 +237,7 @@ export const TimelineMarkers = memo(function TimelineMarkers({
 
     updateViewport()
     scrollLeftRef.current = scrollContainer.scrollLeft
-    // Initial sync is deferred to the config-change effect (runs after first render)
 
-    // Observe scroll container for viewport size changes
     const resizeObserver = new ResizeObserver(updateViewport)
     resizeObserver.observe(scrollContainer)
     resizeObserver.observe(containerRef.current)
@@ -276,17 +254,13 @@ export const TimelineMarkers = memo(function TimelineMarkers({
     }
   }, [invalidateContainerLeft])
 
-  // Ticks live in the lane below the IO bar, so the canvas is the ruler height
-  // minus the IO lane.
   const canvasHeight = editorLayout.timelineRulerHeight - IO_LANE_HEIGHT
 
-  // Store viewport config in refs so the imperative scroll handler can access it.
   const canvasHeightRef = useRef(canvasHeight)
   const viewportWidthRef = useRef(viewportWidth)
   canvasHeightRef.current = canvasHeight
   viewportWidthRef.current = viewportWidth
 
-  /** Draw the visible ruler directly into its viewport-sized canvas. */
   const syncRulerScroll = useCallback(() => {
     const rulerCanvas = rulerCanvasRef.current
     if (!rulerCanvas) return
@@ -301,8 +275,6 @@ export const TimelineMarkers = memo(function TimelineMarkers({
   }, [])
   syncRulerScrollRef.current = syncRulerScroll
 
-  // Redraw once per animation frame at live zoom. The viewport canvas keeps
-  // work bounded to visible pixels without creating timeline-length nodes.
   useEffect(() => {
     return useZoomStore.subscribe((state, previousState) => {
       if (state.pixelsPerSecond === previousState.pixelsPerSecond) return
@@ -315,15 +287,10 @@ export const TimelineMarkers = memo(function TimelineMarkers({
     })
   }, [])
 
-  // Trigger sync on non-store config changes.
   useEffect(() => {
     syncRulerScroll()
   }, [fps, canvasHeight, viewportWidth, syncRulerScroll])
 
-  /**
-   * Unified scrub loop - handles BOTH edge scroll AND playhead in same RAF frame
-   * This ensures scroll and playhead are always perfectly synchronized
-   */
   const runUnifiedScrubLoop = useCallback((timestamp: number) => {
     if (!isScrubActiveRef.current || !containerRef.current) {
       scrubRAFIdRef.current = null
@@ -343,7 +310,6 @@ export const TimelineMarkers = memo(function TimelineMarkers({
       scrubViewportRectRef.current = viewportRect
     }
 
-    // --- STEP 1: Calculate and apply edge scroll ---
     const edgeScrolledAt = applyMainTimelineEdgeScroll(
       scrollContainer,
       viewportRect,
@@ -356,10 +322,8 @@ export const TimelineMarkers = memo(function TimelineMarkers({
     }
     scrubAnimationTimeRef.current = edgeScrolledAt
 
-    // --- STEP 2: Update playhead with the freshly applied scroll position ---
     const x = mouseClientX - viewportRect.left + scrollContainer.scrollLeft
 
-    // Calculate frame (pixel-perfect: round to whole frames)
     const maxFrame = Math.floor(durationRef.current * fpsRef.current)
     const frame = Math.min(maxFrame, Math.max(0, Math.round(pixelsToFrameRef.current(x))))
 
@@ -385,7 +349,6 @@ export const TimelineMarkers = memo(function TimelineMarkers({
       playheadElements: scrubPlayheadElementsRef.current,
     })
 
-    // --- STEP 3: Continue loop while scrubbing ---
     scrubRAFIdRef.current = requestAnimationFrame(runUnifiedScrubLoop)
   }, [])
 
@@ -409,8 +372,6 @@ export const TimelineMarkers = memo(function TimelineMarkers({
   const handleRulerMouseMove = useCallback(
     (e: React.MouseEvent) => {
       if (isDragging || isRangeDragging || usePlaybackStore.getState().isPlaying) return
-      // The ruler owns this hover. Prevent TimelineContent's bubbling handler
-      // from scheduling a second publication for the same pointer sample.
       e.stopPropagation()
 
       const frame = getFrameFromClientX(e.clientX)
@@ -435,10 +396,6 @@ export const TimelineMarkers = memo(function TimelineMarkers({
       const timelineContainer = e.currentTarget.closest('[data-timeline-scroll-container]')
       if (e.relatedTarget instanceof Node && timelineContainer?.contains(e.relatedTarget)) {
         cancelHoverPreviewRaf()
-        // The parent timeline owns skimming across both its ruler and tracks.
-        // Crossing that internal boundary is not a skim release: clearing here
-        // briefly retargets the committed frame and cancels compound-frame work
-        // before the parent publishes the next hovered frame.
         return
       }
 
@@ -491,14 +448,10 @@ export const TimelineMarkers = memo(function TimelineMarkers({
           const readout = {
             label,
             x: (visibleLeft + visibleRight) / 2,
-            // The global readout places its bottom 16px above this coordinate;
-            // offset by the lane height so it sits just above the body.
             y: rangeTop + IO_LANE_HEIGHT,
           }
-          // Skip redundant writes while dragging (still update the readout).
           if (nextIn === lastIn && nextOut === lastOut) return readout
           setInOutPointsWithoutHistory(nextIn, nextOut)
-          // Skim the preview to the range's leading (in) edge as it slides.
           setPreviewFrameRef.current(nextIn)
           lastIn = nextIn
           lastOut = nextOut
@@ -515,8 +468,6 @@ export const TimelineMarkers = memo(function TimelineMarkers({
       )
       if (!cleanup) return
       document.body.style.cursor = 'move'
-      // Keep the preview canvas refreshing but pin the ghost skimmer so it
-      // doesn't chase the range as it slides (matches the Color workspace).
       previewScrubberSuppressRef.current = true
       setIsRangeDragging(true)
       rangeDragCleanupRef.current = cleanup
@@ -524,26 +475,21 @@ export const TimelineMarkers = memo(function TimelineMarkers({
     [frameToPixels, getTimelineXFromClientX],
   )
 
-  // Scrubbing handlers
   const handleMouseDown = useCallback(
     (e: React.MouseEvent) => {
       e.preventDefault()
-      e.stopPropagation() // Prevent click from bubbling to container and clearing selection
+      e.stopPropagation()
       if (!containerRef.current) return
 
-      // Seeking is disabled during a voiceover take — moving the playhead
-      // without moving the mic audio would desync the recording irreparably.
       if (isMicRecordingActive(useMicRecordingStore.getState().status)) return
 
       cancelHoverPreviewRaf()
 
-      // Clear marker selection when clicking on ruler (only if a marker is selected)
       const { selectedMarkerId } = useSelectionStore.getState()
       if (selectedMarkerId) {
         selectMarker(null)
       }
 
-      // Cache scroll container for edge-scrolling
       scrollContainerRef.current = containerRef.current.closest(
         '.timeline-container',
       ) as HTMLDivElement | null
@@ -553,7 +499,6 @@ export const TimelineMarkers = memo(function TimelineMarkers({
           )
         : []
 
-      // Initialize unified scrub state
       scrubMouseClientXRef.current = e.clientX
       scrubAnimationTimeRef.current = null
       isScrubActiveRef.current = true
@@ -562,7 +507,6 @@ export const TimelineMarkers = memo(function TimelineMarkers({
 
       pauseRef.current()
 
-      // Immediate frame update on click using the ruler's time-axis origin.
       const rect = scrollContainerRef.current?.getBoundingClientRect() ?? null
       const viewportRect = rect ? { left: rect.left, right: rect.right, width: rect.width } : null
       scrubViewportRectRef.current = viewportRect
@@ -588,7 +532,6 @@ export const TimelineMarkers = memo(function TimelineMarkers({
 
       setIsDragging(true)
 
-      // Start unified RAF loop
       if (scrubRAFIdRef.current === null) {
         scrubRAFIdRef.current = requestAnimationFrame(runUnifiedScrubLoop)
       }
@@ -604,13 +547,11 @@ export const TimelineMarkers = memo(function TimelineMarkers({
     document.body.style.cursor = 'ew-resize'
 
     const handleMouseMove = (e: MouseEvent) => {
-      // Just store position - the unified RAF loop handles everything else
       scrubMouseClientXRef.current = e.clientX
     }
 
     const handleMouseUp = () => {
       cancelHoverPreviewRaf()
-      // Stop the unified scrub loop
       isScrubActiveRef.current = false
       if (scrubRAFIdRef.current !== null) {
         cancelAnimationFrame(scrubRAFIdRef.current)
@@ -627,8 +568,6 @@ export const TimelineMarkers = memo(function TimelineMarkers({
       scrubPlayheadElementsRef.current = []
       setIsDragging(false)
       setPreviewFrameRef.current(null)
-      // Clear after the preview notification so linked playheads retain the
-      // final frame while their slower React props catch up.
       mainTimelineScrubActiveRef.current = false
       endTimelineSkimmerScrub(skimmerScrubOwner)
     }
@@ -642,7 +581,6 @@ export const TimelineMarkers = memo(function TimelineMarkers({
       document.removeEventListener('mouseup', handleMouseUp)
       window.removeEventListener('blur', handleMouseUp)
       document.body.style.cursor = originalCursor
-      // Ensure cleanup
       isScrubActiveRef.current = false
       mainTimelineScrubActiveRef.current = false
       endTimelineSkimmerScrub(skimmerScrubOwner)
@@ -655,7 +593,6 @@ export const TimelineMarkers = memo(function TimelineMarkers({
     }
   }, [getFrameFromClientX, isDragging])
 
-  // Tear down an in-flight range drag if the component unmounts mid-gesture.
   useEffect(() => () => rangeDragCleanupRef.current?.(), [])
 
   return (

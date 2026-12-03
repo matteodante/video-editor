@@ -192,7 +192,6 @@ export function docSummary(doc: string | null): string {
   for (const line of docLines(doc)) {
     const text = line.trim()
     if (text === '') {
-      // A block opens with an empty line before its first ` * text` line.
       if (started) break
       continue
     }

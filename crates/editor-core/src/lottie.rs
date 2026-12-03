@@ -1,43 +1,25 @@
-//! A Lottie item's timing, as 0.1.11 maps a timeline frame to a frame of the animation
-//! (`studio/src/infrastructure/lottie/lottie-frame-provider.ts`, `mapTimelineFrameToLottieFrame`), operation for
-//! operation in f64 (JavaScript's numbers), held to its answers by `tests/lottie_frame_oracle.rs`. The player takes the
-//! result as an f32 (`dotlottie-rs`'s `set_frame`, as the WASM binding 0.1.11 calls does).
-
-/// How the animation repeats while looping.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LoopMode {
     Loop,
     PingPong,
 }
 
-/// A Lottie item's timing (`LottieItem`): the animation's frame count and rate as the item stores them, and the
-/// editing controls.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LottieTiming {
-    /// `totalFrames`, the animation's `op - ip`.
     pub total_frames: f64,
-    /// `frameRate`, the animation's `fr`.
     pub frame_rate: f64,
-    /// `speed` (1).
     pub speed: f64,
-    /// `loop` (true).
     pub looped: bool,
-    /// `reversed` (false).
     pub reversed: bool,
-    /// `loopMode` (loop).
     pub loop_mode: LoopMode,
-    /// `segmentStart` (0).
     pub segment_start: Option<f64>,
-    /// `segmentEnd` (`totalFrames - 1`).
     pub segment_end: Option<f64>,
 }
 
-/// JavaScript's `%` on doubles (the remainder, with the dividend's sign), which Rust's `%` on f64 is.
 fn js_rem(a: f64, b: f64) -> f64 {
     a % b
 }
 
-/// `mapTimelineFrameToLottieFrame`: the animation's frame at `local_frame` frames into the item, at `project_fps`.
 pub fn lottie_frame(t: &LottieTiming, local_frame: f64, project_fps: f64) -> f64 {
     if t.total_frames <= 0.0 || project_fps <= 0.0 || t.frame_rate <= 0.0 {
         return 0.0;

@@ -160,7 +160,6 @@ export function resolveTransitionWindows<T extends TimelineItem>(
     incomingTransitionByClipId.set(rightClip.id, transition.id)
   }
 
-  // Solve transition pressure for clips that participate in two transitions
   for (const [clipId, incomingTransitionId] of incomingTransitionByClipId) {
     const outgoingTransitionId = outgoingTransitionByClipId.get(clipId)
     if (!outgoingTransitionId) continue

@@ -1,10 +1,3 @@
-/**
- * Shared AC-3 decoder registration helpers.
- *
- * Keeps @mediabunny/ac3 loading behind an explicit call site so normal
- * AAC/MP3 paths avoid downloading the decoder bundle.
- */
-
 const AC3_CODEC_PATTERN = /(^|[^a-z0-9])(ac-?3|ec-?3|e-?ac-?3|eac3)([^a-z0-9]|$)/i
 
 let ac3RegistrationPromise: Promise<void> | null = null

@@ -1,10 +1,3 @@
-/**
- * Wipe Transition Renderers
- *
- * Includes the legacy directional wipe (shown as Motion / Slide) plus
- * DaVinci-style Wipe category variants.
- */
-
 import type { TransitionRegistry, TransitionRenderer } from '../registry'
 import type { TransitionDefinition, WipeDirection } from '@/types/transition'
 import { clockWipeDef, clockWipeRenderer } from './mask'

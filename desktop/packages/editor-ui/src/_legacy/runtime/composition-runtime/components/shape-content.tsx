@@ -15,11 +15,6 @@ import {
   resolveShapeRelativeFrame,
 } from './shape-content-layout'
 
-/**
- * Shape content with live property preview support.
- * Renders Composition shapes (Rect, Circle, Triangle, Ellipse, Star, Polygon).
- * Reads preview values from gizmo store for real-time updates during editing.
- */
 export const ShapeContent: React.FC<{ item: ShapeItem & { _sequenceFrameOffset?: number } }> = ({
   item,
 }) => {

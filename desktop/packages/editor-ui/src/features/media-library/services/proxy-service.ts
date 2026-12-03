@@ -1,11 +1,3 @@
-/**
- * Proxy Video Service (M8b)
- *
- * Delegates hardware 720p H.264 proxy generation and local disk cache lifecycle to
- * the native Rust engine (`window.editorHost.media`), replacing legacy WebCodecs/OPFS workers.
- * Export and `project.media` always continue to reference the original source files.
- */
-
 import { createLogger } from '@/shared/logging/logger'
 import { getSideWork } from '@/_legacy/side-work'
 import { getWorkspaceRoot } from '@/_legacy/infrastructure/storage/workspace-fs/root'
@@ -189,7 +181,6 @@ class ProxyService {
     }
     if (this.generatingProxyKeys.has(resolvedProxyKey)) {
       if (options?.priority === 'user' && !this.activeTranscodingKeys.has(resolvedProxyKey)) {
-        // Promote a queued background job to interactive user priority.
         const existingController = this.abortControllersByProxyKey.get(resolvedProxyKey)
         this.abortControllersByProxyKey.delete(resolvedProxyKey)
         this.generatingProxyKeys.delete(resolvedProxyKey)
@@ -349,8 +340,6 @@ class ProxyService {
     this.cancelProxy(mediaId, resolvedProxyKey)
     this.nativeProxyPathByKey.delete(resolvedProxyKey)
     this.proxyStreamUrlByKey.delete(resolvedProxyKey)
-    // Clear store proxyStatus & sync preview proxies BEFORE deleting the file on disk
-    // so the native engine releases any open file handles (prevents Windows EBUSY).
     this.emitStatusForProxyKey(resolvedProxyKey, 'idle')
     const mediaBridge = typeof window !== 'undefined' ? window.editorHost?.media : undefined
     if (mediaBridge?.setPreviewProxies) {

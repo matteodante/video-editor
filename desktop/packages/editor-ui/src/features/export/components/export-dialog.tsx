@@ -78,7 +78,6 @@ import {
 export interface ExportDialogProps {
   open: boolean
   onClose: () => void
-  /** Open the render queue panel (called after jobs are added to the queue). */
   onOpenRenderQueue?: () => void
 }
 
@@ -88,10 +87,6 @@ function getDefaultCodecForFormat(format: 'mp4' | 'webm'): ExportSettings['codec
 
 export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogProps) {
   const { t } = useTranslation()
-  // Which sequence to export (Main or a standalone tab). Snapshotted when the
-  // dialog opens (reset to the active tab) and re-read when the picker changes.
-  // Sourced read-only so the editor view is never disturbed; the timeline isn't
-  // edited while the modal is up, so a snapshot on open is sufficient.
   const [selectedSequenceId, setSelectedSequenceId] = useState<string | null>(null)
   const [sequenceOptions, setSequenceOptions] = useState<
     Array<{ id: string | null; name: string }>
@@ -111,7 +106,6 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
     setExportable(getExportableSequence(id))
   }, [])
 
-  // Resolution + timeline data all follow the selected sequence.
   const projectWidth = exportable.width
   const projectHeight = exportable.height
   const fps = exportable.fps
@@ -153,20 +147,14 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
     [sourceMedia],
   )
 
-  // Check if in/out points are set
   const hasInOutPoints = hasInOutRange(inPoint, outPoint)
   const hasTranscriptSubtitles = useMemo(() => detectTranscriptSubtitles(items), [items])
-  // Soft (toggleable) subtitle tracks only work for Matroska (WebM/MKV). MP4/MOV
-  // can't — mediabunny's WebVTT-in-ISOBMFF muxing is broken and players barely
-  // support it anyway — so the "Embedded track" option is hidden there.
   const subtitleModeOptions = useMemo(
     () => getSubtitleModeOptions(videoContainer),
     [videoContainer],
   )
-  // Coerce away a now-unavailable mode (e.g. "embedded" after switching to MP4).
   const effectiveSubtitleMode = subtitleModeOptions.includes(subtitleMode) ? subtitleMode : 'burn'
 
-  // Calculate export range
   const exportRange = useMemo(
     () =>
       getExportRange({
@@ -262,8 +250,6 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
     [exportRange.duration, fps, keyframes, projectHeight, projectWidth, tracks, transitions],
   )
 
-  // A preset may set a resolution that is not a scale of the project (YouTube 4K on a 1080p
-  // project): keep it selectable so the dropdown never shows a blank.
   const resolutionOptions = useMemo(() => {
     const options = getResolutionOptions(projectWidth, projectHeight, t)
     const { width, height } = settings.resolution
@@ -273,8 +259,6 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
       : [...options, { value: current, label: `${width}x${height}` }]
   }, [projectWidth, projectHeight, settings.resolution, t])
 
-  // Pilot presets: resolved from the project frame and the dominant source clip. The masters (ProRes, 10-bit)
-  // appear only where the desktop's native encoder answers for them.
   const { capabilities: presetCapabilities, showWebLimits } = useNativePresetCapabilities()
   const presetContext = useMemo<PresetContext>(
     () => ({
@@ -296,13 +280,11 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
     [presetContext],
   )
 
-  // Which preset (if any) the current settings exactly match. null = "Custom".
   const activePresetId = useMemo(
     () => findActivePresetId(videoContainer, settings, projectWidth, projectHeight, presetContext),
     [videoContainer, settings, projectWidth, projectHeight, presetContext],
   )
 
-  // A master preset runs through the desktop's native encoder; its numbers (10-bit, ProRes's real rate) are the preset's own.
   const master = useActiveMaster(activePresetId, presetContext, exportMode, {
     width: settings.resolution.width,
     height: settings.resolution.height,
@@ -335,7 +317,6 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
     }))
   }
 
-  // Sync resolution when project dimensions change
   useEffect(() => {
     setSettings((prev) => ({
       ...prev,
@@ -343,7 +324,6 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
     }))
   }, [projectWidth, projectHeight])
 
-  // Render hook
   const clientRender = useClientRender()
 
   const {
@@ -376,8 +356,6 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
     resetView,
   } = useExportDialogView({ status, result: clientRender.result, resetState, onClose })
 
-  // Assemble the extended settings the render pipeline expects from the dialog
-  // state. Shared by "Export now" and the "Add to queue" actions.
   const buildExtendedSettings = (): ExtendedExportSettings => ({
     ...settings,
     sourceVideo,
@@ -388,25 +366,18 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
     renderWholeProject,
   })
 
-  // Start export
   const handleStartExport = async () => {
     setView('progress')
-    // The user closing the save dialog is not an export: back to the settings, nothing started.
     if ((await startExport(buildExtendedSettings(), master.startOptions)) === 'declined') {
       setView('settings')
     }
   }
 
-  // Close the export dialog and open the queue panel. Called BEFORE building
-  // jobs so picking an option gives instant feedback while the (single) codec
-  // probe + job assembly run.
   const revealQueue = () => {
     onClose()
     onOpenRenderQueue?.()
   }
 
-  // Capture settings synchronously (the dialog unmounts on reveal), reveal the
-  // queue, then build + enqueue. One codec probe covers the whole batch.
   const enqueueAndReveal = async (
     build: (settings: ExtendedExportSettings) => Promise<RenderJob[]>,
   ) => {
@@ -422,9 +393,6 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
     }
   }
 
-  // Re-read the selected sequence at click time so a queued export always
-  // reflects the current timeline, not a snapshot that went stale while the
-  // dialog stayed open.
   const captureSelection = () => getExportableSequence(selectedSequenceId)
 
   const handleAddCurrentRange = () => {
@@ -470,7 +438,6 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
     )
   }
 
-  // Reset when dialog closes
   useEffect(() => {
     if (open && !wasOpenRef.current) {
       resetView()
@@ -542,7 +509,6 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
   )
 
   const hasCapabilityData = supportedVideoCodecs !== null && !videoSupportError
-  // A master is written by the desktop's encoder: what WebCodecs supports does not apply to it.
   const hasWebCodecsData = hasCapabilityData && !master.isNative
   const hasSupportedVideoPath = videoContainerOptions.some((option) => option.supported)
   useEffect(() => {
@@ -554,8 +520,6 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
     setVideoContainer(nextContainer)
   }, [exportMode, hasWebCodecsData, videoContainer, videoContainerOptions])
 
-  // Codec the probe rules out: fall back to one it can encode, unless smart
-  // copy keeps the source bytes (and their codec) untouched.
   const fallbackCodec = resolveFallbackCodec(
     codecOptions,
     settings.codec,
@@ -627,7 +591,6 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
   const preflightBlocksExport = doesPreflightBlockExport(preflight)
   const exportActionsDisabled = areExportActionsDisabled({
     exportMode,
-    // The probe is of WebCodecs; a native master does not use it, so it neither waits for it nor needs its result.
     smartCopyWillRun,
     nativeMaster: master.isNative,
     hasSupportedVideoPath,
@@ -727,7 +690,6 @@ export function ExportDialog({ open, onClose, onOpenRenderQueue }: ExportDialogP
             footer={{
               mode: exportMode,
               actionsDisabled: exportActionsDisabled,
-              // The render queue runs the WebCodecs path only: a native master is exported now, not queued.
               queueAvailable: !master.isNative,
               onClose: handleClose,
               onExport: handleStartExport,

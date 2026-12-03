@@ -1,39 +1,9 @@
-/**
- * Structured logging utility with log levels and wide event support
- *
- * IMPORTANT: This module uses only `function` declarations (no `class` or `const`
- * at module scope) so that Rollup/Vite can hoist them in production chunks.
- * `class` and `let`/`const` have temporal dead zones that cause
- * "Cannot access before initialization" when chunk ordering places callers
- * (e.g. connection.ts) before this module's body.
- *
- * Usage:
- *   import { createLogger, createOperationId } from '@/shared/logging/logger';
- *   const log = createLogger('MyComponent');
- *   log.debug('Details here', { data });
- *   log.info('Operation complete');
- *   log.warn('Something unexpected');
- *   log.error('Failed', error);
- *
- * Wide event pattern:
- *   const opId = createOperationId();
- *   const event = log.startEvent('export', opId);
- *   event.set('codec', 'h264');
- *   event.set('tracks', 5);
- *   event.success();   // emits structured event via log.info
- *   // or: event.failure(error);
- */
-
 export type EventData = Record<string, unknown>
 
 export interface WideEvent {
-  /** Add a key-value pair to the event */
   set(key: string, value: unknown): void
-  /** Merge multiple key-value pairs */
   merge(data: EventData): void
-  /** Emit the event as a success */
   success(extra?: EventData): void
-  /** Emit the event as a failure */
   failure(error: unknown, extra?: EventData): void
 }
 
@@ -42,19 +12,13 @@ export interface Logger {
   info(message: string, ...args: unknown[]): void
   warn(message: string, ...args: unknown[]): void
   error(message: string, ...args: unknown[]): void
-  /** Emit a structured wide event (single object, no string message) */
   event(name: string, data: EventData): void
-  /** Start a wide event that accumulates context and emits on completion */
   startEvent(name: string, operationId?: string): WideEvent
   child(prefix: string): Logger
   setLevel(level: number): void
 }
 
-// All functions below are `function` declarations — fully hoisted in JS,
-// safe to call before the module body executes in a Rollup chunk.
-
 function getDefaultLevel(): number {
-  // 0 = DEBUG, 2 = WARN
   return typeof import.meta !== 'undefined' &&
     typeof import.meta.env !== 'undefined' &&
     import.meta.env.DEV
@@ -78,9 +42,6 @@ function isDev(): boolean {
   )
 }
 
-/**
- * Generate a short operation ID for correlating log events across a single flow.
- */
 export function createOperationId(): string {
   return crypto.randomUUID().slice(0, 8)
 }
@@ -152,7 +113,6 @@ function makeLogger(prefix: string, level: number): Logger {
             eventData.error = String(error)
           }
           if (extra) Object.assign(eventData, extra)
-          // Failures always go to console.error as well
           if (shouldLog(3, currentLevel)) {
             console.error(formatMessage(prefix, name), eventData)
           } else {
@@ -170,13 +130,6 @@ function makeLogger(prefix: string, level: number): Logger {
   }
 }
 
-/**
- * Factory for creating module-specific loggers
- *
- * @example
- * const log = createLogger('useRender');
- * log.debug('Socket connected');
- */
 export function createLogger(module: string): Logger {
   return makeLogger(module, getDefaultLevel())
 }

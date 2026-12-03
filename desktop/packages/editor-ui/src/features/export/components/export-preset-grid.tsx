@@ -1,24 +1,15 @@
-/**
- * Quick presets for the export dialog: one-click container/codec/quality/
- * resolution targets, with the active one marked and "Custom" shown otherwise.
- */
-
 import { useTranslation } from 'react-i18next'
 import { Label } from '@/components/ui/label'
 import type { PresetNumbers } from '@/studio/export/presets'
 import type { ExportPresetChoice, ExportPresetId } from '../utils/export-options'
 
-/** How the numbers line names a codec; the rest are shown in capitals. */
 const CODEC_LABELS: Partial<Record<PresetNumbers['codec'], string>> = { h265: 'H.265', prores: 'ProRes' }
 
 export interface ExportPresetGridProps {
   presets: readonly ExportPresetChoice[]
-  /** The preset the current settings exactly match, or null for "Custom". */
   activePresetId: ExportPresetId | null
   onApplyPreset: (preset: ExportPresetChoice) => void
-  /** The numbers the export will use right now (shown under the presets). */
   numbers?: PresetNumbers
-  /** Plain-words limit of this build (8-bit H.265, no ProRes, no 10-bit); omitted where none applies. */
   limitNote?: string
 }
 

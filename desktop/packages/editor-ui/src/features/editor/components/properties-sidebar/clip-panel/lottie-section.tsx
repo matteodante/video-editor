@@ -40,7 +40,6 @@ import { useGizmoStore } from '@/features/editor/deps/preview'
 import { PropertySection, PropertyRow, NumberInput, ColorPicker } from '../components'
 import { getMixedValue } from '../utils'
 
-/** Sentinel Select value for "no theme" (Radix Select forbids an empty value). */
 const NO_THEME = '__none__'
 
 const MIN_SPEED = 0.1
@@ -50,10 +49,6 @@ function isLottieItem(item: TimelineItem): item is LottieItem {
   return item.type === 'lottie'
 }
 
-/**
- * A single template-text field. Keeps a local draft while editing and commits
- * on blur/Enter so we don't rebuild the Lottie renderer on every keystroke.
- */
 function TextLayerInput({
   layer,
   override,
@@ -62,15 +57,12 @@ function TextLayerInput({
 }: {
   layer: LottieTextLayer
   override: string | undefined
-  /** Live preview on each keystroke (no undo entry). */
   onLive: (key: string, value: string) => void
-  /** Final commit on blur/Enter. */
   onCommit: (key: string, value: string) => void
 }) {
   const committed = override ?? layer.text
   const [draft, setDraft] = useState(committed)
 
-  // Resync when the committed value changes from outside (e.g. undo).
   useEffect(() => setDraft(committed), [committed])
 
   const commit = () => {
@@ -96,18 +88,8 @@ function TextLayerInput({
   )
 }
 
-/**
- * Lottie playback + template controls: speed, reverse, loop style, an in/out
- * segment, and per-layer text overrides for template animations. All fields are
- * read at render time by `mapTimelineFrameToLottieFrame` / the text patcher, so
- * edits apply identically in preview and export. Segment and text editing are
- * single-selection only (they depend on a specific animation's frames/layers).
- */
 export function LottieSection({ items }: { items: TimelineItem[] }) {
   const { t } = useTranslation()
-  // Live edit preview: drags/keystrokes update the canvas through this channel
-  // (read by the render engine's getLiveItemSnapshot) without a timeline-store
-  // commit, so a single color/slot/text edit is one undo entry, not dozens.
   const setLottiePreview = useGizmoStore((s) => s.setLottiePreviewNew)
 
   const lottieItems = useMemo(() => items.filter(isLottieItem), [items])
@@ -127,8 +109,6 @@ export function LottieSection({ items }: { items: TimelineItem[] }) {
   const pingpong = getMixedValue(lottieItems, (i) => (i.loopMode ?? 'loop') === 'pingpong', false)
   const loopOn = loop === true
 
-  // Discover the selected clip's editable text/color layers, named markers, and
-  // (for `.lottie` archives) its bundled animations + themes.
   const [textLayers, setTextLayers] = useState<LottieTextLayer[]>([])
   const [colorLayers, setColorLayers] = useState<LottieColorLayer[]>([])
   const [valueSlots, setValueSlots] = useState<LottieValueSlot[]>([])
@@ -140,9 +120,6 @@ export function LottieSection({ items }: { items: TimelineItem[] }) {
   const singleMediaId = single?.mediaId
   const singleAnimationId = single?.animationId
 
-  // `item.src` can be a dead blob URL after a page reload; resolve a fresh URL
-  // by mediaId first (fall back to the item's own src, e.g. items with no
-  // mediaId). Shared by discovery and the animation-switch handler.
   const resolveSingleUrl = useCallback(async (): Promise<string> => {
     let url = singleSrc ?? ''
     if (singleMediaId) {
@@ -173,8 +150,6 @@ export function LottieSection({ items }: { items: TimelineItem[] }) {
         clear()
         return
       }
-      // Archive-aware: layers/markers come from the selected animation; the
-      // manifest lists all bundled animations/themes (null for raw `.json`).
       const [animation, manifest] = await Promise.all([
         fetchLottieAnimation(url, false, singleAnimationId),
         fetchLottieManifest(url),
@@ -217,8 +192,6 @@ export function LottieSection({ items }: { items: TimelineItem[] }) {
     [single],
   )
 
-  // The animation that plays by default is the manifest's first; a stored
-  // `animationId` overrides it.
   const effectiveAnimationId = single?.animationId ?? animations[0]?.id
 
   const handleAnimationChange = useCallback(
@@ -230,8 +203,6 @@ export function LottieSection({ items }: { items: TimelineItem[] }) {
         const meta = animation ? parseLottieMetadata(animation) : null
         updateItem(single.id, {
           animationId,
-          // A different animation has its own frames/slots — drop frame-indexed
-          // edits and re-derive timing/size from the chosen animation.
           segmentStart: undefined,
           segmentEnd: undefined,
           textOverrides: undefined,
@@ -257,8 +228,6 @@ export function LottieSection({ items }: { items: TimelineItem[] }) {
     [single],
   )
 
-  // Apply a named marker as the active segment. A zero-duration marker (a cue
-  // point) plays from the marker to the end.
   const handleMarkerSelect = useCallback(
     (name: string) => {
       if (!single) return
@@ -275,8 +244,6 @@ export function LottieSection({ items }: { items: TimelineItem[] }) {
     [single, markers],
   )
 
-  // Clear this clip's live preview when the clip changes or the panel unmounts,
-  // so a preview left mid-drag never lingers on the canvas.
   useEffect(() => {
     if (!singleId) return
     return () => setLottiePreview(singleId, null)
@@ -286,7 +253,6 @@ export function LottieSection({ items }: { items: TimelineItem[] }) {
     (key: string, value: string): Record<string, string> | undefined => {
       const next = { ...(single?.textOverrides ?? {}) }
       const layer = textLayers.find((l) => l.key === key)
-      // Drop the override when the text is reverted to the animation's original.
       if (layer && value === layer.text) delete next[key]
       else next[key] = value
       return Object.keys(next).length > 0 ? next : undefined
@@ -310,12 +276,6 @@ export function LottieSection({ items }: { items: TimelineItem[] }) {
     [single, nextTextMap, setLottiePreview],
   )
 
-  // Group the extracted colors by their original value so a color shared across
-  // multiple shapes is a single editable swatch (a palette): recoloring it
-  // updates every shape that used it. Overrides are still stored per instance.
-  // A group is "named" when any member carries an author name (a slot or a named
-  // shape) — those are the template's intended customization points and are
-  // shown first; the anonymous rest (Fill/N shapes) tuck under a disclosure.
   const colorGroups = useMemo(() => {
     const byOriginal = new Map<
       string,
@@ -338,7 +298,6 @@ export function LottieSection({ items }: { items: TimelineItem[] }) {
       original,
       keys,
       named: namedLabel !== undefined,
-      // Prefer an author name; fall back to a count ("N shapes") or the fill label.
       label:
         namedLabel ??
         (keys.length > 1 ? t('editor.lottieSection.colorGroup', { count: keys.length }) : label),
@@ -364,7 +323,6 @@ export function LottieSection({ items }: { items: TimelineItem[] }) {
   const nextColorMap = useCallback(
     (keys: string[], original: string, value: string): Record<string, string> | undefined => {
       const next = { ...(single?.colorOverrides ?? {}) }
-      // Reverting to the original color drops the override for every shape.
       const revert = value.toLowerCase() === original.toLowerCase()
       for (const key of keys) {
         if (revert) delete next[key]
@@ -399,8 +357,6 @@ export function LottieSection({ items }: { items: TimelineItem[] }) {
   const hasColorOverrides =
     !!single?.colorOverrides && Object.keys(single.colorOverrides).length > 0
 
-  // Value slots (scalar/vector) applied natively. Reverting to the slot's
-  // authored default drops the override.
   const nextSlotMap = useCallback(
     (
       id: string,

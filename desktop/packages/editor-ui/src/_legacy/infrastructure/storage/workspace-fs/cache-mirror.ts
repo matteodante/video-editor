@@ -1,22 +1,3 @@
-/**
- * Generic workspace-folder mirror for OPFS-backed caches.
- *
- * Each legacy cache (proxies, filmstrips, preview-audio-conform) keeps
- * writing to OPFS for speed, but now ALSO mirrors to the workspace
- * folder so cross-origin reads work without regenerating expensive
- * derived data (transcodes, 1fps frame extraction, codec conforms).
- *
- * Reads fall back to the workspace copy when OPFS is empty (which
- * happens on any origin that didn't produce the cache). Optionally,
- * a workspace-read also back-fills OPFS so the next local read is
- * fast.
- *
- * This module speaks the same `string[]` path-segment language as
- * `fs-primitives.ts` and treats any path as namespace-agnostic —
- * callers pick the convention (`['proxies', key, 'proxy.mp4']`,
- * `['media', id, 'cache', 'filmstrip', '3.jpg']`, etc).
- */
-
 import { createLogger } from '@/shared/logging/logger'
 
 import { getWorkspaceRoot } from './root'
@@ -25,17 +6,11 @@ import { blobToArrayBuffer } from './blob-utils'
 
 const logger = createLogger('WorkspaceFS:CacheMirror')
 
-/**
- * Write a blob to the workspace at the given path. Safe to call on every
- * origin: if no workspace root is set (edge cases before WorkspaceGate
- * fully hydrates), it's a no-op instead of a throw — cache writes are
- * never critical-path.
- */
 export async function mirrorBlobToWorkspace(segments: string[], blob: Blob): Promise<void> {
   const root = getWorkspaceRoot()
   if (!root) return
   try {
-    if (await exists(root, segments)) return // idempotent
+    if (await exists(root, segments)) return
     const bytes = new Uint8Array(await blobToArrayBuffer(blob))
     await writeBlob(root, segments, bytes)
   } catch (error) {
@@ -43,10 +18,6 @@ export async function mirrorBlobToWorkspace(segments: string[], blob: Blob): Pro
   }
 }
 
-/**
- * Same as mirrorBlobToWorkspace, but for pre-existing ArrayBuffer/Uint8Array
- * inputs (avoids round-tripping through Blob).
- */
 export async function mirrorBytesToWorkspace(
   segments: string[],
   bytes: ArrayBuffer | Uint8Array,
@@ -62,9 +33,6 @@ export async function mirrorBytesToWorkspace(
   }
 }
 
-/**
- * Mirror a JSON value atomically.
- */
 export async function mirrorJsonToWorkspace(segments: string[], data: unknown): Promise<void> {
   const root = getWorkspaceRoot()
   if (!root) return
@@ -75,11 +43,6 @@ export async function mirrorJsonToWorkspace(segments: string[], data: unknown): 
   }
 }
 
-/**
- * Read a blob from the workspace at the given path.
- * Returns null when not present (including when there's no active
- * workspace root, which the caller can treat as a miss).
- */
 export async function readWorkspaceBlob(segments: string[]): Promise<Blob | null> {
   const root = getWorkspaceRoot()
   if (!root) return null
@@ -91,9 +54,6 @@ export async function readWorkspaceBlob(segments: string[]): Promise<Blob | null
   }
 }
 
-/**
- * Remove a file or subtree from the workspace cache. No-op when absent.
- */
 export async function removeWorkspaceCacheEntry(
   segments: string[],
   options: { recursive?: boolean } = {},

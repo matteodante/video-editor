@@ -1,11 +1,3 @@
-/**
- * Imperative zoom conversion utilities.
- *
- * These read the current zoom/fps from stores at call-time without creating
- * React subscriptions.  Use them inside event handlers (mousedown, mousemove,
- * etc.) where a subscription would cause unnecessary re-renders.
- */
-
 import { useZoomStore } from '@/features/timeline/stores/zoom-store'
 import { useTimelineSettingsStore } from '@/features/timeline/stores/timeline-settings-store'
 

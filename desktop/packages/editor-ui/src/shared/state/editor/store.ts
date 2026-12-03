@@ -49,7 +49,6 @@ function loadLegacyPropertiesFullColumn(): boolean {
   }
 }
 
-/** Saved per-workspace layout (user tweaks), falling back to the workspace preset. */
 function loadEditorWorkspaceLayout(workspace: EditorWorkspaceId): EditorWorkspaceLayout {
   let stored: unknown = null
   try {
@@ -60,8 +59,6 @@ function loadEditorWorkspaceLayout(workspace: EditorWorkspaceId): EditorWorkspac
   }
 
   const layout = normalizeEditorWorkspaceLayout(stored, workspace)
-  // The edit workspace inherits the pre-workspaces global preference until
-  // the user has a saved snapshot for it.
   const hasStoredFullColumn =
     typeof (stored as { propertiesFullColumn?: unknown } | null)?.propertiesFullColumn === 'boolean'
   if (workspace === 'edit' && !hasStoredFullColumn) {
@@ -120,7 +117,6 @@ function loadSidebarWidth(key: string, fallback: number): number {
 }
 
 export const useEditorStore = create<EditorState & EditorActions>((set) => ({
-  // State
   activePanel: null,
   leftSidebarOpen: true,
   rightSidebarOpen: true,
@@ -165,7 +161,6 @@ export const useEditorStore = create<EditorState & EditorActions>((set) => ({
   })(),
   trackSizePreset: loadTrackSizePreset(),
 
-  // Actions
   setActivePanel: (panel) => set({ activePanel: panel }),
   setLeftSidebarOpen: (open) => set({ leftSidebarOpen: open }),
   setRightSidebarOpen: (open) => set({ rightSidebarOpen: open }),
@@ -179,16 +174,10 @@ export const useEditorStore = create<EditorState & EditorActions>((set) => ({
     set((state) => {
       if (state.workspace === workspace) return state
 
-      // A workspace swap can replace the mounted preview surface. Stop the
-      // shared clock before React mounts the destination canvas so it cannot
-      // inherit live playback and briefly advance footage while settling.
       const playback = usePlaybackStore.getState()
       playback.pause()
       playback.setPreviewFrame(null)
 
-      // Remember the outgoing workspace's layout so the user's tweaks
-      // survive a round trip; the incoming workspace restores its own
-      // saved layout (or the preset on first visit).
       saveEditorWorkspaceLayout(state.workspace, getEditorWorkspaceLayoutSnapshot(state))
       try {
         localStorage.setItem(WORKSPACE_STORAGE_KEY, workspace)

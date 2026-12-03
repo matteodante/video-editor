@@ -74,7 +74,6 @@ export function useSmartTrimHover({
     setSmartBodyIntent(nextIntent)
   }, [])
 
-  // Clear stale hover state when the active tool changes (mouse may be stationary)
   useEffect(() => {
     syncHoveredEdge(null)
     syncSmartTrimIntent(null)
@@ -82,9 +81,6 @@ export function useSmartTrimHover({
     useRollHoverStore.getState().clearRollHover(item.id)
   }, [activeTool, item.id, syncHoveredEdge, syncSmartBodyIntent, syncSmartTrimIntent])
 
-  // Neighbor/bridge lookups are O(items + transitions); they only change when
-  // the item, its track items or the transitions change, so cache them across
-  // pointer moves instead of rescanning on every hover event.
   const trimNeighborInfoRef = useRef<{
     item: TimelineItemType
     items: TimelineItemType[]

@@ -35,7 +35,6 @@ function getTextMotionWindow(
   return { length: Math.min(item.durationInFrames / 2, requested), unitCount }
 }
 
-/** Resolve the absolute timeline spans occupied by a text item's procedural slots. */
 export function getTextMotionTimelineBands(item: TimelineItem): TextMotionTimelineBand[] {
   if (item.type !== 'text' || !item.textMotion) return []
   const { in: inEffect, loop: loopEffect, out: outEffect } = item.textMotion

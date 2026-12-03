@@ -5,7 +5,6 @@ import type {
 } from '@/config/editor-workspaces'
 export type ClipInspectorTab = EditorClipInspectorTab
 
-/** Persisted timeline track-height preset chosen from the track-size flyout. */
 export type TrackSizePreset = 'compact' | 'medium' | 'large'
 
 export interface EditorState {
@@ -13,7 +12,6 @@ export interface EditorState {
   leftSidebarOpen: boolean
   rightSidebarOpen: boolean
   keyframeEditorShortcutScopeActive: boolean
-  /** True while the transcript editor owns Delete/Backspace (pointer or focus within). */
   transcriptEditorShortcutScopeActive: boolean
   workspace: EditorWorkspaceId
   activeTab: EditorSidebarTab

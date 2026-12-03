@@ -1,7 +1,3 @@
-//! A video layer's frame lease through the scene (`editor_engine::video`): it lives while the layer shows the frame (or
-//! keeps it as the frame before the one shown) and until the work that reads it has run on the GPU, and not past it. One test in its own binary: the count of live leases
-//! is the process's.
-
 use editor_core::project::Project;
 use editor_engine::scene::{FrameDrawer, VideoKit, place};
 use editor_engine::video::Videos;
@@ -89,7 +85,6 @@ fn a_video_frame_s_lease_lives_until_its_work_has_run() {
         encoder
     };
 
-    // a frame shown: its hardware lease stays live only until YUV->linear GPU work is retired
     let encoder = draw(10);
     assert_eq!((videos.pending(), live_leases() - before), (1, 1));
     gpu.queue.submit([encoder.finish()]);
@@ -97,7 +92,6 @@ fn a_video_frame_s_lease_lives_until_its_work_has_run() {
     poll();
     assert_eq!(live_leases() - before, 0, "released after GPU conversion");
 
-    // the next frame: also retires immediately while the linear frame stays cached
     let encoder = draw(11);
     assert_eq!((videos.pending(), live_leases() - before), (1, 1));
     gpu.queue.submit([encoder.finish()]);
@@ -105,7 +99,6 @@ fn a_video_frame_s_lease_lives_until_its_work_has_run() {
     poll();
     assert_eq!(live_leases() - before, 0, "released after frame 11 submit");
 
-    // the same frame again, and back to the frame before: served from cache with no new lease and no seek
     let seeks = videos.seeks();
     for n in [11, 10, 11] {
         let encoder = draw(n);
@@ -119,14 +112,12 @@ fn a_video_frame_s_lease_lives_until_its_work_has_run() {
     }
     assert_eq!(videos.seeks(), seeks, "back one frame without a seek");
 
-    // dropped unsubmitted: pending lease retired and reader forgets position
     let encoder = draw(20);
     assert_eq!((videos.pending(), live_leases() - before), (1, 1));
     drop(encoder);
     videos.abandon();
     poll();
     assert_eq!(live_leases(), before);
-    // read again after the abandon: the reader seeks back to it
     let seeks = videos.seeks();
     let encoder = draw(20);
     assert_eq!(videos.seeks(), seeks + 1);

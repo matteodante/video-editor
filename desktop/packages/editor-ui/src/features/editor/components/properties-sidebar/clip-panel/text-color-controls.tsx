@@ -4,10 +4,8 @@ import { ColorPicker, NumberInput, PropertyRow } from '../components'
 import type { SharedTextValue } from './text-section-shared-values'
 
 interface TextColorControlsProps {
-  /** Structured spans replace the whole-selection color and tracking with per-span ones. */
   enabled: boolean
   color: string | undefined
-  /** Background shown in the picker: the shared value, else the first item's. */
   backgroundColor: string
   hasAnyBackground: boolean
   letterSpacing: SharedTextValue<number>
@@ -20,7 +18,6 @@ interface TextColorControlsProps {
   onLetterSpacingLiveChange: (value: number) => void
 }
 
-/** Text color, the background swatch with its clear button, and letter spacing. */
 export function TextColorControls({
   enabled,
   color,

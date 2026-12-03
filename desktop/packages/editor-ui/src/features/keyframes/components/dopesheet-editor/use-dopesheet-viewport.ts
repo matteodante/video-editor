@@ -4,14 +4,11 @@ import { MIN_VISIBLE_FRAMES } from './dopesheet-constants'
 import type { Viewport } from './dopesheet-types'
 
 interface UseDopesheetViewportOptions {
-  /** Current clip id — switching clips refits the viewport. */
   itemId: string
   totalFrames: number
-  /** Frame range covered by the clip's keyframes, or null when there are none. */
   keyframeFrameBounds: { min: number; max: number } | null
   frameViewport: Viewport | undefined
   onFrameViewportChange: ((viewport: Viewport) => void) | undefined
-  /** Preserve an externally supplied viewport beyond clip bounds for global timeline alignment. */
   clampToContent?: boolean
 }
 
@@ -23,12 +20,6 @@ interface UseDopesheetViewportResult {
   minViewportFrames: number
 }
 
-/**
- * Owns the visible-frame viewport for the dopesheet, syncing with an optional
- * external `frameViewport` prop (used in split mode where the editor shares
- * its viewport with a sibling). Keeps the viewport clamped to the content
- * range and notifies the parent only when it actually changes.
- */
 export function useDopesheetViewport({
   itemId,
   totalFrames,
@@ -43,8 +34,6 @@ export function useDopesheetViewport({
     [contentFrameMax],
   )
 
-  // Latest keyframe bounds, read when (re)fitting without making every keyframe
-  // edit a viewport dependency (which would discard the user's zoom/pan).
   const boundsRef = useRef(keyframeFrameBounds)
   boundsRef.current = keyframeFrameBounds
 
@@ -62,17 +51,12 @@ export function useDopesheetViewport({
     [clampToContent, contentFrameMax, minViewportFrames],
   )
 
-  // Fit the viewport to the keyframes (with padding) so a short animation on a
-  // long clip — e.g. a 0.5s entrance preset on a multi-minute clip — is visible
-  // instead of squished into a few pixels at the left edge. Falls back to the
-  // full clip when there are no keyframes or they already span most of it.
   const buildDefaultViewport = useCallback((): Viewport => {
     const bounds = boundsRef.current
     if (bounds && bounds.max > bounds.min) {
       const span = bounds.max - bounds.min
       const pad = Math.max(Math.ceil(span * 0.4), 3)
       const fittedSpan = span + pad * 2
-      // Only zoom in when fitting actually helps; otherwise show the whole clip.
       if (fittedSpan < contentFrameMax * 0.6) {
         return normalizeViewport({
           startFrame: Math.max(0, bounds.min - pad),
@@ -120,17 +104,10 @@ export function useDopesheetViewport({
     [controlledViewport, normalizeViewport, onFrameViewportChange],
   )
 
-  // Refit the viewport when the clip changes (a different clip or duration) or
-  // when keyframes first appear for the current clip (e.g. a preset was applied).
-  // Do NOT refit on every keyframe edit — the frame axis is shared across a
-  // clip's properties, so refitting there would discard the user's zoom/pan.
   const prevItemIdRef = useRef(itemId)
   const prevHadBoundsRef = useRef(Boolean(keyframeFrameBounds))
   useEffect(() => {
     if (frameViewport) {
-      // Controlled mode derives the viewport directly during render. Only keep
-      // the refit bookkeeping in sync here; mirroring the prop into state would
-      // cause a second full dopesheet render for every zoom update.
       prevItemIdRef.current = itemId
       prevHadBoundsRef.current = Boolean(keyframeFrameBounds)
       return
@@ -147,7 +124,6 @@ export function useDopesheetViewport({
     }
   }, [itemId, keyframeFrameBounds, frameViewport, normalizeViewport, buildDefaultViewport])
 
-  // Keep the viewport clamped if the clip duration shrinks below the current view.
   useEffect(() => {
     if (frameViewport) return
     setInternalViewport((prev) => {

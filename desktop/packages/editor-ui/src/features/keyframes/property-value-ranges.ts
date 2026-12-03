@@ -60,12 +60,10 @@ const BUILT_IN_PROPERTY_VALUE_RANGES: Record<BuiltInAnimatableProperty, Property
   taperEndWidth: { property: 'taperEndWidth', min: 0, max: 200, unit: '%', decimals: 1 },
   taperStartLength: { property: 'taperStartLength', min: 0, max: 100, unit: '%', decimals: 1 },
   taperEndLength: { property: 'taperEndLength', min: 0, max: 100, unit: '%', decimals: 1 },
-  // The stabilized window's framing (`studio/stabilization/reframe.ts`): the fraction of the room on that side
   framingX: { property: 'framingX', min: -1, max: 1, unit: '', decimals: 2 },
   framingY: { property: 'framingY', min: -1, max: 1, unit: '', decimals: 2 },
 }
 
-/** FreeCut's pixel bounds were written for a 1920 px frame; they grow with a bigger project. */
 const REFERENCE_EXTENT = 1920
 const ROUND_TO = 100
 
@@ -103,11 +101,6 @@ function scaleBound(value: number): number {
   return Math.sign(value) * Math.ceil((Math.abs(value) * scale) / ROUND_TO) * ROUND_TO
 }
 
-/**
- * Tells the graph and the value fields how big the project frame is, so the pixel bounds of
- * position, size, anchor and crop follow it (a 1440x2560 project needs more than 0..2000 px).
- * The bounds never go below FreeCut's own, and the largest side counts.
- */
 export function setPropertyRangeCanvas(canvas: { width: number; height: number }): void {
   const extent = Math.max(canvas.width, canvas.height)
   scale = Number.isFinite(extent) && extent > REFERENCE_EXTENT ? extent / REFERENCE_EXTENT : 1

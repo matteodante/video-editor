@@ -24,18 +24,11 @@ import {
   getVectorAnimatablePropertyComponents,
 } from '@/types/keyframe'
 
-/**
- * Keyframes state - animation keyframes for timeline items.
- * Keyframes reference items by itemId - orphaned keyframes should be cleaned up
- * when items are deleted (handled by timeline-actions).
- */
-
 interface KeyframesState {
   keyframes: ItemKeyframes[]
   keyframesByItemId: Record<string, ItemKeyframes>
 }
 
-/** Update payload for batch keyframe updates */
 export interface KeyframeUpdatePayload {
   itemId: string
   property: AnimatableProperty
@@ -43,13 +36,11 @@ export interface KeyframeUpdatePayload {
   updates: Partial<Omit<Keyframe, 'id'>>
 }
 
-/** Move payload for repositioning keyframes */
 interface KeyframeMovePayload {
   ref: KeyframeRef
   newFrame: number
 }
 
-/** Payload for batch adding keyframes */
 export interface KeyframeAddPayload {
   itemId: string
   property: AnimatableProperty
@@ -77,10 +68,8 @@ interface VectorDimensionModeInput {
 }
 
 interface KeyframesActions {
-  // Bulk setter for snapshot restore
   setKeyframes: (keyframes: ItemKeyframes[]) => void
 
-  // Internal mutations (prefixed with _ to indicate called by command system)
   _addKeyframe: (
     itemId: string,
     property: AnimatableProperty,
@@ -138,7 +127,6 @@ interface KeyframesActions {
   ) => void
   _scaleKeyframesForItem: (itemId: string, oldDuration: number, newDuration: number) => void
 
-  // Batch operations for multi-keyframe manipulation
   _updateKeyframes: (updates: KeyframeUpdatePayload[]) => void
   _moveKeyframes: (moves: KeyframeMovePayload[]) => void
   _removeKeyframes: (refs: KeyframeRef[]) => void
@@ -149,7 +137,6 @@ interface KeyframesActions {
     targetProperty?: AnimatableProperty,
   ) => string[]
 
-  // Read-only helpers
   getKeyframesForItem: (itemId: string) => ItemKeyframes | undefined
   getKeyframeById: (
     itemId: string,
@@ -235,15 +222,12 @@ function scaleFrameKeyframes<T extends { id: string; frame: number }>(
 }
 
 export const useKeyframesStore = create<KeyframesState & KeyframesActions>()((set, get) => ({
-  // State
   keyframes: [],
   keyframesByItemId: {},
 
-  // Bulk setter
   setKeyframes: (keyframes) =>
     set({ keyframes, keyframesByItemId: buildKeyframesByItemId(keyframes) }),
 
-  // Add keyframe
   _addKeyframe: (itemId, property, frame, value, easing = 'linear', easingConfig) => {
     const keyframeId = crypto.randomUUID()
     const newKeyframe: Keyframe = { id: keyframeId, frame, value, easing, easingConfig }
@@ -253,17 +237,14 @@ export const useKeyframesStore = create<KeyframesState & KeyframesActions>()((se
       const existingItemKeyframes = state.keyframes.find((k) => k.itemId === itemId)
 
       if (existingItemKeyframes) {
-        // Item already has keyframes
         const existingPropKeyframes = existingItemKeyframes.properties.find(
           (p) => p.property === property,
         )
 
         if (existingPropKeyframes) {
-          // Property already has keyframes - check for existing at this frame
           const existingAtFrame = existingPropKeyframes.keyframes.find((k) => k.frame === frame)
           if (existingAtFrame) {
             resultingId = existingAtFrame.id
-            // Update existing keyframe value
             return {
               keyframes: state.keyframes.map((ik) =>
                 ik.itemId === itemId
@@ -286,7 +267,6 @@ export const useKeyframesStore = create<KeyframesState & KeyframesActions>()((se
             }
           }
 
-          // Add new keyframe to existing property
           return {
             keyframes: state.keyframes.map((ik) =>
               ik.itemId === itemId
@@ -309,7 +289,6 @@ export const useKeyframesStore = create<KeyframesState & KeyframesActions>()((se
           }
         }
 
-        // Add new property with first keyframe
         return {
           keyframes: state.keyframes.map((ik) =>
             ik.itemId === itemId
@@ -323,7 +302,6 @@ export const useKeyframesStore = create<KeyframesState & KeyframesActions>()((se
         }
       }
 
-      // Create new item keyframes entry
       return {
         keyframes: [
           ...state.keyframes,
@@ -339,7 +317,6 @@ export const useKeyframesStore = create<KeyframesState & KeyframesActions>()((se
     return resultingId
   },
 
-  // Add multiple keyframes at once for batch edits.
   _addKeyframes: (payloads) => {
     if (payloads.length === 0) return []
 
@@ -362,11 +339,9 @@ export const useKeyframesStore = create<KeyframesState & KeyframesActions>()((se
 
           if (existingPropIndex !== -1) {
             const existingProp = existingItem.properties[existingPropIndex]!
-            // Check for existing keyframe at this frame
             const existingAtFrameIndex = existingProp.keyframes.findIndex((k) => k.frame === frame)
 
             if (existingAtFrameIndex !== -1) {
-              // Update existing keyframe
               const updatedKeyframes = [...existingProp.keyframes]
               updatedKeyframes[existingAtFrameIndex] = {
                 ...updatedKeyframes[existingAtFrameIndex]!,
@@ -392,7 +367,6 @@ export const useKeyframesStore = create<KeyframesState & KeyframesActions>()((se
                   : ik,
               )
             } else {
-              // Add new keyframe to existing property
               const updatedKeyframes = [...existingProp.keyframes, newKeyframe].sort(
                 (a, b) => a.frame - b.frame,
               )
@@ -415,7 +389,6 @@ export const useKeyframesStore = create<KeyframesState & KeyframesActions>()((se
               )
             }
           } else {
-            // Add new property with first keyframe
             const updatedProperties = [
               ...existingItem.properties,
               { property, keyframes: [newKeyframe] },
@@ -433,7 +406,6 @@ export const useKeyframesStore = create<KeyframesState & KeyframesActions>()((se
             )
           }
         } else {
-          // Create new item keyframes entry
           newIds.push(keyframeId)
           newKeyframes = [
             ...newKeyframes,
@@ -452,7 +424,6 @@ export const useKeyframesStore = create<KeyframesState & KeyframesActions>()((se
     return newIds
   },
 
-  // Update keyframe
   _updateKeyframe: (itemId, property, keyframeId, updates) =>
     set((state) => ({
       keyframes: state.keyframes.map((ik) =>
@@ -475,7 +446,6 @@ export const useKeyframesStore = create<KeyframesState & KeyframesActions>()((se
       ),
     })),
 
-  // Remove keyframe
   _removeKeyframe: (itemId, property, keyframeId) =>
     set((state) => ({
       keyframes: state.keyframes.map((ik) =>
@@ -495,7 +465,6 @@ export const useKeyframesStore = create<KeyframesState & KeyframesActions>()((se
       ),
     })),
 
-  // Remove all keyframes for an item
   _removeKeyframesForItem: (itemId) =>
     set((state) => ({
       keyframes: state.keyframes
@@ -511,7 +480,6 @@ export const useKeyframesStore = create<KeyframesState & KeyframesActions>()((se
         .filter(hasStoredAnimation),
     })),
 
-  // Remove keyframes for multiple items (cascade delete)
   _removeKeyframesForItems: (itemIds) =>
     set((state) => {
       const idsSet = new Set(itemIds)
@@ -532,7 +500,6 @@ export const useKeyframesStore = create<KeyframesState & KeyframesActions>()((se
       }
     }),
 
-  // Remove keyframes for a specific property
   _removeKeyframesForProperty: (itemId, property) =>
     set((state) => ({
       keyframes: state.keyframes.map((ik) =>
@@ -943,14 +910,7 @@ export const useKeyframesStore = create<KeyframesState & KeyframesActions>()((se
       }
     }),
 
-  // Scale keyframes when item duration changes (rate stretch)
-  // Scales frame positions proportionally: newFrame = oldFrame * (newDuration / oldDuration)
-  // Handles edge cases:
-  // - Clamps keyframes to valid range [0, newDuration - 1]
-  // - Merges colliding keyframes (keeps the one with higher original frame)
-  // - Preserves keyframe at frame 0
   _scaleKeyframesForItem: (itemId, oldDuration, newDuration) => {
-    // Skip if no change or invalid values
     if (oldDuration === newDuration || oldDuration <= 0 || newDuration <= 0) return
 
     const scaleFactor = newDuration / oldDuration
@@ -983,7 +943,6 @@ export const useKeyframesStore = create<KeyframesState & KeyframesActions>()((se
     })
   },
 
-  // Batch update multiple keyframes at once
   _updateKeyframes: (updates) => {
     if (updates.length === 0) return
 
@@ -1026,11 +985,9 @@ export const useKeyframesStore = create<KeyframesState & KeyframesActions>()((se
     })
   },
 
-  // Move keyframes to new frame positions
   _moveKeyframes: (moves) => {
     if (moves.length === 0) return
 
-    // Convert to update payloads
     const updates: KeyframeUpdatePayload[] = moves.map((move) => ({
       itemId: move.ref.itemId,
       property: move.ref.property,
@@ -1041,11 +998,9 @@ export const useKeyframesStore = create<KeyframesState & KeyframesActions>()((se
     get()._updateKeyframes(updates)
   },
 
-  // Remove multiple keyframes at once
   _removeKeyframes: (refs) => {
     if (refs.length === 0) return
 
-    // Group refs by item and property for efficient removal
     const refsByItemAndProp = new Map<string, Set<string>>()
     for (const ref of refs) {
       const key = `${ref.itemId}:${ref.property}`
@@ -1072,14 +1027,12 @@ export const useKeyframesStore = create<KeyframesState & KeyframesActions>()((se
     }))
   },
 
-  // Duplicate keyframes with frame offset
   _duplicateKeyframes: (refs, frameOffset, targetItemId, targetProperty) => {
     if (refs.length === 0) return []
 
     const newIds: string[] = []
     const state = get()
 
-    // Gather source keyframe data
     const toDuplicate: Array<{
       property: AnimatableProperty
       keyframe: Keyframe
@@ -1103,7 +1056,6 @@ export const useKeyframesStore = create<KeyframesState & KeyframesActions>()((se
       })
     }
 
-    // Add duplicated keyframes
     for (const { property, keyframe, targetItemId: destItemId } of toDuplicate) {
       const newId = state._addKeyframe(
         destItemId,
@@ -1119,12 +1071,10 @@ export const useKeyframesStore = create<KeyframesState & KeyframesActions>()((se
     return newIds
   },
 
-  // Read-only: Get keyframes for an item (O(1) via index)
   getKeyframesForItem: (itemId) => {
     return get().keyframesByItemId[itemId]
   },
 
-  // Read-only: Get a specific keyframe by ID
   getKeyframeById: (itemId, property, keyframeId) => {
     const itemKeyframes = get().keyframesByItemId[itemId]
     if (!itemKeyframes) return undefined
@@ -1135,7 +1085,6 @@ export const useKeyframesStore = create<KeyframesState & KeyframesActions>()((se
     return propKeyframes.keyframes.find((k) => k.id === keyframeId)
   },
 
-  // Read-only: Get all keyframes for a property
   getAllKeyframesForProperty: (itemId, property) => {
     const itemKeyframes = get().keyframesByItemId[itemId]
     if (!itemKeyframes) return []
@@ -1146,7 +1095,6 @@ export const useKeyframesStore = create<KeyframesState & KeyframesActions>()((se
     return propKeyframes.keyframes
   },
 
-  // Read-only: Check if keyframe exists at frame
   hasKeyframesAtFrame: (itemId, property, frame) => {
     const itemKeyframes = get().keyframesByItemId[itemId]
     if (!itemKeyframes) return false
@@ -1166,8 +1114,6 @@ export const useKeyframesStore = create<KeyframesState & KeyframesActions>()((se
   },
 }))
 
-// Auto-rebuild keyframesByItemId index whenever keyframes array changes.
-// This avoids modifying every individual setter while keeping O(1) lookups.
 useKeyframesStore.subscribe((state, prevState) => {
   if (
     state.keyframes !== prevState.keyframes &&

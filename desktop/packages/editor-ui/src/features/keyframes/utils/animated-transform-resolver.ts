@@ -1,8 +1,3 @@
-/**
- * Animated transform resolver.
- * Merges keyframe-animated values with base transform properties.
- */
-
 import type { ResolvedTransform } from '@/types/transform'
 import type { TimelineItem } from '@/types/timeline'
 import type { CanvasSettings } from '@/types/transform'
@@ -33,9 +28,6 @@ import {
   type PropertyExpressionResult,
 } from './property-expression'
 
-/**
- * All animatable transform properties (excludes non-spatial props like volume).
- */
 const ANIMATABLE_TRANSFORM_PROPERTIES: TransformAnimatableProperty[] = [
   'x',
   'y',
@@ -49,12 +41,10 @@ const ANIMATABLE_TRANSFORM_PROPERTIES: TransformAnimatableProperty[] = [
 ]
 
 export interface LinkedPropertyEvaluationContext {
-  /** Composition frame, shared by the target and every linked source. */
   globalFrame: number
   canvas: CanvasSettings
   getItem: (itemId: string) => TimelineItem | undefined
   getKeyframes: (itemId: string) => ItemKeyframes | undefined
-  /** Transient visual transform for live gizmo/property scrubs. */
   getPreviewTransform?: (itemId: string) => Partial<ResolvedTransform> | undefined
 }
 
@@ -105,9 +95,6 @@ export function resolveLinkedPropertyValue(
   const cached = state.cache.get(cacheKey)
   if (cached !== undefined) return cached
 
-  // Imported or legacy projects can contain a cycle even though the UI blocks
-  // creating one. Fall back to the property's pre-expression value rather than
-  // recursing forever or poisoning the rendered frame with NaN.
   if (state.active.has(dependencyKey)) return preExpressionValue
 
   const link = getDirectPropertyLinks(context.getKeyframes(itemId)).find(
@@ -120,8 +107,6 @@ export function resolveLinkedPropertyValue(
 
   const sourceItem = context.getItem(link.sourceItemId)
   if (!sourceItem) {
-    // Broken references are non-fatal and leave the target's authored value in
-    // place. The UI can still expose the broken link for repair or removal.
     state.cache.set(cacheKey, preExpressionValue)
     return preExpressionValue
   }
@@ -357,7 +342,6 @@ export function resolveExpressionReferenceValue(
   })
 }
 
-/** Evaluate a stored expression after keyframes and direct links. */
 export function resolvePropertyExpressionValue(
   itemId: string,
   property: DirectLinkableProperty,
@@ -611,22 +595,12 @@ function resolveScalarTransformProperty(params: {
   return keyframes.length > 0 ? preExpressionValue : vectorAnimation.result[property]
 }
 
-/**
- * Resolve an animated transform at a specific frame.
- * Merges keyframe-animated values with the base resolved transform.
- *
- * @param baseResolved - The base resolved transform (without animation)
- * @param itemKeyframes - All keyframes for the item
- * @param frame - Current frame relative to item start
- * @returns ResolvedTransform with animated values applied
- */
 export function resolveAnimatedTransform(
   baseResolved: ResolvedTransform,
   itemKeyframes: ItemKeyframes | undefined,
   frame: number,
   expressionContext?: LinkedPropertyEvaluationContext,
 ): ResolvedTransform {
-  // No animation data - return base transform unchanged.
   if (!itemKeyframes) {
     return baseResolved
   }
@@ -662,8 +636,6 @@ export function resolveAnimatedTransform(
     })
   }
 
-  // Keyframes produce the pre-expression value. A valid link then replaces it
-  // with the source property's post-expression value at composition time.
   for (const property of ANIMATABLE_TRANSFORM_PROPERTIES) {
     vectorAnimation.result[property] = resolveScalarTransformProperty({
       property,
@@ -679,12 +651,6 @@ export function resolveAnimatedTransform(
   return vectorAnimation.result
 }
 
-/**
- * Check if an item has any keyframe animations.
- *
- * @param itemKeyframes - All keyframes for the item
- * @returns True if the item has at least one keyframe
- */
 export function hasKeyframeAnimation(itemKeyframes: ItemKeyframes | undefined): boolean {
   if (!itemKeyframes) return false
   return (
@@ -697,7 +663,6 @@ export function hasKeyframeAnimation(itemKeyframes: ItemKeyframes | undefined): 
   )
 }
 
-/** Return the direct link for a target property, including disabled links. */
 function getDirectPropertyLink(
   itemKeyframes: ItemKeyframes | undefined,
   property: DirectLinkableProperty,
@@ -705,10 +670,6 @@ function getDirectPropertyLink(
   return getDirectPropertyLinks(itemKeyframes).find((link) => link.targetProperty === property)
 }
 
-/**
- * Check whether adding `candidate` would introduce a dependency cycle. Broken
- * existing references are ignored because they cannot lead back to the target.
- */
 export function wouldCreateDirectPropertyLinkCycle(
   itemId: string,
   property: DirectLinkableProperty,

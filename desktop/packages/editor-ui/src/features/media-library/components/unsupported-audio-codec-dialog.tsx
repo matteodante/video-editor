@@ -23,10 +23,6 @@ interface UnsupportedAudioCodecDialogProps {
   onCancel: () => void
 }
 
-/**
- * Dialog shown when importing media files with unsupported audio codecs.
- * Informs the user that waveform visualization won't be available for these files.
- */
 export function UnsupportedAudioCodecDialog({
   open,
   files,

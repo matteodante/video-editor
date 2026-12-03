@@ -66,12 +66,6 @@ export function getWaveformZoomCommitPhaseMs(activeTileCount: number, phaseKey?:
   return (hashPhaseKey(phaseKey) % 6) * 10
 }
 
-/**
- * Samples live zoom into mounted waveform components at a workload-aware
- * cadence. Every committed value redraws a real sharp canvas; intervening store
- * updates are coalesced, so a slider burst cannot create an unbounded React
- * render queue.
- */
 export function useAdaptiveWaveformPixelsPerSecond({
   pixelsPerSecond,
   activeTileCount,
@@ -133,10 +127,6 @@ export function useAdaptiveWaveformPixelsPerSecond({
         commitAfterLiveLayout()
         return
       }
-      // Once this canvas has exhausted its redraw budget, commit directly.
-      // Forcing every phased waveform through another animation frame leaves
-      // the old bounded canvas offscreen for one paint during fast reversals.
-      // Bursts inside the budget are still coalesced below.
       if (elapsedMs >= redrawIntervalMs) {
         clearPending()
         commitAfterLiveLayout()
@@ -148,9 +138,6 @@ export function useAdaptiveWaveformPixelsPerSecond({
       const delayMs = lastCommitAtRef.current === 0 ? phaseDelayMs : remainingMs
       timeoutRef.current = setTimeout(() => {
         timeoutRef.current = null
-        // The timeout already enforces the redraw cadence. Waiting for another
-        // animation frame can leave a bounded canvas outside the live clip for
-        // one extra paint during a fast zoom reversal.
         commit()
       }, delayMs)
     }
@@ -169,8 +156,6 @@ export function useAdaptiveWaveformPixelsPerSecond({
     }
   }, [enabled, phaseDelayMs, pixelsPerSecond, redrawIntervalMs])
 
-  // Synchronized zoom commands can update the settled prop without a distinct
-  // live-store notification for this mounted component.
   useEffect(() => {
     if (!enabled || !useZoomStore.getState().isZoomInteracting) {
       setRenderPixelsPerSecond(pixelsPerSecond)

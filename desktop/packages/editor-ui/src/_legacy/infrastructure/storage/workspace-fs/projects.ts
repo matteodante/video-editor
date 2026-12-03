@@ -1,8 +1,3 @@
-/**
- * Projects store backed by the native disk workspace (`projects/{id}/project.json`).
- * Atomic writes and rotating backups are handled by `fs-primitives` + Electron `WorkspaceFs`.
- */
-
 import type { Project } from '@/types/project'
 import { createLogger } from '@/shared/logging/logger'
 import { requireWorkspaceOwnership } from '@/studio/agent/workspace-owner'
@@ -87,8 +82,6 @@ async function upsertIndexEntry(
     await writeWorkspaceIndex(root, next)
   })
 }
-
-/* ────────────────────────────── Public API ───────────────────────────── */
 
 export async function getAllProjects(): Promise<Project[]> {
   const root = requireWorkspaceRoot()

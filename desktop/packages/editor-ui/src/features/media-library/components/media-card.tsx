@@ -98,7 +98,6 @@ interface MediaCardInternalProps extends MediaCardProps {
 
 interface MediaCardActionMenuProps {
   isBroken: boolean
-  /** Video only: the Create subclip item, enabled when the file has remembered in/out marks. */
   showCreateSubclip: boolean
   canCreateSubclip: boolean
   onCreateSubclip: () => void
@@ -237,8 +236,6 @@ async function getSubtitleSourceBlob(media: MediaMetadata): Promise<Blob> {
   return blob
 }
 
-// Internal Error messages stay technical; user-facing strings use i18n below.
-
 function markSubtitleSourceUnreadable(
   media: MediaMetadata,
   errorType: 'permission_denied' | 'file_missing',
@@ -310,10 +307,6 @@ function resolveTranscriptGroupVisibility(props: MediaCardActionMenuProps) {
   }
 }
 
-/**
- * Which context-menu groups this media item gets. Kept out of the component so the render
- * body stays a flat list of `if (show) push(...)` rather than a thicket of boolean chains.
- */
 function resolveMenuVisibility(props: MediaCardActionMenuProps) {
   return {
     ...resolveProxyGroupVisibility(props),
@@ -483,11 +476,6 @@ function BrokenMediaActions({ t, onRelink }: BrokenMediaActionsProps) {
   )
 }
 
-/**
- * A subclip is the marked range of this file as a library item of its own (design 1.6): no new
- * file, so stabilization and the rest keep working on it. Disabled, with the reason, until the
- * source monitor has remembered a mark for this file.
- */
 function SubclipActions({ t, canCreateSubclip, onCreateSubclip }: SubclipActionsProps) {
   return (
     <div
@@ -507,11 +495,6 @@ function SubclipActions({ t, canCreateSubclip, onCreateSubclip }: SubclipActions
   )
 }
 
-/**
- * Frame interpolation renders a NEW library item at `factor`x the frame rate — it is not a
- * proxy and it does not modify this clip. Slowing the result gives true slow motion; playing
- * it at 1x gives high-frame-rate motion.
- */
 function InterpolationActions({
   t,
   isInterpolating,
@@ -557,11 +540,6 @@ function InterpolationActions({
   )
 }
 
-/**
- * Upscaling renders a NEW library item at twice the width and height — it is not a proxy and it
- * does not modify this clip. The variants share an architecture and a cost; they differ only in
- * the footage they were trained on.
- */
 function UpscaleActions({ t, isUpscaling, onUpscale, onCancelUpscale }: UpscaleActionsProps) {
   return (
     <>
@@ -767,8 +745,6 @@ const MediaCardInternal = memo(function MediaCardInternal({
     !isBroken &&
     !isPreparingMedia &&
     frameInterpolationService.canInterpolate(media.mimeType)
-  // Hidden rather than disabled when the 2x output would be too large for any encoder to take:
-  // there is nothing the user could do about it from this menu.
   const canUpscaleMedia =
     mediaType === 'video' &&
     !isBroken &&
@@ -794,7 +770,6 @@ const MediaCardInternal = memo(function MediaCardInternal({
   const [transcribeErrorMessage, setTranscribeErrorMessage] = useState<string | null>(null)
   const [isExtractingEmbeddedSubtitles, setIsExtractingEmbeddedSubtitles] = useState(false)
 
-  // Load thumbnail on mount and when thumbnailId changes (e.g. after regeneration)
   useEffect(() => {
     let mounted = true
 
@@ -919,8 +894,6 @@ const MediaCardInternal = memo(function MediaCardInternal({
                     const { mediaLibraryService } = await importMediaLibraryService()
                     return mediaLibraryService.getMediaFile(item.id)
                   },
-          // Only a hint for the progress bar; the worker measures the true rate itself, and takes
-          // the frame size from the decoder rather than from this item's metadata.
           sourceFps: item.fps || 30,
         })
       }
@@ -964,8 +937,6 @@ const MediaCardInternal = memo(function MediaCardInternal({
                     const { mediaLibraryService } = await importMediaLibraryService()
                     return mediaLibraryService.getMediaFile(item.id)
                   },
-          // Only a hint for the progress bar; the worker measures the true rate itself, and takes
-          // the frame size from the decoder rather than from this item's metadata.
           sourceFps: item.fps,
         })
       }
@@ -1024,10 +995,6 @@ const MediaCardInternal = memo(function MediaCardInternal({
 
       setTranscribeErrorMessage(null)
 
-      // Close the dialog and transcribe in the background — exactly like the transcript
-      // panel, which just calls transcribeMedia and tracks status. Keeping the modal open
-      // during the job (animated spinner + backdrop forcing continuous compositing) while
-      // the WebGPU encoder runs in the media-library view deadlocked the renderer.
       setTranscribeDialogOpen(false)
 
       void (async () => {
@@ -1084,10 +1051,6 @@ const MediaCardInternal = memo(function MediaCardInternal({
                     failed,
                     total: targets.length,
                   })
-            // The job runs with the dialog closed (see the note above), so a failure
-            // reopens it with the same in-place alert — the message with "Try again" and
-            // "Use Whisper instead" — that the clip's transcription dialog shows. Before,
-            // the error survived only as a transient toast.
             setTranscribeErrorMessage(message)
             setTranscribeDialogOpen(true)
             store.showNotification({ type: 'error', message })
@@ -1169,18 +1132,12 @@ const MediaCardInternal = memo(function MediaCardInternal({
       return
     }
 
-    // Media-library extraction is purely a cache operation — never inserts
-    // onto the timeline. The user reaches the insert flow from the clip
-    // context menu after the cache is warm. Show the scan progress dialog so
-    // long parses (multi-GB MKVs) have visible feedback.
     setIsExtractingEmbeddedSubtitles(true)
     const progress = useSubtitleScanProgressStore.getState()
     const abortController = new AbortController()
     progress.start({
       files: targets.map((t) => ({
         fileName: t.fileName,
-        // Optimistic placeholder; replaced once the blob is opened and we
-        // know the actual byte size.
         totalBytes: t.fileSize ?? 0,
       })),
       abort: () => abortController.abort(),
@@ -1217,7 +1174,6 @@ const MediaCardInternal = memo(function MediaCardInternal({
               signal: abortController.signal,
             },
           )
-          // Surface 100% even when no clusters fired the periodic tick.
           useSubtitleScanProgressStore.getState().updateProgress(sourceBlob.size)
           useSubtitleScanProgressStore.getState().markEntryStatus(i, 'done')
           totalTracksCached += result.tracks.length
@@ -1233,7 +1189,6 @@ const MediaCardInternal = memo(function MediaCardInternal({
     }
 
     if (abortController.signal.aborted) {
-      // User-cancelled mid-batch — dialog already cleared by close().
       return
     }
 
@@ -1253,7 +1208,6 @@ const MediaCardInternal = memo(function MediaCardInternal({
       return
     }
 
-    // All failures — close progress dialog and surface a notification.
     useSubtitleScanProgressStore.getState().close()
     store.showNotification({
       type: 'error',
@@ -1324,18 +1278,15 @@ const MediaCardInternal = memo(function MediaCardInternal({
   const handleDragStart = useCallback(
     (e: React.DragEvent) => {
       installNativeDragCleanupListeners()
-      // Set drag data for timeline drop
       e.dataTransfer.effectAllowed = 'copy'
       const mediaStore = useMediaLibraryStore.getState()
       const selectedMediaIds = mediaStore.selectedMediaIds
       const mediaById = mediaStore.mediaById
 
-      // If this item is selected and there are multiple selected items, drag all of them
       const isPartOfSelection = selectedMediaIds.includes(media.id)
       const hasMultipleSelected = selectedMediaIds.length > 1
 
       if (isPartOfSelection && hasMultipleSelected) {
-        // Build array of all selected media items in their current order
         const selectedItems = selectedMediaIds
           .map((id) => mediaById[id])
           .filter((m): m is MediaMetadata => m !== undefined)
@@ -1352,10 +1303,8 @@ const MediaCardInternal = memo(function MediaCardInternal({
         }
 
         e.dataTransfer.setData('application/json', JSON.stringify(dragData))
-        // Cache for dragover access
         setMediaDragData(dragData)
       } else {
-        // Single item drag
         const dragData = {
           type: 'media-item' as const,
           mediaId: media.id,
@@ -1365,12 +1314,9 @@ const MediaCardInternal = memo(function MediaCardInternal({
         }
 
         e.dataTransfer.setData('application/json', JSON.stringify(dragData))
-        // Cache for dragover access
         setMediaDragData(dragData)
       }
 
-      // Custom drag image: show just the thumbnail at natural aspect ratio.
-      // thumbnailRef is on the grid-view <img>; for list view, query the card element.
       const thumbEl =
         thumbnailRef.current ??
         (e.currentTarget as HTMLElement).querySelector<HTMLImageElement>('img[alt]')
@@ -1426,8 +1372,6 @@ const MediaCardInternal = memo(function MediaCardInternal({
           timeSeconds: getAudioScrubTime(media.duration, progress),
         })
       } catch {
-        // Audio scrub preview is opportunistic; failed decode/autoplay should not
-        // block normal media-library hover or selection behavior.
       }
     },
     [isAudio, media.duration, media.id],
@@ -1605,12 +1549,9 @@ const MediaCardInternal = memo(function MediaCardInternal({
     [media.duration, media.fps, media.id],
   )
 
-  // The card's inline bars have room for exactly one number, so they show job-wide progress.
   const transcriptProgressPercent = transcriptProgress
     ? Math.round(getTranscriptionOverallPercent(transcriptProgress))
     : null
-  // The dialog has room to name the stage, so its bar tracks the stage instead — a job-wide
-  // percent would inch across the first tenth of the track for a multi-minute model download.
   const transcriptStagePercent = transcriptProgress
     ? Math.round(transcriptProgress.progress * 100)
     : null
@@ -1694,7 +1635,6 @@ const MediaCardInternal = memo(function MediaCardInternal({
     }
   }
 
-  // List view
   if (layout === 'list') {
     return (
       <>
@@ -1861,7 +1801,6 @@ const MediaCardInternal = memo(function MediaCardInternal({
     )
   }
 
-  // Grid view
   return (
     <>
       {transcribeDialog}

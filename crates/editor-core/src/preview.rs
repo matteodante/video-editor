@@ -1,16 +1,6 @@
-//! The size 0.1.11's preview renders at (`features/preview/utils/preview-render-size.ts`'s `getRealtimePreviewRenderSize`,
-//! then `studio/preview/quality.ts`'s `scalePreviewRenderSize`, as `usePreviewCompositionModel` chains them): a project
-//! of at most 1920 × 1080 pixels renders whole; a larger one at the player's size in device pixels or the pixel budget,
-//! whichever is smaller, its width rounded up to 32 pixels; then the preview quality (full, a half, a third, a quarter)
-//! scales that, both sides even. The project's own size stays the scene's logical space: the preview draws it scaled
-//! (`canvas-render-scale.ts`). Held to 0.1.11's own functions by `tests/preview_size_oracle.rs`.
-
-/// The pixel budget of a preview rendered in real time.
 pub const MAX_REALTIME_PREVIEW_PIXELS: f64 = 1920.0 * 1080.0;
-/// The width step a reduced preview's width is rounded up to.
 const PREVIEW_WIDTH_BUCKET_PX: f64 = 32.0;
 
-/// `Math.max(2, Math.round(v))`, then the next even number.
 fn even(value: f64) -> u32 {
     let rounded = value.round().max(2.0) as u32;
     if rounded.is_multiple_of(2) {
@@ -20,8 +10,6 @@ fn even(value: f64) -> u32 {
     }
 }
 
-/// `getRealtimePreviewRenderSize`: the preview's size at full quality for a project of `project` pixels shown in a
-/// player of `player` CSS pixels at `device_pixel_ratio`.
 pub fn realtime_render_size(
     project: (f64, f64),
     player: (f64, f64),
@@ -46,7 +34,6 @@ pub fn realtime_render_size(
     (w, even((f64::from(w) / width) * height))
 }
 
-/// `scalePreviewRenderSize`: `size` at the preview quality `quality` (a quality outside (0, 1) leaves it).
 pub fn scale_for_quality(size: (u32, u32), quality: f64) -> (u32, u32) {
     if !(quality > 0.0 && quality < 1.0) {
         return size;
@@ -58,7 +45,6 @@ pub fn scale_for_quality(size: (u32, u32), quality: f64) -> (u32, u32) {
     )
 }
 
-/// The size the preview renders at: [`realtime_render_size`], then [`scale_for_quality`].
 pub fn preview_render_size(
     project: (f64, f64),
     player: (f64, f64),
@@ -71,8 +57,6 @@ pub fn preview_render_size(
     )
 }
 
-/// Preview render size capped to the player's actual backing pixel dimensions (and to `project` /
-/// `MAX_REALTIME_PREVIEW_PIXELS`), bucketed to `PREVIEW_WIDTH_BUCKET_PX` with even dimensions, then scaled by `quality`.
 pub fn viewport_preview_render_size(
     project: (f64, f64),
     player: (f64, f64),

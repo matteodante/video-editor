@@ -26,7 +26,6 @@ function clipboardHasLinkedPair(
   )
 }
 
-/** Fresh group ids for linked pairs, so a paste cannot join the copied pair's own group. */
 function createPastedLinkedGroupIds(items: ClipboardTimelineItem[]): Map<string, string> {
   const result = new Map<string, string>()
   for (const item of items) {
@@ -121,7 +120,6 @@ function createPastedLayer(params: {
   }
 }
 
-/** Linked audio rides with its video, so only the visible half is selected. */
 function getVisibleLinkedItems(items: TimelineItem[]): TimelineItem[] {
   const hiddenAudioIds = new Set(
     items.flatMap((item) => {
@@ -150,7 +148,6 @@ export interface MotionLayerClipboardCommands {
   delete: (itemIds: string[], trackIds: string[]) => void
 }
 
-/** One duplicate per source: a copy track at the bottom, the item on it. */
 function buildDuplicatePlacement(input: {
   sourceItems: TimelineItem[]
   tracks: TimelineTrack[]
@@ -187,7 +184,6 @@ function buildDuplicatePlacement(input: {
         items: [],
       }),
       id: newTrackId,
-      // A duplicate is named after the layer it copies, not after its track.
       name: `${item.label ?? sourceTrack?.name ?? item.type} copy`,
       order: input.maxOrder + newTracks.length + index + 1,
       parentTrackId: duplicatedGroupId ?? sourceTrack?.parentTrackId,
@@ -199,15 +195,6 @@ function buildDuplicatePlacement(input: {
   return { newTracks, positions }
 }
 
-/**
- * Layer clipboard commands.
- *
- * Copy stores items without ids plus their originals, so a paste can mint new
- * ids and keep linked audio/video pairs together in a fresh group; duplicate
- * does the same inline, one copy track per source, without touching the
- * clipboard. Delete expands group members first so removing a layer group cannot
- * leave orphaned children behind.
- */
 export function createMotionLayerClipboardCommands(
   deps: MotionLayerClipboardDeps,
 ): MotionLayerClipboardCommands {

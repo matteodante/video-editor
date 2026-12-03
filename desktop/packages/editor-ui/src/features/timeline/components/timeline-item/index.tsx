@@ -69,19 +69,6 @@ interface TimelineItemProps {
   onHoverChange?: (itemId: string, hovered: boolean) => void
 }
 
-/**
- * Timeline Item Component
- *
- * Renders an individual item on the timeline with full interaction support:
- * - Positioned based on start frame (from)
- * - Width based on duration in frames
- * - Visual styling based on item type
- * - Selection state
- * - Click to select
- * - Drag to move (horizontal and vertical)
- * - Trim handles (start/end) for media trimming
- * - Grid snapping support
- */
 export const TimelineItem = memo(function TimelineItem({
   item,
   timelineDuration = 30,
@@ -92,7 +79,6 @@ export const TimelineItem = memo(function TimelineItem({
   onHoverChange,
 }: TimelineItemProps) {
   perfMarkRender('TimelineItem')
-  // Granular selector: only re-render when THIS item's selection state changes
   const isSelected = useSelectionStore(
     useCallback((s) => s.selectedItemIdSet.has(item.id), [item.id]),
   )
@@ -114,14 +100,11 @@ export const TimelineItem = memo(function TimelineItem({
     itemColorClasses,
   } = useItemMetadata(item)
 
-  // Use refs for actions to avoid selector re-renders - read from store in callbacks
   const activeTool = useSelectionStore((s) => s.activeTool)
 
-  // Use ref for activeTool to avoid callback recreation on mode changes (prevents playback lag)
   const activeToolRef = useRef(activeTool)
   activeToolRef.current = activeTool
 
-  // When an adjacent item enters roll mode, this item's edge should glow too
   const rollHoverEdge = useRollHoverStore(
     useCallback((s) => (s.neighborItemId === item.id ? s.neighborEdge : null), [item.id]),
   )
@@ -129,7 +112,6 @@ export const TimelineItem = memo(function TimelineItem({
 
   const { closerEdge, handleContextMenu } = useContextMenuState(item)
 
-  // Track blocked drag attempt tooltip (shown on mousedown in rate-stretch mode)
   const [pointerHint, setPointerHint] = useState<{
     x: number
     y: number
@@ -137,7 +119,6 @@ export const TimelineItem = memo(function TimelineItem({
     tone?: 'warning' | 'danger'
   } | null>(null)
 
-  // Hide drag blocked tooltip on mouseup
   useEffect(() => {
     if (!pointerHint) return
     const handleMouseUp = () => setPointerHint(null)
@@ -148,7 +129,6 @@ export const TimelineItem = memo(function TimelineItem({
   const transformRef = useRef<HTMLDivElement>(null)
   const ghostRef = useRef<HTMLDivElement>(null)
 
-  // Drag-and-drop functionality (local state for anchor item) - disabled if track is locked
   const { isDragging, dragOffset, handleDragStart } = useTimelineDrag(
     item,
     timelineDuration,
@@ -156,7 +136,6 @@ export const TimelineItem = memo(function TimelineItem({
     transformRef,
   )
 
-  // Trim functionality - disabled if track is locked
   const {
     isTrimming,
     trimHandle,
@@ -167,11 +146,9 @@ export const TimelineItem = memo(function TimelineItem({
     handleTrimStart,
   } = useTimelineTrim(item, timelineDuration, trackLocked)
 
-  // Rate stretch functionality - disabled if track is locked
   const { isStretching, stretchHandle, stretchConstrained, handleStretchStart, getVisualFeedback } =
     useRateStretch(item, timelineDuration, trackLocked)
 
-  // Slip/Slide functionality - disabled if track is locked
   const {
     isSlipSlideActive,
     slipSlideMode,
@@ -180,7 +157,6 @@ export const TimelineItem = memo(function TimelineItem({
     handleSlipSlideStart,
   } = useTimelineSlipSlide(item, timelineDuration, trackLocked)
 
-  // Track push functionality - move clip + downstream items to close/open gaps
   const { isTrackPushActive, handleTrackPushStart } = useTrackPush(
     item,
     timelineDuration,
@@ -242,10 +218,8 @@ export const TimelineItem = memo(function TimelineItem({
     isAnyDragActiveRef,
   })
 
-  // Get FPS for frame-to-time conversion
   const fps = useTimelineSettingsStore((s) => s.fps)
   const updateTimelineItem = updateItem
-  // O(1) via index instead of O(n) getLinkedItems scan.
   const linkedItemsForSync = useItemsStore(
     useShallow(
       useCallback(
@@ -289,13 +263,10 @@ export const TimelineItem = memo(function TimelineItem({
     slideRightNeighborForSlidItem,
   } = editPreviewShifts
 
-  // Get visual feedback for rate stretch
   const stretchFeedback = isStretching ? getVisualFeedback() : null
 
-  // Check if this clip supports rate stretch (video/audio/composition/GIF)
   const isRateStretchItem = isRateStretchableItem(previewBaseItem)
 
-  // Current speed for badge display
   const currentSpeed = previewBaseItem.speed || 1
 
   const { draggedTransition, transitionDropGhost, transitionDropHitWidth } =
@@ -358,8 +329,6 @@ export const TimelineItem = memo(function TimelineItem({
     previewBaseItem,
   })
 
-  // Active edge state for halo rendering (trim, roll, slip, slide, stretch),
-  // plus handle cursor classes and ripple tones for the trim overlay.
   const { activeEdges, startCursorClass, endCursorClass, startTone, endTone } =
     resolveTrimVisualState({
       isTrimming,
@@ -400,7 +369,6 @@ export const TimelineItem = memo(function TimelineItem({
       setPointerHint,
     })
 
-  // Cursor class based on state
   const cursorClass = getClipCursorClass({
     trackLocked,
     activeTool,
@@ -411,9 +379,6 @@ export const TimelineItem = memo(function TimelineItem({
     isBeingDragged,
   })
 
-  // Reactive neighbor detection: recompute join indicators when adjacent items
-  // change (covers deletion, moves to another track, and position shifts).
-  // Uses itemsByTrackId for O(trackItems) instead of O(allItems) lookup.
   const {
     leftNeighbor,
     rightNeighbor,

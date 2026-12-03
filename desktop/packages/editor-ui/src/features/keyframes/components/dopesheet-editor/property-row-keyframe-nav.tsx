@@ -21,10 +21,6 @@ export interface PropertyRowKeyframeNavProps {
   t: TFunction
 }
 
-/**
- * Previous / toggle / next keyframe buttons at the trailing edge of a
- * dopesheet property row.
- */
 export function PropertyRowKeyframeNav({
   property,
   rowLabel,

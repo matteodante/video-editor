@@ -10,7 +10,6 @@ import type { StoredTtsEngine } from '@/shared/utils/tts-settings'
 export interface TtsGenerateInput {
   engine: StoredTtsEngine
   text: string
-  /** Voice id selected for `engine`; each generator narrows it to its own voice union. */
   voice: string
   language: SupertonicTtsLanguageSelection
   speed: number
@@ -61,10 +60,6 @@ const ENGINE_GENERATORS: Record<
     }),
 }
 
-/**
- * Synthesize `input` with the engine's service, reporting failures as a value so the
- * caller can keep its own progress/session bookkeeping in one place.
- */
 export async function generateTtsAudio(
   input: TtsGenerateInput,
   fallbackMessage: string,

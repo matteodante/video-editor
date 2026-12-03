@@ -76,8 +76,6 @@ export function buildSelectionFramePreview({
     deltaFrames: requestedDeltaFrames,
   })
 
-  // Compute a single blocked-safe delta for the whole selection so all keyframes
-  // move by the same amount and stay in sync.
   const allowedDeltas: number[] = []
   for (const keyframeId of movableSelectionIds) {
     const meta = keyframeMetaById.get(keyframeId)

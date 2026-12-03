@@ -1,8 +1,3 @@
-/**
- * The clip context menu's "Mark Beats": runs `markBeats` on the clip and
- * tells the user what happened.
- */
-
 import { toast } from 'sonner'
 import { i18n } from '@/i18n'
 import { createLogger } from '@/shared/logging/logger'
@@ -10,7 +5,6 @@ import { markBeats } from './mark'
 
 const logger = createLogger('MarkBeats')
 
-/** Mark the beats of one clip and toast the result; never rejects. */
 export async function markBeatsFromMenu(clipId: string): Promise<void> {
   const progress = toast.loading(
     i18n.t('timeline.itemActions.beatsAnalysing', { defaultValue: 'Finding the beats…' }),

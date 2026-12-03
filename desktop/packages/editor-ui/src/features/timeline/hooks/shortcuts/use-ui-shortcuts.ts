@@ -1,7 +1,3 @@
-/**
- * UI shortcuts: S (snap toggle), Cmd/Ctrl+=/- (zoom), \\ (zoom to fit), Shift+\\ or Cmd/Ctrl+0 (zoom to 100%), Undo/Redo.
- */
-
 import { useHotkeys } from 'react-hotkeys-hook'
 import { useItemsStore } from '../../stores/items-store'
 import { useTimelineSettingsStore } from '../../stores/timeline-settings-store'
@@ -18,7 +14,6 @@ export function useUIShortcuts(callbacks: TimelineShortcutCallbacks) {
   const zoomIn = useZoomStore((s) => s.zoomIn)
   const zoomOut = useZoomStore((s) => s.zoomOut)
 
-  // History: Cmd/Ctrl+Z - Undo
   useHotkeys(
     hotkeys.UNDO,
     (event) => {
@@ -35,7 +30,6 @@ export function useUIShortcuts(callbacks: TimelineShortcutCallbacks) {
     [callbacks],
   )
 
-  // History: Cmd/Ctrl+Shift+Z - Redo
   useHotkeys(
     hotkeys.REDO,
     (event) => {
@@ -52,7 +46,6 @@ export function useUIShortcuts(callbacks: TimelineShortcutCallbacks) {
     [callbacks],
   )
 
-  // UI: S - Toggle Snap
   useHotkeys(
     hotkeys.TOGGLE_SNAP,
     (event) => {
@@ -63,7 +56,6 @@ export function useUIShortcuts(callbacks: TimelineShortcutCallbacks) {
     [toggleSnap],
   )
 
-  // UI: Shift+S - Toggle Canvas (gizmo) Snap — independent from timeline snap.
   useHotkeys(
     hotkeys.TOGGLE_CANVAS_SNAP,
     (event) => {
@@ -77,7 +69,6 @@ export function useUIShortcuts(callbacks: TimelineShortcutCallbacks) {
 
   const zoomHotkeyOptions = { ...HOTKEY_OPTIONS, eventListenerOptions: { capture: true } }
 
-  // Zoom: Cmd/Ctrl+Equals - Zoom in
   useHotkeys(
     hotkeys.ZOOM_IN,
     (event) => {
@@ -88,7 +79,6 @@ export function useUIShortcuts(callbacks: TimelineShortcutCallbacks) {
     [zoomIn],
   )
 
-  // Zoom: Cmd/Ctrl+Minus - Zoom out
   useHotkeys(
     hotkeys.ZOOM_OUT,
     (event) => {
@@ -99,7 +89,6 @@ export function useUIShortcuts(callbacks: TimelineShortcutCallbacks) {
     [zoomOut],
   )
 
-  // Zoom: Backslash - Zoom to Fit
   useHotkeys(
     hotkeys.ZOOM_TO_FIT,
     (event) => {
@@ -131,7 +120,6 @@ export function useUIShortcuts(callbacks: TimelineShortcutCallbacks) {
     [callbacks],
   )
 
-  // Zoom: Shift+Backslash - Zoom to 100% centered on cursor (or playhead if cursor not on timeline)
   useHotkeys(
     hotkeys.ZOOM_TO_100,
     (event) => {
@@ -148,7 +136,6 @@ export function useUIShortcuts(callbacks: TimelineShortcutCallbacks) {
     [],
   )
 
-  // Zoom: Cmd/Ctrl+0 - Reset timeline zoom to 100%
   useHotkeys(
     hotkeys.ZOOM_TO_100_ALT,
     (event) => {

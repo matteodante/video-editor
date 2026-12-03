@@ -1,5 +1,3 @@
-//! FreeCut's blend modes (`studio/src/infrastructure/gpu-shared/blend-modes.ts`, MIT, unchanged): the 25 modes of
-//! `editor_types::blend` by their index, and the straight-alpha source-over its compositor uses for a layer with a
 //! blend mode (`compositeBlendSourceOver`). Copyright (c) Walter Low and FreeCut's contributors, MIT.
 
 pub(crate) const BLEND_MODES_WGSL: &str = r#"

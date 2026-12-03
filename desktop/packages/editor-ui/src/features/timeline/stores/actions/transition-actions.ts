@@ -1,10 +1,3 @@
-/**
- * Transition Actions - cut-centered handle-based transitions.
- *
- * Transitions stay attached to the cut between adjacent clips. Adding,
- * updating, or removing a transition never moves clip timeline positions.
- */
-
 import type {
   Transition,
   TransitionType,
@@ -38,7 +31,6 @@ export function addTransition(
     () => {
       const items = useItemsStore.getState().items
       const transitions = useTransitionsStore.getState().transitions
-      // Find the clips
       const leftClip = items.find((i) => i.id === leftClipId)
       const rightClip = items.find((i) => i.id === rightClipId)
 
@@ -78,14 +70,12 @@ export function addTransition(
         duration = Math.min(duration, maxHandleDuration)
       }
 
-      // Validate that transition can be added (includes handle check)
       const validation = canAddTransition(leftClip, rightClip, duration, alignment, timelineFps)
       if (!validation.canAdd) {
         getLogger().warn('[addTransition] Cannot add transition:', validation.reason)
         return false
       }
 
-      // Check if transition already exists
       const existingTransition = transitions.find(
         (t) => t.leftClipId === leftClipId && t.rightClipId === rightClipId,
       )
@@ -94,7 +84,6 @@ export function addTransition(
         return false
       }
 
-      // Create transition record
       useTransitionsStore
         .getState()
         ._addTransition(

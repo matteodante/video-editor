@@ -21,12 +21,6 @@ interface CreateProjectUpgradeBackupOptions {
   toVersion: number
 }
 
-/**
- * Create a restorable backup of a project before running a schema upgrade.
- *
- * The backup remains on the legacy schema version and keeps the original
- * project media associations so it can still be opened independently later.
- */
 export async function createProjectUpgradeBackup(
   projectId: string,
   options: CreateProjectUpgradeBackupOptions,
@@ -73,9 +67,6 @@ export async function createProjectUpgradeBackup(
   }
 
   try {
-    // `thumbnailId` is a presence sentinel, not a storage key — always try to
-    // load from the project-scoped thumbnail path and bail only if nothing is
-    // actually stored.
     const thumbnailBlob = await loadProjectThumbnail(project.id)
     if (!thumbnailBlob) {
       return backup

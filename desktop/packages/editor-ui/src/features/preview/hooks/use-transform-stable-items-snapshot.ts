@@ -13,8 +13,6 @@ function hasOnlyTransformFieldChanged(previous: TimelineItem, next: TimelineItem
   if (previous === next) return true
   if (previous.id !== next.id || previous.type !== next.type) return false
 
-  // A mask's transform participates in the composition-wide mask plan rather
-  // than an item-local wrapper, so it must keep taking the full snapshot path.
   if (
     (previous.type === 'shape' && previous.isMask) ||
     (next.type === 'shape' && next.isMask)
@@ -92,13 +90,6 @@ export function createTransformStableItemsSelector(): (
   }
 }
 
-/**
- * Keeps composition-wide preview data stable for ordinary item transforms.
- *
- * Item wrappers read the latest transform through the preview-only live
- * transform source. Any edit that affects topology, timing, masks, media, or
- * other item properties still returns a fresh snapshot synchronously.
- */
 export function useTransformStableItemsSnapshot(): TransformStableItemsSnapshot {
   const selectorRef = useRef<ReturnType<typeof createTransformStableItemsSelector> | null>(null)
   if (selectorRef.current === null) {

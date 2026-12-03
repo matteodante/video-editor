@@ -26,7 +26,6 @@ describe('useGizmoStore edge and free resize deformation', () => {
     expect(edgeFree.height).toBe(200)
     expect(edgeFree.aspectRatioLocked).toBe(false)
 
-    // Holding Shift while dragging an edge handle locks aspect ratio.
     useGizmoStore.getState().updateInteraction({ x: 840, y: 960 }, true)
     const edgeLocked = useGizmoStore.getState().previewTransform!
     expect(edgeLocked.width).toBe(600)

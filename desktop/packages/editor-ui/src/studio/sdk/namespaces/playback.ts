@@ -29,8 +29,6 @@ export function createPlaybackApi(): PlaybackApi {
     },
 
     seek(frame: Frame): void {
-      // The same length `project.duration()` reports, so `duration() - 1` is the
-      // last frame a caller can seek to and `duration()` itself is not.
       const lastFrame = Math.max(0, timelineDuration() - 1)
       const context = describeContext(getTimelineContext())
       if (!(Number.isInteger(frame) && frame >= 0 && frame <= lastFrame)) {
@@ -45,8 +43,6 @@ export function createPlaybackApi(): PlaybackApi {
     },
 
     play(): void {
-      // The store's `play` resets the rate to 1 (`playback/store.ts`,
-      // `enterNormalPlayback`); the SDK keeps the rate `setRate` chose.
       const { playbackRate } = usePlaybackStore.getState()
       usePlaybackStore.getState().play()
       if (playbackRate !== 1) usePlaybackStore.getState().setPlaybackRate(playbackRate)

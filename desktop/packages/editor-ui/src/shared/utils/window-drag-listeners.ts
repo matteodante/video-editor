@@ -1,10 +1,5 @@
 import type { RefObject } from 'react'
 
-/**
- * Attaches window-level `mousemove`/`mouseup` listeners for a drag gesture.
- * Returns an effect cleanup that detaches the listeners and cancels any
- * pending animation frame held by `rafRef`.
- */
 export function attachWindowDragListeners(
   onMouseMove: (event: MouseEvent) => void,
   onMouseUp: (event: MouseEvent) => void,

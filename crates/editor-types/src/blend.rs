@@ -1,7 +1,3 @@
-//! The blend modes of a layer: FreeCut's list (`studio/src/types/blend-modes.ts`, MIT), by the index its compositor's
-//! shader takes.
-
-/// The blend modes, in the order of the index FreeCut's compositor shader takes (`BLEND_MODE_INDEX`).
 pub const BLEND_MODES: [&str; 25] = [
     "normal",
     "dissolve",
@@ -30,7 +26,6 @@ pub const BLEND_MODES: [&str; 25] = [
     "luminosity",
 ];
 
-/// The shader index of a blend mode's name, `None` for a name 0.1.11 does not have.
 pub fn blend_index(name: &str) -> Option<u32> {
     BLEND_MODES
         .iter()

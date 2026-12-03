@@ -1,14 +1,3 @@
-//! A text item laid out as 0.1.11 lays it out (`studio/src/shared/typography/text-block-layout.ts`, `layoutTextBlock`;
-//! `text-style.ts`; `composition-runtime/utils/text-layout.ts`, `expandTextTransformToFitContent`), operation for
-//! operation, held to its answers by `tests/text_layout_oracle.rs` with a stub measurer. Widths and metrics come from a
-//! [`Measurer`]: the font's (`editor-text`, equal to Chrome's `measureText`) when drawing. Greedy wrapping on single
-//! spaces at the box width less its padding, a later word wider than that broken by code point (the first word of a
-//! paragraph is not), lines `fontSize × lineHeight` apart, the baseline half the leading plus the ascent below each line's
-//! top, the block aligned top, middle or bottom and each line left, right or centred (on the whole box, padding ignored).
-
-/// The families of 0.1.11's text catalogue (`studio/src/shared/typography/font-catalog.ts`, each bundled from its
-/// Fontsource package), in its order. A family outside it 0.1.11 draws in the system's sans-serif; v2 refuses it. The
-/// gate holds this list to the catalogue (`v2/gates/c1-layer`, `text-widths-families-mac.json`).
 pub const FAMILIES: [&str; 120] = [
     "Roboto",
     "Open Sans",
@@ -132,8 +121,6 @@ pub const FAMILIES: [&str; 120] = [
     "M PLUS 1p",
 ];
 
-/// Core bundled `@fontsource` families shipped directly with the desktop app (20 essential
-/// display, sans, serif, mono, and script faces). OS system fonts are indexed alongside these.
 pub const BUNDLED_FAMILIES: [&str; 20] = [
     "Inter",
     "Roboto",
@@ -157,28 +144,19 @@ pub const BUNDLED_FAMILIES: [&str; 20] = [
     "Dancing Script",
 ];
 
-/// A face of the text's family at a size: what a span's `cssFont` names.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Font {
-    /// Font family name (bundled `@fontsource` or discovered OS system font; unknown families fall back to `"Inter"` at render time).
     pub family: String,
     pub size: f64,
-    /// 400, 500, 600 or 700.
     pub weight: u16,
-    /// `italic` in the `cssFont`.
     pub italic: bool,
 }
 
-/// Widths and metrics of the text's family, as Chrome's canvas gives them.
 pub trait Measurer {
-    /// `measureText(text).width` in `font` with `letterSpacing` set: the advances, kerned, plus the spacing after every
-    /// character.
     fn measure(&self, font: &Font, text: &str, letter_spacing: f64) -> f64;
-    /// `fontBoundingBoxAscent` and `fontBoundingBoxDescent` of `font`.
     fn metrics(&self, font: &Font) -> (f64, f64);
 }
 
-/// A span (`ResolvedSpanStyle`): its text and its style, each field its own or the item's (`resolveSpanStyles`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Span {
     pub text: String,
@@ -186,11 +164,9 @@ pub struct Span {
     pub letter_spacing: f64,
     pub color: [u8; 3],
     pub underline: bool,
-    /// The span sets its own font size (an animated item size does not reach it: `span.fontSize ?? itemFontSize`).
     pub own_size: bool,
 }
 
-/// A run of an inline line (`LaidOutRun`): its text in its span's colour and underline, at its prefix's width.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Run {
     pub text: String,
@@ -214,51 +190,30 @@ pub enum VAlign {
     Bottom,
 }
 
-/// A text item's resolved style (`resolveTextStyle` and its single span; 0.1.11's defaults when absent).
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextStyle {
     pub text: String,
-    /// `fontSize` (60).
     pub font_size: f64,
-    /// `fontFamily` ('Inter').
     pub font_family: String,
-    /// `fontWeight` as a number (normal 400, medium 500, semibold 600, bold 700).
     pub font_weight: u16,
-    /// `color` ('#ffffff').
     pub color: [u8; 3],
-    /// `letterSpacing` (0).
     pub letter_spacing: f64,
-    /// `lineHeight` (1.2), a multiple of the font size.
     pub line_height: f64,
-    /// `textAlign` (center).
     pub align: HAlign,
-    /// `verticalAlign` (middle).
     pub vertical: VAlign,
-    /// `textPadding` (16), at least 0.
     pub padding: f64,
-    /// `backgroundColor`, when set.
     pub background: Option<[u8; 3]>,
-    /// `backgroundRadius` (0), at least 0.
     pub background_radius: f64,
-    /// `underline` (false).
     pub underline: bool,
-    /// `stroke`: its width (more than 0) and colour.
     pub stroke: Option<(f64, [u8; 3])>,
-    /// `textShadow`.
     pub shadow: Option<TextShadow>,
-    /// The spans (`getTextItemSpans`: `textSpans`, or the item's text as one), resolved over the item's style.
     pub spans: Vec<Span>,
-    /// `spanLayout: 'inline'`: the spans flowed as one text in the first one's font.
     pub inline: bool,
-    /// The item names a style preset (`textStylePresetId`): only an animated `textStyleScale` reads it.
     pub preset: bool,
-    /// Per-unit text motion (`textMotion`, M6).
     pub motion: Option<crate::text_motion::TextMotionSpec>,
 }
 
 impl TextStyle {
-    /// Scale a text style for a preview canvas of size `(scale_x, scale_y)` relative to the
-    /// logical project canvas (`studio/src/runtime/renderer/canvas-render-scale.ts:scaleTextStyleForCanvas`).
     pub fn scaled(&self, scale_x: f64, scale_y: f64) -> Self {
         if scale_x == 1.0 && scale_y == 1.0 {
             return self.clone();
@@ -285,8 +240,6 @@ impl TextStyle {
     }
 }
 
-/// A text's shadow (`textShadow`): its offset in whole pixels, its blur (Chrome's `shadowBlur`, 0 or more) and its
-/// colour with its alpha.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TextShadow {
     pub offset_x: f64,
@@ -295,28 +248,21 @@ pub struct TextShadow {
     pub color: [u8; 4],
 }
 
-/// One laid-out line, box-local (`LaidOutLine`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Line {
     pub text: String,
-    /// The line's advance, trailing letter-spacing included.
     pub width: f64,
     pub top: f64,
-    /// The alphabetic baseline.
     pub baseline: f64,
-    /// The left edge of the line's advance.
     pub start_x: f64,
     pub line_height: f64,
-    /// Its span's font, letter-spacing, colour and underline (an inline line: the first span's, no underline).
     pub font: Font,
     pub letter_spacing: f64,
     pub color: [u8; 3],
     pub underline: bool,
-    /// An inline line's runs of colour and underline (`buildLineRuns`); empty otherwise.
     pub runs: Vec<Run>,
 }
 
-/// The background rectangle (`TextBlockBackground`), box-local.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Background {
     pub x: f64,
@@ -326,7 +272,6 @@ pub struct Background {
     pub radius: f64,
 }
 
-/// `TextBlockLayout`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextLayout {
     pub lines: Vec<Line>,
@@ -334,7 +279,6 @@ pub struct TextLayout {
     pub background: Option<Background>,
 }
 
-/// `breakWord`: `word` cut by code point wherever the next one would pass `max_width`.
 fn break_word(
     word: &str,
     font: &Font,
@@ -360,7 +304,6 @@ fn break_word(
     segments
 }
 
-/// `wrapText`.
 pub fn wrap(
     text: &str,
     font: &Font,
@@ -403,8 +346,6 @@ pub fn wrap(
     lines
 }
 
-/// A word of an inline flow (`InlineWord`): its characters and the span of each, after the run of spaces authored
-/// before it, kept as written (the preview's `pre-wrap`).
 struct InlineWord {
     text: Vec<char>,
     styles: Vec<usize>,
@@ -412,7 +353,6 @@ struct InlineWord {
     leading_styles: Vec<usize>,
 }
 
-/// `tokenizeInlineSpans`: the spans' text as paragraphs of words, a character's span kept with it.
 fn tokenize_inline(spans: &[Span]) -> Vec<Vec<InlineWord>> {
     let mut paragraphs: Vec<Vec<InlineWord>> = vec![Vec::new()];
     let mut current: Option<InlineWord> = None;
@@ -431,7 +371,6 @@ fn tokenize_inline(spans: &[Span]) -> Vec<Vec<InlineWord>> {
                     if let Some(w) = current.take() {
                         paragraphs.last_mut().expect("a paragraph").push(w);
                     }
-                    // spaces with nothing after them still occupy the line: a word with no text
                     if !pending.is_empty() {
                         let w = start(&mut pending, &mut pending_styles);
                         paragraphs.last_mut().expect("a paragraph").push(w);
@@ -463,7 +402,6 @@ fn tokenize_inline(spans: &[Span]) -> Vec<Vec<InlineWord>> {
     paragraphs
 }
 
-/// `buildLineRuns`: a line's characters grouped by span, each run at the width of the text before it.
 fn line_runs(
     text: &[char],
     styles: &[usize],
@@ -499,9 +437,6 @@ fn line_runs(
     runs
 }
 
-/// `layoutInlineSpanLines`: the spans flowed as one text in the first span's font and wrapped by the box's width, the
-/// run of spaces that caused a break hung on the line before (an authored paragraph's leading spaces kept); a word
-/// wider than the line is not broken.
 fn inline_lines(
     spans: &[Span],
     line_height_factor: f64,
@@ -575,8 +510,6 @@ fn inline_lines(
     lines
 }
 
-/// `layoutTextBlock` in a box of `box_width` × `box_height`: the spans stacked, each wrapped in its own font, or flowed
-/// inline.
 pub fn layout(style: &TextStyle, box_width: f64, box_height: f64, m: &dyn Measurer) -> TextLayout {
     let padding = style.padding;
     let available_width = 1f64.max(box_width - padding * 2.0);
@@ -658,9 +591,6 @@ pub fn layout(style: &TextStyle, box_width: f64, box_height: f64, m: &dyn Measur
     }
 }
 
-/// `expandTextTransformToFitContent`: the box's height grown to the wrapped content plus its padding, twice its stroke's
-/// width and twice its shadow's reach down (`|offsetY| + blur`, `getTextRequiredHeight`), never shrunk, and only when it
-/// needs more than half a pixel.
 pub fn fitted_height(style: &TextStyle, box_width: f64, box_height: f64, m: &dyn Measurer) -> f64 {
     let stroke = style.stroke.map_or(0.0, |(width, _)| width * 2.0);
     let shadow = style

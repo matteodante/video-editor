@@ -157,8 +157,11 @@ if (!reuseUi || !existsSync(path.join(standaloneDir, 'dist/ui/index.html'))) {
 }
 run('npm', ['run', 'build:electron'], { cwd: standaloneDir })
 
-const addonBin = path.join(repoRoot, 'target/release/libeditor_addon.dylib')
-const editorBin = path.join(repoRoot, 'target/release/editor')
+const cargoTargetDir = process.env.CARGO_TARGET_DIR
+  ? path.resolve(process.env.CARGO_TARGET_DIR)
+  : path.join(repoRoot, 'target')
+const addonBin = path.join(cargoTargetDir, 'release/libeditor_addon.dylib')
+const editorBin = path.join(cargoTargetDir, 'release/editor')
 const ffmpegLibCandidates = [
   ...rpathsOf(addonBin),
   path.join(repoRoot, 'vendor/ffmpeg/macos-arm64/lib'),

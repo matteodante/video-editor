@@ -99,11 +99,6 @@ export function getMinimumTrackSectionSpacerHeight(trackTitleBarHeight: number):
   return Math.max(0, Math.round(trackTitleBarHeight * 1.5))
 }
 
-/**
- * Keep a top-aligned spacer and its following rows pinned to the bottom edge of
- * a resizable pane. This is arithmetic-only so divider previews can update the
- * scroll position without forcing a layout read on every animation frame.
- */
 export function getBottomAnchoredSectionScrollTop(
   paneHeight: number,
   sectionHeight: number,
@@ -192,9 +187,7 @@ export function getTrackSectionLayout({
   const { availablePaneHeight, minimumSectionDividerPosition, maximumSectionDividerPosition } =
     getSectionDividerBounds(viewportHeight, tracks, trackTitleBarHeight)
   const defaultSectionDividerPosition = hasTrackSections
-    ? // Center the divider so the video and audio panes get equal height by
-      // default. (videoPaneHeight === position, audioPaneHeight === available
-      // - position, so half the available height splits them evenly.)
+    ?
       availablePaneHeight / 2
     : videoSectionHeight > 0
       ? availablePaneHeight

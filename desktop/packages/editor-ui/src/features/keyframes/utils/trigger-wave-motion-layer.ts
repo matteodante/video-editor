@@ -112,9 +112,6 @@ export function buildTriggerWaveMotionLayerKeyframes(params: {
 }): TriggerWaveMotionLayerKeyframePayload[] {
   const { itemId, effectId, durationInFrames, fps, settings } = params
   if (durationInFrames <= 1) return []
-  // Mirror createAudioPulseModulation: keep the upper clamp bound >= 2 so a very
-  // short clip can't invert the clamp (min 2 > max) and push generated frames
-  // past the clip end.
   const maxFrame = Math.max(2, durationInFrames - 1)
 
   const durationFrames = clamp(
@@ -216,17 +213,11 @@ function smoothstep(t: number): number {
   return x * x * (3 - 2 * x)
 }
 
-/** Beat-pulse envelope in [0,1]: fast attack to a peak at 15%, ease-out decay. */
 function pulseEnvelope(progress: number): number {
   if (progress < 0.15) return smoothstep(progress / 0.15)
   return 1 - smoothstep((progress - 0.15) / 0.85)
 }
 
-/**
- * Build a procedural audio-pulse modulation from detected beats. Replaces the
- * old per-beat keyframe bake (~9 keyframes/beat) with a sparse beat list +
- * envelope params evaluated analytically at render time.
- */
 export function createAudioPulseModulation(params: {
   beats: readonly AudioReactiveBeat[]
   durationInFrames: number
@@ -257,15 +248,9 @@ export interface AudioPulseFrameValues {
   strength: number
   chroma: number
   phase: number
-  /** Packed 0xRRGGBB. */
   glowColor: number
 }
 
-/**
- * Evaluate the trigger-wave params driven by audio pulses at a frame. Picks the
- * dominant active beat (the one whose envelope is strongest right now) so
- * overlapping pulses produce one coherent flash.
- */
 export function evaluateAudioPulseParams(
   modulation: AudioPulseModulation,
   relativeFrame: number,

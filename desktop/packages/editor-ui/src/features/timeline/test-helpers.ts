@@ -73,10 +73,6 @@ export function setDefaultRootTimelineTracks() {
     ])
 }
 
-/**
- * Seeds `useItemsStore` with the standard V1/A1 track pair plus two video
- * items (the second starting at frame 60) and one audio item.
- */
 export function seedTimelineWithVideoAndAudioTracks(itemIds: {
   firstVideoId: string
   secondVideoId: string
@@ -101,12 +97,6 @@ export function makeTwoVideoTwoAudioTimelineTracks(height = 80): TimelineTrack[]
   ]
 }
 
-/**
- * Seeds every domain store from one combined partial, the way the retired
- * `useTimelineStore` facade's `setState` did (same domain mapping, same final
- * in/out re-clamp). Specs that set up several domains at once use this instead
- * of reaching for a facade that no longer exists.
- */
 export function setTimelineState(partial: Partial<TimelineState>): void {
   if (partial.items !== undefined) useItemsStore.getState().setItems(partial.items)
   if (partial.tracks !== undefined) useItemsStore.getState().setTracks(partial.tracks)
@@ -162,9 +152,6 @@ export function resetTimelineCompositionTestState() {
   useCompositionsStore.getState().setCompositions([])
   useMarkersStore.getState().setMarkers([])
   useMarkersStore.getState().setInOutPoints(null, null)
-  // Reset multi-timeline / navigation singletons so sequence state never leaks
-  // across test files sharing a worker (mainHolder in particular would be
-  // restored into the live stores by resetToRoot).
   useSequencesStore.getState().reset()
   useCompositionNavigationStore.setState({
     breadcrumbs: [{ compositionId: null, label: 'Main Timeline' }],

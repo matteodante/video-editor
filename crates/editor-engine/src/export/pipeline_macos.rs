@@ -1,6 +1,3 @@
-//! macOS' half of the export pipeline: the GPU draws each frame's codes straight into the VideoToolbox encoder's
-//! surface, taken when the frame is recorded and handed over once wgpu's queue has finished the frame.
-
 use super::ExportCodec;
 use crate::video::Videos;
 use editor_gpu::device::Gpu;
@@ -11,22 +8,17 @@ use editor_types::FrameInfo;
 use std::any::Any;
 use std::sync::mpsc;
 
-/// Frames in flight at most, across GPU rendering and hardware encoding.
 pub(super) const DEPTH: usize = 3;
 
-/// Wraps the encoder's surfaces as textures the GPU writes.
 pub(super) struct Pipeline {
     writer: CoreVideoImporter,
     info: FrameInfo,
 }
 
-/// A frame between its submit and its hand-over: the encoder surface the GPU wrote, handed back once wgpu's queue
-/// finished the frame's work.
 pub(super) struct InFlight {
     fence: mpsc::Receiver<Vec<Box<dyn Any + Send>>>,
 }
 
-/// Nothing to wait for before the encoder sends the surface: wgpu's queue finished writing it before the hand-over.
 pub(super) struct Ready;
 
 impl Ready {
@@ -36,14 +28,12 @@ impl Ready {
 }
 
 impl InFlight {
-    /// Lets go of a frame of an abandoned export once wgpu's queue gave its encoder surface back.
     pub(super) fn abandon(self) {
         let _ = self.fence.recv();
     }
 }
 
 impl Pipeline {
-    /// VideoToolbox encodes every export codec.
     pub(super) fn check_codec(_codec: ExportCodec) -> Result<(), String> {
         Ok(())
     }
@@ -57,7 +47,6 @@ impl Pipeline {
         EncodeBackend::VideoToolbox
     }
 
-    /// Takes an encoder surface, records the frame's codes into it with `write` and submits `commands`.
     pub(super) fn submit(
         &mut self,
         gpu: &Gpu,
@@ -83,7 +72,6 @@ impl Pipeline {
         Ok(InFlight { fence: fence_rx })
     }
 
-    /// Runs wgpu's completion callbacks: with `wait`, after the GPU finished everything submitted.
     pub(super) fn poll(&self, gpu: &Gpu, wait: bool) -> Result<(), String> {
         if wait {
             gpu.device
@@ -95,8 +83,6 @@ impl Pipeline {
         Ok(())
     }
 
-    /// The encoder surface of `front` once wgpu's queue gave it back; with `wait`, blocks until then, otherwise `None`
-    /// while it is still the GPU's.
     pub(super) fn try_hand_over(
         &mut self,
         front: &InFlight,

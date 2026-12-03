@@ -1,15 +1,3 @@
-/**
- * Per-media scene-detection results.
- *
- * Stored at `media/{mediaId}/cache/ai/scenes.json` as an {@link AiOutput}
- * envelope. Scene cuts are a property of the source media (not the timeline
- * clip), so caching by `mediaId` survives trim/split edits.
- *
- * Detection parameters (method, sample interval, verification model) are
- * persisted in the envelope so consumers can skip the expensive recompute
- * when the requested parameters match, and re-run when they don't.
- */
-
 import type { SceneCut } from '@/_legacy/infrastructure/analysis/scene-detection-types'
 import { createLogger } from '@/shared/logging/logger'
 
@@ -28,9 +16,7 @@ export interface SavedScenes {
 
 interface SaveScenesInput extends SavedScenes {
   mediaId: string
-  /** Stable provider id (e.g. `"scene-detect-histogram"`, `"scene-detect-adaptive"`). */
   service: string
-  /** Detector/model identifier — for histogram this is just `"histogram"`. */
   model: string
 }
 

@@ -1,9 +1,3 @@
-//! Product font book (`BundledFontBook`, M6 + M6.5 OS discovery): loads the 20 bundled
-//! `@fontsource` Latin WOFF families synchronously at startup and discovers OS system fonts
-//! (macOS `/System/Library/Fonts`, `/Library/Fonts`, `~/Library/Fonts`; Windows
-//! `C:\Windows\Fonts`, `%LOCALAPPDATA%\Microsoft\Windows\Fonts`) on a background thread with
-//! lazy on-demand `Face` decoding.
-
 use crate::text::FontBook;
 use editor_core::text::BUNDLED_FAMILIES;
 use editor_text::{Face, probe_font_file};
@@ -11,15 +5,12 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, RwLock};
 
-/// Candidate weights loaded per bundled family.
 const WEIGHTS: &[u16] = &[100, 200, 300, 400, 500, 600, 700, 800, 900];
 
-/// Convert a catalog family name (e.g. `"Open Sans"`) to its `@fontsource/<slug>`.
 fn package_slug(family: &str) -> String {
     family.to_ascii_lowercase().replace(' ', "-")
 }
 
-/// Locate a directory containing `@fontsource/<slug>/files/*.woff` packages.
 fn locate_fontsource_root() -> Option<PathBuf> {
     let mut candidates = Vec::new();
     if let Ok(env_dir) = std::env::var("EDITOR_FONTS_DIR")
@@ -36,6 +27,7 @@ fn locate_fontsource_root() -> Option<PathBuf> {
             candidates.push(ancestor.join("node_modules").join("@fontsource"));
             candidates.push(
                 ancestor
+                    .join("video-editor")
                     .join("desktop")
                     .join("node_modules")
                     .join("@fontsource"),
@@ -47,15 +39,18 @@ fn locate_fontsource_root() -> Option<PathBuf> {
             candidates.push(ancestor.join("node_modules").join("@fontsource"));
             candidates.push(
                 ancestor
+                    .join("video-editor")
                     .join("desktop")
                     .join("node_modules")
                     .join("@fontsource"),
             );
         }
     }
-    // Compile-time workspace fallback for dev runs and cargo tests.
-    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
-    candidates.push(manifest_dir.join("../../desktop/node_modules/@fontsource"));
+    #[cfg(debug_assertions)]
+    {
+        let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+        candidates.push(manifest_dir.join("../../desktop/node_modules/@fontsource"));
+    }
     candidates
         .into_iter()
         .find(|dir| dir.join("inter").join("files").is_dir())
@@ -70,11 +65,8 @@ struct SystemCandidate {
 
 #[derive(Default)]
 struct SystemFonts {
-    /// Available sorted weights per discovered OS font family.
     weights: HashMap<String, Vec<u16>>,
-    /// Best candidate file/face index per `(family, weight)` (upright preferred over italic).
     candidates: HashMap<(String, u16), SystemCandidate>,
-    /// Lazy-loaded decoded `Face` cache for OS fonts.
     faces: HashMap<(String, u16), Arc<Face>>,
 }
 
@@ -223,8 +215,6 @@ fn scan_system_fonts(dirs: &[PathBuf]) -> SystemFonts {
     }
 }
 
-/// In-memory font book holding the 20 bundled `@fontsource` Latin faces plus lazy-loaded
-/// OS system fonts indexed in the background.
 pub struct BundledFontBook {
     bundled_weights: HashMap<String, Vec<u16>>,
     bundled_faces: HashMap<(String, u16), Arc<Face>>,
@@ -233,7 +223,6 @@ pub struct BundledFontBook {
 }
 
 impl BundledFontBook {
-    /// Load bundled Latin fonts from `root` (`@fontsource/`) without scanning OS system folders.
     pub fn load_from(root: &Path, _all_catalog: bool) -> Self {
         let mut weights = HashMap::new();
         let mut faces = HashMap::new();
@@ -304,18 +293,15 @@ impl BundledFontBook {
         book
     }
 
-    /// Process-wide shared bundled + OS font book (bundled loaded once; OS indexed on background thread).
     pub fn shared() -> &'static Self {
         static BOOK: OnceLock<BundledFontBook> = OnceLock::new();
         BOOK.get_or_init(Self::new_shared)
     }
 
-    /// How many bundled font families were loaded.
     pub fn family_count(&self) -> usize {
         self.bundled_weights.len()
     }
 
-    /// All available font family names (20 bundled `@fontsource` + discovered OS system fonts), sorted.
     pub fn available_families(&self) -> Vec<String> {
         self.scan.wait();
         let mut set: BTreeSet<String> = self.bundled_weights.keys().cloned().collect();

@@ -42,24 +42,16 @@ const MIN_WHEEL_SIZE = 64
 const MIN_DOCK_WHEEL_SIZE = 48
 const GRID_GAP_PX = 4
 const DOCK_WHEEL_GRID_GAP_PX = 28
-// Vertical space each dock wheel column needs besides the wheel itself:
-// header (20) + column gaps (2x8) + value chips with accents (24) + thumb wheel (16)
 const DOCK_WHEEL_EXTRAS_PX = 76
 const PUCK_RADIUS_PX = 4
-// Outer master ring (dock): a fill gauge like Resolve's. A bright metallic
-// ring sits under a pure-black cover that is revealed clockwise from 12
-// o'clock proportionally to the master value — fully black at the range
-// minimum, the full ring at the maximum.
 const DOCK_RING_THICKNESS = 5
 const DOCK_RING_GAP = 3
 const DOCK_RING_INSET = DOCK_RING_THICKNESS + DOCK_RING_GAP
 const DOCK_RING_COVER_COLOR = '#060607'
 const DOCK_RING_METAL_GRADIENT = 'linear-gradient(180deg, #8b8b92 0%, #e4e4e9 55%, #f8f8fa 100%)'
 
-// Hue 0 sits on the +x axis to match getHueAmountFromClient's atan2 mapping.
 const WHEEL_HUE_CONIC =
   'conic-gradient(from 90deg, #ff3b30, #ff9500, #ffcc00, #34c759, #00c7be, #007aff, #5856d6, #ff2d55, #ff3b30)'
-// Resolve-style disc: heavily dimmed hue field inside, saturated rim band.
 const DOCK_DISC_BACKGROUND = `radial-gradient(circle closest-side, rgba(19,19,22,0.94) 0%, rgba(19,19,22,0.9) 62%, rgba(19,19,22,0.72) 80%, rgba(19,19,22,0.25) 88%, transparent 94%), ${WHEEL_HUE_CONIC}`
 const SIDEBAR_DISC_BACKGROUND = `radial-gradient(circle at center, hsl(0 0% 18%) 0%, hsl(0 0% 10%) 26%, transparent 28%), ${WHEEL_HUE_CONIC}`
 
@@ -85,9 +77,7 @@ interface WheelControlProps {
   compact?: boolean
   dock?: boolean
   dockFields?: React.ReactNode
-  /** Master ring fill 0..1 — fraction of the bright ring revealed (dock only). */
   masterRingFill?: number
-  /** Anchor angle (deg from 12 o'clock) where the ring reveal starts. */
   masterRingFromDeg?: number
   onLiveChange: (hue: number, amount: number) => void
   onCommit: (hue: number, amount: number) => void
@@ -327,8 +317,6 @@ const WheelControl = memo(function WheelControl({
     [commitKeyboardChange, disabled, localAmount, localHue],
   )
 
-  // In the dock the disc sits inside the master ring, so the interactive
-  // wheel shrinks by the ring inset on each side.
   const discSize = dock ? size - DOCK_RING_INSET * 2 : size
   const displayTrackRadius = discSize / 2 - PUCK_RADIUS_PX - 1
   const puckX = Math.cos((localHue * Math.PI) / 180) * (displayTrackRadius * localAmount)
@@ -374,9 +362,6 @@ const WheelControl = memo(function WheelControl({
     </button>
   )
 
-  // Donut mask leaves only the outer ring band visible. The black cover
-  // (top conic layer) shrinks as the fill grows, revealing the metallic
-  // ring clockwise from 12 o'clock.
   const ringMask = `radial-gradient(closest-side, transparent calc(100% - ${DOCK_RING_THICKNESS}px), #000 calc(100% - ${DOCK_RING_THICKNESS - 1}px))`
   const revealDeg = clamp(masterRingFill, 0, 1) * 360
 
@@ -432,17 +417,10 @@ const WHEEL_DESCRIPTORS = [
   { labelKey: 'effects.params.gain', hueKey: 'highlightsHue', amountKey: 'highlightsAmount' },
 ] as const
 
-/**
- * Affine mapping between the stored shader param and the Resolve-style
- * display units shown in the dock fields: display = param * scale + bias.
- * Lift/gain read in native units, gamma reads 0-centered (param - 1), and
- * offset reads as Resolve's 25-anchored scale (-175..225 for param ±2).
- */
 interface WheelDisplay {
   scale: number
   bias: number
   step: number
-  /** Display precision override; defaults to the step's decimals. */
   decimals?: number
 }
 
@@ -458,9 +436,6 @@ function formatWheelDisplayValue(display: WheelDisplay, value: number): string {
   return value.toFixed(display.decimals ?? getParamDecimals(display.step))
 }
 
-// Resolve-style scales and precision for the dock parameter rows: Temp reads
-// in the +/-4000 scale, Contrast/Pivot at 3 decimals, Saturation 0..100
-// anchored at 50 (param is -100..100).
 const DOCK_PARAM_DISPLAY: Record<string, WheelDisplay> = {
   temperature: { scale: 40, bias: 0, step: 10, decimals: 1 },
   tint: { scale: 1, bias: 0, step: 0.1, decimals: 2 },
@@ -501,12 +476,8 @@ const DOCK_WHEEL_DESCRIPTORS = [
     levelKey: 'gain',
     masterChip: true,
     display: { scale: 1, bias: 0, step: 0.01 },
-    // Resolve renders gain's gauge phase-flipped 180° relative to the
-    // other wheels — same half-ring at default, on the opposite side.
     ring: { min: 0, max: 2, fromDeg: 180 },
   },
-  // Resolve's Offset wheel shows only R/G/B chips — the master scalar is
-  // still driven by the thumb wheel below.
   {
     labelKey: 'effects.params.offset',
     hueKey: 'offsetHue',
@@ -566,7 +537,6 @@ function getDockParamAccent(key: string): string {
   return 'from-zinc-300 via-red-500 to-blue-500'
 }
 
-// Resolve-style chip order under each wheel: white (master) then R, G, B.
 const WHEEL_CHANNEL_INDICES = [0, 1, 2] as const
 const WHEEL_CHANNEL_LABELS = ['Red', 'Green', 'Blue'] as const
 const WHEEL_CHANNEL_ACCENTS = ['bg-red-500', 'bg-green-500', 'bg-blue-500'] as const
@@ -574,12 +544,6 @@ const WHEEL_CHANNEL_ACCENTS = ['bg-red-500', 'bg-green-500', 'bg-blue-500'] as c
 const THUMB_WHEEL_CLASS =
   'mt-1 h-3 w-full cursor-ew-resize appearance-none rounded-full border border-black/80 bg-[repeating-linear-gradient(90deg,rgba(255,255,255,0.22)_0_1px,rgba(0,0,0,0.65)_1px_5px)] shadow-inner disabled:cursor-not-allowed disabled:opacity-60 [&::-moz-range-thumb]:h-3 [&::-moz-range-thumb]:w-3 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border [&::-moz-range-thumb]:border-black/80 [&::-moz-range-thumb]:bg-zinc-200 [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border [&::-webkit-slider-thumb]:border-black/80 [&::-webkit-slider-thumb]:bg-zinc-200'
 
-/**
- * Range slider that previews live while dragging and commits once on release.
- * React fires `onChange` for range inputs on every input event, so committing
- * there would push a timeline mutation (and undo entry) per dragged pixel —
- * local drag state keeps the thumb responsive without re-rendering the panel.
- */
 const DockThumbWheel = memo(function DockThumbWheel({
   ariaLabel,
   name,
@@ -639,13 +603,6 @@ const DockThumbWheel = memo(function DockThumbWheel({
 
 const SCRUB_THRESHOLD_PX = 3
 
-/**
- * Horizontal-scrub numeric field (After Effects style): dragging anywhere on
- * the field slides the value by one step per pixel (Shift = 0.1x fine), a
- * plain click opens text editing. While interacting only the cheap live
- * preview path runs; the timeline commit (undo entry + auto-keyframe scan)
- * lands once per gesture — on release, Enter, blur, or arrow-key release.
- */
 const DockNumberInput = memo(function DockNumberInput({
   ariaLabel,
   name,
@@ -673,8 +630,6 @@ const DockNumberInput = memo(function DockNumberInput({
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
   const [draft, setDraft] = useState<string | null>(null)
-  // Ref mirror of draft — blur fires synchronously after Enter/Escape, before
-  // React applies the state update, so guards must not read stale state.
   const draftRef = useRef<string | null>(null)
   const dragRef = useRef<{ startX: number; startValue: number; scrubbed: boolean } | null>(null)
 
@@ -704,9 +659,7 @@ const DockNumberInput = memo(function DockNumberInput({
 
   const handlePointerDown = (event: React.PointerEvent<HTMLInputElement>) => {
     if (disabled || event.button !== 0) return
-    // Already editing — let the caret/selection behave normally.
     if (document.activeElement === inputRef.current) return
-    // Keep focus off until release decides between scrub and click-to-edit.
     event.preventDefault()
     event.currentTarget.setPointerCapture?.(event.pointerId)
     const parsed = Number(value)
@@ -828,7 +781,6 @@ export const GpuWheelsPanel = memo(function GpuWheelsPanel({
   const wheelGridRef = useRef<HTMLDivElement>(null)
   const [wheelSize, setWheelSize] = useState(MAX_WHEEL_SIZE)
   const isDock = layout === 'dock'
-  // Collapse only in the sidebar — the dock is the dedicated grading surface.
   const allowCollapse = collapsible && !isDock
   const [collapsed, setCollapsed] = useState(allowCollapse)
   const showBody = !(allowCollapse && collapsed)
@@ -836,10 +788,6 @@ export const GpuWheelsPanel = memo(function GpuWheelsPanel({
   const paramEntries = Object.entries(definition.params)
   const isDefault = paramEntries.every(([key, param]) => gpuEffect.params[key] === param.default)
 
-  // Live param overlay: drags emit preview-only changes that don't touch the
-  // committed effect until release. Readouts (wheels, chips, fields) render
-  // from committed params merged with the in-flight values, so every control
-  // tracks the gesture in realtime instead of jumping on commit.
   const [liveOverlay, setLiveOverlay] = useState<GpuParamUpdates | null>(null)
   useEffect(() => setLiveOverlay(null), [effect.id])
   const displayParams = liveOverlay ? { ...gpuEffect.params, ...liveOverlay } : gpuEffect.params
@@ -877,9 +825,6 @@ export const GpuWheelsPanel = memo(function GpuWheelsPanel({
       const minSize = isDock ? MIN_DOCK_WHEEL_SIZE : MIN_WHEEL_SIZE
       const gridGap = isDock ? DOCK_WHEEL_GRID_GAP_PX : GRID_GAP_PX
       const slotWidth = (width - gridGap * (wheelCount - 1)) / wheelCount
-      // In the dock the wheel column also stacks a header, value chips and a thumb
-      // wheel — cap the wheel diameter by the available height so the column never
-      // spills over the bottom parameter row.
       const slotHeight = isDock
         ? el.clientHeight - paddingY - DOCK_WHEEL_EXTRAS_PX
         : Number.POSITIVE_INFINITY
@@ -894,19 +839,12 @@ export const GpuWheelsPanel = memo(function GpuWheelsPanel({
     return () => observer.disconnect()
   }, [isDock])
 
-  // Ring gauge over the wheel's practical working span (param space) —
-  // Resolve's rings reflect a per-wheel range, not the full field range,
-  // which is why lift/gamma/offset read half at default while gain reads
-  // ~2/3. Values past the span peg the ring full/empty.
   const getMasterRingFill = (desc: DockWheelDescriptor) => {
     const level = readNumberParam(definition, displayParams, desc.levelKey)
     const range = desc.ring.max - desc.ring.min
     return range > 0 ? clamp((level - desc.ring.min) / range, 0, 1) : 0
   }
 
-  // Resolve-style primaries pickers. The eyedropper ones sample the graded
-  // preview via the in-app color sampler (the native EyeDropper freezes the tab
-  // on Chrome/Windows); auto balance reads frame statistics from the bridge.
   const [picking, setPicking] = useState(false)
   const pickResolverRef = useRef<((hex: string | null) => void) | null>(null)
   const handlePicked = useCallback((hex: string | null) => {
@@ -1041,8 +979,6 @@ export const GpuWheelsPanel = memo(function GpuWheelsPanel({
     const hue = readNumberParam(definition, displayParams, hueKey)
     const amount = readNumberParam(definition, displayParams, amountKey)
     const deviations = wheelChannelsFromHueAmount(hue, amount)
-    // Resolve-style readout: channel chips include the master, so rolling the
-    // thumb wheel moves all three together (Gain at 1.07 reads 1.07 1.07 1.07).
     const levelDisplay = toWheelDisplay(display, levelValue)
     const channels = deviations.map(
       (deviation) => levelDisplay + deviation * display.scale,
@@ -1062,9 +998,6 @@ export const GpuWheelsPanel = memo(function GpuWheelsPanel({
       else emitCommitParam(levelKey, clamped)
     }
 
-    // Editing an R/G/B chip decomposes the channel triple back into the
-    // master (the mean) plus a wheel push (hue + amount), so chips read back
-    // exactly what was typed.
     const updateChannel = (index: 0 | 1 | 2, rawValue: string, mode: 'live' | 'commit') => {
       const next = Number(rawValue)
       if (!Number.isFinite(next)) return
@@ -1304,7 +1237,6 @@ export const GpuWheelsPanel = memo(function GpuWheelsPanel({
                       })
                     }}
                     onReset={() => {
-                      // Reset the whole wheel: color push and its master level.
                       emitCommitBatch({
                         [desc.hueKey]: definition.params[desc.hueKey]?.default ?? 0,
                         [desc.amountKey]: definition.params[desc.amountKey]?.default ?? 0,

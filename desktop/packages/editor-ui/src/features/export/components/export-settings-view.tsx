@@ -1,9 +1,3 @@
-/**
- * Settings step of the export dialog: the source/range column on the left, the
- * video-or-audio settings on the right, and the footer actions below. It owns no
- * state — the dialog prepares each region's props and this lays them out.
- */
-
 import { ExportSequencePicker, type ExportSequencePickerProps } from './export-sequence-picker'
 import { ExportModeToggle, type ExportModeToggleProps } from './export-mode-toggle'
 import { ExportRangeSummary, type ExportRangeSummaryProps } from './export-range-summary'

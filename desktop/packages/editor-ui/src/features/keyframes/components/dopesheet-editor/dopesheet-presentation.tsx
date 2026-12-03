@@ -1,11 +1,3 @@
-/**
- * Dopesheet presentation shells.
- * The editor derives the sheet, graph, ruler and playhead state; these shells
- * only place it. Lanes, classic Edit and the default workspace lay the same
- * panes out differently, so each mode owns its tree instead of one function
- * returning three shapes.
- */
-
 import {
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -22,12 +14,10 @@ import { RULER_HEIGHT } from './dopesheet-constants'
 import type { UseDopesheetNavigationReturn } from './use-dopesheet-navigation'
 import type { PropertyExpressionEditorApi } from './use-property-expression-editor'
 
-/** Header frame inputs the workspace toolbar and the classic shell share. */
 export type DopesheetHeaderFrameInputsProps = React.ComponentProps<
   typeof DopesheetHeaderFrameInputs
 >
 
-/** The panes every shell places, built once by the editor. */
 export interface DopesheetPaneElements {
   rulerHeaderElement: ReactNode
   sheetBodyElement: ReactNode
@@ -67,10 +57,6 @@ export interface DopesheetLanesPresentationProps
   handleGraphPaneKeyDown: (event: ReactKeyboardEvent<HTMLDivElement>) => void
 }
 
-/**
- * Lane layout: the sheet fills the editor and shares the main timeline's grid,
- * with the graph pane replacing it when that mode is asked for.
- */
 export function DopesheetLanesPresentation({
   pickWhipRootRef,
   className,
@@ -150,10 +136,6 @@ export interface DopesheetClassicPresentationProps
   columnWidth: number
 }
 
-/**
- * Classic Edit layout: a compact header with the frame inputs, a bordered sheet
- * taking the rest of the panel, and its own scrolling viewport.
- */
 export function DopesheetClassicPresentation({
   pickWhipRootRef,
   className,
@@ -252,11 +234,6 @@ export interface DopesheetEditorPresentationProps
   navigatorElement: ReactNode
 }
 
-/**
- * Default workspace layout: toolbar, then the sheet / graph / split body with one
- * shared playhead, then the timing strip and the navigator. The toolbar, timing
- * strip and navigator are built by the editor so the shells only place them.
- */
 export function DopesheetEditorPresentation({
   pickWhipRootRef,
   className,

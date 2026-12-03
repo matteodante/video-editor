@@ -1,7 +1,3 @@
-//! The Rust time mapping against 0.1.11's own answers (`tests/fixtures/speed-0.1.11.json`, made by
-//! `v2/tools/speed-fixture.ts` running studio/'s code): every chosen frame and exact fraction equal, every double equal
-//! to its bits.
-
 use editor_core::time::{Rate, exact_speed};
 use editor_core::timeline::speed::{Ease, EaseSlice, SpeedCurve, SpeedKey};
 use serde_json::Value;

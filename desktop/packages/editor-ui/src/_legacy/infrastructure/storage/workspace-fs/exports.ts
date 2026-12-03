@@ -1,12 +1,3 @@
-/**
- * Final render outputs from the export queue.
- *
- * Saves to the project's own `projects/{id}/exports/` folder so outputs are
- * grouped with the project and removed with it. Read/delete are addressed by
- * full path. Filenames are de-duplicated (` (2)`, ` (3)`, …) so re-rendering a
- * segment doesn't overwrite a previous result.
- */
-
 import { requireWorkspaceHost } from '@/studio/desktop/bridge'
 import { getWorkspaceRoot, requireWorkspaceRoot, type WorkspaceRoot } from './root'
 import { exists, listDirectory, readBlob, removeEntry, writeBlob } from './fs-primitives'
@@ -20,22 +11,17 @@ import {
 } from './paths'
 
 export interface SavedExport {
-  /** The on-disk filename actually used (after de-duplication). */
   fileName: string
-  /** Workspace-root-relative path, forward-slash separated (for display). */
   relPath: string
 }
 
 export interface ExportFileEntry {
   name: string
   size: number
-  /** Epoch ms of the file's last modification (0 when unavailable). */
   lastModified: number
-  /** Workspace-relative path segments — used to read/delete the file. */
   path: string[]
 }
 
-/** Insert a ` (n)` suffix before the extension: `clip.mp4` → `clip (2).mp4`. */
 function suffixFileName(fileName: string, n: number): string {
   const dot = fileName.lastIndexOf('.')
   const hasExt = dot > 0
@@ -55,16 +41,9 @@ async function uniqueFileName(
     const candidate = suffixFileName(safe, n)
     if (!(await exists(root, pathOf(candidate)))) return candidate
   }
-  // Pathological fallback — guaranteed unique enough.
   return suffixFileName(safe, Date.now())
 }
 
-/**
- * Save a rendered blob to the project's `exports/` folder, returning the final
- * filename and workspace-relative path. Falls back to a top-level `exports/`
- * only when no project id is given (shouldn't happen in the editor). Throws if
- * no workspace root is set.
- */
 export async function saveExportFile(
   projectId: string | undefined,
   fileName: string,
@@ -81,7 +60,6 @@ export async function saveExportFile(
   return { fileName: name, relPath: `${relBase}/${name}` }
 }
 
-/** List a project's saved export files, newest first. Empty when none. */
 export async function listExportFiles(projectId: string): Promise<ExportFileEntry[]> {
   const root = requireWorkspaceRoot()
   const entries = await listDirectory(root, projectExportsDir(projectId))
@@ -103,17 +81,14 @@ export async function listExportFiles(projectId: string): Promise<ExportFileEntr
   return files.sort((a, b) => b.lastModified - a.lastModified)
 }
 
-/** Read an export's bytes (for download). Null when missing. */
 export function readExportFile(path: string[]): Promise<Blob | null> {
   return readBlob(requireWorkspaceRoot(), path)
 }
 
-/** Delete an export by path. No-op when missing. */
 export function deleteExportFile(path: string[]): Promise<void> {
   return removeEntry(requireWorkspaceRoot(), path)
 }
 
-/** The active workspace folder's display name. */
 export function workspaceFolderName(): string | null {
   const root = getWorkspaceRoot()
   if (!root) return null

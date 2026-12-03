@@ -10,26 +10,15 @@ import { runMediaTranscriptionJob } from './media-transcription-runner'
 import type { MediaLibraryNotification } from '../types'
 
 export interface GenerateCaptionItemsOptions {
-  /** Model to transcribe with when the media has no usable transcript yet. */
   model: MediaTranscriptModel
   quantization?: MediaTranscriptQuantization
   language?: string
-  /** Re-transcribe even when a transcript exists (the dialog always asks for a fresh one). */
   forceTranscription?: boolean
-  /** Replace the clip's existing transcript caption items. */
   replaceExisting?: boolean
-  /** Called after the caption items were inserted. */
   onSuccess?: () => void
-  /** Called with the failure; the caller decides how to show it. */
   onError?: (error: unknown) => void
 }
 
-/**
- * "Generate Captions" / "Regenerate Captions" from the clip menu: make sure the media has a
- * transcript, then insert real caption items for the clip, replacing its previous transcript
- * captions when asked. Shared by the menu path (transcript already stored) and the dialog path
- * (the user picked a model), so both end with the same one-undo insertion.
- */
 export async function generateCaptionItemsForClip(
   mediaId: string,
   clipId: string,

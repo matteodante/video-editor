@@ -1,8 +1,3 @@
-/**
- * Adapter exports for keyframes dependencies.
- * Preview modules should import keyframe hooks/utilities from here.
- */
-
 export { useAnimatedTransform } from '@/features/keyframes/hooks/use-animated-transform'
 export { resolveAnimatedCrop } from '@/features/keyframes/utils/animated-crop-resolver'
 export {

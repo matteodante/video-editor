@@ -1,5 +1,3 @@
-// @editor/ui's `patchOf` and `DocumentSync` (packages/editor-ui/src/document-patch.ts): `node --test test/*.test.ts` from
-// v2/video-editor/desktop (Node's type stripping).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { DocumentSync, patchOf, type ProjectFile } from '../packages/editor-ui/src/document-patch.ts'
@@ -15,7 +13,6 @@ const file = (items: ReturnType<typeof item>[], extra: Record<string, unknown> =
 test('a moved item is one upsert, a new one an upsert, a gone one a removal', () => {
   const a = item('a')
   const before = file([a, item('b')])
-  // `a` unchanged keeps its object, as the stores keep it
   const after = file([a, item('b', 5), item('c')])
   assert.deepEqual(patchOf(before, after), {
     ops: [
@@ -69,7 +66,6 @@ test('after resync the next push is a snapshot at the next revision (the engine 
   sync.update(file([a]))
   sync.update(file([item('a', 1)]))
   sync.resync()
-  // the same document again: the engine holds nothing, so it goes whole, with a new revision
   assert.equal(sync.update(file([item('a', 1)])), 3)
   assert.equal(sync.update(file([item('a', 2)])), 4)
   assert.deepEqual(sent, ['snapshot 1', 'patch 2', 'snapshot 3', 'patch 4'])

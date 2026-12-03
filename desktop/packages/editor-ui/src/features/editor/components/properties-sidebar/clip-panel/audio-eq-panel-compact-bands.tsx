@@ -24,7 +24,6 @@ interface CompactBandRowsProps {
   portalContainer?: HTMLElement | null
 }
 
-/** Six bands as aligned rows of toggle, filter type, frequency, gain and Q. */
 export function CompactBandRows({
   views,
   disabled,
@@ -113,7 +112,6 @@ type CompactCellProps = Pick<CompactBandRowsProps, 'onFieldChange' | 'onFieldLiv
   view: AudioEqBandView
 }
 
-/** Gain cell of a compact row: an input for gain-carrying types, else a gap. */
 function CompactGainCell({ view, onFieldChange, onFieldLiveChange }: CompactCellProps) {
   if (!bandShowsGain(view.type)) return <div />
   return (
@@ -129,7 +127,6 @@ function CompactGainCell({ view, onFieldChange, onFieldLiveChange }: CompactCell
   )
 }
 
-/** Q cell of a compact row: an input for peaking types, else a gap. */
 function CompactQCell({ view, onFieldChange, onFieldLiveChange }: CompactCellProps) {
   if (!bandShowsQ(view.type)) return <div />
   return (

@@ -1,13 +1,3 @@
-//! Windows' primary decode path (plan §15.5; slice W3b of `docs/v2/SLICES.md`): FFmpeg's D3D11VA decodes on a D3D11
-//! device of the engine's own adapter ([`D3d11Bridge::decoder_device`]), and each frame is copied on the GPU, by that
-//! device, from the decoder's array slice into a texture shared with wgpu's D3D12 device; a fence shared by both devices
-//! orders the copy before wgpu's reading. It is Windows' one decode path: D3D12VA on the RTX lost every D3D12 device of
-//! the adapter on a bitstream it refused (measured and removed on 26 Nov 2026, `v2/gates/a2-windows/README.md`), while
-//! D3D11VA decodes those bitstreams and leaves the engine's device alive.
-//!
-//! One copy a frame, GPU to GPU (`ImportPath::GpuCopy`, plan 4.1's second tier). The shared textures are kept in a pool
-//! and come back when the lease that reads one is dropped, after the GPU has finished with it.
-
 use super::{FrameLease, ImportError, ImportPath, Plane, Planes};
 use editor_types::{FrameInfo, NativeSurface, PixelFormat};
 use std::any::Any;
@@ -48,8 +38,6 @@ fn err(what: impl std::fmt::Display) -> ImportError {
     ImportError(what.to_string())
 }
 
-/// Why wgpu's D3D12 device was removed (`GetDeviceRemovedReason`), or `None` while it works: a fault of a decoder on
-/// the same adapter can remove it (plan §15.5: D3D12VA refusing an NVENC bitstream on the RTX did).
 pub fn device_removed_reason(device: &wgpu::Device) -> Option<String> {
     // SAFETY: only queries the device's state.
     let hal = unsafe { device.as_hal::<Dx12>() }?;
@@ -59,7 +47,27 @@ pub fn device_removed_reason(device: &wgpu::Device) -> Option<String> {
     }
 }
 
-/// A texture both devices see: the D3D12 resource wgpu reads (as a wgpu texture) and the D3D11 view the copy writes.
+#[derive(Clone, Debug)]
+pub struct OwnedD3d11Device(ID3D11Device);
+
+// SAFETY: `ID3D11Device` in `D3d11Bridge` has multithread protection enabled and COM refcounting is thread-safe.
+unsafe impl Send for OwnedD3d11Device {}
+unsafe impl Sync for OwnedD3d11Device {}
+
+// SAFETY: `self.0` holds one owned COM reference to the bridge's multithread-protected D3D11 device; `into_raw`
+// transfers that reference without releasing it, while `Drop` releases it if `into_raw` is not called.
+unsafe impl editor_types::NativeDecoderDevice for OwnedD3d11Device {
+    fn into_raw(self) -> *mut c_void {
+        self.0.into_raw()
+    }
+}
+
+impl OwnedD3d11Device {
+    pub fn as_d3d11(&self) -> &ID3D11Device {
+        &self.0
+    }
+}
+
 struct SharedSlot {
     format: PixelFormat,
     size: (u32, u32),
@@ -167,7 +175,6 @@ impl<T> SlotPool<T> {
 
 type Pool = Arc<Mutex<SlotPool<SharedSlot>>>;
 
-/// A slot lent to a lease: back in the pool when the lease is dropped (after the GPU finished reading it).
 struct Lent {
     slot: Option<SharedSlot>,
     pool: Pool,
@@ -185,8 +192,6 @@ impl Drop for Lent {
     }
 }
 
-/// A fence of wgpu's D3D12 device that the D3D11 device opened too. Each such fence has one queue that signals it, so
-/// its value only grows; `last` hands the values out in the order the signals are issued.
 struct SharedFence {
     fence11: ID3D11Fence,
     fence12: ID3D12Fence,
@@ -210,8 +215,6 @@ impl SharedFence {
         })
     }
 
-    /// Signals the next value on the D3D11 immediate `context`, after the work recorded on it so far, flushes the
-    /// context so the signal reaches the GPU, and answers the value.
     fn signal_on(&self, context: &ID3D11DeviceContext4) -> Result<u64, ImportError> {
         let mut last = self.last.lock().unwrap_or_else(|e| e.into_inner());
         let value = *last + 1;
@@ -226,7 +229,6 @@ impl SharedFence {
         Ok(value)
     }
 
-    /// Where the CPU waits for `value`.
     fn at(&self, value: u64) -> FenceWait {
         FenceWait {
             fence: self.fence12.clone(),
@@ -235,7 +237,6 @@ impl SharedFence {
     }
 }
 
-/// A value of a fence that some queue has been asked to signal, for the CPU to wait on from any thread.
 pub struct FenceWait {
     fence: ID3D12Fence,
     value: u64,
@@ -245,14 +246,11 @@ pub struct FenceWait {
 unsafe impl Send for FenceWait {}
 
 impl FenceWait {
-    /// Returns once the fence has reached the value; an error if its device was removed.
     pub fn wait(&self) -> Result<(), ImportError> {
         wait_fence(&self.fence, self.value)
     }
 }
 
-/// The value `fence` has reached. A removed device's fences all read `u64::MAX` (`GetCompletedValue`), a value no queue
-/// here signals: that is the removal, not a completion, and answers an error.
 fn completed(fence: &ID3D12Fence) -> Result<u64, ImportError> {
     // SAFETY: a live fence.
     let value = unsafe { fence.GetCompletedValue() };
@@ -263,7 +261,6 @@ fn completed(fence: &ID3D12Fence) -> Result<u64, ImportError> {
     Ok(value)
 }
 
-/// Why `fence`'s device was removed (`GetDeviceRemovedReason`), or `None` while it works.
 fn removed_reason(fence: &ID3D12Fence) -> Option<String> {
     let mut device: Option<ID3D12Device> = None;
     // SAFETY: only queries the fence's device and its state.
@@ -291,16 +288,12 @@ fn fence_passed(fence: &ID3D12Fence, value: u64) -> Result<bool, ImportError> {
     Ok(completed(fence)? >= value)
 }
 
-/// The D3D11 side of Windows' decode: the decoder's device on the engine's adapter, the fence its immediate context
-/// signals for wgpu's device, and the pool of shared textures.
 pub struct D3d11Bridge {
     device: wgpu::Device,
     queue: wgpu::Queue,
     d3d12: ID3D12Device,
     d3d11: ID3D11Device,
     context: ID3D11DeviceContext4,
-    /// Signalled only by the D3D11 immediate context: after each import's copy (wgpu's queue waits for it) and after
-    /// each export frame's copy into the encoder's frame ([`ExportRing::to_encoder`]).
     d3d11_done: Arc<SharedFence>,
     pool: Pool,
 }
@@ -392,15 +385,10 @@ impl Drop for D3d11Bridge {
     }
 }
 
-/// The D3D11 device decoders decode on, for the D3D12 device it was made beside: one for the process. D3D12 keeps one
-/// device per adapter in a process, so every bridge of a process finds the same one. Making a D3D11 device for each
-/// open cost ~20 ms, and D3D11 gave a released device's memory back only later: a closed project's ~200 MB came back
-/// anywhere from 0.3 to 6 s after close.
 struct DecoderDevice {
     d3d12: ID3D12Device,
     d3d11: ID3D11Device,
     context: ID3D11DeviceContext4,
-    /// The bridges on it now: when the last goes, the device gives its memory back (`D3d11Bridge`'s drop).
     bridges: usize,
 }
 
@@ -409,10 +397,6 @@ unsafe impl Send for DecoderDevice {}
 
 static DECODER_DEVICE: Mutex<Option<DecoderDevice>> = Mutex::new(None);
 
-/// With no bridge on the decoding device, clears its state and asks DXGI to trim what the driver keeps for it. A
-/// bridge's drop does so too, but a playback's bridge goes with its producer, before the delivery thread, the
-/// presenter and the leases the device's last poll drops: what those held (~50 MB of the driver's write-combined
-/// memory after a 1080x1920 project played) the driver otherwise trims by itself ~3 s later.
 pub fn trim_if_idle() {
     let cached = DECODER_DEVICE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(made) = cached.as_ref()
@@ -463,9 +447,6 @@ unsafe fn shared_fence(
 }
 
 impl D3d11Bridge {
-    /// A bridge to wgpu's DX12 `device`: the process's D3D11 decoding device on the same adapter (with video support
-    /// and multithread protection: the decoder's thread and the importing one share its immediate context, made the
-    /// first time), and a fence shared with `device`.
     pub fn new(
         adapter: &wgpu::Adapter,
         device: &wgpu::Device,
@@ -491,7 +472,6 @@ impl D3d11Bridge {
             let d3d11_done = match SharedFence::new(&d3d12, &d3d11) {
                 Ok(fence) => fence,
                 Err(e) => {
-                    // no bridge was made: the decoding device's count goes back, so its last bridge still trims it
                     if let Some(made) = DECODER_DEVICE
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
@@ -515,10 +495,8 @@ impl D3d11Bridge {
         }
     }
 
-    /// The bridge's D3D11 device, as a raw COM pointer with one reference of its own, for the decoder to take
-    /// (FFmpeg releases it with the decoder's device context).
-    pub fn decoder_device(&self) -> *mut c_void {
-        self.d3d11.clone().into_raw()
+    pub fn decoder_device(&self) -> OwnedD3d11Device {
+        OwnedD3d11Device(self.d3d11.clone())
     }
 
     fn slot(&self, format: PixelFormat, size: (u32, u32)) -> Result<SharedSlot, ImportError> {
@@ -578,8 +556,6 @@ impl D3d11Bridge {
                 height: size.1,
                 depth_or_array_layers: 1,
             };
-            // The resource has this format and size, one mip, one sample, and is in COMMON (which UNINITIALIZED maps
-            // to); its content is written by the copy before every read.
             let hal_texture = wgpu_hal::dx12::Device::texture_from_raw(
                 resource,
                 wgpu_format,
@@ -611,14 +587,11 @@ impl D3d11Bridge {
         }
     }
 
-    /// The D3D11 frame `surface` (a frame of the decoder on [`Self::decoder_device`], which moves into the lease)
-    /// copied into a shared texture and read by wgpu's queue after the copy.
     pub fn import_surface<S: NativeSurface + Send + 'static>(
         &self,
         surface: S,
         info: FrameInfo,
     ) -> Result<FrameLease, ImportError> {
-        // a D3D11 frame's data[0] is its ID3D11Texture2D and data[1] its array slice (raw() points at data[0])
         let data = surface.raw() as *const *mut c_void;
         if data.is_null() {
             return Err(err("the frame carries no D3D11 texture"));
@@ -632,7 +605,6 @@ impl D3d11Bridge {
                 *data.add(1) as usize as u32,
             )
         };
-        // the copy covers the picture, even-sized (4:2:0 planes)
         let size = (
             info.width.next_multiple_of(2),
             info.height.next_multiple_of(2),
@@ -668,7 +640,7 @@ impl D3d11Bridge {
         // The decoder's surface goes back now, not when wgpu has finished: the copy is recorded on the immediate context
         // FFmpeg's D3D11VA decodes on (it takes the device's own), and D3D11 orders the work of one context, so a decode
         // into this slice later runs after the copy has read it. Kept until wgpu's reading, the surfaces tied FFmpeg's
-        // fixed pool to the engine's ring and caches, and the heavy ramp ran it dry (slice W5; Gate A2's hold check).
+        // fixed pool to the engine's ring and caches, and the heavy ramp ran it dry.
         drop(source);
         drop(surface);
         let texture = slot.texture.clone();
@@ -700,7 +672,6 @@ impl D3d11Bridge {
                 height: info.height.div_ceil(2),
             },
         };
-        // the shared texture comes back to the pool once the GPU finished reading it
         let keep_alive: Vec<Box<dyn Any + Send>> = vec![Box::new(Lent {
             slot: Some(slot),
             pool: self.pool.clone(),
@@ -714,7 +685,7 @@ impl D3d11Bridge {
     }
 }
 
-/// Where the engine's output transform writes the frames for the encoder (part 2 of Gate A4 on Windows), several at
+/// Where the engine's output transform writes the frames for the encoder on Windows, several at
 /// once. wgpu 30 renders into single-plane textures only, and D3D11 cannot copy a single-plane texture into a plane of
 /// a P010 one (measured: the copy is dropped), so the planes go through D3D12, which can. Each frame takes one
 /// [`ExportSlot`] and three queues, each signalling a fence of its own (a fence's value only grows when one queue
@@ -740,21 +711,15 @@ pub struct ExportRing {
     copy_queue: ID3D12CommandQueue,
     rendered: ID3D12Fence,
     rendered_last: u64,
-    /// A fence nothing waits on: [`Self::submit`] stages its signal for wgpu's next submission, so a signal still
-    /// staged after `queue.submit` means wgpu submitted nothing (it refused the commands, or holds the device lost).
     submitted: ID3D12Fence,
     copied: SharedFence,
     d3d11_done: Arc<SharedFence>,
     context: ID3D11DeviceContext4,
-    /// Why work queued on the copy queue or D3D11 has no fence value to wait for (its signal failed): the ring then
-    /// takes no more frames, and its drop never releases what that work may still use (unless the device is removed).
     untracked: Option<String>,
-    /// Makes the next signal of the copy fence answer a failure, after it was queued (tests of the ring's drop).
     #[cfg(test)]
     fail_next_copy_signal: bool,
 }
 
-/// The textures one exported frame goes through, and what the copy queue records its copy with.
 pub struct ExportSlot {
     pub planes: Planes,
     luma: ID3D12Resource,
@@ -763,9 +728,7 @@ pub struct ExportSlot {
     planar_11: ID3D11Texture2D,
     allocator: ID3D12CommandAllocator,
     list: ID3D12GraphicsCommandList,
-    /// `copied`'s value once the copy queue has read `planes` and written the P010 texture (0: never used).
     copied: u64,
-    /// `d3d11_done`'s value once D3D11 has read the P010 texture into an encoder's frame (0: never read).
     read: u64,
 }
 
@@ -773,11 +736,8 @@ pub struct ExportSlot {
 // ring is used by one thread at a time (`&mut self`).
 unsafe impl Send for ExportRing {}
 
-/// What [`ExportRing::submit`] hands back: a value of the ring's `rendered` fence that wgpu's queue was asked to signal
-/// after the frame's render, so [`ExportRing::copy`] of the same ring never waits for a value nobody signals.
 #[derive(Debug)]
 pub struct Rendered {
-    /// The ring's `rendered` fence, as a pointer.
     ring: usize,
     value: u64,
 }
@@ -909,8 +869,6 @@ impl D3d11Bridge {
         }
     }
 
-    /// A ring of `depth` slots for exported frames of `size` (even) in `format` (`PixelFormat::P010` or
-    /// `PixelFormat::Nv12`): up to `depth` frames between wgpu's render and D3D11's copy into the encoder's frame.
     pub fn export_ring(
         &self,
         format: PixelFormat,
@@ -1013,9 +971,6 @@ impl D3d11Bridge {
 }
 
 impl ExportRing {
-    /// The next slot, once the copy queue has finished its last copy (it read the slot's planes and ran its list): a
-    /// frame renders into its [`Self::planes`], then goes through [`Self::submit`], [`Self::copy`] and
-    /// [`Self::to_encoder`]. Slots are taken in turn, so the frames reach the encoder in the order they were begun.
     pub fn begin(&mut self) -> Result<usize, ImportError> {
         self.tracked()?;
         let k = self.next;
@@ -1024,13 +979,10 @@ impl ExportRing {
         Ok(k)
     }
 
-    /// The textures `LinearToYuv` renders slot `k`'s codes into (`R16Uint` and `Rg16Uint` for P010, the shapes of its
-    /// planes).
     pub fn planes(&self, k: usize) -> &Planes {
         &self.slots[k].planes
     }
 
-    /// An error once work was queued that no fence value tracks ([`Self::untracked`]).
     fn tracked(&self) -> Result<(), ImportError> {
         match &self.untracked {
             Some(why) => Err(err(format!("the export ring stopped: {why}"))),
@@ -1038,15 +990,11 @@ impl ExportRing {
         }
     }
 
-    /// Records that the work just queued has no fence value to wait for, and answers the error.
     fn lose_track(&mut self, why: String) -> ImportError {
         self.untracked = Some(why.clone());
         err(why)
     }
 
-    /// Submits `commands`, which render a slot's planes, on wgpu's queue, then has the queue signal the ring's
-    /// `rendered` fence. The signal is queued once the submit has returned, so it follows the frame's render, whatever
-    /// another thread submits on the queue meanwhile: a D3D12 queue runs its commands in order.
     pub fn submit(&mut self, commands: wgpu::CommandBuffer) -> Result<Rendered, ImportError> {
         let value = self.rendered_last + 1;
         // SAFETY: the queue is wgpu's DX12 queue; the fence is the ring's, of the same device.
@@ -1078,16 +1026,12 @@ impl ExportRing {
         })
     }
 
-    /// Records and runs slot `k`'s copy on the copy queue: after the render that signals `rendered` and after D3D11's
-    /// last read of the slot's P010 texture, the two planes are copied into the texture's plane subresources. Answers
-    /// the copy fence's value it signals.
     pub fn copy(&mut self, k: usize, rendered: Rendered) -> Result<u64, ImportError> {
         self.tracked()?;
         if rendered.ring != self.rendered.as_raw() as usize {
             return Err(err("the frame was rendered for another export ring"));
         }
         let slot = &self.slots[k];
-        // the slot's allocator may be reset only once its last list has run (normally `begin` saw it already)
         wait_fence(&self.copied.fence12, slot.copied)?;
         let location = |resource: &ID3D12Resource, subresource: u32| D3D12_TEXTURE_COPY_LOCATION {
             // SAFETY: the location borrows the resource for the call: the copied pointer sits in a ManuallyDrop, so the
@@ -1151,19 +1095,14 @@ impl ExportRing {
         Ok(value)
     }
 
-    /// Whether the copy that signals `copied` ([`Self::copy`]) is done; an error if the device was removed.
     pub fn is_copied(&self, copied: u64) -> Result<bool, ImportError> {
         fence_passed(&self.copied.fence12, copied)
     }
 
-    /// Returns once the copy that signals `copied` is done.
     pub fn wait_copied(&self, copied: u64) -> Result<(), ImportError> {
         wait_fence(&self.copied.fence12, copied)
     }
 
-    /// Copies slot `k`'s P010 texture into the encoder's frame `target` (a D3D11 frame of the bridge's device) on the
-    /// D3D11 immediate context, once the CPU has seen the slot's copy pass, so D3D11 never waits on the GPU. Answers
-    /// where the encoder waits before it reads `target`.
     pub fn to_encoder<T: NativeSurface>(
         &mut self,
         k: usize,
@@ -1221,9 +1160,6 @@ impl ExportRing {
         }
     }
 
-    /// One frame, rendered into slot `k`'s planes by the submission that signalled `rendered`, copied into the
-    /// encoder's frame `target`, returning once D3D11's copy is done: the serial path of what [`Self::copy`] and
-    /// [`Self::to_encoder`] do apart (proxies).
     pub fn export_frame<T: NativeSurface>(
         &mut self,
         k: usize,
@@ -1237,11 +1173,6 @@ impl ExportRing {
 }
 
 impl Drop for ExportRing {
-    /// The copy queue and D3D11 may still read the slots' textures: they are released only after every copy and every
-    /// read into an encoder's frame recorded on them is done (every one of those values was queued for signalling, so
-    /// the waits end). When that cannot be known (work was queued whose signal failed, or a wait failed) and the device
-    /// still works, they are leaked, with a line on stderr, rather than freed under the GPU. A removed device runs
-    /// nothing more: its textures are released as on any drop.
     fn drop(&mut self) {
         let unknown = self.untracked.take().or_else(|| {
             self.slots.iter().find_map(|slot| {
@@ -1294,8 +1225,6 @@ mod tests {
         (gpu, bridge)
     }
 
-    /// A P010 frame of the bridge's D3D11 device standing in for the encoder's (data[0] its texture, data[1] its array
-    /// slice), which the CPU can read.
     struct Target {
         data: [*mut c_void; 2],
         texture: ID3D11Texture2D,
@@ -1344,7 +1273,6 @@ mod tests {
             }
         }
 
-        /// The first luma word copied in.
         fn first_luma(&self, bridge: &D3d11Bridge) -> u16 {
             let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
             // SAFETY: a staging texture of the bridge's device, mapped for reading and unmapped after one read.
@@ -1360,7 +1288,6 @@ mod tests {
         }
     }
 
-    /// The compute loop's length: a few milliseconds of one GPU thread.
     const SPIN_STEPS: u32 = 2_000_000;
 
     const SPIN: &str = r"
@@ -1389,8 +1316,6 @@ mod tests {
         }
     ";
 
-    /// A render that writes a P010 slot's luma words only after a long compute pass whose result they read, so it is
-    /// still running well after its submit returned.
     struct SlowRender {
         spin: wgpu::ComputePipeline,
         write: wgpu::RenderPipeline,
@@ -1463,7 +1388,6 @@ mod tests {
             }
         }
 
-        /// The commands that write `value` into every luma word of `planes`.
         fn commands(
             &self,
             device: &wgpu::Device,
@@ -1512,8 +1436,6 @@ mod tests {
         }
     }
 
-    /// Finding 1 of the ring's review: another thread submitting on wgpu's queue while the export renders must not
-    /// let a frame's copy start before its render is done. Every frame's luma words reach the encoder's frame.
     #[test]
     fn a_frame_is_copied_after_its_render_while_another_thread_submits_on_the_queue() {
         let (gpu, bridge) = bridge();
@@ -1561,7 +1483,6 @@ mod tests {
         );
     }
 
-    /// Submits a render that clears the next slot's luma plane.
     fn clear_frame(gpu: &Gpu, ring: &mut ExportRing) -> (usize, Result<Rendered, ImportError>) {
         let k = ring.begin().expect("a slot");
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
@@ -1587,7 +1508,6 @@ mod tests {
         (k, ring.submit(encoder.finish()))
     }
 
-    /// The references a COM object holds, not counting the one this call takes.
     fn references(object: &impl Interface) -> u32 {
         let unknown: windows::core::IUnknown = object.cast().expect("IUnknown");
         // SAFETY: one AddRef and one Release of a live object.
@@ -1598,9 +1518,6 @@ mod tests {
         }
     }
 
-    /// Finding 2: once a copy was queued and its signal failed, nothing tells when the copy queue is done with the
-    /// slot's textures: the ring takes no more frames and its drop keeps them (on a working device), where a ring whose
-    /// work was all signalled gives them back.
     #[test]
     fn a_ring_whose_copy_signal_failed_takes_no_more_frames_and_keeps_its_textures() {
         let (gpu, bridge) = bridge();
@@ -1647,8 +1564,6 @@ mod tests {
         );
     }
 
-    /// A render wgpu did not submit (here on a device destroyed under the ring) is an error, not a `Rendered` for
-    /// planes nobody drew.
     #[test]
     fn a_render_wgpu_did_not_submit_is_an_error() {
         let (gpu, bridge) = bridge();
@@ -1663,8 +1578,6 @@ mod tests {
         );
     }
 
-    /// Finding 3: a removed device's fences read `u64::MAX` (here signalled by hand on a live device), which is no
-    /// completion: the encoder must not be handed a frame on it.
     #[test]
     fn a_fence_reading_u64_max_is_an_error_not_a_completion() {
         let (_gpu, bridge) = bridge();
@@ -1688,7 +1601,6 @@ mod tests {
     fn slot_pool_evicts_lru_across_resolutions_and_caps_per_key() {
         let mut pool =
             SlotPool::with_limits(2, 16, slot_bytes(PixelFormat::P010, (3840, 2160)) * 2);
-        // 4K P010 fits twice; inserting a 3rd 4K slot evicts the oldest via per-key cap.
         pool.put(PixelFormat::P010, (3840, 2160), 1u32);
         pool.put(PixelFormat::P010, (3840, 2160), 2u32);
         pool.put(PixelFormat::P010, (3840, 2160), 3u32);
@@ -1697,7 +1609,6 @@ mod tests {
         assert_eq!(pool.take(PixelFormat::P010, (3840, 2160)), Some(2));
         assert_eq!(pool.take(PixelFormat::P010, (3840, 2160)), None);
 
-        // Switching to 720p proxy after 4K evicts stale 4K entries once byte budget is exceeded.
         pool.put(PixelFormat::P010, (3840, 2160), 10);
         pool.put(PixelFormat::P010, (3840, 2160), 11);
         pool.put(PixelFormat::Nv12, (1280, 720), 20);

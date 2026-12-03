@@ -14,26 +14,17 @@ interface TimelineViewportState extends TimelineViewportMeasurements {
 interface TimelineViewportActions {
   setViewport: (next: TimelineViewportMeasurements) => void
   setViewportImmediate: (next: TimelineViewportMeasurements) => void
-  /** Request the timeline container to scroll so `frame` is visible. */
   requestScrollToFrame: (frame: number) => void
   clearScrollToFrame: () => void
 }
 
 const EPSILON = 0.5
 
-/**
- * Throttle interval for scroll-only viewport updates. Viewport size changes
- * (resize) always apply immediately; scroll position updates are batched to
- * cut subscriber churn (useClipVisibility, useVisibleItems, etc.) from 60/s
- * to ~20/s. Filmstrip rendering keeps a minimum ~600px overscan window so the
- * throttled viewport can lag briefly without exposing blank leading/trailing edges.
- */
 const SCROLL_THROTTLE_MS = 50
 let lastScrollUpdate = 0
 let pendingViewport: TimelineViewportState | null = null
 let viewportThrottleTimeout: ReturnType<typeof setTimeout> | null = null
 
-/** Reset throttle state — for tests only. */
 export function _resetViewportThrottle() {
   lastScrollUpdate = 0
   pendingViewport = null
@@ -89,7 +80,6 @@ export const useTimelineViewportStore = create<TimelineViewportState & TimelineV
         return
       }
 
-      // Viewport size changes (resize) always apply immediately
       if (!isOnlyScrollChange(current, next)) {
         lastScrollUpdate = performance.now()
         pendingViewport = null
@@ -101,7 +91,6 @@ export const useTimelineViewportStore = create<TimelineViewportState & TimelineV
         return
       }
 
-      // Scroll-only: throttle to SCROLL_THROTTLE_MS to reduce subscriber churn
       const now = performance.now()
       pendingViewport = { ...next, pendingScrollToFrame: current.pendingScrollToFrame }
 

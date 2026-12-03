@@ -1,16 +1,3 @@
-/**
- * Filmstrip Storage
- *
- * Filmstrip frames are persisted in the workspace under the owning media
- * cache directory:
- *   media/{mediaId}/cache/filmstrip/
- *     meta.json - { width, height, isComplete, frameCount }
- *     0.jpg, 1.jpg, 2.jpg, ... (legacy caches may still use .webp)
- *
- * Legacy OPFS filmstrips are read only as a fallback. When encountered,
- * they are hydrated into the workspace so subsequent reads stay unified.
- */
-
 import { createLogger } from '@/shared/logging/logger'
 import { getCacheMigration } from '@/_legacy/infrastructure/storage/cache-version'
 import {
@@ -32,11 +19,10 @@ import {
 const logger = createLogger('FilmstripStorage')
 
 const FILMSTRIP_DIR = 'filmstrips'
-const FRAME_RATE = 1 // Must match worker - 1fps for filmstrip thumbnails
+const FRAME_RATE = 1
 const PRIMARY_FRAME_EXT = 'jpg'
 const LEGACY_FRAME_EXT = 'webp'
 const FRAME_EXTENSIONS = new Set([PRIMARY_FRAME_EXT, LEGACY_FRAME_EXT])
-// v3: tiles are drawn from the nearest keyframe when tiles are wider than the clip's keyframe gap (8.7)
 const FILMSTRIP_FRAME_SCHEMA_VERSION = 3
 const FILMSTRIP_URL_CREATION_SLICE_BUDGET_MS = 4
 
@@ -339,9 +325,6 @@ class FilmstripStorage {
       if (!metadata) return null
       if (!this.ownsFrameUrlOperation(mediaId, urlOperation)) return null
 
-      // Resolve the filmstrip dir once and read all matching files via the
-      // same handle iterator. readBlob-per-path would re-walk the 4-segment
-      // media path for every frame; with N=60 that's 240 wasted lookups.
       const files = await readDirectoryFiles(
         requireWorkspaceRoot(),
         filmstripDir(mediaId),
@@ -427,8 +410,6 @@ class FilmstripStorage {
     const metadata = await this.ensureWorkspaceFilmstrip(mediaId)
     if (!metadata) return []
 
-    // Resolve the dir once and read matching files concurrently — was a
-    // sequential await loop that re-walked the four-segment path per frame.
     const files = await readDirectoryFiles(
       requireWorkspaceRoot(),
       filmstripDir(mediaId),
@@ -536,16 +517,12 @@ class FilmstripStorage {
   }
 
   async clearAll(): Promise<void> {
-    // Invalidate loads that started before or during the clear, including
-    // media that have not published an object URL map yet.
     this.clearGeneration++
     try {
       for (const mediaId of this.objectUrls.keys()) {
         this.revokeUrls(mediaId)
       }
 
-      // In v2, filmstrips live per-media under `media/<id>/cache/filmstrip/`.
-      // Enumerate media dirs and prune each one's filmstrip subtree.
       try {
         const mediaEntries = await listDirectory(requireWorkspaceRoot(), ['media'])
         for (const entry of mediaEntries) {

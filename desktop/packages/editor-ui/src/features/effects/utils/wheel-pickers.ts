@@ -1,17 +1,3 @@
-/**
- * Math for the Resolve-style primaries pickers: auto balance, white-balance
- * eyedropper, and black/white point pickers. Samples are post-grade screen
- * colors (EyeDropper API) or the rendered preview frame, and the solvers
- * compute the gpu-color-wheels params that neutralize the sample under the
- * shader model:
- *   temperature: r += (T/100)*0.1, b -= (T/100)*0.1
- *   tint:        g -= (Ti/100)*0.1, r += (Ti/100)*0.05, b += (Ti/100)*0.05
- *   lift:        c += lift   (additive)
- *   gain:        c *= gain   (multiplicative)
- * One-shot corrections on already-graded samples are approximations — same
- * as Resolve, picking twice converges.
- */
-
 export interface PickedColor {
   r: number
   g: number
@@ -47,18 +33,12 @@ export function luma601({ r, g, b }: PickedColor): number {
   return 0.299 * r + 0.587 * g + 0.114 * b
 }
 
-/**
- * Temp/tint that neutralize the picked color (r' = g' = b' under the shader
- * model), applied relative to the current values.
- */
 export function whiteBalanceFromPick(
   picked: PickedColor,
   currentTemperature: number,
   currentTint: number,
 ): { temperature: number; tint: number } {
-  // r' - b' = (r - b) + 0.2*tau = 0
   const tau = (picked.b - picked.r) / 0.2
-  // g' = (r' + b')/2  =>  g - (r + b)/2 = 0.15*phi
   const phi = (picked.g - (picked.r + picked.b) / 2) / 0.15
   return {
     temperature: clamp(round4(currentTemperature + tau * 100), -WB_LIMIT, WB_LIMIT),
@@ -66,12 +46,10 @@ export function whiteBalanceFromPick(
   }
 }
 
-/** Lift that maps the picked luma to black. */
 export function blackPointFromPick(pickedLuma: number, currentLift: number): number {
   return clamp(round4(currentLift - pickedLuma), LIFT_MIN, LIFT_MAX)
 }
 
-/** Gain that maps the picked luma to white. */
 export function whitePointFromPick(pickedLuma: number, currentGain: number): number {
   return clamp(round4(currentGain / Math.max(pickedLuma, 0.05)), GAIN_MIN, GAIN_MAX)
 }
@@ -83,10 +61,6 @@ export interface AutoBalanceCurrent {
   tint: number
 }
 
-/**
- * Frame-statistics auto balance: stretches the 1st/99th luma percentiles to
- * black/white and removes the average color cast via temp/tint.
- */
 export function autoBalanceFromFrame(
   imageData: Pick<ImageData, 'data' | 'width' | 'height'>,
   current: AutoBalanceCurrent,

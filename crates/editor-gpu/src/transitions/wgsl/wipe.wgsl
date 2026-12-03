@@ -79,18 +79,15 @@ fn wipeFragment(input: VertexOutput) -> @location(0) vec4f {
   let uv = input.uv;
   let dir = u32(params.direction);
 
-  // Sample both textures upfront (uniform control flow required)
   let left = textureSample(leftTex, texSampler, uv);
   let right = textureSample(rightTex, texSampler, uv);
 
-  // Sweep position along the wipe axis (0→1 in sweep direction)
   var sweepPos: f32;
-  if (dir == 0u) { sweepPos = uv.x; }             // from-left
-  else if (dir == 1u) { sweepPos = 1.0 - uv.x; }  // from-right
-  else if (dir == 2u) { sweepPos = uv.y; }         // from-top
-  else { sweepPos = 1.0 - uv.y; }                  // from-bottom
+  if (dir == 0u) { sweepPos = uv.x; }
+  else if (dir == 1u) { sweepPos = 1.0 - uv.x; }
+  else if (dir == 2u) { sweepPos = uv.y; }
+  else { sweepPos = 1.0 - uv.y; }
 
-  // Hard edge: swept region shows incoming, rest shows outgoing
   let t = step(sweepPos, params.progress);
   return mix(left, right, t);
 }

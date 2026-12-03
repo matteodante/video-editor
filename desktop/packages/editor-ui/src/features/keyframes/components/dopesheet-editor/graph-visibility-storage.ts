@@ -1,17 +1,11 @@
 import type { AnimatableProperty } from '@/types/keyframe'
 import { GRAPH_VISIBLE_PROPERTIES_STORAGE_KEY } from './dopesheet-constants'
 
-/**
- * Pick the default visible curve. Prefers a property that actually has a curve
- * to draw (>= 2 keyframes, listed in `graphableProperties`) so the graph is not
- * blank just because the selected/first property has a single keyframe.
- */
 export function getDefaultGraphVisibleProperties(
   properties: AnimatableProperty[],
   selectedProperty: AnimatableProperty | null | undefined,
   graphableProperties: AnimatableProperty[] = properties,
 ): Set<AnimatableProperty> {
-  // Honour the selection when it has a drawable curve.
   if (
     selectedProperty &&
     properties.includes(selectedProperty) &&
@@ -20,13 +14,11 @@ export function getDefaultGraphVisibleProperties(
     return new Set([selectedProperty])
   }
 
-  // Otherwise the first property with a real curve.
   const firstGraphable = graphableProperties.find((property) => properties.includes(property))
   if (firstGraphable) {
     return new Set([firstGraphable])
   }
 
-  // Fall back to the selection / first property even without a full curve.
   if (selectedProperty && properties.includes(selectedProperty)) {
     return new Set([selectedProperty])
   }
@@ -62,10 +54,6 @@ export function loadGraphVisibleProperties(
         typeof property === 'string' && properties.includes(property as AnimatableProperty),
     )
 
-    // Fall back to a default curve when the stored set is empty/stale, or when it
-    // contains only properties that have no drawable curve (e.g. a leftover ["x"]
-    // while the real animation is on width/height) — otherwise the graph reads as
-    // blank for an animated clip.
     const graphable = new Set(graphableProperties)
     const showsAGraphable = normalized.some((property) => graphable.has(property))
     if (normalized.length === 0 || (graphableProperties.length > 0 && !showsAGraphable)) {

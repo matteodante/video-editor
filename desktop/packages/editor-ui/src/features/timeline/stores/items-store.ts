@@ -54,13 +54,6 @@ function getLog() {
   return createLogger('ItemsStore')
 }
 
-/**
- * Items state - timeline clips/items and tracks.
- * This is the core timeline content. Complex cross-domain operations
- * (like removeItems which cascades to transitions/keyframes) are handled
- * by timeline-actions.ts using the command system.
- */
-
 interface ItemsState {
   items: TimelineItem[]
   itemsByTrackId: Record<string, TimelineItem[]>
@@ -75,17 +68,14 @@ interface ItemsState {
 }
 
 interface ItemsActions {
-  // Bulk setters for snapshot restore
   setItems: (items: TimelineItem[]) => void
   setTracks: (tracks: TimelineTrack[]) => void
 
-  // Internal mutations (prefixed with _ to indicate called by command system)
   _addItem: (item: TimelineItem) => void
   _addItems: (items: TimelineItem[]) => void
   _updateItem: (id: string, updates: Partial<TimelineItem>) => void
   _removeItems: (ids: string[]) => void
 
-  // Specialized item operations
   _rippleDeleteItems: (ids: string[]) => void
   _closeGapAtPosition: (trackId: string, frame: number) => void
   _moveItem: (id: string, newFrom: number, newTrackId?: string) => void
@@ -113,7 +103,6 @@ interface ItemsActions {
     options?: RateStretchOptions,
   ) => void
 
-  // Transform operations
   _updateItemTransform: (id: string, transform: Partial<TransformProperties>) => void
   _resetItemTransform: (id: string) => void
   _updateItemsTransform: (ids: string[], transform: Partial<TransformProperties>) => void
@@ -122,7 +111,6 @@ interface ItemsActions {
     itemUpdates?: ReadonlyMap<string, Partial<TimelineItem>>,
   ) => void
 
-  // Effect operations
   _addEffect: (itemId: string, effect: VisualEffect) => void
   _addEffects: (updates: Array<{ itemId: string; effects: VisualEffect[] }>) => void
   _updateEffect: (
@@ -152,22 +140,15 @@ function updateVisualItemEffects(
   return withItemIndexes(nextItems, state)
 }
 
-/** The kinds a rate stretch retimes: video, audio, compositions, and GIF images (by extension). */
 function isRateStretchKind(item: TimelineItem): boolean {
   if (item.type === 'video' || item.type === 'audio' || item.type === 'composition') return true
   return item.type === 'image' && item.label?.toLowerCase().endsWith('.gif') === true
 }
 
-/**
- * For clips with explicit source bounds (split clips and trimmed segments), a rate stretch
- * preserves sourceStart/sourceEnd exactly and only retimes via speed+duration. Recomputing
- * sourceEnd here causes destructive source-span drift over repeated rate-stretch operations.
- */
 function hasExplicitSourceBounds(item: TimelineItem): boolean {
   return item.type !== 'image' && item.sourceEnd !== undefined
 }
 
-/** The speed a rate stretch stores: derived from the fixed span when the bounds are explicit. */
 function rateStretchedSpeed(
   item: TimelineItem,
   finalDuration: number,
@@ -175,14 +156,12 @@ function rateStretchedSpeed(
   timelineFps: number,
 ): number {
   if (!hasExplicitSourceBounds(item)) return newSpeed
-  // Explicit bounds mean the source span is fixed; derive speed from that span.
   const sourceStart = item.sourceStart ?? 0
   const fixedSourceSpan = Math.max(1, (item.sourceEnd ?? sourceStart) - sourceStart)
   const sourceFps = item.sourceFps ?? timelineFps
   return clampSpeed(calculateSpeed(fixedSourceSpan, finalDuration, sourceFps, timelineFps))
 }
 
-/** The clip after a rate stretch: the new length and speed, its source end recomputed only when its bounds are not explicit. */
 function rateStretchedItem(
   item: TimelineItem,
   newFrom: number,
@@ -199,7 +178,6 @@ function rateStretchedItem(
   } as typeof item
   if (hasExplicitSourceBounds(item)) return updatedItem
 
-  // Recalculate sourceEnd only when bounds are not explicitly defined.
   const sourceStart = item.sourceStart ?? 0
   const sourceFps = item.sourceFps ?? timelineFps
   const sourceFramesNeeded = timelineToSourceFrames(
@@ -217,7 +195,6 @@ function rateStretchedItem(
 }
 
 export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => ({
-  // State
   items: [],
   itemsByTrackId: {},
   itemById: {},
@@ -229,7 +206,6 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
   mediaDependencyVersion: 0,
   tracks: [],
 
-  // Bulk setters
   setItems: (items) =>
     set((state) => {
       const normalizedItems = items.map((item) => normalizeFrameFields(item))
@@ -237,34 +213,17 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
     }),
   setTracks: (tracks) =>
     set((state) => {
-      // Preserve object identity for tracks that didn't change. normalizeTrack
-      // always allocates a new object, so without this every setTracks call
-      // (drop, mute, rename, reorder, resize) gives every track a fresh
-      // reference — breaking the identity-based memo on TimelineTrack
-      // (areTrackPropsEqual) and re-rendering every track row. When the caller
-      // passes the existing stored object, normalization is a no-op re-clone, so
-      // reuse the previous reference.
       const previousById = new Map(state.tracks.map((track) => [track.id, track]))
       const sortedTracks = pruneEmptyLayerGroups(tracks)
         .map((track) => {
           const previous = previousById.get(track.id)
           const normalized = previous === track ? previous : normalizeTrack(track)
-          // Height is a local view preference (see utils/track-heights.ts), so
-          // it is always re-derived here rather than read off the track. This is
-          // the single funnel for track writes, which keeps whatever height a
-          // caller happens to carry — a project file, a snapshot restored by
-          // undo, a freshly created track — from leaking into the timeline.
           const height = resolveTrackHeight(normalized.id)
           return normalized.height === height ? normalized : { ...normalized, height }
         })
         .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
-      // Re-derive classic V#/A# labels from the settled stack order so create /
-      // delete history can't leave names out of sequence (e.g. V1, V5, V3, V4).
-      // No-ops (and preserves references) when names already match position.
       const nextTracks = normalizeClassicTrackNames(sortedTracks)
 
-      // If the result is element-wise identical to the current tracks, keep the
-      // same array reference so `s.tracks` selectors don't fire at all.
       const unchanged =
         nextTracks.length === state.tracks.length &&
         nextTracks.every((track, index) => track === state.tracks[index])
@@ -272,21 +231,18 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
       return { tracks: unchanged ? state.tracks : nextTracks }
     }),
 
-  // Add item
   _addItem: (item) =>
     set((state) => {
       const nextItems = [...state.items, normalizeFrameFields(item)]
       return withItemIndexes(nextItems, state)
     }),
 
-  // Add multiple items in one mutation
   _addItems: (items) =>
     set((state) => {
       const nextItems = [...state.items, ...items.map((item) => normalizeFrameFields(item))]
       return withItemIndexes(nextItems, state)
     }),
 
-  // Update item
   _updateItem: (id, updates) => {
     const normalizedUpdates = normalizeItemUpdates(updates)
     return set((state) => {
@@ -297,7 +253,6 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
     })
   },
 
-  // Remove items (simple - cascade handled by timeline-actions)
   _removeItems: (ids) =>
     set((state) => {
       const idsSet = new Set(ids)
@@ -305,7 +260,6 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
       return withItemIndexes(nextItems, state)
     }),
 
-  // Ripple delete: remove items AND shift subsequent items to close gaps
   _rippleDeleteItems: (ids) =>
     set((state) => {
       const idsToDelete = new Set(ids)
@@ -330,7 +284,6 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
       return withItemIndexes(newItems, state)
     }),
 
-  // Close gap at position
   _closeGapAtPosition: (trackId, frame) =>
     set((state) => {
       const targetFrame = roundFrame(frame)
@@ -364,7 +317,6 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
       return withItemIndexes(newItems, state)
     }),
 
-  // Move single item
   _moveItem: (id, newFrom, newTrackId) => {
     const normalizedFrom = roundFrame(newFrom)
     return set((state) => {
@@ -381,7 +333,6 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
     })
   },
 
-  // Move multiple items
   _moveItems: (updates) =>
     set((state) => {
       const updateMap = new Map(updates.map((u) => [u.id, { ...u, from: roundFrame(u.from) }]))
@@ -397,7 +348,6 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
       return withItemIndexes(nextItems, state)
     }),
 
-  // Duplicate items
   _duplicateItems: (itemIds, positions) => {
     const state = get()
     const itemsMap = new Map(state.items.map((i) => [i.id, i]))
@@ -428,9 +378,6 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
         id: crypto.randomUUID(),
         from: roundFrame(position.from),
         trackId: position.trackId,
-        // Give duplicate a new originId so it forms its own group in StableVideoSequence.
-        // Without this, split clips that are duplicated would be grouped with the originals,
-        // causing incorrect sourceStart calculations (can result in negative values).
         originId: crypto.randomUUID(),
         linkedGroupId: original.linkedGroupId
           ? (linkedGroupMap.get(original.linkedGroupId) ??
@@ -464,16 +411,13 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
     return remappedItems
   },
 
-  // Trim item start
   _trimItemStart: (id, trimAmount, options) =>
     set((state) => {
       const nextItems = state.items.map((item) => {
         if (item.id !== id) return item
 
-        // Clamp trim amount to source boundaries and minimum duration
         const timelineFps = useTimelineSettingsStore.getState().fps
         let { clampedAmount } = clampTrimAmount(item, 'start', trimAmount, timelineFps)
-        // Clamp to adjacent items on the same track (allow overlap with transition-linked clips)
         if (!options?.skipAdjacentClamp) {
           const transitionLinkedIds = getTransitionLinkedIds(id)
           clampedAmount = clampToAdjacentItems(
@@ -490,7 +434,6 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
 
         if (newDuration <= 0) return item
 
-        // Calculate source boundary updates for media items
         const sourceUpdate = calculateTrimSourceUpdate(
           item,
           'start',
@@ -499,8 +442,6 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
           timelineFps,
         )
 
-        // Subtitle segments: re-anchor cues to the new `from` and drop cues
-        // that no longer fall inside the visible window.
         const cueUpdate =
           item.type === 'subtitle'
             ? trimSubtitleCuesAtStart(item, clampedAmount, timelineFps)
@@ -517,16 +458,13 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
       return withItemIndexes(nextItems, state)
     }),
 
-  // Trim item end
   _trimItemEnd: (id, trimAmount, options) =>
     set((state) => {
       const nextItems = state.items.map((item) => {
         if (item.id !== id) return item
 
-        // Clamp trim amount to source boundaries and minimum duration
         const timelineFps = useTimelineSettingsStore.getState().fps
         let { clampedAmount } = clampTrimAmount(item, 'end', trimAmount, timelineFps)
-        // Clamp to adjacent items on the same track (allow overlap with transition-linked clips)
         if (!options?.skipAdjacentClamp) {
           const transitionLinkedIds = getTransitionLinkedIds(id)
           clampedAmount = clampToAdjacentItems(
@@ -541,7 +479,6 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
         const newDuration = item.durationInFrames + clampedAmount
         if (newDuration <= 0) return item
 
-        // Calculate source boundary updates for media items
         const sourceUpdate = calculateTrimSourceUpdate(
           item,
           'end',
@@ -550,7 +487,6 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
           timelineFps,
         )
 
-        // Subtitle segments: drop or truncate cues past the new end.
         const cueUpdate =
           item.type === 'subtitle' ? trimSubtitleCuesAtEnd(item, newDuration, timelineFps) : null
 
@@ -564,7 +500,6 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
       return withItemIndexes(nextItems, state)
     }),
 
-  // Split item at frame
   _splitItem: (id, splitFrame) => {
     const state = get()
     const item = state.items.find((i) => i.id === id)
@@ -575,16 +510,12 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
     const itemDuration = roundDuration(item.durationInFrames)
     const itemEnd = itemStart + itemDuration
 
-    // Validate split point is within item
     if (splitAt <= itemStart || splitAt >= itemEnd) return null
 
     const leftDuration = splitAt - itemStart
     const rightDuration = itemEnd - splitAt
-    // Ensure split siblings share a stable lineage key.
-    // Legacy clips may not have originId; fall back to current item ID.
     const splitOriginId = item.originId ?? item.id
 
-    // Create left item (keeps original ID for minimal disruption)
     const leftItem = {
       ...item,
       from: itemStart,
@@ -592,7 +523,6 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
       durationInFrames: leftDuration,
     } as TimelineItem
 
-    // Create right item with new ID
     const rightItem = {
       ...item,
       id: crypto.randomUUID(),
@@ -601,10 +531,6 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
       durationInFrames: rightDuration,
     } as TimelineItem
 
-    // Subtitle segments own their full cue list — partition it at the split
-    // point so neither half references cues outside its window. Cues are
-    // segment-relative seconds (start = 0 at item.from), so we partition
-    // against `leftDuration / fps`.
     if (item.type === 'subtitle') {
       const timelineFps = useTimelineSettingsStore.getState().fps
       const splitSeconds = leftDuration / timelineFps
@@ -614,17 +540,14 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
         const startsBeforeSplit = cue.startSeconds < splitSeconds
         const endsAfterSplit = cue.endSeconds > splitSeconds
         if (startsBeforeSplit && !endsAfterSplit) {
-          // Wholly in the left half.
           leftCues.push(cue)
         } else if (!startsBeforeSplit) {
-          // Wholly in the right half — rebase to the new segment's `from`.
           rightCues.push({
             ...cue,
             startSeconds: cue.startSeconds - splitSeconds,
             endSeconds: cue.endSeconds - splitSeconds,
           })
         } else {
-          // Straddles the cut. Truncate left to splitSeconds, rebase right.
           leftCues.push({ ...cue, endSeconds: splitSeconds })
           rightCues.push({
             ...cue,
@@ -638,7 +561,6 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
       ;(rightItem as typeof item).cues = rightCues
     }
 
-    // Handle sourceStart/sourceEnd for media items (accounting for speed)
     if (isMediaItem(item)) {
       const timelineFps = useTimelineSettingsStore.getState().fps
       const { sourceStart, speed, sourceFps } = getSourceProperties(item)
@@ -653,14 +575,6 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
       )
 
       if (item.isReversed === true) {
-        // Reversed playback runs sourceEnd → sourceStart. The first-played
-        // (timeline-left) half therefore covers the END of the source range,
-        // and the second-played (timeline-right) half covers the START.
-        // The split point in source coords is `sourceEnd - leftSourceFrames`,
-        // i.e. `sourceStart + rightSourceFrames` — NOT the forward split point
-        // (`sourceStart + leftSourceFrames`). They only coincide for 50/50
-        // splits; asymmetric splits need the size of the second-played half
-        // to position the cut correctly.
         const totalSourceFrames = boundaries.right.sourceEnd - sourceStart
         const leftSourceFrames = boundaries.left.sourceEnd - sourceStart
         const rightSourceFrames = totalSourceFrames - leftSourceFrames
@@ -670,10 +584,6 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
         ;(rightItem as typeof item).sourceStart = sourceStart
         ;(rightItem as typeof item).sourceEnd = splitSourcePoint
 
-        // Keep both halves pointed at the parent's reverse-conform so that
-        // playback stays on the smooth forward-through-conform path across
-        // the cut (same as forward-split clips reuse one source). Track each
-        // half's offset into the conform so the runtime reads the right slice.
         if (item.reverseConformPreviewIsSourceLevel === true) {
           leftItem.reverseConformLocalStart = undefined
           rightItem.reverseConformLocalStart = undefined
@@ -683,16 +593,10 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
           rightItem.reverseConformLocalStart = parentConformOffset + leftDuration
         }
       } else {
-        // Explicitly set sourceStart on left item so it has full explicit bounds.
-        // Without this, the left item inherits undefined sourceStart from the original,
-        // breaking hasExplicitSourceBounds detection in _rateStretchItem and causing
-        // rate stretch to use the wrong source duration (full media instead of clip portion).
         ;(leftItem as typeof item).sourceStart = sourceStart
         ;(leftItem as typeof item).sourceEnd = boundaries.left.sourceEnd
         ;(rightItem as typeof item).sourceStart = boundaries.right.sourceStart
         ;(rightItem as typeof item).sourceEnd = boundaries.right.sourceEnd
-        // DroneClean: the exact split — the cut's remainder, a speed curve's windows (design
-        // 7.1, section 4.6) — for a forward media clip; `null` keeps the lines above.
         const exactSplit = splitClipTiming(item, leftDuration, timelineFps)
         if (exactSplit !== null) {
           Object.assign(leftItem, exactSplit.left)
@@ -718,7 +622,6 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
     return { leftItem: normalizeFrameFields(leftItem), rightItem: normalizeFrameFields(rightItem) }
   },
 
-  // Join items
   _joinItems: (itemIds) =>
     set((state) => {
       if (itemIds.length < 2) return state
@@ -729,7 +632,6 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
 
       if (itemsToJoin.length < 2) return state
 
-      // All items must be same type and track
       const firstItem = itemsToJoin[0]!
       const lastItem = itemsToJoin[itemsToJoin.length - 1]!
       const allSameType = itemsToJoin.every((i) => i.type === firstItem.type)
@@ -737,23 +639,17 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
 
       if (!allSameType || !allSameTrack) return state
 
-      // Calculate total duration
       const totalDuration = lastItem.from + lastItem.durationInFrames - firstItem.from
 
-      // Create joined item (using first item as base, but take source/trim end bounds from last item)
-      // This is the inverse of split: first item provides start bounds, last item provides end bounds
       const joinedItem = {
         ...firstItem,
         from: roundFrame(firstItem.from),
         durationInFrames: roundDuration(totalDuration),
-        // Take sourceEnd and trimEnd from the last item to maintain source continuity
         sourceEnd: lastItem.sourceEnd,
         trimEnd: lastItem.trimEnd,
-        // DroneClean: the parts' speed curves end to end (design 7.1, section 4.6).
         ...joinClipTiming(itemsToJoin, totalDuration),
       } as TimelineItem
 
-      // Remove all but first (by timeline position), update first
       const idsToRemove = new Set(itemsToJoin.slice(1).map((i) => i.id))
       const nextItems = state.items
         .filter((i) => !idsToRemove.has(i.id))
@@ -761,7 +657,6 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
       return withItemIndexes(nextItems, state)
     }),
 
-  // Rate stretch item (video, audio, or GIF)
   _rateStretchItem: (id, newFrom, newDuration, newSpeed, options) =>
     set((state) => {
       const finalDuration = roundDuration(newDuration)
@@ -769,14 +664,11 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
       const nextItems = state.items.map((item) => {
         if (item.id !== id || !isRateStretchKind(item)) return item
         const updatedItem = rateStretchedItem(item, newFrom, finalDuration, newSpeed, timelineFps)
-        // DroneClean: a new speed re-authors the mapping — the cut's remainder goes, and the
-        // curve too unless an edge drag keeps it, stretched or refused (design 7.1, 4.6).
         return retimedClip(item, updatedItem, options, timelineFps)
       })
       return withItemIndexes(nextItems, state)
     }),
 
-  // Update item transform
   _updateItemTransform: (id, transform) =>
     set((state) => {
       const nextItems = state.items.map((item) => {
@@ -791,8 +683,6 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
       return withItemIndexes(nextItems, state)
     }),
 
-  // Reset item transform
-  // Note: opacity is intentionally omitted - undefined means "use default (1.0)"
   _resetItemTransform: (id) =>
     set((state) => {
       const nextItems = state.items.map((item) => {
@@ -806,7 +696,6 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
             y: 0,
             scale: 1,
             rotation: 0,
-            // opacity intentionally not set - defaults to 1.0
           },
         }
         return updatedItem as TimelineItem
@@ -814,7 +703,6 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
       return withItemIndexes(nextItems, state)
     }),
 
-  // Update multiple items' transforms
   _updateItemsTransform: (ids, transform) =>
     set((state) => {
       const idsSet = new Set(ids)
@@ -830,7 +718,6 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
       return withItemIndexes(nextItems, state)
     }),
 
-  // Update transforms from map
   _updateItemsTransformMap: (transformsMap, itemUpdates) =>
     set((state) => {
       const nextItems = state.items.map((item) => {
@@ -851,7 +738,6 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
       return withItemIndexes(nextItems, state)
     }),
 
-  // Add effect to item
   _addEffect: (itemId, effect) =>
     set((state) =>
       updateVisualItemEffects(state, itemId, (effects) => {
@@ -864,7 +750,6 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
       }),
     ),
 
-  // Add effects to multiple items
   _addEffects: (updates) =>
     set((state) => {
       const updateMap = new Map(updates.map((u) => [u.itemId, u.effects]))
@@ -872,7 +757,6 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
       const nextItems = state.items.map((item) => {
         const effectsToAdd = updateMap.get(item.id)
         if (!effectsToAdd) return item
-        // Audio items don't support visual effects
         if (item.type === 'audio') return item
 
         const currentEffects = item.effects || []
@@ -890,7 +774,6 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
       return withItemIndexes(nextItems, state)
     }),
 
-  // Update effect
   _updateEffect: (itemId, effectId, updates) =>
     set((state) =>
       updateVisualItemEffects(state, itemId, (effects) =>
@@ -906,7 +789,6 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
       ),
     ),
 
-  // Remove effect
   _removeEffect: (itemId, effectId) =>
     set((state) =>
       updateVisualItemEffects(state, itemId, (effects) =>
@@ -914,7 +796,6 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
       ),
     ),
 
-  // Toggle effect
   _toggleEffect: (itemId, effectId) =>
     set((state) =>
       updateVisualItemEffects(state, itemId, (effects) =>
@@ -924,8 +805,6 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
       ),
     ),
 
-  // Replace the full effects list on multiple items (reorder, paste grade).
-  // Callers are responsible for preserving ids of retained effects.
   _setItemEffects: (updates) =>
     set((state) => {
       const updateMap = new Map(updates.map((u) => [u.itemId, u.effects]))
@@ -933,7 +812,6 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
       const nextItems = state.items.map((item) => {
         const nextEffects = updateMap.get(item.id)
         if (!nextEffects) return item
-        // Audio items don't support visual effects
         if (item.type === 'audio') return item
 
         return {

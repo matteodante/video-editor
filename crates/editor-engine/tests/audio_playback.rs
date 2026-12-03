@@ -69,7 +69,6 @@ fn real_time_audio_mixer_and_headless_output_advance_clock_and_meters() {
     let mut files: HashMap<String, PathBuf> = HashMap::new();
     files.insert("m0".into(), wav_path.clone());
 
-    // Direct block mixer check: active audio gives non-zero stereo meters & speaker monitor mute zeros output.
     let mut mixer = AudioMixer::new(Arc::new(plan.clone()), files.clone());
     let mut block = vec![0.0_f32; BLOCK_FRAMES * 2];
     let m1 = mixer.mix_block(1024, &mut block, 1.0, false);
@@ -81,7 +80,6 @@ fn real_time_audio_mixer_and_headless_output_advance_clock_and_meters() {
     assert!(m2.peak_l > 0.35, "pre-monitor meter still active");
     assert_eq!(block.iter().map(|s| s.abs()).fold(0.0_f32, f32::max), 0.0);
 
-    // Real-time thread output check under headless timer clock (deterministic without host device).
     let out = AudioOutput::spawn_headless(Arc::new(plan), files);
     out.set_monitor(0.8, false);
     out.play_from_frame(0);
@@ -139,7 +137,6 @@ fn play_span_pauses_at_end_loops_at_repeat_and_scales_rate() {
 
     let out = AudioOutput::spawn_headless(Arc::new(plan), files);
 
-    // 1. Out point without repeat: 6 frames @ 24fps = 0.25s = 12_000 samples, then pauses.
     out.play_span(&Span {
         from: 0,
         end: Some(6),
@@ -151,7 +148,6 @@ fn play_span_pauses_at_end_loops_at_repeat_and_scales_rate() {
     assert!(!t_end.playing, "should pause at out point: {t_end:?}");
     assert_eq!(t_end.sample_position, 12_000);
 
-    // 2. Loop span [2..6) @ 24fps (4_000..12_000 samples): keeps playing and wraps.
     out.play_span(&Span {
         from: 0,
         end: Some(6),
@@ -166,7 +162,6 @@ fn play_span_pauses_at_end_loops_at_repeat_and_scales_rate() {
         "loop sample_position must wrap within [4000, 12000]: {t_loop:?}"
     );
 
-    // 3. Single-frame loop [2..3) must ignore repeat and stop cleanly at frame 3 (6_000 samples).
     out.play_span(&Span {
         from: 2,
         end: Some(3),
@@ -181,7 +176,6 @@ fn play_span_pauses_at_end_loops_at_repeat_and_scales_rate() {
     );
     assert_eq!(t_single.sample_position, 6_000);
 
-    // 4. Non-1x rate (2/1): advances sample_position at ~2x (96k samples/s).
     out.play_span(&Span {
         from: 0,
         end: None,

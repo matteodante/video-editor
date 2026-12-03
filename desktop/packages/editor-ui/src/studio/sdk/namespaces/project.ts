@@ -314,9 +314,6 @@ export function createProjectApi(): ProjectApi {
       } catch (error) {
         throw internalError('project.create', 'the project could not be written', error)
       }
-      // The new project becomes the open one; give it its own empty timeline and
-      // its own media library, as the editor does when the form lands on
-      // /editor/$projectId.
       await loadProjectTimeline(
         'project.create',
         'the new project timeline could not be read',
@@ -353,8 +350,6 @@ export function createProjectApi(): ProjectApi {
       } catch (error) {
         throw internalError('project.set', 'the project metadata could not be written', error)
       }
-      // The entry above was captured before the write, when the settings still
-      // held the old rate, so this change undoes together with the metadata.
       if (updates.fps !== undefined) {
         useTimelineSettingsStore.getState().setFps(updates.fps)
       }
@@ -371,7 +366,6 @@ export function createProjectApi(): ProjectApi {
     },
 
     async open(id) {
-      // Read the project first so a failed load leaves the current one in place.
       const stored = await readStoredProject(id, 'project.open')
       requireCurrentSchema(stored)
       await loadProjectTimeline('project.open', 'the project could not be read', id)
@@ -392,9 +386,6 @@ export function createProjectApi(): ProjectApi {
           hint: 'Open or create another project first with studio.project.open(id) or studio.project.create(...).',
         })
       }
-      // FreeCut's own removal path, in its two steps: the trash marker, then the wipe of the
-      // folder with the media nobody else uses. `clearLocalFiles` stays false: the project's
-      // linked folder on the user's disk is never touched.
       try {
         await useProjectStore.getState().deleteProject(id, false)
         await useProjectStore.getState().permanentlyDeleteProject(id)

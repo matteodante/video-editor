@@ -66,11 +66,8 @@ interface DopesheetGraphPaneProps {
   graphRulerUnit: 'frames' | 'seconds'
   autoZoomGraphHeight: boolean
   graphVerticalZoomValue: number
-  /** Hide the graph's own playhead line (the dopesheet draws a shared one). */
   hidePlayhead?: boolean
-  /** Reserve space for the editor's external ruler. */
   subtractRulerHeight?: boolean
-  /** Purpose-built graph canvas for non-scalar semantics such as vector speed. */
   customGraphContent?: ReactNode
 }
 

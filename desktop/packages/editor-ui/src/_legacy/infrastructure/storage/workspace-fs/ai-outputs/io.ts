@@ -1,10 +1,3 @@
-/**
- * Generic CRUD for AI output envelopes under `media/{id}/cache/ai/{kind}.json`.
- *
- * Every per-kind wrapper (transcripts, captions, scenes…) delegates here so
- * the on-disk layout, envelope shape, and error handling stay uniform.
- */
-
 import { createLogger } from '@/shared/logging/logger'
 
 import { requireWorkspaceRoot } from '../root'
@@ -27,11 +20,6 @@ export async function readAiOutput<K extends AiOutputKind>(
   return readAiOutputAt(aiOutputPath(mediaId, kind), kind, `readAiOutput(${mediaId}, ${kind})`)
 }
 
-/**
- * Read an AI output envelope from an arbitrary workspace path. Used by the
- * content-keyed caption cache where the envelope lives under
- * `content/{shard}/{hash}/ai/` rather than `media/{id}/cache/ai/`.
- */
 export async function readAiOutputAt<K extends AiOutputKind>(
   segments: string[],
   kind: K,
@@ -56,21 +44,12 @@ interface WriteInput<K extends AiOutputKind> {
   data: AiOutputPayloads[K]
 }
 
-/**
- * Write an envelope atomically. Sets `createdAt` on first write and updates
- * `updatedAt` every time. Returns the persisted envelope.
- */
 export async function writeAiOutput<K extends AiOutputKind>(
   input: WriteInput<K>,
 ): Promise<AiOutput<K>> {
   return writeAiOutputAt(aiOutputPath(input.mediaId, input.kind), input)
 }
 
-/**
- * Same as {@link writeAiOutput} but at an explicit path. The envelope still
- * records `mediaId` from the input for provenance — for the content-keyed
- * cache, this is the mediaId of the run that populated the cache first.
- */
 export async function writeAiOutputAt<K extends AiOutputKind>(
   segments: string[],
   input: WriteInput<K>,
@@ -117,10 +96,6 @@ export async function deleteAiOutputAt(
   }
 }
 
-/**
- * List every AI output kind present for `mediaId`. Returns the `kind` stems
- * (no extension). Used by cleanup sweeps and debug UIs.
- */
 export async function listAiOutputs(mediaId: string): Promise<AiOutputKind[]> {
   const root = requireWorkspaceRoot()
   try {
@@ -134,10 +109,6 @@ export async function listAiOutputs(mediaId: string): Promise<AiOutputKind[]> {
   }
 }
 
-/**
- * Bulk existence probe. Returns the subset of `mediaIds` that have a saved
- * output of `kind`. Concurrent reads — callers should pre-batch by kind.
- */
 export async function getMediaIdsWithAiOutput(
   mediaIds: string[],
   kind: AiOutputKind,

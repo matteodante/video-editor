@@ -1,64 +1,48 @@
-/**
- * The client configuration the Agent access panel offers to copy (task 2.2
- * slice 7, design §0 decision 1 and §4.1).
- *
- * v1 speaks **stdio only**: every snippet names the app's stdio launcher
- * (`video-editor-mcp`, `.cmd` on Windows) and nothing else: no URL,
- * no port, no token.
- *
- * The texts are clipboard-ready: Claude Code's file is a commented example, so
- * the panel offers the command itself, and the Codex table has no comment line
- * because it is pasted into `~/.codex/config.toml`.
- */
+export type AgentSnippetShell = 'posix' | 'powershell'
 
-/** One client configuration, as the panel shows and copies it. */
 export interface AgentAccessSnippet {
-  /** Stable id, also the React key. */
   readonly id: 'claude-code' | 'codex' | 'generic'
-  /** i18n key of the client's name above the snippet. */
   readonly titleKey: string
-  /** i18n key of the one sentence saying where the snippet goes. */
   readonly descriptionKey: string
-  /** The clipboard text. */
   readonly text: string
 }
 
-/**
- * The launcher path as a shell word: always double-quoted, because every real
- * install path has a space ("Editor.app", "Application Support").
- * Only the characters a POSIX shell or PowerShell would interpret inside double
- * quotes are escaped; backslashes of a Windows path are literal there and are
- * left alone.
- */
-function shellWord(path: string): string {
-  return `"${path.replace(/(["$`])/g, '\\$1')}"`
+function isWindowsPath(path: string): boolean {
+  if (path.startsWith('/')) return false
+  return /^[A-Za-z]:[\\/]/.test(path) || path.startsWith('\\\\') || path.includes('\\')
 }
 
-/**
- * The three snippets for a launcher path. A JSON string is also a TOML basic
- * string for a path (both escape backslashes and quotes the same way), so the
- * Codex table and the JSON use the same quoted value.
- */
-export function agentAccessSnippets(launcherPath: string): AgentAccessSnippet[] {
+function shellWord(path: string, shell: AgentSnippetShell = isWindowsPath(path) ? 'powershell' : 'posix'): string {
+  if (shell === 'powershell') {
+    return `'${path.replace(/'/g, "''")}'`
+  }
+  return `"${path.replace(/(["$`\\])/g, '\\$1')}"`
+}
+
+export function agentAccessSnippets(
+  launcherPath: string,
+  shell?: AgentSnippetShell,
+  serverName = 'video-editor',
+): AgentAccessSnippet[] {
   const quoted = JSON.stringify(launcherPath)
   return [
     {
       id: 'claude-code',
       titleKey: 'settings.agentAccess.snippets.claudeCodeTitle',
       descriptionKey: 'settings.agentAccess.snippets.claudeCode',
-      text: `claude mcp add video-editor -- ${shellWord(launcherPath)}`,
+      text: `claude mcp add ${serverName} -- ${shellWord(launcherPath, shell)}`,
     },
     {
       id: 'codex',
       titleKey: 'settings.agentAccess.snippets.codexTitle',
       descriptionKey: 'settings.agentAccess.snippets.codex',
-      text: `[mcp_servers.video-editor]\ncommand = ${quoted}`,
+      text: `[mcp_servers.${serverName}]\ncommand = ${quoted}`,
     },
     {
       id: 'generic',
       titleKey: 'settings.agentAccess.snippets.genericTitle',
       descriptionKey: 'settings.agentAccess.snippets.generic',
-      text: `{\n  "mcpServers": {\n    "video-editor": {\n      "command": ${quoted}\n    }\n  }\n}`,
+      text: `{\n  "mcpServers": {\n    ${JSON.stringify(serverName)}: {\n      "command": ${quoted}\n    }\n  }\n}`,
     },
   ]
 }

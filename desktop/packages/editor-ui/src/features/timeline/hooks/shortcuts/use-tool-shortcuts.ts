@@ -1,7 +1,3 @@
-/**
- * Tool shortcuts: V (Select), T (Trim Edit), C (Razor), Shift+C (Split at cursor), R (Rate Stretch).
- */
-
 import { useHotkeys } from 'react-hotkeys-hook'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { useItemsStore } from '../../stores/items-store'
@@ -17,7 +13,6 @@ export function useToolShortcuts(callbacks: TimelineShortcutCallbacks) {
   const activeTool = useSelectionStore((s) => s.activeTool)
   const setActiveTool = useSelectionStore((s) => s.setActiveTool)
 
-  // Tool: V - Selection Tool
   useHotkeys(
     hotkeys.SELECTION_TOOL,
     (event) => {
@@ -28,7 +23,6 @@ export function useToolShortcuts(callbacks: TimelineShortcutCallbacks) {
     [setActiveTool],
   )
 
-  // Tool: T - Toggle Trim Edit Tool
   useHotkeys(
     hotkeys.TRIM_EDIT_TOOL,
     (event) => {
@@ -39,7 +33,6 @@ export function useToolShortcuts(callbacks: TimelineShortcutCallbacks) {
     [activeTool, setActiveTool],
   )
 
-  // Tool: C - Toggle Razor/Cut Mode
   useHotkeys(
     hotkeys.RAZOR_TOOL,
     (event) => {
@@ -50,7 +43,6 @@ export function useToolShortcuts(callbacks: TimelineShortcutCallbacks) {
     [activeTool, setActiveTool],
   )
 
-  // Tool: Shift+C - Split hovered item at gray playhead (or main playhead)
   useHotkeys(
     hotkeys.SPLIT_AT_CURSOR,
     (event) => {
@@ -59,7 +51,6 @@ export function useToolShortcuts(callbacks: TimelineShortcutCallbacks) {
       const splitFrame = previewFrame ?? currentFrame
       const { items } = useItemsStore.getState()
 
-      // If hovering over a specific item, split only that item
       if (previewItemId) {
         const item = items.find((i) => i.id === previewItemId)
         if (item && splitFrame > item.from && splitFrame < item.from + item.durationInFrames) {
@@ -74,7 +65,6 @@ export function useToolShortcuts(callbacks: TimelineShortcutCallbacks) {
     [callbacks],
   )
 
-  // Tool: R - Toggle Rate Stretch Tool
   useHotkeys(
     hotkeys.RATE_STRETCH_TOOL,
     (event) => {
@@ -85,7 +75,6 @@ export function useToolShortcuts(callbacks: TimelineShortcutCallbacks) {
     [activeTool, setActiveTool],
   )
 
-  // Tool: Y - Toggle Slip Tool
   useHotkeys(
     hotkeys.SLIP_TOOL,
     (event) => {
@@ -96,7 +85,6 @@ export function useToolShortcuts(callbacks: TimelineShortcutCallbacks) {
     [activeTool, setActiveTool],
   )
 
-  // Tool: U - Toggle Slide Tool
   useHotkeys(
     hotkeys.SLIDE_TOOL,
     (event) => {

@@ -509,7 +509,6 @@ export function FillerRemovalDialog() {
     isOpenRef.current = isOpen
   }, [isOpen])
 
-  // CLAP's first use downloads ≈162 MB (docs/feature-pass.md); say so before the click.
   useEffect(() => {
     if (!isOpen) return
     let cancelled = false

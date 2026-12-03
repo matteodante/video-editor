@@ -1,13 +1,5 @@
-/**
- * Selection summaries for the dopesheet header frame inputs.
- * Pure so the readout can be reasoned about without the sheet around it: which
- * frames a selection covers, and whether they collapse to the single local and
- * global frame the inputs are allowed to commit.
- */
-
 import type { KeyframeMeta } from './dopesheet-types'
 
-/** What the local/global frame inputs can show for the current selection. */
 export interface DopesheetSelectedFrameSummary {
   hasSelection: boolean
   hasMixedFrames: boolean
@@ -15,10 +7,6 @@ export interface DopesheetSelectedFrameSummary {
   globalFrame: number | null
 }
 
-/**
- * Frames of the selected keyframes, in selection order. Ids the sheet no longer
- * renders are skipped, so a stale selection cannot invent a frame.
- */
 export function collectSelectedFrames(
   selectedKeyframeIds: Set<string>,
   keyframeMetaById: Map<string, KeyframeMeta>,
@@ -33,11 +21,6 @@ export function collectSelectedFrames(
   return frames
 }
 
-/**
- * Collapses the collected frames to one local frame (and its global
- * counterpart) when the whole selection sits on a single frame. A mixed or
- * empty selection, or one whose global offset is unknown, reports no frame.
- */
 export function buildSelectedFrameSummary(
   selectedFrames: number[],
   globalFrame: number | null,

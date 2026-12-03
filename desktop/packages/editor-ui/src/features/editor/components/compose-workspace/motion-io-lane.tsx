@@ -16,22 +16,6 @@ import {
 } from '@/shared/timeline/io-range'
 import { formatTimecodeCompact } from '@/shared/utils/time-utils'
 
-/**
- * The Motion ruler's in/out (render range) lane — the same DaVinci-style IO bar
- * the Edit ruler and the Color/Animate mini-timeline render, wired to the
- * Motion time viewport.
- *
- * No state of its own: in/out live in the markers store, which the composition
- * navigation swaps on drill-in and persists onto the SubComposition, so marking
- * a range here marks *this comp's* range and the export dialog's sequence
- * picker renders exactly that window.
- *
- * Unlike the mini-timeline lane (whose axis is always the whole timeline) the
- * Motion axis is zoomable, so a point can sit outside the visible window: the
- * strip is clipped to the window and a handle whose frame is off-screen is not
- * drawn (there is nothing there to grab).
- */
-
 export const MOTION_IO_LANE_HEIGHT = 12
 
 interface MotionIoViewport {
@@ -45,7 +29,6 @@ export const MotionIoLane = memo(function MotionIoLane({
   fps,
 }: {
   viewport: MotionIoViewport
-  /** Last frame the range may reach — the comp end, not the content extent. */
   maxFrame: number
   fps: number
 }) {
@@ -54,8 +37,6 @@ export const MotionIoLane = memo(function MotionIoLane({
   const outPoint = useMarkersStore((s) => s.outPoint)
 
   const laneRef = useRef<HTMLDivElement>(null)
-  // The lane positions via `%`, but the handles need the real visible span in px
-  // so the two grips meet instead of overlapping when the range is narrow.
   const { width: laneWidth, measureRef } = useMeasuredWidth(laneRef)
   const dragCleanupRef = useRef<(() => void) | null>(null)
 
@@ -70,7 +51,6 @@ export const MotionIoLane = memo(function MotionIoLane({
   const inOutRef = useRef({ in: inPoint, out: outPoint })
   inOutRef.current = { in: inPoint, out: outPoint }
 
-  // Tear down an in-flight drag if the lane unmounts mid-gesture.
   useEffect(() => () => dragCleanupRef.current?.(), [])
 
   const frameFromClientX = useCallback((clientX: number): number | null => {
@@ -95,7 +75,6 @@ export const MotionIoLane = memo(function MotionIoLane({
           const frame = frameFromClientX(clientX)
           if (frame === null) return
           setFrame(frame)
-          // Skim the preview to the boundary; out is exclusive, so show out - 1.
           usePlaybackStore
             .getState()
             .setPreviewFrame(side === 'out' ? Math.max(0, frame - 1) : frame)
@@ -114,9 +93,6 @@ export const MotionIoLane = memo(function MotionIoLane({
     [frameFromClientX],
   )
 
-  // Drag the strip body to slide the whole range, preserving its length. No
-  // history per move (mirrors the Edit ruler and mini-timeline); mark dirty once
-  // on release.
   const startRangeDrag = useCallback((event: PointerEvent) => {
     const { in: startIn, out: startOut } = inOutRef.current
     if (startIn === null || startOut === null) return
@@ -142,7 +118,6 @@ export const MotionIoLane = memo(function MotionIoLane({
         if (nextIn === lastIn) return label
         lastIn = nextIn
         setInOutPointsWithoutHistory(nextIn, nextIn + span)
-        // Preview follows the leading edge.
         usePlaybackStore.getState().setPreviewFrame(nextIn)
         return label
       },
@@ -163,7 +138,6 @@ export const MotionIoLane = memo(function MotionIoLane({
   const inPercent = inPoint !== null ? toPercent(inPoint) : null
   const outPercent = outPoint !== null ? toPercent(outPoint) : null
 
-  // Clipped to the visible window — the range may extend past either edge.
   const clippedStart = inPercent !== null ? Math.max(0, Math.min(100, inPercent)) : null
   const clippedEnd = outPercent !== null ? Math.max(0, Math.min(100, outPercent)) : null
   const hasRange = inPoint !== null && outPoint !== null && outPoint > inPoint

@@ -15,7 +15,6 @@ import {
   getTrashedProjectMediaIds,
 } from '@/_legacy/infrastructure/storage'
 import { createProjectObject, duplicateProject } from '../utils/project-helpers'
-// v3: Lazy-load media service for cascade operations
 import { importMediaLibraryService } from '@/features/projects/deps/media-library-contract'
 import { createLogger } from '@/shared/logging/logger'
 import { getEditorExtensions } from '@/extensions'
@@ -23,15 +22,12 @@ import { getEditorExtensions } from '@/extensions'
 const logger = createLogger('ProjectStore')
 
 interface ProjectState {
-  // Data
   projects: Project[]
   currentProject: Project | null
 
-  // UI State
   isLoading: boolean
   error: string | null
 
-  // Search and filter state
   searchQuery: string
   sortField: 'name' | 'createdAt' | 'updatedAt' | 'resolution'
   sortDirection: 'asc' | 'desc'
@@ -40,18 +36,10 @@ interface ProjectState {
 }
 
 interface ProjectActions {
-  // CRUD Operations
   loadProjects: () => Promise<void>
   loadProject: (id: string) => Promise<Project | null>
   createProject: (data: ProjectFormData) => Promise<Project>
   updateProject: (id: string, data: Partial<ProjectFormData>) => Promise<Project>
-  /**
-   * Soft-delete: moves the project to the workspace trash (marker file;
-   * content preserved). Returns the trash state so the caller can surface
-   * an "Undo" toast. External-folder cleanup (`clearLocalFiles`) runs
-   * immediately and has no undo — the user explicitly opted in to
-   * destroying those files.
-   */
   deleteProject: (
     id: string,
     clearLocalFiles?: boolean,
@@ -61,21 +49,13 @@ interface ProjectActions {
     deletedAt: number
     originalName: string
   }>
-  /** Un-trash a project and add it back to the visible list. */
   restoreProject: (id: string) => Promise<void>
-  /**
-   * Permanently remove a trashed project: runs media cleanup for any
-   * media exclusive to this project, then wipes the project directory.
-   * No-op for live projects.
-   */
   permanentlyDeleteProject: (id: string) => Promise<void>
   duplicateProject: (id: string) => Promise<Project>
 
-  // Project folder management
   setProjectRootFolder: (id: string, folderPath: string, folderName?: string) => Promise<void>
   clearProjectRootFolder: (id: string) => Promise<void>
 
-  // State management
   setCurrentProject: (project: Project | null) => void
   setSearchQuery: (query: string) => void
   setSortField: (field: ProjectState['sortField']) => void
@@ -84,14 +64,12 @@ interface ProjectActions {
   setFilterFps: (fps: number | undefined) => void
   clearFilters: () => void
 
-  // Utility
   clearError: () => void
 }
 
 export const useProjectStore = create<ProjectState & ProjectActions>()(
   devtools(
     (set, get) => ({
-      // Initial state
       projects: [],
       currentProject: null,
       isLoading: false,
@@ -102,7 +80,6 @@ export const useProjectStore = create<ProjectState & ProjectActions>()(
       filterResolution: undefined,
       filterFps: undefined,
 
-      // Load all projects from workspace storage
       loadProjects: async () => {
         set({ isLoading: true, error: null })
 
@@ -116,7 +93,6 @@ export const useProjectStore = create<ProjectState & ProjectActions>()(
         }
       },
 
-      // Load a single project by ID
       loadProject: async (id: string) => {
         set({ isLoading: true, error: null })
 
@@ -137,13 +113,11 @@ export const useProjectStore = create<ProjectState & ProjectActions>()(
         }
       },
 
-      // Create a new project with optimistic update
       createProject: async (data: ProjectFormData) => {
         set({ error: null })
 
         const newProject = createProjectObject(data)
 
-        // Optimistic update - add to state immediately
         const previousProjects = get().projects
         set({ projects: [...previousProjects, newProject] })
 
@@ -153,7 +127,6 @@ export const useProjectStore = create<ProjectState & ProjectActions>()(
           getEditorExtensions().telemetry?.track?.('project_created', { width: data.width, height: data.height, fps: data.fps })
           return newProject
         } catch (error) {
-          // Rollback on error
           set({ projects: previousProjects })
 
           const errorMessage = error instanceof Error ? error.message : 'Failed to create project'
@@ -162,7 +135,6 @@ export const useProjectStore = create<ProjectState & ProjectActions>()(
         }
       },
 
-      // Update an existing project with optimistic update
       updateProject: async (id: string, data: Partial<ProjectFormData>) => {
         set({ error: null })
 
@@ -170,7 +142,6 @@ export const useProjectStore = create<ProjectState & ProjectActions>()(
         const currentProject = get().currentProject
         const projectIndex = previousProjects.findIndex((p) => p.id === id)
 
-        // Find the existing project - either in projects array or currentProject
         let existingProject: Project | null = null
         if (projectIndex !== -1) {
           existingProject = previousProjects[projectIndex] ?? null
@@ -196,14 +167,12 @@ export const useProjectStore = create<ProjectState & ProjectActions>()(
           updatedAt: Date.now(),
         }
 
-        // Optimistic update - update projects array if project is there
         if (projectIndex !== -1) {
           const optimisticProjects = [...previousProjects]
           optimisticProjects[projectIndex] = updatedProject
           set({ projects: optimisticProjects })
         }
 
-        // Always update currentProject if it matches
         if (currentProject?.id === id) {
           set({ currentProject: updatedProject })
         }
@@ -211,14 +180,12 @@ export const useProjectStore = create<ProjectState & ProjectActions>()(
         try {
           const updated = await updateProjectDB(id, updatedProject)
 
-          // Update current project with DB result
           if (get().currentProject?.id === id) {
             set({ currentProject: updated })
           }
 
           return updated
         } catch (error) {
-          // Rollback on error
           if (projectIndex !== -1) {
             set({ projects: previousProjects })
           }
@@ -232,8 +199,6 @@ export const useProjectStore = create<ProjectState & ProjectActions>()(
         }
       },
 
-      // Delete a project with optimistic update
-      // v3: Also deletes media associations (with reference counting)
       deleteProject: async (id: string, _clearLocalFiles?: boolean) => {
         set({ error: null })
 
@@ -241,11 +206,9 @@ export const useProjectStore = create<ProjectState & ProjectActions>()(
         const localFilesDeleted = false
         const partialLocalDeletion = false
 
-        // Optimistic update - remove from state immediately
         const optimisticProjects = previousProjects.filter((p) => p.id !== id)
         set({ projects: optimisticProjects })
 
-        // Clear current project if it's the one being deleted
         const previousCurrentProject = get().currentProject
         if (previousCurrentProject?.id === id) {
           set({ currentProject: null })
@@ -253,12 +216,6 @@ export const useProjectStore = create<ProjectState & ProjectActions>()(
 
         try {
 
-          // Soft-delete: move to workspace trash. Media cleanup is
-          // deferred to `permanentlyDeleteProject` — the media files
-          // stay intact so `restoreProject` restores a complete
-          // project. An auto-purge sweep (see `sweepTrashOlderThan`
-          // on bootstrap) runs media cleanup on trashed projects past
-          // their TTL.
           const marker = await softDeleteProject(id)
           set((state) => ({
             projects: state.projects.filter((project) => project.id !== id),
@@ -273,14 +230,12 @@ export const useProjectStore = create<ProjectState & ProjectActions>()(
           }
         } catch (error) {
           if (localFilesDeleted || partialLocalDeletion) {
-            // Local files already deleted (fully or partially) — rolling back the UI would be misleading
             const scope = localFilesDeleted ? 'All local files deleted' : 'Some local files deleted'
             const errorMessage = `${scope} but soft-delete failed — project may be inconsistent`
             logger.error(errorMessage, error)
             set({ error: errorMessage })
             throw new Error(errorMessage, { cause: error })
           }
-          // Rollback on error (safe — no local files were touched)
           set({ projects: previousProjects, currentProject: previousCurrentProject })
 
           const errorMessage = error instanceof Error ? error.message : 'Failed to delete project'
@@ -293,7 +248,6 @@ export const useProjectStore = create<ProjectState & ProjectActions>()(
         set({ error: null })
         try {
           await restoreProjectDB(id)
-          // Refresh the visible list so the restored project reappears.
           const projects = await getAllProjects()
           set({ projects })
         } catch (error) {
@@ -306,11 +260,6 @@ export const useProjectStore = create<ProjectState & ProjectActions>()(
 
       permanentlyDeleteProject: async (id: string) => {
         try {
-          // Read the trashed project's media links so we can clean up
-          // any media that becomes fully-dereferenced once this project
-          // is gone. (deleteAllMediaFromProject reads media-links via
-          // `getProjectMediaIds`, which works for trashed projects too
-          // because media-links.json lives alongside the marker.)
           const mediaIds = await getTrashedProjectMediaIds(id)
           const { mediaLibraryService } = await importMediaLibraryService()
           for (const mediaId of mediaIds) {
@@ -323,8 +272,6 @@ export const useProjectStore = create<ProjectState & ProjectActions>()(
               )
             }
           }
-          // Wipe the project directory. This also drops the trashed
-          // marker along with the rest of the directory.
           await deleteProjectDB(id)
         } catch (error) {
           logger.error(`permanentlyDeleteProject(${id}) failed`, error)
@@ -332,7 +279,6 @@ export const useProjectStore = create<ProjectState & ProjectActions>()(
         }
       },
 
-      // Duplicate an existing project
       duplicateProject: async (id: string) => {
         set({ error: null })
 
@@ -345,15 +291,12 @@ export const useProjectStore = create<ProjectState & ProjectActions>()(
 
         const newProject = duplicateProject(originalProject)
 
-        // Optimistic update
         const previousProjects = get().projects
         set({ projects: [...previousProjects, newProject] })
 
         try {
-          // Create the new project in DB
           await createProjectDB(newProject)
 
-          // Copy media associations from original to new project
           const mediaIds = await getProjectMediaIds(id)
           for (const mediaId of mediaIds) {
             await associateMediaWithProject(newProject.id, mediaId)
@@ -361,7 +304,6 @@ export const useProjectStore = create<ProjectState & ProjectActions>()(
 
           return newProject
         } catch (error) {
-          // Rollback on error
           set({ projects: previousProjects })
 
           const errorMessage =
@@ -371,7 +313,6 @@ export const useProjectStore = create<ProjectState & ProjectActions>()(
         }
       },
 
-      // Project folder management
       setProjectRootFolder: async (id: string, folderPath: string, folderName?: string) => {
         const previousProjects = get().projects
         const currentProject = get().currentProject
@@ -440,7 +381,6 @@ export const useProjectStore = create<ProjectState & ProjectActions>()(
         }
       },
 
-      // State setters
       setCurrentProject: (project) => set({ currentProject: project }),
       setSearchQuery: (query) => set({ searchQuery: query }),
       setSortField: (field) => set({ sortField: field }),
@@ -456,7 +396,6 @@ export const useProjectStore = create<ProjectState & ProjectActions>()(
       clearError: () => set({ error: null }),
     }),
     {
-      // Devtools options
       name: 'ProjectStore',
       enabled: import.meta.env.DEV,
     },

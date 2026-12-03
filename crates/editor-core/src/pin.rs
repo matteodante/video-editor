@@ -1,23 +1,16 @@
-//! Corner pin (`CornerPin`, homography, and single-quad [`editor_types::compose::PinMesh`]):
-//! four corner offsets scaled by the target box over their recorded reference size, mapped via
-//! projective homography from `[0..w, 0..h]` onto the pinned quad (`editor_gpu::compositing::pin`).
-
 use editor_types::compose::PinMesh;
 use serde_json::Value;
 
-/// A stored corner pin (`TimelineItemCornerPin`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CornerPin {
     pub top_left: [f64; 2],
     pub top_right: [f64; 2],
     pub bottom_right: [f64; 2],
     pub bottom_left: [f64; 2],
-    /// The size the offsets were set at (`referenceWidth`, `referenceHeight`), each when above 1e-6.
     pub reference: [Option<f64>; 2],
 }
 
 impl CornerPin {
-    /// The item's `cornerPin`.
     pub fn parse(v: &Value, what: &str) -> Result<CornerPin, String> {
         Self::parse_with_warnings(v, what, &mut Vec::new())
     }
@@ -67,7 +60,6 @@ impl CornerPin {
         })
     }
 
-    /// `hasCornerPin`: any offset not zero (an all-zero pin draws the item as if it had none).
     pub fn moves(&self) -> bool {
         [
             self.top_left,
@@ -79,7 +71,6 @@ impl CornerPin {
         .any(|[x, y]| *x != 0.0 || *y != 0.0)
     }
 
-    /// `resolveCornerPinForSize`: the offsets for a picture of `width` × `height`.
     pub fn for_size(&self, width: f64, height: f64) -> CornerPin {
         let rw = self.reference[0].unwrap_or(width);
         let rh = self.reference[1].unwrap_or(height);
@@ -96,8 +87,6 @@ impl CornerPin {
     }
 }
 
-/// `computeCornerPinHomography`: from the rectangle (0, 0)-(w, h) onto the pinned quad, row-major; the identity when the
-/// quad is degenerate.
 pub fn homography(w: f64, h: f64, pin: &CornerPin) -> [f64; 9] {
     let (x0, y0) = (pin.top_left[0], pin.top_left[1]);
     let (x1, y1) = (w + pin.top_right[0], pin.top_right[1]);
@@ -128,7 +117,6 @@ pub fn homography(w: f64, h: f64, pin: &CornerPin) -> [f64; 9] {
     ]
 }
 
-/// `invertCornerPinHomography`.
 pub fn invert(m: &[f64; 9]) -> Option<[f64; 9]> {
     let [a, b, c, d, e, f, g, h, i] = *m;
     let ca = e * i - f * h;
@@ -158,7 +146,6 @@ pub fn invert(m: &[f64; 9]) -> Option<[f64; 9]> {
     ])
 }
 
-/// `projectPoint`: a point of the picture through `h` (the point itself where the projection meets infinity).
 fn project(h: &[f64; 9], x: f64, y: f64) -> (f64, f64) {
     let pw = h[6] * x + h[7] * y + h[8];
     if pw.abs() < 1e-10 {
@@ -170,8 +157,6 @@ fn project(h: &[f64; 9], x: f64, y: f64) -> (f64, f64) {
     )
 }
 
-/// Build a single-quad projective [`PinMesh`] mapping `[0..w, 0..h]` placed at `origin`
-/// onto the pinned quad (`source` defaults to `[0, 0, w, h]`).
 pub fn mesh(w: f64, h: f64, pin: &CornerPin, origin: (f64, f64)) -> Result<PinMesh, String> {
     let hm = homography(w, h, pin);
     let inverse = invert(&hm).ok_or("its corner pin cannot be inverted")?;

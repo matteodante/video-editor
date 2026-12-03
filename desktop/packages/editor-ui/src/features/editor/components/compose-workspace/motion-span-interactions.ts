@@ -21,7 +21,6 @@ export function clearSpanDragVisuals(elements: readonly HTMLElement[]): void {
   }
 }
 
-/** Ref slots the drag owns; they live with the component so its render tree can share them. */
 export interface MotionSpanDragState {
   dragRef: { current: SpanDragState | null }
   visualsRef: { current: HTMLElement[] }
@@ -47,7 +46,6 @@ export interface MotionSpanDragCommands {
   cancel: (event: React.PointerEvent<HTMLButtonElement>) => void
 }
 
-/** The drag's fixed geometry: the items moving and every visual that previews them. */
 function collectDragVisuals(
   origin: HTMLElement,
   itemIds: string[],
@@ -64,7 +62,6 @@ function collectDragVisuals(
   return [...visuals]
 }
 
-/** Touching a span selects it (or the whole dragged set) before the drag starts. */
 function selectDraggedItems(
   deps: MotionSpanDragDeps,
   event: React.PointerEvent<HTMLButtonElement>,
@@ -80,15 +77,6 @@ function selectDraggedItems(
   })
 }
 
-/**
- * Dragging one or more layer spans along the time axis.
- *
- * The drag previews by writing inline transforms to the row's drag visuals and
- * commits a single `moveItems` on release, so a drag is one undoable step. The
- * delta is clamped per drag to the group's own bounds: no item may start before
- * frame 0 or end past the composition, which is why the clamp is computed from
- * every dragged item rather than the one under the pointer.
- */
 export function createMotionSpanDragCommands(input: {
   state: MotionSpanDragState
   deps: MotionSpanDragDeps
@@ -202,7 +190,6 @@ export interface SpanTrimState {
   timelineVisuals: HTMLElement[]
 }
 
-/** The segment and lane a trim is about to resize, or null when there is none. */
 function resolveSpanTrimTarget(event: React.PointerEvent<HTMLSpanElement>): {
   laneWidth: number
   segment: HTMLButtonElement
@@ -222,7 +209,6 @@ function resolveSpanTrimTarget(event: React.PointerEvent<HTMLSpanElement>): {
   return { laneWidth, segment, segmentRect: segment.getBoundingClientRect(), timelineVisuals }
 }
 
-/** Previews a trim by resizing the dragged edge; the opposite edge stays put. */
 function applySpanTrimVisuals(trim: SpanTrimState, visibleFrameRange: number): void {
   const offsetPx = (trim.deltaFrames / visibleFrameRange) * trim.laneWidth
   trim.segment.style.transform =
@@ -241,10 +227,6 @@ export function clearSpanTrimVisuals(trim: SpanTrimState): void {
   clearSpanDragVisuals(trim.timelineVisuals)
 }
 
-/**
- * The trim delta, clamped so the edge cannot cross its own opposite edge or run
- * past the composition, in authored frames rather than pixels.
- */
 function resolveTrimDelta(input: {
   clientDeltaX: number
   laneWidth: number
@@ -286,14 +268,6 @@ export interface MotionSpanTrimCommands {
   cancel: (event: React.PointerEvent<HTMLSpanElement>) => void
 }
 
-/**
- * Trimming a layer span from either edge.
- *
- * Like the drag, the trim previews on the next animation frame and commits once
- * on release, so each edge drag is one undoable step. The commit is linked
- * (`forceLinked`), because trimming one end of a linked pair without the other
- * would desynchronise them.
- */
 export function createMotionSpanTrimCommands(input: {
   state: MotionSpanTrimState
   deps: MotionSpanTrimDeps

@@ -13,13 +13,6 @@ import { useSettingsStore, type CaptionSearchMode } from '../deps/settings'
 import { useSceneBrowserStore } from '../stores/scene-browser-store'
 import { LibraryPaletteGrid } from './library-palette-grid'
 
-/**
- * Row-1 toggles: Color mode, and (when not in color mode) the
- * semantic/keyword search-mode switch. Lifted out of the input field so
- * the scene browser header can keep all pill-shaped controls on one
- * line with the scope selector and the analyze menu, and push the
- * actual input surface to a second row.
- */
 export function SceneSearchModeButtons({ compact = false }: { compact?: boolean }) {
   const { t } = useTranslation()
   const colorMode = useSceneBrowserStore((s) => s.colorMode)
@@ -115,11 +108,6 @@ export function SceneSearchModeButtons({ compact = false }: { compact?: boolean 
   )
 }
 
-/**
- * Row-2 input surface: text search when in caption-search mode, palette
- * grid when in color mode. Sized to fill the browser header's second
- * row on its own.
- */
 export function SceneSearchField() {
   const { t } = useTranslation()
   const query = useSceneBrowserStore((s) => s.query)

@@ -1,9 +1,3 @@
-//! Optical flow and the frame between two frames (designs 11.12 and 11.24), ported from 0.1.11's
-//! `studio/src/studio/optical-flow/{flow,scale}.ts`: the same WGSL (copied unchanged into `wgsl/` by
-//! `v2/tools/extract-wgsl.ts`), the same dispatches in the same order, the same uniforms. A coarse-to-fine
-//! Lucas-Kanade flow on luma both ways (`measure`), then a forward warp to the phase and the made frame
-//! (`interpolate`). The CPU twin of 0.1.11 is the oracle (`v2/gates/b1-optical-flow`).
-
 use wgpu::util::DeviceExt;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -12,14 +6,12 @@ pub struct FlowSize {
     pub height: u32,
 }
 
-/// How finely the flow follows the motion: `High` measures at twice the size.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FlowDetail {
     Normal,
     High,
 }
 
-/// What is shown where neither frame can be trusted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FlowEdges {
     Mix,
@@ -78,7 +70,6 @@ pub fn flow_levels(finest: FlowSize) -> Vec<FlowSize> {
     levels
 }
 
-/// Lucas-Kanade rounds and window radius at a level (`level` 0 is the finest).
 pub fn level_work(level: usize, count: usize) -> (usize, i32) {
     let from_top = count - 1 - level;
     let rounds = if from_top < 3 {
@@ -91,7 +82,6 @@ pub fn level_work(level: usize, count: usize) -> (usize, i32) {
     (rounds, if level <= 1 { 2 } else { 3 })
 }
 
-/// How the splat packs its 32-bit key: (index bits, difference steps a level, largest difference).
 pub fn splat_packing_for(flow_pixels: u32) -> (u32, f32, u32) {
     if flow_pixels <= 1 << 21 {
         (21, 4.0, 1023)
@@ -136,7 +126,6 @@ const KERNELS: [(Kernel, &str); 12] = [
 ];
 const INTERPOLATE_WGSL: &str = include_str!("wgsl/flow_interpolate.wgsl");
 
-/// A uniform word: unsigned, signed or float, written little-endian like 0.1.11's `writeWords`.
 #[derive(Clone, Copy)]
 enum Word {
     U(u32),
@@ -171,7 +160,6 @@ struct Recorded {
     y: u32,
 }
 
-/// The four buffers one gap's flow lives in: both directions at the finest level and both lumas.
 pub struct GapFlow {
     pub forward: wgpu::Buffer,
     pub backward: wgpu::Buffer,
@@ -207,7 +195,6 @@ const SCRATCH: wgpu::BufferUsages = wgpu::BufferUsages::STORAGE
     .union(wgpu::BufferUsages::COPY_DST);
 
 impl OpticalFlow {
-    /// The flow for frames of `frame_size` (`rgba16float` textures), drawing made frames in `format`.
     pub fn new(
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
@@ -608,7 +595,6 @@ impl OpticalFlow {
         }
     }
 
-    /// Both directions of the flow between `first` and `second` (rgba16float frames of `frame_size`).
     pub fn measure(
         &self,
         device: &wgpu::Device,
@@ -619,8 +605,6 @@ impl OpticalFlow {
         self.measure_into(device, encoder, first, second, None)
     }
 
-    /// As [`Self::measure`], into `reuse`'s buffers when given (a gap of this flow no longer needed; every byte of them
-    /// is written again) instead of four new ones.
     pub fn measure_into(
         &self,
         device: &wgpu::Device,
@@ -705,7 +689,6 @@ impl OpticalFlow {
         flow
     }
 
-    /// The frame at `phase` (strictly between 0 and 1) between `first` and `second`, drawn into `output`.
     #[allow(clippy::too_many_arguments)]
     pub fn interpolate(
         &self,

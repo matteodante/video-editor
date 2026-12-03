@@ -1,8 +1,3 @@
-//! Keyframes against 0.1.11's own answers (`tests/fixtures/keyframes-0.1.11.json`, made by
-//! `v2/tools/keyframes-fixture.mjs` running studio/'s code): easings, scalar and coupled lanes, an item's transform and
-//! its crop, every value equal to its bits, except where `exp`, `cos`, `sin` or `hypot` is in the chain (a spring, a
-//! temporal ease), whose last bits V8 and Rust's libm may round differently: there within 1e-12.
-
 use editor_core::keyframes::{
     ItemKeyframes, Property, VectorProperty, animated_crop, apply_easing, apply_easing_config,
     interpolate, interpolate_vector, parse_item_keyframes,
@@ -18,7 +13,6 @@ fn f(v: &Value) -> f64 {
     v.as_f64().expect("a number")
 }
 
-/// `got` equal to `want` to the bit, or within 1e-12 when the chain runs through a transcendental function.
 fn same(got: f64, want: f64, loose: bool, what: &str) {
     if loose {
         assert!(
@@ -34,7 +28,6 @@ fn same(got: f64, want: f64, loose: bool, what: &str) {
     }
 }
 
-/// A lane's keyframes as an item's keyframes entry would hold them, through the reader.
 fn lanes(properties: Value, vectors: Value) -> ItemKeyframes {
     parse_item_keyframes(
         &json!({ "itemId": "i", "properties": properties, "vectorProperties": vectors }),
@@ -271,7 +264,6 @@ fn the_reader_refuses_what_v2_does_not_evaluate() {
             json!({ "itemId": "i", "properties": [{ "property": "letterSpacing", "keyframes": [] }] }),
             "letterSpacing",
         ),
-        // a link or an expression on a shape's property while enabled, a property 0.1.11 does not have
         (
             json!({ "itemId": "i", "properties": [], "propertyLinks": [{ "type": "link", "targetProperty": "x", "sourceItemId": "s", "sourceProperty": "trimPathEnd", "enabled": true, "timeOffsetFrames": 0 }] }),
             "trimPathEnd",
@@ -292,7 +284,6 @@ fn the_reader_refuses_what_v2_does_not_evaluate() {
         let e = parse_item_keyframes(&entry).unwrap_err();
         assert!(e.contains(needle), "{e} should name {needle}");
     }
-    // the editor's own flags are taken and ignored
     assert!(
         parse_item_keyframes(&json!({ "itemId": "i", "animationVersion": 2, "properties": [], "separatedVectorProperties": ["position"] }))
             .is_ok()

@@ -60,9 +60,6 @@ export function applyTransformOverride(
   return {
     ...baseTransform,
     ...override,
-    // An explicitly present undefined anchor is the gizmo's signal that this
-    // axis is authored implicitly. Recenter it against the preview dimensions
-    // instead of retaining the resolved center from drag start.
     anchorX:
       hasAnchorX && override.anchorX === undefined
         ? (override.width ?? baseTransform.width) / 2
@@ -98,8 +95,6 @@ export function resolveItemTransformAtRelativeFrame(
       ? resolveAnimatedTransform(baseResolved, keyframes, relativeFrame, expressionContext)
       : baseResolved
 
-  // Named additive animation layers compose after the base lanes; continuous
-  // procedural modifiers then run on that result before preview overrides win.
   const layeredResolved = applyMotionAnimationLayers(
     animatedResolved,
     item.motionLayers,
@@ -207,13 +202,6 @@ export function resolveActiveShapeMasksAtFrame(
     })
 }
 
-/**
- * Select a stable clock snapshot while no mask is active.
- *
- * Active masks can animate, so their actual frame must flow through. Outside
- * every mask range, only crossing a mask boundary can change the resolved mask
- * set. Negative tokens distinguish those inactive regions from real frames.
- */
 export function selectMaskRenderFrame(
   masks: Array<ShapeItem | ShapeMaskWithTrackOrder>,
   frame: number,
@@ -265,11 +253,6 @@ export function resolveFrameCompositionScene({
   }
 }
 
-/**
- * Create a renderer-scoped scene cache.
- * Cache hits require the same frame, revision token, render plan, canvas,
- * and preview callback identities.
- */
 export function createFrameCompositionSceneCache(): FrameCompositionSceneCache {
   let cachedScene: FrameCompositionScene | null = null
   let cachedFrame = -1

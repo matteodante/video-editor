@@ -73,10 +73,6 @@ function buildSampledCurvePath(points: GpuCurvesControlPoint[], size: number): s
   return segments.join(' ')
 }
 
-/**
- * Endpoints keep their x locked to 0/1 (y free); interior points stay strictly
- * ordered by clamping x between their neighbors with a minimum gap.
- */
 function clampDraggedPoint(
   points: GpuCurvesControlPoint[],
   index: number,
@@ -151,7 +147,6 @@ export const GpuCurvesPanel = memo(function GpuCurvesPanel({
 }: GpuCurvesPanelProps) {
   const { t } = useTranslation()
   const isDock = layout === 'dock'
-  // Collapse only in the sidebar — the dock is the dedicated grading surface.
   const allowCollapse = collapsible && !isDock
   const [collapsed, setCollapsed] = useState(allowCollapse)
   const showBody = !(allowCollapse && collapsed)
@@ -310,7 +305,6 @@ export const GpuCurvesPanel = memo(function GpuCurvesPanel({
       const isEndpoint = index === 0 || index === points.length - 1
 
       if (event.detail >= 2) {
-        // Double-click removes interior points; endpoints are fixed.
         if (isEndpoint) return
         const nextPoints = points.filter((_, pointIndex) => pointIndex !== index)
         updateChannelDraft(activeChannel, nextPoints)
@@ -387,7 +381,6 @@ export const GpuCurvesPanel = memo(function GpuCurvesPanel({
         [getGpuCurvesPointsParamKey(activeChannel)]: serializeGpuCurvesChannelPoints(nextPoints),
       })
 
-      // The new point is grabbed immediately; mouseup commits it.
       dragRef.current = { channel: activeChannel, index: insertIndex }
       setDragging(true)
     },

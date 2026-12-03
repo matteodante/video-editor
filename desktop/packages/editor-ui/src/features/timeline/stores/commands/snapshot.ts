@@ -81,10 +81,6 @@ function restoreProjectMetadata(snapshot: TimelineSnapshot): void {
   })
 }
 
-/**
- * Capture a snapshot of all timeline state.
- * This is called before executing commands to enable undo.
- */
 export function captureSnapshot(): TimelineSnapshot {
   const itemsState = useItemsStore.getState()
   const transitionsState = useTransitionsStore.getState()
@@ -117,30 +113,17 @@ export function captureSnapshot(): TimelineSnapshot {
   }
 }
 
-/**
- * Restore all timeline state from a snapshot.
- * This is called during undo/redo to revert to a previous state.
- * All stores are updated synchronously to avoid inconsistent intermediate states.
- */
 export function restoreSnapshot(snapshot: TimelineSnapshot): void {
-  // Restore items and tracks
   useItemsStore.getState().setItems(snapshot.items)
   useItemsStore.getState().setTracks(snapshot.tracks)
 
-  // Restore transitions
   useTransitionsStore.getState().setTransitions(snapshot.transitions)
 
-  // Restore keyframes
   useKeyframesStore.getState().setKeyframes(snapshot.keyframes)
 
-  // Restore compositions + their standalone-timeline tab membership together,
-  // so undoing a sequence creation removes the tab id instead of dangling it.
-  // Ahead of the in/out sanitize below: inside a composition the range is bounded
-  // by that comp's canvas, so its restored duration has to be in place first.
   useCompositionsStore.getState().setCompositions(snapshot.compositions)
   useSequencesStore.getState().setTopLevelSequenceIds(snapshot.topLevelSequenceIds)
 
-  // Restore markers and in/out points
   useMarkersStore.getState().setMarkers(snapshot.markers)
   const sanitizedInOutPoints = sanitizeInOutPoints({
     inPoint: snapshot.inPoint,
@@ -150,25 +133,17 @@ export function restoreSnapshot(snapshot: TimelineSnapshot): void {
   useMarkersStore.getState().setInPoint(sanitizedInOutPoints.inPoint)
   useMarkersStore.getState().setOutPoint(sanitizedInOutPoints.outPoint)
 
-  // Restore settings
   useTimelineSettingsStore.getState().setFps(snapshot.fps)
   useTimelineSettingsStore.getState().setScrollPosition(snapshot.scrollPosition)
   useTimelineSettingsStore.getState().setSnapEnabled(snapshot.snapEnabled)
 
-  // Restore playhead position
   usePlaybackStore.getState().setCurrentFrame(snapshot.currentFrame)
   usePlaybackStore.getState().setBusAudioEq(snapshot.busAudioEq)
   usePlaybackStore.getState().setMasterBusDb(snapshot.masterBusDb ?? 0)
 
-  // Restore current project metadata so canvas/project changes undo with the editor history.
   restoreProjectMetadata(snapshot)
 }
 
-/**
- * Check if two snapshots are equal (for deduplication).
- * Uses reference equality for most fields; busAudioEq uses JSON.stringify
- * for deep comparison because it may be structurally equal across restores.
- */
 export function snapshotsEqual(a: TimelineSnapshot, b: TimelineSnapshot): boolean {
   return (
     a.items === b.items &&

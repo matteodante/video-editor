@@ -1,11 +1,3 @@
-/**
- * Project Bundle Import Service
- *
- * Imports a .freecut.zip bundle (ZIP archive) and creates a project with media.
- * Media files are extracted to a user-selected directory and referenced via
- * FileSystemFileHandle for local-first storage.
- */
-
 import { unzip } from 'fflate'
 import type { Project } from '@/types/project'
 import type { MediaMetadata, ThumbnailData } from '@/types/storage'
@@ -35,15 +27,6 @@ import { getEditorExtensions } from '@/extensions'
 
 const logger = createLogger('BundleImportService')
 
-/**
- * Import a project bundle
- *
- * @param file - The .freecut.zip bundle file to import
- * @param destinationDirectory - Directory where media files will be extracted (must be provided by caller)
- * @param options - Import options (new name, etc.)
- * @param onProgress - Progress callback
- * @returns Import result with project and media counts
- */
 export async function importProjectBundle(
   file: File,
   destinationDirectory: FileSystemDirectoryHandle,
@@ -52,7 +35,6 @@ export async function importProjectBundle(
 ): Promise<ImportResult> {
   const conflicts: ImportConflict[] = []
 
-  // Step 1: Validate bundle
   onProgress?.({ percent: 0, stage: 'validating' })
   const validation = await validateBundle(file)
   if (!validation.valid || !validation.manifest) {
@@ -62,20 +44,17 @@ export async function importProjectBundle(
   const manifest = validation.manifest
   onProgress?.({ percent: 10, stage: 'validating' })
 
-  // Step 2: Unzip bundle to memory
   const files = await unzipBundle(file)
   const bundleProject = JSON.parse(new TextDecoder().decode(files['project.json'])) as BundleProject
 
-  // Step 3: Create project subdirectory in destination
   const projectName = options.newProjectName ?? bundleProject.name
   const projectDir = await fileSystemService.getOrCreateSubdirectory(
     destinationDirectory,
     projectName,
   )
 
-  // Step 5: Extract and import media files
   onProgress?.({ percent: 20, stage: 'extracting' })
-  const mediaIdMap = new Map<string, string>() // originalId -> newId
+  const mediaIdMap = new Map<string, string>()
   const totalMedia = manifest.media.length
   let imported = 0
   let skipped = 0
@@ -90,7 +69,6 @@ export async function importProjectBundle(
     })
 
     try {
-      // Get the file data from the unzipped bundle
       const fileData = files[entry.relativePath]
       if (!fileData) {
         logger.warn(`Missing file in bundle: ${entry.relativePath}`)
@@ -98,17 +76,13 @@ export async function importProjectBundle(
         continue
       }
 
-      // Generate unique filename if needed
       const uniqueFileName = await fileSystemService.getUniqueFileName(projectDir, entry.fileName)
 
-      // Write file to destination directory
       const fileHandle = await fileSystemService.writeFile(projectDir, uniqueFileName, fileData)
 
-      // Create new media ID
       const newMediaId = crypto.randomUUID()
       mediaIdMap.set(entry.originalId, newMediaId)
 
-      // Generate thumbnail from the extracted file
       onProgress?.({
         percent,
         stage: 'importing_media',
@@ -132,10 +106,8 @@ export async function importProjectBundle(
         await saveThumbnail(thumbnailData)
       } catch (thumbnailError) {
         logger.warn(`Failed to generate thumbnail for ${entry.fileName}:`, thumbnailError)
-        // Continue without thumbnail - not critical
       }
 
-      // Create media metadata entry
       const mediaMetadata: MediaMetadata = {
         id: newMediaId,
         storageType: 'handle',
@@ -170,14 +142,12 @@ export async function importProjectBundle(
     }
   }
 
-  // Step 5b: Restore extension-owned bundle assets (e.g. cleaned shadow pieces)
   await getEditorExtensions().mediaLifecycle?.restoreBundleExtras?.(
     manifest.shadowPieces,
     files,
     mediaIdMap,
   )
 
-  // Step 6: Create project with remapped timeline
   onProgress?.({ percent: 85, stage: 'linking' })
 
   const newProjectId = crypto.randomUUID()
@@ -193,7 +163,6 @@ export async function importProjectBundle(
     duration: bundleProject.duration,
     thumbnail: bundleProject.thumbnail,
     metadata: bundleProject.metadata,
-    // Store the project folder display name for smarter relinking and path display
     rootFolderName: projectName,
     timeline: restoreShadowTimeline(
       restoreTimelineFromBundle(bundleProject.timeline, mediaIdMap),
@@ -203,7 +172,6 @@ export async function importProjectBundle(
 
   await createProject(project)
 
-  // Step 7: Restore project cover thumbnail if exists in bundle
   const coverData = files['cover.jpg']
   if (coverData) {
     try {
@@ -213,14 +181,10 @@ export async function importProjectBundle(
       project.thumbnailId = thumbnailId
       await updateProject(newProjectId, { thumbnailId })
     } catch (err) {
-      // Thumbnail restoration is optional, continue without it
       logger.warn('Could not restore project thumbnail:', err)
     }
   }
 
-  // Step 7b: Restore animation presets only when the manifest declares them —
-  // an undeclared sidecar isn't covered by the manifest checksum, so it is not
-  // trusted. Absent → empty set; a malformed declared file is sanitized.
   const presetsPath = manifest.animationPresets?.relativePath
   const presetsData = presetsPath ? files[presetsPath] : undefined
   if (presetsData) {
@@ -231,12 +195,10 @@ export async function importProjectBundle(
         await saveAnimationPresets(newProjectId, presets)
       }
     } catch (err) {
-      // Malformed presets file must not abort the import.
       logger.warn('Could not restore animation presets:', err)
     }
   }
 
-  // Step 8: Associate all imported media with the project
   onProgress?.({ percent: 95, stage: 'linking' })
 
   for (const [, newMediaId] of mediaIdMap) {
@@ -253,7 +215,6 @@ export async function importProjectBundle(
   }
 }
 
-/** The restored timeline with its shadow pieces' paths pointed at the imported media. */
 function restoreShadowTimeline(
   timeline: Project['timeline'],
   mediaIdMap: Map<string, string>,
@@ -263,9 +224,6 @@ function restoreShadowTimeline(
   return remap ? remap(timeline, mediaIdMap) : timeline
 }
 
-/**
- * Unzip a bundle file to memory
- */
 async function unzipBundle(file: File): Promise<Record<string, Uint8Array>> {
   const buffer = await file.arrayBuffer()
   return new Promise((resolve, reject) => {
@@ -276,9 +234,6 @@ async function unzipBundle(file: File): Promise<Record<string, Uint8Array>> {
   })
 }
 
-/**
- * Validate a bundle file without importing
- */
 async function validateBundle(file: File): Promise<{
   valid: boolean
   manifest?: BundleManifest
@@ -289,7 +244,6 @@ async function validateBundle(file: File): Promise<{
   try {
     const files = await unzipBundle(file)
 
-    // Check manifest
     if (!files['manifest.json']) {
       errors.push('Missing manifest.json')
       return { valid: false, errors }
@@ -297,13 +251,11 @@ async function validateBundle(file: File): Promise<{
 
     const manifest: BundleManifest = JSON.parse(new TextDecoder().decode(files['manifest.json']))
 
-    // Check project.json
     if (!files['project.json']) {
       errors.push('Missing project.json')
       return { valid: false, manifest, errors }
     }
 
-    // Verify checksum
     const manifestForHash = { ...manifest, checksum: '' }
     const computedHashBuffer = await crypto.subtle.digest(
       'SHA-256',
@@ -318,21 +270,16 @@ async function validateBundle(file: File): Promise<{
       return { valid: false, manifest, errors }
     }
 
-    // Check media files exist
     for (const media of manifest.media) {
       if (!files[media.relativePath]) {
         errors.push(`Missing media file: ${media.fileName}`)
       }
     }
 
-    // Check the animation presets sidecar exists when referenced. A malformed
-    // file is tolerated on import (sanitized), but a referenced-yet-absent file
-    // signals a corrupt bundle.
     if (manifest.animationPresets && !files[manifest.animationPresets.relativePath]) {
       errors.push('Missing animation presets file')
     }
 
-    // A piece the manifest lists but the zip lacks is a corrupt bundle, like a missing media file.
     for (const piece of manifest.shadowPieces ?? []) {
       if (!files[piece.relativePath]) {
         errors.push(`Missing shadow piece file: ${piece.fileName}`)

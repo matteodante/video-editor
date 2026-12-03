@@ -1,9 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react'
 
-/**
- * Limits high-frequency input (wheel, pointer move) to one React update per
- * painted frame while always committing the newest value.
- */
 export function useRafCoalescedValue<T>(onValue: (value: T) => void) {
   const onValueRef = useRef(onValue)
   const pendingRef = useRef<T | undefined>(undefined)

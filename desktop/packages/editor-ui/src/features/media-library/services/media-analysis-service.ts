@@ -1,14 +1,3 @@
-/**
- * Runs the "Analyze with AI" pipeline for a single media item — captions,
- * dominant-color palette, text embeddings, and CLIP image embeddings — so
- * both the media card's per-item menu and the scene browser's "analyze all"
- * action hit the exact same path.
- *
- * Extracted from `media-card.tsx` so there's one authoritative flow for
- * wiping stale thumbs/embeddings, running the captioner, indexing, and
- * persisting to the workspace. The call site does nothing but drive UI.
- */
-
 import type { MediaMetadata } from '@/types/storage'
 import {
   captionVideo,
@@ -52,25 +41,13 @@ interface AnalyzeBatchResult {
 }
 
 interface AnalyzeBatchOptions {
-  /** When true, only analyze media that has no captions yet. Default: false (re-analyze everything). */
   onlyMissing?: boolean
-  /** Optional filter for which media to consider (e.g. a single scope id). */
   mediaIds?: readonly string[]
 }
 
 class MediaAnalysisService {
   private batchInFlight = false
 
-  /**
-   * Analyze a single media item end-to-end. Accepts either a mediaId (resolved
-   * from the library store) or the full `MediaMetadata` when the caller
-   * already has it. Returns true on success, false on failure — notifications
-   * are surfaced via the media-library store either way.
-   *
-   * When called standalone (not from `analyzeBatch`), wraps itself as a
-   * 1-item run so the background progress bar shows a concrete 0→100%
-   * instead of a pulsing indeterminate bar.
-   */
   async analyzeMedia(mediaOrId: string | MediaMetadata): Promise<boolean> {
     const store = useMediaLibraryStore.getState()
     const media = typeof mediaOrId === 'string' ? store.mediaById[mediaOrId] : mediaOrId
@@ -108,17 +85,8 @@ class MediaAnalysisService {
     store.setTaggingMedia(media.id, true)
 
     try {
-      // Content-addressable cache lookup: if another media item with the
-      // same source bytes already produced captions, reuse them instead of
-      // re-running the VLM. We resolve the hash once here and thread it
-      // through every save* call so the shared bins/thumbs land in the
-      // content tree (or so the adoptCaptionsFromCache fast-path can run).
       const contentHash = await this.resolveContentHash(media)
 
-      // Drop every in-memory thumbnail URL and semantic cache entry tied to
-      // this media before either adopting cached captions or writing fresh
-      // outputs. Otherwise a re-analyze can keep serving stale per-media
-      // blobs/embeddings until the next reload.
       invalidateMediaCaptionCaches(
         media.id,
         media.aiCaptions?.map((caption) => caption.thumbRelPath) ?? [],
@@ -129,8 +97,6 @@ class MediaAnalysisService {
           () => undefined,
         )
         if (cached && this.isCacheCompatible(cached, sampleIntervalSec)) {
-          // Treat an adopt failure as a cache miss and fall through to a full
-          // run rather than aborting the whole analysis.
           let adopted: Awaited<ReturnType<typeof adoptCaptionsFromCache>> | undefined
           try {
             adopted = await adoptCaptionsFromCache(media.id, contentHash, sampleIntervalSec)
@@ -347,15 +313,6 @@ class MediaAnalysisService {
     }
   }
 
-  /**
-   * Analyze a batch of media sequentially. Sequential avoids thrashing the
-   * shared WebGPU device and CLIP model — parallelism here would starve the
-   * preview canvas and risk OOM on longer videos.
-   *
-   * A single batch is the unit of concurrency — calling twice while one is
-   * running is a no-op (second call resolves immediately with zeros). The
-   * per-item tagging flag blocks any overlapping per-card "Analyze" clicks.
-   */
   async analyzeBatch(options: AnalyzeBatchOptions = {}): Promise<AnalyzeBatchResult> {
     if (this.batchInFlight) {
       return { analyzed: 0, skipped: 0, failed: 0 }
@@ -397,10 +354,6 @@ class MediaAnalysisService {
       })
 
       for (const media of targets) {
-        // Cancel is cooperative — the in-flight item finishes first. Any
-        // remaining items are skipped but still counted toward `completed`
-        // so the progress bar reaches 100% and unmounts cleanly instead
-        // of stranding the user with a stuck bar.
         const { analysisProgress } = useMediaLibraryStore.getState()
         if (analysisProgress?.cancelRequested) {
           cancelled = targets.length - (analyzed + failed)
@@ -430,7 +383,6 @@ class MediaAnalysisService {
     return { analyzed, skipped, failed }
   }
 
-  /** Ask the currently running analysis to stop after the in-flight item. */
   requestCancel(): void {
     useMediaLibraryStore.getState().requestAnalysisCancel()
   }
@@ -439,15 +391,6 @@ class MediaAnalysisService {
     return this.batchInFlight
   }
 
-  /**
-   * Resolve the SHA-256 content hash for a media item. Prefers the cached
-   * value on `MediaMetadata.contentHash` when present; otherwise reads the
-   * source blob once, hashes, and persists the result so future analyze
-   * runs (and the shared-cache check) skip the hashing step.
-   *
-   * Returns `undefined` only when the source blob can't be loaded — the
-   * cache lookup is skipped in that case and analysis proceeds as usual.
-   */
   private async resolveContentHash(media: MediaMetadata): Promise<string | undefined> {
     if (media.contentHash) return media.contentHash
     try {
@@ -478,13 +421,6 @@ class MediaAnalysisService {
     }
   }
 
-  /**
-   * Cache-hit acceptance check. Today we only gate on sampleIntervalSec
-   * since that's the one user-visible param that changes output cardinality.
-   * When the captioner or embedding model versions bump, callers should flush
-   * the shared cache rather than relying on a version check here — shared
-   * cache GC is cheap via the ai-refs file.
-   */
   private isCacheCompatible(
     envelope: Awaited<ReturnType<typeof getCaptionsByContentHash>>,
     sampleIntervalSec: number,
@@ -492,9 +428,6 @@ class MediaAnalysisService {
     if (!envelope) return false
     const envInterval = (envelope.params as { sampleIntervalSec?: number }).sampleIntervalSec
     if (envInterval === undefined) {
-      // Legacy cache (pre-versioning): fall back to the interval recorded in
-      // `data` so users who changed their interval get a fresh analysis
-      // instead of silently reusing the old density.
       const dataInterval = (envelope.data as { sampleIntervalSec?: number }).sampleIntervalSec
       if (dataInterval === undefined) return true
       return Math.abs(dataInterval - sampleIntervalSec) < 0.01

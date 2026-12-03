@@ -1,15 +1,3 @@
-/**
- * Fuzzy word matching for transcript search.
- *
- * ASR transcripts are noisy — the same spoken word can land as different
- * spellings ("Ved" / "Vid" / "Viet"), so an exact substring search silently
- * misses occurrences. This provides an exact-first / edit-distance-fallback
- * match: precise searches stay precise, and only when an exact search comes up
- * empty do we widen to typo-tolerant matches (flagged `approximate` so the UI
- * can distinguish them).
- */
-
-/** Fold case + diacritics; keeps spaces and punctuation for substring parity. */
 export function normalizeForSearch(text: string): string {
   return text
     .toLowerCase()
@@ -17,15 +5,10 @@ export function normalizeForSearch(text: string): string {
     .replace(/[̀-ͯ]/g, '')
 }
 
-/** Letters/numbers only — the comparison key for edit-distance matching. */
 function wordKey(text: string): string {
   return normalizeForSearch(text).replace(/[^\p{L}\p{N}]+/gu, '')
 }
 
-/**
- * Levenshtein distance with an early-exit ceiling: returns a value > `max` as
- * soon as the distance is known to exceed it, so per-word checks stay cheap.
- */
 export function boundedLevenshtein(a: string, b: string, max: number): number {
   if (a === b) return 0
   const al = a.length
@@ -55,34 +38,24 @@ export function boundedLevenshtein(a: string, b: string, max: number): number {
   return prev[bl] ?? max + 1
 }
 
-/** Max edit distance allowed for a fuzzy word match of the given length. */
 export function fuzzyThreshold(length: number): number {
   if (length <= 3) return 1
   if (length <= 6) return 2
   return 3
 }
 
-/** Shortest query eligible for fuzzy fallback (avoids noisy 1–2 char hits). */
 const MIN_FUZZY_QUERY = 3
 
-/** An inclusive run of token indices that satisfied the query. */
 export interface TranscriptMatchSpan {
   start: number
   end: number
 }
 
 export interface TranscriptMatchResult {
-  /** Matched spans, in document order. Single-word matches span one token. */
   spans: TranscriptMatchSpan[]
-  /** True when results came from the edit-distance fallback, not exact search. */
   approximate: boolean
 }
 
-/**
- * Exact phrase match across consecutive tokens: every query word but the last
- * must equal a token (punctuation-insensitive); the last may be a prefix so a
- * phrase still matches while it's being typed.
- */
 function matchPhrase(words: readonly string[], queryWords: string[]): TranscriptMatchSpan[] {
   const keys = queryWords.map(wordKey).filter((word) => word.length > 0)
   const span = keys.length
@@ -102,19 +75,12 @@ function matchPhrase(words: readonly string[], queryWords: string[]): Transcript
     }
     if (matched) {
       spans.push({ start: i, end: i + span - 1 })
-      i += span - 1 // skip past the run to avoid overlapping matches
+      i += span - 1
     }
   }
   return spans
 }
 
-/**
- * Match `query` against per-token `words` (each entry is one token's text).
- *
- * - Multi-word query → exact phrase match across consecutive tokens.
- * - Single word → exact substring first; if that finds nothing (and the query
- *   is long enough), fall back to typo-tolerant edit-distance matching.
- */
 export function findTranscriptWordMatches(
   words: readonly string[],
   query: string,

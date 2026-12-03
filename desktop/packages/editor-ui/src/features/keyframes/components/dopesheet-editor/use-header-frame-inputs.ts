@@ -1,11 +1,3 @@
-/**
- * Header frame input hook.
- * Owns the local/global frame input state, the commit planners, and the
- * Enter/Escape key handler. Re-syncs input values when the selection or
- * frame offset changes; commits navigate the selected keyframes by a
- * delta computed from the input value.
- */
-
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { BlockedFrameRange } from '../../utils/transition-region'
 import {
@@ -64,7 +56,6 @@ export function useHeaderFrameInputs({
   const [globalFrameInputValue, setGlobalFrameInputValue] = useState('')
   const skipNextHeaderFrameBlurRef = useRef<'local' | 'global' | null>(null)
 
-  // Keep inputs in sync with the current selection
   useEffect(() => {
     setLocalFrameInputValue(
       selectedFrameSummary.localFrame === null ? '' : String(selectedFrameSummary.localFrame),

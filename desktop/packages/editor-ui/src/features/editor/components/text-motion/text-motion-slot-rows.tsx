@@ -51,7 +51,6 @@ type TranslateFn = (key: string, options?: Record<string, unknown>) => string
 interface TextMotionSlotRowProps {
   slot: TextMotionSlot
   presets: readonly TextMotionPreset[]
-  /** Active effect for this slot on the first selected text item, if any. */
   effect: TextMotionEffect | undefined
   onApply: (slot: TextMotionSlot, preset: TextMotionPreset) => void
   onRemove: (slot: TextMotionSlot) => void
@@ -61,14 +60,6 @@ interface TextMotionSlotRowProps {
   t: TranslateFn
 }
 
-/**
- * One motion slot (In / Out / Loop): a chip grid of that slot's presets plus,
- * when a preset is active, its parameter controls. Clicking a chip applies the
- * preset with catalog defaults (replacing whatever occupied the slot);
- * clicking the active chip (or its ✕) removes it — CapCut-style toggle. The
- * sliders tune the LIVE effect on the clip via the begin/live/commit gesture
- * pattern (one undo per drag), mirroring ContinuousMotionRow.
- */
 const TextMotionSlotRow = memo(function TextMotionSlotRow({
   slot,
   presets,
@@ -188,25 +179,13 @@ const TextMotionSlotRow = memo(function TextMotionSlotRow({
 })
 
 interface TextMotionSlotRowsProps {
-  /** Selected text items (callers filter the selection to `type === 'text'`). */
   items: TextItem[]
-  /** Optional preset-browser query used by the Motion library. */
   query?: string
-  /** Limit the shared catalog to specific intent slots. */
   slots?: readonly TextMotionSlot[]
-  /** Hide the repeated In/Out/Loop label when the parent stage already names it. */
   showSlotHeading?: boolean
-  /** Let embedded intent stages defer the no-results message to the library. */
   showEmptyState?: boolean
 }
 
-/**
- * The three motion-text slot rows (In / Out / Loop) — the single shared
- * implementation behind both the text properties panel and the Animate
- * workspace Text stage. Reads the active effects off the FIRST selected text
- * item (panel convention for mixed selections) and writes to every selected
- * text item through the undoable text-motion actions.
- */
 export const TextMotionSlotRows = memo(function TextMotionSlotRows({
   items,
   query = '',
@@ -236,9 +215,6 @@ export const TextMotionSlotRows = memo(function TextMotionSlotRows({
     0,
   )
 
-  // One coalesced undo per slider drag: snapshot on the first live change,
-  // commit on release. A direct commit (select change, typed value) snapshots
-  // and commits in one shot. Gestures never overlap, so a single ref suffices.
   const editRef = useRef<ReturnType<typeof beginTextMotionEdit> | null>(null)
 
   const handleApply = useCallback(

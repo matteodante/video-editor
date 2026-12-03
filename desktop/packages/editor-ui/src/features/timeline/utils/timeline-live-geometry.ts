@@ -95,12 +95,6 @@ export function createTimelineTrackContentLayerRef() {
   }
 }
 
-/**
- * Applies live zoom as real timeline geometry. Clip left/width values already
- * use a static percentage-per-frame inside a live-width track layer, so this
- * preserves natural text, thumbnail, waveform, handle, and border proportions
- * without scaling mounted content or invalidating inherited styles on zoom.
- */
 export function applyTimelineLiveGeometry({
   outer,
   surface,

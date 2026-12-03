@@ -360,11 +360,6 @@ fn flutedGlassFragment(input: VertexOutput) -> @location(0) vec4f {
     distortion *= fadeX;
   }
 
-  // Grain UV (and its derivatives) are only needed when grain or grain overlay
-  // are active. grainMixer/grainOverlay are uniform, so these branches are
-  // coherent across the draw — no divergence — and the dpdx/dpdy derivatives
-  // stay in uniform control flow. Skips ~36 sin-based hash() calls per pixel
-  // when grain is off (the common case), which dominates this shader's ALU.
   let grainActive = grainMixer > 0.0 || grainOverlay > 0.0;
   var grainUV = input.uv;
   if (grainActive) {
@@ -410,8 +405,6 @@ fn flutedGlassFragment(input: VertexOutput) -> @location(0) vec4f {
   edgeDistortion *= mask;
   let frame = getUvFrame(uv, edgeDistortion);
 
-  // stretchAmount is uniform — skip the stretch warp (and its getUvFrame /
-  // fwidth work) entirely when stretch is off.
   if (stretchAmount > 0.0) {
     var stretch = 1.0 - smoothstep(0.0, 0.5, xNonSmooth) * smoothstep(1.0, 0.5, xNonSmooth);
     stretch = pow(stretch, 2.0);
@@ -441,8 +434,6 @@ fn flutedGlassFragment(input: VertexOutput) -> @location(0) vec4f {
   color += backColor.rgb * (1.0 - opacity);
   opacity += backColor.a * (1.0 - opacity);
 
-  // grainOverlay is uniform — the two-octave overlay noise (24 sin-based
-  // hash() calls) only runs when the overlay is actually dialed in.
   if (grainOverlay > 0.0) {
     var grainOverlayNoise = flutedOverlayNoise(rotate2d(grainUV, 1.0) + vec2f(3.0));
     grainOverlayNoise = mix(grainOverlayNoise, flutedOverlayNoise(rotate2d(grainUV, 2.0) + vec2f(-1.0)), 0.5);

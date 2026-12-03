@@ -1,18 +1,8 @@
-// Poster frames for subclips (design 1.6, D2): the frame at the start of the range, cut from the
-// parent file with the library's own thumbnail generator and kept as a blob URL for the session.
-//
-// Nothing is written to the workspace: a poster is cheap to make again (the cost is measured in
-// the S4 report), and a file on disk would be one more thing to delete with the parent. A file
-// without readable bytes here (a desktop path file) or a frame that cannot be decoded gives
-// `null`, and the caller shows the parent's own thumbnail instead.
-
 import { frameToSeconds, toRate } from '@/studio/time'
 import type { Subclip } from './model'
 
 export interface PosterDeps {
-  /** The parent's bytes, or null when this process cannot read them. */
   getFile: (mediaId: string) => Promise<Blob | null>
-  /** One frame of the file at `timestamp` seconds, as an image. */
   generate: (file: Blob, options: { timestamp: number }) => Promise<Blob>
   createUrl: (blob: Blob) => string
   revokeUrl: (url: string) => void
@@ -30,7 +20,6 @@ function signatureOf(subclip: Subclip): string {
 
 export function createPosterService(deps: PosterDeps) {
   const entries = new Map<string, PosterEntry>()
-  // One decode at a time: a library of many subclips must not open many decoders at once.
   let queue: Promise<unknown> = Promise.resolve()
 
   function free(entry: PosterEntry | undefined): void {
@@ -49,7 +38,6 @@ export function createPosterService(deps: PosterDeps) {
   }
 
   return {
-    /** The poster's URL, made once per range; null when there is none (use the parent's thumbnail). */
     getPosterUrl(subclip: Subclip): Promise<string | null> {
       const signature = signatureOf(subclip)
       const known = entries.get(subclip.id)
@@ -60,7 +48,6 @@ export function createPosterService(deps: PosterDeps) {
       queue = turn
       entry.promise = turn.then((url) => {
         if (url === null) {
-          // A failure is not remembered: the next ask tries again.
           if (entries.get(subclip.id) === entry) entries.delete(subclip.id)
         } else if (entries.get(subclip.id) === entry) {
           entry.url = url
@@ -84,7 +71,6 @@ export function createPosterService(deps: PosterDeps) {
   }
 }
 
-/** The editor's poster service: the library's file access and thumbnail generator. */
 export const subclipPosters = createPosterService({
   getFile: async (mediaId) => {
     const { mediaLibraryService } = await import(

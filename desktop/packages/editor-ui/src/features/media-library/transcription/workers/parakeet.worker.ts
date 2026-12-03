@@ -14,16 +14,6 @@ import { ORT_WASM_PATHS } from '@/shared/utils/ort-runtime'
 
 const logger = createLogger('ParakeetWorker')
 
-// Pinned to a commit revision, not `main`. The repository was renamed once already
-// (`…-smoothquant-onnx` → `…-optimized-onnx`) and its weights were regrouped into one folder
-// per precision, which left the old `main`-relative file URLs 404ing. A pinned revision keeps
-// this exact file set loadable if the repository is renamed or re-laid-out again; the
-// repository's own README promises pinned revisions keep working.
-// Layout: encoders under `fp16/` or `int8/`, the joint decoder under `int8/`, the mel
-// preprocessor and the vocabulary at the root. Tensor names were checked against this
-// revision: nemo128 `waveforms`/`waveforms_lens` → `features`/`features_lens`, encoder
-// `audio_signal`/`length` → `outputs`/`encoded_lengths`, joint decoder `encoder_outputs`,
-// `targets`, `target_length`, `input_states_1/2` → `outputs`, `output_states_1/2`.
 const HF_BASE =
   'https://huggingface.co/Olicorne/parakeet-tdt-0.6b-v3-optimized-onnx/resolve/2c4379d0af488063bcf0cc177c231b094e26ab29'
 
@@ -34,9 +24,9 @@ const PREPROCESSOR = 'nemo128.onnx'
 const VOCAB_FILE = 'vocab.txt'
 
 const SUBSAMPLING = 8
-const SEC_PER_FRAME = 0.01 * SUBSAMPLING // 80ms per encoder frame
+const SEC_PER_FRAME = 0.01 * SUBSAMPLING
 const MAX_TOKENS_PER_STEP = 10
-const STATE_SHAPE = [2, 1, 640] as const // [pred_rnn_layers, batch, pred_hidden]
+const STATE_SHAPE = [2, 1, 640] as const
 
 const RECENT_WORD_RETENTION_SECONDS = 8
 const DUPLICATE_WORD_START_TOLERANCE_SECONDS = 0.5
@@ -46,10 +36,6 @@ const ESTIMATED_BYTES: Record<'webgpu' | 'wasm', number> = {
   wasm: 649_524_002 + 18_203_490 + 139_764,
 }
 
-// Exact on-disk sizes at the pinned revision. They only seed the aggregate download bar so it
-// advances evenly across files rather than restarting at each one; the real content-length
-// replaces the estimate the moment a transfer starts, so drift here costs nothing beyond a
-// slightly uneven first chunk.
 const APPROX_FILE_BYTES: Record<string, number> = {
   [PREPROCESSOR]: 139_764,
   [ENCODER_FP16]: 1_218_263_142,
@@ -72,7 +58,6 @@ let port: MessagePort | null = null
 let pipelineReady = false
 let paused = false
 let processing = false
-// Serializes init so a pre-warm init and the real job's init can't compile concurrently.
 let initChain: Promise<void> = Promise.resolve()
 const queue: PCMChunk[] = []
 const recentWords: TranscriptWord[] = []
@@ -108,7 +93,6 @@ self.onmessage = async (event: MessageEvent) => {
   }
 
   if (message.type === 'init') {
-    // Reset per-job state — the worker (and its compiled sessions) is reused across jobs.
     recentWords.length = 0
     queue.length = 0
     processing = false
@@ -155,7 +139,7 @@ async function loadVocab(): Promise<NonNullable<typeof vocab>> {
     const token = line.slice(0, sep)
     const id = Number(line.slice(sep + 1))
     if (!Number.isFinite(id)) continue
-    idToToken.set(id, token.replace(/▁/g, ' ')) // ▁ -> space
+    idToToken.set(id, token.replace(/▁/g, ' '))
     if (token === '<blk>') blankIdx = id
   }
   if (blankIdx < 0) {
@@ -168,18 +152,11 @@ function sessionOptions(backend: 'webgpu' | 'wasm') {
   return { executionProviders: [backend], graphOptimizationLevel: 'all' } as const
 }
 
-/**
- * Aggregates byte progress across every model file so the bar tracks the whole transfer.
- * Totals are seeded up front from `APPROX_FILE_BYTES`: were the denominator to grow as each
- * transfer began, the fraction would lurch backward, and `mergeTranscriptionProgress` would
- * discard those events as non-monotonic — freezing the bar for the rest of the download.
- */
 class DownloadProgress {
   private readonly totals = new Map<string, number>()
   private readonly loaded = new Map<string, number>()
   private sawNetwork = false
 
-  /** `restarted` marks a transfer opened after `preparing` began — see the fp16 fallback. */
   constructor(
     files: string[],
     private readonly restarted = false,
@@ -220,7 +197,6 @@ class DownloadProgress {
 
 async function initPipeline(): Promise<void> {
   if (pipelineReady) {
-    // Warm reuse: sessions already compiled — skip download/compile entirely.
     postMain({
       type: 'runtime',
       info: { backend: activeBackend, estimatedBytes: ESTIMATED_BYTES[activeBackend] },
@@ -239,14 +215,10 @@ async function initPipeline(): Promise<void> {
     const ort = await getOrt()
     vocab = await loadVocab()
 
-    // The heavy encoder prefers WebGPU (fp16) and falls back to the int8 WASM encoder.
     const webgpuAvailable =
       typeof navigator !== 'undefined' && 'gpu' in navigator && navigator.gpu != null
     const encoderFile = webgpuAvailable ? ENCODER_FP16 : ENCODER_INT8
 
-    // Pass 1 — fetch every weight file under a single aggregate byte counter. Compiling each
-    // session as its bytes land would interleave `preparing` between downloads, and the
-    // monotonic merge would then drop every `downloading` event that followed.
     const download = new DownloadProgress([PREPROCESSOR, encoderFile, DECODER_INT8])
     const preprocBytes = await fetchOnnxModelBytes(
       `${HF_BASE}/${PREPROCESSOR}`,
@@ -261,11 +233,8 @@ async function initPipeline(): Promise<void> {
       download.track(DECODER_INT8),
     )
 
-    // Pass 2 — compile. ORT reports no progress here and the fp16 encoder costs ~20 s on
-    // WebGPU, so the UI renders `preparing` as an indeterminate bar rather than a stalled one.
     postMain({ type: 'progress', event: { stage: 'preparing', progress: 0 } })
 
-    // Preprocessor + autoregressive joint always run on WASM (tiny graphs, no per-step GPU sync).
     preproc = await ort.InferenceSession.create(preprocBytes, sessionOptions('wasm'))
 
     let encoderBackend: 'webgpu' | 'wasm' = 'wasm'
@@ -282,9 +251,6 @@ async function initPipeline(): Promise<void> {
     }
     let fallbackBytes = encoderBytes
     if (!encoder && webgpuAvailable) {
-      // Rare: WebGPU rejected the fp16 graph, so the int8 encoder must still be fetched. That
-      // is a real ~749 MB transfer, so hand the bar back to `downloading` with its own byte
-      // counter — parking on the indeterminate `preparing` would hide a multi-minute download.
       const fallbackDownload = new DownloadProgress([ENCODER_INT8], true)
       fallbackBytes = await fetchOnnxModelBytes(
         `${HF_BASE}/${ENCODER_INT8}`,
@@ -358,8 +324,6 @@ async function processNext(): Promise<void> {
   }
 }
 
-// --- Tensor helpers -------------------------------------------------------
-
 function f32(ort: OrtModule, data: Float32Array, dims: number[]): OrtTensor {
   return new ort.Tensor('float32', data, dims)
 }
@@ -390,8 +354,6 @@ function argmax(arr: ArrayLike<number>, start: number, end: number): number {
   return best
 }
 
-// --- Pipeline -------------------------------------------------------------
-
 async function transcribeChunk(chunk: PCMChunk): Promise<void> {
   if (!preproc || !encoder || !decoder || !vocab) return
 
@@ -410,13 +372,11 @@ async function transcribeChunk(chunk: PCMChunk): Promise<void> {
 
   const ort = await getOrt()
 
-  // 1. Log-mel features: waveforms [1,N] + waveforms_lens [1] -> features [1,128,T].
   const preOut = (await preproc.run({
     waveforms: f32(ort, chunk.samples, [1, chunk.samples.length]),
     waveforms_lens: i64(ort, [chunk.samples.length], [1]),
   })) as Record<string, OrtTensor>
 
-  // 2. Encoder: audio_signal [1,128,T] + length [1] -> outputs [1,D,T'] + encoded_lengths.
   const encOut = (await encoder.run({
     audio_signal: preOut.features!,
     length: preOut.features_lens!,
@@ -429,7 +389,6 @@ async function transcribeChunk(chunk: PCMChunk): Promise<void> {
   const lenData = encOut.encoded_lengths!.data as BigInt64Array
   const frames = Math.min(Number(lenData[0] ?? T), T)
 
-  // 3. Greedy token-and-duration decode over encoder frames.
   const { idToToken, vocabSize, blankIdx } = vocab
   const tokens: number[] = []
   const timestamps: number[] = []
@@ -470,7 +429,6 @@ async function transcribeChunk(chunk: PCMChunk): Promise<void> {
     }
   }
 
-  // 4. Group BPE tokens into words; timestamps are chunk-relative -> offset to absolute.
   const words: TranscriptWord[] = []
   let current: TranscriptWord | null = null
   for (let i = 0; i < tokens.length; i++) {

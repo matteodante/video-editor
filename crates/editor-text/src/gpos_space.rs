@@ -15,7 +15,6 @@ use skrifa::raw::tables::layout::{
 };
 use std::collections::HashSet;
 
-/// Whether any GPOS lookup of `font` collects `space`.
 pub(crate) fn space_in_gpos(font: &skrifa::FontRef, space: u32) -> bool {
     let Ok(gpos) = font.gpos() else {
         return false;
@@ -42,7 +41,6 @@ fn coverage(c: Result<CoverageTable, skrifa::raw::ReadError>, out: &mut HashSet<
     }
 }
 
-/// `ClassDef::collect_coverage`: the glyphs of every class above 0, format 1 with the glyph after each run.
 fn class_coverage(c: Result<ClassDef, skrifa::raw::ReadError>, out: &mut HashSet<u32>) {
     match c {
         Ok(ClassDef::Format1(f)) => {
@@ -73,7 +71,6 @@ fn class_coverage(c: Result<ClassDef, skrifa::raw::ReadError>, out: &mut HashSet
     }
 }
 
-/// `ClassDef::collect_class`: the glyphs a class definition lists with `class`.
 fn class_glyphs(c: &Result<ClassDef, skrifa::raw::ReadError>, class: u16, out: &mut HashSet<u32>) {
     match c {
         Ok(ClassDef::Format1(f)) => {

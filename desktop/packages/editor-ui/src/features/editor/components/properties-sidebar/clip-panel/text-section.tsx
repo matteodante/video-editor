@@ -32,15 +32,10 @@ export function TextContentSection(props: TextSectionProps) {
   return <TextSectionComposer {...props} slots={['content']} />
 }
 
-/** Style (shadow / stroke / style presets) on its own — the Text tab. */
 export function TextStyleSection(props: TextSectionProps) {
   return <TextSectionComposer {...props} slots={['effects']} />
 }
 
-/**
- * Style + animation together — used only for mixed (text + non-text)
- * selections, which keep the general Effects-tab layout.
- */
 export function TextEffectsSection(props: TextSectionProps) {
   return <TextSectionComposer {...props} slots={['effects', 'animation']} />
 }
@@ -48,7 +43,6 @@ export function TextEffectsSection(props: TextSectionProps) {
 function TextSectionComposer({ items, canvas, slots }: TextSectionComposerProps) {
   const { t } = useTranslation()
 
-  // Gizmo store for live property preview
   const setPropertiesPreviewNew = useGizmoStore((s) => s.setPropertiesPreviewNew)
   const clearPreview = useGizmoStore((s) => s.clearPreview)
 

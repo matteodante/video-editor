@@ -1,7 +1,3 @@
-/**
- * Track Actions - Operations on timeline tracks.
- */
-
 import type { TimelineTrack } from '@/types/timeline'
 import { useSelectionStore } from '@/shared/state/selection'
 import { useItemsStore } from '../items-store'
@@ -17,7 +13,6 @@ export function setTracks(tracks: TimelineTrack[]): void {
       const itemsStore = useItemsStore.getState()
       itemsStore.setTracks(tracks)
 
-      // Remove items, keyframes, transitions, and selections left on deleted tracks so the document stays consistent.
       const survivingTrackIds = new Set(useItemsStore.getState().tracks.map((track) => track.id))
       const orphanedIds = useItemsStore
         .getState()

@@ -1,31 +1,11 @@
-//! The vector motion blur (design 9.2, section 5), ported from 0.1.11's
-//! `studio/src/studio/motion-blur/vector-stage.ts`: the same WGSL (copied unchanged into `wgsl/`), the same passes,
-//! bindings and uniform words. One source frame of an output frame's plan is blurred along each pixel's motion over
-//! the shutter time it stands for and added into the output frame with its weight. The pipeline calls [`VectorBlur::pass`]
-//! once per sample of the plan, in order, with the gather's [`GatherStep`]s:
-//!
-//! - `Only`: the plan has one sample; the blurred frame is encoded straight into the output, and a pixel with no
-//!   motion is passed through bit for bit;
-//! - `First`: the weighted blurred frame into the accumulator;
-//! - `Middle`: added to the accumulator (an additive blend);
-//! - `Last`: added to the accumulator it reads, and encoded into the output.
-//!
-//! Each pass records the staged picture to linear light, the velocity from the gaps' flows (at the flow's size), the
-//! tile maxima and the blur. The CPU twin of 0.1.11 is the oracle (`v2/gates/b1-vector-blur`).
-
 use crate::effects::flow::{FlowSize, GapFlow};
 use std::cell::OnceCell;
 use wgpu::util::DeviceExt;
 
-/// The tiles of the reconstruction's foreground term are about this many frame pixels on a side (design 9.2, 5.2).
 const TILE_FRAME_PIXELS: f64 = 48.0;
-/// The longest half-length of a pixel's blur, in frame pixels.
 pub const MAX_BLUR_RADIUS: f32 = 96.0;
-/// The blur takes one tap per this many frame pixels of its length.
 pub const TAP_SPACING: f32 = 1.0;
-/// The most taps one pixel's blur (and its foreground search, each side) takes.
 pub const MAX_TAPS: f32 = 96.0;
-/// The round trip's tolerance in frame pixels: a side whose flow there and back misses by this much weighs e^-1.
 pub const CONSISTENCY_SIGMA: f32 = 2.0;
 const VELOCITY_UNIFORM_BYTES: u64 = 32;
 const TILE_UNIFORM_BYTES: u64 = 32;
@@ -37,7 +17,6 @@ const TILEMAX_WGSL: &str = include_str!("wgsl/blur_tilemax.wgsl");
 const NEIGHBOR_WGSL: &str = include_str!("wgsl/blur_neighbor.wgsl");
 const BLUR_WGSL: &str = include_str!("wgsl/blur_gather.wgsl");
 
-/// Where a sample's pass goes in the gather of an output frame (see the module's header).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GatherStep {
     Only,
@@ -46,7 +25,6 @@ pub enum GatherStep {
     Last,
 }
 
-/// The flows of one gap, in pixels of the flow's size: from the optical flow's [`GapFlow`].
 #[derive(Clone, Copy)]
 pub struct FlowPair<'a> {
     pub forward: &'a wgpu::Buffer,
@@ -62,27 +40,19 @@ impl<'a> From<&'a GapFlow> for FlowPair<'a> {
     }
 }
 
-/// One sample of a plan.
 pub struct VectorSample<'a> {
-    /// The staged picture: an `rgba16float` texture of the stage's size, code values.
     pub picture: &'a wgpu::Texture,
-    /// The gap from the frame before to this one; absent at the file's first frame.
     pub before: Option<FlowPair<'a>>,
-    /// The gap from this frame to the next; absent at the file's last frame.
     pub after: Option<FlowPair<'a>>,
-    /// The shutter time it stands for, in source frames (> 0).
     pub extent: f32,
-    /// Its share of the output frame, in (0, 1].
     pub weight: f32,
 }
 
-/// The tile side in flow pixels: about 48 frame pixels, at least one flow pixel.
 pub fn tile_side_for(frame: FlowSize, flow: FlowSize) -> u32 {
     let side = (TILE_FRAME_PIXELS / (frame.width as f64 / flow.width as f64)).round();
     (side as u32).max(1)
 }
 
-/// The format the sum is held in between passes: `rgba32float` where the device blends it, else `rgba16float`.
 pub fn accumulator_format_for(device: &wgpu::Device) -> wgpu::TextureFormat {
     if device
         .features()
@@ -130,8 +100,6 @@ pub struct VectorBlur {
 }
 
 impl VectorBlur {
-    /// The blur for staged frames of `size`, drawing in `format` (the pipeline's `rgba16float`), whose gaps are measured
-    /// at `flow_size` (`OpticalFlow::flow_size`).
     pub fn new(
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
@@ -353,7 +321,6 @@ impl VectorBlur {
             address_mode_v: wgpu::AddressMode::ClampToEdge,
             ..Default::default()
         });
-        // The fixed uniforms: the three velocity modes and the tiles' share one buffer at 256-byte offsets.
         let mut fixed = vec![0u8; 4 * 256];
         for mode in 0..3u32 {
             let b = words_bytes(
@@ -448,7 +415,6 @@ impl VectorBlur {
         }
     }
 
-    /// The velocity texture of the last pass that had a gap (F.xy, B.xy in frame pixels per source frame), for checks.
     pub fn velocity_texture(&self) -> &wgpu::Texture {
         &self.velocity_texture
     }
@@ -475,8 +441,6 @@ impl VectorBlur {
         })
     }
 
-    /// Records one sample. `output` (this size, the pipeline's format) is needed by the steps that encode, `Only` and
-    /// `Last`. A sample with neither gap (a one-frame file) is drawn unblurred.
     pub fn pass(
         &self,
         device: &wgpu::Device,
@@ -560,7 +524,6 @@ impl VectorBlur {
             contents: &words,
             usage: wgpu::BufferUsages::UNIFORM,
         });
-        // The accumulator is read only by the last pass; it cannot be bound while it is the pass's target.
         let sum_view = if step == GatherStep::Last {
             self.accumulator_view(device)
         } else {
@@ -633,7 +596,6 @@ impl VectorBlur {
         Ok(())
     }
 
-    /// The staged picture to linear light, into `light`.
     fn record_linear(
         &self,
         device: &wgpu::Device,
@@ -669,7 +631,6 @@ impl VectorBlur {
         pass.draw(0..3, 0..1);
     }
 
-    /// The velocity from the gaps (mode 0 both, 1 the gap after only, 2 the gap before only), then the tiles.
     fn record_velocity(
         &self,
         device: &wgpu::Device,

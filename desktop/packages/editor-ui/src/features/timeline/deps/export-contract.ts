@@ -1,8 +1,3 @@
-/**
- * Adapter exports for export dependencies.
- * Timeline modules should import export rendering utilities from here.
- */
-
 export { convertTimelineToComposition } from '@/features/export/utils/timeline-to-composition'
 export type { ClientExportSettings, RenderProgress } from '@/_legacy/runtime/renderer/client-renderer'
 

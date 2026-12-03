@@ -21,16 +21,6 @@ const TEXT_ALIGN_TO_FLEX: Record<string, string> = {
   right: 'flex-end',
 }
 
-/**
- * Text content with live property preview support.
- * Reads preview values from gizmo store for real-time updates during slider/picker drag.
- *
- * Style resolution (defaults + per-span cascade) goes through the shared
- * {@link resolveTextStyle}/{@link resolveSpanStyles} so the DOM preview, the
- * canvas renderer, and the GPU pipeline agree on every default; this component
- * keeps native CSS layout (it is the WYSIWYG reference) and applies the
- * composition-space scale on top of the resolved values.
- */
 export const TextContent: React.FC<{ item: TextItem & { _sequenceFrameOffset?: number } }> = ({
   item,
 }) => {
@@ -59,12 +49,9 @@ export const TextContent: React.FC<{ item: TextItem & { _sequenceFrameOffset?: n
     [item, itemKeyframes, logicalCanvas, relativeFrame],
   )
 
-  // Read preview values from unified preview system
   const itemPreview = useGizmoStore(useCallback((s) => s.preview?.[item.id], [item.id]))
   const preview = itemPreview?.properties
 
-  // Merge live preview overrides onto the resolved item, then run the shared
-  // style resolver so defaults + span cascade match the other render paths.
   const hasTextShadowPreview =
     preview !== undefined && Object.prototype.hasOwnProperty.call(preview, 'textShadow')
   const hasStrokePreview =
@@ -122,9 +109,6 @@ export const TextContent: React.FC<{ item: TextItem & { _sequenceFrameOffset?: n
           textShadow: cssTextShadow,
           WebkitTextStrokeWidth: strokeWidth,
           WebkitTextStrokeColor: style.stroke?.color,
-          // Paint stroke first, then fill on top — without this, a thick
-          // stroke covers the fill entirely (text becomes solid stroke
-          // color, e.g. illegible black-on-black for the TikTok preset).
           paintOrder: 'stroke fill',
           display: 'flex',
           flexDirection: 'column',
@@ -153,7 +137,6 @@ interface SpanBlockProps {
   scaleX: number
 }
 
-/** Picks the span flow: 'inline' (one wrapped stream) vs default stacked lines. */
 function SpanBlocks({
   spanLayout,
   ...props
@@ -162,11 +145,6 @@ function SpanBlocks({
   return inline ? <InlineSpanFlow {...props} /> : <StackedSpans {...props} />
 }
 
-/**
- * Inline span flow: one wrapped text stream, spans recolor/underline words
- * inside a line. Font/size come from the FIRST span — same base-style rule as
- * the shared layoutTextBlock inline path.
- */
 function InlineSpanFlow({ spanStyles, lineHeight, scale, scaleX }: SpanBlockProps) {
   const base = spanStyles[0]!
   return (
@@ -199,7 +177,6 @@ function InlineSpanFlow({ spanStyles, lineHeight, scale, scaleX }: SpanBlockProp
   )
 }
 
-/** Default flow: every span is its own block line-group. */
 function StackedSpans({ spanStyles, lineHeight, scale, scaleX }: SpanBlockProps) {
   return (
     <>

@@ -12,16 +12,8 @@ import {
   subscribePreviewWorkBudget,
 } from './preview-work-budget'
 
-/**
- * Prefetch margin in pixels - how far ahead of the viewport to look for
- * audio/video clips that need waveforms. Larger than the visibility margin
- * (200px in useClipVisibility) so prefetch starts before clips become visible.
- */
 const PREFETCH_AHEAD_PX = 800
 
-/**
- * Behind margin - less aggressive, just enough to cover reverse scroll.
- */
 const PREFETCH_BEHIND_PX = 200
 const VISIBILITY_MARGIN_PX = 200
 const PREFETCH_DELAY_MS = 90
@@ -36,15 +28,6 @@ function loadWaveformCache() {
   return waveformCacheModulePromise
 }
 
-/**
- * Prefetches waveforms for audio/video clips approaching the viewport.
- * Mount once in TimelineContent.
- *
- * - Tracks scroll direction to bias prefetch toward movement
- * - Skips clips already in the 200px visibility margin (handled by useWaveform)
- * - Uses existing waveformCache.prefetch() (fire-and-forget, queue-limited)
- * - Defers work while drag/trim/zoom interactions are active
- */
 export function useWaveformPrefetch() {
   const prevScrollLeftRef = useRef(useTimelineViewportStore.getState().scrollLeft)
 

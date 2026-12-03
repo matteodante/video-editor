@@ -1,10 +1,3 @@
-/**
- * Main-process supervisor and disk cache manager for local AI inference (M11).
- *
- * Spawns `ai-worker.cjs` (`utilityProcess`) lazily on first transcription request, decodes audio in
- * the Rust engine to 16 kHz mono PCM (`decodeAudioMono16k`), persists model caches under
- * `<userData>/models/`, and shuts down the worker after 5 minutes of idle time.
- */
 import { type BrowserWindow, type IpcMain, utilityProcess, type UtilityProcess } from 'electron'
 import * as fs from 'node:fs/promises'
 import path from 'node:path'
@@ -75,6 +68,7 @@ async function dirSizeBytes(targetDir: string): Promise<number> {
 export class AiHost {
   readonly modelsDir: string
   private readonly workerScript: string
+  private readonly serviceName: string
   private readonly getHost: () => EngineHost | null
   private readonly onProgress: (jobId: string, progress: AiTranscriptionProgress) => void
   private child: UtilityProcess | null = null
@@ -91,11 +85,13 @@ export class AiHost {
   constructor(options: {
     readonly workerScript: string
     readonly userDataDir: string
+    readonly serviceName?: string
     readonly getHost: () => EngineHost | null
     readonly onProgress: (jobId: string, progress: AiTranscriptionProgress) => void
   }) {
     this.workerScript = options.workerScript
     this.modelsDir = path.join(options.userDataDir, 'models')
+    this.serviceName = options.serviceName ?? 'Editor AI Worker'
     this.getHost = options.getHost
     this.onProgress = options.onProgress
   }
@@ -129,7 +125,7 @@ export class AiHost {
 
     await fs.mkdir(this.modelsDir, { recursive: true })
     const child = utilityProcess.fork(this.workerScript, [], {
-      serviceName: 'Editor AI Worker',
+      serviceName: this.serviceName,
     })
     this.child = child
 
@@ -245,7 +241,6 @@ export class AiHost {
       })
     }
 
-    // Include any other cached folders directly placed inside `<userData>/models/`.
     try {
       const topEntries = await fs.readdir(this.modelsDir, { withFileTypes: true })
       for (const entry of topEntries) {
@@ -314,12 +309,14 @@ export function registerAiIpc(options: {
   readonly ipcMain: IpcMain
   readonly workerScript: string
   readonly userDataDir: string
+  readonly serviceName?: string
   readonly getHost: () => EngineHost | null
   readonly getWindow: () => BrowserWindow | null
 }): AiHost {
   const aiHost = new AiHost({
     workerScript: options.workerScript,
     userDataDir: options.userDataDir,
+    serviceName: options.serviceName,
     getHost: options.getHost,
     onProgress: (jobId, progress) => {
       const win = options.getWindow()

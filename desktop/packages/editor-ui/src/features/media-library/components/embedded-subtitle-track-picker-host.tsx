@@ -1,12 +1,3 @@
-/**
- * Single mount point for the embedded subtitle track picker.
- *
- * Subscribes to {@link useEmbeddedSubtitlePickerStore} and renders the
- * picker dialog when `media` is non-null. After insertion succeeds the
- * store is closed and a success toast is fired via the media library
- * notification channel.
- */
-
 import { useEmbeddedSubtitlePickerStore } from '../stores/embedded-subtitle-picker-store'
 import { useMediaLibraryStore } from '../stores/media-library-store'
 import {

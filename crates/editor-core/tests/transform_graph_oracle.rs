@@ -1,9 +1,3 @@
-//! Expressions, links and parents against 0.1.11's own answers (`tests/fixtures/transform-graph-0.1.11.json`, made by
-//! `v2/tools/transform-graph-fixture.mjs` running studio/'s code): every expression's value and message, and every
-//! item's resolved transform on small timelines at each frame, equal to the bit, except where `sin`, `cos` or `atan2` is
-//! in the chain (an expression's `sin` and `cos`, a parent's matrix), whose last bits V8 and the C library may round
-//! differently: there within 1e-12.
-
 use editor_core::expression::{Context, Value, evaluate};
 use serde_json::Value as Json;
 
@@ -12,7 +6,6 @@ fn fixture() -> Json {
         .expect("fixture JSON")
 }
 
-/// A number as the fixture writes it: a JSON number, or "-0".
 fn num(v: &Json) -> f64 {
     match v {
         Json::String(s) if s == "-0" => -0.0,
@@ -28,7 +21,6 @@ fn value(v: &Json) -> Value {
     }
 }
 
-/// `got` equal to `want` to the bit (a zero's sign included), or within 1e-12 when `loose`.
 fn same(got: f64, want: f64, loose: bool, what: &str) {
     if loose {
         assert!(
@@ -128,8 +120,6 @@ mod timelines {
         v.get(key).filter(|x| !x.is_null()).map(num)
     }
 
-    /// A binding as stored, without the reader's check on the references' size (the fixture holds singular ones, which
-    /// 0.1.11's resolver handles).
     fn binding(v: &Json) -> Binding {
         let r = |v: &Json| Reference {
             x: num(&v["x"]),

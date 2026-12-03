@@ -1,12 +1,3 @@
-/**
- * Dopesheet marquee hook.
- * Owns the marquee rectangle, the in-progress drag-select state, the
- * click-dedup flag, and the global pointer listeners that drive both
- * marquee dragging and the auto-scroll-on-edge behavior. Started by
- * the orchestrator's row / timeline-background pointer-down handlers
- * via beginMarqueeSelection.
- */
-
 import { useCallback, useEffect, useRef } from 'react'
 import { KEYFRAME_MARQUEE_THRESHOLD, type KeyframeMarqueeRect } from '../keyframe-marquee'
 import { resolveMarqueeSelection } from '../marquee-selection'
@@ -135,8 +126,6 @@ export function useDopesheetMarquee({
       const minY = Math.min(state.startY, state.currentY)
       const maxY = Math.max(state.startY, state.currentY)
 
-      // Partial hit: select when the marquee overlaps any part of the keyframe
-      // diamond (its rendered half-extent), not only when it covers the center.
       const r = KEYFRAME_EDGE_INSET
       const hitIds = new Set<string>()
       for (const point of marqueePointsRef.current) {

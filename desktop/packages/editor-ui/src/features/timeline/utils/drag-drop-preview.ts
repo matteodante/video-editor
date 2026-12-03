@@ -20,7 +20,6 @@ export interface DragMediaItem {
   mediaId: string
   mediaType: DroppableMediaType
   fileName: string
-  /** Seconds: the media's, or the range's when `sourceStart`/`sourceEnd` are set. */
   duration: number
   sourceStart?: number
   sourceEnd?: number
@@ -31,7 +30,6 @@ export interface ExternalDragPreviewEntry {
   label: string
   mediaType: DroppableMediaType
   duration?: number
-  /** The media's own rate, so the ghost converts a range exactly as the drop does. */
   sourceFps?: number
   sourceRange?: { sourceStart: number; sourceEnd: number }
   hasLinkedAudio?: boolean

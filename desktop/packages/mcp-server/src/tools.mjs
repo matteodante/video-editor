@@ -58,7 +58,7 @@ const BUILTIN_GUIDE_ENTRIES = [
     title: 'Vertical Presets › TikTok & YouTube Shorts (1080x1920)',
     source: 'guide',
     location: 'guide://presets/vertical',
-    text: 'Set metadata.width=1080, metadata.height=1920 (9:16) for TikTok and YouTube Shorts. Adjust clip transform scale/position or crop to reframe landscape footage.',
+    text: 'Set metadata.width=1080, metadata.height=1920 (9:16) for TikTok and YouTube Shorts. Native stabilization automatically reframes 4:3 drone footage cleanly with framingX/framingY.',
   },
   {
     title: 'Export Codecs › Native Hardware Export',
@@ -67,16 +67,16 @@ const BUILTIN_GUIDE_ENTRIES = [
     text: 'Export codecs supported natively: hevc (HEVC Main 10 P010), h264 (NV12), prores422 / prores422hq (Mac only). Audio codecs: aac, pcm_s16le, pcm_s24le, none.',
   },
   {
-    title: 'Color Grading › 16-bit Half-Float Pipeline & 3D LUTs',
+    title: 'Color Profiles › Mathematical Log Curves (D-Log & D-Log M)',
     source: 'guide',
-    location: 'guide://color/pipeline',
-    text: 'Apply color corrections, curves, and 3D .cube LUTs natively in 16-bit half-float GPU space, or register custom InputColorSpace transforms via ColorSpaceRegistry.',
+    location: 'guide://color/dlog',
+    text: 'Set clip inputColor to "dlog-m" (DJI D-Log M) or "dlog" (DJI D-Log). Transforms run mathematically in 16-bit half-float GPU space with zero .cube files.',
   },
   {
-    title: 'Headless Scripting › MCP Workflow',
+    title: 'Gyroflow Stabilization › Native Rust Warp',
     source: 'guide',
-    location: 'guide://mcp/workflow',
-    text: 'Use `run` to inspect or mutate project JSON atomically with rotating backups, `frame` to render a timeline frame to PNG, and `export` for hardware-accelerated video output.',
+    location: 'guide://stabilization/native',
+    text: 'Configure clip stabilization: { enabled: true, method: "Default", fov: 1.0, horizonLockPercent: 0, horizonLockRoll: 0, adaptiveZoomSeconds: 4.0, framingX: 0, framingY: 0 }.',
   },
 ]
 
@@ -117,8 +117,8 @@ export function resolveEditorCliBin() {
   const envBin = process.env.EDITOR_CLI_BIN
   if (envBin && existsSync(envBin)) return path.resolve(envBin)
   const exe = process.platform === 'win32' ? 'editor.exe' : 'editor'
-  const targetRelease = path.resolve(here, '../../../../target/release', exe)
-  const targetDebug = path.resolve(here, '../../../../target/debug', exe)
+  const targetRelease = path.resolve(here, '../../../../../target/release', exe)
+  const targetDebug = path.resolve(here, '../../../../../target/debug', exe)
   if (existsSync(targetRelease)) return targetRelease
   if (existsSync(targetDebug)) return targetDebug
   throw new Error('Could not find native `editor` CLI binary. Build `editor-cli` or set EDITOR_CLI_BIN.')
@@ -137,11 +137,11 @@ function readPngDimensions(buf) {
 export const MCP_TOOLS = [
   {
     name: 'search',
-    description: 'Search the editor SDK reference, vertical (TikTok & YouTube Shorts) presets, color grading docs, and workflows.',
+    description: 'Search the editor SDK reference, DJI color/Gyroflow/vertical (TikTok & YouTube Shorts) presets, and workflows.',
     inputSchema: {
       type: 'object',
       properties: {
-        query: { type: 'string', description: 'Free text query or SDK symbol (e.g., "tiktok", "studio.clips.update", "codecs")' },
+        query: { type: 'string', description: 'Free text query or SDK symbol (e.g., "tiktok", "studio.clips.update", "dlog-m")' },
         limit: { type: 'number', description: 'Maximum hits to return (default 8, max 20)' },
       },
       required: ['query'],

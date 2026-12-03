@@ -12,7 +12,6 @@ interface TransitionDropZonesProps {
   onCutDrop: (edge: 'left' | 'right') => (e: React.DragEvent<HTMLDivElement>) => void
 }
 
-/** Cut-drop zones at both clip edges while a transition is being dragged. */
 export const TransitionDropZones = memo(function TransitionDropZones({
   itemType,
   trackLocked,

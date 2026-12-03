@@ -69,11 +69,6 @@ export function getTimelineTrackItemRangeIndex(
   return index
 }
 
-/**
- * Finds overlapping items in O(log n + k) after the per-array index is built.
- * Results retain the source array's order so callers observe the same ordering
- * as the previous Array.filter implementation.
- */
 export function getTimelineItemsForFrameRange(
   items: ReadonlyArray<TimelineItem> | undefined,
   range: TimelineItemFrameRange,

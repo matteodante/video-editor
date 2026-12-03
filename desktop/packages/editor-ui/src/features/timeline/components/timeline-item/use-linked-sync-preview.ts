@@ -33,19 +33,10 @@ export interface LinkedSyncPreviewInput {
 }
 
 export interface LinkedSyncPreview {
-  /** The clip item to render, with any live video-fade preview applied. */
   contentVisualPreviewItem: TimelineItemType
-  /** Frames the clip is out of sync with its linked siblings, or null when the badge is suppressed. */
   linkedSyncOffsetFrames: number | null
 }
 
-/**
- * Derives the visual preview item for a clip (folding in a live video-fade edit)
- * and the linked-sync offset used to render the out-of-sync badge.
- *
- * The badge is suppressed during gestures that move linked siblings together, so
- * a transient mid-gesture offset doesn't flash. See `shouldSuppressLinkedSyncBadge`.
- */
 export function useLinkedSyncPreview({
   contentPreviewItem,
   videoFadeEdit,

@@ -6,12 +6,6 @@ import type {
   TimelineAnnotationModel,
 } from '@/shared/timeline/timeline-annotations'
 
-/**
- * Track-spanning annotations for the mini timeline: clickable marker flags over
- * the ruler + track rows. The IO range strip + handles live in
- * {@link MiniTimelineIoLane}; the in/out guide lines are intentionally not drawn
- * here so the rows stay uncluttered.
- */
 export const MiniTimelineAnnotations = memo(function MiniTimelineAnnotations({
   model,
   selectedMarkerId,
@@ -56,8 +50,6 @@ export const MiniTimelineAnnotations = memo(function MiniTimelineAnnotations({
             }}
             onClick={(event) => {
               event.stopPropagation()
-              // Mouse clicks are already handled by onPointerDown; only act on
-              // keyboard activation (Enter/Space), which has detail === 0.
               if (event.detail !== 0) return
               onMarkerPress(marker)
             }}

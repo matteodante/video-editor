@@ -1,13 +1,3 @@
-/**
- * Memoized timeline (keyframe-grid) cells for the dopesheet.
- *
- * These render the heavy, *frame-independent* part of each row — ticks,
- * keyframe diamonds, transition-blocked regions and drag-preview ghosts. They
- * are split out of the main editor so that moving the playhead (which only
- * changes the property-column controls and the playhead line) does not force a
- * full re-render of every keyframe button. All props are referentially stable
- * across scrubs, so `React.memo` skips these subtrees entirely while scrubbing.
- */
 import { memo } from 'react'
 import type { CSSProperties, MutableRefObject } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -49,16 +39,9 @@ interface ConnectorSegment {
   toFrame: number
   left: number
   width: number
-  /** True when the value is held across the span (no interpolation). */
   held: boolean
 }
 
-/**
- * Build the horizontal segments drawn between consecutive keyframes. A segment
- * communicates that a property is *animating* across that span; a `held`
- * segment (the `from` keyframe uses `hold` easing) is dashed to show the value
- * is parked until the next keyframe.
- */
 function buildConnectorSegments(
   points: Array<{ id: string; frame: number; x: number; held: boolean }>,
 ): ConnectorSegment[] {
@@ -109,15 +92,9 @@ function KeyframeConnectors({
   ))
 }
 
-// Hatched fill marks a span as generated/procedural (distinct from solid
-// connector lines and diamonds).
 const PROCEDURAL_HATCH =
   'repeating-linear-gradient(45deg, rgba(56,189,248,0.25) 0 2px, transparent 2px 5px)'
 
-/**
- * A non-keyframe band marking that a property is driven by a procedural motion
- * generator over a frame range. Sky-tinted to match the timeline Waves cue.
- */
 function ProceduralBandView({
   band,
   frameToX,
@@ -148,9 +125,7 @@ interface GroupTimelineCellProps {
   groupId: string
   groupLabel: string
   expanded: boolean
-  /** Stable, frame-independent grouped keyframes. */
   frameGroups: FrameGroup[]
-  /** Stable structural rows (used for drag-preview frame remapping). */
   rows: StructureRow[]
   ticks: number[]
   axisWidth: number
@@ -302,7 +277,6 @@ export const GroupTimelineCell = memo(function GroupTimelineCell({
 interface PropertyTimelineCellProps {
   itemId: string
   property: AnimatableProperty
-  /** Stable, frame-independent sorted keyframes for this property. */
   keyframes: Keyframe[]
   locked: boolean
   ticks: number[]
@@ -312,7 +286,6 @@ interface PropertyTimelineCellProps {
   getRenderedKeyframeX: (frame: number) => number | null
   renderedKeyframeXById: Map<string, number>
   transitionBlockedRanges: BlockedFrameRange[]
-  /** Procedural generator band for this property (when not keyframed). */
   proceduralBand?: ProceduralBand
   selectedKeyframeIds: Set<string>
   disabled: boolean
@@ -361,11 +334,6 @@ export const PropertyTimelineCell = memo(function PropertyTimelineCell({
 }: PropertyTimelineCellProps) {
   const { t } = useTranslation()
 
-  // During a plain (non-duplicate) drag preview, place this row's keyframes — and
-  // the connectors and easing bands between them — at their previewed frames, so
-  // the whole row tracks a master/keyframe drag in realtime instead of only the
-  // diamonds moving. Duplicate-drag keeps the originals put (the ghost overlay
-  // below shows the moved copies), matching the group cell's behaviour.
   const previewFrames = sheetPreviewDuplicateKeyframeIds ? null : sheetPreviewFrames
   const displayedFrame = (keyframe: Keyframe) => previewFrames?.[keyframe.id] ?? keyframe.frame
   const xForKeyframe = (keyframe: Keyframe): number | null => {
@@ -386,8 +354,6 @@ export const PropertyTimelineCell = memo(function PropertyTimelineCell({
     })),
   )
 
-  // Clickable easing spans between consecutive keyframes (skipped while locked or
-  // during a duplicate-drag preview, which owns pointer interaction on this row).
   const segmentSpans =
     onSegmentEasingChange && !locked && !disabled && !sheetPreviewDuplicateKeyframeIds
       ? buildSegmentSpans(

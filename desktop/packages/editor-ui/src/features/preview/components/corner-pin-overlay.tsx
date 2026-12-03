@@ -1,16 +1,3 @@
-/**
- * Corner Pin Overlay
- *
- * Interactive canvas overlay for dragging the 4 corner pin handles.
- * Renders on top of the preview player when corner pin editing is active.
- *
- * Uses preview pattern: during drag, updates are written to the corner pin
- * store's previewCornerPin (lightweight, no undo history). On mouse up,
- * the final value is committed to the timeline store.
- *
- * Drag uses pointer capture for reliable release detection.
- */
-
 import { useRef, useEffect, useCallback, useMemo, memo } from 'react'
 import {
   useCornerPinStore,
@@ -88,7 +75,6 @@ export const CornerPinOverlay = memo(function CornerPinOverlay({
 
   const scale = getEffectiveScale(coordParams)
 
-  // Keep refs current for use inside pointer event handlers
   const coordParamsRef = useRef(coordParams)
   coordParamsRef.current = coordParams
   const itemTransformRef = useRef(itemTransform)
@@ -100,7 +86,6 @@ export const CornerPinOverlay = memo(function CornerPinOverlay({
   const baseCornerPinRef = useRef(resolvedBaseCornerPin)
   baseCornerPinRef.current = resolvedBaseCornerPin
 
-  // Convert item-local corner position to canvas draw coordinates (with padding offset)
   const cornerToCanvas = useCallback(
     (corner: CornerPinHandle): [number, number] => {
       const { projectSize } = coordParams
@@ -151,7 +136,6 @@ export const CornerPinOverlay = memo(function CornerPinOverlay({
     [coordParams, cornerPin, cornerPinTargetRect, itemTransform, scale],
   )
 
-  // Convert pointer position (relative to canvas element) to item-local offset
   const pointerToCornerOffset = useCallback(
     (corner: CornerPinHandle, px: number, py: number): [number, number] => {
       const it = itemTransformRef.current
@@ -159,7 +143,6 @@ export const CornerPinOverlay = memo(function CornerPinOverlay({
       const { projectSize } = coordParamsRef.current
       const targetRect = cornerPinTargetRect(it)
 
-      // Remove padding, then convert from screen to project space
       let canvasX = (px - PADDING) / sc
       let canvasY = (py - PADDING) / sc
 
@@ -194,7 +177,6 @@ export const CornerPinOverlay = memo(function CornerPinOverlay({
     [cornerPinTargetRect],
   )
 
-  // Draw the overlay
   const draw = useCallback(() => {
     const canvas = canvasRef.current
     if (!canvas) return
@@ -207,7 +189,6 @@ export const CornerPinOverlay = memo(function CornerPinOverlay({
 
     const corners = CORNER_KEYS.map((key) => cornerToCanvas(key))
 
-    // Quad outline
     ctx.beginPath()
     ctx.moveTo(corners[0]![0], corners[0]![1])
     ctx.lineTo(corners[1]![0], corners[1]![1])
@@ -220,7 +201,6 @@ export const CornerPinOverlay = memo(function CornerPinOverlay({
     ctx.stroke()
     ctx.setLineDash([])
 
-    // Diagonals
     ctx.beginPath()
     ctx.moveTo(corners[0]![0], corners[0]![1])
     ctx.lineTo(corners[2]![0], corners[2]![1])
@@ -230,7 +210,6 @@ export const CornerPinOverlay = memo(function CornerPinOverlay({
     ctx.lineWidth = 1
     ctx.stroke()
 
-    // Corner handles
     const labels = ['TL', 'TR', 'BR', 'BL']
     for (let i = 0; i < 4; i++) {
       const [cx, cy] = corners[i]!
@@ -254,7 +233,6 @@ export const CornerPinOverlay = memo(function CornerPinOverlay({
     }
   }, [cornerToCanvas, draggingHandle, hoveredHandle])
 
-  // Hit test: returns corner key if pointer is near a handle
   const hitTestXY = useCallback(
     (px: number, py: number): CornerPinHandle | null => {
       for (const key of CORNER_KEYS) {
@@ -270,7 +248,6 @@ export const CornerPinOverlay = memo(function CornerPinOverlay({
     [cornerToCanvas],
   )
 
-  // --- Pointer-capture based drag ---
   const handlePointerDown = useCallback(
     (e: React.PointerEvent) => {
       if (isDraggingRef.current) return
@@ -314,7 +291,6 @@ export const CornerPinOverlay = memo(function CornerPinOverlay({
         return
       }
 
-      // Hover detection
       const hit = hitTestXY(px, py)
       setHovered(hit)
       const canvas = canvasRef.current
@@ -336,7 +312,6 @@ export const CornerPinOverlay = memo(function CornerPinOverlay({
       const handle = dragHandleRef.current
       dragHandleRef.current = null
 
-      // Commit final preview value to timeline store
       const finalPreview = useCornerPinStore.getState().previewCornerPin
       const itemId = editingItemIdRef.current
       if (finalPreview && itemId && handle) {
@@ -346,9 +321,6 @@ export const CornerPinOverlay = memo(function CornerPinOverlay({
         })
       }
 
-      // Wait 2 animation frames before clearing preview to ensure React has
-      // processed the timeline store update and re-rendered with new item values.
-      // (Same pattern as transform-gizmo.tsx to prevent snap-back.)
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
           useCornerPinStore.getState().clearPreview()
@@ -358,7 +330,6 @@ export const CornerPinOverlay = memo(function CornerPinOverlay({
     [cornerPinTargetRect],
   )
 
-  // Resize canvas to match player size (with padding), then redraw
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return

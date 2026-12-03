@@ -49,7 +49,6 @@ function roundBitrate(bitrate: number): number {
 export function getPresetVideoBitrate(options: ResolveVideoBitrateOptions): number {
   const pixels = Math.max(1, options.width * options.height)
   const resolutionScale = Math.pow(pixels / REFERENCE_PIXELS, 0.95)
-  // Frame-rate cost grows sub-linearly because inter-frame prediction reuses information.
   const frameRateScale = Math.pow(Math.max(1, options.fps) / REFERENCE_FPS, 0.5)
   return roundBitrate(
     REFERENCE_BITRATE *
@@ -71,12 +70,9 @@ function getSourceAwareBitrate(
   const sourceCodecFactor = sourceCodec ? CODEC_FACTORS[sourceCodec] : CODEC_FACTORS.h264
   const targetCodecFactor = CODEC_FACTORS[options.codec]
   const frameRateScale = Math.pow(Math.max(1, options.fps) / source.fps, 0.5)
-  // Re-encoding needs headroom over the source to limit generation loss.
   const sourceEquivalent =
     source.bitrate * (targetCodecFactor / sourceCodecFactor) * frameRateScale * 1.5
 
-  // Source metadata guides Auto without allowing pathological source files to
-  // overwhelm the selected quality tier.
   return roundBitrate(
     Math.min(presetBitrate * 1.25, Math.max(presetBitrate * 0.75, sourceEquivalent)),
   )

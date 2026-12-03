@@ -1,7 +1,3 @@
-/**
- * Clipboard shortcuts: Ctrl+C (copy), Ctrl+X (cut), Ctrl+V (paste).
- */
-
 import { useHotkeys } from 'react-hotkeys-hook'
 import { toast } from 'sonner'
 import { usePlaybackStore } from '@/shared/state/playback'
@@ -87,11 +83,9 @@ export function useClipboardShortcuts() {
     eventListenerOptions: { capture: true } as const,
   }
 
-  // Clipboard: Ctrl+C - Copy selected transition properties or timeline items
   useHotkeys(
     hotkeys.COPY,
     (event) => {
-      // Transcript editor copies the selected words instead of the clip.
       if (handleTranscriptClipboardCopy(false)) {
         event.preventDefault()
         return
@@ -134,11 +128,9 @@ export function useClipboardShortcuts() {
     ],
   )
 
-  // Clipboard: Ctrl+X - Cut selected items immediately
   useHotkeys(
     hotkeys.CUT,
     (event) => {
-      // Transcript editor cuts the selected words instead of the clip.
       if (handleTranscriptClipboardCopy(true)) {
         event.preventDefault()
         return
@@ -161,7 +153,6 @@ export function useClipboardShortcuts() {
     [selectedItemIds, items, copyItems, removeItems, clearItemSelection, selectedKeyframes.length],
   )
 
-  // Clipboard: Ctrl+V - Paste transition properties or timeline items
   useHotkeys(
     hotkeys.PASTE,
     (event) => {
@@ -201,10 +192,6 @@ export function useClipboardShortcuts() {
               )
         if (pasteItems.length === 0) return
 
-        // When the clipboard spans more than one source track (e.g. a linked
-        // video+audio pair copied from the transcript), preserve each item's own
-        // track so the pair lands on video/audio tracks separately. A
-        // single-track copy still pastes onto the active track as before.
         const preserveSourceTracks = new Set(pasteItems.map((item) => item.trackId)).size > 1
 
         const findNextAvailableSpace = (
@@ -280,8 +267,6 @@ export function useClipboardShortcuts() {
           usedTrackIds.add(targetTrackId)
         }
 
-        // Add every pasted item in a single ADD_ITEMS command so one Ctrl+Z
-        // undoes the whole paste (including a linked A/V pair), not item-by-item.
         if (newItems.length > 0) {
           addItems(newItems)
         }

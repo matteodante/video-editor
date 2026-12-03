@@ -1,23 +1,15 @@
-/**
- * Reusable Electron shell runner for v2 desktop apps (`apps/standalone` and `v2/droneclean/desktop/app`).
- * Runs the native Rust engine in an isolated `utilityProcess` supervised by `EngineHost` + `SurfaceTable` (D23)
- * and serves native disk workspaces + byte-range media URLs via `WorkspaceFs` (M8a).
- */
 import {
   app,
   BrowserWindow,
   dialog,
   ipcMain,
-  Menu,
   protocol,
   safeStorage,
   screen,
   session,
   shell,
   systemPreferences,
-  type MenuItemConstructorOptions,
 } from 'electron'
-import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import {
@@ -66,93 +58,15 @@ export interface DesktopShellOptions {
   readonly preloadPath: string
   readonly workerScript: string
   readonly aiWorkerScript?: string
+  readonly aiServiceName?: string
+  readonly cloudOrigin?: string
+  readonly cloudForwardedHeaders?: readonly string[]
   readonly addonPath: string
   readonly ring?: number
   readonly preroll?: number
   readonly mediaMap?: Record<string, string>
   readonly startRoute?: string
   readonly defaultWorkspace?: string
-}
-
-function findAgentSetupScript(uiDir: string): string | null {
-  const candidates = [
-    path.resolve(uiDir, '../../mcp/setup-agent.mjs'),
-    path.resolve(uiDir, '../../../../../scripts/setup-agent.mjs'),
-  ]
-  return candidates.find((p) => existsSync(p)) ?? null
-}
-
-function installApplicationMenu(win: BrowserWindow, uiDir: string): void {
-  if (process.env.EDITOR_SMOKE === '1') return
-  const setupScript = findAgentSetupScript(uiDir)
-  if (!setupScript) return
-
-  const runAgentSetup = (uninstall: boolean) => {
-    const args = uninstall ? [setupScript, '--uninstall'] : [setupScript]
-    execFile(
-      process.execPath,
-      args,
-      {
-        env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
-        timeout: 15_000,
-        windowsHide: true,
-      },
-      (error, stdout, stderr) => {
-        const targetWin = win.isDestroyed() ? undefined : win
-        if (error) {
-          const detail = stderr?.trim() || error.message
-          if (targetWin) {
-            void dialog.showMessageBox(targetWin, {
-              type: 'error',
-              title: 'AI Agent Setup Failed',
-              message: uninstall
-                ? 'Could not disconnect AI agents cleanly.'
-                : 'Could not configure AI agents cleanly.',
-              detail,
-            })
-          }
-          return
-        }
-        const summary = stdout.trim()
-        const detail = uninstall
-          ? summary || 'Removed Video Editor MCP entries and skill files.'
-          : `${summary ? `${summary}\n\n` : ''}Restart Claude or Cursor to load the video-editor tools.`
-        if (targetWin) {
-          void dialog.showMessageBox(targetWin, {
-            type: 'info',
-            title: uninstall ? 'AI Agents Disconnected' : 'AI Agents Connected',
-            message: uninstall
-              ? 'Video Editor MCP & Skill removed.'
-              : 'Video Editor MCP & Skill are ready.',
-            detail,
-          })
-        }
-      },
-    )
-  }
-
-  const template: MenuItemConstructorOptions[] = [
-    ...(process.platform === 'darwin' ? [{ role: 'appMenu' as const }] : []),
-    { role: 'fileMenu' },
-    { role: 'editMenu' },
-    { role: 'viewMenu' },
-    { role: 'windowMenu' },
-    {
-      label: 'AI Agents',
-      submenu: [
-        {
-          label: 'Connect Claude & Cursor (MCP + Skill)',
-          click: () => runAgentSetup(false),
-        },
-        {
-          label: 'Disconnect AI Agents',
-          click: () => runAgentSetup(true),
-        },
-      ],
-    },
-  ]
-
-  Menu.setApplicationMenu(Menu.buildFromTemplate(template))
 }
 
 export function launchDesktopShell(options: DesktopShellOptions): void {
@@ -295,7 +209,6 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
       },
     })
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-    installApplicationMenu(win, options.uiDir)
 
     registerWorkspaceIpc({
       ipcMain,
@@ -313,12 +226,15 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
       shell,
       safeStorage,
       userDataDir: app.getPath('userData'),
+      cloudOrigin: options.cloudOrigin,
+      cloudForwardedHeaders: options.cloudForwardedHeaders,
     })
     aiHost = registerAiIpc({
       ipcMain,
       workerScript:
         options.aiWorkerScript ?? path.join(path.dirname(options.workerScript), 'ai-worker.cjs'),
       userDataDir: app.getPath('userData'),
+      serviceName: options.aiServiceName,
       getHost: () => host,
       getWindow: () => (win.isDestroyed() ? null : win),
     })
@@ -361,7 +277,6 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
         if (!win.isDestroyed()) win.webContents.send(ENGINE_CACHE_STATUS_EVENT_CHANNEL, status)
       },
     })
-    // the engine compiles its shaders at start (about 1.2 s on Windows): let it do so while the window loads
     host.start()
 
     const mergeMedia = (incoming?: Record<string, string>) =>

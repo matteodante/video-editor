@@ -10,13 +10,11 @@ import {
 import { resolveMediaUrl } from '@/features/editor/deps/media-library-contract'
 import { LAYER_ROW_HEIGHT } from './motion-timeline-primitives'
 
-/** A layer a drop adds to the Motion timeline: one item on its own new track. */
 export interface MotionDroppedLayer {
   item: TimelineItem
   track: TimelineTrack
 }
 
-/** Canvas and rate a dropped layer is authored against. */
 export interface MotionDropCanvas {
   width: number
   height: number
@@ -25,7 +23,6 @@ export interface MotionDropCanvas {
 
 type DroppedComposition = Parameters<typeof buildDroppedCompositionTimelineItems>[0]['composition']
 
-/** One layer track: Motion row height, unlocked, visible, not yet populated. */
 function createLayerTrack(params: {
   id: string
   name: string
@@ -47,12 +44,6 @@ function createLayerTrack(params: {
   }
 }
 
-/**
- * The payload a Motion drop carries: the serialized JSON the drag attached when
- * it has one, else the in-memory media drag. Anything that is not a record —
- * including JSON that failed to parse — is `null`, which the caller treats as
- * "nothing to add" rather than as an unsupported drop.
- */
 export function resolveMotionDropPayload(
   rawJson: string,
   mediaDragPayload: unknown,
@@ -69,13 +60,11 @@ export function resolveMotionDropPayload(
   return payload as Record<string, unknown>
 }
 
-/** The dragged composition's id, when the drop is a composition. */
 export function resolveCompositionDropId(payload: Record<string, unknown>): string | null {
   const { type, compositionId } = payload
   return type === 'composition' && typeof compositionId === 'string' ? compositionId : null
 }
 
-/** The frame a drop lands on: the playhead, clamped inside the composition. */
 export function resolveMotionDropFrame(input: {
   currentFrame: number
   compositionEndFrame: number | null
@@ -85,12 +74,6 @@ export function resolveMotionDropFrame(input: {
   return Math.max(0, Math.min(lastFrame, input.currentFrame))
 }
 
-/**
- * The item and its own new track for a nested composition, placed at `from`.
- *
- * Returns `null` when the drop cannot produce a composition item; the caller
- * runs the cycle check and the nest itself, so nothing is committed here.
- */
 export function buildCompositionDropLayer(input: {
   composition: DroppedComposition
   tracks: readonly TimelineTrack[]
@@ -120,7 +103,6 @@ export function buildCompositionDropLayer(input: {
   return item && item.type === 'composition' ? { item, track } : null
 }
 
-/** The text/shape template layer a drop adds, when the payload is one. */
 export function buildTemplateDropLayer(input: {
   payload: Record<string, unknown>
   nextOrder: number
@@ -151,11 +133,6 @@ export function buildTemplateDropLayer(input: {
   return { item, track }
 }
 
-/**
- * The layers a media drop adds: one item on its own new track per resolved
- * media entry, in the order the entries arrived. An entry whose media URL
- * cannot be resolved is dropped from the result.
- */
 export async function buildDroppedMediaLayers(input: {
   entries: readonly DroppedMediaEntry[]
   nextOrder: number

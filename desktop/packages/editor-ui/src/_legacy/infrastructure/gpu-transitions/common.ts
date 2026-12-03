@@ -1,7 +1,6 @@
 import { FULLSCREEN_QUAD_WGSL } from '@/_legacy/infrastructure/gpu-shared/fullscreen-quad'
 
-/** Shared WGSL code prepended to every GPU transition shader */
-export const TRANSITION_COMMON_WGSL = /* wgsl */ `
+export const TRANSITION_COMMON_WGSL = `
 ${FULLSCREEN_QUAD_WGSL}
 
 const PI: f32 = 3.14159265359;
@@ -36,7 +35,7 @@ fn fbm(p: vec2f) -> f32 {
 }
 `
 
-export const SCALE_UV_WGSL = /* wgsl */ `
+export const SCALE_UV_WGSL = `
 fn scaleUv(uv: vec2f, scale: f32) -> vec2f {
   let safeScale = max(scale, 0.001);
   return ((uv - vec2f(0.5, 0.5)) / safeScale) + vec2f(0.5, 0.5);

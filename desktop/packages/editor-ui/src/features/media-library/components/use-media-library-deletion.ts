@@ -28,13 +28,6 @@ interface UseMediaLibraryDeletionParams {
   deleteMediaBatch: (mediaIds: string[]) => Promise<void>
 }
 
-/**
- * Deletion flow for the media library: pending-deletion + dialog state, the
- * Delete-hotkey and focus-scope tracking, the timeline-impact computations
- * (how many timeline clips reference the assets), and the confirm/cancel
- * handlers that remove timeline references, media, and compound clips.
- * Extracted verbatim from `MediaLibrary`.
- */
 export function useMediaLibraryDeletion({
   containerRef,
   selectedMediaIds,
@@ -56,10 +49,6 @@ export function useMediaLibraryDeletion({
   const isMediaOnlyDeletion =
     pendingDeletion.mediaIds.length > 0 && pendingDeletion.compositionIds.length === 0
 
-  // Track focus scope for the Delete hotkey. Selection itself is only cleared
-  // by explicit user action (empty-area click or marquee), never by focus
-  // changes — otherwise selection leaks away when the user clicks the timeline
-  // or another panel.
   useEffect(() => {
     const handleMouseDown = (event: MouseEvent) => {
       isFocusedRef.current = !!containerRef.current?.contains(event.target as Node)
@@ -71,28 +60,21 @@ export function useMediaLibraryDeletion({
     }
   }, [containerRef, isFocusedRef])
 
-  // Handle Delete key to delete selected items
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      // Only handle Delete key
       if (event.key !== 'Delete') return
 
-      // Don't trigger if media library is not focused
       if (!isFocusedRef.current) return
 
-      // Don't trigger if no items selected
       if (selectedAssetCount === 0) return
 
-      // Don't trigger if dialog is already open
       if (showDeleteDialog) return
 
-      // Don't trigger if user is typing in an input or textarea
       const target = event.target as HTMLElement
       if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) {
         return
       }
 
-      // Prevent default behavior and trigger delete
       event.preventDefault()
       setPendingDeletion({
         mediaIds: [...selectedMediaIds],
@@ -114,8 +96,6 @@ export function useMediaLibraryDeletion({
       parts.push(t('media.library.mediaItemsCount', { count: pendingDeletion.mediaIds.length }))
     }
     if (pendingDeletion.compositionIds.length > 0) {
-      // Sequences and compound clips are the same primitive; only the label
-      // differs. Split so the dialog says "sequence" for top-level tabs.
       const isTopLevelSequence = useSequencesStore.getState().isTopLevelSequence
       let sequenceCount = 0
       let compoundClipCount = 0
@@ -130,8 +110,6 @@ export function useMediaLibraryDeletion({
         parts.push(t('media.library.compoundClipsCount', { count: compoundClipCount }))
       }
     }
-    // Locale-aware conjunction ("A, B, and C") rather than repeating a joiner,
-    // which reads awkwardly for three-or-more parts.
     return new Intl.ListFormat(i18n.language, { style: 'long', type: 'conjunction' }).format(parts)
   }, [pendingDeletion.compositionIds, pendingDeletion.mediaIds.length, i18n.language, t])
 
@@ -154,7 +132,6 @@ export function useMediaLibraryDeletion({
 
   const handleDeleteSelected = () => {
     if (selectedAssetCount === 0) return
-    // Capture the IDs BEFORE opening dialog (selection may be cleared by click outside)
     setPendingDeletion({
       mediaIds: [...selectedMediaIds],
       compositionIds: [...selectedCompositionIds],
@@ -170,7 +147,6 @@ export function useMediaLibraryDeletion({
     if (shadowPieceCount === null) return
     setShowDeleteDialog(false)
     try {
-      // First remove timeline items that reference selected library assets
       if (affectedMediaImpact.itemIds.length > 0) {
         const removedTimelineReferences = removeProjectItems(affectedMediaImpact.itemIds)
         if (removedTimelineReferences && currentProjectId) {

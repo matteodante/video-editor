@@ -1,13 +1,3 @@
-/**
- * Bake procedural motion (transform modifiers + audio-pulse) into editable
- * keyframes — the bridge for hand-tweaking one instance of a procedural result
- * (cf. After Effects' "Convert Expression to Keyframes").
- *
- * Sampling is adaptive: smooth oscillators get ~6 samples/cycle, noise (shake)
- * is sampled at its noise rate, and audio pulses emit a few control points per
- * beat. Pure functions — the caller supplies the resolved base transform.
- */
-
 import type { ResolvedTransform } from '@/types/transform'
 import type { AudioPulseModulation } from '@/types/effects'
 import type { TimelineItem } from '@/types/timeline'
@@ -32,15 +22,10 @@ export interface BakedKeyframe {
   easing: EasingType
 }
 
-/**
- * Finest uniform sample step (frames) across the continuous-wave modifiers; 0
- * when none.
- */
 function sampleStep(modifiers: readonly MotionModifier[], fps: number): number {
   let step = Number.POSITIVE_INFINITY
   for (const modifier of modifiers) {
     if (!modifier.enabled || modifier.amplitude <= 0) continue
-    // Smooth waves: 6 samples/cycle. Noise: sample at the noise rate itself.
     const samplesPerCycle = modifier.type === 'micro-shake' ? 1 : 6
     const stepForModifier = Math.max(
       1,
@@ -92,9 +77,6 @@ export function bakeMotionModifiersToKeyframes(params: {
   }
 
   const frameSet = new Set<number>([0, last])
-  // Animation layers can combine with already-keyframed base values, including
-  // multiplicative scale. Sampling every frame is the only generally lossless
-  // conversion to ordinary scalar keyframes (matching AE expression baking).
   const step = layers.some((layer) => layer.enabled) ? 1 : sampleStep(modifiers, fps)
   if (step > 0) {
     for (let frame = 0; frame <= last; frame += step) frameSet.add(frame)
@@ -131,7 +113,6 @@ export function bakeAudioPulseToKeyframes(params: {
   const duration = Math.max(1, modulation.durationFrames)
   const attack = Math.round(duration * 0.15)
 
-  // A few control points per beat: rest-before, onset, attack peak, decay end.
   const controlFrames = new Set<number>([0, last])
   for (const beat of modulation.beats) {
     const start = clamp(beat.frame, 0, last)
@@ -159,7 +140,6 @@ function prop(effectId: string, paramKey: string): AnimatableProperty {
   return buildEffectAnimatableProperty('gpu-trigger-wave', effectId, paramKey)
 }
 
-/** A single item's bake instructions: keyframes to add + procedural to drop. */
 export interface BakeMotionPlanEntry {
   itemId: string
   keyframes: Array<{
@@ -175,12 +155,6 @@ export interface BakeMotionPlanEntry {
   clearAudioPulseEffectIds: string[]
 }
 
-/**
- * Build the bake plan for the given items — sampling enabled motion modifiers
- * and audio-pulse effects into keyframes. Pure: the caller injects `resolveBase`
- * (which needs canvas + source dims) so this stays free of render/store deps.
- * Feed the result straight to the `bakeMotionToKeyframes` action.
- */
 export function buildBakeMotionPlan(params: {
   items: readonly TimelineItem[]
   keyframesByItemId: Record<string, ItemKeyframes>

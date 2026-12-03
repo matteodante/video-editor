@@ -1,17 +1,3 @@
-/**
- * Per-media cache of embedded subtitle tracks parsed from the source file.
- *
- * Persisted at `media/{mediaId}/cache/embedded-subtitles.json`. The picker
- * dialog reads this on open so we don't re-walk a multi-GB MKV every time
- * the user changes their mind about which language track they want. The
- * underlying source-bytes parse is the expensive step (20–30s on a 3 GB
- * Netflix-style episode); the cache makes subsequent picks instant.
- *
- * Cache invalidation is by `fileSize` (and `fileMTime` when available). A
- * mismatch on either is treated as a miss — the file was relinked or
- * regenerated and the previous track list may not apply.
- */
-
 import { createLogger } from '@/shared/logging/logger'
 import type { EmbeddedSubtitleTrack } from '@/shared/utils/matroska-subtitles'
 
@@ -37,14 +23,6 @@ function sidecarPath(mediaId: string): string[] {
   return [...mediaCacheDir(mediaId), SIDECAR_FILENAME]
 }
 
-/**
- * Returns the cached sidecar when it exists and matches the current source
- * fingerprint, or `null` on miss / stale / read failure.
- *
- * `fileLastModified` is treated as advisory: when both the saved and queried
- * value are present they must agree, but a missing query value (some
- * back-ends don't carry mtime) doesn't invalidate the cache by itself.
- */
 export async function getEmbeddedSubtitleSidecar(
   mediaId: string,
   fingerprint: { fileSize: number; fileLastModified?: number },

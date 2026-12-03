@@ -18,13 +18,6 @@ function setPixelStyle(element: HTMLElement, property: 'left' | 'width', value: 
   element.style[property] = `${value}px`
 }
 
-/**
- * Repositions the interactive Edit-lane geometry at its final pixel coordinates.
- *
- * Unlike a compositor scale, this keeps diamonds, handles, borders, and hit
- * targets at a constant physical size while zooming. The work is bounded to the
- * mounted dopesheet rows and is called at most once per native scroll frame.
- */
 export function syncDopesheetLivePixelGeometry({
   root,
   pixelsPerSecond,

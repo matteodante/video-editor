@@ -1,12 +1,3 @@
-/**
- * Keyframe Graph Panel — pure model
- *
- * Vector proxy guards, legacy-vector promotion, keyframe move planning and
- * clipboard paste planning for the keyframe graph panel. Everything here is a
- * plain function: values the panel owns (item ids, keyframe maps, blocked
- * ranges, scrubbing callbacks) arrive as parameters.
- */
-
 import type { TFunction } from 'i18next'
 import {
   buildVectorPromotionPlan,
@@ -506,10 +497,6 @@ export function clampFrameToBlockedRanges(
 }
 
 
-/**
- * Where the keyframe editor is docked: the default docked panel, the Edit
- * timeline's docked sheet, or the Animate workspace's motion workspace.
- */
 export type KeyframeEditorSurface = 'default' | 'edit' | 'motion'
 
 export function supportsVectorTransform(item: TimelineItem | null): item is TimelineItem {

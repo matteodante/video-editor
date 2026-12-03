@@ -4,9 +4,6 @@ function isTimelineItem(item: TimelineItem | undefined): item is TimelineItem {
   return Boolean(item)
 }
 
-// Items-keyed cache for the ordered selection. The library only needs the
-// selected items, but a raw Map+filter+sort selector rebuilt the track-order
-// map and re-sorted on every items-store update while the panel was open.
 let presetSelectedItemsCache: {
   items: TimelineItem[]
   tracks: TimelineTrack[]

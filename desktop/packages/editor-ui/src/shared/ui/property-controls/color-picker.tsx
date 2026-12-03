@@ -15,51 +15,34 @@ import { PropertyRow } from './property-row'
 
 const NON_HEX_CHARS = /[^0-9a-fA-F]/g
 
-/** Strip the leading `#` and any non-hex chars, capped at `maxDigits`. */
 function normalizeHexDraft(color: string, maxDigits: number): string {
   return color.startsWith('#') ? color.slice(1).replace(NON_HEX_CHARS, '').slice(0, maxDigits) : ''
 }
 
-/**
- * react-colorful accepts 3- or 6-digit hex, plus 4- or 8-digit when alpha is on.
- */
 function isCompleteHex(draft: string, allowAlpha: boolean): boolean {
   if (draft.length === 3 || draft.length === 6) return true
   return allowAlpha && (draft.length === 4 || draft.length === 8)
 }
 
-/**
- * Carry the current color's alpha onto a freshly-sampled opaque `#rrggbb` (from
- * the eyedropper) so picking a hue doesn't silently reset transparency.
- */
 function withPreservedAlpha(pickedHex: string, current: string): string {
   const digits = current.startsWith('#') ? current.slice(1) : ''
   if (digits.length === 8) return pickedHex + digits.slice(6)
   if (digits.length === 4) {
-    const a = digits.slice(3) // single alpha nibble → expand to a byte
+    const a = digits.slice(3)
     return pickedHex + a + a
   }
   return pickedHex
 }
 
 interface HexInputProps {
-  /** Current color (live), used to seed/sync the draft when not focused */
   color: string
-  /** Fires on every complete-hex keystroke for live preview */
   onLiveChange: (color: string) => void
-  /** Fires on blur / Enter to commit */
   onCommit: (color: string) => void
-  /** Accept 4-/8-digit hex (alpha channel) in addition to 3-/6-digit */
   allowAlpha?: boolean
   disabled?: boolean
   className?: string
 }
 
-/**
- * Editable hex field backed by its own local draft state. Decoupling the draft
- * from the live `color` prop lets the value update the color live (per keystroke)
- * without the parent's live updates resetting what the user is typing.
- */
 function HexInput({
   color,
   onLiveChange,
@@ -71,12 +54,8 @@ function HexInput({
   const maxDigits = allowAlpha ? 8 : 6
   const [draft, setDraft] = useState(() => normalizeHexDraft(color, maxDigits))
   const isFocusedRef = useRef(false)
-  // Set when Enter/Escape blurs the input itself, so the resulting onBlur skips
-  // its commit: Enter already committed (avoid a duplicate onChange) and Escape
-  // reset the draft (committing would persist the stale typed value).
   const skipBlurCommitRef = useRef(false)
 
-  // Sync the draft to external color changes only while the user isn't typing.
   useEffect(() => {
     if (!isFocusedRef.current) setDraft(normalizeHexDraft(color, maxDigits))
   }, [color, maxDigits])
@@ -92,7 +71,7 @@ function HexInput({
 
   const commit = useCallback(() => {
     if (isCompleteHex(draft, !!allowAlpha)) onCommit(`#${draft}`)
-    else setDraft(normalizeHexDraft(color, maxDigits)) // revert incomplete input
+    else setDraft(normalizeHexDraft(color, maxDigits))
   }, [draft, color, onCommit, allowAlpha, maxDigits])
 
   const handleKeyDown = useCallback(
@@ -138,33 +117,17 @@ function HexInput({
 }
 
 interface ColorPickerProps {
-  /** Current color value (hex or oklch format) */
   color: string
-  /** Called when color is committed (picker closed) */
   onChange: (color: string) => void
-  /** Called during drag for live preview */
   onLiveChange?: (color: string) => void
-  /** Optional reset handler */
   onReset?: () => void
-  /** Default color for reset comparison */
   defaultColor?: string
-  /** Disable the picker */
   disabled?: boolean
-  /** Preset color swatches to show */
   presets?: string[]
-  /** Label for PropertyRow wrapper (omit for inline mode) */
   label?: string
-  /** Enable an alpha channel (4-/8-digit hex + alpha slider in the picker) */
   allowAlpha?: boolean
 }
 
-/**
- * Unified color picker component.
- * - Supports live preview during drag via onLiveChange
- * - Supports preset color swatches
- * - Supports reset to default
- * - Can be used inline (no label) or wrapped in PropertyRow (with label)
- */
 export const ColorPicker = memo(function ColorPicker({
   color,
   onChange,
@@ -182,7 +145,6 @@ export const ColorPicker = memo(function ColorPicker({
   const containerRef = useRef<HTMLDivElement>(null)
   const PickerSurface = allowAlpha ? HexAlphaColorPicker : HexColorPicker
 
-  // Sync local state when color prop changes
   useEffect(() => {
     setLocalColor(color)
   }, [color])
@@ -199,7 +161,6 @@ export const ColorPicker = memo(function ColorPicker({
     onChange(localColor)
   }, [localColor, onChange])
 
-  // Commit a specific value (from the hex field) and keep local state in sync.
   const commitColor = useCallback(
     (newColor: string) => {
       setLocalColor(newColor)
@@ -235,7 +196,6 @@ export const ColorPicker = memo(function ColorPicker({
     [commitColor, allowAlpha, localColor],
   )
 
-  // Click outside to close
   useEffect(() => {
     if (!isOpen) return
 
@@ -337,7 +297,6 @@ export const ColorPicker = memo(function ColorPicker({
     </div>
   )
 
-  // If label provided, wrap in PropertyRow; otherwise render inline
   if (label) {
     return <PropertyRow label={label}>{pickerContent}</PropertyRow>
   }

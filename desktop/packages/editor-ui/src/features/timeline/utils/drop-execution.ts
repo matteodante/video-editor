@@ -18,7 +18,6 @@ export interface DroppedMediaEntry {
   mediaId: string
   mediaType: DroppableMediaType
   label: string
-  /** The frames of `media` this entry plays, when it comes from a subclip or a marked range. */
   sourceRange?: DroppedSourceRange
 }
 
@@ -47,7 +46,6 @@ interface ApplyResolvedTimelineDropOptions<TTracks> {
     tracks: TTracks
   }
   emptyMessage: string
-  /** Replaces the generic "no compatible track" sentence when the caller knows the reason. */
   emptyDetail?: string
   notify: DropNotifications
   partialFailureLabel: string
@@ -236,12 +234,6 @@ function buildTimelinePlacementFailureMessage(params: {
 const AUDIO_NEEDS_AUDIO_TRACK =
   'Audio goes on an audio track: drop it on an audio track (A1, below the video tracks), not on a video track.'
 
-/**
- * FreeCut keeps audio off video tracks on purpose, and on an empty timeline the video track is
- * the one that is in reach, so the generic "no compatible track" message does not say what to
- * do. Returns the sentence that does when the drop is audio-only and aimed at a video track or
- * zone, otherwise undefined (the generic message stays).
- */
 export function getAudioOnVideoDropDetail(
   entries: ReadonlyArray<Pick<DroppedMediaEntry, 'mediaType'>>,
   targetKind: 'video' | 'audio' | null,

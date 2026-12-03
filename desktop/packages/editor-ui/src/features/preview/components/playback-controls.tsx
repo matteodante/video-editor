@@ -91,16 +91,6 @@ function buildFrameFileName(frame: number, fps: number, totalFrames: number): st
   return `frame-${paddedFrame}-${safeTimecode}.png`
 }
 
-/**
- * Playback Controls Component
- *
- * Transport controls with:
- * - Play/Pause toggle
- * - Frame navigation (previous/next)
- * - Skip to start/end
- * - Frame capture
- * - Volume control
- */
 const btnSize = {
   width: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
   height: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
@@ -110,9 +100,6 @@ export function PlaybackControls({ totalFrames, fps }: PlaybackControlsProps) {
   const { t } = useTranslation()
   const [isSavingFrame, setIsSavingFrame] = useState(false)
 
-  // Use granular selectors - Zustand v5 best practice
-  // NOTE: Don't subscribe to currentFrame - only needed in click handlers
-  // Read from store directly when needed to avoid re-renders every frame
   const isPlaying = usePlaybackStore((s) => s.isPlaying)
   const useProxy = usePlaybackStore((s) => s.useProxy)
   const togglePlayPause = usePlaybackStore((s) => s.togglePlayPause)
@@ -126,15 +113,9 @@ export function PlaybackControls({ totalFrames, fps }: PlaybackControlsProps) {
   const ramEnd = usePreviewCacheStore((s) => s.rangeEnd)
   const ramCachedFrames = usePreviewCacheStore((s) => s.cachedFrames)
 
-  // Note: Automatic playback loop is now handled by Composition Player
-  // The Player controls frame advancement via frameupdate events
-
-  // Note: totalFrames is the count, so valid frame indices are [0, totalFrames - 1]
   const lastValidFrame = Math.max(0, totalFrames - 1)
 
   const commitTimelineSeek = (frame: number) => {
-    // Transport seeks should exit hover-scrub state so Player rendering
-    // follows the actual playhead immediately.
     setPreviewFrame(null)
     setDisplayedFrame(null)
     setCurrentFrame(frame)
@@ -365,7 +346,7 @@ export function PlaybackControls({ totalFrames, fps }: PlaybackControlsProps) {
         >
           <Zap className="w-3.5 h-3.5" />
         </Button>
-        {/* DroneClean: playback resolution (Full, 1/2, 1/4) */}
+        {/* Playback resolution (Full, 1/2, 1/4) */}
         <PreviewQualityMenu buttonStyle={btnSize} />
         <Button
           variant="ghost"

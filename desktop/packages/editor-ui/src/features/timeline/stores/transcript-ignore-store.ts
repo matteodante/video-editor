@@ -1,17 +1,3 @@
-/**
- * Staging buffer for non-destructive transcript editing ("ignore"/strikethrough).
- *
- * Descript-style flow: striking words marks them as ignored (visible, struck,
- * restorable) WITHOUT touching the timeline. The user reviews, then commits —
- * at which point the ignored spans are funnelled through the proven
- * `removeTranscriptRangesFromItems` action as a single undoable edit.
- *
- * Ranges are stored in **source-native seconds keyed by mediaId**, which is
- * stable across timeline splits/trims (source time doesn't change), so staged
- * ignores survive other edits made before the commit. This buffer is in-memory
- * only — it is a short-lived review state, not persisted project data.
- */
-
 import { create } from 'zustand'
 import { useItemsStore } from './items-store'
 import { removeTranscriptRangesFromItems } from './timeline-actions'
@@ -28,15 +14,10 @@ import type { RemoveSilenceResult } from './actions/edit/range-removal-actions'
 export type RangesByMediaId = Record<string, SourceRange[]>
 
 interface TranscriptIgnoreState {
-  /** mediaId → normalized ignored source-second ranges. */
   ranges: RangesByMediaId
-  /** Add ranges to the ignore buffer (merged per media). */
   ignore: (rangesByMediaId: RangesByMediaId) => void
-  /** Remove ranges from the ignore buffer (subtracted per media). */
   restore: (rangesByMediaId: RangesByMediaId) => void
-  /** Drop the entire buffer without committing. */
   clear: () => void
-  /** Commit all ignored ranges to the timeline as one undoable removal. */
   commit: () => RemoveSilenceResult | null
 }
 
@@ -73,9 +54,6 @@ export const useTranscriptIgnoreStore = create<TranscriptIgnoreState>((set, get)
     const mediaIds = Object.keys(ranges)
     if (mediaIds.length === 0) return null
 
-    // Resolve every current timeline item that references an ignored media, so a
-    // staged ignore commits across all clips of that source (including any made
-    // after the words were struck).
     const targetMediaIds = new Set(mediaIds)
     const itemIds = useItemsStore
       .getState()
@@ -98,12 +76,10 @@ export const useTranscriptIgnoreStore = create<TranscriptIgnoreState>((set, get)
   },
 }))
 
-/** Count of distinct ignored spans across all media (for UI summaries). */
 export function countIgnoredSpans(ranges: RangesByMediaId): number {
   return Object.values(ranges).reduce((sum, list) => sum + list.length, 0)
 }
 
-/** Total ignored duration in seconds across all media. */
 export function totalIgnoredSeconds(ranges: RangesByMediaId): number {
   return Object.values(ranges).reduce((sum, list) => sum + totalRangeSeconds(list), 0)
 }

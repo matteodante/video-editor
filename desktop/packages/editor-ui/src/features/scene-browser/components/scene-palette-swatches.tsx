@@ -2,14 +2,6 @@ import { memo } from 'react'
 import { cn } from '@/shared/ui/cn'
 import { labToRgb } from '../utils/color-convert'
 
-/**
- * Tiny row of color swatches showing the scene's dominant palette.
- * Comes straight from the Lab entries stored on `MediaCaption.palette`
- * — we convert back to sRGB for display so users can *see* the colors
- * that got indexed for matching, which makes "why did this match my
- * red query?" explainable at a glance.
- */
-
 interface Swatch {
   l: number
   a: number
@@ -19,14 +11,8 @@ interface Swatch {
 
 interface ScenePaletteSwatchesProps {
   palette: readonly Swatch[] | undefined
-  /** When present, draws a ring around the matched swatch. */
   highlight?: string | null
   className?: string
-  /**
-   * Fires when a swatch is clicked. The caller is responsible for
-   * resolving the swatch to a search action (e.g. nearest color family
-   * → setQuery). When omitted, swatches render non-interactively.
-   */
   onSwatchClick?: (swatch: Swatch) => void
 }
 
@@ -49,9 +35,6 @@ export const ScenePaletteSwatches = memo(function ScenePaletteSwatches({
       title={`Dominant palette (${palette.length} ${palette.length === 1 ? 'color' : 'colors'})`}
     >
       {palette.map((swatch, i) => {
-        // Width proportional to pixel coverage so a dominant color
-        // visibly takes up more room — matches how the user would
-        // describe the scene at a glance.
         const width = Math.max(6, Math.min(22, Math.round(swatch.weight * 40)))
         const isHighlighted =
           highlight && Boolean(palette[i]) && paletteMatchesFamily(palette[i]!, highlight)
@@ -84,9 +67,6 @@ export const ScenePaletteSwatches = memo(function ScenePaletteSwatches({
   )
 })
 
-// Rough hue-family test used only to draw the matched-swatch ring.
-// Precise matching is the ranker's job via ∆E; here we just want
-// "does this specific swatch look roughly red?" for the visual hint.
 function paletteMatchesFamily(swatch: Swatch, family: string): boolean {
   const { l, a, b } = swatch
   const chroma = Math.sqrt(a * a + b * b)

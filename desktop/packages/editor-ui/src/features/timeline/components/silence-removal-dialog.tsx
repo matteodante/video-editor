@@ -257,8 +257,6 @@ export function SilenceRemovalDialog() {
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
-      // Capture-phase + consume so the timeline's global keydown doesn't also
-      // react to Escape (e.g. clearing selection) while we're closing.
       event.preventDefault()
       event.stopPropagation()
       handleClose()
@@ -268,10 +266,6 @@ export function SilenceRemovalDialog() {
     return () => window.removeEventListener('keydown', handleKeyDown, { capture: true })
   }, [handleClose, isOpen])
 
-  // Speech mode transcribes the clip, and the first transcription downloads the speech
-  // model. Opening the dialog or switching to Speech never starts that on its own: the
-  // dialog says what it needs, and Update Preview (`userRequested`) starts it.
-  // True when the analysis must wait for that click (or was superseded meanwhile).
   const holdForDownload = useCallback(
     async (nextSettings: SilenceRemovalSettings, userRequested: boolean, signal: AbortSignal) => {
       if (nextSettings.mode !== 'speech' || userRequested) {

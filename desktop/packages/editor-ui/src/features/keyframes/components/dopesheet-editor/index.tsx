@@ -1,8 +1,3 @@
-/**
- * Dopesheet Editor - timeline-style keyframe editor.
- * Shows keyframes across properties as draggable diamonds on a frame grid.
- */
-
 import {
   memo,
   useCallback,
@@ -77,7 +72,6 @@ import { useAutoKeyframeStore } from '../../stores/auto-keyframe-store'
 import type { DopesheetEditorProps } from './dopesheet-editor-props'
 
 
-// Stable empty fallbacks so memoized timeline cells don't see fresh `[]` refs.
 const EMPTY_PROPERTY_GROUP_IDS: readonly string[] = []
 const EMPTY_HIDDEN_PROPERTIES: readonly AnimatableProperty[] = []
 const EMPTY_COMPOUND_ROWS: Partial<Record<AnimatableProperty, CompoundPropertyInputConfig>> = {}
@@ -216,13 +210,9 @@ export const DopesheetEditor = memo(function DopesheetEditor({
   const resolvedPropertyLinkSourceLabels = propertyLinkSourceLabels ?? linkedTransformSourceLabels
   const beginPropertyLink = onPropertyLinkPointerDown ?? onLinkedTransformPointerDown
   const removePropertyLink = onRemovePropertyLink ?? onRemoveLinkedTransform
-  // `split` shows both panes at once. Derive per-pane visibility so the many
-  // mode branches below read intent ("is the graph showing?") rather than an
-  // exact mode, and the exclusive `dopesheet`/`graph` modes stay unchanged.
   const showSheetPane = visualizationMode !== 'graph'
   const showGraphPane = visualizationMode !== 'dopesheet'
   const isSplitView = visualizationMode === 'split'
-  // Wider property column + value inputs when there is room (Animate workspace).
   const columnWidth =
     propertyColumnWidth ?? (spacious ? SPACIOUS_PROPERTY_COLUMN_WIDTH : PROPERTY_COLUMN_WIDTH)
   const timelineRef = useRef<HTMLDivElement>(null)
@@ -369,8 +359,6 @@ export const DopesheetEditor = memo(function DopesheetEditor({
   const propertyRows = sheetRows
   const groupedPropertyRows = groupedSheetRows
 
-  // Shift-clicking any row's lock icon applies that row's next lock state to
-  // every visible row, so "lock everything except this one" is two clicks.
   const setAllRowsLocked = useCallback(
     (locked: boolean) => {
       setGroupLocked(visibleProperties, locked)
@@ -822,7 +810,6 @@ export const DopesheetEditor = memo(function DopesheetEditor({
     commitSelectionFramePreview,
     scheduleDragPreviewFrames,
   })
-  // Shared row and group-header bundles, built once per change by the hook.
   const { rowContentProps, groupHeaderProps } = useDopesheetRowProps({
   activateProperty, axisConstraintByProperty, autoKeyEnabledByProperty,
   beginPropertyLink, canClearRow, compoundPropertyRows,
@@ -873,10 +860,6 @@ export const DopesheetEditor = memo(function DopesheetEditor({
     onRemovePropertyExpression,
   })
 
-  // The row controls are substantially heavier than the timeline cells, and
-  // their output does not depend on the time viewport. The hook caches those
-  // nodes next to the elements it builds, so zooming only reconciles
-  // keyframe/tick geometry.
   const { rowElements, propertyColumnElements } = useDopesheetSheetRows({
     rowContentProps,
     groupHeaderProps,
@@ -1013,8 +996,6 @@ export const DopesheetEditor = memo(function DopesheetEditor({
     )
   }
 
-  // Workspace chrome: only the default shell renders these, so they are built
-  // after the two exclusive shells have already returned.
   const chromeState = {
     propertyGridStyle, viewport, contentFrameMax, disabled, currentFrame,
     minViewportFrames, updateViewport, timingStripMarkers,

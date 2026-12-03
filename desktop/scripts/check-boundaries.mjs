@@ -1,24 +1,4 @@
 #!/usr/bin/env node
-// The UI halves of Master Plan v8 section 5.4 and D19/D23, as a check that fails (the Rust half is `cargo xtask check-boundaries`):
-//
-//   1. HostBridge: `@editor/ui` and `@editor/host-bridge` never reach a shell. No import of `electron` (or
-//      `electron/*`), `@tauri-apps/*`, `@editor/electron-main` (the shell's own package), a Node built-in (`fs`,
-//      `node:fs`, `child_process`, ...), no `require`, and none of the shell's globals (`ipcRenderer`, `ipcMain`,
-//      `contextBridge`, `sharedTexture`, `window.electron*` or `window['electron*']`, `__TAURI__`). Electron is imported
-//      only in `@editor/electron-main` (and app electron/ entries).
-//   2. <VideoViewport/>: only the viewport's files (`packages/editor-ui/src/VideoViewport.tsx`,
-//      `packages/editor-ui/src/viewport/`) touch the engine's frames: `sharedTexture`, `VideoFrame`,
-//      `importExternalTexture`, the canvas's `webgpu` context, and the HostBridge's frame stream (`host.frames` /
-//      `bridge.frames` / `editorHost.frames`). Quarantined `_legacy/` files and the explicit M8-retired allow-list
-//      below are ratcheted down to zero as M6–M10 move remaining subsystems to Rust.
-//   3. Product & legacy isolation:
-//      - No file in `desktop/` imports legacy root `studio/` sources (`../studio/`, `studio/`).
-//      - No file in `desktop/` imports external downstream `droneclean/`, `@dc/`, or `@droneclean/` packages.
-//   4. `_legacy/` ratchet: the quarantined legacy browser-engine folder (`packages/editor-ui/src/_legacy/`) may only
-//      shrink (ratchet cap updated downward in M6–M10 until it reaches 0).
-//
-//   node scripts/check-boundaries.mjs              # check the workspace
-//   node scripts/check-boundaries.mjs --self-test  # verify the check catches every forbidden pattern
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { builtinModules } from 'node:module'
 import path from 'node:path'
@@ -26,13 +6,10 @@ import { fileURLToPath } from 'node:url'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
-/** Exact ratchet cap on files inside `packages/editor-ui/src/_legacy/` (shrinks in M6–M10 to 0). */
-export const LEGACY_FILE_CAP = 258
+export const LEGACY_FILE_CAP = 244
 
-/** Non-`_legacy/` files temporarily touching WebCodecs/WebGPU (emptied in M8b: 0 exceptions remain). */
 const LEGACY_FRAME_ALLOWLIST = new Set([])
 
-/** The source without comments; strings are kept (import specifiers are strings). */
 export function stripComments(source) {
   let out = ''
   let i = 0
@@ -102,7 +79,6 @@ const FRAME_APIS = [
   [/\b(?:host|bridge|editorHost)\s*\.\s*frames\b/, "the HostBridge's frame stream"],
 ]
 
-/** Problems in one file, `rel` its path from the desktop folder (forward slashes). */
 export function problemsIn(rel, source) {
   const code = stripComments(source)
   const problems = []
@@ -136,16 +112,17 @@ export function problemsIn(rel, source) {
   return problems
 }
 
-/** Rule 3: product isolation (no external `studio/` path imports; no `droneclean/`, `@dc/`, or `@droneclean/` imports in the core editor tree). */
 export function productIsolationProblemsIn(rel, source) {
+  const inVideoEditor = rel.startsWith('video-editor/')
+  const inDroneClean = rel.startsWith('droneclean/')
+  if (!inVideoEditor && !inDroneClean) return []
   const problems = []
   for (const spec of specifiers(stripComments(source))) {
-    // Path escaping out to legacy `studio/` (internal `@/studio/...` inside editor-ui is our migrated internal folder, not an external `studio/` import)
     if (/(^|\/)\.\.\/.*studio\//.test(spec) || spec.startsWith('studio/')) {
-      problems.push(`${rel}: imports ${spec}: legacy external studio/ sources stay out of the core editor (rule 3)`)
+      problems.push(`${rel}: imports ${spec}: 0.1.11's root studio/ sources stay out of the v2 product (rule 3)`)
     }
-    if (/(^|\/)droneclean(\/|$)/.test(spec) || spec.startsWith('@dc/') || spec.startsWith('@droneclean/')) {
-      problems.push(`${rel}: imports ${spec}: core desktop packages may never import external droneclean/ packages (rule 3)`)
+    if (inVideoEditor && (/(^|\/)droneclean(\/|$)/.test(spec) || spec.startsWith('@dc/') || spec.startsWith('@droneclean/'))) {
+      problems.push(`${rel}: imports ${spec}: video-editor/ may never import GPLv3 droneclean/ code (rule 3 / D19)`)
     }
   }
   return problems
@@ -192,12 +169,13 @@ function selfTest() {
     ['packages/editor-ui/src/VideoViewport.tsx', "import { readFileSync } from 'fs'\n", 1],
   ]
   const isolationCases = [
-    ['packages/editor-ui/src/Panel.tsx', "import { x } from '../../../../../../studio/src/types/timeline'\n", 1],
-    ['packages/editor-ui/src/Panel.tsx', "import { x } from '@dc/shadow/model'\n", 1],
-    ['packages/editor-ui/src/Panel.tsx', "import { x } from '@droneclean/stabilizer'\n", 1],
-    ['packages/editor-ui/src/Panel.tsx', "import { x } from '../../../../droneclean/desktop/extensions/index'\n", 1],
-    ['packages/editor-ui/src/Panel.tsx', "import { useItemsStore } from '@/features/timeline/stores/items-store'\n", 0],
-    ['packages/editor-ui/src/Panel.tsx', "import { formatTime } from '@/studio/time'\n", 0],
+    ['video-editor/desktop/packages/editor-ui/src/Panel.tsx', "import { x } from '../../../../../../studio/src/types/timeline'\n", 1],
+    ['video-editor/desktop/packages/editor-ui/src/Panel.tsx', "import { x } from '@dc/shadow/model'\n", 1],
+    ['video-editor/desktop/packages/editor-ui/src/Panel.tsx', "import { x } from '../../../../droneclean/desktop/extensions/index'\n", 1],
+    ['droneclean/addon/scripts/build.mjs', "const m = await import('../../../studio/src/studio/sdk/index.ts')\n", 1],
+    ['droneclean/desktop/extensions/index.tsx', "import { mountEditor } from '@editor/ui'\n", 0],
+    ['video-editor/desktop/packages/editor-ui/src/Panel.tsx', "import { useItemsStore } from '@/features/timeline/stores/items-store'\n", 0],
+    ['tools/plan-fixture.ts', "import { plan } from '../../studio/src/studio/motion-blur/plan'\n", 0],
   ]
   let failed = 0
   for (const [rel, source, expected] of isolationCases) {
@@ -228,15 +206,16 @@ if (process.argv.includes('--self-test')) {
   const problems = files.flatMap((file) =>
     problemsIn(path.relative(root, file).split(path.sep).join('/'), readFileSync(file, 'utf8')),
   )
-  // Rule 3 over the standalone desktop workspace
+  const v2 = path.resolve(root, '../..')
   const self = fileURLToPath(import.meta.url)
-  const product = sources(root).filter((file) => file !== self)
+  const product = ['video-editor', 'droneclean']
+    .flatMap((tree) => sources(path.join(v2, tree)))
+    .filter((file) => file !== self)
   problems.push(
     ...product.flatMap((file) =>
-      productIsolationProblemsIn(path.relative(root, file).split(path.sep).join('/'), readFileSync(file, 'utf8')),
+      productIsolationProblemsIn(path.relative(v2, file).split(path.sep).join('/'), readFileSync(file, 'utf8')),
     ),
   )
-  // Rule 4: _legacy/ file count ratchet
   const legacyDir = path.join(root, 'packages/editor-ui/src/_legacy')
   const legacyCount = sources(legacyDir).length
   if (legacyCount > LEGACY_FILE_CAP) {
@@ -248,6 +227,6 @@ if (process.argv.includes('--self-test')) {
     process.exit(1)
   }
   console.log(
-    `check-boundaries: ${files.length} files, UI boundaries hold; ${product.length} product files isolated (core/external + no studio/); _legacy ratchet ${legacyCount}/${LEGACY_FILE_CAP}`,
+    `check-boundaries: ${files.length} files, UI boundaries hold; ${product.length} product files isolated (AGPL-3.0/GPL + no studio/); _legacy ratchet ${legacyCount}/${LEGACY_FILE_CAP}`,
   )
 }

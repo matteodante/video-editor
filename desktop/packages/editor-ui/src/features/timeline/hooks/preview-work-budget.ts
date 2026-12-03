@@ -224,7 +224,6 @@ export function _resetPreviewWorkBudgetForTest(): void {
   clearPreviewAudioStartupTimer()
 }
 
-/** Tighter idle timeout for cold-start filmstrip work where waiting up to 1.2s for idle is too pessimistic. */
 export const PREVIEW_IMMEDIATE_IDLE_TIMEOUT_MS = PREVIEW_IDLE_TIMEOUT_IMMEDIATE_MS
 
 export function getPreviewStartupDelayMs(durationSec: number): number {
@@ -269,9 +268,6 @@ function scheduleOnIdle(callback: () => void, delayMs: number, idleTimeoutMs: nu
     }, 0)
   }
 
-  // For delayMs=0 the macrotask wrap adds 4-10ms with no benefit — go straight
-  // to requestIdleCallback (or microtask fallback). For non-zero delays keep
-  // the setTimeout so callers can space work out.
   if (delayMs <= 0) {
     run()
   } else {

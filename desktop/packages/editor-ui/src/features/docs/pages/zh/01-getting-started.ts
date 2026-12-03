@@ -5,7 +5,7 @@ const page = {
   slug: 'getting-started',
   title: '快速入门',
   description:
-    '了解 Editor 是什么、浏览器需要满足哪些条件，以及从启动到导出的第一次剪辑。',
+    '了解 Editor 是什么、系统要求有哪些，以及从启动到导出的第一次剪辑。',
   category: 'Start',
   related: ['concepts', 'workspaces', 'export'],
   sections: [
@@ -14,40 +14,34 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'Editor 是一款**本地优先**的视频编辑器，完全在浏览器中运行，无需账号，无需上传，也没有服务器渲染。剪辑、效果、调色、AI 工具和导出都在你自己的电脑上完成，使用的是你的 GPU 和 CPU。',
+          text: 'Editor 是一款**本地优先**的桌面视频编辑器，采用原生 Rust、GPU 和 FFmpeg 引擎，无需账号，无需上传，也没有服务器渲染。剪辑、效果、调色、AI 工具和导出都在你自己的电脑上运行，使用的是你的 GPU 和 CPU。',
         },
         {
           kind: 'note',
           tone: 'tip',
-          text: '你的媒体始终留在自己的设备上。Editor 只链接原始文件，并把项目、缓存和导出文件写入你选择的**工作区文件夹**，不会向云端发送任何内容。',
+          text: '你的媒体始终留在自己的设备上。Editor 只链接原始文件，并把项目、缓存和导出文件写入你在磁盘上选择的**工作区文件夹**。',
         },
       ],
     },
     {
-      title: '浏览器需要满足什么条件',
+      title: '系统要求',
       blocks: [
         {
           kind: 'paragraph',
-          text: 'Editor 依赖较新的 Web API，因此推荐使用较新的 Chromium 内核浏览器。',
+          text: 'Editor 原生运行在桌面操作系统上，支持 GPU 加速合成与硬件编解码。',
         },
         {
           kind: 'table',
-          headers: ['浏览器', '状态'],
+          headers: ['平台', '要求'],
           rows: [
-            ['Chrome / Edge 113+', '完全支持'],
-            ['Brave', '启用 File System Access API 标志后可用'],
-            ['Safari / Firefox', '暂不支持完整工作流程'],
+            ['macOS', 'Apple silicon（M 系列），支持 Metal 与 VideoToolbox 硬件加速'],
+            ['Windows', '64 位 Windows，支持 DirectX 12 的 GPU 并安装最新驱动（D3D11VA / 硬件编码）'],
           ],
         },
         {
           kind: 'note',
           tone: 'info',
-          text: 'Editor 使用 File System Access API（工作区文件夹）、WebCodecs（解码与导出）、WebGPU（效果、调色、AI）和 OPFS（缓存）。请保持硬件加速开启，并及时更新 GPU 驱动。',
-        },
-        {
-          kind: 'note',
-          tone: 'warning',
-          text: 'Brave 可能会阻止文件夹访问。请打开 `brave://flags/#file-system-access-api`，将其设为 **Enabled**，然后重新启动 Brave。',
+          text: '原生引擎在 GPU 上完成解码与合成，并将项目和缓存直接保存在你选择的工作区文件夹中。在 Windows 上请保持 GPU 驱动为最新版本，并为缓存和导出预留足够的磁盘空间。',
         },
       ],
     },
@@ -57,12 +51,12 @@ const page = {
         {
           kind: 'steps',
           items: [
-            '在受支持的浏览器中打开 Editor，出现提示时选择一个你可读写的**工作区文件夹**。',
+            '启动应用，出现提示时在本地磁盘上选择一个你可读写的**工作区文件夹**。',
             '在“项目”页面点击**新建项目**，设置这次剪辑的分辨率和帧率。',
             '打开**媒体**标签页，点击**导入**添加文件，或直接把媒体拖进媒体库。',
             '把媒体面板中的片段拖到时间线的轨道上。',
             '按 `Space` 播放，按 `Left` 和 `Right` 逐帧前进或后退。',
-            '剪辑过程中随时按 `Ctrl+S` 保存，完成后点击**导出**渲染成片。',
+            '剪辑过程中随时按 `Cmd+S` / `Ctrl+S` 保存，完成后点击**导出**渲染成片。',
           ],
         },
       ],

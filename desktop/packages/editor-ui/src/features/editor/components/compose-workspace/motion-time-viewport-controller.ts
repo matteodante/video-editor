@@ -10,11 +10,9 @@ export interface MotionTimeViewport {
 
 type MotionViewportUpdate = (viewport: MotionTimeViewport) => MotionTimeViewport
 
-/** Distance from the pane edge where a scrubbed playhead starts auto-panning. */
 const PLAYHEAD_EDGE_SCROLL_ZONE_PX = 48
 const PLAYHEAD_EDGE_SCROLL_MAX_PX_PER_SECOND = 720
 
-/** Idle time after the last wheel notch before the viewport commits. */
 const WHEEL_VIEWPORT_SETTLE_MS = 100
 
 export function normalizeMotionTimeViewport(
@@ -86,24 +84,12 @@ function panMotionTimeViewport(
   )
 }
 
-/** What one animation frame of a playhead scrub means for the axis. */
 export interface MotionScrubPanStep {
-  /** Viewport the rest of the frame should use; the previous one when nothing panned. */
   viewport: MotionTimeViewport
-  /** Reading to store for the next frame's elapsed time; `null` once the pointer stops panning. */
   clock: number | null
-  /** Whether the pane is still auto-panning and wants another animation frame. */
   panning: boolean
 }
 
-/**
- * Advance a scrubbed viewport by one frame of edge auto-scroll.
- *
- * Wraps `resolveMotionScrubViewport` with the loop's own bookkeeping — the pan
- * clock and whether to keep requesting frames — so the caller only has to store
- * what it gets back. The axis ends at the authored comp end when the comp has
- * one: a layer may overhang the duration, but there is no frame past the comp.
- */
 export function advanceMotionScrubPan(input: {
   viewport: MotionTimeViewport
   clientX: number
@@ -133,23 +119,12 @@ export function advanceMotionScrubPan(input: {
   }
 }
 
-/** What a scrubbed frame publishes to the preview, if anything. */
 export interface MotionScrubFramePaint {
-  /** Frame worth storing and previewing; `null` when it repeats the last one. */
   frame: number | null
-  /** Viewport the drag visuals should follow; `null` when the committed one already matches. */
   viewport: MotionTimeViewport | null
-  /** Pointer progress across the pane, when the pane can be measured. */
   progress: number | undefined
 }
 
-/**
- * Decide what a scrubbed frame publishes.
- *
- * The preview frame stays integer-quantized while the viewport advances by
- * fractional frames, so progress is only handed over when the drag actually has
- * a moved viewport to lock its visuals to.
- */
 export function resolveMotionScrubFramePaint(input: {
   frame: number | null
   latestFrame: number | null
@@ -170,13 +145,6 @@ export function resolveMotionScrubFramePaint(input: {
   }
 }
 
-/**
- * Snap a panned viewport to a terminal edge once the axis has run past it.
- *
- * Fractional motion is preserved inside the range; only the ends are
- * canonicalized. Floating-point residue at 0/comp-end otherwise leaves the
- * imperative preview a fraction away from the settled boundary.
- */
 function clampMotionScrubEdge(
   viewport: MotionTimeViewport,
   velocity: number,
@@ -196,15 +164,6 @@ function clampMotionScrubEdge(
   return viewport
 }
 
-/**
- * One animation frame of viewport motion while the playhead is scrubbed.
- *
- * `null` means the pointer is not held deep enough into a pane edge to pan (or
- * the pane has no measurable width), which is also the caller's signal that the
- * scrub clock has stalled. The caller owns the clock: it hands over the reading
- * it stored on the previous frame so this stays a pure function of the pointer
- * position and the elapsed frame time.
- */
 function resolveMotionScrubViewport(input: {
   viewport: MotionTimeViewport
   clientX: number
@@ -258,7 +217,6 @@ export function formatFrameTime(frame: number, fps: number): string {
 }
 
 export interface MotionTimeViewportControllerDeps {
-  /** Width of the sticky layer column; the time pane starts after it. */
   layerColumnWidth: number
   getDurationInFrames: () => number
   getTimeViewport: () => MotionTimeViewport
@@ -268,7 +226,6 @@ export interface MotionTimeViewportControllerDeps {
   getScrollArea: () => HTMLElement | null
 }
 
-/** What a wheel event means for the time viewport, decided before any action. */
 type WheelNavigation =
   | { kind: 'ignore' }
   | { kind: 'consume' }
@@ -276,7 +233,6 @@ type WheelNavigation =
   | { kind: 'pan'; axis: 'x' | 'y'; delta: number; timelineWidth: number }
   | { kind: 'zoom'; pivotRatio: number; zoomFactor: number; timelineWidth: number; minVisibleFrames: number }
 
-/** Time pane geometry for a wheel event, including whether it is over the pane. */
 function resolveTimelinePane(
   event: WheelEvent,
   scrollArea: HTMLElement,
@@ -295,12 +251,6 @@ function resolveTimelinePane(
   }
 }
 
-/**
- * Zoom around the pointer.
- *
- * The floor keeps at least one keyframe diamond per visible frame slot, so a
- * zoomed-in viewport cannot end up with fewer frames than the axis can draw.
- */
 function resolveZoomNavigation(
   event: WheelEvent,
   timelineLeft: number,
@@ -326,11 +276,6 @@ function resolveZoomNavigation(
   }
 }
 
-/**
- * Classify a wheel event. `ignore` means the gesture is not ours and must fall
- * through untouched; `consume` means we swallow it without moving the viewport
- * (the layer column, or a zoom with no vertical delta).
- */
 function resolveWheelNavigation(input: {
   event: WheelEvent
   panAxis: 'x' | 'y' | null
@@ -343,16 +288,10 @@ function resolveWheelNavigation(input: {
   const isVerticalScrollGesture = event.altKey && !isZoomGesture
   const panGesture = getMotionTimelinePanGesture(event, panAxis)
   if (!isZoomGesture && !isVerticalScrollGesture && panGesture === null) return { kind: 'ignore' }
-  // Motion reserves Alt/Option+wheel for deliberate vertical layer/property
-  // navigation while ordinary wheel owns time.
   if (isVerticalScrollGesture) return { kind: 'vertical', scrollDelta: event.deltaY || event.deltaX }
   const pane = resolveTimelinePane(event, scrollArea, layerColumnWidth)
-  // Like Edit's non-scrollable track-header viewport, ordinary wheel over the
-  // layer column is safely consumed without creating a second pan.
   if (!pane.isTimelinePane) return { kind: 'consume' }
   if (panGesture !== null) {
-    // Match Edit's timeline navigation ownership: a mouse wheel's deltaY and a
-    // trackpad's dominant deltaX both move only along the time axis.
     return {
       kind: 'pan',
       axis: panGesture.axis,
@@ -364,24 +303,11 @@ function resolveWheelNavigation(input: {
 }
 
 export interface MotionTimeViewportController {
-  /** Drop queued work: pending frame, settle timer and pan axis. */
   cancel: () => void
-  /** Cancel queued work so the navigator can own the next preview. */
   prepareNavigatorPreview: () => void
-  /** Listen for wheel gestures on the motion viewport; returns the detach. */
   attach: (root: HTMLElement) => () => void
 }
 
-/**
- * Owns wheel navigation for the motion time viewport.
- *
- * A wheel gesture is continuous but the viewport is React state, so each notch
- * is previewed imperatively on the next animation frame and only committed once
- * the gesture settles. The pan axis is locked for the length of a gesture so
- * cross-axis trackpad noise cannot make the navigator thumb oscillate, and the
- * commit paints the endpoint before it commits, so the deferred React render
- * inherits exactly the geometry the preview already showed.
- */
 export function createMotionTimeViewportController(
   deps: MotionTimeViewportControllerDeps,
 ): MotionTimeViewportController {
@@ -405,8 +331,6 @@ export function createMotionTimeViewportController(
 
   const queue = (update: MotionViewportUpdate): void => {
     if (!queuedViewport) deps.preparePreview()
-    // Read once per gesture notch: the pre-commit callbacks below must agree
-    // with the geometry this notch was computed against.
     const durationInFrames = deps.getDurationInFrames()
     const nextViewport = update(queuedViewport ?? deps.getTimeViewport())
     queuedViewport = nextViewport
@@ -436,9 +360,6 @@ export function createMotionTimeViewportController(
           durationInFrames,
           false,
         )
-        // A saturated main thread can let the settle timer win before the
-        // final queued RAF. Paint that exact endpoint synchronously so the
-        // deferred React render inherits identical diamond/grid geometry.
         deps.previewViewport(normalizedFinalViewport)
         queuedViewport = null
         deps.commitViewport(normalizedFinalViewport, false)
@@ -466,9 +387,6 @@ export function createMotionTimeViewportController(
       durationInFrames,
     })
     if (navigation.kind === 'ignore') return
-    // The shared layer scroller must not receive ordinary wheel input from
-    // either pane. Consume during capture before nested property editors or
-    // native overflow scrolling can react to the same gesture.
     event.preventDefault()
     event.stopPropagation()
     if (navigation.kind === 'consume') return
@@ -477,8 +395,6 @@ export function createMotionTimeViewportController(
       scrollArea.scrollTop += navigation.scrollDelta
       return
     }
-    // Lock the physical axis for the gesture so cross-axis noise cannot make
-    // the navigator thumb oscillate between deltas.
     panAxis = navigation.kind === 'pan' ? navigation.axis : null
     queue((current) =>
       navigation.kind === 'pan'
@@ -503,18 +419,10 @@ export function createMotionTimeViewportController(
   return { cancel, prepareNavigatorPreview, attach }
 }
 
-/**
- * The frame a pointer position addresses on the axis.
- *
- * The playhead stays inside the comp, After Effects style — the axis may run
- * past the comp end to show an overhanging layer, but there is no frame out
- * there to sit on. `null` means the surface has no measurable width.
- */
 export function resolveMotionFrameFromClientX(input: {
   clientX: number
   bounds: Pick<DOMRect, 'left' | 'width'>
   viewport: MotionTimeViewport
-  /** Last frame the axis addresses, inclusive. */
   maxFrame: number
 }): number | null {
   const { clientX, bounds, viewport, maxFrame } = input
@@ -529,21 +437,11 @@ export function resolveMotionFrameFromClientX(input: {
   )
 }
 
-/** What releasing a playhead scrub commits. */
 export interface MotionScrubRelease {
-  /** Frame worth committing; `null` when the gesture produced none. */
   frame: number | null
-  /** Viewport worth committing; `null` when the committed one already matches. */
   viewport: MotionTimeViewport | null
 }
 
-/**
- * Box of the scrub surface at release, when there is one to measure.
- *
- * A pointer that was cancelled mid-gesture carries no usable coordinate, and an
- * unmounted surface has none to measure, so both leave the release without a
- * box; the caller then falls back on the last frame the loop previewed.
- */
 export function resolveMotionScrubReleaseBounds(input: {
   cancelled: boolean
   surface: HTMLElement | null
@@ -552,18 +450,10 @@ export function resolveMotionScrubReleaseBounds(input: {
   return input.surface.getBoundingClientRect()
 }
 
-/**
- * Decide what a scrub release commits.
- *
- * The axis is only committed once the scrub actually panned it; a release that
- * kept the axis where the render already had it leaves it to the render.
- */
 export function resolveMotionScrubRelease(input: {
   clientX: number
-  /** Release-point box; `null` when there is nothing to measure. */
   bounds: Pick<DOMRect, 'left' | 'width'> | null
   viewport: MotionTimeViewport
-  /** Viewport the render has committed; the release only commits a change. */
   committedViewport: MotionTimeViewport
   compositionEndFrame: number | null
   durationInFrames: number

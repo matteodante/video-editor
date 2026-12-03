@@ -298,12 +298,9 @@ async function start(options: ExportStartInput = {}): Promise<ExportJobInfo> {
       hint: 'The render queue runs in the open editor (editor.tsx:848); open a project first.',
     })
   }
-  // Validation runs before the await so a bad call queues nothing.
   const settings = resolveExportSettings(options.settings, 'export.start', 'settings')
   const name = requireName(options.name)
   const range = resolveStartRange(options, settings.renderWholeProject === true)
-  // `ExportSettingsInfo` is exactly the plain-JSON half of `ExtendedExportSettings`;
-  // this annotation makes a drift between the two fail the type check.
   const baseSettings: ExtendedExportSettings = settings
   const audioBitrate = presetAudioBitrate(baseSettings, baseSettings.videoContainer ?? 'mp4')
   const exportSettings: ExtendedExportSettings =

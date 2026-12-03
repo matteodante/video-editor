@@ -1,7 +1,3 @@
-/**
- * Source Edit Actions - Insert and Overwrite editing from the source monitor.
- */
-
 import type { TimelineTrack } from '@/types/timeline'
 import { useItemsStore } from '../items-store'
 import { useTimelineSettingsStore } from '../timeline-settings-store'
@@ -29,7 +25,6 @@ interface SourceEditContext {
   audioTrackId?: string
   effectiveIn: number
   effectiveOut: number
-  /** The open subclip's name when the range is exactly that subclip. */
   label: string
   clipDurationFrames: number
   insertFrame: number
@@ -95,8 +90,6 @@ async function resolveSourceEditContext(): Promise<SourceEditContext | null> {
   const sourceDurationFrames =
     mediaType === 'image' ? projectFps * 3 : Math.max(1, Math.round(media.duration * sourceFps))
 
-  // A subclip's window bounds the range: a missing mark is the window's edge, and marks stay inside
-  // it. Frames stay the parent's (design 1.6, D3).
   const subclip = activeSubclipId
     ? (useSubclipsStore.getState().subclips.find((entry) => entry.id === activeSubclipId) ?? null)
     : null
@@ -115,7 +108,6 @@ async function resolveSourceEditContext(): Promise<SourceEditContext | null> {
   const effectiveOut = range.end
   const label = inSubclip && isWholeWindow(range, window) ? subclip.name : media.fileName
 
-  // Convert source frames to project frames
   const sourceRangeFrames = effectiveOut - effectiveIn
   const clipDurationFrames =
     sourceFps === projectFps
@@ -167,7 +159,6 @@ async function resolveSourceEditContext(): Promise<SourceEditContext | null> {
     return null
   }
 
-  // Resolve blob URLs before execute (async not allowed inside execute)
   const blobUrl = await resolveMediaUrl(sourceMediaId)
   if (!blobUrl) {
     toast.error('Failed to load source media')
@@ -311,7 +302,6 @@ export async function performInsertEdit(): Promise<void> {
     { trackIds: targetTrackIds, insertFrame, clipDurationFrames },
   )
 
-  // Advance playhead to end of inserted clip
   usePlaybackStore.getState().setCurrentFrame(insertFrame + clipDurationFrames)
   toast.success('Insert edit applied')
 }
@@ -393,7 +383,6 @@ export async function performOverwriteEdit(): Promise<void> {
     { trackIds: targetTrackIds, overwriteStart, overwriteEnd },
   )
 
-  // Advance playhead to end of overwritten clip
   usePlaybackStore.getState().setCurrentFrame(overwriteEnd)
   toast.success('Overwrite edit applied')
 }

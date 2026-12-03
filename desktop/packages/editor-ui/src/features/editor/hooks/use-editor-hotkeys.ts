@@ -10,22 +10,9 @@ interface EditorHotkeyCallbacks {
   onExport?: () => void
 }
 
-/**
- * Global editor keyboard shortcuts
- *
- * Handles editor-level shortcuts that work across all components:
- * - Save (Ctrl+S) - Saves timeline to project
- * - Export (Ctrl+Shift+E) - Exports video
- * - Open Scene Browser (Ctrl+Shift+F) - Opens caption search across media
- *
- * Note: Undo/Redo are handled in useTimelineShortcuts since they're timeline-specific
- *
- * Uses react-hotkeys-hook with granular Zustand selectors
- */
 export function useEditorHotkeys(callbacks: EditorHotkeyCallbacks = {}) {
   const hotkeys = useResolvedHotkeys()
 
-  // Save: Cmd/Ctrl+S
   useHotkeys(
     hotkeys.SAVE,
     (event) => {
@@ -38,7 +25,6 @@ export function useEditorHotkeys(callbacks: EditorHotkeyCallbacks = {}) {
     [callbacks.onSave],
   )
 
-  // Export: Cmd/Ctrl+Shift+E
   useHotkeys(
     hotkeys.EXPORT,
     (event) => {
@@ -51,9 +37,6 @@ export function useEditorHotkeys(callbacks: EditorHotkeyCallbacks = {}) {
     [callbacks.onExport],
   )
 
-  // Open Scene Browser: Cmd/Ctrl+Shift+F — capture phase because the
-  // default browser binding is a no-op here but Chrome will still eat it
-  // if our listener is in bubbling phase.
   useHotkeys(
     hotkeys.OPEN_SCENE_BROWSER,
     (event) => {
@@ -64,8 +47,6 @@ export function useEditorHotkeys(callbacks: EditorHotkeyCallbacks = {}) {
     [],
   )
 
-  // Workspace switching: Alt+1 (Edit), Alt+2 (Color), Alt+3 (Motion).
-  // WORKSPACE_ANIMATE retains its persisted command id for shortcut migration.
   useHotkeys(
     hotkeys.WORKSPACE_EDIT,
     (event) => {

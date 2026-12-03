@@ -9,23 +9,11 @@ const TRACK_PUSH_COLORS = {
 interface TrackPushHandleProps {
   enabled: boolean
   isActive: boolean
-  /** CSS length for the clip's left edge in timeline-content coordinates */
   clipLeftStyle: string
-  /** CSS length for the trigger zone width (can reference shared zoom vars) */
   zoneStyle: string
   onMouseDown: (e: React.MouseEvent) => void
 }
 
-/**
- * Small trigger zone that sits in the gap immediately to the LEFT of a clip.
- * Rendered as a sibling of the clip container (outside `contain: paint`) so
- * it is not clipped.
- *
- * On hover it reveals a cyan edge halo; dragging it pushes ALL items at or
- * after this clip's time position (across every track) left or right.
- *
- * Hover visuals are CSS-only (group-hover) to avoid re-renders.
- */
 export const TrackPushHandle = memo(function TrackPushHandle({
   enabled,
   isActive,

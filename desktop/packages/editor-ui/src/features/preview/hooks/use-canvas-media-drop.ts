@@ -64,7 +64,6 @@ interface PlaceMediaOnCanvasParams {
   clientY: number
   placementProjectSize?: { width: number; height: number }
   preserveInitialPlacement?: boolean
-  /** The frames of `media` to play, when the drop carries a subclip or a marked range. */
   sourceRange?: DroppedSourceRange
 }
 
@@ -145,9 +144,6 @@ function evaluateCanvasDrop(dataTransfer: DataTransfer): CanvasDropState | null 
     }
 
     if (dragData.type === 'timeline-template') {
-      // Adjustment layers cover the whole frame and have no spatial position,
-      // so they stay timeline-only. Text and shape presets are visual layers
-      // with a transform — drop them at the cursor to set initial placement.
       if (dragData.itemType === 'adjustment') {
         return {
           allowed: false,
@@ -242,7 +238,6 @@ type DragEntry = {
   subclipId?: unknown
 }
 
-/** The one media entry a library drag carries: a single item, or a list of exactly one. */
 function singleDragEntry(
   dragData: NonNullable<ReturnType<typeof getMediaDragData>>,
 ): DragEntry | undefined {
@@ -251,7 +246,6 @@ function singleDragEntry(
   return undefined
 }
 
-/** The one visual media a library drag carries, with its source range; null when none can be placed. */
 function resolveSingleDroppedMedia(
   dragData: NonNullable<ReturnType<typeof getMediaDragData>>,
 ): SingleDroppedMedia | null {
@@ -278,12 +272,6 @@ export function useCanvasMediaDrop({ coordParams, projectSize }: UseCanvasMediaD
     setDropState(null)
   }, [])
 
-  // Safety net: when a drag ends anywhere (dropped on the timeline, released
-  // outside the canvas, or cancelled with Escape) the canvas itself may never
-  // receive a balancing `dragleave`/`drop`, which would otherwise leave the
-  // "Drop on timeline" overlay painted on the canvas. `dragend` fires on the
-  // drag source for in-page drags and the bubbled window `drop` covers the
-  // rest, so force-clear the overlay on either.
   useEffect(() => {
     if (!dropState) {
       return
@@ -367,9 +355,6 @@ export function useCanvasMediaDrop({ coordParams, projectSize }: UseCanvasMediaD
             effectiveProjectSize,
           )
 
-      // Keep audio and video on separate tracks: a video dropped on the canvas
-      // with embedded audio gets its audio split onto a linked audio track,
-      // just like a timeline drop. Otherwise it's a plain visual placement.
       if (placedItem.type === 'video' && media.audioCodec) {
         addItemWithLinkedAudio(placedItem)
       } else {
@@ -383,8 +368,6 @@ export function useCanvasMediaDrop({ coordParams, projectSize }: UseCanvasMediaD
 
   const placeTemplateOnCanvas = useCallback(
     (template: unknown, clientX: number, clientY: number) => {
-      // Only text and shape presets reach the canvas; adjustment layers are
-      // rejected earlier in evaluateCanvasDrop because they have no position.
       if (
         !coordParams ||
         !isTimelineTemplateDragData(template) ||
@@ -398,10 +381,6 @@ export function useCanvasMediaDrop({ coordParams, projectSize }: UseCanvasMediaD
       const playbackState = usePlaybackStore.getState()
       const selectionState = useSelectionStore.getState()
 
-      // Text and shapes are overlays, not sequenced clips: give each its own new
-      // layer above existing content (matching the timeline drop behavior) so it
-      // sits at the playhead over whatever is below instead of being shoved to
-      // free space on a shared track.
       const newTrack = createOverlayLayerTrack({
         tracks,
         activeTrackId: selectionState.activeTrackId,
@@ -621,11 +600,6 @@ export function useCanvasMediaDrop({ coordParams, projectSize }: UseCanvasMediaD
   }, [])
 
   const handleDragLeave = useCallback((event: React.DragEvent) => {
-    // Ignore leaves into descendant elements (gizmos, clickable item areas):
-    // the drag is still over the canvas, so the related target stays contained.
-    // Only clear when the pointer leaves the drop container entirely (or the
-    // related target is null, e.g. leaving the window). This avoids the
-    // enter/leave counter desync that left the overlay stuck.
     const relatedTarget = event.relatedTarget
     if (relatedTarget instanceof Node && event.currentTarget.contains(relatedTarget)) {
       return

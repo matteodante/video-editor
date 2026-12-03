@@ -9,14 +9,12 @@ use editor_types::{NativeSurface, PixelFormat};
 use std::ffi::c_void;
 use wgpu_hal::api::Dx12;
 use windows::Win32::Graphics::Direct3D11::{
-    D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, ID3D11Device, ID3D11Texture2D,
+    D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, ID3D11Texture2D,
 };
 use windows::Win32::Graphics::Direct3D12::ID3D12Device5;
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_P010, DXGI_SAMPLE_DESC};
 use windows::core::Interface;
 
-/// Removes wgpu's D3D12 device as a driver fault does (`ID3D12Device5::RemoveDevice`): every fence of the device then
-/// reads `u64::MAX`.
 fn remove_device(device: &wgpu::Device) {
     // SAFETY: only puts the device in the removed state.
     unsafe {
@@ -30,7 +28,6 @@ fn remove_device(device: &wgpu::Device) {
     }
 }
 
-/// A P010 frame of the bridge's D3D11 device standing in for the encoder's (data[0] its texture, data[1] its slice).
 struct Target {
     data: [*mut c_void; 2],
     _texture: ID3D11Texture2D,
@@ -55,9 +52,10 @@ fn a_removed_device_fails_the_frames_in_flight_instead_of_completing_them() {
     let mut ring = bridge
         .export_ring(PixelFormat::P010, size, 2)
         .expect("an export ring");
-    // SAFETY: decoder_device hands over one reference of the bridge's D3D11 device; the texture is a plain one of it.
+    let owned_d3d11 = bridge.decoder_device();
+    // SAFETY: `owned_d3d11` holds a valid D3D11 device reference from `bridge`; the texture is created from it.
     let target = unsafe {
-        let d3d11 = ID3D11Device::from_raw(bridge.decoder_device());
+        let d3d11 = owned_d3d11.as_d3d11();
         let mut texture = None;
         d3d11
             .CreateTexture2D(
@@ -126,6 +124,5 @@ fn a_removed_device_fails_the_frames_in_flight_instead_of_completing_them() {
         ring.begin().is_err(),
         "the ring took a frame on a removed device"
     );
-    // its drop must return: every fence of a removed device has passed, and nothing runs on it any more
     drop(ring);
 }

@@ -96,19 +96,15 @@ fn irisFragment(input: VertexOutput) -> @location(0) vec4f {
   let uv = input.uv;
   let p = clamp(params.progress, 0.0, 1.0);
 
-  // Compute distance from center in pixel space
   let pixelPos = uv * vec2f(params.width, params.height);
   let halfW = params.width * 0.5;
   let halfH = params.height * 0.5;
   let center = vec2f(halfW, halfH);
   let dist = length(pixelPos - center);
 
-  // Max radius = diagonal from center to corner * 1.2 (matches CPU)
   let maxRadius = sqrt(halfW * halfW + halfH * halfH) * 1.2;
   let radius = p * maxRadius;
   let feather = max(0.0, min(params.edgeSoftness, min(radius, maxRadius - radius)));
-  // The outgoing clip grows from 1 to 1.04 (DroneClean, 20 Nov 2026: FreeCut shrank it to 0.96, which stretched the
-  // edge pixels into a band 40 px wide at 4K), so both clips always cover the frame.
   let outgoingScale = 1.0 + (0.04 * p);
   let incomingScale = 1.04 - (0.04 * p);
   let outgoingOpacity = 1.0 - (0.1 * p);
@@ -116,13 +112,11 @@ fn irisFragment(input: VertexOutput) -> @location(0) vec4f {
   let leftUv = scaleUv(uv, outgoingScale);
   let rightUv = scaleUv(uv, incomingScale);
 
-  // Sample both textures upfront (uniform control flow required)
   let left = textureSample(leftTex, texSampler, leftUv);
   let right = textureSample(rightTex, texSampler, rightUv);
   let outgoingColor = vec4f(left.rgb * outgoingOpacity, left.a * outgoingOpacity);
   let incomingColor = vec4f(right.rgb * incomingOpacity, right.a * incomingOpacity);
 
-  // Inside circle with soft edge: incoming; outside: outgoing
   let inside = circleMask(dist, radius, feather);
   return mix(outgoingColor, incomingColor, inside);
 }

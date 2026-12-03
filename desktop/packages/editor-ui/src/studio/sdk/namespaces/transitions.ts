@@ -192,9 +192,6 @@ function addAtCut(left: TimelineItem, right: TimelineItem, input: TransitionAddI
     )
   if (existing) throw conflictWithExisting(left.id, right.id, existing.id)
 
-  // The action clamps the requested length to the handles, so one frame is
-  // exactly "can this cut hold any transition at all"; probing the requested
-  // length would refuse a cut the action would have shortened to fit.
   const validation = canAddTransition(left, right, 1, input.alignment, timelineFps())
   if (!validation.canAdd) throw conflictAtCut(left.id, right.id, validation.reason)
 
@@ -313,8 +310,6 @@ export function createTransitionsApi(): TransitionsApi {
         }
         if (patch.alignment !== undefined) requireAlignment(patch.alignment, 'transitions.update')
         const updates = pickUpdates(patch)
-        // `_updateTransition` replaces the transition object even for an empty
-        // patch, so calling it would record an undo step that changed nothing.
         if (Object.keys(updates).length === 0) return
         requireFittingHandles(transition, updates)
         updateTransition(id, updates)

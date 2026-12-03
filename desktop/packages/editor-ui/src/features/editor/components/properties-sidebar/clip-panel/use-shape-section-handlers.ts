@@ -21,22 +21,15 @@ import { getPathClosureUpdates } from './shape-section-visibility'
 
 export interface ShapeSectionHandlerParams {
   shapeItems: ShapeItem[]
-  /** Ids of {@link shapeItems}, stable across renders while the selection is unchanged. */
   itemIds: string[]
   sharedValues: ShapeSharedValues | null
-  /** The single selected path shape, if the selection is exactly one path. */
   singlePathShape: ShapeItem | null
   pathTopologyLocked: boolean
   selectedVertexIndex: number | null
-  /** Gizmo preview sink for live drag feedback. */
   setPropertiesPreviewNew: (previews: Record<string, ItemPropertiesPreview>) => void
   clearPreview: () => void
 }
 
-/**
- * Every mutation the shape inspector performs, with its live-preview twin.
- * Collaborators are injected so the section owns the store subscriptions.
- */
 export function useShapeSectionHandlers({
   shapeItems,
   itemIds,
@@ -47,7 +40,6 @@ export function useShapeSectionHandlers({
   setPropertiesPreviewNew,
   clearPreview,
 }: ShapeSectionHandlerParams) {
-  // Update all selected shape items
   const updateShapeItems = useCallback(
     (updates: Partial<ShapeItem>) => {
       shapeItems.forEach((item) => {
@@ -57,7 +49,6 @@ export function useShapeSectionHandlers({
     [shapeItems],
   )
 
-  // Shape type change - also update label to match shape type
   const handleShapeTypeChange = useCallback(
     (value: string) => {
       const shapeOption = SHAPE_TYPE_OPTIONS.find((opt) => opt.value === value)
@@ -67,7 +58,6 @@ export function useShapeSectionHandlers({
     [updateShapeItems],
   )
 
-  // Fill color handlers with live preview
   const handleFillColorLiveChange = useCallback(
     (value: string) => {
       const previews: Record<string, { fillColor: string }> = {}
@@ -87,7 +77,6 @@ export function useShapeSectionHandlers({
     [updateShapeItems, clearPreview],
   )
 
-  // Stroke color handlers with live preview
   const handleStrokeColorLiveChange = useCallback(
     (value: string) => {
       const previews: Record<string, { strokeColor: string }> = {}
@@ -107,13 +96,11 @@ export function useShapeSectionHandlers({
     [updateShapeItems, clearPreview],
   )
 
-  // Stroke width handlers with live preview
   const handleStrokeWidthLiveChange = useCallback(
     (value: number) => {
       const strokeWidth = Math.max(MIN_ENABLED_STROKE_WIDTH, value)
       const previews: Record<string, { strokeWidth: number; strokeColor?: string }> = {}
       itemIds.forEach((id) => {
-        // Include default stroke color in preview if not already set
         if (!sharedValues?.strokeColor) {
           previews[id] = { strokeWidth, strokeColor: DEFAULT_STROKE_COLOR }
         } else {
@@ -303,7 +290,6 @@ export function useShapeSectionHandlers({
     })
   }, [pathTopologyLocked, selectedVertexIndex, singlePathShape])
 
-  // Corner radius handlers with live preview
   const handleCornerRadiusLiveChange = useCallback(
     (value: number) => {
       const previews: Record<string, { cornerRadius: number }> = {}
@@ -323,7 +309,6 @@ export function useShapeSectionHandlers({
     [updateShapeItems, clearPreview],
   )
 
-  // Direction handler
   const handleDirectionChange = useCallback(
     (value: string) => {
       updateShapeItems({ direction: value as 'up' | 'down' | 'left' | 'right' })
@@ -331,7 +316,6 @@ export function useShapeSectionHandlers({
     [updateShapeItems],
   )
 
-  // Points handlers with live preview
   const handlePointsLiveChange = useCallback(
     (value: number) => {
       const previews: Record<string, { points: number }> = {}
@@ -351,7 +335,6 @@ export function useShapeSectionHandlers({
     [updateShapeItems, clearPreview],
   )
 
-  // Inner radius handlers with live preview
   const handleInnerRadiusLiveChange = useCallback(
     (value: number) => {
       const previews: Record<string, { innerRadius: number }> = {}
@@ -414,13 +397,11 @@ export function useShapeSectionHandlers({
     [clearPreview, updateShapeItems],
   )
 
-  // Mask toggle handler
   const handleIsMaskChange = useCallback(
     (checked: boolean) => {
       updateShapeItems({
         isMask: checked,
         blendMode: checked ? 'normal' : undefined,
-        // Set defaults when enabling mask
         maskType: checked ? 'clip' : undefined,
         maskFeather: checked ? 0 : undefined,
         maskOpacity: checked ? 100 : undefined,
@@ -431,7 +412,6 @@ export function useShapeSectionHandlers({
     [updateShapeItems],
   )
 
-  // Mask type handler
   const handleMaskTypeChange = useCallback(
     (value: string) => {
       const nextMaskType = value as 'clip' | 'alpha'
@@ -448,7 +428,6 @@ export function useShapeSectionHandlers({
     [sharedValues?.maskFeather, updateShapeItems],
   )
 
-  // Mask feather handlers with live preview
   const handleMaskFeatherLiveChange = useCallback(
     (value: number) => {
       const previews: Record<string, { maskFeather: number }> = {}
@@ -487,7 +466,6 @@ export function useShapeSectionHandlers({
     [clearPreview, updateShapeItems],
   )
 
-  // Mask invert handler
   const handleMaskInvertChange = useCallback(
     (checked: boolean) => {
       updateShapeItems({ maskInvert: checked })

@@ -33,21 +33,17 @@ function LottieBrowserPanelComponent() {
   const [inputValue, setInputValue] = useState(query)
   const isSearching = inputValue.trim().length > 0
 
-  // Editable page number. Mirrors the store's page; typing + Enter/blur jumps.
   const [pageInput, setPageInput] = useState('1')
 
-  // Debounce the search box into the committed query.
   useEffect(() => {
     const id = window.setTimeout(() => setQuery(inputValue.trim()), 300)
     return () => window.clearTimeout(id)
   }, [inputValue, setQuery])
 
-  // (Re)load from page 1 whenever the feed or committed query changes.
   useEffect(() => {
     void refresh()
   }, [category, query, refresh])
 
-  // Jump the scroll position back to the top on every page change.
   const scrollRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: 0 })
@@ -55,8 +51,6 @@ function LottieBrowserPanelComponent() {
 
   const totalPages = Math.max(1, Math.ceil(totalCount / LOTTIE_PAGE_SIZE))
 
-  // Keep the editable field in sync when the page changes elsewhere (arrows,
-  // new search, etc).
   useEffect(() => {
     setPageInput(String(page + 1))
   }, [page])
@@ -70,17 +64,12 @@ function LottieBrowserPanelComponent() {
         return
       }
     }
-    // Invalid or unchanged — restore the current page number.
     setPageInput(String(page + 1))
   }
   const isLoading = status === 'loading'
-  // Treat the render before the first fetch resolves as loading so the empty
-  // state never flashes on mount (store starts idle with no items).
   const isInitialLoading = (isLoading || !hasFetched) && items.length === 0
   const showEmpty = hasFetched && status === 'idle' && totalCount === 0
   const showGrid = items.length > 0 && status !== 'error'
-  // Driven by totalPages, not the current page's item count: a page that maps
-  // to no importable items still needs the pager so the user can move on.
   const showPager = status !== 'error' && totalPages > 1
   const canPrev = page > 0 && !isLoading
   const canNext = page < totalPages - 1 && !isLoading
@@ -244,10 +233,6 @@ function LottieAttributionNote() {
   )
 }
 
-/**
- * Opening the tab must not reach LottieFiles: say where the catalogue comes
- * from, and load it only when the user asks.
- */
 function LottieBrowsePrompt({ onBrowse }: { onBrowse: () => void }) {
   const { t } = useTranslation()
 
@@ -271,11 +256,6 @@ function LottieBrowsePrompt({ onBrowse }: { onBrowse: () => void }) {
   )
 }
 
-/**
- * Two screens: the prompt (no request) until the user asks for the catalogue,
- * then the browser. Keeping the decision here leaves the browser's own render
- * with its existing complexity.
- */
 function LottieBrowserPanelGate() {
   const hasStarted = useLottieBrowserStore((s) => s.hasStarted)
   const startBrowsing = useLottieBrowserStore((s) => s.startBrowsing)

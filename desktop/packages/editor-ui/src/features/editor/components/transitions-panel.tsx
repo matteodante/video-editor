@@ -38,11 +38,6 @@ interface TransitionCardProps {
   onDragEnd: () => void
 }
 
-/**
- * Resolve a transition card's visual mode from its config: the fallback icon,
- * whether an animated A/B preview is available (GPU shader or Canvas 2D path),
- * and the direction to preview.
- */
 function resolveTransitionCardVisuals(config: PresentationConfig) {
   const renderer = transitionRegistry.getRenderer(config.id)
   return {
@@ -52,9 +47,6 @@ function resolveTransitionCardVisuals(config: PresentationConfig) {
   }
 }
 
-/**
- * Compact transition card - displays as a small clickable tile
- */
 const TransitionCard = memo(function TransitionCard({
   config,
   configIndex,
@@ -108,9 +100,6 @@ const TransitionCard = memo(function TransitionCard({
   )
 })
 
-/**
- * Category section with header and grid of cards
- */
 interface CategorySectionProps {
   category: string
   configs: PresentationConfig[]
@@ -163,7 +152,6 @@ export const TransitionsPanel = memo(function TransitionsPanel() {
   const items = useItemsStore((s) => s.items)
   const transitions = useTransitionsStore((s) => s.transitions)
   const fps = useTimelineSettingsStore((s) => s.fps)
-  // Get selection
   const selectedItemIds = useSelectionStore((s) => s.selectedItemIds)
   const selectionCount = selectedItemIds.length
   const selectedId = selectionCount === 1 ? selectedItemIds[0] : null
@@ -208,13 +196,11 @@ export const TransitionsPanel = memo(function TransitionsPanel() {
     clearTransitionDrag()
   }, [clearTransitionDrag])
 
-  // Apply a transition by config index
   const handleApplyByIndex = useCallback(
     (configIndex: number) => {
       const config = getTransitionPresentationConfigs()[configIndex]
       if (!config) return
 
-      // Get fresh state at click time
       const { items: currentItems } = useItemsStore.getState()
       const { transitions: currentTransitions } = useTransitionsStore.getState()
       const { fps: currentFps } = useTimelineSettingsStore.getState()

@@ -1,17 +1,4 @@
-/**
- * Timeline Feature Theme Extension
- *
- * Extends Tailwind's color palette with timeline-specific colors.
- * Colocated with timeline feature for better organization.
- *
- * These colors can be used with all Tailwind utilities:
- * - bg-timeline-video/30 (with opacity)
- * - hover:bg-timeline-audio
- * - border-timeline-playhead
- */
-
 @theme {
-  /* Timeline item type colors - OKLCH format (dark, muted for dark theme) */
   --color-timeline-baseclip: oklch(0.42 0 0);
   --color-timeline-video: oklch(0.3991 0.0401 250);
   --color-timeline-audio: oklch(0.22 0.02 302);
@@ -20,34 +7,29 @@
   --color-timeline-text: oklch(0.671 0 290);
   --color-timeline-shape: oklch(0.68 0.19 45);
 
-  /* Playhead color */
-  --color-timeline-playhead: var(--primary); /* Matches active skin primary */
+  --color-timeline-playhead: var(--primary);
 
-  /* In/Out marker colors */
-  --color-timeline-in: oklch(0.65 0.18 142); /* Green - in point */
-  --color-timeline-out: oklch(0.61 0.22 29); /* Red - out point */
+  --color-timeline-in: oklch(0.65 0.18 142);
+  --color-timeline-out: oklch(0.61 0.22 29);
   --color-timeline-io-handle: oklch(
     0.74 0.16 248
-  ); /* Bright blue handle for draggable I/O markers */
-  --color-timeline-io-range-fill: oklch(0.64 0.14 248 / 0.5); /* Cohesive blue in/out span fill */
+  );
+  --color-timeline-io-range-fill: oklch(0.64 0.14 248 / 0.5);
   --color-timeline-io-range-border: oklch(
     0.78 0.13 248 / 0.85
-  ); /* Light blue outline for in/out span */
+  );
   --color-timeline-io-range-glow: oklch(
     0.74 0.16 248 / 0.32
-  ); /* Subtle blue glow around the span */
+  );
 
-  /* Marker color */
-  --color-timeline-marker: oklch(0.65 0.2 250); /* Blue - timeline markers */
+  --color-timeline-marker: oklch(0.65 0.2 250);
 
-  /* Snap/Join indicator colors */
   --color-timeline-snap: var(--primary);
   --color-timeline-join: color-mix(in oklab, var(--primary) 85%, white);
 
   --color-video-preview-background: oklch(0.1914 0 58);
 }
 
-/* Scissors cursor for razor/cut tool - uses Lucide scissors icon rotated to face up */
 .cursor-scissors {
   cursor:
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cg transform='rotate(-90 12 12)'%3E%3Ccircle cx='6' cy='6' r='3'/%3E%3Cpath d='M8.12 8.12 12 12'/%3E%3Cpath d='M20 4 8.12 15.88'/%3E%3Ccircle cx='6' cy='18' r='3'/%3E%3Cpath d='M14.8 14.8 20 20'/%3E%3C/g%3E%3C/svg%3E")
@@ -55,7 +37,6 @@
     crosshair !important;
 }
 
-/* Gauge cursor for rate stretch tool - uses Lucide gauge icon */
 .cursor-gauge {
   cursor:
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m12 14 4-4'/%3E%3Cpath d='M3.34 19a10 10 0 1 1 17.32 0'/%3E%3C/svg%3E")
@@ -191,7 +172,6 @@ body.timeline-cursor-track-push * {
     ew-resize !important;
 }
 
-/* Force cursor globally during timeline item drag (overrides per-item cursor classes). */
 body.timeline-item-drag-cursor-grabbing,
 body.timeline-item-drag-cursor-grabbing * {
   cursor: grabbing !important;
@@ -207,7 +187,6 @@ body.timeline-item-drag-cursor-not-allowed * {
   cursor: not-allowed !important;
 }
 
-/* Route external media/composition drags through track drop zones instead of clip-level drag handlers. */
 body.timeline-external-media-drag [data-item-id],
 body.timeline-external-media-drag [data-item-id] *,
 body.timeline-external-media-drag [data-transition-id],
@@ -215,7 +194,6 @@ body.timeline-external-media-drag [data-transition-id] * {
   pointer-events: none !important;
 }
 
-/* Subtle diagonal stripes for expanded group tracks */
 .bg-group-stripes {
   background-image: repeating-linear-gradient(
     -45deg,
@@ -226,7 +204,6 @@ body.timeline-external-media-drag [data-transition-id] * {
   );
 }
 
-/* Timeline scroll container - enables horizontal scrolling with visible scrollbar */
 .timeline-container {
   overflow-x: auto;
   overflow-y: auto;
@@ -236,8 +213,6 @@ body.timeline-external-media-drag [data-transition-id] * {
   height: 0;
 }
 
-/* Hide native section scrollbars; the timeline renders a viewport-edge
-   indicator because these section scrollers span the full timeline width. */
 [data-track-section-scroll] {
   scrollbar-width: none;
 }
@@ -245,7 +220,6 @@ body.timeline-external-media-drag [data-transition-id] * {
   width: 0;
 }
 
-/* Waveform gradient background - darker edges, dark center */
 .bg-waveform-gradient {
   background: linear-gradient(
     to bottom,
@@ -255,7 +229,6 @@ body.timeline-external-media-drag [data-transition-id] * {
   );
 }
 
-/* Image clip gradient background - subtle blue tint */
 .bg-image-gradient {
   background: linear-gradient(
     to bottom,
@@ -265,7 +238,6 @@ body.timeline-external-media-drag [data-transition-id] * {
   );
 }
 
-/* Audio clip gradient background - subtle purple tint */
 .bg-audio-gradient {
   background: linear-gradient(
     to bottom,
@@ -275,7 +247,6 @@ body.timeline-external-media-drag [data-transition-id] * {
   );
 }
 
-/* Text clip gradient background - subtle purple tint */
 .bg-text-gradient {
   background: linear-gradient(
     to bottom,
@@ -285,7 +256,6 @@ body.timeline-external-media-drag [data-transition-id] * {
   );
 }
 
-/* Shape clip gradient background - subtle orange tint */
 .bg-shape-gradient {
   background: linear-gradient(
     to bottom,
@@ -295,10 +265,6 @@ body.timeline-external-media-drag [data-transition-id] * {
   );
 }
 
-/* content-visibility optimization for timeline items
- * Defers rendering of off-screen items for faster initial paint
- * See: Vercel React Best Practices - rendering-content-visibility
- */
 .timeline-item {
   content-visibility: auto;
   contain-intrinsic-size: auto var(--editor-timeline-track-height, 72px);
@@ -310,7 +276,6 @@ body.timeline-external-media-drag [data-transition-id] * {
     var(--editor-timeline-track-height, 72px);
 }
 
-/* Filmstrip loading shimmer animation */
 @keyframes filmstrip-shimmer {
   0% {
     background-position: -156px 0;

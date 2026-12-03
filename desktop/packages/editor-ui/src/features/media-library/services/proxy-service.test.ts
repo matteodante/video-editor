@@ -158,7 +158,7 @@ describe('ProxyService, MediaProcessorService & Relinking/Deletion', () => {
     ;(globalThis as { window?: unknown }).window = {
       editorHost: {
         media: { generateProxy, cancelProxy, hasProxy: vi.fn(async () => null) },
-        files: { mediaUrl: vi.fn(async (p: string) => `droneclean://${p}`) },
+        files: { mediaUrl: vi.fn(async (p: string) => `editor://${p}`) },
       },
     }
 
@@ -191,12 +191,10 @@ describe('ProxyService, MediaProcessorService & Relinking/Deletion', () => {
     expect(generateProxy).toHaveBeenCalledTimes(1)
     expect(useMediaLibraryStore.getState().proxyStatus.get('m1')).toBe('generating')
 
-    // Switch project before old job finishes.
     useMediaLibraryStore.getState().setCurrentProject('proj-2')
     expect(cancelProxy).toHaveBeenCalledWith('old-key-1')
     expect(useMediaLibraryStore.getState().proxyStatus.size).toBe(0)
 
-    // Old job resolves late — must NOT pollute new project's proxyStatus.
     resolveProxy({
       path: '/proxies/old-key-1.mp4',
       width: 1280,
@@ -237,7 +235,7 @@ describe('ProxyService, MediaProcessorService & Relinking/Deletion', () => {
           setPreviewProxies,
           deleteProxy: deleteProxyIpc,
         },
-        files: { mediaUrl: vi.fn(async () => 'droneclean://pk1') },
+        files: { mediaUrl: vi.fn(async () => 'editor://pk1') },
       },
     }
 
@@ -262,7 +260,6 @@ describe('ProxyService, MediaProcessorService & Relinking/Deletion', () => {
       ],
     })
 
-    // Also verifies storageType: 'workspace' disk path resolution.
     proxyService.generateProxy('m1', new Blob(), 1920, 1080, 'pk1')
     await vi.waitFor(() => {
       expect(useMediaLibraryStore.getState().proxyStatus.get('m1')).toBe('ready')
@@ -303,7 +300,7 @@ describe('ProxyService, MediaProcessorService & Relinking/Deletion', () => {
     ;(globalThis as { window?: unknown }).window = {
       editorHost: {
         media: { generateProxy, cancelProxy: vi.fn(async () => undefined) },
-        files: { mediaUrl: vi.fn(async (p: string) => `droneclean://${p}`) },
+        files: { mediaUrl: vi.fn(async (p: string) => `editor://${p}`) },
       },
     }
 
@@ -322,7 +319,6 @@ describe('ProxyService, MediaProcessorService & Relinking/Deletion', () => {
     proxyService.generateProxy('m4', new Blob(), 100, 100, 'k4', { priority: 'user' })
 
     await Promise.resolve()
-    // Concurrency = 1 per tier: background k2 & k3 wait behind k1 while user k4 runs immediately.
     expect(order).toEqual(['k1', 'k4'])
 
     resolvers.get('k1')!()
@@ -341,7 +337,7 @@ describe('ProxyService, MediaProcessorService & Relinking/Deletion', () => {
   it('passes a mediaId rather than absPath to mediaBridge.extractThumbnail', async () => {
     const extractThumbnail = vi.fn(
       async (_mediaId: string, _absPath: string, _ts: number, _w?: number, _h?: number) =>
-        'droneclean://thumb.png',
+        'editor://thumb.png',
     )
     const probe = vi.fn(async () => ({
       mediaType: 'video',

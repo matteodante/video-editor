@@ -1,8 +1,3 @@
-/**
- * Export range readout for the export dialog: the in/out frame window the
- * render covers, plus the whole-project switch when a range is set.
- */
-
 import { useTranslation } from 'react-i18next'
 import { Scissors } from 'lucide-react'
 import { Label } from '@/components/ui/label'
@@ -12,7 +7,6 @@ import type { ExportRange } from '../utils/export-range'
 import { formatTime } from '../utils/export-format'
 
 export interface ExportRangeSummaryProps {
-  /** Frame window the export covers. */
   range: ExportRange
   fps: number
   hasInOutPoints: boolean

@@ -1,29 +1,16 @@
-// React and external libraries
 import { useState, useCallback, useEffect, useMemo, useRef, memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
-// Stores and selectors
 import { useMarkersStore } from '../stores/markers-store'
 import { updateMarker } from '../stores/timeline-actions'
 import { useSelectionStore } from '@/shared/state/selection'
 
-// Utilities and hooks
 import { useTimelineCommittedZoomContext } from '../contexts/timeline-zoom-context'
 import { resolveMarkerNames } from '@/shared/timeline/marker-names'
 import { pixelsToFrameNow } from '../utils/zoom-conversions'
 
-// Types
 import type { ProjectMarker } from '@/types/timeline'
 
-/**
- * Timeline Project Markers Component
- *
- * Renders user-created markers on the timeline ruler
- * - Triangle handles pointing down (like playhead diamond but inverted)
- * - Vertical line across the ruler
- * - Draggable for repositioning
- * - Shows the marker's label on hover
- */
 export const TimelineProjectMarkers = memo(function TimelineProjectMarkers() {
   const { t } = useTranslation()
   const markers = useMarkersStore((s) => s.markers)
@@ -39,28 +26,23 @@ export const TimelineProjectMarkers = memo(function TimelineProjectMarkers() {
     [markers, t],
   )
 
-  // Use refs to avoid stale closures
   const pixelsToFrameRef = useRef(pixelsToFrameNow)
   const updateMarkerRef = useRef(updateMarker)
 
-  // Update refs when functions change
   useEffect(() => {
     updateMarkerRef.current = updateMarker
   }, [])
 
-  // Handle drag start and selection
   const handleMouseDown = useCallback(
     (e: React.MouseEvent, markerId: string) => {
       e.preventDefault()
       e.stopPropagation()
-      // Select the marker (clears any clip selection)
       selectMarker(markerId)
       setDraggingId(markerId)
     },
     [selectMarker],
   )
 
-  // Handle dragging
   useEffect(() => {
     if (!draggingId) return
 
@@ -115,7 +97,6 @@ export const TimelineProjectMarkers = memo(function TimelineProjectMarkers() {
 interface MarkerIndicatorProps {
   marker: ProjectMarker
   markerId: string
-  /** The marker's label, or its "Marker N" fallback. */
   name: string
   leftPosition: number
   isDragging: boolean
@@ -132,7 +113,6 @@ const MarkerIndicator = memo(function MarkerIndicator({
   isSelected,
   onMouseDown,
 }: MarkerIndicatorProps) {
-  // Stable callback that passes markerId
   const handleMouseDown = useCallback(
     (e: React.MouseEvent) => {
       onMouseDown(e, markerId)

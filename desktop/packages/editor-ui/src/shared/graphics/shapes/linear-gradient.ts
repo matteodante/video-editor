@@ -53,10 +53,6 @@ export function getSwappedShapeLinearGradientColors(
   }
 }
 
-/**
- * Returns endpoints on the edge of a normalized 0-1 box.
- * Zero degrees runs left-to-right and positive angles rotate clockwise.
- */
 export function getLinearGradientUnitEndpoints(angleDegrees: number): LinearGradientUnitEndpoints {
   const radians = (angleDegrees * Math.PI) / 180
   const directionX = Math.cos(radians)

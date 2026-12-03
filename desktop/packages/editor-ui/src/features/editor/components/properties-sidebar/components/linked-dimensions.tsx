@@ -13,9 +13,7 @@ interface LinkedDimensionsProps {
   aspectLocked: boolean
   onWidthChange: (value: number) => void
   onHeightChange: (value: number) => void
-  /** Called during scrub for live preview */
   onWidthLiveChange?: (value: number) => void
-  /** Called during scrub for live preview */
   onHeightLiveChange?: (value: number) => void
   onAspectLockToggle: () => void
   disabled?: boolean
@@ -27,10 +25,6 @@ interface LinkedDimensionsProps {
   className?: string
 }
 
-/**
- * Width/Height inputs with aspect ratio lock toggle.
- * When locked, changing one dimension proportionally changes the other.
- */
 export function LinkedDimensions({
   width,
   height,
@@ -49,18 +43,14 @@ export function LinkedDimensions({
   className,
 }: LinkedDimensionsProps) {
   const { t } = useTranslation()
-  // Store aspect ratio when lock is engaged
   const aspectRatioRef = useRef<number>(1)
 
-  // Update aspect ratio when either dimension changes while unlocked
-  // or when lock is first engaged
   useEffect(() => {
     if (width !== 'mixed' && height !== 'mixed' && height > 0) {
       aspectRatioRef.current = width / height
     }
   }, [width, height])
 
-  // Commit handlers call both onChange callbacks
   const handleWidthChange = useCallback(
     (newWidth: number) => {
       onWidthChange(newWidth)
@@ -75,7 +65,6 @@ export function LinkedDimensions({
     [onHeightChange],
   )
 
-  // Live handlers for preview during scrub
   const handleWidthLiveChange = useCallback(
     (newWidth: number) => {
       onWidthLiveChange?.(newWidth)

@@ -1,26 +1,16 @@
-//! A mask's outline as 0.1.11 draws it, read by scratch probes and fitted (`v2/gates/c1-layer/README.md`, "Mask
-//! shapes"): the SVG path 0.1.11's generators write (`shape-generators.ts`, `getShapePath` and `rotatePath` of
-//! `shape-path.ts`, in f64 as JavaScript computes them); read by Chrome into a Skia path (the numbers as f32, each SVG
-//! arc turned into conics by `SkPath::arcTo`, whose arithmetic is in f32 and matters: in f64 a circle's outline is a few
-//! hundredths of a pixel off); then flattened as Skia's tessellator does, each curve chopped into pieces of at most 32
-//! segments, each piece into 2^⌈log2 n⌉ chords of uniform parameter, n by Wang's formula at precision 4.
-
 use crate::project::{MaskShapeKind, MaskVertex, TriangleDirection};
 
-/// An SVG path command of 0.1.11's mask generators, absolute, in f64.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Svg {
     Move(f64, f64),
     Line(f64, f64),
     Quad(f64, f64, f64, f64),
     Cubic(f64, f64, f64, f64, f64, f64),
-    /// rx, ry, the x axis's rotation in degrees, large arc, sweep, x, y.
     Arc(f64, f64, f64, bool, bool, f64, f64),
     Close,
 }
 
 impl Svg {
-    /// The command with its points mapped by `f` (an arc's radii and rotation as given).
     fn map(self, f: impl Fn(f64, f64) -> (f64, f64)) -> Svg {
         match self {
             Svg::Move(x, y) => {
@@ -48,14 +38,12 @@ impl Svg {
     }
 }
 
-/// A shape's path at the origin and the size of its box (`ShapeResult`).
 struct Shape {
     path: Vec<Svg>,
     width: f64,
     height: f64,
 }
 
-/// `makeRect`.
 fn rect(width: f64, height: f64, corner_radius: f64) -> Shape {
     let r = corner_radius.min(width / 2.0).min(height / 2.0);
     let path = if r > 0.0 {
@@ -88,7 +76,6 @@ fn rect(width: f64, height: f64, corner_radius: f64) -> Shape {
     }
 }
 
-/// `makeEllipse` (and `makeCircle`, whose radii are equal): two half arcs from the top.
 fn ellipse(rx: f64, ry: f64) -> Shape {
     let arc = |x, y| Svg::Arc(rx, ry, 0.0, true, true, x, y);
     Shape {
@@ -103,7 +90,6 @@ fn ellipse(rx: f64, ry: f64) -> Shape {
     }
 }
 
-/// `makePolygonPath`, or `makeRoundedPolygonPath` for a corner radius: nothing under three points.
 fn polygon_path(points: &[(f64, f64)], radius: f64) -> Vec<Svg> {
     if points.len() < 3 {
         return Vec::new();
@@ -138,7 +124,6 @@ fn polygon_path(points: &[(f64, f64)], radius: f64) -> Vec<Svg> {
     path
 }
 
-/// `makeTriangle`: equilateral, pointing `direction`.
 fn triangle(length: f64, direction: TriangleDirection, corner_radius: f64) -> Shape {
     let h = length * 3f64.sqrt() / 2.0;
     let (width, height, points) = match direction {
@@ -154,12 +139,10 @@ fn triangle(length: f64, direction: TriangleDirection, corner_radius: f64) -> Sh
     }
 }
 
-/// The vertices JavaScript's `for (let i = 0; i < count; i++)` visits for a count that may be fractional.
 fn indices(count: f64) -> impl Iterator<Item = f64> {
     (0..).map(f64::from).take_while(move |&i| i < count)
 }
 
-/// `makeStar`: `points` tips from the top, inner vertices between them.
 fn star(points: f64, outer: f64, inner: f64, corner_radius: f64) -> Shape {
     let step = std::f64::consts::PI / points;
     let vertices: Vec<_> = indices(points * 2.0)
@@ -176,7 +159,6 @@ fn star(points: f64, outer: f64, inner: f64, corner_radius: f64) -> Shape {
     }
 }
 
-/// `makePolygon`: a regular polygon from the top.
 fn regular_polygon(points: f64, radius: f64, corner_radius: f64) -> Shape {
     let step = std::f64::consts::PI * 2.0 / points;
     let vertices: Vec<_> = indices(points)
@@ -192,7 +174,6 @@ fn regular_polygon(points: f64, radius: f64, corner_radius: f64) -> Shape {
     }
 }
 
-/// `makeHeart`: seven cubic curves, its width 1.1 times its height.
 fn heart(height: f64) -> Shape {
     let width = height * 1.1;
     let bottom_x = (23.0 / 110.0) * width;
@@ -263,8 +244,6 @@ fn heart(height: f64) -> Shape {
     }
 }
 
-/// `buildBezierPathData`: vertices normalized to the box, a straight line where both handles between two vertices are
-/// zero; closed when `closed` is true.
 fn bezier(vertices: &[MaskVertex], width: f64, height: f64, closed: bool) -> Vec<Svg> {
     let Some(first) = vertices.first() else {
         return Vec::new();
@@ -301,9 +280,6 @@ fn bezier(vertices: &[MaskVertex], width: f64, height: f64, closed: bool) -> Vec
     path
 }
 
-/// A mask's shape and placement, what `getShapePath` reads: its box (`left`, `top`, `width`, `height` on the canvas), the
-/// rotation about the box's centre in degrees, its corner radius (`cornerRadius`) and whether its aspect is locked
-/// (`transform.aspectRatioLocked`, absent: locked).
 pub struct ShapeBox<'a> {
     pub shape: &'a MaskShapeKind,
     pub left: f64,
@@ -315,11 +291,9 @@ pub struct ShapeBox<'a> {
     pub aspect_locked: bool,
 }
 
-/// `getShapePath` then `rotatePath`, in f64: the commands 0.1.11 writes into the SVG string Chrome reads.
 fn svg_path_with_closed(b: &ShapeBox, closed: bool) -> Vec<Svg> {
     let base = b.width.min(b.height);
     let r = b.corner_radius;
-    // rectangles, ellipses and paths fill the box; the other shapes are made at `base` and centred, or stretched
     let (shape, fills) = match b.shape {
         MaskShapeKind::Rectangle => (rect(b.width, b.height, r), true),
         MaskShapeKind::Ellipse => (ellipse(b.width / 2.0, b.height / 2.0), true),
@@ -359,7 +333,6 @@ fn svg_path_with_closed(b: &ShapeBox, closed: bool) -> Vec<Svg> {
             .map(|c| c.map(|x, y| (x + left + ox, y + top + oy)))
             .collect()
     } else {
-        // `scalePath` then `translatePath`: an arc's radii scale with its points
         let (sx, sy) = (b.width / shape.width, b.height / shape.height);
         shape
             .path
@@ -373,7 +346,6 @@ fn svg_path_with_closed(b: &ShapeBox, closed: bool) -> Vec<Svg> {
             .collect()
     };
     if b.rotation != 0.0 {
-        // `rotatePath` about the box's centre: points turned, an arc's x axis turned with them
         let (cx, cy) = (left + b.width / 2.0, top + b.height / 2.0);
         let (sin, cos) = b.rotation.to_radians().sin_cos();
         let turn = |x: f64, y: f64| {
@@ -393,7 +365,6 @@ fn svg_path_with_closed(b: &ShapeBox, closed: bool) -> Vec<Svg> {
     path
 }
 
-/// A verb of a Skia path, in f32.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Verb {
     Move([f32; 2]),
@@ -404,19 +375,15 @@ pub enum Verb {
     Close,
 }
 
-/// `SkScalarSinSnapToZero` / `SkScalarCosSnapToZero`: within 1/4096 of zero is zero.
 fn snap(v: f32) -> f32 {
     if v.abs() <= 1.0 / 4096.0 { 0.0 } else { v }
 }
 
-/// `SkMatrix::setRotate(degrees)`: its sine and cosine.
 fn sin_cos(degrees: f32) -> (f32, f32) {
     let radians = degrees * (std::f32::consts::PI / 180.0);
     (snap(radians.sin()), snap(radians.cos()))
 }
 
-/// `SkPath::arcTo` in its SVG form, from `from`, in f32 as Skia computes it: the conics (or a line) it appends, the last
-/// ending exactly at `(x, y)`.
 #[allow(clippy::too_many_arguments)]
 fn arc_to(
     from: [f32; 2],
@@ -441,7 +408,6 @@ fn arc_to(
         rx *= s;
         ry *= s;
     }
-    // setScale(1 / rx, 1 / ry) then preRotate(-angle)
     let (irx, iry) = (1.0 / rx, 1.0 / ry);
     let m = [irx * c, irx * -s, iry * s, iry * c];
     let unit = |p: [f32; 2]| [m[0] * p[0] + m[1] * p[1], m[2] * p[0] + m[3] * p[1]];
@@ -449,7 +415,6 @@ fn arc_to(
     let mut delta = [u1[0] - u0[0], u1[1] - u0[1]];
     let d = delta[0] * delta[0] + delta[1] * delta[1];
     let mut factor = (1.0 / d - 0.25).max(0.0).sqrt();
-    // sweep 1 is Skia's clockwise
     if !sweep != large {
         factor = -factor;
     }
@@ -470,7 +435,6 @@ fn arc_to(
     if arc.abs() < std::f32::consts::PI / (1000.0 * 1000.0) {
         return vec![Verb::Line([x, y])];
     }
-    // setRotate(angle) then preScale(rx, ry)
     let (s, c) = sin_cos(angle);
     let m = [c * rx, -s * ry, s * rx, c * ry];
     let back = |p: [f32; 2]| [m[0] * p[0] + m[1] * p[1], m[2] * p[0] + m[3] * p[1]];
@@ -508,7 +472,6 @@ fn arc_to(
     out
 }
 
-/// The path Chrome builds from 0.1.11's SVG string for `b`: every number as f32, each arc as `SkPath::arcTo`'s conics.
 pub fn mask_path(b: &ShapeBox) -> Vec<Verb> {
     verbs_with_closed(b, true)
 }
@@ -559,8 +522,6 @@ fn verbs_with_closed(b: &ShapeBox, closed: bool) -> Vec<Verb> {
     out
 }
 
-/// Convert a rational quadratic (conic) curve into quadratic Bézier segments by recursive
-/// subdivision (`pow2 = 4` → 16 quads, max error < 1e-4 px even on 4K circles).
 fn conic_to_quads(
     p0: [f32; 2],
     p1: [f32; 2],
@@ -582,7 +543,6 @@ fn conic_to_quads(
     conic_to_quads(mid, q1, p2, next_w, depth - 1, out);
 }
 
-/// Vector path verbs (`editor_types::text::PathVerb`) for Vello rasterization of a drawn shape.
 pub fn shape_verbs(b: &ShapeBox, closed: bool) -> Vec<editor_types::text::PathVerb> {
     use editor_types::text::PathVerb;
     let mut out = Vec::new();
@@ -620,9 +580,6 @@ pub fn shape_verbs(b: &ShapeBox, closed: bool) -> Vec<editor_types::text::PathVe
     out
 }
 
-/// The rectangle `path` is, as `SkPath::isRect` finds one (Skia then clips it hard and fills it analytically): one
-/// closed contour of straight lines whose corners, once points on a straight run are dropped, are four, each edge
-/// horizontal or vertical. `[left, top, right, bottom]`.
 pub fn as_rect(path: &[Verb]) -> Option<[f32; 4]> {
     let mut points = Vec::new();
     for (k, verb) in path.iter().enumerate() {
@@ -637,7 +594,6 @@ pub fn as_rect(path: &[Verb]) -> Option<[f32; 4]> {
         points.pop();
     }
     points.dedup();
-    // drop the points in the middle of a straight horizontal or vertical run
     let mut changed = true;
     while changed && points.len() > 4 {
         changed = false;
@@ -658,7 +614,6 @@ pub fn as_rect(path: &[Verb]) -> Option<[f32; 4]> {
     if !(0..4).all(|k| axis(points[k], points[(k + 1) % 4])) {
         return None;
     }
-    // edges alternate between horizontal and vertical
     let horizontal = |k: usize| points[k][1] == points[(k + 1) % 4][1];
     if horizontal(0) == horizontal(1)
         || horizontal(1) == horizontal(2)
@@ -676,18 +631,14 @@ pub fn as_rect(path: &[Verb]) -> Option<[f32; 4]> {
     ])
 }
 
-/// How curves are cut into chords: by v2's own tolerance (D20), or (a check's mutation only) every curve into a fixed
-/// number of chords.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tessellation {
     Standard,
     Fixed(u32),
 }
 
-/// The most chords one curve is cut into.
 const MAX_CHORDS: f64 = 1024.0;
 
-/// Wang's formula at precision 4 (`skgpu::wangs_formula`), the chords a curve needs before rounding.
 fn wang_quad(p: [[f64; 2]; 3]) -> f64 {
     let v = [
         p[0][0] - 2.0 * p[1][0] + p[2][0],
@@ -703,7 +654,6 @@ fn wang_cubic(p: [[f64; 2]; 4]) -> f64 {
     (3.0 * v(p[0], p[1], p[2]).max(v(p[1], p[2], p[3]))).sqrt()
 }
 
-/// Wang's formula for a conic (`wangs_formula::conic`): it measures the points from their bounding box's centre.
 fn wang_conic(p: [[f64; 2]; 3], w: f64) -> f64 {
     let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
     for q in p {
@@ -721,7 +671,6 @@ fn wang_conic(p: [[f64; 2]; 3], w: f64) -> f64 {
     (numer / (4.0 * w.min(1.0))).sqrt()
 }
 
-/// A curve of the path, in f64: a quadratic, a conic of weight `w`, or a cubic.
 #[derive(Clone, Copy, Debug)]
 enum Curve {
     Quad([[f64; 2]; 3]),
@@ -758,9 +707,6 @@ impl Curve {
     }
 }
 
-/// The chord ends of `curve` after its start (D20: v2's own rule): chords of uniform parameter, as many as Wang's
-/// formula asks for a sixteenth of a pixel (four times what it asks at a quarter, since the count goes as the square
-/// root of the inverse tolerance), at least one, at most [`MAX_CHORDS`].
 fn tessellate(curve: Curve, tessellation: Tessellation, out: &mut Vec<[f32; 2]>) {
     let n = match tessellation {
         Tessellation::Fixed(n) => n,
@@ -769,7 +715,6 @@ fn tessellate(curve: Curve, tessellation: Tessellation, out: &mut Vec<[f32; 2]>)
     out.extend((1..=n).map(|k| curve.at(f64::from(k) / f64::from(n)).map(|v| v as f32)));
 }
 
-/// `path` flattened into closed polygons (each contour's last point joins its first), as Skia fills it.
 pub fn flatten(path: &[Verb], tessellation: Tessellation) -> Vec<Vec<[f32; 2]>> {
     let d = |p: [f32; 2]| [f64::from(p[0]), f64::from(p[1])];
     let mut contours = Vec::new();
@@ -820,7 +765,6 @@ pub fn flatten(path: &[Verb], tessellation: Tessellation) -> Vec<Vec<[f32; 2]>> 
     if contour.len() > 1 {
         contours.push(contour);
     }
-    // a contour that comes back to its start by its last verb does not repeat the point
     for c in &mut contours {
         if c.len() > 1 && c.first() == c.last() {
             c.pop();
@@ -835,7 +779,6 @@ mod tests {
     use super::*;
 
     fn boxed(shape: &MaskShapeKind, rotation: f64) -> ShapeBox<'_> {
-        // 0.1.11's probes: a 120x100 box at x 0.3, y 0.2 on a 320x180 canvas
         ShapeBox {
             shape,
             left: 160.0 + 0.3 - 60.0,
@@ -855,14 +798,11 @@ mod tests {
             as_rect(&mask_path(&boxed(&rect, 0.0))),
             Some([100.3, 40.2, 220.3, 140.2])
         );
-        // a quarter turn's sine and cosine are a rounding from zero in f64, gone in f32
         assert!(as_rect(&mask_path(&boxed(&rect, 90.0))).is_some());
         assert!(as_rect(&mask_path(&boxed(&rect, 10.0))).is_none());
-        // a square polygon turned by 45°, as 0.1.11 drew it hard
         let square = MaskShapeKind::Polygon { points: 4.0 };
         assert!(as_rect(&mask_path(&boxed(&square, 45.0))).is_some());
         assert!(as_rect(&mask_path(&boxed(&square, 0.0))).is_none());
-        // rounded corners make curves
         let mut b = boxed(&rect, 0.0);
         b.corner_radius = 12.0;
         assert!(as_rect(&mask_path(&b)).is_none());
@@ -872,9 +812,6 @@ mod tests {
     fn arcs_become_conics_as_skia_builds_them() {
         let circle = MaskShapeKind::Circle;
         let path = mask_path(&boxed(&circle, 0.0));
-        // two half arcs, each two quarter conics; in f32 the half arc's centre lands 3e-4 off (its ends are a diameter
-        // apart, so 1/d - 1/4 cancels to a rounding), the conics a little wider than a quarter: 0.1.11's outline, which
-        // the f64 arithmetic misses by a few hundredths of a pixel. The numbers of the fitted model (README, "Mask shapes")
         let conics: Vec<_> = path
             .iter()
             .filter_map(|v| match v {
@@ -915,7 +852,6 @@ mod tests {
             };
             let ring = &flatten(&mask_path(&b), Tessellation::Standard)[0];
             let (cx, cy, r) = (0.3 + side / 2.0, 0.2 + side / 2.0, side / 2.0);
-            // each chord's middle, the point of it furthest from the circle
             let mut worst = 0.0f64;
             for (i, p) in ring.iter().enumerate() {
                 let q = ring[(i + 1) % ring.len()];
@@ -925,7 +861,6 @@ mod tests {
                 ];
                 worst = worst.max(r - (m[0] - cx).hypot(m[1] - cy));
             }
-            // the f32 points themselves are a few millionths of the side off
             assert!(worst < 1.0 / 16.0 + side * 1e-6, "side {side}: {worst}");
         }
     }

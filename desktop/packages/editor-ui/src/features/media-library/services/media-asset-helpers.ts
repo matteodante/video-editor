@@ -119,17 +119,9 @@ export async function persistGeneratedMediaAsset({
   let thumbnailSaved = false
 
   try {
-    // Durable primary store: the user-picked workspace folder. It's the
-    // cross-origin source of truth, so a copied/generated/remote asset must
-    // land here — not OPFS, which is origin-scoped and invisible when the
-    // same project is opened on another origin. Strict: a failure here means
-    // the media isn't durably stored, so roll the whole import back.
     await writeMediaSource(mediaMetadata.id, file, mediaMetadata.fileName, { strict: true })
     sourceWritten = true
 
-    // Optional OPFS copy — only when a caller still supplies an opfsPath (e.g.
-    // a regenerable cache). Source imports omit it and live in the workspace
-    // folder alone.
     if (mediaMetadata.opfsPath) {
       await opfsService.saveFile(mediaMetadata.opfsPath, await blobToArrayBuffer(file))
     }
@@ -163,9 +155,6 @@ export async function persistGeneratedMediaAsset({
     event.success({ projectId, mediaId: mediaMetadata.id })
     return mediaMetadata
   } catch (error) {
-    // deleteMediaDB removes the whole `media/{id}/` dir recursively, so it
-    // cleans up the workspace source blob too — even when metadata was never
-    // written (source-only orphan).
     if (metadataCreated || sourceWritten) {
       try {
         await deleteMediaDB(mediaMetadata.id)

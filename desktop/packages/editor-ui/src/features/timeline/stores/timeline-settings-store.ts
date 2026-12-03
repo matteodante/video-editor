@@ -1,17 +1,11 @@
 import { create } from 'zustand'
 
-/**
- * Timeline settings state - FPS, scroll position, snap, dirty tracking.
- * These are UI/editor settings, not timeline content.
- */
-
 interface TimelineSettingsState {
   fps: number
   scrollPosition: number
   snapEnabled: boolean
   audioSkimmingEnabled: boolean
   isDirty: boolean
-  /** True while loadTimeline() is in progress - used to coordinate initial player sync */
   isTimelineLoading: boolean
 }
 
@@ -30,15 +24,13 @@ interface TimelineSettingsActions {
 
 export const useTimelineSettingsStore = create<TimelineSettingsState & TimelineSettingsActions>()(
   (set, get) => ({
-    // State
     fps: 30,
     scrollPosition: 0,
     snapEnabled: true,
     audioSkimmingEnabled: true,
     isDirty: false,
-    isTimelineLoading: true, // Start true - set false after loadTimeline completes
+    isTimelineLoading: true,
 
-    // Actions
     setFps: (fps) => set({ fps }),
     setScrollPosition: (position) => set({ scrollPosition: position }),
     setSnapEnabled: (enabled) => set({ snapEnabled: enabled }),

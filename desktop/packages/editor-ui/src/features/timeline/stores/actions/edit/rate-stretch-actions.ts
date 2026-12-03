@@ -31,7 +31,6 @@ function queueRippleMove(
   queue.movedIds.add(itemId)
   queue.moveUpdates.push({ id: itemId, from: computeFrom(item.from) })
 
-  // Also move linked companions on other tracks
   const linkedIds = expandItemIdsWithAttachedCaptions(
     freshItems,
     getLinkedItemIds(freshItems, itemId),
@@ -72,10 +71,6 @@ function scaleSynchronizedKeyframes(
   oldDuration: number,
   actualDuration: number,
 ): void {
-  // Scale keyframes proportionally to match new duration
-  // This ensures animations maintain their relative timing within the clip.
-  // NOTE: synchronizedItems holds pre-stretch snapshots, so scaling runs
-  // old duration -> actual duration by design.
   if (oldDuration === actualDuration) return
   for (const synchronizedItem of synchronizedItems) {
     useKeyframesStore
@@ -92,7 +87,6 @@ function collectTouchedTrackIds(
   synchronizedItems: TimelineItem[],
   freshItems: TimelineItem[],
 ): Set<string> {
-  // Collect all track IDs touched by the stretched item + its linked companions
   const touchedTrackIds = new Set<string>()
   for (const si of synchronizedItems) {
     const freshSi = freshItems.find((i) => i.id === si.id)
@@ -110,7 +104,6 @@ function shiftDownstreamForStretch(options: {
   endDelta: number
 }): void {
   const { queue, freshItems, touchedTrackIds, allSynchronizedIds, oldEnd, endDelta } = options
-  // End handle changed — shift downstream clips (at or past old end) on touched tracks
   for (const trackId of touchedTrackIds) {
     const downstreamItems = freshItems
       .filter((i) => i.trackId === trackId && !allSynchronizedIds.has(i.id) && i.from >= oldEnd)
@@ -132,8 +125,6 @@ function shiftBridgedEndNeighborsForStretch(options: {
 }): void {
   const { queue, freshItems, synchronizedItems, transitions, allSynchronizedIds, endDelta } =
     options
-  // Also shift transition-connected neighbors that aren't downstream by position
-  // but are directly bridged to the stretched clip's end
   for (const si of synchronizedItems) {
     for (const t of transitions) {
       if (
@@ -156,7 +147,6 @@ function shiftUpstreamForStretch(options: {
   fromDelta: number
 }): void {
   const { queue, freshItems, touchedTrackIds, allSynchronizedIds, oldFrom, fromDelta } = options
-  // Start handle changed — shift upstream clips (ending at or before old from) on touched tracks
   for (const trackId of touchedTrackIds) {
     const upstreamItems = freshItems
       .filter((i) => {
@@ -182,7 +172,6 @@ function shiftBridgedStartNeighborsForStretch(options: {
 }): void {
   const { queue, freshItems, synchronizedItems, transitions, allSynchronizedIds, fromDelta } =
     options
-  // Also shift transition-connected neighbors bridged to the stretched clip's start
   for (const si of synchronizedItems) {
     for (const t of transitions) {
       if (
@@ -201,7 +190,6 @@ function commitRippleMoveResult(allSynchronizedIds: Set<string>, queue: RippleMo
     useItemsStore.getState()._moveItems(queue.moveUpdates)
   }
 
-  // Repair transitions for all affected clips
   const allAffectedIds = [...allSynchronizedIds, ...queue.movedIds]
   applyTransitionRepairs(allAffectedIds)
   requestPostEditWarmForItems(allAffectedIds)
@@ -255,7 +243,6 @@ function collectRateStretchOps(
   items: TimelineItem[],
   fps: number,
 ): RateStretchOp[] {
-  // Collect all items that need resetting (deduplicate via synchronized links)
   const processedIds = new Set<string>()
   const stretchOps: RateStretchOp[] = []
 
@@ -280,14 +267,12 @@ function pushStretchedItemsRight(
     const growth = newEnd - op.oldEnd
     if (growth <= 0) continue
 
-    // Find all track IDs touched by this item + its linked companions
     const touchedTrackIds = new Set<string>()
     for (const siId of op.synchronizedIds) {
       const si = freshItems.find((i) => i.id === siId)
       if (si) touchedTrackIds.add(si.trackId)
     }
 
-    // On each touched track, push subsequent clips right
     for (const trackId of touchedTrackIds) {
       const trackItems = freshItems
         .filter((i) => i.trackId === trackId && !allChangedIds.has(i.id) && i.from >= op.oldEnd)
@@ -308,10 +293,8 @@ function applyRateStretchOp(
   if (!anchor) return
 
   const oldDuration = anchor.durationInFrames
-  // A speed reset sets one speed, so the clip's curve goes with it (design 7.1, section 4.1).
   itemsStore._rateStretchItem(op.id, anchor.from, op.newDuration, 1)
 
-  // Synchronize linked items
   const anchorAfter = useItemsStore.getState().itemById[op.id]
   if (!anchorAfter) return
 
@@ -325,7 +308,6 @@ function applyRateStretchOp(
     itemsStore._rateStretchItem(siId, si.from + fromDelta, actualDuration, anchorAfter.speed ?? 1)
   }
 
-  // Scale keyframes
   if (oldDuration !== actualDuration) {
     for (const siId of op.synchronizedIds) {
       useKeyframesStore.getState()._scaleKeyframesForItem(siId, oldDuration, actualDuration)
@@ -333,16 +315,6 @@ function applyRateStretchOp(
   }
 }
 
-/**
- * Retime a clip without opening an undo entry: the caller wraps it in one `execute`, or in the
- * clip panel's own history entry.
- *
- * `options.keepSpeedCurve` keeps a speed curve and scales it with the new duration, its shape
- * unchanged — a drag of the clip's edge. Without it the clip is left at one speed and the curve
- * goes with it, which is what every caller that sets a speed wants: the clip panel's slider,
- * the SDK's `clips.setSpeed`, a speed reset, and the curve edit, which writes its own curve
- * right after (design 7.1, sections 4.1 and 4.6).
- */
 export function rateStretchItemWithoutHistory(
   id: string,
   newFrom: number,
@@ -360,7 +332,6 @@ export function rateStretchItemWithoutHistory(
   const anchorBefore = synchronizedItems.find((item) => item.id === id)
   if (!anchorBefore) return
 
-  // Capture old boundaries BEFORE stretch (needed for ripple + keyframe scaling)
   const oldDuration = anchorBefore.durationInFrames
   const oldFrom = anchorBefore.from
   const oldEnd = oldFrom + oldDuration
@@ -386,14 +357,9 @@ export function rateStretchItemWithoutHistory(
   )
   scaleSynchronizedKeyframes(synchronizedItems, oldDuration, actualDuration)
 
-  // Ripple phase: push/pull adjacent clips to maintain adjacency and prevent overlaps.
-  // End handle: endDelta !== 0 → shift downstream clips.
-  // Start handle: fromDelta !== 0, end stays fixed → shift upstream clips.
   const newEnd = actualFrom + actualDuration
   const allSynchronizedIds = new Set(synchronizedItems.map((si) => si.id))
   const freshItems = useItemsStore.getState().items
-  // A speed edit pushes only by the overlap with the next clip (task 11.3); the rest ripples by
-  // the whole change in the clip's end.
   const endDelta = options?.rippleOverlapOnly
     ? overlapPushAfterStretch(freshItems, allSynchronizedIds, oldEnd)
     : newEnd - oldEnd
@@ -458,15 +424,6 @@ export function rateStretchItem(
   )
 }
 
-/**
- * Reset speed to 1x for the given items and push subsequent clips right to
- * avoid overlaps. Everything happens in a single undo entry.
- *
- * When a variable-speed clip (e.g. 1.23x) is reset to 1x, it gets longer.
- * Without ripple, it would overlap the next clip on the same track. This
- * function shifts all downstream clips (and their linked companions) right
- * by the growth amount.
- */
 export function resetSpeedWithRipple(itemIds: string[]): void {
   execute(
     'RESET_SPEED_WITH_RIPPLE',
@@ -477,18 +434,15 @@ export function resetSpeedWithRipple(itemIds: string[]): void {
 
       if (stretchOps.length === 0) return
 
-      // Phase 1: Apply all rate stretches
       for (const op of stretchOps) {
         applyRateStretchOp(itemsStore, op)
       }
 
-      // Phase 2: Push subsequent clips right to resolve overlaps
       const freshItems = useItemsStore.getState().items
       const allChangedIds = new Set(stretchOps.flatMap((op) => op.synchronizedIds))
       const queue = createRippleMoveQueue()
       pushStretchedItemsRight(queue, freshItems, stretchOps, allChangedIds)
 
-      // Phase 3: Repair transitions for all affected clips
       commitRippleMoveResult(allChangedIds, queue)
     },
     { itemIds },

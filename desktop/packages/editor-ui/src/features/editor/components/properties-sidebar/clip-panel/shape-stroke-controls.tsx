@@ -13,7 +13,6 @@ import { MIN_ENABLED_STROKE_WIDTH, DEFAULT_STROKE_COLOR } from './shape-section-
 import type { SharedShapeValue } from './shape-section-shared-values'
 
 interface ShapeStrokeControlsProps {
-  /** Whether the selection can show a stroke at all (mask-only selections hide it). */
   showStroke: boolean
   showNoAppearanceNotice: boolean
   strokeEnabled: SharedShapeValue<boolean>
@@ -27,7 +26,6 @@ interface ShapeStrokeControlsProps {
   onStrokeColorLiveChange: (value: string) => void
 }
 
-/** Stroke on/off, the "no visible appearance" nudge, its width, and its color. */
 export function ShapeStrokeControls({
   showStroke,
   showNoAppearanceNotice,
@@ -109,7 +107,6 @@ export function ShapeStrokeControls({
 }
 
 interface ShapeStrokeJoinControlsProps {
-  /** Stroke gates shared with {@link ShapeStrokeControls}. */
   showStroke: boolean
   strokeEnabled: SharedShapeValue<boolean>
   showLineCap: boolean
@@ -123,7 +120,6 @@ interface ShapeStrokeJoinControlsProps {
   onStrokeMiterLimitReset: () => void
 }
 
-/** Line cap, line join, and the miter limit the miter join exposes. */
 export function ShapeStrokeJoinControls({
   showStroke,
   strokeEnabled,

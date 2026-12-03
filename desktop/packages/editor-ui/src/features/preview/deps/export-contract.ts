@@ -1,7 +1,3 @@
-/**
- * Adapter exports for export dependencies.
- * Preview modules should import export utilities from here.
- */
 import type { CompositionInputProps } from '@/types/export'
 import { getHostBridge } from '@/studio/desktop/bridge'
 import { buildProjectMediaMap } from '@/shared/projects/media-map'

@@ -46,12 +46,6 @@ export function collectShadowPiecePaths(items: readonly unknown[]): ShadowPieceL
   return out
 }
 
-/**
- * Builds the `mediaId -> native path` map sent to Rust `editor-bridge` and embedded
- * in saved `project.json` so preview, offline/relink, and CLI `editor render`/`export`
- * resolve local files directly from disk, including workspace-stored shadow pieces for
- * path-linked clips.
- */
 export function buildProjectMediaMap(
   mediaItems: readonly MediaMetadata[],
   workspaceRoot: string | null,

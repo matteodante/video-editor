@@ -1,16 +1,3 @@
-/**
- * Track heights are a local view preference, not project data.
- *
- * Two localStorage keys back them: the global Track Size preset
- * (`editor:trackSizePreset`, owned by the editor store) supplies the base row
- * height, and `editor:trackHeights:<projectId>` holds per-track overrides for
- * tracks the user has dragged to a custom height. `items-store.setTracks()`
- * re-derives `TimelineTrack.height` from these on every write, so the height
- * stored in a project file is ignored.
- *
- * Overrides are held in memory and flushed to localStorage on a short debounce
- * so a drag gesture doesn't write once per mousemove.
- */
 import { useEditorStore } from '@/shared/state/editor'
 import { TRACK_SIZE_PRESET_HEIGHTS } from '../constants'
 import { clampTrackHeight } from './track-resize'
@@ -47,7 +34,6 @@ function schedulePersist(): void {
   }, PERSIST_DEBOUNCE_MS)
 }
 
-/** Write any pending overrides immediately (end of a resize gesture). */
 export function flushTrackHeightOverrides(): void {
   if (persistTimer !== null) {
     clearTimeout(persistTimer)
@@ -56,7 +42,6 @@ export function flushTrackHeightOverrides(): void {
   writeOverrides()
 }
 
-/** Base row height for tracks with no override, from the saved Track Size preset. */
 function getPresetTrackHeight(): number {
   return TRACK_SIZE_PRESET_HEIGHTS[useEditorStore.getState().trackSizePreset]
 }
@@ -65,7 +50,6 @@ export function resolveTrackHeight(trackId: string): number {
   return overrides.get(trackId) ?? getPresetTrackHeight()
 }
 
-/** Swap the override set to the given project. Flushes the outgoing project first. */
 export function loadTrackHeightOverrides(projectId: string): void {
   flushTrackHeightOverrides()
   activeProjectId = projectId
@@ -88,10 +72,6 @@ export function loadTrackHeightOverrides(projectId: string): void {
   }
 }
 
-/**
- * Record a custom height for one track. A height equal to the current preset is
- * stored as "no override" so a later preset change still moves the track.
- */
 export function setTrackHeightOverride(trackId: string, height: number): void {
   const clamped = clampTrackHeight(height)
   if (clamped === getPresetTrackHeight()) {

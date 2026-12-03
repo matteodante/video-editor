@@ -1,16 +1,3 @@
-/**
- * Keyframe graph panel — view-mode state and canvas settings.
- *
- * The panel's `graph | dopesheet | split` view mode (persisted to
- * localStorage), the selected-property and vector-graph-mode switches, the
- * effective mode the current surface actually renders, and the project canvas
- * settings transforms resolve against.
- *
- * Lifted verbatim out of KeyframeGraphPanel. The persisted mode is still read
- * once per mount (lazy `useState` initializer) and written back from a plain
- * effect on `editorMode`, so the panel's render isolation is unchanged.
- */
-
 import { useEffect, useMemo, useState } from 'react'
 import { useProjectStore } from '@/features/timeline/deps/projects'
 import {
@@ -34,9 +21,6 @@ function loadKeyframeEditorMode(): KeyframeEditorMode {
   } catch {
     // ignore localStorage read errors
   }
-  // Default to the stacked split (dopesheet on top, value graph on bottom) for
-  // split-capable surfaces; non-split placements fall back to dopesheet via
-  // `effectiveEditorMode`.
   return 'split'
 }
 
@@ -58,7 +42,6 @@ export function useKeyframeGraphPanelViewState({
     }),
     [currentProject],
   )
-  // Track selected property for graph editor
   const [selectedProperty, setSelectedProperty] = useState<AnimatableProperty | null>(null)
   const [editorMode, setEditorMode] = useState<KeyframeEditorMode>(() => loadKeyframeEditorMode())
   const [vectorGraphMode, setVectorGraphMode] = useState<'value' | 'speed'>('value')
@@ -70,9 +53,6 @@ export function useKeyframeGraphPanelViewState({
     }
   }, [editorMode])
 
-  // "split" is only offered in the Animate workspace (`splitView`); the docked
-  // panel is too short to stack both panes, so a persisted "split" falls back
-  // to the dopesheet there.
   const effectiveEditorMode: KeyframeEditorMode =
     surface === 'motion'
       ? 'graph'

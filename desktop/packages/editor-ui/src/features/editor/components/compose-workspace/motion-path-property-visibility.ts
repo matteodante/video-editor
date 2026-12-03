@@ -31,11 +31,6 @@ function getFocusedVertexIndices(
   return hasVisiblePathProperties ? new Set() : new Set([0])
 }
 
-/**
- * Keeps the canonical property surface complete while bounding Motion's rows.
- * Existing animation is never hidden. An actively selected vertex is shown
- * next; a new, unanimated path falls back to Vertex 1 until canvas selection.
- */
 export function getVisibleMotionPathProperties(
   properties: readonly AnimatableProperty[],
   {

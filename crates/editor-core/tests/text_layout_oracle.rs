@@ -1,13 +1,6 @@
-//! Text layout against 0.1.11's own answers (`tests/fixtures/text-layout-0.1.11.json`, made by
-//! `v2/tools/text-layout-fixture.mjs` running `layoutTextBlock` with a stub measurer): every line's text, width, top,
-//! baseline, start, font (its style included), spacing, colour, underline and inline runs, the block's height and the
-//! background rectangle, equal to their bits; stacked spans and inline flows included.
-
 use editor_core::text::{Font, HAlign, Measurer, Span, TextStyle, VAlign, layout};
 use serde_json::Value;
 
-/// The fixture's stub: each code point `size × (0.4 + (code % 7) × 0.05)` plus the letter-spacing; ascent 0.8, descent
-/// 0.2 of the size (the weight changes nothing).
 struct Stub;
 
 impl Measurer for Stub {
@@ -40,7 +33,6 @@ fn weight(v: &Value) -> u16 {
     }
 }
 
-/// `resolveSpanStyles` over the fixture's item.
 fn spans(item: &Value) -> Vec<Span> {
     let or = |span: &Value, key: &str| -> Value {
         if span[key].is_null() {

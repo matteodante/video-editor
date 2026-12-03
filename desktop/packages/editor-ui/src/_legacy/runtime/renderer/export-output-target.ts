@@ -20,10 +20,8 @@ export interface ExportOutputTarget {
   kind: 'buffer' | 'file'
   complete: () => Promise<{
     blob: Blob
-    /** The file's size in bytes; `blob` holds no bytes when `directOutput` is set. */
     size: number
     temporaryOutput?: TemporaryExportOutput
-    /** The bytes went straight to the destination the caller chose, so there is no scratch copy to read back. */
     directOutput?: true
   }>
   discard: () => Promise<void>
@@ -86,8 +84,6 @@ async function createFileBackedTarget(
       const file = await fileHandle.getFile()
       return {
         size: file.size,
-        // Blob composition keeps the OPFS-backed File as its immutable backing
-        // store while supplying the MIME type that OPFS files don't preserve.
         blob: new Blob([file], { type: mimeType }),
         temporaryOutput: { directory: EXPORT_SCRATCH_DIR, fileName },
       }
@@ -101,12 +97,6 @@ async function createFileBackedTarget(
   }
 }
 
-/**
- * A target that writes straight into the file the user chose (`@/studio/export-file`). The muxer's
- * close does not complete that file (a cancel closes it too): `complete()` does, after `finalize()`,
- * and `discard()` throws what was written away. There is no fallback to another file when the
- * destination cannot be opened: the export fails with the reason instead.
- */
 async function createDestinationTarget(
   mediabunny: MediabunnyModule,
   destination: ExportOutputDestination,
@@ -131,11 +121,6 @@ async function createDestinationTarget(
   }
 }
 
-/**
- * Prefer an OPFS-backed Mediabunny target so encoded bytes are flushed to disk
- * instead of accumulating in one renderer-process ArrayBuffer. BufferTarget is
- * retained as a compatibility fallback for environments without OPFS.
- */
 export async function createExportOutputTarget(
   mediabunny: MediabunnyModule,
   container: ClientContainer,

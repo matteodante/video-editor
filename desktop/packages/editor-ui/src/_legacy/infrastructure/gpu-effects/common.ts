@@ -1,7 +1,6 @@
 import { FULLSCREEN_QUAD_WGSL } from '@/_legacy/infrastructure/gpu-shared/fullscreen-quad'
 
-/** Shared WGSL code prepended to every effect shader */
-export const COMMON_WGSL = /* wgsl */ `
+export const COMMON_WGSL = `
 ${FULLSCREEN_QUAD_WGSL}
 
 fn rgb2hsv(c: vec3f) -> vec3f {

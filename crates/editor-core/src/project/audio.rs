@@ -358,8 +358,6 @@ fn collect_timeline_audio(
 }
 
 impl Project {
-    /// The project's audio mix plan (M9 adds video-embedded audio, solo, DSP/EQ/ducking/pitch/speed/reverse,
-    /// sub-compositions, and audio transitions).
     pub fn audio(&self) -> Result<AudioPlan, ProjectError> {
         let rate = crate::time::to_rate(self.fps);
         let mut clips = Vec::new();

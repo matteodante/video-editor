@@ -31,8 +31,6 @@ function parseHexColorRgb(
           .map((c) => c + c)
           .join('')
       : hex
-  // Strict format check: reject anything but exactly 6 hex digits (after 3-digit
-  // shorthand expansion), so invalid/extra chars ("#0g0000", "#ffffff00") fall back.
   if (!/^[0-9a-fA-F]{6}$/.test(full)) return fallback
   const r = parseInt(full.slice(0, 2), 16) / 255
   const g = parseInt(full.slice(2, 4), 16) / 255
@@ -46,7 +44,7 @@ export const brightness: GpuEffectDefinition = {
   category: 'color',
   entryPoint: 'brightnessFragment',
   uniformSize: 16,
-  shader: /* wgsl */ `
+  shader: `
 struct BrightnessParams { amount: f32, _p1: f32, _p2: f32, _p3: f32 };
 @group(0) @binding(0) var texSampler: sampler;
 @group(0) @binding(1) var inputTex: texture_2d<f32>;
@@ -77,7 +75,7 @@ export const contrast: GpuEffectDefinition = {
   category: 'color',
   entryPoint: 'contrastFragment',
   uniformSize: 16,
-  shader: /* wgsl */ `
+  shader: `
 struct ContrastParams { amount: f32, _p1: f32, _p2: f32, _p3: f32 };
 @group(0) @binding(0) var texSampler: sampler;
 @group(0) @binding(1) var inputTex: texture_2d<f32>;
@@ -108,7 +106,7 @@ export const exposure: GpuEffectDefinition = {
   category: 'color',
   entryPoint: 'exposureFragment',
   uniformSize: 16,
-  shader: /* wgsl */ `
+  shader: `
 struct ExposureParams { exposure: f32, offset: f32, gamma: f32, _pad: f32 };
 @group(0) @binding(0) var texSampler: sampler;
 @group(0) @binding(1) var inputTex: texture_2d<f32>;
@@ -165,7 +163,7 @@ export const hueShift: GpuEffectDefinition = {
   category: 'color',
   entryPoint: 'hueShiftFragment',
   uniformSize: 16,
-  shader: /* wgsl */ `
+  shader: `
 struct HueShiftParams { shift: f32, span: f32, flow: f32, time: f32 };
 @group(0) @binding(0) var texSampler: sampler;
 @group(0) @binding(1) var inputTex: texture_2d<f32>;
@@ -224,7 +222,7 @@ export const invert: GpuEffectDefinition = {
   category: 'color',
   entryPoint: 'invertFragment',
   uniformSize: 0,
-  shader: /* wgsl */ `
+  shader: `
 @group(0) @binding(0) var texSampler: sampler;
 @group(0) @binding(1) var inputTex: texture_2d<f32>;
 @fragment
@@ -242,7 +240,7 @@ export const levels: GpuEffectDefinition = {
   category: 'color',
   entryPoint: 'levelsFragment',
   uniformSize: 32,
-  shader: /* wgsl */ `
+  shader: `
 struct LevelsParams {
   inputBlack: f32, inputWhite: f32, gamma: f32, outputBlack: f32,
   outputWhite: f32, _p1: f32, _p2: f32, _p3: f32,
@@ -326,7 +324,7 @@ export const saturation: GpuEffectDefinition = {
   category: 'color',
   entryPoint: 'saturationFragment',
   uniformSize: 16,
-  shader: /* wgsl */ `
+  shader: `
 struct SaturationParams { amount: f32, _p1: f32, _p2: f32, _p3: f32 };
 @group(0) @binding(0) var texSampler: sampler;
 @group(0) @binding(1) var inputTex: texture_2d<f32>;
@@ -358,7 +356,7 @@ export const temperature: GpuEffectDefinition = {
   category: 'color',
   entryPoint: 'temperatureFragment',
   uniformSize: 16,
-  shader: /* wgsl */ `
+  shader: `
 struct TemperatureParams { temperature: f32, tint: f32, _p1: f32, _p2: f32 };
 @group(0) @binding(0) var texSampler: sampler;
 @group(0) @binding(1) var inputTex: texture_2d<f32>;
@@ -404,7 +402,7 @@ export const grayscale: GpuEffectDefinition = {
   category: 'color',
   entryPoint: 'grayscaleFragment',
   uniformSize: 16,
-  shader: /* wgsl */ `
+  shader: `
 struct GrayscaleParams { amount: f32, _p1: f32, _p2: f32, _p3: f32 };
 @group(0) @binding(0) var texSampler: sampler;
 @group(0) @binding(1) var inputTex: texture_2d<f32>;
@@ -436,7 +434,7 @@ export const sepia: GpuEffectDefinition = {
   category: 'color',
   entryPoint: 'sepiaFragment',
   uniformSize: 16,
-  shader: /* wgsl */ `
+  shader: `
 struct SepiaParams { amount: f32, _p1: f32, _p2: f32, _p3: f32 };
 @group(0) @binding(0) var texSampler: sampler;
 @group(0) @binding(1) var inputTex: texture_2d<f32>;
@@ -465,21 +463,13 @@ fn sepiaFragment(input: VertexOutput) -> @location(0) vec4f {
   packUniforms: (p) => new Float32Array([(p.amount as number) ?? 1, 0, 0, 0]),
 }
 
-/**
- * Curves with arbitrary control points. The combined per-channel transfer
- * functions (channel ∘ master, monotone cubic over the control points) are
- * baked CPU-side into a 256x1 rgba8 LUT bound at @binding(3) — the shader is
- * a single lookup per channel. Legacy 2-point numeric params remain (and
- * stay keyframable); the per-channel `<channel>Points` JSON params take
- * precedence when set.
- */
 export const curves: GpuEffectDefinition = {
   id: 'gpu-curves',
   name: 'Curves',
   category: 'color',
   entryPoint: 'curvesFragment',
   uniformSize: 0,
-  shader: /* wgsl */ `
+  shader: `
 @group(0) @binding(0) var texSampler: sampler;
 @group(0) @binding(1) var inputTex: texture_2d<f32>;
 @group(0) @binding(3) var curveLut: texture_2d<f32>;
@@ -587,7 +577,7 @@ export const colorWheels: GpuEffectDefinition = {
   category: 'color',
   entryPoint: 'colorWheelsFragment',
   uniformSize: 112,
-  shader: /* wgsl */ `
+  shader: `
 struct WheelsParams {
   shHue: f32, shAmount: f32, midHue: f32, midAmount: f32,
   hlHue: f32, hlAmount: f32, temperature: f32, tint: f32,
@@ -788,10 +778,6 @@ fn colorWheelsFragment(input: VertexOutput) -> @location(0) vec4f {
       step: 0.01,
       animatable: true,
     },
-    // Lift/gamma/gain/offset ranges mirror Resolve's primaries reach: lift
-    // and offset span ±2.0 in normalized signal (Resolve shows offset as
-    // 25 + 100x, i.e. -175..225), gamma is 0-centered in Resolve's display
-    // (param = display + 1), gain is a plain multiplier up to 16 (+4 stops).
     lift: {
       type: 'number',
       label: 'Lift',
@@ -944,7 +930,7 @@ export const secondaryQualifier: GpuEffectDefinition = {
   category: 'color',
   entryPoint: 'secondaryQualifierFragment',
   uniformSize: 64,
-  shader: /* wgsl */ `
+  shader: `
 struct SecondaryQualifierParams {
   hueCenter: f32, hueWidth: f32, hueSoftness: f32, satLow: f32,
   satHigh: f32, satSoftness: f32, lumaLow: f32, lumaHigh: f32,
@@ -1182,7 +1168,7 @@ export const powerWindow: GpuEffectDefinition = {
   category: 'color',
   entryPoint: 'powerWindowFragment',
   uniformSize: 64,
-  shader: /* wgsl */ `
+  shader: `
 struct PowerWindowParams {
   shapeKind: f32, centerX: f32, centerY: f32, sizeX: f32,
   sizeY: f32, rotation: f32, feather: f32, invertMask: f32,
@@ -1392,7 +1378,7 @@ export const vibrance: GpuEffectDefinition = {
   category: 'color',
   entryPoint: 'vibranceFragment',
   uniformSize: 16,
-  shader: /* wgsl */ `
+  shader: `
 struct VibranceParams { amount: f32, _p1: f32, _p2: f32, _p3: f32 };
 @group(0) @binding(0) var texSampler: sampler;
 @group(0) @binding(1) var inputTex: texture_2d<f32>;
@@ -1422,8 +1408,6 @@ fn vibranceFragment(input: VertexOutput) -> @location(0) vec4f {
   packUniforms: (p) => new Float32Array([(p.amount as number) ?? 0, 0, 0, 0]),
 }
 
-// Built-in N-stop colormaps (hex stops, ordered dark -> light). 'custom' uses the
-// comma-separated customStops param instead.
 export const GRADIENT_MAP_PRESETS: Record<string, string[]> = {
   inferno: ['#000004', '#420a68', '#932667', '#dd513a', '#fca50a', '#f0f921'],
   magma: ['#000004', '#3b0f70', '#8c2981', '#de4968', '#fe9f6d', '#fcfdbf'],
@@ -1438,7 +1422,6 @@ export const GRADIENT_MAP_PRESETS: Record<string, string[]> = {
 
 const GRADIENT_MAP_DEFAULT_CUSTOM = GRADIENT_MAP_PRESETS.inferno!.join(', ')
 
-/** Resolve a preset/custom selection to an ordered list of normalized RGB stops. */
 function gradientMapStops(preset: string, customStops: string): [number, number, number][] {
   const hexes =
     preset === 'custom'
@@ -1457,7 +1440,6 @@ function gradientMapStops(preset: string, customStops: string): [number, number,
   return stops
 }
 
-/** Build a 256x1 RGBA8 LUT by linearly interpolating the stops across luminance. */
 function buildGradientMapLut(stops: [number, number, number][]): EffectDataTexturePayload {
   const width = 256
   const data = new Uint8Array(width * 4)
@@ -1483,7 +1465,7 @@ export const gradientMap: GpuEffectDefinition = {
   category: 'color',
   entryPoint: 'gradientMapFragment',
   uniformSize: 16,
-  shader: /* wgsl */ `
+  shader: `
 struct GradientMapParams { mix: f32, _p1: f32, _p2: f32, _p3: f32 };
 @group(0) @binding(0) var texSampler: sampler;
 @group(0) @binding(1) var inputTex: texture_2d<f32>;

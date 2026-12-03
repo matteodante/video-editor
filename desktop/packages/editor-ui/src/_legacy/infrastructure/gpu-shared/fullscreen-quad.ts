@@ -1,17 +1,4 @@
-/**
- * Shared WGSL fullscreen-quad vertex stage.
- *
- * Used by every fragment-only GPU pass (effects, transitions, mask combine,
- * media blend, etc.). Prepend this to a fragment-shader source to get a
- * complete shader module that draws a screen-filling quad with UVs in
- * `VertexOutput.uv` (location 0).
- *
- * Contract:
- *   - Issue `draw(6)` with no vertex buffer
- *   - Fragment input: `@location(0) uv: vec2f`
- *   - UV origin: top-left, Y flipped from clip space
- */
-export const FULLSCREEN_QUAD_WGSL = /* wgsl */ `
+export const FULLSCREEN_QUAD_WGSL = `
 struct VertexOutput {
   @builtin(position) position: vec4f,
   @location(0) uv: vec2f,

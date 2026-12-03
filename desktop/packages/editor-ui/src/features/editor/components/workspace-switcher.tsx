@@ -16,11 +16,6 @@ const WORKSPACE_ITEMS: readonly {
   { id: 'motion', icon: Layers, labelKey: 'toolbar.workspaces.motion' },
 ]
 
-/**
- * DaVinci-style workspace tabs. Switching applies a panel layout preset
- * (scopes, inspector tab, sidebar tab, timeline split) without touching
- * selection, playhead, or project state.
- */
 export const WorkspaceSwitcher = memo(function WorkspaceSwitcher() {
   const { t } = useTranslation()
   const workspace = useEditorStore((s) => s.workspace)

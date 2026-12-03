@@ -142,7 +142,6 @@ export function applyTransformParentBinding(
   return applyMatrix(local, matrix)
 }
 
-/** Convert a canvas/world transform back into the child's editable local space. */
 export function worldToLocalTransform(
   world: ResolvedTransform,
   binding: TransformParentBinding | undefined,
@@ -194,11 +193,6 @@ export function wouldCreateTransformParentCycle(
   return wouldCreateItemDependencyCycle(childItemId, parentItemId, getItem, getKeyframes)
 }
 
-/**
- * Items depend on both their transform parent and the source layers of direct
- * property links. Reject a new dependency edge when either route would lead
- * back to the dependent item.
- */
 export function wouldCreateItemDependencyCycle(
   dependentItemId: string,
   sourceItemId: string,
@@ -240,7 +234,6 @@ export function isTransformParentInheritedProperty(
   return TRANSFORM_PARENT_INHERITED_PROPERTIES.has(property)
 }
 
-/** Whether `sourceItemId` already drives the item through its parent chain. */
 export function hasTransformParentDependency(
   itemId: string,
   sourceItemId: string,
@@ -259,10 +252,6 @@ export function hasTransformParentDependency(
   return false
 }
 
-/**
- * A child that already links Position/Scale/Rotation to its proposed parent
- * would receive the same transform once from the link and again from parenting.
- */
 export function hasRedundantTransformParentLink(
   childItemId: string,
   parentItemId: string,

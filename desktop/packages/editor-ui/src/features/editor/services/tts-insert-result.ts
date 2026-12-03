@@ -22,7 +22,6 @@ const TTS_INSERT_NOTIFICATIONS = {
   saved: { type: 'warning', key: 'editor.tts.notifications.savedNoTrack' },
 } as const
 
-/** Insert request for a finished generation, or null while one of its inputs is missing. */
 export function getTtsInsertRequest(
   result: TtsInsertResult | null,
   projectId: string | null,
@@ -39,7 +38,6 @@ export function getTtsInsertRequest(
   }
 }
 
-/** Import the generated file into the media library, then place and link it on the timeline. */
 export async function insertTtsResult(
   request: TtsInsertRequest,
   loadMediaItems: () => Promise<void>,

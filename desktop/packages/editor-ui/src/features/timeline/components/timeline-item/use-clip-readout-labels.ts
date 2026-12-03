@@ -19,15 +19,10 @@ export interface ClipReadoutLabelsInput {
 }
 
 export interface ClipReadoutLabels {
-  /** Delta + resulting duration shown above the dragged trim edge, or null when idle. */
   trimInfoLabel: ClipTrimInfoLabel | null
-  /** Signed frame delta shown while moving a clip, or null when idle / no movement. */
   moveInfoLabel: string | null
 }
 
-/**
- * Floating readout labels for a clip during trim and move gestures.
- */
 export function useClipReadoutLabels({
   fps,
   isTrimming,

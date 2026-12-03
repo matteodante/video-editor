@@ -36,18 +36,12 @@ interface TransformGizmoProps {
     operation: 'move' | 'resize' | 'rotate' | 'anchor',
   ) => void
   onCropEnd: (edge: CropEdge, ratio: number) => void
-  /** Whether video is currently playing - gizmo shows at lower opacity during playback */
   isPlaying?: boolean
-  /** Position is driven by a property link, so direct translation is rejected. */
   translateBlocked?: boolean
   translateBlockedLabel?: string
   onTranslateBlocked?: () => void
 }
 
-/**
- * Transform gizmo for a single selected item.
- * Renders selection box, scale handles, and rotation handle.
- */
 export function TransformGizmo({
   item,
   coordParams,
@@ -83,16 +77,13 @@ export function TransformGizmo({
   const isInteracting =
     isTransformInteracting || activeCropEdge !== null || isAnchorDragging
 
-  // Get animated transform using centralized hook
   const { transform: animatedTransform, relativeFrame } = useAnimatedTransform(
     item,
     coordParams.projectSize,
   )
   const itemKeyframes = useKeyframesStore((state) => state.keyframesByItemId[item.id])
 
-  // Get current transform (use preview during interaction, or properties panel preview)
   const currentTransform = useMemo((): Transform => {
-    // If gizmo is being dragged, use its preview
     if (isTransformInteracting && previewTransform) {
       return previewTransform
     }
@@ -122,7 +113,6 @@ export function TransformGizmo({
       )
     }
 
-    // If properties panel is previewing this item's transform, merge its values
     const transformPreview = itemPreview?.transform
     if (transformPreview) {
       return { ...baseTransform, ...transformPreview }
@@ -229,22 +219,17 @@ export function TransformGizmo({
     sourceDimensions,
   ])
 
-  // Convert to screen bounds, expanding for stroke width on shapes
   const screenBounds = useMemo(() => {
     const bounds = transformToScreenBounds(currentTransform, coordParams)
 
-    // Expand bounds for stroke width on shape items
     if (item.type === 'shape') {
-      // Get stroke width from unified preview or item
       const previewStroke = itemPreview?.properties?.strokeWidth
       const strokeWidth = previewStroke ?? item.strokeWidth ?? 0
 
       if (strokeWidth > 0) {
-        // Scale stroke width to screen space
         const scale = coordParams.playerSize.width / coordParams.projectSize.width
         const screenStroke = strokeWidth * scale
 
-        // Expand bounds by half stroke on each side (stroke is centered on path)
         bounds.left -= screenStroke / 2
         bounds.top -= screenStroke / 2
         bounds.width += screenStroke
@@ -259,7 +244,6 @@ export function TransformGizmo({
     return getScreenTransformOrigin(currentTransform, coordParams)
   }, [coordParams, currentTransform])
 
-  // Helper to convert screen position to canvas position
   const toCanvasPoint = useCallback(
     (e: React.MouseEvent | MouseEvent) => {
       return screenToCanvas(e.clientX, e.clientY, coordParams)
@@ -267,10 +251,8 @@ export function TransformGizmo({
     [coordParams],
   )
 
-  // Get stroke width for shapes (used in snapping)
   const strokeWidth = item.type === 'shape' ? (item.strokeWidth ?? 0) : 0
 
-  // Mouse event handlers
   const handleTranslateStart = useCallback(
     (e: React.MouseEvent) => {
       e.stopPropagation()
@@ -589,7 +571,6 @@ export function TransformGizmo({
     [],
   )
 
-  // Handle escape key to cancel interaction
   useEscapeCancel(
     isInteracting,
     useCallback(() => {
@@ -618,12 +599,9 @@ export function TransformGizmo({
         transform: `rotate(${currentTransform.rotation}deg)`,
         transformOrigin,
         opacity: isPlaying ? 0 : 1,
-        // High z-index to ensure gizmo is always above SelectableItems
         zIndex: 100,
-        // Container captures events to block SelectableItems below
         pointerEvents: 'auto',
       }}
-      // Prevent events from propagating to elements below
       onMouseDown={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
     >

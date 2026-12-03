@@ -1,20 +1,6 @@
-/**
- * Bento Layout — compute grid/special arrangements for selected timeline items.
- * Pure layout calculation, no store dependencies.
- */
-
 import type { TransformProperties } from '@/types/transform'
 import type { ClipTransitionIndex } from '@/types/transition'
 
-// ── Transition chain grouping ────────────────────────────────────────────
-
-/**
- * Build transition chains from a set of item IDs.
- * Items connected by transitions are grouped into ordered chains.
- * Items without transitions become single-item chains.
- *
- * @returns Array of chains, each an ordered array of item IDs (left→right).
- */
 export function buildTransitionChains(
   itemIds: string[],
   transitionsByClipId: Map<string, ClipTransitionIndex>,
@@ -26,7 +12,6 @@ export function buildTransitionChains(
   for (const id of itemIds) {
     if (visited.has(id)) continue
 
-    // Walk backwards to find the start of this chain
     let start = id
     const backwardVisited = new Set<string>()
     while (true) {
@@ -44,7 +29,6 @@ export function buildTransitionChains(
       }
     }
 
-    // Walk forward to build the chain
     const chain: string[] = []
     let current: string | undefined = start
     while (current && itemIdSet.has(current) && !visited.has(current)) {
@@ -62,26 +46,18 @@ export function buildTransitionChains(
   return chains
 }
 
-// ── Types ────────────────────────────────────────────────────────────────
-
 export type LayoutPresetType = 'auto' | 'row' | 'column' | 'pip' | 'focus-sidebar' | 'grid'
 
 export interface LayoutConfig {
   preset: LayoutPresetType
-  /** Fixed column count (used by 'grid' preset) */
   cols?: number
-  /** Fixed row count (used by 'grid' preset) */
   rows?: number
-  /** Gap between cells in pixels (default 8) */
   gap?: number
-  /** Padding around the entire layout in pixels (default 0) */
   padding?: number
 }
 
 export interface BentoLayoutOptions {
-  /** Gap between cells in pixels (default 8) */
   gap?: number
-  /** Padding around the entire grid in pixels (default 0) */
   padding?: number
 }
 
@@ -91,20 +67,12 @@ export interface BentoLayoutItem {
   sourceHeight: number
 }
 
-// ── Grid helpers ─────────────────────────────────────────────────────────
-
-/**
- * Compute grid dimensions for N items.
- * Cols = ceil(sqrt(n)), rows = ceil(n / cols).
- */
 export function computeGridDimensions(count: number): { cols: number; rows: number } {
   if (count <= 0) return { cols: 0, rows: 0 }
   const cols = Math.ceil(Math.sqrt(count))
   const rows = Math.ceil(count / cols)
   return { cols, rows }
 }
-
-// ── Fit-contain helper ───────────────────────────────────────────────────
 
 function fitContain(
   sourceW: number,
@@ -151,12 +119,6 @@ function createLayoutFrame(
 
 type LayoutFrame = NonNullable<ReturnType<typeof createLayoutFrame>>
 
-// ── Grid layout (shared by auto / row / column / grid) ───────────────────
-
-/**
- * Compute bento layout transforms for a set of items in a grid arrangement.
- * Returns a map of item ID -> TransformProperties with center-relative coordinates.
- */
 export function computeBentoLayout(
   items: BentoLayoutItem[],
   canvasWidth: number,
@@ -178,7 +140,6 @@ function computeGridLayout(
   const { result, gap, padding, availableWidth, availableHeight, canvasCenterX, canvasCenterY } =
     frame
 
-  // Determine cols/rows based on preset
   let cols: number
   let rows: number
 
@@ -196,7 +157,6 @@ function computeGridLayout(
       rows = config.rows ?? 2
       break
     default: {
-      // 'auto'
       const dims = computeGridDimensions(items.length)
       cols = dims.cols
       rows = dims.rows
@@ -232,8 +192,6 @@ function computeGridLayout(
   return result
 }
 
-// ── Picture-in-Picture layout ────────────────────────────────────────────
-
 function computePipLayout(
   items: BentoLayoutItem[],
   frame: LayoutFrame,
@@ -241,7 +199,6 @@ function computePipLayout(
   const { result, gap, padding, availableWidth, availableHeight, canvasCenterX, canvasCenterY } =
     frame
 
-  // First item fills the available area (fit-contain)
   const main = items[0]!
   const mainFit = fitContain(main.sourceWidth, main.sourceHeight, availableWidth, availableHeight)
   result.set(main.id, {
@@ -254,11 +211,9 @@ function computePipLayout(
 
   if (items.length < 2) return result
 
-  // Remaining items: 1/4 canvas width, stacked in bottom-right corner
   const pipWidth = availableWidth / 4
   const pipItems = items.slice(1)
 
-  // Stack pip items from bottom-right, going upward
   const totalPipHeight =
     pipItems.reduce((acc, item) => {
       const fit = fitContain(item.sourceWidth, item.sourceHeight, pipWidth, pipWidth)
@@ -266,11 +221,9 @@ function computePipLayout(
     }, 0) +
     gap * (pipItems.length - 1)
 
-  // Bottom-right anchor: right edge at (padding + availableWidth), bottom edge at (padding + availableHeight)
   const rightEdge = padding + availableWidth
   let currentBottom = padding + availableHeight
 
-  // If total pip height exceeds available height, scale down proportionally
   const maxPipHeight = availableHeight
   const pipScale = totalPipHeight > maxPipHeight ? maxPipHeight / totalPipHeight : 1
 
@@ -301,8 +254,6 @@ function computePipLayout(
   return result
 }
 
-// ── Focus + Sidebar layout ───────────────────────────────────────────────
-
 function computeFocusSidebarLayout(
   items: BentoLayoutItem[],
   frame: LayoutFrame,
@@ -310,11 +261,9 @@ function computeFocusSidebarLayout(
   const { result, gap, padding, availableWidth, availableHeight, canvasCenterX, canvasCenterY } =
     frame
 
-  // Focus area: left 2/3 (minus half gap)
   const focusWidth = ((availableWidth - gap) * 2) / 3
   const focusHeight = availableHeight
 
-  // First item fills the focus area
   const main = items[0]!
   const mainFit = fitContain(main.sourceWidth, main.sourceHeight, focusWidth, focusHeight)
 
@@ -331,12 +280,10 @@ function computeFocusSidebarLayout(
 
   if (items.length < 2) return result
 
-  // Sidebar: right 1/3 (minus half gap)
   const sidebarWidth = (availableWidth - gap) / 3
   const sidebarX = padding + focusWidth + gap
   const sidebarItems = items.slice(1)
 
-  // Stack sidebar items vertically with gaps
   const cellHeight = (availableHeight - gap * (sidebarItems.length - 1)) / sidebarItems.length
 
   for (let i = 0; i < sidebarItems.length; i++) {
@@ -359,12 +306,6 @@ function computeFocusSidebarLayout(
   return result
 }
 
-// ── Main dispatcher ──────────────────────────────────────────────────────
-
-/**
- * Compute layout transforms for a set of items using the specified preset.
- * Returns a map of item ID -> TransformProperties with center-relative coordinates.
- */
 export function computeLayout(
   items: BentoLayoutItem[],
   canvasWidth: number,

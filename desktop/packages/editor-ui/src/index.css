@@ -3,7 +3,6 @@
 
 @plugin "tailwindcss-animate";
 
-/* Feature-specific theme extensions */
 @import './features/timeline/theme.css';
 
 body.canvas-translate-cursor-not-allowed,
@@ -13,64 +12,46 @@ body.canvas-translate-cursor-not-allowed * {
 
 @custom-variant dark (&:is(.dark *));
 
-/* Shared easing tokens — strong custom curves, not the weak CSS built-ins.
-   Non-inline @theme so the values are both emitted to :root (usable as
-   `var(--ease-out-strong)` in raw CSS / inline styles) AND generate Tailwind
-   utilities: `ease-out-strong`, `ease-in-out-strong`, `ease-drawer`. Reference
-   these instead of hand-rolling cubic-beziers so "feels right" is the default. */
 @theme {
-  --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1); /* UI entrances/exits */
-  --ease-in-out-strong: cubic-bezier(0.77, 0, 0.175, 1); /* on-screen movement */
-  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1); /* iOS-like drawer/panel slide */
+  --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out-strong: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 @layer base {
   :root {
-    /* Professional Video Editor Dark Theme - OKLCH Colors */
-    /* Inspired by Premiere Pro & DaVinci Resolve */
+    --background: oklch(0.15 0 0);
+    --foreground: oklch(0.95 0 0);
 
-    /* Base - Very dark, reduced eye strain */
-    --background: oklch(0.15 0 0); /* #262626 - Main canvas */
-    --foreground: oklch(0.95 0 0); /* #f2f2f2 - Primary text */
+    --card: oklch(0.18 0 0);
+    --card-foreground: oklch(0.92 0 0);
 
-    /* Panels - Layered depth */
-    --card: oklch(0.18 0 0); /* #2e2e2e - Panel backgrounds */
-    --card-foreground: oklch(0.92 0 0); /* #ebebeb - Panel text */
-
-    --popover: oklch(0.16 0 0); /* #292929 - Dropdowns */
+    --popover: oklch(0.16 0 0);
     --popover-foreground: oklch(0.92 0 0);
 
-    /* Primary - Orange accent (playback, active states) */
-    --primary: oklch(0.68 0.19 45); /* #FF8C3A - Vibrant orange */
-    --primary-foreground: oklch(0.12 0 0); /* Dark text on primary */
+    --primary: oklch(0.68 0.19 45);
+    --primary-foreground: oklch(0.12 0 0);
 
-    /* Secondary - Subtle panel variation */
-    --secondary: oklch(0.22 0 0); /* #383838 - Secondary surfaces */
+    --secondary: oklch(0.22 0 0);
     --secondary-foreground: oklch(0.88 0 0);
 
-    /* Muted - Backgrounds and disabled states */
-    --muted: oklch(0.2 0 0); /* #333333 - Muted backgrounds */
-    --muted-foreground: oklch(0.6 0 0); /* #999999 - Muted text */
+    --muted: oklch(0.2 0 0);
+    --muted-foreground: oklch(0.6 0 0);
 
-    /* Accent - Hover states and highlights */
-    --accent: oklch(0.24 0 0); /* #3d3d3d - Hover backgrounds */
+    --accent: oklch(0.24 0 0);
     --accent-foreground: oklch(0.95 0 0);
 
-    /* Destructive - Red for delete/errors */
-    --destructive: oklch(0.58 0.22 25); /* #E53E3E - Error red */
+    --destructive: oklch(0.58 0.22 25);
     --destructive-foreground: oklch(0.98 0 0);
 
-    /* Borders - Subtle separators */
-    --border: oklch(0.25 0 0); /* #404040 - Borders */
-    --input: oklch(0.24 0 0); /* #3d3d3d - Input borders */
-    --ring: oklch(0.68 0.19 45); /* Orange focus ring */
+    --border: oklch(0.25 0 0);
+    --input: oklch(0.24 0 0);
+    --ring: oklch(0.68 0.19 45);
 
-    /* Panel system - Layered depth */
-    --panel-bg: oklch(0.18 0 0); /* #2e2e2e - Panels */
-    --panel-header: oklch(0.14 0 0); /* #242424 - Panel headers */
-    --timeline-bg: oklch(0.12 0 0); /* #1f1f1f - Timeline darker */
+    --panel-bg: oklch(0.18 0 0);
+    --panel-header: oklch(0.14 0 0);
+    --timeline-bg: oklch(0.12 0 0);
 
-    /* Sidebar */
     --sidebar: oklch(0.18 0 0);
     --sidebar-foreground: oklch(0.92 0 0);
     --sidebar-primary: oklch(0.68 0.19 45);
@@ -111,12 +92,10 @@ body.canvas-translate-cursor-not-allowed * {
     -ms-user-select: none;
   }
 
-  /* Force dark mode always */
   html {
     color-scheme: dark;
   }
 
-  /* Monospace for technical data */
   code,
   pre,
   .font-mono,
@@ -124,12 +103,10 @@ body.canvas-translate-cursor-not-allowed * {
     font-family: 'IBM Plex Mono', 'Consolas', 'Monaco', monospace;
   }
 
-  /* Disable smooth scrolling globally - timeline needs instant response for zoom */
   * {
     scroll-behavior: auto;
   }
 
-  /* Professional scrollbar styling */
   ::-webkit-scrollbar {
     width: 12px;
     height: 12px;
@@ -153,8 +130,6 @@ body.canvas-translate-cursor-not-allowed * {
     background: oklch(0.15 0 0);
   }
 
-  /* Timeline keyframe sheets reserve a custom overlay rail matching the main
-     timeline, so their native scrollbar must not consume a second gutter. */
   [data-dopesheet-scroll-viewport]::-webkit-scrollbar {
     width: 0;
     height: 0;
@@ -167,7 +142,6 @@ body.canvas-translate-cursor-not-allowed * {
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
 
-  /* Map CSS variables to Tailwind */
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -187,12 +161,10 @@ body.canvas-translate-cursor-not-allowed * {
   --color-input: var(--input);
   --color-ring: var(--ring);
 
-  /* Video editor custom colors */
   --color-panel-bg: var(--panel-bg);
   --color-panel-header: var(--panel-header);
   --color-timeline-bg: var(--timeline-bg);
 
-  /* Sidebar */
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-primary: var(--sidebar-primary);
@@ -203,7 +175,6 @@ body.canvas-translate-cursor-not-allowed * {
   --color-sidebar-ring: var(--sidebar-ring);
 }
 
-/* Professional video editor utility classes */
 @layer utilities {
   .panel-bg {
     background-color: var(--panel-bg);
@@ -217,7 +188,6 @@ body.canvas-translate-cursor-not-allowed * {
     background-color: var(--timeline-bg);
   }
 
-  /* Subtle glow for active elements */
   .glow-primary {
     box-shadow: 0 0 12px color-mix(in oklab, var(--primary) 30%, transparent);
   }
@@ -226,13 +196,11 @@ body.canvas-translate-cursor-not-allowed * {
     box-shadow: 0 0 6px color-mix(in oklab, var(--primary) 25%, transparent);
   }
 
-  /* Text shadows for better readability on dark */
   .text-shadow {
     text-shadow: 0 1px 2px oklch(0 0 0 / 0.8);
   }
 }
 
-/* Accordion animations */
 @keyframes accordion-down {
   from {
     height: 0;
@@ -263,7 +231,6 @@ body.canvas-translate-cursor-not-allowed * {
   animation: accordion-up 0.3s ease-out;
 }
 
-/* Animations for professional feel */
 @keyframes fadeIn {
   from {
     opacity: 0;
@@ -327,7 +294,6 @@ body.canvas-translate-cursor-not-allowed * {
   }
 }
 
-/* Media library cinematic animations */
 @keyframes scan {
   0% {
     transform: translateY(-100%);
@@ -370,9 +336,6 @@ body.canvas-translate-cursor-not-allowed * {
   animation: shimmer 2s ease-in-out infinite;
 }
 
-/* Reduced motion: keep opacity-based entrances for comprehension, but strip the
-   positional movement (slide/translate). Looping decorative motion (scan,
-   shimmer, pulse) is also stilled. */
 @media (prefers-reduced-motion: reduce) {
   .animate-slide-in-right,
   .animate-slide-in-left {

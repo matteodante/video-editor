@@ -19,7 +19,6 @@ interface PropertySliderControlProps extends Omit<SliderInputProps, 'className'>
   resetLabel?: string
 }
 
-/** Standard property-panel composition: slider, optional keyframe, optional reset. */
 export function PropertySliderControl({
   className,
   keyframe,

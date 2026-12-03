@@ -216,10 +216,6 @@ const MEDIA_HEADER_MAX_COMPACT_LEVEL = 4
 const MEDIA_HEADER_OVERFLOW_TOLERANCE_PX = 1
 const MEDIA_HEADER_RELAX_WIDTH_DELTA_PX = 8
 
-/**
- * Per-item rows shown when a background-task progress bar is expanded. A single row carries no
- * more information than the aggregate bar above it, so one row renders nothing.
- */
 function renderTaskDetailRows(
   rows: ReadonlyArray<{ id: string; name: string; percent: number }>,
 ): React.ReactNode {
@@ -248,7 +244,6 @@ export const MediaLibrary = memo(function MediaLibrary({ onMediaSelect }: MediaL
   const [showImportUrlDialog, setShowImportUrlDialog] = useState(false)
   const [importUrlValue, setImportUrlValue] = useState('')
   const [isImportUrlSubmitting, setIsImportUrlSubmitting] = useState(false)
-  // Store selectors
   const currentProjectId = useMediaLibraryStore((s) => s.currentProjectId)
   const setCurrentProject = useMediaLibraryStore((s) => s.setCurrentProject)
   const loadMediaItems = useMediaLibraryStore((s) => s.loadMediaItems)
@@ -346,18 +341,15 @@ export const MediaLibrary = memo(function MediaLibrary({ onMediaSelect }: MediaL
   const MediaTypeGroupView = viewMode === 'grid' ? GridMediaTypeGroup : ListMediaTypeGroup
   const EmptyMediaGrid = viewMode === 'grid' ? GridMediaGrid : ListMediaGrid
 
-  // Composition navigation — show banner when inside a sub-comp
   const activeCompositionId = useCompositionNavigationStore((s) => s.activeCompositionId)
   const breadcrumbs = useCompositionNavigationStore((s) => s.breadcrumbs)
   const exitComposition = useCompositionNavigationStore((s) => s.exitComposition)
   const activeCompLabel = breadcrumbs.length > 1 ? breadcrumbs[breadcrumbs.length - 1]?.label : null
 
-  // Unsupported codec dialog state
   const unsupportedCodecFiles = useMediaLibraryStore((s) => s.unsupportedCodecFiles)
   const showUnsupportedCodecDialog = useMediaLibraryStore((s) => s.showUnsupportedCodecDialog)
   const resolveUnsupportedCodecDialog = useMediaLibraryStore((s) => s.resolveUnsupportedCodecDialog)
 
-  // HMR recovery: if media store lost project context, rehydrate it from project store.
   useEffect(() => {
     if (!currentProjectId && projectStoreProjectId) {
       setCurrentProject(projectStoreProjectId)
@@ -399,8 +391,6 @@ export const MediaLibrary = memo(function MediaLibrary({ onMediaSelect }: MediaL
     deleteMediaBatch,
   })
 
-  // Import files by linking them in place: the source stays where it is and
-  // the workspace only records it. Copying is the explicit menu choice below.
   const handleImport = async () => {
     try {
       await importMedia({ storageMode: 'link' })
@@ -440,7 +430,6 @@ export const MediaLibrary = memo(function MediaLibrary({ onMediaSelect }: MediaL
     [importMediaFromUrl, importUrlValue, isImportUrlSubmitting],
   )
 
-  // Import files from drag-drop handles - memoized to prevent MediaGrid re-renders
   const handleImportHandles = useCallback(
     async (handles: FileSystemFileHandle[]) => {
       try {
@@ -452,11 +441,9 @@ export const MediaLibrary = memo(function MediaLibrary({ onMediaSelect }: MediaL
     [importHandles],
   )
 
-  // Panel-level drag/drop handling so the drop zone covers the full panel height.
   const { isDragging, handleDragEnter, handleDragOver, handleDragLeave, handleDrop } =
     useMediaLibraryDragDrop({ showNotification, importHandles: handleImportHandles })
 
-  // Count of items currently generating proxies
   const currentProjectBrokenMediaIds = useMemo(
     () => getProjectBrokenMediaIds(brokenMediaIds, mediaById),
     [brokenMediaIds, mediaById],
@@ -555,7 +542,6 @@ export const MediaLibrary = memo(function MediaLibrary({ onMediaSelect }: MediaL
     }
   }
 
-  // Count selected items that are eligible for proxy generation
   const selectedProxyEligibleCount = useMemo(() => {
     return selectedMediaIds.filter((id) => {
       const m = mediaById[id]
@@ -1355,8 +1341,6 @@ export const MediaLibrary = memo(function MediaLibrary({ onMediaSelect }: MediaL
       {transcribingCount > 0 && (
         <BackgroundTaskProgress
           icon={<FileText className="w-3.5 h-3.5 text-blue-500 flex-shrink-0" />}
-          // With one job the stage ("Downloading model") is far more useful than the generic
-          // title, and the panel is too narrow to show both without truncating each to noise.
           label={
             singleTranscriptionStageLabel ??
             t('media.library.generatingTranscripts', { count: transcribingCount })

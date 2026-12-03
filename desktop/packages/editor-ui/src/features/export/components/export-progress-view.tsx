@@ -1,8 +1,3 @@
-/**
- * Progress step of the export dialog: the bar, the phase (or the renderer's own
- * message), the frame/time counters and the cancel action.
- */
-
 import { useTranslation } from 'react-i18next'
 import { Clock, Film } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -20,10 +15,8 @@ export interface ExportProgressViewProps {
   onCancel: () => void
 }
 
-/** Translate lookup, narrowed to the key shape this file uses. */
 type Translate = (key: string) => string
 
-/** Line under the bar: the phase, or the renderer's own message while preparing. */
 function progressLabel(
   status: ClientRenderStatus,
   progressMessage: string | undefined,

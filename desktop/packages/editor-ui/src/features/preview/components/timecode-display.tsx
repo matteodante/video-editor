@@ -8,15 +8,6 @@ interface TimecodeDisplayProps {
   totalFrames: number
 }
 
-/**
- * Timecode Display Component
- *
- * Displays current time and total duration in SMPTE format (HH:MM:SS:FF)
- * - Click to toggle between SMPTE timecode and frame numbers
- * - Synchronized with playback store via manual subscription (no re-renders during playback)
- * - Tabular numbers for consistent width
- * - Primary color for current time
- */
 export function TimecodeDisplay({ fps, totalFrames }: TimecodeDisplayProps) {
   const [showFrames, setShowFrames] = useState(false)
   const currentTimeRef = useRef<HTMLSpanElement>(null)
@@ -26,7 +17,6 @@ export function TimecodeDisplay({ fps, totalFrames }: TimecodeDisplayProps) {
   const reservedCharWidth = Math.max(frameDigits, timecodeDigits)
   const reservedDisplayWidth = `calc(${reservedCharWidth * 2 + 1}ch + 0.75rem)`
 
-  // Use refs for values accessed in subscription to avoid stale closures
   const showFramesRef = useRef(showFrames)
   showFramesRef.current = showFrames
   const fpsRef = useRef(fps)
@@ -34,7 +24,6 @@ export function TimecodeDisplay({ fps, totalFrames }: TimecodeDisplayProps) {
   const totalFramesRef = useRef(totalFrames)
   totalFramesRef.current = totalFrames
 
-  // Format frame number with padding based on total frames to prevent layout shift
   const formatFrameNumber = useCallback((frame: number) => {
     const maxDigits = Math.max(totalFramesRef.current.toString().length, 1)
     return frame.toString().padStart(maxDigits, '0')
@@ -52,8 +41,6 @@ export function TimecodeDisplay({ fps, totalFrames }: TimecodeDisplayProps) {
     })
   }, [])
 
-  // Subscribe to the resolved visible preview frame and update DOM directly
-  // (no React re-renders during playback/scrub).
   useEffect(() => {
     const updateDisplay = (frame: number) => {
       if (!currentTimeRef.current) return
@@ -62,7 +49,6 @@ export function TimecodeDisplay({ fps, totalFrames }: TimecodeDisplayProps) {
         : formatTimecodeCompact(frame, fpsRef.current)
     }
 
-    // Initial update
     updateDisplay(getVisibleFrame())
 
     const syncDisplay = () => {
@@ -78,7 +64,6 @@ export function TimecodeDisplay({ fps, totalFrames }: TimecodeDisplayProps) {
     }
   }, [formatFrameNumber, getVisibleFrame])
 
-  // Update display when showFrames or fps changes (rare - can trigger re-render)
   useEffect(() => {
     if (!currentTimeRef.current) return
     const frame = getVisibleFrame()

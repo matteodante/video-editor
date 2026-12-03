@@ -30,12 +30,10 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo): void {
-    // Log to console in development
     if (import.meta.env.DEV) {
       logger.error('ErrorBoundary caught:', error, errorInfo)
     }
 
-    // An opt-in crash report (a no-op unless the user switched them on).
     getEditorExtensions().telemetry?.reportError?.(error, `boundary:${this.props.level ?? 'component'}`)
     this.props.onError?.(error, errorInfo)
   }

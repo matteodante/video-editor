@@ -1,31 +1,18 @@
-/**
- * Pure geometry over the rendered sheet.
- * These sit behind the editor's memos: they read the frame-independent sheet
- * structure and the frame→pixel mappers, never React state, so the memos keep
- * deciding when the viewport-sensitive position passes run.
- */
-
 import type { AnimatableProperty, Keyframe } from '@/types/keyframe'
 import { GROUP_HEADER_HEIGHT, ROW_HEIGHT } from './dopesheet-constants'
 import { getNiceTickStep } from './dopesheet-helpers'
 import type { DopesheetPropertyGroup, RenderedSheetEntry } from './dopesheet-types'
 
-/** Minimal row shape the position pass reads. */
 interface KeyframeRow {
   property: AnimatableProperty
   keyframes: Keyframe[]
 }
 
-/** Rendered sheet entries plus the content height they span. */
 export interface RenderedSheetEntries {
   entries: RenderedSheetEntry[]
   contentHeight: number
 }
 
-/**
- * Positions every visible keyframe by id. Keyframes the viewport culls out
- * (`null`) are absent, so consumers can tell "offscreen" from "at x=0".
- */
 export function buildRenderedKeyframeXById(
   rows: readonly KeyframeRow[],
   getRenderedKeyframeX: (frame: number) => number | null,
@@ -42,10 +29,6 @@ export function buildRenderedKeyframeXById(
   return positions
 }
 
-/**
- * Flattens the grouped rows into the sheet's vertical layout. Classic lists its
- * text-motion bands above the first group; inline groups contribute rows only.
- */
 export function buildRenderedSheetEntries({
   groupedSheetRows,
   presentation,
@@ -86,10 +69,6 @@ export function buildRenderedSheetEntries({
   }
 }
 
-/**
- * Marquee hit points for every unlocked keyframe, in sheet coordinates. Group
- * rows hit-test at the group header's height, property rows at their row.
- */
 export function buildMarqueeKeyframePoints(
   entries: readonly RenderedSheetEntry[],
   getRenderedKeyframeX: (frame: number) => number | null,
@@ -130,11 +109,6 @@ export function buildMarqueeKeyframePoints(
   })
 }
 
-/**
- * Ruler ticks for the current viewport: an exact division when the editor is
- * given a grid division count, otherwise a nice step overscanned by the linked
- * Edit timeline's own buffer.
- */
 export function buildDopesheetTicks({
   startFrame,
   endFrame,

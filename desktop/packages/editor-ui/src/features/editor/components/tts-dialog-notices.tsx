@@ -6,7 +6,6 @@ interface TtsUnsupportedNoticeProps {
   t: TtsTranslate
 }
 
-/** Amber banner shown when the selected engine cannot run in this browser. */
 export function TtsUnsupportedNotice({ engine, t }: TtsUnsupportedNoticeProps) {
   return (
     <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-100">

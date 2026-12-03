@@ -36,7 +36,6 @@ export function useTrackHeightResize() {
     const state = resizeStateRef.current
     if (!state.trackId) return
 
-    // Overrides accumulate in memory during the drag; land them on mouseup.
     if (state.didChange) {
       flushTrackHeightOverrides()
     }
@@ -121,9 +120,6 @@ export function useTrackHeightResize() {
       event.preventDefault()
       event.stopPropagation()
 
-      // Reset drops the override so the track follows the saved Track Size
-      // preset again — not the built-in default, which would silently discard
-      // the user's choice.
       resetTrackHeights(trackId, event.altKey)
       flushTrackHeightOverrides()
     },
@@ -133,8 +129,6 @@ export function useTrackHeightResize() {
   useEffect(() => {
     if (!resizeState.trackId) return
 
-    // Each move commits a new tracks array (re-rendering every row), so coalesce
-    // the high-frequency pointer stream to at most one commit per frame.
     const coalescedMouseMove = createRafCoalescedCallback(handleMouseMove)
     const queueMouseMove = (event: MouseEvent) => coalescedMouseMove.queue(event)
     const handleCoalescedMouseUp = (event: MouseEvent) => {

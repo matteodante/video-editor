@@ -59,7 +59,6 @@ pub(super) const SUBTITLE_ITEM_KEYS: &[&str] = &[
     "stroke",
 ];
 
-/// A text item's style with its spans resolved over it.
 pub(super) fn text_style(
     map: &Map<String, Value>,
     what: &str,
@@ -319,7 +318,6 @@ fn flag_bool(map: &Map<String, Value>, key: &str, what: &str) -> Result<bool, Pr
     Ok(super::parse::flag(map, key, what)? == Some(true))
 }
 
-/// Parse a timed `SubtitleSegmentItem` (`type: 'subtitle'`, M6).
 pub(super) fn subtitle_segment(
     map: &Map<String, Value>,
     what: &str,

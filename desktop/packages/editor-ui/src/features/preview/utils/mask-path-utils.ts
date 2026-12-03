@@ -1,7 +1,3 @@
-/**
- * Path utilities for the bezier mask editor used by shape masks.
- */
-
 import type { MaskVertex } from '@/types/masks'
 
 const DEFAULT_BEZIER_HANDLE_SCALE = 0.25
@@ -53,10 +49,6 @@ function getSmoothTangentDirection(
   return incoming
 }
 
-/**
- * Insert a new vertex on the mask path segment between two existing vertices.
- * Returns a new vertices array with the vertex inserted at the midpoint.
- */
 export function insertVertexBetween(
   vertices: MaskVertex[],
   afterIndex: number,
@@ -107,9 +99,6 @@ export function insertVertexBetween(
   return result
 }
 
-/**
- * Convert a vertex to a sharp corner by removing both bezier handles.
- */
 export function convertVertexToCorner(vertices: MaskVertex[], index: number): MaskVertex[] {
   if (index < 0 || index >= vertices.length) {
     return vertices
@@ -163,12 +152,6 @@ function resolveBezierDirection(
   )
 }
 
-/**
- * Convert a vertex to a smooth bezier knot.
- *
- * Existing handle lengths are preserved when present. If the knot is currently
- * a corner, new handle lengths are synthesized from neighboring segment lengths.
- */
 export function convertVertexToBezier(
   vertices: MaskVertex[],
   index: number,
@@ -215,10 +198,6 @@ export function convertVertexToBezier(
   return result
 }
 
-/**
- * Remove a vertex from the mask path.
- * Returns null if removing would leave fewer than 3 vertices.
- */
 export function removeVertex(
   vertices: MaskVertex[],
   index: number,

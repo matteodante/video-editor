@@ -3,7 +3,6 @@ export interface WaveformRenderWindowOptions {
   visibleWidth?: number
   visibleStartRatio?: number
   visibleEndRatio?: number
-  /** Hard redraw budget, normally viewport width plus prefetch margins. */
   maxWindowWidth?: number
 }
 

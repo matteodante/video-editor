@@ -1,8 +1,3 @@
-/**
- * Preflight report shown on the settings step: the worst severity found, the
- * render path the export will take, and the checks worth reading.
- */
-
 import { useTranslation } from 'react-i18next'
 import { AlertCircle, CheckCircle2 } from 'lucide-react'
 import {
@@ -11,7 +6,6 @@ import {
   type ExportPreflightResult,
 } from '../utils/export-preflight'
 
-/** Tailwind text colour for a preflight severity (icon and check label alike). */
 function severityTextClass(severity: ExportPreflightCheck['severity']): string {
   switch (severity) {
     case 'error':

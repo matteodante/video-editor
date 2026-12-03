@@ -1,14 +1,3 @@
-/**
- * Player.tsx - Main Player Component for FreeCut
- *
- * A customizable video player component inspired by Composition Player
- * with support for:
- * - Frame-accurate playback
- * - Custom controls
- * - Fullscreen mode
- * - Event emission for external integration
- */
-
 import React, {
   forwardRef,
   useImperativeHandle,
@@ -28,57 +17,39 @@ import { usePlayer } from './use-player'
 import { VideoConfigProvider } from './video-config-context'
 import { calculatePlayerContentLayout } from './player-layout'
 
-// Types
 interface PlayerProps {
-  /** The component to render as video content */
   children: React.ReactNode
 
-  /** Duration in frames */
   durationInFrames: number
 
-  /** Frames per second */
   fps: number
 
-  /** Initial frame to start at */
   initialFrame?: number
 
-  /** Whether to loop playback */
   loop?: boolean
 
-  /** Whether to show controls */
   controls?: boolean
 
-  /** Whether to auto-play on mount */
   autoPlay?: boolean
 
-  /** Whether to start muted */
   initiallyMuted?: boolean
 
-  /** Playback rate (0.25 - 4) */
   playbackRate?: number
 
-  /** Custom class name */
   className?: string
 
-  /** Custom styles */
   style?: React.CSSProperties
 
-  /** Width of the rendered composition */
   width?: number
 
-  /** Height of the rendered composition */
   height?: number
 
-  /** Explicit CSS layout rectangle to scale the composition into. */
   layoutSize?: { width: number; height: number }
 
-  /** Callback when playback ends */
   onEnded?: () => void
 
-  /** Callback when frame changes */
   onFrameChange?: (frame: number) => void
 
-  /** Callback when play state changes */
   onPlayStateChange?: (isPlaying: boolean) => void
 }
 
@@ -95,9 +66,6 @@ export interface PlayerRef {
   removeEventListener: <E extends PlayerEventTypes>(event: E, callback: CallbackListener<E>) => void
 }
 
-/**
- * Default Play/Pause Button Component
- */
 const DefaultPlayPauseButton: React.FC<{
   isPlaying: boolean
   onToggle: () => void
@@ -122,9 +90,6 @@ const DefaultPlayPauseButton: React.FC<{
   )
 }
 
-/**
- * Default Progress Bar Component
- */
 const DefaultProgressBar: React.FC<{
   currentFrame: number
   durationInFrames: number
@@ -182,7 +147,6 @@ const DefaultProgressBar: React.FC<{
     [seekFromEvent],
   )
 
-  // Clean up document listeners on unmount
   useEffect(() => {
     return () => {
       if (mouseMoveRef.current) {
@@ -211,9 +175,6 @@ const DefaultProgressBar: React.FC<{
   )
 }
 
-/**
- * Default Controls Component
- */
 const DefaultControls: React.FC<{
   isPlaying: boolean
   durationInFrames: number
@@ -235,7 +196,6 @@ const DefaultControls: React.FC<{
   onPlaybackRateChange,
   onToggleFullscreen,
 }) => {
-  // Subscribe the controls (not the whole player shell) to frame ticks.
   const currentFrame = useClockFrame()
 
   const formatTime = (frame: number) => {
@@ -300,9 +260,6 @@ const DefaultControls: React.FC<{
   )
 }
 
-/**
- * Inner Player Component
- */
 const PlayerInner = forwardRef<PlayerRef, PlayerProps>(
   (
     {
@@ -326,19 +283,15 @@ const PlayerInner = forwardRef<PlayerRef, PlayerProps>(
     },
     ref,
   ) => {
-    // Consume unused props to avoid lint warnings
     void initiallyMuted
     void initialPlaybackRate
     void onEnded
 
-    // State
     const [isFullscreen, setIsFullscreen] = useState(false)
     const containerRef = useRef<HTMLDivElement>(null)
     const contentHostRef = useRef<HTMLDivElement>(null)
     const contentScaleRef = useRef<HTMLDivElement>(null)
 
-    // Measure container size for scaling. Apply layout imperatively to avoid
-    // re-rendering the entire composition tree on every resize step.
     const updateScaledLayout = useCallback(() => {
       const container = containerRef.current
       const contentHost = contentHostRef.current
@@ -378,7 +331,6 @@ const PlayerInner = forwardRef<PlayerRef, PlayerProps>(
       const observer = new ResizeObserver(scheduleUpdate)
       observer.observe(container)
 
-      // Initial measurement
       updateScaledLayout()
 
       return () => {
@@ -389,21 +341,12 @@ const PlayerInner = forwardRef<PlayerRef, PlayerProps>(
       }
     }, [updateScaledLayout])
 
-    // Get player methods
     const player = usePlayer(durationInFrames, { loop, onEnded })
 
-    // Play transport state only — the frame stays out of this component's
-    // render path so a clock tick cannot re-render the player shell.
     const { playing, playbackRate, setPlaybackRate } = useBridgedTimelinePlayback()
     const clock = useClock()
     const emitter = usePlayerEmitter()
 
-    // Sync initial frame — ONCE on mount only. The Clock is already created with
-    // `initialFrame` (see ClockBridgeProvider), so this is a belt-and-suspenders
-    // catch for the rare case it started at 0. It must NOT depend on
-    // `currentFrame`: doing so re-fires this seek every time the clock later
-    // reaches frame 0 (e.g. pressing "Go To Start"), yanking the playhead back to
-    // the stale mount-time `initialFrame`.
     const hasSyncedInitialFrameRef = useRef(false)
     useEffect(() => {
       if (hasSyncedInitialFrameRef.current) return
@@ -411,30 +354,24 @@ const PlayerInner = forwardRef<PlayerRef, PlayerProps>(
       if (initialFrame > 0 && player.getCurrentFrame() === 0) {
         player.seek(initialFrame)
       }
-      // Mount-only: intentionally no reactive deps.
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [])
 
-    // Sync autoPlay
     useEffect(() => {
       if (autoPlay && !playing) {
         player.play()
       }
     }, [autoPlay, playing, player])
 
-    // Handle frame changes imperatively. Delivering them through a render
-    // subscription would re-render the whole player shell per clock tick.
     useEffect(() => {
       onFrameChange?.(clock.currentFrame)
       return clock.onFrameChange((frame) => onFrameChange?.(frame))
     }, [clock, onFrameChange])
 
-    // Handle play state changes
     useEffect(() => {
       onPlayStateChange?.(playing)
     }, [playing, onPlayStateChange])
 
-    // Fullscreen handling
     const toggleFullscreen = useCallback(async () => {
       if (!containerRef.current) return
 
@@ -445,7 +382,6 @@ const PlayerInner = forwardRef<PlayerRef, PlayerProps>(
       }
     }, [])
 
-    // Listen for fullscreen changes
     useEffect(() => {
       const handleFullscreenChange = () => {
         setIsFullscreen(!!document.fullscreenElement)
@@ -457,7 +393,6 @@ const PlayerInner = forwardRef<PlayerRef, PlayerProps>(
       }
     }, [])
 
-    // Expose imperative API
     useImperativeHandle(
       ref,
       () => ({
@@ -541,13 +476,6 @@ const PlayerInner = forwardRef<PlayerRef, PlayerProps>(
   },
 )
 
-/**
- * Player Component - Main export
- *
- * Now uses the Clock system internally for timing control.
- * The ClockBridgeProvider maintains backwards compatibility with
- * existing code that uses useTimelineContext().
- */
 const Player = forwardRef<PlayerRef, PlayerProps>((props, ref) => {
   const { durationInFrames, fps, initialFrame, initiallyMuted, playbackRate, loop, onEnded } = props
 
