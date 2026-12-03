@@ -979,7 +979,7 @@ async function main() {
         if (nvencOk) {
           baselines.push(measureBaseline({ id, title, runs, warmup, encoderArgs: [...NVENC_HEVC10, '-tag:v', 'hvc1'], common }))
         } else {
-          notMeasured.push({ id, title, reason: `hevc_nvenc Main 10 does not run with ${FFMPEG}` })
+          notMeasured.push({ id, title, reason: `hevc_nvenc Main 10 does not run with the FFmpeg in versions.ffmpeg` })
         }
       }
 
@@ -1007,7 +1007,6 @@ async function main() {
       versions: {
         node: process.version,
         ffmpeg: tryExec(FFMPEG, ['-hide_banner', '-version']).split(/\r?\n/)[0] || null,
-        ffmpegPath: FFMPEG,
       },
     }
 
