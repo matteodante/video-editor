@@ -102,7 +102,11 @@ impl Pipeline {
         recycle: &mpsc::Receiver<EncoderSurface>,
         wait: bool,
     ) -> Result<Option<(EncoderSurface, Ready)>, String> {
-        if !self.ring.is_copied(front.copied) {
+        if !self
+            .ring
+            .is_copied(front.copied)
+            .map_err(|e| e.to_string())?
+        {
             if !wait {
                 return Ok(None);
             }

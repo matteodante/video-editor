@@ -245,28 +245,50 @@ pub struct FenceWait {
 unsafe impl Send for FenceWait {}
 
 impl FenceWait {
-    /// Returns once the fence has reached the value (at once if the device was removed, whose fences read
-    /// `u64::MAX`).
+    /// Returns once the fence has reached the value; an error if its device was removed.
     pub fn wait(&self) -> Result<(), ImportError> {
         wait_fence(&self.fence, self.value)
     }
 }
 
-fn wait_fence(fence: &ID3D12Fence, value: u64) -> Result<(), ImportError> {
-    // SAFETY: a live fence; a null event makes SetEventOnCompletion return once the value is reached.
+/// The value `fence` has reached. A removed device's fences all read `u64::MAX` (`GetCompletedValue`), a value no queue
+/// here signals: that is the removal, not a completion, and answers an error.
+fn completed(fence: &ID3D12Fence) -> Result<u64, ImportError> {
+    // SAFETY: a live fence.
+    let value = unsafe { fence.GetCompletedValue() };
+    if value == u64::MAX {
+        let why = removed_reason(fence).unwrap_or_else(|| "its fence reads u64::MAX".into());
+        return Err(err(format!("the GPU device was removed: {why}")));
+    }
+    Ok(value)
+}
+
+/// Why `fence`'s device was removed (`GetDeviceRemovedReason`), or `None` while it works.
+fn removed_reason(fence: &ID3D12Fence) -> Option<String> {
+    let mut device: Option<ID3D12Device> = None;
+    // SAFETY: only queries the fence's device and its state.
     unsafe {
-        if fence.GetCompletedValue() >= value {
-            return Ok(());
-        }
-        fence
-            .SetEventOnCompletion(value, HANDLE::default())
-            .map_err(|e| err(format!("SetEventOnCompletion: {e}")))
+        fence.GetDevice(&mut device).ok()?;
+        device?
+            .GetDeviceRemovedReason()
+            .err()
+            .map(|e| e.to_string())
     }
 }
 
-fn fence_passed(fence: &ID3D12Fence, value: u64) -> bool {
-    // SAFETY: a live fence.
-    unsafe { fence.GetCompletedValue() >= value }
+fn wait_fence(fence: &ID3D12Fence, value: u64) -> Result<(), ImportError> {
+    if completed(fence)? >= value {
+        return Ok(());
+    }
+    // SAFETY: a live fence; a null event makes SetEventOnCompletion return once the value is reached, which a removal
+    // also does (every fence passes), so the value is read again.
+    unsafe { fence.SetEventOnCompletion(value, HANDLE::default()) }
+        .map_err(|e| err(format!("SetEventOnCompletion: {e}")))?;
+    completed(fence).map(|_| ())
+}
+
+fn fence_passed(fence: &ID3D12Fence, value: u64) -> Result<bool, ImportError> {
+    Ok(completed(fence)? >= value)
 }
 
 /// The D3D11 side of Windows' decode: the decoder's device on the engine's adapter, the fence its immediate context
@@ -707,6 +729,9 @@ impl D3d11Bridge {
 /// So no queue waits on the GPU for D3D11, whose immediate context the decoders share, and a slot is written again
 /// only after its last reader: its planes after the CPU saw its copy pass ([`Self::begin`]), its P010 texture after the
 /// copy queue waited for D3D11's read of it.
+///
+/// A removed device fails every frame still in flight: its fences read `u64::MAX`, which the ring's waits answer as an
+/// error, never as a completion.
 pub struct ExportRing {
     slots: Vec<ExportSlot>,
     next: usize,
@@ -715,9 +740,18 @@ pub struct ExportRing {
     copy_queue: ID3D12CommandQueue,
     rendered: ID3D12Fence,
     rendered_last: u64,
+    /// A fence nothing waits on: [`Self::submit`] stages its signal for wgpu's next submission, so a signal still
+    /// staged after `queue.submit` means wgpu submitted nothing (it refused the commands, or holds the device lost).
+    submitted: ID3D12Fence,
     copied: SharedFence,
     d3d11_done: Arc<SharedFence>,
     context: ID3D11DeviceContext4,
+    /// Why work queued on the copy queue or D3D11 has no fence value to wait for (its signal failed): the ring then
+    /// takes no more frames, and its drop never releases what that work may still use (unless the device is removed).
+    untracked: Option<String>,
+    /// Makes the next signal of the copy fence answer a failure, after it was queued (tests of the ring's drop).
+    #[cfg(test)]
+    fail_next_copy_signal: bool,
 }
 
 /// The textures one exported frame goes through, and what the copy queue records its copy with.
@@ -739,10 +773,14 @@ pub struct ExportSlot {
 // ring is used by one thread at a time (`&mut self`).
 unsafe impl Send for ExportRing {}
 
-/// What [`ExportRing::submit`] hands back: a value of the ring's `rendered` fence that a submission of wgpu's queue
-/// signals, so [`ExportRing::copy`] never waits for a value no queue was asked to signal.
-#[derive(Clone, Copy, Debug)]
-pub struct Rendered(u64);
+/// What [`ExportRing::submit`] hands back: a value of the ring's `rendered` fence that wgpu's queue was asked to signal
+/// after the frame's render, so [`ExportRing::copy`] of the same ring never waits for a value nobody signals.
+#[derive(Debug)]
+pub struct Rendered {
+    /// The ring's `rendered` fence, as a pointer.
+    ring: usize,
+    value: u64,
+}
 
 impl D3d11Bridge {
     /// A P010 texture shared by both devices: made by D3D11 and opened by D3D12 (the direction a planar texture can be
@@ -949,21 +987,26 @@ impl D3d11Bridge {
                     ..Default::default()
                 })
                 .map_err(|e| err(format!("CreateCommandQueue(copy): {e}")))?;
-            let rendered: ID3D12Fence = self
-                .d3d12
-                .CreateFence(0, D3D12_FENCE_FLAG_NONE)
-                .map_err(|e| err(format!("CreateFence: {e}")))?;
+            let fence = || -> Result<ID3D12Fence, ImportError> {
+                self.d3d12
+                    .CreateFence(0, D3D12_FENCE_FLAG_NONE)
+                    .map_err(|e| err(format!("CreateFence: {e}")))
+            };
             Ok(ExportRing {
                 slots,
                 next: 0,
                 size,
                 queue: self.queue.clone(),
                 copy_queue,
-                rendered,
+                rendered: fence()?,
                 rendered_last: 0,
+                submitted: fence()?,
                 copied: SharedFence::new(&self.d3d12, &self.d3d11)?,
                 d3d11_done: self.d3d11_done.clone(),
                 context: self.context.clone(),
+                untracked: None,
+                #[cfg(test)]
+                fail_next_copy_signal: false,
             })
         }
     }
@@ -974,6 +1017,7 @@ impl ExportRing {
     /// frame renders into its [`Self::planes`], then goes through [`Self::submit`], [`Self::copy`] and
     /// [`Self::to_encoder`]. Slots are taken in turn, so the frames reach the encoder in the order they were begun.
     pub fn begin(&mut self) -> Result<usize, ImportError> {
+        self.tracked()?;
         let k = self.next;
         wait_fence(&self.copied.fence12, self.slots[k].copied)?;
         self.next = (k + 1) % self.slots.len();
@@ -986,9 +1030,23 @@ impl ExportRing {
         &self.slots[k].planes
     }
 
-    /// Submits `commands`, which render a slot's planes, on wgpu's queue, asking the submission to signal the ring's
-    /// `rendered` fence once its work is done. The signal is staged just before the submit: if it is still staged after
-    /// it, the submission never reached the GPU and nothing will ever signal the value.
+    /// An error once work was queued that no fence value tracks ([`Self::untracked`]).
+    fn tracked(&self) -> Result<(), ImportError> {
+        match &self.untracked {
+            Some(why) => Err(err(format!("the export ring stopped: {why}"))),
+            None => Ok(()),
+        }
+    }
+
+    /// Records that the work just queued has no fence value to wait for, and answers the error.
+    fn lose_track(&mut self, why: String) -> ImportError {
+        self.untracked = Some(why.clone());
+        err(why)
+    }
+
+    /// Submits `commands`, which render a slot's planes, on wgpu's queue, then has the queue signal the ring's
+    /// `rendered` fence. The signal is queued once the submit has returned, so it follows the frame's render, whatever
+    /// another thread submits on the queue meanwhile: a D3D12 queue runs its commands in order.
     pub fn submit(&mut self, commands: wgpu::CommandBuffer) -> Result<Rendered, ImportError> {
         let value = self.rendered_last + 1;
         // SAFETY: the queue is wgpu's DX12 queue; the fence is the ring's, of the same device.
@@ -996,28 +1054,39 @@ impl ExportRing {
             self.queue
                 .as_hal::<Dx12>()
                 .ok_or_else(|| err("the wgpu queue is not DX12"))?
-                .add_signal_fence(self.rendered.clone(), value);
+                .add_signal_fence(self.submitted.clone(), value);
         }
         self.queue.submit([commands]);
-        // SAFETY: as above.
-        let staged = unsafe {
-            self.queue
+        // SAFETY: as above; the raw queue is free-threaded, and its signal follows the work submitted before it.
+        unsafe {
+            let queue = self
+                .queue
                 .as_hal::<Dx12>()
-                .ok_or_else(|| err("the wgpu queue is not DX12"))?
-                .remove_signal_fence(&self.rendered)
-        };
-        if staged {
-            return Err(err("the export frame's render was not submitted"));
+                .ok_or_else(|| err("the wgpu queue is not DX12"))?;
+            if queue.remove_signal_fence(&self.submitted) {
+                return Err(err("the export frame's render was not submitted"));
+            }
+            queue
+                .as_raw()
+                .Signal(&self.rendered, value)
+                .map_err(|e| err(format!("Signal(rendered): {e}")))?;
         }
         self.rendered_last = value;
-        Ok(Rendered(value))
+        Ok(Rendered {
+            ring: self.rendered.as_raw() as usize,
+            value,
+        })
     }
 
     /// Records and runs slot `k`'s copy on the copy queue: after the render that signals `rendered` and after D3D11's
     /// last read of the slot's P010 texture, the two planes are copied into the texture's plane subresources. Answers
     /// the copy fence's value it signals.
     pub fn copy(&mut self, k: usize, rendered: Rendered) -> Result<u64, ImportError> {
-        let slot = &mut self.slots[k];
+        self.tracked()?;
+        if rendered.ring != self.rendered.as_raw() as usize {
+            return Err(err("the frame was rendered for another export ring"));
+        }
+        let slot = &self.slots[k];
         // the slot's allocator may be reset only once its last list has run (normally `begin` saw it already)
         wait_fence(&self.copied.fence12, slot.copied)?;
         let location = |resource: &ID3D12Resource, subresource: u32| D3D12_TEXTURE_COPY_LOCATION {
@@ -1038,8 +1107,8 @@ impl ExportRing {
         // SAFETY: the slot's allocator is free (above); the list records two plane copies between textures of
         // compatible formats (P010's plane 0 is R16, plane 1 R16G16; NV12's R8 and R8G8); the queue's waits order them
         // after the render and after D3D11's last read, and its signal follows them. Every waited value has been
-        // signalled or is staged on a submitted queue.
-        unsafe {
+        // signalled or is queued for signalling. Nothing runs before both waits are queued.
+        let signalled = unsafe {
             slot.allocator
                 .Reset()
                 .map_err(|e| err(format!("Reset(allocator): {e}")))?;
@@ -1055,24 +1124,35 @@ impl ExportRing {
                 .CopyTextureRegion(&chroma_to, 0, 0, 0, &chroma_from, None);
             slot.list.Close().map_err(|e| err(format!("Close: {e}")))?;
             self.copy_queue
-                .Wait(&self.rendered, rendered.0)
+                .Wait(&self.rendered, rendered.value)
                 .map_err(|e| err(format!("Wait(rendered): {e}")))?;
             self.copy_queue
                 .Wait(&self.d3d11_done.fence12, slot.read)
                 .map_err(|e| err(format!("Wait(read): {e}")))?;
             let list: ID3D12CommandList = slot.list.cast().map_err(err)?;
             self.copy_queue.ExecuteCommandLists(&[Some(list)]);
-            self.copy_queue
-                .Signal(&self.copied.fence12, value)
-                .map_err(|e| err(format!("Signal(copied): {e}")))?;
+            self.copy_queue.Signal(&self.copied.fence12, value)
+        };
+        #[cfg(test)]
+        let signalled = if std::mem::take(&mut self.fail_next_copy_signal) {
+            Err(windows::Win32::Foundation::E_FAIL.into())
+        } else {
+            signalled
+        };
+        if let Err(e) = signalled {
+            drop(copied);
+            return Err(self.lose_track(format!(
+                "Signal(copied) failed after the copy was queued: {e}"
+            )));
         }
         *copied = value;
-        slot.copied = value;
+        drop(copied);
+        self.slots[k].copied = value;
         Ok(value)
     }
 
-    /// Whether the copy that signals `copied` ([`Self::copy`]) is done.
-    pub fn is_copied(&self, copied: u64) -> bool {
+    /// Whether the copy that signals `copied` ([`Self::copy`]) is done; an error if the device was removed.
+    pub fn is_copied(&self, copied: u64) -> Result<bool, ImportError> {
         fence_passed(&self.copied.fence12, copied)
     }
 
@@ -1089,6 +1169,7 @@ impl ExportRing {
         k: usize,
         target: &T,
     ) -> Result<FenceWait, ImportError> {
+        self.tracked()?;
         let data = target.raw() as *const *mut c_void;
         if data.is_null() {
             return Err(err("the target frame carries no D3D11 texture"));
@@ -1102,7 +1183,7 @@ impl ExportRing {
                 *data.add(1) as usize as u32,
             )
         };
-        let slot = &mut self.slots[k];
+        let slot = &self.slots[k];
         wait_fence(&self.copied.fence12, slot.copied)?;
         // SAFETY: the immediate context of the multithread-protected device; the wait is on a value the CPU saw pass,
         // so it never holds the context, and tells the driver D3D11's read follows the copy queue's write; the box
@@ -1129,9 +1210,15 @@ impl ExportRing {
                 }),
             );
         }
-        let read = self.d3d11_done.signal_on(&self.context)?;
-        slot.read = read;
-        Ok(self.d3d11_done.at(read))
+        match self.d3d11_done.signal_on(&self.context) {
+            Ok(read) => {
+                self.slots[k].read = read;
+                Ok(self.d3d11_done.at(read))
+            }
+            Err(e) => Err(self.lose_track(format!(
+                "{e} after the copy into the encoder's frame was queued"
+            ))),
+        }
     }
 
     /// One frame, rendered into slot `k`'s planes by the submission that signalled `rendered`, copied into the
@@ -1151,19 +1238,451 @@ impl ExportRing {
 
 impl Drop for ExportRing {
     /// The copy queue and D3D11 may still read the slots' textures: they are released only after every copy and every
-    /// read into an encoder's frame recorded on them is done (every one of those values was signalled or staged on a
-    /// submitted queue, so the waits end).
+    /// read into an encoder's frame recorded on them is done (every one of those values was queued for signalling, so
+    /// the waits end). When that cannot be known (work was queued whose signal failed, or a wait failed) and the device
+    /// still works, they are leaked, with a line on stderr, rather than freed under the GPU. A removed device runs
+    /// nothing more: its textures are released as on any drop.
     fn drop(&mut self) {
-        for slot in &self.slots {
-            let _ = wait_fence(&self.copied.fence12, slot.copied);
-            let _ = wait_fence(&self.d3d11_done.fence12, slot.read);
+        let unknown = self.untracked.take().or_else(|| {
+            self.slots.iter().find_map(|slot| {
+                wait_fence(&self.copied.fence12, slot.copied)
+                    .and_then(|()| wait_fence(&self.d3d11_done.fence12, slot.read))
+                    .err()
+                    .map(|e| e.to_string())
+            })
+        });
+        let Some(why) = unknown else { return };
+        if removed_reason(&self.copied.fence12).is_some() {
+            return;
         }
+        eprintln!(
+            "[export] the export ring's textures are leaked, the GPU may still use them: {why}"
+        );
+        for slot in &self.slots {
+            std::mem::forget((
+                slot.luma.clone(),
+                slot.chroma.clone(),
+                slot.planar_12.clone(),
+                slot.planar_11.clone(),
+                slot.allocator.clone(),
+                slot.list.clone(),
+            ));
+        }
+        std::mem::forget((
+            self.copy_queue.clone(),
+            self.rendered.clone(),
+            self.copied.fence11.clone(),
+            self.copied.fence12.clone(),
+            self.d3d11_done.fence12.clone(),
+        ));
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::device::Gpu;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use windows::Win32::Graphics::Direct3D11::{
+        D3D11_CPU_ACCESS_READ, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_USAGE_STAGING,
+    };
+
+    fn bridge() -> (Gpu, D3d11Bridge) {
+        let gpu = Gpu::new(false).expect("the GPU");
+        let bridge =
+            D3d11Bridge::new(&gpu.adapter, &gpu.device, &gpu.queue).expect("the D3D11 bridge");
+        (gpu, bridge)
+    }
+
+    /// A P010 frame of the bridge's D3D11 device standing in for the encoder's (data[0] its texture, data[1] its array
+    /// slice), which the CPU can read.
+    struct Target {
+        data: [*mut c_void; 2],
+        texture: ID3D11Texture2D,
+    }
+
+    // SAFETY: a COM texture of the multithread-protected device.
+    unsafe impl Send for Target {}
+    unsafe impl Sync for Target {}
+
+    // SAFETY: raw() points at data[0] and data[1] as a D3D11 frame's do, valid while the target is.
+    unsafe impl NativeSurface for Target {
+        fn raw(&self) -> *mut c_void {
+            self.data.as_ptr() as *mut c_void
+        }
+    }
+
+    impl Target {
+        fn new(bridge: &D3d11Bridge, size: (u32, u32)) -> Self {
+            let desc = D3D11_TEXTURE2D_DESC {
+                Width: size.0,
+                Height: size.1,
+                MipLevels: 1,
+                ArraySize: 1,
+                Format: DXGI_FORMAT_P010,
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
+                Usage: D3D11_USAGE_STAGING,
+                BindFlags: 0,
+                CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
+                MiscFlags: 0,
+            };
+            let mut texture = None;
+            // SAFETY: a plain texture of the bridge's device.
+            unsafe {
+                bridge
+                    .d3d11
+                    .CreateTexture2D(&desc, None, Some(&mut texture))
+            }
+            .expect("a P010 staging texture");
+            let texture = texture.expect("a texture");
+            Self {
+                data: [texture.as_raw(), std::ptr::null_mut()],
+                texture,
+            }
+        }
+
+        /// The first luma word copied in.
+        fn first_luma(&self, bridge: &D3d11Bridge) -> u16 {
+            let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+            // SAFETY: a staging texture of the bridge's device, mapped for reading and unmapped after one read.
+            unsafe {
+                bridge
+                    .context
+                    .Map(&self.texture, 0, D3D11_MAP_READ, 0, Some(&mut mapped))
+                    .expect("Map");
+                let word = *(mapped.pData as *const u16);
+                bridge.context.Unmap(&self.texture, 0);
+                word
+            }
+        }
+    }
+
+    /// The compute loop's length: a few milliseconds of one GPU thread.
+    const SPIN_STEPS: u32 = 2_000_000;
+
+    const SPIN: &str = r"
+        @group(0) @binding(0) var<storage, read_write> data: array<u32, 4>;
+        @compute @workgroup_size(1)
+        fn spin() {
+            var x = data[0];
+            for (var i = 0u; i < data[3]; i++) {
+                x = x * 1664525u + 1013904223u;
+            }
+            data[2] = x;
+            data[1] = data[0];
+        }
+    ";
+
+    const WRITE: &str = r"
+        @group(0) @binding(0) var<storage, read> data: array<u32, 4>;
+        @vertex
+        fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+            let p = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
+            return vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0);
+        }
+        @fragment
+        fn fs() -> @location(0) vec4<u32> {
+            return vec4<u32>(data[1], 0u, 0u, 0u);
+        }
+    ";
+
+    /// A render that writes a P010 slot's luma words only after a long compute pass whose result they read, so it is
+    /// still running well after its submit returned.
+    struct SlowRender {
+        spin: wgpu::ComputePipeline,
+        write: wgpu::RenderPipeline,
+        spin_bind: wgpu::BindGroup,
+        write_bind: wgpu::BindGroup,
+        data: wgpu::Buffer,
+    }
+
+    impl SlowRender {
+        fn new(device: &wgpu::Device) -> Self {
+            let data = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("slow render"),
+                size: 16,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            let spin_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("spin"),
+                source: wgpu::ShaderSource::Wgsl(SPIN.into()),
+            });
+            let spin = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some("spin"),
+                layout: None,
+                module: &spin_module,
+                entry_point: Some("spin"),
+                compilation_options: Default::default(),
+                cache: None,
+            });
+            let write_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("write"),
+                source: wgpu::ShaderSource::Wgsl(WRITE.into()),
+            });
+            let write = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("write"),
+                layout: None,
+                vertex: wgpu::VertexState {
+                    module: &write_module,
+                    entry_point: Some("vs"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &write_module,
+                    entry_point: Some("fs"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::TextureFormat::R16Uint.into())],
+                }),
+                primitive: Default::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+            });
+            let bind = |layout: &wgpu::BindGroupLayout| {
+                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: None,
+                    layout,
+                    entries: &[wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: data.as_entire_binding(),
+                    }],
+                })
+            };
+            Self {
+                spin_bind: bind(&spin.get_bind_group_layout(0)),
+                write_bind: bind(&write.get_bind_group_layout(0)),
+                spin,
+                write,
+                data,
+            }
+        }
+
+        /// The commands that write `value` into every luma word of `planes`.
+        fn commands(
+            &self,
+            device: &wgpu::Device,
+            queue: &wgpu::Queue,
+            planes: &Planes,
+            value: u32,
+        ) -> wgpu::CommandBuffer {
+            let words: Vec<u8> = [value, 0, 0, SPIN_STEPS]
+                .iter()
+                .flat_map(|w| w.to_le_bytes())
+                .collect();
+            queue.write_buffer(&self.data, 0, &words);
+            let mut encoder = device.create_command_encoder(&Default::default());
+            {
+                let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                    label: Some("spin"),
+                    timestamp_writes: None,
+                });
+                pass.set_pipeline(&self.spin);
+                pass.set_bind_group(0, &self.spin_bind, &[]);
+                pass.dispatch_workgroups(1, 1, 1);
+            }
+            {
+                let view = planes.luma.texture.create_view(&Default::default());
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("write"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                pass.set_pipeline(&self.write);
+                pass.set_bind_group(0, &self.write_bind, &[]);
+                pass.draw(0..3, 0..1);
+            }
+            encoder.finish()
+        }
+    }
+
+    /// Finding 1 of the ring's review: another thread submitting on wgpu's queue while the export renders must not
+    /// let a frame's copy start before its render is done. Every frame's luma words reach the encoder's frame.
+    #[test]
+    fn a_frame_is_copied_after_its_render_while_another_thread_submits_on_the_queue() {
+        let (gpu, bridge) = bridge();
+        let size = (64, 64);
+        let mut ring = bridge
+            .export_ring(PixelFormat::P010, size, 1)
+            .expect("an export ring");
+        let target = Target::new(&bridge, size);
+        let slow = SlowRender::new(&gpu.device);
+        let stop = Arc::new(AtomicBool::new(false));
+        let other = {
+            let queue = gpu.queue.clone();
+            let stop = stop.clone();
+            std::thread::spawn(move || {
+                let mut submits = 0u64;
+                while !stop.load(Ordering::Relaxed) {
+                    queue.submit(std::iter::empty());
+                    submits += 1;
+                }
+                submits
+            })
+        };
+        let mut wrong = Vec::new();
+        for value in 1..=40u32 {
+            let k = ring.begin().expect("a slot");
+            let commands = slow.commands(&gpu.device, &gpu.queue, ring.planes(k), value);
+            let rendered = ring.submit(commands).expect("the render submitted");
+            let copied = ring.copy(k, rendered).expect("the copy queued");
+            ring.wait_copied(copied).expect("the copy done");
+            ring.to_encoder(k, &target)
+                .expect("the read into the target queued")
+                .wait()
+                .expect("the read into the target done");
+            let got = target.first_luma(&bridge);
+            if u32::from(got) != value {
+                wrong.push((value, got));
+            }
+        }
+        stop.store(true, Ordering::Relaxed);
+        let submits = other.join().expect("the other thread");
+        assert!(submits > 0, "the other thread never submitted");
+        assert!(
+            wrong.is_empty(),
+            "frames copied before their render finished (frame, word copied): {wrong:?}"
+        );
+    }
+
+    /// Submits a render that clears the next slot's luma plane.
+    fn clear_frame(gpu: &Gpu, ring: &mut ExportRing) -> (usize, Result<Rendered, ImportError>) {
+        let k = ring.begin().expect("a slot");
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        {
+            let view = ring.planes(k).luma.texture.create_view(&Default::default());
+            let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("clear"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+        }
+        (k, ring.submit(encoder.finish()))
+    }
+
+    /// The references a COM object holds, not counting the one this call takes.
+    fn references(object: &impl Interface) -> u32 {
+        let unknown: windows::core::IUnknown = object.cast().expect("IUnknown");
+        // SAFETY: one AddRef and one Release of a live object.
+        unsafe {
+            let vtable = Interface::vtable(&unknown);
+            (vtable.AddRef)(Interface::as_raw(&unknown));
+            (vtable.Release)(Interface::as_raw(&unknown)) - 1
+        }
+    }
+
+    /// Finding 2: once a copy was queued and its signal failed, nothing tells when the copy queue is done with the
+    /// slot's textures: the ring takes no more frames and its drop keeps them (on a working device), where a ring whose
+    /// work was all signalled gives them back.
+    #[test]
+    fn a_ring_whose_copy_signal_failed_takes_no_more_frames_and_keeps_its_textures() {
+        let (gpu, bridge) = bridge();
+        let ring_of = || {
+            bridge
+                .export_ring(PixelFormat::P010, (64, 64), 1)
+                .expect("an export ring")
+        };
+        let held = |ring: &ExportRing| (ring.slots[0].planar_12.clone(), ring.copy_queue.clone());
+
+        let mut ring = ring_of();
+        let (k, rendered) = clear_frame(&gpu, &mut ring);
+        let copied = ring
+            .copy(k, rendered.expect("the render submitted"))
+            .expect("the copy queued");
+        ring.wait_copied(copied).expect("the copy done");
+        let (planar, queue) = held(&ring);
+        let before = (references(&planar), references(&queue));
+        drop(ring);
+        assert_eq!(
+            (references(&planar), references(&queue)),
+            (before.0 - 1, before.1 - 1),
+            "a ring whose work was all signalled kept its textures"
+        );
+
+        let mut ring = ring_of();
+        let (k, rendered) = clear_frame(&gpu, &mut ring);
+        ring.fail_next_copy_signal = true;
+        assert!(
+            ring.copy(k, rendered.expect("the render submitted"))
+                .is_err()
+        );
+        assert!(
+            ring.begin().is_err(),
+            "the ring took a frame after losing track of a copy"
+        );
+        let (planar, queue) = held(&ring);
+        let before = (references(&planar), references(&queue));
+        drop(ring);
+        assert_eq!(
+            (references(&planar), references(&queue)),
+            before,
+            "the ring released textures a copy it lost track of may still use"
+        );
+    }
+
+    /// A render wgpu did not submit (here on a device destroyed under the ring) is an error, not a `Rendered` for
+    /// planes nobody drew.
+    #[test]
+    fn a_render_wgpu_did_not_submit_is_an_error() {
+        let (gpu, bridge) = bridge();
+        let mut ring = bridge
+            .export_ring(PixelFormat::P010, (64, 64), 1)
+            .expect("an export ring");
+        gpu.device.destroy();
+        let (_, rendered) = clear_frame(&gpu, &mut ring);
+        assert!(
+            rendered.is_err(),
+            "a render never submitted was taken as rendered"
+        );
+    }
+
+    /// Finding 3: a removed device's fences read `u64::MAX` (here signalled by hand on a live device), which is no
+    /// completion: the encoder must not be handed a frame on it.
+    #[test]
+    fn a_fence_reading_u64_max_is_an_error_not_a_completion() {
+        let (_gpu, bridge) = bridge();
+        // SAFETY: a fence of the bridge's D3D12 device, signalled from the CPU.
+        let fence: ID3D12Fence = unsafe {
+            let fence: ID3D12Fence = bridge
+                .d3d12
+                .CreateFence(0, D3D12_FENCE_FLAG_NONE)
+                .expect("a fence");
+            fence.Signal(u64::MAX).expect("signalled");
+            fence
+        };
+        let answer = FenceWait { fence, value: 1 }.wait();
+        assert!(
+            answer.is_err(),
+            "a fence at u64::MAX was taken for the copy's completion"
+        );
+    }
 
     #[test]
     fn slot_pool_evicts_lru_across_resolutions_and_caps_per_key() {
