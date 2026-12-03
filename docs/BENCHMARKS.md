@@ -1,98 +1,235 @@
 # Benchmarks
 
-All measurements on this page use two repeatable harnesses in [`scripts/`](../scripts/) and follow a 1-warmup + 5-run protocol verified by `ffprobe` and `ffmpeg signalstats`:
+This page holds every benchmark number of `video-editor`: what was measured, on which machine, how it was measured, and what was not measured.
 
-1. [`scripts/bench-competitors.mjs`](../scripts/bench-competitors.mjs) compares `video-editor`, `FilmCraft CLI v0.21.0`, `EffectCraft CLI v0.26.0`, and ungraded `ffmpeg` VideoToolbox ceilings on a **9.01 s (`540`-frame, `3840x2160 @ 59.94 fps`) mixed-codec multi-clip timeline** over 5 interleaved rounds (`A,B,C -> B,C,A -> ...`), measuring each contender in an isolated child process with `/usr/bin/time -l`.
-2. [`scripts/bench-showcase.mjs`](../scripts/bench-showcase.mjs) measures single-clip 4K 10-bit throughput vs Apple M4 chip limits and optical-flow + vector motion blur (`1080x1920 @ 59.94 fps`).
+`node scripts/generate-charts.mjs` writes each chart and each table on this page from the reports in [`docs/bench-data/`](bench-data/). Nobody types a number into this page. A machine appears next to the others when its report is in that folder.
 
----
+## At a glance
 
-## 1. Mixed-codec multi-clip 4K timeline vs competitors (Apple M4, 16 GB)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="media/chart-competitors-speed-dark.svg">
+  <img alt="Bar chart of the seconds each editor takes to export the 4K timeline, for each of the three exports and each measured machine. The tables on this page have the same numbers." src="media/chart-competitors-speed-light.svg" width="640">
+</picture>
 
-- **Machine**: Apple M4 (10 CPU cores, 16 GB unified memory), `darwin 27.2.0 (arm64)`
-- **System load**: before `10.05 7.87 6.15`, after `8.72 10.48 10.14`
-- **Mixed-codec timeline (`540` frames = `9.01 s` @ `3840x2160 59.94 fps`)**:
-  - **V1 (3 codecs in one sequence + 2× 30-frame cross-dissolves)**: `clip1` (`hevc/Main 10`, `yuv420p10le`), `clip2` (`h264/High`, `yuv420p`), `clip3` (`prores/HQ`, `yuv422p10le`)
-  - **V2**: `640x160` transparent RGBA PNG badge overlay
-  - **V3**: crisp white title text overlay
-  - **Color grade + vignette**: full-span GPU grade (`video-editor` adjustment layer, FilmCraft Lumetri preset + vignette, EffectCraft Lumetri Color adjustment layer)
-  - **Audio mix**: clip audio + 48 kHz stereo WAV background track
-- **Verification**: every run passed `ffprobe` (`3840x2160`, `540 ± 2` frames, valid audio stream) AND 3-segment non-black luma (`signalstats` at `1.5 s`, `4.5 s`, `7.5 s`), `0` errors.
+<!-- bench:glance -->
 
-### A. 10-bit deliverable (60 Mbps target + AAC audio)
+| Export | Machine | video-editor | Peak memory | Against the other editors |
+|---|---|---:|---:|---|
+| 10-bit delivery file | Apple M4 | 11.6 s | 782 MB | 3.2x faster than FilmCraft (H.264 High 10). |
+| 10-bit master | Apple M4 | 12.0 s | 872 MB | 2.5x faster than FilmCraft and 4.0x faster than EffectCraft. |
+| 8-bit delivery file | Apple M4 | 11.5 s | 795 MB | 1.1x slower than FilmCraft and 3.6x faster than EffectCraft. |
 
-| Contender | Median wall | Range (min-max) | Median fps | Probed format & depth (`ffprobe`) | Peak RSS | Total CPU |
-|---|---:|---:|---:|---|---:|---:|
-| **`video-editor` (`hevc_main10`)** | **11.61 s** | 11.51–11.61 s | **46.5 fps** | `hevc / Main 10` (`yuv420p10le`, **true 10-bit**) | **782 MB** | **5.22 s** |
-| `FilmCraft v0.21` (`--format hevc` auto) | 10.35 s | 10.23–10.40 s | 52.2 fps | `hevc / Main` (**`yuv420p` — 8-bit downgrade**) | 3,859 MB | 20.93 s |
-| `FilmCraft v0.21` (`H.264 High 10 Master`) | 37.23 s | 37.13–37.79 s | 14.5 fps | `h264 / High 10` (`yuv420p10le`, true 10-bit) | 4,033 MB | 282.22 s |
-| `EffectCraft v0.26` (`--format hevc --profile main10`)* | 80.59 s (1.0 s) | — | 0.74 fps | `hevc / Main 10` (`yuv420p10le`, true 10-bit) | 6,876 MB | 103.49 s |
+<!-- /bench:glance -->
 
-*\*EffectCraft's pure-Rust CPU HEVC Main 10 encoder runs at `0.74 fps` (`60` frames in `80.59 s`), measured on a dedicated `1.001 s` graded 4K single-clip probe (`>50x` slower than `video-editor`).*
+A ratio compares `video-editor` with one other editor that wrote a file of the same bit depth. A difference of less than 5% reads "level with".
 
-### B. 10-bit master (`Apple ProRes 422 HQ`, `yuv422p10le` + PCM)
+## The machines
 
-| Contender | Median wall | Range (min-max) | Median fps | Probed format & depth (`ffprobe`) | Peak RSS | Total CPU |
-|---|---:|---:|---:|---|---:|---:|
-| **`video-editor` (`prores_422_hq`)** | **11.98 s** | 11.90–12.26 s | **45.1 fps** | `prores / HQ` (`yuv422p10le`) | **872 MB** | **6.66 s** |
-| `FilmCraft v0.21` (`Apple ProRes 422 HQ`) | 30.32 s | 29.98–30.39 s | 17.8 fps | `prores / HQ` (`yuv422p10le`) | 3,569 MB | 250.65 s |
-| `EffectCraft v0.26` (`--format prores --prores hq`) | 47.96 s | 47.64–48.99 s | 11.3 fps | `prores / HQ` (`yuv422p10le`) | 6,838 MB | 382.08 s |
+<!-- bench:machines -->
 
-### C. 8-bit delivery (`H.264 High`, 60 Mbps target + AAC)
+| Machine | CPU | GPU | Memory | System | Suites run | Where the numbers come from |
+|---|---|---|---:|---|---|---|
+| **Apple M4** | Apple M4, 10 logical cores | Apple M4 integrated GPU | 16 GB | macOS (darwin 27.2.0, arm64) | timeline against other editors<br>one clip against the encoder | copied from the tables published earlier (the raw report was not kept) |
 
-| Contender | Median wall | Range (min-max) | Median fps | Probed format & depth (`ffprobe`) | Peak RSS | Total CPU |
-|---|---:|---:|---:|---|---:|---:|
-| **`video-editor` (`h264`)** | **11.48 s** | 11.40–11.50 s | **47.0 fps** | `h264 / High` (`yuv420p`) | **795 MB** | **5.26 s** |
-| `FilmCraft v0.21` (`High Quality 2160p 4K` HW) | **10.13 s** | 10.02–10.27 s | **53.3 fps** | `h264 / High` (`yuv420p`) | 3,804 MB | 20.92 s |
-| `EffectCraft v0.26` (`--format h264` SW) | 41.04 s | 40.85–41.20 s | 13.2 fps | `h264 / High` (`yuv420p`) | 6,454 MB | 274.03 s |
+- **Apple M4, timeline suite:** 1 warmup and 5 timed runs of each export, against FilmCraft 0.21 and EffectCraft 0.26. Load average 10.05 7.87 6.15 before and 8.72 10.48 10.14 after.
+- **Apple M4, one-clip suite:** real footage, 3840x2880 hevc `yuv420p10le` at 59.94 fps. Load average 2.26 2.20 2.32 at the start.
 
-### D. Ungraded Apple M4 hardware ceilings (`ffmpeg` VideoToolbox, 240 frames)
+<!-- /bench:machines -->
 
-| Reference baseline | Median fps | Median wall | Peak RSS | Total CPU |
-|---|---:|---:|---:|---:|
-| `ffmpeg` `hevc_videotoolbox` (`p010le`, no grade/overlays) | 55.4 fps | 4.33 s | 999 MB | 14.22 s |
-| `ffmpeg` `prores_videotoolbox` (`hq`, no grade/overlays) | 105.7 fps | 2.27 s | 1,040 MB | 18.59 s |
-| `ffmpeg` `h264_videotoolbox` (`nv12`, no grade/overlays) | 56.6 fps | 4.24 s | 939 MB | 14.22 s |
+## Suite 1: a 4K timeline against other editors
 
----
+[`scripts/bench-competitors.mjs`](../scripts/bench-competitors.mjs) builds the same timeline in each editor and exports it three ways.
 
-## 2. Single-clip throughput & paid-tier FX (`bench-showcase.mjs`)
+The timeline is 540 frames of 3840x2160 at 59.94 fps, which is 9.01 seconds:
 
-- **Machine**: Apple M4 (10 CPU cores, 16 GB unified memory), `darwin 27.2.0 (arm64)`
-- **System load at start**: `2.26 2.20 2.32`
-- **Source clip**: Real 4K 4:3 10-bit HEVC (`3840x2880`, `yuv420p10le`, `59.94 fps`) footage paired with a 48 kHz stereo WAV audio bed
-- **Output settings**: `hevc_main10` (`P010` hardware VideoToolbox), `aac` 192 kbps audio, `bitsPerPixel: 0.25`
+- Video track 1 holds three clips in three codecs: HEVC Main 10 (`yuv420p10le`), H.264 High (`yuv420p`), and ProRes 422 HQ (`yuv422p10le`). Two 30-frame cross-dissolves join the clips, so two 4K streams decode at the same time during each dissolve.
+- Video track 2 holds a 640x160 transparent PNG logo.
+- Video track 3 holds a white text title.
+- A colour grade and a vignette cover the whole timeline.
+- The audio mixes the sound of the clips with a 48 kHz stereo music track.
 
-| Workload | Output | Frames | Median fps | Range (min to max) | Median wall time | File size | Errors |
-|---|---|---|---|---|---|---|---|
-| `core-4k10` (GPU color wheels + vignette + AAC) | `3840x2160` 10-bit @ `59.94 fps` | 600 (10.01 s) | **55.44 fps** | 53.90 to 55.54 fps (`n=5`) | 10.82 s (0.92x real-time) | 149.92 MB | 0 |
-| `flow-rsmb-1080p` (optical-flow speed ramp + 180 deg vector motion blur + grade) | `1080x1920` 10-bit @ `59.94 fps` | 300 (5.01 s) | **24.91 fps** | 24.72 to 24.94 fps (`n=5`) | 12.04 s (0.42x real-time) | 19.10 MB | 0 |
+Each editor gets the same three jobs. The table shows how each job was requested.
 
-### Reference baselines on the same 600-frame 4K 10-bit slice
+| Export | `video-editor` | FilmCraft CLI | EffectCraft CLI |
+|---|---|---|---|
+| 10-bit delivery file | `hevc_main10` | `--format hevc`, and the `H.264 High 10 Master` preset | `--format hevc --profile main10`, on a short test clip only |
+| 10-bit master | `prores_422_hq` | the `Apple ProRes 422 HQ` preset | `--format prores --prores hq` |
+| 8-bit delivery file | `h264` | the `High Quality 2160p 4K` preset | `--format h264` |
 
-| Baseline | Output | Median fps | Range (min to max) | Median wall time | File size | Ratio vs `core-4k10` |
-|---|---|---|---|---|---|---|
-| `ffmpeg` raw `hevc_videotoolbox` (`p010le`, scale only, no grading) | `3840x2160` 10-bit | **55.97 fps** | 55.38 to 56.52 fps (`n=5`) | 10.72 s | 150.26 MB | 1.01x (hardware ceiling) |
-| `ffmpeg` CPU `libx265 -preset medium` (`yuv420p10le`, scale only, no grading) | `3840x2160` 10-bit | **5.92 fps** | 5.90 to 5.97 fps (`n=3`) | 101.29 s | 170.05 MB | **9.36x faster** with `video-editor` |
+<!-- bench:timeline -->
 
----
+### 10-bit delivery file (HEVC or H.264, 60 Mbps, AAC audio)
 
-## What limits each number
+| Machine | Export | File written (ffprobe) | Time, median (lowest to highest) | fps | Peak memory | CPU time |
+|---|---|---|---:|---:|---:|---:|
+| Apple M4 | **video-editor, HEVC Main 10** | hevc Main 10, `yuv420p10le` | 11.61 s (11.51 s to 11.61 s) | 46.5 | 782 MB | 5.22 s |
+| Apple M4 | FilmCraft 0.21, HEVC hardware | hevc Main, `yuv420p` **(8-bit)** | 10.35 s (10.23 s to 10.40 s) | 52.2 | 3,859 MB | 20.93 s |
+| Apple M4 | FilmCraft 0.21, H.264 High 10 | h264 High 10, `yuv420p10le` | 37.23 s (37.13 s to 37.79 s) | 14.5 | 4,033 MB | 282.22 s |
+| Apple M4 | EffectCraft 0.26, HEVC Main 10 software | hevc Main 10, `yuv420p10le` | timeline not timed: 80.59 s for a 60-frame test clip | 0.74 | 6,876 MB | 103.49 s |
 
-1. **Why `video-editor` dominates true 10-bit delivery and ProRes with <0.9 GB RAM.** `video-editor` decodes via VideoToolbox directly into Metal `wgpu` textures, applies 16-bit half-float color, text, PNG compositing, and transitions on GPU, and feeds native VideoToolbox `P010`, `ProRes 422 HQ`, and `H.264` hardware encoders. On the mixed 540-frame sequence it hits ~45–47 fps across all codecs (bounded by multi-track compositing + PNG/text layers + dual-stream transition decoding) while holding peak memory under `880 MB` and CPU work to `5.2–6.7 s`.
-2. **Why FilmCraft falls behind on true 10-bit (`3.2x`) and ProRes (`2.5x`) and uses `4x–5x` RAM.** On macOS, FilmCraft's README notes that VideoToolbox HEVC outputs **8-bit SDR only** (`yuv420p`) and that color grading runs on CPU. Real 10-bit outputs (`H.264 High 10 Master` and `Apple ProRes 422 HQ`) fall back to FilmCraft's pure-Rust CPU encoders (`250–282 s` CPU time) and cache ~`3.6–4.0 GB` RSS. When both editors hit VideoToolbox 8-bit `H.264`, FilmCraft leads by `1.35 s` (`10.13 s` vs `11.48 s`) while using `4.8x` more RAM and `4.0x` more CPU.
-3. **Why EffectCraft trails on export speed (`4.0x–>50x`) and RAM (`6.5–6.9 GB`).** EffectCraft's compositor is GPU-accelerated (`--gpu`), but every video encoder (`H.264`, `HEVC Main 10`, `ProRes 422 HQ`) is pure-Rust CPU software (`274–382 s` CPU work), and its `1536 MB` GPU upload cache evicts textures on 4K frames.
-4. **Why no automated DaVinci Resolve Free fps row appears here.** DaVinci Resolve Free 21.2.0 was checked locally on the same Mac. Its developer scripting documentation (`Developer/Scripting/README.md`) restricts external Python/Lua render automation to the paid `$295` Studio edition, so we never publish unverified or hand-timed numbers alongside automated 5-run medians. Instead, comparison tables list verified feature boundaries (10-bit hardware H.264/H.265 export limits on Windows/Linux, Studio-locked Optical Flow Speed Warp, Studio-locked Motion Blur FX, and Studio-locked external scripting).
+**video-editor on Apple M4.** It finishes 3.2x faster than FilmCraft (H.264 High 10). It uses 5.2x less memory than FilmCraft (H.264 High 10). It uses 54x less CPU time than FilmCraft (H.264 High 10). FilmCraft 0.21 (HEVC hardware) finished sooner, but its file is 8-bit, so these ratios leave it out.
 
----
+### 10-bit master (ProRes 422 HQ, PCM audio)
 
-## Reproduce locally
+| Machine | Export | File written (ffprobe) | Time, median (lowest to highest) | fps | Peak memory | CPU time |
+|---|---|---|---:|---:|---:|---:|
+| Apple M4 | **video-editor, ProRes 422 HQ** | prores HQ, `yuv422p10le` | 11.98 s (11.90 s to 12.26 s) | 45.1 | 872 MB | 6.66 s |
+| Apple M4 | FilmCraft 0.21, ProRes 422 HQ | prores HQ, `yuv422p10le` | 30.32 s (29.98 s to 30.39 s) | 17.8 | 3,569 MB | 250.65 s |
+| Apple M4 | EffectCraft 0.26, ProRes 422 HQ | prores HQ, `yuv422p10le` | 47.96 s (47.64 s to 48.99 s) | 11.3 | 6,838 MB | 382.08 s |
 
-### Quick check with synthetic mixed-codec 4K media (zero external files required)
+**video-editor on Apple M4.** It finishes 2.5x faster than FilmCraft and 4.0x faster than EffectCraft. It uses 4.1x less memory than FilmCraft and 7.8x less memory than EffectCraft. It uses 38x less CPU time than FilmCraft and 57x less CPU time than EffectCraft.
+
+### 8-bit delivery file (H.264 High, 60 Mbps, AAC audio)
+
+| Machine | Export | File written (ffprobe) | Time, median (lowest to highest) | fps | Peak memory | CPU time |
+|---|---|---|---:|---:|---:|---:|
+| Apple M4 | **video-editor, H.264 High** | h264 High, `yuv420p` | 11.48 s (11.40 s to 11.50 s) | 47.0 | 795 MB | 5.26 s |
+| Apple M4 | FilmCraft 0.21, H.264 hardware | h264 High, `yuv420p` | 10.13 s (10.02 s to 10.27 s) | 53.3 | 3,804 MB | 20.92 s |
+| Apple M4 | EffectCraft 0.26, H.264 software | h264 High, `yuv420p` | 41.04 s (40.85 s to 41.20 s) | 13.2 | 6,454 MB | 274.03 s |
+
+**video-editor on Apple M4.** It finishes 1.1x slower than FilmCraft and 3.6x faster than EffectCraft. It uses 4.8x less memory than FilmCraft and 8.1x less memory than EffectCraft. It uses 4.0x less CPU time than FilmCraft and 52x less CPU time than EffectCraft.
+
+<!-- /bench:timeline -->
+
+### Peak memory and CPU time
+
+The two charts show the ProRes 422 HQ export, because it is the one job that all three editors write in the same codec. The tables above have the memory and the CPU time of every export.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="media/chart-competitors-ram-dark.svg">
+  <img alt="Bar chart of the peak memory each editor uses while it exports the timeline as ProRes 422 HQ, for each measured machine. The tables above have the same numbers." src="media/chart-competitors-ram-light.svg" width="640">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="media/chart-competitors-cpu-dark.svg">
+  <img alt="Bar chart of the CPU time each editor spends while it exports the timeline as ProRes 422 HQ, for each measured machine. The tables above have the same numbers." src="media/chart-competitors-cpu-light.svg" width="640">
+</picture>
+
+### The encoder alone, as a reference
+
+On macOS the script also sends frames of the first clip through the VideoToolbox encoders of `ffmpeg`, with no grade and no overlays. These rows show how fast the hardware encoder runs when it has nothing else to do. They are not editors, so no ratio uses them.
+
+<!-- bench:reference -->
+
+| Machine | Encoder | Frames | fps | Time | Peak memory | CPU time |
+|---|---|---:|---:|---:|---:|---:|
+| Apple M4 | ffmpeg hevc_videotoolbox, 10-bit | 240 | 55.4 | 4.33 s | 999 MB | 14.22 s |
+| Apple M4 | ffmpeg prores_videotoolbox, HQ | 240 | 105.7 | 2.27 s | 1,040 MB | 18.59 s |
+| Apple M4 | ffmpeg h264_videotoolbox | 240 | 56.6 | 4.24 s | 939 MB | 14.22 s |
+
+<!-- /bench:reference -->
+
+## Suite 2: one clip against the encoder alone
+
+[`scripts/bench-showcase.mjs`](../scripts/bench-showcase.mjs) exports single clips with `video-editor`. With `--ffmpeg-baseline` it then runs `ffmpeg` alone on the same frames.
+
+- **4K 10-bit graded export.** `video-editor` scales the clip to 3840x2160 at 59.94 fps, applies colour wheels and a vignette, and writes HEVC Main 10 at 0.25 bits per pixel with AAC audio.
+- **Optical-flow speed ramp with 180° motion blur.** The clip is 1080x1920 at 59.94 fps. Its speed goes from 1.5x to 0.5x and back to 1.5x, with the in-between frames made by optical flow. A 180° vector motion blur and the colour grade run in the same pass.
+- **Hardware encoder alone.** `ffmpeg` scales the same frames to 3840x2160 and encodes them with a hardware HEVC encoder at the same bitrate. On macOS that encoder is `hevc_videotoolbox`. No colour work runs.
+- **CPU encoder alone.** `ffmpeg` does the same with `libx265 -preset medium`. This row runs 3 times at most, because one run takes minutes.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="media/chart-export-speed-dark.svg">
+  <img alt="Bar chart of frames per second for the graded 4K 10-bit export next to the hardware encoder alone and the CPU encoder alone, for each measured machine. The table below has the same numbers." src="media/chart-export-speed-light.svg" width="640">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="media/chart-effects-dark.svg">
+  <img alt="Frames per second for a full export with the optical-flow speed ramp and the 180 degree motion blur, for each measured machine. The table below has the same numbers." src="media/chart-effects-light.svg" width="640">
+</picture>
+
+<!-- bench:showcase -->
+
+| Machine | Job | Frames | fps, median (lowest to highest) | Runs | Time | Speed against real time | File |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Apple M4 | **4K 10-bit graded export**<br>colour wheels, vignette, AAC audio | 600 (10.01 s) | 55.44 (53.90 to 55.54) | 5 | 10.82 s | 0.92x | 149.92 MB |
+| Apple M4 | **Optical-flow speed ramp with 180° motion blur**<br>1080x1920 at 59.94 fps, 10-bit HEVC, graded | 300 (5.01 s) | 24.91 (24.72 to 24.94) | 5 | 12.04 s | 0.42x | 19.10 MB |
+| Apple M4 | Hardware encoder alone<br>ffmpeg hevc_videotoolbox, no grading | 600 (10.01 s) | 55.97 (55.38 to 56.52) | 5 | 10.72 s |  | 150.26 MB |
+| Apple M4 | CPU encoder alone<br>ffmpeg libx265 medium, no grading | 600 (10.01 s) | 5.92 (5.90 to 5.97) | 3 | 101.29 s |  | 170.05 MB |
+
+**video-editor on Apple M4.** The graded export runs at 99% of the hardware encoder's own speed and 9.4x the CPU encoder.
+
+<!-- /bench:showcase -->
+
+## How the numbers are taken
+
+Each cell is the median of the timed runs. The lowest and the highest run stand next to the median where the report has them. The frame rate is the frame count divided by the time.
+
+### The timeline suite
+
+1. **Each export runs in its own process.** No editor starts with the caches of another.
+2. **One warmup, then turns.** The script throws away the first run of each editor. In each timed round the editors then run one after another, and the order rotates from round to round: `A, B, C`, then `B, C, A`. Background load and drift reach every editor equally.
+3. **The time is the whole process.** It runs from the start of the process to its exit, so it includes project load, decode, render, encode, and file write.
+4. **Memory and CPU time come from the system.** On macOS, `/usr/bin/time -l` reports the peak resident memory of each process and its user and system CPU time. CPU time adds up all cores, so it can be longer than the time on the clock. When a report has no such figure for an editor, the table says "not measured" and the chart leaves the bar out.
+5. **The script checks every file.** `ffprobe` must find a 3840x2160 video stream, a frame count within 2 of 540, and an audio stream. The `signalstats` filter of `ffmpeg` then reads the brightness at 1.5 s, 4.5 s, and 7.5 s, one point inside each clip, to prove that the picture is not black. A failed check stops the benchmark.
+6. **The bit depth comes from the file, not from the setting.** The tables print the codec, the profile, and the pixel format that `ffprobe` found. When an editor was asked for 10-bit and its file is 8-bit, the table says so, the chart fades the bar, and no ratio counts that row.
+
+### The one-clip suite
+
+1. **The `video-editor` exports run inside one Node process.** The time runs from the export call to the finished file. Each `ffmpeg` row times the whole `ffmpeg` process.
+2. **One warmup, then the timed runs back to back.** Each job finishes its warmup and its timed runs before the next job starts.
+3. **The script checks every file that `video-editor` writes.** `ffprobe` must find HEVC, a 10-bit pixel format, the expected size, the exact frame count, and an AAC stream.
+4. **This suite records no memory and no CPU time.**
+
+## What limits each number on the Apple M4
+
+These explanations come from the documentation of each tool and from the CPU time column. Nobody attached a profiler, so read each one as the likely cause.
+
+- **`video-editor` on the timeline.** It decodes with VideoToolbox into GPU textures, composites the grade, the title, the logo, and the dissolves on the GPU in 16-bit float, and hands the frames to the VideoToolbox encoders. The three exports take almost the same time, so the encoder is not the limit. The work that all three share is the limit: three composited layers, and two 4K decodes at once during each dissolve.
+- **`video-editor` on one clip.** With one layer and no dissolve, the graded export runs at almost the speed of the hardware encoder alone. The hardware encoder is the limit there.
+- **FilmCraft.** Its README says that its VideoToolbox HEVC export writes 8-bit only and that its colour grade runs on the CPU. To write 10-bit it uses software encoders. The CPU time column shows the cost.
+- **EffectCraft.** Its compositor runs on the GPU, but each of its encoders runs on the CPU. The CPU time column shows the cost.
+
+## What was not measured
+
+<!-- bench:coverage -->
+
+| Machine | Timeline against other editors | One clip against the encoder |
+|---|---|---|
+| Apple M4 | measured | measured |
+| RTX 5070 Ti | not yet | not yet |
+
+<!-- /bench:coverage -->
+
+A machine that reads "not yet" has no number anywhere on this page. The list below names the other gaps.
+
+- **DaVinci Resolve and other editors without a scripted export.** The free edition of DaVinci Resolve keeps external scripting for the paid Studio edition, so the script cannot drive it. A hand-timed export does not compare with a scripted median, so this page has no such row.
+- **EffectCraft's 10-bit HEVC on the full timeline.** Its software HEVC Main 10 encoder was too slow to run the timeline five times. The 10-bit delivery table shows the one short test clip that it encoded. That clip ran once, so it has no range.
+- **Picture quality.** The delivery exports ask every editor for the same bitrate, but nobody computed a quality score such as PSNR, SSIM, or VMAF. Two encoders can produce different pictures at the same bitrate.
+- **GPU memory, power, and heat.** Peak memory is the resident memory of the process. The scripts record nothing about GPU memory, power draw, or temperature.
+- **Playback and editing.** The scripts time exports only. They say nothing about how the timeline plays or how the interface responds.
+- **Longer and heavier work.** The timeline lasts 9 seconds and the clips last 10 and 5 seconds. Nothing here covers a long edit, 8K, HDR, or many tracks.
+- **An idle machine.** The machines section gives the load average of each suite. The Apple M4 was busy during the timeline suite. The editors took turns under that load, so the ratios stand, but the times can be shorter on an idle machine.
+- **Single runs on the Apple M4.** Its numbers were copied from the tables that this page published before the scripts kept their raw reports. The single runs are gone, and so are the ranges of frame rate, memory, and CPU time.
+- **Other systems.** No Linux machine, no Intel Mac, and no AMD or Intel GPU has run the suites.
+
+## Run it yourself
+
+Both scripts load the built engine. Package the standalone app first, or pass `--addon=/path/to/editor_bridge.node`. Each script generates its own 4K test clips, checks every file it writes, and deletes its temporary files.
 
 ```sh
-node scripts/bench-competitors.mjs --runs=5
-node scripts/bench-showcase.mjs --runs=5 --ffmpeg-baseline
+node scripts/bench-competitors.mjs --runs=5 --out-json=competitors.json
+node scripts/bench-showcase.mjs --runs=5 --ffmpeg-baseline --out-json=showcase.json
 ```
 
-Without `--media-dir` or `--media`, both scripts generate temporary deterministic `3840x2160 @ 59.94 fps` test clips in your OS temp folder, verify every exported output with `ffprobe` and `ffmpeg signalstats`, and delete temporary files when finished. Pass `--filmcraft=/path/to/filmcraft-cli` and `--effectcraft=/path/to/effectcraft-cli` to include competitor binaries.
+- To time the other editors, pass `--filmcraft=/path/to/filmcraft-cli` and `--effectcraft=/path/to/effectcraft-cli` to the first script.
+- To use your own footage, pass `--media-dir=<folder>` to the first script and `--media=<file>` to the second.
+
+## Add a machine to this page
+
+1. Run both scripts with `--out-json`, as shown above.
+2. Import each report under an id for the machine. The ids `macos-m4` and `windows-rtx5070ti` already have a name and a GPU. For another id, add `--label="<name>"` and `--gpu="<GPU>"`.
+
+   ```sh
+   node scripts/generate-charts.mjs --import=competitors.json --machine=windows-rtx5070ti
+   node scripts/generate-charts.mjs --import=showcase.json --machine=windows-rtx5070ti
+   ```
+
+   Each command copies the report to `docs/bench-data/<suite>-<machine>.json` and then writes the charts and the tables again.
+3. Check that nothing on disk differs from the data, then commit the reports, the charts, and the two documents together.
+
+   ```sh
+   node scripts/generate-charts.mjs --check
+   ```
+
+After any change to a report, run `node scripts/generate-charts.mjs` with no arguments. It rewrites `docs/media/chart-*.svg` and the marked regions of this page and of the [README](../README.md).

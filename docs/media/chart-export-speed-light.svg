@@ -1,28 +1,41 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="800" height="316" viewBox="0 0 800 316" role="img" aria-labelledby="title-light desc-light">
-  <title id="title-light">Exporting 10 seconds of 4K 10-bit 60 fps video on Apple M4</title>
-  <desc id="desc-light">video-editor finishes in 10.8 seconds (55.4 fps), within 1 percent of raw VideoToolbox (10.7 seconds) and 9.4 times faster than CPU libx265 (101.3 seconds).</desc>
-  <rect width="800" height="316" rx="12" fill="#ffffff" stroke="#d0d7de" stroke-width="1"/>
-  <text x="40" y="42" fill="#1f2328" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="18" font-weight="700">Exporting 10 seconds of 4K 10-bit 60 fps video (Apple M4)</text>
-  <text x="40" y="64" fill="#59636e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">Shorter bar means less waiting  ·  5-run median (3 runs CPU)  ·  All files verified with ffprobe</text>
-  
-  <text x="40" y="96" fill="#1f2328" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700">video-editor (full GPU color grade + AAC audio)</text>
-  <rect x="40" y="106" width="490" height="30" rx="6" fill="#eaeef2"/>
-  <rect x="40" y="106" width="50" height="30" rx="6" fill="#d97706"/>
-  <text x="104" y="126" fill="#1f2328" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700">10.8 s (55.4 fps)</text>
-  <rect x="546" y="107" width="214" height="28" rx="14" fill="#d97706"/>
-  <text x="653" y="125" text-anchor="middle" fill="#ffffff" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="700">9.4x faster  ·  99% of chip speed</text>
-
-  <text x="40" y="160" fill="#59636e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="500">Raw Apple M4 hardware limit (ffmpeg scale, no grading)</text>
-  <rect x="40" y="170" width="490" height="30" rx="6" fill="#eaeef2"/>
-  <rect x="40" y="170" width="50" height="30" rx="6" fill="#0969da"/>
-  <text x="104" y="190" fill="#1f2328" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700">10.7 s (56.0 fps)</text>
-  
-
-  <text x="40" y="224" fill="#59636e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="500">Standard CPU 10-bit export (ffmpeg libx265 medium)</text>
-  <rect x="40" y="234" width="490" height="30" rx="6" fill="#eaeef2"/>
-  <rect x="40" y="234" width="473" height="30" rx="6" fill="#8c959f"/>
-  <text x="546" y="254" fill="#1f2328" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700">101.3 s (5.9 fps)</text>
-  
-  <line x1="40" y1="280" x2="760" y2="280" stroke="#d0d7de" stroke-width="1"/>
-  <text x="40" y="300" fill="#59636e" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5">Reproduce locally: node scripts/bench-showcase.mjs --runs=5 --ffmpeg-baseline</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="483" viewBox="0 0 640 483" role="img" aria-labelledby="export-speed-light-title export-speed-light-desc">
+<title id="export-speed-light-title">4K 10-bit export next to the encoder alone</title>
+<desc id="export-speed-light-desc">Apple M4, video-editor (colour wheels, vignette, AAC audio): 55.4 fps. Apple M4, Hardware encoder alone (ffmpeg hevc_videotoolbox, no grading): 56.0 fps. Apple M4, CPU encoder alone (ffmpeg libx265 medium, no grading): 5.9 fps.</desc>
+<rect x="0.5" y="0.5" width="639" height="482" rx="12" fill="#ffffff" stroke="#d1d9e0"/>
+<text x="26" y="42.8" fill="#1f2328" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="24" font-weight="700" text-anchor="start">4K 10-bit export next to the encoder alone</text>
+<text x="26" y="70.3" fill="#1f2328" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">One 10-second clip, graded and written as HEVC Main 10 at 3840x2160 and</text>
+<text x="26" y="91.4" fill="#1f2328" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">59.94 fps.</text>
+<text x="26" y="114.6" fill="#59636e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Apple M4, 16 GB. Bars show frames per second, so longer is faster. Median of 5</text>
+<text x="26" y="135.7" fill="#59636e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">runs.</text>
+<line x1="26" y1="156.5" x2="614" y2="156.5" stroke="#d1d9e0" stroke-width="1"/>
+<text x="26" y="183" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="16.5" xml:space="preserve"><tspan fill="#1f2328" font-weight="700">video-editor</tspan><tspan fill="#59636e" font-weight="400"> · colour wheels, vignette, AAC audio</tspan></text>
+<line x1="26" y1="189.9" x2="26" y2="213.9" stroke="#c8d1da" stroke-width="1"/>
+<line x1="196.2" y1="189.9" x2="196.2" y2="213.9" stroke="#e6eaef" stroke-width="1"/>
+<line x1="366.4" y1="189.9" x2="366.4" y2="213.9" stroke="#e6eaef" stroke-width="1"/>
+<line x1="536.6" y1="189.9" x2="536.6" y2="213.9" stroke="#e6eaef" stroke-width="1"/>
+<path d="M26 192.9h467.8a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-467.8z" fill="#d97706"/>
+<text x="505.8" y="206.9" fill="#1f2328" stroke="#ffffff" stroke-width="5" stroke-linejoin="round" paint-order="stroke" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="16.5" font-weight="700" text-anchor="start">55.4 fps</text>
+<text x="26" y="240.4" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="16.5" xml:space="preserve"><tspan fill="#1f2328" font-weight="600">Hardware encoder alone</tspan><tspan fill="#59636e" font-weight="400"> · ffmpeg hevc_videotoolbox, no grading</tspan></text>
+<line x1="26" y1="247.4" x2="26" y2="271.4" stroke="#c8d1da" stroke-width="1"/>
+<line x1="196.2" y1="247.4" x2="196.2" y2="271.4" stroke="#e6eaef" stroke-width="1"/>
+<line x1="366.4" y1="247.4" x2="366.4" y2="271.4" stroke="#e6eaef" stroke-width="1"/>
+<line x1="536.6" y1="247.4" x2="536.6" y2="271.4" stroke="#e6eaef" stroke-width="1"/>
+<path d="M26 250.4h472.3a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-472.3z" fill="#0969da"/>
+<text x="510.3" y="264.4" fill="#1f2328" stroke="#ffffff" stroke-width="5" stroke-linejoin="round" paint-order="stroke" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="16.5" font-weight="700" text-anchor="start">56.0 fps</text>
+<text x="26" y="297.9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="16.5" xml:space="preserve"><tspan fill="#1f2328" font-weight="600">CPU encoder alone</tspan><tspan fill="#59636e" font-weight="400"> · ffmpeg libx265 medium, no grading</tspan></text>
+<line x1="26" y1="304.8" x2="26" y2="328.8" stroke="#c8d1da" stroke-width="1"/>
+<line x1="196.2" y1="304.8" x2="196.2" y2="328.8" stroke="#e6eaef" stroke-width="1"/>
+<line x1="366.4" y1="304.8" x2="366.4" y2="328.8" stroke="#e6eaef" stroke-width="1"/>
+<line x1="536.6" y1="304.8" x2="536.6" y2="328.8" stroke="#e6eaef" stroke-width="1"/>
+<path d="M26 307.8h46.4a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-46.4z" fill="#818b98"/>
+<text x="84.4" y="321.8" fill="#1f2328" stroke="#ffffff" stroke-width="5" stroke-linejoin="round" paint-order="stroke" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="16.5" font-weight="700" text-anchor="start">5.9 fps</text>
+<text x="26" y="344.8" fill="#59636e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start">0 fps</text>
+<text x="196.2" y="344.8" fill="#59636e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" text-anchor="middle">20</text>
+<text x="366.4" y="344.8" fill="#59636e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" text-anchor="middle">40</text>
+<text x="536.6" y="344.8" fill="#59636e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" text-anchor="middle">60</text>
+<text x="26" y="377.7" fill="#1f2328" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="16.5" font-weight="700" text-anchor="start">99% of the hardware encoder's own speed and 9.4x the CPU encoder.</text>
+<line x1="26" y1="400.6" x2="614" y2="400.6" stroke="#d1d9e0" stroke-width="1"/>
+<text x="26" y="421.4" fill="#59636e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="400" text-anchor="start">The encoder-alone rows are ffmpeg scaling the same clip with no colour work. The CPU</text>
+<text x="26" y="440.5" fill="#59636e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="400" text-anchor="start">encoder alone ran 3 times. Each video-editor file is checked with ffprobe. The method</text>
+<text x="26" y="459.7" fill="#59636e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="400" text-anchor="start">and every number are in docs/BENCHMARKS.md.</text>
 </svg>
