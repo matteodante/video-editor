@@ -125,7 +125,7 @@ impl Conversion {
         self
     }
 
-    /// The reading of an ordinary video that 0.1.11 and Chrome show (D17, Matteo, 26 Nov 2026): the decoded R'G'B'
+    /// The reading of an ordinary video that 0.1.11 and Chrome show (D17, 26 Nov 2026): the decoded R'G'B'
     /// taken as the values themselves (display-referred, no inverse transfer, no gamut conversion), chroma bilinear
     /// between centred samples. The working values are then code values, and blur and blends mix them as 0.1.11 does.
     ///

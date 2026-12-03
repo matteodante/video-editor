@@ -13,7 +13,7 @@ use std::sync::mpsc;
 
 /// Frames in flight at most, and the ring's slots: three, as on macOS. Every Windows frame also waits for D3D11's
 /// copies (the decoded frame into wgpu's texture, the rendered planes into the encoder's surface), about 7 ms a frame
-/// on the PC, and six in flight hide more of that wait, but at a price. A six-clip 4K project exported to HEVC Main 10
+/// on Windows, and six in flight hide more of that wait, but at a price. A six-clip 4K project exported to HEVC Main 10
 /// (one run of 4 trials each): three took 30.1-30.9 s at 5.7 GB peak private bytes, six 27.9-28.1 s at 6.7 GB. Six
 /// is 8% faster for 1 GB more GPU memory, most of it not yet explained and not tried on cards with 8 GB or less.
 pub(super) const DEPTH: usize = 3;

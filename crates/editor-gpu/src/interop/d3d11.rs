@@ -535,7 +535,7 @@ impl D3d11Bridge {
             }
         };
         // Made by D3D11 and opened by D3D12 (the direction a planar texture can be shared in: D3D11 refuses an NV12 or
-        // P010 resource D3D12 made shared, E_INVALIDARG, found on the PC), synchronised by the shared fence.
+        // P010 resource D3D12 made shared, E_INVALIDARG, found on an RTX 5070 Ti), synchronised by the shared fence.
         let desc = D3D11_TEXTURE2D_DESC {
             Width: size.0,
             Height: size.1,

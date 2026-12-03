@@ -16,10 +16,14 @@
 //!   7. every source file under `crates/`, `desktop/`, `scripts/`, and `xtask/` is listed in `ORIGINS.md` with an
 //!      approved origin (`v2`, `0.1.11`, `freecut`);
 //!   8. scripts under `scripts/`, `desktop/scripts/`, and `desktop/apps/standalone/scripts/` never dynamically `import(path.join(...))` (broken on Windows).
+//!   9. no LGPL notice and no downstream branding in the tracked files;
+//!   10. no private reference to the owner's machines, accounts or clips (`private_refs.rs`).
 
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
+
+mod private_refs;
 
 fn main() -> ExitCode {
     match std::env::args().nth(1).as_deref() {
@@ -305,8 +309,10 @@ fn check_boundaries() -> ExitCode {
     problems.extend(origin_problems(&root));
     // 8. Windows-safe dynamic imports in scripts
     problems.extend(script_problems(&root));
-    // 9. No local machine paths or LGPL licence leaks in public tree
+    // 9. No LGPL licence or downstream branding leaks in the tracked files
     problems.extend(leak_problems(&root));
+    // 10. No private references
+    problems.extend(private_refs::problems(&root, &[]));
     if problems.is_empty() {
         println!("check-boundaries: {} packages, no problem", packages.len());
         ExitCode::SUCCESS
@@ -593,12 +599,6 @@ fn has_word(code: &str, token: &str) -> bool {
 
 fn leak_problems(root: &Path) -> Vec<String> {
     let forbidden: &[(&str, &str)] = &[
-        (concat!("/Users/", "matteodante"), "local macOS user path"),
-        (
-            concat!("/Volumes/", "UGREEN-SSD"),
-            "local external SSD path",
-        ),
-        (concat!("C:\\Users\\", "Matteo"), "local Windows user path"),
         (
             concat!("GNU Lesser General ", "Public License"),
             "LGPL licence notice",
@@ -612,7 +612,6 @@ fn leak_problems(root: &Path) -> Vec<String> {
             "downstream product domain leak",
         ),
     ];
-    let skip_dirs = [".git", "target", "node_modules", "vendor", "out", "dist"];
     let skip_files = [
         // README.md intentionally documents the open-core vs downstream DroneClean Studio boundary.
         "README.md",
@@ -621,37 +620,21 @@ fn leak_problems(root: &Path) -> Vec<String> {
         "ORIGINS.md",
         "desktop/scripts/check-boundaries.mjs",
     ];
+    let files = match private_refs::listed_files(root) {
+        Ok(files) => files,
+        Err(e) => return vec![format!("cannot list the files to check for leaks: {e}")],
+    };
     let mut problems = Vec::new();
-    let mut stack = vec![root.to_path_buf()];
-    while let Some(dir) = stack.pop() {
-        let Ok(entries) = std::fs::read_dir(&dir) else {
+    for rel in files {
+        if skip_files.contains(&rel.as_str()) {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(root.join(&rel)) else {
             continue;
         };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let name = entry.file_name();
-            let name_str = name.to_string_lossy();
-            if path.is_dir() {
-                if !skip_dirs.contains(&name_str.as_ref()) {
-                    stack.push(path);
-                }
-                continue;
-            }
-            let rel = path
-                .strip_prefix(root)
-                .unwrap_or(&path)
-                .to_string_lossy()
-                .replace('\\', "/");
-            if skip_files.contains(&rel.as_str()) {
-                continue;
-            }
-            let Ok(text) = std::fs::read_to_string(&path) else {
-                continue;
-            };
-            for &(needle, desc) in forbidden {
-                if text.contains(needle) {
-                    problems.push(format!("{rel} contains {desc} ({needle})"));
-                }
+        for &(needle, desc) in forbidden {
+            if text.contains(needle) {
+                problems.push(format!("{rel} contains {desc} ({needle})"));
             }
         }
     }

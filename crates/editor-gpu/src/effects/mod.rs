@@ -7,7 +7,7 @@
 //! Input contract, as in 0.1.11: the pictures are `rgba16float` textures of display-referred code values (0.1.11's
 //! staged pictures: the file's R'G'B' as Chrome shows them), not the linear Rec.2020 that `color::YuvToLinear` writes.
 //! The flow's luma weighs code values and the blur turns them into light with the sRGB curve itself. Which reading of a
-//! BT.709 file the engine works in is a decision still open (AGENTS.md, for Matteo), so nothing connects these effects
+//! BT.709 file the engine works in is a decision still open, so nothing connects these effects
 //! to `YuvToLinear`'s output yet.
 pub mod blur;
 pub mod flow;

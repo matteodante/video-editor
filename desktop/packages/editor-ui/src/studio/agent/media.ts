@@ -181,7 +181,7 @@ export async function importNamedPaths(
     throw importError(
       'MEDIA_UNAVAILABLE',
       `the desktop app could not open the media: ${failureMessage(error)}`,
-      'Pass absolute paths of video, audio or image files that exist on this Mac.',
+      'Pass absolute paths of video, audio or image files that exist on this computer.',
     )
   }
 

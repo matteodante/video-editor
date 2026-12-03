@@ -12,3 +12,5 @@ Thumbs.db
 .env
 .env.*
 *.log
+# One machine's own notes, never in git
+*.local.md

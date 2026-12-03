@@ -1,5 +1,5 @@
 //! The v2 engine's fonts (Gate C, text; `docs/v2/SLICES.md`): a WOFF file read into its OpenType tables ([`woff`]),
-//! text shaped by `harfrust` and measured as Chrome's canvas measures it on the Mac (`measureText`'s widths exactly,
+//! text shaped by `harfrust` and measured as Chrome's canvas measures it on macOS (`measureText`'s widths exactly,
 //! held to Inter's table and to every family of 0.1.11's catalogue: `v2/gates/c1-layer`, README "Text: the other
 //! families"), the font's bounding-box metrics as Chrome rounds them, and each glyph's outline from `skrifa`,
 //! unhinted, placed in canvas pixels for the rasterizer.
@@ -320,7 +320,7 @@ impl Face {
     }
 
     /// `measureText(text).width` at `size` px with `letter_spacing` (after every character, trailing included), as
-    /// Chrome computes it on the Mac (the module's notes).
+    /// Chrome computes it on macOS (the module's notes).
     pub fn measure(&self, text: &str, size: f64, letter_spacing: f64) -> f64 {
         let width = self.pieces(text).into_iter().fold(0f32, |w, (_, piece)| {
             w + self.piece_width(piece, size, letter_spacing)

@@ -1,5 +1,5 @@
 /**
- * The two rows under "Smooth slow motion" while it is on Optical flow (design 11.24, Matteo's option 2b): "Motion detail"
+ * The two rows under "Smooth slow motion" while it is on Optical flow (design 11.24, option 2b): "Motion detail"
  * (normal, high) and "Hard edges" (mix the frames, nearest frame). `MotionBlurRows` draws them and stores each choice
  * through `setMotionBlur`, so one choice is one undo step for every selected clip; the defaults are the first entries,
  * which a clip stores as nothing.

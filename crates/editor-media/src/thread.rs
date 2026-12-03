@@ -3,7 +3,7 @@
 /// Marks the calling thread as part of what the user is watching. macOS schedules a thread of the user-interactive QoS
 /// class ahead of default and background work, so a compile or an export beside the editor does not starve the frames
 /// being played (Gate B's viewport under load, `v2/gates/b2-viewport`). Answers whether the system took it. Elsewhere it
-/// does nothing yet: Windows' half is measured on the PC.
+/// does nothing yet: Windows' half waits for its measurement.
 pub fn mark_playback() -> bool {
     #[cfg(target_os = "macos")]
     {

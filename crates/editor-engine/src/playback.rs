@@ -1797,7 +1797,7 @@ impl ProjectKits {
         let pool = compositor.pool().clone();
         let pin = PinWarper::with_pool(device, PICTURE, pool.clone());
         // the effects, the transitions and the texts' vello pipelines compile side by side, each on several threads:
-        // about 270 ms cold on the PC's D3D12, where one pipeline after the other took about a second (vello's alone,
+        // about 270 ms cold on Windows' D3D12, where one pipeline after the other took about a second (vello's alone,
         // left to the first text drawn, held the first frame about 0.2 s)
         let (effects, transitions, texts) = std::thread::scope(|scope| {
             let transitions = scope.spawn(|| Transitions::with_pool(device, PICTURE, pool.clone()));

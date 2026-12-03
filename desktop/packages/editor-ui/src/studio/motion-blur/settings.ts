@@ -13,7 +13,7 @@ import type { FlowDetail, FlowEdges, MotionBlurSettings, ShutterDegrees, SmoothS
 export const MAX_SHUTTER_DEGREES = 360
 
 /**
- * The shutter a new switch starts at and an unknown stored value falls back to: 180 degrees, RSMB's 0.5 (Matteo, 20 Nov
+ * The shutter a new switch starts at and an unknown stored value falls back to: 180 degrees, RSMB's 0.5 (20 Nov
  * 2026, design 9.2 section 0).
  */
 export const DEFAULT_SHUTTER_DEGREES: ShutterDegrees = 180
@@ -23,7 +23,7 @@ export const AMOUNT_STEP = 0.05
 
 /**
  * Whether a value is a shutter the clip takes: a finite number in [0, 360]. 0 is no blur at all, for a clip that wants
- * smooth slow motion alone (Matteo, 20 Nov 2026: Twixtor without a smear); every pixel is then drawn as it is.
+ * smooth slow motion alone (20 Nov 2026: Twixtor without a smear); every pixel is then drawn as it is.
  */
 export function isShutterDegrees(value: unknown): value is ShutterDegrees {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= MAX_SHUTTER_DEGREES

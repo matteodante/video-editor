@@ -1,4 +1,4 @@
-// The page `probe.mjs` drives: the two colour passes on this Mac's GPU against the CPU references of
+// The page `probe.mjs` drives: the two colour passes on this machine's GPU against the CPU references of
 // `src/studio/color` — `transform()` for the input pass, `sampleTetrahedral()` and
 // `sampleTetrahedralFloat32()` for the look pass. Everything it returns is plain JSON; the buffers
 // stay here, where the comparisons happen.

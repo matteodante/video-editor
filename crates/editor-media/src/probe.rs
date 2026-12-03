@@ -14,7 +14,7 @@
 //! - **Drone model**: the first DJI model named in the file's `©too` tag (0.1.11's `droneModelFromTags`).
 //!
 //! Not read here, each said by name where it is left out: the frame rate (mediabunny's estimate from the packet times,
-//! whose code is MPL-2.0: a decision for Matteo, plan Appendix C), whether Chrome can decode the stream (0.1.11's
+//! whose code is MPL-2.0: a licensing decision, plan Appendix C), whether Chrome can decode the stream (0.1.11's
 //! `videoCodecSupported` is Chrome's answer, not the file's), and the keyframe times of a full import. Refused by name
 //! until measured: other containers, more than one video or sound track, a codec whose mediabunny name is not measured,
 //! a turn that is not a quarter.

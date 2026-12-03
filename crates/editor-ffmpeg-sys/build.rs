@@ -75,7 +75,7 @@ fn main() {
         builder = builder.clang_arg(format!("-isysroot{}", sdk.trim()));
     }
     if cfg!(windows) && env::var_os("LIBCLANG_PATH").is_none() {
-        // bindgen loads libclang at run time; on the PC it is the one Visual Studio installs with its LLVM tools
+        // bindgen loads libclang at run time; on Windows it is the one Visual Studio installs with its LLVM tools
         if let Some(dir) = visual_studio_libclang() {
             // SAFETY: the build script is single-threaded here; nothing else reads the environment concurrently.
             unsafe { env::set_var("LIBCLANG_PATH", dir) };

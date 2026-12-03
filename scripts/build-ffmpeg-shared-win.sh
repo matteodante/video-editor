@@ -29,7 +29,7 @@ ZLIB_SHA256=9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23
 # (11.0.1) have no d3d12video.h, which FFmpeg's D3D12VA needs. 12.0.0, from a later Ubuntu, has it (the header in
 # mingw-w64-common, linked from mingw-w64-x86-64-dev's include folder) and its IIDs in libdxguid.a.
 # The win32 thread model's compiler: the posix one's runtime pulls libwinpthread-1.dll into avutil even with FFmpeg's
-# own Windows threads (found on the PC, 26 Nov 2026).
+# own Windows threads (found on Windows, 26 Nov 2026).
 TOOLCHAIN_PACKAGES="binutils-mingw-w64-x86-64 gcc-mingw-w64-base gcc-mingw-w64-x86-64-win32 \
 gcc-mingw-w64-x86-64-win32-runtime nasm"
 MINGW_DEV_VERSION=12.0.0-3
@@ -49,7 +49,7 @@ CONFIGURE="--target-os=mingw32 --arch=x86_64 --enable-cross-compile --cross-pref
 STAMP="$FFMPEG_VERSION $FFMPEG_SHA256 $NVCODEC_VERSION $AMF_VERSION $ZLIB_VERSION $MINGW_DEV_VERSION $CONFIGURE"
 
 if [ "$(uname -s)" != "Linux" ]; then
-  echo "build-ffmpeg-shared-win: this script cross-compiles on Linux (on the PC: inside WSL)" >&2
+  echo "build-ffmpeg-shared-win: this script cross-compiles on Linux (on Windows: inside WSL)" >&2
   exit 1
 fi
 OUT="$root/vendor/ffmpeg/windows-x86_64"

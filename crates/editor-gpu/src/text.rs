@@ -664,7 +664,7 @@ impl TextPainter {
         });
     }
 
-    /// Compiles vello's pipelines now rather than at the first picture drawn (about 0.2 s on the PC's D3D12).
+    /// Compiles vello's pipelines now rather than at the first picture drawn (about 0.2 s on Windows' D3D12).
     pub fn warm(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
         self.vello(device, queue);
     }

@@ -9,7 +9,7 @@ const MAX_THREADS: usize = 8;
 /// `build` of each of `items`, run on up to [`MAX_THREADS`] threads, the results in the items' order.
 ///
 /// A kit's pipelines compile independently, and on D3D12 each is a DXC compile and then the driver's: about a second
-/// for the project kits on the PC, one after the other. wgpu creates pipelines from any thread and keeps its error
+/// for the project kits on Windows, one after the other. wgpu creates pipelines from any thread and keeps its error
 /// scopes per thread, so the threads share only `build`. A panic in `build` goes on in the caller.
 pub(crate) fn build_each<T: Sync, R: Send>(items: &[T], build: impl Fn(&T) -> R + Sync) -> Vec<R> {
     let threads = std::thread::available_parallelism()

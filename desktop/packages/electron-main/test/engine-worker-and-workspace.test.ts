@@ -58,7 +58,7 @@ describe('workspace-fs Windows path handling, serialization, and busy retries', 
 
   it('compares paths case-insensitively on win32 in sameFsPath and serializes concurrent writes', async () => {
     expect(sameFsPath('D:\\Projects\\Demo', 'd:\\projects\\demo', true)).toBe(true)
-    expect(sameFsPath('/Users/Matteo', '/users/matteo', false)).toBe(false)
+    expect(sameFsPath('/Users/Ann', '/users/ann', false)).toBe(false)
 
     const root = await makeTempDir('wfs-serial-')
     const userDataDir = path.join(root, 'user')

@@ -492,7 +492,7 @@ export type LauncherPollMs = 200
 
 /**
  * Contents of `userData/agent-access.json`. A missing file means the default:
- * agent access is **on** (design §0 decision 3, changed by Matteo on 20 Nov
+ * agent access is **on** (design §0 decision 3, changed on 20 Nov
  * 2026); a file that is not this object reads as off. The file is small and
  * readable so the launcher can tell why the socket is missing.
  */

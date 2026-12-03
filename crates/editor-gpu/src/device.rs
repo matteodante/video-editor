@@ -9,7 +9,7 @@ pub const BACKENDS: wgpu::Backends = wgpu::Backends::DX12;
 pub const BACKENDS: wgpu::Backends = wgpu::Backends::PRIMARY;
 
 /// The backend's options: on Windows, DX12's shaders compiled by the workspace's own DXC (plan §15.5: FXC's pictures
-/// differ from 0.1.11's in 3,854 of 172,800 values of Gate B0's warp on the PC, DXC's in 4). Elsewhere the defaults.
+/// differ from 0.1.11's in 3,854 of 172,800 values of Gate B0's warp on Windows, DXC's in 4). Elsewhere the defaults.
 #[cfg(windows)]
 fn backend_options() -> Result<wgpu::BackendOptions, String> {
     Ok(wgpu::BackendOptions {
@@ -66,7 +66,7 @@ pub struct Gpu {
 }
 
 /// The instance and adapter this process makes its devices on, with the `validation` the instance was made with.
-/// Finding the adapter is the slow part of a device: on the PC's DX12 about 300 ms (DXGI lists every adapter and tries
+/// Finding the adapter is the slow part of a device: on Windows' DX12 about 300 ms (DXGI lists every adapter and tries
 /// a device on each), against 40 ms for the device itself. Every project opens a device of its own, and a resized
 /// viewport opens the project again, so the adapter is found once and each open makes only its device: a device lost
 /// to a driver reset still leaves the next open a fresh one.
@@ -137,7 +137,7 @@ impl Gpu {
 
     /// The process's shared device: the one made before while wgpu has not reported it lost, else a new one (`new`).
     /// Projects' playbacks open on it, so what one project compiled for the device serves the next: compiling the
-    /// shaders is most of an open (on the PC's DX12 about 0.9 s, against 40 ms for the device). It also keeps a closed
+    /// shaders is most of an open (on Windows' DX12 about 0.9 s, against 40 ms for the device). It also keeps a closed
     /// project's GPU memory from waiting on the device: D3D12 gave a released device's memory back about 3 s later.
     pub fn shared(validation: bool) -> Result<Self, String> {
         use std::sync::atomic::Ordering;
