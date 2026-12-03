@@ -1422,7 +1422,8 @@ async function main() {
         effectcraft: ecBin ? readVersion(ecBin) : null,
         ffmpeg: tryExec(FFMPEG, ['-hide_banner', '-version']).split(/\r?\n/)[0] || null,
       },
-      config: { runs, warmup, addonPath, mediaDir: mediaDir ? path.resolve(mediaDir) : 'synthetic' },
+      // No path of this machine goes into a report: the addon by file name, the media by kind.
+      config: { runs, warmup, addon: path.basename(addonPath), media: mediaDir ? 'own footage' : 'synthetic' },
       workloads: workloadReports,
     }
 

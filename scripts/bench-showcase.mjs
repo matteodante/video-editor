@@ -782,7 +782,8 @@ async function main() {
       cores: cpus.length,
       ramGb: +(os.totalmem() / (1024 ** 3)).toFixed(1),
       loadAvg1_5_15: loadAvg,
-      addonPath,
+      // No path of this machine goes into a report: the addon by file name, the clip by its format.
+      addon: path.basename(addonPath),
       input: {
         synthetic: !mediaArg,
         width: videoInfo.width,
