@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="640" height="450" viewBox="0 0 640 450" role="img" aria-labelledby="effects-light-title effects-light-desc">
 <title id="effects-light-title">Retiming and motion blur on the GPU</title>
-<desc id="effects-light-desc">Apple M4, Optical-flow speed ramp with 180° motion blur: 24.9 fps. RTX 5070 Ti, Optical-flow speed ramp with 180° motion blur: 60.2 fps.</desc>
+<desc id="effects-light-desc">Apple M4, Optical-flow speed ramp with 180° motion blur: 24.9 fps. RTX 5070 Ti, Optical-flow speed ramp with 180° motion blur: 144.7 fps.</desc>
 <rect x="0.5" y="0.5" width="639" height="449" rx="12" fill="#ffffff" stroke="#d1d9e0"/>
 <text x="26" y="42.8" fill="#1f2328" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="24" font-weight="700" text-anchor="start">Retiming and motion blur on the GPU</text>
 <text x="26" y="70.3" fill="#1f2328" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">Each number is a full export with the effect on, in one pass with no intermediate</text>
@@ -18,10 +18,10 @@
 <text x="128.2" y="318.3" fill="#59636e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="18" font-weight="600" text-anchor="start">fps</text>
 <text x="26" y="345.1" fill="#1f2328" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="16.5" font-weight="400" text-anchor="start">12.0 s for a 5.0 s clip, 0.42x real time.</text>
 <text x="26" y="364.9" fill="#59636e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="400" text-anchor="start">The runs ranged from 24.7 to 24.9 fps.</text>
-<text x="331" y="318.3" fill="#1f2328" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="46" font-weight="700" text-anchor="start">60.2</text>
-<text x="433.2" y="318.3" fill="#59636e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="18" font-weight="600" text-anchor="start">fps</text>
-<text x="331" y="345.1" fill="#1f2328" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="16.5" font-weight="400" text-anchor="start">5.0 s for a 5.0 s clip, 1.00x real time.</text>
-<text x="331" y="364.9" fill="#59636e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="400" text-anchor="start">The runs ranged from 59.6 to 61.8 fps.</text>
+<text x="331" y="318.3" fill="#1f2328" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="46" font-weight="700" text-anchor="start">144.7</text>
+<text x="460.2" y="318.3" fill="#59636e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="18" font-weight="600" text-anchor="start">fps</text>
+<text x="331" y="345.1" fill="#1f2328" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="16.5" font-weight="400" text-anchor="start">2.1 s for a 5.0 s clip, 2.41x real time.</text>
+<text x="331" y="364.9" fill="#59636e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="400" text-anchor="start">The runs ranged from 143.3 to 145.5 fps.</text>
 <line x1="26" y1="387.2" x2="614" y2="387.2" stroke="#d1d9e0" stroke-width="1"/>
 <text x="26" y="408" fill="#59636e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="400" text-anchor="start">Below 1x real time, the export takes longer than the clip lasts. Each file is checked with</text>
 <text x="26" y="427.1" fill="#59636e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="400" text-anchor="start">ffprobe. The method and every number are in docs/BENCHMARKS.md.</text>

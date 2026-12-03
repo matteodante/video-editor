@@ -1,17 +1,12 @@
 {
-  "generatedAt": "2026-12-03T02:29:53.812Z",
+  "generatedAt": "2026-12-03T19:05:50.236Z",
   "machine": {
-    "id": "windows-rtx5070ti",
-    "label": "RTX 5070 Ti (Windows)",
-    "os": "Windows 11 Pro (10.0.26300)",
-    "cpu": "AMD Ryzen 7 9800X3D 8-Core Processor",
-    "gpu": "NVIDIA GeForce RTX 5070 Ti",
-    "ramGb": 31,
     "platform": "win32",
     "arch": "x64",
     "release": "10.0.26300",
     "cpuModel": "AMD Ryzen 7 9800X3D 8-Core Processor           ",
     "cpus": 16,
+    "ramGb": 31,
     "loadAvgBefore": [
       0,
       0,
@@ -22,24 +17,29 @@
       0,
       0
     ],
+    "id": "windows-rtx5070ti",
+    "label": "RTX 5070 Ti (Windows)",
+    "os": "Windows 11 Pro (10.0.26300)",
+    "cpu": "AMD Ryzen 7 9800X3D 8-Core Processor",
+    "gpu": "NVIDIA GeForce RTX 5070 Ti",
     "gpuDriver": "621.40",
     "loadBefore": {
-      "cpuBusyPct": 13,
+      "cpuBusyPct": 13.6,
       "gpu": {
-        "tempC": 34.3,
+        "tempC": 36.99,
         "utilPct": 0,
         "pstate": "P0",
-        "smMhz": 2475,
+        "smMhz": 2490,
         "encoderSessions": 0
       }
     },
     "loadAfter": {
-      "cpuBusyPct": 17.3,
+      "cpuBusyPct": 2.3,
       "gpu": {
-        "tempC": 35.54,
+        "tempC": 37.22,
         "utilPct": 0,
         "pstate": "P0",
-        "smMhz": 2872,
+        "smMhz": 2482,
         "encoderSessions": 0
       }
     }
@@ -61,6 +61,12 @@
     "addon": "editor_bridge.node",
     "media": "synthetic"
   },
+  "idleGate": {
+    "maxCpuBusyPct": 5,
+    "attempts": 40,
+    "sampleSec": 2,
+    "pauseSec": 3
+  },
   "workloads": [
     {
       "id": "mixed-4k10-delivery",
@@ -73,29 +79,34 @@
           "trials": [
             {
               "round": 1,
-              "wallSec": 11.353,
-              "fps": 47.56,
-              "userCpuSec": 11.98,
-              "sysCpuSec": 3.36,
-              "totalCpuSec": 15.34,
-              "peakRssMb": 4974.9,
-              "rootPeakWorkingSetMb": 1521.8,
+              "wallSec": 6.031,
+              "fps": 89.53,
+              "userCpuSec": 5.69,
+              "sysCpuSec": 1.55,
+              "totalCpuSec": 7.23,
+              "peakRssMb": 5292.7,
+              "rootPeakWorkingSetMb": 1539.5,
               "processes": 1,
               "lingeringProcesses": 0,
               "gpu": {
-                "samples": 11,
+                "samples": 5,
                 "smPct": {
-                  "max": 29,
-                  "mean": 15.8
+                  "max": 39,
+                  "mean": 28.2
                 },
                 "encPct": {
-                  "max": 31,
-                  "mean": 17.6
+                  "max": 41,
+                  "mean": 31.2
                 },
                 "decPct": {
-                  "max": 16,
-                  "mean": 5.5
+                  "max": 22,
+                  "mean": 10.4
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 3.7,
+                "attempts": 1,
+                "waitedSec": 2
               },
               "probed": {
                 "codec": "hevc",
@@ -117,29 +128,34 @@
             },
             {
               "round": 2,
-              "wallSec": 11.502,
-              "fps": 46.95,
-              "userCpuSec": 12.23,
-              "sysCpuSec": 3.31,
-              "totalCpuSec": 15.55,
-              "peakRssMb": 4977.9,
-              "rootPeakWorkingSetMb": 1521.5,
+              "wallSec": 6.268,
+              "fps": 86.15,
+              "userCpuSec": 6.73,
+              "sysCpuSec": 1.8,
+              "totalCpuSec": 8.53,
+              "peakRssMb": 5304.6,
+              "rootPeakWorkingSetMb": 1547,
               "processes": 1,
               "lingeringProcesses": 0,
               "gpu": {
-                "samples": 11,
+                "samples": 6,
                 "smPct": {
-                  "max": 33,
-                  "mean": 16.5
+                  "max": 37,
+                  "mean": 29.3
                 },
                 "encPct": {
-                  "max": 31,
-                  "mean": 17.9
+                  "max": 42,
+                  "mean": 32
                 },
                 "decPct": {
-                  "max": 17,
-                  "mean": 5.7
+                  "max": 20,
+                  "mean": 10.2
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 3.8,
+                "attempts": 1,
+                "waitedSec": 2
               },
               "probed": {
                 "codec": "hevc",
@@ -161,29 +177,34 @@
             },
             {
               "round": 3,
-              "wallSec": 11.421,
-              "fps": 47.28,
-              "userCpuSec": 11.95,
-              "sysCpuSec": 3.48,
-              "totalCpuSec": 15.44,
-              "peakRssMb": 4976.7,
-              "rootPeakWorkingSetMb": 1521,
+              "wallSec": 6.016,
+              "fps": 89.76,
+              "userCpuSec": 5.7,
+              "sysCpuSec": 1.8,
+              "totalCpuSec": 7.5,
+              "peakRssMb": 5551.1,
+              "rootPeakWorkingSetMb": 1541.2,
               "processes": 1,
               "lingeringProcesses": 0,
               "gpu": {
-                "samples": 11,
+                "samples": 5,
                 "smPct": {
-                  "max": 30,
-                  "mean": 16.5
+                  "max": 46,
+                  "mean": 31.4
                 },
                 "encPct": {
-                  "max": 34,
-                  "mean": 16.7
+                  "max": 45,
+                  "mean": 31.8
                 },
                 "decPct": {
-                  "max": 17,
-                  "mean": 6.7
+                  "max": 25,
+                  "mean": 12.4
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 2.7,
+                "attempts": 2,
+                "waitedSec": 7
               },
               "probed": {
                 "codec": "hevc",
@@ -205,29 +226,34 @@
             },
             {
               "round": 4,
-              "wallSec": 11.538,
-              "fps": 46.8,
-              "userCpuSec": 12,
-              "sysCpuSec": 3.63,
-              "totalCpuSec": 15.63,
-              "peakRssMb": 4966.1,
-              "rootPeakWorkingSetMb": 1512.1,
+              "wallSec": 6.234,
+              "fps": 86.62,
+              "userCpuSec": 6.69,
+              "sysCpuSec": 1.77,
+              "totalCpuSec": 8.45,
+              "peakRssMb": 5551.3,
+              "rootPeakWorkingSetMb": 1541,
               "processes": 1,
               "lingeringProcesses": 0,
               "gpu": {
-                "samples": 11,
+                "samples": 6,
                 "smPct": {
-                  "max": 25,
-                  "mean": 14.9
+                  "max": 42,
+                  "mean": 29.5
                 },
                 "encPct": {
-                  "max": 34,
-                  "mean": 18
+                  "max": 40,
+                  "mean": 32.5
                 },
                 "decPct": {
-                  "max": 16,
-                  "mean": 5.2
+                  "max": 19,
+                  "mean": 9.2
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 2.6,
+                "attempts": 8,
+                "waitedSec": 37.1
               },
               "probed": {
                 "codec": "hevc",
@@ -249,29 +275,34 @@
             },
             {
               "round": 5,
-              "wallSec": 11.59,
-              "fps": 46.59,
-              "userCpuSec": 12.77,
-              "sysCpuSec": 2.97,
-              "totalCpuSec": 15.73,
-              "peakRssMb": 4974.5,
-              "rootPeakWorkingSetMb": 1521,
+              "wallSec": 6.003,
+              "fps": 89.95,
+              "userCpuSec": 6.13,
+              "sysCpuSec": 1.3,
+              "totalCpuSec": 7.42,
+              "peakRssMb": 5548.5,
+              "rootPeakWorkingSetMb": 1539.2,
               "processes": 1,
               "lingeringProcesses": 0,
               "gpu": {
-                "samples": 11,
+                "samples": 5,
                 "smPct": {
-                  "max": 27,
-                  "mean": 15.3
+                  "max": 44,
+                  "mean": 29
                 },
                 "encPct": {
-                  "max": 34,
-                  "mean": 17.2
+                  "max": 42,
+                  "mean": 32
                 },
                 "decPct": {
-                  "max": 16,
-                  "mean": 5.3
+                  "max": 26,
+                  "mean": 12.4
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 3.4,
+                "attempts": 2,
+                "waitedSec": 7
               },
               "probed": {
                 "codec": "hevc",
@@ -312,33 +343,33 @@
           "summary": {
             "wallSec": {
               "runs": 5,
-              "median": 11.5,
-              "min": 11.35,
-              "max": 11.59
+              "median": 6.03,
+              "min": 6,
+              "max": 6.27
             },
             "fps": {
               "runs": 5,
-              "median": 46.95,
-              "min": 46.59,
-              "max": 47.56
+              "median": 89.53,
+              "min": 86.15,
+              "max": 89.95
             },
             "peakRssMb": {
               "runs": 5,
-              "median": 4974.9,
-              "min": 4966.1,
-              "max": 4977.9
+              "median": 5548.5,
+              "min": 5292.7,
+              "max": 5551.3
             },
             "totalCpuSec": {
               "runs": 5,
-              "median": 15.55,
-              "min": 15.34,
-              "max": 15.73
+              "median": 7.5,
+              "min": 7.23,
+              "max": 8.53
             },
             "rootPeakWorkingSetMb": {
               "runs": 5,
-              "median": 1521,
-              "min": 1512.1,
-              "max": 1521.8
+              "median": 1541,
+              "min": 1539.2,
+              "max": 1547
             }
           }
         },
@@ -348,29 +379,34 @@
           "trials": [
             {
               "round": 1,
-              "wallSec": 6.811,
-              "fps": 79.29,
-              "userCpuSec": 17.14,
-              "sysCpuSec": 4.44,
-              "totalCpuSec": 21.58,
-              "peakRssMb": 7367.6,
-              "rootPeakWorkingSetMb": 3455.9,
+              "wallSec": 6.444,
+              "fps": 83.8,
+              "userCpuSec": 16.14,
+              "sysCpuSec": 4.58,
+              "totalCpuSec": 20.72,
+              "peakRssMb": 7346.8,
+              "rootPeakWorkingSetMb": 3467.1,
               "processes": 1,
               "lingeringProcesses": 0,
               "gpu": {
                 "samples": 6,
                 "smPct": {
-                  "max": 47,
-                  "mean": 27.5
+                  "max": 42,
+                  "mean": 30.7
                 },
                 "encPct": {
-                  "max": 48,
-                  "mean": 29
+                  "max": 50,
+                  "mean": 34.2
                 },
                 "decPct": {
-                  "max": 30,
-                  "mean": 12
+                  "max": 31,
+                  "mean": 13.5
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 2.7,
+                "attempts": 1,
+                "waitedSec": 2
               },
               "probed": {
                 "codec": "hevc",
@@ -392,29 +428,34 @@
             },
             {
               "round": 2,
-              "wallSec": 6.892,
-              "fps": 78.35,
-              "userCpuSec": 16.8,
-              "sysCpuSec": 5.16,
-              "totalCpuSec": 21.95,
-              "peakRssMb": 7327,
-              "rootPeakWorkingSetMb": 3453,
+              "wallSec": 6.295,
+              "fps": 85.78,
+              "userCpuSec": 16.33,
+              "sysCpuSec": 3.75,
+              "totalCpuSec": 20.08,
+              "peakRssMb": 7362.7,
+              "rootPeakWorkingSetMb": 3450.9,
               "processes": 1,
               "lingeringProcesses": 0,
               "gpu": {
                 "samples": 6,
                 "smPct": {
-                  "max": 49,
-                  "mean": 29.8
+                  "max": 44,
+                  "mean": 30.7
                 },
                 "encPct": {
-                  "max": 49,
-                  "mean": 30
+                  "max": 50,
+                  "mean": 31.8
                 },
                 "decPct": {
-                  "max": 20,
-                  "mean": 8.8
+                  "max": 36,
+                  "mean": 15.7
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 1.7,
+                "attempts": 2,
+                "waitedSec": 7
               },
               "probed": {
                 "codec": "hevc",
@@ -436,29 +477,34 @@
             },
             {
               "round": 3,
-              "wallSec": 6.933,
-              "fps": 77.89,
-              "userCpuSec": 17.77,
-              "sysCpuSec": 5.31,
-              "totalCpuSec": 23.08,
-              "peakRssMb": 7332.4,
-              "rootPeakWorkingSetMb": 3454.7,
+              "wallSec": 7.122,
+              "fps": 75.82,
+              "userCpuSec": 16.09,
+              "sysCpuSec": 4.8,
+              "totalCpuSec": 20.89,
+              "peakRssMb": 7333.5,
+              "rootPeakWorkingSetMb": 3453.2,
               "processes": 1,
               "lingeringProcesses": 0,
               "gpu": {
-                "samples": 6,
+                "samples": 7,
                 "smPct": {
-                  "max": 47,
-                  "mean": 31.3
+                  "max": 49,
+                  "mean": 25.4
                 },
                 "encPct": {
-                  "max": 48,
-                  "mean": 30.5
+                  "max": 46,
+                  "mean": 25.4
                 },
                 "decPct": {
-                  "max": 26,
-                  "mean": 10.7
+                  "max": 29,
+                  "mean": 9.3
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 4.3,
+                "attempts": 2,
+                "waitedSec": 7
               },
               "probed": {
                 "codec": "hevc",
@@ -480,29 +526,34 @@
             },
             {
               "round": 4,
-              "wallSec": 7.042,
-              "fps": 76.69,
-              "userCpuSec": 16.98,
-              "sysCpuSec": 5.17,
-              "totalCpuSec": 22.16,
-              "peakRssMb": 7332.6,
-              "rootPeakWorkingSetMb": 3452.4,
+              "wallSec": 6.242,
+              "fps": 86.51,
+              "userCpuSec": 16.08,
+              "sysCpuSec": 4.66,
+              "totalCpuSec": 20.73,
+              "peakRssMb": 7360.9,
+              "rootPeakWorkingSetMb": 3455.4,
               "processes": 1,
               "lingeringProcesses": 0,
               "gpu": {
-                "samples": 7,
+                "samples": 6,
                 "smPct": {
-                  "max": 44,
-                  "mean": 22.9
+                  "max": 48,
+                  "mean": 28.8
                 },
                 "encPct": {
                   "max": 50,
-                  "mean": 24.1
+                  "mean": 33
                 },
                 "decPct": {
-                  "max": 25,
-                  "mean": 10.3
+                  "max": 30,
+                  "mean": 12
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 3.1,
+                "attempts": 4,
+                "waitedSec": 17.1
               },
               "probed": {
                 "codec": "hevc",
@@ -524,29 +575,34 @@
             },
             {
               "round": 5,
-              "wallSec": 7.397,
-              "fps": 73.01,
-              "userCpuSec": 17.47,
-              "sysCpuSec": 5.2,
-              "totalCpuSec": 22.67,
-              "peakRssMb": 7338,
-              "rootPeakWorkingSetMb": 3457.7,
+              "wallSec": 6.463,
+              "fps": 83.56,
+              "userCpuSec": 16.03,
+              "sysCpuSec": 4.42,
+              "totalCpuSec": 20.45,
+              "peakRssMb": 7334.5,
+              "rootPeakWorkingSetMb": 3453.4,
               "processes": 1,
               "lingeringProcesses": 0,
               "gpu": {
-                "samples": 7,
+                "samples": 6,
                 "smPct": {
-                  "max": 45,
-                  "mean": 25.7
+                  "max": 47,
+                  "mean": 28.8
                 },
                 "encPct": {
-                  "max": 48,
-                  "mean": 29.1
+                  "max": 50,
+                  "mean": 31
                 },
                 "decPct": {
-                  "max": 21,
-                  "mean": 12.3
+                  "max": 34,
+                  "mean": 14.8
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 4.5,
+                "attempts": 1,
+                "waitedSec": 2
               },
               "probed": {
                 "codec": "hevc",
@@ -587,33 +643,33 @@
           "summary": {
             "wallSec": {
               "runs": 5,
-              "median": 6.93,
-              "min": 6.81,
-              "max": 7.4
+              "median": 6.44,
+              "min": 6.24,
+              "max": 7.12
             },
             "fps": {
               "runs": 5,
-              "median": 77.89,
-              "min": 73.01,
-              "max": 79.29
+              "median": 83.8,
+              "min": 75.82,
+              "max": 86.51
             },
             "peakRssMb": {
               "runs": 5,
-              "median": 7332.6,
-              "min": 7327,
-              "max": 7367.6
+              "median": 7346.8,
+              "min": 7333.5,
+              "max": 7362.7
             },
             "totalCpuSec": {
               "runs": 5,
-              "median": 22.16,
-              "min": 21.58,
-              "max": 23.08
+              "median": 20.72,
+              "min": 20.08,
+              "max": 20.89
             },
             "rootPeakWorkingSetMb": {
               "runs": 5,
-              "median": 3454.7,
-              "min": 3452.4,
-              "max": 3457.7
+              "median": 3453.4,
+              "min": 3450.9,
+              "max": 3467.1
             }
           }
         },
@@ -623,29 +679,34 @@
           "trials": [
             {
               "round": 1,
-              "wallSec": 17.703,
-              "fps": 30.5,
-              "userCpuSec": 154.56,
-              "sysCpuSec": 7.34,
-              "totalCpuSec": 161.91,
-              "peakRssMb": 6839.1,
-              "rootPeakWorkingSetMb": 3381.7,
+              "wallSec": 16.463,
+              "fps": 32.8,
+              "userCpuSec": 149.53,
+              "sysCpuSec": 6.86,
+              "totalCpuSec": 156.39,
+              "peakRssMb": 6949,
+              "rootPeakWorkingSetMb": 3372.4,
               "processes": 1,
               "lingeringProcesses": 0,
               "gpu": {
-                "samples": 17,
+                "samples": 16,
                 "smPct": {
                   "max": 15,
-                  "mean": 6.3
+                  "mean": 6.9
                 },
                 "encPct": {
                   "max": 0,
                   "mean": 0
                 },
                 "decPct": {
-                  "max": 42,
-                  "mean": 5.5
+                  "max": 15,
+                  "mean": 4
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 2.2,
+                "attempts": 3,
+                "waitedSec": 12
               },
               "probed": {
                 "codec": "h264",
@@ -667,20 +728,20 @@
             },
             {
               "round": 2,
-              "wallSec": 18.235,
-              "fps": 29.61,
-              "userCpuSec": 150.31,
-              "sysCpuSec": 8.11,
-              "totalCpuSec": 158.42,
-              "peakRssMb": 6893.8,
-              "rootPeakWorkingSetMb": 3405.3,
+              "wallSec": 17.968,
+              "fps": 30.05,
+              "userCpuSec": 147.97,
+              "sysCpuSec": 8.44,
+              "totalCpuSec": 156.41,
+              "peakRssMb": 6800.9,
+              "rootPeakWorkingSetMb": 3366,
               "processes": 1,
               "lingeringProcesses": 0,
               "gpu": {
-                "samples": 18,
+                "samples": 17,
                 "smPct": {
-                  "max": 24,
-                  "mean": 8.6
+                  "max": 23,
+                  "mean": 10.1
                 },
                 "encPct": {
                   "max": 0,
@@ -688,8 +749,13 @@
                 },
                 "decPct": {
                   "max": 14,
-                  "mean": 4.1
+                  "mean": 4.9
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 2,
+                "attempts": 1,
+                "waitedSec": 2
               },
               "probed": {
                 "codec": "h264",
@@ -711,29 +777,34 @@
             },
             {
               "round": 3,
-              "wallSec": 18.225,
-              "fps": 29.63,
-              "userCpuSec": 152.11,
-              "sysCpuSec": 7.53,
-              "totalCpuSec": 159.64,
-              "peakRssMb": 6859.9,
-              "rootPeakWorkingSetMb": 3368.4,
+              "wallSec": 17.004,
+              "fps": 31.76,
+              "userCpuSec": 151.19,
+              "sysCpuSec": 7.98,
+              "totalCpuSec": 159.17,
+              "peakRssMb": 6868.9,
+              "rootPeakWorkingSetMb": 3372.3,
               "processes": 1,
               "lingeringProcesses": 0,
               "gpu": {
-                "samples": 18,
+                "samples": 16,
                 "smPct": {
-                  "max": 14,
-                  "mean": 6.6
+                  "max": 16,
+                  "mean": 9.5
                 },
                 "encPct": {
                   "max": 0,
                   "mean": 0
                 },
                 "decPct": {
-                  "max": 13,
-                  "mean": 3.5
+                  "max": 14,
+                  "mean": 4.9
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 4.4,
+                "attempts": 2,
+                "waitedSec": 7
               },
               "probed": {
                 "codec": "h264",
@@ -755,29 +826,34 @@
             },
             {
               "round": 4,
-              "wallSec": 18.488,
-              "fps": 29.21,
-              "userCpuSec": 155.55,
-              "sysCpuSec": 7.39,
-              "totalCpuSec": 162.94,
-              "peakRssMb": 6812.1,
-              "rootPeakWorkingSetMb": 3356.4,
+              "wallSec": 16.526,
+              "fps": 32.68,
+              "userCpuSec": 151.19,
+              "sysCpuSec": 6.69,
+              "totalCpuSec": 157.88,
+              "peakRssMb": 6824.1,
+              "rootPeakWorkingSetMb": 3360.8,
               "processes": 1,
               "lingeringProcesses": 0,
               "gpu": {
-                "samples": 18,
+                "samples": 16,
                 "smPct": {
                   "max": 14,
-                  "mean": 6.5
+                  "mean": 7.9
                 },
                 "encPct": {
                   "max": 0,
                   "mean": 0
                 },
                 "decPct": {
-                  "max": 23,
-                  "mean": 5.3
+                  "max": 14,
+                  "mean": 4.6
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 2.6,
+                "attempts": 1,
+                "waitedSec": 2
               },
               "probed": {
                 "codec": "h264",
@@ -799,29 +875,34 @@
             },
             {
               "round": 5,
-              "wallSec": 19.064,
-              "fps": 28.33,
-              "userCpuSec": 149.55,
-              "sysCpuSec": 7.83,
-              "totalCpuSec": 157.38,
-              "peakRssMb": 6860.5,
-              "rootPeakWorkingSetMb": 3369.2,
+              "wallSec": 16.843,
+              "fps": 32.06,
+              "userCpuSec": 147.63,
+              "sysCpuSec": 7.77,
+              "totalCpuSec": 155.39,
+              "peakRssMb": 6838.6,
+              "rootPeakWorkingSetMb": 3362.2,
               "processes": 1,
               "lingeringProcesses": 0,
               "gpu": {
-                "samples": 18,
+                "samples": 16,
                 "smPct": {
-                  "max": 15,
-                  "mean": 7.8
+                  "max": 16,
+                  "mean": 7.9
                 },
                 "encPct": {
                   "max": 0,
                   "mean": 0
                 },
                 "decPct": {
-                  "max": 37,
-                  "mean": 5.6
+                  "max": 22,
+                  "mean": 4.6
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 2.2,
+                "attempts": 1,
+                "waitedSec": 2
               },
               "probed": {
                 "codec": "h264",
@@ -862,33 +943,33 @@
           "summary": {
             "wallSec": {
               "runs": 5,
-              "median": 18.23,
-              "min": 17.7,
-              "max": 19.06
+              "median": 16.84,
+              "min": 16.46,
+              "max": 17.97
             },
             "fps": {
               "runs": 5,
-              "median": 29.61,
-              "min": 28.33,
-              "max": 30.5
+              "median": 32.06,
+              "min": 30.05,
+              "max": 32.8
             },
             "peakRssMb": {
               "runs": 5,
-              "median": 6859.9,
-              "min": 6812.1,
-              "max": 6893.8
+              "median": 6838.6,
+              "min": 6800.9,
+              "max": 6949
             },
             "totalCpuSec": {
               "runs": 5,
-              "median": 159.64,
-              "min": 157.38,
-              "max": 162.94
+              "median": 156.41,
+              "min": 155.39,
+              "max": 159.17
             },
             "rootPeakWorkingSetMb": {
               "runs": 5,
-              "median": 3369.2,
-              "min": 3356.4,
-              "max": 3405.3
+              "median": 3366,
+              "min": 3360.8,
+              "max": 3372.4
             }
           }
         }
@@ -906,29 +987,34 @@
           "trials": [
             {
               "round": 1,
-              "wallSec": 15.784,
-              "fps": 34.21,
-              "userCpuSec": 132.55,
-              "sysCpuSec": 11.53,
-              "totalCpuSec": 144.08,
-              "peakRssMb": 6636.8,
-              "rootPeakWorkingSetMb": 3141.9,
+              "wallSec": 14.547,
+              "fps": 37.12,
+              "userCpuSec": 127.73,
+              "sysCpuSec": 10.88,
+              "totalCpuSec": 138.61,
+              "peakRssMb": 6604.5,
+              "rootPeakWorkingSetMb": 3129.3,
               "processes": 1,
               "lingeringProcesses": 0,
               "gpu": {
-                "samples": 15,
+                "samples": 14,
                 "smPct": {
-                  "max": 12,
-                  "mean": 8.3
+                  "max": 21,
+                  "mean": 9.4
                 },
                 "encPct": {
                   "max": 0,
                   "mean": 0
                 },
                 "decPct": {
-                  "max": 35,
-                  "mean": 7.5
+                  "max": 13,
+                  "mean": 5.3
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 3.9,
+                "attempts": 3,
+                "waitedSec": 12
               },
               "probed": {
                 "codec": "prores",
@@ -950,29 +1036,34 @@
             },
             {
               "round": 2,
-              "wallSec": 18.101,
-              "fps": 29.83,
-              "userCpuSec": 139.77,
-              "sysCpuSec": 11.63,
-              "totalCpuSec": 151.39,
-              "peakRssMb": 6605.8,
-              "rootPeakWorkingSetMb": 3139.2,
+              "wallSec": 14.64,
+              "fps": 36.88,
+              "userCpuSec": 128.83,
+              "sysCpuSec": 11.3,
+              "totalCpuSec": 140.13,
+              "peakRssMb": 6620.2,
+              "rootPeakWorkingSetMb": 3145.9,
               "processes": 1,
               "lingeringProcesses": 0,
               "gpu": {
-                "samples": 17,
+                "samples": 14,
                 "smPct": {
-                  "max": 15,
-                  "mean": 8.6
+                  "max": 27,
+                  "mean": 10.1
                 },
                 "encPct": {
                   "max": 0,
                   "mean": 0
                 },
                 "decPct": {
-                  "max": 32,
-                  "mean": 6.2
+                  "max": 12,
+                  "mean": 5.5
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 2.2,
+                "attempts": 1,
+                "waitedSec": 2
               },
               "probed": {
                 "codec": "prores",
@@ -994,29 +1085,34 @@
             },
             {
               "round": 3,
-              "wallSec": 18.216,
-              "fps": 29.64,
-              "userCpuSec": 136.09,
-              "sysCpuSec": 12.73,
-              "totalCpuSec": 148.83,
-              "peakRssMb": 6640,
-              "rootPeakWorkingSetMb": 3137.6,
+              "wallSec": 14.639,
+              "fps": 36.89,
+              "userCpuSec": 129.61,
+              "sysCpuSec": 9.86,
+              "totalCpuSec": 139.47,
+              "peakRssMb": 6612.4,
+              "rootPeakWorkingSetMb": 3134.6,
               "processes": 1,
               "lingeringProcesses": 0,
               "gpu": {
-                "samples": 18,
+                "samples": 14,
                 "smPct": {
-                  "max": 10,
-                  "mean": 7.6
+                  "max": 26,
+                  "mean": 10.4
                 },
                 "encPct": {
                   "max": 0,
                   "mean": 0
                 },
                 "decPct": {
-                  "max": 32,
-                  "mean": 6.6
+                  "max": 8,
+                  "mean": 4.6
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 2.8,
+                "attempts": 1,
+                "waitedSec": 2
               },
               "probed": {
                 "codec": "prores",
@@ -1038,29 +1134,34 @@
             },
             {
               "round": 4,
-              "wallSec": 16.726,
-              "fps": 32.29,
-              "userCpuSec": 133.17,
-              "sysCpuSec": 11.33,
-              "totalCpuSec": 144.5,
-              "peakRssMb": 6626,
-              "rootPeakWorkingSetMb": 3156.1,
+              "wallSec": 14.489,
+              "fps": 37.27,
+              "userCpuSec": 130.31,
+              "sysCpuSec": 10.92,
+              "totalCpuSec": 141.23,
+              "peakRssMb": 6649.2,
+              "rootPeakWorkingSetMb": 3143.4,
               "processes": 1,
               "lingeringProcesses": 0,
               "gpu": {
-                "samples": 16,
+                "samples": 14,
                 "smPct": {
-                  "max": 23,
-                  "mean": 7.1
+                  "max": 17,
+                  "mean": 9.5
                 },
                 "encPct": {
                   "max": 0,
                   "mean": 0
                 },
                 "decPct": {
-                  "max": 19,
-                  "mean": 3.9
+                  "max": 32,
+                  "mean": 6.6
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 2.3,
+                "attempts": 1,
+                "waitedSec": 2
               },
               "probed": {
                 "codec": "prores",
@@ -1082,29 +1183,34 @@
             },
             {
               "round": 5,
-              "wallSec": 16.506,
-              "fps": 32.72,
-              "userCpuSec": 129.33,
-              "sysCpuSec": 10.91,
-              "totalCpuSec": 140.23,
-              "peakRssMb": 6672.1,
-              "rootPeakWorkingSetMb": 3141.5,
+              "wallSec": 14.678,
+              "fps": 36.79,
+              "userCpuSec": 130.92,
+              "sysCpuSec": 11.05,
+              "totalCpuSec": 141.97,
+              "peakRssMb": 6617.9,
+              "rootPeakWorkingSetMb": 3139.4,
               "processes": 1,
               "lingeringProcesses": 0,
               "gpu": {
-                "samples": 16,
+                "samples": 14,
                 "smPct": {
-                  "max": 18,
-                  "mean": 7.8
+                  "max": 25,
+                  "mean": 10.4
                 },
                 "encPct": {
                   "max": 0,
                   "mean": 0
                 },
                 "decPct": {
-                  "max": 43,
-                  "mean": 6.8
+                  "max": 13,
+                  "mean": 5.3
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 3.3,
+                "attempts": 1,
+                "waitedSec": 2
               },
               "probed": {
                 "codec": "prores",
@@ -1145,33 +1251,33 @@
           "summary": {
             "wallSec": {
               "runs": 5,
-              "median": 16.73,
-              "min": 15.78,
-              "max": 18.22
+              "median": 14.64,
+              "min": 14.49,
+              "max": 14.68
             },
             "fps": {
               "runs": 5,
-              "median": 32.29,
-              "min": 29.64,
-              "max": 34.21
+              "median": 36.89,
+              "min": 36.79,
+              "max": 37.27
             },
             "peakRssMb": {
               "runs": 5,
-              "median": 6636.8,
-              "min": 6605.8,
-              "max": 6672.1
+              "median": 6617.9,
+              "min": 6604.5,
+              "max": 6649.2
             },
             "totalCpuSec": {
               "runs": 5,
-              "median": 144.5,
-              "min": 140.23,
-              "max": 151.39
+              "median": 140.13,
+              "min": 138.61,
+              "max": 141.97
             },
             "rootPeakWorkingSetMb": {
               "runs": 5,
-              "median": 3141.5,
-              "min": 3137.6,
-              "max": 3156.1
+              "median": 3139.4,
+              "min": 3129.3,
+              "max": 3145.9
             }
           }
         },
@@ -1181,20 +1287,20 @@
           "trials": [
             {
               "round": 1,
-              "wallSec": 50.891,
-              "fps": 10.61,
-              "userCpuSec": 286.05,
-              "sysCpuSec": 47.45,
-              "totalCpuSec": 333.5,
-              "peakRssMb": 9129.4,
-              "rootPeakWorkingSetMb": 6765.5,
+              "wallSec": 54.771,
+              "fps": 9.86,
+              "userCpuSec": 274.19,
+              "sysCpuSec": 47.56,
+              "totalCpuSec": 321.75,
+              "peakRssMb": 8889.6,
+              "rootPeakWorkingSetMb": 6639.3,
               "processes": 5,
               "lingeringProcesses": 0,
               "gpu": {
-                "samples": 50,
+                "samples": 54,
                 "smPct": {
-                  "max": 46,
-                  "mean": 18.7
+                  "max": 47,
+                  "mean": 16.4
                 },
                 "encPct": {
                   "max": 0,
@@ -1204,6 +1310,11 @@
                   "max": 0,
                   "mean": 0
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 4,
+                "attempts": 1,
+                "waitedSec": 2
               },
               "probed": {
                 "codec": "prores",
@@ -1225,29 +1336,34 @@
             },
             {
               "round": 2,
-              "wallSec": 52.524,
-              "fps": 10.28,
-              "userCpuSec": 288.34,
-              "sysCpuSec": 47.89,
-              "totalCpuSec": 336.24,
-              "peakRssMb": 9175.3,
-              "rootPeakWorkingSetMb": 6474.9,
+              "wallSec": 54.801,
+              "fps": 9.85,
+              "userCpuSec": 285.5,
+              "sysCpuSec": 46.39,
+              "totalCpuSec": 331.89,
+              "peakRssMb": 9078.6,
+              "rootPeakWorkingSetMb": 6424.8,
               "processes": 5,
               "lingeringProcesses": 0,
               "gpu": {
-                "samples": 52,
+                "samples": 54,
                 "smPct": {
-                  "max": 49,
-                  "mean": 19.3
+                  "max": 45,
+                  "mean": 14.8
                 },
                 "encPct": {
                   "max": 0,
                   "mean": 0
                 },
                 "decPct": {
-                  "max": 0,
-                  "mean": 0
+                  "max": 3,
+                  "mean": 0.5
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 3.3,
+                "attempts": 1,
+                "waitedSec": 2
               },
               "probed": {
                 "codec": "prores",
@@ -1269,20 +1385,20 @@
             },
             {
               "round": 3,
-              "wallSec": 50.331,
-              "fps": 10.73,
-              "userCpuSec": 283.2,
-              "sysCpuSec": 46.28,
-              "totalCpuSec": 329.48,
-              "peakRssMb": 9137.3,
-              "rootPeakWorkingSetMb": 6405,
+              "wallSec": 52.636,
+              "fps": 10.26,
+              "userCpuSec": 278.84,
+              "sysCpuSec": 45.84,
+              "totalCpuSec": 324.69,
+              "peakRssMb": 8989.9,
+              "rootPeakWorkingSetMb": 6441.4,
               "processes": 5,
               "lingeringProcesses": 0,
               "gpu": {
-                "samples": 49,
+                "samples": 52,
                 "smPct": {
-                  "max": 48,
-                  "mean": 17.9
+                  "max": 44,
+                  "mean": 15.9
                 },
                 "encPct": {
                   "max": 0,
@@ -1292,6 +1408,11 @@
                   "max": 0,
                   "mean": 0
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 4.3,
+                "attempts": 1,
+                "waitedSec": 2
               },
               "probed": {
                 "codec": "prores",
@@ -1313,20 +1434,20 @@
             },
             {
               "round": 4,
-              "wallSec": 49.889,
-              "fps": 10.82,
-              "userCpuSec": 290.31,
-              "sysCpuSec": 47.38,
-              "totalCpuSec": 337.69,
-              "peakRssMb": 9430.2,
-              "rootPeakWorkingSetMb": 6639.3,
+              "wallSec": 53.264,
+              "fps": 10.14,
+              "userCpuSec": 285.47,
+              "sysCpuSec": 45.81,
+              "totalCpuSec": 331.28,
+              "peakRssMb": 9049.7,
+              "rootPeakWorkingSetMb": 6854.7,
               "processes": 5,
               "lingeringProcesses": 0,
               "gpu": {
-                "samples": 49,
+                "samples": 52,
                 "smPct": {
-                  "max": 47,
-                  "mean": 18.1
+                  "max": 48,
+                  "mean": 14.7
                 },
                 "encPct": {
                   "max": 0,
@@ -1336,6 +1457,11 @@
                   "max": 0,
                   "mean": 0
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 2.5,
+                "attempts": 1,
+                "waitedSec": 2
               },
               "probed": {
                 "codec": "prores",
@@ -1357,20 +1483,20 @@
             },
             {
               "round": 5,
-              "wallSec": 51.284,
-              "fps": 10.53,
-              "userCpuSec": 289.2,
-              "sysCpuSec": 46.72,
-              "totalCpuSec": 335.92,
-              "peakRssMb": 9050.5,
-              "rootPeakWorkingSetMb": 6362.8,
+              "wallSec": 53.13,
+              "fps": 10.16,
+              "userCpuSec": 283.36,
+              "sysCpuSec": 45.5,
+              "totalCpuSec": 328.86,
+              "peakRssMb": 9038.2,
+              "rootPeakWorkingSetMb": 6765.6,
               "processes": 5,
               "lingeringProcesses": 0,
               "gpu": {
-                "samples": 50,
+                "samples": 52,
                 "smPct": {
-                  "max": 46,
-                  "mean": 17.5
+                  "max": 49,
+                  "mean": 16.8
                 },
                 "encPct": {
                   "max": 0,
@@ -1380,6 +1506,11 @@
                   "max": 0,
                   "mean": 0
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 3.7,
+                "attempts": 1,
+                "waitedSec": 2
               },
               "probed": {
                 "codec": "prores",
@@ -1420,33 +1551,33 @@
           "summary": {
             "wallSec": {
               "runs": 5,
-              "median": 50.89,
-              "min": 49.89,
-              "max": 52.52
+              "median": 53.26,
+              "min": 52.64,
+              "max": 54.8
             },
             "fps": {
               "runs": 5,
-              "median": 10.61,
-              "min": 10.28,
-              "max": 10.82
+              "median": 10.14,
+              "min": 9.85,
+              "max": 10.26
             },
             "peakRssMb": {
               "runs": 5,
-              "median": 9137.3,
-              "min": 9050.5,
-              "max": 9430.2
+              "median": 9038.2,
+              "min": 8889.6,
+              "max": 9078.6
             },
             "totalCpuSec": {
               "runs": 5,
-              "median": 335.92,
-              "min": 329.48,
-              "max": 337.69
+              "median": 328.86,
+              "min": 321.75,
+              "max": 331.89
             },
             "rootPeakWorkingSetMb": {
               "runs": 5,
-              "median": 6474.9,
-              "min": 6362.8,
-              "max": 6765.5
+              "median": 6639.3,
+              "min": 6424.8,
+              "max": 6854.7
             }
           }
         }
@@ -1470,29 +1601,34 @@
           "trials": [
             {
               "round": 1,
-              "wallSec": 11.522,
-              "fps": 46.87,
-              "userCpuSec": 12.75,
-              "sysCpuSec": 2.97,
-              "totalCpuSec": 15.72,
-              "peakRssMb": 4709.4,
-              "rootPeakWorkingSetMb": 1438.8,
+              "wallSec": 5.944,
+              "fps": 90.84,
+              "userCpuSec": 6.58,
+              "sysCpuSec": 1.58,
+              "totalCpuSec": 8.16,
+              "peakRssMb": 5015.9,
+              "rootPeakWorkingSetMb": 1467.1,
               "processes": 1,
               "lingeringProcesses": 0,
               "gpu": {
-                "samples": 11,
+                "samples": 5,
                 "smPct": {
-                  "max": 30,
-                  "mean": 15
+                  "max": 36,
+                  "mean": 22.8
                 },
                 "encPct": {
-                  "max": 33,
-                  "mean": 16.7
+                  "max": 39,
+                  "mean": 22.6
                 },
                 "decPct": {
-                  "max": 16,
-                  "mean": 5.3
+                  "max": 23,
+                  "mean": 8.6
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 2,
+                "attempts": 1,
+                "waitedSec": 2
               },
               "probed": {
                 "codec": "h264",
@@ -1514,29 +1650,34 @@
             },
             {
               "round": 2,
-              "wallSec": 11.605,
-              "fps": 46.53,
-              "userCpuSec": 12.59,
-              "sysCpuSec": 3.3,
-              "totalCpuSec": 15.89,
-              "peakRssMb": 4724.7,
-              "rootPeakWorkingSetMb": 1447.5,
+              "wallSec": 5.935,
+              "fps": 90.99,
+              "userCpuSec": 6.56,
+              "sysCpuSec": 1.83,
+              "totalCpuSec": 8.39,
+              "peakRssMb": 5016,
+              "rootPeakWorkingSetMb": 1467.9,
               "processes": 1,
               "lingeringProcesses": 0,
               "gpu": {
-                "samples": 11,
+                "samples": 5,
                 "smPct": {
-                  "max": 29,
-                  "mean": 15.4
+                  "max": 35,
+                  "mean": 28.4
                 },
                 "encPct": {
-                  "max": 36,
-                  "mean": 16.8
+                  "max": 40,
+                  "mean": 30.8
                 },
                 "decPct": {
-                  "max": 18,
-                  "mean": 6.7
+                  "max": 24,
+                  "mean": 10.8
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 3,
+                "attempts": 1,
+                "waitedSec": 2
               },
               "probed": {
                 "codec": "h264",
@@ -1558,29 +1699,34 @@
             },
             {
               "round": 3,
-              "wallSec": 11.137,
-              "fps": 48.48,
-              "userCpuSec": 12.03,
-              "sysCpuSec": 3.41,
-              "totalCpuSec": 15.44,
-              "peakRssMb": 4724,
-              "rootPeakWorkingSetMb": 1447.2,
+              "wallSec": 5.958,
+              "fps": 90.63,
+              "userCpuSec": 6.72,
+              "sysCpuSec": 2.13,
+              "totalCpuSec": 8.84,
+              "peakRssMb": 5014.7,
+              "rootPeakWorkingSetMb": 1466.6,
               "processes": 1,
               "lingeringProcesses": 0,
               "gpu": {
-                "samples": 11,
+                "samples": 5,
                 "smPct": {
-                  "max": 28,
-                  "mean": 14.2
+                  "max": 33,
+                  "mean": 21.2
                 },
                 "encPct": {
-                  "max": 34,
-                  "mean": 16.9
+                  "max": 41,
+                  "mean": 23.6
                 },
                 "decPct": {
-                  "max": 17,
-                  "mean": 5.8
+                  "max": 23,
+                  "mean": 7.8
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 2,
+                "attempts": 1,
+                "waitedSec": 2
               },
               "probed": {
                 "codec": "h264",
@@ -1602,29 +1748,34 @@
             },
             {
               "round": 4,
-              "wallSec": 10.879,
-              "fps": 49.64,
-              "userCpuSec": 11.58,
-              "sysCpuSec": 3.38,
-              "totalCpuSec": 14.95,
-              "peakRssMb": 4710.2,
-              "rootPeakWorkingSetMb": 1438.3,
+              "wallSec": 5.966,
+              "fps": 90.51,
+              "userCpuSec": 6.23,
+              "sysCpuSec": 1.86,
+              "totalCpuSec": 8.09,
+              "peakRssMb": 5013.6,
+              "rootPeakWorkingSetMb": 1465.8,
               "processes": 1,
               "lingeringProcesses": 0,
               "gpu": {
-                "samples": 10,
+                "samples": 5,
                 "smPct": {
                   "max": 34,
-                  "mean": 15.8
+                  "mean": 20.2
                 },
                 "encPct": {
-                  "max": 34,
-                  "mean": 17
+                  "max": 39,
+                  "mean": 24.2
                 },
                 "decPct": {
-                  "max": 25,
-                  "mean": 6.6
+                  "max": 23,
+                  "mean": 7.8
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 1.8,
+                "attempts": 1,
+                "waitedSec": 2
               },
               "probed": {
                 "codec": "h264",
@@ -1646,29 +1797,34 @@
             },
             {
               "round": 5,
-              "wallSec": 11.51,
-              "fps": 46.92,
-              "userCpuSec": 12.3,
-              "sysCpuSec": 3.53,
-              "totalCpuSec": 15.83,
-              "peakRssMb": 4709.9,
-              "rootPeakWorkingSetMb": 1438.5,
+              "wallSec": 5.896,
+              "fps": 91.59,
+              "userCpuSec": 6.41,
+              "sysCpuSec": 1.84,
+              "totalCpuSec": 8.25,
+              "peakRssMb": 5012.7,
+              "rootPeakWorkingSetMb": 1466.8,
               "processes": 1,
               "lingeringProcesses": 0,
               "gpu": {
-                "samples": 11,
+                "samples": 5,
                 "smPct": {
-                  "max": 30,
-                  "mean": 15.6
+                  "max": 34,
+                  "mean": 27.4
                 },
                 "encPct": {
-                  "max": 34,
-                  "mean": 17.4
+                  "max": 40,
+                  "mean": 31.4
                 },
                 "decPct": {
-                  "max": 20,
-                  "mean": 6.7
+                  "max": 23,
+                  "mean": 10.6
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 1.9,
+                "attempts": 1,
+                "waitedSec": 2
               },
               "probed": {
                 "codec": "h264",
@@ -1709,33 +1865,33 @@
           "summary": {
             "wallSec": {
               "runs": 5,
-              "median": 11.51,
-              "min": 10.88,
-              "max": 11.61
+              "median": 5.94,
+              "min": 5.9,
+              "max": 5.97
             },
             "fps": {
               "runs": 5,
-              "median": 46.92,
-              "min": 46.53,
-              "max": 49.64
+              "median": 90.84,
+              "min": 90.51,
+              "max": 91.59
             },
             "peakRssMb": {
               "runs": 5,
-              "median": 4710.2,
-              "min": 4709.4,
-              "max": 4724.7
+              "median": 5014.7,
+              "min": 5012.7,
+              "max": 5016
             },
             "totalCpuSec": {
               "runs": 5,
-              "median": 15.72,
-              "min": 14.95,
-              "max": 15.89
+              "median": 8.25,
+              "min": 8.09,
+              "max": 8.84
             },
             "rootPeakWorkingSetMb": {
               "runs": 5,
-              "median": 1438.8,
-              "min": 1438.3,
-              "max": 1447.5
+              "median": 1466.8,
+              "min": 1465.8,
+              "max": 1467.9
             }
           }
         },
@@ -1745,29 +1901,34 @@
           "trials": [
             {
               "round": 1,
-              "wallSec": 8.066,
-              "fps": 66.95,
-              "userCpuSec": 16.64,
-              "sysCpuSec": 4.33,
-              "totalCpuSec": 20.97,
-              "peakRssMb": 7432.9,
-              "rootPeakWorkingSetMb": 3389.7,
+              "wallSec": 8.147,
+              "fps": 66.29,
+              "userCpuSec": 16.44,
+              "sysCpuSec": 4.7,
+              "totalCpuSec": 21.14,
+              "peakRssMb": 7441.5,
+              "rootPeakWorkingSetMb": 3401.7,
               "processes": 1,
               "lingeringProcesses": 0,
               "gpu": {
                 "samples": 8,
                 "smPct": {
-                  "max": 27,
-                  "mean": 19.4
+                  "max": 26,
+                  "mean": 19.8
                 },
                 "encPct": {
                   "max": 50,
-                  "mean": 37.9
+                  "mean": 40.5
                 },
                 "decPct": {
                   "max": 29,
                   "mean": 10
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 4,
+                "attempts": 1,
+                "waitedSec": 2
               },
               "probed": {
                 "codec": "h264",
@@ -1789,29 +1950,34 @@
             },
             {
               "round": 2,
-              "wallSec": 7.973,
-              "fps": 67.73,
-              "userCpuSec": 16.25,
-              "sysCpuSec": 4.75,
-              "totalCpuSec": 21,
-              "peakRssMb": 7463,
-              "rootPeakWorkingSetMb": 3389.6,
+              "wallSec": 7.969,
+              "fps": 67.76,
+              "userCpuSec": 16.14,
+              "sysCpuSec": 4.45,
+              "totalCpuSec": 20.59,
+              "peakRssMb": 7429.5,
+              "rootPeakWorkingSetMb": 3387,
               "processes": 1,
               "lingeringProcesses": 0,
               "gpu": {
                 "samples": 7,
                 "smPct": {
-                  "max": 26,
-                  "mean": 22.3
+                  "max": 44,
+                  "mean": 27.4
                 },
                 "encPct": {
                   "max": 50,
-                  "mean": 42.9
+                  "mean": 48.3
                 },
                 "decPct": {
-                  "max": 34,
-                  "mean": 11.4
+                  "max": 27,
+                  "mean": 12
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 3,
+                "attempts": 1,
+                "waitedSec": 2
               },
               "probed": {
                 "codec": "h264",
@@ -1833,29 +1999,34 @@
             },
             {
               "round": 3,
-              "wallSec": 8.069,
-              "fps": 66.92,
-              "userCpuSec": 16.05,
-              "sysCpuSec": 4.83,
-              "totalCpuSec": 20.88,
-              "peakRssMb": 7623.1,
-              "rootPeakWorkingSetMb": 3388.8,
+              "wallSec": 8.193,
+              "fps": 65.91,
+              "userCpuSec": 15.39,
+              "sysCpuSec": 4.78,
+              "totalCpuSec": 20.17,
+              "peakRssMb": 7430.7,
+              "rootPeakWorkingSetMb": 3385,
               "processes": 1,
               "lingeringProcesses": 0,
               "gpu": {
                 "samples": 8,
                 "smPct": {
-                  "max": 28,
-                  "mean": 20.2
+                  "max": 30,
+                  "mean": 20.6
                 },
                 "encPct": {
                   "max": 50,
                   "mean": 37.5
                 },
                 "decPct": {
-                  "max": 18,
-                  "mean": 7.2
+                  "max": 38,
+                  "mean": 11.8
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 1.9,
+                "attempts": 1,
+                "waitedSec": 2
               },
               "probed": {
                 "codec": "h264",
@@ -1877,29 +2048,34 @@
             },
             {
               "round": 4,
-              "wallSec": 7.909,
-              "fps": 68.27,
-              "userCpuSec": 16,
-              "sysCpuSec": 5.33,
-              "totalCpuSec": 21.33,
-              "peakRssMb": 7430.2,
-              "rootPeakWorkingSetMb": 3388.5,
+              "wallSec": 8.128,
+              "fps": 66.44,
+              "userCpuSec": 14.34,
+              "sysCpuSec": 5.14,
+              "totalCpuSec": 19.48,
+              "peakRssMb": 7429.9,
+              "rootPeakWorkingSetMb": 3389.2,
               "processes": 1,
               "lingeringProcesses": 0,
               "gpu": {
-                "samples": 7,
+                "samples": 8,
                 "smPct": {
-                  "max": 29,
-                  "mean": 22.3
+                  "max": 27,
+                  "mean": 19.4
                 },
                 "encPct": {
                   "max": 50,
-                  "mean": 42.9
+                  "mean": 34.6
                 },
                 "decPct": {
-                  "max": 27,
-                  "mean": 9.7
+                  "max": 43,
+                  "mean": 11.8
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 2.1,
+                "attempts": 1,
+                "waitedSec": 2
               },
               "probed": {
                 "codec": "h264",
@@ -1921,29 +2097,34 @@
             },
             {
               "round": 5,
-              "wallSec": 8.22,
-              "fps": 65.7,
-              "userCpuSec": 18.05,
-              "sysCpuSec": 5.08,
-              "totalCpuSec": 23.13,
-              "peakRssMb": 7461.7,
-              "rootPeakWorkingSetMb": 3389.1,
+              "wallSec": 8.008,
+              "fps": 67.43,
+              "userCpuSec": 14.36,
+              "sysCpuSec": 5.03,
+              "totalCpuSec": 19.39,
+              "peakRssMb": 7431.6,
+              "rootPeakWorkingSetMb": 3387.4,
               "processes": 1,
               "lingeringProcesses": 0,
               "gpu": {
-                "samples": 8,
+                "samples": 7,
                 "smPct": {
-                  "max": 29,
-                  "mean": 21.4
+                  "max": 30,
+                  "mean": 24
                 },
                 "encPct": {
                   "max": 50,
-                  "mean": 42.2
+                  "mean": 42.9
                 },
                 "decPct": {
-                  "max": 35,
-                  "mean": 11
+                  "max": 23,
+                  "mean": 10
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 1.7,
+                "attempts": 1,
+                "waitedSec": 2
               },
               "probed": {
                 "codec": "h264",
@@ -1984,33 +2165,33 @@
           "summary": {
             "wallSec": {
               "runs": 5,
-              "median": 8.07,
-              "min": 7.91,
-              "max": 8.22
+              "median": 8.13,
+              "min": 7.97,
+              "max": 8.19
             },
             "fps": {
               "runs": 5,
-              "median": 66.95,
-              "min": 65.7,
-              "max": 68.27
+              "median": 66.44,
+              "min": 65.91,
+              "max": 67.76
             },
             "peakRssMb": {
               "runs": 5,
-              "median": 7461.7,
-              "min": 7430.2,
-              "max": 7623.1
+              "median": 7430.7,
+              "min": 7429.5,
+              "max": 7441.5
             },
             "totalCpuSec": {
               "runs": 5,
-              "median": 21,
-              "min": 20.88,
-              "max": 23.13
+              "median": 20.17,
+              "min": 19.39,
+              "max": 21.14
             },
             "rootPeakWorkingSetMb": {
               "runs": 5,
-              "median": 3389.1,
-              "min": 3388.5,
-              "max": 3389.7
+              "median": 3387.4,
+              "min": 3385,
+              "max": 3401.7
             }
           }
         },
@@ -2020,20 +2201,20 @@
           "trials": [
             {
               "round": 1,
-              "wallSec": 40.81,
-              "fps": 13.23,
-              "userCpuSec": 232.23,
-              "sysCpuSec": 30.59,
-              "totalCpuSec": 262.83,
-              "peakRssMb": 7221.1,
-              "rootPeakWorkingSetMb": 4988.8,
+              "wallSec": 43.793,
+              "fps": 12.33,
+              "userCpuSec": 235.66,
+              "sysCpuSec": 29.02,
+              "totalCpuSec": 264.67,
+              "peakRssMb": 7335.9,
+              "rootPeakWorkingSetMb": 5664.4,
               "processes": 5,
               "lingeringProcesses": 0,
               "gpu": {
-                "samples": 40,
+                "samples": 43,
                 "smPct": {
-                  "max": 40,
-                  "mean": 20.1
+                  "max": 42,
+                  "mean": 16.5
                 },
                 "encPct": {
                   "max": 0,
@@ -2043,6 +2224,11 @@
                   "max": 0,
                   "mean": 0
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 3.1,
+                "attempts": 1,
+                "waitedSec": 2
               },
               "probed": {
                 "codec": "h264",
@@ -2064,20 +2250,20 @@
             },
             {
               "round": 2,
-              "wallSec": 41.308,
-              "fps": 13.07,
-              "userCpuSec": 234.89,
-              "sysCpuSec": 31.52,
-              "totalCpuSec": 266.41,
-              "peakRssMb": 7541.7,
-              "rootPeakWorkingSetMb": 5664.8,
+              "wallSec": 44.066,
+              "fps": 12.25,
+              "userCpuSec": 233.52,
+              "sysCpuSec": 29.31,
+              "totalCpuSec": 262.83,
+              "peakRssMb": 7515.1,
+              "rootPeakWorkingSetMb": 5662.7,
               "processes": 5,
               "lingeringProcesses": 0,
               "gpu": {
-                "samples": 40,
+                "samples": 43,
                 "smPct": {
                   "max": 42,
-                  "mean": 21.3
+                  "mean": 19.8
                 },
                 "encPct": {
                   "max": 0,
@@ -2087,6 +2273,11 @@
                   "max": 0,
                   "mean": 0
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 1.3,
+                "attempts": 1,
+                "waitedSec": 2
               },
               "probed": {
                 "codec": "h264",
@@ -2108,20 +2299,20 @@
             },
             {
               "round": 3,
-              "wallSec": 41.236,
-              "fps": 13.1,
-              "userCpuSec": 232.48,
-              "sysCpuSec": 30.53,
-              "totalCpuSec": 263.01,
-              "peakRssMb": 7396.9,
-              "rootPeakWorkingSetMb": 4987.6,
+              "wallSec": 43.119,
+              "fps": 12.52,
+              "userCpuSec": 237.19,
+              "sysCpuSec": 29.59,
+              "totalCpuSec": 266.78,
+              "peakRssMb": 7439.9,
+              "rootPeakWorkingSetMb": 5537.8,
               "processes": 5,
               "lingeringProcesses": 0,
               "gpu": {
-                "samples": 40,
+                "samples": 42,
                 "smPct": {
-                  "max": 42,
-                  "mean": 15.2
+                  "max": 45,
+                  "mean": 17
                 },
                 "encPct": {
                   "max": 0,
@@ -2131,6 +2322,11 @@
                   "max": 0,
                   "mean": 0
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 3.3,
+                "attempts": 1,
+                "waitedSec": 2
               },
               "probed": {
                 "codec": "h264",
@@ -2152,20 +2348,20 @@
             },
             {
               "round": 4,
-              "wallSec": 41.611,
-              "fps": 12.98,
-              "userCpuSec": 232.41,
-              "sysCpuSec": 29.81,
-              "totalCpuSec": 262.22,
-              "peakRssMb": 7368.8,
-              "rootPeakWorkingSetMb": 5030.5,
+              "wallSec": 43.895,
+              "fps": 12.3,
+              "userCpuSec": 237.73,
+              "sysCpuSec": 27.34,
+              "totalCpuSec": 265.08,
+              "peakRssMb": 7417.2,
+              "rootPeakWorkingSetMb": 5537.7,
               "processes": 5,
               "lingeringProcesses": 0,
               "gpu": {
-                "samples": 41,
+                "samples": 43,
                 "smPct": {
-                  "max": 56,
-                  "mean": 22.6
+                  "max": 46,
+                  "mean": 21.3
                 },
                 "encPct": {
                   "max": 0,
@@ -2175,6 +2371,11 @@
                   "max": 0,
                   "mean": 0
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 2.8,
+                "attempts": 1,
+                "waitedSec": 2
               },
               "probed": {
                 "codec": "h264",
@@ -2196,20 +2397,20 @@
             },
             {
               "round": 5,
-              "wallSec": 43.389,
-              "fps": 12.45,
-              "userCpuSec": 238.63,
-              "sysCpuSec": 31.23,
-              "totalCpuSec": 269.86,
-              "peakRssMb": 7252,
-              "rootPeakWorkingSetMb": 5118.4,
+              "wallSec": 43.947,
+              "fps": 12.29,
+              "userCpuSec": 237.58,
+              "sysCpuSec": 28.23,
+              "totalCpuSec": 265.81,
+              "peakRssMb": 7449.2,
+              "rootPeakWorkingSetMb": 5537.5,
               "processes": 5,
               "lingeringProcesses": 0,
               "gpu": {
                 "samples": 43,
                 "smPct": {
-                  "max": 41,
-                  "mean": 18.5
+                  "max": 42,
+                  "mean": 17.4
                 },
                 "encPct": {
                   "max": 0,
@@ -2219,6 +2420,11 @@
                   "max": 0,
                   "mean": 0
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 2.6,
+                "attempts": 1,
+                "waitedSec": 2
               },
               "probed": {
                 "codec": "h264",
@@ -2259,33 +2465,33 @@
           "summary": {
             "wallSec": {
               "runs": 5,
-              "median": 41.31,
-              "min": 40.81,
-              "max": 43.39
+              "median": 43.9,
+              "min": 43.12,
+              "max": 44.07
             },
             "fps": {
               "runs": 5,
-              "median": 13.07,
-              "min": 12.45,
-              "max": 13.23
+              "median": 12.3,
+              "min": 12.25,
+              "max": 12.52
             },
             "peakRssMb": {
               "runs": 5,
-              "median": 7368.8,
-              "min": 7221.1,
-              "max": 7541.7
+              "median": 7439.9,
+              "min": 7335.9,
+              "max": 7515.1
             },
             "totalCpuSec": {
               "runs": 5,
-              "median": 263.01,
-              "min": 262.22,
-              "max": 269.86
+              "median": 265.08,
+              "min": 262.83,
+              "max": 266.78
             },
             "rootPeakWorkingSetMb": {
               "runs": 5,
-              "median": 5030.5,
-              "min": 4987.6,
-              "max": 5664.8
+              "median": 5537.8,
+              "min": 5537.5,
+              "max": 5664.4
             }
           }
         }
@@ -2294,7 +2500,7 @@
     },
     {
       "id": "ceiling-hw-reference",
-      "title": "Ungraded Hardware Ceiling Reference (FFmpeg NVENC, clip1 HEVC 10-bit; ProRes on the CPU)",
+      "title": "Ungraded Hardware Ceiling Reference (FFmpeg, D3D11VA decode and NVENC encode, clip1 HEVC 10-bit; ProRes encoded on the CPU)",
       "frames": 240,
       "results": [
         {
@@ -2303,29 +2509,34 @@
           "trials": [
             {
               "round": 1,
-              "wallSec": 2.206,
-              "fps": 108.77,
-              "userCpuSec": 11.06,
-              "sysCpuSec": 1.3,
-              "totalCpuSec": 12.36,
-              "peakRssMb": 2693,
-              "rootPeakWorkingSetMb": 1855.3,
+              "wallSec": 2.075,
+              "fps": 115.68,
+              "userCpuSec": 1,
+              "sysCpuSec": 0.55,
+              "totalCpuSec": 1.55,
+              "peakRssMb": 3031.6,
+              "rootPeakWorkingSetMb": 1421.5,
               "processes": 1,
               "lingeringProcesses": 0,
               "gpu": {
                 "samples": 2,
                 "smPct": {
-                  "max": 14,
-                  "mean": 13.5
+                  "max": 23,
+                  "mean": 13
                 },
                 "encPct": {
-                  "max": 49,
-                  "mean": 49
+                  "max": 50,
+                  "mean": 50
                 },
                 "decPct": {
-                  "max": 0,
-                  "mean": 0
+                  "max": 30,
+                  "mean": 18
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 1.1,
+                "attempts": 1,
+                "waitedSec": 2
               },
               "probed": {
                 "codec": "hevc",
@@ -2345,29 +2556,34 @@
             },
             {
               "round": 2,
-              "wallSec": 2.164,
-              "fps": 110.92,
-              "userCpuSec": 10.09,
-              "sysCpuSec": 1.3,
-              "totalCpuSec": 11.39,
-              "peakRssMb": 2693.7,
-              "rootPeakWorkingSetMb": 1855.5,
+              "wallSec": 2.061,
+              "fps": 116.43,
+              "userCpuSec": 0.86,
+              "sysCpuSec": 0.58,
+              "totalCpuSec": 1.44,
+              "peakRssMb": 3032.3,
+              "rootPeakWorkingSetMb": 1421.4,
               "processes": 1,
               "lingeringProcesses": 0,
               "gpu": {
                 "samples": 2,
                 "smPct": {
-                  "max": 14,
-                  "mean": 13.5
+                  "max": 23,
+                  "mean": 23
                 },
                 "encPct": {
-                  "max": 49,
-                  "mean": 49
+                  "max": 50,
+                  "mean": 50
                 },
                 "decPct": {
-                  "max": 0,
-                  "mean": 0
+                  "max": 30,
+                  "mean": 30
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 2.4,
+                "attempts": 1,
+                "waitedSec": 2
               },
               "probed": {
                 "codec": "hevc",
@@ -2387,29 +2603,34 @@
             },
             {
               "round": 3,
-              "wallSec": 2.18,
-              "fps": 110.11,
-              "userCpuSec": 10.19,
-              "sysCpuSec": 1.42,
-              "totalCpuSec": 11.61,
-              "peakRssMb": 2692.7,
-              "rootPeakWorkingSetMb": 1854.9,
+              "wallSec": 2.072,
+              "fps": 115.8,
+              "userCpuSec": 0.75,
+              "sysCpuSec": 0.77,
+              "totalCpuSec": 1.52,
+              "peakRssMb": 3019.7,
+              "rootPeakWorkingSetMb": 1408.8,
               "processes": 1,
               "lingeringProcesses": 0,
               "gpu": {
                 "samples": 2,
                 "smPct": {
-                  "max": 14,
-                  "mean": 14
+                  "max": 22,
+                  "mean": 22
                 },
                 "encPct": {
-                  "max": 49,
-                  "mean": 49
+                  "max": 50,
+                  "mean": 50
                 },
                 "decPct": {
-                  "max": 0,
-                  "mean": 0
+                  "max": 29,
+                  "mean": 29
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 1.4,
+                "attempts": 1,
+                "waitedSec": 2
               },
               "probed": {
                 "codec": "hevc",
@@ -2429,29 +2650,34 @@
             },
             {
               "round": 4,
-              "wallSec": 2.244,
-              "fps": 106.98,
-              "userCpuSec": 10.41,
-              "sysCpuSec": 1.34,
-              "totalCpuSec": 11.75,
-              "peakRssMb": 2692.8,
-              "rootPeakWorkingSetMb": 1855.3,
+              "wallSec": 2.064,
+              "fps": 116.26,
+              "userCpuSec": 0.84,
+              "sysCpuSec": 0.63,
+              "totalCpuSec": 1.47,
+              "peakRssMb": 3032.6,
+              "rootPeakWorkingSetMb": 1421.2,
               "processes": 1,
               "lingeringProcesses": 0,
               "gpu": {
                 "samples": 2,
                 "smPct": {
-                  "max": 14,
-                  "mean": 14
+                  "max": 24,
+                  "mean": 23.5
                 },
                 "encPct": {
-                  "max": 49,
-                  "mean": 49
+                  "max": 50,
+                  "mean": 50
                 },
                 "decPct": {
-                  "max": 0,
-                  "mean": 0
+                  "max": 31,
+                  "mean": 31
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 2.6,
+                "attempts": 1,
+                "waitedSec": 2
               },
               "probed": {
                 "codec": "hevc",
@@ -2471,29 +2697,34 @@
             },
             {
               "round": 5,
-              "wallSec": 2.167,
-              "fps": 110.73,
-              "userCpuSec": 10.34,
-              "sysCpuSec": 1.55,
-              "totalCpuSec": 11.89,
-              "peakRssMb": 2694,
-              "rootPeakWorkingSetMb": 1855.6,
+              "wallSec": 2.075,
+              "fps": 115.67,
+              "userCpuSec": 0.78,
+              "sysCpuSec": 0.58,
+              "totalCpuSec": 1.36,
+              "peakRssMb": 3032.2,
+              "rootPeakWorkingSetMb": 1421,
               "processes": 1,
               "lingeringProcesses": 0,
               "gpu": {
                 "samples": 2,
                 "smPct": {
-                  "max": 14,
-                  "mean": 13.5
+                  "max": 23,
+                  "mean": 23
                 },
                 "encPct": {
-                  "max": 49,
-                  "mean": 49
+                  "max": 50,
+                  "mean": 50
                 },
                 "decPct": {
-                  "max": 0,
-                  "mean": 0
+                  "max": 31,
+                  "mean": 30.5
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 2,
+                "attempts": 1,
+                "waitedSec": 2
               },
               "probed": {
                 "codec": "hevc",
@@ -2530,33 +2761,33 @@
           "summary": {
             "wallSec": {
               "runs": 5,
-              "median": 2.18,
-              "min": 2.16,
-              "max": 2.24
+              "median": 2.07,
+              "min": 2.06,
+              "max": 2.08
             },
             "fps": {
               "runs": 5,
-              "median": 110.11,
-              "min": 106.98,
-              "max": 110.92
+              "median": 115.8,
+              "min": 115.67,
+              "max": 116.43
             },
             "peakRssMb": {
               "runs": 5,
-              "median": 2693,
-              "min": 2692.7,
-              "max": 2694
+              "median": 3032.2,
+              "min": 3019.7,
+              "max": 3032.6
             },
             "totalCpuSec": {
               "runs": 5,
-              "median": 11.75,
-              "min": 11.39,
-              "max": 12.36
+              "median": 1.47,
+              "min": 1.36,
+              "max": 1.55
             },
             "rootPeakWorkingSetMb": {
               "runs": 5,
-              "median": 1855.3,
-              "min": 1854.9,
-              "max": 1855.6
+              "median": 1421.2,
+              "min": 1408.8,
+              "max": 1421.5
             }
           }
         },
@@ -2566,29 +2797,34 @@
           "trials": [
             {
               "round": 1,
-              "wallSec": 12.51,
-              "fps": 19.18,
-              "userCpuSec": 155.14,
-              "sysCpuSec": 2.11,
-              "totalCpuSec": 157.25,
-              "peakRssMb": 1567.8,
-              "rootPeakWorkingSetMb": 1567.3,
+              "wallSec": 10.846,
+              "fps": 22.13,
+              "userCpuSec": 160.78,
+              "sysCpuSec": 2.63,
+              "totalCpuSec": 163.41,
+              "peakRssMb": 2168.8,
+              "rootPeakWorkingSetMb": 1235.5,
               "processes": 1,
               "lingeringProcesses": 0,
               "gpu": {
-                "samples": 12,
+                "samples": 10,
                 "smPct": {
-                  "max": 0,
-                  "mean": 0
+                  "max": 7,
+                  "mean": 1.8
                 },
                 "encPct": {
                   "max": 0,
                   "mean": 0
                 },
                 "decPct": {
-                  "max": 0,
-                  "mean": 0
+                  "max": 22,
+                  "mean": 5.3
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 2,
+                "attempts": 1,
+                "waitedSec": 2
               },
               "probed": {
                 "codec": "prores",
@@ -2608,29 +2844,34 @@
             },
             {
               "round": 2,
-              "wallSec": 12.493,
-              "fps": 19.21,
-              "userCpuSec": 154.95,
-              "sysCpuSec": 1.97,
-              "totalCpuSec": 156.92,
-              "peakRssMb": 1565.7,
-              "rootPeakWorkingSetMb": 1565.1,
+              "wallSec": 10.9,
+              "fps": 22.02,
+              "userCpuSec": 160.63,
+              "sysCpuSec": 2.47,
+              "totalCpuSec": 163.09,
+              "peakRssMb": 2166.6,
+              "rootPeakWorkingSetMb": 1235.4,
               "processes": 1,
               "lingeringProcesses": 0,
               "gpu": {
-                "samples": 12,
+                "samples": 10,
                 "smPct": {
-                  "max": 0,
-                  "mean": 0
+                  "max": 7,
+                  "mean": 1.3
                 },
                 "encPct": {
                   "max": 0,
                   "mean": 0
                 },
                 "decPct": {
-                  "max": 0,
-                  "mean": 0
+                  "max": 23,
+                  "mean": 4.3
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 2.1,
+                "attempts": 2,
+                "waitedSec": 7
               },
               "probed": {
                 "codec": "prores",
@@ -2650,29 +2891,34 @@
             },
             {
               "round": 3,
-              "wallSec": 12.638,
-              "fps": 18.99,
-              "userCpuSec": 155.38,
-              "sysCpuSec": 2.17,
-              "totalCpuSec": 157.55,
-              "peakRssMb": 1570.6,
-              "rootPeakWorkingSetMb": 1569.3,
+              "wallSec": 10.867,
+              "fps": 22.09,
+              "userCpuSec": 161.05,
+              "sysCpuSec": 2.03,
+              "totalCpuSec": 163.08,
+              "peakRssMb": 2179.6,
+              "rootPeakWorkingSetMb": 1248.3,
               "processes": 1,
               "lingeringProcesses": 0,
               "gpu": {
-                "samples": 12,
+                "samples": 10,
                 "smPct": {
-                  "max": 7,
-                  "mean": 0.6
+                  "max": 17,
+                  "mean": 2.4
                 },
                 "encPct": {
                   "max": 0,
                   "mean": 0
                 },
                 "decPct": {
-                  "max": 0,
-                  "mean": 0
+                  "max": 12,
+                  "mean": 2.8
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 2.1,
+                "attempts": 1,
+                "waitedSec": 2
               },
               "probed": {
                 "codec": "prores",
@@ -2692,29 +2938,34 @@
             },
             {
               "round": 4,
-              "wallSec": 12.388,
-              "fps": 19.37,
-              "userCpuSec": 154.13,
-              "sysCpuSec": 2.11,
-              "totalCpuSec": 156.23,
-              "peakRssMb": 1569.3,
-              "rootPeakWorkingSetMb": 1568.6,
+              "wallSec": 10.911,
+              "fps": 22,
+              "userCpuSec": 160.31,
+              "sysCpuSec": 2.91,
+              "totalCpuSec": 163.22,
+              "peakRssMb": 2176.8,
+              "rootPeakWorkingSetMb": 1246,
               "processes": 1,
               "lingeringProcesses": 0,
               "gpu": {
-                "samples": 12,
+                "samples": 10,
                 "smPct": {
-                  "max": 0,
-                  "mean": 0
+                  "max": 6,
+                  "mean": 1.3
                 },
                 "encPct": {
                   "max": 0,
                   "mean": 0
                 },
                 "decPct": {
-                  "max": 0,
-                  "mean": 0
+                  "max": 18,
+                  "mean": 3.8
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 1.8,
+                "attempts": 1,
+                "waitedSec": 2
               },
               "probed": {
                 "codec": "prores",
@@ -2734,29 +2985,34 @@
             },
             {
               "round": 5,
-              "wallSec": 12.508,
-              "fps": 19.19,
-              "userCpuSec": 155.91,
-              "sysCpuSec": 2.16,
-              "totalCpuSec": 158.06,
-              "peakRssMb": 1566.9,
-              "rootPeakWorkingSetMb": 1566.2,
+              "wallSec": 10.87,
+              "fps": 22.08,
+              "userCpuSec": 161.33,
+              "sysCpuSec": 2.38,
+              "totalCpuSec": 163.7,
+              "peakRssMb": 2179,
+              "rootPeakWorkingSetMb": 1246.1,
               "processes": 1,
               "lingeringProcesses": 0,
               "gpu": {
-                "samples": 12,
+                "samples": 10,
                 "smPct": {
-                  "max": 0,
-                  "mean": 0
+                  "max": 4,
+                  "mean": 1.3
                 },
                 "encPct": {
                   "max": 0,
                   "mean": 0
                 },
                 "decPct": {
-                  "max": 0,
-                  "mean": 0
+                  "max": 14,
+                  "mean": 4.4
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 2.8,
+                "attempts": 1,
+                "waitedSec": 2
               },
               "probed": {
                 "codec": "prores",
@@ -2793,33 +3049,33 @@
           "summary": {
             "wallSec": {
               "runs": 5,
-              "median": 12.51,
-              "min": 12.39,
-              "max": 12.64
+              "median": 10.87,
+              "min": 10.85,
+              "max": 10.91
             },
             "fps": {
               "runs": 5,
-              "median": 19.19,
-              "min": 18.99,
-              "max": 19.37
+              "median": 22.08,
+              "min": 22,
+              "max": 22.13
             },
             "peakRssMb": {
               "runs": 5,
-              "median": 1567.8,
-              "min": 1565.7,
-              "max": 1570.6
+              "median": 2176.8,
+              "min": 2166.6,
+              "max": 2179.6
             },
             "totalCpuSec": {
               "runs": 5,
-              "median": 157.25,
-              "min": 156.23,
-              "max": 158.06
+              "median": 163.22,
+              "min": 163.08,
+              "max": 163.7
             },
             "rootPeakWorkingSetMb": {
               "runs": 5,
-              "median": 1567.3,
-              "min": 1565.1,
-              "max": 1569.3
+              "median": 1246,
+              "min": 1235.4,
+              "max": 1248.3
             }
           }
         },
@@ -2829,29 +3085,34 @@
           "trials": [
             {
               "round": 1,
-              "wallSec": 2.073,
-              "fps": 115.76,
-              "userCpuSec": 9.28,
-              "sysCpuSec": 1.13,
-              "totalCpuSec": 10.41,
-              "peakRssMb": 2286.7,
-              "rootPeakWorkingSetMb": 1608.1,
+              "wallSec": 1.927,
+              "fps": 124.52,
+              "userCpuSec": 1.28,
+              "sysCpuSec": 1.31,
+              "totalCpuSec": 2.59,
+              "peakRssMb": 2623.4,
+              "rootPeakWorkingSetMb": 1171.2,
               "processes": 1,
               "lingeringProcesses": 0,
               "gpu": {
-                "samples": 2,
+                "samples": 1,
                 "smPct": {
-                  "max": 7,
-                  "mean": 7
+                  "max": 16,
+                  "mean": 16
                 },
                 "encPct": {
-                  "max": 48,
-                  "mean": 48
+                  "max": 50,
+                  "mean": 50
                 },
                 "decPct": {
-                  "max": 0,
-                  "mean": 0
+                  "max": 30,
+                  "mean": 30
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 1.7,
+                "attempts": 1,
+                "waitedSec": 2
               },
               "probed": {
                 "codec": "h264",
@@ -2862,8 +3123,8 @@
                 "nbFrames": 240,
                 "duration": 4.004,
                 "audioCodec": "aac",
-                "bitRateMbps": 71.4,
-                "sizeMb": 34.07,
+                "bitRateMbps": 71.3,
+                "sizeMb": 34.03,
                 "yavgSegments": [
                   126.29
                 ]
@@ -2871,29 +3132,34 @@
             },
             {
               "round": 2,
-              "wallSec": 2.062,
-              "fps": 116.38,
-              "userCpuSec": 8.64,
-              "sysCpuSec": 0.89,
-              "totalCpuSec": 9.53,
-              "peakRssMb": 2285.9,
-              "rootPeakWorkingSetMb": 1608.6,
+              "wallSec": 1.929,
+              "fps": 124.44,
+              "userCpuSec": 1.34,
+              "sysCpuSec": 1.47,
+              "totalCpuSec": 2.81,
+              "peakRssMb": 2598.6,
+              "rootPeakWorkingSetMb": 1147.1,
               "processes": 1,
               "lingeringProcesses": 0,
               "gpu": {
-                "samples": 2,
+                "samples": 1,
                 "smPct": {
-                  "max": 7,
-                  "mean": 6.5
+                  "max": 16,
+                  "mean": 16
                 },
                 "encPct": {
-                  "max": 49,
-                  "mean": 49
+                  "max": 50,
+                  "mean": 50
                 },
                 "decPct": {
-                  "max": 0,
-                  "mean": 0
+                  "max": 32,
+                  "mean": 32
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 1,
+                "attempts": 1,
+                "waitedSec": 2
               },
               "probed": {
                 "codec": "h264",
@@ -2904,8 +3170,8 @@
                 "nbFrames": 240,
                 "duration": 4.004,
                 "audioCodec": "aac",
-                "bitRateMbps": 71.4,
-                "sizeMb": 34.07,
+                "bitRateMbps": 71.3,
+                "sizeMb": 34.03,
                 "yavgSegments": [
                   126.29
                 ]
@@ -2913,29 +3179,34 @@
             },
             {
               "round": 3,
-              "wallSec": 2.006,
-              "fps": 119.64,
-              "userCpuSec": 8.25,
-              "sysCpuSec": 0.98,
-              "totalCpuSec": 9.23,
-              "peakRssMb": 2285.4,
-              "rootPeakWorkingSetMb": 1608,
+              "wallSec": 1.946,
+              "fps": 123.36,
+              "userCpuSec": 0.98,
+              "sysCpuSec": 1.13,
+              "totalCpuSec": 2.11,
+              "peakRssMb": 2600.5,
+              "rootPeakWorkingSetMb": 1147,
               "processes": 1,
               "lingeringProcesses": 0,
               "gpu": {
                 "samples": 1,
                 "smPct": {
-                  "max": 7,
-                  "mean": 7
+                  "max": 16,
+                  "mean": 16
                 },
                 "encPct": {
-                  "max": 49,
-                  "mean": 49
+                  "max": 50,
+                  "mean": 50
                 },
                 "decPct": {
-                  "max": 0,
-                  "mean": 0
+                  "max": 31,
+                  "mean": 31
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 4.2,
+                "attempts": 1,
+                "waitedSec": 2
               },
               "probed": {
                 "codec": "h264",
@@ -2946,8 +3217,8 @@
                 "nbFrames": 240,
                 "duration": 4.004,
                 "audioCodec": "aac",
-                "bitRateMbps": 71.4,
-                "sizeMb": 34.07,
+                "bitRateMbps": 71.3,
+                "sizeMb": 34.03,
                 "yavgSegments": [
                   126.29
                 ]
@@ -2955,29 +3226,34 @@
             },
             {
               "round": 4,
-              "wallSec": 2.066,
-              "fps": 116.17,
-              "userCpuSec": 9.05,
-              "sysCpuSec": 1.17,
-              "totalCpuSec": 10.22,
-              "peakRssMb": 2286.4,
-              "rootPeakWorkingSetMb": 1608.3,
+              "wallSec": 1.923,
+              "fps": 124.77,
+              "userCpuSec": 1.75,
+              "sysCpuSec": 1.28,
+              "totalCpuSec": 3.03,
+              "peakRssMb": 2600.9,
+              "rootPeakWorkingSetMb": 1147,
               "processes": 1,
               "lingeringProcesses": 0,
               "gpu": {
-                "samples": 2,
+                "samples": 1,
                 "smPct": {
-                  "max": 7,
-                  "mean": 6
+                  "max": 15,
+                  "mean": 15
                 },
                 "encPct": {
-                  "max": 49,
-                  "mean": 49
+                  "max": 50,
+                  "mean": 50
                 },
                 "decPct": {
-                  "max": 0,
-                  "mean": 0
+                  "max": 30,
+                  "mean": 30
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 2.9,
+                "attempts": 1,
+                "waitedSec": 2
               },
               "probed": {
                 "codec": "h264",
@@ -2988,8 +3264,8 @@
                 "nbFrames": 240,
                 "duration": 4.004,
                 "audioCodec": "aac",
-                "bitRateMbps": 71.4,
-                "sizeMb": 34.07,
+                "bitRateMbps": 71.3,
+                "sizeMb": 34.03,
                 "yavgSegments": [
                   126.29
                 ]
@@ -2997,29 +3273,34 @@
             },
             {
               "round": 5,
-              "wallSec": 2.057,
-              "fps": 116.7,
-              "userCpuSec": 9.03,
-              "sysCpuSec": 1.2,
-              "totalCpuSec": 10.23,
-              "peakRssMb": 2286.2,
-              "rootPeakWorkingSetMb": 1608.2,
+              "wallSec": 1.923,
+              "fps": 124.8,
+              "userCpuSec": 1.2,
+              "sysCpuSec": 1.09,
+              "totalCpuSec": 2.3,
+              "peakRssMb": 2660.4,
+              "rootPeakWorkingSetMb": 1206.9,
               "processes": 1,
               "lingeringProcesses": 0,
               "gpu": {
-                "samples": 2,
+                "samples": 1,
                 "smPct": {
-                  "max": 35,
-                  "mean": 21
+                  "max": 16,
+                  "mean": 16
                 },
                 "encPct": {
-                  "max": 49,
-                  "mean": 49
+                  "max": 50,
+                  "mean": 50
                 },
                 "decPct": {
-                  "max": 0,
-                  "mean": 0
+                  "max": 31,
+                  "mean": 31
                 }
+              },
+              "idle": {
+                "cpuBusyPct": 1.4,
+                "attempts": 1,
+                "waitedSec": 2
               },
               "probed": {
                 "codec": "h264",
@@ -3030,8 +3311,8 @@
                 "nbFrames": 240,
                 "duration": 4.004,
                 "audioCodec": "aac",
-                "bitRateMbps": 71.4,
-                "sizeMb": 34.07,
+                "bitRateMbps": 71.3,
+                "sizeMb": 34.03,
                 "yavgSegments": [
                   126.29
                 ]
@@ -3047,8 +3328,8 @@
             "nbFrames": 240,
             "duration": 4.004,
             "audioCodec": "aac",
-            "bitRateMbps": 71.4,
-            "sizeMb": 34.07,
+            "bitRateMbps": 71.3,
+            "sizeMb": 34.03,
             "yavgSegments": [
               126.29
             ]
@@ -3056,33 +3337,33 @@
           "summary": {
             "wallSec": {
               "runs": 5,
-              "median": 2.06,
-              "min": 2.01,
-              "max": 2.07
+              "median": 1.93,
+              "min": 1.92,
+              "max": 1.95
             },
             "fps": {
               "runs": 5,
-              "median": 116.38,
-              "min": 115.76,
-              "max": 119.64
+              "median": 124.52,
+              "min": 123.36,
+              "max": 124.8
             },
             "peakRssMb": {
               "runs": 5,
-              "median": 2286.2,
-              "min": 2285.4,
-              "max": 2286.7
+              "median": 2600.9,
+              "min": 2598.6,
+              "max": 2660.4
             },
             "totalCpuSec": {
               "runs": 5,
-              "median": 10.22,
-              "min": 9.23,
-              "max": 10.41
+              "median": 2.59,
+              "min": 2.11,
+              "max": 3.03
             },
             "rootPeakWorkingSetMb": {
               "runs": 5,
-              "median": 1608.2,
-              "min": 1608,
-              "max": 1608.6
+              "median": 1147.1,
+              "min": 1147,
+              "max": 1206.9
             }
           }
         }
