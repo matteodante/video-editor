@@ -22,6 +22,8 @@ import time
 from ctypes import wintypes
 
 CREATE_SUSPENDED = 0x4
+PROCESS_TERMINATE = 0x1
+PROCESS_SET_QUOTA = 0x100
 STARTF_USESTDHANDLES = 0x100
 HANDLE_FLAG_INHERIT = 0x1
 JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
@@ -136,6 +138,8 @@ k32.CreateProcessW.argtypes = [
     wintypes.DWORD, ctypes.c_void_p, wintypes.LPCWSTR, ctypes.c_void_p, ctypes.c_void_p,
 ]
 k32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+k32.OpenProcess.restype = wintypes.HANDLE
+k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
 k32.ResumeThread.argtypes = [wintypes.HANDLE]
 k32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
 k32.WaitForSingleObject.restype = wintypes.DWORD
@@ -152,6 +156,16 @@ k32.K32GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintyp
 def check(ok, what):
     if not ok:
         raise ctypes.WinError(ctypes.get_last_error(), what)
+
+
+def kill_on_close_job():
+    """A job whose processes die when this helper's handle closes, even if the helper is killed."""
+    job = k32.CreateJobObjectW(None, None)
+    check(job, 'CreateJobObjectW')
+    limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    check(k32.SetInformationJobObject(job, JOB_EXTENDED_LIMIT, ctypes.byref(limits), ctypes.sizeof(limits)), 'SetInformationJobObject')
+    return job
 
 
 def query_job(job, info_class, struct):
@@ -173,6 +187,12 @@ class GpuSampler:
             [smi, 'dmon', '-s', 'u', '-d', '1'],
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
         )
+        # Its own job, not the measured one: it is not counted, and it cannot outlive a killed helper.
+        self.job = kill_on_close_job()
+        handle = k32.OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, False, self.proc.pid)
+        if handle:
+            k32.AssignProcessToJobObject(self.job, handle)
+            k32.CloseHandle(handle)
         self.first_row = threading.Event()
         threading.Thread(target=self._read, daemon=True).start()
         self.first_row.wait(5.0)
@@ -214,13 +234,9 @@ def main():
     exe = shutil.which(cmd[0]) or cmd[0]
     cmdline = ctypes.create_unicode_buffer(subprocess.list2cmdline([exe, *cmd[1:]]))
 
-    job = k32.CreateJobObjectW(None, None)
-    check(job, 'CreateJobObjectW')
-    limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
-    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-    check(k32.SetInformationJobObject(job, JOB_EXTENDED_LIMIT, ctypes.byref(limits), ctypes.sizeof(limits)), 'SetInformationJobObject')
+    job = kill_on_close_job()
 
-    std = [k32.GetStdHandle(n & 0xFFFFFFFF) for n in (-10, -11, -12)]
+    std =[k32.GetStdHandle(n & 0xFFFFFFFF) for n in (-10, -11, -12)]
     for h in std:
         if h:
             k32.SetHandleInformation(h, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT)

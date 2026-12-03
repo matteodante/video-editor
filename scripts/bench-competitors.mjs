@@ -1267,7 +1267,7 @@ async function main() {
                 contenders: [
                   {
                     id: 'ffmpeg-nvenc-hevc10',
-                    unavailable: nvenc.hevc10 ? null : `hevc_nvenc Main 10 does not run with ${FFMPEG}`,
+                    unavailable: nvenc.hevc10 ? null : `hevc_nvenc Main 10 does not run with the FFmpeg in versions.ffmpeg`,
                     label: 'FFmpeg NVENC HEVC 10-bit, preset p4 (ungraded ceiling)',
                     ext: '.mp4',
                     run: (outPath) =>
@@ -1288,7 +1288,7 @@ async function main() {
                   },
                   {
                     id: 'ffmpeg-nvenc-h264',
-                    unavailable: nvenc.h264 ? null : `h264_nvenc does not run with ${FFMPEG}`,
+                    unavailable: nvenc.h264 ? null : `h264_nvenc does not run with the FFmpeg in versions.ffmpeg`,
                     label: 'FFmpeg NVENC H.264 8-bit, preset p4 (ungraded ceiling)',
                     ext: '.mp4',
                     run: (outPath) =>
@@ -1421,15 +1421,7 @@ async function main() {
         effectcraft: ecBin ? readVersion(ecBin) : null,
         ffmpeg: tryExec(FFMPEG, ['-hide_banner', '-version']).split(/\r?\n/)[0] || null,
       },
-      config: {
-        runs,
-        warmup,
-        addonPath,
-        mediaDir: mediaDir ? path.resolve(mediaDir) : 'synthetic',
-        ffmpeg: FFMPEG,
-        filmcraft: fcBin,
-        effectcraft: ecBin,
-      },
+      config: { runs, warmup, addonPath, mediaDir: mediaDir ? path.resolve(mediaDir) : 'synthetic' },
       workloads: workloadReports,
     }
 
