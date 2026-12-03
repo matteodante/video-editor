@@ -233,14 +233,18 @@ describe('engine-worker renderProjectFrame & preload', () => {
           mediaFiles: { m1: '/tmp/a.mp4' },
         },
       })
-      await new Promise((r) => setTimeout(r, 30))
-
-      expect(port.postMessage).toHaveBeenCalledWith({
-        type: 'renderProjectFrameResult',
-        id: 42,
-        dataUri: `data:image/png;base64,${Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString('base64')}`,
-      })
-      await expect(fs.stat(createdDirs[0]!)).rejects.toThrow()
+      // the temp dir goes after the reply: wait for both rather than for a fixed time
+      await vi.waitFor(
+        async () => {
+          expect(port.postMessage).toHaveBeenCalledWith({
+            type: 'renderProjectFrameResult',
+            id: 42,
+            dataUri: `data:image/png;base64,${Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString('base64')}`,
+          })
+          await expect(fs.stat(createdDirs[0]!)).rejects.toThrow()
+        },
+        { timeout: 5000 },
+      )
 
       // Error case also cleans up temp dir
       shouldFailRender = true
@@ -252,13 +256,17 @@ describe('engine-worker renderProjectFrame & preload', () => {
           frame: 8,
         },
       })
-      await new Promise((r) => setTimeout(r, 30))
-      expect(port.postMessage).toHaveBeenCalledWith({
-        type: 'error',
-        id: 43,
-        message: 'render boom',
-      })
-      await expect(fs.stat(createdDirs[1]!)).rejects.toThrow()
+      await vi.waitFor(
+        async () => {
+          expect(port.postMessage).toHaveBeenCalledWith({
+            type: 'error',
+            id: 43,
+            message: 'render boom',
+          })
+          await expect(fs.stat(createdDirs[1]!)).rejects.toThrow()
+        },
+        { timeout: 5000 },
+      )
 
       // Partial open failure closes NativePlayback instead of leaking it
       const closeSpy = vi.fn()
@@ -281,13 +289,17 @@ describe('engine-worker renderProjectFrame & preload', () => {
           devicePixelRatio: 1,
         },
       })
-      await new Promise((r) => setTimeout(r, 30))
-      expect(closeSpy).toHaveBeenCalledTimes(1)
-      expect(port.postMessage).toHaveBeenCalledWith({
-        type: 'error',
-        id: 44,
-        message: 'bad snapshot',
-      })
+      await vi.waitFor(
+        () => {
+          expect(closeSpy).toHaveBeenCalledTimes(1)
+          expect(port.postMessage).toHaveBeenCalledWith({
+            type: 'error',
+            id: 44,
+            message: 'bad snapshot',
+          })
+        },
+        { timeout: 5000 },
+      )
     } finally {
       ;(process as unknown as { parentPort?: unknown }).parentPort = origParentPort
       if (origAddon === undefined) delete process.env.EDITOR_ENGINE_ADDON
