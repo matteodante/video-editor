@@ -26,6 +26,9 @@ pub const DEFAULT_MAX_DECODERS: usize = 8;
 /// Maximum total GPU memory for cached decoded `Rgba16Float` frames per project (256 MB, M8b).
 pub const DEFAULT_FRAME_CACHE_BYTES: usize = 256 * 1024 * 1024;
 
+/// The format of a video layer's decoded pictures and their backing textures: linear, in half floats.
+pub const FRAME_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+
 /// A frame of a video layer: converted to a picture, and its size.
 #[derive(Clone)]
 pub struct VideoFrame {
@@ -884,7 +887,7 @@ impl<'a> Videos<'a> {
                     mip_level_count: 1,
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D2,
-                    format: wgpu::TextureFormat::Rgba16Float,
+                    format: FRAME_FORMAT,
                     usage: wgpu::TextureUsages::STORAGE_BINDING
                         | wgpu::TextureUsages::TEXTURE_BINDING,
                     view_formats: &[],

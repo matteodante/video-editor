@@ -97,6 +97,21 @@ impl ProjectSetup {
         self.size
             .unwrap_or((self.project.width, self.project.height))
     }
+
+    /// Asks the stage provider to warm the stabilized clips from the project's start, and returns what it asked for.
+    /// The producer asks while it makes the scene. An opener holding the setup before the GPU device asks first, so the
+    /// stabilizer's analysis (CPU threads, about 0.75 s for a 4K drone clip) runs while the device and the shaders are
+    /// made; the producer's ask then finds those clips in flight.
+    pub fn prewarm_stages(&self) -> Vec<VideoStagePrewarm> {
+        let Some(provider) = &self.stage_provider else {
+            return Vec::new();
+        };
+        let prewarms = collect_stage_prewarms(&self.project, &self.files, 0);
+        if !prewarms.is_empty() {
+            provider.prewarm_video_stages(&prewarms);
+        }
+        prewarms
+    }
 }
 
 /// A frame the GPU has finished, for the shell.
@@ -615,6 +630,9 @@ where
         let frames = setup.project.length_in_frames();
         if frames <= 0 {
             return Err(EngineError("a project of no frames".into()));
+        }
+        if let Some(provider) = &setup.stage_provider {
+            provider.prewarm_gpu_stages(&gpu.device, crate::video::FRAME_FORMAT, PICTURE);
         }
         let audio = setup
             .project
@@ -1778,16 +1796,25 @@ impl ProjectKits {
         let compositor = Compositor::new(device, PICTURE);
         let pool = compositor.pool().clone();
         let pin = PinWarper::with_pool(device, PICTURE, pool.clone());
-        // the effects and the transitions compile side by side, each on several threads: about 270 ms cold on the
-        // PC's D3D12, where one pipeline after the other took about a second
-        let (effects, transitions) = std::thread::scope(|scope| {
+        // the effects, the transitions and the texts' vello pipelines compile side by side, each on several threads:
+        // about 270 ms cold on the PC's D3D12, where one pipeline after the other took about a second (vello's alone,
+        // left to the first text drawn, held the first frame about 0.2 s)
+        let (effects, transitions, texts) = std::thread::scope(|scope| {
             let transitions = scope.spawn(|| Transitions::with_pool(device, PICTURE, pool.clone()));
+            let texts = scope.spawn(|| {
+                let texts = Texts::new(device, PICTURE);
+                texts.warm(device, &gpu.queue);
+                texts
+            });
             let effects =
                 Effects::with_pool_and_color_spaces(device, PICTURE, pool.clone(), color_spaces);
             let transitions = transitions
                 .join()
                 .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
-            (effects, transitions)
+            let texts = texts
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+            (effects, transitions, texts)
         });
         let effects = effects.map_err(|e| EngineError(format!("0.1.11's effect shaders: {e}")))?;
         let transitions =
@@ -1798,7 +1825,7 @@ impl ProjectKits {
             compositor,
             pin,
             effects,
-            texts: Texts::new(device, PICTURE),
+            texts,
             transitions,
         })
     }
@@ -1832,6 +1859,7 @@ fn serve_project<P: FramePresenter>(
     readback_pool: Arc<Mutex<Vec<wgpu::Buffer>>>,
 ) {
     let size = setup.render_size();
+    let initial_prewarms = setup.prewarm_stages();
     let ProjectSetup {
         project,
         files,
@@ -1863,15 +1891,6 @@ fn serve_project<P: FramePresenter>(
         })
         .collect();
     let offline_slate = crate::scene::offline_slate_picture(device, &gpu.queue);
-    let initial_prewarms = if let Some(provider) = &stage_provider {
-        let prewarms = collect_stage_prewarms(&project, &files, 0);
-        if !prewarms.is_empty() {
-            provider.prewarm_video_stages(&prewarms);
-        }
-        prewarms
-    } else {
-        Vec::new()
-    };
     let videos = Videos::new(device, &gpu.queue, importer, files)
         .with_offline_slate(Some(offline_slate.clone()))
         .with_preview_size(size)

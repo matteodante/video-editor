@@ -130,6 +130,11 @@ impl Texts {
         }
     }
 
+    /// Compiles the painter's vello pipelines now rather than at the first text drawn ([`TextPainter::warm`]).
+    pub fn warm(&self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        self.painter.borrow_mut().warm(device, queue);
+    }
+
     pub fn kit<'a>(&'a self, queue: &'a wgpu::Queue) -> TextKit<'a> {
         TextKit {
             queue,

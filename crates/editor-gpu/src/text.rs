@@ -1,7 +1,7 @@
 //! Vello-based text, vector, and shadow rasterizer outputting straight-alpha `Picture`s in
 //! `Compositor`'s format (`Rgba16Float`), with 2-pass separable Gaussian shadows (supporting
-//! fractional offsets), 64 px quantized max-8 LRU `vello_gpu::Renderer` instances, and a bounded
-//! static picture LRU cache (64 MiB / 32 entries).
+//! fractional offsets), one `vello_gpu::Renderer` for every picture size (a depth buffer per 64 px
+//! quantized size, max-8 LRU), and a bounded static picture LRU cache (64 MiB / 32 entries).
 
 use crate::compositing::Picture;
 use crate::pool::TexturePool;
@@ -14,7 +14,7 @@ use vello_gpu::kurbo::{
 };
 use vello_gpu::peniko::{Color, ColorStop, Fill, Gradient};
 
-const MAX_RENDERERS: usize = 8;
+const MAX_DEPTHS: usize = 8;
 const MAX_CACHE_ENTRIES: usize = 32;
 const MAX_CACHE_BYTES: usize = 64 * 1024 * 1024;
 
@@ -286,11 +286,11 @@ fn fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 }
 ";
 
-/// vello's renderer for one quantized picture size, with its resources and depth buffer.
-struct Sized {
+/// vello's renderer and its resources. Its pipelines depend only on the target's format (the target's size is a
+/// uniform it sets at each render), so one serves every picture size.
+struct Vello {
     renderer: vello_gpu::Renderer,
     resources: vello_gpu::Resources,
-    depth: wgpu::TextureView,
 }
 
 /// A fullscreen pass's pipeline and the layout of its bind group (a texture, then a uniform buffer when it has one).
@@ -305,8 +305,8 @@ struct CachedPicture {
     picture: Picture,
 }
 
-/// Draws texts' and shapes' pictures; one per engine, with bounded max-8 quantized vello renderers
-/// and a bounded 64 MiB / 32-entry static picture LRU cache.
+/// Draws texts' and shapes' pictures; one per engine, with one vello renderer (made by [`Self::warm`] or the first
+/// picture drawn), a depth buffer per quantized size (max 8) and a bounded 64 MiB / 32-entry static picture LRU cache.
 pub struct TextPainter {
     format: wgpu::TextureFormat,
     straighten: Pass,
@@ -314,7 +314,9 @@ pub struct TextPainter {
     lay: Pass,
     mask_combine: Pass,
     pool: TexturePool,
-    renderers: Vec<((u16, u16), Sized)>,
+    vello: Option<Vello>,
+    /// The depth buffer of each quantized picture size, the most recently used last.
+    depths: Vec<((u16, u16), wgpu::TextureView)>,
     cache: Vec<CachedPicture>,
     cache_bytes: usize,
 }
@@ -619,7 +621,8 @@ impl TextPainter {
             ),
             mask_combine,
             pool,
-            renderers: Vec::new(),
+            vello: None,
+            depths: Vec::new(),
             cache: Vec::new(),
             cache_bytes: 0,
         }
@@ -661,42 +664,54 @@ impl TextPainter {
         });
     }
 
-    fn sized(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        (w, h): (u16, u16),
-    ) -> &mut Sized {
-        if let Some(pos) = self.renderers.iter().position(|(k, _)| *k == (w, h)) {
-            let entry = self.renderers.remove(pos);
-            self.renderers.push(entry);
-        } else {
-            if self.renderers.len() >= MAX_RENDERERS {
-                self.renderers.remove(0);
-            }
+    /// Compiles vello's pipelines now rather than at the first picture drawn (about 0.2 s on the PC's D3D12).
+    pub fn warm(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        self.vello(device, queue);
+    }
+
+    fn vello(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) -> &mut Vello {
+        self.vello.get_or_insert_with(|| {
+            // the size only seeds the target-size uniform, which each render sets to its target's
             let (renderer, resources) = vello_gpu::Renderer::new(
                 device,
                 queue,
                 &vello_gpu::RenderTargetConfig {
                     format: wgpu::TextureFormat::Rgba8Unorm,
-                    width: w,
-                    height: h,
+                    width: 1,
+                    height: 1,
                 },
             );
-            let depth = renderer.create_depth_texture_view(&vello_gpu::RenderSize {
-                width: w,
-                height: h,
-            });
-            self.renderers.push((
-                (w, h),
-                Sized {
-                    renderer,
-                    resources,
-                    depth,
-                },
-            ));
+            Vello {
+                renderer,
+                resources,
+            }
+        })
+    }
+
+    /// The depth buffer for pictures of `size`.
+    fn depth(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        (w, h): (u16, u16),
+    ) -> wgpu::TextureView {
+        if let Some(pos) = self.depths.iter().position(|(k, _)| *k == (w, h)) {
+            let entry = self.depths.remove(pos);
+            self.depths.push(entry);
+        } else {
+            if self.depths.len() >= MAX_DEPTHS {
+                self.depths.remove(0);
+            }
+            let depth = self
+                .vello(device, queue)
+                .renderer
+                .create_depth_texture_view(&vello_gpu::RenderSize {
+                    width: w,
+                    height: h,
+                });
+            self.depths.push(((w, h), depth));
         }
-        &mut self.renderers.last_mut().expect("just inserted").1
+        self.depths.last().expect("just inserted").1.clone()
     }
 
     /// `scene` rendered by vello into `target`, cleared first or drawn over it, and submitted (vello writes its buffers
@@ -710,21 +725,22 @@ impl TextPainter {
         target: &wgpu::TextureView,
         clear: bool,
     ) -> Result<(), String> {
-        let sized = self.sized(device, queue, size);
+        let depth = self.depth(device, queue, size);
+        let vello = self.vello(device, queue);
         let mut encoder = device.create_command_encoder(&Default::default());
         let mut options = vello_gpu::RenderOptions::default();
         if !clear {
             options.target_init = vello_gpu::TargetInit::SrcOver;
         }
-        sized
+        vello
             .renderer
             .render(
                 scene,
-                &mut sized.resources,
+                &mut vello.resources,
                 &mut encoder,
                 vello_gpu::RenderTarget {
                     view: target,
-                    depth_view: Some(&sized.depth),
+                    depth_view: Some(&depth),
                 },
                 &vello_gpu::TextureBindings::new(),
                 options,
@@ -1331,7 +1347,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[test]
-    fn bounds_renderers_and_caches_static_pictures_with_gaussian_shadows() {
+    fn bounds_depths_and_caches_static_pictures_with_gaussian_shadows() {
         let gpu = Gpu::new(true).expect("GPU");
         let errors = Arc::new(AtomicUsize::new(0));
         let count = Arc::clone(&errors);
@@ -1364,7 +1380,7 @@ mod tests {
             ],
         };
 
-        // 15 distinct 64 px size buckets should never let `renderers` exceed MAX_RENDERERS (8)
+        // 15 distinct 64 px size buckets should never let `depths` exceed MAX_DEPTHS (8)
         for i in 0..15u32 {
             let w = 100 + i * 70;
             let h = 100 + i * 70;
@@ -1373,9 +1389,9 @@ mod tests {
                 .expect("paint");
         }
         assert!(
-            painter.renderers.len() <= MAX_RENDERERS,
-            "renderers should be bounded to {MAX_RENDERERS}, got {}",
-            painter.renderers.len()
+            painter.depths.len() <= MAX_DEPTHS,
+            "depth buffers should be bounded to {MAX_DEPTHS}, got {}",
+            painter.depths.len()
         );
 
         // Repeat paint at identical size hits static picture cache without growing cache len

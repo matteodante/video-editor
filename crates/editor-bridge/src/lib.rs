@@ -394,7 +394,6 @@ pub fn open_project(description: ProjectDescription) -> Result<EnginePlayback> {
         )),
         _ => None,
     };
-    let device = EngineDevice::shared().map_err(reason)?;
     // Merge embedded project.media native disk paths with explicit host media overrides (explicit wins).
     let mut merged = project.media.clone();
     merged.extend(description.media);
@@ -411,15 +410,19 @@ pub fn open_project(description: ProjectDescription) -> Result<EnginePlayback> {
             files.insert(id, file);
         }
     }
+    let setup = ProjectSetup {
+        project,
+        files,
+        pictures,
+        size,
+        stage_provider: registered_stage_provider(),
+    };
+    // the stabilizer's analysis starts before the device and the shaders, which it then runs beside
+    setup.prewarm_stages();
+    let device = EngineDevice::shared().map_err(reason)?;
     EnginePlayback::open_project_with_color_spaces(
         device,
-        ProjectSetup {
-            project,
-            files,
-            pictures,
-            size,
-            stage_provider: registered_stage_provider(),
-        },
+        setup,
         registered_color_spaces(),
         description.ring,
     )

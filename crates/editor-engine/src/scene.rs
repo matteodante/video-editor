@@ -319,8 +319,21 @@ pub trait ClipStageProvider: Send + Sync {
         req: &VideoStageRequest<'_>,
     ) -> Result<StageOutput, String>;
 
-    /// Optionally warms CPU/metadata caches for stabilized clips on a background thread.
+    /// Optionally warms CPU/metadata caches for stabilized clips on a background thread. A newer list replaces the
+    /// pending one; clips already in flight or cached are skipped, so asking twice for the same clips costs nothing.
     fn prewarm_video_stages(&self, _requests: &[VideoStagePrewarm]) {}
+
+    /// Optionally compiles the GPU stages of the clips being warmed on `device`, reading pictures in `input` and
+    /// writing them in `output` (the formats [`Self::apply_video_stage`] will be given), so the first frame does not
+    /// wait for their pipelines. Called once the device exists, before or after the clips' warming has read what each
+    /// stage needs.
+    fn prewarm_gpu_stages(
+        &self,
+        _device: &wgpu::Device,
+        _input: wgpu::TextureFormat,
+        _output: wgpu::TextureFormat,
+    ) {
+    }
 
     /// Updates the host-managed cache directory used for external stage sidecars.
     fn set_cache_dir(&self, _dir: Option<std::path::PathBuf>) {}

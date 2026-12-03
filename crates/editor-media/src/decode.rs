@@ -10,14 +10,13 @@
 //! the layout a hardware frame's planes have), a type the GPU's import of a hardware surface does not take: whoever
 //! opens one says so by name and uploads its frames (`editor_engine::source` holds the one opening policy).
 
-use crate::index::VideoIndex;
 use editor_ffmpeg_sys as ff;
 use editor_types::{
     ColorInfo, FrameInfo, Matrix, PixelFormat, Primaries, Range, Rational, Transfer,
 };
 use std::ffi::{CStr, CString, c_void};
 use std::fmt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::ptr;
 
 /// Frames a caller may hold at once besides the decoder's own references, decoded and not yet imported: the decode
@@ -479,14 +478,12 @@ type Found<T> = (Option<T>, Option<T>, Option<T>);
 
 /// One file's best video stream, decoded in presentation order.
 pub struct VideoDecoder {
-    path: PathBuf,
     format: *mut ff::AVFormatContext,
     codec: *mut ff::AVCodecContext,
     packet: *mut ff::AVPacket,
     frame: *mut ff::AVFrame,
     stream_index: i32,
     info: StreamInfo,
-    index: Option<Box<VideoIndex>>,
     draining: bool,
     finished: bool,
     /// Decoding in software (a [`SoftwareDecoder`]'s), and its check mutation.
@@ -553,10 +550,6 @@ impl SoftwareDecoder {
 
     pub fn seek(&mut self, seconds: f64) -> Result<(), DecodeError> {
         self.0.seek(seconds)
-    }
-
-    pub fn build_index(&mut self) -> Result<&VideoIndex, DecodeError> {
-        self.0.build_index()
     }
 
     pub fn set_skip_nonkey(&mut self, skip_nonkey: bool) {
@@ -683,7 +676,6 @@ impl VideoDecoder {
         let c_path = CString::new(path.to_string_lossy().as_bytes())
             .map_err(|_| plain_error("open", "path has a NUL"))?;
         let mut decoder = VideoDecoder {
-            path: path.to_path_buf(),
             format: ptr::null_mut(),
             codec: ptr::null_mut(),
             packet: ptr::null_mut(),
@@ -697,7 +689,6 @@ impl VideoDecoder {
                 frame_rate: None,
                 duration_seconds: None,
             },
-            index: None,
             draining: false,
             finished: false,
             software: backend.is_none(),
@@ -979,7 +970,9 @@ impl VideoDecoder {
     /// and, when there is none (the request is before the stream's first frame), the first frame decoded. A keyframe
     /// found by the seek may still come after `seconds` in presentation (an index by decoding time, or an open GOP whose
     /// leading pictures the decoder drops after a seek): then the seek goes further back, a second, two, four, ...,
-    /// until a frame at or before `target` comes first or the stream's start is reached.
+    /// until a frame at or before `target` comes first or the stream's start is reached. The seek uses the container's
+    /// own index (an MP4's sample table, read with its header), never a scan of the file's packets: that reads the
+    /// whole file before the first frame (0.4 s for a 2.3 GB 4K clip already in the page cache).
     fn last_at_or_before<T: Taken>(
         &mut self,
         seconds: f64,
@@ -987,14 +980,6 @@ impl VideoDecoder {
     ) -> Result<(Option<T>, Option<T>), DecodeError> {
         let (last, first, _) = self.last_and_ahead(seconds, target)?;
         Ok((last, first))
-    }
-
-    /// Explicitly builds (or returns) the demux-only packet PTS/keyframe index for O(log N) VFR seeking.
-    pub fn build_index(&mut self) -> Result<&VideoIndex, DecodeError> {
-        if self.index.is_none() {
-            self.index = Some(Box::new(VideoIndex::build(&self.path)?));
-        }
-        Ok(self.index.as_deref().expect("index populated"))
     }
 
     /// When `skip_nonkey` is true, asks FFmpeg to discard non-reference/non-key frames for fast filmstrip seeks.
@@ -1017,18 +1002,9 @@ impl VideoDecoder {
         target: f64,
     ) -> Result<Found<T>, DecodeError> {
         let tb = self.info.time_base.as_f64();
-        if self.index.is_none() {
-            self.index = VideoIndex::build(&self.path).ok().map(Box::new);
-        }
-        let anchor = self
-            .index
-            .as_ref()
-            .and_then(|idx| idx.keyframe_pts_at_or_before(seconds))
-            .map(|pts| (pts as f64 * tb).min(seconds))
-            .unwrap_or(seconds);
         let mut back = 0.0;
         loop {
-            let from = anchor - back;
+            let from = seconds - back;
             self.seek(from)?;
             let Some(first) = self.next_of::<T>()? else {
                 return Ok((None, None, None));
@@ -1239,6 +1215,83 @@ mod memory_planes_tests {
             }
             [luma, chroma]
         }
+    }
+
+    /// Every frame of `fixture`, asked at its own time and halfway to the next, in an order that seeks backwards and
+    /// forwards, is the picture a decode from the start gives there, with the next one ahead. A time before the first
+    /// frame gives the first, with nothing ahead (the first is itself the frame past the time); a time past the last
+    /// gives the last, with nothing ahead.
+    fn assert_every_frame_through_the_seek(fixture: &str, count: usize) {
+        let clip = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../editor-engine/tests/fixtures")
+            .join(fixture);
+        let mut sequential = SoftwareDecoder::open(&clip).expect("open the fixture");
+        let tb = sequential.info().time_base.as_f64();
+        let mut frames = Vec::new();
+        while let Some(frame) = sequential.next_frame().expect("decode in order") {
+            frames.push(frame);
+        }
+        assert_eq!(frames.len(), count);
+        assert!(frames.windows(2).all(|w| w[0].info.pts < w[1].info.pts));
+        let time = |k: usize| frames[k].info.pts as f64 * tb;
+
+        let mut seeking = SoftwareDecoder::open(&clip).expect("open the fixture");
+        let mut check = |seconds: f64, k: usize, ahead_k: Option<usize>| {
+            let shown = seeking
+                .frame_at(seconds)
+                .expect("frame_at")
+                .expect("a frame");
+            assert_eq!(
+                shown.info.pts, frames[k].info.pts,
+                "{fixture}: frame {k} asked at {seconds} s"
+            );
+            assert!(
+                shown.planes == frames[k].planes,
+                "{fixture}: frame {k}'s picture at {seconds} s"
+            );
+            let (shown, ahead) = seeking.sample_and_ahead(seconds).expect("sample_and_ahead");
+            let shown = shown.expect("a frame");
+            assert_eq!(
+                shown.info.pts, frames[k].info.pts,
+                "{fixture}: frame {k} at {seconds} s"
+            );
+            assert!(
+                shown.planes == frames[k].planes,
+                "{fixture}: frame {k}'s picture at {seconds} s"
+            );
+            let next = ahead_k.map(|n| &frames[n]);
+            assert_eq!(
+                ahead.as_ref().map(|f| f.info.pts),
+                next.map(|f| f.info.pts),
+                "{fixture}: ahead of frame {k} at {seconds} s"
+            );
+            assert!(
+                ahead.map(|f| f.planes) == next.map(|f| f.planes.clone()),
+                "{fixture}: after {k}"
+            );
+        };
+        for k in (0..count).map(|i| (i * 37) % count) {
+            let ahead_k = (k + 1 < count).then_some(k + 1);
+            check(time(k), k, ahead_k);
+            let halfway = ahead_k.map_or(1.0 / 60.0, |n| (time(n) - time(k)) / 2.0);
+            check(time(k) + halfway, k, ahead_k);
+        }
+        check(time(0) - 1.0, 0, None);
+        check(time(count - 1) + 5.0, count - 1, None);
+        check(time(0), 0, Some(1));
+    }
+
+    /// In the B-frame fixture a keyframe's leading pictures come before it on screen and are dropped after a seek to
+    /// it, so the seek for frame 23 lands on keyframe 24, whose picture comes after the time, and must go back a second.
+    #[test]
+    fn frame_at_lands_on_every_frame_of_a_stream_with_b_frames() {
+        assert_every_frame_through_the_seek("testsrc2-256x144-30fps-bframes.mp4", 60);
+    }
+
+    /// The same at a variable frame rate: 20 frames at 30 fps, 20 at 60, 20 at 24, with B-frames and open GOPs.
+    #[test]
+    fn frame_at_lands_on_every_frame_of_a_variable_frame_rate_stream() {
+        assert_every_frame_through_the_seek("testsrc2-256x144-vfr.mp4", 60);
     }
 
     #[test]
