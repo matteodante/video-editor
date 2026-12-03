@@ -17,7 +17,9 @@
  * meaning in-process export wall time), measured by `/usr/bin/time -l` on macOS and by
  * `scripts/bench-wintime.py` (a Windows job object) on Windows: peak memory of the process tree per
  * workload, and CPU per run from the worker's own CPU counters. Every FFmpeg baseline run is measured
- * the same way. The parent verifies every exported file with ffprobe after the worker exits.
+ * the same way. The parent verifies every exported file with ffprobe after the worker exits. Each timed export and
+ * each timed baseline run starts only once the whole machine's CPU is idle (`scripts/bench-load.mjs`); the load it
+ * started on is in its row's `trials`.
  *
  * Examples:
  *   node scripts/bench-showcase.mjs
@@ -27,6 +29,8 @@
  * Flags: --runs=N --warmup=N (or --no-warmup) --ffmpeg=PATH (ffprobe from the same folder) --keep-tmp
  *        --out-json=PATH | --out-json=auto (docs/bench-data/showcase-<machine id>.json)
  *        --machine-id=ID --machine-label=TEXT (override the detected ones)
+ *        --x265-runs=N (default min(runs, 3): the CPU libx265 baseline takes minutes a run)
+ *        --max-idle-load=PCT (default 5) --idle-attempts=N (default 40): the idle gate before each timed run
  */
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -35,6 +39,7 @@ import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { idleGateFromArgs, loadSnapshot, waitForIdle } from './bench-load.mjs'
 
 const __filename = fileURLToPath(import.meta.url)
 const ROOT_DIR = path.resolve(path.dirname(__filename), '..')
@@ -177,32 +182,6 @@ const MEASUREMENT = {
       'PeakJobMemoryUsed: peak private memory committed by the whole tree at one time (commit, not resident set; GPU VRAM is not counted). rootPeakWorkingSetMb is the top process peak working set',
   },
 }[process.platform] || { wrapper: 'none (worker process.resourceUsage)', cpu: 'worker only', memory: 'worker maxRSS' }
-
-function gpuState() {
-  const line = tryExec('nvidia-smi', [
-    '--query-gpu=temperature.gpu,utilization.gpu,pstate,clocks.sm,encoder.stats.sessionCount',
-    '--format=csv,noheader,nounits',
-  ]).split(/\r?\n/)[0]
-  if (!line) return null
-  const [tempC, utilPct, pstate, smMhz, encoderSessions] = line.split(',').map((s) => s.trim())
-  return { tempC: Number(tempC), utilPct: Number(utilPct), pstate, smMhz: Number(smMhz), encoderSessions: Number(encoderSessions) }
-}
-
-// CPU busy share across all cores over one second, plus the NVIDIA GPU state: os.loadavg() is always 0 on Windows.
-async function loadSnapshot() {
-  const a = os.cpus()
-  await sleep(1000)
-  let busy = 0
-  let total = 0
-  os.cpus().forEach((c, i) => {
-    for (const [k, v] of Object.entries(c.times)) {
-      const d = v - a[i].times[k]
-      total += d
-      if (k !== 'idle') busy += d
-    }
-  })
-  return { cpuBusyPct: Number(((100 * busy) / total).toFixed(1)), gpu: gpuState() }
-}
 
 function machineIdentity() {
   const cpu = (os.cpus()[0]?.model || 'unknown').trim()
@@ -631,8 +610,9 @@ async function runExportWorker() {
   for (let i = 0; i < payload.warmup + payload.runs; i++) {
     const warmup = i < payload.warmup
     const outPath = path.join(payload.outDir, `${payload.id}-${i}.mp4`)
+    const idle = warmup ? null : await waitForIdle(payload.idleGate, `${payload.id} run ${i - payload.warmup + 1}/${payload.runs}`)
     const res = await exportOnce(addon, payload.project, outPath, payload.frames)
-    console.log(JSON.stringify({ benchRun: { warmup, outPath, ...res } }))
+    console.log(JSON.stringify({ benchRun: { warmup, outPath, idle, ...res } }))
   }
   if (process.platform !== 'darwin') {
     const ru = process.resourceUsage()
@@ -710,17 +690,18 @@ function runFfmpegBaseline({ label, videoPath, audioPath, startSec, frames, outP
   }
 }
 
-// Repeats one baseline and folds its runs into the report's baseline row.
-function measureBaseline({ id, title, runs, warmup, encoderArgs, common }) {
+// Repeats one baseline, each timed run after the idle gate, and folds its runs into the report's baseline row.
+async function measureBaseline({ id, title, runs, warmup, encoderArgs, common, idleGate }) {
   for (let i = 0; i < warmup; i++) {
     runFfmpegBaseline({ ...common, label: `${id}-warmup`, encoderArgs })
   }
   const list = []
   for (let i = 0; i < runs; i++) {
-    const r = runFfmpegBaseline({ ...common, label: id, encoderArgs })
+    const idle = await waitForIdle(idleGate, `${id} run ${i + 1}/${runs}`)
+    const r = { ...runFfmpegBaseline({ ...common, label: id, encoderArgs }), idle }
     list.push(r)
     console.log(
-      `[${id} run ${i + 1}/${runs}] wall=${r.wallMs.toFixed(0)} ms (${r.fps.toFixed(2)} fps) cpu=${r.cpuSec?.toFixed(2)} s peak=${Math.round(r.peakRssMb ?? 0)} MB`,
+      `[${id} run ${i + 1}/${runs}] wall=${r.wallMs.toFixed(0)} ms (${r.fps.toFixed(2)} fps) cpu=${r.cpuSec?.toFixed(2)} s peak=${Math.round(r.peakRssMb ?? 0)} MB, started at CPU ${idle.cpuBusyPct}%`,
     )
   }
   const last = list[list.length - 1]
@@ -738,6 +719,12 @@ function measureBaseline({ id, title, runs, warmup, encoderArgs, common }) {
     ...(process.platform === 'win32'
       ? { rootPeakWorkingSetMb: summarize(list.map((r) => r.rootPeakWorkingSetMb)), gpu: last.gpu }
       : {}),
+    trials: list.map((r) => ({
+      wallMs: +r.wallMs.toFixed(0),
+      fps: +r.fps.toFixed(2),
+      cpuSec: r.cpuSec != null ? +r.cpuSec.toFixed(2) : null,
+      idle: r.idle,
+    })),
   }
 }
 
@@ -749,6 +736,8 @@ async function main() {
 
   const runs = parseIntArg('--runs=', 5)
   const warmup = hasFlag('--no-warmup') ? 0 : parseIntArg('--warmup=', 1, true)
+  const x265Runs = parseIntArg('--x265-runs=', Math.min(runs, 3))
+  const idleGate = idleGateFromArgs()
   const withStabilization = hasFlag('--with-stabilization')
   const runBaseline = hasFlag('--ffmpeg-baseline')
   const keepTmp = hasFlag('--keep-tmp')
@@ -903,11 +892,12 @@ async function main() {
           outDir: tmpDir,
           id: w.id,
           requireStabilization: w.requireStabilization || null,
+          idleGate,
         }),
       )
       console.log(`[${w.id}] worker: ${warmup} warmup + ${runs} timed exports...`)
       const worker = runTimedCommand(process.execPath, [__filename, '--worker', `--payload=${payloadPath}`], {
-        timeoutMs: (warmup + runs) * 600_000,
+        timeoutMs: (warmup + runs) * 600_000 + runs * idleGate.attempts * (idleGate.sampleSec + idleGate.pauseSec) * 1000,
       })
       // Per-run CPU is the worker's own counter: the whole tree only while the worker spawns nothing.
       if (process.platform === 'win32') {
@@ -927,7 +917,7 @@ async function main() {
         timed.push({ ...run, ...verified, fps: w.frames / (run.wallMs / 1000) })
         const res = timed[timed.length - 1]
         console.log(
-          `[${w.id} run ${timed.length}/${runs}] wall=${res.wallMs.toFixed(0)} ms (${res.fps.toFixed(2)} fps) engine=${res.engineMs.toFixed(0)} ms cpu=${res.cpuSec.toFixed(2)} s size=${res.sizeMb.toFixed(2)} MB`,
+          `[${w.id} run ${timed.length}/${runs}] wall=${res.wallMs.toFixed(0)} ms (${res.fps.toFixed(2)} fps) engine=${res.engineMs.toFixed(0)} ms cpu=${res.cpuSec.toFixed(2)} s size=${res.sizeMb.toFixed(2)} MB, started at CPU ${res.idle.cpuBusyPct}%`,
         )
       }
       const fpsSummary = summarize(timed.map((r) => r.fps))
@@ -946,8 +936,15 @@ async function main() {
         errors: 0,
         totalCpuSec: summarize(timed.map((r) => r.cpuSec)),
         peakRssMb: summarize([worker.peakRssMb]),
+        trials: timed.map((r) => ({
+          wallMs: +r.wallMs.toFixed(0),
+          fps: +r.fps.toFixed(2),
+          engineMs: +r.engineMs.toFixed(0),
+          cpuSec: +r.cpuSec.toFixed(2),
+          idle: r.idle,
+        })),
         worker: {
-          scope: `one process: ${warmup} warmup + ${runs} timed exports`,
+          scope: `one process: ${warmup} warmup + ${runs} timed exports, each timed export after the idle gate`,
           wallSec: worker.wallSec,
           userCpuSec: worker.userCpuSec,
           sysCpuSec: worker.sysCpuSec,
@@ -965,34 +962,38 @@ async function main() {
       const common = { videoPath, audioPath, startSec, frames: 600, outPath: path.join(tmpDir, 'ffmpeg-baseline-4k10.mp4'), targetBitrateBps }
       if (process.platform === 'darwin') {
         baselines.push(
-          measureBaseline({
+          await measureBaseline({
             id: 'ffmpeg-hevc-videotoolbox-4k10',
             title: 'FFmpeg raw hevc_videotoolbox 10-bit scale (ceiling baseline, no grading)',
             runs,
             warmup,
             encoderArgs: ['-c:v', 'hevc_videotoolbox', '-profile:v', 'main10', '-pix_fmt', 'p010le', '-tag:v', 'hvc1'],
             common,
+            idleGate,
           }),
         )
       } else if (process.platform === 'win32') {
         const id = 'ffmpeg-hevc-nvenc-4k10'
         const title = 'FFmpeg raw hevc_nvenc 10-bit preset p4 scale (ceiling baseline, no grading)'
         if (nvencOk) {
-          baselines.push(measureBaseline({ id, title, runs, warmup, encoderArgs: [...NVENC_HEVC10, '-tag:v', 'hvc1'], common }))
+          baselines.push(
+            await measureBaseline({ id, title, runs, warmup, encoderArgs: [...NVENC_HEVC10, '-tag:v', 'hvc1'], common, idleGate }),
+          )
         } else {
           notMeasured.push({ id, title, reason: `hevc_nvenc Main 10 does not run with the FFmpeg in versions.ffmpeg` })
         }
       }
 
-      // CPU libx265 10-bit baseline: no warmup and at most 3 runs, because each takes minutes.
+      // CPU libx265 10-bit baseline: no warmup and --x265-runs runs (3 at most by default), because each takes minutes.
       baselines.push(
-        measureBaseline({
+        await measureBaseline({
           id: 'ffmpeg-libx265-medium-4k10',
           title: 'FFmpeg CPU libx265 -preset medium 10-bit scale (no grading)',
-          runs: Math.min(runs, 3),
+          runs: x265Runs,
           warmup: 0,
           encoderArgs: ['-c:v', 'libx265', '-preset', 'medium', '-pix_fmt', 'yuv420p10le', '-tag:v', 'hvc1'],
           common,
+          idleGate,
         }),
       )
     }
@@ -1001,6 +1002,7 @@ async function main() {
     const report = {
       timestamp: new Date().toISOString(),
       machine,
+      idleGate,
       results,
       baselines,
       notMeasured,

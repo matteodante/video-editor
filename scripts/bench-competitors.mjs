@@ -16,6 +16,8 @@
  *     On Windows `scripts/bench-wintime.py` runs it inside a job object instead: wall time, user+kernel CPU of
  *     the whole process tree, and the tree's peak committed memory (`PeakJobMemoryUsed`, not resident set).
  *   - Discards 1 warmup per contender, then interleaves contenders across N rounds (`A,B,C -> B,C,A -> ...`).
+ *   - Starts each timed run only once the whole machine's CPU is idle (`scripts/bench-load.mjs`), and records the
+ *     load it started on in the trial's `idle`.
  *   - Verifies EVERY output with `ffprobe` (codec, profile, pix_fmt, dimensions, frame count, audio) AND
  *     3-segment `ffmpeg -vf signalstats` checks across clip 1 (1.5s), clip 2 (4.5s), and clip 3 (7.5s).
  *   - Auto-generates synthetic mixed-codec 4K assets when `--media-dir` is omitted.
@@ -26,6 +28,7 @@
  *        --addon=PATH --ffmpeg=PATH (ffprobe is taken from the same folder) --keep-tmp
  *        --out-json=PATH | --out-json=auto (docs/bench-data/competitors-<machine id>.json)
  *        --machine-id=ID --machine-label=TEXT (override the detected ones)
+ *        --max-idle-load=PCT (default 5) --idle-attempts=N (default 40): the idle gate before each timed run
  */
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -35,6 +38,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import zlib from 'node:zlib'
+import { idleGateFromArgs, loadSnapshot, waitForIdle } from './bench-load.mjs'
 
 const __filename = fileURLToPath(import.meta.url)
 const ROOT_DIR = path.resolve(path.dirname(__filename), '..')
@@ -131,32 +135,6 @@ const MEASUREMENT = {
       'PeakJobMemoryUsed: peak private memory committed by the whole tree at one time (commit, not resident set; GPU VRAM is not counted). rootPeakWorkingSetMb is the top process peak working set',
   },
 }[process.platform] || { wrapper: 'none (worker process.resourceUsage)', cpu: 'worker only', memory: 'worker maxRSS' }
-
-function gpuState() {
-  const line = tryExec('nvidia-smi', [
-    '--query-gpu=temperature.gpu,utilization.gpu,pstate,clocks.sm,encoder.stats.sessionCount',
-    '--format=csv,noheader,nounits',
-  ]).split(/\r?\n/)[0]
-  if (!line) return null
-  const [tempC, utilPct, pstate, smMhz, encoderSessions] = line.split(',').map((s) => s.trim())
-  return { tempC: Number(tempC), utilPct: Number(utilPct), pstate, smMhz: Number(smMhz), encoderSessions: Number(encoderSessions) }
-}
-
-// CPU busy share across all cores over one second, plus the NVIDIA GPU state: os.loadavg() is always 0 on Windows.
-async function loadSnapshot() {
-  const a = os.cpus()
-  await new Promise((r) => setTimeout(r, 1000))
-  let busy = 0
-  let total = 0
-  os.cpus().forEach((c, i) => {
-    for (const [k, v] of Object.entries(c.times)) {
-      const d = v - a[i].times[k]
-      total += d
-      if (k !== 'idle') busy += d
-    }
-  })
-  return { cpuBusyPct: Number(((100 * busy) / total).toFixed(1)), gpu: gpuState() }
-}
 
 function machineIdentity() {
   const cpu = (os.cpus()[0]?.model || 'unknown').trim()
@@ -1048,6 +1026,7 @@ async function main() {
 
   const runs = parseIntArg('--runs=', 5)
   const warmup = parseIntArg('--warmup=', 1, true)
+  const idleGate = idleGateFromArgs()
   const workloadFilterRaw = argValue('--workloads=') || 'all'
   const workloadFilter =
     workloadFilterRaw === 'all' ? null : new Set(workloadFilterRaw.split(',').map((s) => s.trim()))
@@ -1338,6 +1317,7 @@ async function main() {
         const order = [...wl.contenders.slice(offset), ...wl.contenders.slice(0, offset)]
         for (const c of order) {
           const outPath = path.join(tmpDir, `run${r}-${wl.id}-${c.id}${c.ext}`)
+          const idle = await waitForIdle(idleGate, `${wl.id} round ${r + 1}/${runs} ${c.id}`)
           const timing = c.run(outPath)
           const probed = probeOutput(outPath, wl.frames, wl.checkMixedSegments)
           fs.rmSync(outPath, { force: true })
@@ -1362,6 +1342,7 @@ async function main() {
                   gpu: timing.gpu,
                 }
               : {}),
+            idle,
             probed,
           }
           perContender.get(c.id).push(trial)
@@ -1374,7 +1355,7 @@ async function main() {
               ? `, cpu ${trial.totalCpuSec}s, ${trial.processes} proc, ws ${Math.round(trial.rootPeakWorkingSetMb)} MB${g ? `, gpu sm ${g.smPct?.max}% enc ${g.encPct?.max}% dec ${g.decPct?.max}%` : ''}`
               : ''
           console.log(
-            `[${wl.id}] round ${r + 1}/${runs} ${c.id}: ${trial.wallSec.toFixed(2)}s (${trial.fps.toFixed(1)} fps, ${rssText}${treeText}, ${probed.codec}/${probed.pixFmt}, Y=${probed.yavgSegments.join('/')})`,
+            `[${wl.id}] round ${r + 1}/${runs} ${c.id}: ${trial.wallSec.toFixed(2)}s (${trial.fps.toFixed(1)} fps, ${rssText}${treeText}, ${probed.codec}/${probed.pixFmt}, Y=${probed.yavgSegments.join('/')}, started at CPU ${idle.cpuBusyPct}%)`,
           )
         }
       }
@@ -1424,6 +1405,7 @@ async function main() {
       },
       // No path of this machine goes into a report: the addon by file name, the media by kind.
       config: { runs, warmup, addon: path.basename(addonPath), media: mediaDir ? 'own footage' : 'synthetic' },
+      idleGate,
       workloads: workloadReports,
     }
 
