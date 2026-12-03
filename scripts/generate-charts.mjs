@@ -309,18 +309,27 @@ function loadOf(avgBefore, avgAfter, machine) {
   return { kind: 'busy', before, after: machine.loadAfter?.cpuBusyPct ?? null }
 }
 
+function decoderOf(title) {
+  if (!title) return null
+  return /\b(D3D11VA|DXVA2|VideoToolbox|NVDEC|CUDA|QSV|VAAPI|Vulkan) decode/i.exec(title)?.[1] ?? 'CPU'
+}
+
+const decodedWords = (decoder) => (decoder === 'CPU' ? 'on the CPU' : `with ${decoder}`)
+
 function normalizeCompetitors(report) {
   const versions = report.versions ?? {}
   const workloads = (report.workloads ?? []).map((workload) => {
     const known = WORKLOADS[workload.id]
     const wantsTenBit = known?.wantsTenBit ?? /10/.test(workload.id)
     const rows = (workload.results ?? []).map((r) => contenderRow(r, versions, wantsTenBit))
+    const reference = known?.reference ?? /ceiling|reference/.test(workload.id)
     return {
       id: workload.id,
       name: known?.name ?? workload.title ?? workload.id,
       detail: known?.detail ?? '',
       wantsTenBit,
-      reference: known?.reference ?? /ceiling|reference/.test(workload.id),
+      reference,
+      decoder: reference ? decoderOf(workload.title) : null,
       frames: workload.frames,
       seconds: workload.frames / TIMELINE_FPS,
       rows,
@@ -354,6 +363,7 @@ function normalizeCompetitors(report) {
     },
     media: report.config?.media ?? null,
     load: loadOf(report.machine?.loadAvgBefore, report.machine?.loadAvgAfter, report.machine),
+    idleGate: report.idleGate ?? null,
     workloads,
     probes,
   }
@@ -372,6 +382,7 @@ function showcaseRow(entry, ours) {
     name: known?.name ?? fallback ?? entry.title ?? entry.id,
     job: known?.job ?? fallback ?? entry.title ?? entry.id,
     detail: known?.detail ?? (encoder ? `${encoder}, no grading` : ''),
+    decoder: ours ? null : decoderOf(entry.title),
     frames: entry.frames,
     seconds: entry.clipSeconds ?? entry.frames / TIMELINE_FPS,
     fps: stat(entry.fps),
@@ -392,6 +403,7 @@ function normalizeShowcase(report) {
   return {
     input: report.machine?.input ?? null,
     load: loadOf(report.machine?.loadAvg1_5_15, null, report.machine),
+    idleGate: report.idleGate ?? null,
     results,
     baselines,
     notMeasured: (report.notMeasured ?? []).map((entry) => {
@@ -752,14 +764,18 @@ function barRow(col, axis, { name, mode, strong, value, fill, faded }) {
       `<line x1="${x}" y1="${round(col.y - 3)}" x2="${x}" y2="${round(col.y + BAR.height + 3)}" stroke="${tick === 0 ? col.t.axis : col.t.grid}" stroke-width="1"/>`,
     )
   }
-  const width = col.bar((value / axis.max) * room, fill, faded ? 0.4 : 1)
-  col.text(axis.format(value), {
-    size: TYPE.value,
-    weight: 700,
-    x: col.x + width + 8,
-    y: col.y + BAR.height - 4,
-    halo: true,
-  })
+  if (value == null) {
+    col.text('not measured', { size: TYPE.note, fill: col.t.muted, x: col.x + 4, y: col.y + BAR.height - 4, halo: true })
+  } else {
+    const width = col.bar((value / axis.max) * room, fill, faded ? 0.4 : 1)
+    col.text(axis.format(value), {
+      size: TYPE.value,
+      weight: 700,
+      x: col.x + width + 8,
+      y: col.y + BAR.height - 4,
+      halo: true,
+    })
+  }
   col.space(BAR.height + BAR.after)
 }
 
@@ -893,6 +909,26 @@ const COMPETITOR_CHARTS = {
   },
 }
 
+function slotsOf(lists) {
+  const slots = []
+  for (const list of lists) {
+    let at = 0
+    for (const id of list) {
+      const found = slots.indexOf(id)
+      if (found === -1) slots.splice(at, 0, id)
+      at = (found === -1 ? at : found) + 1
+    }
+  }
+  return slots
+}
+
+function standIn(workload, slot, workloads) {
+  const own = workload.rows.find((row) => row.id === slot) ?? workload.notMeasured.find((entry) => entry.id === slot)
+  if (own) return own
+  const other = workloads.flatMap((w) => w?.rows ?? []).find((row) => row.id === slot)
+  return { ...other, version: null }
+}
+
 function competitorsChart(model, theme, metric) {
   const t = THEMES[theme]
   const words = METRICS[metric]
@@ -936,22 +972,32 @@ function competitorsChart(model, theme, metric) {
     const named = cells.find((w) => w.id === id)
     sectionHead(col, named.name, named.detail)
     const panels = panelsOf(col, machines.length)
+    const workloads = machines.map((m) => workloadOf(model, m, id))
+    const drawnOf = (workload) => workload?.rows.filter((row) => row[metric]) ?? []
+    const filled = panels.filter((_, i) => drawnOf(workloads[i]).length > 0)
+    for (const slot of slotsOf(workloads.map((workload) => drawnOf(workload).map((row) => row.id)))) {
+      panels.forEach((panel, i) => {
+        const drawn = drawnOf(workloads[i])
+        if (drawn.length === 0) return
+        const row = drawn.find((r) => r.id === slot)
+        const stand = row ?? standIn(workloads[i], slot, workloads)
+        barRow(panel, axes[i], {
+          name: contenderName(stand),
+          mode: row ? modeOf(row) : stand.mode,
+          strong: stand.role === 'ours',
+          value: row ? row[metric].median : null,
+          fill: stand.role === 'ours' ? t.ours : t.rest,
+          faded: row?.wrote8Bit,
+        })
+      })
+      const y = Math.max(...filled.map((panel) => panel.y))
+      for (const panel of filled) panel.y = y
+    }
     panels.forEach((panel, i) => {
-      const workload = workloadOf(model, machines[i], id)
-      const drawn = workload?.rows.filter((row) => row[metric]) ?? []
-      if (drawn.length === 0) {
+      const workload = workloads[i]
+      if (drawnOf(workload).length === 0) {
         panel.paragraph('Not measured on this machine.', { size: TYPE.note, fill: t.muted })
         return
-      }
-      for (const row of drawn) {
-        barRow(panel, axes[i], {
-          name: contenderName(row),
-          mode: modeOf(row),
-          strong: row.role === 'ours',
-          value: row[metric].median,
-          fill: row.role === 'ours' ? t.ours : t.rest,
-          faded: row.wrote8Bit,
-        })
       }
       axisLabels(panel, axes[i])
       const said = versusWords(workload.versus[metric], metric)
@@ -1066,9 +1112,18 @@ function ceilingChart(model, theme) {
     }
   })
   joinPanels(col, panels)
+  const decoders = machines
+    .map((machine) => [machine, model.showcase[machine.id].baselines.find((row) => row.role === 'hardware')?.decoder])
+    .filter(([, decoder]) => decoder)
+  const decodedNote =
+    new Set(decoders.map(([, decoder]) => decoder)).size > 1
+      ? `The hardware encoder row decoded the clip ${listed(decoders.map(([machine, decoder]) => `${decodedWords(decoder)} in the ${machine.label} run`))}. `
+      : decoders.length
+        ? `The hardware encoder row decoded the clip ${decodedWords(decoders[0][1])}. `
+        : ''
   chartFoot(
     col,
-    `In the ffmpeg rows, ffmpeg decodes, scales and encodes the same clip with no colour work. They are a reference, not the limit of the hardware. ${[...fewer].map((line) => `${line} `).join('')}Each video-editor file is checked with ffprobe. ${FIND_MORE}`,
+    `In the ffmpeg rows, ffmpeg decodes, scales and encodes the same clip with no colour work. ${decodedNote}They are a reference, not the limit of the hardware. ${[...fewer].map((line) => `${line} `).join('')}Each video-editor file is checked with ffprobe. ${FIND_MORE}`,
   )
 
   const described = machines.flatMap((m) =>
@@ -1314,6 +1369,11 @@ function loadWords(load) {
     : ` ${share(load.before)} of the CPU was busy with other work before and ${share(load.after)} after.`
 }
 
+function gateWords(gate) {
+  if (!gate) return ''
+  return ` Before each timed run, a ${gate.sampleSec}-second sample found at most ${gate.maxCpuBusyPct}% of the CPU busy. That gate does not look at the GPU or at the load during a run.`
+}
+
 const MEDIA_WORDS = {
   synthetic: ' The script generated its clips.',
   'own footage': ' The clips came from a folder of footage, not from the script.',
@@ -1357,7 +1417,7 @@ function machinesBlock(model) {
       data.versions.effectcraft ? `EffectCraft ${data.versions.effectcraft}` : null,
     ].filter(Boolean)
     const against = versions.length ? `against ${versions.join(' and ')}` : 'with no other editor installed'
-    return `- **${machine.label}, timeline suite:** ${data.warmup} warmup and ${data.runs} timed runs of each export, ${against}.${MEDIA_WORDS[data.media] ?? ''}${loadWords(data.load)}`
+    return `- **${machine.label}, timeline suite:** ${data.warmup} warmup and ${data.runs} timed runs of each export, ${against}.${MEDIA_WORDS[data.media] ?? ''}${loadWords(data.load)}${gateWords(data.idleGate)}`
   })
   const clip = machinesWith(model, 'showcase').map((machine) => {
     const data = model.showcase[machine.id]
@@ -1365,7 +1425,7 @@ function machinesBlock(model) {
     const source = input
       ? `${input.synthetic ? 'a generated test clip' : 'real footage'}, ${input.width}x${input.height} ${input.codec} \`${input.pixFmt}\` at ${input.fps} fps`
       : 'source clip not recorded'
-    return `- **${machine.label}, one-clip suite:** ${source}.${loadWords(data.load)}`
+    return `- **${machine.label}, one-clip suite:** ${source}.${loadWords(data.load)}${gateWords(data.idleGate)}`
   })
   return [
     ...testNote(model),
@@ -1488,14 +1548,16 @@ function referenceBlock(model) {
     const machines = machinesWith(model, 'competitors').filter((m) => workloadOf(model, m, id))
     parts.push(
       table(
-        ['Machine', 'Encoder', 'Frames', 'fps', 'Time', 'Peak memory', 'CPU time'],
-        ['l', 'l', 'r', 'r', 'r', 'r', 'r'],
+        ['Machine', 'Encoder', 'Decoded', 'Frames', 'fps', 'Time', 'Peak memory', 'CPU time'],
+        ['l', 'l', 'l', 'r', 'r', 'r', 'r', 'r'],
         machines.flatMap((machine) => {
           const workload = workloadOf(model, machine, id)
+          const decoded = workload.decoder ? decodedWords(workload.decoder) : 'not recorded'
           return [
             ...workload.rows.map((row) => [
               machine.label,
               `ffmpeg ${row.mode}`,
+              decoded,
               String(workload.frames),
               orDash(row.fps, f1),
               orDash(row.wallSec, seconds2),
@@ -1505,6 +1567,7 @@ function referenceBlock(model) {
             ...workload.notMeasured.map((entry) => [
               machine.label,
               `ffmpeg ${entry.mode}`,
+              '',
               '',
               '',
               `not measured: ${entry.reason}`,
@@ -1529,9 +1592,10 @@ function showcaseBlock(model) {
     for (const row of [...data.results, ...data.baselines]) {
       if (!row.fps) continue
       const name = row.role === 'ours' ? `**${row.job}**` : row.name
+      const decoded = row.decoder ? `, decoded ${decodedWords(row.decoder)}` : ''
       rows.push([
         machine.label,
-        `${name}<br>${row.detail}`,
+        `${name}<br>${row.detail}${decoded}`,
         `${row.frames} (${f2(row.seconds)} s)`,
         `${f2(row.fps.median)}${range(row.fps, f2) ? ` (${range(row.fps, f2)})` : ''}`,
         String(row.fps.runs ?? ''),

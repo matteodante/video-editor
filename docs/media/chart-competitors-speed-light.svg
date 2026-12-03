@@ -107,26 +107,32 @@
 <text x="247.2" y="895.9" fill="#59636e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" text-anchor="middle">60</text>
 <text x="26" y="928.7" fill="#1f2328" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="16.5" font-weight="700" text-anchor="start">2.5x faster than FilmCraft and 4.0x</text>
 <text x="26" y="950.5" fill="#1f2328" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="16.5" font-weight="700" text-anchor="start">faster than EffectCraft.</text>
-<text x="331" y="734" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="16.5" xml:space="preserve"><tspan fill="#1f2328" font-weight="600">FilmCraft 0.21</tspan><tspan fill="#59636e" font-weight="400"> · ProRes 422 HQ</tspan></text>
+<text x="331" y="734" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="16.5" xml:space="preserve"><tspan fill="#1f2328" font-weight="700">video-editor</tspan><tspan fill="#59636e" font-weight="400"> · ProRes 422 HQ</tspan></text>
 <line x1="331" y1="741" x2="331" y2="765" stroke="#c8d1da" stroke-width="1"/>
 <line x1="404.7" y1="741" x2="404.7" y2="765" stroke="#e6eaef" stroke-width="1"/>
 <line x1="478.5" y1="741" x2="478.5" y2="765" stroke="#e6eaef" stroke-width="1"/>
 <line x1="552.2" y1="741" x2="552.2" y2="765" stroke="#e6eaef" stroke-width="1"/>
-<path d="M331 744h57.7a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-57.7z" fill="#818b98"/>
-<text x="400.7" y="758" fill="#1f2328" stroke="#ffffff" stroke-width="5" stroke-linejoin="round" paint-order="stroke" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="16.5" font-weight="700" text-anchor="start">16.7 s</text>
-<text x="331" y="791.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="16.5" xml:space="preserve"><tspan fill="#1f2328" font-weight="600">EffectCraft 0.26</tspan><tspan fill="#59636e" font-weight="400"> · ProRes 422 HQ</tspan></text>
+<text x="335" y="758" fill="#59636e" stroke="#ffffff" stroke-width="5" stroke-linejoin="round" paint-order="stroke" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="400" text-anchor="start">not measured</text>
+<text x="331" y="791.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="16.5" xml:space="preserve"><tspan fill="#1f2328" font-weight="600">FilmCraft 0.21</tspan><tspan fill="#59636e" font-weight="400"> · ProRes 422 HQ</tspan></text>
 <line x1="331" y1="798.4" x2="331" y2="822.4" stroke="#c8d1da" stroke-width="1"/>
 <line x1="404.7" y1="798.4" x2="404.7" y2="822.4" stroke="#e6eaef" stroke-width="1"/>
 <line x1="478.5" y1="798.4" x2="478.5" y2="822.4" stroke="#e6eaef" stroke-width="1"/>
 <line x1="552.2" y1="798.4" x2="552.2" y2="822.4" stroke="#e6eaef" stroke-width="1"/>
-<path d="M331 801.4h183.6a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-183.6z" fill="#818b98"/>
-<text x="526.6" y="815.4" fill="#1f2328" stroke="#ffffff" stroke-width="5" stroke-linejoin="round" paint-order="stroke" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="16.5" font-weight="700" text-anchor="start">50.9 s</text>
-<text x="331" y="838.4" fill="#59636e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start">0 s</text>
-<text x="404.7" y="838.4" fill="#59636e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" text-anchor="middle">20</text>
-<text x="478.5" y="838.4" fill="#59636e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" text-anchor="middle">40</text>
-<text x="552.2" y="838.4" fill="#59636e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" text-anchor="middle">60</text>
-<text x="331" y="872.2" fill="#59636e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="400" text-anchor="start">Not measured here: video-editor exports</text>
-<text x="331" y="891.4" fill="#59636e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="400" text-anchor="start">ProRes only on macOS.</text>
+<path d="M331 801.4h57.7a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-57.7z" fill="#818b98"/>
+<text x="400.7" y="815.4" fill="#1f2328" stroke="#ffffff" stroke-width="5" stroke-linejoin="round" paint-order="stroke" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="16.5" font-weight="700" text-anchor="start">16.7 s</text>
+<text x="331" y="848.9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="16.5" xml:space="preserve"><tspan fill="#1f2328" font-weight="600">EffectCraft 0.26</tspan><tspan fill="#59636e" font-weight="400"> · ProRes 422 HQ</tspan></text>
+<line x1="331" y1="855.9" x2="331" y2="879.9" stroke="#c8d1da" stroke-width="1"/>
+<line x1="404.7" y1="855.9" x2="404.7" y2="879.9" stroke="#e6eaef" stroke-width="1"/>
+<line x1="478.5" y1="855.9" x2="478.5" y2="879.9" stroke="#e6eaef" stroke-width="1"/>
+<line x1="552.2" y1="855.9" x2="552.2" y2="879.9" stroke="#e6eaef" stroke-width="1"/>
+<path d="M331 858.9h183.6a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-183.6z" fill="#818b98"/>
+<text x="526.6" y="872.9" fill="#1f2328" stroke="#ffffff" stroke-width="5" stroke-linejoin="round" paint-order="stroke" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="16.5" font-weight="700" text-anchor="start">50.9 s</text>
+<text x="331" y="895.9" fill="#59636e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start">0 s</text>
+<text x="404.7" y="895.9" fill="#59636e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" text-anchor="middle">20</text>
+<text x="478.5" y="895.9" fill="#59636e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" text-anchor="middle">40</text>
+<text x="552.2" y="895.9" fill="#59636e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" text-anchor="middle">60</text>
+<text x="331" y="929.7" fill="#59636e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="400" text-anchor="start">Not measured here: video-editor exports</text>
+<text x="331" y="948.8" fill="#59636e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="14.5" font-weight="400" text-anchor="start">ProRes only on macOS.</text>
 <line x1="26" y1="975.5" x2="614" y2="975.5" stroke="#d1d9e0" stroke-width="1"/>
 <text x="26" y="1001.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="18" xml:space="preserve"><tspan fill="#1f2328" font-weight="700">8-bit delivery file</tspan><tspan fill="#59636e" font-weight="400">  H.264 High, AAC audio</tspan></text>
 <text x="26" y="1031.4" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="16.5" xml:space="preserve"><tspan fill="#1f2328" font-weight="700">video-editor</tspan><tspan fill="#59636e" font-weight="400"> · H.264 High</tspan></text>

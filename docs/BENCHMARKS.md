@@ -141,14 +141,14 @@ The script also sends frames of the first clip through `ffmpeg` alone, with no g
 
 <!-- bench:reference -->
 
-| Machine | Encoder | Frames | fps | Time | Peak memory | CPU time |
-|---|---|---:|---:|---:|---:|---:|
-| Apple M4 | ffmpeg hevc_videotoolbox, 10-bit | 240 | 55.4 | 4.33 s | 999 MB resident | 14.22 s |
-| Apple M4 | ffmpeg prores_videotoolbox, HQ | 240 | 105.7 | 2.27 s | 1,040 MB resident | 18.59 s |
-| Apple M4 | ffmpeg h264_videotoolbox | 240 | 56.6 | 4.24 s | 939 MB resident | 14.22 s |
-| RTX 5070 Ti | ffmpeg hevc_nvenc, 10-bit | 240 | 110.1 | 2.18 s | 2,693 MB committed | 11.75 s |
-| RTX 5070 Ti | ffmpeg prores_ks on the CPU, HQ | 240 | 19.2 | 12.51 s | 1,568 MB committed | 157.25 s |
-| RTX 5070 Ti | ffmpeg h264_nvenc | 240 | 116.4 | 2.06 s | 2,286 MB committed | 10.22 s |
+| Machine | Encoder | Decoded | Frames | fps | Time | Peak memory | CPU time |
+|---|---|---|---:|---:|---:|---:|---:|
+| Apple M4 | ffmpeg hevc_videotoolbox, 10-bit | on the CPU | 240 | 55.4 | 4.33 s | 999 MB resident | 14.22 s |
+| Apple M4 | ffmpeg prores_videotoolbox, HQ | on the CPU | 240 | 105.7 | 2.27 s | 1,040 MB resident | 18.59 s |
+| Apple M4 | ffmpeg h264_videotoolbox | on the CPU | 240 | 56.6 | 4.24 s | 939 MB resident | 14.22 s |
+| RTX 5070 Ti | ffmpeg hevc_nvenc, 10-bit | on the CPU | 240 | 110.1 | 2.18 s | 2,693 MB committed | 11.75 s |
+| RTX 5070 Ti | ffmpeg prores_ks on the CPU, HQ | on the CPU | 240 | 19.2 | 12.51 s | 1,568 MB committed | 157.25 s |
+| RTX 5070 Ti | ffmpeg h264_nvenc | on the CPU | 240 | 116.4 | 2.06 s | 2,286 MB committed | 10.22 s |
 
 <!-- /bench:reference -->
 
@@ -179,12 +179,12 @@ The two `ffmpeg` rows are a reference: the same clip through a tool that many pe
 |---|---|---:|---:|---:|---:|---:|---:|
 | Apple M4 | **4K 10-bit graded export**<br>colour wheels, vignette, AAC audio | 600 (10.01 s) | 55.44 (53.90 to 55.54) | 5 | 10.82 s | 0.92x | 149.92 MB |
 | Apple M4 | **Optical-flow speed ramp with 180° motion blur**<br>1080x1920 at 59.94 fps, 10-bit HEVC, graded | 300 (5.01 s) | 24.91 (24.72 to 24.94) | 5 | 12.04 s | 0.42x | 19.10 MB |
-| Apple M4 | ffmpeg alone, hardware encoder<br>hevc_videotoolbox, no grading | 600 (10.01 s) | 55.97 (55.38 to 56.52) | 5 | 10.72 s |  | 150.26 MB |
-| Apple M4 | ffmpeg alone, CPU encoder<br>libx265 medium, no grading | 600 (10.01 s) | 5.92 (5.90 to 5.97) | 3 | 101.29 s |  | 170.05 MB |
+| Apple M4 | ffmpeg alone, hardware encoder<br>hevc_videotoolbox, no grading, decoded on the CPU | 600 (10.01 s) | 55.97 (55.38 to 56.52) | 5 | 10.72 s |  | 150.26 MB |
+| Apple M4 | ffmpeg alone, CPU encoder<br>libx265 medium, no grading, decoded on the CPU | 600 (10.01 s) | 5.92 (5.90 to 5.97) | 3 | 101.29 s |  | 170.05 MB |
 | RTX 5070 Ti | **4K 10-bit graded export**<br>colour wheels, vignette, AAC audio | 600 (10.01 s) | 66.53 (66.07 to 66.98) | 5 | 9.02 s | 1.11x | 152.38 MB |
 | RTX 5070 Ti | **Optical-flow speed ramp with 180° motion blur**<br>1080x1920 at 59.94 fps, 10-bit HEVC, graded | 300 (5.00 s) | 60.23 (59.59 to 61.83) | 5 | 4.98 s | 1.00x | 14.91 MB |
-| RTX 5070 Ti | ffmpeg alone, hardware encoder<br>hevc_nvenc, no grading | 600 (10.01 s) | 65.41 (64.48 to 65.73) | 5 | 9.17 s |  | 154.53 MB |
-| RTX 5070 Ti | ffmpeg alone, CPU encoder<br>libx265 medium, no grading | 600 (10.01 s) | 8.02 (7.43 to 8.97) | 3 | 74.77 s |  | 170.01 MB |
+| RTX 5070 Ti | ffmpeg alone, hardware encoder<br>hevc_nvenc, no grading, decoded on the CPU | 600 (10.01 s) | 65.41 (64.48 to 65.73) | 5 | 9.17 s |  | 154.53 MB |
+| RTX 5070 Ti | ffmpeg alone, CPU encoder<br>libx265 medium, no grading, decoded on the CPU | 600 (10.01 s) | 8.02 (7.43 to 8.97) | 3 | 74.77 s |  | 170.01 MB |
 
 **video-editor on Apple M4.** The graded export is level with ffmpeg alone on the hardware encoder and 9.4x as fast as ffmpeg alone on the CPU encoder.
 
