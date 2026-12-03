@@ -6,11 +6,14 @@
 
 <!-- bench:headline -->
 
-| Exporting a 9-second 4K timeline | Apple M4 |
-|---|---|
-| 10-bit HEVC, time | **11.6 s**, 3.2x faster than FilmCraft (H.264 High 10) |
-| ProRes 422 HQ, time | **12.0 s**, 2.5x faster than FilmCraft, 4.0x faster than EffectCraft |
-| ProRes 422 HQ, peak memory | **872 MB**, 4.1x less than FilmCraft, 7.8x less than EffectCraft |
+| Exporting a 9-second 4K timeline | Apple M4 | RTX 5070 Ti |
+|---|---|---|
+| 10-bit HEVC, time | **11.6 s**, 3.2x faster than FilmCraft (H.264 High 10) | **11.5 s**, 1.6x faster than FilmCraft (H.264 High 10) |
+| ProRes 422 HQ, time | **12.0 s**, 2.5x faster than FilmCraft, 4.0x faster than EffectCraft | not measured: video-editor exports ProRes only on macOS |
+| 8-bit H.264, time | **11.5 s**, 1.1x slower than FilmCraft, 3.6x faster than EffectCraft | **11.5 s**, 1.4x slower than FilmCraft, 3.6x faster than EffectCraft |
+| 8-bit H.264, peak memory | **795 MB resident**, 4.8x less than FilmCraft, 8.1x less than EffectCraft | **4,710 MB committed**, 1.6x less than EffectCraft, 1.6x less than FilmCraft |
+
+**Peak memory is not counted the same way on these machines.** Apple M4 counts the resident memory of the largest process and RTX 5070 Ti counts the memory committed by the whole process tree. Compare the memory of two editors on one machine, never the memory of one editor on two machines.
 
 <!-- /bench:headline -->
 
@@ -24,7 +27,7 @@ These numbers are measured, and every file is checked for the bit depth it claim
 
 ### 1. Open the Desktop App (No Terminal Needed)
 
-Download or build **Video Editor** (`Video Editor.app` on macOS, `Video-Editor-x64.exe` on Windows). Import clips, edit on the GPU timeline, and export in 10-bit HEVC, H.264, or ProRes.
+Download or build **Video Editor** (`Video Editor.app` on macOS, `Video-Editor-x64.exe` on Windows). Import clips, edit on the GPU timeline, and export in 10-bit HEVC or H.264, and in ProRes on macOS.
 
 ### 2. Connect Your AI Agent (1 Click)
 
@@ -72,11 +75,21 @@ The timeline is 9 seconds of 4K at 59.94 fps. It holds three clips in three code
 
 **Apple M4** (16 GB, macOS), median of 5 runs:
 
-| Editor | 10-bit delivery file | 10-bit master | 8-bit delivery file | Peak memory |
+| Editor | 10-bit delivery file | 10-bit master | 8-bit delivery file | Peak memory, resident |
 |---|---:|---:|---:|---:|
 | **video-editor** | 11.6 s | 12.0 s | 11.5 s | 782 to 872 MB |
 | FilmCraft 0.21 | 10.4 s (HEVC hardware, wrote 8-bit)<br>37.2 s (H.264 High 10) | 30.3 s | 10.1 s | 3,569 to 4,033 MB |
 | EffectCraft 0.26 | not timed (0.74 fps on a 1.0 s clip) | 48.0 s | 41.0 s | 6,454 to 6,838 MB |
+
+**RTX 5070 Ti** (AMD Ryzen 7 9800X3D, 31 GB, Windows 11 Pro), median of 5 runs:
+
+| Editor | 10-bit delivery file | 10-bit master | 8-bit delivery file | Peak memory, committed |
+|---|---:|---:|---:|---:|
+| **video-editor** | 11.5 s | not measured (video-editor exports ProRes only on macOS) | 11.5 s | 4,710 to 4,975 MB |
+| FilmCraft 0.21 | 6.9 s (HEVC hardware, wrote 8-bit)<br>18.2 s (H.264 High 10) | 16.7 s | 8.1 s | 6,637 to 7,462 MB |
+| EffectCraft 0.26 | not run | 50.9 s | 41.3 s | 7,369 to 9,137 MB |
+
+**Peak memory is not counted the same way on these machines.** Apple M4 counts the resident memory of the largest process and RTX 5070 Ti counts the memory committed by the whole process tree. Compare the memory of two editors on one machine, never the memory of one editor on two machines.
 
 <!-- /bench:summary -->
 
@@ -86,6 +99,8 @@ Another editor finishes sooner in these cases:
 
 - **10-bit delivery file, Apple M4.** FilmCraft 0.21 (HEVC hardware) finishes in 10.4 s, video-editor in 11.6 s. The file FilmCraft writes there is 8-bit, not the 10-bit that was asked for.
 - **8-bit delivery file, Apple M4.** FilmCraft 0.21 (H.264 hardware) finishes in 10.1 s, video-editor in 11.5 s. FilmCraft uses 4.8x the memory to do it.
+- **10-bit delivery file, RTX 5070 Ti.** FilmCraft 0.21 (HEVC hardware) finishes in 6.9 s, video-editor in 11.5 s. The file FilmCraft writes there is 8-bit, not the 10-bit that was asked for.
+- **8-bit delivery file, RTX 5070 Ti.** FilmCraft 0.21 (H.264 hardware) finishes in 8.1 s, video-editor in 11.5 s. FilmCraft uses 1.6x the memory to do it.
 
 <!-- /bench:tradeoff -->
 
@@ -109,13 +124,13 @@ Pass `--filmcraft=/path/to/filmcraft-cli` and `--effectcraft=/path/to/effectcraf
 ## Deep Dive (Expandable)
 
 <details>
-<summary><strong>The Encoder's Own Limit & Included GPU Effects (No Plugins Needed)</strong></summary>
+<summary><strong>One Clip Next to ffmpeg Alone & Included GPU Effects (No Plugins Needed)</strong></summary>
 
 <br>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/chart-export-speed-dark.svg">
-  <img alt="Bar chart of frames per second for a graded 4K 10-bit export next to ffmpeg's hardware encoder alone and a CPU encoder alone, for each measured machine. The list below has the same numbers." src="docs/media/chart-export-speed-light.svg" width="640">
+  <img alt="Bar chart of frames per second for a graded 4K 10-bit export next to ffmpeg alone on the hardware encoder and ffmpeg alone on a CPU encoder, for each measured machine. The list below has the same numbers." src="docs/media/chart-export-speed-light.svg" width="640">
 </picture>
 
 <picture>
@@ -125,12 +140,16 @@ Pass `--filmcraft=/path/to/filmcraft-cli` and `--effectcraft=/path/to/effectcraf
 
 <!-- bench:ceiling -->
 
-- **4K 10-bit graded export, Apple M4:** 55.4 fps (10.8 s for a 10 s clip). 99% of the hardware encoder's own speed and 9.4x the CPU encoder.
+- **4K 10-bit graded export, Apple M4:** 55.4 fps (10.8 s for a 10 s clip). Level with ffmpeg alone on the hardware encoder and 9.4x as fast as ffmpeg alone on the CPU encoder.
 - **Optical-flow speed ramp with 180° motion blur, Apple M4:** 24.9 fps (12.0 s for a 5 s clip). One pass, no intermediate file.
+- **4K 10-bit graded export, RTX 5070 Ti:** 66.5 fps (9.0 s for a 10 s clip). Level with ffmpeg alone on the hardware encoder and 8.3x as fast as ffmpeg alone on the CPU encoder.
+- **Optical-flow speed ramp with 180° motion blur, RTX 5070 Ti:** 60.2 fps (5.0 s for a 5 s clip). One pass, no intermediate file.
 
 <!-- /bench:ceiling -->
 
-**Included codecs.** 10-bit HEVC Main 10, H.264, Apple ProRes 422 and 422 HQ, AV1, AAC, and uncompressed PCM (`16-bit` and `24-bit`).
+The `ffmpeg` rows are a reference, not the limit of the hardware: `ffmpeg` decodes and scales the clip on the CPU before the hardware encoder gets it. [docs/BENCHMARKS.md](docs/BENCHMARKS.md) says what limits each number.
+
+**Included codecs.** 10-bit HEVC Main 10, H.264, Apple ProRes 422 and 422 HQ (ProRes export on macOS only), AV1, AAC, and uncompressed PCM (`16-bit` and `24-bit`).
 
 </details>
 

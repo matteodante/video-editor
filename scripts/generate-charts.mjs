@@ -12,6 +12,9 @@
  *   node scripts/generate-charts.mjs --import=report.json --machine=windows-rtx5070ti
  *
  * --data-dir (repeatable), --out-dir and --docs-dir point it elsewhere, to look at a layout with test data.
+ *
+ * A report is public once it is committed, so none may hold a path of the machine it ran on or the name of a media
+ * file. --import takes them out, and every other mode stops when a data file still has one.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -55,7 +58,7 @@ const WORKLOADS = {
   'mixed-4k10-delivery': {
     name: '10-bit delivery file',
     short: '10-bit HEVC',
-    detail: 'HEVC or H.264, 60 Mbps, AAC audio',
+    detail: 'HEVC or H.264, AAC audio',
     wantsTenBit: true,
   },
   'mixed-4k10-prores': {
@@ -67,11 +70,11 @@ const WORKLOADS = {
   'mixed-4k8-h264': {
     name: '8-bit delivery file',
     short: '8-bit H.264',
-    detail: 'H.264 High, 60 Mbps, AAC audio',
+    detail: 'H.264 High, AAC audio',
     wantsTenBit: false,
   },
   'ceiling-hw-reference': {
-    name: 'The hardware encoder alone',
+    name: 'ffmpeg alone',
     detail: 'ffmpeg on the first clip, no grade, no overlays',
     wantsTenBit: false,
     reference: true,
@@ -118,6 +121,9 @@ const MEMORY_KINDS = {
   committed: 'the memory committed by the whole process tree',
 }
 
+/** The one word that follows a memory figure in a table that holds machines which count memory differently. */
+const MEMORY_WORDS = { resident: 'resident', committed: 'committed' }
+
 // ---------------------------------------------------------------------------------------------------------------
 // Data: files -> one model
 // ---------------------------------------------------------------------------------------------------------------
@@ -133,6 +139,59 @@ function loadFiles(dirs) {
     }
   }
   return [...found.values()]
+}
+
+/** What marks a string as a path of the machine a report ran on. A system tool such as /usr/bin/time is not one. */
+const LOCAL_PATH_SIGNS = [
+  /(^|[^A-Za-z])[A-Za-z]:[\\/]/, // a drive letter: C:\ or C:/
+  /\\\\[^\\\s]+\\/, // a network share: \\server\share
+  /(^|[\s"'=(,;])~[\\/]/, // the home folder: ~/
+  /(^|[\s"'=(,;])\/(Users|home|Volumes|mnt|media|root|private|tmp|var\/folders)\//, // a user or volume folder
+  /(^|[\\/])Users[\\/][^\\/\s]/, // a user folder, wherever the string starts
+  /%(USERPROFILE|HOMEPATH|APPDATA|LOCALAPPDATA|TEMP)%|\$HOME\b/i, // the home folder by its variable
+]
+
+const MEDIA_FILE =
+  /[^\s\\/"'()]+\.(mp4|mov|m4v|mkv|mxf|avi|webm|mts|m2ts|lrf|insv|braw|r3d|wav|mp3|m4a|flac|aiff?|png|jpe?g|tiff?|exr|dng)(?![A-Za-z0-9])/i
+
+/** Every string of a report that holds a local path or the name of a media file, with where it sits. */
+function privateStrings(value, where = '') {
+  if (typeof value === 'string') {
+    const local = LOCAL_PATH_SIGNS.some((sign) => sign.test(value))
+    if (!local && !MEDIA_FILE.test(value)) return []
+    return [{ where, what: local ? 'a local path' : 'the name of a media file' }]
+  }
+  if (Array.isArray(value)) return value.flatMap((item, i) => privateStrings(item, `${where}[${i}]`))
+  if (value && typeof value === 'object') {
+    return Object.entries(value).flatMap(([key, item]) => privateStrings(item, where ? `${where}.${key}` : key))
+  }
+  return []
+}
+
+/**
+ * A report without the paths of the machine it ran on. The two fields that older bench scripts wrote as paths become
+ * what the scripts write now: `addon`, a file name, and `media`, "synthetic" or "own footage". Any other string that
+ * is one path or one file name keeps its file name, or becomes null when that names a media file. A path inside a
+ * sentence stays, and the import then stops on it.
+ */
+function withoutLocalPaths(value) {
+  if (Array.isArray(value)) return value.map(withoutLocalPaths)
+  if (!value || typeof value !== 'object') return value
+  const fileName = (text) => text.split(/[\\/]/).filter(Boolean).at(-1) ?? ''
+  const onePath = (text) => /^([A-Za-z]:[\\/]|\\\\|\/|~[\\/])/.test(text) || !/\s/.test(text)
+  const out = {}
+  for (const [key, item] of Object.entries(value)) {
+    if (key === 'addonPath') {
+      out.addon = typeof item === 'string' ? fileName(item) : item
+    } else if (key === 'mediaDir') {
+      out.media = item == null || item === 'synthetic' ? item : 'own footage'
+    } else if (typeof item === 'string' && privateStrings(item).length > 0 && onePath(item)) {
+      out[key] = MEDIA_FILE.test(fileName(item)) ? null : fileName(item)
+    } else {
+      out[key] = withoutLocalPaths(item)
+    }
+  }
+  return out
 }
 
 function machineRank(id) {
@@ -160,7 +219,7 @@ function describeMachine(id, files) {
     id,
     label: MACHINES[id]?.label ?? raw.label ?? id,
     os: raw.os ?? osName(platform, release),
-    cpu: cpu.replace(/\s+/g, ' ').trim(),
+    cpu: cpu.replace(/\s+/g, ' ').trim().replace(/ \d+-Core Processor$/, ''),
     threads: raw.cpus ?? raw.cores ?? null,
     gpu: raw.gpu ?? MACHINES[id]?.gpu ?? null,
     ramGb: Math.round(raw.ramGb),
@@ -216,6 +275,7 @@ function contenderRow(result, versions, wantsTenBit) {
     pixFmt: output.pixFmt ?? null,
     bits,
     wrote8Bit: wantsTenBit && bits === 8,
+    bitRateMbps: output.bitRateMbps ?? null,
     wallSec: stat(summary.wallSec),
     fps: stat(summary.fps),
     peakRssMb: stat(summary.peakRssMb),
@@ -236,6 +296,17 @@ function compare(rows, metric) {
       ratio: row[metric].median / ours[metric].median,
     }))
     .sort((a, b) => a.ratio - b.ratio)
+}
+
+/**
+ * How busy the machine was around a suite, in the measure its system has: load averages on macOS and Linux, and
+ * the busy share of the CPU on Windows, where the load average always reads 0.
+ */
+function loadOf(avgBefore, avgAfter, machine) {
+  if (avgBefore?.some((value) => value > 0)) return { kind: 'average', before: avgBefore, after: avgAfter ?? null }
+  const before = machine?.loadBefore?.cpuBusyPct
+  if (before == null) return null
+  return { kind: 'busy', before, after: machine.loadAfter?.cpuBusyPct ?? null }
 }
 
 function normalizeCompetitors(report) {
@@ -281,8 +352,8 @@ function normalizeCompetitors(report) {
       filmcraft: shortVersion(versions.filmcraft),
       effectcraft: shortVersion(versions.effectcraft),
     },
-    loadBefore: report.machine?.loadAvgBefore ?? null,
-    loadAfter: report.machine?.loadAvgAfter ?? null,
+    media: report.config?.media ?? null,
+    load: loadOf(report.machine?.loadAvgBefore, report.machine?.loadAvgAfter, report.machine),
     workloads,
     probes,
   }
@@ -294,13 +365,13 @@ function showcaseRow(entry, ours) {
   const hardware = /videotoolbox|nvenc|amf|qsv|_mf|mediafoundation|vaapi/.test(entry.id)
   const role = ours ? 'ours' : hardware ? 'hardware' : /libx26|cpu/.test(entry.id) ? 'cpu' : 'reference'
   const encoder = /^ffmpeg-(.*?)-4k10$/.exec(entry.id)?.[1]?.replace(/^(hevc|h264)-/, '$1_').replaceAll('-', ' ')
-  const fallback = { hardware: 'Hardware encoder alone', cpu: 'CPU encoder alone' }[role]
+  const fallback = { hardware: 'ffmpeg alone, hardware encoder', cpu: 'ffmpeg alone, CPU encoder' }[role]
   return {
     id: entry.id,
     role,
     name: known?.name ?? fallback ?? entry.title ?? entry.id,
     job: known?.job ?? fallback ?? entry.title ?? entry.id,
-    detail: known?.detail ?? (encoder ? `ffmpeg ${encoder}, no grading` : ''),
+    detail: known?.detail ?? (encoder ? `${encoder}, no grading` : ''),
     frames: entry.frames,
     seconds: entry.clipSeconds ?? entry.frames / TIMELINE_FPS,
     fps: stat(entry.fps),
@@ -320,7 +391,7 @@ function normalizeShowcase(report) {
   const share = (a, b) => (a?.fps && b?.fps ? a.fps.median / b.fps.median : null)
   return {
     input: report.machine?.input ?? null,
-    load: report.machine?.loadAvg1_5_15 ?? null,
+    load: loadOf(report.machine?.loadAvg1_5_15, null, report.machine),
     results,
     baselines,
     notMeasured: (report.notMeasured ?? []).map((entry) => {
@@ -463,6 +534,37 @@ function resourceWorkload(model, metric) {
 }
 
 const modeNote = (row) => (row.mode ? `${contenderName(row)} (${row.mode})` : contenderName(row))
+
+/** True when the machines of the timeline suite count peak memory in different ways. */
+function memoryKindsDiffer(model) {
+  return new Set(machinesWith(model, 'competitors').map((m) => model.competitors[m.id].memoryKind)).size > 1
+}
+
+/**
+ * A peak memory figure of one machine. When the machines on the page count memory in different ways, the figure
+ * carries the way it was counted ("4,710 MB committed"), so no table shows two kinds as if they were one.
+ */
+function memoryFigure(model, machine, megabytes) {
+  const word = MEMORY_WORDS[model.competitors[machine.id]?.memoryKind]
+  const figure = `${whole(megabytes)} MB`
+  return memoryKindsDiffer(model) && word ? `${figure} ${word}` : figure
+}
+
+/** The warning that goes with every table that holds memory figures of machines which count memory differently. */
+function memoryWarning(model) {
+  if (!memoryKindsDiffer(model)) return null
+  const counts = machinesWith(model, 'competitors').map((machine) => {
+    const kind = MEMORY_KINDS[model.competitors[machine.id].memoryKind]
+    return `${machine.label} counts ${kind ?? 'memory in a way its report does not name'}`
+  })
+  return `**Peak memory is not counted the same way on these machines.** ${sentence(listed(counts))} Compare the memory of two editors on one machine, never the memory of one editor on two machines.`
+}
+
+/** Why our own export has no figure in a workload, in the report's words without their quoted source. */
+function oursNotMeasured(workload) {
+  const entry = workload?.notMeasured.find((e) => e.role === 'ours')
+  return entry ? entry.reason.replace(/\s*\(.*\)\s*$/, '') : null
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // SVG
@@ -855,7 +957,13 @@ function competitorsChart(model, theme, metric) {
       const said = versusWords(workload.versus[metric], metric)
       if (said.length) panel.paragraph(sentence(listed(said)), { size: TYPE.label, weight: 700 })
       const notes = []
-      const missing = [...workload.rows.filter((row) => !row[metric]), ...workload.notMeasured].map(modeNote)
+      // Our own missing export is said with its reason; the others by name.
+      const why = oursNotMeasured(workload)
+      const missing = [
+        ...workload.rows.filter((row) => !row[metric]),
+        ...workload.notMeasured.filter((entry) => !(why && entry.role === 'ours')),
+      ].map(modeNote)
+      if (why) notes.push(`Not measured here: ${why}.`)
       if (missing.length) notes.push(`Not measured here: ${missing.join(', ')}.`)
       if (metric === 'wallSec') {
         for (const row of eightBitShortcuts(workload)) {
@@ -892,11 +1000,21 @@ function competitorsChart(model, theme, metric) {
   return svg(theme, `competitors-${words.file}`, title, `${described.join('. ')}.`, col)
 }
 
+/**
+ * How the graded export compares with ffmpeg alone on the same clip, as the end of a sentence. ffmpeg decodes, scales
+ * and encodes with no colour work, so its rows are a reference and not the limit of the hardware: a difference of
+ * less than 5% reads "level with", as it does between editors.
+ */
 function ceilingWords(data) {
   const said = []
-  if (data.ofHardware != null) said.push(`${percent(data.ofHardware)} of the hardware encoder's own speed`)
-  if (data.timesCpu != null) said.push(`${times(data.timesCpu)} the CPU encoder`)
-  return said.length ? sentence(listed(said)) : ''
+  if (data.ofHardware != null) {
+    const reference = 'ffmpeg alone on the hardware encoder'
+    if (data.ofHardware >= 1.05) said.push(`${times(data.ofHardware)} as fast as ${reference}`)
+    else if (data.ofHardware <= 0.95) said.push(`at ${percent(data.ofHardware)} of the speed of ${reference}`)
+    else said.push(`level with ${reference}`)
+  }
+  if (data.timesCpu != null) said.push(`${times(data.timesCpu)} as fast as ffmpeg alone on the CPU encoder`)
+  return listed(said)
 }
 
 function ceilingChart(model, theme) {
@@ -908,7 +1026,7 @@ function ceilingChart(model, theme) {
   const values = machines.flatMap((m) => rowsOf(m).map((row) => row.fps.median))
   const axis = sharedAxis(values, (v) => `${f1(v)} fps`, 'fps')
   const core = coreOf(machines[0])
-  const title = '4K 10-bit export next to the encoder alone'
+  const title = '4K 10-bit export next to ffmpeg alone'
   const fillOf = (row) => ({ ours: t.ours, hardware: t.hardware })[row.role] ?? t.rest
 
   const col = new Column(t, CANVAS.pad, CANVAS.width - 2 * CANVAS.pad)
@@ -934,11 +1052,13 @@ function ceilingChart(model, theme) {
         value: row.fps.median,
         fill: fillOf(row),
       })
-      if (row.fps.runs !== coreOf(machines[i]).fps.runs) fewer.add(`The ${midSentence(row.name)} ran ${row.fps.runs} times.`)
+      if (row.fps.runs !== coreOf(machines[i]).fps.runs) {
+        fewer.add(`The ${row.role === 'cpu' ? 'CPU' : row.role} encoder row ran ${row.fps.runs} times.`)
+      }
     }
     axisLabels(panel, axis)
     const said = ceilingWords(model.showcase[machines[i].id])
-    if (said) panel.paragraph(said, { size: TYPE.label, weight: 700 })
+    if (said) panel.paragraph(sentence(said), { size: TYPE.label, weight: 700 })
     const absent = model.showcase[machines[i].id].notMeasured.map((entry) => midSentence(entry.name))
     if (absent.length) {
       panel.space(3)
@@ -948,7 +1068,7 @@ function ceilingChart(model, theme) {
   joinPanels(col, panels)
   chartFoot(
     col,
-    `The encoder-alone rows are ffmpeg scaling the same clip with no colour work. ${[...fewer].map((line) => `${line} `).join('')}Each video-editor file is checked with ffprobe. ${FIND_MORE}`,
+    `In the ffmpeg rows, ffmpeg decodes, scales and encodes the same clip with no colour work. They are a reference, not the limit of the hardware. ${[...fewer].map((line) => `${line} `).join('')}Each video-editor file is checked with ffprobe. ${FIND_MORE}`,
   )
 
   const described = machines.flatMap((m) =>
@@ -1043,16 +1163,25 @@ const withRange = (s, format) => (range(s, format) ? `${format(s.median)} (${ran
 const seconds2 = (v) => `${f2(v)} s`
 const megabytes = (v) => `${whole(v)} MB`
 const orDash = (s, format) => (s ? format(s.median) : 'not measured')
+/** The bitrate ffprobe read from a file. A report copied from an older page has none. */
+const megabits = (value) => (value == null ? 'not recorded' : `${value >= 100 ? whole(value) : f1(value)} Mbps`)
 const probed = (row) => [row.codec, row.profile].filter(Boolean).join(' ') + (row.pixFmt ? `, \`${row.pixFmt}\`` : '')
 
 /** One cell of the README's opening table: our figure in bold, then how it compares. */
 function headlineCell(model, machine, id, metric) {
+  const workload = workloadOf(model, machine, id)
   const ours = oursIn(model, machine, id, metric)
-  if (!ours) return 'not measured'
-  const said = versusWords(workloadOf(model, machine, id).versus[metric], metric, true)
-  return [`**${METRICS[metric].value(ours[metric].median)}**`, ...said].join(', ')
+  if (!ours) return ['not measured', oursNotMeasured(workload)].filter(Boolean).join(': ')
+  const said = versusWords(workload.versus[metric], metric, true)
+  const figure =
+    metric === 'peakRssMb' ? memoryFigure(model, machine, ours[metric].median) : METRICS[metric].value(ours[metric].median)
+  return [`**${figure}**`, ...said].join(', ')
 }
 
+/**
+ * The README's opening table: the time of each of the three exports, where a rival finishes sooner included, then
+ * the peak memory of the export the memory chart shows.
+ */
 function headlineBlock(model) {
   const machines = machinesWith(model, 'competitors')
   if (machines.length === 0) return 'No machine has run the timeline suite yet.'
@@ -1061,10 +1190,12 @@ function headlineBlock(model) {
   const rows = [
     ['10-bit HEVC, time', 'mixed-4k10-delivery', 'wallSec'],
     ['ProRes 422 HQ, time', 'mixed-4k10-prores', 'wallSec'],
+    ['8-bit H.264, time', 'mixed-4k8-h264', 'wallSec'],
     ...(memory ? [[`${WORKLOADS[memory].short}, peak memory`, memory, 'peakRssMb']] : []),
   ]
     .filter(([, id, metric]) => machines.some((m) => oursIn(model, m, id, metric)))
     .map(([name, id, metric]) => [name, ...machines.map((m) => headlineCell(model, m, id, metric))])
+  const warning = memory ? memoryWarning(model) : null
   return [
     ...testNote(model),
     table(
@@ -1072,6 +1203,7 @@ function headlineBlock(model) {
       ['l', ...machines.map(() => 'l')],
       rows,
     ),
+    ...(warning ? ['', warning] : []),
   ].join('\n')
 }
 
@@ -1098,7 +1230,9 @@ function summaryBlock(model) {
         }
         const probe = data.probes.find((p) => p.workload === id && p.name === product.name)
         if (probe) return `not timed (${f2(probe.fps.median)} fps on a ${f1(probe.seconds)} s clip)`
-        return workload?.notMeasured.some((entry) => entry.name === product.name) ? 'not measured' : 'not run'
+        const entry = workload?.notMeasured.find((e) => e.name === product.name)
+        if (!entry) return 'not run'
+        return entry.role === 'ours' ? `not measured (${oursNotMeasured(workload)})` : 'not measured'
       })
       const peaks = data.workloads
         .filter((w) => ids.includes(w.id))
@@ -1114,12 +1248,16 @@ function summaryBlock(model) {
       return [name, ...cells, memory]
     })
     const heads = ids.map((id) => data.workloads.find((w) => w.id === id)?.name ?? WORKLOADS[id]?.name ?? id)
+    const word = MEMORY_WORDS[data.memoryKind]
+    const memoryHead = memoryKindsDiffer(model) && word ? `Peak memory, ${word}` : 'Peak memory'
     blocks.push(
       `**${machine.label}** (${machineLine(machine)}), median of ${data.runs} runs:\n`,
-      table(['Editor', ...heads, 'Peak memory'], ['l', ...ids.map(() => 'r'), 'r'], rows),
+      table(['Editor', ...heads, memoryHead], ['l', ...ids.map(() => 'r'), 'r'], rows),
       '',
     )
   }
+  const warning = memoryWarning(model)
+  if (warning) blocks.push(warning)
   return blocks.join('\n').trim()
 }
 
@@ -1151,7 +1289,8 @@ function ceilingBlock(model) {
   for (const machine of machinesWith(model, 'showcase')) {
     const data = model.showcase[machine.id]
     for (const row of data.results.filter((r) => r.fps)) {
-      const said = row.id === 'core-4k10' ? ceilingWords(data) : 'One pass, no intermediate file.'
+      const against = ceilingWords(data)
+      const said = row.id !== 'core-4k10' ? 'One pass, no intermediate file.' : against ? sentence(against) : ''
       lines.push(
         `- **${row.job}, ${machine.label}:** ${f1(row.fps.median)} fps (${f1(row.wallSec.median)} s for a ${Math.round(row.seconds)} s clip). ${said}`.trim(),
       )
@@ -1160,13 +1299,41 @@ function ceilingBlock(model) {
   return lines.join('\n')
 }
 
-const loadText = (values) => values.map(f2).join(' ')
+/** " Load average 2.26 2.20 2.32 at the start." or " 13% of the CPU was busy with other work before and 17% after." */
+function loadWords(load) {
+  if (!load) return ''
+  if (load.kind === 'average') {
+    const text = (values) => values.map(f2).join(' ')
+    return load.after
+      ? ` Load average ${text(load.before)} before and ${text(load.after)} after.`
+      : ` Load average ${text(load.before)} at the start.`
+  }
+  const share = (value) => `${Math.round(value)}%`
+  return load.after == null
+    ? ` ${share(load.before)} of the CPU was busy with other work at the start.`
+    : ` ${share(load.before)} of the CPU was busy with other work before and ${share(load.after)} after.`
+}
+
+const MEDIA_WORDS = {
+  synthetic: ' The script generated its clips.',
+  'own footage': ' The clips came from a folder of footage, not from the script.',
+}
+
+/** Whether the one-clip suite read the same kind of clip on every machine: the reports record the format only. */
+function clipFormatsLine(model) {
+  const inputs = machinesWith(model, 'showcase').map((machine) => model.showcase[machine.id].input)
+  if (inputs.length < 2 || inputs.some((input) => !input)) return []
+  const formatOf = (input) => [input.synthetic, input.width, input.height, input.codec, input.pixFmt, input.fps].join(' ')
+  return new Set(inputs.map(formatOf)).size === 1
+    ? ['- **One-clip suite, across machines:** each machine read a clip of the same format. The reports record the format and not the file, so it may not be the same clip.']
+    : ['- **One-clip suite, across machines:** the machines read clips of different formats, so compare its numbers inside one machine.']
+}
 
 function machinesBlock(model) {
   const rows = model.machines.map((machine) => {
     const suites = [
       model.competitors[machine.id] ? 'timeline against other editors' : null,
-      model.showcase[machine.id] ? 'one clip against the encoder' : null,
+      model.showcase[machine.id] ? 'one clip against ffmpeg alone' : null,
     ].filter(Boolean)
     const origin = machine.layoutTest
       ? 'LAYOUT TEST, invented'
@@ -1190,10 +1357,7 @@ function machinesBlock(model) {
       data.versions.effectcraft ? `EffectCraft ${data.versions.effectcraft}` : null,
     ].filter(Boolean)
     const against = versions.length ? `against ${versions.join(' and ')}` : 'with no other editor installed'
-    const load = data.loadBefore?.some((v) => v > 0)
-      ? ` Load average ${loadText(data.loadBefore)} before and ${loadText(data.loadAfter)} after.`
-      : ''
-    return `- **${machine.label}, timeline suite:** ${data.warmup} warmup and ${data.runs} timed runs of each export, ${against}.${load}`
+    return `- **${machine.label}, timeline suite:** ${data.warmup} warmup and ${data.runs} timed runs of each export, ${against}.${MEDIA_WORDS[data.media] ?? ''}${loadWords(data.load)}`
   })
   const clip = machinesWith(model, 'showcase').map((machine) => {
     const data = model.showcase[machine.id]
@@ -1201,8 +1365,7 @@ function machinesBlock(model) {
     const source = input
       ? `${input.synthetic ? 'a generated test clip' : 'real footage'}, ${input.width}x${input.height} ${input.codec} \`${input.pixFmt}\` at ${input.fps} fps`
       : 'source clip not recorded'
-    const load = data.load?.some((v) => v > 0) ? ` Load average ${loadText(data.load)} at the start.` : ''
-    return `- **${machine.label}, one-clip suite:** ${source}.${load}`
+    return `- **${machine.label}, one-clip suite:** ${source}.${loadWords(data.load)}`
   })
   return [
     ...testNote(model),
@@ -1214,8 +1377,11 @@ function machinesBlock(model) {
     '',
     ...timeline,
     ...clip,
+    ...clipFormatsLine(model),
   ].join('\n')
 }
+
+const memoryOrDash = (model, machine, s) => (s ? memoryFigure(model, machine, s.median) : 'not measured')
 
 function glanceBlock(model) {
   const machines = machinesWith(model, 'competitors')
@@ -1224,20 +1390,26 @@ function glanceBlock(model) {
     for (const machine of machines) {
       const workload = workloadOf(model, machine, id)
       const ours = workload?.rows.find((row) => row.role === 'ours' && row.wallSec)
-      if (!ours) continue
+      if (!ours) {
+        const why = oursNotMeasured(workload)
+        if (why) rows.push([workload.name, machine.label, 'not measured', '', `Not measured: ${why}.`])
+        continue
+      }
       const said = versusWords(workload.versus.wallSec, 'wallSec')
       rows.push([
         workload.name,
         machine.label,
         `${f1(ours.wallSec.median)} s`,
-        orDash(ours.peakRssMb, megabytes),
+        memoryOrDash(model, machine, ours.peakRssMb),
         said.length ? sentence(listed(said)) : 'No other editor measured.',
       ])
     }
   }
+  const warning = memoryWarning(model)
   return [
     ...testNote(model),
     table(['Export', 'Machine', 'video-editor', 'Peak memory', 'Against the other editors'], ['l', 'l', 'r', 'r', 'l'], rows),
+    ...(warning ? ['', warning] : []),
   ].join('\n')
 }
 
@@ -1251,9 +1423,10 @@ function contenderTable(model, id) {
         machine.label,
         row.role === 'ours' ? `**${name}**` : name,
         probed(row) + (row.wrote8Bit ? ' **(8-bit)**' : ''),
+        megabits(row.bitRateMbps),
         row.wallSec ? withRange(row.wallSec, seconds2) : 'not measured',
         orDash(row.fps, f1),
-        orDash(row.peakRssMb, megabytes),
+        memoryOrDash(model, machine, row.peakRssMb),
         orDash(row.totalCpuSec, seconds2),
       ])
     }
@@ -1262,26 +1435,28 @@ function contenderTable(model, id) {
         machine.label,
         `${contenderName(probe)}, ${probe.mode}`,
         probed(probe),
+        megabits(probe.bitRateMbps),
         `timeline not timed: ${seconds2(probe.wallSec.median)} for a ${probe.frames}-frame test clip`,
         f2(probe.fps.median),
-        orDash(probe.peakRssMb, megabytes),
+        memoryOrDash(model, machine, probe.peakRssMb),
         orDash(probe.totalCpuSec, seconds2),
       ])
     }
     for (const entry of workload?.notMeasured ?? []) {
       const name = `${contenderName(entry)}, ${entry.mode}`
-      rows.push([machine.label, entry.role === 'ours' ? `**${name}**` : name, '', `not measured: ${entry.reason}`, '', '', ''])
+      rows.push([machine.label, entry.role === 'ours' ? `**${name}**` : name, '', '', `not measured: ${entry.reason}`, '', '', ''])
     }
   }
   return table(
-    ['Machine', 'Export', 'File written (ffprobe)', 'Time, median (lowest to highest)', 'fps', 'Peak memory', 'CPU time'],
-    ['l', 'l', 'l', 'r', 'r', 'r', 'r'],
+    ['Machine', 'Export', 'File written (ffprobe)', 'Bitrate of the file', 'Time, median (lowest to highest)', 'fps', 'Peak memory', 'CPU time'],
+    ['l', 'l', 'l', 'r', 'r', 'r', 'r', 'r'],
     rows,
   )
 }
 
 function timelineBlock(model) {
-  const parts = [...testNote(model)]
+  const warning = memoryWarning(model)
+  const parts = [...testNote(model), ...(warning ? [`${warning}\n`] : [])]
   for (const id of timelineWorkloadIds(model, (w) => !w.reference)) {
     const any = machinesWith(model, 'competitors').map((m) => workloadOf(model, m, id)).find(Boolean)
     parts.push(`### ${any.name} (${any.detail})\n`, contenderTable(model, id), '')
@@ -1324,7 +1499,7 @@ function referenceBlock(model) {
               String(workload.frames),
               orDash(row.fps, f1),
               orDash(row.wallSec, seconds2),
-              orDash(row.peakRssMb, megabytes),
+              memoryOrDash(model, machine, row.peakRssMb),
               orDash(row.totalCpuSec, seconds2),
             ]),
             ...workload.notMeasured.map((entry) => [
@@ -1372,7 +1547,7 @@ function showcaseBlock(model) {
   const said = machinesWith(model, 'showcase')
     .map((machine) => [machine, ceilingWords(model.showcase[machine.id])])
     .filter(([, text]) => text)
-    .map(([machine, text]) => `**video-editor on ${machine.label}.** The graded export runs at ${midSentence(text)}`)
+    .map(([machine, text]) => `**video-editor on ${machine.label}.** The graded export is ${text}.\n`)
   return [
     ...testNote(model),
     table(
@@ -1395,18 +1570,11 @@ function measureBlock(model) {
     const { wrapper, cpu, memory } = model.competitors[machine.id].measure
     return [`**${machine.label}**`, `\`${wrapper}\``, cpu, memory]
   })
-  const kinds = new Set(machines.map((m) => model.competitors[m.id].memoryKind))
-  const differ =
-    kinds.size > 1
-      ? [
-          '',
-          'These machines count peak memory in different ways. Compare the memory of two editors on one machine, not the memory of one editor on two machines.',
-        ]
-      : []
+  const warning = memoryWarning(model)
   return [
     ...testNote(model),
     table(['Machine', 'Timed with', 'CPU time counts', 'Peak memory counts'], ['l', 'l', 'l', 'l'], rows),
-    ...differ,
+    ...(warning ? ['', warning] : []),
   ].join('\n')
 }
 
@@ -1420,7 +1588,7 @@ function coverageBlock(model) {
   ])
   return [
     ...testNote(model),
-    table(['Machine', 'Timeline against other editors', 'One clip against the encoder'], ['l', 'l', 'l'], rows),
+    table(['Machine', 'Timeline against other editors', 'One clip against ffmpeg alone'], ['l', 'l', 'l'], rows),
   ].join('\n')
 }
 
@@ -1462,14 +1630,24 @@ const flags = (name) =>
 const has = (name) => process.argv.includes(`--${name}`)
 const inside = (parent, child) => !path.relative(parent, child).startsWith('..') && !path.isAbsolute(path.relative(parent, child))
 
+/** Where the reports of a list of data files still hold a local path or the name of a media file, as lines. */
+function privateLines(files) {
+  return files.flatMap((file) => privateStrings(file.report).map((found) => `${file.name}: ${found.where} holds ${found.what}`))
+}
+
 /**
- * Copies a bench script's --out-json report into the data folder under the name the charts look for, and writes
- * the machine's id, label, system, CPU, GPU and memory at the top of its `machine` object.
+ * Copies a bench script's --out-json report into the data folder under the name the charts look for, without the
+ * paths of the machine it ran on, and writes the machine's id, label, system, CPU, GPU and memory at the top of its
+ * `machine` object.
  */
 function importReport(dataDir) {
   const source = path.resolve(flags('import')[0])
   const id = flags('machine')[0]
-  const report = JSON.parse(fs.readFileSync(source, 'utf8'))
+  const report = withoutLocalPaths(JSON.parse(fs.readFileSync(source, 'utf8')))
+  const left = privateLines([{ name: path.basename(source), report }])
+  if (left.length > 0) {
+    throw new Error(`--import cannot take these out by itself, so edit the report first:\n${left.join('\n')}`)
+  }
   const suite = flags('suite')[0] ?? (report.workloads ? 'competitors' : report.results ? 'showcase' : null)
   if (!id || !/^[a-z0-9-]+$/.test(id)) throw new Error('--import needs --machine=<id> in lower-case letters, digits and dashes')
   if (!['competitors', 'showcase'].includes(suite)) throw new Error('--import could not tell the suite: pass --suite=competitors or --suite=showcase')
@@ -1491,7 +1669,17 @@ function main() {
   if (dataDirs.length === 0) dataDirs.push(path.join(ROOT_DIR, 'docs/bench-data'))
   if (flags('import').length) importReport(dataDirs[0])
 
-  const model = buildModel(loadFiles(dataDirs))
+  const files = loadFiles(dataDirs)
+  const leaks = privateLines(files)
+  if (leaks.length > 0) {
+    for (const line of leaks) console.error(line)
+    console.error(
+      'A committed report is public. Pass each report through node scripts/generate-charts.mjs --import=<report> --machine=<id>, which takes the paths out, and never commit one that failed this check.',
+    )
+    process.exitCode = 1
+    return
+  }
+  const model = buildModel(files)
   if (has('summary')) {
     process.stdout.write(`${JSON.stringify(model, null, 2)}\n`)
     return

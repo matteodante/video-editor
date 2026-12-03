@@ -1,12 +1,17 @@
 {
   "generatedAt": "2026-12-03T02:29:53.812Z",
   "machine": {
+    "id": "windows-rtx5070ti",
+    "label": "RTX 5070 Ti (Windows)",
+    "os": "Windows 11 Pro (10.0.26300)",
+    "cpu": "AMD Ryzen 7 9800X3D 8-Core Processor",
+    "gpu": "NVIDIA GeForce RTX 5070 Ti",
+    "ramGb": 31,
     "platform": "win32",
     "arch": "x64",
     "release": "10.0.26300",
     "cpuModel": "AMD Ryzen 7 9800X3D 8-Core Processor           ",
     "cpus": 16,
-    "ramGb": 31,
     "loadAvgBefore": [
       0,
       0,
@@ -17,11 +22,6 @@
       0,
       0
     ],
-    "id": "windows-rtx5070ti",
-    "label": "RTX 5070 Ti (Windows)",
-    "os": "Windows 11 Pro (10.0.26300)",
-    "cpu": "AMD Ryzen 7 9800X3D 8-Core Processor",
-    "gpu": "NVIDIA GeForce RTX 5070 Ti",
     "gpuDriver": "621.40",
     "loadBefore": {
       "cpuBusyPct": 13,

@@ -2,7 +2,7 @@
   "source": {
     "kind": "transcribed",
     "from": "docs/BENCHMARKS.md at commit e4bed56",
-    "note": "The raw --out-json report of this run was not kept. Every figure here is copied from the published tables: median and range of fps, median wall time, real-time ratio, file size and error count. Whatever the page never printed is null: single runs, the range of wall time, engine time, the probed pixel format, the report's timestamp and the addon path. The source clip was real 4K 4:3 footage passed with --media, not the synthetic clip."
+    "note": "The raw --out-json report of this run was not kept. Every figure here is copied from the published tables: median and range of fps, median wall time, real-time ratio, file size and error count. Whatever the page never printed is null: single runs, the range of wall time, engine time, the probed pixel format, the report's timestamp and the addon file. The source clip was real 4K 4:3 footage passed with --media, not the synthetic clip."
   },
   "timestamp": null,
   "machine": {
@@ -15,7 +15,7 @@
     "platform": "darwin 27.2.0 (arm64)",
     "cores": 10,
     "loadAvg1_5_15": [2.26, 2.2, 2.32],
-    "addonPath": null,
+    "addon": null,
     "input": {
       "synthetic": false,
       "width": 3840,
