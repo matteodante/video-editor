@@ -1,0 +1,78 @@
+{
+  "source": {
+    "kind": "transcribed",
+    "from": "docs/BENCHMARKS.md at commit e4bed56",
+    "note": "The raw --out-json report of this run was not kept. Every figure here is copied from the published tables: median and range of fps, median wall time, real-time ratio, file size and error count. Whatever the page never printed is null: single runs, the range of wall time, engine time, the probed pixel format, the report's timestamp and the addon path. The source clip was real 4K 4:3 footage passed with --media, not the synthetic clip."
+  },
+  "timestamp": null,
+  "machine": {
+    "id": "macos-m4",
+    "label": "Apple M4",
+    "os": "macOS (darwin 27.2.0, arm64)",
+    "cpu": "Apple M4",
+    "gpu": "Apple M4 integrated GPU",
+    "ramGb": 16,
+    "platform": "darwin 27.2.0 (arm64)",
+    "cores": 10,
+    "loadAvg1_5_15": [2.26, 2.2, 2.32],
+    "addonPath": null,
+    "input": {
+      "synthetic": false,
+      "width": 3840,
+      "height": 2880,
+      "codec": "hevc",
+      "pixFmt": "yuv420p10le",
+      "fps": 59.94
+    }
+  },
+  "results": [
+    {
+      "id": "core-4k10",
+      "title": "4K 10-bit graded export (3840x2160 @ 59.94 fps, color wheels + vignette + AAC)",
+      "frames": 600,
+      "clipSeconds": 10.01,
+      "pixFmt": null,
+      "sizeMb": 149.92,
+      "wallMs": { "runs": 5, "median": 10820, "min": null, "max": null },
+      "engineMs": null,
+      "fps": { "runs": 5, "median": 55.44, "min": 53.9, "max": 55.54 },
+      "realtimeRatio": 0.92,
+      "errors": 0
+    },
+    {
+      "id": "flow-rsmb-1080p",
+      "title": "Optical-flow speed ramp (1.5x->0.5x->1.5x) + 180-deg vector motion blur (1080x1920 @ 59.94 fps)",
+      "frames": 300,
+      "clipSeconds": 5.01,
+      "pixFmt": null,
+      "sizeMb": 19.1,
+      "wallMs": { "runs": 5, "median": 12040, "min": null, "max": null },
+      "engineMs": null,
+      "fps": { "runs": 5, "median": 24.91, "min": 24.72, "max": 24.94 },
+      "realtimeRatio": 0.42,
+      "errors": 0
+    }
+  ],
+  "baselines": [
+    {
+      "id": "ffmpeg-hevc-videotoolbox-4k10",
+      "title": "FFmpeg raw hevc_videotoolbox 10-bit scale (ceiling baseline, no grading)",
+      "frames": 600,
+      "pixFmt": null,
+      "sizeMb": 150.26,
+      "wallMs": { "runs": 5, "median": 10720, "min": null, "max": null },
+      "fps": { "runs": 5, "median": 55.97, "min": 55.38, "max": 56.52 },
+      "errors": 0
+    },
+    {
+      "id": "ffmpeg-libx265-medium-4k10",
+      "title": "FFmpeg CPU libx265 -preset medium 10-bit scale (no grading)",
+      "frames": 600,
+      "pixFmt": null,
+      "sizeMb": 170.05,
+      "wallMs": { "runs": 3, "median": 101290, "min": null, "max": null },
+      "fps": { "runs": 3, "median": 5.92, "min": 5.9, "max": 5.97 },
+      "errors": 0
+    }
+  ]
+}
