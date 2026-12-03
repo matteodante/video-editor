@@ -15,6 +15,15 @@ export function startActivityHolds(scheduler: SideWorkScheduler): void {
       usePlaybackStore.subscribe((state) => apply(state))
     })
     .catch(() => {})
+  void import('@/shared/state/preview-cache')
+    .then(({ usePreviewCacheStore }) => {
+      const apply = (state: { active: boolean }) => {
+        scheduler.setHeld('ram-preview', state.active)
+      }
+      apply(usePreviewCacheStore.getState())
+      usePreviewCacheStore.subscribe((state) => apply(state))
+    })
+    .catch(() => {})
   void import('@/features/export/stores/render-queue-store')
     .then(({ useRenderQueueStore }) => {
       const apply = (rendering: boolean) => scheduler.setHeld('export', rendering)

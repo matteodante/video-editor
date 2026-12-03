@@ -41,6 +41,7 @@ fn transform(v: &Value) -> Option<TransformProperties> {
             .unwrap_or(false),
         opacity: opt(v, "opacity"),
         corner_radius: opt(v, "cornerRadius"),
+        aspect_ratio_locked: v.get("aspectRatioLocked").and_then(Value::as_bool),
     })
 }
 

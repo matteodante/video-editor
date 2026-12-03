@@ -3,17 +3,37 @@
  * Runs the native Rust engine in an isolated `utilityProcess` supervised by `EngineHost` + `SurfaceTable` (D23)
  * and serves native disk workspaces + byte-range media URLs via `WorkspaceFs` (M8a).
  */
-import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, safeStorage, screen, session, shell, type MenuItemConstructorOptions } from 'electron'
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  Menu,
+  protocol,
+  safeStorage,
+  screen,
+  session,
+  shell,
+  systemPreferences,
+  type MenuItemConstructorOptions,
+} from 'electron'
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import {
+  AUDIO_REQUEST_MICROPHONE_CHANNEL,
   AUDIO_SET_MONITOR_CHANNEL,
   AUDIO_TELEMETRY_CHANNEL,
   DOCUMENT_PATCH_CHANNEL,
   DOCUMENT_SNAPSHOT_CHANNEL,
+  ENGINE_CACHE_STATUS_CHANNEL,
+  ENGINE_CACHE_STATUS_EVENT_CHANNEL,
+  ENGINE_CLEAR_RAM_CACHE_CHANNEL,
   ENGINE_OPEN_CHANNEL,
+  ENGINE_RAM_PREVIEW_CHANNEL,
+  ENGINE_START_AUDIO_CHANNEL,
   FRAMES_INFO_CHANNEL,
+  LIVE_LOG_CHANNEL,
   MEDIA_PROXY_PROGRESS_CHANNEL,
   PLAY_CHANNEL,
   SCOPES_CONFIGURE_CHANNEL,
@@ -22,11 +42,13 @@ import {
   type AudioMonitorCommand,
   type DocumentCommand,
   type EngineOpenRequest,
+  type LiveLogEventPayload,
   type PlaybackCommand,
   type ScopeConfigureCommand,
 } from './channels'
 import { EngineHost } from './engine-host'
 import { type AiHost, registerAiIpc } from './ai-host'
+import { LiveLog } from './live-log'
 import { WorkspaceFs } from './workspace-fs'
 import {
   createAppProtocolHandler,
@@ -34,7 +56,7 @@ import {
   registerShellAndCloudAuthIpc,
   registerWorkspaceIpc,
 } from './workspace-ipc'
-import type { StreamInfo } from '@editor/host-bridge'
+import type { DesktopMicrophoneAccess, StreamInfo } from '@editor/host-bridge'
 
 export interface DesktopShellOptions {
   readonly appTitle: string
@@ -160,14 +182,44 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
 
   let host: EngineHost | null = null
   let aiHost: AiHost | null = null
+  let liveLog: LiveLog | null = null
+  let watchdogTimer: ReturnType<typeof setInterval> | null = null
+  const stopWatchdog = () => {
+    if (watchdogTimer !== null) {
+      clearInterval(watchdogTimer)
+      watchdogTimer = null
+    }
+  }
 
   app.on('window-all-closed', () => {
+    stopWatchdog()
+    liveLog?.write('main', 'session.closing')
     void Promise.all([host?.closeAndShutdown(), aiHost?.shutdown()]).finally(() => {
+      liveLog?.write('main', 'session.closed')
+      liveLog?.close()
       if (process.platform !== 'darwin') app.quit()
     })
   })
 
   void app.whenReady().then(async () => {
+    const logsDir = path.join(app.getPath('userData'), 'logs')
+    liveLog = new LiveLog({
+      dir: logsDir,
+      disabled: process.env.EDITOR_LIVE_LOG === '0',
+    })
+    liveLog.write('main', 'session.start', {
+      version: app.getVersion(),
+      platform: process.platform,
+      arch: process.arch,
+      pid: process.pid,
+      userData: app.getPath('userData'),
+      logFile: liveLog.filePath,
+    })
+    ipcMain.on(LIVE_LOG_CHANNEL, (_e, payload: LiveLogEventPayload) => {
+      if (payload?.source && payload?.event) {
+        liveLog?.write(payload.source, payload.event, payload.data, payload.level ?? 'info')
+      }
+    })
     const cacheDir =
       process.env.EDITOR_CACHE_DIR ??
       path.join(app.getPath('appData'), `${options.scheme}-cache`)
@@ -195,11 +247,27 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
       'clipboard-sanitized-write',
       'fullscreen',
     ])
-    session.defaultSession.setPermissionCheckHandler((_wc, permission) => allowed.has(permission))
-    session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) =>
-      callback(allowed.has(permission)),
-    )
+    session.defaultSession.setPermissionCheckHandler((_wc, permission, _origin, details) => {
+      if (allowed.has(permission)) return true
+      if (permission === 'media' && details?.mediaType === 'audio') return true
+      return false
+    })
+    session.defaultSession.setPermissionRequestHandler((_wc, permission, callback, details) => {
+      if (allowed.has(permission)) {
+        callback(true)
+        return
+      }
+      if (permission === 'media' && 'mediaTypes' in details && Array.isArray(details.mediaTypes)) {
+        callback(details.mediaTypes.length > 0 && details.mediaTypes.every((t) => t === 'audio'))
+        return
+      }
+      callback(false)
+    })
 
+    const winIcon =
+      process.platform === 'win32'
+        ? path.join(app.getAppPath(), 'app-icon.ico')
+        : null
     const display = screen.getPrimaryDisplay()
     const win = new BrowserWindow({
       x: display.bounds.x + 40,
@@ -208,6 +276,7 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
       height: Math.min(1000, display.workAreaSize.height),
       backgroundColor: '#111111',
       title: options.appTitle,
+      ...(winIcon && existsSync(winIcon) ? { icon: winIcon } : {}),
       webPreferences: {
         preload: options.preloadPath,
         contextIsolation: true,
@@ -257,9 +326,29 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
       getTargetFrame: () => (win.isDestroyed() ? null : win.webContents.mainFrame),
       onCommandError: (what, message) => {
         console.error(`[engine] ${what}: ${message}`)
+        liveLog?.write('engine', 'command.error', { what, message }, 'error')
+      },
+      onSendError: () => {
+        liveLog?.write('engine', 'frame.send_error', undefined, 'error')
+      },
+      onClosedReport: (report) => {
+        const hasIssue = Boolean(report.failure) || report.gpuErrors > 0 || report.releaseErrors > 0 || report.held > 0
+        liveLog?.write('engine', 'playback.closed_report', { ...report }, hasIssue ? 'warn' : 'info')
+      },
+      onCrash: (info) => {
+        liveLog?.write('worker', 'crash', { ...info }, 'error')
+      },
+      onRecovered: (info) => {
+        liveLog?.write('worker', 'recovered', { ...info }, 'info')
+      },
+      onDiag: (source, event, data, level) => {
+        liveLog?.write(source, event, data, level)
       },
       onProxyProgress: (mediaId, progress) => {
         if (!win.isDestroyed()) win.webContents.send(MEDIA_PROXY_PROGRESS_CHANNEL, { mediaId, progress })
+      },
+      onCacheStatus: (status) => {
+        if (!win.isDestroyed()) win.webContents.send(ENGINE_CACHE_STATUS_EVENT_CHANNEL, status)
       },
     })
 
@@ -305,6 +394,31 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
     })
     ipcMain.on(STOP_CHANNEL, (_e, c: PlaybackCommand) => host?.stop(c.request))
     ipcMain.on(SEEK_CHANNEL, (_e, c: PlaybackCommand) => host?.seek(c.frame, c.request))
+    ipcMain.handle(ENGINE_START_AUDIO_CHANNEL, (_e, request: number, fromFrame?: number) => {
+      host?.startAudio(request, fromFrame)
+    })
+    ipcMain.handle(ENGINE_RAM_PREVIEW_CHANNEL, async (_e, from: number, end?: number, request?: number) => {
+      return (await host?.ramPreview(from, end, request)) ?? 0
+    })
+    ipcMain.handle(ENGINE_CACHE_STATUS_CHANNEL, async () => {
+      if (host) return host.cacheStatus()
+      return {
+        cachedRanges: [],
+        cachedFrames: 0,
+        budgetBytes: 0,
+        usedBytes: 0,
+        active: false,
+        state: 'idle',
+        currentFrame: null,
+        rangeStart: 0,
+        rangeEnd: 0,
+        totalFrames: 0,
+        version: 0,
+      }
+    })
+    ipcMain.handle(ENGINE_CLEAR_RAM_CACHE_CHANNEL, async () => {
+      await host?.clearRamCache()
+    })
     ipcMain.on(DOCUMENT_SNAPSHOT_CHANNEL, (_e, c: DocumentCommand) =>
       host?.documentSnapshot(c.text, c.revision, mergeMedia(c.media)),
     )
@@ -331,23 +445,116 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
         headless: false,
       },
     )
+    ipcMain.handle(AUDIO_REQUEST_MICROPHONE_CHANNEL, async (): Promise<DesktopMicrophoneAccess> => {
+      if (process.platform !== 'darwin') return 'granted'
+      const status = systemPreferences.getMediaAccessStatus('microphone')
+      if (status === 'not-determined') {
+        return (await systemPreferences.askForMediaAccess('microphone')) ? 'granted' : 'denied'
+      }
+      return status
+    })
 
     const smokeErrors: string[] = []
-    if (process.env.EDITOR_SMOKE === '1') {
-      win.webContents.on('console-message', (ev) => {
-        if (ev.level === 'error') smokeErrors.push(ev.message)
-      })
-      win.webContents.on('render-process-gone', (_e, details) => {
+    win.webContents.on('console-message', (ev) => {
+      if (ev.level === 'error' || ev.level === 'warning') {
+        liveLog?.write(
+          'renderer',
+          'console',
+          {
+            level: ev.level,
+            message: ev.message,
+            line: ev.lineNumber,
+            sourceId: ev.sourceId,
+          },
+          ev.level === 'error' ? 'error' : 'warn',
+        )
+      }
+      if (process.env.EDITOR_SMOKE === '1' && ev.level === 'error') {
+        smokeErrors.push(ev.message)
+      }
+    })
+    win.webContents.on('render-process-gone', (_e, details) => {
+      liveLog?.write('renderer', 'render_process_gone', { reason: details.reason, exitCode: details.exitCode }, 'error')
+      if (process.env.EDITOR_SMOKE === '1') {
         console.error(`[smoke] renderer crashed: ${details.reason}`)
         app.exit(1)
-      })
-    }
+      }
+    })
+    win.on('unresponsive', () => {
+      liveLog?.write('renderer', 'unresponsive', undefined, 'warn')
+    })
+    win.on('responsive', () => {
+      liveLog?.write('renderer', 'responsive', undefined, 'info')
+    })
+
+    let watchdogInFlight = false
+    let lastLoggedFailure: string | null = null
+    let idleTicks = 0
+    let lastAvStallAt = 0
+    watchdogTimer = setInterval(() => {
+      if (watchdogInFlight || !host || win.isDestroyed()) return
+      watchdogInFlight = true
+      void host
+        .collectDiagnostics()
+        .then((snap) => {
+          const main = snap.main as Record<string, unknown>
+          const worker = snap.worker as Record<string, unknown> | null
+          const audio = (worker?.audio as Record<string, unknown> | null) ?? null
+          const failure = typeof worker?.failure === 'string' ? worker.failure : null
+          if (failure && failure !== lastLoggedFailure) {
+            lastLoggedFailure = failure
+            liveLog?.write('engine', 'engine.failure', { failure, snap }, 'error')
+          } else if (!failure) {
+            lastLoggedFailure = null
+          }
+
+          const audioPlaying = audio?.playing === true
+          const lastFrameAgeMs = typeof main.lastFrameAgeMs === 'number' ? main.lastFrameAgeMs : null
+          if (audioPlaying && (lastFrameAgeMs === null || lastFrameAgeMs > 1000)) {
+            const nowMs = Date.now()
+            if (nowMs - lastAvStallAt >= 900) {
+              lastAvStallAt = nowMs
+              liveLog?.write('main', 'stall.av_desync', snap, 'warn')
+            }
+          }
+
+          const active =
+            audioPlaying ||
+            Number(main.framesDelivered ?? 0) > 0 ||
+            Number(main.framesDroppedStaleReq ?? 0) > 0 ||
+            Number(main.inFlightCount ?? 0) > 0 ||
+            Number(worker?.held ?? 0) > 0 ||
+            Boolean(failure) ||
+            Boolean(snap.workerDiagError)
+          if (active) {
+            idleTicks = 0
+            liveLog?.write('main', 'heartbeat', snap)
+          } else {
+            idleTicks += 1
+            if (idleTicks >= 5) {
+              idleTicks = 0
+              liveLog?.write('main', 'heartbeat', snap)
+            }
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          watchdogInFlight = false
+        })
+    }, 1000)
+    watchdogTimer.unref()
+    win.on('closed', () => {
+      stopWatchdog()
+    })
 
     await win.loadURL(`${options.scheme}://app${options.startRoute ?? '/projects'}`)
 
     if (process.env.EDITOR_SMOKE === '1') {
       await new Promise((r) => setTimeout(r, 1500))
+      stopWatchdog()
       const report = await host.closeAndShutdown()
+      liveLog?.write('main', 'smoke.done', { smokeErrors, report })
+      liveLog?.close()
       win.destroy()
       if (smokeErrors.length > 0 || report.threads !== 0 || report.decoders !== 0 || report.leases !== 0) {
         console.error('[smoke] failed:', { smokeErrors, report })

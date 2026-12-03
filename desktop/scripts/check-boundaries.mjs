@@ -27,7 +27,7 @@ import { fileURLToPath } from 'node:url'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 /** Exact ratchet cap on files inside `packages/editor-ui/src/_legacy/` (shrinks in M6–M10 to 0). */
-export const LEGACY_FILE_CAP = 259
+export const LEGACY_FILE_CAP = 258
 
 /** Non-`_legacy/` files temporarily touching WebCodecs/WebGPU (emptied in M8b: 0 exceptions remain). */
 const LEGACY_FRAME_ALLOWLIST = new Set([])

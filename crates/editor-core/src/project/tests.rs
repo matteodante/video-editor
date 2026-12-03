@@ -1315,3 +1315,175 @@ fn parses_stabilization_and_shadow_pieces_on_video() {
     assert_eq!(shadow_ranges[0].start_frame, 10);
     assert_eq!(shadow_ranges[0].end_frame, 40);
 }
+
+#[test]
+fn visual_frame_hashes_ignore_audio_and_scope_edits_to_overlapping_frames() {
+    let base_json = r#"{
+        "schemaVersion": 15,
+        "id": "p",
+        "name": "p",
+        "metadata": { "width": 1080, "height": 1920, "fps": 30 },
+        "timeline": {
+            "masterBusDb": 0,
+            "tracks": [
+                { "id": "v0", "kind": "video", "visible": true, "solo": false, "order": 0, "items": [] },
+                { "id": "a0", "kind": "audio", "visible": true, "solo": false, "order": 1, "items": [] }
+            ],
+            "items": [
+                { "id": "c1", "trackId": "v0", "from": 0, "durationInFrames": 20, "type": "image", "mediaId": "m1", "transform": { "opacity": 1 } },
+                { "id": "c2", "trackId": "v0", "from": 20, "durationInFrames": 20, "type": "image", "mediaId": "m2", "transform": { "opacity": 1 } },
+                { "id": "aud", "trackId": "a0", "from": 0, "durationInFrames": 40, "type": "audio", "mediaId": "ma", "volume": -3 }
+            ],
+            "transitions": [],
+            "keyframes": [],
+            "compositions": []
+        }
+    }"#;
+    let audio_edit_json = base_json
+        .replace("\"masterBusDb\": 0", "\"masterBusDb\": -6")
+        .replace("\"volume\": -3", "\"volume\": 2");
+    let clip2_edit_json = base_json.replace(
+        "\"id\": \"c2\", \"trackId\": \"v0\", \"from\": 20, \"durationInFrames\": 20, \"type\": \"image\", \"mediaId\": \"m2\", \"transform\": { \"opacity\": 1 }",
+        "\"id\": \"c2\", \"trackId\": \"v0\", \"from\": 20, \"durationInFrames\": 20, \"type\": \"image\", \"mediaId\": \"m2\", \"transform\": { \"opacity\": 0.5 }",
+    );
+
+    let p_base = Project::parse(base_json).unwrap();
+    let p_audio = Project::parse(&audio_edit_json).unwrap();
+    let p_clip2 = Project::parse(&clip2_edit_json).unwrap();
+
+    let h_base = p_base.visual_frame_hashes((270, 480), &HashMap::new());
+    let h_audio = p_audio.visual_frame_hashes((270, 480), &HashMap::new());
+    let h_clip2 = p_clip2.visual_frame_hashes((270, 480), &HashMap::new());
+    let h_resized = p_base.visual_frame_hashes((540, 960), &HashMap::new());
+    let proxies = HashMap::from([(
+        "m2".to_string(),
+        std::path::PathBuf::from("/tmp/m2_proxy.mp4"),
+    )]);
+    let h_proxied = p_base.visual_frame_hashes((270, 480), &proxies);
+
+    assert_eq!(h_base.len(), 40);
+    assert_eq!(
+        h_base, h_audio,
+        "audio edits must not invalidate video hashes"
+    );
+    assert_eq!(
+        h_base[0..20],
+        h_clip2[0..20],
+        "c1 range unchanged when editing c2"
+    );
+    assert_ne!(h_base[20..40], h_clip2[20..40], "c2 range must change");
+    assert_ne!(h_base, h_resized, "render_size change invalidates frames");
+    assert_eq!(h_base[0..20], h_proxied[0..20], "m1 unaffected by m2 proxy");
+    assert_ne!(h_base[20..40], h_proxied[20..40], "m2 proxy invalidates c2");
+}
+
+#[test]
+fn visual_frame_hashes_invalidate_transition_overlap_when_participating_clip_changes() {
+    let make = |c1_opacity: f64| {
+        format!(
+            r#"{{
+                "schemaVersion": 15,
+                "id": "p",
+                "name": "p",
+                "metadata": {{ "width": 1080, "height": 1920, "fps": 30 }},
+                "timeline": {{
+                    "masterBusDb": 0,
+                    "tracks": [
+                        {{ "id": "v0", "kind": "video", "visible": true, "solo": false, "order": 0, "items": [] }}
+                    ],
+                    "items": [
+                        {{ "id": "c1", "trackId": "v0", "from": 0, "durationInFrames": 20, "type": "image", "mediaId": "m1", "transform": {{ "opacity": {c1_opacity} }} }},
+                        {{ "id": "c2", "trackId": "v0", "from": 20, "durationInFrames": 20, "type": "image", "mediaId": "m2", "transform": {{ "opacity": 1 }} }}
+                    ],
+                    "transitions": [
+                        {{ "id": "t1", "type": "visual", "presentation": "fade", "timing": "linear", "leftClipId": "c1", "rightClipId": "c2", "trackId": "v0", "durationInFrames": 10 }}
+                    ],
+                    "keyframes": [],
+                    "compositions": []
+                }}
+            }}"#
+        )
+    };
+    let h1 = Project::parse(&make(1.0))
+        .unwrap()
+        .visual_frame_hashes((270, 480), &HashMap::new());
+    let h2 = Project::parse(&make(0.4))
+        .unwrap()
+        .visual_frame_hashes((270, 480), &HashMap::new());
+    // Transition centers on cut at 20 -> covers [15..25), so editing c1 must also invalidate 20..25 on c2.
+    assert_ne!(h1[15..25], h2[15..25]);
+    assert_eq!(h1[25..40], h2[25..40]);
+}
+
+#[test]
+fn upcoming_video_clips_sorts_filters_hidden_and_prerolls_motion_blur() {
+    let json = r##"{
+        "schemaVersion": 15,
+        "id": "p",
+        "name": "p",
+        "metadata": { "width": 1080, "height": 1920, "fps": 60 },
+        "timeline": {
+            "tracks": [
+                { "id": "t-vis", "kind": "video", "visible": true, "solo": false, "order": 0, "items": [] },
+                { "id": "t-hid", "kind": "video", "visible": false, "solo": false, "order": 1, "items": [] }
+            ],
+            "items": [
+                { "id": "c-past", "trackId": "t-vis", "from": 0, "durationInFrames": 30, "type": "video", "mediaId": "m0", "sourceStart": 0 },
+                { "id": "c-hidden", "trackId": "t-hid", "from": 40, "durationInFrames": 30, "type": "video", "mediaId": "m_hid", "sourceStart": 0 },
+                { "id": "c-second", "trackId": "t-vis", "from": 90, "durationInFrames": 30, "type": "video", "mediaId": "m2", "sourceStart": 300, "sourceFps": 60 },
+                {
+                    "id": "c-first-mb", "trackId": "t-vis", "from": 60, "durationInFrames": 30, "type": "video", "mediaId": "m1",
+                    "sourceStart": 100, "sourceFps": 60,
+                    "motionBlur": { "shutterDegrees": 180, "smoothSlowMotion": "optical-flow" }
+                },
+                { "id": "c-far", "trackId": "t-vis", "from": 400, "durationInFrames": 30, "type": "video", "mediaId": "m3", "sourceStart": 0 }
+            ]
+        }
+    }"##;
+    let project = Project::parse(json).expect("parse");
+    let upcoming = project.upcoming_video_clips(10, 180, 2);
+    assert_eq!(upcoming.len(), 2);
+    assert_eq!(upcoming[0].layer_id, "c-first-mb");
+    assert_eq!(upcoming[0].media_id, "m1");
+    assert_eq!(upcoming[0].from_frame, 60);
+    // Motion blur subtracts 1 frame from sourceStart=100 -> frame 99 at 60fps = 1.65s.
+    assert!((upcoming[0].start_seconds - 99.0 / 60.0).abs() < 1e-6);
+
+    assert_eq!(upcoming[1].layer_id, "c-second");
+    assert_eq!(upcoming[1].media_id, "m2");
+    assert!((upcoming[1].start_seconds - 300.0 / 60.0).abs() < 1e-6);
+}
+
+#[test]
+fn stabilized_clips_from_prioritizes_active_and_upcoming_before_passed() {
+    let json = r##"{
+        "schemaVersion": 15,
+        "id": "p",
+        "name": "p",
+        "metadata": { "width": 1080, "height": 1920, "fps": 60 },
+        "timeline": {
+            "tracks": [{ "id": "t0", "kind": "video", "visible": true, "solo": false, "order": 0, "items": [] }],
+            "items": [
+                {
+                    "id": "c0", "trackId": "t0", "from": 0, "durationInFrames": 100, "type": "video", "mediaId": "m0",
+                    "stabilization": { "enabled": true, "method": "Default" }
+                },
+                {
+                    "id": "c1", "trackId": "t0", "from": 100, "durationInFrames": 100, "type": "video", "mediaId": "m1",
+                    "stabilization": { "enabled": true, "method": "Default" }
+                },
+                {
+                    "id": "c2", "trackId": "t0", "from": 200, "durationInFrames": 100, "type": "video", "mediaId": "m2",
+                    "stabilization": { "enabled": true, "method": "Default" }
+                }
+            ]
+        }
+    }"##;
+    let project = Project::parse(json).expect("parse");
+    let ordered: Vec<String> = project
+        .stabilized_clips_from(150)
+        .into_iter()
+        .map(|(id, _, _)| id)
+        .collect();
+    assert_eq!(ordered, vec!["m1", "m2", "m0"]);
+}

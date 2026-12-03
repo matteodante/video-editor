@@ -40,7 +40,7 @@ export function ExportCompleteView({
     <div className="space-y-4 py-4">
       {previewUrl && <ExportPreviewPlayer src={previewUrl} isVideo={isVideoResult} />}
 
-      <Alert className="border-green-900 bg-green-950">
+      <Alert className="border-green-900 bg-green-950" data-testid="export-complete-banner">
         <CheckCircle2 className="h-4 w-4 text-green-500" />
         <AlertDescription className="break-all text-green-400">
           {savedTo

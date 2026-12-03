@@ -253,6 +253,10 @@ export function registerWorkspaceIpc(options: {
       _e,
       saveOpts?: { readonly defaultPath?: string; readonly filters?: readonly NativeSaveFileFilter[] },
     ): Promise<string | null> => {
+      const overridePath = process.env.EDITOR_SAVE_DIALOG_PATH?.trim()
+      if (overridePath) {
+        return path.resolve(overridePath)
+      }
       const win = getWindow()
       const dialogOpts = {
         defaultPath: saveOpts?.defaultPath,

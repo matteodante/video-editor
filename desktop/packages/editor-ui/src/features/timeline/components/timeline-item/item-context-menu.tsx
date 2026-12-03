@@ -30,6 +30,13 @@ import {
 } from '@/features/timeline/deps/analysis'
 import { formatHotkeyBinding } from '@/config/hotkeys'
 import { useResolvedHotkeys } from '@/features/timeline/deps/settings'
+import {
+  getSharedProxyKey,
+  importMediaLibraryService,
+  proxyService,
+  useMediaLibraryStore,
+} from '@/features/timeline/deps/media-library'
+import { i18n } from '@/i18n'
 
 type ItemContextMenuSectionProps = {
   t: ReturnType<typeof useTranslation>['t']
@@ -95,6 +102,7 @@ type MediaActionsProps = ItemContextMenuSectionProps & {
   canRemoveFillers?: boolean
   isRemovingFillers?: boolean
   isTextItem?: boolean
+  proxyMediaId?: string | null
   onReverse?: () => void
   onFreezeFrame?: () => void
   onRemoveSilence?: () => void
@@ -508,6 +516,7 @@ function MediaActions({
   canRemoveFillers,
   isRemovingFillers,
   isTextItem,
+  proxyMediaId,
   onReverse,
   onFreezeFrame,
   onRemoveSilence,
@@ -517,6 +526,7 @@ function MediaActions({
 }: MediaActionsProps) {
   return (
     <>
+      {proxyMediaId && <ClipProxyActions t={t} mediaId={proxyMediaId} />}
       {canReverse && onReverse && (
         <>
           <ContextMenuItem onClick={onReverse}>
@@ -573,6 +583,114 @@ function MediaActions({
           <ContextMenuSeparator />
         </>
       )}
+    </>
+  )
+}
+
+/**
+ * Per-clip manual proxy control in the timeline clip right-click menu.
+ * Reads and updates only the single right-clicked clip (and its shared alias cleanup on delete).
+ */
+function ClipProxyActions({
+  t,
+  mediaId,
+}: {
+  t: ReturnType<typeof useTranslation>['t']
+  mediaId: string
+}) {
+  const media = useMediaLibraryStore((s) => s.mediaById[mediaId])
+  const proxyStatus = useMediaLibraryStore((s) => s.proxyStatus.get(mediaId))
+  const proxyProgress = useMediaLibraryStore((s) => s.proxyProgress.get(mediaId))
+
+  if (!media || !proxyService.canGenerateProxy(media.mimeType)) {
+    return null
+  }
+
+  const sharedProxyKey = getSharedProxyKey(media)
+
+  const handleGenerate = () => {
+    try {
+      proxyService.setProxyKey(media.id, sharedProxyKey)
+      proxyService.generateProxy(
+        media.id,
+        media.storageType === 'opfs' && media.opfsPath
+          ? { kind: 'opfs', path: media.opfsPath, mimeType: media.mimeType }
+          : async () => {
+              const { mediaLibraryService } = await importMediaLibraryService()
+              return mediaLibraryService.getMediaFile(media.id)
+            },
+        media.width,
+        media.height,
+        sharedProxyKey,
+        {
+          priority: 'user',
+          onSettled: (status) => {
+            useMediaLibraryStore.getState().showNotification({
+              type: status === 'ready' ? 'success' : 'error',
+              message:
+                status === 'ready'
+                  ? i18n.t('media.card.proxyReadyFor', {
+                      name: media.fileName,
+                      defaultValue: 'Proxy ready for "{{name}}".',
+                    })
+                  : i18n.t('media.card.proxyFailedFor', {
+                      name: media.fileName,
+                      defaultValue: 'Proxy generation failed for "{{name}}".',
+                    }),
+            })
+          },
+        },
+      )
+    } catch {
+      useMediaLibraryStore.getState().setProxyStatus(media.id, 'error')
+    }
+  }
+
+  const handleCancel = () => {
+    proxyService.cancelProxy(media.id, sharedProxyKey)
+  }
+
+  const handleDelete = () => {
+    void (async () => {
+      try {
+        await proxyService.deleteProxy(media.id, sharedProxyKey)
+        const store = useMediaLibraryStore.getState()
+        for (const other of store.mediaItems) {
+          if (other.mimeType.startsWith('video/') && getSharedProxyKey(other) === sharedProxyKey) {
+            store.clearProxyStatus(other.id)
+            proxyService.clearProxyKey(other.id)
+          }
+        }
+      } catch {
+        const store = useMediaLibraryStore.getState()
+        for (const other of store.mediaItems) {
+          if (other.mimeType.startsWith('video/') && getSharedProxyKey(other) === sharedProxyKey) {
+            store.setProxyStatus(other.id, 'error')
+          }
+        }
+      }
+    })()
+  }
+
+  return (
+    <>
+      {proxyStatus === 'generating' ? (
+        <ContextMenuItem onClick={handleCancel}>
+          {`${t('media.card.cancelProxy', { defaultValue: 'Cancel Proxy' })} (${proxyProgress ?? 0}%)`}
+        </ContextMenuItem>
+      ) : proxyStatus === 'ready' ? (
+        <ContextMenuItem
+          onClick={handleDelete}
+          className="text-destructive focus:text-destructive"
+        >
+          {t('media.card.deleteProxy')}
+        </ContextMenuItem>
+      ) : (
+        <ContextMenuItem onClick={handleGenerate}>
+          {t('media.card.generateProxy')}
+        </ContextMenuItem>
+      )}
+      <ContextMenuSeparator />
     </>
   )
 }

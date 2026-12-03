@@ -86,6 +86,12 @@ export interface VideoViewportProps {
   playingControlRef?: { current: ((playing: boolean) => void) | null }
   /** Called when the canvas backing pixel size changes. */
   onResized?: () => void
+  /** Called once per play request when non-cached live frames fall behind audio or starve. */
+  onRealtimeFallbehind?: (info: { request: number; frame: number; audioFrame: number; errFrames: number }) => void
+  /** Current timeline playback rate (e.g. 1 for normal realtime, 2 for shuttle). */
+  playbackRate?: number
+  /** Dynamic total frame count for the active composition/project. */
+  totalFrames?: number
 }
 
 /** The presenter's script: `presenterMain` alone, run on the worker's global scope. */
@@ -105,17 +111,26 @@ export function VideoViewport({
   captureRef,
   playingControlRef,
   onResized,
+  onRealtimeFallbehind,
+  playbackRate = 1,
+  totalFrames,
 }: VideoViewportProps) {
   const holderRef = useRef<HTMLDivElement | null>(null)
   const presenter = useRef<Worker | null>(null)
   const playingRef = useRef(playing)
   playingRef.current = playing
   const lastSentPlayingRef = useRef<boolean | null>(null)
+  const rateRef = useRef(playbackRate)
+  rateRef.current = playbackRate
+  const lastSentRateRef = useRef<number | null>(null)
+  const totalFramesRef = useRef(totalFrames)
+  totalFramesRef.current = totalFrames
+  const lastSentFramesRef = useRef<number | null>(null)
   const sizeRef = useRef({ width, height })
   sizeRef.current = { width, height }
   const lastSentSizeRef = useRef<{ width: number; height: number } | null>(null)
-  const callbacks = useRef({ onPresented, onStart, onSkipped, onRefit, onReady, onError, onResized })
-  callbacks.current = { onPresented, onStart, onSkipped, onRefit, onReady, onError, onResized }
+  const callbacks = useRef({ onPresented, onStart, onSkipped, onRefit, onReady, onError, onResized, onRealtimeFallbehind })
+  callbacks.current = { onPresented, onStart, onSkipped, onRefit, onReady, onError, onResized, onRealtimeFallbehind }
   const backing = (w: number, h: number) => ({ width: Math.max(1, Math.round(w * devicePixelRatio)), height: Math.max(1, Math.round(h * devicePixelRatio)) })
   const send = useCallback((message: ToPresenter) => presenter.current?.postMessage(message), [])
   const syncPlaying = useCallback(
@@ -154,6 +169,20 @@ export function VideoViewport({
       50,
     )
   }, [playing, host, send, syncPlaying])
+
+  useEffect(() => {
+    rateRef.current = playbackRate
+    if (lastSentRateRef.current === playbackRate) return
+    lastSentRateRef.current = playbackRate
+    send({ type: 'rate', rate: playbackRate })
+  }, [playbackRate, send])
+
+  useEffect(() => {
+    totalFramesRef.current = totalFrames
+    if (typeof totalFrames !== 'number' || lastSentFramesRef.current === totalFrames) return
+    lastSentFramesRef.current = totalFrames
+    send({ type: 'frames', frames: totalFrames })
+  }, [totalFrames, send])
 
   // the canvas's backing size follows the viewport's; the device, the stream and the vsync fit stay
   useEffect(() => {
@@ -200,7 +229,19 @@ export function VideoViewport({
         return
       }
       const arrivedAbs = performance.timeOrigin + performance.now()
-      worker.postMessage({ type: 'frame', n: frame.n, tick: frame.tick, revision: frame.revision, request: frame.request, picture, arrivedAbs } satisfies ToPresenter, [picture])
+      worker.postMessage(
+        {
+          type: 'frame',
+          n: frame.n,
+          tick: frame.tick,
+          revision: frame.revision,
+          request: frame.request,
+          picture,
+          arrivedAbs,
+          fromCache: Boolean(frame.fromCache),
+        } satisfies ToPresenter,
+        [picture],
+      )
     }
     worker.onmessage = (event: MessageEvent<FromPresenter>) => {
       const m = event.data
@@ -208,21 +249,43 @@ export function VideoViewport({
         case 'ready':
           if (stopped) return
           unsubscribe = host.frames.subscribe(onFrame)
+          host.diagnostics?.emit?.('presenter', 'ready')
           callbacks.current.onReady?.()
           break
         case 'presented':
           callbacks.current.onPresented?.({ n: m.n, revision: m.revision, request: m.request, at: page(m.atAbs), atRaw: page(m.atRawAbs), due: page(m.dueAbs), arrived: page(m.arrivedAbs) })
           break
         case 'start':
+          void host.engine?.startAudio?.(m.request, m.first)
+          host.diagnostics?.emit?.('presenter', 'start', { first: m.first, request: m.request, at: page(m.atAbs) })
           if (info) callbacks.current.onStart?.(page(m.atAbs), m.first, info)
+          break
+        case 'realtimeFallbehind':
+          host.diagnostics?.emit?.(
+            'presenter',
+            'realtimeFallbehind',
+            { request: m.request, frame: m.frame, audioFrame: m.audioFrame, errFrames: m.errFrames },
+            'warn',
+          )
+          callbacks.current.onRealtimeFallbehind?.({
+            request: m.request,
+            frame: m.frame,
+            audioFrame: m.audioFrame,
+            errFrames: m.errFrames,
+          })
           break
         case 'skipped':
           callbacks.current.onSkipped?.(m.n)
           break
         case 'refit':
+          host.diagnostics?.emit?.('presenter', 'refit', { at: page(m.atAbs) }, 'warn')
           callbacks.current.onRefit?.(page(m.atAbs))
           break
+        case 'diag':
+          host.diagnostics?.emit?.('presenter', m.event, m.data, m.level)
+          break
         case 'error':
+          host.diagnostics?.emit?.('presenter', 'error', { message: m.message }, 'error')
           fail(m.message)
           break
         case 'captured': {
@@ -253,17 +316,26 @@ export function VideoViewport({
         worker.postMessage({ type: 'init', canvas: offscreen, info: { frames: stream.frames, rate: stream.rate, preroll: stream.preroll } } satisfies ToPresenter, [offscreen])
         lastSentPlayingRef.current = playingRef.current
         worker.postMessage({ type: 'playing', value: playingRef.current } satisfies ToPresenter)
+        lastSentRateRef.current = rateRef.current
+        worker.postMessage({ type: 'rate', rate: rateRef.current } satisfies ToPresenter)
+        if (typeof totalFramesRef.current === 'number') {
+          lastSentFramesRef.current = totalFramesRef.current
+          worker.postMessage({ type: 'frames', frames: totalFramesRef.current } satisfies ToPresenter)
+        }
       })
       .catch((error: unknown) => fail(String(error instanceof Error ? error.stack : error)))
 
     return () => {
       stopped = true
+      host.diagnostics?.emit?.('presenter', 'unmount')
       unsubscribe?.()
       if (captureRef) captureRef.current = null
       for (const resolve of captures.values()) resolve(null)
       captures.clear()
       presenter.current = null
       lastSentPlayingRef.current = null
+      lastSentRateRef.current = null
+      lastSentFramesRef.current = null
       lastSentSizeRef.current = null
       // the presenter closes its queued pictures (their slots go back to the engine), then the worker ends; a worker
       // that never answers is ended anyway

@@ -530,6 +530,12 @@ fn layer_placement_inner(
             .transform
             .map_or((false, false), |t| (t.flip_horizontal, t.flip_vertical))
     };
+    let stretch = layer
+        .live
+        .as_ref()
+        .and_then(|l| l.aspect_ratio_locked)
+        .or_else(|| layer.transform.and_then(|t| t.aspect_ratio_locked))
+        == Some(false);
     let placed = place_media(
         (f64::from(picture_size.0), f64::from(picture_size.1)),
         &resolved,
@@ -537,7 +543,7 @@ fn layer_placement_inner(
         flip_v,
         canvas,
         crop.as_ref(),
-        if composition.is_some() {
+        if composition.is_some() || stretch {
             FitMode::Fill
         } else {
             FitMode::Contain
@@ -1223,6 +1229,43 @@ mod tests {
         // a value not given keeps the resolved one
         let wide = p(r#", "livePreview": {"transform": {"width": 200}}"#);
         assert_eq!(x_at(&wide, "a", 5.0), 50.0);
+    }
+
+    #[test]
+    fn unlocked_aspect_ratio_stretches_media_to_fill_box() {
+        let project = Project::parse(
+            r##"{"schemaVersion": 15, "metadata": {"width": 1080, "height": 1920, "fps": 30},
+              "timeline": {"tracks": [{"id": "t", "kind": "video", "order": 0, "items": []}],
+                "items": [
+                  {"id": "locked", "trackId": "t", "from": 0, "durationInFrames": 10, "type": "image",
+                   "mediaId": "m", "sourceWidth": 1920, "sourceHeight": 1080,
+                   "transform": {"width": 500, "height": 1000}},
+                  {"id": "stretched", "trackId": "t", "from": 0, "durationInFrames": 10, "type": "image",
+                   "mediaId": "m", "sourceWidth": 1920, "sourceHeight": 1080,
+                   "transform": {"width": 500, "height": 1000, "aspectRatioLocked": false}},
+                  {"id": "live_stretched", "trackId": "t", "from": 0, "durationInFrames": 10, "type": "image",
+                   "mediaId": "m", "sourceWidth": 1920, "sourceHeight": 1080,
+                   "transform": {"width": 500, "height": 1000},
+                   "livePreview": {"transform": {"width": 500, "height": 1000, "aspectRatioLocked": false}}}
+                ]}}"##,
+        )
+        .unwrap();
+        let scene = Scene::root(&project);
+        let layers = project.layers();
+        let locked = layer_placement(&scene, &layers[0], (1920, 1080), 0)
+            .unwrap()
+            .unwrap();
+        let stretched = layer_placement(&scene, &layers[1], (1920, 1080), 0)
+            .unwrap()
+            .unwrap();
+        let live_stretched = layer_placement(&scene, &layers[2], (1920, 1080), 0)
+            .unwrap()
+            .unwrap();
+        // Locked maintains 16:9 inside 500x1000 (~500x281).
+        assert!(locked.media[3] < 300.0);
+        // Stretched fills the full 500x1000 box.
+        assert_eq!(&stretched.media[2..], &[500.0, 1000.0]);
+        assert_eq!(&live_stretched.media[2..], &[500.0, 1000.0]);
     }
 
     #[test]

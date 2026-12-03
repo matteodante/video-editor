@@ -228,6 +228,7 @@ pub(super) fn live_preview(
                     "rotation",
                     "opacity",
                     "cornerRadius",
+                    "aspectRatioLocked",
                 ],
                 &tw,
                 warnings,
@@ -242,6 +243,7 @@ pub(super) fn live_preview(
                 rotation: number(t, "rotation", &tw)?,
                 opacity: number(t, "opacity", &tw)?,
                 corner_radius: number(t, "cornerRadius", &tw)?,
+                aspect_ratio_locked: flag(t, "aspectRatioLocked", &tw)?,
             })
         }
     };
@@ -283,6 +285,7 @@ pub(super) fn transform(
         flip_vertical: flag(map, "flipVertical", &what)?.unwrap_or(false),
         opacity: number(map, "opacity", &what)?,
         corner_radius: number(map, "cornerRadius", &what)?,
+        aspect_ratio_locked: flag(map, "aspectRatioLocked", &what)?,
     })
 }
 

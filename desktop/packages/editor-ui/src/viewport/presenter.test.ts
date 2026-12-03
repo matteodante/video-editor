@@ -243,6 +243,210 @@ describe('presenterMain', () => {
     expect(h.canvas.height).toBe(450)
     expect(h.submittedCalls).toHaveLength(2)
   })
+
+  it('converges drift larger than 30 frames and flags non-cached realtime fallbehind once per play request', async () => {
+    const h = createMockPresenterHarness()
+    h.send({
+      type: 'init',
+      canvas: h.canvas as unknown as OffscreenCanvas,
+      info: { frames: 200, rate: { num: 30, den: 1 }, preroll: 1 },
+    })
+    await h.waitForReady()
+
+    h.send({ type: 'playing', value: true })
+    // Uncached frame at tick 0 when audio clock is already 45 frames ahead (~1.5s) -> beyond old 30-frame cap
+    h.send({
+      type: 'frame',
+      n: 0,
+      tick: 0,
+      revision: 1,
+      request: 1,
+      picture: h.makePicture(0),
+      arrivedAbs: 1050,
+      fromCache: false,
+    })
+    h.send({
+      type: 'frame',
+      n: 45,
+      tick: 45,
+      revision: 1,
+      request: 1,
+      picture: h.makePicture(45),
+      arrivedAbs: 1055,
+      fromCache: false,
+    })
+    // First rAF starts playback at n=0, tick=0
+    h.flushRaf(66)
+    expect(h.posted.some((m) => m.type === 'start' && m.first === 0 && m.request === 1)).toBe(true)
+
+    // Audio clock is at 1.5s (frame 45) while head queued frame is n=45 due 1500ms after start (errFrames ~ -44)
+    h.send({
+      type: 'audioClock',
+      frame: 45,
+      timeSeconds: 1.5,
+      playing: true,
+      atAbs: 1082,
+    })
+    h.flushRaf(82)
+
+    const fallbehindEvents = h.posted.filter((m) => m.type === 'realtimeFallbehind')
+    expect(fallbehindEvents).toHaveLength(1)
+    expect(fallbehindEvents[0]).toMatchObject({ type: 'realtimeFallbehind', request: 1 })
+    // Drift >30 must pull `start` backward enough for frame 45 to catch up and present cleanly
+    h.flushRaf(99)
+    expect(h.posted.some((m) => m.type === 'presented' && m.n === 45)).toBe(true)
+
+    // Cached frames (`fromCache: true`) must NOT emit realtimeFallbehind
+    h.posted.length = 0
+    h.send({
+      type: 'frame',
+      n: 0,
+      tick: 0,
+      revision: 1,
+      request: 2,
+      picture: h.makePicture(100),
+      arrivedAbs: 1110,
+      fromCache: true,
+    })
+    h.send({
+      type: 'frame',
+      n: 1,
+      tick: 1,
+      revision: 1,
+      request: 2,
+      picture: h.makePicture(101),
+      arrivedAbs: 1112,
+      fromCache: true,
+    })
+    h.flushRaf(116)
+    h.send({
+      type: 'audioClock',
+      frame: 40,
+      timeSeconds: 40 / 30,
+      playing: true,
+      atAbs: 1132,
+    })
+    h.flushRaf(132)
+    expect(h.posted.filter((m) => m.type === 'realtimeFallbehind')).toHaveLength(0)
+  })
+
+  it('detects real uncached video lag when queue drains or due time shifted', async () => {
+    const h = createMockPresenterHarness()
+    h.send({
+      type: 'init',
+      canvas: h.canvas as unknown as OffscreenCanvas,
+      info: { frames: 600, rate: { num: 30, den: 1 }, preroll: 1 },
+    })
+    await h.waitForReady()
+
+    h.send({ type: 'playing', value: true })
+    h.send({
+      type: 'frame',
+      n: 100,
+      tick: 0,
+      revision: 1,
+      request: 5,
+      picture: h.makePicture(200),
+      arrivedAbs: 1050,
+      fromCache: false,
+    })
+    h.flushRaf(66)
+    expect(h.posted.some((m) => m.type === 'presented' && m.n === 100)).toBe(true)
+
+    // Next frame arrives 1000ms later (slow uncached decode); due(tick=1)=99ms so videoFrameAtNow ~ 128,
+    // which used to mask the real lag even when audio was already at frame 118.
+    h.send({
+      type: 'frame',
+      n: 101,
+      tick: 1,
+      revision: 1,
+      request: 5,
+      picture: h.makePicture(201),
+      arrivedAbs: 2050,
+      fromCache: false,
+    })
+    h.send({
+      type: 'audioClock',
+      frame: 118,
+      timeSeconds: 118 / 30,
+      playing: true,
+      atAbs: 2050,
+    })
+    h.flushRaf(1066)
+
+    const fallbehind = h.posted.filter((m) => m.type === 'realtimeFallbehind')
+    expect(fallbehind).toHaveLength(1)
+    expect(fallbehind[0]).toMatchObject({ type: 'realtimeFallbehind', request: 5, audioFrame: 118 })
+  })
+
+  it('does not trigger realtimeFallbehind during 2x shuttle or from stale pre-start audioClock', async () => {
+    const h = createMockPresenterHarness()
+    h.send({
+      type: 'init',
+      canvas: h.canvas as unknown as OffscreenCanvas,
+      info: { frames: 600, rate: { num: 30, den: 1 }, preroll: 1 },
+    })
+    await h.waitForReady()
+
+    // Stale audioClock sent while paused or before playing must be ignored once playing starts.
+    h.send({
+      type: 'audioClock',
+      frame: 250,
+      timeSeconds: 250 / 30,
+      playing: true,
+      atAbs: 1000,
+    })
+    h.send({ type: 'rate', rate: 2 })
+    h.send({ type: 'playing', value: true })
+    h.send({
+      type: 'frame',
+      n: 0,
+      tick: 0,
+      revision: 1,
+      request: 1,
+      picture: h.makePicture(300),
+      arrivedAbs: 1005,
+      fromCache: false,
+    })
+    h.flushRaf(33)
+    expect(h.posted.some((m) => m.type === 'presented' && m.n === 0)).toBe(true)
+
+    // At 2x shuttle rate, apparent lag against audioClock must NOT emit realtimeFallbehind.
+    h.send({
+      type: 'audioClock',
+      frame: 18,
+      timeSeconds: 18 / 30,
+      playing: true,
+      atAbs: 1066,
+    })
+    h.flushRaf(66)
+    expect(h.posted.filter((m) => m.type === 'realtimeFallbehind')).toHaveLength(0)
+
+    // Changing request clears stale audioClock from previous request and honors dynamic frames updates.
+    h.send({ type: 'rate', rate: 1 })
+    h.send({ type: 'frames', frames: 20 })
+    h.send({
+      type: 'audioClock',
+      frame: 50,
+      timeSeconds: 50 / 30,
+      playing: true,
+      atAbs: 1080,
+    })
+    h.send({
+      type: 'frame',
+      n: 19,
+      tick: 0,
+      revision: 1,
+      request: 2,
+      picture: h.makePicture(301),
+      arrivedAbs: 1090,
+      fromCache: false,
+    })
+    h.flushRaf(99)
+    expect(h.posted.some((m) => m.type === 'presented' && m.n === 19)).toBe(true)
+    h.flushRaf(900)
+    expect(h.posted.filter((m) => m.type === 'realtimeFallbehind')).toHaveLength(0)
+  })
 })
 
 describe('resizeScopeCanvasWithRetention', () => {

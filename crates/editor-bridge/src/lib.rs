@@ -8,10 +8,11 @@
 //! (and releases) a frame of an older request still on its way, such as a play frame arriving after a seek.
 
 use editor_core::document::Document;
-use editor_core::preview::preview_render_size;
+use editor_core::preview::viewport_preview_render_size;
 use editor_core::project::Project;
 use editor_core::time::Rate;
 use editor_engine::playback::{ClipSetup, Delivered, Playback, ProjectSetup, ScopeDelivered};
+use editor_engine::ram_cache::RamPreviewState;
 use editor_engine::scene::ClipStageProvider;
 use editor_engine::schedule::{Request, Span};
 use editor_gpu::color::{ColorSpaceRegistry, InputColorSpace};
@@ -136,6 +137,31 @@ pub struct EngineFrame {
     pub handle: Vec<u8>,
     /// When the frame's GPU work finished, in milliseconds since the clip was connected.
     pub ready_ms: f64,
+    /// True when served directly from the native RAM Preview cache.
+    pub from_cache: bool,
+}
+
+/// One contiguous cached `[start, end)` frame interval in the RAM Preview cache.
+#[napi(object)]
+pub struct RamCacheRangeJs {
+    pub start: u32,
+    pub end: u32,
+}
+
+/// Snapshot of the native RAM Preview cache and background render state.
+#[napi(object)]
+pub struct RamCacheStatusJs {
+    pub cached_ranges: Vec<RamCacheRangeJs>,
+    pub cached_frames: u32,
+    pub budget_bytes: f64,
+    pub used_bytes: f64,
+    pub active: bool,
+    pub state: String,
+    pub current_frame: Option<u32>,
+    pub range_start: u32,
+    pub range_end: u32,
+    pub total_frames: u32,
+    pub version: u32,
 }
 
 /// What the playback shows, for the viewport.
@@ -246,6 +272,7 @@ fn deliver(sink: Sink) -> impl FnMut(Delivered<SharedFrame>) + Send + 'static {
                         .saturating_duration_since(*connected)
                         .as_secs_f64()
                         * 1000.0,
+                    from_cache: frame.from_cache,
                 },
                 ThreadsafeFunctionCallMode::NonBlocking,
             );
@@ -313,10 +340,12 @@ pub struct ProjectDescription {
 /// what it does not draw yet refused by name, frame by frame, as `failure`). Blocks until the producer is ready.
 #[napi]
 pub fn open_project(description: ProjectDescription) -> Result<EnginePlayback> {
-    let _ = &description.cache_dir;
+    if let Some(provider) = registered_stage_provider() {
+        provider.set_cache_dir(description.cache_dir.as_deref().map(PathBuf::from));
+    }
     let project = Project::parse(&description.project).map_err(|e| reason(e.0))?;
     let size = match (description.player_width, description.player_height) {
-        (Some(w), Some(h)) => Some(preview_render_size(
+        (Some(w), Some(h)) => Some(viewport_preview_render_size(
             (f64::from(project.width), f64::from(project.height)),
             (w, h),
             description.device_pixel_ratio.unwrap_or(1.0),
@@ -434,6 +463,7 @@ impl EnginePlayback {
             on_scope,
         )
         .map_err(|e| e.to_string())?;
+        playback.set_audio_sync_deferred(true);
         Ok(Self {
             info,
             device,
@@ -617,6 +647,85 @@ impl EnginePlayback {
     #[napi]
     pub fn play_cached(&self, path: String, request: Option<u32>) -> Result<u32> {
         self.request(Request::Cached(PathBuf::from(path)), request)
+    }
+
+    /// Starts previously deferred native audio once the viewport begins presenting `request` at `from_frame`.
+    #[napi]
+    pub fn start_audio(&self, request: u32, from_frame: Option<u32>) {
+        if let Some(p) = &self.playback {
+            p.start_audio_for_request(u64::from(request), from_frame.map(|f| f as usize));
+        }
+    }
+
+    /// Renders `[from, end)` silently into the native RAM Preview cache (After Effects-style green bar).
+    #[napi]
+    pub fn ram_preview(&self, from: u32, end: Option<u32>, request: Option<u32>) -> Result<u32> {
+        self.request(
+            Request::RamPreview {
+                from: from as usize,
+                end: end.map(|e| e as usize),
+            },
+            request,
+        )
+    }
+
+    /// Snapshot of cached frame spans and active RAM Preview progress.
+    #[napi]
+    pub fn cache_status(&self) -> RamCacheStatusJs {
+        let Some(p) = &self.playback else {
+            return RamCacheStatusJs {
+                cached_ranges: Vec::new(),
+                cached_frames: 0,
+                budget_bytes: 0.0,
+                used_bytes: 0.0,
+                active: false,
+                state: RamPreviewState::Idle.as_str().to_string(),
+                current_frame: None,
+                range_start: 0,
+                range_end: 0,
+                total_frames: 0,
+                version: 0,
+            };
+        };
+        let status = p.cache_status();
+        let cached_frames = status
+            .ranges
+            .iter()
+            .map(|(s, e)| e.saturating_sub(*s) as u32)
+            .sum();
+        let active = status.ram_preview_state == RamPreviewState::Caching;
+        RamCacheStatusJs {
+            cached_ranges: status
+                .ranges
+                .into_iter()
+                .map(|(start, end)| RamCacheRangeJs {
+                    start: start as u32,
+                    end: end as u32,
+                })
+                .collect(),
+            cached_frames,
+            budget_bytes: status.max_bytes as f64,
+            used_bytes: status.bytes as f64,
+            active,
+            state: status.ram_preview_state.as_str().to_string(),
+            current_frame: if active {
+                Some(status.ram_preview_cursor as u32)
+            } else {
+                None
+            },
+            range_start: status.ram_preview_origin as u32,
+            range_end: status.ram_preview_end as u32,
+            total_frames: status.total_frames as u32,
+            version: status.version as u32,
+        }
+    }
+
+    /// Clears all frames stored in the native RAM Preview cache.
+    #[napi]
+    pub fn clear_ram_cache(&self) {
+        if let Some(p) = &self.playback {
+            p.clear_ram_cache();
+        }
     }
 
     /// Closes the playback (the project closed): its threads end and are joined, its decoders close, its textures and
@@ -1736,9 +1845,11 @@ pub fn render_project_frame(
         frames: &frames,
         frame_from_path: Some(&frame_from_path),
         original_path: Some(&orig_path),
+        resolved_path: None,
         stages: stage_provider.as_deref(),
         queue: Some(&gpu.queue),
         retime: Some(&retime),
+        source_cache: None,
     };
     let picture_of = |id: &str| pictures.get(id).map(|(p, s)| (p, *s));
     let compositor = Compositor::new(&gpu.device, format);

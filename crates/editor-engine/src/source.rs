@@ -71,6 +71,61 @@ pub enum Policy {
     SoftwareOnly,
 }
 
+/// Opens `path` once using `policy` and seeks directly to `seconds` without decoding frame 0 twice.
+pub fn open_at(
+    backend: Backend,
+    path: &Path,
+    policy: Policy,
+    seconds: f64,
+) -> Result<(Forward, Option<Frame>), String> {
+    let open_software = |refusal: String| -> Result<(Forward, Option<Frame>), String> {
+        let mut decoder = SoftwareDecoder::open(path).map_err(|e| {
+            format!("{refusal}; the software decoder could not open it either: {e}")
+        })?;
+        let (shown, ahead) = decoder
+            .sample_and_ahead(seconds)
+            .map_err(|e| format!("{refusal}; the software decoder failed to seek: {e}"))?;
+        let shown = shown.map(Frame::Memory);
+        let ahead = ahead.map(Frame::Memory);
+        let had_shown = shown.is_some();
+        Ok((
+            Forward::from_seek(
+                Decoder::Software { decoder, refusal },
+                seconds,
+                had_shown,
+                ahead,
+            ),
+            shown,
+        ))
+    };
+    if policy == Policy::SoftwareOnly {
+        return open_software("the software decoder was asked for".into());
+    }
+    let hw = VideoDecoder::open(path, backend).and_then(|mut d| {
+        let (shown, ahead) = d.sample_and_ahead(seconds)?;
+        Ok((d, shown, ahead))
+    });
+    match hw {
+        Ok((d, shown, ahead)) => {
+            let shown = shown.map(Frame::Hardware);
+            let ahead = ahead.map(Frame::Hardware);
+            let had_shown = shown.is_some();
+            Ok((
+                Forward::from_seek(Decoder::Hardware(d), seconds, had_shown, ahead),
+                shown,
+            ))
+        }
+        Err(e) if policy == Policy::Fallback => {
+            let codec = VideoDecoder::probe(path)
+                .map(|i| i.codec)
+                .unwrap_or_else(|_| "the stream".into());
+            let refusal = format!("the hardware decoder refused {codec} ({e})");
+            open_software(refusal)
+        }
+        Err(e) => Err(e.to_string()),
+    }
+}
+
 /// Opens `path` for `importer` by `policy` (the module's notes).
 pub fn open(importer: &Importer, path: &Path, policy: Policy) -> Result<Decoder, String> {
     let software = |refusal: String| -> Result<Decoder, String> {
@@ -215,6 +270,21 @@ impl Forward {
         }
     }
 
+    /// Creates a forward reader initialized directly from an initial seek at `seconds`.
+    pub fn from_seek(
+        decoder: Decoder,
+        seconds: f64,
+        had_shown: bool,
+        ahead: Option<Frame>,
+    ) -> Self {
+        Self {
+            decoder,
+            asked: had_shown.then_some(seconds),
+            ahead,
+            seeks: 1,
+        }
+    }
+
     pub fn decoder(&self) -> &Decoder {
         &self.decoder
     }
@@ -332,6 +402,22 @@ mod tests {
         // Now that a frame was shown, a tiny delta reuses it with Advance::Same and no seek.
         let same = fwd.advance(0.105).expect("same frame advance");
         assert!(matches!(same, Advance::Same));
+        assert_eq!(fwd.seeks(), 1);
+    }
+
+    #[test]
+    fn open_at_seeks_once_and_advances_forward_without_reseek() {
+        let clip = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/testsrc2-256x144-30fps.mp4");
+        let gpu = Gpu::new(false).expect("gpu");
+        let importer = Importer::new(&gpu).expect("importer");
+        let (mut fwd, shown) =
+            open_at(backend_for(&importer), &clip, Policy::Fallback, 0.5).expect("open_at");
+        assert!(shown.is_some());
+        assert_eq!(fwd.seeks(), 1);
+
+        let next = fwd.advance(0.55).expect("forward advance after open_at");
+        assert!(matches!(next, Advance::New(_)));
         assert_eq!(fwd.seeks(), 1);
     }
 }

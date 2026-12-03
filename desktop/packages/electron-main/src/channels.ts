@@ -14,6 +14,15 @@ export const SCOPES_CONFIGURE_CHANNEL = 'editor:scopes:configure'
 /** Native Rust real-time audio monitor & clock/VU telemetry channels (M9). */
 export const AUDIO_SET_MONITOR_CHANNEL = 'editor:audio:setMonitor'
 export const AUDIO_TELEMETRY_CHANNEL = 'editor:audio:telemetry'
+export const AUDIO_REQUEST_MICROPHONE_CHANNEL = 'editor:audio:requestMicrophone'
+/** Synchronized audio start + native RAM Preview channels. */
+export const ENGINE_START_AUDIO_CHANNEL = 'editor:engine:startAudio'
+export const ENGINE_RAM_PREVIEW_CHANNEL = 'editor:engine:ramPreview'
+export const ENGINE_CACHE_STATUS_CHANNEL = 'editor:engine:cacheStatus'
+export const ENGINE_CLEAR_RAM_CACHE_CHANNEL = 'editor:engine:clearRamCache'
+export const ENGINE_CACHE_STATUS_EVENT_CHANNEL = 'editor:engine:cacheStatusEvent'
+/** Live JSONL diagnostic log channel from preload/renderer/presenter to main process. */
+export const LIVE_LOG_CHANNEL = 'editor:diagnostics:liveLog'
 
 /** Native disk workspace & file-picker IPC channels (M8a). */
 export const WORKSPACE_GET_STATE_CHANNEL = 'editor:workspace:getState'
@@ -111,4 +120,11 @@ export interface PlaybackCommand {
   end?: number
   rate?: { num: number; den: number }
   loopFrom?: number
+}
+
+export interface LiveLogEventPayload {
+  source: 'preload' | 'renderer' | 'presenter'
+  event: string
+  level?: 'info' | 'warn' | 'error'
+  data?: Record<string, unknown>
 }

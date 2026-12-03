@@ -20,7 +20,9 @@ use std::path::Path;
 use std::rc::Rc;
 
 const MAX_PASS_ENTRIES: usize = 4;
-const MAX_GAP_ENTRIES: usize = 16;
+const MAX_GAP_ENTRIES: usize = 8;
+const MAX_STAGED_ENTRIES: usize = 8;
+const MAX_PREVIEW_RAMP_SAMPLES: usize = 2;
 
 type RetimeKey = (u32, u32, bool);
 
@@ -31,6 +33,15 @@ struct GapCacheKey {
     gap_first: i64,
     size: (u32, u32),
     high_detail: bool,
+    stage_tag: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct StagedCacheKey {
+    media_id: String,
+    layer_id: String,
+    src_idx: i64,
+    project_size: (u32, u32),
     stage_tag: u64,
 }
 
@@ -48,6 +59,7 @@ struct RetimeState {
     passes: Vec<(RetimeKey, (OpticalFlow, VectorBlur))>,
     gaps: Vec<(GapCacheKey, Rc<GapFlow>)>,
     spare_gaps: HashMap<RetimeKey, Vec<GapFlow>>,
+    staged: Vec<(StagedCacheKey, StagedSource)>,
 }
 
 impl RetimeState {
@@ -111,7 +123,7 @@ impl RetimeState {
                     evicted_key.high_detail,
                 );
                 let bucket = self.spare_gaps.entry(evicted_pass_key).or_default();
-                if bucket.len() < 4 {
+                if bucket.len() < 2 {
                     bucket.push(owned);
                 }
             }
@@ -119,14 +131,32 @@ impl RetimeState {
         self.gaps.push((key, gap.clone()));
         gap
     }
+
+    fn get_staged(&mut self, key: &StagedCacheKey) -> Option<StagedSource> {
+        let pos = self.staged.iter().position(|(k, _)| k == key)?;
+        let entry = self.staged.remove(pos);
+        self.staged.push(entry);
+        Some(self.staged.last().expect("hit staged entry").1.clone())
+    }
+
+    fn insert_staged(&mut self, key: StagedCacheKey, val: StagedSource) {
+        if let Some(pos) = self.staged.iter().position(|(k, _)| k == &key) {
+            self.staged.remove(pos);
+        } else if self.staged.len() >= MAX_STAGED_ENTRIES {
+            self.staged.remove(0);
+        }
+        self.staged.push((key, val));
+    }
 }
 
 /// Cached GPU optical-flow and vector-blur passes plus reusable gap buffers.
 pub struct RetimePasses {
     format: wgpu::TextureFormat,
+    preview_fast_ramp: bool,
     state: RefCell<RetimeState>,
 }
 
+#[derive(Clone)]
 struct StagedSource {
     picture: Rc<Picture>,
     texture: Option<Rc<wgpu::Texture>>,
@@ -152,7 +182,11 @@ impl StagedSource {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn compute_stage_tag(
+    orig_path: Option<&Path>,
+    resolved_path: Option<&Path>,
+    source_fps: f64,
     input_color: Option<&str>,
     stabilization: Option<&StabilizationSettings>,
     framing: Option<(f64, f64)>,
@@ -160,6 +194,9 @@ fn compute_stage_tag(
     shadow_ranges: &[ShadowRange],
 ) -> u64 {
     let mut h = DefaultHasher::new();
+    orig_path.hash(&mut h);
+    resolved_path.hash(&mut h);
+    source_fps.to_bits().hash(&mut h);
     input_color.hash(&mut h);
     if let Some(s) = stabilization.filter(|s| s.enabled) {
         true.hash(&mut h);
@@ -193,11 +230,65 @@ fn compute_stage_tag(
     h.finish()
 }
 
+/// Bounds fast-forward preview shutter gathers to at most two endpoint source frames without optical-flow blur.
+fn compact_preview_ramp_samples(samples: &[MotionBlurSample]) -> Vec<MotionBlurSample> {
+    if samples.len() <= MAX_PREVIEW_RAMP_SAMPLES {
+        return samples
+            .iter()
+            .map(|s| MotionBlurSample {
+                source_frame: s.source_frame,
+                weight: s.weight,
+                extent: 0.0,
+            })
+            .collect();
+    }
+    let last_idx = samples.len() - 1;
+    let first_frame = samples[0].source_frame;
+    let last_frame = samples[last_idx].source_frame;
+    if first_frame == last_frame {
+        return vec![MotionBlurSample {
+            source_frame: first_frame,
+            weight: 1.0,
+            extent: 0.0,
+        }];
+    }
+    let mut w_first = 0.0_f64;
+    let mut w_last = 0.0_f64;
+    for (i, s) in samples.iter().enumerate() {
+        let t = i as f64 / last_idx as f64;
+        w_first += s.weight * (1.0 - t);
+        w_last += s.weight * t;
+    }
+    let sum = (w_first + w_last).max(1e-9);
+    vec![
+        MotionBlurSample {
+            source_frame: first_frame,
+            weight: w_first / sum,
+            extent: 0.0,
+        },
+        MotionBlurSample {
+            source_frame: last_frame,
+            weight: w_last / sum,
+            extent: 0.0,
+        },
+    ]
+}
+
 impl RetimePasses {
     /// Creates an empty cache targeting textures in `format`.
     pub fn new(format: wgpu::TextureFormat) -> Self {
         Self {
             format,
+            preview_fast_ramp: false,
+            state: RefCell::new(RetimeState::default()),
+        }
+    }
+
+    /// Creates a preview cache that bounds fast-forward multi-sample ramp gathers to stay within frame budget.
+    pub fn for_preview(format: wgpu::TextureFormat) -> Self {
+        Self {
+            format,
+            preview_fast_ramp: true,
             state: RefCell::new(RetimeState::default()),
         }
     }
@@ -228,11 +319,32 @@ impl RetimePasses {
         let source_fps = clip.source_fps.unwrap_or(project_fps).max(1.0);
         let source_rate = to_rate(source_fps);
         let project_rate = to_rate(project_fps);
+        let resolved_path = kit.resolved_path.and_then(|f| f(media_id));
+        let stage_tag = compute_stage_tag(
+            orig_path,
+            resolved_path.as_deref(),
+            source_fps,
+            input_color,
+            stabilization,
+            framing,
+            shadow_pieces,
+            shadow_ranges,
+        );
 
         let decode_and_stage = |encoder: &mut wgpu::CommandEncoder,
                                 src_idx: i64|
          -> Result<Option<StagedSource>, String> {
             let idx = src_idx.max(0);
+            let staged_key = StagedCacheKey {
+                media_id: media_id.to_string(),
+                layer_id: layer_id.to_string(),
+                src_idx: idx,
+                project_size,
+                stage_tag,
+            };
+            if let Some(hit) = self.state.borrow_mut().get_staged(&staged_key) {
+                return Ok(Some(hit));
+            }
             let seconds = frame_seconds(source_rate, idx);
             let Some(video) = fetch_video_source_frame(
                 kit,
@@ -303,14 +415,20 @@ impl RetimePasses {
                 texture = None;
                 input_color_applied = true;
             }
-            Ok(Some(StagedSource {
+            let result = StagedSource {
                 picture,
                 texture,
                 size,
                 offline,
                 staged,
                 input_color_applied,
-            }))
+            };
+            if !result.offline {
+                self.state
+                    .borrow_mut()
+                    .insert_staged(staged_key, result.clone());
+            }
+            Ok(Some(result))
         };
 
         // Transition pre-roll before `clip.from`: roll linearly at `clip.timing.speed`.
@@ -334,9 +452,14 @@ impl RetimePasses {
             .filter(|d| d.is_finite() && *d >= 1.0)
             .map(|d| d.floor() as i64)
             .unwrap_or(1_000_000_000);
-        let samples = restrict_to_source_range(&plan.samples, max_source_frames)
+        let mut samples = restrict_to_source_range(&plan.samples, max_source_frames)
             .map_err(|e| format!("motion blur `{layer_id}`: {e}"))?;
         let flow_phase = plan.flow_phase.filter(|_| samples.len() == 2);
+        let fast_ramp_preview =
+            self.preview_fast_ramp && flow_phase.is_none() && samples.len() >= 2;
+        if fast_ramp_preview {
+            samples = compact_preview_ramp_samples(&samples);
+        }
 
         // Fast path: 1 sample with no blur extent.
         if samples.len() == 1 && flow_phase.is_none() && (samples[0].extent as f32) <= 0.0 {
@@ -350,7 +473,11 @@ impl RetimePasses {
         let mut needed = BTreeSet::new();
         for s in &samples {
             needed.insert(s.source_frame);
-            if mb.shutter_degrees > 0.0 && flow_phase.is_none() && (s.extent as f32) > 0.0 {
+            if !fast_ramp_preview
+                && mb.shutter_degrees > 0.0
+                && flow_phase.is_none()
+                && (s.extent as f32) > 0.0
+            {
                 if s.source_frame > 0 {
                     needed.insert(s.source_frame - 1);
                 }
@@ -368,14 +495,6 @@ impl RetimePasses {
                 staged.insert(idx, frame);
             }
         }
-
-        let stage_tag = compute_stage_tag(
-            input_color,
-            stabilization,
-            framing,
-            shadow_pieces,
-            shadow_ranges,
-        );
 
         // Optical-flow intermediate synthesis (Twixtor slow-motion path).
         if let Some(phase) = flow_phase {
@@ -548,7 +667,7 @@ impl RetimePasses {
                     gaps.insert(first_idx, gap);
                 }
             };
-            let need_motion = mb.shutter_degrees > 0.0;
+            let need_motion = mb.shutter_degrees > 0.0 && !fast_ramp_preview;
             if need_motion {
                 for s in &active {
                     if (s.extent as f32) > 0.0 {
@@ -609,5 +728,281 @@ impl RetimePasses {
             staged: any_staged,
             input_color_applied: any_color,
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scene::{FrameDrawer, place};
+    use crate::video::Videos;
+    use editor_core::project::Project;
+    use editor_gpu::compositing::Compositor;
+    use editor_gpu::device::Gpu;
+    use editor_gpu::interop::Importer;
+    use std::path::PathBuf;
+
+    #[test]
+    fn compact_preview_ramp_samples_preserves_endpoints_and_unit_weight_sum() {
+        let two = vec![
+            MotionBlurSample {
+                source_frame: 10,
+                weight: 0.7,
+                extent: 0.5,
+            },
+            MotionBlurSample {
+                source_frame: 11,
+                weight: 0.3,
+                extent: 0.5,
+            },
+        ];
+        let out_two = compact_preview_ramp_samples(&two);
+        assert_eq!(out_two.len(), 2);
+        assert_eq!(out_two[0].source_frame, 10);
+        assert_eq!(out_two[1].source_frame, 11);
+        assert!((out_two[0].weight - 0.7).abs() < 1e-9);
+        assert!((out_two[1].weight - 0.3).abs() < 1e-9);
+        assert!(out_two.iter().all(|s| s.extent == 0.0));
+
+        let five = vec![
+            MotionBlurSample {
+                source_frame: 20,
+                weight: 0.15,
+                extent: 0.5,
+            },
+            MotionBlurSample {
+                source_frame: 21,
+                weight: 0.25,
+                extent: 0.8,
+            },
+            MotionBlurSample {
+                source_frame: 22,
+                weight: 0.25,
+                extent: 0.8,
+            },
+            MotionBlurSample {
+                source_frame: 23,
+                weight: 0.20,
+                extent: 0.6,
+            },
+            MotionBlurSample {
+                source_frame: 24,
+                weight: 0.15,
+                extent: 0.4,
+            },
+        ];
+        let out_five = compact_preview_ramp_samples(&five);
+        assert_eq!(out_five.len(), 2);
+        assert_eq!(out_five[0].source_frame, 20);
+        assert_eq!(out_five[1].source_frame, 24);
+        assert!(((out_five[0].weight + out_five[1].weight) - 1.0).abs() < 1e-9);
+        assert!(out_five.iter().all(|s| s.extent == 0.0));
+    }
+
+    #[test]
+    fn for_preview_steep_curve_keeps_bounded_staged_cache_and_slowmo_parity() {
+        let gpu = Gpu::new(true).expect("GPU with validation");
+        let clip = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/testsrc2-256x144-30fps.mp4");
+        let proj_json = r##"{
+  "schemaVersion": 15,
+  "id": "retime-fast-ramp-test",
+  "name": "retime-fast-ramp-test",
+  "metadata": { "width": 256, "height": 144, "fps": 30, "backgroundColor": "#000000" },
+  "timeline": {
+    "tracks": [{ "id": "t0", "kind": "video", "visible": true, "solo": false, "order": 0, "items": [] }],
+    "items": [{
+      "id": "v0",
+      "trackId": "t0",
+      "from": 0,
+      "durationInFrames": 30,
+      "type": "video",
+      "mediaId": "m",
+      "sourceWidth": 256,
+      "sourceHeight": 144,
+      "sourceFps": 30,
+      "sourceStart": 0,
+      "sourceDuration": 90,
+      "embeddedAudioMuted": true,
+      "speedCurve": {
+        "keys": [
+          { "frame": 0, "speed": 4.5, "ease": "smooth" },
+          { "frame": 10, "speed": 0.25 },
+          { "frame": 20, "speed": 0.25, "ease": "smooth" },
+          { "frame": 30, "speed": 4.5 }
+        ]
+      },
+      "motionBlur": {
+        "shutterDegrees": 180,
+        "smoothSlowMotion": "optical-flow",
+        "flowDetail": "normal",
+        "flowEdges": "mix"
+      },
+      "transform": { "x": 0, "y": 0, "width": 256, "height": 144, "rotation": 0, "opacity": 1 }
+    }],
+    "transitions": [],
+    "keyframes": []
+  },
+  "media": { "m": "fixture" }
+}"##;
+        let project = Project::parse(proj_json).expect("parse steep project");
+        let importer = Importer::new(&gpu).expect("importer");
+        let format = wgpu::TextureFormat::Rgba16Float;
+
+        let f16_to_f32 = |bits: u16| -> f32 {
+            let sign = u32::from(bits & 0x8000) << 16;
+            let exp = u32::from((bits >> 10) & 0x1F);
+            let frac = u32::from(bits & 0x03FF);
+            if exp == 0 {
+                if frac == 0 {
+                    return f32::from_bits(sign);
+                }
+                let mut e = 127 - 14;
+                let mut f = frac;
+                while (f & 0x0400) == 0 {
+                    f <<= 1;
+                    e -= 1;
+                }
+                f &= 0x03FF;
+                f32::from_bits(sign | (e << 23) | (f << 13))
+            } else if exp == 31 {
+                f32::from_bits(sign | 0x7F80_0000 | (frac << 13))
+            } else {
+                f32::from_bits(sign | ((exp + 127 - 15) << 23) | (frac << 13))
+            }
+        };
+
+        let render_with = |retime: &RetimePasses, frames_list: &[i64]| -> Vec<Vec<f32>> {
+            let videos = Videos::new(
+                &gpu.device,
+                &gpu.queue,
+                &importer,
+                HashMap::from([("m".into(), clip.clone())]),
+            );
+            let compositor = Compositor::new(&gpu.device, format);
+            let fetch =
+                |e: &mut wgpu::CommandEncoder, l: &str, m: &str, s: f64| videos.frame(e, l, m, s);
+            let kit = VideoKit {
+                frames: &fetch,
+                frame_from_path: None,
+                original_path: None,
+                resolved_path: None,
+                stages: None,
+                queue: Some(&gpu.queue),
+                retime: Some(retime),
+                source_cache: None,
+            };
+            let drawer = FrameDrawer {
+                device: &gpu.device,
+                compositor: &compositor,
+                format,
+                project: &project,
+                pictures: &|_| None,
+                place: &place,
+                text: None,
+                lottie: None,
+                transitions: None,
+                effects: None,
+                pin: None,
+                video: Some(&kit),
+            };
+            let canvas = gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("retime fast ramp test"),
+                size: wgpu::Extent3d {
+                    width: 256,
+                    height: 144,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+            });
+            let bpr = 256 * 8;
+            let readback = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("retime fast ramp readback"),
+                size: u64::from(bpr * 144),
+                usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            let mut results = Vec::with_capacity(frames_list.len());
+            for &f in frames_list {
+                let mut encoder = gpu.device.create_command_encoder(&Default::default());
+                let placed = drawer.layers(&mut encoder, f).expect("layers");
+                let resolved = drawer.resolve(&placed).expect("resolve");
+                compositor.encode_layers(
+                    &gpu.device,
+                    &mut encoder,
+                    &canvas,
+                    project.background,
+                    &resolved,
+                );
+                encoder.copy_texture_to_buffer(
+                    canvas.as_image_copy(),
+                    wgpu::TexelCopyBufferInfo {
+                        buffer: &readback,
+                        layout: wgpu::TexelCopyBufferLayout {
+                            offset: 0,
+                            bytes_per_row: Some(bpr),
+                            rows_per_image: Some(144),
+                        },
+                    },
+                    wgpu::Extent3d {
+                        width: 256,
+                        height: 144,
+                        depth_or_array_layers: 1,
+                    },
+                );
+                gpu.queue.submit(Some(encoder.finish()));
+                let slice = readback.slice(..);
+                let (tx, rx) = std::sync::mpsc::channel();
+                slice.map_async(wgpu::MapMode::Read, move |res| {
+                    let _ = tx.send(res);
+                });
+                let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+                rx.recv().unwrap().unwrap();
+                let data = slice.get_mapped_range().expect("mapped");
+                let floats: Vec<f32> = data
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|c| f16_to_f32(u16::from_le_bytes(*c)))
+                    .collect();
+                drop(data);
+                readback.unmap();
+                videos.retire(&gpu.queue);
+                assert!(floats.iter().all(|v| v.is_finite()), "non-finite pixel");
+                results.push(floats);
+            }
+            results
+        };
+
+        let preview = RetimePasses::for_preview(format);
+        let export = RetimePasses::new(format);
+        let preview_frames = render_with(&preview, &[0, 1, 2, 14, 15, 16, 27, 28, 29]);
+        let export_slowmo = render_with(&export, &[15]);
+        assert!(
+            preview.state.borrow().staged.len() <= MAX_STAGED_ENTRIES,
+            "staged cache exceeded bound"
+        );
+        // On fast-forward ramp (frame 0..2), preview avoids measuring gap flows completely.
+        let fast_only = RetimePasses::for_preview(format);
+        let _ = render_with(&fast_only, &[0, 1, 28, 29]);
+        assert!(
+            fast_only.state.borrow().gaps.is_empty(),
+            "for_preview must skip optical-flow measurements on fast-forward ramp frames"
+        );
+        // On slow-motion (frame 15), preview and export must match identically.
+        let max_diff = preview_frames[4]
+            .iter()
+            .zip(export_slowmo[0].iter())
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0_f32, f32::max);
+        assert!(
+            max_diff < 1e-5,
+            "slow-motion optical-flow parity differed (max_diff={max_diff})"
+        );
     }
 }

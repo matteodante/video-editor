@@ -22,7 +22,13 @@ use crate::kits::{Effects, Texts, Transitions};
 use crate::lru::Lru;
 use crate::plan::{ClipPlayback, FramePlan};
 use crate::player::{EngineError, PICTURE, Passes, Player, PlayerOptions, texture};
-use crate::scene::{ClipStageProvider, FrameDrawer, VideoKit, place};
+use crate::ram_cache::{
+    DEFAULT_RAM_CACHE_BYTES, EvictPolicy, InsertOutcome, PreviewRamCache, RamCacheStatus,
+    RamPreviewState, encode_bgra_to_ycbcr420,
+};
+use crate::scene::{
+    ClipStageProvider, FrameDrawer, LayerSourceCache, VideoKit, VideoStagePrewarm, place,
+};
 use crate::schedule::{Action, Request, Scheduler, Span};
 use crate::source::backend_for;
 use crate::video::Videos;
@@ -105,6 +111,8 @@ pub struct Delivered<D> {
     pub request: u64,
     /// What the presenter hands the shell (the slot, its round, the handle).
     pub frame: D,
+    /// True when served directly from `PreviewRamCache` without live rendering.
+    pub from_cache: bool,
     /// When its GPU work had finished.
     pub ready: Instant,
 }
@@ -136,6 +144,8 @@ struct Shared {
     release_errors: AtomicUsize,
     /// Set when the delivery thread exits due to a fatal video poll error so `Producer::acquire` unblocks.
     delivery_dead: AtomicBool,
+    /// Number of private RAM-preview readback submissions currently queued or polling on the delivery thread.
+    ram_readbacks_in_flight: AtomicUsize,
     /// The first failure.
     failure: Mutex<Option<String>>,
 }
@@ -144,6 +154,25 @@ impl Shared {
     fn fail(&self, what: String) {
         self.failure.lock().unwrap().get_or_insert(what);
     }
+}
+
+struct ReadbackJob {
+    n: usize,
+    hash: u64,
+    buf: wgpu::Buffer,
+    width: u32,
+    height: u32,
+    bytes_per_row: usize,
+    evict: EvictPolicy,
+}
+
+#[derive(Default)]
+struct RamPreviewTracker {
+    request: u64,
+    state: RamPreviewState,
+    origin: usize,
+    end: usize,
+    cursor: usize,
 }
 
 /// GPU work recorded for delivery on the single delivery thread.
@@ -155,11 +184,20 @@ enum Delivery {
         request: u64,
         slot: usize,
         submission: wgpu::SubmissionIndex,
+        from_cache: bool,
+        readback: Option<ReadbackJob>,
     },
     Scope {
         mode: ScopeMode,
         slot: usize,
         submission: wgpu::SubmissionIndex,
+    },
+    RamReadback {
+        submission: wgpu::SubmissionIndex,
+        readback: ReadbackJob,
+    },
+    RamPreviewComplete {
+        request: u64,
     },
 }
 
@@ -174,6 +212,10 @@ pub struct Playback<P: FramePresenter> {
     shared: Arc<Shared>,
     audio: Mutex<Option<AudioOutput>>,
     monitor: Mutex<(f32, bool)>,
+    audio_sync_deferred: AtomicBool,
+    armed_audio: Mutex<Option<(u64, Span)>>,
+    ram_cache: Option<Arc<Mutex<PreviewRamCache>>>,
+    ram_state: Arc<Mutex<RamPreviewTracker>>,
     frames: AtomicUsize,
     size: (u32, u32),
 }
@@ -233,8 +275,78 @@ struct DeliveryTarget<'a, P, F, S> {
     presenter: &'a Mutex<P>,
     scope_presenter: Option<&'a Mutex<P>>,
     shared: &'a Shared,
+    ram_cache: Option<&'a Arc<Mutex<PreviewRamCache>>>,
+    ram_state: Option<&'a Arc<Mutex<RamPreviewTracker>>>,
+    readback_pool: Option<&'a Arc<Mutex<Vec<wgpu::Buffer>>>>,
     on_frame: F,
     on_scope: S,
+}
+
+fn finish_readback<P, F, S>(job: ReadbackJob, ctx: &DeliveryTarget<'_, P, F, S>) {
+    let Some(cache_arc) = ctx.ram_cache else {
+        return;
+    };
+    let slice = job.buf.slice(..);
+    let (tx, rx) = mpsc::channel();
+    slice.map_async(wgpu::MapMode::Read, move |res| {
+        let _ = tx.send(res);
+    });
+    let mut mapped = false;
+    for _ in 0..16 {
+        if ctx
+            .device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .is_err()
+        {
+            break;
+        }
+        match rx.try_recv() {
+            Ok(Ok(())) => {
+                mapped = true;
+                break;
+            }
+            Ok(Err(_)) | Err(mpsc::TryRecvError::Disconnected) => break,
+            Err(mpsc::TryRecvError::Empty) => continue,
+        }
+    }
+    if !mapped {
+        eprintln!("[rust-diag] ram_readback_map_failed n={}", job.n);
+        return;
+    }
+    let outcome = if let Ok(view) = slice.get_mapped_range() {
+        let encoded = encode_bgra_to_ycbcr420(&view, job.width, job.height, job.bytes_per_row);
+        drop(view);
+        job.buf.unmap();
+        if let Some(pool_arc) = ctx.readback_pool
+            && let Ok(mut pool) = pool_arc.lock()
+            && pool.len() < 4
+        {
+            pool.push(job.buf);
+        }
+        cache_arc
+            .lock()
+            .ok()
+            .map(|mut cache| cache.insert_encoded(job.n, job.hash, encoded, job.evict))
+    } else {
+        job.buf.unmap();
+        None
+    };
+    if outcome == Some(InsertOutcome::BudgetFull)
+        && !matches!(job.evict, EvictPolicy::Lru)
+        && let Some(state_arc) = ctx.ram_state
+    {
+        let transitioned = if let Ok(mut st) = state_arc.lock()
+            && st.state == RamPreviewState::Caching
+        {
+            st.state = RamPreviewState::Full;
+            true
+        } else {
+            false
+        };
+        if transitioned && let Ok(mut cache) = cache_arc.lock() {
+            cache.bump_version();
+        }
+    }
 }
 
 fn handle_delivery<P, F, S>(
@@ -255,13 +367,30 @@ where
             request,
             slot,
             submission,
+            from_cache,
+            readback,
         } => {
-            if let Err(e) = poll_wait(ctx.device, &submission) {
+            let poll_start = Instant::now();
+            let poll_res = poll_wait(ctx.device, &submission);
+            let poll_ms = poll_start.elapsed().as_millis();
+            if let Err(ref e) = poll_res {
+                eprintln!(
+                    "[rust-diag] delivery_poll n={n} slot={slot} request={request} ms={poll_ms} err={e:?}"
+                );
+            } else if poll_ms > 100 {
+                eprintln!(
+                    "[rust-diag] delivery_poll n={n} slot={slot} request={request} ms={poll_ms} err=None"
+                );
+            }
+            if let Err(e) = poll_res {
                 ctx.shared
                     .fail(format!("waiting for frame {n}'s GPU work: {e}"));
                 ctx.shared.delivery_dead.store(true, Ordering::Release);
                 let _ = ctx.presenter.lock().unwrap().cancel(slot);
                 return false;
+            }
+            if let Some(rb) = readback {
+                finish_readback(rb, ctx);
             }
             let ready = Instant::now();
             let delivered = ctx
@@ -276,6 +405,7 @@ where
                     tick,
                     request,
                     frame,
+                    from_cache,
                     ready,
                 }),
                 Err(e) => {
@@ -306,6 +436,58 @@ where
             }
             true
         }
+        Delivery::RamReadback {
+            submission,
+            readback,
+        } => {
+            let n = readback.n;
+            let poll_start = Instant::now();
+            let poll_res = poll_wait(ctx.device, &submission);
+            let poll_ms = poll_start.elapsed().as_millis();
+            if let Err(ref e) = poll_res {
+                eprintln!(
+                    "[rust-diag] delivery_poll kind=ram_readback n={n} ms={poll_ms} err={e:?}"
+                );
+            } else if poll_ms > 100 {
+                eprintln!(
+                    "[rust-diag] delivery_poll kind=ram_readback n={n} ms={poll_ms} err=None"
+                );
+            }
+            if let Err(e) = poll_res {
+                ctx.shared
+                    .fail(format!("waiting for RAM preview frame {n}'s GPU work: {e}"));
+                ctx.shared.delivery_dead.store(true, Ordering::Release);
+                ctx.shared
+                    .ram_readbacks_in_flight
+                    .fetch_sub(1, Ordering::AcqRel);
+                return false;
+            }
+            finish_readback(readback, ctx);
+            ctx.shared
+                .ram_readbacks_in_flight
+                .fetch_sub(1, Ordering::AcqRel);
+            true
+        }
+        Delivery::RamPreviewComplete { request } => {
+            if let Some(state_arc) = ctx.ram_state {
+                let transitioned = if let Ok(mut st) = state_arc.lock()
+                    && st.request == request
+                    && st.state == RamPreviewState::Caching
+                {
+                    st.state = RamPreviewState::Done;
+                    true
+                } else {
+                    false
+                };
+                if transitioned
+                    && let Some(cache_arc) = ctx.ram_cache
+                    && let Ok(mut cache) = cache_arc.lock()
+                {
+                    cache.bump_version();
+                }
+            }
+            true
+        }
     }
 }
 
@@ -313,6 +495,7 @@ fn cancel_delivery_slot<P: FramePresenter>(
     job: Delivery,
     presenter: &Mutex<P>,
     scope_presenter: Option<&Mutex<P>>,
+    shared: &Shared,
 ) {
     match job {
         Delivery::Video { slot, .. } => {
@@ -323,6 +506,12 @@ fn cancel_delivery_slot<P: FramePresenter>(
                 let _ = sp.lock().unwrap().cancel(slot);
             }
         }
+        Delivery::RamReadback { .. } => {
+            shared
+                .ram_readbacks_in_flight
+                .fetch_sub(1, Ordering::AcqRel);
+        }
+        Delivery::RamPreviewComplete { .. } => {}
     }
 }
 
@@ -432,6 +621,15 @@ where
             .audio()
             .ok()
             .map(|plan| AudioOutput::spawn(Arc::new(plan), setup.files.clone()));
+        let ram_cache = (presenter.format() == wgpu::TextureFormat::Bgra8Unorm).then(|| {
+            let mut cache = PreviewRamCache::new(DEFAULT_RAM_CACHE_BYTES);
+            cache.configure(
+                size.0,
+                size.1,
+                setup.project.visual_frame_hashes(size, &setup.files),
+            );
+            Arc::new(Mutex::new(cache))
+        });
         Self::start_with_scopes_and_audio(
             gpu,
             size,
@@ -439,9 +637,19 @@ where
             presenter,
             scope_presenter,
             audio,
+            ram_cache,
             on_frame,
             on_scope,
-            move |gpu, presenter, scope_presenter, messages, deliveries, ready, shared| {
+            move |gpu,
+                  presenter,
+                  scope_presenter,
+                  messages,
+                  deliveries,
+                  ready,
+                  shared,
+                  ram_cache,
+                  ram_state,
+                  readback_pool| {
                 produce_project(
                     gpu,
                     setup,
@@ -452,6 +660,9 @@ where
                     deliveries,
                     ready,
                     shared,
+                    ram_cache,
+                    ram_state,
+                    readback_pool,
                 )
             },
         )
@@ -481,9 +692,19 @@ where
             presenter,
             None,
             None,
+            None,
             on_frame,
             |_| {},
-            move |gpu, presenter, _scope_presenter, messages, deliveries, ready, shared| {
+            move |gpu,
+                  presenter,
+                  _scope_presenter,
+                  messages,
+                  deliveries,
+                  ready,
+                  shared,
+                  _ram_cache,
+                  _ram_state,
+                  _readback_pool| {
                 produce(gpu, presenter, messages, deliveries, ready, shared)
             },
         )
@@ -497,6 +718,7 @@ where
         presenter: P,
         scope_presenter: Option<P>,
         audio: Option<AudioOutput>,
+        ram_cache: Option<Arc<Mutex<PreviewRamCache>>>,
         on_frame: impl FnMut(Delivered<P::Delivery>) + Send + 'static,
         on_scope: impl FnMut(ScopeDelivered<P::Delivery>) + Send + 'static,
         produce: impl FnOnce(
@@ -507,12 +729,17 @@ where
             mpsc::Sender<Delivery>,
             mpsc::Sender<Result<(), EngineError>>,
             &Shared,
+            Option<Arc<Mutex<PreviewRamCache>>>,
+            Arc<Mutex<RamPreviewTracker>>,
+            Arc<Mutex<Vec<wgpu::Buffer>>>,
         ) + Send
         + 'static,
     ) -> Result<Self, EngineError> {
         let presenter = Arc::new(Mutex::new(presenter));
         let scope_presenter = scope_presenter.map(|p| Arc::new(Mutex::new(p)));
         let shared = Arc::new(Shared::default());
+        let ram_state = Arc::new(Mutex::new(RamPreviewTracker::default()));
+        let readback_pool = Arc::new(Mutex::new(Vec::<wgpu::Buffer>::new()));
         let (message_tx, message_rx) = mpsc::channel();
         let (delivery_tx, delivery_rx) = mpsc::channel::<Delivery>();
         let (ready_tx, ready_rx) = mpsc::channel::<Result<(), EngineError>>();
@@ -522,6 +749,9 @@ where
             let presenter = presenter.clone();
             let scope_presenter = scope_presenter.clone();
             let shared = shared.clone();
+            let del_ram_cache = ram_cache.clone();
+            let del_ram_state = ram_state.clone();
+            let del_readback_pool = readback_pool.clone();
             let running = Running::new();
             threads.push(
                 std::thread::Builder::new()
@@ -534,6 +764,9 @@ where
                             presenter: &presenter,
                             scope_presenter: scope_presenter.as_deref(),
                             shared: &shared,
+                            ram_cache: del_ram_cache.as_ref(),
+                            ram_state: Some(&del_ram_state),
+                            readback_pool: Some(&del_readback_pool),
                             on_frame,
                             on_scope,
                         };
@@ -552,6 +785,7 @@ where
                                         rem,
                                         &presenter,
                                         scope_presenter.as_deref(),
+                                        &shared,
                                     );
                                 }
                                 break;
@@ -565,6 +799,9 @@ where
             let presenter = presenter.clone();
             let scope_presenter = scope_presenter.clone();
             let shared = shared.clone();
+            let prod_ram_cache = ram_cache.clone();
+            let prod_ram_state = ram_state.clone();
+            let prod_readback_pool = readback_pool.clone();
             let running = Running::new();
             threads.push(
                 std::thread::Builder::new()
@@ -581,6 +818,9 @@ where
                                 delivery_tx,
                                 ready_tx,
                                 &shared,
+                                prod_ram_cache,
+                                prod_ram_state,
+                                prod_readback_pool,
                             )
                         }));
                         if let Err(panic) = run {
@@ -599,6 +839,10 @@ where
                     shared,
                     audio: Mutex::new(audio),
                     monitor: Mutex::new((1.0, false)),
+                    audio_sync_deferred: AtomicBool::new(false),
+                    armed_audio: Mutex::new(None),
+                    ram_cache,
+                    ram_state,
                     frames: AtomicUsize::new(frames),
                     size,
                 });
@@ -621,6 +865,81 @@ where
         Err(failed)
     }
 
+    /// When `true`, `Play` / `PlaySpan` seek and arm audio without starting playback until
+    /// [`Self::start_audio_for_request`] is invoked by the viewport once preroll finishes.
+    pub fn set_audio_sync_deferred(&self, deferred: bool) {
+        self.audio_sync_deferred.store(deferred, Ordering::Release);
+    }
+
+    /// Starts previously armed deferred audio once the viewport begins presenting `request` at optional `from_frame`.
+    pub fn start_audio_for_request(&self, request: u64, from_frame: Option<usize>) {
+        let mut armed = self.armed_audio.lock().unwrap();
+        let Some((req, mut span)) = armed.take() else {
+            return;
+        };
+        if req != request {
+            if req > request {
+                *armed = Some((req, span));
+            }
+            return;
+        }
+        drop(armed);
+        if let Some(f) = from_frame {
+            span.from = f;
+        }
+        if let Some(audio) = self.audio.lock().unwrap().as_ref() {
+            audio.play_span(&span);
+        }
+    }
+
+    /// Returns a snapshot of the native RAM Preview cache state and cached frame ranges.
+    pub fn cache_status(&self) -> RamCacheStatus {
+        let (state, origin, end, cursor) = {
+            let st = self.ram_state.lock().unwrap();
+            (st.state, st.origin, st.end, st.cursor)
+        };
+        if let Some(cache_arc) = &self.ram_cache
+            && let Ok(cache) = cache_arc.lock()
+        {
+            return RamCacheStatus {
+                version: cache.version(),
+                ranges: cache.cached_ranges(),
+                bytes: cache.total_bytes(),
+                max_bytes: cache.max_bytes(),
+                total_frames: cache.total_frames(),
+                ram_preview_state: state,
+                ram_preview_origin: origin,
+                ram_preview_end: end,
+                ram_preview_cursor: cursor,
+            };
+        }
+        RamCacheStatus {
+            version: 0,
+            ranges: Vec::new(),
+            bytes: 0,
+            max_bytes: 0,
+            total_frames: self.frames(),
+            ram_preview_state: state,
+            ram_preview_origin: origin,
+            ram_preview_end: end,
+            ram_preview_cursor: cursor,
+        }
+    }
+
+    /// Clears all frames from the native RAM Preview cache while resetting active caching state.
+    pub fn clear_ram_cache(&self) {
+        if let Ok(mut st) = self.ram_state.lock()
+            && st.state != RamPreviewState::Caching
+        {
+            st.state = RamPreviewState::Idle;
+        }
+        if let Some(cache_arc) = &self.ram_cache
+            && let Ok(mut cache) = cache_arc.lock()
+        {
+            cache.clear();
+        }
+    }
+
     /// Sends a request numbered after the last; answers its number, which the frames it makes carry.
     pub fn request(&self, request: Request) -> Result<u64, EngineError> {
         self.send(request, None)
@@ -638,54 +957,111 @@ where
             Request::Play { from: n }
             | Request::PlaySpan(Span { from: n, .. })
             | Request::Seek(n)
+            | Request::RamPreview { from: n, .. }
                 if *n >= total_frames =>
             {
-                return Err(EngineError(format!(
-                    "the clip has {} frames, not {}",
-                    total_frames,
-                    n + 1
-                )));
+                let msg = format!("the clip has {} frames, not {}", total_frames, n + 1);
+                eprintln!("[rust-diag] send_err msg={msg}");
+                return Err(EngineError(msg));
             }
             Request::Cached(path) if !path.is_file() => {
-                return Err(EngineError(format!("no pre-render at {}", path.display())));
+                let msg = format!("no pre-render at {}", path.display());
+                eprintln!("[rust-diag] send_err msg={msg}");
+                return Err(EngineError(msg));
             }
             _ => {}
         }
         enum AudioAction {
-            Play(usize),
-            PlaySpan(Span),
+            Play(Span),
+            Arm(Span),
             Seek(usize),
             Pause,
         }
+        let deferred = self.audio_sync_deferred.load(Ordering::Acquire);
         let audio_action = match &request {
-            Request::Play { from } => AudioAction::Play(*from),
-            Request::PlaySpan(span) => AudioAction::PlaySpan(span.clone()),
+            Request::Play { from } => {
+                let span = Span::from(*from);
+                if deferred {
+                    AudioAction::Arm(span)
+                } else {
+                    AudioAction::Play(span)
+                }
+            }
+            Request::PlaySpan(span) => {
+                if deferred {
+                    AudioAction::Arm(span.clone())
+                } else {
+                    AudioAction::Play(span.clone())
+                }
+            }
             Request::Seek(n) => AudioAction::Seek(*n),
-            Request::Stop | Request::Cached(_) => AudioAction::Pause,
+            Request::Stop | Request::Cached(_) | Request::RamPreview { .. } => AudioAction::Pause,
+        };
+        let ram_info = match &request {
+            Request::RamPreview { from, end } => {
+                Some((*from, end.unwrap_or(total_frames).min(total_frames)))
+            }
+            _ => None,
         };
         let mut requests = self.requests.lock().unwrap();
         let number = match number {
             None => requests.0 + 1,
             Some(n) if n > requests.0 => n,
             Some(n) => {
-                return Err(EngineError(format!(
+                let msg = format!(
                     "request number {n} after {}: the numbers must grow",
                     requests.0
-                )));
+                );
+                eprintln!("[rust-diag] send_err msg={msg}");
+                return Err(EngineError(msg));
             }
         };
-        requests
-            .1
-            .send(Message::Request(number, request))
-            .map_err(|_| EngineError("the producer has stopped".into()))?;
+        if requests.1.send(Message::Request(number, request)).is_err() {
+            eprintln!("[rust-diag] send_err msg=the producer has stopped");
+            return Err(EngineError("the producer has stopped".into()));
+        }
         requests.0 = number;
         drop(requests);
-        if let Some(audio) = self.audio.lock().unwrap().as_ref() {
-            match audio_action {
-                AudioAction::Play(from) => audio.play_from_frame(from),
-                AudioAction::PlaySpan(span) => audio.play_span(&span),
-                AudioAction::Seek(n) => audio.seek_frame(n),
-                AudioAction::Pause => audio.pause(),
+        if let Some((from, end)) = ram_info {
+            if let Ok(mut st) = self.ram_state.lock() {
+                st.request = number;
+                st.state = RamPreviewState::Caching;
+                st.origin = from;
+                st.end = end;
+                st.cursor = from;
+            }
+            if let Some(cache_arc) = &self.ram_cache
+                && let Ok(mut cache) = cache_arc.lock()
+            {
+                cache.bump_version();
+            }
+        }
+        match audio_action {
+            AudioAction::Arm(span) => {
+                let from = span.from;
+                *self.armed_audio.lock().unwrap() = Some((number, span));
+                if let Some(audio) = self.audio.lock().unwrap().as_ref() {
+                    audio.pause();
+                    audio.seek_frame(from);
+                }
+            }
+            AudioAction::Play(span) => {
+                *self.armed_audio.lock().unwrap() = None;
+                if let Some(audio) = self.audio.lock().unwrap().as_ref() {
+                    audio.play_span(&span);
+                }
+            }
+            AudioAction::Seek(n) => {
+                *self.armed_audio.lock().unwrap() = None;
+                if let Some(audio) = self.audio.lock().unwrap().as_ref() {
+                    audio.seek_frame(n);
+                }
+            }
+            AudioAction::Pause => {
+                *self.armed_audio.lock().unwrap() = None;
+                if let Some(audio) = self.audio.lock().unwrap().as_ref() {
+                    audio.pause();
+                }
             }
         }
         Ok(number)
@@ -908,6 +1284,12 @@ pub trait Maker {
     }
     /// Preview-only proxy file substitution (a project's playback; a clip's ignores it).
     fn set_proxies(&mut self, _proxies: HashMap<String, PathBuf>) {}
+    /// Re-orders external stage prewarm tasks around `playhead` on seek/play changes.
+    fn reprioritize_stage_prewarms(&mut self, _playhead: i64) {}
+    /// Visual frame hashes at the current render size + proxies, if applicable (`ProjectMaker`).
+    fn ram_hashes(&self) -> Option<Vec<u64>> {
+        None
+    }
     /// The revision the frames are drawn at.
     fn revision(&self) -> u64 {
         0
@@ -963,7 +1345,10 @@ struct ProjectMaker<'a> {
     transitions: &'a Transitions,
     videos: &'a Videos<'a>,
     retime: crate::retime::RetimePasses,
+    source_cache: LayerSourceCache,
     stage_provider: Option<Arc<dyn ClipStageProvider>>,
+    last_prewarms: Vec<VideoStagePrewarm>,
+    last_prewarm_playhead: i64,
     /// The document drawn, and its revision (a document update replaces both).
     project: Project,
     revision: u64,
@@ -988,13 +1373,16 @@ impl Maker for ProjectMaker<'_> {
                 videos.frame_from_path(e, l, k, p, t)
             };
         let orig_path = |m: &str| videos.original_path(m);
+        let resolved_path = |m: &str| videos.resolved_path(m);
         let kit = VideoKit {
             frames: &frames,
             frame_from_path: Some(&frame_from_path),
             original_path: Some(&orig_path),
+            resolved_path: Some(&resolved_path),
             stages: self.stage_provider.as_deref(),
             queue: Some(self.queue),
             retime: Some(&self.retime),
+            source_cache: Some(&self.source_cache),
         };
         let pictures = &self.pictures;
         let offline = (self.offline_slate.0.as_ref(), self.offline_slate.1);
@@ -1027,6 +1415,7 @@ impl Maker for ProjectMaker<'_> {
             self.project.background,
             &layers,
         );
+        self.prewarm_upcoming_clips(n as i64);
         Ok(())
     }
 
@@ -1035,6 +1424,7 @@ impl Maker for ProjectMaker<'_> {
     }
 
     fn abandoned(&mut self, _queue: &wgpu::Queue) {
+        self.source_cache.clear();
         self.videos.abandon();
     }
 
@@ -1090,18 +1480,102 @@ impl Maker for ProjectMaker<'_> {
             self.pictures.remove(&id);
         }
         self.videos.add_files(video_files);
+        if let Some(provider) = &self.stage_provider {
+            let prewarms = collect_stage_prewarms(
+                &project,
+                &self.videos.original_files_snapshot(),
+                self.last_prewarm_playhead,
+            );
+            if prewarms != self.last_prewarms {
+                if !prewarms.is_empty() {
+                    provider.prewarm_video_stages(&prewarms);
+                }
+                self.last_prewarms = prewarms;
+            }
+        }
         self.project = project;
         self.revision = revision;
         Ok(())
     }
 
     fn set_proxies(&mut self, proxies: HashMap<String, PathBuf>) {
+        self.source_cache.clear();
         self.videos.set_proxies(proxies);
+    }
+
+    fn reprioritize_stage_prewarms(&mut self, playhead: i64) {
+        self.last_prewarm_playhead = playhead;
+        let Some(provider) = &self.stage_provider else {
+            return;
+        };
+        let prewarms = collect_stage_prewarms(
+            &self.project,
+            &self.videos.original_files_snapshot(),
+            playhead,
+        );
+        if prewarms != self.last_prewarms {
+            if !prewarms.is_empty() {
+                provider.prewarm_video_stages(&prewarms);
+            }
+            self.last_prewarms = prewarms;
+        }
+    }
+
+    fn ram_hashes(&self) -> Option<Vec<u64>> {
+        let mut effective_media = self.picture_paths.clone();
+        for (id, path) in self.videos.original_files_snapshot() {
+            effective_media.insert(id, path);
+        }
+        for (id, path) in self.videos.proxies_snapshot() {
+            effective_media.insert(id, path);
+        }
+        Some(
+            self.project
+                .visual_frame_hashes(self.size, &effective_media),
+        )
     }
 
     fn revision(&self) -> u64 {
         self.revision
     }
+}
+
+impl ProjectMaker<'_> {
+    fn prewarm_upcoming_clips(&self, frame: i64) {
+        let lookahead_frames = (self.project.fps * 3.0).round().max(30.0) as i64;
+        let upcoming = self
+            .project
+            .upcoming_video_clips(frame, lookahead_frames, 2);
+        if upcoming.is_empty() {
+            return;
+        }
+        let jobs: Vec<(String, String, f64)> = upcoming
+            .into_iter()
+            .map(|c| (c.layer_id, c.media_id, c.start_seconds))
+            .collect();
+        self.videos.prewarm_upcoming(&jobs);
+    }
+}
+
+fn collect_stage_prewarms(
+    project: &Project,
+    files: &HashMap<String, PathBuf>,
+    playhead: i64,
+) -> Vec<VideoStagePrewarm> {
+    let project_size = (project.width, project.height);
+    project
+        .stabilized_clips_from(playhead)
+        .into_iter()
+        .filter_map(|(media_id, source_fps, settings)| {
+            let original_path = files.get(&media_id)?.clone();
+            Some(VideoStagePrewarm {
+                original_path,
+                source_rate: editor_core::time::to_rate(source_fps),
+                project_size,
+                settings,
+            })
+        })
+        .collect()
 }
 
 /// The first source frame `plan` reads.
@@ -1177,6 +1651,9 @@ fn produce_project<P: FramePresenter>(
     deliveries: mpsc::Sender<Delivery>,
     ready: mpsc::Sender<Result<(), EngineError>>,
     shared: &Shared,
+    ram_cache: Option<Arc<Mutex<PreviewRamCache>>>,
+    ram_state: Arc<Mutex<RamPreviewTracker>>,
+    readback_pool: Arc<Mutex<Vec<wgpu::Buffer>>>,
 ) {
     let importer = match Importer::new(&gpu) {
         Ok(importer) => importer,
@@ -1230,8 +1707,19 @@ fn produce_project<P: FramePresenter>(
         })
         .collect();
     let offline_slate = crate::scene::offline_slate_picture(device, &gpu.queue);
+    let initial_prewarms = if let Some(provider) = &stage_provider {
+        let prewarms = collect_stage_prewarms(&project, &files, 0);
+        if !prewarms.is_empty() {
+            provider.prewarm_video_stages(&prewarms);
+        }
+        prewarms
+    } else {
+        Vec::new()
+    };
     let videos = Videos::new(device, &gpu.queue, &importer, files)
-        .with_offline_slate(Some(offline_slate.clone()));
+        .with_offline_slate(Some(offline_slate.clone()))
+        .with_preview_size(size)
+        .with_lookahead(cfg!(target_os = "macos"));
     let frames = project.length_in_frames() as usize;
     let maker = ProjectMaker {
         device,
@@ -1242,8 +1730,11 @@ fn produce_project<P: FramePresenter>(
         texts: &texts,
         transitions: &transitions,
         videos: &videos,
-        retime: crate::retime::RetimePasses::new(PICTURE),
+        retime: crate::retime::RetimePasses::for_preview(PICTURE),
+        source_cache: LayerSourceCache::default(),
         stage_provider,
+        last_prewarms: initial_prewarms,
+        last_prewarm_playhead: 0,
         project,
         revision: 0,
         pictures,
@@ -1264,6 +1755,9 @@ fn produce_project<P: FramePresenter>(
         shared,
     );
     producer.scope_presenter = scope_presenter;
+    producer.ram_cache = ram_cache;
+    producer.ram_state = Some(ram_state);
+    producer.readback_pool = Some(readback_pool);
     if ready.send(Ok(())).is_ok() {
         producer.run();
     }
@@ -1309,6 +1803,12 @@ struct Producer<'a, P> {
     stills: Lru<wgpu::Texture>,
     /// The pre-render a cached play reads.
     cache: Option<FrameSource>,
+    ram_cache: Option<Arc<Mutex<PreviewRamCache>>>,
+    ram_state: Option<Arc<Mutex<RamPreviewTracker>>>,
+    readback_pool: Option<Arc<Mutex<Vec<wgpu::Buffer>>>>,
+    ram_upload_tex: Option<wgpu::Texture>,
+    ram_render_tex: Option<wgpu::Texture>,
+    ram_decode_scratch: Vec<u8>,
     /// Frames submitted, for the importer's flush.
     submitted: u64,
 }
@@ -1431,6 +1931,12 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
             cached_picture: texture(gpu, size, U::STORAGE_BINDING | U::TEXTURE_BINDING),
             stills: Lru::new(STILLS),
             cache: None,
+            ram_cache: None,
+            ram_state: None,
+            readback_pool: None,
+            ram_upload_tex: None,
+            ram_render_tex: None,
+            ram_decode_scratch: Vec::new(),
             submitted: 0,
         }
     }
@@ -1442,14 +1948,26 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
     /// Takes the waiting messages, then does one thing.
     fn step(&mut self) -> Result<(), Gone> {
         self.drain()?;
+        let was_ram_preview = self.scheduler.is_ram_preview();
         match self.scheduler.next(false) {
             Action::Wait => {
+                if was_ram_preview {
+                    self.mark_ram_preview_done();
+                }
                 let message = match self.messages.recv_timeout(GRACE) {
                     Ok(message) => message,
-                    Err(mpsc::RecvTimeoutError::Timeout) => match self.scheduler.next(true) {
-                        Action::Wait => self.messages.recv().map_err(|_| Gone)?,
-                        action => return self.act(action),
-                    },
+                    Err(mpsc::RecvTimeoutError::Timeout) => {
+                        let was_ram_preview = self.scheduler.is_ram_preview();
+                        match self.scheduler.next(true) {
+                            Action::Wait => {
+                                if was_ram_preview {
+                                    self.mark_ram_preview_done();
+                                }
+                                self.messages.recv().map_err(|_| Gone)?
+                            }
+                            action => return self.act(action),
+                        }
+                    }
                     Err(mpsc::RecvTimeoutError::Disconnected) => return Err(Gone),
                 };
                 self.take(message);
@@ -1464,11 +1982,27 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
             Action::Play(n, tick) => self.play(n, tick),
             Action::Cached(n) => self.cached(n),
             Action::Still(n) => self.still(n),
+            Action::RamPreview(n) => self.ram_preview(n),
             Action::Ahead(n) => {
                 self.ahead(n);
                 Ok(())
             }
             Action::Wait => Ok(()),
+        }
+    }
+
+    fn mark_ram_preview_done(&self) {
+        let _ = self.deliveries.send(Delivery::RamPreviewComplete {
+            request: self.request,
+        });
+    }
+
+    fn sync_ram_hashes(&self) {
+        if let Some(hashes) = self.maker.ram_hashes()
+            && let Some(cache_arc) = &self.ram_cache
+            && let Ok(mut cache) = cache_arc.lock()
+        {
+            cache.configure(self.staged_size.0, self.staged_size.1, hashes);
         }
     }
 
@@ -1518,6 +2052,7 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
                         if len > 0 {
                             self.scheduler.set_frames(len as usize);
                         }
+                        self.sync_ram_hashes();
                     }
                     Err(e) => self.fail(format!("the document at revision {revision}: {e}"), None),
                 }
@@ -1526,6 +2061,7 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
             Message::Proxies(proxies) => {
                 self.maker.set_proxies(proxies);
                 drop(self.stills.drain());
+                self.sync_ram_hashes();
                 if self.scheduler.is_stopped()
                     && let Some(n) = self.last_scope_frame
                 {
@@ -1534,9 +2070,39 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
                 false
             }
             Message::Request(number, request) => {
+                if self.scheduler.is_ram_preview() && !matches!(request, Request::RamPreview { .. })
+                {
+                    let cancelled = self.ram_state.as_ref().is_some_and(|state_arc| {
+                        state_arc.lock().is_ok_and(|mut st| {
+                            if st.state == RamPreviewState::Caching {
+                                st.state = RamPreviewState::Cancelled;
+                                true
+                            } else {
+                                false
+                            }
+                        })
+                    });
+                    if cancelled
+                        && let Some(cache_arc) = &self.ram_cache
+                        && let Ok(mut cache) = cache_arc.lock()
+                    {
+                        cache.bump_version();
+                    }
+                }
                 self.request = number;
                 self.reseeks_before = self.maker.reseeks();
                 self.shared.reseeks.store(0, Ordering::Relaxed);
+                match &request {
+                    Request::Play { from }
+                    | Request::Seek(from)
+                    | Request::RamPreview { from, .. } => {
+                        self.maker.reprioritize_stage_prewarms(*from as i64);
+                    }
+                    Request::PlaySpan(span) => {
+                        self.maker.reprioritize_stage_prewarms(span.from as i64);
+                    }
+                    Request::Stop | Request::Cached(_) => {}
+                }
                 self.scheduler.submit(request);
                 true
             }
@@ -1555,14 +2121,38 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
         }
     }
 
+    const RAM_PREVIEW_MAX_IN_FLIGHT: usize = 3;
+
     /// A free slot, applying releases while every slot is out; `None` when a request comes first (the action it
     /// interrupts is dropped: the scheduler now follows the request).
     fn acquire(&mut self) -> Result<Option<Target>, Gone> {
+        let started = Instant::now();
+        let mut last_warn = Instant::now();
+        let mut warned = false;
         loop {
             if self.shared.delivery_dead.load(Ordering::Acquire) {
                 return Err(Gone);
             }
-            if let Some(target) = self.presenter.lock().unwrap().acquire() {
+            let maybe_target = {
+                let mut presenter = self.presenter.lock().unwrap();
+                let target = presenter.acquire();
+                if target.is_none()
+                    && started.elapsed() > Duration::from_millis(250)
+                    && (!warned || last_warn.elapsed() >= Duration::from_secs(1))
+                {
+                    warned = true;
+                    last_warn = Instant::now();
+                    eprintln!(
+                        "[rust-diag] acquire_wait elapsed_ms={} held={} request={} delivery_dead={}",
+                        started.elapsed().as_millis(),
+                        presenter.held(),
+                        self.request,
+                        self.shared.delivery_dead.load(Ordering::Acquire),
+                    );
+                }
+                target
+            };
+            if let Some(target) = maybe_target {
                 return Ok(Some(target));
             }
             match self.messages.recv_timeout(Duration::from_millis(20)) {
@@ -1577,12 +2167,58 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
         }
     }
 
+    /// Waits until fewer than `RAM_PREVIEW_MAX_IN_FLIGHT` private readbacks are pending, or yields early (`Ok(false)`)
+    /// when a newer request arrives.
+    fn wait_ram_readback_slot(&mut self) -> Result<bool, Gone> {
+        loop {
+            if self.shared.delivery_dead.load(Ordering::Acquire) {
+                return Err(Gone);
+            }
+            if self.shared.ram_readbacks_in_flight.load(Ordering::Acquire)
+                < Self::RAM_PREVIEW_MAX_IN_FLIGHT
+            {
+                return Ok(true);
+            }
+            match self.messages.recv_timeout(Duration::from_millis(2)) {
+                Ok(message) => {
+                    if self.take(message) {
+                        return Ok(false);
+                    }
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(mpsc::RecvTimeoutError::Disconnected) => return Err(Gone),
+            }
+        }
+    }
+
     /// Records a failed frame: its slot back to the ring, the play stopped.
     fn fail(&mut self, what: String, slot: Option<usize>) {
+        eprintln!(
+            "[rust-diag] producer_fail request={} slot={:?} msg={}",
+            self.request, slot, what
+        );
         self.shared.fail(what);
         self.maker.abandoned(&self.gpu.queue);
         if let Some(slot) = slot {
             let _ = self.presenter.lock().unwrap().cancel(slot);
+        }
+        if self.scheduler.is_ram_preview() {
+            let cancelled = self.ram_state.as_ref().is_some_and(|state_arc| {
+                state_arc.lock().is_ok_and(|mut st| {
+                    if st.state == RamPreviewState::Caching {
+                        st.state = RamPreviewState::Cancelled;
+                        true
+                    } else {
+                        false
+                    }
+                })
+            });
+            if cancelled
+                && let Some(cache_arc) = &self.ram_cache
+                && let Ok(mut cache) = cache_arc.lock()
+            {
+                cache.bump_version();
+            }
         }
         self.scheduler.submit(Request::Stop);
     }
@@ -1647,16 +2283,20 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
     }
 
     /// Submits a frame recorded into `slot`, retires its leases and hands it to the delivery thread.
-    fn submit(
+    fn submit_video(
         &mut self,
         encoder: wgpu::CommandEncoder,
         n: usize,
         tick: u64,
         slot: usize,
+        from_cache: bool,
+        readback: Option<ReadbackJob>,
     ) -> Result<(), Gone> {
         let submission = self.gpu.queue.submit([encoder.finish()]);
-        self.maker.submitted(&self.gpu.queue);
-        self.note_reseeks();
+        if !from_cache {
+            self.maker.submitted(&self.gpu.queue);
+            self.note_reseeks();
+        }
         self.submitted += 1;
         if self.submitted.is_multiple_of(64) {
             // the platform's wrappers of frames given back (CoreVideo's texture cache) are dropped now and then
@@ -1670,17 +2310,157 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
                 request: self.request,
                 slot,
                 submission,
+                from_cache,
+                readback,
             })
             .map_err(|_| Gone)
+    }
+
+    fn try_present_ram_cache(
+        &mut self,
+        n: usize,
+        tick: u64,
+        slot: usize,
+        target_tex: &wgpu::Texture,
+        force_scope: bool,
+    ) -> Result<bool, Gone> {
+        let Some(cache_arc) = &self.ram_cache else {
+            return Ok(false);
+        };
+        let (w, h, hit) = {
+            let Ok(mut cache) = cache_arc.lock() else {
+                return Ok(false);
+            };
+            let hit = cache.get_into(n, &mut self.ram_decode_scratch);
+            (cache.width(), cache.height(), hit)
+        };
+        if !hit || (w, h) != self.staged_size || w == 0 || h == 0 {
+            return Ok(false);
+        }
+        let upload_tex = self.ram_upload_tex.get_or_insert_with(|| {
+            self.gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("ram preview upload"),
+                size: wgpu::Extent3d {
+                    width: w,
+                    height: h,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Bgra8Unorm,
+                usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })
+        });
+        self.gpu.queue.write_texture(
+            upload_tex.as_image_copy(),
+            &self.ram_decode_scratch,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(w * 4),
+                rows_per_image: Some(h),
+            },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+        );
+        let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
+        if let Err(e) = self
+            .blit
+            .encode(&self.gpu.device, &mut encoder, upload_tex, target_tex)
+        {
+            self.fail(format!("cached frame {n}: {e}"), Some(slot));
+            return Ok(true);
+        }
+        self.last_scope_frame = Some(n);
+        self.submit_video(encoder, n, tick, slot, true, None)?;
+        if let Some(tex) = self.ram_upload_tex.clone() {
+            self.maybe_emit_scope(&tex, force_scope)?;
+        }
+        Ok(true)
+    }
+
+    fn record_ram_readback(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        target_tex: &wgpu::Texture,
+        n: usize,
+        evict: EvictPolicy,
+    ) -> Option<ReadbackJob> {
+        let cache_arc = self.ram_cache.as_ref()?;
+        if !target_tex.usage().contains(wgpu::TextureUsages::COPY_SRC) {
+            return None;
+        }
+        let (width, height) = self.staged_size;
+        if width == 0 || height == 0 {
+            return None;
+        }
+        let hash = {
+            let cache = cache_arc.lock().ok()?;
+            if cache.width() != width || cache.height() != height || cache.is_cached(n) {
+                return None;
+            }
+            if cache.is_full_for_policy(evict) {
+                return None;
+            }
+            cache.hash_at(n)?
+        };
+        let bytes_per_row = (width as usize * 4).div_ceil(256) * 256;
+        let needed_bytes = (bytes_per_row * height as usize) as u64;
+        let buf = self
+            .readback_pool
+            .as_ref()
+            .and_then(|p| p.lock().ok())
+            .and_then(|mut pool| pool.pop().filter(|b| b.size() >= needed_bytes))
+            .unwrap_or_else(|| {
+                self.gpu.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("ram preview readback"),
+                    size: needed_bytes,
+                    usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                    mapped_at_creation: false,
+                })
+            });
+        encoder.copy_texture_to_buffer(
+            target_tex.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buf,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(bytes_per_row as u32),
+                    rows_per_image: Some(height),
+                },
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+        Some(ReadbackJob {
+            n,
+            hash,
+            buf,
+            width,
+            height,
+            bytes_per_row,
+            evict,
+        })
     }
 
     fn play(&mut self, n: usize, tick: u64) -> Result<(), Gone> {
         let Some(target) = self.acquire()? else {
             return Ok(());
         };
+        if self.try_present_ram_cache(n, tick, target.slot, &target.texture, false)? {
+            return Ok(());
+        }
         let gpu = self.gpu;
         let device = &gpu.device;
         let mut encoder = device.create_command_encoder(&Default::default());
+        let render_start = Instant::now();
         let drawn = self
             .maker
             .render(&mut encoder, n, &self.picture)
@@ -1690,14 +2470,149 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
                     .encode(device, &mut encoder, &self.picture, &target.texture)
                     .map_err(|e| e.to_string())
             });
+        let render_ms = render_start.elapsed().as_millis();
+        if render_ms > 100 {
+            eprintln!(
+                "[rust-diag] slow_render kind=play n={} ms={} reseeks={} request={}",
+                n,
+                render_ms,
+                self.maker.reseeks(),
+                self.request,
+            );
+        }
         if let Err(e) = drawn {
             self.fail(format!("frame {n}: {e}"), Some(target.slot));
             return Ok(());
         }
+        let readback = self.record_ram_readback(&mut encoder, &target.texture, n, EvictPolicy::Lru);
         self.last_scope_frame = Some(n);
-        self.submit(encoder, n, tick, target.slot)?;
+        self.submit_video(encoder, n, tick, target.slot, false, readback)?;
         let pic = self.picture.clone();
         self.maybe_emit_scope(&pic, false)
+    }
+
+    fn ram_preview(&mut self, n: usize) -> Result<(), Gone> {
+        if self.ram_cache.is_none() {
+            return Ok(());
+        }
+        let policy = self
+            .ram_state
+            .as_ref()
+            .and_then(|s| s.lock().ok())
+            .map(|st| EvictPolicy::OutsideRange(st.origin, st.end))
+            .unwrap_or(EvictPolicy::Never);
+        if let Some(cache_arc) = &self.ram_cache
+            && let Ok(cache) = cache_arc.lock()
+        {
+            if cache.is_cached(n) {
+                drop(cache);
+                if let Some(state_arc) = &self.ram_state
+                    && let Ok(mut st) = state_arc.lock()
+                {
+                    st.cursor = n;
+                }
+                return Ok(());
+            }
+            if cache.is_full_for_policy(policy) {
+                drop(cache);
+                if let Some(state_arc) = &self.ram_state
+                    && let Ok(mut st) = state_arc.lock()
+                {
+                    st.state = RamPreviewState::Full;
+                    st.cursor = n;
+                }
+                if let Ok(mut cache) = cache_arc.lock() {
+                    cache.bump_version();
+                }
+                self.scheduler.submit(Request::Stop);
+                return Ok(());
+            }
+        }
+        if !self.wait_ram_readback_slot()? {
+            return Ok(());
+        }
+        let gpu = self.gpu;
+        let device = &gpu.device;
+        let staged_size = self.staged_size;
+        let ram_tex = self
+            .ram_render_tex
+            .get_or_insert_with(|| {
+                device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some("ram preview render target"),
+                    size: wgpu::Extent3d {
+                        width: staged_size.0.max(1),
+                        height: staged_size.1.max(1),
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Bgra8Unorm,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                    view_formats: &[],
+                })
+            })
+            .clone();
+        let mut encoder = device.create_command_encoder(&Default::default());
+        let render_start = Instant::now();
+        let drawn = self
+            .maker
+            .render(&mut encoder, n, &self.picture)
+            .map_err(|e| e.to_string())
+            .and_then(|_| {
+                self.blit
+                    .encode(device, &mut encoder, &self.picture, &ram_tex)
+                    .map_err(|e| e.to_string())
+            });
+        let render_ms = render_start.elapsed().as_millis();
+        if render_ms > 100 {
+            eprintln!(
+                "[rust-diag] slow_render kind=ram_preview n={} ms={} reseeks={} request={}",
+                n,
+                render_ms,
+                self.maker.reseeks(),
+                self.request,
+            );
+        }
+        if let Err(e) = drawn {
+            self.fail(format!("frame {n}: {e}"), None);
+            return Ok(());
+        }
+        let readback = self.record_ram_readback(&mut encoder, &ram_tex, n, policy);
+        if let Some(state_arc) = &self.ram_state
+            && let Ok(mut st) = state_arc.lock()
+        {
+            st.cursor = n;
+        }
+        if let Some(readback) = readback {
+            let submission = self.gpu.queue.submit([encoder.finish()]);
+            self.maker.submitted(&self.gpu.queue);
+            self.note_reseeks();
+            self.submitted += 1;
+            if self.submitted.is_multiple_of(64) {
+                self.importer.flush();
+            }
+            self.shared
+                .ram_readbacks_in_flight
+                .fetch_add(1, Ordering::AcqRel);
+            if self
+                .deliveries
+                .send(Delivery::RamReadback {
+                    submission,
+                    readback,
+                })
+                .is_err()
+            {
+                self.shared
+                    .ram_readbacks_in_flight
+                    .fetch_sub(1, Ordering::AcqRel);
+                return Err(Gone);
+            }
+        } else {
+            drop(encoder);
+            self.maker.abandoned(&self.gpu.queue);
+        }
+        Ok(())
     }
 
     /// Frame `n` made into a picture of its own (a still), submitted.
@@ -1709,7 +2624,19 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
             U::RENDER_ATTACHMENT | U::TEXTURE_BINDING | U::COPY_DST,
         );
         let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
-        if let Err(e) = self.maker.render(&mut encoder, n, &still) {
+        let render_start = Instant::now();
+        let res = self.maker.render(&mut encoder, n, &still);
+        let render_ms = render_start.elapsed().as_millis();
+        if render_ms > 100 {
+            eprintln!(
+                "[rust-diag] slow_render kind=still n={} ms={} reseeks={} request={}",
+                n,
+                render_ms,
+                self.maker.reseeks(),
+                self.request,
+            );
+        }
+        if let Err(e) = res {
             drop(encoder);
             self.maker.abandoned(&self.gpu.queue);
             return Err(e);
@@ -1724,6 +2651,9 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
         let Some(target) = self.acquire()? else {
             return Ok(());
         };
+        if self.try_present_ram_cache(n, 0, target.slot, &target.texture, true)? {
+            return Ok(());
+        }
         let still = match self.stills.get(n as i64) {
             Some(still) => still.clone(),
             None => match self.make(n) {
@@ -1747,11 +2677,17 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
             return Ok(());
         }
         self.last_scope_frame = Some(n);
-        self.submit(encoder, n, 0, target.slot)?;
+        self.submit_video(encoder, n, 0, target.slot, false, None)?;
         self.maybe_emit_scope(&still, true)
     }
 
     fn ahead(&mut self, n: usize) {
+        if let Some(cache_arc) = &self.ram_cache
+            && let Ok(cache) = cache_arc.lock()
+            && cache.is_cached(n)
+        {
+            return;
+        }
         if self.stills.get(n as i64).is_some() {
             return;
         }
@@ -1843,6 +2779,8 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
                 request: self.request,
                 slot: target.slot,
                 submission,
+                from_cache: true,
+                readback: None,
             })
             .map_err(|_| Gone)
     }
@@ -1973,6 +2911,9 @@ mod tests {
                 presenter: &presenter,
                 scope_presenter: Some(&scope_presenter),
                 shared: &shared,
+                ram_cache: None,
+                ram_state: None,
+                readback_pool: None,
                 on_frame: |f: Delivered<(usize, u64)>| frames.push(f.n),
                 on_scope: |s: ScopeDelivered<(usize, u64)>| scopes.push(s.mode),
             };
@@ -1999,6 +2940,8 @@ mod tests {
                     request: 1,
                     slot: video_target.slot,
                     submission: dummy_submission(&gpu),
+                    from_cache: false,
+                    readback: None,
                 },
                 &mut ctx,
                 |_dev, _sub| Ok(()),
@@ -2019,6 +2962,9 @@ mod tests {
             presenter: &presenter,
             scope_presenter: Some(&scope_presenter),
             shared: &shared,
+            ram_cache: None,
+            ram_state: None,
+            readback_pool: None,
             on_frame: |_: Delivered<(usize, u64)>| {},
             on_scope: |_: ScopeDelivered<(usize, u64)>| {},
         };
@@ -2030,6 +2976,8 @@ mod tests {
                 request: 1,
                 slot: t2.slot,
                 submission: dummy_submission(&gpu),
+                from_cache: false,
+                readback: None,
             },
             &mut ctx2,
             |_dev, _sub| Err("device lost".into()),
@@ -2195,8 +3143,11 @@ mod tests {
             texts: &texts,
             transitions: &transitions,
             videos: &videos,
-            retime: crate::retime::RetimePasses::new(PICTURE),
+            retime: crate::retime::RetimePasses::for_preview(PICTURE),
+            source_cache: LayerSourceCache::default(),
             stage_provider: None,
+            last_prewarms: Vec::new(),
+            last_prewarm_playhead: 0,
             project: project.clone(),
             revision: 0,
             pictures: HashMap::new(),
@@ -2247,5 +3198,250 @@ mod tests {
         assert!(!maker.picture_paths.contains_key("img"));
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    struct BgraDummyPresenter {
+        slots: Vec<(wgpu::Texture, u64, bool)>,
+    }
+
+    impl BgraDummyPresenter {
+        fn new(gpu: &Gpu, count: usize) -> Self {
+            let slots = (0..count)
+                .map(|_| {
+                    let t = gpu.device.create_texture(&wgpu::TextureDescriptor {
+                        label: Some("bgra test presenter"),
+                        size: wgpu::Extent3d {
+                            width: 16,
+                            height: 16,
+                            depth_or_array_layers: 1,
+                        },
+                        mip_level_count: 1,
+                        sample_count: 1,
+                        dimension: wgpu::TextureDimension::D2,
+                        format: wgpu::TextureFormat::Bgra8Unorm,
+                        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                            | wgpu::TextureUsages::TEXTURE_BINDING
+                            | wgpu::TextureUsages::COPY_SRC,
+                        view_formats: &[],
+                    });
+                    (t, 0, false)
+                })
+                .collect();
+            Self { slots }
+        }
+    }
+
+    impl FramePresenter for BgraDummyPresenter {
+        type Delivery = (usize, u64);
+
+        fn format(&self) -> wgpu::TextureFormat {
+            wgpu::TextureFormat::Bgra8Unorm
+        }
+
+        fn size(&self) -> (u32, u32) {
+            (16, 16)
+        }
+
+        fn acquire(&mut self) -> Option<Target> {
+            let slot = self.slots.iter().position(|s| !s.2)?;
+            let s = &mut self.slots[slot];
+            s.1 += 1;
+            s.2 = true;
+            Some(Target {
+                slot,
+                generation: s.1,
+                texture: s.0.clone(),
+            })
+        }
+
+        fn deliver(
+            &mut self,
+            _device: &wgpu::Device,
+            slot: usize,
+            _after: wgpu::SubmissionIndex,
+        ) -> Result<Self::Delivery, PresentError> {
+            Ok((slot, self.slots[slot].1))
+        }
+
+        fn release(&mut self, slot: usize, generation: u64) -> Result<(), PresentError> {
+            let s = &mut self.slots[slot];
+            if s.1 != generation || !s.2 {
+                return Err(PresentError("not out".into()));
+            }
+            s.2 = false;
+            Ok(())
+        }
+
+        fn cancel(&mut self, slot: usize) -> Result<(), PresentError> {
+            self.slots[slot].2 = false;
+            Ok(())
+        }
+
+        fn held(&self) -> usize {
+            self.slots.iter().filter(|s| s.2).count()
+        }
+    }
+
+    #[test]
+    fn ram_preview_caches_frames_and_deferred_audio_waits_for_matching_request() {
+        let gpu = Gpu::new(false).expect("gpu");
+        let presenter = BgraDummyPresenter::new(&gpu, 4);
+        let json = r##"{
+            "schemaVersion": 15,
+            "id": "p",
+            "name": "p",
+            "metadata": { "width": 16, "height": 16, "fps": 24, "backgroundColor": "#204060" },
+            "timeline": {
+                "tracks": [{ "id": "t0", "kind": "audio", "order": 0, "muted": false, "solo": false, "items": [] }],
+                "items": [{
+                    "id": "a0", "trackId": "t0", "from": 0, "durationInFrames": 24,
+                    "type": "audio", "mediaId": "m0", "volume": 0
+                }]
+            }
+        }"##;
+        let project = Project::parse(json).expect("parse project");
+        let (tx, rx) = mpsc::channel();
+        let playback = Playback::spawn_project(
+            gpu,
+            ProjectSetup {
+                project,
+                files: HashMap::new(),
+                pictures: HashMap::new(),
+                size: Some((16, 16)),
+                stage_provider: None,
+            },
+            presenter,
+            move |d| {
+                let _ = tx.send((d.n, d.request, d.from_cache, d.frame));
+            },
+        )
+        .expect("spawn project");
+        playback.set_audio_sync_deferred(true);
+
+        // Trigger RAM preview over [0, 3); readbacks use private GPU textures and touch zero presenter slots.
+        playback
+            .request(Request::RamPreview {
+                from: 0,
+                end: Some(3),
+            })
+            .expect("ram preview");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            if playback.cache_status().ram_preview_state == RamPreviewState::Done {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(
+            rx.try_recv().is_err(),
+            "ram preview must not deliver frames to presenter"
+        );
+        assert_eq!(
+            playback.held(),
+            0,
+            "ram preview must hold zero presenter slots"
+        );
+        let st = playback.cache_status();
+        assert_eq!(st.ram_preview_state, RamPreviewState::Done);
+        assert_eq!(st.ranges, vec![(0, 3)]);
+
+        // Deferred audio stays paused on Play until start_audio_for_request matches request.
+        let play_req = playback
+            .request(Request::PlaySpan(Span {
+                from: 0,
+                end: Some(3),
+                rate: (1, 1),
+                repeat: None,
+            }))
+            .expect("play");
+        assert!(!playback.audio_telemetry().playing);
+        // Mismatched request must not arm audio.
+        playback.start_audio_for_request(play_req + 99, None);
+        assert!(!playback.audio_telemetry().playing);
+
+        let mut cached_flags = Vec::new();
+        for _ in 0..3 {
+            let (_, req, from_cache, (slot, generation)) =
+                rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            assert_eq!(req, play_req);
+            cached_flags.push(from_cache);
+            playback.release(slot, generation);
+        }
+        assert_eq!(cached_flags, vec![true, true, true]);
+    }
+
+    #[test]
+    fn ram_preview_completes_contiguously_without_dropped_readbacks() {
+        let gpu = Gpu::new(false).expect("gpu");
+        let presenter = BgraDummyPresenter::new(&gpu, 16);
+        let json = r##"{
+            "schemaVersion": 15,
+            "id": "p-contig",
+            "name": "p-contig",
+            "metadata": { "width": 16, "height": 16, "fps": 30, "backgroundColor": "#102030" },
+            "timeline": {
+                "tracks": [{ "id": "t0", "kind": "video", "visible": true, "order": 0, "muted": false, "solo": false, "items": [] }],
+                "items": [{
+                    "id": "txt0", "trackId": "t0", "from": 0, "durationInFrames": 90,
+                    "type": "text", "text": "RAM CONTIG", "color": "#ffff00", "fontSize": 8,
+                    "fontFamily": "Inter", "fontWeight": "bold"
+                }]
+            }
+        }"##;
+        let project = Project::parse(json).expect("parse project");
+        let (tx, rx) = mpsc::channel();
+        let playback = Playback::spawn_project(
+            gpu,
+            ProjectSetup {
+                project,
+                files: HashMap::new(),
+                pictures: HashMap::new(),
+                size: Some((16, 16)),
+                stage_provider: None,
+            },
+            presenter,
+            move |d| {
+                let _ = tx.send((d.n, d.request, d.from_cache, d.frame));
+            },
+        )
+        .expect("spawn project");
+
+        for round in 0..3 {
+            playback
+                .request(Request::RamPreview {
+                    from: 0,
+                    end: Some(90),
+                })
+                .expect("ram preview");
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while Instant::now() < deadline {
+                if playback.cache_status().ram_preview_state == RamPreviewState::Done {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            assert!(
+                rx.try_recv().is_err(),
+                "round {round} ram preview delivered unexpected presenter frames"
+            );
+            assert_eq!(
+                playback.held(),
+                0,
+                "round {round} ram preview held presenter slots"
+            );
+            let st = playback.cache_status();
+            assert_eq!(
+                st.ram_preview_state,
+                RamPreviewState::Done,
+                "round {round} did not reach Done"
+            );
+            assert_eq!(
+                st.ranges,
+                vec![(0, 90)],
+                "round {round} had non-contiguous cached ranges: {:?}",
+                st.ranges
+            );
+            playback.clear_ram_cache();
+        }
     }
 }

@@ -954,11 +954,15 @@ export function GizmoOverlay({
               currentFrame,
             })
           : null
-      const transformProps = anchorCommit
+      const baseProps = anchorCommit
         ? anchorCommit.transformProps
         : commit.shouldUpdateBase
           ? commit.transformProps
           : {}
+      const transformProps =
+        operation === 'resize' && transform.aspectRatioLocked === false
+          ? { ...baseProps, aspectRatioLocked: false }
+          : baseProps
       updateItemTransform(itemId, transformProps, {
         operation: operation === 'anchor' ? 'transform' : operation,
         autoKeyframeOperations: anchorCommit?.autoOps ?? commit.autoOps,

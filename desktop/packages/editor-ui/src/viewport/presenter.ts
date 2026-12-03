@@ -14,8 +14,10 @@
 /** What the page sends the presenter. */
 export type ToPresenter =
   | { type: 'init'; canvas: OffscreenCanvas; info: { frames: number; rate: { num: number; den: number }; preroll: number } }
-  | { type: 'frame'; n: number; tick: number; revision: number; request: number; picture: VideoFrame; arrivedAbs: number }
+  | { type: 'frame'; n: number; tick: number; revision: number; request: number; picture: VideoFrame; arrivedAbs: number; fromCache?: boolean }
   | { type: 'playing'; value: boolean }
+  | { type: 'rate'; rate: number }
+  | { type: 'frames'; frames: number }
   | { type: 'audioClock'; frame: number; timeSeconds: number; playing: boolean; atAbs: number }
   | { type: 'size'; width: number; height: number }
   | { type: 'capture'; id: number }
@@ -25,10 +27,12 @@ export type ToPresenter =
 export type FromPresenter =
   | { type: 'ready' }
   | { type: 'presented'; n: number; revision: number; request: number; atAbs: number; atRawAbs: number; dueAbs: number; arrivedAbs: number }
-  | { type: 'start'; atAbs: number; first: number }
+  | { type: 'start'; atAbs: number; first: number; request: number }
+  | { type: 'realtimeFallbehind'; request: number; frame: number; audioFrame: number; errFrames: number }
   | { type: 'skipped'; n: number }
   | { type: 'refit'; atAbs: number }
   | { type: 'error'; message: string }
+  | { type: 'diag'; event: string; level?: 'info' | 'warn' | 'error'; data?: Record<string, unknown> }
   | { type: 'captured'; id: number; image: { width: number; height: number; data: Uint8ClampedArray } | null }
   | { type: 'closed' }
 
@@ -155,6 +159,7 @@ struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f }
     revision: number
     picture: VideoFrame
     arrivedAbs: number
+    fromCache: boolean
   }
 
   let closed = false
@@ -287,10 +292,27 @@ struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f }
 
     const period = (1000 * info.rate.den) / info.rate.num
     const grid = vsyncGrid()
+    let totalFrames = Math.max(0, info.frames)
+    let playbackRate = 1
     /** The clock: when the first frame of the play (its tick `firstTick`) is due. */
     let start: number | null = null
     let firstTick = 0
     let audioClock: { timeSeconds: number; atLocal: number } | null = null
+    let playingSince: number | null = playing ? scope.performance.now() : null
+    let lastPresentedN: number | null = null
+    let lastPresentedAt: number | null = null
+    let lastPresentedFromCache = false
+    let fallbehindStreak = 0
+    let fallbehindSentForRequest = -1
+    let lastDiagAt = 0
+    let lastPrerollWarnAt = 0
+    let lastStarveWarnAt = 0
+    let lastDriftWarnAt = 0
+    let staleFrameDrops = 0
+    let skippedSinceDiag = 0
+    const emitDiag = (event: string, data?: Record<string, unknown>, level?: 'info' | 'warn' | 'error') => {
+      post({ type: 'diag', event, level, data })
+    }
     const tick = (time: number) => {
       if (closed) return
       const { k, refit } = grid.take(time)
@@ -300,25 +322,109 @@ struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f }
         start = null
         audioClock = null
         empty(false)
+      } else if (playingSince === null) {
+        playingSince = time
       }
       const head = queue[0]
-      if (playing && start === null && head && queue.length >= Math.min(info.preroll, info.frames - head.n)) {
-        start = at
-        firstTick = head.tick
-        post({ type: 'start', atAbs: abs(start), first: head.n })
+      if (playing && start === null) {
+        if (head && queue.length >= Math.min(info.preroll, totalFrames - head.n)) {
+          start = at
+          firstTick = head.tick
+          audioClock = null
+          fallbehindStreak = 0
+          post({ type: 'start', atAbs: abs(start), first: head.n, request })
+        } else if (playingSince !== null && time - playingSince > 500 && time - lastPrerollWarnAt >= 1000) {
+          lastPrerollWarnAt = time
+          emitDiag(
+            'preroll_wait',
+            {
+              elapsedMs: Math.round(time - playingSince),
+              queueLen: queue.length,
+              preroll: info.preroll,
+              frames: totalFrames,
+              headN: head?.n ?? null,
+              request,
+            },
+            'warn',
+          )
+        }
       }
       if (start !== null) {
         const due = (t: number) => (start as number) + (t - firstTick) * period
         const firstQueued = queue[0]
-        if (audioClock && firstQueued && time - audioClock.atLocal < 300) {
+        if (audioClock && time - audioClock.atLocal < 300) {
           const audioNowSeconds = audioClock.timeSeconds + (time - audioClock.atLocal) / 1000
           const audioFrame = (audioNowSeconds * info.rate.num) / info.rate.den
-          const headDue = due(firstQueued.tick)
-          const videoFrameAtNow = firstQueued.n + (time - headDue) / period
-          const errFrames = videoFrameAtNow - audioFrame
-          if (Math.abs(errFrames) >= 1.25 && Math.abs(errFrames) < 30) {
-            // Gently phase-lock vsync deadline toward native AudioClock without breaking grid cadence.
-            start += errFrames * period * 0.2
+          let errFrames: number | null = null
+          if (firstQueued) {
+            const headDue = due(firstQueued.tick)
+            const videoFrameAtNow = firstQueued.n + (time - headDue) / period
+            errFrames = videoFrameAtNow - audioFrame
+            if (Math.abs(errFrames) >= 2.0) {
+              // Pull vsync deadlines toward native AudioClock across any drift magnitude while ignoring CoreAudio callback/IPC jitter.
+              const gain = Math.abs(errFrames) >= 15 ? 1.0 : 0.12
+              start += errFrames * period * gain
+            }
+          }
+          const actualVideoFrame = firstQueued ? firstQueued.n : lastPresentedN
+          const realLagFrames = actualVideoFrame !== null ? actualVideoFrame - audioFrame : null
+          const driftFrames =
+            realLagFrames !== null && errFrames !== null
+              ? Math.abs(realLagFrames) >= Math.abs(errFrames)
+                ? realLagFrames
+                : errFrames
+              : (realLagFrames ?? errFrames)
+          if (driftFrames !== null && Math.abs(driftFrames) >= 5 && time - lastDriftWarnAt >= 500) {
+            lastDriftWarnAt = time
+            emitDiag(
+              'av_drift',
+              {
+                errFrames: Math.round(driftFrames * 100) / 100,
+                realLagFrames: realLagFrames !== null ? Math.round(realLagFrames * 100) / 100 : null,
+                exceeds30Cap: Math.abs(driftFrames) >= 30,
+                audioFrame: Math.round(audioFrame * 100) / 100,
+                actualVideoFrame,
+                headN: firstQueued?.n ?? null,
+                headTick: firstQueued?.tick ?? null,
+                queueLen: queue.length,
+                audioAgeMs: Math.round(time - audioClock.atLocal),
+              },
+              'warn',
+            )
+          }
+          const starvedPastCacheBoundary =
+            !firstQueued && lastPresentedAt !== null && time - lastPresentedAt > 400
+          const isCacheSource = starvedPastCacheBoundary
+            ? false
+            : firstQueued
+              ? firstQueued.fromCache
+              : lastPresentedFromCache
+          const fallbehindErr =
+            realLagFrames !== null && errFrames !== null
+              ? Math.min(realLagFrames, errFrames)
+              : (realLagFrames ?? errFrames)
+          if (
+            playbackRate === 1 &&
+            !isCacheSource &&
+            request >= 0 &&
+            fallbehindSentForRequest !== request &&
+            fallbehindErr !== null
+          ) {
+            if (fallbehindErr <= -6) {
+              fallbehindStreak += 1
+              if (fallbehindErr <= -10 || fallbehindStreak >= 3) {
+                fallbehindSentForRequest = request
+                post({
+                  type: 'realtimeFallbehind',
+                  request,
+                  frame: lastPresentedN ?? firstQueued?.n ?? 0,
+                  audioFrame: Math.round(audioFrame),
+                  errFrames: Math.round(fallbehindErr * 100) / 100,
+                })
+              }
+            } else {
+              fallbehindStreak = 0
+            }
           }
         }
         let pick = -1
@@ -328,13 +434,73 @@ struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f }
         if (pick >= 0) {
           for (const passed of queue.splice(0, pick)) {
             passed.picture.close()
+            skippedSinceDiag += 1
             post({ type: 'skipped', n: passed.n })
           }
           const chosen = queue.shift()!
           draw(chosen.picture)
           chosen.picture.close()
+          lastPresentedN = chosen.n
+          lastPresentedAt = time
+          lastPresentedFromCache = chosen.fromCache
           post({ type: 'presented', n: chosen.n, revision: chosen.revision, request, atAbs: abs(at), atRawAbs: abs(time), dueAbs: abs(due(chosen.tick)), arrivedAbs: chosen.arrivedAbs })
+        } else if (
+          queue.length === 0 &&
+          lastPresentedAt !== null &&
+          time - lastPresentedAt > 500
+        ) {
+          if (time - lastStarveWarnAt >= 1000) {
+            lastStarveWarnAt = time
+            emitDiag(
+              'queue_starved',
+              {
+                sinceLastPresentedMs: Math.round(time - lastPresentedAt),
+                lastPresentedN,
+                request,
+                audioTimeSec: audioClock?.timeSeconds ?? null,
+              },
+              'warn',
+            )
+          }
+          if (
+            playbackRate === 1 &&
+            !lastPresentedFromCache &&
+            request >= 0 &&
+            fallbehindSentForRequest !== request &&
+            audioClock !== null &&
+            time - lastPresentedAt > 650 &&
+            (lastPresentedN ?? 0) + 2 < totalFrames
+          ) {
+            fallbehindSentForRequest = request
+            const audioNowSeconds = audioClock.timeSeconds + (time - audioClock.atLocal) / 1000
+            const audioFrame = (audioNowSeconds * info.rate.num) / info.rate.den
+            const frame = lastPresentedN ?? 0
+            post({
+              type: 'realtimeFallbehind',
+              request,
+              frame,
+              audioFrame: Math.round(audioFrame),
+              errFrames: Math.round((frame - audioFrame) * 100) / 100,
+            })
+          }
         }
+      }
+      if (playing && time - lastDiagAt >= 1000) {
+        lastDiagAt = time
+        const skipped = skippedSinceDiag
+        const staleDrops = staleFrameDrops
+        skippedSinceDiag = 0
+        staleFrameDrops = 0
+        emitDiag('presenter_heartbeat', {
+          playing,
+          startSet: start !== null,
+          queueLen: queue.length,
+          request,
+          lastPresentedN,
+          skippedSinceDiag: skipped,
+          staleFrameDrops: staleDrops,
+          audioAgeMs: audioClock ? Math.round(time - audioClock.atLocal) : null,
+        })
       }
       animation = scope.requestAnimationFrame(tick)
     }
@@ -344,33 +510,80 @@ struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f }
         const { picture } = message
         if (closed || message.request < request) {
           // a frame of an older request still on its way: never shown
+          if (!closed && message.request < request) {
+            staleFrameDrops += 1
+            if (staleFrameDrops === 1) {
+              emitDiag('stale_frame_drop', { frameReq: message.request, currentReq: request, n: message.n })
+            }
+          }
           picture.close()
           return
         }
         if (message.request > request) {
           // a newer request: its frames replace whatever was queued, and a play starts its clock again
+          const prevReq = request
+          const droppedQueued = queue.length
           request = message.request
+          audioClock = null
+          fallbehindStreak = 0
+          lastPresentedFromCache = Boolean(message.fromCache)
           empty(false)
           start = null
+          if (playing) playingSince = scope.performance.now()
+          emitDiag('request_change', {
+            prevReq,
+            nextReq: message.request,
+            droppedQueued,
+            n: message.n,
+            playing,
+          })
         }
         if (!playing) {
           // a still frame: drawn now
           draw(picture)
           picture.close()
-          const now = abs(scope.performance.now())
-          post({ type: 'presented', n: message.n, revision: message.revision, request, atAbs: now, atRawAbs: now, dueAbs: message.arrivedAbs, arrivedAbs: message.arrivedAbs })
+          const now = scope.performance.now()
+          lastPresentedN = message.n
+          lastPresentedAt = now
+          lastPresentedFromCache = Boolean(message.fromCache)
+          const nowAbs = abs(now)
+          post({ type: 'presented', n: message.n, revision: message.revision, request, atAbs: nowAbs, atRawAbs: nowAbs, dueAbs: message.arrivedAbs, arrivedAbs: message.arrivedAbs })
           return
         }
-        queue.push({ n: message.n, tick: message.tick, revision: message.revision, picture, arrivedAbs: message.arrivedAbs })
+        queue.push({ n: message.n, tick: message.tick, revision: message.revision, picture, arrivedAbs: message.arrivedAbs, fromCache: Boolean(message.fromCache) })
       } else if (message.type === 'playing') {
+        const prevPlaying = playing
+        const hadStart = start !== null
+        const prevQueueLen = queue.length
         playing = message.value
-        if (!playing) {
+        if (playing) {
+          if (!prevPlaying) {
+            playingSince = scope.performance.now()
+            audioClock = null
+            fallbehindStreak = 0
+          }
+        } else {
+          playingSince = null
           start = null
           audioClock = null
+          fallbehindStreak = 0
           empty(false)
         }
+        if (prevPlaying !== playing) {
+          emitDiag('playing_set', {
+            value: playing,
+            queueLen: prevQueueLen,
+            request,
+            hadStart,
+          })
+        }
+      } else if (message.type === 'rate') {
+        playbackRate = Number.isFinite(message.rate) && message.rate > 0 ? message.rate : 1
+        fallbehindStreak = 0
+      } else if (message.type === 'frames') {
+        totalFrames = Math.max(0, Math.round(message.frames))
       } else if (message.type === 'audioClock') {
-        if (message.playing) {
+        if (playing && message.playing) {
           audioClock = {
             timeSeconds: message.timeSeconds,
             atLocal: message.atAbs - scope.performance.timeOrigin,

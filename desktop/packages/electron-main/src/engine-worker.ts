@@ -20,6 +20,21 @@ interface NativeFrame {
   slot: number
   generation: number
   readyMs: number
+  fromCache?: boolean
+}
+
+interface NativeRamCacheStatus {
+  cachedRanges: Array<{ start: number; end: number }>
+  cachedFrames: number
+  budgetBytes: number
+  usedBytes: number
+  active: boolean
+  state: string
+  currentFrame?: number | null
+  rangeStart: number
+  rangeEnd: number
+  totalFrames: number
+  version: number
 }
 
 interface NativeScopeFrame {
@@ -47,6 +62,9 @@ interface NativePlayback {
   readonly gpuErrors: number
   readonly releaseErrors: number
   readonly failure: string | null
+  readonly reseeks: number
+  readonly totalReseeks: number
+  readonly gpuAllocatedMb: number
   connect(onFrame: (frame: NativeFrame) => void): void
   connectScopes(onScope: (frame: NativeScopeFrame) => void): void
   configureScopes(enabled: boolean, mode: string, intensity?: number): void
@@ -61,6 +79,10 @@ interface NativePlayback {
   documentPatch(patch: string, revision: number, media?: Record<string, string>): void
   setProxies(proxies: Record<string, string>): void
   setMonitorAudio(volume: number, muted: boolean): void
+  startAudio(request: number, fromFrame?: number): void
+  ramPreview(from: number, end: number | undefined, request?: number): number
+  cacheStatus(): NativeRamCacheStatus
+  clearRamCache(): void
   audioTelemetry(): {
     samplePosition: number
     timeSeconds: number
@@ -134,8 +156,72 @@ if (!port) throw new Error('engine-worker must run inside an Electron utilityPro
 let playback: NativePlayback | null = null
 let generation = 0
 let connectedAt = 0
+let lastCacheVersion = -1
+let lastCacheActive = false
+let cachePollTimer: ReturnType<typeof setInterval> | null = null
 
 const absNow = () => performance.timeOrigin + performance.now()
+
+function normalizeCacheStatus(s: NativeRamCacheStatus) {
+  return {
+    cachedRanges: Array.isArray(s.cachedRanges)
+      ? s.cachedRanges.map((r) => ({ start: Number(r.start), end: Number(r.end) }))
+      : [],
+    cachedFrames: Number(s.cachedFrames ?? 0),
+    budgetBytes: Number(s.budgetBytes ?? 0),
+    usedBytes: Number(s.usedBytes ?? 0),
+    active: Boolean(s.active),
+    state: String(s.state ?? 'idle'),
+    currentFrame: typeof s.currentFrame === 'number' ? s.currentFrame : null,
+    rangeStart: Number(s.rangeStart ?? 0),
+    rangeEnd: Number(s.rangeEnd ?? 0),
+    totalFrames: Number(s.totalFrames ?? 0),
+    version: Number(s.version ?? 0),
+  }
+}
+
+function emptyCacheStatus() {
+  return {
+    cachedRanges: [] as Array<{ start: number; end: number }>,
+    cachedFrames: 0,
+    budgetBytes: 0,
+    usedBytes: 0,
+    active: false,
+    state: 'idle',
+    currentFrame: null as number | null,
+    rangeStart: 0,
+    rangeEnd: 0,
+    totalFrames: playback?.info.frames ?? 0,
+    version: 0,
+  }
+}
+
+function emitCacheStatus(force = false): void {
+  if (!playback) return
+  const status = normalizeCacheStatus(playback.cacheStatus())
+  if (!force && status.version === lastCacheVersion && status.active === lastCacheActive) {
+    return
+  }
+  lastCacheVersion = status.version
+  lastCacheActive = status.active
+  port.postMessage({ type: 'cacheStatus', openGeneration: generation, status })
+}
+
+function stopCachePolling(): void {
+  if (cachePollTimer !== null) {
+    clearInterval(cachePollTimer)
+    cachePollTimer = null
+  }
+  lastCacheVersion = -1
+  lastCacheActive = false
+}
+
+function startCachePolling(): void {
+  stopCachePolling()
+  cachePollTimer = setInterval(() => {
+    emitCacheStatus(false)
+  }, 150)
+}
 
 function reportClose(p: NativePlayback, gen: number) {
   const report = {
@@ -158,10 +244,12 @@ port.on('message', async (event: Electron.MessageEvent) => {
   try {
     switch (msg.type) {
       case 'open': {
+        stopCachePolling()
         let closedReport = null
         if (playback) {
           closedReport = reportClose(playback, generation)
           playback = null
+          port.postMessage({ type: 'cacheStatus', openGeneration: generation, status: emptyCacheStatus() })
         }
         const p = addon.openProject({
           project: msg.project,
@@ -191,6 +279,7 @@ port.on('message', async (event: Electron.MessageEvent) => {
               generation: frame.generation,
               ready: connectedAt + frame.readyMs,
               sentAt: absNow(),
+              fromCache: Boolean(frame.fromCache),
             })
           })
           p.connectScopes((frame) => {
@@ -204,7 +293,10 @@ port.on('message', async (event: Electron.MessageEvent) => {
           })
           playback = p
           reply({ type: 'opened', info, openGeneration: myGen, closedReport })
+          startCachePolling()
+          emitCacheStatus(true)
         } catch (err) {
+          stopCachePolling()
           try {
             p.close()
           } catch {}
@@ -234,6 +326,34 @@ port.on('message', async (event: Electron.MessageEvent) => {
       case 'seek':
         if (!playback) throw new Error('seek: the engine is not open')
         playback.seek(msg.frame as number, msg.request as number | undefined)
+        break
+      case 'startAudio':
+        playback?.startAudio(
+          Number(msg.request),
+          typeof msg.fromFrame === 'number' ? msg.fromFrame : undefined,
+        )
+        break
+      case 'ramPreview': {
+        if (!playback) throw new Error('ramPreview: the engine is not open')
+        const reqNum = playback.ramPreview(
+          Number(msg.from ?? 0),
+          typeof msg.end === 'number' ? msg.end : undefined,
+          typeof msg.request === 'number' ? msg.request : undefined,
+        )
+        emitCacheStatus(true)
+        reply({ type: 'ramPreviewResult', request: reqNum })
+        break
+      }
+      case 'cacheStatus':
+        reply({
+          type: 'cacheStatusResult',
+          status: playback ? normalizeCacheStatus(playback.cacheStatus()) : emptyCacheStatus(),
+        })
+        break
+      case 'clearRamCache':
+        playback?.clearRamCache()
+        emitCacheStatus(true)
+        reply({ type: 'clearRamCacheResult' })
         break
       case 'snapshot':
         if (!playback) throw new Error('documentSnapshot: the engine is not open')
@@ -404,16 +524,38 @@ port.on('message', async (event: Electron.MessageEvent) => {
         }
         break
       case 'close': {
+        stopCachePolling()
         let closedReport = null
         if (playback) {
           closedReport = reportClose(playback, generation)
           playback = null
+          port.postMessage({ type: 'cacheStatus', openGeneration: generation, status: emptyCacheStatus() })
         }
         reply({ type: 'closed', closedReport, counts: addon.engineCounts() })
         break
       }
       case 'counts':
         reply({ type: 'counts', counts: addon.engineCounts() })
+        break
+      case 'diag':
+        reply({
+          type: 'diagResult',
+          diag: {
+            openGeneration: generation,
+            hasPlayback: playback !== null,
+            held: playback?.held ?? 0,
+            ring: playback?.info.ring ?? 0,
+            frames: playback?.info.frames ?? 0,
+            failure: playback?.failure ?? null,
+            gpuErrors: playback?.gpuErrors ?? 0,
+            releaseErrors: playback?.releaseErrors ?? 0,
+            reseeks: playback?.reseeks ?? 0,
+            totalReseeks: playback?.totalReseeks ?? 0,
+            gpuAllocatedMb: playback ? Math.round(playback.gpuAllocatedMb * 10) / 10 : 0,
+            counts: addon.engineCounts(),
+            audio: playback ? playback.audioTelemetry() : null,
+          },
+        })
         break
       case 'abort':
         addon.nativeAbort()

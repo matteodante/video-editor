@@ -426,9 +426,11 @@ pub fn export_project_with_hooks(
             frames: &frames,
             frame_from_path: Some(&frame_from_path),
             original_path: Some(&orig_path),
+            resolved_path: None,
             stages: hooks.stage_provider.as_deref(),
             queue: Some(&gpu.queue),
             retime: Some(&retime),
+            source_cache: None,
         };
         let pool = compositor.pool().clone();
         let effects = crate::kits::Effects::with_pool_and_color_spaces(

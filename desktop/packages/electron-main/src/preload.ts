@@ -14,6 +14,7 @@ import type {
   CloudAuthRequestOptions,
   CloudAuthResponse,
   CloudAuthStatus,
+  DesktopMicrophoneAccess,
   EngineFrame,
   ExportCapabilities,
   ExportJobRequest,
@@ -26,6 +27,7 @@ import type {
   NativeFileInfo,
   NativeSaveFileFilter,
   PlayOptions,
+  RamCacheStatus,
   ScopeConfigureOptions,
   ScopeEngineFrame,
   SmoothingMethodSpec,
@@ -42,6 +44,7 @@ import {
   AI_TRANSCRIBE_CANCEL_CHANNEL,
   AI_TRANSCRIBE_CHANNEL,
   AI_TRANSCRIBE_PROGRESS_CHANNEL,
+  AUDIO_REQUEST_MICROPHONE_CHANNEL,
   AUDIO_SET_MONITOR_CHANNEL,
   AUDIO_TELEMETRY_CHANNEL,
   CLOUD_AUTH_REQUEST_CHANNEL,
@@ -51,7 +54,12 @@ import {
   type AudioMonitorCommand,
   DOCUMENT_PATCH_CHANNEL,
   DOCUMENT_SNAPSHOT_CHANNEL,
+  ENGINE_CACHE_STATUS_CHANNEL,
+  ENGINE_CACHE_STATUS_EVENT_CHANNEL,
+  ENGINE_CLEAR_RAM_CACHE_CHANNEL,
   ENGINE_OPEN_CHANNEL,
+  ENGINE_RAM_PREVIEW_CHANNEL,
+  ENGINE_START_AUDIO_CHANNEL,
   EXPORT_CANCEL_CHANNEL,
   EXPORT_CAPABILITIES_CHANNEL,
   EXPORT_PROGRESS_CHANNEL,
@@ -63,6 +71,7 @@ import {
   FILES_SCAN_FOLDER_CHANNEL,
   FILES_STAT_PATHS_CHANNEL,
   FRAMES_INFO_CHANNEL,
+  LIVE_LOG_CHANNEL,
   MEDIA_FILMSTRIP_CHANNEL,
   MEDIA_PROBE_CHANNEL,
   MEDIA_PROXY_CANCEL_CHANNEL,
@@ -96,6 +105,7 @@ import {
   WORKSPACE_WRITE_TEXT_CHANNEL,
   type DocumentCommand,
   type EngineOpenRequest,
+  type LiveLogEventPayload,
   type PlaybackCommand,
 } from './channels'
 
@@ -110,6 +120,11 @@ export interface ExposeHostBridgeOptions {
 export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBridge {
   const subscribers = new Set<(frame: EngineFrame) => void>()
   const scopeSubscribers = new Set<(frame: ScopeEngineFrame) => void>()
+  const cacheStatusSubscribers = new Set<(status: RamCacheStatus) => void>()
+  ipcRenderer.on(ENGINE_CACHE_STATUS_EVENT_CHANNEL, (_e, status: RamCacheStatus) => {
+    if (!status) return
+    for (const cb of cacheStatusSubscribers) cb(status)
+  })
   const proxyProgressSubscribers = new Map<string, Set<(progress: number) => void>>()
   ipcRenderer.on(MEDIA_PROXY_PROGRESS_CHANNEL, (_e, payload: { mediaId?: unknown; progress?: unknown }) => {
     const mediaId = String(payload?.mediaId ?? '')
@@ -129,13 +144,28 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
       for (const cb of listeners) cb(payload.progress)
     },
   )
+  const emitLiveLog = (
+    source: LiveLogEventPayload['source'],
+    event: string,
+    data?: Record<string, unknown>,
+    level: LiveLogEventPayload['level'] = 'info',
+  ) => {
+    try {
+      ipcRenderer.send(LIVE_LOG_CHANNEL, { source, event, level, data } satisfies LiveLogEventPayload)
+    } catch {}
+  }
+
   // The page numbers its transport requests, so it knows a request's number the moment it sends it: a frame made for
   // an older request than the latest is dropped here, never opened (its texture goes back to the engine at once).
   let latest = 0
+  let staleDropCount = 0
+  let lastStaleDropWarnAt = 0
+  let lastNoSubscriberWarnAt = 0
   const send = (channel: string, frame: number, options: PlayOptions = {}) => {
     latest += 1
     const command: PlaybackCommand = { request: latest, frame, ...options }
     ipcRenderer.send(channel, command)
+    emitLiveLog('preload', 'transport', { channel, frame, request: latest, ...options })
   }
   // Each shared texture the main process sends is one engine frame; the picture it opens keeps the texture alive after
   // `imported.release()`, and Electron reports `allReferencesReleased` to the main process once that picture is closed.
@@ -148,6 +178,7 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
         tick?: unknown
         revision?: unknown
         request?: unknown
+        fromCache?: unknown
       }
       if (tags.stream === 'scopes') {
         const scopeFrame: ScopeEngineFrame = {
@@ -161,8 +192,33 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
       const tick = Number(tags.tick ?? 0)
       const revision = Number(tags.revision ?? 0)
       const request = Number(tags.request)
-      if (request < latest) return
-      const frame: EngineFrame = { n, tick, revision, request, open: () => imported.getVideoFrame() }
+      if (request < latest) {
+        staleDropCount += 1
+        const nowMs = performance.now()
+        if (nowMs - lastStaleDropWarnAt >= 500) {
+          lastStaleDropWarnAt = nowMs
+          const count = staleDropCount
+          staleDropCount = 0
+          emitLiveLog('preload', 'preload.stale_frame_drop', { count, lastN: n, frameReq: request, latest })
+        }
+        return
+      }
+      if (subscribers.size === 0) {
+        const nowMs = performance.now()
+        if (nowMs - lastNoSubscriberWarnAt >= 1000) {
+          lastNoSubscriberWarnAt = nowMs
+          emitLiveLog('preload', 'preload.no_subscriber', { n, request }, 'warn')
+        }
+        return
+      }
+      const frame: EngineFrame = {
+        n,
+        tick,
+        revision,
+        request,
+        fromCache: Boolean(tags.fromCache),
+        open: () => imported.getVideoFrame(),
+      }
       for (const subscriber of subscribers) subscriber(frame)
     } finally {
       imported.release()
@@ -198,6 +254,23 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
           quality,
           media,
         } satisfies EngineOpenRequest) as Promise<StreamInfo & { generation: number }>,
+      startAudio: (request: number, fromFrame?: number) =>
+        ipcRenderer.invoke(ENGINE_START_AUDIO_CHANNEL, request, fromFrame) as Promise<void>,
+      ramPreview: (from: number, end?: number, request?: number) => {
+        latest += 1
+        const req = request ?? latest
+        latest = Math.max(latest, req)
+        emitLiveLog('preload', 'transport.ramPreview', { from, end, request: req })
+        return ipcRenderer.invoke(ENGINE_RAM_PREVIEW_CHANNEL, from, end, req) as Promise<number>
+      },
+      getCacheStatus: () => ipcRenderer.invoke(ENGINE_CACHE_STATUS_CHANNEL) as Promise<RamCacheStatus>,
+      clearRamCache: () => ipcRenderer.invoke(ENGINE_CLEAR_RAM_CACHE_CHANNEL) as Promise<void>,
+      onCacheStatus: (listener: (status: RamCacheStatus) => void) => {
+        cacheStatusSubscribers.add(listener)
+        return () => {
+          cacheStatusSubscribers.delete(listener)
+        }
+      },
     },
     scopes: {
       configure: (cfg: ScopeConfigureOptions) => ipcRenderer.send(SCOPES_CONFIGURE_CHANNEL, cfg),
@@ -320,6 +393,8 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
       setMonitor: (volume: number, muted: boolean) =>
         ipcRenderer.send(AUDIO_SET_MONITOR_CHANNEL, { volume, muted } satisfies AudioMonitorCommand),
       telemetry: () => ipcRenderer.invoke(AUDIO_TELEMETRY_CHANNEL) as Promise<AudioTelemetry>,
+      requestMicrophone: () =>
+        ipcRenderer.invoke(AUDIO_REQUEST_MICROPHONE_CHANNEL) as Promise<DesktopMicrophoneAccess>,
     },
     export: {
       capabilities: () =>
@@ -384,7 +459,18 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
         delete: (id: string) => ipcRenderer.invoke(AI_MODELS_DELETE_CHANNEL, id) as Promise<boolean>,
       },
     },
-    ...(options.diagnostics ? { diagnostics: options.diagnostics } : {}),
+    diagnostics: {
+      record(kind, value) {
+        options.diagnostics?.record(kind, value)
+      },
+      log(line) {
+        emitLiveLog('renderer', 'log', { line })
+        options.diagnostics?.log(line)
+      },
+      emit(source, event, data, level) {
+        emitLiveLog(source, event, data, level)
+      },
+    },
   }
   contextBridge.exposeInMainWorld('editorHost', bridge)
   return bridge

@@ -1,0 +1,132 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { buildTimelineItemContextMenuProps, type TimelineItemContextMenuParams } from './build-context-menu-props'
+import { startActivityHolds } from '@/_legacy/side-work/activity-holds'
+import type { SideWorkScheduler } from '@/_legacy/side-work/scheduler'
+import { usePreviewCacheStore } from '@/shared/state/preview-cache'
+import type { TimelineItem } from '@/types/timeline'
+
+function makeMenuParams(
+  item: TimelineItem,
+  overrides: Partial<TimelineItemContextMenuParams> = {},
+): TimelineItemContextMenuParams {
+  const noop = () => {}
+  return {
+    item,
+    trackLocked: false,
+    isBroken: false,
+    isSelected: true,
+    hasSpeakableText: false,
+    hasGeneratedCaptions: false,
+    keyframedProperties: [],
+    closerEdge: null,
+    hasJoinableLeft: false,
+    hasJoinableRight: false,
+    reverseMenuShowsUnreverse: false,
+    isRemovingFillers: false,
+    isCompositionItem: false,
+    isSceneDetectionActive: false,
+    caption: {
+      canManageCaptions: false,
+      transcriptStatus: 'idle',
+      canExtractEmbeddedSubtitles: false,
+      hasConsolidatablePerCueCaptions: false,
+      handleGenerateCaptions: noop,
+      handleExtractEmbeddedSubtitles: noop,
+      handleConsolidateCaptionsToSegment: noop,
+    } as unknown as TimelineItemContextMenuParams['caption'],
+    getCanJoinSelected: () => false,
+    getCanLinkSelected: () => false,
+    getCanUnlinkSelected: () => false,
+    handleJoinSelected: noop,
+    handleJoinLeft: noop,
+    handleJoinRight: noop,
+    handleLinkSelected: noop,
+    handleUnlinkSelected: noop,
+    handleClearAllKeyframes: noop,
+    handleClearPropertyKeyframes: noop,
+    handleBentoLayout: noop,
+    handleReverseSelected: noop,
+    handleFreezeFrame: noop,
+    handleGenerateAudioFromText: noop,
+    handleRemoveSilence: noop,
+    handleRemoveFillers: noop,
+    handleCreatePreComp: noop,
+    handleEnterComposition: noop,
+    handleDissolveComposition: noop,
+    handleDetectScenes: noop,
+    handleRippleDelete: noop,
+    handleDelete: noop,
+    ...overrides,
+  }
+}
+
+describe('buildTimelineItemContextMenuProps per-clip proxy target', () => {
+  it('exposes proxyMediaId only for non-broken video clips with mediaId', () => {
+    const videoClip = {
+      id: 'v0',
+      type: 'video',
+      trackId: 't-video',
+      from: 0,
+      durationInFrames: 60,
+      label: 'Clip 1',
+      mediaId: 'm-123',
+      sourceWidth: 3840,
+      sourceHeight: 2880,
+      sourceFps: 59.94,
+    } as TimelineItem
+
+    expect(buildTimelineItemContextMenuProps(makeMenuParams(videoClip)).mediaActions?.proxyMediaId).toBe(
+      'm-123',
+    )
+    expect(
+      buildTimelineItemContextMenuProps(makeMenuParams(videoClip, { isBroken: true })).mediaActions
+        ?.proxyMediaId,
+    ).toBeNull()
+
+    const audioClip = {
+      id: 'a0',
+      type: 'audio',
+      trackId: 't-audio',
+      from: 0,
+      durationInFrames: 60,
+      label: 'Audio',
+      mediaId: 'm-audio',
+      src: 'a.wav',
+    } as TimelineItem
+    expect(buildTimelineItemContextMenuProps(makeMenuParams(audioClip)).mediaActions?.proxyMediaId).toBeNull()
+
+    const textClip = {
+      id: 'txt0',
+      type: 'text',
+      trackId: 't-text',
+      from: 0,
+      durationInFrames: 60,
+      label: 'Text',
+      text: 'Hello',
+      color: '#ffffff',
+    } as TimelineItem
+    expect(buildTimelineItemContextMenuProps(makeMenuParams(textClip)).mediaActions?.proxyMediaId).toBeNull()
+  })
+})
+
+describe('startActivityHolds RAM preview hold', () => {
+  beforeEach(() => {
+    usePreviewCacheStore.getState().reset()
+  })
+
+  it('holds and releases side-work scheduler when RAM preview becomes active and inactive', async () => {
+    const setHeld = vi.fn()
+    const scheduler = { setHeld } as unknown as SideWorkScheduler
+
+    startActivityHolds(scheduler)
+    await vi.waitFor(() => {
+      expect(setHeld).toHaveBeenCalledWith('ram-preview', false)
+    })
+
+    usePreviewCacheStore.setState({ active: true })
+    expect(setHeld).toHaveBeenLastCalledWith('ram-preview', true)
+
+    usePreviewCacheStore.setState({ active: false })
+    expect(setHeld).toHaveBeenLastCalledWith('ram-preview', false)
+  })
+})

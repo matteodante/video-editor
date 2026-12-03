@@ -78,7 +78,7 @@ export function ExportSettingsFooter({
         </DropdownMenuContent>
       </DropdownMenu>
       )}
-      <Button onClick={onExport} disabled={actionsDisabled}>
+      <Button onClick={onExport} disabled={actionsDisabled} data-testid="export-start-button">
         {mode === 'audio' ? t('export.settings.exportAudio') : t('export.settings.exportVideo')}
       </Button>
     </div>

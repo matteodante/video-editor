@@ -208,19 +208,23 @@ export function TransformGizmo({
 
   const cropLayout = useMemo(() => {
     if (!sourceDimensions || hasCornerPin(item.cornerPin)) return null
+    const stretched =
+      currentTransform.aspectRatioLocked === false || item.transform?.aspectRatioLocked === false
     return calculateMediaCropLayout(
       sourceDimensions.width,
       sourceDimensions.height,
       currentTransform.width,
       currentTransform.height,
       currentCrop,
-      item.type === 'composition' ? 'fill' : 'contain',
+      item.type === 'composition' || stretched ? 'fill' : 'contain',
     )
   }, [
     currentCrop,
+    currentTransform.aspectRatioLocked,
     currentTransform.height,
     currentTransform.width,
     item.cornerPin,
+    item.transform?.aspectRatioLocked,
     item.type,
     sourceDimensions,
   ])

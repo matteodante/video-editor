@@ -25,9 +25,7 @@ export function mountEditor(extensions: EditorExtensions = {}, rootElement?: HTM
   setEditorExtensions(extensions)
   registerTimelineProjectSaver()
 
-  if (import.meta.env.DEV) {
-    void import('@/app/debug').then(({ initializeDebugUtils }) => initializeDebugUtils())
-  }
+  void import('@/app/debug').then(({ initializeDebugUtils }) => initializeDebugUtils())
 
   const initialProjectId = getEditorProjectIdFromPathname(window.location.pathname)
   if (initialProjectId) {

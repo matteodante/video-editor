@@ -14,6 +14,11 @@ import type { HostBridge, StreamInfo } from '@editor/host-bridge'
 import { EDITOR_LAYOUT_CSS_VALUES } from '@/config/editor-layout'
 import { useRafDeferredValue } from '@/shared/hooks/use-raf-deferred-value'
 import { getResolvedPlaybackFrame, usePlaybackStore } from '@/shared/state/playback'
+import {
+  consumeRamPreviewPauseTransition,
+  startRamPreviewSession,
+  usePreviewCacheStore,
+} from '@/shared/state/preview-cache'
 import { usePreviewBridgeStore } from '@/shared/state/preview-bridge'
 import { useSelectionStore } from '@/shared/state/selection'
 import { resolveCornerPinTargetRect, withCornerPinReferenceSize } from '@/features/preview/deps/composition-runtime'
@@ -238,7 +243,7 @@ export function buildVideoPreviewDocument(
     const preview = gizmo.preview?.[item.id]
     let transform = preview?.transform
     if (!transform && gizmo.activeGizmo?.itemId === item.id && gizmo.previewTransform) {
-      transform = resolveGizmoWorldPreviewAsLocal({
+      const resolved = resolveGizmoWorldPreviewAsLocal({
         itemId: item.id,
         worldPreviewTransform: gizmo.previewTransform,
         canvas: { width: metaWidth, height: metaHeight, fps: metaFps },
@@ -247,6 +252,10 @@ export function buildVideoPreviewDocument(
         getKeyframes: (id) => keyframesById[id],
         getLocalPreviewTransform: (id) => useGizmoStore.getState().preview?.[id]?.transform,
       })
+      transform =
+        gizmo.previewTransform.aspectRatioLocked !== undefined
+          ? { ...resolved, aspectRatioLocked: gizmo.previewTransform.aspectRatioLocked }
+          : resolved
     }
     const pin = cornerPin.editingItemId === item.id ? cornerPin.previewCornerPin : null
     const vertices = mask.editingItemId === item.id ? mask.previewVertices : null
@@ -277,9 +286,13 @@ export function buildVideoPreviewDocument(
       livePreview.effects = effects
     }
     if (transform) {
-      livePreview.transform = Object.fromEntries(
+      const liveTransform: Record<string, unknown> = Object.fromEntries(
         Object.entries(transform).filter(([key, value]) => LIVE_KEYS.has(key) && typeof value === 'number'),
       )
+      if (typeof transform.aspectRatioLocked === 'boolean') {
+        liveTransform.aspectRatioLocked = transform.aspectRatioLocked
+      }
+      livePreview.transform = liveTransform
     }
     if (Object.keys(livePreview).length > 0) {
       out = { ...out, livePreview } as unknown as TimelineItem
@@ -348,6 +361,12 @@ export interface OpenedPreviewState {
   box: PreviewBox
 }
 
+export type PreviewDiagEmit = (
+  event: string,
+  data?: Record<string, unknown>,
+  level?: 'info' | 'warn' | 'error',
+) => void
+
 export interface PreviewOpenSessionParams {
   host: HostBridge
   box: PreviewBox
@@ -357,10 +376,12 @@ export interface PreviewOpenSessionParams {
   buildDocument: () => ProjectFile | null
   isTimelineLoading: () => boolean
   getActiveGizmoItemId: () => string | undefined
+  isInteractiveDrag?: () => boolean
   getStreamInfoOnOpen: (info: StreamInfo & { generation: number }) => void
   onRedraw: () => void
   log: (line: string) => void
   record: (kind: string, value: unknown) => void
+  emit?: PreviewDiagEmit
 }
 
 export interface PreviewTransportControllerParams {
@@ -369,8 +390,10 @@ export interface PreviewTransportControllerParams {
   totalFramesRef: { current: number }
   effectiveFpsRef: { current: number }
   setPlayingSync: (playing: boolean) => void
+  onPlayStarted?: (from: number) => void
   requestFrame?: (cb: (time: number) => void) => number
   cancelFrame?: (id: number) => void
+  emit?: PreviewDiagEmit
 }
 
 export function createPreviewTransportController(params: PreviewTransportControllerParams) {
@@ -380,12 +403,26 @@ export function createPreviewTransportController(params: PreviewTransportControl
     totalFramesRef,
     effectiveFpsRef,
     setPlayingSync,
+    onPlayStarted,
     requestFrame = (cb) => requestAnimationFrame(cb),
     cancelFrame = (id) => cancelAnimationFrame(id),
+    emit,
   } = params
 
   let lastSought = -1
   let reverseRaf: number | null = null
+  let inFlightRedraw: {
+    frame: number
+    startedAt: number
+    pending: boolean
+    timer: ReturnType<typeof setTimeout> | null
+  } | null = null
+
+  const clearInFlightRedraw = () => {
+    if (!inFlightRedraw) return
+    if (inFlightRedraw.timer !== null) clearTimeout(inFlightRedraw.timer)
+    inFlightRedraw = null
+  }
 
   const stopReverseShuttle = () => {
     if (reverseRaf !== null) {
@@ -397,9 +434,13 @@ export function createPreviewTransportController(params: PreviewTransportControl
   const seek = (frame: number) => {
     const n = Math.max(0, Math.min(totalFramesRef.current - 1, Math.round(frame)))
     if (n === lastSought) return
+    if (inFlightRedraw && inFlightRedraw.frame !== n) {
+      clearInFlightRedraw()
+    }
     lastSought = n
     setPlayingSync(false)
     playback.seek(n)
+    emit?.('transport.seek', { frame: n, totalFrames: totalFramesRef.current })
   }
 
   const startReverseShuttle = (from: number) => {
@@ -436,13 +477,17 @@ export function createPreviewTransportController(params: PreviewTransportControl
   }
 
   const start = (from: number, rate: number) => {
+    clearInFlightRedraw()
     stopReverseShuttle()
     lastSought = -1
     if (rate < 0) {
+      emit?.('transport.start', { from, rate, mode: 'reverse' })
       startReverseShuttle(from)
       return
     }
     const end = Math.max(from + 1, totalFramesRef.current)
+    onPlayStarted?.(from)
+    emit?.('transport.start', { from, end, rate, mode: rate === 1 ? 'normal' : 'shuttle' })
     if (rate > 0 && rate !== 1) {
       setPlayingSync(true)
       playback.play(from, { end, rate: { num: Math.round(rate * 1000), den: 1000 } })
@@ -452,6 +497,7 @@ export function createPreviewTransportController(params: PreviewTransportControl
     } else {
       setPlayingSync(false)
       playback.stop()
+      emit?.('transport.stop', { reason: 'zeroRate', from })
       usePlaybackStore.getState().pause()
     }
   }
@@ -459,8 +505,39 @@ export function createPreviewTransportController(params: PreviewTransportControl
   const redraw = () => {
     const s = usePlaybackStore.getState()
     if (s.isPlaying) return
+    const targetFrame = Math.max(
+      0,
+      Math.min(totalFramesRef.current - 1, Math.round(resolveVideoPreviewSeekFrame(s))),
+    )
+    const nowMs = performance.now()
+    if (
+      inFlightRedraw &&
+      inFlightRedraw.frame === targetFrame &&
+      nowMs - inFlightRedraw.startedAt < 180
+    ) {
+      // Keep the current same-frame GPU render alive and queue one follow-up redraw for the newest transform.
+      inFlightRedraw.pending = true
+      return
+    }
+    clearInFlightRedraw()
+    const timer = setTimeout(() => {
+      if (!inFlightRedraw || inFlightRedraw.frame !== targetFrame) return
+      const shouldFlush = inFlightRedraw.pending
+      inFlightRedraw = null
+      if (shouldFlush && !usePlaybackStore.getState().isPlaying) redraw()
+    }, 180)
+    inFlightRedraw = { frame: targetFrame, startedAt: nowMs, pending: false, timer }
     lastSought = -1
-    seek(resolveVideoPreviewSeekFrame(s))
+    seek(targetFrame)
+  }
+
+  const notePresented = (frame: number) => {
+    if (!inFlightRedraw || inFlightRedraw.frame !== frame) return
+    const shouldFlush = inFlightRedraw.pending
+    clearInFlightRedraw()
+    if (shouldFlush && !usePlaybackStore.getState().isPlaying) {
+      redraw()
+    }
   }
 
   const init = () => {
@@ -474,7 +551,12 @@ export function createPreviewTransportController(params: PreviewTransportControl
       } else if (!s.isPlaying && previous.isPlaying) {
         stopReverseShuttle()
         setPlayingSync(false)
+        if (consumeRamPreviewPauseTransition()) {
+          emit?.('transport.stop', { reason: 'ramPreview', currentFrame: s.currentFrame })
+          return
+        }
         playback.stop()
+        emit?.('transport.stop', { reason: 'paused', currentFrame: s.currentFrame })
         lastSought = -1
         seek(resolveVideoPreviewSeekFrame(s))
       } else if (
@@ -489,6 +571,7 @@ export function createPreviewTransportController(params: PreviewTransportControl
     })
 
     return () => {
+      clearInFlightRedraw()
       stopReverseShuttle()
       unsubscribe()
     }
@@ -497,9 +580,13 @@ export function createPreviewTransportController(params: PreviewTransportControl
   return {
     init,
     redraw,
+    notePresented,
     seek,
     start,
-    dispose: stopReverseShuttle,
+    dispose: () => {
+      clearInFlightRedraw()
+      stopReverseShuttle()
+    },
   }
 }
 
@@ -529,14 +616,17 @@ export function createPreviewOpenSession(params: PreviewOpenSessionParams) {
     buildDocument,
     isTimelineLoading,
     getActiveGizmoItemId,
+    isInteractiveDrag,
     getStreamInfoOnOpen,
     onRedraw,
     log,
     record,
+    emit,
   } = params
 
   let closed = false
   let scheduled = false
+  let rafId: number | null = null
   let pendingAfterOpen = false
   let waitedForOpen: Promise<void> | null = null
   let retryTimer: ReturnType<typeof setTimeout> | null = null
@@ -551,6 +641,14 @@ export function createPreviewOpenSession(params: PreviewOpenSessionParams) {
   const isOpenedForBox = () => openedRef.current?.host === host && openedRef.current?.box === box
 
   const open = (text: string, rev: number) => {
+    emit?.('open.start', {
+      revision: rev,
+      width: box.width,
+      height: box.height,
+      scale: box.scale,
+      quality: box.quality,
+      mediaCount: Object.keys(latestMedia).length,
+    })
     const requestPromise = openEngine(text, rev, box.width, box.height, box.scale, box.quality, latestMedia).then(
       (info) => {
         if (openInFlightRef.current === requestPromise) {
@@ -559,6 +657,15 @@ export function createPreviewOpenSession(params: PreviewOpenSessionParams) {
         if (closed) return
         openedRef.current = { host, box }
         openRetryCount = 0
+        emit?.('open.ok', {
+          generation: info.generation,
+          frames: info.frames,
+          width: info.width,
+          height: info.height,
+          rateNum: info.rate.num,
+          rateDen: info.rate.den,
+          preroll: info.preroll,
+        })
         getStreamInfoOnOpen(info)
         if (pendingAfterOpen) {
           pendingAfterOpen = false
@@ -570,12 +677,15 @@ export function createPreviewOpenSession(params: PreviewOpenSessionParams) {
           openInFlightRef.current = null
         }
         if (closed) return
-        log(`open failed: ${error instanceof Error ? error.message : String(error)}`)
+        const message = error instanceof Error ? error.message : String(error)
+        log(`open failed: ${message}`)
+        emit?.('open.error', { message, retry: openRetryCount }, 'error')
         openedRef.current = null
         documentSync.resync()
         if (openRetryCount < MAX_OPEN_RETRIES) {
           const delayMs = openRetryCount === 0 ? 16 : Math.min(500, 50 * 2 ** (openRetryCount - 1))
           openRetryCount += 1
+          emit?.('open.retry', { attempt: openRetryCount, delayMs }, 'warn')
           if (retryTimer !== null) clearTimeout(retryTimer)
           retryTimer = setTimeout(() => {
             retryTimer = null
@@ -641,7 +751,14 @@ export function createPreviewOpenSession(params: PreviewOpenSessionParams) {
   const schedule = () => {
     if (scheduled || closed) return
     scheduled = true
-    queueMicrotask(push)
+    if (isInteractiveDrag?.() && typeof requestAnimationFrame === 'function') {
+      rafId = requestAnimationFrame(() => {
+        rafId = null
+        push()
+      })
+    } else {
+      queueMicrotask(push)
+    }
   }
 
   const notePointer = (event: MouseEvent) => {
@@ -651,6 +768,10 @@ export function createPreviewOpenSession(params: PreviewOpenSessionParams) {
 
   const dispose = () => {
     closed = true
+    if (rafId !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(rafId)
+      rafId = null
+    }
     if (retryTimer !== null) {
       clearTimeout(retryTimer)
       retryTimer = null
@@ -691,6 +812,27 @@ const PreviewBase = memo(function PreviewBase({
     },
     [host, gate],
   )
+  const emit = useMemo<PreviewDiagEmit>(
+    () => (event, data, level) => {
+      host?.diagnostics?.emit?.('renderer', event, data, level)
+    },
+    [host],
+  )
+  useEffect(() => {
+    const onError = (ev: ErrorEvent) => {
+      emit('window.error', { message: ev.message, filename: ev.filename, lineno: ev.lineno }, 'error')
+    }
+    const onRejection = (ev: PromiseRejectionEvent) => {
+      const reason = ev.reason instanceof Error ? ev.reason.message : String(ev.reason)
+      emit('window.unhandledrejection', { reason }, 'error')
+    }
+    window.addEventListener('error', onError)
+    window.addEventListener('unhandledrejection', onRejection)
+    return () => {
+      window.removeEventListener('error', onError)
+      window.removeEventListener('unhandledrejection', onRejection)
+    }
+  }, [emit])
   const activeCompositionId = useCompositionNavigationStore((s) => s.activeCompositionId)
   const activeComposition = useCompositionsStore((s) =>
     activeCompositionId ? s.compositionById[activeCompositionId] : undefined,
@@ -718,6 +860,7 @@ const PreviewBase = memo(function PreviewBase({
   const [ready, setReady] = useState(0)
   const captureRef = useRef<(() => Promise<ImageData | null>) | null>(null)
   const playingControlRef = useRef<((playing: boolean) => void) | null>(null)
+  const notePresentedRef = useRef<((frame: number) => void) | null>(null)
 
   useEffect(() => {
     const bridge = usePreviewBridgeStore.getState()
@@ -777,6 +920,7 @@ const PreviewBase = memo(function PreviewBase({
     }
   }, [])
 
+  const lastSyncedProxiesRef = useRef<{ bridge: unknown; key: string } | null>(null)
   useEffect(() => {
     const mediaBridge = host?.media
     if (!mediaBridge) return
@@ -790,9 +934,18 @@ const PreviewBase = memo(function PreviewBase({
         }
       }
     }
+    const nextKey = JSON.stringify(Object.entries(next).sort(([a], [b]) => a.localeCompare(b)))
+    if (lastSyncedProxiesRef.current?.bridge !== mediaBridge && nextKey === '[]') {
+      lastSyncedProxiesRef.current = { bridge: mediaBridge, key: '[]' }
+      return
+    }
+    if (lastSyncedProxiesRef.current?.bridge === mediaBridge && lastSyncedProxiesRef.current.key === nextKey) {
+      return
+    }
+    lastSyncedProxiesRef.current = { bridge: mediaBridge, key: nextKey }
     void mediaBridge.setPreviewProxies(next).then(
       () => {
-        if (!cancelled) redraw.current?.()
+        if (!cancelled && !usePreviewCacheStore.getState().active) redraw.current?.()
       },
       () => {},
     )
@@ -830,10 +983,15 @@ const PreviewBase = memo(function PreviewBase({
       buildDocument,
       isTimelineLoading: () => useTimelineSettingsStore.getState().isTimelineLoading,
       getActiveGizmoItemId: () => useGizmoStore.getState().activeGizmo?.itemId,
+      isInteractiveDrag: () => {
+        const g = useGizmoStore.getState()
+        return Boolean(g.activeGizmo || g.preview)
+      },
       getStreamInfoOnOpen: (info) => setStream(info),
       onRedraw: () => redraw.current?.(),
       log,
       record,
+      emit,
     })
     window.addEventListener('mousemove', session.notePointer, { capture: true })
     const inspect = window as unknown as { __m3Inspect?: () => unknown; __m3Playhead?: () => number }
@@ -917,6 +1075,49 @@ const PreviewBase = memo(function PreviewBase({
   totalFramesRef.current = effectiveTotalFrames
   const effectiveFpsRef = useRef(effectiveFps)
   effectiveFpsRef.current = effectiveFps
+  const playOriginFrameRef = useRef(0)
+
+  useEffect(() => {
+    const engine = host?.engine
+    if (!engine) return
+    let disposed = false
+    let prevActive = usePreviewCacheStore.getState().active
+    const handleStatus = (status: Parameters<ReturnType<typeof usePreviewCacheStore.getState>['setStatus']>[0]) => {
+      if (disposed) return
+      const wasActive = prevActive
+      prevActive = status.active
+      usePreviewCacheStore.getState().setStatus(status)
+      if (wasActive && !status.active && (status.state === 'done' || status.state === 'full')) {
+        const pb = usePlaybackStore.getState()
+        const cache = usePreviewCacheStore.getState()
+        if (status.state === 'done' && cache.pendingWrapEnd !== null && cache.pendingWrapEnd > 0 && !pb.isPlaying) {
+          const wrapEnd = cache.pendingWrapEnd
+          usePreviewCacheStore.setState({ pendingWrapEnd: null })
+          emit('ram_preview.wrap_start', {
+            from: 0,
+            end: wrapEnd,
+            replayOrigin: cache.lastOriginFrame,
+          })
+          void startRamPreviewSession(0, wrapEnd, { preserveOrigin: true }).catch(() => {})
+          return
+        }
+        usePreviewCacheStore.setState({ pendingWrapEnd: null })
+        const returnFrame = cache.lastOriginFrame ?? status.rangeStart
+        if (!pb.isPlaying && returnFrame !== pb.currentFrame) {
+          pb.setCurrentFrame(returnFrame)
+        }
+      }
+    }
+    const unsub = engine.onCacheStatus?.(handleStatus)
+    void engine.getCacheStatus?.().then((status) => {
+      if (status) handleStatus(status)
+    })
+    return () => {
+      disposed = true
+      unsub?.()
+      usePreviewCacheStore.getState().reset()
+    }
+  }, [host, stream?.generation])
 
   useEffect(() => {
     if (!host || !stream || ready !== stream.generation) return
@@ -926,21 +1127,31 @@ const PreviewBase = memo(function PreviewBase({
       totalFramesRef,
       effectiveFpsRef,
       setPlayingSync: (playing) => playingControlRef.current?.(playing),
+      onPlayStarted: (from) => {
+        playOriginFrameRef.current = from
+      },
+      emit,
     })
     redraw.current = controller.redraw
+    notePresentedRef.current = controller.notePresented
     const cleanup = controller.init()
     return () => {
       redraw.current = null
+      notePresentedRef.current = null
       cleanup()
     }
-  }, [host, stream, ready])
+  }, [host, stream, ready, emit])
 
   const onPresented = (presented: Presented) => {
     record('presented', { ...presented, abs: performance.timeOrigin + presented.at, arrivedAbs: performance.timeOrigin + presented.arrived })
+    notePresentedRef.current?.(presented.n)
     const playback = usePlaybackStore.getState()
     if (!playback.isPlaying || playback.playbackRate <= 0) return
     if (presented.n !== playback.currentFrame) playback.setCurrentFrame(presented.n)
-    if (presented.n >= totalFramesRef.current - 1) playback.pause()
+    if (presented.n >= totalFramesRef.current - 1) {
+      emit('transport.auto_pause_end', { n: presented.n, totalFrames: totalFramesRef.current })
+      playback.pause()
+    }
   }
 
   const projectSize = { width: effectiveProject.width, height: effectiveProject.height }
@@ -1011,12 +1222,43 @@ const PreviewBase = memo(function PreviewBase({
                 width={playerSize.width}
                 height={playerSize.height}
                 playing={isPlaying && playbackRate > 0}
+                playbackRate={playbackRate}
+                totalFrames={effectiveTotalFrames}
                 playingControlRef={playingControlRef}
                 onResized={() => {
-                  if (!usePlaybackStore.getState().isPlaying) redraw.current?.()
+                  if (!usePlaybackStore.getState().isPlaying && !usePreviewCacheStore.getState().active) redraw.current?.()
                 }}
                 onPresented={onPresented}
                 onSkipped={(n) => record('skipped', { n, at: now() })}
+                onRealtimeFallbehind={(info) => {
+                  const pb = usePlaybackStore.getState()
+                  if (!pb.isPlaying || pb.playbackRate !== 1) return
+                  const cacheState = usePreviewCacheStore.getState()
+                  if (cacheState.active) return
+                  const maxFrame = Math.max(0, totalFramesRef.current - 1)
+                  const rawOrigin =
+                    info.frame - playOriginFrameRef.current <= 180
+                      ? playOriginFrameRef.current
+                      : Math.max(0, info.frame - 15)
+                  const origin = Math.max(0, Math.min(maxFrame, rawOrigin))
+                  const markers = useMarkersStore.getState()
+                  const hasInOut =
+                    markers.inPoint !== null &&
+                    markers.outPoint !== null &&
+                    markers.outPoint > origin &&
+                    origin >= markers.inPoint
+                  const end = hasInOut
+                    ? (markers.outPoint as number)
+                    : Math.max(origin + 1, totalFramesRef.current)
+                  emit('ram_preview.auto_start', {
+                    origin,
+                    end,
+                    stalledFrame: info.frame,
+                    audioFrame: info.audioFrame,
+                    errFrames: info.errFrames,
+                  })
+                  void startRamPreviewSession(origin, end, { wrapBeforeOrigin: !hasInOut }).catch(() => {})
+                }}
                 onReady={() => setReady(stream.generation)}
                 captureRef={captureRef}
                 onError={(message) => log(`viewport: ${message}`)}

@@ -443,15 +443,20 @@ export const useGizmoStore = create<GizmoStoreState & GizmoStoreActions>((set, g
     const { activeGizmo, canvasSize, canvasScale, snappingEnabled, otherItemBounds } = get()
     if (!activeGizmo) return
 
-    // Determine if aspect ratio should be locked:
-    // 1. If aspectRatioLocked is explicitly set on the item, use that
-    // 2. Otherwise, default based on item type (text/shape = unlocked, others = locked)
-    // Shift key inverts the current lock state
+    // Edge handles (n, s, e, w) stretch freely by default so users can deform clips; Shift locks aspect ratio.
+    // Corner handles default to locked aspect ratio (except text/shape), with Shift inverting to free stretch.
+    const isEdgeHandle =
+      activeGizmo.mode === 'scale' &&
+      (activeGizmo.activeHandle === 'n' ||
+        activeGizmo.activeHandle === 's' ||
+        activeGizmo.activeHandle === 'e' ||
+        activeGizmo.activeHandle === 'w')
     let aspectLocked: boolean
-    if (activeGizmo.aspectRatioLocked !== undefined) {
+    if (isEdgeHandle) {
+      aspectLocked = false
+    } else if (activeGizmo.aspectRatioLocked !== undefined) {
       aspectLocked = activeGizmo.aspectRatioLocked
     } else {
-      // Default: text/shape = unlocked, others = locked
       const isTextOrShape = activeGizmo.itemType === 'text' || activeGizmo.itemType === 'shape'
       aspectLocked = !isTextOrShape
     }
@@ -513,6 +518,10 @@ export const useGizmoStore = create<GizmoStoreState & GizmoStoreActions>((set, g
         width: Math.round(newTransform.width),
         height: Math.round(newTransform.height),
       }
+    }
+
+    if (activeGizmo.mode === 'scale' && !effectiveAspectLocked) {
+      newTransform = { ...newTransform, aspectRatioLocked: false }
     }
 
     set({

@@ -430,9 +430,11 @@ fn render(
         frames: &frames,
         frame_from_path: Some(&frame_from_path),
         original_path: Some(&orig_path),
+        resolved_path: None,
         stages: None,
         queue: Some(&gpu.queue),
         retime: Some(&retime),
+        source_cache: None,
     };
     let picture_of = |id: &str| pictures.get(id).map(|(p, s)| (p, *s));
     // read at the precision the compositor computes in, then rounded to 8 bits as 0.1.11's canvas is

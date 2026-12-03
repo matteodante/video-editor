@@ -7,6 +7,7 @@ import { useTimelineSettingsStore } from '../stores/timeline-settings-store'
 import { markDirty } from '../stores/timeline-actions'
 import { setInOutPointsWithoutHistory } from '../stores/actions/marker-actions'
 import { usePlaybackStore } from '@/shared/state/playback'
+import { usePreviewCacheStore } from '@/shared/state/preview-cache'
 import { useMicRecordingStore, isMicRecordingActive } from '@/shared/state/mic-recording-store'
 import { useSelectionStore } from '@/shared/state/selection'
 import { perfMarkRender } from '@/shared/logging/perf-marks'
@@ -130,6 +131,9 @@ export const TimelineMarkers = memo(function TimelineMarkers({
   const setScrubFrame = usePlaybackStore((s) => s.setScrubFrame)
   const pause = usePlaybackStore((s) => s.pause)
   const selectMarker = useSelectionStore((s) => s.selectMarker)
+  const cachedRanges = usePreviewCacheStore((s) => s.cachedRanges)
+  const ramPreviewActive = usePreviewCacheStore((s) => s.active)
+  const ramPreviewFrame = usePreviewCacheStore((s) => s.currentFrame)
 
   const containerRef = useRef<HTMLDivElement>(null)
   const rulerCanvasRef = useRef<HTMLCanvasElement>(null)
@@ -705,6 +709,34 @@ export const TimelineMarkers = memo(function TimelineMarkers({
           onDragStart={handleRangeMouseDown}
           testId="edit-timeline-io-strip"
         />
+      )}
+
+      {/* After Effects-style green RAM Preview cache bar just below the IO lane */}
+      {(cachedRanges.length > 0 || (ramPreviewActive && ramPreviewFrame !== null)) && (
+        <div
+          className="absolute left-0 right-0 pointer-events-none"
+          style={{ top: IO_LANE_HEIGHT, height: 3, zIndex: 9 }}
+          data-ram-preview-bar
+        >
+          {cachedRanges.map((range) => {
+            const leftPx = frameToPixels(range.start)
+            const rightPx = frameToPixels(range.end)
+            const spanWidth = Math.max(2, rightPx - leftPx)
+            return (
+              <div
+                key={`${range.start}-${range.end}`}
+                className="absolute top-0 bottom-0 bg-emerald-500/95"
+                style={{ left: `${leftPx}px`, width: `${spanWidth}px` }}
+              />
+            )
+          })}
+          {ramPreviewActive && ramPreviewFrame !== null && (
+            <div
+              className="absolute top-0 bottom-0 w-1 bg-amber-400"
+              style={{ left: `${frameToPixels(ramPreviewFrame)}px` }}
+            />
+          )}
+        </div>
       )}
 
       {/* In/Out markers (DOM - only 2 elements) */}

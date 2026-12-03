@@ -87,7 +87,11 @@ vi.mock('../src/frames', () => ({
   ) => sendFrameMock(target, frame, released),
 }))
 
-import { EngineHost, type EngineOpenParams } from '../src/engine-host'
+import {
+  EngineHost,
+  ensureWindowsAddonRuntimeEnv,
+  type EngineOpenParams,
+} from '../src/engine-host'
 
 const baseOpenParams = (overrides: Partial<EngineOpenParams> = {}): EngineOpenParams => ({
   project: JSON.stringify({ name: 'test', timeline: { tracks: [], items: [] } }),
@@ -346,7 +350,7 @@ describe('EngineHost', () => {
     await open1
 
     const types = forkedChildren[0]!.posted.map((m) => m.type)
-    expect(types).toEqual(['open', 'patch'])
+    expect(types).toEqual(['open', 'cacheStatus', 'patch'])
 
     // Now test coalescing two concurrent opens while a third is in flight
     releaseOpen = null
@@ -481,5 +485,46 @@ describe('EngineHost', () => {
 
     await expect(host.probeMedia('/tmp/a.mp4')).rejects.toThrow(/channel closed/)
     await host.closeAndShutdown()
+  })
+
+  it('prepends Windows DLL dirs to PATH before addon load and leaves macOS untouched', () => {
+    const appDir = 'C:\\Apps\\DroneClean Studio'
+    const binDir = `${appDir}\\resources\\app\\bin`
+    const addonPath = `${appDir}\\resources\\app\\dist\\droneclean.node`
+    const existing = new Set([
+      `${appDir}\\avcodec-63.dll`,
+      `${appDir}\\dxcompiler.dll`,
+      `${binDir}\\avcodec-63.dll`,
+      `${binDir}\\dxcompiler.dll`,
+    ])
+
+    const winEnv: NodeJS.ProcessEnv = { Path: 'C:\\Windows\\System32' }
+    ensureWindowsAddonRuntimeEnv(addonPath, {
+      platform: 'win32',
+      execPath: `${appDir}\\DroneClean Studio.exe`,
+      env: winEnv,
+      existsSync: (p) => existing.has(p),
+    })
+    expect(winEnv.Path).toBe(`${appDir};${binDir};C:\\Windows\\System32`)
+    expect(winEnv.EDITOR_FFMPEG_LIBDIR).toBe(appDir)
+    expect(winEnv.EDITOR_DXC_DLL).toBe(`${appDir}\\dxcompiler.dll`)
+
+    // Idempotent second call avoids duplicating runtime dirs on PATH.
+    ensureWindowsAddonRuntimeEnv(addonPath, {
+      platform: 'win32',
+      execPath: `${appDir}\\DroneClean Studio.exe`,
+      env: winEnv,
+      existsSync: (p) => existing.has(p),
+    })
+    expect(winEnv.Path).toBe(`${appDir};${binDir};C:\\Windows\\System32`)
+
+    const macEnv: NodeJS.ProcessEnv = { PATH: '/usr/bin' }
+    ensureWindowsAddonRuntimeEnv('/Applications/DroneClean Studio.app/Contents/Resources/app/dist/droneclean.node', {
+      platform: 'darwin',
+      execPath: '/Applications/DroneClean Studio.app/Contents/MacOS/DroneClean Studio',
+      env: macEnv,
+      existsSync: () => true,
+    })
+    expect(macEnv).toEqual({ PATH: '/usr/bin' })
   })
 })

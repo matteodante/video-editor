@@ -29,9 +29,11 @@ fn render_frame_bytes_with_media(
         frames: &frames,
         frame_from_path: Some(&from_path),
         original_path: Some(&orig),
+        resolved_path: None,
         stages: None,
         queue: Some(&gpu.queue),
         retime: None,
+        source_cache: None,
     };
     let drawer = FrameDrawer {
         device: &gpu.device,

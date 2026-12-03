@@ -12,11 +12,18 @@ import {
 } from './video-preview'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { useItemsStore, useKeyframesStore, useTransitionsStore } from '@/features/preview/deps/timeline-store'
+import { useGizmoStore } from '@/features/preview/stores/gizmo-store'
 import { useCompositionsStore } from '@/features/timeline/stores/compositions-store'
 import { useCompositionNavigationStore } from '@/features/timeline/stores/composition-navigation-store'
 import { useMarkersStore } from '@/features/timeline/stores/markers-store'
 import { useProjectStore } from '@/features/projects/stores/project-store'
 import { useTimelineSettingsStore } from '@/features/timeline/stores/timeline-settings-store'
+import { useMediaLibraryStore } from '@/features/media-library/stores/media-library-store'
+import {
+  cancelRamPreviewSession,
+  startRamPreviewSession,
+  usePreviewCacheStore,
+} from '@/shared/state/preview-cache'
 import type { TimelineItem, TimelineTrack } from '@/types/timeline'
 import type { Project } from '@/types/project'
 
@@ -77,6 +84,7 @@ function resetStores() {
   useMarkersStore.getState().setMarkers([])
   useMarkersStore.getState().setInOutPoints(null, null)
   useTimelineSettingsStore.getState().setTimelineLoading(false)
+  useGizmoStore.setState({ activeGizmo: null, previewTransform: null, preview: null })
 }
 
 describe('VideoPreview active composition serialization (Bug 1)', () => {
@@ -457,5 +465,120 @@ describe('createPreviewTransportController & resolveVideoPreviewSeekFrame (Bugs 
     // Undo / sub-comp transition updates currentFrame without clearing hover previewFrame.
     usePlaybackStore.getState().setCurrentFrame(15)
     expect(resolveVideoPreviewSeekFrame(usePlaybackStore.getState())).toBe(15)
+  })
+
+  it('preserves aspectRatioLocked=false in livePreview.transform during non-uniform gizmo edge drag', () => {
+    const project: Project = {
+      id: 'proj-gizmo',
+      name: 'Gizmo Drag',
+      description: '',
+      duration: 0,
+      createdAt: 1,
+      updatedAt: 1,
+      metadata: { width: 1920, height: 1080, fps: 30, backgroundColor: '#000000' },
+    }
+    useProjectStore.getState().setCurrentProject(project)
+    const track = makeTrack('t-v1')
+    const item = {
+      ...makeShapeItem('clip-1', 't-v1', 0, 60),
+      transform: { x: 0, y: 0, width: 640, height: 360, rotation: 0, opacity: 1, aspectRatioLocked: true },
+    } as TimelineItem
+    useItemsStore.getState().setTracks([track])
+    useItemsStore.getState().setItems([item])
+
+    useGizmoStore.setState({
+      activeGizmo: {
+        interactionId: 1,
+        itemId: 'clip-1',
+        mode: 'scale',
+        activeHandle: 'e',
+        startPoint: { x: 0, y: 0 },
+        currentPoint: { x: 320, y: 0 },
+        startTransform: { x: 0, y: 0, width: 640, height: 360, rotation: 0, opacity: 1, aspectRatioLocked: true },
+        shiftKey: false,
+        altKey: false,
+        ctrlKey: false,
+        aspectRatioLocked: false,
+      },
+      previewTransform: {
+        x: 160,
+        y: 0,
+        width: 960,
+        height: 360,
+        rotation: 0,
+        opacity: 1,
+        aspectRatioLocked: false,
+      },
+      preview: null,
+    })
+
+    const doc = buildVideoPreviewDocument()
+    expect(doc).not.toBeNull()
+    const items = (doc!.timeline as { items: Array<{ id: string; livePreview?: { transform?: { width?: number; height?: number; aspectRatioLocked?: boolean } } }> }).items
+    const built = items.find((entry) => entry.id === 'clip-1')
+    expect(built?.livePreview?.transform).toMatchObject({
+      width: 960,
+      height: 360,
+      aspectRatioLocked: false,
+    })
+  })
+})
+
+describe('RAM preview proxy-progress stability and full-project wrap-around', () => {
+  const prevWindow = globalThis.window
+
+  beforeEach(() => {
+    resetStores()
+    usePreviewCacheStore.getState().reset()
+    useMediaLibraryStore.setState({ proxyStatus: new Map(), proxyProgress: new Map() })
+  })
+
+  afterEach(() => {
+    if (prevWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window
+    } else {
+      ;(globalThis as { window?: unknown }).window = prevWindow
+    }
+  })
+
+  it('setProxyStatus keeps exact proxyStatus Map reference when status is unchanged', () => {
+    const store = useMediaLibraryStore.getState()
+    store.setProxyStatus('clip-1', 'generating')
+    const firstMap = useMediaLibraryStore.getState().proxyStatus
+    store.setProxyStatus('clip-1', 'generating')
+    expect(useMediaLibraryStore.getState().proxyStatus).toBe(firstMap)
+
+    store.setProxyStatus('clip-1', 'ready')
+    expect(useMediaLibraryStore.getState().proxyStatus).not.toBe(firstMap)
+    expect(useMediaLibraryStore.getState().proxyStatus.get('clip-1')).toBe('ready')
+  })
+
+  it('tracks pendingWrapEnd, preserves lastOriginFrame on wrap, and clears pendingWrapEnd on cancel', async () => {
+    const ramPreview = vi.fn(async () => 42)
+    const stop = vi.fn()
+    ;(globalThis as { window?: unknown }).window = {
+      editorHost: {
+        engine: { ramPreview },
+        playback: { stop },
+      },
+    }
+
+    const req1 = await startRamPreviewSession(457, 2343, { wrapBeforeOrigin: true })
+    expect(req1).toBe(42)
+    expect(ramPreview).toHaveBeenCalledWith(457, 2343)
+    expect(usePreviewCacheStore.getState().lastOriginFrame).toBe(457)
+    expect(usePreviewCacheStore.getState().pendingWrapEnd).toBe(457)
+
+    const req2 = await startRamPreviewSession(0, 457, { preserveOrigin: true })
+    expect(req2).toBe(42)
+    expect(ramPreview).toHaveBeenCalledWith(0, 457)
+    expect(usePreviewCacheStore.getState().lastOriginFrame).toBe(457)
+    expect(usePreviewCacheStore.getState().pendingWrapEnd).toBeNull()
+
+    await startRamPreviewSession(120, 600, { wrapBeforeOrigin: true })
+    expect(usePreviewCacheStore.getState().pendingWrapEnd).toBe(120)
+    cancelRamPreviewSession()
+    expect(stop).toHaveBeenCalledTimes(1)
+    expect(usePreviewCacheStore.getState().pendingWrapEnd).toBeNull()
   })
 })

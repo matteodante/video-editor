@@ -38,6 +38,7 @@ pub struct TransformProperties {
     pub flip_vertical: bool,
     pub opacity: Option<f64>,
     pub corner_radius: Option<f64>,
+    pub aspect_ratio_locked: Option<bool>,
 }
 
 /// What 0.1.11's preview draws in place of an item's transform while an editor holds it (M4): the gizmo's in-flight
@@ -56,6 +57,7 @@ pub struct TransformOverride {
     pub rotation: Option<f64>,
     pub opacity: Option<f64>,
     pub corner_radius: Option<f64>,
+    pub aspect_ratio_locked: Option<bool>,
 }
 
 impl TransformOverride {

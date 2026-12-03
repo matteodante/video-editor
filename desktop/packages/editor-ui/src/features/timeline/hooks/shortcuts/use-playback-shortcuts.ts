@@ -5,6 +5,11 @@
 import { useCallback } from 'react'
 import { useHotkeys } from 'react-hotkeys-hook'
 import { usePlaybackStore } from '@/shared/state/playback'
+import {
+  cancelRamPreviewSession,
+  startRamPreviewSession,
+  usePreviewCacheStore,
+} from '@/shared/state/preview-cache'
 import { usePreviewBridgeStore } from '@/shared/state/preview-bridge'
 import { useItemsStore } from '../../stores/items-store'
 import { useMarkersStore } from '../../stores/markers-store'
@@ -63,6 +68,15 @@ export function usePlaybackShortcuts(callbacks: TimelineShortcutCallbacks) {
         playerMethods.toggle()
         return
       }
+      const cache = usePreviewCacheStore.getState()
+      if (cache.active) {
+        // After Effects-style second press of Spacebar: stop background render and immediately play from its origin.
+        const replayFrom = Math.max(0, cache.lastOriginFrame ?? cache.rangeStart)
+        commitTimelineSeek(replayFrom)
+        usePlaybackStore.getState().play()
+        callbacks.onPlay?.()
+        return
+      }
       togglePlayPause()
       if (isPlaying && callbacks.onPause) {
         callbacks.onPause()
@@ -71,7 +85,47 @@ export function usePlaybackShortcuts(callbacks: TimelineShortcutCallbacks) {
       }
     },
     { ...HOTKEY_OPTIONS, eventListenerOptions: { capture: true } },
-    [togglePlayPause, isPlaying, callbacks],
+    [togglePlayPause, isPlaying, callbacks, commitTimelineSeek],
+  )
+
+  // RAM Preview: Enter toggles pre-rendering In..Out (or playhead..end)
+  useHotkeys(
+    hotkeys.RENDER_PREVIEW,
+    (event) => {
+      event.preventDefault()
+      const cache = usePreviewCacheStore.getState()
+      if (cache.active) {
+        cancelRamPreviewSession()
+        return
+      }
+      const { inPoint, outPoint } = useMarkersStore.getState()
+      const items = useItemsStore.getState().items
+      const totalFrames = items.reduce((max, item) => Math.max(max, item.from + item.durationInFrames), 0)
+      if (totalFrames <= 0) return
+      const currentFrame = usePlaybackStore.getState().currentFrame
+      const hasInOut = inPoint !== null && outPoint !== null && outPoint > inPoint
+      const start = hasInOut
+        ? inPoint
+        : currentFrame >= totalFrames - 1
+          ? 0
+          : Math.max(0, currentFrame)
+      const end = hasInOut ? outPoint : Math.max(start + 1, totalFrames)
+      void startRamPreviewSession(start, end, { wrapBeforeOrigin: !hasInOut }).catch(() => {})
+    },
+    HOTKEY_OPTIONS,
+    [],
+  )
+
+  // Escape cancels an active RAM Preview without clearing already-cached frames
+  useHotkeys(
+    'escape',
+    () => {
+      if (usePreviewCacheStore.getState().active) {
+        cancelRamPreviewSession()
+      }
+    },
+    HOTKEY_OPTIONS,
+    [],
   )
 
   // Shuttle: L advances forward through 1x, 2x, and 4x. Ignore browser key

@@ -16,6 +16,9 @@ function toResolvedTransform(transform: Transform): ResolvedTransform {
     rotation: transform.rotation,
     opacity: transform.opacity,
     cornerRadius: transform.cornerRadius ?? 0,
+    ...(transform.aspectRatioLocked !== undefined
+      ? { aspectRatioLocked: transform.aspectRatioLocked }
+      : {}),
   }
 }
 

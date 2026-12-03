@@ -17,6 +17,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 const RING_CAPACITY_FRAMES: usize = 4096;
+const LIVE_START_PREFILL_FRAMES: usize = BLOCK_FRAMES * 2;
 const SAMPLE_BITS: u32 = 42;
 const SAMPLE_MASK: u64 = (1_u64 << SAMPLE_BITS) - 1;
 
@@ -698,6 +699,8 @@ fn audio_thread(
     }
 
     let mut playing = false;
+    let mut pending_start_clock = false;
+    let mut prefilled_frames: usize = 0;
     let mut mix_sample: u64 = 0;
     let mut epoch: u64 = clock.flush_seq.load(Ordering::Acquire);
     let mut span = ActiveSpan::default();
@@ -748,7 +751,15 @@ fn audio_thread(
                     mixer.seek(start_sample);
                     epoch = clock.set_sample_position_and_bump_epoch(start_sample);
                     playing = true;
-                    clock.playing.store(true, Ordering::Release);
+                    if live.is_some() {
+                        pending_start_clock = true;
+                        prefilled_frames = 0;
+                        clock.playing.store(false, Ordering::Release);
+                    } else {
+                        pending_start_clock = false;
+                        prefilled_frames = 0;
+                        clock.playing.store(true, Ordering::Release);
+                    }
                     next_headless_tick = Instant::now();
                 }
                 AudioCmd::Seek(s) => {
@@ -757,12 +768,17 @@ fn audio_thread(
                     draining_end_since = None;
                     mixer.seek(s);
                     epoch = clock.set_sample_position_and_bump_epoch(s);
+                    if pending_start_clock {
+                        prefilled_frames = 0;
+                    }
                     if !playing {
                         clear_meters(&clock);
                     }
                 }
                 AudioCmd::Pause => {
                     playing = false;
+                    pending_start_clock = false;
+                    prefilled_frames = 0;
                     draining_end_since = None;
                     clock.playing.store(false, Ordering::Release);
                     epoch = clock.bump_epoch_keep_sample();
@@ -796,6 +812,8 @@ fn audio_thread(
                     }
                 }
                 playing = false;
+                pending_start_clock = false;
+                prefilled_frames = 0;
                 draining_end_since = None;
                 clock.playing.store(false, Ordering::Release);
                 clear_meters(&clock);
@@ -811,6 +829,11 @@ fn audio_thread(
             live = try_open_cpal(&clock);
             if live.is_none() {
                 clock.headless.store(true, Ordering::Relaxed);
+                if pending_start_clock {
+                    pending_start_clock = false;
+                    prefilled_frames = 0;
+                    clock.playing.store(true, Ordering::Release);
+                }
             }
             last_reconnect = Instant::now();
         }
@@ -844,6 +867,11 @@ fn audio_thread(
             BLOCK_FRAMES
         };
         if out_frames == 0 {
+            if pending_start_clock {
+                pending_start_clock = false;
+                prefilled_frames = 0;
+                clock.playing.store(true, Ordering::Release);
+            }
             continue;
         }
 
@@ -912,6 +940,17 @@ fn audio_thread(
             if pushed > 0 {
                 mix_sample = push_frames[pushed - 1].next_sample;
                 span.timeline_frac = if pushed == out_frames { next_frac } else { 0.0 };
+            }
+            if pending_start_clock {
+                prefilled_frames += pushed;
+                if prefilled_frames >= LIVE_START_PREFILL_FRAMES
+                    || span.end_sample.is_some_and(|e| mix_sample >= e)
+                    || l.prod.vacant_len() < BLOCK_FRAMES
+                {
+                    pending_start_clock = false;
+                    prefilled_frames = 0;
+                    clock.playing.store(true, Ordering::Release);
+                }
             }
         } else {
             mix_sample += src_frames as u64;

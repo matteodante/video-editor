@@ -18,6 +18,8 @@ export interface EngineFrameHandle {
   revision: number
   /** The number of the request that made it (the page's own count, passed to the engine with the request). */
   request: number
+  /** True when served directly from the native RAM Preview cache. */
+  fromCache?: boolean
   /** The native handle, as the engine's presenter gives it (on macOS the `IOSurfaceRef` value). */
   handle: Uint8Array
   width: number
@@ -50,6 +52,7 @@ export async function sendEngineFrame(target: WebFrameMain, frame: EngineFrameHa
         tick: frame.tick,
         revision: frame.revision,
         request: frame.request,
+        fromCache: Boolean(frame.fromCache),
       },
     )
   } finally {

@@ -437,6 +437,9 @@ const newStore: MediaLibraryStoreApi =
         // Proxy video generation
         setProxyStatus: (mediaId: string, status: 'generating' | 'ready' | 'error') => {
           set((state) => {
+            if (state.proxyStatus.get(mediaId) === status) {
+              return state
+            }
             const newStatus = new Map(state.proxyStatus)
             newStatus.set(mediaId, status)
             return { proxyStatus: newStatus }

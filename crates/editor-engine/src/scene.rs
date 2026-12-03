@@ -296,6 +296,15 @@ pub type StageOutput = Option<(Picture, (u32, u32))>;
 /// Lookup callback mapping a media/piece key to an on-disk path.
 pub type PathLookupFn<'a> = dyn Fn(&str) -> Option<PathBuf> + 'a;
 
+/// Description of a stabilized video layer used to warm stage caches ahead of playback.
+#[derive(Clone, Debug, PartialEq)]
+pub struct VideoStagePrewarm {
+    pub original_path: PathBuf,
+    pub source_rate: Rate,
+    pub project_size: (u32, u32),
+    pub settings: StabilizationSettings,
+}
+
 /// Extensible native GPU video stage hook (e.g., GPLv3 Gyroflow lens+gyro warp registered by `droneclean`).
 pub trait ClipStageProvider: Send + Sync {
     #[allow(clippy::too_many_arguments)]
@@ -309,6 +318,116 @@ pub trait ClipStageProvider: Send + Sync {
         source_texture: &wgpu::Texture,
         req: &VideoStageRequest<'_>,
     ) -> Result<StageOutput, String>;
+
+    /// Optionally warms CPU/metadata caches for stabilized clips on a background thread.
+    fn prewarm_video_stages(&self, _requests: &[VideoStagePrewarm]) {}
+
+    /// Updates the host-managed cache directory used for external stage sidecars.
+    fn set_cache_dir(&self, _dir: Option<std::path::PathBuf>) {}
+}
+
+/// Small bounded LRU cache of pre-composited video layer pictures (post-decode, post-Gyroflow,
+/// post-retime, post-color/LUT) so live transform/crop/effect drags reuse the source picture.
+#[derive(Default)]
+pub struct LayerSourceCache {
+    entries: RefCell<VecDeque<LayerSourceEntry>>,
+}
+
+/// Cached pre-composited video layer picture with its working and optional staged dimensions.
+#[derive(Clone)]
+pub struct LayerSourceEntry {
+    key: u64,
+    pub picture: Rc<Picture>,
+    /// Retains ownership of un-pooled decoded `VideoFrame` textures while cached so `Videos::recycle_texture`
+    /// cannot return an aliased backing texture to `Videos::pool`.
+    pub _backing_texture: Option<Rc<wgpu::Texture>>,
+    pub working_size: (u32, u32),
+    pub staged_size: Option<(u32, u32)>,
+}
+
+impl LayerSourceCache {
+    const MAX_ENTRIES: usize = 4;
+
+    pub fn get(&self, key: u64) -> Option<LayerSourceEntry> {
+        let mut entries = self.entries.borrow_mut();
+        let pos = entries.iter().position(|e| e.key == key)?;
+        let entry = entries.remove(pos).expect("valid index");
+        let res = entry.clone();
+        entries.push_back(entry);
+        Some(res)
+    }
+
+    pub fn insert(
+        &self,
+        key: u64,
+        picture: Rc<Picture>,
+        backing_texture: Option<Rc<wgpu::Texture>>,
+        working_size: (u32, u32),
+        staged_size: Option<(u32, u32)>,
+    ) {
+        let mut entries = self.entries.borrow_mut();
+        if let Some(pos) = entries.iter().position(|e| e.key == key) {
+            entries.remove(pos);
+        }
+        while entries.len() >= Self::MAX_ENTRIES {
+            entries.pop_front();
+        }
+        entries.push_back(LayerSourceEntry {
+            key,
+            picture,
+            _backing_texture: backing_texture,
+            working_size,
+            staged_size,
+        });
+    }
+
+    pub fn clear(&self) {
+        self.entries.borrow_mut().clear();
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn video_layer_source_cache_key(
+    layer_id: &str,
+    frame: i64,
+    media_id: &str,
+    resolved_path: Option<&Path>,
+    orig_path: Option<&Path>,
+    clip: &editor_core::timeline::video::VideoClip,
+    input_color: Option<&str>,
+    look: Option<&ClipLook>,
+    stabilization: Option<&StabilizationSettings>,
+    framing: Option<(f64, f64)>,
+    motion_blur: Option<&editor_core::project::MotionBlurSpec>,
+    shadow_pieces: &[ShadowPiece],
+    shadow_ranges: &[ShadowRange],
+    project_size: (u32, u32),
+    canvas_size: (f64, f64),
+    fps: f64,
+    format: wgpu::TextureFormat,
+) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    layer_id.hash(&mut hasher);
+    frame.hash(&mut hasher);
+    media_id.hash(&mut hasher);
+    resolved_path.hash(&mut hasher);
+    orig_path.hash(&mut hasher);
+    format!("{clip:?}").hash(&mut hasher);
+    input_color.hash(&mut hasher);
+    format!("{look:?}").hash(&mut hasher);
+    format!("{stabilization:?}").hash(&mut hasher);
+    framing
+        .map(|(x, y)| (x.to_bits(), y.to_bits()))
+        .hash(&mut hasher);
+    format!("{motion_blur:?}").hash(&mut hasher);
+    format!("{shadow_pieces:?}").hash(&mut hasher);
+    format!("{shadow_ranges:?}").hash(&mut hasher);
+    project_size.hash(&mut hasher);
+    (canvas_size.0.to_bits(), canvas_size.1.to_bits()).hash(&mut hasher);
+    fps.to_bits().hash(&mut hasher);
+    format.hash(&mut hasher);
+    hasher.finish()
 }
 
 /// What video layers are drawn with: their frames and optional native clip stages / shadow piece paths / retime passes.
@@ -316,9 +435,11 @@ pub struct VideoKit<'a> {
     pub frames: &'a VideoFrames<'a>,
     pub frame_from_path: Option<&'a PathVideoFrames<'a>>,
     pub original_path: Option<&'a PathLookupFn<'a>>,
+    pub resolved_path: Option<&'a PathLookupFn<'a>>,
     pub stages: Option<&'a dyn ClipStageProvider>,
     pub queue: Option<&'a wgpu::Queue>,
     pub retime: Option<&'a RetimePasses>,
+    pub source_cache: Option<&'a LayerSourceCache>,
 }
 
 fn is_safe_rel_piece_path(p: &Path) -> bool {
@@ -738,14 +859,59 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                     )
                 };
 
+                let resolved_path = kit.resolved_path.and_then(|f| f(media_id));
+                let framing = stabilization.as_deref().and_then(resolve_framing);
+                let source_key = kit.source_cache.map(|_| {
+                    video_layer_source_cache_key(
+                        &layer.id,
+                        frame,
+                        media_id,
+                        resolved_path.as_deref(),
+                        orig_path.as_deref(),
+                        clip,
+                        input_color.as_deref(),
+                        look.as_ref(),
+                        stabilization.as_deref(),
+                        framing,
+                        motion_blur.as_ref(),
+                        shadow_pieces,
+                        shadow_ranges,
+                        (self.project.width, self.project.height),
+                        scene.canvas,
+                        scene.fps,
+                        self.format,
+                    )
+                });
+
+                if let (Some(cache), Some(key)) = (kit.source_cache, source_key)
+                    && let Some(cached) = cache.get(key)
+                {
+                    let placement_size = cached.staged_size.unwrap_or_else(|| {
+                        layer
+                            .source_size
+                            .map(|(w, h)| (w.round().max(1.0) as u32, h.round().max(1.0) as u32))
+                            .unwrap_or(cached.working_size)
+                    });
+                    self.finish_media_layer(
+                        encoder,
+                        scene,
+                        layer,
+                        placement_size,
+                        Source::Drawn(cached.picture),
+                        frame,
+                        out,
+                    )?;
+                    return Ok(());
+                }
+
                 let mut picture: Rc<Picture>;
+                let mut backing_texture: Option<Rc<wgpu::Texture>> = None;
                 let mut working_size: (u32, u32);
                 let mut staged_size: Option<(u32, u32)> = None;
                 let offline: bool;
                 let mut input_color_applied = false;
 
                 if let (Some(mb), Some(retime)) = (motion_blur, kit.retime) {
-                    let framing = stabilization.as_deref().and_then(resolve_framing);
                     let Some(retimed) = retime.render_video_layer(
                         self.device,
                         encoder,
@@ -791,19 +957,19 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                         return Ok(());
                     };
                     picture = video.picture;
+                    backing_texture = video.texture;
                     working_size = video.size;
                     offline = video.offline;
                     if !offline
                         && let Some(stab) = stabilization.as_deref()
                         && stab.enabled
                         && let (Some(src_tex), Some(stages), Some(queue), Some(original)) = (
-                            video.texture.as_deref(),
+                            backing_texture.as_deref(),
                             kit.stages,
                             kit.queue,
                             orig_path.as_deref(),
                         )
                     {
-                        let framing = resolve_framing(stab);
                         let req = VideoStageRequest {
                             layer_id: &layer.id,
                             media_id,
@@ -828,6 +994,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                             &req,
                         )? {
                             picture = Rc::new(out_pic);
+                            backing_texture = None;
                             working_size = out_dim;
                             staged_size = Some(out_dim);
                         }
@@ -845,6 +1012,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                         working_size,
                         space.as_ref(),
                     )?);
+                    backing_texture = None;
                 }
                 if !offline
                     && let (Some(look), Some(fx_kit)) = (look, self.effects)
@@ -860,6 +1028,16 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                         &picture,
                         working_size,
                     )?);
+                    backing_texture = None;
+                }
+                if !offline && let (Some(cache), Some(key)) = (kit.source_cache, source_key) {
+                    cache.insert(
+                        key,
+                        Rc::clone(&picture),
+                        backing_texture,
+                        working_size,
+                        staged_size,
+                    );
                 }
                 let placement_size = if offline {
                     working_size
@@ -1400,5 +1578,25 @@ mod tests {
         assert_ne!(k1, k2);
         assert!(k1.starts_with("shadow:media-1:"));
         assert!(k1.contains("job-a"));
+    }
+
+    #[test]
+    fn layer_source_cache_evicts_lru_and_clear_empties() {
+        let gpu = editor_gpu::device::Gpu::new(false).expect("gpu");
+        let pic = Rc::new(Picture::upload(
+            &gpu.device,
+            &gpu.queue,
+            &[255, 0, 0, 255],
+            (1, 1),
+        ));
+        let cache = LayerSourceCache::default();
+        for k in 1u64..=5 {
+            cache.insert(k, Rc::clone(&pic), None, (1, 1), None);
+        }
+        assert!(cache.get(1).is_none(), "oldest entry must be evicted");
+        assert!(cache.get(2).is_some());
+        assert!(cache.get(5).is_some());
+        cache.clear();
+        assert!(cache.get(5).is_none());
     }
 }

@@ -12,9 +12,16 @@ import {
   ChevronRight,
   Zap,
   Camera,
+  Film,
   Loader2,
 } from 'lucide-react'
 import { usePlaybackStore } from '@/shared/state/playback'
+import {
+  cancelRamPreviewSession,
+  startRamPreviewSession,
+  usePreviewCacheStore,
+} from '@/shared/state/preview-cache'
+import { useMarkersStore } from '@/features/timeline/stores/markers-store'
 import { usePreviewBridgeStore } from '@/shared/state/preview-bridge'
 import { EDITOR_LAYOUT_CSS_VALUES } from '@/config/editor-layout'
 import {
@@ -113,6 +120,11 @@ export function PlaybackControls({ totalFrames, fps }: PlaybackControlsProps) {
   const setPreviewFrame = usePlaybackStore((s) => s.setPreviewFrame)
   const toggleUseProxy = usePlaybackStore((s) => s.toggleUseProxy)
   const setDisplayedFrame = usePreviewBridgeStore((s) => s.setDisplayedFrame)
+  const ramActive = usePreviewCacheStore((s) => s.active)
+  const ramCurrent = usePreviewCacheStore((s) => s.currentFrame)
+  const ramStart = usePreviewCacheStore((s) => s.rangeStart)
+  const ramEnd = usePreviewCacheStore((s) => s.rangeEnd)
+  const ramCachedFrames = usePreviewCacheStore((s) => s.cachedFrames)
 
   // Note: Automatic playback loop is now handled by Composition Player
   // The Player controls frame advancement via frameupdate events
@@ -126,6 +138,17 @@ export function PlaybackControls({ totalFrames, fps }: PlaybackControlsProps) {
     setPreviewFrame(null)
     setDisplayedFrame(null)
     setCurrentFrame(frame)
+  }
+
+  const handlePlayPauseClick = () => {
+    const cache = usePreviewCacheStore.getState()
+    if (cache.active) {
+      const replayFrom = Math.max(0, cache.lastOriginFrame ?? cache.rangeStart)
+      commitTimelineSeek(replayFrom)
+      usePlaybackStore.getState().play()
+      return
+    }
+    togglePlayPause()
   }
 
   const handleGoToStart = () => commitTimelineSeek(0)
@@ -249,7 +272,7 @@ export function PlaybackControls({ totalFrames, fps }: PlaybackControlsProps) {
           size="icon"
           className="flex-shrink-0"
           style={btnSize}
-          onClick={togglePlayPause}
+          onClick={handlePlayPauseClick}
           data-tooltip={
             isPlaying ? t('preview.controls.pauseTooltip') : t('preview.controls.playTooltip')
           }
@@ -344,6 +367,59 @@ export function PlaybackControls({ totalFrames, fps }: PlaybackControlsProps) {
         </Button>
         {/* DroneClean: playback resolution (Full, 1/2, 1/4) */}
         <PreviewQualityMenu buttonStyle={btnSize} />
+        <Button
+          variant="ghost"
+          size="icon"
+          style={btnSize}
+          className={`flex-shrink-0 ${
+            ramActive
+              ? 'text-amber-400 hover:text-amber-300 hover:bg-amber-500/10'
+              : ramCachedFrames > 0
+                ? 'text-emerald-500 hover:text-emerald-400 hover:bg-emerald-500/10'
+                : 'text-muted-foreground hover:text-foreground'
+          }`}
+          onClick={() => {
+            if (ramActive) {
+              cancelRamPreviewSession()
+              return
+            }
+            if (totalFrames <= 0) return
+            const { inPoint, outPoint } = useMarkersStore.getState()
+            const hasInOut = inPoint !== null && outPoint !== null && outPoint > inPoint
+            const currentFrame = usePlaybackStore.getState().currentFrame
+            const start = hasInOut
+              ? inPoint
+              : currentFrame >= totalFrames - 1
+                ? 0
+                : Math.max(0, currentFrame)
+            const end = hasInOut ? outPoint : Math.max(start + 1, totalFrames)
+            void startRamPreviewSession(start, end, { wrapBeforeOrigin: !hasInOut }).catch(() => {})
+          }}
+          data-tooltip={
+            ramActive
+              ? t('preview.previewRender.prerender.rendering', {
+                  percent:
+                    ramEnd > ramStart && ramCurrent !== null
+                      ? Math.min(
+                          100,
+                          Math.max(0, Math.round(((ramCurrent - ramStart) / (ramEnd - ramStart)) * 100)),
+                        )
+                      : 0,
+                })
+              : t('preview.previewRender.prerender.shortcut')
+          }
+          aria-label={
+            ramActive
+              ? t('preview.previewRender.prerender.cancel')
+              : t('preview.previewRender.prerender.menu')
+          }
+        >
+          {ramActive ? (
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+          ) : (
+            <Film className="w-3.5 h-3.5" />
+          )}
+        </Button>
       </div>
     </>
   )

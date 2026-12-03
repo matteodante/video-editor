@@ -139,6 +139,7 @@ export function buildTimelineItemContextMenuProps({
         (item.type === 'video' || item.type === 'audio') && !!item.mediaId && !isBroken,
       isRemovingFillers,
       onRemoveFillers: handleRemoveFillers,
+      proxyMediaId: item.type === 'video' && !isBroken ? (item.mediaId ?? null) : null,
     },
     captionActions: {
       canManageCaptions: caption.canManageCaptions,

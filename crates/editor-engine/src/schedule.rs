@@ -21,6 +21,8 @@ pub enum Request {
     Stop,
     /// Make frame `n` alone (a still: a scrub or a paused seek).
     Seek(usize),
+    /// Render and cache frames `[from, end)` sequentially as an After Effects-style RAM Preview.
+    RamPreview { from: usize, end: Option<usize> },
     /// Play the clip's pre-render from this file instead of making its frames.
     Cached(PathBuf),
 }
@@ -59,6 +61,8 @@ pub enum Action {
     Cached(usize),
     /// Make frame `n` as a still and deliver it.
     Still(usize),
+    /// Render and cache frame `n` for RAM Preview and deliver it as a still.
+    RamPreview(usize),
     /// Make frame `n` ahead (keep it, deliver nothing): the frame after the last still.
     Ahead(usize),
     /// Nothing to do: wait for a request.
@@ -76,6 +80,10 @@ enum Mode {
     },
     Cached {
         next: usize,
+    },
+    RamPreview {
+        next: usize,
+        end: Option<usize>,
     },
     Still(usize),
 }
@@ -124,6 +132,11 @@ impl Scheduler {
         matches!(self.mode, Mode::Stopped)
     }
 
+    /// Whether the scheduler is currently stepping through a RAM Preview range.
+    pub fn is_ram_preview(&self) -> bool {
+        matches!(self.mode, Mode::RamPreview { .. })
+    }
+
     /// Takes one request; the latest of several wins.
     pub fn submit(&mut self, request: Request) {
         self.ahead = None;
@@ -140,6 +153,7 @@ impl Scheduler {
             },
             Request::Stop => Mode::Stopped,
             Request::Seek(n) => Mode::Still(n.min(self.frames.saturating_sub(1))),
+            Request::RamPreview { from, end } => Mode::RamPreview { next: from, end },
             Request::Cached(path) => {
                 self.cache = Some(path);
                 Mode::Cached { next: 0 }
@@ -174,6 +188,15 @@ impl Scheduler {
                 self.mode = Mode::Cached { next: next + 1 };
                 Action::Cached(next)
             }
+            Mode::RamPreview { next, end }
+                if next < end.unwrap_or(self.frames).min(self.frames) =>
+            {
+                self.mode = Mode::RamPreview {
+                    next: next + 1,
+                    end,
+                };
+                Action::RamPreview(next)
+            }
             Mode::Still(n) => {
                 self.mode = Mode::Stopped;
                 self.ahead = (n + 1 < self.frames).then_some(n + 1);
@@ -185,8 +208,11 @@ impl Scheduler {
                     Action::Ahead(n)
                 }
                 _ => {
-                    if matches!(self.mode, Mode::Playing { .. } | Mode::Cached { .. }) {
-                        // the end of the clip: the play is over
+                    if matches!(
+                        self.mode,
+                        Mode::Playing { .. } | Mode::Cached { .. } | Mode::RamPreview { .. }
+                    ) {
+                        // the end of the clip: the play/ram-preview is over
                         self.mode = Mode::Stopped;
                     }
                     Action::Wait
@@ -445,5 +471,31 @@ mod tests {
         // Ahead frame 26 is scheduled, then invalidated if frames shrinks below 27.
         s.set_frames(20);
         assert_eq!(s.next(true), Action::Wait);
+    }
+
+    #[test]
+    fn ram_preview_steps_through_range_and_interrupts_cleanly() {
+        let mut s = Scheduler::new(20);
+        s.submit(Request::RamPreview {
+            from: 5,
+            end: Some(8),
+        });
+        assert!(s.is_ram_preview());
+        assert_eq!(
+            run(&mut s, 4),
+            vec![
+                Action::RamPreview(5),
+                Action::RamPreview(6),
+                Action::RamPreview(7),
+                Action::Wait
+            ]
+        );
+        assert!(!s.is_ram_preview());
+
+        s.submit(Request::RamPreview { from: 0, end: None });
+        assert_eq!(s.next(true), Action::RamPreview(0));
+        s.submit(Request::Stop);
+        assert_eq!(s.next(true), Action::Wait);
+        assert!(!s.is_ram_preview());
     }
 }

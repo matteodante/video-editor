@@ -973,14 +973,12 @@ function createDebugAPI(): ProjectDebugAPI {
 }
 
 /**
- * Initialize debug utilities in development mode
+ * Initialize debug utilities and expose `window.__DEBUG__`.
  */
 export function initializeDebugUtils(): void {
-  if (import.meta.env.DEV) {
-    const api = createDebugAPI()
-    // Extend window type
-    ;(window as unknown as { __DEBUG__: ProjectDebugAPI }).__DEBUG__ = api
-  }
+  const api = createDebugAPI()
+  // Extend window type
+  ;(window as unknown as { __DEBUG__: ProjectDebugAPI }).__DEBUG__ = api
 }
 
 // Type declaration for global window object

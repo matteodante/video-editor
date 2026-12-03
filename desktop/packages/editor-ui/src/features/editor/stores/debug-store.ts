@@ -22,32 +22,15 @@ interface DebugState {
  * Note: Safe check for import.meta.env to support both Vite (client) and
  * webpack (Composition server-side rendering) bundlers
  */
-const isDev =
-  typeof import.meta !== 'undefined' &&
-  typeof import.meta.env !== 'undefined' &&
-  import.meta.env.DEV
-
-export const useDebugStore = isDev
-  ? create<DebugState>((set) => ({
-      showVideoDebugOverlay: false,
-      setShowVideoDebugOverlay: (show) => set({ showVideoDebugOverlay: show }),
-      toggleVideoDebugOverlay: () =>
-        set((s) => ({ showVideoDebugOverlay: !s.showVideoDebugOverlay })),
-      showPreviewPerfPanel: false,
-      setShowPreviewPerfPanel: (show) => set({ showPreviewPerfPanel: show }),
-      togglePreviewPerfPanel: () => set((s) => ({ showPreviewPerfPanel: !s.showPreviewPerfPanel })),
-      debugPanelOpen: false,
-      setDebugPanelOpen: (open) => set({ debugPanelOpen: open }),
-      toggleDebugPanel: () => set((s) => ({ debugPanelOpen: !s.debugPanelOpen })),
-    }))
-  : create<DebugState>(() => ({
-      showVideoDebugOverlay: false,
-      setShowVideoDebugOverlay: () => {},
-      toggleVideoDebugOverlay: () => {},
-      showPreviewPerfPanel: false,
-      setShowPreviewPerfPanel: () => {},
-      togglePreviewPerfPanel: () => {},
-      debugPanelOpen: false,
-      setDebugPanelOpen: () => {},
-      toggleDebugPanel: () => {},
-    }))
+export const useDebugStore = create<DebugState>((set) => ({
+  showVideoDebugOverlay: false,
+  setShowVideoDebugOverlay: (show) => set({ showVideoDebugOverlay: show }),
+  toggleVideoDebugOverlay: () =>
+    set((s) => ({ showVideoDebugOverlay: !s.showVideoDebugOverlay })),
+  showPreviewPerfPanel: false,
+  setShowPreviewPerfPanel: (show) => set({ showPreviewPerfPanel: show }),
+  togglePreviewPerfPanel: () => set((s) => ({ showPreviewPerfPanel: !s.showPreviewPerfPanel })),
+  debugPanelOpen: false,
+  setDebugPanelOpen: (open) => set({ debugPanelOpen: open }),
+  toggleDebugPanel: () => set((s) => ({ debugPanelOpen: !s.debugPanelOpen })),
+}))

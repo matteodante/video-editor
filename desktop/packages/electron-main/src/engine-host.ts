@@ -7,8 +7,75 @@
  * `SurfaceTable`, spawns a fresh `utilityProcess`, and automatically replays the last opened project and playhead.
  */
 import { utilityProcess, type UtilityProcess, type WebFrameMain } from 'electron'
+import type { RamCacheStatus } from '@editor/host-bridge'
+import fs from 'node:fs'
 import { createRequire } from 'node:module'
+import path from 'node:path'
 import { sendEngineFrame } from './frames'
+
+const WINDOWS_RUNTIME_DLLS = ['avcodec-63.dll', 'dxcompiler.dll'] as const
+
+/**
+ * Ensures the packaged Windows runtime directories (`DroneClean Studio/` and `resources/app/bin/`)
+ * containing vendored FFmpeg and DXC DLLs are prepended to `PATH` before `dlopen` loads `addonPath`.
+ * Windows `LoadLibraryExW(..., LOAD_WITH_ALTERED_SEARCH_PATH)` otherwise ignores the `.exe` folder.
+ */
+export function ensureWindowsAddonRuntimeEnv(
+  addonPath: string,
+  options?: {
+    execPath?: string
+    env?: NodeJS.ProcessEnv
+    platform?: NodeJS.Platform
+    existsSync?: (p: string) => boolean
+  },
+): void {
+  const platform = options?.platform ?? process.platform
+  if (platform !== 'win32') return
+
+  const pathApi = path.win32
+  const env = options?.env ?? process.env
+  const fileExists = options?.existsSync ?? fs.existsSync
+  const execDir = pathApi.dirname(options?.execPath ?? process.execPath)
+  const addonDir = pathApi.dirname(addonPath)
+  const addonBinDir = pathApi.resolve(addonDir, '../bin')
+  const candidates = [env.EDITOR_FFMPEG_LIBDIR, execDir, addonBinDir, addonDir].filter(
+    (dir): dir is string => Boolean(dir && dir.trim().length > 0),
+  )
+
+  const seen = new Set<string>()
+  const runtimeDirs: string[] = []
+  for (const dir of candidates) {
+    const key = dir.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    const hasRuntimeDll = WINDOWS_RUNTIME_DLLS.some((dll) => fileExists(pathApi.join(dir, dll)))
+    if (hasRuntimeDll) {
+      runtimeDirs.push(dir)
+    }
+  }
+  if (runtimeDirs.length === 0) return
+
+  const pathKey =
+    Object.keys(env).find((key) => key.toUpperCase() === 'PATH') ?? 'PATH'
+  const currentEntries = (env[pathKey] ?? '')
+    .split(';')
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+  const currentSet = new Set(currentEntries.map((entry) => entry.toLowerCase()))
+  const missing = runtimeDirs.filter((dir) => !currentSet.has(dir.toLowerCase()))
+  if (missing.length > 0) {
+    env[pathKey] = [...missing, ...currentEntries].join(';')
+  }
+
+  if (!env.EDITOR_FFMPEG_LIBDIR) {
+    const ffmpegDir = runtimeDirs.find((dir) => fileExists(pathApi.join(dir, 'avcodec-63.dll')))
+    if (ffmpegDir) env.EDITOR_FFMPEG_LIBDIR = ffmpegDir
+  }
+  if (!env.EDITOR_DXC_DLL) {
+    const dxcDir = runtimeDirs.find((dir) => fileExists(pathApi.join(dir, 'dxcompiler.dll')))
+    if (dxcDir) env.EDITOR_DXC_DLL = pathApi.join(dxcDir, 'dxcompiler.dll')
+  }
+}
 
 export interface EngineOpenParams {
   project: string
@@ -79,6 +146,15 @@ export interface EngineHostOptions {
   onRecovered?: (info: { pid: number; recoveryMs: number }) => void
   /** Called periodically with normalized `0.0..=1.0` progress while generating a hardware proxy. */
   onProxyProgress?: (mediaId: string, progress: number) => void
+  /** Called when the native RAM Preview cache status or active range changes. */
+  onCacheStatus?: (status: RamCacheStatus) => void
+  /** Structured live diagnostic events from engine host, worker stderr, and Rust playback. */
+  onDiag?: (
+    source: 'engine' | 'worker' | 'rust',
+    event: string,
+    data?: Record<string, unknown>,
+    level?: 'info' | 'warn' | 'error',
+  ) => void
   /** Maximum consecutive automatic restarts before giving up (default 3, prevents crash loops). */
   maxRestarts?: number
   /** Base backoff delay in ms before spawning a replacement worker (default 250). */
@@ -151,9 +227,23 @@ export class EngineHost {
   private cancelBackoff: (() => void) | null = null
   private consecutiveCrashes = 0
   private lastProxies: Record<string, string> = {}
+  private inFlightSlots = new Map<
+    string,
+    { openGen: number; slot: number; generation: number; n: number; request: number; sentAt: number }
+  >()
+  private framesDelivered = 0
+  private framesDroppedStaleReq = 0
+  private framesDroppedStaleGen = 0
+  private framesDroppedNoTarget = 0
+  private framesSendErrors = 0
+  private lastFrameN: number | null = null
+  private lastFrameRequest: number | null = null
+  private lastFrameRevision: number | null = null
+  private lastFrameAt: number | null = null
 
   constructor(options: EngineHostOptions) {
     this.options = options
+    ensureWindowsAddonRuntimeEnv(options.addonPath)
     const callerRef = typeof __filename === 'string' ? __filename : import.meta.url
     const addon = createRequire(callerRef)(options.addonPath) as MainAddon
     this.SurfaceTableCtor = addon.SurfaceTable
@@ -180,9 +270,21 @@ export class EngineHost {
       env: { ...process.env, EDITOR_ENGINE_ADDON: this.options.addonPath },
       stdio: 'pipe',
     })
+    let stderrBuf = ''
+    const emitStderrLine = (rawLine: string) => {
+      const line = rawLine.trim()
+      if (!line) return
+      console.error(`[engine-worker] ${line}`)
+      const src = line.startsWith('[rust-diag]') ? 'rust' : 'worker'
+      const lower = line.toLowerCase()
+      const level = lower.includes('fail') || lower.includes('err') || lower.includes('panic') ? 'error' : 'warn'
+      this.options.onDiag?.(src, 'stderr', { line }, level)
+    }
     child.stderr?.on('data', (chunk: Buffer) => {
-      const line = chunk.toString('utf8').trim()
-      if (line) console.error(`[engine-worker] ${line}`)
+      stderrBuf += chunk.toString('utf8')
+      const lines = stderrBuf.split('\n')
+      stderrBuf = lines.pop() ?? ''
+      for (const line of lines) emitStderrLine(line)
     })
     this.child = child
     this.workerReady = false
@@ -230,6 +332,7 @@ export class EngineHost {
           clearStartup()
           this.workerReady = true
           this.childPid = Number(msg.pid ?? 0)
+          this.options.onDiag?.('worker', 'worker.ready', { pid: this.childPid })
           resolve()
           return
         }
@@ -246,6 +349,12 @@ export class EngineHost {
           this.options.onProxyProgress?.(String(msg.mediaId ?? ''), Number(msg.progress ?? 0))
           return
         }
+        if (msg.type === 'cacheStatus') {
+          if (Number(msg.openGeneration) === this.activeOpenGeneration && msg.status) {
+            this.options.onCacheStatus?.(msg.status as RamCacheStatus)
+          }
+          return
+        }
         if (msg.type === 'commandError') {
           this.options.onCommandError?.(String(msg.what ?? 'command'), String(msg.message ?? 'unknown error'))
           return
@@ -259,14 +368,26 @@ export class EngineHost {
       })
       child.once('exit', (code) => {
         clearStartup()
+        if (stderrBuf.trim()) {
+          emitStderrLine(stderrBuf)
+          stderrBuf = ''
+        }
         if (this.child !== child) return
         const exitedPid = this.childPid
+        this.options.onDiag?.(
+          'worker',
+          'worker.exit',
+          { pid: exitedPid, code, ready, shuttingDown: this.shuttingDown },
+          code !== 0 && !this.shuttingDown ? 'error' : 'info',
+        )
         this.child = null
         this.childPid = 0
         this.readyPromise = null
         this.workerReady = false
         this.activeOpenGeneration = 0
         this.activeInfo = null
+        this.options.onCacheStatus?.(this.emptyCacheStatus())
+        this.inFlightSlots.clear()
         if (this.table) {
           this.table.clear()
           this.table = null
@@ -287,6 +408,7 @@ export class EngineHost {
         }
         if (!this.shuttingDown && code !== 0) {
           this.options.onCrash?.({ pid: exitedPid, exitCode: code })
+          this.options.onDiag?.('worker', 'worker.crash', { pid: exitedPid, exitCode: code }, 'error')
           this.consecutiveCrashes += 1
           const limit = this.options.maxRestarts ?? 3
           if (this.consecutiveCrashes > limit) {
@@ -332,7 +454,9 @@ export class EngineHost {
       } else {
         await this.spawn(true)
       }
-      this.options.onRecovered?.({ pid: this.childPid, recoveryMs: absNow() - started })
+      const recoveryMs = absNow() - started
+      this.options.onRecovered?.({ pid: this.childPid, recoveryMs })
+      this.options.onDiag?.('worker', 'worker.recovered', { pid: this.childPid, recoveryMs: Math.round(recoveryMs) })
     } catch (error) {
       this.options.onCommandError?.('recover', error instanceof Error ? error.message : String(error))
     } finally {
@@ -342,49 +466,93 @@ export class EngineHost {
 
   private handleFrame(msg: Record<string, unknown>): void {
     const openGen = Number(msg.openGeneration)
-    if (openGen !== this.activeOpenGeneration || !this.table || !this.activeInfo) return
     const slot = Number(msg.slot)
     const generation = Number(msg.generation)
     const request = Number(msg.request)
+    const n = Number(msg.n)
+    if (openGen !== this.activeOpenGeneration || !this.table || !this.activeInfo) {
+      this.framesDroppedStaleGen += 1
+      this.options.onDiag?.('engine', 'frame.drop', {
+        reason: 'staleGen',
+        n,
+        slot,
+        request,
+        msgOpenGen: openGen,
+        activeOpenGen: this.activeOpenGeneration,
+      })
+      return
+    }
     if (Number.isFinite(request) && this.lastRequest > 0 && request < this.lastRequest) {
+      this.framesDroppedStaleReq += 1
       this.post({ type: 'release', openGeneration: openGen, slot, generation })
       return
     }
     const target = this.options.getTargetFrame()
     if (!target) {
+      this.framesDroppedNoTarget += 1
+      this.options.onDiag?.('engine', 'frame.drop', { reason: 'noTarget', n, slot, request }, 'warn')
       this.post({ type: 'release', openGeneration: openGen, slot, generation })
       return
     }
     const receivedAt = absNow()
     const sentAt = Number(msg.sentAt ?? receivedAt)
+    const readyAt = Number(msg.ready ?? receivedAt)
+    const ipcHopMs = Math.max(0, receivedAt - sentAt)
+    const readyToMainMs = Math.max(0, receivedAt - readyAt)
+    const revision = Number(msg.revision)
+    if (ipcHopMs > 50 || readyToMainMs > 100) {
+      this.options.onDiag?.(
+        'engine',
+        'frame.slow',
+        {
+          n,
+          slot,
+          request,
+          revision,
+          ipcHopMs: Math.round(ipcHopMs),
+          readyToMainMs: Math.round(readyToMainMs),
+        },
+        'warn',
+      )
+    }
     this.options.onFrameDelivered?.({
-      n: Number(msg.n),
+      n,
       request,
-      revision: Number(msg.revision),
+      revision,
       at: receivedAt,
-      ready: Number(msg.ready ?? receivedAt),
-      ipcHopMs: Math.max(0, receivedAt - sentAt),
+      ready: readyAt,
+      ipcHopMs,
     })
     let handle: Buffer
     try {
       handle = this.table.handleFor(slot)
     } catch {
+      this.options.onDiag?.('engine', 'frame.drop', { reason: 'handleForErr', n, slot, request }, 'error')
       this.post({ type: 'release', openGeneration: openGen, slot, generation })
       return
     }
+    this.framesDelivered += 1
+    this.lastFrameN = n
+    this.lastFrameRequest = request
+    this.lastFrameRevision = revision
+    this.lastFrameAt = receivedAt
+    const slotKey = `${openGen}:${slot}:${generation}`
+    this.inFlightSlots.set(slotKey, { openGen, slot, generation, n, request, sentAt: receivedAt })
     let releaseSent = false
     const sendRelease = () => {
       if (releaseSent) return
       releaseSent = true
+      this.inFlightSlots.delete(slotKey)
       this.post({ type: 'release', openGeneration: openGen, slot, generation })
     }
     sendEngineFrame(
       target,
       {
-        n: Number(msg.n),
+        n,
         tick: Number(msg.tick),
-        revision: Number(msg.revision),
+        revision,
         request,
+        fromCache: Boolean(msg.fromCache),
         handle: Uint8Array.from(handle),
         width: this.activeInfo.width,
         height: this.activeInfo.height,
@@ -392,6 +560,8 @@ export class EngineHost {
       },
       sendRelease,
     ).catch(() => {
+      this.framesSendErrors += 1
+      this.options.onDiag?.('engine', 'frame.drop', { reason: 'sendErr', n, slot, request }, 'error')
       this.options.onSendError?.()
       sendRelease()
     })
@@ -510,11 +680,22 @@ export class EngineHost {
     this.openInFlight = true
     this.activeOpenGeneration = 0
     this.activeInfo = null
+    this.inFlightSlots.clear()
     if (!options.fromRecovery) {
       this.lastRequest = 0
     }
     const openedSnapshotVersion = this.snapshotVersion
     const openedRevision = params.revision
+    const openStartedAt = absNow()
+    this.options.onDiag?.('engine', 'open.start', {
+      revision: params.revision,
+      ring: params.ring,
+      width: params.playerWidth,
+      height: params.playerHeight,
+      quality: params.quality ?? 1,
+      mediaCount: Object.keys(params.media).length,
+      fromRecovery: options.fromRecovery,
+    })
     try {
       const res = await this.request({ type: 'open', ...params }, 30000, options.fromRecovery)
       if (res.closedReport) this.options.onClosedReport?.(res.closedReport as EngineClosedReport)
@@ -535,6 +716,7 @@ export class EngineHost {
       } catch (err) {
         this.activeOpenGeneration = 0
         this.activeInfo = null
+        this.options.onCacheStatus?.(this.emptyCacheStatus())
         if (this.table) {
           this.table.clear()
           this.table = null
@@ -548,8 +730,28 @@ export class EngineHost {
         }
         throw err
       }
-      this.activeOpenGeneration = Number(res.openGeneration)
+      const openedGen = Number(res.openGeneration)
+      this.activeOpenGeneration = openedGen
       this.activeInfo = info
+      void this.cacheStatus()
+        .then((status) => {
+          if (this.activeOpenGeneration === openedGen) {
+            this.options.onCacheStatus?.(status)
+          }
+        })
+        .catch(() => {})
+      this.options.onDiag?.('engine', 'open.ok', {
+        durationMs: Math.round(absNow() - openStartedAt),
+        openGeneration: this.activeOpenGeneration,
+        frames: info.frames,
+        width: info.width,
+        height: info.height,
+        rateNum: info.rateNum,
+        rateDen: info.rateDen,
+        ring: info.ring,
+        adapter: info.adapter,
+        pixelFormat: info.pixelFormat,
+      })
       if (this.lastScopeConfig?.enabled) {
         this.post({ type: 'configureScopes', ...this.lastScopeConfig })
       }
@@ -587,6 +789,17 @@ export class EngineHost {
         }
       }
       return info
+    } catch (error) {
+      this.options.onDiag?.(
+        'engine',
+        'open.err',
+        {
+          durationMs: Math.round(absNow() - openStartedAt),
+          message: error instanceof Error ? error.message : String(error),
+        },
+        'error',
+      )
+      throw error
     } finally {
       this.openInFlight = false
     }
@@ -843,75 +1056,281 @@ export class EngineHost {
   play(frame: number, request?: number): void {
     this.lastSeekFrame = frame
     if (request) this.lastRequest = Math.max(this.lastRequest, request)
-    if (!this.openInFlight && this.activeOpenGeneration > 0 && this.child && this.workerReady) {
+    const sent = !this.openInFlight && this.activeOpenGeneration > 0 && Boolean(this.child) && this.workerReady
+    if (sent) {
       this.post({ type: 'play', frame, request })
     }
+    this.options.onDiag?.(
+      'engine',
+      'cmd.play',
+      {
+        frame,
+        request,
+        openInFlight: this.openInFlight,
+        activeOpenGen: this.activeOpenGeneration,
+        workerReady: this.workerReady,
+        dropped: !sent,
+      },
+      sent ? 'info' : 'warn',
+    )
   }
 
   playSpan(frame: number, end: number | undefined, rateNum: number, rateDen: number, loopFrom: number | undefined, request?: number): void {
     this.lastSeekFrame = frame
     if (request) this.lastRequest = Math.max(this.lastRequest, request)
-    if (!this.openInFlight && this.activeOpenGeneration > 0 && this.child && this.workerReady) {
+    const sent = !this.openInFlight && this.activeOpenGeneration > 0 && Boolean(this.child) && this.workerReady
+    if (sent) {
       this.post({ type: 'playSpan', frame, end, rateNum, rateDen, loopFrom, request })
     }
+    this.options.onDiag?.(
+      'engine',
+      'cmd.playSpan',
+      {
+        frame,
+        end,
+        rateNum,
+        rateDen,
+        loopFrom,
+        request,
+        openInFlight: this.openInFlight,
+        activeOpenGen: this.activeOpenGeneration,
+        workerReady: this.workerReady,
+        dropped: !sent,
+      },
+      sent ? 'info' : 'warn',
+    )
   }
 
   stop(request?: number): void {
     if (request) this.lastRequest = Math.max(this.lastRequest, request)
-    if (!this.openInFlight && this.activeOpenGeneration > 0 && this.child && this.workerReady) {
+    const sent = !this.openInFlight && this.activeOpenGeneration > 0 && Boolean(this.child) && this.workerReady
+    if (sent) {
       this.post({ type: 'stop', request })
     }
+    this.options.onDiag?.(
+      'engine',
+      'cmd.stop',
+      {
+        request,
+        openInFlight: this.openInFlight,
+        activeOpenGen: this.activeOpenGeneration,
+        workerReady: this.workerReady,
+        dropped: !sent,
+      },
+      sent ? 'info' : 'warn',
+    )
   }
 
   seek(frame: number, request?: number): void {
     this.lastSeekFrame = frame
     if (request) this.lastRequest = Math.max(this.lastRequest, request)
-    if (!this.openInFlight && this.activeOpenGeneration > 0 && this.child && this.workerReady) {
+    const sent = !this.openInFlight && this.activeOpenGeneration > 0 && Boolean(this.child) && this.workerReady
+    if (sent) {
       this.post({ type: 'seek', frame, request })
     }
+    this.options.onDiag?.(
+      'engine',
+      'cmd.seek',
+      {
+        frame,
+        request,
+        openInFlight: this.openInFlight,
+        activeOpenGen: this.activeOpenGeneration,
+        workerReady: this.workerReady,
+        dropped: !sent,
+      },
+      sent ? 'info' : 'warn',
+    )
+  }
+
+  startAudio(request: number, fromFrame?: number): void {
+    const sent = !this.openInFlight && this.activeOpenGeneration > 0 && Boolean(this.child) && this.workerReady
+    if (sent) {
+      this.post({ type: 'startAudio', request, fromFrame })
+    }
+    this.options.onDiag?.(
+      'engine',
+      'cmd.startAudio',
+      { request, fromFrame, dropped: !sent },
+      sent ? 'info' : 'warn',
+    )
+  }
+
+  private emptyCacheStatus(): RamCacheStatus {
+    return {
+      cachedRanges: [],
+      cachedFrames: 0,
+      budgetBytes: 0,
+      usedBytes: 0,
+      active: false,
+      state: 'idle',
+      currentFrame: null,
+      rangeStart: 0,
+      rangeEnd: 0,
+      totalFrames: this.activeInfo?.frames ?? 0,
+      version: 0,
+    }
+  }
+
+  async ramPreview(from: number, end?: number, request?: number): Promise<number> {
+    if (request) this.lastRequest = Math.max(this.lastRequest, request)
+    if (this.shuttingDown || this.openInFlight || this.activeOpenGeneration <= 0 || !this.child || !this.workerReady) {
+      return request ?? 0
+    }
+    const res = await this.sendWorkerRequest(this.child, { type: 'ramPreview', from, end, request }, 5000)
+    const assigned = Number(res.request ?? request ?? 0)
+    if (assigned > 0) this.lastRequest = Math.max(this.lastRequest, assigned)
+    this.options.onDiag?.('engine', 'cmd.ramPreview', { from, end, request: assigned })
+    return assigned
+  }
+
+  async cacheStatus(): Promise<RamCacheStatus> {
+    if (this.shuttingDown || this.activeOpenGeneration <= 0 || !this.child || !this.workerReady) {
+      return this.emptyCacheStatus()
+    }
+    const res = await this.sendWorkerRequest(this.child, { type: 'cacheStatus' }, 5000)
+    return (res.status as RamCacheStatus) ?? this.emptyCacheStatus()
+  }
+
+  async clearRamCache(): Promise<void> {
+    if (this.shuttingDown || this.activeOpenGeneration <= 0 || !this.child || !this.workerReady) {
+      return
+    }
+    await this.sendWorkerRequest(this.child, { type: 'clearRamCache' }, 5000)
+    this.options.onDiag?.('engine', 'cmd.clearRamCache')
   }
 
   documentSnapshot(text: string, revision: number, media?: Record<string, string>): void {
     const clonedMedia = media ? { ...media } : undefined
+    const mediaCount = media ? Object.keys(media).length : 0
     if (this.pendingOpen) {
       this.pendingOpen.snapshot = { text, revision, media: clonedMedia }
       this.pendingOpen.patches = []
-      if (media && Object.keys(media).length > 0) {
+      if (media && mediaCount > 0) {
         this.pendingOpen.params.media = { ...this.pendingOpen.params.media, ...media }
       }
+      this.options.onDiag?.('engine', 'cmd.snapshot', {
+        revision,
+        bytes: text.length,
+        mediaCount,
+        queued: true,
+        dropped: false,
+      })
       return
     }
     if (this.lastOpen) {
       this.lastOpen.project = text
       this.lastOpen.revision = revision
-      if (media && Object.keys(media).length > 0) {
+      if (media && mediaCount > 0) {
         this.lastOpen.media = { ...this.lastOpen.media, ...media }
       }
     }
     this.lastSnapshot = { text, revision, media: clonedMedia }
     this.snapshotVersion += 1
     this.patchesSinceSnapshot = []
-    if (!this.openInFlight && !this.recovering && this.activeOpenGeneration > 0 && this.child && this.workerReady) {
+    const sent =
+      !this.openInFlight && !this.recovering && this.activeOpenGeneration > 0 && Boolean(this.child) && this.workerReady
+    if (sent) {
       this.post({ type: 'snapshot', text, revision, media })
     }
+    this.options.onDiag?.(
+      'engine',
+      'cmd.snapshot',
+      {
+        revision,
+        bytes: text.length,
+        mediaCount,
+        queued: false,
+        dropped: !sent,
+      },
+      sent ? 'info' : 'warn',
+    )
   }
 
   documentPatch(text: string, revision: number, media?: Record<string, string>): void {
     const clonedMedia = media ? { ...media } : undefined
+    const mediaCount = media ? Object.keys(media).length : 0
     if (this.pendingOpen) {
-      if (media && Object.keys(media).length > 0) {
+      if (media && mediaCount > 0) {
         this.pendingOpen.params.media = { ...this.pendingOpen.params.media, ...media }
       }
       this.appendPatch(this.pendingOpen.patches, { text, revision, media: clonedMedia })
+      this.options.onDiag?.('engine', 'cmd.patch', {
+        revision,
+        bytes: text.length,
+        mediaCount,
+        queued: true,
+        dropped: false,
+      })
       return
     }
-    if (this.lastOpen && media && Object.keys(media).length > 0) {
+    if (this.lastOpen && media && mediaCount > 0) {
       this.lastOpen.media = { ...this.lastOpen.media, ...media }
     }
     this.appendPatch(this.patchesSinceSnapshot, { text, revision, media: clonedMedia })
-    if (!this.openInFlight && !this.recovering && this.activeOpenGeneration > 0 && this.child && this.workerReady) {
+    const sent =
+      !this.openInFlight && !this.recovering && this.activeOpenGeneration > 0 && Boolean(this.child) && this.workerReady
+    if (sent) {
       this.post({ type: 'patch', text, revision, media })
     }
+    this.options.onDiag?.(
+      'engine',
+      'cmd.patch',
+      {
+        revision,
+        bytes: text.length,
+        mediaCount,
+        queued: false,
+        dropped: !sent,
+      },
+      sent ? 'info' : 'warn',
+    )
+  }
+
+  async collectDiagnostics(): Promise<Record<string, unknown>> {
+    const now = absNow()
+    const stuckSlots: Array<{ slot: number; n: number; request: number; ageMs: number }> = []
+    for (const entry of this.inFlightSlots.values()) {
+      const ageMs = Math.round(now - entry.sentAt)
+      if (ageMs > 1500) {
+        stuckSlots.push({ slot: entry.slot, n: entry.n, request: entry.request, ageMs })
+        if (stuckSlots.length >= 8) break
+      }
+    }
+    const main: Record<string, unknown> = {
+      activeOpenGeneration: this.activeOpenGeneration,
+      openInFlight: this.openInFlight,
+      lastRequest: this.lastRequest,
+      lastSeekFrame: this.lastSeekFrame,
+      inFlightCount: this.inFlightSlots.size,
+      stuckSlots,
+      lastFrameN: this.lastFrameN,
+      lastFrameRequest: this.lastFrameRequest,
+      lastFrameRevision: this.lastFrameRevision,
+      lastFrameAgeMs: this.lastFrameAt !== null ? Math.round(now - this.lastFrameAt) : null,
+      framesDelivered: this.framesDelivered,
+      framesDroppedStaleReq: this.framesDroppedStaleReq,
+      framesDroppedStaleGen: this.framesDroppedStaleGen,
+      framesDroppedNoTarget: this.framesDroppedNoTarget,
+      framesSendErrors: this.framesSendErrors,
+    }
+    this.framesDelivered = 0
+    this.framesDroppedStaleReq = 0
+    this.framesDroppedStaleGen = 0
+    this.framesDroppedNoTarget = 0
+    this.framesSendErrors = 0
+
+    let worker: Record<string, unknown> | null = null
+    let workerDiagError: string | undefined
+    if (this.child && this.workerReady) {
+      try {
+        const res = await this.sendWorkerRequest(this.child, { type: 'diag' }, 800)
+        worker = (res.diag as Record<string, unknown>) ?? null
+      } catch (err) {
+        workerDiagError = err instanceof Error ? err.message : String(err)
+      }
+    }
+    return workerDiagError ? { main, worker, workerDiagError } : { main, worker }
   }
 
   /** Triggers a real native `std::process::abort()` inside the isolated worker (for crash-recovery tests). */
@@ -925,6 +1344,7 @@ export class EngineHost {
 
   async closeAndShutdown(): Promise<EngineCounts> {
     this.shuttingDown = true
+    this.inFlightSlots.clear()
     this.cancelBackoff?.()
     if (this.pendingOpen) {
       const cancelled = this.pendingOpen

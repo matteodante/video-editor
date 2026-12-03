@@ -23,6 +23,7 @@ pub mod playback;
 pub mod player;
 pub mod pool;
 pub mod proxy;
+pub mod ram_cache;
 pub mod retime;
 pub mod scene;
 pub mod schedule;

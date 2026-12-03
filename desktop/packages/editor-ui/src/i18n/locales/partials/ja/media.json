@@ -5,6 +5,7 @@
       "analyzeWithAI": "AIで解析",
       "analyzingWithAI": "AIで解析中",
       "cancelInterpolation": "補間をキャンセル",
+      "cancelProxy": "プロキシをキャンセル",
       "chooseMkvOrWebm": "MKV または WebM を選択",
       "deleteProxy": "プロキシを削除",
       "deleteTranscript": "文字起こしを削除",

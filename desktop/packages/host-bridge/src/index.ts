@@ -224,9 +224,17 @@ export interface AudioTelemetry {
   readonly headless: boolean
 }
 
+export type DesktopMicrophoneAccess =
+  | 'granted'
+  | 'denied'
+  | 'restricted'
+  | 'not-determined'
+  | 'unknown'
+
 export interface AudioBridge {
   setMonitor(volume: number, muted: boolean): void
   telemetry(): Promise<AudioTelemetry>
+  requestMicrophone?(): Promise<DesktopMicrophoneAccess>
 }
 
 export interface MediaWaveformResult {
@@ -410,6 +418,25 @@ export interface ScopeStream {
   subscribe(onFrame: (frame: ScopeEngineFrame) => void): () => void
 }
 
+export interface RamCacheRange {
+  readonly start: number
+  readonly end: number
+}
+
+export interface RamCacheStatus {
+  readonly cachedRanges: readonly RamCacheRange[]
+  readonly cachedFrames: number
+  readonly budgetBytes: number
+  readonly usedBytes: number
+  readonly active: boolean
+  readonly state: string
+  readonly currentFrame: number | null
+  readonly rangeStart: number
+  readonly rangeEnd: number
+  readonly totalFrames: number
+  readonly version: number
+}
+
 export interface EngineControl {
   /** Opens (or opens again) the engine on `project` at `revision` for a viewport box in CSS pixels and playback quality. */
   open(
@@ -421,11 +448,27 @@ export interface EngineControl {
     quality?: number,
     media?: Record<string, string>,
   ): Promise<StreamInfo & { generation: number }>
+  /** Releases deferred native audio playback once the viewport presents the first prerolled video frame for `request`. */
+  startAudio?(request: number, fromFrame?: number): Promise<void>
+  /** Renders `[from, end)` silently into the native RAM Preview cache and returns the assigned request id. */
+  ramPreview?(from: number, end?: number, request?: number): Promise<number>
+  /** Returns the current native RAM Preview cache ranges and active job status. */
+  getCacheStatus?(): Promise<RamCacheStatus>
+  /** Clears all frames from the native RAM Preview cache. */
+  clearRamCache?(): Promise<void>
+  /** Subscribes to throttled cache status changes emitted by the engine worker. */
+  onCacheStatus?(listener: (status: RamCacheStatus) => void): () => void
 }
 
 export interface HostDiagnostics {
   record(kind: string, value: unknown): void
   log(line: string): void
+  emit?(
+    source: 'renderer' | 'presenter',
+    event: string,
+    data?: Record<string, unknown>,
+    level?: 'info' | 'warn' | 'error',
+  ): void
 }
 
 /**
@@ -500,6 +543,8 @@ export interface EngineFrame {
   readonly revision: number
   /** The number of the request that made it: a newer request's first frame replaces what the viewport queued. */
   readonly request: number
+  /** True when the frame came directly from the native RAM Preview cache. */
+  readonly fromCache?: boolean
   /** The frame's picture; valid only while `onFrame` runs, and closed by whoever opened it. */
   open(): VideoFrame
 }

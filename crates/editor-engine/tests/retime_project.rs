@@ -172,9 +172,11 @@ fn render_project_pixels(
         frames: &frames,
         frame_from_path: Some(&from_path),
         original_path: Some(&orig),
+        resolved_path: None,
         stages: None,
         queue: Some(&gpu.queue),
         retime: Some(&retime),
+        source_cache: None,
     };
     let drawer = FrameDrawer {
         device: &gpu.device,
