@@ -1,0 +1,294 @@
+{
+  "timestamp": "2026-12-03T02:36:04.409Z",
+  "machine": {
+    "id": "windows-rtx5070ti",
+    "label": "RTX 5070 Ti (Windows)",
+    "os": "Windows 11 Pro (10.0.26300)",
+    "cpu": "AMD Ryzen 7 9800X3D 8-Core Processor",
+    "gpu": "NVIDIA GeForce RTX 5070 Ti",
+    "ramGb": 31.2,
+    "platform": "win32 10.0.26300 (x64)",
+    "cores": 16,
+    "loadAvg1_5_15": [
+      0,
+      0,
+      0
+    ],
+    "addon": "editor_bridge.node",
+    "input": {
+      "synthetic": false,
+      "width": 3840,
+      "height": 2880,
+      "codec": "hevc",
+      "pixFmt": "yuv420p10le",
+      "fps": 59.94
+    },
+    "gpuDriver": "621.40",
+    "loadBefore": {
+      "cpuBusyPct": 14.4,
+      "gpu": {
+        "tempC": 34.88,
+        "utilPct": 0,
+        "pstate": "P0",
+        "smMhz": 2475,
+        "encoderSessions": 0
+      }
+    },
+    "loadAfter": {
+      "cpuBusyPct": 19.4,
+      "gpu": {
+        "tempC": 34.16,
+        "utilPct": 0,
+        "pstate": "P0",
+        "smMhz": 2475,
+        "encoderSessions": 0
+      }
+    }
+  },
+  "results": [
+    {
+      "id": "core-4k10",
+      "title": "4K 10-bit graded export (3840x2160 @ 59.94 fps, color wheels + vignette + AAC)",
+      "frames": 600,
+      "clipSeconds": 10.01,
+      "pixFmt": "yuv420p10le",
+      "sizeMb": 152.38,
+      "wallMs": {
+        "runs": 5,
+        "median": 9019.14,
+        "min": 8958.3,
+        "max": 9081.44
+      },
+      "engineMs": {
+        "runs": 5,
+        "median": 7474,
+        "min": 7450,
+        "max": 7489
+      },
+      "fps": {
+        "runs": 5,
+        "median": 66.53,
+        "min": 66.07,
+        "max": 66.98
+      },
+      "realtimeRatio": 1.11,
+      "errors": 0,
+      "totalCpuSec": {
+        "runs": 5,
+        "median": 9.2,
+        "min": 8.94,
+        "max": 9.34
+      },
+      "peakRssMb": {
+        "runs": 1,
+        "median": 2894.7,
+        "min": 2894.7,
+        "max": 2894.7
+      },
+      "worker": {
+        "scope": "one process: 1 warmup + 5 timed exports",
+        "wallSec": 55.4882,
+        "userCpuSec": 35.094,
+        "sysCpuSec": 20.562,
+        "processes": 1,
+        "rootPeakWorkingSetMb": 873.6,
+        "gpu": {
+          "samples": 55,
+          "smPct": {
+            "max": 18,
+            "mean": 12.2
+          },
+          "encPct": {
+            "max": 37,
+            "mean": 24
+          },
+          "decPct": {
+            "max": 30,
+            "mean": 17.6
+          }
+        }
+      }
+    },
+    {
+      "id": "flow-rsmb-1080p",
+      "title": "Optical-flow speed ramp (1.5x->0.5x->1.5x) + 180-deg vector motion blur (1080x1920 @ 59.94 fps)",
+      "frames": 300,
+      "clipSeconds": 5,
+      "pixFmt": "yuv420p10le",
+      "sizeMb": 14.91,
+      "wallMs": {
+        "runs": 5,
+        "median": 4981.04,
+        "min": 4851.87,
+        "max": 5034.04
+      },
+      "engineMs": {
+        "runs": 5,
+        "median": 3478,
+        "min": 3438,
+        "max": 3502
+      },
+      "fps": {
+        "runs": 5,
+        "median": 60.23,
+        "min": 59.59,
+        "max": 61.83
+      },
+      "realtimeRatio": 1,
+      "errors": 0,
+      "totalCpuSec": {
+        "runs": 5,
+        "median": 5.02,
+        "min": 4.86,
+        "max": 5.02
+      },
+      "peakRssMb": {
+        "runs": 1,
+        "median": 2690.5,
+        "min": 2690.5,
+        "max": 2690.5
+      },
+      "worker": {
+        "scope": "one process: 1 warmup + 5 timed exports",
+        "wallSec": 30.122,
+        "userCpuSec": 19.547,
+        "sysCpuSec": 10.641,
+        "processes": 1,
+        "rootPeakWorkingSetMb": 698.8,
+        "gpu": {
+          "samples": 29,
+          "smPct": {
+            "max": 56,
+            "mean": 27.3
+          },
+          "encPct": {
+            "max": 18,
+            "mean": 6.6
+          },
+          "decPct": {
+            "max": 40,
+            "mean": 18
+          }
+        }
+      }
+    }
+  ],
+  "baselines": [
+    {
+      "id": "ffmpeg-hevc-nvenc-4k10",
+      "title": "FFmpeg raw hevc_nvenc 10-bit preset p4 scale (ceiling baseline, no grading)",
+      "frames": 600,
+      "pixFmt": "yuv420p10le",
+      "sizeMb": 154.53,
+      "wallMs": {
+        "runs": 5,
+        "median": 9172.6,
+        "min": 9127.7,
+        "max": 9305.1
+      },
+      "fps": {
+        "runs": 5,
+        "median": 65.41,
+        "min": 64.48,
+        "max": 65.73
+      },
+      "errors": 0,
+      "totalCpuSec": {
+        "runs": 5,
+        "median": 52.33,
+        "min": 51.22,
+        "max": 53.13
+      },
+      "peakRssMb": {
+        "runs": 5,
+        "median": 3051.3,
+        "min": 3049.5,
+        "max": 3052.9
+      },
+      "rootPeakWorkingSetMb": {
+        "runs": 5,
+        "median": 2210.7,
+        "min": 2210.2,
+        "max": 2212.2
+      },
+      "gpu": {
+        "samples": 9,
+        "smPct": {
+          "max": 9,
+          "mean": 6.3
+        },
+        "encPct": {
+          "max": 30,
+          "mean": 23.4
+        },
+        "decPct": {
+          "max": 0,
+          "mean": 0
+        }
+      }
+    },
+    {
+      "id": "ffmpeg-libx265-medium-4k10",
+      "title": "FFmpeg CPU libx265 -preset medium 10-bit scale (no grading)",
+      "frames": 600,
+      "pixFmt": "yuv420p10le",
+      "sizeMb": 170.01,
+      "wallMs": {
+        "runs": 3,
+        "median": 74768.4,
+        "min": 66887.2,
+        "max": 80733.1
+      },
+      "fps": {
+        "runs": 3,
+        "median": 8.02,
+        "min": 7.43,
+        "max": 8.97
+      },
+      "errors": 0,
+      "totalCpuSec": {
+        "runs": 3,
+        "median": 773.38,
+        "min": 772.39,
+        "max": 782.77
+      },
+      "peakRssMb": {
+        "runs": 3,
+        "median": 4660.5,
+        "min": 4658.7,
+        "max": 4661
+      },
+      "rootPeakWorkingSetMb": {
+        "runs": 3,
+        "median": 4236.2,
+        "min": 4235,
+        "max": 4246.1
+      },
+      "gpu": {
+        "samples": 66,
+        "smPct": {
+          "max": 27,
+          "mean": 0.6
+        },
+        "encPct": {
+          "max": 0,
+          "mean": 0
+        },
+        "decPct": {
+          "max": 0,
+          "mean": 0
+        }
+      }
+    }
+  ],
+  "notMeasured": [],
+  "measurement": {
+    "wrapper": "scripts/bench-wintime.py (Windows job object)",
+    "cpu": "TotalUserTime+TotalKernelTime of every process in the job (the whole tree)",
+    "memory": "PeakJobMemoryUsed: peak private memory committed by the whole tree at one time (commit, not resident set; GPU VRAM is not counted). rootPeakWorkingSetMb is the top process peak working set"
+  },
+  "versions": {
+    "node": "v26.14.0",
+    "ffmpeg": "ffmpeg version 9.1-full_build-www.gyan.dev Copyright (c) 2000-2026 the FFmpeg developers"
+  }
+}
