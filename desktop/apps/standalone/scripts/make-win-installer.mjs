@@ -7,11 +7,11 @@
  *   node scripts/make-win-installer.mjs
  */
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { appVersion } from './app-version.mjs'
+import { appVersion, assertBundledVersion } from './app-version.mjs'
 
 if (process.platform !== 'win32') {
   console.error('package:win-installer only runs on Windows')
@@ -30,6 +30,10 @@ if (!existsSync(appExe)) {
   console.error(`Missing packaged app: ${appExe}\nRun "npm --prefix desktop run package:win" first.`)
   process.exit(1)
 }
+assertBundledVersion(
+  JSON.parse(readFileSync(path.join(appBundle, 'resources', 'app', 'package.json'), 'utf8')).version,
+  appBundle,
+)
 
 function findIscc() {
   const candidates = [

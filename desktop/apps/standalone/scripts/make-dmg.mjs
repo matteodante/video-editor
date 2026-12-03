@@ -11,6 +11,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, rmSync, statSync, symlinkSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { assertBundledVersion } from './app-version.mjs'
 
 if (process.platform !== 'darwin') {
   console.error('package:dmg only runs on macOS')
@@ -28,6 +29,12 @@ if (!existsSync(appBundle)) {
   console.error(`Missing app bundle: ${appBundle}\nRun "npm --prefix desktop run package:mac" first.`)
   process.exit(1)
 }
+assertBundledVersion(
+  execFileSync('plutil', ['-extract', 'CFBundleShortVersionString', 'raw', '-o', '-', path.join(appBundle, 'Contents', 'Info.plist')], {
+    encoding: 'utf8',
+  }).trim(),
+  appBundle,
+)
 
 rmSync(stageDir, { recursive: true, force: true })
 rmSync(dmgPath, { force: true })
