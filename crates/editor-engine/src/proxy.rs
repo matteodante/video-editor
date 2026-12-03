@@ -189,9 +189,9 @@ pub fn generate_proxy(
                 }
             };
         #[cfg(windows)]
-        let export_slot = importer
+        let mut ring = importer
             .d3d11()
-            .export_slot_for(out_pix_fmt, (target_w, target_h))
+            .export_ring(out_pix_fmt, (target_w, target_h), 1)
             .map_err(|e| e.to_string())?;
 
         let out_info = FrameInfo {
@@ -320,23 +320,18 @@ pub fn generate_proxy(
             };
             #[cfg(windows)]
             let returned_surface = {
+                let slot = ring.begin().map_err(|e| e.to_string())?;
                 linear_to_yuv.encode(
                     &gpu.device,
                     &mut commands,
                     &canvas,
-                    &export_slot.planes,
+                    ring.planes(slot),
                     out_info.format,
                     &out_conv,
                 );
-                let rendered = importer
-                    .d3d11()
-                    .signal_next_submit()
-                    .map_err(|e| e.to_string())?;
-                gpu.queue.submit([commands.finish()]);
+                let rendered = ring.submit(commands.finish()).map_err(|e| e.to_string())?;
                 in_lease.retire(&gpu.queue);
-                importer
-                    .d3d11()
-                    .export_frame(&export_slot, rendered, &surface)
+                ring.export_frame(slot, rendered, &surface)
                     .map_err(|e| e.to_string())?;
                 surface
             };

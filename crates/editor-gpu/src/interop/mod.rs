@@ -126,8 +126,7 @@ impl Importer {
         self.inner.flush();
     }
 
-    /// Windows' D3D11 bridge, for what goes the other way: a frame exported to the encoder (`D3d11Bridge::export_slot`,
-    /// `export_frame`).
+    /// Windows' D3D11 bridge, for what goes the other way: frames exported to the encoder (`D3d11Bridge::export_ring`).
     #[cfg(windows)]
     pub fn d3d11(&self) -> &d3d11::D3d11Bridge {
         &self.inner

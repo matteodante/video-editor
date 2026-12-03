@@ -1,6 +1,7 @@
 //! A project's export (M2 base, M10 pipelined multi-codec + muxed audio): draws every frame of a range through
 //! the GPU compositor, converts to the target YUV layout (`P010` HEVC Main 10, `NV12` H.264, `P210` ProRes), mixes
-//! frame-aligned 48 kHz stereo audio via `AudioMixer`, and feeds a bounded 3-deep overlapped hardware encoder thread.
+//! frame-aligned 48 kHz stereo audio via `AudioMixer`, and feeds a hardware encoder thread with a bounded number of
+//! frames in flight (`DEPTH` of the platform's pipeline module).
 
 use crate::audio_mixer::{AUDIO_MIX_RATE, AudioMixer};
 use crate::scene::ClipStageProvider;
@@ -17,18 +18,25 @@ use editor_gpu::device::Gpu;
 use editor_media::encode::{AudioEncodeCodec, AudioEncodeSettings, EncodeCodec};
 #[cfg(any(target_os = "macos", windows))]
 use editor_types::{ColorInfo, FrameInfo, Matrix, Primaries, Range, Rational, Transfer};
-#[cfg(target_os = "macos")]
-use std::any::Any;
 use std::collections::HashMap;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::Instant;
 
-/// Maximum frames simultaneously in flight across GPU rendering and hardware encoding.
-const PIPELINE_DEPTH: usize = 3;
+// What differs between the platforms (where the GPU writes a frame's codes, when the encoder may have them, how many
+// frames are in flight) sits behind one `Pipeline` type with the same methods in each module; the loop below has none.
+#[cfg(target_os = "macos")]
+mod pipeline_macos;
+#[cfg(target_os = "macos")]
+use pipeline_macos as platform;
+#[cfg(windows)]
+mod pipeline_windows;
+#[cfg(windows)]
+use pipeline_windows as platform;
+
 /// Frames after which an export closes a decoder no frame used: about half a second, so a slow clip whose frames repeat
 /// from the frame cache keeps its decoder.
 const EXPORT_IDLE_DECODER_FRAMES: usize = 30;
@@ -282,7 +290,7 @@ pub fn export_project(
     })
 }
 
-/// Exports `range` of `project` to `out` with bounded 3-deep GPU->encoder overlap, muxed 48 kHz audio, progress
+/// Exports `range` of `project` to `out` with bounded GPU->encoder overlap, muxed 48 kHz audio, progress
 /// telemetry, and cooperative cancellation.
 #[allow(clippy::too_many_arguments)]
 pub fn export_project_with_options(
@@ -340,20 +348,12 @@ pub fn export_project_with_hooks(
     {
         use editor_gpu::color::{Conversion, LinearToYuv};
         use editor_gpu::interop::Importer;
-        #[cfg(target_os = "macos")]
-        use editor_gpu::interop::corevideo::CoreVideoImporter;
-        use editor_media::encode::{EncodeBackend, EncodeSettings, EncoderSurface, VideoEncoder};
+        use editor_media::encode::{EncodeSettings, EncoderSurface, VideoEncoder};
 
         if cancel.load(Ordering::Acquire) {
             return Err("export cancelled".into());
         }
-        #[cfg(windows)]
-        if matches!(
-            options.codec,
-            ExportCodec::ProRes422 | ExportCodec::ProRes422Hq
-        ) {
-            return Err("Apple ProRes hardware export is only available on macOS".into());
-        }
+        platform::Pipeline::check_codec(options.codec)?;
         if range.is_empty() || range.start < 0 {
             return Err(format!("no frames to export in {range:?}"));
         }
@@ -384,13 +384,7 @@ pub fn export_project_with_hooks(
         let conv =
             Conversion::display_referred(info.format, info.color).map_err(|e| e.to_string())?;
         let importer = Importer::new(gpu).map_err(|e| e.to_string())?;
-        #[cfg(target_os = "macos")]
-        let writer = CoreVideoImporter::new_writable(&gpu.device).map_err(|e| e.to_string())?;
-        #[cfg(windows)]
-        let export_slot = importer
-            .d3d11()
-            .export_slot_for(pix_fmt, size)
-            .map_err(|e| e.to_string())?;
+        let mut pipeline = platform::Pipeline::new(gpu, &importer, info)?;
         let to_yuv = LinearToYuv::new(&gpu.device);
         let compositor = Compositor::new(&gpu.device, CANVAS);
 
@@ -492,14 +486,10 @@ pub fn export_project_with_hooks(
                 channels: 2,
                 bit_rate: options.audio_bit_rate,
             });
-        #[cfg(target_os = "macos")]
-        let backend = EncodeBackend::VideoToolbox;
-        #[cfg(windows)]
-        let backend = EncodeBackend::Nvenc(crate::source::d3d11_device(&importer));
         let mut encoder = VideoEncoder::create(
             out,
             &EncodeSettings {
-                backend,
+                backend: platform::Pipeline::backend(&importer),
                 codec: encode_codec,
                 width: size.0,
                 height: size.1,
@@ -514,8 +504,8 @@ pub fn export_project_with_hooks(
         .map_err(|e| e.to_string())?;
 
         let total_frames = (range.end - range.start) as usize;
-        let initial = total_frames.min(PIPELINE_DEPTH);
-        let (recycle_tx, recycle_rx) = mpsc::sync_channel::<EncoderSurface>(PIPELINE_DEPTH);
+        let initial = total_frames.min(platform::DEPTH);
+        let (recycle_tx, recycle_rx) = mpsc::sync_channel::<EncoderSurface>(platform::DEPTH);
         for _ in 0..initial {
             let s = encoder.surface().map_err(|e| e.to_string())?;
             recycle_tx
@@ -527,8 +517,10 @@ pub fn export_project_with_hooks(
             surface: EncoderSurface,
             index: i64,
             audio: Vec<f32>,
+            /// What the encoder waits for before it sends `surface`.
+            ready: platform::Ready,
         }
-        let (ready_tx, ready_rx) = mpsc::sync_channel::<Option<EncodedPayload>>(PIPELINE_DEPTH);
+        let (ready_tx, ready_rx) = mpsc::sync_channel::<Option<EncodedPayload>>(platform::DEPTH);
         let enc_cancel = Arc::new(AtomicBool::new(false));
         let enc_cancel_thread = Arc::clone(&enc_cancel);
         let enc_thread = std::thread::Builder::new()
@@ -546,6 +538,10 @@ pub fn export_project_with_hooks(
                                 drop(item);
                                 encoder.cancel();
                                 return Err("export cancelled".to_string());
+                            }
+                            if let Err(e) = item.ready.wait() {
+                                encoder.cancel();
+                                return Err(e);
                             }
                             if let Err(e) = encoder.send(item.surface, item.index) {
                                 encoder.cancel();
@@ -583,16 +579,15 @@ pub fn export_project_with_hooks(
             })
             .map_err(|e| format!("spawn encoder thread: {e}"))?;
 
-        #[cfg(target_os = "macos")]
+        /// A frame between its submit and the encoder thread, at most `platform::DEPTH` of them, first in first out.
         struct InFlightFrame {
             index: i64,
             audio: Vec<f32>,
-            fence: mpsc::Receiver<Vec<Box<dyn Any + Send>>>,
+            frame: platform::InFlight,
         }
 
         let started = Instant::now();
-        #[cfg(target_os = "macos")]
-        let mut in_flight: VecDeque<InFlightFrame> = VecDeque::with_capacity(PIPELINE_DEPTH);
+        let mut in_flight: VecDeque<InFlightFrame> = VecDeque::with_capacity(platform::DEPTH);
         let mut done_frames = 0usize;
 
         let record_progress = |done: &mut usize, progress: &mut dyn FnMut(ExportProgress)| {
@@ -618,54 +613,36 @@ pub fn export_project_with_hooks(
             });
         };
 
-        #[cfg(target_os = "macos")]
-        let flush_completed = |gpu: &Gpu,
+        // Hands the finished frames at the front to the encoder thread, in order; with `wait_next`, blocks until the
+        // front one is finished and hands over that one alone while the pipeline has room.
+        let flush_completed = |pipeline: &mut platform::Pipeline,
+                               recycle_rx: &mpsc::Receiver<EncoderSurface>,
                                in_flight: &mut VecDeque<InFlightFrame>,
                                ready_tx: &mpsc::SyncSender<Option<EncodedPayload>>,
                                done_frames: &mut usize,
                                progress: &mut dyn FnMut(ExportProgress),
                                wait_next: bool|
          -> Result<(), String> {
-            if wait_next && !in_flight.is_empty() {
-                gpu.device
-                    .poll(wgpu::PollType::wait_indefinitely())
-                    .map_err(|e| e.to_string())?;
-            } else {
-                let _ = gpu.device.poll(wgpu::PollType::Poll);
-            }
+            pipeline.poll(gpu, wait_next && !in_flight.is_empty())?;
             while let Some(front) = in_flight.front() {
-                let ready = match front.fence.try_recv() {
-                    Ok(kept) => Some(kept),
-                    Err(mpsc::TryRecvError::Empty) if wait_next => match front.fence.recv() {
-                        Ok(kept) => Some(kept),
-                        Err(_) => return Err("the encoder surface was not given back".into()),
-                    },
-                    Err(mpsc::TryRecvError::Empty) => None,
-                    Err(mpsc::TryRecvError::Disconnected) => {
-                        return Err("the encoder surface was not given back".into());
-                    }
-                };
-                let Some(kept) = ready else {
+                let Some((surface, ready)) =
+                    pipeline.try_hand_over(&front.frame, recycle_rx, wait_next)?
+                else {
                     break;
                 };
                 let item = in_flight.pop_front().unwrap();
-                let surface = kept
-                    .into_iter()
-                    .find_map(|b| b.downcast::<EncoderSurface>().ok())
-                    .ok_or("the lease kept no encoder surface")?;
-                if ready_tx
-                    .send(Some(EncodedPayload {
-                        surface: *surface,
-                        index: item.index,
-                        audio: item.audio,
-                    }))
-                    .is_err()
-                {
+                let payload = EncodedPayload {
+                    surface,
+                    index: item.index,
+                    audio: item.audio,
+                    ready,
+                };
+                if ready_tx.send(Some(payload)).is_err() {
                     return Err("encoder thread terminated early".into());
                 }
                 record_progress(done_frames, progress);
                 // Only block on one frame per `wait_next` call so GPU can overlap with encode.
-                if wait_next && in_flight.len() < PIPELINE_DEPTH {
+                if wait_next && in_flight.len() < platform::DEPTH {
                     break;
                 }
             }
@@ -673,7 +650,7 @@ pub fn export_project_with_hooks(
         };
 
         let abort_cleanup = |videos: Videos<'_>,
-                             #[cfg(target_os = "macos")] in_flight: VecDeque<InFlightFrame>,
+                             in_flight: VecDeque<InFlightFrame>,
                              ready_tx: mpsc::SyncSender<Option<EncodedPayload>>,
                              recycle_rx: mpsc::Receiver<EncoderSurface>,
                              enc_cancel: &AtomicBool,
@@ -687,9 +664,8 @@ pub fn export_project_with_hooks(
             drop(recycle_rx);
             videos.abandon();
             let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
-            #[cfg(target_os = "macos")]
             for item in in_flight {
-                let _ = item.fence.recv();
+                item.frame.abandon();
             }
             drop(videos);
             match enc_thread.join() {
@@ -702,7 +678,6 @@ pub fn export_project_with_hooks(
             if cancel.load(Ordering::Acquire) {
                 return Err(abort_cleanup(
                     videos,
-                    #[cfg(target_os = "macos")]
                     in_flight,
                     ready_tx,
                     recycle_rx,
@@ -711,10 +686,10 @@ pub fn export_project_with_hooks(
                     "export cancelled".into(),
                 ));
             }
-            #[cfg(target_os = "macos")]
-            while in_flight.len() >= PIPELINE_DEPTH {
+            while in_flight.len() >= platform::DEPTH {
                 if let Err(e) = flush_completed(
-                    gpu,
+                    &mut pipeline,
+                    &recycle_rx,
                     &mut in_flight,
                     &ready_tx,
                     &mut done_frames,
@@ -744,7 +719,6 @@ pub fn export_project_with_hooks(
                     drop(commands);
                     return Err(abort_cleanup(
                         videos,
-                        #[cfg(target_os = "macos")]
                         in_flight,
                         ready_tx,
                         recycle_rx,
@@ -760,7 +734,6 @@ pub fn export_project_with_hooks(
                     drop(commands);
                     return Err(abort_cleanup(
                         videos,
-                        #[cfg(target_os = "macos")]
                         in_flight,
                         ready_tx,
                         recycle_rx,
@@ -779,23 +752,6 @@ pub fn export_project_with_hooks(
             );
             drop(layers);
 
-            let surface = match recycle_rx.recv() {
-                Ok(s) => s,
-                Err(_) => {
-                    drop(commands);
-                    return Err(abort_cleanup(
-                        videos,
-                        #[cfg(target_os = "macos")]
-                        in_flight,
-                        ready_tx,
-                        recycle_rx,
-                        &enc_cancel,
-                        enc_thread,
-                        "encoder stopped receiving frames".into(),
-                    ));
-                }
-            };
-
             let sample_start =
                 ((n as u128 * AUDIO_MIX_RATE as u128 * rate.den as u128) / rate.num as u128) as u64;
             let sample_end = (((n + 1) as u128 * AUDIO_MIX_RATE as u128 * rate.den as u128)
@@ -812,53 +768,18 @@ pub fn export_project_with_hooks(
                 mixer.mix_block(sample_start, &mut audio_chunk, 1.0, false);
             }
 
-            #[cfg(target_os = "macos")]
-            {
-                let lease = match writer.import_surface(&gpu.device, surface, info) {
-                    Ok(l) => l,
-                    Err(e) => {
-                        drop(commands);
-                        return Err(abort_cleanup(
-                            videos,
-                            in_flight,
-                            ready_tx,
-                            recycle_rx,
-                            &enc_cancel,
-                            enc_thread,
-                            e.to_string(),
-                        ));
-                    }
-                };
-                to_yuv.encode(
-                    &gpu.device,
-                    &mut commands,
-                    &canvas,
-                    &lease.planes,
-                    info.format,
-                    &conv,
-                );
-                gpu.queue.submit([commands.finish()]);
-                videos.retire(&gpu.queue);
-
-                let (fence_tx, fence_rx) = mpsc::channel();
-                lease.retire_with(&gpu.queue, move |kept| {
-                    let _ = fence_tx.send(kept);
-                });
-
-                in_flight.push_back(InFlightFrame {
-                    index: index as i64,
-                    audio: audio_chunk,
-                    fence: fence_rx,
-                });
-
-                if let Err(e) = flush_completed(
-                    gpu,
-                    &mut in_flight,
-                    &ready_tx,
-                    &mut done_frames,
-                    &mut progress,
-                    false,
-                ) {
+            let submitted = pipeline.submit(
+                gpu,
+                commands,
+                |commands, planes| {
+                    to_yuv.encode(&gpu.device, commands, &canvas, planes, info.format, &conv);
+                },
+                &videos,
+                &recycle_rx,
+            );
+            let frame = match submitted {
+                Ok(f) => f,
+                Err(e) => {
                     return Err(abort_cleanup(
                         videos,
                         in_flight,
@@ -869,69 +790,34 @@ pub fn export_project_with_hooks(
                         e,
                     ));
                 }
-            }
+            };
+            in_flight.push_back(InFlightFrame {
+                index: index as i64,
+                audio: audio_chunk,
+                frame,
+            });
 
-            #[cfg(windows)]
-            {
-                to_yuv.encode(
-                    &gpu.device,
-                    &mut commands,
-                    &canvas,
-                    &export_slot.planes,
-                    info.format,
-                    &conv,
-                );
-                let rendered = match importer.d3d11().signal_next_submit() {
-                    Ok(v) => v,
-                    Err(e) => {
-                        drop(commands);
-                        return Err(abort_cleanup(
-                            videos,
-                            ready_tx,
-                            recycle_rx,
-                            &enc_cancel,
-                            enc_thread,
-                            e.to_string(),
-                        ));
-                    }
-                };
-                gpu.queue.submit([commands.finish()]);
-                videos.retire(&gpu.queue);
-                if let Err(e) = importer
-                    .d3d11()
-                    .export_frame(&export_slot, rendered, &surface)
-                {
-                    return Err(abort_cleanup(
-                        videos,
-                        ready_tx,
-                        recycle_rx,
-                        &enc_cancel,
-                        enc_thread,
-                        e.to_string(),
-                    ));
-                }
-                if ready_tx
-                    .send(Some(EncodedPayload {
-                        surface,
-                        index: index as i64,
-                        audio: audio_chunk,
-                    }))
-                    .is_err()
-                {
-                    return Err(abort_cleanup(
-                        videos,
-                        ready_tx,
-                        recycle_rx,
-                        &enc_cancel,
-                        enc_thread,
-                        "encoder thread terminated early".into(),
-                    ));
-                }
-                record_progress(&mut done_frames, &mut progress);
+            if let Err(e) = flush_completed(
+                &mut pipeline,
+                &recycle_rx,
+                &mut in_flight,
+                &ready_tx,
+                &mut done_frames,
+                &mut progress,
+                false,
+            ) {
+                return Err(abort_cleanup(
+                    videos,
+                    in_flight,
+                    ready_tx,
+                    recycle_rx,
+                    &enc_cancel,
+                    enc_thread,
+                    e,
+                ));
             }
         }
 
-        #[cfg(target_os = "macos")]
         while !in_flight.is_empty() {
             if cancel.load(Ordering::Acquire) {
                 return Err(abort_cleanup(
@@ -945,7 +831,8 @@ pub fn export_project_with_hooks(
                 ));
             }
             if let Err(e) = flush_completed(
-                gpu,
+                &mut pipeline,
+                &recycle_rx,
                 &mut in_flight,
                 &ready_tx,
                 &mut done_frames,
@@ -967,7 +854,6 @@ pub fn export_project_with_hooks(
         if cancel.load(Ordering::Acquire) {
             return Err(abort_cleanup(
                 videos,
-                #[cfg(target_os = "macos")]
                 in_flight,
                 ready_tx,
                 recycle_rx,
