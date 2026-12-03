@@ -1146,6 +1146,10 @@ async function main() {
         contenders: [
           {
             id: 'video-editor-prores-hq',
+            unavailable:
+              process.platform === 'darwin'
+                ? null
+                : 'video-editor exports ProRes only on macOS ("Apple ProRes hardware export is only available on macOS")',
             label: 'video-editor (ProRes 422 HQ)',
             ext: '.mov',
             run: makeVeRunner('prores_422_hq', 'pcm', 0),
