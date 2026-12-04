@@ -70,7 +70,7 @@ The timeline is 9 seconds of 4K at 59.94 fps. It holds three clips in three code
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/chart-competitors-speed-dark.svg">
-  <img alt="Bar chart of the seconds each editor takes to export the 4K timeline, for each of the three exports and each measured machine. The summary table below has the same numbers." src="docs/media/chart-competitors-speed-light.svg" width="640">
+  <img alt="Bar chart of the seconds each editor takes to export the 4K timeline, for each of the three exports and each measured machine. The summary table below has the same numbers." src="docs/media/chart-competitors-speed-light.svg" width="100%">
 </picture>
 
 <!-- bench:summary -->
@@ -106,7 +106,7 @@ Another editor finishes sooner in these cases:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/chart-competitors-ram-dark.svg">
-  <img alt="Bar chart of the peak memory each editor uses while it exports the timeline, for each measured machine. The summary table above has the same numbers." src="docs/media/chart-competitors-ram-light.svg" width="640">
+  <img alt="Bar chart of the peak memory each editor uses while it exports the timeline, for each measured machine. The summary table above has the same numbers." src="docs/media/chart-competitors-ram-light.svg" width="100%">
 </picture>
 
 ### Run it yourself
@@ -130,12 +130,12 @@ Pass `--filmcraft=/path/to/filmcraft-cli` and `--effectcraft=/path/to/effectcraf
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/chart-export-speed-dark.svg">
-  <img alt="Bar chart of frames per second for a graded 4K 10-bit export next to ffmpeg alone on the hardware encoder and ffmpeg alone on a CPU encoder, for each measured machine. The list below has the same numbers." src="docs/media/chart-export-speed-light.svg" width="640">
+  <img alt="Bar chart of frames per second for a graded 4K 10-bit export next to ffmpeg alone on the hardware encoder and ffmpeg alone on a CPU encoder, for each measured machine. The list below has the same numbers." src="docs/media/chart-export-speed-light.svg" width="100%">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/chart-effects-dark.svg">
-  <img alt="Frames per second for a full export with an optical-flow speed ramp and 180 degree motion blur, for each measured machine. The list below has the same numbers." src="docs/media/chart-effects-light.svg" width="640">
+  <img alt="Frames per second for a full export with an optical-flow speed ramp and 180 degree motion blur, for each measured machine. The list below has the same numbers." src="docs/media/chart-effects-light.svg" width="100%">
 </picture>
 
 <!-- bench:ceiling -->
@@ -201,6 +201,10 @@ See [ORIGINS.md](ORIGINS.md) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md
 </details>
 
 ---
+
+## Sponsors
+
+Video Editor is sponsored by [**DroneClean**](https://droneclean.app).
 
 ## Built With This Engine
 

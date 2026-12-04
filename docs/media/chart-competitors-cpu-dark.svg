@@ -1,7 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="640" height="620" viewBox="0 0 640 620" role="img" aria-labelledby="competitors-cpu-dark-title competitors-cpu-dark-desc">
 <title id="competitors-cpu-dark-title">CPU time spent exporting 8-bit H.264</title>
 <desc id="competitors-cpu-dark-desc">Apple M4, 8-bit delivery file, video-editor H.264 High: 5.3 s. Apple M4, 8-bit delivery file, FilmCraft 0.21 H.264 hardware: 11.8 s. Apple M4, 8-bit delivery file, EffectCraft 0.26 H.264 software: 150.2 s. RTX 5070 Ti, 8-bit delivery file, video-editor H.264 High: 8.3 s. RTX 5070 Ti, 8-bit delivery file, FilmCraft 0.21 H.264 hardware: 20.2 s. RTX 5070 Ti, 8-bit delivery file, EffectCraft 0.26 H.264 software: 265.1 s.</desc>
-<rect x="0.5" y="0.5" width="639" height="619" rx="12" fill="#0d1117" stroke="#30363d"/>
 <text x="26" y="42.8" fill="#f0f6fc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="24" font-weight="700" text-anchor="start">CPU time spent exporting 8-bit H.264</text>
 <text x="26" y="70.3" fill="#f0f6fc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">A 9-second 4K timeline of three clips in three codecs with two cross-dissolves,</text>
 <text x="26" y="91.4" fill="#f0f6fc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">a logo, a title, a colour grade and an audio mix.</text>

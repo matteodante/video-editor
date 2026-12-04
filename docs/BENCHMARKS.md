@@ -8,7 +8,7 @@ This page holds every benchmark number of `video-editor`: what was measured, on 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="media/chart-competitors-speed-dark.svg">
-  <img alt="Bar chart of the seconds each editor takes to export the 4K timeline, for each of the three exports and each measured machine. The tables on this page have the same numbers." src="media/chart-competitors-speed-light.svg" width="640">
+  <img alt="Bar chart of the seconds each editor takes to export the 4K timeline, for each of the three exports and each measured machine. The tables on this page have the same numbers." src="media/chart-competitors-speed-light.svg" width="100%">
 </picture>
 
 <!-- bench:glance -->
@@ -126,12 +126,12 @@ When two machines count peak memory in different ways, the memory chart gives ea
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="media/chart-competitors-ram-dark.svg">
-  <img alt="Bar chart of the peak memory each editor uses while it exports the timeline, for each measured machine. The tables above have the same numbers." src="media/chart-competitors-ram-light.svg" width="640">
+  <img alt="Bar chart of the peak memory each editor uses while it exports the timeline, for each measured machine. The tables above have the same numbers." src="media/chart-competitors-ram-light.svg" width="100%">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="media/chart-competitors-cpu-dark.svg">
-  <img alt="Bar chart of the CPU time each editor spends while it exports the timeline, for each measured machine. The tables above have the same numbers." src="media/chart-competitors-cpu-light.svg" width="640">
+  <img alt="Bar chart of the CPU time each editor spends while it exports the timeline, for each measured machine. The tables above have the same numbers." src="media/chart-competitors-cpu-light.svg" width="100%">
 </picture>
 
 ### ffmpeg alone, as a reference
@@ -164,12 +164,12 @@ The two `ffmpeg` rows are a reference: the same clip through a tool that many pe
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="media/chart-export-speed-dark.svg">
-  <img alt="Bar chart of frames per second for the graded 4K 10-bit export next to ffmpeg alone on the hardware encoder and ffmpeg alone on the CPU encoder, for each measured machine. The table below has the same numbers." src="media/chart-export-speed-light.svg" width="640">
+  <img alt="Bar chart of frames per second for the graded 4K 10-bit export next to ffmpeg alone on the hardware encoder and ffmpeg alone on the CPU encoder, for each measured machine. The table below has the same numbers." src="media/chart-export-speed-light.svg" width="100%">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="media/chart-effects-dark.svg">
-  <img alt="Frames per second for a full export with the optical-flow speed ramp and the 180 degree motion blur, for each measured machine. The table below has the same numbers." src="media/chart-effects-light.svg" width="640">
+  <img alt="Frames per second for a full export with the optical-flow speed ramp and the 180 degree motion blur, for each measured machine. The table below has the same numbers." src="media/chart-effects-light.svg" width="100%">
 </picture>
 
 <!-- bench:showcase -->
