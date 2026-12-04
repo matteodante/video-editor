@@ -191,7 +191,7 @@ sh scripts/fetch-dxc.sh                  # Windows x64 only (dxcompiler.dll)
 npm --prefix desktop ci
 cargo xtask verify
 
-# 3. Package standalone desktop app (plus Inno Setup installer on Windows)
+# 3. Package standalone desktop app (macOS needs Google Chrome / CHROME_PATH for the app icon; Windows needs Inno Setup 6)
 npm --prefix desktop/apps/standalone run package:dmg   # or package:mac / package:win
 npm --prefix desktop/apps/standalone run package:win-installer
 ```

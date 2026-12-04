@@ -14,6 +14,15 @@ import path from 'node:path'
  * unknown commit as dirty, which the release upload refuses.
  */
 function provenance(repoRoot) {
+  if (existsSync(path.join(repoRoot, '.git'))) {
+    try {
+      const git = (...args) => execFileSync('git', args, { cwd: repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+      return { commit: git('rev-parse', 'HEAD'), dirty: git('status', '--porcelain', '--untracked-files=no') !== '' }
+    } catch {
+      console.warn('build-info: git checkout unreadable; recording an unknown commit')
+      return { commit: 'unknown', dirty: true }
+    }
+  }
   for (const dir of [repoRoot, path.dirname(repoRoot)]) {
     const file = path.join(dir, 'SOURCE-COMMIT')
     if (existsSync(file)) {
@@ -21,13 +30,8 @@ function provenance(repoRoot) {
       if (/^[0-9a-f]{40}$/.test(commit)) return { commit, dirty: false }
     }
   }
-  try {
-    const git = (...args) => execFileSync('git', args, { cwd: repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
-    return { commit: git('rev-parse', 'HEAD'), dirty: git('status', '--porcelain', '--untracked-files=no') !== '' }
-  } catch {
-    console.warn('build-info: no git checkout and no SOURCE-COMMIT file; recording an unknown commit')
-    return { commit: 'unknown', dirty: true }
-  }
+  console.warn('build-info: no git checkout and no SOURCE-COMMIT file; recording an unknown commit')
+  return { commit: 'unknown', dirty: true }
 }
 
 export function writeBuildInfo(repoRoot, appDir, version) {
