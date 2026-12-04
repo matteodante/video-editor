@@ -26,6 +26,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { appVersion } from './app-version.mjs'
+import { writeBuildInfo } from './build-info.mjs'
 import { releaseCargoEnv } from './release-cargo-env.mjs'
 
 if (process.platform !== 'darwin') {
@@ -213,6 +214,8 @@ writeFileSync(
     2,
   ) + '\n',
 )
+
+writeBuildInfo(repoRoot, appDir, appVersion)
 
 for (const file of ['main.cjs', 'preload.cjs', 'engine-worker.cjs', 'ai-worker.cjs']) {
   cpSync(path.join(standaloneDir, 'dist', file), path.join(distDir, file))

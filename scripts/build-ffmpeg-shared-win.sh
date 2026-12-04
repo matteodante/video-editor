@@ -39,7 +39,10 @@ CONFIGURE="--target-os=mingw32 --arch=x86_64 --enable-cross-compile --cross-pref
 --enable-ffnvcodec --enable-nvenc --enable-nvdec --enable-cuvid --enable-amf --enable-zlib \
 --disable-avdevice --disable-avfilter --disable-programs --disable-doc --disable-debug --disable-network \
 --extra-ldflags=-static-libgcc"
-STAMP="$FFMPEG_VERSION $FFMPEG_SHA256 $NVCODEC_VERSION $AMF_VERSION $ZLIB_VERSION $MINGW_DEV_VERSION $CONFIGURE"
+# Every path configure sees goes through NEUTRAL, a symlink to the real work folder, because FFmpeg records its configure
+# line in avcodec_configuration() and the release scan refuses a build machine's home folder in a shipped binary.
+NEUTRAL=/tmp/video-editor-ffmpeg-win
+STAMP="$FFMPEG_VERSION $FFMPEG_SHA256 $NVCODEC_VERSION $AMF_VERSION $ZLIB_VERSION $MINGW_DEV_VERSION neutral-prefix-v1 $CONFIGURE"
 
 if [ "$(uname -s)" != "Linux" ]; then
   echo "build-ffmpeg-shared-win: this script cross-compiles on Linux (on Windows: inside WSL)" >&2
@@ -57,6 +60,7 @@ if [ -z "$LIBEXE" ]; then
   exit 1
 fi
 mkdir -p "$WORK/downloads"
+ln -sfn "$WORK" "$NEUTRAL"
 JOBS=$(nproc 2>/dev/null || echo 4)
 
 fetch() {
@@ -92,7 +96,7 @@ PATH="$WORK/toolchain/bin:$TOOLROOT/usr/bin:$PATH"
 export PATH
 "$HOST-gcc" --version | head -1
 
-PREFIX="$WORK/prefix"
+PREFIX="$NEUTRAL/prefix"
 rm -rf "$PREFIX" "$WORK/src" "$WORK/install"
 mkdir -p "$PREFIX/include" "$PREFIX/lib/pkgconfig" "$WORK/src"
 
@@ -118,7 +122,7 @@ tar -xJf "$(fetch "$FFMPEG_URL" "$FFMPEG_SHA256" "ffmpeg-$FFMPEG_VERSION.tar.xz"
 FFSRC="$WORK/src/ffmpeg-$FFMPEG_VERSION"
 # shellcheck disable=SC2086
 (cd "$FFSRC" && PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig" PKG_CONFIG_LIBDIR="$PREFIX/lib/pkgconfig" ./configure \
-  --prefix="$WORK/install" --pkg-config=pkg-config --extra-cflags="-I$PREFIX/include" \
+  --prefix="$NEUTRAL/install" --pkg-config=pkg-config --extra-cflags="-I$PREFIX/include" \
   --extra-ldflags="-L$PREFIX/lib" $CONFIGURE >/dev/null || { tail -30 ffbuild/config.log >&2; exit 1; })
 (cd "$FFSRC" && make -j"$JOBS" >/dev/null && make install >/dev/null)
 

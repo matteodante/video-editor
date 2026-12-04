@@ -12,6 +12,7 @@ import { existsSync, mkdirSync, rmSync, statSync, symlinkSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { assertBundledVersion } from './app-version.mjs'
+import { writeInstallerManifest } from './build-info.mjs'
 
 if (process.platform !== 'darwin') {
   console.error('package:dmg only runs on macOS')
@@ -55,4 +56,5 @@ try {
 }
 
 const { size } = statSync(dmgPath)
+writeInstallerManifest(dmgPath, path.join(appBundle, 'Contents', 'Resources', 'app', 'build-info.json'))
 console.log(`Built ${dmgPath} (${(size / (1024 * 1024)).toFixed(1)} MB)`)

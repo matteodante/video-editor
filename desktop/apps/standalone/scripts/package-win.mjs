@@ -19,8 +19,9 @@ import {
   writeFileSync,
 } from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { appVersion } from './app-version.mjs'
+import { writeBuildInfo } from './build-info.mjs'
 import { releaseCargoEnv } from './release-cargo-env.mjs'
 
 if (process.platform !== 'win32') {
@@ -113,6 +114,26 @@ const finalExe = path.join(appBundle, 'Video Editor.exe')
 if (existsSync(oldExe)) {
   renameSync(oldExe, finalExe)
 }
+// The renamed Electron binary still carries Electron's own icon and version strings, which is what Start, Settings and
+// shortcuts show; the window icon the app sets at run time does not reach them.
+const exeIcon = path.join(standaloneDir, 'assets/app-icon.ico')
+if (!existsSync(exeIcon)) {
+  throw new Error(`Missing application icon: ${exeIcon}`)
+}
+const { rcedit } = await import(pathToFileURL(path.join(desktopDir, 'node_modules/rcedit/lib/index.js')).href)
+await rcedit(finalExe, {
+  icon: exeIcon,
+  'file-version': `${appVersion}.0`,
+  'product-version': `${appVersion}.0`,
+  'version-string': {
+    ProductName: 'Video Editor',
+    FileDescription: 'Video Editor',
+    InternalName: 'Video Editor',
+    OriginalFilename: 'Video Editor.exe',
+    CompanyName: 'Matteo Dante',
+    LegalCopyright: 'Copyright (C) 2026 Matteo Dante',
+  },
+})
 const electronLicense = path.join(appBundle, 'LICENSE')
 if (existsSync(electronLicense)) {
   renameSync(electronLicense, path.join(appBundle, 'LICENSE.electron.txt'))
@@ -146,6 +167,8 @@ writeFileSync(
     2,
   ) + '\n',
 )
+
+writeBuildInfo(repoRoot, appDir, appVersion)
 
 for (const file of ['main.cjs', 'preload.cjs', 'engine-worker.cjs', 'ai-worker.cjs']) {
   copyFileSync(path.join(standaloneDir, 'dist', file), path.join(distDir, file))

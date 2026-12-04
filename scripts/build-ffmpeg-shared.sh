@@ -24,7 +24,10 @@ WORK="$root/vendor/ffmpeg/build"
 CONFIGURE="--enable-shared --disable-static --enable-pic --disable-autodetect --enable-videotoolbox --enable-audiotoolbox \
 --enable-zlib --disable-programs --disable-doc --disable-network --install-name-dir=@rpath \
 --extra-cflags=-mmacosx-version-min=$MIN_MACOS --extra-ldflags=-mmacosx-version-min=$MIN_MACOS"
-STAMP="$VERSION $SHA256 $CONFIGURE"
+# configure records its line in avcodec_configuration(); installing through NEUTRAL, a symlink to OUT, keeps the checkout
+# path out of the shipped dylibs.
+NEUTRAL=/tmp/video-editor-ffmpeg-macos
+STAMP="$VERSION $SHA256 neutral-prefix-v1 $CONFIGURE"
 
 if [ -f "$OUT/lib/libavcodec.dylib" ] && [ "$(cat "$OUT/stamp.txt" 2>/dev/null)" = "$STAMP" ]; then
   echo "build-ffmpeg-shared: $OUT is already FFmpeg $VERSION built this way"
@@ -46,10 +49,12 @@ fi
 
 SRC="$WORK/ffmpeg-$VERSION"
 rm -rf "$SRC" "$OUT"
+mkdir -p "$OUT"
+ln -sfn "$OUT" "$NEUTRAL"
 tar -xJf "$TARBALL" -C "$WORK"
 jobs=${FFMPEG_JOBS:-$(sysctl -n hw.ncpu)}
 # shellcheck disable=SC2086
-(cd "$SRC" && ./configure --prefix="$OUT" $CONFIGURE && make -j"$jobs" && make install)
+(cd "$SRC" && ./configure --prefix="$NEUTRAL" $CONFIGURE && make -j"$jobs" && make install)
 
 license=$(sed -n 's/^#define FFMPEG_LICENSE "\(.*\)"/\1/p' "$SRC/config.h")
 if [ "$license" != "LGPL version 2.1 or later" ]; then

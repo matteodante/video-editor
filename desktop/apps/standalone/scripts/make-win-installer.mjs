@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { appVersion, assertBundledVersion } from './app-version.mjs'
+import { writeInstallerManifest } from './build-info.mjs'
 
 if (process.platform !== 'win32') {
   console.error('package:win-installer only runs on Windows')
@@ -131,4 +132,5 @@ if (size <= 0) {
   throw new Error(`Installer is empty: ${installerPath}`)
 }
 
+writeInstallerManifest(installerPath, path.join(appBundle, 'resources', 'app', 'build-info.json'))
 console.log(`Built ${installerPath} (${(size / (1024 * 1024)).toFixed(1)} MB)`)
