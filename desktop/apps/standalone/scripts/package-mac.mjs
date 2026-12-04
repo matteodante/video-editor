@@ -336,9 +336,10 @@ plutilReplace('CFBundleVersion', appVersion)
 plutilReplace('LSApplicationCategoryType', 'public.app-category.video')
 plutilReplace('NSMicrophoneUsageDescription', 'Video Editor uses the microphone to record voiceover clips.')
 
-if (generateIcns(path.join(resourcesDir, 'electron.icns'))) {
-  plutilReplace('CFBundleIconFile', 'electron.icns')
+if (!generateIcns(path.join(resourcesDir, 'electron.icns'))) {
+  throw new Error('Could not make the app icon: it needs Google Chrome (or CHROME_PATH) and the app-icon.svg, and would otherwise ship Electron\'s icon')
 }
+plutilReplace('CFBundleIconFile', 'electron.icns')
 
 for (const unusedKey of [
   'ElectronAsarIntegrity',
