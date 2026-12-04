@@ -15,11 +15,11 @@ This page holds every benchmark number of `video-editor`: what was measured, on 
 
 | Export | Machine | video-editor | Peak memory | Against the other editors |
 |---|---|---:|---:|---|
-| 10-bit delivery file | Apple M4 | 11.6 s | 782 MB resident | 3.2x faster than FilmCraft (H.264 High 10). |
+| 10-bit delivery file | Apple M4 | 10.2 s | 708 MB resident | 1.7x faster than FilmCraft (H.264 High 10). |
 | 10-bit delivery file | RTX 5070 Ti | 6.0 s | 5,549 MB committed | 2.8x faster than FilmCraft (H.264 High 10). |
-| 10-bit master | Apple M4 | 12.0 s | 872 MB resident | 2.5x faster than FilmCraft and 4.0x faster than EffectCraft. |
+| 10-bit master | Apple M4 | 9.9 s | 731 MB resident | 1.3x faster than FilmCraft and 4.0x faster than EffectCraft. |
 | 10-bit master | RTX 5070 Ti | not measured |  | Not measured: video-editor exports ProRes only on macOS. |
-| 8-bit delivery file | Apple M4 | 11.5 s | 795 MB resident | 1.1x slower than FilmCraft and 3.6x faster than EffectCraft. |
+| 8-bit delivery file | Apple M4 | 10.0 s | 708 MB resident | 1.1x slower than FilmCraft and 3.5x faster than EffectCraft. |
 | 8-bit delivery file | RTX 5070 Ti | 5.9 s | 5,015 MB committed | 1.4x faster than FilmCraft and 7.4x faster than EffectCraft. |
 
 **Peak memory is not counted the same way on these machines.** Apple M4 counts the resident memory of the largest process and RTX 5070 Ti counts the memory committed by the whole process tree. Compare the memory of two editors on one machine, never the memory of one editor on two machines.
@@ -34,12 +34,12 @@ A ratio compares `video-editor` with one other editor that wrote a file of the s
 
 | Machine | CPU | GPU | Memory | System | Suites run | Where the numbers come from |
 |---|---|---|---:|---|---|---|
-| **Apple M4** | Apple M4, 10 logical cores | Apple M4 integrated GPU | 16 GB | macOS (darwin 27.2.0, arm64) | timeline against other editors<br>one clip against ffmpeg alone | copied from the tables published earlier (the raw report was not kept) |
+| **Apple M4** | Apple M4, 10 logical cores | Apple M4 (10-core GPU) | 16 GB | macOS 27.2.1 | timeline against other editors<br>one clip against ffmpeg alone | the raw report of the run |
 | **RTX 5070 Ti** | AMD Ryzen 7 9800X3D, 16 logical cores | NVIDIA GeForce RTX 5070 Ti | 31 GB | Windows 11 Pro (10.0.26300) | timeline against other editors<br>one clip against ffmpeg alone | the raw report of the run |
 
-- **Apple M4, timeline suite:** 1 warmup and 5 timed runs of each export, against FilmCraft 0.21 and EffectCraft 0.26. Load average 10.05 7.87 6.15 before and 8.72 10.48 10.14 after.
+- **Apple M4, timeline suite:** 1 warmup and 5 timed runs of each export, against FilmCraft 0.21 and EffectCraft 0.26. The script generated its clips. Load average 4.96 4.59 2.93 before and 4.13 5.78 5.51 after. Before each timed run, a 2-second sample found at most 5% of the CPU busy. That gate does not look at the GPU or at the load during a run.
 - **RTX 5070 Ti, timeline suite:** 1 warmup and 5 timed runs of each export, against FilmCraft 0.21 and EffectCraft 0.26. The script generated its clips. 14% of the CPU was busy with other work before and 2% after. Before each timed run, a 2-second sample found at most 5% of the CPU busy. That gate does not look at the GPU or at the load during a run.
-- **Apple M4, one-clip suite:** real footage, 3840x2880 hevc `yuv420p10le` at 59.94 fps. Load average 2.26 2.20 2.32 at the start.
+- **Apple M4, one-clip suite:** real footage, 3840x2880 hevc `yuv420p10le` at 59.94 fps. Load average 3.88 5.70 5.49 at the start. Before each timed run, a 2-second sample found at most 5% of the CPU busy. That gate does not look at the GPU or at the load during a run.
 - **RTX 5070 Ti, one-clip suite:** real footage, 3840x2880 hevc `yuv420p10le` at 59.94 fps. 1% of the CPU was busy with other work before and 1% after. Before each timed run, a 2-second sample found at most 5% of the CPU busy. That gate does not look at the GPU or at the load during a run.
 - **One-clip suite, across machines:** each machine read a clip of the same format. The reports record the format and not the file, so it may not be the same clip.
 
@@ -61,11 +61,11 @@ Each editor gets the same three jobs. The table shows how each job was requested
 
 | Export | `video-editor` | FilmCraft CLI | EffectCraft CLI |
 |---|---|---|---|
-| 10-bit delivery file | `hevc_main10`, 60 Mbps asked | `--format hevc` with 60 Mbps asked, and the `H.264 High 10 Master` preset with the preset's own bitrate | `--format hevc --profile main10`, on a short test clip only |
+| 10-bit delivery file | `hevc_main10`, 60 Mbps asked | `--format hevc` with 60 Mbps asked, and the `H.264 High 10 Master` preset with the preset's own bitrate | omitted (software HEVC Main 10 too slow for full timeline runs) |
 | 10-bit master | `prores_422_hq` | the `Apple ProRes 422 HQ` preset | `--format prores --prores hq` |
 | 8-bit delivery file | `h264`, 60 Mbps asked | the `High Quality 2160p 4K` preset with the preset's own bitrate | `--format h264` with 60 Mbps asked |
 
-The editors do not write the same bitrate, even where the script asked each for 60 Mbps. The tables below print the bitrate that `ffprobe` read from each file. A report copied from an older page has none, and its rows read "not recorded".
+The editors do not write the same bitrate, even where the script asked each for 60 Mbps. The tables below print the bitrate that `ffprobe` read from each file (when a machine's report omits bitrate, the cell reads "not recorded").
 
 `video-editor` writes ProRes on macOS only. On another system its ProRes row reads "not measured", and the other editors' ProRes exports stand without a ratio.
 
@@ -77,15 +77,14 @@ The editors do not write the same bitrate, even where the script asked each for 
 
 | Machine | Export | File written (ffprobe) | Bitrate of the file | Time, median (lowest to highest) | fps | Peak memory | CPU time |
 |---|---|---|---:|---:|---:|---:|---:|
-| Apple M4 | **video-editor, HEVC Main 10** | hevc Main 10, `yuv420p10le` | not recorded | 11.61 s (11.51 s to 11.61 s) | 46.5 | 782 MB resident | 5.22 s |
-| Apple M4 | FilmCraft 0.21, HEVC hardware | hevc Main, `yuv420p` **(8-bit)** | not recorded | 10.35 s (10.23 s to 10.40 s) | 52.2 | 3,859 MB resident | 20.93 s |
-| Apple M4 | FilmCraft 0.21, H.264 High 10 | h264 High 10, `yuv420p10le` | not recorded | 37.23 s (37.13 s to 37.79 s) | 14.5 | 4,033 MB resident | 282.22 s |
-| Apple M4 | EffectCraft 0.26, HEVC Main 10 software | hevc Main 10, `yuv420p10le` | not recorded | timeline not timed: 80.59 s for a 60-frame test clip | 0.74 | 6,876 MB resident | 103.49 s |
+| Apple M4 | **video-editor, HEVC Main 10** | hevc Main 10, `yuv420p10le` | 23.3 Mbps | 10.22 s (10.20 s to 10.24 s) | 52.8 | 708 MB resident | 5.61 s |
+| Apple M4 | FilmCraft 0.21, HEVC hardware | hevc Main, `yuv420p` **(8-bit)** | 23.0 Mbps | 9.61 s (9.61 s to 9.62 s) | 56.2 | 3,668 MB resident | 11.73 s |
+| Apple M4 | FilmCraft 0.21, H.264 High 10 | h264 High 10, `yuv420p10le` | 33.0 Mbps | 17.21 s (16.89 s to 17.33 s) | 31.4 | 3,778 MB resident | 112.62 s |
 | RTX 5070 Ti | **video-editor, HEVC Main 10** | hevc Main 10, `yuv420p10le` | 22.4 Mbps | 6.03 s (6.00 s to 6.27 s) | 89.5 | 5,549 MB committed | 7.50 s |
 | RTX 5070 Ti | FilmCraft 0.21, HEVC hardware | hevc Main, `yuv420p` **(8-bit)** | 27.6 Mbps | 6.44 s (6.24 s to 7.12 s) | 83.8 | 7,347 MB committed | 20.72 s |
 | RTX 5070 Ti | FilmCraft 0.21, H.264 High 10 | h264 High 10, `yuv420p10le` | 33.2 Mbps | 16.84 s (16.46 s to 17.97 s) | 32.1 | 6,839 MB committed | 156.41 s |
 
-**video-editor on Apple M4.** It finishes 3.2x faster than FilmCraft (H.264 High 10). It uses 5.2x less memory than FilmCraft (H.264 High 10). It uses 54x less CPU time than FilmCraft (H.264 High 10). FilmCraft 0.21 (HEVC hardware) finished sooner, but its file is 8-bit, so these ratios leave it out.
+**video-editor on Apple M4.** It finishes 1.7x faster than FilmCraft (H.264 High 10). It uses 5.3x less memory than FilmCraft (H.264 High 10). It uses 20x less CPU time than FilmCraft (H.264 High 10). FilmCraft 0.21 (HEVC hardware) finished sooner, but its file is 8-bit, so these ratios leave it out.
 
 **video-editor on RTX 5070 Ti.** It finishes 2.8x faster than FilmCraft (H.264 High 10). It uses 1.2x less memory than FilmCraft (H.264 High 10). It uses 21x less CPU time than FilmCraft (H.264 High 10).
 
@@ -93,27 +92,27 @@ The editors do not write the same bitrate, even where the script asked each for 
 
 | Machine | Export | File written (ffprobe) | Bitrate of the file | Time, median (lowest to highest) | fps | Peak memory | CPU time |
 |---|---|---|---:|---:|---:|---:|---:|
-| Apple M4 | **video-editor, ProRes 422 HQ** | prores HQ, `yuv422p10le` | not recorded | 11.98 s (11.90 s to 12.26 s) | 45.1 | 872 MB resident | 6.66 s |
-| Apple M4 | FilmCraft 0.21, ProRes 422 HQ | prores HQ, `yuv422p10le` | not recorded | 30.32 s (29.98 s to 30.39 s) | 17.8 | 3,569 MB resident | 250.65 s |
-| Apple M4 | EffectCraft 0.26, ProRes 422 HQ | prores HQ, `yuv422p10le` | not recorded | 47.96 s (47.64 s to 48.99 s) | 11.3 | 6,838 MB resident | 382.08 s |
+| Apple M4 | **video-editor, ProRes 422 HQ** | prores HQ, `yuv422p10le` | 553 Mbps | 9.90 s (9.85 s to 9.91 s) | 54.6 | 731 MB resident | 5.20 s |
+| Apple M4 | FilmCraft 0.21, ProRes 422 HQ | prores HQ, `yuv422p10le` | 608 Mbps | 12.38 s (12.31 s to 12.56 s) | 43.6 | 3,611 MB resident | 89.11 s |
+| Apple M4 | EffectCraft 0.26, ProRes 422 HQ | prores HQ, `yuv422p10le` | 517 Mbps | 39.30 s (39.18 s to 48.19 s) | 13.7 | 6,636 MB resident | 175.23 s |
 | RTX 5070 Ti | FilmCraft 0.21, ProRes 422 HQ | prores HQ, `yuv422p10le` | 608 Mbps | 14.64 s (14.49 s to 14.68 s) | 36.9 | 6,618 MB committed | 140.13 s |
 | RTX 5070 Ti | EffectCraft 0.26, ProRes 422 HQ | prores HQ, `yuv422p10le` | 530 Mbps | 53.26 s (52.64 s to 54.80 s) | 10.1 | 9,038 MB committed | 328.86 s |
 | RTX 5070 Ti | **video-editor, ProRes 422 HQ** |  |  | not measured: video-editor exports ProRes only on macOS ("Apple ProRes hardware export is only available on macOS") |  |  |  |
 
-**video-editor on Apple M4.** It finishes 2.5x faster than FilmCraft and 4.0x faster than EffectCraft. It uses 4.1x less memory than FilmCraft and 7.8x less memory than EffectCraft. It uses 38x less CPU time than FilmCraft and 57x less CPU time than EffectCraft.
+**video-editor on Apple M4.** It finishes 1.3x faster than FilmCraft and 4.0x faster than EffectCraft. It uses 4.9x less memory than FilmCraft and 9.1x less memory than EffectCraft. It uses 17x less CPU time than FilmCraft and 34x less CPU time than EffectCraft.
 
 ### 8-bit delivery file (H.264 High, AAC audio)
 
 | Machine | Export | File written (ffprobe) | Bitrate of the file | Time, median (lowest to highest) | fps | Peak memory | CPU time |
 |---|---|---|---:|---:|---:|---:|---:|
-| Apple M4 | **video-editor, H.264 High** | h264 High, `yuv420p` | not recorded | 11.48 s (11.40 s to 11.50 s) | 47.0 | 795 MB resident | 5.26 s |
-| Apple M4 | FilmCraft 0.21, H.264 hardware | h264 High, `yuv420p` | not recorded | 10.13 s (10.02 s to 10.27 s) | 53.3 | 3,804 MB resident | 20.92 s |
-| Apple M4 | EffectCraft 0.26, H.264 software | h264 High, `yuv420p` | not recorded | 41.04 s (40.85 s to 41.20 s) | 13.2 | 6,454 MB resident | 274.03 s |
+| Apple M4 | **video-editor, H.264 High** | h264 High, `yuv420p` | 23.4 Mbps | 9.96 s (9.95 s to 10.06 s) | 54.2 | 708 MB resident | 5.29 s |
+| Apple M4 | FilmCraft 0.21, H.264 hardware | h264 High, `yuv420p` | 19.0 Mbps | 9.25 s (9.24 s to 9.29 s) | 58.4 | 3,566 MB resident | 11.75 s |
+| Apple M4 | EffectCraft 0.26, H.264 software | h264 High, `yuv420p` | 29.7 Mbps | 35.11 s (34.87 s to 35.26 s) | 15.4 | 6,274 MB resident | 150.17 s |
 | RTX 5070 Ti | **video-editor, H.264 High** | h264 High, `yuv420p` | 26.8 Mbps | 5.94 s (5.90 s to 5.97 s) | 90.8 | 5,015 MB committed | 8.25 s |
 | RTX 5070 Ti | FilmCraft 0.21, H.264 hardware | h264 High, `yuv420p` | 27.6 Mbps | 8.13 s (7.97 s to 8.19 s) | 66.4 | 7,431 MB committed | 20.17 s |
 | RTX 5070 Ti | EffectCraft 0.26, H.264 software | h264 High, `yuv420p` | 29.4 Mbps | 43.90 s (43.12 s to 44.07 s) | 12.3 | 7,440 MB committed | 265.08 s |
 
-**video-editor on Apple M4.** It finishes 1.1x slower than FilmCraft and 3.6x faster than EffectCraft. It uses 4.8x less memory than FilmCraft and 8.1x less memory than EffectCraft. It uses 4.0x less CPU time than FilmCraft and 52x less CPU time than EffectCraft.
+**video-editor on Apple M4.** It finishes 1.1x slower than FilmCraft and 3.5x faster than EffectCraft. It uses 5.0x less memory than FilmCraft and 8.9x less memory than EffectCraft. It uses 2.2x less CPU time than FilmCraft and 28x less CPU time than EffectCraft.
 
 **video-editor on RTX 5070 Ti.** It finishes 1.4x faster than FilmCraft and 7.4x faster than EffectCraft. It uses 1.5x less memory than FilmCraft and 1.5x less memory than EffectCraft. It uses 2.4x less CPU time than FilmCraft and 32x less CPU time than EffectCraft.
 
@@ -143,9 +142,9 @@ The script also sends frames of the first clip through `ffmpeg` alone, with no g
 
 | Machine | Encoder | Decoded | Frames | fps | Time | Peak memory | CPU time |
 |---|---|---|---:|---:|---:|---:|---:|
-| Apple M4 | ffmpeg hevc_videotoolbox, 10-bit | on the CPU | 240 | 55.4 | 4.33 s | 999 MB resident | 14.22 s |
-| Apple M4 | ffmpeg prores_videotoolbox, HQ | on the CPU | 240 | 105.7 | 2.27 s | 1,040 MB resident | 18.59 s |
-| Apple M4 | ffmpeg h264_videotoolbox | on the CPU | 240 | 56.6 | 4.24 s | 939 MB resident | 14.22 s |
+| Apple M4 | ffmpeg hevc_videotoolbox, 10-bit | with VideoToolbox | 240 | 55.7 | 4.31 s | 1,036 MB resident | 2.82 s |
+| Apple M4 | ffmpeg prores_videotoolbox, HQ | with VideoToolbox | 240 | 169.0 | 1.42 s | 1,044 MB resident | 1.39 s |
+| Apple M4 | ffmpeg h264_videotoolbox | with VideoToolbox | 240 | 57.4 | 4.18 s | 974 MB resident | 7.84 s |
 | RTX 5070 Ti | ffmpeg hevc_nvenc, 10-bit | with D3D11VA | 240 | 115.8 | 2.07 s | 3,032 MB committed | 1.47 s |
 | RTX 5070 Ti | ffmpeg prores_ks on the CPU, HQ | with D3D11VA | 240 | 22.1 | 10.87 s | 2,177 MB committed | 163.22 s |
 | RTX 5070 Ti | ffmpeg h264_nvenc | with D3D11VA | 240 | 124.5 | 1.93 s | 2,601 MB committed | 2.59 s |
@@ -177,10 +176,10 @@ The two `ffmpeg` rows are a reference: the same clip through a tool that many pe
 
 | Machine | Job | Frames | fps, median (lowest to highest) | Runs | Time | Speed against real time | File |
 |---|---|---:|---:|---:|---:|---:|---:|
-| Apple M4 | **4K 10-bit graded export**<br>colour wheels, vignette, AAC audio | 600 (10.01 s) | 55.44 (53.90 to 55.54) | 5 | 10.82 s | 0.92x | 149.92 MB |
-| Apple M4 | **Optical-flow speed ramp with 180° motion blur**<br>1080x1920 at 59.94 fps, 10-bit HEVC, graded | 300 (5.01 s) | 24.91 (24.72 to 24.94) | 5 | 12.04 s | 0.42x | 19.10 MB |
-| Apple M4 | ffmpeg alone, hardware encoder<br>hevc_videotoolbox, no grading, decoded on the CPU | 600 (10.01 s) | 55.97 (55.38 to 56.52) | 5 | 10.72 s |  | 150.26 MB |
-| Apple M4 | ffmpeg alone, CPU encoder<br>libx265 medium, no grading, decoded on the CPU | 600 (10.01 s) | 5.92 (5.90 to 5.97) | 3 | 101.29 s |  | 170.05 MB |
+| Apple M4 | **4K 10-bit graded export**<br>colour wheels, vignette, AAC audio | 600 (10.01 s) | 57.39 (57.32 to 57.44) | 5 | 10.46 s | 0.96x | 149.92 MB |
+| Apple M4 | **Optical-flow speed ramp with 180° motion blur**<br>1080x1920 at 59.94 fps, 10-bit HEVC, graded | 300 (5.00 s) | 26.17 (25.24 to 26.28) | 5 | 11.46 s | 0.44x | 19.10 MB |
+| Apple M4 | ffmpeg alone, hardware encoder<br>hevc_videotoolbox, no grading, decoded with VideoToolbox | 600 (10.01 s) | 57.14 (57.14 to 57.20) | 5 | 10.50 s |  | 150.26 MB |
+| Apple M4 | ffmpeg alone, CPU encoder<br>libx265 medium, no grading, decoded on the CPU | 600 (10.01 s) | 6.13 (6.12 to 6.14) | 3 | 97.80 s |  | 170.05 MB |
 | RTX 5070 Ti | **4K 10-bit graded export**<br>colour wheels, vignette, AAC audio | 600 (10.01 s) | 108.50 (108.03 to 108.69) | 5 | 5.53 s | 1.81x | 152.38 MB |
 | RTX 5070 Ti | **Optical-flow speed ramp with 180° motion blur**<br>1080x1920 at 59.94 fps, 10-bit HEVC, graded | 300 (5.00 s) | 144.70 (143.33 to 145.52) | 5 | 2.07 s | 2.41x | 14.91 MB |
 | RTX 5070 Ti | ffmpeg alone, hardware encoder<br>hevc_nvenc, no grading, decoded with D3D11VA | 600 (10.01 s) | 129.07 (128.74 to 129.37) | 5 | 4.65 s |  | 154.53 MB |
@@ -199,7 +198,7 @@ Each cell is the median of the timed runs. The lowest and the highest run stand 
 ### The timeline suite
 
 1. **Each export runs in its own process.** No editor starts with the caches of another.
-2. **One warmup, then turns.** The script throws away the first run of each editor. In each timed round the editors then run one after another, and the order rotates from round to round: `A, B, C`, then `B, C, A`. So every editor runs under the same background load and drift. Where a report holds an idle gate, each timed run also waits for a quiet CPU first, and the machines section gives that gate. The load does not cost each editor the same time: see "An idle machine" under [What was not measured](#what-was-not-measured).
+2. **One warmup, then turns.** The script throws away the first run of each editor. In each timed round the editors then run one after another, and the order rotates from round to round: `A, B, C`, then `B, C, A`. So every editor runs under the same background load and drift. Where a report holds an idle gate, each timed run also waits for a quiet CPU first, and the machines section gives that gate. The load does not cost each editor the same time: see "Load during a run" under [What was not measured](#what-was-not-measured).
 3. **The time is the whole process.** It runs from the start of the process to its exit, so it includes project load, decode, render, encode, and file write.
 4. **Memory and CPU time come from the system.** Each system counts them in its own way, and the table under this list says how each machine did. CPU time adds up all cores, so it can be longer than the time on the clock. When a report has no such figure for an editor, the table says "not measured" and the chart leaves the bar out.
 5. **The script checks every file.** `ffprobe` must find a 3840x2160 video stream, a frame count within 2 of 540, and an audio stream. The `signalstats` filter of `ffmpeg` then reads the brightness at 1.5 s, 4.5 s, and 7.5 s, one point inside each clip, to prove that the picture is not black. A failed check stops the benchmark.
@@ -209,7 +208,7 @@ Each cell is the median of the timed runs. The lowest and the highest run stand 
 
 | Machine | Timed with | CPU time counts | Peak memory counts |
 |---|---|---|---|
-| **Apple M4** | `/usr/bin/time -l` | user and system time of the editor process and the children it waited for | maximum resident set size (ru_maxrss) |
+| **Apple M4** | `/usr/bin/time -l` | user+sys of the contender process and the children it waited for | maximum resident set size (ru_maxrss) |
 | **RTX 5070 Ti** | `scripts/bench-wintime.py (Windows job object)` | TotalUserTime+TotalKernelTime of every process in the job (the whole tree) | PeakJobMemoryUsed: peak private memory committed by the whole tree at one time (commit, not resident set; GPU VRAM is not counted). rootPeakWorkingSetMb is the top process peak working set |
 
 **Peak memory is not counted the same way on these machines.** Apple M4 counts the resident memory of the largest process and RTX 5070 Ti counts the memory committed by the whole process tree. Compare the memory of two editors on one machine, never the memory of one editor on two machines.
@@ -255,14 +254,13 @@ Nobody attached a profiler on either machine. These explanations come from the d
 A machine that reads "not yet" has no number anywhere on this page. The list below names the other gaps.
 
 - **DaVinci Resolve and other editors without a scripted export.** The free edition of DaVinci Resolve keeps external scripting for the paid Studio edition, so the script cannot drive it. A hand-timed export does not compare with a scripted median, so this page has no such row.
-- **EffectCraft's 10-bit HEVC on the full timeline.** Its software HEVC Main 10 encoder was too slow to run the timeline five times. The 10-bit delivery table shows the one short test clip that it encoded on the Apple M4. The page that first published that figure printed no number of runs and no range, so this page has neither. The RTX 5070 Ti run did not repeat that test.
+- **EffectCraft's 10-bit HEVC on the full timeline.** Its software HEVC Main 10 encoder was too slow to run the 5-run timeline suite cleanly on either machine, so neither report includes an EffectCraft row in the 10-bit delivery table.
 - **Picture quality.** The editors did not write the same bitrate: the tables print the bitrate of each file where the report kept it. Nobody computed a quality score such as PSNR, SSIM, or VMAF. So this page says nothing about which file looks better, and a faster export is not a better file.
-- **One machine against the other.** The two machines stand side by side, but this page does not rank them. The reports do not show that both read the same files or ran the same build of `video-editor`, peak memory is counted in two ways, and the Apple M4 numbers are a copy of an older page. Compare the editors on one machine.
+- **One machine against the other.** The two machines stand side by side, but this page does not rank them. Peak memory is counted in two ways (`ru_maxrss` on macOS vs process-tree committed memory on Windows), and VideoToolbox vs NVENC decode/encode pipelines differ. Compare the editors on one machine.
 - **GPU memory, power, and heat.** Peak memory counts system memory only, in the way the method section gives for each machine. This page has no figure for GPU memory, power draw, or temperature.
 - **Playback and editing.** The scripts time exports only. They say nothing about how the timeline plays or how the interface responds.
 - **Longer and heavier work.** The timeline lasts 9 seconds and the clips last 10 and 5 seconds. Nothing here covers a long edit, 8K, HDR, or many tracks.
-- **An idle machine.** The Apple M4 runs had no idle gate, and the load average in the machines section shows that the machine was busy during the timeline suite. The editors took turns, so each one met the same load. But a busy CPU costs an export that runs on the CPU more than one that runs on the GPU, so on the Apple M4 the load may have widened the gap between `video-editor` and the software exports of the other editors. Read those ratios as approximate. On the RTX 5070 Ti each timed run waited for a quiet CPU, as the machines section says, but nothing recorded what else ran during a run.
-- **Single runs on the Apple M4.** Its numbers were copied from the tables that this page published before the scripts kept their raw reports. The single runs are gone, and so are the ranges of frame rate, memory, and CPU time, and the bitrate of each file.
+- **Load during a run.** On both the Apple M4 and the RTX 5070 Ti, every timed run waited for a 2-second CPU sample with at most 5% busy (see the machines section). That gate does not inspect the GPU or record what else ran during the export itself.
 - **Other systems.** No Linux machine, no Intel Mac, and no AMD or Intel GPU has run the suites.
 
 ## Run it yourself

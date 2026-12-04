@@ -1,35 +1,59 @@
 {
-  "source": {
-    "kind": "transcribed",
-    "from": "docs/BENCHMARKS.md at commit e4bed56",
-    "note": "The raw --out-json report of this run was not kept. Every figure here is copied from the published tables: median and range of wall time, median fps, probed output format, median peak RSS and median CPU time. Whatever the page never printed is null: single runs, the ranges of fps, RSS and CPU time, the report's timestamp, the Node version, the addon file, the kind of media and the bitrate of each file."
-  },
-  "generatedAt": null,
+  "generatedAt": "2026-12-04T01:01:58.631Z",
   "machine": {
     "id": "macos-m4",
-    "label": "Apple M4",
-    "os": "macOS (darwin 27.2.0, arm64)",
+    "label": "Apple M4 (macOS)",
+    "os": "macOS 27.2.1",
     "cpu": "Apple M4",
-    "gpu": "Apple M4 integrated GPU",
+    "gpu": "Apple M4 (10-core GPU)",
     "ramGb": 16,
     "platform": "darwin",
     "arch": "arm64",
     "release": "27.2.0",
     "cpuModel": "Apple M4",
     "cpus": 10,
-    "loadAvgBefore": [10.05, 7.87, 6.15],
-    "loadAvgAfter": [8.72, 10.48, 10.14]
+    "loadAvgBefore": [
+      4.96,
+      4.59,
+      2.93
+    ],
+    "loadAvgAfter": [
+      4.13,
+      5.78,
+      5.51
+    ],
+    "gpuDriver": null,
+    "loadBefore": {
+      "cpuBusyPct": 1.6,
+      "gpu": null
+    },
+    "loadAfter": {
+      "cpuBusyPct": 2.2,
+      "gpu": null
+    }
+  },
+  "measurement": {
+    "wrapper": "/usr/bin/time -l",
+    "cpu": "user+sys of the contender process and the children it waited for",
+    "memory": "maximum resident set size (ru_maxrss)"
   },
   "versions": {
-    "node": null,
-    "filmcraft": "v0.21.0",
-    "effectcraft": "v0.26.0"
+    "node": "v24.14.0",
+    "filmcraft": "filmcraft-cli 0.21.0",
+    "effectcraft": "effectcraft-cli 0.26.0",
+    "ffmpeg": "ffmpeg version 9.0.2 Copyright (c) 2000-2026 the FFmpeg developers"
   },
   "config": {
     "runs": 5,
     "warmup": 1,
-    "addon": null,
-    "media": null
+    "addon": "editor_bridge.node",
+    "media": "synthetic"
+  },
+  "idleGate": {
+    "maxCpuBusyPct": 5,
+    "attempts": 40,
+    "sampleSec": 2,
+    "pauseSec": 3
   },
   "workloads": [
     {
@@ -40,40 +64,617 @@
         {
           "id": "video-editor-hevc10",
           "label": "video-editor (HEVC Main 10)",
-          "trials": [],
-          "verifiedOutput": { "codec": "hevc", "profile": "Main 10", "pixFmt": "yuv420p10le" },
+          "trials": [
+            {
+              "round": 1,
+              "wallSec": 10.21,
+              "fps": 52.89,
+              "userCpuSec": 2.31,
+              "sysCpuSec": 3.66,
+              "totalCpuSec": 5.97,
+              "peakRssMb": 732.9,
+              "idle": {
+                "cpuBusyPct": 1.7,
+                "attempts": 2,
+                "waitedSec": 7
+              },
+              "probed": {
+                "codec": "hevc",
+                "profile": "Main 10",
+                "pixFmt": "yuv420p10le",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 540,
+                "duration": 9.009,
+                "audioCodec": "aac",
+                "bitRateMbps": 23.3,
+                "sizeMb": 25.04,
+                "yavgSegments": [
+                  487.81,
+                  379.59,
+                  214.8
+                ]
+              }
+            },
+            {
+              "round": 2,
+              "wallSec": 10.24,
+              "fps": 52.73,
+              "userCpuSec": 2.17,
+              "sysCpuSec": 3.29,
+              "totalCpuSec": 5.46,
+              "peakRssMb": 708.9,
+              "idle": {
+                "cpuBusyPct": 3,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "hevc",
+                "profile": "Main 10",
+                "pixFmt": "yuv420p10le",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 540,
+                "duration": 9.009,
+                "audioCodec": "aac",
+                "bitRateMbps": 23.3,
+                "sizeMb": 25.04,
+                "yavgSegments": [
+                  487.81,
+                  379.59,
+                  214.8
+                ]
+              }
+            },
+            {
+              "round": 3,
+              "wallSec": 10.2,
+              "fps": 52.94,
+              "userCpuSec": 2.28,
+              "sysCpuSec": 3.33,
+              "totalCpuSec": 5.61,
+              "peakRssMb": 707.4,
+              "idle": {
+                "cpuBusyPct": 1.6,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "hevc",
+                "profile": "Main 10",
+                "pixFmt": "yuv420p10le",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 540,
+                "duration": 9.009,
+                "audioCodec": "aac",
+                "bitRateMbps": 23.3,
+                "sizeMb": 25.04,
+                "yavgSegments": [
+                  487.81,
+                  379.59,
+                  214.8
+                ]
+              }
+            },
+            {
+              "round": 4,
+              "wallSec": 10.22,
+              "fps": 52.84,
+              "userCpuSec": 2.23,
+              "sysCpuSec": 3.26,
+              "totalCpuSec": 5.49,
+              "peakRssMb": 707.7,
+              "idle": {
+                "cpuBusyPct": 1.6,
+                "attempts": 2,
+                "waitedSec": 7
+              },
+              "probed": {
+                "codec": "hevc",
+                "profile": "Main 10",
+                "pixFmt": "yuv420p10le",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 540,
+                "duration": 9.009,
+                "audioCodec": "aac",
+                "bitRateMbps": 23.3,
+                "sizeMb": 25.04,
+                "yavgSegments": [
+                  487.81,
+                  379.59,
+                  214.8
+                ]
+              }
+            },
+            {
+              "round": 5,
+              "wallSec": 10.24,
+              "fps": 52.73,
+              "userCpuSec": 2.44,
+              "sysCpuSec": 3.46,
+              "totalCpuSec": 5.9,
+              "peakRssMb": 702.6,
+              "idle": {
+                "cpuBusyPct": 2.3,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "hevc",
+                "profile": "Main 10",
+                "pixFmt": "yuv420p10le",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 540,
+                "duration": 9.009,
+                "audioCodec": "aac",
+                "bitRateMbps": 23.3,
+                "sizeMb": 25.04,
+                "yavgSegments": [
+                  487.81,
+                  379.59,
+                  214.8
+                ]
+              }
+            }
+          ],
+          "verifiedOutput": {
+            "codec": "hevc",
+            "profile": "Main 10",
+            "pixFmt": "yuv420p10le",
+            "width": 3840,
+            "height": 2160,
+            "nbFrames": 540,
+            "duration": 9.009,
+            "audioCodec": "aac",
+            "bitRateMbps": 23.3,
+            "sizeMb": 25.04,
+            "yavgSegments": [
+              487.81,
+              379.59,
+              214.8
+            ]
+          },
           "summary": {
-            "wallSec": { "runs": 5, "median": 11.61, "min": 11.51, "max": 11.61 },
-            "fps": { "runs": 5, "median": 46.5, "min": null, "max": null },
-            "peakRssMb": { "runs": 5, "median": 782, "min": null, "max": null },
-            "totalCpuSec": { "runs": 5, "median": 5.22, "min": null, "max": null }
+            "wallSec": {
+              "runs": 5,
+              "median": 10.22,
+              "min": 10.2,
+              "max": 10.24
+            },
+            "fps": {
+              "runs": 5,
+              "median": 52.84,
+              "min": 52.73,
+              "max": 52.94
+            },
+            "peakRssMb": {
+              "runs": 5,
+              "median": 707.7,
+              "min": 702.6,
+              "max": 732.9
+            },
+            "totalCpuSec": {
+              "runs": 5,
+              "median": 5.61,
+              "min": 5.46,
+              "max": 5.97
+            }
           }
         },
         {
           "id": "filmcraft-hevc-auto",
           "label": "FilmCraft (HEVC auto - drops to 8-bit)",
-          "trials": [],
-          "verifiedOutput": { "codec": "hevc", "profile": "Main", "pixFmt": "yuv420p" },
+          "trials": [
+            {
+              "round": 1,
+              "wallSec": 9.62,
+              "fps": 56.13,
+              "userCpuSec": 8.54,
+              "sysCpuSec": 3.32,
+              "totalCpuSec": 11.86,
+              "peakRssMb": 3435.5,
+              "idle": {
+                "cpuBusyPct": 2,
+                "attempts": 2,
+                "waitedSec": 7
+              },
+              "probed": {
+                "codec": "hevc",
+                "profile": "Main",
+                "pixFmt": "yuv420p",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 540,
+                "duration": 9.009,
+                "audioCodec": "aac",
+                "bitRateMbps": 23,
+                "sizeMb": 24.75,
+                "yavgSegments": [
+                  123.01,
+                  95.79,
+                  53.82
+                ]
+              }
+            },
+            {
+              "round": 2,
+              "wallSec": 9.61,
+              "fps": 56.19,
+              "userCpuSec": 8.59,
+              "sysCpuSec": 3.22,
+              "totalCpuSec": 11.81,
+              "peakRssMb": 3785.3,
+              "idle": {
+                "cpuBusyPct": 1.4,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "hevc",
+                "profile": "Main",
+                "pixFmt": "yuv420p",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 540,
+                "duration": 9.009,
+                "audioCodec": "aac",
+                "bitRateMbps": 23,
+                "sizeMb": 24.75,
+                "yavgSegments": [
+                  123.01,
+                  95.79,
+                  53.82
+                ]
+              }
+            },
+            {
+              "round": 3,
+              "wallSec": 9.62,
+              "fps": 56.13,
+              "userCpuSec": 8.5,
+              "sysCpuSec": 3.23,
+              "totalCpuSec": 11.73,
+              "peakRssMb": 3667.5,
+              "idle": {
+                "cpuBusyPct": 2,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "hevc",
+                "profile": "Main",
+                "pixFmt": "yuv420p",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 540,
+                "duration": 9.009,
+                "audioCodec": "aac",
+                "bitRateMbps": 23,
+                "sizeMb": 24.75,
+                "yavgSegments": [
+                  123.01,
+                  95.79,
+                  53.82
+                ]
+              }
+            },
+            {
+              "round": 4,
+              "wallSec": 9.61,
+              "fps": 56.19,
+              "userCpuSec": 8.49,
+              "sysCpuSec": 3.21,
+              "totalCpuSec": 11.7,
+              "peakRssMb": 3508.6,
+              "idle": {
+                "cpuBusyPct": 4.9,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "hevc",
+                "profile": "Main",
+                "pixFmt": "yuv420p",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 540,
+                "duration": 9.009,
+                "audioCodec": "aac",
+                "bitRateMbps": 23,
+                "sizeMb": 24.75,
+                "yavgSegments": [
+                  123.01,
+                  95.79,
+                  53.82
+                ]
+              }
+            },
+            {
+              "round": 5,
+              "wallSec": 9.61,
+              "fps": 56.19,
+              "userCpuSec": 8.44,
+              "sysCpuSec": 3.23,
+              "totalCpuSec": 11.67,
+              "peakRssMb": 3672.4,
+              "idle": {
+                "cpuBusyPct": 2,
+                "attempts": 2,
+                "waitedSec": 7
+              },
+              "probed": {
+                "codec": "hevc",
+                "profile": "Main",
+                "pixFmt": "yuv420p",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 540,
+                "duration": 9.009,
+                "audioCodec": "aac",
+                "bitRateMbps": 23,
+                "sizeMb": 24.75,
+                "yavgSegments": [
+                  123.01,
+                  95.79,
+                  53.82
+                ]
+              }
+            }
+          ],
+          "verifiedOutput": {
+            "codec": "hevc",
+            "profile": "Main",
+            "pixFmt": "yuv420p",
+            "width": 3840,
+            "height": 2160,
+            "nbFrames": 540,
+            "duration": 9.009,
+            "audioCodec": "aac",
+            "bitRateMbps": 23,
+            "sizeMb": 24.75,
+            "yavgSegments": [
+              123.01,
+              95.79,
+              53.82
+            ]
+          },
           "summary": {
-            "wallSec": { "runs": 5, "median": 10.35, "min": 10.23, "max": 10.4 },
-            "fps": { "runs": 5, "median": 52.2, "min": null, "max": null },
-            "peakRssMb": { "runs": 5, "median": 3859, "min": null, "max": null },
-            "totalCpuSec": { "runs": 5, "median": 20.93, "min": null, "max": null }
+            "wallSec": {
+              "runs": 5,
+              "median": 9.61,
+              "min": 9.61,
+              "max": 9.62
+            },
+            "fps": {
+              "runs": 5,
+              "median": 56.19,
+              "min": 56.13,
+              "max": 56.19
+            },
+            "peakRssMb": {
+              "runs": 5,
+              "median": 3667.5,
+              "min": 3435.5,
+              "max": 3785.3
+            },
+            "totalCpuSec": {
+              "runs": 5,
+              "median": 11.73,
+              "min": 11.67,
+              "max": 11.86
+            }
           }
         },
         {
           "id": "filmcraft-h264-10bit",
           "label": "FilmCraft (H.264 High 10 Master)",
-          "trials": [],
-          "verifiedOutput": { "codec": "h264", "profile": "High 10", "pixFmt": "yuv420p10le" },
+          "trials": [
+            {
+              "round": 1,
+              "wallSec": 17.3,
+              "fps": 31.21,
+              "userCpuSec": 105.9,
+              "sysCpuSec": 6.27,
+              "totalCpuSec": 112.17,
+              "peakRssMb": 3719.5,
+              "idle": {
+                "cpuBusyPct": 3.7,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "h264",
+                "profile": "High 10",
+                "pixFmt": "yuv420p10le",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 540,
+                "duration": 9.009,
+                "audioCodec": "aac",
+                "bitRateMbps": 33,
+                "sizeMb": 35.5,
+                "yavgSegments": [
+                  491.73,
+                  383.54,
+                  215.21
+                ]
+              }
+            },
+            {
+              "round": 2,
+              "wallSec": 16.89,
+              "fps": 31.97,
+              "userCpuSec": 106.37,
+              "sysCpuSec": 6.25,
+              "totalCpuSec": 112.62,
+              "peakRssMb": 3923.9,
+              "idle": {
+                "cpuBusyPct": 1.3,
+                "attempts": 2,
+                "waitedSec": 7
+              },
+              "probed": {
+                "codec": "h264",
+                "profile": "High 10",
+                "pixFmt": "yuv420p10le",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 540,
+                "duration": 9.009,
+                "audioCodec": "aac",
+                "bitRateMbps": 33,
+                "sizeMb": 35.5,
+                "yavgSegments": [
+                  491.73,
+                  383.54,
+                  215.21
+                ]
+              }
+            },
+            {
+              "round": 3,
+              "wallSec": 17.15,
+              "fps": 31.49,
+              "userCpuSec": 108.2,
+              "sysCpuSec": 6.4,
+              "totalCpuSec": 114.6,
+              "peakRssMb": 3766.3,
+              "idle": {
+                "cpuBusyPct": 2.3,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "h264",
+                "profile": "High 10",
+                "pixFmt": "yuv420p10le",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 540,
+                "duration": 9.009,
+                "audioCodec": "aac",
+                "bitRateMbps": 33,
+                "sizeMb": 35.5,
+                "yavgSegments": [
+                  491.73,
+                  383.54,
+                  215.21
+                ]
+              }
+            },
+            {
+              "round": 4,
+              "wallSec": 17.33,
+              "fps": 31.16,
+              "userCpuSec": 108.44,
+              "sysCpuSec": 6.34,
+              "totalCpuSec": 114.78,
+              "peakRssMb": 3778.4,
+              "idle": {
+                "cpuBusyPct": 2.1,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "h264",
+                "profile": "High 10",
+                "pixFmt": "yuv420p10le",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 540,
+                "duration": 9.009,
+                "audioCodec": "aac",
+                "bitRateMbps": 33,
+                "sizeMb": 35.5,
+                "yavgSegments": [
+                  491.73,
+                  383.54,
+                  215.21
+                ]
+              }
+            },
+            {
+              "round": 5,
+              "wallSec": 17.21,
+              "fps": 31.38,
+              "userCpuSec": 105.71,
+              "sysCpuSec": 6.2,
+              "totalCpuSec": 111.91,
+              "peakRssMb": 3851.3,
+              "idle": {
+                "cpuBusyPct": 4.4,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "h264",
+                "profile": "High 10",
+                "pixFmt": "yuv420p10le",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 540,
+                "duration": 9.009,
+                "audioCodec": "aac",
+                "bitRateMbps": 33,
+                "sizeMb": 35.5,
+                "yavgSegments": [
+                  491.73,
+                  383.54,
+                  215.21
+                ]
+              }
+            }
+          ],
+          "verifiedOutput": {
+            "codec": "h264",
+            "profile": "High 10",
+            "pixFmt": "yuv420p10le",
+            "width": 3840,
+            "height": 2160,
+            "nbFrames": 540,
+            "duration": 9.009,
+            "audioCodec": "aac",
+            "bitRateMbps": 33,
+            "sizeMb": 35.5,
+            "yavgSegments": [
+              491.73,
+              383.54,
+              215.21
+            ]
+          },
           "summary": {
-            "wallSec": { "runs": 5, "median": 37.23, "min": 37.13, "max": 37.79 },
-            "fps": { "runs": 5, "median": 14.5, "min": null, "max": null },
-            "peakRssMb": { "runs": 5, "median": 4033, "min": null, "max": null },
-            "totalCpuSec": { "runs": 5, "median": 282.22, "min": null, "max": null }
+            "wallSec": {
+              "runs": 5,
+              "median": 17.21,
+              "min": 16.89,
+              "max": 17.33
+            },
+            "fps": {
+              "runs": 5,
+              "median": 31.38,
+              "min": 31.16,
+              "max": 31.97
+            },
+            "peakRssMb": {
+              "runs": 5,
+              "median": 3778.4,
+              "min": 3719.5,
+              "max": 3923.9
+            },
+            "totalCpuSec": {
+              "runs": 5,
+              "median": 112.62,
+              "min": 111.91,
+              "max": 114.78
+            }
           }
         }
-      ]
+      ],
+      "notMeasured": []
     },
     {
       "id": "mixed-4k10-prores",
@@ -83,40 +684,617 @@
         {
           "id": "video-editor-prores-hq",
           "label": "video-editor (ProRes 422 HQ)",
-          "trials": [],
-          "verifiedOutput": { "codec": "prores", "profile": "HQ", "pixFmt": "yuv422p10le" },
+          "trials": [
+            {
+              "round": 1,
+              "wallSec": 9.91,
+              "fps": 54.49,
+              "userCpuSec": 1.7,
+              "sysCpuSec": 3.5,
+              "totalCpuSec": 5.2,
+              "peakRssMb": 737,
+              "idle": {
+                "cpuBusyPct": 1.6,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "prores",
+                "profile": "HQ",
+                "pixFmt": "yuv422p10le",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 540,
+                "duration": 9.009,
+                "audioCodec": "pcm_s16le",
+                "bitRateMbps": 552.6,
+                "sizeMb": 593.5,
+                "yavgSegments": [
+                  487.82,
+                  379.59,
+                  214.81
+                ]
+              }
+            },
+            {
+              "round": 2,
+              "wallSec": 9.9,
+              "fps": 54.55,
+              "userCpuSec": 1.66,
+              "sysCpuSec": 3.43,
+              "totalCpuSec": 5.09,
+              "peakRssMb": 736,
+              "idle": {
+                "cpuBusyPct": 2.1,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "prores",
+                "profile": "HQ",
+                "pixFmt": "yuv422p10le",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 540,
+                "duration": 9.009,
+                "audioCodec": "pcm_s16le",
+                "bitRateMbps": 552.6,
+                "sizeMb": 593.5,
+                "yavgSegments": [
+                  487.82,
+                  379.59,
+                  214.81
+                ]
+              }
+            },
+            {
+              "round": 3,
+              "wallSec": 9.85,
+              "fps": 54.82,
+              "userCpuSec": 1.7,
+              "sysCpuSec": 3.46,
+              "totalCpuSec": 5.16,
+              "peakRssMb": 730.2,
+              "idle": {
+                "cpuBusyPct": 5,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "prores",
+                "profile": "HQ",
+                "pixFmt": "yuv422p10le",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 540,
+                "duration": 9.009,
+                "audioCodec": "pcm_s16le",
+                "bitRateMbps": 552.6,
+                "sizeMb": 593.5,
+                "yavgSegments": [
+                  487.82,
+                  379.59,
+                  214.81
+                ]
+              }
+            },
+            {
+              "round": 4,
+              "wallSec": 9.85,
+              "fps": 54.82,
+              "userCpuSec": 1.74,
+              "sysCpuSec": 3.51,
+              "totalCpuSec": 5.25,
+              "peakRssMb": 731,
+              "idle": {
+                "cpuBusyPct": 1.8,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "prores",
+                "profile": "HQ",
+                "pixFmt": "yuv422p10le",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 540,
+                "duration": 9.009,
+                "audioCodec": "pcm_s16le",
+                "bitRateMbps": 552.6,
+                "sizeMb": 593.5,
+                "yavgSegments": [
+                  487.82,
+                  379.59,
+                  214.81
+                ]
+              }
+            },
+            {
+              "round": 5,
+              "wallSec": 9.91,
+              "fps": 54.49,
+              "userCpuSec": 1.72,
+              "sysCpuSec": 3.5,
+              "totalCpuSec": 5.22,
+              "peakRssMb": 729,
+              "idle": {
+                "cpuBusyPct": 3.1,
+                "attempts": 2,
+                "waitedSec": 7
+              },
+              "probed": {
+                "codec": "prores",
+                "profile": "HQ",
+                "pixFmt": "yuv422p10le",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 540,
+                "duration": 9.009,
+                "audioCodec": "pcm_s16le",
+                "bitRateMbps": 552.6,
+                "sizeMb": 593.5,
+                "yavgSegments": [
+                  487.82,
+                  379.59,
+                  214.81
+                ]
+              }
+            }
+          ],
+          "verifiedOutput": {
+            "codec": "prores",
+            "profile": "HQ",
+            "pixFmt": "yuv422p10le",
+            "width": 3840,
+            "height": 2160,
+            "nbFrames": 540,
+            "duration": 9.009,
+            "audioCodec": "pcm_s16le",
+            "bitRateMbps": 552.6,
+            "sizeMb": 593.5,
+            "yavgSegments": [
+              487.82,
+              379.59,
+              214.81
+            ]
+          },
           "summary": {
-            "wallSec": { "runs": 5, "median": 11.98, "min": 11.9, "max": 12.26 },
-            "fps": { "runs": 5, "median": 45.1, "min": null, "max": null },
-            "peakRssMb": { "runs": 5, "median": 872, "min": null, "max": null },
-            "totalCpuSec": { "runs": 5, "median": 6.66, "min": null, "max": null }
+            "wallSec": {
+              "runs": 5,
+              "median": 9.9,
+              "min": 9.85,
+              "max": 9.91
+            },
+            "fps": {
+              "runs": 5,
+              "median": 54.55,
+              "min": 54.49,
+              "max": 54.82
+            },
+            "peakRssMb": {
+              "runs": 5,
+              "median": 731,
+              "min": 729,
+              "max": 737
+            },
+            "totalCpuSec": {
+              "runs": 5,
+              "median": 5.2,
+              "min": 5.09,
+              "max": 5.25
+            }
           }
         },
         {
           "id": "filmcraft-prores-hq",
           "label": "FilmCraft (ProRes 422 HQ)",
-          "trials": [],
-          "verifiedOutput": { "codec": "prores", "profile": "HQ", "pixFmt": "yuv422p10le" },
+          "trials": [
+            {
+              "round": 1,
+              "wallSec": 12.38,
+              "fps": 43.62,
+              "userCpuSec": 85.03,
+              "sysCpuSec": 4.36,
+              "totalCpuSec": 89.39,
+              "peakRssMb": 3655.8,
+              "idle": {
+                "cpuBusyPct": 1.6,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "prores",
+                "profile": "HQ",
+                "pixFmt": "yuv422p10le",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 540,
+                "duration": 9.009,
+                "audioCodec": "pcm_s24le",
+                "bitRateMbps": 608.3,
+                "sizeMb": 653.3,
+                "yavgSegments": [
+                  491.7,
+                  383.19,
+                  215.25
+                ]
+              }
+            },
+            {
+              "round": 2,
+              "wallSec": 12.33,
+              "fps": 43.8,
+              "userCpuSec": 85.13,
+              "sysCpuSec": 4.07,
+              "totalCpuSec": 89.2,
+              "peakRssMb": 3790.4,
+              "idle": {
+                "cpuBusyPct": 1.7,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "prores",
+                "profile": "HQ",
+                "pixFmt": "yuv422p10le",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 540,
+                "duration": 9.009,
+                "audioCodec": "pcm_s24le",
+                "bitRateMbps": 608.3,
+                "sizeMb": 653.3,
+                "yavgSegments": [
+                  491.7,
+                  383.19,
+                  215.25
+                ]
+              }
+            },
+            {
+              "round": 3,
+              "wallSec": 12.43,
+              "fps": 43.44,
+              "userCpuSec": 84.77,
+              "sysCpuSec": 4.34,
+              "totalCpuSec": 89.11,
+              "peakRssMb": 3605.5,
+              "idle": {
+                "cpuBusyPct": 1.4,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "prores",
+                "profile": "HQ",
+                "pixFmt": "yuv422p10le",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 540,
+                "duration": 9.009,
+                "audioCodec": "pcm_s24le",
+                "bitRateMbps": 608.3,
+                "sizeMb": 653.3,
+                "yavgSegments": [
+                  491.7,
+                  383.19,
+                  215.25
+                ]
+              }
+            },
+            {
+              "round": 4,
+              "wallSec": 12.31,
+              "fps": 43.87,
+              "userCpuSec": 84.65,
+              "sysCpuSec": 4.31,
+              "totalCpuSec": 88.96,
+              "peakRssMb": 3610.8,
+              "idle": {
+                "cpuBusyPct": 1.6,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "prores",
+                "profile": "HQ",
+                "pixFmt": "yuv422p10le",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 540,
+                "duration": 9.009,
+                "audioCodec": "pcm_s24le",
+                "bitRateMbps": 608.3,
+                "sizeMb": 653.3,
+                "yavgSegments": [
+                  491.7,
+                  383.19,
+                  215.25
+                ]
+              }
+            },
+            {
+              "round": 5,
+              "wallSec": 12.56,
+              "fps": 42.99,
+              "userCpuSec": 84.73,
+              "sysCpuSec": 4.31,
+              "totalCpuSec": 89.04,
+              "peakRssMb": 3470,
+              "idle": {
+                "cpuBusyPct": 2.2,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "prores",
+                "profile": "HQ",
+                "pixFmt": "yuv422p10le",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 540,
+                "duration": 9.009,
+                "audioCodec": "pcm_s24le",
+                "bitRateMbps": 608.3,
+                "sizeMb": 653.3,
+                "yavgSegments": [
+                  491.7,
+                  383.19,
+                  215.25
+                ]
+              }
+            }
+          ],
+          "verifiedOutput": {
+            "codec": "prores",
+            "profile": "HQ",
+            "pixFmt": "yuv422p10le",
+            "width": 3840,
+            "height": 2160,
+            "nbFrames": 540,
+            "duration": 9.009,
+            "audioCodec": "pcm_s24le",
+            "bitRateMbps": 608.3,
+            "sizeMb": 653.3,
+            "yavgSegments": [
+              491.7,
+              383.19,
+              215.25
+            ]
+          },
           "summary": {
-            "wallSec": { "runs": 5, "median": 30.32, "min": 29.98, "max": 30.39 },
-            "fps": { "runs": 5, "median": 17.8, "min": null, "max": null },
-            "peakRssMb": { "runs": 5, "median": 3569, "min": null, "max": null },
-            "totalCpuSec": { "runs": 5, "median": 250.65, "min": null, "max": null }
+            "wallSec": {
+              "runs": 5,
+              "median": 12.38,
+              "min": 12.31,
+              "max": 12.56
+            },
+            "fps": {
+              "runs": 5,
+              "median": 43.62,
+              "min": 42.99,
+              "max": 43.87
+            },
+            "peakRssMb": {
+              "runs": 5,
+              "median": 3610.8,
+              "min": 3470,
+              "max": 3790.4
+            },
+            "totalCpuSec": {
+              "runs": 5,
+              "median": 89.11,
+              "min": 88.96,
+              "max": 89.39
+            }
           }
         },
         {
           "id": "effectcraft-prores-hq",
           "label": "EffectCraft (ProRes 422 HQ SW)",
-          "trials": [],
-          "verifiedOutput": { "codec": "prores", "profile": "HQ", "pixFmt": "yuv422p10le" },
+          "trials": [
+            {
+              "round": 1,
+              "wallSec": 48.19,
+              "fps": 11.21,
+              "userCpuSec": 429.87,
+              "sysCpuSec": 17.69,
+              "totalCpuSec": 447.56,
+              "peakRssMb": 8341.5,
+              "idle": {
+                "cpuBusyPct": 2.2,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "prores",
+                "profile": "HQ",
+                "pixFmt": "yuv422p10le",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 540,
+                "duration": 9.009,
+                "audioCodec": "pcm_s16le",
+                "bitRateMbps": 517,
+                "sizeMb": 555.21,
+                "yavgSegments": [
+                  521.14,
+                  438.15,
+                  237.81
+                ]
+              }
+            },
+            {
+              "round": 2,
+              "wallSec": 39.28,
+              "fps": 13.75,
+              "userCpuSec": 158.58,
+              "sysCpuSec": 16.32,
+              "totalCpuSec": 174.9,
+              "peakRssMb": 6797.3,
+              "idle": {
+                "cpuBusyPct": 2.5,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "prores",
+                "profile": "HQ",
+                "pixFmt": "yuv422p10le",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 540,
+                "duration": 9.009,
+                "audioCodec": "pcm_s16le",
+                "bitRateMbps": 517,
+                "sizeMb": 555.21,
+                "yavgSegments": [
+                  521.14,
+                  438.15,
+                  237.81
+                ]
+              }
+            },
+            {
+              "round": 3,
+              "wallSec": 39.18,
+              "fps": 13.78,
+              "userCpuSec": 158.96,
+              "sysCpuSec": 16.27,
+              "totalCpuSec": 175.23,
+              "peakRssMb": 6635.7,
+              "idle": {
+                "cpuBusyPct": 1.3,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "prores",
+                "profile": "HQ",
+                "pixFmt": "yuv422p10le",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 540,
+                "duration": 9.009,
+                "audioCodec": "pcm_s16le",
+                "bitRateMbps": 517,
+                "sizeMb": 555.21,
+                "yavgSegments": [
+                  521.14,
+                  438.15,
+                  237.81
+                ]
+              }
+            },
+            {
+              "round": 4,
+              "wallSec": 39.3,
+              "fps": 13.74,
+              "userCpuSec": 158.6,
+              "sysCpuSec": 16.39,
+              "totalCpuSec": 174.99,
+              "peakRssMb": 6425.5,
+              "idle": {
+                "cpuBusyPct": 1.9,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "prores",
+                "profile": "HQ",
+                "pixFmt": "yuv422p10le",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 540,
+                "duration": 9.009,
+                "audioCodec": "pcm_s16le",
+                "bitRateMbps": 517,
+                "sizeMb": 555.21,
+                "yavgSegments": [
+                  521.14,
+                  438.15,
+                  237.81
+                ]
+              }
+            },
+            {
+              "round": 5,
+              "wallSec": 39.33,
+              "fps": 13.73,
+              "userCpuSec": 159.69,
+              "sysCpuSec": 16.4,
+              "totalCpuSec": 176.09,
+              "peakRssMb": 6610.2,
+              "idle": {
+                "cpuBusyPct": 1.1,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "prores",
+                "profile": "HQ",
+                "pixFmt": "yuv422p10le",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 540,
+                "duration": 9.009,
+                "audioCodec": "pcm_s16le",
+                "bitRateMbps": 517,
+                "sizeMb": 555.21,
+                "yavgSegments": [
+                  521.14,
+                  438.15,
+                  237.81
+                ]
+              }
+            }
+          ],
+          "verifiedOutput": {
+            "codec": "prores",
+            "profile": "HQ",
+            "pixFmt": "yuv422p10le",
+            "width": 3840,
+            "height": 2160,
+            "nbFrames": 540,
+            "duration": 9.009,
+            "audioCodec": "pcm_s16le",
+            "bitRateMbps": 517,
+            "sizeMb": 555.21,
+            "yavgSegments": [
+              521.14,
+              438.15,
+              237.81
+            ]
+          },
           "summary": {
-            "wallSec": { "runs": 5, "median": 47.96, "min": 47.64, "max": 48.99 },
-            "fps": { "runs": 5, "median": 11.3, "min": null, "max": null },
-            "peakRssMb": { "runs": 5, "median": 6838, "min": null, "max": null },
-            "totalCpuSec": { "runs": 5, "median": 382.08, "min": null, "max": null }
+            "wallSec": {
+              "runs": 5,
+              "median": 39.3,
+              "min": 39.18,
+              "max": 48.19
+            },
+            "fps": {
+              "runs": 5,
+              "median": 13.74,
+              "min": 11.21,
+              "max": 13.78
+            },
+            "peakRssMb": {
+              "runs": 5,
+              "median": 6635.7,
+              "min": 6425.5,
+              "max": 8341.5
+            },
+            "totalCpuSec": {
+              "runs": 5,
+              "median": 175.23,
+              "min": 174.9,
+              "max": 447.56
+            }
           }
         }
-      ]
+      ],
+      "notMeasured": []
     },
     {
       "id": "mixed-4k8-h264",
@@ -126,100 +1304,1201 @@
         {
           "id": "video-editor-h264",
           "label": "video-editor (H.264)",
-          "trials": [],
-          "verifiedOutput": { "codec": "h264", "profile": "High", "pixFmt": "yuv420p" },
+          "trials": [
+            {
+              "round": 1,
+              "wallSec": 9.95,
+              "fps": 54.27,
+              "userCpuSec": 2.12,
+              "sysCpuSec": 3.15,
+              "totalCpuSec": 5.27,
+              "peakRssMb": 708,
+              "idle": {
+                "cpuBusyPct": 1.8,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "h264",
+                "profile": "High",
+                "pixFmt": "yuv420p",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 540,
+                "duration": 9.009,
+                "audioCodec": "aac",
+                "bitRateMbps": 23.4,
+                "sizeMb": 25.11,
+                "yavgSegments": [
+                  121.93,
+                  94.89,
+                  53.7
+                ]
+              }
+            },
+            {
+              "round": 2,
+              "wallSec": 9.96,
+              "fps": 54.22,
+              "userCpuSec": 2.18,
+              "sysCpuSec": 3.22,
+              "totalCpuSec": 5.4,
+              "peakRssMb": 706.6,
+              "idle": {
+                "cpuBusyPct": 1.5,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "h264",
+                "profile": "High",
+                "pixFmt": "yuv420p",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 540,
+                "duration": 9.009,
+                "audioCodec": "aac",
+                "bitRateMbps": 23.4,
+                "sizeMb": 25.11,
+                "yavgSegments": [
+                  121.93,
+                  94.89,
+                  53.7
+                ]
+              }
+            },
+            {
+              "round": 3,
+              "wallSec": 9.98,
+              "fps": 54.11,
+              "userCpuSec": 2.12,
+              "sysCpuSec": 3.17,
+              "totalCpuSec": 5.29,
+              "peakRssMb": 710.2,
+              "idle": {
+                "cpuBusyPct": 4.8,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "h264",
+                "profile": "High",
+                "pixFmt": "yuv420p",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 540,
+                "duration": 9.009,
+                "audioCodec": "aac",
+                "bitRateMbps": 23.4,
+                "sizeMb": 25.11,
+                "yavgSegments": [
+                  121.93,
+                  94.89,
+                  53.7
+                ]
+              }
+            },
+            {
+              "round": 4,
+              "wallSec": 9.95,
+              "fps": 54.27,
+              "userCpuSec": 2.1,
+              "sysCpuSec": 3.14,
+              "totalCpuSec": 5.24,
+              "peakRssMb": 708.8,
+              "idle": {
+                "cpuBusyPct": 1.6,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "h264",
+                "profile": "High",
+                "pixFmt": "yuv420p",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 540,
+                "duration": 9.009,
+                "audioCodec": "aac",
+                "bitRateMbps": 23.4,
+                "sizeMb": 25.11,
+                "yavgSegments": [
+                  121.93,
+                  94.89,
+                  53.7
+                ]
+              }
+            },
+            {
+              "round": 5,
+              "wallSec": 10.06,
+              "fps": 53.68,
+              "userCpuSec": 2.17,
+              "sysCpuSec": 3.28,
+              "totalCpuSec": 5.45,
+              "peakRssMb": 707.7,
+              "idle": {
+                "cpuBusyPct": 3,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "h264",
+                "profile": "High",
+                "pixFmt": "yuv420p",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 540,
+                "duration": 9.009,
+                "audioCodec": "aac",
+                "bitRateMbps": 23.4,
+                "sizeMb": 25.11,
+                "yavgSegments": [
+                  121.93,
+                  94.89,
+                  53.7
+                ]
+              }
+            }
+          ],
+          "verifiedOutput": {
+            "codec": "h264",
+            "profile": "High",
+            "pixFmt": "yuv420p",
+            "width": 3840,
+            "height": 2160,
+            "nbFrames": 540,
+            "duration": 9.009,
+            "audioCodec": "aac",
+            "bitRateMbps": 23.4,
+            "sizeMb": 25.11,
+            "yavgSegments": [
+              121.93,
+              94.89,
+              53.7
+            ]
+          },
           "summary": {
-            "wallSec": { "runs": 5, "median": 11.48, "min": 11.4, "max": 11.5 },
-            "fps": { "runs": 5, "median": 47.0, "min": null, "max": null },
-            "peakRssMb": { "runs": 5, "median": 795, "min": null, "max": null },
-            "totalCpuSec": { "runs": 5, "median": 5.26, "min": null, "max": null }
+            "wallSec": {
+              "runs": 5,
+              "median": 9.96,
+              "min": 9.95,
+              "max": 10.06
+            },
+            "fps": {
+              "runs": 5,
+              "median": 54.22,
+              "min": 53.68,
+              "max": 54.27
+            },
+            "peakRssMb": {
+              "runs": 5,
+              "median": 708,
+              "min": 706.6,
+              "max": 710.2
+            },
+            "totalCpuSec": {
+              "runs": 5,
+              "median": 5.29,
+              "min": 5.24,
+              "max": 5.45
+            }
           }
         },
         {
           "id": "filmcraft-h264-hw",
           "label": "FilmCraft (H.264 HW)",
-          "trials": [],
-          "verifiedOutput": { "codec": "h264", "profile": "High", "pixFmt": "yuv420p" },
+          "trials": [
+            {
+              "round": 1,
+              "wallSec": 9.25,
+              "fps": 58.38,
+              "userCpuSec": 8.51,
+              "sysCpuSec": 3.24,
+              "totalCpuSec": 11.75,
+              "peakRssMb": 3738.5,
+              "idle": {
+                "cpuBusyPct": 1.4,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "h264",
+                "profile": "High",
+                "pixFmt": "yuv420p",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 540,
+                "duration": 9.009,
+                "audioCodec": "aac",
+                "bitRateMbps": 19,
+                "sizeMb": 20.44,
+                "yavgSegments": [
+                  123.01,
+                  95.79,
+                  53.82
+                ]
+              }
+            },
+            {
+              "round": 2,
+              "wallSec": 9.25,
+              "fps": 58.38,
+              "userCpuSec": 8.46,
+              "sysCpuSec": 3.24,
+              "totalCpuSec": 11.7,
+              "peakRssMb": 3711.8,
+              "idle": {
+                "cpuBusyPct": 1.8,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "h264",
+                "profile": "High",
+                "pixFmt": "yuv420p",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 540,
+                "duration": 9.009,
+                "audioCodec": "aac",
+                "bitRateMbps": 19,
+                "sizeMb": 20.44,
+                "yavgSegments": [
+                  123.01,
+                  95.79,
+                  53.82
+                ]
+              }
+            },
+            {
+              "round": 3,
+              "wallSec": 9.29,
+              "fps": 58.13,
+              "userCpuSec": 8.48,
+              "sysCpuSec": 3.28,
+              "totalCpuSec": 11.76,
+              "peakRssMb": 3517.7,
+              "idle": {
+                "cpuBusyPct": 1.7,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "h264",
+                "profile": "High",
+                "pixFmt": "yuv420p",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 540,
+                "duration": 9.009,
+                "audioCodec": "aac",
+                "bitRateMbps": 19,
+                "sizeMb": 20.44,
+                "yavgSegments": [
+                  123.01,
+                  95.79,
+                  53.82
+                ]
+              }
+            },
+            {
+              "round": 4,
+              "wallSec": 9.24,
+              "fps": 58.44,
+              "userCpuSec": 8.5,
+              "sysCpuSec": 3.2,
+              "totalCpuSec": 11.7,
+              "peakRssMb": 3565.7,
+              "idle": {
+                "cpuBusyPct": 2.5,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "h264",
+                "profile": "High",
+                "pixFmt": "yuv420p",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 540,
+                "duration": 9.009,
+                "audioCodec": "aac",
+                "bitRateMbps": 19,
+                "sizeMb": 20.44,
+                "yavgSegments": [
+                  123.01,
+                  95.79,
+                  53.82
+                ]
+              }
+            },
+            {
+              "round": 5,
+              "wallSec": 9.28,
+              "fps": 58.19,
+              "userCpuSec": 8.5,
+              "sysCpuSec": 3.34,
+              "totalCpuSec": 11.84,
+              "peakRssMb": 3390.7,
+              "idle": {
+                "cpuBusyPct": 1.8,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "h264",
+                "profile": "High",
+                "pixFmt": "yuv420p",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 540,
+                "duration": 9.009,
+                "audioCodec": "aac",
+                "bitRateMbps": 19,
+                "sizeMb": 20.44,
+                "yavgSegments": [
+                  123.01,
+                  95.79,
+                  53.82
+                ]
+              }
+            }
+          ],
+          "verifiedOutput": {
+            "codec": "h264",
+            "profile": "High",
+            "pixFmt": "yuv420p",
+            "width": 3840,
+            "height": 2160,
+            "nbFrames": 540,
+            "duration": 9.009,
+            "audioCodec": "aac",
+            "bitRateMbps": 19,
+            "sizeMb": 20.44,
+            "yavgSegments": [
+              123.01,
+              95.79,
+              53.82
+            ]
+          },
           "summary": {
-            "wallSec": { "runs": 5, "median": 10.13, "min": 10.02, "max": 10.27 },
-            "fps": { "runs": 5, "median": 53.3, "min": null, "max": null },
-            "peakRssMb": { "runs": 5, "median": 3804, "min": null, "max": null },
-            "totalCpuSec": { "runs": 5, "median": 20.92, "min": null, "max": null }
+            "wallSec": {
+              "runs": 5,
+              "median": 9.25,
+              "min": 9.24,
+              "max": 9.29
+            },
+            "fps": {
+              "runs": 5,
+              "median": 58.38,
+              "min": 58.13,
+              "max": 58.44
+            },
+            "peakRssMb": {
+              "runs": 5,
+              "median": 3565.7,
+              "min": 3390.7,
+              "max": 3738.5
+            },
+            "totalCpuSec": {
+              "runs": 5,
+              "median": 11.75,
+              "min": 11.7,
+              "max": 11.84
+            }
           }
         },
         {
           "id": "effectcraft-h264",
           "label": "EffectCraft (H.264 SW)",
-          "trials": [],
-          "verifiedOutput": { "codec": "h264", "profile": "High", "pixFmt": "yuv420p" },
+          "trials": [
+            {
+              "round": 1,
+              "wallSec": 35.02,
+              "fps": 15.42,
+              "userCpuSec": 134.17,
+              "sysCpuSec": 15.43,
+              "totalCpuSec": 149.6,
+              "peakRssMb": 6409.8,
+              "idle": {
+                "cpuBusyPct": 1.4,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "h264",
+                "profile": "High",
+                "pixFmt": "yuv420p",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 540,
+                "duration": 9.009,
+                "audioCodec": "aac",
+                "bitRateMbps": 29.7,
+                "sizeMb": 32,
+                "yavgSegments": [
+                  130.33,
+                  109.6,
+                  59.52
+                ]
+              }
+            },
+            {
+              "round": 2,
+              "wallSec": 35.26,
+              "fps": 15.31,
+              "userCpuSec": 135.26,
+              "sysCpuSec": 15.48,
+              "totalCpuSec": 150.74,
+              "peakRssMb": 6273.5,
+              "idle": {
+                "cpuBusyPct": 1.9,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "h264",
+                "profile": "High",
+                "pixFmt": "yuv420p",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 540,
+                "duration": 9.009,
+                "audioCodec": "aac",
+                "bitRateMbps": 29.7,
+                "sizeMb": 32,
+                "yavgSegments": [
+                  130.33,
+                  109.6,
+                  59.52
+                ]
+              }
+            },
+            {
+              "round": 3,
+              "wallSec": 34.87,
+              "fps": 15.49,
+              "userCpuSec": 134.89,
+              "sysCpuSec": 15.5,
+              "totalCpuSec": 150.39,
+              "peakRssMb": 6202.5,
+              "idle": {
+                "cpuBusyPct": 1.2,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "h264",
+                "profile": "High",
+                "pixFmt": "yuv420p",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 540,
+                "duration": 9.009,
+                "audioCodec": "aac",
+                "bitRateMbps": 29.7,
+                "sizeMb": 32,
+                "yavgSegments": [
+                  130.33,
+                  109.6,
+                  59.52
+                ]
+              }
+            },
+            {
+              "round": 4,
+              "wallSec": 35.11,
+              "fps": 15.38,
+              "userCpuSec": 134.28,
+              "sysCpuSec": 15.41,
+              "totalCpuSec": 149.69,
+              "peakRssMb": 6149.2,
+              "idle": {
+                "cpuBusyPct": 1.6,
+                "attempts": 2,
+                "waitedSec": 7
+              },
+              "probed": {
+                "codec": "h264",
+                "profile": "High",
+                "pixFmt": "yuv420p",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 540,
+                "duration": 9.009,
+                "audioCodec": "aac",
+                "bitRateMbps": 29.7,
+                "sizeMb": 32,
+                "yavgSegments": [
+                  130.33,
+                  109.6,
+                  59.52
+                ]
+              }
+            },
+            {
+              "round": 5,
+              "wallSec": 35.23,
+              "fps": 15.33,
+              "userCpuSec": 134.7,
+              "sysCpuSec": 15.47,
+              "totalCpuSec": 150.17,
+              "peakRssMb": 6304.9,
+              "idle": {
+                "cpuBusyPct": 1.7,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "h264",
+                "profile": "High",
+                "pixFmt": "yuv420p",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 540,
+                "duration": 9.009,
+                "audioCodec": "aac",
+                "bitRateMbps": 29.7,
+                "sizeMb": 32,
+                "yavgSegments": [
+                  130.33,
+                  109.6,
+                  59.52
+                ]
+              }
+            }
+          ],
+          "verifiedOutput": {
+            "codec": "h264",
+            "profile": "High",
+            "pixFmt": "yuv420p",
+            "width": 3840,
+            "height": 2160,
+            "nbFrames": 540,
+            "duration": 9.009,
+            "audioCodec": "aac",
+            "bitRateMbps": 29.7,
+            "sizeMb": 32,
+            "yavgSegments": [
+              130.33,
+              109.6,
+              59.52
+            ]
+          },
           "summary": {
-            "wallSec": { "runs": 5, "median": 41.04, "min": 40.85, "max": 41.2 },
-            "fps": { "runs": 5, "median": 13.2, "min": null, "max": null },
-            "peakRssMb": { "runs": 5, "median": 6454, "min": null, "max": null },
-            "totalCpuSec": { "runs": 5, "median": 274.03, "min": null, "max": null }
+            "wallSec": {
+              "runs": 5,
+              "median": 35.11,
+              "min": 34.87,
+              "max": 35.26
+            },
+            "fps": {
+              "runs": 5,
+              "median": 15.38,
+              "min": 15.31,
+              "max": 15.49
+            },
+            "peakRssMb": {
+              "runs": 5,
+              "median": 6273.5,
+              "min": 6149.2,
+              "max": 6409.8
+            },
+            "totalCpuSec": {
+              "runs": 5,
+              "median": 150.17,
+              "min": 149.6,
+              "max": 150.74
+            }
           }
         }
-      ]
+      ],
+      "notMeasured": []
     },
     {
       "id": "ceiling-hw-reference",
-      "title": "Ungraded Hardware Ceiling Reference (FFmpeg VideoToolbox, clip1 HEVC 10-bit)",
+      "title": "Ungraded Hardware Ceiling Reference (FFmpeg, VideoToolbox decode and encode, clip1 HEVC 10-bit)",
       "frames": 240,
       "results": [
         {
           "id": "ffmpeg-vt-hevc10",
           "label": "FFmpeg VideoToolbox HEVC 10-bit (ungraded ceiling)",
-          "trials": [],
-          "verifiedOutput": { "codec": "hevc", "profile": "Main 10", "pixFmt": "yuv420p10le" },
+          "trials": [
+            {
+              "round": 1,
+              "wallSec": 4.32,
+              "fps": 55.56,
+              "userCpuSec": 2.54,
+              "sysCpuSec": 0.27,
+              "totalCpuSec": 2.81,
+              "peakRssMb": 1059.4,
+              "idle": {
+                "cpuBusyPct": 3.7,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "hevc",
+                "profile": "Main 10",
+                "pixFmt": "yuv420p10le",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 240,
+                "duration": 4.004,
+                "audioCodec": "aac",
+                "bitRateMbps": 60.6,
+                "sizeMb": 28.93,
+                "yavgSegments": [
+                  505.15
+                ]
+              }
+            },
+            {
+              "round": 2,
+              "wallSec": 4.31,
+              "fps": 55.68,
+              "userCpuSec": 2.61,
+              "sysCpuSec": 0.26,
+              "totalCpuSec": 2.87,
+              "peakRssMb": 1036,
+              "idle": {
+                "cpuBusyPct": 1.8,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "hevc",
+                "profile": "Main 10",
+                "pixFmt": "yuv420p10le",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 240,
+                "duration": 4.004,
+                "audioCodec": "aac",
+                "bitRateMbps": 60.6,
+                "sizeMb": 28.93,
+                "yavgSegments": [
+                  505.15
+                ]
+              }
+            },
+            {
+              "round": 3,
+              "wallSec": 4.31,
+              "fps": 55.68,
+              "userCpuSec": 2.59,
+              "sysCpuSec": 0.27,
+              "totalCpuSec": 2.86,
+              "peakRssMb": 1035.7,
+              "idle": {
+                "cpuBusyPct": 1.7,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "hevc",
+                "profile": "Main 10",
+                "pixFmt": "yuv420p10le",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 240,
+                "duration": 4.004,
+                "audioCodec": "aac",
+                "bitRateMbps": 60.6,
+                "sizeMb": 28.93,
+                "yavgSegments": [
+                  505.15
+                ]
+              }
+            },
+            {
+              "round": 4,
+              "wallSec": 4.32,
+              "fps": 55.56,
+              "userCpuSec": 2.5,
+              "sysCpuSec": 0.26,
+              "totalCpuSec": 2.76,
+              "peakRssMb": 1059.5,
+              "idle": {
+                "cpuBusyPct": 1.8,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "hevc",
+                "profile": "Main 10",
+                "pixFmt": "yuv420p10le",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 240,
+                "duration": 4.004,
+                "audioCodec": "aac",
+                "bitRateMbps": 60.6,
+                "sizeMb": 28.93,
+                "yavgSegments": [
+                  505.15
+                ]
+              }
+            },
+            {
+              "round": 5,
+              "wallSec": 4.3,
+              "fps": 55.81,
+              "userCpuSec": 2.57,
+              "sysCpuSec": 0.25,
+              "totalCpuSec": 2.82,
+              "peakRssMb": 1036,
+              "idle": {
+                "cpuBusyPct": 1.8,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "hevc",
+                "profile": "Main 10",
+                "pixFmt": "yuv420p10le",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 240,
+                "duration": 4.004,
+                "audioCodec": "aac",
+                "bitRateMbps": 60.6,
+                "sizeMb": 28.93,
+                "yavgSegments": [
+                  505.15
+                ]
+              }
+            }
+          ],
+          "verifiedOutput": {
+            "codec": "hevc",
+            "profile": "Main 10",
+            "pixFmt": "yuv420p10le",
+            "width": 3840,
+            "height": 2160,
+            "nbFrames": 240,
+            "duration": 4.004,
+            "audioCodec": "aac",
+            "bitRateMbps": 60.6,
+            "sizeMb": 28.93,
+            "yavgSegments": [
+              505.15
+            ]
+          },
           "summary": {
-            "wallSec": { "runs": 5, "median": 4.33, "min": null, "max": null },
-            "fps": { "runs": 5, "median": 55.4, "min": null, "max": null },
-            "peakRssMb": { "runs": 5, "median": 999, "min": null, "max": null },
-            "totalCpuSec": { "runs": 5, "median": 14.22, "min": null, "max": null }
+            "wallSec": {
+              "runs": 5,
+              "median": 4.31,
+              "min": 4.3,
+              "max": 4.32
+            },
+            "fps": {
+              "runs": 5,
+              "median": 55.68,
+              "min": 55.56,
+              "max": 55.81
+            },
+            "peakRssMb": {
+              "runs": 5,
+              "median": 1036,
+              "min": 1035.7,
+              "max": 1059.5
+            },
+            "totalCpuSec": {
+              "runs": 5,
+              "median": 2.82,
+              "min": 2.76,
+              "max": 2.87
+            }
           }
         },
         {
           "id": "ffmpeg-vt-prores-hq",
           "label": "FFmpeg VideoToolbox ProRes HQ (ungraded ceiling)",
-          "trials": [],
-          "verifiedOutput": { "codec": "prores", "profile": "HQ", "pixFmt": "yuv422p10le" },
+          "trials": [
+            {
+              "round": 1,
+              "wallSec": 1.49,
+              "fps": 161.07,
+              "userCpuSec": 1.34,
+              "sysCpuSec": 0.2,
+              "totalCpuSec": 1.54,
+              "peakRssMb": 1050.5,
+              "idle": {
+                "cpuBusyPct": 2.1,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "prores",
+                "profile": "HQ",
+                "pixFmt": "yuv422p10le",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 240,
+                "duration": 4.004,
+                "audioCodec": "pcm_s16le",
+                "bitRateMbps": 687.3,
+                "sizeMb": 328.08,
+                "yavgSegments": [
+                  505.66
+                ]
+              }
+            },
+            {
+              "round": 2,
+              "wallSec": 1.41,
+              "fps": 170.21,
+              "userCpuSec": 1.11,
+              "sysCpuSec": 0.22,
+              "totalCpuSec": 1.33,
+              "peakRssMb": 1043.8,
+              "idle": {
+                "cpuBusyPct": 2.2,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "prores",
+                "profile": "HQ",
+                "pixFmt": "yuv422p10le",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 240,
+                "duration": 4.004,
+                "audioCodec": "pcm_s16le",
+                "bitRateMbps": 687.3,
+                "sizeMb": 328.08,
+                "yavgSegments": [
+                  505.66
+                ]
+              }
+            },
+            {
+              "round": 3,
+              "wallSec": 1.46,
+              "fps": 164.38,
+              "userCpuSec": 1.27,
+              "sysCpuSec": 0.2,
+              "totalCpuSec": 1.47,
+              "peakRssMb": 1028.5,
+              "idle": {
+                "cpuBusyPct": 2,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "prores",
+                "profile": "HQ",
+                "pixFmt": "yuv422p10le",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 240,
+                "duration": 4.004,
+                "audioCodec": "pcm_s16le",
+                "bitRateMbps": 687.3,
+                "sizeMb": 328.08,
+                "yavgSegments": [
+                  505.66
+                ]
+              }
+            },
+            {
+              "round": 4,
+              "wallSec": 1.42,
+              "fps": 169.01,
+              "userCpuSec": 1.19,
+              "sysCpuSec": 0.2,
+              "totalCpuSec": 1.39,
+              "peakRssMb": 1040,
+              "idle": {
+                "cpuBusyPct": 1.6,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "prores",
+                "profile": "HQ",
+                "pixFmt": "yuv422p10le",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 240,
+                "duration": 4.004,
+                "audioCodec": "pcm_s16le",
+                "bitRateMbps": 687.3,
+                "sizeMb": 328.08,
+                "yavgSegments": [
+                  505.66
+                ]
+              }
+            },
+            {
+              "round": 5,
+              "wallSec": 1.37,
+              "fps": 175.18,
+              "userCpuSec": 0.97,
+              "sysCpuSec": 0.24,
+              "totalCpuSec": 1.21,
+              "peakRssMb": 1053.9,
+              "idle": {
+                "cpuBusyPct": 1.9,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "prores",
+                "profile": "HQ",
+                "pixFmt": "yuv422p10le",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 240,
+                "duration": 4.004,
+                "audioCodec": "pcm_s16le",
+                "bitRateMbps": 687.3,
+                "sizeMb": 328.08,
+                "yavgSegments": [
+                  505.66
+                ]
+              }
+            }
+          ],
+          "verifiedOutput": {
+            "codec": "prores",
+            "profile": "HQ",
+            "pixFmt": "yuv422p10le",
+            "width": 3840,
+            "height": 2160,
+            "nbFrames": 240,
+            "duration": 4.004,
+            "audioCodec": "pcm_s16le",
+            "bitRateMbps": 687.3,
+            "sizeMb": 328.08,
+            "yavgSegments": [
+              505.66
+            ]
+          },
           "summary": {
-            "wallSec": { "runs": 5, "median": 2.27, "min": null, "max": null },
-            "fps": { "runs": 5, "median": 105.7, "min": null, "max": null },
-            "peakRssMb": { "runs": 5, "median": 1040, "min": null, "max": null },
-            "totalCpuSec": { "runs": 5, "median": 18.59, "min": null, "max": null }
+            "wallSec": {
+              "runs": 5,
+              "median": 1.42,
+              "min": 1.37,
+              "max": 1.49
+            },
+            "fps": {
+              "runs": 5,
+              "median": 169.01,
+              "min": 161.07,
+              "max": 175.18
+            },
+            "peakRssMb": {
+              "runs": 5,
+              "median": 1043.8,
+              "min": 1028.5,
+              "max": 1053.9
+            },
+            "totalCpuSec": {
+              "runs": 5,
+              "median": 1.39,
+              "min": 1.21,
+              "max": 1.54
+            }
           }
         },
         {
           "id": "ffmpeg-vt-h264",
           "label": "FFmpeg VideoToolbox H.264 (ungraded ceiling)",
-          "trials": [],
-          "verifiedOutput": { "codec": "h264", "profile": "High", "pixFmt": "yuv420p" },
+          "trials": [
+            {
+              "round": 1,
+              "wallSec": 4.16,
+              "fps": 57.69,
+              "userCpuSec": 7.58,
+              "sysCpuSec": 0.26,
+              "totalCpuSec": 7.84,
+              "peakRssMb": 985.6,
+              "idle": {
+                "cpuBusyPct": 0.9,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "h264",
+                "profile": "High",
+                "pixFmt": "yuv420p",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 240,
+                "duration": 4.004,
+                "audioCodec": "aac",
+                "bitRateMbps": 60.5,
+                "sizeMb": 28.87,
+                "yavgSegments": [
+                  126.28
+                ]
+              }
+            },
+            {
+              "round": 2,
+              "wallSec": 4.18,
+              "fps": 57.42,
+              "userCpuSec": 7.49,
+              "sysCpuSec": 0.27,
+              "totalCpuSec": 7.76,
+              "peakRssMb": 973.8,
+              "idle": {
+                "cpuBusyPct": 1.9,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "h264",
+                "profile": "High",
+                "pixFmt": "yuv420p",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 240,
+                "duration": 4.004,
+                "audioCodec": "aac",
+                "bitRateMbps": 60.5,
+                "sizeMb": 28.87,
+                "yavgSegments": [
+                  126.28
+                ]
+              }
+            },
+            {
+              "round": 3,
+              "wallSec": 4.19,
+              "fps": 57.28,
+              "userCpuSec": 7.47,
+              "sysCpuSec": 0.29,
+              "totalCpuSec": 7.76,
+              "peakRssMb": 1020,
+              "idle": {
+                "cpuBusyPct": 2.3,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "h264",
+                "profile": "High",
+                "pixFmt": "yuv420p",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 240,
+                "duration": 4.004,
+                "audioCodec": "aac",
+                "bitRateMbps": 60.5,
+                "sizeMb": 28.87,
+                "yavgSegments": [
+                  126.28
+                ]
+              }
+            },
+            {
+              "round": 4,
+              "wallSec": 4.18,
+              "fps": 57.42,
+              "userCpuSec": 7.82,
+              "sysCpuSec": 0.28,
+              "totalCpuSec": 8.1,
+              "peakRssMb": 974,
+              "idle": {
+                "cpuBusyPct": 1.4,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "h264",
+                "profile": "High",
+                "pixFmt": "yuv420p",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 240,
+                "duration": 4.004,
+                "audioCodec": "aac",
+                "bitRateMbps": 60.5,
+                "sizeMb": 28.87,
+                "yavgSegments": [
+                  126.28
+                ]
+              }
+            },
+            {
+              "round": 5,
+              "wallSec": 4.19,
+              "fps": 57.28,
+              "userCpuSec": 7.66,
+              "sysCpuSec": 0.28,
+              "totalCpuSec": 7.94,
+              "peakRssMb": 973.3,
+              "idle": {
+                "cpuBusyPct": 3.2,
+                "attempts": 1,
+                "waitedSec": 2
+              },
+              "probed": {
+                "codec": "h264",
+                "profile": "High",
+                "pixFmt": "yuv420p",
+                "width": 3840,
+                "height": 2160,
+                "nbFrames": 240,
+                "duration": 4.004,
+                "audioCodec": "aac",
+                "bitRateMbps": 60.5,
+                "sizeMb": 28.87,
+                "yavgSegments": [
+                  126.28
+                ]
+              }
+            }
+          ],
+          "verifiedOutput": {
+            "codec": "h264",
+            "profile": "High",
+            "pixFmt": "yuv420p",
+            "width": 3840,
+            "height": 2160,
+            "nbFrames": 240,
+            "duration": 4.004,
+            "audioCodec": "aac",
+            "bitRateMbps": 60.5,
+            "sizeMb": 28.87,
+            "yavgSegments": [
+              126.28
+            ]
+          },
           "summary": {
-            "wallSec": { "runs": 5, "median": 4.24, "min": null, "max": null },
-            "fps": { "runs": 5, "median": 56.6, "min": null, "max": null },
-            "peakRssMb": { "runs": 5, "median": 939, "min": null, "max": null },
-            "totalCpuSec": { "runs": 5, "median": 14.22, "min": null, "max": null }
+            "wallSec": {
+              "runs": 5,
+              "median": 4.18,
+              "min": 4.16,
+              "max": 4.19
+            },
+            "fps": {
+              "runs": 5,
+              "median": 57.42,
+              "min": 57.28,
+              "max": 57.69
+            },
+            "peakRssMb": {
+              "runs": 5,
+              "median": 974,
+              "min": 973.3,
+              "max": 1020
+            },
+            "totalCpuSec": {
+              "runs": 5,
+              "median": 7.84,
+              "min": 7.76,
+              "max": 8.1
+            }
           }
         }
-      ]
-    }
-  ],
-  "probes": [
-    {
-      "id": "effectcraft-hevc10-probe",
-      "workload": "mixed-4k10-delivery",
-      "label": "EffectCraft (HEVC Main 10 SW)",
-      "note": "Not run on the 540-frame timeline. Measured on a separate graded 4K clip of 60 frames (1.001 s) with --format hevc --profile main10. The page printed no number of runs and no range.",
-      "frames": 60,
-      "clipSeconds": 1.001,
-      "verifiedOutput": { "codec": "hevc", "profile": "Main 10", "pixFmt": "yuv420p10le" },
-      "summary": {
-        "wallSec": { "runs": null, "median": 80.59, "min": null, "max": null },
-        "fps": { "runs": null, "median": 0.74, "min": null, "max": null },
-        "peakRssMb": { "runs": null, "median": 6876, "min": null, "max": null },
-        "totalCpuSec": { "runs": null, "median": 103.49, "min": null, "max": null }
-      }
+      ],
+      "notMeasured": []
     }
   ]
 }

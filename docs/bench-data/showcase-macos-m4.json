@@ -1,21 +1,20 @@
 {
-  "source": {
-    "kind": "transcribed",
-    "from": "docs/BENCHMARKS.md at commit e4bed56",
-    "note": "The raw --out-json report of this run was not kept. Every figure here is copied from the published tables: median and range of fps, median wall time, real-time ratio, file size and error count. Whatever the page never printed is null: single runs, the range of wall time, engine time, the probed pixel format, the report's timestamp and the addon file. The source clip was real 4K 4:3 footage passed with --media, not the synthetic clip."
-  },
-  "timestamp": null,
+  "timestamp": "2026-12-04T01:11:12.730Z",
   "machine": {
     "id": "macos-m4",
-    "label": "Apple M4",
-    "os": "macOS (darwin 27.2.0, arm64)",
+    "label": "Apple M4 (macOS)",
+    "os": "macOS 27.2.1",
     "cpu": "Apple M4",
-    "gpu": "Apple M4 integrated GPU",
+    "gpu": "Apple M4 (10-core GPU)",
     "ramGb": 16,
     "platform": "darwin 27.2.0 (arm64)",
     "cores": 10,
-    "loadAvg1_5_15": [2.26, 2.2, 2.32],
-    "addon": null,
+    "loadAvg1_5_15": [
+      3.88,
+      5.7,
+      5.49
+    ],
+    "addon": "editor_bridge.node",
     "input": {
       "synthetic": false,
       "width": 3840,
@@ -23,7 +22,22 @@
       "codec": "hevc",
       "pixFmt": "yuv420p10le",
       "fps": 59.94
+    },
+    "gpuDriver": null,
+    "loadBefore": {
+      "cpuBusyPct": 2,
+      "gpu": null
+    },
+    "loadAfter": {
+      "cpuBusyPct": 2.3,
+      "gpu": null
     }
+  },
+  "idleGate": {
+    "maxCpuBusyPct": 5,
+    "attempts": 40,
+    "sampleSec": 2,
+    "pauseSec": 3
   },
   "results": [
     {
@@ -31,48 +45,366 @@
       "title": "4K 10-bit graded export (3840x2160 @ 59.94 fps, color wheels + vignette + AAC)",
       "frames": 600,
       "clipSeconds": 10.01,
-      "pixFmt": null,
+      "pixFmt": "yuv420p10le",
       "sizeMb": 149.92,
-      "wallMs": { "runs": 5, "median": 10820, "min": null, "max": null },
-      "engineMs": null,
-      "fps": { "runs": 5, "median": 55.44, "min": 53.9, "max": 55.54 },
-      "realtimeRatio": 0.92,
-      "errors": 0
+      "wallMs": {
+        "runs": 5,
+        "median": 10455.49,
+        "min": 10445.09,
+        "max": 10466.99
+      },
+      "engineMs": {
+        "runs": 5,
+        "median": 10337,
+        "min": 10328,
+        "max": 10342
+      },
+      "fps": {
+        "runs": 5,
+        "median": 57.39,
+        "min": 57.32,
+        "max": 57.44
+      },
+      "realtimeRatio": 0.96,
+      "errors": 0,
+      "totalCpuSec": {
+        "runs": 5,
+        "median": 4.41,
+        "min": 4.36,
+        "max": 4.46
+      },
+      "peakRssMb": {
+        "runs": 1,
+        "median": 629,
+        "min": 629,
+        "max": 629
+      },
+      "trials": [
+        {
+          "wallMs": 10453,
+          "fps": 57.4,
+          "engineMs": 10328,
+          "cpuSec": 4.4,
+          "idle": {
+            "cpuBusyPct": 1.3,
+            "attempts": 1,
+            "waitedSec": 2
+          }
+        },
+        {
+          "wallMs": 10458,
+          "fps": 57.37,
+          "engineMs": 10339,
+          "cpuSec": 4.46,
+          "idle": {
+            "cpuBusyPct": 1.7,
+            "attempts": 1,
+            "waitedSec": 2
+          }
+        },
+        {
+          "wallMs": 10455,
+          "fps": 57.39,
+          "engineMs": 10337,
+          "cpuSec": 4.41,
+          "idle": {
+            "cpuBusyPct": 2.5,
+            "attempts": 1,
+            "waitedSec": 2
+          }
+        },
+        {
+          "wallMs": 10467,
+          "fps": 57.32,
+          "engineMs": 10342,
+          "cpuSec": 4.45,
+          "idle": {
+            "cpuBusyPct": 2.6,
+            "attempts": 1,
+            "waitedSec": 2
+          }
+        },
+        {
+          "wallMs": 10445,
+          "fps": 57.44,
+          "engineMs": 10334,
+          "cpuSec": 4.36,
+          "idle": {
+            "cpuBusyPct": 1.8,
+            "attempts": 1,
+            "waitedSec": 2
+          }
+        }
+      ],
+      "worker": {
+        "scope": "one process: 1 warmup + 5 timed exports, each timed export after the idle gate",
+        "wallSec": 72.9,
+        "userCpuSec": 17.46,
+        "sysCpuSec": 9.2
+      }
     },
     {
       "id": "flow-rsmb-1080p",
       "title": "Optical-flow speed ramp (1.5x->0.5x->1.5x) + 180-deg vector motion blur (1080x1920 @ 59.94 fps)",
       "frames": 300,
-      "clipSeconds": 5.01,
-      "pixFmt": null,
+      "clipSeconds": 5,
+      "pixFmt": "yuv420p10le",
       "sizeMb": 19.1,
-      "wallMs": { "runs": 5, "median": 12040, "min": null, "max": null },
-      "engineMs": null,
-      "fps": { "runs": 5, "median": 24.91, "min": 24.72, "max": 24.94 },
-      "realtimeRatio": 0.42,
-      "errors": 0
+      "wallMs": {
+        "runs": 5,
+        "median": 11463.38,
+        "min": 11416.94,
+        "max": 11884.95
+      },
+      "engineMs": {
+        "runs": 5,
+        "median": 11362,
+        "min": 11333,
+        "max": 11781
+      },
+      "fps": {
+        "runs": 5,
+        "median": 26.17,
+        "min": 25.24,
+        "max": 26.28
+      },
+      "realtimeRatio": 0.44,
+      "errors": 0,
+      "totalCpuSec": {
+        "runs": 5,
+        "median": 1.92,
+        "min": 1.87,
+        "max": 3.03
+      },
+      "peakRssMb": {
+        "runs": 1,
+        "median": 650.8,
+        "min": 650.8,
+        "max": 650.8
+      },
+      "trials": [
+        {
+          "wallMs": 11463,
+          "fps": 26.17,
+          "engineMs": 11362,
+          "cpuSec": 1.92,
+          "idle": {
+            "cpuBusyPct": 1.6,
+            "attempts": 2,
+            "waitedSec": 7
+          }
+        },
+        {
+          "wallMs": 11445,
+          "fps": 26.21,
+          "engineMs": 11347,
+          "cpuSec": 1.9,
+          "idle": {
+            "cpuBusyPct": 2,
+            "attempts": 1,
+            "waitedSec": 2
+          }
+        },
+        {
+          "wallMs": 11478,
+          "fps": 26.14,
+          "engineMs": 11368,
+          "cpuSec": 1.92,
+          "idle": {
+            "cpuBusyPct": 1.5,
+            "attempts": 1,
+            "waitedSec": 2
+          }
+        },
+        {
+          "wallMs": 11417,
+          "fps": 26.28,
+          "engineMs": 11333,
+          "cpuSec": 1.87,
+          "idle": {
+            "cpuBusyPct": 3.3,
+            "attempts": 1,
+            "waitedSec": 2
+          }
+        },
+        {
+          "wallMs": 11885,
+          "fps": 25.24,
+          "engineMs": 11781,
+          "cpuSec": 3.03,
+          "idle": {
+            "cpuBusyPct": 1.5,
+            "attempts": 1,
+            "waitedSec": 2
+          }
+        }
+      ],
+      "worker": {
+        "scope": "one process: 1 warmup + 5 timed exports, each timed export after the idle gate",
+        "wallSec": 84.96,
+        "userCpuSec": 4.45,
+        "sysCpuSec": 8.17
+      }
     }
   ],
   "baselines": [
     {
       "id": "ffmpeg-hevc-videotoolbox-4k10",
-      "title": "FFmpeg raw hevc_videotoolbox 10-bit scale (ceiling baseline, no grading)",
+      "title": "FFmpeg hevc_videotoolbox 10-bit, VideoToolbox decode, scale (ceiling baseline, no grading)",
       "frames": 600,
-      "pixFmt": null,
+      "pixFmt": "yuv420p10le",
       "sizeMb": 150.26,
-      "wallMs": { "runs": 5, "median": 10720, "min": null, "max": null },
-      "fps": { "runs": 5, "median": 55.97, "min": 55.38, "max": 56.52 },
-      "errors": 0
+      "wallMs": {
+        "runs": 5,
+        "median": 10500,
+        "min": 10490,
+        "max": 10500
+      },
+      "fps": {
+        "runs": 5,
+        "median": 57.14,
+        "min": 57.14,
+        "max": 57.2
+      },
+      "errors": 0,
+      "totalCpuSec": {
+        "runs": 5,
+        "median": 5.67,
+        "min": 5.64,
+        "max": 5.77
+      },
+      "peakRssMb": {
+        "runs": 5,
+        "median": 1282.34,
+        "min": 1279.97,
+        "max": 1315.22
+      },
+      "trials": [
+        {
+          "wallMs": 10500,
+          "fps": 57.14,
+          "cpuSec": 5.67,
+          "idle": {
+            "cpuBusyPct": 1.4,
+            "attempts": 1,
+            "waitedSec": 2
+          }
+        },
+        {
+          "wallMs": 10500,
+          "fps": 57.14,
+          "cpuSec": 5.77,
+          "idle": {
+            "cpuBusyPct": 1.2,
+            "attempts": 1,
+            "waitedSec": 2
+          }
+        },
+        {
+          "wallMs": 10490,
+          "fps": 57.2,
+          "cpuSec": 5.64,
+          "idle": {
+            "cpuBusyPct": 2.3,
+            "attempts": 1,
+            "waitedSec": 2
+          }
+        },
+        {
+          "wallMs": 10500,
+          "fps": 57.14,
+          "cpuSec": 5.68,
+          "idle": {
+            "cpuBusyPct": 2.9,
+            "attempts": 1,
+            "waitedSec": 2
+          }
+        },
+        {
+          "wallMs": 10500,
+          "fps": 57.14,
+          "cpuSec": 5.66,
+          "idle": {
+            "cpuBusyPct": 2,
+            "attempts": 1,
+            "waitedSec": 2
+          }
+        }
+      ]
     },
     {
       "id": "ffmpeg-libx265-medium-4k10",
       "title": "FFmpeg CPU libx265 -preset medium 10-bit scale (no grading)",
       "frames": 600,
-      "pixFmt": null,
+      "pixFmt": "yuv420p10le",
       "sizeMb": 170.05,
-      "wallMs": { "runs": 3, "median": 101290, "min": null, "max": null },
-      "fps": { "runs": 3, "median": 5.92, "min": 5.9, "max": 5.97 },
-      "errors": 0
+      "wallMs": {
+        "runs": 3,
+        "median": 97800,
+        "min": 97670,
+        "max": 98030
+      },
+      "fps": {
+        "runs": 3,
+        "median": 6.13,
+        "min": 6.12,
+        "max": 6.14
+      },
+      "errors": 0,
+      "totalCpuSec": {
+        "runs": 3,
+        "median": 916.55,
+        "min": 916.42,
+        "max": 922.42
+      },
+      "peakRssMb": {
+        "runs": 3,
+        "median": 3755.17,
+        "min": 3750.53,
+        "max": 3760.2
+      },
+      "trials": [
+        {
+          "wallMs": 98030,
+          "fps": 6.12,
+          "cpuSec": 922.42,
+          "idle": {
+            "cpuBusyPct": 1.9,
+            "attempts": 1,
+            "waitedSec": 2
+          }
+        },
+        {
+          "wallMs": 97800,
+          "fps": 6.13,
+          "cpuSec": 916.42,
+          "idle": {
+            "cpuBusyPct": 1.7,
+            "attempts": 4,
+            "waitedSec": 17
+          }
+        },
+        {
+          "wallMs": 97670,
+          "fps": 6.14,
+          "cpuSec": 916.55,
+          "idle": {
+            "cpuBusyPct": 3.2,
+            "attempts": 1,
+            "waitedSec": 2
+          }
+        }
+      ]
     }
-  ]
+  ],
+  "notMeasured": [],
+  "measurement": {
+    "wrapper": "/usr/bin/time -l",
+    "cpu": "user+sys of the measured process and the children it waited for",
+    "memory": "maximum resident set size (ru_maxrss)"
+  },
+  "versions": {
+    "node": "v24.14.0",
+    "ffmpeg": "ffmpeg version 9.0.2 Copyright (c) 2000-2026 the FFmpeg developers"
+  }
 }
