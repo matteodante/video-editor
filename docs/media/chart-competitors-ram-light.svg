@@ -1,6 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="640" height="680" viewBox="0 0 640 680" role="img" aria-labelledby="competitors-ram-light-title competitors-ram-light-desc">
 <title id="competitors-ram-light-title">Peak memory while exporting 8-bit H.264</title>
 <desc id="competitors-ram-light-desc">Apple M4, 8-bit delivery file, video-editor H.264 High: 708 MB. Apple M4, 8-bit delivery file, FilmCraft 0.21 H.264 hardware: 3,566 MB. Apple M4, 8-bit delivery file, EffectCraft 0.26 H.264 software: 6,274 MB. RTX 5070 Ti, 8-bit delivery file, video-editor H.264 High: 5,015 MB. RTX 5070 Ti, 8-bit delivery file, FilmCraft 0.21 H.264 hardware: 7,431 MB. RTX 5070 Ti, 8-bit delivery file, EffectCraft 0.26 H.264 software: 7,440 MB.</desc>
+<rect width="640" height="680" fill="#ffffff"/>
 <text x="26" y="42.8" fill="#1f2328" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="24" font-weight="700" text-anchor="start">Peak memory while exporting 8-bit H.264</text>
 <text x="26" y="70.3" fill="#1f2328" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">A 9-second 4K timeline of three clips in three codecs with two cross-dissolves,</text>
 <text x="26" y="91.4" fill="#1f2328" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start">a logo, a title, a colour grade and an audio mix.</text>

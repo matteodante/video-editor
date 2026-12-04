@@ -867,6 +867,7 @@ function svg(theme, name, title, description, col) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${CANVAS.width}" height="${height}" viewBox="0 0 ${CANVAS.width} ${height}" role="img" aria-labelledby="${id}-title ${id}-desc">
 <title id="${id}-title">${esc(title)}</title>
 <desc id="${id}-desc">${esc(description)}</desc>
+<rect width="${CANVAS.width}" height="${height}" fill="${col.t.surface}"/>
 ${col.parts.join('\n')}
 </svg>
 `
