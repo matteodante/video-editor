@@ -23,12 +23,12 @@ const page = {
         {
           kind: 'note',
           tone: 'info',
-          text: 'Apple ProRes footage imports, previews, and generates thumbnails like any other clip — including formats browsers cannot decode on their own. When you export, ProRes clips are re-encoded to your chosen output codec; there is no ProRes output format.',
+          text: 'Apple ProRes footage (including ProRes 422, 422 HQ, and 10-bit 4:2:2) imports, previews, and generates thumbnails natively via the built-in FFmpeg decoder. On macOS, you can also export ProRes 422 and ProRes 422 HQ directly.',
         },
         {
           kind: 'note',
           tone: 'info',
-          text: 'Folder import is not supported yet — drop the media files directly. What decodes depends on your browser; if a file will not import, try a different format or transcode it first.',
+          text: 'Folder import is not supported yet — drop the media files directly. Supported formats come from the native FFmpeg decoder; if a file fails to import, check Media info or transcode it first.',
         },
         {
           kind: 'note',

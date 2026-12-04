@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { builtinModules } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -206,15 +206,23 @@ if (process.argv.includes('--self-test')) {
   const problems = files.flatMap((file) =>
     problemsIn(path.relative(root, file).split(path.sep).join('/'), readFileSync(file, 'utf8')),
   )
-  const v2 = path.resolve(root, '../..')
+  const repoRoot = path.resolve(root, '..')
+  const v2 = path.resolve(repoRoot, '..')
   const self = fileURLToPath(import.meta.url)
-  const product = ['video-editor', 'droneclean']
-    .flatMap((tree) => sources(path.join(v2, tree)))
-    .filter((file) => file !== self)
+  const isMonorepo =
+    !existsSync(path.join(repoRoot, '.git')) &&
+    existsSync(path.join(v2, 'Cargo.toml')) &&
+    existsSync(path.join(v2, 'droneclean'))
+  const product = isMonorepo
+    ? ['video-editor', 'droneclean'].flatMap((tree) => sources(path.join(v2, tree))).filter((file) => file !== self)
+    : sources(repoRoot).filter((file) => file !== self)
   problems.push(
-    ...product.flatMap((file) =>
-      productIsolationProblemsIn(path.relative(v2, file).split(path.sep).join('/'), readFileSync(file, 'utf8')),
-    ),
+    ...product.flatMap((file) => {
+      const rel = isMonorepo
+        ? path.relative(v2, file).split(path.sep).join('/')
+        : `video-editor/${path.relative(repoRoot, file).split(path.sep).join('/')}`
+      return productIsolationProblemsIn(rel, readFileSync(file, 'utf8'))
+    }),
   )
   const legacyDir = path.join(root, 'packages/editor-ui/src/_legacy')
   const legacyCount = sources(legacyDir).length

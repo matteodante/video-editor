@@ -9,20 +9,46 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-const v2Root = path.resolve(here, '../../../../..')
+const repoRoot = path.resolve(here, '../../../..')
+const monorepoRoot = path.resolve(repoRoot, '..')
 const serverEntry = path.resolve(here, '../src/index.mjs')
-const fixtureClip = path.resolve(
-  v2Root,
-  'video-editor/crates/editor-engine/tests/fixtures/testsrc2-256x144-30fps.mp4',
-)
+const fixtureClip = path.join(repoRoot, 'crates/editor-engine/tests/fixtures/testsrc2-256x144-30fps.mp4')
 
 function findEditorCli() {
   const exe = process.platform === 'win32' ? 'editor.exe' : 'editor'
-  for (const dir of ['debug', 'release']) {
-    const candidate = path.join(v2Root, 'target', dir, exe)
-    if (existsSync(candidate)) return candidate
+  for (const base of [repoRoot, monorepoRoot]) {
+    for (const dir of ['debug', 'release']) {
+      const candidate = path.join(base, 'target', dir, exe)
+      if (existsSync(candidate)) return candidate
+    }
   }
   return null
+}
+
+function ffmpegRuntimeEnv() {
+  const env = { ...process.env }
+  const rel =
+    process.platform === 'win32'
+      ? path.join('vendor', 'ffmpeg', 'windows-x86_64', 'bin')
+      : process.platform === 'darwin'
+        ? path.join('vendor', 'ffmpeg', 'macos-arm64', 'lib')
+        : path.join('vendor', 'ffmpeg', 'linux-x86_64', 'lib')
+
+  for (const base of [repoRoot, monorepoRoot]) {
+    const dir = path.join(base, rel)
+    if (!existsSync(dir)) continue
+    if (process.platform === 'win32') {
+      env.PATH = env.PATH ? `${dir}${path.delimiter}${env.PATH}` : dir
+    } else if (process.platform === 'darwin') {
+      env.DYLD_LIBRARY_PATH = env.DYLD_LIBRARY_PATH ? `${dir}${path.delimiter}${env.DYLD_LIBRARY_PATH}` : dir
+      env.EDITOR_FFMPEG_LIBDIR = env.EDITOR_FFMPEG_LIBDIR || dir
+    } else {
+      env.LD_LIBRARY_PATH = env.LD_LIBRARY_PATH ? `${dir}${path.delimiter}${env.LD_LIBRARY_PATH}` : dir
+      env.EDITOR_FFMPEG_LIBDIR = env.EDITOR_FFMPEG_LIBDIR || dir
+    }
+    break
+  }
+  return env
 }
 
 test('headless 4-tool MCP server speaks initialize, search, run, frame & export over stdio', async () => {
@@ -69,7 +95,7 @@ test('headless 4-tool MCP server speaks initialize, search, run, frame & export 
 
     const child = spawn(process.execPath, [serverEntry], {
       stdio: ['pipe', 'pipe', 'pipe'],
-      env: { ...process.env, EDITOR_CLI_BIN: cli, EDITOR_PROJECT: projectPath },
+      env: { ...ffmpegRuntimeEnv(), EDITOR_CLI_BIN: cli, EDITOR_PROJECT: projectPath },
     })
 
     const rl = readline.createInterface({ input: child.stdout })
@@ -84,62 +110,72 @@ test('headless 4-tool MCP server speaks initialize, search, run, frame & export 
       }
     })
 
-    let nextId = 1
-    const call = (method, params) => {
-      const id = nextId++
-      const p = new Promise((resolve) => waiters.set(id, resolve))
-      child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`)
-      return p
+    try {
+      let nextId = 1
+      const call = (method, params) => {
+        const id = nextId++
+        const p = new Promise((resolve) => waiters.set(id, resolve))
+        child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`)
+        return p
+      }
+
+      const init = await call('initialize', {})
+      assert.equal(init.result.serverInfo.name, 'editor')
+      assert.equal(init.result.serverInfo.version, '1')
+
+      child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`)
+
+      const list = await call('tools/list', {})
+      const names = list.result.tools.map((t) => t.name)
+      assert.deepEqual(names, ['search', 'run', 'frame', 'export'])
+
+      const searchRes = await call('tools/call', { name: 'search', arguments: { query: 'tiktok' } })
+      assert.ok(!searchRes.result.isError)
+      const searchPayload = JSON.parse(searchRes.result.content[0].text)
+      assert.ok(searchPayload.results.some((r) => r.text.includes('1080')))
+
+      const runRes = await call('tools/call', {
+        name: 'run',
+        arguments: { script: "p => { p.name = 'MCP Renamed'; return p.timeline.items.length; }" },
+      })
+      assert.ok(!runRes.result.isError)
+      const runPayload = JSON.parse(runRes.result.content[0].text)
+      assert.equal(runPayload.value, 1)
+      assert.equal(runPayload.saved, true)
+      const updatedDoc = JSON.parse(await fs.readFile(projectPath, 'utf8'))
+      assert.equal(updatedDoc.name, 'MCP Renamed')
+      const backups = await fs.readdir(path.join(workDir, 'backups'))
+      assert.equal(backups.length, 1)
+
+      const frameRes = await call('tools/call', {
+        name: 'frame',
+        arguments: { frame: 5 },
+      })
+      assert.ok(!frameRes.result.isError)
+      const imgItem = frameRes.result.content.find((c) => c.type === 'image')
+      assert.equal(imgItem.mimeType, 'image/png')
+      const pngBytes = Buffer.from(imgItem.data, 'base64')
+      assert.deepEqual([...pngBytes.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+
+      const exportRes = await call('tools/call', {
+        name: 'export',
+        arguments: { outPath: exportPath, from: 0, to: 10, codec: 'h264' },
+      })
+      assert.ok(!exportRes.result.isError, JSON.stringify(exportRes.result))
+      const exportPayload = JSON.parse(exportRes.result.content[0].text)
+      assert.ok(exportPayload.bytes > 1000)
+
+      child.stdin.end()
+      await new Promise((resolve) => child.once('exit', resolve))
+    } finally {
+      rl.close()
+      if (!child.killed && child.exitCode === null) {
+        try {
+          child.stdin.end()
+        } catch {}
+        child.kill()
+      }
     }
-
-    const init = await call('initialize', {})
-    assert.equal(init.result.serverInfo.name, 'editor')
-    assert.equal(init.result.serverInfo.version, '1')
-
-    child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`)
-
-    const list = await call('tools/list', {})
-    const names = list.result.tools.map((t) => t.name)
-    assert.deepEqual(names, ['search', 'run', 'frame', 'export'])
-
-    const searchRes = await call('tools/call', { name: 'search', arguments: { query: 'tiktok' } })
-    assert.ok(!searchRes.result.isError)
-    const searchPayload = JSON.parse(searchRes.result.content[0].text)
-    assert.ok(searchPayload.results.some((r) => r.text.includes('1080')))
-
-    const runRes = await call('tools/call', {
-      name: 'run',
-      arguments: { script: "p => { p.name = 'MCP Renamed'; return p.timeline.items.length; }" },
-    })
-    assert.ok(!runRes.result.isError)
-    const runPayload = JSON.parse(runRes.result.content[0].text)
-    assert.equal(runPayload.value, 1)
-    assert.equal(runPayload.saved, true)
-    const updatedDoc = JSON.parse(await fs.readFile(projectPath, 'utf8'))
-    assert.equal(updatedDoc.name, 'MCP Renamed')
-    const backups = await fs.readdir(path.join(workDir, 'backups'))
-    assert.equal(backups.length, 1)
-
-    const frameRes = await call('tools/call', {
-      name: 'frame',
-      arguments: { frame: 5 },
-    })
-    assert.ok(!frameRes.result.isError)
-    const imgItem = frameRes.result.content.find((c) => c.type === 'image')
-    assert.equal(imgItem.mimeType, 'image/png')
-    const pngBytes = Buffer.from(imgItem.data, 'base64')
-    assert.deepEqual([...pngBytes.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
-
-    const exportRes = await call('tools/call', {
-      name: 'export',
-      arguments: { outPath: exportPath, from: 0, to: 10, codec: 'h264' },
-    })
-    assert.ok(!exportRes.result.isError, JSON.stringify(exportRes.result))
-    const exportPayload = JSON.parse(exportRes.result.content[0].text)
-    assert.ok(exportPayload.bytes > 1000)
-
-    child.stdin.end()
-    await new Promise((resolve) => child.once('exit', resolve))
   } finally {
     await fs.rm(workDir, { recursive: true, force: true })
   }

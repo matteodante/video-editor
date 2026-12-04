@@ -48,43 +48,62 @@ function resolveProjectMediaMap(projectJson, projectDir) {
       }
     }
   }
-  const hasAudio =
-    Array.isArray(doc?.timeline?.items) && doc.timeline.items.some((item) => item?.type === 'audio')
+  const itemHasAudio = (item) =>
+    item?.type === 'audio' ||
+    (item?.type === 'video' &&
+      item?.muted !== true &&
+      (typeof item?.volume !== 'number' || item.volume > -59.9))
+  const topHasAudio = Array.isArray(doc?.timeline?.items) && doc.timeline.items.some(itemHasAudio)
+  const compHasAudio =
+    Array.isArray(doc?.timeline?.compositions) &&
+    doc.timeline.compositions.some((comp) => Array.isArray(comp?.items) && comp.items.some(itemHasAudio))
+  const hasAudio = topHasAudio || compHasAudio
   return { resolvedMedia: resolved, hasAudio }
 }
 
-const BUILTIN_GUIDE_ENTRIES = [
-  {
-    title: 'Vertical Presets › TikTok & YouTube Shorts (1080x1920)',
-    source: 'guide',
-    location: 'guide://presets/vertical',
-    text: 'Set metadata.width=1080, metadata.height=1920 (9:16) for TikTok and YouTube Shorts. Native stabilization automatically reframes 4:3 drone footage cleanly with framingX/framingY.',
-  },
-  {
-    title: 'Export Codecs › Native Hardware Export',
-    source: 'guide',
-    location: 'guide://export/codecs',
-    text: 'Export codecs supported natively: hevc (HEVC Main 10 P010), h264 (NV12), prores422 / prores422hq (Mac only). Audio codecs: aac, pcm_s16le, pcm_s24le, none.',
-  },
-  {
-    title: 'Color Profiles › Mathematical Log Curves (D-Log & D-Log M)',
-    source: 'guide',
-    location: 'guide://color/dlog',
-    text: 'Set clip inputColor to "dlog-m" (DJI D-Log M) or "dlog" (DJI D-Log). Transforms run mathematically in 16-bit half-float GPU space with zero .cube files.',
-  },
-  {
-    title: 'Gyroflow Stabilization › Native Rust Warp',
-    source: 'guide',
-    location: 'guide://stabilization/native',
-    text: 'Configure clip stabilization: { enabled: true, method: "Default", fov: 1.0, horizonLockPercent: 0, horizonLockRoll: 0, adaptiveZoomSeconds: 4.0, framingX: 0, framingY: 0 }.',
-  },
-]
+function builtinGuideEntries() {
+  const entries = [
+    {
+      title: 'Vertical Presets › TikTok & YouTube Shorts (1080x1920)',
+      source: 'guide',
+      location: 'guide://presets/vertical',
+      text: 'Set metadata.width=1080, metadata.height=1920 (9:16) for vertical exports like TikTok and YouTube Shorts.',
+    },
+    {
+      title: 'Export Codecs › Native Hardware Export',
+      source: 'guide',
+      location: 'guide://export/codecs',
+      text: 'Export codecs supported natively: hevc (HEVC Main 10 P010), h264 (NV12), prores422 / prores422hq (Mac only). Audio codecs: aac, pcm_s16le, pcm_s24le, none.',
+    },
+  ]
+  const extraRaw = process.env.EDITOR_MCP_EXTRA_GUIDES
+  if (extraRaw) {
+    try {
+      const extra = JSON.parse(extraRaw)
+      if (Array.isArray(extra)) {
+        for (const item of extra) {
+          if (item && typeof item.title === 'string' && typeof item.text === 'string') {
+            entries.push({
+              title: item.title,
+              source: typeof item.source === 'string' ? item.source : 'guide',
+              location: typeof item.location === 'string' ? item.location : 'guide://extra',
+              text: item.text,
+            })
+          }
+        }
+      }
+    } catch {
+      // Ignore malformed optional host guide overrides.
+    }
+  }
+  return entries
+}
 
 let cachedCorpus = null
 
 async function loadSearchCorpus() {
   if (cachedCorpus) return cachedCorpus
-  const entries = [...BUILTIN_GUIDE_ENTRIES]
+  const entries = [...builtinGuideEntries()]
   const refPath = process.env.EDITOR_SDK_REFERENCE_PATH || DEFAULT_SDK_REF
   if (existsSync(refPath)) {
     try {

@@ -267,11 +267,15 @@ A machine that reads "not yet" has no number anywhere on this page. The list bel
 
 ## Run it yourself
 
-Both scripts load the built engine. Package the standalone app first, or pass `--addon=/path/to/editor_bridge.node`. Each script generates its own 4K test clips, checks every file it writes, and deletes its temporary files.
+Both scripts load the built engine. Package the standalone app first, or pass `--addon=/path/to/editor_bridge.node`. Without footage arguments, each script generates its own 4K test clips, checks every file it writes, and deletes its temporary files.
 
 ```sh
+# Synthetic-clip run (competitors + showcase)
 node scripts/bench-competitors.mjs --runs=5 --out-json=competitors.json
 node scripts/bench-showcase.mjs --runs=5 --ffmpeg-baseline --out-json=showcase.json
+
+# Reproduce the published single-clip benchmark on your own 4K clip
+node scripts/bench-showcase.mjs --runs=5 --ffmpeg-baseline --media=/path/to/4k-clip.mp4 --out-json=showcase.json
 ```
 
 - To time the other editors, pass `--filmcraft=/path/to/filmcraft-cli` and `--effectcraft=/path/to/effectcraft-cli` to the first script.

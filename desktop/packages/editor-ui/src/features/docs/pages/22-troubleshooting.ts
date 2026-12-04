@@ -4,24 +4,20 @@ const page = {
   order: 22,
   slug: 'troubleshooting',
   title: 'Troubleshooting',
-  description: 'Fixes for browser, workspace, media, WebGPU, local AI, and export problems.',
+  description: 'Fixes for workspace, media, native GPU, local AI, and export problems.',
   category: 'Reference',
   related: ['workspaces', 'export'],
   sections: [
     {
-      title: 'Browser and workspace',
+      title: 'Workspaces and permissions',
       blocks: [
         {
           kind: 'table',
           headers: ['Symptom', 'Fix'],
           rows: [
             [
-              'Unsupported browser, or no workspace picker',
-              'Use Chrome or Edge 113+, which support the APIs Editor needs.',
-            ],
-            [
-              'Brave cannot pick a folder',
-              'Enable `brave://flags/#file-system-access-api` and relaunch Brave.',
+              'Workspace folder cannot be opened',
+              'Choose a local folder you own (for example inside Documents) and confirm OS folder permissions.',
             ],
             [
               'Permission denied',
@@ -48,7 +44,7 @@ const page = {
             ],
             [
               'Import failed or unsupported codec',
-              'Try another browser-supported format, or transcode the file first.',
+              'Check **Media info** to verify stream codecs, or transcode the file to standard H.264/HEVC/ProRes first.',
             ],
             [
               'Import from URL fails',
@@ -68,22 +64,22 @@ const page = {
       ],
     },
     {
-      title: 'WebGPU and local AI',
+      title: 'GPU rendering and local AI',
       blocks: [
         {
           kind: 'table',
           headers: ['Symptom', 'Fix'],
           rows: [
             [
-              'Effects, scopes, or AI unavailable',
-              'WebGPU may be off — use recent Chrome or Edge, update GPU drivers, and keep hardware acceleration on.',
+              'Effects, scopes, or preview unavailable',
+              'Update your GPU drivers and restart the app so Metal (macOS) or DX12 (Windows) initializes cleanly.',
             ],
             [
               'A model download is slow or fails',
-              'Keep the tab open, retry on a stable connection, and clear the **Local AI Model Cache** if a download is corrupt.',
+              'Keep the app open, retry on a stable connection, and clear the **Local AI Model Cache** if a download is corrupt.',
             ],
             ['Out of memory during AI work', 'Use **Unload Local Models** to release runtimes.'],
-            ['LUT import blocked', 'LUT (.cube) import requires a Chromium-based browser.'],
+            ['LUT import fails', 'Ensure the file is a valid `.cube` 1D or 3D LUT within standard domain bounds.'],
           ],
         },
       ],
@@ -97,11 +93,11 @@ const page = {
           rows: [
             [
               'Codec unavailable in preflight',
-              'Choose another codec or format, or lower resolution or quality.',
+              'Choose a codec supported on your platform (`hevc` / `h264`, or `prores` on macOS).',
             ],
             [
-              'Worker export unavailable',
-              'Keep the tab focused and avoid heavy interaction; replacing animated image items with video clips can help.',
+              'Hardware export stalls or drops frames',
+              'Close heavy GPU background apps, verify disk space, and retry with a shorter range first.',
             ],
             [
               'Large or slow export',

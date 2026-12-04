@@ -10,8 +10,8 @@ Use this skill when editing projects, grading footage, checking frames, or expor
 
 ## Available MCP Tools
 
-1. `search` — Look up Studio SDK APIs (`studio.clips.*`, `studio.effects.*`), vertical presets (TikTok / Reels / Shorts), color grading docs, and codec options before mutating a timeline.
-2. `run` — Execute an atomic script against `project.json` (signature `(project, studio) => ...`) with automatic rotating backup. Use `label` to name each edit step.
+1. `search` — Look up built-in CLI/export guides and the editor's scripting reference (`studio.clips.*`, `studio.effects.*`). Note that `search` indexes both the MCP guides and the full in-app UI SDK reference, whereas headless `run` exposes `studio.project`, `studio.tracks`, and `studio.clips`.
+2. `run` — Execute an atomic script against `project.json` (signature `(project, studio) => ...` with `studio.project`, `studio.tracks`, and `studio.clips`) with automatic rotating backup. Use `label` to name each edit step.
 3. `frame` — Render any 0-based `frame` index natively via the Rust GPU engine and inspect the returned PNG before exporting. Set `full: true` to save a full-resolution PNG beside the project.
 4. `export` — Hardware-encode the full timeline or a `[from, to)` range (`hevc` 10-bit, `h264`, `prores422`, `prores422hq`; audio `aac`, `pcm_s16le`, `pcm_s24le`, `none`).
 

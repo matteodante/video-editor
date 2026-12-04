@@ -99,12 +99,13 @@ The React editor (`@editor/ui`) accepts an optional `EditorExtensions` object fr
 | `mediaLifecycle` | Deletion guards, media hydration, project saver hooks, and bundle export/import extras |
 | `animatableProperties` | Custom keyframeable clip properties |
 | `colorProfiles` | Extra input color-space options surfaced in the color inspector |
-| `telemetry` & `sdk` | Optional opt-in diagnostics and custom `studio.*` SDK namespaces for the scripting/MCP layer |
+| `telemetry` & `sdk` | Optional opt-in diagnostics and custom host callbacks (`createShadowApi`, `setStabilization`, `onInstall`) for the scripting/SDK layer |
 | `onStartup` | Host initialization callback executed once when the desktop editor starts |
 
-Example composition root in a downstream Electron renderer:
+Example composition root in a downstream Electron renderer (`src/main.tsx`):
 
 ```tsx
+import { mountEditor } from '@editor/ui'
 import type { EditorExtensions } from '@editor/host-bridge'
 
 export const customExtensions: EditorExtensions = {
@@ -116,6 +117,8 @@ export const customExtensions: EditorExtensions = {
   },
   clipPropertySections: [MyCustomInspectorSection],
 }
+
+mountEditor(customExtensions)
 ```
 
 ## 4. Electron Shell & MCP Configuration
@@ -126,7 +129,7 @@ Downstream desktop shells call `launchDesktopShell` from `@editor/electron-main/
 - `cloudOrigin`, `cloudForwardedHeaders`, `aiServiceName`: optional remote API origin, forwarded headers, and service display name.
 - `enableAgentSetupMenu`: enables the native `AI Agents` top-level application menu (enabled in `apps/standalone/electron/main.ts`, omitted when a downstream shell manages agent setup inside the app).
 
-For headless agent integrations, `@editor/mcp-server` reads `MCP_SERVER_NAME` from the environment (defaulting to `video-editor`) alongside `EDITOR_*` binary, addon, media, and project paths.
+For headless agent integrations, `@editor/mcp-server` reads `MCP_SERVER_NAME` from the environment (direct server invocations default to `editor`, while the standalone launcher sets `video-editor`) alongside `EDITOR_*` binary, addon, media, and project paths.
 
 ## Boundary Verification
 

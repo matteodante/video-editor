@@ -5,7 +5,7 @@ const page = {
   slug: 'export',
   title: 'Exporting',
   description:
-    'Render video or audio in the browser, choose formats and range, and clear preflight warnings.',
+    'Render video or audio natively via GPU and hardware encoders, choose formats and range, and clear preflight warnings.',
   category: 'Output',
   related: ['render-queue', 'text-captions-subtitles', 'troubleshooting'],
   sections: [
@@ -40,15 +40,14 @@ const page = {
           kind: 'table',
           headers: ['Output', 'Formats'],
           rows: [
-            ['Video containers', 'MP4, MOV, WebM, MKV'],
-            ['Audio only', 'MP3, AAC, WAV'],
-            ['Soft subtitle track', 'WebM, MKV'],
+            ['Video containers', 'MP4 (HEVC Main 10, H.264), MOV (ProRes 422 / 422 HQ on macOS)'],
+            ['Audio codecs', 'AAC, PCM (16-bit / 24-bit), or None'],
           ],
         },
         {
           kind: 'note',
           tone: 'info',
-          text: 'Which codecs are available depends on your browser; Editor warns or falls back when one is not.',
+          text: 'Available hardware encoders depend on your platform (VideoToolbox on Apple silicon macOS, NVENC / MediaFoundation on Windows).',
         },
       ],
     },
@@ -108,14 +107,14 @@ const page = {
           kind: 'list',
           items: [
             'Progress moves through preparing, rendering, encoding, and finalizing, and you can **Cancel** at any time.',
-            'Worker export runs in the background when available; a main-thread fallback wants the tab focused and quiet.',
-            'When it completes, choose **Download** to save the file, which is also written to the exports folder in your workspace.',
+            'Native hardware export runs in the engine process while keeping UI controls responsive.',
+            'The output file is written directly to the location you choose (or your project exports folder).',
           ],
         },
         {
           kind: 'note',
           tone: 'warning',
-          text: 'Keep the project tab open until the export finishes. To batch several renders, add them to the **Render queue** instead of exporting one at a time.',
+          text: 'Keep the project open until the export finishes. To batch several renders, add them to the **Render queue** instead of exporting one at a time.',
         },
       ],
     },

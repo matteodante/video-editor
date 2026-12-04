@@ -31,7 +31,7 @@ const page = {
             ],
             [
               'Privacy',
-              'Crash reports and anonymous usage statistics, each on or off (both off until you allow them); in the desktop app, also **Check for new versions** (on by default).',
+              'Crash reports and anonymous usage statistics when enabled by the host build (both off until you allow them).',
             ],
           ],
         },
@@ -47,7 +47,7 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'The desktop app is not signed, so it cannot update itself. Instead, when it starts (at most once a day) it asks GitHub for the number of the latest release and, if a newer one exists, shows a small card with **Download** (opens that release page in your browser) and **Later** (hides it until tomorrow). Nothing is shown while an export is rendering. This is the one request the app makes without you asking, so it has a switch: **Settings › Privacy › Check for new versions**, on by default. GitHub sees your IP address; nothing else about you or your work is sent, and with the switch off no request is made. The web editor is always the latest version and never checks.',
+          text: 'Unsigned desktop builds do not auto-update silently. When a host distribution includes an update check, it runs only on explicit startup preferences and links to the official download page rather than changing files on disk.',
         },
       ],
     },
@@ -92,15 +92,15 @@ const page = {
             ],
             [
               'Usage statistics',
-              'That the app was opened, a project created (its size and frame rate), an export finished (its format, size and length), an AI agent connected, or a shadow removed (its length), under a random id of this installation that is forgotten when you switch statistics off.',
-              'PostHog, in the EU',
+              'That the app was opened, a project created (its size and frame rate), an export finished (its format, size and length), or an AI agent connected, when enabled by the host distribution, under a random installation id that is forgotten when you switch statistics off.',
+              'EU telemetry host (when configured)',
             ],
           ],
         },
         {
           kind: 'note',
           tone: 'info',
-          text: 'Never sent: your footage, frames, file and folder names, project names or your account. Your IP address is not stored. The desktop app keeps your answer in its profile folder, the web editor in your browser.',
+          text: 'Never sent: your footage, frames, file and folder names, project names or your account. Your IP address is not stored. Your preference stays in your desktop profile folder.',
         },
       ],
     },

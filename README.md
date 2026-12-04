@@ -27,7 +27,7 @@ These numbers are measured, and every file is checked for the bit depth it claim
 
 ### 1. Open the Desktop App (No Terminal Needed)
 
-Download **Video Editor** from the [latest release](https://github.com/matteodante/video-editor/releases/latest): `Video-Editor-arm64.dmg` for Apple silicon Macs, `Video-Editor-x64.exe` for Windows 10 and 11. Or build it from source (below). Import clips, edit on the GPU timeline, and export in 10-bit HEVC or H.264, and in ProRes on macOS.
+Download **Video Editor** from the [latest release](https://github.com/matteodante/video-editor/releases/latest): `Video-Editor-arm64.dmg` for Apple silicon Macs, `Video-Editor-x64.exe` for Windows 10 and 11. Or build it from source (below). Import clips, edit on the GPU timeline, and export in 10-bit HEVC or 8-bit H.264, and in 10-bit ProRes on macOS.
 
 The installers are not signed yet. On macOS, drag the app into Applications, open it once, then choose **System Settings › Privacy & Security › Open Anyway**. On Windows, choose **More info › Run anyway** if SmartScreen warns the first time.
 
@@ -169,8 +169,8 @@ The `ffmpeg` rows are a reference, not the limit of the hardware: `ffmpeg` scale
 | Path | Role |
 |---|---|
 | `crates/editor-core` | Timeline schema, math, optical-flow retiming, keyframe curves |
-| `crates/editor-renderer` | Cross-platform `wgpu` Metal/Vulkan/DX12 compositor & color shaders |
-| `crates/editor-ffmpeg` | Vendored LGPL FFmpeg 8.1 (`VideoToolbox` / `NVENC` / `MediaFoundation`) |
+| `crates/editor-gpu` | Cross-platform `wgpu` Metal/DX12 compositor & color shaders |
+| `crates/editor-ffmpeg-sys` | Vendored LGPL FFmpeg 9.0.2 (`VideoToolbox` / `NVENC` / `MediaFoundation`) |
 | `crates/editor-engine` | Real-time playback scheduler, cache rings, audio mixer |
 | `crates/editor-addon` | Native Node-API (`napi`) bridge embedded in Electron |
 | `desktop/packages/editor-ui` | React + Vite multi-track UI (`EN`, `IT`, `ES`, `FR`, `DE`, `PT-BR`, `TR`, `JA`, `KO`, `ZH`) |
@@ -183,15 +183,17 @@ The `ffmpeg` rows are a reference, not the limit of the hardware: `ffmpeg` scale
 <summary><strong>Build & Verify From Source</strong></summary>
 
 ```sh
-# 1. Build vendored LGPL FFmpeg shared libraries
+# 1. Build vendored LGPL FFmpeg shared libraries (and fetch DXC on Windows)
 sh scripts/build-ffmpeg-shared.sh        # macOS arm64 (or build-ffmpeg-shared-win.sh in WSL)
+sh scripts/fetch-dxc.sh                  # Windows x64 only (dxcompiler.dll)
 
 # 2. Install desktop dependencies & run full workspace verification
 npm --prefix desktop ci
 cargo xtask verify
 
-# 3. Package standalone desktop app
+# 3. Package standalone desktop app (plus Inno Setup installer on Windows)
 npm --prefix desktop/apps/standalone run package:dmg   # or package:mac / package:win
+npm --prefix desktop/apps/standalone run package:win-installer
 ```
 
 See [ORIGINS.md](ORIGINS.md) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for clean-room origins and dependency attribution.

@@ -213,11 +213,17 @@ for (const targetDir of targetRuntimeDirs) {
   copyFileSync(path.join(dxcDir, 'dxcompiler.dll'), path.join(targetDir, 'dxcompiler.dll'))
   for (const notice of ['COPYING.LGPLv2.1', 'NOTICE.txt']) {
     const src = path.join(ffmpegRootDir, notice)
-    if (existsSync(src)) copyFileSync(src, path.join(targetDir, notice))
+    if (!existsSync(src)) {
+      throw new Error(`Missing required FFmpeg notice file at ${src}`)
+    }
+    copyFileSync(src, path.join(targetDir, notice))
   }
   for (const notice of ['LICENCE-MIT.txt', 'LICENSE-LLVM.txt']) {
     const src = path.join(dxcDir, notice)
-    if (existsSync(src)) copyFileSync(src, path.join(targetDir, notice))
+    if (!existsSync(src)) {
+      throw new Error(`Missing required DXC notice file at ${src}`)
+    }
+    copyFileSync(src, path.join(targetDir, notice))
   }
 }
 

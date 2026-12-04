@@ -42,17 +42,17 @@ const page = {
       ],
     },
     {
-      title: 'Permissions and reconnecting',
+      title: 'Relinking and folder access',
       blocks: [
         {
           kind: 'paragraph',
-          text: 'Browsers can expire folder permission between sessions for security.',
+          text: 'The native app reads folders you selected directly from disk. If a workspace folder was moved, renamed, or becomes temporarily inaccessible, reconnect or pick a new location.',
         },
         {
           kind: 'list',
           items: [
-            'When Editor shows **Reconnect your workspace**, choose **Reconnect** and grant read and write access to the same folder.',
-            'If access is denied, pick the folder again and allow access when the browser prompts.',
+            'When Editor shows **Reconnect your workspace**, choose **Reconnect** and select the same folder.',
+            'If access is denied, check operating system folder permissions or pick the folder again.',
             'If the folder was moved, renamed, or deleted, choose a different folder instead.',
           ],
         },
@@ -65,7 +65,7 @@ const page = {
           kind: 'list',
           items: [
             'Missing Media means Editor cannot currently read one or more linked source files.',
-            'Use **Grant Access** when a file only needs renewed browser permission.',
+            'Use **Grant Access** when macOS or Windows needs renewed permission for a file location.',
             'Use **Locate** or **Locate Folder** when a file or its folder was moved.',
             'Use **Browse Another Folder** to point Editor at a new copy of the media.',
           ],

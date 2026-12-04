@@ -275,9 +275,10 @@ for (const [srcName, dstName] of [
   ['LICENSES.chromium.html', 'LICENSES.chromium.html'],
 ]) {
   const srcPath = path.join(electronDistDir, srcName)
-  if (existsSync(srcPath)) {
-    copyFileSync(srcPath, path.join(resourcesDir, dstName))
+  if (!existsSync(srcPath)) {
+    throw new Error(`Missing required Electron notice file at ${srcPath}`)
   }
+  copyFileSync(srcPath, path.join(resourcesDir, dstName))
 }
 
 console.log('4/6 Bundling vendored LGPL FFmpeg dylibs & rewriting Mach-O rpaths...')
@@ -292,7 +293,10 @@ for (const dylib of FFMPEG_DYLIBS) {
 }
 for (const notice of ['COPYING.LGPLv2.1', 'NOTICE.txt']) {
   const src = path.join(ffmpegRootDir, notice)
-  if (existsSync(src)) copyFileSync(realpathSync(src), path.join(ffmpegBundleDir, notice))
+  if (!existsSync(src)) {
+    throw new Error(`Missing required FFmpeg notice file at ${src}`)
+  }
+  copyFileSync(realpathSync(src), path.join(ffmpegBundleDir, notice))
 }
 
 rewriteBinaryRpaths(packagedAddon, '@loader_path/../ffmpeg', '@loader_path/editor_bridge.node')

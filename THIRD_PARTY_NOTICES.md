@@ -1,6 +1,6 @@
 # Third-Party Notices (`video-editor`)
 
-`video-editor/` is dual-licensed under the GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`, `LICENSE` in the public mirror) or a paid Commercial License. It isolates the generic editor engine, desktop shell, standalone app, MCP server, and migrated UI away from DroneClean extensions and Gyroflow (`droneclean/` and `gyroflow/`). File provenance is recorded in `ORIGINS.md`.
+`video-editor` is dual-licensed under the GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`, `LICENSE`) or a paid Commercial License. It isolates the generic editor engine, desktop shell, standalone app, MCP server, and migrated UI away from external host extensions and third-party GPL components. File provenance is recorded in `ORIGINS.md`.
 
 ## Upstream & Derived MIT Software
 
@@ -27,3 +27,7 @@
 ## Models Downloaded on User Demand (Not Bundled)
 
 The editor makes no network request the user did not initiate. Optional AI models (Whisper / Parakeet ASR, RIFE interpolation, CLIP / MiniLM semantic search) are downloaded on demand from Hugging Face only when triggered by the user and stored locally under `<userData>/models/` or browser Cache Storage.
+
+## Showcase Media (`docs/media/`)
+
+Demonstration videos, comparisons, and screenshots under `docs/media/` are `Copyright (C) 2026 Matteo Dante` and are provided solely to illustrate the documentation in this repository. They are not licensed under `AGPL-3.0-or-later` or MIT for third-party redistribution or marketing without permission.

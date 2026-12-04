@@ -1,9 +1,6 @@
 # Where the core editor tree's files come from (`AGPL-3.0-or-later` / Commercial)
 
-`video-editor` is dual-licensed (`AGPL-3.0-or-later` OR Commercial) at `https://github.com/matteodante/video-editor`. Every source file under
-`video-editor/` is listed here, by its path or by a folder (a path ending in `/` covers what is under it, the
-longest match wins), with its origin; `cargo xtask check-boundaries` refuses a file with no entry and an origin not in
-the list below.
+`video-editor` is dual-licensed (`AGPL-3.0-or-later` OR Commercial) at `https://github.com/matteodante/video-editor`. Every source file in the tree is listed here, by its path or by a folder (a path ending in `/` covers what is under it, the longest match wins), with its origin; `cargo xtask check-boundaries` refuses a file with no entry and an origin not in the list below.
 
 | Origin | Meaning | Licence status |
 |---|---|---|
@@ -81,7 +78,7 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `desktop/` | `v2` | HostBridge, Electron shell (`packages/electron-main`), standalone app shell (`apps/standalone`), build and boundary scripts |
 | `desktop/packages/mcp-server/` | `v2` | headless 4-tool MCP stdio server (`search`, `run`, `frame`, `export`) |
 | `desktop/scripts/fontsource-woff2-only.ts` | `0.1.11` | `studio/src/studio/build/fontsource-woff2-only.ts` |
-| `desktop/packages/editor-ui/src/` | `freecut` | FreeCut's React UI, stores, commands, undo, i18n, and quarantined `_legacy/` runtime/infrastructure (`walterlow/freecut`, MIT, notice kept in `studio/licenses/FREECUT-LICENSE.txt`); DroneClean's edits in them are `AGPL-3.0-or-later` / Commercial |
+| `desktop/packages/editor-ui/src/` | `freecut` | FreeCut's React UI, stores, commands, undo, i18n, and quarantined `_legacy/` runtime/infrastructure (`walterlow/freecut`, MIT, notice kept in `desktop/packages/editor-ui/src/studio/licenses/FREECUT-LICENSE.txt`); Matteo Dante's edits in them are `AGPL-3.0-or-later` / Commercial |
 | `desktop/packages/editor-ui/src/VideoViewport.tsx` | `v2` | |
 | `desktop/packages/editor-ui/src/viewport/` | `v2` | |
 | `desktop/packages/editor-ui/src/document-patch.ts` | `v2` | |

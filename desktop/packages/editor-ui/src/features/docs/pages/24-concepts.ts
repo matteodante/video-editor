@@ -15,7 +15,7 @@ const page = {
         {
           kind: 'list',
           items: [
-            'Editor runs in your browser and stores everything in a **workspace folder** on your disk.',
+            'Editor runs natively on your computer and stores projects and caches in a **workspace folder** on disk.',
             'Your original video and audio are **linked**, not copied or uploaded — Editor points to the files where they already live.',
             'Projects, caches, generated assets, and exports are written into the workspace, so you can back it up or move it like any folder.',
           ],

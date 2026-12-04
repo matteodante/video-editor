@@ -206,7 +206,7 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
     void Promise.all([host?.closeAndShutdown(), aiHost?.shutdown()]).finally(() => {
       liveLog?.write('main', 'session.closed')
       liveLog?.close()
-      if (process.platform !== 'darwin') app.quit()
+      app.quit()
     })
   })
 

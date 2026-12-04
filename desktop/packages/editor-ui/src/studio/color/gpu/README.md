@@ -13,29 +13,14 @@ linear light, the profile's shoulder, and the sRGB transfer function, in that or
 | `input-color-pass.test.ts` | The uniforms' 16 floats, the shader's properties, the two target formats                           |
 | `probe.mjs`, `probe-page.*` | The pass on the bench's ramp in Chromium (5.1c's measurement)                                     |
 
-## Where the renderer calls it
+## Where the engine runs it
 
-The renderer reaches it through the stage pipeline (design 3.6, `src/studio/render/stages/`): the
-input colour stage (`stages/input-colour.ts`) is an adapter over this pass, run after the
-stabilization warp and before the look, in `rgba16float` in and out, preview included. FreeCut's
-draw (crop, transform, corner pin, effects, masks) then takes the staged picture. A clip with no
-profile and no other stage takes exactly the path it had, which is why the other golden frames do
-not move.
+In v2 native playback and export, input color transforms run in the Rust `editor-gpu` staging pipeline via `InputColorSpace` + `ColorSpaceRegistry` (called from `editor-engine`), operating in `Rgba16Float` display-referred space after any downstream stabilization stage and before look LUTs and effects. These TypeScript modules remain only for reference/compatibility and UI metadata.
 
-The pass reads `textureLoad` at the written pixel, so nothing is filtered and the frame keeps its
-size; `none` returns the texel bit for bit, so it is a copy. One pipeline is built per device and
-format pair, when the stage is prepared, and reused after that.
-
-## The check
+## Checking the Rust stage
 
 ```sh
-npx vp test run src/studio/color/gpu                 # no GPU: the uniforms, the shader text, the cache
-npm run golden -- --case color-input-dlog-m          # the pass's pixels through the pipeline, exact
+cargo test -p editor-gpu                        # checks InputColorSpace & GPU color staging against CPU reference
 ```
 
-The golden case is the committed 10-bit-like ramp clip (`golden/media/hevc-main10.mp4`) with
-`inputColor: 'dlog-m'` on the item, frame 7: it goes source frame → input colour pass → draw
-through the stage pipeline. An untouched clip would store the source frame, and a wrong curve or a
-missing pass changes the ramp, so the frame pins the pipeline, the profile's uniform and the shader
-together. `color-input-dlog-m-masked` is the same clip under a mask: the canvas path draws the
-staged picture too, so inside the mask it equals the unmasked frame (finding R1).
+For historical context from the 0.1.x WebGPU prototype, look-pass staging previously ran under `stages/input-colour.ts` in the legacy renderer.

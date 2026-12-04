@@ -1,15 +1,15 @@
 ---
 name: verify-editor
-description: "Drive the standalone MIT Editor (Rust CLI, WebGPU/FFmpeg render & export, stdio MCP server, and Electron bridge) end to end and capture inspectable evidence. Use when verifying rendering, speedCurve/motionBlur retiming, MCP tool calls, exports, or Electron standalone packaging in Editor."
+description: "Drive the standalone Video Editor (AGPL-3.0-or-later / Commercial: Rust CLI, Metal/DX12 GPU render & export, stdio MCP server, and Electron bridge) end to end and capture inspectable evidence. Use when verifying rendering, speedCurve/motionBlur retiming, MCP tool calls, exports, or Electron standalone packaging in Video Editor."
 ---
 
 # Verify Editor
 
-Use this skill to verify the real standalone Editor (`editor` CLI, MCP stdio server, and Electron native addon) without touching unrelated user projects, and capture inspectable evidence that survives cleanup.
+Use this skill to verify the real standalone Video Editor (`editor` CLI, MCP stdio server, and Electron native addon) without touching unrelated user projects, and capture inspectable evidence that survives cleanup.
 
 ## Surfaces
 
-- **Headless engine CLI (`target/{debug,release}/editor`):** frame rendering, timeline project `render`, multi-codec `export`, probing, thumbnails, filmstrips, and waveforms using Metal/Vulkan/DX12 + bundled LGPL FFmpeg.
+- **Headless engine CLI (`target/{debug,release}/editor`):** frame rendering, timeline project `render`, multi-codec `export`, probing, thumbnails, filmstrips, and waveforms using Metal (macOS) or DX12 (Windows) + bundled LGPL FFmpeg.
 - **Zero-Chromium MCP stdio server (`desktop/packages/mcp-server/src/index.mjs`):** `initialize`, `search`, `run`, `frame`, `export` over stdio JSON-RPC backed by the `editor` CLI.
 - **Standalone Electron desktop app (`desktop/apps/standalone`):** React + WebGPU compositor UI talking to `dist/editor_bridge.node` via `@editor/electron-main`.
 
@@ -31,7 +31,7 @@ On macOS with 16 GB RAM, wrap heavy builds or GPU runs cleanly through `cargo xt
 Read-only environment check that verifies:
 
 1. `target/release/editor` or `target/debug/editor` exists and is executable.
-2. Bundled FFmpeg libraries exist at `vendor/ffmpeg/macos-arm64/lib` (or `vendor/ffmpeg/win-x64/bin` / `vendor/ffmpeg/linux-x64/lib`).
+2. Bundled FFmpeg libraries exist at `vendor/ffmpeg/macos-arm64/lib` (or `vendor/ffmpeg/windows-x86_64/bin` / `vendor/ffmpeg/linux-x64/lib`).
 3. Native addon `desktop/apps/standalone/dist/editor_bridge.node` exists.
 4. Prints git `HEAD`, binary paths, and `editor probe` output on `crates/editor-engine/tests/fixtures/testsrc2-256x144-30fps.mp4`.
 

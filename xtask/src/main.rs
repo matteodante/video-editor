@@ -117,6 +117,12 @@ fn search_path(root: &Path) -> std::ffi::OsString {
         return path;
     }
     let mut dirs = vec![root.join("vendor/ffmpeg/windows-x86_64/bin")];
+    if let Some(parent) = root.parent() {
+        let monorepo_bin = parent.join("vendor/ffmpeg/windows-x86_64/bin");
+        if monorepo_bin.exists() {
+            dirs.push(monorepo_bin);
+        }
+    }
     dirs.extend(std::env::split_paths(&path));
     std::env::join_paths(dirs).unwrap_or(path)
 }

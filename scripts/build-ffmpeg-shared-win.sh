@@ -1,7 +1,13 @@
 #!/bin/sh
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
-v2=$(cd "$here/../.." && pwd)
+repo=$(cd "$here/.." && pwd)
+parent=$(cd "$repo/.." && pwd)
+if [ ! -e "$repo/.git" ] && [ -f "$parent/Cargo.toml" ] && [ -d "$parent/xtask" ]; then
+  v2="$parent"
+else
+  v2="$repo"
+fi
 
 FFMPEG_VERSION=9.0.2
 FFMPEG_URL="https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz"

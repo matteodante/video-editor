@@ -18,14 +18,16 @@ find_cli() {
 }
 
 find_ffmpeg_lib() {
-  for cand in \
-    "$ROOT_DIR/vendor/ffmpeg/macos-arm64/lib" \
-    "$ROOT_DIR/vendor/ffmpeg/linux-x64/lib" \
-    "$ROOT_DIR/vendor/ffmpeg/windows-x86_64/bin"; do
-    if [ -d "$cand" ]; then
-      echo "$cand"
-      return 0
-    fi
+  for base in "$ROOT_DIR/vendor/ffmpeg" "$ROOT_DIR/../vendor/ffmpeg"; do
+    for cand in \
+      "$base/macos-arm64/lib" \
+      "$base/linux-x64/lib" \
+      "$base/windows-x86_64/bin"; do
+      if [ -d "$cand" ]; then
+        echo "$cand"
+        return 0
+      fi
+    done
   done
   return 1
 }

@@ -4,7 +4,13 @@
 # distributable-code terms, is not needed by wgpu since DXC 1.8.2502 and is not taken.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
-v2=$(cd "$here/../.." && pwd)
+repo=$(cd "$here/.." && pwd)
+parent=$(cd "$repo/.." && pwd)
+if [ ! -e "$repo/.git" ] && [ -f "$parent/Cargo.toml" ] && [ -d "$parent/xtask" ]; then
+  v2="$parent"
+else
+  v2="$repo"
+fi
 
 VERSION=v1.9.2609
 URL="https://github.com/microsoft/DirectXShaderCompiler/releases/download/$VERSION/dxc_2026_09_29.zip"
