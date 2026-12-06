@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next'
 import {
   Crosshair,
   Film,
+  Search,
   Sparkles,
   SlidersHorizontal,
   Volume2,
@@ -28,7 +29,7 @@ import { useEditorStore } from '@/shared/state/editor'
 import { useSelectionStore } from '@/shared/state/selection'
 import { updateItemsTransform, useItemsStore } from '@/features/editor/deps/timeline-store'
 import { useProjectStore } from '@/features/editor/deps/projects'
-import { EffectsSection } from '@/features/editor/deps/effects-contract'
+import { EffectsSection, prewarmEffectPreviews } from '@/features/editor/deps/effects-contract'
 import {
   DEFAULT_PROJECT_FPS,
   DEFAULT_PROJECT_HEIGHT,
@@ -498,6 +499,37 @@ const ClipPanelCore = memo(function ClipPanelCore({
   const showSecondTab = showAudioTab
   const showEffectsTab = visualItems.length > 0
   const visualItemIds = useMemo(() => visualItems.map((item) => item.id), [visualItems])
+  const primaryVisualItem = visualItems[0]
+  const activeEffectsCount = useMemo(() => {
+    if (!primaryVisualItem) return 0
+    const enabledEffects = (primaryVisualItem.effects ?? []).filter((entry) => entry.enabled).length
+    const hasActiveMotionBlur =
+      primaryVisualItem.type === 'video' && primaryVisualItem.motionBlur !== undefined ? 1 : 0
+    return enabledEffects + hasActiveMotionBlur
+  }, [primaryVisualItem])
+
+  const handleBrowseEffects = useCallback(() => {
+    const { leftSidebarOpen, setLeftSidebarOpen, setActiveTab } = useEditorStore.getState()
+    setActiveTab('effects')
+    if (!leftSidebarOpen) {
+      setLeftSidebarOpen(true)
+    }
+    prewarmEffectPreviews()
+    if (typeof window !== 'undefined') {
+      const focusSearch = (attemptsLeft: number) => {
+        const input = document.querySelector<HTMLInputElement>('[data-testid="effects-search-input"]')
+        if (input && !input.closest('[inert]')) {
+          input.focus()
+          input.select()
+          return
+        }
+        if (attemptsLeft > 0) {
+          window.requestAnimationFrame(() => focusSearch(attemptsLeft - 1))
+        }
+      }
+      window.requestAnimationFrame(() => focusSearch(6))
+    }
+  }, [])
 
   const availableTabs = useMemo(() => {
     const tabs: ClipInspectorTab[] = []
@@ -580,29 +612,37 @@ const ClipPanelCore = memo(function ClipPanelCore({
   const motionUsesFullHeight = activeTab === 'motion' && showFullMotionLibrary
 
   return (
-    <div className={cn(motionUsesFullHeight ? 'h-full min-h-0' : 'space-y-3')}>
+    <div className={cn(motionUsesFullHeight ? 'h-full min-h-0' : 'space-y-2')}>
       {/* Tabbed sections */}
       <Tabs
         value={activeTab}
         onValueChange={handleTabChange}
         className={cn('w-full', motionUsesFullHeight && 'flex h-full min-h-0 flex-col')}
       >
-        <TabsList className={cn('grid h-8 w-full shrink-0', tabGridColsClass)}>
+        <TabsList className={cn('grid h-7 w-full shrink-0', tabGridColsClass)}>
           {availableTabs.map((value) => {
             const { label, icon: Icon } = getTabMeta(value)
             return (
-              <TabsTrigger key={value} value={value} className="text-xs gap-1 px-2">
-                <Icon className="h-3 w-3" />
-                {label}
+              <TabsTrigger key={value} value={value} className="text-[11px] gap-1 px-1.5">
+                <Icon className="h-3 w-3 shrink-0" />
+                <span className="truncate">{label}</span>
+                {value === 'effects' && activeEffectsCount > 0 && (
+                  <span
+                    data-testid="clip-effects-count-badge"
+                    className="ml-0.5 inline-flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-sky-500/20 px-1 text-[9px] font-mono tabular-nums text-sky-400"
+                  >
+                    {activeEffectsCount}
+                  </span>
+                )}
               </TabsTrigger>
             )
           })}
         </TabsList>
 
         {/* Video Tab - visual layout, content, and clip-specific controls */}
-        <TabsContent value="video" className="mt-3">
+        <TabsContent value="video" className="mt-2">
           {showVideoTab && (
-            <div className="divide-y divide-border [&>*]:py-4 [&>*:first-child]:pt-0 [&>*:last-child]:pb-0">
+            <div className="divide-y divide-border [&>*]:py-2.5 [&>*:first-child]:pt-0 [&>*:last-child]:pb-0">
               {showVideoTab && (
                 <LayoutSection
                   items={layoutFillItems}
@@ -652,7 +692,7 @@ const ClipPanelCore = memo(function ClipPanelCore({
 
         {/* Motion Tab — the composition's single preset, procedural, text
             motion, bake, and saved-animation surface. */}
-        <TabsContent value="motion" className="mt-3 min-h-0 flex-1 data-[state=inactive]:hidden">
+        <TabsContent value="motion" className="mt-2 min-h-0 flex-1 data-[state=inactive]:hidden">
           {showMotionTab && activeTab === 'motion' ? (
             <div className="flex h-full min-h-0 flex-col">
               <div className="min-h-0 flex-1">
@@ -676,7 +716,7 @@ const ClipPanelCore = memo(function ClipPanelCore({
         </TabsContent>
 
         {/* Audio stays media-specific; text animation lives in Animation. */}
-        <TabsContent value="audio" className="space-y-4 mt-3">
+        <TabsContent value="audio" className="space-y-2.5 mt-2">
           {hasAudioItems && activeTab === 'audio' && (
             <Suspense fallback={null}>
               <LazyAudioSection items={audioPanelItems} />
@@ -685,12 +725,28 @@ const ClipPanelCore = memo(function ClipPanelCore({
         </TabsContent>
 
         {/* Effects Tab - clip effects plus text styling and animation */}
-        <TabsContent value="effects" className="space-y-4 mt-3">
+        <TabsContent value="effects" className="space-y-2.5 mt-2">
           {hasVisualItems && (
             <>
+              <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-border/60">
+                <span className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                  {t('editor.clipPanel.effectControls', { defaultValue: 'Effect Controls' })}
+                </span>
+                <button
+                  type="button"
+                  data-testid="browse-effects-presets-button"
+                  onClick={handleBrowseEffects}
+                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-sky-400 hover:text-sky-300 hover:bg-sky-500/10 transition-colors cursor-pointer"
+                >
+                  <Search className="h-3 w-3" />
+                  {t('editor.clipPanel.browseEffectsAndPresets', {
+                    defaultValue: 'Browse Effects & Presets',
+                  })}
+                </button>
+              </div>
               {/* Explanatory text for adjustment layers */}
               {hasAdjustmentItems && (
-                <div className="px-2 py-2 text-xs text-muted-foreground bg-purple-500/10 rounded border border-purple-500/20">
+                <div className="px-2 py-1.5 text-xs text-muted-foreground bg-purple-500/10 rounded border border-purple-500/20">
                   {t('editor.clipPanel.adjustmentLayerHint')}
                 </div>
               )}

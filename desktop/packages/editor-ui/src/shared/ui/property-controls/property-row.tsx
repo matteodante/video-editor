@@ -9,10 +9,14 @@ interface PropertyRowProps {
 }
 
 export function PropertyRow({ label, children, tooltip, className }: PropertyRowProps) {
-  const labelContent = <span className="text-xs text-muted-foreground min-w-[56px]">{label}</span>
+  const labelContent = (
+    <span className="text-[11px] leading-tight text-muted-foreground min-w-[56px] shrink-0">
+      {label}
+    </span>
+  )
 
   return (
-    <div className={cn('flex items-center justify-between gap-2 min-w-0 py-1', className)}>
+    <div className={cn('flex items-center justify-between gap-2 min-w-0 min-h-[26px] py-0.5', className)}>
       {tooltip ? (
         <Tooltip>
           <TooltipTrigger asChild>{labelContent}</TooltipTrigger>
