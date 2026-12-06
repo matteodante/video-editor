@@ -193,3 +193,174 @@ fn play_span_pauses_at_end_loops_at_repeat_and_scales_rate() {
     drop(out);
     let _ = fs::remove_file(&wav_path);
 }
+
+fn write_cosine_wav_s16(path: &Path, sample_rate: u32, seconds: f32, freq_hz: f32, amp: f32) {
+    let total_frames = (sample_rate as f32 * seconds) as usize;
+    let data_bytes = (total_frames * 2 * 2) as u32;
+    let byte_rate = sample_rate * 4;
+    let mut out = Vec::with_capacity(44 + data_bytes as usize);
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&(36 + data_bytes).to_le_bytes());
+    out.extend_from_slice(b"WAVE");
+    out.extend_from_slice(b"fmt ");
+    out.extend_from_slice(&16u32.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&2u16.to_le_bytes());
+    out.extend_from_slice(&sample_rate.to_le_bytes());
+    out.extend_from_slice(&byte_rate.to_le_bytes());
+    out.extend_from_slice(&4u16.to_le_bytes());
+    out.extend_from_slice(&16u16.to_le_bytes());
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&data_bytes.to_le_bytes());
+    for i in 0..total_frames {
+        let t = i as f32 / sample_rate as f32;
+        let v = (amp * (TAU * freq_hz * t).cos() * 32767.0).round() as i16;
+        out.extend_from_slice(&v.to_le_bytes());
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    fs::write(path, out).expect("write cosine wav");
+}
+
+#[test]
+fn stretched_and_pitch_shifted_playback_has_no_93hz_click_train() {
+    let wav_path = std::env::temp_dir().join(format!(
+        "dcs_play1_clicks_{}_{}.wav",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    write_cosine_wav_s16(&wav_path, 48_000, 2.0, 220.0, 0.6);
+
+    for (label, speed, pitch) in [("half_speed", 0.5_f64, 0.0_f64), ("pitch_up", 1.0, 5.0)] {
+        let json = format!(
+            r#"{{
+            "schemaVersion": 15,
+            "id": "p",
+            "name": "p",
+            "metadata": {{ "width": 320, "height": 180, "fps": 24 }},
+            "timeline": {{
+                "masterBusDb": 0.0,
+                "tracks": [{{ "id": "t0", "order": 0, "muted": false, "solo": false, "volume": 0 }}],
+                "items": [{{
+                    "id": "a0", "trackId": "t0", "from": 0, "durationInFrames": 48,
+                    "type": "audio", "mediaId": "m0", "volume": 0,
+                    "speed": {speed}, "audioPitchSemitones": {pitch}
+                }}]
+            }}
+        }}"#
+        );
+        let project = Project::parse(&json).expect("parse project");
+        let plan = project.audio().expect("audio plan");
+        let files = HashMap::from([("m0".into(), wav_path.clone())]);
+        let mut mixer = AudioMixer::new(Arc::new(plan), files);
+
+        let num_blocks = 32usize;
+        let mut stream = Vec::with_capacity(num_blocks * BLOCK_FRAMES);
+        let mut block = vec![0.0_f32; BLOCK_FRAMES * 2];
+        for b in 0..num_blocks {
+            mixer.mix_block((b * BLOCK_FRAMES) as u64, &mut block, 1.0, false);
+            for i in 0..BLOCK_FRAMES {
+                stream.push(block[i * 2]);
+            }
+        }
+
+        let mut max_boundary_jump = 0.0_f32;
+        let mut zero_dropouts = 0usize;
+        for b in 2..num_blocks {
+            let idx = b * BLOCK_FRAMES;
+            let prev = stream[idx - 1];
+            let curr = stream[idx];
+            let next = stream[idx + 1];
+            let jump = (curr - prev).abs();
+            max_boundary_jump = max_boundary_jump.max(jump);
+            if curr.abs() < 1e-4 && prev.abs() > 0.05 && next.abs() > 0.05 {
+                zero_dropouts += 1;
+            }
+        }
+        assert_eq!(
+            zero_dropouts, 0,
+            "{label}: detected {zero_dropouts} zero-sample dropouts at 512-sample block boundaries"
+        );
+        assert!(
+            max_boundary_jump < 0.12,
+            "{label}: severe discontinuity at block boundary (max jump={max_boundary_jump:.4})"
+        );
+    }
+
+    let _ = fs::remove_file(&wav_path);
+}
+
+#[test]
+fn cut_centered_transition_crossfades_without_splice_dip() {
+    let wav_path = std::env::temp_dir().join(format!(
+        "dcs_play6_xfade_{}_{}.wav",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    write_cosine_wav_s16(&wav_path, 48_000, 4.0, 440.0, 0.5);
+
+    let json = r#"{
+        "schemaVersion": 15,
+        "id": "p",
+        "name": "p",
+        "metadata": { "width": 320, "height": 180, "fps": 30 },
+        "timeline": {
+            "masterBusDb": 0.0,
+            "tracks": [{ "id": "t0", "order": 0, "muted": false, "solo": false, "volume": 0 }],
+            "items": [
+                {
+                    "id": "v0", "trackId": "t0", "from": 0, "durationInFrames": 60,
+                    "type": "video", "mediaId": "m0", "src": "a.mp4",
+                    "sourceWidth": 320, "sourceHeight": 180, "sourceFps": 30,
+                    "sourceStart": 0, "sourceDuration": 180, "speed": 1, "volume": 0
+                },
+                {
+                    "id": "v1", "trackId": "t0", "from": 60, "durationInFrames": 60,
+                    "type": "video", "mediaId": "m0", "src": "a.mp4",
+                    "sourceWidth": 320, "sourceHeight": 180, "sourceFps": 30,
+                    "sourceStart": 60, "sourceDuration": 180, "speed": 1, "volume": 0
+                }
+            ],
+            "transitions": [{
+                "id": "tr0", "type": "crossfade", "presentation": "dissolve",
+                "timing": "linear", "leftClipId": "v0", "rightClipId": "v1",
+                "trackId": "t0", "durationInFrames": 30
+            }]
+        }
+    }"#;
+    let project = Project::parse(json).expect("parse");
+    let plan = project.audio().expect("audio");
+    let files = HashMap::from([("m0".into(), wav_path.clone())]);
+    let mut mixer = AudioMixer::new(Arc::new(plan), files);
+
+    let mut steady_block = vec![0.0_f32; BLOCK_FRAMES * 2];
+    mixer.mix_block(48_000, &mut steady_block, 1.0, false);
+    mixer.mix_block(48_000 + BLOCK_FRAMES as u64, &mut steady_block, 1.0, false);
+    let rms_of = |buf: &[f32]| -> f64 {
+        let sum: f64 = buf
+            .iter()
+            .step_by(2)
+            .map(|&s| (s as f64) * (s as f64))
+            .sum();
+        (sum / (buf.len() / 2) as f64).sqrt()
+    };
+    let steady_rms = rms_of(&steady_block);
+
+    let mut pre = vec![0.0_f32; BLOCK_FRAMES * 2];
+    let mut cut = vec![0.0_f32; BLOCK_FRAMES * 2];
+    mixer.mix_block(95_232, &mut pre, 1.0, false);
+    mixer.mix_block(95_744, &mut cut, 1.0, false);
+    let cut_rms = rms_of(&cut);
+
+    assert!(
+        cut_rms >= steady_rms * 0.95,
+        "cut-centered transition dipped at cut: steady_rms={steady_rms:.4}, cut_rms={cut_rms:.4}"
+    );
+
+    let _ = fs::remove_file(&wav_path);
+}

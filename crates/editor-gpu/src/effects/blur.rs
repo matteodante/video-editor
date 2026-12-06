@@ -449,6 +449,37 @@ impl VectorBlur {
         step: GatherStep,
         output: Option<&wgpu::TextureView>,
     ) -> Result<(), String> {
+        self.pass_inner(device, encoder, sample, None, step, output)
+    }
+
+    pub fn pass_at_phase(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        sample: &VectorSample,
+        phase: f32,
+        step: GatherStep,
+        output: Option<&wgpu::TextureView>,
+    ) -> Result<(), String> {
+        self.pass_inner(
+            device,
+            encoder,
+            sample,
+            Some(phase.clamp(0.0, 1.0)),
+            step,
+            output,
+        )
+    }
+
+    fn pass_inner(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        sample: &VectorSample,
+        phase: Option<f32>,
+        step: GatherStep,
+        output: Option<&wgpu::TextureView>,
+    ) -> Result<(), String> {
         if !sample.extent.is_finite() || sample.extent <= 0.0 {
             return Err(format!(
                 "vector blur: a sample's extent must be a number > 0, got {}",
@@ -481,12 +512,16 @@ impl VectorBlur {
         let after = sample.after.or(sample.before);
         let moving = match (before, after) {
             (Some(b), Some(a)) => {
-                let mode = match (sample.before.is_some(), sample.after.is_some()) {
-                    (true, true) => 0,
-                    (false, true) => 1,
-                    _ => 2,
-                };
-                self.record_velocity(device, encoder, b, a, mode);
+                if let Some(t) = phase {
+                    self.record_velocity_interpolated(device, encoder, b, a, t);
+                } else {
+                    let mode = match (sample.before.is_some(), sample.after.is_some()) {
+                        (true, true) => 0,
+                        (false, true) => 1,
+                        _ => 2,
+                    };
+                    self.record_velocity(device, encoder, b, a, mode);
+                }
                 true
             }
             _ => false,
@@ -629,6 +664,78 @@ impl VectorBlur {
         pass.set_pipeline(&self.linear);
         pass.set_bind_group(0, &group, &[]);
         pass.draw(0..3, 0..1);
+    }
+
+    fn record_velocity_interpolated(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        before: FlowPair,
+        after: FlowPair,
+        phase: f32,
+    ) {
+        let rx = self.size.width as f32 / self.flow_size.width as f32;
+        let ry = self.size.height as f32 / self.flow_size.height as f32;
+        let words = words_bytes(
+            &[self.flow_size.width, self.flow_size.height, 3, 0],
+            &[rx, ry, CONSISTENCY_SIGMA, phase.clamp(0.0, 1.0)],
+        );
+        let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("vector-blur-velocity-phase"),
+            contents: &words,
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("vector-blur-velocity-phase"),
+            layout: &self.velocity.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: &uniform,
+                        offset: 0,
+                        size: wgpu::BufferSize::new(VELOCITY_UNIFORM_BYTES),
+                    }),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: before.forward.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: before.backward.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: after.forward.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: after.backward.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::TextureView(&self.velocity_view),
+                },
+            ],
+        });
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("vector-blur-velocity-phase"),
+            timestamp_writes: None,
+        });
+        pass.set_pipeline(&self.velocity);
+        pass.set_bind_group(0, &group, &[]);
+        pass.dispatch_workgroups(
+            self.flow_size.width.div_ceil(16),
+            self.flow_size.height.div_ceil(16),
+            1,
+        );
+        pass.set_pipeline(&self.tilemax);
+        pass.set_bind_group(0, &self.tilemax_group, &[]);
+        pass.dispatch_workgroups(self.tiles_wide.div_ceil(8), self.tiles_high.div_ceil(8), 1);
+        pass.set_pipeline(&self.neighbor);
+        pass.set_bind_group(0, &self.neighbor_group, &[]);
+        pass.dispatch_workgroups(self.tiles_wide.div_ceil(8), self.tiles_high.div_ceil(8), 1);
     }
 
     fn record_velocity(

@@ -273,10 +273,10 @@ fn document_update_syncs_scheduler_frames_and_toggles_audio_output() {
         }
     }"##;
     let (mut doc, first) = Document::snapshot(short_json, 1).expect("short snapshot");
-    assert!(
-        first.audio().is_err(),
-        "sub-1s project with audio must fail audio()"
-    );
+    let first_audio = first
+        .audio()
+        .expect("sub-1s fractional-FPS project must succeed in audio()");
+    assert_eq!(first_audio.duration_in_frames, 30);
     let (tx, frames) = mpsc::channel::<Delivered<(usize, u64)>>();
     let playback = Playback::spawn_project(
         gpu,
@@ -333,7 +333,7 @@ fn document_update_syncs_scheduler_frames_and_toggles_audio_output() {
     std::thread::sleep(Duration::from_millis(40));
     assert!(
         playback.audio_telemetry().playing,
-        "lazily initialized audio should be playing"
+        "audio should be playing across document update"
     );
 
     let shrink_patch = r##"{"ops":[
@@ -346,13 +346,18 @@ fn document_update_syncs_scheduler_frames_and_toggles_audio_output() {
         }}
     ]}"##;
     let short_again = doc.apply(shrink_patch, 3).expect("shrink patch");
-    assert!(short_again.audio().is_err());
+    let short_audio = short_again
+        .audio()
+        .expect("shrunk sub-1s fractional-FPS project must still succeed in audio()");
+    assert_eq!(short_audio.duration_in_frames, 30);
     playback
         .update(3, short_again, HashMap::from([("m".into(), clip)]))
         .expect("update short");
+    assert_eq!(playback.frames(), 30);
+    playback.request(Request::Stop).expect("stop playback");
     std::thread::sleep(Duration::from_millis(40));
     assert!(
         !playback.audio_telemetry().playing,
-        "audio should pause when project.audio() reverts to Err"
+        "audio should pause on stop after shrinking document"
     );
 }

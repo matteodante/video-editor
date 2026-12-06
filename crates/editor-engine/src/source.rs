@@ -263,6 +263,11 @@ impl Forward {
         self.decoder.frame_duration()
     }
 
+    pub fn ahead_pts_seconds(&self) -> Option<f64> {
+        let tb = self.decoder.time_base().as_f64();
+        self.ahead.as_ref().map(|f| f.info().pts as f64 * tb)
+    }
+
     pub fn forget(&mut self) {
         self.asked = None;
         self.ahead = None;

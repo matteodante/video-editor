@@ -316,3 +316,70 @@ fn renders_speed_curve_optical_flow_and_vector_blur_frames() {
         "rec2020-hlg inputColor before VectorBlur should measurably differ from untreated blur frame (diff={hlg_diff})"
     );
 }
+
+#[test]
+fn vector_blur_honors_high_detail_and_avoids_phase_half_snap() {
+    let gpu = Gpu::new(true).expect("GPU with validation");
+    let clip =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/testsrc2-256x144-30fps.mp4");
+
+    // 1) Verify flowDetail: "high" is honored on the multi-sample VectorBlur path (retime.rs:648, 669).
+    let normal_json = project_json(60, 180.0, "optical-flow", "", true);
+    let high_json = normal_json.replace(r#""flowDetail": "normal""#, r#""flowDetail": "high""#);
+    let normal_proj = Project::parse(&normal_json).expect("normal proj");
+    let high_proj = Project::parse(&high_json).expect("high proj");
+    let normal_f1 = render_project_pixels(&gpu, &normal_proj, &clip, &[1], false);
+    let high_f1 = render_project_pixels(&gpu, &high_proj, &clip, &[1], false);
+    let detail_diff = mean_abs_rgb_diff(&normal_f1[0], &high_f1[0]);
+    assert!(
+        detail_diff > 1e-5,
+        "flowDetail: high should measurably differ from normal on VectorBlur path (diff={detail_diff})"
+    );
+
+    // 2) Verify slow-mo optical-flow motion blur is smooth across phase == 0.5 (no snap).
+    let slow_json = r##"{
+  "schemaVersion": 15,
+  "id": "slow-phase-test",
+  "name": "slow-phase-test",
+  "metadata": { "width": 256, "height": 144, "fps": 30, "backgroundColor": "#000000" },
+  "timeline": {
+    "tracks": [{ "id": "t0", "kind": "video", "visible": true, "solo": false, "order": 0, "items": [] }],
+    "items": [{
+      "id": "v0",
+      "trackId": "t0",
+      "from": 0,
+      "durationInFrames": 120,
+      "type": "video",
+      "mediaId": "m",
+      "sourceWidth": 256,
+      "sourceHeight": 144,
+      "sourceFps": 30,
+      "sourceStart": 5,
+      "sourceDuration": 60,
+      "embeddedAudioMuted": true,
+      "speed": 0.02,
+      "motionBlur": {
+        "shutterDegrees": 360.0,
+        "smoothSlowMotion": "optical-flow",
+        "flowDetail": "normal",
+        "flowEdges": "mix"
+      },
+      "transform": { "x": 0, "y": 0, "width": 256, "height": 144, "rotation": 0, "opacity": 1 }
+    }],
+    "transitions": [],
+    "keyframes": [],
+    "compositions": []
+  }
+}"##;
+    // At speed=0.02, timeline frame 24 -> phase=0.48, frame 25 -> phase=0.50, frame 26 -> phase=0.52.
+    let slow_proj = Project::parse(slow_json).expect("slow proj");
+    let frames = render_project_pixels(&gpu, &slow_proj, &clip, &[23, 24, 25, 26], false);
+    let step_pre = mean_abs_rgb_diff(&frames[0], &frames[1]); // 0.46 -> 0.48
+    let step_to_half = mean_abs_rgb_diff(&frames[1], &frames[2]); // 0.48 -> 0.50
+    let step_across_half = mean_abs_rgb_diff(&frames[2], &frames[3]); // 0.50 -> 0.52
+    let baseline = step_pre.max(step_to_half).max(1e-4);
+    assert!(
+        step_across_half <= baseline * 2.2,
+        "discontinuous jump across phase=0.5: pre={step_pre:.6}, to_half={step_to_half:.6}, across_half={step_across_half:.6}"
+    );
+}

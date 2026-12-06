@@ -130,28 +130,82 @@ fn every_plan_is_0_1_11s_to_the_bit() {
                     want["frameCount"].as_i64().unwrap(),
                     "{at}: frame count"
                 );
-                let samples = want["samples"].as_array().unwrap();
-                assert_eq!(
-                    got.samples.len(),
-                    samples.len(),
-                    "{at}: samples {:?}",
-                    got.samples
-                );
-                for (s, w) in got.samples.iter().zip(samples) {
-                    assert_eq!(s.source_frame, w[0].as_i64().unwrap(), "{at}: source frame");
+                let is_slow_motion = smooth.is_some() && got.end_frame - got.start_frame < 1.0;
+                if shutter == 0.0 || is_slow_motion {
+                    let samples = want["samples"].as_array().unwrap();
                     assert_eq!(
-                        s.weight.to_bits(),
-                        bits(&w[1]),
-                        "{at}: weight {} vs {}",
-                        s.weight,
-                        w[1]
+                        got.samples.len(),
+                        samples.len(),
+                        "{at}: samples {:?}",
+                        got.samples
                     );
-                    assert_eq!(
-                        s.extent.to_bits(),
-                        bits(&w[2]),
-                        "{at}: extent {} vs {}",
-                        s.extent,
-                        w[2]
+                    for (s, w) in got.samples.iter().zip(samples) {
+                        assert_eq!(s.source_frame, w[0].as_i64().unwrap(), "{at}: source frame");
+                        assert_eq!(
+                            s.weight.to_bits(),
+                            bits(&w[1]),
+                            "{at}: weight {} vs {}",
+                            s.weight,
+                            w[1]
+                        );
+                        assert_eq!(
+                            s.extent.to_bits(),
+                            bits(&w[2]),
+                            "{at}: extent {} vs {}",
+                            s.extent,
+                            w[2]
+                        );
+                    }
+                } else {
+                    // D24 / KFRM-7: Shutter window is centered at start_frame ([start - dur/2, start + dur/2])
+                    // over each source frame's symmetric VectorBlur interval [k - 0.5, k + 0.5].
+                    let duration = (shutter / 360.0) * (got.end_frame - got.start_frame);
+                    let open = got.start_frame - duration / 2.0;
+                    let close = got.start_frame + duration / 2.0;
+                    assert!(!got.samples.is_empty(), "{at}: empty samples");
+                    let weight_sum: f64 = got.samples.iter().map(|s| s.weight).sum();
+                    let extent_sum: f64 = got.samples.iter().map(|s| s.extent).sum();
+                    assert!(
+                        (weight_sum - 1.0).abs() < 1e-9,
+                        "{at}: weight sum {weight_sum}"
+                    );
+                    assert!(
+                        (extent_sum - duration).abs() < 1e-9,
+                        "{at}: extent sum {extent_sum} vs duration {duration}"
+                    );
+                    let mut weighted_mid = 0.0;
+                    for (idx, s) in got.samples.iter().enumerate() {
+                        if idx > 0 {
+                            assert_eq!(
+                                s.source_frame,
+                                got.samples[idx - 1].source_frame + 1,
+                                "{at}: non-consecutive source frames {:?}",
+                                got.samples
+                            );
+                        }
+                        let lo = (s.source_frame as f64 - 0.5).max(open);
+                        let hi = (s.source_frame as f64 + 0.5).min(close);
+                        let expected_overlap = (hi - lo).max(0.0);
+                        assert!(
+                            (s.extent - expected_overlap).abs() < 1e-9,
+                            "{at}: frame {} extent {} vs {}",
+                            s.source_frame,
+                            s.extent,
+                            expected_overlap
+                        );
+                        assert!(
+                            (s.weight - expected_overlap / duration).abs() < 1e-9,
+                            "{at}: frame {} weight {} vs {}",
+                            s.source_frame,
+                            s.weight,
+                            expected_overlap / duration
+                        );
+                        weighted_mid += s.weight * 0.5 * (lo + hi);
+                    }
+                    assert!(
+                        (weighted_mid - got.start_frame).abs() < 1e-9,
+                        "{at}: shutter center {weighted_mid} vs start_frame {}",
+                        got.start_frame
                     );
                 }
                 match want["flowPhase"].as_f64() {

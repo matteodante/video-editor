@@ -465,9 +465,16 @@ fn refuses_the_audio_it_does_not_mix() {
     assert!(c.eq.as_ref().is_some_and(|e| e.low_gain_db == 3.0));
     assert!(c.ducking.as_ref().is_some_and(|d| d.target_gain_db == -9.0));
 
-    let ntsc = project(&audio(""), "").replace(r#""fps": 24"#, r#""fps": 59.94"#);
-    let e = Project::parse(&ntsc).unwrap().audio().unwrap_err();
-    assert!(e.0.contains("shorter than a second"), "{e}");
+    for fps_str in ["59.94", "29.97", "23.976"] {
+        let ntsc = project(&audio(""), "")
+            .replace(r#""fps": 24"#, &format!(r#""fps": {fps_str}"#))
+            .replace(r#""durationInFrames": 30"#, r#""durationInFrames": 12"#);
+        let plan = Project::parse(&ntsc).unwrap().audio().unwrap();
+        assert_eq!(
+            plan.duration_in_frames, 12,
+            "short {fps_str} fps project should succeed with its exact integer frame count"
+        );
+    }
 }
 
 const VIDEO: &str = r#"{"id": "v", "trackId": "track-0", "from": 7, "durationInFrames": 40, "type": "video",
@@ -709,7 +716,11 @@ fn mixes_solo_tracks_subcompositions_and_audio_transitions() {
     assert_eq!(plan.active().count(), 3);
     assert_eq!(plan.transitions.len(), 1);
     assert_eq!(plan.transitions[0].left_clip_id, "a1");
-    assert!(plan.clips.iter().any(|c| c.id == "sa" && c.from == 12));
+    assert!(
+        plan.clips
+            .iter()
+            .any(|c| c.id == "comp-clip/sa" && c.from == 12)
+    );
     assert!(plan.clips.iter().any(|c| c.id == "bg" && c.muted));
 }
 

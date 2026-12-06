@@ -210,10 +210,37 @@ pub fn generate_proxy(
             view_formats: &[],
         });
 
+        let quarter = (probe.rotation_degrees / 90.0).round();
+        let rot_steps = if (probe.rotation_degrees - quarter * 90.0).abs() <= 0.5 {
+            (quarter as i64).rem_euclid(4)
+        } else {
+            0
+        };
+        let (to_layer, media_rect) = match rot_steps {
+            // +90° CCW (display_rotation == +90): coded (0,0) maps to display bottom-left (0, target_h).
+            1 => (
+                [0.0, -1.0, target_h as f32, 1.0, 0.0, 0.0],
+                [0.0, 0.0, target_h as f32, target_w as f32],
+            ),
+            // 180°: flip both axes.
+            2 => (
+                [-1.0, 0.0, target_w as f32, 0.0, -1.0, target_h as f32],
+                [0.0, 0.0, target_w as f32, target_h as f32],
+            ),
+            // -90° CCW == 90° CW (standard portrait phone video): coded (0,0) maps to display top-right (target_w, 0).
+            3 => (
+                [0.0, 1.0, 0.0, -1.0, 0.0, target_w as f32],
+                [0.0, 0.0, target_h as f32, target_w as f32],
+            ),
+            _ => (
+                [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+                [0.0, 0.0, target_w as f32, target_h as f32],
+            ),
+        };
         let placement = LayerPlacement {
-            to_layer: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
-            media: [0.0, 0.0, target_w as f32, target_h as f32],
-            viewport: [0.0, 0.0, target_w as f32, target_h as f32],
+            to_layer,
+            media: media_rect,
+            viewport: media_rect,
             opacity: 1.0,
             blend_mode: 0,
             rounded: None,
@@ -225,21 +252,80 @@ pub fn generate_proxy(
         let mut src_tex: Option<(u32, u32, wgpu::Texture)> = None;
         #[cfg(target_os = "macos")]
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut frames = 0i64;
+        let mut out_index = 0i64;
+        let frame_dur_sec = rate.den as f64 / rate.num.max(1) as f64;
         let duration = probe.duration.max(0.001);
         on_progress(0.0);
 
-        loop {
+        let mut pending_next = decoder.next_frame()?;
+        let mut origin_pts: Option<f64> = None;
+
+        while let Some(frame) = pending_next.take() {
             if cancel.load(Ordering::Relaxed) {
                 encoder.cancel();
                 let _ = std::fs::remove_file(&tmp);
                 return Err("proxy generation cancelled".into());
             }
-            let Some(frame) = decoder.next_frame()? else {
-                break;
-            };
+            pending_next = decoder.next_frame()?;
+
             let info = *frame.info();
             let pts_sec = info.pts as f64 * info.time_base.as_f64();
+            let valid_pts = info.pts != i64::MIN && pts_sec.is_finite();
+            let base_pts = if valid_pts {
+                *origin_pts.get_or_insert(if pts_sec > 0.0 && pts_sec < frame_dur_sec * 2.0 {
+                    0.0
+                } else {
+                    pts_sec
+                })
+            } else {
+                0.0
+            };
+            let rel_pts = (pts_sec - base_pts).max(0.0);
+
+            let emit_count: usize = if !valid_pts {
+                1
+            } else if let Some(ref next_f) = pending_next {
+                let next_info = next_f.info();
+                let next_pts = next_info.pts as f64 * next_info.time_base.as_f64();
+                let next_rel = (next_pts - base_pts).max(rel_pts);
+                if next_info.pts == i64::MIN || !next_pts.is_finite() || next_rel <= rel_pts + 1e-6
+                {
+                    1
+                } else {
+                    let mut count = 0usize;
+                    while ((out_index + count as i64) as f64) * frame_dur_sec + 1e-4 < next_rel {
+                        count += 1;
+                        if count >= 600 {
+                            break;
+                        }
+                    }
+                    count
+                }
+            } else {
+                let end_sec = probe.duration.max(rel_pts + frame_dur_sec);
+                let mut count = 0usize;
+                while ((out_index + count as i64) as f64) * frame_dur_sec + frame_dur_sec * 0.5
+                    < end_sec
+                {
+                    count += 1;
+                    if count >= 600 {
+                        break;
+                    }
+                }
+                if count == 0
+                    && (out_index == 0 || (out_index as f64) * frame_dur_sec <= rel_pts + 1e-4)
+                {
+                    1
+                } else {
+                    count
+                }
+            };
+
+            if emit_count == 0 {
+                drop(frame);
+                continue;
+            }
+
             let in_conv =
                 Conversion::display_referred(info.format, info.color).map_err(|e| e.to_string())?;
             let in_lease =
@@ -261,76 +347,84 @@ pub fn generate_proxy(
             };
             let src_pic = Picture::from_view(linear_tex.create_view(&Default::default()));
 
-            let mut commands = gpu.device.create_command_encoder(&Default::default());
+            let mut prep_cmds = gpu.device.create_command_encoder(&Default::default());
             yuv_to_linear.encode(
                 &gpu.device,
-                &mut commands,
+                &mut prep_cmds,
                 &in_lease.planes,
                 &in_conv,
                 linear_tex,
             );
             compositor.encode_picture(
                 &gpu.device,
-                &mut commands,
+                &mut prep_cmds,
                 &canvas,
                 &[(placement.clone(), &src_pic)],
             );
+            gpu.queue.submit([prep_cmds.finish()]);
+            in_lease.retire(&gpu.queue);
 
-            let surface = encoder.surface().map_err(|e| e.to_string())?;
-            #[cfg(target_os = "macos")]
-            let returned_surface = {
-                let out_lease = writer
-                    .import_surface(&gpu.device, surface, out_info)
-                    .map_err(|e| e.to_string())?;
-                linear_to_yuv.encode(
-                    &gpu.device,
-                    &mut commands,
-                    &canvas,
-                    &out_lease.planes,
-                    out_info.format,
-                    &out_conv,
-                );
+            for _ in 0..emit_count {
+                if cancel.load(Ordering::Relaxed) {
+                    encoder.cancel();
+                    let _ = std::fs::remove_file(&tmp);
+                    return Err("proxy generation cancelled".into());
+                }
+                let mut commands = gpu.device.create_command_encoder(&Default::default());
+                let surface = encoder.surface().map_err(|e| e.to_string())?;
+                #[cfg(target_os = "macos")]
+                let returned_surface = {
+                    let out_lease = writer
+                        .import_surface(&gpu.device, surface, out_info)
+                        .map_err(|e| e.to_string())?;
+                    linear_to_yuv.encode(
+                        &gpu.device,
+                        &mut commands,
+                        &canvas,
+                        &out_lease.planes,
+                        out_info.format,
+                        &out_conv,
+                    );
 
-                gpu.queue.submit([commands.finish()]);
-                in_lease.retire(&gpu.queue);
-                let tx = tx.clone();
-                out_lease.retire_with(&gpu.queue, move |kept| {
-                    let _ = tx.send(kept);
-                });
-                gpu.device
-                    .poll(wgpu::PollType::wait_indefinitely())
+                    gpu.queue.submit([commands.finish()]);
+                    let tx = tx.clone();
+                    out_lease.retire_with(&gpu.queue, move |kept| {
+                        let _ = tx.send(kept);
+                    });
+                    gpu.device
+                        .poll(wgpu::PollType::wait_indefinitely())
+                        .map_err(|e| e.to_string())?;
+                    let kept = rx
+                        .recv()
+                        .map_err(|_| "proxy encoder surface was not returned".to_string())?;
+                    *kept
+                        .into_iter()
+                        .find_map(|b| b.downcast::<editor_media::encode::EncoderSurface>().ok())
+                        .ok_or("proxy lease kept no encoder surface")?
+                };
+                #[cfg(windows)]
+                let returned_surface = {
+                    let slot = ring.begin().map_err(|e| e.to_string())?;
+                    linear_to_yuv.encode(
+                        &gpu.device,
+                        &mut commands,
+                        &canvas,
+                        ring.planes(slot),
+                        out_info.format,
+                        &out_conv,
+                    );
+                    let rendered = ring.submit(commands.finish()).map_err(|e| e.to_string())?;
+                    ring.export_frame(slot, rendered, &surface)
+                        .map_err(|e| e.to_string())?;
+                    surface
+                };
+                encoder
+                    .send(returned_surface, out_index)
                     .map_err(|e| e.to_string())?;
-                let kept = rx
-                    .recv()
-                    .map_err(|_| "proxy encoder surface was not returned".to_string())?;
-                *kept
-                    .into_iter()
-                    .find_map(|b| b.downcast::<editor_media::encode::EncoderSurface>().ok())
-                    .ok_or("proxy lease kept no encoder surface")?
-            };
-            #[cfg(windows)]
-            let returned_surface = {
-                let slot = ring.begin().map_err(|e| e.to_string())?;
-                linear_to_yuv.encode(
-                    &gpu.device,
-                    &mut commands,
-                    &canvas,
-                    ring.planes(slot),
-                    out_info.format,
-                    &out_conv,
-                );
-                let rendered = ring.submit(commands.finish()).map_err(|e| e.to_string())?;
-                in_lease.retire(&gpu.queue);
-                ring.export_frame(slot, rendered, &surface)
-                    .map_err(|e| e.to_string())?;
-                surface
-            };
-            encoder
-                .send(returned_surface, frames)
-                .map_err(|e| e.to_string())?;
-            frames += 1;
-            if frames % 5 == 0 {
-                on_progress((pts_sec / duration).clamp(0.01, 0.98) as f32);
+                out_index += 1;
+                if out_index % 5 == 0 {
+                    on_progress((rel_pts / duration).clamp(0.01, 0.98) as f32);
+                }
             }
         }
 
@@ -396,5 +490,137 @@ mod tests {
         assert_eq!(a.parent(), out.parent());
         assert!(a.to_string_lossy().contains(".tmp-"));
         assert_eq!(a.extension().and_then(|e| e.to_str()), Some("mp4"));
+    }
+
+    #[test]
+    fn vfr_proxy_preserves_duration_and_timestamps() {
+        let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/testsrc2-256x144-vfr.mp4");
+        let orig = editor_media::probe::probe_media(&fixture).expect("probe vfr");
+        let out = std::env::temp_dir().join(format!(
+            "editor-engine-vfr-proxy-test-{}.mp4",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&out);
+        let cancel = AtomicBool::new(false);
+        let summary = generate_proxy(&fixture, &out, &ProxyOptions::default(), &cancel, |_| {})
+            .expect("generate vfr proxy");
+        let probed = editor_media::probe::probe_media(&out).expect("probe vfr proxy");
+
+        // Compare luma near the end of the clip (t = 1.4s, well past the 60fps burst).
+        // If VFR timestamps were dropped and frames encoded sequentially, t = 1.4s in the proxy
+        // either doesn't exist or shows a completely different frame than the original!
+        let mut orig_dec =
+            editor_media::decode::SoftwareDecoder::open(&fixture).expect("open orig");
+        let mut proxy_dec = editor_media::decode::SoftwareDecoder::open(&out).expect("open proxy");
+        let orig_f = orig_dec
+            .sample_at(1.4)
+            .expect("orig 1.4")
+            .expect("orig frame");
+        let proxy_f = proxy_dec
+            .sample_at(1.4)
+            .expect("proxy 1.4")
+            .expect("proxy frame");
+        let _ = std::fs::remove_file(&out);
+
+        assert!(
+            (probed.duration - orig.duration).abs() < 0.12,
+            "VFR proxy duration drifted: orig={:.3}s proxy={:.3}s (frames={})",
+            orig.duration,
+            probed.duration,
+            summary.frames
+        );
+        let mean_y_diff: f64 = orig_f.planes[0]
+            .iter()
+            .zip(proxy_f.planes[0].iter())
+            .map(|(&a, &b)| (f64::from(a) - f64::from(b)).abs())
+            .sum::<f64>()
+            / (orig_f.planes[0].len().max(1) as f64);
+        assert!(
+            mean_y_diff < 18.0,
+            "VFR proxy frame at t=1.4s drifted out of sync with original (mean Y diff={mean_y_diff:.1})"
+        );
+    }
+
+    #[test]
+    fn rotated_portrait_proxy_rotates_pixels_without_stretching() {
+        let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/testsrc2-256x144-30fps.mp4");
+        let mut bytes = std::fs::read(&fixture).expect("read fixture");
+        // Patch the MP4 tkhd 3x3 identity display matrix [1,0,0, 0,1,0, 0,0,0x40000000]
+        // to 90° CW portrait [0,1,0, -1,0,0, 0,0,0x40000000] (rotation_degrees == -90.0).
+        let ident: [u8; 36] = [
+            0x00, 0x01, 0x00, 0x00, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x00, 0x01, 0x00, 0x00, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x40, 0x00, 0x00, 0x00,
+        ];
+        let rot_cw90: [u8; 36] = [
+            0, 0, 0, 0, 0x00, 0x01, 0x00, 0x00, 0, 0, 0, 0, 0xff, 0xff, 0x00, 0x00, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x40, 0x00, 0x00, 0x00,
+        ];
+        let pos = bytes
+            .windows(ident.len())
+            .rposition(|w| w == ident)
+            .expect("find tkhd display matrix in fixture mp4");
+        bytes[pos..pos + ident.len()].copy_from_slice(&rot_cw90);
+
+        let rot_src = std::env::temp_dir().join(format!(
+            "editor-engine-rot90-src-{}.mp4",
+            std::process::id()
+        ));
+        let out = std::env::temp_dir().join(format!(
+            "editor-engine-rot90-proxy-{}.mp4",
+            std::process::id()
+        ));
+        std::fs::write(&rot_src, &bytes).expect("write rotated mp4");
+        let _ = std::fs::remove_file(&out);
+
+        let probed_src = editor_media::probe::probe_media(&rot_src).expect("probe rotated src");
+        assert_eq!((probed_src.width, probed_src.height), (144, 256));
+        assert!((probed_src.rotation_degrees - (-90.0)).abs() < 1.0);
+
+        let cancel = AtomicBool::new(false);
+        let summary = generate_proxy(&rot_src, &out, &ProxyOptions::default(), &cancel, |_| {})
+            .expect("generate rotated proxy");
+        let probed_out = editor_media::probe::probe_media(&out).expect("probe rotated proxy");
+
+        // Compare decoded Y plane of proxy (144x256) against 90° CW rotated original (256x144).
+        let mut src_dec =
+            editor_media::decode::SoftwareDecoder::open(&rot_src).expect("open rot src");
+        let mut out_dec =
+            editor_media::decode::SoftwareDecoder::open(&out).expect("open rot proxy");
+        let src_f = src_dec.next_frame().expect("src f").expect("src f0");
+        let out_f = out_dec.next_frame().expect("out f").expect("out f0");
+        let _ = std::fs::remove_file(&rot_src);
+        let _ = std::fs::remove_file(&out);
+
+        assert_eq!((summary.width, summary.height), (144, 256));
+        assert_eq!((probed_out.width, probed_out.height), (144, 256));
+        let (sw, sh) = (src_f.info.width as usize, src_f.info.height as usize);
+        let (ow, oh) = (out_f.info.width as usize, out_f.info.height as usize);
+        assert_eq!((sw, sh), (256, 144));
+        assert_eq!((ow, oh), (144, 256));
+
+        // For 90° CW rotation: display (x, y) comes from coded (u = y, v = sh - 1 - x).
+        let mut rotated_err = 0.0_f64;
+        let mut stretched_err = 0.0_f64;
+        let mut count = 0usize;
+        for y in 8..(oh - 8) {
+            for x in 8..(ow - 8) {
+                let py = f64::from(out_f.planes[0][y * ow + x]);
+                let rot_y = f64::from(src_f.planes[0][(sh - 1 - x) * sw + y]);
+                let stretch_u = (x * sw) / ow;
+                let stretch_v = (y * sh) / oh;
+                let stretch_y = f64::from(src_f.planes[0][stretch_v * sw + stretch_u]);
+                rotated_err += (py - rot_y).abs();
+                stretched_err += (py - stretch_y).abs();
+                count += 1;
+            }
+        }
+        rotated_err /= count as f64;
+        stretched_err /= count as f64;
+        assert!(
+            rotated_err < 16.0 && rotated_err * 2.0 < stretched_err,
+            "portrait proxy was stretched instead of rotated: rotated_err={rotated_err:.1}, stretched_err={stretched_err:.1}"
+        );
     }
 }
