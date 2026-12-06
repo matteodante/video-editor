@@ -22,7 +22,7 @@ import { useKeyframesStore } from '../keyframes-store'
 import { useItemsStore } from '../items-store'
 import { useTimelineSettingsStore } from '../timeline-settings-store'
 import { execute, getLogger, canAddKeyframeAtFrame } from './shared'
-import { cleanupTrimmedKeyframes } from '@/features/timeline/deps/keyframes'
+import { buildEasingConfig, cleanupTrimmedKeyframes } from '@/features/timeline/deps/keyframes'
 import {
   hasTransformParentDependency,
   isTransformParentInheritedProperty,
@@ -609,6 +609,87 @@ export function removeKeyframes(refs: KeyframeRef[]): void {
     () => {
       useKeyframesStore.getState()._removeKeyframes(refs)
       useTimelineSettingsStore.getState().markDirty()
+    },
+    { count: refs.length },
+  )
+}
+
+function resolveVectorPropertyForEasyEase(
+  property: AnimatableProperty,
+): { property: VectorAnimatableProperty; axis: 'x' | 'y' } | null {
+  if (property === 'x') return { property: 'position', axis: 'x' }
+  if (property === 'y') return { property: 'position', axis: 'y' }
+  if (property === 'width') return { property: 'scale', axis: 'x' }
+  if (property === 'height') return { property: 'scale', axis: 'y' }
+  if (property === 'anchorX') return { property: 'anchor', axis: 'x' }
+  if (property === 'anchorY') return { property: 'anchor', axis: 'y' }
+  return null
+}
+
+export function applyEasyEaseToKeyframes(refs: readonly KeyframeRef[]): number {
+  if (refs.length === 0) return 0
+
+  return execute(
+    'EASY_EASE_KEYFRAMES',
+    () => {
+      const keyframesStore = useKeyframesStore.getState()
+      const scalarUpdates: KeyframeUpdatePayload[] = []
+      const updatedVectorKeys = new Set<string>()
+      let updatedCount = 0
+
+      for (const ref of refs) {
+        const itemKeyframes = keyframesStore.getKeyframesForItem(ref.itemId)
+        if (!itemKeyframes) continue
+
+        const scalarKeyframe = itemKeyframes.properties
+          .find((candidate) => candidate.property === ref.property)
+          ?.keyframes.find((candidate) => candidate.id === ref.keyframeId)
+
+        if (scalarKeyframe) {
+          scalarUpdates.push({
+            itemId: ref.itemId,
+            property: ref.property,
+            keyframeId: ref.keyframeId,
+            updates: {
+              easing: 'ease-in-out',
+              easingConfig: buildEasingConfig('ease-in-out', scalarKeyframe.easingConfig),
+            },
+          })
+          updatedCount += 1
+          continue
+        }
+
+        const vectorMapping = resolveVectorPropertyForEasyEase(ref.property)
+        if (!vectorMapping) continue
+
+        const storedId =
+          vectorMapping.axis === 'y' && ref.keyframeId.endsWith(':y')
+            ? ref.keyframeId.slice(0, -2)
+            : ref.keyframeId
+        const vectorKeyframe = itemKeyframes.vectorProperties
+          ?.find((candidate) => candidate.property === vectorMapping.property)
+          ?.keyframes.find((candidate) => candidate.id === storedId)
+
+        if (!vectorKeyframe) continue
+        const vectorKey = `${ref.itemId}:${vectorMapping.property}:${storedId}`
+        if (updatedVectorKeys.has(vectorKey)) continue
+        updatedVectorKeys.add(vectorKey)
+
+        keyframesStore._updateVectorKeyframe(ref.itemId, vectorMapping.property, storedId, {
+          easing: 'ease-in-out',
+          easingConfig: buildEasingConfig('ease-in-out', vectorKeyframe.easingConfig),
+        })
+        updatedCount += 1
+      }
+
+      if (scalarUpdates.length > 0) {
+        keyframesStore._updateKeyframes(scalarUpdates)
+      }
+
+      if (updatedCount > 0) {
+        useTimelineSettingsStore.getState().markDirty()
+      }
+      return updatedCount
     },
     { count: refs.length },
   )

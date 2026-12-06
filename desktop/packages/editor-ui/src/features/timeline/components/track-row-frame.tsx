@@ -53,7 +53,7 @@ function TrackRowFrameBase({
           type="button"
           tabIndex={-1}
           className={cn(
-            'absolute inset-x-0 z-30 h-[6px] cursor-row-resize bg-transparent focus-visible:outline-none',
+            'absolute inset-x-0 z-30 h-[4px] cursor-row-resize bg-transparent focus-visible:outline-none',
             resizeHandlePositionClass,
           )}
           aria-label={resizeHandleLabel ?? t('timeline.trackRow.resizeTrackHeight')}

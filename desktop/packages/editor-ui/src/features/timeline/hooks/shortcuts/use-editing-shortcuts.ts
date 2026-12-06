@@ -27,6 +27,7 @@ import type { TimelineShortcutCallbacks } from '../use-timeline-shortcuts'
 import { useClearKeyframesDialogStore } from '@/shared/state/clear-keyframes-dialog'
 import { useResolvedHotkeys } from '@/features/timeline/deps/settings'
 import { useKeyframeSelectionStore } from '../../stores/keyframe-selection-store'
+import { applyEasyEaseToKeyframes } from '../../stores/actions/keyframe-actions'
 
 export function useEditingShortcuts(callbacks: TimelineShortcutCallbacks) {
   const hotkeys = useResolvedHotkeys()
@@ -391,5 +392,22 @@ export function useEditingShortcuts(callbacks: TimelineShortcutCallbacks) {
     },
     HOTKEY_OPTIONS,
     [selectedItemIds],
+  )
+
+  useHotkeys(
+    hotkeys.EASY_EASE_KEYFRAMES,
+    (event) => {
+      if (selectedKeyframes.length === 0) return
+      event.preventDefault()
+      applyEasyEaseToKeyframes(selectedKeyframes)
+    },
+    {
+      ...HOTKEY_OPTIONS,
+      enabled:
+        !editKeyframePanelOpen &&
+        !keyframeEditorShortcutScopeActive &&
+        selectedKeyframes.length > 0,
+    },
+    [editKeyframePanelOpen, keyframeEditorShortcutScopeActive, selectedKeyframes],
   )
 }

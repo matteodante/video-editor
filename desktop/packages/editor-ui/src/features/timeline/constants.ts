@@ -12,10 +12,10 @@ export const TIMELINE_TRACKS_HEADER_HEIGHT = EDITOR_LAYOUT.timelineTracksHeaderH
 export const TIMELINE_RULER_HEIGHT = EDITOR_LAYOUT.timelineRulerHeight
 export const TIMELINE_SIDEBAR_WIDTH = EDITOR_LAYOUT.timelineSidebarWidth
 
-export const MIN_TRACK_HEIGHT = 48
+export const MIN_TRACK_HEIGHT = 26
 export const MAX_TRACK_HEIGHT = 140
 
-export const COMPACT_TRACK_HEIGHT = 72
+export const COMPACT_TRACK_HEIGHT = 26
 export const TRACK_SECTION_DIVIDER_HEIGHT = 3
 
 export const TRACK_SIZE_PRESET_HEIGHTS = {

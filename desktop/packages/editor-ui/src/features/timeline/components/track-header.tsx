@@ -69,6 +69,128 @@ export const TrackHeader = memo(function TrackHeader({
 
   const { handleDragStart } = useTrackDrag(track)
   const itemCountLabel = t('timeline.trackHeader.clipCount', { count: itemCount })
+  const isSingleRowCompact = track.height < 38
+  const controlButtonStyle = isSingleRowCompact
+    ? { width: '18px', height: '18px' }
+    : {
+        width: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
+        height: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
+      }
+
+  const trackControlButtons = (
+    <>
+      {/* Disable Button */}
+      <Button
+        variant="ghost"
+        size="icon"
+        className="rounded hover:bg-secondary"
+        style={controlButtonStyle}
+        onClick={(e) => {
+          e.stopPropagation()
+          onToggleDisabled()
+        }}
+        onMouseDown={(e) => e.stopPropagation()}
+        aria-label={
+          trackDisabled
+            ? t('timeline.trackHeader.enableTrack')
+            : t('timeline.trackHeader.disableTrack')
+        }
+        data-tooltip={
+          trackDisabled
+            ? t('timeline.trackHeader.enableTrack')
+            : t('timeline.trackHeader.disableTrack')
+        }
+      >
+        {trackDisabled ? (
+          <PowerOff className="w-3 h-3 text-primary" />
+        ) : (
+          <Power className="w-3 h-3 opacity-70" />
+        )}
+      </Button>
+
+      {/* Solo Button */}
+      <Button
+        variant="ghost"
+        size="icon"
+        className="rounded hover:bg-secondary"
+        style={controlButtonStyle}
+        onClick={(e) => {
+          e.stopPropagation()
+          onToggleSolo()
+        }}
+        onMouseDown={(e) => e.stopPropagation()}
+        aria-label={
+          track.solo ? t('timeline.trackHeader.unsoloTrack') : t('timeline.trackHeader.soloTrack')
+        }
+        data-tooltip={
+          track.solo ? t('timeline.trackHeader.unsoloTrack') : t('timeline.trackHeader.soloTrack')
+        }
+      >
+        <Radio className={`w-3 h-3 ${track.solo ? 'text-primary' : ''}`} />
+      </Button>
+
+      {/* Lock Button */}
+      <Button
+        variant="ghost"
+        size="icon"
+        className="rounded hover:bg-secondary"
+        style={controlButtonStyle}
+        onClick={(e) => {
+          e.stopPropagation()
+          onToggleLock()
+        }}
+        onMouseDown={(e) => e.stopPropagation()}
+        aria-label={
+          track.locked ? t('timeline.trackHeader.unlockTrack') : t('timeline.trackHeader.lockTrack')
+        }
+        data-tooltip={
+          track.locked ? t('timeline.trackHeader.unlockTrack') : t('timeline.trackHeader.lockTrack')
+        }
+      >
+        <Lock className={`w-3 h-3 ${track.locked ? 'text-primary' : 'opacity-70'}`} />
+      </Button>
+
+      <Button
+        variant="ghost"
+        size="icon"
+        className="rounded hover:bg-secondary"
+        style={controlButtonStyle}
+        onClick={(e) => {
+          e.stopPropagation()
+          onToggleSyncLock()
+        }}
+        onMouseDown={(e) => e.stopPropagation()}
+        aria-label={
+          syncLockEnabled
+            ? t('timeline.trackHeader.disableSyncLock')
+            : t('timeline.trackHeader.enableSyncLock')
+        }
+        data-tooltip={
+          syncLockEnabled
+            ? t('timeline.trackHeader.disableSyncLock')
+            : t('timeline.trackHeader.enableSyncLock')
+        }
+      >
+        <Link2 className={`w-3 h-3 ${syncLockEnabled ? 'text-primary' : 'opacity-70'}`} />
+      </Button>
+
+      <Button
+        variant="ghost"
+        size="icon"
+        className="rounded hover:bg-secondary"
+        style={controlButtonStyle}
+        onClick={(e) => {
+          e.stopPropagation()
+          onCloseGaps?.()
+        }}
+        onMouseDown={(e) => e.stopPropagation()}
+        aria-label={t('timeline.trackHeader.closeAllGaps')}
+        data-tooltip={t('timeline.trackHeader.closeAllGaps')}
+      >
+        <FoldHorizontal className="w-3 h-3" />
+      </Button>
+    </>
+  )
 
   return (
     <ContextMenu>
@@ -96,153 +218,35 @@ export const TrackHeader = memo(function TrackHeader({
             onClick={onSelect}
             onMouseDown={handleDragStart}
           >
-            <div className="flex h-6 shrink-0 items-center gap-0.5 overflow-hidden border-b border-border/60">
-              <div className="flex h-5 w-4 shrink-0 items-center justify-center">
-                <GripVertical className="w-3.5 h-3.5 text-muted-foreground" aria-hidden="true" />
+            {isSingleRowCompact ? (
+              <div className="flex h-full min-h-0 items-center gap-1 overflow-hidden">
+                <div className="flex h-4 w-3.5 shrink-0 items-center justify-center">
+                  <GripVertical className="w-3 h-3 text-muted-foreground" aria-hidden="true" />
+                </div>
+                <span className="min-w-0 flex-1 truncate text-[11px] font-semibold leading-none font-mono">
+                  {track.name}
+                </span>
+                <div className="flex shrink-0 items-center gap-0.5">{trackControlButtons}</div>
               </div>
-              {/* Disable Button */}
-              <Button
-                variant="ghost"
-                size="icon"
-                className="rounded hover:bg-secondary"
-                style={{
-                  width: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
-                  height: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
-                }}
-                onClick={(e) => {
-                  e.stopPropagation()
-                  onToggleDisabled()
-                }}
-                onMouseDown={(e) => e.stopPropagation()}
-                aria-label={
-                  trackDisabled
-                    ? t('timeline.trackHeader.enableTrack')
-                    : t('timeline.trackHeader.disableTrack')
-                }
-                data-tooltip={
-                  trackDisabled
-                    ? t('timeline.trackHeader.enableTrack')
-                    : t('timeline.trackHeader.disableTrack')
-                }
-              >
-                {trackDisabled ? (
-                  <PowerOff className="w-3 h-3 text-primary" />
-                ) : (
-                  <Power className="w-3 h-3 opacity-70" />
-                )}
-              </Button>
+            ) : (
+              <>
+                <div className="flex h-[21px] shrink-0 items-center gap-0.5 overflow-hidden border-b border-border/60">
+                  <div className="flex h-5 w-4 shrink-0 items-center justify-center">
+                    <GripVertical className="w-3.5 h-3.5 text-muted-foreground" aria-hidden="true" />
+                  </div>
+                  {trackControlButtons}
+                </div>
 
-              {/* Solo Button */}
-              <Button
-                variant="ghost"
-                size="icon"
-                className="rounded hover:bg-secondary"
-                style={{
-                  width: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
-                  height: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
-                }}
-                onClick={(e) => {
-                  e.stopPropagation()
-                  onToggleSolo()
-                }}
-                onMouseDown={(e) => e.stopPropagation()}
-                aria-label={
-                  track.solo
-                    ? t('timeline.trackHeader.unsoloTrack')
-                    : t('timeline.trackHeader.soloTrack')
-                }
-                data-tooltip={
-                  track.solo
-                    ? t('timeline.trackHeader.unsoloTrack')
-                    : t('timeline.trackHeader.soloTrack')
-                }
-              >
-                <Radio className={`w-3 h-3 ${track.solo ? 'text-primary' : ''}`} />
-              </Button>
-
-              {/* Lock Button */}
-              <Button
-                variant="ghost"
-                size="icon"
-                className="rounded hover:bg-secondary"
-                style={{
-                  width: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
-                  height: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
-                }}
-                onClick={(e) => {
-                  e.stopPropagation()
-                  onToggleLock()
-                }}
-                onMouseDown={(e) => e.stopPropagation()}
-                aria-label={
-                  track.locked
-                    ? t('timeline.trackHeader.unlockTrack')
-                    : t('timeline.trackHeader.lockTrack')
-                }
-                data-tooltip={
-                  track.locked
-                    ? t('timeline.trackHeader.unlockTrack')
-                    : t('timeline.trackHeader.lockTrack')
-                }
-              >
-                <Lock className={`w-3 h-3 ${track.locked ? 'text-primary' : 'opacity-70'}`} />
-              </Button>
-
-              <Button
-                variant="ghost"
-                size="icon"
-                className="rounded hover:bg-secondary"
-                style={{
-                  width: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
-                  height: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
-                }}
-                onClick={(e) => {
-                  e.stopPropagation()
-                  onToggleSyncLock()
-                }}
-                onMouseDown={(e) => e.stopPropagation()}
-                aria-label={
-                  syncLockEnabled
-                    ? t('timeline.trackHeader.disableSyncLock')
-                    : t('timeline.trackHeader.enableSyncLock')
-                }
-                data-tooltip={
-                  syncLockEnabled
-                    ? t('timeline.trackHeader.disableSyncLock')
-                    : t('timeline.trackHeader.enableSyncLock')
-                }
-              >
-                <Link2 className={`w-3 h-3 ${syncLockEnabled ? 'text-primary' : 'opacity-70'}`} />
-              </Button>
-
-              <Button
-                variant="ghost"
-                size="icon"
-                className="rounded hover:bg-secondary"
-                style={{
-                  width: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
-                  height: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
-                }}
-                onClick={(e) => {
-                  e.stopPropagation()
-                  onCloseGaps?.()
-                }}
-                onMouseDown={(e) => e.stopPropagation()}
-                aria-label={t('timeline.trackHeader.closeAllGaps')}
-                data-tooltip={t('timeline.trackHeader.closeAllGaps')}
-              >
-                <FoldHorizontal className="w-3 h-3" />
-              </Button>
-            </div>
-
-            <div className="flex min-h-0 flex-1 items-center gap-1.5 overflow-hidden px-1.5">
-              <span className="min-w-0 truncate text-xs font-semibold leading-none font-mono">
-                {track.name}
-              </span>
-              <span className="shrink-0 text-[10px] leading-none text-muted-foreground">
-                {itemCountLabel}
-              </span>
-            </div>
+                <div className="flex min-h-0 flex-1 items-center gap-1.5 overflow-hidden px-1.5">
+                  <span className="min-w-0 truncate text-xs font-semibold leading-none font-mono">
+                    {track.name}
+                  </span>
+                  <span className="shrink-0 text-[10px] leading-none text-muted-foreground">
+                    {itemCountLabel}
+                  </span>
+                </div>
+              </>
+            )}
           </div>
         </div>
       </ContextMenuTrigger>
