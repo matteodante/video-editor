@@ -20,6 +20,10 @@ import {
   Captions,
   Sticker,
   WandSparkles,
+  Search,
+  X,
+  Gauge,
+  Wind,
 } from 'lucide-react'
 import { motion, useReducedMotion } from 'motion/react'
 import { Button } from '@/components/ui/button'
@@ -63,6 +67,13 @@ import { EffectThumbnail, useGpuEffectPreviewData } from '@/features/editor/deps
 import { createLogger } from '@/shared/logging/logger'
 import { useSettingsStore } from '@/features/editor/deps/settings'
 import { resolveGeneratedLayerCanvasSize } from '../utils/generated-layer-canvas-size'
+import { setMotionBlur } from '@/studio/motion-blur/ui/actions'
+import {
+  canHoldMotionBlur,
+  DEFAULT_SHUTTER_DEGREES,
+  flowSettingsOf,
+} from '@/studio/motion-blur/settings'
+import type { VideoItem } from '@/types/timeline'
 const LazyAiPanel = lazy(() => import('./ai-tab').then((m) => ({ default: m.AiTab })))
 const LazyTranscriptEditorPanel = lazy(() =>
   importTranscriptEditorPanel().then(({ TranscriptEditorPanel }) => ({
@@ -289,6 +300,202 @@ const TEXT_TEMPLATE_GROUPS: ReadonlyArray<{
 const DEFAULT_TEXT_TEMPLATE_LABEL = 'Text'
 const ADD_TEXT_TEMPLATE_LABEL = 'Add Text'
 
+export type EffectsQuickActionId = 'adjustment-layer' | 'twixtor-optical-flow' | 'rsmb-motion-blur'
+
+const QUICK_ACTION_SEARCH_TERMS: Record<EffectsQuickActionId, readonly string[]> = {
+  'adjustment-layer': [
+    'adjustment',
+    'adjustment layer',
+    'blank adjustment layer',
+    'null',
+    'effect layer',
+  ],
+  'twixtor-optical-flow': [
+    'twixtor',
+    'optical flow',
+    'slow motion',
+    'slow-mo',
+    'slowmo',
+    'smooth slow motion',
+    'retimer',
+    'retiming',
+    'frame interpolation',
+  ],
+  'rsmb-motion-blur': [
+    'rsmb',
+    'reel smart',
+    'reelsmart',
+    'vector blur',
+    'vector motion blur',
+    'motion blur',
+    'blur',
+    'shutter',
+  ],
+}
+
+const GPU_EFFECT_SEARCH_ALIASES: Record<string, readonly string[]> = {
+  'gpu-motion-blur': ['rsmb', 'vector blur', 'motion blur', 'blur', 'directional blur', 'velocity'],
+  'gpu-gaussian-blur': ['blur', 'gaussian', 'fast blur', 'defocus', 'soften'],
+  'gpu-box-blur': ['blur', 'box blur', 'fast box blur'],
+  'gpu-radial-blur': ['blur', 'radial', 'spin blur'],
+  'gpu-zoom-blur': ['blur', 'zoom', 'radial zoom'],
+  'gpu-glow': ['glow', 'bloom', 'optical glow', 'deep glow'],
+  'gpu-sharpen': ['sharpen', 'unsharp', 'detail', 'clarity'],
+  'gpu-lut': ['lut', 'color', 'lumetri', 'cube', 'look', 'grade'],
+  'gpu-color-wheels': ['color', 'lumetri', 'wheels', 'lift', 'gamma', 'gain', 'grade'],
+  'gpu-curves': ['color', 'curves', 'lumetri', 'grade'],
+  'gpu-brightness': ['color', 'brightness', 'exposure', 'grade'],
+  'gpu-contrast': ['color', 'contrast', 'grade'],
+  'gpu-exposure': ['color', 'exposure', 'grade'],
+  'gpu-hue-shift': ['color', 'hue', 'tint', 'grade'],
+  'gpu-invert': ['color', 'invert', 'negative'],
+  'gpu-levels': ['color', 'levels', 'grade'],
+  'gpu-saturation': ['color', 'saturation', 'grade'],
+  'gpu-temperature': ['color', 'temperature', 'white balance', 'warm', 'cool'],
+  'gpu-grayscale': ['color', 'grayscale', 'monochrome', 'black and white'],
+  'gpu-sepia': ['color', 'sepia', 'vintage', 'warm'],
+  'gpu-vibrance': ['color', 'vibrance', 'saturation', 'grade'],
+  'gpu-gradient-map': ['color', 'gradient', 'tint', 'duotone'],
+  'gpu-secondary-qualifier': ['color', 'qualifier', 'hsl', 'key'],
+  'gpu-power-window': ['color', 'power window', 'vignette', 'mask'],
+  'gpu-vignette': ['vignette', 'lens', 'dark edges'],
+  'gpu-grain': ['grain', 'film grain', 'noise'],
+  'gpu-color-glitch': ['glitch', 'chromatic', 'rgb split', 'distortion'],
+  'gpu-block-glitch': ['glitch', 'digital', 'artifacts', 'distortion'],
+  'gpu-rgb-split': ['glitch', 'rgb split', 'chromatic aberration', 'prism'],
+  'gpu-scanlines': ['scanlines', 'crt', 'retro', 'glitch'],
+  'gpu-crt': ['crt', 'retro', 'scanlines', 'vhs'],
+  'gpu-vhs': ['vhs', 'retro', 'tape', 'glitch'],
+  'gpu-chroma-key': ['chroma key', 'keying', 'green screen', 'matte'],
+}
+
+const GPU_CATEGORY_SEARCH_ALIASES: Record<string, readonly string[]> = {
+  color: ['color', 'lumetri', 'grade'],
+  blur: ['blur'],
+  distort: ['distort', 'warp'],
+  stylize: ['stylize', 'fx'],
+  keying: ['keying', 'matte'],
+}
+
+const PRESET_SEARCH_ALIASES: Record<string, readonly string[]> = {
+  'trigger-wave-layer': ['trigger wave', 'wave', 'glitch', 'scanlines', 'grain'],
+  crt: ['crt', 'retro', 'scanlines', 'vignette', 'grain', 'color'],
+  'retro-tv': ['retro', 'tv', 'vhs', 'crt', 'scanlines', 'grain', 'glitch'],
+  vintage: ['vintage', 'sepia', 'retro', 'color'],
+  noir: ['noir', 'grayscale', 'monochrome', 'color'],
+  cold: ['cold', 'cool', 'color'],
+  warm: ['warm', 'sepia', 'color'],
+  dramatic: ['dramatic', 'contrast', 'color'],
+  faded: ['faded', 'matte', 'color'],
+}
+
+function matchesSearchTokens(tokens: readonly string[], terms: readonly string[]): boolean {
+  if (tokens.length === 0) return true
+  const haystack = terms.join(' ').toLowerCase()
+  return tokens.every((token) => haystack.includes(token))
+}
+
+export interface EffectsCatalogueFilterInput<
+  TPreset extends { id: string; name: string; effects?: readonly VisualEffect[] } = {
+    id: string
+    name: string
+    effects?: readonly VisualEffect[]
+  },
+  TEffect extends { id: string; name: string; category: string } = {
+    id: string
+    name: string
+    category: string
+  },
+> {
+  query: string
+  presets: readonly TPreset[]
+  gpuCategories: readonly { category: string; effects: readonly TEffect[] }[]
+}
+
+export interface FilteredEffectsCatalogue<
+  TPreset extends { id: string; name: string; effects?: readonly VisualEffect[] },
+  TEffect extends { id: string; name: string; category: string },
+> {
+  quickActions: readonly EffectsQuickActionId[]
+  presets: readonly TPreset[]
+  gpuCategories: readonly { category: string; effects: readonly TEffect[] }[]
+  totalMatches: number
+}
+
+const ALL_QUICK_ACTIONS: readonly EffectsQuickActionId[] = [
+  'adjustment-layer',
+  'twixtor-optical-flow',
+  'rsmb-motion-blur',
+]
+
+/**
+ * Pure filter for the Effects & Presets catalogue across quick actions, presets,
+ * and GPU effects using names, categories, and AE/editor aliases.
+ */
+export function filterEffectsCatalogue<
+  TPreset extends { id: string; name: string; effects?: readonly VisualEffect[] },
+  TEffect extends { id: string; name: string; category: string },
+>({
+  query,
+  presets,
+  gpuCategories,
+}: EffectsCatalogueFilterInput<TPreset, TEffect>): FilteredEffectsCatalogue<TPreset, TEffect> {
+  const normalized = query.trim().toLowerCase()
+  const tokens = normalized.length > 0 ? normalized.split(/\s+/).filter(Boolean) : []
+
+  if (tokens.length === 0) {
+    const effectCount = gpuCategories.reduce((sum, group) => sum + group.effects.length, 0)
+    return {
+      quickActions: ALL_QUICK_ACTIONS,
+      presets,
+      gpuCategories,
+      totalMatches: ALL_QUICK_ACTIONS.length + presets.length + effectCount,
+    }
+  }
+
+  const quickActions = ALL_QUICK_ACTIONS.filter((actionId) =>
+    matchesSearchTokens(tokens, [actionId, ...QUICK_ACTION_SEARCH_TERMS[actionId]]),
+  )
+
+  const filteredPresets = presets.filter((preset) => {
+    const childEffectAliases = (preset.effects ?? []).flatMap((effect) => [
+      effect.gpuEffectType,
+      ...(GPU_EFFECT_SEARCH_ALIASES[effect.gpuEffectType] ?? []),
+    ])
+    return matchesSearchTokens(tokens, [
+      preset.id,
+      preset.name,
+      'preset',
+      ...(PRESET_SEARCH_ALIASES[preset.id] ?? []),
+      ...childEffectAliases,
+    ])
+  })
+
+  const filteredCategories = gpuCategories
+    .map(({ category, effects }) => ({
+      category,
+      effects: effects.filter((def) =>
+        matchesSearchTokens(tokens, [
+          def.id,
+          def.name,
+          def.category,
+          category,
+          ...(GPU_EFFECT_SEARCH_ALIASES[def.id] ?? []),
+          ...(GPU_CATEGORY_SEARCH_ALIASES[def.category] ?? []),
+        ]),
+      ),
+    }))
+    .filter((group) => group.effects.length > 0)
+
+  const filteredEffectCount = filteredCategories.reduce((sum, group) => sum + group.effects.length, 0)
+  return {
+    quickActions,
+    presets: filteredPresets,
+    gpuCategories: filteredCategories,
+    totalMatches: quickActions.length + filteredPresets.length + filteredEffectCount,
+  }
+}
+
 export const MediaSidebar = memo(function MediaSidebar() {
   const { t } = useTranslation()
   const editorDensity = useSettingsStore((s) => s.editorDensity)
@@ -487,6 +694,86 @@ export const MediaSidebar = memo(function MediaSidebar() {
 
   const { gpuCategories, triggerPreviews } = useGpuEffectPreviewData()
   const [hoveredEffectKey, setHoveredEffectKey] = useState<string | null>(null)
+  const [effectsSearchQuery, setEffectsSearchQuery] = useState('')
+  const [quickActionHint, setQuickActionHint] = useState<string | null>(null)
+  const effectsSearchInputRef = useRef<HTMLInputElement>(null)
+
+  const selectedItemIds = useSelectionStore((s) => s.selectedItemIds)
+  const itemById = useItemsStore((s) => s.itemById)
+  const selectedVideoTargets = useMemo(() => {
+    const targets: VideoItem[] = []
+    for (const id of selectedItemIds) {
+      const item = itemById[id]
+      if (item && item.type === 'video' && canHoldMotionBlur(item)) {
+        targets.push(item)
+      }
+    }
+    return targets
+  }, [itemById, selectedItemIds])
+
+  const hasSelectedVideoClip = selectedVideoTargets.length > 0
+  const isTwixtorActive =
+    hasSelectedVideoClip &&
+    selectedVideoTargets.every((item) => item.motionBlur?.smoothSlowMotion === 'optical-flow')
+  const isRsmbActive =
+    hasSelectedVideoClip && selectedVideoTargets.every((item) => item.motionBlur !== undefined)
+
+  useEffect(() => {
+    if (hasSelectedVideoClip && quickActionHint !== null) {
+      setQuickActionHint(null)
+    }
+  }, [hasSelectedVideoClip, quickActionHint])
+
+  const handleQuickApplyMotionBlur = useCallback(
+    (mode: 'optical-flow' | 'rsmb') => {
+      if (selectedVideoTargets.length === 0) {
+        setQuickActionHint(
+          mode === 'optical-flow'
+            ? t('editor.mediaSidebar.selectVideoForTwixtor', {
+                defaultValue: 'Select a video clip on the timeline to apply Twixtor / Optical Flow.',
+              })
+            : t('editor.mediaSidebar.selectVideoForRsmb', {
+                defaultValue: 'Select a video clip on the timeline to apply RSMB / Motion Blur.',
+              }),
+        )
+        return
+      }
+
+      setQuickActionHint(null)
+      const ids = selectedVideoTargets.map((item) => item.id)
+      const existing = selectedVideoTargets.find((item) => item.motionBlur !== undefined)?.motionBlur
+
+      if (mode === 'optical-flow') {
+        setMotionBlur(ids, {
+          shutterDegrees: existing?.shutterDegrees ?? DEFAULT_SHUTTER_DEGREES,
+          smoothSlowMotion: 'optical-flow',
+          ...flowSettingsOf('optical-flow', existing ?? {}),
+        })
+        return
+      }
+
+      setMotionBlur(ids, {
+        shutterDegrees: DEFAULT_SHUTTER_DEGREES,
+        ...(existing?.smoothSlowMotion
+          ? {
+              smoothSlowMotion: existing.smoothSlowMotion,
+              ...flowSettingsOf(existing.smoothSlowMotion, existing),
+            }
+          : {}),
+      })
+    },
+    [selectedVideoTargets, t],
+  )
+
+  const filteredEffects = useMemo(
+    () =>
+      filterEffectsCatalogue({
+        query: effectsSearchQuery,
+        presets: EFFECT_PRESETS,
+        gpuCategories,
+      }),
+    [effectsSearchQuery, gpuCategories],
+  )
   const textTemplatesByLayout = useMemo(() => {
     const grouped = {
       single: [] as TextStylePreset[],
@@ -986,74 +1273,212 @@ export const MediaSidebar = memo(function MediaSidebar() {
 
             {/* Effects Tab */}
             <div
-              className={`min-h-0 flex-1 overflow-y-auto p-3 ${activeTab === 'effects' ? 'block' : 'hidden'}`}
+              className={`min-h-0 flex-1 overflow-y-auto p-2.5 ${activeTab === 'effects' ? 'block' : 'hidden'}`}
             >
-              <div className="space-y-3">
-                {/* Blank Adjustment Layer */}
-                <button
-                  draggable={true}
-                  onDragStart={handleTemplateDragStart({
-                    itemType: 'adjustment',
-                    label: t('editor.mediaSidebar.adjustmentLayer'),
-                  })}
-                  onDragEnd={handleTemplateDragEnd}
-                  onClick={() => {
-                    if (shouldSuppressGeneratedItemClick()) return
-                    handleAddAdjustmentLayer()
-                  }}
-                  className="w-full flex items-center gap-3 p-2.5 rounded-lg border border-border bg-secondary/30 hover:bg-secondary/50 hover:border-primary/50 transition-[transform,background-color,border-color,color] duration-150 active:scale-[0.98] group"
-                >
-                  <div className="w-8 h-8 rounded-md border border-border bg-secondary/50 flex items-center justify-center group-hover:bg-secondary/70 flex-shrink-0">
-                    <Layers className="w-4 h-4 text-muted-foreground group-hover:text-foreground" />
-                  </div>
-                  <div className="text-left">
-                    <div className="text-xs text-muted-foreground group-hover:text-foreground">
-                      {t('editor.mediaSidebar.blankAdjustmentLayer')}
-                    </div>
-                  </div>
-                </button>
+              <div className="space-y-2.5">
+                {/* Instant Effects & Presets Search */}
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                  <input
+                    ref={effectsSearchInputRef}
+                    type="text"
+                    data-testid="effects-search-input"
+                    value={effectsSearchQuery}
+                    onChange={(e) => setEffectsSearchQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape' && effectsSearchQuery) {
+                        e.stopPropagation()
+                        setEffectsSearchQuery('')
+                      }
+                    }}
+                    placeholder={t('editor.mediaSidebar.effectsSearchPlaceholder', {
+                      defaultValue: 'Search Effects & Presets (Twixtor, RSMB, Blur...)',
+                    })}
+                    className="h-7 w-full rounded-md border border-input bg-secondary/60 pl-7 pr-7 text-xs text-foreground placeholder:text-muted-foreground focus:border-sky-400 focus:outline-none"
+                  />
+                  {effectsSearchQuery.length > 0 && (
+                    <button
+                      type="button"
+                      data-testid="effects-search-clear"
+                      aria-label={t('common.clear', { defaultValue: 'Clear search' })}
+                      onClick={() => {
+                        setEffectsSearchQuery('')
+                        effectsSearchInputRef.current?.focus()
+                      }}
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
 
-                {/* Presets */}
-                <div>
-                  <div className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider mb-1.5">
-                    {t('editor.mediaSidebar.presets')}
-                  </div>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {EFFECT_PRESETS.map((preset) => (
+                {/* AE Quick Actions */}
+                {filteredEffects.quickActions.length > 0 && (
+                  <div className="space-y-1.5">
+                    {filteredEffects.quickActions.includes('adjustment-layer') && (
                       <button
-                        key={preset.id}
                         draggable={true}
                         onDragStart={handleTemplateDragStart({
                           itemType: 'adjustment',
-                          label: preset.name,
-                          effects: preset.effects,
+                          label: t('editor.mediaSidebar.adjustmentLayer'),
                         })}
                         onDragEnd={handleTemplateDragEnd}
-                        onMouseEnter={() => setHoveredEffectKey(`preset:${preset.id}`)}
-                        onMouseLeave={() =>
-                          setHoveredEffectKey((k) => (k === `preset:${preset.id}` ? null : k))
-                        }
                         onClick={() => {
                           if (shouldSuppressGeneratedItemClick()) return
-                          handleAddPreset(preset.id)
+                          handleAddAdjustmentLayer()
                         }}
-                        className="flex flex-col items-center gap-1 p-1.5 rounded-md border border-border bg-secondary/30 hover:bg-secondary/50 hover:border-primary/50 transition-[transform,background-color,border-color,color] duration-150 active:scale-[0.98] group"
+                        className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md border border-border bg-secondary/30 hover:bg-secondary/50 hover:border-primary/50 transition-[transform,background-color,border-color,color] duration-150 active:scale-[0.98] group"
                       >
-                        <EffectThumbnail
-                          effects={preset.effects}
-                          active={hoveredEffectKey === `preset:${preset.id}`}
-                          className="w-full aspect-video rounded-sm"
-                        />
-                        <span className="text-[9px] text-muted-foreground group-hover:text-foreground text-center leading-tight">
-                          {preset.name}
-                        </span>
+                        <div className="w-7 h-7 rounded border border-border bg-secondary/50 flex items-center justify-center group-hover:bg-secondary/70 flex-shrink-0">
+                          <Layers className="w-3.5 h-3.5 text-muted-foreground group-hover:text-foreground" />
+                        </div>
+                        <div className="text-left min-w-0">
+                          <div className="text-xs text-muted-foreground group-hover:text-foreground truncate">
+                            {t('editor.mediaSidebar.blankAdjustmentLayer')}
+                          </div>
+                        </div>
                       </button>
-                    ))}
+                    )}
+
+                    {filteredEffects.quickActions.includes('twixtor-optical-flow') && (
+                      <button
+                        type="button"
+                        data-testid="effects-quick-apply-twixtor"
+                        aria-disabled={!hasSelectedVideoClip}
+                        onClick={() => handleQuickApplyMotionBlur('optical-flow')}
+                        className={cn(
+                          'w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-md border transition-[transform,background-color,border-color,color] duration-150 active:scale-[0.98] group text-left',
+                          hasSelectedVideoClip
+                            ? 'border-border bg-secondary/30 hover:bg-secondary/50 hover:border-sky-400/60'
+                            : 'border-border/60 bg-secondary/15 opacity-75 hover:opacity-95',
+                        )}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="w-7 h-7 rounded border border-border bg-sky-500/10 flex items-center justify-center flex-shrink-0">
+                            <Gauge className="w-3.5 h-3.5 text-sky-400" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-xs font-medium text-foreground truncate">
+                              {t('editor.mediaSidebar.twixtorQuickApply', {
+                                defaultValue: 'Twixtor / Optical Flow',
+                              })}
+                            </div>
+                            <div className="text-[10px] text-muted-foreground truncate">
+                              {hasSelectedVideoClip
+                                ? t('editor.mediaSidebar.twixtorSubtitle', {
+                                    defaultValue: 'Smooth Slow-Mo on selected clip',
+                                  })
+                                : t('editor.mediaSidebar.selectVideoClipHint', {
+                                    defaultValue: 'Select a video clip to apply',
+                                  })}
+                            </div>
+                          </div>
+                        </div>
+                        {isTwixtorActive && (
+                          <span className="shrink-0 rounded bg-sky-500/20 px-1.5 py-0.5 text-[9px] font-medium text-sky-400">
+                            {t('common.active', { defaultValue: 'Active' })}
+                          </span>
+                        )}
+                      </button>
+                    )}
+
+                    {filteredEffects.quickActions.includes('rsmb-motion-blur') && (
+                      <button
+                        type="button"
+                        data-testid="effects-quick-apply-rsmb"
+                        aria-disabled={!hasSelectedVideoClip}
+                        onClick={() => handleQuickApplyMotionBlur('rsmb')}
+                        className={cn(
+                          'w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-md border transition-[transform,background-color,border-color,color] duration-150 active:scale-[0.98] group text-left',
+                          hasSelectedVideoClip
+                            ? 'border-border bg-secondary/30 hover:bg-secondary/50 hover:border-sky-400/60'
+                            : 'border-border/60 bg-secondary/15 opacity-75 hover:opacity-95',
+                        )}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="w-7 h-7 rounded border border-border bg-sky-500/10 flex items-center justify-center flex-shrink-0">
+                            <Wind className="w-3.5 h-3.5 text-sky-400" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-xs font-medium text-foreground truncate">
+                              {t('editor.mediaSidebar.rsmbQuickApply', {
+                                defaultValue: 'RSMB / Vector Motion Blur',
+                              })}
+                            </div>
+                            <div className="text-[10px] text-muted-foreground truncate">
+                              {hasSelectedVideoClip
+                                ? t('editor.mediaSidebar.rsmbSubtitle', {
+                                    defaultValue: '180° shutter on selected clip',
+                                  })
+                                : t('editor.mediaSidebar.selectVideoClipHint', {
+                                    defaultValue: 'Select a video clip to apply',
+                                  })}
+                            </div>
+                          </div>
+                        </div>
+                        {isRsmbActive && (
+                          <span className="shrink-0 rounded bg-sky-500/20 px-1.5 py-0.5 text-[9px] font-medium text-sky-400">
+                            {t('common.active', { defaultValue: 'Active' })}
+                          </span>
+                        )}
+                      </button>
+                    )}
+
+                    {quickActionHint && (
+                      <div
+                        data-testid="effects-quick-action-hint"
+                        role="status"
+                        className="rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[10px] text-amber-300"
+                      >
+                        {quickActionHint}
+                      </div>
+                    )}
                   </div>
-                </div>
+                )}
+
+                {/* Presets */}
+                {filteredEffects.presets.length > 0 && (
+                  <div>
+                    <div className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider mb-1.5">
+                      {t('editor.mediaSidebar.presets')}
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {filteredEffects.presets.map((preset) => (
+                        <button
+                          key={preset.id}
+                          draggable={true}
+                          onDragStart={handleTemplateDragStart({
+                            itemType: 'adjustment',
+                            label: preset.name,
+                            effects: preset.effects,
+                          })}
+                          onDragEnd={handleTemplateDragEnd}
+                          onMouseEnter={() => setHoveredEffectKey(`preset:${preset.id}`)}
+                          onMouseLeave={() =>
+                            setHoveredEffectKey((k) => (k === `preset:${preset.id}` ? null : k))
+                          }
+                          onClick={() => {
+                            if (shouldSuppressGeneratedItemClick()) return
+                            handleAddPreset(preset.id)
+                          }}
+                          className="flex flex-col items-center gap-1 p-1.5 rounded-md border border-border bg-secondary/30 hover:bg-secondary/50 hover:border-primary/50 transition-[transform,background-color,border-color,color] duration-150 active:scale-[0.98] group"
+                        >
+                          <EffectThumbnail
+                            effects={preset.effects}
+                            active={hoveredEffectKey === `preset:${preset.id}`}
+                            className="w-full aspect-video rounded-sm"
+                          />
+                          <span className="text-[9px] text-muted-foreground group-hover:text-foreground text-center leading-tight">
+                            {preset.name}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 {/* GPU Effects by Category */}
-                {gpuCategories.map(({ category, effects: catEffects }) => (
+                {filteredEffects.gpuCategories.map(({ category, effects: catEffects }) => (
                   <div key={category}>
                     <div className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider mb-1.5">
                       {category}
@@ -1096,6 +1521,28 @@ export const MediaSidebar = memo(function MediaSidebar() {
                     </div>
                   </div>
                 ))}
+
+                {/* Empty Search State */}
+                {filteredEffects.totalMatches === 0 && (
+                  <div className="py-6 text-center space-y-2">
+                    <div className="text-xs text-muted-foreground">
+                      {t('editor.mediaSidebar.noEffectsFound', {
+                        query: effectsSearchQuery.trim(),
+                        defaultValue: 'No effects or presets matching "{{query}}"',
+                      })}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEffectsSearchQuery('')
+                        effectsSearchInputRef.current?.focus()
+                      }}
+                      className="text-xs text-sky-400 hover:text-sky-300 hover:underline"
+                    >
+                      {t('common.clear', { defaultValue: 'Clear search' })}
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
 

@@ -297,7 +297,7 @@ export const PropertiesSidebar = memo(function PropertiesSidebar() {
           <div className="h-full flex flex-col" style={{ width: rightSidebarWidth }}>
             {/* Sidebar Header */}
             <div
-              className="flex items-center justify-between px-3 border-b border-border flex-shrink-0"
+              className="flex items-center justify-between px-2.5 border-b border-border flex-shrink-0"
               style={{ height: EDITOR_LAYOUT_CSS_VALUES.sidebarHeaderHeight }}
             >
               <div className="min-w-0 flex items-center gap-1">
@@ -364,8 +364,8 @@ export const PropertiesSidebar = memo(function PropertiesSidebar() {
             <div
               className={
                 workspace === 'motion' && clipInspectorTab === 'motion' && hasClipSelection
-                  ? 'min-h-0 flex-1 overflow-hidden p-3'
-                  : 'flex-1 overflow-y-auto overflow-x-hidden p-3 [scrollbar-gutter:stable]'
+                  ? 'min-h-0 flex-1 overflow-hidden p-2'
+                  : 'flex-1 overflow-y-auto overflow-x-hidden p-2 [scrollbar-gutter:stable]'
               }
             >
               {selectedTransitionId ? (

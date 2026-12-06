@@ -5,10 +5,22 @@ type MixedValue = number | 'mixed'
 
 const LIVE_CHANGE_THROTTLE_MS = 16
 const CLICK_THRESHOLD = 3
-const SNAP_TOLERANCE = 0.03125
-const MAX_STRETCH = 6
-const DEAD_ZONE = 24
-const MAX_CURSOR_RANGE = 160
+const DEFAULT_TRACK_WIDTH = 200
+
+export interface ScrubModifiers {
+  shiftKey?: boolean
+  altKey?: boolean
+  ctrlKey?: boolean
+  metaKey?: boolean
+}
+
+export interface ScrubDeltaParams extends ScrubModifiers {
+  currentValue: number
+  deltaX: number
+  trackWidth: number
+  min: number
+  max: number
+}
 
 interface SliderInputProps {
   value: MixedValue
@@ -16,6 +28,8 @@ interface SliderInputProps {
   onLiveChange?: (value: number) => void
   liveChangeThrottleMs?: number
   label?: string
+  'aria-label'?: string
+  'data-testid'?: string
   min: number
   max: number
   step?: number
@@ -27,67 +41,191 @@ interface SliderInputProps {
   className?: string
 }
 
+/**
+ * Pure recursive-descent arithmetic expression parser supporting +, -, *, /,
+ * unary +/-, parentheses, and decimal numbers. Returns null on invalid syntax,
+ * non-finite results, or division by zero.
+ */
+export function evaluateMathExpression(raw: string): number | null {
+  const input = raw.trim()
+  if (input.length === 0) return null
+
+  let pos = 0
+
+  const skipWhitespace = () => {
+    while (pos < input.length && /\s/.test(input[pos]!)) {
+      pos += 1
+    }
+  }
+
+  const parseNumber = (): number | null => {
+    skipWhitespace()
+    const start = pos
+    let hasDigits = false
+
+    while (pos < input.length && input[pos]! >= '0' && input[pos]! <= '9') {
+      hasDigits = true
+      pos += 1
+    }
+
+    if (pos < input.length && input[pos] === '.') {
+      pos += 1
+      while (pos < input.length && input[pos]! >= '0' && input[pos]! <= '9') {
+        hasDigits = true
+        pos += 1
+      }
+    }
+
+    if (!hasDigits) return null
+
+    if (pos < input.length && (input[pos] === 'e' || input[pos] === 'E')) {
+      const expStart = pos
+      pos += 1
+      if (pos < input.length && (input[pos] === '+' || input[pos] === '-')) {
+        pos += 1
+      }
+      let expDigits = false
+      while (pos < input.length && input[pos]! >= '0' && input[pos]! <= '9') {
+        expDigits = true
+        pos += 1
+      }
+      if (!expDigits) {
+        pos = expStart
+      }
+    }
+
+    const parsed = Number(input.slice(start, pos))
+    return Number.isFinite(parsed) ? parsed : null
+  }
+
+  const parseFactor = (): number | null => {
+    skipWhitespace()
+    if (pos >= input.length) return null
+
+    const ch = input[pos]
+    if (ch === '+' || ch === '-') {
+      pos += 1
+      const operand = parseFactor()
+      if (operand === null) return null
+      return ch === '-' ? -operand : operand
+    }
+
+    if (ch === '(') {
+      pos += 1
+      const inner = parseExpr()
+      if (inner === null) return null
+      skipWhitespace()
+      if (input[pos] !== ')') return null
+      pos += 1
+      return inner
+    }
+
+    return parseNumber()
+  }
+
+  const parseTerm = (): number | null => {
+    let left = parseFactor()
+    if (left === null) return null
+
+    while (true) {
+      skipWhitespace()
+      const op = input[pos]
+      if (op !== '*' && op !== '/') break
+      pos += 1
+      const right = parseFactor()
+      if (right === null) return null
+      if (op === '/') {
+        if (right === 0) return null
+        left /= right
+      } else {
+        left *= right
+      }
+      if (!Number.isFinite(left)) return null
+    }
+
+    return left
+  }
+
+  const parseExpr = (): number | null => {
+    let left = parseTerm()
+    if (left === null) return null
+
+    while (true) {
+      skipWhitespace()
+      const op = input[pos]
+      if (op !== '+' && op !== '-') break
+      pos += 1
+      const right = parseTerm()
+      if (right === null) return null
+      left = op === '+' ? left + right : left - right
+      if (!Number.isFinite(left)) return null
+    }
+
+    return left
+  }
+
+  const result = parseExpr()
+  skipWhitespace()
+  if (result === null || pos !== input.length || !Number.isFinite(result)) {
+    return null
+  }
+  return result
+}
+
+export function getScrubMultiplier({
+  shiftKey,
+  altKey,
+  ctrlKey,
+  metaKey,
+}: ScrubModifiers): number {
+  if (altKey || ctrlKey || metaKey) return 0.1
+  if (shiftKey) return 10
+  return 1
+}
+
+export function computeScrubValue({
+  currentValue,
+  deltaX,
+  trackWidth,
+  min,
+  max,
+  shiftKey,
+  altKey,
+  ctrlKey,
+  metaKey,
+}: ScrubDeltaParams): number {
+  if (max <= min) return min
+  const safeWidth = trackWidth > 0 ? trackWidth : DEFAULT_TRACK_WIDTH
+  const multiplier = getScrubMultiplier({ shiftKey, altKey, ctrlKey, metaKey })
+  const deltaValue = (deltaX / safeWidth) * (max - min) * multiplier
+  return Math.max(min, Math.min(max, currentValue + deltaValue))
+}
+
 function decimalsForStep(step: number): number {
+  if (!Number.isFinite(step) || step <= 0) return 0
   const s = step.toString()
+  const expIdx = s.indexOf('e-')
+  if (expIdx !== -1) {
+    const exp = Number.parseInt(s.slice(expIdx + 2), 10)
+    const mantissa = s.slice(0, expIdx)
+    const dot = mantissa.indexOf('.')
+    const mantissaDecimals = dot === -1 ? 0 : mantissa.length - dot - 1
+    return exp + mantissaDecimals
+  }
   const dot = s.indexOf('.')
   return dot === -1 ? 0 : s.length - dot - 1
 }
 
 function roundToStep(val: number, step: number): number {
+  if (!Number.isFinite(step) || step <= 0) return val
   const raw = Math.round(val / step) * step
   return parseFloat(raw.toFixed(decimalsForStep(step)))
 }
 
-function snapToDecile(rawValue: number, min: number, max: number): number {
-  const normalized = (rawValue - min) / (max - min)
-  const nearest = Math.round(normalized * 10) / 10
-  if (Math.abs(normalized - nearest) <= SNAP_TOLERANCE) {
-    return min + nearest * (max - min)
-  }
-  return rawValue
-}
-
-function animateSpring(
-  from: number,
-  to: number,
-  onUpdate: (value: number) => void,
-  onComplete?: () => void,
-): () => void {
-  let velocity = 0
-  let current = from
-  const stiffness = 300
-  const damping = 25
-  const mass = 0.8
-  let rafId: number | null = null
-  let lastTime = performance.now()
-
-  function tick(now: number) {
-    const dt = Math.min((now - lastTime) / 1000, 0.032)
-    lastTime = now
-
-    const displacement = current - to
-    const springForce = -stiffness * displacement
-    const dampingForce = -damping * velocity
-    const acceleration = (springForce + dampingForce) / mass
-
-    velocity += acceleration * dt
-    current += velocity * dt
-
-    onUpdate(current)
-
-    if (Math.abs(displacement) < 0.01 && Math.abs(velocity) < 0.1) {
-      onUpdate(to)
-      onComplete?.()
-      return
-    }
-
-    rafId = requestAnimationFrame(tick)
-  }
-
-  rafId = requestAnimationFrame(tick)
-  return () => {
-    if (rafId !== null) cancelAnimationFrame(rafId)
-  }
+function toFillPercent(val: number, min: number, max: number): number {
+  const range = max - min
+  if (range <= 0) return 0
+  return Math.max(0, Math.min(100, ((val - min) / range) * 100))
 }
 
 export const SliderInput = memo(function SliderInput({
@@ -96,6 +234,8 @@ export const SliderInput = memo(function SliderInput({
   onLiveChange,
   liveChangeThrottleMs = LIVE_CHANGE_THROTTLE_MS,
   label,
+  'aria-label': ariaLabelProp,
+  'data-testid': dataTestId,
   min,
   max,
   step = 1,
@@ -111,19 +251,17 @@ export const SliderInput = memo(function SliderInput({
 
   const trackRef = useRef<HTMLDivElement>(null)
   const fillRef = useRef<HTMLDivElement>(null)
-  const handleRef = useRef<HTMLDivElement>(null)
-  const labelRef = useRef<HTMLSpanElement>(null)
   const valueSpanRef = useRef<HTMLSpanElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const lastLiveChangeRef = useRef<number>(0)
   const pointerDownPos = useRef<{ x: number; y: number } | null>(null)
+  const lastClientXRef = useRef<number>(0)
+  const accumulatedValueRef = useRef<number>(numericValue)
   const isClickRef = useRef(true)
   const rectRef = useRef<DOMRect | null>(null)
-  const cancelSpringRef = useRef<(() => void) | null>(null)
   const inputValueRef = useRef('')
 
-  const [fillPercent, setFillPercent] = useState(() => ((numericValue - min) / (max - min)) * 100)
-  const [rubberStretch, setRubberStretch] = useState(0)
+  const [fillPercent, setFillPercent] = useState(() => toFillPercent(numericValue, min, max))
   const [isInteracting, setIsInteracting] = useState(false)
   const [isDragging, setIsDragging] = useState(false)
   const [isHovered, setIsHovered] = useState(false)
@@ -136,14 +274,13 @@ export const SliderInput = memo(function SliderInput({
   const isSubmittingRef = useRef(false)
   const cancelEditRef = useRef(false)
   const fillPercentRef = useRef(fillPercent)
-  const rubberStretchRef = useRef(rubberStretch)
   const localValueRef = useRef<number | null>(localValue)
 
   const displayNumericValue = localValue ?? numericValue
 
   useEffect(() => {
-    if (!isInteracting && !cancelSpringRef.current) {
-      const nextFillPercent = ((numericValue - min) / (max - min)) * 100
+    if (!isInteracting) {
+      const nextFillPercent = toFillPercent(numericValue, min, max)
       fillPercentRef.current = nextFillPercent
       setFillPercent(nextFillPercent)
     }
@@ -184,54 +321,13 @@ export const SliderInput = memo(function SliderInput({
     [formatDisplay, isMixed, numericValue],
   )
 
-  const updateStretchVisual = useCallback((nextStretch: number) => {
-    rubberStretchRef.current = nextStretch
-    if (!trackRef.current) return
-
-    const stretchWidth = Math.abs(nextStretch)
-    const stretchX = nextStretch < 0 ? nextStretch : 0
-    trackRef.current.style.width = stretchWidth > 0 ? `calc(100% + ${stretchWidth}px)` : ''
-    trackRef.current.style.transform = stretchX !== 0 ? `translateX(${stretchX}px)` : ''
+  const updateFillVisual = useCallback((nextFillPercent: number) => {
+    fillPercentRef.current = nextFillPercent
+    const clampedFillPercent = Math.max(0, Math.min(100, nextFillPercent))
+    if (fillRef.current) {
+      fillRef.current.style.width = `${clampedFillPercent}%`
+    }
   }, [])
-
-  const updateFillVisual = useCallback(
-    (
-      nextFillPercent: number,
-      options?: {
-        active?: boolean
-        dragging?: boolean
-      },
-    ) => {
-      fillPercentRef.current = nextFillPercent
-      const clampedFillPercent = Math.max(0, Math.min(100, nextFillPercent))
-
-      if (fillRef.current) {
-        fillRef.current.style.width = `${clampedFillPercent}%`
-      }
-
-      if (!handleRef.current) return
-
-      const isActiveNow = options?.active ?? (isInteracting || isHovered)
-      const isDraggingNow = options?.dragging ?? isDragging
-      let valueDodge = false
-
-      if (isActiveNow) {
-        const trackWidth = trackRef.current?.offsetWidth ?? 200
-        const labelWidth = labelRef.current?.offsetWidth ?? 30
-        const valueWidth = valueSpanRef.current?.offsetWidth ?? 40
-        const handleBuffer = 8
-        const leftThreshold = ((8 + labelWidth + handleBuffer) / trackWidth) * 100
-        const rightThreshold = ((trackWidth - 8 - valueWidth - handleBuffer) / trackWidth) * 100
-        valueDodge = nextFillPercent < leftThreshold || nextFillPercent > rightThreshold
-      }
-      const handleOpacity = !isActiveNow ? 0 : valueDodge ? 0.1 : isDraggingNow ? 0.9 : 0.5
-
-      handleRef.current.style.left = `max(4px, calc(${clampedFillPercent}% - 1.5px))`
-      handleRef.current.style.transform = `translateY(-50%) scaleX(${isActiveNow ? 1 : 0.25}) scaleY(${isActiveNow && valueDodge ? 0.75 : 1})`
-      handleRef.current.style.opacity = String(handleOpacity)
-    },
-    [isDragging, isHovered, isInteracting],
-  )
 
   useEffect(() => {
     localValueRef.current = localValue
@@ -242,37 +338,12 @@ export const SliderInput = memo(function SliderInput({
 
   useEffect(() => {
     if (isInteracting) {
-      updateFillVisual(fillPercentRef.current, { active: true, dragging: isDragging })
+      updateFillVisual(fillPercentRef.current)
     } else {
       fillPercentRef.current = fillPercent
-      updateFillVisual(fillPercent, { active: isHovered, dragging: false })
+      updateFillVisual(fillPercent)
     }
-  }, [fillPercent, isDragging, isHovered, isInteracting, updateFillVisual])
-
-  useEffect(() => {
-    rubberStretchRef.current = rubberStretch
-    if (!isInteracting) {
-      updateStretchVisual(rubberStretch)
-    }
-  }, [isInteracting, rubberStretch, updateStretchVisual])
-
-  const positionToValue = useCallback(
-    (clientX: number) => {
-      const rect = rectRef.current
-      if (!rect) return numericValue
-      const percent = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width))
-      return Math.max(min, Math.min(max, min + percent * (max - min)))
-    },
-    [min, max, numericValue],
-  )
-
-  const computeRubberStretch = useCallback((clientX: number, sign: number) => {
-    const rect = rectRef.current
-    if (!rect) return 0
-    const distancePast = sign < 0 ? rect.left - clientX : clientX - rect.right
-    const overflow = Math.max(0, distancePast - DEAD_ZONE)
-    return sign * MAX_STRETCH * Math.sqrt(Math.min(overflow / MAX_CURSOR_RANGE, 1.0))
-  }, [])
+  }, [fillPercent, isInteracting, updateFillVisual])
 
   const emitLiveChange = useCallback(
     (newValue: number) => {
@@ -309,11 +380,13 @@ export const SliderInput = memo(function SliderInput({
     isSubmittingRef.current = true
 
     const raw = inputValueRef.current
-    const parsed = parseInputValue ? parseInputValue(raw) : parseFloat(raw)
-    if (!isNaN(parsed)) {
+    const parsed = parseInputValue
+      ? parseInputValue(raw)
+      : (evaluateMathExpression(raw) ?? Number.NaN)
+    if (!Number.isNaN(parsed) && Number.isFinite(parsed)) {
       const clamped = Math.max(min, Math.min(max, parsed))
       const rounded = roundToStep(clamped, step)
-      const nextFillPercent = ((rounded - min) / (max - min)) * 100
+      const nextFillPercent = toFillPercent(rounded, min, max)
       fillPercentRef.current = nextFillPercent
       localValueRef.current = rounded
       setFillPercent(nextFillPercent)
@@ -326,23 +399,21 @@ export const SliderInput = memo(function SliderInput({
 
     queueMicrotask(() => {
       isSubmittingRef.current = false
-      if (document.activeElement instanceof HTMLElement) {
-        document.activeElement.blur()
+      if (document.activeElement === inputRef.current) {
+        inputRef.current?.blur()
       }
     })
   }, [min, max, step, onChange, parseInputValue])
 
   const handlePointerDown = useCallback(
     (e: React.PointerEvent) => {
-      if (showInputRef.current || disabled) return
-
-      if (valueSpanRef.current && valueSpanRef.current.contains(e.target as Node)) {
-        return
-      }
+      if (showInputRef.current || disabled || e.button !== 0) return
 
       e.preventDefault()
-      ;(e.target as HTMLElement).setPointerCapture(e.pointerId)
+      ;(e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId)
       pointerDownPos.current = { x: e.clientX, y: e.clientY }
+      lastClientXRef.current = e.clientX
+      accumulatedValueRef.current = numericValue
       isClickRef.current = true
       localValueRef.current = null
       setIsInteracting(true)
@@ -350,22 +421,17 @@ export const SliderInput = memo(function SliderInput({
       if (trackRef.current) {
         rectRef.current = trackRef.current.getBoundingClientRect()
       }
-
-      if (cancelSpringRef.current) {
-        cancelSpringRef.current()
-        cancelSpringRef.current = null
-      }
     },
-    [disabled],
+    [disabled, numericValue],
   )
 
   const handlePointerMove = useCallback(
     (e: React.PointerEvent) => {
       if (!isInteracting || !pointerDownPos.current) return
 
-      const dx = e.clientX - pointerDownPos.current.x
-      const dy = e.clientY - pointerDownPos.current.y
-      const distance = Math.sqrt(dx * dx + dy * dy)
+      const dxFromDown = e.clientX - pointerDownPos.current.x
+      const dyFromDown = e.clientY - pointerDownPos.current.y
+      const distance = Math.hypot(dxFromDown, dyFromDown)
 
       if (isClickRef.current && distance > CLICK_THRESHOLD) {
         isClickRef.current = false
@@ -373,42 +439,44 @@ export const SliderInput = memo(function SliderInput({
       }
 
       if (!isClickRef.current) {
-        const rect = rectRef.current
-        let nextStretch = 0
-        if (rect) {
-          if (e.clientX < rect.left) {
-            nextStretch = computeRubberStretch(e.clientX, -1)
-          } else if (e.clientX > rect.right) {
-            nextStretch = computeRubberStretch(e.clientX, 1)
-          }
-        }
-        updateStretchVisual(nextStretch)
+        const moveDx = e.clientX - lastClientXRef.current
+        lastClientXRef.current = e.clientX
 
-        const newValue = positionToValue(e.clientX)
-        const rounded = roundToStep(newValue, step)
-        const pct = ((rounded - min) / (max - min)) * 100
+        const trackWidth = rectRef.current?.width ?? trackRef.current?.offsetWidth ?? DEFAULT_TRACK_WIDTH
+        const nextUnrounded = computeScrubValue({
+          currentValue: accumulatedValueRef.current,
+          deltaX: moveDx,
+          trackWidth,
+          min,
+          max,
+          shiftKey: e.shiftKey,
+          altKey: e.altKey,
+          ctrlKey: e.ctrlKey,
+          metaKey: e.metaKey,
+        })
+        accumulatedValueRef.current = nextUnrounded
+
+        const rounded = roundToStep(nextUnrounded, step)
+        const pct = toFillPercent(rounded, min, max)
         localValueRef.current = rounded
-        updateFillVisual(pct, { active: true, dragging: true })
+        updateFillVisual(pct)
         updateDisplayedValue(rounded)
         emitLiveChange(rounded)
       }
     },
     [
       isInteracting,
-      positionToValue,
       step,
       min,
       max,
-      computeRubberStretch,
       emitLiveChange,
       updateDisplayedValue,
       updateFillVisual,
-      updateStretchVisual,
     ],
   )
 
-  const handlePointerUp = useCallback(
-    (e: React.PointerEvent) => {
+  const finishPointerInteraction = useCallback(
+    (allowClickEdit: boolean) => {
       if (!isInteracting) return
 
       if (showInputRef.current) {
@@ -418,71 +486,36 @@ export const SliderInput = memo(function SliderInput({
         return
       }
 
-      if (isClickRef.current) {
-        const rawValue = positionToValue(e.clientX)
-        const discreteSteps = (max - min) / step
-        const snappedValue =
-          discreteSteps <= 10
-            ? Math.max(min, Math.min(max, min + Math.round((rawValue - min) / step) * step))
-            : roundToStep(snapToDecile(rawValue, min, max), step)
-
-        const targetPct = ((snappedValue - min) / (max - min)) * 100
-        const currentPct = fillPercentRef.current
-
-        cancelSpringRef.current = animateSpring(
-          currentPct,
-          targetPct,
-          (pct) => updateFillVisual(pct, { active: true, dragging: false }),
-          () => {
-            cancelSpringRef.current = null
-            setFillPercent(targetPct)
-          },
-        )
-
-        localValueRef.current = snappedValue
-        setLocalValue(snappedValue)
-        onChange(roundToStep(snappedValue, step))
-      } else {
-        if (localValueRef.current !== null) {
-          setFillPercent(fillPercentRef.current)
-          setLocalValue(localValueRef.current)
-          onChange(localValueRef.current)
-        }
-      }
-
-      if (rubberStretchRef.current !== 0) {
-        const startStretch = rubberStretchRef.current
-        setRubberStretch(startStretch)
-        animateSpring(
-          startStretch,
-          0,
-          (v) => updateStretchVisual(v),
-          () => {
-            updateStretchVisual(0)
-            setRubberStretch(0)
-          },
-        )
-      }
-
+      const wasClick = isClickRef.current
       setIsInteracting(false)
       setIsDragging(false)
       pointerDownPos.current = null
 
-      if (document.activeElement instanceof HTMLElement) {
-        document.activeElement.blur()
+      if (wasClick && allowClickEdit) {
+        openTextInput()
+        return
+      }
+
+      if (!wasClick && localValueRef.current !== null) {
+        setFillPercent(fillPercentRef.current)
+        setLocalValue(localValueRef.current)
+        onChange(localValueRef.current)
+      }
+
+      if (document.activeElement === trackRef.current) {
+        trackRef.current?.blur()
       }
     },
-    [
-      isInteracting,
-      positionToValue,
-      min,
-      max,
-      step,
-      onChange,
-      updateFillVisual,
-      updateStretchVisual,
-    ],
+    [isInteracting, onChange, openTextInput],
   )
+
+  const handlePointerUp = useCallback(() => {
+    finishPointerInteraction(true)
+  }, [finishPointerInteraction])
+
+  const handlePointerCancel = useCallback(() => {
+    finishPointerInteraction(false)
+  }, [finishPointerInteraction])
 
   useEffect(() => {
     if (showInput && inputRef.current) {
@@ -491,12 +524,6 @@ export const SliderInput = memo(function SliderInput({
     }
   }, [showInput])
 
-  const handleValueClick = (e: React.MouseEvent) => {
-    e.stopPropagation()
-    e.preventDefault()
-    openTextInput()
-  }
-
   const handleDoubleClick = useCallback(
     (e: React.MouseEvent) => {
       if (showInputRef.current || disabled) return
@@ -504,6 +531,41 @@ export const SliderInput = memo(function SliderInput({
       openTextInput()
     },
     [disabled, openTextInput],
+  )
+
+  const handleTrackKeyDown = useCallback(
+    (e: React.KeyboardEvent) => {
+      if (showInputRef.current || disabled) return
+
+      if (e.key === 'Enter' || e.key === 'F2') {
+        e.preventDefault()
+        openTextInput()
+        return
+      }
+
+      if (
+        e.key === 'ArrowRight' ||
+        e.key === 'ArrowUp' ||
+        e.key === 'ArrowLeft' ||
+        e.key === 'ArrowDown'
+      ) {
+        e.preventDefault()
+        const direction = e.key === 'ArrowRight' || e.key === 'ArrowUp' ? 1 : -1
+        const keyMultiplier = e.shiftKey ? 10 : 1
+        const nextRaw = Math.max(
+          min,
+          Math.min(max, displayNumericValue + direction * step * keyMultiplier),
+        )
+        const rounded = roundToStep(nextRaw, step)
+        const nextPct = toFillPercent(rounded, min, max)
+        fillPercentRef.current = nextPct
+        localValueRef.current = rounded
+        setFillPercent(nextPct)
+        setLocalValue(rounded)
+        onChange(rounded)
+      }
+    },
+    [disabled, displayNumericValue, max, min, onChange, openTextInput, step],
   )
 
   const handleInputKeyDown = (e: React.KeyboardEvent) => {
@@ -523,102 +585,70 @@ export const SliderInput = memo(function SliderInput({
   }
 
   const isActive = isInteracting || isHovered
-  const handleOpacity = !isActive ? 0 : isDragging ? 0.9 : 0.5
-
-  const discreteSteps = (max - min) / step
-  const hashMarks =
-    discreteSteps <= 10
-      ? Array.from(
-          { length: Math.max(0, discreteSteps - 1) },
-          (_, i) => (((i + 1) * step) / (max - min)) * 100,
-        )
-      : [10, 20, 30, 40, 50, 60, 70, 80, 90]
-
-  const stretchWidth = Math.abs(rubberStretch)
-  const stretchX = rubberStretch < 0 ? rubberStretch : 0
+  const currentFillPct = Math.max(0, Math.min(100, fillPercentRef.current))
 
   return (
     <div className={cn('min-w-0 flex-1', className)}>
       <div
         ref={trackRef}
+        role="slider"
+        tabIndex={disabled ? -1 : 0}
+        aria-label={ariaLabelProp ?? label}
+        aria-valuemin={min}
+        aria-valuemax={max}
+        aria-valuenow={isMixed && localValue === null ? undefined : displayNumericValue}
+        aria-valuetext={displayValue}
+        aria-disabled={disabled || undefined}
+        data-testid={dataTestId}
         className={cn(
-          'relative flex items-center h-7 rounded-md overflow-hidden select-none touch-none',
-          'bg-secondary border border-input',
-          'transition-colors duration-150',
-          isActive && 'border-ring/50',
-          isDragging && 'border-ring',
+          'relative flex items-center h-6 rounded-sm overflow-hidden select-none touch-none outline-none',
+          'bg-secondary/70 border border-input/80',
+          'transition-colors duration-100',
+          'focus-visible:border-sky-400/70 focus-visible:ring-1 focus-visible:ring-sky-400/30',
+          isActive && 'border-sky-400/45 bg-secondary',
+          isDragging && 'border-sky-400',
           disabled && 'opacity-50 pointer-events-none',
-          !disabled && 'cursor-pointer',
+          !disabled && 'cursor-ew-resize',
         )}
-        style={{
-          width: stretchWidth > 0 ? `calc(100% + ${stretchWidth}px)` : undefined,
-          transform: stretchX !== 0 ? `translateX(${stretchX}px)` : undefined,
-        }}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerCancel}
         onDoubleClick={handleDoubleClick}
+        onKeyDown={handleTrackKeyDown}
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={() => setIsHovered(false)}
       >
-        {/* Hash marks */}
-        <div className="absolute inset-0 pointer-events-none">
-          {hashMarks.map((pct) => (
-            <div
-              key={pct}
-              className={cn(
-                'absolute top-1/2 -translate-y-1/2 w-px h-2 rounded-full',
-                'transition-opacity duration-150',
-                isActive ? 'bg-foreground/15' : 'bg-foreground/8',
-              )}
-              style={{ left: `${pct}%` }}
-            />
-          ))}
-        </div>
-
-        {/* Fill */}
+        {/* Progress fill */}
         <div
           ref={fillRef}
-          className={cn('absolute inset-y-0 left-0 rounded-md', 'transition-colors duration-150')}
-          style={{
-            width: `${Math.max(0, Math.min(100, fillPercentRef.current))}%`,
-            background: isActive
-              ? 'hsl(var(--foreground) / 0.12)'
-              : 'hsl(var(--foreground) / 0.08)',
-          }}
-        />
-
-        {/* Handle */}
-        <div
-          ref={handleRef}
-          className="absolute top-1/2 w-[3px] h-3.5 rounded-full bg-foreground/90 pointer-events-none"
-          style={{
-            left: `max(4px, calc(${Math.max(0, Math.min(100, fillPercentRef.current))}% - 1.5px))`,
-            transform: `translateY(-50%) scaleX(${isActive ? 1 : 0.25}) scaleY(1)`,
-            opacity: handleOpacity,
-            transition: 'opacity 150ms, transform 200ms var(--ease-out-strong)',
-          }}
+          className={cn(
+            'absolute inset-y-0 left-0 pointer-events-none transition-colors duration-100',
+            isDragging
+              ? 'bg-sky-500/25 border-r border-sky-400/70'
+              : isActive
+                ? 'bg-sky-500/18 border-r border-sky-400/45'
+                : 'bg-sky-500/12',
+          )}
+          style={{ width: `${currentFillPct}%` }}
         />
 
         {/* Label (left) */}
         {label && (
-          <span
-            ref={labelRef}
-            className="absolute left-2 top-1/2 -translate-y-1/2 text-[10px] text-muted-foreground pointer-events-none"
-          >
+          <span className="relative z-10 left-1.5 text-[10px] leading-none text-muted-foreground pointer-events-none truncate pr-16">
             {label}
           </span>
         )}
 
-        {/* Value (right) — click to edit */}
+        {/* Value (right) — scrub horizontally or single-click to edit */}
         {showInput ? (
           <input
             ref={inputRef}
             type="text"
             autoComplete="off"
             data-bwignore="true"
-            inputMode="decimal"
-            className="absolute right-1.5 top-1/2 -translate-y-1/2 w-14 h-5 text-xs font-mono tabular-nums text-foreground text-right bg-background/80 border border-ring rounded px-1 outline-none"
+            inputMode="text"
+            className="absolute right-1 top-1/2 -translate-y-1/2 z-20 w-16 h-[18px] text-[11px] font-mono tabular-nums text-foreground text-right bg-background border border-sky-400 rounded-sm px-1 outline-none"
             value={inputValue}
             onChange={handleInputChange}
             onKeyDown={handleInputKeyDown}
@@ -630,12 +660,12 @@ export const SliderInput = memo(function SliderInput({
           <span
             ref={valueSpanRef}
             className={cn(
-              'absolute right-2 top-1/2 -translate-y-1/2 text-xs font-mono tabular-nums cursor-text',
-              'text-muted-foreground hover:text-foreground transition-colors duration-150',
-              isMixed && localValue === null && 'italic opacity-50',
+              'absolute right-1.5 top-1/2 -translate-y-1/2 z-10 text-[11px] font-mono tabular-nums leading-none',
+              'cursor-ew-resize transition-colors duration-100',
+              isMixed && localValue === null
+                ? 'italic text-muted-foreground/75'
+                : 'text-sky-400 hover:text-sky-300 hover:underline decoration-sky-400/60 underline-offset-2',
             )}
-            onClick={handleValueClick}
-            onPointerDown={(e) => e.stopPropagation()}
           >
             {displayValue}
           </span>

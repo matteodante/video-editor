@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState, useEffect } from 'react'
 import { cn } from '@/shared/ui/cn'
+import { evaluateMathExpression } from './slider-input'
 
 type MixedValue = number | 'mixed'
 
@@ -80,7 +81,9 @@ export function NumberInput({
 
   const commitLocalValue = useCallback(
     (rawValue: string) => {
-      const parsed = parseInputValue ? parseInputValue(rawValue) : parseFloat(rawValue)
+      const parsed = parseInputValue
+        ? parseInputValue(rawValue)
+        : (evaluateMathExpression(rawValue) ?? Number.NaN)
       if (!isNaN(parsed)) {
         const committedValue = clamp(parsed)
         const formattedValue = formatValue(committedValue)
