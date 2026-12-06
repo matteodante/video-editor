@@ -435,7 +435,9 @@
           "saveProject": "Save project",
           "exportVideo": "Export video",
           "openSceneBrowser": "Open Scene Browser (search AI captions)",
-          "animateWorkspace": "Switch to Animate workspace"
+          "animateWorkspace": "Switch to Animate workspace",
+          "duplicateSelected": "Duplicate selected items",
+          "easyEaseKeyframes": "Easy Ease selected keyframes"
         },
         "searchPlaceholder": "Search commands or shortcuts",
         "searchResults": "Shortcut search results",

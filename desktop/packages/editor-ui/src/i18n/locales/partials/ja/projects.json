@@ -435,7 +435,9 @@
           "saveProject": "プロジェクトを保存",
           "exportVideo": "動画をエクスポート",
           "openSceneBrowser": "シーンブラウザを開く（AIキャプションを検索）",
-          "animateWorkspace": "アニメートワークスペースに切り替え"
+          "animateWorkspace": "アニメートワークスペースに切り替え",
+          "duplicateSelected": "選択項目を複製",
+          "easyEaseKeyframes": "選択キーフレームにイージーイーズを適用"
         },
         "searchPlaceholder": "コマンドまたはショートカットを検索",
         "searchResults": "ショートカット検索結果",

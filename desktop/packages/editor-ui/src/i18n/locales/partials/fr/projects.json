@@ -435,7 +435,9 @@
           "saveProject": "Enregistrer le projet",
           "exportVideo": "Exporter la vidéo",
           "openSceneBrowser": "Ouvrir l'explorateur de scènes (rechercher les sous-titres IA)",
-          "animateWorkspace": "Passer à l’espace de travail Animation"
+          "animateWorkspace": "Passer à l’espace de travail Animation",
+          "duplicateSelected": "Dupliquer les éléments sélectionnés",
+          "easyEaseKeyframes": "Lissage de vitesse des images clés sélectionnées"
         },
         "searchPlaceholder": "Rechercher des commandes ou raccourcis",
         "searchResults": "Résultats de recherche de raccourcis",

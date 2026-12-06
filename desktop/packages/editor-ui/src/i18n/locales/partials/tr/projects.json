@@ -435,7 +435,9 @@
           "saveProject": "Projeyi kaydet",
           "exportVideo": "Videoyu dışa aktar",
           "openSceneBrowser": "Sahne Tarayıcısını aç (YZ altyazılarında ara)",
-          "animateWorkspace": "Animasyon çalışma alanına geç"
+          "animateWorkspace": "Animasyon çalışma alanına geç",
+          "duplicateSelected": "Seçili öğeleri çoğalt",
+          "easyEaseKeyframes": "Seçili ana karelere Easy Ease uygula"
         },
         "searchPlaceholder": "Komutları veya kısayolları ara",
         "searchResults": "Kısayol arama sonuçları",

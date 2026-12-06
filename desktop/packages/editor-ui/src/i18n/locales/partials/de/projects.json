@@ -435,7 +435,9 @@
           "saveProject": "Projekt speichern",
           "exportVideo": "Video exportieren",
           "openSceneBrowser": "Szenenbrowser öffnen (KI-Untertitel durchsuchen)",
-          "animateWorkspace": "Zum Animations-Arbeitsbereich wechseln"
+          "animateWorkspace": "Zum Animations-Arbeitsbereich wechseln",
+          "duplicateSelected": "Ausgewählte Elemente duplizieren",
+          "easyEaseKeyframes": "Easy Ease für ausgewählte Keyframes"
         },
         "searchPlaceholder": "Befehle oder Tastenkürzel suchen",
         "searchResults": "Suchergebnisse für Tastenkürzel",

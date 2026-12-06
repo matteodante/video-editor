@@ -248,6 +248,10 @@ export const HOTKEY_EDITOR_SECTIONS: readonly HotkeyEditorSection[] = [
       { labelKey: "projects.settings.hotkeys.items.copy", keys: ["COPY"] },
       { labelKey: "projects.settings.hotkeys.items.cut", keys: ["CUT"] },
       { labelKey: "projects.settings.hotkeys.items.paste", keys: ["PASTE"] },
+      {
+        labelKey: "projects.settings.hotkeys.items.duplicateSelected",
+        keys: ["DUPLICATE_SELECTED"],
+      },
     ],
   },
   {
@@ -312,6 +316,10 @@ export const HOTKEY_EDITOR_SECTIONS: readonly HotkeyEditorSection[] = [
       {
         labelKey: "projects.settings.hotkeys.items.keyframeFit",
         keys: ["KEYFRAME_FIT"],
+      },
+      {
+        labelKey: "projects.settings.hotkeys.items.easyEaseKeyframes",
+        keys: ["EASY_EASE_KEYFRAMES"],
       },
     ],
   },

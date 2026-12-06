@@ -435,7 +435,9 @@
           "saveProject": "프로젝트 저장",
           "exportVideo": "동영상 내보내기",
           "openSceneBrowser": "장면 브라우저 열기 (AI 자막 검색)",
-          "animateWorkspace": "애니메이트 작업 영역으로 전환"
+          "animateWorkspace": "애니메이트 작업 영역으로 전환",
+          "duplicateSelected": "선택 항목 복제",
+          "easyEaseKeyframes": "선택한 키프레임에 이지 이즈 적용"
         },
         "searchPlaceholder": "명령 또는 단축키 검색",
         "searchResults": "단축키 검색 결과",

@@ -435,7 +435,9 @@
           "saveProject": "Salva progetto",
           "exportVideo": "Esporta video",
           "openSceneBrowser": "Apri il browser delle scene (cerca nelle didascalie IA)",
-          "animateWorkspace": "Passa all'area di lavoro Animazione"
+          "animateWorkspace": "Passa all'area di lavoro Animazione",
+          "duplicateSelected": "Duplica elementi selezionati",
+          "easyEaseKeyframes": "Easy Ease sui fotogrammi chiave selezionati"
         },
         "searchPlaceholder": "Cerca comandi o scorciatoie",
         "searchResults": "Risultati della ricerca delle scorciatoie",

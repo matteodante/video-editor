@@ -435,7 +435,9 @@
           "saveProject": "保存项目",
           "exportVideo": "导出视频",
           "openSceneBrowser": "打开场景浏览器（搜索 AI 字幕）",
-          "animateWorkspace": "切换到动画工作区"
+          "animateWorkspace": "切换到动画工作区",
+          "duplicateSelected": "复制所选项目",
+          "easyEaseKeyframes": "对所选关键帧应用缓动"
         },
         "searchPlaceholder": "搜索命令或快捷键",
         "searchResults": "快捷键搜索结果",

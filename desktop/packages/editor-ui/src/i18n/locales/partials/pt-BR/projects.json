@@ -435,7 +435,9 @@
           "saveProject": "Salvar projeto",
           "exportVideo": "Exportar vídeo",
           "openSceneBrowser": "Abrir o navegador de cenas (pesquisar legendas de IA)",
-          "animateWorkspace": "Mudar para o espaço de trabalho de Animação"
+          "animateWorkspace": "Mudar para o espaço de trabalho de Animação",
+          "duplicateSelected": "Duplicar itens selecionados",
+          "easyEaseKeyframes": "Easy Ease nos keyframes selecionados"
         },
         "searchPlaceholder": "Pesquisar comandos ou atalhos",
         "searchResults": "Resultados da pesquisa de atalhos",
