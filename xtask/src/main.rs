@@ -603,44 +603,47 @@ fn has_word(code: &str, token: &str) -> bool {
     false
 }
 
+const BRAND_ALLOWLIST: &[&str] = &[
+    "ORIGINS.md",
+    "README.md",
+    "THIRD_PARTY_NOTICES.md",
+    "desktop/scripts/check-boundaries.mjs",
+    "desktop/packages/editor-ui/src/_legacy/side-work/engine-probe.ts",
+    "desktop/packages/editor-ui/src/features/timeline/services/engine-probe.test.ts",
+    "desktop/packages/editor-ui/src/studio/agent/access.ts",
+    "desktop/packages/editor-ui/src/studio/agent/media.ts",
+    "desktop/packages/editor-ui/src/studio/agent/protocol.d.ts",
+    "desktop/packages/editor-ui/src/studio/desktop/bridge.ts",
+    "desktop/packages/editor-ui/src/studio/desktop/microphone.ts",
+    "desktop/packages/editor-ui/src/studio/desktop/microphone.test.ts",
+    "desktop/packages/editor-ui/src/studio/export-file/wire.ts",
+    "desktop/packages/editor-ui/src/studio/media/native-protocol.ts",
+    "xtask/src/main.rs",
+];
+
 fn leak_problems(root: &Path) -> Vec<String> {
-    let forbidden: &[(&str, &str)] = &[
-        (
-            concat!("GNU Lesser General ", "Public License"),
-            "LGPL licence notice",
-        ),
-        (
-            concat!("DroneClean ", "Studio"),
-            "downstream product branding leak",
-        ),
-        (
-            concat!("droneclean", ".app"),
-            "downstream product domain leak",
-        ),
-    ];
-    let skip_files = [
-        // README.md intentionally documents the open-core vs downstream DroneClean Studio boundary.
-        "README.md",
-        "xtask/src/main.rs",
-        "THIRD_PARTY_NOTICES.md",
-        "ORIGINS.md",
-        "desktop/scripts/check-boundaries.mjs",
-    ];
+    let lgpl = concat!("GNU Lesser General ", "Public License");
+    let downstream_brand = concat!("drone", "clean");
     let files = match private_refs::listed_files(root) {
         Ok(files) => files,
         Err(e) => return vec![format!("cannot list the files to check for leaks: {e}")],
     };
     let mut problems = Vec::new();
     for rel in files {
-        if skip_files.contains(&rel.as_str()) {
-            continue;
-        }
         let Ok(text) = std::fs::read_to_string(root.join(&rel)) else {
             continue;
         };
-        for &(needle, desc) in forbidden {
-            if text.contains(needle) {
-                problems.push(format!("{rel} contains {desc} ({needle})"));
+        if !BRAND_ALLOWLIST.contains(&rel.as_str()) {
+            if text.contains(lgpl) {
+                problems.push(format!("{rel} contains LGPL licence notice ({lgpl})"));
+            }
+            for (idx, line) in text.lines().enumerate() {
+                if line.to_ascii_lowercase().contains(downstream_brand) {
+                    problems.push(format!(
+                        "{rel}:{} contains downstream brand reference outside allowlist",
+                        idx + 1
+                    ));
+                }
             }
         }
     }

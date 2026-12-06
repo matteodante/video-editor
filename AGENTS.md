@@ -23,10 +23,21 @@ Dual-licensed (`AGPL-3.0-or-later` / Commercial) native desktop video editor (`C
 - **10-locale i18n & hotkeys**: Add every new `t(...)` key across all 10 `desktop/packages/editor-ui/src/i18n/locales/partials/<lang>/` locales in the same commit, and register every new hotkey from `config/hotkeys.ts` in `hotkey-editor-sections.ts` + all 10 `partials/*/projects.json` files (enforced by unit tests).
 - **MCP server**: Keep tool schemas, guides, capabilities, and tests strictly English-only. Audio/frame/export paths use native Rust (`decodeAudioMono16k` / `editor audio-pcm`, `probe`, `frame`, `export`); never shell out to external `ffmpeg`, `ffprobe`, or `librosa`.
 - **Deterministic debugging**: Reproduce visual/timing bugs with `crates/editor-engine/tests/fixtures/testsrc2-256x144-30fps.mp4`, unit tests, `live.jsonl` forensic logs, and `addon.engineCounts()` (`threads`, `decoders`, `leases`) before testing on large 4K clips.
+- **Keep agent docs in sync**: In the same commit that changes crates, cross-cutting paths, MCP tools, or verification commands, update `AGENTS.md`, `docs/ARCHITECTURE.md`, and affected skills so instructions never drift.
+
+## Cross-cutting change map
+
+- **Project / clip JSON schema**: `crates/editor-core/src/project/items.rs` + `desktop/packages/editor-ui/src/types/timeline.ts` + `desktop/packages/editor-ui/src/document-patch.ts` + `desktop/packages/mcp-server/src/project-ops.mjs`
+- **New GPU effect**: `crates/editor-gpu/src/effect_chain/` + `crates/editor-core/src/effects.rs` + `desktop/packages/editor-ui/src/_legacy/infrastructure/gpu-effects/` + `desktop/packages/editor-ui/src/features/keyframes/utils/effect-animatable-properties.ts` + `ORIGINS.md`
+- **New MCP tool or `studio.*` method**: `desktop/packages/mcp-server/src/{tools,project-ops}.mjs` + `desktop/packages/mcp-server/src/mcp-server.test.mjs` + `skills/video-editor/SKILL.md` + `docs/ARCHITECTURE.md`
+- **New UI string or hotkey**: `desktop/packages/editor-ui/src/config/hotkeys.ts` + `desktop/packages/editor-ui/src/features/settings/components/hotkey-editor-sections.ts` + all 10 `desktop/packages/editor-ui/src/i18n/locales/partials/<lang>/*.json` (enforced by `hotkey-editor-sections.test.ts`)
+- **Keyframe & timing math**: Keep `crates/editor-core/src/keyframes.rs` (and `timeline/`) aligned with `desktop/packages/editor-ui/src/features/timeline/stores/keyframes-store.ts`
 
 ## Checks
 
 ```sh
+cargo test -p <crate> <test_name>                        # fast single-crate Rust iteration
+npx --prefix desktop vitest run <path>                  # fast single-file UI iteration
 cargo xtask verify                                      # fmt, clippy -D warnings, cargo test, check-boundaries, TS check, Vitest, UI boundaries
 npm --prefix desktop run check                          # TypeScript + Vitest + UI boundary check
 npm --prefix desktop/packages/mcp-server test           # MCP unit + stdio integration tests

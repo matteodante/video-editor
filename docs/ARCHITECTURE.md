@@ -9,7 +9,7 @@
 | `editor-types` | Zero-dependency shared value types (`ColorInfo`, `BlendMode`, `FrameRate`, `Rect`, error enums). |
 | `editor-ffmpeg-sys` | Minimal `bindgen` bindings to the repository's own LGPL FFmpeg 9.0.2 shared build (never links system/Homebrew FFmpeg or `pkg-config`). |
 | `editor-media` | FFmpeg demuxer, packet indexer, hardware/software video & audio decode/encode (`VideoToolbox` / `D3D11VA` / `NVENC`), and O(log N) VFR seek index. |
-| `editor-gpu` | `wgpu` Metal (macOS) & DX12 + DXC (Windows) device, 16-bit half-float scene compositor, 28 GPU effects, WGSL transitions, vector optical-flow/blur passes, color conversion + `.cube` 3D LUTs, waveform/parade/vectorscope scopes, and zero-copy surface interop (`IOSurface` / `ID3D11Texture2D` NT handle). |
+| `editor-gpu` | `wgpu` Metal (macOS) & DX12 + DXC (Windows) device, 16-bit half-float scene compositor, 50+ GPU effects, WGSL transitions, vector optical-flow/blur passes, color conversion + `.cube` 3D LUTs, waveform/parade/vectorscope scopes, and zero-copy surface interop (`IOSurface` / `ID3D11Texture2D` NT handle). |
 | `editor-text` | WOFF/SFNT reader, `harfrust` text shaping, `skrifa` glyph outlining, and OS system font scanning. |
 | `editor-lottie` | `dotlottie-rs` + ThorVG Lottie vector animation rasterizer. |
 | `editor-core` | Timeline evaluator, speed curves, transforms, expressions, keyframe graph, corner-pin homography, shapes, subtitles, audio mixer planning, and schema v15 project parser. |
@@ -28,13 +28,16 @@
 
 ## Headless MCP Server (`desktop/packages/mcp-server`)
 
-The stdio MCP server (`desktop/packages/mcp-server/src/index.mjs`) exposes four deterministic tools for coding agents:
+The English-only stdio MCP server (`desktop/packages/mcp-server/src/index.mjs`) exposes seven deterministic tools backed by native Rust decoding, rendering, and export (zero external `ffmpeg`, `ffprobe`, or `librosa`):
 
 | Tool | Role |
 |---|---|
-| `search` | Searches the SDK reference and editing/export guides. |
+| `catalog` | Lists built-in native capabilities and `studio.*` SDK helpers by category, namespace, or substring. |
+| `search` | Searches the SDK reference, synonyms, and editing/export guides. |
+| `probe` | Inspects video, audio, or image metadata natively via the Rust engine (`editor probe`). |
+| `beats` | Detects music beats and writes sorted timeline markers natively via Rust audio decode (`decodeAudioMono16k` / `editor audio-pcm`). |
 | `run` | Executes sandboxed JS `(project, studio) => ...` edits against a `project.json` file, writing atomically with rotating backups under `backups/`. |
 | `frame` | Renders any integer timeline frame through `editor-addon` / `editor` CLI and returns inline PNG image content. |
 | `export` | Runs the native hardware encoder (`hevc`, `h264`, `prores422`, `prores422hq`) with frame-range slicing and audio muxing. |
 
-Set `EDITOR_PROJECT=/path/to/project.json` before starting the MCP stdio server (or pass `projectPath` explicitly to `run`, `frame`, and `export`; optionally set `EDITOR_CLI_BIN` or `EDITOR_ADDON_PATH`).
+Set `EDITOR_PROJECT=/path/to/project.json` before starting the MCP stdio server (or pass `projectPath` explicitly to `beats`, `run`, `frame`, and `export`; optionally set `EDITOR_CLI_BIN` or `EDITOR_ADDON_PATH`).
