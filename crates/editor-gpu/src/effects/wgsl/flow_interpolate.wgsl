@@ -75,9 +75,12 @@ fn fragmentMain(@builtin(position) position: vec4f) -> @location(0) vec4f {
   let y1 = x + (1.0 - t) * f;
   let e0 = length(fieldAt(0u, y0) - f);
   let e1 = length(fieldAt(1u, y1) + f);
-  let s2 = u.sig * u.sig;
-  let w0 = (1.0 - t) * exp(-e0 * e0 / s2);
-  let w1 = t * exp(-e1 * e1 / s2);
+  let sig = max(u.sig * max(u.rx, u.ry) * 0.5, 0.08 * length(f) + 1.5);
+  let s2 = sig * sig;
+  let c0_ok = exp(-e0 * e0 / s2);
+  let c1_ok = exp(-e1 * e1 / s2);
+  let w0 = (1.0 - t) * c0_ok;
+  let w1 = t * c1_ok;
   let ws = w0 + w1;
   let a = colAt(c0, y0);
   let b = colAt(c1, y1);

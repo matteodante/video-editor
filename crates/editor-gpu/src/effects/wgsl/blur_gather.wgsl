@@ -66,7 +66,7 @@ fn blurred(position: vec4f) -> Blurred {
     own = lightAt(X);
   } else {
     let n1 = clamp(ceil(2.0 * reachX / u.step), 2.0, u.maxTaps);
-    let jitter = j * clamp(2.0 * reachX / n1 - 1.0, 0.0, 1.0);
+    let jitter = 0.35 * j * clamp(2.0 * reachX / n1 - 1.25, 0.0, 1.0);
     var total = vec3f(0.0);
     for (var k = 0.0; k < n1; k += 1.0) {
       let s = ((k + 0.5 + jitter) / n1) * 2.0 - 1.0;
@@ -83,7 +83,7 @@ fn blurred(position: vec4f) -> Blurred {
     let n2 = clamp(ceil(lenN / u.step), 2.0, u.maxTaps);
     let dir = hN / lenN;
     let delta = lenN / n2;
-    let jitterN = j * clamp(delta - 1.0, 0.0, 1.0);
+    let jitterN = 0.35 * j * clamp(delta - 1.25, 0.0, 1.0);
     var cover = 0.0;
     var front = vec3f(0.0);
     for (var k = 0.0; k < n2; k += 1.0) {

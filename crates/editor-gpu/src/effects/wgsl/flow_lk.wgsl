@@ -20,10 +20,10 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>) {
     }
   }
   let n = f32((2 * u.R + 1) * (2 * u.R + 1));
-  let reg = 1.0 * n;
+  let reg = 8.0 * n;
   let a = sxx + reg; let d = syy + reg;
   let det = a * d - sxy * sxy;
-  var step = vec2<f32>(-(d * bx - sxy * by) / det, -(-sxy * bx + a * by) / det);
+  var step = select(vec2<f32>(0.0), vec2<f32>(-(d * bx - sxy * by) / det, -(-sxy * bx + a * by) / det), det > 1e-6);
   let len = length(step);
   if (len > u.maxStep) { step = step * (u.maxStep / len); }
   let idx = g.y * u.w + g.x;

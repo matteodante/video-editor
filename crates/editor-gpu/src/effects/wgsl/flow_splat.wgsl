@@ -15,8 +15,19 @@ fn lumaAt(which: u32, p: vec2<f32>) -> f32 {
   }
   return mix(mix(lb[y0 * u.w + x0], lb[y0 * u.w + x1], fx), mix(lb[y1 * u.w + x0], lb[y1 * u.w + x1], fx), fy);
 }
+fn flowAt(which: u32, p: vec2<f32>) -> vec2<f32> {
+  let q = vec2<f32>(clamp(p.x, 0.0, f32(u.w - 1u)), clamp(p.y, 0.0, f32(u.h - 1u)));
+  let x0 = u32(floor(q.x)); let y0 = u32(floor(q.y));
+  let x1 = min(x0 + 1u, u.w - 1u); let y1 = min(y0 + 1u, u.h - 1u);
+  let fx = q.x - f32(x0); let fy = q.y - f32(y0);
+  if (which == 0u) {
+    return mix(mix(f01[y0 * u.w + x0], f01[y0 * u.w + x1], fx), mix(f01[y1 * u.w + x0], f01[y1 * u.w + x1], fx), fy);
+  }
+  return mix(mix(f10[y0 * u.w + x0], f10[y0 * u.w + x1], fx), mix(f10[y1 * u.w + x0], f10[y1 * u.w + x1], fx), fy);
+}
 fn key(difference: f32, direction: u32, index: u32) -> u32 {
-  return (min(u32(difference * u.scale), u.cap) << (u.bits + 1u)) | (direction << u.bits) | index;
+  let d = max(difference, 0.0);
+  return (min(u32(d * u.scale), u.cap) << (u.bits + 1u)) | (direction << u.bits) | index;
 }
 fn land(p: vec2<f32>, value: u32) {
   let b = vec2<i32>(floor(p));
@@ -33,7 +44,9 @@ fn main(@builtin(global_invocation_id) g: vec3<u32>) {
   let i = g.y * u.w + g.x;
   let q = vec2<f32>(f32(g.x), f32(g.y));
   let f = f01[i];
-  land(q + u.t * f, key(abs(la[i] - lumaAt(1u, q + f)), 0u, i));
+  let fb_f = length(f + flowAt(1u, q + f));
+  land(q + u.t * f, key(abs(la[i] - lumaAt(1u, q + f)) + 8.0 * fb_f, 0u, i));
   let b = f10[i];
-  land(q + (1.0 - u.t) * b, key(abs(lb[i] - lumaAt(0u, q + b)), 1u, i));
+  let fb_b = length(b + flowAt(0u, q + b));
+  land(q + (1.0 - u.t) * b, key(abs(lb[i] - lumaAt(0u, q + b)) + 8.0 * fb_b, 1u, i));
 }

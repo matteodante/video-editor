@@ -107,10 +107,11 @@ enum Kernel {
     Splat,
     Resolve,
     Fill,
+    MedianPhase,
     Zero,
 }
 
-const KERNELS: [(Kernel, &str); 12] = [
+const KERNELS: [(Kernel, &str); 13] = [
     (Kernel::Luma, include_str!("wgsl/flow_luma.wgsl")),
     (Kernel::Down, include_str!("wgsl/flow_down.wgsl")),
     (Kernel::Grad, include_str!("wgsl/flow_grad.wgsl")),
@@ -122,6 +123,10 @@ const KERNELS: [(Kernel, &str); 12] = [
     (Kernel::Splat, include_str!("wgsl/flow_splat.wgsl")),
     (Kernel::Resolve, include_str!("wgsl/flow_resolve.wgsl")),
     (Kernel::Fill, include_str!("wgsl/flow_fill.wgsl")),
+    (
+        Kernel::MedianPhase,
+        include_str!("wgsl/flow_median_phase.wgsl"),
+    ),
     (Kernel::Zero, include_str!("wgsl/flow_zero.wgsl")),
 ];
 const INTERPOLATE_WGSL: &str = include_str!("wgsl/flow_interpolate.wgsl");
@@ -446,6 +451,19 @@ impl OpticalFlow {
                 one_d: false,
             });
         }
+        fixed.push(Dispatch {
+            kernel: Kernel::MedianPhase,
+            words: vec![
+                Word::U(flow_size.width),
+                Word::U(flow_size.height),
+                Word::U(0),
+                Word::U(0),
+            ],
+            buffers: vec![at_phase[FILL_PASSES % 2], at_phase[(FILL_PASSES + 1) % 2]],
+            width: flow_size.width,
+            height: flow_size.height,
+            one_d: false,
+        });
         let luma_words = [
             Word::U(frame_size.width),
             Word::U(frame_size.height),
@@ -847,7 +865,8 @@ impl OpticalFlow {
                 },
                 wgpu::BindGroupEntry {
                     binding: 5,
-                    resource: self.buffers[self.at_phase[FILL_PASSES % 2]].as_entire_binding(),
+                    resource: self.buffers[self.at_phase[(FILL_PASSES + 1) % 2]]
+                        .as_entire_binding(),
                 },
             ],
         });

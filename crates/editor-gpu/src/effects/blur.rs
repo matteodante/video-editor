@@ -5,7 +5,7 @@ use wgpu::util::DeviceExt;
 const TILE_FRAME_PIXELS: f64 = 48.0;
 pub const MAX_BLUR_RADIUS: f32 = 96.0;
 pub const TAP_SPACING: f32 = 1.0;
-pub const MAX_TAPS: f32 = 96.0;
+pub const MAX_TAPS: f32 = 128.0;
 pub const CONSISTENCY_SIGMA: f32 = 2.0;
 const VELOCITY_UNIFORM_BYTES: u64 = 32;
 const TILE_UNIFORM_BYTES: u64 = 32;
@@ -803,6 +803,162 @@ impl VectorBlur {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::device::Gpu;
+    use crate::effects::flow::{FlowDetail, FlowEdges, OpticalFlow};
+
+    fn f32_to_f16(v: f32) -> u16 {
+        let bits = v.to_bits();
+        let sign = ((bits >> 16) & 0x8000) as u16;
+        let exp = ((bits >> 23) & 0xff) as i32;
+        let mant = bits & 0x007f_ffff;
+        if exp == 255 {
+            return sign | 0x7c00 | if mant != 0 { 0x0200 } else { 0 };
+        }
+        let unb = exp - 127 + 15;
+        if unb >= 31 {
+            return sign | 0x7c00;
+        }
+        if unb <= 0 {
+            if unb < -10 {
+                return sign;
+            }
+            let m = (mant | 0x0080_0000) >> (1 - unb);
+            return sign | ((m + 0x1000) >> 13) as u16;
+        }
+        sign | ((unb as u16) << 10) | ((mant + 0x1000) >> 13) as u16
+    }
+
+    fn f16_to_f32(lo: u8, hi: u8) -> f32 {
+        let h = u16::from_le_bytes([lo, hi]);
+        let sign = if h & 0x8000 != 0 { -1.0 } else { 1.0 };
+        let exp = i32::from((h >> 10) & 0x1f);
+        let frac = f32::from(h & 0x3ff);
+        if exp == 31 {
+            return if frac == 0.0 {
+                sign * f32::INFINITY
+            } else {
+                f32::NAN
+            };
+        }
+        sign * match exp {
+            0 => frac * 2f32.powi(-24),
+            _ => (1.0 + frac / 1024.0) * 2f32.powi(exp - 15),
+        }
+    }
+
+    fn upload_rgba16f(
+        gpu: &Gpu,
+        w: u32,
+        h: u32,
+        pixels: &[[f32; 4]],
+        usage: wgpu::TextureUsages,
+    ) -> wgpu::Texture {
+        let tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("test-rgba16f"),
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: usage | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let mut raw = Vec::with_capacity(pixels.len() * 8);
+        for px in pixels {
+            for &c in px {
+                raw.extend_from_slice(&f32_to_f16(c).to_le_bytes());
+            }
+        }
+        gpu.queue.write_texture(
+            tex.as_image_copy(),
+            &raw,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(w * 8),
+                rows_per_image: Some(h),
+            },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+        );
+        tex
+    }
+
+    fn read_rgba16f(gpu: &Gpu, tex: &wgpu::Texture) -> Vec<[f32; 4]> {
+        let (w, h) = (tex.width(), tex.height());
+        let row_bytes = (w as usize) * 8;
+        let padded = row_bytes.div_ceil(256) * 256;
+        let readback = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("test-readback"),
+            size: (padded * h as usize) as u64,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_buffer(
+            tex.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &readback,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded as u32),
+                    rows_per_image: Some(h),
+                },
+            },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+        );
+        gpu.queue.submit(Some(encoder.finish()));
+        let slice = readback.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |r| {
+            let _ = tx.send(r);
+        });
+        let _ = gpu.device.poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: None,
+        });
+        rx.recv().unwrap().unwrap();
+        let data = slice.get_mapped_range().unwrap();
+        let mut out = Vec::with_capacity((w * h) as usize);
+        for y in 0..h as usize {
+            let row = &data[y * padded..y * padded + row_bytes];
+            for x in 0..w as usize {
+                let b = &row[x * 8..x * 8 + 8];
+                out.push([
+                    f16_to_f32(b[0], b[1]),
+                    f16_to_f32(b[2], b[3]),
+                    f16_to_f32(b[4], b[5]),
+                    f16_to_f32(b[6], b[7]),
+                ]);
+            }
+        }
+        drop(data);
+        readback.unmap();
+        out
+    }
+
+    fn lcg_noise(seed: &mut u64) -> f32 {
+        *seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        let u0 = (((*seed >> 33) as u32) as f32) / (u32::MAX as f32 * 0.5);
+        *seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        let u1 = (((*seed >> 33) as u32) as f32) / (u32::MAX as f32 * 0.5);
+        // Zero-mean triangular noise in [-1, 1] scaled by 6/255 (~0.0235)
+        (u0 + u1 - 1.0) * (6.0 / 255.0)
+    }
 
     #[test]
     fn tiles_follow_0_1_11() {
@@ -832,6 +988,304 @@ mod tests {
                 }
             ),
             24
+        );
+    }
+
+    #[test]
+    fn noisy_static_flat_frames_keep_velocity_near_zero() {
+        let gpu = Gpu::new(true).expect("GPU with validation");
+        let (w, h) = (128u32, 96u32);
+        let frame_size = FlowSize {
+            width: w,
+            height: h,
+        };
+        let mut seed = 0x5EED_1234_ABCD_EF01_u64;
+        let mut make_noisy = || {
+            let pixels: Vec<[f32; 4]> = (0..(w * h) as usize)
+                .map(|_| {
+                    let v = (45.0 / 255.0 + lcg_noise(&mut seed)).clamp(0.0, 1.0);
+                    [v, v, v, 1.0]
+                })
+                .collect();
+            upload_rgba16f(
+                &gpu,
+                w,
+                h,
+                &pixels,
+                wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
+            )
+        };
+        let t0 = make_noisy();
+        let t1 = make_noisy();
+        let t2 = make_noisy();
+
+        let flow = OpticalFlow::new(
+            &gpu.device,
+            wgpu::TextureFormat::Rgba16Float,
+            frame_size,
+            FlowDetail::High,
+        );
+        let blur = VectorBlur::new(
+            &gpu.device,
+            wgpu::TextureFormat::Rgba16Float,
+            frame_size,
+            flow.flow_size,
+        );
+        let out_tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("out"),
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        let out_view = out_tex.create_view(&Default::default());
+
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        let g01 = flow.measure(&gpu.device, &mut encoder, &t0, &t1);
+        let g12 = flow.measure(&gpu.device, &mut encoder, &t1, &t2);
+        gpu.queue.submit(Some(encoder.finish()));
+
+        let modes: [(Option<FlowPair>, Option<FlowPair>, Option<f32>); 4] = [
+            (Some(FlowPair::from(&g01)), Some(FlowPair::from(&g12)), None),
+            (None, Some(FlowPair::from(&g12)), None),
+            (Some(FlowPair::from(&g01)), None, None),
+            (
+                Some(FlowPair::from(&g01)),
+                Some(FlowPair::from(&g12)),
+                Some(0.5),
+            ),
+        ];
+
+        for (idx, (before, after, phase)) in modes.into_iter().enumerate() {
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            let sample = VectorSample {
+                picture: &t1,
+                before,
+                after,
+                extent: 0.5,
+                weight: 1.0,
+            };
+            if let Some(p) = phase {
+                blur.pass_at_phase(
+                    &gpu.device,
+                    &mut enc,
+                    &sample,
+                    p,
+                    GatherStep::Only,
+                    Some(&out_view),
+                )
+                .expect("pass_at_phase");
+            } else {
+                blur.pass(
+                    &gpu.device,
+                    &mut enc,
+                    &sample,
+                    GatherStep::Only,
+                    Some(&out_view),
+                )
+                .expect("pass");
+            }
+            gpu.queue.submit(Some(enc.finish()));
+            let vel = read_rgba16f(&gpu, blur.velocity_texture());
+            let mut mags: Vec<f32> = vel
+                .iter()
+                .map(|v| {
+                    let f = (v[0] * v[0] + v[1] * v[1]).sqrt();
+                    let b = (v[2] * v[2] + v[3] * v[3]).sqrt();
+                    assert!(
+                        f.is_finite() && b.is_finite(),
+                        "mode {idx} produced non-finite velocity"
+                    );
+                    f.max(b)
+                })
+                .collect();
+            let mean = mags.iter().sum::<f32>() / mags.len() as f32;
+            mags.sort_by(|a, b| a.total_cmp(b));
+            let p99 = mags[(mags.len() * 99) / 100];
+            assert!(
+                mean < 0.25 && p99 < 1.0,
+                "mode {idx} noisy static velocity exceeded threshold: mean={mean:.4}, p99={p99:.4}"
+            );
+        }
+    }
+
+    #[test]
+    fn opposing_motion_occlusion_remains_bounded_and_finite() {
+        let gpu = Gpu::new(true).expect("GPU with validation");
+        let (w, h) = (256u32, 192u32);
+        let frame_size = FlowSize {
+            width: w,
+            height: h,
+        };
+        let draw_scene = |bar1_x: i32, bar2_x: i32| {
+            let mut pixels = vec![[0.18, 0.18, 0.18, 1.0]; (w * h) as usize];
+            for y in 32..160 {
+                for x in bar1_x.max(0)..(bar1_x + 32).min(w as i32) {
+                    let tx = (x - bar1_x) as f32 / 31.0;
+                    let ty = (y - 32) as f32 / 127.0;
+                    let tex = 0.72 + 0.12 * (0.6 * tx + 0.4 * ty);
+                    pixels[y as usize * w as usize + x as usize] = [tex, tex, tex, 1.0];
+                }
+            }
+            for y in 72..120 {
+                for x in bar2_x.max(0)..(bar2_x + 36).min(w as i32) {
+                    // Only paint bar2 where it does not overwrite bar1's occlusion side after crossing
+                    if x >= bar1_x + 32 || x < bar1_x {
+                        pixels[y as usize * w as usize + x as usize] = [0.65, 0.65, 0.65, 1.0];
+                    }
+                }
+            }
+            upload_rgba16f(
+                &gpu,
+                w,
+                h,
+                &pixels,
+                wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
+            )
+        };
+        let t0 = draw_scene(80, 124);
+        let t1 = draw_scene(92, 108);
+
+        let flow = OpticalFlow::new(
+            &gpu.device,
+            wgpu::TextureFormat::Rgba16Float,
+            frame_size,
+            FlowDetail::Normal,
+        );
+        let blur = VectorBlur::new(
+            &gpu.device,
+            wgpu::TextureFormat::Rgba16Float,
+            frame_size,
+            flow.flow_size,
+        );
+        let interp_tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("interp"),
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let interp_view = interp_tex.create_view(&Default::default());
+        let blur_tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("blurred"),
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let blur_view = blur_tex.create_view(&Default::default());
+
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        let gap = flow.measure(&gpu.device, &mut enc, &t0, &t1);
+        flow.interpolate(
+            &gpu.device,
+            &mut enc,
+            &t0,
+            &t1,
+            &gap,
+            0.5,
+            &interp_view,
+            FlowEdges::Mix,
+        );
+        let pair = FlowPair::from(&gap);
+        blur.pass_at_phase(
+            &gpu.device,
+            &mut enc,
+            &VectorSample {
+                picture: &interp_tex,
+                before: Some(pair),
+                after: Some(pair),
+                extent: 0.5,
+                weight: 1.0,
+            },
+            0.5,
+            GatherStep::Only,
+            Some(&blur_view),
+        )
+        .expect("blur pass_at_phase");
+        gpu.queue.submit(Some(enc.finish()));
+
+        for (label, tex) in [("interp", &interp_tex), ("blurred", &blur_tex)] {
+            let px = read_rgba16f(&gpu, tex);
+            for (i, p) in px.iter().enumerate() {
+                for c in p {
+                    assert!(c.is_finite(), "{label} pixel {i} not finite: {p:?}");
+                }
+                // Background is 0.18 and max foreground is 0.85; nothing should drop into clipped black or overshoot.
+                assert!(
+                    p[0] >= 0.15
+                        && p[0] <= 0.88
+                        && p[1] >= 0.15
+                        && p[1] <= 0.88
+                        && p[2] >= 0.15
+                        && p[2] <= 0.88,
+                    "{label} pixel {i} escaped intensity bounds at occlusion: {p:?}"
+                );
+            }
+        }
+        let interp_px = read_rgba16f(&gpu, &interp_tex);
+        for y in 40..60 {
+            for x in 92..112 {
+                let p = interp_px[y * w as usize + x];
+                assert!(
+                    p[0] >= 0.70 && p[1] >= 0.70 && p[2] >= 0.70,
+                    "moving bar1 edge worm or washout at ({x},{y}): {p:?}"
+                );
+            }
+        }
+        let vel = read_rgba16f(&gpu, blur.velocity_texture());
+        let (fw, fh) = (
+            blur.flow_size.width as usize,
+            blur.flow_size.height as usize,
+        );
+        let rx = w as f32 / fw as f32;
+        let ry = h as f32 / fh as f32;
+        let mut vx_sum = 0.0_f32;
+        let mut vx_max = 0.0_f32;
+        let mut vx_count = 0usize;
+        for fy in 0..fh {
+            let py = fy as f32 * ry;
+            if !(40.0..=60.0).contains(&py) {
+                continue;
+            }
+            for fx in 0..fw {
+                let px = fx as f32 * rx;
+                if (86.0..=118.0).contains(&px) {
+                    let vx = vel[fy * fw + fx][0];
+                    vx_sum += vx;
+                    vx_max = vx_max.max(vx);
+                    vx_count += 1;
+                }
+            }
+        }
+        assert!(vx_count > 0, "expected flow samples inside upper bar1");
+        let vx_mean = vx_sum / vx_count as f32;
+        assert!(
+            vx_mean >= 3.0 && vx_max >= 6.0,
+            "smooth bar1 motion propagation collapsed (mean vx={vx_mean:.2} >= 3.0, max vx={vx_max:.2} >= 6.0)"
         );
     }
 }
