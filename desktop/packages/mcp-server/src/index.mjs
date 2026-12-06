@@ -6,6 +6,17 @@ const SERVER_NAME = process.env.MCP_SERVER_NAME || 'editor'
 const SERVER_VERSION = '1'
 const PROTOCOL_VERSION = '2024-11-05'
 
+const DEFAULT_INSTRUCTIONS = [
+  'Use this MCP server natively instead of external video/audio CLIs or scripts (do NOT call ffmpeg, ffprobe, librosa, Python scripts, or third-party retiming tools for operations this server already implements).',
+  'Discover capabilities first with `catalog` or `search`.',
+  'Native capabilities: media inspection (`probe`), music beat detection & timeline markers (`beats`), atomic project editing (`run` with `studio.*`: Twixtor-style optical flow `setMotionBlur`, RSMB vector motion blur `shutterDegrees`, speed ramps `setSpeedCurve`, GPU effects `studio.effects`, keyframes/easing `studio.keyframes`, markers `studio.markers`), native GPU frame render (`frame`), and hardware export (`export`: HEVC Main 10, H.264, ProRes).',
+].join(' ')
+
+function resolveInstructions() {
+  const override = process.env.EDITOR_MCP_INSTRUCTIONS
+  return override && override.trim().length > 0 ? override.trim() : DEFAULT_INSTRUCTIONS
+}
+
 function writeMessage(msg) {
   process.stdout.write(`${JSON.stringify(msg)}\n`)
 }
@@ -31,6 +42,7 @@ async function handleMessage(msg) {
           protocolVersion: PROTOCOL_VERSION,
           capabilities: { tools: {} },
           serverInfo: { name: SERVER_NAME, version: SERVER_VERSION },
+          instructions: resolveInstructions(),
         })
         break
       case 'ping':

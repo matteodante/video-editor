@@ -122,12 +122,13 @@ test('headless 4-tool MCP server speaks initialize, search, run, frame & export 
       const init = await call('initialize', {})
       assert.equal(init.result.serverInfo.name, 'editor')
       assert.equal(init.result.serverInfo.version, '1')
+      assert.ok(typeof init.result.instructions === 'string' && init.result.instructions.length > 0)
 
       child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`)
 
       const list = await call('tools/list', {})
       const names = list.result.tools.map((t) => t.name)
-      assert.deepEqual(names, ['search', 'run', 'frame', 'export'])
+      assert.deepEqual(names, ['catalog', 'search', 'probe', 'beats', 'run', 'frame', 'export'])
 
       const searchRes = await call('tools/call', { name: 'search', arguments: { query: 'tiktok' } })
       assert.ok(!searchRes.result.isError)
