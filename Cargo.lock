@@ -928,11 +928,14 @@ dependencies = [
  "editor-core",
  "editor-ffmpeg-sys",
  "editor-gpu",
+ "editor-lottie",
  "editor-media",
  "editor-text",
  "editor-types",
  "ringbuf",
+ "serde_json",
  "wgpu",
+ "zip",
 ]
 
 [[package]]
