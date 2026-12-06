@@ -260,10 +260,23 @@ export async function loadMonoAudioFromFile(filePath) {
   if (!existsSync(absPath)) {
     throw new Error(`Audio/media file does not exist: ${absPath}`)
   }
-  const head = await fs.readFile(absPath)
-  if (head.length >= 12 && head.toString('ascii', 0, 4) === 'RIFF' && head.toString('ascii', 8, 12) === 'WAVE') {
+  const header = Buffer.alloc(12)
+  const handle = await fs.open(absPath, 'r')
+  let bytesRead = 0
+  try {
+    const res = await handle.read(header, 0, 12, 0)
+    bytesRead = res.bytesRead
+  } finally {
+    await handle.close()
+  }
+  if (
+    bytesRead === 12 &&
+    header.toString('ascii', 0, 4) === 'RIFF' &&
+    header.toString('ascii', 8, 12) === 'WAVE'
+  ) {
     try {
-      const parsed = parseWavBuffer(head)
+      const fullWav = await fs.readFile(absPath)
+      const parsed = parseWavBuffer(fullWav)
       if (parsed) return parsed
     } catch {
       // Compressed or exotic WAV formats fall back to ffmpeg decoding.

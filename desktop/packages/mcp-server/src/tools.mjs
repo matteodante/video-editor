@@ -683,7 +683,8 @@ export async function handleToolCall(name, args = {}) {
 
     case 'search': {
       const query = String(args.query ?? '').trim().toLowerCase()
-      const limit = Math.min(20, Math.max(1, Number(args.limit ?? 8)))
+      const rawLimit = args.limit === undefined || args.limit === null || args.limit === '' ? 8 : Number(args.limit)
+      const limit = Number.isFinite(rawLimit) ? Math.min(20, Math.max(1, Math.trunc(rawLimit))) : 8
       const tokens = query.split(/\s+/).filter(Boolean)
       const corpus = await loadSearchCorpus()
       const scored = corpus

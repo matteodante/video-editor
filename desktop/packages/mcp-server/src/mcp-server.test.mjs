@@ -253,7 +253,7 @@ test('catalog supports unfiltered listing, category, filter, and namespace filte
   const prevCaps = process.env.EDITOR_MCP_EXTRA_CAPABILITIES
   process.env.EDITOR_MCP_EXTRA_CAPABILITIES = JSON.stringify([
     {
-      id: 'droneclean-gyroflow-stabilization',
+      id: 'host-gyro-stabilization',
       category: 'stabilization',
       title: 'Gyroflow Native Rust Stabilization',
       tool: 'run',
@@ -262,9 +262,9 @@ test('catalog supports unfiltered listing, category, filter, and namespace filte
       howTo: 'studio.clips.setStabilization(id, { enabled: true })',
     },
     {
-      id: 'droneclean-ai-shadow-removal',
+      id: 'host-shadow-removal',
       category: 'shadow',
-      title: 'AI Drone Shadow Removal',
+      title: 'AI Shadow Removal',
       tool: 'run',
       aliases: ['shadow'],
       replaces: ['manual rotoscoping'],
@@ -277,7 +277,7 @@ test('catalog supports unfiltered listing, category, filter, and namespace filte
     assert.ok(stab.categories.includes('stabilization'))
     assert.ok(stab.categories.includes('shadow'))
     assert.equal(stab.totalCapabilities, 1)
-    assert.equal(stab.capabilities[0].id, 'droneclean-gyroflow-stabilization')
+    assert.equal(stab.capabilities[0].id, 'host-gyro-stabilization')
   } finally {
     if (prevCaps === undefined) delete process.env.EDITOR_MCP_EXTRA_CAPABILITIES
     else process.env.EDITOR_MCP_EXTRA_CAPABILITIES = prevCaps
@@ -319,6 +319,10 @@ test('search hits twixtor, rsmb, beat, ritmo, shadow, gyroflow, and empty query 
     const emptyPayload = JSON.parse(emptyRes.content[0].text)
     assert.equal(emptyPayload.results.length, 5)
     assert.ok(emptyPayload.results.every((r) => r.source === 'guide'))
+
+    const badLimitRes = await handleToolCall('search', { query: '', limit: 'not-a-number' })
+    const badLimitPayload = JSON.parse(badLimitRes.content[0].text)
+    assert.equal(badLimitPayload.results.length, 8)
   } finally {
     if (prevGuides === undefined) delete process.env.EDITOR_MCP_EXTRA_GUIDES
     else process.env.EDITOR_MCP_EXTRA_GUIDES = prevGuides
