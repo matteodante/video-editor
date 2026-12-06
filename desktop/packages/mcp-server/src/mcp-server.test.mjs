@@ -284,7 +284,7 @@ test('catalog supports unfiltered listing, category, filter, and namespace filte
   }
 })
 
-test('search hits twixtor, rsmb, beat, ritmo, shadow, gyroflow, and empty query returns top guides', async () => {
+test('search hits twixtor, rsmb, beat, rhythm, shadow, gyroflow, and empty query returns top guides', async () => {
   const prevGuides = process.env.EDITOR_MCP_EXTRA_GUIDES
   process.env.EDITOR_MCP_EXTRA_GUIDES = JSON.stringify([
     {
@@ -305,7 +305,7 @@ test('search hits twixtor, rsmb, beat, ritmo, shadow, gyroflow, and empty query 
       ['twixtor', /optical-flow|optical flow/i],
       ['rsmb', /shutterDegrees|vector motion blur/i],
       ['beat', /beats|bpm/i],
-      ['ritmo', /beats|bpm/i],
+      ['rhythm', /beats|bpm/i],
       ['shadow', /shadowRemoval/i],
       ['gyroflow', /setStabilization/i],
     ]) {
