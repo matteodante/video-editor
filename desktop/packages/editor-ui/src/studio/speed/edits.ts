@@ -51,7 +51,7 @@ export interface RateStretchOptions {
 
 function hasExactTiming(clip: EditableClip): boolean {
   return (
-    (clip.type === 'video' || clip.type === 'audio') &&
+    clip.type === 'video' &&
     clip.isReversed !== true &&
     clip.compositionId === undefined
   )

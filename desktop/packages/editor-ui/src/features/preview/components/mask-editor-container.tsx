@@ -56,7 +56,11 @@ export const MaskEditorContainer = memo(function MaskEditorContainer({
       y: resolved.y,
       width: resolved.width,
       height: resolved.height,
+      anchorX: resolved.anchorX,
+      anchorY: resolved.anchorY,
       rotation: resolved.rotation,
+      flipHorizontal: editingItem.transform?.flipHorizontal,
+      flipVertical: editingItem.transform?.flipVertical,
       opacity: resolved.opacity,
       cornerRadius: resolved.cornerRadius,
     }

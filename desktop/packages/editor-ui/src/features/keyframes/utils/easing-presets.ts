@@ -7,9 +7,9 @@ import {
 } from '@/types/keyframe'
 
 const EASING_BEZIER_PRESETS: Partial<Record<EasingType, BezierControlPoints>> = {
-  'ease-in': { x1: 0.42, y1: 0, x2: 1, y2: 1 },
-  'ease-out': { x1: 0, y1: 0, x2: 0.58, y2: 1 },
-  'ease-in-out': { x1: 0.42, y1: 0, x2: 0.58, y2: 1 },
+  'ease-in': { x1: 1 / 3, y1: 0, x2: 2 / 3, y2: 1 / 3 },
+  'ease-out': { x1: 1 / 3, y1: 2 / 3, x2: 2 / 3, y2: 1 },
+  'ease-in-out': { x1: 0.45, y1: 0, x2: 0.55, y2: 1 },
 }
 
 export function getBezierPresetForEasing(easing: EasingType): BezierControlPoints | null {

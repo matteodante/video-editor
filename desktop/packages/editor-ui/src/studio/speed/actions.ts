@@ -7,14 +7,14 @@ import { getSynchronizedLinkedItemsForEdit } from '@/features/timeline/stores/ac
 import { isLinkedSelectionEnabled } from '@/features/timeline/stores/actions/edit/shared'
 import { timelineToSourceFrames } from '@/features/timeline/utils/source-calculations'
 import { floorFraction, multiplyFractions, rateRatio, toRate } from '@/studio/time'
-import { averageSpeed, type SpeedCurve } from './curve'
+import { averageSpeed, constantSpeed, type SpeedCurve } from './curve'
 import { scaledEaseFields } from './ease-cut'
 import { exactAreaAt } from './exact-curve'
 import { sourceFramesAt } from './mapping'
 import { normalizeSpeedCurve } from './normalize'
 
 export function canHoldSpeedCurve(item: TimelineItem): boolean {
-  if (item.type !== 'video' && item.type !== 'audio') return false
+  if (item.type !== 'video') return false
   return item.isReversed !== true
 }
 
@@ -70,6 +70,7 @@ export function applySpeedCurve(itemId: string, curve: SpeedCurve | null): void 
     for (const target of targets) {
       itemsStore._updateItem(target.id, { speedCurve: undefined, sourceFrameOffset: undefined })
     }
+    useTimelineSettingsStore.getState().markDirty()
     return
   }
 
@@ -111,14 +112,16 @@ export function applySpeedCurve(itemId: string, curve: SpeedCurve | null): void 
 
   rateStretchItemWithoutHistory(itemId, item.from, duration, average, { rippleOverlapOnly: true })
 
+  const isNonConstant = constantSpeed(nextCurve) === undefined
   const store = useItemsStore.getState()
   for (const target of targets) {
     const stretched = store.itemById[target.id]
-    if (stretched === undefined) continue
+    if (stretched === undefined || stretched.type !== 'video') continue
     store._updateItem(target.id, {
       speedCurve: nextCurve,
       sourceEnd: curveSourceEnd(stretched, nextCurve, duration),
       sourceFrameOffset: undefined,
-    })
+      ...(isNonConstant ? { embeddedAudioMuted: true } : {}),
+    } as Partial<TimelineItem>)
   }
 }

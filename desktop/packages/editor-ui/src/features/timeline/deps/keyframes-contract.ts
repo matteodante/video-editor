@@ -1,6 +1,10 @@
 export type { AutoKeyframeOperation } from '@/features/keyframes/utils/auto-keyframe'
 export { interpolatePropertyValue } from '@/features/keyframes/utils/interpolation'
-export { sampleVectorSpeedGraph } from '@/features/keyframes/utils/vector-interpolation'
+export {
+  interpolateVectorPropertyValue,
+  resolveVectorTemporalBezier,
+  sampleVectorSpeedGraph,
+} from '@/features/keyframes/utils/vector-interpolation'
 export {
   cleanupTrimmedKeyframes,
   countTrimmedKeyframes,

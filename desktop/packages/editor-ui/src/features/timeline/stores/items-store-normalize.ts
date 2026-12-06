@@ -118,7 +118,7 @@ function normalizeSpeedCurveFields(item: TimelineItem): void {
   }
   const normalized =
     item.isReversed === true ? undefined : normalizeSpeedCurve(curve, item.durationInFrames)
-  if (normalized === undefined || constantSpeed(normalized) !== undefined) {
+  if (item.type !== 'video' || normalized === undefined || constantSpeed(normalized) !== undefined) {
     delete item.speedCurve
     if (normalized !== undefined) item.speed = speedOfCurve(normalized)
     return
@@ -133,7 +133,7 @@ function normalizeSourceFrameOffsetField(item: TimelineItem): void {
     return
   }
   const mapped =
-    (item.type === 'video' || item.type === 'audio') &&
+    item.type === 'video' &&
     item.isReversed !== true &&
     item.compositionId === undefined
   const remainder = mapped ? normalizeSourceRemainder(item.sourceFrameOffset) : undefined

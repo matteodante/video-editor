@@ -5,6 +5,7 @@ import type {
   VectorAnimatableProperty,
   VectorKeyframe,
 } from '@/types/keyframe'
+import { resolveVectorTemporalBezier } from '@/features/timeline/deps/keyframes'
 import { getDirectPropertyLinks } from '@/types/keyframe'
 
 export function hasEditableKeyframes(itemKeyframes: ItemKeyframes | null | undefined): boolean {
@@ -68,6 +69,7 @@ export function resolveEditorScalarLane(
   scalarProperty: AnimatableProperty,
   axis: 'x' | 'y',
   vectorKeyframes: readonly VectorKeyframe[],
+  fps: number = 30,
 ): Keyframe[] {
   if (isVectorPropertySeparated(itemKeyframes, vectorProperty)) {
     return (
@@ -76,11 +78,22 @@ export function resolveEditorScalarLane(
     )
   }
 
-  return vectorKeyframes.map((keyframe) => ({
-    ...keyframe,
-    id: axis === 'y' ? `${keyframe.id}:y` : keyframe.id,
-    value: keyframe.value[axis],
-    spatial: undefined,
-    temporalEase: undefined,
-  }))
+  const sorted = vectorKeyframes.toSorted((left, right) => left.frame - right.frame)
+  return sorted.map((keyframe, index) => {
+    const next = sorted[index + 1]
+    const temporalBezier = next ? resolveVectorTemporalBezier(keyframe, next, fps) : null
+    return {
+      ...keyframe,
+      id: axis === 'y' ? `${keyframe.id}:y` : keyframe.id,
+      value: keyframe.value[axis],
+      ...(temporalBezier
+        ? {
+            easing: 'cubic-bezier' as const,
+            easingConfig: { type: 'cubic-bezier' as const, bezier: temporalBezier },
+          }
+        : {}),
+      spatial: undefined,
+      temporalEase: undefined,
+    }
+  })
 }

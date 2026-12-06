@@ -33,7 +33,7 @@ export interface ClipSourcePosition {
 
 export function mappedSpeedCurve(clip: ClipTiming): SpeedCurve | undefined {
   if (clip.isReversed === true) return undefined
-  if (clip.type !== undefined && clip.type !== 'video' && clip.type !== 'audio') return undefined
+  if (clip.type !== undefined && clip.type !== 'video') return undefined
   return clip.speedCurve
 }
 

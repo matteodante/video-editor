@@ -116,10 +116,10 @@ function calculateScale(
 ): Transform {
   const centerX = canvasWidth / 2 + start.x
   const centerY = canvasHeight / 2 + start.y
-  const center: Point = { x: centerX, y: centerY }
+  const anchor = getTransformAnchor(start, canvasWidth, canvasHeight)
 
-  const localStart = rotatePoint(startPoint, center, -start.rotation)
-  const localCurrent = rotatePoint(currentPoint, center, -start.rotation)
+  const localStart = rotatePoint(startPoint, anchor, -start.rotation)
+  const localCurrent = rotatePoint(currentPoint, anchor, -start.rotation)
 
   const affectsLeft = handle.includes('w')
   const affectsRight = handle.includes('e')
@@ -129,36 +129,21 @@ function calculateScale(
 
   let newWidth: number
   let newHeight: number
-  let newX = start.x
-  let newY = start.y
 
   if (maintainAspectRatio && isCornerHandle) {
     if (cornerAnchored) {
-      const anchorX = affectsRight ? centerX - start.width / 2 : centerX + start.width / 2
-      const anchorY = affectsBottom ? centerY - start.height / 2 : centerY + start.height / 2
+      const pinnedX = affectsRight ? centerX - start.width / 2 : centerX + start.width / 2
+      const pinnedY = affectsBottom ? centerY - start.height / 2 : centerY + start.height / 2
 
-      const startDist = Math.sqrt(
-        Math.pow(localStart.x - anchorX, 2) + Math.pow(localStart.y - anchorY, 2),
-      )
-      const currentDist = Math.sqrt(
-        Math.pow(localCurrent.x - anchorX, 2) + Math.pow(localCurrent.y - anchorY, 2),
-      )
+      const startDist = Math.hypot(localStart.x - pinnedX, localStart.y - pinnedY)
+      const currentDist = Math.hypot(localCurrent.x - pinnedX, localCurrent.y - pinnedY)
 
       const scaleFactor = startDist > 0 ? currentDist / startDist : 1
       newWidth = Math.max(MIN_SIZE, start.width * scaleFactor)
       newHeight = Math.max(MIN_SIZE, start.height * scaleFactor)
-
-      const widthDiff = newWidth - start.width
-      const heightDiff = newHeight - start.height
-      newX = affectsRight ? start.x + widthDiff / 2 : start.x - widthDiff / 2
-      newY = affectsBottom ? start.y + heightDiff / 2 : start.y - heightDiff / 2
     } else {
-      const startDist = Math.sqrt(
-        Math.pow(localStart.x - centerX, 2) + Math.pow(localStart.y - centerY, 2),
-      )
-      const currentDist = Math.sqrt(
-        Math.pow(localCurrent.x - centerX, 2) + Math.pow(localCurrent.y - centerY, 2),
-      )
+      const startDist = Math.hypot(localStart.x - anchor.x, localStart.y - anchor.y)
+      const currentDist = Math.hypot(localCurrent.x - anchor.x, localCurrent.y - anchor.y)
 
       const scaleFactor = startDist > 0 ? currentDist / startDist : 1
       newWidth = Math.max(MIN_SIZE, start.width * scaleFactor)
@@ -197,24 +182,45 @@ function calculateScale(
         newWidth = newHeight * aspectRatio
       }
     }
+  }
 
-    if (cornerAnchored) {
-      const widthDiff = newWidth - start.width
-      const heightDiff = newHeight - start.height
+  const startAnchorX = start.anchorX ?? start.width / 2
+  const startAnchorY = start.anchorY ?? start.height / 2
+  const nextAnchorX = start.anchorX ?? newWidth / 2
+  const nextAnchorY = start.anchorY ?? newHeight / 2
 
-      if (affectsRight) {
-        newX = start.x + widthDiff / 2
-      } else if (affectsLeft) {
-        newX = start.x - widthDiff / 2
-      }
+  const rad = (start.rotation * Math.PI) / 180
+  const cos = Math.cos(rad)
+  const sin = Math.sin(rad)
 
-      if (affectsBottom) {
-        newY = start.y + heightDiff / 2
-      } else if (affectsTop) {
-        newY = start.y - heightDiff / 2
-      }
+  let localShiftX = 0
+  let localShiftY = 0
+  if (cornerAnchored) {
+    if (affectsRight) {
+      localShiftX = (0 - startAnchorX) - (0 - nextAnchorX)
+    } else if (affectsLeft) {
+      localShiftX = (start.width - startAnchorX) - (newWidth - nextAnchorX)
+    }
+
+    if (affectsBottom) {
+      localShiftY = (0 - startAnchorY) - (0 - nextAnchorY)
+    } else if (affectsTop) {
+      localShiftY = (start.height - startAnchorY) - (newHeight - nextAnchorY)
     }
   }
+
+  const newX =
+    start.x +
+    (newWidth / 2 - nextAnchorX) -
+    (start.width / 2 - startAnchorX) +
+    localShiftX * cos -
+    localShiftY * sin
+  const newY =
+    start.y +
+    (newHeight / 2 - nextAnchorY) -
+    (start.height / 2 - startAnchorY) +
+    localShiftX * sin +
+    localShiftY * cos
 
   return {
     ...start,

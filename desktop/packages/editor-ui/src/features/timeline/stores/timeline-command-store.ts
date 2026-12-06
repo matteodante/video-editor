@@ -4,6 +4,7 @@ import { captureSnapshot, restoreSnapshot, snapshotsEqual } from './commands/sna
 import { useSettingsStore } from '@/features/timeline/deps/settings'
 import { formatTimelineCommandLabel } from './commands/labels'
 import { emitUiSound } from '@/shared/ui/ui-sound'
+import { useTimelineSettingsStore } from './timeline-settings-store'
 
 export const ROOT_HISTORY_CONTEXT = '__root__'
 
@@ -87,6 +88,7 @@ export const useTimelineCommandStore = create<CommandStoreState & CommandStoreAc
       const entry = undoStack[undoStack.length - 1]!
 
       restoreSnapshot(entry.beforeSnapshot)
+      useTimelineSettingsStore.getState().markDirty()
       emitUiSound('select')
 
       set((state) => ({
@@ -108,6 +110,7 @@ export const useTimelineCommandStore = create<CommandStoreState & CommandStoreAc
       const entry = redoStack[redoStack.length - 1]!
 
       restoreSnapshot(entry.beforeSnapshot)
+      useTimelineSettingsStore.getState().markDirty()
       emitUiSound('select')
 
       set((state) => ({

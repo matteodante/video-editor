@@ -12,6 +12,7 @@ import { captureSnapshot, restoreSnapshot, snapshotsEqual } from '../stores/comm
 import type { TimelineSnapshot } from '../stores/commands/types'
 import {
   applyKeyframeMoveEntry,
+  applyVectorBezierHandleMove,
   buildKeyframePastePlan,
   buildPasteSkipReasons,
   clampFrameToBlockedRanges,
@@ -318,13 +319,12 @@ export function useKeyframeDragCommands({
     (ref: KeyframeRef, bezier: BezierControlPoints) => {
       const vector = ensureVectorKeyframeForLiveEdit(ref)
       if (vector) {
-        const nextEasing = vector.keyframe.easing
-        useKeyframesStore
-          .getState()
-          ._updateVectorKeyframe(ref.itemId, vector.property, vector.keyframe.id, {
-            easing: getBezierEditorEasing(nextEasing),
-            easingConfig: { type: 'cubic-bezier', bezier },
-          })
+        applyVectorBezierHandleMove({
+          itemId: ref.itemId,
+          property: vector.property,
+          keyframe: vector.keyframe,
+          bezier,
+        })
         return
       }
 

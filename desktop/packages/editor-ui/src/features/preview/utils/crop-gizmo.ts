@@ -23,6 +23,8 @@ export function calculateCropFromDrag({
   startPoint,
   currentPoint,
   rotation,
+  flipHorizontal = false,
+  flipVertical = false,
   mediaRect,
   sourceDimension,
 }: {
@@ -31,6 +33,8 @@ export function calculateCropFromDrag({
   startPoint: Point
   currentPoint: Point
   rotation: number
+  flipHorizontal?: boolean
+  flipVertical?: boolean
   mediaRect: Rect
   sourceDimension: number
 }): ResolvedCropSettings {
@@ -41,8 +45,10 @@ export function calculateCropFromDrag({
   const worldDeltaX = currentPoint.x - startPoint.x
   const worldDeltaY = currentPoint.y - startPoint.y
 
-  const localDeltaX = worldDeltaX * cos + worldDeltaY * sin
-  const localDeltaY = -worldDeltaX * sin + worldDeltaY * cos
+  const rawLocalDeltaX = worldDeltaX * cos + worldDeltaY * sin
+  const rawLocalDeltaY = -worldDeltaX * sin + worldDeltaY * cos
+  const localDeltaX = flipHorizontal ? -rawLocalDeltaX : rawLocalDeltaX
+  const localDeltaY = flipVertical ? -rawLocalDeltaY : rawLocalDeltaY
   const horizontal = edge === 'left' || edge === 'right'
   const dimension = horizontal ? mediaRect.width : mediaRect.height
   if (

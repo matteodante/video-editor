@@ -73,6 +73,7 @@ export interface PenPathRenderPlan {
 
 export interface PenPathRenderState {
   bounds: ItemScreenBounds
+  projectPoint?: (position: readonly [number, number]) => [number, number]
   vertices: readonly MaskVertex[]
   cursorPos: readonly [number, number] | null
   penDraggingHandle: boolean
@@ -139,24 +140,25 @@ const PEN_VERTEX_LINE_WIDTH_BY_VISUAL: Record<PenVertexVisual, number> = {
 }
 
 function projectOverlayPoint(
-  bounds: ItemScreenBounds,
+  state: Pick<PenPathRenderState, 'bounds' | 'projectPoint'>,
   position: readonly [number, number],
 ): OverlayPoint {
+  if (state.projectPoint) {
+    const [x, y] = state.projectPoint(position)
+    return { x, y }
+  }
   return {
-    x: bounds.left + position[0] * bounds.width,
-    y: bounds.top + position[1] * bounds.height,
+    x: state.bounds.left + position[0] * state.bounds.width,
+    y: state.bounds.top + position[1] * state.bounds.height,
   }
 }
 
 function projectOverlayHandlePoint(
-  bounds: ItemScreenBounds,
+  state: Pick<PenPathRenderState, 'bounds' | 'projectPoint'>,
   anchor: readonly [number, number],
   offset: readonly [number, number],
 ): OverlayPoint {
-  return {
-    x: bounds.left + (anchor[0] + offset[0]) * bounds.width,
-    y: bounds.top + (anchor[1] + offset[1]) * bounds.height,
-  }
+  return projectOverlayPoint(state, [anchor[0] + offset[0], anchor[1] + offset[1]])
 }
 
 function resolvePenHandleVisual(isActive: boolean, isHovered: boolean): PenHandleVisual {
@@ -182,7 +184,7 @@ function isPenCloseHovered(
 ): boolean {
   if (positions.length < 3 || !state.cursorPos) return false
   const first = positions[0]!
-  const cursor = projectOverlayPoint(state.bounds, state.cursorPos)
+  const cursor = projectOverlayPoint(state, state.cursorPos)
   return Math.hypot(cursor.x - first.x, cursor.y - first.y) < state.closeRadius
 }
 
@@ -225,9 +227,9 @@ function buildPenRubberBand(
   const hasOutHandle = last.outHandle[0] !== 0 || last.outHandle[1] !== 0
   return {
     moveTo: positions[lastIndex]!,
-    to: projectOverlayPoint(state.bounds, state.cursorPos),
+    to: projectOverlayPoint(state, state.cursorPos),
     control: hasOutHandle
-      ? projectOverlayHandlePoint(state.bounds, last.position, last.outHandle)
+      ? projectOverlayHandlePoint(state, last.position, last.outHandle)
       : null,
     stroke: PEN_FADED_STROKE,
     lineWidth: 1,
@@ -247,7 +249,7 @@ function buildPenHandleMark(
   const isActive = state.draggingVertexIndex === index && state.draggingHandle === handleType
   const isHovered = state.hoveredVertexIndex === index && state.hoveredHandle === handleType
   return {
-    stemEnd: projectOverlayHandlePoint(state.bounds, vertex.position, handle),
+    stemEnd: projectOverlayHandlePoint(state, vertex.position, handle),
     fill: PEN_HANDLE_FILL_BY_VISUAL[resolvePenHandleVisual(isActive, isHovered)],
   }
 }
@@ -293,15 +295,13 @@ function buildPenVertexMarks(
 }
 
 export function planPenPathRender(state: PenPathRenderState): PenPathRenderPlan {
-  const positions = state.vertices.map((vertex) =>
-    projectOverlayPoint(state.bounds, vertex.position),
-  )
+  const positions = state.vertices.map((vertex) => projectOverlayPoint(state, vertex.position))
 
   if (positions.length === 0) {
     return {
       cursorHint: state.cursorPos
         ? {
-            position: projectOverlayPoint(state.bounds, state.cursorPos),
+            position: projectOverlayPoint(state, state.cursorPos),
             radius: PEN_CURSOR_HINT_RADIUS,
             fill: PEN_CURSOR_HINT_FILL,
           }

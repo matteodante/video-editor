@@ -1,5 +1,7 @@
 import type { TimelineItem } from '@/types/timeline'
 import { useItemsStore } from '../items-store'
+import { useKeyframesStore } from '../keyframes-store'
+import { useTimelineSettingsStore } from '../timeline-settings-store'
 import { useTransitionsStore } from '../transitions-store'
 
 export interface SplitResultEntry {
@@ -50,11 +52,25 @@ function relinkSplitSegments(splitResults: SplitResultEntry[]): void {
   }
 }
 
+function splitKeyframesAfterSplit(splitResults: SplitResultEntry[]): void {
+  const keyframesStore = useKeyframesStore.getState()
+  const fps = useTimelineSettingsStore.getState().fps
+  for (const entry of splitResults) {
+    keyframesStore._splitKeyframesForItem(
+      entry.originalId,
+      entry.result.rightItem.id,
+      entry.result.leftItem.durationInFrames,
+      fps,
+    )
+  }
+}
+
 export function applySplitBookkeeping(splitResults: SplitResultEntry[]): void {
   if (splitResults.length === 0) {
     return
   }
 
+  splitKeyframesAfterSplit(splitResults)
   remapTransitionsAfterSplit(splitResults)
   relinkSplitSegments(splitResults)
 }

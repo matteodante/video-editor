@@ -18,11 +18,16 @@ import type {
 } from '@/types/keyframe'
 import {
   ANIMATION_CORE_VERSION,
+  cloneVectorKeyframe,
   doDirectLinkTargetsConflict,
   getDirectPropertyLinks,
   getPropertyExpressions,
   getVectorAnimatablePropertyComponents,
 } from '@/types/keyframe'
+import {
+  interpolatePropertyValue,
+  interpolateVectorPropertyValue,
+} from '@/features/timeline/deps/keyframes'
 
 interface KeyframesState {
   keyframes: ItemKeyframes[]
@@ -126,6 +131,17 @@ interface KeyframesActions {
     input: VectorDimensionModeInput,
   ) => void
   _scaleKeyframesForItem: (itemId: string, oldDuration: number, newDuration: number) => void
+  _splitKeyframesForItem: (
+    oldId: string,
+    rightId: string,
+    splitOffset: number,
+    fps?: number,
+  ) => void
+  _shiftKeyframesForItem: (itemId: string, frameDelta: number) => void
+  _mergeKeyframesForJoin: (
+    targetId: string,
+    parts: ReadonlyArray<{ itemId: string; frameOffset: number }>,
+  ) => void
 
   _updateKeyframes: (updates: KeyframeUpdatePayload[]) => void
   _moveKeyframes: (moves: KeyframeMovePayload[]) => void
@@ -939,6 +955,319 @@ export const useKeyframesStore = create<KeyframesState & KeyframesActions>()((se
             })),
           }
         }),
+      }
+    })
+  },
+
+  _splitKeyframesForItem: (oldId, rightId, splitOffset, fps = 30) => {
+    if (splitOffset <= 0 || oldId === rightId) return
+
+    set((state) => {
+      const source = state.keyframesByItemId[oldId]
+      if (!source) return state
+
+      const leftProperties: PropertyKeyframes[] = []
+      const rightProperties: PropertyKeyframes[] = []
+
+      for (const prop of source.properties) {
+        if (prop.keyframes.length === 0) continue
+        const sorted = prop.keyframes.toSorted((a, b) => a.frame - b.frame)
+        const hasExactSplit = sorted.some((k) => k.frame === splitOffset)
+        const prev = sorted.findLast((k) => k.frame < splitOffset)
+        const next = sorted.find((k) => k.frame > splitOffset)
+
+        const leftKfs: Keyframe[] = sorted
+          .filter((k) => k.frame <= splitOffset)
+          .map((k) => ({ ...k }))
+        const rightKfs: Keyframe[] = sorted
+          .filter((k) => k.frame >= splitOffset)
+          .map((k) => ({ ...k, id: crypto.randomUUID(), frame: k.frame - splitOffset }))
+
+        if (!hasExactSplit) {
+          if (prev && next) {
+            const splitValue = interpolatePropertyValue(sorted, splitOffset, prev.value)
+            leftKfs.push({
+              id: crypto.randomUUID(),
+              frame: splitOffset,
+              value: splitValue,
+              easing: prev.easing,
+              easingConfig: prev.easingConfig,
+            })
+            rightKfs.unshift({
+              id: crypto.randomUUID(),
+              frame: 0,
+              value: splitValue,
+              easing: prev.easing,
+              easingConfig: prev.easingConfig,
+            })
+          } else if (prev && !next) {
+            rightKfs.push({
+              id: crypto.randomUUID(),
+              frame: 0,
+              value: prev.value,
+              easing: prev.easing,
+              easingConfig: prev.easingConfig,
+            })
+          } else if (!prev && next) {
+            leftKfs.push({
+              id: crypto.randomUUID(),
+              frame: 0,
+              value: next.value,
+              easing: next.easing,
+              easingConfig: next.easingConfig,
+            })
+          }
+        }
+
+        if (leftKfs.length > 0) {
+          leftProperties.push({ property: prop.property, keyframes: leftKfs })
+        }
+        if (rightKfs.length > 0) {
+          rightProperties.push({ property: prop.property, keyframes: rightKfs })
+        }
+      }
+
+      const leftVectorProperties: VectorPropertyKeyframes[] = []
+      const rightVectorProperties: VectorPropertyKeyframes[] = []
+
+      for (const prop of source.vectorProperties ?? []) {
+        if (prop.keyframes.length === 0) continue
+        const sorted = prop.keyframes.toSorted((a, b) => a.frame - b.frame)
+        const hasExactSplit = sorted.some((k) => k.frame === splitOffset)
+        const prev = sorted.findLast((k) => k.frame < splitOffset)
+        const next = sorted.find((k) => k.frame > splitOffset)
+
+        const leftKfs: VectorKeyframe[] = sorted
+          .filter((k) => k.frame <= splitOffset)
+          .map((k) => cloneVectorKeyframe(k))
+        const rightKfs: VectorKeyframe[] = sorted
+          .filter((k) => k.frame >= splitOffset)
+          .map((k) => cloneVectorKeyframe(k, { id: crypto.randomUUID(), frame: k.frame - splitOffset }))
+
+        if (!hasExactSplit) {
+          if (prev && next) {
+            const splitValue = interpolateVectorPropertyValue(
+              prop.property,
+              sorted,
+              splitOffset,
+              prev.value,
+              fps,
+            )
+            leftKfs.push({
+              id: crypto.randomUUID(),
+              frame: splitOffset,
+              value: { ...splitValue },
+              easing: prev.easing,
+              easingConfig: prev.easingConfig,
+            })
+            rightKfs.unshift({
+              id: crypto.randomUUID(),
+              frame: 0,
+              value: { ...splitValue },
+              easing: prev.easing,
+              easingConfig: prev.easingConfig,
+            })
+          } else if (prev && !next) {
+            rightKfs.push({
+              id: crypto.randomUUID(),
+              frame: 0,
+              value: { ...prev.value },
+              easing: prev.easing,
+              easingConfig: prev.easingConfig,
+            })
+          } else if (!prev && next) {
+            leftKfs.push({
+              id: crypto.randomUUID(),
+              frame: 0,
+              value: { ...next.value },
+              easing: next.easing,
+              easingConfig: next.easingConfig,
+            })
+          }
+        }
+
+        if (leftKfs.length > 0) {
+          leftVectorProperties.push({ property: prop.property, keyframes: leftKfs })
+        }
+        if (rightKfs.length > 0) {
+          rightVectorProperties.push({ property: prop.property, keyframes: rightKfs })
+        }
+      }
+
+      const sharedMeta: Pick<
+        ItemKeyframes,
+        'animationVersion' | 'separatedVectorProperties' | 'propertyLinks' | 'expressions'
+      > = {
+        ...(source.animationVersion !== undefined && { animationVersion: source.animationVersion }),
+        ...(source.separatedVectorProperties?.length && {
+          separatedVectorProperties: [...source.separatedVectorProperties],
+        }),
+        ...(source.propertyLinks?.length && {
+          propertyLinks: source.propertyLinks.map((link) => ({ ...link })),
+        }),
+        ...(source.expressions?.length && {
+          expressions: source.expressions.map((expr) => ({ ...expr })),
+        }),
+      }
+
+      const leftEntry: ItemKeyframes = {
+        itemId: oldId,
+        ...sharedMeta,
+        properties: leftProperties,
+        ...(leftVectorProperties.length > 0 && { vectorProperties: leftVectorProperties }),
+      }
+      const rightEntry: ItemKeyframes = {
+        itemId: rightId,
+        ...sharedMeta,
+        properties: rightProperties,
+        ...(rightVectorProperties.length > 0 && { vectorProperties: rightVectorProperties }),
+      }
+
+      const nextKeyframes = state.keyframes
+        .filter((ik) => ik.itemId !== oldId && ik.itemId !== rightId)
+        .concat(
+          ...(hasStoredAnimation(leftEntry) ? [leftEntry] : []),
+          ...(hasStoredAnimation(rightEntry) ? [rightEntry] : []),
+        )
+      return {
+        keyframes: nextKeyframes,
+        keyframesByItemId: buildKeyframesByItemId(nextKeyframes),
+      }
+    })
+  },
+
+  _shiftKeyframesForItem: (itemId, frameDelta) => {
+    if (frameDelta === 0) return
+
+    set((state) => {
+      const source = state.keyframesByItemId[itemId]
+      if (!source) return state
+
+      const nextKeyframes = state.keyframes.map((ik) => {
+        if (ik.itemId !== itemId) return ik
+        return {
+          ...ik,
+          properties: ik.properties.map((pk) => ({
+            ...pk,
+            keyframes: pk.keyframes.map((k) => ({ ...k, frame: k.frame + frameDelta })),
+          })),
+          ...(ik.vectorProperties && {
+            vectorProperties: ik.vectorProperties.map((vp) => ({
+              ...vp,
+              keyframes: vp.keyframes.map((k) =>
+                cloneVectorKeyframe(k, { frame: k.frame + frameDelta }),
+              ),
+            })),
+          }),
+        }
+      })
+
+      return {
+        keyframes: nextKeyframes,
+        keyframesByItemId: buildKeyframesByItemId(nextKeyframes),
+      }
+    })
+  },
+
+  _mergeKeyframesForJoin: (targetId, parts) => {
+    if (parts.length < 2) return
+
+    set((state) => {
+      const partIds = new Set(parts.map((part) => part.itemId))
+      const existingParts = parts
+        .map((part) => ({ part, entry: state.keyframesByItemId[part.itemId] }))
+        .filter(
+          (candidate): candidate is { part: { itemId: string; frameOffset: number }; entry: ItemKeyframes } =>
+            candidate.entry !== undefined,
+        )
+
+      if (existingParts.length === 0) return state
+
+      const scalarByProp = new Map<AnimatableProperty, Keyframe[]>()
+      const vectorByProp = new Map<VectorAnimatableProperty, VectorKeyframe[]>()
+      const separatedSet = new Set<VectorAnimatableProperty>()
+      const linksByTarget = new Map<DirectLinkableProperty, DirectPropertyLink>()
+      const expressionsByTarget = new Map<string, ItemKeyframes['expressions'] extends (infer E)[] | undefined ? E : never>()
+      let animationVersion: typeof ANIMATION_CORE_VERSION | undefined
+
+      for (const { part, entry } of existingParts) {
+        if (entry.animationVersion !== undefined) {
+          animationVersion = entry.animationVersion
+        }
+        for (const prop of entry.properties) {
+          const list = scalarByProp.get(prop.property) ?? []
+          for (const kf of prop.keyframes) {
+            list.push({
+              ...kf,
+              id: part.itemId === targetId ? kf.id : crypto.randomUUID(),
+              frame: kf.frame + part.frameOffset,
+            })
+          }
+          scalarByProp.set(prop.property, list)
+        }
+        for (const vp of entry.vectorProperties ?? []) {
+          const list = vectorByProp.get(vp.property) ?? []
+          for (const kf of vp.keyframes) {
+            list.push(
+              cloneVectorKeyframe(kf, {
+                id: part.itemId === targetId ? kf.id : crypto.randomUUID(),
+                frame: kf.frame + part.frameOffset,
+              }),
+            )
+          }
+          vectorByProp.set(vp.property, list)
+        }
+        for (const sep of entry.separatedVectorProperties ?? []) {
+          separatedSet.add(sep)
+        }
+        for (const link of entry.propertyLinks ?? []) {
+          if (!linksByTarget.has(link.targetProperty)) {
+            linksByTarget.set(link.targetProperty, { ...link })
+          }
+        }
+        for (const expr of entry.expressions ?? []) {
+          const key = `${expr.type}:${expr.targetProperty}`
+          if (!expressionsByTarget.has(key)) {
+            expressionsByTarget.set(key, { ...expr })
+          }
+        }
+      }
+
+      const mergedProperties: PropertyKeyframes[] = []
+      for (const [property, keyframes] of scalarByProp) {
+        const deduped = dedupeKeyframesByFrame(keyframes)
+        if (deduped.length > 0) {
+          mergedProperties.push({ property, keyframes: deduped })
+        }
+      }
+
+      const mergedVectorProperties: VectorPropertyKeyframes[] = []
+      for (const [property, keyframes] of vectorByProp) {
+        const deduped = dedupeKeyframesByFrame(keyframes)
+        if (deduped.length > 0) {
+          mergedVectorProperties.push({ property, keyframes: deduped })
+        }
+      }
+
+      const mergedEntry: ItemKeyframes = {
+        itemId: targetId,
+        ...(animationVersion !== undefined && { animationVersion }),
+        properties: mergedProperties,
+        ...(mergedVectorProperties.length > 0 && { vectorProperties: mergedVectorProperties }),
+        ...(separatedSet.size > 0 && { separatedVectorProperties: Array.from(separatedSet) }),
+        ...(linksByTarget.size > 0 && { propertyLinks: Array.from(linksByTarget.values()) }),
+        ...(expressionsByTarget.size > 0 && {
+          expressions: Array.from(expressionsByTarget.values()),
+        }),
+      }
+
+      const nextKeyframes = state.keyframes
+        .filter((ik) => !partIds.has(ik.itemId))
+        .concat(hasStoredAnimation(mergedEntry) ? [mergedEntry] : [])
+
+      return {
+        keyframes: nextKeyframes,
+        keyframesByItemId: buildKeyframesByItemId(nextKeyframes),
       }
     })
   },
