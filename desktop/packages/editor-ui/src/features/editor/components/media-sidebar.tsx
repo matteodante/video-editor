@@ -73,6 +73,7 @@ import {
   DEFAULT_SHUTTER_DEGREES,
   flowSettingsOf,
 } from '@/studio/motion-blur/settings'
+import type { MotionBlurSettings } from '@/studio/motion-blur/types'
 import type { VideoItem } from '@/types/timeline'
 const LazyAiPanel = lazy(() => import('./ai-tab').then((m) => ({ default: m.AiTab })))
 const LazyTranscriptEditorPanel = lazy(() =>
@@ -334,7 +335,7 @@ const QUICK_ACTION_SEARCH_TERMS: Record<EffectsQuickActionId, readonly string[]>
 }
 
 const GPU_EFFECT_SEARCH_ALIASES: Record<string, readonly string[]> = {
-  'gpu-motion-blur': ['rsmb', 'vector blur', 'motion blur', 'blur', 'directional blur', 'velocity'],
+  'gpu-motion-blur': ['motion blur', 'blur', 'directional blur', 'linear blur'],
   'gpu-gaussian-blur': ['blur', 'gaussian', 'fast blur', 'defocus', 'soften'],
   'gpu-box-blur': ['blur', 'box blur', 'fast box blur'],
   'gpu-radial-blur': ['blur', 'radial', 'spin blur'],
@@ -493,6 +494,47 @@ export function filterEffectsCatalogue<
     presets: filteredPresets,
     gpuCategories: filteredCategories,
     totalMatches: quickActions.length + filteredPresets.length + filteredEffectCount,
+  }
+}
+
+export function computeNextMotionBlurForQuickAction(
+  existing: MotionBlurSettings | undefined,
+  mode: 'optical-flow' | 'rsmb',
+  isCurrentlyActive: boolean,
+): MotionBlurSettings | null {
+  if (mode === 'optical-flow') {
+    if (isCurrentlyActive) {
+      return existing && existing.shutterDegrees > 0
+        ? { shutterDegrees: existing.shutterDegrees }
+        : null
+    }
+    return {
+      shutterDegrees: existing?.shutterDegrees ?? 0,
+      smoothSlowMotion: 'optical-flow',
+      ...flowSettingsOf('optical-flow', existing ?? {}),
+    }
+  }
+
+  if (isCurrentlyActive) {
+    if (existing?.smoothSlowMotion) {
+      return {
+        shutterDegrees: 0,
+        smoothSlowMotion: existing.smoothSlowMotion,
+        ...flowSettingsOf(existing.smoothSlowMotion, existing),
+      }
+    }
+    return null
+  }
+
+  return {
+    shutterDegrees:
+      existing && existing.shutterDegrees > 0 ? existing.shutterDegrees : DEFAULT_SHUTTER_DEGREES,
+    ...(existing?.smoothSlowMotion
+      ? {
+          smoothSlowMotion: existing.smoothSlowMotion,
+          ...flowSettingsOf(existing.smoothSlowMotion, existing),
+        }
+      : {}),
   }
 }
 
@@ -716,7 +758,8 @@ export const MediaSidebar = memo(function MediaSidebar() {
     hasSelectedVideoClip &&
     selectedVideoTargets.every((item) => item.motionBlur?.smoothSlowMotion === 'optical-flow')
   const isRsmbActive =
-    hasSelectedVideoClip && selectedVideoTargets.every((item) => item.motionBlur !== undefined)
+    hasSelectedVideoClip &&
+    selectedVideoTargets.every((item) => (item.motionBlur?.shutterDegrees ?? 0) > 0)
 
   useEffect(() => {
     if (hasSelectedVideoClip && quickActionHint !== null) {
@@ -742,27 +785,18 @@ export const MediaSidebar = memo(function MediaSidebar() {
       setQuickActionHint(null)
       const ids = selectedVideoTargets.map((item) => item.id)
       const existing = selectedVideoTargets.find((item) => item.motionBlur !== undefined)?.motionBlur
+      const isCurrentlyActive = mode === 'optical-flow' ? isTwixtorActive : isRsmbActive
+      const next = computeNextMotionBlurForQuickAction(existing, mode, isCurrentlyActive)
 
-      if (mode === 'optical-flow') {
-        setMotionBlur(ids, {
-          shutterDegrees: existing?.shutterDegrees ?? DEFAULT_SHUTTER_DEGREES,
-          smoothSlowMotion: 'optical-flow',
-          ...flowSettingsOf('optical-flow', existing ?? {}),
-        })
-        return
+      setMotionBlur(ids, next)
+      if (!isCurrentlyActive) {
+        const { rightSidebarOpen, setRightSidebarOpen, setClipInspectorTab } =
+          useEditorStore.getState()
+        if (!rightSidebarOpen) setRightSidebarOpen(true)
+        setClipInspectorTab('effects')
       }
-
-      setMotionBlur(ids, {
-        shutterDegrees: DEFAULT_SHUTTER_DEGREES,
-        ...(existing?.smoothSlowMotion
-          ? {
-              smoothSlowMotion: existing.smoothSlowMotion,
-              ...flowSettingsOf(existing.smoothSlowMotion, existing),
-            }
-          : {}),
-      })
     },
-    [selectedVideoTargets, t],
+    [isRsmbActive, isTwixtorActive, selectedVideoTargets, t],
   )
 
   const filteredEffects = useMemo(
@@ -1300,7 +1334,7 @@ export const MediaSidebar = memo(function MediaSidebar() {
                     <button
                       type="button"
                       data-testid="effects-search-clear"
-                      aria-label={t('common.clear', { defaultValue: 'Clear search' })}
+                      aria-label={t('editor.mediaSidebar.clearSearch', { defaultValue: 'Clear search' })}
                       onClick={() => {
                         setEffectsSearchQuery('')
                         effectsSearchInputRef.current?.focus()
@@ -1345,6 +1379,7 @@ export const MediaSidebar = memo(function MediaSidebar() {
                         type="button"
                         data-testid="effects-quick-apply-twixtor"
                         aria-disabled={!hasSelectedVideoClip}
+                        aria-pressed={isTwixtorActive}
                         onClick={() => handleQuickApplyMotionBlur('optical-flow')}
                         className={cn(
                           'w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-md border transition-[transform,background-color,border-color,color] duration-150 active:scale-[0.98] group text-left',
@@ -1376,7 +1411,7 @@ export const MediaSidebar = memo(function MediaSidebar() {
                         </div>
                         {isTwixtorActive && (
                           <span className="shrink-0 rounded bg-sky-500/20 px-1.5 py-0.5 text-[9px] font-medium text-sky-400">
-                            {t('common.active', { defaultValue: 'Active' })}
+                            {t('editor.mediaSidebar.active', { defaultValue: 'Active' })}
                           </span>
                         )}
                       </button>
@@ -1387,6 +1422,7 @@ export const MediaSidebar = memo(function MediaSidebar() {
                         type="button"
                         data-testid="effects-quick-apply-rsmb"
                         aria-disabled={!hasSelectedVideoClip}
+                        aria-pressed={isRsmbActive}
                         onClick={() => handleQuickApplyMotionBlur('rsmb')}
                         className={cn(
                           'w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-md border transition-[transform,background-color,border-color,color] duration-150 active:scale-[0.98] group text-left',
@@ -1418,7 +1454,7 @@ export const MediaSidebar = memo(function MediaSidebar() {
                         </div>
                         {isRsmbActive && (
                           <span className="shrink-0 rounded bg-sky-500/20 px-1.5 py-0.5 text-[9px] font-medium text-sky-400">
-                            {t('common.active', { defaultValue: 'Active' })}
+                            {t('editor.mediaSidebar.active', { defaultValue: 'Active' })}
                           </span>
                         )}
                       </button>
@@ -1539,7 +1575,7 @@ export const MediaSidebar = memo(function MediaSidebar() {
                       }}
                       className="text-xs text-sky-400 hover:text-sky-300 hover:underline"
                     >
-                      {t('common.clear', { defaultValue: 'Clear search' })}
+                      {t('editor.mediaSidebar.clearSearch', { defaultValue: 'Clear search' })}
                     </button>
                   </div>
                 )}

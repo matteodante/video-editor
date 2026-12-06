@@ -419,7 +419,10 @@
       "tabShape": "Forma",
       "tabProperties": "Proprietà",
       "tabController": "Oggetto nullo",
-      "tabAnimate": "Anima"
+      "tabAnimate": "Anima",
+      "effectControls": "Controlli effetti",
+      "browseEffectsAndPresets": "Sfoglia effetti e preset",
+      "timeAndMotionBlur": "Tempo e sfocatura movimento"
     },
     "gifSection": {
       "animation": "Animazione",
@@ -821,7 +824,18 @@
       "penToolHint": "Disegna una forma con un tracciato personalizzato con lo strumento penna",
       "adjustmentLayer": "Livello di regolazione",
       "blankAdjustmentLayer": "Livello di regolazione vuoto",
-      "presets": "Preset"
+      "presets": "Preset",
+      "effectsSearchPlaceholder": "Cerca effetti e preset (Twixtor, RSMB, Sfocatura...)",
+      "clearSearch": "Cancella ricerca",
+      "active": "Attivo",
+      "twixtorQuickApply": "Twixtor / Flusso ottico",
+      "twixtorSubtitle": "Rallenty fluido sulla clip selezionata",
+      "rsmbQuickApply": "RSMB / Sfocatura vettoriale",
+      "rsmbSubtitle": "Otturatore a 180° sulla clip selezionata",
+      "selectVideoClipHint": "Seleziona una clip video per applicare",
+      "selectVideoForTwixtor": "Seleziona una clip video nella timeline per applicare Twixtor / Flusso ottico.",
+      "selectVideoForRsmb": "Seleziona una clip video nella timeline per applicare RSMB / Sfocatura movimento.",
+      "noEffectsFound": "Nessun effetto o preset corrispondente a \"{{query}}\""
     },
     "textSection": {
       "sectionTitle": "Testo",

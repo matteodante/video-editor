@@ -419,7 +419,10 @@
       "tabShape": "Form",
       "tabProperties": "Eigenschaften",
       "tabController": "Null-Objekt",
-      "tabAnimate": "Animieren"
+      "tabAnimate": "Animieren",
+      "effectControls": "Effekteinstellungen",
+      "browseEffectsAndPresets": "Effekte & Presets durchsuchen",
+      "timeAndMotionBlur": "Zeit & Bewegungsunschärfe"
     },
     "gifSection": {
       "animation": "Animation",
@@ -821,7 +824,18 @@
       "penToolHint": "Eine eigene Pfadform mit dem Stiftwerkzeug zeichnen",
       "adjustmentLayer": "Einstellungsebene",
       "blankAdjustmentLayer": "Leere Einstellungsebene",
-      "presets": "Vorgaben"
+      "presets": "Vorgaben",
+      "effectsSearchPlaceholder": "Effekte & Presets suchen (Twixtor, RSMB, Weichzeichner...)",
+      "clearSearch": "Suche löschen",
+      "active": "Aktiv",
+      "twixtorQuickApply": "Twixtor / Optischer Fluss",
+      "twixtorSubtitle": "Flüssige Zeitlupe auf ausgewähltem Clip",
+      "rsmbQuickApply": "RSMB / Vektor-Bewegungsunschärfe",
+      "rsmbSubtitle": "180°-Shutter auf ausgewähltem Clip",
+      "selectVideoClipHint": "Videoclip zum Anwenden auswählen",
+      "selectVideoForTwixtor": "Wähle einen Videoclip in der Timeline, um Twixtor / Optischen Fluss anzuwenden.",
+      "selectVideoForRsmb": "Wähle einen Videoclip in der Timeline, um RSMB / Bewegungsunschärfe anzuwenden.",
+      "noEffectsFound": "Keine Effekte oder Presets für „{{query}}“"
     },
     "textSection": {
       "sectionTitle": "Text",

@@ -419,7 +419,10 @@
       "tabShape": "シェイプ",
       "tabProperties": "プロパティ",
       "tabController": "ヌルオブジェクト",
-      "tabAnimate": "アニメート"
+      "tabAnimate": "アニメート",
+      "effectControls": "エフェクトコントロール",
+      "browseEffectsAndPresets": "エフェクトとプリセットを参照",
+      "timeAndMotionBlur": "時間とモーションブラー"
     },
     "gifSection": {
       "animation": "アニメーション",
@@ -821,7 +824,18 @@
       "penToolHint": "ペンツールでカスタムパス図形を描画",
       "adjustmentLayer": "調整レイヤー",
       "blankAdjustmentLayer": "空の調整レイヤー",
-      "presets": "プリセット"
+      "presets": "プリセット",
+      "effectsSearchPlaceholder": "エフェクトとプリセットを検索 (Twixtor, RSMB, ブラー...)",
+      "clearSearch": "検索をクリア",
+      "active": "有効",
+      "twixtorQuickApply": "Twixtor / オプティカルフロー",
+      "twixtorSubtitle": "選択中のクリップに滑らかなスローモーション",
+      "rsmbQuickApply": "RSMB / ベクトルモーションブラー",
+      "rsmbSubtitle": "選択中のクリップに180°シャッター",
+      "selectVideoClipHint": "適用するにはビデオクリップを選択",
+      "selectVideoForTwixtor": "Twixtor / オプティカルフローを適用するには、タイムライン上のビデオクリップを選択してください。",
+      "selectVideoForRsmb": "RSMB / モーションブラーを適用するには、タイムライン上のビデオクリップを選択してください。",
+      "noEffectsFound": "「{{query}}」に一致するエフェクトまたはプリセットはありません"
     },
     "textSection": {
       "sectionTitle": "テキスト",

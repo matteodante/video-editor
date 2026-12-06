@@ -7,7 +7,10 @@ import {
   evaluateMathExpression,
   getScrubMultiplier,
 } from './slider-input'
-import { filterEffectsCatalogue } from '@/features/editor/components/media-sidebar'
+import {
+  computeNextMotionBlurForQuickAction,
+  filterEffectsCatalogue,
+} from '@/features/editor/components/media-sidebar'
 import { EFFECT_PRESETS } from '@/types/effects'
 
 describe('evaluateMathExpression', () => {
@@ -230,7 +233,7 @@ describe('filterEffectsCatalogue', () => {
       gpuCategories: sampleCategories,
     })
     expect(rsmb.quickActions).toEqual(['rsmb-motion-blur'])
-    expect(rsmb.gpuCategories.flatMap((c) => c.effects.map((e) => e.id))).toContain(
+    expect(rsmb.gpuCategories.flatMap((c) => c.effects.map((e) => e.id))).not.toContain(
       'gpu-motion-blur',
     )
 
@@ -285,5 +288,60 @@ describe('filterEffectsCatalogue', () => {
     expect(none.quickActions).toEqual([])
     expect(none.presets).toEqual([])
     expect(none.gpuCategories).toEqual([])
+  })
+})
+
+describe('computeNextMotionBlurForQuickAction', () => {
+  it('enables Optical Flow with shutterDegrees=0 on fresh clip without activating RSMB', () => {
+    expect(computeNextMotionBlurForQuickAction(undefined, 'optical-flow', false)).toEqual({
+      shutterDegrees: 0,
+      smoothSlowMotion: 'optical-flow',
+    })
+  })
+
+  it('toggles Optical Flow off cleanly to null when no RSMB shutter is set', () => {
+    expect(
+      computeNextMotionBlurForQuickAction(
+        { shutterDegrees: 0, smoothSlowMotion: 'optical-flow' },
+        'optical-flow',
+        true,
+      ),
+    ).toBeNull()
+  })
+
+  it('enables RSMB at 180° on a fresh clip', () => {
+    expect(computeNextMotionBlurForQuickAction(undefined, 'rsmb', false)).toEqual({
+      shutterDegrees: 180,
+    })
+  })
+
+  it('preserves custom shutter degrees when toggling Optical Flow on and off', () => {
+    const withFlow = computeNextMotionBlurForQuickAction({ shutterDegrees: 240 }, 'optical-flow', false)
+    expect(withFlow).toEqual({
+      shutterDegrees: 240,
+      smoothSlowMotion: 'optical-flow',
+    })
+
+    const flowOff = computeNextMotionBlurForQuickAction(withFlow!, 'optical-flow', true)
+    expect(flowOff).toEqual({ shutterDegrees: 240 })
+  })
+
+  it('preserves Optical Flow and flow params when toggling RSMB off and back on', () => {
+    const both = {
+      shutterDegrees: 240,
+      smoothSlowMotion: 'optical-flow' as const,
+      flowDetail: 'high' as const,
+      flowEdges: 'nearest' as const,
+    }
+    const rsmbOff = computeNextMotionBlurForQuickAction(both, 'rsmb', true)
+    expect(rsmbOff).toEqual({
+      shutterDegrees: 0,
+      smoothSlowMotion: 'optical-flow',
+      flowDetail: 'high',
+      flowEdges: 'nearest',
+    })
+
+    const mixedEnable = computeNextMotionBlurForQuickAction(both, 'rsmb', false)
+    expect(mixedEnable).toEqual(both)
   })
 })

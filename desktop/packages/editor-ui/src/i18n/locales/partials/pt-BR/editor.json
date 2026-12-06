@@ -419,7 +419,10 @@
       "tabShape": "Forma",
       "tabProperties": "Propriedades",
       "tabController": "Objeto nulo",
-      "tabAnimate": "Animar"
+      "tabAnimate": "Animar",
+      "effectControls": "Controles de efeito",
+      "browseEffectsAndPresets": "Explorar efeitos e predefinições",
+      "timeAndMotionBlur": "Tempo e desfoque de movimento"
     },
     "gifSection": {
       "animation": "Animação",
@@ -821,7 +824,18 @@
       "penToolHint": "Desenhe uma forma de caminho personalizada com a ferramenta caneta",
       "adjustmentLayer": "Camada de ajuste",
       "blankAdjustmentLayer": "Camada de ajuste em branco",
-      "presets": "Predefinições"
+      "presets": "Predefinições",
+      "effectsSearchPlaceholder": "Buscar efeitos e presets (Twixtor, RSMB, Desfoque...)",
+      "clearSearch": "Limpar busca",
+      "active": "Ativo",
+      "twixtorQuickApply": "Twixtor / Fluxo óptico",
+      "twixtorSubtitle": "Câmera lenta suave no clipe selecionado",
+      "rsmbQuickApply": "RSMB / Desfoque vetorial",
+      "rsmbSubtitle": "Obturador a 180° no clipe selecionado",
+      "selectVideoClipHint": "Selecione um clipe de vídeo para aplicar",
+      "selectVideoForTwixtor": "Selecione um clipe de vídeo na linha do tempo para aplicar Twixtor / Fluxo óptico.",
+      "selectVideoForRsmb": "Selecione um clipe de vídeo na linha do tempo para aplicar RSMB / Desfoque de movimento.",
+      "noEffectsFound": "Nenhum efeito ou predefinição para \"{{query}}\""
     },
     "textSection": {
       "sectionTitle": "Texto",

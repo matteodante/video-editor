@@ -419,7 +419,10 @@
       "tabShape": "Shape",
       "tabProperties": "Properties",
       "tabController": "Null Object",
-      "tabAnimate": "Animate"
+      "tabAnimate": "Animate",
+      "effectControls": "Effect Controls",
+      "browseEffectsAndPresets": "Browse Effects & Presets",
+      "timeAndMotionBlur": "Time & Motion Blur"
     },
     "gifSection": {
       "animation": "Animation",
@@ -821,7 +824,18 @@
       "penToolHint": "Draw a custom path shape with the pen tool",
       "adjustmentLayer": "Adjustment layer",
       "blankAdjustmentLayer": "Blank adjustment layer",
-      "presets": "Presets"
+      "presets": "Presets",
+      "effectsSearchPlaceholder": "Search Effects & Presets (Twixtor, RSMB, Blur...)",
+      "clearSearch": "Clear search",
+      "active": "Active",
+      "twixtorQuickApply": "Twixtor / Optical Flow",
+      "twixtorSubtitle": "Smooth Slow-Mo on selected clip",
+      "rsmbQuickApply": "RSMB / Vector Motion Blur",
+      "rsmbSubtitle": "180° shutter on selected clip",
+      "selectVideoClipHint": "Select a video clip to apply",
+      "selectVideoForTwixtor": "Select a video clip on the timeline to apply Twixtor / Optical Flow.",
+      "selectVideoForRsmb": "Select a video clip on the timeline to apply RSMB / Motion Blur.",
+      "noEffectsFound": "No effects or presets matching \"{{query}}\""
     },
     "textSection": {
       "sectionTitle": "Text",

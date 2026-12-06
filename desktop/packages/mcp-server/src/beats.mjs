@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import * as fs from 'node:fs/promises'
+import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
 
@@ -14,8 +15,7 @@ const ADAPTIVE_WINDOW_SECONDS = 1
 const DEFAULT_BEAT_STRENGTH = 0.5
 const MIN_LOW_BAND_SHARE = 0.4
 const SHARE_HOPS = 3
-const DEFAULT_FFMPEG_SAMPLE_RATE = 44100
-const MAX_FFMPEG_AUDIO_BUFFER = 128 * 1024 * 1024
+const NATIVE_DECODE_SAMPLE_RATE = 16000
 
 export function normalizeBeatStrength(strength) {
   if (strength === undefined || !Number.isFinite(strength)) return DEFAULT_BEAT_STRENGTH
@@ -215,47 +215,43 @@ export function parseWavBuffer(buf) {
   return { samples, sampleRate }
 }
 
-export function resolveFfmpegBin(env = process.env) {
-  const exe = process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg'
-  if (env.EDITOR_FFMPEG_BIN && existsSync(env.EDITOR_FFMPEG_BIN)) {
-    return path.resolve(env.EDITOR_FFMPEG_BIN)
-  }
-  if (env.EDITOR_FFMPEG_LIBDIR) {
-    const libDir = path.resolve(env.EDITOR_FFMPEG_LIBDIR)
-    for (const candidate of [path.join(libDir, exe), path.resolve(libDir, '../bin', exe)]) {
-      if (existsSync(candidate)) return candidate
+async function extractMonoF32ViaEditorCli(filePath, cliBin) {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'editor-mcp-audio-'))
+  const outPath = path.join(tmpDir, 'mono16k.f32')
+  try {
+    const { stdout } = await execFileAsync(cliBin, ['audio-pcm', filePath, '--out', outPath], {
+      maxBuffer: 4 * 1024 * 1024,
+    })
+    let sampleRate = NATIVE_DECODE_SAMPLE_RATE
+    if (stdout && stdout.trim().length > 0) {
+      try {
+        const meta = JSON.parse(stdout)
+        if (typeof meta?.sampleRate === 'number' && Number.isFinite(meta.sampleRate) && meta.sampleRate > 0) {
+          sampleRate = meta.sampleRate
+        }
+      } catch {
+        // Ignore malformed optional metadata and keep default sample rate.
+      }
     }
-  }
-  const pathEntries = (env.PATH || '').split(path.delimiter).filter(Boolean)
-  for (const dir of pathEntries) {
-    const candidate = path.join(dir, exe)
-    if (existsSync(candidate)) return candidate
-  }
-  return exe
-}
-
-async function extractMonoF32ViaFfmpeg(filePath, sampleRate = DEFAULT_FFMPEG_SAMPLE_RATE) {
-  const ffmpeg = resolveFfmpegBin()
-  const { stdout } = await execFileAsync(
-    ffmpeg,
-    ['-v', 'error', '-i', filePath, '-vn', '-ac', '1', '-ar', String(sampleRate), '-f', 'f32le', 'pipe:1'],
-    { encoding: 'buffer', maxBuffer: MAX_FFMPEG_AUDIO_BUFFER },
-  )
-  const alignedLen = Math.floor(stdout.byteLength / 4)
-  if (stdout.byteOffset % 4 === 0) {
+    const raw = await fs.readFile(outPath)
+    const alignedLen = Math.floor(raw.byteLength / 4)
+    if (raw.byteOffset % 4 === 0) {
+      return {
+        samples: new Float32Array(raw.buffer, raw.byteOffset, alignedLen),
+        sampleRate,
+      }
+    }
+    const copy = Buffer.from(raw)
     return {
-      samples: new Float32Array(stdout.buffer, stdout.byteOffset, alignedLen),
+      samples: new Float32Array(copy.buffer, copy.byteOffset, alignedLen),
       sampleRate,
     }
-  }
-  const copy = Buffer.from(stdout)
-  return {
-    samples: new Float32Array(copy.buffer, copy.byteOffset, alignedLen),
-    sampleRate,
+  } finally {
+    await fs.rm(tmpDir, { recursive: true, force: true })
   }
 }
 
-export async function loadMonoAudioFromFile(filePath) {
+export async function loadMonoAudioFromFile(filePath, options = {}) {
   const absPath = path.resolve(filePath)
   if (!existsSync(absPath)) {
     throw new Error(`Audio/media file does not exist: ${absPath}`)
@@ -279,10 +275,29 @@ export async function loadMonoAudioFromFile(filePath) {
       const parsed = parseWavBuffer(fullWav)
       if (parsed) return parsed
     } catch {
-      // Compressed or exotic WAV formats fall back to ffmpeg decoding.
+      // Compressed or exotic WAV formats fall through to native Rust audio decoding.
     }
   }
-  return extractMonoF32ViaFfmpeg(absPath)
+
+  if (typeof options.addon?.decodeAudioMono16k === 'function') {
+    const decoded = await options.addon.decodeAudioMono16k(absPath)
+    const samples = decoded instanceof Float32Array ? decoded : Float32Array.from(decoded)
+    return { samples, sampleRate: NATIVE_DECODE_SAMPLE_RATE }
+  }
+
+  const cliBin =
+    typeof options.editorCliBin === 'string' && options.editorCliBin.length > 0
+      ? options.editorCliBin
+      : typeof options.resolveEditorCliBin === 'function'
+        ? options.resolveEditorCliBin()
+        : null
+  if (cliBin) {
+    return extractMonoF32ViaEditorCli(absPath, cliBin)
+  }
+
+  throw new Error(
+    'Native audio decoding requires the native addon (`decodeAudioMono16k`) or native `editor` CLI binary (`audio-pcm`).',
+  )
 }
 
 export function estimateBpm(timesSeconds) {
@@ -305,11 +320,15 @@ export function estimateBpm(timesSeconds) {
 /**
  * Detect music beats from a WAV, audio, or video file.
  * @param {string} filePath
- * @param {{ strength?: number, fps?: number }} [options]
+ * @param {{ strength?: number, fps?: number, addon?: { decodeAudioMono16k?: Function }, editorCliBin?: string, resolveEditorCliBin?: Function }} [options]
  * @returns {Promise<{ bpm: number | null, count: number, timesSeconds: number[], frames: number[] }>}
  */
 export async function detectBeatsFromFile(filePath, options = {}) {
-  const { samples, sampleRate } = await loadMonoAudioFromFile(filePath)
+  const { samples, sampleRate } = await loadMonoAudioFromFile(filePath, {
+    addon: options.addon,
+    editorCliBin: options.editorCliBin,
+    resolveEditorCliBin: options.resolveEditorCliBin,
+  })
   const timesSeconds = detectBeats(samples, sampleRate, { strength: options.strength })
   const bpm = estimateBpm(timesSeconds)
   const fps = typeof options.fps === 'number' && Number.isFinite(options.fps) && options.fps > 0 ? options.fps : null

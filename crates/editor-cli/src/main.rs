@@ -36,6 +36,10 @@ fn main() -> ExitCode {
                 .unwrap_or(500);
             waveform(Path::new(&args[1]), rate)
         })(),
+        Some("audio-pcm") if args.len() >= 2 => match flag("--out") {
+            Some(out) => audio_pcm(Path::new(&args[1]), &PathBuf::from(out)),
+            None => Err("audio-pcm needs --out <file.f32>".into()),
+        },
         Some("thumbnail") if args.len() >= 2 => match (flag("--at"), flag("--out")) {
             (Some(at), Some(out)) => (|| -> Result<(), String> {
                 let at_s = at
@@ -213,7 +217,7 @@ fn main() -> ExitCode {
     }
 }
 
-const USAGE: &str = "usage: editor probe <file>\n       editor thumbnail <file> --at <seconds> --out <file.png> [--width W] [--height H]\n       editor filmstrip <file> --out-dir <dir> [--count N] [--width W] [--height H]\n       editor proxy <file> --out <file.mp4> [--max-width W] [--max-height H] [--bitrate BPS] [--gop G]\n       editor frame <file> --at <seconds> --out <file.png> [--assume-transfer bt709|srgb] [--reading scene]\n       editor render <project.json> --frame <n> --out <file.png> --media <id>=<file>...\n       editor export <project.json> --out <file> --media <id>=<file>... [--from <n>] [--to <n>] [--codec hevc_main10|h264|prores_422|prores_422_hq] [--audio-codec aac|pcm_s16le|pcm_s24le|none] [--bitrate <bps>] [--audio-bitrate <bps>] [--width W --height H] [--bits-per-pixel <b>] [--scale <1|0.666|0.5>]";
+const USAGE: &str = "usage: editor probe <file>\n       editor waveform <file> [--rate R]\n       editor audio-pcm <file> --out <file.f32>\n       editor thumbnail <file> --at <seconds> --out <file.png> [--width W] [--height H]\n       editor filmstrip <file> --out-dir <dir> [--count N] [--width W] [--height H]\n       editor proxy <file> --out <file.mp4> [--max-width W] [--max-height H] [--bitrate BPS] [--gop G]\n       editor frame <file> --at <seconds> --out <file.png> [--assume-transfer bt709|srgb] [--reading scene]\n       editor render <project.json> --frame <n> --out <file.png> --media <id>=<file>...\n       editor export <project.json> --out <file> --media <id>=<file>... [--from <n>] [--to <n>] [--codec hevc_main10|h264|prores_422|prores_422_hq] [--audio-codec aac|pcm_s16le|pcm_s24le|none] [--bitrate <bps>] [--audio-bitrate <bps>] [--width W --height H] [--bits-per-pixel <b>] [--scale <1|0.666|0.5>]";
 
 fn resolve_project_media(
     project_file: &Path,
@@ -869,6 +873,34 @@ fn waveform(path: &Path, rate: u32) -> Result<(), String> {
         wf.samples_per_second,
         wf.peaks.len(),
         max_peak
+    );
+    Ok(())
+}
+
+fn audio_pcm(path: &Path, out: &Path) -> Result<(), String> {
+    use std::io::Write;
+
+    let samples = editor_media::audio::decode_mono_16k(path).map_err(|e| e.to_string())?;
+    if let Some(parent) = out.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+    }
+    let file = std::fs::File::create(out).map_err(|e| format!("{}: {e}", out.display()))?;
+    let mut writer = std::io::BufWriter::new(file);
+    for sample in &samples {
+        writer
+            .write_all(&sample.to_le_bytes())
+            .map_err(|e| format!("{}: {e}", out.display()))?;
+    }
+    writer
+        .flush()
+        .map_err(|e| format!("{}: {e}", out.display()))?;
+    let bytes = samples.len() * std::mem::size_of::<f32>();
+    println!(
+        "{{\"sampleRate\":16000,\"samples\":{},\"bytes\":{}}}",
+        samples.len(),
+        bytes
     );
     Ok(())
 }

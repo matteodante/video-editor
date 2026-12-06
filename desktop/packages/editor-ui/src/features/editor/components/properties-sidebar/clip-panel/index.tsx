@@ -50,6 +50,7 @@ import { LottieSection } from './lottie-section'
 import { ShapeSection } from './shape-section'
 import { CornerPinSection } from './corner-pin-section'
 import { CompositionControlsSection } from './composition-controls-section'
+import { MotionBlurRows } from '@/studio/motion-blur/ui/MotionBlurRows'
 import { useEditorExtensions } from '@/extensions'
 
 const LazyAudioSection = lazy(() =>
@@ -503,10 +504,21 @@ const ClipPanelCore = memo(function ClipPanelCore({
   const activeEffectsCount = useMemo(() => {
     if (!primaryVisualItem) return 0
     const enabledEffects = (primaryVisualItem.effects ?? []).filter((entry) => entry.enabled).length
+    const mb = primaryVisualItem.type === 'video' ? primaryVisualItem.motionBlur : undefined
     const hasActiveMotionBlur =
-      primaryVisualItem.type === 'video' && primaryVisualItem.motionBlur !== undefined ? 1 : 0
+      mb !== undefined && (mb.shutterDegrees > 0 || mb.smoothSlowMotion !== undefined) ? 1 : 0
     return enabledEffects + hasActiveMotionBlur
   }, [primaryVisualItem])
+  const hasActiveMotionBlurInSelection = useMemo(
+    () =>
+      visualItems.some(
+        (item) =>
+          item.type === 'video' &&
+          item.motionBlur !== undefined &&
+          (item.motionBlur.shutterDegrees > 0 || item.motionBlur.smoothSlowMotion !== undefined),
+      ),
+    [visualItems],
+  )
 
   const handleBrowseEffects = useCallback(() => {
     const { leftSidebarOpen, setLeftSidebarOpen, setActiveTab } = useEditorStore.getState()
@@ -748,6 +760,19 @@ const ClipPanelCore = memo(function ClipPanelCore({
               {hasAdjustmentItems && (
                 <div className="px-2 py-1.5 text-xs text-muted-foreground bg-purple-500/10 rounded border border-purple-500/20">
                   {t('editor.clipPanel.adjustmentLayerHint')}
+                </div>
+              )}
+              {activeTab === 'effects' && hasActiveMotionBlurInSelection && (
+                <div
+                  className="space-y-1.5 pb-2 border-b border-border/60"
+                  data-testid="effects-tab-motion-blur"
+                >
+                  <div className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                    {t('editor.clipPanel.timeAndMotionBlur', {
+                      defaultValue: 'Time & Motion Blur',
+                    })}
+                  </div>
+                  <MotionBlurRows items={visualItems} />
                 </div>
               )}
               <EffectsSection items={visualItems} onEditInColor={handleEditInColor} />

@@ -419,7 +419,10 @@
       "tabShape": "도형",
       "tabProperties": "속성",
       "tabController": "널 오브젝트",
-      "tabAnimate": "애니메이션"
+      "tabAnimate": "애니메이션",
+      "effectControls": "효과 컨트롤",
+      "browseEffectsAndPresets": "효과 및 사전 설정 찾아보기",
+      "timeAndMotionBlur": "시간 및 모션 블러"
     },
     "gifSection": {
       "animation": "애니메이션",
@@ -821,7 +824,18 @@
       "penToolHint": "펜 도구로 사용자 지정 경로 도형 그리기",
       "adjustmentLayer": "조정 레이어",
       "blankAdjustmentLayer": "빈 조정 레이어",
-      "presets": "프리셋"
+      "presets": "프리셋",
+      "effectsSearchPlaceholder": "효과 및 프리셋 검색 (Twixtor, RSMB, 흐림...)",
+      "clearSearch": "검색 지우기",
+      "active": "활성",
+      "twixtorQuickApply": "Twixtor / 옵티컬 플로우",
+      "twixtorSubtitle": "선택한 클립에 부드러운 슬로우 모션",
+      "rsmbQuickApply": "RSMB / 벡터 모션 블러",
+      "rsmbSubtitle": "선택한 클립에 180° 셔터",
+      "selectVideoClipHint": "적용하려면 비디오 클립을 선택하세요",
+      "selectVideoForTwixtor": "Twixtor / 옵티컬 플로우를 적용하려면 타임라인에서 비디오 클립을 선택하세요.",
+      "selectVideoForRsmb": "RSMB / 모션 블러를 적용하려면 타임라인에서 비디오 클립을 선택하세요.",
+      "noEffectsFound": "\"{{query}}\"와 일치하는 효과 또는 프리셋이 없습니다"
     },
     "textSection": {
       "sectionTitle": "텍스트",

@@ -766,7 +766,12 @@ export async function handleToolCall(name, args = {}) {
         throw new Error('`beats` `strength` must be a number between 0 and 1.')
       }
 
-      const detected = await detectBeatsFromFile(mediaPath, { strength, fps })
+      const detected = await detectBeatsFromFile(mediaPath, {
+        strength,
+        fps,
+        addon: tryLoadAddon(),
+        resolveEditorCliBin,
+      })
       const frames = mapBeatTimesToFrames(detected.timesSeconds, fps, clip)
 
       let markersWritten = 0

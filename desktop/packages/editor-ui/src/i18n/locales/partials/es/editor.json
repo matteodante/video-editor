@@ -419,7 +419,10 @@
       "tabShape": "Forma",
       "tabProperties": "Propiedades",
       "tabController": "Objeto nulo",
-      "tabAnimate": "Animar"
+      "tabAnimate": "Animar",
+      "effectControls": "Controles de efectos",
+      "browseEffectsAndPresets": "Explorar efectos y ajustes preestablecidos",
+      "timeAndMotionBlur": "Tiempo y desenfoque de movimiento"
     },
     "gifSection": {
       "animation": "Animación",
@@ -821,7 +824,18 @@
       "penToolHint": "Dibuja una forma de ruta personalizada con la herramienta pluma",
       "adjustmentLayer": "Capa de ajuste",
       "blankAdjustmentLayer": "Capa de ajuste en blanco",
-      "presets": "Preajustes"
+      "presets": "Preajustes",
+      "effectsSearchPlaceholder": "Buscar efectos y presets (Twixtor, RSMB, Desenfoque...)",
+      "clearSearch": "Borrar búsqueda",
+      "active": "Activo",
+      "twixtorQuickApply": "Twixtor / Flujo óptico",
+      "twixtorSubtitle": "Cámara lenta fluida en el clip seleccionado",
+      "rsmbQuickApply": "RSMB / Desenfoque vectorial",
+      "rsmbSubtitle": "Obturador a 180° en el clip seleccionado",
+      "selectVideoClipHint": "Selecciona un clip de vídeo para aplicar",
+      "selectVideoForTwixtor": "Selecciona un clip de vídeo en la línea de tiempo para aplicar Twixtor / Flujo óptico.",
+      "selectVideoForRsmb": "Selecciona un clip de vídeo en la línea de tiempo para aplicar RSMB / Desenfoque de movimiento.",
+      "noEffectsFound": "No hay efectos ni presets que coincidan con \"{{query}}\""
     },
     "textSection": {
       "sectionTitle": "Texto",

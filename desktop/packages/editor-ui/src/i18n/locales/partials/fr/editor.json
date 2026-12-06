@@ -419,7 +419,10 @@
       "tabShape": "Forme",
       "tabProperties": "Propriétés",
       "tabController": "Objet nul",
-      "tabAnimate": "Animer"
+      "tabAnimate": "Animer",
+      "effectControls": "Options d'effet",
+      "browseEffectsAndPresets": "Parcourir les effets et paramètres",
+      "timeAndMotionBlur": "Vitesse et flou de mouvement"
     },
     "gifSection": {
       "animation": "Animation",
@@ -821,7 +824,18 @@
       "penToolHint": "Dessiner une forme de tracé personnalisée avec l'outil plume",
       "adjustmentLayer": "Calque d'ajustement",
       "blankAdjustmentLayer": "Calque d'ajustement vide",
-      "presets": "Préréglages"
+      "presets": "Préréglages",
+      "effectsSearchPlaceholder": "Rechercher effets et presets (Twixtor, RSMB, Flou...)",
+      "clearSearch": "Effacer la recherche",
+      "active": "Actif",
+      "twixtorQuickApply": "Twixtor / Flux optique",
+      "twixtorSubtitle": "Ralenti fluide sur le clip sélectionné",
+      "rsmbQuickApply": "RSMB / Flou vectoriel",
+      "rsmbSubtitle": "Obturateur 180° sur le clip sélectionné",
+      "selectVideoClipHint": "Sélectionne un clip vidéo pour appliquer",
+      "selectVideoForTwixtor": "Sélectionne un clip vidéo sur la timeline pour appliquer Twixtor / Flux optique.",
+      "selectVideoForRsmb": "Sélectionne un clip vidéo sur la timeline pour appliquer RSMB / Flou de mouvement.",
+      "noEffectsFound": "Aucun effet ou preset correspondant à « {{query}} »"
     },
     "textSection": {
       "sectionTitle": "Texte",

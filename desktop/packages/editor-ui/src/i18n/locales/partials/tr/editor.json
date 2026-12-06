@@ -419,7 +419,10 @@
       "tabShape": "Şekil",
       "tabProperties": "Özellikler",
       "tabController": "Boş nesne",
-      "tabAnimate": "Canlandır"
+      "tabAnimate": "Canlandır",
+      "effectControls": "Efekt Kontrolleri",
+      "browseEffectsAndPresets": "Efektlere ve Hazır Ayarlara Göz At",
+      "timeAndMotionBlur": "Zaman ve Hareket Bulanıklığı"
     },
     "gifSection": {
       "animation": "Animasyon",
@@ -821,7 +824,18 @@
       "penToolHint": "Kalem aracıyla özel bir yol şekli çizin",
       "adjustmentLayer": "Ayar katmanı",
       "blankAdjustmentLayer": "Boş ayar katmanı",
-      "presets": "Ön Ayarlar"
+      "presets": "Ön Ayarlar",
+      "effectsSearchPlaceholder": "Efekt ve Preset ara (Twixtor, RSMB, Bulanıklık...)",
+      "clearSearch": "Aramayı temizle",
+      "active": "Etkin",
+      "twixtorQuickApply": "Twixtor / Optik Akış",
+      "twixtorSubtitle": "Seçili klipte akıcı ağır çekim",
+      "rsmbQuickApply": "RSMB / Vektör Hareket Bulanıklığı",
+      "rsmbSubtitle": "Seçili klipte 180° enstantane",
+      "selectVideoClipHint": "Uygulamak için bir video klip seç",
+      "selectVideoForTwixtor": "Twixtor / Optik Akış uygulamak için zaman çizelgesinden bir video klip seç.",
+      "selectVideoForRsmb": "RSMB / Hareket Bulanıklığı uygulamak için zaman çizelgesinden bir video klip seç.",
+      "noEffectsFound": "\"{{query}}\" ile eşleşen efekt veya preset yok"
     },
     "textSection": {
       "sectionTitle": "Metin",

@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict'
-import { execFileSync, spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { spawn } from 'node:child_process'
 import * as fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import readline from 'node:readline'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { detectBeats, detectBeatsFromFile, parseWavBuffer, resolveFfmpegBin } from './beats.mjs'
+import { detectBeats, detectBeatsFromFile, parseWavBuffer } from './beats.mjs'
 import { runProjectScript } from './project-ops.mjs'
 import { handleToolCall } from './tools.mjs'
 
@@ -403,15 +402,38 @@ test('beats detects 120 BPM WAV pulse accurately and writes atomic markers with 
     const backups = await fs.readdir(path.join(workDir, 'backups'))
     assert.equal(backups.length, 1)
 
-    // Verify ffmpeg extraction path on compressed m4a/mp4 if ffmpeg is installed.
-    const ffmpegBin = resolveFfmpegBin()
-    if (existsSync(ffmpegBin)) {
-      const m4aPath = path.join(workDir, 'pulse-120bpm.m4a')
-      execFileSync(ffmpegBin, ['-y', '-v', 'error', '-i', wavPath, '-c:a', 'aac', m4aPath])
-      const m4aRes = await handleToolCall('beats', { mediaPath: m4aPath, fps: 30 })
-      const m4aPayload = JSON.parse(m4aRes.content[0].text)
-      assert.ok(m4aPayload.bpm !== null && Math.abs(m4aPayload.bpm - 120) <= 2, `m4a BPM ${m4aPayload.bpm}`)
+    // Verify native addon and native `editor audio-pcm` decode paths for non-WAV files (zero external ffmpeg).
+    const pulse16k = buildPulseSamples({ bpm: 120, durationSec: 5.0, sampleRate: 16000 }).samples
+    const fakeMp4Path = path.join(workDir, 'pulse-120bpm.mp4')
+    await fs.writeFile(fakeMp4Path, 'non-wav-container-stub')
+
+    const addonDecoded = await detectBeatsFromFile(fakeMp4Path, {
+      fps: 30,
+      addon: { decodeAudioMono16k: async () => pulse16k },
+    })
+    assert.ok(addonDecoded.bpm !== null && Math.abs(addonDecoded.bpm - 120) <= 2, `addon BPM ${addonDecoded.bpm}`)
+
+    const f32Path = path.join(workDir, 'fixture-16k.f32')
+    await fs.writeFile(f32Path, Buffer.from(pulse16k.buffer, pulse16k.byteOffset, pulse16k.byteLength))
+    const mockCli = path.join(workDir, 'mock-editor-audio.mjs')
+    await fs.writeFile(
+      mockCli,
+      `#!/usr/bin/env node\nimport * as fs from 'node:fs/promises'\nconst args = process.argv.slice(2)\nif (args[0] !== 'audio-pcm') process.exit(2)\nconst outIdx = args.indexOf('--out')\nawait fs.copyFile(${JSON.stringify(f32Path)}, args[outIdx + 1])\nconsole.log(JSON.stringify({ sampleRate: 16000 }))\n`,
+      { mode: 0o755 },
+    )
+    const prevCli = process.env.EDITOR_CLI_BIN
+    process.env.EDITOR_CLI_BIN = mockCli
+    try {
+      const cliRes = await handleToolCall('beats', { mediaPath: fakeMp4Path, fps: 30 })
+      const cliPayload = JSON.parse(cliRes.content[0].text)
+      assert.ok(cliPayload.bpm !== null && Math.abs(cliPayload.bpm - 120) <= 2, `CLI BPM ${cliPayload.bpm}`)
+    } finally {
+      if (prevCli === undefined) delete process.env.EDITOR_CLI_BIN
+      else process.env.EDITOR_CLI_BIN = prevCli
     }
+
+    const beatsSource = await fs.readFile(path.join(here, 'beats.mjs'), 'utf8')
+    assert.doesNotMatch(beatsSource, /\bffmpeg\b/i)
   } finally {
     await fs.rm(workDir, { recursive: true, force: true })
   }
