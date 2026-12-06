@@ -130,9 +130,10 @@ fn liquidDistortFragment(input: VertexOutput) -> @location(0) vec4f {
   let rightColor = textureSampleLevel(rightTex, texSampler, rightUv, 0.0);
 
   let chromaOffset = flow * params.chroma * envelope * 0.018;
-  let rightR = textureSampleLevel(rightTex, texSampler, clamp(rightUv + chromaOffset, vec2f(0.0), vec2f(1.0)), 0.0).r;
-  let rightB = textureSampleLevel(rightTex, texSampler, clamp(rightUv - chromaOffset, vec2f(0.0), vec2f(1.0)), 0.0).b;
-  let refractedRight = vec4f(rightR, rightColor.g, rightB, rightColor.a);
+  let rightSampleR = textureSampleLevel(rightTex, texSampler, clamp(rightUv + chromaOffset, vec2f(0.0), vec2f(1.0)), 0.0);
+  let rightSampleB = textureSampleLevel(rightTex, texSampler, clamp(rightUv - chromaOffset, vec2f(0.0), vec2f(1.0)), 0.0);
+  let refractedA = max(rightColor.a, max(rightSampleR.a, rightSampleB.a));
+  let refractedRight = vec4f(rightSampleR.r, rightColor.g, rightSampleB.b, refractedA);
 
   let caustic = pow(max(0.0, 1.0 - abs(front - p) / max(softness * 2.5, 0.001)), 2.0);
   let shimmerNoise = fbm(uv * max(params.scale * 2.4, 0.001) + vec2f(p * 5.0, p * -4.0));
@@ -140,6 +141,6 @@ fn liquidDistortFragment(input: VertexOutput) -> @location(0) vec4f {
 
   let color = mix(refractedRight, leftColor, reveal);
   let glassMix = smoothstep(0.0, 1.0, caustic * 0.65 + envelope * 0.2);
-  let glassed = mix(color.rgb, color.rgb + shine, glassMix);
-  return vec4f(min(glassed, vec3f(1.0)), color.a);
+  let glassed = mix(color.rgb, color.rgb + shine * color.a, glassMix);
+  return vec4f(clamp(glassed, vec3f(0.0), vec3f(color.a)), color.a);
 }

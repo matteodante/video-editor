@@ -133,7 +133,13 @@ fn vignetteFragment(input: VertexOutput) -> @location(0) vec4f {
   let center = input.uv - 0.5;
   let aspect = vec2f(1.0, params.roundness);
   let dist = length(center * aspect) * 2.0;
-  let vig = 1.0 - smoothstep(params.size, params.size + params.softness, dist);
+  let safeSoftness = max(params.softness, 1.0e-5);
+  let edge = select(
+    smoothstep(params.size, params.size + safeSoftness, dist),
+    step(params.size, dist),
+    params.softness <= 1.0e-5
+  );
+  let vig = 1.0 - edge;
   let vigColor = mix(vec3f(0.0), color.rgb, mix(1.0, vig, params.amount));
   return vec4f(vigColor, color.a);
 }

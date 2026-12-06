@@ -24,7 +24,9 @@ const SHAPER_SIZE: f32 = 1024.0;
 
 fn shaperChannel(value: f32, minimum: f32, maximum: f32, channel: u32) -> f32 {
   let range = maximum - minimum;
-  let normalized = select(0.0, clamp((value - minimum) / range, 0.0, 1.0), range != 0.0);
+  let valid = abs(range) > 1.0e-6;
+  let safeRange = select(1.0, range, valid);
+  let normalized = select(0.0, clamp((value - minimum) / safeRange, 0.0, 1.0), valid);
   let coordinate = normalized * (SHAPER_SIZE - 1.0);
   let index = min(i32(floor(coordinate)), i32(SHAPER_SIZE) - 2);
   let fraction = coordinate - f32(index);
@@ -118,12 +120,14 @@ fn fragmentMain(@builtin(position) position: vec4f) -> @location(0) vec4f {
   let texel = textureLoad(inputTexture, vec2i(position.xy), 0);
   let source = shaper(texel.rgb);
   let range = uniforms.gridMax.xyz - uniforms.gridMin.xyz;
+  let valid = abs(range) > vec3f(1.0e-6);
+  let safeRange = select(vec3f(1.0), range, valid);
   let t = select(
     vec3f(0.0),
-    clamp((source - uniforms.gridMin.xyz) / range, vec3f(0.0), vec3f(1.0)),
-    range != vec3f(0.0),
+    clamp((source - uniforms.gridMin.xyz) / safeRange, vec3f(0.0), vec3f(1.0)),
+    valid,
   );
-  let size = u32(uniforms.gridMax.w);
+  let size = max(u32(uniforms.gridMax.w), 2u);
   let coordinate = t * f32(size - 1u);
   let cell = min(vec3u(coordinate), vec3u(size - 2u));
   let f = coordinate - vec3f(cell);

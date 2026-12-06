@@ -146,8 +146,12 @@ fn chromaKeyFragment(input: VertexOutput) -> @location(0) vec4f {
   let keyYCbCr = rgb2ycbcr(keyColor);
   let cbcrDist = length(colorYCbCr.yz - keyYCbCr.yz);
   let innerTolerance = params.tolerance;
-  let outerTolerance = params.tolerance + params.softness;
-  var alpha = smoothstep(innerTolerance, outerTolerance, cbcrDist);
+  let outerTolerance = params.tolerance + max(params.softness, 1.0e-5);
+  var alpha = select(
+    smoothstep(innerTolerance, outerTolerance, cbcrDist),
+    step(innerTolerance, cbcrDist),
+    params.softness <= 1.0e-5
+  );
   var finalColor = color.rgb;
   if (params.spillSuppression > 0.0) {
     if (params.keyG > params.keyR && params.keyG > params.keyB) {

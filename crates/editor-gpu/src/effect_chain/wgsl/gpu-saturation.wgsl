@@ -132,5 +132,5 @@ fn saturationFragment(input: VertexOutput) -> @location(0) vec4f {
   let color = textureSample(inputTex, texSampler, input.uv);
   let gray = luminance601(color.rgb);
   let adjusted = mix(vec3f(gray), color.rgb, params.amount);
-  return vec4f(clamp(adjusted, vec3f(0.0), vec3f(1.0)), color.a);
+  return vec4f(max(adjusted, vec3f(0.0)), color.a);
 }

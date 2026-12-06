@@ -84,11 +84,11 @@ struct FilmGateSlipParams {
 
 fn sampleFilm(tex: texture_2d<f32>, uv: vec2f, chromaOffset: vec2f) -> vec4f {
   let baseUv = clamp(uv, vec2f(0.0), vec2f(1.0));
-  let r = textureSampleLevel(tex, texSampler, clamp(baseUv + chromaOffset, vec2f(0.0), vec2f(1.0)), 0.0).r;
-  let g = textureSampleLevel(tex, texSampler, baseUv, 0.0).g;
-  let b = textureSampleLevel(tex, texSampler, clamp(baseUv - chromaOffset, vec2f(0.0), vec2f(1.0)), 0.0).b;
-  let a = textureSampleLevel(tex, texSampler, baseUv, 0.0).a;
-  return vec4f(r, g, b, a);
+  let sr = textureSampleLevel(tex, texSampler, clamp(baseUv + chromaOffset, vec2f(0.0), vec2f(1.0)), 0.0);
+  let sg = textureSampleLevel(tex, texSampler, baseUv, 0.0);
+  let sb = textureSampleLevel(tex, texSampler, clamp(baseUv - chromaOffset, vec2f(0.0), vec2f(1.0)), 0.0);
+  let a = max(sg.a, max(sr.a, sb.a));
+  return vec4f(sr.r, sg.g, sb.b, a);
 }
 
 @fragment
@@ -121,6 +121,6 @@ fn filmGateSlipFragment(input: VertexOutput) -> @location(0) vec4f {
     * params.grain * envelope * 0.12;
   let vignette = 1.0 - dot(uv - vec2f(0.5), uv - vec2f(0.5)) * envelope * 0.35;
 
-  color = vec4f(color.rgb * flicker * vignette + grain + vec3f(gateFlash), color.a);
-  return vec4f(clamp(color.rgb, vec3f(0.0), vec3f(1.0)), color.a);
+  let adjusted = color.rgb * flicker * vignette + (vec3f(grain) + vec3f(gateFlash)) * color.a;
+  return vec4f(clamp(adjusted, vec3f(0.0), vec3f(color.a)), color.a);
 }

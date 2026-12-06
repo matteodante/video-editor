@@ -132,13 +132,14 @@ fn bulgeFragment(input: VertexOutput) -> @location(0) vec4f {
   let center = vec2f(params.centerX, params.centerY);
   let delta = input.uv - center;
   let dist = length(delta);
+  let safeRadius = max(params.radius, 1.0e-4);
   let safeDist = max(dist, 0.0001);
-  let normalizedDist = safeDist / params.radius;
+  let normalizedDist = safeDist / safeRadius;
   let factor = pow(normalizedDist, params.amount);
-  let newDist = factor * params.radius;
+  let newDist = factor * safeRadius;
   let direction = delta / safeDist;
   let bulgedUV = center + direction * newDist;
-  let inRadius = dist < params.radius && dist > 0.0;
+  let inRadius = params.radius > 1.0e-4 && dist < safeRadius && dist > 0.0;
   let finalUV = select(input.uv, bulgedUV, inRadius);
   return textureSample(inputTex, texSampler, finalUV);
 }

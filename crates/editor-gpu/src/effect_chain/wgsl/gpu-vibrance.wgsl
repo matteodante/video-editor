@@ -132,9 +132,9 @@ fn vibranceFragment(input: VertexOutput) -> @location(0) vec4f {
   let color = textureSample(inputTex, texSampler, input.uv);
   let maxC = max(max(color.r, color.g), color.b);
   let minC = min(min(color.r, color.g), color.b);
-  let sat = (maxC - minC) / (maxC + 0.001);
+  let sat = (maxC - minC) / (max(maxC, 0.0) + 0.001);
   let vibrance = params.amount * (1.0 - sat);
   let gray = luminance601(color.rgb);
   let adjusted = mix(vec3f(gray), color.rgb, 1.0 + vibrance);
-  return vec4f(clamp(adjusted, vec3f(0.0), vec3f(1.0)), color.a);
+  return vec4f(max(adjusted, vec3f(0.0)), color.a);
 }

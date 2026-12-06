@@ -101,17 +101,17 @@ fn chromaticFragment(input: VertexOutput) -> @location(0) vec4f {
   let center = uv - vec2f(0.5);
   let radialOffset = center * strength * 0.01;
 
-  let leftR = textureSample(leftTex, texSampler, clamp(uv + rOffset + radialOffset, vec2f(0.0), vec2f(1.0))).r;
-  let leftG = textureSample(leftTex, texSampler, clamp(uv + gOffset, vec2f(0.0), vec2f(1.0))).g;
-  let leftB = textureSample(leftTex, texSampler, clamp(uv + bOffset - radialOffset, vec2f(0.0), vec2f(1.0))).b;
-  let leftA = textureSample(leftTex, texSampler, uv).a;
-  let leftColor = vec4f(leftR, leftG, leftB, leftA);
+  let leftSampleR = textureSample(leftTex, texSampler, clamp(uv + rOffset + radialOffset, vec2f(0.0), vec2f(1.0)));
+  let leftSampleG = textureSample(leftTex, texSampler, clamp(uv + gOffset, vec2f(0.0), vec2f(1.0)));
+  let leftSampleB = textureSample(leftTex, texSampler, clamp(uv + bOffset - radialOffset, vec2f(0.0), vec2f(1.0)));
+  let leftA = max(leftSampleG.a, max(leftSampleR.a, leftSampleB.a));
+  let leftColor = vec4f(leftSampleR.r, leftSampleG.g, leftSampleB.b, leftA);
 
-  let rightR = textureSample(rightTex, texSampler, clamp(uv + rOffset + radialOffset, vec2f(0.0), vec2f(1.0))).r;
-  let rightG = textureSample(rightTex, texSampler, clamp(uv + gOffset, vec2f(0.0), vec2f(1.0))).g;
-  let rightB = textureSample(rightTex, texSampler, clamp(uv + bOffset - radialOffset, vec2f(0.0), vec2f(1.0))).b;
-  let rightA = textureSample(rightTex, texSampler, uv).a;
-  let rightColor = vec4f(rightR, rightG, rightB, rightA);
+  let rightSampleR = textureSample(rightTex, texSampler, clamp(uv + rOffset + radialOffset, vec2f(0.0), vec2f(1.0)));
+  let rightSampleG = textureSample(rightTex, texSampler, clamp(uv + gOffset, vec2f(0.0), vec2f(1.0)));
+  let rightSampleB = textureSample(rightTex, texSampler, clamp(uv + bOffset - radialOffset, vec2f(0.0), vec2f(1.0)));
+  let rightA = max(rightSampleG.a, max(rightSampleR.a, rightSampleB.a));
+  let rightColor = vec4f(rightSampleR.r, rightSampleG.g, rightSampleB.b, rightA);
 
   var sweepPos: f32;
   if (dir == 0u) { sweepPos = uv.x; }
@@ -125,7 +125,8 @@ fn chromaticFragment(input: VertexOutput) -> @location(0) vec4f {
 
   let edgeDist = abs(sweepPos - p);
   let edgeGlow = exp(-edgeDist * edgeDist * 40.0) * 0.08 * envelope;
-  color = vec4f(min(color.rgb + edgeGlow, vec3f(1.0)), color.a);
+  let outRgb = clamp(color.rgb + edgeGlow * color.a, vec3f(0.0), vec3f(color.a));
+  color = vec4f(outRgb, color.a);
 
   return color;
 }

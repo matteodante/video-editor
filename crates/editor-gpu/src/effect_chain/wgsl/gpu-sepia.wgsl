@@ -135,5 +135,5 @@ fn sepiaFragment(input: VertexOutput) -> @location(0) vec4f {
   let sepiaB = dot(color.rgb, vec3f(0.272, 0.534, 0.131));
   let sepiaColor = vec3f(sepiaR, sepiaG, sepiaB);
   let adjusted = mix(color.rgb, sepiaColor, params.amount);
-  return vec4f(clamp(adjusted, vec3f(0.0), vec3f(1.0)), color.a);
+  return vec4f(max(adjusted, vec3f(0.0)), color.a);
 }

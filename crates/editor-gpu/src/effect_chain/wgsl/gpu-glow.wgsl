@@ -131,6 +131,23 @@ struct GlowParams {
 @group(0) @binding(1) var inputTex: texture_2d<f32>;
 @group(0) @binding(2) var<uniform> params: GlowParams;
 
+fn samplePremulBilinear(uv: vec2f) -> vec4f {
+  let dims = vec2i(textureDimensions(inputTex, 0));
+  let coord = clamp(uv, vec2f(0.0), vec2f(1.0)) * vec2f(dims) - vec2f(0.5);
+  let i0 = vec2i(floor(coord));
+  let f = coord - floor(coord);
+  let maxC = dims - vec2i(1);
+  let t00 = textureLoad(inputTex, clamp(i0, vec2i(0), maxC), 0);
+  let t10 = textureLoad(inputTex, clamp(i0 + vec2i(1, 0), vec2i(0), maxC), 0);
+  let t01 = textureLoad(inputTex, clamp(i0 + vec2i(0, 1), vec2i(0), maxC), 0);
+  let t11 = textureLoad(inputTex, clamp(i0 + vec2i(1, 1), vec2i(0), maxC), 0);
+  let p00 = vec4f(t00.rgb * t00.a, t00.a);
+  let p10 = vec4f(t10.rgb * t10.a, t10.a);
+  let p01 = vec4f(t01.rgb * t01.a, t01.a);
+  let p11 = vec4f(t11.rgb * t11.a, t11.a);
+  return mix(mix(p00, p10, f.x), mix(p01, p11, f.x), f.y);
+}
+
 @fragment
 fn glowFragment(input: VertexOutput) -> @location(0) vec4f {
   let color = textureSample(inputTex, texSampler, input.uv);
@@ -145,19 +162,23 @@ fn glowFragment(input: VertexOutput) -> @location(0) vec4f {
     for (var i = 0; i < samplesPerRing; i++) {
       let angle = f32(i) * TAU / f32(samplesPerRing) + f32(ring) * 0.5;
       let offset = vec2f(cos(angle), sin(angle)) * ringRadius;
-      let sampleColor = textureSampleLevel(inputTex, texSampler, input.uv + offset, 0.0);
-      let sampleLuma = luminance(sampleColor.rgb);
+      let samplePremul = samplePremulBilinear(input.uv + offset);
+      let sampleLuma = luminance(samplePremul.rgb);
       let brightFactor = smoothstep(params.threshold - 0.1, params.threshold + 0.1, sampleLuma);
-      let brightColor = sampleColor.rgb * brightFactor;
+      let brightColor = samplePremul.rgb * brightFactor;
       glowVal += brightColor * ringWeight;
       totalWeight += ringWeight;
     }
   }
-  let centerLuma = luminance(color.rgb);
+  let centerPremul = color.rgb * color.a;
+  let centerLuma = luminance(centerPremul);
   let centerBright = smoothstep(params.threshold - 0.1, params.threshold + 0.1, centerLuma);
-  glowVal += color.rgb * centerBright * 2.0;
+  glowVal += centerPremul * centerBright * 2.0;
   totalWeight += 2.0;
   glowVal /= totalWeight;
-  let result = color.rgb + glowVal * params.amount * 2.0;
-  return vec4f(max(result, vec3f(0.0)), color.a);
+  let glow = max(glowVal * params.amount * 2.0, vec3f(0.0));
+  let outPremul = max(centerPremul + glow, vec3f(0.0));
+  let outAlpha = max(color.a, clamp(max(glow.r, max(glow.g, glow.b)), 0.0, 1.0));
+  let outRgb = select(vec3f(0.0), outPremul / outAlpha, outAlpha > 1.0e-6);
+  return vec4f(outRgb, outAlpha);
 }

@@ -132,5 +132,5 @@ fn posterizeFragment(input: VertexOutput) -> @location(0) vec4f {
   let color = textureSample(inputTex, texSampler, input.uv);
   let levels = max(params.levels, 2.0);
   let posterized = floor(color.rgb * levels) / (levels - 1.0);
-  return vec4f(posterized, color.a);
+  return vec4f(max(posterized, vec3f(0.0)), color.a);
 }

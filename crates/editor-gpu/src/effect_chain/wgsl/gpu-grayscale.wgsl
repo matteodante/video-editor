@@ -132,5 +132,5 @@ fn grayscaleFragment(input: VertexOutput) -> @location(0) vec4f {
   let color = textureSample(inputTex, texSampler, input.uv);
   let gray = luminance601(color.rgb);
   let adjusted = mix(color.rgb, vec3f(gray), params.amount);
-  return vec4f(adjusted, color.a);
+  return vec4f(max(adjusted, vec3f(0.0)), color.a);
 }

@@ -161,10 +161,10 @@ fn copy(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
 @fragment
 fn straighten(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
     let c = textureLoad(picture, vec2<i32>(at.xy), 0);
-    if (c.a <= 0.0) {
+    if (c.a <= 1.0e-6) {
         return vec4<f32>(0.0);
     }
-    return vec4<f32>(c.rgb / c.a, c.a);
+    return vec4<f32>(c.rgb / c.a, clamp(c.a, 0.0, 1.0));
 }
 ";
 
@@ -850,5 +850,295 @@ mod tests {
         );
         assert!((v * 255.0 - 128.0).abs() > 0.25 && (v * 255.0 - 129.0).abs() > 0.25);
         assert!(pool.reused() > 0);
+    }
+
+    fn upload_rgba16f(gpu: &Gpu, w: u32, h: u32, pixels: &[[f32; 4]]) -> (wgpu::Texture, Picture) {
+        fn to_f16(v: f32) -> u16 {
+            let bits = v.to_bits();
+            let sign = ((bits >> 16) & 0x8000) as u16;
+            let exp = ((bits >> 23) & 0xff) as i32;
+            let frac = bits & 0x7f_ffff;
+            if exp == 0xff {
+                return sign | 0x7c00 | if frac == 0 { 0 } else { 1 };
+            }
+            let exp16 = exp - 127 + 15;
+            if exp16 >= 31 {
+                return sign | 0x7c00;
+            }
+            if exp16 <= 0 {
+                if exp16 < -10 {
+                    return sign;
+                }
+                let mant = (frac | 0x80_0000) >> (14 - exp16);
+                return sign | (mant as u16);
+            }
+            sign | ((exp16 as u16) << 10) | ((frac >> 13) as u16)
+        }
+        let tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("transition test src"),
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let row_bytes = (w as usize) * 8;
+        let padded = row_bytes.div_ceil(256) * 256;
+        let mut raw = vec![0u8; padded * h as usize];
+        for y in 0..h as usize {
+            for x in 0..w as usize {
+                let p = pixels[y * w as usize + x];
+                for (c, &v) in p.iter().enumerate() {
+                    let off = y * padded + x * 8 + c * 2;
+                    raw[off..off + 2].copy_from_slice(&to_f16(v).to_le_bytes());
+                }
+            }
+        }
+        gpu.queue.write_texture(
+            tex.as_image_copy(),
+            &raw,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(padded as u32),
+                rows_per_image: Some(h),
+            },
+            tex.size(),
+        );
+        let pic = Picture::from_view(tex.create_view(&Default::default()));
+        (tex, pic)
+    }
+
+    fn read_pic_f32(gpu: &Gpu, pic: &Picture, w: u32, h: u32) -> Vec<[f32; 4]> {
+        fn from_f16(lo: u8, hi: u8) -> f32 {
+            let h = u16::from_le_bytes([lo, hi]);
+            let sign = if h & 0x8000 != 0 { -1.0 } else { 1.0 };
+            let exp = i32::from((h >> 10) & 0x1f);
+            let frac = f32::from(h & 0x3ff);
+            if exp == 31 {
+                return if frac == 0.0 {
+                    sign * f32::INFINITY
+                } else {
+                    f32::NAN
+                };
+            }
+            sign * match exp {
+                0 => frac * 2f32.powi(-24),
+                _ => (1.0 + frac / 1024.0) * 2f32.powi(exp - 15),
+            }
+        }
+        let tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("transition test out"),
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let comp =
+            crate::compositing::Compositor::new(&gpu.device, wgpu::TextureFormat::Rgba16Float);
+        let placement = crate::compositing::LayerPlacement {
+            to_layer: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+            media: [0.0, 0.0, w as f32, h as f32],
+            viewport: [0.0, 0.0, w as f32, h as f32],
+            opacity: 1.0,
+            blend_mode: 0,
+            rounded: None,
+            mip_level: 0,
+            feather: [0.0; 4],
+            masks: Default::default(),
+        };
+        let row_bytes = (w as usize) * 8;
+        let padded = row_bytes.div_ceil(256) * 256;
+        let readback = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("readback"),
+            size: (padded * h as usize) as u64,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        comp.encode_picture(&gpu.device, &mut enc, &tex, &[(placement, pic)]);
+        enc.copy_texture_to_buffer(
+            tex.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &readback,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded as u32),
+                    rows_per_image: Some(h),
+                },
+            },
+            tex.size(),
+        );
+        gpu.queue.submit([enc.finish()]);
+        let slice = readback.slice(..);
+        slice.map_async(wgpu::MapMode::Read, |r| r.unwrap());
+        gpu.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .unwrap();
+        let bytes = slice.get_mapped_range().unwrap();
+        let mut out = Vec::with_capacity((w * h) as usize);
+        for y in 0..h as usize {
+            for x in 0..w as usize {
+                let off = y * padded + x * 8;
+                out.push([
+                    from_f16(bytes[off], bytes[off + 1]),
+                    from_f16(bytes[off + 2], bytes[off + 3]),
+                    from_f16(bytes[off + 4], bytes[off + 5]),
+                    from_f16(bytes[off + 6], bytes[off + 7]),
+                ]);
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn comp7_transitions_preserve_premul_and_transparent_flip_oob() {
+        let gpu = Gpu::new(true).expect("the GPU");
+        let painter =
+            TransitionPainter::new(&gpu.device, wgpu::TextureFormat::Rgba16Float).expect("painter");
+
+        let (w, h) = (16u32, 16u32);
+        let opaque = [[1.0f32, 0.5, 0.2, 1.0]; 256];
+        let (_ta, pic_a) = upload_rgba16f(&gpu, w, h, &opaque);
+        let (_tb, pic_b) = upload_rgba16f(&gpu, w, h, &opaque);
+
+        // 1. Flip OOB must be transparent (alpha == 0), not opaque black
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        let flip_pic = painter
+            .paint(
+                &gpu.device,
+                &mut enc,
+                "flip",
+                &[0.35, w as f32, h as f32, 0.0],
+                [&pic_a, &pic_b],
+                (w, h),
+            )
+            .expect("flip");
+        gpu.queue.submit([enc.finish()]);
+        let flip_out = read_pic_f32(&gpu, &flip_pic, w, h);
+        assert!(
+            flip_out[0][3] < 0.01,
+            "flip OOB corner must be transparent, got {:?}",
+            flip_out[0]
+        );
+
+        // 2. Semi-transparent & transparent inputs must never violate premul (straight rgb <= 1.05, finite)
+        let mut half_alpha = [[0.0f32; 4]; 256];
+        for y in 0..16 {
+            for x in 0..16 {
+                half_alpha[y * 16 + x] = if x < 8 {
+                    [0.9, 0.6, 0.3, 0.05]
+                } else {
+                    [0.0, 0.0, 0.0, 0.0]
+                };
+            }
+        }
+        let (_tl, left_semi) = upload_rgba16f(&gpu, w, h, &half_alpha);
+        let (_tr, right_semi) = upload_rgba16f(&gpu, w, h, &[[0.2, 0.4, 0.8, 0.02]; 256]);
+        let (_te, empty_tex) = upload_rgba16f(&gpu, w, h, &[[0.0, 0.0, 0.0, 0.0]; 256]);
+
+        let cases: [(&str, Vec<f32>, bool); 7] = [
+            (
+                "sparkles",
+                vec![0.5, 16.0, 16.0, 1.2, 1.5, 1.0, 1.5, 0.0],
+                false,
+            ),
+            (
+                "lightLeakBurn",
+                vec![0.5, 16.0, 16.0, 0.0, 1.5, 1.0, 0.5, 1.5, 0.2, 1.0, 0.0, 0.0],
+                false,
+            ),
+            (
+                "chromatic",
+                vec![0.5, 16.0, 16.0, 0.0, 2.0, 1.5, 0.0, 0.0],
+                true,
+            ),
+            (
+                "filmGateSlip",
+                vec![0.5, 16.0, 16.0, 1.0, 1.0, 1.5, 0.3, 1.0, 1.5, 1.0, 0.0, 0.0],
+                true,
+            ),
+            (
+                "lensWarpZoom",
+                vec![0.5, 16.0, 16.0, 1.0, 1.0, 1.0, 1.5, 0.5, 0.5, 0.5, 1.5, 0.0],
+                true,
+            ),
+            (
+                "liquidDistort",
+                vec![0.5, 16.0, 16.0, 0.0, 1.5, 3.0, 1.0, 0.2, 1.5, 1.0, 1.5, 0.0],
+                true,
+            ),
+            (
+                "glitch",
+                vec![0.5, 16.0, 16.0, 1.5, 4.0, 2.0, 0.0, 0.0],
+                true,
+            ),
+        ];
+
+        for (id, u, zero_on_empty) in &cases {
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            let pic = painter
+                .paint(
+                    &gpu.device,
+                    &mut enc,
+                    id,
+                    u,
+                    [&left_semi, &right_semi],
+                    (w, h),
+                )
+                .unwrap_or_else(|e| panic!("{id}: {e}"));
+            gpu.queue.submit([enc.finish()]);
+            let out = read_pic_f32(&gpu, &pic, w, h);
+            for (i, px) in out.iter().enumerate() {
+                assert!(
+                    px.iter().all(|v| v.is_finite()),
+                    "{id} pixel {i} non-finite: {:?}",
+                    px
+                );
+                assert!(
+                    px[0] <= 1.05 && px[1] <= 1.05 && px[2] <= 1.05,
+                    "{id} pixel {i} violated premul invariant (exploded straight RGB): {:?}",
+                    px
+                );
+            }
+
+            if *zero_on_empty {
+                let mut enc = gpu.device.create_command_encoder(&Default::default());
+                let pic_e = painter
+                    .paint(
+                        &gpu.device,
+                        &mut enc,
+                        id,
+                        u,
+                        [&empty_tex, &empty_tex],
+                        (w, h),
+                    )
+                    .unwrap_or_else(|e| panic!("{id} empty: {e}"));
+                gpu.queue.submit([enc.finish()]);
+                let out_e = read_pic_f32(&gpu, &pic_e, w, h);
+                for (i, px) in out_e.iter().enumerate() {
+                    assert!(
+                        px[3] < 0.01
+                            && px[0].abs() < 0.01
+                            && px[1].abs() < 0.01
+                            && px[2].abs() < 0.01,
+                        "{id} on transparent inputs leaked pixel {i}: {:?}",
+                        px
+                    );
+                }
+            }
+        }
     }
 }

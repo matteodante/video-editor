@@ -148,18 +148,21 @@ fn colorBatchFragment(input: VertexOutput) -> @location(0) vec4f {
       } else if (op.header.x == 2u) {
         color = (color - vec3f(0.5)) * op.values0.x + vec3f(0.5);
       } else if (op.header.x == 3u) {
+        let safeGamma = max(op.values0.z, 0.05);
         color = color * pow(2.0, op.values0.x) + vec3f(op.values0.y);
-        color = pow(max(color, vec3f(0.0)), vec3f(1.0 / op.values0.z));
+        color = pow(max(color, vec3f(0.0)), vec3f(1.0 / safeGamma));
       } else if (op.header.x == 4u) {
-        var hsv = rgb2hsv(color);
+        var hsv = rgb2hsv(max(color, vec3f(0.0)));
         hsv.x = fract(op.values0.x + op.values0.z * op.values0.w + hsv.x * op.values0.y);
         color = hsv2rgb(hsv);
       } else if (op.header.x == 5u) {
         color = vec3f(1.0) - color;
       } else if (op.header.x == 6u) {
-        color = (color - vec3f(op.values0.x)) / (op.values0.y - op.values0.x);
+        let safeRange = max(op.values0.y - op.values0.x, 1.0e-5);
+        let safeGamma = max(op.values0.z, 0.05);
+        color = (color - vec3f(op.values0.x)) / safeRange;
         color = clamp(color, vec3f(0.0), vec3f(1.0));
-        color = pow(color, vec3f(1.0 / op.values0.z));
+        color = pow(color, vec3f(1.0 / safeGamma));
         color = mix(vec3f(op.values0.w), vec3f(op.values1.x), color);
       } else if (op.header.x == 7u) {
         let gray = luminance601(color);
@@ -182,7 +185,7 @@ fn colorBatchFragment(input: VertexOutput) -> @location(0) vec4f {
       } else if (op.header.x == 11u) {
         let maxChannel = max(max(color.r, color.g), color.b);
         let minChannel = min(min(color.r, color.g), color.b);
-        let saturation = (maxChannel - minChannel) / (maxChannel + 0.001);
+        let saturation = (maxChannel - minChannel) / (max(maxChannel, 0.0) + 0.001);
         let amount = op.values0.x * (1.0 - saturation);
         color = mix(vec3f(luminance601(color)), color, 1.0 + amount);
       } else if (op.header.x == 12u) {
@@ -192,7 +195,7 @@ fn colorBatchFragment(input: VertexOutput) -> @location(0) vec4f {
         let value = select(0.0, 1.0, luminance(color) > op.values0.x);
         color = vec3f(value);
       }
-      color = clamp(color, vec3f(0.0), vec3f(1.0));
+      color = max(color, vec3f(0.0));
     }
   }
   return vec4f(color, sampled.a);

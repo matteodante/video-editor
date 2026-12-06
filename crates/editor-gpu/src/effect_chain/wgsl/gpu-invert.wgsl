@@ -128,5 +128,5 @@ fn noise2d(p: vec2f) -> f32 {
 @fragment
 fn invertFragment(input: VertexOutput) -> @location(0) vec4f {
   let color = textureSample(inputTex, texSampler, input.uv);
-  return vec4f(1.0 - color.rgb, color.a);
+  return vec4f(max(1.0 - color.rgb, vec3f(0.0)), color.a);
 }

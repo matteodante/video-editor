@@ -98,8 +98,8 @@ fn flipFragment(input: VertexOutput) -> @location(0) vec4f {
   let right = textureSample(rightTex, texSampler, distorted);
 
   let oob = distorted.x < 0.0 || distorted.x > 1.0 || distorted.y < 0.0 || distorted.y > 1.0;
-  let black = vec4f(0.0, 0.0, 0.0, 1.0);
+  let transparent = vec4f(0.0);
 
   let texColor = select(right, left, p < midpoint);
-  return select(texColor, black, oob);
+  return select(texColor, transparent, oob);
 }

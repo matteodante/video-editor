@@ -131,5 +131,5 @@ struct ContrastParams { amount: f32, _p1: f32, _p2: f32, _p3: f32 };
 fn contrastFragment(input: VertexOutput) -> @location(0) vec4f {
   let color = textureSample(inputTex, texSampler, input.uv);
   let adjusted = (color.rgb - 0.5) * params.amount + 0.5;
-  return vec4f(clamp(adjusted, vec3f(0.0), vec3f(1.0)), color.a);
+  return vec4f(max(adjusted, vec3f(0.0)), color.a);
 }

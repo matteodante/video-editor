@@ -130,8 +130,9 @@ struct ExposureParams { exposure: f32, offset: f32, gamma: f32, _pad: f32 };
 @fragment
 fn exposureFragment(input: VertexOutput) -> @location(0) vec4f {
   let color = textureSample(inputTex, texSampler, input.uv);
+  let safeGamma = max(params.gamma, 0.05);
   var adjusted = color.rgb * pow(2.0, params.exposure);
   adjusted += params.offset;
-  adjusted = pow(max(adjusted, vec3f(0.0)), vec3f(1.0 / params.gamma));
-  return vec4f(clamp(adjusted, vec3f(0.0), vec3f(1.0)), color.a);
+  adjusted = pow(max(adjusted, vec3f(0.0)), vec3f(1.0 / safeGamma));
+  return vec4f(max(adjusted, vec3f(0.0)), color.a);
 }

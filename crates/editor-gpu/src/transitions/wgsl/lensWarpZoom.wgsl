@@ -131,9 +131,10 @@ fn lensWarpZoomFragment(input: VertexOutput) -> @location(0) vec4f {
 
   let chromaDir = normalize((uv - center) + vec2f(0.0001));
   let chromaOffset = chromaDir * params.chroma * envelope * 0.012;
-  let rightR = textureSampleLevel(rightTex, texSampler, clamp(rightWarped + chromaOffset, vec2f(0.0), vec2f(1.0)), 0.0).r;
-  let rightB = textureSampleLevel(rightTex, texSampler, clamp(rightWarped - chromaOffset, vec2f(0.0), vec2f(1.0)), 0.0).b;
-  let rightColor = vec4f(rightR, rightBase.g, rightB, rightBase.a);
+  let rightSampleR = textureSampleLevel(rightTex, texSampler, clamp(rightWarped + chromaOffset, vec2f(0.0), vec2f(1.0)), 0.0);
+  let rightSampleB = textureSampleLevel(rightTex, texSampler, clamp(rightWarped - chromaOffset, vec2f(0.0), vec2f(1.0)), 0.0);
+  let rightA = max(rightBase.a, max(rightSampleR.a, rightSampleB.a));
+  let rightColor = vec4f(rightSampleR.r, rightBase.g, rightSampleB.b, rightA);
 
   let dist = distance(uv, center);
   let ring = exp(-pow((dist - 0.22 - p * 0.18) * 8.0, 2.0)) * params.glow * envelope;
@@ -141,5 +142,6 @@ fn lensWarpZoomFragment(input: VertexOutput) -> @location(0) vec4f {
   let edgeLight = vec3f(0.78, 0.9, 1.0) * ring * 0.18;
 
   let color = mix(leftColor, rightColor, reveal);
-  return vec4f(min(color.rgb * vignette + edgeLight, vec3f(1.0)), color.a);
+  let outRgb = clamp(color.rgb * vignette + edgeLight * color.a, vec3f(0.0), vec3f(color.a));
+  return vec4f(outRgb, color.a);
 }

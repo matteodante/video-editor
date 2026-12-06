@@ -111,11 +111,14 @@ fn lightLeakBurnFragment(input: VertexOutput) -> @location(0) vec4f {
   let warmHalo = exp(-frontDist * frontDist / max(0.0001, params.edgeSoftness * params.edgeSoftness * 3.5));
   let warm = mix(vec3f(1.0, 0.88, 0.58), vec3f(1.0, 0.48, 0.16), params.warmth);
   let whiteHot = vec3f(1.0, 0.96, 0.86);
-  let grain = (fine - 0.5) * params.grain * envelope * 0.08;
+  let grain = (fine - 0.5) * params.grain * envelope * 0.08 * base.a;
   let burnLight = warm * warmHalo * params.intensity * envelope * 1.15
     + whiteHot * hotCore * params.burn * envelope * 1.35;
 
   let overexposed = 1.0 - exp(-(base.rgb + burnLight + grain) * (1.0 + hotCore * params.burn));
   let color = mix(base.rgb, overexposed, clamp((warmHalo + hotCore) * envelope, 0.0, 1.0));
-  return vec4f(clamp(color, vec3f(0.0), vec3f(1.0)), base.a);
+  let outRgb = clamp(color, vec3f(0.0), vec3f(1.0));
+  let emissiveAlpha = max(outRgb.r, max(outRgb.g, outRgb.b));
+  let outAlpha = clamp(max(base.a, emissiveAlpha), 0.0, 1.0);
+  return vec4f(outRgb, outAlpha);
 }

@@ -113,17 +113,17 @@ fn glitchFragment(input: VertexOutput) -> @location(0) vec4f {
   let threshold = switchSeed * 0.7 + 0.15;
   let useRight = smoothstep(threshold - 0.12, threshold + 0.12, p);
 
-  let lR = textureSample(leftTex, texSampler, uvR).r;
-  let lG = textureSample(leftTex, texSampler, dUv).g;
-  let lB = textureSample(leftTex, texSampler, uvB).b;
-  let lA = textureSample(leftTex, texSampler, dUv).a;
-  let leftColor = vec4f(lR, lG, lB, lA);
+  let lSampleR = textureSample(leftTex, texSampler, uvR);
+  let lSampleG = textureSample(leftTex, texSampler, dUv);
+  let lSampleB = textureSample(leftTex, texSampler, uvB);
+  let lA = max(lSampleG.a, max(lSampleR.a, lSampleB.a));
+  let leftColor = vec4f(lSampleR.r, lSampleG.g, lSampleB.b, lA);
 
-  let rR = textureSample(rightTex, texSampler, uvR).r;
-  let rG = textureSample(rightTex, texSampler, dUv).g;
-  let rB = textureSample(rightTex, texSampler, uvB).b;
-  let rA = textureSample(rightTex, texSampler, dUv).a;
-  let rightColor = vec4f(rR, rG, rB, rA);
+  let rSampleR = textureSample(rightTex, texSampler, uvR);
+  let rSampleG = textureSample(rightTex, texSampler, dUv);
+  let rSampleB = textureSample(rightTex, texSampler, uvB);
+  let rA = max(rSampleG.a, max(rSampleR.a, rSampleB.a));
+  let rightColor = vec4f(rSampleR.r, rSampleG.g, rSampleB.b, rA);
 
   let leftEmpty  = leftColor.a  < 0.01;
   let rightEmpty = rightColor.a < 0.01;
@@ -135,10 +135,11 @@ fn glitchFragment(input: VertexOutput) -> @location(0) vec4f {
   let noiseSeed = hash(vec2f(uv.x * params.width * 0.5,
                               uv.y * params.height * 0.5 + p * 1000.0));
   let noiseAmt = strength * 0.1 * max(bigActive, sliceActive);
-  color = vec4f(mix(color.rgb, vec3f(noiseSeed), noiseAmt), color.a);
+  color = vec4f(mix(color.rgb, vec3f(noiseSeed * color.a), noiseAmt), color.a);
 
   let levels = mix(256.0, 24.0, strength * bigActive * 0.4);
-  color = vec4f(floor(color.rgb * levels + 0.5) / levels, color.a);
+  let quantized = floor(color.rgb * levels + 0.5) / levels;
+  color = vec4f(clamp(quantized, vec3f(0.0), vec3f(color.a)), color.a);
 
   return color;
 }

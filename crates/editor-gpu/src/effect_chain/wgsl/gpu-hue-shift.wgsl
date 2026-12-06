@@ -130,7 +130,7 @@ struct HueShiftParams { shift: f32, span: f32, flow: f32, time: f32 };
 @fragment
 fn hueShiftFragment(input: VertexOutput) -> @location(0) vec4f {
   let color = textureSample(inputTex, texSampler, input.uv);
-  var hsv = rgb2hsv(color.rgb);
+  var hsv = rgb2hsv(max(color.rgb, vec3f(0.0)));
   hsv.x = fract(params.shift + params.flow * params.time + hsv.x * params.span);
-  return vec4f(hsv2rgb(hsv), color.a);
+  return vec4f(max(hsv2rgb(hsv), vec3f(0.0)), color.a);
 }

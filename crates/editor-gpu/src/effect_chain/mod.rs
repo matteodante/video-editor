@@ -1603,9 +1603,15 @@ mod tests {
         let sign = if h & 0x8000 != 0 { -1.0 } else { 1.0 };
         let exp = ((h >> 10) & 0x1f) as i32;
         let frac = f32::from(h & 0x3ff);
+        if exp == 31 {
+            return if frac == 0.0 {
+                sign * f32::INFINITY
+            } else {
+                f32::NAN
+            };
+        }
         sign * match exp {
             0 => frac * 2f32.powi(-24),
-            31 => f32::INFINITY,
             _ => (1.0 + frac / 1024.0) * 2f32.powi(exp - 15),
         }
     }
@@ -2201,6 +2207,526 @@ mod tests {
             (out2[0][0] - 0.2).abs() < 0.02,
             "expected ~0.2, got {:?}",
             out2[0]
+        );
+    }
+
+    fn build_color_batch_uniforms(ops: &[(u32, [f32; 4], [f32; 4])]) -> Vec<u8> {
+        let mut bytes = Vec::with_capacity(BATCH_UNIFORM_SIZE as usize);
+        let count = ops.len() as u32;
+        for w in [count, 0u32, 0u32, 0u32] {
+            bytes.extend_from_slice(&w.to_le_bytes());
+        }
+        for i in 0..12 {
+            let (kind, v0, v1) = ops.get(i).copied().unwrap_or((0, [0.0; 4], [0.0; 4]));
+            for w in [kind, 0u32, 0u32, 0u32] {
+                bytes.extend_from_slice(&w.to_le_bytes());
+            }
+            for f in v0 {
+                bytes.extend_from_slice(&f.to_le_bytes());
+            }
+            for f in v1 {
+                bytes.extend_from_slice(&f.to_le_bytes());
+            }
+        }
+        assert_eq!(bytes.len() as u64, BATCH_UNIFORM_SIZE);
+        bytes
+    }
+
+    #[test]
+    fn comp3_nan_traps_and_batch_hdr_parity() {
+        let gpu = Gpu::new(true).expect("GPU");
+        let chain = EffectChain::new(&gpu.device, wgpu::TextureFormat::Rgba16Float).expect("chain");
+        let words =
+            |vals: &[f32]| -> Vec<u8> { vals.iter().flat_map(|v| v.to_le_bytes()).collect() };
+
+        // 1. Chroma key softness = 0 must not NaN
+        let mut chroma_px = [[0.0f32; 4]; 16];
+        for y in 0..4 {
+            for x in 0..4 {
+                chroma_px[y * 4 + x] = if x < 2 {
+                    [0.0, 1.0, 0.0, 1.0]
+                } else {
+                    [1.0, 0.0, 0.0, 1.0]
+                };
+            }
+        }
+        let (_t, src_chroma) = upload_rgba16f_picture(&gpu.device, &gpu.queue, 4, 4, &chroma_px);
+        let u_chroma = words(&[0.0, 1.0, 0.0, 0.2, 0.0, 0.5, 0.0, 0.0]);
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        let p = chain
+            .paint(
+                &gpu.device,
+                &mut enc,
+                &src_chroma,
+                (4, 4),
+                &[ChainPass::Single {
+                    kind: "gpu-chroma-key",
+                    uniforms: &u_chroma,
+                }],
+            )
+            .expect("chroma key");
+        gpu.queue.submit([enc.finish()]);
+        let out = read_picture_rgba(&gpu, &p, 4, 4);
+        for px in &out {
+            assert!(
+                px.iter().all(|v| v.is_finite()),
+                "chroma-key softness=0 produced NaN/Inf: {:?}",
+                px
+            );
+        }
+        assert!(out[0][3] < 0.01, "green should key out, got {:?}", out[0]);
+        assert!(out[3][3] > 0.99, "red should stay opaque, got {:?}", out[3]);
+
+        // 2. Vignette softness = 0 must not NaN
+        let (_t, src_white) =
+            upload_rgba16f_picture(&gpu.device, &gpu.queue, 4, 4, &[[0.8, 0.6, 0.4, 1.0]; 16]);
+        let u_vig = words(&[1.0, 0.5, 0.0, 1.0]);
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        let p = chain
+            .paint(
+                &gpu.device,
+                &mut enc,
+                &src_white,
+                (4, 4),
+                &[ChainPass::Single {
+                    kind: "gpu-vignette",
+                    uniforms: &u_vig,
+                }],
+            )
+            .expect("vignette");
+        gpu.queue.submit([enc.finish()]);
+        for px in &read_picture_rgba(&gpu, &p, 4, 4) {
+            assert!(
+                px.iter().all(|v| v.is_finite()),
+                "vignette softness=0 produced NaN/Inf: {:?}",
+                px
+            );
+        }
+
+        // 3. Levels inputBlack==inputWhite & gamma=0, Exposure gamma=0, and Bulge radius=0
+        for (kind, u) in [
+            (
+                "gpu-levels",
+                words(&[0.5, 0.5, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]),
+            ),
+            ("gpu-exposure", words(&[0.0, 0.0, 0.0, 0.0])),
+            ("gpu-bulge", words(&[1.0, 0.0, 0.5, 0.5])),
+        ] {
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            let p = chain
+                .paint(
+                    &gpu.device,
+                    &mut enc,
+                    &src_white,
+                    (4, 4),
+                    &[ChainPass::Single { kind, uniforms: &u }],
+                )
+                .expect(kind);
+            gpu.queue.submit([enc.finish()]);
+            for px in &read_picture_rgba(&gpu, &p, 4, 4) {
+                assert!(
+                    px.iter().all(|v| v.is_finite()),
+                    "{kind} degenerate params produced NaN/Inf: {:?}",
+                    px
+                );
+            }
+        }
+
+        // 4. Batch exposure gamma=0 + levels inputBlack==inputWhite & gamma=0
+        let u_batch_deg = build_color_batch_uniforms(&[
+            (3, [0.0, 0.0, 0.0, 0.0], [0.0; 4]),
+            (6, [0.5, 0.5, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0]),
+        ]);
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        let p = chain
+            .paint(
+                &gpu.device,
+                &mut enc,
+                &src_white,
+                (4, 4),
+                &[ChainPass::Batch {
+                    uniforms: &u_batch_deg,
+                }],
+            )
+            .expect("batch degenerate");
+        gpu.queue.submit([enc.finish()]);
+        for px in &read_picture_rgba(&gpu, &p, 4, 4) {
+            assert!(
+                px.iter().all(|v| v.is_finite()),
+                "color-batch degenerate params produced NaN/Inf: {:?}",
+                px
+            );
+        }
+
+        // 5. Batch vs sequential single-pass parity on HDR Rgba16Float (> 1.0)
+        let (_t, src_hdr) =
+            upload_rgba16f_picture(&gpu.device, &gpu.queue, 4, 4, &[[1.4, 0.6, 0.2, 1.0]; 16]);
+        let u_bright = words(&[0.2, 0.0, 0.0, 0.0]);
+        let u_gray = words(&[0.5, 0.0, 0.0, 0.0]);
+        let u_batch = build_color_batch_uniforms(&[
+            (1, [0.2, 0.0, 0.0, 0.0], [0.0; 4]),
+            (9, [0.5, 0.0, 0.0, 0.0], [0.0; 4]),
+        ]);
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        let seq_pic = chain
+            .paint(
+                &gpu.device,
+                &mut enc,
+                &src_hdr,
+                (4, 4),
+                &[
+                    ChainPass::Single {
+                        kind: "gpu-brightness",
+                        uniforms: &u_bright,
+                    },
+                    ChainPass::Single {
+                        kind: "gpu-grayscale",
+                        uniforms: &u_gray,
+                    },
+                ],
+            )
+            .expect("seq");
+        gpu.queue.submit([enc.finish()]);
+        let seq_out = read_picture_rgba(&gpu, &seq_pic, 4, 4)[0];
+
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        let batch_pic = chain
+            .paint(
+                &gpu.device,
+                &mut enc,
+                &src_hdr,
+                (4, 4),
+                &[ChainPass::Batch { uniforms: &u_batch }],
+            )
+            .expect("batch");
+        gpu.queue.submit([enc.finish()]);
+        let batch_out = read_picture_rgba(&gpu, &batch_pic, 4, 4)[0];
+
+        for c in 0..4 {
+            assert!(
+                (seq_out[c] - batch_out[c]).abs() < 0.005,
+                "HDR batch vs sequential diverged on channel {c}: seq={:?} batch={:?}",
+                seq_out,
+                batch_out
+            );
+        }
+        assert!(
+            batch_out[0] > 1.15,
+            "HDR > 1.0 headroom should be preserved in Rgba16Float color passes, got {:?}",
+            batch_out
+        );
+
+        // Also check grayscale + invert parity on HDR
+        let u_batch_gi = build_color_batch_uniforms(&[
+            (9, [0.5, 0.0, 0.0, 0.0], [0.0; 4]),
+            (5, [0.0; 4], [0.0; 4]),
+        ]);
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        let seq_gi = chain
+            .paint(
+                &gpu.device,
+                &mut enc,
+                &src_hdr,
+                (4, 4),
+                &[
+                    ChainPass::Single {
+                        kind: "gpu-grayscale",
+                        uniforms: &u_gray,
+                    },
+                    ChainPass::Single {
+                        kind: "gpu-invert",
+                        uniforms: &[],
+                    },
+                ],
+            )
+            .expect("seq gi");
+        gpu.queue.submit([enc.finish()]);
+        let seq_gi_out = read_picture_rgba(&gpu, &seq_gi, 4, 4)[0];
+
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        let batch_gi = chain
+            .paint(
+                &gpu.device,
+                &mut enc,
+                &src_hdr,
+                (4, 4),
+                &[ChainPass::Batch {
+                    uniforms: &u_batch_gi,
+                }],
+            )
+            .expect("batch gi");
+        gpu.queue.submit([enc.finish()]);
+        let batch_gi_out = read_picture_rgba(&gpu, &batch_gi, 4, 4)[0];
+
+        for c in 0..4 {
+            assert!(
+                (seq_gi_out[c] - batch_gi_out[c]).abs() < 0.005,
+                "HDR grayscale+invert batch vs sequential diverged on channel {c}: seq={:?} batch={:?}",
+                seq_gi_out,
+                batch_gi_out
+            );
+        }
+    }
+
+    #[test]
+    fn comp4_premul_blurs_sharpen_gaussian_units_and_glow_alpha() {
+        let gpu = Gpu::new(true).expect("GPU");
+        let chain = EffectChain::new(&gpu.device, wgpu::TextureFormat::Rgba16Float).expect("chain");
+        let words =
+            |vals: &[f32]| -> Vec<u8> { vals.iter().flat_map(|v| v.to_le_bytes()).collect() };
+
+        // 1. White-on-transparent edge must not produce dark halos in any blur
+        let mut half_white = [[0.0f32; 4]; 16 * 16];
+        for y in 0..16 {
+            for x in 0..16 {
+                half_white[y * 16 + x] = if x < 8 {
+                    [1.0, 1.0, 1.0, 1.0]
+                } else {
+                    [0.0, 0.0, 0.0, 0.0]
+                };
+            }
+        }
+        let (_t, src_edge) = upload_rgba16f_picture(&gpu.device, &gpu.queue, 16, 16, &half_white);
+        let blur_cases: [(&str, Vec<u8>); 5] = [
+            ("gpu-gaussian-blur", words(&[3.0, 16.0, 16.0, 3.0])),
+            ("gpu-box-blur", words(&[2.0, 16.0, 16.0, 0.0])),
+            (
+                "gpu-motion-blur",
+                words(&[0.25, 0.0, 360.0, 16.0, 0.25, 0.0, 0.0, 0.0]),
+            ),
+            ("gpu-radial-blur", words(&[0.8, 0.75, 0.5, 16.0])),
+            ("gpu-zoom-blur", words(&[0.8, 0.75, 0.5, 16.0])),
+        ];
+        for (kind, u) in &blur_cases {
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            let pic = chain
+                .paint(
+                    &gpu.device,
+                    &mut enc,
+                    &src_edge,
+                    (16, 16),
+                    &[ChainPass::Single { kind, uniforms: u }],
+                )
+                .expect(kind);
+            gpu.queue.submit([enc.finish()]);
+            let out = read_picture_rgba(&gpu, &pic, 16, 16);
+            let mut saw_partial = false;
+            for (i, px) in out.iter().enumerate() {
+                if px[3] > 0.05 && px[3] < 0.95 {
+                    saw_partial = true;
+                    assert!(
+                        px[0] > 0.95 && px[1] > 0.95 && px[2] > 0.95,
+                        "{kind} pixel {i} had dark premul halo: {:?}",
+                        px
+                    );
+                }
+            }
+            assert!(
+                saw_partial,
+                "{kind} did not produce any semi-transparent edge pixels"
+            );
+        }
+
+        // 2. Sharpen on uniform gray over transparent must not create bright edge halo
+        let mut half_gray = [[0.0f32; 4]; 16 * 16];
+        for y in 0..16 {
+            for x in 0..16 {
+                half_gray[y * 16 + x] = if x < 8 {
+                    [0.5, 0.5, 0.5, 1.0]
+                } else {
+                    [0.0, 0.0, 0.0, 0.0]
+                };
+            }
+        }
+        let (_t, src_gray) = upload_rgba16f_picture(&gpu.device, &gpu.queue, 16, 16, &half_gray);
+        let u_sharp = words(&[2.0, 1.0, 16.0, 16.0]);
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        let sharp_pic = chain
+            .paint(
+                &gpu.device,
+                &mut enc,
+                &src_gray,
+                (16, 16),
+                &[ChainPass::Single {
+                    kind: "gpu-sharpen",
+                    uniforms: &u_sharp,
+                }],
+            )
+            .expect("sharpen");
+        gpu.queue.submit([enc.finish()]);
+        let sharp_out = read_picture_rgba(&gpu, &sharp_pic, 16, 16);
+        let edge_px = sharp_out[8 * 16 + 7];
+        assert!(
+            (edge_px[0] - 0.5).abs() < 0.02,
+            "sharpen created halo at alpha boundary: {:?}",
+            edge_px
+        );
+
+        // 3. Gaussian blur distSq must be in pixel units matching sigma = radius / 3
+        let mut impulse = [[0.0f32, 0.0, 0.0, 1.0]; 32 * 32];
+        impulse[16 * 32 + 16] = [1.0, 1.0, 1.0, 1.0];
+        let (_t, src_imp) = upload_rgba16f_picture(&gpu.device, &gpu.queue, 32, 32, &impulse);
+        // radius = 12 => sigma = 4 px; samples = 4 => step = 3 px.
+        // At 6 px from center (tap x=2), true Gaussian ratio = exp(-36 / 32) ~= 0.325.
+        // Broken tap-index distSq gave exp(-4 / 32) ~= 0.882.
+        let u_gauss = words(&[12.0, 32.0, 32.0, 4.0]);
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        let g_pic = chain
+            .paint(
+                &gpu.device,
+                &mut enc,
+                &src_imp,
+                (32, 32),
+                &[ChainPass::Single {
+                    kind: "gpu-gaussian-blur",
+                    uniforms: &u_gauss,
+                }],
+            )
+            .expect("gaussian");
+        gpu.queue.submit([enc.finish()]);
+        let g_out = read_picture_rgba(&gpu, &g_pic, 32, 32);
+        let center_val = g_out[16 * 32 + 16][0];
+        let off6_val = g_out[16 * 32 + 22][0];
+        let ratio = off6_val / center_val.max(1e-6);
+        let expected_ratio = (-36.0f32 / 32.0).exp();
+        assert!(
+            (ratio - expected_ratio).abs() < 0.08,
+            "gaussian 6px/center ratio expected ~{expected_ratio:.3}, got {ratio:.3} (center={center_val}, off6={off6_val})"
+        );
+
+        // 4. Glow over transparency must expand output alpha so outer bloom renders
+        let mut dot_trans = [[0.0f32; 4]; 8 * 8];
+        dot_trans[3 * 8 + 3] = [1.0, 1.0, 1.0, 1.0];
+        let (_t, src_dot_t) = upload_rgba16f_picture(&gpu.device, &gpu.queue, 8, 8, &dot_trans);
+        let u_glow = words(&[1.5, 0.5, 0.12, 0.5, 8.0, 8.0, 4.0, 16.0]);
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        let glow_pic = chain
+            .paint(
+                &gpu.device,
+                &mut enc,
+                &src_dot_t,
+                (8, 8),
+                &[ChainPass::Single {
+                    kind: "gpu-glow",
+                    uniforms: &u_glow,
+                }],
+            )
+            .expect("glow");
+        gpu.queue.submit([enc.finish()]);
+        let glow_out = read_picture_rgba(&gpu, &glow_pic, 8, 8);
+        let neighbor = glow_out[3 * 8 + 4];
+        assert!(
+            neighbor[3] > 0.02 && neighbor[0] * neighbor[3] > 0.02,
+            "glow outer bloom over transparent pixel was clipped: {:?}",
+            neighbor
+        );
+    }
+
+    #[test]
+    fn comp8_look_pass_separates_shaper_and_3d_lut_domains() {
+        let gpu = Gpu::new(true).expect("GPU");
+        let chain = EffectChain::new(&gpu.device, wgpu::TextureFormat::Rgba16Float).expect("chain");
+        // Linear 1D shaper mapping [0, 2] -> [0, 1] and 2x2x2 identity 3D LUT over [0, 1]
+        let mut shaper_words = Vec::with_capacity(1024 * 4);
+        for i in 0..1024 {
+            let t = i as f32 / 1023.0;
+            let v = f32_to_f16_word(t);
+            let one = f32_to_f16_word(1.0);
+            shaper_words.extend_from_slice(&[v, v, v, one]);
+        }
+        let mut grid_words = Vec::with_capacity(8 * 4);
+        for b in 0..2 {
+            for g in 0..2 {
+                for r in 0..2 {
+                    grid_words.extend_from_slice(&[
+                        f32_to_f16_word(r as f32),
+                        f32_to_f16_word(g as f32),
+                        f32_to_f16_word(b as f32),
+                        f32_to_f16_word(1.0),
+                    ]);
+                }
+            }
+        }
+        let look_u: [f32; 16] = [
+            0.0, 0.0, 0.0, 1.0, // gridMin + intensity=1
+            1.0, 1.0, 1.0, 2.0, // gridMax + size=2
+            0.0, 0.0, 0.0, 1.0, // shaperMin + hasShaper=1
+            2.0, 2.0, 2.0, 0.0, // shaperMax
+        ];
+        let (_t, src) =
+            upload_rgba16f_picture(&gpu.device, &gpu.queue, 2, 2, &[[2.0, 1.0, 0.5, 1.0]; 4]);
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        let out_pic = chain
+            .apply_look(
+                &gpu.device,
+                &mut enc,
+                &src,
+                (2, 2),
+                &look_u,
+                ChainDataTexture {
+                    dimension: DataBinding::D3,
+                    key: "test:comp8-3d",
+                    width: 2,
+                    height: 2,
+                    depth: 2,
+                    rgba16f: &grid_words,
+                },
+                Some(ChainDataTexture {
+                    dimension: DataBinding::D2,
+                    key: "test:comp8-shaper",
+                    width: 1024,
+                    height: 1,
+                    depth: 1,
+                    rgba16f: &shaper_words,
+                }),
+            )
+            .expect("apply_look");
+        gpu.queue.submit([enc.finish()]);
+        let out = read_picture_rgba(&gpu, &out_pic, 2, 2)[0];
+        assert!(
+            (out[0] - 1.0).abs() < 0.02
+                && (out[1] - 0.5).abs() < 0.02
+                && (out[2] - 0.25).abs() < 0.02,
+            "expected [1.0, 0.5, 0.25], got {:?}",
+            out
+        );
+
+        // Zero-range domain must never produce NaN
+        let zero_range_u: [f32; 16] = [
+            0.5, 0.5, 0.5, 1.0, 0.5, 0.5, 0.5, 2.0, 0.5, 0.5, 0.5, 1.0, 0.5, 0.5, 0.5, 0.0,
+        ];
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        let out_zero = chain
+            .apply_look(
+                &gpu.device,
+                &mut enc,
+                &src,
+                (2, 2),
+                &zero_range_u,
+                ChainDataTexture {
+                    dimension: DataBinding::D3,
+                    key: "test:comp8-3d",
+                    width: 2,
+                    height: 2,
+                    depth: 2,
+                    rgba16f: &grid_words,
+                },
+                Some(ChainDataTexture {
+                    dimension: DataBinding::D2,
+                    key: "test:comp8-shaper",
+                    width: 1024,
+                    height: 1,
+                    depth: 1,
+                    rgba16f: &shaper_words,
+                }),
+            )
+            .expect("apply_look zero range");
+        gpu.queue.submit([enc.finish()]);
+        let out_z = read_picture_rgba(&gpu, &out_zero, 2, 2)[0];
+        assert!(
+            out_z.iter().all(|v| v.is_finite()),
+            "zero-range look pass produced non-finite: {:?}",
+            out_z
         );
     }
 }

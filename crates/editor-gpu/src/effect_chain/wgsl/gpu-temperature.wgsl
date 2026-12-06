@@ -136,5 +136,5 @@ fn temperatureFragment(input: VertexOutput) -> @location(0) vec4f {
   adjusted.g -= params.tint * 0.1;
   adjusted.r += params.tint * 0.05;
   adjusted.b += params.tint * 0.05;
-  return vec4f(clamp(adjusted, vec3f(0.0), vec3f(1.0)), color.a);
+  return vec4f(max(adjusted, vec3f(0.0)), color.a);
 }

@@ -9,7 +9,7 @@ fn compositor_rgb2hsl(c: vec3f) -> vec3f {
   let l = (mx + mn) * 0.5;
   if (mx == mn) { return vec3f(0.0, 0.0, l); }
   let d = mx - mn;
-  let s = select(d / (2.0 - mx - mn), d / (mx + mn), l > 0.5);
+  let s = select(d / max(mx + mn, 1.0e-6), d / max(2.0 - mx - mn, 1.0e-6), l > 0.5);
   var h: f32;
   if (mx == c.r) {
     h = (c.g - c.b) / d + select(0.0, 6.0, c.g < c.b);
@@ -47,23 +47,36 @@ fn compositor_lum(c: vec3f) -> f32 {
   return dot(c, vec3f(0.3, 0.59, 0.11));
 }
 
-fn compositor_setLum(c: vec3f, l: f32) -> vec3f {
-  let d = l - compositor_lum(c);
-  var r = c + vec3f(d);
+fn compositor_clipColor(c_in: vec3f) -> vec3f {
+  var r = c_in;
+  let ll = compositor_lum(r);
   let mn = min(min(r.r, r.g), r.b);
   let mx = max(max(r.r, r.g), r.b);
-  let ll = compositor_lum(r);
   if (mn < 0.0) {
-    r = vec3f(ll) + (r - vec3f(ll)) * ll / (ll - mn);
+    r = vec3f(ll) + (r - vec3f(ll)) * ll / max(ll - mn, 1.0e-6);
   }
   if (mx > 1.0) {
-    r = vec3f(ll) + (r - vec3f(ll)) * (1.0 - ll) / (mx - ll);
+    r = vec3f(ll) + (r - vec3f(ll)) * (1.0 - ll) / max(mx - ll, 1.0e-6);
   }
-  return r;
+  return clamp(r, vec3f(0.0), vec3f(1.0));
+}
+
+fn compositor_setLum(c: vec3f, l: f32) -> vec3f {
+  let d = l - compositor_lum(c);
+  return compositor_clipColor(c + vec3f(d));
 }
 
 fn compositor_sat(c: vec3f) -> f32 {
   return max(max(c.r, c.g), c.b) - min(min(c.r, c.g), c.b);
+}
+
+fn compositor_setSat(c: vec3f, s: f32) -> vec3f {
+  let mn = min(min(c.r, c.g), c.b);
+  let mx = max(max(c.r, c.g), c.b);
+  if (mx > mn) {
+    return (c - vec3f(mn)) * s / max(mx - mn, 1.0e-6);
+  }
+  return vec3f(0.0);
 }
 
 // ─── Blend mode implementations ───
@@ -73,14 +86,18 @@ fn blendNormal(base: vec3f, layer: vec3f) -> vec3f { return layer; }
 fn blendDarken(base: vec3f, layer: vec3f) -> vec3f { return min(base, layer); }
 fn blendMultiply(base: vec3f, layer: vec3f) -> vec3f { return base * layer; }
 fn blendColorBurn(base: vec3f, layer: vec3f) -> vec3f {
-  return select(1.0 - min(vec3f(1.0), (1.0 - base) / max(layer, vec3f(0.001))), vec3f(0.0), layer == vec3f(0.0));
+  let burned = vec3f(1.0) - min(vec3f(1.0), (vec3f(1.0) - base) / max(layer, vec3f(1.0e-6)));
+  let nonOne = select(burned, vec3f(0.0), layer <= vec3f(0.0));
+  return select(nonOne, vec3f(1.0), base >= vec3f(1.0));
 }
 fn blendLinearBurn(base: vec3f, layer: vec3f) -> vec3f { return max(base + layer - 1.0, vec3f(0.0)); }
 
 fn blendLighten(base: vec3f, layer: vec3f) -> vec3f { return max(base, layer); }
 fn blendScreen(base: vec3f, layer: vec3f) -> vec3f { return 1.0 - (1.0 - base) * (1.0 - layer); }
 fn blendColorDodge(base: vec3f, layer: vec3f) -> vec3f {
-  return select(min(vec3f(1.0), base / max(1.0 - layer, vec3f(0.001))), vec3f(1.0), layer == vec3f(1.0));
+  let dodged = min(vec3f(1.0), base / max(vec3f(1.0) - layer, vec3f(1.0e-6)));
+  let nonZero = select(dodged, vec3f(1.0), layer >= vec3f(1.0));
+  return select(nonZero, vec3f(0.0), base <= vec3f(0.0));
 }
 fn blendLinearDodge(base: vec3f, layer: vec3f) -> vec3f { return min(base + layer, vec3f(1.0)); }
 
@@ -92,9 +109,15 @@ fn blendOverlay(base: vec3f, layer: vec3f) -> vec3f {
   );
 }
 fn blendSoftLight(base: vec3f, layer: vec3f) -> vec3f {
+  let b = max(base, vec3f(0.0));
+  let d = select(
+    sqrt(b),
+    ((16.0 * b - 12.0) * b + 4.0) * b,
+    b <= vec3f(0.25)
+  );
   return select(
-    base + (2.0 * layer - 1.0) * (sqrt(base) - base),
-    base - (1.0 - 2.0 * layer) * base * (1.0 - base),
+    b + (2.0 * layer - 1.0) * (d - b),
+    b - (1.0 - 2.0 * layer) * b * (1.0 - b),
     layer <= vec3f(0.5)
   );
 }
@@ -132,22 +155,24 @@ fn blendSubtract(base: vec3f, layer: vec3f) -> vec3f { return max(base - layer, 
 fn blendDivide(base: vec3f, layer: vec3f) -> vec3f { return min(base / max(layer, vec3f(0.001)), vec3f(1.0)); }
 
 fn blendHue(base: vec3f, layer: vec3f) -> vec3f {
-  let bHsl = compositor_rgb2hsl(base);
-  let lHsl = compositor_rgb2hsl(layer);
-  return compositor_hsl2rgb(vec3f(lHsl.x, bHsl.y, bHsl.z));
+  let b = clamp(base, vec3f(0.0), vec3f(1.0));
+  let l = clamp(layer, vec3f(0.0), vec3f(1.0));
+  return compositor_setLum(compositor_setSat(l, compositor_sat(b)), compositor_lum(b));
 }
 fn blendSaturation(base: vec3f, layer: vec3f) -> vec3f {
-  let bHsl = compositor_rgb2hsl(base);
-  let lHsl = compositor_rgb2hsl(layer);
-  return compositor_hsl2rgb(vec3f(bHsl.x, lHsl.y, bHsl.z));
+  let b = clamp(base, vec3f(0.0), vec3f(1.0));
+  let l = clamp(layer, vec3f(0.0), vec3f(1.0));
+  return compositor_setLum(compositor_setSat(b, compositor_sat(l)), compositor_lum(b));
 }
 fn blendColor(base: vec3f, layer: vec3f) -> vec3f {
-  let lHsl = compositor_rgb2hsl(layer);
-  let bL = compositor_lum(base);
-  return compositor_setLum(compositor_hsl2rgb(vec3f(lHsl.x, lHsl.y, 0.5)), bL);
+  let b = clamp(base, vec3f(0.0), vec3f(1.0));
+  let l = clamp(layer, vec3f(0.0), vec3f(1.0));
+  return compositor_setLum(l, compositor_lum(b));
 }
 fn blendLuminosity(base: vec3f, layer: vec3f) -> vec3f {
-  return compositor_setLum(base, compositor_lum(layer));
+  let b = clamp(base, vec3f(0.0), vec3f(1.0));
+  let l = clamp(layer, vec3f(0.0), vec3f(1.0));
+  return compositor_setLum(b, compositor_lum(l));
 }
 
 // ─── Dispatch by mode index ───
@@ -190,6 +215,8 @@ fn compositorHash21(p: vec2f) -> f32 {
 }
 
 fn compositeDissolveAlpha(alpha: f32, seed: vec2f) -> f32 {
+  if (alpha <= 0.0) { return 0.0; }
+  if (alpha >= 1.0) { return 1.0; }
   return select(0.0, 1.0, compositorHash21(seed) < alpha);
 }
 

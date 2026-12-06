@@ -545,8 +545,10 @@ pub fn parse_cube(text: &str, blue_fastest: bool) -> Result<ParsedCube, String> 
     let mut shaper_data: Vec<f32> = Vec::new();
     let mut lut3d_size: Option<usize> = None;
     let mut lut3d_data: Vec<f32> = Vec::new();
-    let mut domain_min = [0.0f32; 3];
-    let mut domain_max = [1.0f32; 3];
+    let mut domain_min: Option<[f32; 3]> = None;
+    let mut domain_max: Option<[f32; 3]> = None;
+    let mut lut1d_range: Option<([f32; 3], [f32; 3])> = None;
+    let mut lut3d_range: Option<([f32; 3], [f32; 3])> = None;
     let mut written: usize = 0;
     let mut data_started = false;
 
@@ -611,10 +613,16 @@ pub fn parse_cube(text: &str, blue_fastest: bool) -> Result<ParsedCube, String> 
                     lut3d_data.resize(n * n * n * 3, 0.0);
                 }
                 "DOMAIN_MIN" => {
-                    domain_min = parse_domain_triple(rest, line_no)?;
+                    domain_min = Some(parse_domain_triple(rest, line_no)?);
                 }
                 "DOMAIN_MAX" => {
-                    domain_max = parse_domain_triple(rest, line_no)?;
+                    domain_max = Some(parse_domain_triple(rest, line_no)?);
+                }
+                "LUT_1D_INPUT_RANGE" => {
+                    lut1d_range = Some(parse_input_range(rest, line_no)?);
+                }
+                "LUT_3D_INPUT_RANGE" => {
+                    lut3d_range = Some(parse_input_range(rest, line_no)?);
                 }
                 _ => {}
             }
@@ -701,21 +709,55 @@ pub fn parse_cube(text: &str, blue_fastest: bool) -> Result<ParsedCube, String> 
         ));
     }
 
+    let shaper_min = lut1d_range.map(|r| r.0).or(domain_min).unwrap_or([0.0; 3]);
+    let shaper_max = lut1d_range.map(|r| r.1).or(domain_max).unwrap_or([1.0; 3]);
+    // Per Resolve / IRIDAS .cube spec, when a 1D shaper precedes a 3D LUT, DOMAIN_MIN/MAX
+    // describes the shaper's input range while the 3D LUT expects normalized [0, 1] unless
+    // LUT_3D_INPUT_RANGE overrides it.
+    let (lut3d_min, lut3d_max) = if shaper_size.is_some() {
+        (
+            lut3d_range.map(|r| r.0).unwrap_or([0.0; 3]),
+            lut3d_range.map(|r| r.1).unwrap_or([1.0; 3]),
+        )
+    } else {
+        (
+            lut3d_range.map(|r| r.0).or(domain_min).unwrap_or([0.0; 3]),
+            lut3d_range.map(|r| r.1).or(domain_max).unwrap_or([1.0; 3]),
+        )
+    };
+
     Ok(ParsedCube {
         title,
         shaper: shaper_size.map(|size| CubeLut1D {
             size,
-            domain_min,
-            domain_max,
+            domain_min: shaper_min,
+            domain_max: shaper_max,
             data: shaper_data,
         }),
         lut3d: lut3d_size.map(|size| CubeLut3D {
             size: size as u32,
-            domain_min,
-            domain_max,
+            domain_min: lut3d_min,
+            domain_max: lut3d_max,
             data: lut3d_data,
         }),
     })
+}
+
+fn parse_input_range(rest: &str, line_no: usize) -> Result<([f32; 3], [f32; 3]), String> {
+    let vals: Vec<f32> = rest
+        .split_ascii_whitespace()
+        .map(|tok| {
+            tok.parse::<f32>().map_err(|_| {
+                format!("Invalid .cube file: bad input range `{tok}` on line {line_no}")
+            })
+        })
+        .collect::<Result<_, _>>()?;
+    if vals.len() != 2 || vals.iter().any(|v| !v.is_finite()) {
+        return Err(format!(
+            "Invalid .cube file: INPUT_RANGE expects 2 finite numbers on line {line_no}"
+        ));
+    }
+    Ok(([vals[0]; 3], [vals[1]; 3]))
 }
 
 fn parse_domain_triple(rest: &str, line_no: usize) -> Result<[f32; 3], String> {
@@ -917,9 +959,11 @@ LUT_3D_SIZE 2
         assert_eq!(parsed.title.as_deref(), Some("Test Look"));
         let sh = parsed.shaper.as_ref().expect("1d shaper");
         assert_eq!(sh.size, 2);
+        // Combined 1D shaper + 3D LUT: DOMAIN_MIN/MAX applies to the 1D shaper, 3D LUT stays [0, 1].
+        assert_eq!(sh.domain_max, [2.0, 2.0, 2.0]);
         let l3 = parsed.lut3d.as_ref().expect("3d grid");
         assert_eq!(l3.size, 2);
-        assert_eq!(l3.domain_max, [2.0, 2.0, 2.0]);
+        assert_eq!(l3.domain_max, [1.0, 1.0, 1.0]);
         assert_eq!(&l3.data[l3.data.len() - 3..], &[1.5, 1.25, 1.0]);
         assert_eq!(encode_look_grid_rgba16f(l3).len(), 2 * 2 * 2 * 4);
         assert_eq!(encode_look_shaper_rgba16f(sh).len(), LOOK_SHAPER_SIZE * 4);
@@ -949,5 +993,78 @@ LUT_3D_SIZE 2
         let q3 = half_to_f32(rgba16f[192 * 4]);
         assert!(q1 < 0.2, "shadows pulled down, got {q1}");
         assert!(q3 > 0.8, "highlights lifted up, got {q3}");
+    }
+
+    #[test]
+    fn comp8_separates_1d_shaper_and_3d_lut_input_ranges() {
+        // Case 1: Combined 1D + 3D with only DOMAIN_MIN / DOMAIN_MAX -> applies to shaper, 3D stays [0, 1]
+        let combined_domain = "\
+DOMAIN_MIN -0.1 -0.1 -0.1
+DOMAIN_MAX 2.0 2.0 2.0
+LUT_1D_SIZE 2
+LUT_3D_SIZE 2
+0.0 0.0 0.0
+1.0 1.0 1.0
+0.0 0.0 0.0
+1.0 0.0 0.0
+0.0 1.0 0.0
+1.0 1.0 0.0
+0.0 0.0 1.0
+1.0 0.0 1.0
+0.0 1.0 1.0
+1.0 1.0 1.0
+";
+        let parsed = parse_cube(combined_domain, false).expect("parse combined domain");
+        let sh = parsed.shaper.as_ref().expect("shaper");
+        let l3 = parsed.lut3d.as_ref().expect("lut3d");
+        assert_eq!(sh.domain_min, [-0.1, -0.1, -0.1]);
+        assert_eq!(sh.domain_max, [2.0, 2.0, 2.0]);
+        assert_eq!(l3.domain_min, [0.0, 0.0, 0.0]);
+        assert_eq!(l3.domain_max, [1.0, 1.0, 1.0]);
+
+        // Case 2: Explicit LUT_1D_INPUT_RANGE and LUT_3D_INPUT_RANGE
+        let explicit_ranges = "\
+LUT_1D_SIZE 2
+LUT_1D_INPUT_RANGE -0.25 4.0
+LUT_3D_SIZE 2
+LUT_3D_INPUT_RANGE 0.0 2.0
+0.0 0.0 0.0
+2.0 2.0 2.0
+0.0 0.0 0.0
+1.0 0.0 0.0
+0.0 1.0 0.0
+1.0 1.0 0.0
+0.0 0.0 1.0
+1.0 0.0 1.0
+0.0 1.0 1.0
+1.0 1.0 1.0
+";
+        let parsed = parse_cube(explicit_ranges, false).expect("parse explicit ranges");
+        let sh = parsed.shaper.as_ref().expect("shaper");
+        let l3 = parsed.lut3d.as_ref().expect("lut3d");
+        assert_eq!(sh.domain_min, [-0.25, -0.25, -0.25]);
+        assert_eq!(sh.domain_max, [4.0, 4.0, 4.0]);
+        assert_eq!(l3.domain_min, [0.0, 0.0, 0.0]);
+        assert_eq!(l3.domain_max, [2.0, 2.0, 2.0]);
+
+        // Case 3: 3D-only with DOMAIN_MIN / DOMAIN_MAX still applies to lut3d
+        let only_3d = "\
+DOMAIN_MIN 0.1 0.2 0.3
+DOMAIN_MAX 1.1 1.2 1.3
+LUT_3D_SIZE 2
+0.0 0.0 0.0
+1.0 0.0 0.0
+0.0 1.0 0.0
+1.0 1.0 0.0
+0.0 0.0 1.0
+1.0 0.0 1.0
+0.0 1.0 1.0
+1.0 1.0 1.0
+";
+        let parsed = parse_cube(only_3d, false).expect("parse 3d only");
+        assert!(parsed.shaper.is_none());
+        let l3 = parsed.lut3d.as_ref().expect("lut3d");
+        assert_eq!(l3.domain_min, [0.1, 0.2, 0.3]);
+        assert_eq!(l3.domain_max, [1.1, 1.2, 1.3]);
     }
 }
