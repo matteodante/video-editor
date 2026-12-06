@@ -708,6 +708,8 @@ mod tests {
             corner_radius: 0.0,
             anchor_x: width / 2.0,
             anchor_y: height / 2.0,
+            flip_horizontal: false,
+            flip_vertical: false,
         }
     }
 
