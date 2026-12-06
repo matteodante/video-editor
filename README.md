@@ -19,7 +19,7 @@
 
 These numbers are measured, and every file is checked for the bit depth it claims. [Benchmarks](#benchmarks) shows the charts. [docs/BENCHMARKS.md](docs/BENCHMARKS.md) has the method, every result, and what was not measured.
 
-**Direct AI agent control.** Connect Claude or Cursor in one click from the app menu (`search`, `run`, `frame`, `export`).
+**Direct AI agent control.** Connect Claude or Cursor in one click from the app menu (`catalog`, `search`, `probe`, `beats`, `run`, `frame`, `export`).
 
 ---
 
