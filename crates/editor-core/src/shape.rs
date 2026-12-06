@@ -1,9 +1,8 @@
 use crate::keyframes::{ItemKeyframes, PathVertexComponent, Property, interpolate};
-use crate::outline::{self, ShapeBox};
-use crate::project::{MaskShapeKind, MaskVertex, TriangleDirection};
+use crate::outline::{self, ShapeBox, ShapeTransform};
+use crate::project::{MaskShapeKind, MaskVertex};
 use crate::transforms::ResolvedTransform;
 use editor_types::text::{PathVerb, StrokeCap, StrokeJoin, TextDraw, TextPaint, TextShape};
-use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ShapeLinearGradient {
@@ -202,88 +201,74 @@ fn flatten_bezier_path(
     (pts, total)
 }
 
-fn estimate_shape_perimeter(style: &ShapeStyle, width: f64, height: f64, corner_r: f64) -> f64 {
-    let w = width.max(0.0);
-    let h = height.max(0.0);
-    match &style.shape {
-        MaskShapeKind::Path(verts) => flatten_bezier_path(verts, w, h, style.path_closed).1,
-        MaskShapeKind::Rectangle => {
-            let r = corner_r.min(w / 2.0).min(h / 2.0);
-            2.0 * (w + h - 4.0 * r) + 2.0 * PI * r
-        }
-        MaskShapeKind::Circle | MaskShapeKind::Ellipse => {
-            let locked = w.min(h);
-            let rx = if matches!(style.shape, MaskShapeKind::Circle) && style.aspect_locked {
-                locked / 2.0
-            } else {
-                w / 2.0
-            };
-            let ry = if matches!(style.shape, MaskShapeKind::Circle) && style.aspect_locked {
-                locked / 2.0
-            } else {
-                h / 2.0
-            };
-            PI * (3.0 * (rx + ry) - ((3.0 * rx + ry) * (rx + 3.0 * ry)).max(0.0).sqrt())
-        }
-        MaskShapeKind::Heart => w.min(h) * 3.35,
-        MaskShapeKind::Triangle(dir) => {
-            if style.aspect_locked {
-                w.min(h) * 3.0
-            } else if matches!(dir, TriangleDirection::Left | TriangleDirection::Right) {
-                h + 2.0 * w.hypot(h / 2.0)
-            } else {
-                w + 2.0 * (w / 2.0).hypot(h)
+fn dist2(a: [f64; 2], b: [f64; 2]) -> f64 {
+    (b[0] - a[0]).hypot(b[1] - a[1])
+}
+
+fn mid2(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
+    [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5]
+}
+
+fn quad_arclen(p0: [f64; 2], p1: [f64; 2], p2: [f64; 2], depth: u32) -> f64 {
+    let chord = dist2(p0, p2);
+    let poly = dist2(p0, p1) + dist2(p1, p2);
+    if poly - chord <= 1e-4 || depth >= 16 {
+        return 0.5 * (chord + poly);
+    }
+    let q0 = mid2(p0, p1);
+    let q1 = mid2(p1, p2);
+    let r = mid2(q0, q1);
+    quad_arclen(p0, q0, r, depth + 1) + quad_arclen(r, q1, p2, depth + 1)
+}
+
+fn cubic_arclen(p0: [f64; 2], p1: [f64; 2], p2: [f64; 2], p3: [f64; 2], depth: u32) -> f64 {
+    let chord = dist2(p0, p3);
+    let poly = dist2(p0, p1) + dist2(p1, p2) + dist2(p2, p3);
+    if poly - chord <= 1e-4 || depth >= 16 {
+        return 0.5 * (chord + poly);
+    }
+    let q0 = mid2(p0, p1);
+    let q1 = mid2(p1, p2);
+    let q2 = mid2(p2, p3);
+    let r0 = mid2(q0, q1);
+    let r1 = mid2(q1, q2);
+    let s = mid2(r0, r1);
+    cubic_arclen(p0, q0, r0, s, depth + 1) + cubic_arclen(s, r1, q2, p3, depth + 1)
+}
+
+fn path_arc_length(verbs: &[PathVerb]) -> f64 {
+    let to64 = |p: [f32; 2]| [f64::from(p[0]), f64::from(p[1])];
+    let mut total = 0.0;
+    let mut cur = [0.0f64; 2];
+    let mut start = [0.0f64; 2];
+    for verb in verbs {
+        match *verb {
+            PathVerb::Move(p) => {
+                cur = to64(p);
+                start = cur;
+            }
+            PathVerb::Line(p) => {
+                let next = to64(p);
+                total += dist2(cur, next);
+                cur = next;
+            }
+            PathVerb::Quad(c, p) => {
+                let next = to64(p);
+                total += quad_arclen(cur, to64(c), next, 0);
+                cur = next;
+            }
+            PathVerb::Cubic(c1, c2, p) => {
+                let next = to64(p);
+                total += cubic_arclen(cur, to64(c1), to64(c2), next, 0);
+                cur = next;
+            }
+            PathVerb::Close => {
+                total += dist2(cur, start);
+                cur = start;
             }
         }
-        MaskShapeKind::Star {
-            points,
-            inner_radius,
-        } => {
-            let count = (points.round() as usize).max(3) * 2;
-            let (pw, ph) = if style.aspect_locked {
-                let s = w.min(h);
-                (s, s)
-            } else {
-                (w, h)
-            };
-            let verts: Vec<(f64, f64)> = (0..count)
-                .map(|i| {
-                    let a = (i as f64 / count as f64) * TAU - FRAC_PI_2;
-                    let r = if i % 2 == 1 { *inner_radius } else { 1.0 };
-                    (a.cos() * (pw / 2.0) * r, a.sin() * (ph / 2.0) * r)
-                })
-                .collect();
-            (0..count)
-                .map(|i| {
-                    let a = verts[i];
-                    let b = verts[(i + 1) % count];
-                    (b.0 - a.0).hypot(b.1 - a.1)
-                })
-                .sum()
-        }
-        MaskShapeKind::Polygon { points } => {
-            let count = (points.round() as usize).max(3);
-            let (pw, ph) = if style.aspect_locked {
-                let s = w.min(h);
-                (s, s)
-            } else {
-                (w, h)
-            };
-            let verts: Vec<(f64, f64)> = (0..count)
-                .map(|i| {
-                    let a = (i as f64 / count as f64) * TAU - FRAC_PI_2;
-                    (a.cos() * (pw / 2.0), a.sin() * (ph / 2.0))
-                })
-                .collect();
-            (0..count)
-                .map(|i| {
-                    let a = verts[i];
-                    let b = verts[(i + 1) % count];
-                    (b.0 - a.0).hypot(b.1 - a.1)
-                })
-                .sum()
-        }
     }
+    total
 }
 
 fn wrap01(v: f64) -> f64 {
@@ -331,25 +316,27 @@ fn add_circle_verbs(cx: f64, cy: f64, r: f64, out: &mut Vec<PathVerb>) {
     }
     let k = r * 0.552_284_749_8;
     let p = |x: f64, y: f64| [x as f32, y as f32];
+    // Counter-clockwise in Y-down screen coordinates, matching the tapered ribbon
+    // polygon so Fill::NonZero unions the caps instead of punching holes.
     out.push(PathVerb::Move(p(cx + r, cy)));
     out.push(PathVerb::Cubic(
-        p(cx + r, cy + k),
-        p(cx + k, cy + r),
-        p(cx, cy + r),
-    ));
-    out.push(PathVerb::Cubic(
-        p(cx - k, cy + r),
-        p(cx - r, cy + k),
-        p(cx - r, cy),
-    ));
-    out.push(PathVerb::Cubic(
-        p(cx - r, cy - k),
-        p(cx - k, cy - r),
+        p(cx + r, cy - k),
+        p(cx + k, cy - r),
         p(cx, cy - r),
     ));
     out.push(PathVerb::Cubic(
-        p(cx + k, cy - r),
-        p(cx + r, cy - k),
+        p(cx - k, cy - r),
+        p(cx - r, cy - k),
+        p(cx - r, cy),
+    ));
+    out.push(PathVerb::Cubic(
+        p(cx - r, cy + k),
+        p(cx - k, cy + r),
+        p(cx, cy + r),
+    ));
+    out.push(PathVerb::Cubic(
+        p(cx + k, cy + r),
+        p(cx + r, cy + k),
         p(cx + r, cy),
     ));
     out.push(PathVerb::Close);
@@ -361,40 +348,48 @@ fn build_tapered_path_verbs(
     resolved: &ResolvedTransform,
     canvas: (f64, f64),
     stroke_width: f64,
+    flip_h: bool,
+    flip_v: bool,
 ) -> Option<Vec<PathVerb>> {
     let (mut pts, total_len) =
         flatten_bezier_path(vertices, resolved.width, resolved.height, style.path_closed);
     if pts.len() < 2 || total_len <= 0.0 || stroke_width <= 0.0 {
         return None;
     }
-    let cx = canvas.0 / 2.0 + resolved.x;
-    let cy = canvas.1 / 2.0 + resolved.y;
-    let left = cx - resolved.width / 2.0;
-    let top = cy - resolved.height / 2.0;
+    let left = canvas.0 / 2.0 + resolved.x - resolved.width / 2.0;
+    let top = canvas.1 / 2.0 + resolved.y - resolved.height / 2.0;
+    let cx = left + resolved.anchor_x;
+    let cy = top + resolved.anchor_y;
+    let sx = if flip_h { -1.0 } else { 1.0 };
+    let sy = if flip_v { -1.0 } else { 1.0 };
     let (sin, cos) = resolved.rotation.to_radians().sin_cos();
     for p in &mut pts {
-        let dx = left + p.x - cx;
-        let dy = top + p.y - cy;
+        let dx = (left + p.x - cx) * sx;
+        let dy = (top + p.y - cy) * sy;
         p.x = cx + dx * cos - dy * sin;
         p.y = cy + dx * sin + dy * cos;
     }
 
-    let start = (style.trim_start / 100.0).clamp(0.0, 1.0);
-    let end = (style.trim_end / 100.0).clamp(0.0, 1.0);
-    let ranges: Vec<(f64, f64, f64)> = if start == 0.0 && end == 1.0 {
-        vec![(0.0, 1.0, 0.0)]
+    let raw_start = (style.trim_start / 100.0).clamp(0.0, 1.0);
+    let raw_end = (style.trim_end / 100.0).clamp(0.0, 1.0);
+    let lo = raw_start.min(raw_end);
+    let hi = raw_start.max(raw_end);
+    let len = hi - lo;
+    if len <= 0.0 {
+        return None;
+    }
+    let offset = style.trim_offset / 360.0;
+    let s = wrap01(lo + offset);
+    let ranges: Vec<(f64, f64, f64)> = if style.path_closed || s + len <= 1.0 + 1e-12 {
+        vec![(s, len.min(1.0), 0.0)]
     } else {
-        let offset = style.trim_offset / 360.0;
-        let len = wrap01(end - start);
-        if len <= 0.0 {
-            return None;
-        }
-        let s = wrap01(start + offset);
-        if style.path_closed || s + len <= 1.0 {
-            vec![(s, len, 0.0)]
+        let first = 1.0 - s;
+        let second = (len - first).max(0.0);
+        if second <= 1e-12 {
+            vec![(s, first, 0.0)]
+        } else if first <= 1e-12 {
+            vec![(0.0, second, 0.0)]
         } else {
-            let first = 1.0 - s;
-            let second = len - first;
             vec![(s, first, 0.0), (0.0, second, first / len)]
         }
     };
@@ -480,6 +475,26 @@ pub fn shape_paint(
     scale_uniform: f64,
     opacity: f64,
 ) -> TextPaint {
+    shape_paint_with_flip(
+        style,
+        resolved,
+        canvas,
+        scale_uniform,
+        opacity,
+        false,
+        false,
+    )
+}
+
+pub fn shape_paint_with_flip(
+    style: &ShapeStyle,
+    resolved: &ResolvedTransform,
+    canvas: (f64, f64),
+    scale_uniform: f64,
+    opacity: f64,
+    flip_h: bool,
+    flip_v: bool,
+) -> TextPaint {
     let mut draws = Vec::new();
     let corner_radius = (style.corner_radius * scale_uniform).max(0.0);
     let stroke_width = (style.stroke_width * scale_uniform).max(0.0);
@@ -495,8 +510,14 @@ pub fn shape_paint(
         corner_radius,
         aspect_locked: style.aspect_locked,
     };
+    let shape_xform = ShapeTransform {
+        anchor_x: resolved.anchor_x,
+        anchor_y: resolved.anchor_y,
+        flip_h,
+        flip_v,
+    };
     let closed = !matches!(style.shape, MaskShapeKind::Path(_)) || style.path_closed;
-    let verbs = outline::shape_verbs(&shape_box, closed);
+    let verbs = outline::shape_verbs_with_transform(&shape_box, closed, shape_xform);
     if verbs.is_empty() {
         return TextPaint { draws };
     }
@@ -510,14 +531,16 @@ pub fn shape_paint(
             let extent = 0.5 / cos_g.abs().max(sin_g.abs()).max(1e-6);
             let u_start = (0.5 - cos_g * extent, 0.5 - sin_g * extent);
             let u_end = (0.5 + cos_g * extent, 0.5 + sin_g * extent);
-            let cx = canvas.0 / 2.0 + resolved.x;
-            let cy = canvas.1 / 2.0 + resolved.y;
+            let cx = left + resolved.anchor_x;
+            let cy = top + resolved.anchor_y;
+            let sx = if flip_h { -1.0 } else { 1.0 };
+            let sy = if flip_v { -1.0 } else { 1.0 };
             let (sin_r, cos_r) = resolved.rotation.to_radians().sin_cos();
             let map_pt = |(ux, uy): (f64, f64)| -> [f32; 2] {
                 let x = left + ux * resolved.width;
                 let y = top + uy * resolved.height;
-                let dx = x - cx;
-                let dy = y - cy;
+                let dx = (x - cx) * sx;
+                let dy = (y - cy) * sy;
                 [
                     (cx + dx * cos_r - dy * sin_r) as f32,
                     (cy + dx * sin_r + dy * cos_r) as f32,
@@ -550,9 +573,15 @@ pub fn shape_paint(
         let c = colour(rgb, opacity);
         if has_active_taper(style) {
             if let MaskShapeKind::Path(verts) = &style.shape {
-                if let Some(taper_verbs) =
-                    build_tapered_path_verbs(verts, style, resolved, canvas, stroke_width)
-                {
+                if let Some(taper_verbs) = build_tapered_path_verbs(
+                    verts,
+                    style,
+                    resolved,
+                    canvas,
+                    stroke_width,
+                    flip_h,
+                    flip_v,
+                ) {
                     draws.push(TextDraw {
                         shape: TextShape::Fill(taper_verbs),
                         color: c,
@@ -560,16 +589,12 @@ pub fn shape_paint(
                     });
                 }
             } else {
-                let perimeter =
-                    estimate_shape_perimeter(style, resolved.width, resolved.height, corner_radius);
-                let start = style.trim_start.clamp(0.0, 100.0);
-                let end = style.trim_end.clamp(0.0, 100.0);
-                let full = start == 0.0 && end == 100.0;
-                let visible = if full {
-                    100.0
-                } else {
-                    (((end - start) % 100.0) + 100.0) % 100.0
-                };
+                let perimeter = path_arc_length(&verbs);
+                let raw_start = style.trim_start.clamp(0.0, 100.0);
+                let raw_end = style.trim_end.clamp(0.0, 100.0);
+                let lo = raw_start.min(raw_end);
+                let hi = raw_start.max(raw_end);
+                let visible = hi - lo;
                 if perimeter > 0.0 && visible > 0.0 {
                     let count = 48usize;
                     let offset_pct = (style.trim_offset / 360.0) * 100.0;
@@ -577,7 +602,7 @@ pub fn shape_paint(
                     let overlap = (seg_len * 0.2).min(0.08);
                     for i in 0..count {
                         let prog = (i as f64 + 0.5) / count as f64;
-                        let off = start + offset_pct + i as f64 * seg_len;
+                        let off = lo + offset_pct + i as f64 * seg_len;
                         let len = (seg_len + overlap).min(100.0);
                         let on = (len / 100.0) * perimeter;
                         let gap = (perimeter - on).max(0.0);
@@ -603,38 +628,370 @@ pub fn shape_paint(
                 }
             }
         } else {
-            let start = style.trim_start.clamp(0.0, 100.0);
-            let end = style.trim_end.clamp(0.0, 100.0);
-            let dash = if start == 0.0 && end == 100.0 {
-                None
-            } else {
-                let perimeter =
-                    estimate_shape_perimeter(style, resolved.width, resolved.height, corner_radius);
-                if perimeter > 0.0 {
-                    let vis = (((end - start) % 100.0) + 100.0) % 100.0;
-                    let on = (vis / 100.0) * perimeter;
-                    let off = ((100.0 - vis) / 100.0) * perimeter;
-                    let dash_offset =
-                        -((start / 100.0) * perimeter + (style.trim_offset / 360.0) * perimeter);
-                    Some(([on as f32, off as f32], dash_offset as f32))
-                } else {
+            let raw_start = style.trim_start.clamp(0.0, 100.0);
+            let raw_end = style.trim_end.clamp(0.0, 100.0);
+            let lo = raw_start.min(raw_end);
+            let hi = raw_start.max(raw_end);
+            let vis = hi - lo;
+            if vis > 0.0 {
+                let dash = if vis >= 100.0 {
                     None
-                }
-            };
-            draws.push(TextDraw {
-                shape: TextShape::VectorStroke {
-                    path: verbs,
-                    width: stroke_width as f32,
-                    cap: style.stroke_cap,
-                    join: style.stroke_join,
-                    miter_limit: style.stroke_miter_limit as f32,
-                    dash,
-                },
-                color: c,
-                shadow: None,
-            });
+                } else {
+                    let perimeter = path_arc_length(&verbs);
+                    if perimeter > 0.0 {
+                        let on = (vis / 100.0) * perimeter;
+                        let off = (perimeter - on).max(0.0);
+                        let dash_offset =
+                            -((lo / 100.0) * perimeter + (style.trim_offset / 360.0) * perimeter);
+                        Some(([on as f32, off as f32], dash_offset as f32))
+                    } else {
+                        None
+                    }
+                };
+                draws.push(TextDraw {
+                    shape: TextShape::VectorStroke {
+                        path: verbs,
+                        width: stroke_width as f32,
+                        cap: style.stroke_cap,
+                        join: style.stroke_join,
+                        miter_limit: style.stroke_miter_limit as f32,
+                        dash,
+                    },
+                    color: c,
+                    shadow: None,
+                });
+            }
         }
     }
 
     TextPaint { draws }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn base_style(shape: MaskShapeKind) -> ShapeStyle {
+        ShapeStyle {
+            shape,
+            corner_radius: 0.0,
+            aspect_locked: false,
+            path_closed: false,
+            fill_enabled: false,
+            fill_color: None,
+            fill_gradient: None,
+            stroke_enabled: true,
+            stroke_color: Some([255, 255, 255]),
+            stroke_width: 10.0,
+            stroke_cap: StrokeCap::Round,
+            stroke_join: StrokeJoin::Round,
+            stroke_miter_limit: 4.0,
+            trim_start: 0.0,
+            trim_end: 100.0,
+            trim_offset: 0.0,
+            taper_start_width: 100.0,
+            taper_end_width: 100.0,
+            taper_start_length: 0.0,
+            taper_end_length: 0.0,
+            live_path_vertices: None,
+        }
+    }
+
+    fn base_transform(width: f64, height: f64) -> ResolvedTransform {
+        ResolvedTransform {
+            x: 0.0,
+            y: 0.0,
+            width,
+            height,
+            rotation: 0.0,
+            opacity: 1.0,
+            corner_radius: 0.0,
+            anchor_x: width / 2.0,
+            anchor_y: height / 2.0,
+        }
+    }
+
+    fn horiz_path() -> MaskShapeKind {
+        MaskShapeKind::Path(vec![
+            MaskVertex {
+                position: [0.0, 0.5],
+                in_handle: [0.0, 0.0],
+                out_handle: [0.0, 0.0],
+            },
+            MaskVertex {
+                position: [1.0, 0.5],
+                in_handle: [0.0, 0.0],
+                out_handle: [0.0, 0.0],
+            },
+        ])
+    }
+
+    fn subpath_signed_areas(verbs: &[PathVerb]) -> Vec<f64> {
+        let mut areas = Vec::new();
+        let mut pts: Vec<[f64; 2]> = Vec::new();
+        let mut cur = [0.0f64; 2];
+        let flush = |pts: &mut Vec<[f64; 2]>, areas: &mut Vec<f64>| {
+            if pts.len() >= 3 {
+                let mut a = 0.0;
+                for i in 0..pts.len() {
+                    let p0 = pts[i];
+                    let p1 = pts[(i + 1) % pts.len()];
+                    a += p0[0] * p1[1] - p1[0] * p0[1];
+                }
+                areas.push(a * 0.5);
+            }
+            pts.clear();
+        };
+        for verb in verbs {
+            match *verb {
+                PathVerb::Move(p) => {
+                    flush(&mut pts, &mut areas);
+                    cur = [f64::from(p[0]), f64::from(p[1])];
+                    pts.push(cur);
+                }
+                PathVerb::Line(p) => {
+                    cur = [f64::from(p[0]), f64::from(p[1])];
+                    pts.push(cur);
+                }
+                PathVerb::Quad(c, p) => {
+                    let p0 = cur;
+                    let p1 = [f64::from(c[0]), f64::from(c[1])];
+                    let p2 = [f64::from(p[0]), f64::from(p[1])];
+                    for s in 1..=8 {
+                        let t = f64::from(s) / 8.0;
+                        let u = 1.0 - t;
+                        pts.push([
+                            u * u * p0[0] + 2.0 * u * t * p1[0] + t * t * p2[0],
+                            u * u * p0[1] + 2.0 * u * t * p1[1] + t * t * p2[1],
+                        ]);
+                    }
+                    cur = p2;
+                }
+                PathVerb::Cubic(c1, c2, p) => {
+                    let p0 = cur;
+                    let p1 = [f64::from(c1[0]), f64::from(c1[1])];
+                    let p2 = [f64::from(c2[0]), f64::from(c2[1])];
+                    let p3 = [f64::from(p[0]), f64::from(p[1])];
+                    for s in 1..=8 {
+                        let t = f64::from(s) / 8.0;
+                        let u = 1.0 - t;
+                        pts.push([
+                            u * u * u * p0[0]
+                                + 3.0 * u * u * t * p1[0]
+                                + 3.0 * u * t * t * p2[0]
+                                + t * t * t * p3[0],
+                            u * u * u * p0[1]
+                                + 3.0 * u * u * t * p1[1]
+                                + 3.0 * u * t * t * p2[1]
+                                + t * t * t * p3[1],
+                        ]);
+                    }
+                    cur = p3;
+                }
+                PathVerb::Close => flush(&mut pts, &mut areas),
+            }
+        }
+        flush(&mut pts, &mut areas);
+        areas
+    }
+
+    #[test]
+    fn shape1_trim_path_inverted_start_gt_end_and_full_100_to_0() {
+        let tr = base_transform(100.0, 100.0);
+        // 1. Non-tapered: start=100, end=0 draws 100%, NOT 0%
+        let mut s_full = base_style(MaskShapeKind::Rectangle);
+        s_full.trim_start = 100.0;
+        s_full.trim_end = 0.0;
+        let paint = shape_paint(&s_full, &tr, (200.0, 200.0), 1.0, 1.0);
+        match &paint.draws[0].shape {
+            TextShape::VectorStroke { dash, .. } => {
+                assert!(
+                    dash.is_none(),
+                    "start=100, end=0 should draw full 100% stroke (dash=None), got {dash:?}"
+                );
+            }
+            other => panic!("expected VectorStroke, got {other:?}"),
+        }
+
+        // 2. Non-tapered: start=70, end=30 draws [30%, 70%] = 40% (perimeter=400 -> on=160, offset=-120)
+        let mut s_inv = base_style(MaskShapeKind::Rectangle);
+        s_inv.trim_start = 70.0;
+        s_inv.trim_end = 30.0;
+        let paint = shape_paint(&s_inv, &tr, (200.0, 200.0), 1.0, 1.0);
+        match &paint.draws[0].shape {
+            TextShape::VectorStroke {
+                dash: Some(([on, off], offset)),
+                ..
+            } => {
+                assert!((*on - 160.0).abs() < 1.0, "expected on=160 (40%), got {on}");
+                assert!(
+                    (*off - 240.0).abs() < 1.0,
+                    "expected off=240 (60%), got {off}"
+                );
+                assert!(
+                    (*offset - (-120.0)).abs() < 1.0,
+                    "expected offset=-120 (30%), got {offset}"
+                );
+            }
+            other => panic!("expected dashed VectorStroke, got {other:?}"),
+        }
+
+        // 3. Tapered Bezier path: start=100, end=0 draws 100% (not empty)
+        let mut s_taper_full = base_style(horiz_path());
+        s_taper_full.taper_start_length = 50.0;
+        s_taper_full.taper_start_width = 0.0;
+        s_taper_full.trim_start = 100.0;
+        s_taper_full.trim_end = 0.0;
+        let paint = shape_paint(&s_taper_full, &tr, (200.0, 200.0), 1.0, 1.0);
+        assert!(
+            !paint.draws.is_empty(),
+            "tapered path start=100, end=0 must draw 100%, not empty"
+        );
+
+        // 4. Tapered Bezier path: start=70, end=30 draws x in [80, 120] (middle 40% of [50, 150])
+        let mut s_taper_inv = s_taper_full.clone();
+        s_taper_inv.stroke_cap = StrokeCap::Butt;
+        s_taper_inv.trim_start = 70.0;
+        s_taper_inv.trim_end = 30.0;
+        let paint = shape_paint(&s_taper_inv, &tr, (200.0, 200.0), 1.0, 1.0);
+        let TextShape::Fill(verbs) = &paint.draws[0].shape else {
+            panic!("expected tapered Fill");
+        };
+        let xs: Vec<f32> = verbs
+            .iter()
+            .filter_map(|v| match *v {
+                PathVerb::Move(p) | PathVerb::Line(p) => Some(p[0]),
+                _ => None,
+            })
+            .collect();
+        let min_x = xs.iter().copied().fold(f32::INFINITY, f32::min);
+        let max_x = xs.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+        assert!(
+            (min_x - 80.0).abs() < 1.5 && (max_x - 120.0).abs() < 1.5,
+            "expected tapered [30%, 70%] -> x in [80, 120], got [{min_x}, {max_x}]"
+        );
+
+        // 5. Tapered Bezier path: start=0, end=100 still applies trim_offset
+        let mut s_taper_off = base_style(horiz_path());
+        s_taper_off.path_closed = true;
+        s_taper_off.stroke_cap = StrokeCap::Butt;
+        s_taper_off.taper_start_length = 40.0;
+        s_taper_off.taper_start_width = 0.0;
+        s_taper_off.trim_start = 0.0;
+        s_taper_off.trim_end = 100.0;
+        let p0 = shape_paint(&s_taper_off, &tr, (200.0, 200.0), 1.0, 1.0);
+        s_taper_off.trim_offset = 180.0;
+        let p180 = shape_paint(&s_taper_off, &tr, (200.0, 200.0), 1.0, 1.0);
+        assert_ne!(
+            p0.draws[0].shape, p180.draws[0].shape,
+            "start=0, end=100 on tapered path must still apply trim_offset"
+        );
+    }
+
+    #[test]
+    fn shape1_exact_perimeter_for_unlocked_800x200_heart() {
+        let mut style = base_style(MaskShapeKind::Heart);
+        style.aspect_locked = false;
+        style.trim_start = 0.0;
+        style.trim_end = 50.0;
+        let tr = base_transform(800.0, 200.0);
+        let paint = shape_paint(&style, &tr, (1000.0, 400.0), 1.0, 1.0);
+        let TextShape::VectorStroke {
+            dash: Some(([on, off], _)),
+            ..
+        } = &paint.draws[0].shape
+        else {
+            panic!("expected dashed VectorStroke");
+        };
+        let period = on + off;
+        // True perimeter of an 800x200 unlocked heart is > 1600 px (heuristic gave 200*3.35 = 670 px)
+        assert!(
+            period > 1600.0,
+            "unlocked 800x200 heart perimeter should be > 1600 px, got {period}"
+        );
+    }
+
+    #[test]
+    fn shape2_tapered_bezier_round_caps_match_ribbon_winding() {
+        let mut style = base_style(horiz_path());
+        style.stroke_cap = StrokeCap::Round;
+        style.taper_start_length = 30.0;
+        style.taper_start_width = 40.0;
+        style.taper_end_length = 30.0;
+        style.taper_end_width = 40.0;
+        let tr = base_transform(200.0, 100.0);
+        let paint = shape_paint(&style, &tr, (400.0, 200.0), 1.0, 1.0);
+        let TextShape::Fill(verbs) = &paint.draws[0].shape else {
+            panic!("expected tapered Fill");
+        };
+        let areas = subpath_signed_areas(verbs);
+        assert_eq!(
+            areas.len(),
+            3,
+            "expected ribbon + 2 round caps, got {areas:?}"
+        );
+        assert!(
+            areas.iter().all(|&a| a < 0.0),
+            "ribbon and both round caps must share CCW (negative) winding in Y-down, got {areas:?}"
+        );
+    }
+
+    #[test]
+    fn xform3_shape_paint_honors_custom_anchor() {
+        let mut style = base_style(MaskShapeKind::Rectangle);
+        style.fill_enabled = true;
+        style.fill_color = Some([255, 0, 0]);
+        style.stroke_enabled = false;
+        let mut tr = base_transform(100.0, 40.0);
+        tr.rotation = 90.0;
+        tr.anchor_x = 0.0;
+        tr.anchor_y = 0.0;
+        // Box before rotation: left=50, top=80, width=100, height=40.
+        // Rotating 90 deg CW around top-left (50, 80) maps:
+        // (50, 80) -> (50, 80), (150, 80) -> (50, 180), (150, 120) -> (10, 180), (50, 120) -> (10, 80).
+        let paint = shape_paint(&style, &tr, (200.0, 200.0), 1.0, 1.0);
+        let TextShape::Fill(verbs) = &paint.draws[0].shape else {
+            panic!("expected Fill");
+        };
+        let xs: Vec<f32> = verbs
+            .iter()
+            .filter_map(|v| match *v {
+                PathVerb::Move(p) | PathVerb::Line(p) => Some(p[0]),
+                _ => None,
+            })
+            .collect();
+        let min_x = xs.iter().copied().fold(f32::INFINITY, f32::min);
+        let max_x = xs.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+        assert!(
+            (min_x - 10.0).abs() < 0.5 && (max_x - 50.0).abs() < 0.5,
+            "expected x in [10, 50] around top-left anchor, got [{min_x}, {max_x}]"
+        );
+
+        // Gradient fill + flip_h: start/end flip horizontally across anchor
+        style.fill_gradient = Some(ShapeLinearGradient {
+            start_color: [255, 0, 0],
+            end_color: [0, 0, 255],
+            angle_degrees: 0.0,
+        });
+        tr.rotation = 0.0;
+        tr.anchor_x = 50.0;
+        tr.anchor_y = 20.0;
+        let normal = shape_paint_with_flip(&style, &tr, (200.0, 200.0), 1.0, 1.0, false, false);
+        let flipped = shape_paint_with_flip(&style, &tr, (200.0, 200.0), 1.0, 1.0, true, false);
+        let (
+            TextShape::LinearGradientFill {
+                start: ns, end: ne, ..
+            },
+            TextShape::LinearGradientFill {
+                start: fs, end: fe, ..
+            },
+        ) = (&normal.draws[0].shape, &flipped.draws[0].shape)
+        else {
+            panic!("expected LinearGradientFill");
+        };
+        assert!(
+            (fs[0] - ne[0]).abs() < 0.5 && (fe[0] - ns[0]).abs() < 0.5,
+            "flip_h should swap horizontal gradient endpoints: normal=({ns:?}..{ne:?}), flipped=({fs:?}..{fe:?})"
+        );
+    }
 }

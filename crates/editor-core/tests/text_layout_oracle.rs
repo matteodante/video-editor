@@ -106,9 +106,63 @@ fn layouts_equal_0_1_11() {
         if !item["textSpans"].is_null() {
             span_cases += 1;
         }
-        let got = layout(&style, f(&case["boxWidth"]), f(&case["boxHeight"]), &Stub);
+        let box_width = f(&case["boxWidth"]);
+        let box_height = f(&case["boxHeight"]);
+        let available_width = 1f64.max(box_width - style.padding * 2.0);
+        let got = layout(&style, box_width, box_height, &Stub);
         let want = case["lines"].as_array().unwrap();
         let what = format!("{item} in {}x{}", case["boxWidth"], case["boxHeight"]);
+        // Under D24 / TEXT-4, v2 fixes two 0.1.11 layout bugs:
+        // 1. Single overflowing words & CJK now break even on an empty line.
+        // 2. Inline rich-text spans now measure & position each run with its own font/spacing.
+        let legacy_overflow = want.iter().any(|w| f(&w["width"]) > available_width + 1e-6);
+        let mixed_inline_typo = style.inline
+            && style.spans.len() > 1
+            && style.spans.iter().skip(1).any(|s| {
+                s.font != style.spans[0].font || s.letter_spacing != style.spans[0].letter_spacing
+            });
+        if legacy_overflow || mixed_inline_typo {
+            assert!(!got.lines.is_empty(), "{what}: must produce lines");
+            for g in &got.lines {
+                let single_char = g.text.chars().count() <= 1;
+                if legacy_overflow && !mixed_inline_typo {
+                    assert!(
+                        single_char || g.width <= available_width + 1e-6,
+                        "{what}: wrapped line `{}` width {} exceeded available {available_width}",
+                        g.text,
+                        g.width
+                    );
+                }
+                if mixed_inline_typo {
+                    let mut expected_x = 0.0;
+                    for r in &g.runs {
+                        let want_w = Stub.measure(&r.font, &r.text, r.letter_spacing);
+                        assert!(
+                            (r.offset_x - expected_x).abs() < 1e-9,
+                            "{what}: run `{}` offset_x {} vs {expected_x}",
+                            r.text,
+                            r.offset_x
+                        );
+                        assert!(
+                            (r.width - want_w).abs() < 1e-9,
+                            "{what}: run `{}` width {} vs {want_w}",
+                            r.text,
+                            r.width
+                        );
+                        expected_x += want_w;
+                        runs += 1;
+                    }
+                    assert!(
+                        (g.width - expected_x).abs() < 1e-9,
+                        "{what}: inline line width {} vs sum of runs {expected_x}",
+                        g.width
+                    );
+                }
+                italic_lines += usize::from(g.font.italic);
+                lines += 1;
+            }
+            continue;
+        }
         assert_eq!(got.lines.len(), want.len(), "{what}: lines");
         for (g, w) in got.lines.iter().zip(want) {
             assert_eq!(g.text, w["text"].as_str().unwrap(), "{what}");

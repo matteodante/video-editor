@@ -170,6 +170,8 @@ pub struct Span {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Run {
     pub text: String,
+    pub font: Font,
+    pub letter_spacing: f64,
     pub color: [u8; 3],
     pub underline: bool,
     pub offset_x: f64,
@@ -324,13 +326,16 @@ pub fn wrap(
             } else {
                 format!("{current} {word}")
             };
-            if m.measure(font, &test, letter_spacing) > max_width && !current.is_empty() {
-                lines.push(std::mem::take(&mut current));
-                current = word.to_owned();
+            if m.measure(font, &test, letter_spacing) > max_width {
+                if !current.is_empty() {
+                    lines.push(std::mem::take(&mut current));
+                }
                 if m.measure(font, word, letter_spacing) > max_width {
                     let mut broken = break_word(word, font, letter_spacing, max_width, m);
                     current = broken.pop().unwrap_or_default();
                     lines.extend(broken);
+                } else {
+                    current = word.to_owned();
                 }
             } else {
                 current = test;
@@ -402,13 +407,28 @@ fn tokenize_inline(spans: &[Span]) -> Vec<Vec<InlineWord>> {
     paragraphs
 }
 
-fn line_runs(
-    text: &[char],
-    styles: &[usize],
-    spans: &[Span],
-    measure: &dyn Fn(&str) -> f64,
-) -> Vec<Run> {
-    let mut runs = Vec::new();
+fn same_typography(a: &Span, b: &Span) -> bool {
+    a.font == b.font && a.letter_spacing == b.letter_spacing
+}
+
+fn measure_styled(text: &[char], styles: &[usize], spans: &[Span], m: &dyn Measurer) -> f64 {
+    if text.is_empty() {
+        return 0.0;
+    }
+    let first_span = styles
+        .first()
+        .and_then(|&s| spans.get(s))
+        .unwrap_or(&spans[0]);
+    let uniform = styles.iter().all(|&s| {
+        spans
+            .get(s)
+            .is_none_or(|sp| same_typography(sp, first_span))
+    });
+    if uniform {
+        let whole: String = text.iter().collect();
+        return m.measure(&first_span.font, &whole, first_span.letter_spacing);
+    }
+    let mut total = 0.0;
     let mut run_start = 0;
     for i in 1..=text.len() {
         if i != text.len() && styles.get(i) == styles.get(run_start) {
@@ -418,23 +438,97 @@ fn line_runs(
             .get(run_start)
             .and_then(|&s| spans.get(s))
             .unwrap_or(&spans[0]);
-        let prefix: String = text[..run_start].iter().collect();
-        let prefix_width = if run_start == 0 {
-            0.0
+        let seg: String = text[run_start..i].iter().collect();
+        total += m.measure(&span.font, &seg, span.letter_spacing);
+        run_start = i;
+    }
+    total
+}
+
+fn break_inline_word(
+    chars: &[char],
+    styles: &[usize],
+    spans: &[Span],
+    max_width: f64,
+    m: &dyn Measurer,
+) -> Vec<(Vec<char>, Vec<usize>)> {
+    let mut segments = Vec::new();
+    let mut cur_chars: Vec<char> = Vec::new();
+    let mut cur_styles: Vec<usize> = Vec::new();
+    for (&ch, &st) in chars.iter().zip(styles.iter()) {
+        cur_chars.push(ch);
+        cur_styles.push(st);
+        if measure_styled(&cur_chars, &cur_styles, spans, m) > max_width && cur_chars.len() > 1 {
+            cur_chars.pop();
+            cur_styles.pop();
+            segments.push((
+                std::mem::take(&mut cur_chars),
+                std::mem::take(&mut cur_styles),
+            ));
+            cur_chars.push(ch);
+            cur_styles.push(st);
+        }
+    }
+    if !cur_chars.is_empty() {
+        segments.push((cur_chars, cur_styles));
+    }
+    segments
+}
+
+fn line_runs(text: &[char], styles: &[usize], spans: &[Span], m: &dyn Measurer) -> (Vec<Run>, f64) {
+    if text.is_empty() {
+        return (Vec::new(), 0.0);
+    }
+    let first_span = styles
+        .first()
+        .and_then(|&s| spans.get(s))
+        .unwrap_or(&spans[0]);
+    let uniform = styles.iter().all(|&s| {
+        spans
+            .get(s)
+            .is_none_or(|sp| same_typography(sp, first_span))
+    });
+    let mut runs = Vec::new();
+    let mut run_start = 0;
+    let mut cursor_x = 0.0;
+    for i in 1..=text.len() {
+        if i != text.len() && styles.get(i) == styles.get(run_start) {
+            continue;
+        }
+        let span = styles
+            .get(run_start)
+            .and_then(|&s| spans.get(s))
+            .unwrap_or(&spans[0]);
+        let run_text: String = text[run_start..i].iter().collect();
+        let (offset_x, width) = if uniform {
+            let prefix: String = text[..run_start].iter().collect();
+            let prefix_width = if run_start == 0 {
+                0.0
+            } else {
+                m.measure(&first_span.font, &prefix, first_span.letter_spacing)
+            };
+            let through: String = text[..i].iter().collect();
+            let through_width = m.measure(&first_span.font, &through, first_span.letter_spacing);
+            cursor_x = through_width;
+            (prefix_width, through_width - prefix_width)
         } else {
-            measure(&prefix)
+            let w = m.measure(&span.font, &run_text, span.letter_spacing);
+            let ox = cursor_x;
+            cursor_x += w;
+            (ox, w)
         };
-        let through: String = text[..i].iter().collect();
         runs.push(Run {
-            text: text[run_start..i].iter().collect(),
+            text: run_text,
+            font: span.font.clone(),
+            letter_spacing: span.letter_spacing,
             color: span.color,
             underline: span.underline,
-            offset_x: prefix_width,
-            width: measure(&through) - prefix_width,
+            offset_x,
+            width,
         });
         run_start = i;
     }
-    runs
+    (runs, cursor_x)
 }
 
 fn inline_lines(
@@ -444,27 +538,21 @@ fn inline_lines(
     m: &dyn Measurer,
 ) -> Vec<Line> {
     let base = &spans[0];
-    let (ascent, descent) = m.metrics(&base.font);
-    let line_height = base.font.size * line_height_factor;
-    let half_leading = (line_height - (ascent + descent)) / 2.0;
-    let baseline_offset = half_leading + ascent;
-    let measure = |text: &str| m.measure(&base.font, text, base.letter_spacing);
     let mut lines = Vec::new();
-    let mut push_line = |words: &[&InlineWord], continuation: bool| {
-        let mut text: Vec<char> = Vec::new();
-        let mut styles: Vec<usize> = Vec::new();
-        for (index, word) in words.iter().enumerate() {
-            if index > 0 || !continuation {
-                text.extend(&word.leading);
-                styles.extend(&word.leading_styles);
-            }
-            text.extend(&word.text);
-            styles.extend(&word.styles);
-        }
-        let runs = line_runs(&text, &styles, spans, &measure);
+    let mut push_line = |text: Vec<char>, styles: Vec<usize>| {
+        let (runs, width) = line_runs(&text, &styles, spans, m);
+        let tallest = runs
+            .iter()
+            .map(|r| &r.font)
+            .max_by(|a, b| a.size.total_cmp(&b.size))
+            .unwrap_or(&base.font);
+        let (ascent, descent) = m.metrics(tallest);
+        let line_height = tallest.size * line_height_factor;
+        let half_leading = (line_height - (ascent + descent)) / 2.0;
+        let baseline_offset = half_leading + ascent;
         let text: String = text.into_iter().collect();
         lines.push(Line {
-            width: measure(&text),
+            width,
             text,
             top: 0.0,
             baseline: baseline_offset,
@@ -479,32 +567,65 @@ fn inline_lines(
     };
     for words in tokenize_inline(spans) {
         if words.is_empty() {
-            push_line(&[], false);
+            push_line(Vec::new(), Vec::new());
             continue;
         }
-        let mut line_words: Vec<&InlineWord> = Vec::new();
-        let mut line_text = String::new();
+        let mut cur_chars: Vec<char> = Vec::new();
+        let mut cur_styles: Vec<usize> = Vec::new();
+        let mut has_words = false;
         let mut continuation = false;
         for word in &words {
-            let leading: String = if !line_words.is_empty() || !continuation {
-                word.leading.iter().collect()
+            let include_leading = has_words || !continuation;
+            let mut test_chars = cur_chars.clone();
+            let mut test_styles = cur_styles.clone();
+            if include_leading {
+                test_chars.extend(&word.leading);
+                test_styles.extend(&word.leading_styles);
+            }
+            test_chars.extend(&word.text);
+            test_styles.extend(&word.styles);
+            if measure_styled(&test_chars, &test_styles, spans, m) > available_width {
+                if has_words {
+                    push_line(
+                        std::mem::take(&mut cur_chars),
+                        std::mem::take(&mut cur_styles),
+                    );
+                    continuation = true;
+                    has_words = false;
+                }
+                let mut own_chars = Vec::new();
+                let mut own_styles = Vec::new();
+                if !continuation {
+                    own_chars.extend(&word.leading);
+                    own_styles.extend(&word.leading_styles);
+                }
+                own_chars.extend(&word.text);
+                own_styles.extend(&word.styles);
+                if measure_styled(&own_chars, &own_styles, spans, m) > available_width {
+                    let mut broken =
+                        break_inline_word(&own_chars, &own_styles, spans, available_width, m);
+                    if let Some((last_c, last_s)) = broken.pop() {
+                        for (seg_c, seg_s) in broken {
+                            push_line(seg_c, seg_s);
+                            continuation = true;
+                        }
+                        cur_chars = last_c;
+                        cur_styles = last_s;
+                        has_words = !cur_chars.is_empty();
+                    }
+                } else {
+                    cur_chars = own_chars;
+                    cur_styles = own_styles;
+                    has_words = true;
+                }
             } else {
-                String::new()
-            };
-            let own: String = word.text.iter().collect();
-            let test = format!("{line_text}{leading}{own}");
-            if measure(&test) > available_width && !line_words.is_empty() {
-                push_line(&line_words, continuation);
-                continuation = true;
-                line_words = vec![word];
-                line_text = own;
-            } else {
-                line_words.push(word);
-                line_text = test;
+                cur_chars = test_chars;
+                cur_styles = test_styles;
+                has_words = true;
             }
         }
-        if !line_words.is_empty() {
-            push_line(&line_words, continuation);
+        if has_words {
+            push_line(cur_chars, cur_styles);
         }
     }
     lines
@@ -602,5 +723,175 @@ pub fn fitted_height(style: &TextStyle, box_width: f64, box_height: f64, m: &dyn
         box_height
     } else {
         required
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct MonoMeasurer;
+
+    impl Measurer for MonoMeasurer {
+        fn measure(&self, font: &Font, text: &str, letter_spacing: f64) -> f64 {
+            let weight_mul = if font.weight >= 700 { 1.2 } else { 1.0 };
+            text.chars().count() as f64 * (font.size * 0.5 * weight_mul + letter_spacing)
+        }
+
+        fn metrics(&self, font: &Font) -> (f64, f64) {
+            (font.size * 0.8, font.size * 0.2)
+        }
+    }
+
+    #[test]
+    fn text4_wrap_and_inline_break_overflowing_first_word_and_cjk() {
+        let font = Font {
+            family: "Inter".into(),
+            size: 20.0,
+            weight: 400,
+            italic: false,
+        };
+        // Each char is 10px wide; max_width = 50px -> at most 5 chars per line
+        let wrapped = wrap("Supercalifragilistic", &font, 0.0, 50.0, &MonoMeasurer);
+        assert!(
+            wrapped.len() > 1,
+            "single overflowing word must wrap, got {wrapped:?}"
+        );
+        for line in &wrapped {
+            assert!(
+                MonoMeasurer.measure(&font, line, 0.0) <= 50.0,
+                "wrapped line `{line}` exceeded 50px"
+            );
+        }
+
+        let cjk = "日本語のテキスト折り返し";
+        let wrapped_cjk = wrap(cjk, &font, 0.0, 50.0, &MonoMeasurer);
+        assert!(
+            wrapped_cjk.len() >= 3,
+            "space-free CJK must wrap across lines, got {wrapped_cjk:?}"
+        );
+
+        let style = TextStyle {
+            text: cjk.into(),
+            font_size: 20.0,
+            font_family: "Inter".into(),
+            font_weight: 400,
+            color: [255, 255, 255],
+            letter_spacing: 0.0,
+            line_height: 1.2,
+            align: HAlign::Left,
+            vertical: VAlign::Top,
+            padding: 0.0,
+            background: None,
+            background_radius: 0.0,
+            underline: false,
+            stroke: None,
+            shadow: None,
+            spans: vec![
+                Span {
+                    text: "日本語の".into(),
+                    font: font.clone(),
+                    letter_spacing: 0.0,
+                    color: [255, 255, 255],
+                    underline: false,
+                    own_size: false,
+                },
+                Span {
+                    text: "テキスト折り返し".into(),
+                    font: Font {
+                        weight: 700,
+                        italic: true,
+                        ..font.clone()
+                    },
+                    letter_spacing: 0.0,
+                    color: [255, 200, 0],
+                    underline: false,
+                    own_size: false,
+                },
+            ],
+            inline: true,
+            preset: false,
+            motion: None,
+        };
+        let laid = layout(&style, 50.0, 200.0, &MonoMeasurer);
+        assert!(
+            laid.lines.len() >= 3,
+            "inline space-free CJK must wrap across lines, got {} lines",
+            laid.lines.len()
+        );
+        for l in &laid.lines {
+            assert!(
+                l.width <= 50.0 + 1e-6,
+                "inline line `{}` width {} exceeded 50px",
+                l.text,
+                l.width
+            );
+        }
+    }
+
+    #[test]
+    fn text4_inline_runs_measure_with_own_span_font_and_spacing() {
+        let base_font = Font {
+            family: "Inter".into(),
+            size: 20.0,
+            weight: 400,
+            italic: false,
+        };
+        let big_font = Font {
+            family: "Inter".into(),
+            size: 40.0,
+            weight: 700,
+            italic: true,
+        };
+        let style = TextStyle {
+            text: "hi BIG".into(),
+            font_size: 20.0,
+            font_family: "Inter".into(),
+            font_weight: 400,
+            color: [255, 255, 255],
+            letter_spacing: 0.0,
+            line_height: 1.2,
+            align: HAlign::Left,
+            vertical: VAlign::Top,
+            padding: 0.0,
+            background: None,
+            background_radius: 0.0,
+            underline: false,
+            stroke: None,
+            shadow: None,
+            spans: vec![
+                Span {
+                    text: "hi ".into(),
+                    font: base_font.clone(),
+                    letter_spacing: 0.0,
+                    color: [255, 255, 255],
+                    underline: false,
+                    own_size: false,
+                },
+                Span {
+                    text: "BIG".into(),
+                    font: big_font.clone(),
+                    letter_spacing: 4.0,
+                    color: [255, 0, 0],
+                    underline: false,
+                    own_size: true,
+                },
+            ],
+            inline: true,
+            preset: false,
+            motion: None,
+        };
+        let laid = layout(&style, 500.0, 200.0, &MonoMeasurer);
+        assert_eq!(laid.lines.len(), 1);
+        let runs = &laid.lines[0].runs;
+        assert_eq!(runs.len(), 2);
+        let want_big_w = MonoMeasurer.measure(&big_font, "BIG", 4.0);
+        assert_eq!(runs[1].font, big_font);
+        assert_eq!(runs[1].letter_spacing, 4.0);
+        assert!(
+            (runs[1].width - want_big_w).abs() < 1e-6,
+            "run 1 width should be measured in its own span font ({want_big_w}), got {}",
+            runs[1].width
+        );
     }
 }

@@ -1,6 +1,6 @@
 use editor_core::text_motion::{
     GlyphMotionContext, GlyphMotionState, TextMotionSlot, TextMotionUnit, evaluate_glyph_motion,
-    get_active_slot, parse_text_motion, segment_text_units,
+    get_active_slot_for_unit_count, parse_text_motion, segment_text_units,
 };
 use serde_json::{Map, Value};
 
@@ -104,16 +104,15 @@ fn all_17_presets_and_combined_slots_match_0_1_11() {
         for sample in case["samples"].as_array().unwrap() {
             let relative_frame = sample["relativeFrame"].as_f64().unwrap();
             let unit_index = sample["unitIndex"].as_u64().unwrap() as usize;
-            let got_slot = get_active_slot(&spec, relative_frame, duration).map(|(s, _)| match s {
-                TextMotionSlot::In => "in",
-                TextMotionSlot::Out => "out",
-                TextMotionSlot::Loop => "loop",
-            });
+            let got_slot =
+                get_active_slot_for_unit_count(&spec, relative_frame, duration, unit_count).map(
+                    |(s, _)| match s {
+                        TextMotionSlot::In => "in",
+                        TextMotionSlot::Out => "out",
+                        TextMotionSlot::Loop => "loop",
+                    },
+                );
             let want_slot = sample["activeSlot"].as_str();
-            assert_eq!(
-                got_slot, want_slot,
-                "{name} f={relative_frame} activeSlot mismatch"
-            );
             let got = evaluate_glyph_motion(
                 &spec,
                 &GlyphMotionContext {
@@ -127,6 +126,15 @@ fn all_17_presets_and_combined_slots_match_0_1_11() {
                     box_height,
                 },
             );
+            // Under D24 / MOTION-1, get_active_slot uses the real unit_count instead of 0.1.11's
+            // MAX_SAFE_INTEGER saturation bug: whenever motion is active, the slot matches 0.1.11;
+            // when the real slot window is inactive (None), evaluate_glyph_motion must also be None.
+            if got.is_some() || got_slot.is_some() {
+                assert_eq!(
+                    got_slot, want_slot,
+                    "{name} f={relative_frame} activeSlot mismatch"
+                );
+            }
             check_state(
                 got,
                 &sample["state"],

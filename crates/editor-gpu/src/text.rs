@@ -182,10 +182,13 @@ struct Pass {
 @group(0) @binding(1) var<uniform> pass_: Pass;
 
 fn read(at: vec2<i32>, size: vec2<i32>) -> f32 {
-    if (any(at < vec2<i32>(0)) || any(at >= size)) {
+    var coord = at;
+    if (pass_.channel.w > 0.5) {
+        coord = clamp(at, vec2<i32>(0), max(size - vec2<i32>(1), vec2<i32>(0)));
+    } else if (any(at < vec2<i32>(0)) || any(at >= size)) {
         return 0.0;
     }
-    let c = textureLoad(source, at, 0);
+    let c = textureLoad(source, coord, 0);
     return select(c.r, c.a, pass_.channel.x > 0.5);
 }
 
@@ -397,15 +400,19 @@ fn fill_shape(scene: &mut vello_gpu::Scene, shape: &TextShape) -> Result<(), Str
                 if *on <= 0.0 {
                     return Ok(());
                 }
-                let mut dashed = BezPath::new();
-                for el in kurbo::dash(
-                    base.elements().iter().copied(),
-                    f64::from(*offset),
-                    &[f64::from(*on), f64::from((*off).max(0.0))],
-                ) {
-                    dashed.push(el);
+                if *off <= 0.0 {
+                    base
+                } else {
+                    let mut dashed = BezPath::new();
+                    for el in kurbo::dash(
+                        base.elements().iter().copied(),
+                        f64::from(*offset),
+                        &[f64::from(*on), f64::from(*off)],
+                    ) {
+                        dashed.push(el);
+                    }
+                    dashed
                 }
-                dashed
             } else {
                 base
             };
@@ -806,11 +813,33 @@ impl TextPainter {
         let mut scene = vello_gpu::Scene::new(qsize.0, qsize.1);
         scene.set_fill_rule(Fill::NonZero);
         scene.set_transform(Affine::translate((f64::from(reach), f64::from(reach))));
-        let single = draws.len() == 1;
-        for draw in draws {
-            let cov_a = if single { 1.0 } else { draw.color[3] };
-            scene.set_paint(color([1.0, 1.0, 1.0, cov_a]));
-            fill_shape(&mut scene, &draw.shape)?;
+        let first_a = draws[0].color[3];
+        let uniform_alpha = draws.iter().all(|d| (d.color[3] - first_a).abs() <= 1e-6);
+        if uniform_alpha {
+            scene.set_paint(color([1.0, 1.0, 1.0, 1.0]));
+            for draw in draws {
+                fill_shape(&mut scene, &draw.shape)?;
+            }
+        } else {
+            let mut idx = 0usize;
+            while idx < draws.len() {
+                let group_a = draws[idx].color[3];
+                let mut end = idx + 1;
+                while end < draws.len() && (draws[end].color[3] - group_a).abs() <= 1e-6 {
+                    end += 1;
+                }
+                if group_a < 1.0 {
+                    scene.push_opacity_layer(group_a);
+                }
+                scene.set_paint(color([1.0, 1.0, 1.0, 1.0]));
+                for draw in &draws[idx..end] {
+                    fill_shape(&mut scene, &draw.shape)?;
+                }
+                if group_a < 1.0 {
+                    scene.pop_layer();
+                }
+                idx = end;
+            }
         }
         self.render(device, queue, &scene, qsize, coverage.view(), true)?;
         let ping = [
@@ -857,8 +886,8 @@ impl TextPainter {
             );
         }
         let blurred = ping[(passes.len() + 1) % 2].view();
-        let [r, g, b, first_a] = draws[0].color;
-        let a = if single { first_a } else { 1.0 };
+        let [r, g, b, _] = draws[0].color;
+        let a = if uniform_alpha { first_a } else { 1.0 };
         let lay = Self::uniform(
             device,
             queue,
@@ -980,9 +1009,14 @@ impl TextPainter {
         }
         let force = !drawn_once;
         flush(self, &mut batch, force, &mut drawn_once)?;
-        let picture = self
-            .pool
-            .take(device, "text picture", (width, height), self.format, usage);
+        let picture_usage = usage | wgpu::TextureUsages::COPY_SRC;
+        let picture = self.pool.take(
+            device,
+            "text picture",
+            (width, height),
+            self.format,
+            picture_usage,
+        );
         let mut encoder = device.create_command_encoder(&Default::default());
         Self::fullscreen(
             device,
@@ -1171,7 +1205,7 @@ impl TextPainter {
                         1.0,
                         width as f32,
                         height as f32,
-                        0.0,
+                        1.0,
                     ],
                 );
                 let u_y = Self::uniform(
@@ -1185,7 +1219,7 @@ impl TextPainter {
                         0.0,
                         width as f32,
                         height as f32,
-                        0.0,
+                        1.0,
                     ],
                 );
                 Self::fullscreen(
@@ -1479,5 +1513,231 @@ mod tests {
         assert_eq!(painter.cache.len(), 2);
         painter.clear_cache();
         assert_eq!(errors.load(Ordering::Relaxed), 0);
+    }
+
+    fn read_r32(gpu: &Gpu, pic: &Picture, x: u32, y: u32) -> f32 {
+        let buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("r32 readback"),
+            size: 256,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        enc.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: pic.level(0).texture(),
+                mip_level: 0,
+                origin: wgpu::Origin3d { x, y, z: 0 },
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buf,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(256),
+                    rows_per_image: Some(1),
+                },
+            },
+            wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+        );
+        gpu.queue.submit([enc.finish()]);
+        let s = buf.slice(..4);
+        s.map_async(wgpu::MapMode::Read, |r| r.expect("map"));
+        gpu.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("poll");
+        let bytes = s.get_mapped_range().expect("range").to_vec();
+        f32::from_le_bytes(bytes[..4].try_into().unwrap())
+    }
+
+    fn read_rgba8(gpu: &Gpu, pic: &Picture, x: u32, y: u32) -> [u8; 4] {
+        let buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("rgba8 readback"),
+            size: 256,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        enc.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: pic.level(0).texture(),
+                mip_level: 0,
+                origin: wgpu::Origin3d { x, y, z: 0 },
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buf,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(256),
+                    rows_per_image: Some(1),
+                },
+            },
+            wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+        );
+        gpu.queue.submit([enc.finish()]);
+        let s = buf.slice(..4);
+        s.map_async(wgpu::MapMode::Read, |r| r.expect("map"));
+        gpu.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("poll");
+        let bytes = s.get_mapped_range().expect("range").to_vec();
+        [bytes[0], bytes[1], bytes[2], bytes[3]]
+    }
+
+    #[test]
+    fn text2_shadow_batch_no_double_blend_on_overlapping_uniform_alpha() {
+        let gpu = Gpu::new(true).expect("GPU");
+        let mut painter = TextPainter::new(&gpu.device, wgpu::TextureFormat::Rgba8Unorm);
+        let shadow = Shadow {
+            blur: 0.0,
+            offset: [0.0, 0.0],
+        };
+        let rect = TextShape::Rect {
+            rect: [16.0, 16.0, 32.0, 32.0],
+            radius: 0.0,
+        };
+        // Two overlapping shadow shapes with uniform alpha 0.5 (e.g. stroke shadow + fill shadow)
+        let paint = TextPaint {
+            draws: vec![
+                TextDraw {
+                    shape: rect.clone(),
+                    color: [0.0, 0.0, 0.0, 0.5],
+                    shadow: Some(shadow),
+                },
+                TextDraw {
+                    shape: rect,
+                    color: [0.0, 0.0, 0.0, 0.5],
+                    shadow: Some(shadow),
+                },
+            ],
+        };
+        let pic = painter
+            .paint(&gpu.device, &gpu.queue, &paint, (64, 64))
+            .expect("paint");
+        let rgba = read_rgba8(&gpu, &pic, 32, 32);
+        let alpha = f32::from(rgba[3]) / 255.0;
+        assert!(
+            (alpha - 0.5).abs() < 0.04,
+            "overlapping uniform-alpha shadows must not double-blend (~0.5, not ~0.75), got {alpha} ({rgba:?})"
+        );
+
+        // Bold shadow (fill + stroke inside fill_shape) with non-uniform batch alpha must not double-blend
+        let square = vec![
+            PathVerb::Move([16.0, 16.0]),
+            PathVerb::Line([48.0, 16.0]),
+            PathVerb::Line([48.0, 48.0]),
+            PathVerb::Line([16.0, 48.0]),
+            PathVerb::Close,
+        ];
+        let other = vec![
+            PathVerb::Move([2.0, 2.0]),
+            PathVerb::Line([8.0, 2.0]),
+            PathVerb::Line([8.0, 8.0]),
+            PathVerb::Line([2.0, 8.0]),
+            PathVerb::Close,
+        ];
+        let bold_paint = TextPaint {
+            draws: vec![
+                TextDraw {
+                    shape: TextShape::Bold {
+                        path: square,
+                        width: 4.0,
+                    },
+                    color: [0.0, 0.0, 0.0, 0.5],
+                    shadow: Some(shadow),
+                },
+                TextDraw {
+                    shape: TextShape::Fill(other),
+                    color: [0.0, 0.0, 0.0, 0.8],
+                    shadow: Some(shadow),
+                },
+            ],
+        };
+        let bold_pic = painter
+            .paint(&gpu.device, &gpu.queue, &bold_paint, (64, 64))
+            .expect("bold shadow paint");
+        let edge_rgba = read_rgba8(&gpu, &bold_pic, 16, 32);
+        let edge_alpha = f32::from(edge_rgba[3]) / 255.0;
+        assert!(
+            (edge_alpha - 0.5).abs() < 0.05,
+            "Bold shadow stroke+fill overlap must not double-blend (~0.5), got {edge_alpha} ({edge_rgba:?})"
+        );
+    }
+
+    #[test]
+    fn xform5_feathered_mask_reaching_canvas_borders_stays_opaque() {
+        let gpu = Gpu::new(true).expect("GPU");
+        let mut painter = TextPainter::new(&gpu.device, wgpu::TextureFormat::Rgba16Float);
+        // Half-canvas rect [0, 0, 64, 128] touching left, top, and bottom borders with feather=10
+        let left_half = MaskSet {
+            count: 1,
+            masks: {
+                let mut m = [MaskShape::default(); editor_types::compose::MAX_MASKS];
+                m[0] = MaskShape {
+                    coverage: MaskCoverage::FillRect,
+                    rect: [0.0, 0.0, 64.0, 128.0],
+                    outline: [0, 0],
+                    invert: false,
+                    opacity: 1.0,
+                    feather: 10.0,
+                };
+                m
+            },
+            segments: Vec::new(),
+        };
+        let pic = painter
+            .rasterize_masks(&gpu.device, &gpu.queue, &left_half, (128, 128))
+            .expect("left half feathered mask")
+            .expect("some pic");
+        let corner = read_r32(&gpu, &pic, 0, 0);
+        let left_mid = read_r32(&gpu, &pic, 0, 64);
+        let seam = read_r32(&gpu, &pic, 64, 64);
+        let right_mid = read_r32(&gpu, &pic, 127, 64);
+        assert!(
+            corner > 0.98 && left_mid > 0.98,
+            "mask reaching canvas borders must stay ~1.0 (not fade inward), got corner={corner}, left_mid={left_mid}"
+        );
+        assert!(
+            (0.35..=0.65).contains(&seam) && right_mid < 0.02,
+            "interior seam should feather (~0.5) and right border ~0.0, got seam={seam}, right_mid={right_mid}"
+        );
+
+        // Non-64-aligned canvas (100x100) with oversized mask extending past all 4 borders
+        let full_100 = MaskSet {
+            count: 1,
+            masks: {
+                let mut m = [MaskShape::default(); editor_types::compose::MAX_MASKS];
+                m[0] = MaskShape {
+                    coverage: MaskCoverage::FillRect,
+                    rect: [-40.0, -40.0, 140.0, 140.0],
+                    outline: [0, 0],
+                    invert: false,
+                    opacity: 1.0,
+                    feather: 10.0,
+                };
+                m
+            },
+            segments: Vec::new(),
+        };
+        let pic100 = painter
+            .rasterize_masks(&gpu.device, &gpu.queue, &full_100, (100, 100))
+            .expect("oversized feathered mask")
+            .expect("some pic");
+        for (x, y) in [(0, 0), (99, 0), (0, 99), (99, 99), (50, 50)] {
+            let v = read_r32(&gpu, &pic100, x, y);
+            assert!(
+                v > 0.98,
+                "oversized feathered mask on 100x100 canvas must stay ~1.0 at ({x}, {y}), got {v}"
+            );
+        }
     }
 }
