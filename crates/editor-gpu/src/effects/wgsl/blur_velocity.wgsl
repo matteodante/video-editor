@@ -1,4 +1,4 @@
-struct U { fw: u32, fh: u32, mode: u32, pad: u32, rx: f32, ry: f32, sigma: f32, pad2: f32 }
+struct U { fw: u32, fh: u32, mode: u32, pad: u32, rx: f32, ry: f32, sigma: f32, phase: f32 }
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var<storage, read> beforeForward: array<vec2f>;
 @group(0) @binding(2) var<storage, read> beforeBackward: array<vec2f>;
@@ -38,6 +38,29 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
   } else if (u.mode == 2u) {
     let B = beforeBackward[i] * r;
     out = vec4f(-B, B);
+  } else if (u.mode == 3u) {
+    let p = vec2f(g.xy);
+    let t = clamp(u.phase, 0.0, 1.0);
+    let s2 = u.sigma * u.sigma;
+    var v = mix(beforeForward[i], -afterBackward[i], t);
+    for (var iter = 0u; iter < 2u; iter++) {
+      let q0 = p - t * v;
+      let q1 = p + (1.0 - t) * v;
+      let v0 = bilinear_before_forward(q0);
+      let v1 = -bilinear_after_backward(q1);
+      let e0 = length((v0 + bilinear_after_backward(q0 + v0)) * r);
+      let e1 = length((-v1 + bilinear_before_forward(q1 - v1)) * r);
+      let w0 = (1.0 - t) * exp(-e0 * e0 / s2);
+      let w1 = t * exp(-e1 * e1 / s2);
+      let ws = w0 + w1;
+      if (ws > 1e-4) {
+        v = (w0 * v0 + w1 * v1) / ws;
+      } else {
+        v = mix(v0, v1, t);
+      }
+    }
+    let V = v * r;
+    out = vec4f(V, -V);
   } else {
     let p = vec2f(g.xy);
     let F = afterForward[i] * r;

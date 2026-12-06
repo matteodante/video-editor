@@ -181,14 +181,23 @@ pub fn plan_motion_blur(
             flow_phase: None,
         });
     }
-    let open = start_frame;
-    let close = open + duration;
+    // Center the shutter window symmetrically around `start_frame` (AE default shutterPhase = -shutterAngle / 2)
+    // and intersect against each source frame's symmetric VectorBlur support [k - 0.5, k + 0.5].
+    let open = start_frame - duration / 2.0;
+    let close = start_frame + duration / 2.0;
+    let sample_first = (open + 0.5).floor() as i64;
+    let sample_last = (close + 0.5).ceil() as i64 - 1;
     let mut overlaps: Vec<(i64, f64)> = Vec::new();
-    for source_frame in first_frame..=last_frame {
-        let overlap = ((source_frame + 1) as f64).min(close) - (source_frame as f64).max(open);
-        if overlap > 0.0 {
+    for source_frame in sample_first..=sample_last {
+        let frame_lo = source_frame as f64 - 0.5;
+        let frame_hi = source_frame as f64 + 0.5;
+        let overlap = frame_hi.min(close) - frame_lo.max(open);
+        if overlap > 1e-12 {
             overlaps.push((source_frame, overlap));
         }
+    }
+    if overlaps.is_empty() {
+        overlaps.push((start_frame.round() as i64, duration));
     }
     let total = overlaps.iter().fold(0.0, |sum, (_, overlap)| sum + overlap);
     let samples = overlaps
@@ -206,4 +215,53 @@ pub fn plan_motion_blur(
         samples,
         flow_phase: None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::time::Rate;
+    use crate::timeline::position::ClipTiming;
+
+    #[test]
+    fn centered_shutter_is_symmetric_around_frame_instant_with_zero_phase_lag() {
+        let clip = ClipTiming {
+            curve_kind: true,
+            source_start: Some(0.0),
+            source_end: None,
+            source_rate: None,
+            speed: Some(4.0),
+            speed_curve: None,
+            remainder: None,
+            reversed: false,
+            duration_in_frames: None,
+        };
+        // Timeline frame 1 at 4x -> start_frame = 4.0, end_frame = 8.0.
+        // 180° shutter -> duration = 2.0, centered window [3.0, 5.0].
+        // Intersecting with symmetric VectorBlur intervals [k - 0.5, k + 0.5]:
+        //   k = 3: [3.0, 3.5] -> extent 0.5, weight 0.25
+        //   k = 4: [3.5, 4.5] -> extent 1.0, weight 0.50
+        //   k = 5: [4.5, 5.0] -> extent 0.5, weight 0.25
+        let plan = plan_motion_blur(&clip, 1, Rate::new(30, 1), 180.0, None).expect("plan");
+        assert_eq!(plan.samples.len(), 3, "samples: {:?}", plan.samples);
+        assert_eq!(plan.samples[0].source_frame, 3);
+        assert_eq!(plan.samples[1].source_frame, 4);
+        assert_eq!(plan.samples[2].source_frame, 5);
+        assert!((plan.samples[0].weight - 0.25).abs() < 1e-9);
+        assert!((plan.samples[1].weight - 0.50).abs() < 1e-9);
+        assert!((plan.samples[2].weight - 0.25).abs() < 1e-9);
+        assert!((plan.samples[0].extent - 0.5).abs() < 1e-9);
+        assert!((plan.samples[1].extent - 1.0).abs() < 1e-9);
+        assert!((plan.samples[2].extent - 0.5).abs() < 1e-9);
+        let center: f64 = plan
+            .samples
+            .iter()
+            .map(|s| s.source_frame as f64 * s.weight)
+            .sum();
+        assert!(
+            (center - plan.start_frame).abs() < 1e-9,
+            "shutter center {center} lagged behind start_frame {}",
+            plan.start_frame
+        );
+    }
 }

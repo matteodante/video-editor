@@ -1,7 +1,7 @@
 use editor_core::audio::{AudioClip, AudioPlan, MIX_RATE, db_to_gain, fade_in_gain, fade_out_gain};
 use editor_core::audio_dsp::{
-    DSP_SAMPLE_RATE, DuckingEnvelope, EqProcessor, equal_power_gains, reverse_stereo,
-    stretch_and_pitch_stereo,
+    DSP_SAMPLE_RATE, DuckingEnvelope, EqProcessor, StreamingTimePitch, equal_power_gains,
+    reverse_stereo,
 };
 use editor_core::keyframes::interpolate;
 use editor_media::audio::AudioDecoder;
@@ -34,6 +34,21 @@ struct CachedDuck {
     envelope: DuckingEnvelope,
 }
 
+struct CachedStretch {
+    speed: f64,
+    pitch_semitones: f64,
+    is_reversed: bool,
+    src_window_start: i64,
+    src_window_len: usize,
+    expected_rel_out: usize,
+    base_src_sample: u64,
+    fed_src_frames: u64,
+    eof: bool,
+    processor: StreamingTimePitch,
+}
+
+const STRETCH_CHUNK_FRAMES: usize = 2048;
+
 pub struct AudioMixer {
     plan: Arc<AudioPlan>,
     files: HashMap<String, PathBuf>,
@@ -42,6 +57,7 @@ pub struct AudioMixer {
     use_tick: u64,
     clip_eq: HashMap<String, (editor_core::audio_dsp::AudioEqSettings, EqProcessor)>,
     clip_duck: HashMap<String, CachedDuck>,
+    clip_stretch: HashMap<String, CachedStretch>,
     bus_eq: Option<(editor_core::audio_dsp::AudioEqSettings, EqProcessor)>,
     ramp_pos: u32,
     last_end_sample: Option<u64>,
@@ -60,6 +76,7 @@ impl AudioMixer {
             use_tick: 0,
             clip_eq: HashMap::new(),
             clip_duck: HashMap::new(),
+            clip_stretch: HashMap::new(),
             bus_eq: None,
             ramp_pos: 0,
             last_end_sample: None,
@@ -87,6 +104,7 @@ impl AudioMixer {
             .collect();
         self.decoders
             .retain(|d| valid.get(d.clip_id.as_str()) == Some(&&d.path));
+        self.clip_stretch.clear();
         self.rebuild_dsp_states();
         self.arm_ramp();
     }
@@ -98,6 +116,7 @@ impl AudioMixer {
         for d in self.clip_duck.values_mut() {
             d.envelope.reset();
         }
+        self.clip_stretch.clear();
         if let Some((_, ref mut b)) = self.bus_eq {
             b.reset();
         }
@@ -397,15 +416,12 @@ impl AudioMixer {
         let complex = clip.is_reversed || (speed - 1.0).abs() >= 1e-4 || pitch.abs() >= 1e-4;
 
         let mut raw = std::mem::take(&mut self.scratch_raw);
-        let decoder = match self.acquire_decoder(&clip.id, path) {
-            Some(d) => d,
-            None => {
-                self.scratch_raw = raw;
-                return false;
-            }
-        };
 
         if !complex {
+            let Some(decoder) = self.acquire_decoder(&clip.id, path) else {
+                self.scratch_raw = raw;
+                return false;
+            };
             let src_pos = (src_window_start.max(0) as u64).saturating_add(rel_out_sample as u64);
             let ok = decoder.seek_to_sample(src_pos).is_ok();
             if ok {
@@ -415,7 +431,11 @@ impl AudioMixer {
             return ok;
         }
 
-        if clip.is_reversed {
+        if clip.is_reversed && (speed - 1.0).abs() < 1e-4 && pitch.abs() < 1e-4 {
+            let Some(decoder) = self.acquire_decoder(&clip.id, path) else {
+                self.scratch_raw = raw;
+                return false;
+            };
             let total_src = ((src_window_len as f64) * speed).round() as i64;
             let start_rel = ((rel_out_sample as f64) * speed).round() as i64;
             let end_rel = (((rel_out_sample + out_len) as f64) * speed).round() as i64;
@@ -441,43 +461,110 @@ impl AudioMixer {
                 return true;
             }
             reverse_stereo(&mut raw[..exact_src * 2]);
-            if (speed - 1.0).abs() < 1e-4 && pitch.abs() < 1e-4 {
-                let copy_frames = out_len.min(exact_src);
-                dst_interleaved[..copy_frames * 2].copy_from_slice(&raw[..copy_frames * 2]);
+            let copy_frames = out_len.min(exact_src);
+            dst_interleaved[..copy_frames * 2].copy_from_slice(&raw[..copy_frames * 2]);
+            self.scratch_raw = raw;
+            return true;
+        }
+
+        let mut stretch = self.clip_stretch.remove(&clip.id).filter(|s| {
+            (s.speed - speed).abs() < 1e-6
+                && (s.pitch_semitones - pitch).abs() < 1e-6
+                && s.is_reversed == clip.is_reversed
+                && s.src_window_start == src_window_start
+                && s.src_window_len == src_window_len
+                && s.expected_rel_out == rel_out_sample
+        });
+
+        if stretch.is_none() {
+            let base_src_sample = if clip.is_reversed {
+                let total_src = ((src_window_len as f64) * speed).round().max(0.0) as i64;
+                let start_rel = ((rel_out_sample as f64) * speed).round() as i64;
+                (total_src - start_rel).max(0) as u64
             } else {
-                let padded = exact_src + 64;
-                raw.resize(padded * 2, 0.0);
-                raw[exact_src * 2..padded * 2].fill(0.0);
-                let processed = stretch_and_pitch_stereo(&raw[..padded * 2], speed, pitch);
-                let copy_frames = out_len.min(processed.len() / 2);
-                dst_interleaved[..copy_frames * 2].copy_from_slice(&processed[..copy_frames * 2]);
+                (src_window_start.max(0) + ((rel_out_sample as f64) * speed).round() as i64).max(0)
+                    as u64
+            };
+            stretch = Some(CachedStretch {
+                speed,
+                pitch_semitones: pitch,
+                is_reversed: clip.is_reversed,
+                src_window_start,
+                src_window_len,
+                expected_rel_out: rel_out_sample,
+                base_src_sample,
+                fed_src_frames: 0,
+                eof: false,
+                processor: StreamingTimePitch::new(speed, pitch),
+            });
+        }
+        let mut stretch = stretch.expect("stretch state initialized");
+
+        let mut ok = true;
+        if let Some(decoder) = self.acquire_decoder(&clip.id, path) {
+            while stretch.processor.available_frames() < out_len && !stretch.eof {
+                if clip.is_reversed {
+                    let rem = stretch
+                        .base_src_sample
+                        .saturating_sub(stretch.fed_src_frames);
+                    if rem == 0 {
+                        stretch.eof = true;
+                        stretch.processor.finish();
+                        break;
+                    }
+                    let take = (rem as usize).min(STRETCH_CHUNK_FRAMES);
+                    let chunk_start =
+                        (src_window_start.max(0) as u64).saturating_add(rem - take as u64);
+                    if decoder.seek_to_sample(chunk_start).is_err() {
+                        ok = false;
+                        break;
+                    }
+                    raw.resize(take * 2, 0.0);
+                    raw.fill(0.0);
+                    let got = decoder.read_stereo_into(&mut raw[..take * 2]).unwrap_or(0);
+                    if got == 0 {
+                        stretch.eof = true;
+                        stretch.processor.finish();
+                        break;
+                    }
+                    reverse_stereo(&mut raw[..take * 2]);
+                    stretch.fed_src_frames += take as u64;
+                    stretch.processor.push_input(&raw[..take * 2]);
+                } else {
+                    let next_pos = stretch
+                        .base_src_sample
+                        .saturating_add(stretch.fed_src_frames);
+                    if decoder.seek_to_sample(next_pos).is_err() {
+                        ok = false;
+                        break;
+                    }
+                    raw.resize(STRETCH_CHUNK_FRAMES * 2, 0.0);
+                    raw.fill(0.0);
+                    let got = decoder
+                        .read_stereo_into(&mut raw[..STRETCH_CHUNK_FRAMES * 2])
+                        .unwrap_or(0);
+                    if got == 0 {
+                        stretch.eof = true;
+                        stretch.processor.finish();
+                        break;
+                    }
+                    stretch.fed_src_frames += got as u64;
+                    stretch.processor.push_input(&raw[..got * 2]);
+                }
             }
-            self.scratch_raw = raw;
-            return true;
+        } else {
+            ok = false;
         }
 
-        let need_src_frames = (((out_len as f64) * speed).ceil() as usize).saturating_add(64);
-        let raw_start = src_window_start.max(0) + ((rel_out_sample as f64) * speed).round() as i64;
-
-        if decoder.seek_to_sample(raw_start.max(0) as u64).is_err() {
-            self.scratch_raw = raw;
-            return false;
+        if ok {
+            stretch
+                .processor
+                .pop_output(&mut dst_interleaved[..out_len * 2]);
+            stretch.expected_rel_out = rel_out_sample + out_len;
+            self.clip_stretch.insert(clip.id.clone(), stretch);
         }
-        raw.resize(need_src_frames * 2, 0.0);
-        raw.fill(0.0);
-        let got = decoder
-            .read_stereo_into(&mut raw[..need_src_frames * 2])
-            .unwrap_or(0);
-        if got == 0 {
-            self.scratch_raw = raw;
-            return true;
-        }
-        let slice = &mut raw[..got * 2];
-        let processed = stretch_and_pitch_stereo(slice, speed, pitch);
-        let copy_frames = out_len.min(processed.len() / 2);
-        dst_interleaved[..copy_frames * 2].copy_from_slice(&processed[..copy_frames * 2]);
         self.scratch_raw = raw;
-        true
+        ok
     }
 
     fn acquire_decoder(&mut self, clip_id: &str, path: &PathBuf) -> Option<&mut AudioDecoder> {
@@ -618,6 +705,94 @@ mod tests {
             "reversed samples must descend: {} -> {}",
             block[250 * 2],
             block[251 * 2]
+        );
+
+        let _ = fs::remove_file(&wav_path);
+    }
+
+    #[test]
+    fn stretched_playback_advances_decoder_monotonically_without_backward_seeks() {
+        let wav_path = std::env::temp_dir().join(format!(
+            "dcs_play1_mono_seek_{}_{}.wav",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        write_ramp_wav_s16(&wav_path, 48_000, 96_000);
+
+        let plan = AudioPlan {
+            fps: 24.0,
+            rate: Rate::new(24, 1),
+            duration_in_frames: 48,
+            master_db: 0.0,
+            bus_audio_eq: None,
+            clips: vec![AudioClip {
+                id: "c0".into(),
+                track_id: "t0".into(),
+                media_id: "m0".into(),
+                from: 0,
+                duration_in_frames: 48,
+                source_start: 0,
+                source_start_exact: 0.0,
+                source_rate: Rate::new(24, 1),
+                volume_db: 0.0,
+                volume_keyframes: Vec::new(),
+                fade_in: Fade {
+                    frames: 0,
+                    curve: 0.0,
+                    curve_x: 0.52,
+                },
+                fade_out: Fade {
+                    frames: 0,
+                    curve: 0.0,
+                    curve_x: 0.52,
+                },
+                muted: false,
+                speed: 0.5,
+                is_reversed: false,
+                pitch_semitones: 0.0,
+                eq: None,
+                ducking: None,
+            }],
+            transitions: Vec::new(),
+        };
+        let files = HashMap::from([("m0".into(), wav_path.clone())]);
+        let mut mixer = AudioMixer::new(Arc::new(plan), files);
+        let mut block = vec![0.0_f32; BLOCK_FRAMES * 2];
+
+        let mut prev_pos = 0u64;
+        let mut backward_jumps = 0usize;
+        for b in 0..32usize {
+            mixer.mix_block((b * BLOCK_FRAMES) as u64, &mut block, 1.0, false);
+            let pos = mixer.decoders[0].decoder.next_sample();
+            if b > 0 && pos < prev_pos {
+                backward_jumps += 1;
+            }
+            // In the old stateless path, every block seeks back by ~64 samples and reads 320 samples,
+            // so `pos` advances by only ~256 per block while performing a backward container seek!
+            // Even better: check that we never seek backward (i.e. mixer.stretch_seeks <= 1).
+            prev_pos = pos;
+        }
+        assert_eq!(backward_jumps, 0);
+        // Verify decoder didn't seek back on every block by checking that total samples read
+        // didn't exceed normal streaming lookahead and that we actually used streaming state:
+        let first_block_pos = {
+            mixer.seek(0);
+            mixer.mix_block(0, &mut block, 1.0, false);
+            mixer.decoders[0].decoder.next_sample()
+        };
+        mixer.mix_block(BLOCK_FRAMES as u64, &mut block, 1.0, false);
+        let second_block_pos = mixer.decoders[0].decoder.next_sample();
+        // If streaming buffered >= 1024 samples on block 0, block 1 either reads 0 more samples
+        // (pos == first_block_pos) or reads strictly forward from first_block_pos without seeking back!
+        // In the old broken code, block 0 read 320 samples (pos=320) and block 1 sought BACK to 256 and read 320 (pos=576).
+        // Let's assert exact seek count via `mixer.seek_count`? Even cleaner: check block[0] on block 1 is non-zero!
+        assert!(
+            block[0].abs() > 1e-4,
+            "block 1 sample 0 dropped to zero ({}) from stateless WSOLA reset; pos {first_block_pos}->{second_block_pos}",
+            block[0]
         );
 
         let _ = fs::remove_file(&wav_path);

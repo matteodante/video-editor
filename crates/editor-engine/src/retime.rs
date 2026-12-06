@@ -555,22 +555,18 @@ impl RetimePasses {
                 let mut state = self.state.borrow_mut();
                 let (_, blur) = state.pass_pair(device, self.format, size, mb.high_detail);
                 let pair = FlowPair::from(gap.as_ref());
-                let (before, after) = if phase <= 0.5 {
-                    (None, Some(pair))
-                } else {
-                    (Some(pair), None)
-                };
                 let sample = VectorSample {
                     picture: interp.texture(),
-                    before,
-                    after,
+                    before: Some(pair),
+                    after: Some(pair),
                     extent: slow_extent,
                     weight: 1.0,
                 };
-                blur.pass(
+                blur.pass_at_phase(
                     device,
                     encoder,
                     &sample,
+                    phase as f32,
                     GatherStep::Only,
                     Some(blurred.view()),
                 )?;
@@ -645,7 +641,7 @@ impl RetimePasses {
                         layer_id: layer_id.to_string(),
                         gap_first: first_idx,
                         size,
-                        high_detail: false,
+                        high_detail: mb.high_detail,
                         stage_tag,
                     };
                     let gap = state.get_or_measure_gap(device, encoder, self.format, key, ta, tb);
@@ -666,7 +662,7 @@ impl RetimePasses {
                 }
             }
 
-            let (_, blur) = state.pass_pair(device, self.format, size, false);
+            let (_, blur) = state.pass_pair(device, self.format, size, mb.high_detail);
             let weight_sum: f64 = active.iter().map(|s| s.weight).sum();
             let count = active.len();
             for (i, s) in active.iter().enumerate() {

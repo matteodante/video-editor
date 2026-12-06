@@ -561,7 +561,7 @@ impl<'a> Videos<'a> {
         }
         let tick = self.next_tick();
         let mut cache = self.frame_cache.borrow_mut();
-        let mut until = until.max(from + 1e-4);
+        let mut until = until.max(from + 2e-4);
         for existing in cache.iter_mut() {
             if existing.media_id != media_id || (existing.from - from).abs() < 1e-5 {
                 continue;
@@ -704,6 +704,7 @@ impl<'a> Videos<'a> {
         let mut streams = self.decoders.borrow_mut();
         let key = format!("{cache_key}\u{0}{layer}");
         let mut initial_decoded: Option<Frame> = None;
+        let mut prewarm_fallback: Option<Frame> = None;
         if !streams.contains_key(&key) {
             while streams.len() >= self.max_decoders {
                 let Some(lru_key) = streams
@@ -719,24 +720,30 @@ impl<'a> Videos<'a> {
             }
             if let Some(prewarmed) = self.take_prewarmed(&key, file) {
                 self.prewarm_hits.set(self.prewarm_hits.get() + 1);
-                let frame_step = prewarmed.forward.frame_duration().unwrap_or(1.0 / 30.0);
+                let ahead_pts = prewarmed.forward.ahead_pts_seconds();
+                let mut forward = prewarmed.forward;
+                if let Some(frame) = prewarmed.first_frame {
+                    let from = frame.info().pts as f64 * frame.info().time_base.as_f64();
+                    let matches_start = (prewarmed.start_seconds - seconds).abs() <= 1e-4
+                        || (from <= seconds + 1e-4
+                            && ahead_pts.is_some_and(|next_pts| seconds + 1e-4 < next_pts));
+                    if matches_start {
+                        initial_decoded = Some(frame);
+                    } else if seconds + 1e-4 < from {
+                        forward.forget();
+                    } else {
+                        prewarm_fallback = Some(frame);
+                    }
+                }
                 streams.insert(
                     key.clone(),
                     Stream {
-                        forward: prewarmed.forward,
+                        forward,
                         held: None,
                         before: None,
                         last_used: tick,
                     },
                 );
-                if let Some(frame) = prewarmed.first_frame {
-                    let from = frame.info().pts as f64 * frame.info().time_base.as_f64();
-                    let matches_start = (prewarmed.start_seconds - seconds).abs() <= 1e-4
-                        || (from <= seconds + 1e-4 && seconds < from + frame_step);
-                    if matches_start {
-                        initial_decoded = Some(frame);
-                    }
-                }
             } else {
                 let file_path =
                     file.ok_or_else(|| format!("the media `{cache_key}` has no file"))?;
@@ -762,34 +769,47 @@ impl<'a> Videos<'a> {
         let stream = streams.get_mut(&key).expect("stream present");
         stream.last_used = tick;
 
-        let decoded = if let Some(frame) = initial_decoded {
-            frame
-        } else {
-            if let (Some(b), Some(h)) = (&stream.before, &stream.held)
-                && seconds + 1e-4 >= b.from
-                && seconds + 1e-4 < h.from
-            {
-                return Ok(Some(b.frame.clone()));
-            }
-            match stream
-                .forward
-                .advance(seconds)
-                .map_err(|e| format!("the media `{cache_key}` at {seconds} s: {e}"))?
-            {
-                Advance::Nothing => return Ok(None),
-                Advance::Same => {
-                    return stream
-                        .held
-                        .as_ref()
-                        .map(|h| Some(h.frame.clone()))
-                        .ok_or_else(|| {
-                            format!("the media `{cache_key}` holds no frame to show again")
-                        });
+        let decoded =
+            if let Some(frame) = initial_decoded {
+                frame
+            } else {
+                if let (Some(b), Some(h)) = (&stream.before, &stream.held)
+                    && seconds + 1e-4 >= b.from
+                    && seconds + 1e-4 < h.from
+                {
+                    return Ok(Some(b.frame.clone()));
                 }
-                Advance::New(f) => f,
-            }
-        };
-        let frame_step = stream.forward.frame_duration().unwrap_or(1.0 / 30.0);
+                match stream
+                    .forward
+                    .advance(seconds)
+                    .map_err(|e| format!("the media `{cache_key}` at {seconds} s: {e}"))?
+                {
+                    Advance::Nothing => return Ok(None),
+                    Advance::Same => {
+                        if let Some(h) = stream.held.as_ref() {
+                            return Ok(Some(h.frame.clone()));
+                        }
+                        if let Some(fallback) = prewarm_fallback.take() {
+                            fallback
+                        } else {
+                            stream.forward.forget();
+                            match stream.forward.advance(seconds).map_err(|e| {
+                                format!("the media `{cache_key}` at {seconds} s: {e}")
+                            })? {
+                                Advance::New(f) => f,
+                                Advance::Nothing => return Ok(None),
+                                Advance::Same => {
+                                    return Err(format!(
+                                        "the media `{cache_key}` holds no frame to show again"
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                    Advance::New(f) => f,
+                }
+            };
+        let next_pts = stream.forward.ahead_pts_seconds();
         let info = *decoded.info();
         let from = info.pts as f64 * info.time_base.as_f64();
         let conversion = (self.convert)(info.format, info.color)
@@ -875,7 +895,10 @@ impl<'a> Videos<'a> {
             texture: Some(texture.clone()),
             offline: false,
         };
-        let until = from + frame_step;
+        let until = match next_pts {
+            Some(pts) if pts > from => pts,
+            _ => from + 2e-4,
+        };
         let replaced = stream.held.replace(Held {
             frame: frame.clone(),
             from,

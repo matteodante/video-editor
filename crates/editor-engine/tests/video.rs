@@ -6,6 +6,9 @@ use editor_gpu::device::Gpu;
 use editor_gpu::interop::{Importer, live_leases};
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::Mutex;
+
+static VIDEO_TEST_LOCK: Mutex<()> = Mutex::new(());
 
 const PROJECT: &str = r##"{"schemaVersion": 15, "id": "p", "name": "p",
   "metadata": {"width": 256, "height": 144, "fps": 30, "backgroundColor": "#000000"},
@@ -17,6 +20,7 @@ const PROJECT: &str = r##"{"schemaVersion": 15, "id": "p", "name": "p",
 
 #[test]
 fn a_video_frame_s_lease_lives_until_its_work_has_run() {
+    let _guard = VIDEO_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let gpu = Gpu::new(false).expect("the GPU");
     let importer = Importer::new(&gpu).expect("the importer");
     let project = Project::parse(PROJECT).expect("the project");
@@ -130,4 +134,156 @@ fn a_video_frame_s_lease_lives_until_its_work_has_run() {
         before,
         "every lease given back when the frames are let go"
     );
+}
+
+#[test]
+fn vfr_60fps_burst_frames_are_not_dropped_by_frame_cache() {
+    let _guard = VIDEO_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let gpu = Gpu::new(false).expect("gpu");
+    let importer = Importer::new(&gpu).expect("importer");
+    let vfr =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/testsrc2-256x144-vfr.mp4");
+    let videos = Videos::new(
+        &gpu.device,
+        &gpu.queue,
+        &importer,
+        HashMap::from([("m".into(), vfr)]),
+    );
+
+    let fetch = |t: f64| {
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        let frame = videos
+            .frame(&mut enc, "v", "m", t)
+            .expect("decode")
+            .expect("frame present");
+        gpu.queue.submit([enc.finish()]);
+        videos.retire(&gpu.queue);
+        frame
+    };
+
+    // Frames 20..40 of testsrc2-256x144-vfr.mp4 are at 60 fps (16.67 ms apart),
+    // while avg_frame_rate is ~32.7 fps (30.5 ms). Fetching t0 then t0 + 1/60s must NOT
+    // return a stale cache hit from t0.
+    let t0 = 20.0 / 30.0;
+    let t1 = t0 + 1.0 / 60.0;
+    let f0 = fetch(t0);
+    let hits_before = videos.cache_hits();
+    let f1 = fetch(t1);
+    assert_eq!(
+        videos.cache_hits(),
+        hits_before,
+        "60 fps VFR frame at {t1:.4}s was falsely served from t0={t0:.4}s cache entry"
+    );
+    assert!(
+        !std::rc::Rc::ptr_eq(
+            f0.texture.as_ref().expect("f0 tex"),
+            f1.texture.as_ref().expect("f1 tex")
+        ),
+        "t1 must return a distinct decoded frame texture"
+    );
+
+    // A timestamp strictly inside [t0, t1) should legitimately hit the cache.
+    let _f0_again = fetch(t0 + 0.005);
+    assert_eq!(
+        videos.cache_hits(),
+        hits_before + 1,
+        "timestamp within actual [pts, next_pts) interval should hit cache"
+    );
+    drop(f0);
+    drop(f1);
+    drop(_f0_again);
+    drop(videos);
+}
+
+#[test]
+fn lookahead_prewarm_mismatch_does_not_poison_clip_offline() {
+    let _guard = VIDEO_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let gpu = Gpu::new(false).expect("gpu");
+    let importer = Importer::new(&gpu).expect("importer");
+    let vfr =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/testsrc2-256x144-vfr.mp4");
+
+    let slate_tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("offline slate"),
+        size: wgpu::Extent3d {
+            width: 4,
+            height: 4,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba16Float,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+    });
+    let slate = std::rc::Rc::new(editor_gpu::compositing::Picture::from_view(
+        slate_tex.create_view(&Default::default()),
+    ));
+
+    let videos = Videos::new(
+        &gpu.device,
+        &gpu.queue,
+        &importer,
+        HashMap::from([("m".into(), vfr)]),
+    )
+    .with_lookahead(true)
+    .with_offline_slate(Some((slate, (4, 4))));
+
+    // Case 1: Prewarm at 1.00s (24 fps section, next frame at 1.04167s), then request 1.035s.
+    // Old code dropped first_frame on !matches_start, then advance(1.035) returned Advance::Same
+    // with held == None, permanently poisoning media "m" as offline!
+    videos.prewarm_upcoming(&[("layer1".into(), "m".into(), 1.0)]);
+    std::thread::sleep(std::time::Duration::from_millis(120));
+
+    let mut enc = gpu.device.create_command_encoder(&Default::default());
+    let f1 = videos
+        .frame(&mut enc, "layer1", "m", 1.035)
+        .expect("frame ok")
+        .expect("frame some");
+    gpu.queue.submit([enc.finish()]);
+    videos.retire(&gpu.queue);
+    assert!(
+        videos.prewarm_hits() >= 1,
+        "expected lookahead prewarm to be consumed"
+    );
+    assert!(
+        !f1.offline,
+        "prewarm mismatch at 1.035s poisoned clip as MEDIA OFFLINE"
+    );
+
+    // Case 2: Prewarm at 1.0s, then request an EARLIER timestamp 0.5s.
+    videos.prewarm_upcoming(&[("layer2".into(), "m".into(), 1.0)]);
+    std::thread::sleep(std::time::Duration::from_millis(120));
+    let mut enc2 = gpu.device.create_command_encoder(&Default::default());
+    let f2 = videos
+        .frame(&mut enc2, "layer2", "m", 0.5)
+        .expect("frame ok")
+        .expect("frame some");
+    gpu.queue.submit([enc2.finish()]);
+    videos.retire(&gpu.queue);
+    assert!(
+        !f2.offline,
+        "prewarm backward mismatch at 0.5s poisoned clip as MEDIA OFFLINE"
+    );
+
+    // Case 3: Prewarm at the last frame (1.80s, ahead == None), then request 1.82s.
+    videos.prewarm_upcoming(&[("layer3".into(), "m".into(), 1.80)]);
+    std::thread::sleep(std::time::Duration::from_millis(120));
+    let mut enc3 = gpu.device.create_command_encoder(&Default::default());
+    let f3 = videos
+        .frame(&mut enc3, "layer3", "m", 1.82)
+        .expect("frame ok")
+        .expect("frame some");
+    gpu.queue.submit([enc3.finish()]);
+    videos.retire(&gpu.queue);
+    assert!(
+        !f3.offline,
+        "prewarm EOF mismatch at 1.82s poisoned clip as MEDIA OFFLINE"
+    );
+
+    drop(f1);
+    drop(f2);
+    drop(f3);
+    drop(videos);
 }
