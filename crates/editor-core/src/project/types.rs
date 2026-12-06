@@ -68,6 +68,7 @@ pub(super) struct AudioItem {
 pub enum Draw<'a> {
     Layer(&'a Layer),
     Transition(Box<TransitionDraw<'a>>),
+    Adjustment(&'a AdjustmentLayer),
 }
 
 #[derive(Debug)]
@@ -76,6 +77,8 @@ pub struct TransitionDraw<'a> {
     pub window: &'a Window,
     pub left: Layer,
     pub right: Layer,
+    pub left_span: (i64, i64),
+    pub right_span: (i64, i64),
     pub progress: f64,
 }
 

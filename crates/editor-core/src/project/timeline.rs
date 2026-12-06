@@ -475,25 +475,27 @@ impl Timeline {
         self.controllers.iter().find(|c| c.id == id)
     }
 
-    pub fn masks_over(&self, layer: &Layer, frame: i64) -> Vec<&MaskLayer> {
-        let order = |track_id: &str| {
-            self.tracks
-                .iter()
-                .find(|t| t.id == track_id)
-                .map_or(0.0, |t| t.order)
-        };
-        let below = order(&layer.track_id);
+    pub fn masks_over_track(&self, track_id: &str, frame: i64) -> Vec<&MaskLayer> {
+        let track = |id: &str| self.tracks.iter().find(|t| t.id == id);
+        let order = |id: &str| track(id).map_or(0.0, |t| t.order);
+        let visible = |id: &str| track(id).is_none_or(|t| t.visible);
+        let below = order(track_id);
         let mut masks: Vec<&MaskLayer> = self
             .masks
             .iter()
             .filter(|m| {
-                order(&m.track_id) < below
+                visible(&m.track_id)
+                    && order(&m.track_id) < below
                     && frame >= m.from
                     && frame < m.from + m.duration_in_frames
             })
             .collect();
         masks.sort_by(|a, b| order(&a.track_id).total_cmp(&order(&b.track_id)));
         masks
+    }
+
+    pub fn masks_over(&self, layer: &Layer, frame: i64) -> Vec<&MaskLayer> {
+        self.masks_over_track(&layer.track_id, frame)
     }
 
     pub fn layers_at(&self, frame: i64) -> Vec<&Layer> {
@@ -525,45 +527,27 @@ impl Timeline {
     }
 
     pub fn effects_for(&self, layer: &Layer, frame: i64) -> Vec<Effect> {
-        let order = |track_id: &str| {
-            self.tracks
-                .iter()
-                .find(|t| t.id == track_id)
-                .map_or(0.0, |t| t.order)
-        };
-        let below = order(&layer.track_id);
-        let mut active: Vec<&AdjustmentLayer> = self
-            .adjustments
-            .iter()
-            .filter(|a| {
-                below > order(&a.track_id)
-                    && frame >= a.from
-                    && frame < a.from + a.duration_in_frames
-            })
-            .collect();
-        active.sort_by(|a, b| order(&a.track_id).total_cmp(&order(&b.track_id)));
-        let mut out = Vec::new();
-        for a in active {
-            if let Some(live) = &a.live_effects {
-                out.extend(live.iter().cloned());
-            } else {
-                out.extend(resolve_animated_effects(
-                    &a.effects,
-                    self.keyframes(&a.id),
-                    (frame - a.from) as f64,
-                ));
-            }
-        }
         if let Some(live) = &layer.live_effects {
-            out.extend(live.iter().cloned());
+            live.clone()
         } else {
-            out.extend(resolve_animated_effects(
+            resolve_animated_effects(
                 &layer.effects,
                 self.keyframes(&layer.id),
                 (frame - layer.from) as f64,
-            ));
+            )
         }
-        out
+    }
+
+    pub fn adjustment_effects(&self, adjustment: &AdjustmentLayer, frame: i64) -> Vec<Effect> {
+        if let Some(live) = &adjustment.live_effects {
+            live.clone()
+        } else {
+            resolve_animated_effects(
+                &adjustment.effects,
+                self.keyframes(&adjustment.id),
+                (frame - adjustment.from) as f64,
+            )
+        }
     }
 
     pub fn draws_at(&self, frame: i64) -> Vec<Draw<'_>> {
@@ -605,17 +589,14 @@ impl Timeline {
                 if order_of(&t.track_id) != track.order {
                     continue;
                 }
-                let stretched = |id: &str| {
+                let participant = |id: &str| {
                     let clip = self.layers.iter().find(|l| l.id == id)?;
-                    let (from, duration) =
+                    let (span_from, span_duration) =
                         participant_span((clip.from as f64, clip.duration_in_frames as f64), w);
-                    let mut layer = clip.clone();
-                    layer.from = from as i64;
-                    layer.duration_in_frames = duration as i64;
-                    Some(layer)
+                    Some((clip.clone(), (span_from as i64, span_duration as i64)))
                 };
-                let (Some(left), Some(right)) =
-                    (stretched(&t.left_clip_id), stretched(&t.right_clip_id))
+                let (Some((left, left_span)), Some((right, right_span))) =
+                    (participant(&t.left_clip_id), participant(&t.right_clip_id))
                 else {
                     continue;
                 };
@@ -624,9 +605,21 @@ impl Timeline {
                     window: w,
                     left,
                     right,
+                    left_span,
+                    right_span,
                     progress: progress(f - w.start_frame, w.duration_in_frames, t.timing),
                 })));
             }
+            draws.extend(
+                self.adjustments
+                    .iter()
+                    .filter(|a| {
+                        a.track_id == track.id
+                            && frame >= a.from
+                            && frame < a.from + a.duration_in_frames
+                    })
+                    .map(Draw::Adjustment),
+            );
         }
         draws
     }

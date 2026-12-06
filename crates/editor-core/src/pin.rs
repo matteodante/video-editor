@@ -72,10 +72,25 @@ impl CornerPin {
     }
 
     pub fn for_size(&self, width: f64, height: f64) -> CornerPin {
-        let rw = self.reference[0].unwrap_or(width);
-        let rh = self.reference[1].unwrap_or(height);
-        let sx = if rw > 1e-6 { width / rw } else { 1.0 };
-        let sy = if rh > 1e-6 { height / rh } else { 1.0 };
+        self.for_size_with_scale(width, height, (1.0, 1.0))
+    }
+
+    pub fn for_size_with_scale(
+        &self,
+        width: f64,
+        height: f64,
+        default_scale: (f64, f64),
+    ) -> CornerPin {
+        let sx = match self.reference[0] {
+            Some(rw) if rw > 1e-6 => width / rw,
+            Some(_) => 1.0,
+            None => default_scale.0,
+        };
+        let sy = match self.reference[1] {
+            Some(rh) if rh > 1e-6 => height / rh,
+            Some(_) => 1.0,
+            None => default_scale.1,
+        };
         let s = |[x, y]: [f64; 2]| [x * sx, y * sy];
         CornerPin {
             top_left: s(self.top_left),
@@ -157,11 +172,49 @@ fn project(h: &[f64; 9], x: f64, y: f64) -> (f64, f64) {
     )
 }
 
+fn mul3(l: &[f64; 9], r: &[f64; 9]) -> [f64; 9] {
+    let mut out = [0.0; 9];
+    for row in 0..3 {
+        for col in 0..3 {
+            out[row * 3 + col] =
+                l[row * 3] * r[col] + l[row * 3 + 1] * r[3 + col] + l[row * 3 + 2] * r[6 + col];
+        }
+    }
+    out
+}
+
 pub fn mesh(w: f64, h: f64, pin: &CornerPin, origin: (f64, f64)) -> Result<PinMesh, String> {
+    mesh_with_affine(w, h, pin, origin, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0])
+}
+
+/// Build a `PinMesh` with a canvas-space 2D affine `[a, b, c, d, e, f]` (where
+/// `x' = a*x + c*y + e`, `y' = b*x + d*y + f`) composed directly into the homography
+/// so rotated/flipped/sheared pinned quads warp in a single pass without pre-turn canvas clipping.
+pub fn mesh_with_affine(
+    w: f64,
+    h: f64,
+    pin: &CornerPin,
+    origin: (f64, f64),
+    affine: [f64; 6],
+) -> Result<PinMesh, String> {
     let hm = homography(w, h, pin);
-    let inverse = invert(&hm).ok_or("its corner pin cannot be inverted")?;
+    let [a, b, c, d, e, f] = affine;
+    let (ox, oy) = origin;
+    let t_rel = [
+        a,
+        c,
+        a * ox + c * oy + e - ox,
+        b,
+        d,
+        b * ox + d * oy + f - oy,
+        0.0,
+        0.0,
+        1.0,
+    ];
+    let total = mul3(&t_rel, &hm);
+    let inverse = invert(&total).ok_or("its corner pin cannot be inverted")?;
     let corner = |x: f64, y: f64| {
-        let (px, py) = project(&hm, x, y);
+        let (px, py) = project(&total, x, y);
         [(origin.0 + px) as f32, (origin.1 + py) as f32]
     };
     Ok(PinMesh {
@@ -231,5 +284,21 @@ mod tests {
         assert_eq!(m.quad[0], [90.0, 51.0]);
         assert_eq!(m.quad[2], [248.0, 125.0]);
         assert_eq!(m.src_rect, [0.0, 0.0, 160.0, 90.0]);
+    }
+
+    #[test]
+    fn unreferenced_pin_scales_with_default_scale_and_composed_turn_rotates_quad() {
+        let p = pin([20.0, 10.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0]);
+        assert_eq!(
+            p.for_size_with_scale(160.0, 90.0, (0.5, 0.5)).top_left,
+            [10.0, 5.0]
+        );
+        // 90 deg CCW-in-Y-down (CW visually) rotation around (50, 50) on a 100x100 box at (0, 0)
+        // Maps (0, 0) -> (100, 0), (100, 0) -> (100, 100), (100, 100) -> (0, 100), (0, 100) -> (0, 0)
+        let rot90 = [0.0, 1.0, -1.0, 0.0, 100.0, 0.0];
+        let zero = pin([0.0; 2], [0.0; 2], [0.0; 2], [0.0; 2]);
+        let m = mesh_with_affine(100.0, 100.0, &zero, (0.0, 0.0), rot90).unwrap();
+        assert!((m.quad[0][0] - 100.0).abs() < 1e-4 && m.quad[0][1].abs() < 1e-4);
+        assert!((m.quad[1][0] - 100.0).abs() < 1e-4 && (m.quad[1][1] - 100.0).abs() < 1e-4);
     }
 }

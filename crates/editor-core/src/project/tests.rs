@@ -731,7 +731,7 @@ fn effect(body: &str) -> String {
 }
 
 #[test]
-fn effects_run_adjustment_layers_above_first_topmost_first_then_the_item_s() {
+fn adjustment_layers_emit_bottom_to_top_in_draws_at_and_effects_for_is_own_effects() {
     let fx = |id: &str, kind: &str, enabled: bool| {
         format!(
             r#"{{"id": "{id}", "enabled": {enabled}, "effect": {{"type": "gpu-effect", "gpuEffectType": "{kind}"}}}}"#
@@ -775,17 +775,46 @@ fn effects_run_adjustment_layers_above_first_topmost_first_then_the_item_s() {
         );
     let p = Project::parse(&json).unwrap();
     let layer = &p.timeline.layers[0];
-    let kinds = |frame| {
+    let own_kinds = |frame| {
         p.timeline
             .effects_for(layer, frame)
             .into_iter()
             .map(|e| e.kind)
             .collect::<Vec<_>>()
     };
-    assert_eq!(kinds(0), ["gpu-grayscale", "gpu-invert", "gpu-sepia"]);
-    assert_eq!(kinds(9), ["gpu-grayscale", "gpu-invert", "gpu-sepia"]);
-    assert_eq!(kinds(10), ["gpu-sepia"]);
-    assert_eq!(kinds(20), ["gpu-exposure", "gpu-sepia"]);
+    assert_eq!(own_kinds(0), ["gpu-sepia"]);
+    assert_eq!(own_kinds(10), ["gpu-sepia"]);
+    assert_eq!(own_kinds(20), ["gpu-sepia"]);
+
+    let draw_stack = |frame| -> Vec<String> {
+        p.timeline
+            .draws_at(frame)
+            .into_iter()
+            .map(|d| match d {
+                Draw::Layer(l) => format!("layer:{}", l.id),
+                Draw::Adjustment(a) => {
+                    let ks: Vec<_> = p
+                        .timeline
+                        .adjustment_effects(a, frame)
+                        .into_iter()
+                        .map(|e| e.kind)
+                        .collect();
+                    format!("adj:{}:{}", a.id, ks.join("+"))
+                }
+                Draw::Transition(t) => format!("tr:{}", t.transition.id),
+            })
+            .collect()
+    };
+    assert_eq!(
+        draw_stack(0),
+        ["layer:a", "adj:lower:gpu-invert", "adj:upper:gpu-grayscale"]
+    );
+    assert_eq!(
+        draw_stack(9),
+        ["layer:a", "adj:lower:gpu-invert", "adj:upper:gpu-grayscale"]
+    );
+    assert_eq!(draw_stack(10), ["layer:a"]);
+    assert_eq!(draw_stack(20), ["layer:a", "adj:later:gpu-exposure"]);
 }
 
 const TEXT: &str = r##"{"id": "t", "trackId": "track-0", "from": 0, "durationInFrames": 48, "type": "text",
@@ -1110,16 +1139,22 @@ fn a_transition_draws_its_clips_over_its_window() {
             .map(|d| match d {
                 Draw::Layer(l) => l.id.clone(),
                 Draw::Transition(t) => format!(
-                    "{}:{}>{}@{:.4}",
-                    t.transition.id, t.left.from, t.right.from, t.progress
+                    "{}:{}>{}({}>{})@{:.4}",
+                    t.transition.id,
+                    t.left.from,
+                    t.right.from,
+                    t.left_span.0,
+                    t.right_span.0,
+                    t.progress
                 ),
+                Draw::Adjustment(a) => a.id.clone(),
             })
             .collect()
     };
     assert_eq!(ids(24), ["a", "top"]);
-    assert_eq!(ids(25), ["t:0>25@0.0000", "top"]);
-    assert_eq!(ids(30), ["t:0>25@0.5556", "top"]);
-    assert_eq!(ids(34), ["t:0>25@1.0000", "top"]);
+    assert_eq!(ids(25), ["t:0>30(0>25)@0.0000", "top"]);
+    assert_eq!(ids(30), ["t:0>30(0>25)@0.5556", "top"]);
+    assert_eq!(ids(34), ["t:0>30(0>25)@1.0000", "top"]);
     assert_eq!(ids(35), ["b", "top"]);
 }
 
@@ -1469,4 +1504,107 @@ fn stabilized_clips_from_prioritizes_active_and_upcoming_before_passed() {
         .map(|(id, _, _)| id)
         .collect();
     assert_eq!(ordered, vec!["m1", "m2", "m0"]);
+}
+
+#[test]
+fn xform5_hidden_mask_and_adjustment_tracks_are_ignored() {
+    let raw = r##"{
+        "schemaVersion": 15,
+        "metadata": { "width": 320, "height": 180, "fps": 30 },
+        "timeline": {
+            "tracks": [
+                { "id": "t-mask-hidden", "kind": "video", "visible": false, "order": 0, "items": [] },
+                { "id": "t-adj-hidden", "kind": "video", "visible": false, "order": 1, "items": [] },
+                { "id": "t-vid", "kind": "video", "visible": true, "order": 2, "items": [] }
+            ],
+            "items": [
+                { "id": "m1", "trackId": "t-mask-hidden", "from": 0, "durationInFrames": 30,
+                  "type": "shape", "isMask": true, "shapeType": "rectangle",
+                  "transform": { "x": 0, "y": 0, "width": 100, "height": 100 } },
+                { "id": "adj1", "trackId": "t-adj-hidden", "from": 0, "durationInFrames": 30,
+                  "type": "adjustment",
+                  "effects": [{ "id": "e1", "enabled": true, "effect": { "type": "gpu-effect", "gpuEffectType": "gpu-invert" } }] },
+                { "id": "v1", "trackId": "t-vid", "from": 0, "durationInFrames": 30,
+                  "type": "image", "mediaId": "m" }
+            ],
+            "transitions": [], "keyframes": [], "compositions": []
+        }
+    }"##;
+    let p = Project::parse(raw).unwrap();
+    let v1 = p.timeline.layer("v1").unwrap();
+    assert!(
+        p.masks_over(v1, 5).is_empty(),
+        "masks on hidden tracks must not apply"
+    );
+    assert!(
+        p.timeline.effects_for(v1, 5).is_empty(),
+        "adjustments on hidden tracks must not apply"
+    );
+    assert_eq!(
+        p.timeline.draws_at(5).len(),
+        1,
+        "only the visible video layer should be emitted by draws_at"
+    );
+}
+
+#[test]
+fn play6_xform6_transition_keeps_participant_from_intact_so_keyframes_do_not_jump() {
+    let raw = r##"{
+        "schemaVersion": 15,
+        "metadata": { "width": 320, "height": 180, "fps": 30 },
+        "timeline": {
+            "tracks": [{ "id": "t0", "kind": "video", "visible": true, "order": 0, "items": [] }],
+            "items": [
+                { "id": "a", "trackId": "t0", "from": 0, "durationInFrames": 30, "type": "image", "mediaId": "m",
+                  "sourceWidth": 320, "sourceHeight": 180 },
+                { "id": "b", "trackId": "t0", "from": 30, "durationInFrames": 30, "type": "image", "mediaId": "m",
+                  "sourceWidth": 320, "sourceHeight": 180,
+                  "transform": { "x": 0, "y": 0, "width": 160, "height": 90 } }
+            ],
+            "transitions": [{
+                "id": "tr", "type": "crossfade", "presentation": "fade", "timing": "linear",
+                "leftClipId": "a", "rightClipId": "b", "trackId": "t0", "durationInFrames": 10, "alignment": 0.5
+            }],
+            "keyframes": [{
+                "itemId": "b",
+                "properties": [{
+                    "property": "x",
+                    "keyframes": [
+                        { "id": "k0", "frame": 0, "value": 0, "easing": "linear" },
+                        { "id": "k1", "frame": 10, "value": 100, "easing": "linear" }
+                    ]
+                }]
+            }],
+            "compositions": []
+        }
+    }"##;
+    let p = Project::parse(raw).unwrap();
+    let draws34 = p.timeline.draws_at(34);
+    let Draw::Transition(t) = &draws34[0] else {
+        panic!("expected transition at frame 34");
+    };
+    assert_eq!(
+        t.right.from, 30,
+        "transition must not mutate participant layer.from (was shifted to 25)"
+    );
+    let scene = crate::compose::Scene::root(&p);
+    let placed_in_trans = crate::compose::layer_placement(&scene, &t.right, (320, 180), 34)
+        .unwrap()
+        .unwrap();
+    let b_after = p.timeline.layer("b").unwrap();
+    let placed_after = crate::compose::layer_placement(&scene, b_after, (320, 180), 35)
+        .unwrap()
+        .unwrap();
+    // At frame 34 (rel=4): x = 40 -> media.x = 160 + 40 - 80 = 120
+    // At frame 35 (rel=5): x = 50 -> media.x = 160 + 50 - 80 = 130
+    assert!(
+        (placed_in_trans.media[0] - 120.0).abs() < 1e-3,
+        "at frame 34 media.x must be 120.0 (rel=4 -> x=40), got {}",
+        placed_in_trans.media[0]
+    );
+    assert!(
+        (placed_after.media[0] - 130.0).abs() < 1e-3,
+        "at frame 35 media.x must be 130.0 (rel=5 -> x=50), got {}",
+        placed_after.media[0]
+    );
 }

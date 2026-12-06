@@ -1221,3 +1221,138 @@ pub fn passes(effects: &[Effect], width: f64, height: f64, time: f64) -> Option<
     }
     Some(out)
 }
+
+/// Returns `true` for effects whose WGSL shader indexes directly into actual canvas
+/// texel coordinates (`textureLoad` / `input.position.xy` / compute dimensions) rather
+/// than UV-space `1 / width` steps.
+pub fn uses_canvas_texels(kind: &str) -> bool {
+    matches!(
+        kind,
+        "gpu-pixel-sort-hq" | "gpu-dither" | "gpu-ascii" | "gpu-fluted-glass"
+    )
+}
+
+/// Scales pixel-unit parameters of texel-space effects so preview/scaled-export visual
+/// density matches full logical resolution while keeping texture coordinates in bounds.
+pub fn scale_texel_effect(effect: &Effect, scale: f64) -> Effect {
+    if (scale - 1.0).abs() <= 1e-9 || !scale.is_finite() || scale <= 0.0 {
+        return effect.clone();
+    }
+    let mut out = effect.clone();
+    match effect.kind.as_str() {
+        "gpu-dither" => {
+            let base = match effect.params.get("cellSize") {
+                Some(Param::Number(v)) => *v,
+                _ => 8.0,
+            };
+            out.params
+                .insert("cellSize".into(), Param::Number((base * scale).max(1.0)));
+        }
+        "gpu-ascii" => {
+            let base = match effect.params.get("fontSize") {
+                Some(Param::Number(v)) => *v,
+                _ => 8.0,
+            };
+            out.params
+                .insert("fontSize".into(), Param::Number((base * scale).max(1.0)));
+        }
+        "gpu-fluted-glass" => {
+            if let Some(Param::Number(base)) = effect.params.get("blur") {
+                out.params
+                    .insert("blur".into(), Param::Number((base * scale).clamp(0.0, 1.0)));
+            }
+        }
+        _ => {}
+    }
+    out
+}
+
+/// Plans GPU effect passes for a render target of `canvas` pixels representing a `logical`
+/// composition size, keeping pixel-unit shaders resolution-independent across preview and export.
+pub fn passes_scaled(
+    effects: &[Effect],
+    canvas: (f64, f64),
+    logical: (f64, f64),
+    time: f64,
+) -> Option<Vec<Pass>> {
+    if canvas == logical {
+        return passes(effects, canvas.0, canvas.1, time);
+    }
+    let sx = canvas.0 / logical.0.max(1.0);
+    let sy = canvas.1 / logical.1.max(1.0);
+    let scale = sx.min(sy);
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < effects.len() {
+        if uses_canvas_texels(&effects[i].kind) {
+            let scaled = scale_texel_effect(&effects[i], scale);
+            out.extend(passes(&[scaled], canvas.0, canvas.1, time)?);
+            i += 1;
+        } else {
+            let start = i;
+            while i < effects.len() && !uses_canvas_texels(&effects[i].kind) {
+                i += 1;
+            }
+            out.extend(passes(&effects[start..i], logical.0, logical.1, time)?);
+        }
+    }
+    Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read_f32s(bytes: &[u8]) -> Vec<f32> {
+        bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|&c| f32::from_le_bytes(c))
+            .collect()
+    }
+
+    #[test]
+    fn play2_passes_scaled_keeps_logical_for_uv_and_canvas_for_texel_shaders() {
+        let mut blur_params = BTreeMap::new();
+        blur_params.insert("radius".into(), Param::Number(24.0));
+        let mut dither_params = BTreeMap::new();
+        dither_params.insert("cellSize".into(), Param::Number(8.0));
+        let fx = vec![
+            Effect {
+                id: "b".into(),
+                kind: "gpu-gaussian-blur".into(),
+                params: blur_params,
+            },
+            Effect {
+                id: "d".into(),
+                kind: "gpu-dither".into(),
+                params: dither_params,
+            },
+            Effect {
+                id: "s".into(),
+                kind: "gpu-pixel-sort-hq".into(),
+                params: BTreeMap::new(),
+            },
+        ];
+        let ps = passes_scaled(&fx, (960.0, 540.0), (1920.0, 1080.0), 0.0).unwrap();
+        assert_eq!(ps.len(), 3);
+        let Pass::Single { uniforms: bu, .. } = &ps[0] else {
+            panic!("blur pass");
+        };
+        let bf = read_f32s(bu);
+        assert_eq!((bf[0], bf[1], bf[2]), (24.0, 1920.0, 1080.0));
+
+        let Pass::Single { uniforms: du, .. } = &ps[1] else {
+            panic!("dither pass");
+        };
+        let df = read_f32s(du);
+        assert_eq!((df[0], df[3], df[4]), (4.0, 960.0, 540.0));
+
+        let Pass::Compute { uniforms: su, .. } = &ps[2] else {
+            panic!("sort pass");
+        };
+        let sf = read_f32s(su);
+        assert_eq!((sf[4], sf[5]), (960.0, 540.0));
+    }
+}

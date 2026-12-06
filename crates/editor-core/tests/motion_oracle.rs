@@ -385,13 +385,16 @@ fn animated_gpu_effects_and_live_preview_override_match_0_1_11() {
     .unwrap();
     let img = proj.timeline.layer("img-1").unwrap();
     let resolved = proj.timeline.effects_for(img, 10);
-    assert_eq!(resolved.len(), 3);
-    assert_eq!(resolved[0].params["amount"], Param::Number(0.77));
-    let Param::Number(b10) = resolved[1].params["amount"] else {
+    assert_eq!(resolved.len(), 2);
+    let Param::Number(b10) = resolved[0].params["amount"] else {
         panic!("expected number");
     };
     assert_same(b10, 0.1, 1e-12, "img-1 brightness@10");
-    assert_eq!(resolved[2].params["samples"], Param::Number(12.0));
+    assert_eq!(resolved[1].params["samples"], Param::Number(12.0));
+    let adj = &proj.timeline.adjustments()[0];
+    let adj_resolved = proj.timeline.adjustment_effects(adj, 10);
+    assert_eq!(adj_resolved.len(), 1);
+    assert_eq!(adj_resolved[0].params["amount"], Param::Number(0.77));
 }
 
 #[test]

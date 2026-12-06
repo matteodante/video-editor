@@ -587,6 +587,47 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         Ok(pic.map(Rc::new))
     }
 
+    fn flush_layers_to_picture(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        raw: &[(LayerPlacement, Source)],
+        size: (u32, u32),
+    ) -> Result<Rc<Picture>, String> {
+        if raw.len() == 1
+            && let (p, Source::Drawn(pic)) = &raw[0]
+            && p.to_layer == [1.0, 0.0, 0.0, 0.0, 1.0, 0.0]
+            && p.media == [0.0, 0.0, size.0 as f32, size.1 as f32]
+            && p.viewport == [0.0, 0.0, size.0 as f32, size.1 as f32]
+            && p.opacity == 1.0
+            && p.blend_mode == 0
+            && p.rounded.is_none()
+            && p.feather == [0.0; 4]
+            && p.masks.count == 0
+        {
+            return Ok(Rc::clone(pic));
+        }
+        let mut prepared = Vec::with_capacity(raw.len());
+        for (placement, source) in raw {
+            let mask = self.rasterize_mask(&placement.masks, size)?;
+            prepared.push((placement.clone(), source, mask));
+        }
+        let resolved: Vec<ResolvedLayer<'_>> = prepared
+            .iter()
+            .map(|(p, s, m)| Ok((p.clone(), self.resolve_source(s)?, m.as_deref())))
+            .collect::<Result<_, String>>()?;
+        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+        let target = self.compositor.pool().take(
+            self.device,
+            "adjustment composite",
+            size,
+            self.format,
+            usage,
+        );
+        self.compositor
+            .encode_picture_layers(self.device, encoder, target.texture(), &resolved);
+        Ok(Rc::new(Picture::from_pooled(target)))
+    }
+
     fn scene_layers(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -595,28 +636,51 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
     ) -> Result<Vec<PlacedLayer>, String> {
         let mut raw = Vec::new();
         let draws = scene.timeline.draws_at(frame);
+        let size = (scene.canvas.0 as u32, scene.canvas.1 as u32);
         for draw in &draws {
-            let layer = match draw {
-                Draw::Layer(layer) => *layer,
+            match draw {
+                Draw::Layer(layer) => {
+                    let before = raw.len();
+                    self.draw_layer(encoder, scene, layer, frame, &mut raw)?;
+                    if raw.len() > before {
+                        let effects = match self.effects {
+                            Some(kit) => (kit.effects_for)(scene.timeline, layer, frame),
+                            None => scene.timeline.effects_for(layer, frame),
+                        };
+                        if !effects.is_empty() {
+                            let drawn = raw.pop().expect("the layer just placed");
+                            raw.push(self.effected(encoder, scene, layer, drawn, &effects, frame)?);
+                        }
+                    }
+                }
                 Draw::Transition(t) => {
                     raw.push(self.transition(encoder, scene, t, frame)?);
-                    continue;
                 }
-            };
-            let before = raw.len();
-            self.draw_layer(encoder, scene, layer, frame, &mut raw)?;
-            if raw.len() > before {
-                let effects = match self.effects {
-                    Some(kit) => (kit.effects_for)(scene.timeline, layer, frame),
-                    None => scene.timeline.effects_for(layer, frame),
-                };
-                if !effects.is_empty() {
-                    let drawn = raw.pop().expect("the layer just placed");
-                    raw.push(self.effected(encoder, scene, layer, drawn, &effects, frame)?);
+                Draw::Adjustment(adj) => {
+                    let effects = scene.timeline.adjustment_effects(adj, frame);
+                    if effects.is_empty() || raw.is_empty() {
+                        continue;
+                    }
+                    let below_pic = self.flush_layers_to_picture(encoder, &raw, size)?;
+                    let result = self
+                        .run_effect_chain(encoder, scene, &adj.id, &below_pic, &effects, frame)?;
+                    let (w, h) = (scene.canvas.0 as f32, scene.canvas.1 as f32);
+                    let placement = LayerPlacement {
+                        to_layer: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+                        media: [0.0, 0.0, w, h],
+                        viewport: [0.0, 0.0, w, h],
+                        opacity: 1.0,
+                        blend_mode: 0,
+                        rounded: None,
+                        mip_level: 0,
+                        feather: [0.0; 4],
+                        masks: Default::default(),
+                    };
+                    raw.clear();
+                    raw.push((placement, Source::Drawn(Rc::new(result))));
                 }
             }
         }
-        let size = (scene.canvas.0 as u32, scene.canvas.1 as u32);
         raw.into_iter()
             .map(|(placement, source)| {
                 let mask = self.rasterize_mask(&placement.masks, size)?;
@@ -664,17 +728,24 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         };
         let canvas = (scene.canvas.0 as u32, scene.canvas.1 as u32);
         let warped = if pinned.needs_pre_bake {
-            let Some(pre_p) =
+            let Some(mut pre_p) =
                 pre_pin_layer_placement(scene, layer, size, frame).map_err(|e| e.0)?
             else {
                 return Ok(());
             };
+            let max_dim = self.device.limits().max_texture_dimension_2d.min(8192);
+            let pre_size = (
+                (pinned.mesh.size[0].ceil().max(1.0) as u32).min(max_dim),
+                (pinned.mesh.size[1].ceil().max(1.0) as u32).min(max_dim),
+            );
+            pre_p.to_layer[2] += pinned.mesh.origin[0];
+            pre_p.to_layer[5] += pinned.mesh.origin[1];
             let usage =
                 wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
             let pre_target = self.compositor.pool().take(
                 self.device,
                 "pin pre-bake",
-                canvas,
+                pre_size,
                 self.format,
                 usage,
             );
@@ -1048,10 +1119,6 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                     return Ok(());
                 };
                 let size = (scene.canvas.0 as u32, scene.canvas.1 as u32);
-                let picture =
-                    kit.painter
-                        .borrow_mut()
-                        .paint(self.device, kit.queue, &draws, size)?;
                 if is_pinned {
                     let warper = self
                         .pin
@@ -1061,9 +1128,22 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                     else {
                         return Ok(());
                     };
+                    let max_dim = self.device.limits().max_texture_dimension_2d.min(8192);
+                    let pre_size = (
+                        (pinned.mesh.size[0].ceil().max(1.0) as u32).min(max_dim),
+                        (pinned.mesh.size[1].ceil().max(1.0) as u32).min(max_dim),
+                    );
+                    let picture =
+                        kit.painter
+                            .borrow_mut()
+                            .paint(self.device, kit.queue, &draws, pre_size)?;
                     let warped = warper.warp(self.device, encoder, &picture, &pinned.mesh, size);
                     out.push((pinned.placement, Source::Drawn(Rc::new(warped))));
                 } else {
+                    let picture =
+                        kit.painter
+                            .borrow_mut()
+                            .paint(self.device, kit.queue, &draws, size)?;
                     out.push((placement, Source::Drawn(Rc::new(picture))));
                 }
             }
@@ -1122,10 +1202,6 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
             .map_err(|e| format!("the text `{}`: {e}", layer.id))?;
         (kit.retouch)(&mut draws);
         let size = (scene.canvas.0 as u32, scene.canvas.1 as u32);
-        let picture = kit
-            .painter
-            .borrow_mut()
-            .paint(self.device, kit.queue, &draws, size)?;
         if is_pinned {
             let warper = self
                 .pin
@@ -1135,25 +1211,111 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
             else {
                 return Ok(());
             };
-            let usage =
-                wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
-            let pre_target =
-                self.compositor
-                    .pool()
-                    .take(self.device, "pin text clip", size, self.format, usage);
-            self.compositor.encode_picture(
-                self.device,
-                encoder,
-                pre_target.texture(),
-                &[(text.placement, &picture)],
+            let max_dim = self.device.limits().max_texture_dimension_2d.min(8192);
+            let pre_size = (
+                (text.box_size.0.ceil().max(1.0) as u32).min(max_dim),
+                (text.box_size.1.ceil().max(1.0) as u32).min(max_dim),
             );
-            let pre_pic = Picture::from_pooled(pre_target);
-            let warped = warper.warp(self.device, encoder, &pre_pic, &pinned.mesh, size);
+            let picture =
+                kit.painter
+                    .borrow_mut()
+                    .paint(self.device, kit.queue, &draws, pre_size)?;
+            let warped = warper.warp(self.device, encoder, &picture, &pinned.mesh, size);
             out.push((pinned.placement, Source::Drawn(Rc::new(warped))));
         } else {
+            let picture = kit
+                .painter
+                .borrow_mut()
+                .paint(self.device, kit.queue, &draws, size)?;
             out.push((text.placement, Source::Drawn(Rc::new(picture))));
         }
         Ok(())
+    }
+
+    fn plan_effect_passes(
+        scene: &Scene,
+        kit: &EffectKit<'_>,
+        effects: &[Effect],
+        frame: i64,
+        owner_id: &str,
+    ) -> Result<Vec<Pass>, String> {
+        let time = frame as f64 / scene.fps;
+        let missing = || format!("the layer `{owner_id}` has an effect v2 does not draw yet");
+        if scene.unscaled() {
+            return (kit.plan)(effects, scene.canvas.0, scene.canvas.1, time).ok_or_else(missing);
+        }
+        let scale = scene.scale().2;
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i < effects.len() {
+            if editor_core::effects::uses_canvas_texels(&effects[i].kind) {
+                let scaled = editor_core::effects::scale_texel_effect(&effects[i], scale);
+                out.extend(
+                    (kit.plan)(&[scaled], scene.canvas.0, scene.canvas.1, time)
+                        .ok_or_else(missing)?,
+                );
+                i += 1;
+            } else {
+                let start = i;
+                while i < effects.len()
+                    && !editor_core::effects::uses_canvas_texels(&effects[i].kind)
+                {
+                    i += 1;
+                }
+                out.extend(
+                    (kit.plan)(&effects[start..i], scene.logical.0, scene.logical.1, time)
+                        .ok_or_else(missing)?,
+                );
+            }
+        }
+        Ok(out)
+    }
+
+    fn run_effect_chain(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        scene: &Scene,
+        owner_id: &str,
+        input: &Picture,
+        effects: &[Effect],
+        frame: i64,
+    ) -> Result<Picture, String> {
+        let kit = self
+            .effects
+            .ok_or("a layer with effects, with no effect shaders loaded")?;
+        let size = (scene.canvas.0 as u32, scene.canvas.1 as u32);
+        if size.0 < 2 || size.1 < 2 {
+            return Err("effects on a canvas under two pixels, which v2 does not draw yet".into());
+        }
+        let passes = Self::plan_effect_passes(scene, kit, effects, frame, owner_id)?;
+        let chain: Vec<ChainPass<'_>> = passes
+            .iter()
+            .map(|p| match p {
+                Pass::Single { kind, uniforms } => ChainPass::Single { kind, uniforms },
+                Pass::Batch { uniforms } => ChainPass::Batch { uniforms },
+                Pass::Data {
+                    kind,
+                    uniforms,
+                    data,
+                } => ChainPass::Data {
+                    kind,
+                    uniforms,
+                    data: ChainDataTexture {
+                        dimension: match data.kind {
+                            DataTextureKind::Tex2dRgba16F => DataBinding::D2,
+                            DataTextureKind::Tex3dRgba16F => DataBinding::D3,
+                        },
+                        key: &data.key,
+                        width: data.width,
+                        height: data.height,
+                        depth: data.depth,
+                        rgba16f: &data.rgba16f,
+                    },
+                },
+                Pass::Compute { kind, uniforms } => ChainPass::Compute { kind, uniforms },
+            })
+            .collect();
+        kit.chain.paint(self.device, encoder, input, size, &chain)
     }
 
     fn effected(
@@ -1198,45 +1360,12 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
             &[(before, picture, before_mask.as_deref())],
         );
         let canvas_pic = Picture::from_pooled(canvas);
-        let time = frame as f64 / scene.fps;
-        let passes =
-            (kit.plan)(effects, scene.canvas.0, scene.canvas.1, time).ok_or_else(|| {
-                format!(
-                    "the layer `{}` has an effect v2 does not draw yet",
-                    layer.id
-                )
-            })?;
-        let chain: Vec<ChainPass<'_>> = passes
-            .iter()
-            .map(|p| match p {
-                Pass::Single { kind, uniforms } => ChainPass::Single { kind, uniforms },
-                Pass::Batch { uniforms } => ChainPass::Batch { uniforms },
-                Pass::Data {
-                    kind,
-                    uniforms,
-                    data,
-                } => ChainPass::Data {
-                    kind,
-                    uniforms,
-                    data: ChainDataTexture {
-                        dimension: match data.kind {
-                            DataTextureKind::Tex2dRgba16F => DataBinding::D2,
-                            DataTextureKind::Tex3dRgba16F => DataBinding::D3,
-                        },
-                        key: &data.key,
-                        width: data.width,
-                        height: data.height,
-                        depth: data.depth,
-                        rgba16f: &data.rgba16f,
-                    },
-                },
-                Pass::Compute { kind, uniforms } => ChainPass::Compute { kind, uniforms },
-            })
-            .collect();
-        let result = kit
-            .chain
-            .paint(self.device, encoder, &canvas_pic, size, &chain)?;
+        let result =
+            self.run_effect_chain(encoder, scene, &layer.id, &canvas_pic, effects, frame)?;
         let mut after = canvas_placement(scene, layer, frame).map_err(|e| e.0)?;
+        if kit.masks_before {
+            after.masks = Default::default();
+        }
         after.blend_mode = layer.blend_mode;
         Ok((after, Source::Drawn(Rc::new(result))))
     }
@@ -1298,8 +1427,8 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         let result = if let Some(uniforms) = editor_core::transitions::uniforms(
             &t.presentation,
             progress,
-            scene.canvas.0,
-            scene.canvas.1,
+            scene.logical.0,
+            scene.logical.1,
             t.direction,
             &t.properties,
         ) {

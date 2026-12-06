@@ -1,17 +1,20 @@
 use std::borrow::Cow;
 
-use crate::graph;
-use crate::keyframes::{ItemKeyframes, PathVertexComponent, Property, animated_crop, interpolate};
-use crate::outline::{self, ShapeBox, Tessellation};
+use crate::graph::{self, Linkable};
+use crate::keyframes::{
+    ItemKeyframes, PathVertexComponent, Property, VectorProperty, animated_crop, interpolate,
+};
+use crate::outline::{self, ShapeBox, ShapeTransform, Tessellation};
 use crate::project::{
     Composition, Content, Layer, MaskLayer, MaskShapeKind, Project, ProjectError, Timeline,
     TransitionDraw,
 };
-use crate::shape::{ShapeStyle, animated_shape, shape_paint};
+use crate::shape::{ShapeStyle, animated_shape, shape_paint_with_flip};
 use crate::text::{Measurer, TextLayout, TextShadow, TextStyle, fitted_height, layout};
 use crate::time::timeline_to_source_frames;
 use crate::transforms::{
-    Affine, FitMode, Rect, ResolvedTransform, place_media, resolve_crop, resolve_transform,
+    Affine, FitMode, Rect, ResolvedTransform, layer_matrix_from_world_affine, media_crop_layout,
+    place_media, resolve_crop, resolve_transform,
 };
 use editor_types::compose::{
     LayerPlacement, MAX_MASKS, MaskCoverage, MaskSet, MaskShape, PinMesh, RoundedClip,
@@ -104,17 +107,44 @@ fn mask_shape_with_shape(
     segments: &mut Vec<[f32; 4]>,
 ) -> MaskShape {
     let (w, h) = (resolved.width, resolved.height);
-    let path = outline::mask_path(&ShapeBox {
-        shape,
-        left: canvas.0 / 2.0 + resolved.x - w / 2.0,
-        top: canvas.1 / 2.0 + resolved.y - h / 2.0,
-        width: w,
-        height: h,
-        rotation: resolved.rotation,
-        corner_radius: mask.corner_radius * uniform,
-        aspect_locked: mask.aspect_locked,
-    });
     let opacity = mask.opacity * resolved.opacity.clamp(0.0, 1.0);
+    if !w.is_finite() || !h.is_finite() || w <= 0.0 || h <= 0.0 {
+        let coverage = if mask.clip && opacity >= 1.0 && !mask.invert {
+            MaskCoverage::Rect
+        } else {
+            MaskCoverage::FillRect
+        };
+        return MaskShape {
+            coverage,
+            rect: [0.0; 4],
+            outline: [segments.len() as u32, 0],
+            invert: mask.invert,
+            opacity: if mask.clip && opacity >= 1.0 {
+                1.0
+            } else {
+                opacity as f32
+            },
+            feather: 0.0,
+        };
+    }
+    let path = outline::mask_path_with_transform(
+        &ShapeBox {
+            shape,
+            left: canvas.0 / 2.0 + resolved.x - w / 2.0,
+            top: canvas.1 / 2.0 + resolved.y - h / 2.0,
+            width: w,
+            height: h,
+            rotation: resolved.rotation,
+            corner_radius: mask.corner_radius * uniform,
+            aspect_locked: mask.aspect_locked,
+        },
+        ShapeTransform {
+            anchor_x: resolved.anchor_x,
+            anchor_y: resolved.anchor_y,
+            flip_h: resolved.flip_horizontal,
+            flip_v: resolved.flip_vertical,
+        },
+    );
     let rect = outline::as_rect(&path);
     let coverage = match (mask.clip && opacity >= 1.0, rect.is_some()) {
         (true, true) if !mask.invert => MaskCoverage::Rect,
@@ -256,6 +286,21 @@ impl<'a> Scene<'a> {
         transform.anchor_x *= x;
         transform.anchor_y *= y;
         transform.corner_radius *= uniform;
+    }
+
+    pub fn affine_to_canvas(&self, affine: Affine) -> Affine {
+        if self.unscaled() {
+            return affine;
+        }
+        let (sx, sy, _) = self.scale();
+        Affine {
+            a: affine.a * sx,
+            b: affine.b * sy,
+            c: affine.c * sx,
+            d: affine.d * sy,
+            e: affine.e * sx,
+            f: affine.f * sy,
+        }
     }
 
     pub fn inside(
@@ -427,13 +472,14 @@ fn layer_placement_inner(
         }
         Content::Shape(_) => return Err(refuse("is a shape, which is drawn by `shape_frame`")),
     };
-    let mut resolved = graph::world_of(
+    let world = graph::world_affine_of(
         scene,
         &layer.id,
         layer_node(scene, layer),
         frame as f64,
         scene.fps,
     );
+    let mut resolved = world.resolved;
     if !(resolved.width > 0.0 && resolved.height > 0.0) {
         return Ok(None);
     }
@@ -466,9 +512,7 @@ fn layer_placement_inner(
     let (flip_h, flip_v) = if strip_transform {
         (false, false)
     } else {
-        layer
-            .transform
-            .map_or((false, false), |t| (t.flip_horizontal, t.flip_vertical))
+        (resolved.flip_horizontal, resolved.flip_vertical)
     };
     let stretch = layer
         .live
@@ -519,21 +563,25 @@ fn layer_placement_inner(
         None
     };
     let f = placed.feather_pixels;
-    let inv = placed
-        .matrix
+    let matrix = if strip_transform {
+        placed.matrix
+    } else if layer.parent.is_some() {
+        layer_matrix_from_world_affine(&resolved, scene.affine_to_canvas(world.affine), canvas)
+    } else {
+        placed.matrix
+    };
+    let inv = matrix
         .inverse()
         .ok_or_else(|| refuse("is flattened to a line"))?;
     let rect = |r: Rect| [r.x as f32, r.y as f32, r.width as f32, r.height as f32];
-    let level = mip_level(
-        picture_size,
-        (placed.media_rect.width, placed.media_rect.height),
-    );
-    if composition.is_some() && level > 0 {
-        return Err(refuse("is a composition drawn under half its size"));
-    }
-    if matches!(layer.content, Content::Lottie { .. }) && level > 0 {
-        return Err(refuse("is a Lottie drawn under half its size"));
-    }
+    let level = if composition.is_some() || matches!(layer.content, Content::Lottie { .. }) {
+        0
+    } else {
+        mip_level(
+            picture_size,
+            (placed.media_rect.width, placed.media_rect.height),
+        )
+    };
     Ok(Some(LayerPlacement {
         to_layer: [
             inv.a as f32,
@@ -565,6 +613,34 @@ pub struct PinnedLayer {
     pub needs_pre_bake: bool,
 }
 
+fn anchor_y_explicit(scene: &Scene, layer: &Layer) -> bool {
+    if layer.transform.and_then(|t| t.anchor_y).is_some()
+        || layer.live.as_ref().and_then(|l| l.anchor_y).is_some()
+    {
+        return true;
+    }
+    scene.timeline.keyframes(&layer.id).is_some_and(|k| {
+        !k.lane(Property::AnchorY).is_empty()
+            || !k.vector_lane(VectorProperty::Anchor).is_empty()
+            || k.links.iter().any(|l| {
+                l.enabled
+                    && matches!(
+                        l.target,
+                        Linkable::Scalar(Property::AnchorY)
+                            | Linkable::Vector(VectorProperty::Anchor)
+                    )
+            })
+            || k.expressions.iter().any(|e| {
+                e.enabled
+                    && matches!(
+                        e.target,
+                        Linkable::Scalar(Property::AnchorY)
+                            | Linkable::Vector(VectorProperty::Anchor)
+                    )
+            })
+    })
+}
+
 pub fn pin_layer(
     scene: &Scene,
     layer: &Layer,
@@ -579,16 +655,16 @@ pub fn pin_layer(
         ))
     };
     let pin = layer.pin.as_ref().ok_or_else(|| refuse("with no pin"))?;
-    let mut resolved = graph::world_of(
+    let world = graph::world_affine_of(
         scene,
         &layer.id,
         layer_node(scene, layer),
         frame as f64,
         scene.fps,
     );
+    let mut resolved = world.resolved;
     scene.to_canvas(&mut resolved);
-    let (bw, bh) = box_override.unwrap_or((resolved.width, resolved.height));
-    if !(bw > 0.0 && bh > 0.0) {
+    if !(resolved.width > 0.0 && resolved.height > 0.0) {
         return Ok(None);
     }
     if !(0.0..=1.0).contains(&resolved.opacity) {
@@ -598,54 +674,96 @@ pub fn pin_layer(
         return Ok(None);
     }
     let canvas = scene.canvas;
-    let left = canvas.0 / 2.0 + resolved.x - bw / 2.0;
-    let top = canvas.1 / 2.0 + resolved.y - bh / 2.0;
-    let direct_media = if let Some((pw, ph)) = picture_size {
-        let has_crop = layer
-            .crop
-            .as_ref()
-            .is_some_and(|c| resolve_crop(Some(c)) != resolve_crop(None));
-        let is_comp = matches!(layer.content, Content::Composition { .. });
-        let same_aspect =
-            is_comp || (f64::from(pw) * bh - f64::from(ph) * bw).abs() <= 1e-3 * bw.max(bh);
-        !has_crop && resolved.corner_radius <= 0.0 && same_aspect
-    } else {
-        false
+    let keyframes = scene.timeline.keyframes(&layer.id);
+    let relative = (frame - layer.from) as f64;
+    let is_comp = matches!(layer.content, Content::Composition { .. });
+    let dims = match layer.content {
+        Content::Composition { width, height, .. } => (width.max(1.0), height.max(1.0)),
+        _ => (
+            layer
+                .source_size
+                .map(|s| s.0)
+                .or(layer.transform.and_then(|t| t.width))
+                .unwrap_or(scene.logical.0)
+                .max(1.0),
+            layer
+                .source_size
+                .map(|s| s.1)
+                .or(layer.transform.and_then(|t| t.height))
+                .unwrap_or(scene.logical.1)
+                .max(1.0),
+        ),
     };
-    let mut mesh =
-        crate::pin::mesh(bw, bh, &pin.for_size(bw, bh), (left, top)).map_err(|e| refuse(&e))?;
+    let crop = animated_crop(layer.crop.as_ref(), keyframes, relative, dims);
+    let has_crop = resolve_crop(crop.as_ref()) != resolve_crop(None);
+    let stretch = layer
+        .live
+        .as_ref()
+        .and_then(|l| l.aspect_ratio_locked)
+        .or_else(|| layer.transform.and_then(|t| t.aspect_ratio_locked))
+        == Some(false);
+    let fit = if is_comp || stretch {
+        FitMode::Fill
+    } else {
+        FitMode::Contain
+    };
+    let (outer_left, outer_top, left, top, bw, bh) = if let Some((ow, oh)) = box_override {
+        let ol = canvas.0 / 2.0 + resolved.x - ow / 2.0;
+        let ot = canvas.1 / 2.0 + resolved.y - oh / 2.0;
+        (ol, ot, ol, ot, ow, oh)
+    } else {
+        let ol = canvas.0 / 2.0 + resolved.x - resolved.width / 2.0;
+        let ot = canvas.1 / 2.0 + resolved.y - resolved.height / 2.0;
+        if let Some((pw, ph)) = picture_size {
+            let layout = media_crop_layout(
+                (f64::from(pw), f64::from(ph)),
+                (resolved.width, resolved.height),
+                crop.as_ref(),
+                fit,
+            );
+            let mr = layout.media_rect;
+            (ol, ot, ol + mr.x, ot + mr.y, mr.width, mr.height)
+        } else {
+            (ol, ot, ol, ot, resolved.width, resolved.height)
+        }
+    };
+    if !(bw > 0.0 && bh > 0.0) {
+        return Ok(None);
+    }
+    let direct_media = picture_size.is_some() && !has_crop && resolved.corner_radius <= 0.0;
+    let (scene_sx, scene_sy, _) = scene.scale();
+    let scaled_pin = pin.for_size_with_scale(bw, bh, (scene_sx, scene_sy));
+    let affine = if layer.parent.is_some() && box_override.is_none() {
+        let m =
+            layer_matrix_from_world_affine(&resolved, scene.affine_to_canvas(world.affine), canvas);
+        [m.a, m.b, m.c, m.d, m.e, m.f]
+    } else {
+        let anchor_y = if box_override.is_some() && !anchor_y_explicit(scene, layer) {
+            bh / 2.0
+        } else {
+            resolved.anchor_y
+        };
+        Turn {
+            cx: outer_left + resolved.anchor_x,
+            cy: outer_top + anchor_y,
+            degrees: resolved.rotation,
+            flip_h: resolved.flip_horizontal,
+            flip_v: resolved.flip_vertical,
+        }
+        .matrix()
+    };
+    let mut mesh = crate::pin::mesh_with_affine(bw, bh, &scaled_pin, (left, top), affine)
+        .map_err(|e| refuse(&e))?;
     if let Some((pw, ph)) = picture_size.filter(|_| direct_media) {
         mesh.src_rect = [0.0, 0.0, pw as f32, ph as f32];
     } else {
-        mesh.src_rect = [left as f32, top as f32, bw as f32, bh as f32];
+        mesh.src_rect = [0.0, 0.0, bw as f32, bh as f32];
     }
-    let (flip_h, flip_v) = layer
-        .transform
-        .map_or((false, false), |t| (t.flip_horizontal, t.flip_vertical));
-    let turn = Turn {
-        cx: left + resolved.anchor_x,
-        cy: top + resolved.anchor_y,
-        degrees: resolved.rotation,
-        flip_h,
-        flip_v,
-    };
-    let [a, b, c, d, e, f] = turn.matrix();
-    let forward = Affine { a, b, c, d, e, f };
-    let inv = forward
-        .inverse()
-        .ok_or_else(|| refuse("and flattened to a line"))?;
     let (cw, ch) = (canvas.0 as f32, canvas.1 as f32);
     Ok(Some(PinnedLayer {
         mesh,
         placement: LayerPlacement {
-            to_layer: [
-                inv.a as f32,
-                inv.c as f32,
-                inv.e as f32,
-                inv.b as f32,
-                inv.d as f32,
-                inv.f as f32,
-            ],
+            to_layer: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
             media: [0.0, 0.0, cw, ch],
             viewport: [0.0, 0.0, cw, ch],
             opacity: resolved.opacity as f32,
@@ -871,20 +989,29 @@ fn text_frame_inner(
     if height.is_nan() || height <= 0.0 {
         return Err(refuse("has a box of no height"));
     }
-    let left = canvas.0 / 2.0 + resolved.x - width / 2.0;
-    let top = canvas.1 / 2.0 + resolved.y - height / 2.0;
+    let (left, top) = if strip_transform {
+        (0.0, 0.0)
+    } else {
+        (
+            canvas.0 / 2.0 + resolved.x - width / 2.0,
+            canvas.1 / 2.0 + resolved.y - height / 2.0,
+        )
+    };
     let (flip_h, flip_v) = if strip_transform {
         opacity = 1.0;
         resolved.rotation = 0.0;
         (false, false)
     } else {
-        layer
-            .transform
-            .map_or((false, false), |t| (t.flip_horizontal, t.flip_vertical))
+        (resolved.flip_horizontal, resolved.flip_vertical)
+    };
+    let anchor_y = if !anchor_y_explicit(scene, layer) {
+        height / 2.0
+    } else {
+        resolved.anchor_y
     };
     let turn = (resolved.rotation != 0.0 || flip_h || flip_v).then_some(Turn {
         cx: left + resolved.anchor_x,
-        cy: top + resolved.anchor_y,
+        cy: top + anchor_y,
         degrees: resolved.rotation,
         flip_h,
         flip_v,
@@ -894,70 +1021,88 @@ fn text_frame_inner(
         Affine { a, b, c, d, e, f }
     });
     let snap = |v: f64| ((v * 1e9).round() / 1e9) as f32;
-    let (w, h) = (canvas.0 as f32, canvas.1 as f32);
+    let (w, h) = if strip_transform {
+        (width as f32, height as f32)
+    } else {
+        (canvas.0 as f32, canvas.1 as f32)
+    };
     let mut masks = if strip_transform {
         MaskSet::default()
     } else {
         mask_set(scene, layer, frame)?
     };
-    let corners = [
-        (left, top),
-        (left + width, top),
-        (left + width, top + height),
-        (left, top + height),
-    ]
-    .map(|(x, y)| matrix.map_or((x, y), |t| t.apply(x, y)));
-    let axis_aligned =
-        matrix.is_none_or(|t| (t.b == 0.0 && t.c == 0.0) || (t.a == 0.0 && t.d == 0.0));
-    let clip = if axis_aligned {
-        let xs = corners.map(|c| c.0);
-        let ys = corners.map(|c| c.1);
-        [
-            snap(xs.iter().copied().fold(f64::MAX, f64::min)),
-            snap(ys.iter().copied().fold(f64::MAX, f64::min)),
-            snap(xs.iter().copied().fold(f64::MIN, f64::max)),
-            snap(ys.iter().copied().fold(f64::MIN, f64::max)),
-        ]
-    } else {
-        if masks.count as usize >= MAX_MASKS {
-            return Err(refuse(&format!(
-                "is cut by {MAX_MASKS} masks and its turned box"
-            )));
-        }
-        let first = masks.segments.len();
-        for k in 0..4 {
-            let (a, b) = (corners[k], corners[(k + 1) % 4]);
-            masks
-                .segments
-                .push([a.0 as f32, a.1 as f32, b.0 as f32, b.1 as f32]);
-        }
-        let xs = corners.map(|c| c.0 as f32);
-        let ys = corners.map(|c| c.1 as f32);
-        masks.masks[masks.count as usize] = MaskShape {
-            coverage: MaskCoverage::Outline,
-            rect: [
-                xs.iter().copied().fold(f32::MAX, f32::min),
-                ys.iter().copied().fold(f32::MAX, f32::min),
-                xs.iter().copied().fold(f32::MIN, f32::max),
-                ys.iter().copied().fold(f32::MIN, f32::max),
-            ],
-            outline: [first as u32, 4],
-            invert: false,
-            opacity: 1.0,
-            feather: 0.0,
-        };
-        masks.count += 1;
+    let laid = layout(style, width, height, m);
+    let relative_frame = (frame - layer.from) as f64;
+    let duration_in_frames = layer.duration_in_frames as f64;
+    let slide_mask_active = style.motion.as_ref().is_some_and(|spec| {
+        let line_texts: Vec<&str> = laid.lines.iter().map(|l| l.text.as_str()).collect();
+        crate::text_motion::get_active_slot(spec, relative_frame, duration_in_frames, &line_texts)
+            .is_some_and(|(_, eff)| {
+                eff.preset_id == crate::text_motion::TextMotionPresetId::SlideMask
+            })
+    });
+    let clip = if !slide_mask_active {
         [0.0, 0.0, w, h]
+    } else {
+        let corners = [
+            (left, top),
+            (left + width, top),
+            (left + width, top + height),
+            (left, top + height),
+        ]
+        .map(|(x, y)| matrix.map_or((x, y), |t| t.apply(x, y)));
+        let axis_aligned =
+            matrix.is_none_or(|t| (t.b == 0.0 && t.c == 0.0) || (t.a == 0.0 && t.d == 0.0));
+        if axis_aligned {
+            let xs = corners.map(|c| c.0);
+            let ys = corners.map(|c| c.1);
+            [
+                snap(xs.iter().copied().fold(f64::MAX, f64::min)),
+                snap(ys.iter().copied().fold(f64::MAX, f64::min)),
+                snap(xs.iter().copied().fold(f64::MIN, f64::max)),
+                snap(ys.iter().copied().fold(f64::MIN, f64::max)),
+            ]
+        } else {
+            if masks.count as usize >= MAX_MASKS {
+                return Err(refuse(&format!(
+                    "is cut by {MAX_MASKS} masks and its turned box"
+                )));
+            }
+            let first = masks.segments.len();
+            for k in 0..4 {
+                let (a, b) = (corners[k], corners[(k + 1) % 4]);
+                masks
+                    .segments
+                    .push([a.0 as f32, a.1 as f32, b.0 as f32, b.1 as f32]);
+            }
+            let xs = corners.map(|c| c.0 as f32);
+            let ys = corners.map(|c| c.1 as f32);
+            masks.masks[masks.count as usize] = MaskShape {
+                coverage: MaskCoverage::Outline,
+                rect: [
+                    xs.iter().copied().fold(f32::MAX, f32::min),
+                    ys.iter().copied().fold(f32::MAX, f32::min),
+                    xs.iter().copied().fold(f32::MIN, f32::max),
+                    ys.iter().copied().fold(f32::MIN, f32::max),
+                ],
+                outline: [first as u32, 4],
+                invert: false,
+                opacity: 1.0,
+                feather: 0.0,
+            };
+            masks.count += 1;
+            [0.0, 0.0, w, h]
+        }
     };
     Ok(Some(TextFrame {
-        layout: layout(style, width, height, m),
+        layout: laid,
         origin: (left, top),
-        opacity,
+        opacity: 1.0,
         placement: LayerPlacement {
             to_layer: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
             media: [0.0, 0.0, w, h],
             viewport: [clip[0], clip[1], clip[2] - clip[0], clip[3] - clip[1]],
-            opacity: 1.0,
+            opacity: opacity as f32,
             blend_mode: if strip_transform { 0 } else { layer.blend_mode },
             rounded: None,
             mip_level: 0,
@@ -966,8 +1111,8 @@ fn text_frame_inner(
         },
         turn,
         box_size: (width, height),
-        relative_frame: (frame - layer.from) as f64,
-        duration_in_frames: layer.duration_in_frames as f64,
+        relative_frame,
+        duration_in_frames,
         fps: scene.fps,
     }))
 }
@@ -1020,21 +1165,38 @@ fn shape_frame_inner(
     if opacity == 0.0 {
         return Ok(None);
     }
-    if strip_transform {
+    let (paint_canvas, flip_h, flip_v) = if strip_transform {
+        resolved.x = 0.0;
+        resolved.y = 0.0;
         resolved.rotation = 0.0;
         opacity = 1.0;
-    }
+        ((resolved.width, resolved.height), false, false)
+    } else {
+        (
+            scene.canvas,
+            resolved.flip_horizontal,
+            resolved.flip_vertical,
+        )
+    };
     let (_, _, uniform) = scene.scale();
     let animated = animated_shape(
         style,
         scene.timeline.keyframes(&layer.id),
         (frame - layer.from) as f64,
     );
-    let paint = shape_paint(&animated, &resolved, scene.canvas, uniform, opacity);
+    let paint = shape_paint_with_flip(
+        &animated,
+        &resolved,
+        paint_canvas,
+        uniform,
+        1.0,
+        flip_h,
+        flip_v,
+    );
     if paint.draws.is_empty() {
         return Ok(None);
     }
-    let (w, h) = (scene.canvas.0 as f32, scene.canvas.1 as f32);
+    let (w, h) = (paint_canvas.0 as f32, paint_canvas.1 as f32);
     let masks = if strip_transform {
         MaskSet::default()
     } else {
@@ -1044,7 +1206,7 @@ fn shape_frame_inner(
         to_layer: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
         media: [0.0, 0.0, w, h],
         viewport: [0.0, 0.0, w, h],
-        opacity: 1.0,
+        opacity: opacity as f32,
         blend_mode: if strip_transform { 0 } else { layer.blend_mode },
         rounded: None,
         mip_level: 0,
@@ -1341,5 +1503,345 @@ mod tests {
         assert_eq!(p.media, [0.0, 0.0, 320.0, 180.0]);
         assert_eq!(p.viewport, [0.0, 0.0, 320.0, 180.0]);
         assert_eq!((p.opacity, p.blend_mode), (1.0, 0));
+    }
+
+    #[test]
+    fn xform6_lottie1_subcomp_and_lottie_under_half_size_clamp_mip_to_zero() {
+        let p = Project::parse(
+            r##"{"schemaVersion": 15, "metadata": {"width": 640, "height": 360, "fps": 30},
+              "timeline": {"tracks": [{"id": "t", "kind": "video", "order": 0, "items": []}],
+                "items": [
+                  {"id": "comp", "trackId": "t", "from": 0, "durationInFrames": 30, "type": "composition",
+                   "compositionId": "S", "compositionWidth": 640, "compositionHeight": 360,
+                   "transform": {"width": 160, "height": 90}},
+                  {"id": "lot", "trackId": "t", "from": 0, "durationInFrames": 30, "type": "lottie",
+                   "mediaId": "l1", "sourceWidth": 512, "sourceHeight": 512, "totalFrames": 30, "frameRate": 30,
+                   "transform": {"width": 128, "height": 128}}
+                ],
+                "transitions": [], "keyframes": [],
+                "compositions": [{"id": "S", "fps": 30, "width": 640, "height": 360, "durationInFrames": 30,
+                  "tracks": [{"id": "st", "kind": "video", "order": 0, "items": []}], "items": [],
+                  "transitions": [], "keyframes": []}]}}"##,
+        )
+        .unwrap();
+        let scene = Scene::root(&p);
+        let comp = p.timeline.layer("comp").unwrap();
+        let comp_placed = layer_placement(&scene, comp, (640, 360), 0)
+            .expect("sub-comp under half size must not error")
+            .expect("sub-comp placed");
+        assert_eq!(comp_placed.mip_level, 0);
+
+        let lot = p.timeline.layer("lot").unwrap();
+        let lot_placed = layer_placement(&scene, lot, (512, 512), 0)
+            .expect("lottie under half size must not error")
+            .expect("lottie placed");
+        assert_eq!(lot_placed.mip_level, 0);
+    }
+
+    struct FixedMeasurer;
+    impl Measurer for FixedMeasurer {
+        fn measure(&self, font: &crate::text::Font, text: &str, letter_spacing: f64) -> f64 {
+            let count = text.chars().count() as f64;
+            count * font.size * 0.6 + (count - 1.0).max(0.0) * letter_spacing
+        }
+        fn metrics(&self, font: &crate::text::Font) -> (f64, f64) {
+            (font.size * 0.8, font.size * 0.2)
+        }
+    }
+
+    #[test]
+    fn text1_text3_group_opacity_full_canvas_viewport_and_fitted_pivot() {
+        let p = Project::parse(
+            r##"{"schemaVersion": 15, "metadata": {"width": 320, "height": 180, "fps": 30},
+              "timeline": {"tracks": [{"id": "t", "kind": "video", "order": 0, "items": []}],
+                "items": [
+                  {"id": "txt", "trackId": "t", "from": 0, "durationInFrames": 30, "type": "text",
+                   "text": "One two three four five six seven eight nine ten",
+                   "fontFamily": "Inter", "fontSize": 24, "color": "#ffffff",
+                   "transform": {"x": 10, "y": -5, "width": 100, "height": 30, "rotation": 45, "opacity": 0.5}},
+                  {"id": "slide", "trackId": "t", "from": 0, "durationInFrames": 30, "type": "text",
+                   "text": "Hi", "fontFamily": "Inter", "fontSize": 24, "color": "#ffffff",
+                   "textMotion": {"in": {"presetId": "slide-mask", "durationFrames": 12, "staggerFrames": 0, "intensity": 1, "order": "forward", "easing": "linear", "seed": 0}},
+                   "transform": {"x": 0, "y": 0, "width": 100, "height": 40, "rotation": 0, "opacity": 0.5}},
+                  {"id": "shp", "trackId": "t", "from": 0, "durationInFrames": 30, "type": "shape",
+                   "shapeType": "rectangle", "isMask": false, "fillEnabled": true, "fillColor": "#ff0000",
+                   "strokeEnabled": true, "strokeColor": "#00ff00", "strokeWidth": 6,
+                   "transform": {"x": 0, "y": 0, "width": 100, "height": 60, "opacity": 0.5}}
+                ]}}"##,
+        )
+        .unwrap();
+        let scene = Scene::root(&p);
+        let txt_layer = p.timeline.layer("txt").unwrap();
+        let Content::Text(txt_style) = &txt_layer.content else {
+            panic!("text");
+        };
+        let tf = text_frame(&scene, txt_layer, txt_style, 0, &FixedMeasurer)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            tf.opacity, 1.0,
+            "TextFrame.opacity must be 1.0 for group opacity"
+        );
+        assert!(
+            (tf.placement.opacity - 0.5).abs() < 1e-6,
+            "placement.opacity must carry layer opacity 0.5, got {}",
+            tf.placement.opacity
+        );
+        assert_eq!(
+            tf.placement.viewport,
+            [0.0, 0.0, 320.0, 180.0],
+            "non-SlideMask text must not clip viewport to text box"
+        );
+        assert_eq!(
+            tf.placement.masks.count, 0,
+            "non-SlideMask rotated text must not inject a clip mask quad"
+        );
+        assert!(
+            tf.box_size.1 > 60.0,
+            "wrapped text should expand fitted_height"
+        );
+        let turn = tf.turn.expect("rotated text has turn");
+        assert!(
+            (turn.cy - (90.0 - 5.0)).abs() < 1e-6,
+            "default anchor cy must stay centered on expanded fitted_height: got {}, expected 85.0",
+            turn.cy
+        );
+
+        let slide_layer = p.timeline.layer("slide").unwrap();
+        let Content::Text(slide_style) = &slide_layer.content else {
+            panic!("slide text");
+        };
+        let sf = text_frame(&scene, slide_layer, slide_style, 2, &FixedMeasurer)
+            .unwrap()
+            .unwrap();
+        assert_ne!(
+            sf.placement.viewport,
+            [0.0, 0.0, 320.0, 180.0],
+            "active SlideMask must clip viewport instead of full canvas"
+        );
+        assert!(
+            (sf.placement.viewport[0] - sf.origin.0 as f32).abs() < 1e-3
+                && (sf.placement.viewport[1] - sf.origin.1 as f32).abs() < 1e-3
+                && (sf.placement.viewport[2] - sf.box_size.0 as f32).abs() < 1e-3
+                && (sf.placement.viewport[3] - sf.box_size.1 as f32).abs() < 1e-3,
+            "active SlideMask must clip viewport to text box, got {:?} vs origin {:?} size {:?}",
+            sf.placement.viewport,
+            sf.origin,
+            sf.box_size
+        );
+
+        let shp_layer = p.timeline.layer("shp").unwrap();
+        let Content::Shape(shp_style) = &shp_layer.content else {
+            panic!("shape");
+        };
+        let (sp, paint) = shape_frame(&scene, shp_layer, shp_style, 0)
+            .unwrap()
+            .unwrap();
+        assert!(
+            (sp.opacity - 0.5).abs() < 1e-6,
+            "shape placement.opacity must carry layer opacity 0.5, got {}",
+            sp.opacity
+        );
+        for d in &paint.draws {
+            assert!(
+                (d.color[3] - 1.0).abs() < 1e-6,
+                "shape paint draw alpha must be 1.0 for group opacity, got {}",
+                d.color[3]
+            );
+        }
+    }
+
+    #[test]
+    fn xform3_masks_and_shapes_respect_anchor_flip_and_zero_size_mask_guard() {
+        let p = Project::parse(
+            r##"{"schemaVersion": 15, "metadata": {"width": 320, "height": 180, "fps": 30},
+              "timeline": {"tracks": [
+                  {"id": "m", "kind": "video", "order": 0, "items": []},
+                  {"id": "v", "kind": "video", "order": 1, "items": []}
+                ],
+                "items": [
+                  {"id": "mask_flip", "trackId": "m", "from": 0, "durationInFrames": 10, "type": "shape",
+                   "isMask": true, "shapeType": "triangle", "direction": "right",
+                   "transform": {"x": 0, "y": 0, "width": 100, "height": 100, "flipHorizontal": true}},
+                  {"id": "mask_zero_inv", "trackId": "m", "from": 10, "durationInFrames": 10, "type": "shape",
+                   "isMask": true, "shapeType": "ellipse", "maskInvert": true,
+                   "transform": {"x": 0, "y": 0, "width": 0, "height": 100}},
+                  {"id": "shp_flip", "trackId": "v", "from": 0, "durationInFrames": 20, "type": "shape",
+                   "isMask": false, "shapeType": "triangle", "direction": "right",
+                   "fillEnabled": true, "fillColor": "#ffffff",
+                   "transform": {"x": 0, "y": 0, "width": 100, "height": 100, "flipHorizontal": true}}
+                ]}}"##,
+        )
+        .unwrap();
+        let scene = Scene::root(&p);
+        let shp = p.timeline.layer("shp_flip").unwrap();
+
+        // Check mask_flip: triangle pointing right, flipped horizontally -> apex must be on the left (min_x)
+        let ms = mask_set(&scene, shp, 0).unwrap();
+        assert_eq!(ms.count, 1);
+        let segs = &ms.segments;
+        let min_x = segs.iter().map(|s| s[0]).fold(f32::MAX, f32::min);
+        let max_x = segs.iter().map(|s| s[0]).fold(f32::MIN, f32::max);
+        let left_vertices = segs.iter().filter(|s| (s[0] - min_x).abs() < 1e-2).count();
+        let right_vertices = segs.iter().filter(|s| (s[0] - max_x).abs() < 1e-2).count();
+        assert!(
+            left_vertices == 1 && right_vertices == 2,
+            "horizontally flipped right-pointing triangle mask must have 1 apex on left and 2 base vertices on right, got left={left_vertices} right={right_vertices}"
+        );
+
+        // Check zero-size inverted mask at frame 10
+        let ms0 = mask_set(&scene, shp, 10).unwrap();
+        assert_eq!(ms0.count, 1);
+        assert_eq!(ms0.segments.len(), 0, "zero-size mask must emit 0 segments");
+        assert!(
+            ms0.masks[0].invert,
+            "inverted zero-size mask keeps invert=true"
+        );
+        assert_eq!(
+            ms0.masks[0].coverage,
+            MaskCoverage::FillRect,
+            "inverted zero-size mask must use FillRect so 1 - rect_cover([0;4]) = 1.0 full-canvas"
+        );
+
+        // Check shp_flip: shape triangle pointing right, flipped horizontally -> apex on left
+        let Content::Shape(style) = &shp.content else {
+            panic!("shape");
+        };
+        let (_, paint) = shape_frame(&scene, shp, style, 0).unwrap().unwrap();
+        let editor_types::text::TextShape::Fill(verbs) = &paint.draws[0].shape else {
+            panic!("fill");
+        };
+        let xs: Vec<f32> = verbs
+            .iter()
+            .filter_map(|v| match *v {
+                editor_types::text::PathVerb::Move(p) | editor_types::text::PathVerb::Line(p) => {
+                    Some(p[0])
+                }
+                _ => None,
+            })
+            .collect();
+        let smin = xs.iter().copied().fold(f32::MAX, f32::min);
+        let smax = xs.iter().copied().fold(f32::MIN, f32::max);
+        let sleft = xs.iter().filter(|&&x| (x - smin).abs() < 1e-2).count();
+        let sright = xs.iter().filter(|&&x| (x - smax).abs() < 1e-2).count();
+        assert!(
+            sleft == 1 && sright == 2,
+            "horizontally flipped right-pointing triangle shape must have 1 apex on left and 2 base vertices on right, got left={sleft} right={sright}"
+        );
+    }
+
+    #[test]
+    fn xform2_parent_non_uniform_scale_preserves_child_2d_shear_in_compose() {
+        let p = Project::parse(
+            r##"{"schemaVersion": 15, "metadata": {"width": 320, "height": 180, "fps": 30},
+              "timeline": {"tracks": [{"id": "t", "kind": "video", "order": 0, "items": []}],
+                "items": [
+                  {"id": "parent", "trackId": "t", "from": 0, "durationInFrames": 10, "type": "controller",
+                   "controllerKind": "null",
+                   "transform": {"x": 0, "y": 0, "width": 200, "height": 100, "rotation": 0}},
+                  {"id": "child", "trackId": "t", "from": 0, "durationInFrames": 10, "type": "image",
+                   "mediaId": "m", "sourceWidth": 100, "sourceHeight": 100,
+                   "transform": {"x": 0, "y": 0, "width": 100, "height": 100, "rotation": 45},
+                   "transformParent": {
+                     "parentItemId": "parent",
+                     "parentReference": {"x": 0, "y": 0, "width": 100, "height": 100, "rotation": 0},
+                     "childLocalReference": {"x": 0, "y": 0, "width": 100, "height": 100, "rotation": 45},
+                     "childWorldReference": {"x": 0, "y": 0, "width": 100, "height": 100, "rotation": 45}
+                   }}
+                ]}}"##,
+        )
+        .unwrap();
+        let scene = Scene::root(&p);
+        let child = p.timeline.layer("child").unwrap();
+        let placed = layer_placement(&scene, child, (100, 100), 0)
+            .unwrap()
+            .unwrap();
+        // Invert to_layer ([a, c, e, b, d, f]) back to forward canvas matrix
+        let inv = Affine {
+            a: f64::from(placed.to_layer[0]),
+            c: f64::from(placed.to_layer[1]),
+            e: f64::from(placed.to_layer[2]),
+            b: f64::from(placed.to_layer[3]),
+            d: f64::from(placed.to_layer[4]),
+            f: f64::from(placed.to_layer[5]),
+        };
+        let fwd = inv.inverse().unwrap();
+        // Non-uniform parent scale (2, 1) applied to 45-degree rotated child produces non-orthogonal columns!
+        let dot = fwd.a * fwd.c + fwd.b * fwd.d;
+        assert!(
+            dot.abs() > 0.1,
+            "sheared child forward matrix columns must be non-orthogonal, got dot={dot} (fwd={fwd:?})"
+        );
+    }
+
+    #[test]
+    fn xform7_corner_pin_uses_media_rect_animated_crop_preview_scale_and_composed_turn() {
+        let p = Project::parse(
+            r##"{"schemaVersion": 15, "metadata": {"width": 320, "height": 180, "fps": 30},
+              "timeline": {"tracks": [{"id": "t", "kind": "video", "order": 0, "items": []}],
+                "items": [
+                  {"id": "letterbox", "trackId": "t", "from": 0, "durationInFrames": 10, "type": "image",
+                   "mediaId": "m", "sourceWidth": 320, "sourceHeight": 180,
+                   "transform": {"x": 0, "y": 0, "width": 160, "height": 160, "rotation": 90},
+                   "cornerPin": {"topLeft": [20, 10], "topRight": [0, 0], "bottomRight": [0, 0], "bottomLeft": [0, 0]}},
+                  {"id": "animcrop", "trackId": "t", "from": 0, "durationInFrames": 10, "type": "image",
+                   "mediaId": "m", "sourceWidth": 320, "sourceHeight": 180,
+                   "transform": {"x": 0, "y": 0, "width": 320, "height": 180},
+                   "cornerPin": {"topLeft": [10, 0], "topRight": [0, 0], "bottomRight": [0, 0], "bottomLeft": [0, 0]}}
+                ],
+                "keyframes": [
+                  {"itemId": "animcrop", "properties": [
+                    {"property": "cropLeft", "keyframes": [{"id": "k0", "frame": 0, "value": 64, "easing": "linear"}]}
+                  ]}
+                ]}}"##,
+        )
+        .unwrap();
+        let full = Scene::root(&p);
+        let half = Scene::root_at(&p, (160, 90));
+        let lb = p.timeline.layer("letterbox").unwrap();
+
+        // 1. Target rect must be contained media_rect (160x90) instead of outer letterbox (160x160)
+        let pin_full = pin_layer(&full, lb, Some((320, 180)), None, 0)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            pin_full.mesh.size,
+            [160.0, 90.0],
+            "corner pin must target contained mediaRect 160x90, not outer 160x160 box"
+        );
+        assert!(
+            !pin_full.needs_pre_bake,
+            "uncropped unrounded letterboxed image with mediaRect pin can warp directly"
+        );
+        // 4. Turn must be composed into homography so placement.to_layer is identity
+        assert_eq!(
+            pin_full.placement.to_layer,
+            [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+            "Turn must be composed into pin homography so placement.to_layer is identity"
+        );
+
+        // 3. Unreferenced corner pin offsets must scale by scene.scale() at 1/2-res preview
+        let pin_half = pin_layer(&half, lb, Some((320, 180)), None, 0)
+            .unwrap()
+            .unwrap();
+        for k in 0..4 {
+            assert!(
+                (pin_half.mesh.quad[k][0] - pin_full.mesh.quad[k][0] * 0.5).abs() < 1e-3
+                    && (pin_half.mesh.quad[k][1] - pin_full.mesh.quad[k][1] * 0.5).abs() < 1e-3,
+                "half-res pinned quad corner {k} ({:?}) must be exactly 0.5x full-res ({:?})",
+                pin_half.mesh.quad[k],
+                pin_full.mesh.quad[k]
+            );
+        }
+
+        // 2. Animated crop with no static layer.crop must trigger needs_pre_bake
+        let ac = p.timeline.layer("animcrop").unwrap();
+        let pin_ac = pin_layer(&full, ac, Some((320, 180)), None, 0)
+            .unwrap()
+            .unwrap();
+        assert!(
+            pin_ac.needs_pre_bake,
+            "animated crop must set needs_pre_bake=true on pinned layer"
+        );
     }
 }

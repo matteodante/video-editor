@@ -510,3 +510,270 @@ fn unlocked_gpu_combinations_render_cleanly() {
         &f25[0..4]
     );
 }
+
+fn render_project_frame(json: &str, frame: i64, size: (u32, u32)) -> (Vec<u8>, usize) {
+    let project = Project::parse(json).expect("parse project");
+    let gpu = Gpu::new(true).expect("GPU");
+    let errors = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&errors);
+    gpu.device.on_uncaptured_error(Arc::new(move |e| {
+        eprintln!("wgpu error: {e}");
+        count.fetch_add(1, Ordering::Relaxed);
+    }));
+    let compositor = Compositor::new(&gpu.device, CANVAS);
+    let pool = compositor.pool().clone();
+    let effects = Effects::with_pool(&gpu.device, CANVAS, pool.clone()).expect("effects");
+    let texts = Texts::new(&gpu.device, CANVAS);
+    let transitions =
+        Transitions::with_pool(&gpu.device, CANVAS, pool.clone()).expect("transitions");
+    let pin = editor_gpu::compositing::pin::PinWarper::with_pool(&gpu.device, CANVAS, pool);
+    let effect_kit = effects.kit();
+    let text_kit = texts.kit(&gpu.queue);
+    let transition_kit = transitions.kit();
+    let no_pic = |_: &str| -> Option<(&Picture, (u32, u32))> { None };
+    let drawer = FrameDrawer {
+        device: &gpu.device,
+        compositor: &compositor,
+        format: CANVAS,
+        project: &project,
+        pictures: &no_pic,
+        place: &place,
+        text: Some(&text_kit),
+        lottie: None,
+        transitions: Some(&transition_kit),
+        effects: Some(&effect_kit),
+        pin: Some(&pin),
+        video: None,
+    };
+    let mut encoder = gpu.device.create_command_encoder(&Default::default());
+    let placed = drawer
+        .layers_at(&mut encoder, frame, size)
+        .expect("draw frame");
+    let resolved = drawer.resolve(&placed).expect("resolve");
+    let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("test target"),
+        size: wgpu::Extent3d {
+            width: size.0,
+            height: size.1,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: CANVAS,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    compositor.encode_layers(
+        &gpu.device,
+        &mut encoder,
+        &target,
+        project.background,
+        &resolved,
+    );
+    drop(resolved);
+    let pixels = readback(&gpu, &target, encoder);
+    (pixels, errors.load(Ordering::Relaxed))
+}
+
+#[test]
+fn xform4_comp5_effected_masked_layer_is_not_double_masked() {
+    let json = r##"{
+      "schemaVersion": 15,
+      "metadata": { "width": 64, "height": 64, "fps": 30, "backgroundColor": "#000000" },
+      "timeline": {
+        "tracks": [
+          { "id": "tm", "kind": "video", "order": 0, "items": [] },
+          { "id": "tv", "kind": "video", "order": 1, "items": [] }
+        ],
+        "items": [
+          {
+            "id": "mask", "trackId": "tm", "from": 0, "durationInFrames": 10,
+            "type": "shape", "shapeType": "rectangle", "isMask": true,
+            "maskType": "alpha", "maskOpacity": 50, "maskFeather": 0,
+            "transform": { "x": 0, "y": 0, "width": 64, "height": 64 }
+          },
+          {
+            "id": "red", "trackId": "tv", "from": 0, "durationInFrames": 10,
+            "type": "shape", "shapeType": "rectangle", "isMask": false,
+            "fillColor": "#ff0000", "fillEnabled": true,
+            "effects": [{ "id": "fx", "enabled": true, "effect": { "type": "gpu-effect", "gpuEffectType": "gpu-brightness", "params": { "amount": 0.0 } } }],
+            "transform": { "x": 0, "y": 0, "width": 64, "height": 64 }
+          }
+        ],
+        "transitions": [], "keyframes": [], "compositions": []
+      }
+    }"##;
+    let (px, errs) = render_project_frame(json, 0, (64, 64));
+    assert_eq!(errs, 0);
+    let center = ((32 * 64 + 32) * 4) as usize;
+    let r = px[center];
+    assert!(
+        (i32::from(r) - 128).abs() <= 4,
+        "50% alpha mask on effected layer must yield R~128 (not double-masked m^2~64), got R={r}"
+    );
+}
+
+#[test]
+fn comp6_adjustment_layers_run_bottom_to_top_on_composite() {
+    // Non-commuting adjustment stack over 0.25 gray (#404040):
+    // Track 2 (bottom): shape #404040 (~0.251)
+    // Track 1 (lower adj): gpu-brightness +0.25 -> ~0.501
+    // Track 0 (upper adj): gpu-invert -> 1.0 - 0.501 = ~0.499 (~127)
+    // Buggy top-to-bottom order produced brightness(invert(0.251)) = 0.749 + 0.25 = 0.999 (~255).
+    let json = r##"{
+      "schemaVersion": 15,
+      "metadata": { "width": 64, "height": 64, "fps": 30, "backgroundColor": "#000000" },
+      "timeline": {
+        "tracks": [
+          { "id": "t-top", "kind": "video", "order": 0, "items": [] },
+          { "id": "t-upper-adj", "kind": "video", "order": 1, "items": [] },
+          { "id": "t-lower-adj", "kind": "video", "order": 2, "items": [] },
+          { "id": "t-base", "kind": "video", "order": 3, "items": [] }
+        ],
+        "items": [
+          {
+            "id": "top-unaffected", "trackId": "t-top", "from": 0, "durationInFrames": 10,
+            "type": "shape", "shapeType": "rectangle", "isMask": false,
+            "fillColor": "#00ff00", "fillEnabled": true,
+            "transform": { "x": -24, "y": -24, "width": 16, "height": 16 }
+          },
+          {
+            "id": "adj-upper", "trackId": "t-upper-adj", "from": 0, "durationInFrames": 10,
+            "type": "adjustment",
+            "effects": [{ "id": "e1", "enabled": true, "effect": { "type": "gpu-effect", "gpuEffectType": "gpu-invert", "params": {} } }]
+          },
+          {
+            "id": "adj-lower", "trackId": "t-lower-adj", "from": 0, "durationInFrames": 10,
+            "type": "adjustment",
+            "effects": [{ "id": "e2", "enabled": true, "effect": { "type": "gpu-effect", "gpuEffectType": "gpu-brightness", "params": { "amount": 0.25 } } }]
+          },
+          {
+            "id": "base", "trackId": "t-base", "from": 0, "durationInFrames": 10,
+            "type": "shape", "shapeType": "rectangle", "isMask": false,
+            "fillColor": "#404040", "fillEnabled": true,
+            "transform": { "x": 0, "y": 0, "width": 64, "height": 64 }
+          }
+        ],
+        "transitions": [], "keyframes": [], "compositions": []
+      }
+    }"##;
+    let (px, errs) = render_project_frame(json, 0, (64, 64));
+    assert_eq!(errs, 0);
+    let center = ((40 * 64 + 40) * 4) as usize;
+    assert!(
+        (i32::from(px[center]) - 127).abs() <= 6,
+        "bottom-to-top adjustment stack must produce ~127 (got {:?})",
+        &px[center..center + 4]
+    );
+    // Top-left pixel (8,8) is covered by top-unaffected green (#00ff00), unaffected by adjustments below it
+    let tl = ((8 * 64 + 8) * 4) as usize;
+    assert!(
+        px[tl] < 10 && px[tl + 1] > 245 && px[tl + 2] < 10,
+        "layer above adjustments must stay pure green, got {:?}",
+        &px[tl..tl + 4]
+    );
+}
+
+#[test]
+fn xform7_rotated_corner_pinned_off_canvas_quad_is_not_clipped_before_turn() {
+    // 100x200 red shape centered at (0, 0) on a 200x100 canvas, rotated 90 degrees!
+    // Unrotated, its top/bottom extend 50px ABOVE and BELOW the 100px-tall canvas (y in [-50, 150]).
+    // After 90-degree rotation, it becomes 200x100 and fills the ENTIRE 200x100 canvas!
+    // Before the fix, warping unrotated to [0..200, 0..100] clipped y<0 and y>100, leaving
+    // x in [0..50] and [150..200] black after rotation!
+    let json = r##"{
+      "schemaVersion": 15,
+      "metadata": { "width": 200, "height": 100, "fps": 30, "backgroundColor": "#000000" },
+      "timeline": {
+        "tracks": [{ "id": "t0", "kind": "video", "order": 0, "items": [] }],
+        "items": [
+          {
+            "id": "bar", "trackId": "t0", "from": 0, "durationInFrames": 10,
+            "type": "shape", "shapeType": "rectangle", "isMask": false,
+            "fillColor": "#ff0000", "fillEnabled": true,
+            "cornerPin": { "topLeft": [1, 0], "topRight": [0, 0], "bottomRight": [0, 0], "bottomLeft": [0, 0] },
+            "transform": { "x": 0, "y": 0, "width": 100, "height": 200, "rotation": 90 }
+          }
+        ],
+        "transitions": [], "keyframes": [], "compositions": []
+      }
+    }"##;
+    let (px, errs) = render_project_frame(json, 0, (200, 100));
+    assert_eq!(errs, 0);
+    // Sample at (15, 50) and (185, 50): both came from y < 0 or y > 100 pre-rotation!
+    for x in [15usize, 185usize] {
+        let idx = (50 * 200 + x) * 4;
+        assert!(
+            px[idx] > 240 && px[idx + 1] < 10 && px[idx + 2] < 10,
+            "rotated corner-pinned pixel at ({x}, 50) must be red (not clipped pre-rotation), got {:?}",
+            &px[idx..idx + 4]
+        );
+    }
+}
+
+#[test]
+fn play2_preview_half_res_matches_full_res_for_blur_dither_ascii_and_pixel_sort_hq() {
+    // Sharp vertical split: left half white, right half black, blurred with radius 24.
+    let blur_json = r##"{
+      "schemaVersion": 15,
+      "metadata": { "width": 320, "height": 180, "fps": 30, "backgroundColor": "#000000" },
+      "timeline": {
+        "tracks": [{ "id": "t0", "kind": "video", "order": 0, "items": [] }],
+        "items": [
+          {
+            "id": "left-white", "trackId": "t0", "from": 0, "durationInFrames": 10,
+            "type": "shape", "shapeType": "rectangle", "isMask": false,
+            "fillColor": "#ffffff", "fillEnabled": true,
+            "effects": [{ "id": "b", "enabled": true, "effect": { "type": "gpu-effect", "gpuEffectType": "gpu-gaussian-blur", "params": { "radius": 24, "samples": 8 } } }],
+            "transform": { "x": -80, "y": 0, "width": 160, "height": 180 }
+          }
+        ],
+        "transitions": [], "keyframes": [], "compositions": []
+      }
+    }"##;
+    let (full_px, errs_f) = render_project_frame(blur_json, 0, (320, 180));
+    let (half_px, errs_h) = render_project_frame(blur_json, 0, (160, 90));
+    assert_eq!((errs_f, errs_h), (0, 0));
+    // Sample 16 logical pixels right of the seam (u = 176/320 = 0.55 -> x=176 at full, x=88 at half)
+    let full_sample = full_px[(90 * 320 + 176) * 4];
+    let half_sample = half_px[(45 * 160 + 88) * 4];
+    assert!(
+        full_sample.abs_diff(half_sample) <= 12,
+        "1/2-res preview blur must match full-res blur at matching UV: full={full_sample}, half={half_sample}"
+    );
+
+    // Also verify texel-coordinate shaders (dither, ascii, pixel-sort-hq) at half-res stay in bounds with 0 wgpu errors
+    for (fx_type, params) in [
+        ("gpu-dither", r#"{"cellSize": 8}"#),
+        ("gpu-ascii", r#"{"fontSize": 12}"#),
+        ("gpu-pixel-sort-hq", r#"{}"#),
+    ] {
+        let fx_json = format!(
+            r##"{{
+              "schemaVersion": 15,
+              "metadata": {{ "width": 320, "height": 180, "fps": 30, "backgroundColor": "#000000" }},
+              "timeline": {{
+                "tracks": [{{ "id": "t0", "kind": "video", "order": 0, "items": [] }}],
+                "items": [{{
+                  "id": "r", "trackId": "t0", "from": 0, "durationInFrames": 10,
+                  "type": "shape", "shapeType": "rectangle", "isMask": false,
+                  "fillColor": "#cc6633", "fillEnabled": true,
+                  "effects": [{{ "id": "fx", "enabled": true, "effect": {{ "type": "gpu-effect", "gpuEffectType": "{fx_type}", "params": {params} }} }}],
+                  "transform": {{ "x": 0, "y": 0, "width": 320, "height": 180 }}
+                }}],
+                "transitions": [], "keyframes": [], "compositions": []
+              }}
+            }}"##
+        );
+        let (px, errs) = render_project_frame(&fx_json, 0, (160, 90));
+        assert_eq!(errs, 0, "{fx_type} at half-res must produce 0 wgpu errors");
+        // Rightmost pixel (155, 45) must not be transparent/black from out-of-bounds texel clamping
+        let right = (45 * 160 + 155) * 4;
+        assert!(
+            px[right + 3] > 200,
+            "{fx_type} at half-res must render valid pixels across full width, got {:?}",
+            &px[right..right + 4]
+        );
+    }
+}
