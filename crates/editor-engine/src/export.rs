@@ -1,9 +1,13 @@
 use crate::audio_mixer::{AUDIO_MIX_RATE, AudioMixer};
+#[cfg(any(target_os = "macos", windows))]
+use crate::lottie::LottieKit;
 use crate::scene::ClipStageProvider;
 #[cfg(any(target_os = "macos", windows))]
 use crate::scene::{FrameDrawer, VideoKit, place};
 #[cfg(any(target_os = "macos", windows))]
 use crate::video::Videos;
+#[cfg(any(target_os = "macos", windows))]
+use editor_core::lottie::LottieTiming;
 use editor_core::project::Project;
 use editor_gpu::color::ColorSpaceRegistry;
 #[cfg(any(target_os = "macos", windows))]
@@ -382,6 +386,11 @@ pub fn export_project_with_hooks(
         };
 
         let picture_of = |id: &str| pictures.get(id).map(|(p, d)| (p, *d));
+        let lotties = LottieKit::new(video_files.clone());
+        let lottie_frames =
+            |id: &str, timing: &LottieTiming, local: i64, fps: f64, size: (u32, u32)| {
+                lotties.frame(&gpu.device, &gpu.queue, id, timing, local, fps, size)
+            };
         let videos = Videos::new(&gpu.device, &gpu.queue, &importer, video_files)
             .with_idle_close(EXPORT_IDLE_DECODER_FRAMES);
         let frames =
@@ -422,7 +431,7 @@ pub fn export_project_with_hooks(
             pictures: &picture_of,
             place: &place,
             text: Some(&text_kit),
-            lottie: None,
+            lottie: Some(&lottie_frames),
             transitions: Some(&transition_kit),
             effects: Some(&effect_kit),
             pin: Some(&pin),

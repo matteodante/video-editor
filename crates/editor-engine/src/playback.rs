@@ -1,5 +1,6 @@
 use crate::audio_out::{AudioOutput, AudioTelemetry};
 use crate::kits::{Effects, Texts, Transitions};
+use crate::lottie::LottieKit;
 use crate::lru::Lru;
 use crate::plan::{ClipPlayback, FramePlan};
 use crate::player::{EngineError, PICTURE, Passes, Player, PlayerOptions, texture};
@@ -13,6 +14,7 @@ use crate::scene::{
 use crate::schedule::{Action, Request, Scheduler, Span};
 use crate::source::backend_for;
 use crate::video::Videos;
+use editor_core::lottie::LottieTiming;
 use editor_core::project::Project;
 use editor_core::time::Rate;
 use editor_gpu::color::{ColorSpaceRegistry, Conversion, YuvToLinear};
@@ -1238,6 +1240,7 @@ struct ProjectMaker<'a> {
     videos: &'a Videos<'a>,
     retime: crate::retime::RetimePasses,
     source_cache: LayerSourceCache,
+    lotties: LottieKit,
     stage_provider: Option<Arc<dyn ClipStageProvider>>,
     last_prewarms: Vec<VideoStagePrewarm>,
     last_prewarm_playhead: i64,
@@ -1281,6 +1284,11 @@ impl Maker for ProjectMaker<'_> {
         let effects = self.effects.kit();
         let texts = self.texts.kit(self.queue);
         let transitions = self.transitions.kit();
+        let lotties = &self.lotties;
+        let lottie_frames =
+            |id: &str, timing: &LottieTiming, local: i64, fps: f64, size: (u32, u32)| {
+                lotties.frame(self.device, self.queue, id, timing, local, fps, size)
+            };
         let drawer = FrameDrawer {
             device: self.device,
             compositor: self.compositor,
@@ -1289,7 +1297,7 @@ impl Maker for ProjectMaker<'_> {
             pictures: &picture_of,
             place: &place,
             text: Some(&texts),
-            lottie: None,
+            lottie: Some(&lottie_frames),
             transitions: Some(&transitions),
             effects: Some(&effects),
             pin: Some(self.pin),
@@ -1316,6 +1324,7 @@ impl Maker for ProjectMaker<'_> {
 
     fn abandoned(&mut self, _queue: &wgpu::Queue) {
         self.source_cache.clear();
+        self.lotties.clear_frames();
         self.videos.abandon();
     }
 
@@ -1370,6 +1379,7 @@ impl Maker for ProjectMaker<'_> {
             self.picture_paths.remove(&id);
             self.pictures.remove(&id);
         }
+        self.lotties.add_files(&video_files);
         self.videos.add_files(video_files);
         if let Some(provider) = &self.stage_provider {
             let prewarms = collect_stage_prewarms(
@@ -1743,6 +1753,7 @@ fn serve_project<P: FramePresenter>(
         })
         .collect();
     let offline_slate = crate::scene::offline_slate_picture(device, &gpu.queue);
+    let lotties = LottieKit::new(files.clone());
     let videos = Videos::new(device, &gpu.queue, importer, files)
         .with_offline_slate(Some(offline_slate.clone()))
         .with_preview_size(size)
@@ -1759,6 +1770,7 @@ fn serve_project<P: FramePresenter>(
         videos: &videos,
         retime: crate::retime::RetimePasses::for_preview(PICTURE),
         source_cache: LayerSourceCache::default(),
+        lotties,
         stage_provider,
         last_prewarms: initial_prewarms,
         last_prewarm_playhead: 0,
@@ -3149,6 +3161,7 @@ mod tests {
             videos: &videos,
             retime: crate::retime::RetimePasses::for_preview(PICTURE),
             source_cache: LayerSourceCache::default(),
+            lotties: LottieKit::new(HashMap::new()),
             stage_provider: None,
             last_prewarms: Vec::new(),
             last_prewarm_playhead: 0,

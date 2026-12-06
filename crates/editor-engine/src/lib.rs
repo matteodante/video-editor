@@ -3,6 +3,7 @@ pub mod audio_out;
 pub mod export;
 pub mod fonts;
 pub mod kits;
+pub mod lottie;
 pub mod lru;
 pub mod plan;
 pub mod playback;

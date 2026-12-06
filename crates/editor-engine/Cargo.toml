@@ -13,6 +13,9 @@ editor-core.workspace = true
 editor-gpu.workspace = true
 editor-media.workspace = true
 editor-text.workspace = true
+editor-lottie = { path = "../editor-lottie" }
+serde_json = "1"
+zip = { version = "2.4", default-features = false, features = ["deflate"] }
 # only for the FFmpeg folder its build script exports (the test binaries' rpath, build.rs)
 editor-ffmpeg-sys.workspace = true
 wgpu.workspace = true
