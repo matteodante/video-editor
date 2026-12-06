@@ -282,10 +282,12 @@ export function pasteVectorKeyframePayload(params: {
   const resolvedValue =
     params.payload.vectorProperty === 'position'
       ? { x: resolved.x, y: resolved.y }
-      : {
-          x: toVectorScalePercent(resolved.width, params.baseTransform.width),
-          y: toVectorScalePercent(resolved.height, params.baseTransform.height),
-        }
+      : params.payload.vectorProperty === 'anchor'
+        ? { x: resolved.anchorX, y: resolved.anchorY }
+        : {
+            x: toVectorScalePercent(resolved.width, params.baseTransform.width),
+            y: toVectorScalePercent(resolved.height, params.baseTransform.height),
+          }
   const keyframeId = timelineActions.upsertVectorKeyframe(
     params.item.id,
     params.payload.vectorProperty,
@@ -503,15 +505,38 @@ export function supportsVectorTransform(item: TimelineItem | null): item is Time
   return Boolean(item && item.type !== 'audio' && item.type !== 'adjustment')
 }
 
-const EASINGS_WITH_EDITABLE_BEZIER = new Set<EasingType>([
-  'ease-in',
-  'ease-out',
-  'ease-in-out',
-  'linear',
-])
+export function getBezierEditorEasing(_easing: EasingType | undefined): EasingType {
+  return 'cubic-bezier'
+}
 
-export function getBezierEditorEasing(easing: EasingType | undefined): EasingType {
-  return easing && EASINGS_WITH_EDITABLE_BEZIER.has(easing) ? easing : 'cubic-bezier'
+export function applyVectorBezierHandleMove(params: {
+  itemId: string
+  property: VectorAnimatableProperty
+  keyframe: VectorKeyframe
+  bezier: NonNullable<EasingConfig['bezier']>
+}): void {
+  const store = useKeyframesStore.getState()
+  const preservedIn = params.keyframe.temporalEase?.in
+  store._updateVectorKeyframe(params.itemId, params.property, params.keyframe.id, {
+    easing: getBezierEditorEasing(params.keyframe.easing),
+    easingConfig: { type: 'cubic-bezier', bezier: params.bezier },
+    temporalEase: preservedIn ? { in: preservedIn } : undefined,
+  })
+
+  const sorted = useKeyframesStore
+    .getState()
+    .getVectorKeyframesForProperty(params.itemId, params.property)
+    .toSorted((left, right) => left.frame - right.frame)
+  const index = sorted.findIndex((candidate) => candidate.id === params.keyframe.id)
+  const nextKeyframe = index >= 0 ? sorted[index + 1] : undefined
+  if (nextKeyframe?.temporalEase?.in) {
+    const preservedOut = nextKeyframe.temporalEase.out
+    useKeyframesStore
+      .getState()
+      ._updateVectorKeyframe(params.itemId, params.property, nextKeyframe.id, {
+        temporalEase: preservedOut ? { out: preservedOut } : undefined,
+      })
+  }
 }
 
 export interface VectorEditorRow {
@@ -554,20 +579,36 @@ function addVectorProxyKeyframes(
   result: Partial<Record<AnimatableProperty, Keyframe[]>>,
   itemKeyframes: ItemKeyframes | null | undefined,
   baseTransform: ResolvedTransform,
+  fps: number,
 ) {
   const lanes = {
     position: getVectorEditorLane('position', itemKeyframes, baseTransform),
     scale: getVectorEditorLane('scale', itemKeyframes, baseTransform),
     anchor: getVectorEditorLane('anchor', itemKeyframes, baseTransform),
   }
-  result.x = resolveEditorScalarLane(itemKeyframes, 'position', 'x', 'x', lanes.position.keyframes)
-  result.y = resolveEditorScalarLane(itemKeyframes, 'position', 'y', 'y', lanes.position.keyframes)
+  result.x = resolveEditorScalarLane(
+    itemKeyframes,
+    'position',
+    'x',
+    'x',
+    lanes.position.keyframes,
+    fps,
+  )
+  result.y = resolveEditorScalarLane(
+    itemKeyframes,
+    'position',
+    'y',
+    'y',
+    lanes.position.keyframes,
+    fps,
+  )
   result.width = resolveEditorScalarLane(
     itemKeyframes,
     'scale',
     'width',
     'x',
     lanes.scale.keyframes,
+    fps,
   )
   result.height = resolveEditorScalarLane(
     itemKeyframes,
@@ -575,6 +616,7 @@ function addVectorProxyKeyframes(
     'height',
     'y',
     lanes.scale.keyframes,
+    fps,
   )
   result.anchorX = resolveEditorScalarLane(
     itemKeyframes,
@@ -582,6 +624,7 @@ function addVectorProxyKeyframes(
     'anchorX',
     'x',
     lanes.anchor.keyframes,
+    fps,
   )
   result.anchorY = resolveEditorScalarLane(
     itemKeyframes,
@@ -589,6 +632,7 @@ function addVectorProxyKeyframes(
     'anchorY',
     'y',
     lanes.anchor.keyframes,
+    fps,
   )
 }
 
@@ -623,6 +667,7 @@ export function buildEditorKeyframesByProperty(params: {
       result,
       params.itemKeyframes,
       resolveTransform(params.item, params.canvas, getSourceDimensions(params.item)),
+      params.canvas.fps,
     )
   }
   if (params.trimToItemBounds) trimEditorKeyframesToDuration(result, params.item.durationInFrames)

@@ -27,10 +27,12 @@ export function easeInOut(t: number): number {
 }
 
 export function cubicBezier(t: number, points: BezierControlPoints): number {
-  const { x1, y1, x2, y2 } = points
+  if (t <= 0) return 0
+  if (t >= 1) return 1
 
-  if (t === 0) return 0
-  if (t === 1) return 1
+  const x1 = Math.max(0, Math.min(1, points.x1))
+  const x2 = Math.max(0, Math.min(1, points.x2))
+  const { y1, y2 } = points
 
   const cx = 3 * x1
   const bx = 3 * (x2 - x1) - cx
@@ -40,17 +42,29 @@ export function cubicBezier(t: number, points: BezierControlPoints): number {
   const by = 3 * (y2 - y1) - cy
   const ay = 1 - cy - by
 
+  let lo = 0
+  let hi = 1
   let tCurve = t
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 64; i++) {
     const xCalc = ((ax * tCurve + bx) * tCurve + cx) * tCurve
     const dx = xCalc - t
-    if (Math.abs(dx) < 1e-6) break
+    if (Math.abs(dx) < 1e-7) break
+
+    if (dx < 0) lo = tCurve
+    else hi = tCurve
+
+    if (hi - lo < 1e-9) {
+      tCurve = 0.5 * (lo + hi)
+      break
+    }
 
     const dxdt = (3 * ax * tCurve + 2 * bx) * tCurve + cx
-    if (Math.abs(dxdt) < 1e-6) break
-
-    tCurve -= dx / dxdt
-    tCurve = Math.max(0, Math.min(1, tCurve))
+    const next = Math.abs(dxdt) >= 1e-6 ? tCurve - dx / dxdt : Number.NaN
+    if (next > lo && next < hi) {
+      tCurve = next
+    } else {
+      tCurve = 0.5 * (lo + hi)
+    }
   }
 
   return ((ay * tCurve + by) * tCurve + cy) * tCurve
@@ -59,30 +73,45 @@ export function cubicBezier(t: number, points: BezierControlPoints): number {
 function springEasing(t: number, params: SpringParameters): number {
   const { tension, friction, mass } = params
 
-  if (t === 0) return 0
-  if (t === 1) return 1
+  if (t <= 0) return 0
+  if (t >= 1) return 1
+  if (!Number.isFinite(tension) || !Number.isFinite(friction) || !Number.isFinite(mass)) {
+    return t
+  }
 
-  const omega0 = Math.sqrt(tension / mass)
-  const zeta = friction / (2 * Math.sqrt(tension * mass))
-  const settleTime = 4 / (zeta * omega0)
-  const scaledT = t * settleTime
+  const safeTension = Math.max(1e-6, tension)
+  const safeMass = Math.max(1e-6, mass)
+  const safeFriction = Math.max(0, friction)
+
+  const omega0 = Math.sqrt(safeTension / safeMass)
+  const zeta = safeFriction / (2 * Math.sqrt(safeTension * safeMass))
 
   let value: number
-  if (zeta < 1) {
+  if (zeta <= 1e-6) {
+    const settleTime = 4 / omega0
+    const scaledT = t * settleTime
+    value = 1 - Math.cos(omega0 * scaledT)
+  } else if (zeta < 1 - 1e-6) {
+    const settleTime = 4 / (zeta * omega0)
+    const scaledT = t * settleTime
     const omegaD = omega0 * Math.sqrt(1 - zeta * zeta)
     value =
       1 -
       Math.exp(-zeta * omega0 * scaledT) *
         (Math.cos(omegaD * scaledT) + ((zeta * omega0) / omegaD) * Math.sin(omegaD * scaledT))
-  } else if (zeta === 1) {
+  } else if (zeta <= 1 + 1e-6) {
+    const settleTime = 4 / omega0
+    const scaledT = t * settleTime
     value = 1 - Math.exp(-omega0 * scaledT) * (1 + omega0 * scaledT)
   } else {
     const s1 = -omega0 * (zeta - Math.sqrt(zeta * zeta - 1))
     const s2 = -omega0 * (zeta + Math.sqrt(zeta * zeta - 1))
+    const settleTime = 4 / -s1
+    const scaledT = t * settleTime
     value = 1 - (s2 * Math.exp(s1 * scaledT) - s1 * Math.exp(s2 * scaledT)) / (s2 - s1)
   }
 
-  return Math.max(0, Math.min(1.2, value))
+  return Number.isFinite(value) ? value : t
 }
 
 const easingFunctions: Record<EasingType, (t: number) => number> = {

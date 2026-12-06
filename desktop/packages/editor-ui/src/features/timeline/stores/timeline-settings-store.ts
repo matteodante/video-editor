@@ -6,6 +6,8 @@ interface TimelineSettingsState {
   snapEnabled: boolean
   audioSkimmingEnabled: boolean
   isDirty: boolean
+  dirtyVersion: number
+  savedVersion: number
   isTimelineLoading: boolean
 }
 
@@ -18,17 +20,19 @@ interface TimelineSettingsActions {
   toggleAudioSkimming: () => void
   setIsDirty: (dirty: boolean) => void
   markDirty: () => void
-  markClean: () => void
+  markClean: (version?: number) => void
   setTimelineLoading: (loading: boolean) => void
 }
 
 export const useTimelineSettingsStore = create<TimelineSettingsState & TimelineSettingsActions>()(
-  (set, get) => ({
+  (set) => ({
     fps: 30,
     scrollPosition: 0,
     snapEnabled: true,
     audioSkimmingEnabled: true,
     isDirty: false,
+    dirtyVersion: 0,
+    savedVersion: 0,
     isTimelineLoading: true,
 
     setFps: (fps) => set({ fps }),
@@ -38,11 +42,23 @@ export const useTimelineSettingsStore = create<TimelineSettingsState & TimelineS
     setAudioSkimmingEnabled: (enabled) => set({ audioSkimmingEnabled: enabled }),
     toggleAudioSkimming: () =>
       set((state) => ({ audioSkimmingEnabled: !state.audioSkimmingEnabled })),
-    setIsDirty: (dirty) => set({ isDirty: dirty }),
-    markDirty: () => {
-      if (!get().isDirty) set({ isDirty: true })
-    },
-    markClean: () => set({ isDirty: false }),
+    setIsDirty: (dirty) =>
+      set((state) =>
+        dirty
+          ? { isDirty: true, dirtyVersion: state.dirtyVersion + 1 }
+          : { isDirty: false, savedVersion: state.dirtyVersion },
+      ),
+    markDirty: () => set((state) => ({ isDirty: true, dirtyVersion: state.dirtyVersion + 1 })),
+    markClean: (version) =>
+      set((state) => {
+        if (version === undefined) {
+          return { isDirty: false, savedVersion: state.dirtyVersion }
+        }
+        if (state.dirtyVersion === version) {
+          return { isDirty: false, savedVersion: version }
+        }
+        return { savedVersion: Math.max(state.savedVersion, version) }
+      }),
     setTimelineLoading: (loading) => set({ isTimelineLoading: loading }),
   }),
 )

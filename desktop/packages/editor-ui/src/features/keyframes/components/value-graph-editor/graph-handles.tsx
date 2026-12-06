@@ -58,9 +58,10 @@ export const GraphHandles = memo(function GraphHandles({
       const segmentWidth = nextPoint.x - point.x
       const segmentHeight = nextPoint.y - point.y
 
+      const isCustomBezier = Boolean(previewBezier) || config?.type === 'cubic-bezier'
       const easing = point.keyframe.easing
-      const showOut = easing !== 'ease-out'
-      const showIn = easing !== 'ease-in'
+      const showOut = isCustomBezier || easing !== 'ease-out'
+      const showIn = isCustomBezier || easing !== 'ease-in'
 
       if (showOut && (showAllHandles || startSelected)) {
         const cp1X = point.x + bezier.x1 * segmentWidth

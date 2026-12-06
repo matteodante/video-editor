@@ -118,7 +118,11 @@ export function toOverlayTransform(
     y?: number
     width?: number
     height?: number
+    anchorX?: number
+    anchorY?: number
     rotation?: number
+    flipHorizontal?: boolean
+    flipVertical?: boolean
     opacity?: number
     cornerRadius?: number
     aspectRatioLocked?: boolean
@@ -130,7 +134,11 @@ export function toOverlayTransform(
     y: transform.y ?? fallback.y,
     width: transform.width ?? fallback.width,
     height: transform.height ?? fallback.height,
+    anchorX: transform.anchorX ?? fallback.anchorX,
+    anchorY: transform.anchorY ?? fallback.anchorY,
     rotation: transform.rotation ?? fallback.rotation,
+    flipHorizontal: transform.flipHorizontal ?? fallback.flipHorizontal,
+    flipVertical: transform.flipVertical ?? fallback.flipVertical,
     opacity: transform.opacity ?? fallback.opacity,
     cornerRadius: transform.cornerRadius ?? fallback.cornerRadius,
     aspectRatioLocked: transform.aspectRatioLocked ?? fallback.aspectRatioLocked,

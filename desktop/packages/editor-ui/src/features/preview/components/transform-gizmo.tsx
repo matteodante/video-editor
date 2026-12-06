@@ -437,6 +437,8 @@ export function TransformGizmo({
           startPoint,
           currentPoint: toCanvasPoint(moveEvent),
           rotation: currentTransform.rotation,
+          flipHorizontal: currentTransform.flipHorizontal ?? item.transform?.flipHorizontal,
+          flipVertical: currentTransform.flipVertical ?? item.transform?.flipVertical,
           mediaRect: cropLayout.mediaRect,
           sourceDimension:
             edge === 'left' || edge === 'right' ? sourceDimensions.width : sourceDimensions.height,

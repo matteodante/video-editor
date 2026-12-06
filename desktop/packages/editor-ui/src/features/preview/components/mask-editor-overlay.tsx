@@ -56,12 +56,15 @@ import {
   type PenVertexMark,
 } from './mask-editor-pen-render-plan'
 import {
+  canvasToNormPoint,
   createPenHitInteraction,
   createVertexHandleDragState,
   dragVerticesByCanvasDelta,
+  normToCanvasPoint,
   resolvePenDragStart,
   resolvePenHitHandle,
   resolvePenPointerDownDragStart,
+  resolveWorldToLocalMaskTransform,
   type EditDragState,
   type PenDragStart,
   type PenInteraction,
@@ -300,11 +303,16 @@ export const MaskEditorOverlay = memo(function MaskEditorOverlay({
   }, [coordParams])
 
   const normToScreen = useCallback(
-    (pos: [number, number]): [number, number] => {
-      const bounds = getItemScreenBounds()
-      return [bounds.left + pos[0] * bounds.width, bounds.top + pos[1] * bounds.height]
+    (pos: readonly [number, number]): [number, number] => {
+      const scale = getEffectiveScale(coordParams)
+      const [canvasX, canvasY] = normToCanvasPoint(
+        pos,
+        effectiveItemTransform,
+        coordParams.projectSize,
+      )
+      return [canvasX * scale, canvasY * scale]
     },
-    [getItemScreenBounds],
+    [coordParams, effectiveItemTransform],
   )
 
   const vertexToScreen = useCallback(
@@ -323,15 +331,13 @@ export const MaskEditorOverlay = memo(function MaskEditorOverlay({
   const screenToNorm = useCallback(
     (sx: number, sy: number): [number, number] => {
       const canvasPos = screenToCanvas(sx, sy, getLiveCoordParams())
-      const bounds = getItemScreenBounds()
-      const scale = getEffectiveScale(coordParams)
-      const itemLeft = bounds.left / scale
-      const itemTop = bounds.top / scale
-      const itemWidth = bounds.width / scale
-      const itemHeight = bounds.height / scale
-      return [(canvasPos.x - itemLeft) / itemWidth, (canvasPos.y - itemTop) / itemHeight]
+      return canvasToNormPoint(
+        [canvasPos.x, canvasPos.y],
+        effectiveItemTransform,
+        coordParams.projectSize,
+      )
     },
-    [coordParams, getItemScreenBounds, getLiveCoordParams],
+    [coordParams.projectSize, effectiveItemTransform, getLiveCoordParams],
   )
 
   const getVertices = useCallback((): MaskVertex[] | null => {
@@ -512,6 +518,7 @@ export const MaskEditorOverlay = memo(function MaskEditorOverlay({
     (ctx: CanvasRenderingContext2D) => {
       const plan = planPenPathRender({
         bounds: getItemScreenBounds(),
+        projectPoint: normToScreen,
         vertices: penVertices,
         cursorPos: penCursorPos,
         penDraggingHandle,
@@ -532,6 +539,7 @@ export const MaskEditorOverlay = memo(function MaskEditorOverlay({
     [
       drawSegment,
       getItemScreenBounds,
+      normToScreen,
       penVertices,
       penCursorPos,
       penDraggingHandle,
@@ -654,11 +662,14 @@ export const MaskEditorOverlay = memo(function MaskEditorOverlay({
         dy: moveCanvas.y - interaction.startCanvasPos[1],
         itemWidth: bounds.width / scale,
         itemHeight: bounds.height / scale,
+        rotation: effectiveItemTransform.rotation,
+        flipHorizontal: effectiveItemTransform.flipHorizontal,
+        flipVertical: effectiveItemTransform.flipVertical,
         breakTangents: altKey,
         smoothTangentOnDrag: interaction.type === 'close-or-drag',
       })
     },
-    [coordParams, getItemScreenBounds, getLiveCoordParams],
+    [coordParams, effectiveItemTransform, getItemScreenBounds, getLiveCoordParams],
   )
 
   const startPenDrag = useCallback(
@@ -1233,19 +1244,35 @@ export const MaskEditorOverlay = memo(function MaskEditorOverlay({
           currentFrame,
         )
         if (pathPersistence.blocked) return
+        const worldFittedTransform = toOverlayTransform(fitted.transform, itemTransform)
+        const fps = useTimelineSettingsStore.getState().fps
+        const itemsById = useItemsStore.getState().itemById
+        const keyframesByItemId = useKeyframesStore.getState().keyframesByItemId
+        const localFittedTransform = resolveWorldToLocalMaskTransform({
+          item,
+          worldTransform: worldFittedTransform,
+          canvas: {
+            width: coordParamsRef.current.projectSize.width,
+            height: coordParamsRef.current.projectSize.height,
+            fps,
+          },
+          frame: currentFrame,
+          getItem: (itemId) => itemsById[itemId],
+          getKeyframes: (itemId) => keyframesByItemId[itemId],
+        })
         const { baseTransform, autoKeyframeOperations } = buildMaskTransformPersistence(
           item,
           {
-            x: fitted.transform.x,
-            y: fitted.transform.y,
-            width: fitted.transform.width,
-            height: fitted.transform.height,
+            x: localFittedTransform.x,
+            y: localFittedTransform.y,
+            width: localFittedTransform.width,
+            height: localFittedTransform.height,
           },
           currentFrame,
         )
         setCommittedEditSnapshot({
           vertices: cloneVertices(fitted.pathVertices),
-          transform: toOverlayTransform(fitted.transform, itemTransform),
+          transform: worldFittedTransform,
         })
         commitMaskEdit(editingItemId, {
           pathVertices: pathPersistence.pathVertices,
@@ -1557,6 +1584,7 @@ export const MaskEditorOverlay = memo(function MaskEditorOverlay({
 
       const bounds = getItemScreenBoundsRef.current()
       const scale = getEffectiveScale(coordParamsRef.current)
+      const activeTransform = itemTransformRef.current
       updatePreview(
         dragVerticesByCanvasDelta({
           startVertices: state.startVertices,
@@ -1566,6 +1594,9 @@ export const MaskEditorOverlay = memo(function MaskEditorOverlay({
           dy: moveCanvas.y - state.startCanvasPos[1],
           itemWidth: bounds.width / scale,
           itemHeight: bounds.height / scale,
+          rotation: activeTransform.rotation,
+          flipHorizontal: activeTransform.flipHorizontal,
+          flipVertical: activeTransform.flipVertical,
           breakTangents: e.altKey,
           smoothTangentOnDrag: false,
         }),
@@ -1643,11 +1674,26 @@ export const MaskEditorOverlay = memo(function MaskEditorOverlay({
         const item = useItemsStore.getState().items.find((candidate) => candidate.id === itemId)
         if (item?.type === 'shape' && item.shapeType === 'path') {
           const currentFrame = usePlaybackStore.getState().currentFrame
+          const fps = useTimelineSettingsStore.getState().fps
+          const itemsById = useItemsStore.getState().itemById
+          const keyframesByItemId = useKeyframesStore.getState().keyframesByItemId
+          const localFinalTransform = resolveWorldToLocalMaskTransform({
+            item,
+            worldTransform: finalTransform,
+            canvas: {
+              width: coordParamsRef.current.projectSize.width,
+              height: coordParamsRef.current.projectSize.height,
+              fps,
+            },
+            frame: currentFrame,
+            getItem: (candidateId) => itemsById[candidateId],
+            getKeyframes: (candidateId) => keyframesByItemId[candidateId],
+          })
           const { baseTransform, autoKeyframeOperations } = buildMaskTransformPersistence(
             item,
             {
-              x: finalTransform.x,
-              y: finalTransform.y,
+              x: localFinalTransform.x,
+              y: localFinalTransform.y,
             },
             currentFrame,
           )

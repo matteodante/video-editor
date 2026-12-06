@@ -117,9 +117,20 @@ export function fitShapePathToBounds(
   const baseHeight = Math.max(baseTransform.height, 1)
   const spanX = Math.max(bounds.maxX - bounds.minX, 2 / baseWidth)
   const spanY = Math.max(bounds.maxY - bounds.minY, 2 / baseHeight)
+  const newWidth = Math.max(baseTransform.width * spanX, 2)
+  const newHeight = Math.max(baseTransform.height * spanY, 2)
 
-  const localCenterX = ((bounds.minX + bounds.maxX) / 2 - 0.5) * baseTransform.width
-  const localCenterY = ((bounds.minY + bounds.maxY) / 2 - 0.5) * baseTransform.height
+  const oldAnchorX = baseTransform.anchorX ?? baseTransform.width / 2
+  const oldAnchorY = baseTransform.anchorY ?? baseTransform.height / 2
+  const hasExplicitAnchorX = existingTransform?.anchorX !== undefined
+  const hasExplicitAnchorY = existingTransform?.anchorY !== undefined
+  const newAnchorX = hasExplicitAnchorX ? (oldAnchorX / baseWidth) * newWidth : newWidth / 2
+  const newAnchorY = hasExplicitAnchorY ? (oldAnchorY / baseHeight) * newHeight : newHeight / 2
+
+  const sx = baseTransform.flipHorizontal ? -1 : 1
+  const sy = baseTransform.flipVertical ? -1 : 1
+  const dLocalX = (bounds.minX * baseTransform.width + newAnchorX - oldAnchorX) * sx
+  const dLocalY = (bounds.minY * baseTransform.height + newAnchorY - oldAnchorY) * sy
   const rotationRad = (baseTransform.rotation * Math.PI) / 180
   const cos = Math.cos(rotationRad)
   const sin = Math.sin(rotationRad)
@@ -136,10 +147,22 @@ export function fitShapePathToBounds(
     })),
     transform: {
       ...existingTransform,
-      x: baseTransform.x + localCenterX * cos - localCenterY * sin,
-      y: baseTransform.y + localCenterX * sin + localCenterY * cos,
-      width: Math.max(baseTransform.width * spanX, 2),
-      height: Math.max(baseTransform.height * spanY, 2),
+      x:
+        baseTransform.x +
+        (newWidth / 2 - newAnchorX) -
+        (baseTransform.width / 2 - oldAnchorX) +
+        dLocalX * cos -
+        dLocalY * sin,
+      y:
+        baseTransform.y +
+        (newHeight / 2 - newAnchorY) -
+        (baseTransform.height / 2 - oldAnchorY) +
+        dLocalX * sin +
+        dLocalY * cos,
+      width: newWidth,
+      height: newHeight,
+      ...(hasExplicitAnchorX ? { anchorX: newAnchorX } : {}),
+      ...(hasExplicitAnchorY ? { anchorY: newAnchorY } : {}),
       rotation: baseTransform.rotation,
       opacity: baseTransform.opacity,
       cornerRadius: baseTransform.cornerRadius,

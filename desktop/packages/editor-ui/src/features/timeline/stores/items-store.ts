@@ -29,6 +29,7 @@ import { pruneEmptyLayerGroups } from '../utils/group-utils'
 import { resolveTrackHeight } from '../utils/track-heights'
 import { getActiveCompositionId } from './composition-navigation-active'
 import { useCompositionsStore } from './compositions-store'
+import { useKeyframesStore } from './keyframes-store'
 import { useTimelineSettingsStore } from './timeline-settings-store'
 import { useMarkersStore } from './markers-store'
 import { getEffectiveTimelineMaxFrame, sanitizeInOutPoints } from '../utils/in-out-points'
@@ -411,7 +412,8 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
     return remappedItems
   },
 
-  _trimItemStart: (id, trimAmount, options) =>
+  _trimItemStart: (id, trimAmount, options) => {
+    let appliedDelta = 0
     set((state) => {
       const nextItems = state.items.map((item) => {
         if (item.id !== id) return item
@@ -434,6 +436,9 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
 
         if (newDuration <= 0) return item
 
+        const roundedNewFrom = roundFrame(newFrom)
+        appliedDelta = roundedNewFrom - item.from
+
         const sourceUpdate = calculateTrimSourceUpdate(
           item,
           'start',
@@ -449,14 +454,18 @@ export const useItemsStore = create<ItemsState & ItemsActions>()((set, get) => (
 
         return {
           ...item,
-          from: roundFrame(newFrom),
+          from: roundedNewFrom,
           durationInFrames: roundDuration(newDuration),
           ...sourceUpdate,
           ...(cueUpdate ?? {}),
         } as typeof item
       })
       return withItemIndexes(nextItems, state)
-    }),
+    })
+    if (appliedDelta !== 0) {
+      useKeyframesStore.getState()._shiftKeyframesForItem(id, -appliedDelta)
+    }
+  },
 
   _trimItemEnd: (id, trimAmount, options) =>
     set((state) => {

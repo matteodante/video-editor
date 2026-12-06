@@ -42,11 +42,18 @@ export function joinItems(itemIds: string[]): void {
             .toSorted((left, right) => left.from - right.from),
         )
         .filter((groupItems) => groupItems.length >= 2)
-        .map((groupItems) => ({
-          itemIds: groupItems.map((item) => item.id),
-          primaryId: groupItems[0]!.id,
-          removedIds: groupItems.slice(1).map((item) => item.id),
-        }))
+        .map((groupItems) => {
+          const firstFrom = groupItems[0]!.from
+          return {
+            itemIds: groupItems.map((item) => item.id),
+            primaryId: groupItems[0]!.id,
+            removedIds: groupItems.slice(1).map((item) => item.id),
+            parts: groupItems.map((item) => ({
+              itemId: item.id,
+              frameOffset: Math.round(item.from - firstFrom),
+            })),
+          }
+        })
 
       for (const group of groupDescriptors) {
         useItemsStore.getState()._joinItems(group.itemIds)
@@ -80,9 +87,9 @@ export function joinItems(itemIds: string[]): void {
         applyTransitionRepairs(groupDescriptors.map((group) => group.primaryId))
       }
 
-      const removedIds = groupDescriptors.flatMap((group) => group.removedIds)
-      if (removedIds.length > 0) {
-        useKeyframesStore.getState()._removeKeyframesForItems(removedIds)
+      const keyframesStore = useKeyframesStore.getState()
+      for (const group of groupDescriptors) {
+        keyframesStore._mergeKeyframesForJoin(group.primaryId, group.parts)
       }
 
       useTimelineSettingsStore.getState().markDirty()

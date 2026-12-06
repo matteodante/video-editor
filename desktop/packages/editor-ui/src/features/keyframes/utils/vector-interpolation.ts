@@ -1,4 +1,5 @@
 import type {
+  BezierControlPoints,
   EasingConfig,
   EasingType,
   ItemKeyframes,
@@ -39,35 +40,47 @@ function normalizeTemporalHandle(
   }
 }
 
-function getTemporalTimingProgress(
+export function resolveVectorTemporalBezier(
   previous: VectorKeyframe,
   next: VectorKeyframe,
-  progress: number,
-  fps: number,
-): number {
+  fps: number = DEFAULT_FPS,
+): BezierControlPoints | null {
   const outgoing = previous.temporalEase?.out
   const incoming = next.temporalEase?.in
   if (!outgoing && !incoming) {
-    return getFallbackTimingProgress(progress, previous.easing, previous.easingConfig)
+    return null
   }
 
   const frameDuration = next.frame - previous.frame
   const durationSeconds = frameDuration / Math.max(1, fps)
   const distance = vectorDistance(previous.value, next.value)
   if (durationSeconds <= 0 || distance <= Number.EPSILON) {
-    return getFallbackTimingProgress(progress, previous.easing, previous.easingConfig)
+    return null
   }
 
   const averageSpeed = distance / durationSeconds
   const outHandle = normalizeTemporalHandle(outgoing, averageSpeed)
   const inHandle = normalizeTemporalHandle(incoming, averageSpeed)
 
-  return cubicBezier(progress, {
+  return {
     x1: outHandle.influence,
     y1: outHandle.influence * (outHandle.speed / averageSpeed),
     x2: 1 - inHandle.influence,
     y2: 1 - inHandle.influence * (inHandle.speed / averageSpeed),
-  })
+  }
+}
+
+function getTemporalTimingProgress(
+  previous: VectorKeyframe,
+  next: VectorKeyframe,
+  progress: number,
+  fps: number,
+): number {
+  const temporalBezier = resolveVectorTemporalBezier(previous, next, fps)
+  if (!temporalBezier) {
+    return getFallbackTimingProgress(progress, previous.easing, previous.easingConfig)
+  }
+  return cubicBezier(progress, temporalBezier)
 }
 
 function interpolateLinear(from: Vector2, to: Vector2, progress: number): Vector2 {

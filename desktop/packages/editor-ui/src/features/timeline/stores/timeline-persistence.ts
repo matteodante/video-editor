@@ -890,6 +890,7 @@ export async function saveTimeline(projectId: string): Promise<void> {
   const event = logger.startEvent('saveTimeline', opId)
   event.set('projectId', projectId)
 
+  const capturedDirtyVersion = useTimelineSettingsStore.getState().dirtyVersion
   const persistenceSnapshot = captureTimelinePersistenceSnapshot()
   const rootTimeline = persistenceSnapshot.rootTimeline
 
@@ -1014,7 +1015,7 @@ export async function saveTimeline(projectId: string): Promise<void> {
       updatedAt,
     })
 
-    useTimelineSettingsStore.getState().markClean()
+    useTimelineSettingsStore.getState().markClean(capturedDirtyVersion)
 
     event.success({ updatedAt, thumbnailId })
   } catch (error) {

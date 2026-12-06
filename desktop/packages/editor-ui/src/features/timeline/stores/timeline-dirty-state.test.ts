@@ -1,0 +1,126 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { TimelineTrack, VideoItem } from '@/types/timeline'
+
+let resolveUpdateProject: (() => void) | null = null
+
+vi.mock('@/_legacy/infrastructure/storage', () => ({
+  getProject: vi.fn(async (id: string) => ({
+    id,
+    name: 'Test Project',
+    createdAt: 0,
+    updatedAt: 0,
+    metadata: { fps: 30, width: 1920, height: 1080 },
+  })),
+  updateProject: vi.fn(
+    () =>
+      new Promise<void>((resolve) => {
+        resolveUpdateProject = resolve
+      }),
+  ),
+  saveProjectThumbnail: vi.fn(async () => undefined),
+}))
+
+import { useItemsStore } from './items-store'
+import { useTimelineCommandStore } from './timeline-command-store'
+import { useTimelineSettingsStore } from './timeline-settings-store'
+import { saveTimeline } from './timeline-persistence'
+import { execute } from './actions/shared'
+import { applySpeedCurve } from '@/studio/speed/actions'
+
+function makeTrack(): TimelineTrack {
+  return {
+    id: 'track-v1',
+    name: 'V1',
+    kind: 'video',
+    order: 0,
+    height: 64,
+    locked: false,
+    visible: true,
+    muted: false,
+    solo: false,
+    items: [],
+  }
+}
+
+function makeVideo(overrides: Partial<VideoItem> = {}): VideoItem {
+  return {
+    id: 'vid-1',
+    type: 'video',
+    trackId: 'track-v1',
+    from: 0,
+    durationInFrames: 60,
+    label: 'Clip',
+    mediaId: 'm1',
+    src: 'blob:video',
+    sourceStart: 0,
+    sourceEnd: 60,
+    sourceDuration: 120,
+    sourceFps: 30,
+    speed: 1,
+    ...overrides,
+  }
+}
+
+describe('UI-2 dirty state on undo/redo, clear speed curve, and async saveTimeline', () => {
+  beforeEach(() => {
+    resolveUpdateProject = null
+    useTimelineSettingsStore.getState().setFps(30)
+    useTimelineSettingsStore.getState().markClean()
+    useItemsStore.getState().setTracks([makeTrack()])
+    useItemsStore.getState().setItems([makeVideo()])
+    useTimelineCommandStore.getState().clearHistory()
+  })
+
+  it('marks dirty on undo() and redo() after the project was saved clean', () => {
+    execute('MOVE_ITEM', () => {
+      useItemsStore.getState()._moveItem('vid-1', 30)
+    })
+    useTimelineSettingsStore.getState().markClean()
+    expect(useTimelineSettingsStore.getState().isDirty).toBe(false)
+
+    useTimelineCommandStore.getState().undo()
+    expect(useItemsStore.getState().itemById['vid-1']?.from).toBe(0)
+    expect(useTimelineSettingsStore.getState().isDirty).toBe(true)
+
+    useTimelineSettingsStore.getState().markClean()
+    expect(useTimelineSettingsStore.getState().isDirty).toBe(false)
+
+    useTimelineCommandStore.getState().redo()
+    expect(useItemsStore.getState().itemById['vid-1']?.from).toBe(30)
+    expect(useTimelineSettingsStore.getState().isDirty).toBe(true)
+  })
+
+  it('marks dirty when clearing a speed curve via applySpeedCurve(id, null)', () => {
+    applySpeedCurve('vid-1', {
+      keys: [
+        { frame: 0, speed: 0.5 },
+        { frame: 60, speed: 1.5 },
+      ],
+    })
+    useTimelineSettingsStore.getState().markClean()
+    expect(useTimelineSettingsStore.getState().isDirty).toBe(false)
+
+    applySpeedCurve('vid-1', null)
+    expect(useItemsStore.getState().itemById['vid-1']?.speedCurve).toBeUndefined()
+    expect(useTimelineSettingsStore.getState().isDirty).toBe(true)
+  })
+
+  it('keeps isDirty=true when an edit occurs while async saveTimeline() is in flight', async () => {
+    useItemsStore.getState().setItems([])
+    useTimelineSettingsStore.getState().markDirty()
+    expect(useTimelineSettingsStore.getState().isDirty).toBe(true)
+
+    const savePromise = saveTimeline('proj-1')
+    // Yield microtasks until saveTimeline reaches awaiting updateProject
+    await new Promise((r) => setTimeout(r, 10))
+    expect(resolveUpdateProject).not.toBeNull()
+
+    // User makes a new edit while save is in flight
+    useTimelineSettingsStore.getState().markDirty()
+
+    resolveUpdateProject!()
+    await savePromise
+
+    expect(useTimelineSettingsStore.getState().isDirty).toBe(true)
+  })
+})

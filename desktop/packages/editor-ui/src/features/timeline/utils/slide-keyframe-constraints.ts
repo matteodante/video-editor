@@ -56,11 +56,16 @@ export function clampSlideDeltaToPreserveKeyframes(
       }
     }
 
+    const rightNeighborIds = new Set(
+      participants.map((p) => p.rightNeighbor?.id).filter((id): id is string => id !== undefined),
+    )
     for (const [itemId, entry] of relevant) {
       const preview = previews.get(itemId) ?? entry.item
+      const frameShift = rightNeighborIds.has(itemId) ? -delta : 0
       for (const frame of entry.frames) {
-        if (frame >= preview.durationInFrames) return false
-        if (isFrameInTransitionRegion(frame, itemId, preview, transitions)) return false
+        const shiftedFrame = frame + frameShift
+        if (shiftedFrame < 0 || shiftedFrame >= preview.durationInFrames) return false
+        if (isFrameInTransitionRegion(shiftedFrame, itemId, preview, transitions)) return false
       }
     }
     return true
