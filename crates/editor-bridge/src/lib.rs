@@ -1700,8 +1700,10 @@ pub fn render_project_frame(
     out_path: String,
     media: Option<HashMap<String, String>>,
 ) -> Result<RenderFrameResultJs> {
+    use editor_core::lottie::LottieTiming;
     use editor_core::project::Content;
     use editor_engine::kits::{Effects, Texts, Transitions};
+    use editor_engine::lottie::LottieKit;
     use editor_engine::scene::{FrameDrawer, VideoKit, place};
     use editor_engine::video::Videos;
     use editor_gpu::compositing::pin::PinWarper;
@@ -1721,6 +1723,7 @@ pub fn render_project_frame(
 
     let mut videos_used = HashMap::new();
     let mut pictures = HashMap::new();
+    let mut lottie_files = HashMap::new();
     let layers_iter = project.layers().iter().chain(
         project
             .compositions
@@ -1728,22 +1731,32 @@ pub fn render_project_frame(
             .flat_map(|c| c.timeline.layers()),
     );
     for layer in layers_iter {
-        let (id, is_video) = match &layer.content {
-            Content::Video { media_id, .. } => (media_id, true),
-            Content::Image { media_id } => (media_id, false),
+        match &layer.content {
+            Content::Video { media_id, .. } => {
+                let file = resolved_media
+                    .get(media_id)
+                    .ok_or_else(|| reason(format!("the media `{media_id}` has no file path")))?;
+                videos_used.insert(media_id.clone(), file.clone());
+            }
+            Content::Image { media_id } => {
+                if !pictures.contains_key(media_id) {
+                    let file = resolved_media.get(media_id).ok_or_else(|| {
+                        reason(format!("the media `{media_id}` has no file path"))
+                    })?;
+                    let (rgba, size) = editor_media::picture::read_png(file).map_err(reason)?;
+                    pictures.insert(
+                        media_id.clone(),
+                        (Picture::upload(&gpu.device, &gpu.queue, &rgba, size), size),
+                    );
+                }
+            }
+            Content::Lottie { media_id, .. } => {
+                let file = resolved_media
+                    .get(media_id)
+                    .ok_or_else(|| reason(format!("the media `{media_id}` has no file path")))?;
+                lottie_files.insert(media_id.clone(), file.clone());
+            }
             _ => continue,
-        };
-        let file = resolved_media
-            .get(id)
-            .ok_or_else(|| reason(format!("the media `{id}` has no file path")))?;
-        if is_video {
-            videos_used.insert(id.clone(), file.clone());
-        } else if !pictures.contains_key(id) {
-            let (rgba, size) = editor_media::picture::read_png(file).map_err(reason)?;
-            pictures.insert(
-                id.clone(),
-                (Picture::upload(&gpu.device, &gpu.queue, &rgba, size), size),
-            );
         }
     }
 
@@ -1779,6 +1792,11 @@ pub fn render_project_frame(
     let effect_kit = effects.kit();
     let texts = Texts::new(&gpu.device, format);
     let text_kit = texts.kit(&gpu.queue);
+    let lotties = LottieKit::new(lottie_files);
+    let lottie_frames =
+        |id: &str, timing: &LottieTiming, local: i64, fps: f64, size: (u32, u32)| {
+            lotties.frame(&gpu.device, &gpu.queue, id, timing, local, fps, size)
+        };
     let transitions = Transitions::with_pool(&gpu.device, format, pool.clone()).map_err(reason)?;
     let transition_kit = transitions.kit();
     let pin = PinWarper::with_pool(&gpu.device, format, pool);
@@ -1790,7 +1808,7 @@ pub fn render_project_frame(
         pictures: &picture_of,
         place: &place,
         text: Some(&text_kit),
-        lottie: None,
+        lottie: Some(&lottie_frames),
         transitions: Some(&transition_kit),
         effects: Some(&effect_kit),
         pin: Some(&pin),

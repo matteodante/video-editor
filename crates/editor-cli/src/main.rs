@@ -1,4 +1,6 @@
+use editor_core::lottie::LottieTiming;
 use editor_core::project::{Content, Project};
+use editor_engine::lottie::LottieKit;
 use editor_engine::scene::{FrameDrawer, VideoKit, place};
 use editor_engine::source::{self, Policy, backend_for};
 use editor_engine::video::Videos;
@@ -367,6 +369,7 @@ fn render(
     let importer = Importer::new(&gpu).map_err(|e| e.0)?;
     let mut videos_used = HashMap::new();
     let mut pictures = HashMap::new();
+    let mut lottie_files = HashMap::new();
     let layers = project.layers().iter().chain(
         project
             .compositions
@@ -374,22 +377,32 @@ fn render(
             .flat_map(|c| c.timeline.layers()),
     );
     for layer in layers {
-        let (id, video) = match &layer.content {
-            Content::Video { media_id, .. } => (media_id, true),
-            Content::Image { media_id } => (media_id, false),
+        match &layer.content {
+            Content::Video { media_id, .. } => {
+                let file = resolved_media.get(media_id).ok_or_else(|| {
+                    format!("the media `{media_id}` has no file (--media {media_id}=<file>)")
+                })?;
+                videos_used.insert(media_id.clone(), file.clone());
+            }
+            Content::Image { media_id } => {
+                if !pictures.contains_key(media_id) {
+                    let file = resolved_media.get(media_id).ok_or_else(|| {
+                        format!("the media `{media_id}` has no file (--media {media_id}=<file>)")
+                    })?;
+                    let (rgba, size) = editor_media::picture::read_png(file)?;
+                    pictures.insert(
+                        media_id.clone(),
+                        (Picture::upload(&gpu.device, &gpu.queue, &rgba, size), size),
+                    );
+                }
+            }
+            Content::Lottie { media_id, .. } => {
+                let file = resolved_media.get(media_id).ok_or_else(|| {
+                    format!("the media `{media_id}` has no file (--media {media_id}=<file>)")
+                })?;
+                lottie_files.insert(media_id.clone(), file.clone());
+            }
             _ => continue,
-        };
-        let file = resolved_media
-            .get(id)
-            .ok_or_else(|| format!("the media `{id}` has no file (--media {id}=<file>)"))?;
-        if video {
-            videos_used.insert(id.clone(), file.clone());
-        } else if !pictures.contains_key(id) {
-            let (rgba, size) = editor_media::picture::read_png(file)?;
-            pictures.insert(
-                id.clone(),
-                (Picture::upload(&gpu.device, &gpu.queue, &rgba, size), size),
-            );
         }
     }
     let videos = Videos::new(&gpu.device, &gpu.queue, &importer, videos_used);
@@ -418,6 +431,11 @@ fn render(
     let effect_kit = effects.kit();
     let texts = editor_engine::kits::Texts::new(&gpu.device, format);
     let text_kit = texts.kit(&gpu.queue);
+    let lotties = LottieKit::new(lottie_files);
+    let lottie_frames =
+        |id: &str, timing: &LottieTiming, local: i64, fps: f64, size: (u32, u32)| {
+            lotties.frame(&gpu.device, &gpu.queue, id, timing, local, fps, size)
+        };
     let transitions =
         editor_engine::kits::Transitions::with_pool(&gpu.device, format, pool.clone())?;
     let transition_kit = transitions.kit();
@@ -430,7 +448,7 @@ fn render(
         pictures: &picture_of,
         place: &place,
         text: Some(&text_kit),
-        lottie: None,
+        lottie: Some(&lottie_frames),
         transitions: Some(&transition_kit),
         effects: Some(&effect_kit),
         pin: Some(&pin),
