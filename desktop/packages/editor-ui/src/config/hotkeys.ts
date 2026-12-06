@@ -39,6 +39,7 @@ export const HOTKEYS = {
   COPY: "mod+c",
   CUT: "mod+x",
   PASTE: "mod+v",
+  DUPLICATE_SELECTED: "mod+d",
 
   SELECTION_TOOL: "v",
   TRIM_EDIT_TOOL: "t",
@@ -72,6 +73,7 @@ export const HOTKEYS = {
   KEYFRAME_NEXT: "alt+bracketright",
   KEYFRAME_TOGGLE_AUTO: "a",
   KEYFRAME_FIT: "f",
+  EASY_EASE_KEYFRAMES: "f9",
 
   MARK_IN: "i",
   MARK_OUT: "o",
@@ -179,6 +181,18 @@ const HOTKEY_KEY_LABELS: Record<string, string> = {
   escape: "Esc",
   tab: "Tab",
   enter: "Enter",
+  f1: "F1",
+  f2: "F2",
+  f3: "F3",
+  f4: "F4",
+  f5: "F5",
+  f6: "F6",
+  f7: "F7",
+  f8: "F8",
+  f9: "F9",
+  f10: "F10",
+  f11: "F11",
+  f12: "F12",
 };
 
 const HOTKEY_CODE_TOKEN_MAP: Record<string, string> = {
@@ -205,6 +219,18 @@ const HOTKEY_CODE_TOKEN_MAP: Record<string, string> = {
   Escape: "escape",
   Tab: "tab",
   Enter: "enter",
+  F1: "f1",
+  F2: "f2",
+  F3: "f3",
+  F4: "f4",
+  F5: "f5",
+  F6: "f6",
+  F7: "f7",
+  F8: "f8",
+  F9: "f9",
+  F10: "f10",
+  F11: "f11",
+  F12: "f12",
 };
 
 const HOTKEY_COMMAND_ALIASES: Partial<Record<string, HotkeyKey>> = {};
@@ -300,6 +326,7 @@ const HOTKEY_DESCRIPTIONS: Record<HotkeyKey, string> = {
   COPY: "Copy selected items or keyframes",
   CUT: "Cut selected items or keyframes",
   PASTE: "Paste items or keyframes",
+  DUPLICATE_SELECTED: "Duplicate selected items",
 
   SELECTION_TOOL: "Selection tool",
   TRIM_EDIT_TOOL: "Trim edit tool",
@@ -333,6 +360,7 @@ const HOTKEY_DESCRIPTIONS: Record<HotkeyKey, string> = {
   KEYFRAME_NEXT: "Jump to next property keyframe",
   KEYFRAME_TOGGLE_AUTO: "Toggle auto-key for active property",
   KEYFRAME_FIT: "Fit selected keyframes in view",
+  EASY_EASE_KEYFRAMES: "Apply Easy Ease to selected keyframes",
 
   MARK_IN: "Mark In point",
   MARK_OUT: "Mark Out point",

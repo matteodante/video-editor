@@ -7,7 +7,11 @@ import { useSelectionStore } from '@/shared/state/selection'
 import { emitUiSound } from '@/shared/ui/ui-sound'
 import type { TimelineItem } from '@/types/timeline'
 import { useItemsStore } from '../stores/items-store'
-import { expandSelectionWithLinkedItems, getLinkedItemIds } from '../utils/linked-items'
+import { getLinkedItemIds } from '../utils/linked-items'
+import {
+  isTimelineMultiSelectModifier,
+  resolveTimelineItemClickSelection,
+} from './timeline-item/post-drag-click-guard'
 import {
   buildTimelineDensityBuckets,
   findTimelineDensityBucketItem,
@@ -167,19 +171,16 @@ export const TimelineDensityOverview = memo(function TimelineDensityOverview({
               const targetIds = linkedSelectionEnabled
                 ? getLinkedItemIds(allItems, item.id)
                 : [item.id]
-              if (event.metaKey || event.ctrlKey) {
-                const targetSet = new Set(targetIds)
-                const alreadySelected = targetIds.some((id) => selection.selectedItemIds.includes(id))
+              if (isTimelineMultiSelectModifier(event)) {
                 flushSync(() =>
                   selection.selectItems(
-                    alreadySelected
-                      ? selection.selectedItemIds.filter((id) => !targetSet.has(id))
-                      : linkedSelectionEnabled
-                        ? expandSelectionWithLinkedItems(allItems, [
-                            ...selection.selectedItemIds,
-                            ...targetIds,
-                          ])
-                        : Array.from(new Set([...selection.selectedItemIds, ...targetIds])),
+                    resolveTimelineItemClickSelection({
+                      selectedItemIds: selection.selectedItemIds,
+                      targetIds,
+                      items: allItems,
+                      linkedSelectionEnabled,
+                      isMultiSelect: true,
+                    }),
                   ),
                 )
                 suppressTransferredPointerClick()

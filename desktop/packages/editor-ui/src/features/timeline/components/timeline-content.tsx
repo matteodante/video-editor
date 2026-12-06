@@ -11,7 +11,10 @@ import { usePlaybackStore } from '@/shared/state/playback'
 import { useEditorStore } from '@/shared/state/editor'
 import { useSelectionStore } from '@/shared/state/selection'
 
-import { useMarqueeSelection } from '@/shared/marquee/use-marquee-selection'
+import {
+  isMarqueeJustFinished,
+  useMarqueeSelection,
+} from '@/shared/marquee/use-marquee-selection'
 import { useWaveformPrefetch } from '../hooks/use-waveform-prefetch'
 import { useTimelineAudioSkimPreview } from '../hooks/use-timeline-audio-skim-preview'
 import { withPerfMeasure, perfMarkRender } from '@/shared/logging/perf-marks'
@@ -43,6 +46,7 @@ import { IO_LANE_HEIGHT } from './timeline-markers'
 import { FirstTrackRowFrame, TrackRowFrame, TrackSectionDivider } from './track-row-frame'
 import { MarqueeOverlay } from '@/shared/marquee/marquee-overlay'
 import { announceTimelineMarqueeActive } from '../utils/timeline-interaction-events'
+import { previewScrubberSuppressRef } from './preview-scrubber-suppress'
 
 import { getVisibleTrackIds } from '../utils/group-utils'
 import { getRazorSplitPosition } from '../utils/razor-snap'
@@ -53,7 +57,6 @@ import type { TimelineTrack as TimelineTrackType } from '@/types/timeline'
 import { useMarkersStore } from '../stores/markers-store'
 import { useTransitionsStore } from '../stores/transitions-store'
 import { getFilteredItemSnapEdges } from '../utils/timeline-snap-utils'
-import { expandSelectionWithLinkedItems } from '../utils/linked-items'
 import { getTimelineWidth, getZoomToFitLevel } from '../utils/timeline-layout'
 import { DENSE_TIMELINE_TRACK_ITEM_THRESHOLD } from '../utils/timeline-dom-density'
 import {
@@ -64,7 +67,12 @@ import {
 } from '../utils/zoom-anchor'
 import { frameToPixelsNow, pixelsToFrameNow } from '../utils/zoom-conversions'
 import { applyTimelineLiveGeometry } from '../utils/timeline-live-geometry'
-import { resolveTimelineMarqueeItems } from '../utils/timeline-marquee-geometry'
+import {
+  isTimelineMarqueeBackgroundTarget,
+  resolveTimelineMarqueeItems,
+  resolveTimelineMarqueeSelectionIds,
+  shouldSuppressTimelineContainerClick,
+} from '../utils/timeline-marquee-geometry'
 import { setTimelineDensityMarqueePreview } from '../utils/timeline-density-marquee-preview'
 import { notifyTimelineLiveScroll } from '@/shared/timeline/live-scroll-sync'
 import { TimelineSettledContentZoomProvider } from './timeline-settled-content-zoom-provider'
@@ -374,7 +382,7 @@ interface TimelineMarqueeLayerProps {
   duration: number
   onSelectionChange: (ids: string[]) => void
   onMarqueeActiveChange: (active: boolean) => void
-  onMarqueeGestureEnd: (event: MouseEvent) => void
+  onMarqueeGestureEnd: (event: MouseEvent, wasActualDrag: boolean) => void
   onMarqueeGestureCancel: () => void
 }
 
@@ -764,9 +772,13 @@ export const TimelineContent = memo(function TimelineContent({
   const tracksContainerRef = useRef<HTMLDivElement>(null)
   const [containerWidth, setContainerWidth] = useState(0)
   const marqueeWasActiveRef = useRef(false)
+  const marqueeActiveRef = useRef(false)
+  const marqueeShiftHeldRef = useRef(false)
+  const marqueeInitialSelectedIdsRef = useRef<string[]>([])
+  const marqueeAppendOnCommitRef = useRef(false)
+  const pointerDownOnItemRef = useRef(false)
   const marqueeResetTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const marqueePointerDownRef = useRef(false)
-  const marqueeStartPreviewFrameRef = useRef<number | null>(null)
   const marqueeReleasePreviewRef = useRef<{ frame: number; itemId?: string } | null>(null)
   const marqueeReleaseRafRef = useRef<number | null>(null)
   const dragWasActiveRef = useRef(false)
@@ -1075,47 +1087,67 @@ export const TimelineContent = memo(function TimelineContent({
   const handleMarqueeSelectionChange = useCallback(
     (ids: string[]) => {
       const linkedSelectionEnabled = useEditorStore.getState().linkedSelectionEnabled
+      const append = marqueeAppendOnCommitRef.current
+      const previousSelectedIds = marqueeInitialSelectedIdsRef.current
+      marqueeAppendOnCommitRef.current = false
+      marqueeInitialSelectedIdsRef.current = []
+
       selectItems(
-        linkedSelectionEnabled
-          ? expandSelectionWithLinkedItems(useItemsStore.getState().items, ids)
-          : ids,
+        resolveTimelineMarqueeSelectionIds({
+          previousSelectedIds,
+          intersectedIds: ids,
+          append,
+          items: useItemsStore.getState().items,
+          linkedSelectionEnabled,
+        }),
       )
     },
     [selectItems],
   )
 
+  const scheduleMarqueeActiveReset = useCallback(() => {
+    if (marqueeResetTimeoutRef.current !== null) {
+      clearTimeout(marqueeResetTimeoutRef.current)
+    }
+    marqueeResetTimeoutRef.current = setTimeout(() => {
+      marqueeWasActiveRef.current = false
+      marqueeResetTimeoutRef.current = null
+    }, 150)
+  }, [])
+
   const handleMarqueeActiveChange = useCallback(
     (active: boolean) => {
       announceTimelineMarqueeActive(active)
+      marqueeActiveRef.current = active
       if (marqueeResetTimeoutRef.current !== null) {
         clearTimeout(marqueeResetTimeoutRef.current)
         marqueeResetTimeoutRef.current = null
       }
 
       if (active) {
-        clearItemSelection()
-        marqueeWasActiveRef.current = true
-        const lockedFrame = marqueeStartPreviewFrameRef.current
-        if (lockedFrame !== null && usePlaybackStore.getState().previewFrame !== lockedFrame) {
-          setPreviewFrameRef.current(lockedFrame)
+        previewScrubberSuppressRef.current = true
+        cancelPendingHoverPreview()
+        if (!marqueeShiftHeldRef.current) {
+          clearItemSelection()
         }
+        marqueeWasActiveRef.current = true
+        setPreviewFrameRef.current(null)
         return
       }
 
+      previewScrubberSuppressRef.current = false
       if (!marqueeWasActiveRef.current) {
         return
       }
 
-      marqueeResetTimeoutRef.current = setTimeout(() => {
-        marqueeWasActiveRef.current = false
-        marqueeResetTimeoutRef.current = null
-      }, 100)
+      scheduleMarqueeActiveReset()
     },
-    [clearItemSelection],
+    [cancelPendingHoverPreview, clearItemSelection, scheduleMarqueeActiveReset],
   )
 
   useEffect(() => {
     return () => {
+      previewScrubberSuppressRef.current = false
       if (marqueeResetTimeoutRef.current !== null) {
         clearTimeout(marqueeResetTimeoutRef.current)
       }
@@ -1169,7 +1201,21 @@ export const TimelineContent = memo(function TimelineContent({
   }, [])
 
   const handleContainerClick = (e: React.MouseEvent) => {
-    if (marqueeWasActiveRef.current || dragWasActiveRef.current || scrubWasActiveRef.current) {
+    const pointerDownOnItem = pointerDownOnItemRef.current
+    pointerDownOnItemRef.current = false
+
+    if (
+      shouldSuppressTimelineContainerClick({
+        marqueeWasActive: marqueeWasActiveRef.current,
+        marqueeJustFinished: isMarqueeJustFinished(),
+        dragWasActive: dragWasActiveRef.current,
+        scrubWasActive: scrubWasActiveRef.current,
+        pointerDownOnItem,
+        shiftKey: e.shiftKey,
+        metaKey: e.metaKey,
+        ctrlKey: e.ctrlKey,
+      })
+    ) {
       return
     }
 
@@ -1204,67 +1250,92 @@ export const TimelineContent = memo(function TimelineContent({
     return targets
   }, [])
 
-  const handleTimelineMouseDownCapture = useCallback((e: React.MouseEvent) => {
-    if (e.button !== 0) return
+  const handleTimelineMouseDownCapture = useCallback(
+    (e: React.MouseEvent) => {
+      if (e.button !== 0) return
 
-    const target = e.target as HTMLElement
-    if (
-      !target.closest('[data-track-id]') ||
-      target.closest('[data-item-id]') ||
-      target.closest('[data-timeline-density-bucket]')
-    ) {
-      return
-    }
+      const target = e.target as HTMLElement
+      pointerDownOnItemRef.current = Boolean(
+        target.closest('[data-item-id]') || target.closest('[data-timeline-density-bucket]'),
+      )
 
-    marqueePointerDownRef.current = true
-    if (marqueeReleaseRafRef.current !== null) {
-      cancelAnimationFrame(marqueeReleaseRafRef.current)
-      marqueeReleaseRafRef.current = null
-    }
-    const playback = usePlaybackStore.getState()
-    marqueeStartPreviewFrameRef.current = playback.previewFrame
-    marqueeReleasePreviewRef.current =
-      playback.previewFrame === null
-        ? null
-        : { frame: playback.previewFrame, itemId: playback.previewItemId ?? undefined }
-    if (previewRafRef.current !== null) {
-      cancelAnimationFrame(previewRafRef.current)
-      previewRafRef.current = null
-    }
-  }, [])
+      if (!isTimelineMarqueeBackgroundTarget(target)) {
+        return
+      }
 
-  const finishMarqueePointerGesture = useCallback((e: MouseEvent) => {
-    const wasMarqueePointerGesture = marqueePointerDownRef.current
-    const releasePreview = marqueeReleasePreviewRef.current
-    marqueePointerDownRef.current = false
-    marqueeStartPreviewFrameRef.current = null
-    marqueeReleasePreviewRef.current = null
-
-    if (!wasMarqueePointerGesture) return
-
-    const container = containerRef.current
-    const rect = container?.getBoundingClientRect()
-    const pointerIsInsideTimeline =
-      rect !== undefined &&
-      e.clientX >= rect.left &&
-      e.clientX <= rect.right &&
-      e.clientY >= rect.top &&
-      e.clientY <= rect.bottom
-
-    if (pointerIsInsideTimeline && releasePreview) {
-      marqueeReleaseRafRef.current = requestAnimationFrame(() => {
+      marqueePointerDownRef.current = true
+      marqueeShiftHeldRef.current = e.shiftKey
+      marqueeInitialSelectedIdsRef.current = [...useSelectionStore.getState().selectedItemIds]
+      marqueeAppendOnCommitRef.current = false
+      if (marqueeReleaseRafRef.current !== null) {
+        cancelAnimationFrame(marqueeReleaseRafRef.current)
         marqueeReleaseRafRef.current = null
-        setPreviewFrameRef.current(releasePreview.frame, releasePreview.itemId)
-      })
-    } else {
-      setPreviewFrameRef.current(null)
-    }
-  }, [])
+      }
+      const playback = usePlaybackStore.getState()
+      marqueeReleasePreviewRef.current =
+        playback.previewFrame === null
+          ? null
+          : { frame: playback.previewFrame, itemId: playback.previewItemId ?? undefined }
+      cancelPendingHoverPreview()
+    },
+    [cancelPendingHoverPreview],
+  )
+
+  const finishMarqueePointerGesture = useCallback(
+    (e: MouseEvent, wasActualDrag: boolean) => {
+      const wasMarqueePointerGesture = marqueePointerDownRef.current
+      const releasePreview = marqueeReleasePreviewRef.current
+      marqueeAppendOnCommitRef.current =
+        wasActualDrag && (marqueeShiftHeldRef.current || e.shiftKey)
+      marqueeShiftHeldRef.current = false
+      marqueePointerDownRef.current = false
+      marqueeActiveRef.current = false
+      previewScrubberSuppressRef.current = false
+      marqueeReleasePreviewRef.current = null
+
+      if (wasActualDrag) {
+        marqueeWasActiveRef.current = true
+        scheduleMarqueeActiveReset()
+      } else {
+        marqueeInitialSelectedIdsRef.current = []
+      }
+
+      if (!wasMarqueePointerGesture) return
+
+      if (wasActualDrag) {
+        setPreviewFrameRef.current(null)
+        return
+      }
+
+      const container = containerRef.current
+      const rect = container?.getBoundingClientRect()
+      const pointerIsInsideTimeline =
+        rect !== undefined &&
+        e.clientX >= rect.left &&
+        e.clientX <= rect.right &&
+        e.clientY >= rect.top &&
+        e.clientY <= rect.bottom
+
+      if (pointerIsInsideTimeline && releasePreview) {
+        marqueeReleaseRafRef.current = requestAnimationFrame(() => {
+          marqueeReleaseRafRef.current = null
+          setPreviewFrameRef.current(releasePreview.frame, releasePreview.itemId)
+        })
+      } else {
+        setPreviewFrameRef.current(null)
+      }
+    },
+    [scheduleMarqueeActiveReset],
+  )
 
   const cancelMarqueePointerGesture = useCallback(() => {
     const wasMarqueePointerGesture = marqueePointerDownRef.current
     marqueePointerDownRef.current = false
-    marqueeStartPreviewFrameRef.current = null
+    marqueeActiveRef.current = false
+    marqueeShiftHeldRef.current = false
+    marqueeInitialSelectedIdsRef.current = []
+    marqueeAppendOnCommitRef.current = false
+    previewScrubberSuppressRef.current = false
     marqueeReleasePreviewRef.current = null
 
     if (!wasMarqueePointerGesture) return
@@ -1360,8 +1431,8 @@ export const TimelineContent = memo(function TimelineContent({
       const itemEl = target.closest('[data-item-id]') as HTMLElement | null
       const itemId = itemEl?.dataset.itemId
 
-      if (marqueePointerDownRef.current) {
-        marqueeReleasePreviewRef.current = { frame, itemId }
+      if (marqueePointerDownRef.current || marqueeActiveRef.current) {
+        cancelPendingHoverPreview()
         return
       }
 

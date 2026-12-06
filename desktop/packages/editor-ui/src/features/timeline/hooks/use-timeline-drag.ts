@@ -17,7 +17,11 @@ import {
   frameToPixelsNow,
 } from '@/features/timeline/utils/zoom-conversions'
 import { useSnapCalculator } from './use-snap-calculator'
-import { findNearestAvailableSpace } from '../utils/collision-utils'
+import {
+  findNearestAvailableGroupShift,
+  findNearestAvailableSpace,
+  resolveMultiItemVerticalTrackAssignments,
+} from '../utils/collision-utils'
 import { findNearestSnapTarget } from '../utils/timeline-snap-utils'
 import { getTrackKind } from '../utils/classic-tracks'
 import {
@@ -34,7 +38,8 @@ import {
   type LinkedDragDropZone,
 } from '../utils/linked-drag-targeting'
 import { useLinkedEditPreviewStore } from '../stores/linked-edit-preview-store'
-import { DRAG_THRESHOLD_PIXELS } from '../constants'
+import { DRAG_THRESHOLD_PIXELS, DEFAULT_TRACK_HEIGHT } from '../constants'
+import { isTimelineMultiSelectModifier } from '../components/timeline-item/post-drag-click-guard'
 import { createLogger } from '@/shared/logging/logger'
 import { createRafCoalescedCallback } from '../utils/raf-coalesced-callback'
 
@@ -200,7 +205,7 @@ type DragCursorMode = keyof typeof DRAG_CURSOR_CLASS_BY_MODE
 
 const DRAG_CURSOR_CLASSES = Object.values(DRAG_CURSOR_CLASS_BY_MODE)
 const TRACK_SECTION_DIVIDER_GAP = 0
-const CROSS_TRACK_SNAP_THRESHOLD_PX = 18
+const CROSS_TRACK_SNAP_THRESHOLD_PX = 6
 
 function getDraggedLinkedPair(
   items: TimelineItem[],
@@ -580,75 +585,57 @@ function buildGroupSnapWindow(options: {
   }
 }
 
-function resolvePreviewItemTrackId(options: {
-  previewTrackTargets: { trackAssignments: Map<string, string> } | null
-  draggedItemId: string
-  draggedItemInitialTrackId: string
-  startTrackId: string
-  previewAnchorTrackId: string
-  trackIndexById: Map<string, number>
-  tracks: TimelineTrack[]
-}): string {
-  const {
-    previewTrackTargets,
-    draggedItemId,
-    draggedItemInitialTrackId,
-    startTrackId,
-    previewAnchorTrackId,
-    trackIndexById,
-    tracks,
-  } = options
-  const assigned = previewTrackTargets?.trackAssignments.get(draggedItemId)
-  if (assigned) return assigned
-  const anchorTrackIndex = trackIndexById.get(startTrackId) ?? -1
-  const itemTrackIndex = trackIndexById.get(draggedItemInitialTrackId) ?? -1
-  const newAnchorTrackIndex = trackIndexById.get(previewAnchorTrackId) ?? -1
-  const trackOffset = itemTrackIndex - anchorTrackIndex
-  const newItemTrackIndex = Math.max(
-    0,
-    Math.min(tracks.length - 1, newAnchorTrackIndex + trackOffset),
-  )
-  return tracks[newItemTrackIndex]?.id || draggedItemInitialTrackId
-}
-
 function buildPreviewMovedItems(options: {
   draggedItems: DragState['draggedItems']
   currentItemById: Map<string, TimelineItem>
+  currentItems: TimelineItem[]
   deltaFrames: number
   previewSnapDelta: number
   groupClampOffset: number
   previewTrackTargets: { trackAssignments: Map<string, string> } | null
   startTrackId: string
   previewAnchorTrackId: string
-  trackIndexById: Map<string, number>
   tracks: TimelineTrack[]
 }): PreviewMovedItem[] {
   const {
     draggedItems,
     currentItemById,
+    currentItems,
     deltaFrames,
     previewSnapDelta,
     groupClampOffset,
     previewTrackTargets,
     startTrackId,
     previewAnchorTrackId,
-    trackIndexById,
     tracks,
   } = options
+
+  const draggedIdSet = new Set(draggedItems.map((draggedItem) => draggedItem.id))
+  const itemTypeById = new Map<string, TimelineItem['type']>()
+  for (const draggedItem of draggedItems) {
+    const sourceItem = currentItemById.get(draggedItem.id)
+    if (sourceItem) {
+      itemTypeById.set(draggedItem.id, sourceItem.type)
+    }
+  }
+  const itemsExcludingDragged = currentItems.filter((item) => !draggedIdSet.has(item.id))
+  const resolvedTrackAssignments = resolveMultiItemVerticalTrackAssignments({
+    draggedItems,
+    itemTypeById,
+    tracks,
+    itemsExcludingDragged,
+    startTrackId,
+    targetAnchorTrackId: previewAnchorTrackId,
+    explicitTrackAssignments: previewTrackTargets?.trackAssignments,
+  })
+
   return draggedItems
     .map((draggedItem) => {
       const sourceItem = currentItemById.get(draggedItem.id)
       if (!sourceItem) return null
 
-      const itemNewTrackId = resolvePreviewItemTrackId({
-        previewTrackTargets,
-        draggedItemId: draggedItem.id,
-        draggedItemInitialTrackId: draggedItem.initialTrackId,
-        startTrackId,
-        previewAnchorTrackId,
-        trackIndexById,
-        tracks,
-      })
+      const itemNewTrackId =
+        resolvedTrackAssignments.get(draggedItem.id) ?? draggedItem.initialTrackId
 
       return {
         id: draggedItem.id,
@@ -727,7 +714,6 @@ function buildMultiItemDragPreview(options: {
   previewTrackTargets: { trackAssignments: Map<string, string> } | null
   startTrackId: string
   previewAnchorTrackId: string
-  trackIndexById: Map<string, number>
   tracks: TimelineTrack[]
   previewVisualTopByTrackId: Map<string, number>
   frameToPixels: (frames: number) => number
@@ -748,7 +734,6 @@ function buildMultiItemDragPreview(options: {
     previewTrackTargets,
     startTrackId,
     previewAnchorTrackId,
-    trackIndexById,
     tracks,
     previewVisualTopByTrackId,
     frameToPixels,
@@ -769,13 +754,13 @@ function buildMultiItemDragPreview(options: {
   const previewMovedItems = buildPreviewMovedItems({
     draggedItems,
     currentItemById,
+    currentItems,
     deltaFrames,
     previewSnapDelta,
     groupClampOffset,
     previewTrackTargets,
     startTrackId,
     previewAnchorTrackId,
-    trackIndexById,
     tracks,
   })
   clampPreviewGroupToWalls({ previewMovedItems, currentItems, currentItemsByTrackId, isAltDrag })
@@ -917,7 +902,7 @@ function resolveDragDropTargets(options: {
     preferredTrackHeight:
       tracks.find((track) => track.id === dropTarget.trackId)?.height ??
       tracks.find((track) => track.id === startTrackId)?.height ??
-      64,
+      DEFAULT_TRACK_HEIGHT,
   })
   const hoveredCompatibleTrackId = getCompatibleTrackIdFromMouseY(clientY, startTrackId, itemType)
   const hasInvalidExplicitDropTarget =
@@ -1143,7 +1128,7 @@ export function useTimelineDrag(
       if (!startTrack) return startTrackId
 
       const startTrackIndex = tracks.findIndex((t) => t.id === startTrackId)
-      const trackHeight = startTrack.height || 64
+      const trackHeight = startTrack.height || DEFAULT_TRACK_HEIGHT
       const deltaY = mouseY - (dragStateRef.current?.startMouseY || 0)
       const trackOffset = Math.round(deltaY / trackHeight)
       const newTrackIndex = Math.max(0, Math.min(tracks.length - 1, startTrackIndex + trackOffset))
@@ -1294,7 +1279,7 @@ export function useTimelineDrag(
       const currentTracks = tracksRef.current
       const linkedSelectionEnabled = useEditorStore.getState().linkedSelectionEnabled
 
-      const isMultiSelectClick = e.ctrlKey || e.metaKey
+      const isMultiSelectClick = isTimelineMultiSelectModifier(e)
       const linkedIds = linkedSelectionEnabled ? getLinkedItemIds(allItems, item.id) : [item.id]
       if (!isInSelection && !isMultiSelectClick) {
         selectItems(linkedIds)
@@ -1413,7 +1398,7 @@ export function useTimelineDrag(
       const { clampedDeltaX } = clampDragDeltaToZero(draggedItems, deltaFrames, deltaX)
 
       const currentItems = getItems()
-      const { currentItemById, currentItemsByTrackId, trackIndexById } = getDragItemIndexes(
+      const { currentItemById, currentItemsByTrackId } = getDragItemIndexes(
         currentItems,
         tracksRef.current,
       )
@@ -1475,7 +1460,6 @@ export function useTimelineDrag(
           previewTrackTargets,
           startTrackId: dragStateRef.current.startTrackId,
           previewAnchorTrackId,
-          trackIndexById,
           tracks: tracksRef.current,
           previewVisualTopByTrackId,
           frameToPixels: frameToPixelsRef.current,
@@ -1560,7 +1544,7 @@ export function useTimelineDrag(
         preferredTrackHeight:
           tracksRef.current.find((track) => track.id === dropTarget.trackId)?.height ??
           tracksRef.current.find((track) => track.id === dragState.startTrackId)?.height ??
-          64,
+          DEFAULT_TRACK_HEIGHT,
       })
 
       const newTrackId =
@@ -1572,10 +1556,15 @@ export function useTimelineDrag(
       } else if (dragState.draggedItems.length > 1) {
         let groupStartFrame = Infinity
         let groupEndFrame = -Infinity
+        let minInitialFrame = Infinity
 
         for (const draggedItem of dragState.draggedItems) {
           const sourceItem = currentItems.find((i) => i.id === draggedItem.id)
           if (!sourceItem) continue
+
+          if (draggedItem.initialFrame < minInitialFrame) {
+            minInitialFrame = draggedItem.initialFrame
+          }
 
           const proposedStart = draggedItem.initialFrame + deltaFrames
           const proposedEnd = proposedStart + sourceItem.durationInFrames
@@ -1593,41 +1582,39 @@ export function useTimelineDrag(
           snapDelta = snapResult.snappedFrame - groupStartFrame
         }
 
-        let minProposedFrame = Infinity
+        const clampedGroupDelta = Math.max(
+          Number.isFinite(minInitialFrame) ? -minInitialFrame : 0,
+          Math.round(deltaFrames + snapDelta),
+        )
+
+        const currentItemsById = new Map(currentItems.map((entry) => [entry.id, entry]))
+        const draggedIdSet = new Set(dragState.draggedItems.map((entry) => entry.id))
+        const nonDraggedItems = currentItems.filter((entry) => !draggedIdSet.has(entry.id))
+        const itemTypeById = new Map<string, TimelineItem['type']>()
         for (const draggedItem of dragState.draggedItems) {
-          const proposedStart = draggedItem.initialFrame + deltaFrames + snapDelta
-          if (proposedStart < minProposedFrame) {
-            minProposedFrame = proposedStart
+          const sourceItem = currentItemsById.get(draggedItem.id)
+          if (sourceItem) {
+            itemTypeById.set(draggedItem.id, sourceItem.type)
           }
         }
-
-        const groupClampOffset = minProposedFrame < 0 ? -minProposedFrame : 0
+        const trackAssignments = resolveMultiItemVerticalTrackAssignments({
+          draggedItems: dragState.draggedItems,
+          itemTypeById,
+          tracks: resolvedTrackTargets?.tracks ?? tracksRef.current,
+          itemsExcludingDragged: nonDraggedItems,
+          startTrackId: dragState.startTrackId,
+          targetAnchorTrackId: newTrackId,
+          explicitTrackAssignments: resolvedTrackTargets?.trackAssignments,
+        })
 
         const movedItems = dragState.draggedItems
           .map((draggedItem) => {
-            const sourceItem = currentItems.find((i) => i.id === draggedItem.id)
+            const sourceItem = currentItemsById.get(draggedItem.id)
             if (!sourceItem) return null
 
-            const newFrom = draggedItem.initialFrame + deltaFrames + snapDelta + groupClampOffset
-
-            let itemNewTrackId = resolvedTrackTargets?.trackAssignments.get(draggedItem.id)
-            if (!itemNewTrackId) {
-              const anchorTrackIndex = tracksRef.current.findIndex(
-                (t) => t.id === dragState.startTrackId,
-              )
-              const itemTrackIndex = tracksRef.current.findIndex(
-                (t) => t.id === draggedItem.initialTrackId,
-              )
-              const newAnchorTrackIndex = tracksRef.current.findIndex((t) => t.id === newTrackId)
-              const trackOffset = itemTrackIndex - anchorTrackIndex
-              const newItemTrackIndex = Math.max(
-                0,
-                Math.min(tracksRef.current.length - 1, newAnchorTrackIndex + trackOffset),
-              )
-
-              itemNewTrackId =
-                tracksRef.current[newItemTrackIndex]?.id || draggedItem.initialTrackId
-            }
+            const newFrom = draggedItem.initialFrame + clampedGroupDelta
+            const itemNewTrackId =
+              trackAssignments.get(draggedItem.id) ?? draggedItem.initialTrackId
 
             return {
               id: draggedItem.id,
@@ -1643,64 +1630,47 @@ export function useTimelineDrag(
           durationInFrames: number
         }>
 
-        const draggedItemIds = movedItems.map((m) => m.id)
-        const itemsExcludingDragged = isAltDrag
-          ? currentItems
-          : currentItems.filter((i) => !draggedItemIds.includes(i.id))
+        const collisionObstacles = isAltDrag ? currentItems : nonDraggedItems
+        const groupSnapDelta = findNearestAvailableGroupShift(
+          movedItems.map((m) => ({
+            id: m.id,
+            proposedFrom: m.newFrom,
+            durationInFrames: m.durationInFrames,
+            trackId: m.newTrackId,
+          })),
+          collisionObstacles,
+        )
 
-        let maxSnapForward = 0
-        let maxSnapBackward = 0
-
-        for (const movedItem of movedItems) {
-          const finalPosition = findNearestAvailableSpace(
-            movedItem.newFrom,
-            movedItem.durationInFrames,
-            movedItem.newTrackId,
-            itemsExcludingDragged,
+        if (groupSnapDelta === null) {
+          logger.warn(
+            isAltDrag
+              ? 'Cannot duplicate items: no available space'
+              : 'Cannot move items: no available space',
           )
-
-          if (finalPosition === null) {
-            logger.warn(
-              isAltDrag
-                ? 'Cannot duplicate items: no available space'
-                : 'Cannot move items: no available space',
-            )
-            if (elementRef?.current) {
-              elementRef.current.style.transform = ''
-            }
-            dragOffsetRef.current = { x: 0, y: 0 }
-            dragVisualTopByTrackIdRef.current.clear()
-            dragDropGeometryRef.current = null
-            dragPreviewOffsetByItemRef.current = {}
-            clearLargeAltDragCanvas()
-            clearLinkedMovePreview()
-            prevSnapTargetRef.current = null
-            magneticSnapTargetsRef.current = []
-            dragStateRef.current = null
-            isAltDragRef.current = false
-            clearGlobalDragCursor()
-            document.body.style.userSelect = ''
-            setIsDragging(false)
-            setDragOffset({ x: 0, y: 0 })
-            queueMicrotask(() => {
-              setActiveSnapTarget(null)
-              setActiveLinkedDropTarget(null)
-              setDragState(null)
-            })
-            return
+          if (elementRef?.current) {
+            elementRef.current.style.transform = ''
           }
-
-          const snapAmount = finalPosition - movedItem.newFrom
-          if (snapAmount > maxSnapForward) {
-            maxSnapForward = snapAmount
-          }
-          if (snapAmount < maxSnapBackward) {
-            maxSnapBackward = snapAmount
-          }
+          dragOffsetRef.current = { x: 0, y: 0 }
+          dragVisualTopByTrackIdRef.current.clear()
+          dragDropGeometryRef.current = null
+          dragPreviewOffsetByItemRef.current = {}
+          clearLargeAltDragCanvas()
+          clearLinkedMovePreview()
+          prevSnapTargetRef.current = null
+          magneticSnapTargetsRef.current = []
+          dragStateRef.current = null
+          isAltDragRef.current = false
+          clearGlobalDragCursor()
+          document.body.style.userSelect = ''
+          setIsDragging(false)
+          setDragOffset({ x: 0, y: 0 })
+          queueMicrotask(() => {
+            setActiveSnapTarget(null)
+            setActiveLinkedDropTarget(null)
+            setDragState(null)
+          })
+          return
         }
-
-        const groupSnapDelta =
-          Math.abs(maxSnapForward) >= Math.abs(maxSnapBackward) ? maxSnapForward : maxSnapBackward
 
         if (isAltDrag) {
           const itemIds = movedItems.map((m) => m.id)
@@ -1719,14 +1689,11 @@ export function useTimelineDrag(
             duplicateItemsRef.current(itemIds, positions)
           }
         } else {
-          const currentItemsById = new Map(currentItems.map((item) => [item.id, item]))
           const allUpdates = movedItems.map((m) => ({
             id: m.id,
             from: Math.round(m.newFrom + groupSnapDelta),
             trackId:
-              m.newTrackId !== currentItemsById.get(m.id)?.trackId
-                ? m.newTrackId
-                : undefined,
+              m.newTrackId !== currentItemsById.get(m.id)?.trackId ? m.newTrackId : undefined,
           }))
 
           if (resolvedTrackTargets) {

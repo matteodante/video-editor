@@ -358,6 +358,7 @@ export const TimelineItem = memo(function TimelineItem({
       smartTrimIntentRef,
       smartBodyIntent,
       dragWasActiveRef,
+      isAnyDragActiveRef,
       isTrimming,
       isStretching,
       isSlipSlideActive,

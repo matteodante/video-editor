@@ -18,7 +18,7 @@ import {
   getTransitionBridgeAtHandle,
   hasTransitionBridgeAtHandle,
 } from '../../utils/transition-edit-guards'
-import { expandSelectionWithLinkedItems, getLinkedItemIds } from '../../utils/linked-items'
+import { getLinkedItemIds } from '../../utils/linked-items'
 import { findHandleNeighborWithTransitions } from '../../utils/transition-linked-neighbors'
 import {
   resolveSmartBodyIntent,
@@ -32,7 +32,11 @@ import {
 } from '../../utils/smart-trim-zones'
 import { isRateStretchableItem } from '../../hooks/use-rate-stretch'
 import { getTimelineClipLabelRowHeightPx } from './hover-layout'
-import { shouldSuppressTimelineItemClickAfterDrag } from './post-drag-click-guard'
+import {
+  isTimelineMultiSelectModifier,
+  resolveTimelineItemClickSelection,
+  shouldSuppressTimelineItemClickAfterDrag,
+} from './post-drag-click-guard'
 import { emitUiSound } from '@/shared/ui/ui-sound'
 import type { useTimelineDrag } from '../../hooks/use-timeline-drag'
 import type { useTimelineTrim } from '../../hooks/use-timeline-trim'
@@ -56,6 +60,7 @@ export interface TimelineItemPointerHandlersInput {
   smartTrimIntentRef: ReturnType<typeof useSmartTrimHover>['smartTrimIntentRef']
   smartBodyIntent: SmartBodyIntent
   dragWasActiveRef: ReturnType<typeof useDragVisualState>['dragWasActiveRef']
+  isAnyDragActiveRef?: ReturnType<typeof useDragVisualState>['isAnyDragActiveRef']
   isTrimming: boolean
   isStretching: boolean
   isSlipSlideActive: boolean
@@ -82,6 +87,7 @@ export function useTimelineItemPointerHandlers({
   smartTrimIntentRef,
   smartBodyIntent,
   dragWasActiveRef,
+  isAnyDragActiveRef,
   isTrimming,
   isStretching,
   isSlipSlideActive,
@@ -100,7 +106,15 @@ export function useTimelineItemPointerHandlers({
         emitUiSound('error')
         return
       }
-      if (shouldSuppressTimelineItemClickAfterDrag(activeToolRef.current, dragWasActiveRef.current))
+      const isDragActiveNow =
+        isAnyDragActiveRef?.current ?? Boolean(useSelectionStore.getState().dragState?.isDragging)
+      if (
+        shouldSuppressTimelineItemClickAfterDrag(
+          activeToolRef.current,
+          dragWasActiveRef.current,
+          isDragActiveNow,
+        )
+      )
         return
 
       if (activeToolRef.current === 'razor') {
@@ -162,23 +176,25 @@ export function useTimelineItemPointerHandlers({
       const items = useItemsStore.getState().items
       const linkedSelectionEnabled = useEditorStore.getState().linkedSelectionEnabled
       const targetIds = linkedSelectionEnabled ? getLinkedItemIds(items, item.id) : [item.id]
-      if (e.metaKey || e.ctrlKey) {
-        const isLinkedSelectionActive = targetIds.some((id) => selectedItemIds.includes(id))
-        if (isLinkedSelectionActive) {
-          const linkedIdSet = new Set(targetIds)
-          selectItems(selectedItemIds.filter((id) => !linkedIdSet.has(id)))
-        } else {
-          selectItems(
-            linkedSelectionEnabled
-              ? expandSelectionWithLinkedItems(items, [...selectedItemIds, ...targetIds])
-              : Array.from(new Set([...selectedItemIds, ...targetIds])),
-          )
-        }
-      } else {
-        selectItems(targetIds)
-      }
+      selectItems(
+        resolveTimelineItemClickSelection({
+          selectedItemIds,
+          targetIds,
+          items,
+          linkedSelectionEnabled,
+          isMultiSelect: isTimelineMultiSelectModifier(e),
+        }),
+      )
     },
-    [activeToolRef, dragWasActiveRef, trackLocked, item.from, item.id, smartTrimIntentRef],
+    [
+      activeToolRef,
+      dragWasActiveRef,
+      isAnyDragActiveRef,
+      trackLocked,
+      item.from,
+      item.id,
+      smartTrimIntentRef,
+    ],
   )
 
   const handleDoubleClick = useCallback(

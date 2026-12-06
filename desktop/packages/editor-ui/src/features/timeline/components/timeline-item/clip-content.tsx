@@ -527,9 +527,9 @@ const StaticClipContent = memo(function StaticClipContent({ item }: { item: Time
 
   if (item.type === 'text') {
     return (
-      <div className="absolute inset-0 flex flex-col px-2 py-1 overflow-hidden">
-        <div className="text-[10px] text-muted-foreground truncate">Text</div>
-        <div className="text-xs font-medium truncate flex-1">
+      <div className="absolute inset-0 flex flex-col justify-center px-1.5 py-0.5 overflow-hidden leading-none">
+        <div className="text-[10px] text-muted-foreground truncate leading-tight">Text</div>
+        <div className="text-[11px] font-medium truncate leading-tight">
           {getTextItemPlainText(item) || 'Empty text'}
         </div>
       </div>
@@ -540,11 +540,11 @@ const StaticClipContent = memo(function StaticClipContent({ item }: { item: Time
     const cueCount = item.cues.length
     const firstCueText = item.cues[0]?.text ?? ''
     return (
-      <div className="absolute inset-0 flex flex-col px-2 py-1 overflow-hidden">
-        <div className="text-[10px] text-muted-foreground truncate">
+      <div className="absolute inset-0 flex flex-col justify-center px-1.5 py-0.5 overflow-hidden leading-none">
+        <div className="text-[10px] text-muted-foreground truncate leading-tight">
           {`Subtitles · ${cueCount} cue${cueCount === 1 ? '' : 's'}`}
         </div>
-        <div className="text-xs font-medium truncate flex-1">
+        <div className="text-[11px] font-medium truncate leading-tight">
           {firstCueText || item.label || 'Subtitles'}
         </div>
       </div>
@@ -554,9 +554,11 @@ const StaticClipContent = memo(function StaticClipContent({ item }: { item: Time
   if (item.type === 'adjustment') {
     const enabledEffectsCount = item.effects?.filter((effect) => effect.enabled).length ?? 0
     return (
-      <div className="absolute inset-0 flex flex-col px-2 py-1 overflow-hidden">
-        <div className="text-[10px] text-muted-foreground truncate">Adjustment Layer</div>
-        <div className="text-xs font-medium truncate flex-1">
+      <div className="absolute inset-0 flex flex-col justify-center px-1.5 py-0.5 overflow-hidden leading-none">
+        <div className="text-[10px] text-muted-foreground truncate leading-tight">
+          Adjustment Layer
+        </div>
+        <div className="text-[11px] font-medium truncate leading-tight">
           {enabledEffectsCount > 0
             ? `${enabledEffectsCount} effect${enabledEffectsCount > 1 ? 's' : ''}`
             : 'No effects'}
@@ -565,7 +567,7 @@ const StaticClipContent = memo(function StaticClipContent({ item }: { item: Time
     )
   }
 
-  return <div className="px-2 py-1 text-xs font-medium truncate">{item.label}</div>
+  return <div className="px-1.5 py-0.5 text-[11px] font-medium truncate leading-tight">{item.label}</div>
 })
 
 const DetailedCompositionClipContent = memo(function DetailedCompositionClipContent({

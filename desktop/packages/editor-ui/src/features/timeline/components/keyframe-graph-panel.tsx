@@ -453,6 +453,19 @@ export const KeyframeGraphPanel = memo(function KeyframeGraphPanel({
     [handlePasteKeyframes, isOpen, keyframeClipboard, selectedItemForEditor],
   )
 
+  useHotkeys(
+    hotkeys.EASY_EASE_KEYFRAMES,
+    (event) => {
+      event.preventDefault()
+      handleSelectedKeyframeEasingChange('ease-in-out')
+    },
+    {
+      ...HOTKEY_OPTIONS,
+      enabled: isOpen && selectedEditorKeyframes.length > 0,
+    },
+    [handleSelectedKeyframeEasingChange, isOpen, selectedEditorKeyframes.length],
+  )
+
   const {
     handleScrub,
     handleSkim,

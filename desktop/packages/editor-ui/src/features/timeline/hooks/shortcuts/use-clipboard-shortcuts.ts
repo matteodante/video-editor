@@ -4,8 +4,9 @@ import { usePlaybackStore } from '@/shared/state/playback'
 import { useItemsStore } from '../../stores/items-store'
 import { useTransitionsStore } from '../../stores/transitions-store'
 import { useTimelineSettingsStore } from '../../stores/timeline-settings-store'
-import { addItems, removeItems, updateTransition } from '../../stores/timeline-actions'
+import { addItems, duplicateItems, removeItems, updateTransition } from '../../stores/timeline-actions'
 import { useZoomStore } from '../../stores/zoom-store'
+import { useEditorStore } from '@/shared/state/editor'
 import { useSelectionStore } from '@/shared/state/selection'
 import { useClipboardStore } from '@/shared/state/clipboard'
 import { useCompositionNavigationStore } from '../../stores/composition-navigation-store'
@@ -19,10 +20,16 @@ import {
   isCompositionWrapperItem,
   wouldCreateCompositionCycle,
 } from '../../utils/composition-graph'
+import { findNearestAvailableGroupShift } from '../../utils/collision-utils'
+import {
+  expandItemIdsWithAttachedCaptions,
+  expandSelectionWithLinkedItems,
+  filterUnlockedItemIds,
+} from '../../utils/linked-items'
 import { handleTranscriptClipboardCopy } from '../../utils/transcript-copy-bridge'
 
 function revealPastedItems(itemIds: readonly string[]): void {
-  if (itemIds.length === 0) {
+  if (itemIds.length === 0 || typeof window === 'undefined' || typeof document === 'undefined') {
     return
   }
 
@@ -61,6 +68,80 @@ function revealPastedItems(itemIds: readonly string[]): void {
 
     container.scrollLeft = nextScrollLeft
   })
+}
+
+export function duplicateSelectedTimelineItems(): TimelineItem[] {
+  const { selectedItemIds, selectItems } = useSelectionStore.getState()
+  if (selectedItemIds.length === 0) return []
+
+  const { items, tracks } = useItemsStore.getState()
+  const linkedSelectionEnabled = useEditorStore.getState().linkedSelectionEnabled
+  const baseIds = linkedSelectionEnabled
+    ? expandSelectionWithLinkedItems(items, selectedItemIds)
+    : selectedItemIds
+  const expandedIds = expandItemIdsWithAttachedCaptions(items, baseIds)
+  const unlockedIds = filterUnlockedItemIds(items, tracks, expandedIds)
+  if (unlockedIds.length === 0) return []
+
+  const activeCompositionId = useCompositionNavigationStore.getState().activeCompositionId
+  const compositionById = useCompositionsStore.getState().compositionById
+  const unlockedSet = new Set(unlockedIds)
+  const sourceItems = items.filter((item) => {
+    if (!unlockedSet.has(item.id)) return false
+    if (
+      activeCompositionId !== null &&
+      isCompositionWrapperItem(item) &&
+      wouldCreateCompositionCycle({
+        parentCompositionId: activeCompositionId,
+        insertedCompositionId: item.compositionId,
+        compositionById,
+      })
+    ) {
+      return false
+    }
+    return true
+  })
+
+  if (sourceItems.length === 0) return []
+
+  let groupMinFrom = Infinity
+  let groupMaxEnd = -Infinity
+  for (const item of sourceItems) {
+    if (item.from < groupMinFrom) groupMinFrom = item.from
+    const end = item.from + item.durationInFrames
+    if (end > groupMaxEnd) groupMaxEnd = end
+  }
+  const groupSpan = Math.max(1, groupMaxEnd - groupMinFrom)
+
+  const extraShift =
+    findNearestAvailableGroupShift(
+      sourceItems.map((item) => ({
+        id: item.id,
+        proposedFrom: item.from + groupSpan,
+        durationInFrames: item.durationInFrames,
+        trackId: item.trackId,
+      })),
+      items,
+      { preferForwardOnly: true },
+    ) ?? 0
+
+  const totalShift = groupSpan + extraShift
+  const itemIds = sourceItems.map((item) => item.id)
+  const positions = sourceItems.map((item) => ({
+    from: Math.round(item.from + totalShift),
+    trackId: item.trackId,
+  }))
+
+  const createdItems = duplicateItems(itemIds, positions)
+  if (createdItems.length > 0) {
+    const newIds = createdItems.map((item) => item.id)
+    selectItems(newIds)
+    revealPastedItems(newIds)
+    toast.success(
+      createdItems.length === 1 ? 'Duplicated 1 item' : `Duplicated ${createdItems.length} items`,
+    )
+  }
+  return createdItems
 }
 
 export function useClipboardShortcuts() {
@@ -311,5 +392,18 @@ export function useClipboardShortcuts() {
       activeTrackId,
       selectedKeyframes.length,
     ],
+  )
+
+  useHotkeys(
+    hotkeys.DUPLICATE_SELECTED,
+    (event) => {
+      if (useSelectionStore.getState().selectedItemIds.length === 0) {
+        return
+      }
+      event.preventDefault()
+      duplicateSelectedTimelineItems()
+    },
+    { ...clipboardHotkeyOptions, enabled: selectedKeyframes.length === 0 && selectedItemIds.length > 0 },
+    [selectedItemIds.length, selectedKeyframes.length],
   )
 }

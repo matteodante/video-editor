@@ -1,6 +1,7 @@
-import type { TimelineItem } from '@/types/timeline'
+import type { TimelineItem, TimelineTrack } from '@/types/timeline'
 import type { Transition } from '@/types/transition'
 import { createLogger } from '@/shared/logging/logger'
+import { isTrackCompatibleWithItemType } from './track-item-compatibility'
 
 const logger = createLogger('CollisionUtils')
 
@@ -156,6 +157,213 @@ export function findNearestAvailableSpace(
 ): number | null {
   const trackItems = buildCollisionTrackItemsMap(allItems).get(trackId) ?? EMPTY_TRACK_ITEMS
   return findNearestAvailableSpaceInTrackItems(proposedFrom, durationInFrames, trackItems)
+}
+
+export interface RigidGroupItem {
+  id: string
+  proposedFrom: number
+  durationInFrames: number
+  trackId: string
+}
+
+interface ShiftForbiddenInterval {
+  start: number
+  end: number
+}
+
+/**
+ * Find the smallest-magnitude rigid frame shift `delta` applied uniformly to every item
+ * in `groupItems` such that:
+ * 1. Every item has `proposedFrom + delta >= 0`.
+ * 2. No item overlaps any obstacle on its `trackId`.
+ */
+export function findNearestAvailableGroupShift(
+  groupItems: ReadonlyArray<RigidGroupItem>,
+  obstacles: ReadonlyArray<CollisionRect | TimelineItem>,
+  options?: { preferForwardOnly?: boolean },
+): number | null {
+  if (groupItems.length === 0) {
+    return 0
+  }
+
+  let minProposedFrom = Infinity
+  for (const item of groupItems) {
+    if (item.proposedFrom < minProposedFrom) {
+      minProposedFrom = item.proposedFrom
+    }
+  }
+  const minAllowedShift = -minProposedFrom
+
+  const obstaclesByTrack = buildCollisionTrackItemsMap(obstacles)
+  const forbiddenIntervals: ShiftForbiddenInterval[] = []
+
+  for (const item of groupItems) {
+    if (item.durationInFrames <= 0) continue
+    const trackObstacles = obstaclesByTrack.get(item.trackId)
+    if (!trackObstacles || trackObstacles.length === 0) continue
+
+    const itemEnd = item.proposedFrom + item.durationInFrames
+    for (const obstacle of trackObstacles) {
+      if (obstacle.durationInFrames <= 0) continue
+      const obstacleEnd = obstacle.from + obstacle.durationInFrames
+      const start = obstacle.from - itemEnd
+      const end = obstacleEnd - item.proposedFrom
+      if (start < end) {
+        forbiddenIntervals.push({ start, end })
+      }
+    }
+  }
+
+  forbiddenIntervals.sort((left, right) => left.start - right.start || left.end - right.end)
+
+  const mergedForbidden: ShiftForbiddenInterval[] = []
+  for (const interval of forbiddenIntervals) {
+    const previous = mergedForbidden[mergedForbidden.length - 1]
+    if (!previous || interval.start >= previous.end) {
+      mergedForbidden.push({ start: interval.start, end: interval.end })
+    } else if (interval.end > previous.end) {
+      previous.end = interval.end
+    }
+  }
+
+  let forwardShift = Math.max(0, minAllowedShift)
+  for (const interval of mergedForbidden) {
+    if (interval.end <= forwardShift) continue
+    if (interval.start >= forwardShift) break
+    forwardShift = interval.end
+  }
+
+  let backwardShift: number | null = null
+  if (!options?.preferForwardOnly && minAllowedShift <= 0) {
+    let candidate = 0
+    for (let index = mergedForbidden.length - 1; index >= 0; index -= 1) {
+      const interval = mergedForbidden[index]!
+      if (interval.start >= candidate) continue
+      if (interval.end <= candidate) break
+      candidate = interval.start
+    }
+    if (candidate >= minAllowedShift) {
+      backwardShift = candidate
+    }
+  }
+
+  if (backwardShift !== null && Math.abs(backwardShift) <= Math.abs(forwardShift)) {
+    return backwardShift
+  }
+
+  return forwardShift
+}
+
+export function resolveMultiItemVerticalTrackAssignments(options: {
+  draggedItems: ReadonlyArray<{ id: string; initialTrackId: string }>
+  itemTypeById: ReadonlyMap<string, TimelineItem['type']>
+  tracks: ReadonlyArray<TimelineTrack>
+  itemsExcludingDragged: ReadonlyArray<TimelineItem>
+  startTrackId: string
+  targetAnchorTrackId: string
+  explicitTrackAssignments?: ReadonlyMap<string, string> | null
+}): Map<string, string> {
+  const {
+    draggedItems,
+    itemTypeById,
+    tracks,
+    itemsExcludingDragged,
+    startTrackId,
+    targetAnchorTrackId,
+    explicitTrackAssignments,
+  } = options
+
+  const assignments = new Map<string, string>()
+  const trackIndexById = new Map(tracks.map((track, index) => [track.id, index]))
+
+  const remainingByKind: Record<'video' | 'audio', Array<{ id: string; initialTrackId: string }>> = {
+    video: [],
+    audio: [],
+  }
+
+  for (const draggedItem of draggedItems) {
+    const explicit = explicitTrackAssignments?.get(draggedItem.id)
+    if (explicit) {
+      assignments.set(draggedItem.id, explicit)
+      continue
+    }
+
+    const itemType = itemTypeById.get(draggedItem.id)
+    const kind: 'video' | 'audio' = itemType === 'audio' ? 'audio' : 'video'
+    remainingByKind[kind].push(draggedItem)
+  }
+
+  const anchorTrackIndex = trackIndexById.get(startTrackId) ?? -1
+  const targetAnchorIndex = trackIndexById.get(targetAnchorTrackId) ?? -1
+  const rawTrackDelta =
+    anchorTrackIndex !== -1 && targetAnchorIndex !== -1 ? targetAnchorIndex - anchorTrackIndex : 0
+
+  const anchorItemType = draggedItems
+    .map((entry) => itemTypeById.get(entry.id))
+    .find((type, index) => draggedItems[index]?.initialTrackId === startTrackId && type !== undefined)
+  const anchorKind: 'video' | 'audio' = anchorItemType === 'audio' ? 'audio' : 'video'
+
+  const canShiftKindByDelta = (
+    kindItems: ReadonlyArray<{ id: string; initialTrackId: string }>,
+    delta: number,
+  ): boolean => {
+    for (const entry of kindItems) {
+      const initialIndex = trackIndexById.get(entry.initialTrackId)
+      if (initialIndex === undefined) return false
+      const targetIndex = initialIndex + delta
+      if (targetIndex < 0 || targetIndex >= tracks.length) return false
+      const targetTrack = tracks[targetIndex]
+      const itemType = itemTypeById.get(entry.id)
+      if (
+        !targetTrack ||
+        targetTrack.isGroup ||
+        targetTrack.locked ||
+        !itemType ||
+        !isTrackCompatibleWithItemType(targetTrack, itemsExcludingDragged, itemType)
+      ) {
+        return false
+      }
+    }
+    return true
+  }
+
+  const findClampedDeltaForKind = (
+    kindItems: ReadonlyArray<{ id: string; initialTrackId: string }>,
+    desiredDelta: number,
+  ): number => {
+    if (desiredDelta === 0 || kindItems.length === 0) return 0
+    const step = desiredDelta > 0 ? -1 : 1
+    for (let delta = desiredDelta; delta !== 0; delta += step) {
+      if (canShiftKindByDelta(kindItems, delta)) {
+        return delta
+      }
+    }
+    return 0
+  }
+
+  const anchorKindDelta = findClampedDeltaForKind(remainingByKind[anchorKind], rawTrackDelta)
+  const otherKind: 'video' | 'audio' = anchorKind === 'video' ? 'audio' : 'video'
+  const otherKindDelta =
+    anchorKindDelta !== 0 && canShiftKindByDelta(remainingByKind[otherKind], anchorKindDelta)
+      ? anchorKindDelta
+      : 0
+
+  const applyDelta = (
+    kindItems: ReadonlyArray<{ id: string; initialTrackId: string }>,
+    delta: number,
+  ) => {
+    for (const entry of kindItems) {
+      const initialIndex = trackIndexById.get(entry.initialTrackId)
+      const targetTrack =
+        delta !== 0 && initialIndex !== undefined ? tracks[initialIndex + delta] : undefined
+      assignments.set(entry.id, targetTrack?.id ?? entry.initialTrackId)
+    }
+  }
+
+  applyDelta(remainingByKind[anchorKind], anchorKindDelta)
+  applyDelta(remainingByKind[otherKind], otherKindDelta)
+
+  return assignments
 }
 
 export interface OverlapInfo {
