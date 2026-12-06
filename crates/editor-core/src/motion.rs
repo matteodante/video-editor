@@ -182,7 +182,7 @@ pub fn apply_motion_layers(
         return resolved;
     }
     let c = evaluate_motion_layers(layers, frame);
-    ResolvedTransform {
+    let mut out = ResolvedTransform {
         x: resolved.x + c.dx,
         y: resolved.y + c.dy,
         rotation: resolved.rotation + c.d_rotation,
@@ -190,7 +190,9 @@ pub fn apply_motion_layers(
         height: (resolved.height * c.scale_height).max(1.0),
         opacity: (resolved.opacity + c.d_opacity).clamp(0.0, 1.0),
         ..resolved
-    }
+    };
+    out.rescale_anchor(&resolved, false, false, true, true);
+    out
 }
 
 pub fn evaluate_motion_modifiers(
@@ -279,7 +281,7 @@ pub fn apply_motion_modifiers(
     {
         return resolved;
     }
-    ResolvedTransform {
+    let mut out = ResolvedTransform {
         x: resolved.x + c.dx,
         y: resolved.y + c.dy,
         rotation: resolved.rotation + c.d_rotation,
@@ -287,7 +289,9 @@ pub fn apply_motion_modifiers(
         height: (resolved.height * c.scale_height).max(1.0),
         opacity: (resolved.opacity + c.d_opacity).clamp(0.0, 1.0),
         ..resolved
-    }
+    };
+    out.rescale_anchor(&resolved, false, false, true, true);
+    out
 }
 
 fn object<'a>(v: &'a Value, what: &str) -> Result<&'a Map<String, Value>, String> {

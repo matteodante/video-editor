@@ -1042,7 +1042,7 @@ fn video_content(
     let clip = VideoClip {
         timing: ClipTiming {
             curve_kind: true,
-            source_start,
+            source_start: Some(span_source_start),
             source_end: number(map, "sourceEnd", what)?,
             source_rate: source_fps.map(to_rate),
             speed: positive("speed")?,

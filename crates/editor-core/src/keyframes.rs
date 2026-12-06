@@ -171,58 +171,138 @@ pub struct ItemKeyframes {
 }
 
 pub fn cubic_bezier(t: f64, p: Bezier) -> f64 {
-    if t == 0.0 {
+    if !t.is_finite() || t <= 0.0 {
         return 0.0;
     }
-    if t == 1.0 {
+    if t >= 1.0 {
         return 1.0;
     }
-    let cx = 3.0 * p.x1;
-    let bx = 3.0 * (p.x2 - p.x1) - cx;
+    let x1 = p.x1.clamp(0.0, 1.0);
+    let x2 = p.x2.clamp(0.0, 1.0);
+    let cx = 3.0 * x1;
+    let bx = 3.0 * (x2 - x1) - cx;
     let ax = 1.0 - cx - bx;
     let cy = 3.0 * p.y1;
     let by = 3.0 * (p.y2 - p.y1) - cy;
     let ay = 1.0 - cy - by;
+
+    let sample_x = |u: f64| ((ax * u + bx) * u + cx) * u;
+    let sample_dx = |u: f64| (3.0 * ax * u + 2.0 * bx) * u + cx;
+
+    let mut lo = 0.0;
+    let mut hi = 1.0;
     let mut curve = t;
+    let mut converged = false;
     for _ in 0..8 {
-        let x = ((ax * curve + bx) * curve + cx) * curve;
+        let x = sample_x(curve);
         let dx = x - t;
-        if dx.abs() < 1e-6 {
+        let slope = sample_dx(curve);
+        if dx.abs() < 1e-6 && slope.abs() >= 1e-2 {
+            converged = true;
             break;
         }
-        let slope = (3.0 * ax * curve + 2.0 * bx) * curve + cx;
+        if dx < 0.0 {
+            lo = curve;
+        } else {
+            hi = curve;
+        }
         if slope.abs() < 1e-6 {
             break;
         }
-        curve -= dx / slope;
-        curve = curve.clamp(0.0, 1.0);
+        let next = curve - dx / slope;
+        if next <= lo || next >= hi {
+            break;
+        }
+        curve = next;
+    }
+    if !converged {
+        curve = 0.5 * (lo + hi);
+        for _ in 0..64 {
+            let x = sample_x(curve);
+            let dx = x - t;
+            let slope = sample_dx(curve);
+            if (dx.abs() < 1e-12 && slope.abs() >= 1e-2) || hi - lo < 1e-12 {
+                break;
+            }
+            if dx < 0.0 {
+                lo = curve;
+            } else {
+                hi = curve;
+            }
+            if hi - lo < 1e-12 {
+                curve = 0.5 * (lo + hi);
+                break;
+            }
+            curve = if slope.abs() >= 1e-6 {
+                let next = curve - dx / slope;
+                if next > lo && next < hi {
+                    next
+                } else {
+                    0.5 * (lo + hi)
+                }
+            } else {
+                0.5 * (lo + hi)
+            };
+        }
     }
     ((ay * curve + by) * curve + cy) * curve
 }
 
+const MIN_SPRING_PARAM: f64 = 1e-4;
+
+fn sanitize_spring(s: Spring) -> Spring {
+    Spring {
+        tension: if s.tension.is_finite() {
+            s.tension.max(MIN_SPRING_PARAM)
+        } else {
+            DEFAULT_SPRING.tension
+        },
+        friction: if s.friction.is_finite() {
+            s.friction.max(0.0)
+        } else {
+            DEFAULT_SPRING.friction
+        },
+        mass: if s.mass.is_finite() {
+            s.mass.max(MIN_SPRING_PARAM)
+        } else {
+            DEFAULT_SPRING.mass
+        },
+    }
+}
+
 pub fn spring(t: f64, s: Spring) -> f64 {
-    if t == 0.0 {
+    if !t.is_finite() || t <= 0.0 {
         return 0.0;
     }
-    if t == 1.0 {
+    if t >= 1.0 {
         return 1.0;
     }
+    let s = sanitize_spring(s);
     let omega0 = (s.tension / s.mass).sqrt();
     let zeta = s.friction / (2.0 * (s.tension * s.mass).sqrt());
-    let settle = 4.0 / (zeta * omega0);
-    let st = t * settle;
-    let value = if zeta < 1.0 {
+    let value = if zeta < 1e-6 {
+        // Undamped harmonic oscillator (friction == 0): smooth finite oscillation ending at 1.0.
+        1.0 - (2.5 * std::f64::consts::PI * t).cos()
+    } else if (zeta - 1.0).abs() < 1e-6 {
+        let settle = 4.0 / omega0;
+        let st = t * settle;
+        1.0 - (-omega0 * st).exp() * (1.0 + omega0 * st)
+    } else if zeta < 1.0 {
+        let settle = 4.0 / (zeta * omega0);
+        let st = t * settle;
         let omega_d = omega0 * (1.0 - zeta * zeta).sqrt();
         1.0 - (-zeta * omega0 * st).exp()
             * ((omega_d * st).cos() + ((zeta * omega0) / omega_d) * (omega_d * st).sin())
-    } else if zeta == 1.0 {
-        1.0 - (-omega0 * st).exp() * (1.0 + omega0 * st)
     } else {
-        let s1 = -omega0 * (zeta - (zeta * zeta - 1.0).sqrt());
-        let s2 = -omega0 * (zeta + (zeta * zeta - 1.0).sqrt());
+        let root = (zeta * zeta - 1.0).sqrt();
+        let s1 = -omega0 * (zeta - root);
+        let s2 = -omega0 * (zeta + root);
+        // Settling time is governed by the slow pole `-s1`, not `zeta * omega0`.
+        let settle = 4.0 / (-s1);
+        let st = t * settle;
         1.0 - (s2 * (s1 * st).exp() - s1 * (s2 * st).exp()) / (s2 - s1)
     };
-    value.clamp(0.0, 1.2)
+    if value.is_finite() { value } else { 1.0 }
 }
 
 fn eased(t: f64, easing: Easing) -> f64 {
@@ -294,13 +374,163 @@ pub fn interpolate(keyframes: &[Keyframe], frame: f64, base: f64) -> f64 {
 
 const DEFAULT_INFLUENCE: f64 = 100.0 / 3.0;
 
-fn temporal_timing(prev: &VectorKeyframe, next: &VectorKeyframe, progress: f64, fps: f64) -> f64 {
+const GL5_NODES: [f64; 5] = [
+    -0.906_179_845_938_664,
+    -0.538_469_310_105_683_1,
+    0.0,
+    0.538_469_310_105_683_1,
+    0.906_179_845_938_664,
+];
+const GL5_WEIGHTS: [f64; 5] = [
+    0.236_926_885_056_189_1,
+    0.478_628_670_499_366_5,
+    0.568_888_888_888_888_9,
+    0.478_628_670_499_366_5,
+    0.236_926_885_056_189_1,
+];
+const SPATIAL_LUT_SEGMENTS: usize = 64;
+
+struct SpatialBezier {
+    p0: [f64; 2],
+    c1: [f64; 2],
+    c2: [f64; 2],
+    p3: [f64; 2],
+    cum_s: [f64; SPATIAL_LUT_SEGMENTS + 1],
+}
+
+impl SpatialBezier {
+    fn new(p0: [f64; 2], c1: [f64; 2], c2: [f64; 2], p3: [f64; 2]) -> Self {
+        let mut s = Self {
+            p0,
+            c1,
+            c2,
+            p3,
+            cum_s: [0.0; SPATIAL_LUT_SEGMENTS + 1],
+        };
+        let mut total = 0.0;
+        let inv_n = 1.0 / SPATIAL_LUT_SEGMENTS as f64;
+        for i in 0..SPATIAL_LUT_SEGMENTS {
+            let a = i as f64 * inv_n;
+            let b = (i + 1) as f64 * inv_n;
+            total += s.segment_arc_length(a, b);
+            s.cum_s[i + 1] = total;
+        }
+        s
+    }
+
+    fn total_length(&self) -> f64 {
+        self.cum_s[SPATIAL_LUT_SEGMENTS]
+    }
+
+    fn speed(&self, u: f64) -> f64 {
+        let inv = 1.0 - u;
+        let w0 = 3.0 * inv * inv;
+        let w1 = 6.0 * inv * u;
+        let w2 = 3.0 * u * u;
+        let dx = w0 * (self.c1[0] - self.p0[0])
+            + w1 * (self.c2[0] - self.c1[0])
+            + w2 * (self.p3[0] - self.c2[0]);
+        let dy = w0 * (self.c1[1] - self.p0[1])
+            + w1 * (self.c2[1] - self.c1[1])
+            + w2 * (self.p3[1] - self.c2[1]);
+        dx.hypot(dy)
+    }
+
+    fn segment_arc_length(&self, a: f64, b: f64) -> f64 {
+        let half = 0.5 * (b - a);
+        let mid = 0.5 * (a + b);
+        let mut sum = 0.0;
+        for k in 0..5 {
+            sum += GL5_WEIGHTS[k] * self.speed(mid + half * GL5_NODES[k]);
+        }
+        half * sum
+    }
+
+    fn point(&self, u: f64) -> [f64; 2] {
+        let inv = 1.0 - u;
+        let (w0, w1, w2, w3) = (
+            inv * inv * inv,
+            3.0 * inv * inv * u,
+            3.0 * inv * u * u,
+            u * u * u,
+        );
+        [0, 1].map(|k| w0 * self.p0[k] + w1 * self.c1[k] + w2 * self.c2[k] + w3 * self.p3[k])
+    }
+
+    fn parameter_at_arc_fraction(&self, p: f64) -> f64 {
+        let total = self.total_length();
+        if total <= f64::EPSILON || p <= 0.0 {
+            return 0.0;
+        }
+        if p >= 1.0 {
+            return 1.0;
+        }
+        let target = p * total;
+        // Binary search cumulative LUT for segment i with cum_s[i] <= target <= cum_s[i + 1].
+        let mut lo_i = 0usize;
+        let mut hi_i = SPATIAL_LUT_SEGMENTS;
+        while lo_i + 1 < hi_i {
+            let mid = (lo_i + hi_i) / 2;
+            if self.cum_s[mid] <= target {
+                lo_i = mid;
+            } else {
+                hi_i = mid;
+            }
+        }
+        let inv_n = 1.0 / SPATIAL_LUT_SEGMENTS as f64;
+        let seg_start = lo_i as f64 * inv_n;
+        let mut lo = seg_start;
+        let mut hi = (lo_i + 1) as f64 * inv_n;
+        let s0 = self.cum_s[lo_i];
+        let seg_len = self.cum_s[lo_i + 1] - s0;
+        if seg_len <= f64::EPSILON {
+            return lo;
+        }
+        let local_target = target - s0;
+        let mut u = lo + (local_target / seg_len) * (hi - lo);
+        for _ in 0..16 {
+            let s = self.segment_arc_length(seg_start, u);
+            let err = s - local_target;
+            if err.abs() <= 1e-9 * total.max(1.0) {
+                break;
+            }
+            if err < 0.0 {
+                lo = u;
+            } else {
+                hi = u;
+            }
+            if hi - lo < 1e-12 {
+                u = 0.5 * (lo + hi);
+                break;
+            }
+            let spd = self.speed(u);
+            u = if spd >= 1e-6 {
+                let next = u - err / spd;
+                if next > lo && next < hi {
+                    next
+                } else {
+                    0.5 * (lo + hi)
+                }
+            } else {
+                0.5 * (lo + hi)
+            };
+        }
+        u
+    }
+}
+
+fn temporal_timing(
+    prev: &VectorKeyframe,
+    next: &VectorKeyframe,
+    progress: f64,
+    fps: f64,
+    distance: f64,
+) -> f64 {
     let fallback = || timing(progress, prev.easing, prev.config.as_ref());
     if prev.ease_out.is_none() && next.ease_in.is_none() {
         return fallback();
     }
     let duration = (next.frame - prev.frame) / 1f64.max(fps);
-    let distance = (next.value[0] - prev.value[0]).hypot(next.value[1] - prev.value[1]);
     if duration <= 0.0 || distance <= f64::EPSILON {
         return fallback();
     }
@@ -351,25 +581,26 @@ pub fn interpolate_vector(
                 return prev.value;
             }
             let progress = (frame - prev.frame) / range;
-            let p = temporal_timing(prev, next, progress, fps);
             let spatial = property == VectorProperty::Position
                 && (prev.spatial.is_some() || next.spatial.is_some());
             if !spatial {
+                let chord = (next.value[0] - prev.value[0]).hypot(next.value[1] - prev.value[1]);
+                let p = temporal_timing(prev, next, progress, fps, chord);
                 return [0, 1].map(|k| prev.value[k] + (next.value[k] - prev.value[k]) * p);
             }
             let out = prev.spatial.and_then(|s| s.out_tangent).unwrap_or([0.0; 2]);
             let inn = next.spatial.and_then(|s| s.in_tangent).unwrap_or([0.0; 2]);
+            if out == [0.0, 0.0] && inn == [0.0, 0.0] {
+                let chord = (next.value[0] - prev.value[0]).hypot(next.value[1] - prev.value[1]);
+                let p = temporal_timing(prev, next, progress, fps, chord);
+                return [0, 1].map(|k| prev.value[k] + (next.value[k] - prev.value[k]) * p);
+            }
             let c1 = [prev.value[0] + out[0], prev.value[1] + out[1]];
             let c2 = [next.value[0] + inn[0], next.value[1] + inn[1]];
-            let inverse = 1.0 - p;
-            let (w0, w1, w2, w3) = (
-                inverse * inverse * inverse,
-                3.0 * inverse * inverse * p,
-                3.0 * inverse * p * p,
-                p * p * p,
-            );
-            return [0, 1]
-                .map(|k| w0 * prev.value[k] + w1 * c1[k] + w2 * c2[k] + w3 * next.value[k]);
+            let curve = SpatialBezier::new(prev.value, c1, c2, next.value);
+            let p = temporal_timing(prev, next, progress, fps, curve.total_length());
+            let u = curve.parameter_at_arc_fraction(p);
+            return curve.point(u);
         }
     }
     base
@@ -457,7 +688,12 @@ impl ItemKeyframes {
             || self.effect_params.iter().any(|(_, k)| !k.is_empty())
     }
 
-    pub fn transform(&self, base: &ResolvedTransform, frame: f64, fps: f64) -> ResolvedTransform {
+    pub(crate) fn transform_raw(
+        &self,
+        base: &ResolvedTransform,
+        frame: f64,
+        fps: f64,
+    ) -> ResolvedTransform {
         let mut result = *base;
         let position = self.vector_lane(VectorProperty::Position);
         let scale = self.vector_lane(VectorProperty::Scale);
@@ -500,6 +736,15 @@ impl ItemKeyframes {
                 set(&mut result, property, v);
             }
         }
+        result
+    }
+
+    pub fn transform(&self, base: &ResolvedTransform, frame: f64, fps: f64) -> ResolvedTransform {
+        let mut result = self.transform_raw(base, frame, fps);
+        let anchor = self.vector_lane(VectorProperty::Anchor);
+        let anchor_x_explicit = !anchor.is_empty() || !self.lane(Property::AnchorX).is_empty();
+        let anchor_y_explicit = !anchor.is_empty() || !self.lane(Property::AnchorY).is_empty();
+        result.rescale_anchor(base, anchor_x_explicit, anchor_y_explicit, true, true);
         result
     }
 }
@@ -658,11 +903,11 @@ fn easing_config(
     let spring = match map.get("spring").filter(|v| !v.is_null()) {
         Some(s) => {
             let s = object(s, &what)?;
-            Some(Spring {
+            Some(sanitize_spring(Spring {
                 tension: required(s, "tension", &what)?,
                 friction: required(s, "friction", &what)?,
                 mass: required(s, "mass", &what)?,
-            })
+            }))
         }
         None => None,
     };

@@ -133,3 +133,94 @@ fn every_curve_maps_time_exactly_as_0_1_11() {
     }
     assert!(checked > 2500, "only {checked} frames checked");
 }
+
+#[test]
+fn kfrm6_linear_ramp_timeline_frames_for_source_exact_no_off_by_one() {
+    let c = SpeedCurve::new(vec![
+        SpeedKey {
+            frame: 0,
+            speed: 0.1,
+            ease: Some(Ease::Linear),
+            ease_slice: None,
+        },
+        SpeedKey {
+            frame: 30,
+            speed: 0.7,
+            ease: None,
+            ease_slice: None,
+        },
+    ])
+    .unwrap();
+    let r30 = Rate::new(30, 1);
+    assert_eq!(c.source_frame_at(30, 0, r30, r30), 12);
+    assert_eq!(
+        c.timeline_frames_for_source(12, r30, r30),
+        30,
+        "linear ramp 0.1x->0.7x over 30 frames integrates to exact 12 source frames"
+    );
+}
+
+#[test]
+fn kfrm5_video_trim_start_and_offset_populate_clip_timing_source_start() {
+    use editor_core::project::{Content, Project};
+    use editor_core::timeline::motion_blur::plan_motion_blur;
+    use editor_core::timeline::video::source_frame;
+    use serde_json::json;
+
+    let make = |extra_field: &str, val: i64| {
+        let mut item = json!({
+            "id": "v1",
+            "trackId": "t0",
+            "from": 10,
+            "durationInFrames": 60,
+            "type": "video",
+            "mediaId": "m1",
+            "sourceWidth": 1920,
+            "sourceHeight": 1080,
+            "src": "file:///clip.mp4",
+            "sourceFps": 30,
+            "sourceDuration": 300,
+            "speed": 1,
+            "volume": 0
+        });
+        item[extra_field] = json!(val);
+        Project::from_value(&json!({
+            "schemaVersion": 15,
+            "metadata": { "width": 1920, "height": 1080, "fps": 30 },
+            "timeline": {
+                "tracks": [{ "id": "t0", "name": "V1", "order": 0 }],
+                "items": [item],
+                "transitions": [],
+                "keyframes": [],
+                "compositions": []
+            }
+        }))
+        .unwrap()
+    };
+
+    let p_trim = make("trimStart", 100);
+    let Content::Video {
+        clip,
+        embedded_audio,
+        ..
+    } = &p_trim.timeline.layer("v1").unwrap().content
+    else {
+        panic!("expected video");
+    };
+    assert_eq!(clip.timing.source_start, Some(100.0));
+    assert_eq!(source_frame(clip, clip.from, 30.0), 100);
+    assert_eq!(embedded_audio.source_start_exact, 100.0);
+    let mb = plan_motion_blur(&clip.timing, 0, Rate::new(30, 1), 180.0, None).unwrap();
+    assert!(
+        (mb.start_frame - 100.0).abs() < 1e-6,
+        "motion blur should start at trimStart 100.0, got {}",
+        mb.start_frame
+    );
+
+    let p_off = make("offset", 25);
+    let Content::Video { clip, .. } = &p_off.timeline.layer("v1").unwrap().content else {
+        panic!("expected video");
+    };
+    assert_eq!(clip.timing.source_start, Some(25.0));
+    assert_eq!(source_frame(clip, clip.from, 30.0), 25);
+}

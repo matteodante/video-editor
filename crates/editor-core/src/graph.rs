@@ -2,9 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::expression::{self, Value, js_max};
 use crate::keyframes::{ItemKeyframes, Property, VectorProperty, interpolate};
-use crate::transforms::{ResolvedTransform, TransformOverride};
-
-const DEFAULT_FPS: f64 = 30.0;
+use crate::transforms::{Affine, ResolvedTransform, TransformOverride};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Linkable {
@@ -68,6 +66,10 @@ pub struct Reference {
     pub width: f64,
     pub height: f64,
     pub rotation: f64,
+    pub anchor_x: f64,
+    pub anchor_y: f64,
+    pub flip_horizontal: bool,
+    pub flip_vertical: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -88,12 +90,32 @@ fn parse_reference(v: &serde_json::Value, what: &str) -> Result<Reference, Strin
     if !(width > 0.0 && height > 0.0) {
         return Err(format!("{what}: a reference of no size"));
     }
+    let anchor_x = v
+        .get("anchorX")
+        .and_then(serde_json::Value::as_f64)
+        .unwrap_or(width / 2.0);
+    let anchor_y = v
+        .get("anchorY")
+        .and_then(serde_json::Value::as_f64)
+        .unwrap_or(height / 2.0);
+    let flip_horizontal = v
+        .get("flipHorizontal")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
+    let flip_vertical = v
+        .get("flipVertical")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
     Ok(Reference {
         x: n("x")?,
         y: n("y")?,
         width,
         height,
         rotation: n("rotation")?,
+        anchor_x,
+        anchor_y,
+        flip_horizontal,
+        flip_vertical,
     })
 }
 
@@ -167,6 +189,17 @@ pub fn animates(k: &ItemKeyframes) -> bool {
     k.animates() || k.links.iter().any(|l| l.enabled) || k.expressions.iter().any(|e| e.enabled)
 }
 
+/// Full world transform of an item in the scene graph.
+///
+/// `affine` maps centered normalized box coordinates `(u, v) in [-0.5, 0.5]^2`
+/// into canvas-centered world coordinates, preserving full 2D shear and parent flips
+/// across arbitrarily deep parent chains.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WorldTransform {
+    pub resolved: ResolvedTransform,
+    pub affine: Affine,
+}
+
 pub fn world(items: &dyn Items, id: &str, frame: f64, fps: f64) -> Option<ResolvedTransform> {
     let node = items.node(id)?;
     Some(world_of(items, id, node, frame, fps))
@@ -179,6 +212,21 @@ pub fn world_of(
     frame: f64,
     fps: f64,
 ) -> ResolvedTransform {
+    world_affine_of(items, id, node, frame, fps).resolved
+}
+
+pub fn world_affine(items: &dyn Items, id: &str, frame: f64, fps: f64) -> Option<WorldTransform> {
+    let node = items.node(id)?;
+    Some(world_affine_of(items, id, node, frame, fps))
+}
+
+pub fn world_affine_of(
+    items: &dyn Items,
+    id: &str,
+    node: Node<'_>,
+    frame: f64,
+    fps: f64,
+) -> WorldTransform {
     let mut state = Hierarchy::default();
     hierarchy(items, id, Some(node), frame, fps, &mut state).expect("the item's own node")
 }
@@ -307,36 +355,107 @@ fn expression_for(k: Option<&ItemKeyframes>, target: Linkable) -> Option<&Expres
         .find(|e| e.target == target && e.enabled)
 }
 
-fn bare(node: &Node<'_>, frame: f64) -> ResolvedTransform {
+fn bare_keyframes(node: &Node<'_>, c: Context) -> ResolvedTransform {
     match node.keyframes {
-        Some(k) => k.transform(&node.base, frame - node.from, DEFAULT_FPS),
+        Some(k) => k.transform_raw(&node.base, c.frame - node.from, c.fps),
         None => node.base,
     }
 }
 
-fn pre_expression(node: &Node<'_>, p: Property, c: Context) -> f64 {
-    get(&bare(node, c.frame), p)
+fn apply_post_motion(
+    resolved: ResolvedTransform,
+    node: &Node<'_>,
+    c: Context,
+) -> ResolvedTransform {
+    let relative = c.frame - node.from;
+    let resolved = crate::motion::apply_motion_layers(resolved, node.motion_layers, relative);
+    let mut resolved = crate::motion::apply_motion_modifiers(
+        resolved,
+        node.motion_modifiers,
+        relative,
+        c.fps,
+        node.canvas.0,
+        node.canvas.1,
+    );
+    if let Some(live) = node.live {
+        live.apply(&mut resolved);
+    }
+    resolved
 }
 
-fn pre_link_vector(node: &Node<'_>, p: VectorProperty, c: Context) -> [f64; 2] {
-    let base = node.base;
-    let r = bare(node, c.frame);
+fn vector_of(t: &ResolvedTransform, base: &ResolvedTransform, p: VectorProperty) -> [f64; 2] {
     match p {
-        VectorProperty::Position => [r.x, r.y],
-        VectorProperty::Anchor => [r.anchor_x, r.anchor_y],
+        VectorProperty::Position => [t.x, t.y],
+        VectorProperty::Anchor => [t.anchor_x, t.anchor_y],
         VectorProperty::Scale => [
             if base.width == 0.0 {
                 100.0
             } else {
-                (r.width / base.width) * 100.0
+                (t.width / base.width) * 100.0
             },
             if base.height == 0.0 {
                 100.0
             } else {
-                (r.height / base.height) * 100.0
+                (t.height / base.height) * 100.0
             },
         ],
     }
+}
+
+fn apply_vector(
+    t: &mut ResolvedTransform,
+    base: &ResolvedTransform,
+    p: VectorProperty,
+    [x, y]: [f64; 2],
+) {
+    match p {
+        VectorProperty::Position => (t.x, t.y) = (x, y),
+        VectorProperty::Anchor => (t.anchor_x, t.anchor_y) = (x, y),
+        VectorProperty::Scale => {
+            t.width = base.width * (x / 100.0);
+            t.height = base.height * (y / 100.0);
+        }
+    }
+}
+
+fn parent_vector_of(p: Property) -> Option<VectorProperty> {
+    match p {
+        Property::X | Property::Y => Some(VectorProperty::Position),
+        Property::Width | Property::Height => Some(VectorProperty::Scale),
+        Property::AnchorX | Property::AnchorY => Some(VectorProperty::Anchor),
+        _ => None,
+    }
+}
+
+fn vector_components(vp: VectorProperty) -> (Property, Property) {
+    match vp {
+        VectorProperty::Position => (Property::X, Property::Y),
+        VectorProperty::Scale => (Property::Width, Property::Height),
+        VectorProperty::Anchor => (Property::AnchorX, Property::AnchorY),
+    }
+}
+
+fn has_vector_graph(k: Option<&ItemKeyframes>, vp: VectorProperty) -> bool {
+    link_for(k, Linkable::Vector(vp)).is_some() || expression_for(k, Linkable::Vector(vp)).is_some()
+}
+
+fn has_scalar_graph(k: Option<&ItemKeyframes>, p: Property) -> bool {
+    link_for(k, Linkable::Scalar(p)).is_some() || expression_for(k, Linkable::Scalar(p)).is_some()
+}
+
+fn anchor_explicit(k: Option<&ItemKeyframes>) -> (bool, bool) {
+    let Some(k) = k else {
+        return (false, false);
+    };
+    let vec_anchor = !k.vector_lane(VectorProperty::Anchor).is_empty()
+        || has_vector_graph(Some(k), VectorProperty::Anchor);
+    let ax = vec_anchor
+        || !k.lane(Property::AnchorX).is_empty()
+        || has_scalar_graph(Some(k), Property::AnchorX);
+    let ay = vec_anchor
+        || !k.lane(Property::AnchorY).is_empty()
+        || has_scalar_graph(Some(k), Property::AnchorY);
+    (ax, ay)
 }
 
 fn linked_scalar(
@@ -359,19 +478,20 @@ fn linked_scalar(
         s.scalars.insert(key, pre);
         return pre;
     };
-    let Some(source) = items.node(&link.source_item) else {
+    if items.node(&link.source_item).is_none() {
+        s.scalars.insert(key, pre);
+        return pre;
+    }
+    let Some(Linkable::Scalar(sp)) = link.source else {
         s.scalars.insert(key, pre);
         return pre;
     };
     s.active.insert(dependency.clone());
     let sc = c.offset(link.offset);
-    let Some(Linkable::Scalar(sp)) = link.source else {
-        s.active.remove(&dependency);
-        s.scalars.insert(key, pre);
-        return pre;
+    let value = match referenced_linkable(items, &link.source_item, Linkable::Scalar(sp), sc, s) {
+        Some(Value::Scalar(v)) => v,
+        _ => pre,
     };
-    let source_pre = pre_expression(&source, sp, sc);
-    let value = linked_scalar(items, &link.source_item, sp, source_pre, sc, s);
     s.active.remove(&dependency);
     s.scalars.insert(key, value);
     value
@@ -398,33 +518,148 @@ fn linked_vector(
         s.vectors.insert(key, pre);
         return pre;
     };
-    let Some(source) = items.node(&link.source_item) else {
+    if items.node(&link.source_item).is_none() {
         s.vectors.insert(key, pre);
         return pre;
-    };
+    }
     s.active.insert(dependency.clone());
     let sc = c.offset(link.offset);
-    let source_pre = pre_link_vector(&source, sp, sc);
-    let value = linked_vector(items, &link.source_item, sp, source_pre, sc, s);
+    let value = match referenced_linkable(items, &link.source_item, Linkable::Vector(sp), sc, s) {
+        Some(Value::Vector(v)) => v,
+        _ => pre,
+    };
     s.active.remove(&dependency);
     s.vectors.insert(key, value);
     value
 }
 
-fn referenced(items: &dyn Items, id: &str, name: &str, c: Context, s: &mut State) -> Option<Value> {
+fn eval_vector_animated(
+    items: &dyn Items,
+    id: &str,
+    base: &ResolvedTransform,
+    t: &ResolvedTransform,
+    vp: VectorProperty,
+    c: Context,
+    s: &mut State,
+) -> [f64; 2] {
+    let pre = vector_of(t, base, vp);
+    let post = linked_vector(items, id, vp, pre, c, s);
+    match expressed(items, id, Linkable::Vector(vp), Value::Vector(post), c, s).0 {
+        Value::Vector(v) => v,
+        Value::Scalar(_) => post,
+    }
+}
+
+fn eval_scalar_animated(
+    items: &dyn Items,
+    id: &str,
+    p: Property,
+    pre: f64,
+    c: Context,
+    s: &mut State,
+) -> f64 {
+    let post = linked_scalar(items, id, p, pre, c, s);
+    match expressed(items, id, Linkable::Scalar(p), Value::Scalar(post), c, s).0 {
+        Value::Scalar(v) => v,
+        Value::Vector(_) => post,
+    }
+}
+
+fn referenced_linkable(
+    items: &dyn Items,
+    id: &str,
+    target: Linkable,
+    c: Context,
+    s: &mut State,
+) -> Option<Value> {
     let node = items.node(id)?;
-    match Linkable::parse(name)? {
-        Linkable::Vector(p) => {
-            let pre = pre_link_vector(&node, p, c);
-            let post = linked_vector(items, id, p, pre, c, s);
-            Some(expressed(items, id, Linkable::Vector(p), Value::Vector(post), c, s).0)
+    let k = node.keyframes;
+    let mut t = bare_keyframes(&node, c);
+    let (ax_explicit, ay_explicit) = anchor_explicit(k);
+    match target {
+        Linkable::Vector(vp) => {
+            if has_vector_graph(k, vp) {
+                let v = eval_vector_animated(items, id, &node.base, &t, vp, c, s);
+                apply_vector(&mut t, &node.base, vp, v);
+            }
+            let (px, py) = vector_components(vp);
+            for sp in [px, py] {
+                if has_scalar_graph(k, sp) {
+                    let sv = eval_scalar_animated(items, id, sp, get(&t, sp), c, s);
+                    set(&mut t, sp, sv);
+                }
+            }
+            if vp == VectorProperty::Anchor && (!ax_explicit || !ay_explicit) {
+                if has_vector_graph(k, VectorProperty::Scale) {
+                    let v = eval_vector_animated(
+                        items,
+                        id,
+                        &node.base,
+                        &t,
+                        VectorProperty::Scale,
+                        c,
+                        s,
+                    );
+                    apply_vector(&mut t, &node.base, VectorProperty::Scale, v);
+                }
+                for sp in [Property::Width, Property::Height] {
+                    if has_scalar_graph(k, sp) {
+                        let sv = eval_scalar_animated(items, id, sp, get(&t, sp), c, s);
+                        set(&mut t, sp, sv);
+                    }
+                }
+            }
+            t.rescale_anchor(&node.base, ax_explicit, ay_explicit, true, true);
+            let post = apply_post_motion(t, &node, c);
+            Some(Value::Vector(vector_of(&post, &node.base, vp)))
         }
         Linkable::Scalar(p) => {
-            let pre = pre_expression(&node, p, c);
-            let post = linked_scalar(items, id, p, pre, c, s);
-            Some(expressed(items, id, Linkable::Scalar(p), Value::Scalar(post), c, s).0)
+            if let Some(vp) = parent_vector_of(p)
+                && has_vector_graph(k, vp)
+            {
+                let v = eval_vector_animated(items, id, &node.base, &t, vp, c, s);
+                apply_vector(&mut t, &node.base, vp, v);
+            }
+            if has_scalar_graph(k, p) {
+                let sv = eval_scalar_animated(items, id, p, get(&t, p), c, s);
+                set(&mut t, p, sv);
+            }
+            if matches!(p, Property::AnchorX | Property::AnchorY)
+                && ((p == Property::AnchorX && !ax_explicit)
+                    || (p == Property::AnchorY && !ay_explicit))
+            {
+                if has_vector_graph(k, VectorProperty::Scale) {
+                    let v = eval_vector_animated(
+                        items,
+                        id,
+                        &node.base,
+                        &t,
+                        VectorProperty::Scale,
+                        c,
+                        s,
+                    );
+                    apply_vector(&mut t, &node.base, VectorProperty::Scale, v);
+                }
+                let size_prop = if p == Property::AnchorX {
+                    Property::Width
+                } else {
+                    Property::Height
+                };
+                if has_scalar_graph(k, size_prop) {
+                    let sv = eval_scalar_animated(items, id, size_prop, get(&t, size_prop), c, s);
+                    set(&mut t, size_prop, sv);
+                }
+            }
+            t.rescale_anchor(&node.base, ax_explicit, ay_explicit, true, true);
+            let post = apply_post_motion(t, &node, c);
+            Some(Value::Scalar(get(&post, p)))
         }
     }
+}
+
+fn referenced(items: &dyn Items, id: &str, name: &str, c: Context, s: &mut State) -> Option<Value> {
+    let target = Linkable::parse(name)?;
+    referenced_linkable(items, id, target, c, s)
 }
 
 fn expressed(
@@ -536,7 +771,9 @@ fn animated(
     c: Context,
 ) -> ResolvedTransform {
     let mut v = Vectors {
-        result: vector_lanes(base, k, frame, c.fps),
+        // Seed from both vector and scalar lanes so vector links/expressions read scalar
+        // keyframes when no vector lane exists, while vector lanes still take precedence.
+        result: k.transform_raw(base, frame, c.fps),
         position: !k.vector_lane(VectorProperty::Position).is_empty(),
         scale: !k.vector_lane(VectorProperty::Scale).is_empty(),
         anchor: !k.vector_lane(VectorProperty::Anchor).is_empty(),
@@ -594,43 +831,16 @@ fn animated(
         };
         set(&mut v.result, p, value);
     }
+    let (ax_explicit, ay_explicit) = anchor_explicit(Some(k));
     v.result
-}
-
-fn vector_lanes(
-    base: &ResolvedTransform,
-    k: &ItemKeyframes,
-    frame: f64,
-    fps: f64,
-) -> ResolvedTransform {
-    let only_vectors = ItemKeyframes {
-        vectors: k.vectors.clone(),
-        ..ItemKeyframes::default()
-    };
-    only_vectors.transform(base, frame, fps)
+        .rescale_anchor(base, ax_explicit, ay_explicit, true, true);
+    v.result
 }
 
 const MIN_DIMENSION: f64 = 0.000001;
 
-#[derive(Clone, Copy)]
-struct Affine {
-    a: f64,
-    b: f64,
-    c: f64,
-    d: f64,
-    e: f64,
-    f: f64,
-}
-
 fn multiply(l: Affine, r: Affine) -> Affine {
-    Affine {
-        a: l.a * r.a + l.c * r.b,
-        b: l.b * r.a + l.d * r.b,
-        c: l.a * r.c + l.c * r.d,
-        d: l.b * r.c + l.d * r.d,
-        e: l.a * r.e + l.c * r.f + l.e,
-        f: l.b * r.e + l.d * r.f + l.f,
-    }
+    l.concat(r)
 }
 
 fn invert(m: Affine) -> Option<Affine> {
@@ -651,13 +861,25 @@ fn invert(m: Affine) -> Option<Affine> {
 fn matrix(t: Reference) -> Affine {
     let radians = (t.rotation * std::f64::consts::PI) / 180.0;
     let (cos, sin) = (radians.cos(), radians.sin());
+    let fx = if t.flip_horizontal { -1.0 } else { 1.0 };
+    let fy = if t.flip_vertical { -1.0 } else { 1.0 };
+    let ox = t.anchor_x - t.width / 2.0;
+    let oy = t.anchor_y - t.height / 2.0;
+    let (e, f) = if ox == 0.0 && oy == 0.0 {
+        (t.x, t.y)
+    } else {
+        (
+            (t.x + ox) - cos * (fx * ox) + sin * (fy * oy),
+            (t.y + oy) - sin * (fx * ox) - cos * (fy * oy),
+        )
+    };
     Affine {
-        a: cos * t.width,
-        b: sin * t.width,
-        c: -sin * t.height,
-        d: cos * t.height,
-        e: t.x,
-        f: t.y,
+        a: cos * fx * t.width,
+        b: sin * fx * t.width,
+        c: -sin * fy * t.height,
+        d: cos * fy * t.height,
+        e,
+        f,
     }
 }
 
@@ -668,6 +890,10 @@ fn reference(t: &ResolvedTransform) -> Reference {
         width: t.width,
         height: t.height,
         rotation: t.rotation,
+        anchor_x: t.anchor_x,
+        anchor_y: t.anchor_y,
+        flip_horizontal: t.flip_horizontal,
+        flip_vertical: t.flip_vertical,
     }
 }
 
@@ -700,15 +926,54 @@ fn apply(local: &ResolvedTransform, m: Affine) -> ResolvedTransform {
     let height = js_max(MIN_DIMENSION, det.abs() / width);
     let scale_x = width / js_max(MIN_DIMENSION, local.width);
     let scale_y = height / js_max(MIN_DIMENSION, local.height);
+    let anchor_x = local.anchor_x * scale_x;
+    let anchor_y = local.anchor_y * scale_y;
+    let u_a = if local.width.abs() > MIN_DIMENSION {
+        (local.anchor_x - local.width / 2.0) / local.width
+    } else {
+        0.0
+    };
+    let v_a = if local.height.abs() > MIN_DIMENSION {
+        (local.anchor_y - local.height / 2.0) / local.height
+    } else {
+        0.0
+    };
+    let (x, y) = if u_a == 0.0 && v_a == 0.0 {
+        (m.e, m.f)
+    } else {
+        let anchor_world_x = m.a * u_a + m.c * v_a + m.e;
+        let anchor_world_y = m.b * u_a + m.d * v_a + m.f;
+        (
+            anchor_world_x - (anchor_x - width / 2.0),
+            anchor_world_y - (anchor_y - height / 2.0),
+        )
+    };
+    let (rotation, flip_horizontal, flip_vertical) = if det < 0.0 {
+        let rot_h = ((-m.b).atan2(-m.a) * 180.0) / std::f64::consts::PI;
+        let rot_v = (m.b.atan2(m.a) * 180.0) / std::f64::consts::PI;
+        if rot_h.abs() <= rot_v.abs() {
+            (rot_h, true, false)
+        } else {
+            (rot_v, false, true)
+        }
+    } else {
+        (
+            (m.b.atan2(m.a) * 180.0) / std::f64::consts::PI,
+            false,
+            false,
+        )
+    };
     ResolvedTransform {
-        x: m.e,
-        y: m.f,
+        x,
+        y,
         width,
         height,
-        anchor_x: local.anchor_x * scale_x,
-        anchor_y: local.anchor_y * scale_y,
-        rotation: (m.b.atan2(m.a) * 180.0) / std::f64::consts::PI,
+        anchor_x,
+        anchor_y,
+        rotation,
         corner_radius: local.corner_radius * (scale_x * scale_y).sqrt(),
+        flip_horizontal,
+        flip_vertical,
         ..*local
     }
 }
@@ -716,26 +981,27 @@ fn apply(local: &ResolvedTransform, m: Affine) -> ResolvedTransform {
 fn apply_binding(
     local: &ResolvedTransform,
     binding: &Binding,
-    parent_world: Option<&ResolvedTransform>,
-) -> ResolvedTransform {
+    parent_world: Option<&WorldTransform>,
+) -> WorldTransform {
+    let local_m = matrix(reference(local));
     let mut m = match invert(matrix(binding.child_local)) {
-        Some(inverse) => multiply(
-            matrix(binding.child_world),
-            multiply(inverse, matrix(reference(local))),
-        ),
-        None => matrix(reference(local)),
+        Some(inverse) => multiply(matrix(binding.child_world), multiply(inverse, local_m)),
+        None => local_m,
     };
-    if let (Some(world), Some(parent_reference)) = (parent_world, binding.parent_reference)
+    if let (Some(parent), Some(parent_reference)) = (parent_world, binding.parent_reference)
         && let Some(inverse) = invert(matrix(parent_reference))
     {
-        m = multiply(multiply(matrix(reference(world)), inverse), m);
+        m = multiply(multiply(parent.affine, inverse), m);
     }
-    apply(local, m)
+    WorldTransform {
+        resolved: apply(local, m),
+        affine: m,
+    }
 }
 
 #[derive(Default)]
 struct Hierarchy {
-    cache: HashMap<String, ResolvedTransform>,
+    cache: HashMap<String, WorldTransform>,
     active: HashSet<String>,
 }
 
@@ -746,7 +1012,7 @@ fn hierarchy(
     frame: f64,
     fps: f64,
     state: &mut Hierarchy,
-) -> Option<ResolvedTransform> {
+) -> Option<WorldTransform> {
     if let Some(t) = state.cache.get(id) {
         return Some(*t);
     }
@@ -755,11 +1021,15 @@ fn hierarchy(
         None => items.node(id)?,
     };
     let own = local(items, id, node, frame, fps);
+    let own_world = WorldTransform {
+        resolved: own,
+        affine: matrix(reference(&own)),
+    };
     let Some(binding) = node.binding else {
-        return Some(own);
+        return Some(own_world);
     };
     if state.active.contains(id) {
-        return Some(own);
+        return Some(own_world);
     }
     state.active.insert(id.to_string());
     let parent_world = match &binding.parent {

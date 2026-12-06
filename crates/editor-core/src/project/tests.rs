@@ -489,7 +489,7 @@ fn reads_a_video_layer_with_both_of_its_source_starts() {
         panic!("a video");
     };
     assert_eq!((media_id.as_str(), *speaks), ("m", true));
-    assert_eq!(clip.timing.source_start, None);
+    assert_eq!(clip.timing.source_start, Some(11.0));
     assert_eq!(clip.span_source_start, 11.0);
     assert_eq!(
         (clip.from, clip.span_from, clip.duration_in_frames),
