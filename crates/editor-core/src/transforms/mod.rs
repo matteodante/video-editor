@@ -46,6 +46,7 @@ pub struct TransformOverride {
 
 impl TransformOverride {
     pub fn apply(&self, t: &mut ResolvedTransform) {
+        let old = *t;
         let pairs = [
             (self.x, &mut t.x),
             (self.y, &mut t.y),
@@ -62,6 +63,13 @@ impl TransformOverride {
                 *slot = v;
             }
         }
+        t.rescale_anchor(
+            &old,
+            self.anchor_x.is_some(),
+            self.anchor_y.is_some(),
+            self.x.is_none(),
+            self.y.is_none(),
+        );
     }
 }
 
@@ -76,6 +84,50 @@ pub struct ResolvedTransform {
     pub rotation: f64,
     pub opacity: f64,
     pub corner_radius: f64,
+    pub flip_horizontal: bool,
+    pub flip_vertical: bool,
+}
+
+impl ResolvedTransform {
+    /// Keep `anchor_x`/`anchor_y` proportional to `(width / base.width, height / base.height)`
+    /// whenever size changes and the anchor was not explicitly animated/overridden on that axis,
+    /// and compensate `(x, y)` so scaling around a non-center anchor pins the anchor in canvas
+    /// space (`T(pos) * R(rot) * S(scale) * T(-anchor)`).
+    pub fn rescale_anchor(
+        &mut self,
+        base: &ResolvedTransform,
+        anchor_x_explicit: bool,
+        anchor_y_explicit: bool,
+        pin_x: bool,
+        pin_y: bool,
+    ) {
+        if !anchor_x_explicit && self.width != base.width && base.width.abs() > 1e-9 {
+            let old_offset = base.anchor_x - base.width / 2.0;
+            let new_anchor_x = if old_offset == 0.0 {
+                self.width / 2.0
+            } else {
+                base.anchor_x * (self.width / base.width)
+            };
+            if pin_x && old_offset != 0.0 {
+                let new_offset = new_anchor_x - self.width / 2.0;
+                self.x += old_offset - new_offset;
+            }
+            self.anchor_x = new_anchor_x;
+        }
+        if !anchor_y_explicit && self.height != base.height && base.height.abs() > 1e-9 {
+            let old_offset = base.anchor_y - base.height / 2.0;
+            let new_anchor_y = if old_offset == 0.0 {
+                self.height / 2.0
+            } else {
+                base.anchor_y * (self.height / base.height)
+            };
+            if pin_y && old_offset != 0.0 {
+                let new_offset = new_anchor_y - self.height / 2.0;
+                self.y += old_offset - new_offset;
+            }
+            self.anchor_y = new_anchor_y;
+        }
+    }
 }
 
 pub fn resolve_transform(
@@ -101,6 +153,8 @@ pub fn resolve_transform(
         rotation: transform.and_then(|t| t.rotation).unwrap_or(0.0),
         opacity: transform.and_then(|t| t.opacity).unwrap_or(1.0),
         corner_radius: transform.and_then(|t| t.corner_radius).unwrap_or(0.0),
+        flip_horizontal: transform.is_some_and(|t| t.flip_horizontal),
+        flip_vertical: transform.is_some_and(|t| t.flip_vertical),
     }
 }
 
@@ -400,7 +454,7 @@ impl Affine {
         f: 0.0,
     };
 
-    fn then_local(self, m: Affine) -> Affine {
+    pub fn concat(self, m: Affine) -> Affine {
         Affine {
             a: self.a * m.a + self.c * m.b,
             b: self.b * m.a + self.d * m.b,
@@ -409,6 +463,10 @@ impl Affine {
             e: self.a * m.e + self.c * m.f + self.e,
             f: self.b * m.e + self.d * m.f + self.f,
         }
+    }
+
+    fn then_local(self, m: Affine) -> Affine {
+        self.concat(m)
     }
 
     pub fn translate(self, x: f64, y: f64) -> Self {
@@ -493,6 +551,25 @@ pub fn layer_matrix(
         m = m.scale(sx, sy);
     }
     m.translate(-center_x, -center_y)
+}
+
+/// Convert a full 2D world affine (mapping centered normalized box coordinates `[-0.5, 0.5]^2`
+/// into canvas-centered coordinates, as returned by `graph::world_affine`) into a canvas-pixel
+/// layer matrix compatible with `place_media`'s `media_rect`/`viewport_rect` (preserving shear
+/// and parent reflections).
+pub fn layer_matrix_from_world_affine(
+    t: &ResolvedTransform,
+    world_affine: Affine,
+    canvas: (f64, f64),
+) -> Affine {
+    if !(t.width.abs() > 1e-9 && t.height.abs() > 1e-9) {
+        return Affine::IDENTITY;
+    }
+    Affine::IDENTITY
+        .translate(canvas.0 / 2.0, canvas.1 / 2.0)
+        .concat(world_affine)
+        .scale(1.0 / t.width, 1.0 / t.height)
+        .translate(-(canvas.0 / 2.0 + t.x), -(canvas.1 / 2.0 + t.y))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

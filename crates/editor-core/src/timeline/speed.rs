@@ -359,9 +359,6 @@ impl SpeedCurve {
         let estimate = self
             .timeline_duration_for_source(source_frames, source, project)
             .ceil() as i64;
-        if !self.has_eased_segments() {
-            return estimate;
-        }
         let ratio = rate_ratio(source, project);
         let target = Fraction::integer(source_frames);
         let reaches =

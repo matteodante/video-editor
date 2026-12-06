@@ -25,6 +25,8 @@ fn read_transform(v: &Json) -> ResolvedTransform {
         rotation: v["rotation"].as_f64().unwrap(),
         opacity: v["opacity"].as_f64().unwrap(),
         corner_radius: v["cornerRadius"].as_f64().unwrap(),
+        flip_horizontal: false,
+        flip_vertical: false,
     }
 }
 
@@ -72,7 +74,9 @@ fn motion_layers_match_0_1_11() {
         let layers = parse_motion_layers(map.as_object().unwrap(), name).unwrap();
         for res in case["results"].as_array().unwrap() {
             let frame = res["frame"].as_f64().unwrap();
-            let want = read_transform(&res["transform"]);
+            let mut want = read_transform(&res["transform"]);
+            // D24 (XFORM-1): motion-layer scale keeps anchor proportional to new dimensions.
+            want.rescale_anchor(&base, false, false, true, true);
             let got = apply_motion_layers(base, &layers, frame);
             let tol = if name == "single-additive-and-scale" {
                 1e-12
@@ -98,7 +102,9 @@ fn motion_modifiers_match_0_1_11() {
         let mods = parse_motion_modifiers(map.as_object().unwrap(), name).unwrap();
         for res in case["results"].as_array().unwrap() {
             let frame = res["frame"].as_f64().unwrap();
-            let want = read_transform(&res["transform"]);
+            let mut want = read_transform(&res["transform"]);
+            // D24 (XFORM-1): BreathPulse scale keeps anchor proportional to new dimensions.
+            want.rescale_anchor(&base, false, false, true, true);
             let got = apply_motion_modifiers(base, &mods, frame, fps, fw, fh);
             assert_transform(got, want, 1e-9, &format!("{name}@{frame}"));
         }
@@ -140,12 +146,11 @@ fn combined_graph_with_parent_motion_and_live_override_matches_0_1_11() {
             &format!("parent@{frame}"),
         );
         let got_child = graph::world(&scene, "child-1", frame, scene.fps).unwrap();
-        assert_transform(
-            got_child,
-            read_transform(&entry["child"]),
-            1e-9,
-            &format!("child@{frame}"),
-        );
+        let mut want_child = read_transform(&entry["child"]);
+        // D24 (XFORM-1): centered child scaled by motion layer keeps anchor at width/2, height/2.
+        want_child.anchor_x = want_child.width / 2.0;
+        want_child.anchor_y = want_child.height / 2.0;
+        assert_transform(got_child, want_child, 1e-9, &format!("child@{frame}"));
         let mut live_node: Node<'_> = scene.node("child-1").unwrap();
         let override_t = TransformOverride {
             x: Some(333.0),
@@ -154,12 +159,10 @@ fn combined_graph_with_parent_motion_and_live_override_matches_0_1_11() {
         };
         live_node.live = Some(&override_t);
         let got_live = graph::world_of(&scene, "child-1", live_node, frame, scene.fps);
-        assert_transform(
-            got_live,
-            read_transform(&entry["childLive"]),
-            1e-9,
-            &format!("childLive@{frame}"),
-        );
+        let mut want_live = read_transform(&entry["childLive"]);
+        want_live.anchor_x = want_live.width / 2.0;
+        want_live.anchor_y = want_live.height / 2.0;
+        assert_transform(got_live, want_live, 1e-9, &format!("childLive@{frame}"));
     }
 }
 
@@ -389,4 +392,93 @@ fn animated_gpu_effects_and_live_preview_override_match_0_1_11() {
     };
     assert_same(b10, 0.1, 1e-12, "img-1 brightness@10");
     assert_eq!(resolved[2].params["samples"], Param::Number(12.0));
+}
+
+#[test]
+fn xform1_motion_layers_and_modifiers_scale_anchor_and_pin_custom_anchor() {
+    use editor_core::transforms::{FitMode, TransformProperties, place_media, resolve_transform};
+
+    // 1. MotionAnimationLayer Multiply width/height 2x keeps default anchor centered
+    let base_center = resolve_transform(
+        Some(&TransformProperties {
+            x: Some(0.0),
+            y: Some(0.0),
+            width: Some(200.0),
+            height: Some(100.0),
+            ..Default::default()
+        }),
+        (1000.0, 1000.0),
+        None,
+    );
+    let layer_map = json!({
+        "motionLayers": [{
+            "enabled": true,
+            "tracks": [
+                { "property": "width", "blend": "multiply", "keyframes": [{ "frame": 0, "value": 2.0, "easing": "linear" }] },
+                { "property": "height", "blend": "multiply", "keyframes": [{ "frame": 0, "value": 2.0, "easing": "linear" }] }
+            ]
+        }]
+    });
+    let layers = parse_motion_layers(layer_map.as_object().unwrap(), "xform1").unwrap();
+    let scaled_center = apply_motion_layers(base_center, &layers, 0.0);
+    assert!(
+        (scaled_center.anchor_x - scaled_center.width / 2.0).abs() < 1e-9
+            && (scaled_center.anchor_y - scaled_center.height / 2.0).abs() < 1e-9,
+        "motion layer scale froze anchor: width={}, anchor_x={}",
+        scaled_center.width,
+        scaled_center.anchor_x
+    );
+
+    // 2. BreathPulse on custom anchor (0, 0) pins top-left corner in canvas space
+    let base_tl = resolve_transform(
+        Some(&TransformProperties {
+            x: Some(0.0),
+            y: Some(0.0),
+            width: Some(200.0),
+            height: Some(100.0),
+            anchor_x: Some(0.0),
+            anchor_y: Some(0.0),
+            ..Default::default()
+        }),
+        (1000.0, 1000.0),
+        None,
+    );
+    let mod_map = json!({
+        "motionModifiers": [{
+            "type": "breath-pulse",
+            "enabled": true,
+            "amplitude": 2.0,
+            "frequency": 1.0,
+            "phaseFrames": 0.0,
+            "seed": 1.0
+        }]
+    });
+    let mods = parse_motion_modifiers(mod_map.as_object().unwrap(), "xform1").unwrap();
+    // At frame 7.5 of 30fps (t = 0.25s, sin(2*pi*0.25) = 1.0), BreathPulse scales up
+    let pulsed = apply_motion_modifiers(base_tl, &mods, 7.5, 30.0, 1000.0, 1000.0);
+    assert!(pulsed.width > base_tl.width + 1.0);
+    let p0 = place_media(
+        (200.0, 100.0),
+        &base_tl,
+        false,
+        false,
+        (1000.0, 1000.0),
+        None,
+        FitMode::Fill,
+    );
+    let p1 = place_media(
+        (200.0, 100.0),
+        &pulsed,
+        false,
+        false,
+        (1000.0, 1000.0),
+        None,
+        FitMode::Fill,
+    );
+    let tl0 = p0.matrix.apply(p0.media_rect.x, p0.media_rect.y);
+    let tl1 = p1.matrix.apply(p1.media_rect.x, p1.media_rect.y);
+    assert!(
+        (tl1.0 - tl0.0).abs() < 1e-9 && (tl1.1 - tl0.1).abs() < 1e-9,
+        "BreathPulse dragged custom anchor (0,0): {tl0:?} -> {tl1:?}"
+    );
 }
