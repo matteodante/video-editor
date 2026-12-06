@@ -154,12 +154,15 @@ The `ffmpeg` rows are a reference, not the limit of the hardware: `ffmpeg` scale
 </details>
 
 <details>
-<summary><strong>How the 4 MCP Tools Work (`search`, `run`, `frame`, `export`)</strong></summary>
+<summary><strong>How the 7 MCP Tools Work (`catalog`, `search`, `probe`, `beats`, `run`, `frame`, `export`)</strong></summary>
 
-1. `search`: searches the local Studio SDK reference, vertical presets (TikTok / Shorts), color grading docs, and codec flags.
-2. `run`: applies atomic timeline transforms to `project.json` with automatic rotating backups.
-3. `frame`: renders any timeline frame via the Rust GPU engine and returns a PNG straight to the AI agent.
-4. `export`: hardware-encodes the full timeline or a `[from, to)` subrange to MP4 or MOV.
+1. `catalog`: lists built-in native capabilities and `studio.*` SDK helpers by category, namespace, or substring.
+2. `search`: searches the local Studio SDK reference, vertical presets (TikTok / Shorts), color grading docs, and codec flags.
+3. `probe`: inspects video, audio, or image metadata natively via the Rust engine (`editor probe`).
+4. `beats`: detects music beats and writes sorted timeline markers natively via Rust audio decode.
+5. `run`: applies atomic timeline transforms to `project.json` with automatic rotating backups.
+6. `frame`: renders any timeline frame via the Rust GPU engine and returns a PNG straight to the AI agent.
+7. `export`: hardware-encodes the full timeline or a `[from, to)` subrange to MP4 or MOV.
 
 </details>
 

@@ -4,7 +4,8 @@ Verifies the zero-Chromium MCP stdio server (`editor-mcp`) end to end against a 
 
 ## Sub-features
 
-- `mcp-init-search`: answers `initialize` and `tools/call` `search` cleanly over stdio JSON-RPC.
+- `mcp-init-search-catalog`: answers `initialize`, lists native capabilities (`catalog`), and indexes English guides/SDK symbols (`search`) over stdio JSON-RPC.
+- `mcp-probe-beats`: inspects media metadata (`probe`) and detects beats/markers natively (`beats`) via the Rust engine.
 - `mcp-run-frame-export`: mutates/queries a timeline via `run`, extracts a real GPU PNG via `frame`, and exports an MP4 via `export`.
 
 ## How to get to it (user POV)

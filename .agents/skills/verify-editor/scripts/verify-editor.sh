@@ -8,11 +8,13 @@ EVIDENCE_DIR="/tmp/editor-verify-evidence-${RUN_ID}"
 FIXTURE="$ROOT_DIR/crates/editor-engine/tests/fixtures/testsrc2-256x144-30fps.mp4"
 
 find_cli() {
-  for cand in "$ROOT_DIR/target/release/editor.exe" "$ROOT_DIR/target/release/editor" "$ROOT_DIR/target/debug/editor.exe" "$ROOT_DIR/target/debug/editor"; do
-    if [ -x "$cand" ]; then
-      echo "$cand"
-      return 0
-    fi
+  for base in "$ROOT_DIR" "$ROOT_DIR/.."; do
+    for cand in "$base/target/release/editor.exe" "$base/target/release/editor" "$base/target/debug/editor.exe" "$base/target/debug/editor"; do
+      if [ -x "$cand" ]; then
+        echo "$cand"
+        return 0
+      fi
+    done
   done
   return 1
 }

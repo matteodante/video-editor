@@ -1,50 +1,36 @@
-# Video Editor Core (`video-editor/`)
+# Video Editor (`AGENTS.md`)
 
-Core native desktop video editor (`AGPL-3.0-or-later` / Commercial, mirrored at `https://github.com/matteodante/video-editor` via `git subtree`). Strictly brand-agnostic and local-first (`CLAUDE.md` imports this via `@AGENTS.md`).
+Dual-licensed (`AGPL-3.0-or-later` / Commercial) native desktop video editor (`CLAUDE.md` imports this via `@AGENTS.md`). Commands below run from this repository root.
 
 ## Layout
 
-| Folder | What |
-|---|---|
-| `crates/` | Rust engine & workspace (`editor-types`, `editor-core`, `editor-media`, `editor-text`, `editor-lottie`, `editor-gpu`, `editor-engine`, `editor-bridge`, `editor-cli`, `editor-addon`, `editor-ffmpeg-sys`) |
-| `desktop/packages/editor-ui/` | React + TypeScript editor UI, Zustand stores, undo/redo, 10-locale i18n, and quarantined `_legacy/` |
-| `desktop/packages/electron-main/` | Electron shell (`SurfaceTable`, isolated `utilityProcess` engine host) |
-| `desktop/packages/mcp-server/` | English-only 7-tool MCP stdio server (`catalog`, `search`, `probe`, `beats`, `run`, `frame`, `export`) |
-| `desktop/apps/standalone/` | Standalone Video Editor desktop app & Mac/Windows packagers |
-| `scripts/` | Vendored LGPL FFmpeg builders (`build-ffmpeg-shared.sh`, `build-ffmpeg-shared-win.sh`), `fetch-dxc.sh`, benchmarks |
-| `xtask/` | Standalone workspace checks & privacy/boundary scanner |
-| `skills/video-editor/` | Agent workflow skill for controlling Video Editor over MCP |
+- `crates/`: Rust engine workspace (`editor-types`, `editor-core`, `editor-media`, `editor-text`, `editor-lottie`, `editor-gpu`, `editor-engine`, `editor-bridge`, `editor-cli`, `editor-addon`, `editor-ffmpeg-sys`)
+- `desktop/packages/editor-ui/`: React + TypeScript UI, Zustand stores, undo/redo, 10-locale i18n, quarantined `_legacy/`
+- `desktop/packages/electron-main/`: Electron shell (`SurfaceTable`, isolated `utilityProcess` engine host)
+- `desktop/packages/mcp-server/`: English-only 7-tool MCP stdio server (`catalog`, `search`, `probe`, `beats`, `run`, `frame`, `export`)
+- `desktop/apps/standalone/`: Standalone desktop app shell and packagers
+- `scripts/`: Vendored LGPL FFmpeg builders (`build-ffmpeg-shared.sh`, `build-ffmpeg-shared-win.sh`), `fetch-dxc.sh`, benchmarks
+- `xtask/`: Workspace checks (`cargo xtask verify`, `cargo xtask check-boundaries`)
+- `.agents/skills/verify-editor/SKILL.md`: End-to-end verification harness (`doctor`, `drive-render`, `drive-mcp`, `cleanup`)
+- `skills/video-editor/SKILL.md`: External user-facing MCP skill for driving Video Editor over stdio
 
-## Architectural boundaries (enforced by CI & `cargo xtask check-boundaries`)
+## Non-negotiable invariants
 
-- **Shell isolation**: UI communicates with the OS and engine only through `HostBridge`. Only `<VideoViewport/>` touches shared frames; presentation sits behind `FramePresenter`.
-- **Process isolation**: Rust engine executes in an isolated Electron `utilityProcess`. Electron's main process holds only `SurfaceTable` (no wgpu or FFmpeg in main).
-- **Zero host branding & zero private paths**: never add host-app brand names, private URLs, usernames, disk paths, or test clip names anywhere inside `video-editor/` (outside explicit IPC/legal allowlists). Host branding, extensions, and custom MCP guides plug in via `EditorExtensions` and `EDITOR_MCP_*` environment variables.
-- **Origins manifest**: record every new source directory or file in `ORIGINS.md` (`v2`, `0.1.11`, or `freecut`).
-- **Legacy ratchet**: retire files from `desktop/packages/editor-ui/src/_legacy/` over time; never increase active `_legacy/` imports (`desktop/scripts/check-boundaries.mjs`).
+- **Shell & process isolation** (enforced by `check-boundaries`): UI reaches OS/engine only through `HostBridge`; only `<VideoViewport/>` touches shared frames; presentation sits behind `FramePresenter`. Rust executes in an isolated Electron `utilityProcess`; main process holds only `SurfaceTable` (zero `wgpu`/FFmpeg in main).
+- **Color & GPU pipeline**: Ordinary BT.709 video is display-referred sRGB (not scene-linear OETF). Effects, optical flow, vector motion blur, and compositing run in 16-bit half-float (`Rgba16Float`) in `editor-gpu`.
+- **Rust ↔ TS parity**: Keep `crates/editor-core/src/project/items.rs` schemas, `keyframes-store.ts` easing math, and affine mask transforms aligned across Rust and TypeScript.
+- **Neutrality & origins**: Never add host-app brand names, private paths, or personal identifiers inside source files, docs, or tests (brand strings and extra guides inject via `EditorExtensions` and `EDITOR_MCP_*`). Register every new source file or directory in `ORIGINS.md` (`v2`, `0.1.11`, or `freecut`). Never add new `_legacy/` imports.
+- **10-locale i18n & hotkeys**: Add every new `t(...)` key across all 10 `desktop/packages/editor-ui/src/i18n/locales/partials/<lang>/` locales in the same commit, and register every new hotkey from `config/hotkeys.ts` in `hotkey-editor-sections.ts` + all 10 `partials/*/projects.json` files (enforced by unit tests).
+- **MCP server**: Keep tool schemas, guides, capabilities, and tests strictly English-only. Audio/frame/export paths use native Rust (`decodeAudioMono16k` / `editor audio-pcm`, `probe`, `frame`, `export`); never shell out to external `ffmpeg`, `ffprobe`, or `librosa`.
+- **Deterministic debugging**: Reproduce visual/timing bugs with `crates/editor-engine/tests/fixtures/testsrc2-256x144-30fps.mp4`, unit tests, `live.jsonl` forensic logs, and `addon.engineCounts()` (`threads`, `decoders`, `leases`) before testing on large 4K clips.
 
-## UI, Keyframes & MCP conventions
-
-- **16-bit half-float GPU pipeline**: `editor-gpu` (`Rgba16Float` effects, transitions, optical flow, vector motion blur, text/shapes/masks, compositor). Keep TS math (`keyframes-store.ts`, easing, affine masks) in exact parity with Rust `editor-core`.
-- **10-language UI i18n**: every user-visible `t(...)` key lives in all 10 locale partials under `desktop/packages/editor-ui/src/i18n/locales/partials/<lang>/` (`en`, `it`, `es`, `fr`, `de`, `pt-BR`, `tr`, `ja`, `ko`, `zh`).
-- **Hotkeys registry**: every action added to `config/hotkeys.ts` must also be registered in `hotkey-editor-sections.ts` and all 10 `partials/<lang>/projects.json` files (conflict lookup crashes on missing entries).
-- **MCP server**: keep schemas, guides, capabilities, and tests **strictly English-only**. Native audio/video decode (`decodeAudioMono16k` / `editor audio-pcm`), `probe`, `frame`, and `export` must use the Rust engine cleanly — never spawn external `ffmpeg`, `ffprobe`, or `librosa`.
-
-## Repo skills
-
-- `.agents/skills/editor-feature/SKILL.md` — feature, Rust/GPU shader, UI, i18n, hotkey, and MCP workflow
-- `.agents/skills/editor-debug/SKILL.md` — GPU/shader, playback, memory, audio, and crash diagnosis loop
-- `.agents/skills/verify-editor/SKILL.md` — standalone CLI, MCP stdio server, and Electron bridge end-to-end verification
-- `skills/video-editor/SKILL.md` — agent workflow for driving Video Editor over the 7-tool MCP stdio server
-
-## Verification commands
-
-Run from the monorepo root (or standalone repo root):
+## Checks
 
 ```sh
 cargo xtask verify                                      # fmt, clippy -D warnings, cargo test, check-boundaries, TS check, Vitest, UI boundaries
-npm --prefix video-editor/desktop run check             # TypeScript check + Vitest + UI boundaries
-node --test video-editor/desktop/packages/mcp-server/src/mcp-server.test.mjs video-editor/desktop/packages/mcp-server/test/mcp-server.test.mjs
+npm --prefix desktop run check                          # TypeScript + Vitest + UI boundary check
+npm --prefix desktop/packages/mcp-server test           # MCP unit + stdio integration tests
+sh scripts/build-ffmpeg-shared.sh                       # build vendored LGPL FFmpeg shared libs (macOS; *-win.sh + fetch-dxc.sh on Windows)
 ```
 
-- Rebuild vendored LGPL FFmpeg libs via `sh video-editor/scripts/build-ffmpeg-shared.sh` (macOS) or `build-ffmpeg-shared-win.sh` + `fetch-dxc.sh` (Windows). Keep every file's original line endings (`.gitattributes` uses `* -text`).
+Preserve existing line endings per `.gitattributes` (`* -text`; LF for new files and shell scripts).
