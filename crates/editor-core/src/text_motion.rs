@@ -282,17 +282,17 @@ struct ActiveSlot<'a> {
     start_frame: f64,
 }
 
-fn resolve_active_slot(
-    spec: &TextMotionSpec,
+fn resolve_active_slot<'a>(
+    spec: &'a TextMotionSpec,
     relative_frame: f64,
     duration_in_frames: f64,
-    unit_count: f64,
-) -> Option<ActiveSlot<'_>> {
+    unit_count_for: impl Fn(&TextMotionEffect) -> f64,
+) -> Option<ActiveSlot<'a>> {
     if duration_in_frames <= 0.0 {
         return None;
     }
     if let Some(out) = &spec.out {
-        let out_window = resolve_slot_window(out, unit_count, duration_in_frames);
+        let out_window = resolve_slot_window(out, unit_count_for(out), duration_in_frames);
         let out_offset = out
             .offset_frames
             .max(0.0)
@@ -310,7 +310,7 @@ fn resolve_active_slot(
     let in_window = spec
         .r#in
         .as_ref()
-        .map(|eff| resolve_slot_window(eff, unit_count, duration_in_frames));
+        .map(|eff| resolve_slot_window(eff, unit_count_for(eff), duration_in_frames));
     let in_offset = match (&spec.r#in, &in_window) {
         (Some(eff), Some(win)) => eff
             .offset_frames
@@ -348,17 +348,27 @@ fn resolve_active_slot(
     None
 }
 
-pub fn get_active_slot(
+pub fn get_active_slot<'a, S: AsRef<str>>(
+    spec: &'a TextMotionSpec,
+    relative_frame: f64,
+    duration_in_frames: f64,
+    line_texts: &[S],
+) -> Option<(TextMotionSlot, &'a TextMotionEffect)> {
+    let active = resolve_active_slot(spec, relative_frame, duration_in_frames, |eff| {
+        let unit = eff.unit.unwrap_or_else(|| eff.preset_id.default_unit());
+        segment_text_units(line_texts, unit).unit_count.max(1) as f64
+    })?;
+    Some((active.slot, active.effect))
+}
+
+pub fn get_active_slot_for_unit_count(
     spec: &TextMotionSpec,
     relative_frame: f64,
     duration_in_frames: f64,
+    unit_count: usize,
 ) -> Option<(TextMotionSlot, &TextMotionEffect)> {
-    let active = resolve_active_slot(
-        spec,
-        relative_frame,
-        duration_in_frames,
-        9_007_199_254_740_991.0,
-    )?;
+    let count = unit_count.max(1) as f64;
+    let active = resolve_active_slot(spec, relative_frame, duration_in_frames, |_| count)?;
     Some((active.slot, active.effect))
 }
 
@@ -446,12 +456,9 @@ pub fn evaluate_glyph_motion(
     ctx: &GlyphMotionContext,
 ) -> Option<GlyphMotionState> {
     let unit_count = ctx.unit_count.max(1);
-    let active = resolve_active_slot(
-        spec,
-        ctx.relative_frame,
-        ctx.duration_in_frames,
-        unit_count as f64,
-    )?;
+    let active = resolve_active_slot(spec, ctx.relative_frame, ctx.duration_in_frames, |_| {
+        unit_count as f64
+    })?;
     let intensity = active.effect.intensity.clamp(0.0, 2.0);
     let state = if let Some(window) = active.window {
         let local_frame = ctx.relative_frame - active.start_frame;
@@ -737,5 +744,68 @@ pub fn parse_text_motion_with_warnings(
         Ok(None)
     } else {
         Ok(Some(spec))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn motion1_get_active_slot_does_not_saturate_to_half_duration() {
+        // 2 words -> real `in` window is 12 + 3 * (2 - 1) = 15 frames (NOT 45 from MAX_SAFE_INTEGER!)
+        let spec = TextMotionSpec {
+            r#in: Some(TextMotionEffect {
+                preset_id: TextMotionPresetId::FadeUp,
+                duration_frames: 12.0,
+                stagger_frames: 3.0,
+                intensity: 1.0,
+                order: TextMotionOrder::Forward,
+                easing: TextMotionEasing::EaseOut,
+                seed: 0.0,
+                unit: Some(TextMotionUnit::Word),
+                offset_frames: 0.0,
+            }),
+            out: None,
+            r#loop: Some(TextMotionEffect {
+                preset_id: TextMotionPresetId::Wave,
+                duration_frames: 24.0,
+                stagger_frames: 2.0,
+                intensity: 1.0,
+                order: TextMotionOrder::Forward,
+                easing: TextMotionEasing::Linear,
+                seed: 0.0,
+                unit: Some(TextMotionUnit::Character),
+                offset_frames: 0.0,
+            }),
+        };
+        let active = get_active_slot(&spec, 20.0, 90.0, &["Hello world"]);
+        assert_eq!(
+            active.map(|(s, _)| s),
+            Some(TextMotionSlot::Loop),
+            "at frame 20 (past 15-frame in window), Loop must be active instead of saturated In"
+        );
+
+        // Out-only spec with 6 chars -> window = 1 + 2*5 = 11 -> out_start = 79 (NOT 45)
+        let out_spec = TextMotionSpec {
+            r#in: None,
+            out: Some(TextMotionEffect {
+                preset_id: TextMotionPresetId::TypewriterErase,
+                duration_frames: 1.0,
+                stagger_frames: 2.0,
+                intensity: 1.0,
+                order: TextMotionOrder::Backward,
+                easing: TextMotionEasing::Linear,
+                seed: 0.0,
+                unit: Some(TextMotionUnit::Character),
+                offset_frames: 0.0,
+            }),
+            r#loop: None,
+        };
+        assert_eq!(get_active_slot(&out_spec, 65.0, 90.0, &["abcdef"]), None);
+        assert_eq!(
+            get_active_slot(&out_spec, 80.0, 90.0, &["abcdef"]).map(|(s, _)| s),
+            Some(TextMotionSlot::Out)
+        );
     }
 }

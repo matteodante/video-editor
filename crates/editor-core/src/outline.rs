@@ -111,8 +111,16 @@ fn polygon_path(points: &[(f64, f64)], radius: f64) -> Vec<Svg> {
         let (dx2, dy2) = (next.0 - cur.0, next.1 - cur.1);
         let len2 = (dx2 * dx2 + dy2 * dy2).sqrt();
         let r = radius.min(len1.min(len2) / 2.0);
-        let start = (cur.0 + (dx1 / len1) * r, cur.1 + (dy1 / len1) * r);
-        let end = (cur.0 + (dx2 / len2) * r, cur.1 + (dy2 / len2) * r);
+        let start = if len1 > 0.0 {
+            (cur.0 + (dx1 / len1) * r, cur.1 + (dy1 / len1) * r)
+        } else {
+            cur
+        };
+        let end = if len2 > 0.0 {
+            (cur.0 + (dx2 / len2) * r, cur.1 + (dy2 / len2) * r)
+        } else {
+            cur
+        };
         path.push(if i == 0 {
             Svg::Move(start.0, start.1)
         } else {
@@ -291,7 +299,26 @@ pub struct ShapeBox<'a> {
     pub aspect_locked: bool,
 }
 
-fn svg_path_with_closed(b: &ShapeBox, closed: bool) -> Vec<Svg> {
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ShapeTransform {
+    pub anchor_x: f64,
+    pub anchor_y: f64,
+    pub flip_h: bool,
+    pub flip_v: bool,
+}
+
+impl ShapeTransform {
+    pub fn centered(width: f64, height: f64) -> Self {
+        Self {
+            anchor_x: width / 2.0,
+            anchor_y: height / 2.0,
+            flip_h: false,
+            flip_v: false,
+        }
+    }
+}
+
+fn svg_path_with_transform(b: &ShapeBox, closed: bool, transform: ShapeTransform) -> Vec<Svg> {
     let base = b.width.min(b.height);
     let r = b.corner_radius;
     let (shape, fills) = match b.shape {
@@ -333,6 +360,9 @@ fn svg_path_with_closed(b: &ShapeBox, closed: bool) -> Vec<Svg> {
             .map(|c| c.map(|x, y| (x + left + ox, y + top + oy)))
             .collect()
     } else {
+        if shape.width <= 0.0 || shape.height <= 0.0 {
+            return Vec::new();
+        }
         let (sx, sy) = (b.width / shape.width, b.height / shape.height);
         shape
             .path
@@ -345,18 +375,32 @@ fn svg_path_with_closed(b: &ShapeBox, closed: bool) -> Vec<Svg> {
             })
             .collect()
     };
-    if b.rotation != 0.0 {
-        let (cx, cy) = (left + b.width / 2.0, top + b.height / 2.0);
+    if b.rotation != 0.0 || transform.flip_h || transform.flip_v {
+        let (cx, cy) = (left + transform.anchor_x, top + transform.anchor_y);
+        let (sx, sy) = (
+            if transform.flip_h { -1.0 } else { 1.0 },
+            if transform.flip_v { -1.0 } else { 1.0 },
+        );
+        let reflected = transform.flip_h != transform.flip_v;
         let (sin, cos) = b.rotation.to_radians().sin_cos();
-        let turn = |x: f64, y: f64| {
-            let (dx, dy) = (x - cx, y - cy);
+        let xform = |x: f64, y: f64| {
+            let (dx, dy) = ((x - cx) * sx, (y - cy) * sy);
             (cx + dx * cos - dy * sin, cy + dx * sin + dy * cos)
         };
         path = path
             .into_iter()
-            .map(|c| match c.map(turn) {
+            .map(|c| match c.map(xform) {
                 Svg::Arc(rx, ry, axis, large, sweep, x, y) => {
-                    Svg::Arc(rx, ry, (axis + b.rotation) % 360.0, large, sweep, x, y)
+                    let flipped_axis = if reflected { -axis } else { axis };
+                    Svg::Arc(
+                        rx,
+                        ry,
+                        (flipped_axis + b.rotation) % 360.0,
+                        large,
+                        if reflected { !sweep } else { sweep },
+                        x,
+                        y,
+                    )
                 }
                 other => other,
             })
@@ -473,15 +517,19 @@ fn arc_to(
 }
 
 pub fn mask_path(b: &ShapeBox) -> Vec<Verb> {
-    verbs_with_closed(b, true)
+    mask_path_with_transform(b, ShapeTransform::centered(b.width, b.height))
 }
 
-fn verbs_with_closed(b: &ShapeBox, closed: bool) -> Vec<Verb> {
+pub fn mask_path_with_transform(b: &ShapeBox, transform: ShapeTransform) -> Vec<Verb> {
+    verbs_with_transform(b, true, transform)
+}
+
+fn verbs_with_transform(b: &ShapeBox, closed: bool, transform: ShapeTransform) -> Vec<Verb> {
     let f = |v: f64| v as f32;
     let mut out = Vec::new();
     let mut last = [0.0f32; 2];
     let mut start = [0.0f32; 2];
-    for command in svg_path_with_closed(b, closed) {
+    for command in svg_path_with_transform(b, closed, transform) {
         match command {
             Svg::Move(x, y) => {
                 last = [f(x), f(y)];
@@ -544,11 +592,19 @@ fn conic_to_quads(
 }
 
 pub fn shape_verbs(b: &ShapeBox, closed: bool) -> Vec<editor_types::text::PathVerb> {
+    shape_verbs_with_transform(b, closed, ShapeTransform::centered(b.width, b.height))
+}
+
+pub fn shape_verbs_with_transform(
+    b: &ShapeBox,
+    closed: bool,
+    transform: ShapeTransform,
+) -> Vec<editor_types::text::PathVerb> {
     use editor_types::text::PathVerb;
     let mut out = Vec::new();
     let mut last = [0.0f32; 2];
     let mut start = [0.0f32; 2];
-    for verb in verbs_with_closed(b, closed) {
+    for verb in verbs_with_transform(b, closed, transform) {
         match verb {
             Verb::Move(p) => {
                 last = p;
@@ -871,5 +927,119 @@ mod tests {
         assert!(flatten(&mask_path(&boxed(&none, 0.0)), Tessellation::Standard).is_empty());
         let few = MaskShapeKind::Polygon { points: 2.0 };
         assert!(mask_path(&boxed(&few, 0.0)).is_empty());
+    }
+
+    #[test]
+    fn xform3_zero_dimension_never_produces_nan() {
+        let shapes = [
+            MaskShapeKind::Rectangle,
+            MaskShapeKind::Circle,
+            MaskShapeKind::Ellipse,
+            MaskShapeKind::Triangle(TriangleDirection::Up),
+            MaskShapeKind::Star {
+                points: 5.0,
+                inner_radius: 0.5,
+            },
+            MaskShapeKind::Polygon { points: 6.0 },
+            MaskShapeKind::Heart,
+        ];
+        for shape in &shapes {
+            for aspect_locked in [false, true] {
+                for (w, h) in [(0.0, 100.0), (100.0, 0.0), (0.0, 0.0)] {
+                    let b = ShapeBox {
+                        shape,
+                        left: 10.0,
+                        top: 20.0,
+                        width: w,
+                        height: h,
+                        rotation: 30.0,
+                        corner_radius: 12.0,
+                        aspect_locked,
+                    };
+                    for v in mask_path(&b) {
+                        let finite = match v {
+                            Verb::Move(p) | Verb::Line(p) => p[0].is_finite() && p[1].is_finite(),
+                            Verb::Quad(a, b) => {
+                                a[0].is_finite()
+                                    && a[1].is_finite()
+                                    && b[0].is_finite()
+                                    && b[1].is_finite()
+                            }
+                            Verb::Conic(a, b, w) => {
+                                a[0].is_finite()
+                                    && a[1].is_finite()
+                                    && b[0].is_finite()
+                                    && b[1].is_finite()
+                                    && w.is_finite()
+                            }
+                            Verb::Cubic(a, b, c) => {
+                                a[0].is_finite()
+                                    && a[1].is_finite()
+                                    && b[0].is_finite()
+                                    && b[1].is_finite()
+                                    && c[0].is_finite()
+                                    && c[1].is_finite()
+                            }
+                            Verb::Close => true,
+                        };
+                        assert!(
+                            finite,
+                            "non-finite verb {v:?} for {shape:?} ({w}x{h}, locked={aspect_locked})"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn xform3_mask_path_with_transform_honors_anchor_and_flip() {
+        let rect = MaskShapeKind::Rectangle;
+        let b = ShapeBox {
+            shape: &rect,
+            left: 50.0,
+            top: 80.0,
+            width: 100.0,
+            height: 40.0,
+            rotation: 90.0,
+            corner_radius: 0.0,
+            aspect_locked: false,
+        };
+        let path = mask_path_with_transform(
+            &b,
+            ShapeTransform {
+                anchor_x: 0.0,
+                anchor_y: 0.0,
+                flip_h: false,
+                flip_v: false,
+            },
+        );
+        assert_eq!(as_rect(&path), Some([10.0, 80.0, 50.0, 180.0]));
+
+        // Flipping a rounded rect horizontally must flip arc sweep so corners stay convex inside the box
+        let mut rbox = b;
+        rbox.rotation = 0.0;
+        rbox.corner_radius = 10.0;
+        let flipped = mask_path_with_transform(
+            &rbox,
+            ShapeTransform {
+                anchor_x: 50.0,
+                anchor_y: 20.0,
+                flip_h: true,
+                flip_v: false,
+            },
+        );
+        let ring = &flatten(&flipped, Tessellation::Standard)[0];
+        for p in ring {
+            assert!(
+                p[0] >= 49.9 && p[0] <= 150.1 && p[1] >= 79.9 && p[1] <= 120.1,
+                "flipped rounded rect point out of bounds: {p:?}"
+            );
+        }
+        // Corner midpoint at (50+10*(1-cos45), 80+10*(1-sin45)) ~ (52.93, 82.93) should be outside inward concave arc
+        assert!(
+            ring.iter().any(|p| p[0] < 54.0 && p[1] < 84.0),
+            "flipped rounded rect top-left corner must bow outward"
+        );
     }
 }
