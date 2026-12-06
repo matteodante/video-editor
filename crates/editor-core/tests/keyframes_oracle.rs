@@ -44,14 +44,41 @@ fn spring_in(v: &Value) -> bool {
 /// KFRM-1 (overdamped spring teleport, bouncy spring 1.2 clamp) or KFRM-2 (cubic-bezier
 /// zero-slope early break without bisection fallback).
 fn has_fixed_easing_bug(v: &Value) -> bool {
-    let s = v.to_string();
-    // KFRM-2: steep / zero-slope beziers where 0.1.11 broke out of Newton without bisection
-    let kfrm2 = s.contains(r#""x1":1,"x2":0,"y1":0,"y2":1"#)
-        || s.contains(r#""x1":0,"x2":1,"y1":0,"y2":1"#);
-    // KFRM-1: overdamped (100, 40, 1) teleport & bouncy (300, 8, 2) 1.2 clamp
-    let kfrm1 = s.contains(r#""friction":40,"mass":1,"tension":100"#)
-        || s.contains(r#""friction":8,"mass":2,"tension":300"#);
-    kfrm1 || kfrm2
+    match v {
+        Value::Object(map) => {
+            if let Some(Value::Object(b)) = map.get("bezier") {
+                let coords = (
+                    b.get("x1").and_then(Value::as_f64),
+                    b.get("y1").and_then(Value::as_f64),
+                    b.get("x2").and_then(Value::as_f64),
+                    b.get("y2").and_then(Value::as_f64),
+                );
+                if matches!(
+                    coords,
+                    (Some(1.0), Some(0.0), Some(0.0), Some(1.0))
+                        | (Some(0.0), Some(0.0), Some(1.0), Some(1.0))
+                ) {
+                    return true;
+                }
+            }
+            if let Some(Value::Object(sp)) = map.get("spring") {
+                let params = (
+                    sp.get("tension").and_then(Value::as_f64),
+                    sp.get("friction").and_then(Value::as_f64),
+                    sp.get("mass").and_then(Value::as_f64),
+                );
+                if matches!(
+                    params,
+                    (Some(100.0), Some(40.0), Some(1.0)) | (Some(300.0), Some(8.0), Some(2.0))
+                ) {
+                    return true;
+                }
+            }
+            map.values().any(has_fixed_easing_bug)
+        }
+        Value::Array(arr) => arr.iter().any(has_fixed_easing_bug),
+        _ => false,
+    }
 }
 
 #[test]
