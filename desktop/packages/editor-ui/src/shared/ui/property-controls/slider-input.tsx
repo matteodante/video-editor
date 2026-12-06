@@ -551,13 +551,11 @@ export const SliderInput = memo(function SliderInput({
       ) {
         e.preventDefault()
         const direction = e.key === 'ArrowRight' || e.key === 'ArrowUp' ? 1 : -1
-        const multiplier = getScrubMultiplier({
-          shiftKey: e.shiftKey,
-          altKey: e.altKey,
-          ctrlKey: e.ctrlKey,
-          metaKey: e.metaKey,
-        })
-        const nextRaw = Math.max(min, Math.min(max, displayNumericValue + direction * step * multiplier))
+        const keyMultiplier = e.shiftKey ? 10 : 1
+        const nextRaw = Math.max(
+          min,
+          Math.min(max, displayNumericValue + direction * step * keyMultiplier),
+        )
         const rounded = roundToStep(nextRaw, step)
         const nextPct = toFillPercent(rounded, min, max)
         fillPercentRef.current = nextPct
