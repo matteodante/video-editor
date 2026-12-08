@@ -427,6 +427,27 @@ fn inside_rounded(r: [f64; 4], b: [f64; 4], radius: f64) -> bool {
         .all(|(x, y)| corner_inside(x, y))
 }
 
+fn faded_opacity(scene: &Scene, layer: &Layer, frame: i64, opacity: f64) -> f64 {
+    if layer.fade_in_seconds == 0.0 && layer.fade_out_seconds == 0.0 {
+        return opacity;
+    }
+    // Transitions extend a participant's draw span. Its fades use the original clip span.
+    let layer = scene.timeline.layer(&layer.id).unwrap_or(layer);
+    let duration = layer.duration_in_frames as f64;
+    let relative_frame = (frame - layer.from) as f64;
+    let ramp = |seconds: f64, elapsed: f64| {
+        let frames = (seconds * scene.fps).min(duration);
+        if frames > 0.0 {
+            (elapsed / frames).clamp(0.0, 1.0)
+        } else {
+            1.0
+        }
+    };
+    let incoming = ramp(layer.fade_in_seconds, relative_frame);
+    let outgoing = ramp(layer.fade_out_seconds, duration - relative_frame);
+    opacity * incoming.min(outgoing)
+}
+
 pub fn layer_placement(
     scene: &Scene,
     layer: &Layer,
@@ -489,6 +510,8 @@ fn layer_placement_inner(
     if strip_transform {
         resolved.rotation = 0.0;
         resolved.opacity = 1.0;
+    } else {
+        resolved.opacity = faded_opacity(scene, layer, frame, resolved.opacity);
     }
     scene.to_canvas(&mut resolved);
     let dims = match composition {
@@ -670,6 +693,7 @@ pub fn pin_layer(
     if !(0.0..=1.0).contains(&resolved.opacity) {
         resolved.opacity = 1.0;
     }
+    resolved.opacity = faded_opacity(scene, layer, frame, resolved.opacity);
     if resolved.opacity == 0.0 {
         return Ok(None);
     }
@@ -981,6 +1005,7 @@ fn text_frame_inner(
     } else {
         1.0
     };
+    opacity = faded_opacity(scene, layer, frame, opacity);
     if opacity == 0.0 {
         return Ok(None);
     }
@@ -1162,6 +1187,7 @@ fn shape_frame_inner(
     } else {
         1.0
     };
+    opacity = faded_opacity(scene, layer, frame, opacity);
     if opacity == 0.0 {
         return Ok(None);
     }
@@ -1843,5 +1869,66 @@ mod tests {
             pin_ac.needs_pre_bake,
             "animated crop must set needs_pre_bake=true on pinned layer"
         );
+    }
+
+    #[test]
+    fn video_and_composition_fades_scale_opacity_and_pin_layers() {
+        let p = Project::parse(
+            r##"{"schemaVersion": 15, "metadata": {"width": 320, "height": 180, "fps": 10},
+              "timeline": {"tracks": [{"id": "t", "kind": "video", "order": 0, "items": []}],
+                "items": [
+                  {"id": "v", "trackId": "t", "from": 10, "durationInFrames": 20, "type": "video",
+                   "mediaId": "m", "sourceWidth": 320, "sourceHeight": 180,
+                   "fadeIn": 1.0, "fadeOut": 1.0,
+                   "transform": {"x": 0, "y": 0, "width": 320, "height": 180, "opacity": 0.8}},
+                  {"id": "c", "trackId": "t", "from": 0, "durationInFrames": 10, "type": "composition",
+                   "compositionId": "sub", "compositionWidth": 320, "compositionHeight": 180,
+                   "fadeIn": 0.4, "fadeOut": 0.4,
+                   "transform": {"x": 0, "y": 0, "width": 320, "height": 180}},
+                  {"id": "p", "trackId": "t", "from": 0, "durationInFrames": 10, "type": "video",
+                   "mediaId": "m", "sourceWidth": 320, "sourceHeight": 180,
+                   "fadeIn": 0.5,
+                   "transform": {"x": 0, "y": 0, "width": 320, "height": 180},
+                   "cornerPin": {"topLeft": [10, 0], "topRight": [0, 0], "bottomRight": [0, 0], "bottomLeft": [0, 0]}}
+                ]},
+              "compositions": [{"id": "sub", "width": 320, "height": 180, "fps": 10, "durationInFrames": 10,
+                "tracks": [{"id": "st", "kind": "video", "order": 0, "items": []}],
+                "items": [{"id": "si", "trackId": "st", "from": 0, "durationInFrames": 10, "type": "image", "mediaId": "m"}]}]
+              }"##,
+        )
+        .unwrap();
+        let scene = Scene::root(&p);
+        let video = p.timeline.layer("v").unwrap();
+        let at_start = layer_placement(&scene, video, (320, 180), 10)
+            .unwrap()
+            .unwrap();
+        let at_mid = layer_placement(&scene, video, (320, 180), 15)
+            .unwrap()
+            .unwrap();
+        let at_peak = layer_placement(&scene, video, (320, 180), 20)
+            .unwrap()
+            .unwrap();
+        let at_fade_out = layer_placement(&scene, video, (320, 180), 25)
+            .unwrap()
+            .unwrap();
+        let at_end = layer_placement(&scene, video, (320, 180), 30)
+            .unwrap()
+            .unwrap();
+        assert!((at_start.opacity - 0.0).abs() < 1e-6);
+        assert!((at_mid.opacity - 0.4).abs() < 1e-6);
+        assert!((at_peak.opacity - 0.8).abs() < 1e-6);
+        assert!((at_fade_out.opacity - 0.4).abs() < 1e-6);
+        assert!((at_end.opacity - 0.0).abs() < 1e-6);
+
+        let comp = p.timeline.layer("c").unwrap();
+        assert!((layer_placement(&scene, comp, (320, 180), 2).unwrap().unwrap().opacity - 0.5).abs() < 1e-6);
+        assert!((layer_placement(&scene, comp, (320, 180), 8).unwrap().unwrap().opacity - 0.5).abs() < 1e-6);
+
+        let pinned = p.timeline.layer("p").unwrap();
+        assert!(pin_layer(&scene, pinned, Some((320, 180)), None, 0).unwrap().is_none());
+        let pinned_half = pin_layer(&scene, pinned, Some((320, 180)), None, 2)
+            .unwrap()
+            .unwrap();
+        assert!((pinned_half.placement.opacity - 0.4).abs() < 1e-6);
     }
 }

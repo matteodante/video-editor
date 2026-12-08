@@ -335,6 +335,8 @@ impl Project {
             format!("{:?}", layer.pin).hash(hasher);
             format!("{:?}", layer.live).hash(hasher);
             format!("{:?}", layer.live_effects).hash(hasher);
+            layer.fade_in_seconds.to_bits().hash(hasher);
+            layer.fade_out_seconds.to_bits().hash(hasher);
             format!("{:?}", kf).hash(hasher);
             match &layer.content {
                 Content::Video {

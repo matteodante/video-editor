@@ -578,6 +578,14 @@ pub(super) fn item(
             )));
         }
     }
+    let (fade_in_seconds, fade_out_seconds) = if matches!(kind, "video" | "composition") {
+        (
+            fade_seconds(map, "fadeIn", &what)?,
+            fade_seconds(map, "fadeOut", &what)?,
+        )
+    } else {
+        (0.0, 0.0)
+    };
     Ok(Item::Image(Box::new(Layer {
         track_id: string(map, "trackId", &what)?.to_string(),
         from: whole_frames(map, "from", &what)?,
@@ -595,9 +603,21 @@ pub(super) fn item(
         pin,
         live: live.transform,
         live_effects: live.effects,
+        fade_in_seconds,
+        fade_out_seconds,
         metadata: map.get("metadata").filter(|v| !v.is_null()).cloned(),
         id,
     })))
+}
+
+fn fade_seconds(map: &Map<String, Value>, key: &str, what: &str) -> Result<f64, ProjectError> {
+    match number(map, key, what)? {
+        None => Ok(0.0),
+        Some(v) if v.is_finite() && v >= 0.0 => Ok(v),
+        Some(v) => Err(refuse(format!(
+            "{what}: `{key}` is {v}, not a non-negative number"
+        ))),
+    }
 }
 
 fn parse_stabilization(
@@ -1013,13 +1033,6 @@ fn video_content(
             "{what} is reversed, which v2 does not draw yet"
         )));
     }
-    for key in ["fadeIn", "fadeOut"] {
-        if number(map, key, what)?.is_some_and(|v| v != 0.0) {
-            return Err(refuse(format!(
-                "{what} fades (`{key}`), which v2 does not draw yet"
-            )));
-        }
-    }
     let positive = |key: &str| -> Result<Option<f64>, ProjectError> {
         match number(map, key, what)? {
             Some(v) if !(v.is_finite() && v > 0.0) => Err(refuse(format!(
@@ -1167,13 +1180,6 @@ fn composition_content(map: &Map<String, Value>, what: &str) -> Result<Content, 
         return Err(refuse(format!(
             "{what} overrides its composition's controls, which v2 does not draw yet"
         )));
-    }
-    for key in ["fadeIn", "fadeOut"] {
-        if number(map, key, what)?.is_some_and(|f| f > 0.0) {
-            return Err(refuse(format!(
-                "{what} fades (`{key}`), which v2 does not draw yet"
-            )));
-        }
     }
     let start = ["sourceStart", "trimStart", "offset"]
         .iter()

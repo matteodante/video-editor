@@ -276,6 +276,8 @@ pub struct Layer {
     pub pin: Option<CornerPin>,
     pub live: Option<TransformOverride>,
     pub live_effects: Option<Vec<Effect>>,
+    pub fade_in_seconds: f64,
+    pub fade_out_seconds: f64,
     pub metadata: Option<Value>,
 }
 

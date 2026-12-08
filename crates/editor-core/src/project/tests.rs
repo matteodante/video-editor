@@ -200,8 +200,25 @@ fn reads_sub_compositions_and_their_layers() {
         sub_blended.compositions["S"].timeline.layers()[0].blend_mode,
         3
     );
+    let faded = Project::parse(&project(
+        &layer(r#", "fadeIn": 1, "fadeOut": 0.5"#),
+        &composition(IMAGE, ""),
+    ))
+    .unwrap();
+    let faded_layer = faded.timeline.layer("k").unwrap();
+    assert_eq!(faded_layer.fade_in_seconds, 1.0);
+    assert_eq!(faded_layer.fade_out_seconds, 0.5);
     for (items, extra, needle) in [
-        (layer(r#", "fadeIn": 1"#), composition(IMAGE, ""), "fades"),
+        (
+            layer(r#", "fadeIn": -1"#),
+            composition(IMAGE, ""),
+            "not a non-negative number",
+        ),
+        (
+            layer(r#", "fadeOut": -0.5"#),
+            composition(IMAGE, ""),
+            "not a non-negative number",
+        ),
         (
             layer(r#", "sourceStart": 2.5"#),
             composition(IMAGE, ""),
@@ -517,6 +534,15 @@ fn reads_a_video_layer_with_both_of_its_source_starts() {
 
 #[test]
 fn refuses_the_audio_it_does_not_mix_and_invalid_video_stages() {
+    let faded_video = Project::parse(&project(
+        &VIDEO.replace("}", r#", "fadeIn": 0.5, "fadeOut": 1.25}"#),
+        "",
+    ))
+    .unwrap();
+    let video_layer = faded_video.layers_at(7)[0];
+    assert_eq!(video_layer.fade_in_seconds, 0.5);
+    assert_eq!(video_layer.fade_out_seconds, 1.25);
+
     for (extra, says) in [
         (r#", "motionBlur": {"shutter": 180}"#, "`motionBlur`"),
         (
@@ -538,7 +564,8 @@ fn refuses_the_audio_it_does_not_mix_and_invalid_video_stages() {
             "`sourceFrameOffset`",
         ),
         (r#", "isReversed": true"#, "reversed"),
-        (r#", "fadeIn": 0.5"#, "fades"),
+        (r#", "fadeIn": -0.5"#, "not a non-negative number"),
+        (r#", "fadeOut": -0.1"#, "not a non-negative number"),
         (r#", "speed": 0"#, "not a positive number"),
         (
             r#", "look": {"id": "bad", "cube": "NOT A VALID CUBE"}"#,

@@ -71,6 +71,7 @@ export interface DesktopShellOptions {
   readonly startRoute?: string
   readonly defaultWorkspace?: string
   readonly enableAgentSetupMenu?: boolean
+  readonly windowsAppUserModelId?: string
 }
 
 function findAgentSetupScript(uiDir: string): string | null {
@@ -164,6 +165,9 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
     app.setPath('userData', path.resolve(userDataOverride))
   }
   app.setName(options.appTitle)
+  if (process.platform === 'win32' && options.windowsAppUserModelId) {
+    app.setAppUserModelId(options.windowsAppUserModelId)
+  }
 
   app.commandLine.appendSwitch('force-high-performance-gpu')
   // Chromium blocks WebGL and WebGPU for an origin whose page was blamed for a GPU reset, until the app restarts: the
