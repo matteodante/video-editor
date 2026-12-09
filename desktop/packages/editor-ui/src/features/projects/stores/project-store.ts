@@ -13,7 +13,7 @@ import {
   softDeleteProject,
   restoreProject as restoreProjectDB,
   getTrashedProjectMediaIds,
-} from '@/_legacy/infrastructure/storage'
+} from '@/infrastructure/storage'
 import { createProjectObject, duplicateProject } from '../utils/project-helpers'
 import { importMediaLibraryService } from '@/features/projects/deps/media-library-contract'
 import { createLogger } from '@/shared/logging/logger'

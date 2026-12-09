@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('@/_legacy/infrastructure/storage', () => ({
+vi.mock('@/infrastructure/storage', () => ({
   deleteGifFrames: vi.fn(async () => undefined),
   getGifFrames: vi.fn(async () => null),
   saveGifFrames: vi.fn(async () => undefined),

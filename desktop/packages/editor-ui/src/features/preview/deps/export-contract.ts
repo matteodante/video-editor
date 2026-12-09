@@ -1,7 +1,7 @@
 import type { CompositionInputProps } from '@/types/export'
 import { getHostBridge } from '@/studio/desktop/bridge'
 import { buildProjectMediaMap } from '@/shared/projects/media-map'
-import { getWorkspaceRoot } from '@/_legacy/infrastructure/storage/workspace-fs/root'
+import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
 import { useMediaLibraryStore } from '@/features/media-library/stores/media-library-store'
 import { proxyService } from '@/features/media-library/services/proxy-service'
 import { useCompositionsStore } from '@/features/preview/deps/timeline-contract'

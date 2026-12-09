@@ -18,7 +18,7 @@ import {
   readExportFile,
   workspaceFolderName,
   type ExportFileEntry,
-} from '@/_legacy/infrastructure/storage'
+} from '@/infrastructure/storage'
 import { formatBytes } from '../deps/renderer'
 import { useRenderQueueStore } from '../stores/render-queue-store'
 import { RenderQueueList } from './render-queue-panel'

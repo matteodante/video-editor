@@ -31,7 +31,7 @@ import { loadTimeline, saveTimeline } from '@/features/timeline/stores/timeline-
 import { useTimelineSettingsStore } from '@/features/timeline/stores/timeline-settings-store'
 import { useMediaLibraryStore } from '@/features/media-library/stores/media-library-store'
 import { commitProjectMetadataChange } from '@/features/editor/utils/project-metadata-history'
-import { getProject } from '@/_legacy/infrastructure/storage'
+import { getProject } from '@/infrastructure/storage'
 import { CURRENT_SCHEMA_VERSION } from '@/shared/projects/migrations/types'
 import { isAllowedProjectFps } from '@/features/projects/utils/project-fps'
 import { formatRate, LEGACY_RATES, RATES, rateValue, toRate } from '@/studio/time'

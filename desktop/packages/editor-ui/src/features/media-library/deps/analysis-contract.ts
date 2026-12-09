@@ -1,5 +1,5 @@
-export { captionVideo, captionImage } from '@/_legacy/infrastructure/analysis/media-tagger'
-export type { MediaCaption } from '@/_legacy/infrastructure/analysis/media-tagger'
+export { captionVideo, captionImage } from '@/infrastructure/analysis/media-tagger'
+export type { MediaCaption } from '@/infrastructure/analysis/media-tagger'
 export {
   embeddingsProvider,
   EMBEDDING_MODEL_ID,
@@ -9,4 +9,4 @@ export {
   CLIP_EMBEDDING_DIM,
   buildEmbeddingText,
   extractDominantColors,
-} from '@/_legacy/infrastructure/analysis/embeddings'
+} from '@/infrastructure/analysis/embeddings'

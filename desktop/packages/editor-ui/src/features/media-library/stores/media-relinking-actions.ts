@@ -15,7 +15,7 @@ import {
   importGifFrameCache,
   importWaveformCache,
 } from '../deps/timeline-services'
-import { blobUrlManager } from '@/_legacy/infrastructure/browser/blob-url-manager'
+import { blobUrlManager } from '@/infrastructure/browser/blob-url-manager'
 import { createLogger } from '@/shared/logging/logger'
 
 const logger = createLogger('MediaRelinkingActions')

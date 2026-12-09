@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { createLogger } from '@/shared/logging/logger'
-import { loadRenderQueue, saveRenderQueue } from '@/_legacy/infrastructure/storage'
+import { loadRenderQueue, saveRenderQueue } from '@/infrastructure/storage'
 import { failInterruptedJob } from '@/studio/export/interrupted-job'
 import {
   useRenderQueueStore,

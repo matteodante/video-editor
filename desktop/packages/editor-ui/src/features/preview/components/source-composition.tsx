@@ -22,7 +22,7 @@ import { useSourcePlayerStore } from '@/shared/state/source-player'
 import { useMediaLibraryStore } from '@/features/preview/deps/media-library'
 import { shouldSeekPlayingMedia } from '../utils/source-media-sync'
 import { SourceAudioWaveform } from './source-audio-waveform'
-import { LottieRenderer } from '@/_legacy/infrastructure/lottie/lottie-frame-provider'
+import { LottieRenderer } from '@/infrastructure/lottie/lottie-frame-provider'
 
 interface SourceCompositionProps {
   mediaId?: string

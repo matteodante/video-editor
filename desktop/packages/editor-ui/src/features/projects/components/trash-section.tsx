@@ -14,7 +14,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { listTrashedProjects, type TrashedProjectEntry } from '@/_legacy/infrastructure/storage'
+import { listTrashedProjects, type TrashedProjectEntry } from '@/infrastructure/storage'
 import { createLogger } from '@/shared/logging/logger'
 import { useProjectStore } from '../stores/project-store'
 import { usePermanentlyDeleteProject, useRestoreProject } from '../hooks/use-project-actions'

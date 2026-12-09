@@ -7,7 +7,7 @@ export const Route = createFileRoute('/editor/$projectId')({
   loader: async ({ params }) => {
     const [{ CURRENT_SCHEMA_VERSION }, { getProject }] = await Promise.all([
       import('@/shared/projects/migrations'),
-      import('@/_legacy/infrastructure/storage'),
+      import('@/infrastructure/storage'),
     ])
     const project = await getProject(params.projectId)
 

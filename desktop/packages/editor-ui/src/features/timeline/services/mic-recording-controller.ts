@@ -7,8 +7,8 @@ import {
   startMicLevelMonitor,
   type MicRecorderResult,
   type MicMonitorHandle,
-} from '@/_legacy/infrastructure/audio/mic-recorder'
-import { blobUrlManager } from '@/_legacy/infrastructure/browser/blob-url-manager'
+} from '@/infrastructure/audio/mic-recorder'
+import { blobUrlManager } from '@/infrastructure/browser/blob-url-manager'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { useSelectionStore } from '@/shared/state/selection'
 import { useMicRecordingStore, isMicRecordingActive } from '@/shared/state/mic-recording-store'

@@ -8,7 +8,7 @@ import {
   removeMediaFromProject,
   saveProjectThumbnail,
   updateProject,
-} from '@/_legacy/infrastructure/storage'
+} from '@/infrastructure/storage'
 import { createLogger } from '@/shared/logging/logger'
 import type { Project } from '@/types/project'
 import { duplicateProject, formatProjectUpgradeBackupName } from '../utils/project-helpers'

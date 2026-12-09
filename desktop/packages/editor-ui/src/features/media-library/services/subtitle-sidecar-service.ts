@@ -12,7 +12,7 @@ import {
   extractMatroskaTextSubtitleTracksFromBlob,
   type EmbeddedSubtitleTrack,
 } from '@/shared/utils/matroska-subtitles'
-import { getEmbeddedSubtitleSidecar, saveEmbeddedSubtitleSidecar } from '@/_legacy/infrastructure/storage'
+import { getEmbeddedSubtitleSidecar, saveEmbeddedSubtitleSidecar } from '@/infrastructure/storage'
 import { DEFAULT_PROJECT_HEIGHT, DEFAULT_PROJECT_WIDTH } from '@/shared/projects/defaults'
 import type { MediaMetadata } from '@/types/storage'
 import type { TimelineItem, TimelineTrack } from '@/types/timeline'

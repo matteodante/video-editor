@@ -15,7 +15,7 @@ import {
   resolveClientSettings,
   runRender,
 } from '../deps/renderer'
-import { getSideWork } from '@/_legacy/side-work'
+import { getSideWork } from '@/infrastructure/side-work'
 import type { NativeMasterFormat } from '@/studio/export/presets'
 import { trySmartCopyExport } from '../utils/smart-copy'
 import { convertTimelineToComposition } from '../utils/timeline-to-composition'

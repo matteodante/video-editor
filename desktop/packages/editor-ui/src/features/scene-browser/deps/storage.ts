@@ -8,4 +8,4 @@ export {
   saveCaptionImageEmbeddings,
   getCaptionImageEmbeddings,
   getTranscript,
-} from '@/_legacy/infrastructure/storage'
+} from '@/infrastructure/storage'

@@ -66,7 +66,7 @@ import {
   readAnimationPresets,
   saveAnimationPresets,
   type AnimationPreset,
-} from '@/_legacy/infrastructure/storage'
+} from '@/infrastructure/storage'
 import { SaveAnimationPresetDialog } from './save-animation-preset-dialog'
 import { filterAnimationPresetCandidates } from './animation-preset-filter'
 import { AppliedMotionSummary } from './applied-motion-summary'

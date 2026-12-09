@@ -4,7 +4,7 @@ import {
   readUserEffectPresets,
   saveUserEffectPresets,
   type UserEffectPreset,
-} from '@/_legacy/infrastructure/storage'
+} from '@/infrastructure/storage'
 import { createLogger } from '@/shared/logging/logger'
 
 const logger = createLogger('UserPresetsStore')

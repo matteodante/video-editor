@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { machineKey, probeEngineLanes } from '@/_legacy/side-work/engine-probe'
+import { machineKey, probeEngineLanes } from '@/infrastructure/side-work/engine-probe'
 
 describe('probeEngineLanes', () => {
   afterEach(() => {
@@ -29,7 +29,7 @@ describe('probeEngineLanes', () => {
       gpu: { requestAdapter: async () => ({ info: { vendor: 'nvidia', architecture: 'blackwell', device: '', description: '' } }) },
     })
     const key = machineKey({ platform: 'Win32', cores: 16, memoryGb: 8, gpu: 'nvidia blackwell', browser: 'Chrome/142.0.0.0' })
-    stored.set(`droneclean.side-work.engine-lanes.v2:${key}`, JSON.stringify({ transcode: 3, framesPerSecond: [100, 190, 260] }))
+    stored.set(`video-editor.side-work.engine-lanes.v2:${key}`, JSON.stringify({ transcode: 3, framesPerSecond: [100, 190, 260] }))
 
     await expect(probeEngineLanes()).resolves.toMatchObject({ transcode: 3, source: 'cached' })
     expect(getContext).not.toHaveBeenCalled()

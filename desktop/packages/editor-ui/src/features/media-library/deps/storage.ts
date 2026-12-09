@@ -33,9 +33,9 @@ export {
   saveThumbnail,
   updateMedia,
   writeMediaSource,
-} from '@/_legacy/infrastructure/storage'
+} from '@/infrastructure/storage'
 
 export {
   writeMediaSourceLink,
   type MediaSourceLink,
-} from '@/_legacy/infrastructure/storage/workspace-fs/media-source'
+} from '@/infrastructure/storage/workspace-fs/media-source'

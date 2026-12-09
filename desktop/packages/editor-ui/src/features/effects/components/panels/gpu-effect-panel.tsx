@@ -23,7 +23,7 @@ import {
   usePowerWindowEditorStore,
   useSpatialEffectEditorStore,
 } from '@/features/effects/deps/preview-contract'
-import { getSpatialPointEffectConfig } from '@/_legacy/infrastructure/gpu-effects/spatial-point-editor'
+import { getSpatialPointEffectConfig } from '@/infrastructure/gpu-effects/spatial-point-editor'
 import { EffectPanelHeaderRow } from './effect-panel-header-actions'
 import { ParamResetButton } from './param-reset-button'
 import type { GpuKeyframePanelProps, GpuParamValue } from './panel-props'

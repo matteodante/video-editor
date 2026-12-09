@@ -1,4 +1,4 @@
-import { EffectsPipeline, type GpuEffectInstance } from '@/_legacy/infrastructure/gpu-effects'
+import { EffectsPipeline, type GpuEffectInstance } from '@/infrastructure/gpu-effects'
 import { createLogger } from '@/shared/logging/logger'
 
 const logger = createLogger('ColorGradeTileRenderer')

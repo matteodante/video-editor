@@ -1,4 +1,4 @@
-import type { GpuEffectDefinition } from '@/_legacy/infrastructure/gpu-effects'
+import type { GpuEffectDefinition } from '@/infrastructure/gpu-effects'
 import type { GpuEffect, ItemEffect } from '@/types/effects'
 import type { AnimatableProperty } from '@/types/keyframe'
 import type { EffectMoveProps } from './effect-move-buttons'

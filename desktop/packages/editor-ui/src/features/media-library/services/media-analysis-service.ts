@@ -22,9 +22,9 @@ import {
   getTranscript,
   getCaptionsByContentHash,
   adoptCaptionsFromCache,
-} from '@/_legacy/infrastructure/storage'
+} from '@/infrastructure/storage'
 import { computeContentHashFromBuffer } from '../utils/content-hash'
-import { updateMedia as updateMediaDB } from '@/_legacy/infrastructure/storage'
+import { updateMedia as updateMediaDB } from '@/infrastructure/storage'
 import { invalidateMediaCaptionCaches } from './media-caption-cache-events'
 import { useMediaLibraryStore } from '../stores/media-library-store'
 import { importMediaLibraryService } from './media-library-service-loader'

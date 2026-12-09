@@ -1,4 +1,4 @@
-import type { MediaHandleValidation } from '@/_legacy/infrastructure/storage'
+import type { MediaHandleValidation } from '@/infrastructure/storage'
 import type { MediaMetadata } from '@/types/storage'
 import type { BrokenMediaInfo } from '../types'
 

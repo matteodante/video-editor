@@ -43,7 +43,7 @@ async function renderQueuedJob(job: RenderJob): Promise<void> {
       import('../utils/smart-copy'),
       import('../utils/timeline-to-composition'),
       import('@/features/export/deps/media-library'),
-      import('@/_legacy/infrastructure/storage'),
+      import('@/infrastructure/storage'),
     ])
 
     const { snapshot } = job

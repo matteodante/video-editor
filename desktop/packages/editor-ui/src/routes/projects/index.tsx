@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { blobUrlManager } from '@/_legacy/infrastructure/browser/blob-url-manager'
+import { blobUrlManager } from '@/infrastructure/browser/blob-url-manager'
 import { clearPendingMediaRequests } from '@/features/media-library/utils/media-resolver-requests'
 
 export const Route = createFileRoute('/projects/')({

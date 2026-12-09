@@ -1,18 +1,18 @@
 import { createLogger } from '@/shared/logging/logger'
-import { createMediabunnyInputSource } from '@/_legacy/infrastructure/browser/mediabunny-input-source'
+import { createMediabunnyInputSource } from '@/infrastructure/browser/mediabunny-input-source'
 import { createPrimedAudioSampleSink } from '@/studio/media/aac-priming'
 import {
   getObjectUrlBlob,
   getObjectUrlSourceMetadata,
   type ObjectUrlSourceMetadata,
-} from '@/_legacy/infrastructure/browser/object-url-registry'
+} from '@/infrastructure/browser/object-url-registry'
 import {
   getDecodedPreviewAudio,
   saveDecodedPreviewAudio,
   deleteDecodedPreviewAudio,
   getMedia,
-} from '@/_legacy/infrastructure/storage'
-import { getWorkspaceRoot } from '@/_legacy/infrastructure/storage/workspace-fs/root'
+} from '@/infrastructure/storage'
+import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
 import { ensureAc3DecoderRegistered, isAc3AudioCodec } from '@/shared/utils/ac3-decoder'
 import { createManagedWorker, type ManagedWorker } from '@/shared/utils/managed-worker'
 import type { DecodedPreviewAudioMeta, DecodedPreviewAudioBin } from '@/types/storage'

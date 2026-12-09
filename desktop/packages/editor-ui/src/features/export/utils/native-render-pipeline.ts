@@ -6,7 +6,7 @@ import {
   safePieceRelativePath,
 } from '@/shared/projects/media-map'
 import { usePlaybackStore } from '@/shared/state/playback'
-import { getWorkspaceRoot } from '@/_legacy/infrastructure/storage/workspace-fs/root'
+import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
 import {
   buildTimelineFromStores,
   useCompositionsStore,
@@ -169,6 +169,7 @@ export function buildNativeProjectPayload(range?: {
   }
   const projectFile = {
     ...file,
+    schemaVersion: '2.1',
     ...(Object.keys(mediaFiles).length > 0 ? { media: mediaFiles } : {}),
     timeline: {
       ...timeline,

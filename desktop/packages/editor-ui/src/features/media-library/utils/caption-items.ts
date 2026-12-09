@@ -6,7 +6,7 @@ import {
   timelineToSourceFrames,
 } from '../deps/timeline-caption-utils-contract'
 import type { MediaTranscriptSegment } from '@/types/storage'
-import type { MediaCaption } from '@/_legacy/infrastructure/analysis/media-tagger'
+import type { MediaCaption } from '@/infrastructure/analysis/media-tagger'
 import type { SubtitleCue, SubtitleFormat } from '@/shared/utils/subtitles'
 import type {
   AudioItem,

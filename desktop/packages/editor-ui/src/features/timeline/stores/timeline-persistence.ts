@@ -42,8 +42,8 @@ import { ROOT_HISTORY_CONTEXT, useTimelineCommandStore } from './timeline-comman
 import { useCompositionsStore, type SubComposition } from './compositions-store'
 import { getActiveTabId, useCompositionNavigationStore } from './composition-navigation-store'
 import { useSequencesStore } from './sequences-store'
-import { getProject, updateProject, saveProjectThumbnail } from '@/_legacy/infrastructure/storage'
-import { getWorkspaceRoot } from '@/_legacy/infrastructure/storage/workspace-fs/root'
+import { getProject, updateProject, saveProjectThumbnail } from '@/infrastructure/storage'
+import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
 import { buildProjectMediaMap } from '@/shared/projects/media-map'
 import {
   importCanvasRenderOrchestrator,

@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react'
 import type { ItemEffect } from '@/types/effects'
-import { getGpuEffectDefaultParams, isColorGradeEffectType } from '@/_legacy/infrastructure/gpu-effects'
+import { getGpuEffectDefaultParams, isColorGradeEffectType } from '@/infrastructure/gpu-effects'
 import {
   GPU_CURVES_CHANNELS,
   readGpuCurvesChannelControl,

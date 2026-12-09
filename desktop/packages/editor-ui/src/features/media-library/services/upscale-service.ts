@@ -1,4 +1,4 @@
-import { canUpscale, type UpscaleVariant } from '@/_legacy/infrastructure/upscale'
+import { canUpscale, type UpscaleVariant } from '@/infrastructure/upscale'
 import { createLogger } from '@/shared/logging/logger'
 import { createManagedWorker } from '@/shared/utils/managed-worker'
 import type { MediaMetadata } from '@/types/storage'

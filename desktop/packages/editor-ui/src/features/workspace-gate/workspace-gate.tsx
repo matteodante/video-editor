@@ -4,7 +4,7 @@ import { requireWorkspaceHost } from '@/studio/desktop/bridge'
 import {
   setWorkspaceCachePath,
   setWorkspaceRoot,
-} from '@/_legacy/infrastructure/storage/workspace-fs/root'
+} from '@/infrastructure/storage/workspace-fs/root'
 import { WorkspaceGateSplash } from './workspace-gate-splash'
 import { usePathname } from './use-pathname'
 
@@ -30,7 +30,7 @@ export function WorkspaceGate({ children }: { children: React.ReactNode }) {
     setWorkspaceCachePath(cachePath)
     try {
       const { bootstrapWorkspace } = await import(
-        '@/_legacy/infrastructure/storage/workspace-fs/bootstrap'
+        '@/infrastructure/storage/workspace-fs/bootstrap'
       )
       await bootstrapWorkspace(dirPath)
     } catch (bootError) {

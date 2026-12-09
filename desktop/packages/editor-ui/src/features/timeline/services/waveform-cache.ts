@@ -1,5 +1,5 @@
 import { createLogger } from '@/shared/logging/logger'
-import { getSideWork } from '@/_legacy/side-work'
+import { getSideWork } from '@/infrastructure/side-work'
 import {
   waveformOPFSStorage,
   WAVEFORM_LEVELS,
@@ -16,7 +16,7 @@ import {
   saveWaveformBin as saveWaveformBinToIndexedDB,
   saveWaveformMeta as saveWaveformMetaToIndexedDB,
   deleteWaveform as deleteWaveformFromIndexedDB,
-} from '@/_legacy/infrastructure/storage'
+} from '@/infrastructure/storage'
 
 const logger = createLogger('WaveformCache')
 

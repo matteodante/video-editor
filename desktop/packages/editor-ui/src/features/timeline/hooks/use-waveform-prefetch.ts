@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 
-import { blobUrlManager } from '@/_legacy/infrastructure/browser/blob-url-manager'
+import { blobUrlManager } from '@/infrastructure/browser/blob-url-manager'
 
 import { useItemsStore } from '../stores/items-store'
 import { useTimelineSettingsStore } from '../stores/timeline-settings-store'

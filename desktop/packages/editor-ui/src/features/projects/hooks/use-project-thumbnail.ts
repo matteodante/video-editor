@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { loadProjectThumbnail } from '@/_legacy/infrastructure/storage'
+import { loadProjectThumbnail } from '@/infrastructure/storage'
 import type { Project } from '@/types/project'
 import { createLogger } from '@/shared/logging/logger'
 

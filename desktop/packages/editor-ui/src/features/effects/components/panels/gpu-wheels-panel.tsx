@@ -24,7 +24,7 @@ import {
 import { EffectPanelHeaderRow } from './effect-panel-header-actions'
 import { ParamResetButton } from './param-reset-button'
 import type { GpuKeyframePanelProps, GpuParamUpdates } from './panel-props'
-import type { GpuEffectDefinition } from '@/_legacy/infrastructure/gpu-effects'
+import type { GpuEffectDefinition } from '@/infrastructure/gpu-effects'
 
 interface GpuWheelsPanelProps extends GpuKeyframePanelProps {
   layout?: 'sidebar' | 'dock'

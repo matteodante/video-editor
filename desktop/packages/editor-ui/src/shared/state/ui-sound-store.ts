@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import { DEFAULT_VOICE, type VoiceName } from '@/_legacy/infrastructure/audio/ui-sound'
+import { DEFAULT_VOICE, type VoiceName } from '@/infrastructure/audio/ui-sound'
 
 interface UiSoundState {
   enabled: boolean

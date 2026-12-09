@@ -21,14 +21,14 @@
  * implementation does beyond that contract.
  */
 
-import type { EffectParam, GpuEffectDefinition } from '@/_legacy/infrastructure/gpu-effects/types'
+import type { EffectParam, GpuEffectDefinition } from '@/infrastructure/gpu-effects/types'
 import type { ItemEffect, VisualEffect } from '@/types/effects'
 import type { TimelineItem } from '@/types/timeline'
 import {
   GPU_EFFECT_REGISTRY,
   getGpuEffect,
   getGpuEffectDefaultParams,
-} from '@/_legacy/infrastructure/gpu-effects/registry'
+} from '@/infrastructure/gpu-effects/registry'
 import {
   addEffect,
   removeEffect,

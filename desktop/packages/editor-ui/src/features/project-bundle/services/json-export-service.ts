@@ -7,7 +7,7 @@ import {
   SNAPSHOT_VERSION,
   mediaToSnapshotReference,
 } from '../types/snapshot'
-import { getProject, getProjectMediaIds } from '@/_legacy/infrastructure/storage'
+import { getProject, getProjectMediaIds } from '@/infrastructure/storage'
 import { importMediaLibraryService } from '@/features/project-bundle/deps/media-library'
 import { computeSnapshotChecksum, sanitizeDownloadFilename } from './pure-utils'
 

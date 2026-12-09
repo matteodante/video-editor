@@ -83,7 +83,7 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `desktop/` | `v2` | HostBridge, Electron shell (`packages/electron-main`), standalone app shell (`apps/standalone`), build and boundary scripts |
 | `desktop/packages/mcp-server/` | `v2` | headless English-only 7-tool MCP stdio server (`catalog`, `search`, `probe`, `beats`, `run`, `frame`, `export`) |
 | `desktop/scripts/fontsource-woff2-only.ts` | `0.1.11` | `studio/src/studio/build/fontsource-woff2-only.ts` |
-| `desktop/packages/editor-ui/src/` | `freecut` | FreeCut's React UI, stores, commands, undo, i18n, and quarantined `_legacy/` runtime/infrastructure (`walterlow/freecut`, MIT, notice kept in `desktop/packages/editor-ui/src/studio/licenses/FREECUT-LICENSE.txt`); Matteo Dante's edits in them are `AGPL-3.0-or-later` / Commercial |
+| `desktop/packages/editor-ui/src/` | `freecut` | FreeCut's React UI, stores, commands, undo, i18n, promoted `infrastructure/` modules, and quarantined `_legacy/runtime/` (`walterlow/freecut`, MIT, notice kept in `desktop/packages/editor-ui/src/studio/licenses/FREECUT-LICENSE.txt`); Matteo Dante's edits in them are `AGPL-3.0-or-later` / Commercial |
 | `desktop/packages/editor-ui/src/VideoViewport.tsx` | `v2` | |
 | `desktop/packages/editor-ui/src/viewport/` | `v2` | |
 | `desktop/packages/editor-ui/src/document-patch.ts` | `v2` | |
@@ -93,7 +93,7 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `desktop/packages/editor-ui/src/types/extensions-data.ts` | `v2` | |
 | `desktop/packages/editor-ui/src/features/preview/components/video-preview.tsx` | `v2` | native v2 preview over `<VideoViewport/>` and `HostBridge` |
 | `desktop/packages/editor-ui/src/features/export/utils/native-render-pipeline.ts` | `v2` | native pipelined multi-codec export runner over `HostBridge.export` |
-| `desktop/packages/editor-ui/src/_legacy/side-work/` | `0.1.11` | `studio/src/studio/side-work/` (quarantined) |
+| `desktop/packages/editor-ui/src/infrastructure/side-work/` | `0.1.11` | `studio/src/studio/side-work/` |
 | `desktop/packages/editor-ui/src/studio/` | `0.1.11` | DroneClean Studio 0.1.11's generic core modules (`agent`, `beats`, `color`, `desktop`, `export`, `export-file`, `feature-switches.ts`, `fonts`, `licenses`, `looks`, `motion-blur`, `presets/{batch-update,drone-model}`, `preview`, `sdk`, `smooth-edit`, `speed`, `subclips`, `time`, `transcription`), `AGPL-3.0-or-later` / Commercial in v2 |
 | `scripts/` | `v2` | |
 | `fuzz/` | `v2` | `cargo-fuzz` targets for `2.1` project JSON and parsers |

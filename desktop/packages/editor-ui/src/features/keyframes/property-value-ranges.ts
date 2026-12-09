@@ -1,4 +1,4 @@
-import { getGpuEffect } from '@/_legacy/infrastructure/gpu-effects'
+import { getGpuEffect } from '@/infrastructure/gpu-effects'
 import { MAX_PACKED_RGB, MIN_PACKED_RGB } from '@/features/keyframes/utils/color-keyframes'
 import {
   isBuiltInAnimatableProperty,

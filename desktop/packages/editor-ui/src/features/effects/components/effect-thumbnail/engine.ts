@@ -1,5 +1,5 @@
-import { EffectsPipeline, getGpuEffect } from '@/_legacy/infrastructure/gpu-effects'
-import type { GpuEffectDefinition } from '@/_legacy/infrastructure/gpu-effects'
+import { EffectsPipeline, getGpuEffect } from '@/infrastructure/gpu-effects'
+import type { GpuEffectDefinition } from '@/infrastructure/gpu-effects'
 import { createLogger } from '@/shared/logging/logger'
 import sampleUrl from './sample.svg'
 

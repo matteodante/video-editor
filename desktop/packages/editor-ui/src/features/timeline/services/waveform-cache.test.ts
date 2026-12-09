@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('@/_legacy/infrastructure/storage', () => ({
+vi.mock('@/infrastructure/storage', () => ({
   getWaveform: vi.fn(async () => null),
   getWaveformRecord: vi.fn(async () => null),
   getWaveformMeta: vi.fn(async () => null),
@@ -10,7 +10,7 @@ vi.mock('@/_legacy/infrastructure/storage', () => ({
   deleteWaveform: vi.fn(async () => undefined),
 }))
 
-vi.mock('@/_legacy/infrastructure/storage/cache-version', () => ({
+vi.mock('@/infrastructure/storage/cache-version', () => ({
   getCacheMigration: vi.fn(() => ({
     needsMigration: false,
     oldVersion: 1,
@@ -19,7 +19,7 @@ vi.mock('@/_legacy/infrastructure/storage/cache-version', () => ({
   })),
 }))
 
-vi.mock('@/_legacy/infrastructure/storage/workspace-fs/cache-mirror', () => ({
+vi.mock('@/infrastructure/storage/workspace-fs/cache-mirror', () => ({
   mirrorBytesToWorkspace: vi.fn(async () => undefined),
   readWorkspaceBlob: vi.fn(async () => null),
   removeWorkspaceCacheEntry: vi.fn(async () => undefined),

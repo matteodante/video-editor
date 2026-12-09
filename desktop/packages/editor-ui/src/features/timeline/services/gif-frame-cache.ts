@@ -2,7 +2,7 @@ import {
   deleteGifFrames,
   getGifFrames as getGifFramesFromDB,
   saveGifFrames,
-} from '@/_legacy/infrastructure/storage'
+} from '@/infrastructure/storage'
 import { createLogger } from '@/shared/logging/logger'
 
 const logger = createLogger('GifFrameCache')
@@ -732,7 +732,7 @@ if (import.meta.env.DEV && typeof window !== 'undefined') {
 
   window.__clearAllGifCache = async () => {
     gifFrameCache.clearAll()
-    const { clearAllGifFrames } = await import('@/_legacy/infrastructure/storage')
+    const { clearAllGifFrames } = await import('@/infrastructure/storage')
     await clearAllGifFrames()
     logger.debug('[GifFrameCache] All caches cleared')
   }

@@ -1,4 +1,4 @@
-import { getGpuEffect } from '@/_legacy/infrastructure/gpu-effects'
+import { getGpuEffect } from '@/infrastructure/gpu-effects'
 import { getPropertyKeyframes, interpolatePropertyValue } from './interpolation'
 import {
   buildEffectAnimatableProperty,

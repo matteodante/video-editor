@@ -6,7 +6,7 @@
  * here instead of provoking that error and reading its message.
  */
 
-import { getWorkspaceRoot } from '@/_legacy/infrastructure/storage/workspace-fs/root'
+import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
 import type { WorkspaceApi } from '../types'
 
 /**

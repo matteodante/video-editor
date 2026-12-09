@@ -1,6 +1,6 @@
 import { memo } from 'react'
 import { Trash2 } from 'lucide-react'
-import type { AnimationPreset } from '@/_legacy/infrastructure/storage'
+import type { AnimationPreset } from '@/infrastructure/storage'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'

@@ -18,7 +18,7 @@ import {
   updateProject,
   saveAnimationPresets,
   sanitizeAnimationPresets,
-} from '@/_legacy/infrastructure/storage'
+} from '@/infrastructure/storage'
 import { generateThumbnail } from '@/features/project-bundle/deps/media-library'
 import { createLogger } from '@/shared/logging/logger'
 import { fileSystemService } from './file-system-service'

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildTimelineItemContextMenuProps, type TimelineItemContextMenuParams } from './build-context-menu-props'
-import { startActivityHolds } from '@/_legacy/side-work/activity-holds'
-import type { SideWorkScheduler } from '@/_legacy/side-work/scheduler'
+import { startActivityHolds } from '@/infrastructure/side-work/activity-holds'
+import type { SideWorkScheduler } from '@/infrastructure/side-work/scheduler'
 import { usePreviewCacheStore } from '@/shared/state/preview-cache'
 import type { TimelineItem } from '@/types/timeline'
 

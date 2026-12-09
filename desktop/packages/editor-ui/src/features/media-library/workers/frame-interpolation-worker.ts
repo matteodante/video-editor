@@ -1,10 +1,10 @@
-import { ensureProResDecoderRegistered } from '@/_legacy/infrastructure/browser/register-prores-decoder'
+import { ensureProResDecoderRegistered } from '@/infrastructure/browser/register-prores-decoder'
 import {
   clampRenderSize,
   interpolateGap,
   RifeInterpolator,
   type InterpolationFactor,
-} from '@/_legacy/infrastructure/interpolation'
+} from '@/infrastructure/interpolation'
 import { createLogger } from '@/shared/logging/logger'
 import { planarRgbToRgba, rgbaToPlanarRgb } from '@/shared/utils/planar-rgb'
 import { RenderProgress } from '@/shared/utils/render-progress'

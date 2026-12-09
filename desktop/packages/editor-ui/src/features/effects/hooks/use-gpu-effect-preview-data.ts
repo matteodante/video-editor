@@ -1,5 +1,5 @@
 import { useCallback, useMemo } from 'react'
-import { getGpuCategoriesWithEffects } from '@/_legacy/infrastructure/gpu-effects'
+import { getGpuCategoriesWithEffects } from '@/infrastructure/gpu-effects'
 import { prewarmEffectPreviews } from '../components/effect-thumbnail/engine'
 
 export function useGpuEffectPreviewData() {

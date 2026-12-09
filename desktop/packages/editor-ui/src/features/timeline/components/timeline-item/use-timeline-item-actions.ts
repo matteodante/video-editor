@@ -44,7 +44,7 @@ import {
 import { resolveMediaUrl } from '../../deps/media-library-resolver'
 import { useBentoLayoutDialogStore } from '../bento-layout-dialog-store'
 import { createLogger } from '@/shared/logging/logger'
-import { saveScenes } from '@/_legacy/infrastructure/storage/workspace-fs/scenes'
+import { saveScenes } from '@/infrastructure/storage/workspace-fs/scenes'
 import { launchFillerRemoval } from '@/studio/transcription/filler-removal-launcher'
 import { mapSceneCutTimesToTimelineFrames } from '../../utils/scene-cut-frames'
 

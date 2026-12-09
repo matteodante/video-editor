@@ -6,7 +6,7 @@ import {
   parseCubeLut,
   resampleCubeLut,
   encodeLutData,
-} from '@/_legacy/infrastructure/gpu-effects/lut/cube-lut'
+} from '@/infrastructure/gpu-effects/lut/cube-lut'
 import { KeyframeToggle } from '@/features/effects/deps/keyframes-contract'
 import { PropertyRow, SliderInput } from '@/shared/ui/property-controls'
 import { createLogger } from '@/shared/logging/logger'

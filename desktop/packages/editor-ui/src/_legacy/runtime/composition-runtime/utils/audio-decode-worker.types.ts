@@ -1,4 +1,4 @@
-import type { ObjectUrlSourceMetadata } from '@/_legacy/infrastructure/browser/object-url-registry'
+import type { ObjectUrlSourceMetadata } from '@/infrastructure/browser/object-url-registry'
 
 export interface AudioDecodeRequest {
   type: 'decode'

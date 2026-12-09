@@ -1,5 +1,5 @@
 import { createLogger } from '@/shared/logging/logger'
-import { getCacheMigration } from '@/_legacy/infrastructure/storage/cache-version'
+import { getCacheMigration } from '@/infrastructure/storage/cache-version'
 import {
   readBlob,
   readDirectoryFiles,
@@ -8,13 +8,13 @@ import {
   writeJsonAtomic,
   removeEntry,
   listDirectory,
-} from '@/_legacy/infrastructure/storage/workspace-fs/fs-primitives'
-import { requireWorkspaceRoot } from '@/_legacy/infrastructure/storage/workspace-fs/root'
+} from '@/infrastructure/storage/workspace-fs/fs-primitives'
+import { requireWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
 import {
   filmstripDir,
   filmstripFramePath,
   filmstripMetaPath,
-} from '@/_legacy/infrastructure/storage/workspace-fs/paths'
+} from '@/infrastructure/storage/workspace-fs/paths'
 
 const logger = createLogger('FilmstripStorage')
 

@@ -6,9 +6,15 @@ import { fileURLToPath } from 'node:url'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
-export const LEGACY_FILE_CAP = 244
+export const LEGACY_FILE_CAP = 59
 
 const LEGACY_FRAME_ALLOWLIST = new Set([])
+
+const NON_ENGINE_FRAME_API_ALLOWLIST = new Map([
+  ['packages/editor-ui/src/infrastructure/gpu-effects/effects-pipeline.ts', new Set(["the canvas's webgpu context"])],
+  ['packages/editor-ui/src/infrastructure/gpu-transitions/transition-pipeline.ts', new Set(["the canvas's webgpu context"])],
+  ['packages/editor-ui/src/infrastructure/side-work/engine-probe.ts', new Set(['VideoFrame'])],
+])
 
 export function stripComments(source) {
   let out = ''
@@ -109,8 +115,9 @@ export function problemsIn(rel, source) {
     }
   }
   if (inUi && !inViewport && !inLegacy && !LEGACY_FRAME_ALLOWLIST.has(rel)) {
+    const allowedFrameApis = NON_ENGINE_FRAME_API_ALLOWLIST.get(rel)
     for (const [re, what] of FRAME_APIS) {
-      if (re.test(code)) {
+      if (re.test(code) && !allowedFrameApis?.has(what)) {
         problems.push(`${rel}: touches ${what}: only <VideoViewport/> receives and draws the engine's frames (rule 2)`)
       }
     }
@@ -178,6 +185,12 @@ function selfTest() {
     ['packages/mcp-server/src/tools.mjs', "const vm = await import('node:vm')\n", 1],
     ['packages/mcp-server/src/tools.mjs', "process.getBuiltinModule('node:vm')\n", 1],
     ['packages/mcp-server/src/tools.mjs', "import { execFile } from 'node:child_process'\n", 0],
+    ['packages/editor-ui/src/infrastructure/gpu-effects/effects-pipeline.ts', "canvas.getContext('webgpu')\n", 0],
+    ['packages/editor-ui/src/infrastructure/gpu-effects/effects-pipeline.ts', "canvas.getContext('webgpu'); sharedTexture.importSharedTexture(x)\n", 2],
+    ['packages/editor-ui/src/infrastructure/gpu-transitions/transition-pipeline.ts', "canvas.getContext('webgpu')\n", 0],
+    ['packages/editor-ui/src/infrastructure/gpu-transitions/transition-pipeline.ts', "canvas.getContext('webgpu'); host.frames.subscribe(f)\n", 1],
+    ['packages/editor-ui/src/infrastructure/side-work/engine-probe.ts', "const f: VideoFrame = x\n", 0],
+    ['packages/editor-ui/src/infrastructure/side-work/engine-probe.ts', "const f: VideoFrame = x; host.frames.subscribe(f)\n", 1],
   ]
   const isolationCases = [
     ['video-editor/desktop/packages/editor-ui/src/Panel.tsx', "import { x } from '../../../../../../studio/src/types/timeline'\n", 1],

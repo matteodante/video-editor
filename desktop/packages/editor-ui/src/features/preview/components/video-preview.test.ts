@@ -198,6 +198,7 @@ describe('VideoPreview active composition serialization (Bug 1)', () => {
 
     useCompositionNavigationStore.getState().switchToSequence('seq-1')
     const seqDoc = buildVideoPreviewDocument()
+    expect((seqDoc as { schemaVersion?: unknown } | null)?.schemaVersion).toBe('2.1')
     expect(seqDoc?.timeline.items.map((i) => i.id)).toEqual(['seq-item-1'])
     expect(seqDoc?.metadata).toMatchObject({
       width: 1280,
@@ -221,7 +222,7 @@ describe('createPreviewOpenSession (Bug 2 open/patch races & empty timeline)', (
     let items: TimelineItem[] = []
     const makeDoc = (): ProjectFile =>
       ({
-        schemaVersion: 15,
+        schemaVersion: '2.1',
         metadata: { width: 1920, height: 1080, fps: 30 },
         timeline: { tracks: [{ id: 't1' }], items, transitions: [], keyframes: [], compositions: [] },
       }) as unknown as ProjectFile

@@ -1,5 +1,5 @@
 import type { MediaMetadata } from '@/types/storage'
-import { mediaSourceByFileName } from '@/_legacy/infrastructure/storage/workspace-fs/paths'
+import { mediaSourceByFileName } from '@/infrastructure/storage/workspace-fs/paths'
 
 interface ShadowPieceLike {
   jobId?: unknown

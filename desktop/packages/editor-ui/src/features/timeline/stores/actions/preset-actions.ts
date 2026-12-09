@@ -12,7 +12,7 @@ import {
 import type { VisualEffect } from '@/types/effects'
 import type { MotionModifier } from '@/types/motion'
 import type { TextMotionSpec } from '@/types/text-motion'
-import type { AnimationPreset } from '@/_legacy/infrastructure/storage'
+import type { AnimationPreset } from '@/infrastructure/storage'
 import {
   getAnimatablePropertiesForItem,
   getPresetCompatibility,

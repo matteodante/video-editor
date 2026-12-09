@@ -1,4 +1,4 @@
-import { isColorGradeEffectType } from '@/_legacy/infrastructure/gpu-effects'
+import { isColorGradeEffectType } from '@/infrastructure/gpu-effects'
 import type { ItemEffect, VisualEffect } from '@/types/effects'
 
 type CreateId = () => string

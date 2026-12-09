@@ -23,9 +23,9 @@ import {
   getTranscriptMediaIds,
   hasMediaSource,
   validateMediaHandle,
-} from '@/_legacy/infrastructure/storage'
-import { getWorkspaceRoot } from '@/_legacy/infrastructure/storage/workspace-fs/root'
-import { mediaSourceByFileName } from '@/_legacy/infrastructure/storage/workspace-fs/paths'
+} from '@/infrastructure/storage'
+import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
+import { mediaSourceByFileName } from '@/infrastructure/storage/workspace-fs/paths'
 import { scanWorkspaceMediaHealth } from '../utils/workspace-health'
 import { mergeTranscriptionProgress } from '@/shared/utils/transcription-progress'
 

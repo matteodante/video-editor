@@ -21,7 +21,7 @@ import { getMediaType, formatDuration } from '../utils/validation'
 import { formatBytes } from '@/shared/utils/format-utils'
 import { mediaTranscriptionService } from '../services/media-transcription-service'
 import { getMediaTranscriptionModelLabel } from '../transcription/registry'
-import { hasMediaSource, validateMediaHandle } from '@/_legacy/infrastructure/storage'
+import { hasMediaSource, validateMediaHandle } from '@/infrastructure/storage'
 
 function formatTimestamp(sec: number): string {
   const m = Math.floor(sec / 60)

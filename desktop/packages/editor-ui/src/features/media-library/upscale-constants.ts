@@ -1,4 +1,4 @@
-import type { UpscaleVariant } from '@/_legacy/infrastructure/upscale'
+import type { UpscaleVariant } from '@/infrastructure/upscale'
 
 export type UpscaleStage = 'preparing' | 'rendering'
 

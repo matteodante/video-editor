@@ -1,4 +1,4 @@
-import { ensureProResDecoderRegistered } from '@/_legacy/infrastructure/browser/register-prores-decoder'
+import { ensureProResDecoderRegistered } from '@/infrastructure/browser/register-prores-decoder'
 import { getMimeType } from './validation'
 
 interface ThumbnailOptions {

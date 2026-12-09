@@ -1,4 +1,4 @@
-import { parseLottieFileBytes } from '@/_legacy/infrastructure/lottie/lottie-metadata'
+import { parseLottieFileBytes } from '@/infrastructure/lottie/lottie-metadata'
 
 const SUPPORTED_VIDEO_TYPES = [
   'video/mp4',

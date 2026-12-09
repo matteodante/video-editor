@@ -65,7 +65,7 @@ import {
 } from '@/features/media-library/deps/timeline-services'
 import { opfsService } from './opfs-service'
 import { proxyService } from './proxy-service'
-import { queueImportSideWork } from '@/_legacy/side-work/import-media'
+import { queueImportSideWork } from '@/infrastructure/side-work/import-media'
 import { ensureFileHandlePermission, FileAccessError } from './file-access'
 import { getLinkedFilePath, persistMediaSourceLink } from './linked-media-source'
 import { enqueueBackgroundMediaWork } from './background-media-work'
@@ -81,7 +81,7 @@ import {
   isLottieMime,
 } from '../utils/validation'
 import type { AudioMetadata, ImageMetadata, VideoMetadata } from './media-processor-service'
-import { parseLottieFileBytes } from '@/_legacy/infrastructure/lottie/lottie-metadata'
+import { parseLottieFileBytes } from '@/infrastructure/lottie/lottie-metadata'
 import { getSharedProxyKey } from '../utils/proxy-key'
 import { mediaProcessorService } from './media-processor-service'
 import { generateThumbnail } from '../utils/thumbnail-generator'
@@ -404,7 +404,7 @@ class MediaLibraryService {
       const url = URL.createObjectURL(file)
       try {
         const { renderLottieThumbnail } =
-          await import('@/_legacy/infrastructure/lottie/lottie-frame-provider')
+          await import('@/infrastructure/lottie/lottie-frame-provider')
         const blob = await renderLottieThumbnail(url, dims.width, dims.height)
         return blob ? { blob, width: dims.width, height: dims.height } : undefined
       } finally {

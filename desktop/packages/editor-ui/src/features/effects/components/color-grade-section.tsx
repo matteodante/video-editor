@@ -31,7 +31,7 @@ import {
   getGpuEffect,
   getGpuEffectDefaultParams,
   isColorGradeEffectType,
-} from '@/_legacy/infrastructure/gpu-effects'
+} from '@/infrastructure/gpu-effects'
 import { useUserPresetsStore } from '../stores/user-presets-store'
 import { getAutoKeyframeOperation } from '@/features/effects/deps/keyframes-contract'
 import type { AnimatableProperty } from '@/types/keyframe'

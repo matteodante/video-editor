@@ -1,15 +1,15 @@
-import { blobUrlManager } from '@/_legacy/infrastructure/browser/blob-url-manager'
-import { getMedia, updateMedia } from '@/_legacy/infrastructure/storage'
+import { blobUrlManager } from '@/infrastructure/browser/blob-url-manager'
+import { getMedia, updateMedia } from '@/infrastructure/storage'
 import { opfsService } from '@/_legacy/runtime/composition-runtime/deps/media-library-opfs'
 import { createLogger } from '@/shared/logging/logger'
 import type { MediaMetadata } from '@/types/storage'
 import {
   readWorkspaceBlob,
   removeWorkspaceCacheEntry,
-} from '@/_legacy/infrastructure/storage/workspace-fs/cache-mirror'
-import { previewAudioPath } from '@/_legacy/infrastructure/storage/workspace-fs/paths'
-import { requireWorkspaceRoot } from '@/_legacy/infrastructure/storage/workspace-fs/root'
-import { exists, writeBlob } from '@/_legacy/infrastructure/storage/workspace-fs/fs-primitives'
+} from '@/infrastructure/storage/workspace-fs/cache-mirror'
+import { previewAudioPath } from '@/infrastructure/storage/workspace-fs/paths'
+import { requireWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
+import { exists, writeBlob } from '@/infrastructure/storage/workspace-fs/fs-primitives'
 import { audioBufferToWavBlob, int16StereoToWavBlob } from './audio-buffer-wav'
 
 const log = createLogger('PreviewAudioConform')

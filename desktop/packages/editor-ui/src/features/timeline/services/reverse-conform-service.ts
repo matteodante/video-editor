@@ -9,8 +9,8 @@ import {
   mirrorBlobToWorkspace,
   readWorkspaceBlob,
   removeWorkspaceCacheEntry,
-} from '@/_legacy/infrastructure/storage/workspace-fs/cache-mirror'
-import { reverseConformFilePath } from '@/_legacy/infrastructure/storage/workspace-fs/paths'
+} from '@/infrastructure/storage/workspace-fs/cache-mirror'
+import { reverseConformFilePath } from '@/infrastructure/storage/workspace-fs/paths'
 import { opfsService } from '../deps/media-library-service'
 import { resolveMediaUrls } from '../deps/media-library-resolver'
 import { useMediaLibraryStore } from '../deps/media-library-store'

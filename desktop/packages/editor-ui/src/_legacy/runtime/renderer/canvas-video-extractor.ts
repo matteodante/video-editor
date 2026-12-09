@@ -1,5 +1,5 @@
-import { createMediabunnyInputSource } from '@/_legacy/infrastructure/browser/mediabunny-input-source'
-import { ensureProResDecoderRegistered } from '@/_legacy/infrastructure/browser/register-prores-decoder'
+import { createMediabunnyInputSource } from '@/infrastructure/browser/mediabunny-input-source'
+import { ensureProResDecoderRegistered } from '@/infrastructure/browser/register-prores-decoder'
 import { createLogger } from '@/shared/logging/logger'
 import { getAdaptiveStreamStart } from '@/shared/utils/keyframe-index-registry'
 

@@ -33,7 +33,7 @@ import {
   importTestFixtures,
   type FixtureType,
 } from '@/features/editor/deps/project-bundle'
-import { createProject, getDBStats } from '@/_legacy/infrastructure/storage'
+import { createProject, getDBStats } from '@/infrastructure/storage'
 
 const logger = createLogger('DebugPanel')
 

@@ -3,7 +3,7 @@ import type { TimelineTrack, VideoItem } from '@/types/timeline'
 
 let resolveUpdateProject: (() => void) | null = null
 
-vi.mock('@/_legacy/infrastructure/storage', () => ({
+vi.mock('@/infrastructure/storage', () => ({
   getProject: vi.fn(async (id: string) => ({
     id,
     name: 'Test Project',

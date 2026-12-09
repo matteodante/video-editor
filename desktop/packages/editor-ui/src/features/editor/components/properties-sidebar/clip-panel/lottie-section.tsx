@@ -21,12 +21,12 @@ import {
 } from '@/components/ui/select'
 import type { LottieItem, TimelineItem } from '@/types/timeline'
 import { updateItem } from '@/features/editor/deps/timeline-store'
-import { extractLottieTextLayers, type LottieTextLayer } from '@/_legacy/infrastructure/lottie/lottie-text'
+import { extractLottieTextLayers, type LottieTextLayer } from '@/infrastructure/lottie/lottie-text'
 import {
   extractLottieColorLayers,
   type LottieColorLayer,
-} from '@/_legacy/infrastructure/lottie/lottie-color'
-import { extractLottieValueSlots, type LottieValueSlot } from '@/_legacy/infrastructure/lottie/lottie-slots'
+} from '@/infrastructure/lottie/lottie-color'
+import { extractLottieValueSlots, type LottieValueSlot } from '@/infrastructure/lottie/lottie-slots'
 import {
   fetchLottieAnimation,
   fetchLottieManifest,
@@ -34,7 +34,7 @@ import {
   readLottieMarkers,
   type LottieAnimationEntry,
   type LottieMarker,
-} from '@/_legacy/infrastructure/lottie/lottie-metadata'
+} from '@/infrastructure/lottie/lottie-metadata'
 import { resolveMediaUrl } from '@/features/editor/deps/media-library'
 import { useGizmoStore } from '@/features/editor/deps/preview'
 import { PropertySection, PropertyRow, NumberInput, ColorPicker } from '../components'

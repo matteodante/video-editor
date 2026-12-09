@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef } from 'react'
-import { getGpuEffect } from '@/_legacy/infrastructure/gpu-effects'
-import type { GpuEffectInstance } from '@/_legacy/infrastructure/gpu-effects'
+import { getGpuEffect } from '@/infrastructure/gpu-effects'
+import type { GpuEffectInstance } from '@/infrastructure/gpu-effects'
 import { cn } from '@/shared/ui/cn'
 import {
   PREVIEW_WIDTH,

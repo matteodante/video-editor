@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, type PointerEvent } from 'react'
-import { getSpatialPointEffectConfig } from '@/_legacy/infrastructure/gpu-effects/spatial-point-editor'
+import { getSpatialPointEffectConfig } from '@/infrastructure/gpu-effects/spatial-point-editor'
 import type { ItemEffect } from '@/types/effects'
 import type { TimelineItem } from '@/types/timeline'
 import { usePlaybackStore } from '@/shared/state/playback'

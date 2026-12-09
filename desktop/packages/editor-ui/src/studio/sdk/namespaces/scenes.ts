@@ -22,7 +22,7 @@ import {
   type ScoredScene,
 } from '@/features/scene-browser/utils/rank'
 import { semanticRank } from '@/features/scene-browser/utils/semantic-rank'
-import { embeddingsProvider } from '@/_legacy/infrastructure/analysis/embeddings'
+import { embeddingsProvider } from '@/infrastructure/analysis/embeddings'
 import { requireMedia } from '../context'
 import { invalidArgumentError, studioError } from '../errors'
 import type {

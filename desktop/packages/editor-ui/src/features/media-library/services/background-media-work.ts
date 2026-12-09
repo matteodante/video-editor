@@ -1,6 +1,6 @@
 import { createLogger } from '@/shared/logging/logger'
 import { schedulePreviewWork } from '@/features/media-library/deps/timeline-services'
-import { getSideWork } from '@/_legacy/side-work'
+import { getSideWork } from '@/infrastructure/side-work'
 
 const logger = createLogger('BackgroundMediaWork')
 

@@ -4,9 +4,9 @@ import {
   removeEntry,
   writeBlob,
   writeJsonAtomic,
-} from '@/_legacy/infrastructure/storage/workspace-fs/fs-primitives'
-import { sanitizeWorkspaceFileName } from '@/_legacy/infrastructure/storage/workspace-fs/paths'
-import { getWorkspaceRoot, requireWorkspaceRoot, type WorkspaceRoot } from '@/_legacy/infrastructure/storage/workspace-fs/root'
+} from '@/infrastructure/storage/workspace-fs/fs-primitives'
+import { sanitizeWorkspaceFileName } from '@/infrastructure/storage/workspace-fs/paths'
+import { getWorkspaceRoot, requireWorkspaceRoot, type WorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
 import { CUBE_MAX_SIZE, CUBE_MIN_SIZE, type CubeEntryOrder } from '@/studio/color/cube'
 import type { LookEntry, LooksIndexFile } from './types'
 

@@ -32,7 +32,7 @@ import {
   GpuPowerWindowPanel,
   GpuSecondaryQualifierPanel,
 } from './panels'
-import { getGpuEffect, getGpuEffectDefaultParams } from '@/_legacy/infrastructure/gpu-effects'
+import { getGpuEffect, getGpuEffectDefaultParams } from '@/infrastructure/gpu-effects'
 import { useGpuEffectPreviewData } from '../hooks/use-gpu-effect-preview-data'
 import { EffectThumbnail } from './effect-thumbnail'
 import { getMappedSelectionEffectEntry } from '../utils/effect-selection'

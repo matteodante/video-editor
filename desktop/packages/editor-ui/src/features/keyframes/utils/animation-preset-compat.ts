@@ -13,7 +13,7 @@ import type {
   AnimationPreset,
   AnimationPresetProperty,
   AnimationPresetVectorProperty,
-} from '@/_legacy/infrastructure/storage'
+} from '@/infrastructure/storage'
 import { getAnimatablePropertiesForItem } from './animatable-properties'
 
 export interface CapturedAnimation {

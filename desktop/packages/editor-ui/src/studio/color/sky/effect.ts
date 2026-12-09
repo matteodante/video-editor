@@ -1,4 +1,4 @@
-import type { GpuEffectDefinition } from '@/_legacy/infrastructure/gpu-effects/types'
+import type { GpuEffectDefinition } from '@/infrastructure/gpu-effects/types'
 import { LUMA_RAMP, SAT_RAMP, SKY_DEFAULTS } from './sky-math'
 
 const hex = (rgb: readonly [number, number, number]): string =>

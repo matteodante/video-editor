@@ -67,7 +67,7 @@ import { CAPTION_STYLE_PRESETS } from '@/shared/typography/caption-style-presets
 import * as SelectPrimitive from '@radix-ui/react-select'
 import { useUiSoundStore } from '@/shared/state/ui-sound-store'
 import { emitUiSound, previewUiSound } from '@/shared/ui/ui-sound'
-import { VOICE_OPTIONS, type VoiceName } from '@/_legacy/infrastructure/audio/ui-sound'
+import { VOICE_OPTIONS, type VoiceName } from '@/infrastructure/audio/ui-sound'
 import { Select, SelectContent, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { createLogger } from '@/shared/logging/logger'
 import { cn } from '@/shared/ui/cn'
@@ -233,7 +233,7 @@ async function clearProjectCaches(
     { filmstripCache },
     { waveformCache },
   ] = await Promise.all([
-    import('@/_legacy/infrastructure/storage'),
+    import('@/infrastructure/storage'),
     import('@/features/editor/deps/composition-runtime'),
     importGifFrameCache(),
     importFilmstripCache(),
@@ -311,7 +311,7 @@ async function regenerateProjectThumbnails(
     await Promise.all([
       importMediaLibraryService(),
       importThumbnailGenerator(),
-      import('@/_legacy/infrastructure/storage'),
+      import('@/infrastructure/storage'),
     ])
 
   let succeeded = 0

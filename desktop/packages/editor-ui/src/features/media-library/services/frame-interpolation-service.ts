@@ -1,4 +1,4 @@
-import type { InterpolationFactor } from '@/_legacy/infrastructure/interpolation'
+import type { InterpolationFactor } from '@/infrastructure/interpolation'
 import { createLogger } from '@/shared/logging/logger'
 import { createManagedWorker } from '@/shared/utils/managed-worker'
 import type { MediaMetadata } from '@/types/storage'

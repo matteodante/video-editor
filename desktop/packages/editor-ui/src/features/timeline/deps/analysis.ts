@@ -6,9 +6,9 @@ import {
 import {
   SCENE_DETECTOR_VERSION,
   type SceneDetectionMethod,
-} from '@/_legacy/infrastructure/analysis/scene-detection-types'
+} from '@/infrastructure/analysis/scene-detection-types'
 
-export const importSceneDetection = () => import('@/_legacy/infrastructure/analysis/scene-detection')
+export const importSceneDetection = () => import('@/infrastructure/analysis/scene-detection')
 
 export function getSceneVerificationModelLabel(model: SceneVerificationModelId): string {
   return SCENE_VERIFICATION_MODEL_LABELS[model]

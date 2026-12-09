@@ -1,4 +1,4 @@
-import { playSound, VOICES, type SoundToken, type VoiceName } from '@/_legacy/infrastructure/audio/ui-sound'
+import { playSound, VOICES, type SoundToken, type VoiceName } from '@/infrastructure/audio/ui-sound'
 import { createLogger } from '@/shared/logging/logger'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { useUiSoundStore } from '@/shared/state/ui-sound-store'

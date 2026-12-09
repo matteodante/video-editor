@@ -1,11 +1,11 @@
 import { createLogger } from '@/shared/logging/logger'
-import { getCacheMigration } from '@/_legacy/infrastructure/storage/cache-version'
+import { getCacheMigration } from '@/infrastructure/storage/cache-version'
 import {
   mirrorBytesToWorkspace,
   readWorkspaceBlob,
   removeWorkspaceCacheEntry,
-} from '@/_legacy/infrastructure/storage/workspace-fs/cache-mirror'
-import { waveformMultiResPath } from '@/_legacy/infrastructure/storage/workspace-fs/paths'
+} from '@/infrastructure/storage/workspace-fs/cache-mirror'
+import { waveformMultiResPath } from '@/infrastructure/storage/workspace-fs/paths'
 
 const logger = createLogger('WaveformOPFS')
 

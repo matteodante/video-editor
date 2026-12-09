@@ -9,7 +9,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { GRADIENT_MAP_PRESETS } from '@/_legacy/infrastructure/gpu-effects/effects/color'
+import { GRADIENT_MAP_PRESETS } from '@/infrastructure/gpu-effects/effects/color'
 import { KeyframeToggle } from '@/features/effects/deps/keyframes-contract'
 import { ColorPicker, PropertyRow, SliderInput } from '@/shared/ui/property-controls'
 import {

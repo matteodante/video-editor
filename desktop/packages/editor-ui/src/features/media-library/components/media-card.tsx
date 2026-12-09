@@ -55,9 +55,9 @@ import { frameInterpolationService } from '../services/frame-interpolation-servi
 import {
   SUPPORTED_INTERPOLATION_FACTORS,
   type InterpolationFactor,
-} from '@/_legacy/infrastructure/interpolation'
+} from '@/infrastructure/interpolation'
 import { upscaleService } from '../services/upscale-service'
-import { UPSCALE_VARIANTS, type UpscaleVariant } from '@/_legacy/infrastructure/upscale'
+import { UPSCALE_VARIANTS, type UpscaleVariant } from '@/infrastructure/upscale'
 import { mediaTranscriptionService } from '../services/media-transcription-service'
 import {
   cancelMediaTranscriptionJob,

@@ -1,6 +1,6 @@
-import { createMediabunnyInputSource } from '@/_legacy/infrastructure/browser/mediabunny-input-source'
+import { createMediabunnyInputSource } from '@/infrastructure/browser/mediabunny-input-source'
 import { createPrimedAudioSampleSink } from '@/studio/media/aac-priming'
-import { writeDecodedPreviewAudioToRoot } from '@/_legacy/infrastructure/storage/workspace-fs/decoded-preview-audio'
+import { writeDecodedPreviewAudioToRoot } from '@/infrastructure/storage/workspace-fs/decoded-preview-audio'
 import { createLogger } from '@/shared/logging/logger'
 import { ensureAc3DecoderRegistered, isAc3AudioCodec } from '@/shared/utils/ac3-decoder'
 import {

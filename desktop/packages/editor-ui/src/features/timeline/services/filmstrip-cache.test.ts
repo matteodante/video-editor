@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('@/_legacy/infrastructure/storage/workspace-fs/root', () => ({
+vi.mock('@/infrastructure/storage/workspace-fs/root', () => ({
   requireWorkspaceRoot: vi.fn(() => '/mock-workspace'),
 }))
 
-vi.mock('@/_legacy/infrastructure/storage/workspace-fs/fs-primitives', () => ({
+vi.mock('@/infrastructure/storage/workspace-fs/fs-primitives', () => ({
   readBlob: vi.fn(async () => null),
   readDirectoryFiles: vi.fn(async () => []),
   readJson: vi.fn(async () => null),
@@ -14,7 +14,7 @@ vi.mock('@/_legacy/infrastructure/storage/workspace-fs/fs-primitives', () => ({
   listDirectory: vi.fn(async () => []),
 }))
 
-vi.mock('@/_legacy/infrastructure/storage/cache-version', () => ({
+vi.mock('@/infrastructure/storage/cache-version', () => ({
   getCacheMigration: vi.fn(() => ({
     needsMigration: false,
     oldVersion: 1,

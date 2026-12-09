@@ -15,7 +15,7 @@ vi.mock('../deps/media-library-service', () => ({
   },
 }))
 
-vi.mock('@/_legacy/infrastructure/storage/workspace-fs/cache-mirror', () => ({
+vi.mock('@/infrastructure/storage/workspace-fs/cache-mirror', () => ({
   mirrorBlobToWorkspace: vi.fn(async () => undefined),
   readWorkspaceBlob: vi.fn(async () => null),
   removeWorkspaceCacheEntry: mockRemoveWorkspaceCacheEntry,
@@ -23,8 +23,8 @@ vi.mock('@/_legacy/infrastructure/storage/workspace-fs/cache-mirror', () => ({
 
 import { useMediaLibraryStore } from '@/features/media-library/stores/media-library-store'
 import { usePlaybackStore } from '@/shared/state/playback'
-import { SideWorkScheduler } from '@/_legacy/side-work/scheduler'
-import { startActivityHolds } from '@/_legacy/side-work/activity-holds'
+import { SideWorkScheduler } from '@/infrastructure/side-work/scheduler'
+import { startActivityHolds } from '@/infrastructure/side-work/activity-holds'
 import {
   _resetPreviewWorkBudgetForTest,
   isPreviewWorkDeferred,
@@ -124,7 +124,7 @@ describe('reverseConformService & scrub holds', () => {
     const createSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:rev-1')
 
     const { readWorkspaceBlob } = await import(
-      '@/_legacy/infrastructure/storage/workspace-fs/cache-mirror'
+      '@/infrastructure/storage/workspace-fs/cache-mirror'
     )
     vi.mocked(readWorkspaceBlob).mockResolvedValueOnce(new Blob([new Uint8Array(16)]))
 

@@ -26,13 +26,13 @@ const {
   }
 })
 
-vi.mock('@/_legacy/infrastructure/storage/workspace-fs/root', () => ({
+vi.mock('@/infrastructure/storage/workspace-fs/root', () => ({
   getWorkspaceRoot: () => mockWorkspaceRoot(),
   requireWorkspaceRoot: () => mockWorkspaceRoot() ?? '/workspace-root',
 }))
 
-vi.mock('@/_legacy/side-work', async () => {
-  const { SideWorkScheduler } = await import('@/_legacy/side-work/scheduler')
+vi.mock('@/infrastructure/side-work', async () => {
+  const { SideWorkScheduler } = await import('@/infrastructure/side-work/scheduler')
   const scheduler = new SideWorkScheduler({ transcode: 1 })
   mockSideWorkScheduler.current = scheduler
   return {
@@ -67,7 +67,7 @@ vi.mock('@/features/timeline/services/reverse-conform-service', () => ({
   },
 }))
 
-vi.mock('@/_legacy/infrastructure/browser/blob-url-manager', () => ({
+vi.mock('@/infrastructure/browser/blob-url-manager', () => ({
   blobUrlManager: {
     invalidate: vi.fn(),
   },
@@ -84,8 +84,8 @@ vi.mock('../stores/media-library-service-access', () => ({
   }),
 }))
 
-vi.mock('@/_legacy/infrastructure/storage', async () => {
-  const actual = await vi.importActual<Record<string, unknown>>('@/_legacy/infrastructure/storage')
+vi.mock('@/infrastructure/storage', async () => {
+  const actual = await vi.importActual<Record<string, unknown>>('@/infrastructure/storage')
   return {
     ...actual,
     getAllMedia: mockGetAllMediaDB,

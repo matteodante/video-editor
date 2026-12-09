@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import type { AudioInputDevice } from '@/_legacy/infrastructure/audio/mic-recorder'
+import type { AudioInputDevice } from '@/infrastructure/audio/mic-recorder'
 
 export type MicRecordingStatus = 'idle' | 'requesting' | 'recording' | 'paused' | 'finalizing'
 

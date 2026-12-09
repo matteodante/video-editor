@@ -1,9 +1,9 @@
 import { createLogger } from '@/shared/logging/logger'
-import { getSideWork } from '@/_legacy/side-work'
+import { getSideWork } from '@/infrastructure/side-work'
 import {
   registerObjectUrl,
   unregisterObjectUrl,
-} from '@/_legacy/infrastructure/browser/object-url-registry'
+} from '@/infrastructure/browser/object-url-registry'
 
 const logger = createLogger('FilmstripCache')
 

@@ -4,7 +4,7 @@ import {
   parseEffectAnimatableProperty,
   type AnimatableProperty,
 } from '@/types/keyframe'
-import { getGpuEffect } from '@/_legacy/infrastructure/gpu-effects'
+import { getGpuEffect } from '@/infrastructure/gpu-effects'
 
 export interface PropertyAccordionGroup {
   id: string

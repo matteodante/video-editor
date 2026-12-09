@@ -1,5 +1,5 @@
 import type { OPFSWorkerMessage, OPFSWorkerResponse, UploadProgress } from '../workers/opfs-worker'
-import { getOpfsFileBlob } from '@/_legacy/infrastructure/browser/opfs-file-access'
+import { getOpfsFileBlob } from '@/infrastructure/browser/opfs-file-access'
 import { createManagedWorker } from '@/shared/utils/managed-worker'
 import { formatBytes } from '@/shared/utils/format-utils'
 

@@ -1,4 +1,4 @@
-import type { TransitionPipeline } from '@/_legacy/infrastructure/gpu-transitions'
+import type { TransitionPipeline } from '@/infrastructure/gpu-transitions'
 import { createLogger } from '@/shared/logging/logger'
 
 const log = createLogger('GpuTransitionPreview')
@@ -10,10 +10,10 @@ export function ensureGpuTransitionPipeline(): Promise<TransitionPipeline | null
   if (initPromise) return initPromise
   initPromise = (async () => {
     try {
-      const { EffectsPipeline } = await import('@/_legacy/infrastructure/gpu-effects')
+      const { EffectsPipeline } = await import('@/infrastructure/gpu-effects')
       const device = await EffectsPipeline.requestCachedDevice()
       if (!device) return null
-      const { TransitionPipeline } = await import('@/_legacy/infrastructure/gpu-transitions')
+      const { TransitionPipeline } = await import('@/infrastructure/gpu-transitions')
       pipeline = TransitionPipeline.create(device)
       return pipeline
     } catch (error) {

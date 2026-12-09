@@ -1,10 +1,10 @@
-import { ensureProResDecoderRegistered } from '@/_legacy/infrastructure/browser/register-prores-decoder'
+import { ensureProResDecoderRegistered } from '@/infrastructure/browser/register-prores-decoder'
 import {
   Anime4kUpscaler,
   canUpscale,
   upscaledSize,
   type UpscaleVariant,
-} from '@/_legacy/infrastructure/upscale'
+} from '@/infrastructure/upscale'
 import { createLogger } from '@/shared/logging/logger'
 import { planarRgbToRgba, rgbaToPlanarRgb } from '@/shared/utils/planar-rgb'
 import { RenderProgress } from '@/shared/utils/render-progress'

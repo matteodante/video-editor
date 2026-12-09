@@ -1,6 +1,6 @@
 import type { ItemEffect, VisualEffect } from '@/types/effects'
 import type { TimelineItem } from '@/types/timeline'
-import { isColorGradeEffectType } from '@/_legacy/infrastructure/gpu-effects'
+import { isColorGradeEffectType } from '@/infrastructure/gpu-effects'
 import { useGradeClipboardStore, type GradeClipboardEntry } from '@/shared/state/grade-clipboard'
 import { useItemsStore } from '../stores/items-store'
 import { setItemEffects } from '../stores/actions/effect-actions'

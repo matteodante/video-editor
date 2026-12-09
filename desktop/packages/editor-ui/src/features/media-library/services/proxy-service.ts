@@ -1,7 +1,7 @@
 import { createLogger } from '@/shared/logging/logger'
-import { getSideWork } from '@/_legacy/side-work'
-import { getWorkspaceRoot } from '@/_legacy/infrastructure/storage/workspace-fs/root'
-import { mediaSourceByFileName } from '@/_legacy/infrastructure/storage/workspace-fs/paths'
+import { getSideWork } from '@/infrastructure/side-work'
+import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
+import { mediaSourceByFileName } from '@/infrastructure/storage/workspace-fs/paths'
 import { usePlaybackStore } from '@/shared/state/playback'
 
 const logger = createLogger('ProxyService')

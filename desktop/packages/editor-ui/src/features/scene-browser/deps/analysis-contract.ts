@@ -8,5 +8,5 @@ export {
   buildEmbeddingText,
   extractDominantColors,
   deltaE2000,
-} from '@/_legacy/infrastructure/analysis/embeddings'
-export type { PaletteEntry, LabColor } from '@/_legacy/infrastructure/analysis/embeddings'
+} from '@/infrastructure/analysis/embeddings'
+export type { PaletteEntry, LabColor } from '@/infrastructure/analysis/embeddings'

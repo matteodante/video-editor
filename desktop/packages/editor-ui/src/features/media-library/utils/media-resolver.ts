@@ -2,7 +2,7 @@ import { useMediaLibraryStore } from '@/features/media-library/stores/media-libr
 import { proxyService } from '@/features/media-library/services/proxy-service'
 import { getSharedProxyKey } from '@/features/media-library/utils/proxy-key'
 import { pendingMediaRequests as pendingRequests } from '@/features/media-library/utils/media-resolver-requests'
-import { blobUrlManager } from '@/_legacy/infrastructure/browser/blob-url-manager'
+import { blobUrlManager } from '@/infrastructure/browser/blob-url-manager'
 import { registerKeyframeIndex } from '@/shared/utils/keyframe-index-registry'
 import type { TimelineTrack } from '@/types/timeline'
 import { createLogger } from '@/shared/logging/logger'

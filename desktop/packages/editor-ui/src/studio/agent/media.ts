@@ -4,7 +4,7 @@ import {
   mediaLibraryService,
   type LinkedPathSource,
 } from '@/features/media-library/services/media-library-service'
-import { blobUrlManager } from '@/_legacy/infrastructure/browser/blob-url-manager'
+import { blobUrlManager } from '@/infrastructure/browser/blob-url-manager'
 import { createLogger } from '@/shared/logging/logger'
 import { getDesktopBridge, getHostBridge, type DesktopBridge } from '@/studio/desktop/bridge'
 import { studioError, type StudioError } from '../sdk/errors'

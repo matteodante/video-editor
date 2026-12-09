@@ -1,4 +1,4 @@
-import type { InterpolationFactor } from '@/_legacy/infrastructure/interpolation'
+import type { InterpolationFactor } from '@/infrastructure/interpolation'
 
 export type InterpolationStage = 'downloading-model' | 'preparing' | 'rendering'
 

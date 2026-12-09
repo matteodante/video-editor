@@ -42,7 +42,7 @@ import { useProjectStore } from '@/features/projects/stores/project-store'
 import { useSettingsStore } from '@/features/preview/deps/settings'
 import { useMediaLibraryStore } from '@/features/preview/deps/media-library'
 import { proxyService } from '@/features/preview/deps/media-library-contract'
-import { getWorkspaceRoot } from '@/_legacy/infrastructure/storage/workspace-fs/root'
+import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
 import { buildProjectMediaMap } from '@/shared/projects/media-map'
 import { Link2Off } from 'lucide-react'
 import type { TimelineItem } from '@/types/timeline'
@@ -310,6 +310,7 @@ export function buildVideoPreviewDocument(
   )
   return {
     ...file,
+    schemaVersion: '2.1',
     metadata: effectiveMetadata,
     ...(Object.keys(media).length > 0 ? { media } : {}),
     timeline: {

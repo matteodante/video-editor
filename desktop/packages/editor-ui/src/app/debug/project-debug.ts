@@ -9,7 +9,7 @@ import type {
   FixtureOptions,
   FixtureResult,
 } from '@/features/project-bundle/services/test-fixtures'
-import type { GpuEffectInstance } from '@/_legacy/infrastructure/gpu-effects'
+import type { GpuEffectInstance } from '@/infrastructure/gpu-effects'
 import {
   exportProjectJson,
   exportProjectJsonString,
@@ -38,7 +38,7 @@ import {
   sweepWorkspaceOrphans,
   type OrphanSweepOptions,
   type OrphanSweepReport,
-} from '@/_legacy/infrastructure/storage'
+} from '@/infrastructure/storage'
 
 interface ProjectDebugAPI {
   exportProject: (projectId: string, options?: SnapshotExportOptions) => Promise<ProjectSnapshot>
@@ -116,7 +116,7 @@ interface ProjectDebugAPI {
       iterations?: number
       warmup?: number
       batchSize?: number
-      source?: 'texture' | 'canvas' | 'video' | 'video-canvas'
+      source?: 'texture' | 'canvas'
       readback?: boolean
     },
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -534,7 +534,7 @@ function createDebugAPI(): ProjectDebugAPI {
 
     benchmarkEffect: async (effectType, paramOverrides, opts) => {
       const { EffectsPipeline, getGpuEffect, getGpuEffectDefaultParams, GPU_EFFECT_REGISTRY } =
-        await import('@/_legacy/infrastructure/gpu-effects')
+        await import('@/infrastructure/gpu-effects')
 
       if (effectType === 'list') {
         return { effects: [...GPU_EFFECT_REGISTRY.keys()] }
@@ -623,35 +623,7 @@ function createDebugAPI(): ProjectDebugAPI {
         readbackCtx = new OffscreenCanvas(width, height).getContext('2d')
       }
 
-      let benchVideo: HTMLVideoElement | null = null
-      if (sourceMode === 'video' || sourceMode === 'video-canvas') {
-        benchVideo =
-          [...document.querySelectorAll('video')].find(
-            (v) => v.readyState >= 2 && v.videoWidth > 1,
-          ) ?? null
-        if (!benchVideo) {
-          releaseGpuResources()
-          return { error: 'No ready <video> in DOM — seek the playhead onto a video clip first.' }
-        }
-      }
-      const fullRect = { x: 0, y: 0, width, height }
-
       const runOnce = () => {
-        if (sourceMode === 'video' && benchVideo) {
-          return pipeline.applyEffectsToVideoTexture(
-            benchVideo,
-            effects,
-            fullRect,
-            width,
-            height,
-            outputTexture,
-          )
-        }
-        if (sourceMode === 'video-canvas' && benchVideo) {
-          const out = pipeline.applyEffectsToVideo(benchVideo, effects, fullRect, width, height)
-          if (out && readbackCtx) readbackCtx.drawImage(out, 0, 0)
-          return out !== null
-        }
         if (sourceMode === 'canvas' && sourceCanvas) {
           const out = pipeline.applyEffectsToCanvas(sourceCanvas, effects)
           if (out && readbackCtx) readbackCtx.drawImage(out, 0, 0)

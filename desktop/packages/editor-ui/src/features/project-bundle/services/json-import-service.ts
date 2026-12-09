@@ -14,7 +14,7 @@ import {
   isVersionCompatible,
 } from '../schemas/project-schema'
 import { verifySnapshotChecksum } from './json-export-service'
-import { createProject, getAllMedia, associateMediaWithProject } from '@/_legacy/infrastructure/storage'
+import { createProject, getAllMedia, associateMediaWithProject } from '@/infrastructure/storage'
 import { migrateProject } from '@/shared/projects/migrations'
 import { remapSubclipFields } from '@/studio/subclips/remap'
 

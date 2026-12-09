@@ -6,7 +6,7 @@ import {
   useMarkersStore,
   useTimelineSettingsStore,
 } from '@/features/editor/deps/timeline-store'
-import type { GpuEffectInstance } from '@/_legacy/infrastructure/gpu-effects'
+import type { GpuEffectInstance } from '@/infrastructure/gpu-effects'
 import type { GpuEffect, ItemEffect } from '@/types/effects'
 import { renderGradedTileFrame } from '@/features/editor/utils/color-grade-tile-renderer'
 import { usePlaybackStore } from '@/shared/state/playback'

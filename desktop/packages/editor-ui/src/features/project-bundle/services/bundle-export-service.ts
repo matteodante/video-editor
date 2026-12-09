@@ -14,7 +14,7 @@ import {
   getProjectMediaIds,
   loadProjectThumbnail,
   readAnimationPresets,
-} from '@/_legacy/infrastructure/storage'
+} from '@/infrastructure/storage'
 import {
   importMediaLibraryService,
   computeContentHashFromBuffer,
