@@ -3,7 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use editor_core::commands::{
-    COMMAND_CATALOG, Command, NewLayerKind, NewLayerSpec, SessionError, TransformPatch,
+    COMMAND_CATALOG, Command, EditArgs, EditSource, EditSourceKind, FitMode, NewLayerKind,
+    NewLayerSpec, RollPair, SessionError, TransformPatch, TrimEdge,
 };
 use editor_core::journal::{
     decode_journal, encode_entry, encode_header, recover_journal, replay_from_offset,
@@ -42,8 +43,90 @@ fn base_project_json() -> String {
     .to_owned()
 }
 
+/// The base project plus a 24 fps video track `t2` (`r-a`, `r-b`, `r-c` back to back)
+/// and an audio track `t3` whose items `x-a`, `x-b`, `x-c` sit under them.
+fn editorial_project_json() -> String {
+    let video = |id: &str, from: i64| {
+        format!(
+            r#"{{"id": "{id}", "trackId": "t2", "from": {from}, "durationInFrames": 1000,
+                "type": "video", "mediaId": "mv", "sourceWidth": 1280, "sourceHeight": 720,
+                "sourceStart": 10000, "sourceFps": 24, "sourceDuration": 1000000,
+                "embeddedAudioMuted": true}}"#
+        )
+    };
+    let audio = |id: &str, from: i64| {
+        format!(
+            r#"{{"id": "{id}", "trackId": "t3", "from": {from}, "durationInFrames": 1000,
+                "type": "audio", "mediaId": "mv", "sourceStart": 10000, "sourceFps": 24}}"#
+        )
+    };
+    let items = [
+        video("r-a", 0),
+        video("r-b", 1000),
+        video("r-c", 2000),
+        audio("x-a", 0),
+        audio("x-b", 1000),
+        audio("x-c", 2000),
+    ]
+    .join(", ");
+    base_project_json()
+        .replacen(
+            r#"{ "id": "t1", "kind": "video", "visible": true, "solo": false, "order": 1, "items": [] }"#,
+            r#"{ "id": "t1", "kind": "video", "visible": true, "solo": false, "order": 1, "items": [] },
+                { "id": "t2", "kind": "video", "visible": true, "solo": false, "order": 2, "items": [] },
+                { "id": "t3", "kind": "audio", "visible": true, "solo": false, "order": 3, "items": [] }"#,
+            1,
+        )
+        .replacen(
+            r#""items": [
+                {
+                    "id": "clip-0""#,
+            &format!(
+                r#""items": [
+                {items},
+                {{
+                    "id": "clip-0""#
+            ),
+            1,
+        )
+}
+
 fn sample_commands() -> impl Strategy<Value = usize> {
-    0usize..6
+    0usize..12
+}
+
+fn edit_source(kind: EditSourceKind, source_in: i64, source_out: Option<i64>) -> EditSource {
+    EditSource {
+        media_id: "mv".into(),
+        kind,
+        source_in: Some(source_in),
+        source_out,
+        source_fps: Some(24.0),
+        source_duration: Some(1_000_000.0),
+        source_size: Some((1280.0, 720.0)),
+        has_audio: true,
+    }
+}
+
+fn edit_args(source: EditSource, record_in: i64, record_out: Option<i64>) -> EditArgs {
+    EditArgs {
+        composition_id: None,
+        source,
+        record_in: Some(record_in),
+        record_out,
+        fit: None,
+        video_track_id: None,
+        audio_track_id: None,
+        video_item_id: None,
+        audio_item_id: None,
+        sync_locked_track_ids: Vec::new(),
+        locked_track_ids: Vec::new(),
+        split_ids: BTreeMap::new(),
+    }
+}
+
+fn ids(values: &[&str]) -> Vec<String> {
+    values.iter().map(|v| (*v).to_owned()).collect()
 }
 
 fn nth_command(seq: usize, kind: usize) -> Command {
@@ -90,7 +173,7 @@ fn nth_command(seq: usize, kind: usize) -> Command {
             background: Some([((seq * 17) & 0xff) as u8, 32, 64]),
             master_bus_db: Some(-1.5),
         },
-        _ => Command::AddLayer {
+        5 => Command::AddLayer {
             composition_id: None,
             spec: NewLayerSpec {
                 id: format!("dyn-{seq}"),
@@ -102,6 +185,191 @@ fn nth_command(seq: usize, kind: usize) -> Command {
                 payload: NewLayerKind::Null,
             },
         },
+        6 => {
+            let mut args = edit_args(
+                EditSource {
+                    kind: EditSourceKind::Image,
+                    source_fps: None,
+                    source_duration: None,
+                    has_audio: false,
+                    ..edit_source(EditSourceKind::Image, 0, Some(10))
+                },
+                ((seq * 7) % 300) as i64,
+                None,
+            );
+            args.video_track_id = Some("t1".into());
+            args.video_item_id = Some(format!("ins-{seq}"));
+            args.sync_locked_track_ids = ids(&["t0"]);
+            Command::InsertEdit(Box::new(args))
+        }
+        7 => {
+            let record_in = ((seq * 13) % 500) as i64;
+            let mut args = edit_args(
+                edit_source(EditSourceKind::Audio, (seq % 50) as i64, None),
+                record_in,
+                Some(record_in + 20),
+            );
+            args.audio_track_id = Some("t3".into());
+            args.audio_item_id = Some(format!("ow-{seq}"));
+            Command::OverwriteEdit(Box::new(args))
+        }
+        8 => Command::RippleTrim {
+            composition_id: None,
+            item_id: "clip-1".into(),
+            edge: TrimEdge::End,
+            delta: 2,
+            linked_item_ids: Vec::new(),
+            sync_locked_track_ids: ids(&["t1"]),
+            locked_track_ids: Vec::new(),
+            split_ids: BTreeMap::new(),
+            media_durations: BTreeMap::new(),
+        },
+        9 => Command::RollTrim {
+            composition_id: None,
+            left_item_id: "r-a".into(),
+            right_item_id: "r-b".into(),
+            delta: if seq.is_multiple_of(2) { 2 } else { -2 },
+            linked_edits: Vec::new(),
+            locked_track_ids: Vec::new(),
+            media_durations: BTreeMap::new(),
+        },
+        10 => Command::SlipTrim {
+            composition_id: None,
+            item_id: "r-b".into(),
+            delta: if seq.is_multiple_of(2) { 3 } else { -3 },
+            linked_item_ids: Vec::new(),
+            locked_track_ids: Vec::new(),
+            media_durations: BTreeMap::new(),
+        },
+        _ => Command::SlideTrim {
+            composition_id: None,
+            item_id: "r-b".into(),
+            delta: if seq.is_multiple_of(2) { 2 } else { -2 },
+            linked_item_ids: Vec::new(),
+            locked_track_ids: Vec::new(),
+            media_durations: BTreeMap::new(),
+        },
+    }
+}
+
+/// One editorial command from random bits: mostly plausible, sometimes impossible
+/// (missing items, locked targets, too few edit points, media overruns, huge deltas).
+///
+/// `pick` bits: 0-3 item, 4 linked partner, 5 media lengths, 6-7 sync-locked tracks,
+/// 8-9 locked tracks, 10-11 source kind. Edits reuse bits 0-5 for targets and points.
+fn editorial_command(seq: usize, kind: u8, pick: usize, a: i64, b: i64) -> Command {
+    const ITEMS: [&str; 9] = [
+        "r-a", "r-b", "r-c", "x-a", "x-b", "clip-0", "clip-1", "ins-0", "nope",
+    ];
+    let item = ITEMS[(pick & 15) % ITEMS.len()];
+    let partner = match item {
+        "r-a" => vec!["x-a"],
+        "r-b" => vec!["x-b"],
+        "r-c" => vec!["x-c"],
+        _ => Vec::new(),
+    };
+    let linked = if pick & 16 == 0 {
+        ids(&partner)
+    } else {
+        Vec::new()
+    };
+    let media_durations = if pick & 32 == 0 {
+        BTreeMap::from([("mv".to_owned(), 1_000_000.0)])
+    } else {
+        BTreeMap::new()
+    };
+    let sync = [&[][..], &["t1"], &["t0", "t3"], &["t0", "t1", "t3"]][(pick >> 6) & 3];
+    let locked = ids([&[][..], &[], &["t3"], &["t2"]][(pick >> 8) & 3]);
+    match kind {
+        0 | 1 => {
+            let source_kind = [
+                EditSourceKind::Video,
+                EditSourceKind::Video,
+                EditSourceKind::Audio,
+                EditSourceKind::Image,
+            ][(pick >> 10) & 3];
+            let span = b.rem_euclid(300) + 1;
+            let record_in = a.rem_euclid(3000);
+            let mut args = edit_args(
+                edit_source(source_kind, a, (pick & 16 == 0).then_some(a + span)),
+                record_in,
+                (pick & 32 == 0).then_some(record_in + span + b.rem_euclid(5)),
+            );
+            args.fit =
+                [None, Some(FitMode::Trim), Some(FitMode::FitToFill)][b.rem_euclid(3) as usize];
+            let (video, audio) =
+                [(true, false), (false, true), (true, true), (true, true)][pick & 3];
+            if video {
+                args.video_track_id = Some(["t1", "t2", "t0", "t1"][(pick >> 2) & 3].to_owned());
+                args.video_item_id = Some(format!("ins-{seq}"));
+            }
+            if audio {
+                args.audio_track_id = Some("t3".to_owned());
+                args.audio_item_id = Some(format!("aud-{seq}"));
+            }
+            args.sync_locked_track_ids = ids(sync);
+            args.locked_track_ids = locked;
+            if kind == 0 {
+                Command::InsertEdit(Box::new(args))
+            } else {
+                Command::OverwriteEdit(Box::new(args))
+            }
+        }
+        2 => Command::RippleTrim {
+            composition_id: None,
+            item_id: item.into(),
+            edge: if b % 2 == 0 {
+                TrimEdge::Start
+            } else {
+                TrimEdge::End
+            },
+            delta: b,
+            linked_item_ids: linked,
+            sync_locked_track_ids: ids(sync),
+            locked_track_ids: locked,
+            split_ids: BTreeMap::new(),
+            media_durations,
+        },
+        3 => {
+            let (left, right, partners) = [
+                ("r-a", "r-b", ("x-a", "x-b")),
+                ("r-b", "r-c", ("x-b", "x-c")),
+                ("clip-0", "clip-1", ("x-a", "x-b")),
+                ("r-a", "r-c", ("x-a", "x-c")),
+            ][pick & 3];
+            Command::RollTrim {
+                composition_id: None,
+                left_item_id: left.into(),
+                right_item_id: right.into(),
+                delta: b,
+                linked_edits: if pick & 16 == 0 {
+                    vec![RollPair {
+                        left_item_id: partners.0.into(),
+                        right_item_id: partners.1.into(),
+                    }]
+                } else {
+                    Vec::new()
+                },
+                locked_track_ids: locked,
+                media_durations,
+            }
+        }
+        4 => Command::SlipTrim {
+            composition_id: None,
+            item_id: item.into(),
+            delta: b,
+            linked_item_ids: linked,
+            locked_track_ids: locked,
+            media_durations,
+        },
+        _ => Command::SlideTrim {
+            composition_id: None,
+            item_id: item.into(),
+            delta: b,
+            linked_item_ids: linked,
+            locked_track_ids: locked,
+            media_durations,
+        },
     }
 }
 
@@ -109,7 +377,7 @@ proptest! {
     #![proptest_config(ProptestConfig::with_cases(8))]
     #[test]
     fn proptest_200_command_undo_redo_identity(kinds in prop::collection::vec(sample_commands(), 200)) {
-        let initial = Project::parse(&base_project_json()).expect("base project");
+        let initial = Project::parse(&editorial_project_json()).expect("base project");
         let mut session = Session::new(initial.clone(), 1);
         for (seq, kind) in kinds.iter().enumerate() {
             let cmd = nth_command(seq, *kind);
@@ -125,6 +393,41 @@ proptest! {
             session.redo(None).expect("redo succeeds");
         }
         assert_eq!(session.project(), &final_proj, "200 redos must restore final Project exactly");
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(64))]
+    #[test]
+    fn proptest_editorial_commands_are_atomic_and_undo_byte_exact(
+        steps in prop::collection::vec(
+            (0u8..6, 0usize..4096, -40i64..1200, -1500i64..1500),
+            40,
+        )
+    ) {
+        let mut session = Session::from_json(&editorial_project_json(), 1).expect("base project");
+        for (seq, (kind, pick, a, b)) in steps.into_iter().enumerate() {
+            let cmd = editorial_command(seq, kind, pick, a, b);
+            let before = session.to_json().expect("serialize");
+            let depth = session.undo_depth(None);
+            match session.apply(cmd.clone(), None) {
+                Err(_) => {
+                    prop_assert_eq!(&session.to_json().expect("serialize"), &before, "rejected {:?} changed the project", cmd);
+                    prop_assert_eq!(session.undo_depth(None), depth);
+                }
+                Ok(_) => {
+                    let after = session.to_json().expect("serialize");
+                    prop_assert_eq!(
+                        &Project::parse(&after).expect("edited project parses"),
+                        session.project()
+                    );
+                    session.undo(None).expect("undo");
+                    prop_assert_eq!(&session.to_json().expect("serialize"), &before, "undo of {:?}", cmd);
+                    session.redo(None).expect("redo");
+                    prop_assert_eq!(&session.to_json().expect("serialize"), &after, "redo of {:?}", cmd);
+                }
+            }
+        }
     }
 }
 

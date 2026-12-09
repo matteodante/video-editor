@@ -1,5 +1,5 @@
 use super::*;
-use crate::commands::normalize_command_json;
+use crate::commands::{COMMAND_CATALOG, normalize_command_json};
 use crate::session::Session;
 use crate::timeline::video::source_frame;
 
@@ -1097,6 +1097,14 @@ fn commands_read_their_documented_json_and_round_trip() {
             "slideTrim"
         ]
     );
+    for name in names {
+        assert!(
+            COMMAND_CATALOG
+                .iter()
+                .any(|e| e.name == name && e.domain == "timeline" && e.mutates_timeline),
+            "`{name}` is in the catalog as a timeline edit"
+        );
+    }
     let snake: Command = serde_json::from_str(
         r#"{"op": "rollTrim", "left_item_id": "l", "right_item_id": "r", "delta": 1,
             "linked_edits": [{"left_item_id": "la", "right_item_id": "ra"}]}"#,
