@@ -47,11 +47,17 @@ import { useCompositionsStore } from './compositions-store'
 import { useMarkersStore } from './markers-store'
 import { useTimelineSettingsStore } from './timeline-settings-store'
 import { useZoomStore } from './zoom-store'
-import { useSessionStore, ROOT_HISTORY_CONTEXT } from './session-store'
 import { useSequencesStore, type SequenceViewState } from './sequences-store'
 import { useSelectionStore } from '@/shared/state/selection'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { setActiveCompositionId } from './composition-navigation-active'
+
+const ROOT_HISTORY_CONTEXT = '__root__'
+let sessionContextSync: ((compositionId: string | null) => void) | null = null
+
+export function registerSessionContextSync(fn: (compositionId: string | null) => void): void {
+  sessionContextSync = fn
+}
 
 export function getActiveTabId(breadcrumbs: CompositionBreadcrumb[]): string | null {
   return breadcrumbs[0]?.compositionId ?? null
@@ -219,7 +225,7 @@ export const useCompositionNavigationStore = create<
     usePlaybackStore.getState().setCurrentFrame(localFrame)
 
     setActiveCompositionId(compositionId)
-    useSessionStore.getState().setActiveContext(compositionId)
+    sessionContextSync?.(compositionId)
     set({
       breadcrumbs: [
         ...state.breadcrumbs,
@@ -248,7 +254,7 @@ export const useCompositionNavigationStore = create<
     const lastEntry = newBreadcrumbs[newBreadcrumbs.length - 1]!
 
     setActiveCompositionId(lastEntry.compositionId)
-    useSessionStore.getState().setActiveContext(lastEntry.compositionId)
+    sessionContextSync?.(lastEntry.compositionId)
     set({
       breadcrumbs: newBreadcrumbs,
       activeCompositionId: lastEntry.compositionId,
@@ -279,7 +285,7 @@ export const useCompositionNavigationStore = create<
     const lastEntry = newBreadcrumbs[newBreadcrumbs.length - 1]!
 
     setActiveCompositionId(lastEntry.compositionId)
-    useSessionStore.getState().setActiveContext(lastEntry.compositionId)
+    sessionContextSync?.(lastEntry.compositionId)
     set({
       breadcrumbs: newBreadcrumbs,
       activeCompositionId: lastEntry.compositionId,
@@ -303,7 +309,7 @@ export const useCompositionNavigationStore = create<
     }
 
     setActiveCompositionId(null)
-    useSessionStore.getState().setActiveContext(null)
+    sessionContextSync?.(null)
     set({
       breadcrumbs: [{ compositionId: null, label: 'Main Timeline' }],
       activeCompositionId: null,
@@ -326,7 +332,7 @@ export const useCompositionNavigationStore = create<
         loadComposition(sequenceId)
         usePlaybackStore.getState().setCurrentFrame(0)
         setActiveCompositionId(sequenceId)
-        useSessionStore.getState().setActiveContext(sequenceId)
+        sessionContextSync?.(sequenceId)
         set({
           breadcrumbs: [{ compositionId: sequenceId, label: comp.name }],
           activeCompositionId: sequenceId,
@@ -356,7 +362,7 @@ export const useCompositionNavigationStore = create<
       loadComposition(sequenceId)
       usePlaybackStore.getState().setCurrentFrame(0)
       setActiveCompositionId(sequenceId)
-      useSessionStore.getState().setActiveContext(sequenceId)
+      sessionContextSync?.(sequenceId)
       set({
         breadcrumbs: [{ compositionId: sequenceId, label: comp.name }],
         activeCompositionId: sequenceId,

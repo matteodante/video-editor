@@ -5,7 +5,7 @@ Dual-licensed (`AGPL-3.0-or-later` / Commercial) native desktop video editor (`C
 ## Layout
 
 - `crates/`: Rust engine workspace (`editor-types`, `editor-core`, `editor-media`, `editor-text`, `editor-lottie`, `editor-gpu`, `editor-engine`, `editor-bridge`, `editor-cli`, `editor-addon`, `editor-ffmpeg-sys`)
-- `desktop/packages/editor-ui/`: React + TypeScript UI (thin projection over Rust `Session`), Zustand view stores, 10-locale i18n, quarantined `_legacy/runtime/`
+- `desktop/packages/editor-ui/`: React + TypeScript UI (thin projection over Rust `Session`), Zustand view stores, 10-locale i18n, clean `infrastructure/` modules (`_legacy/` removed)
 - `desktop/packages/electron-main/`: Electron shell (`SurfaceTable`, isolated `utilityProcess` engine host)
 - `desktop/packages/mcp-server/`: English-only 7-tool MCP stdio server (`catalog`, `search`, `probe`, `beats`, `run`, `frame`, `export`)
 - `desktop/apps/standalone/`: Standalone desktop app shell and packagers
@@ -19,7 +19,7 @@ Dual-licensed (`AGPL-3.0-or-later` / Commercial) native desktop video editor (`C
 - **Shell & process isolation** (enforced by `check-boundaries`): UI reaches OS/engine only through `HostBridge`; only `<VideoViewport/>` touches shared frames; presentation sits behind `FramePresenter`. Rust executes in an isolated Electron `utilityProcess`; main process holds only `SurfaceTable` (zero `wgpu`/FFmpeg in main).
 - **Color & GPU pipeline**: Ordinary BT.709 video is display-referred sRGB (not scene-linear OETF). Effects, optical flow, vector motion blur, and compositing run in 16-bit half-float (`Rgba16Float`) in `editor-gpu`.
 - **Rust ↔ TS parity**: Keep `crates/editor-core/src/project/io.rs` schemas, `keyframes-store.ts` easing math, and affine mask transforms aligned across Rust and TypeScript.
-- **Neutrality & origins**: Never add host-app brand names, private paths, or personal identifiers inside source files, docs, or tests (brand strings and extra guides inject via `EditorExtensions` and `EDITOR_MCP_*`). Register every new source file or directory in `ORIGINS.md` (`v2`, `0.1.11`, or `freecut`). Never add new `_legacy/` imports.
+- **Neutrality & origins**: Never add host-app brand names, private paths, or personal identifiers inside source files, docs, or tests (brand strings and extra guides inject via `EditorExtensions` and `EDITOR_MCP_*`). Register every new source file or directory in `ORIGINS.md` (`v2`, `0.1.11`, or `freecut`). Never recreate `_legacy/` (`LEGACY_FILE_CAP = 0`).
 - **10-locale i18n & hotkeys**: Add every new `t(...)` key across all 10 `desktop/packages/editor-ui/src/i18n/locales/partials/<lang>/` locales in the same commit, and register every new hotkey from `config/hotkeys.ts` in `hotkey-editor-sections.ts` + all 10 `partials/*/projects.json` files (enforced by unit tests).
 - **MCP server**: Keep tool schemas, guides, capabilities, and tests strictly English-only. Audio/frame/export paths use native Rust (`decodeAudioMono16k` / `editor audio-pcm`, `probe`, `frame`, `export`); never shell out to external `ffmpeg`, `ffprobe`, or `librosa`.
 - **Deterministic debugging**: Reproduce visual/timing bugs with `crates/editor-engine/tests/fixtures/testsrc2-256x144-30fps.mp4`, unit tests, `live.jsonl` forensic logs, and `addon.engineCounts()` (`threads`, `decoders`, `leases`) before testing on large 4K clips.

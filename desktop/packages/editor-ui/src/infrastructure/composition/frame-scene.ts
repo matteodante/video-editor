@@ -12,11 +12,11 @@ import { expandTextTransformToFitContent } from './text-layout'
 import {
   resolveAnimatedTransform,
   hasKeyframeAnimation,
-  resolveAnimatedTextItem,
-  applyMotionAnimationLayers,
-  applyMotionModifiers,
-} from '../deps/keyframes'
-import type { LinkedPropertyEvaluationContext } from '../deps/keyframes'
+  type LinkedPropertyEvaluationContext,
+} from '@/features/keyframes/utils/animated-transform-resolver'
+import { resolveAnimatedTextItem } from '@/features/keyframes/utils/animated-text-item'
+import { applyMotionAnimationLayers } from '@/features/keyframes/utils/motion-layer-eval'
+import { applyMotionModifiers } from '@/features/keyframes/utils/motion-modifier-eval'
 import { resolveTransitionFrameState, type TransitionFrameState } from './transition-scene'
 import {
   hasFrameInvalidation,

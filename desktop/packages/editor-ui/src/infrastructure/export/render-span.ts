@@ -1,7 +1,7 @@
 import type { CompositionItem, TimelineItem, VideoItem } from '@/types/timeline'
 import { exactSpeed, floorScaledFrames, frameToSeconds, toRate } from '@/studio/time'
 import { clipSourcePosition, type SpeedCurve } from '@/studio/speed'
-import { timelineToSourceFrames } from '@/_legacy/runtime/renderer/deps/timeline-frame-contract'
+import { timelineToSourceFrames } from '@/features/timeline/utils/source-calculations'
 
 interface ActiveTransitionSpan {
   transitionStart: number

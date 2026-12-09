@@ -1,12 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { VideoViewport, type Presented } from '@/VideoViewport'
-import {
-  buildCanonicalProjectSnapshot,
-  buildMinimalSessionPatch,
-  uiKeyframesToCanonical21,
-  type CanonicalProjectDoc,
-} from '@/features/timeline/stores/session-projection'
-import { useSessionStore } from '@/features/timeline/stores/session-store'
 import { useEditorExtensions } from '@/extensions'
 import type { HostBridge, StreamInfo } from '@editor/host-bridge'
 import { EDITOR_LAYOUT_CSS_VALUES } from '@/config/editor-layout'
@@ -35,16 +28,21 @@ import { usePowerWindowEditorStore } from '@/features/preview/stores/power-windo
 import { useSpatialEffectEditorStore } from '@/features/preview/stores/spatial-effect-editor-store'
 import { resolveGizmoWorldPreviewAsLocal } from '@/features/preview/utils/gizmo-world-preview'
 import {
+  buildCanonicalProjectSnapshot,
+  buildMinimalSessionPatch,
+  buildTimelineFromStores,
+  uiKeyframesToCanonical21,
   useCompositionNavigationStore,
+  useCompositionsStore,
   useItemsStore,
   useKeyframesStore,
+  useMarkersStore,
+  useSessionStore,
   useTimelineSettingsStore,
   useTransitionsStore,
+  type CanonicalProjectDoc,
 } from '@/features/preview/deps/timeline-store'
-import { useCompositionsStore } from '@/features/timeline/stores/compositions-store'
-import { useMarkersStore } from '@/features/timeline/stores/markers-store'
-import { buildTimelineFromStores } from '@/features/timeline/stores/timeline-persistence'
-import { useProjectStore } from '@/features/projects/stores/project-store'
+import { useProjectStore } from '@/features/preview/deps/projects-contract'
 import { useSettingsStore } from '@/features/preview/deps/settings'
 import { useMediaLibraryStore } from '@/features/preview/deps/media-library'
 import { proxyService } from '@/features/preview/deps/media-library-contract'

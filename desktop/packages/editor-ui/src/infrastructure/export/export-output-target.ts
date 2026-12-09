@@ -1,5 +1,5 @@
 import { openDestination, type ExportOutputDestination } from '@/studio/export-file/writable'
-import type { ClientContainer, ClientRenderResult } from './client-renderer'
+import type { ClientContainer, ClientRenderResult } from './client-export-settings'
 
 type MediabunnyModule = typeof import('mediabunny')
 

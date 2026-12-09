@@ -51,4 +51,13 @@ export {
   useWaveform,
 } from '@/features/timeline/contracts/preview'
 
+export {
+  buildMinimalSessionPatch,
+  buildCanonicalProjectSnapshot,
+  uiKeyframesToCanonical21,
+  type CanonicalProjectDoc,
+} from '@/features/timeline/stores/session-projection'
+export { useSessionStore } from '@/features/timeline/stores/session-store'
+export { buildTimelineFromStores } from '@/features/timeline/stores/timeline-persistence'
+export { useMarkersStore } from '@/features/timeline/stores/markers-store'
 export const importFilmstripCache = () => import('@/features/timeline/services/filmstrip-cache')

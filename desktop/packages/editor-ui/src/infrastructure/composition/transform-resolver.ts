@@ -11,7 +11,7 @@ import type {
   LottieItem,
   CompositionItem,
 } from '@/types/timeline'
-import { useMediaLibraryStore } from '@/_legacy/runtime/composition-runtime/deps/media-library-store'
+import { useMediaLibraryStore } from '@/features/media-library/stores/media-library-store'
 
 function buildCssTransform(rotation: number, transform?: TransformProperties): string | undefined {
   const transforms: string[] = []

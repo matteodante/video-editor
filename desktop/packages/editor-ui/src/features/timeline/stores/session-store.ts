@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { EditorCommand, JournalStatus, SessionBridge, SessionDelta } from '@editor/host-bridge'
+import { registerSessionContextSync } from './composition-navigation-store'
 import type { TimelineCommand } from './commands/types'
 import { formatTimelineCommandLabel } from './commands/labels'
 import { useTimelineSettingsStore } from './timeline-settings-store'
@@ -563,4 +564,8 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       return [...state.undoEntries, ...parked]
     },
   }
+})
+
+registerSessionContextSync((compositionId) => {
+  useSessionStore.getState().setActiveContext(compositionId)
 })

@@ -1,6 +1,6 @@
 import { blobUrlManager } from '@/infrastructure/browser/blob-url-manager'
 import { getMedia, updateMedia } from '@/infrastructure/storage'
-import { opfsService } from '@/_legacy/runtime/composition-runtime/deps/media-library-opfs'
+import { opfsService } from '@/features/media-library/services/opfs-service'
 import { createLogger } from '@/shared/logging/logger'
 import type { MediaMetadata } from '@/types/storage'
 import {

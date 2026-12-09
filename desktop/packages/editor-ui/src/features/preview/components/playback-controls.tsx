@@ -21,7 +21,7 @@ import {
   startRamPreviewSession,
   usePreviewCacheStore,
 } from '@/shared/state/preview-cache'
-import { useMarkersStore } from '@/features/timeline/stores/markers-store'
+import { useMarkersStore } from '@/features/preview/deps/timeline-store'
 import { usePreviewBridgeStore } from '@/shared/state/preview-bridge'
 import { EDITOR_LAYOUT_CSS_VALUES } from '@/config/editor-layout'
 import {

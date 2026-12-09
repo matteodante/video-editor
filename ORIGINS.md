@@ -83,9 +83,10 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `desktop/` | `v2` | HostBridge, Electron shell (`packages/electron-main`), standalone app shell (`apps/standalone`), build and boundary scripts |
 | `desktop/packages/mcp-server/` | `v2` | headless English-only 7-tool MCP stdio server (`catalog`, `search`, `probe`, `beats`, `run`, `frame`, `export`) |
 | `desktop/scripts/fontsource-woff2-only.ts` | `0.1.11` | `studio/src/studio/build/fontsource-woff2-only.ts` |
-| `desktop/packages/editor-ui/src/` | `freecut` | FreeCut's React UI, stores, commands, undo, i18n, promoted `infrastructure/` modules, and quarantined `_legacy/runtime/` (`walterlow/freecut`, MIT, notice kept in `desktop/packages/editor-ui/src/studio/licenses/FREECUT-LICENSE.txt`); Matteo Dante's edits in them are `AGPL-3.0-or-later` / Commercial |
+| `desktop/packages/editor-ui/src/` | `freecut` | FreeCut's React UI, stores, commands, i18n, and promoted `infrastructure/{audio,composition,export,storage,analysis,browser,gpu-effects,gpu-shared,gpu-transitions,interpolation,lottie,upscale}/` modules (`walterlow/freecut`, MIT, notice kept in `desktop/packages/editor-ui/src/studio/licenses/FREECUT-LICENSE.txt`); `_legacy/` removed (`0` files); Matteo Dante's edits in them are `AGPL-3.0-or-later` / Commercial |
 | `desktop/packages/editor-ui/src/VideoViewport.tsx` | `v2` | |
 | `desktop/packages/editor-ui/src/viewport/` | `v2` | |
+| `desktop/packages/editor-ui/src/features/preview/components/source-clock.tsx` | `v2` | lightweight React + `requestAnimationFrame` clock/player context replacing legacy player runtime |
 | `desktop/packages/editor-ui/src/features/timeline/stores/session-patch.ts` | `v2` | pure canonical `2.1` minimal patch and typed `EditorCommand` mapper |
 | `desktop/packages/editor-ui/src/features/timeline/stores/session-projection.ts` | `v2` | canonical `2.1` projection from UI stores and Rust `Session` hydration |
 | `desktop/packages/editor-ui/src/features/timeline/stores/session-store.ts` | `v2` | Rust `Session` command dispatch, undo/redo labels, and journal recovery state |

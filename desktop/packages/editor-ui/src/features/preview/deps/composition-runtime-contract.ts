@@ -1,10 +1,10 @@
 export {
   resolveTransform,
   getSourceDimensions,
-} from '@/_legacy/runtime/composition-runtime/utils/transform-resolver'
-export { resolveItemTransformAtFrame } from '@/_legacy/runtime/composition-runtime/utils/frame-scene'
-export type { PreviewPathVerticesOverride } from '@/_legacy/runtime/composition-runtime/utils/preview-path-override'
-export { expandTextTransformToFitContent } from '@/_legacy/runtime/composition-runtime/utils/text-layout'
+} from '@/infrastructure/composition/transform-resolver'
+export { resolveItemTransformAtFrame } from '@/infrastructure/composition/frame-scene'
+export type { PreviewPathVerticesOverride } from '@/infrastructure/composition/preview-path-override'
+export { expandTextTransformToFitContent } from '@/infrastructure/composition/text-layout'
 export {
   computeCornerPinHomography,
   invertCornerPinHomography,
@@ -12,7 +12,7 @@ export {
   resolveCornerPinTargetRect,
   resolveCornerPinForSize,
   withCornerPinReferenceSize,
-} from '@/_legacy/runtime/composition-runtime/utils/corner-pin'
-export { getBestDomVideoElementForItem } from '@/_legacy/runtime/composition-runtime/utils/dom-video-element-registry'
-export { getVideoTargetTimeSeconds } from '@/_legacy/runtime/composition-runtime/utils/video-timing'
-export { resolveTrackRenderState } from '@/_legacy/runtime/composition-runtime/utils/scene-assembly'
+} from '@/infrastructure/composition/corner-pin'
+export { getBestDomVideoElementForItem } from '@/infrastructure/composition/dom-video-element-registry'
+export { getVideoTargetTimeSeconds } from '@/infrastructure/composition/video-timing'
+export { resolveTrackRenderState } from '@/infrastructure/composition/scene-assembly'

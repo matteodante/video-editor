@@ -5,6 +5,7 @@ import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
 import { useMediaLibraryStore } from '@/features/media-library/stores/media-library-store'
 import { proxyService } from '@/features/media-library/services/proxy-service'
 import { useCompositionsStore } from '@/features/preview/deps/timeline-contract'
+import { uiKeyframesToCanonical21 } from '@/features/timeline/stores/session-patch'
 
 export interface CompositionRendererInstance {
   dispose(): void
@@ -19,16 +20,12 @@ export interface CompositionRendererInstance {
 }
 
 export {
-  SharedVideoExtractorPool,
-  type VideoFrameSource,
-} from '@/_legacy/runtime/renderer/shared-video-extractor'
-export {
   getItemRenderTimelineSpan,
   isFrameInsideSourceTimeRamp,
   resolveAATransitionRamps,
   resolveTransitionRenderTimelineSpan,
   resolveVideoRenderSourceTimeSeconds,
-} from '@/_legacy/runtime/renderer/render-span'
+} from '@/infrastructure/export/render-span'
 
 function buildNativeProjectJson(
   input: CompositionInputProps,
@@ -77,7 +74,7 @@ function buildNativeProjectJson(
   }
 
   const projectJson = JSON.stringify({
-    schemaVersion: 15,
+    schemaVersion: '2.1',
     id: 'inline-composition-preview',
     name: 'Inline Preview',
     metadata: {
@@ -93,8 +90,15 @@ function buildNativeProjectJson(
       tracks,
       items,
       transitions: input.transitions ?? [],
-      keyframes: input.keyframes ?? [],
-      compositions,
+      keyframes: uiKeyframesToCanonical21(input.keyframes ?? []),
+      compositions: compositions.map((comp) =>
+        Array.isArray((comp as { keyframes?: unknown[] }).keyframes)
+          ? {
+              ...comp,
+              keyframes: uiKeyframesToCanonical21((comp as { keyframes: unknown[] }).keyframes),
+            }
+          : comp,
+      ),
     },
   })
 

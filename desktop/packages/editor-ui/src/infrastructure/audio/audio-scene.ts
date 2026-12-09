@@ -4,8 +4,8 @@ import type { Transition } from '@/types/transition'
 import {
   timelineToSourceFrames,
   sourceToTimelineFrames,
-} from '@/_legacy/runtime/composition-runtime/deps/timeline'
-import { resolveTransitionWindowsForItems } from './scene-assembly'
+} from '@/features/timeline/utils/source-calculations'
+import { resolveTransitionWindowsForItems } from '@/infrastructure/composition/scene-assembly'
 import type { AudioClipFadeSpan } from '@/shared/utils/audio-fade-curve'
 import {
   appendResolvedAudioEqSources,

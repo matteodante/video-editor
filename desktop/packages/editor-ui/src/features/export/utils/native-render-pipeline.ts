@@ -33,7 +33,7 @@ import {
   type ClientRenderResult,
   type ClientVideoContainer,
   type RenderProgress,
-} from '@/_legacy/runtime/renderer/client-renderer'
+} from '@/infrastructure/export/client-export-settings'
 
 export interface NativeProjectPayload {
   projectJson: string

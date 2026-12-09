@@ -3,12 +3,17 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { builtinModules } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import {
+  CommentDirectiveType,
+  LanguageVariant,
+  SyntaxKind,
+  createScanner,
+} from 'typescript/unstable/ast'
+import { API } from 'typescript/unstable/sync'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
-export const LEGACY_FILE_CAP = 59
-
-const LEGACY_FRAME_ALLOWLIST = new Set([])
+export const LEGACY_FILE_CAP = 0
 
 const NON_ENGINE_FRAME_API_ALLOWLIST = new Map([
   ['packages/editor-ui/src/infrastructure/gpu-effects/effects-pipeline.ts', new Set(["the canvas's webgpu context"])],
@@ -16,87 +21,151 @@ const NON_ENGINE_FRAME_API_ALLOWLIST = new Map([
   ['packages/editor-ui/src/infrastructure/side-work/engine-probe.ts', new Set(['VideoFrame'])],
 ])
 
-export function stripComments(source) {
-  let out = ''
-  let i = 0
-  while (i < source.length) {
-    const c = source[i]
-    const next = source[i + 1]
-    if (c === '/' && next === '/') {
-      while (i < source.length && source[i] !== '\n') i++
-    } else if (c === '/' && next === '*') {
-      i += 2
-      while (i < source.length && !(source[i] === '*' && source[i + 1] === '/')) i++
-      i += 2
-    } else if (c === '"' || c === "'" || c === '`') {
-      const quote = c
-      out += c
-      i++
-      while (i < source.length && source[i] !== quote) {
-        if (source[i] === '\\') {
-          out += source[i]
-          i++
-        }
-        out += source[i]
-        i++
-      }
-      out += quote
-      i++
-    } else {
-      out += c
-      i++
-    }
-  }
-  return out
-}
+const AS_ANY_ALLOWLIST = new Set([
+  'packages/editor-ui/src/routeTree.gen.ts',
+  'packages/editor-ui/src/app/debug/project-debug.ts',
+  'packages/editor-ui/src/infrastructure/analysis/embeddings/clip-worker.ts',
+])
 
-function specifiers(code) {
-  const found = []
-  for (const re of [
-    /\bfrom\s*['"]([^'"]+)['"]/g,
-    /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
-    /\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
-    /^\s*import\s+['"]([^'"]+)['"]/gm,
-  ]) {
-    for (const m of code.matchAll(re)) found.push(m[1])
-  }
-  return found
-}
+const RAW_NETWORK_ALLOWLIST = new Set([
+  'packages/editor-ui/src/infrastructure/upscale/anime4k-upscaler.ts',
+  'packages/editor-ui/src/infrastructure/lottie/lottie-metadata.ts',
+  'packages/editor-ui/src/shared/utils/onnx-model-cache.ts',
+  'packages/editor-ui/src/features/lottie-browser/services/lottiefiles-api.ts',
+  'packages/editor-ui/src/features/preview/deps/export-contract.ts',
+  'packages/editor-ui/src/features/preview/components/playback-controls.tsx',
+  'packages/editor-ui/src/features/media-library/utils/audio-scrub-preview.ts',
+  'packages/editor-ui/src/features/media-library/services/media-transcription-service.ts',
+  'packages/editor-ui/src/features/media-library/services/media-processor-service.ts',
+  'packages/editor-ui/src/features/media-library/services/media-library-service.ts',
+  'packages/editor-ui/src/features/media-library/services/media-analysis-service.ts',
+  'packages/editor-ui/src/features/scene-browser/utils/lazy-thumb.ts',
+  'packages/editor-ui/src/features/timeline/services/waveform-cache.ts',
+  'packages/editor-ui/src/features/timeline/services/gif-frame-cache.ts',
+])
 
 const NODE_BUILTINS = new Set(builtinModules)
 const isShellModule = (spec) =>
   /^(electron(\/.*)?|@tauri-apps\/.*|node:.*|@editor\/electron-main(\/.*)?)$/.test(spec) ||
   NODE_BUILTINS.has(spec.split('/')[0])
-const SHELL_GLOBALS = [
-  /\bipcRenderer\b/,
-  /\bipcMain\b/,
-  /\bcontextBridge\b/,
-  /\bsharedTexture\b/,
-  /\bwindow\s*\.\s*electron\w*/,
-  /\bwindow\s*\[\s*['"`]electron\w*['"`]\s*\]/,
-  /\b__TAURI\w*/,
-  /\brequire\s*\(/,
-]
-const FRAME_APIS = [
-  [/\bsharedTexture\b/, 'sharedTexture'],
-  [/\bVideoFrame\b/, 'VideoFrame'],
-  [/\bimportExternalTexture\b/, 'importExternalTexture'],
-  [/getContext\s*\(\s*['"`]webgpu['"`]/, "the canvas's webgpu context"],
-  [/\b(?:host|bridge|editorHost)\s*\.\s*frames\b/, "the HostBridge's frame stream"],
-]
+
+const PLACEHOLDER_RE = /\b(?:TODO|FIXME|not implemented|placeholder)\b/i
+
+function scanSourceTokens(rel, source, onToken) {
+  const variant = /\.(tsx|jsx)$/.test(rel) ? LanguageVariant.JSX : LanguageVariant.Standard
+  const scanner = createScanner(true, variant, source)
+  let prevPos = -1
+  let tok
+  while ((tok = scanner.scan()) !== SyntaxKind.EndOfFile) {
+    const start = scanner.getTokenStart()
+    const end = scanner.getTokenEnd()
+    if (end <= prevPos) break
+    prevPos = end
+    const value =
+      tok === SyntaxKind.StringLiteral || tok === SyntaxKind.NoSubstitutionTemplateLiteral
+        ? scanner.getTokenValue()
+        : scanner.getTokenText()
+    onToken({ kind: tok, value, start, end })
+  }
+  return (scanner.getCommentDirectives() ?? []).some(
+    (d) => d.type === CommentDirectiveType.Ignore,
+  )
+}
+
+function scanSource(rel, source) {
+  const tokens = []
+  const hasTsIgnore = scanSourceTokens(rel, source, (t) => tokens.push(t))
+  return { tokens, hasTsIgnore }
+}
+
+const isStringTok = (t) =>
+  t && (t.kind === SyntaxKind.StringLiteral || t.kind === SyntaxKind.NoSubstitutionTemplateLiteral)
+
+function extractSpecifiers(tokens) {
+  const found = []
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i]
+    // import '...' / import ... from '...' / export ... from '...'
+    if (t.kind === SyntaxKind.ImportKeyword || t.kind === SyntaxKind.ExportKeyword) {
+      if (tokens[i + 1]?.kind === SyntaxKind.OpenParenToken && isStringTok(tokens[i + 2])) {
+        found.push(tokens[i + 2].value)
+        continue
+      }
+      if (t.kind === SyntaxKind.ImportKeyword && isStringTok(tokens[i + 1])) {
+        found.push(tokens[i + 1].value)
+        continue
+      }
+      for (let j = i + 1; j < tokens.length; j++) {
+        if (tokens[j].kind === SyntaxKind.SemicolonToken) break
+        if (tokens[j].kind === SyntaxKind.FromKeyword && isStringTok(tokens[j + 1])) {
+          found.push(tokens[j + 1].value)
+          break
+        }
+        if (
+          (tokens[j].kind === SyntaxKind.ImportKeyword || tokens[j].kind === SyntaxKind.ExportKeyword) &&
+          tokens[j].start !== t.start
+        ) {
+          break
+        }
+      }
+    }
+    // require('...') or process.getBuiltinModule('...')
+    if (
+      (t.kind === SyntaxKind.RequireKeyword ||
+        (t.kind === SyntaxKind.Identifier && t.value === 'require') ||
+        (t.kind === SyntaxKind.Identifier && t.value === 'getBuiltinModule')) &&
+      tokens[i + 1]?.kind === SyntaxKind.OpenParenToken &&
+      isStringTok(tokens[i + 2])
+    ) {
+      found.push(tokens[i + 2].value)
+    }
+  }
+  return found
+}
+
+export function checkPlaceholderHandlers(rel, source, tokens) {
+  if (!PLACEHOLDER_RE.test(source)) return []
+  const resolvedTokens = tokens ?? scanSource(rel, source).tokens
+  const problems = []
+  for (let i = 0; i < resolvedTokens.length; i++) {
+    const t = resolvedTokens[i]
+    if (
+      t.kind === SyntaxKind.Identifier &&
+      /^on[A-Z]/.test(t.value) &&
+      resolvedTokens[i + 1]?.kind === SyntaxKind.EqualsToken &&
+      resolvedTokens[i + 2]?.kind === SyntaxKind.OpenBraceToken
+    ) {
+      let depth = 1
+      let j = i + 3
+      while (j < resolvedTokens.length && depth > 0) {
+        if (resolvedTokens[j].kind === SyntaxKind.OpenBraceToken) depth++
+        else if (resolvedTokens[j].kind === SyntaxKind.CloseBraceToken) depth--
+        j++
+      }
+      const endOffset = resolvedTokens[Math.min(j - 1, resolvedTokens.length - 1)]?.end ?? t.end
+      const slice = source.slice(t.start, endOffset)
+      if (PLACEHOLDER_RE.test(slice)) {
+        problems.push(`${rel}: placeholder comment inside handler ${t.value}: remove TODO/FIXME/not implemented placeholder`)
+      }
+    }
+  }
+  return problems
+}
 
 export function problemsIn(rel, source) {
-  const code = stripComments(source)
+  const { tokens, hasTsIgnore } = scanSource(rel, source)
   const problems = []
   const inUi = rel.startsWith('packages/editor-ui/')
+  const inUiSrc = rel.startsWith('packages/editor-ui/src/')
   const inBridge = rel.startsWith('packages/host-bridge/')
   const inShell = rel.startsWith('packages/electron-main/') || rel.includes('/electron/')
   const inMcpServer = rel.startsWith('packages/mcp-server/')
   const inViewport =
     rel === 'packages/editor-ui/src/VideoViewport.tsx' ||
     rel.startsWith('packages/editor-ui/src/viewport/')
-  const inLegacy = rel.startsWith('packages/editor-ui/src/_legacy/')
-  for (const spec of specifiers(code)) {
+  const isTestFile = /\.(test|spec)\.[cm]?[jt]sx?$/.test(rel) || rel.includes('/test-') || rel.includes('test-helpers')
+
+  for (const spec of extractSpecifiers(tokens)) {
     if (/^electron(\/|$)/.test(spec) && !inShell) {
       problems.push(`${rel}: imports ${spec}: Electron is imported only in @editor/electron-main (rule 1)`)
     } else if ((inUi || inBridge) && isShellModule(spec)) {
@@ -105,23 +174,108 @@ export function problemsIn(rel, source) {
       problems.push(`${rel}: imports ${spec}: mcp-server must execute mutations via Rust editor-cli, never node:vm`)
     }
   }
-  if (inMcpServer && /\bgetBuiltinModule\s*\(\s*['"`](?:node:)?vm['"`]\s*\)/.test(code)) {
-    problems.push(`${rel}: loads node:vm via getBuiltinModule: mcp-server must execute mutations via Rust editor-cli`)
-  }
+
   if (inUi || inBridge) {
-    for (const re of SHELL_GLOBALS) {
-      const m = code.match(re)
-      if (m) problems.push(`${rel}: uses ${m[0].trim()}: the UI reaches the system only through HostBridge (rule 1)`)
-    }
-  }
-  if (inUi && !inViewport && !inLegacy && !LEGACY_FRAME_ALLOWLIST.has(rel)) {
-    const allowedFrameApis = NON_ENGINE_FRAME_API_ALLOWLIST.get(rel)
-    for (const [re, what] of FRAME_APIS) {
-      if (re.test(code) && !allowedFrameApis?.has(what)) {
-        problems.push(`${rel}: touches ${what}: only <VideoViewport/> receives and draws the engine's frames (rule 2)`)
+    for (let i = 0; i < tokens.length; i++) {
+      const t = tokens[i]
+      if (t.kind === SyntaxKind.Identifier) {
+        if (t.value === 'ipcRenderer' || t.value === 'ipcMain' || t.value === 'contextBridge' || t.value === 'sharedTexture') {
+          problems.push(`${rel}: uses ${t.value}: the UI reaches the system only through HostBridge (rule 1)`)
+        } else if (/^__TAURI/.test(t.value)) {
+          problems.push(`${rel}: uses ${t.value}: the UI reaches the system only through HostBridge (rule 1)`)
+        } else if (t.value === 'require' && tokens[i + 1]?.kind === SyntaxKind.OpenParenToken) {
+          problems.push(`${rel}: uses require(: the UI reaches the system only through HostBridge (rule 1)`)
+        } else if (t.value === 'window') {
+          if (tokens[i + 1]?.kind === SyntaxKind.DotToken && /^electron/i.test(tokens[i + 2]?.value ?? '')) {
+            problems.push(`${rel}: uses window.${tokens[i + 2].value}: the UI reaches the system only through HostBridge (rule 1)`)
+          } else if (
+            tokens[i + 1]?.kind === SyntaxKind.OpenBracketToken &&
+            isStringTok(tokens[i + 2]) &&
+            /^electron/i.test(tokens[i + 2].value)
+          ) {
+            problems.push(`${rel}: uses window['${tokens[i + 2].value}']: the UI reaches the system only through HostBridge (rule 1)`)
+          }
+        }
+      } else if (t.kind === SyntaxKind.RequireKeyword && tokens[i + 1]?.kind === SyntaxKind.OpenParenToken) {
+        problems.push(`${rel}: uses require(: the UI reaches the system only through HostBridge (rule 1)`)
       }
     }
   }
+
+  if (inUi && !inViewport) {
+    const allowedFrameApis = NON_ENGINE_FRAME_API_ALLOWLIST.get(rel)
+    const seenFrame = new Set()
+    const flagFrame = (what) => {
+      if (!allowedFrameApis?.has(what) && !seenFrame.has(what)) {
+        seenFrame.add(what)
+        problems.push(`${rel}: touches ${what}: only <VideoViewport/> receives and draws the engine's frames (rule 2)`)
+      }
+    }
+    for (let i = 0; i < tokens.length; i++) {
+      const t = tokens[i]
+      if (t.kind === SyntaxKind.Identifier) {
+        if (t.value === 'sharedTexture') flagFrame('sharedTexture')
+        else if (t.value === 'VideoFrame') flagFrame('VideoFrame')
+        else if (t.value === 'importExternalTexture') flagFrame('importExternalTexture')
+        else if (
+          t.value === 'getContext' &&
+          tokens[i + 1]?.kind === SyntaxKind.OpenParenToken &&
+          isStringTok(tokens[i + 2]) &&
+          tokens[i + 2].value === 'webgpu'
+        ) {
+          flagFrame("the canvas's webgpu context")
+        } else if (
+          (t.value === 'host' || t.value === 'bridge' || t.value === 'editorHost') &&
+          tokens[i + 1]?.kind === SyntaxKind.DotToken &&
+          tokens[i + 2]?.value === 'frames'
+        ) {
+          flagFrame("the HostBridge's frame stream")
+        }
+      }
+    }
+  }
+
+  if (inUiSrc && hasTsIgnore) {
+    problems.push(`${rel}: uses @ts-ignore: fix types cleanly instead of suppressing TypeScript`)
+  }
+
+  if (inUiSrc && !isTestFile && !AS_ANY_ALLOWLIST.has(rel)) {
+    for (let i = 0; i < tokens.length; i++) {
+      if (tokens[i].kind === SyntaxKind.AsKeyword && tokens[i + 1]?.kind === SyntaxKind.AnyKeyword) {
+        problems.push(`${rel}: uses 'as any': strengthen types instead of casting to any`)
+        break
+      }
+    }
+  }
+
+  if (inUiSrc && !isTestFile && !RAW_NETWORK_ALLOWLIST.has(rel)) {
+    for (let i = 0; i < tokens.length; i++) {
+      const t = tokens[i]
+      const prev = tokens[i - 1]
+      if (
+        t.kind === SyntaxKind.Identifier &&
+        t.value === 'fetch' &&
+        prev?.kind !== SyntaxKind.DotToken &&
+        tokens[i + 1]?.kind === SyntaxKind.OpenParenToken
+      ) {
+        problems.push(`${rel}: calls raw fetch(): route HTTP calls through the dedicated UI/host client`)
+        break
+      }
+      if (
+        t.kind === SyntaxKind.NewKeyword &&
+        tokens[i + 1]?.kind === SyntaxKind.Identifier &&
+        (tokens[i + 1].value === 'WebSocket' || tokens[i + 1].value === 'XMLHttpRequest')
+      ) {
+        problems.push(`${rel}: constructs ${tokens[i + 1].value}: use HostBridge instead of raw sockets/XHR`)
+        break
+      }
+    }
+  }
+
+  if (inUiSrc && !isTestFile) {
+    problems.push(...checkPlaceholderHandlers(rel, source, tokens))
+  }
+
   return problems
 }
 
@@ -129,8 +283,10 @@ export function productIsolationProblemsIn(rel, source) {
   const inVideoEditor = rel.startsWith('video-editor/')
   const inDroneClean = rel.startsWith('droneclean/')
   if (!inVideoEditor && !inDroneClean) return []
+  if (!source.includes('studio') && !source.includes('droneclean') && !source.includes('@dc')) return []
+  const { tokens } = scanSource(rel, source)
   const problems = []
-  for (const spec of specifiers(stripComments(source))) {
+  for (const spec of extractSpecifiers(tokens)) {
     if (/(^|\/)\.\.\/.*studio\//.test(spec) || spec.startsWith('studio/')) {
       problems.push(`${rel}: imports ${spec}: 0.1.11's root studio/ sources stay out of the v2 product (rule 3)`)
     }
@@ -141,7 +297,118 @@ export function productIsolationProblemsIn(rel, source) {
   return problems
 }
 
+export function findCycles(edgeMap) {
+  const vis = new Map()
+  const cycles = []
+  function dfs(u, chain) {
+    vis.set(u, 1)
+    for (const v of edgeMap.get(u) ?? []) {
+      if (vis.get(v) === 1) {
+        const idx = chain.indexOf(v)
+        cycles.push(idx >= 0 ? [...chain.slice(idx), v] : [u, v])
+      } else if (!vis.get(v)) {
+        dfs(v, [...chain, v])
+      }
+    }
+    vis.set(u, 2)
+  }
+  for (const k of edgeMap.keys()) {
+    if (!vis.get(k)) dfs(k, [k])
+  }
+  return cycles
+}
+
+function resolveUiImport(uiSrc, fromFile, spec) {
+  let base = null
+  if (spec.startsWith('@/')) {
+    base = path.join(uiSrc, spec.slice(2))
+  } else if (spec.startsWith('./') || spec.startsWith('../')) {
+    base = path.resolve(path.dirname(fromFile), spec)
+  } else {
+    return null
+  }
+  for (const ext of ['', '.ts', '.tsx', '.js', '.jsx', '/index.ts', '/index.tsx']) {
+    const cand = path.normalize(base + ext)
+    if (existsSync(cand) && statSync(cand).isFile()) return cand.replace(/\\/g, '/')
+  }
+  return null
+}
+
+function checkTypeScriptAstGraph() {
+  const problems = []
+  const uiSrc = path.join(root, 'packages/editor-ui/src')
+  const api = new API({ cwd: root })
+  try {
+    const snapshot = api.updateSnapshot({ openProject: path.join(root, 'tsconfig.ui.json') })
+    const prog = snapshot.getProjects()[0]?.program
+    if (!prog) return ['check-boundaries: failed to open tsconfig.ui.json program']
+    const names = prog
+      .getSourceFileNames()
+      .filter((n) => n.replace(/\\/g, '/').includes('/packages/editor-ui/src/'))
+
+    const runtimeEdges = new Map()
+    const featOf = (p) => {
+      const m = /packages\/editor-ui\/src\/features\/([^/]+)\//.exec(p.replace(/\\/g, '/'))
+      return m ? m[1] : null
+    }
+
+    for (const file of names) {
+      const sf = prog.getSourceFile(file)
+      if (!sf) continue
+      const normFile = file.replace(/\\/g, '/')
+      const relFromUi = path.relative(uiSrc, normFile).replace(/\\/g, '/')
+      const fromFeat = featOf(normFile)
+      const isTestFile = /\.(test|spec)\.[cm]?[jt]sx?$/.test(normFile) || normFile.includes('test-helpers')
+      const isDepsFile = /\/features\/[^/]+\/(?:deps|contracts)\//.test(normFile)
+      const edges = new Set()
+      runtimeEdges.set(normFile, edges)
+
+      const stack = [sf]
+      while (stack.length) {
+        const n = stack.pop()
+        if (!n) continue
+        if (n.kind === SyntaxKind.ImportDeclaration || n.kind === SyntaxKind.ExportDeclaration) {
+          const spec = n.moduleSpecifier?.text
+          const isTypeOnly = Boolean(n.importClause?.isTypeOnly || n.isTypeOnly)
+          if (spec) {
+            const resolved = resolveUiImport(uiSrc, normFile, spec)
+            if (resolved) {
+              if (!isTypeOnly) edges.add(resolved)
+              const toFeat = featOf(resolved)
+              if (
+                !isTestFile &&
+                !isDepsFile &&
+                fromFeat &&
+                toFeat &&
+                toFeat !== fromFeat &&
+                !resolved.endsWith(`/features/${toFeat}/index.ts`)
+              ) {
+                problems.push(
+                  `packages/editor-ui/src/${relFromUi}: imports ${spec} bypassing deps/ or index.ts`,
+                )
+              }
+            }
+          }
+        }
+        n.forEachChild((c) => {
+          stack.push(c)
+        })
+      }
+    }
+
+    const cycles = findCycles(runtimeEdges)
+    for (const cycle of cycles) {
+      const short = cycle.map((p) => path.relative(uiSrc, p).replace(/\\/g, '/')).join(' -> ')
+      problems.push(`runtime import cycle detected: ${short}`)
+    }
+  } finally {
+    api.close()
+  }
+  return problems
+}
+
 function sources(dir) {
+  if (!existsSync(dir)) return []
   const out = []
   for (const name of readdirSync(dir)) {
     if (['node_modules', 'out', 'target', 'vendor', 'dist'].includes(name)) continue
@@ -189,8 +456,15 @@ function selfTest() {
     ['packages/editor-ui/src/infrastructure/gpu-effects/effects-pipeline.ts', "canvas.getContext('webgpu'); sharedTexture.importSharedTexture(x)\n", 2],
     ['packages/editor-ui/src/infrastructure/gpu-transitions/transition-pipeline.ts', "canvas.getContext('webgpu')\n", 0],
     ['packages/editor-ui/src/infrastructure/gpu-transitions/transition-pipeline.ts', "canvas.getContext('webgpu'); host.frames.subscribe(f)\n", 1],
-    ['packages/editor-ui/src/infrastructure/side-work/engine-probe.ts', "const f: VideoFrame = x\n", 0],
-    ['packages/editor-ui/src/infrastructure/side-work/engine-probe.ts', "const f: VideoFrame = x; host.frames.subscribe(f)\n", 1],
+    ['packages/editor-ui/src/infrastructure/side-work/engine-probe.ts', 'const f: VideoFrame = x\n', 0],
+    ['packages/editor-ui/src/infrastructure/side-work/engine-probe.ts', 'const f: VideoFrame = x; host.frames.subscribe(f)\n', 1],
+    // AST-specific cases added in PR-07
+    ['packages/editor-ui/src/Panel.tsx', "const label = 'VideoFrame ipcRenderer sharedTexture'\n", 0],
+    ['packages/editor-ui/src/Panel.tsx', '// @ts-ignore\nconst x = 1\n', 1],
+    ['packages/editor-ui/src/Panel.tsx', 'const x = value as any\n', 1],
+    ['packages/editor-ui/src/Panel.tsx', "await fetch('https://example.com')\n", 1],
+    ['packages/editor-ui/src/Panel.tsx', 'const ws = new WebSocket("ws://localhost:1234")\n', 1],
+    ['packages/editor-ui/src/Panel.tsx', 'const el = <button onClick={() => { /* TODO */ }} />\n', 1],
   ]
   const isolationCases = [
     ['video-editor/desktop/packages/editor-ui/src/Panel.tsx', "import { x } from '../../../../../../studio/src/types/timeline'\n", 1],
@@ -201,6 +475,7 @@ function selfTest() {
     ['video-editor/desktop/packages/editor-ui/src/Panel.tsx', "import { useItemsStore } from '@/features/timeline/stores/items-store'\n", 0],
     ['tools/plan-fixture.ts', "import { plan } from '../../studio/src/studio/motion-blur/plan'\n", 0],
   ]
+
   let failed = 0
   for (const [rel, source, expected] of isolationCases) {
     const got = productIsolationProblemsIn(rel, source).length
@@ -216,20 +491,40 @@ function selfTest() {
       console.error(`self-test: ${rel} with ${JSON.stringify(source)}: ${got} problems, expected ${expected}`)
     }
   }
+
+  const acyclic = new Map([
+    ['a.ts', ['b.ts']],
+    ['b.ts', ['c.ts']],
+  ])
+  const cyclic = new Map([
+    ['a.ts', ['b.ts']],
+    ['b.ts', ['a.ts']],
+  ])
+  if (findCycles(acyclic).length !== 0 || findCycles(cyclic).length !== 1 || LEGACY_FILE_CAP !== 0) {
+    failed++
+    console.error('self-test: cycle/cap check failed')
+  }
+
+  const totalCases = cases.length + isolationCases.length + 1
   if (failed) {
-    console.error(`check-boundaries self-test: ${failed} of ${cases.length + isolationCases.length} cases wrong`)
+    console.error(`check-boundaries self-test: ${failed} of ${totalCases} cases wrong`)
     process.exit(1)
   }
-  console.log(`check-boundaries self-test: ${cases.length + isolationCases.length} cases ok`)
+  console.log(`check-boundaries self-test: ${totalCases} cases ok (TS AST + scanner)`)
 }
 
-if (process.argv.includes('--self-test')) {
+const isEntrypoint =
+  Boolean(process.argv[1]) && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+
+if (isEntrypoint && process.argv.includes('--self-test')) {
   selfTest()
-} else {
+} else if (isEntrypoint) {
   const files = sources(path.join(root, 'packages'))
   const problems = files.flatMap((file) =>
     problemsIn(path.relative(root, file).split(path.sep).join('/'), readFileSync(file, 'utf8')),
   )
+  problems.push(...checkTypeScriptAstGraph())
+
   const repoRoot = path.resolve(root, '..')
   const v2 = path.resolve(repoRoot, '..')
   const self = fileURLToPath(import.meta.url)
@@ -250,8 +545,8 @@ if (process.argv.includes('--self-test')) {
   )
   const legacyDir = path.join(root, 'packages/editor-ui/src/_legacy')
   const legacyCount = sources(legacyDir).length
-  if (legacyCount > LEGACY_FILE_CAP) {
-    problems.push(`packages/editor-ui/src/_legacy/ has ${legacyCount} files, exceeding ratchet cap ${LEGACY_FILE_CAP} (rule 4)`)
+  if (legacyCount > LEGACY_FILE_CAP || existsSync(legacyDir)) {
+    problems.push(`packages/editor-ui/src/_legacy/ must be deleted (${legacyCount} files, cap ${LEGACY_FILE_CAP})`)
   }
   for (const p of problems) console.error(p)
   if (problems.length) {
@@ -259,6 +554,6 @@ if (process.argv.includes('--self-test')) {
     process.exit(1)
   }
   console.log(
-    `check-boundaries: ${files.length} files, UI boundaries hold; ${product.length} product files isolated (AGPL-3.0/GPL + no studio/); _legacy ratchet ${legacyCount}/${LEGACY_FILE_CAP}`,
+    `check-boundaries (TS AST): ${files.length} files, UI boundaries hold (0 cycles, 0 feature bypasses); ${product.length} product files isolated; _legacy ${legacyCount}/${LEGACY_FILE_CAP}`,
   )
 }

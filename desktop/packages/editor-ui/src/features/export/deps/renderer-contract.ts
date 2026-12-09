@@ -5,7 +5,7 @@ export type {
   ClientRenderResult,
   ClientVideoContainer,
   RenderProgress,
-} from '@/_legacy/runtime/renderer/client-renderer'
+} from '@/infrastructure/export/client-export-settings'
 export {
   estimateFileSize,
   formatBytes,
@@ -20,8 +20,8 @@ export {
   mapToClientSettings,
   selectFallbackVideoCodec,
   validateSettings,
-} from '@/_legacy/runtime/renderer/client-renderer'
-export { normalizeVideoCodec, resolveVideoBitrate } from '@/_legacy/runtime/renderer/video-bitrate'
+} from '@/infrastructure/export/client-export-settings'
+export { normalizeVideoCodec, resolveVideoBitrate } from '@/infrastructure/export/video-bitrate'
 export {
   buildNativeProjectPayload,
   isExtendedSettings,
@@ -29,7 +29,7 @@ export {
   resolveClientSettings,
   runRender,
 } from '../utils/native-render-pipeline'
-export { buildTranscriptSubtitleCues } from '@/_legacy/runtime/renderer/embedded-subtitle-export'
-export { releaseTemporaryExportOutput } from '@/_legacy/runtime/renderer/export-output-target'
+export { buildTranscriptSubtitleCues } from '@/infrastructure/export/embedded-subtitle-export'
+export { releaseTemporaryExportOutput } from '@/infrastructure/export/export-output-target'
 export { chooseExportDestination, writeBlobToDestination, containerForMimeType } from '@/studio/export-file/destination'
 export type { ExportDestination } from '@/studio/export-file/destination'

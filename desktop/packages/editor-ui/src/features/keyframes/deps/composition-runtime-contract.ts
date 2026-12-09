@@ -1,6 +1,6 @@
 export {
   resolveTransform,
   getSourceDimensions,
-} from '@/_legacy/runtime/composition-runtime/utils/transform-resolver'
-export { expandTextTransformToFitContent } from '@/_legacy/runtime/composition-runtime/utils/text-layout'
-export { hasCornerPin } from '@/_legacy/runtime/composition-runtime/utils/corner-pin'
+} from '@/infrastructure/composition/transform-resolver'
+export { expandTextTransformToFitContent } from '@/infrastructure/composition/text-layout'
+export { hasCornerPin } from '@/infrastructure/composition/corner-pin'
