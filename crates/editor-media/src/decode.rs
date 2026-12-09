@@ -628,6 +628,8 @@ impl VideoDecoder {
         backend: Option<Backend>,
         max_held_surfaces: usize,
     ) -> Result<Self, DecodeError> {
+        #[cfg(not(windows))]
+        let _ = max_held_surfaces;
         checked_build()?;
         let c_path = CString::new(path.to_string_lossy().as_bytes())
             .map_err(|_| plain_error("open", "path has a NUL"))?;
