@@ -9,7 +9,7 @@ Dual-licensed (`AGPL-3.0-or-later` / Commercial) native desktop video editor (`C
 - `desktop/packages/electron-main/`: Electron shell (`SurfaceTable`, isolated `utilityProcess` engine host)
 - `desktop/packages/mcp-server/`: English-only 7-tool MCP stdio server (`catalog`, `search`, `probe`, `beats`, `run`, `frame`, `export`)
 - `desktop/apps/standalone/`: Standalone desktop app shell and packagers
-- `scripts/`: Vendored LGPL FFmpeg builders (`build-ffmpeg-shared.sh`, `build-ffmpeg-shared-win.sh`), `fetch-dxc.sh`, benchmarks
+- `scripts/`: Vendored LGPL FFmpeg builders (`build-ffmpeg-shared.sh`, `build-ffmpeg-shared-win.sh`; codec library pins in `ffmpeg-codec-libs.sh`), `fetch-dxc.sh`, benchmarks
 - `xtask/`: Workspace checks (`cargo xtask verify`, `cargo xtask check-boundaries`)
 - `.agents/skills/verify-editor/SKILL.md`: End-to-end verification harness (`doctor`, `drive-render`, `drive-mcp`, `cleanup`)
 - `skills/video-editor/SKILL.md`: External user-facing MCP skill for driving Video Editor over stdio
@@ -44,7 +44,7 @@ npm --prefix desktop run check                          # TypeScript + Vitest + 
 npm --prefix desktop run test:e2e-smoke                 # Electron CDP smoke test (requires `apps/standalone` build)
 npm --prefix desktop/packages/mcp-server test           # MCP unit + stdio integration tests
 npm --prefix desktop/apps/standalone run build:addon    # rebuild release dist/editor_bridge.node native addon (export EDITOR_FFMPEG_LIBDIR on macOS for release bench scripts)
-sh scripts/build-ffmpeg-shared.sh                       # build vendored LGPL FFmpeg shared libs (macOS; *-win.sh + fetch-dxc.sh on Windows)
+sh scripts/build-ffmpeg-shared.sh                       # build vendored LGPL FFmpeg shared libs with libvpx/dav1d/SVT-AV1/Opus (macOS, needs cmake meson ninja pkg-config; *-win.sh + fetch-dxc.sh on Windows)
 ```
 
 Preserve existing line endings per `.gitattributes` (`* -text`; LF for new files and shell scripts).
