@@ -12,6 +12,19 @@ use std::sync::Mutex;
 
 static VIDEO_TEST_LOCK: Mutex<()> = Mutex::new(());
 
+/// Waits for the lookahead worker instead of sleeping a fixed time: its decode thread shares the machine with the
+/// rest of the suite.
+fn wait_for_prewarm(videos: &Videos, layer: &str, media: &str) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !videos.prewarm_ready(layer, media) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "lookahead prewarm for {layer} was not ready within 10 s"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
 const PROJECT: &str = r##"{"schemaVersion": "2.1", "id": "p", "name": "p",
   "metadata": {"width": 256, "height": 144, "fps": 30, "backgroundColor": "#000000"},
   "timeline": {"tracks": [{"id": "track-0", "kind": "video", "visible": true, "solo": false, "order": 0, "items": []}],
@@ -238,7 +251,7 @@ fn lookahead_prewarm_mismatch_does_not_poison_clip_offline() {
     // Old code dropped first_frame on !matches_start, then advance(1.035) returned Advance::Same
     // with held == None, permanently poisoning media "m" as offline!
     videos.prewarm_upcoming(&[("layer1".into(), "m".into(), 1.0)]);
-    std::thread::sleep(std::time::Duration::from_millis(120));
+    wait_for_prewarm(&videos, "layer1", "m");
 
     let mut enc = gpu.device.create_command_encoder(&Default::default());
     let f1 = videos
@@ -258,7 +271,7 @@ fn lookahead_prewarm_mismatch_does_not_poison_clip_offline() {
 
     // Case 2: Prewarm at 1.0s, then request an EARLIER timestamp 0.5s.
     videos.prewarm_upcoming(&[("layer2".into(), "m".into(), 1.0)]);
-    std::thread::sleep(std::time::Duration::from_millis(120));
+    wait_for_prewarm(&videos, "layer2", "m");
     let mut enc2 = gpu.device.create_command_encoder(&Default::default());
     let f2 = videos
         .frame(&mut enc2, "layer2", "m", 0.5)
@@ -273,7 +286,7 @@ fn lookahead_prewarm_mismatch_does_not_poison_clip_offline() {
 
     // Case 3: Prewarm at the last frame (1.80s, ahead == None), then request 1.82s.
     videos.prewarm_upcoming(&[("layer3".into(), "m".into(), 1.80)]);
-    std::thread::sleep(std::time::Duration::from_millis(120));
+    wait_for_prewarm(&videos, "layer3", "m");
     let mut enc3 = gpu.device.create_command_encoder(&Default::default());
     let f3 = videos
         .frame(&mut enc3, "layer3", "m", 1.82)

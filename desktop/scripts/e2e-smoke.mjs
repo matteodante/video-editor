@@ -655,22 +655,27 @@ async function measurePreviewViewport(cdp) {
   let lastStats = { width: Math.round(rect.width), height: Math.round(rect.height), meanLuma: 0, lumaStdDev: 0, nonBlackPct: 0, maxLuma: 0 }
   while (Date.now() < deadline) {
     await sleep(250)
-    const shot = await cdp.send('Page.captureScreenshot', {
-      format: 'png',
-      clip: { x: rect.x, y: rect.y, width: rect.width, height: rect.height, scale: 1 },
-    })
+    // Capture the whole page and crop in the page: on macOS a capture with `clip` returns the engine surface all
+    // black while the same frame in a full-page capture is correct.
+    const shot = await cdp.send('Page.captureScreenshot', { format: 'png' })
     lastStats = await cdp.evalValue(`(async () => {
     const bin = atob(${JSON.stringify(shot.data)});
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
-    const w = Math.min(bmp.width, 160);
-    const h = Math.min(bmp.height, 90);
+    const scaleX = bmp.width / window.innerWidth;
+    const scaleY = bmp.height / window.innerHeight;
+    const sx = ${rect.x} * scaleX;
+    const sy = ${rect.y} * scaleY;
+    const sw = ${rect.width} * scaleX;
+    const sh = ${rect.height} * scaleY;
+    const w = Math.min(Math.round(sw), 160);
+    const h = Math.min(Math.round(sh), 90);
     const canvas = document.createElement('canvas');
     canvas.width = w;
     canvas.height = h;
     const ctx = canvas.getContext('2d');
-    ctx.drawImage(bmp, 0, 0, w, h);
+    ctx.drawImage(bmp, sx, sy, sw, sh, 0, 0, w, h);
     bmp.close();
     const data = ctx.getImageData(0, 0, w, h).data;
     const count = w * h;

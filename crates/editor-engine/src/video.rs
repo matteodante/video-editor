@@ -420,6 +420,15 @@ impl<'a> Videos<'a> {
         self.prewarm_hits.get()
     }
 
+    /// Whether the lookahead worker has finished opening the stream queued by `prewarm_upcoming` for this layer.
+    pub fn prewarm_ready(&self, layer_id: &str, media_id: &str) -> bool {
+        let key = format!("{media_id}\u{0}{layer_id}");
+        self.lookahead.borrow().as_ref().is_some_and(|worker| {
+            let state = worker.shared.0.lock().unwrap_or_else(|e| e.into_inner());
+            state.ready.contains_key(&key)
+        })
+    }
+
     pub fn with_idle_close(mut self, frames: usize) -> Self {
         self.idle_close = Some(frames.max(1));
         self
