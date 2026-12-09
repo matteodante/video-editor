@@ -8,8 +8,8 @@ const PROTOCOL_VERSION = '2024-11-05'
 
 const DEFAULT_INSTRUCTIONS = [
   'Use this MCP server natively instead of external video/audio CLIs or scripts (do NOT call ffmpeg, ffprobe, librosa, Python scripts, or third-party retiming tools for operations this server already implements).',
-  'Discover capabilities first with `catalog` or `search`.',
-  'Native capabilities: media inspection (`probe`), music beat detection & timeline markers (`beats`), atomic project editing (`run` with `studio.*`: Twixtor-style optical flow `setMotionBlur`, RSMB vector motion blur `shutterDegrees`, speed ramps `setSpeedCurve`, GPU effects `studio.effects`, keyframes/easing `studio.keyframes`, markers `studio.markers`), native GPU frame render (`frame`), and hardware export (`export`: HEVC Main 10, H.264, ProRes).',
+  'Discover capabilities and Rust Session commands first with `catalog` or `search`.',
+  'Native capabilities on schema 2.1 projects: media inspection (`probe`), music beat detection & timeline markers (`beats`), atomic Rust `Session` command execution (`run` with typed `command`/`commands` and optional `baseRevision` optimistic locking: Twixtor-style optical flow `motionBlur`, RSMB vector motion blur `shutterDegrees`, speed ramps `speedCurve`, GPU effects `addEffect`/`updateEffectParam`, keyframes/easing `setKeyframe`, `applyJsonPatch`), native GPU frame render (`frame`), and hardware export (`export`: HEVC Main 10, H.264, ProRes).',
 ].join(' ')
 
 function resolveInstructions() {
@@ -59,12 +59,18 @@ async function handleMessage(msg) {
           sendResult(id, result)
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err)
+          const code = typeof err?.code === 'string' && err.code.length > 0 ? err.code : 'INTERNAL'
           sendResult(id, {
             isError: true,
             content: [
               {
                 type: 'text',
-                text: JSON.stringify({ name: 'StudioError', code: 'INTERNAL', message }),
+                text: JSON.stringify({
+                  name: 'StudioError',
+                  code,
+                  ...(err?.details !== undefined && { details: err.details }),
+                  message,
+                }),
               },
             ],
           })

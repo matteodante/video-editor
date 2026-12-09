@@ -85,6 +85,7 @@ export function problemsIn(rel, source) {
   const inUi = rel.startsWith('packages/editor-ui/')
   const inBridge = rel.startsWith('packages/host-bridge/')
   const inShell = rel.startsWith('packages/electron-main/') || rel.includes('/electron/')
+  const inMcpServer = rel.startsWith('packages/mcp-server/')
   const inViewport =
     rel === 'packages/editor-ui/src/VideoViewport.tsx' ||
     rel.startsWith('packages/editor-ui/src/viewport/')
@@ -94,7 +95,12 @@ export function problemsIn(rel, source) {
       problems.push(`${rel}: imports ${spec}: Electron is imported only in @editor/electron-main (rule 1)`)
     } else if ((inUi || inBridge) && isShellModule(spec)) {
       problems.push(`${rel}: imports ${spec}: the UI reaches the system only through HostBridge (rule 1)`)
+    } else if (inMcpServer && (spec === 'node:vm' || spec === 'vm')) {
+      problems.push(`${rel}: imports ${spec}: mcp-server must execute mutations via Rust editor-cli, never node:vm`)
     }
+  }
+  if (inMcpServer && /\bgetBuiltinModule\s*\(\s*['"`](?:node:)?vm['"`]\s*\)/.test(code)) {
+    problems.push(`${rel}: loads node:vm via getBuiltinModule: mcp-server must execute mutations via Rust editor-cli`)
   }
   if (inUi || inBridge) {
     for (const re of SHELL_GLOBALS) {
@@ -167,6 +173,11 @@ function selfTest() {
     ['packages/editor-ui/src/Panel.tsx', 'window.__TAURI__.invoke(x)\n', 1],
     ['packages/host-bridge/src/index.ts', "import { readFileSync } from 'node:fs'\n", 1],
     ['packages/editor-ui/src/VideoViewport.tsx', "import { readFileSync } from 'fs'\n", 1],
+    ['packages/mcp-server/src/tools.mjs', "import vm from 'node:vm'\n", 1],
+    ['packages/mcp-server/src/tools.mjs', "const vm = require('vm')\n", 1],
+    ['packages/mcp-server/src/tools.mjs', "const vm = await import('node:vm')\n", 1],
+    ['packages/mcp-server/src/tools.mjs', "process.getBuiltinModule('node:vm')\n", 1],
+    ['packages/mcp-server/src/tools.mjs', "import { execFile } from 'node:child_process'\n", 0],
   ]
   const isolationCases = [
     ['video-editor/desktop/packages/editor-ui/src/Panel.tsx', "import { x } from '../../../../../../studio/src/types/timeline'\n", 1],

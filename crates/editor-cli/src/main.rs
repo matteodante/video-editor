@@ -1,5 +1,12 @@
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
+
+use editor_core::commands::{COMMAND_CATALOG, Command, SessionDelta, SessionError};
 use editor_core::lottie::LottieTiming;
 use editor_core::project::{Content, Project};
+use editor_core::session::Session;
 use editor_engine::lottie::LottieKit;
 use editor_engine::scene::{FrameDrawer, VideoKit, place};
 use editor_engine::source::{self, Policy, backend_for};
@@ -16,6 +23,24 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+#[derive(Debug)]
+enum CliError {
+    Message(String),
+    Structured(String),
+}
+
+impl From<String> for CliError {
+    fn from(value: String) -> Self {
+        Self::Message(value)
+    }
+}
+
+impl From<&str> for CliError {
+    fn from(value: &str) -> Self {
+        Self::Message(value.to_owned())
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let flag = |name: &str| {
@@ -24,8 +49,53 @@ fn main() -> ExitCode {
             .and_then(|i| args.get(i + 1))
             .cloned()
     };
-    let result = match args.first().map(String::as_str) {
-        Some("probe") if args.len() >= 2 => probe(Path::new(&args[1])),
+    let result: Result<(), CliError> = match args.first().map(String::as_str) {
+        Some("catalog") => run_catalog(args.iter().any(|a| a == "--json")).map_err(CliError::from),
+        Some("--catalog") => run_catalog(true).map_err(CliError::from),
+        Some("apply") if args.len() >= 2 && !args[1].starts_with("--") => {
+            let command_spec = flag("--command");
+            let base_rev = flag("--base-revision");
+            let out_path = flag("--out");
+            let in_place = args.iter().any(|a| a == "--in-place");
+            match command_spec {
+                Some(cmd_spec) => (|| -> Result<(), CliError> {
+                    let parsed_base = base_rev
+                        .map(|v| {
+                            v.parse::<u64>().map_err(|_| {
+                                CliError::from(format!(
+                                    "--base-revision wants a non-negative integer, got {v:?}"
+                                ))
+                            })
+                        })
+                        .transpose()?;
+                    if out_path.is_some() && in_place {
+                        return Err(CliError::from(
+                            "choose either --out or --in-place, not both",
+                        ));
+                    }
+                    let out_buf = out_path.map(PathBuf::from);
+                    let output_target = if in_place {
+                        ApplyTarget::InPlace
+                    } else if let Some(out) = out_buf.as_deref() {
+                        ApplyTarget::Out(out)
+                    } else {
+                        ApplyTarget::DryRun
+                    };
+                    let outcome = apply_commands_to_file(
+                        Path::new(&args[1]),
+                        &cmd_spec,
+                        parsed_base,
+                        output_target,
+                    )?;
+                    let json = serde_json::to_string(&outcome)
+                        .map_err(|e| CliError::from(format!("serialize apply result: {e}")))?;
+                    println!("{json}");
+                    Ok(())
+                })(),
+                None => Err(CliError::from("apply needs --command <json | @file | ->")),
+            }
+        }
+        Some("probe") if args.len() >= 2 => probe(Path::new(&args[1])).map_err(CliError::from),
         Some("waveform") if args.len() >= 2 => (|| -> Result<(), String> {
             let rate = flag("--rate")
                 .map(|v| {
@@ -35,10 +105,13 @@ fn main() -> ExitCode {
                 .transpose()?
                 .unwrap_or(500);
             waveform(Path::new(&args[1]), rate)
-        })(),
+        })()
+        .map_err(CliError::from),
         Some("audio-pcm") if args.len() >= 2 => match flag("--out") {
-            Some(out) => audio_pcm(Path::new(&args[1]), &PathBuf::from(out)),
-            None => Err("audio-pcm needs --out <file.f32>".into()),
+            Some(out) => {
+                audio_pcm(Path::new(&args[1]), &PathBuf::from(out)).map_err(CliError::from)
+            }
+            None => Err(CliError::from("audio-pcm needs --out <file.f32>")),
         },
         Some("thumbnail") if args.len() >= 2 => match (flag("--at"), flag("--out")) {
             (Some(at), Some(out)) => (|| -> Result<(), String> {
@@ -66,8 +139,11 @@ fn main() -> ExitCode {
                     height,
                     &PathBuf::from(out),
                 )
-            })(),
-            _ => Err("thumbnail needs --at <seconds> and --out <file.png>".into()),
+            })()
+            .map_err(CliError::from),
+            _ => Err(CliError::from(
+                "thumbnail needs --at <seconds> and --out <file.png>",
+            )),
         },
         Some("filmstrip") if args.len() >= 2 => match flag("--out-dir") {
             Some(out_dir) => (|| -> Result<(), String> {
@@ -99,8 +175,9 @@ fn main() -> ExitCode {
                     width,
                     height,
                 )
-            })(),
-            None => Err("filmstrip needs --out-dir <dir>".into()),
+            })()
+            .map_err(CliError::from),
+            None => Err(CliError::from("filmstrip needs --out-dir <dir>")),
         },
         Some("proxy") if args.len() >= 2 => match flag("--out") {
             Some(out) => (|| -> Result<(), String> {
@@ -136,8 +213,9 @@ fn main() -> ExitCode {
                     bit_rate,
                     gop_size,
                 )
-            })(),
-            None => Err("proxy needs --out <file.mp4>".into()),
+            })()
+            .map_err(CliError::from),
+            None => Err(CliError::from("proxy needs --out <file.mp4>")),
         },
         Some("frame") if args.len() >= 2 => match (flag("--at"), flag("--out")) {
             (Some(at), Some(out)) => match (
@@ -150,29 +228,38 @@ fn main() -> ExitCode {
                     &PathBuf::from(out),
                     assume,
                     flag("--reading").as_deref() == Some("scene"),
-                ),
-                (Err(_), _) => Err(format!("--at wants seconds, got {at:?}")),
-                (_, Err(e)) => Err(e),
+                )
+                .map_err(CliError::from),
+                (Err(_), _) => Err(CliError::from(format!("--at wants seconds, got {at:?}"))),
+                (_, Err(e)) => Err(CliError::from(e)),
             },
-            _ => Err("frame needs --at <seconds> and --out <file.png>".into()),
+            _ => Err(CliError::from(
+                "frame needs --at <seconds> and --out <file.png>",
+            )),
         },
         Some("render") if args.len() >= 2 => match (flag("--frame"), flag("--out")) {
             (Some(n), Some(out)) => match n.parse::<i64>() {
                 Ok(n) => {
                     let omit_guide = args.iter().any(|a| a == "--export");
-                    media_flags(&args).and_then(|media| {
-                        render(
-                            Path::new(&args[1]),
-                            n,
-                            &PathBuf::from(out),
-                            &media,
-                            omit_guide,
-                        )
-                    })
+                    media_flags(&args)
+                        .and_then(|media| {
+                            render(
+                                Path::new(&args[1]),
+                                n,
+                                &PathBuf::from(out),
+                                &media,
+                                omit_guide,
+                            )
+                        })
+                        .map_err(CliError::from)
                 }
-                Err(_) => Err(format!("--frame wants a whole frame, got {n:?}")),
+                Err(_) => Err(CliError::from(format!(
+                    "--frame wants a whole frame, got {n:?}"
+                ))),
             },
-            _ => Err("render needs --frame <n> and --out <file.png>".into()),
+            _ => Err(CliError::from(
+                "render needs --frame <n> and --out <file.png>",
+            )),
         },
         Some("export") if args.len() >= 2 => match flag("--out") {
             Some(out) => {
@@ -213,21 +300,26 @@ fn main() -> ExitCode {
                         audio_codec.as_deref(),
                     )
                 })()
+                .map_err(CliError::from)
             }
-            None => Err("export needs --out <file.mp4|.mov>".into()),
+            None => Err(CliError::from("export needs --out <file.mp4|.mov>")),
         },
-        _ => Err(USAGE.into()),
+        _ => Err(CliError::from(USAGE)),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
+        Err(CliError::Structured(json)) => {
+            eprintln!("{json}");
+            ExitCode::FAILURE
+        }
+        Err(CliError::Message(e)) => {
             eprintln!("editor: {e}");
             ExitCode::FAILURE
         }
     }
 }
 
-const USAGE: &str = "usage: editor probe <file>\n       editor waveform <file> [--rate R]\n       editor audio-pcm <file> --out <file.f32>\n       editor thumbnail <file> --at <seconds> --out <file.png> [--width W] [--height H]\n       editor filmstrip <file> --out-dir <dir> [--count N] [--width W] [--height H]\n       editor proxy <file> --out <file.mp4> [--max-width W] [--max-height H] [--bitrate BPS] [--gop G]\n       editor frame <file> --at <seconds> --out <file.png> [--assume-transfer bt709|srgb] [--reading scene]\n       editor render <project.json> --frame <n> --out <file.png> --media <id>=<file>...\n       editor export <project.json> --out <file> --media <id>=<file>... [--from <n>] [--to <n>] [--codec hevc_main10|h264|prores_422|prores_422_hq] [--audio-codec aac|pcm_s16le|pcm_s24le|none] [--bitrate <bps>] [--audio-bitrate <bps>] [--width W --height H] [--bits-per-pixel <b>] [--scale <1|0.666|0.5>]";
+const USAGE: &str = "usage: editor catalog [--json]\n       editor apply <project.json> --command <json | @file | -> [--base-revision <n>] [--out <path>] [--in-place]\n       editor probe <file>\n       editor waveform <file> [--rate R]\n       editor audio-pcm <file> --out <file.f32>\n       editor thumbnail <file> --at <seconds> --out <file.png> [--width W] [--height H]\n       editor filmstrip <file> --out-dir <dir> [--count N] [--width W] [--height H]\n       editor proxy <file> --out <file.mp4> [--max-width W] [--max-height H] [--bitrate BPS] [--gop G]\n       editor frame <file> --at <seconds> --out <file.png> [--assume-transfer bt709|srgb] [--reading scene]\n       editor render <project.json> --frame <n> --out <file.png> --media <id>=<file>...\n       editor export <project.json> --out <file> --media <id>=<file>... [--from <n>] [--to <n>] [--codec hevc_main10|h264|prores_422|prores_422_hq] [--audio-codec aac|pcm_s16le|pcm_s24le|none] [--bitrate <bps>] [--audio-bitrate <bps>] [--width W --height H] [--bits-per-pixel <b>] [--scale <1|0.666|0.5>]";
 
 fn resolve_project_media(
     project_file: &Path,
@@ -526,17 +618,13 @@ fn render(
     );
     gpu.queue.submit([encoder.finish()]);
     videos.retire(&gpu.queue);
-    let slice = buffer.slice(..);
-    slice.map_async(wgpu::MapMode::Read, |r| r.expect("map"));
-    gpu.device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .map_err(|e| e.to_string())?;
-    let data = slice.get_mapped_range().map_err(|e| format!("{e:?}"))?;
+    let data = map_read_buffer(&gpu.device, &buffer)?;
     let mut pixels = Vec::with_capacity((width * height * 4) as usize);
     for y in 0..height {
-        for x in 0..width * 4 {
-            let at = (y * row + x * 4) as usize;
-            let v = f32::from_le_bytes(data[at..at + 4].try_into().expect("4 bytes")) * 255.0;
+        let row_start = (y * row) as usize;
+        let row_end = row_start + (width * 16) as usize;
+        for chunk in data[row_start..row_end].as_chunks::<4>().0 {
+            let v = f32::from_le_bytes(*chunk) * 255.0;
             pixels.push(v.round().clamp(0.0, 255.0) as u8);
         }
     }
@@ -836,12 +924,7 @@ fn frame(
     );
     gpu.queue.submit([encoder.finish()]);
     lease.retire(&gpu.queue);
-    let slice = buffer.slice(..);
-    slice.map_async(wgpu::MapMode::Read, |r| r.expect("map"));
-    gpu.device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .map_err(|e| e.to_string())?;
-    let data = slice.get_mapped_range().map_err(|e| format!("{e:?}"))?;
+    let data = map_read_buffer(&gpu.device, &buffer)?;
     let mut pixels = Vec::with_capacity((width * 4 * height) as usize);
     for y in 0..height as usize {
         let line = &data[y * padded as usize..y * padded as usize + row as usize];
@@ -918,4 +1001,584 @@ fn audio_pcm(path: &Path, out: &Path) -> Result<(), String> {
         bytes
     );
     Ok(())
+}
+
+fn map_read_buffer(device: &wgpu::Device, buffer: &wgpu::Buffer) -> Result<Vec<u8>, String> {
+    let slice = buffer.slice(..);
+    let (tx, rx) = std::sync::mpsc::channel();
+    slice.map_async(wgpu::MapMode::Read, move |res| {
+        let _ = tx.send(res);
+    });
+    device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .map_err(|e| e.to_string())?;
+    rx.recv()
+        .map_err(|e| format!("readback channel closed: {e}"))?
+        .map_err(|e| format!("buffer map failed: {e:?}"))?;
+    let view = slice.get_mapped_range().map_err(|e| format!("{e:?}"))?;
+    let bytes = view.to_vec();
+    drop(view);
+    buffer.unmap();
+    Ok(bytes)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ApplyTarget<'a> {
+    DryRun,
+    InPlace,
+    Out(&'a Path),
+}
+
+impl<'a> ApplyTarget<'a> {
+    fn as_path(self, project_file: &'a Path) -> Option<&'a Path> {
+        match self {
+            Self::DryRun => None,
+            Self::InPlace => Some(project_file),
+            Self::Out(p) => Some(p),
+        }
+    }
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ApplyResult {
+    revision: u64,
+    delta: SessionDelta,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    deltas: Option<Vec<SessionDelta>>,
+    written: bool,
+}
+
+fn structured_session_error(err: SessionError) -> CliError {
+    let message = err.to_string();
+    match serde_json::to_value(&err) {
+        Ok(mut val) => {
+            if let Some(obj) = val.as_object_mut() {
+                obj.insert("message".into(), serde_json::Value::String(message.clone()));
+            }
+            CliError::Structured(val.to_string())
+        }
+        Err(_) => CliError::Message(message),
+    }
+}
+
+fn structured_parse_error(reason: String) -> CliError {
+    structured_session_error(SessionError::Parse { reason })
+}
+
+fn catalog_json_value() -> serde_json::Value {
+    serde_json::json!({
+        "schemaVersion": editor_core::project::SCHEMA_VERSION,
+        "commands": Session::catalog(),
+    })
+}
+
+fn run_catalog(json_output: bool) -> Result<(), String> {
+    if json_output {
+        let json = serde_json::to_string_pretty(&catalog_json_value())
+            .map_err(|e| format!("serialize catalog: {e}"))?;
+        println!("{json}");
+    } else {
+        for meta in COMMAND_CATALOG {
+            println!(
+                "{}\t{}\t{}\t{}",
+                meta.domain, meta.name, meta.mutates_timeline, meta.description
+            );
+        }
+    }
+    Ok(())
+}
+
+fn read_command_spec(spec: &str) -> Result<String, CliError> {
+    if spec == "-" {
+        std::io::read_to_string(std::io::stdin().lock())
+            .map_err(|e| CliError::from(format!("read command from stdin: {e}")))
+    } else if let Some(file_path) = spec.strip_prefix('@') {
+        std::fs::read_to_string(file_path)
+            .map_err(|e| CliError::from(format!("read command file {file_path}: {e}")))
+    } else {
+        Ok(spec.to_owned())
+    }
+}
+
+fn normalize_markers_command(val: &serde_json::Value) -> Result<Vec<serde_json::Value>, CliError> {
+    let raw_markers = val
+        .get("markers")
+        .and_then(serde_json::Value::as_array)
+        .ok_or_else(|| structured_parse_error("setMarkers requires a `markers` array".into()))?;
+    let mut normalized = Vec::with_capacity(raw_markers.len());
+    for (idx, item) in raw_markers.iter().enumerate() {
+        let obj = item
+            .as_object()
+            .ok_or_else(|| structured_parse_error(format!("markers[{idx}] must be an object")))?;
+        let id = obj
+            .get("id")
+            .and_then(serde_json::Value::as_str)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| {
+                structured_parse_error(format!("markers[{idx}].id must be a non-empty string"))
+            })?;
+        let frame = obj
+            .get("frame")
+            .and_then(serde_json::Value::as_i64)
+            .filter(|f| *f >= 0)
+            .ok_or_else(|| {
+                structured_parse_error(format!("markers[{idx}].frame must be an integer >= 0"))
+            })?;
+        let mut out = serde_json::Map::new();
+        out.insert("id".into(), serde_json::Value::String(id.to_owned()));
+        out.insert("frame".into(), serde_json::json!(frame));
+        if let Some(label) = obj.get("label") {
+            let label_str = label.as_str().ok_or_else(|| {
+                structured_parse_error(format!("markers[{idx}].label must be a string"))
+            })?;
+            out.insert(
+                "label".into(),
+                serde_json::Value::String(label_str.to_owned()),
+            );
+        }
+        if let Some(color) = obj.get("color") {
+            let color_str = color.as_str().ok_or_else(|| {
+                structured_parse_error(format!("markers[{idx}].color must be a string"))
+            })?;
+            out.insert(
+                "color".into(),
+                serde_json::Value::String(color_str.to_owned()),
+            );
+        }
+        normalized.push(serde_json::Value::Object(out));
+    }
+    normalized.sort_by(|a, b| {
+        let fa = a
+            .get("frame")
+            .and_then(serde_json::Value::as_i64)
+            .unwrap_or(0);
+        let fb = b
+            .get("frame")
+            .and_then(serde_json::Value::as_i64)
+            .unwrap_or(0);
+        fa.cmp(&fb).then_with(|| {
+            let ia = a
+                .get("id")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("");
+            let ib = b
+                .get("id")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("");
+            ia.cmp(ib)
+        })
+    });
+    Ok(normalized)
+}
+
+fn normalize_command_json(mut val: serde_json::Value) -> serde_json::Value {
+    const FIELD_ALIASES: &[(&str, &str)] = &[
+        ("compositionId", "composition_id"),
+        ("itemId", "item_id"),
+        ("newFrom", "new_from"),
+        ("newTrackId", "new_track_id"),
+        ("newDuration", "new_duration"),
+        ("sourceStartDelta", "source_start_delta"),
+        ("splitFrame", "split_frame"),
+        ("newItemId", "new_item_id"),
+        ("isGuide", "is_guide"),
+        ("blendMode", "blend_mode"),
+        ("transitionId", "transition_id"),
+        ("targetProperty", "target_property"),
+        ("sourceItemId", "source_item_id"),
+        ("sourceProperty", "source_property"),
+        ("offsetFrames", "offset_frames"),
+        ("effectId", "effect_id"),
+        ("styleId", "style_id"),
+        ("durationInFrames", "duration_in_frames"),
+        ("masterBusDb", "master_bus_db"),
+        ("mediaId", "media_id"),
+        ("patchJson", "patch_json"),
+    ];
+    if let Some(obj) = val.as_object_mut() {
+        for (camel, snake) in FIELD_ALIASES {
+            if !obj.contains_key(*snake)
+                && let Some(v) = obj.remove(*camel)
+            {
+                obj.insert((*snake).to_owned(), v);
+            }
+        }
+        if obj.get("op").and_then(serde_json::Value::as_str) == Some("applyJsonPatch")
+            && !obj.contains_key("patch_json")
+            && let Some(patch_obj) = obj.remove("patch")
+            && let Ok(s) = serde_json::to_string(&patch_obj)
+        {
+            obj.insert("patch_json".into(), serde_json::Value::String(s));
+        }
+    }
+    val
+}
+
+fn apply_commands_to_file(
+    project_file: &Path,
+    command_spec: &str,
+    base_revision: Option<u64>,
+    target: ApplyTarget<'_>,
+) -> Result<ApplyResult, CliError> {
+    let raw_project = std::fs::read_to_string(project_file)
+        .map_err(|e| CliError::from(format!("{}: {e}", project_file.display())))?;
+    let input_val: serde_json::Value = serde_json::from_str(&raw_project)
+        .map_err(|e| structured_parse_error(format!("project is not JSON: {e}")))?;
+    let initial_revision = input_val
+        .get("revision")
+        .and_then(serde_json::Value::as_u64)
+        .unwrap_or(1);
+    let mut session =
+        Session::from_json(&raw_project, initial_revision).map_err(structured_session_error)?;
+
+    let raw_command = read_command_spec(command_spec)?;
+    let cmd_val: serde_json::Value = serde_json::from_str(&raw_command)
+        .map_err(|e| structured_parse_error(format!("command is not JSON: {e}")))?;
+    let (items, is_batch) = match cmd_val {
+        serde_json::Value::Array(arr) => {
+            if arr.is_empty() {
+                return Err(structured_parse_error(
+                    "command array must contain at least one command".into(),
+                ));
+            }
+            (arr, true)
+        }
+        obj @ serde_json::Value::Object(_) => (vec![obj], false),
+        _ => {
+            return Err(structured_parse_error(
+                "--command expects a JSON command object or array".into(),
+            ));
+        }
+    };
+
+    let mut deltas = Vec::with_capacity(items.len());
+    let mut markers_override: Option<Vec<serde_json::Value>> = None;
+
+    for (idx, item_val) in items.into_iter().enumerate() {
+        let step_base = if idx == 0 {
+            base_revision
+        } else {
+            Some(session.revision())
+        };
+        if item_val.get("op").and_then(serde_json::Value::as_str) == Some("setMarkers") {
+            let normalized = normalize_markers_command(&item_val)?;
+            let mut delta = session
+                .apply(
+                    Command::ApplyJsonPatch {
+                        patch_json: "{\"ops\":[]}".into(),
+                    },
+                    step_base,
+                )
+                .map_err(structured_session_error)?;
+            delta.command = "setMarkers".to_owned();
+            markers_override = Some(normalized);
+            deltas.push(delta);
+        } else {
+            let cmd: Command = serde_json::from_value(normalize_command_json(item_val))
+                .map_err(|e| structured_parse_error(format!("invalid command: {e}")))?;
+            let delta = session
+                .apply(cmd, step_base)
+                .map_err(structured_session_error)?;
+            deltas.push(delta);
+        }
+    }
+
+    let serialized = session.to_json().map_err(structured_session_error)?;
+    let mut out_val: serde_json::Value = serde_json::from_str(&serialized)
+        .map_err(|e| CliError::from(format!("parse serialized project: {e}")))?;
+    if let Some(out_obj) = out_val.as_object_mut() {
+        if let Some(id) = input_val.get("id").filter(|v| v.is_string()) {
+            out_obj.insert("id".into(), id.clone());
+        }
+        if let Some(name) = input_val.get("name").filter(|v| v.is_string()) {
+            out_obj.insert("name".into(), name.clone());
+        }
+        out_obj.insert("revision".into(), serde_json::json!(session.revision()));
+        if let Some(markers) = markers_override {
+            if let Some(tl) = out_obj
+                .get_mut("timeline")
+                .and_then(serde_json::Value::as_object_mut)
+            {
+                tl.insert("markers".into(), serde_json::Value::Array(markers));
+            }
+        } else if let Some(existing_markers) = input_val
+            .get("timeline")
+            .and_then(|t| t.get("markers"))
+            .filter(|v| v.is_array())
+            && let Some(tl) = out_obj
+                .get_mut("timeline")
+                .and_then(serde_json::Value::as_object_mut)
+        {
+            tl.insert("markers".into(), existing_markers.clone());
+        }
+    }
+
+    let dest = target.as_path(project_file);
+    if let Some(path) = dest {
+        let mut formatted = serde_json::to_string_pretty(&out_val)
+            .map_err(|e| CliError::from(format!("format project JSON: {e}")))?;
+        formatted.push('\n');
+        atomic_write_file(path, formatted.as_bytes()).map_err(CliError::from)?;
+    }
+
+    let last_delta = deltas
+        .last()
+        .cloned()
+        .ok_or_else(|| CliError::from("no commands executed"))?;
+    Ok(ApplyResult {
+        revision: session.revision(),
+        delta: last_delta,
+        deltas: if is_batch { Some(deltas) } else { None },
+        written: dest.is_some(),
+    })
+}
+
+fn atomic_write_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("create dir {}: {e}", parent.display()))?;
+    }
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let stem = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("project.json");
+    let tmp_path = path.with_file_name(format!(".{stem}.tmp.{}.{nanos}", std::process::id()));
+    let write_res = (|| -> Result<(), String> {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp_path)
+            .map_err(|e| format!("create temp file {}: {e}", tmp_path.display()))?;
+        file.write_all(bytes)
+            .map_err(|e| format!("write temp file {}: {e}", tmp_path.display()))?;
+        file.sync_all()
+            .map_err(|e| format!("sync temp file {}: {e}", tmp_path.display()))?;
+        Ok(())
+    })();
+    if let Err(err) = write_res {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err(err);
+    }
+    if let Err(err) = std::fs::rename(&tmp_path, path) {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err(format!(
+            "rename {} -> {}: {err}",
+            tmp_path.display(),
+            path.display()
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new(prefix: &str) -> Self {
+            let nanos = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos();
+            let dir = std::env::temp_dir().join(format!(
+                "editor-cli-{prefix}-{}-{nanos}",
+                std::process::id()
+            ));
+            std::fs::create_dir_all(&dir).expect("create temp dir");
+            Self(dir)
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn sample_v21_project() -> String {
+        r##"{
+  "schemaVersion": "2.1",
+  "id": "proj-1",
+  "name": "CLI Test Project",
+  "metadata": {
+    "width": 1280,
+    "height": 720,
+    "fps": 30,
+    "backgroundColor": "#000000"
+  },
+  "media": {
+    "m0": "clip.mp4"
+  },
+  "timeline": {
+    "tracks": [
+      { "id": "t0", "kind": "video", "visible": true, "solo": false, "muted": false, "order": 0, "items": [] }
+    ],
+    "items": [
+      {
+        "id": "clip-0",
+        "trackId": "t0",
+        "from": 0,
+        "durationInFrames": 90,
+        "type": "image",
+        "mediaId": "m0",
+        "sourceWidth": 1280,
+        "sourceHeight": 720
+      }
+    ],
+    "transitions": [],
+    "keyframes": [],
+    "compositions": [],
+    "markers": [
+      { "id": "mk-0", "frame": 10, "label": "Start", "color": "#ffffff" }
+    ]
+  }
+}"##
+        .to_owned()
+    }
+
+    #[test]
+    fn catalog_json_matches_command_catalog() {
+        let val = catalog_json_value();
+        assert_eq!(val["schemaVersion"], "2.1");
+        let commands = val["commands"].as_array().expect("commands array");
+        assert_eq!(commands.len(), COMMAND_CATALOG.len());
+        for (entry, meta) in commands.iter().zip(COMMAND_CATALOG.iter()) {
+            assert_eq!(entry["name"], meta.name);
+            assert_eq!(entry["domain"], meta.domain);
+            assert_eq!(entry["description"], meta.description);
+            assert_eq!(entry["mutatesTimeline"], meta.mutates_timeline);
+        }
+    }
+
+    #[test]
+    fn apply_single_and_batch_commands_updates_atomically_and_preserves_fields() {
+        let tmp = TempDir::new("apply");
+        let project_path = tmp.0.join("project.json");
+        std::fs::write(&project_path, sample_v21_project()).expect("write project");
+
+        let single_cmd =
+            r#"{"op":"setTransform","itemId":"clip-0","transform":{"x":120,"y":45,"opacity":0.8}}"#;
+        let out = apply_commands_to_file(&project_path, single_cmd, Some(1), ApplyTarget::InPlace)
+            .expect("single apply");
+        assert_eq!(out.revision, 2);
+        assert_eq!(out.delta.command, "setTransform");
+        assert!(out.written);
+
+        let cmd_file = tmp.0.join("batch.json");
+        std::fs::write(
+            &cmd_file,
+            r#"[
+              {"op":"addEffect","itemId":"clip-0","effectId":"fx-1","kind":"gpu-brightness","params":{"amount":0.25}},
+              {"op":"setGuide","itemId":"clip-0","isGuide":true}
+            ]"#,
+        )
+        .expect("write batch file");
+
+        let out_copy = tmp.0.join("project.out.json");
+        let batch_spec = format!("@{}", cmd_file.display());
+        let batch_out = apply_commands_to_file(
+            &project_path,
+            &batch_spec,
+            Some(2),
+            ApplyTarget::Out(&out_copy),
+        )
+        .expect("batch apply");
+        assert_eq!(batch_out.revision, 4);
+        assert_eq!(batch_out.deltas.as_ref().map(Vec::len), Some(2));
+        assert!(batch_out.written);
+
+        let updated: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&out_copy).expect("read out"))
+                .expect("parse out");
+        assert_eq!(updated["schemaVersion"], "2.1");
+        assert_eq!(updated["id"], "proj-1");
+        assert_eq!(updated["name"], "CLI Test Project");
+        assert_eq!(updated["revision"], 4);
+        assert_eq!(updated["timeline"]["markers"][0]["id"], "mk-0");
+        assert_eq!(updated["timeline"]["items"][0]["isGuide"], true);
+        assert_eq!(
+            updated["timeline"]["items"][0]["effects"][0]["effect"]["gpuEffectType"],
+            "gpu-brightness"
+        );
+    }
+
+    #[test]
+    fn apply_rejects_stale_base_revision_and_v15_schema_without_writing() {
+        let tmp = TempDir::new("conflict");
+        let project_path = tmp.0.join("project.json");
+        let initial = sample_v21_project();
+        std::fs::write(&project_path, &initial).expect("write project");
+
+        let err = match apply_commands_to_file(
+            &project_path,
+            r#"{"op":"setGuide","itemId":"clip-0","isGuide":true}"#,
+            Some(99),
+            ApplyTarget::InPlace,
+        ) {
+            Ok(_) => panic!("expected revision conflict"),
+            Err(e) => e,
+        };
+        let CliError::Structured(json_err) = err else {
+            panic!("expected structured error");
+        };
+        let parsed: serde_json::Value = serde_json::from_str(&json_err).expect("json error");
+        assert_eq!(parsed["error"], "revisionConflict");
+        assert_eq!(parsed["expected"], 99);
+        assert_eq!(parsed["actual"], 1);
+        assert_eq!(
+            std::fs::read_to_string(&project_path).expect("read unchanged"),
+            initial
+        );
+
+        let v15_path = tmp.0.join("v15.json");
+        std::fs::write(
+            &v15_path,
+            r#"{"schemaVersion":15,"metadata":{"width":1280,"height":720,"fps":30},"timeline":{"tracks":[],"items":[],"transitions":[],"keyframes":[]}}"#,
+        )
+        .expect("write v15");
+        let v15_err = apply_commands_to_file(
+            &v15_path,
+            r#"{"op":"setProjectMetadata","width":1920}"#,
+            None,
+            ApplyTarget::InPlace,
+        );
+        assert!(v15_err.is_err());
+    }
+
+    #[test]
+    fn apply_set_markers_enforces_revision_and_sorts_markers() {
+        let tmp = TempDir::new("markers");
+        let project_path = tmp.0.join("project.json");
+        std::fs::write(&project_path, sample_v21_project()).expect("write project");
+
+        let res = apply_commands_to_file(
+            &project_path,
+            r##"{"op":"setMarkers","markers":[{"id":"b","frame":30,"label":"Beat 2"},{"id":"a","frame":15,"label":"Beat 1","color":"#ff5500"}]}"##,
+            Some(1),
+            ApplyTarget::InPlace,
+        )
+        .expect("setMarkers");
+        assert_eq!(res.revision, 2);
+        assert_eq!(res.delta.command, "setMarkers");
+
+        let saved: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&project_path).expect("read"))
+                .expect("json");
+        assert_eq!(saved["revision"], 2);
+        assert_eq!(saved["timeline"]["markers"][0]["id"], "a");
+        assert_eq!(saved["timeline"]["markers"][1]["id"], "b");
+    }
 }

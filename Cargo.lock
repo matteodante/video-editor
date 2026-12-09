@@ -1001,6 +1001,8 @@ dependencies = [
  "editor-media",
  "editor-types",
  "png",
+ "serde",
+ "serde_json",
  "wgpu",
 ]
 

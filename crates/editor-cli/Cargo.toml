@@ -20,3 +20,5 @@ editor-gpu.workspace = true
 editor-engine.workspace = true
 wgpu.workspace = true
 png = "0.18"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }

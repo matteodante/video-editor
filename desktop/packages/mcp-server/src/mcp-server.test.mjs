@@ -1,17 +1,57 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import * as fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import readline from 'node:readline'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 import { detectBeats, detectBeatsFromFile, parseWavBuffer } from './beats.mjs'
-import { runProjectScript } from './project-ops.mjs'
-import { handleToolCall } from './tools.mjs'
+import { handleToolCall, resolveEditorCliBin } from './tools.mjs'
 
+const execFileAsync = promisify(execFile)
 const here = path.dirname(fileURLToPath(import.meta.url))
 const serverEntry = path.join(here, 'index.mjs')
+const repoRoot = path.resolve(here, '../../../..')
+const monorepoRoot = path.resolve(repoRoot, '..')
+
+function cliRuntimeEnv() {
+  const env = { ...process.env }
+  const dirs =
+    process.platform === 'win32'
+      ? ['vendor/ffmpeg/windows-x86_64/bin', 'vendor/dxc/windows-x86_64']
+      : process.platform === 'darwin'
+        ? ['vendor/ffmpeg/macos-arm64/lib']
+        : ['vendor/ffmpeg/linux-x86_64/lib']
+  const found = []
+  for (const rel of dirs) {
+    for (const base of [repoRoot, monorepoRoot]) {
+      const candidate = path.join(base, rel)
+      if (existsSync(candidate)) {
+        found.push(candidate)
+        break
+      }
+    }
+  }
+  if (found.length > 0) {
+    if (process.platform === 'win32') {
+      env.PATH = env.PATH ? `${found.join(path.delimiter)}${path.delimiter}${env.PATH}` : found.join(path.delimiter)
+    } else if (process.platform === 'darwin') {
+      env.DYLD_LIBRARY_PATH = env.DYLD_LIBRARY_PATH
+        ? `${found[0]}${path.delimiter}${env.DYLD_LIBRARY_PATH}`
+        : found[0]
+      env.EDITOR_FFMPEG_LIBDIR = env.EDITOR_FFMPEG_LIBDIR || found[0]
+    } else {
+      env.LD_LIBRARY_PATH = env.LD_LIBRARY_PATH
+        ? `${found[0]}${path.delimiter}${env.LD_LIBRARY_PATH}`
+        : found[0]
+      env.EDITOR_FFMPEG_LIBDIR = env.EDITOR_FFMPEG_LIBDIR || found[0]
+    }
+  }
+  return env
+}
 
 function buildPulseSamples({ bpm = 120, durationSec = 5.0, sampleRate = 44100 } = {}) {
   const total = Math.floor(durationSec * sampleRate)
@@ -153,7 +193,7 @@ async function withStdioServer(extraEnv, fn) {
 
 function makeBaseProject(media = {}) {
   return {
-    schemaVersion: 15,
+    schemaVersion: '2.1',
     id: 'test-proj',
     name: 'Test Project',
     metadata: { width: 1920, height: 1080, fps: 30, backgroundColor: '#000000' },
@@ -213,10 +253,25 @@ test('catalog supports unfiltered listing, category, filter, and namespace filte
   assert.ok(Array.isArray(full.categories) && full.categories.includes('retime'))
   assert.ok(full.categories.includes('audio'))
   assert.ok(full.categories.includes('sdk'))
+  assert.ok(full.categories.includes('commands'))
   assert.equal(full.totalCapabilities, full.capabilities.length)
   assert.equal(full.totalSdkMethods, full.sdkMethods.length)
+  assert.equal(full.totalCommands, full.commands.length)
   assert.ok(full.totalCapabilities >= 10)
   assert.ok(full.totalSdkMethods > 20)
+  assert.ok(full.totalCommands >= 36)
+
+  // Verify 1:1 parity between MCP `catalog` commands and `editor catalog --json` (COMMAND_CATALOG).
+  const cli = resolveEditorCliBin()
+  const { stdout: cliCatalogRaw } = await execFileAsync(cli, ['catalog', '--json'], { env: cliRuntimeEnv() })
+  const cliCatalog = JSON.parse(cliCatalogRaw)
+  assert.equal(cliCatalog.schemaVersion, '2.1')
+  assert.deepEqual(full.commands, cliCatalog.commands)
+
+  const noCommandsRes = await handleToolCall('catalog', { includeCommands: false })
+  const noCommands = JSON.parse(noCommandsRes.content[0].text)
+  assert.equal(noCommands.totalCommands, 0)
+  assert.deepEqual(noCommands.commands, [])
   for (const cap of full.capabilities) {
     assert.ok(cap.id && cap.category && cap.title && cap.tool)
     assert.ok(Array.isArray(cap.aliases))
@@ -373,16 +428,19 @@ test('beats detects 120 BPM WAV pulse accurately and writes atomic markers with 
       clipId: 'a1',
       projectPath,
       writeMarkers: true,
+      baseRevision: 1,
       labelPrefix: 'Drop',
       color: '#ff5500',
     })
     const payload = JSON.parse(res.content[0].text)
     assert.equal(payload.fps, 30)
+    assert.equal(payload.revision, 2)
     assert.ok(Math.abs(payload.bpm - 120) <= 2)
     assert.ok(payload.markersWritten >= 8)
     assert.equal(payload.markersWritten, payload.frames.length)
 
     const updated = JSON.parse(await fs.readFile(projectPath, 'utf8'))
+    assert.equal(updated.revision, 2)
     assert.equal(updated.timeline.markers.length, payload.markersWritten)
     assert.equal(updated.timeline.markers[0].label, 'Drop 1')
     assert.equal(updated.timeline.markers[0].color, '#ff5500')
@@ -390,11 +448,23 @@ test('beats detects 120 BPM WAV pulse accurately and writes atomic markers with 
       assert.ok(updated.timeline.markers[i].frame > updated.timeline.markers[i - 1].frame)
     }
 
+    // Stale baseRevision on beats marker write is rejected cleanly.
+    await assert.rejects(
+      handleToolCall('beats', {
+        clipId: 'a1',
+        projectPath,
+        writeMarkers: true,
+        baseRevision: 1,
+      }),
+      (err) => err?.code === 'REVISION_CONFLICT',
+    )
+
     // Running again with writeMarkers: true deduplicates existing marker frames.
     const res2 = await handleToolCall('beats', {
       clipId: 'a1',
       projectPath,
       writeMarkers: true,
+      baseRevision: 2,
     })
     const payload2 = JSON.parse(res2.content[0].text)
     assert.equal(payload2.markersWritten, 0)
@@ -464,105 +534,104 @@ test('probe executes editor CLI probe and returns parsed JSON', async () => {
   }
 })
 
-test('runProjectScript studio facade configures motionBlur, speedCurve, stabilization, inputColor, effects, markers, keyframes', async () => {
-  const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'editor-mcp-facade-'))
+test('run executes typed Rust Session commands via editor apply, rejects stale baseRevision, rotates backups, and uses zero node:vm', async () => {
+  const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'editor-mcp-rust-run-'))
   try {
+    // Verify zero node:vm and zero project-ops references across mcp-server/src.
+    const srcFiles = (await fs.readdir(here)).filter((name) => name.endsWith('.mjs') && !name.endsWith('.test.mjs'))
+    assert.ok(!srcFiles.includes('project-ops.mjs'), 'project-ops.mjs must be deleted')
+    for (const file of srcFiles) {
+      const content = await fs.readFile(path.join(here, file), 'utf8')
+      assert.doesNotMatch(
+        content,
+        /\bfrom\s*['"](?:node:)?vm['"]|\brequire\s*\(\s*['"](?:node:)?vm['"]\s*\)|\bimport\s*\(\s*['"](?:node:)?vm['"]\s*\)|getBuiltinModule\s*\(\s*['"](?:node:)?vm['"]\s*\)/,
+      )
+    }
+
     const projectPath = path.join(workDir, 'project.json')
     await fs.writeFile(projectPath, JSON.stringify(makeBaseProject({ m0: '/tmp/clip.mp4' }), null, 2), 'utf8')
 
-    const res = await runProjectScript(projectPath, {
-      label: 'facade-test',
-      script: `
-        (project, studio) => {
-          studio.clips.setMotionBlur('v0', {
-            shutterDegrees: 180,
-            smoothSlowMotion: 'optical-flow',
-            flowDetail: 'high',
-            flowEdges: 'nearest',
-          })
-          studio.clips.setSpeed('v0', 2)
-          studio.clips.setSpeedCurve('v0', [
-            { frame: 0, speed: 4, ease: 'smooth' },
-            { frame: 30, speed: 0.45 },
-            { frame: 60, speed: 4 },
-          ])
-          studio.clips.setStabilization('v0', {
-            enabled: true,
-            horizonLockPercent: 100,
-            fov: 1.0,
-            framingX: 0.1,
-            framingY: -0.2,
-          })
-          studio.clips.setInputColor('v0', 'dlog-m')
-          const fxId = studio.effects.add('v0', 'gpu-glow', { intensity: 0.5 })
-          const fxList = studio.effects.list('v0')
-          const mId = studio.markers.add({ frame: 15, label: 'Beat 1', color: '#00ffaa' })
-          const kfId = studio.keyframes.add('v0', 'opacity', 0, 1, 'ease-in-out')
-          return {
-            fxId,
-            fxCount: fxList.length,
-            mId,
-            markerCount: studio.markers.list().length,
-            kfId,
-            kfCount: studio.keyframes.list('v0', 'opacity').length,
-          }
-        }
-      `,
-    })
-
-    assert.equal(res.saved, true)
-    assert.equal(res.value.fxCount, 1)
-    assert.equal(res.value.markerCount, 1)
-    assert.equal(res.value.kfCount, 1)
-
-    const saved = JSON.parse(await fs.readFile(projectPath, 'utf8'))
-    const clip = saved.timeline.items[0]
-    assert.deepEqual(clip.motionBlur, {
-      shutterDegrees: 180,
-      smoothSlowMotion: 'optical-flow',
-      flowDetail: 'high',
-      flowEdges: 'nearest',
-    })
-    assert.equal(clip.durationInFrames, 60)
-    assert.equal(clip.embeddedAudioMuted, true)
-    assert.equal(clip.speedCurve.keys.length, 3)
-    assert.equal(clip.stabilization.horizonLockPercent, 100)
-    assert.equal(clip.stabilization.framingX, 0.1)
-    assert.equal(clip.inputColor, 'dlog-m')
-    assert.equal(clip.effects[0].effect.gpuEffectType, 'gpu-glow')
-    assert.equal(saved.timeline.markers[0].label, 'Beat 1')
-    assert.equal(saved.timeline.keyframes[0].properties[0].property, 'opacity')
-
-    // Validation & removal helpers
+    // Reject legacy script string cleanly.
     await assert.rejects(
-      runProjectScript(projectPath, {
-        script: `(_, s) => s.clips.setMotionBlur('v0', { shutterDegrees: 420 })`,
-      }),
-      /shutterDegrees/,
+      handleToolCall('run', { projectPath, script: 'p => p.name' }),
+      /node:vm.*removed/,
     )
 
-    const cleanupRes = await runProjectScript(projectPath, {
-      script: `
-        (_, studio) => {
-          const fx = studio.effects.list('v0')[0]
-          studio.effects.remove('v0', fx.id)
-          studio.clips.setStabilization('v0', null)
-          studio.clips.setInputColor('v0', null)
-          studio.clips.setSpeedCurve('v0', null)
-          studio.clips.setMotionBlur('v0', null)
-          const cleared = studio.markers.clear()
-          return { cleared, remainingFx: studio.effects.list('v0').length }
-        }
-      `,
+    // Reject v15 project cleanly (clean-break 2.1).
+    const v15Path = path.join(workDir, 'v15.json')
+    await fs.writeFile(v15Path, JSON.stringify({ ...makeBaseProject(), schemaVersion: 15 }), 'utf8')
+    await assert.rejects(
+      handleToolCall('run', {
+        projectPath: v15Path,
+        command: { op: 'setProjectMetadata', width: 1280 },
+      }),
+      /2\.1|schema/i,
+    )
+
+    // Single typed Rust command + batch commands via Rust `editor apply`.
+    const singleRes = await handleToolCall('run', {
+      projectPath,
+      baseRevision: 1,
+      label: 'transform',
+      command: {
+        op: 'setTransform',
+        itemId: 'v0',
+        transform: { x: 100, y: 50, opacity: 0.75 },
+      },
     })
-    assert.equal(cleanupRes.value.cleared, 1)
-    assert.equal(cleanupRes.value.remainingFx, 0)
-    const afterCleanup = JSON.parse(await fs.readFile(projectPath, 'utf8'))
-    assert.equal(afterCleanup.timeline.items[0].stabilization.enabled, false)
-    assert.equal(afterCleanup.timeline.items[0].inputColor, undefined)
-    assert.equal(afterCleanup.timeline.items[0].speedCurve, undefined)
-    assert.equal(afterCleanup.timeline.items[0].motionBlur, undefined)
-    assert.deepEqual(afterCleanup.timeline.markers, [])
+    const singlePayload = JSON.parse(singleRes.content[0].text)
+    assert.equal(singlePayload.saved, true)
+    assert.equal(singlePayload.revision, 2)
+    assert.equal(singlePayload.delta.command, 'setTransform')
+
+    const batchRes = await handleToolCall('run', {
+      projectPath,
+      baseRevision: 2,
+      label: 'effects-keyframes',
+      commands: [
+        { op: 'addEffect', itemId: 'v0', effectId: 'fx-glow', kind: 'gpu-glow', params: { intensity: 0.5 } },
+        { op: 'setKeyframe', itemId: 'v0', property: 'opacity', frame: 0, value: 1.0, easing: 'ease-in-out' },
+        { op: 'setGuide', itemId: 'v0', isGuide: true },
+      ],
+    })
+    const batchPayload = JSON.parse(batchRes.content[0].text)
+    assert.equal(batchPayload.saved, true)
+    assert.equal(batchPayload.revision, 5)
+    assert.equal(batchPayload.deltas.length, 3)
+
+    const saved = JSON.parse(await fs.readFile(projectPath, 'utf8'))
+    assert.equal(saved.schemaVersion, '2.1')
+    assert.equal(saved.revision, 5)
+    assert.equal(saved.timeline.items[0].transform.opacity, 0.75)
+    assert.equal(saved.timeline.items[0].isGuide, true)
+    assert.equal(saved.timeline.items[0].effects[0].effect.gpuEffectType, 'gpu-glow')
+    assert.equal(saved.timeline.keyframes[0].lanes[0].property, 'opacity')
+
+    // Stale baseRevision rejection over stdio MCP server preserves file and returns REVISION_CONFLICT.
+    await withStdioServer({ EDITOR_PROJECT: projectPath }, async ({ call }) => {
+      const conflictRes = await call('tools/call', {
+        name: 'run',
+        arguments: {
+          baseRevision: 2,
+          command: { op: 'setGuide', itemId: 'v0', isGuide: false },
+        },
+      })
+      assert.equal(conflictRes.result.isError, true)
+      const errBody = JSON.parse(conflictRes.result.content[0].text)
+      assert.equal(errBody.code, 'REVISION_CONFLICT')
+      assert.deepEqual(errBody.details, { expected: 2, actual: 5 })
+    })
+
+    // Rotate backups past MAX_BACKUPS (5) and verify cap holds.
+    for (let i = 0; i < 5; i += 1) {
+      await handleToolCall('run', {
+        projectPath,
+        baseRevision: 5 + i,
+        command: { op: 'setGuide', itemId: 'v0', isGuide: i % 2 === 0 },
+      })
+    }
+    const backups = await fs.readdir(path.join(workDir, 'backups'))
+    assert.equal(backups.length, 5)
   } finally {
     await fs.rm(workDir, { recursive: true, force: true })
   }

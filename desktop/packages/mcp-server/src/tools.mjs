@@ -8,7 +8,6 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { detectBeatsFromFile } from './beats.mjs'
-import { atomicWriteProject, resolveProjectPath, runProjectScript } from './project-ops.mjs'
 
 const execFileAsync = promisify(execFile)
 const require = createRequire(import.meta.url)
@@ -18,8 +17,129 @@ const WORKSPACE_SDK_REF = path.resolve(here, '../../editor-ui/src/studio/sdk/ref
 const DEFAULT_SDK_REF = existsSync(PACKAGED_SDK_REF) ? PACKAGED_SDK_REF : WORKSPACE_SDK_REF
 const DEFAULT_MARKER_COLOR = 'oklch(0.65 0.20 250)'
 const DEFAULT_FPS = 30
+const MAX_BACKUPS = 5
 let cachedAddon = undefined
 let cachedSdkRef = { path: null, entries: null, methods: null }
+let cachedCommandCatalog = { cli: null, commands: null }
+
+export async function resolveProjectPath(explicitPath, env = process.env) {
+  const candidate = explicitPath ?? env.EDITOR_PROJECT
+  if (!candidate) {
+    throw new Error('No project path provided: pass projectPath or set EDITOR_PROJECT.')
+  }
+  const abs = path.resolve(candidate)
+  if (!existsSync(abs)) {
+    throw new Error(`Project file does not exist: ${abs}`)
+  }
+  return abs
+}
+
+async function pruneOldBackups(backupDir) {
+  try {
+    const entries = await fs.readdir(backupDir)
+    const jsons = entries.filter((name) => name.endsWith('.json')).sort()
+    const excess = jsons.length - MAX_BACKUPS
+    for (let i = 0; i < excess; i += 1) {
+      await fs.rm(path.join(backupDir, jsons[i]), { force: true })
+    }
+  } catch {
+    // Ignore cleanup errors if backups directory is absent.
+  }
+}
+
+async function writeBackupSnapshot(filePath, content) {
+  const dir = path.dirname(filePath)
+  const backupDir = path.join(dir, 'backups')
+  await fs.mkdir(backupDir, { recursive: true })
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+  const rand = crypto.randomBytes(3).toString('hex')
+  const backupPath = path.join(backupDir, `${path.basename(filePath, '.json')}.${stamp}.${rand}.json`)
+  await fs.writeFile(backupPath, content, 'utf8')
+  await pruneOldBackups(backupDir)
+  return backupPath
+}
+
+function parseCliStructuredError(err) {
+  const rawStderr = typeof err?.stderr === 'string' ? err.stderr.trim() : ''
+  const rawStdout = typeof err?.stdout === 'string' ? err.stdout.trim() : ''
+  const candidate = rawStderr || rawStdout
+  if (candidate) {
+    try {
+      const parsed = JSON.parse(candidate)
+      if (parsed && typeof parsed === 'object' && typeof parsed.error === 'string') {
+        if (parsed.error === 'revisionConflict') {
+          const msg =
+            parsed.message ||
+            `Revision conflict: expected ${parsed.expected}, actual ${parsed.actual}`
+          const error = new Error(msg)
+          error.code = 'REVISION_CONFLICT'
+          error.details = { expected: parsed.expected, actual: parsed.actual }
+          return error
+        }
+        const msg = parsed.message || parsed.reason || parsed.what || parsed.error
+        const error = new Error(String(msg))
+        error.code = String(parsed.error).toUpperCase()
+        error.details = parsed
+        return error
+      }
+    } catch {
+      // Fall through to plain message when stderr is not structured JSON.
+    }
+  }
+  return new Error(rawStderr || (err instanceof Error ? err.message : String(err)))
+}
+
+async function applyRustCommands(projectPath, commandPayload, options = {}) {
+  const started = performance.now()
+  const isBatch = Array.isArray(commandPayload)
+  const isObj = typeof commandPayload === 'object' && commandPayload !== null && !isBatch
+  if (!isObj && !(isBatch && commandPayload.length > 0 && commandPayload.every((c) => typeof c === 'object' && c !== null && !Array.isArray(c)))) {
+    throw new Error('`command` must be a Command object or `commands` must be a non-empty array of Command objects.')
+  }
+  if (
+    options.baseRevision !== undefined &&
+    (typeof options.baseRevision !== 'number' || !Number.isInteger(options.baseRevision) || options.baseRevision < 0)
+  ) {
+    throw new Error('`baseRevision` must be a non-negative integer.')
+  }
+
+  const cli = resolveEditorCliBin()
+  const dryRun = Boolean(options.dryRun)
+  const beforeText = dryRun ? null : await fs.readFile(projectPath, 'utf8')
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'editor-mcp-cmd-'))
+  const cmdFile = path.join(tmpDir, 'command.json')
+  try {
+    await fs.writeFile(cmdFile, JSON.stringify(commandPayload), 'utf8')
+    const cliArgs = ['apply', projectPath, '--command', `@${cmdFile}`]
+    if (options.baseRevision !== undefined) {
+      cliArgs.push('--base-revision', String(options.baseRevision))
+    }
+    if (!dryRun) {
+      cliArgs.push('--in-place')
+    }
+    let stdout
+    try {
+      const res = await execEditorCli(cli, cliArgs, { maxBuffer: 10 * 1024 * 1024 })
+      stdout = res.stdout
+    } catch (err) {
+      throw parseCliStructuredError(err)
+    }
+    if (!dryRun && beforeText !== null) {
+      await writeBackupSnapshot(projectPath, beforeText)
+    }
+    const parsed = JSON.parse(stdout)
+    return {
+      saved: Boolean(parsed.written),
+      revision: parsed.revision,
+      delta: parsed.delta,
+      ...(parsed.deltas !== undefined && { deltas: parsed.deltas }),
+      ...(options.label ? { label: options.label } : {}),
+      durationMs: Math.round(performance.now() - started),
+    }
+  } finally {
+    await fs.rm(tmpDir, { recursive: true, force: true })
+  }
+}
 
 function loadNativeAddon(absPath) {
   if (absPath.endsWith('.node')) return require(absPath)
@@ -125,7 +245,7 @@ function builtinGuideEntries() {
         'kick',
         'librosa',
       ],
-      text: 'Use the native `beats` MCP tool (pass mediaPath or clipId + projectPath, optional strength 0..1, writeMarkers: true) to detect low-band music beats, estimate BPM, map timestamps to timeline frames, and write sorted markers directly into project.timeline.markers. Or manage markers in `run` via studio.markers.{list,add,clear}. Never shell out to librosa or python.',
+      text: 'Use the native `beats` MCP tool (pass mediaPath or clipId + projectPath, optional strength 0..1, writeMarkers: true) to detect low-band music beats, estimate BPM, map timestamps to timeline frames, and write sorted markers via Rust `editor apply` into project.timeline.markers. Never shell out to librosa or python.',
     },
     {
       title: 'GPU Effects, Transitions, LUTs & Color Grading',
@@ -224,7 +344,7 @@ function builtinCapabilities() {
       tool: 'run',
       aliases: ['twixtor', 'optical flow', 'slow motion', 'frame interpolation'],
       replaces: ['twixtor', 'ffmpeg minterpolate', 'rife', 'topaz video ai'],
-      howTo: 'Call `run` with `studio.clips.setMotionBlur(id, { shutterDegrees: 180, smoothSlowMotion: "optical-flow", flowDetail: "high", flowEdges: "nearest" })`.',
+      howTo: 'Call `run` with `{ command: { op: "applyJsonPatch", patchJson: JSON.stringify({ ops: [...] }) } }` updating `motionBlur` (`{ shutterDegrees: 180, smoothSlowMotion: "optical-flow", flowDetail: "high", flowEdges: "nearest" }`).',
     },
     {
       id: 'rsmb-vector-motion-blur',
@@ -233,7 +353,7 @@ function builtinCapabilities() {
       tool: 'run',
       aliases: ['rsmb', 'reelsmart motion blur', 'vector motion blur', 'shutter angle'],
       replaces: ['rsmb', 'reelsmart motion blur', 'after effects pixel motion blur'],
-      howTo: 'Call `run` with `studio.clips.setMotionBlur(id, { shutterDegrees: 180 })` (0..360 degrees; 180 = RSMB 0.5).',
+      howTo: 'Call `run` with `{ command: { op: "applyJsonPatch", patchJson: ... } }` setting `motionBlur.shutterDegrees` (0..360 degrees; 180 = RSMB 0.5).',
     },
     {
       id: 'speed-ramps-retime',
@@ -278,7 +398,7 @@ function builtinCapabilities() {
       tool: 'run',
       aliases: ['gpu effects', 'effects', 'transitions', 'glow', 'blur', 'crt', 'vhs', 'chroma key'],
       replaces: ['ffmpeg vf', 'ffmpeg xfade', 'imagemagick'],
-      howTo: 'Call `run` with `studio.effects.add(clipId, "gpu-glow", { intensity: 0.6 })` or add transitions to `project.timeline.transitions`.',
+      howTo: 'Call `run` with `{ command: { op: "addEffect", itemId: clipId, effectId: "fx-1", kind: "gpu-glow", params: { intensity: 0.6 } } }` or `{ op: "addTransition", ... }`.',
     },
     {
       id: 'compositing-masks-titles',
@@ -296,7 +416,7 @@ function builtinCapabilities() {
       tool: 'run',
       aliases: ['keyframe', 'keyframes', 'easy ease', 'cubic-bezier', 'spring', 'expression'],
       replaces: ['after effects keyframes', 'ffmpeg zoompan'],
-      howTo: 'Call `run` with `studio.keyframes.add(clipId, property, frame, value, easing)`.',
+      howTo: 'Call `run` with `{ command: { op: "setKeyframe", itemId: clipId, property, frame, value, easing } }`.',
     },
     {
       id: 'native-media-probe',
@@ -420,14 +540,62 @@ function sdkMethodMatchesCategory(method, category) {
   }
 }
 
+function rustCommandMatchesCategory(cmd, category) {
+  switch (category) {
+    case 'commands':
+      return true
+    case 'compositing':
+      return cmd.domain === 'track' || cmd.domain === 'timeline' || cmd.domain === 'composition'
+    case 'keyframes':
+      return cmd.domain === 'keyframes'
+    case 'effects':
+      return cmd.domain === 'effects'
+    case 'color':
+    case 'retime':
+    case 'audio':
+    case 'stabilization':
+    case 'shadow':
+      return cmd.name === 'applyJsonPatch' || cmd.domain === 'effects'
+    case 'track':
+    case 'timeline':
+    case 'composition':
+      return cmd.domain === category
+    default:
+      return false
+  }
+}
+
+async function loadRustCommandCatalog() {
+  let cli
+  try {
+    cli = resolveEditorCliBin()
+  } catch {
+    return []
+  }
+  if (cachedCommandCatalog.cli === cli && Array.isArray(cachedCommandCatalog.commands)) {
+    return cachedCommandCatalog.commands
+  }
+  try {
+    const { stdout } = await execEditorCli(cli, ['catalog', '--json'], { maxBuffer: 4 * 1024 * 1024 })
+    const parsed = JSON.parse(stdout)
+    const commands = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.commands) ? parsed.commands : []
+    cachedCommandCatalog = { cli, commands }
+    return commands
+  } catch {
+    return []
+  }
+}
+
 export function resolveEditorCliBin() {
   const envBin = process.env.EDITOR_CLI_BIN
   if (envBin && existsSync(envBin)) return path.resolve(envBin)
   const exe = process.platform === 'win32' ? 'editor.exe' : 'editor'
-  const targetRelease = path.resolve(here, '../../../../../target/release', exe)
-  const targetDebug = path.resolve(here, '../../../../../target/debug', exe)
-  if (existsSync(targetRelease)) return targetRelease
-  if (existsSync(targetDebug)) return targetDebug
+  for (const rel of ['../../../../target', '../../../../../target', '../../../../../../../target']) {
+    for (const profile of ['release', 'debug']) {
+      const candidate = path.resolve(here, rel, profile, exe)
+      if (existsSync(candidate)) return candidate
+    }
+  }
   throw new Error('Could not find native `editor` CLI binary. Build `editor-cli` or set EDITOR_CLI_BIN.')
 }
 
@@ -490,13 +658,13 @@ export const MCP_TOOLS = [
   {
     name: 'catalog',
     description:
-      'List all native capabilities and SDK methods (Twixtor optical flow, RSMB vector motion blur, speed ramps, beat detection, Gyroflow stabilization, D-Log/D-Log M, AI shadow removal, GPU effects, keyframes, probe, frame, hardware export) with optional category, namespace, and substring filter. Check this first instead of external CLIs.',
+      'List all native capabilities, Rust Session commands (`editor catalog --json`), and SDK methods (Twixtor optical flow, RSMB vector motion blur, speed ramps, beat detection, Gyroflow stabilization, D-Log/D-Log M, AI shadow removal, GPU effects, keyframes, probe, frame, hardware export) with optional category, namespace, and substring filter. Check this first instead of external CLIs.',
     inputSchema: {
       type: 'object',
       properties: {
         category: {
           type: 'string',
-          enum: ['all', 'retime', 'audio', 'color', 'stabilization', 'shadow', 'effects', 'compositing', 'keyframes', 'media', 'export', 'sdk'],
+          enum: ['all', 'retime', 'audio', 'color', 'stabilization', 'shadow', 'effects', 'compositing', 'keyframes', 'media', 'export', 'sdk', 'commands'],
           description: 'Optional capability category filter (default "all")',
         },
         namespace: {
@@ -505,11 +673,15 @@ export const MCP_TOOLS = [
         },
         filter: {
           type: 'string',
-          description: 'Optional substring filter matching title, aliases/synonyms, method names, and replaced external tools (e.g. "ffmpeg", "librosa", "twixtor", "rsmb", "gyroflow")',
+          description: 'Optional substring filter matching title, aliases/synonyms, method names, command ops, and replaced external tools (e.g. "ffmpeg", "librosa", "twixtor", "rsmb", "setTransform")',
         },
         includeSdkMethods: {
           type: 'boolean',
           description: 'Include studio.* SDK method entries (default true)',
+        },
+        includeCommands: {
+          type: 'boolean',
+          description: 'Include Rust Session command entries from `editor catalog --json` (default true)',
         },
       },
     },
@@ -550,7 +722,8 @@ export const MCP_TOOLS = [
         projectPath: { type: 'string', description: 'Path to project.json (required if clipId is used or writeMarkers is true; optional if EDITOR_PROJECT is set)' },
         fps: { type: 'number', description: 'Timeline fps for frame mapping (defaults to project.metadata.fps or 30)' },
         strength: { type: 'number', description: 'Beat sensitivity 0..1 (0 = many hits, 1 = strongest hits only; default 0.5)' },
-        writeMarkers: { type: 'boolean', description: 'Atomically write detected beat markers into project.timeline.markers with rotating backup' },
+        writeMarkers: { type: 'boolean', description: 'Atomically write detected beat markers into project.timeline.markers via Rust `editor apply` with rotating backup' },
+        baseRevision: { type: 'number', description: 'Optional expected project revision for optimistic concurrency when writeMarkers is true' },
         labelPrefix: { type: 'string', description: 'Optional marker label prefix (default "Beat")' },
         color: { type: 'string', description: 'Optional marker color (#RGB, #RRGGBB, or oklch(...))' },
       },
@@ -559,15 +732,25 @@ export const MCP_TOOLS = [
   {
     name: 'run',
     description:
-      'Inspect or mutate a native project JSON file atomically with rotating backup using the `studio` facade: Twixtor optical flow & RSMB vector motion blur (`studio.clips.setMotionBlur`), speed & speed ramps (`setSpeed`, `setSpeedCurve`), Gyroflow stabilization (`setStabilization`), DJI D-Log/D-Log M (`setInputColor`), GPU effects (`studio.effects`), markers (`studio.markers`), and keyframes (`studio.keyframes`).',
+      'Mutate or inspect a schema 2.1 project JSON file atomically with rotating backup via native Rust `editor apply` (`Session::apply`). Pass a typed Rust `command` object or `commands` array (see `catalog` `commands`: `addTrack`, `addLayer`, `setTransform`, `addEffect`, `setKeyframe`, `setProjectMetadata`, `applyJsonPatch`, etc.) and optional `baseRevision` for optimistic concurrency.',
     inputSchema: {
       type: 'object',
       properties: {
-        script: { type: 'string', description: 'JS snippet or arrow `(project, studio) => ...` operating on the project JSON' },
-        projectPath: { type: 'string', description: 'Path to project.json (optional if EDITOR_PROJECT is set)' },
+        command: { type: 'object', description: 'Typed Rust Session Command object `{ op, ... }`' },
+        commands: {
+          type: 'array',
+          items: { type: 'object' },
+          description: 'Batch array of typed Rust Session Command objects executed atomically',
+        },
+        baseRevision: {
+          type: 'number',
+          description: 'Optional expected project revision for optimistic locking (fails with REVISION_CONFLICT if stale)',
+        },
+        projectPath: { type: 'string', description: 'Path to schema 2.1 project.json (optional if EDITOR_PROJECT is set)' },
         label: { type: 'string', description: 'Short label for backup/audit trail' },
+        dryRun: { type: 'boolean', description: 'Validate and compute delta without writing project.json or creating a backup' },
+        inspect: { type: 'boolean', description: 'Read-only inspection of schema 2.1 project metadata, revision, media, and timeline' },
       },
-      required: ['script'],
     },
   },
   {
@@ -611,13 +794,15 @@ export async function handleToolCall(name, args = {}) {
       const namespace = args.namespace ? String(args.namespace).trim().toLowerCase() : ''
       const filter = args.filter ? String(args.filter).trim().toLowerCase() : ''
       const includeSdkMethods = args.includeSdkMethods !== false
+      const includeCommands = args.includeCommands !== false
 
       const allCaps = builtinCapabilities()
       const { methods: allSdkMethods } = await loadSdkReferenceData()
-      const categories = [...new Set([...allCaps.map((c) => c.category), 'sdk'])]
+      const allCommands = includeCommands ? await loadRustCommandCatalog() : []
+      const categories = [...new Set([...allCaps.map((c) => c.category), 'sdk', 'commands'])]
 
-      let capabilities = category === 'sdk' ? [] : [...allCaps]
-      if (category !== 'all' && category !== 'sdk') {
+      let capabilities = category === 'sdk' || category === 'commands' ? [] : [...allCaps]
+      if (category !== 'all' && category !== 'sdk' && category !== 'commands') {
         capabilities = capabilities.filter((c) => c.category === category)
       }
       if (namespace) {
@@ -637,8 +822,10 @@ export async function handleToolCall(name, args = {}) {
 
       let sdkMethods = includeSdkMethods ? [...allSdkMethods] : []
       if (includeSdkMethods) {
-        if (category !== 'all' && category !== 'sdk') {
+        if (category !== 'all' && category !== 'sdk' && category !== 'commands') {
           sdkMethods = sdkMethods.filter((m) => sdkMethodMatchesCategory(m, category))
+        } else if (category === 'commands') {
+          sdkMethods = []
         }
         if (namespace) {
           sdkMethods = sdkMethods.filter((m) => m.namespace.toLowerCase() === namespace)
@@ -646,6 +833,24 @@ export async function handleToolCall(name, args = {}) {
         if (filter) {
           sdkMethods = sdkMethods.filter((m) => {
             const hay = `${m.namespace} ${m.name} ${m.fullName} ${m.signature} ${m.summary} ${m.example}`.toLowerCase()
+            return hay.includes(filter)
+          })
+        }
+      }
+
+      let commands = includeCommands ? [...allCommands] : []
+      if (includeCommands) {
+        if (category === 'sdk') {
+          commands = []
+        } else if (category !== 'all' && category !== 'commands') {
+          commands = commands.filter((cmd) => rustCommandMatchesCategory(cmd, category))
+        }
+        if (namespace) {
+          commands = commands.filter((cmd) => String(cmd.domain ?? '').toLowerCase() === namespace)
+        }
+        if (filter) {
+          commands = commands.filter((cmd) => {
+            const hay = `${cmd.name} ${cmd.domain} ${cmd.description}`.toLowerCase()
             return hay.includes(filter)
           })
         }
@@ -660,8 +865,10 @@ export async function handleToolCall(name, args = {}) {
                 categories,
                 capabilities,
                 sdkMethods,
+                commands,
                 totalCapabilities: capabilities.length,
                 totalSdkMethods: sdkMethods.length,
+                totalCommands: commands.length,
               },
               null,
               2,
@@ -782,14 +989,19 @@ export async function handleToolCall(name, args = {}) {
       const frames = mapBeatTimesToFrames(detected.timesSeconds, fps, clip)
 
       let markersWritten = 0
+      let revision = typeof projectDoc?.revision === 'number' ? projectDoc.revision : undefined
       if (writeMarkers) {
         if (!projectPath || !projectDoc) {
           projectPath = await resolveProjectPath(args.projectPath)
           projectDoc = JSON.parse(await fs.readFile(projectPath, 'utf8'))
         }
-        projectDoc.timeline ??= { tracks: [], items: [], transitions: [], keyframes: [], compositions: [], markers: [] }
-        projectDoc.timeline.markers ??= []
-        const takenFrames = new Set(projectDoc.timeline.markers.map((m) => m.frame))
+        if (projectDoc?.schemaVersion !== '2.1') {
+          throw new Error(
+            `Unsupported project schemaVersion ${JSON.stringify(projectDoc?.schemaVersion)}; schema "2.1" is required.`,
+          )
+        }
+        const existingMarkers = Array.isArray(projectDoc?.timeline?.markers) ? [...projectDoc.timeline.markers] : []
+        const takenFrames = new Set(existingMarkers.map((m) => m.frame))
         const labelPrefix = typeof args.labelPrefix === 'string' ? args.labelPrefix.trim() : 'Beat'
         const color = typeof args.color === 'string' && args.color.trim().length > 0 ? args.color.trim() : DEFAULT_MARKER_COLOR
 
@@ -797,18 +1009,33 @@ export async function handleToolCall(name, args = {}) {
           if (takenFrames.has(frame)) continue
           takenFrames.add(frame)
           markersWritten += 1
-          projectDoc.timeline.markers.push({
+          existingMarkers.push({
             id: crypto.randomUUID(),
             frame,
             label: labelPrefix ? `${labelPrefix} ${markersWritten}` : `Beat ${markersWritten}`,
             color,
           })
         }
-        projectDoc.timeline.markers.sort(
-          (a, b) => a.frame - b.frame || String(a.id).localeCompare(String(b.id)),
-        )
+        existingMarkers.sort((a, b) => a.frame - b.frame || String(a.id).localeCompare(String(b.id)))
         if (markersWritten > 0) {
-          await atomicWriteProject(projectPath, `${JSON.stringify(projectDoc, null, 2)}\n`)
+          const applied = await applyRustCommands(
+            projectPath,
+            { op: 'setMarkers', markers: existingMarkers },
+            {
+              baseRevision: args.baseRevision,
+              label: 'beats',
+            },
+          )
+          revision = applied.revision
+        } else if (args.baseRevision !== undefined) {
+          const actual = typeof projectDoc?.revision === 'number' ? projectDoc.revision : 1
+          if (args.baseRevision !== actual) {
+            const err = new Error(`revision conflict: expected ${args.baseRevision}, actual ${actual}`)
+            err.code = 'REVISION_CONFLICT'
+            err.details = { expected: args.baseRevision, actual }
+            throw err
+          }
+          revision = actual
         }
       }
 
@@ -824,6 +1051,7 @@ export async function handleToolCall(name, args = {}) {
                 timesSeconds: detected.timesSeconds,
                 frames,
                 markersWritten,
+                ...(revision !== undefined && { revision }),
               },
               null,
               2,
@@ -835,9 +1063,48 @@ export async function handleToolCall(name, args = {}) {
 
     case 'run': {
       const projectPath = await resolveProjectPath(args.projectPath)
-      const result = await runProjectScript(projectPath, {
-        script: args.script,
-        label: args.label ? String(args.label).slice(0, 120) : 'script',
+      const label = args.label ? String(args.label).slice(0, 120) : 'command'
+      if (args.inspect === true && args.command === undefined && args.commands === undefined) {
+        const doc = JSON.parse(await fs.readFile(projectPath, 'utf8'))
+        if (doc?.schemaVersion !== '2.1') {
+          throw new Error(
+            `Unsupported project schemaVersion ${JSON.stringify(doc?.schemaVersion)}; schema "2.1" is required.`,
+          )
+        }
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify(
+                {
+                  saved: false,
+                  revision: typeof doc.revision === 'number' ? doc.revision : 1,
+                  project: {
+                    schemaVersion: doc.schemaVersion,
+                    id: doc.id,
+                    name: doc.name,
+                    metadata: doc.metadata,
+                    media: doc.media,
+                    timeline: doc.timeline,
+                  },
+                },
+                null,
+                2,
+              ),
+            },
+          ],
+        }
+      }
+      if (args.script !== undefined && args.command === undefined && args.commands === undefined) {
+        throw new Error(
+          '`run` no longer executes JS `script` strings (`node:vm` removed in 2.1). Pass a typed Rust `command` object or `commands` array (see `catalog` `commands`).',
+        )
+      }
+      const payload = args.commands !== undefined ? args.commands : args.command
+      const result = await applyRustCommands(projectPath, payload, {
+        baseRevision: args.baseRevision,
+        dryRun: Boolean(args.dryRun),
+        label,
       })
       return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] }
     }

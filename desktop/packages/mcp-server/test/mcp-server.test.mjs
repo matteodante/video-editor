@@ -15,8 +15,10 @@ const serverEntry = path.resolve(here, '../src/index.mjs')
 const fixtureClip = path.join(repoRoot, 'crates/editor-engine/tests/fixtures/testsrc2-256x144-30fps.mp4')
 
 function findEditorCli() {
+  const envBin = process.env.EDITOR_CLI_BIN
+  if (envBin && existsSync(envBin)) return path.resolve(envBin)
   const exe = process.platform === 'win32' ? 'editor.exe' : 'editor'
-  for (const base of [repoRoot, monorepoRoot]) {
+  for (const base of [repoRoot, monorepoRoot, path.resolve(monorepoRoot, '../..')]) {
     for (const dir of ['debug', 'release']) {
       const candidate = path.join(base, 'target', dir, exe)
       if (existsSync(candidate)) return candidate
@@ -27,31 +29,44 @@ function findEditorCli() {
 
 function ffmpegRuntimeEnv() {
   const env = { ...process.env }
-  const rel =
+  const rels =
     process.platform === 'win32'
-      ? path.join('vendor', 'ffmpeg', 'windows-x86_64', 'bin')
+      ? [
+          path.join('vendor', 'ffmpeg', 'windows-x86_64', 'bin'),
+          path.join('vendor', 'dxc', 'windows-x86_64'),
+        ]
       : process.platform === 'darwin'
-        ? path.join('vendor', 'ffmpeg', 'macos-arm64', 'lib')
-        : path.join('vendor', 'ffmpeg', 'linux-x86_64', 'lib')
+        ? [path.join('vendor', 'ffmpeg', 'macos-arm64', 'lib')]
+        : [path.join('vendor', 'ffmpeg', 'linux-x86_64', 'lib')]
 
-  for (const base of [repoRoot, monorepoRoot]) {
-    const dir = path.join(base, rel)
-    if (!existsSync(dir)) continue
-    if (process.platform === 'win32') {
-      env.PATH = env.PATH ? `${dir}${path.delimiter}${env.PATH}` : dir
-    } else if (process.platform === 'darwin') {
-      env.DYLD_LIBRARY_PATH = env.DYLD_LIBRARY_PATH ? `${dir}${path.delimiter}${env.DYLD_LIBRARY_PATH}` : dir
-      env.EDITOR_FFMPEG_LIBDIR = env.EDITOR_FFMPEG_LIBDIR || dir
-    } else {
-      env.LD_LIBRARY_PATH = env.LD_LIBRARY_PATH ? `${dir}${path.delimiter}${env.LD_LIBRARY_PATH}` : dir
-      env.EDITOR_FFMPEG_LIBDIR = env.EDITOR_FFMPEG_LIBDIR || dir
+  const dirs = []
+  for (const rel of rels) {
+    for (const base of [repoRoot, monorepoRoot]) {
+      const dir = path.join(base, rel)
+      if (!existsSync(dir)) continue
+      dirs.push(dir)
+      break
     }
-    break
+  }
+  if (dirs.length > 0) {
+    if (process.platform === 'win32') {
+      env.PATH = env.PATH ? `${dirs.join(path.delimiter)}${path.delimiter}${env.PATH}` : dirs.join(path.delimiter)
+    } else if (process.platform === 'darwin') {
+      env.DYLD_LIBRARY_PATH = env.DYLD_LIBRARY_PATH
+        ? `${dirs[0]}${path.delimiter}${env.DYLD_LIBRARY_PATH}`
+        : dirs[0]
+      env.EDITOR_FFMPEG_LIBDIR = env.EDITOR_FFMPEG_LIBDIR || dirs[0]
+    } else {
+      env.LD_LIBRARY_PATH = env.LD_LIBRARY_PATH
+        ? `${dirs[0]}${path.delimiter}${env.LD_LIBRARY_PATH}`
+        : dirs[0]
+      env.EDITOR_FFMPEG_LIBDIR = env.EDITOR_FFMPEG_LIBDIR || dirs[0]
+    }
   }
   return env
 }
 
-test('headless 4-tool MCP server speaks initialize, search, run, frame & export over stdio', async () => {
+test('headless 7-tool MCP server speaks initialize, catalog, search, run, frame & export over stdio on schema 2.1', async () => {
   const cli = findEditorCli()
   assert.ok(cli, 'expected built `editor` CLI binary in v2/target/{debug,release}')
 
@@ -62,7 +77,7 @@ test('headless 4-tool MCP server speaks initialize, search, run, frame & export 
     await fs.writeFile(
       projectPath,
       JSON.stringify({
-        schemaVersion: 15,
+        schemaVersion: '2.1',
         id: 'mcp-test',
         name: 'MCP Test',
         metadata: { width: 256, height: 144, fps: 30, backgroundColor: '#000000' },
@@ -137,16 +152,34 @@ test('headless 4-tool MCP server speaks initialize, search, run, frame & export 
 
       const runRes = await call('tools/call', {
         name: 'run',
-        arguments: { script: "p => { p.name = 'MCP Renamed'; return p.timeline.items.length; }" },
+        arguments: {
+          baseRevision: 1,
+          label: 'set-bg',
+          command: { op: 'setProjectMetadata', background: [16, 20, 24] },
+        },
       })
-      assert.ok(!runRes.result.isError)
+      assert.ok(!runRes.result.isError, JSON.stringify(runRes.result))
       const runPayload = JSON.parse(runRes.result.content[0].text)
-      assert.equal(runPayload.value, 1)
+      assert.equal(runPayload.revision, 2)
       assert.equal(runPayload.saved, true)
+      assert.equal(runPayload.delta.command, 'setProjectMetadata')
       const updatedDoc = JSON.parse(await fs.readFile(projectPath, 'utf8'))
-      assert.equal(updatedDoc.name, 'MCP Renamed')
+      assert.equal(updatedDoc.schemaVersion, '2.1')
+      assert.equal(updatedDoc.revision, 2)
+      assert.equal(updatedDoc.metadata.backgroundColor, '#101418')
       const backups = await fs.readdir(path.join(workDir, 'backups'))
       assert.equal(backups.length, 1)
+
+      const staleRes = await call('tools/call', {
+        name: 'run',
+        arguments: {
+          baseRevision: 1,
+          command: { op: 'setGuide', itemId: 'v0', isGuide: true },
+        },
+      })
+      assert.equal(staleRes.result.isError, true)
+      const staleErr = JSON.parse(staleRes.result.content[0].text)
+      assert.equal(staleErr.code, 'REVISION_CONFLICT')
 
       const frameRes = await call('tools/call', {
         name: 'frame',
