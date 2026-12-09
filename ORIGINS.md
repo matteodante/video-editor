@@ -21,6 +21,7 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `crates/editor-core/src/journal.rs` | `v2` | pure checksummed NDJSON crash-recovery journal framing and offset replay |
 | `crates/editor-core/src/audio_dsp.rs` | `v2` | MIT biquad EQ, WSOLA time-stretch, cubic-Hermite pitch shifter, ducking envelope |
 | `crates/editor-core/src/audio/ring.rs` | `v2` | SPSC ring index arithmetic and its Kani bounds proof |
+| `crates/editor-core/src/loudness.rs` | `v2` | ITU-R BS.1770-5 Annex 1 loudness and Annex 2 true-peak meter with EBU Tech 3341 momentary, short-term and integrated scales |
 | `crates/editor-core/src/cube.rs` | `v2` | `.cube` 1D/3D parser, Fritsch-Carlson curves LUT, gradient map LUT, and ASCII glyph atlas |
 | `crates/editor-core/src/render_plan.rs` | `v2` | content-addressed DAG `RenderGraph`, `ContentHash`, `MediaFingerprint`, and Kani cycle/order proofs |
 | `crates/editor-core/src/time.rs` | `0.1.11` | `studio/src/studio/time.ts` |
