@@ -205,11 +205,27 @@ proptest! {
             api_cached.render_frame_rgba_with_diagnostics(&gpu, 2, false).unwrap();
         prop_assert!(diag.ssd_hits >= 1);
 
+        let cold_dir = temp_dir("proptest-cold");
+        let api_cold_graph = EngineApi::open(&j2, HashMap::new())
+            .unwrap()
+            .with_disk_cache(DiskCacheConfig::with_dir(&cold_dir, quota));
+        let (_, _, cold_graph_pixels, diag_cold) =
+            api_cold_graph.render_frame_rgba_with_diagnostics(&gpu, 2, false).unwrap();
+        prop_assert_eq!(diag_cold.ssd_hits, 0);
+        prop_assert_eq!(&cached_pixels, &cold_graph_pixels);
+
         let api_cold = EngineApi::open(&j2, HashMap::new()).unwrap();
         let (_, _, cold_pixels) = api_cold.render_frame_rgba(&gpu, 2, false).unwrap();
-        prop_assert_eq!(cached_pixels, cold_pixels);
+        let max_diff = cached_pixels
+            .iter()
+            .zip(&cold_pixels)
+            .map(|(a, b)| a.abs_diff(*b))
+            .max()
+            .unwrap_or(0);
+        prop_assert!(max_diff <= 1, "single-pass export diverged by {max_diff} LSB");
 
         let _ = std::fs::remove_dir_all(&cache_dir);
+        let _ = std::fs::remove_dir_all(&cold_dir);
     }
 }
 

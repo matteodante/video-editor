@@ -1,0 +1,72 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "ignore": [
+    "packages/editor-ui/public/**",
+    "packages/editor-ui/src/app/vite-preload-recovery.ts",
+    "packages/editor-ui/src/components/ui/accordion.tsx",
+    "packages/editor-ui/src/features/editor/deps/timeline-test-helpers-contract.ts",
+    "packages/editor-ui/src/features/editor/deps/timeline.ts",
+    "packages/editor-ui/src/features/editor/stores/editor-store.ts",
+    "packages/editor-ui/src/features/editor/stores/selection-store.ts",
+    "packages/editor-ui/src/features/editor/utils/project-metadata-summary.ts",
+    "packages/editor-ui/src/features/keyframes/deps/timeline-test-helpers-contract.ts",
+    "packages/editor-ui/src/features/media-library/proxy-constants.ts",
+    "packages/editor-ui/src/features/media-library/test-utils/background-media-work-test-mocks.ts",
+    "packages/editor-ui/src/features/media-library/utils/video-frame-rate.ts",
+    "packages/editor-ui/src/features/preview/utils/decoder-prewarm.ts",
+    "packages/editor-ui/src/features/preview/utils/fast-scrub-prewarm.ts",
+    "packages/editor-ui/src/features/projects/deps/settings-contract.ts",
+    "packages/editor-ui/src/features/timeline/utils/hybrid-timeline-density.ts",
+    "packages/editor-ui/src/features/timeline/utils/track-drop-indicator.ts",
+    "packages/editor-ui/src/shared/graphics/shapes/**",
+    "packages/editor-ui/src/shared/logging/frame-jitter-monitor.ts",
+    "packages/editor-ui/src/shared/logging/preview-scrub-performance.ts",
+    "packages/editor-ui/src/shared/state/playback-preview-test-helpers.ts",
+    "packages/editor-ui/src/shared/utils/managed-worker-pool.ts",
+    "packages/editor-ui/src/shared/utils/mask-scope.ts",
+    "packages/editor-ui/src/types/blend-mode-css.ts"
+  ],
+  "ignoreDependencies": [
+    "@editor/host-bridge",
+    "@mediabunny/mp3-encoder",
+    "@radix-ui/react-accordion",
+    "idb",
+    "tailwindcss-animate",
+    "esbuild",
+    "rcedit",
+    "react",
+    "react-dom",
+    "tailwindcss"
+  ],
+  "workspaces": {
+    ".": {
+      "entry": [
+        "scripts/*.{mjs,ts}"
+      ]
+    },
+    "apps/standalone": {
+      "entry": [
+        "src/main.tsx",
+        "electron/main.ts",
+        "electron/preload.ts",
+        "scripts/*.mjs"
+      ]
+    },
+    "packages/editor-ui": {
+      "entry": [
+        "src/main.tsx",
+        "src/bootstrap.ts",
+        "src/studio/**/*.{ts,tsx}"
+      ]
+    },
+    "packages/electron-main": {
+      "entry": []
+    },
+    "packages/host-bridge": {
+      "entry": []
+    },
+    "packages/mcp-server": {
+      "entry": []
+    }
+  }
+}
