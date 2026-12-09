@@ -1,0 +1,1570 @@
+use super::{
+    ChangeKind, Command, InverseOp, NewLayerKind, NewLayerSpec, NewTransitionSpec,
+    RemovedItemSnapshot, SessionDelta, SessionError, TrackSnapshot, TransformPatch, timeline_mut,
+};
+use crate::keyframes::ItemKeyframes;
+use crate::project::types::{AudioItem, Track};
+use crate::project::{
+    AutoOrientMode, Content, EmbeddedAudio, Layer, Project, Timeline, Transform3D,
+};
+use crate::text::{HAlign, Span, TextStyle, VAlign};
+use crate::time::{fraction_to_f64, to_rate};
+use crate::timeline::position::{ClipTiming, clip_source_position};
+use crate::timeline::video::VideoClip;
+use crate::transforms::{CropSettings, TransformProperties};
+use crate::transitions::{Timing, Transition, is_supported_transition, resolve_windows};
+use std::collections::BTreeMap;
+
+pub(super) fn exec(
+    project: &mut Project,
+    cmd: &Command,
+    delta: &mut SessionDelta,
+) -> Result<InverseOp, SessionError> {
+    let project_fps = project.fps;
+    match cmd {
+        Command::AddTrack {
+            composition_id,
+            id,
+            order,
+            visible,
+            solo,
+            muted,
+            volume,
+        } => {
+            if !order.is_finite() || !volume.is_finite() {
+                return Err(SessionError::Invalid {
+                    reason: "track order and volume must be finite".into(),
+                });
+            }
+            let tl = timeline_mut(project, composition_id.as_deref())?;
+            if tl.tracks.iter().any(|t| t.id == *id) {
+                return Err(SessionError::Invalid {
+                    reason: format!("track `{id}` already exists"),
+                });
+            }
+            tl.tracks.push(Track {
+                id: id.clone(),
+                order: *order,
+                visible: *visible,
+                solo: *solo,
+                muted: *muted,
+                volume: *volume,
+            });
+            delta.changes.push(ChangeKind::Tracks);
+            delta.affected_item_ids.push(id.clone());
+            Ok(InverseOp::RemoveTrack {
+                composition_id: composition_id.clone(),
+                id: id.clone(),
+            })
+        }
+        Command::RemoveTrack { composition_id, id } => {
+            let tl = timeline_mut(project, composition_id.as_deref())?;
+            let in_use = tl.layers.iter().any(|l| l.track_id == *id)
+                || tl.masks.iter().any(|m| m.track_id == *id)
+                || tl.controllers.iter().any(|c| c.track_id == *id)
+                || tl.adjustments.iter().any(|a| a.track_id == *id)
+                || tl.audio.iter().any(|a| a.track_id == *id);
+            if in_use {
+                return Err(SessionError::Invalid {
+                    reason: format!("track `{id}` still contains items"),
+                });
+            }
+            let index = tl.tracks.iter().position(|t| t.id == *id).ok_or_else(|| {
+                SessionError::NotFound {
+                    what: format!("track `{id}`"),
+                }
+            })?;
+            let removed = tl.tracks.remove(index);
+            delta.changes.push(ChangeKind::Tracks);
+            delta.affected_item_ids.push(id.clone());
+            Ok(InverseOp::RestoreTrack {
+                composition_id: composition_id.clone(),
+                index,
+                track: TrackSnapshot {
+                    id: removed.id,
+                    order: removed.order,
+                    visible: removed.visible,
+                    solo: removed.solo,
+                    muted: removed.muted,
+                    volume: removed.volume,
+                },
+            })
+        }
+        Command::UpdateTrack {
+            composition_id,
+            id,
+            order,
+            visible,
+            solo,
+            muted,
+            volume,
+        } => {
+            let tl = timeline_mut(project, composition_id.as_deref())?;
+            let tr = tl.tracks.iter_mut().find(|t| t.id == *id).ok_or_else(|| {
+                SessionError::NotFound {
+                    what: format!("track `{id}`"),
+                }
+            })?;
+            let old = TrackSnapshot {
+                id: tr.id.clone(),
+                order: tr.order,
+                visible: tr.visible,
+                solo: tr.solo,
+                muted: tr.muted,
+                volume: tr.volume,
+            };
+            if let Some(o) = order {
+                if !o.is_finite() {
+                    return Err(SessionError::Invalid {
+                        reason: "track order must be finite".into(),
+                    });
+                }
+                tr.order = *o;
+            }
+            if let Some(v) = visible {
+                tr.visible = *v;
+            }
+            if let Some(s) = solo {
+                tr.solo = *s;
+            }
+            if let Some(m) = muted {
+                tr.muted = *m;
+            }
+            if let Some(vol) = volume {
+                if !vol.is_finite() {
+                    return Err(SessionError::Invalid {
+                        reason: "track volume must be finite".into(),
+                    });
+                }
+                tr.volume = *vol;
+            }
+            delta.changes.push(ChangeKind::Tracks);
+            delta.affected_item_ids.push(id.clone());
+            Ok(InverseOp::RestoreTrackProps {
+                composition_id: composition_id.clone(),
+                track: old,
+            })
+        }
+        Command::AddLayer {
+            composition_id,
+            spec,
+        } => {
+            if spec.duration_in_frames <= 0 || spec.from < 0 {
+                return Err(SessionError::Invalid {
+                    reason: "item requires non-negative `from` and positive `durationInFrames`"
+                        .into(),
+                });
+            }
+            let tl = timeline_mut(project, composition_id.as_deref())?;
+            if !tl.tracks.iter().any(|t| t.id == spec.track_id) {
+                return Err(SessionError::NotFound {
+                    what: format!("track `{}`", spec.track_id),
+                });
+            }
+            if has_item_id(tl, &spec.id) {
+                return Err(SessionError::Invalid {
+                    reason: format!("item `{}` already exists", spec.id),
+                });
+            }
+            let end_frame = spec.from + spec.duration_in_frames;
+            insert_new_layer(tl, spec)?;
+            recompute_timeline_derived(tl);
+            delta.changes.push(ChangeKind::Items);
+            delta.affected_item_ids.push(spec.id.clone());
+            delta.affected_frame_ranges.push((spec.from, end_frame));
+            Ok(InverseOp::RemoveAddedLayer {
+                composition_id: composition_id.clone(),
+                item_id: spec.id.clone(),
+            })
+        }
+        Command::RemoveItem {
+            composition_id,
+            item_id,
+        } => {
+            let tl = timeline_mut(project, composition_id.as_deref())?;
+            let (removed, old_kf, old_trans, span) = remove_item_with_attachments(tl, item_id)?;
+            recompute_timeline_derived(tl);
+            delta.changes.push(ChangeKind::Items);
+            delta.affected_item_ids.push(item_id.clone());
+            delta.affected_frame_ranges.push(span);
+            Ok(InverseOp::RestoreRemovedItem {
+                composition_id: composition_id.clone(),
+                item: removed,
+                keyframes: old_kf,
+                transitions: old_trans,
+            })
+        }
+        Command::MoveItem {
+            composition_id,
+            item_id,
+            new_from,
+            new_track_id,
+        } => {
+            if *new_from < 0 {
+                return Err(SessionError::Invalid {
+                    reason: "new_from must be >= 0".into(),
+                });
+            }
+            let tl = timeline_mut(project, composition_id.as_deref())?;
+            if let Some(tid) = new_track_id
+                && !tl.tracks.iter().any(|t| t.id == *tid)
+            {
+                return Err(SessionError::NotFound {
+                    what: format!("track `{tid}`"),
+                });
+            }
+            let (old_from, old_track_id, dur) = set_item_pos(tl, item_id, *new_from, new_track_id)?;
+            recompute_timeline_derived(tl);
+            delta.changes.push(ChangeKind::Items);
+            delta.affected_item_ids.push(item_id.clone());
+            delta
+                .affected_frame_ranges
+                .push((old_from.min(*new_from), old_from.max(*new_from) + dur));
+            Ok(InverseOp::RestoreMove {
+                composition_id: composition_id.clone(),
+                item_id: item_id.clone(),
+                old_from,
+                old_track_id,
+            })
+        }
+        Command::TrimItem {
+            composition_id,
+            item_id,
+            new_from,
+            new_duration,
+            source_start_delta,
+        } => {
+            if *new_from < 0 || *new_duration <= 0 || !source_start_delta.is_finite() {
+                return Err(SessionError::Invalid {
+                    reason: "trim requires new_from >= 0 and new_duration > 0".into(),
+                });
+            }
+            let tl = timeline_mut(project, composition_id.as_deref())?;
+            let (old_from, old_duration, old_source_start, old_audio_source_start) =
+                trim_item(tl, item_id, *new_from, *new_duration, *source_start_delta)?;
+            recompute_timeline_derived(tl);
+            delta.changes.push(ChangeKind::Items);
+            delta.affected_item_ids.push(item_id.clone());
+            delta.affected_frame_ranges.push((
+                old_from.min(*new_from),
+                (old_from + old_duration).max(*new_from + *new_duration),
+            ));
+            Ok(InverseOp::RestoreTrim {
+                composition_id: composition_id.clone(),
+                item_id: item_id.clone(),
+                old_from,
+                old_duration,
+                old_source_start,
+                old_audio_source_start,
+            })
+        }
+        Command::SplitClip {
+            composition_id,
+            item_id,
+            split_frame,
+            new_item_id,
+        } => {
+            let effective_fps = match composition_id.as_deref() {
+                Some(cid) => project
+                    .compositions
+                    .get(cid)
+                    .map(|c| c.fps)
+                    .unwrap_or(project_fps),
+                None => project_fps,
+            };
+            let tl = timeline_mut(project, composition_id.as_deref())?;
+            if has_item_id(tl, new_item_id) {
+                return Err(SessionError::Invalid {
+                    reason: format!("item `{new_item_id}` already exists"),
+                });
+            }
+            let (old_duration, full_span) =
+                split_item(tl, item_id, *split_frame, new_item_id, effective_fps)?;
+            recompute_timeline_derived(tl);
+            delta.changes.push(ChangeKind::Items);
+            delta.affected_item_ids.push(item_id.clone());
+            delta.affected_item_ids.push(new_item_id.clone());
+            delta.affected_frame_ranges.push(full_span);
+            Ok(InverseOp::RestoreSplit {
+                composition_id: composition_id.clone(),
+                left_item_id: item_id.clone(),
+                right_item_id: new_item_id.clone(),
+                old_duration,
+            })
+        }
+        Command::RippleDelete {
+            composition_id,
+            item_id,
+        } => {
+            let tl = timeline_mut(project, composition_id.as_deref())?;
+            let track_id = item_track_and_span(tl, item_id)?;
+            let deleted_from = track_id.1;
+            let shift_amount = track_id.2;
+            let track_str = track_id.0;
+            let (deleted_item, deleted_keyframes, deleted_transitions, _) =
+                remove_item_with_attachments(tl, item_id)?;
+            let shifted_ids = shift_track_items_after(tl, &track_str, deleted_from, -shift_amount);
+            recompute_timeline_derived(tl);
+            delta.changes.push(ChangeKind::Items);
+            delta.affected_item_ids.push(item_id.clone());
+            for (id, _) in &shifted_ids {
+                delta.affected_item_ids.push(id.clone());
+            }
+            delta
+                .affected_frame_ranges
+                .push((deleted_from, tl.last_end.max(deleted_from + shift_amount)));
+            Ok(InverseOp::RestoreRippleDelete {
+                composition_id: composition_id.clone(),
+                deleted_item,
+                deleted_keyframes,
+                deleted_transitions,
+                shifted_ids,
+            })
+        }
+        Command::SetTransform {
+            composition_id,
+            item_id,
+            transform,
+        } => {
+            let tl = timeline_mut(project, composition_id.as_deref())?;
+            let old_transform = patch_transform(tl, item_id, transform)?;
+            delta.changes.push(ChangeKind::Transforms);
+            delta.affected_item_ids.push(item_id.clone());
+            Ok(InverseOp::RestoreTransform {
+                composition_id: composition_id.clone(),
+                item_id: item_id.clone(),
+                old_transform,
+            })
+        }
+        Command::SetCrop {
+            composition_id,
+            item_id,
+            crop,
+        } => {
+            let tl = timeline_mut(project, composition_id.as_deref())?;
+            let layer = tl
+                .layers
+                .iter_mut()
+                .find(|l| l.id == *item_id)
+                .ok_or_else(|| SessionError::NotFound {
+                    what: format!("layer `{item_id}`"),
+                })?;
+            let old_crop = layer.crop;
+            layer.crop = crop.as_ref().map(|c| CropSettings {
+                left: c.left,
+                right: c.right,
+                top: c.top,
+                bottom: c.bottom,
+                softness: c.softness,
+                refit: c.refit,
+            });
+            delta.changes.push(ChangeKind::Transforms);
+            delta.affected_item_ids.push(item_id.clone());
+            Ok(InverseOp::RestoreCrop {
+                composition_id: composition_id.clone(),
+                item_id: item_id.clone(),
+                old_crop,
+            })
+        }
+        Command::SetGuide {
+            composition_id,
+            item_id,
+            is_guide,
+        } => {
+            let tl = timeline_mut(project, composition_id.as_deref())?;
+            let layer = tl
+                .layers
+                .iter_mut()
+                .find(|l| l.id == *item_id)
+                .ok_or_else(|| SessionError::NotFound {
+                    what: format!("layer `{item_id}`"),
+                })?;
+            let old_guide = layer.is_guide;
+            layer.is_guide = *is_guide;
+            delta.changes.push(ChangeKind::Items);
+            delta.affected_item_ids.push(item_id.clone());
+            Ok(InverseOp::RestoreGuide {
+                composition_id: composition_id.clone(),
+                item_id: item_id.clone(),
+                old_guide,
+            })
+        }
+        Command::SetBlendMode {
+            composition_id,
+            item_id,
+            blend_mode,
+        } => {
+            let tl = timeline_mut(project, composition_id.as_deref())?;
+            let layer = tl
+                .layers
+                .iter_mut()
+                .find(|l| l.id == *item_id)
+                .ok_or_else(|| SessionError::NotFound {
+                    what: format!("layer `{item_id}`"),
+                })?;
+            let old_blend = layer.blend_mode;
+            layer.blend_mode = *blend_mode;
+            delta.changes.push(ChangeKind::Transforms);
+            delta.affected_item_ids.push(item_id.clone());
+            Ok(InverseOp::RestoreBlendMode {
+                composition_id: composition_id.clone(),
+                item_id: item_id.clone(),
+                old_blend,
+            })
+        }
+        Command::AddTransition {
+            composition_id,
+            transition,
+        } => {
+            let parsed = build_transition(transition)?;
+            let tl = timeline_mut(project, composition_id.as_deref())?;
+            if tl.transitions.iter().any(|t| t.id == parsed.id) {
+                return Err(SessionError::Invalid {
+                    reason: format!("transition `{}` already exists", parsed.id),
+                });
+            }
+            if !tl.tracks.iter().any(|t| t.id == parsed.track_id) {
+                return Err(SessionError::NotFound {
+                    what: format!("track `{}`", parsed.track_id),
+                });
+            }
+            let tid = parsed.id.clone();
+            tl.transitions.push(parsed);
+            recompute_timeline_derived(tl);
+            delta.changes.push(ChangeKind::Transitions);
+            delta.affected_item_ids.push(tid.clone());
+            Ok(InverseOp::RemoveTransition {
+                composition_id: composition_id.clone(),
+                transition_id: tid,
+            })
+        }
+        Command::RemoveTransition {
+            composition_id,
+            transition_id,
+        } => {
+            let tl = timeline_mut(project, composition_id.as_deref())?;
+            let index = tl
+                .transitions
+                .iter()
+                .position(|t| t.id == *transition_id)
+                .ok_or_else(|| SessionError::NotFound {
+                    what: format!("transition `{transition_id}`"),
+                })?;
+            let removed = tl.transitions.remove(index);
+            recompute_timeline_derived(tl);
+            delta.changes.push(ChangeKind::Transitions);
+            delta.affected_item_ids.push(transition_id.clone());
+            Ok(InverseOp::RestoreTransition {
+                composition_id: composition_id.clone(),
+                index,
+                transition: removed,
+            })
+        }
+        _ => Err(SessionError::Invalid {
+            reason: "unsupported timeline command".into(),
+        }),
+    }
+}
+
+pub(super) fn apply_inverse(
+    project: &mut Project,
+    inv: &InverseOp,
+    delta_command: &str,
+) -> Result<SessionDelta, SessionError> {
+    match inv {
+        InverseOp::RemoveTrack { composition_id, id } => {
+            let tl = timeline_mut(project, composition_id.as_deref())?;
+            tl.tracks.retain(|t| t.id != *id);
+            Ok(make_delta(
+                delta_command,
+                composition_id.clone(),
+                ChangeKind::Tracks,
+                vec![id.clone()],
+            ))
+        }
+        InverseOp::RestoreTrack {
+            composition_id,
+            index,
+            track,
+        } => {
+            let tl = timeline_mut(project, composition_id.as_deref())?;
+            let pos = (*index).min(tl.tracks.len());
+            tl.tracks.insert(
+                pos,
+                Track {
+                    id: track.id.clone(),
+                    order: track.order,
+                    visible: track.visible,
+                    solo: track.solo,
+                    muted: track.muted,
+                    volume: track.volume,
+                },
+            );
+            Ok(make_delta(
+                delta_command,
+                composition_id.clone(),
+                ChangeKind::Tracks,
+                vec![track.id.clone()],
+            ))
+        }
+        InverseOp::RestoreTrackProps {
+            composition_id,
+            track,
+        } => {
+            let tl = timeline_mut(project, composition_id.as_deref())?;
+            let t = tl
+                .tracks
+                .iter_mut()
+                .find(|t| t.id == track.id)
+                .ok_or_else(|| SessionError::NotFound {
+                    what: format!("track `{}`", track.id),
+                })?;
+            t.order = track.order;
+            t.visible = track.visible;
+            t.solo = track.solo;
+            t.muted = track.muted;
+            t.volume = track.volume;
+            Ok(make_delta(
+                delta_command,
+                composition_id.clone(),
+                ChangeKind::Tracks,
+                vec![track.id.clone()],
+            ))
+        }
+        InverseOp::RemoveAddedLayer {
+            composition_id,
+            item_id,
+        } => {
+            let tl = timeline_mut(project, composition_id.as_deref())?;
+            tl.layers.retain(|l| l.id != *item_id);
+            tl.masks.retain(|m| m.id != *item_id);
+            tl.controllers.retain(|c| c.id != *item_id);
+            tl.adjustments.retain(|a| a.id != *item_id);
+            tl.audio.retain(|a| a.id != *item_id);
+            recompute_timeline_derived(tl);
+            Ok(make_delta(
+                delta_command,
+                composition_id.clone(),
+                ChangeKind::Items,
+                vec![item_id.clone()],
+            ))
+        }
+        InverseOp::RestoreRemovedItem {
+            composition_id,
+            item,
+            keyframes,
+            transitions,
+        } => {
+            let tl = timeline_mut(project, composition_id.as_deref())?;
+            let id = restore_snapshot_item(tl, item.clone());
+            if let Some((kid, kf)) = keyframes {
+                tl.keyframes.insert(kid.clone(), kf.clone());
+            }
+            for (idx, tr) in transitions {
+                let pos = (*idx).min(tl.transitions.len());
+                tl.transitions.insert(pos, tr.clone());
+            }
+            recompute_timeline_derived(tl);
+            Ok(make_delta(
+                delta_command,
+                composition_id.clone(),
+                ChangeKind::Items,
+                vec![id],
+            ))
+        }
+        InverseOp::RestoreMove {
+            composition_id,
+            item_id,
+            old_from,
+            old_track_id,
+        } => {
+            let tl = timeline_mut(project, composition_id.as_deref())?;
+            let _ = set_item_pos(tl, item_id, *old_from, &Some(old_track_id.clone()))?;
+            recompute_timeline_derived(tl);
+            Ok(make_delta(
+                delta_command,
+                composition_id.clone(),
+                ChangeKind::Items,
+                vec![item_id.clone()],
+            ))
+        }
+        InverseOp::RestoreTrim {
+            composition_id,
+            item_id,
+            old_from,
+            old_duration,
+            old_source_start,
+            old_audio_source_start,
+        } => {
+            let tl = timeline_mut(project, composition_id.as_deref())?;
+            restore_trimmed_item(
+                tl,
+                item_id,
+                *old_from,
+                *old_duration,
+                *old_source_start,
+                *old_audio_source_start,
+            )?;
+            recompute_timeline_derived(tl);
+            Ok(make_delta(
+                delta_command,
+                composition_id.clone(),
+                ChangeKind::Items,
+                vec![item_id.clone()],
+            ))
+        }
+        InverseOp::RestoreSplit {
+            composition_id,
+            left_item_id,
+            right_item_id,
+            old_duration,
+        } => {
+            let tl = timeline_mut(project, composition_id.as_deref())?;
+            tl.layers.retain(|l| l.id != *right_item_id);
+            tl.audio.retain(|a| a.id != *right_item_id);
+            if let Some(left) = tl.layers.iter_mut().find(|l| l.id == *left_item_id) {
+                left.duration_in_frames = *old_duration;
+                if let Content::Video { clip, .. } = &mut left.content {
+                    clip.duration_in_frames = *old_duration as f64;
+                }
+            } else if let Some(left) = tl.audio.iter_mut().find(|a| a.id == *left_item_id) {
+                left.duration_in_frames = *old_duration;
+            }
+            recompute_timeline_derived(tl);
+            Ok(make_delta(
+                delta_command,
+                composition_id.clone(),
+                ChangeKind::Items,
+                vec![left_item_id.clone(), right_item_id.clone()],
+            ))
+        }
+        InverseOp::RestoreRippleDelete {
+            composition_id,
+            deleted_item,
+            deleted_keyframes,
+            deleted_transitions,
+            shifted_ids,
+            ..
+        } => {
+            let tl = timeline_mut(project, composition_id.as_deref())?;
+            for (sid, old_from) in shifted_ids {
+                let _ = set_item_from_only(tl, sid, *old_from);
+            }
+            let id = restore_snapshot_item(tl, deleted_item.clone());
+            if let Some((kid, kf)) = deleted_keyframes {
+                tl.keyframes.insert(kid.clone(), kf.clone());
+            }
+            for (idx, tr) in deleted_transitions {
+                let pos = (*idx).min(tl.transitions.len());
+                tl.transitions.insert(pos, tr.clone());
+            }
+            recompute_timeline_derived(tl);
+            Ok(make_delta(
+                delta_command,
+                composition_id.clone(),
+                ChangeKind::Items,
+                vec![id],
+            ))
+        }
+        InverseOp::RestoreTransform {
+            composition_id,
+            item_id,
+            old_transform,
+        } => {
+            let tl = timeline_mut(project, composition_id.as_deref())?;
+            set_raw_transform(tl, item_id, *old_transform)?;
+            Ok(make_delta(
+                delta_command,
+                composition_id.clone(),
+                ChangeKind::Transforms,
+                vec![item_id.clone()],
+            ))
+        }
+        InverseOp::RestoreCrop {
+            composition_id,
+            item_id,
+            old_crop,
+        } => {
+            let tl = timeline_mut(project, composition_id.as_deref())?;
+            let layer = tl
+                .layers
+                .iter_mut()
+                .find(|l| l.id == *item_id)
+                .ok_or_else(|| SessionError::NotFound {
+                    what: format!("layer `{item_id}`"),
+                })?;
+            layer.crop = *old_crop;
+            Ok(make_delta(
+                delta_command,
+                composition_id.clone(),
+                ChangeKind::Transforms,
+                vec![item_id.clone()],
+            ))
+        }
+        InverseOp::RestoreGuide {
+            composition_id,
+            item_id,
+            old_guide,
+        } => {
+            let tl = timeline_mut(project, composition_id.as_deref())?;
+            let layer = tl
+                .layers
+                .iter_mut()
+                .find(|l| l.id == *item_id)
+                .ok_or_else(|| SessionError::NotFound {
+                    what: format!("layer `{item_id}`"),
+                })?;
+            layer.is_guide = *old_guide;
+            Ok(make_delta(
+                delta_command,
+                composition_id.clone(),
+                ChangeKind::Items,
+                vec![item_id.clone()],
+            ))
+        }
+        InverseOp::RestoreBlendMode {
+            composition_id,
+            item_id,
+            old_blend,
+        } => {
+            let tl = timeline_mut(project, composition_id.as_deref())?;
+            let layer = tl
+                .layers
+                .iter_mut()
+                .find(|l| l.id == *item_id)
+                .ok_or_else(|| SessionError::NotFound {
+                    what: format!("layer `{item_id}`"),
+                })?;
+            layer.blend_mode = *old_blend;
+            Ok(make_delta(
+                delta_command,
+                composition_id.clone(),
+                ChangeKind::Transforms,
+                vec![item_id.clone()],
+            ))
+        }
+        InverseOp::RemoveTransition {
+            composition_id,
+            transition_id,
+        } => {
+            let tl = timeline_mut(project, composition_id.as_deref())?;
+            tl.transitions.retain(|t| t.id != *transition_id);
+            recompute_timeline_derived(tl);
+            Ok(make_delta(
+                delta_command,
+                composition_id.clone(),
+                ChangeKind::Transitions,
+                vec![transition_id.clone()],
+            ))
+        }
+        InverseOp::RestoreTransition {
+            composition_id,
+            index,
+            transition,
+        } => {
+            let tl = timeline_mut(project, composition_id.as_deref())?;
+            let pos = (*index).min(tl.transitions.len());
+            tl.transitions.insert(pos, transition.clone());
+            recompute_timeline_derived(tl);
+            Ok(make_delta(
+                delta_command,
+                composition_id.clone(),
+                ChangeKind::Transitions,
+                vec![transition.id.clone()],
+            ))
+        }
+        _ => Err(SessionError::Invalid {
+            reason: "unsupported timeline inverse op".into(),
+        }),
+    }
+}
+
+fn make_delta(
+    command: &str,
+    composition_id: Option<String>,
+    change: ChangeKind,
+    affected_item_ids: Vec<String>,
+) -> SessionDelta {
+    SessionDelta {
+        revision: 0,
+        command: command.to_owned(),
+        composition_id,
+        changes: vec![change],
+        affected_item_ids,
+        affected_frame_ranges: Vec::new(),
+    }
+}
+
+fn has_item_id(tl: &Timeline, id: &str) -> bool {
+    tl.layers.iter().any(|l| l.id == id)
+        || tl.masks.iter().any(|m| m.id == id)
+        || tl.controllers.iter().any(|c| c.id == id)
+        || tl.adjustments.iter().any(|a| a.id == id)
+        || tl.audio.iter().any(|a| a.id == id)
+}
+
+fn insert_new_layer(tl: &mut Timeline, spec: &NewLayerSpec) -> Result<(), SessionError> {
+    let base_layer = |content: Content| Layer {
+        id: spec.id.clone(),
+        track_id: spec.track_id.clone(),
+        from: spec.from,
+        duration_in_frames: spec.duration_in_frames,
+        content,
+        source_size: spec.source_size,
+        transform: None,
+        transform_3d: Transform3D::default(),
+        crop: None,
+        blend_mode: 0,
+        effects: Vec::new(),
+        layer_styles: Vec::new(),
+        is_guide: spec.is_guide.unwrap_or(false),
+        auto_orient: AutoOrientMode::Off,
+        time_remap: None,
+        parent: None,
+        motion_layers: Vec::new(),
+        motion_modifiers: Vec::new(),
+        pin: None,
+        live: None,
+        live_effects: None,
+        fade_in_seconds: 0.0,
+        fade_out_seconds: 0.0,
+        metadata: None,
+    };
+    match &spec.payload {
+        NewLayerKind::Image { media_id } => {
+            tl.layers.push(base_layer(Content::Image {
+                media_id: media_id.clone(),
+            }));
+        }
+        NewLayerKind::Null => {
+            tl.layers.push(base_layer(Content::Null));
+        }
+        NewLayerKind::Text {
+            text,
+            font_size,
+            font_family,
+        } => {
+            let font = crate::text::Font {
+                family: font_family.clone(),
+                size: *font_size,
+                weight: 400,
+                italic: false,
+            };
+            tl.layers.push(base_layer(Content::Text(TextStyle {
+                text: text.clone(),
+                font_size: *font_size,
+                font_family: font_family.clone(),
+                font_weight: 400,
+                color: [255, 255, 255],
+                letter_spacing: 0.0,
+                line_height: 1.2,
+                align: HAlign::Center,
+                vertical: VAlign::Middle,
+                padding: 16.0,
+                background: None,
+                background_radius: 0.0,
+                underline: false,
+                stroke: None,
+                shadow: None,
+                spans: vec![Span {
+                    text: text.clone(),
+                    font,
+                    letter_spacing: 0.0,
+                    color: [255, 255, 255],
+                    underline: false,
+                    own_size: false,
+                }],
+                inline: false,
+                preset: false,
+                motion: None,
+            })));
+        }
+        NewLayerKind::Video {
+            media_id,
+            source_start,
+            source_fps,
+            source_duration,
+            speed,
+            muted,
+        } => {
+            let spd = if speed.is_finite() && *speed > 0.0 {
+                *speed
+            } else {
+                1.0
+            };
+            let timing = ClipTiming {
+                curve_kind: true,
+                source_start: Some(*source_start),
+                source_end: None,
+                source_rate: source_fps.map(to_rate),
+                speed: Some(spd),
+                speed_curve: None,
+                remainder: None,
+                reversed: false,
+                duration_in_frames: Some(spec.duration_in_frames as f64),
+            };
+            tl.layers.push(base_layer(Content::Video {
+                media_id: media_id.clone(),
+                clip: VideoClip {
+                    timing,
+                    from: spec.from,
+                    span_from: spec.from,
+                    span_source_start: *source_start,
+                    duration_in_frames: spec.duration_in_frames as f64,
+                    source_fps: *source_fps,
+                    source_duration: *source_duration,
+                },
+                speaks: !*muted,
+                embedded_audio: Box::new(EmbeddedAudio {
+                    muted: *muted,
+                    has_src: false,
+                    volume: 0.0,
+                    fade_in: (0.0, 0.0, 0.0),
+                    fade_out: (0.0, 0.0, 0.0),
+                    speed: spd,
+                    is_reversed: false,
+                    pitch_semitones: 0.0,
+                    source_start_exact: *source_start,
+                    source_fps: *source_fps,
+                    eq: None,
+                    ducking: None,
+                }),
+                input_color: None,
+                look: None,
+                stabilization: None,
+                motion_blur: None,
+                shadow_pieces: Vec::new(),
+                shadow_ranges: Vec::new(),
+            }));
+        }
+        NewLayerKind::Composition {
+            composition_id,
+            width,
+            height,
+        } => {
+            tl.layers.push(base_layer(Content::Composition {
+                id: composition_id.clone(),
+                width: *width,
+                height: *height,
+                source_start: 0,
+                speed: 1.0,
+                source_fps: None,
+            }));
+        }
+        NewLayerKind::Adjustment => {
+            tl.adjustments.push(crate::project::AdjustmentLayer {
+                id: spec.id.clone(),
+                track_id: spec.track_id.clone(),
+                from: spec.from,
+                duration_in_frames: spec.duration_in_frames,
+                effects: Vec::new(),
+                live_effects: None,
+                metadata: None,
+            });
+        }
+        NewLayerKind::Audio {
+            media_id,
+            source_start,
+            source_fps,
+            volume,
+        } => {
+            tl.audio.push(AudioItem {
+                id: spec.id.clone(),
+                track_id: spec.track_id.clone(),
+                media_id: media_id.clone(),
+                composition_id: None,
+                from: spec.from,
+                duration_in_frames: spec.duration_in_frames,
+                source_start: source_start.floor().max(0.0) as i64,
+                source_start_exact: *source_start,
+                source_fps: *source_fps,
+                volume: *volume,
+                fade_in: (0.0, 0.0, 0.0),
+                fade_out: (0.0, 0.0, 0.0),
+                speed: 1.0,
+                is_reversed: false,
+                pitch_semitones: 0.0,
+                eq: None,
+                ducking: None,
+                metadata: None,
+            });
+        }
+    }
+    Ok(())
+}
+
+type RemovedResult = (
+    RemovedItemSnapshot,
+    Option<(String, ItemKeyframes)>,
+    Vec<(usize, Transition)>,
+    (i64, i64),
+);
+
+fn remove_item_with_attachments(
+    tl: &mut Timeline,
+    item_id: &str,
+) -> Result<RemovedResult, SessionError> {
+    let (snapshot, removed_span) = if let Some(idx) = tl.layers.iter().position(|l| l.id == item_id)
+    {
+        let l = tl.layers.remove(idx);
+        let span = (l.from, l.from + l.duration_in_frames);
+        (RemovedItemSnapshot::Layer(idx, Box::new(l)), span)
+    } else if let Some(idx) = tl.masks.iter().position(|m| m.id == item_id) {
+        let m = tl.masks.remove(idx);
+        let span = (m.from, m.from + m.duration_in_frames);
+        (RemovedItemSnapshot::Mask(idx, m), span)
+    } else if let Some(idx) = tl.controllers.iter().position(|c| c.id == item_id) {
+        let c = tl.controllers.remove(idx);
+        let span = (c.from, c.from + c.duration_in_frames);
+        (RemovedItemSnapshot::Controller(idx, c), span)
+    } else if let Some(idx) = tl.adjustments.iter().position(|a| a.id == item_id) {
+        let a = tl.adjustments.remove(idx);
+        let span = (a.from, a.from + a.duration_in_frames);
+        (RemovedItemSnapshot::Adjustment(idx, a), span)
+    } else if let Some(idx) = tl.audio.iter().position(|a| a.id == item_id) {
+        let a = tl.audio.remove(idx);
+        let span = (a.from, a.from + a.duration_in_frames);
+        (RemovedItemSnapshot::Audio(idx, a), span)
+    } else {
+        return Err(SessionError::NotFound {
+            what: format!("item `{item_id}`"),
+        });
+    };
+    let old_kf = tl
+        .keyframes
+        .remove(item_id)
+        .map(|k| (item_id.to_owned(), k));
+    let mut old_trans = Vec::new();
+    let mut i = 0;
+    let mut orig = 0;
+    while i < tl.transitions.len() {
+        if tl.transitions[i].left_clip_id == item_id || tl.transitions[i].right_clip_id == item_id {
+            old_trans.push((orig, tl.transitions.remove(i)));
+        } else {
+            i += 1;
+        }
+        orig += 1;
+    }
+    Ok((snapshot, old_kf, old_trans, removed_span))
+}
+
+fn restore_snapshot_item(tl: &mut Timeline, item: RemovedItemSnapshot) -> String {
+    match item {
+        RemovedItemSnapshot::Layer(idx, l) => {
+            let id = l.id.clone();
+            let pos = idx.min(tl.layers.len());
+            tl.layers.insert(pos, *l);
+            id
+        }
+        RemovedItemSnapshot::Mask(idx, m) => {
+            let id = m.id.clone();
+            let pos = idx.min(tl.masks.len());
+            tl.masks.insert(pos, m);
+            id
+        }
+        RemovedItemSnapshot::Controller(idx, c) => {
+            let id = c.id.clone();
+            let pos = idx.min(tl.controllers.len());
+            tl.controllers.insert(pos, c);
+            id
+        }
+        RemovedItemSnapshot::Adjustment(idx, a) => {
+            let id = a.id.clone();
+            let pos = idx.min(tl.adjustments.len());
+            tl.adjustments.insert(pos, a);
+            id
+        }
+        RemovedItemSnapshot::Audio(idx, a) => {
+            let id = a.id.clone();
+            let pos = idx.min(tl.audio.len());
+            tl.audio.insert(pos, a);
+            id
+        }
+    }
+}
+
+fn item_track_and_span(tl: &Timeline, item_id: &str) -> Result<(String, i64, i64), SessionError> {
+    if let Some(l) = tl.layers.iter().find(|l| l.id == item_id) {
+        return Ok((l.track_id.clone(), l.from, l.duration_in_frames));
+    }
+    if let Some(m) = tl.masks.iter().find(|m| m.id == item_id) {
+        return Ok((m.track_id.clone(), m.from, m.duration_in_frames));
+    }
+    if let Some(c) = tl.controllers.iter().find(|c| c.id == item_id) {
+        return Ok((c.track_id.clone(), c.from, c.duration_in_frames));
+    }
+    if let Some(a) = tl.adjustments.iter().find(|a| a.id == item_id) {
+        return Ok((a.track_id.clone(), a.from, a.duration_in_frames));
+    }
+    if let Some(a) = tl.audio.iter().find(|a| a.id == item_id) {
+        return Ok((a.track_id.clone(), a.from, a.duration_in_frames));
+    }
+    Err(SessionError::NotFound {
+        what: format!("item `{item_id}`"),
+    })
+}
+
+fn set_item_pos(
+    tl: &mut Timeline,
+    item_id: &str,
+    new_from: i64,
+    new_track: &Option<String>,
+) -> Result<(i64, String, i64), SessionError> {
+    if let Some(l) = tl.layers.iter_mut().find(|l| l.id == item_id) {
+        let old_from = l.from;
+        let old_track = l.track_id.clone();
+        l.from = new_from;
+        if let Content::Video { clip, .. } = &mut l.content {
+            clip.from = new_from;
+            clip.span_from = new_from;
+        }
+        if let Some(t) = new_track {
+            l.track_id = t.clone();
+        }
+        return Ok((old_from, old_track, l.duration_in_frames));
+    }
+    if let Some(m) = tl.masks.iter_mut().find(|m| m.id == item_id) {
+        let old_from = m.from;
+        let old_track = m.track_id.clone();
+        m.from = new_from;
+        if let Some(t) = new_track {
+            m.track_id = t.clone();
+        }
+        return Ok((old_from, old_track, m.duration_in_frames));
+    }
+    if let Some(c) = tl.controllers.iter_mut().find(|c| c.id == item_id) {
+        let old_from = c.from;
+        let old_track = c.track_id.clone();
+        c.from = new_from;
+        if let Some(t) = new_track {
+            c.track_id = t.clone();
+        }
+        return Ok((old_from, old_track, c.duration_in_frames));
+    }
+    if let Some(a) = tl.adjustments.iter_mut().find(|a| a.id == item_id) {
+        let old_from = a.from;
+        let old_track = a.track_id.clone();
+        a.from = new_from;
+        if let Some(t) = new_track {
+            a.track_id = t.clone();
+        }
+        return Ok((old_from, old_track, a.duration_in_frames));
+    }
+    if let Some(a) = tl.audio.iter_mut().find(|a| a.id == item_id) {
+        let old_from = a.from;
+        let old_track = a.track_id.clone();
+        a.from = new_from;
+        if let Some(t) = new_track {
+            a.track_id = t.clone();
+        }
+        return Ok((old_from, old_track, a.duration_in_frames));
+    }
+    Err(SessionError::NotFound {
+        what: format!("item `{item_id}`"),
+    })
+}
+
+fn set_item_from_only(tl: &mut Timeline, item_id: &str, new_from: i64) -> bool {
+    if let Some(l) = tl.layers.iter_mut().find(|l| l.id == item_id) {
+        l.from = new_from;
+        if let Content::Video { clip, .. } = &mut l.content {
+            clip.from = new_from;
+            clip.span_from = new_from;
+        }
+        return true;
+    }
+    if let Some(m) = tl.masks.iter_mut().find(|m| m.id == item_id) {
+        m.from = new_from;
+        return true;
+    }
+    if let Some(c) = tl.controllers.iter_mut().find(|c| c.id == item_id) {
+        c.from = new_from;
+        return true;
+    }
+    if let Some(a) = tl.adjustments.iter_mut().find(|a| a.id == item_id) {
+        a.from = new_from;
+        return true;
+    }
+    if let Some(a) = tl.audio.iter_mut().find(|a| a.id == item_id) {
+        a.from = new_from;
+        return true;
+    }
+    false
+}
+
+fn shift_track_items_after(
+    tl: &mut Timeline,
+    track_id: &str,
+    from_threshold: i64,
+    delta_frames: i64,
+) -> Vec<(String, i64)> {
+    let mut shifted = Vec::new();
+    for l in &mut tl.layers {
+        if l.track_id == track_id && l.from >= from_threshold {
+            shifted.push((l.id.clone(), l.from));
+            l.from = (l.from + delta_frames).max(0);
+            if let Content::Video { clip, .. } = &mut l.content {
+                clip.from = l.from;
+                clip.span_from = l.from;
+            }
+        }
+    }
+    for m in &mut tl.masks {
+        if m.track_id == track_id && m.from >= from_threshold {
+            shifted.push((m.id.clone(), m.from));
+            m.from = (m.from + delta_frames).max(0);
+        }
+    }
+    for c in &mut tl.controllers {
+        if c.track_id == track_id && c.from >= from_threshold {
+            shifted.push((c.id.clone(), c.from));
+            c.from = (c.from + delta_frames).max(0);
+        }
+    }
+    for a in &mut tl.adjustments {
+        if a.track_id == track_id && a.from >= from_threshold {
+            shifted.push((a.id.clone(), a.from));
+            a.from = (a.from + delta_frames).max(0);
+        }
+    }
+    for a in &mut tl.audio {
+        if a.track_id == track_id && a.from >= from_threshold {
+            shifted.push((a.id.clone(), a.from));
+            a.from = (a.from + delta_frames).max(0);
+        }
+    }
+    shifted
+}
+
+type TrimUndo = (i64, i64, Option<f64>, Option<(i64, f64)>);
+
+fn trim_item(
+    tl: &mut Timeline,
+    item_id: &str,
+    new_from: i64,
+    new_duration: i64,
+    source_start_delta: f64,
+) -> Result<TrimUndo, SessionError> {
+    if let Some(l) = tl.layers.iter_mut().find(|l| l.id == item_id) {
+        let old_from = l.from;
+        let old_duration = l.duration_in_frames;
+        let mut old_ss = None;
+        l.from = new_from;
+        l.duration_in_frames = new_duration;
+        if let Content::Video {
+            clip,
+            embedded_audio,
+            ..
+        } = &mut l.content
+        {
+            old_ss = clip.timing.source_start;
+            let base = clip.timing.source_start.unwrap_or(0.0);
+            let next_ss = (base + source_start_delta).max(0.0);
+            clip.timing.source_start = Some(next_ss);
+            clip.span_source_start = next_ss;
+            clip.from = new_from;
+            clip.span_from = new_from;
+            clip.duration_in_frames = new_duration as f64;
+            clip.timing.duration_in_frames = Some(new_duration as f64);
+            embedded_audio.source_start_exact = next_ss;
+        }
+        return Ok((old_from, old_duration, old_ss, None));
+    }
+    if let Some(a) = tl.audio.iter_mut().find(|a| a.id == item_id) {
+        let old_from = a.from;
+        let old_duration = a.duration_in_frames;
+        let old_audio_ss = (a.source_start, a.source_start_exact);
+        a.from = new_from;
+        a.duration_in_frames = new_duration;
+        let next_ss = (a.source_start_exact + source_start_delta).max(0.0);
+        a.source_start_exact = next_ss;
+        a.source_start = next_ss.floor().max(0.0) as i64;
+        return Ok((old_from, old_duration, None, Some(old_audio_ss)));
+    }
+    Err(SessionError::NotFound {
+        what: format!("trimmable item `{item_id}`"),
+    })
+}
+
+fn restore_trimmed_item(
+    tl: &mut Timeline,
+    item_id: &str,
+    old_from: i64,
+    old_duration: i64,
+    old_source_start: Option<f64>,
+    old_audio_ss: Option<(i64, f64)>,
+) -> Result<(), SessionError> {
+    if let Some(l) = tl.layers.iter_mut().find(|l| l.id == item_id) {
+        l.from = old_from;
+        l.duration_in_frames = old_duration;
+        if let Content::Video {
+            clip,
+            embedded_audio,
+            ..
+        } = &mut l.content
+        {
+            clip.timing.source_start = old_source_start;
+            let ss = old_source_start.unwrap_or(0.0);
+            clip.span_source_start = ss;
+            clip.from = old_from;
+            clip.span_from = old_from;
+            clip.duration_in_frames = old_duration as f64;
+            clip.timing.duration_in_frames = Some(old_duration as f64);
+            embedded_audio.source_start_exact = ss;
+        }
+        return Ok(());
+    }
+    if let Some(a) = tl.audio.iter_mut().find(|a| a.id == item_id) {
+        a.from = old_from;
+        a.duration_in_frames = old_duration;
+        if let Some((ss, exact)) = old_audio_ss {
+            a.source_start = ss;
+            a.source_start_exact = exact;
+        }
+        return Ok(());
+    }
+    Err(SessionError::NotFound {
+        what: format!("trimmable item `{item_id}`"),
+    })
+}
+
+fn split_item(
+    tl: &mut Timeline,
+    item_id: &str,
+    split_frame: i64,
+    new_item_id: &str,
+    project_fps: f64,
+) -> Result<(i64, (i64, i64)), SessionError> {
+    if let Some(pos) = tl.layers.iter().position(|l| l.id == item_id) {
+        let old_from = tl.layers[pos].from;
+        let old_duration = tl.layers[pos].duration_in_frames;
+        let old_end = old_from + old_duration;
+        if split_frame <= old_from || split_frame >= old_end {
+            return Err(SessionError::Invalid {
+                reason: format!(
+                    "split_frame {split_frame} outside strict interior ({old_from}, {old_end})"
+                ),
+            });
+        }
+        let left_dur = split_frame - old_from;
+        let right_dur = old_end - split_frame;
+        let mut right = tl.layers[pos].clone();
+        right.id = new_item_id.to_owned();
+        right.from = split_frame;
+        right.duration_in_frames = right_dur;
+        if let Content::Video {
+            clip,
+            embedded_audio,
+            ..
+        } = &mut right.content
+        {
+            let next_src = fraction_to_f64(
+                &clip_source_position(&clip.timing, left_dur, to_rate(project_fps)).position,
+            );
+            clip.timing.source_start = Some(next_src);
+            clip.timing.speed_curve = None;
+            clip.timing.remainder = None;
+            clip.from = split_frame;
+            clip.span_from = split_frame;
+            clip.span_source_start = next_src;
+            clip.duration_in_frames = right_dur as f64;
+            clip.timing.duration_in_frames = Some(right_dur as f64);
+            embedded_audio.source_start_exact = next_src;
+        }
+        tl.layers[pos].duration_in_frames = left_dur;
+        if let Content::Video { clip, .. } = &mut tl.layers[pos].content {
+            clip.duration_in_frames = left_dur as f64;
+            clip.timing.duration_in_frames = Some(left_dur as f64);
+        }
+        tl.layers.insert(pos + 1, right);
+        return Ok((old_duration, (old_from, old_end)));
+    }
+    if let Some(pos) = tl.audio.iter().position(|a| a.id == item_id) {
+        let old_from = tl.audio[pos].from;
+        let old_duration = tl.audio[pos].duration_in_frames;
+        let old_end = old_from + old_duration;
+        if split_frame <= old_from || split_frame >= old_end {
+            return Err(SessionError::Invalid {
+                reason: format!(
+                    "split_frame {split_frame} outside strict interior ({old_from}, {old_end})"
+                ),
+            });
+        }
+        let left_dur = split_frame - old_from;
+        let right_dur = old_end - split_frame;
+        let mut right = tl.audio[pos].clone();
+        right.id = new_item_id.to_owned();
+        right.from = split_frame;
+        right.duration_in_frames = right_dur;
+        let src_fps = right.source_fps.unwrap_or(project_fps).max(1.0);
+        let delta_src = left_dur as f64 * right.speed * (src_fps / project_fps.max(1.0));
+        right.source_start_exact = (right.source_start_exact + delta_src).max(0.0);
+        right.source_start = right.source_start_exact.floor() as i64;
+        tl.audio[pos].duration_in_frames = left_dur;
+        tl.audio.insert(pos + 1, right);
+        return Ok((old_duration, (old_from, old_end)));
+    }
+    Err(SessionError::NotFound {
+        what: format!("splittable item `{item_id}`"),
+    })
+}
+
+fn patch_transform(
+    tl: &mut Timeline,
+    item_id: &str,
+    patch: &TransformPatch,
+) -> Result<Option<TransformProperties>, SessionError> {
+    let apply_p = |slot: &mut Option<TransformProperties>| -> Option<TransformProperties> {
+        let old = *slot;
+        let mut next = slot.unwrap_or_default();
+        if let Some(v) = patch.x {
+            next.x = Some(v);
+        }
+        if let Some(v) = patch.y {
+            next.y = Some(v);
+        }
+        if let Some(v) = patch.width {
+            next.width = Some(v);
+        }
+        if let Some(v) = patch.height {
+            next.height = Some(v);
+        }
+        if let Some(v) = patch.anchor_x {
+            next.anchor_x = Some(v);
+        }
+        if let Some(v) = patch.anchor_y {
+            next.anchor_y = Some(v);
+        }
+        if let Some(v) = patch.rotation {
+            next.rotation = Some(v);
+        }
+        if let Some(v) = patch.flip_horizontal {
+            next.flip_horizontal = v;
+        }
+        if let Some(v) = patch.flip_vertical {
+            next.flip_vertical = v;
+        }
+        if let Some(v) = patch.opacity {
+            next.opacity = Some(v);
+        }
+        if let Some(v) = patch.corner_radius {
+            next.corner_radius = Some(v);
+        }
+        *slot = Some(next);
+        old
+    };
+    if let Some(l) = tl.layers.iter_mut().find(|l| l.id == item_id) {
+        return Ok(apply_p(&mut l.transform));
+    }
+    if let Some(m) = tl.masks.iter_mut().find(|m| m.id == item_id) {
+        return Ok(apply_p(&mut m.transform));
+    }
+    if let Some(c) = tl.controllers.iter_mut().find(|c| c.id == item_id) {
+        return Ok(apply_p(&mut c.transform));
+    }
+    Err(SessionError::NotFound {
+        what: format!("transformable item `{item_id}`"),
+    })
+}
+
+fn set_raw_transform(
+    tl: &mut Timeline,
+    item_id: &str,
+    val: Option<TransformProperties>,
+) -> Result<(), SessionError> {
+    if let Some(l) = tl.layers.iter_mut().find(|l| l.id == item_id) {
+        l.transform = val;
+        return Ok(());
+    }
+    if let Some(m) = tl.masks.iter_mut().find(|m| m.id == item_id) {
+        m.transform = val;
+        return Ok(());
+    }
+    if let Some(c) = tl.controllers.iter_mut().find(|c| c.id == item_id) {
+        c.transform = val;
+        return Ok(());
+    }
+    Err(SessionError::NotFound {
+        what: format!("transformable item `{item_id}`"),
+    })
+}
+
+fn build_transition(spec: &NewTransitionSpec) -> Result<Transition, SessionError> {
+    if !is_supported_transition(&spec.presentation) {
+        return Err(SessionError::Invalid {
+            reason: format!("unsupported transition `{}`", spec.presentation),
+        });
+    }
+    if !spec.duration_in_frames.is_finite() || spec.duration_in_frames <= 0.0 {
+        return Err(SessionError::Invalid {
+            reason: "transition duration must be positive".into(),
+        });
+    }
+    let timing = match spec.timing.as_deref() {
+        None | Some("linear") => Timing::Linear,
+        Some("ease-in") => Timing::EaseIn,
+        Some("ease-out") => Timing::EaseOut,
+        Some("ease-in-out") => Timing::EaseInOut,
+        Some("cubic-bezier") => Timing::CubicBezier(None),
+        Some(other) => {
+            return Err(SessionError::Invalid {
+                reason: format!("unknown transition timing `{other}`"),
+            });
+        }
+    };
+    let direction = match spec.direction.as_deref() {
+        None | Some("from-left") => 0,
+        Some("from-right") => 1,
+        Some("from-top") => 2,
+        Some("from-bottom") => 3,
+        Some(other) => {
+            return Err(SessionError::Invalid {
+                reason: format!("unknown transition direction `{other}`"),
+            });
+        }
+    };
+    Ok(Transition {
+        id: spec.id.clone(),
+        presentation: spec.presentation.clone(),
+        timing,
+        left_clip_id: spec.left_clip_id.clone(),
+        right_clip_id: spec.right_clip_id.clone(),
+        track_id: spec.track_id.clone(),
+        duration_in_frames: spec.duration_in_frames,
+        direction,
+        alignment: spec.alignment,
+        properties: BTreeMap::new(),
+    })
+}
+
+pub(crate) fn recompute_timeline_derived(tl: &mut Timeline) {
+    let mut end = 0i64;
+    for l in &tl.layers {
+        end = end.max(l.from + l.duration_in_frames);
+    }
+    for m in &tl.masks {
+        end = end.max(m.from + m.duration_in_frames);
+    }
+    for c in &tl.controllers {
+        end = end.max(c.from + c.duration_in_frames);
+    }
+    for a in &tl.adjustments {
+        end = end.max(a.from + a.duration_in_frames);
+    }
+    for a in &tl.audio {
+        end = end.max(a.from + a.duration_in_frames);
+    }
+    tl.last_end = end;
+    tl.windows = resolve_windows(&tl.transitions, &|id| {
+        tl.layers
+            .iter()
+            .find(|l| l.id == id)
+            .map(|l| (l.from as f64, l.duration_in_frames as f64))
+            .or_else(|| {
+                tl.audio
+                    .iter()
+                    .find(|a| a.id == id)
+                    .map(|a| (a.from as f64, a.duration_in_frames as f64))
+            })
+    });
+}

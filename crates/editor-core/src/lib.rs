@@ -1,11 +1,17 @@
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
+
 pub mod audio;
 pub mod audio_dsp;
+pub mod commands;
 pub mod compose;
 pub mod cube;
-pub mod document;
 pub mod effects;
 pub mod expression;
 pub mod graph;
+pub mod journal;
 pub mod keyframes;
 pub mod lottie;
 pub mod motion;
@@ -14,6 +20,7 @@ pub mod pin;
 pub mod preview;
 pub mod project;
 pub mod property_registry;
+pub mod session;
 pub mod shape;
 pub mod subtitle;
 pub mod text;

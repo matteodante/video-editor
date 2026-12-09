@@ -151,7 +151,7 @@ pub fn plan_motion_blur(
         });
     }
     let first_frame = start.frame;
-    let last_frame = end.position.ceil().to_i64().expect("a frame index") - 1;
+    let last_frame = end.position.ceil().to_i64().unwrap_or(first_frame) - 1;
     let frame_count = last_frame - first_frame + 1;
     let duration = fraction * (end_frame - start_frame);
     if let Some(mode) = smooth

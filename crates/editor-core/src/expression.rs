@@ -330,7 +330,7 @@ impl Parser<'_, '_, '_> {
             Kind::Number => {
                 let v = text(&token.text)
                     .parse::<f64>()
-                    .expect("a number token reads");
+                    .map_err(|_| format!("invalid number token `{}`", text(&token.text)))?;
                 self.index += 1;
                 Ok(Value::Scalar(v))
             }

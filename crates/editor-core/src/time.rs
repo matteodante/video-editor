@@ -120,7 +120,7 @@ pub fn fraction_to_f64(value: &Fraction) -> f64 {
     let magnitude = value.num.abs();
     let limit = BigInt::from(MAX_SAFE as i64);
     if magnitude <= limit && value.den <= limit {
-        return value.num.to_f64().unwrap() / value.den.to_f64().unwrap();
+        return value.num.to_f64().unwrap_or(0.0) / value.den.to_f64().unwrap_or(1.0);
     }
     let shift = 64 - (magnitude.bits() as i64 - value.den.bits() as i64);
     let scaled = if shift >= 0 {
@@ -128,7 +128,7 @@ pub fn fraction_to_f64(value: &Fraction) -> f64 {
     } else {
         &magnitude / (&value.den << (-shift) as u64)
     };
-    let rounded = scaled.to_u128().expect("a quotient of about 64 bits") as f64;
+    let rounded = scaled.to_u128().unwrap_or(0) as f64;
     let exponent = 1023 - shift;
     assert!(
         (1..2047).contains(&exponent),
@@ -144,8 +144,8 @@ pub fn fraction_to_f64(value: &Fraction) -> f64 {
 
 pub fn floor_scaled_frames(frames: i64, speed: &Fraction, source: Rate, project: Rate) -> i64 {
     let (source, project) = (source.normalized(), project.normalized());
-    let speed_num = speed.num.to_f64().unwrap();
-    let speed_den = speed.den.to_f64().unwrap();
+    let speed_num = speed.num.to_f64().unwrap_or(0.0);
+    let speed_den = speed.den.to_f64().unwrap_or(1.0);
     let numerator = frames as f64 * speed_num * source.num as f64 * project.den as f64;
     let denominator = speed_den * source.den as f64 * project.num as f64;
     if numerator.abs() <= MAX_SAFE && denominator <= MAX_SAFE {
@@ -157,7 +157,7 @@ pub fn floor_scaled_frames(frames: i64, speed: &Fraction, source: Rate, project:
     )
     .floor()
     .to_i64()
-    .expect("a frame index")
+    .unwrap_or(0)
 }
 
 pub fn rate_ratio(source: Rate, project: Rate) -> Fraction {

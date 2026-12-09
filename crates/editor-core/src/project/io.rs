@@ -41,7 +41,7 @@ use crate::transitions::{
 use editor_types::layer::{LayerStyleKind, StrokePosition};
 use editor_types::property::{PropertyId, PropertyKind, PropertyValue};
 use editor_types::text::{StrokeCap, StrokeJoin};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap};
 
 #[derive(Default)]
@@ -426,6 +426,34 @@ pub fn from_value(root: &Value) -> Result<Project, ProjectError> {
 
 pub fn from_value_memo(root: &Value, memo: &mut ReadMemo) -> Result<Project, ProjectError> {
     read_project(root, Some(memo))
+}
+
+pub fn serialize_project(project: &Project) -> Result<String, ProjectError> {
+    let val = project_to_value(project);
+    serde_json::to_string(&val).map_err(|e| refuse(format!("serialize project: {e}")))
+}
+
+pub fn apply_compat_json_patch(
+    project: &Project,
+    base_json: Option<&str>,
+    patch_json: &str,
+) -> Result<(Project, String), ProjectError> {
+    let mut root: Value = match base_json {
+        Some(raw) => serde_json::from_str(raw).map_err(|e| refuse(format!("not JSON: {e}")))?,
+        None => project_to_value(project),
+    };
+    let patch: Value = serde_json::from_str(patch_json)
+        .map_err(|e| refuse(format!("a patch that is not JSON: {e}")))?;
+    let ops = patch["ops"]
+        .as_array()
+        .ok_or_else(|| refuse("a patch without `ops`"))?;
+    for op in ops {
+        apply_json_op(&mut root, op)?;
+    }
+    let next = from_value(&root)?;
+    let next_json =
+        serde_json::to_string(&root).map_err(|e| refuse(format!("serialize patch result: {e}")))?;
+    Ok((next, next_json))
 }
 
 pub fn parse_item_keyframes_json(json: &str) -> Result<(String, ItemKeyframes), String> {
@@ -3880,4 +3908,1267 @@ fn timeline_body(
     };
     validate_timeline(&timeline, what)?;
     Ok(timeline)
+}
+
+fn hex_rgb(c: [u8; 3]) -> String {
+    format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])
+}
+
+fn hex_rgba(c: [u8; 4]) -> String {
+    if c[3] == 255 {
+        format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])
+    } else {
+        format!("#{:02x}{:02x}{:02x}{:02x}", c[0], c[1], c[2], c[3])
+    }
+}
+
+fn metadata_to_value(m: &MetadataValue) -> Value {
+    match m {
+        MetadataValue::Null => Value::Null,
+        MetadataValue::Bool(b) => Value::Bool(*b),
+        MetadataValue::Number(n) => json!(*n),
+        MetadataValue::String(s) => Value::String(s.clone()),
+        MetadataValue::Array(arr) => Value::Array(arr.iter().map(metadata_to_value).collect()),
+        MetadataValue::Object(obj) => {
+            let mut map = Map::new();
+            for (k, v) in obj {
+                map.insert(k.clone(), metadata_to_value(v));
+            }
+            Value::Object(map)
+        }
+    }
+}
+
+fn transform_props_to_value(t: &TransformProperties) -> Value {
+    let mut m = Map::new();
+    if let Some(v) = t.x {
+        m.insert("x".into(), json!(v));
+    }
+    if let Some(v) = t.y {
+        m.insert("y".into(), json!(v));
+    }
+    if let Some(v) = t.width {
+        m.insert("width".into(), json!(v));
+    }
+    if let Some(v) = t.height {
+        m.insert("height".into(), json!(v));
+    }
+    if let Some(v) = t.anchor_x {
+        m.insert("anchorX".into(), json!(v));
+    }
+    if let Some(v) = t.anchor_y {
+        m.insert("anchorY".into(), json!(v));
+    }
+    if let Some(v) = t.rotation {
+        m.insert("rotation".into(), json!(v));
+    }
+    if t.flip_horizontal {
+        m.insert("flipHorizontal".into(), Value::Bool(true));
+    }
+    if t.flip_vertical {
+        m.insert("flipVertical".into(), Value::Bool(true));
+    }
+    if let Some(v) = t.opacity {
+        m.insert("opacity".into(), json!(v));
+    }
+    if let Some(v) = t.corner_radius {
+        m.insert("cornerRadius".into(), json!(v));
+    }
+    if let Some(v) = t.aspect_ratio_locked {
+        m.insert("aspectRatioLocked".into(), Value::Bool(v));
+    }
+    Value::Object(m)
+}
+
+fn reference_to_value(r: &Reference) -> Value {
+    json!({
+        "x": r.x,
+        "y": r.y,
+        "width": r.width,
+        "height": r.height,
+        "rotation": r.rotation,
+        "anchorX": r.anchor_x,
+        "anchorY": r.anchor_y,
+        "flipHorizontal": r.flip_horizontal,
+        "flipVertical": r.flip_vertical,
+    })
+}
+
+fn binding_to_value(b: &Binding) -> Value {
+    let mut m = Map::new();
+    if let Some(p) = &b.parent {
+        m.insert("parentItemId".into(), Value::String(p.clone()));
+    }
+    if let Some(pr) = &b.parent_reference {
+        m.insert("parentReference".into(), reference_to_value(pr));
+    }
+    m.insert(
+        "childLocalReference".into(),
+        reference_to_value(&b.child_local),
+    );
+    m.insert(
+        "childWorldReference".into(),
+        reference_to_value(&b.child_world),
+    );
+    Value::Object(m)
+}
+
+fn crop_to_value(c: &CropSettings) -> Value {
+    let mut m = Map::new();
+    if let Some(v) = c.left {
+        m.insert("left".into(), json!(v));
+    }
+    if let Some(v) = c.right {
+        m.insert("right".into(), json!(v));
+    }
+    if let Some(v) = c.top {
+        m.insert("top".into(), json!(v));
+    }
+    if let Some(v) = c.bottom {
+        m.insert("bottom".into(), json!(v));
+    }
+    if let Some(v) = c.softness {
+        m.insert("softness".into(), json!(v));
+    }
+    if let Some(v) = c.refit {
+        m.insert("refit".into(), Value::Bool(v));
+    }
+    Value::Object(m)
+}
+
+fn effects_to_value(effects: &[Effect]) -> Value {
+    Value::Array(
+        effects
+            .iter()
+            .map(|e| {
+                let mut params = Map::new();
+                for (k, v) in &e.params {
+                    let pv = match v {
+                        Param::Number(n) => json!(*n),
+                        Param::Bool(b) => Value::Bool(*b),
+                        Param::Text(s) => Value::String(s.clone()),
+                    };
+                    params.insert(k.clone(), pv);
+                }
+                json!({
+                    "id": e.id,
+                    "enabled": true,
+                    "effect": {
+                        "type": "gpu-effect",
+                        "gpuEffectType": e.kind,
+                        "params": params,
+                    }
+                })
+            })
+            .collect(),
+    )
+}
+
+fn layer_styles_to_value(styles: &[LayerStyle]) -> Value {
+    Value::Array(
+        styles
+            .iter()
+            .map(|s| {
+                let pos = match s.stroke_position {
+                    StrokePosition::Outside => "outside",
+                    StrokePosition::Inside => "inside",
+                    StrokePosition::Center => "center",
+                };
+                json!({
+                    "id": s.id,
+                    "kind": s.kind.as_str(),
+                    "enabled": s.enabled,
+                    "color": hex_rgba(s.color),
+                    "secondaryColor": hex_rgba(s.secondary_color),
+                    "opacity": s.opacity,
+                    "angleDeg": s.angle_deg,
+                    "distance": s.distance,
+                    "spreadOrChoke": s.spread_or_choke,
+                    "size": s.size,
+                    "soften": s.soften,
+                    "depth": s.depth,
+                    "altitudeDeg": s.altitude_deg,
+                    "strokePosition": pos,
+                })
+            })
+            .collect(),
+    )
+}
+
+fn path_vertices_to_value(verts: &[MaskVertex]) -> Value {
+    Value::Array(
+        verts
+            .iter()
+            .map(|v| {
+                json!({
+                    "position": [v.position[0], v.position[1]],
+                    "inHandle": [v.in_handle[0], v.in_handle[1]],
+                    "outHandle": [v.out_handle[0], v.out_handle[1]],
+                })
+            })
+            .collect(),
+    )
+}
+
+fn easing_name(e: Easing) -> &'static str {
+    match e {
+        Easing::Linear => "linear",
+        Easing::EaseIn => "ease-in",
+        Easing::EaseOut => "ease-out",
+        Easing::EaseInOut => "ease-in-out",
+        Easing::Hold => "hold",
+        Easing::CubicBezier => "cubic-bezier",
+        Easing::Spring => "spring",
+    }
+}
+
+fn property_value_to_value(v: &PropertyValue) -> Value {
+    match v {
+        PropertyValue::Scalar(s) => json!(*s),
+        PropertyValue::Vec2([x, y]) => json!({ "x": x, "y": y }),
+        PropertyValue::Vec3([x, y, z]) => json!({ "x": x, "y": y, "z": z }),
+        PropertyValue::ColorRgba([r, g, b, a]) => json!([r, g, b, a]),
+        PropertyValue::Path(pts) => path_vertices_to_value(pts),
+        PropertyValue::Bool(b) => Value::Bool(*b),
+        PropertyValue::Enum(s) => Value::String(s.clone()),
+    }
+}
+
+fn keyframe_to_value(k: &UnifiedKeyframe) -> Value {
+    let mut m = Map::new();
+    m.insert("frame".into(), json!(k.frame));
+    m.insert("value".into(), property_value_to_value(&k.value));
+    m.insert("easing".into(), Value::String(easing_name(k.easing).into()));
+    if let Some(cfg) = &k.config {
+        let mut cm = Map::new();
+        cm.insert("type".into(), Value::String(easing_name(cfg.kind).into()));
+        if let Some(b) = &cfg.bezier {
+            cm.insert("x1".into(), json!(b.x1));
+            cm.insert("y1".into(), json!(b.y1));
+            cm.insert("x2".into(), json!(b.x2));
+            cm.insert("y2".into(), json!(b.y2));
+        }
+        if let Some(s) = &cfg.spring {
+            cm.insert("tension".into(), json!(s.tension));
+            cm.insert("friction".into(), json!(s.friction));
+            cm.insert("mass".into(), json!(s.mass));
+        }
+        m.insert("easingConfig".into(), Value::Object(cm));
+    }
+    if k.ease_in.is_some() || k.ease_out.is_some() {
+        let mut te = Map::new();
+        if let Some(h) = &k.ease_in {
+            te.insert(
+                "in".into(),
+                json!({ "speed": h.speed, "influence": h.influence }),
+            );
+        }
+        if let Some(h) = &k.ease_out {
+            te.insert(
+                "out".into(),
+                json!({ "speed": h.speed, "influence": h.influence }),
+            );
+        }
+        m.insert("temporalEase".into(), Value::Object(te));
+    }
+    if let Some(sp) = &k.spatial {
+        let mut sm = Map::new();
+        if let Some(it) = sp.in_tangent {
+            sm.insert("inTangent".into(), json!([it[0], it[1]]));
+        }
+        if let Some(ot) = sp.out_tangent {
+            sm.insert("outTangent".into(), json!([ot[0], ot[1]]));
+        }
+        m.insert("spatial".into(), Value::Object(sm));
+    }
+    Value::Object(m)
+}
+
+fn keyframes_to_value(item_id: &str, k: &ItemKeyframes) -> Value {
+    let lanes: Vec<Value> = k
+        .lanes
+        .iter()
+        .map(|lane| {
+            json!({
+                "property": PropertyRegistry::canonical_key(&lane.property),
+                "keyframes": lane.keyframes.iter().map(keyframe_to_value).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    let links: Vec<Value> = k
+        .links
+        .iter()
+        .map(|l| {
+            json!({
+                "type": "link",
+                "targetProperty": PropertyRegistry::canonical_key(&l.target),
+                "sourceItemId": l.source_item,
+                "sourceProperty": l.source.as_ref().map_or_else(String::new, PropertyRegistry::canonical_key),
+                "enabled": l.enabled,
+                "timeOffsetFrames": l.offset,
+            })
+        })
+        .collect();
+    let expressions: Vec<Value> = k
+        .expressions
+        .iter()
+        .map(|e| {
+            json!({
+                "type": "expression",
+                "targetProperty": PropertyRegistry::canonical_key(&e.target),
+                "source": e.source,
+                "enabled": e.enabled,
+            })
+        })
+        .collect();
+    json!({
+        "itemId": item_id,
+        "lanes": lanes,
+        "links": links,
+        "expressions": expressions,
+    })
+}
+
+fn speed_curve_to_value(curve: &SpeedCurve) -> Value {
+    let keys: Vec<Value> = curve
+        .keys
+        .iter()
+        .map(|k| {
+            let mut m = Map::new();
+            m.insert("frame".into(), json!(k.frame));
+            m.insert("speed".into(), json!(k.speed));
+            if let Some(e) = k.ease {
+                let s = match e {
+                    Ease::Linear => "linear",
+                    Ease::Smooth => "smooth",
+                    Ease::EaseIn => "ease-in",
+                    Ease::EaseOut => "ease-out",
+                };
+                m.insert("ease".into(), Value::String(s.into()));
+            }
+            if let Some(sl) = k.ease_slice {
+                m.insert(
+                    "easeSlice".into(),
+                    json!({ "offset": sl.offset, "length": sl.length, "from": sl.from, "to": sl.to }),
+                );
+            }
+            Value::Object(m)
+        })
+        .collect();
+    json!({ "keys": keys })
+}
+
+fn shape_kind_fields(m: &mut Map<String, Value>, shape: &MaskShapeKind) {
+    match shape {
+        MaskShapeKind::Rectangle => {
+            m.insert("shapeType".into(), Value::String("rectangle".into()));
+        }
+        MaskShapeKind::Ellipse => {
+            m.insert("shapeType".into(), Value::String("ellipse".into()));
+        }
+        MaskShapeKind::Circle => {
+            m.insert("shapeType".into(), Value::String("circle".into()));
+        }
+        MaskShapeKind::Triangle(d) => {
+            m.insert("shapeType".into(), Value::String("triangle".into()));
+            let ds = match d {
+                TriangleDirection::Up => "up",
+                TriangleDirection::Down => "down",
+                TriangleDirection::Left => "left",
+                TriangleDirection::Right => "right",
+            };
+            m.insert("direction".into(), Value::String(ds.into()));
+        }
+        MaskShapeKind::Star {
+            points,
+            inner_radius,
+        } => {
+            m.insert("shapeType".into(), Value::String("star".into()));
+            m.insert("points".into(), json!(*points));
+            m.insert("innerRadius".into(), json!(*inner_radius));
+        }
+        MaskShapeKind::Polygon { points } => {
+            m.insert("shapeType".into(), Value::String("polygon".into()));
+            m.insert("points".into(), json!(*points));
+        }
+        MaskShapeKind::Heart => {
+            m.insert("shapeType".into(), Value::String("heart".into()));
+        }
+        MaskShapeKind::Path(verts) => {
+            m.insert("shapeType".into(), Value::String("path".into()));
+            m.insert("pathVertices".into(), path_vertices_to_value(verts));
+        }
+    }
+}
+
+fn motion_layers_to_value(layers: &[MotionAnimationLayer]) -> Value {
+    Value::Array(
+        layers
+            .iter()
+            .map(|l| {
+                json!({
+                    "enabled": l.enabled,
+                    "tracks": l.tracks.iter().map(|t| {
+                        let blend = match t.blend {
+                            MotionLayerBlendMode::Add => "add",
+                            MotionLayerBlendMode::Multiply => "multiply",
+                        };
+                        json!({
+                            "property": PropertyRegistry::canonical_key(&t.property),
+                            "blend": blend,
+                            "keyframes": t.keyframes.iter().map(keyframe_to_value).collect::<Vec<_>>(),
+                        })
+                    }).collect::<Vec<_>>(),
+                })
+            })
+            .collect(),
+    )
+}
+
+fn motion_modifiers_to_value(mods: &[MotionModifier]) -> Value {
+    Value::Array(
+        mods.iter()
+            .map(|mm| {
+                let kind = match mm.kind {
+                    MotionModifierKind::FloatDrift => "float-drift",
+                    MotionModifierKind::BreathPulse => "breath-pulse",
+                    MotionModifierKind::MicroShake => "micro-shake",
+                    MotionModifierKind::Sway => "sway",
+                    MotionModifierKind::Spin => "spin",
+                };
+                let mut m = Map::new();
+                m.insert("type".into(), Value::String(kind.into()));
+                m.insert("enabled".into(), Value::Bool(mm.enabled));
+                m.insert("amplitude".into(), json!(mm.amplitude));
+                m.insert("frequency".into(), json!(mm.frequency));
+                m.insert("phaseFrames".into(), json!(mm.phase_frames));
+                m.insert("seed".into(), json!(mm.seed));
+                let cg = &mm.channel_gains;
+                if cg.x.is_some()
+                    || cg.y.is_some()
+                    || cg.width.is_some()
+                    || cg.height.is_some()
+                    || cg.rotation.is_some()
+                    || cg.opacity.is_some()
+                {
+                    let mut cgm = Map::new();
+                    if let Some(v) = cg.x {
+                        cgm.insert("x".into(), json!(v));
+                    }
+                    if let Some(v) = cg.y {
+                        cgm.insert("y".into(), json!(v));
+                    }
+                    if let Some(v) = cg.width {
+                        cgm.insert("width".into(), json!(v));
+                    }
+                    if let Some(v) = cg.height {
+                        cgm.insert("height".into(), json!(v));
+                    }
+                    if let Some(v) = cg.rotation {
+                        cgm.insert("rotation".into(), json!(v));
+                    }
+                    if let Some(v) = cg.opacity {
+                        cgm.insert("opacity".into(), json!(v));
+                    }
+                    m.insert("channelGains".into(), Value::Object(cgm));
+                }
+                Value::Object(m)
+            })
+            .collect(),
+    )
+}
+
+fn eq_band_str(t: EqBandType) -> &'static str {
+    match t {
+        EqBandType::LowShelf => "low-shelf",
+        EqBandType::Peaking => "peaking",
+        EqBandType::HighShelf => "high-shelf",
+        EqBandType::HighPass => "high-pass",
+        EqBandType::LowPass => "low-pass",
+        EqBandType::Notch => "notch",
+    }
+}
+
+fn insert_eq_fields(m: &mut Map<String, Value>, eq: &AudioEqSettings, prefix: &str) {
+    let k = |name: &str| format!("{prefix}{name}");
+    m.insert(k("Enabled"), Value::Bool(eq.enabled));
+    m.insert(k("OutputGainDb"), json!(eq.output_gain_db));
+    m.insert(k("Band1Enabled"), Value::Bool(eq.band1_enabled));
+    m.insert(
+        k("Band1Type"),
+        Value::String(eq_band_str(eq.band1_type).into()),
+    );
+    m.insert(k("Band1FrequencyHz"), json!(eq.band1_freq_hz));
+    m.insert(k("Band1GainDb"), json!(eq.band1_gain_db));
+    m.insert(k("Band1Q"), json!(eq.band1_q));
+    m.insert(k("Band1SlopeDb"), json!(eq.band1_slope_db));
+    m.insert(k("LowCutEnabled"), Value::Bool(eq.low_cut_enabled));
+    m.insert(k("LowCutFrequencyHz"), json!(eq.low_cut_freq_hz));
+    m.insert(k("LowCutSlopeDb"), json!(eq.low_cut_slope_db));
+    m.insert(k("LowEnabled"), Value::Bool(eq.low_enabled));
+    m.insert(k("LowType"), Value::String(eq_band_str(eq.low_type).into()));
+    m.insert(k("LowFrequencyHz"), json!(eq.low_freq_hz));
+    m.insert(k("LowGainDb"), json!(eq.low_gain_db));
+    m.insert(k("LowQ"), json!(eq.low_q));
+    m.insert(k("LowMidEnabled"), Value::Bool(eq.low_mid_enabled));
+    m.insert(
+        k("LowMidType"),
+        Value::String(eq_band_str(eq.low_mid_type).into()),
+    );
+    m.insert(k("LowMidFrequencyHz"), json!(eq.low_mid_freq_hz));
+    m.insert(k("LowMidGainDb"), json!(eq.low_mid_gain_db));
+    m.insert(k("LowMidQ"), json!(eq.low_mid_q));
+    m.insert(k("MidGainDb"), json!(eq.mid_gain_db));
+    m.insert(k("HighMidEnabled"), Value::Bool(eq.high_mid_enabled));
+    m.insert(
+        k("HighMidType"),
+        Value::String(eq_band_str(eq.high_mid_type).into()),
+    );
+    m.insert(k("HighMidFrequencyHz"), json!(eq.high_mid_freq_hz));
+    m.insert(k("HighMidGainDb"), json!(eq.high_mid_gain_db));
+    m.insert(k("HighMidQ"), json!(eq.high_mid_q));
+    m.insert(k("HighEnabled"), Value::Bool(eq.high_enabled));
+    m.insert(
+        k("HighType"),
+        Value::String(eq_band_str(eq.high_type).into()),
+    );
+    m.insert(k("HighFrequencyHz"), json!(eq.high_freq_hz));
+    m.insert(k("HighGainDb"), json!(eq.high_gain_db));
+    m.insert(k("HighQ"), json!(eq.high_q));
+    m.insert(k("Band6Enabled"), Value::Bool(eq.band6_enabled));
+    m.insert(
+        k("Band6Type"),
+        Value::String(eq_band_str(eq.band6_type).into()),
+    );
+    m.insert(k("Band6FrequencyHz"), json!(eq.band6_freq_hz));
+    m.insert(k("Band6GainDb"), json!(eq.band6_gain_db));
+    m.insert(k("Band6Q"), json!(eq.band6_q));
+    m.insert(k("Band6SlopeDb"), json!(eq.band6_slope_db));
+    m.insert(k("HighCutEnabled"), Value::Bool(eq.high_cut_enabled));
+    m.insert(k("HighCutFrequencyHz"), json!(eq.high_cut_freq_hz));
+    m.insert(k("HighCutSlopeDb"), json!(eq.high_cut_slope_db));
+}
+
+fn layer_to_value(l: &Layer) -> Value {
+    let mut m = Map::new();
+    m.insert("id".into(), Value::String(l.id.clone()));
+    m.insert("trackId".into(), Value::String(l.track_id.clone()));
+    m.insert("from".into(), json!(l.from));
+    m.insert("durationInFrames".into(), json!(l.duration_in_frames));
+    if let Some((w, h)) = l.source_size {
+        m.insert("sourceWidth".into(), json!(w));
+        m.insert("sourceHeight".into(), json!(h));
+    }
+    if let Some(t) = &l.transform {
+        m.insert("transform".into(), transform_props_to_value(t));
+    }
+    if l.transform_3d != Transform3D::default() {
+        m.insert(
+            "transform3d".into(),
+            json!({
+                "position": l.transform_3d.position,
+                "scale": l.transform_3d.scale,
+                "anchor": l.transform_3d.anchor,
+                "rotation": l.transform_3d.rotation,
+                "orientation": l.transform_3d.orientation,
+                "is3d": l.transform_3d.is_3d,
+            }),
+        );
+    }
+    if let Some(c) = &l.crop {
+        m.insert("crop".into(), crop_to_value(c));
+    }
+    if l.blend_mode != 0 {
+        let name = editor_types::blend::BLEND_MODES
+            .get(l.blend_mode as usize)
+            .copied()
+            .unwrap_or("normal");
+        m.insert("blendMode".into(), Value::String(name.into()));
+    }
+    if !l.effects.is_empty() {
+        m.insert("effects".into(), effects_to_value(&l.effects));
+    }
+    if !l.layer_styles.is_empty() {
+        m.insert("layerStyles".into(), layer_styles_to_value(&l.layer_styles));
+    }
+    if l.is_guide {
+        m.insert("isGuide".into(), Value::Bool(true));
+    }
+    if l.auto_orient != AutoOrientMode::Off {
+        let s = match l.auto_orient {
+            AutoOrientMode::Off => "off",
+            AutoOrientMode::TowardsPointOfInterest => "towardsPointOfInterest",
+            AutoOrientMode::AlongPath => "alongPath",
+            AutoOrientMode::TowardsCamera => "towardsCamera",
+        };
+        m.insert("autoOrient".into(), Value::String(s.into()));
+    }
+    if let Some(tr) = l.time_remap {
+        m.insert("timeRemap".into(), json!(tr));
+    }
+    if let Some(p) = &l.parent {
+        m.insert("transformParent".into(), binding_to_value(p));
+    }
+    if !l.motion_layers.is_empty() {
+        m.insert(
+            "motionLayers".into(),
+            motion_layers_to_value(&l.motion_layers),
+        );
+    }
+    if !l.motion_modifiers.is_empty() {
+        m.insert(
+            "motionModifiers".into(),
+            motion_modifiers_to_value(&l.motion_modifiers),
+        );
+    }
+    if let Some(pin) = &l.pin {
+        m.insert(
+            "cornerPin".into(),
+            json!({
+                "topLeft": pin.top_left,
+                "topRight": pin.top_right,
+                "bottomRight": pin.bottom_right,
+                "bottomLeft": pin.bottom_left,
+                "referenceWidth": pin.reference[0],
+                "referenceHeight": pin.reference[1],
+            }),
+        );
+    }
+    if l.fade_in_seconds > 0.0 {
+        m.insert("fadeIn".into(), json!(l.fade_in_seconds));
+    }
+    if l.fade_out_seconds > 0.0 {
+        m.insert("fadeOut".into(), json!(l.fade_out_seconds));
+    }
+    if let Some(meta) = &l.metadata {
+        m.insert("metadata".into(), metadata_to_value(meta));
+    }
+    match &l.content {
+        Content::Null => {
+            m.insert("type".into(), Value::String("null".into()));
+        }
+        Content::Image { media_id } => {
+            m.insert("type".into(), Value::String("image".into()));
+            m.insert("mediaId".into(), Value::String(media_id.clone()));
+        }
+        Content::Composition {
+            id,
+            width,
+            height,
+            source_start,
+            speed,
+            source_fps,
+        } => {
+            m.insert("type".into(), Value::String("composition".into()));
+            m.insert("compositionId".into(), Value::String(id.clone()));
+            m.insert("compositionWidth".into(), json!(*width));
+            m.insert("compositionHeight".into(), json!(*height));
+            m.insert("sourceStart".into(), json!(*source_start));
+            m.insert("speed".into(), json!(*speed));
+            if let Some(fps) = source_fps {
+                m.insert("sourceFps".into(), json!(*fps));
+            }
+        }
+        Content::Lottie { media_id, timing } => {
+            m.insert("type".into(), Value::String("lottie".into()));
+            m.insert("mediaId".into(), Value::String(media_id.clone()));
+            m.insert("totalFrames".into(), json!(timing.total_frames));
+            m.insert("frameRate".into(), json!(timing.frame_rate));
+            m.insert("speed".into(), json!(timing.speed));
+            m.insert("loop".into(), Value::Bool(timing.looped));
+            m.insert("reversed".into(), Value::Bool(timing.reversed));
+            m.insert(
+                "loopMode".into(),
+                Value::String(match timing.loop_mode {
+                    LoopMode::Loop => "loop".into(),
+                    LoopMode::PingPong => "pingpong".into(),
+                }),
+            );
+            if let Some(s) = timing.segment_start {
+                m.insert("segmentStart".into(), json!(s));
+            }
+            if let Some(e) = timing.segment_end {
+                m.insert("segmentEnd".into(), json!(e));
+            }
+        }
+        Content::Video {
+            media_id,
+            clip,
+            speaks,
+            embedded_audio,
+            input_color,
+            look,
+            stabilization,
+            motion_blur,
+            shadow_pieces,
+            shadow_ranges,
+        } => {
+            m.insert("type".into(), Value::String("video".into()));
+            m.insert("mediaId".into(), Value::String(media_id.clone()));
+            if let Some(ss) = clip.timing.source_start {
+                m.insert("sourceStart".into(), json!(ss));
+            }
+            if let Some(se) = clip.timing.source_end {
+                m.insert("sourceEnd".into(), json!(se));
+            }
+            if let Some(fps) = clip.source_fps {
+                m.insert("sourceFps".into(), json!(fps));
+            }
+            if let Some(dur) = clip.source_duration {
+                m.insert("sourceDuration".into(), json!(dur));
+            }
+            if let Some(sp) = clip.timing.speed {
+                m.insert("speed".into(), json!(sp));
+            }
+            if let Some(sc) = &clip.timing.speed_curve {
+                m.insert("speedCurve".into(), speed_curve_to_value(sc));
+            }
+            if let Some(rem) = clip.timing.remainder {
+                m.insert(
+                    "sourceFrameOffset".into(),
+                    json!({ "num": rem.num, "den": rem.den }),
+                );
+            }
+            if clip.timing.reversed {
+                m.insert("isReversed".into(), Value::Bool(true));
+            }
+            if embedded_audio.muted {
+                m.insert("embeddedAudioMuted".into(), Value::Bool(true));
+            }
+            if *speaks || embedded_audio.has_src {
+                m.insert("audioSrc".into(), Value::String("embedded".into()));
+            }
+            m.insert("volume".into(), json!(embedded_audio.volume));
+            if embedded_audio.fade_in.0 > 0.0 {
+                m.insert("audioFadeIn".into(), json!(embedded_audio.fade_in.0));
+            }
+            if embedded_audio.fade_out.0 > 0.0 {
+                m.insert("audioFadeOut".into(), json!(embedded_audio.fade_out.0));
+            }
+            if embedded_audio.pitch_semitones != 0.0 {
+                m.insert(
+                    "audioPitchSemitones".into(),
+                    json!(embedded_audio.pitch_semitones),
+                );
+            }
+            if let Some(eq) = &embedded_audio.eq {
+                insert_eq_fields(&mut m, eq, "audioEq");
+            }
+            if let Some(ic) = input_color {
+                m.insert("inputColor".into(), Value::String(ic.clone()));
+            }
+            if let Some(lk) = look {
+                let mut lm = Map::new();
+                lm.insert("id".into(), Value::String(lk.id.clone()));
+                lm.insert("intensity".into(), json!(lk.intensity));
+                if let Some(cube) = &lk.cube {
+                    lm.insert("cube".into(), Value::String(cube.clone()));
+                }
+                if lk.blue_fastest {
+                    lm.insert("blueFastest".into(), Value::Bool(true));
+                }
+                m.insert("look".into(), Value::Object(lm));
+            }
+            if let Some(st) = stabilization {
+                m.insert(
+                    "stabilization".into(),
+                    json!({
+                        "enabled": st.enabled,
+                        "method": st.method,
+                        "params": st.params,
+                        "fov": st.fov,
+                        "horizonLockPercent": st.horizon_lock_percent,
+                        "horizonLockRoll": st.horizon_lock_roll,
+                        "adaptiveZoomSeconds": st.adaptive_zoom_seconds,
+                        "framingX": st.framing_x,
+                        "framingY": st.framing_y,
+                        "lensProfile": st.lens_profile,
+                    }),
+                );
+            }
+            if let Some(mb) = motion_blur {
+                let mut mbm = Map::new();
+                mbm.insert("shutterDegrees".into(), json!(mb.shutter_degrees));
+                if let Some(mode) = mb.smooth_slow_motion {
+                    match mode {
+                        SmoothSlowMotion::Blend => {
+                            mbm.insert("blendSlowMotion".into(), Value::Bool(true));
+                        }
+                        SmoothSlowMotion::OpticalFlow => {
+                            mbm.insert(
+                                "smoothSlowMotion".into(),
+                                Value::String("optical-flow".into()),
+                            );
+                        }
+                    }
+                }
+                if mb.high_detail {
+                    mbm.insert("flowDetail".into(), Value::String("high".into()));
+                }
+                if mb.nearest_edges {
+                    mbm.insert("flowEdges".into(), Value::String("nearest".into()));
+                }
+                m.insert("motionBlur".into(), Value::Object(mbm));
+            }
+            if !shadow_pieces.is_empty() || !shadow_ranges.is_empty() {
+                m.insert(
+                    "shadowRemoval".into(),
+                    json!({
+                        "pieces": shadow_pieces.iter().map(|p| json!({
+                            "jobId": p.job_id,
+                            "startFrame": p.start_frame,
+                            "frames": p.frames,
+                            "fileName": p.file_name,
+                            "path": p.path,
+                        })).collect::<Vec<_>>(),
+                        "ranges": shadow_ranges.iter().map(|r| json!({
+                            "jobId": r.job_id,
+                            "startFrame": r.start_frame,
+                            "endFrame": r.end_frame,
+                        })).collect::<Vec<_>>(),
+                    }),
+                );
+            }
+        }
+        Content::Text(ts) => {
+            m.insert("type".into(), Value::String("text".into()));
+            m.insert("text".into(), Value::String(ts.text.clone()));
+            m.insert("fontSize".into(), json!(ts.font_size));
+            m.insert("fontFamily".into(), Value::String(ts.font_family.clone()));
+            m.insert("fontWeight".into(), json!(ts.font_weight));
+            m.insert("color".into(), Value::String(hex_rgb(ts.color)));
+            m.insert("letterSpacing".into(), json!(ts.letter_spacing));
+            m.insert("lineHeight".into(), json!(ts.line_height));
+            m.insert("textPadding".into(), json!(ts.padding));
+            m.insert("backgroundRadius".into(), json!(ts.background_radius));
+            m.insert("underline".into(), Value::Bool(ts.underline));
+            if let Some(bg) = ts.background {
+                m.insert("backgroundColor".into(), Value::String(hex_rgb(bg)));
+            }
+            m.insert(
+                "textAlign".into(),
+                Value::String(match ts.align {
+                    HAlign::Left => "left".into(),
+                    HAlign::Center => "center".into(),
+                    HAlign::Right => "right".into(),
+                }),
+            );
+            m.insert(
+                "verticalAlign".into(),
+                Value::String(match ts.vertical {
+                    VAlign::Top => "top".into(),
+                    VAlign::Middle => "middle".into(),
+                    VAlign::Bottom => "bottom".into(),
+                }),
+            );
+            if let Some((w, c)) = ts.stroke {
+                m.insert("stroke".into(), json!({ "width": w, "color": hex_rgb(c) }));
+            }
+            if let Some(sh) = &ts.shadow {
+                m.insert(
+                    "textShadow".into(),
+                    json!({
+                        "color": hex_rgba(sh.color),
+                        "offsetX": sh.offset_x,
+                        "offsetY": sh.offset_y,
+                        "blur": sh.blur,
+                    }),
+                );
+            }
+        }
+        Content::Shape(sh) => {
+            m.insert("type".into(), Value::String("shape".into()));
+            shape_kind_fields(&mut m, &sh.shape);
+            m.insert("cornerRadius".into(), json!(sh.corner_radius));
+            m.insert("fillEnabled".into(), Value::Bool(sh.fill_enabled));
+            if let Some(fc) = sh.fill_color {
+                m.insert("fillColor".into(), Value::String(hex_rgb(fc)));
+            }
+            m.insert("strokeEnabled".into(), Value::Bool(sh.stroke_enabled));
+            if let Some(sc) = sh.stroke_color {
+                m.insert("strokeColor".into(), Value::String(hex_rgb(sc)));
+            }
+            m.insert("strokeWidth".into(), json!(sh.stroke_width));
+            m.insert("pathClosed".into(), Value::Bool(sh.path_closed));
+            m.insert("trimPathStart".into(), json!(sh.trim_start));
+            m.insert("trimPathEnd".into(), json!(sh.trim_end));
+            m.insert("trimPathOffset".into(), json!(sh.trim_offset));
+            m.insert("taperStartWidth".into(), json!(sh.taper_start_width));
+            m.insert("taperEndWidth".into(), json!(sh.taper_end_width));
+            m.insert("taperStartLength".into(), json!(sh.taper_start_length));
+            m.insert("taperEndLength".into(), json!(sh.taper_end_length));
+        }
+        Content::Subtitle(sub) => {
+            m.insert("type".into(), Value::String("subtitle".into()));
+            m.insert("fontFamily".into(), Value::String(sub.font_family.clone()));
+            m.insert("fontSize".into(), json!(sub.font_size));
+            m.insert("fontWeight".into(), json!(sub.font_weight));
+            m.insert("color".into(), Value::String(hex_rgb(sub.color)));
+            m.insert(
+                "cues".into(),
+                Value::Array(
+                    sub.cues
+                        .iter()
+                        .map(|c| {
+                            json!({
+                                "startTime": c.start_seconds,
+                                "endTime": c.end_seconds,
+                                "text": c.text,
+                            })
+                        })
+                        .collect(),
+                ),
+            );
+        }
+    }
+    Value::Object(m)
+}
+
+fn timeline_to_value(
+    tl: &Timeline,
+    master_bus_db: f64,
+    bus_audio_eq: Option<&AudioEqSettings>,
+    comps: Option<&Value>,
+) -> Value {
+    let tracks: Vec<Value> = tl
+        .tracks
+        .iter()
+        .map(|t| {
+            json!({
+                "id": t.id,
+                "kind": "video",
+                "order": t.order,
+                "visible": t.visible,
+                "solo": t.solo,
+                "muted": t.muted,
+                "volume": t.volume,
+                "items": [],
+            })
+        })
+        .collect();
+    let mut items: Vec<Value> = tl.layers.iter().map(layer_to_value).collect();
+    for mask in &tl.masks {
+        let mut mm = Map::new();
+        mm.insert("id".into(), Value::String(mask.id.clone()));
+        mm.insert("trackId".into(), Value::String(mask.track_id.clone()));
+        mm.insert("from".into(), json!(mask.from));
+        mm.insert("durationInFrames".into(), json!(mask.duration_in_frames));
+        mm.insert("type".into(), Value::String("shape".into()));
+        mm.insert("isMask".into(), Value::Bool(true));
+        mm.insert(
+            "maskType".into(),
+            Value::String(if mask.clip { "clip" } else { "alpha" }.into()),
+        );
+        mm.insert(
+            "maskMode".into(),
+            Value::String(
+                match mask.boolean_mode {
+                    MaskBooleanMode::Add => "add",
+                    MaskBooleanMode::Subtract => "subtract",
+                    MaskBooleanMode::Intersect => "intersect",
+                    MaskBooleanMode::Difference => "difference",
+                }
+                .into(),
+            ),
+        );
+        mm.insert("maskExpansion".into(), json!(mask.expansion));
+        mm.insert("maskInvert".into(), Value::Bool(mask.invert));
+        mm.insert("maskOpacity".into(), json!(mask.opacity));
+        mm.insert("maskFeather".into(), json!(mask.feather));
+        mm.insert("cornerRadius".into(), json!(mask.corner_radius));
+        shape_kind_fields(&mut mm, &mask.shape);
+        if let Some(t) = &mask.transform {
+            mm.insert("transform".into(), transform_props_to_value(t));
+        }
+        if let Some(p) = &mask.parent {
+            mm.insert("transformParent".into(), binding_to_value(p));
+        }
+        if !mask.motion_layers.is_empty() {
+            mm.insert(
+                "motionLayers".into(),
+                motion_layers_to_value(&mask.motion_layers),
+            );
+        }
+        if !mask.motion_modifiers.is_empty() {
+            mm.insert(
+                "motionModifiers".into(),
+                motion_modifiers_to_value(&mask.motion_modifiers),
+            );
+        }
+        items.push(Value::Object(mm));
+    }
+    for ctrl in &tl.controllers {
+        let mut cm = Map::new();
+        cm.insert("id".into(), Value::String(ctrl.id.clone()));
+        cm.insert("trackId".into(), Value::String(ctrl.track_id.clone()));
+        cm.insert("from".into(), json!(ctrl.from));
+        cm.insert("durationInFrames".into(), json!(ctrl.duration_in_frames));
+        cm.insert("type".into(), Value::String("controller".into()));
+        cm.insert("controllerKind".into(), Value::String("null".into()));
+        if let Some(t) = &ctrl.transform {
+            cm.insert("transform".into(), transform_props_to_value(t));
+        }
+        if let Some(p) = &ctrl.parent {
+            cm.insert("transformParent".into(), binding_to_value(p));
+        }
+        items.push(Value::Object(cm));
+    }
+    for adj in &tl.adjustments {
+        let mut am = Map::new();
+        am.insert("id".into(), Value::String(adj.id.clone()));
+        am.insert("trackId".into(), Value::String(adj.track_id.clone()));
+        am.insert("from".into(), json!(adj.from));
+        am.insert("durationInFrames".into(), json!(adj.duration_in_frames));
+        am.insert("type".into(), Value::String("adjustment".into()));
+        am.insert("effects".into(), effects_to_value(&adj.effects));
+        if let Some(meta) = &adj.metadata {
+            am.insert("metadata".into(), metadata_to_value(meta));
+        }
+        items.push(Value::Object(am));
+    }
+    for aud in &tl.audio {
+        let mut am = Map::new();
+        am.insert("id".into(), Value::String(aud.id.clone()));
+        am.insert("trackId".into(), Value::String(aud.track_id.clone()));
+        am.insert("from".into(), json!(aud.from));
+        am.insert("durationInFrames".into(), json!(aud.duration_in_frames));
+        am.insert("type".into(), Value::String("audio".into()));
+        am.insert("mediaId".into(), Value::String(aud.media_id.clone()));
+        if let Some(cid) = &aud.composition_id {
+            am.insert("compositionId".into(), Value::String(cid.clone()));
+        }
+        am.insert("sourceStart".into(), json!(aud.source_start_exact));
+        if let Some(fps) = aud.source_fps {
+            am.insert("sourceFps".into(), json!(fps));
+        }
+        am.insert("volume".into(), json!(aud.volume));
+        am.insert("speed".into(), json!(aud.speed));
+        if aud.is_reversed {
+            am.insert("isReversed".into(), Value::Bool(true));
+        }
+        if aud.pitch_semitones != 0.0 {
+            am.insert("audioPitchSemitones".into(), json!(aud.pitch_semitones));
+        }
+        if aud.fade_in.0 > 0.0 {
+            am.insert("audioFadeIn".into(), json!(aud.fade_in.0));
+        }
+        if aud.fade_out.0 > 0.0 {
+            am.insert("audioFadeOut".into(), json!(aud.fade_out.0));
+        }
+        if let Some(eq) = &aud.eq {
+            insert_eq_fields(&mut am, eq, "audioEq");
+        }
+        if let Some(meta) = &aud.metadata {
+            am.insert("metadata".into(), metadata_to_value(meta));
+        }
+        items.push(Value::Object(am));
+    }
+    let transitions: Vec<Value> = tl
+        .transitions
+        .iter()
+        .map(|tr| {
+            let timing_str = match tr.timing {
+                Timing::Linear => "linear",
+                Timing::EaseIn => "ease-in",
+                Timing::EaseOut => "ease-out",
+                Timing::EaseInOut => "ease-in-out",
+                Timing::CubicBezier(_) => "cubic-bezier",
+            };
+            let dir_str = match tr.direction {
+                1 => "from-right",
+                2 => "from-top",
+                3 => "from-bottom",
+                _ => "from-left",
+            };
+            let mut tm = Map::new();
+            tm.insert("id".into(), Value::String(tr.id.clone()));
+            tm.insert("type".into(), Value::String("crossfade".into()));
+            tm.insert(
+                "presentation".into(),
+                Value::String(tr.presentation.clone()),
+            );
+            tm.insert("timing".into(), Value::String(timing_str.into()));
+            if let Timing::CubicBezier(Some(b)) = tr.timing {
+                tm.insert(
+                    "bezierPoints".into(),
+                    json!({ "x1": b.x1, "y1": b.y1, "x2": b.x2, "y2": b.y2 }),
+                );
+            }
+            tm.insert("leftClipId".into(), Value::String(tr.left_clip_id.clone()));
+            tm.insert(
+                "rightClipId".into(),
+                Value::String(tr.right_clip_id.clone()),
+            );
+            tm.insert("trackId".into(), Value::String(tr.track_id.clone()));
+            tm.insert("durationInFrames".into(), json!(tr.duration_in_frames));
+            tm.insert("direction".into(), Value::String(dir_str.into()));
+            if let Some(a) = tr.alignment {
+                tm.insert("alignment".into(), json!(a));
+            }
+            Value::Object(tm)
+        })
+        .collect();
+    let mut kf_keys: Vec<&String> = tl.keyframes.keys().collect();
+    kf_keys.sort();
+    let keyframes: Vec<Value> = kf_keys
+        .into_iter()
+        .filter_map(|id| tl.keyframes.get(id).map(|k| keyframes_to_value(id, k)))
+        .collect();
+    let mut out = Map::new();
+    out.insert("masterBusDb".into(), json!(master_bus_db));
+    if let Some(eq) = bus_audio_eq {
+        let mut eqm = Map::new();
+        insert_eq_fields(&mut eqm, eq, "audioEq");
+        out.insert("busAudioEq".into(), Value::Object(eqm));
+    }
+    out.insert("tracks".into(), Value::Array(tracks));
+    out.insert("items".into(), Value::Array(items));
+    out.insert("transitions".into(), Value::Array(transitions));
+    out.insert("keyframes".into(), Value::Array(keyframes));
+    if let Some(c) = comps {
+        out.insert("compositions".into(), c.clone());
+    }
+    Value::Object(out)
+}
+
+fn project_to_value(project: &Project) -> Value {
+    let mut comp_keys: Vec<&String> = project.compositions.keys().collect();
+    comp_keys.sort();
+    let comps = Value::Array(
+        comp_keys
+            .into_iter()
+            .filter_map(|id| {
+                project.compositions.get(id).map(|c| {
+                    let mut tl_val = timeline_to_value(&c.timeline, 0.0, None, None);
+                    if let Some(m) = tl_val.as_object_mut() {
+                        m.insert("id".into(), Value::String(id.clone()));
+                        m.insert("name".into(), Value::String(id.clone()));
+                        m.insert("fps".into(), json!(c.fps));
+                        m.insert("durationInFrames".into(), json!(c.duration_in_frames));
+                        m.insert("width".into(), json!(c.width));
+                        m.insert("height".into(), json!(c.height));
+                    }
+                    tl_val
+                })
+            })
+            .collect(),
+    );
+    let mut media_map = Map::new();
+    let mut mkeys: Vec<&String> = project.media.keys().collect();
+    mkeys.sort();
+    for k in mkeys {
+        if let Some(v) = project.media.get(k) {
+            media_map.insert(k.clone(), Value::String(v.clone()));
+        }
+    }
+    json!({
+        "schemaVersion": SCHEMA_VERSION,
+        "id": "p",
+        "name": "p",
+        "metadata": {
+            "width": project.width,
+            "height": project.height,
+            "fps": project.fps,
+            "backgroundColor": hex_rgb(project.background),
+        },
+        "media": Value::Object(media_map),
+        "timeline": timeline_to_value(
+            &project.timeline,
+            project.master_bus_db,
+            project.bus_audio_eq.as_ref(),
+            Some(&comps),
+        ),
+    })
+}
+
+fn apply_json_op(root: &mut Value, op: &Value) -> Result<(), ProjectError> {
+    let kind = op["op"]
+        .as_str()
+        .ok_or_else(|| refuse("an operation without `op`"))?;
+    if kind == "set" {
+        let key = op["key"]
+            .as_str()
+            .ok_or_else(|| refuse("a `set` without `key`"))?;
+        let value = op
+            .get("value")
+            .cloned()
+            .ok_or_else(|| refuse("a `set` without `value`"))?;
+        let slot = match key {
+            "metadata" => &mut root["metadata"],
+            "tracks" => &mut root["timeline"]["tracks"],
+            "masterBusDb" => &mut root["timeline"]["masterBusDb"],
+            "busAudioEq" => &mut root["timeline"]["busAudioEq"],
+            other => {
+                return Err(refuse(format!(
+                    "a `set` of `{other}`: only metadata, tracks, masterBusDb, and busAudioEq are set whole"
+                )));
+            }
+        };
+        *slot = value;
+        return Ok(());
+    }
+    let collection = op["in"]
+        .as_str()
+        .ok_or_else(|| refuse(format!("a `{kind}` without `in`")))?;
+    if !matches!(
+        collection,
+        "items" | "tracks" | "transitions" | "keyframes" | "compositions"
+    ) {
+        return Err(refuse(format!(
+            "the collection `{collection}` is not one a patch names"
+        )));
+    }
+    let composition = op.get("composition").and_then(Value::as_str);
+    if composition.is_some() && !matches!(collection, "items" | "keyframes" | "transitions") {
+        return Err(refuse(format!(
+            "a sub-composition has no `{collection}` a patch names"
+        )));
+    }
+    let list_val = match composition {
+        None => &mut root["timeline"][collection],
+        Some(comp_id) => {
+            let comps = root["timeline"]["compositions"]
+                .as_array_mut()
+                .ok_or_else(|| refuse("the project has no compositions list"))?;
+            let comp = comps
+                .iter_mut()
+                .find(|c| c["id"] == comp_id)
+                .ok_or_else(|| refuse(format!("the composition `{comp_id}` is not there")))?;
+            &mut comp[collection]
+        }
+    };
+    let list = list_val
+        .as_array_mut()
+        .ok_or_else(|| refuse(format!("`{collection}` is not a list")))?;
+    let key = if collection == "keyframes" {
+        "itemId"
+    } else {
+        "id"
+    };
+    match kind {
+        "upsert" => {
+            let value = op
+                .get("value")
+                .cloned()
+                .ok_or_else(|| refuse("an `upsert` without `value`"))?;
+            let id = value[key]
+                .as_str()
+                .ok_or_else(|| refuse(format!("an `upsert` into `{collection}` without `{key}`")))?
+                .to_owned();
+            if let Some(pos) = list.iter().position(|r| r[key] == id.as_str()) {
+                list[pos] = value;
+            } else {
+                list.push(value);
+            }
+            Ok(())
+        }
+        "remove" => {
+            let id = op["id"]
+                .as_str()
+                .ok_or_else(|| refuse("a `remove` without `id`"))?;
+            list.retain(|r| r[key] != id);
+            Ok(())
+        }
+        other => Err(refuse(format!("the operation `{other}`"))),
+    }
 }

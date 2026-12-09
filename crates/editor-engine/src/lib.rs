@@ -1,3 +1,8 @@
+#[cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
+pub mod api;
 pub mod audio_mixer;
 pub mod audio_out;
 pub mod export;

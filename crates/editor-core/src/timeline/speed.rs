@@ -209,7 +209,9 @@ impl SpeedCurve {
     }
 
     pub fn average_speed(&self) -> f64 {
-        let last = self.keys.last().unwrap();
+        let Some(last) = self.keys.last() else {
+            return 1.0;
+        };
         if last.frame == 0 {
             return self.keys[0].speed;
         }
@@ -312,12 +314,12 @@ impl SpeedCurve {
                 BigInt::from(timeline_frame) * &s.num * source.num * project.den,
                 &s.den * source.den * project.num,
             );
-            return source_start + value.floor().to_i64().unwrap();
+            return source_start + value.floor().to_i64().unwrap_or(0);
         }
         let exact = self
             .exact_area_at(timeline_frame)
             .mul(&rate_ratio(source, project));
-        source_start + exact.floor().to_i64().unwrap()
+        source_start + exact.floor().to_i64().unwrap_or(0)
     }
 
     pub fn timeline_duration_for_source(
@@ -354,7 +356,7 @@ impl SpeedCurve {
                 BigInt::from(source_frames) * source.den * project.num * &s.den,
                 BigInt::from(source.num) * project.den * &s.num,
             );
-            return value.ceil().to_i64().unwrap();
+            return value.ceil().to_i64().unwrap_or(source_frames);
         }
         let estimate = self
             .timeline_duration_for_source(source_frames, source, project)

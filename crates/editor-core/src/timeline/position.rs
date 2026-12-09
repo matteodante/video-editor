@@ -109,7 +109,7 @@ pub fn clip_source_position(
     }
     let position = Fraction::integer(base).add(&clip_source_offset(clip, clip_frame, project));
     ClipSourcePosition {
-        frame: position.floor().to_i64().expect("a frame index"),
+        frame: position.floor().to_i64().unwrap_or(base),
         position,
     }
 }

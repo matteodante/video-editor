@@ -1,0 +1,989 @@
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::fmt;
+
+use crate::effects::{Effect, Param};
+use crate::keyframes::ItemKeyframes;
+use crate::project::types::AudioItem;
+use crate::project::{
+    AdjustmentLayer, Composition, Controller, Layer, LayerStyle, MaskBooleanMode, MaskLayer,
+    Project,
+};
+use crate::transforms::{CropSettings, TransformProperties};
+use crate::transitions::Transition;
+use editor_types::property::PropertyId;
+
+pub mod composition;
+pub mod effects;
+pub mod keyframes;
+pub mod timeline;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommandMeta {
+    pub name: &'static str,
+    pub domain: &'static str,
+    pub description: &'static str,
+    pub mutates_timeline: bool,
+}
+
+pub const COMMAND_CATALOG: &[CommandMeta] = &[
+    CommandMeta {
+        name: "addTrack",
+        domain: "track",
+        description: "Add a track to a timeline or subcomposition",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "removeTrack",
+        domain: "track",
+        description: "Remove an empty track from a timeline",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "updateTrack",
+        domain: "track",
+        description: "Update track order, visibility, solo, mute, or volume",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "addLayer",
+        domain: "timeline",
+        description: "Add a typed clip, null, text, adjustment, or audio item",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "removeItem",
+        domain: "timeline",
+        description: "Remove an item and its attached transitions/keyframes",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "moveItem",
+        domain: "timeline",
+        description: "Move an item to a new start frame or track",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "trimItem",
+        domain: "timeline",
+        description: "Trim an item start frame, duration, and source offset",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "splitClip",
+        domain: "timeline",
+        description: "Split a clip at a timeline frame into two contiguous clips",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "rippleDelete",
+        domain: "timeline",
+        description: "Delete an item and shift later items on the same track left",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "setTransform",
+        domain: "timeline",
+        description: "Patch transform properties on an item",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "setCrop",
+        domain: "timeline",
+        description: "Set or clear crop properties on a layer",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "setGuide",
+        domain: "timeline",
+        description: "Toggle preview-only guide flag on a layer",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "setBlendMode",
+        domain: "timeline",
+        description: "Set layer compositing blend mode index",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "addTransition",
+        domain: "timeline",
+        description: "Add a transition between adjacent clips on a track",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "removeTransition",
+        domain: "timeline",
+        description: "Remove a transition by id",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "setKeyframe",
+        domain: "keyframes",
+        description: "Insert or update a keyframe on a PropertyRegistry lane",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "removeKeyframe",
+        domain: "keyframes",
+        description: "Remove a keyframe at a given frame from a property lane",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "clearKeyframeLane",
+        domain: "keyframes",
+        description: "Clear all keyframes from a property lane",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "setPropertyLink",
+        domain: "keyframes",
+        description: "Bind a property link to another item property",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "removePropertyLink",
+        domain: "keyframes",
+        description: "Remove a property link by target property",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "setPropertyExpression",
+        domain: "keyframes",
+        description: "Attach or update an expression on a property",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "removePropertyExpression",
+        domain: "keyframes",
+        description: "Remove an expression from a property",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "addEffect",
+        domain: "effects",
+        description: "Append a GPU effect to a layer or adjustment layer",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "removeEffect",
+        domain: "effects",
+        description: "Remove an effect by id",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "updateEffectParam",
+        domain: "effects",
+        description: "Set a numeric parameter on an attached effect",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "reorderEffects",
+        domain: "effects",
+        description: "Reorder effects on an item",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "setMaskExpansion",
+        domain: "effects",
+        description: "Update mask edge expansion in pixels",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "setMaskBooleanMode",
+        domain: "effects",
+        description: "Set mask boolean mode (add, subtract, intersect, difference)",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "addLayerStyle",
+        domain: "effects",
+        description: "Attach a layer style with default parameters",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "removeLayerStyle",
+        domain: "effects",
+        description: "Remove a layer style by id",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "createComposition",
+        domain: "composition",
+        description: "Create an empty nested composition",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "deleteComposition",
+        domain: "composition",
+        description: "Delete a nested composition by id",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "setProjectMetadata",
+        domain: "composition",
+        description: "Update canvas dimensions, fps, background, or master bus dB",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "setMediaPath",
+        domain: "composition",
+        description: "Bind or update a media asset path",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "removeMediaPath",
+        domain: "composition",
+        description: "Remove a media asset binding",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "applyJsonPatch",
+        domain: "composition",
+        description: "Apply a compatibility 2.1 JSON patch to the root document",
+        mutates_timeline: true,
+    },
+];
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TransformPatch {
+    pub x: Option<f64>,
+    pub y: Option<f64>,
+    pub width: Option<f64>,
+    pub height: Option<f64>,
+    pub anchor_x: Option<f64>,
+    pub anchor_y: Option<f64>,
+    pub rotation: Option<f64>,
+    pub flip_horizontal: Option<bool>,
+    pub flip_vertical: Option<bool>,
+    pub opacity: Option<f64>,
+    pub corner_radius: Option<f64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CropPatch {
+    pub left: Option<f64>,
+    pub right: Option<f64>,
+    pub top: Option<f64>,
+    pub bottom: Option<f64>,
+    pub softness: Option<f64>,
+    pub refit: Option<bool>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum NewLayerKind {
+    Image {
+        #[serde(rename = "mediaId")]
+        media_id: String,
+    },
+    Video {
+        #[serde(rename = "mediaId")]
+        media_id: String,
+        #[serde(rename = "sourceStart", default)]
+        source_start: f64,
+        #[serde(rename = "sourceFps")]
+        source_fps: Option<f64>,
+        #[serde(rename = "sourceDuration")]
+        source_duration: Option<f64>,
+        #[serde(default = "default_speed")]
+        speed: f64,
+        #[serde(default)]
+        muted: bool,
+    },
+    Text {
+        text: String,
+        #[serde(rename = "fontSize", default = "default_font_size")]
+        font_size: f64,
+        #[serde(rename = "fontFamily", default = "default_font_family")]
+        font_family: String,
+    },
+    Null,
+    Adjustment,
+    Audio {
+        #[serde(rename = "mediaId")]
+        media_id: String,
+        #[serde(rename = "sourceStart", default)]
+        source_start: f64,
+        #[serde(rename = "sourceFps")]
+        source_fps: Option<f64>,
+        #[serde(default)]
+        volume: f64,
+    },
+    Composition {
+        #[serde(rename = "compositionId")]
+        composition_id: String,
+        width: f64,
+        height: f64,
+    },
+}
+
+fn default_speed() -> f64 {
+    1.0
+}
+
+fn default_font_size() -> f64 {
+    64.0
+}
+
+fn default_font_family() -> String {
+    "Inter".to_owned()
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewLayerSpec {
+    pub id: String,
+    pub track_id: String,
+    pub from: i64,
+    pub duration_in_frames: i64,
+    pub source_size: Option<(f64, f64)>,
+    pub is_guide: Option<bool>,
+    pub payload: NewLayerKind,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewTransitionSpec {
+    pub id: String,
+    pub track_id: String,
+    pub left_clip_id: String,
+    pub right_clip_id: String,
+    pub presentation: String,
+    pub duration_in_frames: f64,
+    pub timing: Option<String>,
+    pub direction: Option<String>,
+    pub alignment: Option<f64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum CommandPropertyValue {
+    Scalar(f64),
+    Vec2([f64; 2]),
+    Vec3([f64; 3]),
+    Bool(bool),
+    Text(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "camelCase")]
+pub enum Command {
+    AddTrack {
+        composition_id: Option<String>,
+        id: String,
+        order: f64,
+        visible: bool,
+        solo: bool,
+        muted: bool,
+        volume: f64,
+    },
+    RemoveTrack {
+        composition_id: Option<String>,
+        id: String,
+    },
+    UpdateTrack {
+        composition_id: Option<String>,
+        id: String,
+        order: Option<f64>,
+        visible: Option<bool>,
+        solo: Option<bool>,
+        muted: Option<bool>,
+        volume: Option<f64>,
+    },
+    AddLayer {
+        composition_id: Option<String>,
+        spec: NewLayerSpec,
+    },
+    RemoveItem {
+        composition_id: Option<String>,
+        item_id: String,
+    },
+    MoveItem {
+        composition_id: Option<String>,
+        item_id: String,
+        new_from: i64,
+        new_track_id: Option<String>,
+    },
+    TrimItem {
+        composition_id: Option<String>,
+        item_id: String,
+        new_from: i64,
+        new_duration: i64,
+        source_start_delta: f64,
+    },
+    SplitClip {
+        composition_id: Option<String>,
+        item_id: String,
+        split_frame: i64,
+        new_item_id: String,
+    },
+    RippleDelete {
+        composition_id: Option<String>,
+        item_id: String,
+    },
+    SetTransform {
+        composition_id: Option<String>,
+        item_id: String,
+        transform: TransformPatch,
+    },
+    SetCrop {
+        composition_id: Option<String>,
+        item_id: String,
+        crop: Option<CropPatch>,
+    },
+    SetGuide {
+        composition_id: Option<String>,
+        item_id: String,
+        is_guide: bool,
+    },
+    SetBlendMode {
+        composition_id: Option<String>,
+        item_id: String,
+        blend_mode: u32,
+    },
+    AddTransition {
+        composition_id: Option<String>,
+        transition: NewTransitionSpec,
+    },
+    RemoveTransition {
+        composition_id: Option<String>,
+        transition_id: String,
+    },
+    SetKeyframe {
+        composition_id: Option<String>,
+        item_id: String,
+        property: String,
+        frame: f64,
+        value: CommandPropertyValue,
+        easing: String,
+    },
+    RemoveKeyframe {
+        composition_id: Option<String>,
+        item_id: String,
+        property: String,
+        frame: f64,
+    },
+    ClearKeyframeLane {
+        composition_id: Option<String>,
+        item_id: String,
+        property: String,
+    },
+    SetPropertyLink {
+        composition_id: Option<String>,
+        item_id: String,
+        target_property: String,
+        source_item_id: String,
+        source_property: String,
+        enabled: bool,
+        offset_frames: f64,
+    },
+    RemovePropertyLink {
+        composition_id: Option<String>,
+        item_id: String,
+        target_property: String,
+    },
+    SetPropertyExpression {
+        composition_id: Option<String>,
+        item_id: String,
+        target_property: String,
+        source: String,
+        enabled: bool,
+    },
+    RemovePropertyExpression {
+        composition_id: Option<String>,
+        item_id: String,
+        target_property: String,
+    },
+    AddEffect {
+        composition_id: Option<String>,
+        item_id: String,
+        effect_id: String,
+        kind: String,
+        params: BTreeMap<String, f64>,
+    },
+    RemoveEffect {
+        composition_id: Option<String>,
+        item_id: String,
+        effect_id: String,
+    },
+    UpdateEffectParam {
+        composition_id: Option<String>,
+        item_id: String,
+        effect_id: String,
+        param: String,
+        value: f64,
+    },
+    ReorderEffects {
+        composition_id: Option<String>,
+        item_id: String,
+        order: Vec<String>,
+    },
+    SetMaskExpansion {
+        composition_id: Option<String>,
+        item_id: String,
+        expansion: f64,
+    },
+    SetMaskBooleanMode {
+        composition_id: Option<String>,
+        item_id: String,
+        mode: String,
+    },
+    AddLayerStyle {
+        composition_id: Option<String>,
+        item_id: String,
+        style_id: String,
+        kind: String,
+    },
+    RemoveLayerStyle {
+        composition_id: Option<String>,
+        item_id: String,
+        style_id: String,
+    },
+    CreateComposition {
+        id: String,
+        fps: f64,
+        duration_in_frames: i64,
+        width: f64,
+        height: f64,
+    },
+    DeleteComposition {
+        id: String,
+    },
+    SetProjectMetadata {
+        width: Option<u32>,
+        height: Option<u32>,
+        fps: Option<f64>,
+        background: Option<[u8; 3]>,
+        master_bus_db: Option<f64>,
+    },
+    SetMediaPath {
+        media_id: String,
+        path: String,
+    },
+    RemoveMediaPath {
+        media_id: String,
+    },
+    ApplyJsonPatch {
+        patch_json: String,
+    },
+}
+
+impl Command {
+    pub fn catalog_name(&self) -> &'static str {
+        match self {
+            Self::AddTrack { .. } => "addTrack",
+            Self::RemoveTrack { .. } => "removeTrack",
+            Self::UpdateTrack { .. } => "updateTrack",
+            Self::AddLayer { .. } => "addLayer",
+            Self::RemoveItem { .. } => "removeItem",
+            Self::MoveItem { .. } => "moveItem",
+            Self::TrimItem { .. } => "trimItem",
+            Self::SplitClip { .. } => "splitClip",
+            Self::RippleDelete { .. } => "rippleDelete",
+            Self::SetTransform { .. } => "setTransform",
+            Self::SetCrop { .. } => "setCrop",
+            Self::SetGuide { .. } => "setGuide",
+            Self::SetBlendMode { .. } => "setBlendMode",
+            Self::AddTransition { .. } => "addTransition",
+            Self::RemoveTransition { .. } => "removeTransition",
+            Self::SetKeyframe { .. } => "setKeyframe",
+            Self::RemoveKeyframe { .. } => "removeKeyframe",
+            Self::ClearKeyframeLane { .. } => "clearKeyframeLane",
+            Self::SetPropertyLink { .. } => "setPropertyLink",
+            Self::RemovePropertyLink { .. } => "removePropertyLink",
+            Self::SetPropertyExpression { .. } => "setPropertyExpression",
+            Self::RemovePropertyExpression { .. } => "removePropertyExpression",
+            Self::AddEffect { .. } => "addEffect",
+            Self::RemoveEffect { .. } => "removeEffect",
+            Self::UpdateEffectParam { .. } => "updateEffectParam",
+            Self::ReorderEffects { .. } => "reorderEffects",
+            Self::SetMaskExpansion { .. } => "setMaskExpansion",
+            Self::SetMaskBooleanMode { .. } => "setMaskBooleanMode",
+            Self::AddLayerStyle { .. } => "addLayerStyle",
+            Self::RemoveLayerStyle { .. } => "removeLayerStyle",
+            Self::CreateComposition { .. } => "createComposition",
+            Self::DeleteComposition { .. } => "deleteComposition",
+            Self::SetProjectMetadata { .. } => "setProjectMetadata",
+            Self::SetMediaPath { .. } => "setMediaPath",
+            Self::RemoveMediaPath { .. } => "removeMediaPath",
+            Self::ApplyJsonPatch { .. } => "applyJsonPatch",
+        }
+    }
+
+    pub fn composition_id(&self) -> Option<&str> {
+        match self {
+            Self::AddTrack { composition_id, .. }
+            | Self::RemoveTrack { composition_id, .. }
+            | Self::UpdateTrack { composition_id, .. }
+            | Self::AddLayer { composition_id, .. }
+            | Self::RemoveItem { composition_id, .. }
+            | Self::MoveItem { composition_id, .. }
+            | Self::TrimItem { composition_id, .. }
+            | Self::SplitClip { composition_id, .. }
+            | Self::RippleDelete { composition_id, .. }
+            | Self::SetTransform { composition_id, .. }
+            | Self::SetCrop { composition_id, .. }
+            | Self::SetGuide { composition_id, .. }
+            | Self::SetBlendMode { composition_id, .. }
+            | Self::AddTransition { composition_id, .. }
+            | Self::RemoveTransition { composition_id, .. }
+            | Self::SetKeyframe { composition_id, .. }
+            | Self::RemoveKeyframe { composition_id, .. }
+            | Self::ClearKeyframeLane { composition_id, .. }
+            | Self::SetPropertyLink { composition_id, .. }
+            | Self::RemovePropertyLink { composition_id, .. }
+            | Self::SetPropertyExpression { composition_id, .. }
+            | Self::RemovePropertyExpression { composition_id, .. }
+            | Self::AddEffect { composition_id, .. }
+            | Self::RemoveEffect { composition_id, .. }
+            | Self::UpdateEffectParam { composition_id, .. }
+            | Self::ReorderEffects { composition_id, .. }
+            | Self::SetMaskExpansion { composition_id, .. }
+            | Self::SetMaskBooleanMode { composition_id, .. }
+            | Self::AddLayerStyle { composition_id, .. }
+            | Self::RemoveLayerStyle { composition_id, .. } => composition_id.as_deref(),
+            Self::CreateComposition { id, .. } | Self::DeleteComposition { id } => {
+                Some(id.as_str())
+            }
+            Self::SetProjectMetadata { .. }
+            | Self::SetMediaPath { .. }
+            | Self::RemoveMediaPath { .. }
+            | Self::ApplyJsonPatch { .. } => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ChangeKind {
+    Tracks,
+    Items,
+    Transforms,
+    Keyframes,
+    Effects,
+    Transitions,
+    Metadata,
+    Media,
+    Composition,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionDelta {
+    pub revision: u64,
+    pub command: String,
+    pub composition_id: Option<String>,
+    pub changes: Vec<ChangeKind>,
+    pub affected_item_ids: Vec<String>,
+    pub affected_frame_ranges: Vec<(i64, i64)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "error", rename_all = "camelCase")]
+pub enum SessionError {
+    RevisionConflict { expected: u64, actual: u64 },
+    NotFound { what: String },
+    Invalid { reason: String },
+    EmptyStack,
+    Parse { reason: String },
+}
+
+impl fmt::Display for SessionError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::RevisionConflict { expected, actual } => {
+                write!(f, "revision conflict: expected {expected}, actual {actual}")
+            }
+            Self::NotFound { what } => write!(f, "not found: {what}"),
+            Self::Invalid { reason } => write!(f, "invalid command: {reason}"),
+            Self::EmptyStack => write!(f, "nothing to undo or redo"),
+            Self::Parse { reason } => write!(f, "parse error: {reason}"),
+        }
+    }
+}
+
+impl std::error::Error for SessionError {}
+
+#[derive(Clone, Debug)]
+pub(crate) enum InverseOp {
+    RemoveTrack {
+        composition_id: Option<String>,
+        id: String,
+    },
+    RestoreTrack {
+        composition_id: Option<String>,
+        index: usize,
+        track: TrackSnapshot,
+    },
+    RestoreTrackProps {
+        composition_id: Option<String>,
+        track: TrackSnapshot,
+    },
+    RemoveAddedLayer {
+        composition_id: Option<String>,
+        item_id: String,
+    },
+    RestoreRemovedItem {
+        composition_id: Option<String>,
+        item: RemovedItemSnapshot,
+        keyframes: Option<(String, ItemKeyframes)>,
+        transitions: Vec<(usize, Transition)>,
+    },
+    RestoreMove {
+        composition_id: Option<String>,
+        item_id: String,
+        old_from: i64,
+        old_track_id: String,
+    },
+    RestoreTrim {
+        composition_id: Option<String>,
+        item_id: String,
+        old_from: i64,
+        old_duration: i64,
+        old_source_start: Option<f64>,
+        old_audio_source_start: Option<(i64, f64)>,
+    },
+    RestoreSplit {
+        composition_id: Option<String>,
+        left_item_id: String,
+        right_item_id: String,
+        old_duration: i64,
+    },
+    RestoreRippleDelete {
+        composition_id: Option<String>,
+        deleted_item: RemovedItemSnapshot,
+        deleted_keyframes: Option<(String, ItemKeyframes)>,
+        deleted_transitions: Vec<(usize, Transition)>,
+        shifted_ids: Vec<(String, i64)>,
+    },
+    RestoreTransform {
+        composition_id: Option<String>,
+        item_id: String,
+        old_transform: Option<TransformProperties>,
+    },
+    RestoreCrop {
+        composition_id: Option<String>,
+        item_id: String,
+        old_crop: Option<CropSettings>,
+    },
+    RestoreGuide {
+        composition_id: Option<String>,
+        item_id: String,
+        old_guide: bool,
+    },
+    RestoreBlendMode {
+        composition_id: Option<String>,
+        item_id: String,
+        old_blend: u32,
+    },
+    RemoveTransition {
+        composition_id: Option<String>,
+        transition_id: String,
+    },
+    RestoreTransition {
+        composition_id: Option<String>,
+        index: usize,
+        transition: Transition,
+    },
+    RestoreKeyframes {
+        composition_id: Option<String>,
+        item_id: String,
+        old: Option<ItemKeyframes>,
+    },
+    RestoreEffects {
+        composition_id: Option<String>,
+        item_id: String,
+        old_effects: Vec<Effect>,
+    },
+    RestoreEffectParam {
+        composition_id: Option<String>,
+        item_id: String,
+        effect_id: String,
+        param: String,
+        old_value: Option<Param>,
+    },
+    RestoreMaskExpansion {
+        composition_id: Option<String>,
+        item_id: String,
+        old_expansion: f64,
+    },
+    RestoreMaskBooleanMode {
+        composition_id: Option<String>,
+        item_id: String,
+        old_mode: MaskBooleanMode,
+    },
+    RestoreLayerStyles {
+        composition_id: Option<String>,
+        item_id: String,
+        old_styles: Vec<LayerStyle>,
+    },
+    RemoveComposition {
+        id: String,
+    },
+    RestoreComposition {
+        id: String,
+        comp: Composition,
+    },
+    RestoreProjectMetadata {
+        width: u32,
+        height: u32,
+        fps: f64,
+        background: [u8; 3],
+        master_bus_db: f64,
+    },
+    RestoreMediaPath {
+        media_id: String,
+        old_path: Option<String>,
+    },
+    RestoreProjectSnapshot {
+        project: Box<Project>,
+    },
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct TrackSnapshot {
+    pub id: String,
+    pub order: f64,
+    pub visible: bool,
+    pub solo: bool,
+    pub muted: bool,
+    pub volume: f64,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum RemovedItemSnapshot {
+    Layer(usize, Box<Layer>),
+    Mask(usize, MaskLayer),
+    Controller(usize, Controller),
+    Adjustment(usize, AdjustmentLayer),
+    Audio(usize, AudioItem),
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct InversePair {
+    pub undo: InverseOp,
+    pub cmd_replay: Command,
+    pub delta: SessionDelta,
+}
+
+pub(crate) fn timeline_mut<'a>(
+    project: &'a mut Project,
+    comp_id: Option<&str>,
+) -> Result<&'a mut crate::project::Timeline, SessionError> {
+    match comp_id {
+        None => Ok(&mut project.timeline),
+        Some(id) => project
+            .compositions
+            .get_mut(id)
+            .map(|c| &mut c.timeline)
+            .ok_or_else(|| SessionError::NotFound {
+                what: format!("composition `{id}`"),
+            }),
+    }
+}
+
+pub(crate) fn parse_property_id(name: &str) -> Result<PropertyId, SessionError> {
+    crate::property_registry::PropertyRegistry::parse_id(name).ok_or_else(|| {
+        SessionError::Invalid {
+            reason: format!("unknown property `{name}`"),
+        }
+    })
+}
+
+pub(crate) fn execute(
+    project: &mut Project,
+    cmd: &Command,
+) -> Result<(InverseOp, SessionDelta), SessionError> {
+    let mut delta = SessionDelta {
+        revision: 0,
+        command: cmd.catalog_name().to_owned(),
+        composition_id: cmd.composition_id().map(str::to_owned),
+        changes: Vec::new(),
+        affected_item_ids: Vec::new(),
+        affected_frame_ranges: Vec::new(),
+    };
+    let inv = match cmd {
+        Command::AddTrack { .. }
+        | Command::RemoveTrack { .. }
+        | Command::UpdateTrack { .. }
+        | Command::AddLayer { .. }
+        | Command::RemoveItem { .. }
+        | Command::MoveItem { .. }
+        | Command::TrimItem { .. }
+        | Command::SplitClip { .. }
+        | Command::RippleDelete { .. }
+        | Command::SetTransform { .. }
+        | Command::SetCrop { .. }
+        | Command::SetGuide { .. }
+        | Command::SetBlendMode { .. }
+        | Command::AddTransition { .. }
+        | Command::RemoveTransition { .. } => timeline::exec(project, cmd, &mut delta)?,
+        Command::SetKeyframe { .. }
+        | Command::RemoveKeyframe { .. }
+        | Command::ClearKeyframeLane { .. }
+        | Command::SetPropertyLink { .. }
+        | Command::RemovePropertyLink { .. }
+        | Command::SetPropertyExpression { .. }
+        | Command::RemovePropertyExpression { .. } => keyframes::exec(project, cmd, &mut delta)?,
+        Command::AddEffect { .. }
+        | Command::RemoveEffect { .. }
+        | Command::UpdateEffectParam { .. }
+        | Command::ReorderEffects { .. }
+        | Command::SetMaskExpansion { .. }
+        | Command::SetMaskBooleanMode { .. }
+        | Command::AddLayerStyle { .. }
+        | Command::RemoveLayerStyle { .. } => effects::exec(project, cmd, &mut delta)?,
+        Command::CreateComposition { .. }
+        | Command::DeleteComposition { .. }
+        | Command::SetProjectMetadata { .. }
+        | Command::SetMediaPath { .. }
+        | Command::RemoveMediaPath { .. }
+        | Command::ApplyJsonPatch { .. } => composition::exec(project, cmd, &mut delta)?,
+    };
+    Ok((inv, delta))
+}
+
+pub(crate) fn apply_inverse(
+    project: &mut Project,
+    inv: &InverseOp,
+    delta_command: &str,
+) -> Result<SessionDelta, SessionError> {
+    match inv {
+        InverseOp::RemoveTrack { .. }
+        | InverseOp::RestoreTrack { .. }
+        | InverseOp::RestoreTrackProps { .. }
+        | InverseOp::RemoveAddedLayer { .. }
+        | InverseOp::RestoreRemovedItem { .. }
+        | InverseOp::RestoreMove { .. }
+        | InverseOp::RestoreTrim { .. }
+        | InverseOp::RestoreSplit { .. }
+        | InverseOp::RestoreRippleDelete { .. }
+        | InverseOp::RestoreTransform { .. }
+        | InverseOp::RestoreCrop { .. }
+        | InverseOp::RestoreGuide { .. }
+        | InverseOp::RestoreBlendMode { .. }
+        | InverseOp::RemoveTransition { .. }
+        | InverseOp::RestoreTransition { .. } => {
+            timeline::apply_inverse(project, inv, delta_command)
+        }
+        InverseOp::RestoreKeyframes { .. } => keyframes::apply_inverse(project, inv, delta_command),
+        InverseOp::RestoreEffects { .. }
+        | InverseOp::RestoreEffectParam { .. }
+        | InverseOp::RestoreMaskExpansion { .. }
+        | InverseOp::RestoreMaskBooleanMode { .. }
+        | InverseOp::RestoreLayerStyles { .. } => {
+            effects::apply_inverse(project, inv, delta_command)
+        }
+        InverseOp::RemoveComposition { .. }
+        | InverseOp::RestoreComposition { .. }
+        | InverseOp::RestoreProjectMetadata { .. }
+        | InverseOp::RestoreMediaPath { .. }
+        | InverseOp::RestoreProjectSnapshot { .. } => {
+            composition::apply_inverse(project, inv, delta_command)
+        }
+    }
+}

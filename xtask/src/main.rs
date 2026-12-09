@@ -156,6 +156,28 @@ const PRESENTATION_TOKENS: &[&str] = &[
     "ntHandle",
 ];
 
+const MUTABLE_STATIC_ALLOWLIST: &[(&str, &str)] = &[
+    ("crates/editor-bridge/src/lib.rs", "static REG:"),
+    ("crates/editor-bridge/src/lib.rs", "static JOBS:"),
+    ("crates/editor-bridge/src/lib.rs", "static NEXT_THUMB_TMP_SEQ: AtomicU64"),
+    ("crates/editor-bridge/src/lib.rs", "static EXPORT_JOBS:"),
+    ("crates/editor-bridge/src/lib.rs", "static NEXT_EXPORT_ID: AtomicUsize"),
+    ("crates/editor-media/src/thumbnail.rs", "static NEXT_TMP_SEQ: AtomicU64"),
+    ("crates/editor-media/src/decode.rs", "static LIVE_DECODERS:"),
+    ("crates/editor-media/src/decode.rs", "static CHECK:"),
+    ("crates/editor-gpu/src/interop/mod.rs", "static LIVE_LEASES: AtomicUsize"),
+    ("crates/editor-gpu/src/interop/d3d11.rs", "static DECODER_DEVICE: Mutex<Option<DecoderDevice>>"),
+    ("crates/editor-gpu/src/device.rs", "static ADAPTER:"),
+    ("crates/editor-gpu/src/device.rs", "static SHARED:"),
+    ("crates/editor-gpu/src/pool.rs", "static NEXT_POOL_ID: AtomicU64"),
+    ("crates/editor-engine/src/text.rs", "static WARNED: OnceLock<Mutex<HashSet<String>>>"),
+    ("crates/editor-engine/src/fonts.rs", "static BOOK: OnceLock<BundledFontBook>"),
+    ("crates/editor-engine/src/scene.rs", "static CACHE:"),
+    ("crates/editor-engine/src/playback.rs", "static LIVE_THREADS: AtomicUsize"),
+    ("crates/editor-engine/src/playback.rs", "static PARKED_KITS: Mutex<ParkedKits>"),
+    ("crates/editor-engine/src/proxy.rs", "static NEXT_PROXY_TMP_SEQ: AtomicU64"),
+];
+
 fn check_boundaries() -> ExitCode {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
@@ -211,6 +233,13 @@ fn check_boundaries() -> ExitCode {
             if platform && name != "editor-gpu" {
                 problems.push(format!(
                     "{name} depends directly on the platform crate {d} (only editor-gpu may)"
+                ));
+            }
+            if !matches!(name, "editor-bridge" | "editor-addon")
+                && matches!(*d, "napi" | "napi-derive")
+            {
+                problems.push(format!(
+                    "{name} depends directly on {d} (allowed only in editor-bridge and editor-addon)"
                 ));
             }
             // 5. pkg-config
@@ -310,15 +339,67 @@ fn check_boundaries() -> ExitCode {
             }
             if matches!(name, "editor-core" | "editor-engine" | "editor-gpu") {
                 let value_boundary_ok = rel_file == "crates/editor-core/src/project/io.rs"
-                    || rel_file.contains("interchange")
-                    // Removed in PR-02 when patch-only Document is deleted.
-                    || rel_file == "crates/editor-core/src/document.rs";
+                    || rel_file.contains("interchange");
                 let uses_json_value = code.contains("serde_json::Value")
                     || (code.contains("serde_json") && has_word(&code, "Value"));
                 if !value_boundary_ok && uses_json_value {
                     problems.push(format!(
                         "{rel_file} uses serde_json::Value outside io/interchange boundary"
                     ));
+                }
+            }
+            // Pure editor-core: no OS IO, process, thread, or async runtime imports.
+            if name == "editor-core" {
+                for forbidden in [
+                    "std::fs",
+                    "std::net",
+                    "std::process",
+                    "std::thread",
+                    "tokio",
+                    "async_std",
+                ] {
+                    if code.contains(forbidden) {
+                        problems.push(format!(
+                            "{rel_file} uses `{forbidden}` (editor-core must stay pure)"
+                        ));
+                    }
+                }
+            }
+            // No napi tokens outside editor-bridge and editor-addon.
+            if !matches!(name, "editor-bridge" | "editor-addon" | "xtask") && has_word(&code, "napi")
+            {
+                problems.push(format!(
+                    "{rel_file} references `napi` (allowed only in editor-bridge)"
+                ));
+            }
+            // No new mutable static globals beyond the audited baseline table.
+            for (idx, line) in code.lines().enumerate() {
+                let trimmed = line.trim_start();
+                let is_static_decl = trimmed.starts_with("static ")
+                    || trimmed.starts_with("pub static ")
+                    || trimmed.starts_with("pub(crate) static ");
+                let is_static_mut = has_word(line, "static mut");
+                let is_sync_static = is_static_decl
+                    && [
+                        "OnceLock",
+                        "LazyLock",
+                        "Mutex",
+                        "RwLock",
+                        "Atomic",
+                        "RefCell",
+                    ]
+                    .iter()
+                    .any(|tok| line.contains(tok));
+                if is_static_mut || is_sync_static {
+                    let allowed = MUTABLE_STATIC_ALLOWLIST
+                        .iter()
+                        .any(|(f, sig)| rel_file == *f && line.contains(sig));
+                    if !allowed {
+                        problems.push(format!(
+                            "{rel_file}:{} introduces mutable/synchronized static global outside allowlist",
+                            idx + 1
+                        ));
+                    }
                 }
             }
         }

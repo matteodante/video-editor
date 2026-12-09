@@ -3,14 +3,14 @@ pub mod io;
 #[cfg(test)]
 mod tests;
 mod timeline;
-mod types;
+pub(crate) mod types;
 
 pub use io::ReadMemo;
 pub use types::{
-    AdjustmentLayer, AutoOrientMode, ClipLook, Composition, Content, Controller, Draw, Layer,
-    LayerStyle, MaskBooleanMode, MaskLayer, MaskShapeKind, MaskVertex, MetadataValue,
-    MotionBlurSpec, Project, ShadowPiece, ShadowRange, StabilizationSettings, Timeline,
-    Transform3D, TransitionDraw, TriangleDirection,
+    AdjustmentLayer, AutoOrientMode, ClipLook, Composition, Content, Controller, Draw,
+    EmbeddedAudio, Layer, LayerStyle, MaskBooleanMode, MaskLayer, MaskShapeKind, MaskVertex,
+    MetadataValue, MotionBlurSpec, Project, ShadowPiece, ShadowRange, StabilizationSettings,
+    Timeline, Transform3D, TransitionDraw, TriangleDirection,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -47,6 +47,10 @@ pub(super) fn refuse(message: impl Into<String>) -> ProjectError {
 impl Project {
     pub fn parse(json: &str) -> Result<Self, ProjectError> {
         io::parse_project(json)
+    }
+
+    pub fn to_json(&self) -> Result<String, ProjectError> {
+        io::serialize_project(self)
     }
 
     pub(super) fn refuse_cycles(&self) -> Result<(), ProjectError> {

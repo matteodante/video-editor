@@ -82,7 +82,7 @@ pub fn register_stages() {
 }
 ```
 
-If your stage also exposes probe metadata or smoothing parameters to the UI, implement `editor_bridge::StabilizationInspector` and register it with `editor_bridge::register_stabilization_inspector`.
+If your stage also exposes probe metadata or smoothing parameters to the UI, implement `editor_engine::api::StabilizationInspector` (re-exported by `editor_bridge::StabilizationInspector`) and register it with `editor_bridge::register_stabilization_inspector`.
 
 ## 3. Typed Desktop UI & SDK Extensions (`EditorExtensions`)
 

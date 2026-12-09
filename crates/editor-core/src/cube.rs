@@ -415,7 +415,9 @@ pub fn build_gradient_map_lut(params: &BTreeMap<String, Param>) -> (String, Vec<
             .collect()
     } else {
         gradient_preset_stops(preset)
-            .unwrap_or(gradient_preset_stops("inferno").expect("inferno exists"))
+            .unwrap_or(&[
+                "#000004", "#420a68", "#932667", "#dd513a", "#fca50a", "#f0f921",
+            ])
             .iter()
             .map(|h| parse_hex_color_rgb(h, [0.0, 0.0, 0.0]))
             .collect()

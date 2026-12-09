@@ -33,20 +33,20 @@ pub struct Project {
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Timeline {
-    pub(super) tracks: Vec<Track>,
-    pub(super) layers: Vec<Layer>,
-    pub(super) masks: Vec<MaskLayer>,
-    pub(super) controllers: Vec<Controller>,
-    pub(super) keyframes: HashMap<String, ItemKeyframes>,
-    pub(super) transitions: Vec<Transition>,
-    pub(super) windows: Vec<Window>,
-    pub(super) adjustments: Vec<AdjustmentLayer>,
-    pub(super) audio: Vec<AudioItem>,
-    pub(super) last_end: i64,
+    pub(crate) tracks: Vec<Track>,
+    pub(crate) layers: Vec<Layer>,
+    pub(crate) masks: Vec<MaskLayer>,
+    pub(crate) controllers: Vec<Controller>,
+    pub(crate) keyframes: HashMap<String, ItemKeyframes>,
+    pub(crate) transitions: Vec<Transition>,
+    pub(crate) windows: Vec<Window>,
+    pub(crate) adjustments: Vec<AdjustmentLayer>,
+    pub(crate) audio: Vec<AudioItem>,
+    pub(crate) last_end: i64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub(super) struct AudioItem {
+pub(crate) struct AudioItem {
     pub id: String,
     pub track_id: String,
     pub media_id: String,
@@ -248,7 +248,7 @@ pub struct Controller {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub(super) struct Track {
+pub(crate) struct Track {
     pub id: String,
     pub order: f64,
     pub visible: bool,

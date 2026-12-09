@@ -12,8 +12,8 @@
 | `editor-gpu` | `wgpu` Metal (macOS) & DX12 + DXC (Windows) device, 16-bit half-float scene compositor, 50+ GPU effects, WGSL transitions, vector optical-flow/blur passes, color conversion + `.cube` 3D LUTs, waveform/parade/vectorscope scopes, and zero-copy surface interop (`IOSurface` / `ID3D11Texture2D` NT handle). |
 | `editor-text` | WOFF/SFNT reader, `harfrust` text shaping, `skrifa` glyph outlining, and OS system font scanning. |
 | `editor-lottie` | `dotlottie-rs` + ThorVG Lottie vector animation rasterizer. |
-| `editor-core` | Unified `PropertyRegistry`, timeline evaluator, speed curves, transforms, expressions, keyframe graph, corner-pin homography, shapes, subtitles, audio mixer planning, and schema `2.1` project parser (`project/io.rs`). |
-| `editor-engine` | Playback clock & ahead-queue scheduler, `cpal` 48 kHz lock-free ring-buffer audio mixer + DSP (biquad EQ, WSOLA stretch, pitch shift, ducking), scene frame drawer, and hardware export pipeline. |
+| `editor-core` | Pure deterministic core: unified `PropertyRegistry`, authoritative `Session`, modular `commands/`, crash-recovery `journal`, timeline evaluator, speed curves, transforms, expressions, keyframe graph, corner-pin homography, shapes, subtitles, audio mixer planning, and schema `2.1` project parser/serializer (`project/io.rs`). |
+| `editor-engine` | Transport-agnostic `EngineApi` + atomic disk auto-save journal + `StabilizationInspector`, playback clock & ahead-queue scheduler, `cpal` 48 kHz lock-free ring-buffer audio mixer + DSP (biquad EQ, WSOLA stretch, pitch shift, ducking), scene frame drawer, and hardware export pipeline. |
 | `editor-cli` | Standalone CLI binary (`editor`) for probing media, rendering media frames (`frame`) or timeline frames (`render --frame`), exporting video (`export`), and benchmarking pipelines. |
 | `editor-bridge` | N-API binding surface connecting the Rust engine to Node/Electron worker processes. |
 | `editor-addon` | Native `.node` shared-library wrapper over `editor-bridge` loaded by Electron's engine utility process and headless MCP server. |
@@ -24,7 +24,7 @@
 2. **Scoped `unsafe`**: `unsafe` blocks are permitted only inside `editor-ffmpeg-sys`, FFI wrappers in `editor-media`, and GPU/platform interop modules in `editor-gpu`.
 3. **HostBridge UI Separation**: `desktop/packages/editor-ui` and `desktop/packages/host-bridge` cannot import `electron`, Node built-ins (`fs`, `child_process`), or Electron IPC globals. Only `desktop/packages/electron-main` and app `electron/` entrypoints talk to OS APIs.
 4. **Single Viewport Surface**: Inside `editor-ui`, only `VideoViewport.tsx` and `src/viewport/` touch raw GPU frame textures (`sharedTexture`, `VideoFrame`, `importExternalTexture`, `getContext('webgpu')`).
-5. **Provenance & Dual-License Integrity**: Every source file under `crates/`, `desktop/`, `scripts/`, and `xtask/` is mapped in [`ORIGINS.md`](../ORIGINS.md). External or downstream extensions plug in cleanly via `ClipStageProvider`, `ColorSpaceRegistry`, and `EditorExtensions` without altering this `AGPL-3.0-or-later` / Commercial core.
+5. **Pure Core & Zero Panic Contracts**: `editor-core` is strictly pure (zero `std::fs`/`std::net`/`std::process`/`std::thread`/`tokio`), `napi` is confined to `editor-bridge`/`editor-addon`, mutable statics are allowlisted, `editor-types`/`editor-core`/`editor-engine/src/api.rs` deny non-test `unwrap`/`expect`/`panic`, and every source file under `crates/`, `desktop/`, `scripts/`, and `xtask/` is mapped in [`ORIGINS.md`](../ORIGINS.md). External or downstream extensions plug in cleanly via `ClipStageProvider`, `ColorSpaceRegistry`, `StabilizationInspector`, and `EditorExtensions` without altering this `AGPL-3.0-or-later` / Commercial core.
 
 ## Headless MCP Server (`desktop/packages/mcp-server`)
 

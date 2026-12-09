@@ -1,0 +1,394 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use editor_core::commands::{
+    COMMAND_CATALOG, Command, NewLayerKind, NewLayerSpec, SessionError, TransformPatch,
+};
+use editor_core::journal::{
+    decode_journal, encode_entry, encode_header, recover_journal, replay_from_offset,
+};
+use editor_core::project::Project;
+use editor_core::session::Session;
+use proptest::prelude::*;
+use stateright::{Checker, Model, Property};
+
+fn base_project_json() -> String {
+    r##"{
+        "schemaVersion": "2.1",
+        "id": "p",
+        "name": "p",
+        "metadata": { "width": 1280, "height": 720, "fps": 30, "backgroundColor": "#101010" },
+        "timeline": {
+            "tracks": [
+                { "id": "t0", "kind": "video", "visible": true, "solo": false, "order": 0, "items": [] },
+                { "id": "t1", "kind": "video", "visible": true, "solo": false, "order": 1, "items": [] }
+            ],
+            "items": [
+                {
+                    "id": "clip-0", "trackId": "t0", "from": 0, "durationInFrames": 120,
+                    "type": "image", "mediaId": "m0", "sourceWidth": 1280, "sourceHeight": 720
+                },
+                {
+                    "id": "clip-1", "trackId": "t0", "from": 120, "durationInFrames": 120,
+                    "type": "image", "mediaId": "m0", "sourceWidth": 1280, "sourceHeight": 720
+                }
+            ],
+            "transitions": [],
+            "keyframes": [],
+            "compositions": []
+        }
+    }"##
+    .to_owned()
+}
+
+fn sample_commands() -> impl Strategy<Value = usize> {
+    0usize..6
+}
+
+fn nth_command(seq: usize, kind: usize) -> Command {
+    match kind {
+        0 => Command::MoveItem {
+            composition_id: None,
+            item_id: "clip-0".into(),
+            new_from: (seq % 40) as i64,
+            new_track_id: Some(if seq.is_multiple_of(2) { "t0" } else { "t1" }.into()),
+        },
+        1 => Command::SetTransform {
+            composition_id: None,
+            item_id: "clip-0".into(),
+            transform: TransformPatch {
+                x: Some((seq as f64) * 3.0 - 150.0),
+                y: Some((seq as f64) * 1.5),
+                width: Some(640.0),
+                height: Some(360.0),
+                anchor_x: None,
+                anchor_y: None,
+                rotation: Some((seq % 360) as f64),
+                flip_horizontal: Some(seq.is_multiple_of(3)),
+                flip_vertical: None,
+                opacity: Some(0.5 + (seq % 5) as f64 * 0.1),
+                corner_radius: Some(8.0),
+            },
+        },
+        2 => Command::SetGuide {
+            composition_id: None,
+            item_id: "clip-1".into(),
+            is_guide: seq.is_multiple_of(2),
+        },
+        3 => Command::AddEffect {
+            composition_id: None,
+            item_id: "clip-0".into(),
+            effect_id: format!("fx-{seq}"),
+            kind: "gpu-brightness".into(),
+            params: BTreeMap::from([("amount".to_owned(), 0.25)]),
+        },
+        4 => Command::SetProjectMetadata {
+            width: Some(1280 + (seq as u32 % 4) * 16),
+            height: None,
+            fps: None,
+            background: Some([((seq * 17) & 0xff) as u8, 32, 64]),
+            master_bus_db: Some(-1.5),
+        },
+        _ => Command::AddLayer {
+            composition_id: None,
+            spec: NewLayerSpec {
+                id: format!("dyn-{seq}"),
+                track_id: "t1".into(),
+                from: (seq * 10) as i64,
+                duration_in_frames: 20,
+                source_size: Some((320.0, 180.0)),
+                is_guide: Some(true),
+                payload: NewLayerKind::Null,
+            },
+        },
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(8))]
+    #[test]
+    fn proptest_200_command_undo_redo_identity(kinds in prop::collection::vec(sample_commands(), 200)) {
+        let initial = Project::parse(&base_project_json()).expect("base project");
+        let mut session = Session::new(initial.clone(), 1);
+        for (seq, kind) in kinds.iter().enumerate() {
+            let cmd = nth_command(seq, *kind);
+            session.apply(cmd, None).expect("apply succeeds");
+        }
+        let final_proj = session.project().clone();
+        assert_eq!(session.undo_depth(None), 200);
+        for _ in 0..200 {
+            session.undo(None).expect("undo succeeds");
+        }
+        assert_eq!(session.project(), &initial, "200 undos must restore initial Project exactly");
+        for _ in 0..200 {
+            session.redo(None).expect("redo succeeds");
+        }
+        assert_eq!(session.project(), &final_proj, "200 redos must restore final Project exactly");
+    }
+}
+
+#[test]
+fn journal_replay_from_every_offset_and_truncated_tail_recovery() {
+    let base_json = base_project_json();
+    let mut session = Session::from_json(&base_json, 1).expect("session");
+    let canonical_base = session.to_json().expect("serialize");
+    let mut journal = encode_header(1, canonical_base).expect("header");
+
+    let cmds = [
+        Command::SplitClip {
+            composition_id: None,
+            item_id: "clip-0".into(),
+            split_frame: 40,
+            new_item_id: "clip-0b".into(),
+        },
+        Command::SetTransform {
+            composition_id: None,
+            item_id: "clip-0b".into(),
+            transform: TransformPatch {
+                x: Some(42.0),
+                y: Some(-10.0),
+                width: None,
+                height: None,
+                anchor_x: None,
+                anchor_y: None,
+                rotation: Some(15.0),
+                flip_horizontal: None,
+                flip_vertical: None,
+                opacity: None,
+                corner_radius: None,
+            },
+        },
+        Command::RippleDelete {
+            composition_id: None,
+            item_id: "clip-0".into(),
+        },
+        Command::SetProjectMetadata {
+            width: Some(1920),
+            height: Some(1080),
+            fps: Some(60.0),
+            background: Some([10, 20, 30]),
+            master_bus_db: Some(-3.0),
+        },
+    ];
+
+    let mut expected_snapshots = vec![session.project().clone()];
+    for (idx, cmd) in cmds.iter().enumerate() {
+        let base_rev = session.revision();
+        session.apply(cmd.clone(), Some(base_rev)).expect("apply");
+        expected_snapshots.push(session.project().clone());
+        journal
+            .push_str(&encode_entry((idx + 1) as u64, Some(base_rev), cmd.clone()).expect("entry"));
+    }
+
+    let decoded = decode_journal(&journal).expect("decode");
+    assert!(!decoded.ignored_truncated_tail);
+    assert_eq!(decoded.entries.len(), cmds.len());
+    for (offset, want) in expected_snapshots
+        .iter()
+        .enumerate()
+        .take(decoded.entries.len() + 1)
+    {
+        let replayed =
+            replay_from_offset(&decoded.header, &decoded.entries, offset).expect("replay");
+        assert_eq!(
+            replayed.project(),
+            want,
+            "replay at offset {offset} mismatch"
+        );
+    }
+
+    // Truncate final byte of last record to simulate mid-write crash.
+    let mut crashed = journal.clone();
+    crashed.pop();
+    crashed.pop();
+    let decoded_crash = decode_journal(&crashed).expect("decode crashed");
+    assert!(decoded_crash.ignored_truncated_tail);
+    assert_eq!(decoded_crash.entries.len(), cmds.len() - 1);
+    let recovered = recover_journal(&crashed).expect("recover partial");
+    assert_eq!(recovered.project(), &expected_snapshots[cmds.len() - 1]);
+
+    // Project JSON round-trip preserves Project cleanly.
+    let serialized = session.to_json().expect("to_json");
+    let reparsed = Project::parse(&serialized).expect("reparse serialized 2.1");
+    assert_eq!(&reparsed, session.project());
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct OptimisticState {
+    revision: u64,
+    value: i32,
+    client_known_rev: [u64; 2],
+    committed_values: BTreeSet<i32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum OptimisticAction {
+    Edit {
+        client: usize,
+        base_rev: u64,
+        next_val: i32,
+    },
+    Sync {
+        client: usize,
+    },
+}
+
+struct OptimisticSessionModel;
+
+impl Model for OptimisticSessionModel {
+    type State = OptimisticState;
+    type Action = OptimisticAction;
+
+    fn init_states(&self) -> Vec<Self::State> {
+        vec![OptimisticState {
+            revision: 1,
+            value: 0,
+            client_known_rev: [1, 1],
+            committed_values: BTreeSet::from([0]),
+        }]
+    }
+
+    fn actions(&self, state: &Self::State, actions: &mut Vec<Self::Action>) {
+        if state.revision >= 4 {
+            return;
+        }
+        for client in 0..2 {
+            actions.push(OptimisticAction::Edit {
+                client,
+                base_rev: state.client_known_rev[client],
+                next_val: (client as i32 + 1) * 10 + state.revision as i32,
+            });
+            actions.push(OptimisticAction::Sync { client });
+        }
+    }
+
+    fn next_state(&self, state: &Self::State, action: Self::Action) -> Option<Self::State> {
+        let mut next = state.clone();
+        match action {
+            OptimisticAction::Edit {
+                client,
+                base_rev,
+                next_val,
+            } => {
+                // Authoritative check matching Session::apply(cmd, Some(base_revision))
+                let mut sess = Session::from_json(&base_project_json(), state.revision).ok()?;
+                let cmd = Command::SetProjectMetadata {
+                    width: None,
+                    height: None,
+                    fps: None,
+                    background: None,
+                    master_bus_db: Some(f64::from(next_val)),
+                };
+                match sess.apply(cmd, Some(base_rev)) {
+                    Ok(delta) => {
+                        next.revision = delta.revision;
+                        next.value = next_val;
+                        next.client_known_rev[client] = delta.revision;
+                        next.committed_values.insert(next_val);
+                    }
+                    Err(SessionError::RevisionConflict { .. }) => {
+                        // Conflict rejected cleanly without advancing server revision
+                    }
+                    Err(_) => return None,
+                }
+            }
+            OptimisticAction::Sync { client } => {
+                next.client_known_rev[client] = next.revision;
+            }
+        }
+        Some(next)
+    }
+    fn properties(&self) -> Vec<Property<Self>> {
+        vec![Property::always(
+            "revision matches committed history",
+            |_, state: &OptimisticState| {
+                state.revision >= 1
+                    && state.client_known_rev.iter().all(|&r| r <= state.revision)
+                    && state.committed_values.contains(&state.value)
+            },
+        )]
+    }
+}
+
+#[test]
+fn stateright_optimistic_base_revision_never_overwrites_unseen_commit() {
+    let checker = OptimisticSessionModel.checker().spawn_bfs().join();
+    checker.assert_properties();
+    assert!(checker.unique_state_count() > 5);
+}
+
+#[test]
+fn command_catalog_has_unique_names_and_valid_metadata() {
+    let mut seen = BTreeSet::new();
+    for entry in COMMAND_CATALOG {
+        assert!(
+            seen.insert(entry.name),
+            "duplicate catalog name {}",
+            entry.name
+        );
+        assert!(!entry.domain.is_empty());
+        assert!(!entry.description.is_empty());
+    }
+    assert!(COMMAND_CATALOG.len() >= 36);
+}
+
+#[test]
+fn perf_500_sequential_commands_on_100_clip_project_within_budget() {
+    let mut items = Vec::new();
+    for i in 0..100 {
+        let from = i * 30;
+        items.push(format!(
+            r#"{{"id":"c{i}","trackId":"t0","from":{from},"durationInFrames":30,"type":"image","mediaId":"m0","sourceWidth":1280,"sourceHeight":720}}"#
+        ));
+    }
+    let raw = format!(
+        r##"{{"schemaVersion":"2.1","id":"p","name":"p","metadata":{{"width":1280,"height":720,"fps":30}},"timeline":{{"tracks":[{{"id":"t0","kind":"video","visible":true,"order":0,"items":[]}}],"items":[{}],"transitions":[],"keyframes":[],"compositions":[]}}}}"##,
+        items.join(",")
+    );
+    let mut session = Session::from_json(&raw, 1).expect("100-clip project");
+    let mut latencies_us = Vec::with_capacity(500);
+    for i in 0..500u64 {
+        let target = format!("c{}", i % 100);
+        let t0 = std::time::Instant::now();
+        session
+            .apply(
+                Command::SetTransform {
+                    composition_id: None,
+                    item_id: target,
+                    transform: TransformPatch {
+                        x: Some((i as f64) * 0.5),
+                        y: Some(12.0),
+                        width: None,
+                        height: None,
+                        anchor_x: None,
+                        anchor_y: None,
+                        rotation: Some((i % 360) as f64),
+                        flip_horizontal: None,
+                        flip_vertical: None,
+                        opacity: Some(0.9),
+                        corner_radius: None,
+                    },
+                },
+                None,
+            )
+            .expect("apply");
+        latencies_us.push(t0.elapsed().as_secs_f64() * 1e6);
+    }
+    latencies_us.sort_by(f64::total_cmp);
+    let median_us = latencies_us[latencies_us.len() / 2];
+    let p95_us = latencies_us[latencies_us.len() * 95 / 100];
+    let mem_bytes = session.estimated_history_bytes();
+    println!(
+        "perf_500_sequential_commands_100_clip: median={median_us:.1} us, p95={p95_us:.1} us, undo_bytes={mem_bytes} bytes"
+    );
+    assert_eq!(session.undo_depth(None), 500);
+    assert!(
+        mem_bytes <= 50 * 1024 * 1024,
+        "500 undo entries exceeded 50 MB: {mem_bytes} bytes"
+    );
+    if !cfg!(debug_assertions) {
+        assert!(
+            median_us <= 500.0,
+            "500 sequential commands median {median_us:.1} us exceeded 0.5 ms (500 us)"
+        );
+    }
+}

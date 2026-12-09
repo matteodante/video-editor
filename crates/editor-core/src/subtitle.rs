@@ -184,7 +184,13 @@ fn parse_cue_runs(raw: &str) -> ParsedCueRuns {
             if let Some(rel_end) = raw[i..].find('}') {
                 let end = i + rel_end + 1;
                 let tag = &raw[i..end];
-                flush(text_start, i, *stack.last().unwrap(), &mut runs, &mut plain);
+                flush(
+                    text_start,
+                    i,
+                    stack.last().copied().unwrap_or_default(),
+                    &mut runs,
+                    &mut plain,
+                );
                 if tag.len() == 6
                     && tag[0..4].eq_ignore_ascii_case("{\\an")
                     && let Some(ch) = tag.chars().nth(4)
@@ -215,13 +221,19 @@ fn parse_cue_runs(raw: &str) -> ParsedCueRuns {
                 "i" | "b" | "u" | "font" | "c" | "v" | "ruby" | "rt" | "lang"
             );
             if known {
-                flush(text_start, i, *stack.last().unwrap(), &mut runs, &mut plain);
+                flush(
+                    text_start,
+                    i,
+                    stack.last().copied().unwrap_or_default(),
+                    &mut runs,
+                    &mut plain,
+                );
                 if is_close {
                     if stack.len() > 1 {
                         stack.pop();
                     }
                 } else {
-                    let mut next = *stack.last().unwrap();
+                    let mut next = stack.last().copied().unwrap_or_default();
                     match name.to_ascii_lowercase().as_str() {
                         "i" => next.italic = true,
                         "b" => next.bold = true,
@@ -261,7 +273,7 @@ fn parse_cue_runs(raw: &str) -> ParsedCueRuns {
     flush(
         text_start,
         bytes.len(),
-        *stack.last().unwrap(),
+        stack.last().copied().unwrap_or_default(),
         &mut runs,
         &mut plain,
     );

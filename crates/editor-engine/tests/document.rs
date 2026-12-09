@@ -1,4 +1,6 @@
-use editor_core::document::Document;
+use editor_core::commands::Command;
+use editor_core::session::Session;
+use editor_engine::api::EngineApi;
 use editor_engine::playback::{Delivered, Playback, ProjectSetup};
 use editor_engine::schedule::Request;
 use editor_gpu::device::Gpu;
@@ -121,13 +123,13 @@ fn an_edit_reaches_the_picture_within_a_frame_on_a_large_project() {
             (t, 0, false)
         })
         .collect();
-    let (mut doc, first) = Document::snapshot(&project(), 1).expect("the project");
-    assert_eq!(first.layers().len(), CLIPS);
+    let mut doc = Session::from_json(&project(), 1).expect("the project");
+    assert_eq!(doc.project().layers().len(), CLIPS);
     let (tx, frames) = mpsc::channel::<Delivered<(usize, u64)>>();
     let playback = Playback::spawn_project(
         gpu,
         ProjectSetup {
-            project: first,
+            project: doc.project().clone(),
             files: files.clone(),
             pictures: HashMap::new(),
             size: None,
@@ -151,7 +153,9 @@ fn an_edit_reaches_the_picture_within_a_frame_on_a_large_project() {
             r#"{{"ops": [{{"op": "upsert", "in": "items", "value": {}}}]}}"#,
             item(200, revision as i64)
         );
-        let project = doc.apply(&patch, revision).expect("the patch");
+        doc.apply(Command::ApplyJsonPatch { patch_json: patch }, None)
+            .expect("the patch");
+        let project = doc.project().clone();
         applied.push(started.elapsed().as_secs_f64() * 1000.0);
         playback
             .update(revision, project, HashMap::new())
@@ -189,7 +193,9 @@ fn an_edit_reaches_the_picture_within_a_frame_on_a_large_project() {
                 r#"{{"ops": [{{"op": "upsert", "in": "items", "value": {}}}]}}"#,
                 item(200, revision as i64)
             );
-            let project = doc.apply(&patch, revision).expect("the patch");
+            doc.apply(Command::ApplyJsonPatch { patch_json: patch }, None)
+                .expect("the patch");
+            let project = doc.project().clone();
             playback
                 .update(revision, project, HashMap::new())
                 .expect("the update");
@@ -272,8 +278,9 @@ fn document_update_syncs_scheduler_frames_and_toggles_audio_output() {
             "transitions": [], "keyframes": [], "compositions": []
         }
     }"##;
-    let (mut doc, first) = Document::snapshot(short_json, 1).expect("short snapshot");
-    let first_audio = first
+    let mut doc = Session::from_json(short_json, 1).expect("short snapshot");
+    let first_audio = doc
+        .project()
         .audio()
         .expect("sub-1s fractional-FPS project must succeed in audio()");
     assert_eq!(first_audio.duration_in_frames, 30);
@@ -281,7 +288,7 @@ fn document_update_syncs_scheduler_frames_and_toggles_audio_output() {
     let playback = Playback::spawn_project(
         gpu,
         ProjectSetup {
-            project: first,
+            project: doc.project().clone(),
             files: HashMap::from([("m".into(), clip.clone())]),
             pictures: HashMap::new(),
             size: None,
@@ -304,7 +311,14 @@ fn document_update_syncs_scheduler_frames_and_toggles_audio_output() {
             "id":"a0","trackId":"t1","from":0,"durationInFrames":120,"type":"audio","mediaId":"m","volume":0
         }}
     ]}"##;
-    let long_proj = doc.apply(long_patch, 2).expect("long patch");
+    doc.apply(
+        Command::ApplyJsonPatch {
+            patch_json: long_patch.to_owned(),
+        },
+        None,
+    )
+    .expect("long patch");
+    let long_proj = doc.project().clone();
     assert!(long_proj.audio().is_ok());
     playback
         .update(2, long_proj, HashMap::from([("m".into(), clip.clone())]))
@@ -345,7 +359,14 @@ fn document_update_syncs_scheduler_frames_and_toggles_audio_output() {
             "id":"a0","trackId":"t1","from":0,"durationInFrames":30,"type":"audio","mediaId":"m","volume":0
         }}
     ]}"##;
-    let short_again = doc.apply(shrink_patch, 3).expect("shrink patch");
+    doc.apply(
+        Command::ApplyJsonPatch {
+            patch_json: shrink_patch.to_owned(),
+        },
+        None,
+    )
+    .expect("shrink patch");
+    let short_again = doc.project().clone();
     let short_audio = short_again
         .audio()
         .expect("shrunk sub-1s fractional-FPS project must still succeed in audio()");
@@ -360,4 +381,74 @@ fn document_update_syncs_scheduler_frames_and_toggles_audio_output() {
         !playback.audio_telemetry().playing,
         "audio should pause on stop after shrinking document"
     );
+}
+
+#[test]
+fn engine_api_split_ripple_journal_recovery_and_double_undo_matches_frame_10() {
+    let clip =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/testsrc2-256x144-30fps.mp4");
+    let dir = std::env::temp_dir().join(format!("engine-api-pr02-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let journal = dir.join("session.journal");
+    let raw = r##"{
+        "schemaVersion": "2.1",
+        "id": "p",
+        "name": "p",
+        "metadata": { "width": 256, "height": 144, "fps": 30, "backgroundColor": "#000000" },
+        "timeline": {
+            "tracks": [{ "id": "t0", "kind": "video", "visible": true, "solo": false, "order": 0, "items": [] }],
+            "items": [{
+                "id": "c0", "trackId": "t0", "from": 0, "durationInFrames": 30,
+                "type": "video", "mediaId": "m",
+                "sourceWidth": 256, "sourceHeight": 144, "sourceFps": 30, "sourceStart": 0, "sourceDuration": 60, "speed": 1
+            }],
+            "transitions": [], "keyframes": [], "compositions": []
+        }
+    }"##;
+    let files = HashMap::from([("m".to_string(), clip)]);
+    let gpu = Gpu::new(false).expect("GPU");
+
+    let mut api = EngineApi::open_with_journal(raw, &journal, files.clone()).expect("open journal");
+    let (w0, h0, orig_frame10) = api
+        .render_frame_rgba(&gpu, 10, false)
+        .expect("render original frame 10");
+    assert_eq!((w0, h0), (256, 144));
+
+    api.apply(
+        Command::SplitClip {
+            composition_id: None,
+            item_id: "c0".into(),
+            split_frame: 15,
+            new_item_id: "c1".into(),
+        },
+        Some(1),
+    )
+    .expect("split");
+    api.apply(
+        Command::RippleDelete {
+            composition_id: None,
+            item_id: "c1".into(),
+        },
+        Some(2),
+    )
+    .expect("ripple delete tail");
+    // Drop api uncleanly without saving
+    drop(api);
+
+    let mut recovered =
+        EngineApi::recover_from_journal(&journal, files).expect("recover from journal");
+    assert_eq!(recovered.revision(), 3);
+    recovered.undo(None).expect("undo ripple delete");
+    recovered.undo(None).expect("undo split");
+
+    let (w1, h1, restored_frame10) = recovered
+        .render_frame_rgba(&gpu, 10, false)
+        .expect("render restored frame 10");
+    assert_eq!((w1, h1), (256, 144));
+    assert_eq!(
+        orig_frame10, restored_frame10,
+        "recovered + double-undone frame 10 must match original pixels byte-for-byte"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }

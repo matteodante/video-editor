@@ -1,7 +1,12 @@
-use editor_core::document::Document;
+use editor_core::commands::Command;
 use editor_core::preview::viewport_preview_render_size;
 use editor_core::project::Project;
+use editor_core::session::Session;
 use editor_core::time::Rate;
+pub use editor_engine::api::{
+    EngineApi, SmoothingMethodInfo, SmoothingParamInfo, StabilizationInspector,
+    StabilizationProbeInfo,
+};
 use editor_engine::playback::{ClipSetup, Delivered, Playback, ProjectSetup, ScopeDelivered};
 use editor_engine::ram_cache::RamPreviewState;
 use editor_engine::scene::ClipStageProvider;
@@ -19,40 +24,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::Instant;
-
-#[derive(Clone, Debug)]
-pub struct SmoothingParamInfo {
-    pub name: String,
-    pub description: String,
-    pub default_number: Option<f64>,
-    pub default_bool: Option<bool>,
-    pub min: Option<f64>,
-    pub max: Option<f64>,
-    pub unit: Option<String>,
-}
-
-#[derive(Clone, Debug)]
-pub struct SmoothingMethodInfo {
-    pub name: String,
-    pub params: Vec<SmoothingParamInfo>,
-}
-
-#[derive(Clone, Debug)]
-pub struct StabilizationProbeInfo {
-    pub status: String,
-    pub error: Option<String>,
-    pub lens_name: Option<String>,
-    pub lens_profile_json: Option<String>,
-    pub frame_count: i64,
-    pub input_width: u32,
-    pub input_height: u32,
-    pub fps: f64,
-}
-
-pub trait StabilizationInspector: Send + Sync {
-    fn smoothing_methods(&self) -> std::result::Result<Vec<SmoothingMethodInfo>, String>;
-    fn probe_clip(&self, path: &Path) -> std::result::Result<StabilizationProbeInfo, String>;
-}
 
 #[derive(Default)]
 struct ExtensionRegistry {
@@ -201,7 +172,7 @@ pub struct EnginePlayback {
     info: PlaybackInfo,
     device: Option<wgpu::Device>,
     playback: Option<Playback<SharedTexturePresenter>>,
-    document: Mutex<Option<Document>>,
+    document: Mutex<Option<Session>>,
     sink: Sink,
     scope_sink: ScopeSink,
     errors: Arc<AtomicUsize>,
@@ -697,8 +668,8 @@ impl EnginePlayback {
         revision: u32,
         media: Option<HashMap<String, String>>,
     ) -> Result<()> {
-        let (document, parsed) =
-            Document::snapshot(&project, u64::from(revision)).map_err(|e| reason(e.0))?;
+        let session = Session::from_json(&project, u64::from(revision)).map_err(reason)?;
+        let parsed = session.project().clone();
         let mut merged = parsed.media.clone();
         if let Some(m) = media {
             merged.extend(m);
@@ -706,7 +677,7 @@ impl EnginePlayback {
         self.live()?
             .update(u64::from(revision), parsed, files_of(Some(merged)))
             .map_err(reason)?;
-        *self.document.lock().unwrap() = Some(document);
+        *self.document.lock().unwrap() = Some(session);
         Ok(())
     }
 
@@ -718,18 +689,26 @@ impl EnginePlayback {
         media: Option<HashMap<String, String>>,
     ) -> Result<()> {
         let mut guard = self.document.lock().unwrap();
-        let document = guard
+        let session = guard
             .as_mut()
             .ok_or_else(|| Error::from_reason("no document yet: send a snapshot first"))?;
-        let parsed = document
-            .apply(&patch, u64::from(revision))
-            .map_err(|e| reason(e.0))?;
+        let target_rev = u64::from(revision);
+        if target_rev <= session.revision() {
+            return Err(reason(format!(
+                "a patch for revision {revision}, the document is at {}",
+                session.revision()
+            )));
+        }
+        session
+            .apply(Command::ApplyJsonPatch { patch_json: patch }, None)
+            .map_err(reason)?;
+        let parsed = session.project().clone();
         let mut merged = parsed.media.clone();
         if let Some(m) = media {
             merged.extend(m);
         }
         self.live()?
-            .update(u64::from(revision), parsed, files_of(Some(merged)))
+            .update(target_rev, parsed, files_of(Some(merged)))
             .map_err(reason)
     }
 

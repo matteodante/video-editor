@@ -373,18 +373,24 @@ fn tokenize_inline(spans: &[Span]) -> Vec<Vec<InlineWord>> {
         for ch in span.text.chars() {
             match ch {
                 '\n' => {
-                    if let Some(w) = current.take() {
-                        paragraphs.last_mut().expect("a paragraph").push(w);
+                    if let Some(w) = current.take()
+                        && let Some(last) = paragraphs.last_mut()
+                    {
+                        last.push(w);
                     }
                     if !pending.is_empty() {
                         let w = start(&mut pending, &mut pending_styles);
-                        paragraphs.last_mut().expect("a paragraph").push(w);
+                        if let Some(last) = paragraphs.last_mut() {
+                            last.push(w);
+                        }
                     }
                     paragraphs.push(Vec::new());
                 }
                 ' ' => {
-                    if let Some(w) = current.take() {
-                        paragraphs.last_mut().expect("a paragraph").push(w);
+                    if let Some(w) = current.take()
+                        && let Some(last) = paragraphs.last_mut()
+                    {
+                        last.push(w);
                     }
                     pending.push(' ');
                     pending_styles.push(index);
@@ -397,12 +403,16 @@ fn tokenize_inline(spans: &[Span]) -> Vec<Vec<InlineWord>> {
             }
         }
     }
-    if let Some(w) = current.take() {
-        paragraphs.last_mut().expect("a paragraph").push(w);
+    if let Some(w) = current.take()
+        && let Some(last) = paragraphs.last_mut()
+    {
+        last.push(w);
     }
     if !pending.is_empty() {
         let w = start(&mut pending, &mut pending_styles);
-        paragraphs.last_mut().expect("a paragraph").push(w);
+        if let Some(last) = paragraphs.last_mut() {
+            last.push(w);
+        }
     }
     paragraphs
 }

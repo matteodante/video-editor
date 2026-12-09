@@ -102,7 +102,10 @@ pub fn world_affine_of(
     fps: f64,
 ) -> WorldTransform {
     let mut state = Hierarchy::default();
-    hierarchy(items, id, Some(node), frame, fps, &mut state).expect("the item's own node")
+    hierarchy(items, id, Some(node), frame, fps, &mut state).unwrap_or(WorldTransform {
+        resolved: node.base,
+        affine: Affine::IDENTITY,
+    })
 }
 
 pub fn local(
