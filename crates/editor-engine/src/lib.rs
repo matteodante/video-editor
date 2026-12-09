@@ -5,6 +5,7 @@
 pub mod api;
 pub mod audio_mixer;
 pub mod audio_out;
+pub mod audio_ring;
 pub mod disk_cache;
 pub mod export;
 pub mod fonts;

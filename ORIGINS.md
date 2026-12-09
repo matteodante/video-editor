@@ -20,6 +20,7 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `crates/editor-core/src/session.rs` | `v2` | authoritative `Session` owning canonical `2.1` `Project`, revisions, deltas, and per-composition undo/redo stacks |
 | `crates/editor-core/src/journal.rs` | `v2` | pure checksummed NDJSON crash-recovery journal framing and offset replay |
 | `crates/editor-core/src/audio_dsp.rs` | `v2` | MIT biquad EQ, WSOLA time-stretch, cubic-Hermite pitch shifter, ducking envelope |
+| `crates/editor-core/src/audio/ring.rs` | `v2` | SPSC ring index arithmetic and its Kani bounds proof |
 | `crates/editor-core/src/cube.rs` | `v2` | `.cube` 1D/3D parser, Fritsch-Carlson curves LUT, gradient map LUT, and ASCII glyph atlas |
 | `crates/editor-core/src/render_plan.rs` | `v2` | content-addressed DAG `RenderGraph`, `ContentHash`, `MediaFingerprint`, and Kani cycle/order proofs |
 | `crates/editor-core/src/time.rs` | `0.1.11` | `studio/src/studio/time.ts` |
@@ -53,7 +54,8 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `crates/editor-engine/` | `v2` | the render path's order follows 0.1.11's `stages/pipeline.ts`; the code is new |
 | `crates/editor-engine/src/api.rs` | `v2` | transport-agnostic `EngineApi`, atomic crash-recovery auto-save journal, and `StabilizationInspector` trait |
 | `crates/editor-engine/src/audio_mixer.rs` | `v2` | 48 kHz block audio mixer with LRU decoders and core DSP |
-| `crates/editor-engine/src/audio_out.rs` | `v2` | real-time `cpal` + lock-free SPSC `ringbuf` audio output and master A/V clock |
+| `crates/editor-engine/src/audio_out.rs` | `v2` | real-time `cpal` audio output (allocation-free device callback) and master A/V clock |
+| `crates/editor-engine/src/audio_ring.rs` | `v2` | lock-free SPSC frame ring of atomic slots between the mix worker and the device callback |
 | `crates/editor-engine/src/disk_cache.rs` | `v2` | checksummed persistent LRU SSD render-frame disk cache (`VECF0001`, atomic temp+rename) |
 | `crates/editor-engine/src/render_graph/` | `v2` | demand-driven DAG executor and two-tier VRAM + SSD node result cache |
 | `crates/editor-engine/tests/visual_golden.rs` | `v2` | cross-GPU SSIM + pixel-delta visual regression suite (`tests/goldens/*.png`) |

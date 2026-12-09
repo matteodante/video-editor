@@ -346,6 +346,9 @@ pub fn mix(plan: &AudioPlan, decode: &mut Decode<'_>) -> Result<Option<[Vec<f32>
     Ok(Some(out))
 }
 
+/// Index arithmetic of the frame ring between the mix worker and the device callback (Kani-proved).
+pub mod ring;
+
 pub fn project_length(last_end: i64, fps: f64) -> Option<i64> {
     let length = (last_end as f64).max(fps);
     (length.fract() == 0.0).then_some(length as i64)

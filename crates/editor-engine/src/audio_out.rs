@@ -1,8 +1,8 @@
 use crate::audio_mixer::{AUDIO_MIX_RATE, AudioMixer, BLOCK_FRAMES, MixMeter};
+use crate::audio_ring::{RingConsumer, RingFrame, RingProducer, frame_ring};
 use crate::schedule::Span;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use editor_core::audio::AudioPlan;
-use ringbuf::{HeapRb, traits::*};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -14,14 +14,6 @@ const RING_CAPACITY_FRAMES: usize = 4096;
 const LIVE_START_PREFILL_FRAMES: usize = BLOCK_FRAMES * 2;
 const SAMPLE_BITS: u32 = 42;
 const SAMPLE_MASK: u64 = (1_u64 << SAMPLE_BITS) - 1;
-
-#[derive(Clone, Copy, Debug, Default)]
-struct RingFrame {
-    epoch: u64,
-    next_sample: u64,
-    l: f32,
-    r: f32,
-}
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AudioTelemetry {
@@ -249,7 +241,7 @@ impl Drop for AudioOutput {
 
 struct LiveStream {
     _stream: cpal::Stream,
-    prod: ringbuf::HeapProd<RingFrame>,
+    prod: RingProducer,
     disconnected: Arc<AtomicBool>,
 }
 
@@ -402,7 +394,7 @@ impl FallbackResampler {
     }
 }
 
-fn drain_stale_frames(cons: &mut ringbuf::HeapCons<RingFrame>, target_epoch: u64) {
+fn drain_stale_frames(cons: &mut RingConsumer, target_epoch: u64) {
     while let Some(front) = cons.try_peek() {
         if front.epoch < target_epoch {
             let _ = cons.try_pop();
@@ -412,11 +404,7 @@ fn drain_stale_frames(cons: &mut ringbuf::HeapCons<RingFrame>, target_epoch: u64
     }
 }
 
-fn consume_48k_stereo(
-    cons: &mut ringbuf::HeapCons<RingFrame>,
-    clock: &AudioClock,
-    data: &mut [f32],
-) {
+fn consume_48k_stereo(cons: &mut RingConsumer, clock: &AudioClock, data: &mut [f32]) {
     let target_epoch = clock.flush_seq.load(Ordering::Acquire);
     drain_stale_frames(cons, target_epoch);
     if !clock.playing.load(Ordering::Acquire) {
@@ -459,7 +447,7 @@ fn consume_48k_stereo(
 }
 
 fn consume_resampled(
-    cons: &mut ringbuf::HeapCons<RingFrame>,
+    cons: &mut RingConsumer,
     clock: &AudioClock,
     resampler: &mut FallbackResampler,
     data: &mut [f32],
@@ -516,6 +504,26 @@ fn consume_resampled(
     }
 }
 
+/// The body of the device callback when the device runs at 48 kHz stereo. The callback only pops frames
+/// from the preallocated ring, writes the device buffer and stores atomics: no allocation, lock, syscall
+/// or I/O. Debug builds run it inside `assert_no_alloc`, so the test binary, which installs the
+/// counting `AllocDisabler` as its global allocator, catches any allocator call on this path; release
+/// builds compile the wrapper to a plain call.
+fn device_callback_48k_stereo(cons: &mut RingConsumer, clock: &AudioClock, data: &mut [f32]) {
+    assert_no_alloc::assert_no_alloc(|| consume_48k_stereo(cons, clock, data));
+}
+
+/// The body of the device callback for any other device rate or channel count (see
+/// [`device_callback_48k_stereo`]); the resampler's scratch buffer is sized before the stream starts.
+fn device_callback_resampled(
+    cons: &mut RingConsumer,
+    clock: &AudioClock,
+    resampler: &mut FallbackResampler,
+    data: &mut [f32],
+) {
+    assert_no_alloc::assert_no_alloc(|| consume_resampled(cons, clock, resampler, data));
+}
+
 fn try_open_cpal(clock: &Arc<AudioClock>) -> Option<LiveStream> {
     if std::env::var_os("EDITOR_AUDIO_HEADLESS").is_some_and(|v| v != "0" && !v.is_empty()) {
         return None;
@@ -529,8 +537,7 @@ fn try_open_cpal(clock: &Arc<AudioClock>) -> Option<LiveStream> {
         buffer_size: cpal::BufferSize::Default,
     };
 
-    let rb = HeapRb::<RingFrame>::new(RING_CAPACITY_FRAMES);
-    let (prod, cons) = rb.split();
+    let (prod, cons) = frame_ring(RING_CAPACITY_FRAMES);
     let disconnected = Arc::new(AtomicBool::new(false));
     let err_flag = Arc::clone(&disconnected);
     let cb_clock = Arc::clone(clock);
@@ -549,8 +556,7 @@ fn try_open_cpal(clock: &Arc<AudioClock>) -> Option<LiveStream> {
         });
     }
 
-    let rb2 = HeapRb::<RingFrame>::new(RING_CAPACITY_FRAMES);
-    let (prod2, mut cons2) = rb2.split();
+    let (prod2, mut cons2) = frame_ring(RING_CAPACITY_FRAMES);
     let err_flag2 = Arc::clone(&disconnected);
     let cb_clock2 = Arc::clone(clock);
     let cfg2 = default_cfg.config();
@@ -559,7 +565,7 @@ fn try_open_cpal(clock: &Arc<AudioClock>) -> Option<LiveStream> {
         .build_output_stream(
             cfg2,
             move |data: &mut [f32], _| {
-                consume_resampled(&mut cons2, &cb_clock2, &mut resampler, data);
+                device_callback_resampled(&mut cons2, &cb_clock2, &mut resampler, data);
             },
             move |_| err_flag2.store(true, Ordering::Release),
             None,
@@ -577,14 +583,14 @@ fn try_open_cpal(clock: &Arc<AudioClock>) -> Option<LiveStream> {
 fn build_48k_stereo_stream(
     device: &cpal::Device,
     config: &cpal::StreamConfig,
-    mut cons: ringbuf::HeapCons<RingFrame>,
+    mut cons: RingConsumer,
     clock: Arc<AudioClock>,
     err_cb: impl FnMut(cpal::Error) + Send + 'static,
 ) -> Result<cpal::Stream, cpal::Error> {
     device.build_output_stream(
         *config,
         move |data: &mut [f32], _| {
-            consume_48k_stereo(&mut cons, &clock, data);
+            device_callback_48k_stereo(&mut cons, &clock, data);
         },
         err_cb,
         None,
@@ -959,7 +965,7 @@ mod tests {
     use super::*;
 
     fn push_sine_frames(
-        prod: &mut ringbuf::HeapProd<RingFrame>,
+        prod: &mut RingProducer,
         epoch: u64,
         start_sample: u64,
         count: usize,
@@ -985,8 +991,7 @@ mod tests {
 
     #[test]
     fn resampler_44100_96000_mono_and_surround_preserve_phase_and_clock() {
-        let rb = HeapRb::<RingFrame>::new(RING_CAPACITY_FRAMES);
-        let (mut prod, mut cons) = rb.split();
+        let (mut prod, mut cons) = frame_ring(RING_CAPACITY_FRAMES);
         let clock = Arc::new(AudioClock::new(30.0));
         clock.playing.store(true, Ordering::Release);
         let mut resampler = FallbackResampler::new(44_100, 2);
@@ -1008,8 +1013,7 @@ mod tests {
         }
         assert_eq!(clock.telemetry().sample_position, 2229);
 
-        let rb96 = HeapRb::<RingFrame>::new(RING_CAPACITY_FRAMES);
-        let (mut prod96, mut cons96) = rb96.split();
+        let (mut prod96, mut cons96) = frame_ring(RING_CAPACITY_FRAMES);
         let clock96 = Arc::new(AudioClock::new(30.0));
         clock96.playing.store(true, Ordering::Release);
         let mut resampler96 = FallbackResampler::new(96_000, 2);
@@ -1019,8 +1023,7 @@ mod tests {
         assert_eq!(clock96.underruns.load(Ordering::Relaxed), 0);
         assert_eq!(clock96.telemetry().sample_position, 512);
 
-        let rb_ch = HeapRb::<RingFrame>::new(RING_CAPACITY_FRAMES);
-        let (mut prod_ch, mut cons_ch) = rb_ch.split();
+        let (mut prod_ch, mut cons_ch) = frame_ring(RING_CAPACITY_FRAMES);
         let clock_ch = Arc::new(AudioClock::new(30.0));
         clock_ch.playing.store(true, Ordering::Release);
         prod_ch.push_slice(&[
@@ -1046,8 +1049,7 @@ mod tests {
         assert_eq!(mono_out[3], 0.0);
         assert_eq!(clock_ch.underruns.load(Ordering::Relaxed), 1);
 
-        let rb_4ch = HeapRb::<RingFrame>::new(RING_CAPACITY_FRAMES);
-        let (mut prod_4ch, mut cons_4ch) = rb_4ch.split();
+        let (mut prod_4ch, mut cons_4ch) = frame_ring(RING_CAPACITY_FRAMES);
         let clock_4ch = Arc::new(AudioClock::new(30.0));
         clock_4ch.playing.store(true, Ordering::Release);
         prod_4ch.push_slice(&[
@@ -1083,10 +1085,72 @@ mod tests {
         assert_eq!(out_4ch[7], 0.0);
     }
 
+    /// The test binary's allocator: counts (with the `warn_debug` dev feature) every allocator call made
+    /// inside `assert_no_alloc` on the calling thread. Release test builds have no checker to install.
+    #[cfg(debug_assertions)]
+    #[global_allocator]
+    static ALLOCATIONS: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn the_device_callbacks_never_call_the_allocator() {
+        // Negative control: the checker sees an allocation made inside the scope.
+        assert_no_alloc::reset_violation_count();
+        let boxed = assert_no_alloc::assert_no_alloc(|| std::hint::black_box(vec![1u8; 64]));
+        assert!(
+            assert_no_alloc::violation_count() > 0,
+            "the allocation checker is not installed"
+        );
+        drop(boxed);
+
+        // Everything the callbacks touch is made before the stream starts, as in `try_open_cpal`.
+        let (mut prod, mut cons) = frame_ring(RING_CAPACITY_FRAMES);
+        let clock = Arc::new(AudioClock::new(30.0));
+        clock.playing.store(true, Ordering::Release);
+        let mut out = vec![0.0_f32; 512 * 2];
+        let (mut prod_rs, mut cons_rs) = frame_ring(RING_CAPACITY_FRAMES);
+        let clock_rs = Arc::new(AudioClock::new(30.0));
+        clock_rs.playing.store(true, Ordering::Release);
+        let mut resampler = FallbackResampler::new(44_100, 6);
+        let mut out_rs = vec![0.0_f32; 470 * 6];
+
+        assert_no_alloc::reset_violation_count();
+        // Steady playback, a seek that flushes stale frames, a short read (underrun) and a paused clock.
+        push_sine_frames(&mut prod, 0, 0, 1_024, 440.0);
+        push_sine_frames(&mut prod_rs, 0, 0, 1_024, 440.0);
+        let before = assert_no_alloc::violation_count();
+        device_callback_48k_stereo(&mut cons, &clock, &mut out);
+        device_callback_resampled(&mut cons_rs, &clock_rs, &mut resampler, &mut out_rs);
+        assert_eq!(assert_no_alloc::violation_count(), before);
+
+        let epoch = clock.set_sample_position_and_bump_epoch(96_000);
+        let epoch_rs = clock_rs.set_sample_position_and_bump_epoch(96_000);
+        push_sine_frames(&mut prod, epoch, 96_000, 700, 440.0);
+        push_sine_frames(&mut prod_rs, epoch_rs, 96_000, 700, 440.0);
+        let before = assert_no_alloc::violation_count();
+        for _ in 0..3 {
+            device_callback_48k_stereo(&mut cons, &clock, &mut out);
+            device_callback_resampled(&mut cons_rs, &clock_rs, &mut resampler, &mut out_rs);
+        }
+        clock.playing.store(false, Ordering::Release);
+        clock_rs.playing.store(false, Ordering::Release);
+        device_callback_48k_stereo(&mut cons, &clock, &mut out);
+        device_callback_resampled(&mut cons_rs, &clock_rs, &mut resampler, &mut out_rs);
+        assert_eq!(
+            assert_no_alloc::violation_count(),
+            before,
+            "a device callback called the allocator"
+        );
+        assert!(
+            clock.underruns.load(Ordering::Relaxed) > 0,
+            "the underrun path did not run"
+        );
+        assert!(clock_rs.underruns.load(Ordering::Relaxed) > 0);
+    }
+
     #[test]
     fn flush_epoch_discards_only_pre_seek_frames_and_keeps_post_seek_blocks() {
-        let rb = HeapRb::<RingFrame>::new(RING_CAPACITY_FRAMES);
-        let (mut prod, mut cons) = rb.split();
+        let (mut prod, mut cons) = frame_ring(RING_CAPACITY_FRAMES);
         let clock = Arc::new(AudioClock::new(30.0));
         clock.playing.store(true, Ordering::Release);
 
