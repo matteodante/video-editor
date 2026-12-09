@@ -399,6 +399,7 @@ pub fn open_project(description: ProjectDescription) -> Result<EnginePlayback> {
         pictures,
         size,
         stage_provider: registered_stage_provider(),
+        disk_cache: None,
     };
     setup.prewarm_stages();
     let device = EngineDevice::shared().map_err(reason)?;
@@ -2240,7 +2241,6 @@ pub fn render_project_frame(
         stages: stage_provider.as_deref(),
         queue: Some(&gpu.queue),
         retime: Some(&retime),
-        source_cache: None,
     };
     let picture_of = |id: &str| pictures.get(id).map(|(p, s)| (p, *s));
     let compositor = Compositor::new(&gpu.device, format);
@@ -2265,6 +2265,7 @@ pub fn render_project_frame(
     let pin = PinWarper::with_pool(&gpu.device, format, pool);
     let drawer = FrameDrawer {
         device: &gpu.device,
+        queue: Some(&gpu.queue),
         compositor: &compositor,
         format,
         project: &project,
@@ -2276,6 +2277,7 @@ pub fn render_project_frame(
         effects: Some(&effect_kit),
         pin: Some(&pin),
         video: Some(&kit),
+        node_cache: None,
     };
 
     let mut encoder = gpu.device.create_command_encoder(&Default::default());

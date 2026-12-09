@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use editor_core::lottie::{LoopMode, LottieTiming, lottie_frame};
 use serde_json::Value;
 

@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use editor_core::keyframes::Bezier;
 use editor_core::transitions::{
     Property, Timing, Transition, participant_span, progress, resolve_windows, uniforms,

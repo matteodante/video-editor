@@ -1,0 +1,376 @@
+use crate::disk_cache::{DiskCache, DiskCacheConfig, format_tag};
+use editor_core::render_plan::ContentHash;
+use editor_gpu::compositing::{Compositor, LayerPlacement, Picture};
+use editor_gpu::pool::{TexturePool, texture_bytes};
+use editor_types::compose::MaskSet;
+use std::collections::HashMap;
+use std::sync::{Mutex, mpsc};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RenderGraphDiagnostics {
+    pub total_nodes: usize,
+    pub vram_hits: usize,
+    pub ssd_hits: usize,
+    pub rendered_nodes: usize,
+    pub vram_bytes: u64,
+    pub ssd_bytes: u64,
+}
+
+struct CachedVramNode {
+    picture: Picture,
+    format: wgpu::TextureFormat,
+    bytes: u64,
+    last_seq: u64,
+}
+
+#[derive(Default)]
+struct VramCache {
+    entries: HashMap<ContentHash, CachedVramNode>,
+    total_bytes: u64,
+    next_seq: u64,
+}
+
+impl VramCache {
+    fn get(&mut self, hash: ContentHash, format: wgpu::TextureFormat) -> Option<Picture> {
+        let entry = self.entries.get_mut(&hash)?;
+        if entry.format != format {
+            return None;
+        }
+        self.next_seq = self.next_seq.saturating_add(1);
+        entry.last_seq = self.next_seq;
+        Some(entry.picture.clone())
+    }
+
+    fn insert(
+        &mut self,
+        hash: ContentHash,
+        picture: Picture,
+        width: u32,
+        height: u32,
+        format: wgpu::TextureFormat,
+        budget_bytes: u64,
+    ) {
+        let bytes = texture_bytes(width, height, format);
+        if budget_bytes == 0 || bytes > budget_bytes {
+            return;
+        }
+        if let Some(prev) = self.entries.remove(&hash) {
+            self.total_bytes = self.total_bytes.saturating_sub(prev.bytes);
+        }
+        while self.total_bytes.saturating_add(bytes) > budget_bytes {
+            let victim = self
+                .entries
+                .iter()
+                .min_by_key(|(_, entry)| entry.last_seq)
+                .map(|(k, _)| *k);
+            let Some(victim_key) = victim else {
+                break;
+            };
+            if let Some(removed) = self.entries.remove(&victim_key) {
+                self.total_bytes = self.total_bytes.saturating_sub(removed.bytes);
+            }
+        }
+        self.next_seq = self.next_seq.saturating_add(1);
+        self.total_bytes = self.total_bytes.saturating_add(bytes);
+        self.entries.insert(
+            hash,
+            CachedVramNode {
+                picture,
+                format,
+                bytes,
+                last_seq: self.next_seq,
+            },
+        );
+    }
+}
+
+struct PendingDiskWrite {
+    hash: ContentHash,
+    width: u32,
+    height: u32,
+    format: wgpu::TextureFormat,
+    row_stride: u32,
+    bpp: u32,
+    buffer: wgpu::Buffer,
+}
+
+/// Two-tier content-addressed RenderGraph node cache: bounded GPU VRAM LRU + optional LRU SSD disk cache.
+pub struct TwoTierNodeCache {
+    vram_budget_bytes: u64,
+    vram: Mutex<VramCache>,
+    disk: Option<Mutex<DiskCache>>,
+    pending_disk: Mutex<Vec<PendingDiskWrite>>,
+}
+
+impl TwoTierNodeCache {
+    pub fn with_vram_budget(vram_budget_bytes: u64) -> Self {
+        Self {
+            vram_budget_bytes,
+            vram: Mutex::new(VramCache::default()),
+            disk: None,
+            pending_disk: Mutex::new(Vec::new()),
+        }
+    }
+
+    pub fn with_disk(vram_budget_bytes: u64, disk: DiskCache) -> Self {
+        Self {
+            vram_budget_bytes,
+            vram: Mutex::new(VramCache::default()),
+            disk: Some(Mutex::new(disk)),
+            pending_disk: Mutex::new(Vec::new()),
+        }
+    }
+
+    pub fn open(vram_budget_bytes: u64, disk: Option<DiskCacheConfig>) -> Result<Self, String> {
+        match disk {
+            Some(cfg) => Ok(Self::with_disk(vram_budget_bytes, DiskCache::open(cfg)?)),
+            None => Ok(Self::with_vram_budget(vram_budget_bytes)),
+        }
+    }
+
+    pub fn clear_vram(&self) {
+        if let Ok(mut guard) = self.vram.lock() {
+            guard.entries.clear();
+            guard.total_bytes = 0;
+        }
+        if let Ok(mut pending) = self.pending_disk.lock() {
+            pending.clear();
+        }
+    }
+
+    pub fn snapshot_sizes(&self) -> (u64, u64) {
+        let vram_bytes = self.vram.lock().map_or(0, |g| g.total_bytes);
+        let ssd_bytes = self
+            .disk
+            .as_ref()
+            .and_then(|d| d.lock().ok())
+            .map_or(0, |d| d.stats().bytes_used);
+        (vram_bytes, ssd_bytes)
+    }
+
+    pub fn lookup(
+        &self,
+        device: &wgpu::Device,
+        queue: Option<&wgpu::Queue>,
+        pool: &TexturePool,
+        hash: ContentHash,
+        expected_format: wgpu::TextureFormat,
+        diagnostics: &mut RenderGraphDiagnostics,
+    ) -> Option<Picture> {
+        if let Ok(mut guard) = self.vram.lock()
+            && let Some(pic) = guard.get(hash, expected_format)
+        {
+            diagnostics.vram_hits = diagnostics.vram_hits.saturating_add(1);
+            return Some(pic);
+        }
+
+        let queue = queue?;
+        let Some(disk_mtx) = &self.disk else {
+            return None;
+        };
+        let entry = disk_mtx.lock().ok()?.get(hash)?;
+        if entry.format != expected_format {
+            return None;
+        }
+        let (_, bpp) = format_tag(entry.format)?;
+        let usage = wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_DST
+            | wgpu::TextureUsages::RENDER_ATTACHMENT;
+        let pooled = pool.take(
+            device,
+            "render-graph ssd hit",
+            (entry.width, entry.height),
+            entry.format,
+            usage,
+        );
+        queue.write_texture(
+            pooled.texture().as_image_copy(),
+            &entry.bytes,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(entry.width.saturating_mul(bpp as u32)),
+                rows_per_image: Some(entry.height),
+            },
+            pooled.texture().size(),
+        );
+        let pic = Picture::from_pooled(pooled);
+        if let Ok(mut guard) = self.vram.lock() {
+            guard.insert(
+                hash,
+                pic.clone(),
+                entry.width,
+                entry.height,
+                entry.format,
+                self.vram_budget_bytes,
+            );
+        }
+        diagnostics.ssd_hits = diagnostics.ssd_hits.saturating_add(1);
+        Some(pic)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn store(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        compositor: &Compositor,
+        hash: ContentHash,
+        picture: &Picture,
+        width: u32,
+        height: u32,
+        format: wgpu::TextureFormat,
+    ) {
+        if let Ok(mut guard) = self.vram.lock() {
+            guard.insert(
+                hash,
+                picture.clone(),
+                width,
+                height,
+                format,
+                self.vram_budget_bytes,
+            );
+        }
+
+        if self.disk.is_none() || width == 0 || height == 0 {
+            return;
+        }
+        let Some((_, bpp)) = format_tag(format) else {
+            return;
+        };
+        if let Ok(pending) = self.pending_disk.lock()
+            && pending.iter().any(|p| p.hash == hash)
+        {
+            return;
+        }
+        let copy_tex_pic = if picture.texture().is_some_and(|t| {
+            t.usage().contains(wgpu::TextureUsages::COPY_SRC) && t.format() == format
+        }) {
+            None
+        } else {
+            let stage_usage = wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC;
+            let pooled = compositor.pool().take(
+                device,
+                "render-graph ssd stage",
+                (width, height),
+                format,
+                stage_usage,
+            );
+            let placement = LayerPlacement {
+                to_layer: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+                media: [0.0, 0.0, width as f32, height as f32],
+                viewport: [0.0, 0.0, width as f32, height as f32],
+                opacity: 1.0,
+                blend_mode: 0,
+                rounded: None,
+                mip_level: 0,
+                feather: [0.0; 4],
+                masks: MaskSet::default(),
+            };
+            compositor.encode_picture(device, encoder, pooled.texture(), &[(placement, picture)]);
+            Some(Picture::from_pooled(pooled))
+        };
+
+        let src_ref = copy_tex_pic.as_ref().unwrap_or(picture);
+        let Some(src_tex) = src_ref.texture() else {
+            return;
+        };
+        let bpp_u32 = bpp as u32;
+        let row_stride = width.saturating_mul(bpp_u32).next_multiple_of(256);
+        let buf_size = u64::from(row_stride).saturating_mul(u64::from(height));
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("render-graph disk writeback"),
+            size: buf_size,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        encoder.copy_texture_to_buffer(
+            src_tex.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(row_stride),
+                    rows_per_image: Some(height),
+                },
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+        if let Ok(mut pending) = self.pending_disk.lock() {
+            pending.push(PendingDiskWrite {
+                hash,
+                width,
+                height,
+                format,
+                row_stride,
+                bpp: bpp_u32,
+                buffer,
+            });
+        }
+    }
+
+    pub fn flush_pending_disk_writes(&self, device: &wgpu::Device) -> Result<(), String> {
+        let items: Vec<PendingDiskWrite> = {
+            let mut guard = self
+                .pending_disk
+                .lock()
+                .map_err(|_| "pending disk writes poisoned".to_owned())?;
+            if guard.is_empty() {
+                return Ok(());
+            }
+            std::mem::take(&mut *guard)
+        };
+        let Some(disk_mtx) = &self.disk else {
+            return Ok(());
+        };
+
+        let mut receivers = Vec::with_capacity(items.len());
+        for item in &items {
+            let (tx, rx) = mpsc::channel();
+            item.buffer
+                .slice(..)
+                .map_async(wgpu::MapMode::Read, move |res| {
+                    let _ = tx.send(res);
+                });
+            receivers.push(rx);
+        }
+        device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .map_err(|e| format!("disk writeback poll: {e}"))?;
+
+        let mut disk = disk_mtx
+            .lock()
+            .map_err(|_| "disk cache poisoned".to_owned())?;
+        for (item, rx) in items.into_iter().zip(receivers) {
+            let map_res = rx.recv().map_err(|e| format!("disk writeback recv: {e}"))?;
+            map_res.map_err(|e| format!("disk writeback map: {e}"))?;
+            let mapped = item
+                .buffer
+                .slice(..)
+                .get_mapped_range()
+                .map_err(|e| format!("disk writeback mapped range: {e:?}"))?;
+            let tight_row = (item.width.saturating_mul(item.bpp)) as usize;
+            let stride = item.row_stride as usize;
+            let mut packed = vec![0u8; tight_row.saturating_mul(item.height as usize)];
+            for y in 0..item.height as usize {
+                let src_off = y.saturating_mul(stride);
+                let dst_off = y.saturating_mul(tight_row);
+                if let (Some(src), Some(dst)) = (
+                    mapped.get(src_off..src_off + tight_row),
+                    packed.get_mut(dst_off..dst_off + tight_row),
+                ) {
+                    dst.copy_from_slice(src);
+                }
+            }
+            drop(mapped);
+            item.buffer.unmap();
+            disk.put(item.hash, item.width, item.height, item.format, &packed)?;
+        }
+        Ok(())
+    }
+}

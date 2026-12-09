@@ -12,3 +12,6 @@ editor-types.workspace = true
 editor-ffmpeg-sys.workspace = true
 libc.workspace = true
 png = "0.18"
+
+[lints]
+workspace = true

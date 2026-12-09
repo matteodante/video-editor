@@ -1,0 +1,96 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use editor_gpu::effect_chain::EFFECT_SHADERS;
+use editor_gpu::transitions::SHADERS as TRANSITION_SHADERS;
+use naga::valid::{Capabilities, ValidationFlags, Validator};
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+fn collect_wgsl_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    let entries = std::fs::read_dir(dir).expect("read wgsl dir");
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_wgsl_files(&path, out);
+        } else if path.extension().and_then(|e| e.to_str()) == Some("wgsl") {
+            out.push(path);
+        }
+    }
+}
+
+fn validate_uniform_layouts(id: &str, source: &str, declared_uniform_size: u64) {
+    assert_eq!(
+        declared_uniform_size % 16,
+        0,
+        "shader `{id}` uniform_size {declared_uniform_size} must be 16-byte aligned"
+    );
+    let module = naga::front::wgsl::parse_str(source)
+        .unwrap_or_else(|e| panic!("WGSL parse failure in `{id}`: {}", e.emit_to_string(source)));
+    Validator::new(ValidationFlags::all(), Capabilities::all())
+        .validate(&module)
+        .unwrap_or_else(|e| panic!("WGSL validate failure in `{id}`: {e:?}"));
+
+    let mut layouter = naga::proc::Layouter::default();
+    layouter
+        .update(module.to_ctx())
+        .unwrap_or_else(|e| panic!("naga layouter failed for `{id}`: {e:?}"));
+
+    for (_, var) in module.global_variables.iter() {
+        if var.space == naga::AddressSpace::Uniform {
+            let layout = layouter[var.ty];
+            assert!(
+                u64::from(layout.size) <= declared_uniform_size,
+                "shader `{id}` uniform struct size {} exceeds declared uniform_size {}",
+                layout.size,
+                declared_uniform_size
+            );
+            assert!(
+                declared_uniform_size == 0 || layout.size > 0,
+                "shader `{id}` uniform buffer has zero size"
+            );
+        }
+    }
+}
+
+#[test]
+fn all_repo_wgsl_shaders_validate_on_cpu_under_one_second() {
+    let src_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    collect_wgsl_files(&src_dir, &mut files);
+    files.sort();
+    assert!(
+        files.len() >= 75,
+        "expected >= 75 .wgsl shaders under {}, found {}",
+        src_dir.display(),
+        files.len()
+    );
+
+    let started = Instant::now();
+    let mut validator = Validator::new(ValidationFlags::all(), Capabilities::all());
+    for file in &files {
+        let source = std::fs::read_to_string(file)
+            .unwrap_or_else(|e| panic!("read {}: {e}", file.display()));
+        let module = naga::front::wgsl::parse_str(&source)
+            .unwrap_or_else(|e| panic!("parse {}: {}", file.display(), e.emit_to_string(&source)));
+        validator
+            .validate(&module)
+            .unwrap_or_else(|e| panic!("validate {}: {e:?}", file.display()));
+    }
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed.as_secs_f64() < 1.0,
+        "CPU naga validation of {} WGSL files took {:.3}s (>= 1.0s limit)",
+        files.len(),
+        elapsed.as_secs_f64()
+    );
+}
+
+#[test]
+fn effect_and_transition_uniform_buffers_match_naga_layout_and_alignment() {
+    for shader in EFFECT_SHADERS {
+        validate_uniform_layouts(shader.id, shader.source, shader.uniform_size);
+    }
+    for shader in TRANSITION_SHADERS {
+        validate_uniform_layouts(shader.id, shader.source, shader.uniform_size);
+    }
+}

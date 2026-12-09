@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use editor_core::project::Project;
 use editor_engine::scene::{FrameDrawer, VideoKit, place};
 use editor_engine::video::Videos;
@@ -43,10 +45,10 @@ fn a_video_frame_s_lease_lives_until_its_work_has_run() {
         stages: None,
         queue: None,
         retime: None,
-        source_cache: None,
     };
     let drawer = FrameDrawer {
         device: &gpu.device,
+        queue: Some(&gpu.queue),
         compositor: &compositor,
         format,
         project: &project,
@@ -58,6 +60,7 @@ fn a_video_frame_s_lease_lives_until_its_work_has_run() {
         effects: None,
         pin: None,
         video: Some(&kit),
+        node_cache: None,
     };
     let canvas = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("canvas"),

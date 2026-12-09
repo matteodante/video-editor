@@ -1035,6 +1035,7 @@ dependencies = [
  "editor-media",
  "editor-text",
  "editor-types",
+ "proptest",
  "ringbuf",
  "serde",
  "serde_json",
@@ -1055,6 +1056,7 @@ name = "editor-gpu"
 version = "0.0.0"
 dependencies = [
  "editor-types",
+ "naga",
  "objc2",
  "objc2-core-foundation",
  "objc2-core-video",

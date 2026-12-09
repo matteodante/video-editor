@@ -9,3 +9,5 @@ description = "Workspace verification and boundary checks: cargo xtask <verify|c
 
 [dependencies]
 serde_json = "1"
+
+[lints]

@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use editor_core::project::Project;
 use editor_engine::export::{
     ExportAudioCodec, ExportCodec, ExportOptions, export_project_with_options,

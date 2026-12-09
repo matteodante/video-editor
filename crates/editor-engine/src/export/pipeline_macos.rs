@@ -43,8 +43,8 @@ impl Pipeline {
         Ok(Self { writer, info })
     }
 
-    pub(super) fn backend(_importer: &Importer) -> EncodeBackend {
-        EncodeBackend::VideoToolbox
+    pub(super) fn backend(_importer: &Importer) -> Result<EncodeBackend, String> {
+        Ok(EncodeBackend::VideoToolbox)
     }
 
     pub(super) fn submit(

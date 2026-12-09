@@ -22,3 +22,9 @@ editor-ffmpeg-sys.workspace = true
 wgpu.workspace = true
 cpal.workspace = true
 ringbuf.workspace = true
+
+[dev-dependencies]
+proptest = "1"
+
+[lints]
+workspace = true

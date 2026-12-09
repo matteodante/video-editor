@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use editor_core::commands::Command;
 use editor_core::session::Session;
 use editor_engine::api::EngineApi;
@@ -134,6 +136,7 @@ fn an_edit_reaches_the_picture_within_a_frame_on_a_large_project() {
             pictures: HashMap::new(),
             size: None,
             stage_provider: None,
+            disk_cache: None,
         },
         Slots { targets },
         move |frame| {
@@ -293,6 +296,7 @@ fn document_update_syncs_scheduler_frames_and_toggles_audio_output() {
             pictures: HashMap::new(),
             size: None,
             stage_provider: None,
+            disk_cache: None,
         },
         Slots { targets },
         move |frame| {

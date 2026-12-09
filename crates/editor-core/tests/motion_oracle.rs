@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use editor_core::compose::{Scene, mask_set};
 use editor_core::effects::{Effect, Param, resolve_animated_effects};
 use editor_core::graph::{self, Items, Node};

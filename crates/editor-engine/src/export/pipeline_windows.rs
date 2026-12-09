@@ -46,8 +46,8 @@ impl Pipeline {
         Ok(Self { ring })
     }
 
-    pub(super) fn backend(importer: &Importer) -> EncodeBackend {
-        EncodeBackend::Nvenc(crate::source::d3d11_device(importer))
+    pub(super) fn backend(importer: &Importer) -> Result<EncodeBackend, String> {
+        Ok(EncodeBackend::Nvenc(crate::source::d3d11_device(importer)?))
     }
 
     pub(super) fn submit(

@@ -1,3 +1,4 @@
+use crate::render_graph::{RenderGraphDiagnostics, TwoTierNodeCache};
 use crate::retime::RetimePasses;
 use crate::text::{Faces, FontBook, face_for, paint};
 use crate::video::VideoFrame;
@@ -142,7 +143,9 @@ fn apply_inline_look(
     let (grid_key, grid_size, grid_min, grid_max, grid_rgba16f, shaper_opt) = {
         let mut cache = look_cache().lock().map_err(|_| "look cache poisoned")?;
         if let Some(pos) = cache.iter().position(|e| e.key == cache_key) {
-            let e = cache.remove(pos).expect("valid index");
+            let Some(e) = cache.remove(pos) else {
+                return Err("look cache index out of bounds".into());
+            };
             let tuple = (
                 e.key.clone(),
                 e.grid_size,
@@ -307,105 +310,6 @@ pub trait ClipStageProvider: Send + Sync {
     fn set_cache_dir(&self, _dir: Option<std::path::PathBuf>) {}
 }
 
-#[derive(Default)]
-pub struct LayerSourceCache {
-    entries: RefCell<VecDeque<LayerSourceEntry>>,
-}
-
-#[derive(Clone)]
-pub struct LayerSourceEntry {
-    key: u64,
-    pub picture: Rc<Picture>,
-    pub _backing_texture: Option<Rc<wgpu::Texture>>,
-    pub working_size: (u32, u32),
-    pub staged_size: Option<(u32, u32)>,
-}
-
-impl LayerSourceCache {
-    const MAX_ENTRIES: usize = 4;
-
-    pub fn get(&self, key: u64) -> Option<LayerSourceEntry> {
-        let mut entries = self.entries.borrow_mut();
-        let pos = entries.iter().position(|e| e.key == key)?;
-        let entry = entries.remove(pos).expect("valid index");
-        let res = entry.clone();
-        entries.push_back(entry);
-        Some(res)
-    }
-
-    pub fn insert(
-        &self,
-        key: u64,
-        picture: Rc<Picture>,
-        backing_texture: Option<Rc<wgpu::Texture>>,
-        working_size: (u32, u32),
-        staged_size: Option<(u32, u32)>,
-    ) {
-        let mut entries = self.entries.borrow_mut();
-        if let Some(pos) = entries.iter().position(|e| e.key == key) {
-            entries.remove(pos);
-        }
-        while entries.len() >= Self::MAX_ENTRIES {
-            entries.pop_front();
-        }
-        entries.push_back(LayerSourceEntry {
-            key,
-            picture,
-            _backing_texture: backing_texture,
-            working_size,
-            staged_size,
-        });
-    }
-
-    pub fn clear(&self) {
-        self.entries.borrow_mut().clear();
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn video_layer_source_cache_key(
-    layer_id: &str,
-    frame: i64,
-    media_id: &str,
-    resolved_path: Option<&Path>,
-    orig_path: Option<&Path>,
-    clip: &editor_core::timeline::video::VideoClip,
-    input_color: Option<&str>,
-    look: Option<&ClipLook>,
-    stabilization: Option<&StabilizationSettings>,
-    framing: Option<(f64, f64)>,
-    motion_blur: Option<&editor_core::project::MotionBlurSpec>,
-    shadow_pieces: &[ShadowPiece],
-    shadow_ranges: &[ShadowRange],
-    project_size: (u32, u32),
-    canvas_size: (f64, f64),
-    fps: f64,
-    format: wgpu::TextureFormat,
-) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    layer_id.hash(&mut hasher);
-    frame.hash(&mut hasher);
-    media_id.hash(&mut hasher);
-    resolved_path.hash(&mut hasher);
-    orig_path.hash(&mut hasher);
-    format!("{clip:?}").hash(&mut hasher);
-    input_color.hash(&mut hasher);
-    format!("{look:?}").hash(&mut hasher);
-    format!("{stabilization:?}").hash(&mut hasher);
-    framing
-        .map(|(x, y)| (x.to_bits(), y.to_bits()))
-        .hash(&mut hasher);
-    format!("{motion_blur:?}").hash(&mut hasher);
-    format!("{shadow_pieces:?}").hash(&mut hasher);
-    format!("{shadow_ranges:?}").hash(&mut hasher);
-    project_size.hash(&mut hasher);
-    (canvas_size.0.to_bits(), canvas_size.1.to_bits()).hash(&mut hasher);
-    fps.to_bits().hash(&mut hasher);
-    format.hash(&mut hasher);
-    hasher.finish()
-}
-
 pub struct VideoKit<'a> {
     pub frames: &'a VideoFrames<'a>,
     pub frame_from_path: Option<&'a PathVideoFrames<'a>>,
@@ -414,7 +318,6 @@ pub struct VideoKit<'a> {
     pub stages: Option<&'a dyn ClipStageProvider>,
     pub queue: Option<&'a wgpu::Queue>,
     pub retime: Option<&'a RetimePasses>,
-    pub source_cache: Option<&'a LayerSourceCache>,
 }
 
 fn is_safe_rel_piece_path(p: &Path) -> bool {
@@ -530,6 +433,7 @@ pub fn place(
 
 pub struct FrameDrawer<'a, 'k> {
     pub device: &'a wgpu::Device,
+    pub queue: Option<&'a wgpu::Queue>,
     pub compositor: &'a Compositor,
     pub format: wgpu::TextureFormat,
     pub project: &'a Project,
@@ -541,6 +445,7 @@ pub struct FrameDrawer<'a, 'k> {
     pub effects: Option<&'a EffectKit<'a>>,
     pub pin: Option<&'a PinWarper>,
     pub video: Option<&'a VideoKit<'a>>,
+    pub node_cache: Option<&'a TwoTierNodeCache>,
 }
 
 pub type ResolvedLayer<'b> = (LayerPlacement, &'b Picture, Option<&'b Picture>);
@@ -558,7 +463,8 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         encoder: &mut wgpu::CommandEncoder,
         frame: i64,
     ) -> Result<Vec<PlacedLayer>, String> {
-        self.scene_layers_mode(encoder, &Scene::root(self.project), frame, false)
+        let size = (self.project.width, self.project.height);
+        Ok(self.layers_with_diagnostics(encoder, frame, size, false)?.0)
     }
 
     pub fn layers_at(
@@ -567,7 +473,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         frame: i64,
         size: (u32, u32),
     ) -> Result<Vec<PlacedLayer>, String> {
-        self.scene_layers_mode(encoder, &Scene::root_at(self.project, size), frame, false)
+        Ok(self.layers_with_diagnostics(encoder, frame, size, false)?.0)
     }
 
     pub fn layers_for_export(
@@ -575,7 +481,8 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         encoder: &mut wgpu::CommandEncoder,
         frame: i64,
     ) -> Result<Vec<PlacedLayer>, String> {
-        self.scene_layers_mode(encoder, &Scene::root(self.project), frame, true)
+        let size = (self.project.width, self.project.height);
+        Ok(self.layers_with_diagnostics(encoder, frame, size, true)?.0)
     }
 
     pub fn layers_at_for_export(
@@ -584,10 +491,20 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         frame: i64,
         size: (u32, u32),
     ) -> Result<Vec<PlacedLayer>, String> {
-        self.scene_layers_mode(encoder, &Scene::root_at(self.project, size), frame, true)
+        Ok(self.layers_with_diagnostics(encoder, frame, size, true)?.0)
     }
 
-    fn rasterize_mask(
+    pub fn layers_with_diagnostics(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: i64,
+        size: (u32, u32),
+        omit_guide_layers: bool,
+    ) -> Result<(Vec<PlacedLayer>, RenderGraphDiagnostics), String> {
+        crate::render_graph::execute_scene(self, encoder, frame, size, omit_guide_layers)
+    }
+
+    pub(crate) fn rasterize_mask(
         &self,
         masks: &editor_types::compose::MaskSet,
         size: (u32, u32),
@@ -605,7 +522,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         Ok(pic.map(Rc::new))
     }
 
-    fn flush_layers_to_picture(
+    pub(crate) fn flush_layers_to_picture(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         raw: &[(LayerPlacement, Source)],
@@ -646,7 +563,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         Ok(Rc::new(Picture::from_pooled(target)))
     }
 
-    fn scene_layers_mode(
+    pub(crate) fn scene_layers_mode(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         scene: &Scene,
@@ -670,8 +587,9 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                             Some(kit) => (kit.effects_for)(scene.timeline, layer, frame),
                             None => scene.timeline.effects_for(layer, frame),
                         };
-                        if !effects.is_empty() {
-                            let drawn = raw.pop().expect("the layer just placed");
+                        if !effects.is_empty()
+                            && let Some(drawn) = raw.pop()
+                        {
                             raw.push(self.effected(encoder, scene, layer, drawn, &effects, frame)?);
                         }
                     }
@@ -716,7 +634,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
             .collect()
     }
 
-    fn resolve_source<'b>(&'b self, source: &'b Source) -> Result<&'b Picture, String> {
+    pub(crate) fn resolve_source<'b>(&'b self, source: &'b Source) -> Result<&'b Picture, String> {
         match source {
             Source::Media(id) => Ok((self.pictures)(id)
                 .ok_or_else(|| format!("the media `{id}` is not loaded"))?
@@ -726,7 +644,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn finish_media_layer(
+    pub(crate) fn finish_media_layer(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         scene: &Scene,
@@ -789,7 +707,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         Ok(())
     }
 
-    fn draw_layer(
+    pub(crate) fn draw_layer(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         scene: &Scene,
@@ -896,53 +814,11 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                     )
                 };
 
-                let resolved_path = kit.resolved_path.and_then(|f| f(media_id));
+                let _resolved_path = kit.resolved_path.and_then(|f| f(media_id));
                 let framing = stabilization.as_deref().and_then(resolve_framing);
-                let source_key = kit.source_cache.map(|_| {
-                    video_layer_source_cache_key(
-                        &layer.id,
-                        frame,
-                        media_id,
-                        resolved_path.as_deref(),
-                        orig_path.as_deref(),
-                        clip,
-                        input_color.as_deref(),
-                        look.as_ref(),
-                        stabilization.as_deref(),
-                        framing,
-                        motion_blur.as_ref(),
-                        shadow_pieces,
-                        shadow_ranges,
-                        (self.project.width, self.project.height),
-                        scene.canvas,
-                        scene.fps,
-                        self.format,
-                    )
-                });
-
-                if let (Some(cache), Some(key)) = (kit.source_cache, source_key)
-                    && let Some(cached) = cache.get(key)
-                {
-                    let placement_size = cached.staged_size.unwrap_or_else(|| {
-                        layer
-                            .source_size
-                            .map(|(w, h)| (w.round().max(1.0) as u32, h.round().max(1.0) as u32))
-                            .unwrap_or(cached.working_size)
-                    });
-                    self.finish_media_layer(
-                        encoder,
-                        scene,
-                        layer,
-                        placement_size,
-                        Source::Drawn(cached.picture),
-                        frame,
-                        out,
-                    )?;
-                    return Ok(());
-                }
 
                 let mut picture: Rc<Picture>;
-                let mut backing_texture: Option<Rc<wgpu::Texture>> = None;
+                let mut _backing_texture: Option<Rc<wgpu::Texture>> = None;
                 let mut working_size: (u32, u32);
                 let mut staged_size: Option<(u32, u32)> = None;
                 let offline: bool;
@@ -994,14 +870,14 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                         return Ok(());
                     };
                     picture = video.picture;
-                    backing_texture = video.texture;
+                    _backing_texture = video.texture;
                     working_size = video.size;
                     offline = video.offline;
                     if !offline
                         && let Some(stab) = stabilization.as_deref()
                         && stab.enabled
                         && let (Some(src_tex), Some(stages), Some(queue), Some(original)) = (
-                            backing_texture.as_deref(),
+                            _backing_texture.as_deref(),
                             kit.stages,
                             kit.queue,
                             orig_path.as_deref(),
@@ -1031,7 +907,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                             &req,
                         )? {
                             picture = Rc::new(out_pic);
-                            backing_texture = None;
+                            _backing_texture = None;
                             working_size = out_dim;
                             staged_size = Some(out_dim);
                         }
@@ -1049,7 +925,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                         working_size,
                         space.as_ref(),
                     )?);
-                    backing_texture = None;
+                    _backing_texture = None;
                 }
                 if !offline
                     && let (Some(look), Some(fx_kit)) = (look, self.effects)
@@ -1065,16 +941,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                         &picture,
                         working_size,
                     )?);
-                    backing_texture = None;
-                }
-                if !offline && let (Some(cache), Some(key)) = (kit.source_cache, source_key) {
-                    cache.insert(
-                        key,
-                        Rc::clone(&picture),
-                        backing_texture,
-                        working_size,
-                        staged_size,
-                    );
+                    _backing_texture = None;
                 }
                 let placement_size = if offline {
                     working_size
@@ -1296,7 +1163,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         Ok(out)
     }
 
-    fn run_effect_chain(
+    pub(crate) fn run_effect_chain(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         scene: &Scene,
@@ -1343,7 +1210,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         kit.chain.paint(self.device, encoder, input, size, &chain)
     }
 
-    fn effected(
+    pub(crate) fn effected(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         scene: &Scene,
@@ -1395,7 +1262,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         Ok((after, Source::Drawn(Rc::new(result))))
     }
 
-    fn transition(
+    pub(crate) fn transition(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         scene: &Scene,
@@ -1430,8 +1297,9 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                 Some(kit) => (kit.effects_for)(scene.timeline, participant, frame),
                 None => scene.timeline.effects_for(participant, frame),
             };
-            if !effects.is_empty() && !part_layers.is_empty() {
-                let drawn = part_layers.pop().expect("participant layer");
+            if !effects.is_empty()
+                && let Some(drawn) = part_layers.pop()
+            {
                 let mut effected =
                     self.effected(encoder, scene, participant, drawn, &effects, frame)?;
                 effected.0.masks = Default::default();
@@ -1673,25 +1541,5 @@ mod tests {
         assert_ne!(k1, k2);
         assert!(k1.starts_with("shadow:media-1:"));
         assert!(k1.contains("job-a"));
-    }
-
-    #[test]
-    fn layer_source_cache_evicts_lru_and_clear_empties() {
-        let gpu = editor_gpu::device::Gpu::new(false).expect("gpu");
-        let pic = Rc::new(Picture::upload(
-            &gpu.device,
-            &gpu.queue,
-            &[255, 0, 0, 255],
-            (1, 1),
-        ));
-        let cache = LayerSourceCache::default();
-        for k in 1u64..=5 {
-            cache.insert(k, Rc::clone(&pic), None, (1, 1), None);
-        }
-        assert!(cache.get(1).is_none(), "oldest entry must be evicted");
-        assert!(cache.get(2).is_some());
-        assert!(cache.get(5).is_some());
-        cache.clear();
-        assert!(cache.get(5).is_none());
     }
 }

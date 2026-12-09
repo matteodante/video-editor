@@ -2,20 +2,20 @@ use std::env;
 use std::path::PathBuf;
 use std::process::Command;
 
-fn main() {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-env-changed=EDITOR_FFMPEG_DIR");
     println!("cargo:rerun-if-changed=wrapper.h");
-    let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
+    let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?);
     let v2 = manifest.join("../../..");
-    let os = env::var("CARGO_CFG_TARGET_OS").unwrap();
-    let arch = match env::var("CARGO_CFG_TARGET_ARCH").unwrap().as_str() {
+    let os = env::var("CARGO_CFG_TARGET_OS")?;
+    let arch = match env::var("CARGO_CFG_TARGET_ARCH")?.as_str() {
         "aarch64" => "arm64".to_string(),
         other => other.to_string(),
     };
     let default = match os.as_str() {
         "macos" => v2.join(format!("vendor/ffmpeg/macos-{arch}")),
         "windows" => v2.join(format!("vendor/ffmpeg/windows-{arch}")),
-        other => panic!("editor-ffmpeg-sys: no FFmpeg build for {other}"),
+        other => return Err(format!("editor-ffmpeg-sys: no FFmpeg build for {other}").into()),
     };
     let dir = env::var_os("EDITOR_FFMPEG_DIR")
         .map(PathBuf::from)
@@ -23,22 +23,21 @@ fn main() {
     let include = dir.join("include");
     let lib = dir.join("lib");
     if !include.join("libavcodec/avcodec.h").exists() {
-        panic!(
+        return Err(format!(
             "editor-ffmpeg-sys: no FFmpeg at {} — run video-editor/scripts/build-ffmpeg-shared.sh \
              (a system or Homebrew FFmpeg is never used)",
             dir.display()
-        );
+        )
+        .into());
     }
-    let lib = lib.canonicalize().expect("the FFmpeg lib folder");
+    let lib = lib.canonicalize()?;
     println!("cargo:rerun-if-changed={}", dir.join("stamp.txt").display());
     println!("cargo:rustc-link-search=native={}", lib.display());
     for name in ["avformat", "avcodec", "avutil", "swresample"] {
         println!("cargo:rustc-link-lib=dylib={name}");
     }
     let loaded = if os == "windows" {
-        dir.join("bin")
-            .canonicalize()
-            .expect("the FFmpeg bin folder")
+        dir.join("bin").canonicalize()?
     } else {
         lib.clone()
     };
@@ -61,11 +60,8 @@ fn main() {
         .layout_tests(false)
         .generate_comments(false);
     if os == "macos" {
-        let sdk = Command::new("xcrun")
-            .args(["--show-sdk-path"])
-            .output()
-            .expect("xcrun");
-        let sdk = String::from_utf8(sdk.stdout).unwrap();
+        let sdk = Command::new("xcrun").args(["--show-sdk-path"]).output()?;
+        let sdk = String::from_utf8(sdk.stdout)?;
         builder = builder.clang_arg(format!("-isysroot{}", sdk.trim()));
     }
     if cfg!(windows)
@@ -75,11 +71,10 @@ fn main() {
         // SAFETY: the build script is single-threaded here; nothing else reads the environment concurrently.
         unsafe { env::set_var("LIBCLANG_PATH", dir) };
     }
-    let bindings = builder.generate().expect("bindgen over the FFmpeg headers");
-    let out = PathBuf::from(env::var("OUT_DIR").unwrap());
-    bindings
-        .write_to_file(out.join("bindings.rs"))
-        .expect("write the bindings");
+    let bindings = builder.generate()?;
+    let out = PathBuf::from(env::var("OUT_DIR")?);
+    bindings.write_to_file(out.join("bindings.rs"))?;
+    Ok(())
 }
 
 fn visual_studio_libclang() -> Option<PathBuf> {

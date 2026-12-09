@@ -8,3 +8,6 @@ license = "AGPL-3.0-or-later"
 description = "Types shared by the v2 engine's crates; no platform, FFmpeg or GPU dependency"
 
 [dependencies]
+
+[lints]
+workspace = true

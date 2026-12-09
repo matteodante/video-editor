@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use editor_core::audio::AudioPlan;
 use editor_core::project::Project;
 use editor_engine::audio_mixer::{AudioMixer, BLOCK_FRAMES};

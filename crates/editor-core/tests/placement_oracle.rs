@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use editor_core::transforms::{
     CropSettings, FitMode, Insets, Rect, TransformProperties, layer_matrix, media_crop_layout,
     place_media, resolve_transform,

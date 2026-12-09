@@ -226,9 +226,9 @@ pub fn capabilities() -> ExportCapabilities {
 const CANVAS: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 #[cfg(any(target_os = "macos", windows))]
-fn project_rate(fps: f64) -> Rational {
+fn project_rate(fps: f64) -> Result<Rational, String> {
     let r = editor_core::time::to_rate(fps);
-    Rational::new(r.num, r.den).expect("a frame rate")
+    Rational::new(r.num, r.den).ok_or_else(|| "invalid frame rate".to_string())
 }
 
 pub fn scaled_export_size(project: (u32, u32), scale: f64) -> (u32, u32) {
@@ -362,10 +362,11 @@ pub fn export_project_with_hooks(
 
         let encode_codec = options.codec.encode_codec();
         let pix_fmt = encode_codec.pixel_format();
-        let rate = project_rate(project.fps);
+        let rate = project_rate(project.fps)?;
         let info = FrameInfo {
             pts: 0,
-            time_base: Rational::new(rate.den, rate.num).expect("a time base"),
+            time_base: Rational::new(rate.den, rate.num)
+                .ok_or_else(|| "invalid time base".to_string())?,
             width: size.0,
             height: size.1,
             format: pix_fmt,
@@ -452,7 +453,6 @@ pub fn export_project_with_hooks(
             stages: hooks.stage_provider.as_deref(),
             queue: Some(&gpu.queue),
             retime: Some(&retime),
-            source_cache: None,
         };
         let pool = compositor.pool().clone();
         let effects = crate::kits::Effects::with_pool_and_color_spaces(
@@ -469,6 +469,7 @@ pub fn export_project_with_hooks(
         let pin = editor_gpu::compositing::pin::PinWarper::with_pool(&gpu.device, CANVAS, pool);
         let drawer = FrameDrawer {
             device: &gpu.device,
+            queue: Some(&gpu.queue),
             compositor: &compositor,
             format: CANVAS,
             project,
@@ -480,6 +481,7 @@ pub fn export_project_with_hooks(
             effects: Some(&effect_kit),
             pin: Some(&pin),
             video: Some(&kit),
+            node_cache: None,
         };
         let canvas = gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("export canvas"),
@@ -513,7 +515,7 @@ pub fn export_project_with_hooks(
         let mut encoder = VideoEncoder::create(
             out,
             &EncodeSettings {
-                backend: platform::Pipeline::backend(&importer),
+                backend: platform::Pipeline::backend(&importer)?,
                 codec: encode_codec,
                 width: size.0,
                 height: size.1,
@@ -650,7 +652,9 @@ pub fn export_project_with_hooks(
                 else {
                     break;
                 };
-                let item = in_flight.pop_front().unwrap();
+                let Some(item) = in_flight.pop_front() else {
+                    continue;
+                };
                 let payload = EncodedPayload {
                     surface,
                     index: item.index,

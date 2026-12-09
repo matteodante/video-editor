@@ -1,4 +1,5 @@
 use crate::audio_out::{AudioOutput, AudioTelemetry};
+use crate::disk_cache::DiskCacheConfig;
 use crate::kits::{Effects, Texts, Transitions};
 use crate::lottie::LottieKit;
 use crate::lru::Lru;
@@ -8,9 +9,8 @@ use crate::ram_cache::{
     EvictPolicy, InsertOutcome, MemoryBudget, PreviewRamCache, RamCacheStatus, RamPreviewState,
     encode_bgra_to_ycbcr420,
 };
-use crate::scene::{
-    ClipStageProvider, FrameDrawer, LayerSourceCache, VideoKit, VideoStagePrewarm, place,
-};
+use crate::render_graph::TwoTierNodeCache;
+use crate::scene::{ClipStageProvider, FrameDrawer, VideoKit, VideoStagePrewarm, place};
 use crate::schedule::{Action, Request, Scheduler, Span};
 use crate::source::backend_for;
 use crate::video::Videos;
@@ -55,6 +55,7 @@ pub struct ProjectSetup {
     pub pictures: HashMap<String, (Vec<u8>, (u32, u32))>,
     pub size: Option<(u32, u32)>,
     pub stage_provider: Option<Arc<dyn ClipStageProvider>>,
+    pub disk_cache: Option<DiskCacheConfig>,
 }
 
 impl ProjectSetup {
@@ -111,7 +112,10 @@ struct Shared {
 
 impl Shared {
     fn fail(&self, what: String) {
-        self.failure.lock().unwrap().get_or_insert(what);
+        self.failure
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get_or_insert(what);
     }
 }
 
@@ -333,7 +337,11 @@ where
                 ctx.shared
                     .fail(format!("waiting for frame {n}'s GPU work: {e}"));
                 ctx.shared.delivery_dead.store(true, Ordering::Release);
-                let _ = ctx.presenter.lock().unwrap().cancel(slot);
+                let _ = ctx
+                    .presenter
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .cancel(slot);
                 return false;
             }
             if let Some(rb) = readback {
@@ -343,7 +351,7 @@ where
             let delivered = ctx
                 .presenter
                 .lock()
-                .unwrap()
+                .unwrap_or_else(|e| e.into_inner())
                 .deliver(ctx.device, slot, submission);
             match delivered {
                 Ok(frame) => (ctx.on_frame)(Delivered {
@@ -357,7 +365,11 @@ where
                 }),
                 Err(e) => {
                     ctx.shared.fail(format!("delivering frame {n}: {e}"));
-                    let _ = ctx.presenter.lock().unwrap().cancel(slot);
+                    let _ = ctx
+                        .presenter
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .cancel(slot);
                 }
             }
             true
@@ -372,13 +384,17 @@ where
             };
             if let Err(e) = poll_wait(ctx.device, &submission) {
                 ctx.shared.fail(format!("waiting for scope GPU work: {e}"));
-                let _ = sp.lock().unwrap().cancel(slot);
+                let _ = sp.lock().unwrap_or_else(|e| e.into_inner()).cancel(slot);
                 return true;
             }
-            match sp.lock().unwrap().deliver(ctx.device, slot, submission) {
+            match sp
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .deliver(ctx.device, slot, submission)
+            {
                 Ok(frame) => (ctx.on_scope)(ScopeDelivered { mode, frame }),
                 Err(_) => {
-                    let _ = sp.lock().unwrap().cancel(slot);
+                    let _ = sp.lock().unwrap_or_else(|e| e.into_inner()).cancel(slot);
                 }
             }
             true
@@ -446,11 +462,14 @@ fn cancel_delivery_slot<P: FramePresenter>(
 ) {
     match job {
         Delivery::Video { slot, .. } => {
-            let _ = presenter.lock().unwrap().cancel(slot);
+            let _ = presenter
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .cancel(slot);
         }
         Delivery::Scope { slot, .. } => {
             if let Some(sp) = scope_presenter {
-                let _ = sp.lock().unwrap().cancel(slot);
+                let _ = sp.lock().unwrap_or_else(|e| e.into_inner()).cancel(slot);
             }
         }
         Delivery::RamReadback { .. } => {
@@ -836,7 +855,7 @@ where
                 shared
                     .failure
                     .lock()
-                    .unwrap()
+                    .unwrap_or_else(|e| e.into_inner())
                     .clone()
                     .unwrap_or_else(|| "the producer stopped while opening the clip".into()),
             ),
@@ -853,7 +872,7 @@ where
     }
 
     pub fn start_audio_for_request(&self, request: u64, from_frame: Option<usize>) {
-        let mut armed = self.armed_audio.lock().unwrap();
+        let mut armed = self.armed_audio.lock().unwrap_or_else(|e| e.into_inner());
         let Some((req, mut span)) = armed.take() else {
             return;
         };
@@ -867,14 +886,19 @@ where
         if let Some(f) = from_frame {
             span.from = f;
         }
-        if let Some(audio) = self.audio.lock().unwrap().as_ref() {
+        if let Some(audio) = self
+            .audio
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+        {
             audio.play_span(&span);
         }
     }
 
     pub fn cache_status(&self) -> RamCacheStatus {
         let (state, origin, end, cursor) = {
-            let st = self.ram_state.lock().unwrap();
+            let st = self.ram_state.lock().unwrap_or_else(|e| e.into_inner());
             (st.state, st.origin, st.end, st.cursor)
         };
         if let Some(cache_arc) = &self.ram_cache
@@ -982,7 +1006,7 @@ where
             }
             _ => None,
         };
-        let mut requests = self.requests.lock().unwrap();
+        let mut requests = self.requests.lock().unwrap_or_else(|e| e.into_inner());
         let number = match number {
             None => requests.0 + 1,
             Some(n) if n > requests.0 => n,
@@ -1018,27 +1042,47 @@ where
         match audio_action {
             AudioAction::Arm(span) => {
                 let from = span.from;
-                *self.armed_audio.lock().unwrap() = Some((number, span));
-                if let Some(audio) = self.audio.lock().unwrap().as_ref() {
+                *self.armed_audio.lock().unwrap_or_else(|e| e.into_inner()) = Some((number, span));
+                if let Some(audio) = self
+                    .audio
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .as_ref()
+                {
                     audio.pause();
                     audio.seek_frame(from);
                 }
             }
             AudioAction::Play(span) => {
-                *self.armed_audio.lock().unwrap() = None;
-                if let Some(audio) = self.audio.lock().unwrap().as_ref() {
+                *self.armed_audio.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                if let Some(audio) = self
+                    .audio
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .as_ref()
+                {
                     audio.play_span(&span);
                 }
             }
             AudioAction::Seek(n) => {
-                *self.armed_audio.lock().unwrap() = None;
-                if let Some(audio) = self.audio.lock().unwrap().as_ref() {
+                *self.armed_audio.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                if let Some(audio) = self
+                    .audio
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .as_ref()
+                {
                     audio.seek_frame(n);
                 }
             }
             AudioAction::Pause => {
-                *self.armed_audio.lock().unwrap() = None;
-                if let Some(audio) = self.audio.lock().unwrap().as_ref() {
+                *self.armed_audio.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                if let Some(audio) = self
+                    .audio
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .as_ref()
+                {
                     audio.pause();
                 }
             }
@@ -1059,7 +1103,7 @@ where
         let audio_plan = project.audio();
         self.requests
             .lock()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .1
             .send(Message::Document(
                 revision,
@@ -1067,14 +1111,14 @@ where
                 files.clone(),
             ))
             .map_err(|_| EngineError("the playback has stopped".into()))?;
-        let mut audio_guard = self.audio.lock().unwrap();
+        let mut audio_guard = self.audio.lock().unwrap_or_else(|e| e.into_inner());
         match audio_plan {
             Ok(plan) => {
                 if let Some(audio) = audio_guard.as_ref() {
                     audio.update(Arc::new(plan), files);
                 } else {
                     let spawned = AudioOutput::spawn(Arc::new(plan), files);
-                    let (vol, muted) = *self.monitor.lock().unwrap();
+                    let (vol, muted) = *self.monitor.lock().unwrap_or_else(|e| e.into_inner());
                     spawned.set_monitor(vol, muted);
                     *audio_guard = Some(spawned);
                 }
@@ -1092,7 +1136,7 @@ where
         let _ = self
             .requests
             .lock()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .1
             .send(Message::Release(slot, generation));
     }
@@ -1100,7 +1144,7 @@ where
     pub fn set_proxies(&self, proxies: HashMap<String, PathBuf>) -> Result<(), EngineError> {
         self.requests
             .lock()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .1
             .send(Message::Proxies(proxies))
             .map_err(|_| EngineError("the playback has stopped".into()))
@@ -1110,7 +1154,7 @@ where
         let _ = self
             .requests
             .lock()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .1
             .send(Message::ConfigureScopes(config));
     }
@@ -1119,14 +1163,19 @@ where
         let _ = self
             .requests
             .lock()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .1
             .send(Message::ReleaseScope(slot, generation));
     }
 
     pub fn set_monitor_audio(&self, volume: f32, muted: bool) {
-        *self.monitor.lock().unwrap() = (volume, muted);
-        if let Some(audio) = self.audio.lock().unwrap().as_ref() {
+        *self.monitor.lock().unwrap_or_else(|e| e.into_inner()) = (volume, muted);
+        if let Some(audio) = self
+            .audio
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+        {
             audio.set_monitor(volume, muted);
         }
     }
@@ -1134,7 +1183,7 @@ where
     pub fn audio_telemetry(&self) -> AudioTelemetry {
         self.audio
             .lock()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .as_ref()
             .map(|audio| audio.telemetry())
             .unwrap_or_default()
@@ -1149,7 +1198,10 @@ where
     }
 
     pub fn held(&self) -> usize {
-        self.presenter.lock().unwrap().held()
+        self.presenter
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .held()
     }
 
     pub fn reseeks(&self) -> usize {
@@ -1165,7 +1217,11 @@ where
     }
 
     pub fn failure(&self) -> Option<String> {
-        self.shared.failure.lock().unwrap().clone()
+        self.shared
+            .failure
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 }
 
@@ -1288,7 +1344,7 @@ struct ProjectMaker<'a> {
     transitions: &'a Transitions,
     videos: &'a Videos<'a>,
     retime: crate::retime::RetimePasses,
-    source_cache: LayerSourceCache,
+    node_cache: TwoTierNodeCache,
     lotties: LottieKit,
     stage_provider: Option<Arc<dyn ClipStageProvider>>,
     last_prewarms: Vec<VideoStagePrewarm>,
@@ -1326,7 +1382,6 @@ impl Maker for ProjectMaker<'_> {
             stages: self.stage_provider.as_deref(),
             queue: Some(self.queue),
             retime: Some(&self.retime),
-            source_cache: Some(&self.source_cache),
         };
         let pictures = &self.pictures;
         let offline = (self.offline_slate.0.as_ref(), self.offline_slate.1);
@@ -1341,6 +1396,7 @@ impl Maker for ProjectMaker<'_> {
             };
         let drawer = FrameDrawer {
             device: self.device,
+            queue: Some(self.queue),
             compositor: self.compositor,
             format: PICTURE,
             project: &self.project,
@@ -1352,6 +1408,7 @@ impl Maker for ProjectMaker<'_> {
             effects: Some(&effects),
             pin: Some(self.pin),
             video: Some(&kit),
+            node_cache: Some(&self.node_cache),
         };
         let placed = drawer
             .layers_at(encoder, n as i64, self.size)
@@ -1370,6 +1427,7 @@ impl Maker for ProjectMaker<'_> {
 
     fn submitted(&mut self, queue: &wgpu::Queue) {
         self.videos.retire(queue);
+        let _ = self.node_cache.flush_pending_disk_writes(self.device);
         self.compositor.pool().advance_frame();
         self.compositor.pool().trim_stale(2);
     }
@@ -1381,7 +1439,7 @@ impl Maker for ProjectMaker<'_> {
     }
 
     fn abandoned(&mut self, _queue: &wgpu::Queue) {
-        self.source_cache.clear();
+        self.node_cache.clear_vram();
         self.lotties.clear_frames();
         self.videos.abandon();
     }
@@ -1458,7 +1516,7 @@ impl Maker for ProjectMaker<'_> {
     }
 
     fn set_proxies(&mut self, proxies: HashMap<String, PathBuf>) {
-        self.source_cache.clear();
+        self.node_cache.clear_vram();
         self.videos.set_proxies(proxies);
     }
 
@@ -1788,6 +1846,7 @@ fn serve_project<P: FramePresenter>(
         files,
         pictures,
         stage_provider,
+        disk_cache,
         ..
     } = setup;
     let device = &gpu.device;
@@ -1829,6 +1888,9 @@ fn serve_project<P: FramePresenter>(
         videos = videos.with_idle_close(idle_frames);
     }
     let frames = project.length_in_frames() as usize;
+    let node_vram_budget = (budget.texture_pool_bytes / 2).max(64 * 1024 * 1024);
+    let node_cache = TwoTierNodeCache::open(node_vram_budget, disk_cache)
+        .unwrap_or_else(|_| TwoTierNodeCache::with_vram_budget(node_vram_budget));
     let maker = ProjectMaker {
         device,
         queue: &gpu.queue,
@@ -1839,7 +1901,7 @@ fn serve_project<P: FramePresenter>(
         transitions,
         videos: &videos,
         retime: crate::retime::RetimePasses::for_preview(PICTURE),
-        source_cache: LayerSourceCache::default(),
+        node_cache,
         lotties,
         stage_provider,
         last_prewarms: initial_prewarms,
@@ -1945,9 +2007,10 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
         }
         let first = first_source(&plans[0]);
         let rate = o.source_rate;
+        let backend = backend_for(&stages.importer).map_err(EngineError)?;
         let source = FrameSource::open(
             &o.path,
-            backend_for(&stages.importer),
+            backend,
             ((first - 2) as f64 * rate.den as f64 / rate.num as f64).max(0.0),
             true,
         )
@@ -2021,7 +2084,10 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
             scheduler: Scheduler::new(frames),
             request: 0,
             reseeks_before: 0,
-            blit: Blit::new(&gpu.device, presenter.lock().unwrap().format()),
+            blit: Blit::new(
+                &gpu.device,
+                presenter.lock().unwrap_or_else(|e| e.into_inner()).format(),
+            ),
             staged_size: size,
             picture: texture(
                 gpu,
@@ -2111,7 +2177,7 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
                 if self
                     .presenter
                     .lock()
-                    .unwrap()
+                    .unwrap_or_else(|e| e.into_inner())
                     .release(slot, generation)
                     .is_err()
                 {
@@ -2121,7 +2187,10 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
             }
             Message::ReleaseScope(slot, generation) => {
                 if let Some(sp) = self.scope_presenter {
-                    let _ = sp.lock().unwrap().release(slot, generation);
+                    let _ = sp
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .release(slot, generation);
                 }
                 false
             }
@@ -2229,7 +2298,7 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
                 return Err(Gone);
             }
             let maybe_target = {
-                let mut presenter = self.presenter.lock().unwrap();
+                let mut presenter = self.presenter.lock().unwrap_or_else(|e| e.into_inner());
                 let target = presenter.acquire();
                 if target.is_none()
                     && started.elapsed() > Duration::from_millis(250)
@@ -2299,7 +2368,11 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
         self.shared.fail(what);
         self.maker.abandoned(&self.gpu.queue);
         if let Some(slot) = slot {
-            let _ = self.presenter.lock().unwrap().cancel(slot);
+            let _ = self
+                .presenter
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .cancel(slot);
         }
         if self.scheduler.is_ram_preview() {
             let cancelled = self.ram_state.as_ref().is_some_and(|state_arc| {
@@ -2346,7 +2419,7 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
         {
             return Ok(());
         }
-        let Some(target) = sp.lock().unwrap().acquire() else {
+        let Some(target) = sp.lock().unwrap_or_else(|e| e.into_inner()).acquire() else {
             return Ok(());
         };
         let renderer = self
@@ -2372,7 +2445,10 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
             })
             .is_err()
         {
-            let _ = sp.lock().unwrap().cancel(target.slot);
+            let _ = sp
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .cancel(target.slot);
             return Err(Gone);
         }
         Ok(())
@@ -2792,10 +2868,11 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
     fn cached(&mut self, n: usize) -> Result<(), Gone> {
         if n == 0 {
             self.cache = None;
-            let opened = self
-                .scheduler
-                .cache()
-                .map(|path| FrameSource::open(path, backend_for(self.importer), 0.0, true));
+            let opened = self.scheduler.cache().map(|path| {
+                backend_for(self.importer).and_then(|backend| {
+                    FrameSource::open(path, backend, 0.0, true).map_err(|e| e.to_string())
+                })
+            });
             match opened {
                 Some(Ok(source)) => self.cache = Some(source),
                 Some(Err(e)) => {
@@ -3150,6 +3227,7 @@ mod tests {
                 pictures: HashMap::new(),
                 size: None,
                 stage_provider: None,
+                disk_cache: None,
             },
             presenter,
             |_| {},
@@ -3231,7 +3309,7 @@ mod tests {
             transitions: &transitions,
             videos: &videos,
             retime: crate::retime::RetimePasses::for_preview(PICTURE),
-            source_cache: LayerSourceCache::default(),
+            node_cache: TwoTierNodeCache::with_vram_budget(64 * 1024 * 1024),
             lotties: LottieKit::new(HashMap::new()),
             stage_provider: None,
             last_prewarms: Vec::new(),
@@ -3393,6 +3471,7 @@ mod tests {
                 pictures: HashMap::new(),
                 size: Some((16, 16)),
                 stage_provider: None,
+                disk_cache: None,
             },
             presenter,
             move |d| {
@@ -3479,6 +3558,7 @@ mod tests {
                 pictures: HashMap::new(),
                 size: Some((16, 16)),
                 stage_provider: None,
+                disk_cache: None,
             },
             presenter,
             move |d| {

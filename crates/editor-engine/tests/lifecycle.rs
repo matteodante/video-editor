@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use editor_core::project::Project;
 use editor_engine::playback::{Delivered, Playback, ProjectSetup, live_threads};
 use editor_engine::schedule::Request;
@@ -109,6 +111,7 @@ fn open_play_close(clip: &Path) {
             pictures: HashMap::new(),
             size: None,
             stage_provider: None,
+            disk_cache: None,
         },
         Slots { targets },
         move |frame| {

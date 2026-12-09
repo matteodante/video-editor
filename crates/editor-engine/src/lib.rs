@@ -1,10 +1,11 @@
-#[cfg_attr(
+#![cfg_attr(
     not(test),
     deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
 )]
 pub mod api;
 pub mod audio_mixer;
 pub mod audio_out;
+pub mod disk_cache;
 pub mod export;
 pub mod fonts;
 pub mod kits;
@@ -16,6 +17,7 @@ pub mod player;
 pub mod pool;
 pub mod proxy;
 pub mod ram_cache;
+pub mod render_graph;
 pub mod retime;
 pub mod scene;
 pub mod schedule;

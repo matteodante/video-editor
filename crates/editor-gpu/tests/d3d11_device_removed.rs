@@ -2,6 +2,7 @@
 //! `u64::MAX`, which must fail the frames in flight, not complete them. A test binary of its own: D3D12 keeps one device
 //! per adapter in a process, so the removal takes every device of the process with it.
 #![cfg(windows)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use editor_gpu::device::Gpu;
 use editor_gpu::interop::d3d11::D3d11Bridge;

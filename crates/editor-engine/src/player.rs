@@ -618,8 +618,8 @@ mod tests {
             },
             flow_staged.flow_size,
         );
-        let source =
-            FrameSource::open(&clip, backend_for(&importer), 0.0, false).expect("open source");
+        let source = FrameSource::open(&clip, backend_for(&importer).expect("backend"), 0.0, false)
+            .expect("open source");
         let mut player = Player::new(
             make_passes(
                 &gpu,
@@ -716,7 +716,8 @@ mod tests {
         );
 
         let source_vfr =
-            FrameSource::open(&clip, backend_for(&importer), 0.0, false).expect("open vfr");
+            FrameSource::open(&clip, backend_for(&importer).expect("backend"), 0.0, false)
+                .expect("open vfr");
         let mut player_vfr = Player::new(
             make_passes(
                 &gpu,
@@ -756,7 +757,8 @@ mod tests {
         }
 
         let source_gop =
-            FrameSource::open(&clip, backend_for(&importer), 1.0, false).expect("open gop");
+            FrameSource::open(&clip, backend_for(&importer).expect("backend"), 1.0, false)
+                .expect("open gop");
         let mut player_gop = Player::new(
             make_passes(
                 &gpu,

@@ -21,6 +21,7 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `crates/editor-core/src/journal.rs` | `v2` | pure checksummed NDJSON crash-recovery journal framing and offset replay |
 | `crates/editor-core/src/audio_dsp.rs` | `v2` | MIT biquad EQ, WSOLA time-stretch, cubic-Hermite pitch shifter, ducking envelope |
 | `crates/editor-core/src/cube.rs` | `v2` | `.cube` 1D/3D parser, Fritsch-Carlson curves LUT, gradient map LUT, and ASCII glyph atlas |
+| `crates/editor-core/src/render_plan.rs` | `v2` | content-addressed DAG `RenderGraph`, `ContentHash`, `MediaFingerprint`, and Kani cycle/order proofs |
 | `crates/editor-core/src/time.rs` | `0.1.11` | `studio/src/studio/time.ts` |
 | `crates/editor-core/src/timeline/speed.rs` | `0.1.11` | `studio/src/studio/speed/` |
 | `crates/editor-core/src/timeline/position.rs` | `0.1.11` | `studio/src/studio/speed/position.ts` |
@@ -53,11 +54,14 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `crates/editor-engine/src/api.rs` | `v2` | transport-agnostic `EngineApi`, atomic crash-recovery auto-save journal, and `StabilizationInspector` trait |
 | `crates/editor-engine/src/audio_mixer.rs` | `v2` | 48 kHz block audio mixer with LRU decoders and core DSP |
 | `crates/editor-engine/src/audio_out.rs` | `v2` | real-time `cpal` + lock-free SPSC `ringbuf` audio output and master A/V clock |
+| `crates/editor-engine/src/disk_cache.rs` | `v2` | checksummed persistent LRU SSD render-frame disk cache (`VECF0001`, atomic temp+rename) |
+| `crates/editor-engine/src/render_graph/` | `v2` | demand-driven DAG executor and two-tier VRAM + SSD node result cache |
 | `crates/editor-ffmpeg-sys/` | `v2` | |
 | `crates/editor-lottie/` | `v2` | the player around `dotlottie-rs` (MIT, with ThorVG, MIT), pinned to the commit 0.1.11's `dotlottie-web` bundles |
 | `crates/editor-text/` | `v2` | WOFF read, text shaped by `harfrust` and outlined by `skrifa` (MIT/Apache-2.0); the rules it keeps (ligatures off under letter-spacing, the metrics' rounding, Chrome's fixed-point advances and word-by-word shaping) read from 0.1.11's page; `gpos_space.rs` written here, following HarfBuzz's `hb_ot_layout_lookup_collect_glyphs` semantics (no code copied; HarfBuzz is MIT) and checked against its results on every catalogue face |
 | `crates/editor-gpu/` | `v2` | device, interop, colour (the one-pass staging included), stage seam, viewport (from Gate A3's harness, v2 code) |
 | `crates/editor-gpu/src/input_color.rs` | `v2` | extensible `InputColorSpace` + `ColorSpaceRegistry` hook with built-in color-space standards |
+| `crates/editor-gpu/tests/wgsl_validate.rs` | `v2` | CPU `naga` WGSL parser/validator and 16-byte uniform layout alignment checks |
 | `crates/editor-gpu/src/scopes/` | `0.1.11` | `studio/src/infrastructure/gpu-scopes/` concepts rebuilt natively on pre-blit half-float frames |
 | `crates/editor-gpu/src/effects/flow.rs` | `0.1.11` | `studio/src/studio/optical-flow/` (dispatches and uniforms transliterated) |
 | `crates/editor-gpu/src/effects/blur.rs` | `0.1.11` | `studio/src/studio/motion-blur/vector-stage.ts` |

@@ -194,12 +194,8 @@ impl AudioOutput {
         let thread = thread::Builder::new()
             .name("engine audio".into())
             .spawn(move || audio_thread(plan, files, rx, thread_clock, force_headless))
-            .expect("spawn audio thread");
-        Self {
-            tx,
-            clock,
-            thread: Some(thread),
-        }
+            .ok();
+        Self { tx, clock, thread }
     }
 
     pub fn clock(&self) -> &Arc<AudioClock> {
@@ -444,7 +440,9 @@ fn consume_48k_stereo(
         {
             break;
         }
-        let frame = cons.try_pop().expect("peeked frame");
+        let Some(frame) = cons.try_pop() else {
+            break;
+        };
         played_epoch = Some(frame.epoch);
         last_next_sample = Some(frame.next_sample);
         data[written * 2] = frame.l;
@@ -502,7 +500,10 @@ fn consume_resampled(
                 None => active_ep = Some(front.epoch),
                 Some(_) => {}
             }
-            dst[count] = cons.try_pop().expect("peeked frame");
+            let Some(frame) = cons.try_pop() else {
+                break;
+            };
+            dst[count] = frame;
             count += 1;
         }
         (count, active_ep)

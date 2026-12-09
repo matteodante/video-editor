@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use editor_core::project::Project;
 use editor_engine::kits::{Effects, Texts, Transitions};
 use editor_engine::scene::{FrameDrawer, place};
@@ -185,6 +187,7 @@ fn product_kits_draw_text_motion_captions_vello_shapes_and_mask_transitions_at_p
 
     let drawer = FrameDrawer {
         device: &gpu.device,
+        queue: Some(&gpu.queue),
         compositor: &compositor,
         format: CANVAS,
         project: &project,
@@ -196,6 +199,7 @@ fn product_kits_draw_text_motion_captions_vello_shapes_and_mask_transitions_at_p
         effects: Some(&effect_kit),
         pin: None,
         video: None,
+        node_cache: None,
     };
 
     let size = (320u32, 180u32);
@@ -443,6 +447,7 @@ fn unlocked_gpu_combinations_render_cleanly() {
     let no_pic = |_: &str| -> Option<(&Picture, (u32, u32))> { None };
     let drawer = FrameDrawer {
         device: &gpu.device,
+        queue: Some(&gpu.queue),
         compositor: &compositor,
         format: CANVAS,
         project: &project,
@@ -454,6 +459,7 @@ fn unlocked_gpu_combinations_render_cleanly() {
         effects: Some(&effect_kit),
         pin: Some(&pin),
         video: None,
+        node_cache: None,
     };
 
     let size = (320u32, 180u32);
@@ -533,6 +539,7 @@ fn render_project_frame(json: &str, frame: i64, size: (u32, u32)) -> (Vec<u8>, u
     let no_pic = |_: &str| -> Option<(&Picture, (u32, u32))> { None };
     let drawer = FrameDrawer {
         device: &gpu.device,
+        queue: Some(&gpu.queue),
         compositor: &compositor,
         format: CANVAS,
         project: &project,
@@ -544,6 +551,7 @@ fn render_project_frame(json: &str, frame: i64, size: (u32, u32)) -> (Vec<u8>, u
         effects: Some(&effect_kit),
         pin: Some(&pin),
         video: None,
+        node_cache: None,
     };
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
     let placed = drawer

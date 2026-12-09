@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use editor_core::text::{Font, HAlign, Measurer, Span, TextStyle, VAlign, layout};
 use serde_json::Value;
 

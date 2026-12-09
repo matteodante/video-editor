@@ -438,9 +438,11 @@ fn check_boundaries() -> ExitCode {
     problems.extend(origin_problems(&root));
     // 8. Windows-safe dynamic imports in scripts
     problems.extend(script_problems(&root));
-    // 9. No LGPL licence or downstream branding leaks in the tracked files
+    // 9. Frame-loop texture allocation ban (PR-09: only audited pool/init/upload modules may call .create_texture)
+    problems.extend(create_texture_problems(&root));
+    // 10. No LGPL licence or downstream branding leaks in the tracked files
     problems.extend(leak_problems(&root));
-    // 10. No private references
+    // 11. No private references
     problems.extend(private_refs::problems(&root, &[]));
     if problems.is_empty() {
         println!("check-boundaries: {} packages, no problem", packages.len());
@@ -766,6 +768,69 @@ fn leak_problems(root: &Path) -> Vec<String> {
                     ));
                 }
             }
+        }
+    }
+    problems
+}
+
+const CREATE_TEXTURE_ALLOWLIST: &[&str] = &[
+    "crates/editor-engine/src/api.rs",
+    "crates/editor-engine/src/export.rs",
+    "crates/editor-engine/src/playback.rs",
+    "crates/editor-engine/src/player.rs",
+    "crates/editor-engine/src/pool.rs",
+    "crates/editor-engine/src/proxy.rs",
+    "crates/editor-engine/src/retime.rs",
+    "crates/editor-engine/src/video.rs",
+    "crates/editor-gpu/src/color.rs",
+    "crates/editor-gpu/src/compositing/mod.rs",
+    "crates/editor-gpu/src/effect_chain/mod.rs",
+    "crates/editor-gpu/src/effects/blur.rs",
+    "crates/editor-gpu/src/input_color.rs",
+    "crates/editor-gpu/src/pool.rs",
+    "crates/editor-gpu/src/scopes/mod.rs",
+    "crates/editor-gpu/src/stage.rs",
+    "crates/editor-gpu/src/transitions/mod.rs",
+    "crates/editor-gpu/src/viewport/iosurface.rs",
+];
+
+fn create_texture_problems(ve_root: &Path) -> Vec<String> {
+    fn walk_rs(dir: &Path, out: &mut Vec<PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk_rs(&path, out);
+            } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
+                out.push(path);
+            }
+        }
+    }
+    let mut files = Vec::new();
+    for dir in ["crates/editor-engine/src", "crates/editor-gpu/src"] {
+        walk_rs(&ve_root.join(dir), &mut files);
+    }
+    files.sort();
+    let mut problems = Vec::new();
+    for file in files {
+        let Ok(rel_path) = file.strip_prefix(ve_root) else {
+            continue;
+        };
+        let rel = rel_path.to_string_lossy().replace('\\', "/");
+        if CREATE_TEXTURE_ALLOWLIST.contains(&rel.as_str()) {
+            continue;
+        }
+        let Ok(code) = std::fs::read_to_string(&file) else {
+            continue;
+        };
+        let prod = code.split("#[cfg(test)]").next().unwrap_or(&code);
+        let stripped = strip_comments(prod);
+        if stripped.contains(".create_texture(") {
+            problems.push(format!(
+                "{rel} calls `.create_texture(` outside audited init/pool/upload modules"
+            ));
         }
     }
     problems

@@ -141,18 +141,20 @@ pub fn generate_proxy(
         let compositor = Compositor::new(&gpu.device, wgpu::TextureFormat::Rgba16Float);
         let linear_to_yuv = LinearToYuv::new(&gpu.device);
 
-        let make_backend = || {
+        let make_backend = || -> Result<EncodeBackend, String> {
             #[cfg(target_os = "macos")]
             {
-                EncodeBackend::VideoToolbox
+                Ok(EncodeBackend::VideoToolbox)
             }
             #[cfg(windows)]
             {
-                EncodeBackend::Nvenc(crate::source::d3d11_device(&importer))
+                Ok(EncodeBackend::Nvenc(crate::source::d3d11_device(
+                    &importer,
+                )?))
             }
         };
         let h264_settings = EncodeSettings {
-            backend: make_backend(),
+            backend: make_backend()?,
             codec: EncodeCodec::H264Nv12,
             width: target_w,
             height: target_h,
@@ -169,7 +171,7 @@ pub fn generate_proxy(
                 Err(_) => {
                     let _ = std::fs::remove_file(&tmp);
                     let hevc_settings = EncodeSettings {
-                        backend: make_backend(),
+                        backend: make_backend()?,
                         codec: EncodeCodec::HevcMain10,
                         ..h264_settings
                     };
@@ -186,7 +188,8 @@ pub fn generate_proxy(
 
         let out_info = FrameInfo {
             pts: 0,
-            time_base: Rational::new(rate.den, rate.num).expect("a time base"),
+            time_base: Rational::new(rate.den, rate.num)
+                .ok_or_else(|| "invalid time base".to_string())?,
             width: target_w,
             height: target_h,
             format: out_pix_fmt,
@@ -331,19 +334,16 @@ pub fn generate_proxy(
             let in_lease =
                 import(&importer, &gpu.device, &gpu.queue, frame).map_err(|e| e.to_string())?;
 
-            let linear_tex = match &src_tex {
-                Some((w, h, _)) if *w == info.width && *h == info.height => {
-                    &src_tex.as_ref().unwrap().2
-                }
-                _ => {
-                    let t = YuvToLinear::output_texture(
-                        &gpu.device,
-                        &info,
-                        wgpu::TextureUsages::TEXTURE_BINDING,
-                    );
-                    src_tex = Some((info.width, info.height, t));
-                    &src_tex.as_ref().unwrap().2
-                }
+            if !matches!(&src_tex, Some((w, h, _)) if *w == info.width && *h == info.height) {
+                let t = YuvToLinear::output_texture(
+                    &gpu.device,
+                    &info,
+                    wgpu::TextureUsages::TEXTURE_BINDING,
+                );
+                src_tex = Some((info.width, info.height, t));
+            }
+            let Some((_, _, linear_tex)) = &src_tex else {
+                return Err("proxy source texture missing".to_string());
             };
             let src_pic = Picture::from_view(linear_tex.create_view(&Default::default()));
 

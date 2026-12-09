@@ -7,7 +7,9 @@ use editor_core::commands::{COMMAND_CATALOG, Command, SessionDelta, SessionError
 use editor_core::lottie::LottieTiming;
 use editor_core::project::{Content, Project};
 use editor_core::session::Session;
+use editor_engine::disk_cache::{DEFAULT_DISK_CACHE_QUOTA_BYTES, DiskCacheConfig};
 use editor_engine::lottie::LottieKit;
+use editor_engine::render_graph::TwoTierNodeCache;
 use editor_engine::scene::{FrameDrawer, VideoKit, place};
 use editor_engine::source::{self, Policy, backend_for};
 use editor_engine::video::Videos;
@@ -238,25 +240,30 @@ fn main() -> ExitCode {
             )),
         },
         Some("render") if args.len() >= 2 => match (flag("--frame"), flag("--out")) {
-            (Some(n), Some(out)) => match n.parse::<i64>() {
-                Ok(n) => {
-                    let omit_guide = args.iter().any(|a| a == "--export");
-                    media_flags(&args)
-                        .and_then(|media| {
-                            render(
-                                Path::new(&args[1]),
-                                n,
-                                &PathBuf::from(out),
-                                &media,
-                                omit_guide,
-                            )
-                        })
-                        .map_err(CliError::from)
-                }
-                Err(_) => Err(CliError::from(format!(
-                    "--frame wants a whole frame, got {n:?}"
-                ))),
-            },
+            (Some(n), Some(out)) => (|| -> Result<(), String> {
+                let frame = n
+                    .parse::<i64>()
+                    .map_err(|_| format!("--frame wants a whole frame, got {n:?}"))?;
+                let omit_guide = args.iter().any(|a| a == "--export");
+                let cache_dir = flag("--cache-dir").map(PathBuf::from);
+                let cache_quota_mb = flag("--cache-quota-mb")
+                    .map(|v| {
+                        v.parse::<u64>()
+                            .map_err(|_| format!("--cache-quota-mb wants MB integer, got {v:?}"))
+                    })
+                    .transpose()?;
+                let media = media_flags(&args)?;
+                render(
+                    Path::new(&args[1]),
+                    frame,
+                    &PathBuf::from(out),
+                    &media,
+                    omit_guide,
+                    cache_dir.as_deref(),
+                    cache_quota_mb,
+                )
+            })()
+            .map_err(CliError::from),
             _ => Err(CliError::from(
                 "render needs --frame <n> and --out <file.png>",
             )),
@@ -467,6 +474,8 @@ fn render(
     out: &Path,
     media: &HashMap<String, PathBuf>,
     omit_guide_layers: bool,
+    cache_dir: Option<&Path>,
+    cache_quota_mb: Option<u64>,
 ) -> Result<(), String> {
     let json = std::fs::read_to_string(project_file)
         .map_err(|e| format!("{}: {e}", project_file.display()))?;
@@ -529,7 +538,6 @@ fn render(
         stages: None,
         queue: Some(&gpu.queue),
         retime: Some(&retime),
-        source_cache: None,
     };
     let picture_of = |id: &str| pictures.get(id).map(|(p, s)| (p, *s));
     let compositor = Compositor::new(&gpu.device, format);
@@ -547,8 +555,20 @@ fn render(
         editor_engine::kits::Transitions::with_pool(&gpu.device, format, pool.clone())?;
     let transition_kit = transitions.kit();
     let pin = editor_gpu::compositing::pin::PinWarper::with_pool(&gpu.device, format, pool);
+    let node_cache = cache_dir
+        .map(|dir| {
+            let quota_bytes = cache_quota_mb
+                .map(|mb| mb.saturating_mul(1024 * 1024))
+                .unwrap_or(DEFAULT_DISK_CACHE_QUOTA_BYTES);
+            TwoTierNodeCache::open(
+                256 * 1024 * 1024,
+                Some(DiskCacheConfig::with_dir(dir, quota_bytes)),
+            )
+        })
+        .transpose()?;
     let drawer = FrameDrawer {
         device: &gpu.device,
+        queue: Some(&gpu.queue),
         compositor: &compositor,
         format,
         project: &project,
@@ -560,13 +580,16 @@ fn render(
         effects: Some(&effect_kit),
         pin: Some(&pin),
         video: Some(&kit),
+        node_cache: node_cache.as_ref(),
     };
+    let (width, height) = (project.width, project.height);
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
-    let placed = match if omit_guide_layers {
-        drawer.layers_for_export(&mut encoder, frame)
-    } else {
-        drawer.layers(&mut encoder, frame)
-    } {
+    let (placed, mut diag) = match drawer.layers_with_diagnostics(
+        &mut encoder,
+        frame,
+        (width, height),
+        omit_guide_layers,
+    ) {
         Ok(p) => p,
         Err(e) => {
             drop(encoder);
@@ -574,7 +597,6 @@ fn render(
             return Err(format!("frame {frame}: {e}"));
         }
     };
-    let (width, height) = (project.width, project.height);
     let canvas = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("canvas"),
         size: wgpu::Extent3d {
@@ -618,6 +640,21 @@ fn render(
     );
     gpu.queue.submit([encoder.finish()]);
     videos.retire(&gpu.queue);
+    if let Some(cache) = &node_cache {
+        cache.flush_pending_disk_writes(&gpu.device)?;
+        let (vram_bytes, ssd_bytes) = cache.snapshot_sizes();
+        diag.vram_bytes = vram_bytes;
+        diag.ssd_bytes = ssd_bytes;
+        eprintln!(
+            "render-cache: {{\"totalNodes\":{},\"vramHits\":{},\"ssdHits\":{},\"renderedNodes\":{},\"vramBytes\":{},\"ssdBytes\":{}}}",
+            diag.total_nodes,
+            diag.vram_hits,
+            diag.ssd_hits,
+            diag.rendered_nodes,
+            diag.vram_bytes,
+            diag.ssd_bytes
+        );
+    }
     let data = map_read_buffer(&gpu.device, &buffer)?;
     let mut pixels = Vec::with_capacity((width * height * 4) as usize);
     for y in 0..height {
@@ -853,8 +890,8 @@ fn frame(
 ) -> Result<(), String> {
     let gpu = Gpu::new(false)?;
     let importer = Importer::new(&gpu).map_err(|e| e.0)?;
-    let mut decoder =
-        VideoDecoder::open(path, backend_for(&importer)).map_err(|e| e.to_string())?;
+    let backend = backend_for(&importer)?;
+    let mut decoder = VideoDecoder::open(path, backend).map_err(|e| e.to_string())?;
     let decoded = decoder
         .frame_at(at)
         .map_err(|e| e.to_string())?

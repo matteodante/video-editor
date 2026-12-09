@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use editor_core::effects::{BATCH_UNIFORM_SIZE, Effect, Param, Pass, passes, uniforms};
 use serde_json::Value;
 use std::collections::BTreeMap;

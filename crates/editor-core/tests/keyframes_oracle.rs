@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use editor_core::keyframes::{
     ItemKeyframes, UnifiedKeyframe, animated_crop, apply_easing, apply_easing_config, interpolate,
     interpolate_vector,

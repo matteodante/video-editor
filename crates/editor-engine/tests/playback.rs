@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use editor_core::time::Rate;
 use editor_core::timeline::position::ClipTiming;
 use editor_engine::plan::{ClipPlayback, FramePlan};
@@ -111,7 +113,7 @@ impl Rig {
 fn the_clip_decodes_frame_k_at_k_thirtieths_of_a_second() {
     let gpu = Gpu::new(false).expect("the GPU");
     let importer = Importer::new(&gpu).expect("the importer");
-    let mut decoder = VideoDecoder::open(&clip(), backend_for(&importer))
+    let mut decoder = VideoDecoder::open(&clip(), backend_for(&importer).expect("backend"))
         .expect("the platform's decoder opens the clip");
     let mut k = 0;
     while let Some(frame) = decoder.next_frame().expect("decode") {

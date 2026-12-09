@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use editor_core::project::Project;
 use editor_engine::playback::{Playback, ProjectSetup, live_threads};
 use editor_engine::schedule::Request;
@@ -194,6 +196,7 @@ fn plays_across_six_distinct_clip_cuts_with_retime_and_adjustment_layer_without_
             pictures: HashMap::new(),
             size: Some((256, 144)),
             stage_provider: None,
+            disk_cache: None,
         },
         presenter,
         move |delivered| {

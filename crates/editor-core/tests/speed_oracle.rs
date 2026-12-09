@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use editor_core::time::{Rate, exact_speed};
 use editor_core::timeline::speed::{Ease, EaseSlice, SpeedCurve, SpeedKey};
 use serde_json::Value;

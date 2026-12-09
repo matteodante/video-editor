@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use editor_core::expression::{Context, Value, evaluate};
 use serde_json::Value as Json;
 

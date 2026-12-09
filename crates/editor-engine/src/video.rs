@@ -113,9 +113,9 @@ impl LookaheadWorker {
                 let (lock, cv) = &*thread_shared;
                 loop {
                     let job = {
-                        let mut st = lock.lock().unwrap();
+                        let mut st = lock.lock().unwrap_or_else(|e| e.into_inner());
                         while !st.stop && st.pending.is_empty() {
-                            st = cv.wait(st).unwrap();
+                            st = cv.wait(st).unwrap_or_else(|e| e.into_inner());
                         }
                         if st.stop {
                             return;
@@ -133,7 +133,7 @@ impl LookaheadWorker {
                         job.start_seconds,
                         surface_cap,
                     );
-                    let mut st = lock.lock().unwrap();
+                    let mut st = lock.lock().unwrap_or_else(|e| e.into_inner());
                     st.in_flight.remove(&job.key);
                     if st.stop {
                         drop(opened);
@@ -171,7 +171,7 @@ impl LookaheadWorker {
 
     fn enqueue(&self, key: String, path: PathBuf, start_seconds: f64) {
         let (lock, cv) = &*self.shared;
-        let mut st = lock.lock().unwrap();
+        let mut st = lock.lock().unwrap_or_else(|e| e.into_inner());
         if st.stop
             || st.in_flight.contains(&key)
             || st
@@ -198,7 +198,7 @@ impl LookaheadWorker {
 
     fn take_ready(&self, key: &str, path: &Path) -> Option<PrewarmedStream> {
         let (lock, _) = &*self.shared;
-        let mut st = lock.lock().unwrap();
+        let mut st = lock.lock().unwrap_or_else(|e| e.into_inner());
         if st.ready.get(key).is_some_and(|entry| entry.path == path) {
             st.ready.remove(key)
         } else {
@@ -209,14 +209,14 @@ impl LookaheadWorker {
 
     fn clear_media(&self, media_prefix: &str) {
         let (lock, _) = &*self.shared;
-        let mut st = lock.lock().unwrap();
+        let mut st = lock.lock().unwrap_or_else(|e| e.into_inner());
         st.pending.retain(|j| !j.key.starts_with(media_prefix));
         st.ready.retain(|k, _| !k.starts_with(media_prefix));
     }
 
     fn clear_all(&self) {
         let (lock, _) = &*self.shared;
-        let mut st = lock.lock().unwrap();
+        let mut st = lock.lock().unwrap_or_else(|e| e.into_inner());
         st.pending.clear();
         st.ready.clear();
     }
@@ -226,7 +226,7 @@ impl Drop for LookaheadWorker {
     fn drop(&mut self) {
         {
             let (lock, cv) = &*self.shared;
-            let mut st = lock.lock().unwrap();
+            let mut st = lock.lock().unwrap_or_else(|e| e.into_inner());
             st.stop = true;
             st.pending.clear();
             st.ready.clear();
@@ -458,13 +458,12 @@ impl<'a> Videos<'a> {
         if jobs.is_empty() {
             return;
         }
+        let Ok(backend) = backend_for(self.importer) else {
+            return;
+        };
         let mut worker_slot = self.lookahead.borrow_mut();
         let worker = worker_slot.get_or_insert_with(|| {
-            LookaheadWorker::new(
-                backend_for(self.importer),
-                self.policy,
-                self.decoder_surface_cap,
-            )
+            LookaheadWorker::new(backend, self.policy, self.decoder_surface_cap)
         });
         for (key, path, start_seconds) in jobs {
             worker.enqueue(key, path, start_seconds);
@@ -779,8 +778,9 @@ impl<'a> Videos<'a> {
             } else {
                 let file_path =
                     file.ok_or_else(|| format!("the media `{cache_key}` has no file"))?;
+                let backend = backend_for(self.importer)?;
                 let (forward, shown) = open_at_with_surface_cap(
-                    backend_for(self.importer),
+                    backend,
                     file_path,
                     self.policy,
                     seconds,
@@ -803,7 +803,9 @@ impl<'a> Videos<'a> {
             }
         }
 
-        let stream = streams.get_mut(&key).expect("stream present");
+        let Some(stream) = streams.get_mut(&key) else {
+            return Err(format!("the media `{cache_key}` stream was not inserted"));
+        };
         stream.last_used = tick;
 
         let decoded =

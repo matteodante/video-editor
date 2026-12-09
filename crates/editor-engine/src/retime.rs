@@ -87,7 +87,8 @@ impl RetimeState {
             let blur = VectorBlur::new(device, format, frame_size, flow.flow_size);
             self.passes.push((key, (flow, blur)));
         }
-        &self.passes.last().expect("inserted pass entry").1
+        let idx = self.passes.len().saturating_sub(1);
+        &self.passes[idx].1
     }
 
     fn get_or_measure_gap(
@@ -101,8 +102,9 @@ impl RetimeState {
     ) -> Rc<GapFlow> {
         if let Some(pos) = self.gaps.iter().position(|(k, _)| *k == key) {
             let entry = self.gaps.remove(pos);
+            let hit = entry.1.clone();
             self.gaps.push(entry);
-            return self.gaps.last().expect("hit gap entry").1.clone();
+            return hit;
         }
         let pass_key = (key.size.0.max(1), key.size.1.max(1), key.high_detail);
         let reuse = self.spare_gaps.get_mut(&pass_key).and_then(Vec::pop);
@@ -131,8 +133,9 @@ impl RetimeState {
     fn get_staged(&mut self, key: &StagedCacheKey) -> Option<StagedSource> {
         let pos = self.staged.iter().position(|(k, _)| k == key)?;
         let entry = self.staged.remove(pos);
+        let hit = entry.1.clone();
         self.staged.push(entry);
-        Some(self.staged.last().expect("hit staged entry").1.clone())
+        Some(hit)
     }
 
     fn insert_staged(&mut self, key: StagedCacheKey, val: StagedSource) {
@@ -667,7 +670,9 @@ impl RetimePasses {
             let count = active.len();
             for (i, s) in active.iter().enumerate() {
                 let st = &staged[&s.source_frame];
-                let tex = st.tex().expect("checked tex presence");
+                let Some(tex) = st.tex() else {
+                    return Err("missing staged video texture".into());
+                };
                 let step = if count == 1 {
                     GatherStep::Only
                 } else if i == 0 {
@@ -871,7 +876,6 @@ mod tests {
                 stages: None,
                 queue: Some(&gpu.queue),
                 retime: Some(retime),
-                source_cache: None,
             };
             let lotties = crate::lottie::LottieKit::new(HashMap::new());
             let lottie_frames = |id: &str,
@@ -883,6 +887,7 @@ mod tests {
             };
             let drawer = FrameDrawer {
                 device: &gpu.device,
+                queue: Some(&gpu.queue),
                 compositor: &compositor,
                 format,
                 project: &project,
@@ -894,6 +899,7 @@ mod tests {
                 effects: None,
                 pin: None,
                 video: Some(&kit),
+                node_cache: None,
             };
             let canvas = gpu.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("retime fast ramp test"),

@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use editor_core::project::Project;
 use editor_engine::playback::{Delivered, Playback, ProjectSetup, ScopeDelivered};
 use editor_engine::schedule::{Request, Span};
@@ -170,6 +172,7 @@ fn a_project_plays_every_frame_in_order_each_the_frame_a_seek_shows() {
             pictures: HashMap::new(),
             size: None,
             stage_provider: None,
+            disk_cache: None,
         },
         presenter,
         move |frame| {
@@ -229,6 +232,7 @@ fn a_span_plays_at_its_rate_to_its_out_point_and_loops() {
             pictures: HashMap::new(),
             size: None,
             stage_provider: None,
+            disk_cache: None,
         },
         presenter,
         move |frame| {
@@ -287,6 +291,7 @@ fn offline_media_renders_slate_and_recovers_on_relink() {
             pictures: HashMap::new(),
             size: None,
             stage_provider: None,
+            disk_cache: None,
         },
         presenter,
         move |frame| {
@@ -472,6 +477,7 @@ fn single_frame_loop_and_paused_scope_or_proxy_updates_work_cleanly() {
             pictures: HashMap::new(),
             size: None,
             stage_provider: None,
+            disk_cache: None,
         },
         presenter,
         Arc::new(editor_gpu::color::ColorSpaceRegistry::with_defaults()),

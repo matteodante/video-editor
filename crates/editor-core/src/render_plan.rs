@@ -1,0 +1,2117 @@
+use crate::effects::{Effect, Param};
+use crate::graph::{Binding, Reference};
+use crate::keyframes::{Easing, ItemKeyframes, KeyframeLane};
+use crate::pin::CornerPin;
+use crate::project::{
+    AdjustmentLayer, AutoOrientMode, ClipLook, Content, Draw, EmbeddedAudio, Layer, LayerStyle,
+    MaskBooleanMode, MaskLayer, MaskShapeKind, MotionBlurSpec, Project, ShadowPiece, ShadowRange,
+    StabilizationSettings, Timeline, Transform3D, TransitionDraw, TriangleDirection,
+};
+use crate::shape::ShapeStyle;
+use crate::subtitle::SubtitleSegment;
+use crate::text::TextStyle;
+use crate::timeline::motion_blur::SmoothSlowMotion;
+use crate::timeline::video::source_seconds;
+use crate::transforms::{CropSettings, TransformOverride, TransformProperties};
+use crate::transitions::{Property as TransitionProperty, Timing as TransitionTiming};
+use editor_types::layer::StrokePosition;
+use editor_types::property::PropertyValue;
+use editor_types::text::{StrokeCap, StrokeJoin};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::fmt;
+
+/// Deterministic 256-bit Merkle content hash for a [`RenderNode`].
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ContentHash(pub [u8; 32]);
+
+impl ContentHash {
+    pub const ZERO: Self = Self([0u8; 32]);
+
+    pub fn to_hex(&self) -> String {
+        const HEX: &[u8; 16] = b"0123456789abcdef";
+        let mut out = String::with_capacity(64);
+        for byte in self.0 {
+            out.push(HEX[(byte >> 4) as usize] as char);
+            out.push(HEX[(byte & 0x0f) as usize] as char);
+        }
+        out
+    }
+
+    pub fn from_hex(s: &str) -> Option<Self> {
+        let bytes = s.as_bytes();
+        if bytes.len() != 64 {
+            return None;
+        }
+        let mut out = [0u8; 32];
+        let (chunks, _) = bytes.as_chunks::<2>();
+        for (idx, pair) in chunks.iter().enumerate() {
+            let hi = hex_nibble(pair[0])?;
+            let lo = hex_nibble(pair[1])?;
+            out[idx] = (hi << 4) | lo;
+        }
+        Some(Self(out))
+    }
+}
+
+fn hex_nibble(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+impl fmt::Debug for ContentHash {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "ContentHash({})", self.to_hex())
+    }
+}
+
+impl fmt::Display for ContentHash {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.to_hex())
+    }
+}
+
+/// Host file fingerprint passed cleanly across the pure `editor-core` boundary.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MediaFingerprint {
+    pub path: String,
+    pub byte_len: u64,
+    pub modified_unix_secs: u64,
+    pub modified_nanos: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct RenderNodeId(pub usize);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RenderGraphError {
+    EmptyGraph,
+    MissingRoot,
+    InvalidEdge {
+        from: RenderNodeId,
+        to: RenderNodeId,
+    },
+    CycleDetected,
+    CompositionCycle {
+        composition_id: String,
+    },
+}
+
+impl fmt::Display for RenderGraphError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::EmptyGraph => f.write_str("render graph has no nodes"),
+            Self::MissingRoot => f.write_str("render graph has no root output node"),
+            Self::InvalidEdge { from, to } => {
+                write!(f, "invalid edge from node {} to {}", from.0, to.0)
+            }
+            Self::CycleDetected => f.write_str("cycle detected in render graph"),
+            Self::CompositionCycle { composition_id } => {
+                write!(
+                    f,
+                    "composition `{composition_id}` recursively references itself"
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for RenderGraphError {}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum RenderNodeKind {
+    Layer {
+        comp_id: Option<String>,
+        draw_index: usize,
+        layer_id: String,
+        frame: i64,
+        omit_guide_layers: bool,
+        subcomp_root: Option<RenderNodeId>,
+        has_effects: bool,
+    },
+    Transition {
+        comp_id: Option<String>,
+        draw_index: usize,
+        transition_id: String,
+        frame: i64,
+        omit_guide_layers: bool,
+    },
+    CompositePrefix {
+        comp_id: Option<String>,
+        inputs: Vec<RenderNodeId>,
+        canvas: (u32, u32),
+        background: Option<[u8; 3]>,
+    },
+    Adjustment {
+        comp_id: Option<String>,
+        draw_index: usize,
+        adjustment_id: String,
+        input: RenderNodeId,
+        frame: i64,
+    },
+    Output {
+        comp_id: Option<String>,
+        inputs: Vec<RenderNodeId>,
+        canvas: (u32, u32),
+    },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct RenderNode {
+    pub id: RenderNodeId,
+    pub kind: RenderNodeKind,
+    pub deps: Vec<RenderNodeId>,
+    pub hash: ContentHash,
+    pub cacheable: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct RenderGraph {
+    pub nodes: Vec<RenderNode>,
+    pub root: Option<RenderNodeId>,
+    pub canvas: (u32, u32),
+    pub format_tag: u32,
+}
+
+impl RenderGraph {
+    pub fn node(&self, id: RenderNodeId) -> Option<&RenderNode> {
+        self.nodes.get(id.0)
+    }
+
+    /// Validates DAG acyclicity, valid edge indices, and root presence via Kahn's algorithm,
+    /// returning dependency-before-dependent topological order.
+    pub fn validate(&self) -> Result<Vec<RenderNodeId>, RenderGraphError> {
+        let count = self.nodes.len();
+        if count == 0 {
+            return Err(RenderGraphError::EmptyGraph);
+        }
+        let Some(root) = self.root else {
+            return Err(RenderGraphError::MissingRoot);
+        };
+        if root.0 >= count {
+            return Err(RenderGraphError::MissingRoot);
+        }
+
+        let mut indegree = vec![0usize; count];
+        let mut dependents: Vec<Vec<usize>> = vec![Vec::new(); count];
+
+        for (idx, node) in self.nodes.iter().enumerate() {
+            if node.id.0 != idx {
+                return Err(RenderGraphError::InvalidEdge {
+                    from: node.id,
+                    to: RenderNodeId(idx),
+                });
+            }
+            for &dep in &node.deps {
+                if dep.0 >= count {
+                    return Err(RenderGraphError::InvalidEdge {
+                        from: node.id,
+                        to: dep,
+                    });
+                }
+                if dep == node.id {
+                    return Err(RenderGraphError::CycleDetected);
+                }
+                indegree[idx] = indegree[idx].saturating_add(1);
+                dependents[dep.0].push(idx);
+            }
+        }
+
+        let mut queue = VecDeque::new();
+        for (idx, &deg) in indegree.iter().enumerate() {
+            if deg == 0 {
+                queue.push_back(idx);
+            }
+        }
+
+        let mut order = Vec::with_capacity(count);
+        while let Some(curr) = queue.pop_front() {
+            order.push(RenderNodeId(curr));
+            for &next in &dependents[curr] {
+                if let Some(d) = indegree.get_mut(next) {
+                    *d = d.saturating_sub(1);
+                    if *d == 0 {
+                        queue.push_back(next);
+                    }
+                }
+            }
+        }
+
+        if order.len() != count {
+            return Err(RenderGraphError::CycleDetected);
+        }
+        Ok(order)
+    }
+}
+
+/// Compiles a validated acyclic DAG [`RenderGraph`] for `project` at `frame` and output `size`.
+pub fn compile_render_graph(
+    project: &Project,
+    frame: i64,
+    size: (u32, u32),
+    format_tag: u32,
+    omit_guide_layers: bool,
+    media_fingerprints: &HashMap<String, MediaFingerprint>,
+) -> Result<RenderGraph, RenderGraphError> {
+    let mut builder = GraphBuilder {
+        project,
+        format_tag,
+        omit_guide_layers,
+        media_fingerprints,
+        nodes: Vec::new(),
+        active_comps: HashSet::new(),
+    };
+    let logical = (f64::from(project.width), f64::from(project.height));
+    let root = builder.compile_scene(
+        None,
+        &project.timeline,
+        frame,
+        size,
+        logical,
+        project.fps,
+        Some(project.background),
+    )?;
+    let graph = RenderGraph {
+        nodes: builder.nodes,
+        root: Some(root),
+        canvas: size,
+        format_tag,
+    };
+    graph.validate()?;
+    Ok(graph)
+}
+
+struct GraphBuilder<'a> {
+    project: &'a Project,
+    format_tag: u32,
+    omit_guide_layers: bool,
+    media_fingerprints: &'a HashMap<String, MediaFingerprint>,
+    nodes: Vec<RenderNode>,
+    active_comps: HashSet<String>,
+}
+
+impl<'a> GraphBuilder<'a> {
+    fn push_node(
+        &mut self,
+        kind: RenderNodeKind,
+        deps: Vec<RenderNodeId>,
+        hash: ContentHash,
+        cacheable: bool,
+    ) -> RenderNodeId {
+        let id = RenderNodeId(self.nodes.len());
+        self.nodes.push(RenderNode {
+            id,
+            kind,
+            deps,
+            hash,
+            cacheable,
+        });
+        id
+    }
+
+    fn node_hash(&self, id: RenderNodeId) -> ContentHash {
+        self.nodes.get(id.0).map_or(ContentHash::ZERO, |n| n.hash)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn compile_scene(
+        &mut self,
+        comp_id: Option<&str>,
+        timeline: &Timeline,
+        frame: i64,
+        canvas: (u32, u32),
+        logical: (f64, f64),
+        fps: f64,
+        background: Option<[u8; 3]>,
+    ) -> Result<RenderNodeId, RenderGraphError> {
+        let draws = if self.omit_guide_layers {
+            timeline.draws_for_export(frame)
+        } else {
+            timeline.draws_at(frame)
+        };
+        let mut active_draws: Vec<RenderNodeId> = Vec::new();
+        for (draw_index, draw) in draws.iter().enumerate() {
+            match draw {
+                Draw::Layer(layer) => {
+                    if let Some(node_id) = self.compile_layer(
+                        comp_id, timeline, layer, frame, canvas, logical, fps, draw_index,
+                    )? {
+                        active_draws.push(node_id);
+                    }
+                }
+                Draw::Transition(t) => {
+                    let node_id = self.compile_transition(
+                        comp_id, timeline, t, frame, canvas, logical, fps, draw_index,
+                    )?;
+                    active_draws.push(node_id);
+                }
+                Draw::Adjustment(adj) => {
+                    let effects = timeline.adjustment_effects(adj, frame);
+                    if effects.is_empty() || active_draws.is_empty() {
+                        continue;
+                    }
+                    let inputs = std::mem::take(&mut active_draws);
+                    let prefix_hash = self.hash_composite_prefix(comp_id, &inputs, canvas, None);
+                    let prefix_id = self.push_node(
+                        RenderNodeKind::CompositePrefix {
+                            comp_id: comp_id.map(str::to_owned),
+                            inputs: inputs.clone(),
+                            canvas,
+                            background: None,
+                        },
+                        inputs,
+                        prefix_hash,
+                        true,
+                    );
+                    let adj_hash = self.hash_adjustment(
+                        comp_id,
+                        adj,
+                        &effects,
+                        prefix_hash,
+                        canvas,
+                        logical,
+                        fps,
+                        frame,
+                    );
+                    let adj_id = self.push_node(
+                        RenderNodeKind::Adjustment {
+                            comp_id: comp_id.map(str::to_owned),
+                            draw_index,
+                            adjustment_id: adj.id.clone(),
+                            input: prefix_id,
+                            frame,
+                        },
+                        vec![prefix_id],
+                        adj_hash,
+                        true,
+                    );
+                    active_draws.push(adj_id);
+                }
+            }
+        }
+
+        // Factor draws[0..len-1] into a cacheable `CompositePrefix` whenever there are >= 2 draws
+        // so editing only the top draw (e.g., top title) reuses the full lower-stack cache entry.
+        let final_inputs = if active_draws.len() >= 2 {
+            let split_at = active_draws.len().saturating_sub(1);
+            let top = active_draws[split_at];
+            let lower = active_draws[..split_at].to_vec();
+            let prefix_hash = self.hash_composite_prefix(comp_id, &lower, canvas, background);
+            let prefix_id = self.push_node(
+                RenderNodeKind::CompositePrefix {
+                    comp_id: comp_id.map(str::to_owned),
+                    inputs: lower.clone(),
+                    canvas,
+                    background,
+                },
+                lower,
+                prefix_hash,
+                true,
+            );
+            vec![prefix_id, top]
+        } else {
+            active_draws
+        };
+
+        let out_hash = self.hash_output(comp_id, &final_inputs, canvas, background);
+        let root_id = self.push_node(
+            RenderNodeKind::Output {
+                comp_id: comp_id.map(str::to_owned),
+                inputs: final_inputs.clone(),
+                canvas,
+            },
+            final_inputs,
+            out_hash,
+            false,
+        );
+        Ok(root_id)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn compile_layer(
+        &mut self,
+        comp_id: Option<&str>,
+        timeline: &Timeline,
+        layer: &Layer,
+        frame: i64,
+        canvas: (u32, u32),
+        logical: (f64, f64),
+        fps: f64,
+        draw_index: usize,
+    ) -> Result<Option<RenderNodeId>, RenderGraphError> {
+        if matches!(layer.content, Content::Null) {
+            return Ok(None);
+        }
+        let mut deps = Vec::new();
+        let mut subcomp_root = None;
+        if let Content::Composition {
+            id,
+            width,
+            height,
+            source_start,
+            speed,
+            source_fps,
+        } = &layer.content
+            && let Some(comp) = self.project.compositions.get(id)
+        {
+            if self.active_comps.contains(id) {
+                return Err(RenderGraphError::CompositionCycle {
+                    composition_id: id.clone(),
+                });
+            }
+            let local = crate::compose::composition_frame(
+                *source_start,
+                frame - layer.from,
+                *speed,
+                fps,
+                source_fps.unwrap_or(comp.fps),
+            );
+            if local < 0 || local >= comp.duration_in_frames {
+                return Ok(None);
+            }
+            self.active_comps.insert(id.clone());
+            let sx = f64::from(canvas.0) / logical.0.max(1.0);
+            let sy = f64::from(canvas.1) / logical.1.max(1.0);
+            let comp_canvas = if (sx - 1.0).abs() < 1e-6 && (sy - 1.0).abs() < 1e-6 {
+                (
+                    width.round().max(2.0) as u32,
+                    height.round().max(2.0) as u32,
+                )
+            } else {
+                (
+                    (width * sx).round().max(2.0) as u32,
+                    (height * sy).round().max(2.0) as u32,
+                )
+            };
+            let comp_res = self.compile_scene(
+                Some(id),
+                &comp.timeline,
+                local,
+                comp_canvas,
+                (*width, *height),
+                comp.fps,
+                None,
+            );
+            self.active_comps.remove(id);
+            let child_root = comp_res?;
+            subcomp_root = Some(child_root);
+            deps.push(child_root);
+        }
+
+        let effects = timeline.effects_for(layer, frame);
+        let has_effects = !effects.is_empty();
+        let sub_hash = subcomp_root.map(|r| self.node_hash(r));
+        let hash = self.hash_layer(
+            comp_id, timeline, layer, &effects, frame, logical, fps, sub_hash,
+        );
+        let cacheable = has_effects
+            || subcomp_root.is_some()
+            || matches!(
+                layer.content,
+                Content::Text(_) | Content::Shape(_) | Content::Subtitle(_)
+            );
+        let node_id = self.push_node(
+            RenderNodeKind::Layer {
+                comp_id: comp_id.map(str::to_owned),
+                draw_index,
+                layer_id: layer.id.clone(),
+                frame,
+                omit_guide_layers: self.omit_guide_layers,
+                subcomp_root,
+                has_effects,
+            },
+            deps,
+            hash,
+            cacheable,
+        );
+        Ok(Some(node_id))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn compile_transition(
+        &mut self,
+        comp_id: Option<&str>,
+        timeline: &Timeline,
+        draw: &TransitionDraw<'_>,
+        frame: i64,
+        canvas: (u32, u32),
+        logical: (f64, f64),
+        fps: f64,
+        draw_index: usize,
+    ) -> Result<RenderNodeId, RenderGraphError> {
+        let mut deps = Vec::new();
+        let left_node = self.compile_layer(
+            comp_id, timeline, &draw.left, frame, canvas, logical, fps, draw_index,
+        )?;
+        let right_node = self.compile_layer(
+            comp_id,
+            timeline,
+            &draw.right,
+            frame,
+            canvas,
+            logical,
+            fps,
+            draw_index,
+        )?;
+        let left_hash = left_node.map(|id| {
+            deps.push(id);
+            self.node_hash(id)
+        });
+        let right_hash = right_node.map(|id| {
+            deps.push(id);
+            self.node_hash(id)
+        });
+        let mut h = Sha256::new();
+        h.tag(b"transition");
+        h.opt_str(comp_id);
+        h.u32_le(self.format_tag);
+        h.bool(self.omit_guide_layers);
+        h.i64_le(frame);
+        h.f64_le(logical.0);
+        h.f64_le(logical.1);
+        h.f64_le(fps);
+        h.str(&draw.transition.id);
+        h.str(&draw.transition.presentation);
+        hash_transition_timing(&mut h, draw.transition.timing);
+        h.f64_le(draw.transition.duration_in_frames);
+        h.u32_le(draw.transition.direction);
+        h.option_f64(draw.transition.alignment);
+        h.i64_le(draw.left_span.0);
+        h.i64_le(draw.left_span.1);
+        h.i64_le(draw.right_span.0);
+        h.i64_le(draw.right_span.1);
+        h.f64_le(draw.progress);
+        for (k, v) in &draw.transition.properties {
+            h.str(k);
+            match v {
+                TransitionProperty::Number(n) => {
+                    h.u8(0);
+                    h.f64_le(*n);
+                }
+                TransitionProperty::List(items) => {
+                    h.u8(1);
+                    h.u64_le(items.len() as u64);
+                    for item in items {
+                        h.option_f64(*item);
+                    }
+                }
+            }
+        }
+        h.option_hash(left_hash);
+        h.option_hash(right_hash);
+        let hash = h.finish();
+        Ok(self.push_node(
+            RenderNodeKind::Transition {
+                comp_id: comp_id.map(str::to_owned),
+                draw_index,
+                transition_id: draw.transition.id.clone(),
+                frame,
+                omit_guide_layers: self.omit_guide_layers,
+            },
+            deps,
+            hash,
+            true,
+        ))
+    }
+
+    fn hash_composite_prefix(
+        &self,
+        comp_id: Option<&str>,
+        inputs: &[RenderNodeId],
+        canvas: (u32, u32),
+        background: Option<[u8; 3]>,
+    ) -> ContentHash {
+        let mut h = Sha256::new();
+        h.tag(b"composite_prefix");
+        h.opt_str(comp_id);
+        h.u32_le(self.format_tag);
+        h.u32_le(canvas.0);
+        h.u32_le(canvas.1);
+        match background {
+            Some(bg) => {
+                h.u8(1);
+                h.bytes(&bg);
+            }
+            None => h.u8(0),
+        }
+        h.u64_le(inputs.len() as u64);
+        for &id in inputs {
+            h.bytes(&self.node_hash(id).0);
+        }
+        h.finish()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn hash_adjustment(
+        &self,
+        comp_id: Option<&str>,
+        adj: &AdjustmentLayer,
+        effects: &[Effect],
+        input_hash: ContentHash,
+        canvas: (u32, u32),
+        logical: (f64, f64),
+        fps: f64,
+        frame: i64,
+    ) -> ContentHash {
+        let mut h = Sha256::new();
+        h.tag(b"adjustment");
+        h.opt_str(comp_id);
+        h.u32_le(self.format_tag);
+        h.u32_le(canvas.0);
+        h.u32_le(canvas.1);
+        h.f64_le(logical.0);
+        h.f64_le(logical.1);
+        h.f64_le(fps);
+        h.i64_le(frame);
+        h.str(&adj.id);
+        h.bytes(&input_hash.0);
+        hash_effects(&mut h, effects);
+        h.finish()
+    }
+
+    fn hash_output(
+        &self,
+        comp_id: Option<&str>,
+        inputs: &[RenderNodeId],
+        canvas: (u32, u32),
+        background: Option<[u8; 3]>,
+    ) -> ContentHash {
+        let mut h = Sha256::new();
+        h.tag(b"output");
+        h.opt_str(comp_id);
+        h.u32_le(self.format_tag);
+        h.u32_le(canvas.0);
+        h.u32_le(canvas.1);
+        match background {
+            Some(bg) => {
+                h.u8(1);
+                h.bytes(&bg);
+            }
+            None => h.u8(0),
+        }
+        h.u64_le(inputs.len() as u64);
+        for &id in inputs {
+            h.bytes(&self.node_hash(id).0);
+        }
+        h.finish()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn hash_layer(
+        &self,
+        comp_id: Option<&str>,
+        timeline: &Timeline,
+        layer: &Layer,
+        effects: &[Effect],
+        frame: i64,
+        logical: (f64, f64),
+        fps: f64,
+        subcomp_hash: Option<ContentHash>,
+    ) -> ContentHash {
+        let mut h = Sha256::new();
+        h.tag(b"layer");
+        h.opt_str(comp_id);
+        h.u32_le(self.format_tag);
+        h.bool(self.omit_guide_layers);
+        h.u32_le(self.project.width);
+        h.u32_le(self.project.height);
+        h.f64_le(logical.0);
+        h.f64_le(logical.1);
+        h.f64_le(fps);
+        h.i64_le(frame);
+        h.str(&layer.id);
+        h.str(&layer.track_id);
+        h.i64_le(layer.from);
+        h.i64_le(layer.duration_in_frames);
+        h.u32_le(layer.blend_mode);
+        h.bool(layer.is_guide);
+        h.u8(match layer.auto_orient {
+            AutoOrientMode::Off => 0,
+            AutoOrientMode::TowardsPointOfInterest => 1,
+            AutoOrientMode::AlongPath => 2,
+            AutoOrientMode::TowardsCamera => 3,
+        });
+        h.option_f64(layer.time_remap);
+        h.f64_le(layer.fade_in_seconds);
+        h.f64_le(layer.fade_out_seconds);
+        match layer.source_size {
+            Some((w, height)) => {
+                h.u8(1);
+                h.f64_le(w);
+                h.f64_le(height);
+            }
+            None => h.u8(0),
+        }
+        hash_transform_props(&mut h, layer.transform.as_ref());
+        hash_transform_3d(&mut h, &layer.transform_3d);
+        hash_crop(&mut h, layer.crop.as_ref());
+        hash_pin(&mut h, layer.pin.as_ref());
+        hash_transform_override(&mut h, layer.live.as_ref());
+        if let Some(kf) = timeline.keyframes(&layer.id) {
+            h.u8(1);
+            hash_item_keyframes(&mut h, kf);
+        } else {
+            h.u8(0);
+        }
+        let mut visited_parents = HashSet::new();
+        hash_parent_chain(
+            &mut h,
+            timeline,
+            layer.parent.as_ref(),
+            &mut visited_parents,
+        );
+        let masks = timeline.masks_over(layer, frame);
+        h.u64_le(masks.len() as u64);
+        for m in masks {
+            hash_mask_layer(&mut h, timeline, m);
+        }
+        hash_effects(&mut h, effects);
+        hash_layer_styles(&mut h, &layer.layer_styles);
+        h.option_hash(subcomp_hash);
+        match &layer.content {
+            Content::Null => h.u8(0),
+            Content::Image { media_id } => {
+                h.u8(1);
+                self.hash_media_ref(&mut h, media_id);
+            }
+            Content::Composition {
+                id,
+                width,
+                height,
+                source_start,
+                speed,
+                source_fps,
+            } => {
+                h.u8(2);
+                h.str(id);
+                h.f64_le(*width);
+                h.f64_le(*height);
+                h.i64_le(*source_start);
+                h.f64_le(*speed);
+                h.option_f64(*source_fps);
+            }
+            Content::Text(style) => {
+                h.u8(3);
+                hash_text_style(&mut h, style);
+            }
+            Content::Lottie { media_id, timing } => {
+                h.u8(4);
+                self.hash_media_ref(&mut h, media_id);
+                h.bool(timing.looped);
+                h.bool(timing.reversed);
+                h.f64_le(timing.speed);
+                h.f64_le(timing.frame_rate);
+                h.f64_le(timing.total_frames);
+            }
+            Content::Video {
+                media_id,
+                clip,
+                speaks,
+                embedded_audio,
+                input_color,
+                look,
+                stabilization,
+                motion_blur,
+                shadow_pieces,
+                shadow_ranges,
+            } => {
+                h.u8(5);
+                self.hash_media_ref(&mut h, media_id);
+                h.f64_le(source_seconds(clip, frame, fps));
+                h.option_f64(clip.source_fps);
+                h.option_f64(clip.timing.source_start);
+                h.option_f64(clip.timing.source_end);
+                h.option_f64(clip.timing.duration_in_frames);
+                h.option_f64(clip.timing.speed);
+                h.bool(clip.timing.reversed);
+                h.bool(*speaks);
+                hash_embedded_audio(&mut h, embedded_audio);
+                h.option_str(input_color.as_deref());
+                hash_clip_look(&mut h, look.as_ref());
+                hash_stabilization(&mut h, stabilization.as_deref());
+                hash_motion_blur(&mut h, motion_blur.as_ref());
+                h.u64_le(shadow_pieces.len() as u64);
+                for sp in shadow_pieces {
+                    hash_shadow_piece(&mut h, sp);
+                }
+                h.u64_le(shadow_ranges.len() as u64);
+                for sr in shadow_ranges {
+                    hash_shadow_range(&mut h, sr);
+                }
+            }
+            Content::Shape(style) => {
+                h.u8(6);
+                hash_shape_style(&mut h, style);
+            }
+            Content::Subtitle(seg) => {
+                h.u8(7);
+                hash_subtitle(&mut h, seg);
+            }
+        }
+        h.finish()
+    }
+
+    fn hash_media_ref(&self, h: &mut Sha256, media_id: &str) {
+        h.str(media_id);
+        h.option_str(self.project.media.get(media_id).map(String::as_str));
+        if let Some(fp) = self.media_fingerprints.get(media_id) {
+            h.u8(1);
+            h.str(&fp.path);
+            h.u64_le(fp.byte_len);
+            h.u64_le(fp.modified_unix_secs);
+            h.u32_le(fp.modified_nanos);
+        } else {
+            h.u8(0);
+        }
+    }
+}
+
+fn hash_transition_timing(h: &mut Sha256, timing: TransitionTiming) {
+    match timing {
+        TransitionTiming::Linear => h.u8(0),
+        TransitionTiming::EaseIn => h.u8(1),
+        TransitionTiming::EaseOut => h.u8(2),
+        TransitionTiming::EaseInOut => h.u8(3),
+        TransitionTiming::CubicBezier(b) => {
+            h.u8(4);
+            if let Some(b) = b {
+                h.u8(1);
+                h.f64_le(b.x1);
+                h.f64_le(b.y1);
+                h.f64_le(b.x2);
+                h.f64_le(b.y2);
+            } else {
+                h.u8(0);
+            }
+        }
+    }
+}
+
+fn hash_parent_chain(
+    h: &mut Sha256,
+    timeline: &Timeline,
+    binding: Option<&Binding>,
+    visited: &mut HashSet<String>,
+) {
+    let Some(b) = binding else {
+        h.u8(0);
+        return;
+    };
+    h.u8(1);
+    h.option_str(b.parent.as_deref());
+    hash_reference(h, b.parent_reference.as_ref());
+    hash_reference(h, Some(&b.child_local));
+    hash_reference(h, Some(&b.child_world));
+    if let Some(pid) = b.parent.as_deref()
+        && visited.insert(pid.to_owned())
+    {
+        if let Some(pl) = timeline.layer(pid) {
+            h.u8(2);
+            h.i64_le(pl.from);
+            hash_transform_props(h, pl.transform.as_ref());
+            hash_transform_override(h, pl.live.as_ref());
+            if let Some(kf) = timeline.keyframes(&pl.id) {
+                h.u8(1);
+                hash_item_keyframes(h, kf);
+            } else {
+                h.u8(0);
+            }
+            hash_parent_chain(h, timeline, pl.parent.as_ref(), visited);
+        } else if let Some(c) = timeline.controller(pid) {
+            h.u8(3);
+            h.i64_le(c.from);
+            hash_transform_props(h, c.transform.as_ref());
+            hash_transform_override(h, c.live.as_ref());
+            if let Some(kf) = timeline.keyframes(&c.id) {
+                h.u8(1);
+                hash_item_keyframes(h, kf);
+            } else {
+                h.u8(0);
+            }
+            hash_parent_chain(h, timeline, c.parent.as_ref(), visited);
+        } else if let Some(m) = timeline.mask(pid) {
+            h.u8(4);
+            h.i64_le(m.from);
+            hash_transform_props(h, m.transform.as_ref());
+            hash_transform_override(h, m.live.as_ref());
+            if let Some(kf) = timeline.keyframes(&m.id) {
+                h.u8(1);
+                hash_item_keyframes(h, kf);
+            } else {
+                h.u8(0);
+            }
+            hash_parent_chain(h, timeline, m.parent.as_ref(), visited);
+        } else {
+            h.u8(0);
+        }
+    }
+}
+
+fn hash_reference(h: &mut Sha256, r: Option<&Reference>) {
+    let Some(r) = r else {
+        h.u8(0);
+        return;
+    };
+    h.u8(1);
+    h.f64_le(r.x);
+    h.f64_le(r.y);
+    h.f64_le(r.width);
+    h.f64_le(r.height);
+    h.f64_le(r.rotation);
+    h.f64_le(r.anchor_x);
+    h.f64_le(r.anchor_y);
+    h.bool(r.flip_horizontal);
+    h.bool(r.flip_vertical);
+}
+
+fn hash_mask_layer(h: &mut Sha256, timeline: &Timeline, m: &MaskLayer) {
+    h.str(&m.id);
+    h.i64_le(m.from);
+    h.i64_le(m.duration_in_frames);
+    h.bool(m.clip);
+    h.u8(match m.boolean_mode {
+        MaskBooleanMode::Add => 0,
+        MaskBooleanMode::Subtract => 1,
+        MaskBooleanMode::Intersect => 2,
+        MaskBooleanMode::Difference => 3,
+    });
+    h.f64_le(m.expansion);
+    h.bool(m.invert);
+    h.f64_le(m.opacity);
+    h.f64_le(m.feather);
+    h.f64_le(m.corner_radius);
+    h.bool(m.aspect_locked);
+    hash_mask_shape_kind(h, &m.shape);
+    hash_transform_props(h, m.transform.as_ref());
+    hash_transform_override(h, m.live.as_ref());
+    if let Some(verts) = &m.live_path_vertices {
+        h.u8(1);
+        h.u64_le(verts.len() as u64);
+        for v in verts {
+            h.f64_le(v.position[0]);
+            h.f64_le(v.position[1]);
+            h.f64_le(v.in_handle[0]);
+            h.f64_le(v.in_handle[1]);
+            h.f64_le(v.out_handle[0]);
+            h.f64_le(v.out_handle[1]);
+        }
+    } else {
+        h.u8(0);
+    }
+    if let Some(kf) = timeline.keyframes(&m.id) {
+        h.u8(1);
+        hash_item_keyframes(h, kf);
+    } else {
+        h.u8(0);
+    }
+    let mut visited = HashSet::new();
+    hash_parent_chain(h, timeline, m.parent.as_ref(), &mut visited);
+}
+
+fn hash_mask_shape_kind(h: &mut Sha256, shape: &MaskShapeKind) {
+    match shape {
+        MaskShapeKind::Rectangle => h.u8(0),
+        MaskShapeKind::Ellipse => h.u8(1),
+        MaskShapeKind::Circle => h.u8(2),
+        MaskShapeKind::Triangle(d) => {
+            h.u8(3);
+            h.u8(match d {
+                TriangleDirection::Up => 0,
+                TriangleDirection::Down => 1,
+                TriangleDirection::Left => 2,
+                TriangleDirection::Right => 3,
+            });
+        }
+        MaskShapeKind::Star {
+            points,
+            inner_radius,
+        } => {
+            h.u8(4);
+            h.f64_le(*points);
+            h.f64_le(*inner_radius);
+        }
+        MaskShapeKind::Polygon { points } => {
+            h.u8(5);
+            h.f64_le(*points);
+        }
+        MaskShapeKind::Heart => h.u8(6),
+        MaskShapeKind::Path(verts) => {
+            h.u8(7);
+            h.u64_le(verts.len() as u64);
+            for v in verts {
+                h.f64_le(v.position[0]);
+                h.f64_le(v.position[1]);
+                h.f64_le(v.in_handle[0]);
+                h.f64_le(v.in_handle[1]);
+                h.f64_le(v.out_handle[0]);
+                h.f64_le(v.out_handle[1]);
+            }
+        }
+    }
+}
+
+fn hash_transform_props(h: &mut Sha256, t: Option<&TransformProperties>) {
+    let Some(t) = t else {
+        h.u8(0);
+        return;
+    };
+    h.u8(1);
+    h.option_f64(t.x);
+    h.option_f64(t.y);
+    h.option_f64(t.width);
+    h.option_f64(t.height);
+    h.option_f64(t.rotation);
+    h.option_f64(t.opacity);
+    h.option_f64(t.anchor_x);
+    h.option_f64(t.anchor_y);
+    h.option_f64(t.corner_radius);
+    h.bool(t.flip_horizontal);
+    h.bool(t.flip_vertical);
+    h.bool(t.aspect_ratio_locked.unwrap_or(true));
+}
+
+fn hash_transform_3d(h: &mut Sha256, t: &Transform3D) {
+    h.bool(t.is_3d);
+    for arr in [t.position, t.scale, t.anchor, t.rotation, t.orientation] {
+        for v in arr {
+            h.f64_le(v);
+        }
+    }
+}
+
+fn hash_crop(h: &mut Sha256, c: Option<&CropSettings>) {
+    let Some(c) = c else {
+        h.u8(0);
+        return;
+    };
+    h.u8(1);
+    h.option_f64(c.left);
+    h.option_f64(c.right);
+    h.option_f64(c.top);
+    h.option_f64(c.bottom);
+    h.option_f64(c.softness);
+}
+
+fn hash_pin(h: &mut Sha256, p: Option<&CornerPin>) {
+    let Some(p) = p else {
+        h.u8(0);
+        return;
+    };
+    h.u8(1);
+    for pt in [p.top_left, p.top_right, p.bottom_right, p.bottom_left] {
+        h.f64_le(pt[0]);
+        h.f64_le(pt[1]);
+    }
+    h.option_f64(p.reference[0]);
+    h.option_f64(p.reference[1]);
+}
+
+fn hash_transform_override(h: &mut Sha256, o: Option<&TransformOverride>) {
+    let Some(o) = o else {
+        h.u8(0);
+        return;
+    };
+    h.u8(1);
+    h.option_f64(o.x);
+    h.option_f64(o.y);
+    h.option_f64(o.width);
+    h.option_f64(o.height);
+    h.option_f64(o.rotation);
+    h.option_f64(o.opacity);
+    h.option_f64(o.anchor_x);
+    h.option_f64(o.anchor_y);
+    h.option_f64(o.corner_radius);
+}
+
+fn hash_item_keyframes(h: &mut Sha256, kf: &ItemKeyframes) {
+    let mut lanes: Vec<&KeyframeLane> = kf.lanes.iter().collect();
+    lanes.sort_by(|a, b| a.property.cmp(&b.property));
+    h.u64_le(lanes.len() as u64);
+    for lane in lanes {
+        h.str(&format!("{:?}", lane.property));
+        h.u64_le(lane.keyframes.len() as u64);
+        for k in &lane.keyframes {
+            h.f64_le(k.frame);
+            match &k.value {
+                PropertyValue::Scalar(n) => {
+                    h.u8(0);
+                    h.f64_le(*n);
+                }
+                PropertyValue::Vec2(v) => {
+                    h.u8(1);
+                    h.f64_le(v[0]);
+                    h.f64_le(v[1]);
+                }
+                PropertyValue::Vec3(v) => {
+                    h.u8(2);
+                    h.f64_le(v[0]);
+                    h.f64_le(v[1]);
+                    h.f64_le(v[2]);
+                }
+                PropertyValue::ColorRgba(c) => {
+                    h.u8(3);
+                    for comp in c {
+                        h.f64_le(f64::from(*comp));
+                    }
+                }
+                PropertyValue::Path(verts) => {
+                    h.u8(4);
+                    h.u64_le(verts.len() as u64);
+                    for v in verts {
+                        h.f64_le(v.position[0]);
+                        h.f64_le(v.position[1]);
+                        h.f64_le(v.in_handle[0]);
+                        h.f64_le(v.in_handle[1]);
+                        h.f64_le(v.out_handle[0]);
+                        h.f64_le(v.out_handle[1]);
+                    }
+                }
+                PropertyValue::Bool(b) => {
+                    h.u8(5);
+                    h.bool(*b);
+                }
+                PropertyValue::Enum(s) => {
+                    h.u8(6);
+                    h.str(s);
+                }
+            }
+            h.u8(match k.easing {
+                Easing::Linear => 0,
+                Easing::EaseIn => 1,
+                Easing::EaseOut => 2,
+                Easing::EaseInOut => 3,
+                Easing::Hold => 4,
+                Easing::CubicBezier => 5,
+                Easing::Spring => 6,
+            });
+            if let Some(cfg) = k.config {
+                h.u8(1);
+                if let Some(b) = cfg.bezier {
+                    h.u8(1);
+                    h.f64_le(b.x1);
+                    h.f64_le(b.y1);
+                    h.f64_le(b.x2);
+                    h.f64_le(b.y2);
+                } else {
+                    h.u8(0);
+                }
+                if let Some(s) = cfg.spring {
+                    h.u8(1);
+                    h.f64_le(s.tension);
+                    h.f64_le(s.friction);
+                    h.f64_le(s.mass);
+                } else {
+                    h.u8(0);
+                }
+            } else {
+                h.u8(0);
+            }
+        }
+    }
+    h.u64_le(kf.links.len() as u64);
+    for l in &kf.links {
+        h.str(&format!("{:?}", l.target));
+        h.str(&l.source_item);
+        h.option_str(l.source.as_ref().map(|p| format!("{p:?}")).as_deref());
+        h.bool(l.enabled);
+        h.f64_le(l.offset);
+    }
+    h.u64_le(kf.expressions.len() as u64);
+    for e in &kf.expressions {
+        h.str(&format!("{:?}", e.target));
+        h.str(&e.source);
+        h.bool(e.enabled);
+    }
+}
+
+fn hash_effects(h: &mut Sha256, effects: &[Effect]) {
+    h.u64_le(effects.len() as u64);
+    for e in effects {
+        h.str(&e.id);
+        h.str(&e.kind);
+        h.u64_le(e.params.len() as u64);
+        for (k, v) in &e.params {
+            h.str(k);
+            match v {
+                Param::Number(n) => {
+                    h.u8(0);
+                    h.f64_le(*n);
+                }
+                Param::Bool(b) => {
+                    h.u8(1);
+                    h.bool(*b);
+                }
+                Param::Text(s) => {
+                    h.u8(2);
+                    h.str(s);
+                }
+            }
+        }
+    }
+}
+
+fn hash_layer_styles(h: &mut Sha256, styles: &[LayerStyle]) {
+    h.u64_le(styles.len() as u64);
+    for s in styles {
+        h.str(&s.id);
+        h.str(s.kind.as_str());
+        h.bool(s.enabled);
+        h.bytes(&s.color);
+        h.bytes(&s.secondary_color);
+        h.f64_le(s.opacity);
+        h.f64_le(s.angle_deg);
+        h.f64_le(s.distance);
+        h.f64_le(s.spread_or_choke);
+        h.f64_le(s.size);
+        h.f64_le(s.soften);
+        h.f64_le(s.depth);
+        h.f64_le(s.altitude_deg);
+        h.u8(match s.stroke_position {
+            StrokePosition::Outside => 0,
+            StrokePosition::Center => 1,
+            StrokePosition::Inside => 2,
+        });
+    }
+}
+
+fn hash_text_style(h: &mut Sha256, style: &TextStyle) {
+    h.str(&style.text);
+    h.f64_le(style.font_size);
+    h.str(&style.font_family);
+    h.u32_le(u32::from(style.font_weight));
+    h.bytes(&style.color);
+    h.f64_le(style.letter_spacing);
+    h.f64_le(style.line_height);
+    h.u8(style.align as u8);
+    h.u8(style.vertical as u8);
+    h.f64_le(style.padding);
+    match style.background {
+        Some(bg) => {
+            h.u8(1);
+            h.bytes(&bg);
+        }
+        None => h.u8(0),
+    }
+    h.f64_le(style.background_radius);
+    h.bool(style.underline);
+    match style.stroke {
+        Some((w, c)) => {
+            h.u8(1);
+            h.f64_le(w);
+            h.bytes(&c);
+        }
+        None => h.u8(0),
+    }
+    if let Some(sh) = style.shadow {
+        h.u8(1);
+        h.bytes(&sh.color);
+        h.f64_le(sh.offset_x);
+        h.f64_le(sh.offset_y);
+        h.f64_le(sh.blur);
+    } else {
+        h.u8(0);
+    }
+    h.u64_le(style.spans.len() as u64);
+    for sp in &style.spans {
+        h.str(&sp.text);
+        h.bytes(&sp.color);
+        h.str(&sp.font.family);
+        h.u32_le(u32::from(sp.font.weight));
+        h.bool(sp.font.italic);
+        h.f64_le(sp.font.size);
+        h.bool(sp.underline);
+        h.bool(sp.own_size);
+        h.f64_le(sp.letter_spacing);
+    }
+    h.bool(style.inline);
+    h.bool(style.preset);
+    if let Some(motion) = &style.motion {
+        h.u8(1);
+        h.str(&format!("{motion:?}"));
+    } else {
+        h.u8(0);
+    }
+}
+
+fn hash_shape_style(h: &mut Sha256, style: &ShapeStyle) {
+    hash_mask_shape_kind(h, &style.shape);
+    h.f64_le(style.corner_radius);
+    h.bool(style.aspect_locked);
+    h.bool(style.path_closed);
+    h.bool(style.fill_enabled);
+    match style.fill_color {
+        Some(c) => {
+            h.u8(1);
+            h.bytes(&c);
+        }
+        None => h.u8(0),
+    }
+    if let Some(grad) = style.fill_gradient {
+        h.u8(1);
+        h.bytes(&grad.start_color);
+        h.bytes(&grad.end_color);
+        h.f64_le(grad.angle_degrees);
+    } else {
+        h.u8(0);
+    }
+    h.bool(style.stroke_enabled);
+    match style.stroke_color {
+        Some(c) => {
+            h.u8(1);
+            h.bytes(&c);
+        }
+        None => h.u8(0),
+    }
+    h.f64_le(style.stroke_width);
+    h.u8(match style.stroke_cap {
+        StrokeCap::Butt => 0,
+        StrokeCap::Round => 1,
+        StrokeCap::Square => 2,
+    });
+    h.u8(match style.stroke_join {
+        StrokeJoin::Miter => 0,
+        StrokeJoin::Round => 1,
+        StrokeJoin::Bevel => 2,
+    });
+    h.f64_le(style.stroke_miter_limit);
+    h.f64_le(style.trim_start);
+    h.f64_le(style.trim_end);
+    h.f64_le(style.trim_offset);
+    h.f64_le(style.taper_start_width);
+    h.f64_le(style.taper_end_width);
+    h.f64_le(style.taper_start_length);
+    h.f64_le(style.taper_end_length);
+    if let Some(verts) = &style.live_path_vertices {
+        h.u8(1);
+        h.u64_le(verts.len() as u64);
+        for v in verts {
+            h.f64_le(v.position[0]);
+            h.f64_le(v.position[1]);
+            h.f64_le(v.in_handle[0]);
+            h.f64_le(v.in_handle[1]);
+            h.f64_le(v.out_handle[0]);
+            h.f64_le(v.out_handle[1]);
+        }
+    } else {
+        h.u8(0);
+    }
+}
+
+fn hash_subtitle(h: &mut Sha256, seg: &SubtitleSegment) {
+    h.u64_le(seg.cues.len() as u64);
+    for cue in &seg.cues {
+        h.f64_le(cue.start_seconds);
+        h.f64_le(cue.end_seconds);
+        h.str(&cue.text);
+    }
+    h.str(&seg.font_family);
+    h.f64_le(seg.font_size);
+    h.u32_le(u32::from(seg.font_weight));
+    h.bool(seg.italic);
+    h.bool(seg.underline);
+    h.bytes(&seg.color);
+    match seg.background {
+        Some(bg) => {
+            h.u8(1);
+            h.bytes(&bg);
+        }
+        None => h.u8(0),
+    }
+    h.f64_le(seg.background_radius);
+    h.u8(seg.align as u8);
+    h.u8(seg.vertical as u8);
+    h.f64_le(seg.line_height);
+    h.f64_le(seg.letter_spacing);
+    h.f64_le(seg.padding);
+    match seg.stroke {
+        Some((w, c)) => {
+            h.u8(1);
+            h.f64_le(w);
+            h.bytes(&c);
+        }
+        None => h.u8(0),
+    }
+    if let Some(sh) = seg.shadow {
+        h.u8(1);
+        h.bytes(&sh.color);
+        h.f64_le(sh.offset_x);
+        h.f64_le(sh.offset_y);
+        h.f64_le(sh.blur);
+    } else {
+        h.u8(0);
+    }
+}
+
+fn hash_embedded_audio(h: &mut Sha256, a: &EmbeddedAudio) {
+    h.bool(a.muted);
+    h.f64_le(a.volume);
+    h.f64_le(a.speed);
+    h.bool(a.is_reversed);
+    h.f64_le(a.pitch_semitones);
+}
+
+fn hash_clip_look(h: &mut Sha256, look: Option<&ClipLook>) {
+    let Some(l) = look else {
+        h.u8(0);
+        return;
+    };
+    h.u8(1);
+    h.str(&l.id);
+    h.f64_le(l.intensity);
+    h.option_str(l.cube.as_deref());
+    h.bool(l.blue_fastest);
+}
+
+fn hash_stabilization(h: &mut Sha256, stab: Option<&StabilizationSettings>) {
+    let Some(s) = stab else {
+        h.u8(0);
+        return;
+    };
+    h.u8(1);
+    h.bool(s.enabled);
+    h.str(&s.method);
+    for (k, v) in &s.params {
+        h.str(k);
+        h.f64_le(*v);
+    }
+    h.f64_le(s.fov);
+    h.f64_le(s.horizon_lock_percent);
+    h.f64_le(s.horizon_lock_roll);
+    h.f64_le(s.adaptive_zoom_seconds);
+    h.option_f64(s.framing_x);
+    h.option_f64(s.framing_y);
+    h.option_str(s.lens_profile.as_deref());
+}
+
+fn hash_motion_blur(h: &mut Sha256, mb: Option<&MotionBlurSpec>) {
+    let Some(m) = mb else {
+        h.u8(0);
+        return;
+    };
+    h.u8(1);
+    h.f64_le(m.shutter_degrees);
+    h.bool(m.high_detail);
+    h.bool(m.nearest_edges);
+    if let Some(ssm) = m.smooth_slow_motion {
+        h.u8(1);
+        h.u8(match ssm {
+            SmoothSlowMotion::Blend => 0,
+            SmoothSlowMotion::OpticalFlow => 1,
+        });
+    } else {
+        h.u8(0);
+    }
+}
+
+fn hash_shadow_piece(h: &mut Sha256, sp: &ShadowPiece) {
+    h.str(&sp.job_id);
+    h.i64_le(sp.start_frame);
+    h.i64_le(sp.frames);
+    h.option_str(sp.file_name.as_deref());
+    h.option_str(sp.path.as_deref());
+}
+
+fn hash_shadow_range(h: &mut Sha256, sr: &ShadowRange) {
+    h.str(&sr.job_id);
+    h.i64_le(sr.start_frame);
+    h.i64_le(sr.end_frame);
+}
+
+/// Pure-Rust SHA-256 implementation (FIPS 180-4) with zero external crate dependencies
+/// so `editor-core` produces 100% deterministic content hashes across processes and platforms.
+struct Sha256 {
+    state: [u32; 8],
+    len_bits: u64,
+    buf: [u8; 64],
+    buf_len: usize,
+}
+
+impl Sha256 {
+    const INIT: [u32; 8] = [
+        0x6a09_e667,
+        0xbb67_ae85,
+        0x3c6e_f372,
+        0xa54f_f53a,
+        0x510e_527f,
+        0x9b05_688c,
+        0x1f83_d9ab,
+        0x5be0_cd19,
+    ];
+
+    const K: [u32; 64] = [
+        0x428a_2f98,
+        0x7137_4491,
+        0xb5c0_fbcf,
+        0xe9b5_dba5,
+        0x3956_c25b,
+        0x59f1_11f1,
+        0x923f_82a4,
+        0xab1c_5ed5,
+        0xd807_aa98,
+        0x1283_5b01,
+        0x2431_85be,
+        0x550c_7dc3,
+        0x72be_5d74,
+        0x80de_b1fe,
+        0x9bdc_06a7,
+        0xc19b_f174,
+        0xe49b_69c1,
+        0xefbe_4786,
+        0x0fc1_9dc6,
+        0x240c_a1cc,
+        0x2de9_2c6f,
+        0x4a74_84aa,
+        0x5cb0_a9dc,
+        0x76f9_88da,
+        0x983e_5152,
+        0xa831_c66d,
+        0xb003_27c8,
+        0xbf59_7fc7,
+        0xc6e0_0bf3,
+        0xd5a7_9147,
+        0x06ca_6351,
+        0x1429_2967,
+        0x27b7_0a85,
+        0x2e1b_2138,
+        0x4d2c_6dfc,
+        0x5338_0d13,
+        0x650a_7354,
+        0x766a_0abb,
+        0x81c2_c92e,
+        0x9272_2c85,
+        0xa2bf_e8a1,
+        0xa81a_664b,
+        0xc24b_8b70,
+        0xc76c_51a3,
+        0xd192_e819,
+        0xd699_0624,
+        0xf40e_3585,
+        0x106a_a070,
+        0x19a4_c116,
+        0x1e37_6c08,
+        0x2748_774c,
+        0x34b0_bcb5,
+        0x391c_0cb3,
+        0x4ed8_aa4a,
+        0x5b9c_ca4f,
+        0x682e_6ff3,
+        0x748f_82ee,
+        0x78a5_636f,
+        0x84c8_7814,
+        0x8cc7_0208,
+        0x90be_fffa,
+        0xa450_6ceb,
+        0xbef9_a3f7,
+        0xc671_78f2,
+    ];
+
+    fn new() -> Self {
+        Self {
+            state: Self::INIT,
+            len_bits: 0,
+            buf: [0u8; 64],
+            buf_len: 0,
+        }
+    }
+
+    fn tag(&mut self, tag: &[u8]) {
+        self.str_bytes(tag);
+    }
+
+    fn str(&mut self, s: &str) {
+        self.str_bytes(s.as_bytes());
+    }
+
+    fn opt_str(&mut self, s: Option<&str>) {
+        self.option_str(s);
+    }
+
+    fn option_str(&mut self, s: Option<&str>) {
+        match s {
+            Some(v) => {
+                self.u8(1);
+                self.str(v);
+            }
+            None => self.u8(0),
+        }
+    }
+
+    fn str_bytes(&mut self, bytes: &[u8]) {
+        self.u64_le(bytes.len() as u64);
+        self.bytes(bytes);
+    }
+
+    fn u8(&mut self, v: u8) {
+        self.bytes(&[v]);
+    }
+
+    fn bool(&mut self, v: bool) {
+        self.u8(u8::from(v));
+    }
+
+    fn u32_le(&mut self, v: u32) {
+        self.bytes(&v.to_le_bytes());
+    }
+
+    fn u64_le(&mut self, v: u64) {
+        self.bytes(&v.to_le_bytes());
+    }
+
+    fn i64_le(&mut self, v: i64) {
+        self.bytes(&v.to_le_bytes());
+    }
+
+    fn f64_le(&mut self, v: f64) {
+        let canonical = if v == 0.0 {
+            0.0f64.to_bits()
+        } else {
+            v.to_bits()
+        };
+        self.u64_le(canonical);
+    }
+
+    fn option_f64(&mut self, v: Option<f64>) {
+        match v {
+            Some(n) => {
+                self.u8(1);
+                self.f64_le(n);
+            }
+            None => self.u8(0),
+        }
+    }
+
+    fn option_hash(&mut self, h: Option<ContentHash>) {
+        match h {
+            Some(v) => {
+                self.u8(1);
+                self.bytes(&v.0);
+            }
+            None => self.u8(0),
+        }
+    }
+
+    fn bytes(&mut self, data: &[u8]) {
+        self.len_bits = self
+            .len_bits
+            .wrapping_add((data.len() as u64).wrapping_mul(8));
+        let mut offset = 0usize;
+        if self.buf_len > 0 {
+            let take = (64 - self.buf_len).min(data.len());
+            self.buf[self.buf_len..self.buf_len + take].copy_from_slice(&data[..take]);
+            self.buf_len += take;
+            offset += take;
+            if self.buf_len == 64 {
+                let block = self.buf;
+                Self::compress(&mut self.state, &block);
+                self.buf_len = 0;
+            }
+        }
+        while offset + 64 <= data.len() {
+            let mut block = [0u8; 64];
+            block.copy_from_slice(&data[offset..offset + 64]);
+            Self::compress(&mut self.state, &block);
+            offset += 64;
+        }
+        if offset < data.len() {
+            let rem = data.len() - offset;
+            self.buf[..rem].copy_from_slice(&data[offset..]);
+            self.buf_len = rem;
+        }
+    }
+
+    fn finish(mut self) -> ContentHash {
+        let total_bits = self.len_bits;
+        self.buf[self.buf_len] = 0x80;
+        self.buf_len += 1;
+        if self.buf_len > 56 {
+            for b in &mut self.buf[self.buf_len..64] {
+                *b = 0;
+            }
+            let block = self.buf;
+            Self::compress(&mut self.state, &block);
+            self.buf_len = 0;
+        }
+        for b in &mut self.buf[self.buf_len..56] {
+            *b = 0;
+        }
+        self.buf[56..64].copy_from_slice(&total_bits.to_be_bytes());
+        let block = self.buf;
+        Self::compress(&mut self.state, &block);
+
+        let mut out = [0u8; 32];
+        for (idx, word) in self.state.iter().enumerate() {
+            out[idx * 4..idx * 4 + 4].copy_from_slice(&word.to_be_bytes());
+        }
+        ContentHash(out)
+    }
+
+    fn compress(state: &mut [u32; 8], block: &[u8; 64]) {
+        let mut w = [0u32; 64];
+        let (chunks, _) = block.as_chunks::<4>();
+        for (i, chunk) in chunks.iter().enumerate() {
+            w[i] = u32::from_be_bytes(*chunk);
+        }
+        for i in 16..64 {
+            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
+            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16]
+                .wrapping_add(s0)
+                .wrapping_add(w[i - 7])
+                .wrapping_add(s1);
+        }
+        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = *state;
+        for (k, &wi) in Self::K.iter().zip(w.iter()) {
+            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let ch = (e & f) ^ ((!e) & g);
+            let temp1 = h
+                .wrapping_add(s1)
+                .wrapping_add(ch)
+                .wrapping_add(*k)
+                .wrapping_add(wi);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            let temp2 = s0.wrapping_add(maj);
+
+            h = g;
+            g = f;
+            f = e;
+            e = d.wrapping_add(temp1);
+            d = c;
+            c = b;
+            b = a;
+            a = temp1.wrapping_add(temp2);
+        }
+        state[0] = state[0].wrapping_add(a);
+        state[1] = state[1].wrapping_add(b);
+        state[2] = state[2].wrapping_add(c);
+        state[3] = state[3].wrapping_add(d);
+        state[4] = state[4].wrapping_add(e);
+        state[5] = state[5].wrapping_add(f);
+        state[6] = state[6].wrapping_add(g);
+        state[7] = state[7].wrapping_add(h);
+    }
+}
+
+#[cfg(kani)]
+mod kani_proofs {
+    use super::*;
+
+    #[kani::proof]
+    fn verify_dag_cycle_detection() {
+        let a: usize = kani::any();
+        let b: usize = kani::any();
+        kani::assume(a < 4 && b < 4);
+        let mut nodes = Vec::new();
+        for i in 0..4 {
+            let mut deps = Vec::new();
+            if i == a {
+                deps.push(RenderNodeId(b));
+            }
+            if i == b {
+                deps.push(RenderNodeId(a));
+            }
+            nodes.push(RenderNode {
+                id: RenderNodeId(i),
+                kind: RenderNodeKind::Output {
+                    comp_id: None,
+                    inputs: deps.clone(),
+                    canvas: (64, 64),
+                },
+                deps,
+                hash: ContentHash([i as u8; 32]),
+                cacheable: false,
+            });
+        }
+        let graph = RenderGraph {
+            nodes,
+            root: Some(RenderNodeId(0)),
+            canvas: (64, 64),
+            format_tag: 1,
+        };
+        assert_eq!(graph.validate(), Err(RenderGraphError::CycleDetected));
+    }
+
+    #[kani::proof]
+    fn verify_topological_order() {
+        let edge_01: bool = kani::any();
+        let edge_12: bool = kani::any();
+        let edge_02: bool = kani::any();
+        let deps0 = Vec::new();
+        let mut deps1 = Vec::new();
+        let mut deps2 = Vec::new();
+        if edge_01 {
+            deps1.push(RenderNodeId(0));
+        }
+        if edge_12 {
+            deps2.push(RenderNodeId(1));
+        }
+        if edge_02 {
+            deps2.push(RenderNodeId(0));
+        }
+        let graph = RenderGraph {
+            nodes: vec![
+                RenderNode {
+                    id: RenderNodeId(0),
+                    kind: RenderNodeKind::Output {
+                        comp_id: None,
+                        inputs: deps0.clone(),
+                        canvas: (32, 32),
+                    },
+                    deps: deps0,
+                    hash: ContentHash([0; 32]),
+                    cacheable: false,
+                },
+                RenderNode {
+                    id: RenderNodeId(1),
+                    kind: RenderNodeKind::Output {
+                        comp_id: None,
+                        inputs: deps1.clone(),
+                        canvas: (32, 32),
+                    },
+                    deps: deps1,
+                    hash: ContentHash([1; 32]),
+                    cacheable: false,
+                },
+                RenderNode {
+                    id: RenderNodeId(2),
+                    kind: RenderNodeKind::Output {
+                        comp_id: None,
+                        inputs: deps2.clone(),
+                        canvas: (32, 32),
+                    },
+                    deps: deps2,
+                    hash: ContentHash([2; 32]),
+                    cacheable: false,
+                },
+            ],
+            root: Some(RenderNodeId(2)),
+            canvas: (32, 32),
+            format_tag: 1,
+        };
+        let order = graph.validate().expect("acyclic 3-node DAG");
+        assert_eq!(order.len(), 3);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::project::SCHEMA_VERSION;
+    use proptest::prelude::*;
+    use serde_json::json;
+
+    #[test]
+    fn sha256_matches_standard_vector_and_hex_roundtrips() {
+        let mut h = Sha256::new();
+        h.bytes(b"abc");
+        let digest = h.finish();
+        assert_eq!(
+            digest.to_hex(),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        assert_eq!(ContentHash::from_hex(&digest.to_hex()), Some(digest));
+        assert_eq!(ContentHash::from_hex("bad"), None);
+    }
+
+    fn five_layer_nested_project(title: &str) -> Project {
+        let json = json!({
+            "schemaVersion": SCHEMA_VERSION,
+            "id": "p-dag",
+            "name": "DAG Test",
+            "metadata": {
+                "width": 640,
+                "height": 360,
+                "fps": 30,
+                "backgroundColor": "#101018"
+            },
+            "timeline": {
+                "tracks": [
+                    {"id": "v5", "name": "V5", "kind": "video", "order": 0, "visible": true, "muted": false, "solo": false, "volume": 0, "items": []},
+                    {"id": "v4", "name": "V4", "kind": "video", "order": 1, "visible": true, "muted": false, "solo": false, "volume": 0, "items": []},
+                    {"id": "v3", "name": "V3", "kind": "video", "order": 2, "visible": true, "muted": false, "solo": false, "volume": 0, "items": []},
+                    {"id": "v2", "name": "V2", "kind": "video", "order": 3, "visible": true, "muted": false, "solo": false, "volume": 0, "items": []},
+                    {"id": "v1", "name": "V1", "kind": "video", "order": 4, "visible": true, "muted": false, "solo": false, "volume": 0, "items": []}
+                ],
+                "items": [
+                    {
+                        "id": "bg-comp", "type": "composition", "trackId": "v1",
+                        "compositionId": "sub-1", "from": 0, "durationInFrames": 60,
+                        "compositionWidth": 640, "compositionHeight": 360, "sourceStart": 0, "speed": 1,
+                        "transform": {"x": 0, "y": 0, "width": 640, "height": 360, "rotation": 0, "opacity": 1}
+                    },
+                    {
+                        "id": "mid-rect", "type": "shape", "trackId": "v2",
+                        "from": 0, "durationInFrames": 60,
+                        "shapeType": "rectangle", "fillColor": "#884422",
+                        "transform": {"x": -40, "y": 20, "width": 220, "height": 120, "rotation": 0, "opacity": 0.9}
+                    },
+                    {
+                        "id": "mid-adj", "type": "adjustment", "trackId": "v3",
+                        "from": 0, "durationInFrames": 60,
+                        "effects": [{"id": "fx1", "enabled": true, "effect": {"type": "gpu-effect", "gpuEffectType": "gpu-contrast", "params": {"contrast": 1.15}}}]
+                    },
+                    {
+                        "id": "badge-star", "type": "shape", "trackId": "v4",
+                        "from": 0, "durationInFrames": 60,
+                        "shapeType": "star", "fillColor": "#eedd55", "points": 5, "innerRadius": 0.4,
+                        "transform": {"x": 120, "y": -60, "width": 90, "height": 90, "rotation": 0, "opacity": 1}
+                    },
+                    {
+                        "id": "top-title", "type": "text", "trackId": "v5",
+                        "from": 0, "durationInFrames": 60,
+                        "text": title, "color": "#ffffff", "fontSize": 32,
+                        "transform": {"x": 0, "y": 110, "width": 400, "height": 60, "rotation": 0, "opacity": 1}
+                    }
+                ],
+                "transitions": [],
+                "keyframes": [],
+                "compositions": [
+                    {
+                        "id": "sub-1",
+                        "name": "Sub",
+                        "fps": 30,
+                        "width": 640,
+                        "height": 360,
+                        "durationInFrames": 60,
+                        "transitions": [],
+                        "keyframes": [],
+                        "tracks": [
+                            {"id": "st2", "name": "S2", "kind": "video", "order": 0, "visible": true, "muted": false, "solo": false, "volume": 0, "items": []},
+                            {"id": "st1", "name": "S1", "kind": "video", "order": 1, "visible": true, "muted": false, "solo": false, "volume": 0, "items": []}
+                        ],
+                        "items": [
+                            {
+                                "id": "sub-shape-1", "type": "shape", "trackId": "st1",
+                                "from": 0, "durationInFrames": 60,
+                                "shapeType": "rectangle", "fillColor": "#112233",
+                                "transform": {"x": 0, "y": 0, "width": 640, "height": 360, "rotation": 0, "opacity": 1}
+                            },
+                            {
+                                "id": "sub-shape-2", "type": "shape", "trackId": "st2",
+                                "from": 0, "durationInFrames": 60,
+                                "shapeType": "circle", "fillColor": "#445566",
+                                "transform": {"x": 20, "y": -10, "width": 160, "height": 160, "rotation": 0, "opacity": 1}
+                            }
+                        ]
+                    }
+                ]
+            }
+        });
+        Project::parse(&json.to_string()).expect("valid nested project")
+    }
+
+    #[test]
+    fn top_title_edit_preserves_lower_prefix_and_subcomp_hashes() {
+        let p1 = five_layer_nested_project("ORIGINAL TITLE");
+        let p2 = five_layer_nested_project("UPDATED TITLE");
+        let fp = HashMap::new();
+
+        let g1 = compile_render_graph(&p1, 5, (640, 360), 1, false, &fp).expect("g1");
+        let g2 = compile_render_graph(&p2, 5, (640, 360), 1, false, &fp).expect("g2");
+        assert_eq!(g1.nodes.len(), g2.nodes.len());
+
+        let prefix1 = g1
+            .nodes
+            .iter()
+            .filter(|n| matches!(n.kind, RenderNodeKind::CompositePrefix { .. }))
+            .map(|n| n.hash)
+            .collect::<Vec<_>>();
+        let prefix2 = g2
+            .nodes
+            .iter()
+            .filter(|n| matches!(n.kind, RenderNodeKind::CompositePrefix { .. }))
+            .map(|n| n.hash)
+            .collect::<Vec<_>>();
+        assert!(!prefix1.is_empty());
+        assert_eq!(prefix1, prefix2, "lower prefixes must match byte-for-byte");
+
+        let root1 = g1.node(g1.root.unwrap()).unwrap().hash;
+        let root2 = g2.node(g2.root.unwrap()).unwrap().hash;
+        assert_ne!(root1, root2, "root hash must change when top title changes");
+    }
+
+    #[test]
+    fn validate_rejects_cycles_self_edges_and_out_of_bounds_edges() {
+        let mut g = compile_render_graph(
+            &five_layer_nested_project("A"),
+            0,
+            (640, 360),
+            1,
+            false,
+            &HashMap::new(),
+        )
+        .unwrap();
+        let last = g.nodes.len() - 1;
+        g.nodes[0].deps.push(RenderNodeId(last));
+        assert_eq!(g.validate(), Err(RenderGraphError::CycleDetected));
+
+        g.nodes[0].deps = vec![RenderNodeId(0)];
+        assert_eq!(g.validate(), Err(RenderGraphError::CycleDetected));
+
+        g.nodes[0].deps = vec![RenderNodeId(999)];
+        assert!(matches!(
+            g.validate(),
+            Err(RenderGraphError::InvalidEdge { .. })
+        ));
+    }
+
+    proptest! {
+        #[test]
+        fn random_dag_validates_topologically_and_back_edge_cycles_fail(
+            edge_mask in proptest::collection::vec(any::<bool>(), 28)
+        ) {
+            let n = 8usize;
+            let mut nodes = Vec::with_capacity(n);
+            let mut idx = 0usize;
+            for i in 0..n {
+                let mut deps = Vec::new();
+                for j in 0..i {
+                    if edge_mask.get(idx).copied().unwrap_or(false) {
+                        deps.push(RenderNodeId(j));
+                    }
+                    idx += 1;
+                }
+                nodes.push(RenderNode {
+                    id: RenderNodeId(i),
+                    kind: RenderNodeKind::Output {
+                        comp_id: None,
+                        inputs: deps.clone(),
+                        canvas: (64, 64),
+                    },
+                    deps,
+                    hash: ContentHash([i as u8; 32]),
+                    cacheable: true,
+                });
+            }
+            let graph = RenderGraph {
+                nodes: nodes.clone(),
+                root: Some(RenderNodeId(n - 1)),
+                canvas: (64, 64),
+                format_tag: 1,
+            };
+            let order = graph.validate().expect("lower-index DAG must validate");
+            prop_assert_eq!(order.len(), n);
+            let mut pos = vec![0usize; n];
+            for (p, nid) in order.iter().enumerate() {
+                pos[nid.0] = p;
+            }
+            for node in &graph.nodes {
+                for dep in &node.deps {
+                    prop_assert!(pos[dep.0] < pos[node.id.0]);
+                }
+            }
+
+            let mut cyclic = graph;
+            for (i, node) in cyclic.nodes.iter_mut().enumerate().skip(1) {
+                if !node.deps.contains(&RenderNodeId(i - 1)) {
+                    node.deps.push(RenderNodeId(i - 1));
+                }
+            }
+            cyclic.nodes[0].deps.push(RenderNodeId(n - 1));
+            prop_assert_eq!(cyclic.validate(), Err(RenderGraphError::CycleDetected));
+        }
+    }
+}

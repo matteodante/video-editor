@@ -15,6 +15,7 @@ use editor_gpu::compositing::{Compositor, Picture};
 use editor_gpu::device::Gpu;
 use editor_gpu::interop::Importer;
 
+use crate::disk_cache::DiskCacheConfig;
 use crate::export::{
     ExportHooks, ExportOptions, ExportProgress, ExportSummary, export_project_with_hooks,
 };
@@ -23,6 +24,7 @@ use crate::lottie::LottieKit;
 use crate::playback::{Delivered, Playback, ProjectSetup};
 pub use crate::ram_cache::MemoryBudget;
 use crate::ram_cache::PreviewRamCache;
+use crate::render_graph::{RenderGraphDiagnostics, TwoTierNodeCache};
 use crate::retime::RetimePasses;
 use crate::scene::{ClipStageProvider, FrameDrawer, VideoKit, place};
 use crate::video::Videos;
@@ -73,6 +75,7 @@ pub struct EngineApi {
     stage_provider: Option<Arc<dyn ClipStageProvider>>,
     stabilization_inspector: Option<Arc<dyn StabilizationInspector>>,
     memory_budget: MemoryBudget,
+    disk_cache: Option<DiskCacheConfig>,
     active_ram_cache: std::sync::Mutex<Option<std::sync::Weak<std::sync::Mutex<PreviewRamCache>>>>,
 }
 
@@ -92,6 +95,7 @@ impl EngineApi {
             stage_provider: None,
             stabilization_inspector: None,
             memory_budget: MemoryBudget::default(),
+            disk_cache: None,
             active_ram_cache: std::sync::Mutex::new(None),
         }
     }
@@ -115,6 +119,7 @@ impl EngineApi {
             stage_provider: None,
             stabilization_inspector: None,
             memory_budget: MemoryBudget::default(),
+            disk_cache: None,
             active_ram_cache: std::sync::Mutex::new(None),
         })
     }
@@ -138,6 +143,7 @@ impl EngineApi {
             stage_provider: None,
             stabilization_inspector: None,
             memory_budget: MemoryBudget::default(),
+            disk_cache: None,
             active_ram_cache: std::sync::Mutex::new(None),
         })
     }
@@ -162,6 +168,11 @@ impl EngineApi {
 
     pub fn with_memory_budget(mut self, budget: MemoryBudget) -> Self {
         self.memory_budget = budget;
+        self
+    }
+
+    pub fn with_disk_cache(mut self, config: DiskCacheConfig) -> Self {
+        self.disk_cache = Some(config);
         self
     }
 
@@ -264,6 +275,7 @@ impl EngineApi {
                 pictures: HashMap::new(),
                 size,
                 stage_provider: self.stage_provider.clone(),
+                disk_cache: self.disk_cache.clone(),
             },
             presenter,
             self.memory_budget,
@@ -322,6 +334,18 @@ impl EngineApi {
         frame: i64,
         omit_guide_layers: bool,
     ) -> Result<(u32, u32, Vec<u8>), String> {
+        let (w, h, pixels, _) =
+            self.render_frame_rgba_with_diagnostics(gpu, frame, omit_guide_layers)?;
+        Ok((w, h, pixels))
+    }
+
+    /// Renders a single project frame and returns RenderGraph + two-tier cache diagnostics.
+    pub fn render_frame_rgba_with_diagnostics(
+        &self,
+        gpu: &Gpu,
+        frame: i64,
+        omit_guide_layers: bool,
+    ) -> Result<(u32, u32, Vec<u8>, RenderGraphDiagnostics), String> {
         let project = self.session.project();
         let importer = Importer::new(gpu).map_err(|e| e.0)?;
         let mut resolved_media = self.media_files.clone();
@@ -384,7 +408,6 @@ impl EngineApi {
             stages: None,
             queue: Some(&gpu.queue),
             retime: Some(&retime),
-            source_cache: None,
         };
         let picture_of = |id: &str| pictures.get(id).map(|(p, s)| (p, *s));
         let compositor = Compositor::new(&gpu.device, format);
@@ -401,8 +424,17 @@ impl EngineApi {
         let transitions = Transitions::with_pool(&gpu.device, format, pool.clone())?;
         let transition_kit = transitions.kit();
         let pin = editor_gpu::compositing::pin::PinWarper::with_pool(&gpu.device, format, pool);
+        let node_cache = self
+            .disk_cache
+            .clone()
+            .map(|cfg| {
+                let vram = (self.memory_budget.texture_pool_bytes / 2).max(64 * 1024 * 1024);
+                TwoTierNodeCache::open(vram, Some(cfg))
+            })
+            .transpose()?;
         let drawer = FrameDrawer {
             device: &gpu.device,
+            queue: Some(&gpu.queue),
             compositor: &compositor,
             format,
             project,
@@ -414,14 +446,17 @@ impl EngineApi {
             effects: Some(&effect_kit),
             pin: Some(&pin),
             video: Some(&kit),
+            node_cache: node_cache.as_ref(),
         };
 
+        let (width, height) = (project.width, project.height);
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
-        let placed = match if omit_guide_layers {
-            drawer.layers_for_export(&mut encoder, frame)
-        } else {
-            drawer.layers(&mut encoder, frame)
-        } {
+        let (placed, mut diag) = match drawer.layers_with_diagnostics(
+            &mut encoder,
+            frame,
+            (width, height),
+            omit_guide_layers,
+        ) {
             Ok(p) => p,
             Err(e) => {
                 drop(encoder);
@@ -429,7 +464,6 @@ impl EngineApi {
                 return Err(format!("frame {frame}: {e}"));
             }
         };
-        let (width, height) = (project.width, project.height);
         let canvas = gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("api render canvas"),
             size: wgpu::Extent3d {
@@ -473,6 +507,12 @@ impl EngineApi {
         );
         gpu.queue.submit([encoder.finish()]);
         videos.retire(&gpu.queue);
+        if let Some(cache) = &node_cache {
+            cache.flush_pending_disk_writes(&gpu.device)?;
+            let (vram_bytes, ssd_bytes) = cache.snapshot_sizes();
+            diag.vram_bytes = vram_bytes;
+            diag.ssd_bytes = ssd_bytes;
+        }
         let slice = buffer.slice(..);
         let (tx, rx) = std::sync::mpsc::channel();
         slice.map_async(wgpu::MapMode::Read, move |r| {
@@ -495,7 +535,7 @@ impl EngineApi {
             }
         }
         drop(data);
-        Ok((width, height, pixels))
+        Ok((width, height, pixels, diag))
     }
 }
 

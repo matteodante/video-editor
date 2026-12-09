@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use editor_core::time::Rate;
 use editor_core::timeline::motion_blur::{
     MotionBlurSample, SmoothSlowMotion, plan_motion_blur, restrict_to_source_range,

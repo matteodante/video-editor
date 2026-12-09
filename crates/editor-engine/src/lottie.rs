@@ -373,15 +373,16 @@ impl LottieKit {
         };
         let rgba = {
             let mut animations = self.animations.borrow_mut();
-            if animations.get_mut(&anim_key).is_none() {
-                let json = read_lottie_json(&path)?;
-                let loaded = Animation::new(&json, size.0, size.1)?;
-                animations.insert(anim_key.clone(), loaded);
+            match animations.get_mut(&anim_key) {
+                Some(anim) => anim.frame(lottie_no)?,
+                None => {
+                    let json = read_lottie_json(&path)?;
+                    let mut loaded = Animation::new(&json, size.0, size.1)?;
+                    let frame = loaded.frame(lottie_no)?;
+                    animations.insert(anim_key, loaded);
+                    frame
+                }
             }
-            animations
-                .get_mut(&anim_key)
-                .expect("animation just inserted")
-                .frame(lottie_no)?
         };
 
         let pic = Rc::new(Picture::upload(device, queue, &rgba, size));

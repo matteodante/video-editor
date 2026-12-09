@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use editor_core::project::io::parse_text_motion_json;
 use editor_core::text_motion::{
     GlyphMotionContext, GlyphMotionState, TextMotionSlot, TextMotionUnit, evaluate_glyph_motion,

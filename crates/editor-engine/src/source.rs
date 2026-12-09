@@ -2,24 +2,25 @@ use editor_gpu::interop::{FrameLease, Importer};
 use editor_media::decode::{Backend, DecodedFrame, MemoryFrame, SoftwareDecoder, VideoDecoder};
 use std::path::Path;
 
-pub fn backend_for(importer: &Importer) -> Backend {
+pub fn backend_for(importer: &Importer) -> Result<Backend, String> {
     #[cfg(target_os = "macos")]
     {
         let _ = importer;
-        Backend::VideoToolbox
+        Ok(Backend::VideoToolbox)
     }
     #[cfg(windows)]
     {
-        Backend::D3d11(d3d11_device(importer))
+        Ok(Backend::D3d11(d3d11_device(importer)?))
     }
 }
 
 #[cfg(windows)]
-pub fn d3d11_device(importer: &Importer) -> editor_media::decode::D3d11Device {
+pub fn d3d11_device(importer: &Importer) -> Result<editor_media::decode::D3d11Device, String> {
     let raw = importer
         .decoder_device()
-        .expect("on Windows the importer has a D3D11 device");
-    editor_media::decode::D3d11Device::try_take(raw).expect("valid D3D11 device pointer")
+        .ok_or_else(|| "on Windows the importer has no D3D11 device".to_string())?;
+    editor_media::decode::D3d11Device::try_take(raw)
+        .map_err(|e| format!("invalid D3D11 device pointer: {e}"))
 }
 
 pub enum Decoder {
@@ -139,9 +140,14 @@ pub fn open(importer: &Importer, path: &Path, policy: Policy) -> Result<Decoder,
     if policy == Policy::SoftwareOnly {
         return software("the software decoder was asked for".into());
     }
-    let tried = VideoDecoder::open(path, backend_for(importer)).and_then(|mut d| d.next_frame());
+    let backend = match backend_for(importer) {
+        Ok(b) => b,
+        Err(e) if policy == Policy::Fallback => return software(e),
+        Err(e) => return Err(e),
+    };
+    let tried = VideoDecoder::open(path, backend).and_then(|mut d| d.next_frame());
     match tried {
-        Ok(_) => VideoDecoder::open(path, backend_for(importer))
+        Ok(_) => VideoDecoder::open(path, backend_for(importer)?)
             .map(Decoder::Hardware)
             .map_err(|e| e.to_string()),
         Err(e) if policy == Policy::Fallback => {
@@ -389,8 +395,13 @@ mod tests {
             .join("tests/fixtures/testsrc2-256x144-30fps.mp4");
         let gpu = Gpu::new(false).expect("gpu");
         let importer = Importer::new(&gpu).expect("importer");
-        let (mut fwd, shown) =
-            open_at(backend_for(&importer), &clip, Policy::Fallback, 0.5).expect("open_at");
+        let (mut fwd, shown) = open_at(
+            backend_for(&importer).expect("backend"),
+            &clip,
+            Policy::Fallback,
+            0.5,
+        )
+        .expect("open_at");
         assert!(shown.is_some());
         assert_eq!(fwd.seeks(), 1);
 

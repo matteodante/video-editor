@@ -467,7 +467,7 @@ impl AudioMixer {
             return true;
         }
 
-        let mut stretch = self.clip_stretch.remove(&clip.id).filter(|s| {
+        let stretch = self.clip_stretch.remove(&clip.id).filter(|s| {
             (s.speed - speed).abs() < 1e-6
                 && (s.pitch_semitones - pitch).abs() < 1e-6
                 && s.is_reversed == clip.is_reversed
@@ -476,29 +476,31 @@ impl AudioMixer {
                 && s.expected_rel_out == rel_out_sample
         });
 
-        if stretch.is_none() {
-            let base_src_sample = if clip.is_reversed {
-                let total_src = ((src_window_len as f64) * speed).round().max(0.0) as i64;
-                let start_rel = ((rel_out_sample as f64) * speed).round() as i64;
-                (total_src - start_rel).max(0) as u64
-            } else {
-                (src_window_start.max(0) + ((rel_out_sample as f64) * speed).round() as i64).max(0)
-                    as u64
-            };
-            stretch = Some(CachedStretch {
-                speed,
-                pitch_semitones: pitch,
-                is_reversed: clip.is_reversed,
-                src_window_start,
-                src_window_len,
-                expected_rel_out: rel_out_sample,
-                base_src_sample,
-                fed_src_frames: 0,
-                eof: false,
-                processor: StreamingTimePitch::new(speed, pitch),
-            });
-        }
-        let mut stretch = stretch.expect("stretch state initialized");
+        let mut stretch = match stretch {
+            Some(s) => s,
+            None => {
+                let base_src_sample = if clip.is_reversed {
+                    let total_src = ((src_window_len as f64) * speed).round().max(0.0) as i64;
+                    let start_rel = ((rel_out_sample as f64) * speed).round() as i64;
+                    (total_src - start_rel).max(0) as u64
+                } else {
+                    (src_window_start.max(0) + ((rel_out_sample as f64) * speed).round() as i64)
+                        .max(0) as u64
+                };
+                CachedStretch {
+                    speed,
+                    pitch_semitones: pitch,
+                    is_reversed: clip.is_reversed,
+                    src_window_start,
+                    src_window_len,
+                    expected_rel_out: rel_out_sample,
+                    base_src_sample,
+                    fed_src_frames: 0,
+                    eof: false,
+                    processor: StreamingTimePitch::new(speed, pitch),
+                }
+            }
+        };
 
         let mut ok = true;
         if let Some(decoder) = self.acquire_decoder(&clip.id, path) {

@@ -36,5 +36,13 @@ napi-derive = "=3.7.2"
 cpal = "=0.18.2"
 ringbuf = "=0.4.8"
 
+[workspace.lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+
 [profile.release]
 debug = 1

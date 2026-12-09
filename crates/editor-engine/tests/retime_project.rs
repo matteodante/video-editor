@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use editor_core::project::Project;
 use editor_engine::kits::Effects;
 use editor_engine::retime::RetimePasses;
@@ -173,10 +175,10 @@ fn render_project_pixels(
         stages: None,
         queue: Some(&gpu.queue),
         retime: Some(&retime),
-        source_cache: None,
     };
     let drawer = FrameDrawer {
         device: &gpu.device,
+        queue: Some(&gpu.queue),
         compositor: &compositor,
         format,
         project,
@@ -188,6 +190,7 @@ fn render_project_pixels(
         effects: with_effects.then_some(&effect_kit),
         pin: None,
         video: Some(&kit),
+        node_cache: None,
     };
     let canvas = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("retime canvas"),

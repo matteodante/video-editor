@@ -27,3 +27,6 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 
 [dev-dependencies]
 stateright = "0.31"
+
+[lints]
+workspace = true

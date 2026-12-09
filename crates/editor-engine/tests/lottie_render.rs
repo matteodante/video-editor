@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use editor_core::project::Project;
 use editor_engine::export::{
     ExportAudioCodec, ExportCodec, ExportOptions, export_project_with_options,
@@ -281,6 +283,7 @@ fn playback_renders_lottie_frames_with_distinct_motion() {
             pictures: HashMap::new(),
             size: None,
             stage_provider: None,
+            disk_cache: None,
         },
         presenter,
         move |frame| {
@@ -404,6 +407,7 @@ fn playback_renders_dotlottie_archive_frames() {
             pictures: HashMap::new(),
             size: None,
             stage_provider: None,
+            disk_cache: None,
         },
         presenter,
         move |frame| {
