@@ -91,7 +91,8 @@
       "unreverse": "Ripristina direzione",
       "updatingCaptions": "Aggiornamento delle didascalie",
       "copyGrade": "Copia correzione colore",
-      "pasteGrade": "Incolla correzione colore"
+      "pasteGrade": "Incolla correzione colore",
+      "openInMotion": "Apri in Motion"
     },
     "fadeHandles": {
       "adjustAudioFadeIn": "Regola dissolvenza in entrata audio",

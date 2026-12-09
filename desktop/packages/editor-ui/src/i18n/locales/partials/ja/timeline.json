@@ -91,7 +91,8 @@
       "unreverse": "反転を解除",
       "updatingCaptions": "キャプションを更新中",
       "copyGrade": "グレーディングをコピー",
-      "pasteGrade": "グレーディングをペースト"
+      "pasteGrade": "グレーディングをペースト",
+      "openInMotion": "Motion で開く"
     },
     "fadeHandles": {
       "adjustAudioFadeIn": "オーディオのフェードインを調整",

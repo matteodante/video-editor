@@ -91,7 +91,8 @@
       "unreverse": "Unreverse",
       "updatingCaptions": "Updating Captions",
       "copyGrade": "Copy grade",
-      "pasteGrade": "Paste grade"
+      "pasteGrade": "Paste grade",
+      "openInMotion": "Open in Motion"
     },
     "fadeHandles": {
       "adjustAudioFadeIn": "Adjust audio fade in",

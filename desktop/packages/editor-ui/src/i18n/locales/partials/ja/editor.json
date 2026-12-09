@@ -103,7 +103,17 @@
         "create": "作成"
       },
       "controllerLayer": "ヌルオブジェクト",
-      "parentColumn": "親"
+      "parentColumn": "親",
+      "notInMain": "Main 未配置",
+      "insertIntoMain": "挿入",
+      "insertIntoMainTooltip": "このコンポジションを再生ヘッド位置で Main タイムラインに挿入",
+      "insertedIntoMain": "「{{name}}」を Main に挿入しました",
+      "inMain": "Main に配置済み",
+      "revealInMainTooltip": "Edit に切り替えて Main 上のこのコンポジションを表示",
+      "animateSelectedClip": "「{{name}}」を Motion でアニメーション",
+      "animateSelectedClips": "{{count}} 個のクリップを Motion でアニメーション",
+      "newEmptyComposition": "空のコンポを作成",
+      "emptyWithClipDescription": "Main で選択中のクリップを Motion コンポジションに変換するか、空のコンポジションを作成します。"
     },
     "miniTimeline": {
       "inPoint": "イン点",

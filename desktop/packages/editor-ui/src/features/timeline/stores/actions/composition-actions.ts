@@ -17,7 +17,12 @@ import { useCompositionsStore, type SubComposition } from '../compositions-store
 import { useSequencesStore } from '../sequences-store'
 import { useSessionStore } from '../session-store'
 import { useEditorStore } from '@/shared/state/editor'
+import { usePlaybackStore } from '@/shared/state/playback'
 import { useSelectionStore } from '@/shared/state/selection'
+import {
+  buildDroppedCompositionTimelineItems,
+  compositionHasOwnedAudio,
+} from '../../utils/dropped-composition'
 import { DEFAULT_TRACK_HEIGHT } from '../../constants'
 import { DEFAULT_PROJECT_HEIGHT, DEFAULT_PROJECT_WIDTH } from '@/shared/projects/defaults'
 import { useCompositionNavigationStore, getActiveTabId } from '../composition-navigation-store'
@@ -1501,4 +1506,189 @@ export function closeSequenceTab(compositionId: string): void {
   }
   useSequencesStore.getState().removeTopLevelSequence(compositionId)
   useTimelineSettingsStore.getState().markDirty()
+}
+
+export function isCompositionUsedInRootTimeline(
+  compositionId: string,
+  rootItems: readonly TimelineItem[],
+  compositionById: Record<string, SubComposition | undefined>,
+): boolean {
+  const visited = new Set<string>()
+  const stack: Array<readonly TimelineItem[]> = [rootItems]
+
+  while (stack.length > 0) {
+    const items = stack.pop()
+    if (!items) continue
+    for (const item of items) {
+      const refId = item.compositionId
+      if (!refId) continue
+      if (refId === compositionId) return true
+      if (!visited.has(refId)) {
+        visited.add(refId)
+        const childComp = compositionById[refId]
+        if (childComp) {
+          stack.push(childComp.items)
+        }
+      }
+    }
+  }
+
+  return false
+}
+
+export function findCompositionInstanceInRoot(
+  compositionId: string,
+  rootItems: readonly TimelineItem[],
+): TimelineItem | null {
+  return (
+    rootItems.find((item) => item.type === 'composition' && item.compositionId === compositionId) ??
+    rootItems.find((item) => item.compositionId === compositionId) ??
+    null
+  )
+}
+
+export function openItemsInMotion(itemIds?: string[]): TimelineItem | null {
+  const items = useItemsStore.getState().items
+  const candidateIds = itemIds && itemIds.length > 0 ? itemIds : useSelectionStore.getState().selectedItemIds
+  const idSet = new Set(candidateIds)
+  const resolved = items.filter((item) => idSet.has(item.id))
+  if (resolved.length === 0) return null
+
+  const firstCompId = resolved[0]?.compositionId
+  if (firstCompId && resolved.every((item) => item.compositionId === firstCompId)) {
+    const comp = useCompositionsStore.getState().getComposition(firstCompId)
+    if (comp?.editorKind === 'composite-2d') {
+      const visualEntry = resolved.find((item) => item.type === 'composition') ?? resolved[0]!
+      openComposition(firstCompId, visualEntry.label, visualEntry.id)
+      return visualEntry
+    }
+  }
+
+  return createMotionClip(undefined, resolved.map((item) => item.id))
+}
+
+export function insertCompositionIntoMain(compositionId: string): TimelineItem | null {
+  const initialComp = useCompositionsStore.getState().getComposition(compositionId)
+  if (!initialComp || initialComp.editorKind !== 'composite-2d') return null
+
+  const nav = useCompositionNavigationStore.getState()
+  const prevActiveId = nav.activeCompositionId
+  const prevWorkspace = useEditorStore.getState().workspace
+
+  if (prevActiveId !== null) {
+    nav.switchToSequence(null)
+  }
+
+  const compositionsState = useCompositionsStore.getState()
+  const composition = compositionsState.getComposition(compositionId)
+  if (!composition || composition.editorKind !== 'composite-2d') {
+    if (prevActiveId !== null) {
+      useCompositionNavigationStore.getState().switchToSequence(prevActiveId)
+    }
+    return null
+  }
+
+  const compositionById = compositionsState.compositionById
+  const inserted = execute(
+    'INSERT_COMPOSITION_INTO_MAIN',
+    () => {
+      const itemsState = useItemsStore.getState()
+      const tracks = itemsState.tracks
+      const items = itemsState.items
+      const from = Math.max(0, Math.round(usePlaybackStore.getState().currentFrame))
+      const durationInFrames = Math.max(1, composition.durationInFrames)
+      const hasOverlap = (trackId: string) =>
+        items.some(
+          (item) =>
+            item.trackId === trackId &&
+            item.from < from + durationInFrames &&
+            item.from + item.durationInFrames > from,
+        )
+
+      let nextTracks = tracks
+      const videoTracks = nextTracks
+        .filter((track) => getTrackKind(track) === 'video' && !track.isGroup && !track.locked)
+        .sort((left, right) => right.order - left.order)
+      let targetVideoTrack = videoTracks.find((track) => !hasOverlap(track.id))
+      if (!targetVideoTrack) {
+        const minVideoOrder = nextTracks
+          .filter((track) => getTrackKind(track) === 'video')
+          .reduce((min, track) => Math.min(min, track.order), 0)
+        targetVideoTrack = createClassicTrack({
+          tracks: nextTracks,
+          kind: 'video',
+          order: minVideoOrder - 1,
+        })
+        nextTracks = [targetVideoTrack, ...nextTracks]
+      }
+
+      const placements: Parameters<typeof buildDroppedCompositionTimelineItems>[0]['placements'] = [
+        {
+          trackId: targetVideoTrack.id,
+          from,
+          durationInFrames,
+          mediaType: 'video',
+        },
+      ]
+
+      if (compositionHasOwnedAudio({ composition, compositionById })) {
+        const audioTracks = nextTracks
+          .filter((track) => getTrackKind(track) === 'audio' && !track.isGroup && !track.locked)
+          .sort((left, right) => left.order - right.order)
+        let targetAudioTrack = audioTracks.find((track) => !hasOverlap(track.id))
+        if (!targetAudioTrack) {
+          const maxAudioOrder = nextTracks
+            .filter((track) => getTrackKind(track) === 'audio')
+            .reduce((max, track) => Math.max(max, track.order), 0)
+          targetAudioTrack = createClassicTrack({
+            tracks: nextTracks,
+            kind: 'audio',
+            order: maxAudioOrder + 1,
+          })
+          nextTracks = [...nextTracks, targetAudioTrack]
+        }
+        placements.push({
+          trackId: targetAudioTrack.id,
+          from,
+          durationInFrames,
+          mediaType: 'audio',
+        })
+      }
+
+      const createdItems = buildDroppedCompositionTimelineItems({
+        compositionId,
+        composition,
+        label: composition.name,
+        placements,
+      })
+
+      if (nextTracks !== tracks) {
+        useItemsStore.getState().setTracks(nextTracks)
+      }
+      for (const item of createdItems) {
+        useItemsStore.getState()._addItem(item)
+      }
+      useTimelineSettingsStore.getState().markDirty()
+      return (
+        createdItems.find((item) => item.type === 'composition') ?? createdItems[0] ?? null
+      )
+    },
+    { compositionId },
+  )
+
+  if (prevWorkspace === 'motion' && prevActiveId) {
+    useCompositionNavigationStore.getState().switchToSequence(prevActiveId)
+  }
+
+  return inserted
+}
+
+export function revealCompositionInMain(compositionId: string): boolean {
+  useCompositionNavigationStore.getState().switchToSequence(null)
+  useEditorStore.getState().setWorkspace('edit')
+  const wrapper = findCompositionInstanceInRoot(compositionId, useItemsStore.getState().items)
+  if (!wrapper) return false
+  useSelectionStore.getState().selectItems([wrapper.id])
+  usePlaybackStore.getState().setCurrentFrame(wrapper.from)
+  return true
 }

@@ -26,7 +26,9 @@ import {
   createPreComp,
   dissolvePreComp,
   openComposition,
+  openItemsInMotion,
 } from '../../stores/actions/composition-actions'
+import { useCompositionsStore } from '../../stores/compositions-store'
 import {
   type TimelineItemOverlay,
   useTimelineItemOverlayStore,
@@ -252,6 +254,13 @@ export function useTimelineItemActions({
 
   const isCompositionItem =
     item.type === 'composition' || (item.type === 'audio' && !!item.compositionId)
+  const compositionId = item.compositionId
+  const itemLabel = item.label
+  const isMotionCompositionItem = useCompositionsStore((s) =>
+    isCompositionItem && compositionId
+      ? s.compositionById[compositionId]?.editorKind === 'composite-2d'
+      : false,
+  )
   const sourceStart = 'sourceStart' in item ? item.sourceStart : undefined
   const clipFrom = item.from
 
@@ -260,8 +269,15 @@ export function useTimelineItemActions({
     createPreComp(undefined, ids)
   }, [])
 
-  const compositionId = item.compositionId
-  const itemLabel = item.label
+  const handleOpenInMotion = useCallback(() => {
+    if (isMotionCompositionItem && compositionId) {
+      openComposition(compositionId, itemLabel, item.id)
+      return
+    }
+    const ids = useSelectionStore.getState().selectedItemIds
+    openItemsInMotion(ids.length > 0 ? ids : [item.id])
+  }, [isMotionCompositionItem, compositionId, itemLabel, item.id])
+
   const handleEnterComposition = useCallback(() => {
     if (!isCompositionItem || !compositionId) {
       return
@@ -495,6 +511,7 @@ export function useTimelineItemActions({
     isSceneDetectionActive,
     isRemovingFillers,
     isCompositionItem,
+    isMotionCompositionItem,
     handleJoinSelected,
     handleJoinLeft,
     handleJoinRight,
@@ -510,6 +527,7 @@ export function useTimelineItemActions({
     handleGenerateAudioFromText,
     handleCaptionsFromDialog,
     handleCreatePreComp,
+    handleOpenInMotion,
     handleEnterComposition,
     handleDissolveComposition,
     handleDetectScenes,

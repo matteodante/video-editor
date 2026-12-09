@@ -18,6 +18,14 @@ import { useMarkersStore } from './markers-store'
 import { useCompositionsStore } from './compositions-store'
 import { useCompositionNavigationStore } from './composition-navigation-store'
 import { usePlaybackStore } from '@/shared/state/playback'
+import { useEditorStore } from '@/shared/state/editor'
+import { useSelectionStore } from '@/shared/state/selection'
+import {
+  insertCompositionIntoMain,
+  isCompositionUsedInRootTimeline,
+  openItemsInMotion,
+  revealCompositionInMain,
+} from './actions/composition-actions'
 import { getPropertyExpressions, type ItemKeyframes } from '@/types/keyframe'
 import { migrateProject, requiresLegacyUpgrade } from '@/shared/projects/migrations'
 import type { Project } from '@/types/project'
@@ -444,5 +452,150 @@ describe('session hardening: patch translation, keyframe metadata, and race-safe
     useCompositionNavigationStore.getState().enterComposition('comp-2d', 'Comp 2D')
     const comp2dSnap = buildCanonicalProjectSnapshot()
     expect(comp2dSnap?.timeline.compositions?.find((c) => c.id === 'comp-2d')?.durationInFrames).toBe(100)
+  })
+
+  it('detects root and nested composition usage safely including cycles', () => {
+    const inner = {
+      id: 'inner-2d',
+      name: 'Inner',
+      editorKind: 'composite-2d' as const,
+      fps: 30,
+      width: 1920,
+      height: 1080,
+      durationInFrames: 90,
+      tracks: [],
+      items: [
+        {
+          id: 'nested-cycle',
+          type: 'composition' as const,
+          trackId: 'ct1',
+          from: 0,
+          durationInFrames: 90,
+          label: 'Outer',
+          compositionId: 'outer-2d',
+          compositionWidth: 1920,
+          compositionHeight: 1080,
+        },
+      ],
+      transitions: [],
+      keyframes: [],
+    }
+    const outer = {
+      ...inner,
+      id: 'outer-2d',
+      name: 'Outer',
+      items: [
+        {
+          id: 'ref-inner',
+          type: 'composition' as const,
+          trackId: 'ct1',
+          from: 0,
+          durationInFrames: 90,
+          label: 'Inner',
+          compositionId: 'inner-2d',
+          compositionWidth: 1920,
+          compositionHeight: 1080,
+        },
+      ],
+    }
+    const unused = { ...inner, id: 'unused-2d', name: 'Unused', items: [] }
+    const byId = { [inner.id]: inner, [outer.id]: outer, [unused.id]: unused }
+    const rootItems = [
+      {
+        id: 'main-wrap',
+        type: 'composition' as const,
+        trackId: 't1',
+        from: 0,
+        durationInFrames: 90,
+        label: 'Outer',
+        compositionId: 'outer-2d',
+        compositionWidth: 1920,
+        compositionHeight: 1080,
+      },
+    ]
+
+    expect(isCompositionUsedInRootTimeline('outer-2d', rootItems, byId)).toBe(true)
+    expect(isCompositionUsedInRootTimeline('inner-2d', rootItems, byId)).toBe(true)
+    expect(isCompositionUsedInRootTimeline('unused-2d', rootItems, byId)).toBe(false)
+  })
+
+  it('bridges Edit and Motion via openItemsInMotion, insertCompositionIntoMain, and revealCompositionInMain', () => {
+    useCompositionNavigationStore.getState().resetToRoot()
+    useEditorStore.getState().setWorkspace('edit')
+    useCompositionsStore.getState().setCompositions([])
+    useSelectionStore.getState().clearSelection()
+    usePlaybackStore.getState().setCurrentFrame(0)
+
+    const clip = makeTimelineVideoItem({
+      id: 'v-main-1',
+      trackId: 't1',
+      from: 0,
+      durationInFrames: 60,
+      label: 'Clip 1',
+    })
+    useItemsStore.getState().setItems([clip])
+
+    const wrapped = openItemsInMotion([clip.id])
+    expect(wrapped?.type).toBe('composition')
+    const wrappedCompId = wrapped?.compositionId
+    expect(wrappedCompId).toBeTruthy()
+    expect(useEditorStore.getState().workspace).toBe('motion')
+    expect(useCompositionNavigationStore.getState().activeCompositionId).toBe(wrappedCompId)
+
+    // Re-opening the same composition item enters it directly without creating another wrapper.
+    useCompositionNavigationStore.getState().switchToSequence(null)
+    useEditorStore.getState().setWorkspace('edit')
+    const reopened = openItemsInMotion([wrapped!.id])
+    expect(reopened?.id).toBe(wrapped?.id)
+    expect(useCompositionsStore.getState().compositions).toHaveLength(1)
+
+    // Create an unlinked Motion comp, open it in Motion, and insert onto Main at an overlapping playhead.
+    const provaComp = {
+      id: 'comp-prova',
+      name: 'prova',
+      editorKind: 'composite-2d' as const,
+      fps: 30,
+      width: 1920,
+      height: 1080,
+      durationInFrames: 45,
+      tracks: [makeTimelineTrack({ id: 'pt1', name: 'Layer 1', kind: 'video', order: 0 })],
+      items: [],
+      transitions: [],
+      keyframes: [],
+    }
+    useCompositionsStore.getState().addComposition(provaComp)
+    useCompositionNavigationStore.getState().switchToSequence(null)
+    usePlaybackStore.getState().setCurrentFrame(15)
+    useEditorStore.getState().setWorkspace('motion')
+    useCompositionNavigationStore.getState().switchToSequence('comp-prova')
+
+    expect(
+      isCompositionUsedInRootTimeline(
+        'comp-prova',
+        useCompositionNavigationStore.getState().mainHolder?.items ?? [],
+        useCompositionsStore.getState().compositionById,
+      ),
+    ).toBe(false)
+
+    const inserted = insertCompositionIntoMain('comp-prova')
+    expect(inserted?.type).toBe('composition')
+    expect(inserted?.from).toBe(15)
+    expect(inserted?.trackId).not.toBe('t1')
+    expect(useEditorStore.getState().workspace).toBe('motion')
+    expect(useCompositionNavigationStore.getState().activeCompositionId).toBe('comp-prova')
+    expect(
+      isCompositionUsedInRootTimeline(
+        'comp-prova',
+        useCompositionNavigationStore.getState().mainHolder?.items ?? [],
+        useCompositionsStore.getState().compositionById,
+      ),
+    ).toBe(true)
+
+    const revealed = revealCompositionInMain('comp-prova')
+    expect(revealed).toBe(true)
+    expect(useEditorStore.getState().workspace).toBe('edit')
+    expect(useCompositionNavigationStore.getState().activeCompositionId).toBeNull()
+    expect(useSelectionStore.getState().selectedItemIds).toEqual([inserted!.id])
+    expect(usePlaybackStore.getState().currentFrame).toBe(15)
   })
 })

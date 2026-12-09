@@ -86,7 +86,10 @@ type CaptionActionsProps = ItemContextMenuSectionProps & {
 
 type CompositionActionsProps = ItemContextMenuSectionProps & {
   isCompositionItem?: boolean
+  isMotionCompositionItem?: boolean
+  canOpenInMotion?: boolean
   canCreatePreComp?: boolean
+  onOpenInMotion?: () => void
   onEnterComposition?: () => void
   onDissolveComposition?: () => void
   onCreatePreComp?: () => void
@@ -752,13 +755,17 @@ function CaptionActions({
 function CompositionActions({
   t,
   isCompositionItem,
+  isMotionCompositionItem,
+  canOpenInMotion,
   canCreatePreComp,
+  onOpenInMotion,
   onEnterComposition,
   onDissolveComposition,
   onCreatePreComp,
 }: CompositionActionsProps) {
   const hasCompositionActions =
     (isCompositionItem && (onEnterComposition || onDissolveComposition)) ||
+    (canOpenInMotion && onOpenInMotion) ||
     (canCreatePreComp && onCreatePreComp)
 
   if (!hasCompositionActions) return null
@@ -767,12 +774,19 @@ function CompositionActions({
     <>
       {isCompositionItem && onEnterComposition && (
         <ContextMenuItem onClick={onEnterComposition}>
-          {t('timeline.contextMenu.openCompoundClip')}
+          {isMotionCompositionItem
+            ? t('timeline.contextMenu.openInMotion')
+            : t('timeline.contextMenu.openCompoundClip')}
         </ContextMenuItem>
       )}
       {isCompositionItem && onDissolveComposition && (
         <ContextMenuItem onClick={onDissolveComposition}>
           {t('timeline.contextMenu.dissolveCompoundClip')}
+        </ContextMenuItem>
+      )}
+      {canOpenInMotion && onOpenInMotion && (
+        <ContextMenuItem onClick={onOpenInMotion}>
+          {t('timeline.contextMenu.openInMotion')}
         </ContextMenuItem>
       )}
       {canCreatePreComp && onCreatePreComp && (

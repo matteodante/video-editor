@@ -13,8 +13,9 @@ import { motion, useReducedMotion } from 'motion/react'
 import { useTranslation } from 'react-i18next'
 import { i18n } from '@/i18n'
 import { Button } from '@/components/ui/button'
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Settings2 } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Settings2, Spline } from 'lucide-react'
 import {
+  openItemsInMotion,
   useCompositionNavigationStore,
   useCompositionsStore,
   useItemsStore,
@@ -346,18 +347,36 @@ export const PropertiesSidebar = memo(function PropertiesSidebar() {
                   )}
                 </h2>
               </div>
-              <Button
-                variant="ghost"
-                size="icon"
-                style={{
-                  width: EDITOR_LAYOUT_CSS_VALUES.sidebarHeaderButtonSize,
-                  height: EDITOR_LAYOUT_CSS_VALUES.sidebarHeaderButtonSize,
-                }}
-                onClick={toggleRightSidebar}
-                aria-label={t('editor.mediaSidebar.collapsePanel')}
-              >
-                <ChevronRight className="w-3.5 h-3.5" />
-              </Button>
+              <div className="flex shrink-0 items-center gap-1">
+                {workspace !== 'motion' && activeClipHeader && selectedItemIds.length > 0 && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-5 shrink-0 gap-1 px-1.5 text-[10px] text-muted-foreground hover:text-foreground"
+                    data-testid="inspector-open-in-motion"
+                    aria-label={t('timeline.contextMenu.openInMotion')}
+                    data-tooltip={t('timeline.contextMenu.openInMotion')}
+                    data-tooltip-side="bottom"
+                    onClick={() => openItemsInMotion(selectedItemIds)}
+                  >
+                    <Spline className="h-3 w-3" />
+                    <span>Motion</span>
+                  </Button>
+                )}
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  style={{
+                    width: EDITOR_LAYOUT_CSS_VALUES.sidebarHeaderButtonSize,
+                    height: EDITOR_LAYOUT_CSS_VALUES.sidebarHeaderButtonSize,
+                  }}
+                  onClick={toggleRightSidebar}
+                  aria-label={t('editor.mediaSidebar.collapsePanel')}
+                >
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </Button>
+              </div>
             </div>
 
             {/* Properties Panel */}

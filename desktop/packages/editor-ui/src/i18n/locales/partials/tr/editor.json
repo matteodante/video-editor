@@ -103,7 +103,17 @@
         "create": "Oluştur"
       },
       "controllerLayer": "Boş nesne",
-      "parentColumn": "Üst öğe"
+      "parentColumn": "Üst öğe",
+      "notInMain": "Main'de değil",
+      "insertIntoMain": "Ekle",
+      "insertIntoMainTooltip": "Bu kompozisyonu oynatma kafasında Main zaman çizelgesine ekle",
+      "insertedIntoMain": "{{name}} Main'e eklendi",
+      "inMain": "Main'de",
+      "revealInMainTooltip": "Edit'e geç ve bu kompozisyonu Main'de göster",
+      "animateSelectedClip": "“{{name}}” klibini Motion'da canlandır",
+      "animateSelectedClips": "{{count}} klibi Motion'da canlandır",
+      "newEmptyComposition": "Yeni boş komp.",
+      "emptyWithClipDescription": "Main zaman çizelgesindeki seçili klibi Motion kompozisyonuna dönüştürün veya boş bir sahneyle başlayın."
     },
     "miniTimeline": {
       "inPoint": "Giriş noktası",

@@ -91,7 +91,8 @@
       "unreverse": "Quitar inversión",
       "updatingCaptions": "Actualizando subtítulos",
       "copyGrade": "Copiar etalonaje",
-      "pasteGrade": "Pegar etalonaje"
+      "pasteGrade": "Pegar etalonaje",
+      "openInMotion": "Abrir en Motion"
     },
     "fadeHandles": {
       "adjustAudioFadeIn": "Ajustar fundido de entrada del audio",

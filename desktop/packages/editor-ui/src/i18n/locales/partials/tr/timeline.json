@@ -91,7 +91,8 @@
       "unreverse": "Tersi kaldır",
       "updatingCaptions": "Altyazılar güncelleniyor",
       "copyGrade": "Renk düzenlemeyi kopyala",
-      "pasteGrade": "Renk düzenlemeyi yapıştır"
+      "pasteGrade": "Renk düzenlemeyi yapıştır",
+      "openInMotion": "Motion'da Aç"
     },
     "fadeHandles": {
       "adjustAudioFadeIn": "Ses giriş yumuşatmasını ayarla",

@@ -22,6 +22,7 @@ export interface TimelineItemContextMenuParams {
   reverseMenuShowsUnreverse: boolean
   isRemovingFillers: boolean
   isCompositionItem: boolean
+  isMotionCompositionItem?: boolean
   isSceneDetectionActive: boolean
   caption: CaptionDialogState
   getCanJoinSelected: () => boolean
@@ -41,6 +42,7 @@ export interface TimelineItemContextMenuParams {
   handleRemoveSilence: () => void
   handleRemoveFillers: () => void
   handleCreatePreComp: () => void
+  handleOpenInMotion?: () => void
   handleEnterComposition: () => void
   handleDissolveComposition: () => void
   handleDetectScenes: (method: SceneDetectionMethod, verificationModel?: VerificationModel) => void
@@ -62,6 +64,7 @@ export function buildTimelineItemContextMenuProps({
   reverseMenuShowsUnreverse,
   isRemovingFillers,
   isCompositionItem,
+  isMotionCompositionItem,
   isSceneDetectionActive,
   caption,
   getCanJoinSelected,
@@ -81,6 +84,7 @@ export function buildTimelineItemContextMenuProps({
   handleRemoveSilence,
   handleRemoveFillers,
   handleCreatePreComp,
+  handleOpenInMotion,
   handleEnterComposition,
   handleDissolveComposition,
   handleDetectScenes,
@@ -148,6 +152,9 @@ export function buildTimelineItemContextMenuProps({
     },
     compositionActions: {
       isCompositionItem,
+      isMotionCompositionItem,
+      canOpenInMotion: isSelected && !isMotionCompositionItem,
+      onOpenInMotion: handleOpenInMotion,
       onEnterComposition: handleEnterComposition,
       onDissolveComposition: handleDissolveComposition,
       canCreatePreComp: isSelected,

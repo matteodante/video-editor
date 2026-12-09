@@ -103,7 +103,17 @@
         "create": "Criar"
       },
       "controllerLayer": "Objeto nulo",
-      "parentColumn": "Pai"
+      "parentColumn": "Pai",
+      "notInMain": "Fora de Main",
+      "insertIntoMain": "Inserir",
+      "insertIntoMainTooltip": "Inserir esta composição na timeline Main no indicador de reprodução",
+      "insertedIntoMain": "{{name}} inserida em Main",
+      "inMain": "Em Main",
+      "revealInMainTooltip": "Alternar para Edit e mostrar esta composição em Main",
+      "animateSelectedClip": "Animar “{{name}}” no Motion",
+      "animateSelectedClips": "Animar {{count}} clipes no Motion",
+      "newEmptyComposition": "Nova comp. vazia",
+      "emptyWithClipDescription": "Converta o clipe selecionado na Main em uma composição Motion ou comece do zero."
     },
     "miniTimeline": {
       "inPoint": "Ponto de entrada",

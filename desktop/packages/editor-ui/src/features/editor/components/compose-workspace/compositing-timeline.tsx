@@ -4,7 +4,7 @@ import { flushSync } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { useShallow } from 'zustand/react/shallow'
 import { toast } from 'sonner'
-import { ChevronDown, ClipboardPaste, Blend, Copy, Crop, CopyPlus, Crosshair, Group, Maximize2, Plus, Pencil, Spline, Square, Type, Trash2, Ungroup } from 'lucide-react'
+import { Check, ChevronDown, ClipboardPaste, Blend, Copy, Crop, CopyPlus, Crosshair, Group, Maximize2, Plus, Pencil, Spline, Square, Type, Trash2, Ungroup } from 'lucide-react'
 import { cn } from '@/shared/ui/cn'
 import { useRafDeferredValue } from '@/shared/hooks/use-raf-deferred-value'
 import { PlayheadMarks } from '@/shared/ui/playhead-marks'
@@ -18,7 +18,7 @@ import { useClipboardStore } from '@/shared/state/clipboard'
 import type { DirectLinkableProperty } from '@/types/keyframe'
 import type { TimelineItem, TimelineTrack } from '@/types/timeline'
 import { formatProjectFps } from '@/features/editor/deps/projects'
-import { addItemOnNewTrack, addItemsOnNewTracks, CompactNavigator, createDefaultControllerItem, createDefaultGradientItem, createDefaultShapeItem, createDefaultSolidColorItem, createTextTemplateItem, PropertyLinkPickWhipOverlay, getAnimatablePropertiesForItem, KEYFRAME_EDGE_INSET, moveItems, openComposition, resolveDroppedMediaEntriesFromPayload, setPropertyExpression, removePropertyExpression, setTracks, updateItem, useCompositionNavigationStore, useCompositionsStore, useItemsStore, useKeyframesStore, useKeyframeSelectionStore, useSessionStore, useTimelineSettingsStore, usePropertyLinkPickWhip, wouldCreateCompositionCycle } from '@/features/editor/deps/timeline-motion'
+import { addItemOnNewTrack, addItemsOnNewTracks, CompactNavigator, createDefaultControllerItem, createDefaultGradientItem, createDefaultShapeItem, createDefaultSolidColorItem, createTextTemplateItem, PropertyLinkPickWhipOverlay, getAnimatablePropertiesForItem, insertCompositionIntoMain, isCompositionUsedInRootTimeline, KEYFRAME_EDGE_INSET, moveItems, openComposition, resolveDroppedMediaEntriesFromPayload, revealCompositionInMain, setPropertyExpression, removePropertyExpression, setTracks, updateItem, useCompositionNavigationStore, useCompositionsStore, useItemsStore, useKeyframesStore, useKeyframeSelectionStore, useSessionStore, useTimelineSettingsStore, usePropertyLinkPickWhip, wouldCreateCompositionCycle } from '@/features/editor/deps/timeline-motion'
 import { clearSpanDragVisuals, clearSpanTrimVisuals, createMotionSpanDragCommands, createMotionSpanTrimCommands, type SpanDragState, type SpanTrimState } from './motion-span-interactions'
 import { createMotionRowReorderCommands, type RowReorderDragState } from './motion-row-reorder'
 import { advanceMotionScrubPan, createMotionTimeViewportController, formatFrameTime, normalizeMotionTimeViewport, resolveMotionFrameFromClientX, resolveMotionScrubFramePaint, resolveMotionScrubRelease, resolveMotionScrubReleaseBounds, type MotionTimeViewport, type MotionTimeViewportController } from './motion-time-viewport-controller'
@@ -470,6 +470,7 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
   const playheadScrubViewportRef = useRef<MotionTimeViewport | null>(null)
   const viewportCompositionIdRef = useRef<string | null>(null)
   const activeCompositionId = useCompositionNavigationStore((state) => state.activeCompositionId)
+  const mainHolder = useCompositionNavigationStore((state) => state.mainHolder)
   const compositions = useCompositionsStore((state) => state.compositions)
   const compositionById = useCompositionsStore((state) => state.compositionById)
   const composition = useCompositionsStore(
@@ -479,6 +480,14 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
       [activeCompositionId],
     ),
   )
+  const isUsedInMain = useMemo(() => {
+    if (!composition) return false
+    return isCompositionUsedInRootTimeline(
+      composition.id,
+      mainHolder?.items ?? [],
+      compositionById,
+    )
+  }, [composition, mainHolder, compositionById])
   const { items, tracks, itemById } = itemsSnapshot
   const keyframesByItemId = useKeyframesStore((state) => state.keyframesByItemId)
   const setScrubFrame = usePlaybackStore((state) => state.setScrubFrame)
@@ -1425,6 +1434,20 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
     [setPreviewFrame],
   )
 
+  const handleInsertIntoMain = useCallback(() => {
+    if (!composition) return
+    const inserted = insertCompositionIntoMain(composition.id)
+    if (inserted) {
+      toast.success(t('editor.compose.insertedIntoMain', { name: composition.name }))
+    }
+  }, [composition, t])
+
+  const handleRevealInMain = useCallback(() => {
+    if (!composition) return
+    useComposeUiStore.getState().clearMotionReturnTab()
+    revealCompositionInMain(composition.id)
+  }, [composition])
+
   if (!isComposite || !composition || !activeCompositionId) {
     return (
       <>
@@ -1621,6 +1644,32 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
           <Group className="h-3 w-3" />
           {t('editor.compose.group')}
         </button>
+        {isUsedInMain ? (
+          <button
+            type="button"
+            onClick={handleRevealInMain}
+            data-testid="motion-in-main-badge"
+            className="flex h-6 shrink-0 items-center gap-1 rounded border border-emerald-500/35 bg-emerald-500/10 px-2 text-[10px] font-medium text-emerald-300 hover:bg-emerald-500/20"
+            aria-label={t('editor.compose.inMain')}
+            data-tooltip={t('editor.compose.revealInMainTooltip')}
+          >
+            <Check className="h-3 w-3" />
+            <span>{t('editor.compose.inMain')}</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={handleInsertIntoMain}
+            data-testid="motion-insert-into-main"
+            className="flex h-6 shrink-0 items-center gap-1 rounded border border-amber-500/45 bg-amber-500/15 px-2 text-[10px] font-medium text-amber-200 hover:bg-amber-500/25"
+            aria-label={`${t('editor.compose.notInMain')} · ${t('editor.compose.insertIntoMain')}`}
+            data-tooltip={t('editor.compose.insertIntoMainTooltip')}
+          >
+            <span>{t('editor.compose.notInMain')}</span>
+            <span aria-hidden="true">·</span>
+            <span className="font-semibold text-amber-100">{t('editor.compose.insertIntoMain')}</span>
+          </button>
+        )}
         <span className="flex-1" aria-hidden="true" />
         <span
           className="text-[10px] tabular-nums text-muted-foreground"

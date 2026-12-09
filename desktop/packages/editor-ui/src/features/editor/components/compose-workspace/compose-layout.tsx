@@ -4,11 +4,14 @@ import { Plus, Spline } from 'lucide-react'
 import { ErrorBoundary } from '@/components/error-boundary'
 import { Button } from '@/components/ui/button'
 import { usePlaybackStore } from '@/shared/state/playback'
+import { useSelectionStore } from '@/shared/state/selection'
 import {
   getActiveTabId,
+  openItemsInMotion,
   repairCompositeCompositionEditorialLeak,
   useCompositionNavigationStore,
   useCompositionsStore,
+  useItemsStore,
   useTimelineSettingsStore,
 } from '@/features/editor/deps/timeline-store'
 import { useEditorStore } from '@/shared/state/editor'
@@ -53,7 +56,38 @@ export const MotionPreviewArea = memo(function MotionPreviewArea({
     activeCompositionId ? state.compositionById[activeCompositionId] : undefined,
   )
   const mainHolder = useCompositionNavigationStore((state) => state.mainHolder)
+  const timelineItems = useItemsStore((state) => state.items)
+  const selectedItemIds = useSelectionStore((state) => state.selectedItemIds)
+  const currentFrame = usePlaybackStore((state) => state.currentFrame)
   const isTimelineLoading = useTimelineSettingsStore((state) => state.isTimelineLoading)
+  const rootItems = useMemo(
+    () => mainHolder?.items ?? timelineItems,
+    [mainHolder, timelineItems],
+  )
+  const candidateClips = useMemo(() => {
+    if (rootItems.length === 0) return []
+    const selectedSet = new Set(selectedItemIds)
+    const selected = rootItems.filter((item) => selectedSet.has(item.id))
+    if (selected.length > 0) return selected
+    const atPlayhead =
+      rootItems.find(
+        (item) =>
+          item.type !== 'audio' &&
+          item.from <= currentFrame &&
+          currentFrame < item.from + item.durationInFrames,
+      ) ??
+      rootItems.find(
+        (item) => item.from <= currentFrame && currentFrame < item.from + item.durationInFrames,
+      )
+    if (atPlayhead) return [atPlayhead]
+    const fallback = rootItems.find((item) => item.type !== 'audio') ?? rootItems[0]
+    return fallback ? [fallback] : []
+  }, [currentFrame, rootItems, selectedItemIds])
+  const candidateClipIds = useMemo(
+    () => candidateClips.map((item) => item.id),
+    [candidateClips],
+  )
+  const primaryCandidateLabel = candidateClips[0]?.label || 'Clip'
   const previewProject = useMemo(() => {
     if (
       isTimelineLoading ||
@@ -88,17 +122,52 @@ export const MotionPreviewArea = memo(function MotionPreviewArea({
               {t('editor.compose.emptyTitle')}
             </h2>
             <p className="mt-1 max-w-xs text-xs leading-5 text-muted-foreground">
-              {t('editor.compose.emptyDescription')}
+              {candidateClips.length > 0
+                ? t('editor.compose.emptyWithClipDescription')
+                : t('editor.compose.emptyDescription')}
             </p>
-            <Button
-              type="button"
-              size="sm"
-              className="mt-4 h-8 gap-1.5 text-xs"
-              onClick={() => setCreateDialogOpen(true)}
-            >
-              <Plus className="h-3.5 w-3.5" />
-              {t('editor.compose.newComposition')}
-            </Button>
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+              {candidateClips.length > 0 ? (
+                <>
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="h-8 max-w-64 gap-1.5 text-xs"
+                    data-testid="motion-empty-animate-clip"
+                    onClick={() => openItemsInMotion(candidateClipIds)}
+                  >
+                    <Spline className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">
+                      {candidateClips.length === 1
+                        ? t('editor.compose.animateSelectedClip', { name: primaryCandidateLabel })
+                        : t('editor.compose.animateSelectedClips', {
+                            count: candidateClips.length,
+                          })}
+                    </span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-8 gap-1.5 text-xs"
+                    onClick={() => setCreateDialogOpen(true)}
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    {t('editor.compose.newEmptyComposition')}
+                  </Button>
+                </>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-8 gap-1.5 text-xs"
+                  onClick={() => setCreateDialogOpen(true)}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  {t('editor.compose.newComposition')}
+                </Button>
+              )}
+            </div>
           </div>
         </section>
         <NewCompositionDialog

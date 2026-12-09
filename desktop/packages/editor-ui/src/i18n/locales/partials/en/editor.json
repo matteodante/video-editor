@@ -103,7 +103,17 @@
         "create": "Create"
       },
       "controllerLayer": "Null Object",
-      "parentColumn": "Parent"
+      "parentColumn": "Parent",
+      "notInMain": "Not in Main",
+      "insertIntoMain": "Insert",
+      "insertIntoMainTooltip": "Insert this composition onto the Main timeline at the playhead",
+      "insertedIntoMain": "Inserted {{name}} onto Main",
+      "inMain": "In Main",
+      "revealInMainTooltip": "Switch to Edit and reveal this composition on Main",
+      "animateSelectedClip": "Animate “{{name}}” in Motion",
+      "animateSelectedClips": "Animate {{count}} clips in Motion",
+      "newEmptyComposition": "New empty comp",
+      "emptyWithClipDescription": "Turn your selected Main timeline clip into a Motion composition, or start with an empty canvas."
     },
     "miniTimeline": {
       "inPoint": "In point",

@@ -56,7 +56,10 @@ export {
 export { setTracks } from '@/features/timeline/stores/actions/track-actions'
 export {
   createCompositeComposition,
+  insertCompositionIntoMain,
+  isCompositionUsedInRootTimeline,
   openComposition,
+  revealCompositionInMain,
 } from '@/features/timeline/stores/actions/composition-actions'
 export type { CreateCompositeCompositionOptions } from '@/features/timeline/stores/actions/composition-actions'
 export { buildDroppedCompositionTimelineItems } from '@/features/timeline/utils/dropped-composition'

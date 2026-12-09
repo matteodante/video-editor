@@ -103,7 +103,17 @@
         "create": "创建"
       },
       "controllerLayer": "空对象",
-      "parentColumn": "父级"
+      "parentColumn": "父级",
+      "notInMain": "未放入 Main",
+      "insertIntoMain": "插入",
+      "insertIntoMainTooltip": "在播放头位置将此合成插入 Main 时间线",
+      "insertedIntoMain": "已将 {{name}} 插入 Main",
+      "inMain": "已在 Main 中",
+      "revealInMainTooltip": "切换到 Edit 并在 Main 中定位此合成",
+      "animateSelectedClip": "在 Motion 中为“{{name}}”制作动画",
+      "animateSelectedClips": "在 Motion 中为 {{count}} 个片段制作动画",
+      "newEmptyComposition": "新建空合成",
+      "emptyWithClipDescription": "将 Main 时间线中选中的片段转为 Motion 合成，或从空白画布开始。"
     },
     "miniTimeline": {
       "inPoint": "入点",

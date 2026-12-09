@@ -103,7 +103,17 @@
         "create": "만들기"
       },
       "controllerLayer": "널 오브젝트",
-      "parentColumn": "부모"
+      "parentColumn": "부모",
+      "notInMain": "Main에 없음",
+      "insertIntoMain": "삽입",
+      "insertIntoMainTooltip": "재생 헤드 위치에서 이 컴포지션을 Main 타임라인에 삽입",
+      "insertedIntoMain": "{{name}}을(를) Main에 삽입했습니다",
+      "inMain": "Main에 있음",
+      "revealInMainTooltip": "Edit으로 전환하여 Main에서 이 컴포지션 보기",
+      "animateSelectedClip": "Motion에서 “{{name}}” 애니메이션",
+      "animateSelectedClips": "Motion에서 클립 {{count}}개 애니메이션",
+      "newEmptyComposition": "빈 컴포지션",
+      "emptyWithClipDescription": "선택한 Main 타임라인 클립을 Motion 컴포지션으로 변환하거나 빈 컴포지션으로 시작하세요."
     },
     "miniTimeline": {
       "inPoint": "인 포인트",

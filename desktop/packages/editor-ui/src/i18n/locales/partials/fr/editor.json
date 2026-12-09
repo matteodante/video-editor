@@ -103,7 +103,17 @@
         "create": "Créer"
       },
       "controllerLayer": "Objet nul",
-      "parentColumn": "Parent"
+      "parentColumn": "Parent",
+      "notInMain": "Absent de Main",
+      "insertIntoMain": "Insérer",
+      "insertIntoMainTooltip": "Insérer cette composition sur la timeline Main à la tête de lecture",
+      "insertedIntoMain": "{{name}} insérée dans Main",
+      "inMain": "Dans Main",
+      "revealInMainTooltip": "Passer à Edit et afficher cette composition sur Main",
+      "animateSelectedClip": "Animer « {{name}} » dans Motion",
+      "animateSelectedClips": "Animer {{count}} clips dans Motion",
+      "newEmptyComposition": "Nouvelle comp. vide",
+      "emptyWithClipDescription": "Convertissez le clip sélectionné sur Main en composition Motion ou créez-en une vide."
     },
     "miniTimeline": {
       "inPoint": "Point d'entrée",

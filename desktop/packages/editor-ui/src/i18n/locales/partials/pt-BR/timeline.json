@@ -91,7 +91,8 @@
       "unreverse": "Desfazer reversão",
       "updatingCaptions": "Atualizando legendas",
       "copyGrade": "Copiar correção de cor",
-      "pasteGrade": "Colar correção de cor"
+      "pasteGrade": "Colar correção de cor",
+      "openInMotion": "Abrir no Motion"
     },
     "fadeHandles": {
       "adjustAudioFadeIn": "Ajustar fade de entrada do áudio",

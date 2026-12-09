@@ -91,7 +91,8 @@
       "unreverse": "取消反向",
       "updatingCaptions": "正在更新字幕",
       "copyGrade": "复制调色",
-      "pasteGrade": "粘贴调色"
+      "pasteGrade": "粘贴调色",
+      "openInMotion": "在 Motion 中打开"
     },
     "fadeHandles": {
       "adjustAudioFadeIn": "调整音频淡入",

@@ -103,7 +103,17 @@
         "create": "Erstellen"
       },
       "controllerLayer": "Null-Objekt",
-      "parentColumn": "Übergeordnet"
+      "parentColumn": "Übergeordnet",
+      "notInMain": "Nicht in Main",
+      "insertIntoMain": "Einfügen",
+      "insertIntoMainTooltip": "Diese Komposition am Abspielkopf in die Main-Timeline einfügen",
+      "insertedIntoMain": "{{name}} in Main eingefügt",
+      "inMain": "In Main",
+      "revealInMainTooltip": "Zu Edit wechseln und diese Komposition in Main anzeigen",
+      "animateSelectedClip": "„{{name}}“ in Motion animieren",
+      "animateSelectedClips": "{{count}} Clips in Motion animieren",
+      "newEmptyComposition": "Neue leere Komp.",
+      "emptyWithClipDescription": "Wandle den ausgewählten Clip auf Main in eine Motion-Komposition um oder beginne leer."
     },
     "miniTimeline": {
       "inPoint": "In-Punkt",

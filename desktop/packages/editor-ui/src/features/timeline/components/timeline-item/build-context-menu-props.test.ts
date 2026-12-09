@@ -107,6 +107,49 @@ describe('buildTimelineItemContextMenuProps per-clip proxy target', () => {
     } as TimelineItem
     expect(buildTimelineItemContextMenuProps(makeMenuParams(textClip)).mediaActions?.proxyMediaId).toBeNull()
   })
+
+  it('wires Open in Motion for regular clips and distinguishes composite-2d items', () => {
+    const onOpenInMotion = vi.fn()
+    const videoClip = {
+      id: 'v0',
+      type: 'video',
+      trackId: 't-video',
+      from: 0,
+      durationInFrames: 60,
+      label: 'Clip 1',
+      mediaId: 'm-123',
+      sourceWidth: 1920,
+      sourceHeight: 1080,
+      sourceFps: 30,
+    } as TimelineItem
+
+    const regularProps = buildTimelineItemContextMenuProps(
+      makeMenuParams(videoClip, { handleOpenInMotion: onOpenInMotion }),
+    )
+    expect(regularProps.compositionActions?.canOpenInMotion).toBe(true)
+    expect(regularProps.compositionActions?.isMotionCompositionItem).toBeUndefined()
+    regularProps.compositionActions?.onOpenInMotion?.()
+    expect(onOpenInMotion).toHaveBeenCalledTimes(1)
+
+    const motionCompItem = {
+      id: 'c0',
+      type: 'composition',
+      trackId: 't-video',
+      from: 0,
+      durationInFrames: 60,
+      label: 'Motion Comp',
+      compositionId: 'comp-2d',
+    } as TimelineItem
+    const motionProps = buildTimelineItemContextMenuProps(
+      makeMenuParams(motionCompItem, {
+        isCompositionItem: true,
+        isMotionCompositionItem: true,
+        handleOpenInMotion: onOpenInMotion,
+      }),
+    )
+    expect(motionProps.compositionActions?.canOpenInMotion).toBe(false)
+    expect(motionProps.compositionActions?.isMotionCompositionItem).toBe(true)
+  })
 })
 
 describe('startActivityHolds RAM preview hold', () => {

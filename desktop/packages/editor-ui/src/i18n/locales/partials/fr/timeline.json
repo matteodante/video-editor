@@ -91,7 +91,8 @@
       "unreverse": "Annuler l'inversion",
       "updatingCaptions": "Mise à jour des sous-titres",
       "copyGrade": "Copier l'étalonnage",
-      "pasteGrade": "Coller l'étalonnage"
+      "pasteGrade": "Coller l'étalonnage",
+      "openInMotion": "Ouvrir dans Motion"
     },
     "fadeHandles": {
       "adjustAudioFadeIn": "Ajuster le fondu d'entrée audio",
