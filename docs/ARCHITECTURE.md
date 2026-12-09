@@ -9,13 +9,13 @@
 | `editor-types` | Zero-dependency shared value types (`ColorInfo`, `BlendMode`, `FrameRate`, `Rect`, `PropertyId`, `PropertyValue`, `Transform3D`, `LayerStyle`, `MaskBooleanMode`, error enums). |
 | `editor-ffmpeg-sys` | Minimal `bindgen` bindings to the repository's own LGPL FFmpeg 9.0.2 shared build (never links system/Homebrew FFmpeg or `pkg-config`). |
 | `editor-media` | FFmpeg demuxer, packet indexer, hardware/software video & audio decode/encode (`VideoToolbox` / `D3D11VA` / `NVENC`), and O(log N) VFR seek index. |
-| `editor-gpu` | `wgpu` Metal (macOS) & DX12 + DXC (Windows) device, 16-bit half-float scene compositor, 50+ GPU effects, WGSL transitions, vector optical-flow/blur passes, color conversion + `.cube` 3D LUTs, waveform/parade/vectorscope scopes, and zero-copy surface interop (`IOSurface` / `ID3D11Texture2D` NT handle). |
+| `editor-gpu` | `wgpu` Metal (macOS) & DX12 + DXC (Windows) device, 16-bit half-float scene compositor, 50+ GPU effects, WGSL transitions, vector optical-flow/blur passes, color conversion + `.cube` 3D LUTs (with optional `R16Uint`/`Rg16Uint` WGSL unpack fallback when `TEXTURE_FORMAT_16BIT_NORM` is absent), waveform/parade/vectorscope scopes, and zero-copy surface interop (`IOSurface` / `ID3D11Texture2D` NT handle). |
 | `editor-text` | WOFF/SFNT reader, `harfrust` text shaping, `skrifa` glyph outlining, and OS system font scanning. |
 | `editor-lottie` | `dotlottie-rs` + ThorVG Lottie vector animation rasterizer. |
 | `editor-core` | Pure deterministic core: unified `PropertyRegistry`, authoritative `Session`, modular `commands/`, crash-recovery `journal`, timeline evaluator, speed curves, transforms, expressions, keyframe graph, corner-pin homography, shapes, subtitles, audio mixer planning, and schema `2.1` project parser/serializer (`project/io.rs`). |
-| `editor-engine` | Transport-agnostic `EngineApi` + atomic disk auto-save journal + `StabilizationInspector`, playback clock & ahead-queue scheduler, `cpal` 48 kHz lock-free ring-buffer audio mixer + DSP (biquad EQ, WSOLA stretch, pitch shift, ducking), scene frame drawer, and hardware export pipeline. |
-| `editor-cli` | Standalone CLI binary (`editor`) for probing media, rendering media frames (`frame`) or timeline frames (`render --frame`), exporting video (`export`), and benchmarking pipelines. |
-| `editor-bridge` | N-API binding surface connecting the Rust engine to Node/Electron worker processes. |
+| `editor-engine` | Transport-agnostic `EngineApi` + atomic disk auto-save journal + `StabilizationInspector`, `MemoryBudget` adaptive cache/decoder limits, playback clock & ahead-queue scheduler, `cpal` 48 kHz lock-free ring-buffer audio mixer + DSP (biquad EQ, WSOLA stretch, pitch shift, ducking), scene frame drawer, and hardware export pipeline. |
+| `editor-cli` | Standalone CLI binary (`editor`) for probing media (`probe`), executing typed project commands (`apply`), querying capabilities (`catalog`), rendering media frames (`frame`) or timeline frames (`render --frame`), exporting video (`export`), and benchmarking pipelines. |
+| `editor-bridge` | N-API binding surface connecting the Rust engine and keyed viewport streams (`program`, `source`, `trim-in`, `trim-out`, `multicam`, `second-monitor`, `scopes`) to Node/Electron worker processes. |
 | `editor-addon` | Native `.node` shared-library wrapper over `editor-bridge` loaded by Electron's engine utility process and headless MCP server. |
 
 ## Boundary Invariants
@@ -24,7 +24,7 @@
 2. **Scoped `unsafe`**: `unsafe` blocks are permitted only inside `editor-ffmpeg-sys`, FFI wrappers in `editor-media`, and GPU/platform interop modules in `editor-gpu`.
 3. **HostBridge UI Separation**: `desktop/packages/editor-ui` and `desktop/packages/host-bridge` cannot import `electron`, Node built-ins (`fs`, `child_process`), or Electron IPC globals. Only `desktop/packages/electron-main` and app `electron/` entrypoints talk to OS APIs.
 4. **Single Viewport Surface**: Inside `editor-ui`, only `VideoViewport.tsx` and `src/viewport/` touch raw GPU frame textures (`sharedTexture`, `VideoFrame`, `importExternalTexture`, `getContext('webgpu')`).
-5. **Pure Core & Zero Panic Contracts**: `editor-core` is strictly pure (zero `std::fs`/`std::net`/`std::process`/`std::thread`/`tokio`), `napi` is confined to `editor-bridge`/`editor-addon`, mutable statics are allowlisted, `editor-types`/`editor-core`/`editor-engine/src/api.rs` deny non-test `unwrap`/`expect`/`panic`, and every source file under `crates/`, `desktop/`, `scripts/`, and `xtask/` is mapped in [`ORIGINS.md`](../ORIGINS.md). External or downstream extensions plug in cleanly via `ClipStageProvider`, `ColorSpaceRegistry`, `StabilizationInspector`, and `EditorExtensions` without altering this `AGPL-3.0-or-later` / Commercial core.
+5. **Pure Core & Zero Panic Contracts**: `editor-core` is strictly pure (zero `std::fs`/`std::net`/`std::process`/`std::thread`/`tokio`), `napi` is confined to `editor-bridge`/`editor-addon`, mutable statics are allowlisted, `editor-types`/`editor-core`/`editor-engine/src/api.rs`/`editor-cli/src/main.rs`/`editor-bridge`/`editor-media`/`editor-gpu` deny non-test `unwrap`/`expect`/`panic`, and every source file under `crates/`, `desktop/`, `scripts/`, and `xtask/` is mapped in [`ORIGINS.md`](../ORIGINS.md). External or downstream extensions plug in cleanly via `ClipStageProvider`, `ColorSpaceRegistry`, `StabilizationInspector`, and `EditorExtensions` without altering this `AGPL-3.0-or-later` / Commercial core.
 
 ## Headless MCP Server (`desktop/packages/mcp-server`)
 
@@ -32,11 +32,11 @@ The English-only stdio MCP server (`desktop/packages/mcp-server/src/index.mjs`) 
 
 | Tool | Role |
 |---|---|
-| `catalog` | Lists built-in native capabilities and `studio.*` SDK helpers by category, namespace, or substring. |
-| `search` | Searches the SDK reference, synonyms, and editing/export guides. |
+| `catalog` | Lists built-in native capabilities, commands, and parameter schemas from Rust (`editor catalog`). |
+| `search` | Searches the capabilities reference, synonyms, and editing/export guides. |
 | `probe` | Inspects video, audio, or image metadata natively via the Rust engine (`editor probe`). |
-| `beats` | Detects music beats and writes sorted timeline markers natively via Rust audio decode (`decodeAudioMono16k` / `editor audio-pcm`). |
-| `run` | Executes sandboxed JS `(project, studio) => ...` edits against a `project.json` file, writing atomically with rotating backups under `backups/`. |
+| `beats` | Detects music beats natively via Rust audio decode (`decodeAudioMono16k` / `editor audio-pcm`) and inserts sorted markers via `editor apply`. |
+| `run` | Executes typed `SessionCommand` batches (`{ commands }`) against `project.json` via Rust `editor apply` (`Session` + journal/atomic save + rotating `backups/`). |
 | `frame` | Renders any integer timeline frame through `editor-addon` / `editor` CLI and returns inline PNG image content. |
 | `export` | Runs the native hardware encoder (`hevc`, `h264`, `prores422`, `prores422hq`) with frame-range slicing and audio muxing. |
 

@@ -159,23 +159,56 @@ const PRESENTATION_TOKENS: &[&str] = &[
 const MUTABLE_STATIC_ALLOWLIST: &[(&str, &str)] = &[
     ("crates/editor-bridge/src/lib.rs", "static REG:"),
     ("crates/editor-bridge/src/lib.rs", "static JOBS:"),
-    ("crates/editor-bridge/src/lib.rs", "static NEXT_THUMB_TMP_SEQ: AtomicU64"),
+    (
+        "crates/editor-bridge/src/lib.rs",
+        "static NEXT_THUMB_TMP_SEQ: AtomicU64",
+    ),
     ("crates/editor-bridge/src/lib.rs", "static EXPORT_JOBS:"),
-    ("crates/editor-bridge/src/lib.rs", "static NEXT_EXPORT_ID: AtomicUsize"),
-    ("crates/editor-media/src/thumbnail.rs", "static NEXT_TMP_SEQ: AtomicU64"),
+    (
+        "crates/editor-bridge/src/lib.rs",
+        "static NEXT_EXPORT_ID: AtomicUsize",
+    ),
+    (
+        "crates/editor-media/src/thumbnail.rs",
+        "static NEXT_TMP_SEQ: AtomicU64",
+    ),
     ("crates/editor-media/src/decode.rs", "static LIVE_DECODERS:"),
     ("crates/editor-media/src/decode.rs", "static CHECK:"),
-    ("crates/editor-gpu/src/interop/mod.rs", "static LIVE_LEASES: AtomicUsize"),
-    ("crates/editor-gpu/src/interop/d3d11.rs", "static DECODER_DEVICE: Mutex<Option<DecoderDevice>>"),
+    (
+        "crates/editor-gpu/src/interop/mod.rs",
+        "static LIVE_LEASES: AtomicUsize",
+    ),
+    (
+        "crates/editor-gpu/src/interop/d3d11.rs",
+        "static DECODER_DEVICE: Mutex<Option<DecoderDevice>>",
+    ),
     ("crates/editor-gpu/src/device.rs", "static ADAPTER:"),
     ("crates/editor-gpu/src/device.rs", "static SHARED:"),
-    ("crates/editor-gpu/src/pool.rs", "static NEXT_POOL_ID: AtomicU64"),
-    ("crates/editor-engine/src/text.rs", "static WARNED: OnceLock<Mutex<HashSet<String>>>"),
-    ("crates/editor-engine/src/fonts.rs", "static BOOK: OnceLock<BundledFontBook>"),
+    (
+        "crates/editor-gpu/src/pool.rs",
+        "static NEXT_POOL_ID: AtomicU64",
+    ),
+    (
+        "crates/editor-engine/src/text.rs",
+        "static WARNED: OnceLock<Mutex<HashSet<String>>>",
+    ),
+    (
+        "crates/editor-engine/src/fonts.rs",
+        "static BOOK: OnceLock<BundledFontBook>",
+    ),
     ("crates/editor-engine/src/scene.rs", "static CACHE:"),
-    ("crates/editor-engine/src/playback.rs", "static LIVE_THREADS: AtomicUsize"),
-    ("crates/editor-engine/src/playback.rs", "static PARKED_KITS: Mutex<ParkedKits>"),
-    ("crates/editor-engine/src/proxy.rs", "static NEXT_PROXY_TMP_SEQ: AtomicU64"),
+    (
+        "crates/editor-engine/src/playback.rs",
+        "static LIVE_THREADS: AtomicUsize",
+    ),
+    (
+        "crates/editor-engine/src/playback.rs",
+        "static PARKED_KITS: Mutex<ParkedKits>",
+    ),
+    (
+        "crates/editor-engine/src/proxy.rs",
+        "static NEXT_PROXY_TMP_SEQ: AtomicU64",
+    ),
 ];
 
 fn check_boundaries() -> ExitCode {
@@ -366,7 +399,8 @@ fn check_boundaries() -> ExitCode {
                 }
             }
             // No napi tokens outside editor-bridge and editor-addon.
-            if !matches!(name, "editor-bridge" | "editor-addon" | "xtask") && has_word(&code, "napi")
+            if !matches!(name, "editor-bridge" | "editor-addon" | "xtask")
+                && has_word(&code, "napi")
             {
                 problems.push(format!(
                     "{rel_file} references `napi` (allowed only in editor-bridge)"
@@ -381,12 +415,7 @@ fn check_boundaries() -> ExitCode {
                 let is_static_mut = has_word(line, "static mut");
                 let is_sync_static = is_static_decl
                     && [
-                        "OnceLock",
-                        "LazyLock",
-                        "Mutex",
-                        "RwLock",
-                        "Atomic",
-                        "RefCell",
+                        "OnceLock", "LazyLock", "Mutex", "RwLock", "Atomic", "RefCell",
                     ]
                     .iter()
                     .any(|tok| line.contains(tok));

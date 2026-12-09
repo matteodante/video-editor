@@ -18,7 +18,7 @@ Dual-licensed (`AGPL-3.0-or-later` / Commercial) native desktop video editor (`C
 
 - **Shell & process isolation** (enforced by `check-boundaries`): UI reaches OS/engine only through `HostBridge`; only `<VideoViewport/>` touches shared frames; presentation sits behind `FramePresenter`. Rust executes in an isolated Electron `utilityProcess`; main process holds only `SurfaceTable` (zero `wgpu`/FFmpeg in main).
 - **Color & GPU pipeline**: Ordinary BT.709 video is display-referred sRGB (not scene-linear OETF). Effects, optical flow, vector motion blur, and compositing run in 16-bit half-float (`Rgba16Float`) in `editor-gpu`.
-- **Rust ↔ TS parity**: Keep `crates/editor-core/src/project/items.rs` schemas, `keyframes-store.ts` easing math, and affine mask transforms aligned across Rust and TypeScript.
+- **Rust ↔ TS parity**: Keep `crates/editor-core/src/project/io.rs` schemas, `keyframes-store.ts` easing math, and affine mask transforms aligned across Rust and TypeScript.
 - **Neutrality & origins**: Never add host-app brand names, private paths, or personal identifiers inside source files, docs, or tests (brand strings and extra guides inject via `EditorExtensions` and `EDITOR_MCP_*`). Register every new source file or directory in `ORIGINS.md` (`v2`, `0.1.11`, or `freecut`). Never add new `_legacy/` imports.
 - **10-locale i18n & hotkeys**: Add every new `t(...)` key across all 10 `desktop/packages/editor-ui/src/i18n/locales/partials/<lang>/` locales in the same commit, and register every new hotkey from `config/hotkeys.ts` in `hotkey-editor-sections.ts` + all 10 `partials/*/projects.json` files (enforced by unit tests).
 - **MCP server**: Keep tool schemas, guides, capabilities, and tests strictly English-only. Audio/frame/export paths use native Rust (`decodeAudioMono16k` / `editor audio-pcm`, `probe`, `frame`, `export`); never shell out to external `ffmpeg`, `ffprobe`, or `librosa`.
@@ -27,9 +27,9 @@ Dual-licensed (`AGPL-3.0-or-later` / Commercial) native desktop video editor (`C
 
 ## Cross-cutting change map
 
-- **Project / clip JSON schema**: `crates/editor-core/src/project/items.rs` + `desktop/packages/editor-ui/src/types/timeline.ts` + `desktop/packages/editor-ui/src/document-patch.ts` + `desktop/packages/mcp-server/src/project-ops.mjs`
+- **Project / clip JSON schema**: `crates/editor-core/src/project/io.rs` + `crates/editor-core/src/commands/` + `desktop/packages/editor-ui/src/types/timeline.ts` + `desktop/packages/editor-ui/src/document-patch.ts`
 - **New GPU effect**: `crates/editor-gpu/src/effect_chain/` + `crates/editor-core/src/effects.rs` + `desktop/packages/editor-ui/src/_legacy/infrastructure/gpu-effects/` + `desktop/packages/editor-ui/src/features/keyframes/utils/effect-animatable-properties.ts` + `ORIGINS.md`
-- **New MCP tool or `studio.*` method**: `desktop/packages/mcp-server/src/{tools,project-ops}.mjs` + `desktop/packages/mcp-server/src/mcp-server.test.mjs` + `skills/video-editor/SKILL.md` + `docs/ARCHITECTURE.md`
+- **New MCP tool or `SessionCommand`**: `crates/editor-cli/src/main.rs` (`apply`, `catalog`) + `desktop/packages/mcp-server/src/tools.mjs` + `desktop/packages/mcp-server/src/mcp-server.test.mjs` + `skills/video-editor/SKILL.md` + `docs/ARCHITECTURE.md`
 - **New UI string or hotkey**: `desktop/packages/editor-ui/src/config/hotkeys.ts` + `desktop/packages/editor-ui/src/features/settings/components/hotkey-editor-sections.ts` + all 10 `desktop/packages/editor-ui/src/i18n/locales/partials/<lang>/*.json` (enforced by `hotkey-editor-sections.test.ts`)
 - **Keyframe & timing math**: Keep `crates/editor-core/src/keyframes.rs` (and `timeline/`) aligned with `desktop/packages/editor-ui/src/features/timeline/stores/keyframes-store.ts`
 
