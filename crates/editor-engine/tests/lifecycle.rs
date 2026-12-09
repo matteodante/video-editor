@@ -163,3 +163,78 @@ fn a_closed_project_leaves_nothing_behind() {
         );
     }
 }
+
+#[test]
+fn api_journal_records_undo_and_repairs_truncated_tail() {
+    use editor_core::commands::{Command, TransformPatch};
+    use editor_engine::api::EngineApi;
+    use std::io::Write;
+
+    let base = r##"{
+        "schemaVersion": "2.1",
+        "id": "j-undo-api",
+        "name": "Journal Undo API",
+        "metadata": { "width": 640, "height": 360, "fps": 30 },
+        "timeline": {
+            "tracks": [{ "id": "t0", "kind": "video", "visible": true, "order": 0, "items": [] }],
+            "items": [{ "id": "s0", "trackId": "t0", "from": 0, "durationInFrames": 30, "type": "shape", "shapeType": "rectangle", "fillColor": "#ffffff" }],
+            "transitions": [], "keyframes": [], "compositions": []
+        }
+    }"##;
+    let dir = std::env::temp_dir().join(format!("ve-api-journal-undo-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let jpath = dir.join("session.journal.ndjson");
+
+    let mut api = EngineApi::open_with_journal(base, &jpath, HashMap::new()).expect("open");
+    api.apply(
+        Command::SetTransform {
+            composition_id: None,
+            item_id: "s0".into(),
+            transform: TransformPatch {
+                x: Some(42.0),
+                y: None,
+                width: None,
+                height: None,
+                anchor_x: None,
+                anchor_y: None,
+                rotation: None,
+                flip_horizontal: None,
+                flip_vertical: None,
+                opacity: None,
+                corner_radius: None,
+            },
+        },
+        Some(1),
+    )
+    .expect("move x=42");
+    api.undo(None).expect("undo move");
+
+    let mut f = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&jpath)
+        .unwrap();
+    write!(f, "deadbeef\t{{\"kind\":\"entry\"").unwrap();
+    drop(f);
+
+    let mut recovered = EngineApi::recover_from_journal(&jpath, HashMap::new()).expect("recover");
+    assert_eq!(
+        recovered.project().timeline.layers()[0]
+            .transform
+            .and_then(|t| t.x),
+        None
+    );
+    recovered
+        .apply(
+            Command::SetGuide {
+                composition_id: None,
+                item_id: "s0".into(),
+                is_guide: true,
+            },
+            None,
+        )
+        .expect("post-recovery apply");
+    let recovered2 = EngineApi::recover_from_journal(&jpath, HashMap::new()).expect("recover2");
+    assert!(recovered2.project().timeline.layers()[0].is_guide);
+    let _ = std::fs::remove_dir_all(&dir);
+}

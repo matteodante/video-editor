@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use editor_core::commands::{Command, SessionDelta, SessionError};
 use editor_core::journal::{
-    DecodedJournal, JournalEntry, decode_journal, encode_entry, encode_header, recover_journal,
+    JournalAction, JournalEntry, decode_journal, encode_clean_journal, encode_entry, encode_header,
+    encode_redo, encode_undo, recover_journal,
 };
 use editor_core::lottie::LottieTiming;
 use editor_core::project::{Content, Project};
@@ -131,9 +132,22 @@ impl EngineApi {
         let path = journal_path.as_ref().to_path_buf();
         let text = std::fs::read_to_string(&path)
             .map_err(|e| format!("read journal {}: {e}", path.display()))?;
-        let DecodedJournal { entries, .. } = decode_journal(&text).map_err(|e| e.to_string())?;
+        let decoded = decode_journal(&text).map_err(|e| e.to_string())?;
         let session = recover_journal(&text).map_err(|e| e.to_string())?;
-        let seq = entries.last().map_or(0, |e| e.seq);
+        if decoded.ignored_truncated_tail || !text.ends_with('\n') {
+            let clean = encode_clean_journal(&decoded).map_err(|e| e.to_string())?;
+            atomic_write(&path, clean.as_bytes())?;
+        }
+        let seq = decoded
+            .records
+            .iter()
+            .map(|rec| match rec {
+                JournalAction::Entry(e) => e.seq,
+                JournalAction::Undo(u) => u.seq,
+                JournalAction::Redo(r) => r.seq,
+            })
+            .max()
+            .unwrap_or(0);
         Ok(Self {
             session,
             journal_path: Some(path),
@@ -202,23 +216,64 @@ impl EngineApi {
         base_revision: Option<u64>,
     ) -> Result<SessionDelta, SessionError> {
         let cmd_for_journal = cmd.clone();
+        let snapshot = self.journal_path.as_ref().map(|_| self.session.clone());
         let delta = self.session.apply(cmd, base_revision)?;
         if let Some(path) = &self.journal_path {
             let next_seq = self.journal_seq.saturating_add(1);
-            let line = encode_entry(next_seq, base_revision, cmd_for_journal)?;
-            append_synced(path, line.as_bytes())
-                .map_err(|reason| SessionError::Parse { reason })?;
+            let write_res =
+                encode_entry(next_seq, base_revision, cmd_for_journal).and_then(|line| {
+                    append_synced(path, line.as_bytes())
+                        .map_err(|reason| SessionError::Parse { reason })
+                });
+            if let Err(err) = write_res {
+                if let Some(prev) = snapshot {
+                    self.session = prev;
+                }
+                return Err(err);
+            }
             self.journal_seq = next_seq;
         }
         Ok(delta)
     }
 
     pub fn undo(&mut self, composition_id: Option<&str>) -> Result<SessionDelta, SessionError> {
-        self.session.undo(composition_id)
+        let snapshot = self.journal_path.as_ref().map(|_| self.session.clone());
+        let delta = self.session.undo(composition_id)?;
+        if let Some(path) = &self.journal_path {
+            let next_seq = self.journal_seq.saturating_add(1);
+            let write_res = encode_undo(next_seq, composition_id).and_then(|line| {
+                append_synced(path, line.as_bytes())
+                    .map_err(|reason| SessionError::Parse { reason })
+            });
+            if let Err(err) = write_res {
+                if let Some(prev) = snapshot {
+                    self.session = prev;
+                }
+                return Err(err);
+            }
+            self.journal_seq = next_seq;
+        }
+        Ok(delta)
     }
 
     pub fn redo(&mut self, composition_id: Option<&str>) -> Result<SessionDelta, SessionError> {
-        self.session.redo(composition_id)
+        let snapshot = self.journal_path.as_ref().map(|_| self.session.clone());
+        let delta = self.session.redo(composition_id)?;
+        if let Some(path) = &self.journal_path {
+            let next_seq = self.journal_seq.saturating_add(1);
+            let write_res = encode_redo(next_seq, composition_id).and_then(|line| {
+                append_synced(path, line.as_bytes())
+                    .map_err(|reason| SessionError::Parse { reason })
+            });
+            if let Err(err) = write_res {
+                if let Some(prev) = snapshot {
+                    self.session = prev;
+                }
+                return Err(err);
+            }
+            self.journal_seq = next_seq;
+        }
+        Ok(delta)
     }
 
     pub fn save_project(&mut self, destination: impl AsRef<Path>) -> Result<(), String> {

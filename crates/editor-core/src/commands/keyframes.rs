@@ -29,7 +29,21 @@ pub(super) fn exec(
             let prop_id = parse_property_id(property)?;
             let easing_val = parse_easing(easing)?;
             let val = to_property_value(value)?;
+            if val.kind() != prop_id.kind() {
+                return Err(SessionError::Invalid {
+                    reason: format!(
+                        "property `{property}` expects {:?}, got {:?}",
+                        prop_id.kind(),
+                        val.kind()
+                    ),
+                });
+            }
             let tl = timeline_mut(project, composition_id.as_deref())?;
+            if !super::timeline::has_item_id(tl, item_id) {
+                return Err(SessionError::NotFound {
+                    what: format!("item `{item_id}`"),
+                });
+            }
             let old = tl.keyframes.get(item_id).cloned();
             let entry = tl.keyframes.entry(item_id.clone()).or_default();
             let kf = UnifiedKeyframe {

@@ -156,8 +156,14 @@ fn an_edit_reaches_the_picture_within_a_frame_on_a_large_project() {
             r#"{{"ops": [{{"op": "upsert", "in": "items", "value": {}}}]}}"#,
             item(200, revision as i64)
         );
-        doc.apply(Command::ApplyJsonPatch { patch_json: patch }, None)
-            .expect("the patch");
+        doc.apply(
+            Command::ApplyJsonPatch {
+                composition_id: None,
+                patch_json: patch,
+            },
+            None,
+        )
+        .expect("the patch");
         let project = doc.project().clone();
         applied.push(started.elapsed().as_secs_f64() * 1000.0);
         playback
@@ -196,8 +202,14 @@ fn an_edit_reaches_the_picture_within_a_frame_on_a_large_project() {
                 r#"{{"ops": [{{"op": "upsert", "in": "items", "value": {}}}]}}"#,
                 item(200, revision as i64)
             );
-            doc.apply(Command::ApplyJsonPatch { patch_json: patch }, None)
-                .expect("the patch");
+            doc.apply(
+                Command::ApplyJsonPatch {
+                    composition_id: None,
+                    patch_json: patch,
+                },
+                None,
+            )
+            .expect("the patch");
             let project = doc.project().clone();
             playback
                 .update(revision, project, HashMap::new())
@@ -317,6 +329,7 @@ fn document_update_syncs_scheduler_frames_and_toggles_audio_output() {
     ]}"##;
     doc.apply(
         Command::ApplyJsonPatch {
+            composition_id: None,
             patch_json: long_patch.to_owned(),
         },
         None,
@@ -365,6 +378,7 @@ fn document_update_syncs_scheduler_frames_and_toggles_audio_output() {
     ]}"##;
     doc.apply(
         Command::ApplyJsonPatch {
+            composition_id: None,
             patch_json: shrink_patch.to_owned(),
         },
         None,

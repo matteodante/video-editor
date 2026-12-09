@@ -54,6 +54,28 @@ pub enum TextMotionPresetId {
 }
 
 impl TextMotionPresetId {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Typewriter => "typewriter",
+            Self::FadeUp => "fade-up",
+            Self::Rise => "rise",
+            Self::Cascade => "cascade",
+            Self::Pop => "pop",
+            Self::BlurIn => "blur-in",
+            Self::SlideMask => "slide-mask",
+            Self::WaveIn => "wave-in",
+            Self::FadeDown => "fade-down",
+            Self::Sink => "sink",
+            Self::PopOut => "pop-out",
+            Self::BlurOut => "blur-out",
+            Self::TypewriterErase => "typewriter-erase",
+            Self::Pulse => "pulse",
+            Self::Wave => "wave",
+            Self::Shimmer => "shimmer",
+            Self::Swing => "swing",
+        }
+    }
+
     pub fn parse(id: &str) -> Option<Self> {
         Some(match id {
             "typewriter" => Self::Typewriter,

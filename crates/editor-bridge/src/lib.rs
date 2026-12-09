@@ -851,8 +851,14 @@ impl EnginePlayback {
                 api.revision()
             )));
         }
-        api.apply(Command::ApplyJsonPatch { patch_json: patch }, None)
-            .map_err(reason)?;
+        api.apply(
+            Command::ApplyJsonPatch {
+                composition_id: None,
+                patch_json: patch,
+            },
+            None,
+        )
+        .map_err(reason)?;
         self.live()?;
         if let Some(playback) = &self.playback {
             let parsed = api.project().clone();

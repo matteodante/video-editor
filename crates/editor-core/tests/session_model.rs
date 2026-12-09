@@ -394,3 +394,212 @@ fn perf_500_sequential_commands_on_100_clip_project_within_budget() {
         );
     }
 }
+
+#[test]
+fn schema_21_round_trip_preserves_vec3_easing_config_styles_subtitles_text_shape_audio() {
+    let raw = r##"{
+        "schemaVersion": "2.1",
+        "id": "rt-full",
+        "name": "Round-trip Full",
+        "metadata": { "width": 1280, "height": 720, "fps": 30, "backgroundColor": "#10141c" },
+        "media": { "a0": "/tmp/audio.wav" },
+        "timeline": {
+            "tracks": [
+                { "id": "t1", "kind": "video", "visible": true, "order": 0, "items": [] },
+                { "id": "t2", "kind": "audio", "visible": true, "order": 1, "items": [] }
+            ],
+            "items": [
+                {
+                    "id": "shp1", "trackId": "t1", "from": 0, "durationInFrames": 60,
+                    "type": "shape", "shapeType": "rectangle", "cornerRadius": 8,
+                    "fillEnabled": true, "fillType": "linear",
+                    "gradientStartColor": "#112233", "gradientEndColor": "#445566", "gradientAngle": 45,
+                    "strokeEnabled": true, "strokeColor": "#ffffff", "strokeWidth": 3,
+                    "strokeLineCap": "round", "strokeLineJoin": "bevel", "strokeMiterLimit": 6.5,
+                    "transform": { "x": 0, "y": 0, "width": 200, "height": 120, "aspectRatioLocked": false },
+                    "layerStyles": [
+                        {
+                            "id": "st1", "kind": "dropShadow", "enabled": true,
+                            "color": "#00000080", "opacity": 0.75, "angle": 135, "distance": 12,
+                            "spread": 15, "size": 18, "soften": 2, "depth": 4, "altitude": 30,
+                            "position": "outside"
+                        },
+                        {
+                            "id": "st2", "kind": "stroke", "enabled": true,
+                            "color": "#ff00ff", "opacity": 1.0, "size": 4, "position": "inside"
+                        }
+                    ]
+                },
+                {
+                    "id": "txt1", "trackId": "t1", "from": 0, "durationInFrames": 60,
+                    "type": "text", "text": "Hello", "fontFamily": "Inter", "fontSize": 32,
+                    "fontWeight": "bold", "fontStyle": "italic", "spanLayout": "inline",
+                    "color": "#fafafa", "underline": true,
+                    "textSpans": [
+                        { "text": "Hel", "fontWeight": "bold", "color": "#ff8800" },
+                        { "text": "lo", "fontWeight": "normal", "color": "#fafafa" }
+                    ],
+                    "textMotion": {
+                        "in": { "presetId": "fade-up", "durationFrames": 10, "staggerFrames": 2, "intensity": 0.8, "order": "forward", "easing": "ease-out", "seed": 1, "unit": "character", "offsetFrames": 0 }
+                    },
+                    "transform": { "x": 10, "y": -20, "width": 300, "height": 60 }
+                },
+                {
+                    "id": "sub1", "trackId": "t1", "from": 0, "durationInFrames": 60,
+                    "type": "subtitle", "fontFamily": "Inter", "fontSize": 24,
+                    "fontWeight": "semibold", "fontStyle": "italic", "underline": true,
+                    "color": "#ffffff", "backgroundColor": "#000000", "backgroundRadius": 6,
+                    "textAlign": "center", "verticalAlign": "bottom", "lineHeight": 1.3,
+                    "letterSpacing": 1.5, "textPadding": 10,
+                    "cues": [ { "startSeconds": 0.1, "endSeconds": 1.4, "text": "Line 1" } ],
+                    "transform": { "x": 0, "y": 240, "width": 800, "height": 80 }
+                },
+                {
+                    "id": "aud1", "trackId": "t2", "from": 0, "durationInFrames": 60,
+                    "type": "audio", "mediaId": "a0", "volume": -6,
+                    "audioFadeIn": 0.5, "audioFadeInCurve": 0.3, "audioFadeInCurveX": 0.4,
+                    "audioFadeOut": 0.4, "audioFadeOutCurve": -0.2, "audioFadeOutCurveX": 0.6,
+                    "audioDucking": { "enabled": true, "targetGainDb": -12, "thresholdDb": -30, "attackMs": 25, "releaseMs": 250, "triggerTrackIds": ["t1"] }
+                }
+            ],
+            "transitions": [],
+            "keyframes": [
+                {
+                    "itemId": "shp1",
+                    "lanes": [
+                        {
+                            "property": "orientation",
+                            "keyframes": [
+                                {
+                                    "frame": 0,
+                                    "value": [10.0, 20.0, 30.0],
+                                    "easing": "cubic-bezier",
+                                    "easingConfig": { "type": "cubic-bezier", "bezier": { "x1": 0.2, "y1": 0.1, "x2": 0.8, "y2": 0.9 } }
+                                },
+                                {
+                                    "frame": 30,
+                                    "value": [40.0, 50.0, 60.0],
+                                    "easing": "spring",
+                                    "easingConfig": { "type": "spring", "spring": { "tension": 180.0, "friction": 14.0, "mass": 1.2 } }
+                                }
+                            ]
+                        }
+                    ],
+                    "links": [],
+                    "expressions": []
+                }
+            ],
+            "compositions": []
+        }
+    }"##;
+
+    let parsed = Project::parse(raw).expect("parse rich 2.1 project");
+    let serialized = parsed.to_json().expect("serialize rich 2.1 project");
+    let reparsed = Project::parse(&serialized).expect("reparse serialized 2.1 project");
+    assert_eq!(parsed, reparsed);
+}
+
+#[test]
+fn journal_undo_and_redo_replay_deterministically() {
+    use editor_core::journal::{encode_redo, encode_undo};
+
+    let base = r##"{
+        "schemaVersion": "2.1",
+        "id": "j-undo",
+        "name": "Journal Undo",
+        "metadata": { "width": 640, "height": 360, "fps": 30 },
+        "timeline": {
+            "tracks": [{ "id": "t0", "kind": "video", "visible": true, "order": 0, "items": [] }],
+            "items": [{ "id": "s0", "trackId": "t0", "from": 0, "durationInFrames": 30, "type": "shape", "shapeType": "rectangle", "fillColor": "#ffffff" }],
+            "transitions": [], "keyframes": [], "compositions": []
+        }
+    }"##;
+    let mut j = encode_header(1, base.to_owned()).expect("header");
+    j.push_str(
+        &encode_entry(
+            1,
+            Some(1),
+            Command::SetTransform {
+                composition_id: None,
+                item_id: "s0".into(),
+                transform: TransformPatch {
+                    x: Some(42.0),
+                    y: None,
+                    width: None,
+                    height: None,
+                    anchor_x: None,
+                    anchor_y: None,
+                    rotation: None,
+                    flip_horizontal: None,
+                    flip_vertical: None,
+                    opacity: None,
+                    corner_radius: None,
+                },
+            },
+        )
+        .expect("entry"),
+    );
+    j.push_str(&encode_undo(2, None).expect("undo"));
+    let after_undo = recover_journal(&j).expect("recover after undo");
+    assert_eq!(
+        after_undo.project().timeline.layers()[0]
+            .transform
+            .and_then(|t| t.x),
+        None
+    );
+
+    j.push_str(&encode_redo(3, None).expect("redo"));
+    let after_redo = recover_journal(&j).expect("recover after redo");
+    assert_eq!(
+        after_redo.project().timeline.layers()[0]
+            .transform
+            .and_then(|t| t.x),
+        Some(42.0)
+    );
+}
+
+#[test]
+fn set_keyframe_rejects_mismatched_kind_and_set_metadata_is_atomic() {
+    let raw = r##"{
+        "schemaVersion": "2.1",
+        "id": "val-test",
+        "name": "Validation",
+        "metadata": { "width": 640, "height": 360, "fps": 30 },
+        "timeline": {
+            "tracks": [{ "id": "t0", "kind": "video", "visible": true, "order": 0, "items": [] }],
+            "items": [{ "id": "s0", "trackId": "t0", "from": 0, "durationInFrames": 30, "type": "shape", "shapeType": "rectangle", "fillColor": "#ffffff" }],
+            "transitions": [], "keyframes": [], "compositions": []
+        }
+    }"##;
+    let mut session = Session::from_json(raw, 1).expect("open");
+    use editor_core::commands::CommandPropertyValue;
+    let err = session
+        .apply(
+            Command::SetKeyframe {
+                composition_id: None,
+                item_id: "s0".into(),
+                property: "opacity".into(),
+                frame: 0.0,
+                value: CommandPropertyValue::Vec2([1.0, 2.0]),
+                easing: "linear".into(),
+            },
+            Some(1),
+        )
+        .unwrap_err();
+    assert!(matches!(err, SessionError::Invalid { .. }));
+
+    let meta_err = session
+        .apply(
+            Command::SetProjectMetadata {
+                width: Some(1920),
+                height: Some(0),
+                fps: None,
+                background: None,
+                master_bus_db: None,
+            },
+            Some(1),
+        )
+        .unwrap_err();
+    assert!(matches!(meta_err, SessionError::Invalid { .. }));
+    assert_eq!(session.project().width, 640);
+}

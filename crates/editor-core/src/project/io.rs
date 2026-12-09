@@ -4074,6 +4074,14 @@ fn layer_styles_to_value(styles: &[LayerStyle]) -> Value {
                     StrokePosition::Inside => "inside",
                     StrokePosition::Center => "center",
                 };
+                let spread_or_choke_key = if matches!(
+                    s.kind,
+                    LayerStyleKind::InnerShadow | LayerStyleKind::InnerGlow
+                ) {
+                    "choke"
+                } else {
+                    "spread"
+                };
                 json!({
                     "id": s.id,
                     "kind": s.kind.as_str(),
@@ -4081,14 +4089,14 @@ fn layer_styles_to_value(styles: &[LayerStyle]) -> Value {
                     "color": hex_rgba(s.color),
                     "secondaryColor": hex_rgba(s.secondary_color),
                     "opacity": s.opacity,
-                    "angleDeg": s.angle_deg,
+                    "angle": s.angle_deg,
                     "distance": s.distance,
-                    "spreadOrChoke": s.spread_or_choke,
+                    spread_or_choke_key: s.spread_or_choke,
                     "size": s.size,
                     "soften": s.soften,
                     "depth": s.depth,
-                    "altitudeDeg": s.altitude_deg,
-                    "strokePosition": pos,
+                    "altitude": s.altitude_deg,
+                    "position": pos,
                 })
             })
             .collect(),
@@ -4126,7 +4134,7 @@ fn property_value_to_value(v: &PropertyValue) -> Value {
     match v {
         PropertyValue::Scalar(s) => json!(*s),
         PropertyValue::Vec2([x, y]) => json!({ "x": x, "y": y }),
-        PropertyValue::Vec3([x, y, z]) => json!({ "x": x, "y": y, "z": z }),
+        PropertyValue::Vec3([x, y, z]) => json!([x, y, z]),
         PropertyValue::ColorRgba([r, g, b, a]) => json!([r, g, b, a]),
         PropertyValue::Path(pts) => path_vertices_to_value(pts),
         PropertyValue::Bool(b) => Value::Bool(*b),
@@ -4143,15 +4151,16 @@ fn keyframe_to_value(k: &UnifiedKeyframe) -> Value {
         let mut cm = Map::new();
         cm.insert("type".into(), Value::String(easing_name(cfg.kind).into()));
         if let Some(b) = &cfg.bezier {
-            cm.insert("x1".into(), json!(b.x1));
-            cm.insert("y1".into(), json!(b.y1));
-            cm.insert("x2".into(), json!(b.x2));
-            cm.insert("y2".into(), json!(b.y2));
+            cm.insert(
+                "bezier".into(),
+                json!({ "x1": b.x1, "y1": b.y1, "x2": b.x2, "y2": b.y2 }),
+            );
         }
         if let Some(s) = &cfg.spring {
-            cm.insert("tension".into(), json!(s.tension));
-            cm.insert("friction".into(), json!(s.friction));
-            cm.insert("mass".into(), json!(s.mass));
+            cm.insert(
+                "spring".into(),
+                json!({ "tension": s.tension, "friction": s.friction, "mass": s.mass }),
+            );
         }
         m.insert("easingConfig".into(), Value::Object(cm));
     }
@@ -4386,6 +4395,103 @@ fn eq_band_str(t: EqBandType) -> &'static str {
         EqBandType::HighPass => "high-pass",
         EqBandType::LowPass => "low-pass",
         EqBandType::Notch => "notch",
+    }
+}
+
+fn font_weight_name(w: u16) -> &'static str {
+    match w {
+        500 => "medium",
+        600 => "semibold",
+        700 => "bold",
+        _ => "normal",
+    }
+}
+
+fn text_motion_effect_to_value(eff: &TextMotionEffect) -> Value {
+    let order = match eff.order {
+        TextMotionOrder::Forward => "forward",
+        TextMotionOrder::Backward => "backward",
+        TextMotionOrder::Center => "center",
+        TextMotionOrder::Random => "random",
+    };
+    let easing = match eff.easing {
+        TextMotionEasing::Linear => "linear",
+        TextMotionEasing::EaseIn => "ease-in",
+        TextMotionEasing::EaseOut => "ease-out",
+        TextMotionEasing::EaseInOut => "ease-in-out",
+        TextMotionEasing::Overshoot => "overshoot",
+    };
+    let mut m = Map::new();
+    m.insert(
+        "presetId".into(),
+        Value::String(eff.preset_id.as_str().into()),
+    );
+    m.insert("durationFrames".into(), json!(eff.duration_frames));
+    m.insert("staggerFrames".into(), json!(eff.stagger_frames));
+    m.insert("intensity".into(), json!(eff.intensity));
+    m.insert("order".into(), Value::String(order.into()));
+    m.insert("easing".into(), Value::String(easing.into()));
+    m.insert("seed".into(), json!(eff.seed));
+    if let Some(unit) = eff.unit {
+        let u = match unit {
+            TextMotionUnit::Character => "character",
+            TextMotionUnit::Word => "word",
+            TextMotionUnit::Line => "line",
+            TextMotionUnit::WholeClip => "whole-clip",
+        };
+        m.insert("unit".into(), Value::String(u.into()));
+    }
+    m.insert("offsetFrames".into(), json!(eff.offset_frames));
+    Value::Object(m)
+}
+
+fn text_motion_to_value(spec: &TextMotionSpec) -> Value {
+    let mut m = Map::new();
+    if let Some(eff) = &spec.r#in {
+        m.insert("in".into(), text_motion_effect_to_value(eff));
+    }
+    if let Some(eff) = &spec.out {
+        m.insert("out".into(), text_motion_effect_to_value(eff));
+    }
+    if let Some(eff) = &spec.r#loop {
+        m.insert("loop".into(), text_motion_effect_to_value(eff));
+    }
+    Value::Object(m)
+}
+
+fn audio_ducking_to_value(d: &AudioDuckingSettings) -> Value {
+    json!({
+        "enabled": d.enabled,
+        "targetGainDb": d.target_gain_db,
+        "thresholdDb": d.threshold_db,
+        "attackMs": d.attack_ms,
+        "releaseMs": d.release_ms,
+        "triggerTrackIds": d.trigger_track_ids,
+    })
+}
+
+fn insert_audio_fade_fields(
+    m: &mut Map<String, Value>,
+    fade_in: (f64, f64, f64),
+    fade_out: (f64, f64, f64),
+) {
+    if fade_in.0 > 0.0 || fade_in.1 != 0.0 || (fade_in.2 - 0.52).abs() > 1e-9 {
+        m.insert("audioFadeIn".into(), json!(fade_in.0));
+        if fade_in.1 != 0.0 {
+            m.insert("audioFadeInCurve".into(), json!(fade_in.1));
+        }
+        if (fade_in.2 - 0.52).abs() > 1e-9 {
+            m.insert("audioFadeInCurveX".into(), json!(fade_in.2));
+        }
+    }
+    if fade_out.0 > 0.0 || fade_out.1 != 0.0 || (fade_out.2 - 0.52).abs() > 1e-9 {
+        m.insert("audioFadeOut".into(), json!(fade_out.0));
+        if fade_out.1 != 0.0 {
+            m.insert("audioFadeOutCurve".into(), json!(fade_out.1));
+        }
+        if (fade_out.2 - 0.52).abs() > 1e-9 {
+            m.insert("audioFadeOutCurveX".into(), json!(fade_out.2));
+        }
     }
 }
 
@@ -4639,12 +4745,7 @@ fn layer_to_value(l: &Layer) -> Value {
                 m.insert("audioSrc".into(), Value::String("embedded".into()));
             }
             m.insert("volume".into(), json!(embedded_audio.volume));
-            if embedded_audio.fade_in.0 > 0.0 {
-                m.insert("audioFadeIn".into(), json!(embedded_audio.fade_in.0));
-            }
-            if embedded_audio.fade_out.0 > 0.0 {
-                m.insert("audioFadeOut".into(), json!(embedded_audio.fade_out.0));
-            }
+            insert_audio_fade_fields(&mut m, embedded_audio.fade_in, embedded_audio.fade_out);
             if embedded_audio.pitch_semitones != 0.0 {
                 m.insert(
                     "audioPitchSemitones".into(),
@@ -4653,6 +4754,9 @@ fn layer_to_value(l: &Layer) -> Value {
             }
             if let Some(eq) = &embedded_audio.eq {
                 insert_eq_fields(&mut m, eq, "audioEq");
+            }
+            if let Some(ducking) = &embedded_audio.ducking {
+                m.insert("audioDucking".into(), audio_ducking_to_value(ducking));
             }
             if let Some(ic) = input_color {
                 m.insert("inputColor".into(), Value::String(ic.clone()));
@@ -4735,13 +4839,69 @@ fn layer_to_value(l: &Layer) -> Value {
             m.insert("text".into(), Value::String(ts.text.clone()));
             m.insert("fontSize".into(), json!(ts.font_size));
             m.insert("fontFamily".into(), Value::String(ts.font_family.clone()));
-            m.insert("fontWeight".into(), json!(ts.font_weight));
+            m.insert(
+                "fontWeight".into(),
+                Value::String(font_weight_name(ts.font_weight).into()),
+            );
+            m.insert(
+                "fontStyle".into(),
+                Value::String(
+                    if ts.spans.first().is_some_and(|s| s.font.italic) {
+                        "italic"
+                    } else {
+                        "normal"
+                    }
+                    .into(),
+                ),
+            );
             m.insert("color".into(), Value::String(hex_rgb(ts.color)));
             m.insert("letterSpacing".into(), json!(ts.letter_spacing));
             m.insert("lineHeight".into(), json!(ts.line_height));
             m.insert("textPadding".into(), json!(ts.padding));
             m.insert("backgroundRadius".into(), json!(ts.background_radius));
             m.insert("underline".into(), Value::Bool(ts.underline));
+            m.insert(
+                "spanLayout".into(),
+                Value::String(if ts.inline { "inline" } else { "stack" }.into()),
+            );
+            if !ts.spans.is_empty() {
+                m.insert(
+                    "textSpans".into(),
+                    Value::Array(
+                        ts.spans
+                            .iter()
+                            .map(|sp| {
+                                let mut span_obj = Map::new();
+                                span_obj.insert("text".into(), Value::String(sp.text.clone()));
+                                if sp.own_size {
+                                    span_obj.insert("fontSize".into(), json!(sp.font.size));
+                                }
+                                span_obj.insert(
+                                    "fontFamily".into(),
+                                    Value::String(sp.font.family.clone()),
+                                );
+                                span_obj.insert(
+                                    "fontWeight".into(),
+                                    Value::String(font_weight_name(sp.font.weight).into()),
+                                );
+                                span_obj.insert(
+                                    "fontStyle".into(),
+                                    Value::String(
+                                        if sp.font.italic { "italic" } else { "normal" }.into(),
+                                    ),
+                                );
+                                span_obj.insert("color".into(), Value::String(hex_rgb(sp.color)));
+                                span_obj.insert("letterSpacing".into(), json!(sp.letter_spacing));
+                                span_obj.insert("underline".into(), Value::Bool(sp.underline));
+                                Value::Object(span_obj)
+                            })
+                            .collect(),
+                    ),
+                );
+            }
+            if let Some(motion) = &ts.motion {
+                m.insert("textMotion".into(), text_motion_to_value(motion));
+            }
             if let Some(bg) = ts.background {
                 m.insert("backgroundColor".into(), Value::String(hex_rgb(bg)));
             }
@@ -4784,11 +4944,59 @@ fn layer_to_value(l: &Layer) -> Value {
             if let Some(fc) = sh.fill_color {
                 m.insert("fillColor".into(), Value::String(hex_rgb(fc)));
             }
+            if let Some(grad) = &sh.fill_gradient {
+                m.insert("fillType".into(), Value::String("linear".into()));
+                m.insert(
+                    "gradientStartColor".into(),
+                    Value::String(hex_rgb(grad.start_color)),
+                );
+                m.insert(
+                    "gradientEndColor".into(),
+                    Value::String(hex_rgb(grad.end_color)),
+                );
+                m.insert("gradientAngle".into(), json!(grad.angle_degrees));
+            }
             m.insert("strokeEnabled".into(), Value::Bool(sh.stroke_enabled));
             if let Some(sc) = sh.stroke_color {
                 m.insert("strokeColor".into(), Value::String(hex_rgb(sc)));
             }
             m.insert("strokeWidth".into(), json!(sh.stroke_width));
+            m.insert(
+                "strokeLineCap".into(),
+                Value::String(
+                    match sh.stroke_cap {
+                        StrokeCap::Butt => "butt",
+                        StrokeCap::Round => "round",
+                        StrokeCap::Square => "square",
+                    }
+                    .into(),
+                ),
+            );
+            m.insert(
+                "strokeLineJoin".into(),
+                Value::String(
+                    match sh.stroke_join {
+                        StrokeJoin::Miter => "miter",
+                        StrokeJoin::Round => "round",
+                        StrokeJoin::Bevel => "bevel",
+                    }
+                    .into(),
+                ),
+            );
+            m.insert("strokeMiterLimit".into(), json!(sh.stroke_miter_limit));
+            if !sh.aspect_locked
+                && let Some(Value::Object(tm)) = m.get_mut("transform")
+            {
+                tm.insert("aspectRatioLocked".into(), Value::Bool(false));
+            }
+            if let Some(pts) = &sh.live_path_vertices {
+                let mut lp = match m.remove("livePreview") {
+                    Some(Value::Object(obj)) => obj,
+                    _ => Map::new(),
+                };
+                lp.insert("pathVertices".into(), path_vertices_to_value(pts));
+                m.insert("livePreview".into(), Value::Object(lp));
+            }
             m.insert("pathClosed".into(), Value::Bool(sh.path_closed));
             m.insert("trimPathStart".into(), json!(sh.trim_start));
             m.insert("trimPathEnd".into(), json!(sh.trim_end));
@@ -4802,8 +5010,53 @@ fn layer_to_value(l: &Layer) -> Value {
             m.insert("type".into(), Value::String("subtitle".into()));
             m.insert("fontFamily".into(), Value::String(sub.font_family.clone()));
             m.insert("fontSize".into(), json!(sub.font_size));
-            m.insert("fontWeight".into(), json!(sub.font_weight));
+            m.insert(
+                "fontWeight".into(),
+                Value::String(font_weight_name(sub.font_weight).into()),
+            );
+            m.insert(
+                "fontStyle".into(),
+                Value::String(if sub.italic { "italic" } else { "normal" }.into()),
+            );
+            m.insert("underline".into(), Value::Bool(sub.underline));
             m.insert("color".into(), Value::String(hex_rgb(sub.color)));
+            m.insert("letterSpacing".into(), json!(sub.letter_spacing));
+            m.insert("lineHeight".into(), json!(sub.line_height));
+            m.insert("textPadding".into(), json!(sub.padding));
+            m.insert("backgroundRadius".into(), json!(sub.background_radius));
+            if let Some(bg) = sub.background {
+                m.insert("backgroundColor".into(), Value::String(hex_rgb(bg)));
+            }
+            m.insert(
+                "textAlign".into(),
+                Value::String(match sub.align {
+                    HAlign::Left => "left".into(),
+                    HAlign::Center => "center".into(),
+                    HAlign::Right => "right".into(),
+                }),
+            );
+            m.insert(
+                "verticalAlign".into(),
+                Value::String(match sub.vertical {
+                    VAlign::Top => "top".into(),
+                    VAlign::Middle => "middle".into(),
+                    VAlign::Bottom => "bottom".into(),
+                }),
+            );
+            if let Some((w, c)) = sub.stroke {
+                m.insert("stroke".into(), json!({ "width": w, "color": hex_rgb(c) }));
+            }
+            if let Some(sh) = &sub.shadow {
+                m.insert(
+                    "textShadow".into(),
+                    json!({
+                        "color": hex_rgba(sh.color),
+                        "offsetX": sh.offset_x,
+                        "offsetY": sh.offset_y,
+                        "blur": sh.blur,
+                    }),
+                );
+            }
             m.insert(
                 "cues".into(),
                 Value::Array(
@@ -4811,8 +5064,8 @@ fn layer_to_value(l: &Layer) -> Value {
                         .iter()
                         .map(|c| {
                             json!({
-                                "startTime": c.start_seconds,
-                                "endTime": c.end_seconds,
+                                "startSeconds": c.start_seconds,
+                                "endSeconds": c.end_seconds,
                                 "text": c.text,
                             })
                         })
@@ -4911,6 +5164,18 @@ fn timeline_to_value(
         if let Some(p) = &ctrl.parent {
             cm.insert("transformParent".into(), binding_to_value(p));
         }
+        if !ctrl.motion_layers.is_empty() {
+            cm.insert(
+                "motionLayers".into(),
+                motion_layers_to_value(&ctrl.motion_layers),
+            );
+        }
+        if !ctrl.motion_modifiers.is_empty() {
+            cm.insert(
+                "motionModifiers".into(),
+                motion_modifiers_to_value(&ctrl.motion_modifiers),
+            );
+        }
         items.push(Value::Object(cm));
     }
     for adj in &tl.adjustments {
@@ -4949,14 +5214,12 @@ fn timeline_to_value(
         if aud.pitch_semitones != 0.0 {
             am.insert("audioPitchSemitones".into(), json!(aud.pitch_semitones));
         }
-        if aud.fade_in.0 > 0.0 {
-            am.insert("audioFadeIn".into(), json!(aud.fade_in.0));
-        }
-        if aud.fade_out.0 > 0.0 {
-            am.insert("audioFadeOut".into(), json!(aud.fade_out.0));
-        }
+        insert_audio_fade_fields(&mut am, aud.fade_in, aud.fade_out);
         if let Some(eq) = &aud.eq {
             insert_eq_fields(&mut am, eq, "audioEq");
+        }
+        if let Some(ducking) = &aud.ducking {
+            am.insert("audioDucking".into(), audio_ducking_to_value(ducking));
         }
         if let Some(meta) = &aud.metadata {
             am.insert("metadata".into(), metadata_to_value(meta));

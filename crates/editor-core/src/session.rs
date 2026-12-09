@@ -5,12 +5,15 @@ use crate::commands::{
 };
 use crate::project::Project;
 
+const DEFAULT_MAX_HISTORY: usize = 500;
+
 #[derive(Clone, Debug)]
 pub struct Session {
     project: Project,
     revision: u64,
     undo_stacks: HashMap<Option<String>, Vec<InversePair>>,
     redo_stacks: HashMap<Option<String>, Vec<InversePair>>,
+    max_history: usize,
     dirty: bool,
 }
 
@@ -21,7 +24,18 @@ impl Session {
             revision: initial_revision,
             undo_stacks: HashMap::new(),
             redo_stacks: HashMap::new(),
+            max_history: DEFAULT_MAX_HISTORY,
             dirty: false,
+        }
+    }
+
+    pub fn set_max_history(&mut self, max_history: usize) {
+        self.max_history = max_history.max(1);
+        for stack in self.undo_stacks.values_mut() {
+            if stack.len() > self.max_history {
+                let excess = stack.len() - self.max_history;
+                stack.drain(..excess);
+            }
         }
     }
 
@@ -111,10 +125,12 @@ impl Session {
             cmd_replay: cmd,
             delta: delta.clone(),
         };
-        self.undo_stacks
-            .entry(comp_key.clone())
-            .or_default()
-            .push(pair);
+        let stack = self.undo_stacks.entry(comp_key.clone()).or_default();
+        stack.push(pair);
+        if stack.len() > self.max_history {
+            let excess = stack.len() - self.max_history;
+            stack.drain(..excess);
+        }
         self.redo_stacks.remove(&comp_key);
         Ok(delta)
     }
@@ -150,10 +166,12 @@ impl Session {
             cmd_replay: pair.cmd_replay,
             delta: delta.clone(),
         };
-        self.undo_stacks
-            .entry(comp_key)
-            .or_default()
-            .push(next_pair);
+        let stack = self.undo_stacks.entry(comp_key).or_default();
+        stack.push(next_pair);
+        if stack.len() > self.max_history {
+            let excess = stack.len() - self.max_history;
+            stack.drain(..excess);
+        }
         Ok(delta)
     }
 }

@@ -24,7 +24,22 @@ pub struct JournalEntry {
 pub struct DecodedJournal {
     pub header: JournalHeader,
     pub entries: Vec<JournalEntry>,
+    pub records: Vec<JournalAction>,
     pub ignored_truncated_tail: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JournalHistoryStep {
+    pub seq: u64,
+    pub composition_id: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum JournalAction {
+    Entry(Box<JournalEntry>),
+    Undo(JournalHistoryStep),
+    Redo(JournalHistoryStep),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -32,6 +47,8 @@ pub struct DecodedJournal {
 enum JournalRecord {
     Header(JournalHeader),
     Entry(JournalEntry),
+    Undo(JournalHistoryStep),
+    Redo(JournalHistoryStep),
 }
 
 fn fnv1a_64(bytes: &[u8]) -> u64 {
@@ -74,6 +91,36 @@ pub fn encode_entry(
     }))
 }
 
+pub fn encode_undo(seq: u64, composition_id: Option<&str>) -> Result<String, SessionError> {
+    frame_line(&JournalRecord::Undo(JournalHistoryStep {
+        seq,
+        composition_id: composition_id.map(str::to_owned),
+    }))
+}
+
+pub fn encode_redo(seq: u64, composition_id: Option<&str>) -> Result<String, SessionError> {
+    frame_line(&JournalRecord::Redo(JournalHistoryStep {
+        seq,
+        composition_id: composition_id.map(str::to_owned),
+    }))
+}
+
+pub fn encode_clean_journal(decoded: &DecodedJournal) -> Result<String, SessionError> {
+    let mut out = encode_header(
+        decoded.header.base_revision,
+        decoded.header.base_project_json.clone(),
+    )?;
+    for rec in &decoded.records {
+        let line = match rec {
+            JournalAction::Entry(e) => encode_entry(e.seq, e.base_revision, e.command.clone())?,
+            JournalAction::Undo(u) => encode_undo(u.seq, u.composition_id.as_deref())?,
+            JournalAction::Redo(r) => encode_redo(r.seq, r.composition_id.as_deref())?,
+        };
+        out.push_str(&line);
+    }
+    Ok(out)
+}
+
 pub fn decode_journal(text: &str) -> Result<DecodedJournal, SessionError> {
     let mut lines = text.lines();
     let first = lines.next().ok_or_else(|| SessionError::Parse {
@@ -93,12 +140,18 @@ pub fn decode_journal(text: &str) -> Result<DecodedJournal, SessionError> {
 
     let raw_tail: Vec<&str> = lines.filter(|l| !l.trim().is_empty()).collect();
     let mut entries = Vec::with_capacity(raw_tail.len());
+    let mut records = Vec::with_capacity(raw_tail.len());
     let mut ignored_truncated_tail = false;
 
     for (idx, line) in raw_tail.iter().enumerate() {
         let is_last = idx + 1 == raw_tail.len();
         match parse_checked_line(line) {
-            Ok(JournalRecord::Entry(entry)) => entries.push(entry),
+            Ok(JournalRecord::Entry(entry)) => {
+                records.push(JournalAction::Entry(Box::new(entry.clone())));
+                entries.push(entry);
+            }
+            Ok(JournalRecord::Undo(step)) => records.push(JournalAction::Undo(step)),
+            Ok(JournalRecord::Redo(step)) => records.push(JournalAction::Redo(step)),
             Ok(JournalRecord::Header(_)) => {
                 return Err(SessionError::Parse {
                     reason: format!("unexpected header record at entry {idx}"),
@@ -114,6 +167,7 @@ pub fn decode_journal(text: &str) -> Result<DecodedJournal, SessionError> {
     Ok(DecodedJournal {
         header,
         entries,
+        records,
         ignored_truncated_tail,
     })
 }
@@ -121,10 +175,10 @@ pub fn decode_journal(text: &str) -> Result<DecodedJournal, SessionError> {
 pub fn replay_from_offset(
     header: &JournalHeader,
     entries: &[JournalEntry],
-    start_offset: usize,
+    entry_count: usize,
 ) -> Result<Session, SessionError> {
     let mut session = Session::from_json(&header.base_project_json, header.base_revision)?;
-    let prefix = start_offset.min(entries.len());
+    let prefix = entry_count.min(entries.len());
     for entry in &entries[..prefix] {
         session.apply(entry.command.clone(), entry.base_revision)?;
     }
@@ -133,7 +187,24 @@ pub fn replay_from_offset(
 
 pub fn recover_journal(text: &str) -> Result<Session, SessionError> {
     let decoded = decode_journal(text)?;
-    replay_from_offset(&decoded.header, &decoded.entries, decoded.entries.len())
+    let mut session = Session::from_json(
+        &decoded.header.base_project_json,
+        decoded.header.base_revision,
+    )?;
+    for rec in &decoded.records {
+        match rec {
+            JournalAction::Entry(entry) => {
+                session.apply(entry.command.clone(), entry.base_revision)?;
+            }
+            JournalAction::Undo(step) => {
+                session.undo(step.composition_id.as_deref())?;
+            }
+            JournalAction::Redo(step) => {
+                session.redo(step.composition_id.as_deref())?;
+            }
+        }
+    }
+    Ok(session)
 }
 
 fn parse_checked_line(line: &str) -> Result<JournalRecord, SessionError> {

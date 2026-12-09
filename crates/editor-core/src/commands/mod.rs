@@ -568,6 +568,8 @@ pub enum Command {
         media_id: String,
     },
     ApplyJsonPatch {
+        #[serde(default)]
+        composition_id: Option<String>,
         patch_json: String,
     },
 }
@@ -649,10 +651,10 @@ impl Command {
             Self::CreateComposition { id, .. } | Self::DeleteComposition { id } => {
                 Some(id.as_str())
             }
+            Self::ApplyJsonPatch { composition_id, .. } => composition_id.as_deref(),
             Self::SetProjectMetadata { .. }
             | Self::SetMediaPath { .. }
-            | Self::RemoveMediaPath { .. }
-            | Self::ApplyJsonPatch { .. } => None,
+            | Self::RemoveMediaPath { .. } => None,
         }
     }
 }
@@ -752,6 +754,7 @@ pub(crate) enum InverseOp {
         left_item_id: String,
         right_item_id: String,
         old_duration: i64,
+        old_timing_duration: Option<f64>,
     },
     RestoreRippleDelete {
         composition_id: Option<String>,
@@ -840,6 +843,7 @@ pub(crate) enum InverseOp {
         old_path: Option<String>,
     },
     RestoreProjectSnapshot {
+        composition_id: Option<String>,
         project: Box<Project>,
     },
 }

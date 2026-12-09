@@ -166,7 +166,12 @@ pub(super) fn exec(
                     reason: format!("item `{}` already exists", spec.id),
                 });
             }
-            let end_frame = spec.from + spec.duration_in_frames;
+            let end_frame = spec
+                .from
+                .checked_add(spec.duration_in_frames)
+                .ok_or_else(|| SessionError::Invalid {
+                    reason: "item frame range overflows i64".into(),
+                })?;
             insert_new_layer(tl, spec)?;
             recompute_timeline_derived(tl);
             delta.changes.push(ChangeKind::Items);
@@ -278,18 +283,20 @@ pub(super) fn exec(
                     reason: format!("item `{new_item_id}` already exists"),
                 });
             }
-            let (old_duration, full_span) =
-                split_item(tl, item_id, *split_frame, new_item_id, effective_fps)?;
+            let split_restore = split_item(tl, item_id, *split_frame, new_item_id, effective_fps)?;
             recompute_timeline_derived(tl);
             delta.changes.push(ChangeKind::Items);
             delta.affected_item_ids.push(item_id.clone());
             delta.affected_item_ids.push(new_item_id.clone());
-            delta.affected_frame_ranges.push(full_span);
+            delta.affected_frame_ranges.push(split_restore.full_span);
+            let old_duration = split_restore.old_duration;
+            let old_timing_duration = split_restore.old_timing_duration;
             Ok(InverseOp::RestoreSplit {
                 composition_id: composition_id.clone(),
                 left_item_id: item_id.clone(),
                 right_item_id: new_item_id.clone(),
                 old_duration,
+                old_timing_duration,
             })
         }
         Command::RippleDelete {
@@ -618,6 +625,7 @@ pub(super) fn apply_inverse(
             left_item_id,
             right_item_id,
             old_duration,
+            old_timing_duration,
         } => {
             let tl = timeline_mut(project, composition_id.as_deref())?;
             tl.layers.retain(|l| l.id != *right_item_id);
@@ -626,6 +634,7 @@ pub(super) fn apply_inverse(
                 left.duration_in_frames = *old_duration;
                 if let Content::Video { clip, .. } = &mut left.content {
                     clip.duration_in_frames = *old_duration as f64;
+                    clip.timing.duration_in_frames = *old_timing_duration;
                 }
             } else if let Some(left) = tl.audio.iter_mut().find(|a| a.id == *left_item_id) {
                 left.duration_in_frames = *old_duration;
@@ -659,11 +668,16 @@ pub(super) fn apply_inverse(
                 tl.transitions.insert(pos, tr.clone());
             }
             recompute_timeline_derived(tl);
+            let mut affected = Vec::with_capacity(1 + shifted_ids.len());
+            affected.push(id);
+            for (sid, _) in shifted_ids {
+                affected.push(sid.clone());
+            }
             Ok(make_delta(
                 delta_command,
                 composition_id.clone(),
                 ChangeKind::Items,
-                vec![id],
+                affected,
             ))
         }
         InverseOp::RestoreTransform {
@@ -795,7 +809,7 @@ fn make_delta(
     }
 }
 
-fn has_item_id(tl: &Timeline, id: &str) -> bool {
+pub(super) fn has_item_id(tl: &Timeline, id: &str) -> bool {
     tl.layers.iter().any(|l| l.id == id)
         || tl.masks.iter().any(|m| m.id == id)
         || tl.controllers.iter().any(|c| c.id == id)
@@ -1328,17 +1342,31 @@ fn restore_trimmed_item(
     })
 }
 
+struct SplitSpanRestore {
+    old_duration: i64,
+    old_timing_duration: Option<f64>,
+    full_span: (i64, i64),
+}
+
 fn split_item(
     tl: &mut Timeline,
     item_id: &str,
     split_frame: i64,
     new_item_id: &str,
     project_fps: f64,
-) -> Result<(i64, (i64, i64)), SessionError> {
+) -> Result<SplitSpanRestore, SessionError> {
     if let Some(pos) = tl.layers.iter().position(|l| l.id == item_id) {
         let old_from = tl.layers[pos].from;
         let old_duration = tl.layers[pos].duration_in_frames;
-        let old_end = old_from + old_duration;
+        let old_timing_duration = match &tl.layers[pos].content {
+            Content::Video { clip, .. } => clip.timing.duration_in_frames,
+            _ => None,
+        };
+        let old_end = old_from
+            .checked_add(old_duration)
+            .ok_or_else(|| SessionError::Invalid {
+                reason: "item frame range overflows i64".into(),
+            })?;
         if split_frame <= old_from || split_frame >= old_end {
             return Err(SessionError::Invalid {
                 reason: format!(
@@ -1377,12 +1405,20 @@ fn split_item(
             clip.timing.duration_in_frames = Some(left_dur as f64);
         }
         tl.layers.insert(pos + 1, right);
-        return Ok((old_duration, (old_from, old_end)));
+        return Ok(SplitSpanRestore {
+            old_duration,
+            old_timing_duration,
+            full_span: (old_from, old_end),
+        });
     }
     if let Some(pos) = tl.audio.iter().position(|a| a.id == item_id) {
         let old_from = tl.audio[pos].from;
         let old_duration = tl.audio[pos].duration_in_frames;
-        let old_end = old_from + old_duration;
+        let old_end = old_from
+            .checked_add(old_duration)
+            .ok_or_else(|| SessionError::Invalid {
+                reason: "item frame range overflows i64".into(),
+            })?;
         if split_frame <= old_from || split_frame >= old_end {
             return Err(SessionError::Invalid {
                 reason: format!(
@@ -1402,7 +1438,11 @@ fn split_item(
         right.source_start = right.source_start_exact.floor() as i64;
         tl.audio[pos].duration_in_frames = left_dur;
         tl.audio.insert(pos + 1, right);
-        return Ok((old_duration, (old_from, old_end)));
+        return Ok(SplitSpanRestore {
+            old_duration,
+            old_timing_duration: None,
+            full_span: (old_from, old_end),
+        });
     }
     Err(SessionError::NotFound {
         what: format!("splittable item `{item_id}`"),
@@ -1414,6 +1454,26 @@ fn patch_transform(
     item_id: &str,
     patch: &TransformPatch,
 ) -> Result<Option<TransformProperties>, SessionError> {
+    for val in [
+        patch.x,
+        patch.y,
+        patch.width,
+        patch.height,
+        patch.anchor_x,
+        patch.anchor_y,
+        patch.rotation,
+        patch.opacity,
+        patch.corner_radius,
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if !val.is_finite() {
+            return Err(SessionError::Invalid {
+                reason: "transform patch field must be finite".into(),
+            });
+        }
+    }
     let apply_p = |slot: &mut Option<TransformProperties>| -> Option<TransformProperties> {
         let old = *slot;
         let mut next = slot.unwrap_or_default();

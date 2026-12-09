@@ -1303,6 +1303,7 @@ fn apply_commands_to_file(
             let mut delta = session
                 .apply(
                     Command::ApplyJsonPatch {
+                        composition_id: None,
                         patch_json: "{\"ops\":[]}".into(),
                     },
                     step_base,

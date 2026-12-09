@@ -57,6 +57,34 @@ pub(super) fn exec(
             background,
             master_bus_db,
         } => {
+            if let Some(w) = width
+                && *w == 0
+            {
+                return Err(SessionError::Invalid {
+                    reason: "width must be positive".into(),
+                });
+            }
+            if let Some(h) = height
+                && *h == 0
+            {
+                return Err(SessionError::Invalid {
+                    reason: "height must be positive".into(),
+                });
+            }
+            if let Some(f) = fps
+                && (!f.is_finite() || *f <= 0.0)
+            {
+                return Err(SessionError::Invalid {
+                    reason: "fps must be positive".into(),
+                });
+            }
+            if let Some(db) = master_bus_db
+                && !db.is_finite()
+            {
+                return Err(SessionError::Invalid {
+                    reason: "masterBusDb must be finite".into(),
+                });
+            }
             let inv = InverseOp::RestoreProjectMetadata {
                 width: project.width,
                 height: project.height,
@@ -65,38 +93,18 @@ pub(super) fn exec(
                 master_bus_db: project.master_bus_db,
             };
             if let Some(w) = width {
-                if *w == 0 {
-                    return Err(SessionError::Invalid {
-                        reason: "width must be positive".into(),
-                    });
-                }
                 project.width = *w;
             }
             if let Some(h) = height {
-                if *h == 0 {
-                    return Err(SessionError::Invalid {
-                        reason: "height must be positive".into(),
-                    });
-                }
                 project.height = *h;
             }
             if let Some(f) = fps {
-                if !f.is_finite() || *f <= 0.0 {
-                    return Err(SessionError::Invalid {
-                        reason: "fps must be positive".into(),
-                    });
-                }
                 project.fps = *f;
             }
             if let Some(bg) = background {
                 project.background = *bg;
             }
             if let Some(db) = master_bus_db {
-                if !db.is_finite() {
-                    return Err(SessionError::Invalid {
-                        reason: "masterBusDb must be finite".into(),
-                    });
-                }
                 project.master_bus_db = *db;
             }
             delta.changes.push(ChangeKind::Metadata);
@@ -118,13 +126,17 @@ pub(super) fn exec(
                 old_path,
             })
         }
-        Command::ApplyJsonPatch { patch_json } => {
+        Command::ApplyJsonPatch {
+            composition_id,
+            patch_json,
+        } => {
             let snapshot = project.clone();
             let (next, _) = crate::project::io::apply_compat_json_patch(project, None, patch_json)
                 .map_err(|e| SessionError::Parse { reason: e.0 })?;
             *project = next;
             delta.changes.push(ChangeKind::Items);
             Ok(InverseOp::RestoreProjectSnapshot {
+                composition_id: composition_id.clone(),
                 project: Box::new(snapshot),
             })
         }
@@ -201,12 +213,21 @@ pub(super) fn apply_inverse(
                 affected_frame_ranges: Vec::new(),
             })
         }
-        InverseOp::RestoreProjectSnapshot { project: old } => {
-            *project = (**old).clone();
+        InverseOp::RestoreProjectSnapshot {
+            composition_id,
+            project: old,
+        } => {
+            if let Some(cid) = composition_id
+                && let Some(old_comp) = old.compositions.get(cid)
+            {
+                project.compositions.insert(cid.clone(), old_comp.clone());
+            } else {
+                *project = (**old).clone();
+            }
             Ok(SessionDelta {
                 revision: 0,
                 command: delta_command.to_owned(),
-                composition_id: None,
+                composition_id: composition_id.clone(),
                 changes: vec![ChangeKind::Items],
                 affected_item_ids: Vec::new(),
                 affected_frame_ranges: Vec::new(),
