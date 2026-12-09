@@ -1,36 +1,43 @@
 import { contextBridge, ipcRenderer, sharedTexture, webUtils } from 'electron'
-import type {
-  AiModelCacheEntry,
-  AiTranscriptionOptions,
-  AiTranscriptionProgress,
-  AiTranscriptionResult,
-  AtomicWriteOptions,
-  AudioTelemetry,
-  CloudAuthRequestOptions,
-  CloudAuthResponse,
-  CloudAuthStatus,
-  DesktopMicrophoneAccess,
-  EngineFrame,
-  ExportCapabilities,
-  ExportJobRequest,
-  ExportProgress,
-  HostBridge,
-  MediaFilmstripTile,
-  MediaProbeResult,
-  MediaProxyResult,
-  MediaWaveformResult,
-  NativeFileInfo,
-  NativeSaveFileFilter,
-  PlayOptions,
-  RamCacheStatus,
-  ScopeConfigureOptions,
-  ScopeEngineFrame,
-  SmoothingMethodSpec,
-  StabilizationProbeResult,
-  StreamInfo,
-  WorkspaceDirEntry,
-  WorkspaceEntryStat,
-  WorkspaceState,
+import {
+  isViewportKey,
+  type AiModelCacheEntry,
+  type AiTranscriptionOptions,
+  type AiTranscriptionProgress,
+  type AiTranscriptionResult,
+  type AtomicWriteOptions,
+  type AudioTelemetry,
+  type CloudAuthRequestOptions,
+  type CloudAuthResponse,
+  type CloudAuthStatus,
+  type DesktopMicrophoneAccess,
+  type EditorCommand,
+  type EngineFrame,
+  type ExportCapabilities,
+  type ExportJobRequest,
+  type ExportProgress,
+  type HostBridge,
+  type JournalStatus,
+  type MediaFilmstripTile,
+  type MediaProbeResult,
+  type MediaProxyResult,
+  type MediaWaveformResult,
+  type NativeFileInfo,
+  type NativeSaveFileFilter,
+  type PlayOptions,
+  type RamCacheStatus,
+  type ScopeConfigureOptions,
+  type ScopeEngineFrame,
+  type SessionDelta,
+  type SmoothingMethodSpec,
+  type StabilizationProbeResult,
+  type StreamInfo,
+  type ViewportAttachment,
+  type ViewportFrame,
+  type ViewportKey,
+  type WorkspaceDirEntry,
+  type WorkspaceEntryStat,
+  type WorkspaceState,
 } from '@editor/host-bridge'
 import {
   AI_MODELS_DELETE_CHANNEL,
@@ -82,10 +89,24 @@ import {
   PLAY_CHANNEL,
   SCOPES_CONFIGURE_CHANNEL,
   SEEK_CHANNEL,
+  SESSION_APPLY_COMMAND_CHANNEL,
+  SESSION_CHECK_JOURNAL_CHANNEL,
+  SESSION_DELTA_EVENT_CHANNEL,
+  SESSION_DISCARD_JOURNAL_CHANNEL,
+  SESSION_OPEN_WITH_JOURNAL_CHANNEL,
+  SESSION_PROJECT_JSON_CHANNEL,
+  SESSION_RECOVER_JOURNAL_CHANNEL,
+  SESSION_REDO_CHANNEL,
+  SESSION_REVISION_CHANNEL,
+  SESSION_SAVE_PROJECT_CHANNEL,
+  SESSION_UNDO_CHANNEL,
   SHELL_OPEN_EXTERNAL_CHANNEL,
   STABILIZATION_METHODS_CHANNEL,
   STABILIZATION_PROBE_CHANNEL,
   STOP_CHANNEL,
+  VIEWPORT_ATTACH_CHANNEL,
+  VIEWPORT_DETACH_CHANNEL,
+  VIEWPORT_LIST_CHANNEL,
   WORKSPACE_CHOOSE_DIR_CHANNEL,
   WORKSPACE_ENSURE_DIR_CHANNEL,
   WORKSPACE_FORGET_DIR_CHANNEL,
@@ -103,6 +124,8 @@ import {
   type EngineOpenRequest,
   type LiveLogEventPayload,
   type PlaybackCommand,
+  type SessionApplyCommandRequest,
+  type ViewportAttachRequest,
 } from './channels'
 
 export interface ExposeHostBridgeOptions {
@@ -114,11 +137,17 @@ export interface ExposeHostBridgeOptions {
 
 export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBridge {
   const subscribers = new Set<(frame: EngineFrame) => void>()
+  const viewportSubscribers = new Map<ViewportKey, Set<(frame: ViewportFrame) => void>>()
   const scopeSubscribers = new Set<(frame: ScopeEngineFrame) => void>()
   const cacheStatusSubscribers = new Set<(status: RamCacheStatus) => void>()
+  const deltaSubscribers = new Set<(delta: SessionDelta) => void>()
   ipcRenderer.on(ENGINE_CACHE_STATUS_EVENT_CHANNEL, (_e, status: RamCacheStatus) => {
     if (!status) return
     for (const cb of cacheStatusSubscribers) cb(status)
+  })
+  ipcRenderer.on(SESSION_DELTA_EVENT_CHANNEL, (_e, delta: SessionDelta) => {
+    if (!delta) return
+    for (const cb of deltaSubscribers) cb(delta)
   })
   const proxyProgressSubscribers = new Map<string, Set<(progress: number) => void>>()
   ipcRenderer.on(MEDIA_PROXY_PROGRESS_CHANNEL, (_e, payload: { mediaId?: unknown; progress?: unknown }) => {
@@ -165,6 +194,7 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
   sharedTexture.setSharedTextureReceiver(async ({ importedSharedTexture: imported }, options) => {
     try {
       const tags = (options ?? {}) as {
+        viewportKey?: unknown
         stream?: unknown
         mode?: unknown
         n?: unknown
@@ -173,18 +203,47 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
         request?: unknown
         fromCache?: unknown
       }
-      if (tags.stream === 'scopes') {
+      const rawViewport = String(tags.viewportKey ?? (tags.stream === 'scopes' ? 'scopes' : 'program'))
+      const viewportKey: ViewportKey = isViewportKey(rawViewport) ? rawViewport : 'program'
+      if (tags.stream === 'scopes' || viewportKey === 'scopes') {
         const scopeFrame: ScopeEngineFrame = {
           mode: String(tags.mode ?? 'parade'),
           open: () => imported.getVideoFrame(),
         }
         for (const subscriber of scopeSubscribers) subscriber(scopeFrame)
+        const scopedViewers = viewportSubscribers.get('scopes')
+        if (scopedViewers && scopedViewers.size > 0) {
+          const vpFrame: ViewportFrame = {
+            viewportKey: 'scopes',
+            n: 0,
+            tick: 0,
+            revision: 0,
+            request: 0,
+            open: () => imported.getVideoFrame(),
+          }
+          for (const subscriber of scopedViewers) subscriber(vpFrame)
+        }
         return
       }
       const n = Number(tags.n)
       const tick = Number(tags.tick ?? 0)
       const revision = Number(tags.revision ?? 0)
       const request = Number(tags.request)
+      if (viewportKey !== 'program') {
+        const listeners = viewportSubscribers.get(viewportKey)
+        if (!listeners || listeners.size === 0) return
+        const vpFrame: ViewportFrame = {
+          viewportKey,
+          n,
+          tick,
+          revision,
+          request,
+          fromCache: Boolean(tags.fromCache),
+          open: () => imported.getVideoFrame(),
+        }
+        for (const subscriber of listeners) subscriber(vpFrame)
+        return
+      }
       if (request < latest) {
         staleDropCount += 1
         const nowMs = performance.now()
@@ -196,7 +255,8 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
         }
         return
       }
-      if (subscribers.size === 0) {
+      const programListeners = viewportSubscribers.get('program')
+      if (subscribers.size === 0 && (!programListeners || programListeners.size === 0)) {
         const nowMs = performance.now()
         if (nowMs - lastNoSubscriberWarnAt >= 1000) {
           lastNoSubscriberWarnAt = nowMs
@@ -204,7 +264,8 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
         }
         return
       }
-      const frame: EngineFrame = {
+      const frame: ViewportFrame = {
+        viewportKey: 'program',
         n,
         tick,
         revision,
@@ -213,6 +274,9 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
         open: () => imported.getVideoFrame(),
       }
       for (const subscriber of subscribers) subscriber(frame)
+      if (programListeners) {
+        for (const subscriber of programListeners) subscriber(frame)
+      }
     } finally {
       imported.release()
     }
@@ -226,6 +290,15 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
           subscribers.delete(onFrame)
         }
       },
+      subscribeViewport(viewportKey, onFrame) {
+        const set = viewportSubscribers.get(viewportKey) ?? new Set()
+        set.add(onFrame as (frame: ViewportFrame) => void)
+        viewportSubscribers.set(viewportKey, set)
+        return () => {
+          set.delete(onFrame as (frame: ViewportFrame) => void)
+          if (set.size === 0) viewportSubscribers.delete(viewportKey)
+        }
+      },
     },
     playback: {
       play: (from, options) => send(PLAY_CHANNEL, from, options),
@@ -236,8 +309,61 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
       snapshot: (text, revision, media) => ipcRenderer.send(DOCUMENT_SNAPSHOT_CHANNEL, { text, revision, media } satisfies DocumentCommand),
       patch: (text, revision, media) => ipcRenderer.send(DOCUMENT_PATCH_CHANNEL, { text, revision, media } satisfies DocumentCommand),
     },
+    session: {
+      applyCommand: (command: EditorCommand | string, baseRevision?: number, media?: Record<string, string>) => {
+        const commandJson = typeof command === 'string' ? command : JSON.stringify(command)
+        return ipcRenderer.invoke(SESSION_APPLY_COMMAND_CHANNEL, {
+          commandJson,
+          baseRevision,
+          media,
+        } satisfies SessionApplyCommandRequest) as Promise<SessionDelta>
+      },
+      undo: (compositionId?: string) =>
+        ipcRenderer.invoke(SESSION_UNDO_CHANNEL, compositionId) as Promise<SessionDelta>,
+      redo: (compositionId?: string) =>
+        ipcRenderer.invoke(SESSION_REDO_CHANNEL, compositionId) as Promise<SessionDelta>,
+      revision: () => ipcRenderer.invoke(SESSION_REVISION_CHANNEL) as Promise<number>,
+      projectJson: () => ipcRenderer.invoke(SESSION_PROJECT_JSON_CHANNEL) as Promise<string>,
+      saveProject: (destination: string) =>
+        ipcRenderer.invoke(SESSION_SAVE_PROJECT_CHANNEL, destination) as Promise<number>,
+      openWithJournal: (projectJson: string, journalPath: string, media?: Record<string, string>) =>
+        ipcRenderer.invoke(SESSION_OPEN_WITH_JOURNAL_CHANNEL, projectJson, journalPath, media) as Promise<number>,
+      checkJournal: (journalPath: string) =>
+        ipcRenderer.invoke(SESSION_CHECK_JOURNAL_CHANNEL, journalPath) as Promise<JournalStatus>,
+      recoverJournal: (journalPath: string, media?: Record<string, string>) =>
+        ipcRenderer.invoke(SESSION_RECOVER_JOURNAL_CHANNEL, journalPath, media) as Promise<number>,
+      discardJournal: (journalPath: string) =>
+        ipcRenderer.invoke(SESSION_DISCARD_JOURNAL_CHANNEL, journalPath) as Promise<boolean>,
+      onDelta: (listener: (delta: SessionDelta) => void) => {
+        deltaSubscribers.add(listener)
+        return () => {
+          deltaSubscribers.delete(listener)
+        }
+      },
+    },
+    viewports: {
+      attach: (viewportKey: ViewportKey, width: number, height: number, ring?: number) =>
+        ipcRenderer.invoke(VIEWPORT_ATTACH_CHANNEL, {
+          viewportKey,
+          width,
+          height,
+          ring,
+        } satisfies ViewportAttachRequest) as Promise<ViewportAttachment>,
+      detach: (viewportKey: ViewportKey) =>
+        ipcRenderer.invoke(VIEWPORT_DETACH_CHANNEL, viewportKey) as Promise<boolean>,
+      list: () => ipcRenderer.invoke(VIEWPORT_LIST_CHANNEL) as Promise<readonly ViewportAttachment[]>,
+      subscribe(viewportKey, onFrame) {
+        const set = viewportSubscribers.get(viewportKey) ?? new Set()
+        set.add(onFrame)
+        viewportSubscribers.set(viewportKey, set)
+        return () => {
+          set.delete(onFrame)
+          if (set.size === 0) viewportSubscribers.delete(viewportKey)
+        }
+      },
+    },
     engine: {
-      open: (text, revision, width, height, devicePixelRatio, quality = 1, media) =>
+      open: (text, revision, width, height, devicePixelRatio, quality = 1, media, journalPath) =>
         ipcRenderer.invoke(ENGINE_OPEN_CHANNEL, {
           text,
           revision,
@@ -246,6 +372,7 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
           devicePixelRatio,
           quality,
           media,
+          journalPath,
         } satisfies EngineOpenRequest) as Promise<StreamInfo & { generation: number }>,
       startAudio: (request: number, fromFrame?: number) =>
         ipcRenderer.invoke(ENGINE_START_AUDIO_CHANNEL, request, fromFrame) as Promise<void>,

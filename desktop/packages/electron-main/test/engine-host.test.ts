@@ -805,4 +805,148 @@ describe('EngineHost', () => {
     })
     expect(macEnv).toEqual({ PATH: '/usr/bin' })
   })
+
+  it('routes typed session commands, undo/redo, journal recovery, and keyed multi-viewport frames', async () => {
+    const deltas: unknown[] = []
+    forkBehavior = (child) => {
+      autoRespondOpen(child, 1)
+      const origPost = child.postMessage.bind(child)
+      child.postMessage = (msg) => {
+        origPost(msg)
+        if (msg.type === 'applyCommand') {
+          queueMicrotask(() => {
+            const delta = {
+              revision: 2,
+              command: 'moveItem',
+              compositionId: null,
+              changes: ['items'],
+              affectedItemIds: ['clip-0'],
+              affectedFrameRanges: [[0, 60]],
+            }
+            child.emitMessage({ type: 'sessionDelta', openGeneration: 1, delta })
+            child.emitMessage({ type: 'applyCommandResult', id: msg.id, delta })
+          })
+        } else if (msg.type === 'undo') {
+          queueMicrotask(() => {
+            const delta = {
+              revision: 3,
+              command: 'moveItem',
+              compositionId: null,
+              changes: ['items'],
+              affectedItemIds: ['clip-0'],
+              affectedFrameRanges: [[0, 60]],
+            }
+            child.emitMessage({ type: 'sessionDelta', openGeneration: 1, delta })
+            child.emitMessage({ type: 'undoResult', id: msg.id, delta })
+          })
+        } else if (msg.type === 'redo') {
+          queueMicrotask(() => {
+            const delta = {
+              revision: 4,
+              command: 'moveItem',
+              compositionId: null,
+              changes: ['items'],
+              affectedItemIds: ['clip-0'],
+              affectedFrameRanges: [[0, 60]],
+            }
+            child.emitMessage({ type: 'sessionDelta', openGeneration: 1, delta })
+            child.emitMessage({ type: 'redoResult', id: msg.id, delta })
+          })
+        } else if (msg.type === 'revision') {
+          queueMicrotask(() => child.emitMessage({ type: 'revisionResult', id: msg.id, revision: 4 }))
+        } else if (msg.type === 'checkJournal') {
+          queueMicrotask(() =>
+            child.emitMessage({
+              type: 'checkJournalResult',
+              id: msg.id,
+              status: {
+                exists: true,
+                recoverable: true,
+                baseRevision: 1,
+                entryCount: 2,
+                ignoredTruncatedTail: false,
+                error: null,
+              },
+            }),
+          )
+        } else if (msg.type === 'attachViewport') {
+          queueMicrotask(() =>
+            child.emitMessage({
+              type: 'attachViewportResult',
+              id: msg.id,
+              viewport: {
+                viewportKey: msg.viewportKey,
+                width: msg.width,
+                height: msg.height,
+                ring: msg.ring ?? 4,
+                pixelFormat: 'bgra',
+                surfaceIds: [21, 22],
+              },
+            }),
+          )
+        } else if (msg.type === 'detachViewport') {
+          queueMicrotask(() => child.emitMessage({ type: 'detachViewportResult', id: msg.id, detached: true }))
+        }
+      }
+      queueMicrotask(() => child.emitReady(8000))
+    }
+
+    const host = new EngineHost({
+      workerScript: '/mock/worker.cjs',
+      addonPath: '/mock/addon.node',
+      getTargetFrame: () => ({}) as never,
+      onSessionDelta: (delta) => deltas.push(delta),
+    })
+
+    await host.open(baseOpenParams())
+    const child = forkedChildren[0]!
+
+    const delta = await host.applyCommand(
+      { op: 'moveItem', composition_id: null, item_id: 'clip-0', new_from: 10, new_track_id: null },
+      1,
+    )
+    expect(delta.revision).toBe(2)
+    expect((await host.undo()).revision).toBe(3)
+    expect((await host.redo()).revision).toBe(4)
+    expect(await host.revision()).toBe(4)
+    expect(deltas).toHaveLength(3)
+
+    const journal = await host.checkJournal('/tmp/session.journal')
+    expect(journal.recoverable).toBe(true)
+    expect(journal.entryCount).toBe(2)
+
+    const vp = await host.attachViewport('source', 640, 360, 2)
+    expect(vp.viewportKey).toBe('source')
+    expect(vp.surfaceIds).toEqual([21, 22])
+
+    child.emitMessage({
+      type: 'frame',
+      viewportKey: 'source',
+      openGeneration: 1,
+      n: 5,
+      tick: 1,
+      revision: 4,
+      request: 1,
+      slot: 1,
+      generation: 7,
+    })
+    await new Promise((r) => setTimeout(r, 10))
+    expect(sendFrameMock).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ viewportKey: 'source', width: 640, height: 360, n: 5 }),
+      expect.any(Function),
+    )
+    expect(child.posted).toContainEqual({
+      type: 'releaseViewport',
+      viewportKey: 'source',
+      openGeneration: 1,
+      slot: 1,
+      generation: 7,
+    })
+
+    expect(await host.detachViewport('source')).toBe(true)
+    await expect(host.attachViewport('invalid-key' as never, 640, 360)).rejects.toThrow(/unknown viewport key/)
+
+    await host.closeAndShutdown()
+  })
 })

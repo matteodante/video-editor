@@ -11,6 +11,11 @@ import {
   MEDIA_PROXY_DELETE_CHANNEL,
   MEDIA_PROXY_HAS_CHANNEL,
   MEDIA_RENDER_PROJECT_FRAME_CHANNEL,
+  SESSION_APPLY_COMMAND_CHANNEL,
+  SESSION_CHECK_JOURNAL_CHANNEL,
+  SESSION_DELTA_EVENT_CHANNEL,
+  SESSION_UNDO_CHANNEL,
+  VIEWPORT_ATTACH_CHANNEL,
 } from '../src/channels'
 import {
   isPathInside,
@@ -510,5 +515,110 @@ describe('engine-worker renderProjectFrame & preload', () => {
     expect(await handlersBasicRestart.get(CLOUD_AUTH_STATUS_CHANNEL)!(null)).toEqual({
       signedIn: false,
     })
+  })
+
+  it('exposes HostBridge.session and HostBridge.viewports in preload and routes keyed sharedTexture frames', async () => {
+    const onListeners = new Map<string, (...args: unknown[]) => void>()
+    let textureReceiver: ((payload: { importedSharedTexture: { getVideoFrame: () => unknown; release: () => void } }, options?: Record<string, unknown>) => Promise<void>) | null = null
+    const invoke = vi.fn(async (channel: string) => {
+      if (channel === SESSION_APPLY_COMMAND_CHANNEL || channel === SESSION_UNDO_CHANNEL) {
+        return {
+          revision: 2,
+          command: 'moveItem',
+          compositionId: null,
+          changes: ['items'],
+          affectedItemIds: ['clip-0'],
+          affectedFrameRanges: [[0, 60]],
+        }
+      }
+      if (channel === SESSION_CHECK_JOURNAL_CHANNEL) {
+        return {
+          exists: true,
+          recoverable: true,
+          baseRevision: 1,
+          entryCount: 1,
+          ignoredTruncatedTail: false,
+          error: null,
+        }
+      }
+      if (channel === VIEWPORT_ATTACH_CHANNEL) {
+        return {
+          viewportKey: 'source',
+          width: 640,
+          height: 360,
+          ring: 2,
+          pixelFormat: 'bgra',
+          surfaceIds: [1, 2],
+        }
+      }
+      return null
+    })
+    vi.doMock('electron', () => ({
+      contextBridge: { exposeInMainWorld: vi.fn() },
+      ipcRenderer: {
+        on: (ch: string, cb: (...args: unknown[]) => void) => {
+          onListeners.set(ch, cb)
+        },
+        send: vi.fn(),
+        invoke,
+      },
+      sharedTexture: {
+        setSharedTextureReceiver: (fn: typeof textureReceiver) => {
+          textureReceiver = fn
+        },
+      },
+      webUtils: { getPathForFile: vi.fn(() => '') },
+    }))
+    try {
+      vi.resetModules()
+      const { exposeHostBridge } = await import('../src/preload')
+      const bridge = exposeHostBridge()
+
+      const deltas: unknown[] = []
+      const unsubDelta = bridge.session!.onDelta((d) => deltas.push(d))
+      onListeners.get(SESSION_DELTA_EVENT_CHANNEL)?.(null, {
+        revision: 2,
+        command: 'moveItem',
+        compositionId: null,
+        changes: ['items'],
+        affectedItemIds: ['clip-0'],
+        affectedFrameRanges: [[0, 60]],
+      })
+      expect(deltas).toHaveLength(1)
+      unsubDelta()
+
+      const res = await bridge.session!.applyCommand(
+        { op: 'moveItem', composition_id: null, item_id: 'clip-0', new_from: 12, new_track_id: null },
+        1,
+      )
+      expect(res.revision).toBe(2)
+      expect((await bridge.session!.checkJournal('/tmp/a.journal')).recoverable).toBe(true)
+
+      const attached = await bridge.viewports!.attach('source', 640, 360, 2)
+      expect(attached.viewportKey).toBe('source')
+
+      const sourceFrames: number[] = []
+      const programFrames: number[] = []
+      const unsubSource = bridge.viewports!.subscribe('source', (f) => sourceFrames.push(f.n))
+      const unsubProgram = bridge.frames.subscribe((f) => programFrames.push(f.n))
+
+      const releaseSpy = vi.fn()
+      await textureReceiver?.(
+        { importedSharedTexture: { getVideoFrame: () => ({}), release: releaseSpy } },
+        { viewportKey: 'source', n: 17, tick: 0, revision: 2, request: 1 },
+      )
+      await textureReceiver?.(
+        { importedSharedTexture: { getVideoFrame: () => ({}), release: releaseSpy } },
+        { viewportKey: 'program', n: 9, tick: 0, revision: 2, request: 0 },
+      )
+
+      expect(sourceFrames).toEqual([17])
+      expect(programFrames).toEqual([9])
+      expect(releaseSpy).toHaveBeenCalledTimes(2)
+      unsubSource()
+      unsubProgram()
+    } finally {
+      vi.doUnmock('electron')
+    }
   })
 })

@@ -987,6 +987,9 @@ dependencies = [
  "editor-media",
  "napi",
  "napi-derive",
+ "serde",
+ "serde_json",
+ "stateright",
  "wgpu",
 ]
 

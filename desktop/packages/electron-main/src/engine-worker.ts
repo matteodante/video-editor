@@ -34,6 +34,24 @@ interface NativeScopeFrame {
   generation: number
 }
 
+interface NativeViewportInfo {
+  viewportKey: string
+  width: number
+  height: number
+  ring: number
+  pixelFormat: 'bgra' | 'rgbaf16'
+  surfaceIds: number[]
+}
+
+interface NativeJournalStatus {
+  exists: boolean
+  recoverable: boolean
+  baseRevision: number
+  entryCount: number
+  ignoredTruncatedTail: boolean
+  error?: string | null
+}
+
 interface NativePlaybackInfo {
   frames: number
   width: number
@@ -68,6 +86,19 @@ interface NativePlayback {
   close(): void
   documentSnapshot(project: string, revision: number, media?: Record<string, string>): void
   documentPatch(patch: string, revision: number, media?: Record<string, string>): void
+  applyCommand?(commandJson: string, baseRevision?: number, media?: Record<string, string>): string
+  undo?(compositionId?: string): string
+  redo?(compositionId?: string): string
+  revision?(): number
+  projectJson?(): string
+  saveProject?(destination: string): number
+  openWithJournal?(projectJson: string, journalPath: string, media?: Record<string, string>): number
+  recoverJournal?(journalPath: string, media?: Record<string, string>): number
+  discardJournal?(journalPath: string): boolean
+  attachViewport?(viewportKey: string, width: number, height: number, ring?: number): NativeViewportInfo
+  detachViewport?(viewportKey: string): boolean
+  viewports?(): NativeViewportInfo[]
+  releaseViewport?(viewportKey: string, slot: number, generation: number): void
   setProxies(proxies: Record<string, string>): void
   setMonitorAudio(volume: number, muted: boolean): void
   startAudio(request: number, fromFrame?: number): void
@@ -92,6 +123,8 @@ interface EngineAddon {
   prewarmPlayback?(): void
   gpuDeviceLost?(): boolean
   openProject(description: Record<string, unknown>): NativePlayback
+  checkJournal?(journalPath: string): NativeJournalStatus
+  discardJournal?(journalPath: string): boolean
   engineCounts(): { threads: number; decoders: number; leases: number }
   nativeAbort(): void
   probeMediaFile(path: string): Promise<Record<string, unknown>>
@@ -263,10 +296,13 @@ port.on('message', async (event: Electron.MessageEvent) => {
           devicePixelRatio: msg.devicePixelRatio,
           quality: msg.quality,
           ...(typeof msg.cacheDir === 'string' ? { cacheDir: msg.cacheDir } : {}),
+          ...(typeof msg.journalPath === 'string' ? { journalPath: msg.journalPath } : {}),
         })
         const madeAt = performance.now()
         try {
-          p.documentSnapshot(msg.project as string, msg.revision as number, msg.media as Record<string, string>)
+          if (typeof msg.journalPath !== 'string' || msg.journalPath.length === 0) {
+            p.documentSnapshot(msg.project as string, msg.revision as number, msg.media as Record<string, string>)
+          }
           const phases = {
             closeMs: Math.round(closedAt - openStarted),
             openMs: Math.round(madeAt - closedAt),
@@ -279,6 +315,7 @@ port.on('message', async (event: Electron.MessageEvent) => {
           p.connect((frame) => {
             port.postMessage({
               type: 'frame',
+              viewportKey: 'program',
               openGeneration: myGen,
               n: frame.n,
               tick: frame.tick,
@@ -294,6 +331,7 @@ port.on('message', async (event: Electron.MessageEvent) => {
           p.connectScopes((frame) => {
             port.postMessage({
               type: 'scopeFrame',
+              viewportKey: 'scopes',
               openGeneration: myGen,
               mode: frame.mode,
               slot: frame.slot,
@@ -371,6 +409,146 @@ port.on('message', async (event: Electron.MessageEvent) => {
       case 'patch':
         if (!playback) throw new Error('documentPatch: the engine is not open')
         playback.documentPatch(msg.text as string, msg.revision as number, msg.media as Record<string, string> | undefined)
+        break
+      case 'applyCommand': {
+        if (!playback || typeof playback.applyCommand !== 'function') {
+          throw new Error('applyCommand: the engine session is not open')
+        }
+        const deltaJson = playback.applyCommand(
+          String(msg.commandJson ?? ''),
+          typeof msg.baseRevision === 'number' ? msg.baseRevision : undefined,
+          msg.media as Record<string, string> | undefined,
+        )
+        const delta = JSON.parse(deltaJson) as Record<string, unknown>
+        port.postMessage({ type: 'sessionDelta', openGeneration: generation, delta })
+        reply({ type: 'applyCommandResult', delta })
+        break
+      }
+      case 'undo': {
+        if (!playback || typeof playback.undo !== 'function') {
+          throw new Error('undo: the engine session is not open')
+        }
+        const deltaJson = playback.undo(
+          typeof msg.compositionId === 'string' ? msg.compositionId : undefined,
+        )
+        const delta = JSON.parse(deltaJson) as Record<string, unknown>
+        port.postMessage({ type: 'sessionDelta', openGeneration: generation, delta })
+        reply({ type: 'undoResult', delta })
+        break
+      }
+      case 'redo': {
+        if (!playback || typeof playback.redo !== 'function') {
+          throw new Error('redo: the engine session is not open')
+        }
+        const deltaJson = playback.redo(
+          typeof msg.compositionId === 'string' ? msg.compositionId : undefined,
+        )
+        const delta = JSON.parse(deltaJson) as Record<string, unknown>
+        port.postMessage({ type: 'sessionDelta', openGeneration: generation, delta })
+        reply({ type: 'redoResult', delta })
+        break
+      }
+      case 'revision':
+        reply({
+          type: 'revisionResult',
+          revision: playback && typeof playback.revision === 'function' ? playback.revision() : 0,
+        })
+        break
+      case 'projectJson': {
+        if (!playback || typeof playback.projectJson !== 'function') {
+          throw new Error('projectJson: the engine session is not open')
+        }
+        reply({ type: 'projectJsonResult', projectJson: playback.projectJson() })
+        break
+      }
+      case 'saveProject': {
+        if (!playback || typeof playback.saveProject !== 'function') {
+          throw new Error('saveProject: the engine session is not open')
+        }
+        const rev = playback.saveProject(String(msg.destination ?? ''))
+        reply({ type: 'saveProjectResult', revision: rev })
+        break
+      }
+      case 'openWithJournal': {
+        if (!playback || typeof playback.openWithJournal !== 'function') {
+          throw new Error('openWithJournal: the engine session is not open')
+        }
+        const rev = playback.openWithJournal(
+          String(msg.projectJson ?? ''),
+          String(msg.journalPath ?? ''),
+          msg.media as Record<string, string> | undefined,
+        )
+        reply({ type: 'openWithJournalResult', revision: rev })
+        break
+      }
+      case 'checkJournal': {
+        if (typeof addon.checkJournal !== 'function') {
+          throw new Error('checkJournal is not supported by this native addon')
+        }
+        const status = addon.checkJournal(String(msg.journalPath ?? ''))
+        reply({ type: 'checkJournalResult', status })
+        break
+      }
+      case 'recoverJournal': {
+        if (!playback || typeof playback.recoverJournal !== 'function') {
+          throw new Error('recoverJournal: the engine session is not open')
+        }
+        const rev = playback.recoverJournal(
+          String(msg.journalPath ?? ''),
+          msg.media as Record<string, string> | undefined,
+        )
+        reply({ type: 'recoverJournalResult', revision: rev })
+        break
+      }
+      case 'discardJournal': {
+        const journalPath = String(msg.journalPath ?? '')
+        const removed =
+          playback && typeof playback.discardJournal === 'function'
+            ? playback.discardJournal(journalPath)
+            : typeof addon.discardJournal === 'function'
+              ? addon.discardJournal(journalPath)
+              : false
+        reply({ type: 'discardJournalResult', removed })
+        break
+      }
+      case 'attachViewport': {
+        if (!playback || typeof playback.attachViewport !== 'function') {
+          throw new Error('attachViewport: the engine is not open')
+        }
+        const viewport = playback.attachViewport(
+          String(msg.viewportKey ?? ''),
+          Number(msg.width ?? 0),
+          Number(msg.height ?? 0),
+          typeof msg.ring === 'number' ? msg.ring : undefined,
+        )
+        reply({ type: 'attachViewportResult', viewport })
+        break
+      }
+      case 'detachViewport': {
+        if (!playback || typeof playback.detachViewport !== 'function') {
+          throw new Error('detachViewport: the engine is not open')
+        }
+        const detached = playback.detachViewport(String(msg.viewportKey ?? ''))
+        reply({ type: 'detachViewportResult', detached })
+        break
+      }
+      case 'listViewports':
+        reply({
+          type: 'listViewportsResult',
+          viewports: playback && typeof playback.viewports === 'function' ? playback.viewports() : [],
+        })
+        break
+      case 'releaseViewport':
+        if (playback && msg.openGeneration === generation) {
+          const vk = String(msg.viewportKey ?? 'program')
+          if (typeof playback.releaseViewport === 'function') {
+            playback.releaseViewport(vk, Number(msg.slot), Number(msg.generation))
+          } else if (vk === 'scopes') {
+            playback.releaseScope(msg.slot as number, msg.generation as number)
+          } else {
+            playback.release(msg.slot as number, msg.generation as number)
+          }
+        }
         break
       case 'setProxies':
         playback?.setProxies((msg.proxies ?? {}) as Record<string, string>)

@@ -86,7 +86,7 @@ If your stage also exposes probe metadata or smoothing parameters to the UI, imp
 
 ## 3. Typed Desktop UI & SDK Extensions (`EditorExtensions`)
 
-Defined in `desktop/packages/host-bridge/src/extensions.ts`.
+Defined in `desktop/packages/host-bridge/src/extensions.ts`, with typed session commands, deltas, crash-recovery checks, and keyed viewport streams in `desktop/packages/host-bridge/src/session.ts`.
 
 The React editor (`@editor/ui`) accepts an optional `EditorExtensions` object from the host application entrypoint. All slots default to no-ops in the standalone app (`desktop/apps/standalone`):
 
@@ -94,12 +94,13 @@ The React editor (`@editor/ui`) accepts an optional `EditorExtensions` object fr
 |---|---|
 | `brand` | Custom `appName`, `Logo` component, `mcpServerName`, CSS theme variables, and extra license notice sections |
 | `i18nOverrides` | Per-locale translation overrides merged at runtime via `applyI18nOverrides` |
-| `previewOverlays` | Interactive canvas/DOM overlays rendered over `<VideoViewport/>` with exact player/project coordinates |
+| `previewOverlays` | Interactive canvas/DOM overlays rendered over `<VideoViewport/>` with exact player/project coordinates and optional `viewportKey` (`'program' \| 'source' \| 'trim-in' \| 'trim-out' \| 'multicam' \| 'second-monitor' \| 'scopes'`) |
 | `clipPropertySections` | Additional inspector panels for selected timeline items |
 | `mediaLifecycle` | Deletion guards, media hydration, project saver hooks, and bundle export/import extras |
 | `animatableProperties` | Custom keyframeable clip properties |
 | `colorProfiles` | Extra input color-space options surfaced in the color inspector |
-| `telemetry` & `sdk` | Optional opt-in diagnostics and custom host callbacks (`createShadowApi`, `setStabilization`, `onInstall`) for the scripting/SDK layer |
+| `telemetry` & `sdk` | Optional opt-in diagnostics and custom host callbacks (`createShadowApi`, `setStabilization`, `dispatchCommand`, `onSessionDelta`, `onInstall`) for the scripting/SDK layer |
+| `onSessionDelta` | Optional listener notified on authoritative Rust `SessionDelta` updates |
 | `onStartup` | Host initialization callback executed once when the desktop editor starts |
 
 Example composition root in a downstream Electron renderer (`src/main.tsx`):
