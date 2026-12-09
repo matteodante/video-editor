@@ -17,3 +17,6 @@ path = "fuzz_targets/project_v21.rs"
 test = false
 doc = false
 bench = false
+
+# Its own workspace: sanitizer flags and the nightly toolchain must not reach the editor workspace.
+[workspace]

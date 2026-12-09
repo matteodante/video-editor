@@ -14,3 +14,7 @@ Thumbs.db
 *.log
 # One machine's own notes, never in git
 *.local.md
+fuzz/target/
+fuzz/corpus/
+fuzz/artifacts/
+fuzz/coverage/

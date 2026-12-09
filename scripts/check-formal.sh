@@ -41,10 +41,11 @@ else
   record "cargo-kani (editor-core)" "SKIPPED (not installed)"
 fi
 
-if cargo fuzz --help >/dev/null 2>&1; then
-  run_check "cargo-fuzz check (fuzz/)" bash -c "cd '$VE_ROOT/fuzz' && cargo fuzz check"
+# libFuzzer's sanitizer flags need a nightly compiler; `fuzz/` is its own workspace so they never reach the editor's.
+if rustup run nightly cargo fuzz --help >/dev/null 2>&1; then
+  run_check "cargo-fuzz check (fuzz/)" bash -c "cd '$VE_ROOT/fuzz' && rustup run nightly cargo fuzz check"
 else
-  record "cargo-fuzz check (fuzz/)" "SKIPPED (not installed)"
+  record "cargo-fuzz check (fuzz/)" "SKIPPED (needs cargo-fuzz and a rustup nightly toolchain)"
 fi
 
 echo ""

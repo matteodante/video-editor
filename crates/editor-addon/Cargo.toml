@@ -19,3 +19,7 @@ napi-build = "2"
 
 [lints]
 workspace = true
+
+# build.rs reads DEP_EDITOR_FFMPEG_LIBDIR from this crate's build script; no Rust item is imported.
+[package.metadata.cargo-machete]
+ignored = ["editor-ffmpeg-sys"]
