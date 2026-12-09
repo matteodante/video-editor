@@ -603,3 +603,103 @@ fn set_keyframe_rejects_mismatched_kind_and_set_metadata_is_atomic() {
     assert!(matches!(meta_err, SessionError::Invalid { .. }));
     assert_eq!(session.project().width, 640);
 }
+
+#[test]
+fn journal_snapshot_encode_decode_and_recover_work_cleanly() {
+    use editor_core::journal::encode_snapshot;
+
+    let base = r##"{
+        "schemaVersion": "2.1",
+        "id": "j-snap",
+        "name": "Journal Snap",
+        "metadata": { "width": 640, "height": 360, "fps": 30 },
+        "timeline": {
+            "tracks": [{ "id": "t0", "kind": "video", "visible": true, "order": 0, "items": [] }],
+            "items": [{ "id": "s0", "trackId": "t0", "from": 0, "durationInFrames": 30, "type": "shape", "shapeType": "rectangle", "fillColor": "#ffffff" }],
+            "transitions": [], "keyframes": [], "compositions": []
+        }
+    }"##;
+    let snapped = r##"{
+        "schemaVersion": "2.1",
+        "id": "j-snap",
+        "name": "Journal Snap",
+        "metadata": { "width": 1280, "height": 720, "fps": 30 },
+        "timeline": {
+            "tracks": [{ "id": "t0", "kind": "video", "visible": true, "order": 0, "items": [] }],
+            "items": [{ "id": "s0", "trackId": "t0", "from": 0, "durationInFrames": 30, "type": "shape", "shapeType": "rectangle", "fillColor": "#ffffff" }],
+            "transitions": [], "keyframes": [], "compositions": []
+        }
+    }"##;
+
+    let mut j = encode_header(1, base.to_owned()).expect("header");
+    j.push_str(&encode_snapshot(1, 5, snapped.to_owned()).expect("snap"));
+    let decoded = decode_journal(&j).expect("decode");
+    assert_eq!(decoded.records.len(), 1);
+    let recovered = recover_journal(&j).expect("recover");
+    assert_eq!(recovered.revision(), 5);
+    assert_eq!(recovered.project().width, 1280);
+    assert_eq!(recovered.project().height, 720);
+}
+
+#[test]
+fn apply_json_patch_root_undo_preserves_subcomposition_edits() {
+    let raw = r##"{
+        "schemaVersion": "2.1",
+        "id": "scoped-undo",
+        "name": "Scoped Undo",
+        "metadata": { "width": 1280, "height": 720, "fps": 30 },
+        "timeline": {
+            "tracks": [{ "id": "t0", "kind": "video", "visible": true, "order": 0, "items": [] }],
+            "items": [{ "id": "r0", "trackId": "t0", "from": 0, "durationInFrames": 60, "type": "shape", "shapeType": "rectangle", "fillColor": "#ffffff" }],
+            "transitions": [],
+            "keyframes": [],
+            "compositions": [{
+                "id": "c1",
+                "fps": 30,
+                "width": 640,
+                "height": 360,
+                "durationInFrames": 60,
+                "tracks": [{ "id": "ct0", "kind": "video", "visible": true, "order": 0, "items": [] }],
+                "items": [{ "id": "s0", "trackId": "ct0", "from": 0, "durationInFrames": 30, "type": "shape", "shapeType": "rectangle", "fillColor": "#ff0000" }],
+                "transitions": [],
+                "keyframes": []
+            }]
+        }
+    }"##;
+    let mut session = Session::from_json(raw, 1).expect("open");
+
+    // Root timeline edit via applyJsonPatch (simulating root split/upsert).
+    let root_patch = r##"{"ops":[{"op":"upsert","in":"items","value":{"id":"r0","trackId":"t0","from":0,"durationInFrames":30,"type":"shape","shapeType":"rectangle","fillColor":"#ffffff"}},{"op":"upsert","in":"items","value":{"id":"r1","trackId":"t0","from":30,"durationInFrames":30,"type":"shape","shapeType":"rectangle","fillColor":"#ffffff"}}]}"##;
+    session
+        .apply(
+            Command::ApplyJsonPatch {
+                composition_id: None,
+                patch_json: root_patch.to_owned(),
+            },
+            Some(1),
+        )
+        .expect("root patch");
+
+    // Independent edit inside subcomposition c1 via applyJsonPatch.
+    let sub_patch = r##"{"ops":[{"op":"upsert","in":"items","composition":"c1","value":{"id":"s0","trackId":"ct0","from":12,"durationInFrames":40,"type":"shape","shapeType":"rectangle","fillColor":"#ff0000"}}]}"##;
+    session
+        .apply(
+            Command::ApplyJsonPatch {
+                composition_id: Some("c1".into()),
+                patch_json: sub_patch.to_owned(),
+            },
+            Some(2),
+        )
+        .expect("sub patch");
+
+    // Undoing root patch must restore root items without clobbering c1's edit.
+    session.undo(None).expect("undo root");
+    assert_eq!(session.project().timeline.layers().len(), 1);
+    assert_eq!(
+        session.project().timeline.layers()[0].duration_in_frames,
+        60
+    );
+    let c1_layer = &session.project().compositions["c1"].timeline.layers()[0];
+    assert_eq!(c1_layer.from, 12);
+    assert_eq!(c1_layer.duration_in_frames, 40);
+}

@@ -35,11 +35,20 @@ pub struct JournalHistoryStep {
     pub composition_id: Option<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JournalSnapshot {
+    pub seq: u64,
+    pub revision: u64,
+    pub project_json: String,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum JournalAction {
     Entry(Box<JournalEntry>),
     Undo(JournalHistoryStep),
     Redo(JournalHistoryStep),
+    Snapshot(JournalSnapshot),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -49,6 +58,7 @@ enum JournalRecord {
     Entry(JournalEntry),
     Undo(JournalHistoryStep),
     Redo(JournalHistoryStep),
+    Snapshot(JournalSnapshot),
 }
 
 fn fnv1a_64(bytes: &[u8]) -> u64 {
@@ -105,6 +115,18 @@ pub fn encode_redo(seq: u64, composition_id: Option<&str>) -> Result<String, Ses
     }))
 }
 
+pub fn encode_snapshot(
+    seq: u64,
+    revision: u64,
+    project_json: String,
+) -> Result<String, SessionError> {
+    frame_line(&JournalRecord::Snapshot(JournalSnapshot {
+        seq,
+        revision,
+        project_json,
+    }))
+}
+
 pub fn encode_clean_journal(decoded: &DecodedJournal) -> Result<String, SessionError> {
     let mut out = encode_header(
         decoded.header.base_revision,
@@ -115,6 +137,9 @@ pub fn encode_clean_journal(decoded: &DecodedJournal) -> Result<String, SessionE
             JournalAction::Entry(e) => encode_entry(e.seq, e.base_revision, e.command.clone())?,
             JournalAction::Undo(u) => encode_undo(u.seq, u.composition_id.as_deref())?,
             JournalAction::Redo(r) => encode_redo(r.seq, r.composition_id.as_deref())?,
+            JournalAction::Snapshot(s) => {
+                encode_snapshot(s.seq, s.revision, s.project_json.clone())?
+            }
         };
         out.push_str(&line);
     }
@@ -152,6 +177,7 @@ pub fn decode_journal(text: &str) -> Result<DecodedJournal, SessionError> {
             }
             Ok(JournalRecord::Undo(step)) => records.push(JournalAction::Undo(step)),
             Ok(JournalRecord::Redo(step)) => records.push(JournalAction::Redo(step)),
+            Ok(JournalRecord::Snapshot(snap)) => records.push(JournalAction::Snapshot(snap)),
             Ok(JournalRecord::Header(_)) => {
                 return Err(SessionError::Parse {
                     reason: format!("unexpected header record at entry {idx}"),
@@ -201,6 +227,9 @@ pub fn recover_journal(text: &str) -> Result<Session, SessionError> {
             }
             JournalAction::Redo(step) => {
                 session.redo(step.composition_id.as_deref())?;
+            }
+            JournalAction::Snapshot(snap) => {
+                session = Session::from_json(&snap.project_json, snap.revision)?;
             }
         }
     }

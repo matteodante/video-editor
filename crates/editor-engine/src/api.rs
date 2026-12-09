@@ -6,7 +6,7 @@ use std::sync::Arc;
 use editor_core::commands::{Command, SessionDelta, SessionError};
 use editor_core::journal::{
     JournalAction, JournalEntry, decode_journal, encode_clean_journal, encode_entry, encode_header,
-    encode_redo, encode_undo, recover_journal,
+    encode_redo, encode_snapshot, encode_undo, recover_journal,
 };
 use editor_core::lottie::LottieTiming;
 use editor_core::project::{Content, Project};
@@ -71,6 +71,10 @@ pub struct EngineApi {
     session: Session,
     journal_path: Option<PathBuf>,
     journal_seq: u64,
+    last_persisted_revision: u64,
+    journal_checkpointed: bool,
+    post_checkpoint_undo_depth: HashMap<Option<String>, usize>,
+    post_checkpoint_redo_depth: HashMap<Option<String>, usize>,
     media_files: HashMap<String, PathBuf>,
     color_spaces: Arc<ColorSpaceRegistry>,
     stage_provider: Option<Arc<dyn ClipStageProvider>>,
@@ -80,17 +84,46 @@ pub struct EngineApi {
     active_ram_cache: std::sync::Mutex<Option<std::sync::Weak<std::sync::Mutex<PreviewRamCache>>>>,
 }
 
+fn parse_initial_revision(project_json: &str) -> u64 {
+    serde_json::from_str::<serde_json::Value>(project_json)
+        .ok()
+        .and_then(|v| v.get("revision").and_then(serde_json::Value::as_u64))
+        .filter(|r| *r >= 1)
+        .unwrap_or(1)
+}
+
+fn sync_media_into_session(session: &mut Session, media_files: &HashMap<String, PathBuf>) {
+    if media_files.is_empty() {
+        return;
+    }
+    session.set_media_paths(
+        media_files
+            .iter()
+            .map(|(k, v)| (k.clone(), v.to_string_lossy().into_owned())),
+    );
+}
+
 impl EngineApi {
     pub fn open(project_json: &str, media_files: HashMap<String, PathBuf>) -> Result<Self, String> {
-        let session = Session::from_json(project_json, 1).map_err(|e| e.to_string())?;
+        let initial_rev = parse_initial_revision(project_json);
+        let mut session =
+            Session::from_json(project_json, initial_rev).map_err(|e| e.to_string())?;
+        sync_media_into_session(&mut session, &media_files);
         Ok(Self::from_session(session, media_files))
     }
 
     pub fn from_session(session: Session, media_files: HashMap<String, PathBuf>) -> Self {
+        let rev = session.revision();
+        let mut session = session;
+        sync_media_into_session(&mut session, &media_files);
         Self {
             session,
             journal_path: None,
             journal_seq: 0,
+            last_persisted_revision: rev,
+            journal_checkpointed: false,
+            post_checkpoint_undo_depth: HashMap::new(),
+            post_checkpoint_redo_depth: HashMap::new(),
             media_files,
             color_spaces: Arc::new(ColorSpaceRegistry::with_defaults()),
             stage_provider: None,
@@ -107,14 +140,22 @@ impl EngineApi {
         media_files: HashMap<String, PathBuf>,
     ) -> Result<Self, String> {
         let path = journal_path.as_ref().to_path_buf();
-        let session = Session::from_json(project_json, 1).map_err(|e| e.to_string())?;
+        let initial_rev = parse_initial_revision(project_json);
+        let mut session =
+            Session::from_json(project_json, initial_rev).map_err(|e| e.to_string())?;
+        sync_media_into_session(&mut session, &media_files);
+        let rev = session.revision();
         let canonical = session.to_json().map_err(|e| e.to_string())?;
-        let header = encode_header(session.revision(), canonical).map_err(|e| e.to_string())?;
+        let header = encode_header(rev, canonical).map_err(|e| e.to_string())?;
         atomic_write(&path, header.as_bytes())?;
         Ok(Self {
             session,
             journal_path: Some(path),
             journal_seq: 0,
+            last_persisted_revision: rev,
+            journal_checkpointed: false,
+            post_checkpoint_undo_depth: HashMap::new(),
+            post_checkpoint_redo_depth: HashMap::new(),
             media_files,
             color_spaces: Arc::new(ColorSpaceRegistry::with_defaults()),
             stage_provider: None,
@@ -133,7 +174,8 @@ impl EngineApi {
         let text = std::fs::read_to_string(&path)
             .map_err(|e| format!("read journal {}: {e}", path.display()))?;
         let decoded = decode_journal(&text).map_err(|e| e.to_string())?;
-        let session = recover_journal(&text).map_err(|e| e.to_string())?;
+        let mut session = recover_journal(&text).map_err(|e| e.to_string())?;
+        sync_media_into_session(&mut session, &media_files);
         if decoded.ignored_truncated_tail || !text.ends_with('\n') {
             let clean = encode_clean_journal(&decoded).map_err(|e| e.to_string())?;
             atomic_write(&path, clean.as_bytes())?;
@@ -145,13 +187,54 @@ impl EngineApi {
                 JournalAction::Entry(e) => e.seq,
                 JournalAction::Undo(u) => u.seq,
                 JournalAction::Redo(r) => r.seq,
+                JournalAction::Snapshot(s) => s.seq,
             })
             .max()
             .unwrap_or(0);
+        let mut checkpointed = false;
+        let mut undo_depth: HashMap<Option<String>, usize> = HashMap::new();
+        let mut redo_depth: HashMap<Option<String>, usize> = HashMap::new();
+        for rec in &decoded.records {
+            match rec {
+                JournalAction::Snapshot(_) => {
+                    checkpointed = true;
+                    undo_depth.clear();
+                    redo_depth.clear();
+                }
+                JournalAction::Entry(e) => {
+                    let key = e.command.composition_id().map(str::to_owned);
+                    let entry = undo_depth.entry(key.clone()).or_insert(0);
+                    *entry = entry.saturating_add(1);
+                    redo_depth.remove(&key);
+                }
+                JournalAction::Undo(u) => {
+                    if let Some(d) = undo_depth.get_mut(&u.composition_id)
+                        && *d > 0
+                    {
+                        *d -= 1;
+                    }
+                    let r = redo_depth.entry(u.composition_id.clone()).or_insert(0);
+                    *r = r.saturating_add(1);
+                }
+                JournalAction::Redo(r) => {
+                    if let Some(d) = redo_depth.get_mut(&r.composition_id)
+                        && *d > 0
+                    {
+                        *d -= 1;
+                    }
+                    let u = undo_depth.entry(r.composition_id.clone()).or_insert(0);
+                    *u = u.saturating_add(1);
+                }
+            }
+        }
         Ok(Self {
             session,
             journal_path: Some(path),
             journal_seq: seq,
+            last_persisted_revision: decoded.header.base_revision,
+            journal_checkpointed: checkpointed,
+            post_checkpoint_undo_depth: undo_depth,
+            post_checkpoint_redo_depth: redo_depth,
             media_files,
             color_spaces: Arc::new(ColorSpaceRegistry::with_defaults()),
             stage_provider: None,
@@ -210,11 +293,16 @@ impl EngineApi {
         self.session.revision()
     }
 
+    pub fn last_persisted_revision(&self) -> u64 {
+        self.last_persisted_revision
+    }
+
     pub fn media_files(&self) -> &HashMap<String, PathBuf> {
         &self.media_files
     }
 
     pub fn extend_media_files(&mut self, extra: HashMap<String, PathBuf>) {
+        sync_media_into_session(&mut self.session, &extra);
         self.media_files.extend(extra);
     }
 
@@ -223,6 +311,7 @@ impl EngineApi {
         cmd: Command,
         base_revision: Option<u64>,
     ) -> Result<SessionDelta, SessionError> {
+        let scope = cmd.composition_id().map(str::to_owned);
         let cmd_for_journal = cmd.clone();
         let snapshot = self.journal_path.as_ref().map(|_| self.session.clone());
         let delta = self.session.apply(cmd, base_revision)?;
@@ -240,19 +329,42 @@ impl EngineApi {
                 return Err(err);
             }
             self.journal_seq = next_seq;
+            if self.journal_checkpointed {
+                let d = self
+                    .post_checkpoint_undo_depth
+                    .entry(scope.clone())
+                    .or_insert(0);
+                *d = d.saturating_add(1);
+                self.post_checkpoint_redo_depth.remove(&scope);
+            }
         }
         Ok(delta)
     }
 
     pub fn undo(&mut self, composition_id: Option<&str>) -> Result<SessionDelta, SessionError> {
+        let scope = composition_id.map(str::to_owned);
         let snapshot = self.journal_path.as_ref().map(|_| self.session.clone());
         let delta = self.session.undo(composition_id)?;
         if let Some(path) = &self.journal_path {
             let next_seq = self.journal_seq.saturating_add(1);
-            let write_res = encode_undo(next_seq, composition_id).and_then(|line| {
-                append_synced(path, line.as_bytes())
-                    .map_err(|reason| SessionError::Parse { reason })
-            });
+            let post_depth = self
+                .post_checkpoint_undo_depth
+                .get(&scope)
+                .copied()
+                .unwrap_or(0);
+            let needs_snapshot = self.journal_checkpointed && post_depth == 0;
+            let write_res = if needs_snapshot {
+                let canonical = self.session.to_json()?;
+                encode_snapshot(next_seq, self.session.revision(), canonical).and_then(|line| {
+                    append_synced(path, line.as_bytes())
+                        .map_err(|reason| SessionError::Parse { reason })
+                })
+            } else {
+                encode_undo(next_seq, composition_id).and_then(|line| {
+                    append_synced(path, line.as_bytes())
+                        .map_err(|reason| SessionError::Parse { reason })
+                })
+            };
             if let Err(err) = write_res {
                 if let Some(prev) = snapshot {
                     self.session = prev;
@@ -260,19 +372,44 @@ impl EngineApi {
                 return Err(err);
             }
             self.journal_seq = next_seq;
+            if needs_snapshot {
+                self.post_checkpoint_undo_depth.clear();
+                self.post_checkpoint_redo_depth.clear();
+            } else if self.journal_checkpointed {
+                if let Some(d) = self.post_checkpoint_undo_depth.get_mut(&scope) {
+                    *d = d.saturating_sub(1);
+                }
+                let r = self.post_checkpoint_redo_depth.entry(scope).or_insert(0);
+                *r = r.saturating_add(1);
+            }
         }
         Ok(delta)
     }
 
     pub fn redo(&mut self, composition_id: Option<&str>) -> Result<SessionDelta, SessionError> {
+        let scope = composition_id.map(str::to_owned);
         let snapshot = self.journal_path.as_ref().map(|_| self.session.clone());
         let delta = self.session.redo(composition_id)?;
         if let Some(path) = &self.journal_path {
             let next_seq = self.journal_seq.saturating_add(1);
-            let write_res = encode_redo(next_seq, composition_id).and_then(|line| {
-                append_synced(path, line.as_bytes())
-                    .map_err(|reason| SessionError::Parse { reason })
-            });
+            let post_depth = self
+                .post_checkpoint_redo_depth
+                .get(&scope)
+                .copied()
+                .unwrap_or(0);
+            let needs_snapshot = self.journal_checkpointed && post_depth == 0;
+            let write_res = if needs_snapshot {
+                let canonical = self.session.to_json()?;
+                encode_snapshot(next_seq, self.session.revision(), canonical).and_then(|line| {
+                    append_synced(path, line.as_bytes())
+                        .map_err(|reason| SessionError::Parse { reason })
+                })
+            } else {
+                encode_redo(next_seq, composition_id).and_then(|line| {
+                    append_synced(path, line.as_bytes())
+                        .map_err(|reason| SessionError::Parse { reason })
+                })
+            };
             if let Err(err) = write_res {
                 if let Some(prev) = snapshot {
                     self.session = prev;
@@ -280,20 +417,58 @@ impl EngineApi {
                 return Err(err);
             }
             self.journal_seq = next_seq;
+            if needs_snapshot {
+                self.post_checkpoint_undo_depth.clear();
+                self.post_checkpoint_redo_depth.clear();
+            } else if self.journal_checkpointed {
+                if let Some(d) = self.post_checkpoint_redo_depth.get_mut(&scope) {
+                    *d = d.saturating_sub(1);
+                }
+                let u = self.post_checkpoint_undo_depth.entry(scope).or_insert(0);
+                *u = u.saturating_add(1);
+            }
         }
         Ok(delta)
     }
 
     pub fn save_project(&mut self, destination: impl AsRef<Path>) -> Result<(), String> {
+        self.save_project_checked(destination, None, None)
+            .map(|_| ())
+    }
+
+    pub fn save_project_checked(
+        &mut self,
+        destination: impl AsRef<Path>,
+        expected_base_revision: Option<u64>,
+        ui_metadata_json: Option<&str>,
+    ) -> Result<u64, String> {
         let dest = destination.as_ref();
         let _lock = acquire_project_lock(dest)?;
+        let existing_val = std::fs::read_to_string(dest)
+            .ok()
+            .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok());
+        if let Some(expected) = expected_base_revision
+            && let Some(actual) = existing_val
+                .as_ref()
+                .and_then(|v| v.get("revision"))
+                .and_then(serde_json::Value::as_u64)
+            && actual != expected
+        {
+            return Err(format!(
+                "revision conflict: expected {expected}, found {actual} ({{\"code\":\"revisionConflict\",\"expected\":{expected},\"actual\":{actual}}})"
+            ));
+        }
+
         let raw_json = self.session.to_json().map_err(|e| e.to_string())?;
         let mut out_val: serde_json::Value =
             serde_json::from_str(&raw_json).map_err(|e| format!("parse session json: {e}"))?;
-        if let Ok(existing_str) = std::fs::read_to_string(dest)
-            && let Ok(existing_val) = serde_json::from_str::<serde_json::Value>(&existing_str)
-        {
-            editor_core::project::merge_non_engine_metadata(&mut out_val, &existing_val);
+        if let Some(existing) = &existing_val {
+            editor_core::project::merge_non_engine_metadata(&mut out_val, existing);
+        }
+        if let Some(ui_json) = ui_metadata_json {
+            let ui_val: serde_json::Value = serde_json::from_str(ui_json)
+                .map_err(|e| format!("parse ui metadata json: {e}"))?;
+            editor_core::project::merge_non_engine_metadata_overlay(&mut out_val, &ui_val);
         }
         if let Some(obj) = out_val.as_object_mut() {
             obj.insert(
@@ -306,13 +481,17 @@ impl EngineApi {
         formatted.push('\n');
         atomic_write(dest, formatted.as_bytes())?;
         self.session.mark_clean();
+        self.last_persisted_revision = self.session.revision();
         if let Some(jpath) = &self.journal_path {
             let header =
                 encode_header(self.session.revision(), raw_json).map_err(|e| e.to_string())?;
             atomic_write(jpath, header.as_bytes())?;
             self.journal_seq = 0;
+            self.journal_checkpointed = true;
+            self.post_checkpoint_undo_depth.clear();
+            self.post_checkpoint_redo_depth.clear();
         }
-        Ok(())
+        Ok(self.session.revision())
     }
 
     pub fn smoothing_methods(&self) -> Result<Vec<SmoothingMethodInfo>, String> {
@@ -743,6 +922,167 @@ mod tests {
         assert_eq!(saved["timeline"]["zoomLevel"], 1.75);
         assert_eq!(saved["timeline"]["tracks"][0]["height"], 88);
         assert_eq!(saved["metadata"]["width"], 1920);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn open_and_open_with_journal_preserve_persisted_revision() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("editor-engine-rev-{nanos}"));
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let jpath = dir.join("session.journal.ndjson");
+        let raw = r##"{
+  "schemaVersion": "2.1",
+  "revision": 7,
+  "metadata": { "width": 1280, "height": 720, "fps": 30 },
+  "timeline": { "tracks": [], "items": [], "transitions": [], "keyframes": [], "compositions": [] }
+}"##;
+        let api1 = EngineApi::open(raw, HashMap::new()).expect("open");
+        assert_eq!(api1.revision(), 7);
+        assert_eq!(api1.last_persisted_revision(), 7);
+
+        let api2 = EngineApi::open_with_journal(raw, &jpath, HashMap::new()).expect("open journal");
+        assert_eq!(api2.revision(), 7);
+        assert_eq!(api2.last_persisted_revision(), 7);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn extend_media_files_persists_new_media_on_save() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("editor-engine-media-{nanos}"));
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let dest = dir.join("project.json");
+        let initial = r##"{
+  "schemaVersion": "2.1",
+  "revision": 1,
+  "metadata": { "width": 1280, "height": 720, "fps": 30 },
+  "timeline": { "tracks": [], "items": [], "transitions": [], "keyframes": [], "compositions": [] }
+}"##;
+        std::fs::write(&dest, initial).expect("write");
+        let mut api = EngineApi::open(initial, HashMap::new()).expect("open");
+        let mut extra = HashMap::new();
+        extra.insert("m-new".to_owned(), PathBuf::from("/tmp/new-clip.mp4"));
+        api.extend_media_files(extra);
+        api.save_project(&dest).expect("save");
+        let saved: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&dest).expect("read")).expect("json");
+        assert_eq!(saved["media"]["m-new"], "/tmp/new-clip.mp4");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn undo_after_save_checkpoint_is_recoverable_and_survives_subsequent_edits_and_redo() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("editor-engine-undo-ckpt-{nanos}"));
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let dest = dir.join("project.json");
+        let jpath = dir.join("session.journal.ndjson");
+        let initial = r##"{
+  "schemaVersion": "2.1",
+  "revision": 1,
+  "metadata": { "width": 1280, "height": 720, "fps": 30 },
+  "timeline": {
+    "tracks": [{ "id": "t0", "kind": "video", "visible": true, "order": 0, "items": [] }],
+    "items": [{ "id": "s0", "trackId": "t0", "from": 0, "durationInFrames": 30, "type": "shape", "shapeType": "rectangle", "fillColor": "#ffffff" }],
+    "transitions": [], "keyframes": [], "compositions": []
+  }
+}"##;
+        let mut api = EngineApi::open_with_journal(initial, &jpath, HashMap::new()).expect("open");
+        api.apply(
+            Command::SetProjectMetadata {
+                width: Some(1920),
+                height: None,
+                fps: None,
+                background: None,
+                master_bus_db: None,
+            },
+            Some(1),
+        )
+        .expect("edit 1");
+        api.save_project(&dest).expect("save checkpoint");
+
+        // Undo pre-checkpoint edit, then apply a post-checkpoint edit, then undo that too.
+        api.undo(None).expect("undo pre-checkpoint");
+        assert_eq!(api.project().width, 1280);
+        api.apply(
+            Command::SetGuide {
+                composition_id: None,
+                item_id: "s0".into(),
+                is_guide: true,
+            },
+            None,
+        )
+        .expect("post edit");
+        api.undo(None).expect("undo post edit");
+
+        let recovered = EngineApi::recover_from_journal(&jpath, HashMap::new()).expect("recover");
+        assert_eq!(recovered.project().width, 1280);
+        assert!(!recovered.project().timeline.layers()[0].is_guide);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn save_project_checked_rejects_stale_revision_after_concurrent_mcp_edit_and_merges_ui_metadata()
+     {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("editor-engine-checked-save-{nanos}"));
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let dest = dir.join("project.json");
+        let initial = r##"{
+  "schemaVersion": "2.1",
+  "revision": 2,
+  "id": "p-chk",
+  "name": "Initial",
+  "metadata": { "width": 1280, "height": 720, "fps": 30 },
+  "timeline": {
+    "tracks": [{ "id": "t0", "name": "V1", "kind": "video", "height": 72, "visible": true, "order": 0, "items": [] }],
+    "items": [], "transitions": [], "keyframes": [], "compositions": []
+  }
+}"##;
+        std::fs::write(&dest, initial).expect("write initial");
+
+        let mut api = EngineApi::open(initial, HashMap::new()).expect("open");
+        let ui_overlay = r##"{
+  "id": "p-chk",
+  "name": "Renamed UI",
+  "updatedAt": 9999,
+  "timeline": {
+    "zoomLevel": 2.5,
+    "tracks": [{ "id": "t0", "name": "Video 1", "height": 96 }]
+  }
+}"##;
+        let saved_rev = api
+            .save_project_checked(&dest, Some(2), Some(ui_overlay))
+            .expect("checked save succeeds at matching rev 2");
+        assert_eq!(saved_rev, 2);
+        let saved: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&dest).expect("read")).expect("json");
+        assert_eq!(saved["name"], "Renamed UI");
+        assert_eq!(saved["timeline"]["zoomLevel"], 2.5);
+        assert_eq!(saved["timeline"]["tracks"][0]["name"], "Video 1");
+
+        // Simulate external MCP bump on disk from revision 2 -> 3.
+        let mut disk_val = saved;
+        disk_val["revision"] = serde_json::json!(3);
+        std::fs::write(&dest, serde_json::to_string_pretty(&disk_val).unwrap()).expect("mcp bump");
+
+        let conflict = api
+            .save_project_checked(&dest, Some(api.last_persisted_revision()), Some(ui_overlay))
+            .expect_err("stale save must fail");
+        assert!(conflict.contains("revisionConflict"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

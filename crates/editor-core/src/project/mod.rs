@@ -5,7 +5,7 @@ mod tests;
 mod timeline;
 pub(crate) mod types;
 
-pub use io::{ReadMemo, merge_non_engine_metadata};
+pub use io::{ReadMemo, merge_non_engine_metadata, merge_non_engine_metadata_overlay};
 pub use types::{
     AdjustmentLayer, AutoOrientMode, ClipLook, Composition, Content, Controller, Draw,
     EmbeddedAudio, Layer, LayerStyle, MaskBooleanMode, MaskLayer, MaskShapeKind, MaskVertex,
@@ -73,6 +73,10 @@ impl Project {
         if comp.fps.is_finite() && comp.fps > 0.0 {
             projected.fps = comp.fps;
         }
+        if let Some(bg) = comp.background {
+            projected.background = bg;
+        }
+        projected.bus_audio_eq = comp.bus_audio_eq.clone();
         projected.timeline = comp.timeline.clone();
         Ok(projected)
     }

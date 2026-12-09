@@ -474,6 +474,32 @@ impl EngineSession {
     }
 
     #[napi]
+    pub fn undo_depth(&self, composition_id: Option<String>) -> u32 {
+        self.api
+            .lock()
+            .ok()
+            .and_then(|guard| {
+                guard
+                    .as_ref()
+                    .map(|api| api.session().undo_depth(composition_id.as_deref()) as u32)
+            })
+            .unwrap_or(0)
+    }
+
+    #[napi]
+    pub fn redo_depth(&self, composition_id: Option<String>) -> u32 {
+        self.api
+            .lock()
+            .ok()
+            .and_then(|guard| {
+                guard
+                    .as_ref()
+                    .map(|api| api.session().redo_depth(composition_id.as_deref()) as u32)
+            })
+            .unwrap_or(0)
+    }
+
+    #[napi]
     pub fn revision(&self) -> u32 {
         self.api
             .lock()
@@ -495,7 +521,12 @@ impl EngineSession {
     }
 
     #[napi]
-    pub fn save_project(&self, destination: String) -> Result<u32> {
+    pub fn save_project(
+        &self,
+        destination: String,
+        ui_metadata_json: Option<String>,
+        expected_base_revision: Option<u32>,
+    ) -> Result<u32> {
         let mut guard = self
             .api
             .lock()
@@ -503,8 +534,13 @@ impl EngineSession {
         let api = guard
             .as_mut()
             .ok_or_else(|| Error::from_reason("no session yet: open a project first"))?;
-        api.save_project(&destination).map_err(reason)?;
-        Ok(api.revision() as u32)
+        let expected = expected_base_revision
+            .map(u64::from)
+            .or_else(|| Some(api.last_persisted_revision()));
+        let rev = api
+            .save_project_checked(&destination, expected, ui_metadata_json.as_deref())
+            .map_err(reason)?;
+        Ok(rev as u32)
     }
 
     #[napi]
@@ -1382,6 +1418,32 @@ impl EnginePlayback {
         self.clear_preview_doc();
         self.sync_playback_from_api(api, None)?;
         Ok(delta_json)
+    }
+
+    #[napi]
+    pub fn undo_depth(&self, composition_id: Option<String>) -> u32 {
+        self.api
+            .lock()
+            .ok()
+            .and_then(|guard| {
+                guard
+                    .as_ref()
+                    .map(|api| api.session().undo_depth(composition_id.as_deref()) as u32)
+            })
+            .unwrap_or(0)
+    }
+
+    #[napi]
+    pub fn redo_depth(&self, composition_id: Option<String>) -> u32 {
+        self.api
+            .lock()
+            .ok()
+            .and_then(|guard| {
+                guard
+                    .as_ref()
+                    .map(|api| api.session().redo_depth(composition_id.as_deref()) as u32)
+            })
+            .unwrap_or(0)
     }
 
     #[napi]
@@ -2943,7 +3005,7 @@ mod tests {
         assert_eq!(session.revision(), 4);
 
         let saved_rev = session
-            .save_project(project_path.to_string_lossy().into_owned())
+            .save_project(project_path.to_string_lossy().into_owned(), None, None)
             .expect("save");
         assert_eq!(saved_rev, 4);
         let saved: serde_json::Value =

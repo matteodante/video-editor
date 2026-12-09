@@ -60,6 +60,10 @@ impl Session {
         self.dirty = false;
     }
 
+    pub fn set_media_paths(&mut self, extra: impl IntoIterator<Item = (String, String)>) {
+        self.project.media.extend(extra);
+    }
+
     pub fn to_json(&self) -> Result<String, SessionError> {
         self.project
             .to_json()

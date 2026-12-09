@@ -246,9 +246,9 @@ pub fn check_journal_recovery(journal_path: &Path) -> Result<JournalRecoveryInfo
     match decode_journal(&text) {
         Ok(decoded) => Ok(JournalRecoveryInfo {
             exists: true,
-            recoverable: !decoded.entries.is_empty() || decoded.ignored_truncated_tail,
+            recoverable: !decoded.records.is_empty() || decoded.ignored_truncated_tail,
             base_revision: u32::try_from(decoded.header.base_revision).unwrap_or(u32::MAX),
-            entry_count: u32::try_from(decoded.entries.len()).unwrap_or(u32::MAX),
+            entry_count: u32::try_from(decoded.records.len()).unwrap_or(u32::MAX),
             ignored_truncated_tail: decoded.ignored_truncated_tail,
             error: None,
         }),
@@ -398,6 +398,15 @@ mod tests {
         assert!(discard_journal_file(&jpath).expect("discard"));
         assert!(!jpath.exists());
         assert!(!discard_journal_file(&jpath).expect("discard missing"));
+
+        let undo_line = editor_core::journal::encode_undo(2, None).expect("undo");
+        let snapshot_line =
+            editor_core::journal::encode_snapshot(3, 4, sample_project_json()).expect("snap");
+        std::fs::write(&jpath, format!("{header}{undo_line}{snapshot_line}")).expect("write undo");
+        let undo_check = check_journal_recovery(&jpath).expect("undo check");
+        assert!(undo_check.recoverable);
+        assert_eq!(undo_check.entry_count, 2);
+
         let _ = std::fs::remove_dir_all(&tmp);
     }
 

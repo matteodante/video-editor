@@ -3752,6 +3752,18 @@ fn composition(
             "{what} has controls, which v2 does not draw yet"
         )));
     }
+    let background = match map.get("backgroundColor") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(v.as_str().and_then(hex_colour).ok_or_else(|| {
+            refuse(format!(
+                "{what} has background colour {v} that is not #rrggbb, which v2 does not read yet"
+            ))
+        })?),
+    };
+    let bus_audio_eq = map
+        .get("busAudioEq")
+        .filter(|v| !v.is_null())
+        .and_then(audio_eq_from_value);
     let timeline = timeline_body(map, &what, true, None, warnings)?;
     Ok((
         id,
@@ -3761,6 +3773,8 @@ fn composition(
             duration_in_frames: whole_frames(map, "durationInFrames", &what)?,
             width: required_number(map, "width", &what)?,
             height: required_number(map, "height", &what)?,
+            background,
+            bus_audio_eq,
         },
     ))
 }
@@ -5302,7 +5316,8 @@ fn project_to_value(project: &Project) -> Value {
             .into_iter()
             .filter_map(|id| {
                 project.compositions.get(id).map(|c| {
-                    let mut tl_val = timeline_to_value(&c.timeline, 0.0, None, None);
+                    let mut tl_val =
+                        timeline_to_value(&c.timeline, 0.0, c.bus_audio_eq.as_ref(), None);
                     if let Some(m) = tl_val.as_object_mut() {
                         m.insert("id".into(), Value::String(id.clone()));
                         m.insert("name".into(), Value::String(id.clone()));
@@ -5310,6 +5325,9 @@ fn project_to_value(project: &Project) -> Value {
                         m.insert("durationInFrames".into(), json!(c.duration_in_frames));
                         m.insert("width".into(), json!(c.width));
                         m.insert("height".into(), json!(c.height));
+                        if let Some(bg) = c.background {
+                            m.insert("backgroundColor".into(), Value::String(hex_rgb(bg)));
+                        }
                     }
                     tl_val
                 })
@@ -5444,6 +5462,20 @@ fn apply_json_op(root: &mut Value, op: &Value) -> Result<(), ProjectError> {
 /// `thumbnailId`, `markers`, `zoomLevel`, track heights/names/kinds, item labels, composition
 /// display metadata) are preserved losslessly.
 pub fn merge_non_engine_metadata(out: &mut Value, prior: &Value) {
+    merge_metadata_with_mode(out, prior, false);
+}
+
+/// Overlay non-engine desktop UI metadata onto an engine-serialized `2.1` project JSON value.
+///
+/// Unlike [`merge_non_engine_metadata`], this updates UI-owned fields (project name, description,
+/// thumbnail, markers, in/out points, viewport scroll/zoom, track names/heights/locks, item labels,
+/// and composition display metadata) while still never overwriting engine-owned schema, timing,
+/// transform, effect, or media sections.
+pub fn merge_non_engine_metadata_overlay(out: &mut Value, overlay: &Value) {
+    merge_metadata_with_mode(out, overlay, true);
+}
+
+fn merge_metadata_with_mode(out: &mut Value, prior: &Value, overwrite_ui: bool) {
     let (Some(out_obj), Some(prior_obj)) = (out.as_object_mut(), prior.as_object()) else {
         return;
     };
@@ -5455,7 +5487,11 @@ pub fn merge_non_engine_metadata(out: &mut Value, prior: &Value) {
         ) {
             continue;
         }
-        out_obj.insert(key.clone(), val.clone());
+        if overwrite_ui && val.is_null() {
+            out_obj.remove(key);
+        } else {
+            out_obj.insert(key.clone(), val.clone());
+        }
     }
 
     if let (Some(out_meta), Some(prior_meta)) = (
@@ -5471,11 +5507,11 @@ pub fn merge_non_engine_metadata(out: &mut Value, prior: &Value) {
 
     if let (Some(out_tl), Some(prior_tl)) = (out_obj.get_mut("timeline"), prior_obj.get("timeline"))
     {
-        merge_timeline_metadata(out_tl, prior_tl);
+        merge_timeline_metadata(out_tl, prior_tl, overwrite_ui);
     }
 }
 
-fn merge_timeline_metadata(out_tl: &mut Value, prior_tl: &Value) {
+fn merge_timeline_metadata(out_tl: &mut Value, prior_tl: &Value, overwrite_ui: bool) {
     let (Some(out_obj), Some(prior_obj)) = (out_tl.as_object_mut(), prior_tl.as_object()) else {
         return;
     };
@@ -5495,6 +5531,7 @@ fn merge_timeline_metadata(out_tl: &mut Value, prior_tl: &Value) {
                 | "durationInFrames"
                 | "width"
                 | "height"
+                | "backgroundColor"
         ) {
             continue;
         }
@@ -5504,7 +5541,13 @@ fn merge_timeline_metadata(out_tl: &mut Value, prior_tl: &Value) {
             }
             continue;
         }
-        if !out_obj.contains_key(key) {
+        if overwrite_ui {
+            if val.is_null() {
+                out_obj.remove(key);
+            } else {
+                out_obj.insert(key.clone(), val.clone());
+            }
+        } else if !out_obj.contains_key(key) {
             out_obj.insert(key.clone(), val.clone());
         }
     }
@@ -5513,14 +5556,14 @@ fn merge_timeline_metadata(out_tl: &mut Value, prior_tl: &Value) {
         out_obj.get_mut("tracks").and_then(Value::as_array_mut),
         prior_obj.get("tracks").and_then(Value::as_array),
     ) {
-        merge_keyed_array(out_tracks, prior_tracks, true);
+        merge_keyed_array(out_tracks, prior_tracks, true, overwrite_ui);
     }
 
     if let (Some(out_items), Some(prior_items)) = (
         out_obj.get_mut("items").and_then(Value::as_array_mut),
         prior_obj.get("items").and_then(Value::as_array),
     ) {
-        merge_keyed_array(out_items, prior_items, false);
+        merge_keyed_array(out_items, prior_items, false, overwrite_ui);
     }
 
     if let (Some(out_comps), Some(prior_comps)) = (
@@ -5544,13 +5587,29 @@ fn merge_timeline_metadata(out_tl: &mut Value, prior_tl: &Value) {
                 continue;
             };
             if let Some(prior_comp) = by_id.get(id.as_str()) {
-                merge_timeline_metadata(out_comp, prior_comp);
+                merge_timeline_metadata(out_comp, prior_comp, overwrite_ui);
             }
         }
     }
 }
 
-fn merge_keyed_array(out_list: &mut [Value], prior_list: &[Value], preserve_track_kind: bool) {
+fn is_ui_display_key(key: &str, is_track: bool) -> bool {
+    if is_track {
+        matches!(key, "name" | "kind" | "height" | "locked" | "syncLock")
+    } else {
+        matches!(
+            key,
+            "label" | "src" | "audioSrc" | "thumbnailUrl" | "originId" | "linkedGroupId"
+        )
+    }
+}
+
+fn merge_keyed_array(
+    out_list: &mut [Value],
+    prior_list: &[Value],
+    preserve_track_kind: bool,
+    overwrite_ui: bool,
+) {
     let mut by_id: HashMap<&str, &Map<String, Value>> = HashMap::new();
     for entry in prior_list {
         if let Some(obj) = entry.as_object()
@@ -5576,6 +5635,14 @@ fn merge_keyed_array(out_list: &mut [Value], prior_list: &[Value], preserve_trac
             }
             if preserve_track_kind && key == "kind" && val.is_string() {
                 out_obj.insert(key.clone(), val.clone());
+                continue;
+            }
+            if overwrite_ui && is_ui_display_key(key, preserve_track_kind) {
+                if val.is_null() {
+                    out_obj.remove(key);
+                } else {
+                    out_obj.insert(key.clone(), val.clone());
+                }
                 continue;
             }
             if !out_obj.contains_key(key) {

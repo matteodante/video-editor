@@ -759,6 +759,9 @@ impl<'a> GraphBuilder<'a> {
         if let Some(kf) = timeline.keyframes(&layer.id) {
             h.u8(1);
             hash_item_keyframes(&mut h, kf);
+            let mut dep_visited = HashSet::new();
+            dep_visited.insert(layer.id.clone());
+            hash_item_dependencies(&mut h, timeline, kf, &mut dep_visited);
         } else {
             h.u8(0);
         }
@@ -924,6 +927,7 @@ fn hash_parent_chain(
             if let Some(kf) = timeline.keyframes(&pl.id) {
                 h.u8(1);
                 hash_item_keyframes(h, kf);
+                hash_item_dependencies(h, timeline, kf, visited);
             } else {
                 h.u8(0);
             }
@@ -938,6 +942,7 @@ fn hash_parent_chain(
             if let Some(kf) = timeline.keyframes(&c.id) {
                 h.u8(1);
                 hash_item_keyframes(h, kf);
+                hash_item_dependencies(h, timeline, kf, visited);
             } else {
                 h.u8(0);
             }
@@ -952,6 +957,7 @@ fn hash_parent_chain(
             if let Some(kf) = timeline.keyframes(&m.id) {
                 h.u8(1);
                 hash_item_keyframes(h, kf);
+                hash_item_dependencies(h, timeline, kf, visited);
             } else {
                 h.u8(0);
             }
@@ -1018,6 +1024,9 @@ fn hash_mask_layer(h: &mut Sha256, timeline: &Timeline, m: &MaskLayer) {
     if let Some(kf) = timeline.keyframes(&m.id) {
         h.u8(1);
         hash_item_keyframes(h, kf);
+        let mut dep_visited = HashSet::new();
+        dep_visited.insert(m.id.clone());
+        hash_item_dependencies(h, timeline, kf, &mut dep_visited);
     } else {
         h.u8(0);
     }
@@ -1164,6 +1173,89 @@ fn hash_item_keyframes(h: &mut Sha256, kf: &ItemKeyframes) {
         h.str(&format!("{:?}", e.target));
         h.str(&e.source);
         h.bool(e.enabled);
+    }
+}
+
+fn hash_item_dependencies(
+    h: &mut Sha256,
+    timeline: &Timeline,
+    kf: &ItemKeyframes,
+    visited: &mut HashSet<String>,
+) {
+    let mut deps: Vec<String> = Vec::new();
+    for l in &kf.links {
+        if l.enabled {
+            deps.push(l.source_item.clone());
+        }
+    }
+    for e in &kf.expressions {
+        if e.enabled {
+            for (item_id, _) in crate::expression::referenced_properties(&e.source) {
+                deps.push(item_id);
+            }
+        }
+    }
+    deps.sort();
+    deps.dedup();
+    h.u64_le(deps.len() as u64);
+    for dep_id in deps {
+        h.str(&dep_id);
+        if !visited.insert(dep_id.clone()) {
+            h.u8(0);
+            continue;
+        }
+        if let Some(pl) = timeline.layer(&dep_id) {
+            h.u8(1);
+            h.i64_le(pl.from);
+            h.i64_le(pl.duration_in_frames);
+            hash_transform_props(h, pl.transform.as_ref());
+            hash_transform_override(h, pl.live.as_ref());
+            hash_motion_layers(h, &pl.motion_layers);
+            hash_motion_modifiers(h, &pl.motion_modifiers);
+            hash_effects(h, &pl.effects);
+            if let Some(dkf) = timeline.keyframes(&pl.id) {
+                h.u8(1);
+                hash_item_keyframes(h, dkf);
+                hash_item_dependencies(h, timeline, dkf, visited);
+            } else {
+                h.u8(0);
+            }
+            hash_parent_chain(h, timeline, pl.parent.as_ref(), visited);
+        } else if let Some(c) = timeline.controller(&dep_id) {
+            h.u8(2);
+            h.i64_le(c.from);
+            h.i64_le(c.duration_in_frames);
+            hash_transform_props(h, c.transform.as_ref());
+            hash_transform_override(h, c.live.as_ref());
+            hash_motion_layers(h, &c.motion_layers);
+            hash_motion_modifiers(h, &c.motion_modifiers);
+            if let Some(dkf) = timeline.keyframes(&c.id) {
+                h.u8(1);
+                hash_item_keyframes(h, dkf);
+                hash_item_dependencies(h, timeline, dkf, visited);
+            } else {
+                h.u8(0);
+            }
+            hash_parent_chain(h, timeline, c.parent.as_ref(), visited);
+        } else if let Some(m) = timeline.mask(&dep_id) {
+            h.u8(3);
+            h.i64_le(m.from);
+            h.i64_le(m.duration_in_frames);
+            hash_transform_props(h, m.transform.as_ref());
+            hash_transform_override(h, m.live.as_ref());
+            hash_motion_layers(h, &m.motion_layers);
+            hash_motion_modifiers(h, &m.motion_modifiers);
+            if let Some(dkf) = timeline.keyframes(&m.id) {
+                h.u8(1);
+                hash_item_keyframes(h, dkf);
+                hash_item_dependencies(h, timeline, dkf, visited);
+            } else {
+                h.u8(0);
+            }
+            hash_parent_chain(h, timeline, m.parent.as_ref(), visited);
+        } else {
+            h.u8(4);
+        }
     }
 }
 
@@ -2259,5 +2351,99 @@ mod tests {
             cyclic.nodes[0].deps.push(RenderNodeId(n - 1));
             prop_assert_eq!(cyclic.validate(), Err(RenderGraphError::CycleDetected));
         }
+    }
+
+    #[test]
+    fn linked_and_expression_controller_keyframes_invalidate_layer_node_hash() {
+        let base_json = serde_json::json!({
+            "schemaVersion": "2.1",
+            "id": "dep-hash",
+            "name": "Dep Hash",
+            "metadata": {"width": 640, "height": 360, "fps": 30},
+            "timeline": {
+                "tracks": [{"id": "t0", "kind": "video", "visible": true, "order": 0, "items": []}],
+                "items": [
+                    {
+                        "id": "ctrl",
+                        "trackId": "t0",
+                        "from": 0,
+                        "durationInFrames": 30,
+                        "type": "controller",
+                        "controllerKind": "null",
+                        "transform": {"x": 0, "y": 0}
+                    },
+                    {
+                        "id": "link-box",
+                        "trackId": "t0",
+                        "from": 0,
+                        "durationInFrames": 30,
+                        "type": "shape",
+                        "shapeType": "rectangle",
+                        "fillColor": "#ffffff",
+                        "transform": {"x": 0, "y": 0, "width": 100, "height": 100, "rotation": 0, "opacity": 1}
+                    },
+                    {
+                        "id": "expr-box",
+                        "trackId": "t0",
+                        "from": 0,
+                        "durationInFrames": 30,
+                        "type": "shape",
+                        "shapeType": "rectangle",
+                        "fillColor": "#00ff00",
+                        "transform": {"x": 0, "y": 0, "width": 100, "height": 100, "rotation": 0, "opacity": 1}
+                    }
+                ],
+                "transitions": [],
+                "keyframes": [
+                    {
+                        "itemId": "ctrl",
+                        "lanes": [{
+                            "property": "x",
+                            "keyframes": [{"frame": 0, "value": 10, "easing": "linear"}]
+                        }]
+                    },
+                    {
+                        "itemId": "link-box",
+                        "lanes": [],
+                        "links": [{
+                            "type": "link",
+                            "targetProperty": "x",
+                            "sourceItemId": "ctrl",
+                            "sourceProperty": "x",
+                            "enabled": true
+                        }]
+                    },
+                    {
+                        "itemId": "expr-box",
+                        "lanes": [],
+                        "expressions": [{
+                            "type": "expression",
+                            "targetProperty": "y",
+                            "source": "prop('ctrl', 'x') * 2",
+                            "enabled": true
+                        }]
+                    }
+                ],
+                "compositions": []
+            }
+        });
+        let p1 = Project::parse(&base_json.to_string()).expect("p1");
+        let mut p2 = p1.clone();
+        p2.timeline.keyframes.get_mut("ctrl").unwrap().lanes[0].keyframes[0].value =
+            editor_types::property::PropertyValue::Scalar(250.0);
+
+        let fp = HashMap::new();
+        let g1 = compile_render_graph(&p1, 0, (640, 360), 1, false, &fp).expect("g1");
+        let g2 = compile_render_graph(&p2, 0, (640, 360), 1, false, &fp).expect("g2");
+
+        let hash_for = |g: &RenderGraph, lid: &str| {
+            g.nodes
+                .iter()
+                .find(|n| matches!(&n.kind, RenderNodeKind::Layer { layer_id, .. } if layer_id == lid))
+                .expect("layer node")
+                .hash
+        };
+        assert_ne!(hash_for(&g1, "link-box"), hash_for(&g2, "link-box"));
+        assert_ne!(hash_for(&g1, "expr-box"), hash_for(&g2, "expr-box"));
     }
 }

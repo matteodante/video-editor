@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use super::{ChangeKind, Command, InverseOp, SessionDelta, SessionError};
 use crate::project::{Composition, Project, Timeline};
 
@@ -32,6 +34,8 @@ pub(super) fn exec(
                     duration_in_frames: *duration_in_frames,
                     width: *width,
                     height: *height,
+                    background: None,
+                    bus_audio_eq: None,
                 },
             );
             delta.changes.push(ChangeKind::Composition);
@@ -130,14 +134,72 @@ pub(super) fn exec(
             composition_id,
             patch_json,
         } => {
-            let snapshot = project.clone();
+            let mut touch_meta = false;
+            let mut touch_master = false;
+            let mut touch_eq = false;
+            let mut touch_root_tl = false;
+            let mut touched_comps = BTreeSet::new();
+            let parsed: serde_json::Value =
+                serde_json::from_str(patch_json).map_err(|e| SessionError::Parse {
+                    reason: format!("invalid patch JSON: {e}"),
+                })?;
+            if let Some(ops) = parsed.get("ops").and_then(serde_json::Value::as_array) {
+                for op in ops {
+                    let kind = op.get("op").and_then(serde_json::Value::as_str);
+                    if kind == Some("set") {
+                        match op.get("key").and_then(serde_json::Value::as_str) {
+                            Some("metadata") => touch_meta = true,
+                            Some("masterBusDb") => touch_master = true,
+                            Some("busAudioEq") => touch_eq = true,
+                            _ => touch_root_tl = true,
+                        }
+                    } else if let Some(cid) =
+                        op.get("composition").and_then(serde_json::Value::as_str)
+                    {
+                        touched_comps.insert(cid.to_owned());
+                    } else if op.get("in").and_then(serde_json::Value::as_str)
+                        == Some("compositions")
+                    {
+                        if let Some(cid) = op
+                            .get("id")
+                            .or_else(|| op.get("value").and_then(|v| v.get("id")))
+                            .and_then(serde_json::Value::as_str)
+                        {
+                            touched_comps.insert(cid.to_owned());
+                        }
+                    } else {
+                        touch_root_tl = true;
+                    }
+                }
+            }
+            let root_metadata = touch_meta.then_some((
+                project.width,
+                project.height,
+                project.fps,
+                project.background,
+            ));
+            let root_master_bus_db = touch_master.then_some(project.master_bus_db);
+            let root_bus_audio_eq = touch_eq.then(|| project.bus_audio_eq.clone());
+            let root_timeline = touch_root_tl.then(|| project.timeline.clone());
+            let compositions = touched_comps
+                .into_iter()
+                .map(|cid| {
+                    let prev = project.compositions.get(&cid).cloned();
+                    (cid, prev)
+                })
+                .collect();
+
             let (next, _) = crate::project::io::apply_compat_json_patch(project, None, patch_json)
                 .map_err(|e| SessionError::Parse { reason: e.0 })?;
             *project = next;
             delta.changes.push(ChangeKind::Items);
-            Ok(InverseOp::RestoreProjectSnapshot {
+            Ok(InverseOp::RestorePatchedSections {
                 composition_id: composition_id.clone(),
-                project: Box::new(snapshot),
+                root_metadata,
+                root_master_bus_db,
+                root_bus_audio_eq,
+                root_timeline,
+                compositions,
             })
         }
         _ => Err(SessionError::Invalid {
@@ -213,16 +275,38 @@ pub(super) fn apply_inverse(
                 affected_frame_ranges: Vec::new(),
             })
         }
-        InverseOp::RestoreProjectSnapshot {
+        InverseOp::RestorePatchedSections {
             composition_id,
-            project: old,
+            root_metadata,
+            root_master_bus_db,
+            root_bus_audio_eq,
+            root_timeline,
+            compositions,
         } => {
-            if let Some(cid) = composition_id
-                && let Some(old_comp) = old.compositions.get(cid)
-            {
-                project.compositions.insert(cid.clone(), old_comp.clone());
-            } else {
-                *project = (**old).clone();
+            if let Some((w, h, fps, bg)) = root_metadata {
+                project.width = *w;
+                project.height = *h;
+                project.fps = *fps;
+                project.background = *bg;
+            }
+            if let Some(db) = root_master_bus_db {
+                project.master_bus_db = *db;
+            }
+            if let Some(eq) = root_bus_audio_eq {
+                project.bus_audio_eq = eq.clone();
+            }
+            if let Some(tl) = root_timeline {
+                project.timeline = tl.clone();
+            }
+            for (cid, prev_comp) in compositions {
+                match prev_comp {
+                    Some(c) => {
+                        project.compositions.insert(cid.clone(), c.clone());
+                    }
+                    None => {
+                        project.compositions.remove(cid);
+                    }
+                }
             }
             Ok(SessionDelta {
                 revision: 0,

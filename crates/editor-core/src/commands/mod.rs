@@ -842,9 +842,13 @@ pub(crate) enum InverseOp {
         media_id: String,
         old_path: Option<String>,
     },
-    RestoreProjectSnapshot {
+    RestorePatchedSections {
         composition_id: Option<String>,
-        project: Box<Project>,
+        root_metadata: Option<(u32, u32, f64, [u8; 3])>,
+        root_master_bus_db: Option<f64>,
+        root_bus_audio_eq: Option<Option<crate::audio_dsp::AudioEqSettings>>,
+        root_timeline: Option<crate::project::Timeline>,
+        compositions: Vec<(String, Option<Composition>)>,
     },
 }
 
@@ -1040,7 +1044,7 @@ pub(crate) fn apply_inverse(
         | InverseOp::RestoreComposition { .. }
         | InverseOp::RestoreProjectMetadata { .. }
         | InverseOp::RestoreMediaPath { .. }
-        | InverseOp::RestoreProjectSnapshot { .. } => {
+        | InverseOp::RestorePatchedSections { .. } => {
             composition::apply_inverse(project, inv, delta_command)
         }
     }

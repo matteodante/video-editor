@@ -1905,3 +1905,68 @@ fn project_for_viewport_promotes_subcomposition_without_mutating_root() {
 
     assert!(project.project_for_viewport(Some("missing")).is_err());
 }
+
+#[test]
+fn project_for_viewport_applies_composition_background_and_bus_audio_eq() {
+    let raw = r##"{
+        "schemaVersion": "2.1",
+        "metadata": { "width": 1920, "height": 1080, "fps": 30, "backgroundColor": "#112233" },
+        "timeline": {
+            "tracks": [{ "id": "t0", "kind": "video", "visible": true, "order": 0, "items": [] }],
+            "items": [],
+            "transitions": [],
+            "keyframes": [],
+            "compositions": [
+                {
+                    "id": "comp-bg",
+                    "fps": 30,
+                    "width": 1080,
+                    "height": 1920,
+                    "durationInFrames": 60,
+                    "backgroundColor": "#445566",
+                    "busAudioEq": { "enabled": true, "lowGainDb": 3.5 },
+                    "tracks": [{ "id": "ct0", "kind": "video", "visible": true, "order": 0, "items": [] }],
+                    "items": [],
+                    "transitions": [],
+                    "keyframes": []
+                },
+                {
+                    "id": "comp-fallback",
+                    "fps": 30,
+                    "width": 800,
+                    "height": 600,
+                    "durationInFrames": 60,
+                    "tracks": [{ "id": "ct1", "kind": "video", "visible": true, "order": 0, "items": [] }],
+                    "items": [],
+                    "transitions": [],
+                    "keyframes": []
+                }
+            ]
+        }
+    }"##;
+
+    let project = Project::parse(raw).expect("parse");
+    let custom = project
+        .project_for_viewport(Some("comp-bg"))
+        .expect("custom");
+    assert_eq!(custom.background, [0x44, 0x55, 0x66]);
+    assert!(
+        custom
+            .bus_audio_eq
+            .as_ref()
+            .is_some_and(|eq| eq.enabled && (eq.low_gain_db - 3.5).abs() < 1e-6)
+    );
+
+    let fallback = project
+        .project_for_viewport(Some("comp-fallback"))
+        .expect("fallback");
+    assert_eq!(fallback.background, [0x11, 0x22, 0x33]);
+    assert!(fallback.bus_audio_eq.is_none());
+
+    let roundtrip = Project::parse(&project.to_json().expect("serialize")).expect("reparse");
+    assert_eq!(
+        roundtrip.compositions["comp-bg"].background,
+        Some([0x44, 0x55, 0x66])
+    );
+    assert!(roundtrip.compositions["comp-bg"].bus_audio_eq.is_some());
+}

@@ -92,6 +92,8 @@ pub struct Composition {
     pub duration_in_frames: i64,
     pub width: f64,
     pub height: f64,
+    pub background: Option<[u8; 3]>,
+    pub bus_audio_eq: Option<AudioEqSettings>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
