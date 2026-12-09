@@ -526,10 +526,10 @@ impl VectorBlur {
             }
             _ => false,
         };
-        let target = if encodes {
-            output.unwrap()
-        } else {
-            self.accumulator_view(device)
+        let target = match (encodes, output) {
+            (true, Some(out)) => out,
+            (false, _) => self.accumulator_view(device),
+            (true, None) => return Err("vector blur: missing output view".into()),
         };
         let half = if moving { sample.extent / 2.0 } else { 0.0 };
         let words = words_bytes(

@@ -21,6 +21,8 @@ use crate::export::{
 use crate::kits::{Effects, Texts, Transitions};
 use crate::lottie::LottieKit;
 use crate::playback::{Delivered, Playback, ProjectSetup};
+pub use crate::ram_cache::MemoryBudget;
+use crate::ram_cache::PreviewRamCache;
 use crate::retime::RetimePasses;
 use crate::scene::{ClipStageProvider, FrameDrawer, VideoKit, place};
 use crate::video::Videos;
@@ -70,6 +72,8 @@ pub struct EngineApi {
     color_spaces: Arc<ColorSpaceRegistry>,
     stage_provider: Option<Arc<dyn ClipStageProvider>>,
     stabilization_inspector: Option<Arc<dyn StabilizationInspector>>,
+    memory_budget: MemoryBudget,
+    active_ram_cache: std::sync::Mutex<Option<std::sync::Weak<std::sync::Mutex<PreviewRamCache>>>>,
 }
 
 impl EngineApi {
@@ -87,6 +91,8 @@ impl EngineApi {
             color_spaces: Arc::new(ColorSpaceRegistry::with_defaults()),
             stage_provider: None,
             stabilization_inspector: None,
+            memory_budget: MemoryBudget::default(),
+            active_ram_cache: std::sync::Mutex::new(None),
         }
     }
 
@@ -108,6 +114,8 @@ impl EngineApi {
             color_spaces: Arc::new(ColorSpaceRegistry::with_defaults()),
             stage_provider: None,
             stabilization_inspector: None,
+            memory_budget: MemoryBudget::default(),
+            active_ram_cache: std::sync::Mutex::new(None),
         })
     }
 
@@ -129,6 +137,8 @@ impl EngineApi {
             color_spaces: Arc::new(ColorSpaceRegistry::with_defaults()),
             stage_provider: None,
             stabilization_inspector: None,
+            memory_budget: MemoryBudget::default(),
+            active_ram_cache: std::sync::Mutex::new(None),
         })
     }
 
@@ -148,6 +158,15 @@ impl EngineApi {
     ) -> Self {
         self.stabilization_inspector = inspector;
         self
+    }
+
+    pub fn with_memory_budget(mut self, budget: MemoryBudget) -> Self {
+        self.memory_budget = budget;
+        self
+    }
+
+    pub fn memory_budget(&self) -> MemoryBudget {
+        self.memory_budget
     }
 
     pub fn session(&self) -> &Session {
@@ -237,7 +256,7 @@ impl EngineApi {
                 .entry(id.clone())
                 .or_insert_with(|| PathBuf::from(raw));
         }
-        Playback::spawn_project(
+        let playback = Playback::spawn_project_with_budget(
             gpu,
             ProjectSetup {
                 project: self.session.project().clone(),
@@ -247,9 +266,14 @@ impl EngineApi {
                 stage_provider: self.stage_provider.clone(),
             },
             presenter,
+            self.memory_budget,
             on_frame,
         )
-        .map_err(|e| format!("{e:?}"))
+        .map_err(|e| format!("{e:?}"))?;
+        if let Ok(mut slot) = self.active_ram_cache.lock() {
+            *slot = playback.ram_cache_handle().map(|c| Arc::downgrade(&c));
+        }
+        Ok(playback)
     }
 
     pub fn export(
@@ -267,9 +291,16 @@ impl EngineApi {
                 .entry(id.clone())
                 .or_insert_with(|| PathBuf::from(raw));
         }
+        let preview_ram_cache = self
+            .active_ram_cache
+            .lock()
+            .ok()
+            .and_then(|g| g.as_ref().and_then(|w| w.upgrade()));
         let hooks = ExportHooks {
             color_spaces: self.color_spaces.clone(),
             stage_provider: self.stage_provider.clone(),
+            memory_budget: Some(self.memory_budget),
+            preview_ram_cache,
         };
         export_project_with_hooks(
             gpu,

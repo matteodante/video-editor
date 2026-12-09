@@ -21,6 +21,9 @@ objc2-core-foundation.workspace = true
 objc2-core-video = { workspace = true, features = ["CVBase", "CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVPixelBufferIOSurface", "CVMetalTexture", "CVMetalTextureCache", "CVReturn", "objc2-metal", "objc2-io-surface"] }
 objc2-io-surface = { workspace = true, features = ["IOSurfaceRef", "IOSurfaceTypes", "objc2-core-foundation", "libc"] }
 
+[dev-dependencies]
+stateright = "0.31"
+
 [target.'cfg(windows)'.dependencies]
 wgpu-hal = { workspace = true, features = ["dx12"] }
 windows = { workspace = true, features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading", "Win32_System_Memory", "Win32_System_SystemServices", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Direct3D12", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common"] }

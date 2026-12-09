@@ -1,6 +1,128 @@
 use std::collections::HashMap;
 
-pub const DEFAULT_RAM_CACHE_BYTES: usize = 1536 * 1024 * 1024;
+const MIB: usize = 1024 * 1024;
+const GIB: u64 = 1024 * 1024 * 1024;
+
+/// Conservative default RAM preview cache ceiling (512 MiB, <= 768 MiB).
+const CONSERVATIVE_RAM_CACHE_BYTES: usize = 512 * MIB;
+
+/// Explicit memory ceilings for playback, decode, and GPU pooling.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MemoryBudget {
+    /// Ceiling for the YCbCr420 RAM preview cache in bytes.
+    pub ram_cache_bytes: usize,
+    /// Ceiling for decoded linear GPU frame cache in `Videos`.
+    pub video_frame_cache_bytes: usize,
+    /// Maximum concurrent open decoders in `Videos` during playback.
+    pub max_decoders: usize,
+    /// Maximum concurrent open decoders in `Videos` during export.
+    pub export_max_decoders: usize,
+    /// Maximum hardware decoder surfaces retained outside the decoder (`extra_hw_frames`).
+    pub decoder_surface_cap: usize,
+    /// Idle `TexturePool` byte ceiling during playback.
+    pub texture_pool_bytes: u64,
+    /// Idle `TexturePool` byte ceiling during export.
+    pub export_texture_pool_bytes: u64,
+    /// Retired frames before closing idle decoders during playback.
+    pub idle_decoder_frames: Option<usize>,
+    /// Retired frames before closing idle decoders during export.
+    pub export_idle_decoder_frames: usize,
+    /// Decoded GPU linear frame cache budget during export.
+    pub export_frame_cache_bytes: usize,
+}
+
+impl Default for MemoryBudget {
+    fn default() -> Self {
+        Self {
+            ram_cache_bytes: CONSERVATIVE_RAM_CACHE_BYTES,
+            video_frame_cache_bytes: 192 * MIB,
+            max_decoders: 5,
+            export_max_decoders: 3,
+            decoder_surface_cap: 2,
+            texture_pool_bytes: (320 * MIB) as u64,
+            export_texture_pool_bytes: (256 * MIB) as u64,
+            idle_decoder_frames: Some(24),
+            export_idle_decoder_frames: 12,
+            export_frame_cache_bytes: 64 * MIB,
+        }
+    }
+}
+
+impl MemoryBudget {
+    /// Derives bounded memory ceilings from host system RAM and/or GPU VRAM / unified working-set bytes.
+    pub fn for_host_bytes(total_ram_bytes: Option<u64>, vram_bytes: Option<u64>) -> Self {
+        let constrained_low = total_ram_bytes.is_some_and(|r| r <= 8 * GIB)
+            || vram_bytes.is_some_and(|v| v <= 6 * GIB);
+        if constrained_low {
+            return Self {
+                ram_cache_bytes: 256 * MIB,
+                video_frame_cache_bytes: 64 * MIB,
+                max_decoders: 3,
+                export_max_decoders: 2,
+                decoder_surface_cap: 1,
+                texture_pool_bytes: (192 * MIB) as u64,
+                export_texture_pool_bytes: (160 * MIB) as u64,
+                idle_decoder_frames: Some(12),
+                export_idle_decoder_frames: 8,
+                export_frame_cache_bytes: 0,
+            };
+        }
+
+        // 8 GB discrete VRAM or 16 GB Apple Silicon unified memory (~10.7 GB recommended working set).
+        let constrained_mid = total_ram_bytes.is_some_and(|r| r <= 16 * GIB)
+            || vram_bytes.is_some_and(|v| v <= 11 * GIB);
+        if constrained_mid {
+            return Self {
+                ram_cache_bytes: 384 * MIB,
+                video_frame_cache_bytes: 128 * MIB,
+                max_decoders: 4,
+                export_max_decoders: 3,
+                decoder_surface_cap: 2,
+                texture_pool_bytes: (256 * MIB) as u64,
+                export_texture_pool_bytes: (256 * MIB) as u64,
+                idle_decoder_frames: Some(20),
+                export_idle_decoder_frames: 10,
+                export_frame_cache_bytes: 64 * MIB,
+            };
+        }
+
+        if total_ram_bytes.is_some() || vram_bytes.is_some() {
+            return Self {
+                ram_cache_bytes: 768 * MIB,
+                video_frame_cache_bytes: 256 * MIB,
+                max_decoders: 6,
+                export_max_decoders: 4,
+                decoder_surface_cap: 2,
+                texture_pool_bytes: (384 * MIB) as u64,
+                export_texture_pool_bytes: (288 * MIB) as u64,
+                idle_decoder_frames: Some(30),
+                export_idle_decoder_frames: 15,
+                export_frame_cache_bytes: 128 * MIB,
+            };
+        }
+
+        Self::default()
+    }
+
+    /// Scales sub-budgets around a target RAM preview cache ceiling.
+    pub fn from_ceiling_bytes(ram_cache_bytes: usize) -> Self {
+        let clamped_ram = ram_cache_bytes.min(768 * MIB);
+        let mut budget = if clamped_ram <= 256 * MIB {
+            Self::for_host_bytes(Some(8 * GIB), None)
+        } else if clamped_ram <= 512 * MIB {
+            Self::for_host_bytes(Some(16 * GIB), None)
+        } else {
+            Self::for_host_bytes(Some(32 * GIB), Some(16 * GIB))
+        };
+        budget.ram_cache_bytes = clamped_ram;
+        budget
+    }
+
+    /// Adapts ceilings to the active GPU adapter / unified memory host.
+    pub fn for_gpu(gpu: &editor_gpu::device::Gpu) -> Self {
+        Self::for_host_bytes(None, gpu.memory_budget_hint_bytes())
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EvictPolicy {
@@ -252,6 +374,7 @@ impl PreviewRamCache {
             return;
         }
         self.entries.clear();
+        self.entries.shrink_to_fit();
         self.total_bytes = 0;
         self.bump_version();
     }
@@ -427,6 +550,28 @@ impl PreviewRamCache {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn memory_budget_scales_conservatively_across_host_tiers() {
+        let low = MemoryBudget::for_host_bytes(Some(8 * GIB), Some(6 * GIB));
+        assert!(low.ram_cache_bytes <= 256 * MIB);
+        assert!(low.max_decoders <= 4);
+        assert!(low.export_max_decoders <= 3);
+
+        let mid_vram = MemoryBudget::for_host_bytes(None, Some(8 * GIB));
+        assert!((256 * MIB..=512 * MIB).contains(&mid_vram.ram_cache_bytes));
+        assert!(mid_vram.texture_pool_bytes <= 256 * MIB as u64);
+
+        let mid_unified = MemoryBudget::for_host_bytes(Some(16 * GIB), Some(10 * GIB));
+        assert!((256 * MIB..=512 * MIB).contains(&mid_unified.ram_cache_bytes));
+
+        let high = MemoryBudget::for_host_bytes(Some(32 * GIB), Some(16 * GIB));
+        assert!(high.ram_cache_bytes <= 768 * MIB);
+        assert!(high.ram_cache_bytes > mid_vram.ram_cache_bytes);
+
+        let default_budget = MemoryBudget::default();
+        assert!(default_budget.ram_cache_bytes <= 768 * MIB);
+    }
 
     #[test]
     fn ycbcr420_round_trip_handles_even_and_odd_dimensions() {

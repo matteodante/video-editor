@@ -673,7 +673,9 @@ impl TextPainter {
     ) -> wgpu::TextureView {
         if let Some(pos) = self.depths.iter().position(|(k, _)| *k == (w, h)) {
             let entry = self.depths.remove(pos);
+            let view = entry.1.clone();
             self.depths.push(entry);
+            view
         } else {
             if self.depths.len() >= MAX_DEPTHS {
                 self.depths.remove(0);
@@ -685,9 +687,9 @@ impl TextPainter {
                     width: w,
                     height: h,
                 });
-            self.depths.push(((w, h), depth));
+            self.depths.push(((w, h), depth.clone()));
+            depth
         }
-        self.depths.last().expect("just inserted").1.clone()
     }
 
     fn render(
@@ -1240,11 +1242,9 @@ impl TextPainter {
                     ping[1].view(),
                     wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
                 );
+                let blurred_view = ping[1].view().clone();
                 keep_ping = Some(ping);
-                (
-                    keep_ping.as_ref().expect("just set")[1].view().clone(),
-                    0.0f32,
-                )
+                (blurred_view, 0.0f32)
             } else {
                 (cov.view().clone(), 1.0f32)
             };

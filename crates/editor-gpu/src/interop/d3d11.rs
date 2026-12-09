@@ -38,6 +38,15 @@ fn err(what: impl std::fmt::Display) -> ImportError {
     ImportError(what.to_string())
 }
 
+pub fn adapter_vram_bytes(adapter: &wgpu::Adapter) -> Option<u64> {
+    // SAFETY: only queries the DXGI adapter's description.
+    let hal = unsafe { adapter.as_hal::<Dx12>() }?;
+    let dxgi: IDXGIAdapter = hal.as_raw().cast().ok()?;
+    // SAFETY: GetDesc reads a POD adapter description.
+    let desc = unsafe { dxgi.GetDesc() }.ok()?;
+    Some(desc.DedicatedVideoMemory as u64)
+}
+
 pub fn device_removed_reason(device: &wgpu::Device) -> Option<String> {
     // SAFETY: only queries the device's state.
     let hal = unsafe { device.as_hal::<Dx12>() }?;
@@ -500,7 +509,12 @@ impl D3d11Bridge {
     }
 
     fn slot(&self, format: PixelFormat, size: (u32, u32)) -> Result<SharedSlot, ImportError> {
-        if let Some(slot) = self.pool.lock().unwrap().take(format, size) {
+        if let Some(slot) = self
+            .pool
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take(format, size)
+        {
             return Ok(slot);
         }
         let (dxgi, wgpu_format): (DXGI_FORMAT, _) = match format {
@@ -646,10 +660,20 @@ impl D3d11Bridge {
         let texture = slot.texture.clone();
         let (luma, chroma) = match info.format {
             PixelFormat::Nv12 => (wgpu::TextureFormat::R8Unorm, wgpu::TextureFormat::Rg8Unorm),
-            PixelFormat::P010 => (
-                wgpu::TextureFormat::R16Unorm,
-                wgpu::TextureFormat::Rg16Unorm,
-            ),
+            PixelFormat::P010 => {
+                if self
+                    .device
+                    .features()
+                    .contains(wgpu::Features::TEXTURE_FORMAT_16BIT_NORM)
+                {
+                    (
+                        wgpu::TextureFormat::R16Unorm,
+                        wgpu::TextureFormat::Rg16Unorm,
+                    )
+                } else {
+                    (wgpu::TextureFormat::R16Uint, wgpu::TextureFormat::Rg16Uint)
+                }
+            }
             PixelFormat::P210 => {
                 return Err(ImportError(
                     "D3D11 hardware interop does not support P210 yet".into(),

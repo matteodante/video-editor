@@ -1409,6 +1409,7 @@ pub fn start_export(req: ExportJobRequestJs) -> Result<String> {
     let hooks = ExportHooks {
         color_spaces: registered_color_spaces(),
         stage_provider: registered_stage_provider(),
+        ..Default::default()
     };
     let options = ExportOptions {
         codec,

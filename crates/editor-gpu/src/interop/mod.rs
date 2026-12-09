@@ -91,7 +91,14 @@ impl Importer {
             };
         use wgpu::TextureFormat as F;
         let (luma_format, chroma_format) = if wide {
-            (F::R16Unorm, F::Rg16Unorm)
+            if device
+                .features()
+                .contains(wgpu::Features::TEXTURE_FORMAT_16BIT_NORM)
+            {
+                (F::R16Unorm, F::Rg16Unorm)
+            } else {
+                (F::R16Uint, F::Rg16Uint)
+            }
         } else {
             (F::R8Unorm, F::Rg8Unorm)
         };

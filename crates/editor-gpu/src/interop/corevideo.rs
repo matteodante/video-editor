@@ -99,6 +99,12 @@ pub fn device_allocated_bytes(device: &wgpu::Device) -> Option<u64> {
     Some(hal.raw_device().currentAllocatedSize() as u64)
 }
 
+pub fn device_recommended_working_set(device: &wgpu::Device) -> Option<u64> {
+    // SAFETY: the raw device is only read.
+    let hal = unsafe { device.as_hal::<Metal>() }?;
+    Some(hal.raw_device().recommendedMaxWorkingSetSize() as u64)
+}
+
 pub struct CoreVideoImporter {
     cache: Held<CVMetalTextureCache>,
     writable: bool,
@@ -173,7 +179,11 @@ impl CoreVideoImporter {
         // Read: normalized views, sampled. Written (an encoder's buffer): unsigned-integer views of the same planes,
         // which every backend can render into (wgpu 30 does not render into R16Unorm on Metal), carrying the codes as
         // stored (P010: the 10-bit code << 6) with no normalization.
-        let (luma, chroma) = match (info.format, code, self.writable) {
+        let use_uint16 = self.writable
+            || !device
+                .features()
+                .contains(wgpu::Features::TEXTURE_FORMAT_16BIT_NORM);
+        let (luma, chroma) = match (info.format, code, use_uint16) {
             (PixelFormat::Nv12, NV12_VIDEO | NV12_FULL, false) => (
                 (MTLPixelFormat::R8Unorm, wgpu::TextureFormat::R8Unorm),
                 (MTLPixelFormat::RG8Unorm, wgpu::TextureFormat::Rg8Unorm),

@@ -1,4 +1,6 @@
-use crate::source::{Advance, Forward, Frame, Policy, backend_for, import, open_at};
+use crate::source::{
+    Advance, Forward, Frame, Policy, backend_for, import, open_at_with_surface_cap,
+};
 use editor_gpu::color::{Conversion, YuvToLinear};
 use editor_gpu::compositing::Picture;
 use editor_gpu::interop::{FrameLease, Importer};
@@ -13,9 +15,11 @@ use std::thread::JoinHandle;
 
 pub type Convert<'a> = dyn Fn(PixelFormat, ColorInfo) -> Result<Conversion, String> + 'a;
 
-pub const DEFAULT_MAX_DECODERS: usize = 8;
+pub const DEFAULT_MAX_DECODERS: usize = 6;
 
-pub const DEFAULT_FRAME_CACHE_BYTES: usize = 256 * 1024 * 1024;
+pub const DEFAULT_FRAME_CACHE_BYTES: usize = 192 * 1024 * 1024;
+
+pub const DEFAULT_DECODER_SURFACE_CAP: usize = 2;
 
 pub const FRAME_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
@@ -100,7 +104,7 @@ struct LookaheadWorker {
 }
 
 impl LookaheadWorker {
-    fn new(backend: Backend, policy: Policy) -> Self {
+    fn new(backend: Backend, policy: Policy, surface_cap: usize) -> Self {
         let shared = Arc::new((Mutex::new(LookaheadState::default()), Condvar::new()));
         let thread_shared = Arc::clone(&shared);
         let thread = std::thread::Builder::new()
@@ -122,7 +126,13 @@ impl LookaheadWorker {
                         st.in_flight.insert(job.key.clone());
                         job
                     };
-                    let opened = open_at(backend.clone(), &job.path, policy, job.start_seconds);
+                    let opened = open_at_with_surface_cap(
+                        backend.clone(),
+                        &job.path,
+                        policy,
+                        job.start_seconds,
+                        surface_cap,
+                    );
                     let mut st = lock.lock().unwrap();
                     st.in_flight.remove(&job.key);
                     if st.stop {
@@ -241,6 +251,7 @@ pub struct Videos<'a> {
     preview_size: Option<(u32, u32)>,
     decoders: RefCell<HashMap<String, Stream>>,
     max_decoders: usize,
+    decoder_surface_cap: usize,
     frame_cache: RefCell<Vec<CachedFrame>>,
     cache_bytes: Cell<usize>,
     max_cache_bytes: usize,
@@ -278,6 +289,7 @@ impl<'a> Videos<'a> {
             preview_size: None,
             decoders: RefCell::new(HashMap::new()),
             max_decoders: DEFAULT_MAX_DECODERS,
+            decoder_surface_cap: DEFAULT_DECODER_SURFACE_CAP,
             frame_cache: RefCell::new(Vec::new()),
             cache_bytes: Cell::new(0),
             max_cache_bytes: DEFAULT_FRAME_CACHE_BYTES,
@@ -377,6 +389,11 @@ impl<'a> Videos<'a> {
         self
     }
 
+    pub fn with_decoder_surface_cap(mut self, cap: usize) -> Self {
+        self.decoder_surface_cap = cap.max(1);
+        self
+    }
+
     pub fn with_frame_cache_bytes(mut self, bytes: usize) -> Self {
         self.max_cache_bytes = bytes;
         self
@@ -433,8 +450,13 @@ impl<'a> Videos<'a> {
             return;
         }
         let mut worker_slot = self.lookahead.borrow_mut();
-        let worker = worker_slot
-            .get_or_insert_with(|| LookaheadWorker::new(backend_for(self.importer), self.policy));
+        let worker = worker_slot.get_or_insert_with(|| {
+            LookaheadWorker::new(
+                backend_for(self.importer),
+                self.policy,
+                self.decoder_surface_cap,
+            )
+        });
         for (key, path, start_seconds) in jobs {
             worker.enqueue(key, path, start_seconds);
         }
@@ -697,6 +719,7 @@ impl<'a> Videos<'a> {
         }
 
         if let Some(cached) = self.cache_lookup(cache_key, seconds) {
+            self.close_idle_decoders_on_hit();
             return Ok(Some(cached));
         }
 
@@ -747,9 +770,14 @@ impl<'a> Videos<'a> {
             } else {
                 let file_path =
                     file.ok_or_else(|| format!("the media `{cache_key}` has no file"))?;
-                let (forward, shown) =
-                    open_at(backend_for(self.importer), file_path, self.policy, seconds)
-                        .map_err(|e| format!("{}: {e}", file_path.display()))?;
+                let (forward, shown) = open_at_with_surface_cap(
+                    backend_for(self.importer),
+                    file_path,
+                    self.policy,
+                    seconds,
+                    self.decoder_surface_cap,
+                )
+                .map_err(|e| format!("{}: {e}", file_path.display()))?;
                 streams.insert(
                     key.clone(),
                     Stream {
@@ -918,6 +946,53 @@ impl<'a> Videos<'a> {
         Ok(Some(frame))
     }
 
+    fn evict_decoders_idle_since(&self, since: u64) {
+        let mut streams = self.decoders.borrow_mut();
+        let idle: Vec<String> = streams
+            .iter()
+            .filter(|(_, s)| s.last_used <= since)
+            .map(|(k, _)| k.clone())
+            .collect();
+        for key in idle {
+            if let Some(stream) = streams.remove(&key) {
+                self.close_stream(stream);
+            }
+        }
+    }
+
+    fn close_idle_decoders_on_hit(&self) {
+        let Some(frames) = self.idle_close else {
+            return;
+        };
+        let marks = self.retire_marks.borrow();
+        let since = if marks.len() >= frames {
+            marks.front().copied()
+        } else if marks.is_empty() {
+            Some(self.clock.get().saturating_sub(frames as u64))
+        } else {
+            None
+        };
+        drop(marks);
+        if let Some(since) = since {
+            self.evict_decoders_idle_since(since);
+        }
+    }
+
+    /// Advances the idle decoder window by one frame and closes decoders that
+    /// have not been used within `idle_close` frames.
+    pub fn close_idle_decoders(&self) {
+        if let Some(frames) = self.idle_close {
+            let mut marks = self.retire_marks.borrow_mut();
+            marks.push_back(self.clock.get());
+            if marks.len() > frames
+                && let Some(since) = marks.pop_front()
+            {
+                drop(marks);
+                self.evict_decoders_idle_since(since);
+            }
+        }
+    }
+
     pub fn retire(&self, queue: &wgpu::Queue) {
         for lease in self.pending.borrow_mut().drain(..) {
             lease.retire(queue);
@@ -931,25 +1006,7 @@ impl<'a> Videos<'a> {
         for cached in self.frame_cache.borrow_mut().iter_mut() {
             cached.fresh = false;
         }
-        if let Some(frames) = self.idle_close {
-            let mut marks = self.retire_marks.borrow_mut();
-            marks.push_back(self.clock.get());
-            if marks.len() > frames
-                && let Some(since) = marks.pop_front()
-            {
-                let mut streams = self.decoders.borrow_mut();
-                let idle: Vec<String> = streams
-                    .iter()
-                    .filter(|(_, s)| s.last_used <= since)
-                    .map(|(k, _)| k.clone())
-                    .collect();
-                for key in idle {
-                    if let Some(stream) = streams.remove(&key) {
-                        self.close_stream(stream);
-                    }
-                }
-            }
-        }
+        self.close_idle_decoders();
     }
 
     pub fn abandon(&self) {
@@ -1293,5 +1350,52 @@ mod tests {
         videos.retire(&gpu.queue);
         assert_eq!(videos.prewarm_hits(), 2);
         assert_eq!(videos.open_decoder_count(), 3);
+    }
+
+    #[test]
+    fn cache_hits_close_idle_decoders_after_idle_window() {
+        let gpu = Gpu::new(false).expect("GPU");
+        let importer = Importer::new(&gpu).expect("importer");
+        let clip = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/testsrc2-256x144-30fps.mp4");
+        let videos = Videos::new(
+            &gpu.device,
+            &gpu.queue,
+            &importer,
+            HashMap::from([("m".into(), clip)]),
+        )
+        .with_idle_close(1)
+        .with_frame_cache_bytes(1024 * 1024);
+
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        assert!(
+            videos
+                .frame(&mut enc, "layer-1", "m", 0.0)
+                .expect("decode")
+                .is_some()
+        );
+        gpu.queue.submit([enc.finish()]);
+        videos.retire(&gpu.queue);
+        assert_eq!(videos.open_decoder_count(), 1);
+
+        // Serve subsequent frames purely from frame_cache without calling retire().
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        assert!(
+            videos
+                .frame(&mut enc, "layer-1", "m", 0.0)
+                .expect("cache hit 1")
+                .is_some()
+        );
+        videos.retire(&gpu.queue);
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        assert!(
+            videos
+                .frame(&mut enc, "layer-1", "m", 0.0)
+                .expect("cache hit 2")
+                .is_some()
+        );
+        assert_eq!(videos.cache_hits(), 2);
+        assert_eq!(videos.open_decoder_count(), 0);
+        drop(enc);
     }
 }

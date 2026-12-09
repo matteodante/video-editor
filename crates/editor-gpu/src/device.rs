@@ -98,15 +98,18 @@ fn find_adapter(validation: bool) -> Result<(wgpu::Instance, wgpu::Adapter), Str
 impl Gpu {
     pub fn new(validation: bool) -> Result<Self, String> {
         let mut cached = ADAPTER.lock().unwrap_or_else(|e| e.into_inner());
-        let (validation, reused) = match cached.as_ref() {
-            Some((first, _, _)) => (*first, true),
-            None => (validation, false),
+        let (validation, existing) = match cached.as_ref() {
+            Some((first, _, adapter)) => (*first, Some(adapter.clone())),
+            None => (validation, None),
         };
-        if !reused {
-            let (instance, adapter) = find_adapter(validation)?;
-            *cached = Some((validation, instance, adapter));
-        }
-        let adapter = cached.as_ref().map(|(_, _, a)| a.clone()).unwrap();
+        let (adapter, reused) = match existing {
+            Some(adapter) => (adapter, true),
+            None => {
+                let (instance, adapter) = find_adapter(validation)?;
+                *cached = Some((validation, instance, adapter.clone()));
+                (adapter, false)
+            }
+        };
         match Self::on(adapter) {
             Err(_) if reused => {
                 let (instance, adapter) = find_adapter(validation)?;
@@ -149,19 +152,33 @@ impl Gpu {
             .is_some_and(|current| current.lost.load(Ordering::Acquire))
     }
 
+    pub fn supports_16bit_norm(&self) -> bool {
+        self.device
+            .features()
+            .contains(wgpu::Features::TEXTURE_FORMAT_16BIT_NORM)
+    }
+
+    pub fn memory_budget_hint_bytes(&self) -> Option<u64> {
+        #[cfg(target_os = "macos")]
+        return crate::interop::corevideo::device_recommended_working_set(&self.device);
+        #[cfg(windows)]
+        return crate::interop::d3d11::adapter_vram_bytes(&self.adapter);
+        #[cfg(not(any(target_os = "macos", windows)))]
+        {
+            None
+        }
+    }
+
     fn on(adapter: wgpu::Adapter) -> Result<Self, String> {
         let info = adapter.get_info();
-        let needed = wgpu::Features::TEXTURE_FORMAT_16BIT_NORM;
-        if !adapter.features().contains(needed) {
-            return Err(format!("{} lacks {needed:?}", info.name));
-        }
         let optional = adapter.features()
-            & (wgpu::Features::FLOAT32_BLENDABLE
+            & (wgpu::Features::TEXTURE_FORMAT_16BIT_NORM
+                | wgpu::Features::FLOAT32_BLENDABLE
                 | wgpu::Features::TEXTURE_FORMAT_NV12
                 | wgpu::Features::TEXTURE_FORMAT_P010);
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("editor-gpu"),
-            required_features: needed | optional,
+            required_features: optional,
             ..Default::default()
         }))
         .map_err(|e| format!("request_device: {e}"))?;

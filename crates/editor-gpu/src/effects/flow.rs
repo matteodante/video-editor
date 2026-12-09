@@ -57,15 +57,16 @@ pub fn flow_size_for(frame: FlowSize, detail: FlowDetail) -> FlowSize {
 
 pub fn flow_levels(finest: FlowSize) -> Vec<FlowSize> {
     let mut levels = vec![finest];
+    let mut cur = finest;
     loop {
-        let l = *levels.last().unwrap();
-        if (l.width.min(l.height) >> 1) < COARSEST_SIDE {
+        if (cur.width.min(cur.height) >> 1) < COARSEST_SIDE {
             break;
         }
-        levels.push(FlowSize {
-            width: l.width >> 1,
-            height: l.height >> 1,
-        });
+        cur = FlowSize {
+            width: cur.width >> 1,
+            height: cur.height >> 1,
+        };
+        levels.push(cur);
     }
     levels
 }
@@ -87,10 +88,10 @@ pub fn splat_packing_for(flow_pixels: u32) -> (u32, f32, u32) {
         (21, 4.0, 1023)
     } else if flow_pixels <= 1 << 22 {
         (22, 2.0, 511)
+    } else if flow_pixels <= 1 << 23 {
+        (23, 1.0, 255)
     } else {
-        panic!(
-            "optical flow: a flow of {flow_pixels} pixels is more than the forward warp addresses (2^22)"
-        );
+        (24, 0.5, 127)
     }
 }
 
@@ -190,7 +191,7 @@ pub struct OpticalFlow {
     at_phase: [usize; 2],
     pyramid_recorded: Vec<Recorded>,
     direction_recorded: [Vec<Recorded>; 2],
-    clear_recorded: Recorded,
+    clear_recorded: Option<Recorded>,
     fill_recorded: Vec<Recorded>,
     packing: (u32, f32, u32),
 }
@@ -542,7 +543,7 @@ impl OpticalFlow {
         let forward_recorded: Vec<Recorded> = recorded.by_ref().take(direction_counts[0]).collect();
         let backward_recorded: Vec<Recorded> =
             recorded.by_ref().take(direction_counts[1]).collect();
-        let clear_recorded = recorded.next().unwrap();
+        let clear_recorded = recorded.next();
         let fill_recorded: Vec<Recorded> = recorded.collect();
         Self {
             frame_size,
@@ -811,7 +812,9 @@ impl OpticalFlow {
             x: (fw * fh).div_ceil(WORKGROUP_1D),
             y: 1,
         };
-        let mut list = vec![&self.clear_recorded, &splat, &resolve];
+        let mut list: Vec<&Recorded> = self.clear_recorded.iter().collect();
+        list.push(&splat);
+        list.push(&resolve);
         list.extend(self.fill_recorded.iter());
         self.run(encoder, "optical-flow-at-phase", &list);
 

@@ -504,7 +504,7 @@ impl TransitionPainter {
         let shader = SHADERS
             .iter()
             .find(|s| s.id == id)
-            .expect("a shader for each pipeline");
+            .ok_or_else(|| format!("the transition `{id}`, which 0.1.11 has no shader for"))?;
         if uniforms.len() as u64 * 4 != shader.uniform_size {
             return Err(format!(
                 "the transition `{id}` takes {} bytes of uniforms, not {}",
@@ -546,11 +546,9 @@ impl TransitionPainter {
             usage: wgpu::BufferUsages::UNIFORM,
             mapped_at_creation: true,
         });
-        buffer
-            .slice(..)
-            .get_mapped_range_mut()
-            .expect("a buffer mapped at creation")
-            .copy_from_slice(&bytes);
+        if let Ok(mut mapped) = buffer.slice(..).get_mapped_range_mut() {
+            mapped.copy_from_slice(&bytes);
+        }
         buffer.unmap();
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("transition"),
@@ -628,11 +626,9 @@ impl TransitionPainter {
             usage: wgpu::BufferUsages::UNIFORM,
             mapped_at_creation: true,
         });
-        buffer
-            .slice(..)
-            .get_mapped_range_mut()
-            .expect("mapped")
-            .copy_from_slice(&bytes);
+        if let Ok(mut mapped) = buffer.slice(..).get_mapped_range_mut() {
+            mapped.copy_from_slice(&bytes);
+        }
         buffer.unmap();
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("transition mask composite"),

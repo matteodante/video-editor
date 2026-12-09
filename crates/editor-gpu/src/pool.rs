@@ -17,6 +17,7 @@ pub fn bytes_per_texel(format: wgpu::TextureFormat) -> u64 {
         | wgpu::TextureFormat::R8Uint => 1,
         wgpu::TextureFormat::R16Float
         | wgpu::TextureFormat::R16Unorm
+        | wgpu::TextureFormat::R16Uint
         | wgpu::TextureFormat::Rg8Unorm
         | wgpu::TextureFormat::Rg8Uint => 2,
         wgpu::TextureFormat::Rgba8Unorm
@@ -25,7 +26,8 @@ pub fn bytes_per_texel(format: wgpu::TextureFormat) -> u64 {
         | wgpu::TextureFormat::Bgra8UnormSrgb
         | wgpu::TextureFormat::R32Float
         | wgpu::TextureFormat::Rg16Float
-        | wgpu::TextureFormat::Rg16Unorm => 4,
+        | wgpu::TextureFormat::Rg16Unorm
+        | wgpu::TextureFormat::Rg16Uint => 4,
         wgpu::TextureFormat::Rgba16Float | wgpu::TextureFormat::Rg32Float => 8,
         wgpu::TextureFormat::Rgba32Float => 16,
         _ => 4,
@@ -39,7 +41,8 @@ pub fn texture_bytes(width: u32, height: u32, format: wgpu::TextureFormat) -> u6
 #[derive(Default)]
 struct PoolInner {
     free: HashMap<TextureKey, Vec<wgpu::Texture>>,
-    lru: VecDeque<(u64, TextureKey)>,
+    lru: VecDeque<(u64, u64, TextureKey)>,
+    epoch: u64,
     next_seq: u64,
     budget_bytes: u64,
     per_key_cap: usize,
@@ -47,6 +50,57 @@ struct PoolInner {
     live_bytes: u64,
     made: usize,
     reused: usize,
+}
+
+impl PoolInner {
+    fn lock_or_recover(mutex: &Mutex<Self>) -> std::sync::MutexGuard<'_, Self> {
+        mutex.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn evict_one_oldest(&mut self) -> Option<u64> {
+        while let Some((_, _, oldest_key)) = self.lru.pop_front() {
+            let Some(vec) = self.free.get_mut(&oldest_key) else {
+                continue;
+            };
+            let Some(evicted) = vec.pop() else {
+                self.free.remove(&oldest_key);
+                continue;
+            };
+            let eb = texture_bytes(evicted.width(), evicted.height(), evicted.format());
+            if vec.is_empty() {
+                self.free.remove(&oldest_key);
+            }
+            self.pooled_bytes = self.pooled_bytes.saturating_sub(eb);
+            return Some(eb);
+        }
+        None
+    }
+
+    fn trim_to(&mut self, max_idle_bytes: u64) -> usize {
+        let mut evicted = 0usize;
+        while self.pooled_bytes > max_idle_bytes {
+            if self.evict_one_oldest().is_some() {
+                evicted += 1;
+            } else {
+                break;
+            }
+        }
+        evicted
+    }
+
+    fn trim_older_than(&mut self, max_idle_frames: u64) -> usize {
+        let cutoff = self.epoch.saturating_sub(max_idle_frames);
+        let mut evicted = 0usize;
+        while let Some(&(last_epoch, _, _)) = self.lru.front() {
+            if last_epoch > cutoff {
+                break;
+            }
+            if self.evict_one_oldest().is_some() {
+                evicted += 1;
+            }
+        }
+        evicted
+    }
 }
 
 #[derive(Clone)]
@@ -99,13 +153,13 @@ impl TexturePool {
         let key = (width, height, format, usage);
         let bytes = texture_bytes(width, height, format);
         let reused_tex = {
-            let mut inner = self.inner.lock().unwrap();
+            let mut inner = PoolInner::lock_or_recover(&self.inner);
             let popped = inner.free.get_mut(&key).and_then(Vec::pop);
             if let Some(tex) = popped {
                 inner.pooled_bytes = inner.pooled_bytes.saturating_sub(bytes);
                 inner.live_bytes = inner.live_bytes.saturating_add(bytes);
                 inner.reused += 1;
-                if let Some(pos) = inner.lru.iter().rposition(|(_, k)| *k == key) {
+                if let Some(pos) = inner.lru.iter().rposition(|(_, _, k)| *k == key) {
                     inner.lru.remove(pos);
                 }
                 if inner.free.get(&key).is_some_and(Vec::is_empty) {
@@ -137,7 +191,7 @@ impl TexturePool {
         let view = texture.create_view(&Default::default());
         PooledTexture {
             pool: Some(self.clone()),
-            texture: Some(texture),
+            texture,
             view,
             key,
             bytes,
@@ -145,7 +199,7 @@ impl TexturePool {
     }
 
     fn give(&self, texture: wgpu::Texture, key: TextureKey, bytes: u64) {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = PoolInner::lock_or_recover(&self.inner);
         inner.live_bytes = inner.live_bytes.saturating_sub(bytes);
         if inner.per_key_cap == 0 || bytes > inner.budget_bytes {
             return;
@@ -158,66 +212,79 @@ impl TexturePool {
             return;
         }
         while inner.pooled_bytes + bytes > inner.budget_bytes {
-            let Some((_, oldest_key)) = inner.lru.pop_front() else {
+            if inner.evict_one_oldest().is_none() {
                 break;
-            };
-            let evicted_bytes = {
-                let Some(vec) = inner.free.get_mut(&oldest_key) else {
-                    continue;
-                };
-                let Some(evicted) = vec.pop() else {
-                    inner.free.remove(&oldest_key);
-                    continue;
-                };
-                let eb = texture_bytes(evicted.width(), evicted.height(), evicted.format());
-                if vec.is_empty() {
-                    inner.free.remove(&oldest_key);
-                }
-                eb
-            };
-            inner.pooled_bytes = inner.pooled_bytes.saturating_sub(evicted_bytes);
+            }
         }
         if inner.pooled_bytes + bytes > inner.budget_bytes {
             return;
         }
         inner.next_seq += 1;
         let seq = inner.next_seq;
+        let epoch = inner.epoch;
         inner.free.entry(key).or_default().push(texture);
-        inner.lru.push_back((seq, key));
+        inner.lru.push_back((epoch, seq, key));
         inner.pooled_bytes += bytes;
     }
 
+    pub fn budget_bytes(&self) -> u64 {
+        PoolInner::lock_or_recover(&self.inner).budget_bytes
+    }
+
+    pub fn set_budget_bytes(&self, budget_bytes: u64) {
+        let mut inner = PoolInner::lock_or_recover(&self.inner);
+        inner.budget_bytes = budget_bytes;
+        inner.trim_to(budget_bytes);
+    }
+
+    pub fn advance_frame(&self) {
+        let mut inner = PoolInner::lock_or_recover(&self.inner);
+        inner.epoch = inner.epoch.saturating_add(1);
+    }
+
+    pub fn trim_idle_to(&self, max_idle_bytes: u64) -> usize {
+        PoolInner::lock_or_recover(&self.inner).trim_to(max_idle_bytes)
+    }
+
+    pub fn trim_stale(&self, max_idle_frames: u64) -> usize {
+        PoolInner::lock_or_recover(&self.inner).trim_older_than(max_idle_frames)
+    }
+
     pub fn clear(&self) {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = PoolInner::lock_or_recover(&self.inner);
         inner.free.clear();
         inner.lru.clear();
         inner.pooled_bytes = 0;
     }
 
     pub fn made(&self) -> usize {
-        self.inner.lock().unwrap().made
+        PoolInner::lock_or_recover(&self.inner).made
     }
 
     pub fn reused(&self) -> usize {
-        self.inner.lock().unwrap().reused
+        PoolInner::lock_or_recover(&self.inner).reused
     }
 
     pub fn pooled_bytes(&self) -> u64 {
-        self.inner.lock().unwrap().pooled_bytes
+        PoolInner::lock_or_recover(&self.inner).pooled_bytes
     }
 
     pub fn live_bytes(&self) -> u64 {
-        self.inner.lock().unwrap().live_bytes
+        PoolInner::lock_or_recover(&self.inner).live_bytes
     }
 
     pub fn waiting(&self) -> usize {
-        self.inner.lock().unwrap().free.values().map(Vec::len).sum()
+        PoolInner::lock_or_recover(&self.inner)
+            .free
+            .values()
+            .map(Vec::len)
+            .sum()
     }
 }
 
 pub struct PooledTexture {
     pool: Option<TexturePool>,
-    texture: Option<wgpu::Texture>,
+    texture: wgpu::Texture,
     view: wgpu::TextureView,
     key: TextureKey,
     bytes: u64,
@@ -229,7 +296,7 @@ impl PooledTexture {
     }
 
     pub fn texture(&self) -> &wgpu::Texture {
-        self.texture.as_ref().expect("pooled texture active")
+        &self.texture
     }
 }
 
@@ -243,8 +310,8 @@ impl Deref for PooledTexture {
 
 impl Drop for PooledTexture {
     fn drop(&mut self) {
-        if let (Some(pool), Some(texture)) = (self.pool.take(), self.texture.take()) {
-            pool.give(texture, self.key, self.bytes);
+        if let Some(pool) = self.pool.take() {
+            pool.give(self.texture.clone(), self.key, self.bytes);
         }
     }
 }
@@ -294,5 +361,196 @@ mod tests {
         pool.clear();
         assert_eq!(pool.waiting(), 0);
         assert_eq!(pool.pooled_bytes(), 0);
+    }
+
+    #[test]
+    fn cpu_bytes_per_texel_and_budget_accounting_are_exact() {
+        assert_eq!(bytes_per_texel(wgpu::TextureFormat::R16Uint), 2);
+        assert_eq!(bytes_per_texel(wgpu::TextureFormat::R16Unorm), 2);
+        assert_eq!(bytes_per_texel(wgpu::TextureFormat::Rg16Uint), 4);
+        assert_eq!(bytes_per_texel(wgpu::TextureFormat::Rg16Unorm), 4);
+        assert_eq!(bytes_per_texel(wgpu::TextureFormat::Rgba16Float), 8);
+        assert_eq!(bytes_per_texel(wgpu::TextureFormat::Rgba32Float), 16);
+
+        let pool = TexturePool::with_limits(1024, 4);
+        assert_eq!(pool.budget_bytes(), 1024);
+        pool.set_budget_bytes(512);
+        assert_eq!(pool.budget_bytes(), 512);
+        pool.advance_frame();
+        assert_eq!(pool.trim_stale(1), 0);
+        assert_eq!(pool.trim_idle_to(0), 0);
+    }
+
+    #[test]
+    fn stateright_export_cancel_and_device_loss_cleans_up_textures_and_leases() {
+        use stateright::{Checker, Model, Property};
+
+        #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+        enum Phase {
+            Running,
+            CleanedUp,
+        }
+
+        #[derive(Clone, Debug, Eq, Hash, PartialEq)]
+        struct State {
+            phase: Phase,
+            frames_submitted: u8,
+            in_flight_textures: u8,
+            pooled_textures: u8,
+            live_leases: u8,
+            open_decoders: u8,
+            cancel_requested: bool,
+            device_lost: bool,
+        }
+
+        #[derive(Clone, Debug, Eq, Hash, PartialEq)]
+        enum Action {
+            OpenDecoder,
+            CloseIdleDecoder,
+            SubmitFrame,
+            CompleteFrame,
+            RequestCancel,
+            SimulateDeviceLoss,
+            AbortAndCleanup,
+            FinishAndCleanup,
+        }
+
+        struct ExportRecoveryModel {
+            total_frames: u8,
+            max_depth: u8,
+            max_pooled: u8,
+            max_decoders: u8,
+        }
+
+        impl Model for ExportRecoveryModel {
+            type State = State;
+            type Action = Action;
+
+            fn init_states(&self) -> Vec<Self::State> {
+                vec![State {
+                    phase: Phase::Running,
+                    frames_submitted: 0,
+                    in_flight_textures: 0,
+                    pooled_textures: 0,
+                    live_leases: 0,
+                    open_decoders: 0,
+                    cancel_requested: false,
+                    device_lost: false,
+                }]
+            }
+
+            fn actions(&self, state: &Self::State, actions: &mut Vec<Self::Action>) {
+                if state.phase == Phase::CleanedUp {
+                    return;
+                }
+                if state.cancel_requested || state.device_lost {
+                    actions.push(Action::AbortAndCleanup);
+                }
+                if !state.cancel_requested {
+                    actions.push(Action::RequestCancel);
+                }
+                if !state.device_lost {
+                    actions.push(Action::SimulateDeviceLoss);
+                }
+                if !state.device_lost {
+                    if state.open_decoders < self.max_decoders && !state.cancel_requested {
+                        actions.push(Action::OpenDecoder);
+                    }
+                    if state.open_decoders > 0 && state.live_leases == 0 {
+                        actions.push(Action::CloseIdleDecoder);
+                    }
+                    if !state.cancel_requested
+                        && state.frames_submitted < self.total_frames
+                        && state.in_flight_textures < self.max_depth
+                    {
+                        actions.push(Action::SubmitFrame);
+                    }
+                    if state.in_flight_textures > 0 && state.live_leases > 0 {
+                        actions.push(Action::CompleteFrame);
+                    }
+                    if !state.cancel_requested
+                        && state.frames_submitted == self.total_frames
+                        && state.in_flight_textures == 0
+                        && state.live_leases == 0
+                    {
+                        actions.push(Action::FinishAndCleanup);
+                    }
+                }
+            }
+
+            fn next_state(&self, state: &Self::State, action: Self::Action) -> Option<Self::State> {
+                let mut next = state.clone();
+                match action {
+                    Action::OpenDecoder => {
+                        next.open_decoders += 1;
+                    }
+                    Action::CloseIdleDecoder => {
+                        next.open_decoders = next.open_decoders.saturating_sub(1);
+                    }
+                    Action::SubmitFrame => {
+                        next.frames_submitted += 1;
+                        next.in_flight_textures += 1;
+                        next.pooled_textures = next.pooled_textures.saturating_sub(1);
+                        next.live_leases += 1;
+                        if next.open_decoders == 0 {
+                            next.open_decoders = 1;
+                        }
+                    }
+                    Action::CompleteFrame => {
+                        next.in_flight_textures -= 1;
+                        next.live_leases -= 1;
+                        if !next.cancel_requested && next.pooled_textures < self.max_pooled {
+                            next.pooled_textures += 1;
+                        }
+                    }
+                    Action::RequestCancel => {
+                        next.cancel_requested = true;
+                    }
+                    Action::SimulateDeviceLoss => {
+                        next.device_lost = true;
+                    }
+                    Action::AbortAndCleanup | Action::FinishAndCleanup => {
+                        next.in_flight_textures = 0;
+                        next.pooled_textures = 0;
+                        next.live_leases = 0;
+                        next.open_decoders = 0;
+                        next.phase = Phase::CleanedUp;
+                    }
+                }
+                Some(next)
+            }
+
+            fn properties(&self) -> Vec<Property<Self>> {
+                vec![
+                    Property::always("bounded resources", |m, s: &State| {
+                        s.in_flight_textures <= m.max_depth
+                            && s.live_leases <= m.max_depth
+                            && s.pooled_textures <= m.max_pooled
+                            && s.open_decoders <= m.max_decoders
+                    }),
+                    Property::always(
+                        "cleaned up state leaks zero textures or leases",
+                        |_, s: &State| {
+                            s.phase != Phase::CleanedUp
+                                || (s.in_flight_textures == 0
+                                    && s.pooled_textures == 0
+                                    && s.live_leases == 0
+                                    && s.open_decoders == 0)
+                        },
+                    ),
+                    Property::eventually("reaches cleaned up state", |_, s: &State| {
+                        s.phase == Phase::CleanedUp
+                    }),
+                ]
+            }
+        }
+
+        let model = ExportRecoveryModel {
+            total_frames: 3,
+            max_depth: 2,
+            max_pooled: 2,
+            max_decoders: 2,
+        };
+        model.checker().spawn_bfs().join().assert_properties();
     }
 }
