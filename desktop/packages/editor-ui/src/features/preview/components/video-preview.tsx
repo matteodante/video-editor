@@ -28,7 +28,6 @@ import { usePowerWindowEditorStore } from '@/features/preview/stores/power-windo
 import { useSpatialEffectEditorStore } from '@/features/preview/stores/spatial-effect-editor-store'
 import { resolveGizmoWorldPreviewAsLocal } from '@/features/preview/utils/gizmo-world-preview'
 import {
-  buildCanonicalProjectSnapshot,
   buildMinimalSessionPatch,
   buildTimelineFromStores,
   uiKeyframesToCanonical21,
@@ -357,6 +356,7 @@ export interface PreviewBox {
   projectHeight: number
   projectFps: number
   quality: number
+  compositionId?: string | null
 }
 
 export interface OpenedPreviewState {
@@ -641,17 +641,11 @@ export function createPreviewOpenSession(params: PreviewOpenSessionParams) {
   let firstAt: unknown = null
 
   let lastSyncedDoc: CanonicalProjectDoc | null = null
-  let openedDocPending: CanonicalProjectDoc | null = null
+  let wasInteractiveDrag = false
 
   const isOpenedForBox = () => openedRef.current?.host === host && openedRef.current?.box === box
 
-  const open = (text: string, rev: number, doc: CanonicalProjectDoc) => {
-    openedDocPending = doc
-    const sessionState = useSessionStore.getState()
-    const journalPath =
-      !sessionState.pendingRecovery && sessionState.activeJournalPath
-        ? sessionState.activeJournalPath
-        : undefined
+  const open = (text: string, rev: number, _doc: CanonicalProjectDoc) => {
     emit?.('open.start', {
       revision: rev,
       width: box.width,
@@ -668,7 +662,8 @@ export function createPreviewOpenSession(params: PreviewOpenSessionParams) {
       box.scale,
       box.quality,
       latestMedia,
-      journalPath,
+      undefined,
+      box.compositionId ?? undefined,
     ).then(
       (info) => {
         if (openInFlightRef.current === requestPromise) {
@@ -677,10 +672,6 @@ export function createPreviewOpenSession(params: PreviewOpenSessionParams) {
         if (closed) return
         openedRef.current = { host, box }
         openRetryCount = 0
-        if (openedDocPending) {
-          useSessionStore.getState().markSessionOpened(buildCanonicalProjectSnapshot() ?? openedDocPending, rev)
-          openedDocPending = null
-        }
         emit?.('open.ok', {
           generation: info.generation,
           frames: info.frames,
@@ -758,19 +749,30 @@ export function createPreviewOpenSession(params: PreviewOpenSessionParams) {
     const interactiveDrag = Boolean(isInteractiveDrag?.())
     const sessionState = useSessionStore.getState()
     const committedDoc = sessionState.lastCommittedDoc
+    if (!interactiveDrag && wasInteractiveDrag) {
+      wasInteractiveDrag = false
+      lastSyncedDoc = file
+      if (isOpenedForBox() && host.document.clearPreviewPatch) {
+        host.document.clearPreviewPatch(box.compositionId ?? undefined)
+        onRedraw()
+        return
+      }
+    }
     if (
       lastSyncedDoc !== null &&
       host.session &&
       sessionState.sessionOpen &&
-      !interactiveDrag &&
-      committedDoc &&
-      (buildMinimalSessionPatch(committedDoc, file)?.ops.length ?? -1) === 0
+      !interactiveDrag
     ) {
       lastSyncedDoc = file
       return
     }
+    if (interactiveDrag) {
+      wasInteractiveDrag = true
+    }
 
-    const patch = lastSyncedDoc ? buildMinimalSessionPatch(lastSyncedDoc, file) : null
+    const patchBase = lastSyncedDoc ?? (interactiveDrag ? committedDoc : null)
+    const patch = patchBase ? buildMinimalSessionPatch(patchBase, file) : null
     if (lastSyncedDoc && patch && patch.ops.length === 0) return
 
     const before = revision
@@ -781,7 +783,7 @@ export function createPreviewOpenSession(params: PreviewOpenSessionParams) {
     } else if (!isOpenedForBox()) {
       open(JSON.stringify(file), revision, file)
       record('push', { revision, at: now(), kind: 'snapshot', pointer: pointerSeq, dragged: draggedAt, first: firstAt })
-    } else {
+    } else if (!host.session || !sessionState.sessionOpen) {
       host.document.snapshot(JSON.stringify(file), revision, latestMedia)
       record('push', { revision, at: now(), kind: 'snapshot', pointer: pointerSeq, dragged: draggedAt, first: firstAt })
     }
@@ -1007,8 +1009,17 @@ const PreviewBase = memo(function PreviewBase({
       projectHeight: effectiveProject.height,
       projectFps: effectiveFps,
       quality: previewQuality,
+      compositionId: activeCompositionId ?? null,
     }),
-    [playerSize.width, playerSize.height, effectiveProject.width, effectiveProject.height, effectiveFps, previewQuality],
+    [
+      playerSize.width,
+      playerSize.height,
+      effectiveProject.width,
+      effectiveProject.height,
+      effectiveFps,
+      previewQuality,
+      activeCompositionId,
+    ],
   )
 
   useEffect(() => {

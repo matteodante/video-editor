@@ -21,6 +21,7 @@ import {
   AUDIO_REQUEST_MICROPHONE_CHANNEL,
   AUDIO_SET_MONITOR_CHANNEL,
   AUDIO_TELEMETRY_CHANNEL,
+  DOCUMENT_CLEAR_PREVIEW_PATCH_CHANNEL,
   DOCUMENT_PATCH_CHANNEL,
   DOCUMENT_SNAPSHOT_CHANNEL,
   ENGINE_CACHE_STATUS_CHANNEL,
@@ -38,6 +39,7 @@ import {
   SEEK_CHANNEL,
   SESSION_APPLY_COMMAND_CHANNEL,
   SESSION_CHECK_JOURNAL_CHANNEL,
+  SESSION_CLOSE_CHANNEL,
   SESSION_DELTA_EVENT_CHANNEL,
   SESSION_DISCARD_JOURNAL_CHANNEL,
   SESSION_OPEN_WITH_JOURNAL_CHANNEL,
@@ -419,6 +421,7 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
         quality: req.quality ?? 1,
         cacheDir,
         journalPath: safeJournalPath,
+        compositionId: req.compositionId ?? null,
       })
       generation += 1
       stream = {
@@ -480,6 +483,9 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
     ipcMain.on(DOCUMENT_PATCH_CHANNEL, (_e, c: DocumentCommand) =>
       host?.documentPatch(c.text, c.revision, mergeMedia(c.media)),
     )
+    ipcMain.on(DOCUMENT_CLEAR_PREVIEW_PATCH_CHANNEL, (_e, compositionId?: string | null) =>
+      host?.clearPreviewPatch(compositionId ?? undefined),
+    )
     ipcMain.handle(SESSION_APPLY_COMMAND_CHANNEL, async (_e, req: SessionApplyCommandRequest) => {
       if (!host) throw new Error('EngineHost is not initialized')
       return host.applyCommand(req.commandJson, req.baseRevision, req.media ? mergeMedia(req.media) : undefined)
@@ -529,6 +535,9 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
       if (!host) throw new Error('EngineHost is not initialized')
       const safeJournalPath = await requireWorkspaceSessionPath(journalPath)
       return host.discardJournal(safeJournalPath)
+    })
+    ipcMain.handle(SESSION_CLOSE_CHANNEL, async () => {
+      await host?.closeSession()
     })
     ipcMain.handle(VIEWPORT_ATTACH_CHANNEL, async (_e, req: ViewportAttachRequest) => {
       if (!host) throw new Error('EngineHost is not initialized')

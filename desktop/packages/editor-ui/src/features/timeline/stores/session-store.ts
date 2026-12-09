@@ -77,6 +77,12 @@ interface SessionStoreActions {
   redo: () => Promise<void>
   saveSession: (destination: string) => Promise<number | null>
   setJournalPath: (journalPath: string | null) => void
+  openSessionForProject: (
+    projectId: string,
+    doc: CanonicalProjectDoc,
+    journalPath: string,
+    media?: Record<string, string>,
+  ) => Promise<JournalStatus | null>
   checkJournalForProject: (
     projectId: string,
     journalPath: string,
@@ -475,6 +481,48 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       set({ activeJournalPath: journalPath })
     },
 
+    openSessionForProject: async (projectId, doc, journalPath, media) => {
+      const bridge = getSessionBridge()
+      const currentMeta = captureUiDisplayMeta()
+      if (!bridge) {
+        set({
+          activeJournalPath: journalPath,
+          pendingRecovery: null,
+          sessionOpen: false,
+          revision: 1,
+          lastCommittedDoc: doc,
+          displayMeta: mergeDisplayMeta(get().displayMeta, currentMeta),
+        })
+        return null
+      }
+      const status = await bridge.checkJournal(journalPath)
+      const hasPending = status.exists && status.recoverable && status.entryCount > 0
+      set({
+        activeJournalPath: journalPath,
+        pendingRecovery: hasPending ? { projectId, journalPath, status, media } : null,
+        sessionOpen: false,
+        lastCommittedDoc: doc,
+        displayMeta: mergeDisplayMeta(get().displayMeta, currentMeta),
+      })
+      if (!hasPending) {
+        await enqueueBridgeTask(async () => {
+          if (get().pendingRecovery) return
+          const rev = await bridge.openWithJournal(
+            JSON.stringify(doc),
+            journalPath,
+            media ?? doc.media,
+          )
+          set({
+            sessionOpen: true,
+            revision: rev,
+            lastCommittedDoc: doc,
+            displayMeta: mergeDisplayMeta(get().displayMeta, captureUiDisplayMeta()),
+          })
+        })
+      }
+      return status
+    },
+
     checkJournalForProject: async (projectId, journalPath, media) => {
       const bridge = getSessionBridge()
       if (!bridge) {
@@ -538,19 +586,25 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
         await enqueueBridgeTask(async () => {
           await bridge.discardJournal(pending.journalPath)
           const doc = get().lastCommittedDoc
-          if (doc && get().sessionOpen) {
+          if (doc) {
             const rev = await bridge.openWithJournal(
               JSON.stringify(doc),
               pending.journalPath,
               pending.media ?? doc.media,
             )
-            set({ revision: rev })
+            set({ sessionOpen: true, revision: rev })
           }
         })
       }
     },
 
     resetSession: () => {
+      const bridge = getSessionBridge()
+      if (bridge?.closeSession && get().sessionOpen) {
+        void enqueueBridgeTask(async () => {
+          await bridge.closeSession!()
+        })
+      }
       transactionStartDoc = null
       transactionStartMeta = null
       transactionRecordedCommands = []

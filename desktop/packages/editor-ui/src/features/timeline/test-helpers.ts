@@ -318,6 +318,7 @@ export function installTestSessionBridge(): { syncCurrentDoc: () => void } {
     }),
     recoverJournal: async () => rev,
     discardJournal: async () => true,
+    closeSession: async () => undefined,
     onDelta: (listener) => {
       listeners.add(listener)
       return () => listeners.delete(listener)

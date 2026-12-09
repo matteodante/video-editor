@@ -65,6 +65,21 @@ interface NativePlaybackInfo {
   scopeSurfaceIds: number[]
 }
 
+interface NativeSession {
+  open(projectJson: string, media?: Record<string, string>): number
+  openWithJournal(projectJson: string, journalPath: string, media?: Record<string, string>): number
+  recoverJournal(journalPath: string, media?: Record<string, string>): number
+  discardJournal(journalPath: string): boolean
+  resetJournal?(journalPath: string): boolean
+  applyCommand(commandJson: string, baseRevision?: number, media?: Record<string, string>): string
+  undo(compositionId?: string): string
+  redo(compositionId?: string): string
+  revision(): number
+  projectJson(): string
+  saveProject(destination: string): number
+  close(): void
+}
+
 interface NativePlayback {
   readonly info: NativePlaybackInfo
   readonly held: number
@@ -84,13 +99,23 @@ interface NativePlayback {
   release(slot: number, generation: number): void
   releaseScope(slot: number, generation: number): void
   close(): void
-  closePlaybackOnly?(): void
-  inheritSessionFrom?(
-    other: NativePlayback,
-    previewProject?: string,
-    previewRevision?: number,
+  syncFromSession?(
+    session: NativeSession,
+    compositionId?: string,
     media?: Record<string, string>,
-  ): boolean
+  ): void
+  applyPreviewPatch?(
+    session: NativeSession | undefined,
+    patch: string,
+    revision: number,
+    compositionId?: string,
+    media?: Record<string, string>,
+  ): void
+  clearPreviewPatch?(
+    session: NativeSession,
+    compositionId?: string,
+    media?: Record<string, string>,
+  ): void
   documentSnapshot(project: string, revision: number, media?: Record<string, string>): void
   documentPatch(patch: string, revision: number, media?: Record<string, string>): void
   applyCommand?(commandJson: string, baseRevision?: number, media?: Record<string, string>): string
@@ -129,6 +154,8 @@ interface NativePlayback {
 interface EngineAddon {
   prewarmPlayback?(): void
   gpuDeviceLost?(): boolean
+  EngineSession?: new () => NativeSession
+  openViewportForSession?(session: NativeSession, opts: Record<string, unknown>): NativePlayback
   openProject(description: Record<string, unknown>): NativePlayback
   checkJournal?(journalPath: string): NativeJournalStatus
   discardJournal?(journalPath: string): boolean
@@ -194,22 +221,23 @@ setInterval(() => {
   process.exit(DEVICE_LOST_EXIT_CODE)
 }, 1000).unref()
 
+let session: NativeSession | null = null
 let playback: NativePlayback | null = null
-let activeJournalPath: string | null = null
-let activeProjectId: string | null = null
+let activeCompositionId: string | null = null
 let generation = 0
 let connectedAt = 0
 let lastCacheVersion = -1
 let lastCacheActive = false
 let cachePollTimer: ReturnType<typeof setInterval> | null = null
 
-function extractProjectId(raw: unknown): string | null {
-  if (typeof raw !== 'string') return null
+function syncPlaybackWithSession(extraMedia?: Record<string, string>): void {
+  if (!playback || !session || typeof playback.syncFromSession !== 'function') return
   try {
-    const parsed = JSON.parse(raw) as { id?: unknown }
-    return typeof parsed.id === 'string' && parsed.id.length > 0 ? parsed.id : null
-  } catch {
-    return null
+    playback.syncFromSession(session, activeCompositionId ?? undefined, extraMedia)
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    // Canvas size changes require VideoPreview to reopen the viewport; leave session intact.
+    if (!msg.includes('size changed')) throw err
   }
 }
 
@@ -299,40 +327,33 @@ port.on('message', async (event: Electron.MessageEvent) => {
       case 'open': {
         stopCachePolling()
         const openStarted = performance.now()
+        const nextCompId =
+          typeof msg.compositionId === 'string' && msg.compositionId.length > 0
+            ? msg.compositionId
+            : null
         const nextJournalPath =
           typeof msg.journalPath === 'string' && msg.journalPath.length > 0 ? msg.journalPath : null
-        const nextProjectId = extractProjectId(msg.project)
-        const preserveSession = Boolean(
-          playback &&
-            typeof playback.closePlaybackOnly === 'function' &&
-            ((nextJournalPath && nextJournalPath === activeJournalPath) ||
-              (!nextJournalPath &&
-                !activeJournalPath &&
-                nextProjectId &&
-                nextProjectId === activeProjectId)),
-        )
         let closedReport = null
-        let preservedPlayback: NativePlayback | null = null
         if (playback) {
-          if (preserveSession && playback.closePlaybackOnly) {
-            closedReport = {
-              generation,
-              failure: playback.failure,
-              gpuErrors: playback.gpuErrors,
-              releaseErrors: playback.releaseErrors,
-              held: playback.held,
-            }
-            playback.closePlaybackOnly()
-            preservedPlayback = playback
-          } else {
-            closedReport = reportClose(playback, generation)
-          }
+          closedReport = reportClose(playback, generation)
           playback = null
           port.postMessage({ type: 'cacheStatus', openGeneration: generation, status: emptyCacheStatus() })
         }
         const closedAt = performance.now()
         let p: NativePlayback
-        try {
+        const usedSession = Boolean(session && typeof addon.openViewportForSession === 'function')
+        if (session && typeof addon.openViewportForSession === 'function') {
+          p = addon.openViewportForSession(session, {
+            ring: msg.ring,
+            playerWidth: msg.playerWidth,
+            playerHeight: msg.playerHeight,
+            devicePixelRatio: msg.devicePixelRatio,
+            quality: msg.quality,
+            ...(typeof msg.cacheDir === 'string' ? { cacheDir: msg.cacheDir } : {}),
+            ...(nextCompId ? { compositionId: nextCompId } : {}),
+            media: msg.media,
+          })
+        } else {
           p = addon.openProject({
             project: msg.project,
             media: msg.media,
@@ -342,36 +363,15 @@ port.on('message', async (event: Electron.MessageEvent) => {
             devicePixelRatio: msg.devicePixelRatio,
             quality: msg.quality,
             ...(typeof msg.cacheDir === 'string' ? { cacheDir: msg.cacheDir } : {}),
-            ...(!preserveSession && nextJournalPath ? { journalPath: nextJournalPath } : {}),
+            ...(nextJournalPath ? { journalPath: nextJournalPath } : {}),
           })
-        } catch (err) {
-          if (preservedPlayback) {
-            try {
-              preservedPlayback.close()
-            } catch {}
-          }
-          throw err
         }
         const madeAt = performance.now()
         try {
-          let inherited = false
-          if (preservedPlayback && typeof p.inheritSessionFrom === 'function') {
-            inherited = p.inheritSessionFrom(
-              preservedPlayback,
-              msg.project as string,
-              msg.revision as number,
-              msg.media as Record<string, string> | undefined,
-            )
-            try {
-              preservedPlayback.close()
-            } catch {}
-            preservedPlayback = null
-          }
-          if (!inherited && !nextJournalPath) {
+          if (!usedSession && !nextJournalPath) {
             p.documentSnapshot(msg.project as string, msg.revision as number, msg.media as Record<string, string>)
           }
-          activeJournalPath = nextJournalPath
-          activeProjectId = nextProjectId
+          activeCompositionId = nextCompId
           const phases = {
             closeMs: Math.round(closedAt - openStarted),
             openMs: Math.round(madeAt - closedAt),
@@ -477,41 +477,81 @@ port.on('message', async (event: Electron.MessageEvent) => {
         break
       case 'patch':
         if (!playback) throw new Error('documentPatch: the engine is not open')
-        playback.documentPatch(msg.text as string, msg.revision as number, msg.media as Record<string, string> | undefined)
+        if (session && typeof playback.applyPreviewPatch === 'function') {
+          playback.applyPreviewPatch(
+            session,
+            msg.text as string,
+            msg.revision as number,
+            activeCompositionId ?? undefined,
+            msg.media as Record<string, string> | undefined,
+          )
+        } else {
+          playback.documentPatch(msg.text as string, msg.revision as number, msg.media as Record<string, string> | undefined)
+        }
+        break
+      case 'clearPreviewPatch':
+        if (typeof msg.compositionId === 'string') {
+          activeCompositionId = msg.compositionId.length > 0 ? msg.compositionId : null
+        }
+        if (playback && session && typeof playback.clearPreviewPatch === 'function') {
+          playback.clearPreviewPatch(
+            session,
+            activeCompositionId ?? undefined,
+            msg.media as Record<string, string> | undefined,
+          )
+        }
         break
       case 'applyCommand': {
-        if (!playback || typeof playback.applyCommand !== 'function') {
+        const extraMedia = msg.media as Record<string, string> | undefined
+        let deltaJson: string
+        if (session) {
+          deltaJson = session.applyCommand(
+            String(msg.commandJson ?? ''),
+            typeof msg.baseRevision === 'number' ? msg.baseRevision : undefined,
+            extraMedia,
+          )
+          syncPlaybackWithSession(extraMedia)
+        } else if (playback && typeof playback.applyCommand === 'function') {
+          deltaJson = playback.applyCommand(
+            String(msg.commandJson ?? ''),
+            typeof msg.baseRevision === 'number' ? msg.baseRevision : undefined,
+            extraMedia,
+          )
+        } else {
           throw new Error('applyCommand: the engine session is not open')
         }
-        const deltaJson = playback.applyCommand(
-          String(msg.commandJson ?? ''),
-          typeof msg.baseRevision === 'number' ? msg.baseRevision : undefined,
-          msg.media as Record<string, string> | undefined,
-        )
         const delta = JSON.parse(deltaJson) as Record<string, unknown>
         port.postMessage({ type: 'sessionDelta', openGeneration: generation, delta })
         reply({ type: 'applyCommandResult', delta })
         break
       }
       case 'undo': {
-        if (!playback || typeof playback.undo !== 'function') {
+        const compId = typeof msg.compositionId === 'string' ? msg.compositionId : undefined
+        let deltaJson: string
+        if (session) {
+          deltaJson = session.undo(compId)
+          syncPlaybackWithSession()
+        } else if (playback && typeof playback.undo === 'function') {
+          deltaJson = playback.undo(compId)
+        } else {
           throw new Error('undo: the engine session is not open')
         }
-        const deltaJson = playback.undo(
-          typeof msg.compositionId === 'string' ? msg.compositionId : undefined,
-        )
         const delta = JSON.parse(deltaJson) as Record<string, unknown>
         port.postMessage({ type: 'sessionDelta', openGeneration: generation, delta })
         reply({ type: 'undoResult', delta })
         break
       }
       case 'redo': {
-        if (!playback || typeof playback.redo !== 'function') {
+        const compId = typeof msg.compositionId === 'string' ? msg.compositionId : undefined
+        let deltaJson: string
+        if (session) {
+          deltaJson = session.redo(compId)
+          syncPlaybackWithSession()
+        } else if (playback && typeof playback.redo === 'function') {
+          deltaJson = playback.redo(compId)
+        } else {
           throw new Error('redo: the engine session is not open')
         }
-        const deltaJson = playback.redo(
-          typeof msg.compositionId === 'string' ? msg.compositionId : undefined,
-        )
         const delta = JSON.parse(deltaJson) as Record<string, unknown>
         port.postMessage({ type: 'sessionDelta', openGeneration: generation, delta })
         reply({ type: 'redoResult', delta })
@@ -520,35 +560,50 @@ port.on('message', async (event: Electron.MessageEvent) => {
       case 'revision':
         reply({
           type: 'revisionResult',
-          revision: playback && typeof playback.revision === 'function' ? playback.revision() : 0,
+          revision: session
+            ? session.revision()
+            : playback && typeof playback.revision === 'function'
+              ? playback.revision()
+              : 0,
         })
         break
       case 'projectJson': {
-        if (!playback || typeof playback.projectJson !== 'function') {
+        if (session) {
+          reply({ type: 'projectJsonResult', projectJson: session.projectJson() })
+        } else if (playback && typeof playback.projectJson === 'function') {
+          reply({ type: 'projectJsonResult', projectJson: playback.projectJson() })
+        } else {
           throw new Error('projectJson: the engine session is not open')
         }
-        reply({ type: 'projectJsonResult', projectJson: playback.projectJson() })
         break
       }
       case 'saveProject': {
-        if (!playback || typeof playback.saveProject !== 'function') {
+        const destination = String(msg.destination ?? '')
+        let rev: number
+        if (session) {
+          rev = session.saveProject(destination)
+        } else if (playback && typeof playback.saveProject === 'function') {
+          rev = playback.saveProject(destination)
+        } else {
           throw new Error('saveProject: the engine session is not open')
         }
-        const rev = playback.saveProject(String(msg.destination ?? ''))
         reply({ type: 'saveProjectResult', revision: rev })
         break
       }
       case 'openWithJournal': {
-        if (!playback || typeof playback.openWithJournal !== 'function') {
+        const nextJ = String(msg.journalPath ?? '')
+        const projJson = String(msg.projectJson ?? '')
+        const extraMedia = msg.media as Record<string, string> | undefined
+        let rev: number
+        if (typeof addon.EngineSession === 'function') {
+          session ??= new addon.EngineSession()
+          rev = session.openWithJournal(projJson, nextJ, extraMedia)
+          syncPlaybackWithSession(extraMedia)
+        } else if (playback && typeof playback.openWithJournal === 'function') {
+          rev = playback.openWithJournal(projJson, nextJ, extraMedia)
+        } else {
           throw new Error('openWithJournal: the engine session is not open')
         }
-        const nextJ = String(msg.journalPath ?? '')
-        const rev = playback.openWithJournal(
-          String(msg.projectJson ?? ''),
-          nextJ,
-          msg.media as Record<string, string> | undefined,
-        )
-        activeJournalPath = nextJ.length > 0 ? nextJ : null
         reply({ type: 'openWithJournalResult', revision: rev })
         break
       }
@@ -561,22 +616,26 @@ port.on('message', async (event: Electron.MessageEvent) => {
         break
       }
       case 'recoverJournal': {
-        if (!playback || typeof playback.recoverJournal !== 'function') {
+        const nextJ = String(msg.journalPath ?? '')
+        const extraMedia = msg.media as Record<string, string> | undefined
+        let rev: number
+        if (typeof addon.EngineSession === 'function') {
+          session ??= new addon.EngineSession()
+          rev = session.recoverJournal(nextJ, extraMedia)
+          syncPlaybackWithSession(extraMedia)
+        } else if (playback && typeof playback.recoverJournal === 'function') {
+          rev = playback.recoverJournal(nextJ, extraMedia)
+        } else {
           throw new Error('recoverJournal: the engine session is not open')
         }
-        const nextJ = String(msg.journalPath ?? '')
-        const rev = playback.recoverJournal(
-          nextJ,
-          msg.media as Record<string, string> | undefined,
-        )
-        activeJournalPath = nextJ.length > 0 ? nextJ : null
         reply({ type: 'recoverJournalResult', revision: rev })
         break
       }
       case 'discardJournal': {
         const journalPath = String(msg.journalPath ?? '')
-        const removed =
-          playback && typeof playback.discardJournal === 'function'
+        const removed = session
+          ? session.discardJournal(journalPath)
+          : playback && typeof playback.discardJournal === 'function'
             ? playback.discardJournal(journalPath)
             : typeof addon.discardJournal === 'function'
               ? addon.discardJournal(journalPath)
@@ -791,9 +850,16 @@ port.on('message', async (event: Electron.MessageEvent) => {
           playback = null
           port.postMessage({ type: 'cacheStatus', openGeneration: generation, status: emptyCacheStatus() })
         }
-        activeJournalPath = null
-        activeProjectId = null
         reply({ type: 'closed', closedReport, counts: addon.engineCounts() })
+        break
+      }
+      case 'sessionClose': {
+        if (session) {
+          session.close()
+          session = null
+        }
+        activeCompositionId = null
+        reply({ type: 'sessionClosed' })
         break
       }
       case 'counts':

@@ -11,7 +11,7 @@ import {
   type PreviewBox,
 } from './video-preview'
 import { usePlaybackStore } from '@/shared/state/playback'
-import { useItemsStore, useKeyframesStore, useTransitionsStore } from '@/features/preview/deps/timeline-store'
+import { useItemsStore, useKeyframesStore, useSessionStore, useTransitionsStore } from '@/features/preview/deps/timeline-store'
 import { useGizmoStore } from '@/features/preview/stores/gizmo-store'
 import { useCompositionsStore } from '@/features/timeline/stores/compositions-store'
 import { useCompositionNavigationStore } from '@/features/timeline/stores/composition-navigation-store'
@@ -349,6 +349,117 @@ describe('createPreviewOpenSession (Bug 2 open/patch races & empty timeline)', (
     expect(openedRef.current).toEqual({ host, box: box2 })
     expect(streams).toEqual([1, 2])
     session2.dispose()
+  })
+
+  it('sends transient document.patch only during interactive drag and clears via clearPreviewPatch without touching EngineSession journal', async () => {
+    useSessionStore.getState().resetSession()
+    useSessionStore.setState({ sessionOpen: true, revision: 3, activeJournalPath: '/tmp/ws/projects/p1/session.journal.ndjson' })
+
+    let x = 10
+    let dragging = false
+    const makeDoc = (): CanonicalProjectDoc =>
+      ({
+        schemaVersion: '2.1',
+        metadata: { width: 1920, height: 1080, fps: 30 },
+        timeline: {
+          tracks: [{ id: 't1' }],
+          items: [{ id: 'clip-1', trackId: 't1', from: 0, durationInFrames: 30, type: 'shape', transform: { x } }],
+          transitions: [],
+          keyframes: [],
+          compositions: [],
+        },
+      }) as unknown as CanonicalProjectDoc
+
+    const clearPreviewPatch = vi.fn()
+    const patch = vi.fn()
+    const snapshot = vi.fn()
+    const openEngine = vi.fn(async () => ({
+      frames: 30,
+      width: 640,
+      height: 360,
+      rate: { num: 30, den: 1 },
+      preroll: 2,
+      generation: 1,
+    }))
+    const host = {
+      playback: { play: vi.fn(), stop: vi.fn(), seek: vi.fn() },
+      document: { snapshot, patch, clearPreviewPatch },
+      session: {
+        applyCommand: vi.fn(),
+        undo: vi.fn(),
+        redo: vi.fn(),
+        revision: vi.fn(),
+        projectJson: vi.fn(),
+        saveProject: vi.fn(),
+        openWithJournal: vi.fn(),
+        checkJournal: vi.fn(),
+        recoverJournal: vi.fn(),
+        discardJournal: vi.fn(),
+        onDelta: () => () => {},
+      },
+    } as unknown as HostBridge
+
+    const box: PreviewBox = {
+      width: 640,
+      height: 360,
+      scale: 1,
+      projectWidth: 1920,
+      projectHeight: 1080,
+      projectFps: 30,
+      quality: 1,
+      compositionId: 'comp-9',
+    }
+    const openedRef: { current: OpenedPreviewState | null } = { current: null }
+    const openInFlightRef: { current: Promise<void> | null } = { current: null }
+
+    const vpSession = createPreviewOpenSession({
+      host,
+      box,
+      openEngine,
+      openedRef,
+      openInFlightRef,
+      buildDocument: makeDoc,
+      isTimelineLoading: () => false,
+      getActiveGizmoItemId: () => (dragging ? 'clip-1' : undefined),
+      isInteractiveDrag: () => dragging,
+      getStreamInfoOnOpen: vi.fn(),
+      onRedraw: vi.fn(),
+      log: vi.fn(),
+      record: vi.fn(),
+    })
+
+    vpSession.push()
+    await vi.advanceTimersByTimeAsync(0)
+    // Open passes undefined journalPath and forwards compositionId
+    expect(openEngine).toHaveBeenCalledWith(
+      expect.any(String),
+      1,
+      640,
+      360,
+      1,
+      1,
+      {},
+      undefined,
+      'comp-9',
+    )
+
+    // Non-drag timeline edits while sessionOpen === true do not emit snapshot or patch
+    x = 25
+    vpSession.push()
+    expect(snapshot).not.toHaveBeenCalled()
+    expect(patch).not.toHaveBeenCalled()
+
+    // Interactive drag emits transient preview patch, then clearPreviewPatch when drag ends
+    dragging = true
+    x = 90
+    vpSession.push()
+    expect(patch).toHaveBeenCalledTimes(1)
+
+    dragging = false
+    x = 25
+    vpSession.push()
+    expect(clearPreviewPatch).toHaveBeenCalledWith('comp-9')
+    vpSession.dispose()
   })
 })
 

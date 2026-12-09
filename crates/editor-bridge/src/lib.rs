@@ -336,6 +336,203 @@ pub fn engine_counts() -> EngineCounts {
     }
 }
 
+#[napi]
+pub struct EngineSession {
+    api: Mutex<Option<EngineApi>>,
+}
+
+#[napi]
+impl EngineSession {
+    #[napi(constructor)]
+    pub fn new() -> Self {
+        Self {
+            api: Mutex::new(None),
+        }
+    }
+
+    #[napi]
+    pub fn open(
+        &self,
+        project_json: String,
+        media: Option<HashMap<String, String>>,
+    ) -> Result<u32> {
+        let parsed = Project::parse(&project_json).map_err(|e| reason(e.0))?;
+        let media_files = merge_media_paths(&parsed, media);
+        let api = EngineApi::open(&project_json, media_files)
+            .map_err(reason)?
+            .with_color_spaces(registered_color_spaces())
+            .with_stage_provider(registered_stage_provider())
+            .with_stabilization_inspector(registered_stabilization_inspector());
+        let rev = api.revision() as u32;
+        let mut guard = self
+            .api
+            .lock()
+            .map_err(|_| Error::from_reason("session lock poisoned"))?;
+        *guard = Some(api);
+        Ok(rev)
+    }
+
+    #[napi]
+    pub fn open_with_journal(
+        &self,
+        project_json: String,
+        journal_path: String,
+        media: Option<HashMap<String, String>>,
+    ) -> Result<u32> {
+        let parsed = Project::parse(&project_json).map_err(|e| reason(e.0))?;
+        let media_files = merge_media_paths(&parsed, media);
+        let api = EngineApi::open_with_journal(&project_json, &journal_path, media_files)
+            .map_err(reason)?
+            .with_color_spaces(registered_color_spaces())
+            .with_stage_provider(registered_stage_provider())
+            .with_stabilization_inspector(registered_stabilization_inspector());
+        let rev = api.revision() as u32;
+        let mut guard = self
+            .api
+            .lock()
+            .map_err(|_| Error::from_reason("session lock poisoned"))?;
+        *guard = Some(api);
+        Ok(rev)
+    }
+
+    #[napi]
+    pub fn recover_journal(
+        &self,
+        journal_path: String,
+        media: Option<HashMap<String, String>>,
+    ) -> Result<u32> {
+        let api = EngineApi::recover_from_journal(&journal_path, files_of(media))
+            .map_err(reason)?
+            .with_color_spaces(registered_color_spaces())
+            .with_stage_provider(registered_stage_provider())
+            .with_stabilization_inspector(registered_stabilization_inspector());
+        let rev = api.revision() as u32;
+        let mut guard = self
+            .api
+            .lock()
+            .map_err(|_| Error::from_reason("session lock poisoned"))?;
+        *guard = Some(api);
+        Ok(rev)
+    }
+
+    #[napi]
+    pub fn discard_journal(&self, journal_path: String) -> Result<bool> {
+        discard_journal_file(Path::new(&journal_path)).map_err(reason)
+    }
+
+    #[napi]
+    pub fn reset_journal(&self, journal_path: String) -> Result<bool> {
+        discard_journal_file(Path::new(&journal_path)).map_err(reason)
+    }
+
+    #[napi]
+    pub fn apply_command(
+        &self,
+        command_json: String,
+        base_revision: Option<u32>,
+        media: Option<HashMap<String, String>>,
+    ) -> Result<String> {
+        let mut guard = self
+            .api
+            .lock()
+            .map_err(|_| Error::from_reason("session lock poisoned"))?;
+        let api = guard
+            .as_mut()
+            .ok_or_else(|| Error::from_reason("no session yet: open a project first"))?;
+        if let Some(extra) = media {
+            api.extend_media_files(files_of(Some(extra)));
+        }
+        let (_, delta_json) =
+            apply_command_json(api, &command_json, base_revision).map_err(reason)?;
+        Ok(delta_json)
+    }
+
+    #[napi]
+    pub fn undo(&self, composition_id: Option<String>) -> Result<String> {
+        let mut guard = self
+            .api
+            .lock()
+            .map_err(|_| Error::from_reason("session lock poisoned"))?;
+        let api = guard
+            .as_mut()
+            .ok_or_else(|| Error::from_reason("no session yet: open a project first"))?;
+        let (_, delta_json) = undo_to_json(api, composition_id.as_deref()).map_err(reason)?;
+        Ok(delta_json)
+    }
+
+    #[napi]
+    pub fn redo(&self, composition_id: Option<String>) -> Result<String> {
+        let mut guard = self
+            .api
+            .lock()
+            .map_err(|_| Error::from_reason("session lock poisoned"))?;
+        let api = guard
+            .as_mut()
+            .ok_or_else(|| Error::from_reason("no session yet: open a project first"))?;
+        let (_, delta_json) = redo_to_json(api, composition_id.as_deref()).map_err(reason)?;
+        Ok(delta_json)
+    }
+
+    #[napi]
+    pub fn revision(&self) -> u32 {
+        self.api
+            .lock()
+            .ok()
+            .and_then(|guard| guard.as_ref().map(|api| api.revision() as u32))
+            .unwrap_or(0)
+    }
+
+    #[napi]
+    pub fn project_json(&self) -> Result<String> {
+        let guard = self
+            .api
+            .lock()
+            .map_err(|_| Error::from_reason("session lock poisoned"))?;
+        let api = guard
+            .as_ref()
+            .ok_or_else(|| Error::from_reason("no session yet: open a project first"))?;
+        api.session().to_json().map_err(reason)
+    }
+
+    #[napi]
+    pub fn save_project(&self, destination: String) -> Result<u32> {
+        let mut guard = self
+            .api
+            .lock()
+            .map_err(|_| Error::from_reason("session lock poisoned"))?;
+        let api = guard
+            .as_mut()
+            .ok_or_else(|| Error::from_reason("no session yet: open a project first"))?;
+        api.save_project(&destination).map_err(reason)?;
+        Ok(api.revision() as u32)
+    }
+
+    #[napi]
+    pub fn close(&self) {
+        if let Ok(mut guard) = self.api.lock() {
+            guard.take();
+        }
+    }
+}
+
+impl Default for EngineSession {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[napi(object)]
+pub struct ViewportOpenOptions {
+    pub ring: u32,
+    pub player_width: Option<f64>,
+    pub player_height: Option<f64>,
+    pub device_pixel_ratio: Option<f64>,
+    pub quality: Option<f64>,
+    pub cache_dir: Option<String>,
+    pub composition_id: Option<String>,
+    pub media: Option<HashMap<String, String>>,
+}
+
 #[napi(object)]
 pub struct ProjectDescription {
     pub project: String,
@@ -367,6 +564,95 @@ pub fn prewarm_playback() {
                 Err(e) => eprintln!("[rust-diag] prewarm_playback failed: {e}"),
             }
         });
+}
+
+type PictureEntry = (Vec<u8>, (u32, u32));
+
+fn prepare_media_for_setup(
+    project: &Project,
+    extra_media: Option<HashMap<String, String>>,
+) -> (HashMap<String, PathBuf>, HashMap<String, PictureEntry>) {
+    let merged = merge_media_paths(project, extra_media);
+    let mut files = HashMap::new();
+    let mut pictures: HashMap<String, PictureEntry> = HashMap::new();
+    for (id, file) in merged {
+        if editor_media::picture::is_picture(&file) {
+            if let Ok(decoded) = editor_media::picture::read_png(&file) {
+                pictures.insert(id, decoded);
+            }
+        } else {
+            files.insert(id, file);
+        }
+    }
+    (files, pictures)
+}
+
+#[napi]
+pub fn open_viewport_for_session(
+    session: &EngineSession,
+    opts: ViewportOpenOptions,
+) -> Result<EnginePlayback> {
+    if let Some(provider) = registered_stage_provider() {
+        provider.set_cache_dir(opts.cache_dir.as_deref().map(PathBuf::from));
+    }
+    let (projected, rev, session_media) = {
+        let guard = session
+            .api
+            .lock()
+            .map_err(|_| Error::from_reason("session lock poisoned"))?;
+        let api = guard
+            .as_ref()
+            .ok_or_else(|| Error::from_reason("no session yet: open a project first"))?;
+        let projected = api
+            .project()
+            .project_for_viewport(opts.composition_id.as_deref())
+            .map_err(|e| reason(e.0))?;
+        let rev = api.revision();
+        let session_media: HashMap<String, String> = api
+            .media_files()
+            .iter()
+            .map(|(k, v)| (k.clone(), v.to_string_lossy().into_owned()))
+            .collect();
+        (projected, rev, session_media)
+    };
+    let mut combined_media = session_media;
+    if let Some(extra) = opts.media {
+        combined_media.extend(extra);
+    }
+    let size = match (opts.player_width, opts.player_height) {
+        (Some(w), Some(h)) => Some(viewport_preview_render_size(
+            (f64::from(projected.width), f64::from(projected.height)),
+            (w, h),
+            opts.device_pixel_ratio.unwrap_or(1.0),
+            opts.quality.unwrap_or(1.0),
+        )),
+        _ => None,
+    };
+    let (files, pictures) = prepare_media_for_setup(&projected, Some(combined_media));
+    let setup = ProjectSetup {
+        project: projected.clone(),
+        files,
+        pictures,
+        size,
+        stage_provider: registered_stage_provider(),
+        disk_cache: None,
+    };
+    setup.prewarm_stages();
+    let device = EngineDevice::shared().map_err(reason)?;
+    let playback = EnginePlayback::open_viewport_with_color_spaces(
+        device,
+        setup,
+        registered_color_spaces(),
+        opts.ring,
+    )
+    .map_err(reason)?;
+    if rev > 1
+        && let Some(p) = &playback.playback
+    {
+        let merged = merge_media_paths(&projected, None);
+        let _ = p.update(rev, projected, merged);
+    }
+    Ok(playback)
 }
 
 #[napi]
@@ -442,6 +728,30 @@ impl EnginePlayback {
         color_spaces: Arc<ColorSpaceRegistry>,
         ring: u32,
     ) -> std::result::Result<Self, String> {
+        let initial_api =
+            EngineApi::from_session(Session::new(setup.project.clone(), 1), setup.files.clone())
+                .with_color_spaces(color_spaces.clone())
+                .with_stage_provider(setup.stage_provider.clone())
+                .with_stabilization_inspector(registered_stabilization_inspector());
+        Self::open_playback_internal(device, setup, color_spaces, ring, Some(initial_api))
+    }
+
+    pub fn open_viewport_with_color_spaces(
+        device: EngineDevice,
+        setup: ProjectSetup,
+        color_spaces: Arc<ColorSpaceRegistry>,
+        ring: u32,
+    ) -> std::result::Result<Self, String> {
+        Self::open_playback_internal(device, setup, color_spaces, ring, None)
+    }
+
+    fn open_playback_internal(
+        device: EngineDevice,
+        setup: ProjectSetup,
+        color_spaces: Arc<ColorSpaceRegistry>,
+        ring: u32,
+        initial_api: Option<EngineApi>,
+    ) -> std::result::Result<Self, String> {
         if ring == 0 {
             return Err("the ring needs at least one slot".into());
         }
@@ -449,11 +759,6 @@ impl EnginePlayback {
         let size = setup.render_size();
         let fps = setup.project.fps;
         let rate = fps_to_rate(fps);
-        let initial_api =
-            EngineApi::from_session(Session::new(setup.project.clone(), 1), setup.files.clone())
-                .with_color_spaces(color_spaces.clone())
-                .with_stage_provider(setup.stage_provider.clone())
-                .with_stabilization_inspector(registered_stabilization_inspector());
         let presenter = SharedTexturePresenter::new(
             &gpu.device,
             size,
@@ -520,7 +825,7 @@ impl EnginePlayback {
             info,
             device: Some(device),
             playback: Some(playback),
-            api: Mutex::new(Some(initial_api)),
+            api: Mutex::new(initial_api),
             preview_doc: Mutex::new(None),
             viewports: Mutex::new(viewport_store),
             sink,
@@ -830,54 +1135,120 @@ impl EnginePlayback {
     }
 
     #[napi]
-    pub fn close_playback_only(&mut self) {
-        self.close_playback_resources();
+    pub fn sync_from_session(
+        &self,
+        session: &EngineSession,
+        composition_id: Option<String>,
+        media: Option<HashMap<String, String>>,
+    ) -> Result<()> {
+        let (projected, rev, session_media) = {
+            let guard = session
+                .api
+                .lock()
+                .map_err(|_| Error::from_reason("session lock poisoned"))?;
+            let api = guard
+                .as_ref()
+                .ok_or_else(|| Error::from_reason("no session yet: open a project first"))?;
+            let projected = api
+                .project()
+                .project_for_viewport(composition_id.as_deref())
+                .map_err(|e| reason(e.0))?;
+            let session_media: HashMap<String, String> = api
+                .media_files()
+                .iter()
+                .map(|(k, v)| (k.clone(), v.to_string_lossy().into_owned()))
+                .collect();
+            (projected, api.revision(), session_media)
+        };
+        let mut combined_media = session_media;
+        if let Some(extra) = media {
+            combined_media.extend(extra);
+        }
+        self.clear_preview_doc();
+        self.live()?;
+        if let Some(playback) = &self.playback {
+            let files = merge_media_paths(&projected, Some(combined_media));
+            playback.update(rev, projected, files).map_err(reason)?;
+        }
+        Ok(())
     }
 
     #[napi]
-    pub fn inherit_session_from(
+    pub fn apply_preview_patch(
         &self,
-        other: &EnginePlayback,
-        preview_project: Option<String>,
-        preview_revision: Option<u32>,
+        session: Option<&EngineSession>,
+        patch: String,
+        revision: u32,
+        composition_id: Option<String>,
         media: Option<HashMap<String, String>>,
-    ) -> Result<bool> {
-        let mut other_guard = other
-            .api
+    ) -> Result<()> {
+        let target_rev = u64::from(revision);
+        let mut pguard = self
+            .preview_doc
             .lock()
-            .map_err(|_| Error::from_reason("other session lock poisoned"))?;
-        let Some(api) = other_guard.take() else {
-            return Ok(false);
-        };
-        drop(other_guard);
-
-        self.live()?;
-        if let Some(proj_json) = preview_project {
-            let parsed = Project::parse(&proj_json).map_err(|e| reason(e.0))?;
-            let target_rev = u64::from(preview_revision.unwrap_or(api.revision() as u32));
-            let files = merge_media_paths(&parsed, media);
-            if let Some(playback) = &self.playback {
-                playback
-                    .update(target_rev, parsed.clone(), files)
-                    .map_err(reason)?;
-            }
-            if let Ok(mut pguard) = self.preview_doc.lock() {
+            .map_err(|_| Error::from_reason("preview document lock poisoned"))?;
+        if pguard.is_none() {
+            if let Some(sess) = session {
+                let sguard = sess
+                    .api
+                    .lock()
+                    .map_err(|_| Error::from_reason("session lock poisoned"))?;
+                let api = sguard
+                    .as_ref()
+                    .ok_or_else(|| Error::from_reason("no session yet: open a project first"))?;
+                let projected = api
+                    .project()
+                    .project_for_viewport(composition_id.as_deref())
+                    .map_err(|e| reason(e.0))?;
                 *pguard = Some(PreviewDocumentState {
-                    project: parsed,
-                    revision: target_rev,
+                    project: projected,
+                    revision: 0,
+                });
+            } else {
+                let guard = self
+                    .api
+                    .lock()
+                    .map_err(|_| Error::from_reason("session lock poisoned"))?;
+                let api = guard
+                    .as_ref()
+                    .ok_or_else(|| Error::from_reason("no document yet: send a snapshot first"))?;
+                *pguard = Some(PreviewDocumentState {
+                    project: api.project().clone(),
+                    revision: 0,
                 });
             }
-        } else {
-            self.clear_preview_doc();
-            self.sync_playback_from_api(&api, media)?;
         }
+        let state = pguard
+            .as_mut()
+            .ok_or_else(|| Error::from_reason("no preview document initialized"))?;
+        if target_rev <= state.revision {
+            return Err(reason(format!(
+                "a patch for revision {revision}, the preview document is at {}",
+                state.revision
+            )));
+        }
+        let next = editor_core::commands::apply_compat_json_patch_preview(&state.project, &patch)
+            .map_err(reason)?;
+        self.live()?;
+        if let Some(playback) = &self.playback {
+            let files = merge_media_paths(&next, media);
+            playback
+                .update(target_rev, next.clone(), files)
+                .map_err(reason)?;
+        }
+        state.project = next;
+        state.revision = target_rev;
+        Ok(())
+    }
 
-        let mut self_guard = self
-            .api
-            .lock()
-            .map_err(|_| Error::from_reason("session lock poisoned"))?;
-        *self_guard = Some(api);
-        Ok(true)
+    #[napi]
+    pub fn clear_preview_patch(
+        &self,
+        session: &EngineSession,
+        composition_id: Option<String>,
+        media: Option<HashMap<String, String>>,
+    ) -> Result<()> {
+        self.sync_from_session(session, composition_id, media)
     }
 
     #[napi]
@@ -2517,5 +2888,73 @@ mod tests {
 
         remove_proxy_job_if_matches(&key, &cancel_new);
         assert!(!proxy_jobs().lock().unwrap().contains_key(&key));
+    }
+
+    #[test]
+    fn engine_session_runs_headless_commands_undo_save_and_recovery_without_viewport() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("editor-bridge-session-{nanos}"));
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let project_path = dir.join("project.json");
+        let journal_path = dir.join("session.journal.ndjson");
+        let initial = r##"{
+  "schemaVersion": "2.1",
+  "id": "headless-proj",
+  "name": "Headless Test",
+  "description": "No viewport open",
+  "metadata": { "width": 1280, "height": 720, "fps": 30, "backgroundColor": "#000000" },
+  "timeline": {
+    "tracks": [{ "id": "t0", "name": "V1", "kind": "video", "height": 72, "visible": true, "solo": false, "muted": false, "order": 0, "items": [] }],
+    "items": [],
+    "transitions": [],
+    "keyframes": [],
+    "compositions": []
+  }
+}"##;
+        std::fs::write(&project_path, initial).expect("write initial");
+
+        let session = EngineSession::new();
+        let rev1 = session
+            .open_with_journal(
+                initial.to_owned(),
+                journal_path.to_string_lossy().into_owned(),
+                None,
+            )
+            .expect("open_with_journal");
+        assert_eq!(rev1, 1);
+
+        let delta_raw = session
+            .apply_command(
+                r#"{"op":"setProjectMetadata","width":1920}"#.to_owned(),
+                Some(1),
+                None,
+            )
+            .expect("apply");
+        let delta: serde_json::Value = serde_json::from_str(&delta_raw).expect("delta json");
+        assert_eq!(delta["revision"], 2);
+        assert_eq!(session.revision(), 2);
+
+        session.undo(None).expect("undo");
+        assert_eq!(session.revision(), 3);
+        session.redo(None).expect("redo");
+        assert_eq!(session.revision(), 4);
+
+        let saved_rev = session
+            .save_project(project_path.to_string_lossy().into_owned())
+            .expect("save");
+        assert_eq!(saved_rev, 4);
+        let saved: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&project_path).expect("read"))
+                .expect("saved json");
+        assert_eq!(saved["id"], "headless-proj");
+        assert_eq!(saved["description"], "No viewport open");
+        assert_eq!(saved["revision"], 4);
+        assert_eq!(saved["metadata"]["width"], 1920);
+        session.close();
+        assert_eq!(session.revision(), 0);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

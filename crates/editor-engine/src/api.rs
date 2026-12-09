@@ -210,6 +210,14 @@ impl EngineApi {
         self.session.revision()
     }
 
+    pub fn media_files(&self) -> &HashMap<String, PathBuf> {
+        &self.media_files
+    }
+
+    pub fn extend_media_files(&mut self, extra: HashMap<String, PathBuf>) {
+        self.media_files.extend(extra);
+    }
+
     pub fn apply(
         &mut self,
         cmd: Command,

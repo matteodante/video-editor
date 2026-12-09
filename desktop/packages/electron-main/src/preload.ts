@@ -54,6 +54,7 @@ import {
   CLOUD_AUTH_SIGN_OUT_CHANNEL,
   CLOUD_AUTH_STATUS_CHANNEL,
   type AudioMonitorCommand,
+  DOCUMENT_CLEAR_PREVIEW_PATCH_CHANNEL,
   DOCUMENT_PATCH_CHANNEL,
   DOCUMENT_SNAPSHOT_CHANNEL,
   ENGINE_CACHE_STATUS_CHANNEL,
@@ -91,6 +92,7 @@ import {
   SEEK_CHANNEL,
   SESSION_APPLY_COMMAND_CHANNEL,
   SESSION_CHECK_JOURNAL_CHANNEL,
+  SESSION_CLOSE_CHANNEL,
   SESSION_DELTA_EVENT_CHANNEL,
   SESSION_DISCARD_JOURNAL_CHANNEL,
   SESSION_OPEN_WITH_JOURNAL_CHANNEL,
@@ -308,6 +310,7 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
     document: {
       snapshot: (text, revision, media) => ipcRenderer.send(DOCUMENT_SNAPSHOT_CHANNEL, { text, revision, media } satisfies DocumentCommand),
       patch: (text, revision, media) => ipcRenderer.send(DOCUMENT_PATCH_CHANNEL, { text, revision, media } satisfies DocumentCommand),
+      clearPreviewPatch: (compositionId?: string) => ipcRenderer.send(DOCUMENT_CLEAR_PREVIEW_PATCH_CHANNEL, compositionId ?? null),
     },
     session: {
       applyCommand: (command: EditorCommand | string, baseRevision?: number, media?: Record<string, string>) => {
@@ -334,6 +337,7 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
         ipcRenderer.invoke(SESSION_RECOVER_JOURNAL_CHANNEL, journalPath, media) as Promise<number>,
       discardJournal: (journalPath: string) =>
         ipcRenderer.invoke(SESSION_DISCARD_JOURNAL_CHANNEL, journalPath) as Promise<boolean>,
+      closeSession: () => ipcRenderer.invoke(SESSION_CLOSE_CHANNEL) as Promise<void>,
       onDelta: (listener: (delta: SessionDelta) => void) => {
         deltaSubscribers.add(listener)
         return () => {
@@ -363,7 +367,7 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
       },
     },
     engine: {
-      open: (text, revision, width, height, devicePixelRatio, quality = 1, media, journalPath) =>
+      open: (text, revision, width, height, devicePixelRatio, quality = 1, media, journalPath, compositionId) =>
         ipcRenderer.invoke(ENGINE_OPEN_CHANNEL, {
           text,
           revision,
@@ -373,6 +377,7 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
           quality,
           media,
           journalPath,
+          compositionId,
         } satisfies EngineOpenRequest) as Promise<StreamInfo & { generation: number }>,
       startAudio: (request: number, fromFrame?: number) =>
         ipcRenderer.invoke(ENGINE_START_AUDIO_CHANNEL, request, fromFrame) as Promise<void>,

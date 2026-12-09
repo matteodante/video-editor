@@ -88,6 +88,7 @@ export interface EngineOpenParams {
   quality?: number
   cacheDir?: string
   journalPath?: string
+  compositionId?: string | null
 }
 
 export interface EnginePlaybackInfo {
@@ -1359,6 +1360,25 @@ export class EngineHost {
     )
   }
 
+  clearPreviewPatch(compositionId?: string): void {
+    this.patchesSinceSnapshot = []
+    if (this.lastOpen && compositionId !== undefined) {
+      this.lastOpen.compositionId = compositionId
+    }
+    const sent =
+      !this.openInFlight && !this.recovering && this.activeOpenGeneration > 0 && Boolean(this.child) && this.workerReady
+    if (sent) {
+      this.post({ type: 'clearPreviewPatch', compositionId: compositionId ?? this.lastOpen?.compositionId ?? null })
+    }
+  }
+
+  async closeSession(): Promise<void> {
+    this.lastSnapshot = null
+    this.patchesSinceSnapshot = []
+    if (this.shuttingDown || !this.child || !this.workerReady) return
+    await this.sendWorkerRequest(this.child, { type: 'sessionClose' }, 10000)
+  }
+
   async applyCommand(
     command: EditorCommand | string,
     baseRevision?: number,
@@ -1380,7 +1400,7 @@ export class EngineHost {
   }
 
   async revision(): Promise<number> {
-    if (this.shuttingDown || this.activeOpenGeneration <= 0 || !this.child || !this.workerReady) {
+    if (this.shuttingDown || !this.child || !this.workerReady) {
       return 0
     }
     const res = await this.sendWorkerRequest(this.child, { type: 'revision' }, 5000)

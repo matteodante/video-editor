@@ -269,4 +269,47 @@ describe('session hardening: patch translation, keyframe metadata, and race-safe
     expect(secondPass.fromVersion).toBe('2.1')
     expect(secondPass.project.schemaVersion).toBe('2.1')
   })
+
+  it('opens and closes EngineSession in session-store independently of VideoPreview', async () => {
+    const clip = makeTimelineVideoItem({ id: 'v1', trackId: 't1', label: 'Shot A', from: 0 })
+    useItemsStore.getState().setItems([clip])
+    installTestSessionBridge()
+    const bridge = window.editorHost!.session!
+    const openSpy = vi.spyOn(bridge, 'openWithJournal')
+    const closeSpy = vi.spyOn(bridge, 'closeSession')
+
+    const cleanStatus = await useSessionStore
+      .getState()
+      .openSessionForProject('proj-hardening', baseDoc() as never, '/tmp/ws/projects/p1/session.journal.ndjson')
+    expect(cleanStatus?.recoverable).toBe(false)
+    expect(openSpy).toHaveBeenCalledTimes(1)
+    expect(useSessionStore.getState().sessionOpen).toBe(true)
+
+    useSessionStore.getState().resetSession()
+    await useSessionStore.getState().flush()
+    expect(closeSpy).toHaveBeenCalledTimes(1)
+    expect(useSessionStore.getState().sessionOpen).toBe(false)
+
+    // When a recoverable journal exists, wait for user recovery choice before opening clean session.
+    vi.spyOn(bridge, 'checkJournal').mockResolvedValueOnce({
+      exists: true,
+      recoverable: true,
+      baseRevision: 1,
+      entryCount: 2,
+      ignoredTruncatedTail: false,
+    })
+    openSpy.mockClear()
+    const pendingStatus = await useSessionStore
+      .getState()
+      .openSessionForProject('proj-hardening', baseDoc() as never, '/tmp/ws/projects/p1/session.journal.ndjson')
+    expect(pendingStatus?.entryCount).toBe(2)
+    expect(useSessionStore.getState().sessionOpen).toBe(false)
+    expect(useSessionStore.getState().pendingRecovery).not.toBeNull()
+    expect(openSpy).not.toHaveBeenCalled()
+
+    await useSessionStore.getState().discardPendingJournal()
+    expect(useSessionStore.getState().sessionOpen).toBe(true)
+    expect(useSessionStore.getState().pendingRecovery).toBeNull()
+    expect(openSpy).toHaveBeenCalledTimes(1)
+  })
 })

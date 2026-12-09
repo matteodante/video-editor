@@ -1852,3 +1852,56 @@ fn merge_non_engine_metadata_preserves_ui_fields_across_save() {
         "Box"
     );
 }
+
+#[test]
+fn project_for_viewport_promotes_subcomposition_without_mutating_root() {
+    let raw = r##"{
+        "schemaVersion": "2.1",
+        "metadata": { "width": 1920, "height": 1080, "fps": 60, "backgroundColor": "#112233" },
+        "media": { "m0": "clip.mp4" },
+        "timeline": {
+            "tracks": [{ "id": "t0", "kind": "video", "visible": true, "order": 0, "items": [] }],
+            "items": [{ "id": "root-item", "trackId": "t0", "from": 0, "durationInFrames": 30, "type": "image", "mediaId": "m0" }],
+            "transitions": [],
+            "keyframes": [],
+            "compositions": [
+                {
+                    "id": "comp-1",
+                    "fps": 24,
+                    "width": 720,
+                    "height": 1280,
+                    "durationInFrames": 48,
+                    "tracks": [{ "id": "ct0", "kind": "video", "visible": true, "order": 0, "items": [] }],
+                    "items": [{ "id": "sub-item", "trackId": "ct0", "from": 0, "durationInFrames": 24, "type": "shape", "shapeType": "rectangle" }],
+                    "transitions": [],
+                    "keyframes": []
+                }
+            ]
+        }
+    }"##;
+
+    let project = Project::parse(raw).expect("parse");
+    let root_view = project.project_for_viewport(None).expect("root view");
+    assert_eq!(
+        (root_view.width, root_view.height, root_view.fps),
+        (1920, 1080, 60.0)
+    );
+    assert!(root_view.timeline.layer("root-item").is_some());
+
+    let sub_view = project
+        .project_for_viewport(Some("comp-1"))
+        .expect("subcomp view");
+    assert_eq!(
+        (sub_view.width, sub_view.height, sub_view.fps),
+        (720, 1280, 24.0)
+    );
+    assert!(sub_view.timeline.layer("sub-item").is_some());
+    assert!(sub_view.timeline.layer("root-item").is_none());
+    assert_eq!(
+        sub_view.media.get("m0").map(String::as_str),
+        Some("clip.mp4")
+    );
+    assert!(sub_view.compositions.contains_key("comp-1"));
+
+    assert!(project.project_for_viewport(Some("missing")).is_err());
+}

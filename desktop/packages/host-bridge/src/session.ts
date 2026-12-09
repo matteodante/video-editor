@@ -377,6 +377,7 @@ export interface SessionBridge {
   checkJournal(journalPath: string): Promise<JournalStatus>
   recoverJournal(journalPath: string, media?: Record<string, string>): Promise<number>
   discardJournal(journalPath: string): Promise<boolean>
+  closeSession?(): Promise<void>
   onDelta(listener: (delta: SessionDelta) => void): () => void
 }
 

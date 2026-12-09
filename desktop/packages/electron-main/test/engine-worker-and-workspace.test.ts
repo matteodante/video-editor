@@ -638,4 +638,202 @@ describe('engine-worker renderProjectFrame & preload', () => {
     )
     expect(() => assertWorkspaceSessionPath(wsRoot, path.resolve(wsRoot, '..', 'other.ndjson'))).toThrow(/escapes/)
   })
+
+  it('decouples EngineSession from viewport playback open/resize/close and routes preview patches cleanly', async () => {
+    const port = new EventEmitter() as EventEmitter & { postMessage: ReturnType<typeof vi.fn> }
+    port.postMessage = vi.fn()
+    const origParentPort = (process as unknown as { parentPort?: unknown }).parentPort
+    const origAddon = process.env.EDITOR_ENGINE_ADDON
+
+    const sessionCalls: string[] = []
+    const viewportCalls: string[] = []
+    let sessionRev = 1
+
+    class MockSession {
+      openWithJournal(json: string, jpath: string) {
+        sessionCalls.push(`openWithJournal:${jpath}:${JSON.parse(json).schemaVersion}`)
+        sessionRev = 1
+        return sessionRev
+      }
+      applyCommand(cmdJson: string) {
+        sessionCalls.push(`applyCommand:${JSON.parse(cmdJson).op}`)
+        sessionRev += 1
+        return JSON.stringify({
+          revision: sessionRev,
+          command: 'setProjectMetadata',
+          compositionId: null,
+          changes: ['metadata'],
+          affectedItemIds: [],
+          affectedFrameRanges: [],
+        })
+      }
+      undo() {
+        sessionCalls.push('undo')
+        sessionRev += 1
+        return JSON.stringify({
+          revision: sessionRev,
+          command: 'undo',
+          compositionId: null,
+          changes: ['metadata'],
+          affectedItemIds: [],
+          affectedFrameRanges: [],
+        })
+      }
+      revision() {
+        return sessionRev
+      }
+      saveProject(dest: string) {
+        sessionCalls.push(`saveProject:${dest}`)
+        return sessionRev
+      }
+      close() {
+        sessionCalls.push('sessionClose')
+      }
+    }
+
+    const makeMockPlayback = (tag: string) => ({
+      info: {
+        frames: 60,
+        width: 640,
+        height: 360,
+        rateNum: 30,
+        rateDen: 1,
+        ring: 4,
+        pixelFormat: 'bgra',
+        adapter: 'mock',
+        surfaceIds: [1, 2, 3, 4],
+        scopeSurfaceIds: [],
+      },
+      held: 0,
+      gpuErrors: 0,
+      releaseErrors: 0,
+      failure: null,
+      reseeks: 0,
+      totalReseeks: 0,
+      gpuAllocatedMb: 0,
+      connect: vi.fn(),
+      connectScopes: vi.fn(),
+      cacheStatus: () => ({
+        cachedRanges: [],
+        cachedFrames: 0,
+        budgetBytes: 0,
+        usedBytes: 0,
+        active: false,
+        state: 'idle',
+        currentFrame: null,
+        rangeStart: 0,
+        rangeEnd: 0,
+        totalFrames: 60,
+        version: 0,
+      }),
+      syncFromSession: vi.fn((_s: unknown, comp?: string) => {
+        viewportCalls.push(`${tag}:syncFromSession:${comp ?? 'root'}`)
+      }),
+      applyPreviewPatch: vi.fn((_s: unknown, _patch: string, rev: number, comp?: string) => {
+        viewportCalls.push(`${tag}:applyPreviewPatch:${rev}:${comp ?? 'root'}`)
+      }),
+      clearPreviewPatch: vi.fn((_s: unknown, comp?: string) => {
+        viewportCalls.push(`${tag}:clearPreviewPatch:${comp ?? 'root'}`)
+      }),
+      close: vi.fn(() => {
+        viewportCalls.push(`${tag}:closePlayback`)
+      }),
+    })
+
+    let vpCounter = 0
+    const mockAddon = {
+      EngineSession: MockSession,
+      openViewportForSession: vi.fn((_s: unknown, opts: { compositionId?: string }) => {
+        vpCounter += 1
+        viewportCalls.push(`openViewport:${vpCounter}:${opts.compositionId ?? 'root'}`)
+        return makeMockPlayback(`vp${vpCounter}`)
+      }),
+      openProject: vi.fn(() => {
+        throw new Error('legacy openProject must not run when EngineSession is active')
+      }),
+      engineCounts: () => ({ threads: 0, decoders: 0, leases: 0 }),
+    }
+
+    vi.doMock('node:module', () => ({
+      createRequire: () => () => mockAddon,
+    }))
+
+    try {
+      ;(process as unknown as { parentPort: unknown }).parentPort = port
+      process.env.EDITOR_ENGINE_ADDON = '/mock/addon.node'
+      vi.resetModules()
+      await import('../src/engine-worker')
+
+      // 1) Headless EngineSession works with ZERO viewport open
+      port.emit('message', {
+        data: {
+          type: 'openWithJournal',
+          id: 1,
+          projectJson: '{"schemaVersion":"2.1","metadata":{"width":640,"height":360,"fps":30},"timeline":{"tracks":[],"items":[]}}',
+          journalPath: '/tmp/ws/projects/p1/session.journal.ndjson',
+        },
+      })
+      await vi.waitFor(() =>
+        expect(port.postMessage).toHaveBeenCalledWith({ type: 'openWithJournalResult', id: 1, revision: 1 }),
+      )
+
+      port.emit('message', {
+        data: { type: 'applyCommand', id: 2, commandJson: '{"op":"setProjectMetadata","width":1280}' },
+      })
+      await vi.waitFor(() =>
+        expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'applyCommandResult', id: 2 })),
+      )
+      expect(mockAddon.openViewportForSession).not.toHaveBeenCalled()
+
+      // 2) Open root viewport -> resize -> close viewport -> open subcomp viewport without reopening session
+      port.emit('message', {
+        data: { type: 'open', id: 3, project: '{}', revision: 2, media: {}, ring: 4, playerWidth: 640, playerHeight: 360, devicePixelRatio: 1 },
+      })
+      await vi.waitFor(() => expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'opened', id: 3 })))
+
+      port.emit('message', {
+        data: { type: 'open', id: 4, project: '{}', revision: 2, media: {}, ring: 4, playerWidth: 800, playerHeight: 450, devicePixelRatio: 1, compositionId: 'comp-1' },
+      })
+      await vi.waitFor(() => expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'opened', id: 4 })))
+
+      port.emit('message', { data: { type: 'patch', text: '{"ops":[]}', revision: 9 } })
+      port.emit('message', { data: { type: 'clearPreviewPatch', compositionId: 'comp-1' } })
+      port.emit('message', { data: { type: 'undo', id: 5 } })
+      await vi.waitFor(() => expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'undoResult', id: 5 })))
+
+      port.emit('message', { data: { type: 'close', id: 6 } })
+      await vi.waitFor(() => expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'closed', id: 6 })))
+
+      // Session survives viewport close and still saves at rev 3!
+      port.emit('message', { data: { type: 'saveProject', id: 7, destination: '/tmp/ws/projects/p1/project.json' } })
+      await vi.waitFor(() =>
+        expect(port.postMessage).toHaveBeenCalledWith({ type: 'saveProjectResult', id: 7, revision: 3 }),
+      )
+
+      port.emit('message', { data: { type: 'sessionClose', id: 8 } })
+      await vi.waitFor(() => expect(port.postMessage).toHaveBeenCalledWith({ type: 'sessionClosed', id: 8 }))
+
+      expect(viewportCalls).toEqual([
+        'openViewport:1:root',
+        'vp1:closePlayback',
+        'openViewport:2:comp-1',
+        'vp2:applyPreviewPatch:9:comp-1',
+        'vp2:clearPreviewPatch:comp-1',
+        'vp2:syncFromSession:comp-1',
+        'vp2:closePlayback',
+      ])
+      expect(sessionCalls).toEqual([
+        'openWithJournal:/tmp/ws/projects/p1/session.journal.ndjson:2.1',
+        'applyCommand:setProjectMetadata',
+        'undo',
+        'saveProject:/tmp/ws/projects/p1/project.json',
+        'sessionClose',
+      ])
+    } finally {
+      ;(process as unknown as { parentPort?: unknown }).parentPort = origParentPort
+      if (origAddon === undefined) delete process.env.EDITOR_ENGINE_ADDON
+      else process.env.EDITOR_ENGINE_ADDON = origAddon
+      vi.doUnmock('node:module')
+    }
+  })
 })

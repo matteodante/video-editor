@@ -53,6 +53,30 @@ impl Project {
         io::serialize_project(self)
     }
 
+    /// Return a project projection scoped to either the root timeline (`None`) or the named
+    /// sub-composition's canvas dimensions, fps, and timeline for viewport preview rendering.
+    pub fn project_for_viewport(&self, composition_id: Option<&str>) -> Result<Self, ProjectError> {
+        let Some(comp_id) = composition_id else {
+            return Ok(self.clone());
+        };
+        let comp = self
+            .compositions
+            .get(comp_id)
+            .ok_or_else(|| refuse(format!("the composition `{comp_id}` is not there")))?;
+        let mut projected = self.clone();
+        if comp.width.is_finite() && comp.width >= 1.0 {
+            projected.width = comp.width.round() as u32;
+        }
+        if comp.height.is_finite() && comp.height >= 1.0 {
+            projected.height = comp.height.round() as u32;
+        }
+        if comp.fps.is_finite() && comp.fps > 0.0 {
+            projected.fps = comp.fps;
+        }
+        projected.timeline = comp.timeline.clone();
+        Ok(projected)
+    }
+
     pub(super) fn refuse_cycles(&self) -> Result<(), ProjectError> {
         fn visit<'a>(
             project: &'a Project,

@@ -445,6 +445,7 @@ export interface EngineControl {
     quality?: number,
     media?: Record<string, string>,
     journalPath?: string,
+    compositionId?: string | null,
   ): Promise<StreamInfo & { generation: number }>
   startAudio?(request: number, fromFrame?: number): Promise<void>
   ramPreview?(from: number, end?: number, request?: number): Promise<number>
@@ -468,6 +469,7 @@ export interface HostDiagnostics {
 export interface DocumentPush {
   snapshot(project: string, revision: number, media?: Record<string, string>): void
   patch(patch: string, revision: number, media?: Record<string, string>): void
+  clearPreviewPatch?(compositionId?: string): void
 }
 
 export interface Playback {

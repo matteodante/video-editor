@@ -59,7 +59,11 @@ import {
   migrateProject,
   requiresLegacyUpgrade,
 } from '@/shared/projects/migrations'
-import { canonical21ToUiKeyframes, uiKeyframesToCanonical21 } from './session-projection'
+import {
+  buildCanonicalProjectSnapshot,
+  canonical21ToUiKeyframes,
+  uiKeyframesToCanonical21,
+} from './session-projection'
 import {
   needsLegacyAvTrackLayoutRepair,
   repairLegacyAvTrackLayout,
@@ -1307,11 +1311,14 @@ async function loadTimelineOnce(
       logger.debug('Saved migrated project to storage')
     }
 
+    await hydrateTimelineStoresFromProject(project)
+
     if (window.editorHost?.session && window.editorHost.workspace) {
       try {
         const journalPath = await window.editorHost.workspace.resolvePath(
           `projects/${projectId}/session.journal.ndjson`,
         )
+        const canonicalDoc = buildCanonicalProjectSnapshot()
         const projectTimeline = project.timeline as
           | { items?: unknown[]; compositions?: Array<{ items?: unknown[] }> }
           | undefined
@@ -1325,13 +1332,15 @@ async function loadTimelineOnce(
           (project as { media?: Record<string, string> }).media,
           allItems,
         )
-        await useSessionStore.getState().checkJournalForProject(projectId, journalPath, mediaMap)
-      } catch (journalError) {
-        logger.warn('Failed to inspect session recovery journal:', journalError)
+        if (canonicalDoc) {
+          await useSessionStore
+            .getState()
+            .openSessionForProject(projectId, canonicalDoc, journalPath, mediaMap)
+        }
+      } catch (sessionError) {
+        logger.warn('Failed to open engine session:', sessionError)
       }
     }
-
-    await hydrateTimelineStoresFromProject(project)
 
     await reconcileSubclipsWithProjectMedia(projectId)
 
