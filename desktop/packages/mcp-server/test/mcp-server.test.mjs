@@ -51,6 +51,10 @@ function ffmpegRuntimeEnv() {
   if (dirs.length > 0) {
     if (process.platform === 'win32') {
       env.PATH = env.PATH ? `${dirs.join(path.delimiter)}${path.delimiter}${env.PATH}` : dirs.join(path.delimiter)
+      const dxcDir = dirs.find((dir) => existsSync(path.join(dir, 'dxcompiler.dll')))
+      if (dxcDir && !env.EDITOR_DXC_DLL) {
+        env.EDITOR_DXC_DLL = path.join(dxcDir, 'dxcompiler.dll')
+      }
     } else if (process.platform === 'darwin') {
       env.DYLD_LIBRARY_PATH = env.DYLD_LIBRARY_PATH
         ? `${dirs[0]}${path.delimiter}${env.DYLD_LIBRARY_PATH}`
@@ -185,7 +189,7 @@ test('headless 7-tool MCP server speaks initialize, catalog, search, run, frame 
         name: 'frame',
         arguments: { frame: 5 },
       })
-      assert.ok(!frameRes.result.isError)
+      assert.ok(!frameRes.result.isError, JSON.stringify(frameRes.result))
       const imgItem = frameRes.result.content.find((c) => c.type === 'image')
       assert.equal(imgItem.mimeType, 'image/png')
       const pngBytes = Buffer.from(imgItem.data, 'base64')
