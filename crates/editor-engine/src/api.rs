@@ -277,8 +277,10 @@ impl EngineApi {
     }
 
     pub fn save_project(&mut self, destination: impl AsRef<Path>) -> Result<(), String> {
+        let dest = destination.as_ref();
+        let _lock = acquire_project_lock(dest)?;
         let json = self.session.to_json().map_err(|e| e.to_string())?;
-        atomic_write(destination.as_ref(), json.as_bytes())?;
+        atomic_write(dest, json.as_bytes())?;
         self.session.mark_clean();
         if let Some(jpath) = &self.journal_path {
             let header = encode_header(self.session.revision(), json).map_err(|e| e.to_string())?;
@@ -596,6 +598,29 @@ impl EngineApi {
 }
 
 pub(crate) fn _journal_entry_marker(_: JournalEntry) {}
+
+/// Acquire an exclusive advisory OS lock on `<path>.lock` to serialize writers.
+pub fn acquire_project_lock(path: &Path) -> Result<std::fs::File, String> {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("create lock dir {}: {e}", parent.display()))?;
+    }
+    let mut lock_os = path.as_os_str().to_os_string();
+    lock_os.push(".lock");
+    let lock_path = PathBuf::from(lock_os);
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .truncate(false)
+        .open(&lock_path)
+        .map_err(|e| format!("open project lock {}: {e}", lock_path.display()))?;
+    file.lock()
+        .map_err(|e| format!("lock project {}: {e}", lock_path.display()))?;
+    Ok(file)
+}
 
 fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent()

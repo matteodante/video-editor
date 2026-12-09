@@ -1220,6 +1220,12 @@ fn apply_commands_to_file(
     base_revision: Option<u64>,
     target: ApplyTarget<'_>,
 ) -> Result<ApplyResult, CliError> {
+    let _lock = match target {
+        ApplyTarget::InPlace => {
+            Some(editor_engine::api::acquire_project_lock(project_file).map_err(CliError::from)?)
+        }
+        ApplyTarget::DryRun | ApplyTarget::Out(_) => None,
+    };
     let raw_project = std::fs::read_to_string(project_file)
         .map_err(|e| CliError::from(format!("{}: {e}", project_file.display())))?;
     let input_val: serde_json::Value = serde_json::from_str(&raw_project)
@@ -1580,5 +1586,55 @@ mod tests {
         assert_eq!(saved["revision"], 2);
         assert_eq!(saved["timeline"]["markers"][0]["id"], "a");
         assert_eq!(saved["timeline"]["markers"][1]["id"], "b");
+    }
+
+    #[test]
+    fn apply_in_place_concurrent_same_base_revision_allows_only_one_winner() {
+        let tmp = TempDir::new("concurrent-lock");
+        let project_path = tmp.0.join("project.json");
+        std::fs::write(&project_path, sample_v21_project()).expect("write project");
+
+        let barrier = std::sync::Barrier::new(4);
+        let results: Vec<Result<ApplyResult, CliError>> = std::thread::scope(|s| {
+            let handles: Vec<_> = (0..4)
+                .map(|_| {
+                    let barrier = &barrier;
+                    let project_path = &project_path;
+                    s.spawn(move || {
+                        barrier.wait();
+                        apply_commands_to_file(
+                            project_path,
+                            r#"{"op":"setProjectMetadata","width":1920}"#,
+                            Some(1),
+                            ApplyTarget::InPlace,
+                        )
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|h| h.join().expect("thread join"))
+                .collect()
+        });
+
+        let winners = results.iter().filter(|r| r.is_ok()).count();
+        let conflicts = results
+            .iter()
+            .filter(|r| match r {
+                Err(CliError::Structured(json_err)) => {
+                    serde_json::from_str::<serde_json::Value>(json_err)
+                        .is_ok_and(|v| v["error"] == "revisionConflict")
+                }
+                _ => false,
+            })
+            .count();
+        assert_eq!(winners, 1, "expected exactly 1 writer to succeed");
+        assert_eq!(conflicts, 3, "expected 3 writers to hit revisionConflict");
+
+        let saved: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&project_path).expect("read saved"))
+                .expect("valid json after concurrent apply");
+        assert_eq!(saved["revision"], 2);
+        assert_eq!(saved["metadata"]["width"], 1920);
     }
 }
