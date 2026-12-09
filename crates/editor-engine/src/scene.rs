@@ -563,7 +563,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         Ok(Rc::new(Picture::from_pooled(target)))
     }
 
-    pub(crate) fn scene_layers_mode(
+    fn scene_layers_mode(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         scene: &Scene,

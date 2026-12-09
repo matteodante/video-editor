@@ -1,5 +1,7 @@
 use crate::disk_cache::format_tag;
-use crate::render_graph::cache::RenderGraphDiagnostics;
+use crate::render_graph::cache::{
+    RenderGraphDiagnostics, TwoTierNodeCache, read_media_fingerprint,
+};
 use crate::scene::{FrameDrawer, PlacedLayer, ResolvedLayer, Source};
 use editor_core::compose::{Scene, canvas_placement};
 use editor_core::project::{AdjustmentLayer, Content, Draw, Layer, TransitionDraw};
@@ -10,7 +12,6 @@ use editor_gpu::compositing::{LayerPlacement, Picture};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::time::UNIX_EPOCH;
 
 /// Collects host file metadata fingerprints across media files without leaking `std::fs` into `editor-core`.
 pub fn media_fingerprints_from_paths(
@@ -18,23 +19,9 @@ pub fn media_fingerprints_from_paths(
 ) -> HashMap<String, MediaFingerprint> {
     let mut out = HashMap::with_capacity(files.len());
     for (id, path) in files {
-        let Ok(meta) = std::fs::metadata(path) else {
-            continue;
-        };
-        let (modified_unix_secs, modified_nanos) = meta
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .map_or((0, 0), |d| (d.as_secs(), d.subsec_nanos()));
-        out.insert(
-            id.clone(),
-            MediaFingerprint {
-                path: path.to_string_lossy().into_owned(),
-                byte_len: meta.len(),
-                modified_unix_secs,
-                modified_nanos,
-            },
-        );
+        if let Some(fp) = read_media_fingerprint(path) {
+            out.insert(id.clone(), fp);
+        }
     }
     out
 }
@@ -50,7 +37,7 @@ pub fn execute_scene<'d, 'a, 'k>(
     let tag = format_tag(drawer.format).map_or(0, |(t, _)| t);
     let fingerprints = drawer
         .node_cache
-        .map(|_| collect_project_media_fingerprints(drawer))
+        .map(|cache| collect_project_media_fingerprints(drawer, cache))
         .unwrap_or_default();
     let graph = compile_render_graph(
         drawer.project,
@@ -66,13 +53,6 @@ pub fn execute_scene<'d, 'a, 'k>(
         total_nodes: graph.nodes.len(),
         ..RenderGraphDiagnostics::default()
     };
-
-    if drawer.node_cache.is_none() {
-        let scene = Scene::root_at(drawer.project, size);
-        let placed = drawer.scene_layers_mode(encoder, &scene, frame, omit_guide_layers)?;
-        diag.rendered_nodes = graph.nodes.len();
-        return Ok((placed, diag));
-    }
 
     let root_id = graph.root.ok_or("render graph missing root output node")?;
     let mut ctx = ExecContext {
@@ -94,6 +74,7 @@ pub fn execute_scene<'d, 'a, 'k>(
 
 fn collect_project_media_fingerprints(
     drawer: &FrameDrawer<'_, '_>,
+    cache: &TwoTierNodeCache,
 ) -> HashMap<String, MediaFingerprint> {
     let mut paths: HashMap<String, PathBuf> = HashMap::new();
     let Some(kit) = drawer.video else {
@@ -107,7 +88,7 @@ fn collect_project_media_fingerprints(
             paths.insert(id.clone(), p);
         }
     }
-    media_fingerprints_from_paths(&paths)
+    cache.media_fingerprints_for(&paths)
 }
 
 struct ExecContext<'d, 'a, 'k, 'g> {
@@ -325,6 +306,9 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
         for &inp in inputs {
             raw.extend(self.eval_raw(encoder, inp)?);
         }
+        if self.drawer.node_cache.is_none() {
+            return Ok(raw);
+        }
         let mut prepared = Vec::with_capacity(raw.len());
         for (placement, source) in raw {
             let mask = self.drawer.rasterize_mask(&placement.masks, canvas)?;
@@ -400,6 +384,9 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
 
         self.diag.rendered_nodes = self.diag.rendered_nodes.saturating_add(1);
         let below_raw = self.eval_raw(encoder, input)?;
+        if below_raw.is_empty() {
+            return Ok(Vec::new());
+        }
         let scene = self.scene_for_comp(comp_id, scene_canvas)?;
         let size = (scene.canvas.0 as u32, scene.canvas.1 as u32);
         let below_pic = self

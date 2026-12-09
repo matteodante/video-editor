@@ -1,10 +1,29 @@
 use crate::disk_cache::{DiskCache, DiskCacheConfig, format_tag};
-use editor_core::render_plan::ContentHash;
+use editor_core::render_plan::{ContentHash, MediaFingerprint};
 use editor_gpu::compositing::{Compositor, LayerPlacement, Picture};
 use editor_gpu::pool::{TexturePool, texture_bytes};
 use editor_types::compose::MaskSet;
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, mpsc};
+use std::time::{Duration, Instant, UNIX_EPOCH};
+
+const MEDIA_FINGERPRINT_TTL: Duration = Duration::from_secs(2);
+
+pub(crate) fn read_media_fingerprint(path: &Path) -> Option<MediaFingerprint> {
+    let meta = std::fs::metadata(path).ok()?;
+    let (modified_unix_secs, modified_nanos) = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map_or((0, 0), |d| (d.as_secs(), d.subsec_nanos()));
+    Some(MediaFingerprint {
+        path: path.to_string_lossy().into_owned(),
+        byte_len: meta.len(),
+        modified_unix_secs,
+        modified_nanos,
+    })
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RenderGraphDiagnostics {
@@ -100,6 +119,7 @@ pub struct TwoTierNodeCache {
     vram: Mutex<VramCache>,
     disk: Option<Mutex<DiskCache>>,
     pending_disk: Mutex<Vec<PendingDiskWrite>>,
+    media_fingerprints: Mutex<HashMap<PathBuf, (Instant, MediaFingerprint)>>,
 }
 
 impl TwoTierNodeCache {
@@ -109,6 +129,7 @@ impl TwoTierNodeCache {
             vram: Mutex::new(VramCache::default()),
             disk: None,
             pending_disk: Mutex::new(Vec::new()),
+            media_fingerprints: Mutex::new(HashMap::new()),
         }
     }
 
@@ -118,6 +139,7 @@ impl TwoTierNodeCache {
             vram: Mutex::new(VramCache::default()),
             disk: Some(Mutex::new(disk)),
             pending_disk: Mutex::new(Vec::new()),
+            media_fingerprints: Mutex::new(HashMap::new()),
         }
     }
 
@@ -136,6 +158,39 @@ impl TwoTierNodeCache {
         if let Ok(mut pending) = self.pending_disk.lock() {
             pending.clear();
         }
+        self.invalidate_media_fingerprints();
+    }
+
+    pub fn invalidate_media_fingerprints(&self) {
+        if let Ok(mut guard) = self.media_fingerprints.lock() {
+            guard.clear();
+        }
+    }
+
+    pub fn media_fingerprints_for(
+        &self,
+        files: &HashMap<String, PathBuf>,
+    ) -> HashMap<String, MediaFingerprint> {
+        let now = Instant::now();
+        let mut guard = self.media_fingerprints.lock().ok();
+        let mut out = HashMap::with_capacity(files.len());
+        for (id, path) in files {
+            if let Some(ref map) = guard
+                && let Some((captured_at, fp)) = map.get(path)
+                && now.duration_since(*captured_at) < MEDIA_FINGERPRINT_TTL
+            {
+                out.insert(id.clone(), fp.clone());
+                continue;
+            }
+            let Some(fp) = read_media_fingerprint(path) else {
+                continue;
+            };
+            if let Some(ref mut map) = guard {
+                map.insert(path.clone(), (now, fp.clone()));
+            }
+            out.insert(id.clone(), fp);
+        }
+        out
     }
 
     pub fn snapshot_sizes(&self) -> (u64, u64) {

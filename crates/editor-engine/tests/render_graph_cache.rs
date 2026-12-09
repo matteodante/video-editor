@@ -330,3 +330,61 @@ fn top_title_edit_beats_cold_render_by_at_least_2x() {
 
     let _ = std::fs::remove_dir_all(&cache_dir);
 }
+
+#[test]
+fn uncached_export_render_graph_matches_cached_render_byte_for_byte() {
+    let gpu = Gpu::new(true).expect("GPU");
+    let json = make_nested_five_layer_json(320, 180, "#243b55", "#d95f43", "PARITY CHECK", 6.0);
+
+    let api_uncached = EngineApi::open(&json, HashMap::new()).expect("open uncached");
+    let (w_u, h_u, px_uncached, diag_u) = api_uncached
+        .render_frame_rgba_with_diagnostics(&gpu, 5, false)
+        .expect("render uncached");
+    assert_eq!(diag_u.vram_hits, 0);
+    assert_eq!(diag_u.ssd_hits, 0);
+
+    let api_cached = EngineApi::open(&json, HashMap::new())
+        .expect("open cached")
+        .with_disk_cache(DiskCacheConfig::with_dir(
+            temp_dir("uncached-vs-cached"),
+            32 * 1024 * 1024,
+        ));
+    let (w_c, h_c, px_cached, _) = api_cached
+        .render_frame_rgba_with_diagnostics(&gpu, 5, false)
+        .expect("render cached");
+    assert_eq!((w_u, h_u), (w_c, h_c));
+    assert_eq!(
+        px_uncached, px_cached,
+        "node_cache=None unified RenderGraph execution must match cached render byte for byte"
+    );
+    let _ = std::fs::remove_dir_all(temp_dir("uncached-vs-cached"));
+}
+
+#[test]
+fn node_cache_caches_and_invalidates_media_fingerprints() {
+    let dir = temp_dir("fp-ttl");
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    let file_path = dir.join("clip.bin");
+    std::fs::write(&file_path, b"initial-content").expect("write initial");
+
+    let mut files = HashMap::new();
+    files.insert("m1".to_owned(), file_path.clone());
+
+    let cache = editor_engine::render_graph::TwoTierNodeCache::with_vram_budget(1024 * 1024);
+    let first = cache.media_fingerprints_for(&files);
+    assert_eq!(first["m1"].byte_len, b"initial-content".len() as u64);
+
+    // Overwrite with larger payload; within TTL window cached fingerprint is returned until invalidated.
+    std::fs::write(&file_path, b"updated-larger-payload").expect("write updated");
+    let cached = cache.media_fingerprints_for(&files);
+    assert_eq!(cached["m1"].byte_len, first["m1"].byte_len);
+
+    cache.invalidate_media_fingerprints();
+    let refreshed = cache.media_fingerprints_for(&files);
+    assert_eq!(
+        refreshed["m1"].byte_len,
+        b"updated-larger-payload".len() as u64
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
