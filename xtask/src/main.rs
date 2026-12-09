@@ -21,7 +21,7 @@
 
 use serde_json::Value;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
+use std::process::{Command, ExitCode, Stdio};
 
 mod private_refs;
 
@@ -36,9 +36,67 @@ fn main() -> ExitCode {
     }
 }
 
+fn has_cargo_nextest(cargo: &str, path: &std::ffi::OsStr) -> bool {
+    Command::new(cargo)
+        .args(["nextest", "--version"])
+        .env("PATH", path)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+fn npm_cmd(
+    desktop: &Path,
+    path: &std::ffi::OsStr,
+    extra_envs: &[(&'static str, PathBuf)],
+    args: &[&str],
+) -> Command {
+    // npm is a .cmd script on Windows, which only cmd.exe runs
+    let mut npm = if cfg!(windows) {
+        let mut c = Command::new("cmd");
+        c.args(["/C", "npm"]);
+        c
+    } else {
+        Command::new("npm")
+    };
+    npm.args(args).current_dir(desktop).env("PATH", path);
+    for (k, v) in extra_envs {
+        npm.env(k, v);
+    }
+    npm
+}
+
+fn run_captured(name: &str, cmd: &mut Command) -> Result<(), String> {
+    let started = std::time::Instant::now();
+    let out = cmd
+        .output()
+        .map_err(|err| format!("verify: FAILED at {name} ({err})"))?;
+    if !out.status.success() {
+        let mut msg = format!("verify: FAILED at {name}");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        if !stdout.trim().is_empty() {
+            msg.push_str("\n--- stdout ---\n");
+            msg.push_str(stdout.trim_end());
+        }
+        if !stderr.trim().is_empty() {
+            msg.push_str("\n--- stderr ---\n");
+            msg.push_str(stderr.trim_end());
+        }
+        return Err(msg);
+    }
+    println!(
+        "verify: {name} ok ({:.1} s)",
+        started.elapsed().as_secs_f64()
+    );
+    Ok(())
+}
+
 /// Every check of the workspace that needs no packaged Electron bundle: fmt, clippy (`-D warnings`), tests,
 /// boundary checks, desktop package checks, and MCP stdio integration tests.
 fn verify() -> ExitCode {
+    let verify_started = std::time::Instant::now();
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .unwrap()
@@ -46,6 +104,14 @@ fn verify() -> ExitCode {
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
     let path = search_path(&root);
     let extra_envs = runtime_envs(&root);
+    let use_nextest = has_cargo_nextest(&cargo, &path);
+
+    let desktop = root.join("desktop");
+    if !desktop.join("node_modules").is_dir() {
+        eprintln!("verify: FAILED at the desktop check: run `npm ci` in desktop/ first");
+        return ExitCode::FAILURE;
+    }
+
     let run_cargo = |name: &str, args: &[&str]| -> bool {
         let started = std::time::Instant::now();
         let mut cmd = Command::new(&cargo);
@@ -65,85 +131,98 @@ fn verify() -> ExitCode {
         true
     };
 
-    if !run_cargo("fmt", &["fmt", "--all", "--check"]) {
+    let (rust_ok, js_res) = std::thread::scope(|scope| {
+        let js_handle = scope.spawn(|| -> Result<(), String> {
+            run_captured(
+                "desktop check (desktop/, npm run check)",
+                &mut npm_cmd(&desktop, &path, &extra_envs, &["run", "check"]),
+            )
+        });
+
+        let rust_ok = (|| -> bool {
+            if !run_cargo("fmt", &["fmt", "--all", "--check"]) {
+                return false;
+            }
+            if !run_cargo(
+                "clippy",
+                &[
+                    "clippy",
+                    "--workspace",
+                    "--all-targets",
+                    "--",
+                    "-D",
+                    "warnings",
+                ],
+            ) {
+                return false;
+            }
+            if use_nextest {
+                if !run_cargo(
+                    "test (workspace via nextest)",
+                    &["nextest", "run", "--workspace", "--no-tests=pass"],
+                ) {
+                    return false;
+                }
+                if !run_cargo("doctests (workspace)", &["test", "--workspace", "--doc"]) {
+                    return false;
+                }
+            } else if cfg!(windows) {
+                if !run_cargo(
+                    "test (workspace excl. editor-gpu)",
+                    &["test", "--workspace", "--exclude", "editor-gpu"],
+                ) {
+                    return false;
+                }
+                if !run_cargo(
+                    "test (editor-gpu serialized)",
+                    &["test", "-p", "editor-gpu", "--", "--test-threads=1"],
+                ) {
+                    return false;
+                }
+            } else if !run_cargo("test", &["test", "--workspace"]) {
+                return false;
+            }
+            if !run_cargo("check-boundaries", &["xtask", "check-boundaries"]) {
+                return false;
+            }
+            if !run_cargo("build editor-cli", &["build", "-p", "editor-cli"]) {
+                return false;
+            }
+            true
+        })();
+
+        let js_res = match js_handle.join() {
+            Ok(res) => res,
+            Err(_) => Err("verify: FAILED at desktop check (worker thread panicked)".into()),
+        };
+        (rust_ok, js_res)
+    });
+
+    if let Err(err) = js_res {
+        eprintln!("{err}");
         return ExitCode::FAILURE;
     }
-    if !run_cargo(
-        "clippy",
-        &[
-            "clippy",
-            "--workspace",
-            "--all-targets",
-            "--",
-            "-D",
-            "warnings",
-        ],
-    ) {
-        return ExitCode::FAILURE;
-    }
-    if cfg!(windows) {
-        if !run_cargo(
-            "test (workspace excl. editor-gpu)",
-            &["test", "--workspace", "--exclude", "editor-gpu"],
-        ) {
-            return ExitCode::FAILURE;
-        }
-        if !run_cargo(
-            "test (editor-gpu serialized)",
-            &["test", "-p", "editor-gpu", "--", "--test-threads=1"],
-        ) {
-            return ExitCode::FAILURE;
-        }
-    } else if !run_cargo("test", &["test", "--workspace"]) {
-        return ExitCode::FAILURE;
-    }
-    if !run_cargo("check-boundaries", &["xtask", "check-boundaries"]) {
-        return ExitCode::FAILURE;
-    }
-    if !run_cargo("build editor-cli", &["build", "-p", "editor-cli"]) {
+    if !rust_ok {
         return ExitCode::FAILURE;
     }
 
-    let desktop = root.join("desktop");
-    if !desktop.join("node_modules").is_dir() {
-        eprintln!("verify: FAILED at the desktop check: run `npm ci` in desktop/ first");
-        return ExitCode::FAILURE;
-    }
-    let run_npm = |name: &str, args: &[&str]| -> bool {
-        let started = std::time::Instant::now();
-        // npm is a .cmd script on Windows, which only cmd.exe runs
-        let mut npm = if cfg!(windows) {
-            let mut c = Command::new("cmd");
-            c.args(["/C", "npm"]);
-            c
-        } else {
-            Command::new("npm")
-        };
-        npm.args(args).current_dir(&desktop).env("PATH", &path);
-        for (k, v) in &extra_envs {
-            npm.env(k, v);
-        }
-        let status = npm.status().expect("npm");
-        if !status.success() {
-            eprintln!("verify: FAILED at {name}");
-            return false;
-        }
-        println!(
-            "verify: {name} ok ({:.1} s)",
-            started.elapsed().as_secs_f64()
-        );
-        true
-    };
-    if !run_npm("desktop check (desktop/, npm run check)", &["run", "check"]) {
-        return ExitCode::FAILURE;
-    }
-    if !run_npm(
+    if let Err(err) = run_captured(
         "mcp-server tests (desktop/packages/mcp-server)",
-        &["--prefix", "packages/mcp-server", "test"],
+        &mut npm_cmd(
+            &desktop,
+            &path,
+            &extra_envs,
+            &["--prefix", "packages/mcp-server", "test"],
+        ),
     ) {
+        eprintln!("{err}");
         return ExitCode::FAILURE;
     }
-    println!("verify: OK");
+
+    println!(
+        "verify: OK ({:.1} s)",
+        verify_started.elapsed().as_secs_f64()
+    );
     ExitCode::SUCCESS
 }
 

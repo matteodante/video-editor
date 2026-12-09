@@ -1,0 +1,11 @@
+# Serialize GPU tests across the workspace while CPU tests run in parallel.
+[test-groups.gpu]
+max-threads = 1
+
+[[profile.default.overrides]]
+filter = 'package(editor-gpu)'
+test-group = 'gpu'
+
+[[profile.default.overrides]]
+filter = 'package(editor-engine) & (test(visual_golden) | test(gpu) | test(viewport) | test(export))'
+test-group = 'gpu'

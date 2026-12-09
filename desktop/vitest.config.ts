@@ -9,5 +9,6 @@ export default defineConfig({
   },
   test: {
     include: ['packages/*/src/**/*.test.{ts,tsx}', 'packages/*/test/**/*.test.ts'],
+    fsModuleCache: true,
   },
 })
