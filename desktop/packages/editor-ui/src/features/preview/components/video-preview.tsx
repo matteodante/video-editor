@@ -1045,7 +1045,17 @@ const PreviewBase = memo(function PreviewBase({
       getActiveGizmoItemId: () => useGizmoStore.getState().activeGizmo?.itemId,
       isInteractiveDrag: () => {
         const g = useGizmoStore.getState()
-        return Boolean(g.activeGizmo || g.preview)
+        const m = useMaskEditorStore.getState()
+        const cp = useCornerPinStore.getState()
+        return Boolean(
+          g.activeGizmo ||
+          g.preview ||
+          m.previewVertices !== null ||
+          m.draggingVertexIndex !== null ||
+          m.draggingHandle !== null ||
+          cp.previewCornerPin !== null ||
+          cp.draggingHandle !== null,
+        )
       },
       getStreamInfoOnOpen: (info) => setStream(info),
       onRedraw: () => redraw.current?.(),
@@ -1116,8 +1126,18 @@ const PreviewBase = memo(function PreviewBase({
         host.audio?.setMonitor(s.volume, s.muted)
       }
       if (s.masterBusDb !== prevMasterBusDb || s.busAudioEq !== prevBusAudioEq) {
+        const masterChanged = s.masterBusDb !== prevMasterBusDb
         prevMasterBusDb = s.masterBusDb
         prevBusAudioEq = s.busAudioEq
+        if (masterChanged && host.session) {
+          const sess = useSessionStore.getState()
+          if (sess.sessionOpen && sess.lastCommittedDoc?.timeline.masterBusDb !== s.masterBusDb) {
+            void sess.dispatchCommand(
+              { op: 'setProjectMetadata', master_bus_db: s.masterBusDb },
+              { type: 'SET_MASTER_BUS_DB', payload: { db: s.masterBusDb } },
+            )
+          }
+        }
         session.schedule()
       }
     })

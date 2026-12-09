@@ -5,6 +5,7 @@ import {
   type JournalStatus,
   type RamCacheStatus,
   type SessionDelta,
+  type SessionRecoveredEvent,
   type ViewportAttachment,
   type ViewportKey,
 } from '@editor/host-bridge'
@@ -140,6 +141,7 @@ export interface EngineHostOptions {
   onProxyProgress?: (mediaId: string, progress: number) => void
   onCacheStatus?: (status: RamCacheStatus) => void
   onSessionDelta?: (delta: SessionDelta) => void
+  onSessionRecovered?: (event: SessionRecoveredEvent) => void
   onDiag?: (
     source: 'engine' | 'worker' | 'rust',
     event: string,
@@ -218,6 +220,7 @@ export class EngineHost {
   private consecutiveCrashes = 0
   private workerReadyAt = 0
   private lastProxies: Record<string, string> = {}
+  private activeSession: { journalPath: string; projectJson: string; media?: Record<string, string> } | null = null
   private inFlightSlots = new Map<
     string,
     { openGen: number; slot: number; generation: number; n: number; request: number; sentAt: number; release: () => void }
@@ -443,6 +446,55 @@ export class EngineHost {
         })
       }
       if (this.shuttingDown) return
+      await this.spawn(true)
+      if (this.shuttingDown) return
+      const child = this.child
+      if (this.activeSession && child) {
+        let rev = 0
+        let projectJson = this.activeSession.projectJson
+        let undoDepth = 0
+        let redoDepth = 0
+        try {
+          const recovered = await this.sendWorkerRequest(
+            child,
+            {
+              type: 'recoverJournal',
+              journalPath: this.activeSession.journalPath,
+              media: this.activeSession.media,
+            },
+            15000,
+          )
+          rev = Number(recovered.revision ?? 0)
+          if (typeof recovered.projectJson === 'string' && recovered.projectJson.length > 0) {
+            projectJson = recovered.projectJson
+          }
+          undoDepth = Number(recovered.undoDepth ?? 0)
+          redoDepth = Number(recovered.redoDepth ?? 0)
+        } catch {
+          const opened = await this.sendWorkerRequest(
+            child,
+            {
+              type: 'openWithJournal',
+              projectJson: this.activeSession.projectJson,
+              journalPath: this.activeSession.journalPath,
+              media: this.activeSession.media,
+            },
+            15000,
+          )
+          rev = Number(opened.revision ?? 0)
+        }
+        if (this.shuttingDown) return
+        this.activeSession = {
+          ...this.activeSession,
+          projectJson,
+        }
+        this.options.onSessionRecovered?.({
+          revision: rev,
+          projectJson,
+          undoDepth,
+          redoDepth,
+        })
+      }
       if (this.lastOpen) {
         await this.openInternal(this.lastOpen, { fromRecovery: true })
         if (this.shuttingDown) return
@@ -454,8 +506,6 @@ export class EngineHost {
           )
         }
         this.seek(this.lastSeekFrame, this.lastRequest || undefined)
-      } else {
-        await this.spawn(true)
       }
       const recoveryMs = absNow() - started
       this.options.onRecovered?.({ pid: this.childPid, recoveryMs })
@@ -1375,6 +1425,7 @@ export class EngineHost {
   async closeSession(): Promise<void> {
     this.lastSnapshot = null
     this.patchesSinceSnapshot = []
+    this.activeSession = null
     if (this.shuttingDown || !this.child || !this.workerReady) return
     await this.sendWorkerRequest(this.child, { type: 'sessionClose' }, 10000)
   }
@@ -1385,6 +1436,9 @@ export class EngineHost {
     media?: Record<string, string>,
   ): Promise<SessionDelta> {
     const commandJson = typeof command === 'string' ? command : JSON.stringify(command)
+    if (this.activeSession && media && Object.keys(media).length > 0) {
+      this.activeSession.media = { ...this.activeSession.media, ...media }
+    }
     const res = await this.request({ type: 'applyCommand', commandJson, baseRevision, media }, 15000)
     return res.delta as SessionDelta
   }
@@ -1412,8 +1466,8 @@ export class EngineHost {
     return String(res.projectJson ?? '')
   }
 
-  async saveProject(destination: string): Promise<number> {
-    const res = await this.request({ type: 'saveProject', destination }, 15000)
+  async saveProject(destination: string, uiMetadataJson?: string): Promise<number> {
+    const res = await this.request({ type: 'saveProject', destination, uiMetadataJson }, 15000)
     return Number(res.revision ?? 0)
   }
 
@@ -1422,7 +1476,9 @@ export class EngineHost {
     journalPath: string,
     media?: Record<string, string>,
   ): Promise<number> {
-    const res = await this.request({ type: 'openWithJournal', projectJson, journalPath, media }, 15000)
+    const clonedMedia = media ? { ...media } : undefined
+    this.activeSession = { journalPath, projectJson, media: clonedMedia }
+    const res = await this.request({ type: 'openWithJournal', projectJson, journalPath, media: clonedMedia }, 15000)
     return Number(res.revision ?? 0)
   }
 
@@ -1432,11 +1488,22 @@ export class EngineHost {
   }
 
   async recoverJournal(journalPath: string, media?: Record<string, string>): Promise<number> {
-    const res = await this.request({ type: 'recoverJournal', journalPath, media }, 15000)
-    return Number(res.revision ?? 0)
+    const clonedMedia = media ? { ...media } : undefined
+    const res = await this.request({ type: 'recoverJournal', journalPath, media: clonedMedia }, 15000)
+    const rev = Number(res.revision ?? 0)
+    const recoveredJson = typeof res.projectJson === 'string' ? res.projectJson : ''
+    this.activeSession = {
+      journalPath,
+      projectJson: recoveredJson || (this.activeSession?.projectJson ?? ''),
+      media: clonedMedia,
+    }
+    return rev
   }
 
   async discardJournal(journalPath: string): Promise<boolean> {
+    if (this.activeSession?.journalPath === journalPath) {
+      this.activeSession = null
+    }
     const res = await this.request({ type: 'discardJournal', journalPath }, 10000)
     return Boolean(res.removed)
   }

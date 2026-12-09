@@ -1,6 +1,14 @@
 import { create } from 'zustand'
-import type { EditorCommand, JournalStatus, SessionBridge, SessionDelta } from '@editor/host-bridge'
+import type {
+  EditorCommand,
+  JournalStatus,
+  SessionBridge,
+  SessionDelta,
+  SessionRecoveredEvent,
+} from '@editor/host-bridge'
+import type { ProjectMarker } from '@/types/timeline'
 import { registerSessionContextSync } from './composition-navigation-store'
+import { useMarkersStore } from './markers-store'
 import type { TimelineCommand } from './commands/types'
 import { formatTimelineCommandLabel } from './commands/labels'
 import { useTimelineSettingsStore } from './timeline-settings-store'
@@ -21,9 +29,19 @@ function historyContextKey(compositionId: string | null): string {
   return compositionId ?? ROOT_HISTORY_CONTEXT
 }
 
+export interface UiMarkerInOutSnapshot {
+  markers: ProjectMarker[]
+  inPoint: number | null
+  outPoint: number | null
+}
+
 export interface SessionHistoryEntry {
   command: TimelineCommand
   timestamp: number
+  uiOnly?: {
+    before: UiMarkerInOutSnapshot
+    after: UiMarkerInOutSnapshot
+  }
 }
 
 export interface PendingJournalRecovery {
@@ -62,6 +80,7 @@ interface SessionStoreState {
 interface SessionStoreActions {
   markSessionOpened: (doc: CanonicalProjectDoc, revision: number) => void
   onSessionDelta: (delta: SessionDelta) => void
+  onSessionRecovered: (event: SessionRecoveredEvent) => void
   execute: <T>(command: TimelineCommand, action: () => T) => T
   dispatchCommand: (
     command: EditorCommand,
@@ -75,7 +94,7 @@ interface SessionStoreActions {
   cancelTransaction: () => void
   undo: () => Promise<void>
   redo: () => Promise<void>
-  saveSession: (destination: string) => Promise<number | null>
+  saveSession: (destination: string, uiMetadataJson?: string) => Promise<number | null>
   setJournalPath: (journalPath: string | null) => void
   openSessionForProject: (
     projectId: string,
@@ -108,7 +127,60 @@ let undoRedoInFlight = 0
 let racedEditDuringUndoRedo = false
 let transactionStartDoc: CanonicalProjectDoc | null = null
 let transactionStartMeta: UiDisplayMeta | null = null
+let transactionStartUi: UiMarkerInOutSnapshot | null = null
 let transactionRecordedCommands: TimelineCommand[] = []
+let subscribedRecoveryBridge: SessionBridge | null = null
+let unsubRecoveryBridge: (() => void) | null = null
+
+function ensureRecoveryListener(bridge: SessionBridge | undefined): void {
+  if (!bridge?.onRecovered || subscribedRecoveryBridge === bridge) return
+  unsubRecoveryBridge?.()
+  subscribedRecoveryBridge = bridge
+  unsubRecoveryBridge = bridge.onRecovered((event) => {
+    useSessionStore.getState().onSessionRecovered(event)
+  })
+}
+
+function captureMarkerInOutSnapshot(): UiMarkerInOutSnapshot {
+  const m = useMarkersStore.getState()
+  return {
+    markers: m.markers.map((marker) => ({ ...marker })),
+    inPoint: m.inPoint,
+    outPoint: m.outPoint,
+  }
+}
+
+function sameMarkerInOut(a: UiMarkerInOutSnapshot, b: UiMarkerInOutSnapshot): boolean {
+  return (
+    a.inPoint === b.inPoint &&
+    a.outPoint === b.outPoint &&
+    JSON.stringify(a.markers) === JSON.stringify(b.markers)
+  )
+}
+
+function applyMarkerInOutSnapshot(snap: UiMarkerInOutSnapshot): void {
+  const m = useMarkersStore.getState()
+  m.setMarkers(snap.markers.map((marker) => ({ ...marker })))
+  m.setInOutPoints(snap.inPoint, snap.outPoint)
+}
+
+function trimEntriesToEngineDepth(
+  entries: SessionHistoryEntry[],
+  engineDepth: number,
+): SessionHistoryEntry[] {
+  let remainingEngine = Math.max(0, engineDepth)
+  const keptReversed: SessionHistoryEntry[] = []
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const entry = entries[i]!
+    if (entry.uiOnly) {
+      keptReversed.push(entry)
+    } else if (remainingEngine > 0) {
+      keptReversed.push(entry)
+      remainingEngine -= 1
+    }
+  }
+  return keptReversed.reverse()
+}
 
 function mergeDisplayMeta(prev: UiDisplayMeta | null, next: UiDisplayMeta): UiDisplayMeta {
   if (!prev) return next
@@ -117,6 +189,10 @@ function mergeDisplayMeta(prev: UiDisplayMeta | null, next: UiDisplayMeta): UiDi
     tracksById: { ...prev.tracksById, ...next.tracksById },
     itemsById: { ...prev.itemsById, ...next.itemsById },
     compositionsById: { ...prev.compositionsById, ...next.compositionsById },
+    separatedVectorPropertiesByItemId: {
+      ...(prev.separatedVectorPropertiesByItemId ?? {}),
+      ...(next.separatedVectorPropertiesByItemId ?? {}),
+    },
   }
 }
 
@@ -140,8 +216,7 @@ function enqueueBridgeTask<T>(task: () => Promise<T>): Promise<T> {
 }
 
 export const useSessionStore = create<SessionStoreState & SessionStoreActions>()((set, get) => {
-  const pushLabelEntry = (command: TimelineCommand) => {
-    const entry: SessionHistoryEntry = { command, timestamp: Date.now() }
+  const pushHistoryEntry = (entry: SessionHistoryEntry) => {
     set((state) => {
       const undoEntries = [...state.undoEntries, entry].slice(-MAX_UNDO_HISTORY)
       return {
@@ -151,14 +226,22 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
         redoDepth: 0,
         canUndo: undoEntries.length > 0,
         canRedo: false,
-        lastCommandType: command.type,
-        undoLabel: formatTimelineCommandLabel(command),
+        lastCommandType: entry.command.type,
+        undoLabel: formatTimelineCommandLabel(entry.command),
         redoLabel: null,
       }
     })
   }
 
-  const commitDocDiff = (command: TimelineCommand, beforeDoc: CanonicalProjectDoc | null): boolean => {
+  const pushLabelEntry = (command: TimelineCommand) => {
+    pushHistoryEntry({ command, timestamp: Date.now() })
+  }
+
+  const commitDocDiff = (
+    command: TimelineCommand,
+    beforeDoc: CanonicalProjectDoc | null,
+    beforeUi?: UiMarkerInOutSnapshot,
+  ): boolean => {
     const afterDoc = buildCanonicalProjectSnapshot()
     if (!afterDoc) return false
     const nextMeta = mergeDisplayMeta(get().displayMeta, captureUiDisplayMeta())
@@ -171,6 +254,18 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
     }
     const patch = buildMinimalSessionPatch(baseDoc, afterDoc)
     if (patch && patch.ops.length === 0) {
+      if (beforeUi) {
+        const afterUi = captureMarkerInOutSnapshot()
+        if (!sameMarkerInOut(beforeUi, afterUi)) {
+          pushHistoryEntry({
+            command,
+            timestamp: Date.now(),
+            uiOnly: { before: beforeUi, after: afterUi },
+          })
+          set({ displayMeta: nextMeta })
+          return true
+        }
+      }
       set({ displayMeta: nextMeta })
       return false
     }
@@ -249,6 +344,33 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       }))
     },
 
+    onSessionRecovered: (event) => {
+      const currentMeta = get().displayMeta
+      const projected = projectSessionJsonToStores(event.projectJson, currentMeta)
+      set((state) => {
+        const undoEntries = trimEntriesToEngineDepth(state.undoEntries, event.undoDepth)
+        const redoEntries = trimEntriesToEngineDepth(state.redoEntries, event.redoDepth)
+        const topUndo = undoEntries[undoEntries.length - 1]
+        const topRedo = redoEntries[redoEntries.length - 1]
+        return {
+          sessionOpen: true,
+          pendingRecovery: null,
+          revision: event.revision,
+          lastCommittedDoc: projected,
+          displayMeta: mergeDisplayMeta(currentMeta, captureUiDisplayMeta()),
+          undoEntries,
+          redoEntries,
+          undoDepth: undoEntries.length,
+          redoDepth: redoEntries.length,
+          canUndo: undoEntries.length > 0,
+          canRedo: redoEntries.length > 0,
+          lastCommandType: topUndo?.command.type ?? null,
+          undoLabel: topUndo ? formatTimelineCommandLabel(topUndo.command) : null,
+          redoLabel: topRedo ? formatTimelineCommandLabel(topRedo.command) : null,
+        }
+      })
+    },
+
     execute: <T>(command: TimelineCommand, action: () => T): T => {
       const state = get()
       if (state.transactionDepth > 0) {
@@ -256,8 +378,9 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
         return action()
       }
       const beforeDoc = state.lastCommittedDoc ?? buildCanonicalProjectSnapshot()
+      const beforeUi = captureMarkerInOutSnapshot()
       const result = action()
-      commitDocDiff(command, beforeDoc)
+      commitDocDiff(command, beforeDoc, beforeUi)
       return result
     },
 
@@ -293,6 +416,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       if (current === 0) {
         transactionStartDoc = get().lastCommittedDoc ?? buildCanonicalProjectSnapshot()
         transactionStartMeta = captureUiDisplayMeta()
+        transactionStartUi = captureMarkerInOutSnapshot()
         transactionRecordedCommands = []
       }
       set({ transactionDepth: current + 1 })
@@ -305,11 +429,13 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
         return { committed: false, commands: [] }
       }
       const beforeDoc = transactionStartDoc
+      const beforeUi = transactionStartUi ?? undefined
       const commands = [...transactionRecordedCommands]
       transactionStartDoc = null
       transactionStartMeta = null
+      transactionStartUi = null
       transactionRecordedCommands = []
-      const committed = commitDocDiff(command, beforeDoc)
+      const committed = commitDocDiff(command, beforeDoc, beforeUi)
       return { committed, commands }
     },
 
@@ -321,6 +447,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
         const startMeta = transactionStartMeta
         transactionStartDoc = null
         transactionStartMeta = null
+        transactionStartUi = null
         transactionRecordedCommands = []
         if (startDoc) {
           projectSessionJsonToStores(JSON.stringify(startDoc), startMeta ?? get().displayMeta)
@@ -334,6 +461,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       if (nextDepth === 0) {
         transactionStartDoc = null
         transactionStartMeta = null
+        transactionStartUi = null
         transactionRecordedCommands = []
       }
     },
@@ -369,6 +497,12 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       })
       useTimelineSettingsStore.getState().markDirty()
       emitUiSound('select')
+
+      if (popped.uiOnly) {
+        applyMarkerInOutSnapshot(popped.uiOnly.before)
+        set((cur) => ({ displayMeta: mergeDisplayMeta(cur.displayMeta, captureUiDisplayMeta()) }))
+        return
+      }
 
       const bridge = getSessionBridge()
       if (bridge) {
@@ -434,6 +568,12 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       useTimelineSettingsStore.getState().markDirty()
       emitUiSound('select')
 
+      if (popped.uiOnly) {
+        applyMarkerInOutSnapshot(popped.uiOnly.after)
+        set((cur) => ({ displayMeta: mergeDisplayMeta(cur.displayMeta, captureUiDisplayMeta()) }))
+        return
+      }
+
       const bridge = getSessionBridge()
       if (bridge) {
         const compId = activeCompositionArg(state.activeContextKey)
@@ -466,12 +606,12 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       }
     },
 
-    saveSession: async (destination) => {
+    saveSession: async (destination, uiMetadataJson) => {
       const bridge = getSessionBridge()
       if (!bridge) return null
       return enqueueBridgeTask(async () => {
         if (!get().sessionOpen) return null
-        const rev = await bridge.saveProject(destination)
+        const rev = await bridge.saveProject(destination, uiMetadataJson)
         set({ revision: rev })
         return rev
       })
@@ -483,13 +623,14 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
 
     openSessionForProject: async (projectId, doc, journalPath, media) => {
       const bridge = getSessionBridge()
+      ensureRecoveryListener(bridge)
       const currentMeta = captureUiDisplayMeta()
       if (!bridge) {
         set({
           activeJournalPath: journalPath,
           pendingRecovery: null,
           sessionOpen: false,
-          revision: 1,
+          revision: doc.revision ?? 1,
           lastCommittedDoc: doc,
           displayMeta: mergeDisplayMeta(get().displayMeta, currentMeta),
         })
@@ -553,6 +694,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
     recoverPendingJournal: async () => {
       const pending = get().pendingRecovery
       const bridge = getSessionBridge()
+      ensureRecoveryListener(bridge)
       if (!pending || !bridge) return null
       return enqueueBridgeTask(async () => {
         const mergedMedia = {
@@ -607,6 +749,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       }
       transactionStartDoc = null
       transactionStartMeta = null
+      transactionStartUi = null
       transactionRecordedCommands = []
       set({
         revision: 0,
@@ -681,6 +824,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
     clearHistory: () => {
       transactionStartDoc = null
       transactionStartMeta = null
+      transactionStartUi = null
       transactionRecordedCommands = []
       set({
         undoEntries: [],

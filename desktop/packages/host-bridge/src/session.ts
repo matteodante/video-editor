@@ -358,6 +358,13 @@ export type EditorCommand =
       readonly patch_json: string
     }
 
+export interface SessionRecoveredEvent {
+  readonly revision: number
+  readonly projectJson: string
+  readonly undoDepth: number
+  readonly redoDepth: number
+}
+
 export interface SessionBridge {
   applyCommand(
     command: EditorCommand | string,
@@ -368,7 +375,7 @@ export interface SessionBridge {
   redo(compositionId?: string): Promise<SessionDelta>
   revision(): Promise<number>
   projectJson(): Promise<string>
-  saveProject(destination: string): Promise<number>
+  saveProject(destination: string, uiMetadataJson?: string): Promise<number>
   openWithJournal(
     projectJson: string,
     journalPath: string,
@@ -379,6 +386,7 @@ export interface SessionBridge {
   discardJournal(journalPath: string): Promise<boolean>
   closeSession?(): Promise<void>
   onDelta(listener: (delta: SessionDelta) => void): () => void
+  onRecovered?(listener: (event: SessionRecoveredEvent) => void): () => void
 }
 
 export interface ViewportStreamBridge {

@@ -936,7 +936,10 @@ export const AudioMeterPanel = memo(function AudioMeterPanel() {
 
   const handleMasterVolumeChange = useCallback(
     (db: number) => {
-      setMasterBusDb(db)
+      useSessionStore.getState().execute({ type: 'SET_MASTER_BUS_DB', payload: { db } }, () => {
+        setMasterBusDb(db)
+        markDirty()
+      })
     },
     [setMasterBusDb],
   )

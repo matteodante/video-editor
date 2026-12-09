@@ -43,13 +43,22 @@ function findFirstExisting(relPath) {
 
 function findEditorCli() {
   const exe = process.platform === 'win32' ? 'editor.exe' : 'editor'
-  for (const base of [VIDEO_EDITOR_ROOT, MONOREPO_ROOT]) {
+  const candidates = []
+  if (process.env.CARGO_TARGET_DIR) {
     for (const profile of ['debug', 'release']) {
-      const candidate = path.join(base, 'target', profile, exe)
-      if (fs.existsSync(candidate)) return candidate
+      candidates.push(path.join(process.env.CARGO_TARGET_DIR, profile, exe))
     }
   }
-  return null
+  for (const base of [MONOREPO_ROOT, VIDEO_EDITOR_ROOT]) {
+    for (const profile of ['debug', 'release']) {
+      candidates.push(path.join(base, 'target', profile, exe))
+    }
+  }
+  const existing = candidates
+    .filter((c) => fs.existsSync(c))
+    .map((c) => ({ path: c, mtimeMs: fs.statSync(c).mtimeMs }))
+  existing.sort((a, b) => b.mtimeMs - a.mtimeMs)
+  return existing[0]?.path ?? null
 }
 
 function resolveElectronExe() {

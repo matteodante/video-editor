@@ -9,6 +9,16 @@ import {
 import { useItemsStore } from './items-store'
 import { useSessionStore } from './session-store'
 import { useProjectStore } from '@/features/timeline/deps/projects'
+import {
+  buildCanonicalProjectSnapshot,
+  projectSessionJsonToStores,
+} from './session-projection'
+import { addMarker, setInPoint } from './actions/marker-actions'
+import { useMarkersStore } from './markers-store'
+import { useCompositionsStore } from './compositions-store'
+import { useCompositionNavigationStore } from './composition-navigation-store'
+import { usePlaybackStore } from '@/shared/state/playback'
+import { getPropertyExpressions, type ItemKeyframes } from '@/types/keyframe'
 import { migrateProject, requiresLegacyUpgrade } from '@/shared/projects/migrations'
 import type { Project } from '@/types/project'
 
@@ -95,12 +105,16 @@ describe('session hardening: patch translation, keyframe metadata, and race-safe
     expect(patchCmd && 'composition_id' in patchCmd ? patchCmd.composition_id : null).toBe('comp-1')
   })
 
-  it('round-trips scalar temporalEase and separatedVectorProperties cleanly', () => {
+  it('omits separatedVectorProperties from canonical 2.1, infers separation from scalar lanes, and preserves expression types', () => {
     const uiEntry = {
       itemId: 'clip-1',
       animationVersion: 2,
       separatedVectorProperties: ['position'],
       properties: [
+        {
+          property: 'x',
+          keyframes: [{ id: 'kx-1', frame: 0, value: 120, easing: 'linear' }],
+        },
         {
           property: 'opacity',
           keyframes: [
@@ -114,15 +128,21 @@ describe('session hardening: patch translation, keyframe metadata, and race-safe
           ],
         },
       ],
+      expressions: [
+        { type: 'expression', targetProperty: 'opacity', source: 'value * 0.5', enabled: true },
+      ],
     }
 
     const canonical = uiKeyframesToCanonical21([uiEntry])
-    expect(canonical[0]?.separatedVectorProperties).toEqual(['position'])
+    expect('separatedVectorProperties' in (canonical[0] ?? {})).toBe(false)
 
     const back = canonical21ToUiKeyframes(canonical)
     expect(back[0]?.separatedVectorProperties).toEqual(['position'])
+    expect(getPropertyExpressions(back[0] as unknown as ItemKeyframes)).toEqual([
+      { type: 'expression', targetProperty: 'opacity', source: 'value * 0.5', enabled: true },
+    ])
     const props = back[0]?.properties as Array<{ keyframes: Array<Record<string, unknown>> }>
-    expect(props[0]?.keyframes[0]?.temporalEase).toEqual({
+    expect(props[1]?.keyframes[0]?.temporalEase).toEqual({
       in: { speed: 0.2, influence: 40 },
       out: { speed: 0.4, influence: 50 },
     })
@@ -311,5 +331,118 @@ describe('session hardening: patch translation, keyframe metadata, and race-safe
     expect(useSessionStore.getState().sessionOpen).toBe(true)
     expect(useSessionStore.getState().pendingRecovery).toBeNull()
     expect(openSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('undoes and redoes markers and in/out points in order without undoing earlier timeline edits', async () => {
+    const clip = makeTimelineVideoItem({ id: 'v1', trackId: 't1', from: 0, durationInFrames: 120 })
+    useItemsStore.getState().setItems([clip])
+    useMarkersStore.getState().setMarkers([])
+    useMarkersStore.getState().setInOutPoints(null, null)
+    installTestSessionBridge()
+    const bridge = window.editorHost!.session!
+    const undoSpy = vi.spyOn(bridge, 'undo')
+    const redoSpy = vi.spyOn(bridge, 'redo')
+
+    useSessionStore.getState().execute({ type: 'MOVE_ITEM', payload: { id: 'v1' } }, () => {
+      useItemsStore.getState().setItems([{ ...clip, from: 24 }])
+    })
+    addMarker(15, '#ff0000', 'Mark 1')
+    setInPoint(30)
+    await useSessionStore.getState().flush()
+
+    expect(useMarkersStore.getState().markers).toHaveLength(1)
+    expect(useMarkersStore.getState().inPoint).toBe(30)
+
+    await useSessionStore.getState().undo()
+    expect(undoSpy).not.toHaveBeenCalled()
+    expect(useMarkersStore.getState().inPoint).toBeNull()
+    expect(useItemsStore.getState().itemById['v1']?.from).toBe(24)
+
+    await useSessionStore.getState().undo()
+    expect(undoSpy).not.toHaveBeenCalled()
+    expect(useMarkersStore.getState().markers).toHaveLength(0)
+
+    await useSessionStore.getState().undo()
+    expect(undoSpy).toHaveBeenCalledTimes(1)
+
+    await useSessionStore.getState().redo()
+    expect(redoSpy).toHaveBeenCalledTimes(1)
+
+    await useSessionStore.getState().redo()
+    expect(redoSpy).toHaveBeenCalledTimes(1)
+    expect(useMarkersStore.getState().markers).toHaveLength(1)
+    expect(useMarkersStore.getState().markers[0]?.label).toBe('Mark 1')
+
+    await useSessionStore.getState().redo()
+    expect(useMarkersStore.getState().inPoint).toBe(30)
+  })
+
+  it('propagates revision, recomputes sequence duration, and isolates root vs composition busAudioEq', () => {
+    useProjectStore.getState().setCurrentProject({
+      id: 'proj-rev',
+      name: 'Rev',
+      description: '',
+      createdAt: 0,
+      updatedAt: 0,
+      duration: 0,
+      revision: 9,
+      metadata: { width: 1920, height: 1080, fps: 30, backgroundColor: '#101010' },
+    })
+    const rootEq = { enabled: true, lowGainDb: 2 }
+    const compEq = { enabled: true, highGainDb: -4 }
+    usePlaybackStore.getState().setBusAudioEq(rootEq)
+    useCompositionsStore.getState().setCompositions([
+      {
+        id: 'seq-1',
+        name: 'Seq',
+        editorKind: 'sequence',
+        fps: 30,
+        width: 1280,
+        height: 720,
+        durationInFrames: 60,
+        busAudioEq: compEq,
+        tracks: [makeTimelineTrack({ id: 'st1', name: 'V1', kind: 'video', order: 0 })],
+        items: [makeTimelineVideoItem({ id: 'si1', trackId: 'st1', from: 0, durationInFrames: 60 })],
+        transitions: [],
+        keyframes: [],
+      },
+      {
+        id: 'comp-2d',
+        name: 'Comp 2D',
+        editorKind: 'composite-2d',
+        fps: 30,
+        width: 1280,
+        height: 720,
+        durationInFrames: 100,
+        tracks: [makeTimelineTrack({ id: 'ct1', name: 'V1', kind: 'video', order: 0 })],
+        items: [makeTimelineVideoItem({ id: 'ci1', trackId: 'ct1', from: 0, durationInFrames: 150 })],
+        transitions: [],
+        keyframes: [],
+      },
+    ])
+
+    const rootSnap = buildCanonicalProjectSnapshot()
+    expect(rootSnap?.revision).toBe(9)
+    expect(rootSnap?.timeline.busAudioEq).toEqual(rootEq)
+
+    useCompositionNavigationStore.getState().enterComposition('seq-1', 'Seq')
+    useItemsStore.getState().setItems([
+      makeTimelineVideoItem({ id: 'si1', trackId: 'st1', from: 0, durationInFrames: 180 }),
+    ])
+    usePlaybackStore.getState().setBusAudioEq({ enabled: true, highGainDb: -8 })
+
+    const seqSnap = buildCanonicalProjectSnapshot()
+    expect(seqSnap?.timeline.busAudioEq).toEqual(rootEq)
+    const activeSeq = seqSnap?.timeline.compositions?.find((c) => c.id === 'seq-1')
+    expect(activeSeq?.durationInFrames).toBe(180)
+    expect(activeSeq?.busAudioEq).toEqual({ enabled: true, highGainDb: -8 })
+
+    // Re-projecting back keeps sequence EQ active and composite-2d fixed duration when switched.
+    projectSessionJsonToStores(JSON.stringify(seqSnap))
+    expect(usePlaybackStore.getState().busAudioEq).toEqual({ enabled: true, highGainDb: -8 })
+    useCompositionNavigationStore.getState().resetToRoot()
+    useCompositionNavigationStore.getState().enterComposition('comp-2d', 'Comp 2D')
+    const comp2dSnap = buildCanonicalProjectSnapshot()
+    expect(comp2dSnap?.timeline.compositions?.find((c) => c.id === 'comp-2d')?.durationInFrames).toBe(100)
   })
 })

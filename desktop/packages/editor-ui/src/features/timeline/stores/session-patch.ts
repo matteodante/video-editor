@@ -229,6 +229,13 @@ export function buildTypedCommandFromDiff(
         }
       }
     }
+
+    if (onlyOp.op === 'set' && onlyOp.key === 'masterBusDb' && typeof onlyOp.value === 'number') {
+      return {
+        op: 'setProjectMetadata',
+        master_bus_db: onlyOp.value,
+      }
+    }
   }
 
   if (patch && patch.ops.length > 0) {

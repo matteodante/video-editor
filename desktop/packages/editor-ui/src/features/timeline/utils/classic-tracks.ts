@@ -19,10 +19,11 @@ export function getTrackKind(track: TimelineTrack): TrackKind | null {
   if (track.kind === 'video' || track.kind === 'audio') {
     return track.kind
   }
-  if (VIDEO_TRACK_NAME_REGEX.test(track.name)) {
+  const name = track.name ?? ''
+  if (VIDEO_TRACK_NAME_REGEX.test(name)) {
     return 'video'
   }
-  if (AUDIO_TRACK_NAME_REGEX.test(track.name)) {
+  if (AUDIO_TRACK_NAME_REGEX.test(name)) {
     return 'audio'
   }
   return null
@@ -46,7 +47,7 @@ export function getNextClassicTrackName(tracks: TimelineTrack[], kind: TrackKind
   for (const track of tracks) {
     const trackKind = getTrackKind(track)
     if (trackKind !== kind) continue
-    const match = track.name.match(regex)
+    const match = (track.name ?? '').match(regex)
     const number = match?.[1] ? Number.parseInt(match[1], 10) : NaN
     if (Number.isFinite(number) && number > 0) {
       numbers.add(number)
@@ -67,7 +68,7 @@ export function normalizeClassicTrackNames(tracks: TimelineTrack[]): TimelineTra
   const collectClassicTracks = (kind: TrackKind): TimelineTrack[] =>
     tracks.filter(
       (track) =>
-        !track.isGroup && getTrackKind(track) === kind && getTrackNameRegex(kind).test(track.name),
+        !track.isGroup && getTrackKind(track) === kind && getTrackNameRegex(kind).test(track.name ?? ''),
     )
 
   collectClassicTracks('video')
@@ -117,12 +118,13 @@ export function renameTrackForKind(
   tracks: TimelineTrack[],
   kind: TrackKind,
 ): TimelineTrack {
-  const nextName = GENERIC_TRACK_NAME_REGEX.test(track.name)
+  const name = track.name ?? track.id
+  const nextName = GENERIC_TRACK_NAME_REGEX.test(name)
     ? getNextClassicTrackName(
         tracks.filter((candidate) => candidate.id !== track.id),
         kind,
       )
-    : track.name
+    : name
 
   return {
     ...track,

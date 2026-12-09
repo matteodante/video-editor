@@ -40,7 +40,7 @@ function getKindTracks(tracks: TimelineTrack[], kind: TrackKind): TimelineTrack[
 
 function getClassicTrackNumber(track: TimelineTrack, kind: TrackKind): number | null {
   const prefix = kind === 'video' ? 'V' : 'A'
-  const match = track.name.match(new RegExp(`^${prefix}(\\d+)$`, 'i'))
+  const match = (track.name ?? '').match(new RegExp(`^${prefix}(\\d+)$`, 'i'))
   if (!match?.[1]) {
     return null
   }

@@ -29,6 +29,7 @@ import {
   type ScopeConfigureOptions,
   type ScopeEngineFrame,
   type SessionDelta,
+  type SessionRecoveredEvent,
   type SmoothingMethodSpec,
   type StabilizationProbeResult,
   type StreamInfo,
@@ -97,6 +98,7 @@ import {
   SESSION_DISCARD_JOURNAL_CHANNEL,
   SESSION_OPEN_WITH_JOURNAL_CHANNEL,
   SESSION_PROJECT_JSON_CHANNEL,
+  SESSION_RECOVERED_EVENT_CHANNEL,
   SESSION_RECOVER_JOURNAL_CHANNEL,
   SESSION_REDO_CHANNEL,
   SESSION_REVISION_CHANNEL,
@@ -143,6 +145,7 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
   const scopeSubscribers = new Set<(frame: ScopeEngineFrame) => void>()
   const cacheStatusSubscribers = new Set<(status: RamCacheStatus) => void>()
   const deltaSubscribers = new Set<(delta: SessionDelta) => void>()
+  const recoveredSubscribers = new Set<(event: SessionRecoveredEvent) => void>()
   ipcRenderer.on(ENGINE_CACHE_STATUS_EVENT_CHANNEL, (_e, status: RamCacheStatus) => {
     if (!status) return
     for (const cb of cacheStatusSubscribers) cb(status)
@@ -150,6 +153,10 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
   ipcRenderer.on(SESSION_DELTA_EVENT_CHANNEL, (_e, delta: SessionDelta) => {
     if (!delta) return
     for (const cb of deltaSubscribers) cb(delta)
+  })
+  ipcRenderer.on(SESSION_RECOVERED_EVENT_CHANNEL, (_e, event: SessionRecoveredEvent) => {
+    if (!event) return
+    for (const cb of recoveredSubscribers) cb(event)
   })
   const proxyProgressSubscribers = new Map<string, Set<(progress: number) => void>>()
   ipcRenderer.on(MEDIA_PROXY_PROGRESS_CHANNEL, (_e, payload: { mediaId?: unknown; progress?: unknown }) => {
@@ -327,8 +334,8 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
         ipcRenderer.invoke(SESSION_REDO_CHANNEL, compositionId) as Promise<SessionDelta>,
       revision: () => ipcRenderer.invoke(SESSION_REVISION_CHANNEL) as Promise<number>,
       projectJson: () => ipcRenderer.invoke(SESSION_PROJECT_JSON_CHANNEL) as Promise<string>,
-      saveProject: (destination: string) =>
-        ipcRenderer.invoke(SESSION_SAVE_PROJECT_CHANNEL, destination) as Promise<number>,
+      saveProject: (destination: string, uiMetadataJson?: string) =>
+        ipcRenderer.invoke(SESSION_SAVE_PROJECT_CHANNEL, destination, uiMetadataJson) as Promise<number>,
       openWithJournal: (projectJson: string, journalPath: string, media?: Record<string, string>) =>
         ipcRenderer.invoke(SESSION_OPEN_WITH_JOURNAL_CHANNEL, projectJson, journalPath, media) as Promise<number>,
       checkJournal: (journalPath: string) =>
@@ -342,6 +349,12 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
         deltaSubscribers.add(listener)
         return () => {
           deltaSubscribers.delete(listener)
+        }
+      },
+      onRecovered: (listener: (event: SessionRecoveredEvent) => void) => {
+        recoveredSubscribers.add(listener)
+        return () => {
+          recoveredSubscribers.delete(listener)
         }
       },
     },

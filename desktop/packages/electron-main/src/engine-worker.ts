@@ -74,9 +74,11 @@ interface NativeSession {
   applyCommand(commandJson: string, baseRevision?: number, media?: Record<string, string>): string
   undo(compositionId?: string): string
   redo(compositionId?: string): string
+  undoDepth?(compositionId?: string): number
+  redoDepth?(compositionId?: string): number
   revision(): number
   projectJson(): string
-  saveProject(destination: string): number
+  saveProject(destination: string, uiMetadataJson?: string, expectedBaseRevision?: number): number
   close(): void
 }
 
@@ -579,9 +581,11 @@ port.on('message', async (event: Electron.MessageEvent) => {
       }
       case 'saveProject': {
         const destination = String(msg.destination ?? '')
+        const uiMetadataJson =
+          typeof msg.uiMetadataJson === 'string' ? msg.uiMetadataJson : undefined
         let rev: number
         if (session) {
-          rev = session.saveProject(destination)
+          rev = session.saveProject(destination, uiMetadataJson)
         } else if (playback && typeof playback.saveProject === 'function') {
           rev = playback.saveProject(destination)
         } else {
@@ -619,16 +623,25 @@ port.on('message', async (event: Electron.MessageEvent) => {
         const nextJ = String(msg.journalPath ?? '')
         const extraMedia = msg.media as Record<string, string> | undefined
         let rev: number
+        let projectJson = ''
+        let undoDepth = 0
+        let redoDepth = 0
         if (typeof addon.EngineSession === 'function') {
           session ??= new addon.EngineSession()
           rev = session.recoverJournal(nextJ, extraMedia)
+          projectJson = session.projectJson()
+          undoDepth = typeof session.undoDepth === 'function' ? session.undoDepth() : 0
+          redoDepth = typeof session.redoDepth === 'function' ? session.redoDepth() : 0
           syncPlaybackWithSession(extraMedia)
         } else if (playback && typeof playback.recoverJournal === 'function') {
           rev = playback.recoverJournal(nextJ, extraMedia)
+          if (typeof playback.projectJson === 'function') {
+            projectJson = playback.projectJson()
+          }
         } else {
           throw new Error('recoverJournal: the engine session is not open')
         }
-        reply({ type: 'recoverJournalResult', revision: rev })
+        reply({ type: 'recoverJournalResult', revision: rev, projectJson, undoDepth, redoDepth })
         break
       }
       case 'discardJournal': {

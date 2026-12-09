@@ -949,4 +949,112 @@ describe('EngineHost', () => {
 
     await host.closeAndShutdown()
   })
+
+  it('recovers active EngineSession from journal before reopening viewport after worker crash', async () => {
+    const recoveredEvents: Array<{ revision: number; projectJson: string; undoDepth: number; redoDepth: number }> = []
+    forkBehavior = (child) => {
+      autoRespondOpen(child, 1)
+      const origPost = child.postMessage.bind(child)
+      child.postMessage = (msg) => {
+        origPost(msg)
+        if (msg.type === 'openWithJournal') {
+          queueMicrotask(() => child.emitMessage({ type: 'openWithJournalResult', id: msg.id, revision: 1 }))
+        } else if (msg.type === 'recoverJournal') {
+          queueMicrotask(() =>
+            child.emitMessage({
+              type: 'recoverJournalResult',
+              id: msg.id,
+              revision: 4,
+              projectJson: '{"schemaVersion":"2.1","revision":4}',
+              undoDepth: 3,
+              redoDepth: 0,
+            }),
+          )
+        }
+      }
+      queueMicrotask(() => child.emitReady(9000 + forkedChildren.length))
+    }
+
+    const host = new EngineHost({
+      workerScript: '/mock/worker.cjs',
+      addonPath: '/mock/addon.node',
+      getTargetFrame: () => ({}) as never,
+      restartBackoffMs: 1,
+      onSessionRecovered: (ev) => recoveredEvents.push(ev),
+    })
+
+    await host.openWithJournal('{"schemaVersion":"2.1"}', '/tmp/ws/session.journal.ndjson', { m1: '/tmp/a.mp4' })
+    await host.open(baseOpenParams())
+    forkedChildren[0]!.emitExit(1)
+
+    await host.waitRecovery()
+    const fresh = forkedChildren[1]!
+    const types = fresh.posted.map((m) => m.type)
+    const recIdx = types.indexOf('recoverJournal')
+    const openIdx = types.indexOf('open')
+    expect(recIdx).toBeGreaterThanOrEqual(0)
+    expect(openIdx).toBeGreaterThan(recIdx)
+    expect(recoveredEvents).toEqual([
+      {
+        revision: 4,
+        projectJson: '{"schemaVersion":"2.1","revision":4}',
+        undoDepth: 3,
+        redoDepth: 0,
+      },
+    ])
+
+    await host.closeAndShutdown()
+  })
+
+  it('recovers active EngineSession after worker crash even when viewport is closed', async () => {
+    const recoveredEvents: Array<{ revision: number; projectJson: string; undoDepth: number; redoDepth: number }> = []
+    forkBehavior = (child) => {
+      autoRespondOpen(child, 1)
+      const origPost = child.postMessage.bind(child)
+      child.postMessage = (msg) => {
+        origPost(msg)
+        if (msg.type === 'openWithJournal') {
+          queueMicrotask(() => child.emitMessage({ type: 'openWithJournalResult', id: msg.id, revision: 1 }))
+        } else if (msg.type === 'recoverJournal') {
+          queueMicrotask(() =>
+            child.emitMessage({
+              type: 'recoverJournalResult',
+              id: msg.id,
+              revision: 6,
+              projectJson: '{"schemaVersion":"2.1","revision":6}',
+              undoDepth: 2,
+              redoDepth: 1,
+            }),
+          )
+        }
+      }
+      queueMicrotask(() => child.emitReady(9100 + forkedChildren.length))
+    }
+
+    const host = new EngineHost({
+      workerScript: '/mock/worker.cjs',
+      addonPath: '/mock/addon.node',
+      getTargetFrame: () => ({}) as never,
+      restartBackoffMs: 1,
+      onSessionRecovered: (ev) => recoveredEvents.push(ev),
+    })
+
+    await host.openWithJournal('{"schemaVersion":"2.1"}', '/tmp/ws/session.journal.ndjson')
+    forkedChildren[0]!.emitExit(1)
+
+    await host.waitRecovery()
+    const fresh = forkedChildren[1]!
+    expect(fresh.posted.some((m) => m.type === 'recoverJournal')).toBe(true)
+    expect(fresh.posted.some((m) => m.type === 'open')).toBe(false)
+    expect(recoveredEvents).toEqual([
+      {
+        revision: 6,
+        projectJson: '{"schemaVersion":"2.1","revision":6}',
+        undoDepth: 2,
+        redoDepth: 1,
+      },
+    ])
+
+    await host.closeAndShutdown()
+  })
 })

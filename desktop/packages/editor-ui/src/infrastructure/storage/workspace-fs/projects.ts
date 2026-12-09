@@ -144,6 +144,21 @@ export async function createProject(project: Project): Promise<Project> {
   }
 }
 
+export async function updateProjectIndexOnly(
+  id: string,
+  name: string,
+  updatedAt: number,
+): Promise<void> {
+  const root = requireWorkspaceRoot()
+  try {
+    await requireWorkspaceOwnership()
+    await upsertIndexEntry(root, { id, name, updatedAt })
+  } catch (error) {
+    logger.error(`updateProjectIndexOnly(${id}) failed`, error)
+    throw error
+  }
+}
+
 export async function updateProject(id: string, updates: Partial<Project>): Promise<Project> {
   const root = requireWorkspaceRoot()
   try {

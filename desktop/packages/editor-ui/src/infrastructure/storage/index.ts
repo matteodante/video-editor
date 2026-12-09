@@ -3,6 +3,7 @@ export {
   getProject,
   createProject,
   updateProject,
+  updateProjectIndexOnly,
   deleteProject,
   getDBStats,
 } from '@/infrastructure/storage/workspace-fs/projects'

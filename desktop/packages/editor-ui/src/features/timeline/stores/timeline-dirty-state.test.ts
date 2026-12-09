@@ -3,6 +3,10 @@ import type { TimelineTrack, VideoItem } from '@/types/timeline'
 
 let resolveUpdateProject: (() => void) | null = null
 
+const updateProjectIndexOnlyMock = vi.fn(
+  async (_id: string, _name: string, _updatedAt: number) => undefined,
+)
+
 vi.mock('@/infrastructure/storage', () => ({
   getProject: vi.fn(async (id: string) => ({
     id,
@@ -17,6 +21,8 @@ vi.mock('@/infrastructure/storage', () => ({
         resolveUpdateProject = resolve
       }),
   ),
+  updateProjectIndexOnly: (id: string, name: string, updatedAt: number) =>
+    updateProjectIndexOnlyMock(id, name, updatedAt),
   saveProjectThumbnail: vi.fn(async () => undefined),
 }))
 
@@ -124,5 +130,21 @@ describe('UI-2 dirty state on undo/redo, clear speed curve, and async saveTimeli
     await savePromise
 
     expect(useTimelineSettingsStore.getState().isDirty).toBe(true)
+  })
+
+  it('uses single locked saveSession + updateProjectIndexOnly without updateProject when native workspace is open', async () => {
+    const saveProjectSpy = vi.spyOn(window.editorHost!.session!, 'saveProject')
+    updateProjectIndexOnlyMock.mockClear()
+    ;(window.editorHost as unknown as Record<string, unknown>).workspace = {
+      resolvePath: vi.fn(async (rel: string) => `/tmp/ws/${rel}`),
+    }
+
+    await saveTimeline('proj-1')
+    expect(saveProjectSpy).toHaveBeenCalledWith(
+      '/tmp/ws/projects/proj-1/project.json',
+      expect.any(String),
+    )
+    expect(updateProjectIndexOnlyMock).toHaveBeenCalledWith('proj-1', 'Test Project', expect.any(Number))
+    expect(resolveUpdateProject).toBeNull()
   })
 })

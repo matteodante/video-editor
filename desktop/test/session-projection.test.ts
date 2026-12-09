@@ -190,3 +190,40 @@ test('computeMinimalSessionPatch ignores non-engine project/timeline UI metadata
   assert.equal(patch.ops[0]?.op, 'upsert')
   assert.equal(patch.ops[0]?.op === 'upsert' ? patch.ops[0].in : '', 'items')
 })
+
+test('uiKeyframesToCanonical21 strips separatedVectorProperties and preserves expression type', () => {
+  const ui = [
+    {
+      itemId: 'v0',
+      animationVersion: 2,
+      separatedVectorProperties: ['position'],
+      properties: [
+        { property: 'x', keyframes: [{ id: 'x1', frame: 0, value: 12, easing: 'linear' }] },
+        { property: 'y', keyframes: [{ id: 'y1', frame: 0, value: 34, easing: 'linear' }] },
+      ],
+      expressions: [
+        { type: 'expression', targetProperty: 'opacity', source: 'value * 0.5', enabled: true },
+      ],
+    },
+  ]
+  const canonical = uiKeyframesToCanonical21(ui)
+  assert.equal('separatedVectorProperties' in canonical[0]!, false)
+  assert.deepEqual(canonical[0]?.expressions, [
+    { type: 'expression', targetProperty: 'opacity', source: 'value * 0.5', enabled: true },
+  ])
+
+  const back = canonical21ToUiKeyframes(canonical)
+  assert.deepEqual(back[0]?.separatedVectorProperties, ['position'])
+  assert.deepEqual(back[0]?.expressions, [
+    { type: 'expression', targetProperty: 'opacity', source: 'value * 0.5', enabled: true },
+  ])
+})
+
+test('buildTypedCommandFromDiff maps masterBusDb change to setProjectMetadata', () => {
+  const before = doc([])
+  const after = doc([], { masterBusDb: -6 })
+  assert.deepEqual(buildTypedCommandFromDiff('SET_MASTER_BUS_DB', before, after), {
+    op: 'setProjectMetadata',
+    master_bus_db: -6,
+  })
+})

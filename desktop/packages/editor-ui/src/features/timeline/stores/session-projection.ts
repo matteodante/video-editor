@@ -48,6 +48,7 @@ export interface CanonicalTimelineSection {
 
 export interface CanonicalProjectDoc {
   schemaVersion: '2.1'
+  revision?: number
   id?: string
   name?: string
   metadata: ProjectResolution
@@ -63,6 +64,7 @@ export interface UiDisplayMeta {
   tracksById: Record<string, Partial<TimelineTrack>>
   itemsById: Record<string, Partial<TimelineItem>>
   compositionsById: Record<string, Partial<SubComposition>>
+  separatedVectorPropertiesByItemId?: Record<string, string[]>
   markers: ProjectMarker[]
   inPoint: number | null
   outPoint: number | null
@@ -107,33 +109,46 @@ export function buildCanonicalProjectSnapshot(): CanonicalProjectDoc | null {
       busAudioEq: playback.busAudioEq ?? null,
     }
   } else {
-    const rootHolder = nav.stashStack[0] ?? nav.mainHolder
+    const activeTabId = nav.breadcrumbs[0]?.compositionId ?? null
+    const rootHolder =
+      activeTabId !== null
+        ? (nav.mainHolder ?? nav.stashStack[0])
+        : (nav.stashStack[0] ?? nav.mainHolder)
     rootTimeline = {
       tracks: (rootHolder?.tracks ?? []).map((t) => ({ ...t, items: [] })),
       items: rootHolder?.items ?? [],
       transitions: rootHolder?.transitions ?? [],
       keyframes: uiKeyframesToCanonical21(rootHolder?.keyframes ?? []) as unknown as ItemKeyframes[],
       masterBusDb: playback.masterBusDb,
-      busAudioEq: playback.busAudioEq ?? null,
+      busAudioEq: rootHolder?.busAudioEq ?? null,
     }
   }
 
-  const compositions = compositionsState.compositions.map((comp) =>
-    comp.id === activeCompId
-      ? {
-          ...comp,
-          tracks: currentScope.tracks,
-          items: currentScope.items,
-          transitions: currentScope.transitions,
-          keyframes: currentScope.keyframes,
-        }
-      : {
-          ...comp,
-          ...(comp.keyframes?.length
-            ? { keyframes: uiKeyframesToCanonical21(comp.keyframes) as unknown as ItemKeyframes[] }
-            : {}),
-        },
-  )
+  const compositions = compositionsState.compositions.map((comp) => {
+    if (comp.id !== activeCompId) {
+      return {
+        ...comp,
+        ...(comp.keyframes?.length
+          ? { keyframes: uiKeyframesToCanonical21(comp.keyframes) as unknown as ItemKeyframes[] }
+          : {}),
+      }
+    }
+    const contentEnd = currentScope.items.reduce(
+      (maximum, item) => Math.max(maximum, item.from + item.durationInFrames),
+      0,
+    )
+    const durationInFrames =
+      comp.editorKind === 'composite-2d' ? Math.max(1, comp.durationInFrames) : contentEnd
+    return {
+      ...comp,
+      durationInFrames,
+      busAudioEq: (playback.busAudioEq ?? null) as AudioEqSettings | undefined,
+      tracks: currentScope.tracks,
+      items: currentScope.items,
+      transitions: currentScope.transitions,
+      keyframes: currentScope.keyframes,
+    }
+  })
 
   const allItems: unknown[] = [
     ...rootTimeline.items,
@@ -149,6 +164,7 @@ export function buildCanonicalProjectSnapshot(): CanonicalProjectDoc | null {
 
   return {
     schemaVersion: '2.1',
+    revision: project.revision ?? 1,
     id: project.id,
     name: project.name,
     metadata: {
@@ -222,6 +238,20 @@ export function captureUiDisplayMeta(): UiDisplayMeta {
     }
   }
 
+  const separatedVectorPropertiesByItemId: Record<string, string[]> = {}
+  for (const ik of useKeyframesStore.getState().keyframes) {
+    if (ik.separatedVectorProperties?.length) {
+      separatedVectorPropertiesByItemId[ik.itemId] = [...ik.separatedVectorProperties]
+    }
+  }
+  for (const c of compositionsState.compositions) {
+    for (const ik of c.keyframes ?? []) {
+      if (ik.separatedVectorProperties?.length) {
+        separatedVectorPropertiesByItemId[ik.itemId] = [...ik.separatedVectorProperties]
+      }
+    }
+  }
+
   return {
     projectId: project?.id ?? null,
     projectName: project?.name ?? 'Untitled',
@@ -229,6 +259,7 @@ export function captureUiDisplayMeta(): UiDisplayMeta {
     tracksById,
     itemsById,
     compositionsById,
+    separatedVectorPropertiesByItemId,
     markers: markersState.markers,
     inPoint: markersState.inPoint,
     outPoint: markersState.outPoint,
@@ -282,17 +313,52 @@ export function projectSessionJsonToStores(
     } as TimelineItem
   }
 
+  const mergeKeyframesWithMeta = (
+    rawList: readonly unknown[],
+    scopeItemIds: Set<string>,
+  ): ItemKeyframes[] => {
+    const converted = canonical21ToUiKeyframes(rawList) as unknown as ItemKeyframes[]
+    const sepMap = displayMeta?.separatedVectorPropertiesByItemId
+    if (!sepMap) return converted
+    const byId = new Map(converted.map((entry) => [entry.itemId, entry]))
+    for (const entry of converted) {
+      const extra = sepMap[entry.itemId]
+      if (!extra?.length) continue
+      const vectorNames = new Set((entry.vectorProperties ?? []).map((vp) => vp.property as string))
+      const merged = new Set([
+        ...(entry.separatedVectorProperties ?? []),
+        ...extra.filter((p) => !vectorNames.has(p)),
+      ])
+      if (merged.size > 0) {
+        entry.separatedVectorProperties = [...merged] as ItemKeyframes['separatedVectorProperties']
+      }
+    }
+    for (const [itemId, extra] of Object.entries(sepMap)) {
+      if (extra.length > 0 && scopeItemIds.has(itemId) && !byId.has(itemId)) {
+        converted.push({
+          itemId,
+          animationVersion: 2,
+          properties: [],
+          separatedVectorProperties: [...extra] as ItemKeyframes['separatedVectorProperties'],
+        })
+      }
+    }
+    return converted
+  }
+
   const rawComps = (raw.timeline?.compositions ?? []) as SubComposition[]
   const hydratedComps: SubComposition[] = rawComps.map((c) => {
     const meta = displayMeta?.compositionsById[c.id]
+    const compItems = (c.items ?? []).map(mergeItem)
+    const compItemIds = new Set(compItems.map((item) => item.id))
     return {
       ...c,
       name: meta?.name ?? c.name ?? c.id,
       editorKind: (meta?.editorKind ?? c.editorKind ?? 'sequence') as CompositionEditorKind,
       tracks: (c.tracks ?? []).map(mergeTrack),
-      items: (c.items ?? []).map(mergeItem),
+      items: compItems,
       transitions: (c.transitions ?? []) as Transition[],
-      keyframes: canonical21ToUiKeyframes(c.keyframes ?? []) as unknown as ItemKeyframes[],
+      keyframes: mergeKeyframesWithMeta(c.keyframes ?? [], compItemIds),
       ...(meta?.compositionControls ? { compositionControls: meta.compositionControls } : {}),
       ...(meta?.markers ? { markers: meta.markers } : {}),
       ...(meta?.inPoint !== undefined ? { inPoint: meta.inPoint } : {}),
@@ -312,12 +378,13 @@ export function projectSessionJsonToStores(
   const activeItems = activeComp
     ? activeComp.items
     : (raw.timeline?.items ?? []).map(mergeItem)
+  const activeItemIds = new Set(activeItems.map((item) => item.id))
   const activeTransitions = activeComp
     ? activeComp.transitions
     : ((raw.timeline?.transitions ?? []) as Transition[])
   const activeKeyframes = activeComp
     ? activeComp.keyframes
-    : (canonical21ToUiKeyframes(raw.timeline?.keyframes ?? []) as unknown as ItemKeyframes[])
+    : mergeKeyframesWithMeta(raw.timeline?.keyframes ?? [], activeItemIds)
 
   useItemsStore.getState().setTracks(activeTracks)
   useItemsStore.getState().setItems(activeItems)
@@ -339,7 +406,9 @@ export function projectSessionJsonToStores(
   }
 
   usePlaybackStore.getState().setMasterBusDb(raw.timeline?.masterBusDb ?? 0)
-  usePlaybackStore.getState().setBusAudioEq(raw.timeline?.busAudioEq ?? undefined)
+  usePlaybackStore
+    .getState()
+    .setBusAudioEq((activeComp ? activeComp.busAudioEq : raw.timeline?.busAudioEq) ?? undefined)
 
   const projectStore = useProjectStore.getState()
   if (raw.metadata && projectStore.currentProject) {

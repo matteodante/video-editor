@@ -44,6 +44,7 @@ import {
   SESSION_DISCARD_JOURNAL_CHANNEL,
   SESSION_OPEN_WITH_JOURNAL_CHANNEL,
   SESSION_PROJECT_JSON_CHANNEL,
+  SESSION_RECOVERED_EVENT_CHANNEL,
   SESSION_RECOVER_JOURNAL_CHANNEL,
   SESSION_REDO_CHANNEL,
   SESSION_REVISION_CHANNEL,
@@ -391,6 +392,9 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
       onSessionDelta: (delta) => {
         if (!win.isDestroyed()) win.webContents.send(SESSION_DELTA_EVENT_CHANNEL, delta)
       },
+      onSessionRecovered: (event) => {
+        if (!win.isDestroyed()) win.webContents.send(SESSION_RECOVERED_EVENT_CHANNEL, event)
+      },
     })
     host.start()
 
@@ -505,10 +509,10 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
       if (!host) throw new Error('EngineHost is not initialized')
       return host.projectJson()
     })
-    ipcMain.handle(SESSION_SAVE_PROJECT_CHANNEL, async (_e, destination: string) => {
+    ipcMain.handle(SESSION_SAVE_PROJECT_CHANNEL, async (_e, destination: string, uiMetadataJson?: string) => {
       if (!host) throw new Error('EngineHost is not initialized')
       const safeDestination = await requireWorkspaceSessionPath(destination)
-      return host.saveProject(safeDestination)
+      return host.saveProject(safeDestination, uiMetadataJson)
     })
     ipcMain.handle(
       SESSION_OPEN_WITH_JOURNAL_CHANNEL,

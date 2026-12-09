@@ -42,7 +42,7 @@ import { ROOT_HISTORY_CONTEXT, useSessionStore } from './session-store'
 import { useCompositionsStore, type SubComposition } from './compositions-store'
 import { getActiveTabId, useCompositionNavigationStore } from './composition-navigation-store'
 import { useSequencesStore } from './sequences-store'
-import { getProject, updateProject, saveProjectThumbnail } from '@/infrastructure/storage'
+import { getProject, saveProjectThumbnail, updateProject, updateProjectIndexOnly } from '@/infrastructure/storage'
 import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
 import { buildProjectMediaMap } from '@/shared/projects/media-map'
 import {
@@ -289,7 +289,7 @@ function cleanupRedundantEmptyClassicAudioTracks(project: Project): {
 
   const classicAudioTracks = (project.timeline.tracks as TimelineTrack[])
     .map((track) => {
-      const match = track.name.match(/^A(\d+)$/i)
+      const match = (track.name ?? '').match(/^A(\d+)$/i)
       return match ? { track, number: Number.parseInt(match[1]!, 10) } : null
     })
     .filter((entry): entry is { track: TimelineTrack; number: number } => !!entry)
@@ -1041,20 +1041,52 @@ export async function saveTimeline(projectId: string): Promise<void> {
     const sessionStore = useSessionStore.getState()
     await sessionStore.flush()
     const savedRevision = sessionStore.sessionOpen ? sessionStore.revision : (project.revision ?? 1)
-    await updateProject(projectId, {
-      schemaVersion: CANONICAL_SCHEMA_VERSION,
-      revision: savedRevision,
-      timeline: canonicalTimeline,
-      ...(Object.keys(embeddedMedia).length > 0 ? { media: embeddedMedia } : {}),
-      ...(thumbnailId && { thumbnailId, thumbnail: undefined }),
-      updatedAt,
-    })
-
-    if (window.editorHost?.session && window.editorHost.workspace) {
+    if (window.editorHost?.session && window.editorHost.workspace && sessionStore.sessionOpen) {
       const projectDest = await window.editorHost.workspace.resolvePath(
         `projects/${projectId}/project.json`,
       )
-      await sessionStore.saveSession(projectDest)
+      const uiMetadataPayload = {
+        id: project.id,
+        name: project.name,
+        ...(project.description !== undefined ? { description: project.description } : {}),
+        createdAt: project.createdAt,
+        updatedAt,
+        duration: project.duration,
+        ...(thumbnailId ? { thumbnailId, thumbnail: null } : {}),
+        timeline: {
+          ...canonicalTimeline,
+          markers: canonicalTimeline.markers ?? [],
+          inPoint: canonicalTimeline.inPoint ?? null,
+          outPoint: canonicalTimeline.outPoint ?? null,
+        },
+      }
+      const nextRev =
+        (await sessionStore.saveSession(projectDest, JSON.stringify(uiMetadataPayload))) ??
+        savedRevision
+      await updateProjectIndexOnly(projectId, project.name, updatedAt)
+      const nextProject: Project = {
+        ...project,
+        schemaVersion: CANONICAL_SCHEMA_VERSION,
+        revision: nextRev,
+        timeline: canonicalTimeline,
+        ...(Object.keys(embeddedMedia).length > 0 ? { media: embeddedMedia } : {}),
+        ...(thumbnailId ? { thumbnailId, thumbnail: undefined } : {}),
+        updatedAt,
+      }
+      useProjectStore.setState((state) => ({
+        currentProject:
+          state.currentProject?.id === projectId ? nextProject : state.currentProject,
+        projects: state.projects.map((p) => (p.id === projectId ? nextProject : p)),
+      }))
+    } else {
+      await updateProject(projectId, {
+        schemaVersion: CANONICAL_SCHEMA_VERSION,
+        revision: savedRevision,
+        timeline: canonicalTimeline,
+        ...(Object.keys(embeddedMedia).length > 0 ? { media: embeddedMedia } : {}),
+        ...(thumbnailId && { thumbnailId, thumbnail: undefined }),
+        updatedAt,
+      })
     }
 
     useTimelineSettingsStore.getState().markClean(capturedDirtyVersion)

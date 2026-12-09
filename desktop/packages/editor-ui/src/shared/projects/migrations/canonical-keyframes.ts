@@ -92,20 +92,15 @@ export function uiKeyframesToCanonical21(list: readonly unknown[]): Record<strin
 
     const expressions = Array.isArray(entry.expressions)
       ? (entry.expressions as Array<Record<string, unknown>>).map((e) => ({
-          type: 'expression',
           ...e,
+          type: 'expression',
         }))
-      : []
-
-    const separatedVectorProperties = Array.isArray(entry.separatedVectorProperties)
-      ? (entry.separatedVectorProperties as unknown[]).filter((p): p is string => typeof p === 'string')
       : []
 
     const out: Record<string, unknown> = {
       itemId: entry.itemId,
       ...(entry.animationVersion !== undefined ? { animationVersion: entry.animationVersion } : {}),
       lanes,
-      ...(separatedVectorProperties.length > 0 ? { separatedVectorProperties } : {}),
       ...(links.length > 0 ? { links } : {}),
       ...(expressions.length > 0 ? { expressions } : {}),
     }
@@ -172,9 +167,22 @@ export function canonical21ToUiKeyframes(list: readonly unknown[]): Record<strin
       }
     }
 
-    const separatedVectorProperties = Array.isArray(entry.separatedVectorProperties)
-      ? (entry.separatedVectorProperties as unknown[]).filter((p): p is string => typeof p === 'string')
-      : []
+    const laneNames = new Set(lanes.map((lane) => String(lane.property ?? '')))
+    const inferredSeparated = new Set<string>(
+      Array.isArray(entry.separatedVectorProperties)
+        ? (entry.separatedVectorProperties as unknown[]).filter((p): p is string => typeof p === 'string')
+        : [],
+    )
+    if (!laneNames.has('position') && (laneNames.has('x') || laneNames.has('y'))) {
+      inferredSeparated.add('position')
+    }
+    if (!laneNames.has('scale') && (laneNames.has('width') || laneNames.has('height'))) {
+      inferredSeparated.add('scale')
+    }
+    if (!laneNames.has('anchor') && (laneNames.has('anchorX') || laneNames.has('anchorY'))) {
+      inferredSeparated.add('anchor')
+    }
+    const separatedVectorProperties = [...inferredSeparated]
 
     const rawLinks = Array.isArray(entry.links) ? (entry.links as Array<Record<string, unknown>>) : []
     const propertyLinks = rawLinks.map((l, idx) => ({
@@ -187,7 +195,10 @@ export function canonical21ToUiKeyframes(list: readonly unknown[]): Record<strin
     }))
 
     const rawExpressions = Array.isArray(entry.expressions)
-      ? (entry.expressions as Array<Record<string, unknown>>).map(({ type: _t, ...rest }) => rest)
+      ? (entry.expressions as Array<Record<string, unknown>>).map((e) => ({
+          ...e,
+          type: 'expression' as const,
+        }))
       : []
 
     return [

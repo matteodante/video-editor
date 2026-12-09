@@ -10,6 +10,7 @@ export type {
   NewTransitionSpec,
   SessionBridge,
   SessionDelta,
+  SessionRecoveredEvent,
   TransformPatch,
   ViewportAttachment,
   ViewportFrame,
