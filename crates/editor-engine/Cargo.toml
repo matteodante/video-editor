@@ -24,6 +24,7 @@ cpal.workspace = true
 ringbuf.workspace = true
 
 [dev-dependencies]
+png = "0.18"
 proptest = "1"
 
 [lints]
