@@ -179,6 +179,9 @@ impl Gpu {
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("editor-gpu"),
             required_features: optional,
+            memory_hints: wgpu::MemoryHints::Manual {
+                suballocated_device_memory_block_size: (64 * 1024 * 1024)..(128 * 1024 * 1024),
+            },
             ..Default::default()
         }))
         .map_err(|e| format!("request_device: {e}"))?;

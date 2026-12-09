@@ -88,9 +88,9 @@ struct SharedSlot {
 unsafe impl Send for SharedSlot {}
 unsafe impl Sync for SharedSlot {}
 
-const MAX_IDLE_SLOTS_PER_KEY: usize = 8;
+const MAX_IDLE_SLOTS_PER_KEY: usize = 4;
 const MAX_IDLE_SLOTS: usize = 32;
-const MAX_IDLE_POOL_BYTES: u64 = 256 * 1024 * 1024;
+const MAX_IDLE_POOL_BYTES: u64 = 128 * 1024 * 1024;
 
 fn slot_bytes(format: PixelFormat, size: (u32, u32)) -> u64 {
     let pixels = u64::from(size.0.max(1)).saturating_mul(u64::from(size.1.max(1)));
@@ -360,6 +360,20 @@ unsafe fn decoder_device(
 // SAFETY: as SharedSlot; the immediate context is used under the device's multithread protection.
 unsafe impl Send for D3d11Bridge {}
 unsafe impl Sync for D3d11Bridge {}
+
+impl D3d11Bridge {
+    /// Flushes deferred D3D11 destructions and asks DXGI to trim driver-retained
+    /// surfaces right after a decoder stream closes.
+    pub fn trim_decoder_memory(&self) {
+        // SAFETY: the immediate context is valid while `self` is alive and multithread-protected.
+        unsafe {
+            self.context.Flush();
+            if let Ok(dxgi) = self.d3d11.cast::<IDXGIDevice3>() {
+                dxgi.Trim();
+            }
+        }
+    }
+}
 
 impl Drop for D3d11Bridge {
     /// D3D11 destroys a released object later, when it chooses (deferred destruction), and the decoding device

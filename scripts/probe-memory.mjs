@@ -278,7 +278,7 @@ IID_IDXGIAdapter3 = GUID(0x645967a4, 0x1392, 0x4310, (ctypes.c_ubyte * 8)(0xa7, 
 
 dxgi = ctypes.WinDLL("dxgi")
 dxgi.CreateDXGIFactory1.argtypes = [ctypes.POINTER(GUID), ctypes.POINTER(ctypes.c_void_p)]
-dxgi.CreateDXGIFactory1.restype = ctypes.HRESULT
+dxgi.CreateDXGIFactory1.restype = ctypes.c_long
 
 factory = ctypes.c_void_p()
 hr = dxgi.CreateDXGIFactory1(ctypes.byref(IID_IDXGIFactory1), ctypes.byref(factory))
@@ -286,7 +286,7 @@ if hr != 0 or not factory:
     print(json.dumps({"error": f"CreateDXGIFactory1 failed: 0x{hr & 0xffffffff:08x}"}))
     sys.exit(0)
 
-enum_adapters1 = com_call(factory, 12, ctypes.HRESULT, wintypes.UINT, ctypes.POINTER(ctypes.c_void_p))
+enum_adapters1 = com_call(factory, 12, ctypes.c_long, wintypes.UINT, ctypes.POINTER(ctypes.c_void_p))
 best = None
 idx = 0
 while True:
@@ -294,7 +294,7 @@ while True:
     if enum_adapters1(factory, idx, ctypes.byref(adapter)) != 0 or not adapter:
         break
     idx += 1
-    get_desc1 = com_call(adapter, 10, ctypes.HRESULT, ctypes.POINTER(DXGI_ADAPTER_DESC1))
+    get_desc1 = com_call(adapter, 10, ctypes.c_long, ctypes.POINTER(DXGI_ADAPTER_DESC1))
     desc = DXGI_ADAPTER_DESC1()
     if get_desc1(adapter, ctypes.byref(desc)) == 0 and (desc.Flags & 2) == 0:
         if best is None or desc.DedicatedVideoMemory > best[0]:
@@ -309,10 +309,10 @@ vram_budget_bytes = None
 adapter_name = None
 if best is not None:
     _, adapter, adapter_name = best
-    qi = com_call(adapter, 0, ctypes.HRESULT, ctypes.POINTER(GUID), ctypes.POINTER(ctypes.c_void_p))
+    qi = com_call(adapter, 0, ctypes.c_long, ctypes.POINTER(GUID), ctypes.POINTER(ctypes.c_void_p))
     adapter3 = ctypes.c_void_p()
     if qi(adapter, ctypes.byref(IID_IDXGIAdapter3), ctypes.byref(adapter3)) == 0 and adapter3:
-        qvm = com_call(adapter3, 14, ctypes.HRESULT, wintypes.UINT, wintypes.UINT, ctypes.POINTER(DXGI_QUERY_VIDEO_MEMORY_INFO))
+        qvm = com_call(adapter3, 14, ctypes.c_long, wintypes.UINT, wintypes.UINT, ctypes.POINTER(DXGI_QUERY_VIDEO_MEMORY_INFO))
         mem_info = DXGI_QUERY_VIDEO_MEMORY_INFO()
         if qvm(adapter3, 0, 0, ctypes.byref(mem_info)) == 0:
             vram_local_bytes = int(mem_info.CurrentUsage)
@@ -326,6 +326,56 @@ pid = int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].isdigit() else None
 working_set_bytes = None
 peak_working_set_bytes = None
 private_bytes = None
+vram_adapter_bytes = None
+try:
+    pdh = ctypes.WinDLL("pdh")
+    pdh.PdhOpenQueryW.restype = ctypes.c_uint32
+    pdh.PdhAddEnglishCounterW.restype = ctypes.c_uint32
+    pdh.PdhCollectQueryData.restype = ctypes.c_uint32
+    pdh.PdhGetFormattedCounterArrayW.restype = ctypes.c_uint32
+    pdh.PdhCloseQuery.restype = ctypes.c_uint32
+    class PDH_FMT_COUNTERVALUE_U(ctypes.Union):
+        _fields_ = [("longValue", ctypes.c_long), ("doubleValue", ctypes.c_double), ("largeValue", ctypes.c_longlong)]
+    class PDH_FMT_COUNTERVALUE(ctypes.Structure):
+        _fields_ = [("CStatus", wintypes.DWORD), ("u", PDH_FMT_COUNTERVALUE_U)]
+    class PDH_FMT_COUNTERVALUE_ITEM_W(ctypes.Structure):
+        _fields_ = [("szName", wintypes.LPWSTR), ("FmtValue", PDH_FMT_COUNTERVALUE)]
+    def pdh_sum(wildcard_path):
+        q = wintypes.HANDLE()
+        c = wintypes.HANDLE()
+        if pdh.PdhOpenQueryW(None, 0, ctypes.byref(q)) != 0:
+            return None
+        try:
+            if pdh.PdhAddEnglishCounterW(q, wildcard_path, 0, ctypes.byref(c)) != 0:
+                return None
+            if pdh.PdhCollectQueryData(q) != 0:
+                return None
+            buf_size = wintypes.DWORD(0)
+            item_count = wintypes.DWORD(0)
+            rc = pdh.PdhGetFormattedCounterArrayW(c, 0x00000400, ctypes.byref(buf_size), ctypes.byref(item_count), None)
+            if rc != 0x800007D2 and rc != 0:
+                return None
+            if buf_size.value == 0:
+                return 0
+            buf = ctypes.create_string_buffer(buf_size.value)
+            items = ctypes.cast(buf, ctypes.POINTER(PDH_FMT_COUNTERVALUE_ITEM_W))
+            if pdh.PdhGetFormattedCounterArrayW(c, 0x00000400, ctypes.byref(buf_size), ctypes.byref(item_count), items) != 0:
+                return None
+            total = 0
+            for i in range(item_count.value):
+                if items[i].FmtValue.CStatus in (0, 1):
+                    total += max(0, int(items[i].FmtValue.u.largeValue))
+            return total
+        finally:
+            pdh.PdhCloseQuery(q)
+    vram_adapter_bytes = pdh_sum("\\\\GPU Adapter Memory(*)\\\\Dedicated Usage")
+    if pid:
+        proc_vram = pdh_sum(f"\\\\GPU Process Memory(pid_{pid}_*)\\\\Dedicated Usage")
+        if proc_vram is not None:
+            vram_local_bytes = proc_vram
+except Exception:
+    pass
+
 if pid:
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
     k32.OpenProcess.restype = wintypes.HANDLE
@@ -345,6 +395,7 @@ if pid:
 print(json.dumps({
     "adapter": adapter_name,
     "vramLocalUsageBytes": vram_local_bytes,
+    "vramAdapterBytes": vram_adapter_bytes,
     "vramBudgetBytes": vram_budget_bytes,
     "workingSetBytes": working_set_bytes,
     "peakWorkingSetBytes": peak_working_set_bytes,
@@ -504,10 +555,14 @@ function createSixClipProject(clips) {
   for (let i = 0; i < clips.length - 1; i++) {
     transitions.push({
       id: `tr-${i + 1}`,
-      leftItemId: `c${i + 1}`,
-      rightItemId: `c${i + 2}`,
+      type: 'crossfade',
+      leftClipId: `c${i + 1}`,
+      rightClipId: `c${i + 2}`,
+      trackId: 't-vid',
       presentation: 'fade',
       durationInFrames: overlap,
+      timing: 'linear',
+      alignment: 0.5,
     })
   }
 
@@ -520,11 +575,13 @@ function createSixClipProject(clips) {
     timeline: {
       masterBusDb: 0,
       tracks: [
-        { id: 't-fx', name: 'V2', kind: 'video', order: 0, visible: true, muted: false, solo: false, volume: 0 },
-        { id: 't-vid', name: 'V1', kind: 'video', order: 1, visible: true, muted: false, solo: false, volume: 0 },
+        { id: 't-fx', name: 'V2', kind: 'video', order: 0, visible: true, muted: false, solo: false, volume: 0, items: [] },
+        { id: 't-vid', name: 'V1', kind: 'video', order: 1, visible: true, muted: false, solo: false, volume: 0, items: [] },
       ],
       items,
       transitions,
+      keyframes: [],
+      compositions: [],
     },
   }
 }
@@ -590,6 +647,7 @@ function summarizeReport(platform, samples, extra = {}) {
   }
   if (platform === 'win32') {
     const vram = samples.map((s) => s.vramLocalUsageBytes)
+    const vramAdapter = samples.map((s) => s.vramAdapterBytes)
     const ws = samples.map((s) => s.workingSetBytes)
     const peakWs = samples.map((s) => s.peakWorkingSetBytes)
     const priv = samples.map((s) => s.privateBytes)
@@ -603,6 +661,9 @@ function summarizeReport(platform, samples, extra = {}) {
       vramBeforeMb: toMb(samples[0]?.vramLocalUsageBytes ?? null),
       vramPeakMb: toMb(maxFinite(vram)),
       vramAfterMb: toMb(samples[samples.length - 1]?.vramLocalUsageBytes ?? null),
+      vramAdapterBeforeMb: toMb(samples[0]?.vramAdapterBytes ?? null),
+      vramAdapterPeakMb: toMb(maxFinite(vramAdapter)),
+      vramAdapterAfterMb: toMb(samples[samples.length - 1]?.vramAdapterBytes ?? null),
       workingSetPeakBytes: maxFinite(peakWs) ?? maxFinite(ws),
       workingSetPeakMb: toMb(maxFinite(peakWs) ?? maxFinite(ws)),
       privatePeakBytes: maxFinite(priv),

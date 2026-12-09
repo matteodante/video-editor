@@ -252,6 +252,7 @@ pub struct Videos<'a> {
     decoders: RefCell<HashMap<String, Stream>>,
     max_decoders: usize,
     decoder_surface_cap: usize,
+    retain_previous: bool,
     frame_cache: RefCell<Vec<CachedFrame>>,
     cache_bytes: Cell<usize>,
     max_cache_bytes: usize,
@@ -290,6 +291,7 @@ impl<'a> Videos<'a> {
             decoders: RefCell::new(HashMap::new()),
             max_decoders: DEFAULT_MAX_DECODERS,
             decoder_surface_cap: DEFAULT_DECODER_SURFACE_CAP,
+            retain_previous: true,
             frame_cache: RefCell::new(Vec::new()),
             cache_bytes: Cell::new(0),
             max_cache_bytes: DEFAULT_FRAME_CACHE_BYTES,
@@ -331,6 +333,8 @@ impl<'a> Videos<'a> {
         {
             self.recycle_held(held);
         }
+        drop(stream);
+        self.importer.trim_decoder_memory();
     }
 
     fn recycle_held(&self, held: Held) {
@@ -391,6 +395,11 @@ impl<'a> Videos<'a> {
 
     pub fn with_decoder_surface_cap(mut self, cap: usize) -> Self {
         self.decoder_surface_cap = cap.max(1);
+        self
+    }
+
+    pub fn with_retain_previous(mut self, retain: bool) -> Self {
+        self.retain_previous = retain;
         self
     }
 
@@ -933,13 +942,20 @@ impl<'a> Videos<'a> {
             fresh: true,
             texture: texture.clone(),
         });
-        let (keep, drop_) = match replaced {
-            Some(old) if old.from < from => (Some(old), stream.before.take()),
-            other => (stream.before.take(), other),
+        let (keep, drop_prev, drop_before) = if self.retain_previous {
+            match replaced {
+                Some(old) if old.from < from => (Some(old), stream.before.take(), None),
+                other => (stream.before.take(), other, None),
+            }
+        } else {
+            (None, replaced, stream.before.take())
         };
         stream.before = keep;
         drop(streams);
-        if let Some(old) = drop_ {
+        if let Some(old) = drop_prev {
+            self.recycle_held(old);
+        }
+        if let Some(old) = drop_before {
             self.recycle_held(old);
         }
         self.cache_insert(cache_key, from, until, &frame, &texture);
@@ -1062,13 +1078,18 @@ impl<'a> Videos<'a> {
     }
 
     fn give_back(&self) {
+        let cap = if self.max_cache_bytes == 0 {
+            if self.retain_previous { 2 } else { 1 }
+        } else {
+            POOLED
+        };
         let mut pool = self.pool.borrow_mut();
         for t in self.returning.borrow_mut().drain(..) {
             let same = pool
                 .iter()
                 .filter(|p| p.width() == t.width() && p.height() == t.height())
                 .count();
-            if same < POOLED {
+            if same < cap {
                 pool.push(t);
             }
         }

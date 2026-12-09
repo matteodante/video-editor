@@ -584,6 +584,8 @@ impl TransitionPainter {
             usage,
         );
         Self::pass(encoder, drawn.view(), pipeline, &group, 6);
+        drop(group);
+        drop(inputs);
         let result = self.pool.take(
             device,
             "transition picture",

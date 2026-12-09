@@ -412,10 +412,30 @@ pub fn export_project_with_hooks(
             |id: &str, timing: &LottieTiming, local: i64, fps: f64, size: (u32, u32)| {
                 lotties.frame(&gpu.device, &gpu.queue, id, timing, local, fps, size)
             };
+        let timeline_has_retime = |tl: &editor_core::project::Timeline| {
+            tl.layers().iter().any(|layer| {
+                matches!(
+                    &layer.content,
+                    editor_core::project::Content::Video {
+                        clip,
+                        motion_blur,
+                        ..
+                    } if clip.timing.speed.is_some_and(|s| s < 0.0)
+                        || clip.timing.speed_curve.is_some()
+                        || motion_blur.is_some()
+                )
+            })
+        };
+        let has_retime = timeline_has_retime(&project.timeline)
+            || project
+                .compositions
+                .values()
+                .any(|comp| timeline_has_retime(&comp.timeline));
         let videos = Videos::new(&gpu.device, &gpu.queue, &importer, video_files)
             .with_max_decoders(budget.export_max_decoders)
             .with_frame_cache_bytes(budget.export_frame_cache_bytes)
             .with_decoder_surface_cap(budget.decoder_surface_cap)
+            .with_retain_previous(has_retime)
             .with_idle_close(budget.export_idle_decoder_frames);
         let frames =
             |e: &mut wgpu::CommandEncoder, l: &str, m: &str, t: f64| videos.frame(e, l, m, t);
@@ -751,7 +771,7 @@ pub fn export_project_with_hooks(
                 &layers,
             );
             drop(layers);
-            compositor.pool().trim_stale(1);
+            compositor.pool().trim_stale(2);
 
             let sample_start =
                 ((n as u128 * AUDIO_MIX_RATE as u128 * rate.den as u128) / rate.num as u128) as u64;

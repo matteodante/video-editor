@@ -364,9 +364,11 @@ pub struct YuvToLinear {
     pipeline: wgpu::ComputePipeline,
     reduced: wgpu::ComputePipeline,
     layout: wgpu::BindGroupLayout,
-    uint_pipeline: wgpu::ComputePipeline,
-    uint_reduced: wgpu::ComputePipeline,
-    uint_layout: wgpu::BindGroupLayout,
+    uint_fallback: std::sync::OnceLock<(
+        wgpu::ComputePipeline,
+        wgpu::ComputePipeline,
+        wgpu::BindGroupLayout,
+    )>,
 }
 
 impl YuvToLinear {
@@ -449,14 +451,18 @@ impl YuvToLinear {
 
     pub fn new(device: &wgpu::Device) -> Self {
         let (pipeline, reduced, layout) = Self::build_variant(device, false);
-        let (uint_pipeline, uint_reduced, uint_layout) = Self::build_variant(device, true);
+        let uint_fallback = std::sync::OnceLock::new();
+        if !device
+            .features()
+            .contains(wgpu::Features::TEXTURE_FORMAT_16BIT_NORM)
+        {
+            let _ = uint_fallback.set(Self::build_variant(device, true));
+        }
         Self {
             pipeline,
             reduced,
             layout,
-            uint_pipeline,
-            uint_reduced,
-            uint_layout,
+            uint_fallback,
         }
     }
 
@@ -597,7 +603,10 @@ impl YuvToLinear {
         let use_uint16 = matches!(planes.luma.format, wgpu::TextureFormat::R16Uint)
             || matches!(planes.chroma.format, wgpu::TextureFormat::Rg16Uint);
         let (layout, pipeline, reduced) = if use_uint16 {
-            (&self.uint_layout, &self.uint_pipeline, &self.uint_reduced)
+            let (uint_pipeline, uint_reduced, uint_layout) = self
+                .uint_fallback
+                .get_or_init(|| Self::build_variant(device, true));
+            (uint_layout, uint_pipeline, uint_reduced)
         } else {
             (&self.layout, &self.pipeline, &self.reduced)
         };

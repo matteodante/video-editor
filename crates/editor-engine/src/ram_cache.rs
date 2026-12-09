@@ -37,13 +37,13 @@ impl Default for MemoryBudget {
             ram_cache_bytes: CONSERVATIVE_RAM_CACHE_BYTES,
             video_frame_cache_bytes: 192 * MIB,
             max_decoders: 5,
-            export_max_decoders: 3,
+            export_max_decoders: 2,
             decoder_surface_cap: 2,
             texture_pool_bytes: (320 * MIB) as u64,
-            export_texture_pool_bytes: (256 * MIB) as u64,
+            export_texture_pool_bytes: (384 * MIB) as u64,
             idle_decoder_frames: Some(24),
-            export_idle_decoder_frames: 12,
-            export_frame_cache_bytes: 64 * MIB,
+            export_idle_decoder_frames: 1,
+            export_frame_cache_bytes: 0,
         }
     }
 }
@@ -61,9 +61,9 @@ impl MemoryBudget {
                 export_max_decoders: 2,
                 decoder_surface_cap: 1,
                 texture_pool_bytes: (192 * MIB) as u64,
-                export_texture_pool_bytes: (160 * MIB) as u64,
+                export_texture_pool_bytes: (256 * MIB) as u64,
                 idle_decoder_frames: Some(12),
-                export_idle_decoder_frames: 8,
+                export_idle_decoder_frames: 1,
                 export_frame_cache_bytes: 0,
             };
         }
@@ -76,13 +76,13 @@ impl MemoryBudget {
                 ram_cache_bytes: 384 * MIB,
                 video_frame_cache_bytes: 128 * MIB,
                 max_decoders: 4,
-                export_max_decoders: 3,
+                export_max_decoders: 2,
                 decoder_surface_cap: 2,
                 texture_pool_bytes: (256 * MIB) as u64,
-                export_texture_pool_bytes: (256 * MIB) as u64,
+                export_texture_pool_bytes: (384 * MIB) as u64,
                 idle_decoder_frames: Some(20),
-                export_idle_decoder_frames: 10,
-                export_frame_cache_bytes: 64 * MIB,
+                export_idle_decoder_frames: 1,
+                export_frame_cache_bytes: 0,
             };
         }
 
@@ -91,13 +91,13 @@ impl MemoryBudget {
                 ram_cache_bytes: 768 * MIB,
                 video_frame_cache_bytes: 256 * MIB,
                 max_decoders: 6,
-                export_max_decoders: 4,
+                export_max_decoders: 2,
                 decoder_surface_cap: 2,
                 texture_pool_bytes: (384 * MIB) as u64,
-                export_texture_pool_bytes: (288 * MIB) as u64,
+                export_texture_pool_bytes: (384 * MIB) as u64,
                 idle_decoder_frames: Some(30),
-                export_idle_decoder_frames: 15,
-                export_frame_cache_bytes: 128 * MIB,
+                export_idle_decoder_frames: 1,
+                export_frame_cache_bytes: 0,
             };
         }
 

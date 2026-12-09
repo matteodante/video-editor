@@ -685,6 +685,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                         continue;
                     }
                     let below_pic = self.flush_layers_to_picture(encoder, &raw, size)?;
+                    raw.clear();
                     let result = self
                         .run_effect_chain(encoder, scene, &adj.id, &below_pic, &effects, frame)?;
                     let (w, h) = (scene.canvas.0 as f32, scene.canvas.1 as f32);
@@ -699,7 +700,6 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                         feather: [0.0; 4],
                         masks: Default::default(),
                     };
-                    raw.clear();
                     raw.push((placement, Source::Drawn(Rc::new(result))));
                 }
             }

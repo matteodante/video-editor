@@ -71,7 +71,8 @@ impl Pipeline {
         Ok(InFlight { slot, copied })
     }
 
-    pub(super) fn poll(&self, _gpu: &Gpu, _wait: bool) -> Result<(), String> {
+    pub(super) fn poll(&self, gpu: &Gpu, _wait: bool) -> Result<(), String> {
+        let _ = gpu.device.poll(wgpu::PollType::Poll);
         Ok(())
     }
 

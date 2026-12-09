@@ -692,6 +692,7 @@ impl VideoDecoder {
             match backend {
                 None => (*decoder.codec).thread_count = 0,
                 Some(Backend::VideoToolbox) => {
+                    (*decoder.codec).thread_count = 1;
                     let mut device: *mut ff::AVBufferRef = ptr::null_mut();
                     let r = ff::av_hwdevice_ctx_create(
                         &mut device,
@@ -708,6 +709,7 @@ impl VideoDecoder {
                 }
                 #[cfg(windows)]
                 Some(Backend::D3d11(shared)) => {
+                    (*decoder.codec).thread_count = 1;
                     (*decoder.codec).hw_device_ctx = d3d11_device_context(shared)?;
                     (*decoder.codec).get_format = Some(pick_d3d11);
                     // D3D11VA decodes into a pool of surfaces fixed now: room for the frames a caller holds besides
