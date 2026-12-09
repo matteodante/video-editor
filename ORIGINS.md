@@ -86,6 +86,7 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `crates/editor-types/src/blend.rs` | `freecut` | `studio/src/types/blend-modes.ts` (the names and their indices) |
 | `desktop/` | `v2` | HostBridge, Electron shell (`packages/electron-main`), standalone app shell (`apps/standalone`), build and boundary scripts |
 | `desktop/packages/mcp-server/` | `v2` | headless English-only 7-tool MCP stdio server (`catalog`, `search`, `probe`, `beats`, `run`, `frame`, `export`) |
+| `desktop/scripts/e2e-smoke.mjs` | `v2` | cross-platform CDP Electron smoke test (viewport luminance, split/trim/keyframe, undo/redo, export, crash recovery) |
 | `desktop/scripts/fontsource-woff2-only.ts` | `0.1.11` | `studio/src/studio/build/fontsource-woff2-only.ts` |
 | `desktop/packages/editor-ui/src/` | `freecut` | FreeCut's React UI, stores, commands, i18n, and promoted `infrastructure/{audio,composition,export,storage,analysis,browser,gpu-effects,gpu-shared,gpu-transitions,interpolation,lottie,upscale}/` modules (`walterlow/freecut`, MIT, notice kept in `desktop/packages/editor-ui/src/studio/licenses/FREECUT-LICENSE.txt`); `_legacy/` removed (`0` files); Matteo Dante's edits in them are `AGPL-3.0-or-later` / Commercial |
 | `desktop/packages/editor-ui/src/VideoViewport.tsx` | `v2` | |

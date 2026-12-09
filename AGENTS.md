@@ -41,6 +41,7 @@ cargo test -p <crate> <test_name>                        # fast single-crate Rus
 npx --prefix desktop vitest run <path>                  # fast single-file UI iteration
 cargo xtask verify                                      # fmt, clippy -D warnings, tests (auto-wires Windows FFmpeg/DXC and serializes editor-gpu), check-boundaries, editor-cli build, TS check, Vitest, UI boundaries, MCP tests
 npm --prefix desktop run check                          # TypeScript + Vitest + UI boundary check
+npm --prefix desktop run test:e2e-smoke                 # Electron CDP smoke test (requires `apps/standalone` build)
 npm --prefix desktop/packages/mcp-server test           # MCP unit + stdio integration tests
 npm --prefix desktop/apps/standalone run build:addon    # rebuild release dist/editor_bridge.node native addon (export EDITOR_FFMPEG_LIBDIR on macOS for release bench scripts)
 sh scripts/build-ffmpeg-shared.sh                       # build vendored LGPL FFmpeg shared libs (macOS; *-win.sh + fetch-dxc.sh on Windows)
