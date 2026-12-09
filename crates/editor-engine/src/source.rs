@@ -16,11 +16,10 @@ pub fn backend_for(importer: &Importer) -> Backend {
 
 #[cfg(windows)]
 pub fn d3d11_device(importer: &Importer) -> editor_media::decode::D3d11Device {
-    editor_media::decode::D3d11Device::take(
-        importer
-            .decoder_device()
-            .expect("on Windows the importer has a D3D11 device"),
-    )
+    let raw = importer
+        .decoder_device()
+        .expect("on Windows the importer has a D3D11 device");
+    editor_media::decode::D3d11Device::try_take(raw).expect("valid D3D11 device pointer")
 }
 
 pub enum Decoder {
@@ -65,6 +64,22 @@ pub fn open_at(
     policy: Policy,
     seconds: f64,
 ) -> Result<(Forward, Option<Frame>), String> {
+    open_at_with_surface_cap(
+        backend,
+        path,
+        policy,
+        seconds,
+        editor_media::decode::HELD_OUTSIDE_THE_DECODER,
+    )
+}
+
+pub fn open_at_with_surface_cap(
+    backend: Backend,
+    path: &Path,
+    policy: Policy,
+    seconds: f64,
+    max_held_surfaces: usize,
+) -> Result<(Forward, Option<Frame>), String> {
     let open_software = |refusal: String| -> Result<(Forward, Option<Frame>), String> {
         let mut decoder = SoftwareDecoder::open(path).map_err(|e| {
             format!("{refusal}; the software decoder could not open it either: {e}")
@@ -88,10 +103,11 @@ pub fn open_at(
     if policy == Policy::SoftwareOnly {
         return open_software("the software decoder was asked for".into());
     }
-    let hw = VideoDecoder::open(path, backend).and_then(|mut d| {
-        let (shown, ahead) = d.sample_and_ahead(seconds)?;
-        Ok((d, shown, ahead))
-    });
+    let hw =
+        VideoDecoder::open_with_surface_cap(path, backend, max_held_surfaces).and_then(|mut d| {
+            let (shown, ahead) = d.sample_and_ahead(seconds)?;
+            Ok((d, shown, ahead))
+        });
     match hw {
         Ok((d, shown, ahead)) => {
             let shown = shown.map(Frame::Hardware);

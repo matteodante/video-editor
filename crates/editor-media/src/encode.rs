@@ -311,7 +311,8 @@ impl VideoEncoder {
                     ));
                 }
             };
-            let name = CString::new(encoder_name).unwrap();
+            let name = CString::new(encoder_name)
+                .map_err(|_| plain("create", "encoder name contains NUL"))?;
             let codec = ff::avcodec_find_encoder_by_name(name.as_ptr());
             if codec.is_null() {
                 return Err(plain(
@@ -683,7 +684,8 @@ unsafe fn unsafe_open_audio_stream(
         AudioEncodeCodec::PcmS16Le => ("pcm_s16le", ff::AVSampleFormat::AV_SAMPLE_FMT_S16, 0),
         AudioEncodeCodec::PcmS24Le => ("pcm_s24le", ff::AVSampleFormat::AV_SAMPLE_FMT_S32, 0),
     };
-    let c_name = CString::new(enc_name).unwrap();
+    let c_name =
+        CString::new(enc_name).map_err(|_| plain("create", "audio encoder name contains NUL"))?;
     unsafe {
         let a_codec = ff::avcodec_find_encoder_by_name(c_name.as_ptr());
         if a_codec.is_null() {

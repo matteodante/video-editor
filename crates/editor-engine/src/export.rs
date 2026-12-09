@@ -1,6 +1,7 @@
 use crate::audio_mixer::{AUDIO_MIX_RATE, AudioMixer};
 #[cfg(any(target_os = "macos", windows))]
 use crate::lottie::LottieKit;
+use crate::ram_cache::{MemoryBudget, PreviewRamCache};
 use crate::scene::ClipStageProvider;
 #[cfg(any(target_os = "macos", windows))]
 use crate::scene::{FrameDrawer, VideoKit, place};
@@ -14,6 +15,8 @@ use editor_gpu::color::ColorSpaceRegistry;
 use editor_gpu::compositing::{Compositor, Picture};
 use editor_gpu::device::Gpu;
 #[cfg(any(target_os = "macos", windows))]
+use editor_gpu::pool::TexturePool;
+#[cfg(any(target_os = "macos", windows))]
 use editor_media::encode::{AudioEncodeCodec, AudioEncodeSettings, EncodeCodec};
 #[cfg(any(target_os = "macos", windows))]
 use editor_types::{ColorInfo, FrameInfo, Matrix, Primaries, Range, Rational, Transfer};
@@ -22,7 +25,7 @@ use std::collections::HashMap;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::Instant;
 
 #[cfg(target_os = "macos")]
@@ -33,8 +36,6 @@ use pipeline_macos as platform;
 mod pipeline_windows;
 #[cfg(windows)]
 use pipeline_windows as platform;
-
-const EXPORT_IDLE_DECODER_FRAMES: usize = 30;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum ExportCodec {
@@ -143,6 +144,8 @@ impl Default for ExportOptions {
 pub struct ExportHooks {
     pub color_spaces: Arc<ColorSpaceRegistry>,
     pub stage_provider: Option<Arc<dyn ClipStageProvider>>,
+    pub memory_budget: Option<MemoryBudget>,
+    pub preview_ram_cache: Option<Arc<Mutex<PreviewRamCache>>>,
 }
 
 impl Default for ExportHooks {
@@ -150,7 +153,18 @@ impl Default for ExportHooks {
         Self {
             color_spaces: Arc::new(ColorSpaceRegistry::with_defaults()),
             stage_provider: None,
+            memory_budget: None,
+            preview_ram_cache: None,
         }
+    }
+}
+
+/// Evicts any cached preview RAM frames before allocating export targets.
+pub fn evict_preview_cache_for_export(cache: Option<&Arc<Mutex<PreviewRamCache>>>) {
+    if let Some(cache) = cache
+        && let Ok(mut guard) = cache.lock()
+    {
+        guard.clear();
     }
 }
 
@@ -340,6 +354,12 @@ pub fn export_project_with_hooks(
             ));
         }
 
+        // Release playback preview RAM cache before allocating export GPU targets.
+        evict_preview_cache_for_export(hooks.preview_ram_cache.as_ref());
+        let budget = hooks
+            .memory_budget
+            .unwrap_or_else(|| MemoryBudget::for_gpu(gpu));
+
         let encode_codec = options.codec.encode_codec();
         let pix_fmt = encode_codec.pixel_format();
         let rate = project_rate(project.fps);
@@ -361,7 +381,8 @@ pub fn export_project_with_hooks(
         let importer = Importer::new(gpu).map_err(|e| e.to_string())?;
         let mut pipeline = platform::Pipeline::new(gpu, &importer, info)?;
         let to_yuv = LinearToYuv::new(&gpu.device);
-        let compositor = Compositor::new(&gpu.device, CANVAS);
+        let export_pool = TexturePool::with_budget_bytes(budget.export_texture_pool_bytes);
+        let compositor = Compositor::with_pool(&gpu.device, CANVAS, export_pool);
 
         let audio_files = files.clone();
         let mut video_files = HashMap::new();
@@ -392,7 +413,10 @@ pub fn export_project_with_hooks(
                 lotties.frame(&gpu.device, &gpu.queue, id, timing, local, fps, size)
             };
         let videos = Videos::new(&gpu.device, &gpu.queue, &importer, video_files)
-            .with_idle_close(EXPORT_IDLE_DECODER_FRAMES);
+            .with_max_decoders(budget.export_max_decoders)
+            .with_frame_cache_bytes(budget.export_frame_cache_bytes)
+            .with_decoder_surface_cap(budget.decoder_surface_cap)
+            .with_idle_close(budget.export_idle_decoder_frames);
         let frames =
             |e: &mut wgpu::CommandEncoder, l: &str, m: &str, t: f64| videos.frame(e, l, m, t);
         let frame_from_path = |e: &mut wgpu::CommandEncoder, l: &str, k: &str, p: &Path, t: f64| {
@@ -683,6 +707,7 @@ pub fn export_project_with_hooks(
                 }
             }
 
+            compositor.pool().advance_frame();
             let mut commands = gpu.device.create_command_encoder(&Default::default());
             let placed = match if size == (project.width, project.height) {
                 drawer.layers_for_export(&mut commands, n)
@@ -726,6 +751,7 @@ pub fn export_project_with_hooks(
                 &layers,
             );
             drop(layers);
+            compositor.pool().trim_stale(1);
 
             let sample_start =
                 ((n as u128 * AUDIO_MIX_RATE as u128 * rate.den as u128) / rate.num as u128) as u64;
@@ -857,5 +883,30 @@ pub fn export_project_with_hooks(
             codec: options.codec,
             audio_codec: options.audio_codec,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ram_cache::{EvictPolicy, InsertOutcome, ycbcr420_bytes};
+
+    #[test]
+    fn evict_preview_cache_for_export_clears_cached_frames() {
+        let frame_bytes = ycbcr420_bytes(16, 16);
+        let mut cache = PreviewRamCache::new(frame_bytes * 4);
+        cache.configure(16, 16, vec![1, 2]);
+        assert_eq!(
+            cache.insert_encoded(0, 1, vec![0u8; frame_bytes], EvictPolicy::Lru),
+            InsertOutcome::Inserted
+        );
+        assert_eq!(cache.total_bytes(), frame_bytes);
+
+        let arc = Arc::new(Mutex::new(cache));
+        evict_preview_cache_for_export(Some(&arc));
+
+        let guard = arc.lock().unwrap();
+        assert_eq!(guard.total_bytes(), 0);
+        assert!(guard.cached_ranges().is_empty());
     }
 }

@@ -1,5 +1,3 @@
-use std::num::NonZeroU64;
-
 pub const SCOPE_WIDTH: u32 = 1024;
 pub const SCOPE_HEIGHT: u32 = 512;
 pub const VECTOR_SIZE: u32 = 512;
@@ -619,10 +617,9 @@ fn uniform_buf(device: &wgpu::Device, label: &str, words: &[u32]) -> wgpu::Buffe
         usage: wgpu::BufferUsages::UNIFORM,
         mapped_at_creation: true,
     });
-    buf.slice(..)
-        .get_mapped_range_mut()
-        .expect("mapped")
-        .copy_from_slice(&bytes);
+    if let Ok(mut mapped) = buf.slice(..).get_mapped_range_mut() {
+        mapped.copy_from_slice(&bytes);
+    }
     buf.unmap();
     buf
 }
@@ -651,7 +648,7 @@ fn bgl_storage(
         ty: wgpu::BindingType::Buffer {
             ty: wgpu::BufferBindingType::Storage { read_only },
             has_dynamic_offset: false,
-            min_binding_size: Some(NonZeroU64::new(4).unwrap()),
+            min_binding_size: std::num::NonZeroU64::try_from(4).ok(),
         },
         count: None,
     }
@@ -1171,27 +1168,34 @@ impl ScopeRenderer {
             multiview_mask: None,
         });
 
-        if matches!(config.mode, ScopeMode::Quad) {
+        if matches!(config.mode, ScopeMode::Quad)
+            && let (Some(wf), Some(parade), Some(hist), Some(vs)) = (
+                bg_wf_main.as_ref(),
+                bg_parade_quad.as_ref(),
+                bg_hist.as_ref(),
+                bg_vs.as_ref(),
+            )
+        {
             let hw = (SCOPE_WIDTH / 2) as f32;
             let hh = (SCOPE_HEIGHT / 2) as f32;
             rp.set_viewport(0.0, 0.0, hw, hh, 0.0, 1.0);
             rp.set_pipeline(&self.wf_render);
-            rp.set_bind_group(0, bg_wf_main.as_ref().unwrap(), &[]);
+            rp.set_bind_group(0, wf, &[]);
             rp.draw(0..3, 0..1);
 
             rp.set_viewport(hw, 0.0, hw, hh, 0.0, 1.0);
             rp.set_pipeline(&self.wf_render);
-            rp.set_bind_group(0, bg_parade_quad.as_ref().unwrap(), &[]);
+            rp.set_bind_group(0, parade, &[]);
             rp.draw(0..3, 0..1);
 
             rp.set_viewport(0.0, hh, hw, hh, 0.0, 1.0);
             rp.set_pipeline(&self.hist_render);
-            rp.set_bind_group(0, bg_hist.as_ref().unwrap(), &[]);
+            rp.set_bind_group(0, hist, &[]);
             rp.draw(0..3, 0..1);
 
             rp.set_viewport(hw, hh, hw, hh, 0.0, 1.0);
             rp.set_pipeline(&self.vs_render);
-            rp.set_bind_group(0, bg_vs.as_ref().unwrap(), &[]);
+            rp.set_bind_group(0, vs, &[]);
             rp.draw(0..3, 0..1);
         } else if let Some(bg) = bg_wf_main.as_ref() {
             rp.set_pipeline(&self.wf_render);

@@ -537,11 +537,9 @@ fn buffer(device: &wgpu::Device, words: &[f32], usage: wgpu::BufferUsages) -> wg
         usage,
         mapped_at_creation: true,
     });
-    buffer
-        .slice(..)
-        .get_mapped_range_mut()
-        .expect("a buffer mapped at creation")
-        .copy_from_slice(&bytes);
+    if let Ok(mut mapped) = buffer.slice(..).get_mapped_range_mut() {
+        mapped.copy_from_slice(&bytes);
+    }
     buffer.unmap();
     buffer
 }
@@ -754,10 +752,11 @@ impl Compositor {
                 device,
                 &layer_words(placement, self.mutation, size, mask_pic.is_some()),
             );
-            let mask_view = mask_pic.map_or_else(
-                || ones.as_ref().expect("ones initialized").view(),
-                |m| m.level(0),
-            );
+            let mask_view = match (mask_pic, ones.as_ref()) {
+                (Some(m), _) => m.level(0),
+                (None, Some(o)) => o.view(),
+                (None, None) => continue,
+            };
             let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("composite layer"),
                 layout: &self.layer_layout,

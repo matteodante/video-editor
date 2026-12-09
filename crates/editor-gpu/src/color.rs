@@ -206,6 +206,13 @@ pub fn to_linear(transfer: Transfer, v: f64) -> f64 {
     }
 }
 
+/// Unpacks a 16-bit unsigned integer sample (`0..=65535`) to `[0.0, 1.0]`
+/// matching normalized `R16Unorm` / `Rg16Unorm` sampling.
+#[inline]
+pub fn unpack_unorm16(u: u16) -> f32 {
+    f32::from(u) / 65535.0
+}
+
 pub fn reference_pixel(conv: &Conversion, y_word: u16, cb_word: u16, cr_word: u16) -> [f64; 3] {
     let code = |w: u16| w as f64 / conv.code_shift;
     let y = (code(y_word) - conv.y_offset) / conv.y_scale;
@@ -221,7 +228,33 @@ pub fn reference_pixel(conv: &Conversion, y_word: u16, cb_word: u16, cr_word: u1
     }
 }
 
-const SHADER: &str = r#"
+const SHADER_FLOAT_INPUTS: &str = r#"
+@group(0) @binding(0) var luma: texture_2d<f32>;
+@group(0) @binding(1) var chroma: texture_2d<f32>;
+
+fn load_luma(xy: vec2<i32>) -> f32 {
+    return textureLoad(luma, xy, 0).r;
+}
+
+fn load_chroma(xy: vec2<i32>) -> vec2<f32> {
+    return textureLoad(chroma, xy, 0).rg;
+}
+"#;
+
+const SHADER_UINT16_INPUTS: &str = r#"
+@group(0) @binding(0) var luma: texture_2d<u32>;
+@group(0) @binding(1) var chroma: texture_2d<u32>;
+
+fn load_luma(xy: vec2<i32>) -> f32 {
+    return f32(textureLoad(luma, xy, 0).r) / 65535.0;
+}
+
+fn load_chroma(xy: vec2<i32>) -> vec2<f32> {
+    return vec2<f32>(textureLoad(chroma, xy, 0).rg) / 65535.0;
+}
+"#;
+
+const SHADER_BODY: &str = r#"
 struct Params {
     // y_offset, y_scale, c_offset, c_scale
     range: vec4<f32>,
@@ -236,8 +269,6 @@ struct Params {
     // the box reduction of `reduced` (x: the side of the block, unused by `main`); y: 1 to clamp each value to 0..1
     extra: vec4<f32>,
 }
-@group(0) @binding(0) var luma: texture_2d<f32>;
-@group(0) @binding(1) var chroma: texture_2d<f32>;
 @group(0) @binding(2) var out_image: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(3) var<uniform> p: Params;
 
@@ -262,10 +293,10 @@ fn convert(id: vec2<u32>) -> vec3<f32> {
     let lsize = textureDimensions(luma);
     let csize = textureDimensions(chroma);
     let sub_y = select(1u, 2u, lsize.y > csize.y);
-    let yv = textureLoad(luma, vec2<i32>(id.xy), 0).r;
+    let yv = load_luma(vec2<i32>(id.xy));
     var cc: vec2<f32>;
     if p.code.w < 0.5 {
-        let cv = textureLoad(chroma, vec2<i32>(i32(id.x / 2u), i32(id.y / sub_y)), 0).rg;
+        let cv = load_chroma(vec2<i32>(i32(id.x / 2u), i32(id.y / sub_y)));
         cc = vec2<f32>(to_code(cv.x), to_code(cv.y));
     } else {
         // Horizontally always 2:1 (chroma i sits at luma 2i + 0.5). Vertically 2:1 for 4:2:0 or 1:1 for 4:2:2.
@@ -277,10 +308,10 @@ fn convert(id: vec2<u32>) -> vec3<f32> {
         let t = f - base;
         let p0 = clamp(vec2<i32>(base), vec2<i32>(0), last);
         let p1 = clamp(vec2<i32>(base) + vec2<i32>(1), vec2<i32>(0), last);
-        let c00 = textureLoad(chroma, vec2<i32>(p0.x, p0.y), 0).rg;
-        let c10 = textureLoad(chroma, vec2<i32>(p1.x, p0.y), 0).rg;
-        let c01 = textureLoad(chroma, vec2<i32>(p0.x, p1.y), 0).rg;
-        let c11 = textureLoad(chroma, vec2<i32>(p1.x, p1.y), 0).rg;
+        let c00 = load_chroma(vec2<i32>(p0.x, p0.y));
+        let c10 = load_chroma(vec2<i32>(p1.x, p0.y));
+        let c01 = load_chroma(vec2<i32>(p0.x, p1.y));
+        let c11 = load_chroma(vec2<i32>(p1.x, p1.y));
         let cv = mix(mix(c00, c10, t.x), mix(c01, c11, t.x), t.y);
         cc = cv * p.code.x / p.code.y;
     }
@@ -320,30 +351,59 @@ fn reduced(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 "#;
 
+fn yuv_to_linear_wgsl(uint16_inputs: bool) -> String {
+    let inputs = if uint16_inputs {
+        SHADER_UINT16_INPUTS
+    } else {
+        SHADER_FLOAT_INPUTS
+    };
+    format!("{inputs}\n{SHADER_BODY}")
+}
+
 pub struct YuvToLinear {
     pipeline: wgpu::ComputePipeline,
     reduced: wgpu::ComputePipeline,
     layout: wgpu::BindGroupLayout,
+    uint_pipeline: wgpu::ComputePipeline,
+    uint_reduced: wgpu::ComputePipeline,
+    uint_layout: wgpu::BindGroupLayout,
 }
 
 impl YuvToLinear {
-    pub fn new(device: &wgpu::Device) -> Self {
+    fn build_variant(
+        device: &wgpu::Device,
+        uint16_inputs: bool,
+    ) -> (
+        wgpu::ComputePipeline,
+        wgpu::ComputePipeline,
+        wgpu::BindGroupLayout,
+    ) {
+        let label = if uint16_inputs {
+            "yuv to linear bt2020 (uint16)"
+        } else {
+            "yuv to linear bt2020"
+        };
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("yuv to linear bt2020"),
-            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
+            label: Some(label),
+            source: wgpu::ShaderSource::Wgsl(yuv_to_linear_wgsl(uint16_inputs).into()),
         });
+        let sample_type = if uint16_inputs {
+            wgpu::TextureSampleType::Uint
+        } else {
+            wgpu::TextureSampleType::Float { filterable: false }
+        };
         let texture = |binding| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::COMPUTE,
             ty: wgpu::BindingType::Texture {
-                sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                sample_type,
                 view_dimension: wgpu::TextureViewDimension::D2,
                 multisampled: false,
             },
             count: None,
         };
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("yuv to linear"),
+            label: Some(label),
             entries: &[
                 texture(0),
                 texture(1),
@@ -370,13 +430,13 @@ impl YuvToLinear {
             ],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("yuv to linear"),
+            label: Some(label),
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
         let entry = |name: &str| {
             device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some("yuv to linear"),
+                label: Some(label),
                 layout: Some(&pipeline_layout),
                 module: &module,
                 entry_point: Some(name),
@@ -384,10 +444,19 @@ impl YuvToLinear {
                 cache: None,
             })
         };
+        (entry("main"), entry("reduced"), layout)
+    }
+
+    pub fn new(device: &wgpu::Device) -> Self {
+        let (pipeline, reduced, layout) = Self::build_variant(device, false);
+        let (uint_pipeline, uint_reduced, uint_layout) = Self::build_variant(device, true);
         Self {
-            pipeline: entry("main"),
-            reduced: entry("reduced"),
+            pipeline,
+            reduced,
             layout,
+            uint_pipeline,
+            uint_reduced,
+            uint_layout,
         }
     }
 
@@ -525,11 +594,18 @@ impl YuvToLinear {
             contents: &bytes,
             usage: wgpu::BufferUsages::UNIFORM,
         });
+        let use_uint16 = matches!(planes.luma.format, wgpu::TextureFormat::R16Uint)
+            || matches!(planes.chroma.format, wgpu::TextureFormat::Rg16Uint);
+        let (layout, pipeline, reduced) = if use_uint16 {
+            (&self.uint_layout, &self.uint_pipeline, &self.uint_reduced)
+        } else {
+            (&self.layout, &self.pipeline, &self.reduced)
+        };
         let view = |t: &wgpu::Texture| t.create_view(&Default::default());
         let (luma, chroma) = (planes.luma.view(), planes.chroma.view());
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("yuv to linear"),
-            layout: &self.layout,
+            layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
@@ -553,11 +629,7 @@ impl YuvToLinear {
             label: Some("yuv to linear"),
             timestamp_writes: None,
         });
-        pass.set_pipeline(if factor == 1 {
-            &self.pipeline
-        } else {
-            &self.reduced
-        });
+        pass.set_pipeline(if factor == 1 { pipeline } else { reduced });
         pass.set_bind_group(0, &bind, &[]);
         pass.dispatch_workgroups(width.div_ceil(8), height.div_ceil(8), 1);
     }
@@ -987,6 +1059,30 @@ mod tests {
             transfer: Transfer::Bt709,
             matrix: Matrix::Bt709,
             range: Range::Limited,
+        }
+    }
+
+    #[test]
+    fn unpack_unorm16_matches_16bit_unorm_within_one_lsb() {
+        let one_lsb = 1.0f64 / 65535.0;
+        for u in 0u16..=u16::MAX {
+            let unpacked = f64::from(unpack_unorm16(u));
+            let expected = f64::from(u) / 65535.0;
+            assert!(
+                (unpacked - expected).abs() <= one_lsb,
+                "u={u} unpacked={unpacked} expected={expected}"
+            );
+            let recovered = (unpacked * 65535.0 + 0.5).floor() as u16;
+            assert_eq!(recovered, u, "exact code recovery failed for u={u}");
+        }
+    }
+
+    #[test]
+    fn yuv_to_linear_wgsl_float_and_uint16_shaders_parse_on_cpu() {
+        for uint16_inputs in [false, true] {
+            let src = yuv_to_linear_wgsl(uint16_inputs);
+            wgpu::naga::front::wgsl::parse_str(&src)
+                .unwrap_or_else(|e| panic!("WGSL parse failed (uint16={uint16_inputs}): {e:?}"));
         }
     }
 

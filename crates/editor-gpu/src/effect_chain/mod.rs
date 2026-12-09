@@ -510,8 +510,8 @@ impl DataTextureCache {
                 && e.dimension == data.dimension
                 && e.extent == extent
                 && e.content_hash == content_hash
-        }) {
-            let entry = self.entries.remove(pos).expect("valid index");
+        }) && let Some(entry) = self.entries.remove(pos)
+        {
             let view = Arc::clone(&entry.view);
             self.entries.push_back(entry);
             return Ok(view);
@@ -566,11 +566,9 @@ impl DataTextureCache {
             usage: wgpu::BufferUsages::COPY_SRC,
             mapped_at_creation: true,
         });
-        staging
-            .slice(..)
-            .get_mapped_range_mut()
-            .expect("staging buffer mapped at creation")
-            .copy_from_slice(&raw);
+        if let Ok(mut mapped) = staging.slice(..).get_mapped_range_mut() {
+            mapped.copy_from_slice(&raw);
+        }
         staging.unmap();
 
         encoder.copy_buffer_to_texture(
@@ -1126,11 +1124,9 @@ impl EffectChain {
             usage: wgpu::BufferUsages::UNIFORM,
             mapped_at_creation: true,
         });
-        buffer
-            .slice(..)
-            .get_mapped_range_mut()
-            .expect("mapped")
-            .copy_from_slice(&uniform_bytes);
+        if let Ok(mut mapped) = buffer.slice(..).get_mapped_range_mut() {
+            mapped.copy_from_slice(&uniform_bytes);
+        }
         buffer.unmap();
 
         let out = self.pool.take(
@@ -1275,10 +1271,9 @@ impl EffectChain {
                         usage: wgpu::BufferUsages::UNIFORM,
                         mapped_at_creation: true,
                     });
-                    b.slice(..)
-                        .get_mapped_range_mut()
-                        .expect("mapped")
-                        .copy_from_slice(uniforms);
+                    if let Ok(mut mapped) = b.slice(..).get_mapped_range_mut() {
+                        mapped.copy_from_slice(uniforms);
+                    }
                     b.unmap();
                     b
                 });
@@ -1361,11 +1356,9 @@ impl EffectChain {
                     usage: wgpu::BufferUsages::UNIFORM,
                     mapped_at_creation: true,
                 });
-                buffer
-                    .slice(..)
-                    .get_mapped_range_mut()
-                    .expect("a buffer mapped at creation")
-                    .copy_from_slice(uniforms);
+                if let Ok(mut mapped) = buffer.slice(..).get_mapped_range_mut() {
+                    mapped.copy_from_slice(uniforms);
+                }
                 buffer.unmap();
                 buffer
             });

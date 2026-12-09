@@ -7,7 +7,7 @@ use std::fmt;
 use std::path::Path;
 use std::ptr;
 
-pub const HELD_OUTSIDE_THE_DECODER: usize = 8;
+pub const HELD_OUTSIDE_THE_DECODER: usize = 4;
 const PTS_MATCH_TOLERANCE_SECONDS: f64 = 1e-4;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -31,8 +31,10 @@ struct ComTable {
 
 #[cfg(windows)]
 impl D3d11Device {
-    pub fn take(device: impl editor_types::NativeDecoderDevice) -> Self {
-        Self(ptr::NonNull::new(device.into_raw()).expect("a D3D11 device pointer"))
+    pub fn try_take(device: impl editor_types::NativeDecoderDevice) -> Result<Self, DecodeError> {
+        ptr::NonNull::new(device.into_raw())
+            .map(Self)
+            .ok_or_else(|| plain_error("D3d11Device::try_take", "null D3D11 device pointer"))
     }
 
     fn table(&self) -> &ComTable {
@@ -452,7 +454,7 @@ pub struct SoftwareDecoder(VideoDecoder);
 
 impl SoftwareDecoder {
     pub fn open(path: &Path) -> Result<Self, DecodeError> {
-        VideoDecoder::open_as(path, None).map(SoftwareDecoder)
+        VideoDecoder::open_as(path, None, HELD_OUTSIDE_THE_DECODER).map(SoftwareDecoder)
     }
 
     pub fn with_mutation(mut self, mutation: u32) -> Self {
@@ -604,10 +606,28 @@ impl VideoDecoder {
     }
 
     pub fn open(path: &Path, backend: Backend) -> Result<Self, DecodeError> {
-        Self::open_as(path, Some(backend))
+        Self::open_as(path, Some(backend), HELD_OUTSIDE_THE_DECODER)
     }
 
-    fn open_as(path: &Path, backend: Option<Backend>) -> Result<Self, DecodeError> {
+    /// Opens a hardware-accelerated decoder whose external surface pool retention
+    /// is capped at `max_held_surfaces` (clamped to [`HELD_OUTSIDE_THE_DECODER`]).
+    pub fn open_with_surface_cap(
+        path: &Path,
+        backend: Backend,
+        max_held_surfaces: usize,
+    ) -> Result<Self, DecodeError> {
+        Self::open_as(
+            path,
+            Some(backend),
+            max_held_surfaces.clamp(1, HELD_OUTSIDE_THE_DECODER),
+        )
+    }
+
+    fn open_as(
+        path: &Path,
+        backend: Option<Backend>,
+        max_held_surfaces: usize,
+    ) -> Result<Self, DecodeError> {
         checked_build()?;
         let c_path = CString::new(path.to_string_lossy().as_bytes())
             .map_err(|_| plain_error("open", "path has a NUL"))?;
@@ -692,7 +712,8 @@ impl VideoDecoder {
                     (*decoder.codec).get_format = Some(pick_d3d11);
                     // D3D11VA decodes into a pool of surfaces fixed now: room for the frames a caller holds besides
                     // the decoder's own references
-                    (*decoder.codec).extra_hw_frames = HELD_OUTSIDE_THE_DECODER as i32;
+                    (*decoder.codec).extra_hw_frames =
+                        max_held_surfaces.min(HELD_OUTSIDE_THE_DECODER) as i32;
                 }
             }
             (*decoder.codec).pkt_timebase = (*stream).time_base;

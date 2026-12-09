@@ -5,8 +5,8 @@ use crate::lru::Lru;
 use crate::plan::{ClipPlayback, FramePlan};
 use crate::player::{EngineError, PICTURE, Passes, Player, PlayerOptions, texture};
 use crate::ram_cache::{
-    DEFAULT_RAM_CACHE_BYTES, EvictPolicy, InsertOutcome, PreviewRamCache, RamCacheStatus,
-    RamPreviewState, encode_bgra_to_ycbcr420,
+    EvictPolicy, InsertOutcome, MemoryBudget, PreviewRamCache, RamCacheStatus, RamPreviewState,
+    encode_bgra_to_ycbcr420,
 };
 use crate::scene::{
     ClipStageProvider, FrameDrawer, LayerSourceCache, VideoKit, VideoStagePrewarm, place,
@@ -533,12 +533,55 @@ where
         Self::spawn_project_with_scopes(gpu, setup, presenter, color_spaces, None, on_frame, |_| {})
     }
 
+    pub fn spawn_project_with_budget(
+        gpu: Gpu,
+        setup: ProjectSetup,
+        presenter: P,
+        budget: MemoryBudget,
+        on_frame: impl FnMut(Delivered<P::Delivery>) + Send + 'static,
+    ) -> Result<Self, EngineError> {
+        Self::spawn_project_with_scopes_and_budget(
+            gpu,
+            setup,
+            presenter,
+            Arc::new(ColorSpaceRegistry::with_defaults()),
+            None,
+            budget,
+            on_frame,
+            |_| {},
+        )
+    }
+
     pub fn spawn_project_with_scopes(
         gpu: Gpu,
         setup: ProjectSetup,
         presenter: P,
         color_spaces: Arc<ColorSpaceRegistry>,
         scope_presenter: Option<P>,
+        on_frame: impl FnMut(Delivered<P::Delivery>) + Send + 'static,
+        on_scope: impl FnMut(ScopeDelivered<P::Delivery>) + Send + 'static,
+    ) -> Result<Self, EngineError> {
+        let budget = MemoryBudget::for_gpu(&gpu);
+        Self::spawn_project_with_scopes_and_budget(
+            gpu,
+            setup,
+            presenter,
+            color_spaces,
+            scope_presenter,
+            budget,
+            on_frame,
+            on_scope,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn spawn_project_with_scopes_and_budget(
+        gpu: Gpu,
+        setup: ProjectSetup,
+        presenter: P,
+        color_spaces: Arc<ColorSpaceRegistry>,
+        scope_presenter: Option<P>,
+        budget: MemoryBudget,
         on_frame: impl FnMut(Delivered<P::Delivery>) + Send + 'static,
         on_scope: impl FnMut(ScopeDelivered<P::Delivery>) + Send + 'static,
     ) -> Result<Self, EngineError> {
@@ -563,7 +606,7 @@ where
             .ok()
             .map(|plan| AudioOutput::spawn(Arc::new(plan), setup.files.clone()));
         let ram_cache = (presenter.format() == wgpu::TextureFormat::Bgra8Unorm).then(|| {
-            let mut cache = PreviewRamCache::new(DEFAULT_RAM_CACHE_BYTES);
+            let mut cache = PreviewRamCache::new(budget.ram_cache_bytes);
             cache.configure(
                 size.0,
                 size.1,
@@ -595,6 +638,7 @@ where
                     gpu,
                     setup,
                     color_spaces,
+                    budget,
                     presenter,
                     scope_presenter,
                     messages,
@@ -859,6 +903,10 @@ where
             ram_preview_end: end,
             ram_preview_cursor: cursor,
         }
+    }
+
+    pub fn ram_cache_handle(&self) -> Option<Arc<Mutex<PreviewRamCache>>> {
+        self.ram_cache.clone()
     }
 
     pub fn clear_ram_cache(&self) {
@@ -1177,6 +1225,7 @@ pub trait Maker {
         picture: &wgpu::Texture,
     ) -> Result<(), EngineError>;
     fn submitted(&mut self, queue: &wgpu::Queue);
+    fn on_cache_hit(&mut self) {}
     fn abandoned(&mut self, queue: &wgpu::Queue);
     fn reseeks(&self) -> usize;
     fn update(
@@ -1259,6 +1308,7 @@ impl Maker for ProjectMaker<'_> {
         n: usize,
         picture: &wgpu::Texture,
     ) -> Result<(), EngineError> {
+        self.compositor.pool().advance_frame();
         let videos = self.videos;
         let frames =
             |e: &mut wgpu::CommandEncoder, l: &str, m: &str, t: f64| videos.frame(e, l, m, t);
@@ -1320,6 +1370,14 @@ impl Maker for ProjectMaker<'_> {
 
     fn submitted(&mut self, queue: &wgpu::Queue) {
         self.videos.retire(queue);
+        self.compositor.pool().advance_frame();
+        self.compositor.pool().trim_stale(2);
+    }
+
+    fn on_cache_hit(&mut self) {
+        self.videos.retire(self.queue);
+        self.compositor.pool().advance_frame();
+        self.compositor.pool().trim_stale(2);
     }
 
     fn abandoned(&mut self, _queue: &wgpu::Queue) {
@@ -1544,6 +1602,7 @@ fn produce_project<P: FramePresenter>(
     gpu: Gpu,
     setup: ProjectSetup,
     color_spaces: Arc<ColorSpaceRegistry>,
+    budget: MemoryBudget,
     presenter: &Mutex<P>,
     scope_presenter: Option<&Mutex<P>>,
     messages: mpsc::Receiver<Message>,
@@ -1573,6 +1632,7 @@ fn produce_project<P: FramePresenter>(
         &importer,
         &kits,
         setup,
+        budget,
         presenter,
         scope_presenter,
         messages,
@@ -1710,6 +1770,7 @@ fn serve_project<P: FramePresenter>(
     importer: &Importer,
     kits: &ProjectKits,
     setup: ProjectSetup,
+    budget: MemoryBudget,
     presenter: &Mutex<P>,
     scope_presenter: Option<&Mutex<P>>,
     messages: mpsc::Receiver<Message>,
@@ -1739,6 +1800,9 @@ fn serve_project<P: FramePresenter>(
         transitions,
         ..
     } = kits;
+    compositor
+        .pool()
+        .set_budget_bytes(budget.texture_pool_bytes);
     let pictures: HashMap<String, (Picture, (u32, u32))> = pictures
         .into_iter()
         .map(|(id, (rgba, size))| (id, (Picture::upload(device, &gpu.queue, &rgba, size), size)))
@@ -1754,10 +1818,16 @@ fn serve_project<P: FramePresenter>(
         .collect();
     let offline_slate = crate::scene::offline_slate_picture(device, &gpu.queue);
     let lotties = LottieKit::new(files.clone());
-    let videos = Videos::new(device, &gpu.queue, importer, files)
+    let mut videos = Videos::new(device, &gpu.queue, importer, files)
         .with_offline_slate(Some(offline_slate.clone()))
         .with_preview_size(size)
+        .with_max_decoders(budget.max_decoders)
+        .with_frame_cache_bytes(budget.video_frame_cache_bytes)
+        .with_decoder_surface_cap(budget.decoder_surface_cap)
         .with_lookahead(true);
+    if let Some(idle_frames) = budget.idle_decoder_frames {
+        videos = videos.with_idle_close(idle_frames);
+    }
     let frames = project.length_in_frames() as usize;
     let maker = ProjectMaker {
         device,
@@ -2401,6 +2471,7 @@ impl<'a, P: FramePresenter> Producer<'a, P> {
         }
         self.last_scope_frame = Some(n);
         self.submit_video(encoder, n, tick, slot, true, None)?;
+        self.maker.on_cache_hit();
         if let Some(tex) = self.ram_upload_tex.clone() {
             self.maybe_emit_scope(&tex, force_scope)?;
         }

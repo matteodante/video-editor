@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread::JoinHandle;
 
-pub const AHEAD: usize = 6;
+pub const AHEAD: usize = 2;
 
 const _: () = assert!(AHEAD + 2 <= crate::decode::HELD_OUTSIDE_THE_DECODER);
 

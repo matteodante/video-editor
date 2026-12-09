@@ -246,11 +246,8 @@ pub fn library_record(path: &Path) -> Result<LibraryRecord, DecodeError> {
             );
             if !side.is_null() && (*side).size >= 36 {
                 let matrix: [i32; 9] = std::array::from_fn(|i| {
-                    i32::from_ne_bytes(
-                        std::slice::from_raw_parts((*side).data.add(i * 4), 4)
-                            .try_into()
-                            .unwrap(),
-                    )
+                    let p = (*side).data.add(i * 4);
+                    i32::from_ne_bytes([*p, *p.add(1), *p.add(2), *p.add(3)])
                 });
                 if let Some(turn) = display_rotation(&matrix) {
                     let quarter = (turn / 90.0).round();
@@ -353,7 +350,7 @@ unsafe fn frame_rate(
             let step = steps[steps.len() / 2] as f64;
             f64::from(tb.den) / (step * f64::from(tb.num))
         };
-        let near = standard_rates()
+        if let Some(near) = standard_rates()
             .map(|(n, d)| {
                 (
                     n,
@@ -362,8 +359,8 @@ unsafe fn frame_rate(
                 )
             })
             .min_by(|a, b| a.2.total_cmp(&b.2))
-            .expect("standard rates");
-        if near.2 <= SNAP {
+            && near.2 <= SNAP
+        {
             return Ok((near.0, near.1));
         }
         Ok(((measured * 1000.0).round().max(1.0) as u32, 1000))
@@ -520,11 +517,8 @@ unsafe fn stream_rotation_degrees(params: *const ff::AVCodecParameters) -> f64 {
             return 0.0;
         }
         let matrix: [i32; 9] = std::array::from_fn(|i| {
-            i32::from_ne_bytes(
-                std::slice::from_raw_parts((*side).data.add(i * 4), 4)
-                    .try_into()
-                    .unwrap(),
-            )
+            let p = (*side).data.add(i * 4);
+            i32::from_ne_bytes([*p, *p.add(1), *p.add(2), *p.add(3)])
         });
         display_rotation(&matrix).unwrap_or(0.0)
     }
