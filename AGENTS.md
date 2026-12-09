@@ -18,7 +18,7 @@ Dual-licensed (`AGPL-3.0-or-later` / Commercial) native desktop video editor (`C
 
 - **Shell & process isolation** (enforced by `check-boundaries`): UI reaches OS/engine only through `HostBridge`; only `<VideoViewport/>` touches shared frames; presentation sits behind `FramePresenter`. Rust executes in an isolated Electron `utilityProcess`; main process holds only `SurfaceTable` (zero `wgpu`/FFmpeg in main).
 - **Color & GPU pipeline**: Ordinary BT.709 video is display-referred sRGB (not scene-linear OETF). Effects, optical flow, vector motion blur, and compositing run in 16-bit half-float (`Rgba16Float`) in `editor-gpu`.
-- **Rust ↔ TS parity**: Keep `crates/editor-core/src/project/io.rs` schemas, `keyframes-store.ts` easing math, and affine mask transforms aligned across Rust and TypeScript.
+- **Rust ↔ TS parity**: Keep `crates/editor-core/src/project/io.rs` schemas aligned with `desktop/packages/editor-ui/src/types/timeline.ts`. Rust `editor-core/src/keyframes.rs` is the sole authoritative keyframe evaluator; `keyframes-store.ts` holds only UI projection and bezier handle rendering (no local interpolation math). Keep affine mask transforms aligned across Rust and TypeScript.
 - **Neutrality & origins**: Never add host-app brand names, private paths, or personal identifiers inside source files, docs, or tests (brand strings and extra guides inject via `EditorExtensions` and `EDITOR_MCP_*`). Register every new source file or directory in `ORIGINS.md` (`v2`, `0.1.11`, or `freecut`). Never recreate `_legacy/` (`LEGACY_FILE_CAP = 0`).
 - **10-locale i18n & hotkeys**: Add every new `t(...)` key across all 10 `desktop/packages/editor-ui/src/i18n/locales/partials/<lang>/` locales in the same commit, and register every new hotkey from `config/hotkeys.ts` in `hotkey-editor-sections.ts` + all 10 `partials/*/projects.json` files (enforced by unit tests).
 - **MCP server**: Keep tool schemas, guides, capabilities, and tests strictly English-only. Audio/frame/export paths use native Rust (`decodeAudioMono16k` / `editor audio-pcm`, `probe`, `frame`, `export`); never shell out to external `ffmpeg`, `ffprobe`, or `librosa`.
@@ -31,16 +31,18 @@ Dual-licensed (`AGPL-3.0-or-later` / Commercial) native desktop video editor (`C
 - **New GPU effect**: `crates/editor-gpu/src/effect_chain/` + `crates/editor-core/src/effects.rs` + `desktop/packages/editor-ui/src/infrastructure/gpu-effects/` + `desktop/packages/editor-ui/src/features/keyframes/utils/effect-animatable-properties.ts` + `ORIGINS.md`
 - **New MCP tool or `SessionCommand`**: `crates/editor-cli/src/main.rs` (`apply`, `catalog`) + `desktop/packages/mcp-server/src/tools.mjs` + `desktop/packages/mcp-server/src/mcp-server.test.mjs` + `skills/video-editor/SKILL.md` + `docs/ARCHITECTURE.md`
 - **New UI string or hotkey**: `desktop/packages/editor-ui/src/config/hotkeys.ts` + `desktop/packages/editor-ui/src/features/settings/components/hotkey-editor-sections.ts` + all 10 `desktop/packages/editor-ui/src/i18n/locales/partials/<lang>/*.json` (enforced by `hotkey-editor-sections.test.ts`)
-- **Keyframe & timing math**: Keep `crates/editor-core/src/keyframes.rs` (and `timeline/`) aligned with `desktop/packages/editor-ui/src/features/timeline/stores/keyframes-store.ts`
+- **Keyframe & timing projection**: Rust `crates/editor-core/src/keyframes.rs` (and `timeline/`) is authoritative; keep UI curve/handle projection aligned in `desktop/packages/editor-ui/src/features/timeline/stores/keyframes-store.ts`
+- **Workspace verify & boundary guardrails**: Update `xtask/src/main.rs` together with the parent monorepo `xtask/src/main.rs` whenever changing `check-boundaries` or `verify` rules
 
 ## Checks
 
 ```sh
 cargo test -p <crate> <test_name>                        # fast single-crate Rust iteration
 npx --prefix desktop vitest run <path>                  # fast single-file UI iteration
-cargo xtask verify                                      # fmt, clippy -D warnings, cargo test, check-boundaries, TS check, Vitest, UI boundaries
+cargo xtask verify                                      # fmt, clippy -D warnings, tests (auto-wires Windows FFmpeg/DXC and serializes editor-gpu), check-boundaries, editor-cli build, TS check, Vitest, UI boundaries, MCP tests
 npm --prefix desktop run check                          # TypeScript + Vitest + UI boundary check
 npm --prefix desktop/packages/mcp-server test           # MCP unit + stdio integration tests
+npm --prefix desktop/apps/standalone run build:addon    # rebuild release dist/editor_bridge.node native addon (export EDITOR_FFMPEG_LIBDIR on macOS for release bench scripts)
 sh scripts/build-ffmpeg-shared.sh                       # build vendored LGPL FFmpeg shared libs (macOS; *-win.sh + fetch-dxc.sh on Windows)
 ```
 

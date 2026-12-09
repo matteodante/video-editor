@@ -37,7 +37,7 @@ fn main() -> ExitCode {
 }
 
 /// Every check of the workspace that needs no packaged Electron bundle: fmt, clippy (`-D warnings`), tests,
-/// boundary checks, and desktop package checks.
+/// boundary checks, desktop package checks, and MCP stdio integration tests.
 fn verify() -> ExitCode {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
@@ -45,38 +45,63 @@ fn verify() -> ExitCode {
         .to_path_buf();
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
     let path = search_path(&root);
-    let steps: [(&str, &[&str]); 4] = [
-        ("fmt", &["fmt", "--all", "--check"]),
-        (
-            "clippy",
-            &[
-                "clippy",
-                "--workspace",
-                "--all-targets",
-                "--",
-                "-D",
-                "warnings",
-            ],
-        ),
-        ("test", &["test", "--workspace"]),
-        ("check-boundaries", &["xtask", "check-boundaries"]),
-    ];
-    for (name, args) in steps {
+    let extra_envs = runtime_envs(&root);
+    let run_cargo = |name: &str, args: &[&str]| -> bool {
         let started = std::time::Instant::now();
-        let status = Command::new(&cargo)
-            .args(args)
-            .current_dir(&root)
-            .env("PATH", &path)
-            .status()
-            .expect("cargo");
+        let mut cmd = Command::new(&cargo);
+        cmd.args(args).current_dir(&root).env("PATH", &path);
+        for (k, v) in &extra_envs {
+            cmd.env(k, v);
+        }
+        let status = cmd.status().expect("cargo");
         if !status.success() {
             eprintln!("verify: FAILED at {name}");
-            return ExitCode::FAILURE;
+            return false;
         }
         println!(
             "verify: {name} ok ({:.1} s)",
             started.elapsed().as_secs_f64()
         );
+        true
+    };
+
+    if !run_cargo("fmt", &["fmt", "--all", "--check"]) {
+        return ExitCode::FAILURE;
+    }
+    if !run_cargo(
+        "clippy",
+        &[
+            "clippy",
+            "--workspace",
+            "--all-targets",
+            "--",
+            "-D",
+            "warnings",
+        ],
+    ) {
+        return ExitCode::FAILURE;
+    }
+    if cfg!(windows) {
+        if !run_cargo(
+            "test (workspace excl. editor-gpu)",
+            &["test", "--workspace", "--exclude", "editor-gpu"],
+        ) {
+            return ExitCode::FAILURE;
+        }
+        if !run_cargo(
+            "test (editor-gpu serialized)",
+            &["test", "-p", "editor-gpu", "--", "--test-threads=1"],
+        ) {
+            return ExitCode::FAILURE;
+        }
+    } else if !run_cargo("test", &["test", "--workspace"]) {
+        return ExitCode::FAILURE;
+    }
+    if !run_cargo("check-boundaries", &["xtask", "check-boundaries"]) {
+        return ExitCode::FAILURE;
+    }
+    if !run_cargo("build editor-cli", &["build", "-p", "editor-cli"]) {
+        return ExitCode::FAILURE;
     }
 
     let desktop = root.join("desktop");
@@ -84,43 +109,90 @@ fn verify() -> ExitCode {
         eprintln!("verify: FAILED at the desktop check: run `npm ci` in desktop/ first");
         return ExitCode::FAILURE;
     }
-    let started = std::time::Instant::now();
-    // npm is a .cmd script on Windows, which only cmd.exe runs
-    let mut npm = if cfg!(windows) {
-        let mut c = Command::new("cmd");
-        c.args(["/C", "npm"]);
-        c
-    } else {
-        Command::new("npm")
+    let run_npm = |name: &str, args: &[&str]| -> bool {
+        let started = std::time::Instant::now();
+        // npm is a .cmd script on Windows, which only cmd.exe runs
+        let mut npm = if cfg!(windows) {
+            let mut c = Command::new("cmd");
+            c.args(["/C", "npm"]);
+            c
+        } else {
+            Command::new("npm")
+        };
+        npm.args(args).current_dir(&desktop).env("PATH", &path);
+        for (k, v) in &extra_envs {
+            npm.env(k, v);
+        }
+        let status = npm.status().expect("npm");
+        if !status.success() {
+            eprintln!("verify: FAILED at {name}");
+            return false;
+        }
+        println!(
+            "verify: {name} ok ({:.1} s)",
+            started.elapsed().as_secs_f64()
+        );
+        true
     };
-    let status = npm
-        .args(["run", "check"])
-        .current_dir(&desktop)
-        .status()
-        .expect("npm");
-    if !status.success() {
-        eprintln!("verify: FAILED at the desktop check (desktop/, npm run check)");
+    if !run_npm("desktop check (desktop/, npm run check)", &["run", "check"]) {
         return ExitCode::FAILURE;
     }
-    println!(
-        "verify: desktop check ok ({:.1} s)",
-        started.elapsed().as_secs_f64()
-    );
+    if !run_npm(
+        "mcp-server tests (desktop/packages/mcp-server)",
+        &["--prefix", "packages/mcp-server", "test"],
+    ) {
+        return ExitCode::FAILURE;
+    }
     println!("verify: OK");
     ExitCode::SUCCESS
 }
 
-/// On Windows put `vendor/ffmpeg/windows-x86_64/bin` first on PATH so tests load the workspace FFmpeg DLLs.
+fn vendor_first(root: &Path, rel: &str) -> Option<PathBuf> {
+    let direct = root.join(rel);
+    if direct.exists() {
+        return Some(direct);
+    }
+    root.parent()
+        .map(|parent| parent.join(rel))
+        .filter(|candidate| candidate.exists())
+}
+
+fn runtime_envs(root: &Path) -> Vec<(&'static str, PathBuf)> {
+    let mut envs = Vec::new();
+    if cfg!(windows)
+        && std::env::var_os("EDITOR_DXC_DLL").is_none()
+        && let Some(dll) = vendor_first(root, "vendor/dxc/windows-x86_64/dxcompiler.dll")
+    {
+        envs.push(("EDITOR_DXC_DLL", dll));
+    }
+    if std::env::var_os("EDITOR_FFMPEG_LIBDIR").is_none() {
+        let rel = if cfg!(windows) {
+            "vendor/ffmpeg/windows-x86_64/bin"
+        } else if cfg!(target_os = "macos") {
+            "vendor/ffmpeg/macos-arm64/lib"
+        } else {
+            "vendor/ffmpeg/linux-x86_64/lib"
+        };
+        if let Some(dir) = vendor_first(root, rel) {
+            envs.push(("EDITOR_FFMPEG_LIBDIR", dir));
+        }
+    }
+    envs
+}
+
+/// On Windows put `vendor/ffmpeg/windows-x86_64/bin` and `vendor/dxc/windows-x86_64` first on PATH so tests load the workspace DLLs.
 fn search_path(root: &Path) -> std::ffi::OsString {
     let path = std::env::var_os("PATH").unwrap_or_default();
     if !cfg!(windows) {
         return path;
     }
-    let mut dirs = vec![root.join("vendor/ffmpeg/windows-x86_64/bin")];
-    if let Some(parent) = root.parent() {
-        let monorepo_bin = parent.join("vendor/ffmpeg/windows-x86_64/bin");
-        if monorepo_bin.exists() {
-            dirs.push(monorepo_bin);
+    let mut dirs = Vec::new();
+    for rel in [
+        "vendor/ffmpeg/windows-x86_64/bin",
+        "vendor/dxc/windows-x86_64",
+    ] {
+        if let Some(dir) = vendor_first(root, rel) {
+            dirs.push(dir);
         }
     }
     dirs.extend(std::env::split_paths(&path));
