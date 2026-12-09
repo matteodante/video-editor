@@ -90,10 +90,33 @@ fn expressions_equal_0_1_11() {
 mod timelines {
     use super::{fixture, num, same};
     use editor_core::graph::{Binding, Items, Node, Reference, world};
-    use editor_core::keyframes::{ItemKeyframes, parse_item_keyframes};
+    use editor_core::keyframes::ItemKeyframes;
+    use editor_core::project::io::parse_item_keyframes_json;
     use editor_core::transforms::{ResolvedTransform, TransformProperties, resolve_transform};
-    use serde_json::Value as Json;
+    use editor_types::property::PropertyId;
+    use serde_json::{Value as Json, json};
     use std::collections::HashMap;
+
+    fn to_v21_kf(entry: &Json) -> Json {
+        let mut lanes = Vec::new();
+        if let Some(arr) = entry.get("properties").and_then(Json::as_array) {
+            lanes.extend(arr.iter().cloned());
+        }
+        if let Some(arr) = entry.get("vectorProperties").and_then(Json::as_array) {
+            lanes.extend(arr.iter().cloned());
+        }
+        let mut out = json!({
+            "itemId": entry.get("itemId").cloned().unwrap_or_else(|| json!("i")),
+            "lanes": lanes,
+        });
+        if let Some(links) = entry.get("propertyLinks") {
+            out["links"] = links.clone();
+        }
+        if let Some(exprs) = entry.get("expressions") {
+            out["expressions"] = exprs.clone();
+        }
+        out
+    }
 
     struct Timeline {
         nodes: HashMap<String, (f64, ResolvedTransform, Option<Binding>)>,
@@ -182,7 +205,10 @@ mod timelines {
             .as_array()
             .unwrap()
             .iter()
-            .map(|k| parse_item_keyframes(k).expect("keyframes the reader takes"))
+            .map(|k| {
+                parse_item_keyframes_json(&to_v21_kf(k).to_string())
+                    .expect("keyframes the reader takes")
+            })
             .collect();
         Timeline { nodes, keyframes }
     }
@@ -217,10 +243,9 @@ mod timelines {
                         | ("mixed", "n" | "c" | "d")
                 );
                 let has_explicit_anchor = graph.keyframes.get(id).is_some_and(|k| {
-                    use editor_core::keyframes::{Property, VectorProperty};
-                    !k.vector_lane(VectorProperty::Anchor).is_empty()
-                        || !k.lane(Property::AnchorX).is_empty()
-                        || !k.lane(Property::AnchorY).is_empty()
+                    !k.lane(&PropertyId::Anchor).is_empty()
+                        || !k.lane(&PropertyId::AnchorX).is_empty()
+                        || !k.lane(&PropertyId::AnchorY).is_empty()
                 });
                 let base_node = graph.node(id).unwrap().base;
                 for (frame, want) in t["frames"]
@@ -329,45 +354,53 @@ mod timelines {
             None,
         );
 
-        let kf_a = parse_item_keyframes(&json!({
-            "itemId": "a",
-            "properties": [],
-            "vectorProperties": [{
-                "property": "position",
-                "keyframes": [
-                    { "frame": 0, "value": { "x": 0, "y": 0 }, "easing": "linear", "temporalEase": { "out": { "speed": 0, "influence": 60 } } },
-                    { "frame": 60, "value": { "x": 600, "y": 0 }, "easing": "linear", "temporalEase": { "in": { "speed": 600, "influence": 60 } } }
+        let kf_a = parse_item_keyframes_json(
+            &json!({
+                "itemId": "a",
+                "lanes": [{
+                    "property": "position",
+                    "keyframes": [
+                        { "frame": 0, "value": { "x": 0, "y": 0 }, "easing": "linear", "temporalEase": { "out": { "speed": 0, "influence": 60 } } },
+                        { "frame": 60, "value": { "x": 600, "y": 0 }, "easing": "linear", "temporalEase": { "in": { "speed": 600, "influence": 60 } } }
+                    ]
+                }],
+                "expressions": [{
+                    "type": "expression",
+                    "targetProperty": "rotation",
+                    "source": "time * 90",
+                    "enabled": true
+                }]
+            })
+            .to_string(),
+        )
+        .unwrap()
+        .1;
+
+        let kf_b = parse_item_keyframes_json(
+            &json!({
+                "itemId": "b",
+                "lanes": [],
+                "links": [
+                    { "type": "link", "targetProperty": "position", "sourceItemId": "a", "sourceProperty": "position", "enabled": true, "timeOffsetFrames": 0 },
+                    { "type": "link", "targetProperty": "rotation", "sourceItemId": "a", "sourceProperty": "rotation", "enabled": true, "timeOffsetFrames": 0 }
                 ]
-            }],
-            "expressions": [{
-                "type": "expression",
-                "targetProperty": "rotation",
-                "source": "time * 90",
-                "enabled": true
-            }]
-        }))
+            })
+            .to_string(),
+        )
         .unwrap()
         .1;
 
-        let kf_b = parse_item_keyframes(&json!({
-            "itemId": "b",
-            "properties": [],
-            "propertyLinks": [
-                { "type": "link", "targetProperty": "position", "sourceItemId": "a", "sourceProperty": "position", "enabled": true, "timeOffsetFrames": 0 },
-                { "type": "link", "targetProperty": "rotation", "sourceItemId": "a", "sourceProperty": "rotation", "enabled": true, "timeOffsetFrames": 0 }
-            ]
-        }))
-        .unwrap()
-        .1;
-
-        let kf_c = parse_item_keyframes(&json!({
-            "itemId": "c",
-            "properties": [],
-            "expressions": [
-                { "type": "expression", "targetProperty": "position", "source": "prop('a', 'position')", "enabled": true },
-                { "type": "expression", "targetProperty": "x", "source": "prop('a', 'x')", "enabled": true }
-            ]
-        }))
+        let kf_c = parse_item_keyframes_json(
+            &json!({
+                "itemId": "c",
+                "lanes": [],
+                "expressions": [
+                    { "type": "expression", "targetProperty": "position", "source": "prop('a', 'position')", "enabled": true },
+                    { "type": "expression", "targetProperty": "x", "source": "prop('a', 'x')", "enabled": true }
+                ]
+            })
+            .to_string(),
+        )
         .unwrap()
         .1;
 
@@ -381,51 +414,63 @@ mod timelines {
             seed: 0.0,
             channel_gains: MotionModifierChannelGains::default(),
         };
-        let kf_follow_spin = parse_item_keyframes(&json!({
-            "itemId": "follow_spin",
-            "properties": [],
-            "expressions": [
-                { "type": "expression", "targetProperty": "rotation", "source": "prop('spinner', 'rotation')", "enabled": true },
-                { "type": "expression", "targetProperty": "x", "source": "prop('live_src', 'x')", "enabled": true }
-            ]
-        }))
+        let kf_follow_spin = parse_item_keyframes_json(
+            &json!({
+                "itemId": "follow_spin",
+                "lanes": [],
+                "expressions": [
+                    { "type": "expression", "targetProperty": "rotation", "source": "prop('spinner', 'rotation')", "enabled": true },
+                    { "type": "expression", "targetProperty": "x", "source": "prop('live_src', 'x')", "enabled": true }
+                ]
+            })
+            .to_string(),
+        )
         .unwrap()
         .1;
 
         // Cross-channel: vec_expr drives position via expression; read_x reads prop('vec_expr', 'x')
-        let kf_vec_expr = parse_item_keyframes(&json!({
-            "itemId": "vec_expr",
-            "properties": [],
-            "expressions": [
-                { "type": "expression", "targetProperty": "position", "source": "[time * 100, 50]", "enabled": true }
-            ]
-        }))
+        let kf_vec_expr = parse_item_keyframes_json(
+            &json!({
+                "itemId": "vec_expr",
+                "lanes": [],
+                "expressions": [
+                    { "type": "expression", "targetProperty": "position", "source": "[time * 100, 50]", "enabled": true }
+                ]
+            })
+            .to_string(),
+        )
         .unwrap()
         .1;
-        let kf_read_x = parse_item_keyframes(&json!({
-            "itemId": "read_x",
-            "properties": [],
-            "expressions": [
-                { "type": "expression", "targetProperty": "x", "source": "prop('vec_expr', 'x')", "enabled": true }
-            ]
-        }))
+        let kf_read_x = parse_item_keyframes_json(
+            &json!({
+                "itemId": "read_x",
+                "lanes": [],
+                "expressions": [
+                    { "type": "expression", "targetProperty": "x", "source": "prop('vec_expr', 'x')", "enabled": true }
+                ]
+            })
+            .to_string(),
+        )
         .unwrap()
         .1;
 
         // Scalar x keyframes seeded into vector position expression
-        let kf_scalar_into_vec = parse_item_keyframes(&json!({
-            "itemId": "scalar_into_vec",
-            "properties": [{
-                "property": "x",
-                "keyframes": [
-                    { "frame": 0, "value": 0, "easing": "linear" },
-                    { "frame": 60, "value": 100, "easing": "linear" }
+        let kf_scalar_into_vec = parse_item_keyframes_json(
+            &json!({
+                "itemId": "scalar_into_vec",
+                "lanes": [{
+                    "property": "x",
+                    "keyframes": [
+                        { "frame": 0, "value": 0, "easing": "linear" },
+                        { "frame": 60, "value": 100, "easing": "linear" }
+                    ]
+                }],
+                "expressions": [
+                    { "type": "expression", "targetProperty": "position", "source": "value + [50, 0]", "enabled": true }
                 ]
-            }],
-            "expressions": [
-                { "type": "expression", "targetProperty": "position", "source": "value + [50, 0]", "enabled": true }
-            ]
-        }))
+            })
+            .to_string(),
+        )
         .unwrap()
         .1;
 

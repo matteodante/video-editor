@@ -1,4 +1,13 @@
+use editor_types::property::PropertyKind;
 use std::collections::BTreeMap;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EffectParamMeta {
+    pub effect_type: &'static str,
+    pub param_key: &'static str,
+    pub kind: PropertyKind,
+    pub animatable: bool,
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Param {
@@ -35,7 +44,7 @@ pub fn resolve_animated_effects(
     keyframes: Option<&crate::keyframes::ItemKeyframes>,
     relative_frame: f64,
 ) -> Vec<Effect> {
-    let Some(k) = keyframes.filter(|k| !k.effect_params.is_empty()) else {
+    let Some(k) = keyframes.filter(|k| k.has_effect_lanes()) else {
         return effects.to_vec();
     };
     effects
@@ -1297,6 +1306,82 @@ pub fn passes_scaled(
         }
     }
     Some(out)
+}
+
+pub fn all_param_metadata() -> Vec<EffectParamMeta> {
+    let mut out = Vec::new();
+    let mut push_unique =
+        |effect_type: &'static str, param_key: &'static str, kind: PropertyKind| {
+            if out
+                .iter()
+                .any(|m: &EffectParamMeta| m.effect_type == effect_type && m.param_key == param_key)
+            {
+                return;
+            }
+            let animatable = matches!(kind, PropertyKind::Scalar)
+                && is_animatable_number_param(effect_type, param_key);
+            out.push(EffectParamMeta {
+                effect_type,
+                param_key,
+                kind,
+                animatable,
+            });
+        };
+    for d in DEFS {
+        if let Some(slots) = d.slots {
+            for slot in slots {
+                match *slot {
+                    Num(name, _) | Div(name, _, _) | Margin(name) => {
+                        push_unique(d.id, name, PropertyKind::Scalar);
+                        if matches!(slot, Margin(_)) {
+                            push_unique(d.id, "margin", PropertyKind::Scalar);
+                        }
+                    }
+                    Truthy(name) | NotFalse(name) | IsTrue(name) => {
+                        push_unique(d.id, name, PropertyKind::Bool);
+                    }
+                    IsEq(name, _) | Mapped(name, _, _) => {
+                        push_unique(d.id, name, PropertyKind::Enum);
+                    }
+                    HexRgba(name, _, _) => {
+                        push_unique(d.id, name, PropertyKind::ColorRgba);
+                    }
+                    Key(_) => push_unique(d.id, "keyColor", PropertyKind::Enum),
+                    HalftoneSize => {
+                        push_unique(d.id, "size", PropertyKind::Scalar);
+                        push_unique(d.id, "spacing", PropertyKind::Scalar);
+                    }
+                    HalftoneRadius => {
+                        push_unique(d.id, "radius", PropertyKind::Scalar);
+                        push_unique(d.id, "dotSize", PropertyKind::Scalar);
+                    }
+                    HalftoneInverted => {
+                        push_unique(d.id, "inverted", PropertyKind::Bool);
+                        push_unique(d.id, "invert", PropertyKind::Bool);
+                    }
+                    HalftoneType => {
+                        push_unique(d.id, "type", PropertyKind::Enum);
+                        push_unique(d.id, "dotStyle", PropertyKind::Enum);
+                    }
+                    PixelSortDir(_) => push_unique(d.id, "direction", PropertyKind::Enum),
+                    PixelSortOrder => push_unique(d.id, "order", PropertyKind::Enum),
+                    MotionShutterAngle => push_unique(d.id, "shutterAngle", PropertyKind::Scalar),
+                    VhsTime => push_unique(d.id, "speed", PropertyKind::Scalar),
+                    Const(_) | Width | Height | Aspect | Time | Zero | AsciiGlyphCount
+                    | LutSize => {}
+                }
+            }
+        }
+        if let Some(data) = d.data {
+            match data {
+                DataKind::Curves => push_unique(d.id, "curves", PropertyKind::Enum),
+                DataKind::GradientMap => push_unique(d.id, "stops", PropertyKind::Enum),
+                DataKind::Lut3d => push_unique(d.id, "cube", PropertyKind::Enum),
+                DataKind::AsciiAtlas => push_unique(d.id, "font", PropertyKind::Enum),
+            }
+        }
+    }
+    out
 }
 
 #[cfg(test)]

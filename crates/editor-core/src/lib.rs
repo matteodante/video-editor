@@ -13,6 +13,7 @@ pub mod outline;
 pub mod pin;
 pub mod preview;
 pub mod project;
+pub mod property_registry;
 pub mod shape;
 pub mod subtitle;
 pub mod text;

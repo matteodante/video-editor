@@ -1,0 +1,19 @@
+[package]
+name = "editor-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+editor-core = { path = "../crates/editor-core" }
+
+[[bin]]
+name = "project_v21"
+path = "fuzz_targets/project_v21.rs"
+test = false
+doc = false
+bench = false

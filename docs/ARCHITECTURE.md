@@ -6,13 +6,13 @@
 
 | Crate | Purpose |
 |---|---|
-| `editor-types` | Zero-dependency shared value types (`ColorInfo`, `BlendMode`, `FrameRate`, `Rect`, error enums). |
+| `editor-types` | Zero-dependency shared value types (`ColorInfo`, `BlendMode`, `FrameRate`, `Rect`, `PropertyId`, `PropertyValue`, `Transform3D`, `LayerStyle`, `MaskBooleanMode`, error enums). |
 | `editor-ffmpeg-sys` | Minimal `bindgen` bindings to the repository's own LGPL FFmpeg 9.0.2 shared build (never links system/Homebrew FFmpeg or `pkg-config`). |
 | `editor-media` | FFmpeg demuxer, packet indexer, hardware/software video & audio decode/encode (`VideoToolbox` / `D3D11VA` / `NVENC`), and O(log N) VFR seek index. |
 | `editor-gpu` | `wgpu` Metal (macOS) & DX12 + DXC (Windows) device, 16-bit half-float scene compositor, 50+ GPU effects, WGSL transitions, vector optical-flow/blur passes, color conversion + `.cube` 3D LUTs, waveform/parade/vectorscope scopes, and zero-copy surface interop (`IOSurface` / `ID3D11Texture2D` NT handle). |
 | `editor-text` | WOFF/SFNT reader, `harfrust` text shaping, `skrifa` glyph outlining, and OS system font scanning. |
 | `editor-lottie` | `dotlottie-rs` + ThorVG Lottie vector animation rasterizer. |
-| `editor-core` | Timeline evaluator, speed curves, transforms, expressions, keyframe graph, corner-pin homography, shapes, subtitles, audio mixer planning, and schema v15 project parser. |
+| `editor-core` | Unified `PropertyRegistry`, timeline evaluator, speed curves, transforms, expressions, keyframe graph, corner-pin homography, shapes, subtitles, audio mixer planning, and schema `2.1` project parser (`project/io.rs`). |
 | `editor-engine` | Playback clock & ahead-queue scheduler, `cpal` 48 kHz lock-free ring-buffer audio mixer + DSP (biquad EQ, WSOLA stretch, pitch shift, ducking), scene frame drawer, and hardware export pipeline. |
 | `editor-cli` | Standalone CLI binary (`editor`) for probing media, rendering media frames (`frame`) or timeline frames (`render --frame`), exporting video (`export`), and benchmarking pipelines. |
 | `editor-bridge` | N-API binding surface connecting the Rust engine to Node/Electron worker processes. |

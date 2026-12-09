@@ -111,7 +111,7 @@ fn shadow_piece_swaps_frames_in_range_and_falls_back_outside() {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/testsrc2-256x144-30fps.mp4");
     let piece_path = "tests/fixtures/testsrc2-256x144-30fps.mp4";
 
-    let baseline_json = r##"{"schemaVersion": 15, "id": "p", "name": "p",
+    let baseline_json = r##"{"schemaVersion": "2.1", "id": "p", "name": "p",
       "metadata": {"width": 256, "height": 144, "fps": 30, "backgroundColor": "#000000"},
       "timeline": {"tracks": [{"id": "track-0", "kind": "video", "visible": true, "solo": false, "order": 0, "items": []}],
         "items": [{"id": "v", "trackId": "track-0", "from": 0, "durationInFrames": 60, "type": "video", "mediaId": "m",
@@ -119,7 +119,7 @@ fn shadow_piece_swaps_frames_in_range_and_falls_back_outside() {
           "transform": {"x": 0, "y": 0, "width": 256, "height": 144, "rotation": 0, "opacity": 1}}],
         "transitions": [], "keyframes": [], "compositions": []}}"##;
     let swapped_json = format!(
-        r##"{{"schemaVersion": 15, "id": "p", "name": "p",
+        r##"{{"schemaVersion": "2.1", "id": "p", "name": "p",
       "metadata": {{"width": 256, "height": 144, "fps": 30, "backgroundColor": "#000000"}},
       "timeline": {{"tracks": [{{"id": "track-0", "kind": "video", "visible": true, "solo": false, "order": 0, "items": []}}],
         "items": [{{"id": "v", "trackId": "track-0", "from": 0, "durationInFrames": 60, "type": "video", "mediaId": "m",
@@ -157,14 +157,14 @@ fn shadow_piece_resolves_workspace_relative_path_and_newest_overlapping_range_pr
     let clip =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/testsrc2-256x144-30fps.mp4");
 
-    let baseline_json = r##"{"schemaVersion": 15, "id": "p", "name": "p",
+    let baseline_json = r##"{"schemaVersion": "2.1", "id": "p", "name": "p",
       "metadata": {"width": 256, "height": 144, "fps": 30, "backgroundColor": "#000000"},
       "timeline": {"tracks": [{"id": "track-0", "kind": "video", "visible": true, "solo": false, "order": 0, "items": []}],
         "items": [{"id": "v", "trackId": "track-0", "from": 0, "durationInFrames": 60, "type": "video", "mediaId": "m",
           "sourceWidth": 256, "sourceHeight": 144, "sourceFps": 30, "sourceStart": 0, "sourceDuration": 60, "speed": 1,
           "transform": {"x": 0, "y": 0, "width": 256, "height": 144, "rotation": 0, "opacity": 1}}],
         "transitions": [], "keyframes": [], "compositions": []}}"##;
-    let overlap_json = r##"{"schemaVersion": 15, "id": "p", "name": "p",
+    let overlap_json = r##"{"schemaVersion": "2.1", "id": "p", "name": "p",
       "metadata": {"width": 256, "height": 144, "fps": 30, "backgroundColor": "#000000"},
       "timeline": {"tracks": [{"id": "track-0", "kind": "video", "visible": true, "solo": false, "order": 0, "items": []}],
         "items": [{"id": "v", "trackId": "track-0", "from": 0, "durationInFrames": 60, "type": "video", "mediaId": "m",
@@ -183,7 +183,7 @@ fn shadow_piece_resolves_workspace_relative_path_and_newest_overlapping_range_pr
             ]
           }}],
         "transitions": [], "keyframes": [], "compositions": []}}"##;
-    let fallback_newest_json = r##"{"schemaVersion": 15, "id": "p", "name": "p",
+    let fallback_newest_json = r##"{"schemaVersion": "2.1", "id": "p", "name": "p",
       "metadata": {"width": 256, "height": 144, "fps": 30, "backgroundColor": "#000000"},
       "timeline": {"tracks": [{"id": "track-0", "kind": "video", "visible": true, "solo": false, "order": 0, "items": []}],
         "items": [{"id": "v", "trackId": "track-0", "from": 0, "durationInFrames": 60, "type": "video", "mediaId": "m",
@@ -242,7 +242,7 @@ fn shadow_piece_rejects_traversal_and_unmapped_absolute_paths() {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/testsrc2-256x144-30fps.mp4");
     let abs_piece = clip.to_string_lossy().replace('\\', "\\\\");
 
-    let baseline_json = r##"{"schemaVersion": 15, "id": "p", "name": "p",
+    let baseline_json = r##"{"schemaVersion": "2.1", "id": "p", "name": "p",
       "metadata": {"width": 256, "height": 144, "fps": 30, "backgroundColor": "#000000"},
       "timeline": {"tracks": [{"id": "track-0", "kind": "video", "visible": true, "solo": false, "order": 0, "items": []}],
         "items": [{"id": "v", "trackId": "track-0", "from": 0, "durationInFrames": 60, "type": "video", "mediaId": "m",
@@ -250,7 +250,7 @@ fn shadow_piece_rejects_traversal_and_unmapped_absolute_paths() {
           "transform": {"x": 0, "y": 0, "width": 256, "height": 144, "rotation": 0, "opacity": 1}}],
         "transitions": [], "keyframes": [], "compositions": []}}"##;
     let traversal_json = format!(
-        r##"{{"schemaVersion": 15, "id": "p", "name": "p",
+        r##"{{"schemaVersion": "2.1", "id": "p", "name": "p",
       "metadata": {{"width": 256, "height": 144, "fps": 30, "backgroundColor": "#000000"}},
       "timeline": {{"tracks": [{{"id": "track-0", "kind": "video", "visible": true, "solo": false, "order": 0, "items": []}}],
         "items": [{{"id": "v", "trackId": "track-0", "from": 0, "durationInFrames": 60, "type": "video", "mediaId": "m",

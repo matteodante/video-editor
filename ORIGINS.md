@@ -15,6 +15,7 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `crates/editor-bridge/` | `v2` | the engine's Node API; its shape from Gate B's addon (v2 code) |
 | `crates/editor-cli/` | `v2` | |
 | `crates/editor-core/` | `v2` | the crate's frame, the oracle tests |
+| `crates/editor-core/src/property_registry.rs` | `v2` | unified `PropertyRegistry`, `PropertyId`, and `PropertyValue` mapping |
 | `crates/editor-core/src/audio_dsp.rs` | `v2` | MIT biquad EQ, WSOLA time-stretch, cubic-Hermite pitch shifter, ducking envelope |
 | `crates/editor-core/src/cube.rs` | `v2` | `.cube` 1D/3D parser, Fritsch-Carlson curves LUT, gradient map LUT, and ASCII glyph atlas |
 | `crates/editor-core/src/time.rs` | `0.1.11` | `studio/src/studio/time.ts` |
@@ -91,4 +92,5 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `desktop/packages/editor-ui/src/_legacy/side-work/` | `0.1.11` | `studio/src/studio/side-work/` (quarantined) |
 | `desktop/packages/editor-ui/src/studio/` | `0.1.11` | DroneClean Studio 0.1.11's generic core modules (`agent`, `beats`, `color`, `desktop`, `export`, `export-file`, `feature-switches.ts`, `fonts`, `licenses`, `looks`, `motion-blur`, `presets/{batch-update,drone-model}`, `preview`, `sdk`, `smooth-edit`, `speed`, `subclips`, `time`, `transcription`), `AGPL-3.0-or-later` / Commercial in v2 |
 | `scripts/` | `v2` | |
+| `fuzz/` | `v2` | `cargo-fuzz` targets for `2.1` project JSON and parsers |
 | `xtask/` | `v2` | standalone repo workspace checks |

@@ -1,9 +1,7 @@
 use std::borrow::Cow;
 
-use crate::graph::{self, Linkable};
-use crate::keyframes::{
-    ItemKeyframes, PathVertexComponent, Property, VectorProperty, animated_crop, interpolate,
-};
+use crate::graph;
+use crate::keyframes::{ItemKeyframes, animated_crop, interpolate, interpolate_path};
 use crate::outline::{self, ShapeBox, ShapeTransform, Tessellation};
 use crate::project::{
     Composition, Content, Layer, MaskLayer, MaskShapeKind, Project, ProjectError, Timeline,
@@ -19,6 +17,7 @@ use crate::transforms::{
 use editor_types::compose::{
     LayerPlacement, MAX_MASKS, MaskCoverage, MaskSet, MaskShape, PinMesh, RoundedClip,
 };
+use editor_types::property::PropertyId;
 
 pub fn mask_shape(
     mask: &MaskLayer,
@@ -60,35 +59,42 @@ fn resolve_mask_shape<'a>(
     let MaskShapeKind::Path(base) = &mask.shape else {
         return Cow::Borrowed(&mask.shape);
     };
-    let Some(k) = keyframes.filter(|k| !k.path_vertices.is_empty()) else {
+    let Some(k) = keyframes else {
         return Cow::Borrowed(&mask.shape);
     };
+    let path_lane = k.lane(&PropertyId::MaskPath);
+    if !path_lane.is_empty() {
+        return Cow::Owned(MaskShapeKind::Path(interpolate_path(
+            path_lane,
+            relative_frame,
+            base,
+        )));
+    }
+    if !k.has_path_vertex_lanes() {
+        return Cow::Borrowed(&mask.shape);
+    }
     let mut vertices = base.clone();
     let mut changed = false;
     for (idx, vertex) in vertices.iter_mut().enumerate() {
-        for comp in [
-            PathVertexComponent::PositionX,
-            PathVertexComponent::PositionY,
-            PathVertexComponent::InX,
-            PathVertexComponent::InY,
-            PathVertexComponent::OutX,
-            PathVertexComponent::OutY,
-        ] {
-            let lane = k.path_vertex_lane(idx, comp);
-            if lane.is_empty() {
-                continue;
+        let mut eval_comp = |id: PropertyId, slot: &mut f64| {
+            let lane = k.lane(&id);
+            if !lane.is_empty() {
+                *slot = interpolate(lane, relative_frame, *slot);
+                changed = true;
             }
-            let slot = match comp {
-                PathVertexComponent::PositionX => &mut vertex.position[0],
-                PathVertexComponent::PositionY => &mut vertex.position[1],
-                PathVertexComponent::InX => &mut vertex.in_handle[0],
-                PathVertexComponent::InY => &mut vertex.in_handle[1],
-                PathVertexComponent::OutX => &mut vertex.out_handle[0],
-                PathVertexComponent::OutY => &mut vertex.out_handle[1],
-            };
-            *slot = interpolate(lane, relative_frame, *slot);
-            changed = true;
-        }
+        };
+        eval_comp(
+            PropertyId::MaskVertexPositionX(idx),
+            &mut vertex.position[0],
+        );
+        eval_comp(
+            PropertyId::MaskVertexPositionY(idx),
+            &mut vertex.position[1],
+        );
+        eval_comp(PropertyId::MaskVertexInX(idx), &mut vertex.in_handle[0]);
+        eval_comp(PropertyId::MaskVertexInY(idx), &mut vertex.in_handle[1]);
+        eval_comp(PropertyId::MaskVertexOutX(idx), &mut vertex.out_handle[0]);
+        eval_comp(PropertyId::MaskVertexOutY(idx), &mut vertex.out_handle[1]);
     }
     if changed {
         Cow::Owned(MaskShapeKind::Path(vertices))
@@ -188,7 +194,7 @@ pub struct Scene<'a> {
 fn layer_source(layer: &Layer) -> Option<(f64, f64)> {
     match layer.content {
         Content::Composition { width, height, .. } => Some((width, height)),
-        Content::Text(_) | Content::Shape(_) | Content::Subtitle(_) => None,
+        Content::Text(_) | Content::Shape(_) | Content::Subtitle(_) | Content::Null => None,
         Content::Image { .. } | Content::Lottie { .. } | Content::Video { .. } => layer.source_size,
     }
 }
@@ -488,6 +494,7 @@ fn layer_placement_inner(
     let composition = match layer.content {
         Content::Composition { width, height, .. } => Some((width, height)),
         Content::Image { .. } | Content::Lottie { .. } | Content::Video { .. } => None,
+        Content::Null => return Ok(None),
         Content::Text(_) | Content::Subtitle(_) => {
             return Err(refuse("is a text, which is drawn by `text_frame`"));
         }
@@ -643,24 +650,14 @@ fn anchor_y_explicit(scene: &Scene, layer: &Layer) -> bool {
         return true;
     }
     scene.timeline.keyframes(&layer.id).is_some_and(|k| {
-        !k.lane(Property::AnchorY).is_empty()
-            || !k.vector_lane(VectorProperty::Anchor).is_empty()
-            || k.links.iter().any(|l| {
-                l.enabled
-                    && matches!(
-                        l.target,
-                        Linkable::Scalar(Property::AnchorY)
-                            | Linkable::Vector(VectorProperty::Anchor)
-                    )
-            })
-            || k.expressions.iter().any(|e| {
-                e.enabled
-                    && matches!(
-                        e.target,
-                        Linkable::Scalar(Property::AnchorY)
-                            | Linkable::Vector(VectorProperty::Anchor)
-                    )
-            })
+        !k.lane(&PropertyId::AnchorY).is_empty()
+            || !k.lane(&PropertyId::Anchor).is_empty()
+            || k.links
+                .iter()
+                .any(|l| l.enabled && matches!(l.target, PropertyId::AnchorY | PropertyId::Anchor))
+            || k.expressions
+                .iter()
+                .any(|e| e.enabled && matches!(e.target, PropertyId::AnchorY | PropertyId::Anchor))
     })
 }
 
@@ -876,17 +873,17 @@ pub fn animated_text(
     let Some(k) = keyframes else {
         return Ok(style.clone());
     };
-    let lane = |p: Property| k.lane(p);
-    let value = |p: Property, base: f64, minimum: f64| {
+    let lane = |p: PropertyId| k.lane(&p);
+    let value = |p: PropertyId, base: f64, minimum: f64| {
         let keyframes = lane(p);
         (!keyframes.is_empty())
             .then(|| crate::keyframes::interpolate(keyframes, frame, base).max(minimum))
     };
-    if style.preset && !lane(Property::TextStyleScale).is_empty() {
+    if style.preset && !lane(PropertyId::TextStyleScale).is_empty() {
         return Err("animates its style preset's scale, which v2 does not draw yet".into());
     }
     let mut out = style.clone();
-    if let Some(size) = value(Property::FontSize, style.font_size, 1.0) {
+    if let Some(size) = value(PropertyId::FontSize, style.font_size, 1.0) {
         out.font_size = size;
         for span in &mut out.spans {
             if !span.own_size {
@@ -894,13 +891,13 @@ pub fn animated_text(
             }
         }
     }
-    if let Some(v) = value(Property::LineHeight, style.line_height, 0.1) {
+    if let Some(v) = value(PropertyId::LineHeight, style.line_height, 0.1) {
         out.line_height = v;
     }
-    if let Some(v) = value(Property::TextPadding, style.padding, 0.0) {
+    if let Some(v) = value(PropertyId::TextPadding, style.padding, 0.0) {
         out.padding = v;
     }
-    if let Some(v) = value(Property::BackgroundRadius, style.background_radius, 0.0) {
+    if let Some(v) = value(PropertyId::BackgroundRadius, style.background_radius, 0.0) {
         out.background_radius = v;
     }
     let base = style.shadow.unwrap_or(TextShadow {
@@ -911,16 +908,16 @@ pub fn animated_text(
     });
     let (ox, oy, blur) = (
         value(
-            Property::TextShadowOffsetX,
+            PropertyId::TextShadowOffsetX,
             base.offset_x,
             f64::NEG_INFINITY,
         ),
         value(
-            Property::TextShadowOffsetY,
+            PropertyId::TextShadowOffsetY,
             base.offset_y,
             f64::NEG_INFINITY,
         ),
-        value(Property::TextShadowBlur, base.blur, 0.0),
+        value(PropertyId::TextShadowBlur, base.blur, 0.0),
     );
     if ox.is_some() || oy.is_some() || blur.is_some() {
         let shadow = TextShadow {
@@ -933,7 +930,7 @@ pub fn animated_text(
             .then_some(shadow);
     }
     if let Some(width) = value(
-        Property::StrokeWidth,
+        PropertyId::StrokeWidth,
         style.stroke.map_or(0.0, |s| s.0),
         0.0,
     ) {
@@ -1248,7 +1245,7 @@ mod tests {
 
     fn project(transform: &str, crop: &str) -> Project {
         Project::parse(&format!(
-            r##"{{"schemaVersion": 15,
+            r##"{{"schemaVersion": "2.1",
               "metadata": {{"width": 320, "height": 180, "fps": 24}},
               "timeline": {{"tracks": [{{"id": "t", "kind": "video", "order": 0, "items": []}}],
                 "items": [{{"id": "a", "trackId": "t", "from": 0, "durationInFrames": 1, "type": "image",
@@ -1270,7 +1267,7 @@ mod tests {
     fn an_editor_holding_an_item_replaces_its_resolved_transform_after_the_keyframes() {
         let p = |live: &str| {
             Project::parse(&format!(
-                r##"{{"schemaVersion": 15, "metadata": {{"width": 320, "height": 180, "fps": 24}},
+                r##"{{"schemaVersion": "2.1", "metadata": {{"width": 320, "height": 180, "fps": 24}},
                   "timeline": {{"tracks": [{{"id": "t", "kind": "video", "order": 0, "items": []}}],
                     "items": [{{"id": "a", "trackId": "t", "from": 0, "durationInFrames": 10, "type": "image", "mediaId": "m",
                       "sourceWidth": 320, "sourceHeight": 180, "transform": {{"x": 0, "y": 0, "width": 160, "height": 90}}{live}}},
@@ -1278,7 +1275,7 @@ mod tests {
                       "sourceWidth": 320, "sourceHeight": 180, "transform": {{"x": 20, "y": 0, "width": 160, "height": 90}},
                       "transformParent": {{"parentItemId": "a", "parentReference": {{"x": 0, "y": 0, "width": 160, "height": 90, "rotation": 0}}, "childLocalReference": {{"x": 20, "y": 0, "width": 160, "height": 90, "rotation": 0}}, "childWorldReference": {{"x": 20, "y": 0, "width": 160, "height": 90, "rotation": 0}}}}}}],
                     "transitions": [],
-                    "keyframes": [{{"itemId": "a", "properties": [{{"property": "x", "keyframes": [{{"id": "k0", "frame": 0, "value": 0, "easing": "linear"}}, {{"id": "k1", "frame": 10, "value": 100, "easing": "linear"}}]}}]}}],
+                    "keyframes": [{{"itemId": "a", "lanes": [{{"property": "x", "keyframes": [{{"id": "k0", "frame": 0, "value": 0, "easing": "linear"}}, {{"id": "k1", "frame": 10, "value": 100, "easing": "linear"}}]}}]}}],
                     "compositions": []}}}}"##
             ))
             .unwrap()
@@ -1306,7 +1303,7 @@ mod tests {
     #[test]
     fn unlocked_aspect_ratio_stretches_media_to_fill_box() {
         let project = Project::parse(
-            r##"{"schemaVersion": 15, "metadata": {"width": 1080, "height": 1920, "fps": 30},
+            r##"{"schemaVersion": "2.1", "metadata": {"width": 1080, "height": 1920, "fps": 30},
               "timeline": {"tracks": [{"id": "t", "kind": "video", "order": 0, "items": []}],
                 "items": [
                   {"id": "locked", "trackId": "t", "from": 0, "durationInFrames": 10, "type": "image",
@@ -1341,7 +1338,7 @@ mod tests {
     #[test]
     fn a_composition_fills_its_box_and_plays_its_own_frames() {
         let p = Project::parse(
-            r##"{"schemaVersion": 15, "metadata": {"width": 320, "height": 180, "fps": 24},
+            r##"{"schemaVersion": "2.1", "metadata": {"width": 320, "height": 180, "fps": 24},
               "timeline": {"tracks": [{"id": "t", "kind": "video", "order": 0, "items": []}],
                 "items": [{"id": "k", "trackId": "t", "from": 4, "durationInFrames": 40, "type": "composition",
                   "compositionId": "S", "compositionWidth": 160, "compositionHeight": 90, "sourceStart": 2,
@@ -1417,6 +1414,8 @@ mod tests {
                 ..Default::default()
             }),
             clip,
+            boolean_mode: Default::default(),
+            expansion: 0.0,
             invert,
             opacity,
             feather: 0.0,
@@ -1534,7 +1533,7 @@ mod tests {
     #[test]
     fn xform6_lottie1_subcomp_and_lottie_under_half_size_clamp_mip_to_zero() {
         let p = Project::parse(
-            r##"{"schemaVersion": 15, "metadata": {"width": 640, "height": 360, "fps": 30},
+            r##"{"schemaVersion": "2.1", "metadata": {"width": 640, "height": 360, "fps": 30},
               "timeline": {"tracks": [{"id": "t", "kind": "video", "order": 0, "items": []}],
                 "items": [
                   {"id": "comp", "trackId": "t", "from": 0, "durationInFrames": 30, "type": "composition",
@@ -1578,7 +1577,7 @@ mod tests {
     #[test]
     fn text1_text3_group_opacity_full_canvas_viewport_and_fitted_pivot() {
         let p = Project::parse(
-            r##"{"schemaVersion": 15, "metadata": {"width": 320, "height": 180, "fps": 30},
+            r##"{"schemaVersion": "2.1", "metadata": {"width": 320, "height": 180, "fps": 30},
               "timeline": {"tracks": [{"id": "t", "kind": "video", "order": 0, "items": []}],
                 "items": [
                   {"id": "txt", "trackId": "t", "from": 0, "durationInFrames": 30, "type": "text",
@@ -1680,7 +1679,7 @@ mod tests {
     #[test]
     fn xform3_masks_and_shapes_respect_anchor_flip_and_zero_size_mask_guard() {
         let p = Project::parse(
-            r##"{"schemaVersion": 15, "metadata": {"width": 320, "height": 180, "fps": 30},
+            r##"{"schemaVersion": "2.1", "metadata": {"width": 320, "height": 180, "fps": 30},
               "timeline": {"tracks": [
                   {"id": "m", "kind": "video", "order": 0, "items": []},
                   {"id": "v", "kind": "video", "order": 1, "items": []}
@@ -1759,7 +1758,7 @@ mod tests {
     #[test]
     fn xform2_parent_non_uniform_scale_preserves_child_2d_shear_in_compose() {
         let p = Project::parse(
-            r##"{"schemaVersion": 15, "metadata": {"width": 320, "height": 180, "fps": 30},
+            r##"{"schemaVersion": "2.1", "metadata": {"width": 320, "height": 180, "fps": 30},
               "timeline": {"tracks": [{"id": "t", "kind": "video", "order": 0, "items": []}],
                 "items": [
                   {"id": "parent", "trackId": "t", "from": 0, "durationInFrames": 10, "type": "controller",
@@ -1803,7 +1802,7 @@ mod tests {
     #[test]
     fn xform7_corner_pin_uses_media_rect_animated_crop_preview_scale_and_composed_turn() {
         let p = Project::parse(
-            r##"{"schemaVersion": 15, "metadata": {"width": 320, "height": 180, "fps": 30},
+            r##"{"schemaVersion": "2.1", "metadata": {"width": 320, "height": 180, "fps": 30},
               "timeline": {"tracks": [{"id": "t", "kind": "video", "order": 0, "items": []}],
                 "items": [
                   {"id": "letterbox", "trackId": "t", "from": 0, "durationInFrames": 10, "type": "image",
@@ -1816,7 +1815,7 @@ mod tests {
                    "cornerPin": {"topLeft": [10, 0], "topRight": [0, 0], "bottomRight": [0, 0], "bottomLeft": [0, 0]}}
                 ],
                 "keyframes": [
-                  {"itemId": "animcrop", "properties": [
+                  {"itemId": "animcrop", "lanes": [
                     {"property": "cropLeft", "keyframes": [{"id": "k0", "frame": 0, "value": 64, "easing": "linear"}]}
                   ]}
                 ]}}"##,
@@ -1874,7 +1873,7 @@ mod tests {
     #[test]
     fn video_and_composition_fades_scale_opacity_and_pin_layers() {
         let p = Project::parse(
-            r##"{"schemaVersion": 15, "metadata": {"width": 320, "height": 180, "fps": 10},
+            r##"{"schemaVersion": "2.1", "metadata": {"width": 320, "height": 180, "fps": 10},
               "timeline": {"tracks": [{"id": "t", "kind": "video", "order": 0, "items": []}],
                 "items": [
                   {"id": "v", "trackId": "t", "from": 10, "durationInFrames": 20, "type": "video",

@@ -184,17 +184,20 @@ fn kfrm5_video_trim_start_and_offset_populate_clip_timing_source_start() {
             "volume": 0
         });
         item[extra_field] = json!(val);
-        Project::from_value(&json!({
-            "schemaVersion": 15,
-            "metadata": { "width": 1920, "height": 1080, "fps": 30 },
-            "timeline": {
-                "tracks": [{ "id": "t0", "name": "V1", "order": 0 }],
-                "items": [item],
-                "transitions": [],
-                "keyframes": [],
-                "compositions": []
-            }
-        }))
+        Project::parse(
+            &json!({
+                "schemaVersion": "2.1",
+                "metadata": { "width": 1920, "height": 1080, "fps": 30 },
+                "timeline": {
+                    "tracks": [{ "id": "t0", "name": "V1", "order": 0 }],
+                    "items": [item],
+                    "transitions": [],
+                    "keyframes": [],
+                    "compositions": []
+                }
+            })
+            .to_string(),
+        )
         .unwrap()
     };
 

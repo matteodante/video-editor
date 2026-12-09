@@ -201,7 +201,7 @@ function makeBaseProject(id, sourcePath, meta, outputFps, durationInFrames, item
   allItems.push(...items)
 
   return {
-    schemaVersion: 15,
+    schemaVersion: '2.1',
     id,
     name: id,
     metadata: {

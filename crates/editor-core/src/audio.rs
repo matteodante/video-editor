@@ -1,5 +1,5 @@
 use crate::audio_dsp::{AudioDuckingSettings, AudioEqSettings};
-use crate::keyframes::{Keyframe, interpolate};
+use crate::keyframes::{UnifiedKeyframe, interpolate};
 use crate::time::{Rate, to_rate};
 
 pub const MIX_RATE: i64 = 48_000;
@@ -66,7 +66,7 @@ pub struct AudioClip {
     pub source_start_exact: f64,
     pub source_rate: Rate,
     pub volume_db: f64,
-    pub volume_keyframes: Vec<Keyframe>,
+    pub volume_keyframes: Vec<UnifiedKeyframe>,
     pub fade_in: Fade,
     pub fade_out: Fade,
     pub muted: bool,

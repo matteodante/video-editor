@@ -165,29 +165,42 @@ fn read_zip_entry(archive: &mut zip::ZipArchive<Cursor<&[u8]>>, name: &str) -> O
     Some(buf)
 }
 
+#[derive(serde::Deserialize)]
+struct DotLottieInitial {
+    animation: Option<String>,
+}
+
+#[derive(serde::Deserialize)]
+struct DotLottieAnimationEntry {
+    id: Option<String>,
+}
+
+#[derive(serde::Deserialize)]
+struct DotLottieManifest {
+    version: Option<String>,
+    initial: Option<DotLottieInitial>,
+    animations: Option<Vec<DotLottieAnimationEntry>>,
+}
+
 fn extract_dotlottie_json(bytes: &[u8], path: &Path) -> Result<String, String> {
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes))
         .map_err(|e| format!("opening dotLottie archive `{}`: {e}", path.display()))?;
 
     let mut extracted: Option<Vec<u8>> = None;
     if let Some(manifest_bytes) = read_zip_entry(&mut archive, "manifest.json")
-        && let Ok(manifest) = serde_json::from_slice::<serde_json::Value>(&manifest_bytes)
+        && let Ok(manifest) = serde_json::from_slice::<DotLottieManifest>(&manifest_bytes)
     {
-        let v2 = manifest
-            .get("version")
-            .and_then(|v| v.as_str())
-            .is_some_and(|v| v == "2");
+        let v2 = manifest.version.as_deref() == Some("2");
         let active_id = manifest
-            .get("initial")
-            .and_then(|i| i.get("animation"))
-            .and_then(|a| a.as_str())
+            .initial
+            .as_ref()
+            .and_then(|i| i.animation.as_deref())
             .or_else(|| {
                 manifest
-                    .get("animations")
-                    .and_then(|a| a.as_array())
+                    .animations
+                    .as_deref()
                     .and_then(|arr| arr.first())
-                    .and_then(|item| item.get("id"))
-                    .and_then(|id| id.as_str())
+                    .and_then(|item| item.id.as_deref())
             });
         if let Some(id) = active_id {
             let candidates = if v2 {

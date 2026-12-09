@@ -82,7 +82,7 @@ const MOVING_SQUARE_LOTTIE: &str = r#"{
 }"#;
 
 const LOTTIE_PROJECT: &str = r##"{
-  "schemaVersion": 15,
+  "schemaVersion": "2.1",
   "id": "lottie-render-test",
   "name": "Lottie Render Test",
   "metadata": { "width": 256, "height": 144, "fps": 30, "backgroundColor": "#000000" },

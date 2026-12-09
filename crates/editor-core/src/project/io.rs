@@ -1,0 +1,3883 @@
+use super::{
+    ProjectError, SCHEMA_VERSION, refuse,
+    timeline::validate_timeline,
+    types::{
+        AdjustmentLayer, AudioItem, AutoOrientMode, ClipLook, Composition, Content, Controller,
+        EmbeddedAudio, Item, Layer, LayerStyle, LivePreview, MaskBooleanMode, MaskLayer,
+        MaskShapeKind, MaskVertex, MetadataValue, MotionBlurSpec, Project, ShadowPiece,
+        ShadowRange, StabilizationSettings, Timeline, Track, Transform3D, TriangleDirection,
+    },
+};
+use crate::audio_dsp::{AudioDuckingSettings, AudioEqSettings, EqBandType};
+use crate::effects::{EFFECTS, Effect, Param};
+use crate::graph::{Binding, Expression, Link, Reference};
+use crate::keyframes::{
+    Bezier, Easing, EasingConfig, ItemKeyframes, KeyframeLane, Spatial, Spring, TemporalHandle,
+    UnifiedKeyframe, sanitize_spring_params,
+};
+use crate::lottie::{LoopMode, LottieTiming};
+use crate::motion::{
+    MotionAnimationLayer, MotionLayerBlendMode, MotionLayerTrack, MotionModifier,
+    MotionModifierChannelGains, MotionModifierKind,
+};
+use crate::pin::CornerPin;
+use crate::property_registry::PropertyRegistry;
+use crate::shape::{ShapeLinearGradient, ShapeStyle};
+use crate::subtitle::{SubtitleCue, SubtitleSegment};
+use crate::text::{Font, HAlign, Span, TextShadow, TextStyle, VAlign};
+use crate::text_motion::{
+    TextMotionEasing, TextMotionEffect, TextMotionOrder, TextMotionPresetId, TextMotionSpec,
+    TextMotionUnit,
+};
+use crate::time::to_rate;
+use crate::timeline::motion_blur::SmoothSlowMotion;
+use crate::timeline::position::ClipTiming;
+use crate::timeline::speed::{Ease, EaseSlice, SpeedCurve, SpeedKey};
+use crate::timeline::video::VideoClip;
+use crate::transforms::{CropSettings, TransformOverride, TransformProperties};
+use crate::transitions::{
+    Property as TransitionProperty, Timing, Transition, is_supported_transition, resolve_windows,
+};
+use editor_types::layer::{LayerStyleKind, StrokePosition};
+use editor_types::property::{PropertyId, PropertyKind, PropertyValue};
+use editor_types::text::{StrokeCap, StrokeJoin};
+use serde_json::{Map, Value};
+use std::collections::{BTreeMap, HashMap};
+
+#[derive(Default)]
+pub struct ReadMemo {
+    pub(super) items: HashMap<String, (Value, Item, Vec<String>)>,
+    pub(super) keyframes: HashMap<String, (Value, ItemKeyframes, Vec<String>)>,
+}
+
+const METADATA_KEYS: &[&str] = &["width", "height", "fps", "backgroundColor"];
+
+const TIMELINE_KEYS: &[&str] = &[
+    "tracks",
+    "items",
+    "transitions",
+    "keyframes",
+    "compositions",
+    "topLevelSequenceIds",
+    "markers",
+    "inPoint",
+    "outPoint",
+    "masterBusDb",
+    "busAudioEq",
+    "currentFrame",
+    "zoomLevel",
+    "scrollPosition",
+];
+
+const TRACK_KEYS: &[&str] = &[
+    "id", "name", "kind", "height", "locked", "syncLock", "visible", "muted", "solo", "order",
+    "items", "volume",
+];
+
+const COMPOSITION_KEYS: &[&str] = &[
+    "id",
+    "name",
+    "editorKind",
+    "items",
+    "tracks",
+    "transitions",
+    "keyframes",
+    "fps",
+    "width",
+    "height",
+    "durationInFrames",
+    "backgroundColor",
+    "compositionControls",
+    "markers",
+    "inPoint",
+    "outPoint",
+    "busAudioEq",
+];
+
+const TRANSFORM_KEYS: &[&str] = &[
+    "x",
+    "y",
+    "width",
+    "height",
+    "anchorX",
+    "anchorY",
+    "rotation",
+    "flipHorizontal",
+    "flipVertical",
+    "opacity",
+    "cornerRadius",
+    "aspectRatioLocked",
+];
+
+const CROP_KEYS: &[&str] = &["left", "right", "top", "bottom", "softness", "refit"];
+
+const TRANSITION_KEYS: &[&str] = &[
+    "id",
+    "type",
+    "presentation",
+    "timing",
+    "bezierPoints",
+    "leftClipId",
+    "rightClipId",
+    "trackId",
+    "durationInFrames",
+    "direction",
+    "alignment",
+    "properties",
+    "presetId",
+    "createdAt",
+    "lastModifiedAt",
+];
+
+const AUDIO_ITEM_KEYS: &[&str] = &[
+    "id",
+    "type",
+    "trackId",
+    "label",
+    "from",
+    "durationInFrames",
+    "mediaId",
+    "src",
+    "waveformData",
+    "offset",
+    "trimStart",
+    "trimEnd",
+    "sourceStart",
+    "sourceEnd",
+    "sourceDuration",
+    "sourceFps",
+    "speed",
+    "isReversed",
+    "volume",
+    "audioFadeIn",
+    "audioFadeOut",
+    "audioFadeInCurve",
+    "audioFadeOutCurve",
+    "audioFadeInCurveX",
+    "audioFadeOutCurveX",
+    "audioPitchSemitones",
+    "audioPitchCents",
+    "audioDucking",
+    "originId",
+    "linkedGroupId",
+    "compositionId",
+    "metadata",
+];
+
+const ITEM_KEYS: &[&str] = &[
+    "id",
+    "trackId",
+    "from",
+    "durationInFrames",
+    "label",
+    "type",
+    "originId",
+    "linkedGroupId",
+    "mediaId",
+    "src",
+    "sourceWidth",
+    "sourceHeight",
+    "transform",
+    "transform3d",
+    "crop",
+    "blendMode",
+    "effects",
+    "layerStyles",
+    "isGuide",
+    "autoOrient",
+    "timeRemap",
+    "transformParent",
+    "motionLayers",
+    "motionModifiers",
+    "cornerPin",
+    "livePreview",
+    "metadata",
+];
+
+const COMPOSITION_ITEM_KEYS: &[&str] = &[
+    "compositionId",
+    "compositionWidth",
+    "compositionHeight",
+    "compositionControlOverrides",
+    "sourceStart",
+    "sourceEnd",
+    "sourceDuration",
+    "sourceFps",
+    "trimStart",
+    "trimEnd",
+    "offset",
+    "speed",
+    "fadeIn",
+    "fadeOut",
+];
+
+const VIDEO_ITEM_KEYS: &[&str] = &[
+    "src",
+    "audioSrc",
+    "thumbnailUrl",
+    "offset",
+    "embeddedAudioMuted",
+    "trimStart",
+    "trimEnd",
+    "sourceStart",
+    "sourceEnd",
+    "sourceDuration",
+    "sourceFps",
+    "speed",
+    "speedCurve",
+    "sourceFrameOffset",
+    "isReversed",
+    "fadeIn",
+    "fadeOut",
+    "volume",
+    "audioFadeIn",
+    "audioFadeOut",
+    "audioFadeInCurve",
+    "audioFadeOutCurve",
+    "audioFadeInCurveX",
+    "audioFadeOutCurveX",
+    "audioPitchSemitones",
+    "audioPitchCents",
+    "audioDucking",
+    "originId",
+    "linkedGroupId",
+    "stabilization",
+    "inputColor",
+    "look",
+    "motionBlur",
+    "shadowRemoval",
+];
+
+const LOTTIE_ITEM_KEYS: &[&str] = &[
+    "src",
+    "thumbnailUrl",
+    "frameRate",
+    "totalFrames",
+    "loop",
+    "reversed",
+    "loopMode",
+    "segmentStart",
+    "segmentEnd",
+    "speed",
+    "animationId",
+    "themeId",
+    "textOverrides",
+    "colorOverrides",
+    "slotOverrides",
+];
+
+const MASK_KEYS: &[&str] = &[
+    "id",
+    "trackId",
+    "from",
+    "durationInFrames",
+    "label",
+    "type",
+    "originId",
+    "linkedGroupId",
+    "shapeType",
+    "fillColor",
+    "fillEnabled",
+    "strokeColor",
+    "strokeWidth",
+    "strokeEnabled",
+    "strokeLineCap",
+    "strokeLineJoin",
+    "strokeMiterLimit",
+    "taperStartWidth",
+    "taperEndWidth",
+    "taperStartLength",
+    "taperEndLength",
+    "blendMode",
+    "isMask",
+    "maskType",
+    "maskMode",
+    "maskExpansion",
+    "maskInvert",
+    "maskOpacity",
+    "maskFeather",
+    "cornerRadius",
+    "direction",
+    "points",
+    "innerRadius",
+    "pathVertices",
+    "pathClosed",
+    "transform",
+    "transformParent",
+    "motionLayers",
+    "motionModifiers",
+    "livePreview",
+    "metadata",
+];
+
+const CONTROLLER_KEYS: &[&str] = &[
+    "id",
+    "trackId",
+    "from",
+    "durationInFrames",
+    "label",
+    "type",
+    "originId",
+    "linkedGroupId",
+    "controllerKind",
+    "transform",
+    "transformParent",
+    "motionLayers",
+    "motionModifiers",
+    "livePreview",
+    "metadata",
+];
+
+const SHAPE_ITEM_KEYS: &[&str] = &[
+    "shapeType",
+    "isMask",
+    "maskType",
+    "maskMode",
+    "maskExpansion",
+    "maskInvert",
+    "maskOpacity",
+    "maskFeather",
+    "fillColor",
+    "fillEnabled",
+    "fillType",
+    "gradientStartColor",
+    "gradientEndColor",
+    "gradientAngle",
+    "strokeColor",
+    "strokeWidth",
+    "strokeEnabled",
+    "strokeLineCap",
+    "strokeLineJoin",
+    "strokeMiterLimit",
+    "cornerRadius",
+    "direction",
+    "points",
+    "innerRadius",
+    "pathVertices",
+    "pathClosed",
+    "trimPathStart",
+    "trimPathEnd",
+    "trimPathOffset",
+    "taperStartWidth",
+    "taperEndWidth",
+    "taperStartLength",
+    "taperEndLength",
+];
+
+const TEXT_ITEM_KEYS: &[&str] = &[
+    "text",
+    "textSpans",
+    "spanLayout",
+    "textLayoutDrafts",
+    "textStylePresetId",
+    "textStyleScale",
+    "textMotion",
+    "textRole",
+    "captionSource",
+    "color",
+    "fontSize",
+    "fontFamily",
+    "fontWeight",
+    "fontStyle",
+    "underline",
+    "letterSpacing",
+    "backgroundColor",
+    "backgroundRadius",
+    "textAlign",
+    "verticalAlign",
+    "lineHeight",
+    "textPadding",
+    "textShadow",
+    "stroke",
+];
+
+const SUBTITLE_ITEM_KEYS: &[&str] = &[
+    "cues",
+    "source",
+    "sourceLabel",
+    "language",
+    "format",
+    "sourceSubtitleId",
+    "color",
+    "fontSize",
+    "fontFamily",
+    "fontWeight",
+    "fontStyle",
+    "underline",
+    "letterSpacing",
+    "backgroundColor",
+    "backgroundRadius",
+    "textAlign",
+    "verticalAlign",
+    "lineHeight",
+    "textPadding",
+    "textShadow",
+    "stroke",
+];
+
+pub fn parse_project(json: &str) -> Result<Project, ProjectError> {
+    let root: Value = serde_json::from_str(json).map_err(|e| refuse(format!("not JSON: {e}")))?;
+    from_value(&root)
+}
+
+pub fn from_value(root: &Value) -> Result<Project, ProjectError> {
+    read_project(root, None)
+}
+
+pub fn from_value_memo(root: &Value, memo: &mut ReadMemo) -> Result<Project, ProjectError> {
+    read_project(root, Some(memo))
+}
+
+pub fn parse_item_keyframes_json(json: &str) -> Result<(String, ItemKeyframes), String> {
+    let v: Value = serde_json::from_str(json).map_err(|e| format!("not JSON: {e}"))?;
+    parse_item_keyframes_with_warnings(&v, &mut Vec::new())
+}
+
+pub fn parse_binding_json(json: &str, what: &str) -> Result<Binding, String> {
+    let v: Value = serde_json::from_str(json).map_err(|e| format!("not JSON: {e}"))?;
+    parse_binding_with_warnings(&v, what, &mut Vec::new())
+}
+
+pub fn parse_motion_layers_json(
+    json: &str,
+    what: &str,
+) -> Result<Vec<MotionAnimationLayer>, String> {
+    let v: Value = serde_json::from_str(json).map_err(|e| format!("not JSON: {e}"))?;
+    let map = v
+        .as_object()
+        .ok_or_else(|| format!("{what} is not an object"))?;
+    parse_motion_layers_with_warnings(map, what, &mut Vec::new())
+}
+
+pub fn parse_motion_modifiers_json(json: &str, what: &str) -> Result<Vec<MotionModifier>, String> {
+    let v: Value = serde_json::from_str(json).map_err(|e| format!("not JSON: {e}"))?;
+    let map = v
+        .as_object()
+        .ok_or_else(|| format!("{what} is not an object"))?;
+    parse_motion_modifiers_with_warnings(map, what, &mut Vec::new())
+}
+
+pub fn parse_text_motion_json(json: &str, what: &str) -> Result<Option<TextMotionSpec>, String> {
+    let v: Value = serde_json::from_str(json).map_err(|e| format!("not JSON: {e}"))?;
+    let map = v
+        .as_object()
+        .ok_or_else(|| format!("{what} is not an object"))?;
+    parse_text_motion_with_warnings(map, what, &mut Vec::new())
+}
+
+fn read_project(root: &Value, memo: Option<&mut ReadMemo>) -> Result<Project, ProjectError> {
+    let mut warnings = Vec::new();
+    let root = object(root, "the project")?;
+    let schema_val = root
+        .get("schemaVersion")
+        .ok_or_else(|| refuse("the project has no schemaVersion"))?;
+    match schema_val {
+        Value::String(s) if s == SCHEMA_VERSION => {}
+        Value::String(s) => {
+            return Err(refuse(format!(
+                "the project is at schema \"{s}\"; v2.1 reads \"{SCHEMA_VERSION}\" (older files must be migrated first)"
+            )));
+        }
+        Value::Number(n) => {
+            return Err(refuse(format!(
+                "the project is at schema {n}; v2.1 reads \"{SCHEMA_VERSION}\" (older files must be migrated first)"
+            )));
+        }
+        other => {
+            return Err(refuse(format!(
+                "the project has invalid schemaVersion {other}; v2.1 reads \"{SCHEMA_VERSION}\""
+            )));
+        }
+    }
+
+    let metadata = object(
+        root.get("metadata")
+            .ok_or_else(|| refuse("the project has no metadata"))?,
+        "the metadata",
+    )?;
+    warn_unknown_keys(metadata, METADATA_KEYS, "the metadata", &mut warnings);
+    let size = |key: &str| -> Result<u32, ProjectError> {
+        let v = required_number(metadata, key, "the metadata")?;
+        if v.fract() != 0.0 || v < 1.0 || v > 16384.0 {
+            return Err(refuse(format!(
+                "the metadata's `{key}` is not a canvas size"
+            )));
+        }
+        Ok(v as u32)
+    };
+    let background = match metadata.get("backgroundColor") {
+        None | Some(Value::Null) => [0, 0, 0],
+        Some(v) => v.as_str().and_then(hex_colour).ok_or_else(|| {
+            refuse(format!(
+                "the background colour {v} is not #rrggbb, which v2 does not read yet"
+            ))
+        })?,
+    };
+    let timeline = object(
+        root.get("timeline")
+            .ok_or_else(|| refuse("the project has no timeline"))?,
+        "the timeline",
+    )?;
+    let bus_audio_eq = timeline
+        .get("busAudioEq")
+        .filter(|v| !v.is_null())
+        .and_then(audio_eq_from_value);
+    warn_unknown_keys(timeline, TIMELINE_KEYS, "the timeline", &mut warnings);
+    let body = timeline_body(timeline, "the timeline", false, memo, &mut warnings)?;
+    let mut compositions = HashMap::new();
+    if let Some(list) = timeline.get("compositions").filter(|v| !v.is_null()) {
+        for value in list
+            .as_array()
+            .ok_or_else(|| refuse("the timeline's `compositions` is not a list"))?
+        {
+            let (id, c) = composition(value, &mut warnings)?;
+            compositions.insert(id, c);
+        }
+    }
+    let media = parse_native_media_map(root);
+    let project = Project {
+        width: size("width")?,
+        height: size("height")?,
+        fps: required_number(metadata, "fps", "the metadata")?,
+        master_bus_db: number(timeline, "masterBusDb", "the timeline")?.unwrap_or(0.0),
+        bus_audio_eq,
+        background,
+        timeline: body,
+        compositions,
+        media,
+        warnings,
+    };
+    project.refuse_cycles()?;
+    Ok(project)
+}
+
+fn parse_native_media_map(root: &Map<String, Value>) -> HashMap<String, String> {
+    let mut out = HashMap::new();
+    let Some(Value::Object(map)) = root.get("media") else {
+        return out;
+    };
+    for (id, entry) in map {
+        let candidate = match entry {
+            Value::String(s) => Some(s.as_str()),
+            Value::Object(obj) => obj
+                .get("path")
+                .or_else(|| obj.get("filePath"))
+                .and_then(Value::as_str),
+            _ => None,
+        };
+        if let Some(p) = candidate {
+            let trimmed = p.trim();
+            if !trimmed.is_empty()
+                && !trimmed.starts_with("blob:")
+                && !trimmed.starts_with("http://")
+                && !trimmed.starts_with("https://")
+                && !trimmed.starts_with("data:")
+            {
+                out.insert(id.clone(), trimmed.to_owned());
+            }
+        }
+    }
+    out
+}
+
+fn to_metadata(v: &Value) -> MetadataValue {
+    match v {
+        Value::Null => MetadataValue::Null,
+        Value::Bool(b) => MetadataValue::Bool(*b),
+        Value::Number(n) => MetadataValue::Number(n.as_f64().unwrap_or(0.0)),
+        Value::String(s) => MetadataValue::String(s.clone()),
+        Value::Array(arr) => MetadataValue::Array(arr.iter().map(to_metadata).collect()),
+        Value::Object(obj) => MetadataValue::Object(
+            obj.iter()
+                .map(|(k, v)| (k.clone(), to_metadata(v)))
+                .collect(),
+        ),
+    }
+}
+
+fn opt_metadata(map: &Map<String, Value>) -> Option<MetadataValue> {
+    map.get("metadata")
+        .filter(|v| !v.is_null())
+        .map(to_metadata)
+}
+
+fn object<'a>(value: &'a Value, what: &str) -> Result<&'a Map<String, Value>, ProjectError> {
+    value
+        .as_object()
+        .ok_or_else(|| refuse(format!("{what} is not an object")))
+}
+
+fn warn_unknown_keys(
+    map: &Map<String, Value>,
+    keys: &[&str],
+    what: &str,
+    warnings: &mut Vec<String>,
+) {
+    for key in map.keys() {
+        if !keys.contains(&key.as_str()) {
+            let msg = format!("{what} has unknown field `{key}` (ignored)");
+            #[cfg(all(debug_assertions, not(test)))]
+            eprintln!("[project] warning: {msg}");
+            warnings.push(msg);
+        }
+    }
+}
+
+fn number(map: &Map<String, Value>, key: &str, what: &str) -> Result<Option<f64>, ProjectError> {
+    match map.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v
+            .as_f64()
+            .map(Some)
+            .ok_or_else(|| refuse(format!("{what}: `{key}` is not a number"))),
+    }
+}
+
+fn required_number(map: &Map<String, Value>, key: &str, what: &str) -> Result<f64, ProjectError> {
+    number(map, key, what)?.ok_or_else(|| refuse(format!("{what} has no `{key}`")))
+}
+
+fn string<'a>(map: &'a Map<String, Value>, key: &str, what: &str) -> Result<&'a str, ProjectError> {
+    map.get(key)
+        .and_then(Value::as_str)
+        .ok_or_else(|| refuse(format!("{what} has no `{key}` string")))
+}
+
+fn flag(map: &Map<String, Value>, key: &str, what: &str) -> Result<Option<bool>, ProjectError> {
+    match map.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v
+            .as_bool()
+            .map(Some)
+            .ok_or_else(|| refuse(format!("{what}: `{key}` is not true or false"))),
+    }
+}
+
+fn whole_frames(map: &Map<String, Value>, key: &str, what: &str) -> Result<i64, ProjectError> {
+    let v = required_number(map, key, what)?;
+    if v.fract() != 0.0 {
+        return Err(refuse(format!("{what}: `{key}` is not a whole frame")));
+    }
+    Ok(v as i64)
+}
+
+fn hex_colour_alpha(text: &str) -> Option<[u8; 4]> {
+    let digits = text.strip_prefix('#')?;
+    match digits.len() {
+        6 => hex_colour(text).map(|[r, g, b]| [r, g, b, 255]),
+        8 if digits.bytes().all(|b| b.is_ascii_hexdigit()) => {
+            let value = u32::from_str_radix(digits, 16).ok()?;
+            Some([
+                (value >> 24) as u8,
+                (value >> 16) as u8,
+                (value >> 8) as u8,
+                value as u8,
+            ])
+        }
+        _ => None,
+    }
+}
+
+fn hex_colour(text: &str) -> Option<[u8; 3]> {
+    let digits = text.strip_prefix('#')?;
+    if digits.len() != 6 || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let value = u32::from_str_radix(digits, 16).ok()?;
+    Some([(value >> 16) as u8, (value >> 8) as u8, value as u8])
+}
+
+fn empty_overrides(v: Option<&Value>) -> bool {
+    match v {
+        None | Some(Value::Null) => true,
+        Some(Value::Object(m)) => m.is_empty(),
+        Some(Value::Array(l)) => l.is_empty(),
+        Some(_) => false,
+    }
+}
+
+fn parse_vertex_list(
+    list: &[Value],
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<Vec<MaskVertex>, ProjectError> {
+    let pair = |v: &Map<String, Value>, key: &str| -> Result<[f64; 2], ProjectError> {
+        match v.get(key).and_then(Value::as_array).map(Vec::as_slice) {
+            Some([x, y]) => match (x.as_f64(), y.as_f64()) {
+                (Some(x), Some(y)) => Ok([x, y]),
+                _ => Err(refuse(format!(
+                    "{what}: a vertex's `{key}` is not two numbers"
+                ))),
+            },
+            _ => Err(refuse(format!(
+                "{what}: a vertex's `{key}` is not two numbers"
+            ))),
+        }
+    };
+    list.iter()
+        .map(|v| {
+            let v = object(v, &format!("{what}'s vertex"))?;
+            warn_unknown_keys(
+                v,
+                &["position", "inHandle", "outHandle", "tangentMode"],
+                what,
+                warnings,
+            );
+            Ok(MaskVertex {
+                position: pair(v, "position")?,
+                in_handle: pair(v, "inHandle")?,
+                out_handle: pair(v, "outHandle")?,
+            })
+        })
+        .collect()
+}
+
+fn parse_mask_vertices(
+    map: &Map<String, Value>,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<Vec<MaskVertex>, ProjectError> {
+    let list = match map.get("pathVertices") {
+        None | Some(Value::Null) => return Ok(Vec::new()),
+        Some(Value::Array(list)) => list,
+        Some(_) => return Err(refuse(format!("{what}: `pathVertices` is not a list"))),
+    };
+    parse_vertex_list(list, what, warnings)
+}
+
+fn parse_corner_pin(
+    v: &Value,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<CornerPin, String> {
+    let map = v
+        .as_object()
+        .ok_or_else(|| format!("{what}: `cornerPin` is not an object"))?;
+    for k in map.keys() {
+        if !matches!(
+            k.as_str(),
+            "topLeft"
+                | "topRight"
+                | "bottomRight"
+                | "bottomLeft"
+                | "referenceWidth"
+                | "referenceHeight"
+        ) {
+            warnings.push(format!(
+                "{what}: `cornerPin` has unknown field `{k}` (ignored)"
+            ));
+        }
+    }
+    let corner = |key: &str| -> Result<[f64; 2], String> {
+        let pair = map
+            .get(key)
+            .and_then(Value::as_array)
+            .filter(|a| a.len() == 2)
+            .ok_or_else(|| format!("{what}: `cornerPin.{key}` is not a pair"))?;
+        let n = |v: &Value| {
+            v.as_f64()
+                .ok_or_else(|| format!("{what}: `cornerPin.{key}` is not a pair of numbers"))
+        };
+        Ok([n(&pair[0])?, n(&pair[1])?])
+    };
+    let reference = |key: &str| map.get(key).and_then(Value::as_f64).filter(|v| *v > 1e-6);
+    Ok(CornerPin {
+        top_left: corner("topLeft")?,
+        top_right: corner("topRight")?,
+        bottom_right: corner("bottomRight")?,
+        bottom_left: corner("bottomLeft")?,
+        reference: [reference("referenceWidth"), reference("referenceHeight")],
+    })
+}
+
+fn parse_reference(v: &Value, what: &str) -> Result<Reference, String> {
+    let n = |key: &str| {
+        v.get(key)
+            .and_then(Value::as_f64)
+            .ok_or_else(|| format!("{what}: a reference has no `{key}`"))
+    };
+    let (width, height) = (n("width")?, n("height")?);
+    if !(width > 0.0 && height > 0.0) {
+        return Err(format!("{what}: a reference of no size"));
+    }
+    let anchor_x = v
+        .get("anchorX")
+        .and_then(Value::as_f64)
+        .unwrap_or(width / 2.0);
+    let anchor_y = v
+        .get("anchorY")
+        .and_then(Value::as_f64)
+        .unwrap_or(height / 2.0);
+    let flip_horizontal = v
+        .get("flipHorizontal")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let flip_vertical = v
+        .get("flipVertical")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    Ok(Reference {
+        x: n("x")?,
+        y: n("y")?,
+        width,
+        height,
+        rotation: n("rotation")?,
+        anchor_x,
+        anchor_y,
+        flip_horizontal,
+        flip_vertical,
+    })
+}
+
+fn parse_binding_with_warnings(
+    v: &Value,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<Binding, String> {
+    let map = v
+        .as_object()
+        .ok_or_else(|| format!("{what}: `transformParent` is not an object"))?;
+    for k in map.keys() {
+        if !matches!(
+            k.as_str(),
+            "parentItemId" | "parentReference" | "childLocalReference" | "childWorldReference"
+        ) {
+            warnings.push(format!(
+                "{what}: `transformParent` has unknown field `{k}` (ignored)"
+            ));
+        }
+    }
+    let parent = match map.get("parentItemId") {
+        None => None,
+        Some(id) => Some(
+            id.as_str()
+                .filter(|id| !id.is_empty())
+                .ok_or_else(|| format!("{what}: a parent's id is not a name"))?
+                .to_owned(),
+        ),
+    };
+    Ok(Binding {
+        parent,
+        parent_reference: map
+            .get("parentReference")
+            .map(|r| parse_reference(r, what))
+            .transpose()?,
+        child_local: parse_reference(map.get("childLocalReference").unwrap_or(&Value::Null), what)?,
+        child_world: parse_reference(map.get("childWorldReference").unwrap_or(&Value::Null), what)?,
+    })
+}
+
+fn binding(
+    map: &Map<String, Value>,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<Option<Binding>, ProjectError> {
+    match map.get("transformParent") {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => parse_binding_with_warnings(v, what, warnings)
+            .map(Some)
+            .map_err(refuse),
+    }
+}
+
+fn transform(
+    value: &Value,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<TransformProperties, ProjectError> {
+    let what = format!("{what}'s transform");
+    let map = object(value, &what)?;
+    warn_unknown_keys(map, TRANSFORM_KEYS, &what, warnings);
+    Ok(TransformProperties {
+        x: number(map, "x", &what)?,
+        y: number(map, "y", &what)?,
+        width: number(map, "width", &what)?,
+        height: number(map, "height", &what)?,
+        anchor_x: number(map, "anchorX", &what)?,
+        anchor_y: number(map, "anchorY", &what)?,
+        rotation: number(map, "rotation", &what)?,
+        flip_horizontal: flag(map, "flipHorizontal", &what)?.unwrap_or(false),
+        flip_vertical: flag(map, "flipVertical", &what)?.unwrap_or(false),
+        opacity: number(map, "opacity", &what)?,
+        corner_radius: number(map, "cornerRadius", &what)?,
+        aspect_ratio_locked: flag(map, "aspectRatioLocked", &what)?,
+    })
+}
+
+fn vec3_or_default(
+    map: &Map<String, Value>,
+    key: &str,
+    default: [f64; 3],
+    what: &str,
+) -> Result<[f64; 3], ProjectError> {
+    match map.get(key).filter(|v| !v.is_null()) {
+        None => Ok(default),
+        Some(Value::Array(arr)) if arr.len() == 3 => Ok([
+            arr[0]
+                .as_f64()
+                .ok_or_else(|| refuse(format!("{what}.{key}[0] is not a number")))?,
+            arr[1]
+                .as_f64()
+                .ok_or_else(|| refuse(format!("{what}.{key}[1] is not a number")))?,
+            arr[2]
+                .as_f64()
+                .ok_or_else(|| refuse(format!("{what}.{key}[2] is not a number")))?,
+        ]),
+        Some(v) => Err(refuse(format!("{what}.{key} is not [x, y, z]: {v}"))),
+    }
+}
+
+fn parse_transform_3d(
+    map: &Map<String, Value>,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<Transform3D, ProjectError> {
+    let Some(v) = map.get("transform3d").filter(|v| !v.is_null()) else {
+        return Ok(Transform3D::default());
+    };
+    let twhat = format!("{what}'s transform3d");
+    let obj = object(v, &twhat)?;
+    warn_unknown_keys(
+        obj,
+        &[
+            "position",
+            "scale",
+            "anchor",
+            "rotation",
+            "orientation",
+            "is3d",
+        ],
+        &twhat,
+        warnings,
+    );
+    Ok(Transform3D {
+        position: vec3_or_default(obj, "position", [0.0, 0.0, 0.0], &twhat)?,
+        scale: vec3_or_default(obj, "scale", [100.0, 100.0, 100.0], &twhat)?,
+        anchor: vec3_or_default(obj, "anchor", [0.0, 0.0, 0.0], &twhat)?,
+        rotation: vec3_or_default(obj, "rotation", [0.0, 0.0, 0.0], &twhat)?,
+        orientation: vec3_or_default(obj, "orientation", [0.0, 0.0, 0.0], &twhat)?,
+        is_3d: flag(obj, "is3d", &twhat)?.unwrap_or(true),
+    })
+}
+
+fn parse_layer_styles(
+    map: &Map<String, Value>,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<Vec<LayerStyle>, ProjectError> {
+    let Some(v) = map.get("layerStyles").filter(|v| !v.is_null()) else {
+        return Ok(Vec::new());
+    };
+    let arr = v
+        .as_array()
+        .ok_or_else(|| refuse(format!("{what}'s `layerStyles` is not a list")))?;
+    let mut out = Vec::with_capacity(arr.len());
+    for (idx, entry) in arr.iter().enumerate() {
+        let swhat = format!("{what}'s layerStyles[{idx}]");
+        let obj = object(entry, &swhat)?;
+        warn_unknown_keys(
+            obj,
+            &[
+                "id",
+                "kind",
+                "enabled",
+                "color",
+                "secondaryColor",
+                "highlightColor",
+                "shadowColor",
+                "opacity",
+                "angle",
+                "distance",
+                "spread",
+                "choke",
+                "size",
+                "soften",
+                "depth",
+                "altitude",
+                "position",
+            ],
+            &swhat,
+            warnings,
+        );
+        let kind_str = string(obj, "kind", &swhat)?;
+        let kind = LayerStyleKind::from_str_id(kind_str)
+            .ok_or_else(|| refuse(format!("{swhat} has unknown kind `{kind_str}`")))?;
+        let id = obj
+            .get("id")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map_or_else(|| format!("style-{idx}"), str::to_owned);
+        let mut style = LayerStyle::with_defaults(id, kind);
+        style.enabled = flag(obj, "enabled", &swhat)?.unwrap_or(true);
+        if let Some(c) = obj
+            .get("color")
+            .and_then(Value::as_str)
+            .and_then(hex_colour_alpha)
+        {
+            style.color = c;
+        } else if let Some(c) = obj
+            .get("highlightColor")
+            .and_then(Value::as_str)
+            .and_then(hex_colour_alpha)
+        {
+            style.color = c;
+        }
+        if let Some(c) = obj
+            .get("secondaryColor")
+            .or_else(|| obj.get("shadowColor"))
+            .and_then(Value::as_str)
+            .and_then(hex_colour_alpha)
+        {
+            style.secondary_color = c;
+        }
+        if let Some(v) = number(obj, "opacity", &swhat)? {
+            style.opacity = v.clamp(0.0, 1.0);
+        }
+        if let Some(v) = number(obj, "angle", &swhat)? {
+            style.angle_deg = v;
+        }
+        if let Some(v) = number(obj, "distance", &swhat)? {
+            style.distance = v.max(0.0);
+        }
+        if let Some(v) = number(obj, "spread", &swhat)?.or(number(obj, "choke", &swhat)?) {
+            style.spread_or_choke = v.clamp(0.0, 100.0);
+        }
+        if let Some(v) = number(obj, "size", &swhat)? {
+            style.size = v.max(0.0);
+        }
+        if let Some(v) = number(obj, "soften", &swhat)? {
+            style.soften = v.max(0.0);
+        }
+        if let Some(v) = number(obj, "depth", &swhat)? {
+            style.depth = v.max(0.0);
+        }
+        if let Some(v) = number(obj, "altitude", &swhat)? {
+            style.altitude_deg = v.clamp(0.0, 90.0);
+        }
+        if let Some(pos) = obj.get("position").and_then(Value::as_str) {
+            style.stroke_position = match pos {
+                "outside" => StrokePosition::Outside,
+                "inside" => StrokePosition::Inside,
+                "center" => StrokePosition::Center,
+                other => return Err(refuse(format!("{swhat} has invalid position `{other}`"))),
+            };
+        }
+        out.push(style);
+    }
+    Ok(out)
+}
+
+fn crop(
+    value: &Value,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<CropSettings, ProjectError> {
+    let what = format!("{what}'s crop");
+    let map = object(value, &what)?;
+    warn_unknown_keys(map, CROP_KEYS, &what, warnings);
+    Ok(CropSettings {
+        left: number(map, "left", &what)?,
+        right: number(map, "right", &what)?,
+        top: number(map, "top", &what)?,
+        bottom: number(map, "bottom", &what)?,
+        softness: number(map, "softness", &what)?,
+        refit: flag(map, "refit", &what)?,
+    })
+}
+
+fn live_preview(
+    map: &Map<String, Value>,
+    what: &str,
+    allow_vertices: bool,
+    allow_effects: bool,
+    warnings: &mut Vec<String>,
+) -> Result<LivePreview, ProjectError> {
+    let Some(live) = map.get("livePreview").filter(|v| !v.is_null()) else {
+        return Ok(LivePreview::default());
+    };
+    let what = format!("{what}'s livePreview");
+    let live = object(live, &what)?;
+    let allowed: &[&str] = match (allow_vertices, allow_effects) {
+        (true, true) => &["transform", "pathVertices", "effects"],
+        (true, false) => &["transform", "pathVertices"],
+        (false, true) => &["transform", "effects"],
+        (false, false) => &["transform"],
+    };
+    warn_unknown_keys(live, allowed, &what, warnings);
+    let transform = match live.get("transform").filter(|v| !v.is_null()) {
+        None => None,
+        Some(t) => {
+            let tw = format!("{what}.transform");
+            let t = object(t, &tw)?;
+            warn_unknown_keys(
+                t,
+                &[
+                    "x",
+                    "y",
+                    "width",
+                    "height",
+                    "anchorX",
+                    "anchorY",
+                    "rotation",
+                    "opacity",
+                    "cornerRadius",
+                    "aspectRatioLocked",
+                ],
+                &tw,
+                warnings,
+            );
+            Some(TransformOverride {
+                x: number(t, "x", &tw)?,
+                y: number(t, "y", &tw)?,
+                width: number(t, "width", &tw)?,
+                height: number(t, "height", &tw)?,
+                anchor_x: number(t, "anchorX", &tw)?,
+                anchor_y: number(t, "anchorY", &tw)?,
+                rotation: number(t, "rotation", &tw)?,
+                opacity: number(t, "opacity", &tw)?,
+                corner_radius: number(t, "cornerRadius", &tw)?,
+                aspect_ratio_locked: flag(t, "aspectRatioLocked", &tw)?,
+            })
+        }
+    };
+    let path_vertices = if allow_vertices && live.get("pathVertices").is_some_and(|v| !v.is_null())
+    {
+        Some(parse_mask_vertices(live, &what, warnings)?)
+    } else {
+        None
+    };
+    let effects = if allow_effects && live.get("effects").is_some_and(|v| !v.is_null()) {
+        Some(effects(live, &what, warnings)?)
+    } else {
+        None
+    };
+    Ok(LivePreview {
+        transform,
+        path_vertices,
+        effects,
+    })
+}
+
+fn effects(
+    map: &Map<String, Value>,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<Vec<Effect>, ProjectError> {
+    let Some(list) = map.get("effects").filter(|v| !v.is_null()) else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    for entry in list
+        .as_array()
+        .ok_or_else(|| refuse(format!("{what}'s `effects` is not a list")))?
+    {
+        let e = object(entry, what)?;
+        warn_unknown_keys(
+            e,
+            &["id", "enabled", "effect", "audioPulse"],
+            what,
+            warnings,
+        );
+        if flag(e, "enabled", what)? != Some(true) {
+            continue;
+        }
+        if e.get("audioPulse").is_some_and(|v| !v.is_null()) {
+            return Err(refuse(format!(
+                "{what} has an effect driven by audio, which v2 does not draw yet"
+            )));
+        }
+        let effect = object(
+            e.get("effect")
+                .ok_or_else(|| refuse(format!("{what} has an effect without `effect`")))?,
+            what,
+        )?;
+        warn_unknown_keys(effect, &["type", "gpuEffectType", "params"], what, warnings);
+        if string(effect, "type", what)? != "gpu-effect" {
+            return Err(refuse(format!(
+                "{what} has an effect that is not a GPU effect, which 0.1.11 does not draw"
+            )));
+        }
+        let kind = string(effect, "gpuEffectType", what)?;
+        if !EFFECTS.contains(&kind) {
+            return Err(refuse(format!(
+                "{what} has the effect `{kind}`, which v2 does not draw yet"
+            )));
+        }
+        let mut params = BTreeMap::new();
+        if let Some(p) = effect.get("params").filter(|v| !v.is_null()) {
+            for (key, v) in object(p, what)? {
+                let param = match v {
+                    Value::Number(n) => Param::Number(n.as_f64().unwrap_or_default()),
+                    Value::Bool(b) => Param::Bool(*b),
+                    Value::String(t) => Param::Text(t.clone()),
+                    Value::Null => continue,
+                    v => {
+                        return Err(refuse(format!(
+                            "{what}'s effect `{kind}` has the parameter `{key}: {v}`, which v2 does not read"
+                        )));
+                    }
+                };
+                let fits = match (&param, key.as_str()) {
+                    (
+                        Param::Bool(_),
+                        "invert" | "horizontal" | "vertical" | "invertMask" | "showMask"
+                        | "animate" | "originalColors" | "inverted" | "matchSourceColor"
+                        | "transparentBg" | "edgeDetect",
+                    ) => true,
+                    (
+                        Param::Text(_),
+                        "keyColor" | "shape" | "preset" | "customStops" | "lutName" | "lutSize"
+                        | "lutData" | "skyColor" | "horizonColor" | "masterPoints" | "redPoints"
+                        | "greenPoints" | "bluePoints" | "colorA" | "colorB" | "dotColor"
+                        | "bgColor" | "direction" | "method" | "mode" | "palette" | "pattern"
+                        | "charset" | "glowColor" | "colorBack" | "colorShadow" | "colorHighlight"
+                        | "distortionShape" | "colorFront" | "grid" | "type" | "dotStyle" | "style"
+                        | "charSet" | "customChars" | "font" | "textColor" | "inkColor"
+                        | "paperColor" | "order" | "orientation",
+                    ) => true,
+                    (
+                        Param::Number(_),
+                        "invert" | "horizontal" | "vertical" | "invertMask" | "showMask"
+                        | "animate" | "originalColors" | "inverted" | "matchSourceColor"
+                        | "transparentBg" | "edgeDetect" | "keyColor" | "shape" | "preset"
+                        | "customStops" | "lutName" | "lutSize" | "lutData" | "skyColor"
+                        | "horizonColor" | "masterPoints" | "redPoints" | "greenPoints"
+                        | "bluePoints" | "colorA" | "colorB" | "dotColor" | "bgColor" | "direction"
+                        | "method" | "mode" | "palette" | "pattern" | "charset" | "glowColor"
+                        | "colorBack" | "colorShadow" | "colorHighlight" | "distortionShape"
+                        | "colorFront" | "grid" | "type" | "dotStyle" | "style" | "charSet"
+                        | "customChars" | "font" | "textColor" | "inkColor" | "paperColor"
+                        | "order" | "orientation",
+                    ) => false,
+                    (Param::Number(_), _) => true,
+                    _ => false,
+                };
+                if !fits {
+                    return Err(refuse(format!(
+                        "{what}'s effect `{kind}` has the parameter `{key}: {v}`, which v2 does not read"
+                    )));
+                }
+                params.insert(key.clone(), param);
+            }
+        }
+        out.push(Effect {
+            id: e
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+            kind: kind.to_owned(),
+            params,
+        });
+    }
+    Ok(out)
+}
+
+fn kf_number(map: &Map<String, Value>, key: &str, what: &str) -> Result<Option<f64>, String> {
+    match map.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v
+            .as_f64()
+            .map(Some)
+            .ok_or_else(|| format!("{what}: `{key}` is not a number")),
+    }
+}
+
+fn kf_required(map: &Map<String, Value>, key: &str, what: &str) -> Result<f64, String> {
+    kf_number(map, key, what)?.ok_or_else(|| format!("{what} has no `{key}`"))
+}
+
+fn kf_object<'a>(v: &'a Value, what: &str) -> Result<&'a Map<String, Value>, String> {
+    v.as_object()
+        .ok_or_else(|| format!("{what} is not an object"))
+}
+
+fn kf_list<'a>(map: &'a Map<String, Value>, key: &str, what: &str) -> Result<&'a [Value], String> {
+    match map.get(key) {
+        None | Some(Value::Null) => Ok(&[]),
+        Some(Value::Array(l)) => Ok(l),
+        Some(_) => Err(format!("{what}: `{key}` is not a list")),
+    }
+}
+
+fn kf_warn_unknown(
+    map: &Map<String, Value>,
+    keys: &[&str],
+    what: &str,
+    warnings: &mut Vec<String>,
+) {
+    for k in map.keys() {
+        if !keys.contains(&k.as_str()) {
+            warnings.push(format!("{what} has unknown field `{k}` (ignored)"));
+        }
+    }
+}
+
+fn kf_easing(v: Option<&Value>, what: &str) -> Result<Easing, String> {
+    Ok(match v.and_then(Value::as_str) {
+        Some("linear") => Easing::Linear,
+        Some("ease-in") => Easing::EaseIn,
+        Some("ease-out") => Easing::EaseOut,
+        Some("ease-in-out") => Easing::EaseInOut,
+        Some("hold") => Easing::Hold,
+        Some("cubic-bezier") => Easing::CubicBezier,
+        Some("spring") => Easing::Spring,
+        _ => {
+            return Err(format!(
+                "{what} has the easing {v:?}, which v2 does not know"
+            ));
+        }
+    })
+}
+
+fn kf_easing_config(
+    v: Option<&Value>,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<Option<EasingConfig>, String> {
+    let Some(v) = v.filter(|v| !v.is_null()) else {
+        return Ok(None);
+    };
+    let what = format!("{what}'s easing config");
+    let map = kf_object(v, &what)?;
+    kf_warn_unknown(map, &["type", "bezier", "spring"], &what, warnings);
+    let bezier = match map.get("bezier").filter(|v| !v.is_null()) {
+        Some(b) => {
+            let b = kf_object(b, &what)?;
+            Some(Bezier {
+                x1: kf_required(b, "x1", &what)?,
+                y1: kf_required(b, "y1", &what)?,
+                x2: kf_required(b, "x2", &what)?,
+                y2: kf_required(b, "y2", &what)?,
+            })
+        }
+        None => None,
+    };
+    let spring = match map.get("spring").filter(|v| !v.is_null()) {
+        Some(s) => {
+            let s = kf_object(s, &what)?;
+            Some(sanitize_spring_params(Spring {
+                tension: kf_required(s, "tension", &what)?,
+                friction: kf_required(s, "friction", &what)?,
+                mass: kf_required(s, "mass", &what)?,
+            }))
+        }
+        None => None,
+    };
+    Ok(Some(EasingConfig {
+        kind: kf_easing(map.get("type"), &what)?,
+        bezier,
+        spring,
+    }))
+}
+
+fn kf_pair(v: Option<&Value>, what: &str) -> Result<Option<[f64; 2]>, String> {
+    let Some(v) = v.filter(|v| !v.is_null()) else {
+        return Ok(None);
+    };
+    if let Some(arr) = v.as_array().filter(|a| a.len() == 2) {
+        let x = arr[0]
+            .as_f64()
+            .ok_or_else(|| format!("{what}: pair[0] is not a number"))?;
+        let y = arr[1]
+            .as_f64()
+            .ok_or_else(|| format!("{what}: pair[1] is not a number"))?;
+        return Ok(Some([x, y]));
+    }
+    let m = kf_object(v, what)?;
+    Ok(Some([
+        kf_required(m, "x", what)?,
+        kf_required(m, "y", what)?,
+    ]))
+}
+
+fn kf_temporal(
+    v: Option<&Value>,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<Option<TemporalHandle>, String> {
+    let Some(v) = v.filter(|v| !v.is_null()) else {
+        return Ok(None);
+    };
+    let m = kf_object(v, what)?;
+    kf_warn_unknown(m, &["speed", "influence"], what, warnings);
+    Ok(Some(TemporalHandle {
+        speed: kf_number(m, "speed", what)?,
+        influence: kf_number(m, "influence", what)?,
+    }))
+}
+
+fn parse_scalar_kf_with_warnings(
+    v: &Value,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<UnifiedKeyframe, String> {
+    let k = kf_object(v, what)?;
+    kf_warn_unknown(
+        k,
+        &["id", "frame", "value", "easing", "easingConfig", "source"],
+        what,
+        warnings,
+    );
+    Ok(UnifiedKeyframe::scalar(
+        kf_required(k, "frame", what)?,
+        kf_required(k, "value", what)?,
+        kf_easing(k.get("easing"), what)?,
+        kf_easing_config(k.get("easingConfig"), what, warnings)?,
+    ))
+}
+
+fn parse_property_value(
+    kind: PropertyKind,
+    v: Option<&Value>,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<PropertyValue, String> {
+    let val = v
+        .filter(|x| !x.is_null())
+        .ok_or_else(|| format!("{what}: a keyframe has no value"))?;
+    match kind {
+        PropertyKind::Scalar => val
+            .as_f64()
+            .map(PropertyValue::Scalar)
+            .ok_or_else(|| format!("{what}: expected scalar number value, got {val}")),
+        PropertyKind::Vec2 => kf_pair(Some(val), what)?
+            .map(PropertyValue::Vec2)
+            .ok_or_else(|| format!("{what}: expected vec2 value")),
+        PropertyKind::Vec3 => {
+            let arr = val
+                .as_array()
+                .filter(|a| a.len() == 3)
+                .ok_or_else(|| format!("{what}: expected [x, y, z] array"))?;
+            Ok(PropertyValue::Vec3([
+                arr[0].as_f64().ok_or_else(|| format!("{what}: vec3[0]"))?,
+                arr[1].as_f64().ok_or_else(|| format!("{what}: vec3[1]"))?,
+                arr[2].as_f64().ok_or_else(|| format!("{what}: vec3[2]"))?,
+            ]))
+        }
+        PropertyKind::ColorRgba => {
+            if let Some(s) = val.as_str() {
+                let c =
+                    hex_colour_alpha(s).ok_or_else(|| format!("{what}: invalid hex color {s}"))?;
+                Ok(PropertyValue::ColorRgba([
+                    f32::from(c[0]) / 255.0,
+                    f32::from(c[1]) / 255.0,
+                    f32::from(c[2]) / 255.0,
+                    f32::from(c[3]) / 255.0,
+                ]))
+            } else if let Some(arr) = val.as_array().filter(|a| a.len() == 4) {
+                Ok(PropertyValue::ColorRgba([
+                    arr[0].as_f64().ok_or_else(|| format!("{what}: color[0]"))? as f32,
+                    arr[1].as_f64().ok_or_else(|| format!("{what}: color[1]"))? as f32,
+                    arr[2].as_f64().ok_or_else(|| format!("{what}: color[2]"))? as f32,
+                    arr[3].as_f64().ok_or_else(|| format!("{what}: color[3]"))? as f32,
+                ]))
+            } else {
+                Err(format!("{what}: expected ColorRgba string or [r,g,b,a]"))
+            }
+        }
+        PropertyKind::Path => {
+            let arr = val
+                .as_array()
+                .ok_or_else(|| format!("{what}: expected path vertices list"))?;
+            let verts = parse_vertex_list(arr, what, warnings).map_err(|e| e.0)?;
+            Ok(PropertyValue::Path(verts))
+        }
+        PropertyKind::Bool => val
+            .as_bool()
+            .map(PropertyValue::Bool)
+            .ok_or_else(|| format!("{what}: expected bool value")),
+        PropertyKind::Enum => val
+            .as_str()
+            .map(|s| PropertyValue::Enum(s.to_owned()))
+            .ok_or_else(|| format!("{what}: expected enum string value")),
+    }
+}
+
+fn kf_enabled(map: &Map<String, Value>, what: &str) -> Result<bool, String> {
+    map.get("enabled")
+        .and_then(Value::as_bool)
+        .ok_or_else(|| format!("{what}: a link or an expression has no `enabled`"))
+}
+
+fn resolve_linkable_id(
+    name: &str,
+    enabled: bool,
+    what: &str,
+) -> Result<Option<PropertyId>, String> {
+    if let Some(id) = PropertyRegistry::parse_id(name) {
+        if PropertyRegistry::is_evaluated_transform_linkable(&id) {
+            return Ok(Some(id));
+        }
+        if PropertyRegistry::is_shape_property(name) && enabled {
+            return Err(format!(
+                "{what} link or express a shape's `{name}`, which v2 does not evaluate yet"
+            ));
+        }
+        return Ok(None);
+    }
+    Err(format!(
+        "{what} name the property `{name}`, which v2 does not know"
+    ))
+}
+
+fn parse_link(v: &Value, what: &str, warnings: &mut Vec<String>) -> Result<Option<Link>, String> {
+    let map = kf_object(v, what)?;
+    kf_warn_unknown(
+        map,
+        &[
+            "type",
+            "targetProperty",
+            "sourceItemId",
+            "sourceProperty",
+            "enabled",
+            "timeOffsetFrames",
+        ],
+        what,
+        warnings,
+    );
+    let on = kf_enabled(map, what)?;
+    let name = |key: &str| map.get(key).and_then(Value::as_str).unwrap_or_default();
+    let target = resolve_linkable_id(name("targetProperty"), on, what)?;
+    let source = resolve_linkable_id(name("sourceProperty"), on, what)?;
+    let source_item = map
+        .get("sourceItemId")
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("{what}: a link has no `sourceItemId`"))?;
+    Ok(target.map(|target| Link {
+        target,
+        source_item: source_item.to_owned(),
+        source,
+        enabled: on,
+        offset: kf_required(map, "timeOffsetFrames", what).unwrap_or(0.0),
+    }))
+}
+
+fn parse_expression(
+    v: &Value,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<Option<Expression>, String> {
+    let map = kf_object(v, what)?;
+    kf_warn_unknown(
+        map,
+        &["type", "targetProperty", "source", "enabled"],
+        what,
+        warnings,
+    );
+    if map.get("type").and_then(Value::as_str) != Some("expression") {
+        return Err(format!("{what}: an expression of an unknown type"));
+    }
+    let on = kf_enabled(map, what)?;
+    let source = map
+        .get("source")
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("{what}: an expression has no `source`"))?;
+    if on {
+        for (_, name) in crate::expression::referenced_properties(source) {
+            if PropertyRegistry::is_shape_property(&name) {
+                return Err(format!(
+                    "{what} read a shape's `{name}` in an expression, which v2 does not evaluate yet"
+                ));
+            }
+        }
+    }
+    let target = resolve_linkable_id(
+        map.get("targetProperty")
+            .and_then(Value::as_str)
+            .unwrap_or_default(),
+        on,
+        what,
+    )?;
+    Ok(target.map(|target| Expression {
+        target,
+        source: source.to_owned(),
+        enabled: on,
+    }))
+}
+
+fn parse_item_keyframes_with_warnings(
+    v: &Value,
+    warnings: &mut Vec<String>,
+) -> Result<(String, ItemKeyframes), String> {
+    let map = kf_object(v, "a keyframes entry")?;
+    let id = map
+        .get("itemId")
+        .and_then(Value::as_str)
+        .ok_or("a keyframes entry has no `itemId`")?
+        .to_owned();
+    let what = format!("the keyframes of `{id}`");
+    for legacy_key in [
+        "properties",
+        "vectorProperties",
+        "separatedVectorProperties",
+        "propertyLinks",
+    ] {
+        if map.contains_key(legacy_key) {
+            return Err(format!(
+                "{what} uses legacy v15 `{legacy_key}`; schema 2.1 requires unified `lanes`/`links`"
+            ));
+        }
+    }
+    kf_warn_unknown(
+        map,
+        &[
+            "itemId",
+            "animationVersion",
+            "lanes",
+            "links",
+            "expressions",
+        ],
+        &what,
+        warnings,
+    );
+    let mut out = ItemKeyframes::default();
+    for entry in kf_list(map, "links", &what)? {
+        out.links.extend(parse_link(entry, &what, warnings)?);
+    }
+    for entry in kf_list(map, "expressions", &what)? {
+        match kf_object(entry, &what)?.get("type").and_then(Value::as_str) {
+            Some("link") => out.links.extend(parse_link(entry, &what, warnings)?),
+            _ => out
+                .expressions
+                .extend(parse_expression(entry, &what, warnings)?),
+        }
+    }
+    for lane in kf_list(map, "lanes", &what)? {
+        let lane = kf_object(lane, &what)?;
+        kf_warn_unknown(lane, &["property", "keyframes"], &what, warnings);
+        let name = lane
+            .get("property")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let prop_id = PropertyRegistry::parse_id(name)
+            .ok_or_else(|| format!("{what} animate `{name}`, which v2 does not draw yet"))?;
+        let kind = prop_id.kind();
+        let mut keyframes = Vec::new();
+        for k in kf_list(lane, "keyframes", &what)? {
+            let ko = kf_object(k, &what)?;
+            kf_warn_unknown(
+                ko,
+                &[
+                    "id",
+                    "frame",
+                    "value",
+                    "easing",
+                    "easingConfig",
+                    "temporalEase",
+                    "spatial",
+                    "source",
+                ],
+                &what,
+                warnings,
+            );
+            let ease = match ko.get("temporalEase").filter(|v| !v.is_null()) {
+                Some(t) => {
+                    let t = kf_object(t, &what)?;
+                    kf_warn_unknown(t, &["in", "out"], &what, warnings);
+                    (
+                        kf_temporal(t.get("in"), &what, warnings)?,
+                        kf_temporal(t.get("out"), &what, warnings)?,
+                    )
+                }
+                None => (None, None),
+            };
+            let spatial = match ko.get("spatial").filter(|v| !v.is_null()) {
+                Some(s) => {
+                    let s = kf_object(s, &what)?;
+                    kf_warn_unknown(
+                        s,
+                        &["inTangent", "outTangent", "continuous"],
+                        &what,
+                        warnings,
+                    );
+                    Some(Spatial {
+                        in_tangent: kf_pair(s.get("inTangent"), &what)?,
+                        out_tangent: kf_pair(s.get("outTangent"), &what)?,
+                    })
+                }
+                None => None,
+            };
+            keyframes.push(UnifiedKeyframe {
+                frame: kf_required(ko, "frame", &what)?,
+                value: parse_property_value(kind, ko.get("value"), &what, warnings)?,
+                easing: kf_easing(ko.get("easing"), &what)?,
+                config: kf_easing_config(ko.get("easingConfig"), &what, warnings)?,
+                ease_in: ease.0,
+                ease_out: ease.1,
+                spatial,
+            });
+        }
+        out.lanes.push(KeyframeLane {
+            property: prop_id,
+            keyframes,
+        });
+    }
+    Ok((id, out))
+}
+
+fn motion_transform_property(name: &str) -> Option<PropertyId> {
+    let id = PropertyRegistry::parse_id(name)?;
+    id.is_transform_scalar().then_some(id)
+}
+
+fn parse_motion_layers_with_warnings(
+    map: &Map<String, Value>,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<Vec<MotionAnimationLayer>, String> {
+    let Some(v) = map.get("motionLayers").filter(|v| !v.is_null()) else {
+        return Ok(Vec::new());
+    };
+    let list = v
+        .as_array()
+        .ok_or_else(|| format!("{what}'s `motionLayers` is not a list"))?;
+    let mut out = Vec::with_capacity(list.len());
+    for entry in list {
+        let lw = format!("{what}'s motion layer");
+        let layer = kf_object(entry, &lw)?;
+        kf_warn_unknown(
+            layer,
+            &[
+                "id",
+                "name",
+                "enabled",
+                "source",
+                "sourcePresetId",
+                "tracks",
+            ],
+            &lw,
+            warnings,
+        );
+        let enabled = kf_enabled(layer, &lw)?;
+        let tracks_val = layer
+            .get("tracks")
+            .and_then(Value::as_array)
+            .ok_or_else(|| format!("{lw} has no `tracks` list"))?;
+        let mut tracks = Vec::with_capacity(tracks_val.len());
+        for tv in tracks_val {
+            let tw = format!("{lw}'s track");
+            let t = kf_object(tv, &tw)?;
+            kf_warn_unknown(t, &["property", "blend", "keyframes"], &tw, warnings);
+            let prop_name = t
+                .get("property")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let property = motion_transform_property(prop_name).ok_or_else(|| {
+                format!("{tw} animates `{prop_name}`, which v2 does not draw yet")
+            })?;
+            let blend = match t.get("blend").and_then(Value::as_str) {
+                Some("add") => MotionLayerBlendMode::Add,
+                Some("multiply") => MotionLayerBlendMode::Multiply,
+                other => return Err(format!("{tw} has unknown blend mode {other:?}")),
+            };
+            let kfs_val = t
+                .get("keyframes")
+                .and_then(Value::as_array)
+                .ok_or_else(|| format!("{tw} has no `keyframes` list"))?;
+            let mut keyframes = Vec::with_capacity(kfs_val.len());
+            for kv in kfs_val {
+                keyframes.push(parse_scalar_kf_with_warnings(kv, &tw, warnings)?);
+            }
+            tracks.push(MotionLayerTrack {
+                property,
+                blend,
+                keyframes,
+            });
+        }
+        out.push(MotionAnimationLayer { enabled, tracks });
+    }
+    Ok(out)
+}
+
+fn parse_motion_modifiers_with_warnings(
+    map: &Map<String, Value>,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<Vec<MotionModifier>, String> {
+    let Some(v) = map.get("motionModifiers").filter(|v| !v.is_null()) else {
+        return Ok(Vec::new());
+    };
+    let list = v
+        .as_array()
+        .ok_or_else(|| format!("{what}'s `motionModifiers` is not a list"))?;
+    let mut out = Vec::with_capacity(list.len());
+    for entry in list {
+        let mw = format!("{what}'s motion modifier");
+        let m = kf_object(entry, &mw)?;
+        kf_warn_unknown(
+            m,
+            &[
+                "version",
+                "id",
+                "type",
+                "enabled",
+                "amplitude",
+                "frequency",
+                "phaseFrames",
+                "seed",
+                "channelGains",
+            ],
+            &mw,
+            warnings,
+        );
+        let kind = match m.get("type").and_then(Value::as_str) {
+            Some("float-drift") => MotionModifierKind::FloatDrift,
+            Some("breath-pulse") => MotionModifierKind::BreathPulse,
+            Some("micro-shake") => MotionModifierKind::MicroShake,
+            Some("sway") => MotionModifierKind::Sway,
+            Some("spin") => MotionModifierKind::Spin,
+            other => {
+                return Err(format!(
+                    "{mw} has type {other:?}, which v2 does not draw yet"
+                ));
+            }
+        };
+        let channel_gains = match m.get("channelGains").filter(|v| !v.is_null()) {
+            None => MotionModifierChannelGains::default(),
+            Some(cg) => {
+                let cgw = format!("{mw}'s channelGains");
+                let cgm = kf_object(cg, &cgw)?;
+                kf_warn_unknown(
+                    cgm,
+                    &["x", "y", "width", "height", "rotation", "opacity"],
+                    &cgw,
+                    warnings,
+                );
+                MotionModifierChannelGains {
+                    x: kf_number(cgm, "x", &cgw)?,
+                    y: kf_number(cgm, "y", &cgw)?,
+                    width: kf_number(cgm, "width", &cgw)?,
+                    height: kf_number(cgm, "height", &cgw)?,
+                    rotation: kf_number(cgm, "rotation", &cgw)?,
+                    opacity: kf_number(cgm, "opacity", &cgw)?,
+                }
+            }
+        };
+        out.push(MotionModifier {
+            kind,
+            enabled: m
+                .get("enabled")
+                .and_then(Value::as_bool)
+                .ok_or_else(|| format!("{mw} has no `enabled` boolean"))?,
+            amplitude: kf_required(m, "amplitude", &mw)?,
+            frequency: kf_required(m, "frequency", &mw)?,
+            phase_frames: kf_required(m, "phaseFrames", &mw)?,
+            seed: kf_required(m, "seed", &mw)?,
+            channel_gains,
+        });
+    }
+    Ok(out)
+}
+
+fn opt_bool_m(map: &Map<String, Value>, k: &str) -> Option<bool> {
+    map.get(k).and_then(Value::as_bool)
+}
+
+fn opt_f64_m(map: &Map<String, Value>, k: &str) -> Option<f64> {
+    map.get(k).and_then(Value::as_f64).filter(|v| v.is_finite())
+}
+
+fn opt_str_m<'a>(map: &'a Map<String, Value>, k: &str) -> Option<&'a str> {
+    map.get(k).and_then(Value::as_str)
+}
+
+fn opt_slope(map: &Map<String, Value>, k: &str, default: u8) -> u8 {
+    match opt_f64_m(map, k).map(|v| v.round() as i64) {
+        Some(6) => 6,
+        Some(12) => 12,
+        Some(18) => 18,
+        Some(24) => 24,
+        _ => default,
+    }
+}
+
+fn lower_first(suffix: &str) -> String {
+    let mut chars = suffix.chars();
+    match chars.next() {
+        Some(c) => format!("{}{}", c.to_ascii_lowercase(), chars.as_str()),
+        None => String::new(),
+    }
+}
+
+fn audio_eq_from_value(value: &Value) -> Option<AudioEqSettings> {
+    let map = value.as_object()?;
+    Some(audio_eq_from_prefixed_map(map, ""))
+}
+
+fn audio_eq_from_item_map(map: &Map<String, Value>) -> Option<AudioEqSettings> {
+    if !map
+        .iter()
+        .any(|(k, v)| k.starts_with("audioEq") && !v.is_null())
+    {
+        return None;
+    }
+    Some(audio_eq_from_prefixed_map(map, "audioEq"))
+}
+
+fn audio_eq_from_prefixed_map(map: &Map<String, Value>, prefix: &str) -> AudioEqSettings {
+    let mut s = AudioEqSettings::default();
+    let key = |name: &str| -> String {
+        if prefix.is_empty() {
+            lower_first(name)
+        } else {
+            format!("{prefix}{name}")
+        }
+    };
+    if let Some(v) = opt_bool_m(map, &key("Enabled")) {
+        s.enabled = v;
+    }
+    if let Some(v) = opt_f64_m(map, &key("OutputGainDb")) {
+        s.output_gain_db = v;
+    }
+    if let Some(v) = opt_bool_m(map, &key("Band1Enabled")) {
+        s.band1_enabled = v;
+    }
+    if let Some(v) = opt_str_m(map, &key("Band1Type")) {
+        s.band1_type = EqBandType::parse(v, EqBandType::HighPass);
+    }
+    if let Some(v) = opt_f64_m(map, &key("Band1FrequencyHz")) {
+        s.band1_freq_hz = v;
+    }
+    if let Some(v) = opt_f64_m(map, &key("Band1GainDb")) {
+        s.band1_gain_db = v;
+    }
+    if let Some(v) = opt_f64_m(map, &key("Band1Q")) {
+        s.band1_q = v;
+    }
+    s.band1_slope_db = opt_slope(map, &key("Band1SlopeDbPerOct"), s.band1_slope_db);
+    if let Some(v) = opt_bool_m(map, &key("LowCutEnabled")) {
+        s.low_cut_enabled = v;
+    }
+    if let Some(v) = opt_f64_m(map, &key("LowCutFrequencyHz")) {
+        s.low_cut_freq_hz = v;
+    }
+    s.low_cut_slope_db = opt_slope(map, &key("LowCutSlopeDbPerOct"), s.low_cut_slope_db);
+    if let Some(v) = opt_bool_m(map, &key("LowEnabled")) {
+        s.low_enabled = v;
+    }
+    if let Some(v) = opt_str_m(map, &key("LowType")) {
+        s.low_type = EqBandType::parse(v, EqBandType::LowShelf);
+    }
+    if let Some(v) = opt_f64_m(map, &key("LowGainDb")) {
+        s.low_gain_db = v;
+    }
+    if let Some(v) = opt_f64_m(map, &key("LowFrequencyHz")) {
+        s.low_freq_hz = v;
+    }
+    if let Some(v) = opt_f64_m(map, &key("LowQ")) {
+        s.low_q = v;
+    }
+    if let Some(v) = opt_bool_m(map, &key("LowMidEnabled")) {
+        s.low_mid_enabled = v;
+    }
+    if let Some(v) = opt_str_m(map, &key("LowMidType")) {
+        s.low_mid_type = EqBandType::parse(v, EqBandType::Peaking);
+    }
+    if let Some(v) = opt_f64_m(map, &key("LowMidGainDb")) {
+        s.low_mid_gain_db = v;
+    }
+    if let Some(v) = opt_f64_m(map, &key("LowMidFrequencyHz")) {
+        s.low_mid_freq_hz = v;
+    }
+    if let Some(v) = opt_f64_m(map, &key("LowMidQ")) {
+        s.low_mid_q = v;
+    }
+    if let Some(v) = opt_f64_m(map, &key("MidGainDb")) {
+        s.mid_gain_db = v;
+    }
+    if let Some(v) = opt_bool_m(map, &key("HighMidEnabled")) {
+        s.high_mid_enabled = v;
+    }
+    if let Some(v) = opt_str_m(map, &key("HighMidType")) {
+        s.high_mid_type = EqBandType::parse(v, EqBandType::Peaking);
+    }
+    if let Some(v) = opt_f64_m(map, &key("HighMidGainDb")) {
+        s.high_mid_gain_db = v;
+    }
+    if let Some(v) = opt_f64_m(map, &key("HighMidFrequencyHz")) {
+        s.high_mid_freq_hz = v;
+    }
+    if let Some(v) = opt_f64_m(map, &key("HighMidQ")) {
+        s.high_mid_q = v;
+    }
+    if let Some(v) = opt_bool_m(map, &key("HighEnabled")) {
+        s.high_enabled = v;
+    }
+    if let Some(v) = opt_str_m(map, &key("HighType")) {
+        s.high_type = EqBandType::parse(v, EqBandType::HighShelf);
+    }
+    if let Some(v) = opt_f64_m(map, &key("HighGainDb")) {
+        s.high_gain_db = v;
+    }
+    if let Some(v) = opt_f64_m(map, &key("HighFrequencyHz")) {
+        s.high_freq_hz = v;
+    }
+    if let Some(v) = opt_f64_m(map, &key("HighQ")) {
+        s.high_q = v;
+    }
+    if let Some(v) = opt_bool_m(map, &key("Band6Enabled")) {
+        s.band6_enabled = v;
+    }
+    if let Some(v) = opt_str_m(map, &key("Band6Type")) {
+        s.band6_type = EqBandType::parse(v, EqBandType::LowPass);
+    }
+    if let Some(v) = opt_f64_m(map, &key("Band6FrequencyHz")) {
+        s.band6_freq_hz = v;
+    }
+    if let Some(v) = opt_f64_m(map, &key("Band6GainDb")) {
+        s.band6_gain_db = v;
+    }
+    if let Some(v) = opt_f64_m(map, &key("Band6Q")) {
+        s.band6_q = v;
+    }
+    s.band6_slope_db = opt_slope(map, &key("Band6SlopeDbPerOct"), s.band6_slope_db);
+    if let Some(v) = opt_bool_m(map, &key("HighCutEnabled")) {
+        s.high_cut_enabled = v;
+    }
+    if let Some(v) = opt_f64_m(map, &key("HighCutFrequencyHz")) {
+        s.high_cut_freq_hz = v;
+    }
+    s.high_cut_slope_db = opt_slope(map, &key("HighCutSlopeDbPerOct"), s.high_cut_slope_db);
+    if !prefix.is_empty() && opt_bool_m(map, &key("Enabled")).is_none() {
+        s.enabled = s.has_non_flat_bands();
+    }
+    s
+}
+
+fn audio_ducking_from_value(value: &Value) -> Option<AudioDuckingSettings> {
+    let map = value.as_object()?;
+    let mut s = AudioDuckingSettings {
+        enabled: opt_bool_m(map, "enabled").unwrap_or(true),
+        ..AudioDuckingSettings::default()
+    };
+    if let Some(v) = opt_f64_m(map, "targetGainDb").or_else(|| opt_f64_m(map, "amountDb")) {
+        s.target_gain_db = v.clamp(-60.0, 0.0);
+    }
+    if let Some(v) = opt_f64_m(map, "thresholdDb") {
+        s.threshold_db = v.clamp(-80.0, 0.0);
+    }
+    if let Some(v) = opt_f64_m(map, "attackMs") {
+        s.attack_ms = v.clamp(1.0, 2000.0);
+    }
+    if let Some(v) = opt_f64_m(map, "releaseMs") {
+        s.release_ms = v.clamp(5.0, 5000.0);
+    }
+    if let Some(arr) = map.get("triggerTrackIds").and_then(Value::as_array) {
+        s.trigger_track_ids = arr
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_owned))
+            .collect();
+    }
+    Some(s)
+}
+
+fn parse_text_motion_effect(
+    value: &Value,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<TextMotionEffect, String> {
+    let map = value
+        .as_object()
+        .ok_or_else(|| format!("{what}: textMotion slot is not an object"))?;
+    const KEYS: &[&str] = &[
+        "presetId",
+        "durationFrames",
+        "staggerFrames",
+        "intensity",
+        "order",
+        "easing",
+        "seed",
+        "unit",
+        "offsetFrames",
+    ];
+    for k in map.keys() {
+        if !KEYS.contains(&k.as_str()) {
+            warnings.push(format!(
+                "{what}: textMotion slot has unknown field `{k}` (ignored)"
+            ));
+        }
+    }
+    let preset_str = map
+        .get("presetId")
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("{what}: textMotion slot missing `presetId`"))?;
+    let preset_id = TextMotionPresetId::parse(preset_str)
+        .ok_or_else(|| format!("{what}: unknown textMotion preset `{preset_str}`"))?;
+    let num = |k: &str, default: f64| -> Result<f64, String> {
+        match map.get(k) {
+            None | Some(Value::Null) => Ok(default),
+            Some(v) => v
+                .as_f64()
+                .ok_or_else(|| format!("{what}: textMotion `{k}` is not a number")),
+        }
+    };
+    let order = match map.get("order") {
+        None | Some(Value::Null) => TextMotionOrder::Forward,
+        Some(v) => match v.as_str() {
+            Some("forward") => TextMotionOrder::Forward,
+            Some("backward") => TextMotionOrder::Backward,
+            Some("center") => TextMotionOrder::Center,
+            Some("random") => TextMotionOrder::Random,
+            _ => return Err(format!("{what}: textMotion has unknown `order: {v}`")),
+        },
+    };
+    let easing = match map.get("easing") {
+        None | Some(Value::Null) => TextMotionEasing::EaseOut,
+        Some(v) => match v.as_str() {
+            Some("linear") => TextMotionEasing::Linear,
+            Some("ease-in") => TextMotionEasing::EaseIn,
+            Some("ease-out") => TextMotionEasing::EaseOut,
+            Some("ease-in-out") => TextMotionEasing::EaseInOut,
+            Some("overshoot") => TextMotionEasing::Overshoot,
+            _ => return Err(format!("{what}: textMotion has unknown `easing: {v}`")),
+        },
+    };
+    let unit = match map.get("unit") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(match v.as_str() {
+            Some("character") => TextMotionUnit::Character,
+            Some("word") => TextMotionUnit::Word,
+            Some("line") => TextMotionUnit::Line,
+            Some("whole-clip") => TextMotionUnit::WholeClip,
+            _ => return Err(format!("{what}: textMotion has unknown `unit: {v}`")),
+        }),
+    };
+    Ok(TextMotionEffect {
+        preset_id,
+        duration_frames: num("durationFrames", 12.0)?,
+        stagger_frames: num("staggerFrames", 3.0)?,
+        intensity: num("intensity", 1.0)?,
+        order,
+        easing,
+        seed: num("seed", 0.0)?,
+        unit,
+        offset_frames: num("offsetFrames", 0.0)?,
+    })
+}
+
+fn parse_text_motion_with_warnings(
+    map: &Map<String, Value>,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<Option<TextMotionSpec>, String> {
+    let Some(raw) = map.get("textMotion").filter(|v| !v.is_null()) else {
+        return Ok(None);
+    };
+    let obj = raw
+        .as_object()
+        .ok_or_else(|| format!("{what}: `textMotion` is not an object"))?;
+    for k in obj.keys() {
+        if !matches!(k.as_str(), "in" | "out" | "loop") {
+            warnings.push(format!(
+                "{what}: `textMotion` has unknown slot `{k}` (ignored)"
+            ));
+        }
+    }
+    let mut slot = |k: &str| -> Result<Option<TextMotionEffect>, String> {
+        match obj.get(k) {
+            None | Some(Value::Null) => Ok(None),
+            Some(v) => parse_text_motion_effect(v, what, warnings).map(Some),
+        }
+    };
+    let spec = TextMotionSpec {
+        r#in: slot("in")?,
+        out: slot("out")?,
+        r#loop: slot("loop")?,
+    };
+    if spec.r#in.is_none() && spec.out.is_none() && spec.r#loop.is_none() {
+        Ok(None)
+    } else {
+        Ok(Some(spec))
+    }
+}
+
+fn shape_style(
+    map: &Map<String, Value>,
+    what: &str,
+    live_path_vertices: Option<Vec<MaskVertex>>,
+    warnings: &mut Vec<String>,
+) -> Result<ShapeStyle, ProjectError> {
+    let shape = match string(map, "shapeType", what)? {
+        "rectangle" => MaskShapeKind::Rectangle,
+        "ellipse" => MaskShapeKind::Ellipse,
+        "circle" => MaskShapeKind::Circle,
+        "triangle" => MaskShapeKind::Triangle(match map.get("direction") {
+            None | Some(Value::Null) => TriangleDirection::Up,
+            Some(v) => match v.as_str() {
+                Some("up") => TriangleDirection::Up,
+                Some("down") => TriangleDirection::Down,
+                Some("left") => TriangleDirection::Left,
+                Some("right") => TriangleDirection::Right,
+                _ => return Err(refuse(format!("{what} has `direction: {v}`"))),
+            },
+        }),
+        "star" => MaskShapeKind::Star {
+            points: number(map, "points", what)?.unwrap_or(5.0),
+            inner_radius: number(map, "innerRadius", what)?.unwrap_or(0.5),
+        },
+        "polygon" => MaskShapeKind::Polygon {
+            points: number(map, "points", what)?.unwrap_or(6.0),
+        },
+        "heart" => MaskShapeKind::Heart,
+        "path" => MaskShapeKind::Path(parse_mask_vertices(map, what, warnings)?),
+        other => {
+            return Err(refuse(format!(
+                "{what} is a `{other}` shape, which v2 does not draw yet"
+            )));
+        }
+    };
+    let aspect_locked = match map.get("transform").and_then(Value::as_object) {
+        Some(t) => flag(t, "aspectRatioLocked", what)?.unwrap_or(true),
+        None => true,
+    };
+    let opt_hex = |key: &str| -> Result<Option<[u8; 3]>, ProjectError> {
+        match map.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(s)) if s.is_empty() => Ok(None),
+            Some(Value::String(s)) => hex_colour(s)
+                .map(Some)
+                .ok_or_else(|| refuse(format!("{what}: `{key}` `{s}` is not #rrggbb"))),
+            Some(v) => Err(refuse(format!("{what}: `{key}` {v} is not text"))),
+        }
+    };
+    let fill_color = opt_hex("fillColor")?;
+    let fill_gradient = match map.get("fillType").and_then(Value::as_str) {
+        Some("linear") => Some(ShapeLinearGradient {
+            start_color: opt_hex("gradientStartColor")?
+                .or(fill_color)
+                .unwrap_or([0x3b, 0x82, 0xf6]),
+            end_color: opt_hex("gradientEndColor")?.unwrap_or([0x8b, 0x5c, 0xf6]),
+            angle_degrees: number(map, "gradientAngle", what)?.unwrap_or(0.0),
+        }),
+        None | Some("solid") => None,
+        Some(other) => {
+            return Err(refuse(format!(
+                "{what} has `fillType: {other}`, which v2 does not draw yet"
+            )));
+        }
+    };
+    let stroke_cap = match map.get("strokeLineCap").and_then(Value::as_str) {
+        None | Some("butt") => StrokeCap::Butt,
+        Some("round") => StrokeCap::Round,
+        Some("square") => StrokeCap::Square,
+        Some(other) => return Err(refuse(format!("{what} has `strokeLineCap: {other}`"))),
+    };
+    let stroke_join = match map.get("strokeLineJoin").and_then(Value::as_str) {
+        None | Some("miter") => StrokeJoin::Miter,
+        Some("round") => StrokeJoin::Round,
+        Some("bevel") => StrokeJoin::Bevel,
+        Some(other) => return Err(refuse(format!("{what} has `strokeLineJoin: {other}`"))),
+    };
+    Ok(ShapeStyle {
+        shape,
+        corner_radius: number(map, "cornerRadius", what)?.unwrap_or(0.0),
+        aspect_locked,
+        path_closed: flag(map, "pathClosed", what)?.unwrap_or(true),
+        fill_enabled: flag(map, "fillEnabled", what)?.unwrap_or(true),
+        fill_color,
+        fill_gradient,
+        stroke_enabled: flag(map, "strokeEnabled", what)?.unwrap_or(true),
+        stroke_color: opt_hex("strokeColor")?,
+        stroke_width: number(map, "strokeWidth", what)?.unwrap_or(0.0),
+        stroke_cap,
+        stroke_join,
+        stroke_miter_limit: number(map, "strokeMiterLimit", what)?.unwrap_or(4.0),
+        trim_start: number(map, "trimPathStart", what)?.unwrap_or(0.0),
+        trim_end: number(map, "trimPathEnd", what)?.unwrap_or(100.0),
+        trim_offset: number(map, "trimPathOffset", what)?.unwrap_or(0.0),
+        taper_start_width: number(map, "taperStartWidth", what)?.unwrap_or(100.0),
+        taper_end_width: number(map, "taperEndWidth", what)?.unwrap_or(100.0),
+        taper_start_length: number(map, "taperStartLength", what)?.unwrap_or(0.0),
+        taper_end_length: number(map, "taperEndLength", what)?.unwrap_or(0.0),
+        live_path_vertices,
+    })
+}
+
+fn text_style(
+    map: &Map<String, Value>,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<TextStyle, ProjectError> {
+    let not_yet =
+        |what_it_is: &str| refuse(format!("{what} {what_it_is}, which v2 does not draw yet"));
+    let text = |key: &str| -> Result<Option<&str>, ProjectError> {
+        match map.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(v)) => Ok(Some(v.as_str())),
+            Some(v) => Err(refuse(format!("{what}: `{key}` is {v}, not text"))),
+        }
+    };
+    let colour = |key: &str, default: [u8; 3]| -> Result<Option<[u8; 3]>, ProjectError> {
+        match map.get(key) {
+            None | Some(Value::Null) => Ok(if key == "color" { Some(default) } else { None }),
+            Some(v) => v.as_str().and_then(hex_colour).map(Some).ok_or_else(|| {
+                refuse(format!(
+                    "{what}: `{key}` {v} is not #rrggbb, which v2 does not read yet"
+                ))
+            }),
+        }
+    };
+    let motion = parse_text_motion_with_warnings(map, what, warnings).map_err(refuse)?;
+    let inline = match text("spanLayout")? {
+        None | Some("stack") => false,
+        Some("inline") => true,
+        Some(other) => {
+            return Err(refuse(format!(
+                "{what} has `spanLayout: {other}`, which 0.1.11 does not have"
+            )));
+        }
+    };
+    let shadow = match map.get("textShadow") {
+        None | Some(Value::Null) => None,
+        Some(v) => {
+            let s = object(v, what)?;
+            warn_unknown_keys(s, &["offsetX", "offsetY", "blur", "color"], what, warnings);
+            let n = |key: &str| number(s, key, what).map(|v| v.unwrap_or(0.0));
+            let (offset_x, offset_y, blur) = (n("offsetX")?, n("offsetY")?, n("blur")?);
+            if blur.is_nan() || blur < 0.0 {
+                return Err(not_yet(&format!("has a shadow blur of {blur}")));
+            }
+            let color = s
+                .get("color")
+                .and_then(Value::as_str)
+                .and_then(hex_colour_alpha)
+                .ok_or_else(|| {
+                    refuse(format!(
+                        "{what}: the shadow's colour is not #rrggbb or #rrggbbaa, which v2 does not read yet"
+                    ))
+                })?;
+            Some(TextShadow {
+                offset_x,
+                offset_y,
+                blur,
+                color,
+            })
+        }
+    };
+    let stroke = match map.get("stroke") {
+        None | Some(Value::Null) => None,
+        Some(v) => {
+            let s = object(v, what)?;
+            warn_unknown_keys(s, &["width", "color"], what, warnings);
+            let width = number(s, "width", what)?.unwrap_or(0.0);
+            if width < 0.0 {
+                return Err(refuse(format!(
+                    "{what}: the stroke's width {width} is negative, which 0.1.11 does not write"
+                )));
+            }
+            let color = s.get("color").and_then(Value::as_str).and_then(hex_colour);
+            match (width > 0.0, color) {
+                (false, _) => None,
+                (true, Some(c)) => Some((width, c)),
+                (true, None) => {
+                    return Err(refuse(format!(
+                        "{what}: the stroke's colour is not #rrggbb, which v2 does not read yet"
+                    )));
+                }
+            }
+        }
+    };
+    let unknown = |key: &str, value: &str| {
+        refuse(format!(
+            "{what} has `{key}: {value}`, which 0.1.11 does not have"
+        ))
+    };
+    let weight = |name: &str| -> Result<u16, ProjectError> {
+        Ok(match name {
+            "normal" => 400,
+            "medium" => 500,
+            "semibold" => 600,
+            "bold" => 700,
+            other => return Err(unknown("fontWeight", other)),
+        })
+    };
+    let resolve_family = |raw: &str| -> String {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            "Inter".to_owned()
+        } else {
+            trimmed.to_owned()
+        }
+    };
+    let family = resolve_family(text("fontFamily")?.unwrap_or("Inter"));
+    let style_name = |name: &str| -> Result<bool, ProjectError> {
+        match name {
+            "normal" => Ok(false),
+            "italic" => Ok(true),
+            other => Err(unknown("fontStyle", other)),
+        }
+    };
+    let italic = style_name(text("fontStyle")?.unwrap_or("normal"))?;
+    let font_size = number(map, "fontSize", what)?.unwrap_or(60.0);
+    let font_weight = weight(text("fontWeight")?.unwrap_or("normal"))?;
+    let color = colour("color", [255, 255, 255])?.unwrap_or([255, 255, 255]);
+    let letter_spacing = number(map, "letterSpacing", what)?.unwrap_or(0.0);
+    let underline = flag(map, "underline", what)? == Some(true);
+    let item_text = text("text")?.unwrap_or_default().to_owned();
+    let resolve =
+        |span: Option<&Map<String, Value>>, own_text: String| -> Result<Span, ProjectError> {
+            let field = |key: &str| -> Result<Option<&Value>, ProjectError> {
+                Ok(span.and_then(|s| s.get(key)).filter(|v| !v.is_null()))
+            };
+            let span_text = |key: &str| -> Result<Option<&str>, ProjectError> {
+                match field(key)? {
+                    None => Ok(None),
+                    Some(Value::String(v)) => Ok(Some(v.as_str())),
+                    Some(v) => Err(refuse(format!("{what}: a span's `{key}` is {v}, not text"))),
+                }
+            };
+            let span_number = |key: &str| -> Result<Option<f64>, ProjectError> {
+                match field(key)? {
+                    None => Ok(None),
+                    Some(v) => v
+                        .as_f64()
+                        .map(Some)
+                        .ok_or_else(|| refuse(format!("{what}: a span's `{key}` is not a number"))),
+                }
+            };
+            let span_family = match span_text("fontFamily")? {
+                Some(name) => resolve_family(name),
+                None => family.clone(),
+            };
+            let span_italic = match span_text("fontStyle")? {
+                Some(name) => style_name(name)?,
+                None => italic,
+            };
+            let size = span_number("fontSize")?.unwrap_or(font_size);
+            if size.is_nan() || size <= 0.0 {
+                return Err(not_yet(&format!("is {size} px")));
+            }
+            let span_weight = match span_text("fontWeight")? {
+                Some(name) => weight(name)?,
+                None => font_weight,
+            };
+            let span_color = match field("color")? {
+                None => color,
+                Some(v) => v.as_str().and_then(hex_colour).ok_or_else(|| {
+                    refuse(format!(
+                        "{what}: a span's colour {v} is not #rrggbb, which v2 does not read yet"
+                    ))
+                })?,
+            };
+            let span_underline = match field("underline")? {
+                None => underline,
+                Some(v) => v.as_bool().ok_or_else(|| {
+                    refuse(format!("{what}: a span's `underline` is not true or false"))
+                })?,
+            };
+            Ok(Span {
+                text: own_text,
+                font: Font {
+                    family: span_family,
+                    size,
+                    weight: span_weight,
+                    italic: span_italic,
+                },
+                letter_spacing: span_number("letterSpacing")?.unwrap_or(letter_spacing),
+                color: span_color,
+                underline: span_underline,
+                own_size: span_number("fontSize")?.is_some(),
+            })
+        };
+    let mut spans = Vec::new();
+    if let Some(list) = map.get("textSpans").filter(|v| !v.is_null()) {
+        for entry in list
+            .as_array()
+            .ok_or_else(|| refuse(format!("{what}'s `textSpans` is not a list")))?
+        {
+            let s = object(entry, what)?;
+            warn_unknown_keys(
+                s,
+                &[
+                    "text",
+                    "fontSize",
+                    "fontFamily",
+                    "fontWeight",
+                    "fontStyle",
+                    "underline",
+                    "color",
+                    "letterSpacing",
+                ],
+                what,
+                warnings,
+            );
+            if let Some(own) = s.get("text").and_then(Value::as_str) {
+                spans.push(resolve(Some(s), own.to_owned())?);
+            }
+        }
+    }
+    if spans.is_empty() {
+        spans.push(resolve(None, item_text.clone())?);
+    }
+    let align = match text("textAlign")?.unwrap_or("center") {
+        "left" => HAlign::Left,
+        "right" => HAlign::Right,
+        "center" => HAlign::Center,
+        other => return Err(unknown("textAlign", other)),
+    };
+    let vertical = match text("verticalAlign")?.unwrap_or("middle") {
+        "top" => VAlign::Top,
+        "bottom" => VAlign::Bottom,
+        "middle" => VAlign::Middle,
+        other => return Err(unknown("verticalAlign", other)),
+    };
+    let background = colour("backgroundColor", [0, 0, 0])?;
+    let background_radius = number(map, "backgroundRadius", what)?
+        .unwrap_or(0.0)
+        .max(0.0);
+    Ok(TextStyle {
+        text: item_text,
+        font_size,
+        font_family: family,
+        font_weight,
+        color,
+        letter_spacing,
+        line_height: number(map, "lineHeight", what)?.unwrap_or(1.2),
+        align,
+        vertical,
+        padding: number(map, "textPadding", what)?.unwrap_or(16.0).max(0.0),
+        background,
+        background_radius,
+        underline,
+        stroke,
+        shadow,
+        spans,
+        inline,
+        preset: text("textStylePresetId")?.is_some(),
+        motion,
+    })
+}
+
+fn subtitle_segment(
+    map: &Map<String, Value>,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<SubtitleSegment, ProjectError> {
+    let base = text_style(map, what, warnings)?;
+    let family = if base.font_family.is_empty() {
+        "Inter".to_owned()
+    } else {
+        base.font_family.clone()
+    };
+    let italic = base.spans.first().is_some_and(|s| s.font.italic);
+    let mut cues = Vec::new();
+    if let Some(list) = map.get("cues").and_then(Value::as_array) {
+        for entry in list {
+            let obj = object(entry, &format!("{what}'s cue"))?;
+            let start = required_number(obj, "startSeconds", what)?;
+            let end = required_number(obj, "endSeconds", what)?;
+            let text = obj
+                .get("text")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned();
+            cues.push(SubtitleCue {
+                start_seconds: start,
+                end_seconds: end,
+                text,
+            });
+        }
+    }
+    Ok(SubtitleSegment {
+        cues,
+        font_family: family,
+        font_size: base.font_size,
+        font_weight: base.font_weight,
+        italic,
+        underline: base.underline,
+        color: base.color,
+        background: base.background,
+        background_radius: base.background_radius,
+        align: base.align,
+        vertical: base.vertical,
+        line_height: base.line_height,
+        letter_spacing: base.letter_spacing,
+        padding: base.padding,
+        stroke: base.stroke,
+        shadow: base.shadow,
+    })
+}
+
+fn audio_item(
+    map: &Map<String, Value>,
+    id: String,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<AudioItem, ProjectError> {
+    for key in ["speedCurve", "sourceFrameOffset"] {
+        if map.get(key).is_some_and(|v| !v.is_null()) {
+            return Err(refuse(format!(
+                "{what} has `{key}`, which v2 does not mix yet"
+            )));
+        }
+    }
+    let filtered: Map<String, Value> = map
+        .iter()
+        .filter(|(k, _)| !k.starts_with("audioEq"))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    warn_unknown_keys(&filtered, AUDIO_ITEM_KEYS, what, warnings);
+
+    let speed = match number(map, "speed", what)? {
+        Some(v) if !(v.is_finite() && v > 0.0) => {
+            return Err(refuse(format!("{what} has invalid `speed: {v}`")));
+        }
+        Some(v) => v.clamp(0.1, 16.0),
+        None => 1.0,
+    };
+    let is_reversed = flag(map, "isReversed", what)?.unwrap_or(false);
+    let pitch_semitones = number(map, "audioPitchSemitones", what)?.unwrap_or(0.0)
+        + number(map, "audioPitchCents", what)?.unwrap_or(0.0) / 100.0;
+    let eq = audio_eq_from_item_map(map);
+    let ducking = map
+        .get("audioDucking")
+        .filter(|v| !v.is_null())
+        .and_then(audio_ducking_from_value);
+    let start = match number(map, "sourceStart", what)? {
+        Some(v) => v,
+        None => number(map, "trimStart", what)?.unwrap_or(0.0),
+    };
+    if !start.is_finite() || start < 0.0 {
+        return Err(refuse(format!(
+            "{what} starts at negative source frame {start}"
+        )));
+    }
+    let fade = |side: &str| -> Result<(f64, f64, f64), ProjectError> {
+        Ok((
+            number(map, &format!("audioFade{side}"), what)?.unwrap_or(0.0),
+            number(map, &format!("audioFade{side}Curve"), what)?.unwrap_or(0.0),
+            number(map, &format!("audioFade{side}CurveX"), what)?.unwrap_or(0.52),
+        ))
+    };
+    let composition_id = map
+        .get("compositionId")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    let media_id = if composition_id.is_some() {
+        map.get("mediaId")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string()
+    } else {
+        string(map, "mediaId", what)?.to_string()
+    };
+    Ok(AudioItem {
+        track_id: string(map, "trackId", what)?.to_string(),
+        media_id,
+        composition_id,
+        from: whole_frames(map, "from", what)?,
+        duration_in_frames: whole_frames(map, "durationInFrames", what)?,
+        source_start: start.floor() as i64,
+        source_start_exact: start,
+        source_fps: number(map, "sourceFps", what)?,
+        volume: number(map, "volume", what)?.unwrap_or(0.0),
+        fade_in: fade("In")?,
+        fade_out: fade("Out")?,
+        speed,
+        is_reversed,
+        pitch_semitones,
+        eq,
+        ducking,
+        metadata: opt_metadata(map),
+        id,
+    })
+}
+
+fn fade_seconds(map: &Map<String, Value>, key: &str, what: &str) -> Result<f64, ProjectError> {
+    match number(map, key, what)? {
+        None => Ok(0.0),
+        Some(v) if v.is_finite() && v >= 0.0 => Ok(v),
+        Some(v) => Err(refuse(format!(
+            "{what}: `{key}` is {v}, not a non-negative number"
+        ))),
+    }
+}
+
+fn parse_stabilization(
+    value: Option<&Value>,
+    what: &str,
+) -> Result<Option<StabilizationSettings>, ProjectError> {
+    let Some(v) = value.filter(|v| !v.is_null()) else {
+        return Ok(None);
+    };
+    let obj = object(v, &format!("{what}'s `stabilization`"))?;
+    let enabled = flag(obj, "enabled", what)?.unwrap_or(false);
+    let method = match obj.get("method") {
+        None | Some(Value::Null) => "Default".to_string(),
+        Some(Value::String(s)) if !s.is_empty() => s.clone(),
+        Some(other) => {
+            return Err(refuse(format!(
+                "{what} has invalid `stabilization.method: {other}`, expected non-empty string"
+            )));
+        }
+    };
+    let mut params = BTreeMap::new();
+    if let Some(p) = obj.get("params").filter(|v| !v.is_null()) {
+        let p_obj = object(p, &format!("{what}'s `stabilization.params`"))?;
+        for (k, val) in p_obj {
+            if let Some(num) = val.as_f64().filter(|n| n.is_finite()) {
+                params.insert(k.clone(), num);
+            } else if let Some(b) = val.as_bool() {
+                params.insert(k.clone(), if b { 1.0 } else { 0.0 });
+            } else if !val.is_null() {
+                return Err(refuse(format!(
+                    "{what} has invalid `stabilization.params.{k}`: {val}"
+                )));
+            }
+        }
+    }
+    let finite_or = |key: &str, default: f64| -> Result<f64, ProjectError> {
+        match number(obj, key, what)? {
+            Some(n) if n.is_finite() => Ok(n),
+            Some(n) => Err(refuse(format!(
+                "{what} has non-finite `stabilization.{key}`: {n}"
+            ))),
+            None => Ok(default),
+        }
+    };
+    let fov = finite_or("fov", 1.0)?;
+    let horizon_lock_percent = finite_or("horizonLockPercent", 0.0)?;
+    let horizon_lock_roll = finite_or("horizonLockRoll", 0.0)?;
+    let adaptive_zoom_seconds = finite_or("adaptiveZoomSeconds", 4.0)?;
+    let framing_x = number(obj, "framingX", what)?;
+    let framing_y = number(obj, "framingY", what)?;
+    let lens_profile = match obj.get("lensProfile") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(s)) if !s.is_empty() => Some(s.clone()),
+        Some(Value::String(_)) => None,
+        Some(other) => {
+            return Err(refuse(format!(
+                "{what} has invalid `stabilization.lensProfile`: {other}"
+            )));
+        }
+    };
+    Ok(Some(StabilizationSettings {
+        enabled,
+        method,
+        params,
+        fov,
+        horizon_lock_percent,
+        horizon_lock_roll,
+        adaptive_zoom_seconds,
+        framing_x,
+        framing_y,
+        lens_profile,
+    }))
+}
+
+fn parse_shadow_removal(
+    value: Option<&Value>,
+    what: &str,
+) -> Result<(Vec<ShadowPiece>, Vec<ShadowRange>), ProjectError> {
+    let Some(v) = value.filter(|v| !v.is_null()) else {
+        return Ok((Vec::new(), Vec::new()));
+    };
+    let obj = object(v, &format!("{what}'s `shadowRemoval`"))?;
+    let mut pieces = Vec::new();
+    if let Some(pieces_val) = obj.get("pieces").filter(|v| !v.is_null()) {
+        let arr = pieces_val
+            .as_array()
+            .ok_or_else(|| refuse(format!("{what}'s `shadowRemoval.pieces` must be a list")))?;
+        pieces.reserve(arr.len());
+        for (i, entry) in arr.iter().enumerate() {
+            let p_what = format!("{what}'s `shadowRemoval.pieces[{i}]`");
+            let p = object(entry, &p_what)?;
+            let start_frame = whole_frames(p, "startFrame", &p_what)?;
+            if start_frame < 0 {
+                return Err(refuse(format!(
+                    "{p_what}: `startFrame` must be non-negative"
+                )));
+            }
+            let frames = whole_frames(p, "frames", &p_what)?;
+            if frames < 1 {
+                return Err(refuse(format!("{p_what}: `frames` must be positive")));
+            }
+            let job_id = p
+                .get("jobId")
+                .or_else(|| p.get("id"))
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            let path = p
+                .get("path")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned);
+            let file_name = p
+                .get("fileName")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned);
+            pieces.push(ShadowPiece {
+                job_id,
+                start_frame,
+                frames,
+                file_name,
+                path,
+            });
+        }
+    }
+    let mut ranges = Vec::new();
+    if let Some(ranges_val) = obj.get("ranges").filter(|v| !v.is_null()) {
+        let arr = ranges_val
+            .as_array()
+            .ok_or_else(|| refuse(format!("{what}'s `shadowRemoval.ranges` must be a list")))?;
+        ranges.reserve(arr.len());
+        for (i, entry) in arr.iter().enumerate() {
+            let r_what = format!("{what}'s `shadowRemoval.ranges[{i}]`");
+            let r = object(entry, &r_what)?;
+            let start_frame = whole_frames(r, "startFrame", &r_what)?;
+            if start_frame < 0 {
+                return Err(refuse(format!(
+                    "{r_what}: `startFrame` must be non-negative"
+                )));
+            }
+            let end_frame = whole_frames(r, "endFrame", &r_what)?;
+            let job_id = r
+                .get("jobId")
+                .or_else(|| r.get("id"))
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            if end_frame > start_frame && !job_id.is_empty() {
+                ranges.push(ShadowRange {
+                    job_id,
+                    start_frame,
+                    end_frame,
+                });
+            }
+        }
+    }
+    Ok((pieces, ranges))
+}
+
+fn parse_speed_curve(
+    value: Option<&Value>,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<Option<SpeedCurve>, ProjectError> {
+    let Some(v) = value.filter(|v| !v.is_null()) else {
+        return Ok(None);
+    };
+    let s_what_root = format!("{what}'s `speedCurve`");
+    let obj = object(v, &s_what_root)?;
+    warn_unknown_keys(obj, &["keys"], &s_what_root, warnings);
+    let keys_val = obj
+        .get("keys")
+        .and_then(Value::as_array)
+        .ok_or_else(|| refuse(format!("{what}'s `speedCurve` must have a `keys` list")))?;
+    let mut keys = Vec::with_capacity(keys_val.len());
+    for (i, entry) in keys_val.iter().enumerate() {
+        let k_what = format!("{what}'s `speedCurve.keys[{i}]`");
+        let k = object(entry, &k_what)?;
+        warn_unknown_keys(
+            k,
+            &["frame", "speed", "ease", "easeSlice"],
+            &k_what,
+            warnings,
+        );
+        let frame = whole_frames(k, "frame", &k_what)?;
+        let speed = required_number(k, "speed", &k_what)?;
+        let ease = match k.get("ease").filter(|v| !v.is_null()) {
+            None => None,
+            Some(Value::String(s)) => Some(
+                Ease::parse(s)
+                    .ok_or_else(|| refuse(format!("{k_what} has unknown `ease: {s}`")))?,
+            ),
+            Some(other) => {
+                return Err(refuse(format!("{k_what} has invalid `ease`: {other}")));
+            }
+        };
+        let ease_slice = match k.get("easeSlice").filter(|v| !v.is_null()) {
+            None => None,
+            Some(s_val) => {
+                let s_what = format!("{k_what}'s `easeSlice`");
+                let s_obj = object(s_val, &s_what)?;
+                warn_unknown_keys(
+                    s_obj,
+                    &["offset", "length", "from", "to"],
+                    &s_what,
+                    warnings,
+                );
+                Some(EaseSlice {
+                    offset: whole_frames(s_obj, "offset", &s_what)?,
+                    length: whole_frames(s_obj, "length", &s_what)?,
+                    from: required_number(s_obj, "from", &s_what)?,
+                    to: required_number(s_obj, "to", &s_what)?,
+                })
+            }
+        };
+        keys.push(SpeedKey {
+            frame,
+            speed,
+            ease,
+            ease_slice,
+        });
+    }
+    SpeedCurve::new(keys)
+        .map(Some)
+        .map_err(|e| refuse(format!("{what}'s `speedCurve` is invalid: {}", e.0)))
+}
+
+fn parse_motion_blur(
+    value: Option<&Value>,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<Option<MotionBlurSpec>, ProjectError> {
+    let Some(v) = value.filter(|v| !v.is_null()) else {
+        return Ok(None);
+    };
+    let mb_what = format!("{what}'s `motionBlur`");
+    let obj = object(v, &mb_what)?;
+    warn_unknown_keys(
+        obj,
+        &[
+            "shutterDegrees",
+            "smoothSlowMotion",
+            "blendSlowMotion",
+            "flowDetail",
+            "flowEdges",
+        ],
+        &mb_what,
+        warnings,
+    );
+    let shutter_degrees = required_number(obj, "shutterDegrees", &mb_what)?;
+    if !shutter_degrees.is_finite() || !(0.0..=360.0).contains(&shutter_degrees) {
+        return Err(refuse(format!(
+            "{what}'s `motionBlur.shutterDegrees` must be in 0..=360, got {shutter_degrees}"
+        )));
+    }
+    let smooth_slow_motion = match obj.get("smoothSlowMotion").filter(|v| !v.is_null()) {
+        None => match flag(obj, "blendSlowMotion", &mb_what)? {
+            Some(true) => Some(SmoothSlowMotion::Blend),
+            _ => None,
+        },
+        Some(Value::String(s)) => match s.as_str() {
+            "blend" => Some(SmoothSlowMotion::Blend),
+            "optical-flow" => Some(SmoothSlowMotion::OpticalFlow),
+            _ => {
+                return Err(refuse(format!(
+                    "{what}'s `motionBlur.smoothSlowMotion` is unknown: {s}"
+                )));
+            }
+        },
+        Some(other) => {
+            return Err(refuse(format!(
+                "{what} has invalid `motionBlur.smoothSlowMotion`: {other}"
+            )));
+        }
+    };
+    let high_detail = match obj.get("flowDetail").filter(|v| !v.is_null()) {
+        None => false,
+        Some(Value::String(s)) => match s.as_str() {
+            "normal" => false,
+            "high" => true,
+            _ => {
+                return Err(refuse(format!(
+                    "{what}'s `motionBlur.flowDetail` must be normal or high, got {s}"
+                )));
+            }
+        },
+        Some(other) => {
+            return Err(refuse(format!(
+                "{what} has invalid `motionBlur.flowDetail`: {other}"
+            )));
+        }
+    };
+    let nearest_edges = match obj.get("flowEdges").filter(|v| !v.is_null()) {
+        None => false,
+        Some(Value::String(s)) => match s.as_str() {
+            "mix" => false,
+            "nearest" => true,
+            _ => {
+                return Err(refuse(format!(
+                    "{what}'s `motionBlur.flowEdges` must be mix or nearest, got {s}"
+                )));
+            }
+        },
+        Some(other) => {
+            return Err(refuse(format!(
+                "{what} has invalid `motionBlur.flowEdges`: {other}"
+            )));
+        }
+    };
+    Ok(Some(MotionBlurSpec {
+        shutter_degrees,
+        smooth_slow_motion,
+        high_detail,
+        nearest_edges,
+    }))
+}
+
+fn parse_source_frame_offset(
+    value: Option<&Value>,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<Option<crate::timeline::position::Remainder>, ProjectError> {
+    let Some(v) = value.filter(|v| !v.is_null()) else {
+        return Ok(None);
+    };
+    let s_what = format!("{what}'s `sourceFrameOffset`");
+    let obj = object(v, &s_what)?;
+    warn_unknown_keys(obj, &["num", "den"], &s_what, warnings);
+    let num = whole_frames(obj, "num", &s_what)?;
+    let den = whole_frames(obj, "den", &s_what)?;
+    if den < 1 || num < 0 || num >= den {
+        return Err(refuse(format!(
+            "{s_what} must have 0 <= num < den and den >= 1, got {num}/{den}"
+        )));
+    }
+    Ok((num > 0).then_some(crate::timeline::position::Remainder { num, den }))
+}
+
+fn video_content(
+    map: &Map<String, Value>,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<Content, ProjectError> {
+    let remainder = parse_source_frame_offset(map.get("sourceFrameOffset"), what, warnings)?;
+    let speed_curve = parse_speed_curve(map.get("speedCurve"), what, warnings)?;
+    let motion_blur = parse_motion_blur(map.get("motionBlur"), what, warnings)?;
+    let stabilization = parse_stabilization(map.get("stabilization"), what)?;
+    let (shadow_pieces, shadow_ranges) = parse_shadow_removal(map.get("shadowRemoval"), what)?;
+    let input_color = match map.get("inputColor") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(s)) if s == "none" || s.is_empty() => None,
+        Some(Value::String(s)) => Some(s.clone()),
+        Some(v) => {
+            return Err(refuse(format!(
+                "{what} has invalid `inputColor: {v}`, expected string"
+            )));
+        }
+    };
+    let look = match map.get("look") {
+        None | Some(Value::Null) => None,
+        Some(Value::Object(obj)) => {
+            let id = match obj.get("id") {
+                Some(Value::String(s)) if !s.is_empty() => s.clone(),
+                _ => {
+                    return Err(refuse(format!(
+                        "{what}'s `look` must have a non-empty string `id`"
+                    )));
+                }
+            };
+            let intensity = match obj.get("intensity").or_else(|| obj.get("blend")) {
+                None | Some(Value::Null) => 1.0,
+                Some(Value::Number(n)) => {
+                    let v = n.as_f64().unwrap_or(1.0);
+                    if !v.is_finite() {
+                        return Err(refuse(format!("{what}'s `look.intensity` is not finite")));
+                    }
+                    v.clamp(0.0, 1.0)
+                }
+                Some(v) => {
+                    return Err(refuse(format!("{what} has invalid `look.intensity: {v}`")));
+                }
+            };
+            let blue_fastest = obj.get("blueFastest").and_then(Value::as_bool) == Some(true)
+                || obj.get("entryOrder").and_then(Value::as_str) == Some("blue-fastest");
+            let cube = match obj.get("cube") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(text)) => {
+                    if let Err(err) = crate::cube::parse_cube(text, blue_fastest) {
+                        return Err(refuse(format!(
+                            "{what} has invalid `.cube` in `look`: {err}"
+                        )));
+                    }
+                    Some(text.clone())
+                }
+                Some(v) => return Err(refuse(format!("{what} has invalid `look.cube: {v}`"))),
+            };
+            Some(ClipLook {
+                id,
+                intensity,
+                cube,
+                blue_fastest,
+            })
+        }
+        Some(v) => {
+            return Err(refuse(format!(
+                "{what} has invalid `look: {v}`, expected object"
+            )));
+        }
+    };
+    if flag(map, "isReversed", what)? == Some(true) {
+        return Err(refuse(format!(
+            "{what} is reversed, which v2 does not draw yet"
+        )));
+    }
+    let positive = |key: &str| -> Result<Option<f64>, ProjectError> {
+        match number(map, key, what)? {
+            Some(v) if !(v.is_finite() && v > 0.0) => Err(refuse(format!(
+                "{what}: `{key}` is {v}, not a positive number"
+            ))),
+            v => Ok(v),
+        }
+    };
+    let from = whole_frames(map, "from", what)?;
+    let duration = whole_frames(map, "durationInFrames", what)?;
+    let source_start = number(map, "sourceStart", what)?;
+    let span_source_start = match source_start {
+        Some(v) => v,
+        None => match number(map, "trimStart", what)? {
+            Some(v) => v,
+            None => number(map, "offset", what)?.unwrap_or(0.0),
+        },
+    };
+    let source_fps = positive("sourceFps")?;
+    let clip = VideoClip {
+        timing: ClipTiming {
+            curve_kind: true,
+            source_start: Some(span_source_start),
+            source_end: number(map, "sourceEnd", what)?,
+            source_rate: source_fps.map(to_rate),
+            speed: positive("speed")?,
+            speed_curve,
+            remainder,
+            duration_in_frames: Some(duration as f64),
+            ..Default::default()
+        },
+        from,
+        span_from: from,
+        span_source_start,
+        duration_in_frames: duration as f64,
+        source_fps,
+        source_duration: number(map, "sourceDuration", what)?,
+    };
+    let embedded_muted = flag(map, "embeddedAudioMuted", what)? == Some(true);
+    let has_src = map
+        .get("src")
+        .and_then(Value::as_str)
+        .is_some_and(|s| !s.is_empty());
+    let volume = number(map, "volume", what)?.unwrap_or(0.0);
+    let speaks = !embedded_muted && has_src && volume > -59.9;
+    let fade = |side: &str| -> Result<(f64, f64, f64), ProjectError> {
+        Ok((
+            number(map, &format!("audioFade{side}"), what)?.unwrap_or(0.0),
+            number(map, &format!("audioFade{side}Curve"), what)?.unwrap_or(0.0),
+            number(map, &format!("audioFade{side}CurveX"), what)?.unwrap_or(0.52),
+        ))
+    };
+    let pitch_semitones = number(map, "audioPitchSemitones", what)?.unwrap_or(0.0)
+        + number(map, "audioPitchCents", what)?.unwrap_or(0.0) / 100.0;
+    let embedded_audio = EmbeddedAudio {
+        muted: embedded_muted,
+        has_src,
+        volume,
+        fade_in: fade("In")?,
+        fade_out: fade("Out")?,
+        speed: clip.timing.speed.unwrap_or(1.0),
+        is_reversed: false,
+        pitch_semitones,
+        source_start_exact: span_source_start.max(0.0),
+        source_fps,
+        eq: audio_eq_from_item_map(map),
+        ducking: map
+            .get("audioDucking")
+            .filter(|v| !v.is_null())
+            .and_then(audio_ducking_from_value),
+    };
+    Ok(Content::Video {
+        media_id: string(map, "mediaId", what)?.to_string(),
+        clip,
+        speaks,
+        embedded_audio: Box::new(embedded_audio),
+        input_color,
+        look,
+        stabilization: stabilization.map(Box::new),
+        motion_blur,
+        shadow_pieces,
+        shadow_ranges,
+    })
+}
+
+fn lottie_content(map: &Map<String, Value>, what: &str) -> Result<Content, ProjectError> {
+    for key in ["animationId", "themeId"] {
+        if map.get(key).is_some_and(|v| !v.is_null()) {
+            return Err(refuse(format!(
+                "{what} is a Lottie with `{key}`, which v2 does not draw yet"
+            )));
+        }
+    }
+    for key in ["textOverrides", "colorOverrides", "slotOverrides"] {
+        if map
+            .get(key)
+            .is_some_and(|v| v.as_object().is_none_or(|o| !o.is_empty()))
+        {
+            return Err(refuse(format!(
+                "{what} is a Lottie with `{key}`, which v2 does not draw yet"
+            )));
+        }
+    }
+    let loop_mode = match map.get("loopMode") {
+        None | Some(Value::Null) => LoopMode::Loop,
+        Some(v) => match v.as_str() {
+            Some("loop") => LoopMode::Loop,
+            Some("pingpong") => LoopMode::PingPong,
+            _ => {
+                return Err(refuse(format!(
+                    "{what} has `loopMode: {v}`, which 0.1.11 does not have"
+                )));
+            }
+        },
+    };
+    let required = |key: &str| {
+        number(map, key, what)?.ok_or_else(|| refuse(format!("{what} is a Lottie without `{key}`")))
+    };
+    Ok(Content::Lottie {
+        media_id: string(map, "mediaId", what)?.to_string(),
+        timing: LottieTiming {
+            total_frames: required("totalFrames")?,
+            frame_rate: required("frameRate")?,
+            speed: number(map, "speed", what)?.unwrap_or(1.0),
+            looped: flag(map, "loop", what)?.unwrap_or(true),
+            reversed: flag(map, "reversed", what)?.unwrap_or(false),
+            loop_mode,
+            segment_start: number(map, "segmentStart", what)?,
+            segment_end: number(map, "segmentEnd", what)?,
+        },
+    })
+}
+
+fn composition_content(map: &Map<String, Value>, what: &str) -> Result<Content, ProjectError> {
+    let size = |key: &str| -> Result<f64, ProjectError> {
+        let v = required_number(map, key, what)?;
+        if v.fract() != 0.0 || v < 1.0 {
+            return Err(refuse(format!(
+                "{what}: `{key}` {v} is not a whole size, which v2 does not draw yet"
+            )));
+        }
+        Ok(v)
+    };
+    if !empty_overrides(map.get("compositionControlOverrides")) {
+        return Err(refuse(format!(
+            "{what} overrides its composition's controls, which v2 does not draw yet"
+        )));
+    }
+    let start = ["sourceStart", "trimStart", "offset"]
+        .iter()
+        .find_map(|k| number(map, k, what).transpose())
+        .transpose()?
+        .unwrap_or(0.0);
+    if start.fract() != 0.0 {
+        return Err(refuse(format!(
+            "{what} starts its composition at the frame {start}, not a whole frame"
+        )));
+    }
+    Ok(Content::Composition {
+        id: string(map, "compositionId", what)?.to_string(),
+        width: size("compositionWidth")?,
+        height: size("compositionHeight")?,
+        source_start: start as i64,
+        speed: number(map, "speed", what)?.unwrap_or(1.0),
+        source_fps: number(map, "sourceFps", what)?,
+    })
+}
+
+fn mask(
+    map: &Map<String, Value>,
+    id: String,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<MaskLayer, ProjectError> {
+    warn_unknown_keys(map, MASK_KEYS, what, warnings);
+    if flag(map, "isMask", what)? != Some(true) {
+        return Err(refuse(format!(
+            "{what} is a shape that draws, which v2 does not draw yet"
+        )));
+    }
+    let shape = match string(map, "shapeType", what)? {
+        "rectangle" => MaskShapeKind::Rectangle,
+        "ellipse" => MaskShapeKind::Ellipse,
+        "circle" => MaskShapeKind::Circle,
+        "triangle" => MaskShapeKind::Triangle(match map.get("direction") {
+            None | Some(Value::Null) => TriangleDirection::Up,
+            Some(v) => match v.as_str() {
+                Some("up") => TriangleDirection::Up,
+                Some("down") => TriangleDirection::Down,
+                Some("left") => TriangleDirection::Left,
+                Some("right") => TriangleDirection::Right,
+                _ => return Err(refuse(format!("{what} has `direction: {v}`"))),
+            },
+        }),
+        "star" => MaskShapeKind::Star {
+            points: number(map, "points", what)?.unwrap_or(5.0),
+            inner_radius: number(map, "innerRadius", what)?.unwrap_or(0.5),
+        },
+        "polygon" => MaskShapeKind::Polygon {
+            points: number(map, "points", what)?.unwrap_or(6.0),
+        },
+        "heart" => MaskShapeKind::Heart,
+        "path" => MaskShapeKind::Path(parse_mask_vertices(map, what, warnings)?),
+        other => {
+            return Err(refuse(format!(
+                "{what} is a {other} mask, which v2 does not draw yet"
+            )));
+        }
+    };
+    let aspect_locked = match map.get("transform").and_then(Value::as_object) {
+        Some(t) => flag(t, "aspectRatioLocked", what)?.unwrap_or(true),
+        None => true,
+    };
+    let clip = match map.get("maskType") {
+        None | Some(Value::Null) => true,
+        Some(v) => match v.as_str() {
+            Some("clip") => true,
+            Some("alpha") => false,
+            _ => return Err(refuse(format!("{what} has `maskType: {v}`"))),
+        },
+    };
+    let boolean_mode = match map.get("maskMode") {
+        None | Some(Value::Null) => MaskBooleanMode::Add,
+        Some(v) => match v.as_str() {
+            Some("add") => MaskBooleanMode::Add,
+            Some("subtract") => MaskBooleanMode::Subtract,
+            Some("intersect") => MaskBooleanMode::Intersect,
+            Some("difference") => MaskBooleanMode::Difference,
+            _ => return Err(refuse(format!("{what} has unknown `maskMode: {v}`"))),
+        },
+    };
+    let expansion = number(map, "maskExpansion", what)?.unwrap_or(0.0);
+    let feather = if clip {
+        0.0
+    } else {
+        number(map, "maskFeather", what)?.unwrap_or(0.0).max(0.0)
+    };
+    let transform = map
+        .get("transform")
+        .map(|v| transform(v, what, warnings))
+        .transpose()?;
+    if transform.is_none_or(|t| t.width.is_none() || t.height.is_none()) {
+        return Err(refuse(format!("{what} is a mask without its size")));
+    }
+    let live = live_preview(map, what, true, false, warnings)?;
+    Ok(MaskLayer {
+        track_id: string(map, "trackId", what)?.to_string(),
+        from: whole_frames(map, "from", what)?,
+        duration_in_frames: whole_frames(map, "durationInFrames", what)?,
+        shape,
+        transform,
+        clip,
+        boolean_mode,
+        expansion,
+        invert: flag(map, "maskInvert", what)?.unwrap_or(false),
+        opacity: number(map, "maskOpacity", what)?
+            .unwrap_or(100.0)
+            .clamp(0.0, 100.0)
+            / 100.0,
+        feather,
+        corner_radius: number(map, "cornerRadius", what)?.unwrap_or(0.0),
+        aspect_locked,
+        parent: binding(map, what, warnings)?,
+        motion_layers: parse_motion_layers_with_warnings(map, what, warnings).map_err(refuse)?,
+        motion_modifiers: parse_motion_modifiers_with_warnings(map, what, warnings)
+            .map_err(refuse)?,
+        live: live.transform,
+        live_path_vertices: live.path_vertices,
+        id,
+    })
+}
+
+fn item(value: &Value, _nested: bool, warnings: &mut Vec<String>) -> Result<Item, ProjectError> {
+    let map = object(value, "an item")?;
+    let id = string(map, "id", "an item")?.to_string();
+    let what = format!("the item `{id}`");
+    let kind = string(map, "type", &what)?;
+    if kind == "shape" && flag(map, "isMask", &what)? == Some(true) {
+        return mask(map, id, &what, warnings).map(Item::Mask);
+    }
+    if kind == "controller" {
+        warn_unknown_keys(map, CONTROLLER_KEYS, &what, warnings);
+        if map.get("controllerKind").and_then(Value::as_str) != Some("null") {
+            return Err(refuse(format!(
+                "{what} is a controller of a kind 0.1.11 does not have"
+            )));
+        }
+        let live = live_preview(map, &what, false, false, warnings)?;
+        return Ok(Item::Controller(Controller {
+            track_id: string(map, "trackId", &what)?.to_string(),
+            from: whole_frames(map, "from", &what)?,
+            duration_in_frames: whole_frames(map, "durationInFrames", &what)?,
+            transform: map
+                .get("transform")
+                .map(|v| transform(v, &what, warnings))
+                .transpose()?,
+            parent: binding(map, &what, warnings)?,
+            motion_layers: parse_motion_layers_with_warnings(map, &what, warnings)
+                .map_err(refuse)?,
+            motion_modifiers: parse_motion_modifiers_with_warnings(map, &what, warnings)
+                .map_err(refuse)?,
+            live: live.transform,
+            id,
+        }));
+    }
+    if kind == "audio" {
+        return audio_item(map, id, &what, warnings).map(Item::Audio);
+    }
+    if kind == "adjustment" {
+        warn_unknown_keys(
+            map,
+            &[
+                "id",
+                "trackId",
+                "from",
+                "durationInFrames",
+                "label",
+                "type",
+                "originId",
+                "linkedGroupId",
+                "effects",
+                "effectOpacity",
+                "transform",
+                "blendMode",
+                "crop",
+                "livePreview",
+                "metadata",
+            ],
+            &what,
+            warnings,
+        );
+        let live = live_preview(map, &what, false, true, warnings)?;
+        return Ok(Item::Adjustment(AdjustmentLayer {
+            track_id: string(map, "trackId", &what)?.to_string(),
+            from: whole_frames(map, "from", &what)?,
+            duration_in_frames: whole_frames(map, "durationInFrames", &what)?,
+            effects: effects(map, &what, warnings)?,
+            live_effects: live.effects,
+            metadata: opt_metadata(map),
+            id,
+        }));
+    }
+    if !matches!(
+        kind,
+        "image" | "composition" | "text" | "lottie" | "video" | "shape" | "subtitle" | "null"
+    ) {
+        return Err(refuse(format!(
+            "{what} is a {kind} item, which v2 does not draw yet"
+        )));
+    }
+    let own: &[&str] = match kind {
+        "composition" => COMPOSITION_ITEM_KEYS,
+        "text" => TEXT_ITEM_KEYS,
+        "lottie" => LOTTIE_ITEM_KEYS,
+        "video" => VIDEO_ITEM_KEYS,
+        "shape" => SHAPE_ITEM_KEYS,
+        "subtitle" => SUBTITLE_ITEM_KEYS,
+        _ => &[],
+    };
+    let keys: Vec<&str> = ITEM_KEYS
+        .iter()
+        .chain(own)
+        .copied()
+        .filter(|k| {
+            matches!(kind, "image" | "lottie" | "video" | "subtitle")
+                || !matches!(*k, "mediaId" | "sourceWidth" | "sourceHeight")
+        })
+        .collect();
+    for key in map.keys() {
+        if !(kind == "video" && key.starts_with("audioEq")) && !keys.contains(&key.as_str()) {
+            let msg = format!("{what} has unknown field `{key}` (ignored)");
+            #[cfg(all(debug_assertions, not(test)))]
+            eprintln!("[project] warning: {msg}");
+            warnings.push(msg);
+        }
+    }
+    let blend_mode = match map.get("blendMode") {
+        None | Some(Value::Null) => 0,
+        Some(v) => {
+            let name = v.as_str().unwrap_or_default();
+            editor_types::blend::blend_index(name).ok_or_else(|| {
+                refuse(format!(
+                    "{what} has `blendMode: {v}`, which 0.1.11 does not have"
+                ))
+            })?
+        }
+    };
+    let is_guide = flag(map, "isGuide", &what)?.unwrap_or(false);
+    let auto_orient = match map.get("autoOrient") {
+        None | Some(Value::Null) => AutoOrientMode::Off,
+        Some(v) => match v.as_str() {
+            Some("off") => AutoOrientMode::Off,
+            Some("towardsPointOfInterest") => AutoOrientMode::TowardsPointOfInterest,
+            Some("alongPath") => AutoOrientMode::AlongPath,
+            Some("towardsCamera") => AutoOrientMode::TowardsCamera,
+            _ => return Err(refuse(format!("{what} has invalid `autoOrient: {v}`"))),
+        },
+    };
+    let time_remap = number(map, "timeRemap", &what)?;
+    let transform_3d = parse_transform_3d(map, &what, warnings)?;
+    let layer_styles = parse_layer_styles(map, &what, warnings)?;
+    let live = live_preview(map, &what, kind == "shape", true, warnings)?;
+    let content = match kind {
+        "composition" => composition_content(map, &what)?,
+        "text" => Content::Text(text_style(map, &what, warnings)?),
+        "shape" => Content::Shape(Box::new(shape_style(
+            map,
+            &what,
+            live.path_vertices,
+            warnings,
+        )?)),
+        "subtitle" => Content::Subtitle(Box::new(subtitle_segment(map, &what, warnings)?)),
+        "lottie" => lottie_content(map, &what)?,
+        "video" => video_content(map, &what, warnings)?,
+        "null" => Content::Null,
+        _ => Content::Image {
+            media_id: string(map, "mediaId", &what)?.to_string(),
+        },
+    };
+    let source_size = match (
+        number(map, "sourceWidth", &what)?,
+        number(map, "sourceHeight", &what)?,
+    ) {
+        (w, h) if kind == "lottie" => {
+            let side = |v: Option<f64>| v.filter(|v| *v > 0.0).unwrap_or(512.0);
+            let (w, h) = (side(w), side(h));
+            if w.fract() != 0.0 || h.fract() != 0.0 || w > 16384.0 || h > 16384.0 {
+                return Err(refuse(format!(
+                    "{what} is a Lottie drawn at {w}x{h}, which v2 does not draw yet"
+                )));
+            }
+            Some((w, h))
+        }
+        (Some(w), Some(h)) if w > 0.0 && h > 0.0 => Some((w, h)),
+        _ => None,
+    };
+    let transform = map
+        .get("transform")
+        .map(|v| transform(v, &what, warnings))
+        .transpose()?;
+    let crop = map
+        .get("crop")
+        .map(|v| crop(v, &what, warnings))
+        .transpose()?;
+    let crop = if matches!(kind, "text" | "subtitle" | "null") {
+        None
+    } else {
+        crop
+    };
+    let parent = binding(map, &what, warnings)?;
+    let pin = match map.get("cornerPin") {
+        None | Some(Value::Null) => None,
+        Some(v) => {
+            Some(parse_corner_pin(v, &what, warnings).map_err(refuse)?).filter(CornerPin::moves)
+        }
+    };
+    if matches!(kind, "text" | "subtitle") {
+        let t = transform.unwrap_or_default();
+        if t.corner_radius.is_some_and(|r| r > 0.0) {
+            return Err(refuse(format!(
+                "{what} is a text with rounded corners, which v2 does not draw yet"
+            )));
+        }
+    }
+    let (fade_in_seconds, fade_out_seconds) = if matches!(kind, "video" | "composition") {
+        (
+            fade_seconds(map, "fadeIn", &what)?,
+            fade_seconds(map, "fadeOut", &what)?,
+        )
+    } else {
+        (0.0, 0.0)
+    };
+    Ok(Item::Image(Box::new(Layer {
+        track_id: string(map, "trackId", &what)?.to_string(),
+        from: whole_frames(map, "from", &what)?,
+        duration_in_frames: whole_frames(map, "durationInFrames", &what)?,
+        content,
+        source_size,
+        transform,
+        transform_3d,
+        crop,
+        blend_mode,
+        effects: effects(map, &what, warnings)?,
+        layer_styles,
+        is_guide,
+        auto_orient,
+        time_remap,
+        parent,
+        motion_layers: parse_motion_layers_with_warnings(map, &what, warnings).map_err(refuse)?,
+        motion_modifiers: parse_motion_modifiers_with_warnings(map, &what, warnings)
+            .map_err(refuse)?,
+        pin,
+        live: live.transform,
+        live_effects: live.effects,
+        fade_in_seconds,
+        fade_out_seconds,
+        metadata: opt_metadata(map),
+        id,
+    })))
+}
+
+fn track(value: &Value, warnings: &mut Vec<String>) -> Result<Track, ProjectError> {
+    let map = object(value, "a track")?;
+    let id = string(map, "id", "a track")?.to_string();
+    let what = format!("the track `{id}`");
+    warn_unknown_keys(map, TRACK_KEYS, &what, warnings);
+    Ok(Track {
+        order: number(map, "order", &what)?.unwrap_or(0.0),
+        visible: flag(map, "visible", &what)?.unwrap_or(true),
+        solo: flag(map, "solo", &what)?.unwrap_or(false),
+        muted: flag(map, "muted", &what)?.unwrap_or(false),
+        volume: number(map, "volume", &what)?.unwrap_or(0.0),
+        id,
+    })
+}
+
+fn transition(value: &Value, warnings: &mut Vec<String>) -> Result<Transition, ProjectError> {
+    let map = object(value, "a transition")?;
+    let id = string(map, "id", "a transition")?.to_string();
+    let what = format!("the transition `{id}`");
+    warn_unknown_keys(map, TRANSITION_KEYS, &what, warnings);
+    let presentation = string(map, "presentation", &what)?.to_string();
+    if !is_supported_transition(&presentation) {
+        return Err(refuse(format!(
+            "{what} is an unknown transition `{presentation}`"
+        )));
+    }
+    let bezier = match map.get("bezierPoints") {
+        None | Some(Value::Null) => None,
+        Some(v) => {
+            let b = object(v, &what)?;
+            let n = |k: &str| required_number(b, k, &what);
+            Some(Bezier {
+                x1: n("x1")?,
+                y1: n("y1")?,
+                x2: n("x2")?,
+                y2: n("y2")?,
+            })
+        }
+    };
+    let timing = match map.get("timing").and_then(Value::as_str) {
+        None | Some("linear") | Some("spring") => Timing::Linear,
+        Some("ease-in") => Timing::EaseIn,
+        Some("ease-out") => Timing::EaseOut,
+        Some("ease-in-out") => Timing::EaseInOut,
+        Some("cubic-bezier") => Timing::CubicBezier(bezier),
+        Some(other) => {
+            return Err(refuse(format!(
+                "{what} has the timing `{other}`, which 0.1.11 does not have"
+            )));
+        }
+    };
+    let direction = match map.get("direction") {
+        None | Some(Value::Null) => {
+            if presentation == "edgeWipe" {
+                2
+            } else {
+                0
+            }
+        }
+        Some(v) => match v.as_str() {
+            Some("from-left") => 0,
+            Some("from-right") => 1,
+            Some("from-top") => 2,
+            Some("from-bottom") => 3,
+            _ => {
+                return Err(refuse(format!(
+                    "{what} has the direction {v}, which 0.1.11 does not have"
+                )));
+            }
+        },
+    };
+    let mut properties = BTreeMap::new();
+    if let Some(p) = map.get("properties").filter(|v| !v.is_null()) {
+        for (key, v) in object(p, &what)? {
+            let property = match v {
+                Value::Null => continue,
+                Value::Number(n) => TransitionProperty::Number(n.as_f64().unwrap_or_default()),
+                Value::Array(list) if list.iter().all(|e| e.is_number() || e.is_null()) => {
+                    TransitionProperty::List(list.iter().map(Value::as_f64).collect())
+                }
+                v => {
+                    return Err(refuse(format!(
+                        "{what} has the property `{key}: {v}`, which v2 does not read yet"
+                    )));
+                }
+            };
+            properties.insert(key.clone(), property);
+        }
+    }
+    Ok(Transition {
+        presentation,
+        timing,
+        left_clip_id: string(map, "leftClipId", &what)?.to_string(),
+        right_clip_id: string(map, "rightClipId", &what)?.to_string(),
+        track_id: string(map, "trackId", &what)?.to_string(),
+        duration_in_frames: required_number(map, "durationInFrames", &what)?,
+        direction,
+        alignment: number(map, "alignment", &what)?,
+        properties,
+        id,
+    })
+}
+
+fn composition(
+    value: &Value,
+    warnings: &mut Vec<String>,
+) -> Result<(String, Composition), ProjectError> {
+    let map = object(value, "a composition")?;
+    let id = string(map, "id", "a composition")?.to_string();
+    let what = format!("the composition `{id}`");
+    warn_unknown_keys(map, COMPOSITION_KEYS, &what, warnings);
+    if !empty_overrides(map.get("compositionControls")) {
+        return Err(refuse(format!(
+            "{what} has controls, which v2 does not draw yet"
+        )));
+    }
+    let timeline = timeline_body(map, &what, true, None, warnings)?;
+    Ok((
+        id,
+        Composition {
+            timeline,
+            fps: required_number(map, "fps", &what)?,
+            duration_in_frames: whole_frames(map, "durationInFrames", &what)?,
+            width: required_number(map, "width", &what)?,
+            height: required_number(map, "height", &what)?,
+        },
+    ))
+}
+
+fn timeline_body(
+    map: &Map<String, Value>,
+    what: &str,
+    nested: bool,
+    mut memo: Option<&mut ReadMemo>,
+    warnings: &mut Vec<String>,
+) -> Result<Timeline, ProjectError> {
+    let list = |key: &str| -> Result<&Vec<Value>, ProjectError> {
+        map.get(key)
+            .and_then(Value::as_array)
+            .ok_or_else(|| refuse(format!("{what} has no `{key}` list")))
+    };
+    let mut keyframes = HashMap::new();
+    if let Some(entries) = map.get("keyframes").filter(|v| !v.is_null()) {
+        let mut seen = std::collections::HashSet::new();
+        for entry in entries
+            .as_array()
+            .ok_or_else(|| refuse(format!("{what}'s `keyframes` is not a list")))?
+        {
+            let kept = entry
+                .get("itemId")
+                .and_then(Value::as_str)
+                .and_then(|id| memo.as_ref()?.keyframes.get(id))
+                .filter(|(json, _, _)| json == entry)
+                .map(|(_, lanes, w)| (lanes.clone(), w.clone()));
+            let (id, lanes) = match kept {
+                Some((lanes, cached_warnings)) => {
+                    warnings.extend(cached_warnings);
+                    (
+                        entry["itemId"].as_str().unwrap_or_default().to_owned(),
+                        lanes,
+                    )
+                }
+                None => {
+                    let mut entry_warnings = Vec::new();
+                    let (id, lanes) =
+                        parse_item_keyframes_with_warnings(entry, &mut entry_warnings)
+                            .map_err(refuse)?;
+                    warnings.extend(entry_warnings.iter().cloned());
+                    if let Some(m) = memo.as_deref_mut() {
+                        m.keyframes
+                            .insert(id.clone(), (entry.clone(), lanes.clone(), entry_warnings));
+                    }
+                    (id, lanes)
+                }
+            };
+            seen.insert(id.clone());
+            keyframes.insert(id, lanes);
+        }
+        if let Some(m) = memo.as_deref_mut() {
+            m.keyframes.retain(|id, _| seen.contains(id));
+        }
+    }
+    let tracks = list("tracks")?
+        .iter()
+        .map(|v| track(v, warnings))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut layers = Vec::new();
+    let mut masks = Vec::new();
+    let mut controllers = Vec::new();
+    let mut adjustments = Vec::new();
+    let mut audio = Vec::new();
+    let mut last_end = 0i64;
+    let mut seen_items = std::collections::HashSet::new();
+    for entry in list("items")? {
+        let parsed = if !nested
+            && let Some(id) = entry.get("id").and_then(Value::as_str)
+            && let Some((json, cached, w)) = memo.as_ref().and_then(|m| m.items.get(id))
+            && json == entry
+        {
+            warnings.extend(w.iter().cloned());
+            seen_items.insert(id.to_owned());
+            cached.clone()
+        } else {
+            let mut item_warnings = Vec::new();
+            let parsed = item(entry, nested, &mut item_warnings)?;
+            warnings.extend(item_warnings.iter().cloned());
+            if !nested
+                && let Some(m) = memo.as_deref_mut()
+                && let Some(id) = entry.get("id").and_then(Value::as_str)
+            {
+                seen_items.insert(id.to_owned());
+                m.items.insert(
+                    id.to_owned(),
+                    (entry.clone(), parsed.clone(), item_warnings),
+                );
+            }
+            parsed
+        };
+        let (from, duration) = match &parsed {
+            Item::Image(l) => (l.from, l.duration_in_frames),
+            Item::Mask(m) => (m.from, m.duration_in_frames),
+            Item::Controller(c) => (c.from, c.duration_in_frames),
+            Item::Adjustment(a) => (a.from, a.duration_in_frames),
+            Item::Audio(a) => (a.from, a.duration_in_frames),
+        };
+        last_end = last_end.max(from + duration);
+        match parsed {
+            Item::Image(l) => layers.push(*l),
+            Item::Mask(m) => masks.push(m),
+            Item::Controller(c) => controllers.push(c),
+            Item::Adjustment(a) => adjustments.push(a),
+            Item::Audio(a) => audio.push(a),
+        }
+    }
+    if !nested && let Some(m) = memo {
+        m.items.retain(|id, _| seen_items.contains(id));
+    }
+    let mut transitions = Vec::new();
+    if let Some(entries) = map.get("transitions").filter(|v| !v.is_null()) {
+        for v in entries
+            .as_array()
+            .ok_or_else(|| refuse(format!("{what}'s `transitions` is not a list")))?
+        {
+            transitions.push(transition(v, warnings)?);
+        }
+    }
+    let windows = resolve_windows(&transitions, &|id| {
+        layers
+            .iter()
+            .find(|l| l.id == id)
+            .map(|l| (l.from as f64, l.duration_in_frames as f64))
+            .or_else(|| {
+                audio
+                    .iter()
+                    .find(|a| a.id == id)
+                    .map(|a| (a.from as f64, a.duration_in_frames as f64))
+            })
+    });
+    let timeline = Timeline {
+        tracks,
+        layers,
+        masks,
+        controllers,
+        keyframes,
+        transitions,
+        windows,
+        adjustments,
+        audio,
+        last_end,
+    };
+    validate_timeline(&timeline, what)?;
+    Ok(timeline)
+}

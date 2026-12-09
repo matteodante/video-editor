@@ -9,7 +9,7 @@ use editor_core::cube::{
     LOOK_SHAPER_SIZE, encode_look_grid_rgba16f, encode_look_shaper_rgba16f, parse_cube,
 };
 use editor_core::effects::{DataTextureKind, Effect, Pass};
-use editor_core::keyframes::{ItemKeyframes, Property, interpolate};
+use editor_core::keyframes::{ItemKeyframes, interpolate};
 use editor_core::lottie::LottieTiming;
 use editor_core::project::{
     ClipLook, Content, Draw, Layer, Project, ProjectError, ShadowPiece, ShadowRange,
@@ -25,6 +25,7 @@ use editor_gpu::effect_chain::{ChainDataTexture, ChainPass, DataBinding, EffectC
 use editor_gpu::pool::TexturePool;
 use editor_gpu::text::TextPainter;
 use editor_gpu::transitions::TransitionPainter;
+use editor_types::property::PropertyId;
 use editor_types::text::TextPaint;
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -557,7 +558,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         encoder: &mut wgpu::CommandEncoder,
         frame: i64,
     ) -> Result<Vec<PlacedLayer>, String> {
-        self.scene_layers(encoder, &Scene::root(self.project), frame)
+        self.scene_layers_mode(encoder, &Scene::root(self.project), frame, false)
     }
 
     pub fn layers_at(
@@ -566,7 +567,24 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         frame: i64,
         size: (u32, u32),
     ) -> Result<Vec<PlacedLayer>, String> {
-        self.scene_layers(encoder, &Scene::root_at(self.project, size), frame)
+        self.scene_layers_mode(encoder, &Scene::root_at(self.project, size), frame, false)
+    }
+
+    pub fn layers_for_export(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: i64,
+    ) -> Result<Vec<PlacedLayer>, String> {
+        self.scene_layers_mode(encoder, &Scene::root(self.project), frame, true)
+    }
+
+    pub fn layers_at_for_export(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: i64,
+        size: (u32, u32),
+    ) -> Result<Vec<PlacedLayer>, String> {
+        self.scene_layers_mode(encoder, &Scene::root_at(self.project, size), frame, true)
     }
 
     fn rasterize_mask(
@@ -628,20 +646,25 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         Ok(Rc::new(Picture::from_pooled(target)))
     }
 
-    fn scene_layers(
+    fn scene_layers_mode(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         scene: &Scene,
         frame: i64,
+        omit_guide_layers: bool,
     ) -> Result<Vec<PlacedLayer>, String> {
         let mut raw = Vec::new();
-        let draws = scene.timeline.draws_at(frame);
+        let draws = if omit_guide_layers {
+            scene.timeline.draws_for_export(frame)
+        } else {
+            scene.timeline.draws_at(frame)
+        };
         let size = (scene.canvas.0 as u32, scene.canvas.1 as u32);
         for draw in &draws {
             match draw {
                 Draw::Layer(layer) => {
                     let before = raw.len();
-                    self.draw_layer(encoder, scene, layer, frame, &mut raw)?;
+                    self.draw_layer(encoder, scene, layer, frame, omit_guide_layers, &mut raw)?;
                     if raw.len() > before {
                         let effects = match self.effects {
                             Some(kit) => (kit.effects_for)(scene.timeline, layer, frame),
@@ -654,7 +677,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                     }
                 }
                 Draw::Transition(t) => {
-                    raw.push(self.transition(encoder, scene, t, frame)?);
+                    raw.push(self.transition(encoder, scene, t, frame, omit_guide_layers)?);
                 }
                 Draw::Adjustment(adj) => {
                     let effects = scene.timeline.adjustment_effects(adj, frame);
@@ -772,9 +795,11 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         scene: &Scene,
         layer: &Layer,
         frame: i64,
+        omit_guide_layers: bool,
         out: &mut Vec<(LayerPlacement, Source)>,
     ) -> Result<(), String> {
         match &layer.content {
+            Content::Null => {}
             Content::Image { media_id } => {
                 let (_, size) = (self.pictures)(media_id)
                     .ok_or_else(|| format!("the media `{media_id}` is not loaded"))?;
@@ -800,7 +825,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                 {
                     return Ok(());
                 }
-                let children = self.scene_layers(encoder, &inner, local)?;
+                let children = self.scene_layers_mode(encoder, &inner, local, omit_guide_layers)?;
                 let usage =
                     wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
                 let target = self.compositor.pool().take(
@@ -850,8 +875,8 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                             (x, y) => Some((x.unwrap_or(0.0), y.unwrap_or(0.0))),
                         },
                         |kf| {
-                            let x_lane = kf.lane(Property::FramingX);
-                            let y_lane = kf.lane(Property::FramingY);
+                            let x_lane = kf.lane(&PropertyId::FramingX);
+                            let y_lane = kf.lane(&PropertyId::FramingY);
                             let fx = if x_lane.is_empty() {
                                 stab.framing_x.unwrap_or(0.0)
                             } else {
@@ -1376,6 +1401,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         scene: &Scene,
         draw: &TransitionDraw,
         frame: i64,
+        omit_guide_layers: bool,
     ) -> Result<(LayerPlacement, Source), String> {
         let kit = self
             .transitions
@@ -1389,7 +1415,14 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         let mut pictures = Vec::new();
         for participant in [&draw.left, &draw.right] {
             let mut part_layers = Vec::new();
-            self.draw_layer(encoder, scene, participant, frame, &mut part_layers)?;
+            self.draw_layer(
+                encoder,
+                scene,
+                participant,
+                frame,
+                omit_guide_layers,
+                &mut part_layers,
+            )?;
             for (p, _) in &mut part_layers {
                 p.masks = Default::default();
             }

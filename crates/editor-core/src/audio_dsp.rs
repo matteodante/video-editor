@@ -1,4 +1,3 @@
-use serde_json::{Map, Value};
 use std::f64::consts::{PI, SQRT_2};
 
 pub const DSP_SAMPLE_RATE: f64 = 48_000.0;
@@ -14,7 +13,7 @@ pub enum EqBandType {
 }
 
 impl EqBandType {
-    fn from_str(s: &str, default: Self) -> Self {
+    pub fn parse(s: &str, default: Self) -> Self {
         match s {
             "low-shelf" => Self::LowShelf,
             "peaking" => Self::Peaking,
@@ -120,191 +119,7 @@ impl Default for AudioEqSettings {
     }
 }
 
-fn opt_bool(map: &Map<String, Value>, k: &str) -> Option<bool> {
-    map.get(k).and_then(Value::as_bool)
-}
-
-fn opt_f64(map: &Map<String, Value>, k: &str) -> Option<f64> {
-    map.get(k).and_then(Value::as_f64).filter(|v| v.is_finite())
-}
-
-fn opt_str<'a>(map: &'a Map<String, Value>, k: &str) -> Option<&'a str> {
-    map.get(k).and_then(Value::as_str)
-}
-
-fn opt_slope(map: &Map<String, Value>, k: &str, default: u8) -> u8 {
-    match opt_f64(map, k).map(|v| v.round() as i64) {
-        Some(6) => 6,
-        Some(12) => 12,
-        Some(18) => 18,
-        Some(24) => 24,
-        _ => default,
-    }
-}
-
-fn lower_first(suffix: &str) -> String {
-    let mut chars = suffix.chars();
-    match chars.next() {
-        Some(c) => format!("{}{}", c.to_ascii_lowercase(), chars.as_str()),
-        None => String::new(),
-    }
-}
-
 impl AudioEqSettings {
-    pub fn from_value(value: &Value) -> Option<Self> {
-        let map = value.as_object()?;
-        Some(Self::from_prefixed_map(map, ""))
-    }
-
-    pub fn from_item_map(map: &Map<String, Value>) -> Option<Self> {
-        if !map
-            .iter()
-            .any(|(k, v)| k.starts_with("audioEq") && !v.is_null())
-        {
-            return None;
-        }
-        Some(Self::from_prefixed_map(map, "audioEq"))
-    }
-
-    fn from_prefixed_map(map: &Map<String, Value>, prefix: &str) -> Self {
-        let mut s = Self::default();
-        let key = |name: &str| -> String {
-            if prefix.is_empty() {
-                lower_first(name)
-            } else {
-                format!("{prefix}{name}")
-            }
-        };
-        if let Some(v) = opt_bool(map, &key("Enabled")) {
-            s.enabled = v;
-        }
-        if let Some(v) = opt_f64(map, &key("OutputGainDb")) {
-            s.output_gain_db = v;
-        }
-        if let Some(v) = opt_bool(map, &key("Band1Enabled")) {
-            s.band1_enabled = v;
-        }
-        if let Some(v) = opt_str(map, &key("Band1Type")) {
-            s.band1_type = EqBandType::from_str(v, EqBandType::HighPass);
-        }
-        if let Some(v) = opt_f64(map, &key("Band1FrequencyHz")) {
-            s.band1_freq_hz = v;
-        }
-        if let Some(v) = opt_f64(map, &key("Band1GainDb")) {
-            s.band1_gain_db = v;
-        }
-        if let Some(v) = opt_f64(map, &key("Band1Q")) {
-            s.band1_q = v;
-        }
-        s.band1_slope_db = opt_slope(map, &key("Band1SlopeDbPerOct"), s.band1_slope_db);
-
-        if let Some(v) = opt_bool(map, &key("LowCutEnabled")) {
-            s.low_cut_enabled = v;
-        }
-        if let Some(v) = opt_f64(map, &key("LowCutFrequencyHz")) {
-            s.low_cut_freq_hz = v;
-        }
-        s.low_cut_slope_db = opt_slope(map, &key("LowCutSlopeDbPerOct"), s.low_cut_slope_db);
-
-        if let Some(v) = opt_bool(map, &key("LowEnabled")) {
-            s.low_enabled = v;
-        }
-        if let Some(v) = opt_str(map, &key("LowType")) {
-            s.low_type = EqBandType::from_str(v, EqBandType::LowShelf);
-        }
-        if let Some(v) = opt_f64(map, &key("LowGainDb")) {
-            s.low_gain_db = v;
-        }
-        if let Some(v) = opt_f64(map, &key("LowFrequencyHz")) {
-            s.low_freq_hz = v;
-        }
-        if let Some(v) = opt_f64(map, &key("LowQ")) {
-            s.low_q = v;
-        }
-
-        if let Some(v) = opt_bool(map, &key("LowMidEnabled")) {
-            s.low_mid_enabled = v;
-        }
-        if let Some(v) = opt_str(map, &key("LowMidType")) {
-            s.low_mid_type = EqBandType::from_str(v, EqBandType::Peaking);
-        }
-        if let Some(v) = opt_f64(map, &key("LowMidGainDb")) {
-            s.low_mid_gain_db = v;
-        }
-        if let Some(v) = opt_f64(map, &key("LowMidFrequencyHz")) {
-            s.low_mid_freq_hz = v;
-        }
-        if let Some(v) = opt_f64(map, &key("LowMidQ")) {
-            s.low_mid_q = v;
-        }
-
-        if let Some(v) = opt_f64(map, &key("MidGainDb")) {
-            s.mid_gain_db = v;
-        }
-
-        if let Some(v) = opt_bool(map, &key("HighMidEnabled")) {
-            s.high_mid_enabled = v;
-        }
-        if let Some(v) = opt_str(map, &key("HighMidType")) {
-            s.high_mid_type = EqBandType::from_str(v, EqBandType::Peaking);
-        }
-        if let Some(v) = opt_f64(map, &key("HighMidGainDb")) {
-            s.high_mid_gain_db = v;
-        }
-        if let Some(v) = opt_f64(map, &key("HighMidFrequencyHz")) {
-            s.high_mid_freq_hz = v;
-        }
-        if let Some(v) = opt_f64(map, &key("HighMidQ")) {
-            s.high_mid_q = v;
-        }
-
-        if let Some(v) = opt_bool(map, &key("HighEnabled")) {
-            s.high_enabled = v;
-        }
-        if let Some(v) = opt_str(map, &key("HighType")) {
-            s.high_type = EqBandType::from_str(v, EqBandType::HighShelf);
-        }
-        if let Some(v) = opt_f64(map, &key("HighGainDb")) {
-            s.high_gain_db = v;
-        }
-        if let Some(v) = opt_f64(map, &key("HighFrequencyHz")) {
-            s.high_freq_hz = v;
-        }
-        if let Some(v) = opt_f64(map, &key("HighQ")) {
-            s.high_q = v;
-        }
-
-        if let Some(v) = opt_bool(map, &key("Band6Enabled")) {
-            s.band6_enabled = v;
-        }
-        if let Some(v) = opt_str(map, &key("Band6Type")) {
-            s.band6_type = EqBandType::from_str(v, EqBandType::LowPass);
-        }
-        if let Some(v) = opt_f64(map, &key("Band6FrequencyHz")) {
-            s.band6_freq_hz = v;
-        }
-        if let Some(v) = opt_f64(map, &key("Band6GainDb")) {
-            s.band6_gain_db = v;
-        }
-        if let Some(v) = opt_f64(map, &key("Band6Q")) {
-            s.band6_q = v;
-        }
-        s.band6_slope_db = opt_slope(map, &key("Band6SlopeDbPerOct"), s.band6_slope_db);
-
-        if let Some(v) = opt_bool(map, &key("HighCutEnabled")) {
-            s.high_cut_enabled = v;
-        }
-        if let Some(v) = opt_f64(map, &key("HighCutFrequencyHz")) {
-            s.high_cut_freq_hz = v;
-        }
-        s.high_cut_slope_db = opt_slope(map, &key("HighCutSlopeDbPerOct"), s.high_cut_slope_db);
-
-        if !prefix.is_empty() && opt_bool(map, &key("Enabled")).is_none() {
-            s.enabled = s.has_non_flat_bands();
-        }
-        s
-    }
-
     pub fn has_non_flat_bands(&self) -> bool {
         self.output_gain_db.abs() > 1e-4
             || self.band1_enabled
@@ -339,35 +154,6 @@ impl Default for AudioDuckingSettings {
             release_ms: 250.0,
             trigger_track_ids: Vec::new(),
         }
-    }
-}
-
-impl AudioDuckingSettings {
-    pub fn from_value(value: &Value) -> Option<Self> {
-        let map = value.as_object()?;
-        let mut s = Self {
-            enabled: opt_bool(map, "enabled").unwrap_or(true),
-            ..Self::default()
-        };
-        if let Some(v) = opt_f64(map, "targetGainDb").or_else(|| opt_f64(map, "amountDb")) {
-            s.target_gain_db = v.clamp(-60.0, 0.0);
-        }
-        if let Some(v) = opt_f64(map, "thresholdDb") {
-            s.threshold_db = v.clamp(-80.0, 0.0);
-        }
-        if let Some(v) = opt_f64(map, "attackMs") {
-            s.attack_ms = v.clamp(1.0, 2000.0);
-        }
-        if let Some(v) = opt_f64(map, "releaseMs") {
-            s.release_ms = v.clamp(5.0, 5000.0);
-        }
-        if let Some(arr) = map.get("triggerTrackIds").and_then(Value::as_array) {
-            s.trigger_track_ids = arr
-                .iter()
-                .filter_map(|v| v.as_str().map(str::to_owned))
-                .collect();
-        }
-        Some(s)
     }
 }
 

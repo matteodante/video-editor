@@ -501,7 +501,7 @@ function makeProject({
   }
 
   return {
-    schemaVersion: 15,
+    schemaVersion: '2.1',
     id,
     name: id,
     metadata: {

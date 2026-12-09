@@ -158,8 +158,18 @@ fn main() -> ExitCode {
         },
         Some("render") if args.len() >= 2 => match (flag("--frame"), flag("--out")) {
             (Some(n), Some(out)) => match n.parse::<i64>() {
-                Ok(n) => media_flags(&args)
-                    .and_then(|media| render(Path::new(&args[1]), n, &PathBuf::from(out), &media)),
+                Ok(n) => {
+                    let omit_guide = args.iter().any(|a| a == "--export");
+                    media_flags(&args).and_then(|media| {
+                        render(
+                            Path::new(&args[1]),
+                            n,
+                            &PathBuf::from(out),
+                            &media,
+                            omit_guide,
+                        )
+                    })
+                }
                 Err(_) => Err(format!("--frame wants a whole frame, got {n:?}")),
             },
             _ => Err("render needs --frame <n> and --out <file.png>".into()),
@@ -364,6 +374,7 @@ fn render(
     frame: i64,
     out: &Path,
     media: &HashMap<String, PathBuf>,
+    omit_guide_layers: bool,
 ) -> Result<(), String> {
     let json = std::fs::read_to_string(project_file)
         .map_err(|e| format!("{}: {e}", project_file.display()))?;
@@ -459,7 +470,11 @@ fn render(
         video: Some(&kit),
     };
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
-    let placed = match drawer.layers(&mut encoder, frame) {
+    let placed = match if omit_guide_layers {
+        drawer.layers_for_export(&mut encoder, frame)
+    } else {
+        drawer.layers(&mut encoder, frame)
+    } {
         Ok(p) => p,
         Err(e) => {
             drop(encoder);

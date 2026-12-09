@@ -1,8 +1,10 @@
 use editor_core::keyframes::{
-    ItemKeyframes, Property, VectorProperty, animated_crop, apply_easing, apply_easing_config,
-    interpolate, interpolate_vector, parse_item_keyframes,
+    ItemKeyframes, UnifiedKeyframe, animated_crop, apply_easing, apply_easing_config, interpolate,
+    interpolate_vector,
 };
+use editor_core::project::io::parse_item_keyframes_json;
 use editor_core::transforms::{CropSettings, ResolvedTransform};
+use editor_types::property::PropertyId;
 use serde_json::{Value, json};
 
 fn fixture() -> Value {
@@ -28,12 +30,36 @@ fn same(got: f64, want: f64, loose: bool, what: &str) {
     }
 }
 
+fn to_v21_kf(entry: &Value) -> Value {
+    let mut lanes = Vec::new();
+    if let Some(arr) = entry.get("properties").and_then(Value::as_array) {
+        lanes.extend(arr.iter().cloned());
+    }
+    if let Some(arr) = entry.get("vectorProperties").and_then(Value::as_array) {
+        lanes.extend(arr.iter().cloned());
+    }
+    let mut out = json!({
+        "itemId": entry.get("itemId").cloned().unwrap_or_else(|| json!("i")),
+        "lanes": lanes,
+    });
+    if let Some(links) = entry.get("propertyLinks") {
+        out["links"] = links.clone();
+    }
+    if let Some(exprs) = entry.get("expressions") {
+        out["expressions"] = exprs.clone();
+    }
+    out
+}
+
 fn lanes(properties: Value, vectors: Value) -> ItemKeyframes {
-    parse_item_keyframes(
-        &json!({ "itemId": "i", "properties": properties, "vectorProperties": vectors }),
-    )
-    .expect("keyframes the reader takes")
-    .1
+    let entry = to_v21_kf(&json!({
+        "itemId": "i",
+        "properties": properties,
+        "vectorProperties": vectors,
+    }));
+    parse_item_keyframes_json(&entry.to_string())
+        .expect("keyframes the reader takes")
+        .1
 }
 
 fn spring_in(v: &Value) -> bool {
@@ -90,7 +116,7 @@ fn easings_equal_0_1_11() {
             json!([{ "property": "x", "keyframes": [{ "frame": 0, "value": 0, "easing": name }] }]),
             json!([]),
         );
-        let easing = config.lane(Property::X)[0].easing;
+        let easing = config.lane(&PropertyId::X)[0].easing;
         for (t, want) in case["ts"]
             .as_array()
             .unwrap()
@@ -110,7 +136,7 @@ fn easings_equal_0_1_11() {
             json!([{ "property": "x", "keyframes": [{ "frame": 0, "value": 0, "easing": "linear", "easingConfig": case["config"] }] }]),
             json!([]),
         );
-        let config = k.lane(Property::X)[0].config.expect("its config");
+        let config = k.lane(&PropertyId::X)[0].config.expect("its config");
         if has_fixed_easing_bug(&case["config"]) {
             // D24: verify clean AE behavior (endpoints, finiteness) instead of broken 0.1.11 values.
             assert_eq!(apply_easing_config(0.0, &config), 0.0);
@@ -147,7 +173,9 @@ fn scalar_lanes_equal_0_1_11() {
         if has_fixed_easing_bug(&case["keyframes"]) {
             // D24: KFRM-1/KFRM-2 fixed values intentionally improve on 0.1.11's broken curves.
             for frame in case["frames"].as_array().unwrap() {
-                assert!(interpolate(k.lane(Property::X), f(frame), f(&case["base"])).is_finite());
+                assert!(
+                    interpolate(k.lane(&PropertyId::X), f(frame), f(&case["base"])).is_finite()
+                );
             }
             continue;
         }
@@ -158,7 +186,7 @@ fn scalar_lanes_equal_0_1_11() {
             .iter()
             .zip(case["values"].as_array().unwrap())
         {
-            let got = interpolate(k.lane(Property::X), f(frame), f(&case["base"]));
+            let got = interpolate(k.lane(&PropertyId::X), f(frame), f(&case["base"]));
             same(
                 got,
                 f(want),
@@ -175,9 +203,9 @@ fn coupled_lanes_equal_0_1_11() {
     for case in fx["vector"].as_array().unwrap() {
         let name = case["property"].as_str().unwrap();
         let property = match name {
-            "position" => VectorProperty::Position,
-            "scale" => VectorProperty::Scale,
-            _ => VectorProperty::Anchor,
+            "position" => PropertyId::Position,
+            "scale" => PropertyId::Scale,
+            _ => PropertyId::Anchor,
         };
         let k = lanes(
             json!([]),
@@ -185,14 +213,14 @@ fn coupled_lanes_equal_0_1_11() {
         );
         // D24 (KFRM-4): Position lanes with spatial tangents now use arc-length parameterization
         // and curve arc length in temporalEase instead of raw parametric u=p and chord length.
-        let spatial_position = property == VectorProperty::Position
-            && case["keyframes"].to_string().contains("spatial");
+        let spatial_position =
+            property == PropertyId::Position && case["keyframes"].to_string().contains("spatial");
         let base = [f(&case["base"]["x"]), f(&case["base"]["y"])];
         if spatial_position || has_fixed_easing_bug(&case["keyframes"]) {
             for frame in case["frames"].as_array().unwrap() {
                 let got = interpolate_vector(
-                    property,
-                    k.vector_lane(property),
+                    &property,
+                    k.lane(&property),
                     f(frame),
                     base,
                     f(&case["fps"]),
@@ -213,8 +241,8 @@ fn coupled_lanes_equal_0_1_11() {
             .zip(case["values"].as_array().unwrap())
         {
             let got = interpolate_vector(
-                property,
-                k.vector_lane(property),
+                &property,
+                k.lane(&property),
                 f(frame),
                 base,
                 f(&case["fps"]),
@@ -261,14 +289,15 @@ fn resolved(v: &Value) -> ResolvedTransform {
 fn an_items_transform_equals_0_1_11() {
     let fx = fixture();
     for case in fx["transform"].as_array().unwrap() {
-        let (_, k) = parse_item_keyframes(&case["keyframes"]).expect("keyframes the reader takes");
+        let (_, k) = parse_item_keyframes_json(&to_v21_kf(&case["keyframes"]).to_string())
+            .expect("keyframes the reader takes");
         let base = resolved(&case["base"]);
         let loose =
             case["keyframes"].to_string().contains("temporalEase") || spring_in(&case["keyframes"]);
-        let anchor_x_explicit = !k.vector_lane(VectorProperty::Anchor).is_empty()
-            || !k.lane(Property::AnchorX).is_empty();
-        let anchor_y_explicit = !k.vector_lane(VectorProperty::Anchor).is_empty()
-            || !k.lane(Property::AnchorY).is_empty();
+        let anchor_x_explicit =
+            !k.lane(&PropertyId::Anchor).is_empty() || !k.lane(&PropertyId::AnchorX).is_empty();
+        let anchor_y_explicit =
+            !k.lane(&PropertyId::Anchor).is_empty() || !k.lane(&PropertyId::AnchorY).is_empty();
         for (frame, want) in case["frames"]
             .as_array()
             .unwrap()
@@ -318,7 +347,8 @@ fn crop(v: &Value) -> Option<CropSettings> {
 fn an_items_crop_equals_0_1_11() {
     let fx = fixture();
     for case in fx["crop"].as_array().unwrap() {
-        let (_, k) = parse_item_keyframes(&case["keyframes"]).expect("keyframes the reader takes");
+        let (_, k) = parse_item_keyframes_json(&to_v21_kf(&case["keyframes"]).to_string())
+            .expect("keyframes the reader takes");
         let dims = (f(&case["dims"]["width"]), f(&case["dims"]["height"]));
         let base = crop(&case["crop"]);
         for (frame, want) in case["frames"]
@@ -360,32 +390,36 @@ fn an_items_crop_equals_0_1_11() {
 fn the_reader_refuses_what_v2_does_not_evaluate() {
     for (entry, needle) in [
         (
-            json!({ "itemId": "i", "properties": [{ "property": "letterSpacing", "keyframes": [] }] }),
+            json!({ "itemId": "i", "lanes": [{ "property": "letterSpacing", "keyframes": [] }] }),
             "letterSpacing",
         ),
         (
-            json!({ "itemId": "i", "properties": [], "propertyLinks": [{ "type": "link", "targetProperty": "x", "sourceItemId": "s", "sourceProperty": "trimPathEnd", "enabled": true, "timeOffsetFrames": 0 }] }),
+            json!({ "itemId": "i", "lanes": [], "links": [{ "type": "link", "targetProperty": "x", "sourceItemId": "s", "sourceProperty": "trimPathEnd", "enabled": true, "timeOffsetFrames": 0 }] }),
             "trimPathEnd",
         ),
         (
-            json!({ "itemId": "i", "properties": [], "expressions": [{ "type": "expression", "targetProperty": "x", "source": "prop('s', 'taperEndWidth')", "enabled": true }] }),
+            json!({ "itemId": "i", "lanes": [], "expressions": [{ "type": "expression", "targetProperty": "x", "source": "prop('s', 'taperEndWidth')", "enabled": true }] }),
             "taperEndWidth",
         ),
         (
-            json!({ "itemId": "i", "properties": [], "propertyLinks": [{ "type": "link", "targetProperty": "bogus", "sourceItemId": "s", "sourceProperty": "x", "enabled": true, "timeOffsetFrames": 0 }] }),
+            json!({ "itemId": "i", "lanes": [], "links": [{ "type": "link", "targetProperty": "bogus", "sourceItemId": "s", "sourceProperty": "x", "enabled": true, "timeOffsetFrames": 0 }] }),
             "bogus",
         ),
         (
-            json!({ "itemId": "i", "properties": [{ "property": "x", "keyframes": [{ "frame": 0, "value": 0, "easing": "bounce" }] }] }),
+            json!({ "itemId": "i", "lanes": [{ "property": "x", "keyframes": [{ "frame": 0, "value": 0, "easing": "bounce" }] }] }),
             "bounce",
         ),
     ] {
-        let e = parse_item_keyframes(&entry).unwrap_err();
+        let e = parse_item_keyframes_json(&entry.to_string()).unwrap_err();
         assert!(e.contains(needle), "{e} should name {needle}");
     }
+    // 2.1 clean break rejects legacy separatedVectorProperties / properties / propertyLinks keys.
     assert!(
-        parse_item_keyframes(&json!({ "itemId": "i", "animationVersion": 2, "properties": [], "separatedVectorProperties": ["position"] }))
-            .is_ok()
+        parse_item_keyframes_json(
+            &json!({ "itemId": "i", "lanes": [], "separatedVectorProperties": ["position"] })
+                .to_string()
+        )
+        .is_err()
     );
 }
 
@@ -523,47 +557,47 @@ fn kfrm2_cubic_bezier_bisection_fallback_ae_100pct_easy_ease() {
 
 #[test]
 fn kfrm4_spatial_bezier_arc_length_and_closed_loop() {
-    use editor_core::keyframes::{Easing, Spatial, TemporalHandle, VectorKeyframe};
+    use editor_core::keyframes::{Easing, Spatial, TemporalHandle};
 
     // Asymmetric spatial Bezier with Linear temporal easing: P0=(0,0), C1=(50,-100), C2=(200,-600), P3=(1000,0)
     let kfs = [
-        VectorKeyframe {
-            frame: 0.0,
-            value: [0.0, 0.0],
-            easing: Easing::Linear,
-            config: None,
-            ease_in: None,
-            ease_out: None,
-            spatial: Some(Spatial {
+        UnifiedKeyframe::vec2(
+            0.0,
+            [0.0, 0.0],
+            Easing::Linear,
+            None,
+            None,
+            None,
+            Some(Spatial {
                 in_tangent: None,
                 out_tangent: Some([50.0, -100.0]),
             }),
-        },
-        VectorKeyframe {
-            frame: 100.0,
-            value: [1000.0, 0.0],
-            easing: Easing::Linear,
-            config: None,
-            ease_in: None,
-            ease_out: None,
-            spatial: Some(Spatial {
+        ),
+        UnifiedKeyframe::vec2(
+            100.0,
+            [1000.0, 0.0],
+            Easing::Linear,
+            None,
+            None,
+            None,
+            Some(Spatial {
                 in_tangent: Some([-800.0, -600.0]),
                 out_tangent: None,
             }),
-        },
+        ),
     ];
-    let mid = interpolate_vector(VectorProperty::Position, &kfs, 50.0, [0.0, 0.0], 30.0);
+    let mid = interpolate_vector(&PropertyId::Position, &kfs, 50.0, [0.0, 0.0], 30.0);
     assert!(
         (mid[0] - 468.23).abs() < 2.0 && (mid[1] - (-278.33)).abs() < 2.0,
         "spatial midpoint should be arc-length parameterized ~(468.23, -278.33), got {mid:?}"
     );
     // Speed across 20 equal time intervals must be nearly constant (< 0.5% variation)
     let steps = 20;
-    let mut prev = interpolate_vector(VectorProperty::Position, &kfs, 0.0, [0.0, 0.0], 30.0);
+    let mut prev = interpolate_vector(&PropertyId::Position, &kfs, 0.0, [0.0, 0.0], 30.0);
     let mut seg_lens = Vec::with_capacity(steps);
     for i in 1..=steps {
         let cur = interpolate_vector(
-            VectorProperty::Position,
+            &PropertyId::Position,
             &kfs,
             (i as f64 / steps as f64) * 100.0,
             [0.0, 0.0],
@@ -582,32 +616,32 @@ fn kfrm4_spatial_bezier_arc_length_and_closed_loop() {
 
     // Closed loop (P0 == P3) with temporalEase must NOT discard temporalEase!
     let loop_linear = [
-        VectorKeyframe {
-            frame: 0.0,
-            value: [0.0, 0.0],
-            easing: Easing::Linear,
-            config: None,
-            ease_in: None,
-            ease_out: None,
-            spatial: Some(Spatial {
+        UnifiedKeyframe::vec2(
+            0.0,
+            [0.0, 0.0],
+            Easing::Linear,
+            None,
+            None,
+            None,
+            Some(Spatial {
                 in_tangent: None,
                 out_tangent: Some([100.0, 300.0]),
             }),
-        },
-        VectorKeyframe {
-            frame: 30.0,
-            value: [0.0, 0.0],
-            easing: Easing::Linear,
-            config: None,
-            ease_in: None,
-            ease_out: None,
-            spatial: Some(Spatial {
+        ),
+        UnifiedKeyframe::vec2(
+            30.0,
+            [0.0, 0.0],
+            Easing::Linear,
+            None,
+            None,
+            None,
+            Some(Spatial {
                 in_tangent: Some([-100.0, 300.0]),
                 out_tangent: None,
             }),
-        },
+        ),
     ];
-    let mut loop_eased = loop_linear;
+    let mut loop_eased = loop_linear.clone();
     loop_eased[0].ease_out = Some(TemporalHandle {
         speed: Some(0.0),
         influence: Some(80.0),
@@ -616,14 +650,8 @@ fn kfrm4_spatial_bezier_arc_length_and_closed_loop() {
         speed: Some(0.0),
         influence: Some(80.0),
     });
-    let p_lin = interpolate_vector(
-        VectorProperty::Position,
-        &loop_linear,
-        6.0,
-        [0.0, 0.0],
-        30.0,
-    );
-    let p_eased = interpolate_vector(VectorProperty::Position, &loop_eased, 6.0, [0.0, 0.0], 30.0);
+    let p_lin = interpolate_vector(&PropertyId::Position, &loop_linear, 6.0, [0.0, 0.0], 30.0);
+    let p_eased = interpolate_vector(&PropertyId::Position, &loop_eased, 6.0, [0.0, 0.0], 30.0);
     let diff = (p_lin[0] - p_eased[0]).hypot(p_lin[1] - p_eased[1]);
     assert!(
         diff > 10.0,

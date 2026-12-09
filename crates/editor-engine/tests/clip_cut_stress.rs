@@ -164,7 +164,7 @@ fn plays_across_six_distinct_clip_cuts_with_retime_and_adjustment_layer_without_
 
     let project_json = format!(
         r##"{{
-            "schemaVersion": 15,
+            "schemaVersion": "2.1",
             "id": "clip-cut-stress",
             "name": "Clip Cut Stress",
             "metadata": {{ "width": 256, "height": 144, "fps": 60, "backgroundColor": "#06080c" }},

@@ -31,7 +31,7 @@ fn project() -> String {
         .map(|i| item(i, (i % 7) as i64 * 4 - 12))
         .collect();
     format!(
-        r##"{{"schemaVersion": 15, "id": "p", "name": "p",
+        r##"{{"schemaVersion": "2.1", "id": "p", "name": "p",
           "metadata": {{"width": 256, "height": 144, "fps": 30, "backgroundColor": "#000000"}},
           "timeline": {{"tracks": [{}], "items": [{}], "transitions": [], "keyframes": [], "compositions": []}}}}"##,
         tracks.join(","),
@@ -249,7 +249,7 @@ fn document_update_syncs_scheduler_frames_and_toggles_audio_output() {
         .collect();
 
     let short_json = r##"{
-        "schemaVersion": 15,
+        "schemaVersion": "2.1",
         "id": "p",
         "name": "p",
         "metadata": { "width": 256, "height": 144, "fps": 59.94005994005994, "backgroundColor": "#000000" },

@@ -16,7 +16,7 @@ impl Document {
         let value: Value =
             serde_json::from_str(text).map_err(|e| refuse(format!("not JSON: {e}")))?;
         let mut memo = ReadMemo::default();
-        let project = Project::from_value_memo(&value, &mut memo)?;
+        let project = crate::project::io::from_value_memo(&value, &mut memo)?;
         Ok((
             Self {
                 value,
@@ -53,7 +53,7 @@ impl Document {
                 }
             }
         }
-        match Project::from_value_memo(&self.value, &mut self.memo) {
+        match crate::project::io::from_value_memo(&self.value, &mut self.memo) {
             Ok(project) => {
                 self.revision = revision;
                 Ok(project)
@@ -264,7 +264,7 @@ fn apply_op(root: &mut Value, op: &Value) -> Result<Undo, ProjectError> {
 mod tests {
     use super::*;
 
-    const PROJECT: &str = r##"{"schemaVersion": 15, "id": "p", "name": "p",
+    const PROJECT: &str = r##"{"schemaVersion": "2.1", "id": "p", "name": "p",
       "metadata": {"width": 320, "height": 180, "fps": 30, "backgroundColor": "#000000"},
       "timeline": {"tracks": [{"id": "t", "kind": "video", "visible": true, "solo": false, "order": 0, "items": []}],
         "items": [{"id": "a", "trackId": "t", "from": 0, "durationInFrames": 30, "type": "video", "mediaId": "m", "sourceWidth": 320, "sourceHeight": 180, "sourceFps": 30, "sourceStart": 0, "sourceDuration": 300, "speed": 1}],
@@ -316,11 +316,11 @@ mod tests {
         };
         let keys = |id: &str, end: f64| {
             format!(
-                r#"{{"itemId": "{id}", "properties": [{{"property": "opacity", "keyframes": [{{"id": "{id}0", "frame": 0, "value": 1, "easing": "linear"}}, {{"id": "{id}1", "frame": 29, "value": {end}, "easing": "linear"}}]}}]}}"#
+                r#"{{"itemId": "{id}", "lanes": [{{"property": "opacity", "keyframes": [{{"id": "{id}0", "frame": 0, "value": 1, "easing": "linear"}}, {{"id": "{id}1", "frame": 29, "value": {end}, "easing": "linear"}}]}}]}}"#
             )
         };
         let project = format!(
-            r##"{{"schemaVersion": 15, "id": "p", "name": "p",
+            r##"{{"schemaVersion": "2.1", "id": "p", "name": "p",
               "metadata": {{"width": 320, "height": 180, "fps": 30, "backgroundColor": "#000000"}},
               "timeline": {{"tracks": [{{"id": "t", "kind": "video", "visible": true, "solo": false, "order": 0, "items": []}}],
                 "items": [{}, {}, {}], "transitions": [], "keyframes": [{}, {}], "compositions": []}}}}"##,
@@ -331,7 +331,7 @@ mod tests {
             keys("b", 0.25)
         );
         let (mut doc, first) = Document::snapshot(&project, 1).unwrap();
-        assert_eq!(first, Project::from_value(&doc.value).unwrap());
+        assert_eq!(first, crate::project::io::from_value(&doc.value).unwrap());
         let patches = [
             format!(r#"{{"ops": [{{"op": "upsert", "in": "items", "value": {}}}]}}"#, clip("a", 0, 7)),
             format!(r#"{{"ops": [{{"op": "upsert", "in": "keyframes", "value": {}}}]}}"#, keys("b", 0.75)),
@@ -344,7 +344,7 @@ mod tests {
             let read = doc.apply(patch, k as u64 + 2).unwrap();
             assert_eq!(
                 read,
-                Project::from_value(&doc.value).unwrap(),
+                crate::project::io::from_value(&doc.value).unwrap(),
                 "after patch {k}"
             );
         }

@@ -685,9 +685,9 @@ pub fn export_project_with_hooks(
 
             let mut commands = gpu.device.create_command_encoder(&Default::default());
             let placed = match if size == (project.width, project.height) {
-                drawer.layers(&mut commands, n)
+                drawer.layers_for_export(&mut commands, n)
             } else {
-                drawer.layers_at(&mut commands, n, size)
+                drawer.layers_at_for_export(&mut commands, n, size)
             } {
                 Ok(p) => p,
                 Err(e) => {

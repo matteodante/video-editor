@@ -3058,7 +3058,7 @@ mod tests {
         let gpu = Gpu::new(false).expect("gpu");
         let presenter = DummyPresenter::new(&gpu, 2);
         let json = r#"{
-            "schemaVersion": 15,
+            "schemaVersion": "2.1",
             "id": "p",
             "name": "p",
             "metadata": { "width": 16, "height": 16, "fps": 24 },
@@ -3146,7 +3146,7 @@ mod tests {
         let offline_slate = crate::scene::offline_slate_picture(&gpu.device, &gpu.queue);
         let videos = Videos::new(&gpu.device, &gpu.queue, &importer, HashMap::new());
         let project = Project::parse(
-            r#"{"schemaVersion":15,"id":"p","name":"p","metadata":{"width":16,"height":16,"fps":30},"timeline":{"tracks":[],"items":[]}}"#,
+            r#"{"schemaVersion":"2.1","id":"p","name":"p","metadata":{"width":16,"height":16,"fps":30},"timeline":{"tracks":[],"items":[]}}"#,
         )
         .unwrap();
 
@@ -3300,7 +3300,7 @@ mod tests {
         let gpu = Gpu::new(false).expect("gpu");
         let presenter = BgraDummyPresenter::new(&gpu, 4);
         let json = r##"{
-            "schemaVersion": 15,
+            "schemaVersion": "2.1",
             "id": "p",
             "name": "p",
             "metadata": { "width": 16, "height": 16, "fps": 24, "backgroundColor": "#204060" },
@@ -3385,7 +3385,7 @@ mod tests {
         let gpu = Gpu::new(false).expect("gpu");
         let presenter = BgraDummyPresenter::new(&gpu, 16);
         let json = r##"{
-            "schemaVersion": 15,
+            "schemaVersion": "2.1",
             "id": "p-contig",
             "name": "p-contig",
             "metadata": { "width": 16, "height": 16, "fps": 30, "backgroundColor": "#102030" },

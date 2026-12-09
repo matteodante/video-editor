@@ -69,7 +69,7 @@ cmd_drive_render() {
   local proj="$SCRATCH_DIR/verify-project.json"
   cat > "$proj" <<EOF
 {
-  "schemaVersion": 15,
+  "schemaVersion": "2.1",
   "id": "verify-$RUN_ID",
   "name": "Verify Render $RUN_ID",
   "metadata": { "width": 256, "height": 144, "fps": 30, "backgroundColor": "#000000" },

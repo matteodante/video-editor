@@ -1,3 +1,5 @@
+use crate::property_registry::PropertyRegistry;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Value {
     Scalar(f64),
@@ -10,34 +12,8 @@ impl Value {
     }
 }
 
-pub const DIRECT_LINKABLE: [&str; 19] = [
-    "x",
-    "y",
-    "width",
-    "height",
-    "anchorX",
-    "anchorY",
-    "rotation",
-    "opacity",
-    "cornerRadius",
-    "trimPathStart",
-    "trimPathEnd",
-    "trimPathOffset",
-    "taperStartWidth",
-    "taperEndWidth",
-    "taperStartLength",
-    "taperEndLength",
-    "position",
-    "scale",
-    "anchor",
-];
-
-pub fn is_vector_property(name: &str) -> bool {
-    matches!(name, "position" | "scale" | "anchor")
-}
-
 pub fn compatible(property: &str, value: Value) -> bool {
-    is_vector_property(property) == value.is_vector()
+    PropertyRegistry::is_vector_property(property) == value.is_vector()
 }
 
 pub struct Context<'a> {
@@ -416,7 +392,7 @@ impl Parser<'_, '_, '_> {
         self.consume(Some(','))?;
         let property = self.string("Property")?;
         self.consume(Some(')'))?;
-        if !DIRECT_LINKABLE.contains(&property.as_str()) {
+        if !PropertyRegistry::is_linkable(&property) {
             return Err(format!("Unknown property \"{property}\""));
         }
         (self.context.resolve)(&item, &property)

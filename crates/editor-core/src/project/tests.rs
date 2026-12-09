@@ -4,7 +4,7 @@ use crate::text::{Font, HAlign, TextShadow, VAlign};
 
 fn project(items: &str, extra_timeline: &str) -> String {
     format!(
-        r##"{{"schemaVersion": 15, "id": "p", "name": "p",
+        r##"{{"schemaVersion": "2.1", "id": "p", "name": "p",
               "metadata": {{"width": 320, "height": 180, "fps": 24, "backgroundColor": "#202020"}},
               "timeline": {{"tracks": [
                   {{"id": "track-0", "kind": "video", "visible": true, "solo": false, "order": 0, "items": []}},
@@ -256,8 +256,8 @@ fn reads_nulls_parents_links_and_expressions() {
                 "childLocalReference": {"x": 0, "y": 0, "width": 320, "height": 180, "rotation": 0},
                 "childWorldReference": {"x": 0, "y": 0, "width": 320, "height": 180, "rotation": 0}}"#,
         );
-    let keyframes = r#", "keyframes": [{"itemId": "a", "properties": [],
-            "propertyLinks": [{"type": "link", "targetProperty": "rotation", "sourceItemId": "n",
+    let keyframes = r#", "keyframes": [{"itemId": "a", "lanes": [],
+            "links": [{"type": "link", "targetProperty": "rotation", "sourceItemId": "n",
                 "sourceProperty": "rotation", "enabled": true, "timeOffsetFrames": 2}],
             "expressions": [{"type": "expression", "targetProperty": "opacity", "source": "0.5", "enabled": true},
                 {"type": "link", "targetProperty": "volume", "sourceItemId": "n", "sourceProperty": "x",
@@ -338,7 +338,7 @@ fn refuses_the_graph_it_does_not_resolve() {
         let e = Project::parse(&project(&items, "")).unwrap_err();
         assert!(e.0.contains(needle), "{e} should name {needle}");
     }
-    let reads_adjustment = r#", "keyframes": [{"itemId": "a", "properties": [], "expressions": [
+    let reads_adjustment = r#", "keyframes": [{"itemId": "a", "lanes": [], "expressions": [
             {"type": "expression", "targetProperty": "x", "source": "prop('adj', 'x')", "enabled": true}]}]"#;
     let e = Project::parse(&project(
         &format!("{adjustment}, {IMAGE}"),
@@ -395,8 +395,16 @@ fn refuses_what_it_does_not_draw() {
     }
     let e = Project::parse(&project(IMAGE, r#", "transitions": [{"id": "t"}]"#)).unwrap_err();
     assert!(e.0.contains("the transition `t`"), "{e}");
-    let old = project(IMAGE, "").replace(r#""schemaVersion": 15"#, r#""schemaVersion": 10"#);
-    assert!(Project::parse(&old).unwrap_err().0.contains("schema 10"));
+    let old = project(IMAGE, "").replace(r#""schemaVersion": "2.1""#, r#""schemaVersion": 15"#);
+    assert!(
+        Project::parse(&old).is_err(),
+        "v15 integer schema must be rejected"
+    );
+    let older = project(IMAGE, "").replace(r#""schemaVersion": "2.1""#, r#""schemaVersion": 10"#);
+    assert!(
+        Project::parse(&older).is_err(),
+        "v10 integer schema must be rejected"
+    );
 }
 
 #[test]
@@ -419,7 +427,7 @@ fn audio_items_join_their_tracks_in_the_order_of_the_sum() {
         )
         .replace(
             r#""keyframes": []"#,
-            r#""keyframes": [{"itemId": "a", "properties": [{"property": "volume",
+            r#""keyframes": [{"itemId": "a", "lanes": [{"property": "volume",
                     "keyframes": [{"id": "k", "frame": 0, "value": -6, "easing": "linear"}]}]}]"#,
         );
     let p = Project::parse(&json).unwrap();
@@ -621,7 +629,7 @@ fn refuses_the_audio_it_does_not_mix_and_invalid_video_stages() {
                 "}",
                 r#", "sourceFrameOffset": {"num": 1, "den": 4}, "motionBlur": {"shutterDegrees": 90, "blendSlowMotion": true}}"#,
             ),
-        r#","keyframes": [{"itemId": "v", "properties": [{"property": "volume", "keyframes": [{"id": "vk0", "frame": 0, "value": 0, "easing": "linear"}]}]}]"#,
+        r#","keyframes": [{"itemId": "v", "lanes": [{"property": "volume", "keyframes": [{"id": "vk0", "frame": 0, "value": 0, "easing": "linear"}]}]}]"#,
     );
     let parsed_rem =
         Project::parse(&remainder_and_blend).expect("sourceFrameOffset + blendSlowMotion + vol kf");
@@ -709,7 +717,7 @@ fn refuses_the_audio_it_does_not_mix_and_invalid_video_stages() {
 #[test]
 fn mixes_solo_tracks_subcompositions_and_audio_transitions() {
     let raw = r#"{
-        "schemaVersion": 15,
+        "schemaVersion": "2.1",
         "id": "p",
         "name": "p",
         "metadata": { "width": 1920, "height": 1080, "fps": 24 },
@@ -1249,7 +1257,7 @@ fn blend_modes_are_read_by_their_index() {
 #[test]
 fn reads_per_clip_metadata_and_embedded_native_media_map() {
     let raw = r#"{
-        "schemaVersion": 15,
+        "schemaVersion": "2.1",
         "metadata": {"width": 1920, "height": 1080, "fps": 30},
         "media": {
             "m0": "/Volumes/SSD/clip0.mp4",
@@ -1366,7 +1374,7 @@ fn parses_stabilization_and_shadow_pieces_on_video() {
 #[test]
 fn visual_frame_hashes_ignore_audio_and_scope_edits_to_overlapping_frames() {
     let base_json = r#"{
-        "schemaVersion": 15,
+        "schemaVersion": "2.1",
         "id": "p",
         "name": "p",
         "metadata": { "width": 1080, "height": 1920, "fps": 30 },
@@ -1429,7 +1437,7 @@ fn visual_frame_hashes_invalidate_transition_overlap_when_participating_clip_cha
     let make = |c1_opacity: f64| {
         format!(
             r#"{{
-                "schemaVersion": 15,
+                "schemaVersion": "2.1",
                 "id": "p",
                 "name": "p",
                 "metadata": {{ "width": 1080, "height": 1920, "fps": 30 }},
@@ -1464,7 +1472,7 @@ fn visual_frame_hashes_invalidate_transition_overlap_when_participating_clip_cha
 #[test]
 fn upcoming_video_clips_sorts_filters_hidden_and_prerolls_motion_blur() {
     let json = r##"{
-        "schemaVersion": 15,
+        "schemaVersion": "2.1",
         "id": "p",
         "name": "p",
         "metadata": { "width": 1080, "height": 1920, "fps": 60 },
@@ -1502,7 +1510,7 @@ fn upcoming_video_clips_sorts_filters_hidden_and_prerolls_motion_blur() {
 #[test]
 fn stabilized_clips_from_prioritizes_active_and_upcoming_before_passed() {
     let json = r##"{
-        "schemaVersion": 15,
+        "schemaVersion": "2.1",
         "id": "p",
         "name": "p",
         "metadata": { "width": 1080, "height": 1920, "fps": 60 },
@@ -1536,7 +1544,7 @@ fn stabilized_clips_from_prioritizes_active_and_upcoming_before_passed() {
 #[test]
 fn xform5_hidden_mask_and_adjustment_tracks_are_ignored() {
     let raw = r##"{
-        "schemaVersion": 15,
+        "schemaVersion": "2.1",
         "metadata": { "width": 320, "height": 180, "fps": 30 },
         "timeline": {
             "tracks": [
@@ -1577,7 +1585,7 @@ fn xform5_hidden_mask_and_adjustment_tracks_are_ignored() {
 #[test]
 fn play6_xform6_transition_keeps_participant_from_intact_so_keyframes_do_not_jump() {
     let raw = r##"{
-        "schemaVersion": 15,
+        "schemaVersion": "2.1",
         "metadata": { "width": 320, "height": 180, "fps": 30 },
         "timeline": {
             "tracks": [{ "id": "t0", "kind": "video", "visible": true, "order": 0, "items": [] }],
@@ -1594,7 +1602,7 @@ fn play6_xform6_transition_keeps_participant_from_intact_so_keyframes_do_not_jum
             }],
             "keyframes": [{
                 "itemId": "b",
-                "properties": [{
+                "lanes": [{
                     "property": "x",
                     "keyframes": [
                         { "id": "k0", "frame": 0, "value": 0, "easing": "linear" },
@@ -1633,5 +1641,136 @@ fn play6_xform6_transition_keeps_participant_from_intact_so_keyframes_do_not_jum
         (placed_after.media[0] - 130.0).abs() < 1e-3,
         "at frame 35 media.x must be 130.0 (rel=5 -> x=50), got {}",
         placed_after.media[0]
+    );
+}
+
+#[test]
+fn v21_null_layer_parents_child_without_emitting_placement() {
+    let null_item = r#"{"id": "null-layer", "trackId": "track-0", "from": 0, "durationInFrames": 48, "type": "null",
+        "transform": {"x": 40, "y": 25, "width": 100, "height": 100, "rotation": 0}}"#;
+    let child = IMAGE.replace(
+        r#""type": "image""#,
+        r#""type": "image", "transformParent": {"parentItemId": "null-layer",
+            "parentReference": {"x": 0, "y": 0, "width": 100, "height": 100, "rotation": 0},
+            "childLocalReference": {"x": 0, "y": 0, "width": 320, "height": 180, "rotation": 0},
+            "childWorldReference": {"x": 0, "y": 0, "width": 320, "height": 180, "rotation": 0}}"#,
+    );
+    let p = Project::parse(&project(&format!("{null_item}, {child}"), "")).unwrap();
+    let scene = crate::compose::Scene::root(&p);
+    let null_layer = p.timeline.layer("null-layer").unwrap();
+    assert!(matches!(null_layer.content, Content::Null));
+    assert!(
+        crate::compose::layer_placement(&scene, null_layer, (320, 180), 0)
+            .unwrap()
+            .is_none(),
+        "Content::Null must emit no draw placement"
+    );
+    let world_child = crate::graph::world(&scene, "a", 0.0, 24.0).unwrap();
+    assert!((world_child.x - 40.0).abs() < 1e-6);
+    assert!((world_child.y - 25.0).abs() < 1e-6);
+}
+
+#[test]
+fn v21_guide_layer_renders_in_preview_but_is_omitted_on_export() {
+    let guide = IMAGE
+        .replace(r#""id": "a""#, r#""id": "guide""#)
+        .replace(r#""type": "image""#, r#""type": "image", "isGuide": true"#);
+    let main_layer = IMAGE.replace(r#""id": "a""#, r#""id": "main""#);
+    let p = Project::parse(&project(&format!("{guide}, {main_layer}"), "")).unwrap();
+    assert_eq!(p.timeline.draws_at(0).len(), 2);
+    let exported = p.timeline.draws_for_export(0);
+    assert_eq!(exported.len(), 1);
+    match &exported[0] {
+        Draw::Layer(l) => assert_eq!(l.id, "main"),
+        _ => panic!("expected main layer"),
+    }
+}
+
+#[test]
+fn v21_rejects_legacy_keyframe_keys_and_fuzz_malformed_inputs_never_panic() {
+    for bad_kf in [
+        r#","keyframes": [{"itemId": "a", "properties": []}]"#,
+        r#","keyframes": [{"itemId": "a", "lanes": [], "vectorProperties": []}]"#,
+        r#","keyframes": [{"itemId": "a", "lanes": [], "propertyLinks": []}]"#,
+        r#","keyframes": [{"itemId": "a", "lanes": [], "separatedVectorProperties": []}]"#,
+    ] {
+        assert!(
+            Project::parse(&project(IMAGE, bad_kf)).is_err(),
+            "legacy keyframe shape must be rejected: {bad_kf}"
+        );
+    }
+
+    // Deterministic fuzz smoke corpus matching fuzz/fuzz_targets/project_v21.rs
+    let corpus = [
+        "",
+        "{}",
+        "null",
+        "[]",
+        r#"{"schemaVersion":"2.1"}"#,
+        r#"{"schemaVersion":"2.1","metadata":{"width":0,"height":0,"fps":0},"timeline":{}}"#,
+        r#"{"schemaVersion":"2.1","metadata":{"width":1920,"height":1080,"fps":1e99},"timeline":{"tracks":"bad"}}"#,
+        r#"{"schemaVersion":"2.1","metadata":{"width":320,"height":180,"fps":24},"timeline":{"tracks":[{"id":"t","order":0}],"items":[{"id":"x","trackId":"t","from":-5,"durationInFrames":0,"type":"unknown"}],"keyframes":[{"itemId":"x","lanes":[{"property":"effect:nonexistent:id:k","keyframes":[{"frame":0,"value":"NaN"}]}]}]}}"#,
+    ];
+    for s in corpus {
+        let _ = Project::parse(s);
+    }
+}
+
+#[test]
+fn v21_perf_1000_frames_20_animated_properties() {
+    let mut lane_strs = Vec::new();
+    let props = [
+        "x",
+        "y",
+        "width",
+        "height",
+        "anchorX",
+        "anchorY",
+        "rotation",
+        "opacity",
+        "cornerRadius",
+        "cropLeft",
+        "cropRight",
+        "cropTop",
+        "cropBottom",
+        "cropSoftness",
+        "volume",
+        "effect:gpu-exposure:e5:exposure",
+        "effect:gpu-brightness:e1:amount",
+        "effect:gpu-contrast:e2:amount",
+        "effect:gpu-saturation:e3:amount",
+        "effect:gpu-gaussian-blur:e4:samples",
+    ];
+    for prop in props {
+        lane_strs.push(format!(
+            r#"{{"property":"{prop}","keyframes":[{{"id":"k0","frame":0,"value":0.1,"easing":"ease-in-out"}},{{"id":"k1","frame":500,"value":0.9,"easing":"cubic-bezier","easingConfig":{{"type":"cubic-bezier","x1":0.25,"y1":0.1,"x2":0.25,"y2":1.0}}}},{{"id":"k2","frame":999,"value":0.3,"easing":"linear"}}]}}"#
+        ));
+    }
+    let raw = format!(
+        r#"{{"schemaVersion":"2.1","metadata":{{"width":1920,"height":1080,"fps":60}},"timeline":{{"tracks":[{{"id":"t0","kind":"video","visible":true,"order":0}}],"items":[{{"id":"item-1","trackId":"t0","from":0,"durationInFrames":1000,"type":"image","mediaId":"m0","sourceWidth":1920,"sourceHeight":1080,"effects":[{{"id":"e1","enabled":true,"effect":{{"type":"gpu-effect","gpuEffectType":"gpu-brightness","params":{{"amount":0}}}}}},{{"id":"e2","enabled":true,"effect":{{"type":"gpu-effect","gpuEffectType":"gpu-contrast","params":{{"amount":1}}}}}},{{"id":"e3","enabled":true,"effect":{{"type":"gpu-effect","gpuEffectType":"gpu-saturation","params":{{"amount":1}}}}}},{{"id":"e4","enabled":true,"effect":{{"type":"gpu-effect","gpuEffectType":"gpu-gaussian-blur","params":{{"samples":12}}}}}},{{"id":"e5","enabled":true,"effect":{{"type":"gpu-effect","gpuEffectType":"gpu-exposure","params":{{"exposure":0}}}}}}]}}],"transitions":[],"keyframes":[{{"itemId":"item-1","lanes":[{}]}}],"compositions":[]}}}}"#,
+        lane_strs.join(",")
+    );
+    let p = Project::parse(&raw).expect("perf project");
+    let kf = p.timeline.keyframes("item-1").expect("item keyframes");
+    let base_effects = &p.timeline.layer("item-1").unwrap().effects;
+    let base_tf = crate::transforms::resolve_transform(None, (1920.0, 1080.0), None);
+
+    let mut samples_us = Vec::with_capacity(5);
+    for _ in 0..5 {
+        let t0 = std::time::Instant::now();
+        let mut acc = 0.0_f64;
+        for f in 0..1000 {
+            let ff = f as f64;
+            let tf = kf.transform(&base_tf, ff, 60.0);
+            let ef = crate::effects::resolve_animated_effects(base_effects, Some(kf), ff);
+            acc += tf.x + tf.rotation + ef.len() as f64;
+        }
+        std::hint::black_box(acc);
+        samples_us.push(t0.elapsed().as_secs_f64() * 1e6);
+    }
+    samples_us.sort_by(f64::total_cmp);
+    let median_us = samples_us[samples_us.len() / 2];
+    println!(
+        "v21_perf_1000_frames_20_animated_properties median: {median_us:.1} us (samples: {samples_us:?})"
     );
 }

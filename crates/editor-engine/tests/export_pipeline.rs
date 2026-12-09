@@ -39,7 +39,7 @@ fn write_stereo_wav_s16(path: &Path, sample_rate: u32, seconds: f32, amp: f32) {
 fn sample_project_json(duration_frames: i64) -> String {
     format!(
         r##"{{
-        "schemaVersion": 15,
+        "schemaVersion": "2.1",
         "id": "m10-export-test",
         "name": "M10 Export Test",
         "metadata": {{ "width": 320, "height": 180, "fps": 30 }},

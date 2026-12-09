@@ -11,7 +11,10 @@ use crate::text::TextStyle;
 use crate::timeline::video::VideoClip;
 use crate::transforms::{CropSettings, TransformOverride, TransformProperties};
 use crate::transitions::{Transition, Window};
-use serde_json::Value;
+pub use editor_types::layer::{
+    AutoOrientMode, LayerStyle, MaskBooleanMode, MetadataValue, PathVertex as MaskVertex,
+    Transform3D,
+};
 use std::collections::{BTreeMap, HashMap};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -61,7 +64,7 @@ pub(super) struct AudioItem {
     pub pitch_semitones: f64,
     pub eq: Option<AudioEqSettings>,
     pub ducking: Option<AudioDuckingSettings>,
-    pub metadata: Option<Value>,
+    pub metadata: Option<MetadataValue>,
 }
 
 #[derive(Debug)]
@@ -139,6 +142,7 @@ pub enum Content {
     },
     Shape(Box<ShapeStyle>),
     Subtitle(Box<SubtitleSegment>),
+    Null,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -207,13 +211,6 @@ pub enum TriangleDirection {
     Right,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct MaskVertex {
-    pub position: [f64; 2],
-    pub in_handle: [f64; 2],
-    pub out_handle: [f64; 2],
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct MaskLayer {
     pub id: String,
@@ -223,6 +220,8 @@ pub struct MaskLayer {
     pub shape: MaskShapeKind,
     pub transform: Option<TransformProperties>,
     pub clip: bool,
+    pub boolean_mode: MaskBooleanMode,
+    pub expansion: f64,
     pub invert: bool,
     pub opacity: f64,
     pub feather: f64,
@@ -267,9 +266,14 @@ pub struct Layer {
     pub content: Content,
     pub source_size: Option<(f64, f64)>,
     pub transform: Option<TransformProperties>,
+    pub transform_3d: Transform3D,
     pub crop: Option<CropSettings>,
     pub blend_mode: u32,
     pub effects: Vec<Effect>,
+    pub layer_styles: Vec<LayerStyle>,
+    pub is_guide: bool,
+    pub auto_orient: AutoOrientMode,
+    pub time_remap: Option<f64>,
     pub parent: Option<Binding>,
     pub motion_layers: Vec<MotionAnimationLayer>,
     pub motion_modifiers: Vec<MotionModifier>,
@@ -278,7 +282,7 @@ pub struct Layer {
     pub live_effects: Option<Vec<Effect>>,
     pub fade_in_seconds: f64,
     pub fade_out_seconds: f64,
-    pub metadata: Option<Value>,
+    pub metadata: Option<MetadataValue>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -289,7 +293,7 @@ pub struct AdjustmentLayer {
     pub duration_in_frames: i64,
     pub effects: Vec<Effect>,
     pub live_effects: Option<Vec<Effect>>,
-    pub metadata: Option<Value>,
+    pub metadata: Option<MetadataValue>,
 }
 
 #[derive(Clone)]
@@ -306,10 +310,4 @@ pub(super) struct LivePreview {
     pub transform: Option<TransformOverride>,
     pub path_vertices: Option<Vec<MaskVertex>>,
     pub effects: Option<Vec<Effect>>,
-}
-
-#[derive(Default)]
-pub struct ReadMemo {
-    pub(super) items: HashMap<String, (Value, Item, Vec<String>)>,
-    pub(super) keyframes: HashMap<String, (Value, ItemKeyframes, Vec<String>)>,
 }

@@ -933,6 +933,7 @@ dependencies = [
  "editor-text",
  "editor-types",
  "ringbuf",
+ "serde",
  "serde_json",
  "wgpu",
  "zip",

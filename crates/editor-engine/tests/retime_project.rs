@@ -32,7 +32,7 @@ fn project_json(
     };
     format!(
         r##"{{
-  "schemaVersion": 15,
+  "schemaVersion": "2.1",
   "id": "retime-test",
   "name": "retime-test",
   "metadata": {{ "width": 256, "height": 144, "fps": 30, "backgroundColor": "#000000" }},
@@ -338,7 +338,7 @@ fn vector_blur_honors_high_detail_and_avoids_phase_half_snap() {
 
     // 2) Verify slow-mo optical-flow motion blur is smooth across phase == 0.5 (no snap).
     let slow_json = r##"{
-  "schemaVersion": 15,
+  "schemaVersion": "2.1",
   "id": "slow-phase-test",
   "name": "slow-phase-test",
   "metadata": { "width": 256, "height": 144, "fps": 30, "backgroundColor": "#000000" },

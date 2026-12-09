@@ -51,7 +51,7 @@ fn real_time_audio_mixer_and_headless_output_advance_clock_and_meters() {
     write_stereo_wav_s16(&wav_path, 48_000, 2.0, 0.5);
 
     let json = r#"{
-        "schemaVersion": 15,
+        "schemaVersion": "2.1",
         "id": "p",
         "name": "p",
         "metadata": { "width": 320, "height": 180, "fps": 24 },
@@ -118,7 +118,7 @@ fn play_span_pauses_at_end_loops_at_repeat_and_scales_rate() {
     write_stereo_wav_s16(&wav_path, 48_000, 2.0, 0.5);
 
     let json = r#"{
-        "schemaVersion": 15,
+        "schemaVersion": "2.1",
         "id": "p",
         "name": "p",
         "metadata": { "width": 320, "height": 180, "fps": 24 },
@@ -236,7 +236,7 @@ fn stretched_and_pitch_shifted_playback_has_no_93hz_click_train() {
     for (label, speed, pitch) in [("half_speed", 0.5_f64, 0.0_f64), ("pitch_up", 1.0, 5.0)] {
         let json = format!(
             r#"{{
-            "schemaVersion": 15,
+            "schemaVersion": "2.1",
             "id": "p",
             "name": "p",
             "metadata": {{ "width": 320, "height": 180, "fps": 24 }},
@@ -305,7 +305,7 @@ fn cut_centered_transition_crossfades_without_splice_dip() {
     write_cosine_wav_s16(&wav_path, 48_000, 4.0, 440.0, 0.5);
 
     let json = r#"{
-        "schemaVersion": 15,
+        "schemaVersion": "2.1",
         "id": "p",
         "name": "p",
         "metadata": { "width": 320, "height": 180, "fps": 30 },

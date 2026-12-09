@@ -1,5 +1,4 @@
 use editor_types::compose::PinMesh;
-use serde_json::Value;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CornerPin {
@@ -11,55 +10,6 @@ pub struct CornerPin {
 }
 
 impl CornerPin {
-    pub fn parse(v: &Value, what: &str) -> Result<CornerPin, String> {
-        Self::parse_with_warnings(v, what, &mut Vec::new())
-    }
-
-    pub fn parse_with_warnings(
-        v: &Value,
-        what: &str,
-        warnings: &mut Vec<String>,
-    ) -> Result<CornerPin, String> {
-        let map = v
-            .as_object()
-            .ok_or_else(|| format!("{what}: `cornerPin` is not an object"))?;
-        for k in map.keys() {
-            if !matches!(
-                k.as_str(),
-                "topLeft"
-                    | "topRight"
-                    | "bottomRight"
-                    | "bottomLeft"
-                    | "referenceWidth"
-                    | "referenceHeight"
-            ) {
-                warnings.push(format!(
-                    "{what}: `cornerPin` has unknown field `{k}` (ignored)"
-                ));
-            }
-        }
-        let corner = |key: &str| -> Result<[f64; 2], String> {
-            let pair = map
-                .get(key)
-                .and_then(Value::as_array)
-                .filter(|a| a.len() == 2)
-                .ok_or_else(|| format!("{what}: `cornerPin.{key}` is not a pair"))?;
-            let n = |v: &Value| {
-                v.as_f64()
-                    .ok_or_else(|| format!("{what}: `cornerPin.{key}` is not a pair of numbers"))
-            };
-            Ok([n(&pair[0])?, n(&pair[1])?])
-        };
-        let reference = |key: &str| map.get(key).and_then(Value::as_f64).filter(|v| *v > 1e-6);
-        Ok(CornerPin {
-            top_left: corner("topLeft")?,
-            top_right: corner("topRight")?,
-            bottom_right: corner("bottomRight")?,
-            bottom_left: corner("bottomLeft")?,
-            reference: [reference("referenceWidth"), reference("referenceHeight")],
-        })
-    }
-
     pub fn moves(&self) -> bool {
         [
             self.top_left,

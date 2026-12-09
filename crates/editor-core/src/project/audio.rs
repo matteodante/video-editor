@@ -1,135 +1,11 @@
 use super::{
-    ProjectError,
-    parse::{number, string, warn_unknown_keys, whole_frames},
-    refuse,
-    types::{AudioItem, Composition, Content, Project, Timeline, Track},
+    ProjectError, refuse,
+    types::{Composition, Content, Project, Timeline, Track},
 };
 use crate::audio::{AudioClip, AudioPlan, AudioTransition, Fade, project_length};
-use crate::audio_dsp::{AudioDuckingSettings, AudioEqSettings};
 use crate::transitions::{Window, participant_span};
-use serde_json::{Map, Value};
+use editor_types::property::PropertyId;
 use std::collections::HashMap;
-
-const AUDIO_ITEM_KEYS: &[&str] = &[
-    "id",
-    "type",
-    "trackId",
-    "label",
-    "from",
-    "durationInFrames",
-    "mediaId",
-    "src",
-    "waveformData",
-    "offset",
-    "trimStart",
-    "trimEnd",
-    "sourceStart",
-    "sourceEnd",
-    "sourceDuration",
-    "sourceFps",
-    "speed",
-    "isReversed",
-    "volume",
-    "audioFadeIn",
-    "audioFadeOut",
-    "audioFadeInCurve",
-    "audioFadeOutCurve",
-    "audioFadeInCurveX",
-    "audioFadeOutCurveX",
-    "audioPitchSemitones",
-    "audioPitchCents",
-    "audioDucking",
-    "originId",
-    "linkedGroupId",
-    "compositionId",
-    "metadata",
-];
-
-pub(super) fn audio_item(
-    map: &Map<String, Value>,
-    id: String,
-    what: &str,
-    warnings: &mut Vec<String>,
-) -> Result<AudioItem, ProjectError> {
-    for key in ["speedCurve", "sourceFrameOffset"] {
-        if map.get(key).is_some_and(|v| !v.is_null()) {
-            return Err(refuse(format!(
-                "{what} has `{key}`, which v2 does not mix yet"
-            )));
-        }
-    }
-    let filtered: Map<String, Value> = map
-        .iter()
-        .filter(|(k, _)| !k.starts_with("audioEq"))
-        .map(|(k, v)| (k.clone(), v.clone()))
-        .collect();
-    warn_unknown_keys(&filtered, AUDIO_ITEM_KEYS, what, warnings);
-
-    let speed = match number(map, "speed", what)? {
-        Some(v) if !(v.is_finite() && v > 0.0) => {
-            return Err(refuse(format!("{what} has invalid `speed: {v}`")));
-        }
-        Some(v) => v.clamp(0.1, 16.0),
-        None => 1.0,
-    };
-    let is_reversed = super::parse::flag(map, "isReversed", what)?.unwrap_or(false);
-    let pitch_semitones = number(map, "audioPitchSemitones", what)?.unwrap_or(0.0)
-        + number(map, "audioPitchCents", what)?.unwrap_or(0.0) / 100.0;
-    let eq = AudioEqSettings::from_item_map(map);
-    let ducking = map
-        .get("audioDucking")
-        .filter(|v| !v.is_null())
-        .and_then(AudioDuckingSettings::from_value);
-
-    let start = match number(map, "sourceStart", what)? {
-        Some(v) => v,
-        None => number(map, "trimStart", what)?.unwrap_or(0.0),
-    };
-    if !start.is_finite() || start < 0.0 {
-        return Err(refuse(format!(
-            "{what} starts at negative source frame {start}"
-        )));
-    }
-    let fade = |side: &str| -> Result<(f64, f64, f64), ProjectError> {
-        Ok((
-            number(map, &format!("audioFade{side}"), what)?.unwrap_or(0.0),
-            number(map, &format!("audioFade{side}Curve"), what)?.unwrap_or(0.0),
-            number(map, &format!("audioFade{side}CurveX"), what)?.unwrap_or(0.52),
-        ))
-    };
-    let composition_id = map
-        .get("compositionId")
-        .and_then(Value::as_str)
-        .map(str::to_owned);
-    let media_id = if composition_id.is_some() {
-        map.get("mediaId")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_string()
-    } else {
-        string(map, "mediaId", what)?.to_string()
-    };
-    Ok(AudioItem {
-        track_id: string(map, "trackId", what)?.to_string(),
-        media_id,
-        composition_id,
-        from: whole_frames(map, "from", what)?,
-        duration_in_frames: whole_frames(map, "durationInFrames", what)?,
-        source_start: start.floor() as i64,
-        source_start_exact: start,
-        source_fps: number(map, "sourceFps", what)?,
-        volume: number(map, "volume", what)?.unwrap_or(0.0),
-        fade_in: fade("In")?,
-        fade_out: fade("Out")?,
-        speed,
-        is_reversed,
-        pitch_semitones,
-        eq,
-        ducking,
-        metadata: map.get("metadata").filter(|v| !v.is_null()).cloned(),
-        id,
-    })
-}
 
 #[derive(Clone, Copy)]
 struct SubcompContext<'a> {
@@ -251,7 +127,7 @@ fn collect_timeline_audio(
             let mut lane = timeline
                 .keyframes
                 .get(&a.id)
-                .map(|k| k.lane(crate::keyframes::Property::Volume).to_vec())
+                .map(|k| k.lane(&PropertyId::Volume).to_vec())
                 .unwrap_or_default();
             if depth > 0 {
                 for kf in &mut lane {
@@ -312,7 +188,7 @@ fn collect_timeline_audio(
                     let mut lane = timeline
                         .keyframes
                         .get(&layer.id)
-                        .map(|k| k.lane(crate::keyframes::Property::Volume).to_vec())
+                        .map(|k| k.lane(&PropertyId::Volume).to_vec())
                         .unwrap_or_default();
                     let audible_level =
                         embedded_audio.volume + track_volume > -59.9 || !lane.is_empty();
@@ -648,7 +524,7 @@ mod tests {
     fn subcomp_audio_respects_source_start_outer_trim_nested_speed_fades_keyframes_and_unique_ids()
     {
         let json = r#"{
-            "schemaVersion": 15,
+            "schemaVersion": "2.1",
             "id": "p",
             "name": "p",
             "metadata": { "width": 320, "height": 180, "fps": 30 },
@@ -689,7 +565,7 @@ mod tests {
                         }],
                         "keyframes": [{
                             "itemId": "leaf",
-                            "properties": [{
+                            "lanes": [{
                                 "property": "volume",
                                 "keyframes": [
                                     { "id": "k0", "frame": 0, "value": -12.0, "easing": "linear" },
@@ -761,7 +637,7 @@ mod tests {
         let make_project = |right_source_start: i64| {
             format!(
                 r#"{{
-                "schemaVersion": 15,
+                "schemaVersion": "2.1",
                 "id": "p",
                 "name": "p",
                 "metadata": {{ "width": 320, "height": 180, "fps": 30 }},

@@ -262,15 +262,11 @@ fn evaluate_monotone_curve(raw_points: &[CurvePoint], x: f64) -> f64 {
 }
 
 fn parse_points_json(raw: &str) -> Option<Vec<CurvePoint>> {
-    let val: serde_json::Value = serde_json::from_str(raw).ok()?;
-    let arr = val.as_array()?;
-    let mut pts = Vec::with_capacity(arr.len());
-    for item in arr {
-        let pair = item.as_array()?;
-        let x = pair.first()?.as_f64()?;
-        let y = pair.get(1)?.as_f64()?;
-        pts.push(CurvePoint { x, y });
-    }
+    let pairs: Vec<[f64; 2]> = serde_json::from_str(raw).ok()?;
+    let pts: Vec<CurvePoint> = pairs
+        .into_iter()
+        .map(|[x, y]| CurvePoint { x, y })
+        .collect();
     if pts.len() >= 2 {
         Some(sanitize_curve_points(pts))
     } else {

@@ -1,165 +1,24 @@
 use super::{
-    ProjectError,
-    items::item,
-    parse::{
-        COMPOSITION_KEYS, TRACK_KEYS, empty_overrides, flag, number, object, required_number,
-        string, warn_unknown_keys, whole_frames,
-    },
-    refuse,
+    ProjectError, refuse,
     types::{
-        AdjustmentLayer, AudioItem, Composition, Controller, Draw, Item, Layer, MaskLayer, Project,
-        ReadMemo, Timeline, Track, TransitionDraw,
+        AdjustmentLayer, Controller, Draw, Layer, MaskLayer, Project, Timeline, Track,
+        TransitionDraw,
     },
 };
 use crate::audio::project_length;
 use crate::effects::{Effect, resolve_animated_effects};
-use crate::keyframes::{ItemKeyframes, parse_item_keyframes_with_warnings};
-use crate::transitions::{
-    Property, Timing, Transition, Window, is_supported_transition, participant_span, progress,
-    resolve_windows,
-};
-use serde_json::{Map, Value};
-use std::collections::HashMap;
+use crate::keyframes::ItemKeyframes;
+use crate::transitions::{participant_span, progress};
+use editor_types::property::PropertyId;
 
-const TRANSITION_KEYS: &[&str] = &[
-    "id",
-    "type",
-    "presentation",
-    "timing",
-    "bezierPoints",
-    "leftClipId",
-    "rightClipId",
-    "trackId",
-    "durationInFrames",
-    "direction",
-    "alignment",
-    "properties",
-    "presetId",
-    "createdAt",
-    "lastModifiedAt",
-];
-
-pub(super) fn timeline_body(
-    map: &Map<String, Value>,
-    what: &str,
-    nested: bool,
-    mut memo: Option<&mut ReadMemo>,
-    warnings: &mut Vec<String>,
-) -> Result<Timeline, ProjectError> {
-    let list = |key: &str| -> Result<&Vec<Value>, ProjectError> {
-        map.get(key)
-            .and_then(Value::as_array)
-            .ok_or_else(|| refuse(format!("{what} has no `{key}` list")))
-    };
-    let mut keyframes = HashMap::new();
-    if let Some(entries) = map.get("keyframes").filter(|v| !v.is_null()) {
-        let mut seen = std::collections::HashSet::new();
-        for entry in entries
-            .as_array()
-            .ok_or_else(|| refuse(format!("{what}'s `keyframes` is not a list")))?
-        {
-            let kept = entry
-                .get("itemId")
-                .and_then(Value::as_str)
-                .and_then(|id| memo.as_ref()?.keyframes.get(id))
-                .filter(|(json, _, _)| json == entry)
-                .map(|(_, lanes, w)| (lanes.clone(), w.clone()));
-            let (id, lanes) = match kept {
-                Some((lanes, cached_warnings)) => {
-                    warnings.extend(cached_warnings);
-                    (
-                        entry["itemId"].as_str().unwrap_or_default().to_owned(),
-                        lanes,
-                    )
-                }
-                None => {
-                    let mut entry_warnings = Vec::new();
-                    let (id, lanes) =
-                        parse_item_keyframes_with_warnings(entry, &mut entry_warnings)
-                            .map_err(refuse)?;
-                    warnings.extend(entry_warnings.iter().cloned());
-                    if let Some(m) = memo.as_deref_mut() {
-                        m.keyframes
-                            .insert(id.clone(), (entry.clone(), lanes.clone(), entry_warnings));
-                    }
-                    (id, lanes)
-                }
-            };
-            seen.insert(id.clone());
-            keyframes.insert(id, lanes);
-        }
-        if let Some(m) = memo.as_deref_mut() {
-            m.keyframes.retain(|id, _| seen.contains(id));
-        }
-    }
-    let tracks = list("tracks")?
-        .iter()
-        .map(|v| track(v, warnings))
-        .collect::<Result<Vec<_>, _>>()?;
-    let mut layers = Vec::new();
-    let mut masks = Vec::new();
-    let mut controllers = Vec::new();
-    let mut adjustments = Vec::new();
-    let mut audio = Vec::new();
-    let mut last_end = 0;
-    let mut seen = std::collections::HashSet::new();
-    for value in list("items")? {
-        let id = value.get("id").and_then(Value::as_str);
-        let kept = id
-            .and_then(|id| memo.as_ref()?.items.get(id))
-            .filter(|(json, _, _)| json == value)
-            .map(|(_, item, w)| (item.clone(), w.clone()));
-        let read = match kept {
-            Some((item, cached_warnings)) => {
-                warnings.extend(cached_warnings);
-                item
-            }
-            None => {
-                let mut item_warnings = Vec::new();
-                let read = item(value, nested, &mut item_warnings)?;
-                warnings.extend(item_warnings.iter().cloned());
-                if let (Some(m), Some(id)) = (memo.as_deref_mut(), id) {
-                    m.items
-                        .insert(id.to_owned(), (value.clone(), read.clone(), item_warnings));
-                }
-                read
-            }
-        };
-        if let Some(id) = id {
-            seen.insert(id.to_owned());
-        }
-        let (from, duration) = match read {
-            Item::Image(layer) => {
-                let span = (layer.from, layer.duration_in_frames);
-                layers.push(*layer);
-                span
-            }
-            Item::Mask(mask) => {
-                let span = (mask.from, mask.duration_in_frames);
-                masks.push(mask);
-                span
-            }
-            Item::Controller(c) => {
-                let span = (c.from, c.duration_in_frames);
-                controllers.push(c);
-                span
-            }
-            Item::Adjustment(a) => {
-                let span = (a.from, a.duration_in_frames);
-                adjustments.push(a);
-                span
-            }
-            Item::Audio(a) => {
-                let span = (a.from, a.duration_in_frames);
-                audio.push(a);
-                span
-            }
-        };
-        last_end = last_end.max(from + duration);
-    }
-    if let Some(m) = memo {
-        m.items.retain(|id, _| seen.contains(id));
-    }
+pub(super) fn validate_timeline(timeline: &Timeline, what: &str) -> Result<(), ProjectError> {
+    let tracks = &timeline.tracks;
+    let layers = &timeline.layers;
+    let masks = &timeline.masks;
+    let controllers = &timeline.controllers;
+    let adjustments = &timeline.adjustments;
+    let audio = &timeline.audio;
+    let keyframes = &timeline.keyframes;
     let placed = layers
         .iter()
         .map(|l| (&l.id, &l.track_id))
@@ -174,98 +33,6 @@ pub(super) fn timeline_body(
             )));
         }
     }
-    let transitions = match map.get("transitions").filter(|v| !v.is_null()) {
-        None => Vec::new(),
-        Some(v) => v
-            .as_array()
-            .ok_or_else(|| refuse(format!("{what}'s `transitions` is not a list")))?
-            .iter()
-            .map(|entry| transition(entry, warnings))
-            .collect::<Result<Vec<_>, _>>()?,
-    };
-    for t in &transitions {
-        for id in [&t.left_clip_id, &t.right_clip_id] {
-            if masks.iter().any(|m| &m.id == id) {
-                return Err(refuse(format!(
-                    "the transition `{}` has the mask `{id}` as a clip",
-                    t.id
-                )));
-            }
-        }
-    }
-    let windows = resolve_windows(&transitions, &|id: &str| {
-        layers
-            .iter()
-            .find(|l| l.id == id)
-            .map(|l| (l.from as f64, l.duration_in_frames as f64))
-            .or_else(|| {
-                audio
-                    .iter()
-                    .find(|a| a.id == id)
-                    .map(|a| (a.from as f64, a.duration_in_frames as f64))
-            })
-    });
-    graph_references(
-        &layers,
-        &masks,
-        &controllers,
-        &adjustments,
-        &audio,
-        &keyframes,
-        what,
-    )?;
-    for layer in &layers {
-        if let super::types::Content::Video {
-            clip,
-            embedded_audio,
-            ..
-        } = &layer.content
-            && let Some(curve) = &clip.timing.speed_curve
-        {
-            let non_constant = curve.keys.len() > 1
-                || (curve.keys[0].speed - clip.timing.speed.unwrap_or(1.0)).abs() > 1e-6;
-            if non_constant {
-                let track = tracks.iter().find(|t| t.id == layer.track_id);
-                let track_vol = track.map_or(0.0, |t| t.volume);
-                let track_muted = track.is_some_and(|t| t.muted);
-                let has_vol_kf = keyframes
-                    .get(&layer.id)
-                    .is_some_and(|k| !k.lane(crate::keyframes::Property::Volume).is_empty());
-                let is_muted = track_muted
-                    || embedded_audio.muted
-                    || (!has_vol_kf && embedded_audio.volume + track_vol <= -59.9);
-                if !is_muted {
-                    return Err(refuse(format!(
-                        "the video item `{}` {what} has `speedCurve` with unmuted audio, which v2 does not mix yet",
-                        layer.id
-                    )));
-                }
-            }
-        }
-    }
-    Ok(Timeline {
-        tracks,
-        layers,
-        masks,
-        controllers,
-        keyframes,
-        transitions,
-        windows,
-        adjustments,
-        audio,
-        last_end,
-    })
-}
-
-fn graph_references(
-    layers: &[Layer],
-    masks: &[MaskLayer],
-    controllers: &[Controller],
-    adjustments: &[AdjustmentLayer],
-    audio: &[AudioItem],
-    keyframes: &HashMap<String, ItemKeyframes>,
-    what: &str,
-) -> Result<(), ProjectError> {
     let untracked =
         |id: &str| adjustments.iter().any(|a| a.id == id) || audio.iter().any(|a| a.id == id);
     let parents = layers
@@ -304,136 +71,36 @@ fn graph_references(
             }
         }
     }
-    Ok(())
-}
-
-fn transition(value: &Value, warnings: &mut Vec<String>) -> Result<Transition, ProjectError> {
-    let map = object(value, "a transition")?;
-    let id = string(map, "id", "a transition")?.to_string();
-    let what = format!("the transition `{id}`");
-    warn_unknown_keys(map, TRANSITION_KEYS, &what, warnings);
-    let presentation = string(map, "presentation", &what)?.to_string();
-    if !is_supported_transition(&presentation) {
-        return Err(refuse(format!(
-            "{what} is an unknown transition `{presentation}`"
-        )));
-    }
-    let bezier = match map.get("bezierPoints") {
-        None | Some(Value::Null) => None,
-        Some(v) => {
-            let b = object(v, &what)?;
-            let n = |k: &str| required_number(b, k, &what);
-            Some(crate::keyframes::Bezier {
-                x1: n("x1")?,
-                y1: n("y1")?,
-                x2: n("x2")?,
-                y2: n("y2")?,
-            })
-        }
-    };
-    let timing = match map.get("timing").and_then(Value::as_str) {
-        None | Some("linear") | Some("spring") => Timing::Linear,
-        Some("ease-in") => Timing::EaseIn,
-        Some("ease-out") => Timing::EaseOut,
-        Some("ease-in-out") => Timing::EaseInOut,
-        Some("cubic-bezier") => Timing::CubicBezier(bezier),
-        Some(other) => {
-            return Err(refuse(format!(
-                "{what} has the timing `{other}`, which 0.1.11 does not have"
-            )));
-        }
-    };
-    let direction = match map.get("direction") {
-        None | Some(Value::Null) => {
-            if presentation == "edgeWipe" {
-                2
-            } else {
-                0
-            }
-        }
-        Some(v) => match v.as_str() {
-            Some("from-left") => 0,
-            Some("from-right") => 1,
-            Some("from-top") => 2,
-            Some("from-bottom") => 3,
-            _ => {
-                return Err(refuse(format!(
-                    "{what} has the direction {v}, which 0.1.11 does not have"
-                )));
-            }
-        },
-    };
-    let mut properties = std::collections::BTreeMap::new();
-    if let Some(p) = map.get("properties").filter(|v| !v.is_null()) {
-        for (key, v) in object(p, &what)? {
-            let property = match v {
-                Value::Null => continue,
-                Value::Number(n) => Property::Number(n.as_f64().unwrap_or_default()),
-                Value::Array(list) if list.iter().all(|e| e.is_number() || e.is_null()) => {
-                    Property::List(list.iter().map(Value::as_f64).collect())
-                }
-                v => {
+    for layer in layers {
+        if let super::types::Content::Video {
+            clip,
+            embedded_audio,
+            ..
+        } = &layer.content
+            && let Some(curve) = &clip.timing.speed_curve
+        {
+            let non_constant = curve.keys.len() > 1
+                || (curve.keys[0].speed - clip.timing.speed.unwrap_or(1.0)).abs() > 1e-6;
+            if non_constant {
+                let track = tracks.iter().find(|t| t.id == layer.track_id);
+                let track_vol = track.map_or(0.0, |t| t.volume);
+                let track_muted = track.is_some_and(|t| t.muted);
+                let has_vol_kf = keyframes
+                    .get(&layer.id)
+                    .is_some_and(|k| !k.lane(&PropertyId::Volume).is_empty());
+                let is_muted = track_muted
+                    || embedded_audio.muted
+                    || (!has_vol_kf && embedded_audio.volume + track_vol <= -59.9);
+                if !is_muted {
                     return Err(refuse(format!(
-                        "{what} has the property `{key}: {v}`, which v2 does not read yet"
+                        "the video item `{}` {what} has `speedCurve` with unmuted audio, which v2 does not mix yet",
+                        layer.id
                     )));
                 }
-            };
-            properties.insert(key.clone(), property);
+            }
         }
     }
-    Ok(Transition {
-        presentation,
-        timing,
-        left_clip_id: string(map, "leftClipId", &what)?.to_string(),
-        right_clip_id: string(map, "rightClipId", &what)?.to_string(),
-        track_id: string(map, "trackId", &what)?.to_string(),
-        duration_in_frames: required_number(map, "durationInFrames", &what)?,
-        direction,
-        alignment: number(map, "alignment", &what)?,
-        properties,
-        id,
-    })
-}
-
-pub(super) fn composition(
-    value: &Value,
-    warnings: &mut Vec<String>,
-) -> Result<(String, Composition), ProjectError> {
-    let map = object(value, "a composition")?;
-    let id = string(map, "id", "a composition")?.to_string();
-    let what = format!("the composition `{id}`");
-    warn_unknown_keys(map, COMPOSITION_KEYS, &what, warnings);
-    if !empty_overrides(map.get("compositionControls")) {
-        return Err(refuse(format!(
-            "{what} has controls, which v2 does not draw yet"
-        )));
-    }
-    let timeline = timeline_body(map, &what, true, None, warnings)?;
-    Ok((
-        id,
-        Composition {
-            timeline,
-            fps: required_number(map, "fps", &what)?,
-            duration_in_frames: whole_frames(map, "durationInFrames", &what)?,
-            width: required_number(map, "width", &what)?,
-            height: required_number(map, "height", &what)?,
-        },
-    ))
-}
-
-fn track(value: &Value, warnings: &mut Vec<String>) -> Result<Track, ProjectError> {
-    let map = object(value, "a track")?;
-    let id = string(map, "id", "a track")?.to_string();
-    let what = format!("the track `{id}`");
-    warn_unknown_keys(map, TRACK_KEYS, &what, warnings);
-    Ok(Track {
-        order: number(map, "order", &what)?.unwrap_or(0.0),
-        visible: flag(map, "visible", &what)?.unwrap_or(true),
-        solo: flag(map, "solo", &what)?.unwrap_or(false),
-        muted: flag(map, "muted", &what)?.unwrap_or(false),
-        volume: number(map, "volume", &what)?.unwrap_or(0.0),
-        id,
-    })
+    Ok(())
 }
 
 impl Project {
@@ -551,8 +218,16 @@ impl Timeline {
     }
 
     pub fn draws_at(&self, frame: i64) -> Vec<Draw<'_>> {
+        self.draws_at_mode(frame, false)
+    }
+
+    pub fn draws_for_export(&self, frame: i64) -> Vec<Draw<'_>> {
+        self.draws_at_mode(frame, true)
+    }
+
+    fn draws_at_mode(&self, frame: i64, omit_guide_layers: bool) -> Vec<Draw<'_>> {
         let f = frame as f64;
-        let active: Vec<&Window> = self
+        let active: Vec<&crate::transitions::Window> = self
             .windows
             .iter()
             .filter(|w| f >= w.start_frame && f < w.end_frame)
@@ -578,6 +253,7 @@ impl Timeline {
                     .iter()
                     .filter(|l| {
                         l.track_id == track.id
+                            && !(omit_guide_layers && l.is_guide)
                             && frame >= l.from
                             && frame < l.from + l.duration_in_frames
                             && !taken(&l.id)
@@ -591,6 +267,9 @@ impl Timeline {
                 }
                 let participant = |id: &str| {
                     let clip = self.layers.iter().find(|l| l.id == id)?;
+                    if omit_guide_layers && clip.is_guide {
+                        return None;
+                    }
                     let (span_from, span_duration) =
                         participant_span((clip.from as f64, clip.duration_in_frames as f64), w);
                     Some((clip.clone(), (span_from as i64, span_duration as i64)))

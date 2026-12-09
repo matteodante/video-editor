@@ -15,11 +15,19 @@ impl Rate {
     }
 
     pub fn normalized(self) -> Self {
-        let g = self.num.gcd(&self.den);
-        Self {
-            num: self.num / g,
-            den: self.den / g,
+        if self.num == 0 && self.den == 0 {
+            return Self { num: 0, den: 1 };
         }
+        let g = self.num.gcd(&self.den);
+        if g == 0 {
+            return Self { num: 0, den: 1 };
+        }
+        let (num, den) = if self.den < 0 {
+            (-self.num / g, -self.den / g)
+        } else {
+            (self.num / g, self.den / g)
+        };
+        Self { num, den }
     }
 }
 
@@ -349,5 +357,31 @@ mod tests {
         assert_eq!(exact_speed(0.29), Fraction::new(29, 100));
         assert_eq!(exact_speed(0.45), Fraction::new(9, 20));
         assert_eq!(exact_speed(1.0 / 3.0), Fraction::new(1, 3));
+    }
+}
+
+#[cfg(kani)]
+mod kani_proofs {
+    use super::*;
+
+    #[kani::proof]
+    fn rate_normalized_never_divides_by_zero_or_overflows_for_reasonable_rates() {
+        let num: i64 = kani::any();
+        let den: i64 = kani::any();
+        kani::assume(num > i64::MIN && den > i64::MIN);
+        let norm = Rate::new(num, den).normalized();
+        assert!(norm.den != 0);
+    }
+
+    #[kani::proof]
+    fn timeline_to_source_frames_never_panics() {
+        let frames: f64 = kani::any();
+        let speed: f64 = kani::any();
+        let tl_fps: f64 = kani::any();
+        let src_fps: f64 = kani::any();
+        kani::assume(frames.is_finite() && frames.abs() <= 1e7);
+        kani::assume(speed.is_finite() && speed >= 0.0 && speed <= 100.0);
+        kani::assume(!tl_fps.is_nan() && !src_fps.is_nan());
+        let _ = timeline_to_source_frames(frames, speed, tl_fps, src_fps);
     }
 }

@@ -786,7 +786,7 @@ mod tests {
         let clip = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/testsrc2-256x144-30fps.mp4");
         let proj_json = r##"{
-  "schemaVersion": 15,
+  "schemaVersion": "2.1",
   "id": "retime-fast-ramp-test",
   "name": "retime-fast-ramp-test",
   "metadata": { "width": 256, "height": 144, "fps": 30, "backgroundColor": "#000000" },

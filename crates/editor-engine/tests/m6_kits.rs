@@ -59,7 +59,7 @@ fn readback(gpu: &Gpu, texture: &wgpu::Texture, mut encoder: wgpu::CommandEncode
 #[test]
 fn product_kits_draw_text_motion_captions_vello_shapes_and_mask_transitions_at_preview_scale() {
     let json = r##"{
-      "schemaVersion": 15,
+      "schemaVersion": "2.1",
       "metadata": { "width": 640, "height": 360, "fps": 30, "backgroundColor": "#101820" },
       "timeline": {
         "tracks": [
@@ -262,7 +262,7 @@ fn product_kits_draw_text_motion_captions_vello_shapes_and_mask_transitions_at_p
 #[test]
 fn unlocked_gpu_combinations_render_cleanly() {
     let json = r##"{
-      "schemaVersion": 15,
+      "schemaVersion": "2.1",
       "metadata": { "width": 640, "height": 360, "fps": 30, "backgroundColor": "#101820" },
       "timeline": {
         "tracks": [
@@ -579,7 +579,7 @@ fn render_project_frame(json: &str, frame: i64, size: (u32, u32)) -> (Vec<u8>, u
 #[test]
 fn xform4_comp5_effected_masked_layer_is_not_double_masked() {
     let json = r##"{
-      "schemaVersion": 15,
+      "schemaVersion": "2.1",
       "metadata": { "width": 64, "height": 64, "fps": 30, "backgroundColor": "#000000" },
       "timeline": {
         "tracks": [
@@ -622,7 +622,7 @@ fn comp6_adjustment_layers_run_bottom_to_top_on_composite() {
     // Track 0 (upper adj): gpu-invert -> 1.0 - 0.501 = ~0.499 (~127)
     // Buggy top-to-bottom order produced brightness(invert(0.251)) = 0.749 + 0.25 = 0.999 (~255).
     let json = r##"{
-      "schemaVersion": 15,
+      "schemaVersion": "2.1",
       "metadata": { "width": 64, "height": 64, "fps": 30, "backgroundColor": "#000000" },
       "timeline": {
         "tracks": [
@@ -683,7 +683,7 @@ fn xform7_rotated_corner_pinned_off_canvas_quad_is_not_clipped_before_turn() {
     // Before the fix, warping unrotated to [0..200, 0..100] clipped y<0 and y>100, leaving
     // x in [0..50] and [150..200] black after rotation!
     let json = r##"{
-      "schemaVersion": 15,
+      "schemaVersion": "2.1",
       "metadata": { "width": 200, "height": 100, "fps": 30, "backgroundColor": "#000000" },
       "timeline": {
         "tracks": [{ "id": "t0", "kind": "video", "order": 0, "items": [] }],
@@ -716,7 +716,7 @@ fn xform7_rotated_corner_pinned_off_canvas_quad_is_not_clipped_before_turn() {
 fn play2_preview_half_res_matches_full_res_for_blur_dither_ascii_and_pixel_sort_hq() {
     // Sharp vertical split: left half white, right half black, blurred with radius 24.
     let blur_json = r##"{
-      "schemaVersion": 15,
+      "schemaVersion": "2.1",
       "metadata": { "width": 320, "height": 180, "fps": 30, "backgroundColor": "#000000" },
       "timeline": {
         "tracks": [{ "id": "t0", "kind": "video", "order": 0, "items": [] }],
@@ -751,7 +751,7 @@ fn play2_preview_half_res_matches_full_res_for_blur_dither_ascii_and_pixel_sort_
     ] {
         let fx_json = format!(
             r##"{{
-              "schemaVersion": 15,
+              "schemaVersion": "2.1",
               "metadata": {{ "width": 320, "height": 180, "fps": 30, "backgroundColor": "#000000" }},
               "timeline": {{
                 "tracks": [{{ "id": "t0", "kind": "video", "order": 0, "items": [] }}],

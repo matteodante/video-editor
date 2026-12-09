@@ -308,6 +308,19 @@ fn check_boundaries() -> ExitCode {
                     }
                 }
             }
+            if matches!(name, "editor-core" | "editor-engine" | "editor-gpu") {
+                let value_boundary_ok = rel_file == "crates/editor-core/src/project/io.rs"
+                    || rel_file.contains("interchange")
+                    // Removed in PR-02 when patch-only Document is deleted.
+                    || rel_file == "crates/editor-core/src/document.rs";
+                let uses_json_value = code.contains("serde_json::Value")
+                    || (code.contains("serde_json") && has_word(&code, "Value"));
+                if !value_boundary_ok && uses_json_value {
+                    problems.push(format!(
+                        "{rel_file} uses serde_json::Value outside io/interchange boundary"
+                    ));
+                }
+            }
         }
     }
 

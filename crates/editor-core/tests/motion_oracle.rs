@@ -1,14 +1,37 @@
 use editor_core::compose::{Scene, mask_set};
 use editor_core::effects::{Effect, Param, resolve_animated_effects};
 use editor_core::graph::{self, Items, Node};
-use editor_core::keyframes::{PathVertexComponent, interpolate, parse_item_keyframes};
-use editor_core::motion::{
-    apply_motion_layers, apply_motion_modifiers, parse_motion_layers, parse_motion_modifiers,
+use editor_core::keyframes::interpolate;
+use editor_core::motion::{apply_motion_layers, apply_motion_modifiers};
+use editor_core::project::io::{
+    parse_item_keyframes_json, parse_motion_layers_json, parse_motion_modifiers_json,
 };
 use editor_core::project::{MaskShapeKind, Project};
 use editor_core::transforms::{ResolvedTransform, TransformOverride};
+use editor_types::property::PropertyId;
 use serde_json::{Value as Json, json};
 use std::collections::BTreeMap;
+
+fn to_v21_kf(entry: &Json) -> Json {
+    let mut lanes = Vec::new();
+    if let Some(arr) = entry.get("properties").and_then(Json::as_array) {
+        lanes.extend(arr.iter().cloned());
+    }
+    if let Some(arr) = entry.get("vectorProperties").and_then(Json::as_array) {
+        lanes.extend(arr.iter().cloned());
+    }
+    let mut out = json!({
+        "itemId": entry.get("itemId").cloned().unwrap_or_else(|| json!("i")),
+        "lanes": lanes,
+    });
+    if let Some(links) = entry.get("propertyLinks") {
+        out["links"] = links.clone();
+    }
+    if let Some(exprs) = entry.get("expressions") {
+        out["expressions"] = exprs.clone();
+    }
+    out
+}
 
 fn fixture() -> Json {
     serde_json::from_str(include_str!("fixtures/motion-0.1.11.json")).expect("motion fixture JSON")
@@ -71,7 +94,7 @@ fn motion_layers_match_0_1_11() {
         let name = case["name"].as_str().unwrap();
         let base = read_transform(&case["base"]);
         let map = serde_json::json!({ "motionLayers": case["layers"] });
-        let layers = parse_motion_layers(map.as_object().unwrap(), name).unwrap();
+        let layers = parse_motion_layers_json(&map.to_string(), name).unwrap();
         for res in case["results"].as_array().unwrap() {
             let frame = res["frame"].as_f64().unwrap();
             let mut want = read_transform(&res["transform"]);
@@ -99,7 +122,7 @@ fn motion_modifiers_match_0_1_11() {
         let fw = ctx["frameWidth"].as_f64().unwrap();
         let fh = ctx["frameHeight"].as_f64().unwrap();
         let map = serde_json::json!({ "motionModifiers": case["modifiers"] });
-        let mods = parse_motion_modifiers(map.as_object().unwrap(), name).unwrap();
+        let mods = parse_motion_modifiers_json(&map.to_string(), name).unwrap();
         for res in case["results"].as_array().unwrap() {
             let frame = res["frame"].as_f64().unwrap();
             let mut want = read_transform(&res["transform"]);
@@ -117,7 +140,7 @@ fn combined_graph_with_parent_motion_and_live_override_matches_0_1_11() {
     let combined = &fx["combined"];
     let canvas = &combined["canvas"];
     let project_json = json!({
-        "schemaVersion": 15,
+        "schemaVersion": "2.1",
         "metadata": {
             "width": canvas["width"],
             "height": canvas["height"],
@@ -130,11 +153,12 @@ fn combined_graph_with_parent_motion_and_live_override_matches_0_1_11() {
             ],
             "items": [combined["nullParent"], combined["child"]],
             "transitions": [],
-            "keyframes": [combined["keyframes"]],
+            "keyframes": [to_v21_kf(&combined["keyframes"])],
             "compositions": []
         }
     });
-    let project = Project::from_value(&project_json).expect("project parses motion behaviors");
+    let project =
+        Project::parse(&project_json.to_string()).expect("project parses motion behaviors");
     let scene = Scene::root(&project);
     for entry in combined["frames"].as_array().unwrap() {
         let frame = entry["frame"].as_f64().unwrap();
@@ -170,30 +194,31 @@ fn combined_graph_with_parent_motion_and_live_override_matches_0_1_11() {
 fn animated_path_vertices_and_live_preview_override_match_0_1_11() {
     let fx = fixture();
     let path = &fx["path"];
-    let (_, kfs) = parse_item_keyframes(&path["keyframes"]).expect("pathVertex keyframes parse");
+    let (_, kfs) = parse_item_keyframes_json(&to_v21_kf(&path["keyframes"]).to_string())
+        .expect("pathVertex keyframes parse");
     let base_verts = path["shapeItem"]["pathVertices"].as_array().unwrap();
     for entry in path["frames"].as_array().unwrap() {
         let frame = entry["frame"].as_f64().unwrap();
         let want_verts = entry["vertices"].as_array().unwrap();
         for (idx, (base_v, want_v)) in base_verts.iter().zip(want_verts).enumerate() {
-            let check = |comp: PathVertexComponent, base_val: f64, want_val: f64, label: &str| {
-                let got = interpolate(kfs.path_vertex_lane(idx, comp), frame, base_val);
+            let check = |prop: PropertyId, base_val: f64, want_val: f64, label: &str| {
+                let got = interpolate(kfs.lane(&prop), frame, base_val);
                 assert_same(got, want_val, 0.0, &format!("v{idx}.{label}@{frame}"));
             };
             check(
-                PathVertexComponent::PositionX,
+                PropertyId::MaskVertexPositionX(idx),
                 base_v["position"][0].as_f64().unwrap(),
                 want_v["position"][0].as_f64().unwrap(),
                 "positionX",
             );
             check(
-                PathVertexComponent::PositionY,
+                PropertyId::MaskVertexPositionY(idx),
                 base_v["position"][1].as_f64().unwrap(),
                 want_v["position"][1].as_f64().unwrap(),
                 "positionY",
             );
             check(
-                PathVertexComponent::OutY,
+                PropertyId::MaskVertexOutY(idx),
                 base_v["outHandle"][1].as_f64().unwrap(),
                 want_v["outHandle"][1].as_f64().unwrap(),
                 "outY",
@@ -215,20 +240,23 @@ fn animated_path_vertices_and_live_preview_override_match_0_1_11() {
         "sourceHeight": 180
     });
     let make_project = |mask_val: &Json| {
-        Project::from_value(&json!({
-            "schemaVersion": 15,
-            "metadata": { "width": 320, "height": 180, "fps": 30 },
-            "timeline": {
-                "tracks": [
-                    { "id": "t0", "name": "M1", "order": 0 },
-                    { "id": "t1", "name": "V1", "order": 1 }
-                ],
-                "items": [mask_val, layer],
-                "transitions": [],
-                "keyframes": [path["keyframes"]],
-                "compositions": []
-            }
-        }))
+        Project::parse(
+            &json!({
+                "schemaVersion": "2.1",
+                "metadata": { "width": 320, "height": 180, "fps": 30 },
+                "timeline": {
+                    "tracks": [
+                        { "id": "t0", "name": "M1", "order": 0 },
+                        { "id": "t1", "name": "V1", "order": 1 }
+                    ],
+                    "items": [mask_val, layer],
+                    "transitions": [],
+                    "keyframes": [to_v21_kf(&path["keyframes"])],
+                    "compositions": []
+                }
+            })
+            .to_string(),
+        )
         .unwrap()
     };
     let proj_anim = make_project(&mask);
@@ -254,20 +282,23 @@ fn animated_path_vertices_and_live_preview_override_match_0_1_11() {
     let ms_live = mask_set(&scene_live, proj_live.timeline.layer("img-1").unwrap(), 20).unwrap();
     let mut mask_committed = mask.clone();
     mask_committed["pathVertices"] = live_verts;
-    let proj_committed = Project::from_value(&json!({
-        "schemaVersion": 15,
-        "metadata": { "width": 320, "height": 180, "fps": 30 },
-        "timeline": {
-            "tracks": [
-                { "id": "t0", "name": "M1", "order": 0 },
-                { "id": "t1", "name": "V1", "order": 1 }
-            ],
-            "items": [mask_committed, layer],
-            "transitions": [],
-            "keyframes": [],
-            "compositions": []
-        }
-    }))
+    let proj_committed = Project::parse(
+        &json!({
+            "schemaVersion": "2.1",
+            "metadata": { "width": 320, "height": 180, "fps": 30 },
+            "timeline": {
+                "tracks": [
+                    { "id": "t0", "name": "M1", "order": 0 },
+                    { "id": "t1", "name": "V1", "order": 1 }
+                ],
+                "items": [mask_committed, layer],
+                "transitions": [],
+                "keyframes": [],
+                "compositions": []
+            }
+        })
+        .to_string(),
+    )
     .unwrap();
     let ms_committed = mask_set(
         &Scene::root(&proj_committed),
@@ -289,7 +320,8 @@ fn animated_path_vertices_and_live_preview_override_match_0_1_11() {
 fn animated_gpu_effects_and_live_preview_override_match_0_1_11() {
     let fx = fixture();
     let eff = &fx["effects"];
-    let (_, kfs) = parse_item_keyframes(&eff["keyframes"]).expect("effect keyframes parse");
+    let (_, kfs) = parse_item_keyframes_json(&to_v21_kf(&eff["keyframes"]).to_string())
+        .expect("effect keyframes parse");
     let base_effects: Vec<Effect> = eff["effects"]
         .as_array()
         .unwrap()
@@ -331,33 +363,34 @@ fn animated_gpu_effects_and_live_preview_override_match_0_1_11() {
         }
     }
 
-    let proj = Project::from_value(&json!({
-        "schemaVersion": 15,
-        "metadata": { "width": 320, "height": 180, "fps": 30 },
-        "timeline": {
-            "tracks": [
-                { "id": "t0", "name": "A1", "order": 0 },
-                { "id": "t1", "name": "V1", "order": 1 }
-            ],
-            "items": [
-                {
-                    "id": "adj-1",
-                    "type": "adjustment",
-                    "trackId": "t0",
-                    "from": 0,
-                    "durationInFrames": 60,
-                    "label": "Adj",
-                    "effects": [eff["effects"][0]],
-                    "livePreview": {
-                        "effects": [{
-                            "id": "ef-1",
-                            "enabled": true,
-                            "effect": { "type": "gpu-effect", "gpuEffectType": "gpu-brightness", "params": { "amount": 0.77 } }
-                        }]
-                    }
-                },
-                {
-                    "id": "img-1",
+    let proj = Project::parse(
+        &json!({
+            "schemaVersion": "2.1",
+            "metadata": { "width": 320, "height": 180, "fps": 30 },
+            "timeline": {
+                "tracks": [
+                    { "id": "t0", "name": "A1", "order": 0 },
+                    { "id": "t1", "name": "V1", "order": 1 }
+                ],
+                "items": [
+                    {
+                        "id": "adj-1",
+                        "type": "adjustment",
+                        "trackId": "t0",
+                        "from": 0,
+                        "durationInFrames": 60,
+                        "label": "Adj",
+                        "effects": [eff["effects"][0]],
+                        "livePreview": {
+                            "effects": [{
+                                "id": "ef-1",
+                                "enabled": true,
+                                "effect": { "type": "gpu-effect", "gpuEffectType": "gpu-brightness", "params": { "amount": 0.77 } }
+                            }]
+                        }
+                    },
+                    {
+                        "id": "img-1",
                     "type": "image",
                     "trackId": "t1",
                     "from": 0,
@@ -371,17 +404,19 @@ fn animated_gpu_effects_and_live_preview_override_match_0_1_11() {
             ],
             "transitions": [],
             "keyframes": [
-                eff["keyframes"],
+                to_v21_kf(&eff["keyframes"]),
                 {
                     "itemId": "adj-1",
-                    "properties": [
+                    "lanes": [
                         { "property": "effect:gpu-brightness:ef-1:amount", "keyframes": [{ "id": "a0", "frame": 0, "value": -0.5, "easing": "linear" }] }
                     ]
                 }
             ],
             "compositions": []
         }
-    }))
+    })
+    .to_string(),
+    )
     .unwrap();
     let img = proj.timeline.layer("img-1").unwrap();
     let resolved = proj.timeline.effects_for(img, 10);
@@ -422,7 +457,7 @@ fn xform1_motion_layers_and_modifiers_scale_anchor_and_pin_custom_anchor() {
             ]
         }]
     });
-    let layers = parse_motion_layers(layer_map.as_object().unwrap(), "xform1").unwrap();
+    let layers = parse_motion_layers_json(&layer_map.to_string(), "xform1").unwrap();
     let scaled_center = apply_motion_layers(base_center, &layers, 0.0);
     assert!(
         (scaled_center.anchor_x - scaled_center.width / 2.0).abs() < 1e-9
@@ -456,7 +491,7 @@ fn xform1_motion_layers_and_modifiers_scale_anchor_and_pin_custom_anchor() {
             "seed": 1.0
         }]
     });
-    let mods = parse_motion_modifiers(mod_map.as_object().unwrap(), "xform1").unwrap();
+    let mods = parse_motion_modifiers_json(&mod_map.to_string(), "xform1").unwrap();
     // At frame 7.5 of 30fps (t = 0.25s, sin(2*pi*0.25) = 1.0), BreathPulse scales up
     let pulsed = apply_motion_modifiers(base_tl, &mods, 7.5, 30.0, 1000.0, 1000.0);
     assert!(pulsed.width > base_tl.width + 1.0);

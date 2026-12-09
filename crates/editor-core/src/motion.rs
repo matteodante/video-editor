@@ -1,9 +1,8 @@
 use std::f64::consts::{FRAC_PI_2, PI};
 
-use serde_json::{Map, Value};
-
-use crate::keyframes::{Keyframe, Property, interpolate, parse_scalar_keyframe_with_warnings};
+use crate::keyframes::{UnifiedKeyframe, interpolate};
 use crate::transforms::ResolvedTransform;
+use editor_types::property::PropertyId;
 
 const TWO_PI: f64 = PI * 2.0;
 
@@ -15,9 +14,9 @@ pub enum MotionLayerBlendMode {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct MotionLayerTrack {
-    pub property: Property,
+    pub property: PropertyId,
     pub blend: MotionLayerBlendMode,
-    pub keyframes: Vec<Keyframe>,
+    pub keyframes: Vec<UnifiedKeyframe>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -158,14 +157,14 @@ pub fn evaluate_motion_layers(layers: &[MotionAnimationLayer], frame: f64) -> Mo
                 MotionLayerBlendMode::Add => 0.0,
             };
             let value = interpolate(&track.keyframes, frame, identity);
-            match track.property {
-                Property::X => out.dx += value,
-                Property::Y => out.dy += value,
-                Property::Rotation => out.d_rotation += value,
-                Property::Opacity => out.d_opacity += value,
-                Property::Width => out.scale_width *= value,
-                Property::Height => out.scale_height *= value,
-                Property::AnchorX | Property::AnchorY | Property::CornerRadius => {}
+            match &track.property {
+                PropertyId::X => out.dx += value,
+                PropertyId::Y => out.dy += value,
+                PropertyId::Rotation => out.d_rotation += value,
+                PropertyId::Opacity => out.d_opacity += value,
+                PropertyId::Width => out.scale_width *= value,
+                PropertyId::Height => out.scale_height *= value,
+                PropertyId::AnchorX | PropertyId::AnchorY | PropertyId::CornerRadius => {}
                 _ => {}
             }
         }
@@ -292,214 +291,4 @@ pub fn apply_motion_modifiers(
     };
     out.rescale_anchor(&resolved, false, false, true, true);
     out
-}
-
-fn object<'a>(v: &'a Value, what: &str) -> Result<&'a Map<String, Value>, String> {
-    v.as_object()
-        .ok_or_else(|| format!("{what} is not an object"))
-}
-
-fn warn_unknown(map: &Map<String, Value>, keys: &[&str], what: &str, warnings: &mut Vec<String>) {
-    for k in map.keys() {
-        if !keys.contains(&k.as_str()) {
-            warnings.push(format!("{what} has unknown field `{k}` (ignored)"));
-        }
-    }
-}
-
-fn number(map: &Map<String, Value>, key: &str, what: &str) -> Result<Option<f64>, String> {
-    match map.get(key) {
-        None | Some(Value::Null) => Ok(None),
-        Some(v) => v
-            .as_f64()
-            .map(Some)
-            .ok_or_else(|| format!("{what}: `{key}` is not a number")),
-    }
-}
-
-fn required_number(map: &Map<String, Value>, key: &str, what: &str) -> Result<f64, String> {
-    number(map, key, what)?.ok_or_else(|| format!("{what} has no `{key}`"))
-}
-
-fn required_bool(map: &Map<String, Value>, key: &str, what: &str) -> Result<bool, String> {
-    map.get(key)
-        .and_then(Value::as_bool)
-        .ok_or_else(|| format!("{what} has no `{key}` boolean"))
-}
-
-fn transform_property(name: &str) -> Option<Property> {
-    Some(match name {
-        "x" => Property::X,
-        "y" => Property::Y,
-        "width" => Property::Width,
-        "height" => Property::Height,
-        "anchorX" => Property::AnchorX,
-        "anchorY" => Property::AnchorY,
-        "rotation" => Property::Rotation,
-        "opacity" => Property::Opacity,
-        "cornerRadius" => Property::CornerRadius,
-        _ => return None,
-    })
-}
-
-pub fn parse_motion_layers(
-    map: &Map<String, Value>,
-    what: &str,
-) -> Result<Vec<MotionAnimationLayer>, String> {
-    parse_motion_layers_with_warnings(map, what, &mut Vec::new())
-}
-
-pub fn parse_motion_layers_with_warnings(
-    map: &Map<String, Value>,
-    what: &str,
-    warnings: &mut Vec<String>,
-) -> Result<Vec<MotionAnimationLayer>, String> {
-    let Some(v) = map.get("motionLayers").filter(|v| !v.is_null()) else {
-        return Ok(Vec::new());
-    };
-    let list = v
-        .as_array()
-        .ok_or_else(|| format!("{what}'s `motionLayers` is not a list"))?;
-    let mut out = Vec::with_capacity(list.len());
-    for entry in list {
-        let lw = format!("{what}'s motion layer");
-        let layer = object(entry, &lw)?;
-        warn_unknown(
-            layer,
-            &[
-                "id",
-                "name",
-                "enabled",
-                "source",
-                "sourcePresetId",
-                "tracks",
-            ],
-            &lw,
-            warnings,
-        );
-        let enabled = required_bool(layer, "enabled", &lw)?;
-        let tracks_val = layer
-            .get("tracks")
-            .and_then(Value::as_array)
-            .ok_or_else(|| format!("{lw} has no `tracks` list"))?;
-        let mut tracks = Vec::with_capacity(tracks_val.len());
-        for tv in tracks_val {
-            let tw = format!("{lw}'s track");
-            let t = object(tv, &tw)?;
-            warn_unknown(t, &["property", "blend", "keyframes"], &tw, warnings);
-            let prop_name = t
-                .get("property")
-                .and_then(Value::as_str)
-                .unwrap_or_default();
-            let property = transform_property(prop_name).ok_or_else(|| {
-                format!("{tw} animates `{prop_name}`, which v2 does not draw yet")
-            })?;
-            let blend = match t.get("blend").and_then(Value::as_str) {
-                Some("add") => MotionLayerBlendMode::Add,
-                Some("multiply") => MotionLayerBlendMode::Multiply,
-                other => {
-                    return Err(format!("{tw} has unknown blend mode {other:?}"));
-                }
-            };
-            let kfs_val = t
-                .get("keyframes")
-                .and_then(Value::as_array)
-                .ok_or_else(|| format!("{tw} has no `keyframes` list"))?;
-            let mut keyframes = Vec::with_capacity(kfs_val.len());
-            for kv in kfs_val {
-                keyframes.push(parse_scalar_keyframe_with_warnings(kv, &tw, warnings)?);
-            }
-            tracks.push(MotionLayerTrack {
-                property,
-                blend,
-                keyframes,
-            });
-        }
-        out.push(MotionAnimationLayer { enabled, tracks });
-    }
-    Ok(out)
-}
-
-pub fn parse_motion_modifiers(
-    map: &Map<String, Value>,
-    what: &str,
-) -> Result<Vec<MotionModifier>, String> {
-    parse_motion_modifiers_with_warnings(map, what, &mut Vec::new())
-}
-
-pub fn parse_motion_modifiers_with_warnings(
-    map: &Map<String, Value>,
-    what: &str,
-    warnings: &mut Vec<String>,
-) -> Result<Vec<MotionModifier>, String> {
-    let Some(v) = map.get("motionModifiers").filter(|v| !v.is_null()) else {
-        return Ok(Vec::new());
-    };
-    let list = v
-        .as_array()
-        .ok_or_else(|| format!("{what}'s `motionModifiers` is not a list"))?;
-    let mut out = Vec::with_capacity(list.len());
-    for entry in list {
-        let mw = format!("{what}'s motion modifier");
-        let m = object(entry, &mw)?;
-        warn_unknown(
-            m,
-            &[
-                "version",
-                "id",
-                "type",
-                "enabled",
-                "amplitude",
-                "frequency",
-                "phaseFrames",
-                "seed",
-                "channelGains",
-            ],
-            &mw,
-            warnings,
-        );
-        let kind = match m.get("type").and_then(Value::as_str) {
-            Some("float-drift") => MotionModifierKind::FloatDrift,
-            Some("breath-pulse") => MotionModifierKind::BreathPulse,
-            Some("micro-shake") => MotionModifierKind::MicroShake,
-            Some("sway") => MotionModifierKind::Sway,
-            Some("spin") => MotionModifierKind::Spin,
-            other => {
-                return Err(format!(
-                    "{mw} has type {other:?}, which v2 does not draw yet"
-                ));
-            }
-        };
-        let channel_gains = match m.get("channelGains").filter(|v| !v.is_null()) {
-            None => MotionModifierChannelGains::default(),
-            Some(cg) => {
-                let cgw = format!("{mw}'s channelGains");
-                let cgm = object(cg, &cgw)?;
-                warn_unknown(
-                    cgm,
-                    &["x", "y", "width", "height", "rotation", "opacity"],
-                    &cgw,
-                    warnings,
-                );
-                MotionModifierChannelGains {
-                    x: number(cgm, "x", &cgw)?,
-                    y: number(cgm, "y", &cgw)?,
-                    width: number(cgm, "width", &cgw)?,
-                    height: number(cgm, "height", &cgw)?,
-                    rotation: number(cgm, "rotation", &cgw)?,
-                    opacity: number(cgm, "opacity", &cgw)?,
-                }
-            }
-        };
-        out.push(MotionModifier {
-            kind,
-            enabled: required_bool(m, "enabled", &mw)?,
-            amplitude: required_number(m, "amplitude", &mw)?,
-            frequency: required_number(m, "frequency", &mw)?,
-            phase_frames: required_number(m, "phaseFrames", &mw)?,
-            seed: required_number(m, "seed", &mw)?,
-            channel_gains,
-        });
-    }
-    Ok(out)
 }

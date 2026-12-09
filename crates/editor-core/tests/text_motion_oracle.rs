@@ -1,8 +1,9 @@
+use editor_core::project::io::parse_text_motion_json;
 use editor_core::text_motion::{
     GlyphMotionContext, GlyphMotionState, TextMotionSlot, TextMotionUnit, evaluate_glyph_motion,
-    get_active_slot_for_unit_count, parse_text_motion, segment_text_units,
+    get_active_slot_for_unit_count, segment_text_units,
 };
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 const FIXTURE: &str = include_str!("fixtures/text-motion-0.1.11.json");
 
@@ -89,9 +90,8 @@ fn all_17_presets_and_combined_slots_match_0_1_11() {
     let mut checked = 0usize;
     for case in fixture["evalCases"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
-        let mut wrap = Map::new();
-        wrap.insert("textMotion".into(), case["spec"].clone());
-        let spec = parse_text_motion(&wrap, name)
+        let wrap = serde_json::json!({ "textMotion": case["spec"] });
+        let spec = parse_text_motion_json(&wrap.to_string(), name)
             .expect("parse textMotion")
             .expect("non-empty spec");
         let ctx_v = &case["ctx"];

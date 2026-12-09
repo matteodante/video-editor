@@ -1,60 +1,23 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::expression::{self, Value, js_max};
-use crate::keyframes::{ItemKeyframes, Property, VectorProperty, interpolate};
+use crate::keyframes::{ItemKeyframes, interpolate};
+use crate::property_registry::PropertyRegistry;
 use crate::transforms::{Affine, ResolvedTransform, TransformOverride};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Linkable {
-    Scalar(Property),
-    Vector(VectorProperty),
-}
-
-impl Linkable {
-    pub fn parse(name: &str) -> Option<Linkable> {
-        Some(match name {
-            "x" => Linkable::Scalar(Property::X),
-            "y" => Linkable::Scalar(Property::Y),
-            "width" => Linkable::Scalar(Property::Width),
-            "height" => Linkable::Scalar(Property::Height),
-            "anchorX" => Linkable::Scalar(Property::AnchorX),
-            "anchorY" => Linkable::Scalar(Property::AnchorY),
-            "rotation" => Linkable::Scalar(Property::Rotation),
-            "opacity" => Linkable::Scalar(Property::Opacity),
-            "cornerRadius" => Linkable::Scalar(Property::CornerRadius),
-            "position" => Linkable::Vector(VectorProperty::Position),
-            "scale" => Linkable::Vector(VectorProperty::Scale),
-            "anchor" => Linkable::Vector(VectorProperty::Anchor),
-            _ => return None,
-        })
-    }
-}
-
-pub fn is_shape_property(name: &str) -> bool {
-    matches!(
-        name,
-        "trimPathStart"
-            | "trimPathEnd"
-            | "trimPathOffset"
-            | "taperStartWidth"
-            | "taperEndWidth"
-            | "taperStartLength"
-            | "taperEndLength"
-    )
-}
+use editor_types::property::{PropertyId, PropertyKind};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Link {
-    pub target: Linkable,
+    pub target: PropertyId,
     pub source_item: String,
-    pub source: Option<Linkable>,
+    pub source: Option<PropertyId>,
     pub enabled: bool,
     pub offset: f64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Expression {
-    pub target: Linkable,
+    pub target: PropertyId,
     pub source: String,
     pub enabled: bool,
 }
@@ -78,95 +41,6 @@ pub struct Binding {
     pub parent_reference: Option<Reference>,
     pub child_local: Reference,
     pub child_world: Reference,
-}
-
-fn parse_reference(v: &serde_json::Value, what: &str) -> Result<Reference, String> {
-    let n = |key: &str| {
-        v.get(key)
-            .and_then(serde_json::Value::as_f64)
-            .ok_or_else(|| format!("{what}: a reference has no `{key}`"))
-    };
-    let (width, height) = (n("width")?, n("height")?);
-    if !(width > 0.0 && height > 0.0) {
-        return Err(format!("{what}: a reference of no size"));
-    }
-    let anchor_x = v
-        .get("anchorX")
-        .and_then(serde_json::Value::as_f64)
-        .unwrap_or(width / 2.0);
-    let anchor_y = v
-        .get("anchorY")
-        .and_then(serde_json::Value::as_f64)
-        .unwrap_or(height / 2.0);
-    let flip_horizontal = v
-        .get("flipHorizontal")
-        .and_then(serde_json::Value::as_bool)
-        .unwrap_or(false);
-    let flip_vertical = v
-        .get("flipVertical")
-        .and_then(serde_json::Value::as_bool)
-        .unwrap_or(false);
-    Ok(Reference {
-        x: n("x")?,
-        y: n("y")?,
-        width,
-        height,
-        rotation: n("rotation")?,
-        anchor_x,
-        anchor_y,
-        flip_horizontal,
-        flip_vertical,
-    })
-}
-
-pub fn parse_binding(v: &serde_json::Value, what: &str) -> Result<Binding, String> {
-    parse_binding_with_warnings(v, what, &mut Vec::new())
-}
-
-pub fn parse_binding_with_warnings(
-    v: &serde_json::Value,
-    what: &str,
-    warnings: &mut Vec<String>,
-) -> Result<Binding, String> {
-    let map = v
-        .as_object()
-        .ok_or_else(|| format!("{what}: `transformParent` is not an object"))?;
-    for k in map.keys() {
-        if !matches!(
-            k.as_str(),
-            "parentItemId" | "parentReference" | "childLocalReference" | "childWorldReference"
-        ) {
-            warnings.push(format!(
-                "{what}: `transformParent` has unknown field `{k}` (ignored)"
-            ));
-        }
-    }
-    let parent = match map.get("parentItemId") {
-        None => None,
-        Some(id) => Some(
-            id.as_str()
-                .filter(|id| !id.is_empty())
-                .ok_or_else(|| format!("{what}: a parent's id is not a name"))?
-                .to_owned(),
-        ),
-    };
-    Ok(Binding {
-        parent,
-        parent_reference: map
-            .get("parentReference")
-            .map(|r| parse_reference(r, what))
-            .transpose()?,
-        child_local: parse_reference(
-            map.get("childLocalReference")
-                .unwrap_or(&serde_json::Value::Null),
-            what,
-        )?,
-        child_world: parse_reference(
-            map.get("childWorldReference")
-                .unwrap_or(&serde_json::Value::Null),
-            what,
-        )?,
-    })
 }
 
 #[derive(Clone, Copy)]
@@ -281,8 +155,8 @@ impl Context {
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 enum Dependency {
-    Link(String, Linkable),
-    Expression(String, Linkable),
+    Link(String, PropertyId),
+    Expression(String, PropertyId),
 }
 
 #[derive(Default)]
@@ -293,66 +167,62 @@ struct State {
     active: HashSet<Dependency>,
 }
 
-fn get(t: &ResolvedTransform, p: Property) -> f64 {
+fn get(t: &ResolvedTransform, p: &PropertyId) -> f64 {
     match p {
-        Property::X => t.x,
-        Property::Y => t.y,
-        Property::Width => t.width,
-        Property::Height => t.height,
-        Property::AnchorX => t.anchor_x,
-        Property::AnchorY => t.anchor_y,
-        Property::Rotation => t.rotation,
-        Property::Opacity => t.opacity,
-        Property::CornerRadius => t.corner_radius,
+        PropertyId::X => t.x,
+        PropertyId::Y => t.y,
+        PropertyId::Width => t.width,
+        PropertyId::Height => t.height,
+        PropertyId::AnchorX => t.anchor_x,
+        PropertyId::AnchorY => t.anchor_y,
+        PropertyId::Rotation => t.rotation,
+        PropertyId::Opacity => t.opacity,
+        PropertyId::CornerRadius => t.corner_radius,
         _ => unreachable!("only a transform's property is linked"),
     }
 }
 
-fn set(t: &mut ResolvedTransform, p: Property, v: f64) {
+fn set(t: &mut ResolvedTransform, p: &PropertyId, v: f64) {
     match p {
-        Property::X => t.x = v,
-        Property::Y => t.y = v,
-        Property::Width => t.width = v,
-        Property::Height => t.height = v,
-        Property::AnchorX => t.anchor_x = v,
-        Property::AnchorY => t.anchor_y = v,
-        Property::Rotation => t.rotation = v,
-        Property::Opacity => t.opacity = v,
-        Property::CornerRadius => t.corner_radius = v,
+        PropertyId::X => t.x = v,
+        PropertyId::Y => t.y = v,
+        PropertyId::Width => t.width = v,
+        PropertyId::Height => t.height = v,
+        PropertyId::AnchorX => t.anchor_x = v,
+        PropertyId::AnchorY => t.anchor_y = v,
+        PropertyId::Rotation => t.rotation = v,
+        PropertyId::Opacity => t.opacity = v,
+        PropertyId::CornerRadius => t.corner_radius = v,
         _ => unreachable!("only a transform's property is linked"),
     }
 }
 
-const TRANSFORM: [Property; 9] = [
-    Property::X,
-    Property::Y,
-    Property::Width,
-    Property::Height,
-    Property::AnchorX,
-    Property::AnchorY,
-    Property::Rotation,
-    Property::Opacity,
-    Property::CornerRadius,
+const TRANSFORM: [PropertyId; 9] = [
+    PropertyId::X,
+    PropertyId::Y,
+    PropertyId::Width,
+    PropertyId::Height,
+    PropertyId::AnchorX,
+    PropertyId::AnchorY,
+    PropertyId::Rotation,
+    PropertyId::Opacity,
+    PropertyId::CornerRadius,
 ];
 
-const VECTORS: [VectorProperty; 3] = [
-    VectorProperty::Position,
-    VectorProperty::Scale,
-    VectorProperty::Anchor,
-];
+const VECTORS: [PropertyId; 3] = [PropertyId::Position, PropertyId::Scale, PropertyId::Anchor];
 
 fn keyframes_of<'a>(items: &'a dyn Items, id: &str) -> Option<&'a ItemKeyframes> {
     items.node(id).and_then(|n| n.keyframes)
 }
 
-fn link_for(k: Option<&ItemKeyframes>, target: Linkable) -> Option<&Link> {
-    k?.links.iter().find(|l| l.target == target && l.enabled)
+fn link_for<'a>(k: Option<&'a ItemKeyframes>, target: &PropertyId) -> Option<&'a Link> {
+    k?.links.iter().find(|l| &l.target == target && l.enabled)
 }
 
-fn expression_for(k: Option<&ItemKeyframes>, target: Linkable) -> Option<&Expression> {
+fn expression_for<'a>(k: Option<&'a ItemKeyframes>, target: &PropertyId) -> Option<&'a Expression> {
     k?.expressions
         .iter()
-        .find(|e| e.target == target && e.enabled)
+        .find(|e| &e.target == target && e.enabled)
 }
 
 fn bare_keyframes(node: &Node<'_>, c: Context) -> ResolvedTransform {
@@ -383,11 +253,11 @@ fn apply_post_motion(
     resolved
 }
 
-fn vector_of(t: &ResolvedTransform, base: &ResolvedTransform, p: VectorProperty) -> [f64; 2] {
+fn vector_of(t: &ResolvedTransform, base: &ResolvedTransform, p: &PropertyId) -> [f64; 2] {
     match p {
-        VectorProperty::Position => [t.x, t.y],
-        VectorProperty::Anchor => [t.anchor_x, t.anchor_y],
-        VectorProperty::Scale => [
+        PropertyId::Position => [t.x, t.y],
+        PropertyId::Anchor => [t.anchor_x, t.anchor_y],
+        PropertyId::Scale => [
             if base.width == 0.0 {
                 100.0
             } else {
@@ -399,74 +269,73 @@ fn vector_of(t: &ResolvedTransform, base: &ResolvedTransform, p: VectorProperty)
                 (t.height / base.height) * 100.0
             },
         ],
+        _ => unreachable!("only vector transform properties"),
     }
 }
 
 fn apply_vector(
     t: &mut ResolvedTransform,
     base: &ResolvedTransform,
-    p: VectorProperty,
+    p: &PropertyId,
     [x, y]: [f64; 2],
 ) {
     match p {
-        VectorProperty::Position => (t.x, t.y) = (x, y),
-        VectorProperty::Anchor => (t.anchor_x, t.anchor_y) = (x, y),
-        VectorProperty::Scale => {
+        PropertyId::Position => (t.x, t.y) = (x, y),
+        PropertyId::Anchor => (t.anchor_x, t.anchor_y) = (x, y),
+        PropertyId::Scale => {
             t.width = base.width * (x / 100.0);
             t.height = base.height * (y / 100.0);
         }
+        _ => unreachable!("only vector transform properties"),
     }
 }
 
-fn parent_vector_of(p: Property) -> Option<VectorProperty> {
+fn parent_vector_of(p: &PropertyId) -> Option<PropertyId> {
     match p {
-        Property::X | Property::Y => Some(VectorProperty::Position),
-        Property::Width | Property::Height => Some(VectorProperty::Scale),
-        Property::AnchorX | Property::AnchorY => Some(VectorProperty::Anchor),
+        PropertyId::X | PropertyId::Y => Some(PropertyId::Position),
+        PropertyId::Width | PropertyId::Height => Some(PropertyId::Scale),
+        PropertyId::AnchorX | PropertyId::AnchorY => Some(PropertyId::Anchor),
         _ => None,
     }
 }
 
-fn vector_components(vp: VectorProperty) -> (Property, Property) {
+fn vector_components(vp: &PropertyId) -> (PropertyId, PropertyId) {
     match vp {
-        VectorProperty::Position => (Property::X, Property::Y),
-        VectorProperty::Scale => (Property::Width, Property::Height),
-        VectorProperty::Anchor => (Property::AnchorX, Property::AnchorY),
+        PropertyId::Position => (PropertyId::X, PropertyId::Y),
+        PropertyId::Scale => (PropertyId::Width, PropertyId::Height),
+        PropertyId::Anchor => (PropertyId::AnchorX, PropertyId::AnchorY),
+        _ => unreachable!("only vector transform properties"),
     }
 }
 
-fn has_vector_graph(k: Option<&ItemKeyframes>, vp: VectorProperty) -> bool {
-    link_for(k, Linkable::Vector(vp)).is_some() || expression_for(k, Linkable::Vector(vp)).is_some()
-}
-
-fn has_scalar_graph(k: Option<&ItemKeyframes>, p: Property) -> bool {
-    link_for(k, Linkable::Scalar(p)).is_some() || expression_for(k, Linkable::Scalar(p)).is_some()
+fn has_graph(k: Option<&ItemKeyframes>, p: &PropertyId) -> bool {
+    link_for(k, p).is_some() || expression_for(k, p).is_some()
 }
 
 fn anchor_explicit(k: Option<&ItemKeyframes>) -> (bool, bool) {
     let Some(k) = k else {
         return (false, false);
     };
-    let vec_anchor = !k.vector_lane(VectorProperty::Anchor).is_empty()
-        || has_vector_graph(Some(k), VectorProperty::Anchor);
+    let vec_anchor =
+        !k.lane(&PropertyId::Anchor).is_empty() || has_graph(Some(k), &PropertyId::Anchor);
     let ax = vec_anchor
-        || !k.lane(Property::AnchorX).is_empty()
-        || has_scalar_graph(Some(k), Property::AnchorX);
+        || !k.lane(&PropertyId::AnchorX).is_empty()
+        || has_graph(Some(k), &PropertyId::AnchorX);
     let ay = vec_anchor
-        || !k.lane(Property::AnchorY).is_empty()
-        || has_scalar_graph(Some(k), Property::AnchorY);
+        || !k.lane(&PropertyId::AnchorY).is_empty()
+        || has_graph(Some(k), &PropertyId::AnchorY);
     (ax, ay)
 }
 
 fn linked_scalar(
     items: &dyn Items,
     id: &str,
-    p: Property,
+    p: &PropertyId,
     pre: f64,
     c: Context,
     s: &mut State,
 ) -> f64 {
-    let dependency = Dependency::Link(id.to_string(), Linkable::Scalar(p));
+    let dependency = Dependency::Link(id.to_string(), p.clone());
     let key = (dependency.clone(), c.frame.to_bits());
     if let Some(&v) = s.scalars.get(&key) {
         return v;
@@ -474,7 +343,7 @@ fn linked_scalar(
     if s.active.contains(&dependency) {
         return pre;
     }
-    let Some(link) = link_for(keyframes_of(items, id), Linkable::Scalar(p)) else {
+    let Some(link) = link_for(keyframes_of(items, id), p) else {
         s.scalars.insert(key, pre);
         return pre;
     };
@@ -482,13 +351,17 @@ fn linked_scalar(
         s.scalars.insert(key, pre);
         return pre;
     }
-    let Some(Linkable::Scalar(sp)) = link.source else {
+    let Some(ref sp) = link.source else {
         s.scalars.insert(key, pre);
         return pre;
     };
+    if sp.kind() != PropertyKind::Scalar {
+        s.scalars.insert(key, pre);
+        return pre;
+    }
     s.active.insert(dependency.clone());
     let sc = c.offset(link.offset);
-    let value = match referenced_linkable(items, &link.source_item, Linkable::Scalar(sp), sc, s) {
+    let value = match referenced_linkable(items, &link.source_item, sp, sc, s) {
         Some(Value::Scalar(v)) => v,
         _ => pre,
     };
@@ -500,12 +373,12 @@ fn linked_scalar(
 fn linked_vector(
     items: &dyn Items,
     id: &str,
-    p: VectorProperty,
+    p: &PropertyId,
     pre: [f64; 2],
     c: Context,
     s: &mut State,
 ) -> [f64; 2] {
-    let dependency = Dependency::Link(id.to_string(), Linkable::Vector(p));
+    let dependency = Dependency::Link(id.to_string(), p.clone());
     let key = (dependency.clone(), c.frame.to_bits());
     if let Some(&v) = s.vectors.get(&key) {
         return v;
@@ -513,18 +386,18 @@ fn linked_vector(
     if s.active.contains(&dependency) {
         return pre;
     }
-    let link = link_for(keyframes_of(items, id), Linkable::Vector(p));
-    let Some((link, Some(Linkable::Vector(sp)))) = link.map(|l| (l, l.source)) else {
+    let link = link_for(keyframes_of(items, id), p);
+    let Some((link, Some(sp))) = link.map(|l| (l, &l.source)) else {
         s.vectors.insert(key, pre);
         return pre;
     };
-    if items.node(&link.source_item).is_none() {
+    if sp.kind() != PropertyKind::Vec2 || items.node(&link.source_item).is_none() {
         s.vectors.insert(key, pre);
         return pre;
     }
     s.active.insert(dependency.clone());
     let sc = c.offset(link.offset);
-    let value = match referenced_linkable(items, &link.source_item, Linkable::Vector(sp), sc, s) {
+    let value = match referenced_linkable(items, &link.source_item, sp, sc, s) {
         Some(Value::Vector(v)) => v,
         _ => pre,
     };
@@ -538,13 +411,13 @@ fn eval_vector_animated(
     id: &str,
     base: &ResolvedTransform,
     t: &ResolvedTransform,
-    vp: VectorProperty,
+    vp: &PropertyId,
     c: Context,
     s: &mut State,
 ) -> [f64; 2] {
     let pre = vector_of(t, base, vp);
     let post = linked_vector(items, id, vp, pre, c, s);
-    match expressed(items, id, Linkable::Vector(vp), Value::Vector(post), c, s).0 {
+    match expressed(items, id, vp, Value::Vector(post), c, s).0 {
         Value::Vector(v) => v,
         Value::Scalar(_) => post,
     }
@@ -553,13 +426,13 @@ fn eval_vector_animated(
 fn eval_scalar_animated(
     items: &dyn Items,
     id: &str,
-    p: Property,
+    p: &PropertyId,
     pre: f64,
     c: Context,
     s: &mut State,
 ) -> f64 {
     let post = linked_scalar(items, id, p, pre, c, s);
-    match expressed(items, id, Linkable::Scalar(p), Value::Scalar(post), c, s).0 {
+    match expressed(items, id, p, Value::Scalar(post), c, s).0 {
         Value::Scalar(v) => v,
         Value::Vector(_) => post,
     }
@@ -568,7 +441,7 @@ fn eval_scalar_animated(
 fn referenced_linkable(
     items: &dyn Items,
     id: &str,
-    target: Linkable,
+    target: &PropertyId,
     c: Context,
     s: &mut State,
 ) -> Option<Value> {
@@ -576,96 +449,78 @@ fn referenced_linkable(
     let k = node.keyframes;
     let mut t = bare_keyframes(&node, c);
     let (ax_explicit, ay_explicit) = anchor_explicit(k);
-    match target {
-        Linkable::Vector(vp) => {
-            if has_vector_graph(k, vp) {
-                let v = eval_vector_animated(items, id, &node.base, &t, vp, c, s);
-                apply_vector(&mut t, &node.base, vp, v);
-            }
-            let (px, py) = vector_components(vp);
-            for sp in [px, py] {
-                if has_scalar_graph(k, sp) {
-                    let sv = eval_scalar_animated(items, id, sp, get(&t, sp), c, s);
-                    set(&mut t, sp, sv);
-                }
-            }
-            if vp == VectorProperty::Anchor && (!ax_explicit || !ay_explicit) {
-                if has_vector_graph(k, VectorProperty::Scale) {
-                    let v = eval_vector_animated(
-                        items,
-                        id,
-                        &node.base,
-                        &t,
-                        VectorProperty::Scale,
-                        c,
-                        s,
-                    );
-                    apply_vector(&mut t, &node.base, VectorProperty::Scale, v);
-                }
-                for sp in [Property::Width, Property::Height] {
-                    if has_scalar_graph(k, sp) {
-                        let sv = eval_scalar_animated(items, id, sp, get(&t, sp), c, s);
-                        set(&mut t, sp, sv);
-                    }
-                }
-            }
-            t.rescale_anchor(&node.base, ax_explicit, ay_explicit, true, true);
-            let post = apply_post_motion(t, &node, c);
-            Some(Value::Vector(vector_of(&post, &node.base, vp)))
+    if target.kind() == PropertyKind::Vec2 {
+        if has_graph(k, target) {
+            let v = eval_vector_animated(items, id, &node.base, &t, target, c, s);
+            apply_vector(&mut t, &node.base, target, v);
         }
-        Linkable::Scalar(p) => {
-            if let Some(vp) = parent_vector_of(p)
-                && has_vector_graph(k, vp)
-            {
-                let v = eval_vector_animated(items, id, &node.base, &t, vp, c, s);
-                apply_vector(&mut t, &node.base, vp, v);
+        let (px, py) = vector_components(target);
+        for sp in [px, py] {
+            if has_graph(k, &sp) {
+                let sv = eval_scalar_animated(items, id, &sp, get(&t, &sp), c, s);
+                set(&mut t, &sp, sv);
             }
-            if has_scalar_graph(k, p) {
-                let sv = eval_scalar_animated(items, id, p, get(&t, p), c, s);
-                set(&mut t, p, sv);
-            }
-            if matches!(p, Property::AnchorX | Property::AnchorY)
-                && ((p == Property::AnchorX && !ax_explicit)
-                    || (p == Property::AnchorY && !ay_explicit))
-            {
-                if has_vector_graph(k, VectorProperty::Scale) {
-                    let v = eval_vector_animated(
-                        items,
-                        id,
-                        &node.base,
-                        &t,
-                        VectorProperty::Scale,
-                        c,
-                        s,
-                    );
-                    apply_vector(&mut t, &node.base, VectorProperty::Scale, v);
-                }
-                let size_prop = if p == Property::AnchorX {
-                    Property::Width
-                } else {
-                    Property::Height
-                };
-                if has_scalar_graph(k, size_prop) {
-                    let sv = eval_scalar_animated(items, id, size_prop, get(&t, size_prop), c, s);
-                    set(&mut t, size_prop, sv);
-                }
-            }
-            t.rescale_anchor(&node.base, ax_explicit, ay_explicit, true, true);
-            let post = apply_post_motion(t, &node, c);
-            Some(Value::Scalar(get(&post, p)))
         }
+        if *target == PropertyId::Anchor && (!ax_explicit || !ay_explicit) {
+            if has_graph(k, &PropertyId::Scale) {
+                let v = eval_vector_animated(items, id, &node.base, &t, &PropertyId::Scale, c, s);
+                apply_vector(&mut t, &node.base, &PropertyId::Scale, v);
+            }
+            for sp in [PropertyId::Width, PropertyId::Height] {
+                if has_graph(k, &sp) {
+                    let sv = eval_scalar_animated(items, id, &sp, get(&t, &sp), c, s);
+                    set(&mut t, &sp, sv);
+                }
+            }
+        }
+        t.rescale_anchor(&node.base, ax_explicit, ay_explicit, true, true);
+        let post = apply_post_motion(t, &node, c);
+        Some(Value::Vector(vector_of(&post, &node.base, target)))
+    } else {
+        if let Some(ref vp) = parent_vector_of(target)
+            && has_graph(k, vp)
+        {
+            let v = eval_vector_animated(items, id, &node.base, &t, vp, c, s);
+            apply_vector(&mut t, &node.base, vp, v);
+        }
+        if has_graph(k, target) {
+            let sv = eval_scalar_animated(items, id, target, get(&t, target), c, s);
+            set(&mut t, target, sv);
+        }
+        if matches!(target, PropertyId::AnchorX | PropertyId::AnchorY)
+            && ((*target == PropertyId::AnchorX && !ax_explicit)
+                || (*target == PropertyId::AnchorY && !ay_explicit))
+        {
+            if has_graph(k, &PropertyId::Scale) {
+                let v = eval_vector_animated(items, id, &node.base, &t, &PropertyId::Scale, c, s);
+                apply_vector(&mut t, &node.base, &PropertyId::Scale, v);
+            }
+            let size_prop = if *target == PropertyId::AnchorX {
+                PropertyId::Width
+            } else {
+                PropertyId::Height
+            };
+            if has_graph(k, &size_prop) {
+                let sv = eval_scalar_animated(items, id, &size_prop, get(&t, &size_prop), c, s);
+                set(&mut t, &size_prop, sv);
+            }
+        }
+        t.rescale_anchor(&node.base, ax_explicit, ay_explicit, true, true);
+        let post = apply_post_motion(t, &node, c);
+        Some(Value::Scalar(get(&post, target)))
     }
 }
 
 fn referenced(items: &dyn Items, id: &str, name: &str, c: Context, s: &mut State) -> Option<Value> {
-    let target = Linkable::parse(name)?;
-    referenced_linkable(items, id, target, c, s)
+    let target = PropertyRegistry::parse_id(name)
+        .filter(PropertyRegistry::is_evaluated_transform_linkable)?;
+    referenced_linkable(items, id, &target, c, s)
 }
 
 fn expressed(
     items: &dyn Items,
     id: &str,
-    target: Linkable,
+    target: &PropertyId,
     pre: Value,
     c: Context,
     s: &mut State,
@@ -673,7 +528,7 @@ fn expressed(
     let Some(e) = expression_for(keyframes_of(items, id), target) else {
         return (pre, None);
     };
-    let dependency = Dependency::Expression(id.to_string(), target);
+    let dependency = Dependency::Expression(id.to_string(), target.clone());
     let key = (dependency.clone(), c.frame.to_bits());
     if let Some(&v) = s.expressions.get(&key) {
         return (v, None);
@@ -695,7 +550,7 @@ fn expressed(
         )
     };
     s.active.remove(&dependency);
-    let compatible = matches!(target, Linkable::Vector(_)) == value.is_vector();
+    let compatible = (target.kind() == PropertyKind::Vec2) == value.is_vector();
     if error.is_some() || !compatible {
         return (
             pre,
@@ -714,50 +569,35 @@ struct Vectors {
 }
 
 impl Vectors {
-    fn controls(&self, p: Property) -> bool {
+    fn controls(&self, p: &PropertyId) -> bool {
         match p {
-            Property::X | Property::Y => self.position,
-            Property::Width | Property::Height => self.scale,
-            Property::AnchorX | Property::AnchorY => self.anchor,
+            PropertyId::X | PropertyId::Y => self.position,
+            PropertyId::Width | PropertyId::Height => self.scale,
+            PropertyId::AnchorX | PropertyId::AnchorY => self.anchor,
             _ => false,
         }
     }
 
-    fn value(&self, p: VectorProperty, base: &ResolvedTransform) -> [f64; 2] {
-        let r = &self.result;
-        match p {
-            VectorProperty::Position => [r.x, r.y],
-            VectorProperty::Anchor => [r.anchor_x, r.anchor_y],
-            VectorProperty::Scale => [
-                if base.width == 0.0 {
-                    100.0
-                } else {
-                    (r.width / base.width) * 100.0
-                },
-                if base.height == 0.0 {
-                    100.0
-                } else {
-                    (r.height / base.height) * 100.0
-                },
-            ],
-        }
+    fn value(&self, p: &PropertyId, base: &ResolvedTransform) -> [f64; 2] {
+        vector_of(&self.result, base, p)
     }
 
-    fn apply(&mut self, p: VectorProperty, [x, y]: [f64; 2], base: &ResolvedTransform) {
+    fn apply(&mut self, p: &PropertyId, [x, y]: [f64; 2], base: &ResolvedTransform) {
         match p {
-            VectorProperty::Position => {
+            PropertyId::Position => {
                 (self.result.x, self.result.y) = (x, y);
                 self.position = true;
             }
-            VectorProperty::Anchor => {
+            PropertyId::Anchor => {
                 (self.result.anchor_x, self.result.anchor_y) = (x, y);
                 self.anchor = true;
             }
-            VectorProperty::Scale => {
+            PropertyId::Scale => {
                 self.result.width = base.width * (x / 100.0);
                 self.result.height = base.height * (y / 100.0);
                 self.scale = true;
             }
+            _ => unreachable!("only vector transform properties"),
         }
     }
 }
@@ -774,35 +614,27 @@ fn animated(
         // Seed from both vector and scalar lanes so vector links/expressions read scalar
         // keyframes when no vector lane exists, while vector lanes still take precedence.
         result: k.transform_raw(base, frame, c.fps),
-        position: !k.vector_lane(VectorProperty::Position).is_empty(),
-        scale: !k.vector_lane(VectorProperty::Scale).is_empty(),
-        anchor: !k.vector_lane(VectorProperty::Anchor).is_empty(),
+        position: !k.lane(&PropertyId::Position).is_empty(),
+        scale: !k.lane(&PropertyId::Scale).is_empty(),
+        anchor: !k.lane(&PropertyId::Anchor).is_empty(),
     };
     let mut s = State::default();
-    for p in VECTORS {
-        if k.links
-            .iter()
-            .any(|l| l.target == Linkable::Vector(p) && l.enabled)
-        {
+    for p in &VECTORS {
+        if k.links.iter().any(|l| &l.target == p && l.enabled) {
             let pre = v.value(p, base);
             let value = linked_vector(items, id, p, pre, c, &mut s);
             v.apply(p, value, base);
         }
     }
-    for p in VECTORS {
-        if k.expressions
-            .iter()
-            .any(|e| e.target == Linkable::Vector(p) && e.enabled)
-        {
+    for p in &VECTORS {
+        if k.expressions.iter().any(|e| &e.target == p && e.enabled) {
             let pre = Value::Vector(v.value(p, base));
-            if let (Value::Vector(value), _) =
-                expressed(items, id, Linkable::Vector(p), pre, c, &mut s)
-            {
+            if let (Value::Vector(value), _) = expressed(items, id, p, pre, c, &mut s) {
                 v.apply(p, value, base);
             }
         }
     }
-    for p in TRANSFORM {
+    for p in &TRANSFORM {
         let lane = k.lane(p);
         let controlled = v.controls(p);
         let base_value = if controlled {
@@ -816,16 +648,7 @@ fn animated(
             interpolate(lane, frame, base_value)
         };
         let post = linked_scalar(items, id, p, pre, c, &mut s);
-        let value = match expressed(
-            items,
-            id,
-            Linkable::Scalar(p),
-            Value::Scalar(post),
-            c,
-            &mut s,
-        )
-        .0
-        {
+        let value = match expressed(items, id, p, Value::Scalar(post), c, &mut s).0 {
             Value::Scalar(e) => e,
             Value::Vector(_) => post,
         };

@@ -1,7 +1,8 @@
-use crate::keyframes::{ItemKeyframes, PathVertexComponent, Property, interpolate};
+use crate::keyframes::{ItemKeyframes, interpolate, interpolate_path};
 use crate::outline::{self, ShapeBox, ShapeTransform};
 use crate::project::{MaskShapeKind, MaskVertex};
 use crate::transforms::ResolvedTransform;
+use editor_types::property::PropertyId;
 use editor_types::text::{PathVerb, StrokeCap, StrokeJoin, TextDraw, TextPaint, TextShape};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -43,53 +44,48 @@ pub fn animated_shape(
 ) -> ShapeStyle {
     let mut out = style.clone();
     if let Some(k) = keyframes {
-        let eval = |p: Property, base: f64| {
-            let lane = k.lane(p);
+        let eval = |p: PropertyId, base: f64| {
+            let lane = k.lane(&p);
             if lane.is_empty() {
                 base
             } else {
                 interpolate(lane, relative_frame, base)
             }
         };
-        out.trim_start = eval(Property::TrimPathStart, out.trim_start);
-        out.trim_end = eval(Property::TrimPathEnd, out.trim_end);
-        out.trim_offset = eval(Property::TrimPathOffset, out.trim_offset);
-        out.taper_start_width = eval(Property::TaperStartWidth, out.taper_start_width);
-        out.taper_end_width = eval(Property::TaperEndWidth, out.taper_end_width);
-        out.taper_start_length = eval(Property::TaperStartLength, out.taper_start_length);
-        out.taper_end_length = eval(Property::TaperEndLength, out.taper_end_length);
+        out.trim_start = eval(PropertyId::TrimPathStart, out.trim_start);
+        out.trim_end = eval(PropertyId::TrimPathEnd, out.trim_end);
+        out.trim_offset = eval(PropertyId::TrimPathOffset, out.trim_offset);
+        out.taper_start_width = eval(PropertyId::TaperStartWidth, out.taper_start_width);
+        out.taper_end_width = eval(PropertyId::TaperEndWidth, out.taper_end_width);
+        out.taper_start_length = eval(PropertyId::TaperStartLength, out.taper_start_length);
+        out.taper_end_length = eval(PropertyId::TaperEndLength, out.taper_end_length);
     }
     if let Some(live) = &style.live_path_vertices {
         out.shape = MaskShapeKind::Path(live.clone());
-    } else if let (MaskShapeKind::Path(base), Some(k)) = (&style.shape, keyframes)
-        && !k.path_vertices.is_empty()
-    {
-        let mut verts = base.clone();
-        for (idx, v) in verts.iter_mut().enumerate() {
-            for comp in [
-                PathVertexComponent::PositionX,
-                PathVertexComponent::PositionY,
-                PathVertexComponent::InX,
-                PathVertexComponent::InY,
-                PathVertexComponent::OutX,
-                PathVertexComponent::OutY,
-            ] {
-                let lane = k.path_vertex_lane(idx, comp);
-                if lane.is_empty() {
-                    continue;
-                }
-                let slot = match comp {
-                    PathVertexComponent::PositionX => &mut v.position[0],
-                    PathVertexComponent::PositionY => &mut v.position[1],
-                    PathVertexComponent::InX => &mut v.in_handle[0],
-                    PathVertexComponent::InY => &mut v.in_handle[1],
-                    PathVertexComponent::OutX => &mut v.out_handle[0],
-                    PathVertexComponent::OutY => &mut v.out_handle[1],
+    } else if let (MaskShapeKind::Path(base), Some(k)) = (&style.shape, keyframes) {
+        let path_lane = k.lane(&PropertyId::MaskPath);
+        if !path_lane.is_empty() {
+            out.shape = MaskShapeKind::Path(interpolate_path(path_lane, relative_frame, base));
+        } else if k.has_path_vertex_lanes() {
+            let mut verts = base.clone();
+            for (idx, v) in verts.iter_mut().enumerate() {
+                let eval_v = |id: PropertyId, cur: f64| {
+                    let lane = k.lane(&id);
+                    if lane.is_empty() {
+                        cur
+                    } else {
+                        interpolate(lane, relative_frame, cur)
+                    }
                 };
-                *slot = interpolate(lane, relative_frame, *slot);
+                v.position[0] = eval_v(PropertyId::MaskVertexPositionX(idx), v.position[0]);
+                v.position[1] = eval_v(PropertyId::MaskVertexPositionY(idx), v.position[1]);
+                v.in_handle[0] = eval_v(PropertyId::MaskVertexInX(idx), v.in_handle[0]);
+                v.in_handle[1] = eval_v(PropertyId::MaskVertexInY(idx), v.in_handle[1]);
+                v.out_handle[0] = eval_v(PropertyId::MaskVertexOutX(idx), v.out_handle[0]);
+                v.out_handle[1] = eval_v(PropertyId::MaskVertexOutY(idx), v.out_handle[1]);
             }
+            out.shape = MaskShapeKind::Path(verts);
         }
-        out.shape = MaskShapeKind::Path(verts);
     }
     out
 }

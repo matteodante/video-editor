@@ -10,7 +10,7 @@ use std::sync::Mutex;
 
 static VIDEO_TEST_LOCK: Mutex<()> = Mutex::new(());
 
-const PROJECT: &str = r##"{"schemaVersion": 15, "id": "p", "name": "p",
+const PROJECT: &str = r##"{"schemaVersion": "2.1", "id": "p", "name": "p",
   "metadata": {"width": 256, "height": 144, "fps": 30, "backgroundColor": "#000000"},
   "timeline": {"tracks": [{"id": "track-0", "kind": "video", "visible": true, "solo": false, "order": 0, "items": []}],
     "items": [{"id": "v", "trackId": "track-0", "from": 0, "durationInFrames": 60, "type": "video", "mediaId": "m",

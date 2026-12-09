@@ -14,3 +14,6 @@ num-integer = "0.1"
 num-traits = "0.2"
 serde_json = { version = "1", features = ["float_roundtrip"] }
 
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }

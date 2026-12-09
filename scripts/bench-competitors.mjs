@@ -648,7 +648,7 @@ function createVeMixedProject(assets) {
   const m3 = probeClipMeta(assets.clip3)
 
   return {
-    schemaVersion: 15,
+    schemaVersion: '2.1',
     id: 'mixed-timeline-4k',
     name: '4K 10-bit Mixed Codec Timeline',
     metadata: { width: 3840, height: 2160, fps: FPS, backgroundColor: '#000000' },
