@@ -18,8 +18,15 @@ export function releaseCargoEnv(repoRoot, env = process.env, platform = process.
   const flags = remaps.map(([from, to]) => `--remap-path-prefix=${path.resolve(from)}=${to}`)
   if (platform === 'darwin') flags.push('-Cstrip=debuginfo')
   const own = env.CARGO_ENCODED_RUSTFLAGS ?? (env.RUSTFLAGS ?? '').split(' ').filter(Boolean).join('\x1f')
+  const cFlags = platform === 'win32'
+    ? {
+        CFLAGS: [env.CFLAGS, '/DNDEBUG'].filter(Boolean).join(' '),
+        CXXFLAGS: [env.CXXFLAGS, '/DNDEBUG'].filter(Boolean).join(' '),
+      }
+    : {}
   return {
     ...env,
+    ...cFlags,
     ...(cargoTargetDir ? { CARGO_TARGET_DIR: cargoTargetDir } : {}),
     CARGO_ENCODED_RUSTFLAGS: [own, ...flags].filter(Boolean).join('\x1f'),
   }

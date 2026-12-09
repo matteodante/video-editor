@@ -431,6 +431,13 @@ export function resolveEditorCliBin() {
   throw new Error('Could not find native `editor` CLI binary. Build `editor-cli` or set EDITOR_CLI_BIN.')
 }
 
+function execEditorCli(cli, args, options) {
+  if (process.platform === 'win32' && /\.(mjs|cjs|js)$/i.test(cli)) {
+    return execFileAsync(process.execPath, [cli, ...args], options)
+  }
+  return execFileAsync(cli, args, options)
+}
+
 function readPngDimensions(buf) {
   if (buf.length < 24 || buf.toString('ascii', 1, 4) !== 'PNG') {
     throw new Error('Rendered output is not a valid PNG.')
@@ -706,7 +713,7 @@ export async function handleToolCall(name, args = {}) {
         throw new Error(`Media file does not exist: ${absMediaPath}`)
       }
       const cli = resolveEditorCliBin()
-      const { stdout } = await execFileAsync(cli, ['probe', absMediaPath], { maxBuffer: 10 * 1024 * 1024 })
+      const { stdout } = await execEditorCli(cli, ['probe', absMediaPath], { maxBuffer: 10 * 1024 * 1024 })
       const parsed = JSON.parse(stdout)
       return { content: [{ type: 'text', text: JSON.stringify(parsed, null, 2) }] }
     }
@@ -850,7 +857,7 @@ export async function handleToolCall(name, args = {}) {
           addon.renderProjectFrame(projectJson, frame, outPath, resolvedMedia)
         } else {
           const cli = resolveEditorCliBin()
-          await execFileAsync(cli, ['render', projectPath, '--frame', String(frame), '--out', outPath], {
+          await execEditorCli(cli, ['render', projectPath, '--frame', String(frame), '--out', outPath], {
             maxBuffer: 10 * 1024 * 1024,
           })
         }
@@ -938,7 +945,7 @@ export async function handleToolCall(name, args = {}) {
       if (typeof args.width === 'number' && typeof args.height === 'number') {
         cliArgs.push('--width', String(Math.floor(args.width)), '--height', String(Math.floor(args.height)))
       }
-      const { stdout } = await execFileAsync(cli, cliArgs, { maxBuffer: 10 * 1024 * 1024 })
+      const { stdout } = await execEditorCli(cli, cliArgs, { maxBuffer: 10 * 1024 * 1024 })
       const st = await fs.stat(outPath)
       return {
         content: [

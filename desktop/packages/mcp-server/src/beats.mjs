@@ -219,7 +219,10 @@ async function extractMonoF32ViaEditorCli(filePath, cliBin) {
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'editor-mcp-audio-'))
   const outPath = path.join(tmpDir, 'mono16k.f32')
   try {
-    const { stdout } = await execFileAsync(cliBin, ['audio-pcm', filePath, '--out', outPath], {
+    const isJsScript = process.platform === 'win32' && /\.(mjs|cjs|js)$/i.test(cliBin)
+    const cmd = isJsScript ? process.execPath : cliBin
+    const cmdArgs = isJsScript ? [cliBin, 'audio-pcm', filePath, '--out', outPath] : ['audio-pcm', filePath, '--out', outPath]
+    const { stdout } = await execFileAsync(cmd, cmdArgs, {
       maxBuffer: 4 * 1024 * 1024,
     })
     let sampleRate = NATIVE_DECODE_SAMPLE_RATE

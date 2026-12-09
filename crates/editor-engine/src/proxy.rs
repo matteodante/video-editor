@@ -601,16 +601,24 @@ mod tests {
         assert_eq!((ow, oh), (144, 256));
 
         // For 90° CW rotation: display (x, y) comes from coded (u = y, v = sh - 1 - x).
+        let luma_u8 = |f: &editor_media::decode::MemoryFrame, idx: usize| -> f64 {
+            if f.info.format.bytes_per_sample() == 2 {
+                let b = &f.planes[0];
+                f64::from(u16::from_le_bytes([b[idx * 2], b[idx * 2 + 1]]) >> 8)
+            } else {
+                f64::from(f.planes[0][idx])
+            }
+        };
         let mut rotated_err = 0.0_f64;
         let mut stretched_err = 0.0_f64;
         let mut count = 0usize;
         for y in 8..(oh - 8) {
             for x in 8..(ow - 8) {
-                let py = f64::from(out_f.planes[0][y * ow + x]);
-                let rot_y = f64::from(src_f.planes[0][(sh - 1 - x) * sw + y]);
+                let py = luma_u8(&out_f, y * ow + x);
+                let rot_y = luma_u8(&src_f, (sh - 1 - x) * sw + y);
                 let stretch_u = (x * sw) / ow;
                 let stretch_v = (y * sh) / oh;
-                let stretch_y = f64::from(src_f.planes[0][stretch_v * sw + stretch_u]);
+                let stretch_y = luma_u8(&src_f, stretch_v * sw + stretch_u);
                 rotated_err += (py - rot_y).abs();
                 stretched_err += (py - stretch_y).abs();
                 count += 1;

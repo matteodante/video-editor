@@ -1921,11 +1921,31 @@ mod tests {
         assert!((at_end.opacity - 0.0).abs() < 1e-6);
 
         let comp = p.timeline.layer("c").unwrap();
-        assert!((layer_placement(&scene, comp, (320, 180), 2).unwrap().unwrap().opacity - 0.5).abs() < 1e-6);
-        assert!((layer_placement(&scene, comp, (320, 180), 8).unwrap().unwrap().opacity - 0.5).abs() < 1e-6);
+        assert!(
+            (layer_placement(&scene, comp, (320, 180), 2)
+                .unwrap()
+                .unwrap()
+                .opacity
+                - 0.5)
+                .abs()
+                < 1e-6
+        );
+        assert!(
+            (layer_placement(&scene, comp, (320, 180), 8)
+                .unwrap()
+                .unwrap()
+                .opacity
+                - 0.5)
+                .abs()
+                < 1e-6
+        );
 
         let pinned = p.timeline.layer("p").unwrap();
-        assert!(pin_layer(&scene, pinned, Some((320, 180)), None, 0).unwrap().is_none());
+        assert!(
+            pin_layer(&scene, pinned, Some((320, 180)), None, 0)
+                .unwrap()
+                .is_none()
+        );
         let pinned_half = pin_layer(&scene, pinned, Some((320, 180)), None, 2)
             .unwrap()
             .unwrap();
