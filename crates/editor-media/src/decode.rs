@@ -146,6 +146,8 @@ pub(crate) fn plain_error(op: &'static str, message: impl Into<String>) -> Decod
 
 #[derive(Clone, Debug)]
 pub struct StreamInfo {
+    /// The codec's name from [`VideoDecoder::probe`]; from an open decoder's `info()`, the FFmpeg decoder it opened
+    /// (`libdav1d` for AV1 decoded in software, `av1` in hardware).
     pub codec: String,
     pub width: u32,
     pub height: u32,
@@ -589,7 +591,9 @@ impl VideoDecoder {
                     codec: if codec.is_null() {
                         String::new()
                     } else {
-                        CStr::from_ptr((*codec).name).to_string_lossy().into_owned()
+                        CStr::from_ptr(ff::avcodec_get_name((*params).codec_id))
+                            .to_string_lossy()
+                            .into_owned()
                     },
                     width: (*params).width as u32,
                     height: (*params).height as u32,
@@ -683,6 +687,15 @@ impl VideoDecoder {
             decoder.stream_index = index;
             let stream = *(*decoder.format).streams.add(index as usize);
             let params = (*stream).codecpar;
+            if backend.is_some() {
+                // The hwaccels live in FFmpeg's own decoder, the one named after the codec. A library decoder linked
+                // in for software decoding is registered ahead of it (libdav1d for AV1) and would be picked instead.
+                let own =
+                    ff::avcodec_find_decoder_by_name(ff::avcodec_get_name((*params).codec_id));
+                if !own.is_null() {
+                    codec_ptr = own;
+                }
+            }
             decoder.codec = ff::avcodec_alloc_context3(codec_ptr);
             if decoder.codec.is_null() {
                 return Err(plain_error("avcodec_alloc_context3", "out of memory"));
@@ -1294,5 +1307,99 @@ mod memory_planes_tests {
                 ff::av_frame_free(&mut frame);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod library_decoder_tests {
+    use super::*;
+
+    /// `count` grey 64x64 frames encoded by libsvtav1, written as an IVF file.
+    fn write_av1_ivf(path: &Path, count: i64) {
+        let mut body = Vec::new();
+        let mut packets = 0u32;
+        // SAFETY: one encoder, frame and packet, each checked after allocation and freed at the end; the frame's
+        // planes are written within their rows and each packet's bytes are copied out before it is unreferenced.
+        unsafe {
+            let codec = ff::avcodec_find_encoder_by_name(c"libsvtav1".as_ptr());
+            assert!(!codec.is_null(), "no libsvtav1 in this FFmpeg");
+            let mut context = ff::avcodec_alloc_context3(codec);
+            let mut frame = ff::av_frame_alloc();
+            let mut packet = ff::av_packet_alloc();
+            assert!(!context.is_null() && !frame.is_null() && !packet.is_null());
+            (*context).width = 64;
+            (*context).height = 64;
+            (*context).pix_fmt = ff::AVPixelFormat::AV_PIX_FMT_YUV420P;
+            (*context).time_base = ff::AVRational { num: 1, den: 30 };
+            (*context).framerate = ff::AVRational { num: 30, den: 1 };
+            for (name, value) in [(c"preset", c"12"), (c"svtav1-params", c"lp=1")] {
+                assert!(
+                    ff::av_opt_set((*context).priv_data, name.as_ptr(), value.as_ptr(), 0) >= 0
+                );
+            }
+            assert_eq!(ff::avcodec_open2(context, codec, ptr::null_mut()), 0);
+            (*frame).format = ff::AVPixelFormat::AV_PIX_FMT_YUV420P;
+            (*frame).width = 64;
+            (*frame).height = 64;
+            assert!(ff::av_frame_get_buffer(frame, 0) >= 0);
+            for i in 0..=count {
+                let input = if i < count {
+                    assert!(ff::av_frame_make_writable(frame) >= 0);
+                    for (plane, rows) in [(0, 64), (1, 32), (2, 32)] {
+                        let len = (*frame).linesize[plane] as usize * rows;
+                        std::slice::from_raw_parts_mut((*frame).data[plane], len).fill(128);
+                    }
+                    (*frame).pts = i;
+                    frame
+                } else {
+                    ptr::null_mut()
+                };
+                assert_eq!(ff::avcodec_send_frame(context, input), 0);
+                while ff::avcodec_receive_packet(context, packet) == 0 {
+                    let data = std::slice::from_raw_parts((*packet).data, (*packet).size as usize);
+                    body.extend_from_slice(&(data.len() as u32).to_le_bytes());
+                    body.extend_from_slice(&((*packet).pts as u64).to_le_bytes());
+                    body.extend_from_slice(data);
+                    packets += 1;
+                    ff::av_packet_unref(packet);
+                }
+            }
+            ff::av_packet_free(&mut packet);
+            ff::av_frame_free(&mut frame);
+            ff::avcodec_free_context(&mut context);
+        }
+        let mut ivf = b"DKIF".to_vec();
+        ivf.extend_from_slice(&0u16.to_le_bytes());
+        ivf.extend_from_slice(&32u16.to_le_bytes());
+        ivf.extend_from_slice(b"AV01");
+        ivf.extend_from_slice(&64u16.to_le_bytes());
+        ivf.extend_from_slice(&64u16.to_le_bytes());
+        ivf.extend_from_slice(&30u32.to_le_bytes());
+        ivf.extend_from_slice(&1u32.to_le_bytes());
+        ivf.extend_from_slice(&packets.to_le_bytes());
+        ivf.extend_from_slice(&0u32.to_le_bytes());
+        ivf.extend_from_slice(&body);
+        std::fs::write(path, ivf).expect("write the IVF file");
+    }
+
+    #[test]
+    fn av1_decodes_in_software_with_libdav1d_and_in_hardware_with_ffmpegs_own_decoder() {
+        let dir = std::env::temp_dir().join(format!("editor-media-av1-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a scratch folder");
+        let path = dir.join("grey-64.ivf");
+        write_av1_ivf(&path, 3);
+
+        assert_eq!(VideoDecoder::probe(&path).expect("probe").codec, "av1");
+        let mut software = SoftwareDecoder::open(&path).expect("open in software");
+        assert_eq!(software.info().codec, "libdav1d");
+        let frame = software.next_frame().expect("decode").expect("a frame");
+        assert_eq!((frame.info.width, frame.info.height), (64, 64));
+        #[cfg(target_os = "macos")]
+        {
+            let hardware =
+                VideoDecoder::open(&path, Backend::VideoToolbox).expect("open for VideoToolbox");
+            assert_eq!(hardware.info().codec, "av1");
+        }
+        std::fs::remove_dir_all(&dir).expect("remove the scratch folder");
     }
 }
