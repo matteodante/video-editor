@@ -1,4 +1,4 @@
-import { CURRENT_SCHEMA_VERSION } from '@/shared/projects/migrations/types'
+import { CANONICAL_SCHEMA_VERSION } from '@/shared/projects/migrations/types'
 import { i18n } from '@/i18n'
 import type { Project } from '@/types/project'
 import { projectFpsValue } from './project-fps'
@@ -140,7 +140,8 @@ export function createProjectObject(
     createdAt: now,
     updatedAt: now,
     duration: 0,
-    schemaVersion: CURRENT_SCHEMA_VERSION,
+    schemaVersion: CANONICAL_SCHEMA_VERSION,
+    revision: 1,
     thumbnail: undefined,
   }
 }
@@ -159,8 +160,8 @@ export function duplicateProject(project: Project): Project {
 
 export function formatProjectUpgradeBackupName(
   projectName: string,
-  fromVersion: number,
-  toVersion: number,
+  fromVersion: number | string,
+  toVersion: number | string,
 ): string {
   return i18n.t('projects.upgradeBackupName', {
     name: projectName,

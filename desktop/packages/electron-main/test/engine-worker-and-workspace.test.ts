@@ -625,7 +625,7 @@ describe('engine-worker renderProjectFrame & preload', () => {
 
   it('assertWorkspaceSessionPath restricts session and journal IPC paths to active workspace', () => {
     const wsRoot = process.platform === 'win32' ? 'D:\\Projects\\Demo' : '/tmp/demo-workspace'
-    const validSave = path.join(wsRoot, 'projects', 'p1', 'session.2.1.json')
+    const validSave = path.join(wsRoot, 'projects', 'p1', 'project.json')
     const validJournal = path.join(wsRoot, 'projects', 'p1', 'session.journal.ndjson')
     expect(assertWorkspaceSessionPath(wsRoot, validSave)).toBe(path.resolve(validSave))
     expect(assertWorkspaceSessionPath(wsRoot, validJournal)).toBe(path.resolve(validJournal))

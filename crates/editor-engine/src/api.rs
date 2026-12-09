@@ -279,11 +279,28 @@ impl EngineApi {
     pub fn save_project(&mut self, destination: impl AsRef<Path>) -> Result<(), String> {
         let dest = destination.as_ref();
         let _lock = acquire_project_lock(dest)?;
-        let json = self.session.to_json().map_err(|e| e.to_string())?;
-        atomic_write(dest, json.as_bytes())?;
+        let raw_json = self.session.to_json().map_err(|e| e.to_string())?;
+        let mut out_val: serde_json::Value =
+            serde_json::from_str(&raw_json).map_err(|e| format!("parse session json: {e}"))?;
+        if let Ok(existing_str) = std::fs::read_to_string(dest)
+            && let Ok(existing_val) = serde_json::from_str::<serde_json::Value>(&existing_str)
+        {
+            editor_core::project::merge_non_engine_metadata(&mut out_val, &existing_val);
+        }
+        if let Some(obj) = out_val.as_object_mut() {
+            obj.insert(
+                "revision".into(),
+                serde_json::json!(self.session.revision()),
+            );
+        }
+        let mut formatted = serde_json::to_string_pretty(&out_val)
+            .map_err(|e| format!("format project json: {e}"))?;
+        formatted.push('\n');
+        atomic_write(dest, formatted.as_bytes())?;
         self.session.mark_clean();
         if let Some(jpath) = &self.journal_path {
-            let header = encode_header(self.session.revision(), json).map_err(|e| e.to_string())?;
+            let header =
+                encode_header(self.session.revision(), raw_json).map_err(|e| e.to_string())?;
             atomic_write(jpath, header.as_bytes())?;
             self.journal_seq = 0;
         }
@@ -659,4 +676,65 @@ fn append_synced(path: &Path, bytes: &[u8]) -> Result<(), String> {
         .map_err(|e| format!("append journal {}: {e}", path.display()))?;
     file.sync_data()
         .map_err(|e| format!("sync journal {}: {e}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn save_project_preserves_existing_ui_metadata_and_writes_revision() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("editor-engine-save-meta-{nanos}"));
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let dest = dir.join("project.json");
+        let initial = r##"{
+  "schemaVersion": "2.1",
+  "id": "proj-save",
+  "name": "Save Test",
+  "description": "Preserve me",
+  "createdAt": 1700000000000,
+  "metadata": { "width": 1280, "height": 720, "fps": 30, "backgroundColor": "#000000" },
+  "timeline": {
+    "zoomLevel": 1.75,
+    "tracks": [{ "id": "t0", "name": "V1", "kind": "video", "height": 88, "visible": true, "solo": false, "muted": false, "order": 0, "items": [] }],
+    "items": [],
+    "transitions": [],
+    "keyframes": [],
+    "compositions": []
+  }
+}"##;
+        std::fs::write(&dest, initial).expect("write initial");
+
+        let mut api = EngineApi::open(initial, HashMap::new()).expect("open");
+        api.apply(
+            Command::SetProjectMetadata {
+                width: Some(1920),
+                height: None,
+                fps: None,
+                background: None,
+                master_bus_db: None,
+            },
+            None,
+        )
+        .expect("apply");
+        api.save_project(&dest).expect("save");
+
+        let saved: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&dest).expect("read saved"))
+                .expect("valid json");
+        assert_eq!(saved["schemaVersion"], "2.1");
+        assert_eq!(saved["revision"], 2);
+        assert_eq!(saved["id"], "proj-save");
+        assert_eq!(saved["name"], "Save Test");
+        assert_eq!(saved["description"], "Preserve me");
+        assert_eq!(saved["timeline"]["zoomLevel"], 1.75);
+        assert_eq!(saved["timeline"]["tracks"][0]["height"], 88);
+        assert_eq!(saved["metadata"]["width"], 1920);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

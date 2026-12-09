@@ -5,7 +5,7 @@ mod tests;
 mod timeline;
 pub(crate) mod types;
 
-pub use io::ReadMemo;
+pub use io::{ReadMemo, merge_non_engine_metadata};
 pub use types::{
     AdjustmentLayer, AutoOrientMode, ClipLook, Composition, Content, Controller, Draw,
     EmbeddedAudio, Layer, LayerStyle, MaskBooleanMode, MaskLayer, MaskShapeKind, MaskVertex,

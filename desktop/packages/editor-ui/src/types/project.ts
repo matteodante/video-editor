@@ -9,6 +9,7 @@ import type { MaskVertex } from './masks'
 import type { ShapeStyleFields } from './timeline'
 import type { CompositionControlOverrides, CompositionControlSchema } from './composition-controls'
 import type { Subclip } from '@/studio/subclips/model'
+import type { ProjectSchemaVersion } from '@/shared/projects/migrations/types'
 
 export type CompositionEditorKind = 'sequence' | 'composite-2d'
 
@@ -19,7 +20,8 @@ export interface Project {
   createdAt: number
   updatedAt: number
   duration: number
-  schemaVersion?: number
+  schemaVersion?: ProjectSchemaVersion
+  revision?: number
   thumbnailId?: string
   thumbnail?: string
   metadata: ProjectResolution

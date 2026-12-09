@@ -1,32 +1,61 @@
-import type { Project } from '@/types/project'
-import type { MigrationResult, ProjectWarning } from './types'
-import { CURRENT_SCHEMA_VERSION } from './types'
+import type { Project, ProjectTimeline } from '@/types/project'
+import type { ItemKeyframes } from '@/types/keyframe'
+import { uiKeyframesToCanonical21 } from './canonical-keyframes'
+import type { MigrationResult, ProjectSchemaVersion, ProjectWarning } from './types'
+import {
+  CANONICAL_SCHEMA_VERSION,
+  CURRENT_SCHEMA_VERSION,
+  isCanonicalSchemaVersion,
+} from './types'
 import { getMigrationsToApply } from './migrations'
 import { normalizeProject, didNormalizationChange } from './normalize'
 import { createLogger } from '@/shared/logging/logger'
 
 const log = createLogger('Migrations')
 
-export { CURRENT_SCHEMA_VERSION } from './types'
-export type { ProjectWarning } from './types'
+export {
+  CANONICAL_SCHEMA_VERSION,
+  CURRENT_SCHEMA_VERSION,
+  isCanonicalSchemaVersion,
+  requiresLegacyUpgrade,
+} from './types'
+export type { ProjectSchemaVersion, ProjectWarning } from './types'
 
-function getSchemaVersion(project: Project): number {
-  return (project as Project & { schemaVersion?: number }).schemaVersion ?? 1
+function getNumericSchemaVersion(project: Project): number {
+  const version = (project as Project & { schemaVersion?: ProjectSchemaVersion }).schemaVersion
+  return typeof version === 'number' ? version : 1
 }
 
-function setSchemaVersion(project: Project, version: number): Project {
+function setSchemaVersion(project: Project, version: ProjectSchemaVersion): Project {
   return {
     ...project,
     schemaVersion: version,
-  } as Project & { schemaVersion: number }
+  } as Project & { schemaVersion: ProjectSchemaVersion }
 }
 
-function runMigrations(project: Project): {
+function convertTimelineKeyframesToCanonical21(timeline: ProjectTimeline): ProjectTimeline {
+  const keyframes = timeline.keyframes
+    ? (uiKeyframesToCanonical21(timeline.keyframes) as unknown as ItemKeyframes[])
+    : timeline.keyframes
+  const compositions = timeline.compositions?.map((comp) => ({
+    ...comp,
+    ...(comp.keyframes
+      ? { keyframes: uiKeyframesToCanonical21(comp.keyframes) as unknown as ItemKeyframes[] }
+      : {}),
+  }))
+  return {
+    ...timeline,
+    ...(keyframes !== undefined ? { keyframes } : {}),
+    ...(compositions !== undefined ? { compositions } : {}),
+  }
+}
+
+function runLegacyMigrations(project: Project): {
   project: Project
   appliedMigrations: number[]
   fromVersion: number
 } {
-  const fromVersion = getSchemaVersion(project)
+  const fromVersion = getNumericSchemaVersion(project)
   const appliedMigrations: number[] = []
 
   if (fromVersion >= CURRENT_SCHEMA_VERSION) {
@@ -57,20 +86,41 @@ function runMigrations(project: Project): {
 }
 
 export function migrateProject(project: Project): MigrationResult {
-  const { project: migrated, appliedMigrations, fromVersion } = runMigrations(project)
-
   const warnings: ProjectWarning[] = []
-  const normalized = normalizeProject(migrated, warnings)
+  if (isCanonicalSchemaVersion(project.schemaVersion)) {
+    const normalized = normalizeProject(project, warnings)
+    const canonicalProject: Project = {
+      ...normalized,
+      schemaVersion: CANONICAL_SCHEMA_VERSION,
+      revision: normalized.revision ?? project.revision ?? 1,
+    }
+    return {
+      project: canonicalProject,
+      migrated: didNormalizationChange(project, canonicalProject),
+      appliedMigrations: [],
+      fromVersion: CANONICAL_SCHEMA_VERSION,
+      toVersion: CANONICAL_SCHEMA_VERSION,
+      warnings,
+    }
+  }
 
-  const migratedByVersion = appliedMigrations.length > 0
-  const migratedByNormalization = !migratedByVersion && didNormalizationChange(project, normalized)
+  const { project: migrated, appliedMigrations, fromVersion } = runLegacyMigrations(project)
+  const normalized = normalizeProject(migrated, warnings)
+  const upgraded: Project = {
+    ...normalized,
+    ...(normalized.timeline
+      ? { timeline: convertTimelineKeyframesToCanonical21(normalized.timeline) }
+      : {}),
+    schemaVersion: CANONICAL_SCHEMA_VERSION,
+    revision: normalized.revision ?? project.revision ?? 1,
+  }
 
   return {
-    project: normalized,
-    migrated: migratedByVersion || migratedByNormalization,
+    project: upgraded,
+    migrated: true,
     appliedMigrations,
     fromVersion,
-    toVersion: CURRENT_SCHEMA_VERSION,
+    toVersion: CANONICAL_SCHEMA_VERSION,
     warnings,
   }
 }

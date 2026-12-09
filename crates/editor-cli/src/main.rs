@@ -1293,30 +1293,15 @@ fn apply_commands_to_file(
     let serialized = session.to_json().map_err(structured_session_error)?;
     let mut out_val: serde_json::Value = serde_json::from_str(&serialized)
         .map_err(|e| CliError::from(format!("parse serialized project: {e}")))?;
+    editor_core::project::merge_non_engine_metadata(&mut out_val, &input_val);
     if let Some(out_obj) = out_val.as_object_mut() {
-        if let Some(id) = input_val.get("id").filter(|v| v.is_string()) {
-            out_obj.insert("id".into(), id.clone());
-        }
-        if let Some(name) = input_val.get("name").filter(|v| v.is_string()) {
-            out_obj.insert("name".into(), name.clone());
-        }
         out_obj.insert("revision".into(), serde_json::json!(session.revision()));
-        if let Some(markers) = markers_override {
-            if let Some(tl) = out_obj
-                .get_mut("timeline")
-                .and_then(serde_json::Value::as_object_mut)
-            {
-                tl.insert("markers".into(), serde_json::Value::Array(markers));
-            }
-        } else if let Some(existing_markers) = input_val
-            .get("timeline")
-            .and_then(|t| t.get("markers"))
-            .filter(|v| v.is_array())
+        if let Some(markers) = markers_override
             && let Some(tl) = out_obj
                 .get_mut("timeline")
                 .and_then(serde_json::Value::as_object_mut)
         {
-            tl.insert("markers".into(), existing_markers.clone());
+            tl.insert("markers".into(), serde_json::Value::Array(markers));
         }
     }
 
@@ -1635,6 +1620,60 @@ mod tests {
             serde_json::from_str(&std::fs::read_to_string(&project_path).expect("read saved"))
                 .expect("valid json after concurrent apply");
         assert_eq!(saved["revision"], 2);
+        assert_eq!(saved["metadata"]["width"], 1920);
+    }
+
+    #[test]
+    fn apply_in_place_preserves_ui_metadata_fields() {
+        let tmp = TempDir::new("ui-meta");
+        let project_path = tmp.0.join("project.json");
+        let with_ui = r##"{
+  "schemaVersion": "2.1",
+  "id": "proj-ui",
+  "name": "UI Project",
+  "description": "Keep this description",
+  "createdAt": 1700000000000,
+  "thumbnailId": "project:proj-ui:cover",
+  "metadata": { "width": 1280, "height": 720, "fps": 30, "backgroundColor": "#000000" },
+  "media": { "m0": "clip.mp4" },
+  "timeline": {
+    "zoomLevel": 1.5,
+    "tracks": [
+      { "id": "t0", "name": "V1", "kind": "video", "height": 80, "visible": true, "solo": false, "muted": false, "order": 0, "items": [] },
+      { "id": "t1", "name": "A1", "kind": "audio", "height": 64, "visible": true, "solo": false, "muted": false, "order": 1, "items": [] }
+    ],
+    "items": [
+      { "id": "clip-0", "trackId": "t0", "from": 0, "durationInFrames": 90, "type": "image", "mediaId": "m0", "label": "Clip Hero", "sourceWidth": 1280, "sourceHeight": 720 }
+    ],
+    "transitions": [],
+    "keyframes": [],
+    "compositions": []
+  }
+}"##;
+        std::fs::write(&project_path, with_ui).expect("write");
+
+        let res = apply_commands_to_file(
+            &project_path,
+            r#"{"op":"setProjectMetadata","width":1920}"#,
+            Some(1),
+            ApplyTarget::InPlace,
+        )
+        .expect("apply");
+        assert_eq!(res.revision, 2);
+
+        let saved: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&project_path).expect("read"))
+                .expect("json");
+        assert_eq!(saved["id"], "proj-ui");
+        assert_eq!(saved["name"], "UI Project");
+        assert_eq!(saved["description"], "Keep this description");
+        assert_eq!(saved["createdAt"], 1700000000000i64);
+        assert_eq!(saved["thumbnailId"], "project:proj-ui:cover");
+        assert_eq!(saved["timeline"]["zoomLevel"], 1.5);
+        assert_eq!(saved["timeline"]["tracks"][0]["name"], "V1");
+        assert_eq!(saved["timeline"]["tracks"][0]["height"], 80);
+        assert_eq!(saved["timeline"]["tracks"][1]["kind"], "audio");
+        assert_eq!(saved["timeline"]["items"][0]["label"], "Clip Hero");
         assert_eq!(saved["metadata"]["width"], 1920);
     }
 }

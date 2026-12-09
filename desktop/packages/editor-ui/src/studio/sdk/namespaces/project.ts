@@ -32,7 +32,10 @@ import { useTimelineSettingsStore } from '@/features/timeline/stores/timeline-se
 import { useMediaLibraryStore } from '@/features/media-library/stores/media-library-store'
 import { commitProjectMetadataChange } from '@/features/editor/utils/project-metadata-history'
 import { getProject } from '@/infrastructure/storage'
-import { CURRENT_SCHEMA_VERSION } from '@/shared/projects/migrations/types'
+import {
+  CANONICAL_SCHEMA_VERSION,
+  requiresLegacyUpgrade,
+} from '@/shared/projects/migrations/types'
 import { isAllowedProjectFps } from '@/features/projects/utils/project-fps'
 import { formatRate, LEGACY_RATES, RATES, rateValue, toRate } from '@/studio/time'
 import { getTimelineContext, timelineDuration } from '../context'
@@ -254,14 +257,14 @@ async function loadProjectTimeline(method: string, detail: string, id: string): 
  * in the app.
  */
 function requireCurrentSchema(project: Project): void {
+  if (!requiresLegacyUpgrade(project.schemaVersion)) return
   const storedVersion = project.schemaVersion ?? 1
-  if (storedVersion >= CURRENT_SCHEMA_VERSION) return
   throw studioError({
     code: 'UNSUPPORTED',
     method: 'project.open',
     message:
       `"id" names a project stored with schema v${storedVersion}, which needs an upgrade to ` +
-      `v${CURRENT_SCHEMA_VERSION}; the user must open it once in the app to upgrade it ` +
+      `v${CANONICAL_SCHEMA_VERSION}; the user must open it once in the app to upgrade it ` +
       `(got ${formatValue(project.id)})`,
     argument: 'id',
     entity: { kind: 'project', id: project.id },

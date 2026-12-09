@@ -9,6 +9,8 @@ import {
 import { useItemsStore } from './items-store'
 import { useSessionStore } from './session-store'
 import { useProjectStore } from '@/features/timeline/deps/projects'
+import { migrateProject, requiresLegacyUpgrade } from '@/shared/projects/migrations'
+import type { Project } from '@/types/project'
 
 function baseDoc(overrides: Partial<SessionPatchDocLike> = {}): SessionPatchDocLike {
   return {
@@ -190,5 +192,81 @@ describe('session hardening: patch translation, keyframe metadata, and race-safe
     await expect(useSessionStore.getState().undo()).rejects.toThrow('bridge undo error')
     expect(useSessionStore.getState().undoDepth).toBe(1)
     expect(useSessionStore.getState().redoDepth).toBe(0)
+  })
+
+  it('auto-upgrades schema 15 to canonical 2.1 with canonical keyframes while guarding <15', () => {
+    expect(requiresLegacyUpgrade('2.1')).toBe(false)
+    expect(requiresLegacyUpgrade(15)).toBe(false)
+    expect(requiresLegacyUpgrade(14)).toBe(true)
+    expect(requiresLegacyUpgrade(undefined)).toBe(true)
+
+    const v15Project: Project = {
+      id: 'legacy-15',
+      name: 'Legacy v15',
+      description: 'Migrated seamlessly',
+      createdAt: 1000,
+      updatedAt: 2000,
+      duration: 5,
+      schemaVersion: 15,
+      metadata: { width: 1280, height: 720, fps: 30, backgroundColor: '#000000' },
+      timeline: {
+        tracks: [
+          {
+            id: 't1',
+            name: 'V1',
+            kind: 'video',
+            height: 72,
+            locked: false,
+            visible: true,
+            muted: false,
+            solo: false,
+            order: 0,
+          },
+        ],
+        items: [
+          {
+            id: 'clip-1',
+            trackId: 't1',
+            from: 0,
+            durationInFrames: 60,
+            label: 'Shot 1',
+            type: 'shape',
+            shapeType: 'rectangle',
+          },
+        ],
+        keyframes: [
+          {
+            itemId: 'clip-1',
+            animationVersion: 2,
+            properties: [
+              {
+                property: 'opacity',
+                keyframes: [{ id: 'kf-1', frame: 0, value: 0.5, easing: 'linear' }],
+              },
+            ],
+          },
+        ],
+      },
+    }
+
+    const result = migrateProject(v15Project)
+    expect(result.migrated).toBe(true)
+    expect(result.fromVersion).toBe(15)
+    expect(result.toVersion).toBe('2.1')
+    expect(result.project.schemaVersion).toBe('2.1')
+    expect(result.project.revision).toBe(1)
+    const kfEntry = result.project.timeline?.keyframes?.[0] as unknown as {
+      itemId?: string
+      lanes?: Array<{ property: string; keyframes: Array<{ value: number }> }>
+    }
+    expect(kfEntry.itemId).toBe('clip-1')
+    expect(kfEntry.lanes?.[0]?.property).toBe('opacity')
+    expect(kfEntry.lanes?.[0]?.keyframes?.[0]?.value).toBe(0.5)
+
+    // Re-running migrateProject on an already-2.1 project is a no-op.
+    const secondPass = migrateProject(result.project)
+    expect(secondPass.migrated).toBe(false)
+    expect(secondPass.fromVersion).toBe('2.1')
+    expect(secondPass.project.schemaVersion).toBe('2.1')
   })
 })

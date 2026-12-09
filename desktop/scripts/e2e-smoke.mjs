@@ -642,12 +642,15 @@ async function measurePreviewViewport(cdp) {
         : null;
     })()`),
   )
-  await sleep(250)
-  const shot = await cdp.send('Page.captureScreenshot', {
-    format: 'png',
-    clip: { x: rect.x, y: rect.y, width: rect.width, height: rect.height, scale: 1 },
-  })
-  return cdp.evalValue(`(async () => {
+  const deadline = Date.now() + 4000
+  let lastStats = { width: Math.round(rect.width), height: Math.round(rect.height), meanLuma: 0, lumaStdDev: 0, nonBlackPct: 0, maxLuma: 0 }
+  while (Date.now() < deadline) {
+    await sleep(250)
+    const shot = await cdp.send('Page.captureScreenshot', {
+      format: 'png',
+      clip: { x: rect.x, y: rect.y, width: rect.width, height: rect.height, scale: 1 },
+    })
+    lastStats = await cdp.evalValue(`(async () => {
     const bin = atob(${JSON.stringify(shot.data)});
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
@@ -684,6 +687,11 @@ async function measurePreviewViewport(cdp) {
       maxLuma: Number(maxLuma.toFixed(2)),
     };
   })()`)
+    if (lastStats.nonBlackPct >= 5 && lastStats.lumaStdDev > 1.0) {
+      return lastStats
+    }
+  }
+  return lastStats
 }
 
 function verifyExportedMp4(exportMp4) {
@@ -749,7 +757,8 @@ async function main() {
 
     const exportMp4 = path.join(scratchDir, 'smoke-export.mp4')
     const journalPathMain = path.join(workspaceDir, 'projects', 'smoke-main', 'session.journal.ndjson')
-    const sessionSaveMain = path.join(workspaceDir, 'projects', 'smoke-main', 'session.2.1.json')
+    const projectSaveMain = path.join(workspaceDir, 'projects', 'smoke-main', 'project.json')
+    const legacySidecarMain = path.join(workspaceDir, 'projects', 'smoke-main', 'session.2.1.json')
 
     console.log('[1/3] Electron E2E: viewport, split/trim/keyframe, undo/redo, H.264 export...')
     const launch1 = await withElectronSession({
@@ -944,22 +953,61 @@ async function main() {
           })()`),
         )
         await cdp.click(saveBtn.x, saveBtn.y, 1)
-        await waitFor('session.2.1.json saved and journal reset', async () => {
-          if (!fs.existsSync(sessionSaveMain)) return false
+        await waitFor('unified schema 2.1 project.json saved and journal reset', async () => {
+          if (fs.existsSync(legacySidecarMain)) return false
+          if (!fs.existsSync(projectSaveMain)) return false
+          const savedDoc = JSON.parse(fs.readFileSync(projectSaveMain, 'utf8'))
+          if (savedDoc.schemaVersion !== '2.1' || typeof savedDoc.revision !== 'number') return false
           const status = await cdp.evalValue(`window.editorHost.session.checkJournal(${JSON.stringify(journalPathMain)})`)
           return status && status.entryCount === 0 && !status.recoverable
         })
+        const savedAfterLaunch2 = JSON.parse(fs.readFileSync(projectSaveMain, 'utf8'))
 
         return {
           dialogSeen: true,
           recoveredItemCount: recoveredSnap.itemCount,
-          sessionSaveExists: fs.existsSync(sessionSaveMain),
+          unifiedProjectSaved: savedAfterLaunch2.schemaVersion === '2.1',
+          legacySidecarRemoved: !fs.existsSync(legacySidecarMain),
+          savedRevision: savedAfterLaunch2.revision,
           journalEntryCountAfterSave: await cdp.evalValue(
             `window.editorHost.session.checkJournal(${JSON.stringify(journalPathMain)}).then(s => s.entryCount)`,
           ),
         }
       },
     })
+
+    // Roundtrip proof: CLI `apply --in-place` on desktop-saved project.json preserves UI metadata
+    // before launch3 reopens the project in Electron.
+    const editorCli = findEditorCli()
+    let cliRoundtrip = { ran: false, revisionAfterCli: launch2.result.savedRevision, preservedUiMeta: false }
+    if (editorCli) {
+      execFileSync(
+        editorCli,
+        [
+          'apply',
+          projectSaveMain,
+          '--command',
+          JSON.stringify({
+            op: 'setMarkers',
+            markers: [{ id: 'cli-mk-1', frame: 12, label: 'CLI Marker', color: '#00ff88' }],
+          }),
+          '--base-revision',
+          String(launch2.result.savedRevision),
+          '--in-place',
+        ],
+        { env: runtimeEnv(process.env), encoding: 'utf8' },
+      )
+      const afterCliDoc = JSON.parse(fs.readFileSync(projectSaveMain, 'utf8'))
+      cliRoundtrip = {
+        ran: true,
+        revisionAfterCli: afterCliDoc.revision,
+        preservedUiMeta:
+          afterCliDoc.schemaVersion === '2.1' &&
+          afterCliDoc.name === 'E2E Smoke MultiClip' &&
+          afterCliDoc.timeline?.tracks?.[0]?.name === 'V1' &&
+          afterCliDoc.timeline?.markers?.[0]?.label === 'CLI Marker',
+      }
+    }
 
     let launch3 = null
     if (!skipPerf) {
@@ -1032,8 +1080,12 @@ async function main() {
       launch1.result.journalBytesBeforeCrashExit > 0 &&
       launch2.result.dialogSeen &&
       launch2.result.recoveredItemCount === 3 &&
-      launch2.result.sessionSaveExists &&
+      launch2.result.unifiedProjectSaved &&
+      launch2.result.legacySidecarRemoved &&
       launch2.result.journalEntryCountAfterSave === 0 &&
+      (!cliRoundtrip.ran ||
+        (cliRoundtrip.revisionAfterCli === launch2.result.savedRevision + 1 &&
+          cliRoundtrip.preservedUiMeta)) &&
       (!launch3 || launch3.result.scrub.delivered >= 15)
 
     const report = {
@@ -1044,6 +1096,7 @@ async function main() {
       launch1,
       videoStream,
       launch2,
+      cliRoundtrip,
       launch3,
     }
     fs.writeFileSync(path.join(outDir, 'report.json'), JSON.stringify(report, null, 2))

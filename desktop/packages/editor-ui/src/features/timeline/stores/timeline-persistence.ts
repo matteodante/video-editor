@@ -54,7 +54,12 @@ import { importMediaLibraryService } from '@/features/timeline/deps/media-librar
 import { validateProjectMediaReferences } from '@/features/timeline/utils/media-validation'
 import { useMediaLibraryStore } from '@/features/timeline/deps/media-library-store'
 import { useSettingsStore } from '@/features/timeline/deps/settings-contract'
-import { migrateProject, CURRENT_SCHEMA_VERSION } from '@/shared/projects/migrations'
+import {
+  CANONICAL_SCHEMA_VERSION,
+  migrateProject,
+  requiresLegacyUpgrade,
+} from '@/shared/projects/migrations'
+import { canonical21ToUiKeyframes, uiKeyframesToCanonical21 } from './session-projection'
 import {
   needsLegacyAvTrackLayoutRepair,
   repairLegacyAvTrackLayout,
@@ -1008,18 +1013,44 @@ export async function saveTimeline(projectId: string): Promise<void> {
       project.media,
       allItems,
     )
+    const canonicalTimeline: ProjectTimeline = {
+      ...sanitizedTimeline,
+      keyframes: uiKeyframesToCanonical21(
+        sanitizedTimeline.keyframes ?? [],
+      ) as unknown as ProjectTimeline['keyframes'],
+      ...(sanitizedTimeline.compositions
+        ? {
+            compositions: sanitizedTimeline.compositions.map((c) => ({
+              ...c,
+              ...(c.keyframes
+                ? {
+                    keyframes: uiKeyframesToCanonical21(
+                      c.keyframes,
+                    ) as unknown as ProjectTimeline['keyframes'],
+                  }
+                : {}),
+            })),
+          }
+        : {}),
+    }
+
+    const sessionStore = useSessionStore.getState()
+    await sessionStore.flush()
+    const savedRevision = sessionStore.sessionOpen ? sessionStore.revision : (project.revision ?? 1)
     await updateProject(projectId, {
-      timeline: sanitizedTimeline,
+      schemaVersion: CANONICAL_SCHEMA_VERSION,
+      revision: savedRevision,
+      timeline: canonicalTimeline,
       ...(Object.keys(embeddedMedia).length > 0 ? { media: embeddedMedia } : {}),
       ...(thumbnailId && { thumbnailId, thumbnail: undefined }),
       updatedAt,
     })
 
-    const sessionStore = useSessionStore.getState()
-    await sessionStore.flush()
     if (window.editorHost?.session && window.editorHost.workspace) {
-      const sessionDest = await window.editorHost.workspace.resolvePath(`projects/${projectId}/session.2.1.json`)
-      await sessionStore.saveSession(sessionDest)
+      const projectDest = await window.editorHost.workspace.resolvePath(
+        `projects/${projectId}/project.json`,
+      )
+      await sessionStore.saveSession(projectDest)
     }
 
     useTimelineSettingsStore.getState().markClean(capturedDirtyVersion)
@@ -1052,6 +1083,8 @@ export async function hydrateTimelineStoresFromProject(project: Project): Promis
       .sort((a, b) => (a.track.order ?? a.originalIndex) - (b.track.order ?? b.originalIndex))
       .map(({ track }) => ({
         ...track,
+        name: track.name ?? track.id,
+        height: track.height ?? DEFAULT_TRACK_HEIGHT,
         items: [],
       }))
 
@@ -1062,7 +1095,14 @@ export async function hydrateTimelineStoresFromProject(project: Project): Promis
       maxFrame: getEffectiveTimelineMaxFrame((t.items || []) as TimelineItem[], projectFps),
     })
     const mediaLifecycle = getEditorExtensions().mediaLifecycle
-    const reverseHydrated = await reverseConformService.hydrateItems((t.items || []) as TimelineItem[])
+    const withDefaultLabel = (items: TimelineItem[]): TimelineItem[] =>
+      items.map((item) => ({
+        ...item,
+        label: item.label ?? item.id ?? 'Clip',
+      }))
+    const reverseHydrated = await reverseConformService.hydrateItems(
+      withDefaultLabel((t.items || []) as TimelineItem[]),
+    )
     const hydratedItems = mediaLifecycle?.hydrateTimelineItems
       ? await mediaLifecycle.hydrateTimelineItems(reverseHydrated)
       : reverseHydrated
@@ -1070,7 +1110,9 @@ export async function hydrateTimelineStoresFromProject(project: Project): Promis
     useItemsStore.getState().setItems(hydratedItems)
     mediaLifecycle?.onTimelineHydrated?.(hydratedItems)
     useTransitionsStore.getState().setTransitions((t.transitions || []) as Transition[])
-    useKeyframesStore.getState().setKeyframes((t.keyframes || []) as ItemKeyframes[])
+    useKeyframesStore
+      .getState()
+      .setKeyframes(canonical21ToUiKeyframes(t.keyframes || []) as unknown as ItemKeyframes[])
     useMarkersStore.getState().setMarkers(t.markers || [])
     useMarkersStore.getState().setInPoint(sanitizedInOutPoints.inPoint)
     useMarkersStore.getState().setOutPoint(sanitizedInOutPoints.outPoint)
@@ -1082,19 +1124,25 @@ export async function hydrateTimelineStoresFromProject(project: Project): Promis
       const hydratedCompositions = await Promise.all(
         t.compositions.map(async (c) => ({
           id: c.id,
-          name: c.name,
+          name: c.name ?? c.id,
           editorKind: (c.editorKind === 'composite-2d'
             ? 'composite-2d'
             : 'sequence') as CompositionEditorKind,
           items: await (async () => {
-            const rev = await reverseConformService.hydrateItems(c.items as TimelineItem[])
+            const rev = await reverseConformService.hydrateItems(
+              withDefaultLabel(c.items as TimelineItem[]),
+            )
             return mediaLifecycle?.hydrateTimelineItems
               ? await mediaLifecycle.hydrateTimelineItems(rev)
               : rev
           })(),
-          tracks: c.tracks as TimelineTrack[],
+          tracks: c.tracks.map((tr) => ({
+            ...tr,
+            name: tr.name ?? tr.id,
+            height: tr.height ?? DEFAULT_TRACK_HEIGHT,
+          })) as TimelineTrack[],
           transitions: (c.transitions ?? []) as Transition[],
-          keyframes: (c.keyframes ?? []) as ItemKeyframes[],
+          keyframes: canonical21ToUiKeyframes(c.keyframes ?? []) as unknown as ItemKeyframes[],
           fps: c.fps,
           width: c.width,
           height: c.height,
@@ -1218,10 +1266,10 @@ async function loadTimelineOnce(
     }
 
     const storedSchemaVersion = rawProject.schemaVersion ?? 1
-    const requiresUpgrade = storedSchemaVersion < CURRENT_SCHEMA_VERSION
+    const requiresUpgrade = requiresLegacyUpgrade(rawProject.schemaVersion)
     if (requiresUpgrade && !options.allowProjectUpgrade) {
       throw new Error(
-        `Project schema v${storedSchemaVersion} requires confirmation before upgrading to v${CURRENT_SCHEMA_VERSION}`,
+        `Project schema v${storedSchemaVersion} requires confirmation before upgrading to v${CANONICAL_SCHEMA_VERSION}`,
       )
     }
 
@@ -1253,7 +1301,8 @@ async function loadTimelineOnce(
 
       await updateProject(projectId, {
         ...project,
-        schemaVersion: CURRENT_SCHEMA_VERSION,
+        schemaVersion: CANONICAL_SCHEMA_VERSION,
+        revision: project.revision ?? 1,
       })
       logger.debug('Saved migrated project to storage')
     }

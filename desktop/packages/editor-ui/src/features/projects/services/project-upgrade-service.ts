@@ -17,8 +17,8 @@ const logger = createLogger('ProjectUpgradeService')
 
 interface CreateProjectUpgradeBackupOptions {
   backupName?: string
-  fromVersion: number
-  toVersion: number
+  fromVersion: number | string
+  toVersion: number | string
 }
 
 export async function createProjectUpgradeBackup(

@@ -95,6 +95,7 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `desktop/packages/editor-ui/src/VideoViewport.tsx` | `v2` | |
 | `desktop/packages/editor-ui/src/viewport/` | `v2` | |
 | `desktop/packages/editor-ui/src/features/preview/components/source-clock.tsx` | `v2` | lightweight React + `requestAnimationFrame` clock/player context replacing legacy player runtime |
+| `desktop/packages/editor-ui/src/shared/projects/migrations/canonical-keyframes.ts` | `v2` | lossless converter between UI keyframes and canonical `2.1` keyframe lanes |
 | `desktop/packages/editor-ui/src/features/timeline/stores/session-patch.ts` | `v2` | pure canonical `2.1` minimal patch and typed `EditorCommand` mapper |
 | `desktop/packages/editor-ui/src/features/timeline/stores/session-projection.ts` | `v2` | canonical `2.1` projection from UI stores and Rust `Session` hydration |
 | `desktop/packages/editor-ui/src/features/timeline/stores/session-store.ts` | `v2` | Rust `Session` command dispatch, undo/redo labels, and journal recovery state |

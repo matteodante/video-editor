@@ -275,7 +275,11 @@ export function projectSessionJsonToStores(
 
   const mergeItem = (item: TimelineItem): TimelineItem => {
     const meta = displayMeta?.itemsById[item.id]
-    return meta ? ({ ...meta, ...item } as TimelineItem) : item
+    const merged = meta ? ({ ...meta, ...item } as TimelineItem) : item
+    return {
+      ...merged,
+      label: merged.label ?? (merged as { id?: string }).id ?? 'Clip',
+    } as TimelineItem
   }
 
   const rawComps = (raw.timeline?.compositions ?? []) as SubComposition[]

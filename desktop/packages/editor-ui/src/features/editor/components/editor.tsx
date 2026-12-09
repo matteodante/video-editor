@@ -190,8 +190,8 @@ interface EditorProps {
     backgroundColor?: string
   }
   migration: {
-    storedSchemaVersion: number
-    currentSchemaVersion: number
+    storedSchemaVersion: number | '2.1'
+    currentSchemaVersion: number | '2.1'
     requiresUpgrade: boolean
   }
 }

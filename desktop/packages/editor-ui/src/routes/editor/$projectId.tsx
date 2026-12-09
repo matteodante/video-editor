@@ -5,7 +5,7 @@ export const Route = createFileRoute('/editor/$projectId')({
   gcTime: 0,
   preloadGcTime: 0,
   loader: async ({ params }) => {
-    const [{ CURRENT_SCHEMA_VERSION }, { getProject }] = await Promise.all([
+    const [{ CANONICAL_SCHEMA_VERSION, requiresLegacyUpgrade }, { getProject }] = await Promise.all([
       import('@/shared/projects/migrations'),
       import('@/infrastructure/storage'),
     ])
@@ -28,8 +28,8 @@ export const Route = createFileRoute('/editor/$projectId')({
       },
       migration: {
         storedSchemaVersion,
-        currentSchemaVersion: CURRENT_SCHEMA_VERSION,
-        requiresUpgrade: storedSchemaVersion < CURRENT_SCHEMA_VERSION,
+        currentSchemaVersion: CANONICAL_SCHEMA_VERSION,
+        requiresUpgrade: requiresLegacyUpgrade(project.schemaVersion),
       },
     }
   },

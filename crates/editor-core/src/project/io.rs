@@ -5435,3 +5435,152 @@ fn apply_json_op(root: &mut Value, op: &Value) -> Result<(), ProjectError> {
         other => Err(refuse(format!("the operation `{other}`"))),
     }
 }
+
+/// Merge non-engine UI metadata from `prior` into an engine-serialized `2.1` project JSON value.
+///
+/// Engine-owned sections (`schemaVersion`, `metadata` core dimensions, `media`, `revision`, and
+/// canonical track/item/transition/keyframe/composition geometry) remain authoritative on `out`,
+/// while desktop UI fields (`id`, `name`, `description`, `createdAt`, `updatedAt`, `duration`,
+/// `thumbnailId`, `markers`, `zoomLevel`, track heights/names/kinds, item labels, composition
+/// display metadata) are preserved losslessly.
+pub fn merge_non_engine_metadata(out: &mut Value, prior: &Value) {
+    let (Some(out_obj), Some(prior_obj)) = (out.as_object_mut(), prior.as_object()) else {
+        return;
+    };
+
+    for (key, val) in prior_obj {
+        if matches!(
+            key.as_str(),
+            "schemaVersion" | "metadata" | "media" | "timeline" | "revision"
+        ) {
+            continue;
+        }
+        out_obj.insert(key.clone(), val.clone());
+    }
+
+    if let (Some(out_meta), Some(prior_meta)) = (
+        out_obj.get_mut("metadata").and_then(Value::as_object_mut),
+        prior_obj.get("metadata").and_then(Value::as_object),
+    ) {
+        for (key, val) in prior_meta {
+            if !out_meta.contains_key(key) {
+                out_meta.insert(key.clone(), val.clone());
+            }
+        }
+    }
+
+    if let (Some(out_tl), Some(prior_tl)) = (out_obj.get_mut("timeline"), prior_obj.get("timeline"))
+    {
+        merge_timeline_metadata(out_tl, prior_tl);
+    }
+}
+
+fn merge_timeline_metadata(out_tl: &mut Value, prior_tl: &Value) {
+    let (Some(out_obj), Some(prior_obj)) = (out_tl.as_object_mut(), prior_tl.as_object()) else {
+        return;
+    };
+
+    for (key, val) in prior_obj {
+        if matches!(
+            key.as_str(),
+            "tracks"
+                | "items"
+                | "transitions"
+                | "keyframes"
+                | "compositions"
+                | "masterBusDb"
+                | "busAudioEq"
+                | "id"
+                | "fps"
+                | "durationInFrames"
+                | "width"
+                | "height"
+        ) {
+            continue;
+        }
+        if key == "name" {
+            if val.is_string() {
+                out_obj.insert(key.clone(), val.clone());
+            }
+            continue;
+        }
+        if !out_obj.contains_key(key) {
+            out_obj.insert(key.clone(), val.clone());
+        }
+    }
+
+    if let (Some(out_tracks), Some(prior_tracks)) = (
+        out_obj.get_mut("tracks").and_then(Value::as_array_mut),
+        prior_obj.get("tracks").and_then(Value::as_array),
+    ) {
+        merge_keyed_array(out_tracks, prior_tracks, true);
+    }
+
+    if let (Some(out_items), Some(prior_items)) = (
+        out_obj.get_mut("items").and_then(Value::as_array_mut),
+        prior_obj.get("items").and_then(Value::as_array),
+    ) {
+        merge_keyed_array(out_items, prior_items, false);
+    }
+
+    if let (Some(out_comps), Some(prior_comps)) = (
+        out_obj
+            .get_mut("compositions")
+            .and_then(Value::as_array_mut),
+        prior_obj.get("compositions").and_then(Value::as_array),
+    ) {
+        let mut by_id: HashMap<&str, &Value> = HashMap::new();
+        for comp in prior_comps {
+            if let Some(id) = comp.get("id").and_then(Value::as_str) {
+                by_id.insert(id, comp);
+            }
+        }
+        for out_comp in out_comps.iter_mut() {
+            let Some(id) = out_comp
+                .get("id")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+            else {
+                continue;
+            };
+            if let Some(prior_comp) = by_id.get(id.as_str()) {
+                merge_timeline_metadata(out_comp, prior_comp);
+            }
+        }
+    }
+}
+
+fn merge_keyed_array(out_list: &mut [Value], prior_list: &[Value], preserve_track_kind: bool) {
+    let mut by_id: HashMap<&str, &Map<String, Value>> = HashMap::new();
+    for entry in prior_list {
+        if let Some(obj) = entry.as_object()
+            && let Some(id) = obj.get("id").and_then(Value::as_str)
+        {
+            by_id.insert(id, obj);
+        }
+    }
+
+    for out_entry in out_list.iter_mut() {
+        let Some(out_obj) = out_entry.as_object_mut() else {
+            continue;
+        };
+        let Some(id) = out_obj.get("id").and_then(Value::as_str).map(str::to_owned) else {
+            continue;
+        };
+        let Some(prior_obj) = by_id.get(id.as_str()) else {
+            continue;
+        };
+        for (key, val) in *prior_obj {
+            if preserve_track_kind && key == "items" {
+                continue;
+            }
+            if preserve_track_kind && key == "kind" && val.is_string() {
+                out_obj.insert(key.clone(), val.clone());
+                continue;
+            }
+            if !out_obj.contains_key(key) {
+                out_obj.insert(key.clone(), val.clone());
+            }
+        }
+    }
+}
