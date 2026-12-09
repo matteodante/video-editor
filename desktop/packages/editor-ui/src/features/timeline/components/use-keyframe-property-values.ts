@@ -9,12 +9,11 @@ import {
   buildEffectPropertyResetPlan,
   type EffectPropertyResetPlan,
 } from '@/features/timeline/utils/effect-property-reset'
-import * as timelineActions from '../stores/timeline-actions'
+import * as timelineActions from '../stores/actions'
 import { useItemsStore } from '../stores/items-store'
 import { useKeyframesStore } from '../stores/keyframes-store'
-import { useTimelineCommandStore } from '../stores/timeline-command-store'
+import { useSessionStore } from '../stores/session-store'
 import { useTimelineSettingsStore } from '../stores/timeline-settings-store'
-import { captureSnapshot } from '../stores/commands/snapshot'
 import {
   buildCurrentPropertyValues,
   commitScalarPropertyValue,
@@ -390,24 +389,24 @@ export function useKeyframePropertyValues({
       const hasValueChanges = resetPlan.effectUpdates.length > 0
       if (!hasKeyframes && !hasValueChanges) return
 
-      const beforeSnapshot = captureSnapshot()
-      for (const property of resetPlan.resettableProperties) {
-        _removeKeyframesForProperty(selectedItemForEditor.id, property)
-      }
-      for (const update of resetPlan.effectUpdates) {
-        useItemsStore.getState()._updateEffect(selectedItemForEditor.id, update.effectId, {
-          effect: update.effect,
-        })
-      }
-      selectKeyframes(selectedKeyframes.filter((ref) => !propertySet.has(ref.property)))
-      useTimelineCommandStore.getState().addUndoEntry(
+      useSessionStore.getState().execute(
         {
           type: 'RESET_EFFECT_PROPERTIES',
           payload: { count: resetPlan.resettableProperties.length },
         },
-        beforeSnapshot,
+        () => {
+          for (const property of resetPlan.resettableProperties) {
+            _removeKeyframesForProperty(selectedItemForEditor.id, property)
+          }
+          for (const update of resetPlan.effectUpdates) {
+            useItemsStore.getState()._updateEffect(selectedItemForEditor.id, update.effectId, {
+              effect: update.effect,
+            })
+          }
+          selectKeyframes(selectedKeyframes.filter((ref) => !propertySet.has(ref.property)))
+          useTimelineSettingsStore.getState().markDirty()
+        },
       )
-      useTimelineSettingsStore.getState().markDirty()
     },
     [_removeKeyframesForProperty, selectKeyframes, selectedItemForEditor, selectedKeyframes],
   )

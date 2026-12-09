@@ -13,7 +13,7 @@ import {
 import { useItemsStore } from '@/features/timeline/stores/items-store'
 import { useKeyframesStore } from '@/features/timeline/stores/keyframes-store'
 import { useTimelineSettingsStore } from '@/features/timeline/stores/timeline-settings-store'
-import { useTimelineCommandStore } from '@/features/timeline/stores/timeline-command-store'
+import { useSessionStore } from '@/features/timeline/stores/session-store'
 
 function makeTrack(): TimelineTrack {
   return {
@@ -60,7 +60,7 @@ describe('UI-6 & KFRM-1/2 TS easing and keyframe graph editor sync', () => {
     useItemsStore.getState().setTracks([makeTrack()])
     useItemsStore.getState().setItems([makeVideo()])
     useKeyframesStore.getState().setKeyframes([])
-    useTimelineCommandStore.getState().clearHistory()
+    useSessionStore.getState().clearHistory()
   })
 
   it('KFRM-2: cubicBezier converges monotonically via bisection fallback on steep AE 100% influence curves', () => {

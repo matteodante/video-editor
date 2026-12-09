@@ -5,7 +5,7 @@ Dual-licensed (`AGPL-3.0-or-later` / Commercial) native desktop video editor (`C
 ## Layout
 
 - `crates/`: Rust engine workspace (`editor-types`, `editor-core`, `editor-media`, `editor-text`, `editor-lottie`, `editor-gpu`, `editor-engine`, `editor-bridge`, `editor-cli`, `editor-addon`, `editor-ffmpeg-sys`)
-- `desktop/packages/editor-ui/`: React + TypeScript UI, Zustand stores, undo/redo, 10-locale i18n, quarantined `_legacy/`
+- `desktop/packages/editor-ui/`: React + TypeScript UI (thin projection over Rust `Session`), Zustand view stores, 10-locale i18n, quarantined `_legacy/runtime/`
 - `desktop/packages/electron-main/`: Electron shell (`SurfaceTable`, isolated `utilityProcess` engine host)
 - `desktop/packages/mcp-server/`: English-only 7-tool MCP stdio server (`catalog`, `search`, `probe`, `beats`, `run`, `frame`, `export`)
 - `desktop/apps/standalone/`: Standalone desktop app shell and packagers
@@ -27,8 +27,8 @@ Dual-licensed (`AGPL-3.0-or-later` / Commercial) native desktop video editor (`C
 
 ## Cross-cutting change map
 
-- **Project / clip JSON schema**: `crates/editor-core/src/project/io.rs` + `crates/editor-core/src/commands/` + `desktop/packages/editor-ui/src/types/timeline.ts` + `desktop/packages/editor-ui/src/document-patch.ts`
-- **New GPU effect**: `crates/editor-gpu/src/effect_chain/` + `crates/editor-core/src/effects.rs` + `desktop/packages/editor-ui/src/_legacy/infrastructure/gpu-effects/` + `desktop/packages/editor-ui/src/features/keyframes/utils/effect-animatable-properties.ts` + `ORIGINS.md`
+- **Project / clip JSON schema**: `crates/editor-core/src/project/io.rs` + `crates/editor-core/src/commands/` + `desktop/packages/editor-ui/src/types/timeline.ts` + `desktop/packages/editor-ui/src/features/timeline/stores/{session-patch,session-projection,session-store}.ts`
+- **New GPU effect**: `crates/editor-gpu/src/effect_chain/` + `crates/editor-core/src/effects.rs` + `desktop/packages/editor-ui/src/infrastructure/gpu-effects/` + `desktop/packages/editor-ui/src/features/keyframes/utils/effect-animatable-properties.ts` + `ORIGINS.md`
 - **New MCP tool or `SessionCommand`**: `crates/editor-cli/src/main.rs` (`apply`, `catalog`) + `desktop/packages/mcp-server/src/tools.mjs` + `desktop/packages/mcp-server/src/mcp-server.test.mjs` + `skills/video-editor/SKILL.md` + `docs/ARCHITECTURE.md`
 - **New UI string or hotkey**: `desktop/packages/editor-ui/src/config/hotkeys.ts` + `desktop/packages/editor-ui/src/features/settings/components/hotkey-editor-sections.ts` + all 10 `desktop/packages/editor-ui/src/i18n/locales/partials/<lang>/*.json` (enforced by `hotkey-editor-sections.test.ts`)
 - **Keyframe & timing math**: Keep `crates/editor-core/src/keyframes.rs` (and `timeline/`) aligned with `desktop/packages/editor-ui/src/features/timeline/stores/keyframes-store.ts`

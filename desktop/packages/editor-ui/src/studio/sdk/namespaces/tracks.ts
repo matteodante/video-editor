@@ -17,8 +17,8 @@
  *
  * Track `height` is a local view preference in the editor, not project data:
  * `items-store`'s `setTracks` re-derives it from `utils/track-heights.ts` on
- * every write, and undo restores through the same funnel
- * (`commands/snapshot.ts:128`). The SDK reads it (`TrackInfo.height`) but does
+ * every write, and undo restores through Rust `Session` projection
+ * (`session-projection.ts`). The SDK reads it (`TrackInfo.height`) but does
  * not write it; `update` rejects a patch carrying `height` instead of silently
  * dropping it.
  */

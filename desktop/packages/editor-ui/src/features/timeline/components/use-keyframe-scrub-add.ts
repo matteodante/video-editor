@@ -8,7 +8,7 @@ import {
 } from '@/features/timeline/deps/keyframes'
 import { toVectorScalePercent } from '@/features/timeline/deps/keyframes-contract'
 import { usePlaybackStore } from '@/shared/state/playback'
-import * as timelineActions from '../stores/timeline-actions'
+import * as timelineActions from '../stores/actions'
 import { useKeyframesStore } from '../stores/keyframes-store'
 import {
   duplicateVectorKeyframeEntry,

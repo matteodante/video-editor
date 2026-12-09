@@ -9,6 +9,7 @@ import { usePlaybackStore } from '@/shared/state/playback'
 import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
 import {
   buildTimelineFromStores,
+  uiKeyframesToCanonical21,
   useCompositionsStore,
   useItemsStore,
   useKeyframesStore,
@@ -146,6 +147,16 @@ export function buildNativeProjectPayload(range?: {
   void useTimelineSettingsStore.getState()
 
   const timeline = buildTimelineFromStores() as unknown as Record<string, unknown>
+  if (Array.isArray(timeline.keyframes)) {
+    timeline.keyframes = uiKeyframesToCanonical21(timeline.keyframes)
+  }
+  if (Array.isArray(timeline.compositions)) {
+    timeline.compositions = (timeline.compositions as Array<Record<string, unknown>>).map((comp) =>
+      Array.isArray(comp.keyframes)
+        ? { ...comp, keyframes: uiKeyframesToCanonical21(comp.keyframes) }
+        : comp,
+    )
+  }
   delete timeline.currentFrame
   delete timeline.zoomLevel
   delete timeline.scrollPosition

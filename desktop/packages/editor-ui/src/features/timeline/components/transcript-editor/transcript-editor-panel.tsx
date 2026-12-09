@@ -44,7 +44,7 @@ import { useEditorStore } from '@/shared/state/editor'
 import type { MediaTranscript } from '@/types/storage'
 import { useItemsStore } from '../../stores/items-store'
 import { useTimelineSettingsStore } from '../../stores/timeline-settings-store'
-import { removeTranscriptRangesFromItems } from '../../stores/timeline-actions'
+import { removeTranscriptRangesFromItems } from '../../stores/actions'
 import {
   countIgnoredSpans,
   totalIgnoredSeconds,

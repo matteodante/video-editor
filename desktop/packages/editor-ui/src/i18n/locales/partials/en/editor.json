@@ -1066,6 +1066,12 @@
       "opening": "{{clip}}: waiting for {{stage}}…",
       "failed": "{{message}}",
       "retry": "Retry"
+    },
+    "recovery": {
+      "title": "Recover unsaved edits?",
+      "description": "Found {{count}} unsaved edit(s) from the previous session journal. Recover them or discard and open the last saved project?",
+      "recover": "Recover edits",
+      "discard": "Discard"
     }
   }
 }

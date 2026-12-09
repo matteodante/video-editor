@@ -3,7 +3,7 @@ import { useTransitionsStore } from '../transitions-store'
 import { useKeyframesStore } from '../keyframes-store'
 import { useMarkersStore } from '../markers-store'
 import { useTimelineSettingsStore } from '../timeline-settings-store'
-import { useTimelineCommandStore } from '../timeline-command-store'
+import { useSessionStore } from '../session-store'
 import { execute } from './shared'
 import { emitUiSound } from '@/shared/ui/ui-sound'
 
@@ -36,7 +36,7 @@ export function clearTimeline(): void {
     useTimelineSettingsStore.getState().markClean()
   })
 
-  useTimelineCommandStore.getState().clearHistory()
+  useSessionStore.getState().clearHistory()
 }
 
 export function markDirty(): void {

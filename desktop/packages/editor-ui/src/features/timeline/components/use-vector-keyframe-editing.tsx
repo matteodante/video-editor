@@ -17,7 +17,7 @@ import {
   remapLegacyVectorPromotionIdentities,
 } from '@/features/timeline/deps/keyframes'
 import { getEditableVectorProxy } from './keyframe-graph-panel-model'
-import * as timelineActions from '../stores/timeline-actions'
+import * as timelineActions from '../stores/actions'
 import { useKeyframesStore } from '../stores/keyframes-store'
 import { useKeyframeSelectionStore } from '../stores/keyframe-selection-store'
 import { usePlaybackStore } from '@/shared/state/playback'

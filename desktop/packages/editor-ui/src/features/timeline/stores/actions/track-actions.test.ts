@@ -3,7 +3,8 @@ import { useSelectionStore } from '@/shared/state/selection'
 import type { TextItem, TimelineTrack, VideoItem } from '@/types/timeline'
 import { useItemsStore } from '../items-store'
 import { useKeyframesStore } from '../keyframes-store'
-import { useTimelineCommandStore } from '../timeline-command-store'
+import { useSessionStore } from '../session-store'
+import { installTestSessionBridge } from '../../test-helpers'
 import { useTransitionsStore } from '../transitions-store'
 import { setTracks } from './track-actions'
 
@@ -84,10 +85,11 @@ describe('track-actions setTracks', () => {
       },
     ])
     useSelectionStore.getState().selectItems(['txt-1', 'vid-1'])
-    useTimelineCommandStore.getState().clearHistory()
+    useSessionStore.getState().clearHistory()
+    installTestSessionBridge()
   })
 
-  it('removes orphaned items, keyframes, transitions, and selection when a track is deleted and restores them on undo', () => {
+  it('removes orphaned items, keyframes, transitions, and selection when a track is deleted and restores them on undo', async () => {
     const surviving = useItemsStore.getState().tracks.filter((t) => t.id === 'track-v2')
     setTracks(surviving)
 
@@ -97,7 +99,7 @@ describe('track-actions setTracks', () => {
     expect(useTransitionsStore.getState().transitions).toEqual([])
     expect(useSelectionStore.getState().selectedItemIds).toEqual(['vid-1'])
 
-    useTimelineCommandStore.getState().undo()
+    await useSessionStore.getState().undo()
 
     expect(useItemsStore.getState().tracks.map((t) => t.id)).toEqual(['track-v1', 'track-v2'])
     expect(useItemsStore.getState().items.map((i) => i.id).sort()).toEqual(['txt-1', 'vid-1'])

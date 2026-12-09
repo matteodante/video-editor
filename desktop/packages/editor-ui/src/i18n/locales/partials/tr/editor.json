@@ -1066,6 +1066,12 @@
       "opening": "{{clip}}: {{stage}} bekleniyor…",
       "failed": "{{message}}",
       "retry": "Yeniden dene"
+    },
+    "recovery": {
+      "title": "Kaydedilmemiş düzenlemeler kurtarılsın mı?",
+      "description": "Önceki oturum günlüğünde kaydedilmemiş {{count}} düzenleme bulundu. Kurtarılsın mı yoksa atılıp son kaydedilen proje mi açılsın?",
+      "recover": "Kurtar",
+      "discard": "At"
     }
   }
 }

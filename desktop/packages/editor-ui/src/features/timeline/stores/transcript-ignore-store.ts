@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { useItemsStore } from './items-store'
-import { removeTranscriptRangesFromItems } from './timeline-actions'
+import { removeTranscriptRangesFromItems } from './actions'
 import {
   normalizeRanges,
   subtractRanges,

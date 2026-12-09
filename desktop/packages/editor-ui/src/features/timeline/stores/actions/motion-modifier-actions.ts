@@ -8,9 +8,7 @@ import type { TimelineItem } from '@/types/timeline'
 import { useItemsStore } from '../items-store'
 import { useKeyframesStore, type KeyframeAddPayload } from '../keyframes-store'
 import { useTimelineSettingsStore } from '../timeline-settings-store'
-import { useTimelineCommandStore } from '../timeline-command-store'
-import { captureSnapshot } from '../commands/snapshot'
-import type { TimelineSnapshot } from '../commands/types'
+import { useSessionStore } from '../session-store'
 import { execute, canAddKeyframeAtFrame } from './shared'
 import { createLogger, createOperationId } from '@/shared/logging/logger'
 
@@ -128,20 +126,19 @@ export function updateMotionModifiersLive(assignments: MotionModifierAssignment[
   }
 }
 
-export function beginMotionModifierEdit(): TimelineSnapshot {
-  return captureSnapshot()
+export function beginMotionModifierEdit(): { active: true } {
+  useSessionStore.getState().beginTransaction()
+  return { active: true }
 }
 
 export function commitMotionModifierEdit(
-  before: TimelineSnapshot,
+  _before: { active: true },
   meta?: { type?: MotionModifierType; itemIds?: string[] },
 ): void {
   const payload: Record<string, unknown> = {}
   if (meta?.type) payload.modifierType = meta.type
   if (meta?.itemIds && meta.itemIds.length > 0) payload.ids = meta.itemIds
-  useTimelineCommandStore
-    .getState()
-    .addUndoEntry({ type: 'UPDATE_MOTION_MODIFIERS', payload }, before)
+  useSessionStore.getState().commitTransaction({ type: 'UPDATE_MOTION_MODIFIERS', payload })
   useTimelineSettingsStore.getState().markDirty()
 }
 

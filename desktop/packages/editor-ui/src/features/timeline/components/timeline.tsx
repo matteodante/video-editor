@@ -10,7 +10,7 @@ import { useTimelineTracks } from '../hooks/use-timeline-tracks'
 import { useItemsStore } from '../stores/items-store'
 import { useSelectionStore } from '@/shared/state/selection'
 import { useEditorStore } from '@/shared/state/editor'
-import { closeAllGapsOnTrack, setTracks } from '../stores/timeline-actions'
+import { closeAllGapsOnTrack, setTracks } from '../stores/actions'
 import { useSettingsStore } from '@/features/timeline/deps/settings'
 
 import { Button } from '@/components/ui/button'

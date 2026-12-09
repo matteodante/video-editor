@@ -151,6 +151,7 @@ export function VideoViewport({
     const worker = new Worker(url)
     presenter.current = worker
     let stopped = false
+    let terminateTimer: ReturnType<typeof setTimeout> | null = null
     let unsubscribe: (() => void) | null = null
     let info: StreamInfo | null = null
     const captures = new Map<number, (image: ImageData | null) => void>()
@@ -231,6 +232,10 @@ export function VideoViewport({
           break
         }
         case 'closed':
+          if (terminateTimer) {
+            clearTimeout(terminateTimer)
+            terminateTimer = null
+          }
           worker.terminate()
           break
         case 'lost':
@@ -278,7 +283,10 @@ export function VideoViewport({
       lastSentFramesRef.current = null
       lastSentSizeRef.current = null
       worker.postMessage({ type: 'close' } satisfies ToPresenter)
-      setTimeout(() => worker.terminate(), 2000)
+      terminateTimer = setTimeout(() => {
+        terminateTimer = null
+        worker.terminate()
+      }, 2000)
       URL.revokeObjectURL(url)
       canvas.remove()
     }

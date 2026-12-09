@@ -1066,6 +1066,12 @@
       "opening": "{{clip}}: {{stage}} 대기 중…",
       "failed": "{{message}}",
       "retry": "다시 시도"
+    },
+    "recovery": {
+      "title": "저장되지 않은 편집 내용을 복구할까요?",
+      "description": "이전 세션 저널에서 저장되지 않은 편집 {{count}}건을 찾았습니다. 복구하거나 폐기하고 마지막으로 저장된 프로젝트를 열까요?",
+      "recover": "복구",
+      "discard": "폐기"
     }
   }
 }

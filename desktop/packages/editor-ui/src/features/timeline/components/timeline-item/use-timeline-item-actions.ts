@@ -13,7 +13,7 @@ import { useMediaLibraryStore } from '@/features/timeline/deps/media-library-sto
 import { generateCaptionItemsForClip } from '@/features/timeline/deps/media-transcription-service'
 import type { CaptionGenerationCallbacks } from './transcribe-dialog-controller'
 import { useTimelineSettingsStore } from '../../stores/timeline-settings-store'
-import { joinItems, removeItems, rippleDeleteItems } from '../../stores/timeline-actions'
+import { joinItems, removeItems, rippleDeleteItems } from '../../stores/actions'
 import { useItemsStore } from '../../stores/items-store'
 import {
   insertFreezeFrame,

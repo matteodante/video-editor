@@ -37,6 +37,7 @@ import {
   loadTimeline,
   saveTimeline,
   toggleSnap,
+  useSessionStore,
   useTimelineSettingsStore,
 } from '@/features/editor/deps/timeline-store'
 import { importBundleExportDialog } from '@/features/editor/deps/project-bundle'
@@ -74,6 +75,7 @@ import {
   useSubtitleScanProgressStore,
 } from '@/features/editor/deps/media-library'
 import { IoDragReadout } from '@/shared/timeline/io-range'
+import { SessionRecoveryDialog } from './session-recovery-dialog'
 const logger = createLogger('Editor')
 const LazyTimeline = lazy(() => importTimeline().then(({ Timeline }) => ({ default: Timeline })))
 const LazyColorGradingDock = lazy(() =>
@@ -517,6 +519,7 @@ export const LoadedEditor = memo(function LoadedEditor({
 
     return () => {
       cancelled = true
+      useSessionStore.getState().resetSession()
       const cleanupPlaybackStore = usePlaybackStore.getState()
       cleanupPlaybackStore.setPreviewFrame(null)
       useMediaLibraryStore.getState().setCurrentProject(null)
@@ -838,6 +841,7 @@ export const LoadedEditor = memo(function LoadedEditor({
 
       <EditorDialogHost projectId={projectId} />
       <TimelineDialogHost />
+      <SessionRecoveryDialog />
 
       {/* Single global cursor-readout for IO (in/out) drags across all surfaces. */}
       <IoDragReadout />

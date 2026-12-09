@@ -9,9 +9,8 @@ export {
   getActiveTabId,
   useCompositionNavigationStore,
 } from '@/features/timeline/stores/composition-navigation-store'
-export { useTimelineCommandStore } from '@/features/timeline/stores/timeline-command-store'
+export { useSessionStore } from '@/features/timeline/stores/session-store'
 export { execute as executeTimelineCommand } from '@/features/timeline/stores/actions/shared'
-export { captureSnapshot } from '@/features/timeline/stores/commands/snapshot'
 export {
   rateStretchItemWithoutHistory,
   resetSpeedWithRipple,
@@ -83,5 +82,5 @@ export {
   updateItemsTransformMap,
   updateMarker,
   updateTransition,
-} from '@/features/timeline/stores/timeline-actions'
+} from '@/features/timeline/stores/actions'
 export { loadTimeline, saveTimeline } from '@/features/timeline/stores/timeline-persistence'

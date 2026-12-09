@@ -1,3 +1,4 @@
+import type { EditorCommand, HostBridge, SessionBridge, SessionDelta } from '@editor/host-bridge'
 import type { AudioItem, TimelineTrack, VideoItem } from '@/types/timeline'
 import type { TimelineState } from './types'
 import { useItemsStore } from './stores/items-store'
@@ -8,7 +9,9 @@ import { useCompositionsStore } from './stores/compositions-store'
 import { useMarkersStore } from './stores/markers-store'
 import { useSequencesStore } from './stores/sequences-store'
 import { useCompositionNavigationStore } from './stores/composition-navigation-store'
-import { useTimelineCommandStore } from './stores/timeline-command-store'
+import { useSessionStore } from './stores/session-store'
+import { buildCanonicalProjectSnapshot, type CanonicalProjectDoc } from './stores/session-projection'
+import { useProjectStore } from '@/features/timeline/deps/projects'
 import { setActiveCompositionId } from './stores/composition-navigation-active'
 import { getActiveInOutMaxFrame } from './stores/in-out-bound'
 import { sanitizeInOutPoints } from './utils/in-out-points'
@@ -160,5 +163,178 @@ export function resetTimelineCompositionTestState() {
     mainHolder: null,
   })
   setActiveCompositionId(null)
-  useTimelineCommandStore.getState().clearHistory()
+  useSessionStore.getState().clearHistory()
+}
+
+type TestSessionOp =
+  | { op: 'upsert'; in: string; value: Record<string, unknown>; composition?: string }
+  | { op: 'remove'; in: string; id: string; composition?: string }
+  | { op: 'set'; key: 'metadata' | 'tracks' | 'masterBusDb' | 'busAudioEq'; value: unknown }
+
+function applyTestPatch(doc: CanonicalProjectDoc, patchJson: string): CanonicalProjectDoc {
+  const next = structuredClone(doc)
+  const parsed = JSON.parse(patchJson) as { ops: TestSessionOp[] }
+  for (const op of parsed.ops) {
+    if (op.op === 'set') {
+      if (op.key === 'metadata') next.metadata = op.value as CanonicalProjectDoc['metadata']
+      else if (op.key === 'tracks') next.timeline.tracks = op.value as TimelineTrack[]
+      else if (op.key === 'masterBusDb') next.timeline.masterBusDb = op.value as number
+      else if (op.key === 'busAudioEq') next.timeline.busAudioEq = op.value as CanonicalProjectDoc['timeline']['busAudioEq']
+      continue
+    }
+    const targetTimeline = op.composition
+      ? next.timeline.compositions?.find((c) => c.id === op.composition)
+      : next.timeline
+    if (!targetTimeline) continue
+    const list = ((targetTimeline as Record<string, unknown>)[op.in] ??= []) as Array<Record<string, unknown>>
+    const idKey = op.in === 'keyframes' ? 'itemId' : 'id'
+    if (op.op === 'upsert') {
+      const id = String(op.value[idKey])
+      const idx = list.findIndex((entry) => String(entry[idKey]) === id)
+      if (idx >= 0) list[idx] = op.value
+      else list.push(op.value)
+    } else if (op.op === 'remove') {
+      const idx = list.findIndex((entry) => String(entry[idKey]) === op.id)
+      if (idx >= 0) list.splice(idx, 1)
+    }
+  }
+  return next
+}
+
+/**
+ * Install an in-memory test `SessionBridge` on `window.editorHost` so Vitest specs can verify
+ * `useSessionStore` command dispatch, undo, redo, and projection without Electron IPC.
+ */
+export function installTestSessionBridge(): { syncCurrentDoc: () => void } {
+  if (!useProjectStore.getState().currentProject) {
+    useProjectStore.getState().setCurrentProject({
+      id: 'test-project',
+      name: 'Test Project',
+      description: '',
+      createdAt: 0,
+      updatedAt: 0,
+      duration: 0,
+      metadata: { width: 1920, height: 1080, fps: 30 },
+    })
+  }
+  let currentDoc: CanonicalProjectDoc = buildCanonicalProjectSnapshot() ?? {
+    schemaVersion: '2.1',
+    id: 'test-project',
+    name: 'Test Project',
+    metadata: { width: 1920, height: 1080, fps: 30 },
+    timeline: { tracks: [], items: [] },
+  }
+  let rev = 1
+  const undoPairs: Array<{ comp: string; before: CanonicalProjectDoc; after: CanonicalProjectDoc }> = []
+  const redoPairs: Array<{ comp: string; before: CanonicalProjectDoc; after: CanonicalProjectDoc }> = []
+  const listeners = new Set<(delta: SessionDelta) => void>()
+
+  const bridge: SessionBridge = {
+    applyCommand: async (command) => {
+      const cmd: EditorCommand = typeof command === 'string' ? (JSON.parse(command) as EditorCommand) : command
+      const before = structuredClone(currentDoc)
+      let after = structuredClone(currentDoc)
+      const compKey = 'composition_id' in cmd ? (cmd.composition_id ?? '__root__') : '__root__'
+      if (cmd.op === 'applyJsonPatch') {
+        after = applyTestPatch(currentDoc, cmd.patch_json)
+      } else if (cmd.op === 'setTransform') {
+        const list = (compKey === '__root__'
+          ? after.timeline.items
+          : after.timeline.compositions?.find((c) => c.id === compKey)?.items) as Array<Record<string, unknown>> | undefined
+        const target = list?.find((item) => item.id === cmd.item_id)
+        if (target) {
+          target.transform = { ...(target.transform as Record<string, unknown> | undefined), ...cmd.transform }
+        }
+      } else if (cmd.op === 'setProjectMetadata') {
+        after.metadata = {
+          ...after.metadata,
+          ...(cmd.width != null ? { width: cmd.width } : {}),
+          ...(cmd.height != null ? { height: cmd.height } : {}),
+          ...(cmd.fps != null ? { fps: cmd.fps } : {}),
+        }
+      }
+      currentDoc = after
+      undoPairs.push({ comp: compKey, before, after })
+      redoPairs.length = 0
+      rev += 1
+      const delta: SessionDelta = {
+        revision: rev,
+        command: cmd.op,
+        compositionId: compKey === '__root__' ? null : compKey,
+        changes: ['items'],
+        affectedItemIds: [],
+        affectedFrameRanges: [],
+      }
+      for (const l of listeners) l(delta)
+      return delta
+    },
+    undo: async (compositionId) => {
+      const key = compositionId ?? '__root__'
+      const idx = undoPairs.findLastIndex((p) => p.comp === key)
+      if (idx < 0) throw new Error('nothing to undo')
+      const [pair] = undoPairs.splice(idx, 1)
+      currentDoc = structuredClone(pair!.before)
+      redoPairs.push(pair!)
+      rev += 1
+      return {
+        revision: rev,
+        command: 'undo',
+        compositionId: compositionId ?? null,
+        changes: ['items'],
+        affectedItemIds: [],
+        affectedFrameRanges: [],
+      }
+    },
+    redo: async (compositionId) => {
+      const key = compositionId ?? '__root__'
+      const idx = redoPairs.findLastIndex((p) => p.comp === key)
+      if (idx < 0) throw new Error('nothing to redo')
+      const [pair] = redoPairs.splice(idx, 1)
+      currentDoc = structuredClone(pair!.after)
+      undoPairs.push(pair!)
+      rev += 1
+      return {
+        revision: rev,
+        command: 'redo',
+        compositionId: compositionId ?? null,
+        changes: ['items'],
+        affectedItemIds: [],
+        affectedFrameRanges: [],
+      }
+    },
+    revision: async () => rev,
+    projectJson: async () => JSON.stringify(currentDoc),
+    saveProject: async () => rev,
+    openWithJournal: async (projectJson) => {
+      currentDoc = JSON.parse(projectJson) as CanonicalProjectDoc
+      return rev
+    },
+    checkJournal: async () => ({
+      exists: false,
+      recoverable: false,
+      baseRevision: rev,
+      entryCount: 0,
+      ignoredTruncatedTail: false,
+    }),
+    recoverJournal: async () => rev,
+    discardJournal: async () => true,
+    onDelta: (listener) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+  }
+
+  const g = globalThis as unknown as { window?: { editorHost?: Partial<HostBridge> } }
+  g.window ??= {}
+  g.window.editorHost = { ...(g.window.editorHost ?? {}), session: bridge }
+
+  const syncCurrentDoc = () => {
+    const snap = buildCanonicalProjectSnapshot()
+    if (snap) {
+      currentDoc = structuredClone(snap)
+      useSessionStore.getState().markSessionOpened(currentDoc, rev)
+    }
+  }
+  syncCurrentDoc()
+  return { syncCurrentDoc }
 }

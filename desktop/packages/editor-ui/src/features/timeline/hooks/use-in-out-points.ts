@@ -1,5 +1,5 @@
 import { useMarkersStore } from '../stores/markers-store'
-import { setInPoint, setOutPoint } from '../stores/timeline-actions'
+import { setInPoint, setOutPoint } from '../stores/actions'
 
 export function useInOutPoints() {
   const inPoint = useMarkersStore((s) => s.inPoint)

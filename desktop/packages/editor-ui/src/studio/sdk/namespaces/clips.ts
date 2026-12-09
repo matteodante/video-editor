@@ -52,7 +52,7 @@ import {
   trimItemEnd,
   trimItemStart,
   updateItem,
-} from '@/features/timeline/stores/timeline-actions'
+} from '@/features/timeline/stores/actions'
 import { isInTransitionOverlap } from '@/features/timeline/stores/actions/edit/shared'
 import { placeItemsWithoutTimelineOverlap } from '@/features/timeline/stores/actions/item-placement'
 import {

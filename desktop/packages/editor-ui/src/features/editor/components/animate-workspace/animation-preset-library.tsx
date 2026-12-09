@@ -34,7 +34,7 @@ import {
   openComposition,
   useItemsStore,
   useKeyframesStore,
-  useTimelineCommandStore,
+  useSessionStore,
   useCompositionsStore,
   type MotionPresetClear,
   type MotionPresetVectorApply,
@@ -797,13 +797,13 @@ export const AnimationPresetLibrary = memo(function AnimationPresetLibrary({
         action: {
           label: t('timeline.header.undo'),
           onClick: () => {
-            const commandStore = useTimelineCommandStore.getState()
-            const latest = commandStore.undoStack.at(-1)
+            const sessionStore = useSessionStore.getState()
+            const latest = sessionStore.undoEntries.at(-1)
             if (
               latest?.command.type === 'TRIM_ANIMATION_TO_BOUNDS' &&
               latest.command.payload?.itemId === itemId
             ) {
-              commandStore.undo()
+              void sessionStore.undo()
             }
           },
         },

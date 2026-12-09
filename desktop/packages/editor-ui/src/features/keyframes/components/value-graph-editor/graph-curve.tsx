@@ -1,7 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import type { GraphKeyframePoint, GraphViewport, GraphPadding } from './types'
 import type { EasingConfig } from '@/types/keyframe'
-import { applyEasingConfig } from '../../utils/easing'
+import { applyEasingConfig } from '@/shared/utils/easing'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { useCoalescedScrub } from '../use-coalesced-scrub'
 

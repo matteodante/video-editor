@@ -6,7 +6,7 @@ import {
   moveItems,
   removeTransition,
   trimItemEnd,
-} from '@/features/timeline/stores/timeline-actions'
+} from '@/features/timeline/stores/actions'
 import { resetSpeedWithRipple } from '@/features/timeline/stores/actions/edit/rate-stretch-actions'
 import { getSynchronizedLinkedItemsForEdit } from '@/features/timeline/stores/actions/linked-edit'
 import {

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HostBridge, StreamInfo } from '@editor/host-bridge'
-import type { ProjectFile } from '@/document-patch'
+import type { CanonicalProjectDoc } from '@/features/timeline/stores/session-projection'
 import {
   buildVideoPreviewDocument,
   createPreviewOpenSession,
@@ -220,12 +220,12 @@ describe('createPreviewOpenSession (Bug 2 open/patch races & empty timeline)', (
 
   it('opens empty timelines, defers openedRef until resolve, gates patches during in-flight open, and retries failed opens', async () => {
     let items: TimelineItem[] = []
-    const makeDoc = (): ProjectFile =>
+    const makeDoc = (): CanonicalProjectDoc =>
       ({
         schemaVersion: '2.1',
         metadata: { width: 1920, height: 1080, fps: 30 },
         timeline: { tracks: [{ id: 't1' }], items, transitions: [], keyframes: [], compositions: [] },
-      }) as unknown as ProjectFile
+      }) as unknown as CanonicalProjectDoc
 
     const snapshots: number[] = []
     const patches: number[] = []

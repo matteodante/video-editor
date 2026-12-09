@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import type { TimelineTrack } from '@/types/timeline'
 import { useItemsStore } from '../stores/items-store'
-import { moveItems, moveItemsWithTrackChanges } from '../stores/timeline-actions'
+import { moveItems, moveItemsWithTrackChanges } from '../stores/actions'
 import { useSelectionStore } from '@/shared/state/selection'
 import { DRAG_THRESHOLD_PIXELS } from '../constants'
 import {

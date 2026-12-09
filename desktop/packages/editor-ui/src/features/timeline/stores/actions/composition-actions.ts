@@ -15,7 +15,7 @@ import { useKeyframesStore } from '../keyframes-store'
 import { useTimelineSettingsStore } from '../timeline-settings-store'
 import { useCompositionsStore, type SubComposition } from '../compositions-store'
 import { useSequencesStore } from '../sequences-store'
-import { useTimelineCommandStore } from '../timeline-command-store'
+import { useSessionStore } from '../session-store'
 import { useEditorStore } from '@/shared/state/editor'
 import { useSelectionStore } from '@/shared/state/selection'
 import { DEFAULT_TRACK_HEIGHT } from '../../constants'
@@ -1199,7 +1199,7 @@ export function deleteCompoundClips(compositionIds: string[]): boolean {
       useCompositionsStore.getState().setCompositions(nextCompositions)
       useSequencesStore.getState().pruneToValidSequenceIds(nextCompositions.map((c) => c.id))
       for (const deletedId of targetIds) {
-        useTimelineCommandStore.getState().removeContext(deletedId)
+        useSessionStore.getState().removeContext(deletedId)
       }
 
       const latestNavState = useCompositionNavigationStore.getState()

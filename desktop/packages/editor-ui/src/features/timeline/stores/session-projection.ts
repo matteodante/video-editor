@@ -1,0 +1,360 @@
+import type { EditorCommand } from '@editor/host-bridge'
+import type { TimelineItem, TimelineTrack, ProjectMarker } from '@/types/timeline'
+import type { Transition } from '@/types/transition'
+import type { ItemKeyframes } from '@/types/keyframe'
+import type { AudioEqSettings } from '@/types/audio'
+import type { CompositionEditorKind, ProjectResolution } from '@/types/project'
+import { useItemsStore } from './items-store'
+import { useTransitionsStore } from './transitions-store'
+import { useKeyframesStore } from './keyframes-store'
+import { useMarkersStore } from './markers-store'
+import { useTimelineSettingsStore } from './timeline-settings-store'
+import { useCompositionsStore, type SubComposition } from './compositions-store'
+import { useCompositionNavigationStore } from './composition-navigation-store'
+import { useProjectStore } from '@/features/timeline/deps/projects'
+import { useMediaLibraryStore } from '@/features/timeline/deps/media-library-store'
+import { usePlaybackStore } from '@/shared/state/playback'
+import { buildProjectMediaMap } from '@/shared/projects/media-map'
+import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
+import { sanitizeInOutPoints } from '../utils/in-out-points'
+import { getActiveInOutMaxFrame } from './in-out-bound'
+import type { TimelineCommand } from './commands/types'
+import {
+  buildTypedCommandFromDiff,
+  canonical21ToUiKeyframes,
+  computeMinimalSessionPatch,
+  uiKeyframesToCanonical21,
+  type SessionPatchOp,
+} from './session-patch'
+
+export { canonical21ToUiKeyframes, uiKeyframesToCanonical21 }
+export type { SessionPatchOp }
+
+export interface CanonicalTimelineSection {
+  tracks: TimelineTrack[]
+  items: TimelineItem[]
+  transitions?: Transition[]
+  keyframes?: ItemKeyframes[]
+  compositions?: (SubComposition & {
+    tracks?: TimelineTrack[]
+    items?: TimelineItem[]
+    transitions?: Transition[]
+    keyframes?: ItemKeyframes[]
+  })[]
+  masterBusDb?: number
+  busAudioEq?: AudioEqSettings | null
+  [other: string]: unknown
+}
+
+export interface CanonicalProjectDoc {
+  schemaVersion: '2.1'
+  id?: string
+  name?: string
+  metadata: ProjectResolution
+  media?: Record<string, string>
+  timeline: CanonicalTimelineSection
+  [other: string]: unknown
+}
+
+export interface UiDisplayMeta {
+  projectId: string | null
+  projectName: string
+  projectMetadata: ProjectResolution | null
+  tracksById: Record<string, Partial<TimelineTrack>>
+  itemsById: Record<string, Partial<TimelineItem>>
+  compositionsById: Record<string, Partial<SubComposition>>
+  markers: ProjectMarker[]
+  inPoint: number | null
+  outPoint: number | null
+}
+
+export function buildMinimalSessionPatch(
+  before: CanonicalProjectDoc,
+  after: CanonicalProjectDoc,
+): { ops: SessionPatchOp[] } | null {
+  return computeMinimalSessionPatch(
+    before as unknown as Parameters<typeof computeMinimalSessionPatch>[0],
+    after as unknown as Parameters<typeof computeMinimalSessionPatch>[1],
+  )
+}
+
+/** Build the canonical `2.1` project snapshot from the current UI projection stores. */
+export function buildCanonicalProjectSnapshot(): CanonicalProjectDoc | null {
+  const project = useProjectStore.getState().currentProject
+  if (!project) return null
+
+  const nav = useCompositionNavigationStore.getState()
+  const compositionsState = useCompositionsStore.getState()
+  const itemsState = useItemsStore.getState()
+  const transitionsState = useTransitionsStore.getState()
+  const keyframesState = useKeyframesStore.getState()
+  const playback = usePlaybackStore.getState()
+  const mediaState = useMediaLibraryStore.getState()
+
+  const activeCompId = nav.activeCompositionId
+  const currentScope = {
+    tracks: itemsState.tracks.map((t) => ({ ...t, items: [] })),
+    items: itemsState.items,
+    transitions: transitionsState.transitions,
+    keyframes: uiKeyframesToCanonical21(keyframesState.keyframes) as unknown as ItemKeyframes[],
+  }
+
+  let rootTimeline: CanonicalTimelineSection
+  if (activeCompId === null) {
+    rootTimeline = {
+      ...currentScope,
+      masterBusDb: playback.masterBusDb,
+      busAudioEq: playback.busAudioEq ?? null,
+    }
+  } else {
+    const rootHolder = nav.stashStack[0] ?? nav.mainHolder
+    rootTimeline = {
+      tracks: (rootHolder?.tracks ?? []).map((t) => ({ ...t, items: [] })),
+      items: rootHolder?.items ?? [],
+      transitions: rootHolder?.transitions ?? [],
+      keyframes: uiKeyframesToCanonical21(rootHolder?.keyframes ?? []) as unknown as ItemKeyframes[],
+      masterBusDb: playback.masterBusDb,
+      busAudioEq: playback.busAudioEq ?? null,
+    }
+  }
+
+  const compositions = compositionsState.compositions.map((comp) =>
+    comp.id === activeCompId
+      ? {
+          ...comp,
+          tracks: currentScope.tracks,
+          items: currentScope.items,
+          transitions: currentScope.transitions,
+          keyframes: currentScope.keyframes,
+        }
+      : {
+          ...comp,
+          ...(comp.keyframes?.length
+            ? { keyframes: uiKeyframesToCanonical21(comp.keyframes) as unknown as ItemKeyframes[] }
+            : {}),
+        },
+  )
+
+  const allItems: unknown[] = [
+    ...rootTimeline.items,
+    ...compositions.flatMap((c) => c.items ?? []),
+  ]
+  const projectMedia = (project as { media?: Record<string, string> }).media
+  const media = buildProjectMediaMap(
+    mediaState.mediaItems,
+    getWorkspaceRoot(),
+    projectMedia,
+    allItems,
+  )
+
+  return {
+    schemaVersion: '2.1',
+    id: project.id,
+    name: project.name,
+    metadata: {
+      width: project.metadata.width,
+      height: project.metadata.height,
+      fps: project.metadata.fps,
+      ...(project.metadata.backgroundColor
+        ? { backgroundColor: project.metadata.backgroundColor }
+        : {}),
+    },
+    ...(Object.keys(media).length > 0 ? { media } : {}),
+    timeline: {
+      ...rootTimeline,
+      ...(compositions.length > 0 ? { compositions } : {}),
+    },
+  }
+}
+
+export function captureUiDisplayMeta(): UiDisplayMeta {
+  const project = useProjectStore.getState().currentProject
+  const itemsState = useItemsStore.getState()
+  const compositionsState = useCompositionsStore.getState()
+  const markersState = useMarkersStore.getState()
+
+  const tracksById: Record<string, Partial<TimelineTrack>> = {}
+  for (const t of itemsState.tracks) {
+    tracksById[t.id] = {
+      name: t.name,
+      kind: t.kind,
+      height: t.height,
+      locked: t.locked,
+      syncLock: t.syncLock,
+    }
+  }
+  for (const c of compositionsState.compositions) {
+    for (const t of c.tracks) {
+      tracksById[t.id] = {
+        name: t.name,
+        kind: t.kind,
+        height: t.height,
+        locked: t.locked,
+        syncLock: t.syncLock,
+      }
+    }
+  }
+
+  const itemsById: Record<string, Partial<TimelineItem>> = {}
+  const recordItem = (item: TimelineItem) => {
+    const partial: Record<string, unknown> = { label: item.label }
+    if ('src' in item && item.src) partial.src = item.src
+    if ('audioSrc' in item && item.audioSrc) partial.audioSrc = item.audioSrc
+    if ('originId' in item && item.originId) partial.originId = item.originId
+    if ('linkedGroupId' in item && item.linkedGroupId) partial.linkedGroupId = item.linkedGroupId
+    if ('thumbnailUrl' in item && item.thumbnailUrl) partial.thumbnailUrl = item.thumbnailUrl
+    itemsById[item.id] = partial as Partial<TimelineItem>
+  }
+  for (const item of itemsState.items) recordItem(item)
+  for (const c of compositionsState.compositions) {
+    for (const item of c.items) recordItem(item)
+  }
+
+  const compositionsById: Record<string, Partial<SubComposition>> = {}
+  for (const c of compositionsState.compositions) {
+    compositionsById[c.id] = {
+      name: c.name,
+      editorKind: c.editorKind,
+      compositionControls: c.compositionControls,
+      markers: c.markers,
+      inPoint: c.inPoint,
+      outPoint: c.outPoint,
+    }
+  }
+
+  return {
+    projectId: project?.id ?? null,
+    projectName: project?.name ?? 'Untitled',
+    projectMetadata: project ? { ...project.metadata } : null,
+    tracksById,
+    itemsById,
+    compositionsById,
+    markers: markersState.markers,
+    inPoint: markersState.inPoint,
+    outPoint: markersState.outPoint,
+  }
+}
+
+export function buildTypedEditorCommand(
+  command: TimelineCommand,
+  beforeDoc: CanonicalProjectDoc,
+  afterDoc: CanonicalProjectDoc,
+  activeCompositionId: string | null = null,
+): EditorCommand | null {
+  return buildTypedCommandFromDiff(
+    command.type,
+    beforeDoc as unknown as Parameters<typeof buildTypedCommandFromDiff>[1],
+    afterDoc as unknown as Parameters<typeof buildTypedCommandFromDiff>[2],
+    activeCompositionId,
+  )
+}
+
+/**
+ * Hydrate all timeline/composition UI projection stores from Rust `Session.to_json()` (`2.1`).
+ * Preserves non-engine display metadata (track names/heights, clip labels, blob URLs) via `displayMeta`.
+ */
+export function projectSessionJsonToStores(
+  jsonStr: string,
+  displayMeta?: UiDisplayMeta | null,
+): CanonicalProjectDoc {
+  const raw = JSON.parse(jsonStr) as CanonicalProjectDoc
+  const activeCompId = useCompositionNavigationStore.getState().activeCompositionId
+
+  const mergeTrack = (track: TimelineTrack): TimelineTrack => {
+    const meta = displayMeta?.tracksById[track.id]
+    return {
+      ...track,
+      name: meta?.name ?? track.name ?? track.id,
+      kind: meta?.kind ?? track.kind ?? 'video',
+      height: meta?.height ?? track.height ?? 72,
+      ...(meta?.locked !== undefined ? { locked: meta.locked } : {}),
+      ...(meta?.syncLock !== undefined ? { syncLock: meta.syncLock } : {}),
+      items: [],
+    }
+  }
+
+  const mergeItem = (item: TimelineItem): TimelineItem => {
+    const meta = displayMeta?.itemsById[item.id]
+    return meta ? ({ ...meta, ...item } as TimelineItem) : item
+  }
+
+  const rawComps = (raw.timeline?.compositions ?? []) as SubComposition[]
+  const hydratedComps: SubComposition[] = rawComps.map((c) => {
+    const meta = displayMeta?.compositionsById[c.id]
+    return {
+      ...c,
+      name: meta?.name ?? c.name ?? c.id,
+      editorKind: (meta?.editorKind ?? c.editorKind ?? 'sequence') as CompositionEditorKind,
+      tracks: (c.tracks ?? []).map(mergeTrack),
+      items: (c.items ?? []).map(mergeItem),
+      transitions: (c.transitions ?? []) as Transition[],
+      keyframes: canonical21ToUiKeyframes(c.keyframes ?? []) as unknown as ItemKeyframes[],
+      ...(meta?.compositionControls ? { compositionControls: meta.compositionControls } : {}),
+      ...(meta?.markers ? { markers: meta.markers } : {}),
+      ...(meta?.inPoint !== undefined ? { inPoint: meta.inPoint } : {}),
+      ...(meta?.outPoint !== undefined ? { outPoint: meta.outPoint } : {}),
+    }
+  })
+
+  useCompositionsStore.getState().setCompositions(hydratedComps)
+
+  const activeComp = activeCompId
+    ? hydratedComps.find((c) => c.id === activeCompId)
+    : undefined
+
+  const activeTracks = activeComp
+    ? activeComp.tracks
+    : (raw.timeline?.tracks ?? []).map(mergeTrack)
+  const activeItems = activeComp
+    ? activeComp.items
+    : (raw.timeline?.items ?? []).map(mergeItem)
+  const activeTransitions = activeComp
+    ? activeComp.transitions
+    : ((raw.timeline?.transitions ?? []) as Transition[])
+  const activeKeyframes = activeComp
+    ? activeComp.keyframes
+    : (canonical21ToUiKeyframes(raw.timeline?.keyframes ?? []) as unknown as ItemKeyframes[])
+
+  useItemsStore.getState().setTracks(activeTracks)
+  useItemsStore.getState().setItems(activeItems)
+  useTransitionsStore.getState().setTransitions(activeTransitions)
+  useKeyframesStore.getState().setKeyframes(activeKeyframes)
+
+  const fps = activeComp?.fps ?? raw.metadata?.fps ?? useTimelineSettingsStore.getState().fps
+  useTimelineSettingsStore.getState().setFps(fps)
+
+  if (displayMeta) {
+    useMarkersStore.getState().setMarkers(displayMeta.markers)
+    const sanitized = sanitizeInOutPoints({
+      inPoint: displayMeta.inPoint,
+      outPoint: displayMeta.outPoint,
+      maxFrame: getActiveInOutMaxFrame(activeItems, fps),
+    })
+    useMarkersStore.getState().setInPoint(sanitized.inPoint)
+    useMarkersStore.getState().setOutPoint(sanitized.outPoint)
+  }
+
+  usePlaybackStore.getState().setMasterBusDb(raw.timeline?.masterBusDb ?? 0)
+  usePlaybackStore.getState().setBusAudioEq(raw.timeline?.busAudioEq ?? undefined)
+
+  const projectStore = useProjectStore.getState()
+  if (raw.metadata && projectStore.currentProject) {
+    const nextMeta: ProjectResolution = {
+      width: raw.metadata.width,
+      height: raw.metadata.height,
+      fps: raw.metadata.fps,
+      backgroundColor: raw.metadata.backgroundColor ?? projectStore.currentProject.metadata.backgroundColor,
+    }
+    const updatedProject = {
+      ...projectStore.currentProject,
+      metadata: nextMeta,
+      updatedAt: Date.now(),
+    }
+    useProjectStore.setState((state) => ({
+      currentProject: updatedProject,
+      projects: state.projects.map((p) => (p.id === updatedProject.id ? updatedProject : p)),
+    }))
+  }
+
+  return buildCanonicalProjectSnapshot() ?? raw
+}

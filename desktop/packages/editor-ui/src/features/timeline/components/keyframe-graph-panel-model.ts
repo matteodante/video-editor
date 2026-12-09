@@ -35,7 +35,7 @@ import type {
 } from '@/types/keyframe'
 import type { CanvasSettings, ResolvedTransform } from '@/types/transform'
 import type { TimelineItem } from '@/types/timeline'
-import * as timelineActions from '../stores/timeline-actions'
+import * as timelineActions from '../stores/actions'
 import { useKeyframesStore } from '../stores/keyframes-store'
 import { isVectorPropertySeparated, resolveEditorScalarLane } from './edit-keyframe-panel-model'
 

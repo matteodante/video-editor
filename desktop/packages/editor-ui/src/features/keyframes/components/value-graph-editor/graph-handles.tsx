@@ -1,6 +1,6 @@
 import { memo, useMemo, useCallback } from 'react'
 import { cn } from '@/shared/ui/cn'
-import { getBezierPresetForEasing } from '@/features/keyframes/utils/easing-presets'
+import { getBezierPresetForEasing } from '../../utils/easing-presets'
 import type { BezierControlPoints } from '@/types/keyframe'
 import type { GraphKeyframePoint, GraphBezierHandle } from './types'
 

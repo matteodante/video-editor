@@ -1,5 +1,5 @@
 import type { Keyframe } from '@/types/keyframe'
-import { applyEasing, applyEasingConfig } from './easing'
+import { applyEasing, applyEasingConfig } from '@/shared/utils/easing'
 
 export const MIN_PACKED_RGB = 0
 

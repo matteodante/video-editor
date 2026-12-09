@@ -38,7 +38,7 @@ import { useMarkersStore } from './markers-store'
 import { useProjectStore } from '@/features/timeline/deps/projects'
 import { getEditorExtensions } from '@/extensions'
 import { useTimelineSettingsStore } from './timeline-settings-store'
-import { ROOT_HISTORY_CONTEXT, useTimelineCommandStore } from './timeline-command-store'
+import { ROOT_HISTORY_CONTEXT, useSessionStore } from './session-store'
 import { useCompositionsStore, type SubComposition } from './compositions-store'
 import { getActiveTabId, useCompositionNavigationStore } from './composition-navigation-store'
 import { useSequencesStore } from './sequences-store'
@@ -1015,6 +1015,13 @@ export async function saveTimeline(projectId: string): Promise<void> {
       updatedAt,
     })
 
+    const sessionStore = useSessionStore.getState()
+    await sessionStore.flush()
+    if (window.editorHost?.session && window.editorHost.workspace) {
+      const sessionDest = await window.editorHost.workspace.resolvePath(`projects/${projectId}/session.2.1.json`)
+      await sessionStore.saveSession(sessionDest)
+    }
+
     useTimelineSettingsStore.getState().markClean(capturedDirtyVersion)
 
     event.success({ updatedAt, thumbnailId })
@@ -1152,7 +1159,7 @@ export async function hydrateTimelineStoresFromProject(project: Project): Promis
   useTimelineSettingsStore.getState().setSnapEnabled(useSettingsStore.getState().snapEnabled)
   useTimelineSettingsStore.getState().markClean()
 
-  useTimelineCommandStore.getState().clearHistory()
+  useSessionStore.getState().clearHistory()
 }
 
 const inFlightTimelineLoads = new Map<string, Promise<void>>()
@@ -1249,6 +1256,30 @@ async function loadTimelineOnce(
         schemaVersion: CURRENT_SCHEMA_VERSION,
       })
       logger.debug('Saved migrated project to storage')
+    }
+
+    if (window.editorHost?.session && window.editorHost.workspace) {
+      try {
+        const journalPath = await window.editorHost.workspace.resolvePath(
+          `projects/${projectId}/session.journal.ndjson`,
+        )
+        const projectTimeline = project.timeline as
+          | { items?: unknown[]; compositions?: Array<{ items?: unknown[] }> }
+          | undefined
+        const allItems: unknown[] = [
+          ...(projectTimeline?.items ?? []),
+          ...(projectTimeline?.compositions?.flatMap((c) => c.items ?? []) ?? []),
+        ]
+        const mediaMap = buildProjectMediaMap(
+          useMediaLibraryStore.getState().mediaItems,
+          getWorkspaceRoot(),
+          (project as { media?: Record<string, string> }).media,
+          allItems,
+        )
+        await useSessionStore.getState().checkJournalForProject(projectId, journalPath, mediaMap)
+      } catch (journalError) {
+        logger.warn('Failed to inspect session recovery journal:', journalError)
+      }
     }
 
     await hydrateTimelineStoresFromProject(project)

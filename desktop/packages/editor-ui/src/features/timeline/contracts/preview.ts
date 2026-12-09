@@ -50,5 +50,5 @@ export {
   updateItemTransform,
   updateItemsTransformMap,
   updateVectorKeyframe,
-} from '../stores/timeline-actions'
+} from '../stores/actions'
 export { addItemWithLinkedAudio } from '../stores/actions/item-actions'

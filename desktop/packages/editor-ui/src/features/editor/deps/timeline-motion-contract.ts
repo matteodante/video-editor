@@ -22,13 +22,12 @@ export {
 } from '@/features/timeline/deps/keyframe-editors'
 export { usePropertyLinkPickWhip } from '@/features/timeline/hooks/use-property-link-pick-whip'
 export { interpolatePropertyValue } from '@/features/timeline/deps/keyframes'
-export { captureSnapshot } from '@/features/timeline/stores/commands/snapshot'
 export { useItemsStore } from '@/features/timeline/stores/items-store'
 export { useKeyframesStore } from '@/features/timeline/stores/keyframes-store'
 export { useKeyframeSelectionStore } from '@/features/timeline/stores/keyframe-selection-store'
 export { useCompositionsStore } from '@/features/timeline/stores/compositions-store'
 export { useCompositionNavigationStore } from '@/features/timeline/stores/composition-navigation-store'
-export { useTimelineCommandStore } from '@/features/timeline/stores/timeline-command-store'
+export { useSessionStore } from '@/features/timeline/stores/session-store'
 export { useTimelineSettingsStore } from '@/features/timeline/stores/timeline-settings-store'
 export {
   addItemOnNewTrack,

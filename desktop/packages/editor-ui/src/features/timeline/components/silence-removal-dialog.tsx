@@ -8,7 +8,7 @@ import { Slider } from '@/components/ui/slider'
 import { Switch } from '@/components/ui/switch'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { toast } from 'sonner'
-import { removeSilenceFromItems } from '../stores/timeline-actions'
+import { removeSilenceFromItems } from '../stores/actions'
 import { useSilenceRemovalDialogStore } from '../stores/silence-removal-dialog-store'
 import {
   analyzeSilenceForItems,

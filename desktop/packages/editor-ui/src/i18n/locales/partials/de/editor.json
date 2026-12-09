@@ -1066,6 +1066,12 @@
       "opening": "{{clip}}: Warten auf {{stage}} …",
       "failed": "{{message}}",
       "retry": "Erneut versuchen"
+    },
+    "recovery": {
+      "title": "Ungespeicherte Bearbeitungen wiederherstellen?",
+      "description": "{{count}} ungespeicherte Bearbeitung(en) aus dem Journal der vorherigen Sitzung gefunden. Wiederherstellen oder verwerfen und das zuletzt gespeicherte Projekt öffnen?",
+      "recover": "Wiederherstellen",
+      "discard": "Verwerfen"
     }
   }
 }

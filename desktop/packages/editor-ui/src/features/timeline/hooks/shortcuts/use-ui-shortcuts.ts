@@ -1,8 +1,8 @@
 import { useHotkeys } from 'react-hotkeys-hook'
 import { useItemsStore } from '../../stores/items-store'
 import { useTimelineSettingsStore } from '../../stores/timeline-settings-store'
-import { useTimelineCommandStore } from '../../stores/timeline-command-store'
-import { toggleSnap } from '../../stores/timeline-actions'
+import { useSessionStore } from '../../stores/session-store'
+import { toggleSnap } from '../../stores/actions'
 import { useZoomStore, getZoomTo100Handler } from '../../stores/zoom-store'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { HOTKEY_OPTIONS } from '@/config/hotkeys'
@@ -18,7 +18,7 @@ export function useUIShortcuts(callbacks: TimelineShortcutCallbacks) {
     hotkeys.UNDO,
     (event) => {
       event.preventDefault()
-      useTimelineCommandStore.getState().undo()
+      void useSessionStore.getState().undo()
       if (callbacks.onUndo) {
         callbacks.onUndo()
       }
@@ -34,7 +34,7 @@ export function useUIShortcuts(callbacks: TimelineShortcutCallbacks) {
     hotkeys.REDO,
     (event) => {
       event.preventDefault()
-      useTimelineCommandStore.getState().redo()
+      void useSessionStore.getState().redo()
       if (callbacks.onRedo) {
         callbacks.onRedo()
       }

@@ -1,4 +1,4 @@
-import type { CommandEntry } from '@/features/timeline/stores/commands/types'
+import type { TimelineCommand } from '@/features/timeline/stores/commands/types'
 
 const AGENT_LABEL_PREFIX = 'agent: '
 
@@ -13,10 +13,15 @@ export interface NoticeToast {
   dismiss(id: string): void
 }
 
+export interface CommandHistoryEntry {
+  command: TimelineCommand
+  timestamp: number
+}
+
 export interface CommandHistorySource {
   getState(): {
-    undoStack: CommandEntry[]
-    stacksByContext: Record<string, { undoStack: CommandEntry[] }>
+    undoEntries: CommandHistoryEntry[]
+    historyByContext: Record<string, { undoEntries: CommandHistoryEntry[] }>
   }
   subscribe(listener: () => void): () => void
 }
@@ -33,13 +38,13 @@ export interface AgentActivityNotice {
   userAction(): void
 }
 
-function entryKey(entry: CommandEntry): string {
+function entryKey(entry: CommandHistoryEntry): string {
   return `${entry.timestamp}|${entry.command.type}`
 }
 
-function allEntries(state: ReturnType<CommandHistorySource['getState']>): CommandEntry[] {
-  const parked = Object.values(state.stacksByContext).flatMap((stacks) => stacks.undoStack)
-  return [...state.undoStack, ...parked]
+function allEntries(state: ReturnType<CommandHistorySource['getState']>): CommandHistoryEntry[] {
+  const parked = Object.values(state.historyByContext).flatMap((ctx) => ctx.undoEntries)
+  return [...state.undoEntries, ...parked]
 }
 
 export function createAgentActivityNotice(

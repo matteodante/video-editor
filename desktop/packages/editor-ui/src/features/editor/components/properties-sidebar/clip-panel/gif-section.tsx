@@ -4,10 +4,9 @@ import { Image, RotateCcw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { TimelineItem, ImageItem } from '@/types/timeline'
 import {
-  captureSnapshot,
   rateStretchItemWithoutHistory,
   useItemsStore,
-  useTimelineCommandStore,
+  useSessionStore,
 } from '@/features/editor/deps/timeline-store'
 import { PropertySection, PropertyRow, NumberInput } from '../components'
 import { getMixedValue } from '../utils'
@@ -30,7 +29,7 @@ export function GifSection({ items }: GifSectionProps) {
   const gifItems = useMemo(() => items.filter(isAnimatedImageItem), [items])
 
   const itemIds = useMemo(() => gifItems.map((item) => item.id), [gifItems])
-  const speedDragSnapshotRef = useRef<ReturnType<typeof captureSnapshot> | null>(null)
+  const speedDragActiveRef = useRef(false)
 
   const speed = getMixedValue(gifItems, (item) => item.speed, 1)
 
@@ -56,24 +55,24 @@ export function GifSection({ items }: GifSectionProps) {
 
   const commitSpeedChange = useCallback(
     (newSpeed: number) => {
-      const beforeSnapshot = speedDragSnapshotRef.current ?? captureSnapshot()
+      if (!speedDragActiveRef.current) {
+        useSessionStore.getState().beginTransaction()
+      }
       const clampedSpeed = applySpeedChangeWithoutHistory(newSpeed)
-      useTimelineCommandStore.getState().addUndoEntry(
-        {
-          type: 'RATE_STRETCH_ITEM',
-          payload: { ids: itemIds, newSpeed: clampedSpeed },
-        },
-        beforeSnapshot,
-      )
-      speedDragSnapshotRef.current = null
+      useSessionStore.getState().commitTransaction({
+        type: 'RATE_STRETCH_ITEM',
+        payload: { ids: itemIds, newSpeed: clampedSpeed },
+      })
+      speedDragActiveRef.current = false
     },
     [applySpeedChangeWithoutHistory, itemIds],
   )
 
   const handleSpeedLiveChange = useCallback(
     (newSpeed: number) => {
-      if (!speedDragSnapshotRef.current) {
-        speedDragSnapshotRef.current = captureSnapshot()
+      if (!speedDragActiveRef.current) {
+        speedDragActiveRef.current = true
+        useSessionStore.getState().beginTransaction()
       }
       applySpeedChangeWithoutHistory(newSpeed)
     },

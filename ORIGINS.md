@@ -86,7 +86,10 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `desktop/packages/editor-ui/src/` | `freecut` | FreeCut's React UI, stores, commands, undo, i18n, promoted `infrastructure/` modules, and quarantined `_legacy/runtime/` (`walterlow/freecut`, MIT, notice kept in `desktop/packages/editor-ui/src/studio/licenses/FREECUT-LICENSE.txt`); Matteo Dante's edits in them are `AGPL-3.0-or-later` / Commercial |
 | `desktop/packages/editor-ui/src/VideoViewport.tsx` | `v2` | |
 | `desktop/packages/editor-ui/src/viewport/` | `v2` | |
-| `desktop/packages/editor-ui/src/document-patch.ts` | `v2` | |
+| `desktop/packages/editor-ui/src/features/timeline/stores/session-patch.ts` | `v2` | pure canonical `2.1` minimal patch and typed `EditorCommand` mapper |
+| `desktop/packages/editor-ui/src/features/timeline/stores/session-projection.ts` | `v2` | canonical `2.1` projection from UI stores and Rust `Session` hydration |
+| `desktop/packages/editor-ui/src/features/timeline/stores/session-store.ts` | `v2` | Rust `Session` command dispatch, undo/redo labels, and journal recovery state |
+| `desktop/packages/editor-ui/src/features/editor/components/session-recovery-dialog.tsx` | `v2` | crash-recovery prompt over `HostBridge.session` journal status |
 | `desktop/packages/editor-ui/src/extensions.tsx` | `v2` | |
 | `desktop/packages/editor-ui/src/index.ts` | `v2` | |
 | `desktop/packages/editor-ui/src/main.tsx` | `v2` | |

@@ -15,8 +15,7 @@ import {
   useItemsStore,
   selectAudioGraphItems,
   useCompositionsStore,
-  useTimelineCommandStore,
-  captureSnapshot,
+  useSessionStore,
   useTransitionsStore,
   useTimelineSettingsStore,
 } from '@/features/editor/deps/timeline-store'
@@ -147,15 +146,10 @@ function getTrackEditContext(trackId: string) {
   const targetTrack = currentTracks.find((track) => track.id === trackId)
   if (!targetTrack) return null
 
-  const snapshot = captureSnapshot()
   return {
     itemsState,
     currentTracks,
     targetTrack,
-    beforeSnapshot: {
-      ...snapshot,
-      tracks: snapshot.tracks.map((track) => ({ ...track })),
-    },
   }
 }
 
@@ -698,7 +692,7 @@ export const AudioMeterPanel = memo(function AudioMeterPanel() {
     if (!Number.isFinite(volumeDb)) return
     const edit = getTrackEditContext(trackId)
     if (!edit) return
-    const { beforeSnapshot, currentTracks, itemsState, targetTrack } = edit
+    const { currentTracks, itemsState, targetTrack } = edit
 
     let didChange = false
     const safeTargetVolume =
@@ -724,77 +718,73 @@ export const AudioMeterPanel = memo(function AudioMeterPanel() {
       return
     }
 
-    itemsState.setTracks(nextTracks)
-    markDirty()
-    useTimelineCommandStore
-      .getState()
-      .addUndoEntry({ type: 'UPDATE_TRACK_VOLUME', payload: { id: trackId } }, beforeSnapshot)
+    useSessionStore.getState().execute({ type: 'UPDATE_TRACK_VOLUME', payload: { id: trackId } }, () => {
+      itemsState.setTracks(nextTracks)
+      markDirty()
+    })
     setTrackSnapshotVersion((version) => version + 1)
   }, [])
 
   const handleTrackEqChange = useCallback((trackId: string, patch: AudioEqPatch) => {
     const edit = getTrackEditContext(trackId)
     if (!edit) return
-    const { beforeSnapshot, currentTracks, itemsState, targetTrack } = edit
+    const { currentTracks, itemsState, targetTrack } = edit
     const eqPatch = getSparseAudioEqSettings(patch)
     const nextTrackEq = { ...targetTrack.audioEq, ...eqPatch, midGainDb: 0 }
     const nextTracks = currentTracks.map((track) =>
       track.id === trackId ? { ...track, audioEq: nextTrackEq } : track,
     )
-    itemsState.setTracks(nextTracks)
-    const trackItemIds = (itemsState.itemsByTrackId[trackId] ?? []).map((item) => item.id)
-    if (trackItemIds.length > 0) {
-      useGizmoStore.getState().clearPreviewForItems(trackItemIds)
-    }
-    markDirty()
-    useTimelineCommandStore
-      .getState()
-      .addUndoEntry({ type: 'UPDATE_TRACK_EQ', payload: { id: trackId } }, beforeSnapshot)
+    useSessionStore.getState().execute({ type: 'UPDATE_TRACK_EQ', payload: { id: trackId } }, () => {
+      itemsState.setTracks(nextTracks)
+      const trackItemIds = (itemsState.itemsByTrackId[trackId] ?? []).map((item) => item.id)
+      if (trackItemIds.length > 0) {
+        useGizmoStore.getState().clearPreviewForItems(trackItemIds)
+      }
+      markDirty()
+    })
     setTrackSnapshotVersion((version) => version + 1)
   }, [])
 
   const handleTrackEqEnabledChange = useCallback((trackId: string, enabled: boolean) => {
     const edit = getTrackEditContext(trackId)
     if (!edit) return
-    const { beforeSnapshot, currentTracks, itemsState } = edit
+    const { currentTracks, itemsState } = edit
     const nextTracks = currentTracks.map((track) =>
       track.id === trackId ? { ...track, audioEq: { ...(track.audioEq ?? {}), enabled } } : track,
     )
-    itemsState.setTracks(nextTracks)
-    const trackItemIds = (itemsState.itemsByTrackId[trackId] ?? []).map((item) => item.id)
-    if (trackItemIds.length > 0) {
-      useGizmoStore.getState().clearPreviewForItems(trackItemIds)
-    }
-    markDirty()
-    useTimelineCommandStore
-      .getState()
-      .addUndoEntry({ type: 'UPDATE_TRACK_EQ_ENABLED', payload: { id: trackId } }, beforeSnapshot)
+    useSessionStore.getState().execute(
+      { type: 'UPDATE_TRACK_EQ_ENABLED', payload: { id: trackId } },
+      () => {
+        itemsState.setTracks(nextTracks)
+        const trackItemIds = (itemsState.itemsByTrackId[trackId] ?? []).map((item) => item.id)
+        if (trackItemIds.length > 0) {
+          useGizmoStore.getState().clearPreviewForItems(trackItemIds)
+        }
+        markDirty()
+      },
+    )
     setTrackSnapshotVersion((version) => version + 1)
   }, [])
 
   const handleBusEqChange = useCallback(
     (patch: AudioEqPatch) => {
-      const snapshot = captureSnapshot()
-      const eqPatch = getSparseAudioEqSettings(patch)
-      const current = usePlaybackStore.getState().busAudioEq
-      setBusAudioEq({ ...current, ...eqPatch, midGainDb: 0 })
-      markDirty()
-      useTimelineCommandStore
-        .getState()
-        .addUndoEntry({ type: 'UPDATE_BUS_EQ', payload: {} }, snapshot)
+      useSessionStore.getState().execute({ type: 'UPDATE_BUS_EQ', payload: {} }, () => {
+        const eqPatch = getSparseAudioEqSettings(patch)
+        const current = usePlaybackStore.getState().busAudioEq
+        setBusAudioEq({ ...current, ...eqPatch, midGainDb: 0 })
+        markDirty()
+      })
     },
     [setBusAudioEq],
   )
 
   const handleBusEqEnabledChange = useCallback(
     (enabled: boolean) => {
-      const snapshot = captureSnapshot()
-      const current = usePlaybackStore.getState().busAudioEq
-      setBusAudioEq({ ...(current ?? {}), enabled })
-      markDirty()
-      useTimelineCommandStore
-        .getState()
-        .addUndoEntry({ type: 'UPDATE_BUS_EQ_ENABLED', payload: {} }, snapshot)
+      useSessionStore.getState().execute({ type: 'UPDATE_BUS_EQ_ENABLED', payload: {} }, () => {
+        const current = usePlaybackStore.getState().busAudioEq
+        setBusAudioEq({ ...(current ?? {}), enabled })
+        markDirty()
+      })
     },
     [setBusAudioEq],
   )
@@ -872,20 +862,14 @@ export const AudioMeterPanel = memo(function AudioMeterPanel() {
       const currentTracks = itemsState.tracks
       const track = currentTracks.find((t) => t.id === trackId)
       if (!track) return
-      const snapshot = captureSnapshot()
-      const beforeSnapshot = {
-        ...snapshot,
-        tracks: snapshot.tracks.map((t) => ({ ...t })),
-      }
       const nextTracks = currentTracks.map((t) =>
         t.id === trackId ? { ...t, muted: !t.muted } : t,
       )
-      itemsState.setTracks(nextTracks)
-      applyMuteSoloLiveGains()
-      markDirty()
-      useTimelineCommandStore
-        .getState()
-        .addUndoEntry({ type: 'UPDATE_TRACK_MUTE', payload: { id: trackId } }, beforeSnapshot)
+      useSessionStore.getState().execute({ type: 'UPDATE_TRACK_MUTE', payload: { id: trackId } }, () => {
+        itemsState.setTracks(nextTracks)
+        applyMuteSoloLiveGains()
+        markDirty()
+      })
       setTrackSnapshotVersion((version) => version + 1)
     },
     [applyMuteSoloLiveGains],
@@ -897,20 +881,14 @@ export const AudioMeterPanel = memo(function AudioMeterPanel() {
       const currentTracks = itemsState.tracks
       const track = currentTracks.find((t) => t.id === trackId)
       if (!track) return
-      const snapshot = captureSnapshot()
-      const beforeSnapshot = {
-        ...snapshot,
-        tracks: snapshot.tracks.map((t) => ({ ...t })),
-      }
       const nextTracks = currentTracks.map((t) =>
         t.id === trackId ? { ...t, solo: !t.solo } : t,
       )
-      itemsState.setTracks(nextTracks)
-      applyMuteSoloLiveGains()
-      markDirty()
-      useTimelineCommandStore
-        .getState()
-        .addUndoEntry({ type: 'UPDATE_TRACK_SOLO', payload: { id: trackId } }, beforeSnapshot)
+      useSessionStore.getState().execute({ type: 'UPDATE_TRACK_SOLO', payload: { id: trackId } }, () => {
+        itemsState.setTracks(nextTracks)
+        applyMuteSoloLiveGains()
+        markDirty()
+      })
       setTrackSnapshotVersion((version) => version + 1)
     },
     [applyMuteSoloLiveGains],

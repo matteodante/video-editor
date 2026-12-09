@@ -29,7 +29,8 @@ import { duplicateSelectedTimelineItems } from './hooks/shortcuts/use-clipboard-
 import { applyEasyEaseToKeyframes } from './stores/actions/keyframe-actions'
 import { useItemsStore } from './stores/items-store'
 import { useKeyframesStore } from './stores/keyframes-store'
-import { useTimelineCommandStore } from './stores/timeline-command-store'
+import { useSessionStore } from './stores/session-store'
+import { installTestSessionBridge } from './test-helpers'
 import {
   findNearestAvailableGroupShift,
   resolveMultiItemVerticalTrackAssignments,
@@ -113,7 +114,7 @@ describe('AE timeline ergonomics: multi-select, rigid group drag, marquee, compa
     useSelectionStore.getState().setDragState(null)
     useSelectionStore.getState().setActiveTool('select')
     useEditorStore.getState().setLinkedSelectionEnabled(true)
-    useTimelineCommandStore.getState().clearHistory()
+    useSessionStore.getState().clearHistory()
   })
 
   it('recognizes Shift+click and Cmd/Ctrl+click and toggles/extends selection without clearing prior items', () => {
@@ -413,7 +414,7 @@ describe('AE timeline ergonomics: multi-select, rigid group drag, marquee, compa
     expect(html44).toContain('h-[21px]')
   })
 
-  it('defines conflict-free AE shortcuts (mod+d duplicate, f9 Easy Ease) and executes each in one undo step', () => {
+  it('defines conflict-free AE shortcuts (mod+d duplicate, f9 Easy Ease) and executes each in one undo step', async () => {
     for (const key of Object.keys(HOTKEYS) as HotkeyKey[]) {
       expect(findHotkeyConflicts(HOTKEYS, HOTKEYS[key], key)).toEqual([])
     }
@@ -424,10 +425,12 @@ describe('AE timeline ergonomics: multi-select, rigid group drag, marquee, compa
     expect(getHotkeyBindingFromEventData({ key: 'F9', code: 'F9' })).toBe('f9')
 
     // Duplicate selected items in one undo step while avoiding obstacles
+    const bridge = installTestSessionBridge()
     const v1 = makeVideo('v1', 'track-v1', 0, 30)
     const obstacle = makeVideo('v-obs', 'track-v1', 40, 20)
     useItemsStore.getState().setItems([v1, obstacle])
     useSelectionStore.getState().selectItems(['v1'])
+    bridge.syncCurrentDoc()
 
     const created = duplicateSelectedTimelineItems()
     expect(created).toHaveLength(1)
@@ -435,7 +438,7 @@ describe('AE timeline ergonomics: multi-select, rigid group drag, marquee, compa
     expect(useItemsStore.getState().items).toHaveLength(3)
     expect(useSelectionStore.getState().selectedItemIds).toEqual([created[0]!.id])
 
-    useTimelineCommandStore.getState().undo()
+    await useSessionStore.getState().undo()
     expect(useItemsStore.getState().items.map((item) => item.id)).toEqual(['v1', 'v-obs'])
 
     // Apply Easy Ease (F9) to selected keyframes in one undo step
@@ -456,6 +459,7 @@ describe('AE timeline ergonomics: multi-select, rigid group drag, marquee, compa
         ],
       },
     ])
+    bridge.syncCurrentDoc()
 
     const updatedCount = applyEasyEaseToKeyframes([
       { itemId: 'v1', property: 'opacity', keyframeId: 'kf-1' },
@@ -468,7 +472,7 @@ describe('AE timeline ergonomics: multi-select, rigid group drag, marquee, compa
     expect(kfItem.properties[0]!.keyframes[0]!.easingConfig?.type).toBe('cubic-bezier')
     expect(kfItem.vectorProperties?.[0]!.keyframes[0]!.easing).toBe('ease-in-out')
 
-    useTimelineCommandStore.getState().undo()
+    await useSessionStore.getState().undo()
     const revertedItem = useKeyframesStore.getState().getKeyframesForItem('v1')!
     expect(revertedItem.properties[0]!.keyframes[0]!.easing).toBe('linear')
     expect(revertedItem.vectorProperties?.[0]!.keyframes[0]!.easing).toBe('linear')

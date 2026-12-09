@@ -11,7 +11,7 @@ import {
   removeTransition,
   rippleDeleteItems,
   updateItemsTransformMap,
-} from '../../stores/timeline-actions'
+} from '../../stores/actions'
 import { useSelectionStore } from '@/shared/state/selection'
 import { HOTKEY_OPTIONS } from '@/config/hotkeys'
 import { canJoinMultipleItems } from '@/features/timeline/utils/clip-utils'

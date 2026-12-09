@@ -1,5 +1,5 @@
 import type { Keyframe, ItemKeyframes, AnimatableProperty } from '@/types/keyframe'
-import { applyEasing, applyEasingConfig } from './easing'
+import { applyEasing, applyEasingConfig } from '@/shared/utils/easing'
 
 function interpolateBetweenKeyframes(prevKf: Keyframe, nextKf: Keyframe, frame: number): number {
   const frameRange = nextKf.frame - prevKf.frame

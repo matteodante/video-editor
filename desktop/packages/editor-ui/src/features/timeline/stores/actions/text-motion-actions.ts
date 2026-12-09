@@ -11,9 +11,7 @@ import {
 } from '@/shared/typography/text-motion/text-motion-preset-ids'
 import { useItemsStore } from '../items-store'
 import { useTimelineSettingsStore } from '../timeline-settings-store'
-import { useTimelineCommandStore } from '../timeline-command-store'
-import { captureSnapshot } from '../commands/snapshot'
-import type { TimelineSnapshot } from '../commands/types'
+import { useSessionStore } from '../session-store'
 import { execute } from './shared'
 import { createLogger, createOperationId } from '@/shared/logging/logger'
 
@@ -111,18 +109,19 @@ export function updateTextMotionLive(
   }
 }
 
-export function beginTextMotionEdit(): TimelineSnapshot {
-  return captureSnapshot()
+export function beginTextMotionEdit(): { active: true } {
+  useSessionStore.getState().beginTransaction()
+  return { active: true }
 }
 
 export function commitTextMotionEdit(
-  before: TimelineSnapshot,
+  _before: { active: true },
   meta?: { slot?: TextMotionSlot; itemIds?: string[] },
 ): void {
   const payload: Record<string, unknown> = {}
   if (meta?.slot) payload.slot = meta.slot
   if (meta?.itemIds && meta.itemIds.length > 0) payload.ids = meta.itemIds
-  useTimelineCommandStore.getState().addUndoEntry({ type: 'UPDATE_TEXT_MOTION', payload }, before)
+  useSessionStore.getState().commitTransaction({ type: 'UPDATE_TEXT_MOTION', payload })
   useTimelineSettingsStore.getState().markDirty()
 }
 

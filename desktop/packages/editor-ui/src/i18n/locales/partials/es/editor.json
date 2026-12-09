@@ -1066,6 +1066,12 @@
       "opening": "{{clip}}: esperando {{stage}}…",
       "failed": "{{message}}",
       "retry": "Reintentar"
+    },
+    "recovery": {
+      "title": "¿Recuperar ediciones sin guardar?",
+      "description": "Se encontraron {{count}} ediciones sin guardar en el registro de la sesión anterior. ¿Recuperarlas o descartarlas y abrir el último proyecto guardado?",
+      "recover": "Recuperar",
+      "discard": "Descartar"
     }
   }
 }

@@ -3,13 +3,11 @@ import { toast } from 'sonner'
 import type { TFunction } from 'i18next'
 import { buildEasingConfig, type getTransitionBlockedRanges } from '@/features/timeline/deps/keyframes'
 import { usePlaybackStore } from '@/shared/state/playback'
-import * as timelineActions from '../stores/timeline-actions'
+import * as timelineActions from '../stores/actions'
 import { useKeyframesStore } from '../stores/keyframes-store'
 import { useKeyframeSelectionStore } from '../stores/keyframe-selection-store'
-import { useTimelineCommandStore } from '../stores/timeline-command-store'
+import { useSessionStore } from '../stores/session-store'
 import { useTimelineSettingsStore } from '../stores/timeline-settings-store'
-import { captureSnapshot, restoreSnapshot, snapshotsEqual } from '../stores/commands/snapshot'
-import type { TimelineSnapshot } from '../stores/commands/types'
 import {
   applyKeyframeMoveEntry,
   applyVectorBezierHandleMove,
@@ -174,26 +172,26 @@ export function useKeyframeDragCommands({
   promotedVectorDragIdsRef,
   valueScrubCreatedKeyframesRef,
 }: UseKeyframeDragCommandsParams) {
-  const dragSnapshotRef = useRef<TimelineSnapshot | null>(null)
+  const dragActiveRef = useRef(false)
   const dragSelectionSnapshotRef = useRef<KeyframeRef[] | null>(null)
 
   const handleDragStart = useCallback(() => {
     valueScrubCreatedKeyframesRef.current.clear()
     promotedVectorDragIdsRef.current.clear()
-    dragSnapshotRef.current = captureSnapshot()
+    dragActiveRef.current = true
+    useSessionStore.getState().beginTransaction()
     dragSelectionSnapshotRef.current = [...useKeyframeSelectionStore.getState().selectedKeyframes]
   }, [promotedVectorDragIdsRef, valueScrubCreatedKeyframesRef])
 
   const handleDragEnd = useCallback(() => {
-    const beforeSnapshot = dragSnapshotRef.current
-    if (beforeSnapshot) {
-      if (!snapshotsEqual(beforeSnapshot, captureSnapshot())) {
-        useTimelineCommandStore
-          .getState()
-          .addUndoEntry({ type: 'MOVE_KEYFRAME_GRAPH', payload: {} }, beforeSnapshot)
+    if (dragActiveRef.current) {
+      const { committed } = useSessionStore
+        .getState()
+        .commitTransaction({ type: 'MOVE_KEYFRAME_GRAPH', payload: {} })
+      if (committed) {
         useTimelineSettingsStore.getState().markDirty()
       }
-      dragSnapshotRef.current = null
+      dragActiveRef.current = false
       valueScrubCreatedKeyframesRef.current.clear()
       promotedVectorDragIdsRef.current.clear()
     }
@@ -201,11 +199,12 @@ export function useKeyframeDragCommands({
   }, [promotedVectorDragIdsRef, valueScrubCreatedKeyframesRef])
 
   const handleDragCancel = useCallback(() => {
-    const beforeSnapshot = dragSnapshotRef.current
     const beforeSelection = dragSelectionSnapshotRef.current
-    if (beforeSnapshot) restoreSnapshot(beforeSnapshot)
+    if (dragActiveRef.current) {
+      useSessionStore.getState().rollbackTransaction()
+    }
     if (beforeSelection) selectKeyframes(beforeSelection)
-    dragSnapshotRef.current = null
+    dragActiveRef.current = false
     dragSelectionSnapshotRef.current = null
     valueScrubCreatedKeyframesRef.current.clear()
     promotedVectorDragIdsRef.current.clear()

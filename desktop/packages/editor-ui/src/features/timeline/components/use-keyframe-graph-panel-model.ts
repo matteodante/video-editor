@@ -18,8 +18,8 @@ import { useItemsStore } from '../stores/items-store'
 import { useKeyframesStore } from '../stores/keyframes-store'
 import { useTransitionsStore } from '../stores/transitions-store'
 import { useKeyframeSelectionStore } from '../stores/keyframe-selection-store'
-import { useTimelineCommandStore } from '../stores/timeline-command-store'
-import * as timelineActions from '../stores/timeline-actions'
+import { useSessionStore } from '../stores/session-store'
+import * as timelineActions from '../stores/actions'
 import { getDirectPropertyLinks } from '@/types/keyframe'
 import { shouldShowSeparatedPosition } from './edit-keyframe-panel-model'
 import {
@@ -194,13 +194,13 @@ export function useKeyframeGraphPanelModel({
         action: {
           label: t('timeline.header.undo'),
           onClick: () => {
-            const commandStore = useTimelineCommandStore.getState()
-            const latest = commandStore.undoStack.at(-1)
+            const sessionStore = useSessionStore.getState()
+            const latest = sessionStore.undoEntries.at(-1)
             if (
               latest?.command.type === 'TRIM_ANIMATION_TO_BOUNDS' &&
               latest.command.payload?.itemId === itemId
             ) {
-              commandStore.undo()
+              void sessionStore.undo()
             }
           },
         },

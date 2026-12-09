@@ -1,4 +1,4 @@
-import { captureSnapshot, useTimelineCommandStore } from '@/features/editor/deps/timeline-store'
+import { useSessionStore } from '@/features/editor/deps/timeline-store'
 import type { Project } from '@/types/project'
 
 type ProjectMetadataUpdates = {
@@ -48,10 +48,10 @@ export async function commitProjectMetadataChange({
     return null
   }
 
-  const beforeSnapshot = captureSnapshot()
+  useSessionStore.getState().beginTransaction()
   const updatedProject = await updateProject(project.id, updates)
   onApplied?.(updatedProject)
   markDirty()
-  useTimelineCommandStore.getState().addUndoEntry(command, beforeSnapshot)
+  useSessionStore.getState().commitTransaction(command)
   return updatedProject
 }

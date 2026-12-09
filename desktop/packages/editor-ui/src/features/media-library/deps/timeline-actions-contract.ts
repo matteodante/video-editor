@@ -18,7 +18,7 @@ import {
   setTracks,
   updateItem,
   updateProjectItem,
-} from '@/features/timeline/stores/timeline-actions'
+} from '@/features/timeline/stores/actions'
 import { execute } from '@/features/timeline/stores/actions/shared'
 
 const unregisterMediaRelinkingTimelineActions = registerMediaRelinkingTimelineActions({

@@ -8,7 +8,7 @@ import type {
   VectorAnimatableProperty,
   VectorKeyframe,
 } from '@/types/keyframe'
-import { applyEasing, applyEasingConfig } from './easing'
+import { applyEasing, applyEasingConfig } from '@/shared/utils/easing'
 import { cubicBezier } from '@/shared/utils/easing'
 
 const DEFAULT_FPS = 30

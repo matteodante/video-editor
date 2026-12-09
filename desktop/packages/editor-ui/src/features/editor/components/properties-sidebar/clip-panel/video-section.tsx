@@ -11,13 +11,12 @@ import type { CropSettings } from '@/types/transform'
 import type { ItemKeyframes } from '@/types/keyframe'
 import {
   applyAutoKeyframeOperations,
-  captureSnapshot,
   rateStretchItemWithoutHistory,
   resetSpeedWithRipple,
   updateItem,
   useItemsStore,
   useKeyframesStore,
-  useTimelineCommandStore,
+  useSessionStore,
   useTimelineSettingsStore,
 } from '@/features/editor/deps/timeline-store'
 import { DEFAULT_PROJECT_HEIGHT, DEFAULT_PROJECT_WIDTH } from '@/shared/projects/defaults'
@@ -287,7 +286,7 @@ export function VideoSection({ items }: VideoSectionProps) {
       ),
     [cropItems],
   )
-  const speedDragSnapshotRef = useRef<ReturnType<typeof captureSnapshot> | null>(null)
+  const speedDragActiveRef = useRef(false)
 
   const applySpeedChangeWithoutHistory = useCallback(
     (newSpeed: number) => {
@@ -323,24 +322,24 @@ export function VideoSection({ items }: VideoSectionProps) {
 
   const commitSpeedChange = useCallback(
     (newSpeed: number) => {
-      const beforeSnapshot = speedDragSnapshotRef.current ?? captureSnapshot()
+      if (!speedDragActiveRef.current) {
+        useSessionStore.getState().beginTransaction()
+      }
       const clampedSpeed = applySpeedChangeWithoutHistory(newSpeed)
-      useTimelineCommandStore.getState().addUndoEntry(
-        {
-          type: 'RATE_STRETCH_ITEM',
-          payload: { ids: rateStretchableIds, newSpeed: clampedSpeed },
-        },
-        beforeSnapshot,
-      )
-      speedDragSnapshotRef.current = null
+      useSessionStore.getState().commitTransaction({
+        type: 'RATE_STRETCH_ITEM',
+        payload: { ids: rateStretchableIds, newSpeed: clampedSpeed },
+      })
+      speedDragActiveRef.current = false
     },
     [applySpeedChangeWithoutHistory, rateStretchableIds],
   )
 
   const handleSpeedLiveChange = useCallback(
     (newSpeed: number) => {
-      if (!speedDragSnapshotRef.current) {
-        speedDragSnapshotRef.current = captureSnapshot()
+      if (!speedDragActiveRef.current) {
+        speedDragActiveRef.current = true
+        useSessionStore.getState().beginTransaction()
       }
       applySpeedChangeWithoutHistory(newSpeed)
     },

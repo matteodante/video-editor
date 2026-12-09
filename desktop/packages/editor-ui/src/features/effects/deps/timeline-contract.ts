@@ -6,6 +6,6 @@ export {
   setItemEffects,
   toggleEffect,
   updateEffect,
-} from '@/features/timeline/stores/timeline-actions'
+} from '@/features/timeline/stores/actions'
 export { useItemsStore } from '@/features/timeline/stores/items-store'
 export { useKeyframesStore } from '@/features/timeline/stores/keyframes-store'

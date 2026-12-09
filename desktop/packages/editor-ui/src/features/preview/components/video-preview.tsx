@@ -1,6 +1,12 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { VideoViewport, type Presented } from '@/VideoViewport'
-import { DocumentSync, type ProjectFile } from '@/document-patch'
+import {
+  buildCanonicalProjectSnapshot,
+  buildMinimalSessionPatch,
+  uiKeyframesToCanonical21,
+  type CanonicalProjectDoc,
+} from '@/features/timeline/stores/session-projection'
+import { useSessionStore } from '@/features/timeline/stores/session-store'
 import { useEditorExtensions } from '@/extensions'
 import type { HostBridge, StreamInfo } from '@editor/host-bridge'
 import { EDITOR_LAYOUT_CSS_VALUES } from '@/config/editor-layout'
@@ -109,7 +115,7 @@ export function buildVideoPreviewDocument(
     keyframeCache: Map<string, { source: unknown; out: unknown }>
     base: { current: { states: unknown[]; timeline: Record<string, unknown>; metadata: Record<string, unknown> } | null }
   },
-): ProjectFile | null {
+): CanonicalProjectDoc | null {
   const project = useProjectStore.getState().currentProject
   if (!project) return null
   const nav = useCompositionNavigationStore.getState()
@@ -196,9 +202,17 @@ export function buildVideoPreviewDocument(
       const source = storeKeyframes[record.itemId]
       const kept = keyframeCache.get(record.itemId)
       if (kept && source !== undefined && kept.source === source) return kept.out
-      keyframeCache.set(record.itemId, { source, out: record })
-      return record
+      const converted = uiKeyframesToCanonical21([record])[0] ?? record
+      keyframeCache.set(record.itemId, { source, out: converted })
+      return converted
     })
+    if (Array.isArray(built.compositions)) {
+      built.compositions = (built.compositions as Array<Record<string, unknown>>).map((comp) =>
+        Array.isArray(comp.keyframes)
+          ? { ...comp, keyframes: uiKeyframesToCanonical21(comp.keyframes) }
+          : comp,
+      )
+    }
 
     effectiveMetadata = activeComp
       ? {
@@ -319,7 +333,7 @@ export function buildVideoPreviewDocument(
       masterBusDb: playback.masterBusDb,
       busAudioEq: playback.busAudioEq ?? null,
     },
-  } as unknown as ProjectFile
+  } as unknown as CanonicalProjectDoc
 }
 
 function useDocumentBuilder() {
@@ -327,7 +341,7 @@ function useDocumentBuilder() {
   const keyframeCache = useRef(new Map<string, { source: unknown; out: unknown }>())
   const base = useRef<{ states: unknown[]; timeline: Record<string, unknown>; metadata: Record<string, unknown> } | null>(null)
   return useMemo(
-    () => (): ProjectFile | null =>
+    () => (): CanonicalProjectDoc | null =>
       buildVideoPreviewDocument({
         itemCache: itemCache.current,
         keyframeCache: keyframeCache.current,
@@ -364,7 +378,7 @@ export interface PreviewOpenSessionParams {
   openEngine: NonNullable<HostBridge['engine']>['open']
   openedRef: { current: OpenedPreviewState | null }
   openInFlightRef: { current: Promise<void> | null }
-  buildDocument: () => ProjectFile | null
+  buildDocument: () => CanonicalProjectDoc | null
   isTimelineLoading: () => boolean
   getActiveGizmoItemId: () => string | undefined
   isInteractiveDrag?: () => boolean
@@ -628,9 +642,18 @@ export function createPreviewOpenSession(params: PreviewOpenSessionParams) {
   let draggedAt: unknown = null
   let firstAt: unknown = null
 
+  let lastSyncedDoc: CanonicalProjectDoc | null = null
+  let openedDocPending: CanonicalProjectDoc | null = null
+
   const isOpenedForBox = () => openedRef.current?.host === host && openedRef.current?.box === box
 
-  const open = (text: string, rev: number) => {
+  const open = (text: string, rev: number, doc: CanonicalProjectDoc) => {
+    openedDocPending = doc
+    const sessionState = useSessionStore.getState()
+    const journalPath =
+      !sessionState.pendingRecovery && sessionState.activeJournalPath
+        ? sessionState.activeJournalPath
+        : undefined
     emit?.('open.start', {
       revision: rev,
       width: box.width,
@@ -639,7 +662,16 @@ export function createPreviewOpenSession(params: PreviewOpenSessionParams) {
       quality: box.quality,
       mediaCount: Object.keys(latestMedia).length,
     })
-    const requestPromise = openEngine(text, rev, box.width, box.height, box.scale, box.quality, latestMedia).then(
+    const requestPromise = openEngine(
+      text,
+      rev,
+      box.width,
+      box.height,
+      box.scale,
+      box.quality,
+      latestMedia,
+      journalPath,
+    ).then(
       (info) => {
         if (openInFlightRef.current === requestPromise) {
           openInFlightRef.current = null
@@ -647,6 +679,10 @@ export function createPreviewOpenSession(params: PreviewOpenSessionParams) {
         if (closed) return
         openedRef.current = { host, box }
         openRetryCount = 0
+        if (openedDocPending) {
+          useSessionStore.getState().markSessionOpened(buildCanonicalProjectSnapshot() ?? openedDocPending, rev)
+          openedDocPending = null
+        }
         emit?.('open.ok', {
           generation: info.generation,
           frames: info.frames,
@@ -671,7 +707,7 @@ export function createPreviewOpenSession(params: PreviewOpenSessionParams) {
         log(`open failed: ${message}`)
         emit?.('open.error', { message, retry: openRetryCount }, 'error')
         openedRef.current = null
-        documentSync.resync()
+        lastSyncedDoc = null
         if (openRetryCount < MAX_OPEN_RETRIES) {
           const delayMs = openRetryCount === 0 ? 16 : Math.min(500, 50 * 2 ** (openRetryCount - 1))
           openRetryCount += 1
@@ -686,18 +722,6 @@ export function createPreviewOpenSession(params: PreviewOpenSessionParams) {
     )
     openInFlightRef.current = requestPromise
   }
-
-  const documentSync = new DocumentSync({
-    snapshot: (text, rev) => {
-      if (!isOpenedForBox()) open(text, rev)
-      else host.document.snapshot(text, rev, latestMedia)
-      record('push', { revision: rev, at: now(), kind: 'snapshot', pointer: pointerSeq, dragged: draggedAt, first: firstAt })
-    },
-    patch: (text, rev) => {
-      host.document.patch(text, rev, latestMedia)
-      record('push', { revision: rev, at: now(), kind: 'patch', pointer: pointerSeq, dragged: draggedAt, first: firstAt })
-    },
-  })
 
   const push = () => {
     scheduled = false
@@ -731,10 +755,39 @@ export function createPreviewOpenSession(params: PreviewOpenSessionParams) {
     const first = at((file.timeline.items as TimelineItem[]).find((i) => i.id === 'v0'))
     firstAt = first ? { x: first.x ?? 0, y: first.y ?? 0 } : null
     if (!isOpenedForBox()) {
-      documentSync.resync()
+      lastSyncedDoc = null
     }
+    const interactiveDrag = Boolean(isInteractiveDrag?.())
+    const sessionState = useSessionStore.getState()
+    const committedDoc = sessionState.lastCommittedDoc
+    if (
+      lastSyncedDoc !== null &&
+      host.session &&
+      sessionState.sessionOpen &&
+      !interactiveDrag &&
+      committedDoc &&
+      (buildMinimalSessionPatch(committedDoc, file)?.ops.length ?? -1) === 0
+    ) {
+      lastSyncedDoc = file
+      return
+    }
+
+    const patch = lastSyncedDoc ? buildMinimalSessionPatch(lastSyncedDoc, file) : null
+    if (lastSyncedDoc && patch && patch.ops.length === 0) return
+
     const before = revision
-    revision = documentSync.update(file)
+    revision += 1
+    if (patch && isOpenedForBox()) {
+      host.document.patch(JSON.stringify(patch), revision, latestMedia)
+      record('push', { revision, at: now(), kind: 'patch', pointer: pointerSeq, dragged: draggedAt, first: firstAt })
+    } else if (!isOpenedForBox()) {
+      open(JSON.stringify(file), revision, file)
+      record('push', { revision, at: now(), kind: 'snapshot', pointer: pointerSeq, dragged: draggedAt, first: firstAt })
+    } else {
+      host.document.snapshot(JSON.stringify(file), revision, latestMedia)
+      record('push', { revision, at: now(), kind: 'snapshot', pointer: pointerSeq, dragged: draggedAt, first: firstAt })
+    }
+    lastSyncedDoc = file
     if (revision !== before && before !== 0 && isOpenedForBox()) onRedraw()
   }
 
@@ -1038,6 +1091,10 @@ const PreviewBase = memo(function PreviewBase({
       useMediaLibraryStore,
     ]
     const unsubscribers = stores.map((store) => (store as { subscribe: (f: () => void) => () => void }).subscribe(session.schedule))
+    const unsubSessionDelta = host.session?.onDelta((delta) => {
+      useSessionStore.getState().onSessionDelta(delta)
+      redraw.current?.()
+    })
     let prevMasterBusDb = usePlaybackStore.getState().masterBusDb
     let prevBusAudioEq = usePlaybackStore.getState().busAudioEq
     let prevMonitorVol = usePlaybackStore.getState().volume
@@ -1060,6 +1117,7 @@ const PreviewBase = memo(function PreviewBase({
       session.dispose()
       window.removeEventListener('mousemove', session.notePointer, { capture: true })
       unsubAudioPlayback()
+      unsubSessionDelta?.()
       for (const unsubscribe of unsubscribers) unsubscribe()
     }
   }, [box, buildDocument, gate, host, log, record])

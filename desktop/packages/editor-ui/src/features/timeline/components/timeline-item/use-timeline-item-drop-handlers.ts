@@ -10,7 +10,7 @@ import {
 } from '@/shared/state/transition-drag'
 import { useSelectionStore } from '@/shared/state/selection'
 import { useTimelineSettingsStore } from '../../stores/timeline-settings-store'
-import { addTransition } from '../../stores/timeline-actions'
+import { addTransition } from '../../stores/actions'
 import type { TimelineActions } from '../../types'
 import { useItemsStore } from '../../stores/items-store'
 import { useTransitionsStore } from '../../stores/transitions-store'

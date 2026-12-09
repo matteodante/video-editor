@@ -6,7 +6,7 @@ import { useMarquee } from './use-marquee'
 import type { GraphBezierHandle, GraphDragState, GraphKeyframePoint } from './types'
 import { PROPERTY_VALUE_RANGES } from './types'
 import type { BezierControlPoints } from '@/types/keyframe'
-import { getBezierPresetForEasing } from '@/features/keyframes/utils/easing-presets'
+import { getBezierPresetForEasing } from '../../utils/easing-presets'
 import { updateBezierFromHandle } from './bezier-utils'
 import {
   arePreviewValuesEqual,

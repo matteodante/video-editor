@@ -6,7 +6,6 @@ import {
   commitTextMotionEdit,
   updateTextMotionLive,
 } from '../stores/actions/text-motion-actions'
-import type { TimelineSnapshot } from '../stores/commands/types'
 import type { KeyframeEditorSurface } from './keyframe-graph-panel-model'
 import type { TextMotionSlot } from '@/types/text-motion'
 import type { TimelineItem } from '@/types/timeline'
@@ -20,7 +19,7 @@ export function useKeyframeGraphTextMotion({
   selectedItemForEditor,
   surface,
 }: KeyframeGraphTextMotionParams) {
-  const textMotionDragSnapshotRef = useRef<TimelineSnapshot | null>(null)
+  const textMotionDragSnapshotRef = useRef<ReturnType<typeof beginTextMotionEdit> | null>(null)
 
   const editTextMotionBands = useMemo(
     () =>

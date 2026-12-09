@@ -46,7 +46,6 @@ import {
   ROW_HEIGHT,
   addKeyframe,
   buildVectorPromotionPlan,
-  captureSnapshot,
   getProceduralBands,
   getPropertyAccordionGroups,
   getPropertyDisplayGroups,
@@ -68,7 +67,7 @@ import {
   useKeyframeSelectionStore,
   useKeyframesStore,
   useRafCoalescedValue,
-  useTimelineCommandStore,
+  useSessionStore,
   useTimelineSettingsStore,
 } from '@/features/editor/deps/timeline-motion'
 import { useEditorStore } from '@/shared/state/editor'
@@ -611,7 +610,7 @@ const MotionDopesheetContent = memo(function MotionDopesheetContent({
   setPropertyRangeCanvas(canvas)
   const currentFrame = useSettledMotionFrame()
   const rootRef = useRef<HTMLDivElement>(null)
-  const dragSnapshotRef = useRef<ReturnType<typeof captureSnapshot> | null>(null)
+  const dragActiveRef = useRef(false)
   const crossLayerDragRef = useRef<MotionSelectionDragState | null>(null)
   const pendingCrossLayerDeltaRef = useRef<number | null>(null)
   const crossLayerPreviewFrameRef = useRef<number | null>(null)
@@ -1446,7 +1445,10 @@ const MotionDopesheetContent = memo(function MotionDopesheetContent({
         }
         applyCrossLayerPreview()
         if (phase === 'cancel') {
-          dragSnapshotRef.current = null
+          if (dragActiveRef.current) {
+            useSessionStore.getState().cancelTransaction()
+            dragActiveRef.current = false
+          }
           crossLayerDragRef.current = null
         }
         return true
@@ -1460,7 +1462,8 @@ const MotionDopesheetContent = memo(function MotionDopesheetContent({
   )
 
   const handleDragStart = useCallback(() => {
-    dragSnapshotRef.current = captureSnapshot()
+    dragActiveRef.current = true
+    useSessionStore.getState().beginTransaction()
     const keyframesState = useKeyframesStore.getState()
     crossLayerDragRef.current = buildMotionSelectionDragState(
       useKeyframeSelectionStore.getState().selectedKeyframes,
@@ -1469,13 +1472,14 @@ const MotionDopesheetContent = memo(function MotionDopesheetContent({
     )
   }, [])
   const handleDragEnd = useCallback(() => {
-    const snapshot = dragSnapshotRef.current
-    if (!snapshot) return
-    useTimelineCommandStore
+    if (!dragActiveRef.current) return
+    const { committed } = useSessionStore
       .getState()
-      .addUndoEntry({ type: 'MOVE_KEYFRAME_GRAPH', payload: {} }, snapshot)
-    useTimelineSettingsStore.getState().markDirty()
-    dragSnapshotRef.current = null
+      .commitTransaction({ type: 'MOVE_KEYFRAME_GRAPH', payload: {} })
+    if (committed) {
+      useTimelineSettingsStore.getState().markDirty()
+    }
+    dragActiveRef.current = false
     crossLayerDragRef.current = null
     pendingCrossLayerDeltaRef.current = null
   }, [])
@@ -1484,7 +1488,10 @@ const MotionDopesheetContent = memo(function MotionDopesheetContent({
       cancelAnimationFrame(crossLayerPreviewFrameRef.current)
       crossLayerPreviewFrameRef.current = null
     }
-    dragSnapshotRef.current = null
+    if (dragActiveRef.current) {
+      useSessionStore.getState().cancelTransaction()
+      dragActiveRef.current = false
+    }
     crossLayerDragRef.current = null
     pendingCrossLayerDeltaRef.current = null
   }, [])

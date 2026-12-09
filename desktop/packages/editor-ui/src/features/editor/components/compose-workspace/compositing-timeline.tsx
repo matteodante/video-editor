@@ -18,7 +18,7 @@ import { useClipboardStore } from '@/shared/state/clipboard'
 import type { DirectLinkableProperty } from '@/types/keyframe'
 import type { TimelineItem, TimelineTrack } from '@/types/timeline'
 import { formatProjectFps } from '@/features/editor/deps/projects'
-import { addItemOnNewTrack, addItemsOnNewTracks, captureSnapshot, CompactNavigator, createDefaultControllerItem, createDefaultGradientItem, createDefaultShapeItem, createDefaultSolidColorItem, createTextTemplateItem, PropertyLinkPickWhipOverlay, getAnimatablePropertiesForItem, KEYFRAME_EDGE_INSET, moveItems, openComposition, resolveDroppedMediaEntriesFromPayload, setPropertyExpression, removePropertyExpression, setTracks, updateItem, useCompositionNavigationStore, useCompositionsStore, useItemsStore, useKeyframesStore, useKeyframeSelectionStore, useTimelineCommandStore, useTimelineSettingsStore, usePropertyLinkPickWhip, wouldCreateCompositionCycle } from '@/features/editor/deps/timeline-motion'
+import { addItemOnNewTrack, addItemsOnNewTracks, CompactNavigator, createDefaultControllerItem, createDefaultGradientItem, createDefaultShapeItem, createDefaultSolidColorItem, createTextTemplateItem, PropertyLinkPickWhipOverlay, getAnimatablePropertiesForItem, KEYFRAME_EDGE_INSET, moveItems, openComposition, resolveDroppedMediaEntriesFromPayload, setPropertyExpression, removePropertyExpression, setTracks, updateItem, useCompositionNavigationStore, useCompositionsStore, useItemsStore, useKeyframesStore, useKeyframeSelectionStore, useSessionStore, useTimelineSettingsStore, usePropertyLinkPickWhip, wouldCreateCompositionCycle } from '@/features/editor/deps/timeline-motion'
 import { clearSpanDragVisuals, clearSpanTrimVisuals, createMotionSpanDragCommands, createMotionSpanTrimCommands, type SpanDragState, type SpanTrimState } from './motion-span-interactions'
 import { createMotionRowReorderCommands, type RowReorderDragState } from './motion-row-reorder'
 import { advanceMotionScrubPan, createMotionTimeViewportController, formatFrameTime, normalizeMotionTimeViewport, resolveMotionFrameFromClientX, resolveMotionScrubFramePaint, resolveMotionScrubRelease, resolveMotionScrubReleaseBounds, type MotionTimeViewport, type MotionTimeViewportController } from './motion-time-viewport-controller'
@@ -826,22 +826,23 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
   const nudgeSelectionRetime = useCallback(
     (edge: 'start' | 'end', deltaFrames: number) => {
       if (!motionSelectionDragState || !motionSelectionTimeRange || deltaFrames === 0) return
-      const snapshot = captureSnapshot()
       const currentEdgeFrame =
         edge === 'start' ? motionSelectionTimeRange.startFrame : motionSelectionTimeRange.endFrame
-      applyMotionSelectionFrameUpdates(
-        buildMotionSelectionRetimeUpdates(
-          motionSelectionDragState,
-          itemById,
-          edge,
-          currentEdgeFrame + deltaFrames,
-          durationInFrames,
-        ),
+      useSessionStore.getState().execute(
+        { type: 'MOVE_KEYFRAME_GRAPH', payload: {} },
+        () => {
+          applyMotionSelectionFrameUpdates(
+            buildMotionSelectionRetimeUpdates(
+              motionSelectionDragState,
+              itemById,
+              edge,
+              currentEdgeFrame + deltaFrames,
+              durationInFrames,
+            ),
+          )
+          useTimelineSettingsStore.getState().markDirty()
+        },
       )
-      useTimelineCommandStore
-        .getState()
-        .addUndoEntry({ type: 'MOVE_KEYFRAME_GRAPH', payload: {} }, snapshot)
-      useTimelineSettingsStore.getState().markDirty()
     },
     [durationInFrames, itemById, motionSelectionDragState, motionSelectionTimeRange],
   )

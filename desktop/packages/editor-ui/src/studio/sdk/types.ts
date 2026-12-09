@@ -2888,7 +2888,7 @@ export interface ExportApi {
 export interface HistoryApi {
   /**
    * Undo up to `steps` entries and return how many were undone. Not an undo step.
-   * @mapsTo useTimelineCommandStore.undo (timeline-command-store.ts:154)
+   * @mapsTo useSessionStore.undo (session-store.ts)
    * @throws INVALID_ARGUMENT when `steps` is not a positive integer
    * @example studio.history.undo(2)
    */
@@ -2896,7 +2896,7 @@ export interface HistoryApi {
 
   /**
    * Redo up to `steps` entries and return how many were redone. Not an undo step.
-   * @mapsTo useTimelineCommandStore.redo (timeline-command-store.ts:178)
+   * @mapsTo useSessionStore.redo (session-store.ts)
    * @throws INVALID_ARGUMENT when `steps` is not a positive integer
    * @example studio.history.redo()
    */
@@ -2920,7 +2920,7 @@ export interface HistoryApi {
 
   /**
    * Label of the next entry `undo` would revert, or null. Not an undo step.
-   * @mapsTo useTimelineCommandStore.getUndoLabel (timeline-command-store.ts:220)
+   * @mapsTo useSessionStore.getUndoLabel (session-store.ts)
    * @throws Nothing
    * @example studio.history.undoLabel()
    */
@@ -2928,7 +2928,7 @@ export interface HistoryApi {
 
   /**
    * Label of the next entry `redo` would restore, or null. Not an undo step.
-   * @mapsTo useTimelineCommandStore.getRedoLabel (timeline-command-store.ts:227)
+   * @mapsTo useSessionStore.getRedoLabel (session-store.ts)
    * @throws Nothing
    * @example studio.history.redoLabel()
    */
@@ -2936,7 +2936,7 @@ export interface HistoryApi {
 
   /**
    * Drop the history of every editing context. Not an undo step.
-   * @mapsTo useTimelineCommandStore.clearHistory (timeline-command-store.ts:202)
+   * @mapsTo useSessionStore.clearHistory (session-store.ts)
    * @throws Nothing
    * @example studio.history.clear()
    */
@@ -2944,7 +2944,7 @@ export interface HistoryApi {
 
   /**
    * Number of entries that can be undone. Not an undo step.
-   * @mapsTo useTimelineCommandStore.undoStack
+   * @mapsTo useSessionStore.undoDepth
    * @throws Nothing
    * @example studio.history.depth()
    */
@@ -3244,7 +3244,7 @@ export interface Studio {
    * synchronous script wrapped here is one Ctrl+Z. `label` is the undo entry's
    * command type and follows `<NAMESPACE>_<METHOD>` in upper snake case, e.g.
    * `CLIPS_SPLIT` or `TRACKS_REMOVE`.
-   * @mapsTo captureSnapshot / restoreSnapshot / addUndoEntry (design §4.4)
+   * @mapsTo useSessionStore.beginTransaction / commitTransaction / rollbackTransaction
    * @throws INTERNAL when `fn` throws a non-`StudioError` (a `StudioError` is rethrown as it is)
    * @example const { value, changes } = studio.transaction('two cuts', s => s.clips.split('c1', 120))
    */

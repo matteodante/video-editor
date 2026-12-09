@@ -4,7 +4,7 @@ import type { ItemKeyframes } from '@/types/keyframe'
 import { createLogger } from '@/shared/logging/logger'
 import { withPerfMeasure } from '@/shared/logging/perf-marks'
 import { emitDomainEvent } from '@/shared/utils/domain-events'
-import { useTimelineCommandStore } from '../timeline-command-store'
+import { useSessionStore } from '../session-store'
 import { useItemsStore } from '../items-store'
 import { useTransitionsStore } from '../transitions-store'
 import { useTimelineSettingsStore } from '../timeline-settings-store'
@@ -20,7 +20,7 @@ export function getLogger() {
 
 export function execute<T>(type: string, action: () => T, payload?: Record<string, unknown>): T {
   return withPerfMeasure(`tl.action.${type}`, () =>
-    useTimelineCommandStore.getState().execute({ type, payload }, action),
+    useSessionStore.getState().execute({ type, payload }, action),
   )
 }
 

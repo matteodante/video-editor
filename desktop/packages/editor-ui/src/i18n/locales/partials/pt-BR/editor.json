@@ -1066,6 +1066,12 @@
       "opening": "{{clip}}: aguardando {{stage}}…",
       "failed": "{{message}}",
       "retry": "Tentar novamente"
+    },
+    "recovery": {
+      "title": "Recuperar edições não salvas?",
+      "description": "Encontradas {{count}} edições não salvas no diário da sessão anterior. Recuperá-las ou descartar e abrir o último projeto salvo?",
+      "recover": "Recuperar",
+      "discard": "Descartar"
     }
   }
 }

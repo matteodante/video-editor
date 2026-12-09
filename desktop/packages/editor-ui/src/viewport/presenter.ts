@@ -599,6 +599,10 @@ struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f }
           for (const picture of drawing) picture.close()
           drawing.clear()
           shown?.destroy()
+          shown = null
+          try {
+            context.unconfigure()
+          } catch {}
           device.destroy()
           post({ type: 'closed' })
         }

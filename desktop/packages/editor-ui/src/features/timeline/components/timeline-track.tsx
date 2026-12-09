@@ -11,7 +11,7 @@ import type {
 import type { MediaMetadata } from '@/types/storage'
 import { TransitionItem } from './transition-item'
 import { useTimelineSettingsStore } from '../stores/timeline-settings-store'
-import { addItem, addItems, closeGapAtPosition, setTracks } from '../stores/timeline-actions'
+import { addItem, addItems, closeGapAtPosition, setTracks } from '../stores/actions'
 import {
   registerTrackDropGhostOverlay,
   useTrackDropPreviewStore,

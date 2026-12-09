@@ -1,7 +1,7 @@
 import { useCallback } from 'react'
 import type { TimelineTrack } from '@/types/timeline'
 import { useItemsStore } from '../stores/items-store'
-import { setTracks } from '../stores/timeline-actions'
+import { setTracks } from '../stores/actions'
 import { getTrackKind } from '@/features/timeline/utils/classic-tracks'
 import { isTrackSyncLockActive } from '../utils/track-sync-lock'
 import { emitUiSound } from '@/shared/ui/ui-sound'

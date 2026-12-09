@@ -1,9 +1,8 @@
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { flushSync } from 'react-dom'
 import {
-  captureSnapshot,
   useKeyframesStore,
-  useTimelineCommandStore,
+  useSessionStore,
   useTimelineSettingsStore,
 } from '@/features/editor/deps/timeline-motion'
 import type {
@@ -25,7 +24,6 @@ export interface MotionSelectionRetimeDragState {
   initialEdgeFrame: number
   selection: MotionSelectionDragState
   itemById: Record<string, TimelineItem>
-  snapshot: ReturnType<typeof captureSnapshot>
   hasMoved: boolean
   lastUpdates: MotionSelectionFrameUpdates | null
   keyframeVisuals: MotionSelectionRetimeKeyframeVisual[]
@@ -509,6 +507,7 @@ export function createMotionSelectionRetimeCommands(input: {
     event.stopPropagation()
     const rect = ruler.getBoundingClientRect()
     const scrollArea = deps.getScrollArea()
+    useSessionStore.getState().beginTransaction()
     dragRef.current = {
       pointerId: event.pointerId,
       edge,
@@ -518,7 +517,6 @@ export function createMotionSelectionRetimeCommands(input: {
         edge === 'start' ? deps.selectionTimeRange.startFrame : deps.selectionTimeRange.endFrame,
       selection: deps.selection,
       itemById: deps.itemById,
-      snapshot: captureSnapshot(),
       hasMoved: false,
       lastUpdates: null,
       keyframeVisuals: captureMotionSelectionRetimeKeyframeVisuals(
@@ -559,13 +557,14 @@ export function createMotionSelectionRetimeCommands(input: {
       if (updates && hasMotionSelectionRetimeChanges(drag, updates)) {
         flushSync(() => applyMotionSelectionFrameUpdates(updates))
         restoreMotionSelectionRetimeVisuals(drag, false)
-        useTimelineCommandStore
-          .getState()
-          .addUndoEntry({ type: 'MOVE_KEYFRAME_GRAPH', payload: {} }, drag.snapshot)
+        useSessionStore.getState().commitTransaction({ type: 'MOVE_KEYFRAME_GRAPH', payload: {} })
         useTimelineSettingsStore.getState().markDirty()
       } else {
+        useSessionStore.getState().cancelTransaction()
         restoreMotionSelectionRetimeVisuals(drag, true)
       }
+    } else {
+      useSessionStore.getState().cancelTransaction()
     }
     pendingFrameRef.current = null
     dragRef.current = null
@@ -581,6 +580,7 @@ export function createMotionSelectionRetimeCommands(input: {
       animationFrameRef.current = null
     }
     pendingFrameRef.current = null
+    useSessionStore.getState().cancelTransaction()
     restoreMotionSelectionRetimeVisuals(drag, true)
     dragRef.current = null
   }

@@ -2,7 +2,7 @@ import { useState, useCallback, useEffect, useMemo, useRef, memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { useMarkersStore } from '../stores/markers-store'
-import { updateMarker } from '../stores/timeline-actions'
+import { updateMarker } from '../stores/actions'
 import { useSelectionStore } from '@/shared/state/selection'
 
 import { useTimelineCommittedZoomContext } from '../contexts/timeline-zoom-context'

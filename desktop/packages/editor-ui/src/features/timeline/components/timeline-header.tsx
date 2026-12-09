@@ -40,9 +40,9 @@ import {
   removeMarker,
   toggleAudioSkimming,
   toggleSnap,
-} from '../stores/timeline-actions'
+} from '../stores/actions'
 import { useInOutPoints } from '../hooks/use-in-out-points'
-import { useTimelineCommandStore } from '../stores/timeline-command-store'
+import { useSessionStore } from '../stores/session-store'
 import { useZoomStore } from '../stores/zoom-store'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { useEditorStore } from '@/shared/state/editor'
@@ -456,10 +456,10 @@ export const TimelineHeader = memo(function TimelineHeader({
   const clearSelection = useSelectionStore((s) => s.clearSelection)
   const linkedSelectionEnabled = useEditorStore((s) => s.linkedSelectionEnabled)
   const setLinkedSelectionEnabled = useEditorStore((s) => s.setLinkedSelectionEnabled)
-  const canUndo = useTimelineCommandStore((s) => s.canUndo)
-  const canRedo = useTimelineCommandStore((s) => s.canRedo)
-  const undoLabel = useTimelineCommandStore((s) => s.getUndoLabel())
-  const redoLabel = useTimelineCommandStore((s) => s.getRedoLabel())
+  const canUndo = useSessionStore((s) => s.canUndo)
+  const canRedo = useSessionStore((s) => s.canRedo)
+  const undoLabel = useSessionStore((s) => s.undoLabel)
+  const redoLabel = useSessionStore((s) => s.redoLabel)
   const SlipSlideFlyoutIcon = activeTool === 'slide' ? BetweenHorizontalEnd : ArrowRightLeft
 
   const btnSize = {
@@ -468,11 +468,11 @@ export const TimelineHeader = memo(function TimelineHeader({
   } as const
 
   const handleUndo = () => {
-    useTimelineCommandStore.getState().undo()
+    void useSessionStore.getState().undo()
   }
 
   const handleRedo = () => {
-    useTimelineCommandStore.getState().redo()
+    void useSessionStore.getState().redo()
   }
 
   return (

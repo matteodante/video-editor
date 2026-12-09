@@ -22,8 +22,7 @@ import {
 import { useItemsStore } from '../items-store'
 import { useKeyframesStore, type KeyframeAddPayload } from '../keyframes-store'
 import { useTimelineSettingsStore } from '../timeline-settings-store'
-import { useTimelineCommandStore } from '../timeline-command-store'
-import { captureSnapshot } from '../commands/snapshot'
+import { useSessionStore } from '../session-store'
 import { canAddKeyframeAtFrame, getLogger } from './shared'
 
 export interface ApplyAnimationPresetResult {
@@ -186,7 +185,7 @@ export function applyAnimationPreset(
     }
   }
 
-  const beforeSnapshot = captureSnapshot()
+  useSessionStore.getState().beginTransaction()
   const applicationId = crypto.randomUUID()
   const source: AnimationKeyframeSource = {
     applicationId,
@@ -402,13 +401,11 @@ export function applyAnimationPreset(
 
   if (applied > 0 || addedEffects > 0 || appliedProcedural > 0) {
     useTimelineSettingsStore.getState().markDirty()
-    useTimelineCommandStore
+    useSessionStore
       .getState()
-      .addUndoEntry(
-        { type: 'APPLY_ANIMATION_PRESET', payload: { targetItemId, presetId: preset.id } },
-        beforeSnapshot,
-      )
+      .commitTransaction({ type: 'APPLY_ANIMATION_PRESET', payload: { targetItemId, presetId: preset.id } })
   } else {
+    useSessionStore.getState().cancelTransaction()
     getLogger().warn('applyAnimationPreset produced no animation', { targetItemId, skipped })
   }
 

@@ -4,7 +4,7 @@ import { useItemsStore } from '../../items-store'
 import { useKeyframesStore } from '../../keyframes-store'
 import { useTransitionsStore } from '../../transitions-store'
 import { useTimelineSettingsStore } from '../../timeline-settings-store'
-import { useTimelineCommandStore } from '../../timeline-command-store'
+import { useSessionStore } from '../../session-store'
 import { interpolatePropertyValue } from '@/features/keyframes/utils/interpolation'
 import { interpolateVectorPropertyValue } from '@/features/keyframes/utils/vector-interpolation'
 import { splitItem } from './split-actions'
@@ -53,7 +53,7 @@ describe('UI-3 split, start-trim (normal/ripple/rolling/slide), and join keyfram
     useItemsStore.getState().setItems([])
     useKeyframesStore.getState().setKeyframes([])
     useTransitionsStore.getState().setTransitions([])
-    useTimelineCommandStore.getState().clearHistory()
+    useSessionStore.getState().clearHistory()
   })
 
   it('preserves scalar keyframes, vector keyframes, links, and expressions across splitItem', () => {

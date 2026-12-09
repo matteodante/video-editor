@@ -1,7 +1,7 @@
 import { useHotkeys } from 'react-hotkeys-hook'
 import { HOTKEY_OPTIONS } from '@/config/hotkeys'
 import { usePlaybackStore } from '@/shared/state/playback'
-import { clearInOutPoints, setInPoint, setOutPoint } from '../../stores/timeline-actions'
+import { clearInOutPoints, setInPoint, setOutPoint } from '../../stores/actions'
 import { useResolvedHotkeys } from '@/features/timeline/deps/settings'
 
 function addShiftModifier(binding: string): string {

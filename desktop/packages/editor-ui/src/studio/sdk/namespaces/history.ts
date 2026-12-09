@@ -2,19 +2,17 @@
  * `studio.history`: the undo history of the active editing context (design
  * §4.2, §4.4).
  *
- * The history lives in the command store, one undo/redo stack pair per editing
- * context (`timeline-command-store.ts:39-42`, `:253`); the stacks the store
- * exposes are always the active context's. `undo` and `redo` drive the store's
- * own actions, which restore the snapshot captured before each command — there
- * are no inverse commands. They are never wrapped in `transaction`: the helper
- * puts the stacks back afterwards, which would make the step disappear.
+ * The history lives in Rust `Session` (mirrored as read-only depth/labels in
+ * `session-store.ts`), one undo/redo stack pair per editing context. `undo` and
+ * `redo` drive `useSessionStore` -> `HostBridge.session`. They are never wrapped
+ * in `transaction`.
  *
- * Labels are the ones the undo button shows: the store formats the top entry
- * with `formatTimelineCommandLabel` (`commands/labels.ts`), so an SDK entry
+ * Labels are the ones the undo button shows: `session-store.ts` formats the top
+ * entry with `formatTimelineCommandLabel` (`commands/labels.ts`), so an SDK entry
  * labelled `CLIPS_SPLIT` reads as `Clips Split`, exactly like the UI tooltip.
  */
 
-import { useTimelineCommandStore } from '@/features/timeline/stores/timeline-command-store'
+import { useSessionStore } from '@/features/timeline/stores/session-store'
 import { invalidArgumentError } from '../errors'
 import type { HistoryApi } from '../types'
 
@@ -47,7 +45,7 @@ function stepHistory(count: number, remaining: () => number, move: () => void): 
 }
 
 /**
- * The history namespace, over the command store.
+ * The history namespace, over Rust `Session` via `useSessionStore`.
  * @example createHistoryApi().depth()
  */
 export function createHistoryApi(): HistoryApi {
@@ -55,41 +53,45 @@ export function createHistoryApi(): HistoryApi {
     undo(steps = 1) {
       return stepHistory(
         requireSteps(steps, 'history.undo'),
-        () => useTimelineCommandStore.getState().undoStack.length,
-        () => useTimelineCommandStore.getState().undo(),
+        () => useSessionStore.getState().undoDepth,
+        () => {
+          void useSessionStore.getState().undo()
+        },
       )
     },
 
     redo(steps = 1) {
       return stepHistory(
         requireSteps(steps, 'history.redo'),
-        () => useTimelineCommandStore.getState().redoStack.length,
-        () => useTimelineCommandStore.getState().redo(),
+        () => useSessionStore.getState().redoDepth,
+        () => {
+          void useSessionStore.getState().redo()
+        },
       )
     },
 
     canUndo() {
-      return useTimelineCommandStore.getState().canUndo
+      return useSessionStore.getState().canUndo
     },
 
     canRedo() {
-      return useTimelineCommandStore.getState().canRedo
+      return useSessionStore.getState().canRedo
     },
 
     undoLabel() {
-      return useTimelineCommandStore.getState().getUndoLabel()
+      return useSessionStore.getState().getUndoLabel()
     },
 
     redoLabel() {
-      return useTimelineCommandStore.getState().getRedoLabel()
+      return useSessionStore.getState().getRedoLabel()
     },
 
     clear() {
-      useTimelineCommandStore.getState().clearHistory()
+      useSessionStore.getState().clearHistory()
     },
 
     depth() {
-      return useTimelineCommandStore.getState().undoStack.length
+      return useSessionStore.getState().undoDepth
     },
   }
 }

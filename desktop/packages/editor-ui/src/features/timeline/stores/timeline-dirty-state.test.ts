@@ -21,7 +21,8 @@ vi.mock('@/infrastructure/storage', () => ({
 }))
 
 import { useItemsStore } from './items-store'
-import { useTimelineCommandStore } from './timeline-command-store'
+import { useSessionStore } from './session-store'
+import { installTestSessionBridge } from '../test-helpers'
 import { useTimelineSettingsStore } from './timeline-settings-store'
 import { saveTimeline } from './timeline-persistence'
 import { execute } from './actions/shared'
@@ -68,24 +69,25 @@ describe('UI-2 dirty state on undo/redo, clear speed curve, and async saveTimeli
     useTimelineSettingsStore.getState().markClean()
     useItemsStore.getState().setTracks([makeTrack()])
     useItemsStore.getState().setItems([makeVideo()])
-    useTimelineCommandStore.getState().clearHistory()
+    useSessionStore.getState().clearHistory()
+    installTestSessionBridge()
   })
 
-  it('marks dirty on undo() and redo() after the project was saved clean', () => {
+  it('marks dirty on undo() and redo() after the project was saved clean', async () => {
     execute('MOVE_ITEM', () => {
       useItemsStore.getState()._moveItem('vid-1', 30)
     })
     useTimelineSettingsStore.getState().markClean()
     expect(useTimelineSettingsStore.getState().isDirty).toBe(false)
 
-    useTimelineCommandStore.getState().undo()
+    await useSessionStore.getState().undo()
     expect(useItemsStore.getState().itemById['vid-1']?.from).toBe(0)
     expect(useTimelineSettingsStore.getState().isDirty).toBe(true)
 
     useTimelineSettingsStore.getState().markClean()
     expect(useTimelineSettingsStore.getState().isDirty).toBe(false)
 
-    useTimelineCommandStore.getState().redo()
+    await useSessionStore.getState().redo()
     expect(useItemsStore.getState().itemById['vid-1']?.from).toBe(30)
     expect(useTimelineSettingsStore.getState().isDirty).toBe(true)
   })

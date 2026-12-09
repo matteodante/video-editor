@@ -9,7 +9,7 @@ import {
   moveItem,
   moveItems,
   moveItemsWithTrackChanges,
-} from '../stores/timeline-actions'
+} from '../stores/actions'
 import { useEditorStore } from '@/shared/state/editor'
 import { useSelectionStore } from '@/shared/state/selection'
 import {

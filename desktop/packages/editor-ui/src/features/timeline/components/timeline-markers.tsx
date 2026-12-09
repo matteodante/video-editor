@@ -2,7 +2,7 @@ import { useCallback, useRef, useState, useEffect, useMemo, memo } from 'react'
 
 import { useMarkersStore } from '../stores/markers-store'
 import { useTimelineSettingsStore } from '../stores/timeline-settings-store'
-import { markDirty } from '../stores/timeline-actions'
+import { markDirty } from '../stores/actions'
 import { setInOutPointsWithoutHistory } from '../stores/actions/marker-actions'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { usePreviewCacheStore } from '@/shared/state/preview-cache'

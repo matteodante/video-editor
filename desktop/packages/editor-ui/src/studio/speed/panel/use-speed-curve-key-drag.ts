@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SpeedCurve } from '@/studio/speed'
 import { useItemsStore } from '@/features/timeline/stores/items-store'
-import { captureSnapshot } from '@/features/timeline/stores/commands/snapshot'
-import { useTimelineCommandStore } from '@/features/timeline/stores/timeline-command-store'
+import { useSessionStore } from '@/features/timeline/stores/session-store'
 import { applySpeedCurve } from '../actions'
 import { clampCurveSpeed, curveOnItem, roundCurveSpeed, withKeyFrame, withKeySpeed } from './curve-on-item'
 import { plotYToSpeed } from './graph-geometry'
@@ -19,7 +18,6 @@ interface KeyDragState extends SpeedKeyDragStart {
   frame: number
   speed: number
   duration: number
-  before: ReturnType<typeof captureSnapshot>
 }
 
 function curvesEqual(left: SpeedCurve, right: SpeedCurve): boolean {
@@ -58,12 +56,12 @@ export function useSpeedCurveKeyDrag({
       const curve = curveOnItem(item)
       const key = curve.keys[start.index]
       if (!key) return
+      useSessionStore.getState().beginTransaction()
       dragRef.current = {
         ...start,
         frame: key.frame,
         speed: key.speed,
         duration: Math.max(1, Math.round(item.durationInFrames)),
-        before: captureSnapshot(),
       }
       setDraggingIndex(start.index)
     },
@@ -78,9 +76,9 @@ export function useSpeedCurveKeyDrag({
       if (!drag) return
       dragRef.current = null
       setDraggingIndex(null)
-      useTimelineCommandStore
+      useSessionStore
         .getState()
-        .addUndoEntry({ type: 'SET_SPEED_CURVE', payload: { id: itemId } }, drag.before)
+        .commitTransaction({ type: 'SET_SPEED_CURVE', payload: { id: itemId } })
     }
 
     const handleMove = (event: PointerEvent) => {

@@ -1,7 +1,7 @@
 import { useMemo, useRef, useEffect, useLayoutEffect, useState, useCallback, memo } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { setScrollPosition } from '../stores/timeline-actions'
+import { setScrollPosition } from '../stores/actions'
 import { useItemsStore } from '../stores/items-store'
 import { selectItemIds } from '../stores/items-store-indexes'
 import { useTimelineSettingsStore } from '../stores/timeline-settings-store'

@@ -1066,6 +1066,12 @@
       "opening": "{{clip}} : en attente de {{stage}}…",
       "failed": "{{message}}",
       "retry": "Réessayer"
+    },
+    "recovery": {
+      "title": "Récupérer les modifications non enregistrées ?",
+      "description": "{{count}} modification(s) non enregistrée(s) trouvée(s) dans le journal de la session précédente. Les récupérer ou les ignorer et ouvrir le dernier projet enregistré ?",
+      "recover": "Récupérer",
+      "discard": "Ignorer"
     }
   }
 }

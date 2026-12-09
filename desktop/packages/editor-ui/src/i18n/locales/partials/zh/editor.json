@@ -1066,6 +1066,12 @@
       "opening": "{{clip}}：正在等待{{stage}}…",
       "failed": "{{message}}",
       "retry": "重试"
+    },
+    "recovery": {
+      "title": "是否恢复未保存的编辑？",
+      "description": "在上一次会话日志中发现 {{count}} 项未保存的编辑。要恢复这些编辑，还是放弃并打开上次保存的项目？",
+      "recover": "恢复",
+      "discard": "放弃"
     }
   }
 }

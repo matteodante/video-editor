@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import i18n from 'i18next'
 import { createLogger } from '@/shared/logging/logger'
-import { useTimelineCommandStore } from '@/features/timeline/stores/timeline-command-store'
+import { useSessionStore } from '@/features/timeline/stores/session-store'
 import {
   createAgentActivityNotice,
   type NoticePhase,
@@ -39,7 +39,7 @@ const pageToast: NoticeToast = {
 export function AgentActivityNotice(): null {
   useEffect(() => {
     const notice = createAgentActivityNotice({
-      store: useTimelineCommandStore,
+      store: useSessionStore,
       toast: pageToast,
       message: agentNoticeMessage,
     })

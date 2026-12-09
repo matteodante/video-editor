@@ -1066,6 +1066,12 @@
       "opening": "{{clip}}: in attesa di {{stage}}…",
       "failed": "{{message}}",
       "retry": "Riprova"
+    },
+    "recovery": {
+      "title": "Recuperare le modifiche non salvate?",
+      "description": "Trovate {{count}} modifiche non salvate dal journal della sessione precedente. Recuperarle o scartarle e aprire l’ultimo progetto salvato?",
+      "recover": "Recupera",
+      "discard": "Scarta"
     }
   }
 }
