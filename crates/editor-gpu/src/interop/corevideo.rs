@@ -102,7 +102,7 @@ pub fn device_allocated_bytes(device: &wgpu::Device) -> Option<u64> {
 pub fn device_recommended_working_set(device: &wgpu::Device) -> Option<u64> {
     // SAFETY: the raw device is only read.
     let hal = unsafe { device.as_hal::<Metal>() }?;
-    Some(hal.raw_device().recommendedMaxWorkingSetSize() as u64)
+    Some(hal.raw_device().recommendedMaxWorkingSetSize())
 }
 
 pub struct CoreVideoImporter {
