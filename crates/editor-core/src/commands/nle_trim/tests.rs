@@ -1,0 +1,1116 @@
+use super::*;
+use crate::commands::normalize_command_json;
+use crate::session::Session;
+use crate::timeline::video::source_frame;
+
+const FPS: f64 = 30.0;
+
+fn doc(items: &[String], attachments: &str) -> String {
+    let tracks = ["v1", "v2", "v3", "a1", "a2"]
+        .iter()
+        .enumerate()
+        .map(|(i, id)| {
+            format!(
+                r#"{{"id": "{id}", "kind": "video", "visible": true, "solo": false, "order": {i}, "items": []}}"#
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let attachments = if attachments.is_empty() {
+        r#""transitions": [], "keyframes": []"#
+    } else {
+        attachments
+    };
+    format!(
+        r##"{{"schemaVersion": "2.1", "id": "p", "name": "p",
+            "metadata": {{"width": 1280, "height": 720, "fps": 30, "backgroundColor": "#101010"}},
+            "timeline": {{"tracks": [{tracks}], "items": [{items}], {attachments}, "compositions": []}}}}"##,
+        items = items.join(", ")
+    )
+}
+
+fn image(id: &str, track: &str, from: i64, frames: i64) -> String {
+    format!(
+        r#"{{"id": "{id}", "trackId": "{track}", "from": {from}, "durationInFrames": {frames},
+            "type": "image", "mediaId": "mi", "sourceWidth": 1280, "sourceHeight": 720}}"#
+    )
+}
+
+fn video(
+    id: &str,
+    track: &str,
+    from: i64,
+    frames: i64,
+    source_start: i64,
+    fps: f64,
+    length: i64,
+) -> String {
+    format!(
+        r#"{{"id": "{id}", "trackId": "{track}", "from": {from}, "durationInFrames": {frames},
+            "type": "video", "mediaId": "mv", "sourceWidth": 1280, "sourceHeight": 720,
+            "sourceStart": {source_start}, "sourceFps": {fps}, "sourceDuration": {length}}}"#
+    )
+}
+
+fn audio(id: &str, track: &str, from: i64, frames: i64, source_start: i64, fps: f64) -> String {
+    format!(
+        r#"{{"id": "{id}", "trackId": "{track}", "from": {from}, "durationInFrames": {frames},
+            "type": "audio", "mediaId": "mv", "sourceStart": {source_start}, "sourceFps": {fps}}}"#
+    )
+}
+
+fn session(items: &[String]) -> Session {
+    Session::from_json(&doc(items, ""), 1).expect("test project parses")
+}
+
+fn strings(values: &[&str]) -> Vec<String> {
+    values.iter().map(|v| (*v).to_owned()).collect()
+}
+
+/// Applies `cmd`, then proves the edit survives a save, undoes to the exact
+/// previous document and redoes to the exact edited one.
+fn run(s: &mut Session, cmd: Command) -> SessionDelta {
+    let before = s.to_json().expect("serialize before");
+    let delta = s.apply(cmd, None).expect("command applies");
+    let after = s.to_json().expect("serialize after");
+    assert_eq!(
+        &Project::parse(&after).expect("edited document parses"),
+        s.project(),
+        "the edited project must read back unchanged"
+    );
+    let undo = s.undo(None).expect("undo");
+    assert_eq!(
+        s.to_json().expect("serialize undo"),
+        before,
+        "undo restores the document"
+    );
+    assert_eq!(undo.affected_item_ids, delta.affected_item_ids);
+    s.redo(None).expect("redo");
+    assert_eq!(
+        s.to_json().expect("serialize redo"),
+        after,
+        "redo replays the edit"
+    );
+    delta
+}
+
+/// Applies `cmd`, expects a rejection, and proves nothing changed.
+fn refuse(s: &mut Session, cmd: Command) -> SessionError {
+    let before = s.to_json().expect("serialize before");
+    let depth = s.undo_depth(None);
+    let err = s.apply(cmd, None).expect_err("command must be rejected");
+    assert_eq!(
+        s.to_json().expect("serialize after"),
+        before,
+        "a rejected command changes nothing"
+    );
+    assert_eq!(
+        s.undo_depth(None),
+        depth,
+        "a rejected command adds no undo step"
+    );
+    err
+}
+
+fn spans(s: &Session, track: &str) -> Vec<(String, i64, i64)> {
+    let tl = &s.project().timeline;
+    let mut out: Vec<(String, i64, i64)> = Vec::new();
+    let mut add = |id: &str, item_track: &str, from: i64, frames: i64| {
+        if item_track == track {
+            out.push((id.to_owned(), from, from + frames));
+        }
+    };
+    for i in &tl.layers {
+        add(&i.id, &i.track_id, i.from, i.duration_in_frames);
+    }
+    for i in &tl.masks {
+        add(&i.id, &i.track_id, i.from, i.duration_in_frames);
+    }
+    for i in &tl.controllers {
+        add(&i.id, &i.track_id, i.from, i.duration_in_frames);
+    }
+    for i in &tl.adjustments {
+        add(&i.id, &i.track_id, i.from, i.duration_in_frames);
+    }
+    for i in &tl.audio {
+        add(&i.id, &i.track_id, i.from, i.duration_in_frames);
+    }
+    out.sort_by(|a, b| (a.1, &a.0).cmp(&(b.1, &b.0)));
+    out
+}
+
+fn at(id: &str, from: i64, end: i64) -> (String, i64, i64) {
+    (id.to_owned(), from, end)
+}
+
+fn clip<'a>(s: &'a Session, id: &str) -> &'a VideoClip {
+    let layer = s
+        .project()
+        .timeline
+        .layers
+        .iter()
+        .find(|l| l.id == id)
+        .unwrap_or_else(|| panic!("no layer `{id}`"));
+    match &layer.content {
+        Content::Video { clip, .. } => clip,
+        other => panic!("`{id}` is not a video: {other:?}"),
+    }
+}
+
+fn embedded_muted(s: &Session, id: &str) -> bool {
+    let layer = s.project().timeline.layers.iter().find(|l| l.id == id);
+    match layer.map(|l| &l.content) {
+        Some(Content::Video { embedded_audio, .. }) => embedded_audio.muted,
+        other => panic!("`{id}` is not a video: {other:?}"),
+    }
+}
+
+/// The source frame shown at each timeline frame of video `id`.
+fn shown(s: &Session, id: &str) -> Vec<(i64, i64)> {
+    let c = clip(s, id);
+    (c.from..c.from + c.duration_in_frames as i64)
+        .map(|f| (f, source_frame(c, f, FPS)))
+        .collect()
+}
+
+fn source_at(s: &Session, id: &str, frame: i64) -> i64 {
+    source_frame(clip(s, id), frame, FPS)
+}
+
+fn audio_item<'a>(s: &'a Session, id: &str) -> &'a AudioItem {
+    s.project()
+        .timeline
+        .audio
+        .iter()
+        .find(|a| a.id == id)
+        .unwrap_or_else(|| panic!("no audio item `{id}`"))
+}
+
+fn image_source(source_in: Option<i64>, source_out: Option<i64>) -> EditSource {
+    EditSource {
+        media_id: "mi".into(),
+        kind: EditSourceKind::Image,
+        source_in,
+        source_out,
+        source_fps: None,
+        source_duration: None,
+        source_size: Some((1280.0, 720.0)),
+        has_audio: false,
+    }
+}
+
+fn video_source(source_in: i64, source_out: i64, fps: f64) -> EditSource {
+    EditSource {
+        media_id: "mv".into(),
+        kind: EditSourceKind::Video,
+        source_in: Some(source_in),
+        source_out: Some(source_out),
+        source_fps: Some(fps),
+        source_duration: Some(1000.0),
+        source_size: Some((1280.0, 720.0)),
+        has_audio: true,
+    }
+}
+
+#[derive(Default)]
+struct Edit {
+    record_in: Option<i64>,
+    record_out: Option<i64>,
+    fit: Option<FitMode>,
+    video: Option<(&'static str, &'static str)>,
+    audio: Option<(&'static str, &'static str)>,
+    sync: Vec<&'static str>,
+    locked: Vec<&'static str>,
+    split_ids: Vec<(&'static str, &'static str)>,
+}
+
+impl Edit {
+    fn at(record_in: i64) -> Self {
+        Self {
+            record_in: Some(record_in),
+            ..Self::default()
+        }
+    }
+
+    fn on_video(mut self, track: &'static str, id: &'static str) -> Self {
+        self.video = Some((track, id));
+        self
+    }
+
+    fn split_ids(&self) -> BTreeMap<String, String> {
+        self.split_ids
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect()
+    }
+
+    fn args(self, source: EditSource) -> Box<EditArgs> {
+        Box::new(EditArgs {
+            composition_id: None,
+            source,
+            record_in: self.record_in,
+            record_out: self.record_out,
+            fit: self.fit,
+            video_track_id: self.video.map(|v| v.0.to_owned()),
+            audio_track_id: self.audio.map(|a| a.0.to_owned()),
+            video_item_id: self.video.map(|v| v.1.to_owned()),
+            audio_item_id: self.audio.map(|a| a.1.to_owned()),
+            sync_locked_track_ids: strings(&self.sync),
+            locked_track_ids: strings(&self.locked),
+            split_ids: self.split_ids(),
+        })
+    }
+
+    fn insert(self, source: EditSource) -> Command {
+        Command::InsertEdit(self.args(source))
+    }
+
+    fn overwrite(self, source: EditSource) -> Command {
+        Command::OverwriteEdit(self.args(source))
+    }
+}
+
+fn ripple(item: &str, edge: TrimEdge, delta: i64, linked: &[&str], sync: &[&str]) -> Command {
+    Command::RippleTrim {
+        composition_id: None,
+        item_id: item.into(),
+        edge,
+        delta,
+        linked_item_ids: strings(linked),
+        sync_locked_track_ids: strings(sync),
+        locked_track_ids: Vec::new(),
+        split_ids: BTreeMap::new(),
+        media_durations: BTreeMap::new(),
+    }
+}
+
+fn roll(left: &str, right: &str, delta: i64, linked: &[(&str, &str)]) -> Command {
+    Command::RollTrim {
+        composition_id: None,
+        left_item_id: left.into(),
+        right_item_id: right.into(),
+        delta,
+        linked_edits: linked
+            .iter()
+            .map(|(l, r)| RollPair {
+                left_item_id: (*l).to_owned(),
+                right_item_id: (*r).to_owned(),
+            })
+            .collect(),
+        locked_track_ids: Vec::new(),
+        media_durations: BTreeMap::new(),
+    }
+}
+
+fn slip(item: &str, delta: i64, linked: &[&str]) -> Command {
+    Command::SlipTrim {
+        composition_id: None,
+        item_id: item.into(),
+        delta,
+        linked_item_ids: strings(linked),
+        locked_track_ids: Vec::new(),
+        media_durations: BTreeMap::new(),
+    }
+}
+
+fn slide(item: &str, delta: i64, linked: &[&str]) -> Command {
+    Command::SlideTrim {
+        composition_id: None,
+        item_id: item.into(),
+        delta,
+        linked_item_ids: strings(linked),
+        locked_track_ids: Vec::new(),
+        media_durations: BTreeMap::new(),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Edit points
+// ---------------------------------------------------------------------------
+
+fn same_rate(length: Option<i64>) -> EditMedia {
+    EditMedia {
+        ratio: frac(1),
+        length,
+        timed: true,
+    }
+}
+
+fn film_in_30(length: Option<i64>) -> EditMedia {
+    EditMedia {
+        ratio: Fraction::new(24, 30),
+        length,
+        timed: true,
+    }
+}
+
+fn points(si: Option<i64>, so: Option<i64>, ri: Option<i64>, ro: Option<i64>) -> EditPoints {
+    EditPoints {
+        source_in: si,
+        source_out: so,
+        record_in: ri,
+        record_out: ro,
+    }
+}
+
+#[test]
+fn every_combination_of_consistent_marks_resolves_to_the_same_edit() {
+    // Source 10..40 and record 100..130 describe one 30-frame edit at the same rate.
+    let marks = [Some(10), Some(40), Some(100), Some(130)];
+    for mask in 0u8..16 {
+        let pick = |bit: u8| marks[usize::from(bit)].filter(|_| mask & (1 << bit) != 0);
+        let p = points(pick(0), pick(1), pick(2), pick(3));
+        let given = mask.count_ones();
+        let result = resolve_edit_points(&p, None, &same_rate(Some(1000)));
+        if given < 3 {
+            assert!(
+                matches!(result, Err(SessionError::Invalid { .. })),
+                "{given} marks ({p:?}) must be refused, got {result:?}"
+            );
+        } else {
+            assert_eq!(
+                result.expect("three or four consistent marks resolve"),
+                ResolvedEdit {
+                    source_start: frac(10),
+                    record_in: 100,
+                    frames: 30,
+                    speed: 1.0
+                },
+                "marks {p:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn source_ranges_at_another_rate_round_to_whole_timeline_frames() {
+    // 10 film frames last 12.5 frames at 30 fps; halves round up.
+    let three = resolve_edit_points(
+        &points(Some(0), Some(10), Some(0), None),
+        None,
+        &film_in_30(None),
+    )
+    .expect("three-point");
+    assert_eq!((three.record_in, three.frames), (0, 13));
+    let backtimed = resolve_edit_points(
+        &points(Some(0), Some(10), None, Some(50)),
+        None,
+        &film_in_30(None),
+    )
+    .expect("backtimed from record_out");
+    assert_eq!((backtimed.record_in, backtimed.frames), (37, 13));
+    let from_out = resolve_edit_points(
+        &points(None, Some(20), Some(0), Some(13)),
+        None,
+        &film_in_30(None),
+    )
+    .expect("backtimed from source_out");
+    // 13 timeline frames consume 10.4 film frames, so the clip starts at 20 - 10.4.
+    assert_eq!(from_out.source_start, Fraction::new(48, 5));
+    assert!(matches!(
+        resolve_edit_points(
+            &points(None, Some(10), Some(0), Some(13)),
+            None,
+            &film_in_30(None)
+        ),
+        Err(SessionError::Invalid { .. })
+    ));
+}
+
+#[test]
+fn four_point_edits_with_unequal_ranges_follow_the_fit_mode() {
+    let p = points(Some(0), Some(10), Some(0), Some(20));
+    assert!(matches!(
+        resolve_edit_points(&p, None, &film_in_30(Some(1000))),
+        Err(SessionError::Invalid { .. })
+    ));
+    let trim = resolve_edit_points(&p, Some(FitMode::Trim), &film_in_30(Some(1000))).expect("trim");
+    assert_eq!(
+        trim,
+        ResolvedEdit {
+            source_start: frac(0),
+            record_in: 0,
+            frames: 20,
+            speed: 1.0
+        }
+    );
+    let fill = resolve_edit_points(&p, Some(FitMode::FitToFill), &film_in_30(Some(1000)))
+        .expect("fit to fill");
+    // 10 film frames over 20 frames at 30 fps: 10 / (20 * 24/30) = 0.625.
+    assert_eq!((fill.frames, fill.speed), (20, 0.625));
+    let too_fast = points(Some(0), Some(1000), Some(0), Some(10));
+    assert!(matches!(
+        resolve_edit_points(&too_fast, Some(FitMode::FitToFill), &same_rate(Some(1000))),
+        Err(SessionError::Invalid { .. })
+    ));
+    let still = EditMedia {
+        ratio: frac(1),
+        length: None,
+        timed: false,
+    };
+    let held = resolve_edit_points(&points(Some(0), Some(30), Some(5), Some(55)), None, &still)
+        .expect("a still fills the record range");
+    assert_eq!((held.record_in, held.frames), (5, 50));
+}
+
+#[test]
+fn edits_that_leave_the_media_or_the_timeline_are_refused() {
+    let past_end = points(Some(990), None, Some(0), Some(20));
+    assert!(matches!(
+        resolve_edit_points(&past_end, None, &same_rate(Some(1000))),
+        Err(SessionError::Invalid { .. })
+    ));
+    let before_zero = points(Some(0), Some(30), None, Some(10));
+    assert!(matches!(
+        resolve_edit_points(&before_zero, None, &same_rate(None)),
+        Err(SessionError::Invalid { .. })
+    ));
+    let reversed = points(Some(30), Some(10), Some(0), None);
+    assert!(matches!(
+        resolve_edit_points(&reversed, None, &same_rate(None)),
+        Err(SessionError::Invalid { .. })
+    ));
+}
+
+// ---------------------------------------------------------------------------
+// Insert and overwrite
+// ---------------------------------------------------------------------------
+
+#[test]
+fn insert_splits_the_straddler_and_pushes_later_items_on_the_target() {
+    let mut s = session(&[
+        image("a", "v1", 0, 100),
+        image("b", "v1", 100, 100),
+        image("c", "v2", 0, 300),
+    ]);
+    let delta = run(
+        &mut s,
+        Edit::at(50)
+            .on_video("v1", "new")
+            .insert(image_source(Some(0), Some(30))),
+    );
+    assert_eq!(
+        spans(&s, "v1"),
+        vec![
+            at("a", 0, 50),
+            at("new", 50, 80),
+            at("a-r", 80, 130),
+            at("b", 130, 230)
+        ]
+    );
+    assert_eq!(
+        spans(&s, "v2"),
+        vec![at("c", 0, 300)],
+        "untargeted track stays"
+    );
+    let mut ids = delta.affected_item_ids.clone();
+    ids.sort();
+    assert_eq!(ids, strings(&["a", "a-r", "b", "new"]));
+    assert_eq!(delta.affected_frame_ranges, vec![(0, 230)]);
+    assert_eq!(delta.changes, vec![ChangeKind::Items]);
+}
+
+#[test]
+fn insert_moves_sync_locked_tracks_and_leaves_locked_and_other_tracks() {
+    let mut s = session(&[
+        image("a", "v1", 0, 100),
+        image("s", "v2", 40, 100),
+        image("l", "v3", 40, 100),
+        image("o", "a1", 40, 100),
+    ]);
+    let cmd = Edit {
+        sync: vec!["v2", "v3"],
+        locked: vec!["v3"],
+        ..Edit::at(60).on_video("v1", "new")
+    }
+    .insert(image_source(Some(0), Some(20)));
+    run(&mut s, cmd);
+    assert_eq!(
+        spans(&s, "v1"),
+        vec![at("a", 0, 60), at("new", 60, 80), at("a-r", 80, 120)]
+    );
+    assert_eq!(spans(&s, "v2"), vec![at("s", 40, 60), at("s-r", 80, 160)]);
+    assert_eq!(
+        spans(&s, "v3"),
+        vec![at("l", 40, 140)],
+        "locked track stays"
+    );
+    assert_eq!(
+        spans(&s, "a1"),
+        vec![at("o", 40, 140)],
+        "track without sync lock stays"
+    );
+}
+
+#[test]
+fn insert_of_a_video_with_audio_creates_a_linked_pair_and_mutes_the_embedded_audio() {
+    let mut s = session(&[]);
+    let cmd = Edit {
+        audio: Some(("a1", "na")),
+        ..Edit::at(10).on_video("v1", "nv")
+    }
+    .insert(video_source(100, 160, 30.0));
+    run(&mut s, cmd);
+    assert_eq!(spans(&s, "v1"), vec![at("nv", 10, 70)]);
+    assert_eq!(spans(&s, "a1"), vec![at("na", 10, 70)]);
+    let frames: Vec<i64> = shown(&s, "nv").into_iter().map(|(_, src)| src).collect();
+    assert_eq!(frames, (100..160).collect::<Vec<_>>());
+    assert!(embedded_muted(&s, "nv"), "the audio item carries the sound");
+    let a = audio_item(&s, "na");
+    assert_eq!(
+        (a.source_start_exact, a.source_fps, a.speed),
+        (100.0, Some(30.0), 1.0)
+    );
+
+    let mut alone = session(&[]);
+    run(
+        &mut alone,
+        Edit::at(0)
+            .on_video("v1", "nv")
+            .insert(video_source(100, 160, 30.0)),
+    );
+    assert!(
+        !embedded_muted(&alone, "nv"),
+        "a video alone keeps its sound"
+    );
+}
+
+#[test]
+fn insert_at_another_source_rate_shows_every_marked_source_frame() {
+    let mut s = session(&[]);
+    run(
+        &mut s,
+        Edit::at(0)
+            .on_video("v1", "nv")
+            .insert(video_source(100, 110, 24.0)),
+    );
+    let frames: Vec<i64> = shown(&s, "nv").into_iter().map(|(_, src)| src).collect();
+    assert_eq!(frames.len(), 13);
+    let distinct: BTreeSet<i64> = frames.iter().copied().collect();
+    assert_eq!(distinct, (100..110).collect::<BTreeSet<_>>());
+    assert_eq!(clip(&s, "nv").timing.source_end, Some(110.0));
+}
+
+#[test]
+fn insert_names_split_halves_from_the_map_or_a_free_fallback() {
+    let mut s = session(&[
+        image("a", "v1", 0, 100),
+        image("a-r", "v2", 0, 10),
+        image("b", "v3", 0, 100),
+    ]);
+    let cmd = Edit {
+        sync: vec!["v3"],
+        split_ids: vec![("b", "b-right")],
+        ..Edit::at(50).on_video("v1", "new")
+    }
+    .insert(image_source(Some(0), Some(10)));
+    run(&mut s, cmd);
+    assert_eq!(
+        spans(&s, "v1"),
+        vec![at("a", 0, 50), at("new", 50, 60), at("a-r2", 60, 110)]
+    );
+    assert_eq!(
+        spans(&s, "v3"),
+        vec![at("b", 0, 50), at("b-right", 60, 110)]
+    );
+
+    let taken = Edit {
+        split_ids: vec![("a", "b")],
+        ..Edit::at(20).on_video("v1", "new2")
+    }
+    .insert(image_source(Some(0), Some(10)));
+    assert!(matches!(
+        refuse(&mut s, taken),
+        SessionError::Invalid { .. }
+    ));
+}
+
+#[test]
+fn insert_refuses_bad_targets_without_touching_the_timeline() {
+    let mut s = session(&[image("a", "v1", 0, 100)]);
+    let locked = Edit {
+        locked: vec!["v1"],
+        ..Edit::at(10).on_video("v1", "new")
+    }
+    .insert(image_source(Some(0), Some(10)));
+    assert!(matches!(
+        refuse(&mut s, locked),
+        SessionError::Invalid { .. }
+    ));
+    let audio_from_image = Edit {
+        audio: Some(("a1", "na")),
+        ..Edit::at(10)
+    }
+    .insert(image_source(Some(0), Some(10)));
+    assert!(matches!(
+        refuse(&mut s, audio_from_image),
+        SessionError::Invalid { .. }
+    ));
+    let existing_id = Edit::at(10)
+        .on_video("v1", "a")
+        .insert(image_source(Some(0), Some(10)));
+    assert!(matches!(
+        refuse(&mut s, existing_id),
+        SessionError::Invalid { .. }
+    ));
+    let missing_track = Edit::at(10)
+        .on_video("nope", "new")
+        .insert(image_source(Some(0), Some(10)));
+    assert!(matches!(
+        refuse(&mut s, missing_track),
+        SessionError::NotFound { .. }
+    ));
+    let two_points = Edit::at(10)
+        .on_video("v1", "new")
+        .insert(image_source(Some(0), None));
+    assert!(matches!(
+        refuse(&mut s, two_points),
+        SessionError::Invalid { .. }
+    ));
+    let no_target = Edit::at(10).insert(image_source(Some(0), Some(10)));
+    assert!(matches!(
+        refuse(&mut s, no_target),
+        SessionError::Invalid { .. }
+    ));
+}
+
+#[test]
+fn insert_refuses_to_cut_a_speed_curve_clip_on_a_sync_locked_track() {
+    let curve = r#"{"id": "c", "trackId": "v2", "from": 0, "durationInFrames": 100, "type": "video",
+        "mediaId": "mv", "sourceWidth": 1280, "sourceHeight": 720, "sourceStart": 0, "sourceFps": 30,
+        "sourceDuration": 1000, "embeddedAudioMuted": true,
+        "speedCurve": {"keys": [{"frame": 0, "speed": 2.0}, {"frame": 10, "speed": 0.5}]}}"#;
+    let mut s = session(&[image("a", "v1", 0, 100), curve.to_owned()]);
+    let cmd = Edit {
+        sync: vec!["v2"],
+        ..Edit::at(50).on_video("v1", "new")
+    }
+    .insert(image_source(Some(0), Some(10)));
+    assert!(matches!(refuse(&mut s, cmd), SessionError::Invalid { .. }));
+}
+
+#[test]
+fn overwrite_removes_trims_and_splits_on_the_target_only() {
+    let attachments = r#""transitions": [{"id": "tr", "type": "crossfade", "presentation": "fade",
+            "timing": "linear", "leftClipId": "y", "rightClipId": "z", "trackId": "v1",
+            "durationInFrames": 10}],
+        "keyframes": [{"itemId": "y", "lanes": [{"property": "opacity", "keyframes": [
+            {"id": "k0", "frame": 0, "value": 1, "easing": "linear"},
+            {"id": "k1", "frame": 30, "value": 0, "easing": "linear"}]}]}]"#;
+    let items = [
+        image("x", "v1", 0, 40),
+        image("y", "v1", 40, 60),
+        image("z", "v1", 100, 100),
+        video("w", "v1", 200, 60, 500, 30.0, 1000),
+        image("q", "v2", 0, 300),
+    ];
+    let mut s = Session::from_json(&doc(&items, attachments), 1).expect("parse");
+    let cmd = Edit {
+        record_out: Some(220),
+        ..Edit::at(30).on_video("v1", "new")
+    }
+    .overwrite(image_source(Some(0), None));
+    let delta = run(&mut s, cmd);
+    assert_eq!(
+        spans(&s, "v1"),
+        vec![at("x", 0, 30), at("new", 30, 220), at("w", 220, 260)]
+    );
+    assert_eq!(
+        source_at(&s, "w", 220),
+        520,
+        "the tail keeps its source frames"
+    );
+    assert_eq!(spans(&s, "v2"), vec![at("q", 0, 300)]);
+    assert!(s.project().timeline.transitions.is_empty());
+    assert!(!s.project().timeline.keyframes.contains_key("y"));
+    assert_eq!(
+        delta.changes,
+        vec![
+            ChangeKind::Items,
+            ChangeKind::Keyframes,
+            ChangeKind::Transitions
+        ]
+    );
+
+    let mut straddle = session(&[image("big", "v1", 0, 300), image("s", "v2", 0, 300)]);
+    run(
+        &mut straddle,
+        Edit {
+            record_out: Some(150),
+            sync: vec!["v2"],
+            ..Edit::at(100).on_video("v1", "new")
+        }
+        .overwrite(image_source(Some(0), None)),
+    );
+    assert_eq!(
+        spans(&straddle, "v1"),
+        vec![
+            at("big", 0, 100),
+            at("new", 100, 150),
+            at("big-r", 150, 300)
+        ]
+    );
+    assert_eq!(
+        spans(&straddle, "v2"),
+        vec![at("s", 0, 300)],
+        "an overwrite keeps the length of sync-locked tracks"
+    );
+}
+
+#[test]
+fn overwrite_and_insert_cuts_keep_every_source_frame_at_another_rate() {
+    for fps in [24.0, 23.976, 25.0] {
+        let mut s = session(&[video("a", "v1", 0, 100, 7, fps, 10_000)]);
+        let before = shown(&s, "a");
+        run(
+            &mut s,
+            Edit {
+                record_out: Some(13),
+                ..Edit::at(0).on_video("v1", "new")
+            }
+            .overwrite(image_source(Some(0), None)),
+        );
+        assert_eq!(
+            shown(&s, "a"),
+            before[13..].to_vec(),
+            "overwrite tail at {fps} fps"
+        );
+
+        let mut s = session(&[video("a", "v1", 0, 100, 7, fps, 10_000)]);
+        run(
+            &mut s,
+            Edit::at(37)
+                .on_video("v1", "new")
+                .insert(image_source(Some(0), Some(20))),
+        );
+        assert_eq!(
+            shown(&s, "a"),
+            before[..37].to_vec(),
+            "left half at {fps} fps"
+        );
+        let right: Vec<(i64, i64)> = before[37..].iter().map(|&(f, src)| (f + 20, src)).collect();
+        assert_eq!(shown(&s, "a-r"), right, "right half at {fps} fps");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Ripple
+// ---------------------------------------------------------------------------
+
+#[test]
+fn ripple_end_growth_pushes_later_items_and_opens_sync_locked_tracks() {
+    let mut s = session(&[
+        video("a", "v1", 0, 100, 0, 30.0, 1000),
+        image("b", "v1", 100, 50),
+        image("s", "v2", 50, 150),
+        image("o", "v3", 100, 100),
+    ]);
+    run(&mut s, ripple("a", TrimEdge::End, 20, &[], &["v2"]));
+    assert_eq!(spans(&s, "v1"), vec![at("a", 0, 120), at("b", 120, 170)]);
+    assert_eq!(spans(&s, "v2"), vec![at("s", 50, 100), at("s-r", 120, 220)]);
+    assert_eq!(spans(&s, "v3"), vec![at("o", 100, 200)]);
+}
+
+#[test]
+fn ripple_start_keeps_the_position_advances_the_source_and_closes_the_gap() {
+    let mut s = session(&[
+        video("a", "v1", 0, 100, 200, 30.0, 1000),
+        image("b", "v1", 100, 50),
+        image("s", "v2", 50, 150),
+    ]);
+    run(&mut s, ripple("a", TrimEdge::Start, 30, &[], &["v2"]));
+    assert_eq!(spans(&s, "v1"), vec![at("a", 0, 70), at("b", 70, 120)]);
+    assert_eq!(source_at(&s, "a", 0), 230);
+    assert_eq!(spans(&s, "v2"), vec![at("s", 50, 70), at("s-r", 70, 170)]);
+}
+
+#[test]
+fn ripple_start_keeps_every_source_frame_at_another_rate() {
+    let mut s = session(&[video("a", "v1", 0, 100, 7, 24.0, 10_000)]);
+    let before: Vec<i64> = shown(&s, "a").into_iter().map(|(_, src)| src).collect();
+    run(&mut s, ripple("a", TrimEdge::Start, 13, &[], &[]));
+    let after: Vec<i64> = shown(&s, "a").into_iter().map(|(_, src)| src).collect();
+    assert_eq!(after, before[13..].to_vec());
+}
+
+#[test]
+fn ripple_trims_linked_partners_alike_and_clamps_them_together() {
+    let mut s = session(&[
+        video("va", "v1", 0, 100, 0, 30.0, 110),
+        image("vb", "v1", 100, 50),
+        audio("aa", "a1", 0, 100, 0, 30.0),
+        image("ab", "a1", 100, 50),
+    ]);
+    run(&mut s, ripple("va", TrimEdge::End, 50, &["aa"], &[]));
+    assert_eq!(spans(&s, "v1"), vec![at("va", 0, 110), at("vb", 110, 160)]);
+    assert_eq!(spans(&s, "a1"), vec![at("aa", 0, 110), at("ab", 110, 160)]);
+}
+
+#[test]
+fn ripple_clamps_to_the_media_and_to_one_frame() {
+    let mut s = session(&[video("a", "v1", 0, 100, 10, 30.0, 1000)]);
+    run(&mut s, ripple("a", TrimEdge::Start, -50, &[], &[]));
+    assert_eq!(spans(&s, "v1"), vec![at("a", 0, 110)]);
+    assert_eq!(source_at(&s, "a", 0), 0);
+    assert!(matches!(
+        refuse(&mut s, ripple("a", TrimEdge::Start, -5, &[], &[])),
+        SessionError::Invalid { .. }
+    ));
+    run(&mut s, ripple("a", TrimEdge::End, -500, &[], &[]));
+    assert_eq!(spans(&s, "v1"), vec![at("a", 0, 1)]);
+
+    let mut a = session(&[audio("aa", "a1", 0, 100, 0, 30.0)]);
+    let bounded = Command::RippleTrim {
+        composition_id: None,
+        item_id: "aa".into(),
+        edge: TrimEdge::End,
+        delta: 100,
+        linked_item_ids: Vec::new(),
+        sync_locked_track_ids: Vec::new(),
+        locked_track_ids: Vec::new(),
+        split_ids: BTreeMap::new(),
+        media_durations: BTreeMap::from([("mv".to_owned(), 120.0)]),
+    };
+    run(&mut a, bounded);
+    assert_eq!(spans(&a, "a1"), vec![at("aa", 0, 120)]);
+}
+
+#[test]
+fn ripple_shrink_on_a_sync_locked_track_removes_the_range_and_closes_it() {
+    let mut s = session(&[
+        image("a", "v1", 0, 100),
+        image("gone", "v2", 80, 20),
+        image("head", "v2", 50, 30),
+        image("tail", "v2", 100, 50),
+    ]);
+    run(&mut s, ripple("a", TrimEdge::End, -30, &[], &["v2"]));
+    assert_eq!(spans(&s, "v1"), vec![at("a", 0, 70)]);
+    assert_eq!(
+        spans(&s, "v2"),
+        vec![at("head", 50, 70), at("tail", 70, 120)]
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Roll, slip, slide
+// ---------------------------------------------------------------------------
+
+#[test]
+fn roll_moves_the_edit_point_of_linked_pairs_without_shifting() {
+    let mut s = session(&[
+        video("l", "v1", 0, 100, 0, 30.0, 1000),
+        video("r", "v1", 100, 100, 500, 30.0, 1000),
+        image("c", "v1", 200, 50),
+        audio("la", "a1", 0, 100, 0, 30.0),
+        audio("ra", "a1", 100, 100, 500, 30.0),
+    ]);
+    run(&mut s, roll("l", "r", 20, &[("la", "ra")]));
+    assert_eq!(
+        spans(&s, "v1"),
+        vec![at("l", 0, 120), at("r", 120, 200), at("c", 200, 250)]
+    );
+    assert_eq!(source_at(&s, "r", 120), 520);
+    assert_eq!(spans(&s, "a1"), vec![at("la", 0, 120), at("ra", 120, 200)]);
+    assert_eq!(audio_item(&s, "ra").source_start_exact, 520.0);
+}
+
+#[test]
+fn roll_clamps_to_both_clips_media_and_needs_an_edit_point() {
+    let mut s = session(&[
+        video("l", "v1", 0, 100, 0, 30.0, 110),
+        video("r", "v1", 100, 100, 5, 30.0, 1000),
+    ]);
+    run(&mut s, roll("l", "r", 50, &[]));
+    assert_eq!(spans(&s, "v1"), vec![at("l", 0, 110), at("r", 110, 200)]);
+    let mut s = session(&[
+        video("l", "v1", 0, 100, 0, 30.0, 110),
+        video("r", "v1", 100, 100, 5, 30.0, 1000),
+    ]);
+    run(&mut s, roll("l", "r", -50, &[]));
+    assert_eq!(spans(&s, "v1"), vec![at("l", 0, 95), at("r", 95, 200)]);
+    assert_eq!(source_at(&s, "r", 95), 0);
+
+    let mut gap = session(&[image("l", "v1", 0, 100), image("r", "v1", 110, 100)]);
+    assert!(matches!(
+        refuse(&mut gap, roll("l", "r", 5, &[])),
+        SessionError::Invalid { .. }
+    ));
+    let mut apart = session(&[image("l", "v1", 0, 100), image("r", "v2", 100, 100)]);
+    assert!(matches!(
+        refuse(&mut apart, roll("l", "r", 5, &[])),
+        SessionError::Invalid { .. }
+    ));
+}
+
+#[test]
+fn roll_keeps_every_source_frame_of_the_right_clip_at_another_rate() {
+    let mut s = session(&[
+        video("l", "v1", 0, 100, 0, 24.0, 10_000),
+        video("r", "v1", 100, 100, 301, 24.0, 10_000),
+    ]);
+    let before = shown(&s, "r");
+    run(&mut s, roll("l", "r", 17, &[]));
+    assert_eq!(shown(&s, "r"), before[17..].to_vec());
+}
+
+#[test]
+fn slip_moves_the_source_window_of_linked_items_and_keeps_their_place() {
+    let mut s = session(&[
+        video("v", "v1", 50, 100, 100, 30.0, 1000),
+        audio("a", "a1", 50, 100, 200, 60.0),
+    ]);
+    let delta = run(&mut s, slip("v", 10, &["a"]));
+    assert_eq!(spans(&s, "v1"), vec![at("v", 50, 150)]);
+    assert_eq!(source_at(&s, "v", 50), 110);
+    assert_eq!(clip(&s, "v").timing.source_end, Some(210.0));
+    // 10 frames at 30 fps are 20 frames of a 60 fps source.
+    assert_eq!(audio_item(&s, "a").source_start_exact, 220.0);
+    assert_eq!(delta.affected_frame_ranges, vec![(50, 150)]);
+}
+
+#[test]
+fn slip_clamps_to_the_media_and_needs_source_media() {
+    let mut s = session(&[video("v", "v1", 0, 100, 5, 30.0, 200)]);
+    run(&mut s, slip("v", -20, &[]));
+    assert_eq!(source_at(&s, "v", 0), 0);
+    run(&mut s, slip("v", 1000, &[]));
+    assert_eq!(source_at(&s, "v", 0), 100);
+    assert_eq!(source_at(&s, "v", 99), 199);
+    let mut still = session(&[image("i", "v1", 0, 100)]);
+    assert!(matches!(
+        refuse(&mut still, slip("i", 5, &[])),
+        SessionError::Invalid { .. }
+    ));
+}
+
+#[test]
+fn slide_moves_the_clip_and_its_neighbours_absorb_the_move() {
+    let items = [
+        video("l", "v1", 0, 100, 0, 30.0, 1000),
+        video("m", "v1", 100, 50, 300, 30.0, 1000),
+        video("r", "v1", 150, 100, 600, 30.0, 1000),
+    ];
+    let mut s = session(&items);
+    run(&mut s, slide("m", 20, &[]));
+    assert_eq!(
+        spans(&s, "v1"),
+        vec![at("l", 0, 120), at("m", 120, 170), at("r", 170, 250)]
+    );
+    assert_eq!(
+        source_at(&s, "m", 120),
+        300,
+        "the slid clip keeps its source window"
+    );
+    assert_eq!(source_at(&s, "r", 170), 620);
+
+    let mut s = session(&items);
+    run(&mut s, slide("m", -30, &[]));
+    assert_eq!(
+        spans(&s, "v1"),
+        vec![at("l", 0, 70), at("m", 70, 120), at("r", 120, 250)]
+    );
+    assert_eq!(source_at(&s, "r", 120), 570);
+
+    let mut s = session(&items);
+    run(&mut s, slide("m", 500, &[]));
+    assert_eq!(
+        spans(&s, "v1")[2],
+        at("r", 249, 250),
+        "the right neighbour keeps one frame"
+    );
+}
+
+#[test]
+fn slide_into_a_gap_stops_at_the_next_clip_or_frame_zero() {
+    let mut s = session(&[
+        image("m", "v1", 100, 50),
+        video("r", "v1", 150, 100, 600, 30.0, 1000),
+    ]);
+    run(&mut s, slide("m", -150, &[]));
+    assert_eq!(spans(&s, "v1"), vec![at("m", 0, 50), at("r", 50, 250)]);
+    assert_eq!(source_at(&s, "r", 50), 500);
+
+    let mut s = session(&[
+        image("l", "v1", 0, 100),
+        image("m", "v1", 100, 50),
+        image("x", "v1", 200, 100),
+    ]);
+    run(&mut s, slide("m", 80, &[]));
+    assert_eq!(
+        spans(&s, "v1"),
+        vec![at("l", 0, 150), at("m", 150, 200), at("x", 200, 300)]
+    );
+}
+
+#[test]
+fn slide_keeps_the_right_neighbours_source_frames_at_another_rate() {
+    let mut s = session(&[
+        video("l", "v1", 0, 100, 0, 24.0, 10_000),
+        image("m", "v1", 100, 50),
+        video("r", "v1", 150, 100, 401, 24.0, 10_000),
+    ]);
+    let before = shown(&s, "r");
+    run(&mut s, slide("m", 11, &[]));
+    assert_eq!(shown(&s, "r"), before[11..].to_vec());
+}
+
+// ---------------------------------------------------------------------------
+// Wire format
+// ---------------------------------------------------------------------------
+
+#[test]
+fn commands_read_their_documented_json_and_round_trip() {
+    let documented = [
+        r#"{"op": "insertEdit", "source": {"mediaId": "m1", "kind": "video", "sourceIn": 120,
+            "sourceOut": 240, "sourceFps": 24, "sourceDuration": 4800, "sourceSize": [1920, 1080],
+            "hasAudio": true}, "recordIn": 300, "videoTrackId": "v1", "audioTrackId": "a1",
+            "videoItemId": "clip-v", "audioItemId": "clip-a", "syncLockedTrackIds": ["v2", "a2"],
+            "lockedTrackIds": ["a2"], "splitIds": {"clip-7": "clip-7b"}}"#,
+        r#"{"op": "overwriteEdit", "source": {"mediaId": "m1", "kind": "video", "sourceIn": 0,
+            "sourceOut": 100, "sourceFps": 30}, "recordIn": 50, "recordOut": 110,
+            "fit": "fitToFill", "videoTrackId": "v1", "videoItemId": "clip-v"}"#,
+        r#"{"op": "rippleTrim", "itemId": "clip-3", "edge": "end", "delta": -12,
+            "linkedItemIds": ["clip-3a"], "syncLockedTrackIds": ["v2"], "mediaDurations": {"m1": 4800}}"#,
+        r#"{"op": "rollTrim", "leftItemId": "clip-3", "rightItemId": "clip-4", "delta": 6,
+            "linkedEdits": [{"leftItemId": "clip-3a", "rightItemId": "clip-4a"}]}"#,
+        r#"{"op": "slipTrim", "itemId": "clip-4", "delta": -24, "linkedItemIds": ["clip-4a"]}"#,
+        r#"{"op": "slideTrim", "item_id": "clip-4", "delta": 10, "locked_track_ids": ["v3"]}"#,
+    ];
+    let mut names = Vec::new();
+    for text in documented {
+        let value: serde_json::Value = serde_json::from_str(text).expect("valid JSON");
+        let cmd: Command =
+            serde_json::from_value(normalize_command_json(value)).expect("documented shape parses");
+        let wire = serde_json::to_value(&cmd).expect("serialize");
+        let again: Command = serde_json::from_value(normalize_command_json(wire)).expect("reparse");
+        assert_eq!(again, cmd);
+        names.push(cmd.catalog_name());
+    }
+    assert_eq!(
+        names,
+        [
+            "insertEdit",
+            "overwriteEdit",
+            "rippleTrim",
+            "rollTrim",
+            "slipTrim",
+            "slideTrim"
+        ]
+    );
+    let snake: Command = serde_json::from_str(
+        r#"{"op": "rollTrim", "left_item_id": "l", "right_item_id": "r", "delta": 1,
+            "linked_edits": [{"left_item_id": "la", "right_item_id": "ra"}]}"#,
+    )
+    .expect("snake_case nested pairs parse");
+    assert_eq!(snake, roll("l", "r", 1, &[("la", "ra")]));
+
+    // The boxed edit arguments still sit next to `op` on the wire.
+    let edit = Edit::at(5)
+        .on_video("v1", "n")
+        .insert(image_source(Some(0), Some(10)));
+    let wire = serde_json::to_value(&edit).expect("serialize");
+    assert_eq!(wire["op"], "insertEdit");
+    assert_eq!(wire["record_in"], 5);
+    assert_eq!(wire["video_item_id"], "n");
+    assert_eq!(wire["source"]["mediaId"], "mi");
+}

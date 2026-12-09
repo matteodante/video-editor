@@ -1,0 +1,2237 @@
+//! Editorial edits the session owns as single undo steps: three- and four-point
+//! insert and overwrite, and ripple, roll, slip and slide trims.
+//!
+//! A command plans its result on a [`Draft`], which holds owned copies of every
+//! item on the tracks the command may touch. Planning validates and clamps
+//! everything first, so a rejected command leaves the timeline as it was.
+//! [`commit`] then writes the draft back and records an [`NleUndo`]. The undo
+//! holds `(id, old_from)` for items that only moved, and full copies of items
+//! whose timing changed. Removed items are copied too, with their keyframes and
+//! transitions. It also lists the ids the command created.
+//!
+//! Units: `from`, durations, `record_in`/`record_out` and every trim `delta`
+//! except slip's are timeline frames of the edited composition.
+//! `source_in`/`source_out`, `source_duration`, `media_durations` and the slip
+//! `delta` are source frames at the media's own frame rate.
+
+#[cfg(test)]
+mod tests;
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+
+use num_traits::{Signed, ToPrimitive, Zero};
+use serde::{Deserialize, Serialize};
+
+use super::timeline::recompute_timeline_derived;
+use super::{
+    ChangeKind, Command, InverseOp, RemovedItemSnapshot, SessionDelta, SessionError, timeline_mut,
+};
+use crate::keyframes::ItemKeyframes;
+use crate::project::types::AudioItem;
+use crate::project::{
+    AdjustmentLayer, AutoOrientMode, Content, Controller, EmbeddedAudio, Layer, MaskLayer, Project,
+    Timeline, Transform3D,
+};
+use crate::time::{Fraction, Rate, exact_speed, fraction_to_f64, rate_ratio, to_rate};
+use crate::timeline::position::{ClipTiming, Remainder, clip_source_base};
+use crate::timeline::video::VideoClip;
+use crate::transitions::Transition;
+
+/// Largest frame number or delta an editorial command accepts (about 297 years at 30 fps).
+const FRAME_LIMIT: i64 = 1 << 48;
+/// Speed range the project reader keeps for audio items; fit-to-fill stays inside it.
+const MIN_SPEED: f64 = 0.1;
+const MAX_SPEED: f64 = 16.0;
+/// Tolerance for the `f64` source positions of audio items.
+const EPS: f64 = 1e-9;
+/// Fade defaults of the project reader (`audioFade*`, `audioFade*Curve`, `audioFade*CurveX`).
+const NO_FADE: (f64, f64, f64) = (0.0, 0.0, 0.52);
+
+/// What a source range is: timed media (`video`, `audio`) or a still `image`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum EditSourceKind {
+    Video,
+    Audio,
+    Image,
+}
+
+/// The source side of an insert or overwrite edit, as marked in a source monitor.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EditSource {
+    #[serde(alias = "media_id")]
+    pub media_id: String,
+    pub kind: EditSourceKind,
+    /// First source frame of the range (inclusive), in source frames.
+    #[serde(default, alias = "source_in")]
+    pub source_in: Option<i64>,
+    /// End of the range (exclusive), in source frames.
+    #[serde(default, alias = "source_out")]
+    pub source_out: Option<i64>,
+    /// Frame rate the source frames count in. `None` means the composition rate.
+    #[serde(default, alias = "source_fps")]
+    pub source_fps: Option<f64>,
+    /// Media length in source frames, when known. Edits never reach past it.
+    #[serde(default, alias = "source_duration")]
+    pub source_duration: Option<f64>,
+    /// Pixel size of the media, `[width, height]`.
+    #[serde(default, alias = "source_size")]
+    pub source_size: Option<(f64, f64)>,
+    /// Whether a `video` source carries an audio stream an audio target can use.
+    #[serde(default, alias = "has_audio")]
+    pub has_audio: bool,
+}
+
+/// How a four-point edit resolves a source range and a record range of different lengths.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FitMode {
+    /// Keep `source_in` and the record range; the source range ends where the record range does.
+    Trim,
+    /// Keep both ranges and change the clip speed so the source range fills the record range.
+    FitToFill,
+}
+
+/// Arguments of `insertEdit` and `overwriteEdit`.
+///
+/// The command enum carries them boxed so it stays small; on the wire the fields
+/// sit next to `op` like those of every other command.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EditArgs {
+    #[serde(default)]
+    pub composition_id: Option<String>,
+    pub source: EditSource,
+    /// First timeline frame of the record range (inclusive).
+    #[serde(default)]
+    pub record_in: Option<i64>,
+    /// End of the record range (exclusive), in timeline frames.
+    #[serde(default)]
+    pub record_out: Option<i64>,
+    /// Required when all four points are set and the two ranges differ in length.
+    #[serde(default)]
+    pub fit: Option<FitMode>,
+    #[serde(default)]
+    pub video_track_id: Option<String>,
+    #[serde(default)]
+    pub audio_track_id: Option<String>,
+    /// Id of the new visual item; required with `video_track_id`.
+    #[serde(default)]
+    pub video_item_id: Option<String>,
+    /// Id of the new audio item; required with `audio_track_id`.
+    #[serde(default)]
+    pub audio_item_id: Option<String>,
+    /// Tracks an insert also opens a gap on. An overwrite never changes the length of
+    /// a track, so it does not read this list.
+    #[serde(default)]
+    pub sync_locked_track_ids: Vec<String>,
+    /// Tracks the edit must not change.
+    #[serde(default)]
+    pub locked_track_ids: Vec<String>,
+    /// Id for the right half of each item the edit cuts, keyed by the cut item's id.
+    #[serde(default)]
+    pub split_ids: BTreeMap<String, String>,
+}
+
+/// The edge of a clip a ripple trim moves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TrimEdge {
+    Start,
+    End,
+}
+
+/// One edit point for a roll trim: `left_item_id` ends where `right_item_id` starts.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RollPair {
+    #[serde(alias = "left_item_id")]
+    pub left_item_id: String,
+    #[serde(alias = "right_item_id")]
+    pub right_item_id: String,
+}
+
+fn invalid(reason: impl Into<String>) -> SessionError {
+    SessionError::Invalid {
+        reason: reason.into(),
+    }
+}
+
+fn not_found(what: impl Into<String>) -> SessionError {
+    SessionError::NotFound { what: what.into() }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Ctx {
+    rate: Rate,
+    fps: f64,
+}
+
+fn rate_of(fps: f64, what: &str) -> Result<Rate, SessionError> {
+    if fps.is_finite() && fps > 0.0 {
+        let rate = to_rate(fps).normalized();
+        if rate.num > 0 && rate.den > 0 {
+            return Ok(rate);
+        }
+    }
+    Err(invalid(format!(
+        "{what} must be a positive frame rate, got {fps}"
+    )))
+}
+
+fn frac(n: i64) -> Fraction {
+    Fraction::integer(n)
+}
+
+/// `a / b` for a non-zero `b`.
+fn frac_div(a: &Fraction, b: &Fraction) -> Fraction {
+    Fraction::new(&a.num * &b.den, &a.den * &b.num)
+}
+
+fn floor_i64(value: &Fraction) -> Result<i64, SessionError> {
+    value
+        .floor()
+        .to_i64()
+        .ok_or_else(|| invalid("frame value overflows i64"))
+}
+
+fn ceil_i64(value: &Fraction) -> Result<i64, SessionError> {
+    value
+        .ceil()
+        .to_i64()
+        .ok_or_else(|| invalid("frame value overflows i64"))
+}
+
+fn known_length(duration: Option<f64>) -> Option<i64> {
+    duration
+        .filter(|d| d.is_finite() && *d >= 1.0)
+        .map(|d| d.floor() as i64)
+}
+
+fn check_delta(delta: i64, what: &str) -> Result<(), SessionError> {
+    if delta == 0 {
+        return Err(invalid(format!("{what}: delta must not be 0")));
+    }
+    if delta.unsigned_abs() > FRAME_LIMIT.unsigned_abs() {
+        return Err(invalid(format!(
+            "{what}: delta {delta} is outside -{FRAME_LIMIT}..={FRAME_LIMIT}"
+        )));
+    }
+    Ok(())
+}
+
+fn check_media(media: &BTreeMap<String, f64>) -> Result<(), SessionError> {
+    for (id, frames) in media {
+        if !(frames.is_finite() && *frames >= 1.0) {
+            return Err(invalid(format!(
+                "media_durations[`{id}`] must be at least one source frame, got {frames}"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Clamps `requested` into `lo..=hi`, never past 0, and refuses a result of 0.
+fn clamp_delta(requested: i64, lo: i64, hi: i64, what: &str) -> Result<i64, SessionError> {
+    let applied = requested.clamp(lo.min(0), hi.max(0));
+    if applied == 0 {
+        return Err(invalid(format!(
+            "{what}: delta {requested} has no room (media or neighbour limits clamp it to 0)"
+        )));
+    }
+    Ok(applied)
+}
+
+// ---------------------------------------------------------------------------
+// Edit points
+// ---------------------------------------------------------------------------
+
+/// The four marks of a three- or four-point edit. Outs are exclusive.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct EditPoints {
+    pub source_in: Option<i64>,
+    pub source_out: Option<i64>,
+    pub record_in: Option<i64>,
+    pub record_out: Option<i64>,
+}
+
+/// What the resolver needs to know about the media.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct EditMedia {
+    /// Source frames per timeline frame at speed 1 (`source fps / timeline fps`).
+    pub ratio: Fraction,
+    /// Media length in source frames, when known.
+    pub length: Option<i64>,
+    /// `false` for stills, which have no source time.
+    pub timed: bool,
+}
+
+/// A resolved edit: the clip starts at source position `source_start` and covers
+/// `record_in..record_in + frames` on the timeline at `speed`.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ResolvedEdit {
+    pub source_start: Fraction,
+    pub record_in: i64,
+    pub frames: i64,
+    pub speed: f64,
+}
+
+/// Resolves three or four edit points into one clip placement.
+///
+/// - `source_in`, `source_out`, `record_in`: the source range lands at `record_in`.
+/// - `source_in`, `source_out`, `record_out`: backtimed, so the range ends at `record_out`.
+/// - `source_in`, `record_in`, `record_out`: the record range sets the length from `source_in`.
+/// - `source_out`, `record_in`, `record_out`: backtimed, so the source range ends at `source_out`.
+/// - All four: equal lengths need no `fit`. Unequal ones need `fit`, except for stills,
+///   where the record range always wins.
+///
+/// A source range of `n` frames lasts `n` timeline frames when the rates match, and
+/// otherwise `max(1, round(n * timeline fps / source fps))`, rounding halves up.
+pub(crate) fn resolve_edit_points(
+    points: &EditPoints,
+    fit: Option<FitMode>,
+    media: &EditMedia,
+) -> Result<ResolvedEdit, SessionError> {
+    let named = [
+        ("source_in", points.source_in),
+        ("source_out", points.source_out),
+        ("record_in", points.record_in),
+        ("record_out", points.record_out),
+    ];
+    for (name, value) in named {
+        if let Some(v) = value
+            && !(0..=FRAME_LIMIT).contains(&v)
+        {
+            return Err(invalid(format!(
+                "`{name}` {v} is outside 0..={FRAME_LIMIT}"
+            )));
+        }
+    }
+    let given = named.iter().filter(|(_, v)| v.is_some()).count();
+    if given < 3 {
+        return Err(invalid(format!(
+            "an edit needs three or four of source_in, source_out, record_in and record_out; got {given}"
+        )));
+    }
+    if let (Some(i), Some(o)) = (points.source_in, points.source_out)
+        && o <= i
+    {
+        return Err(invalid(format!(
+            "source_out {o} must be after source_in {i}"
+        )));
+    }
+    if let (Some(i), Some(o)) = (points.record_in, points.record_out)
+        && o <= i
+    {
+        return Err(invalid(format!(
+            "record_out {o} must be after record_in {i}"
+        )));
+    }
+    if let Some(len) = media.length.filter(|_| media.timed) {
+        if let Some(i) = points.source_in.filter(|i| *i >= len) {
+            return Err(invalid(format!(
+                "source_in {i} is past the media's {len} frames"
+            )));
+        }
+        if let Some(o) = points.source_out.filter(|o| *o > len) {
+            return Err(invalid(format!(
+                "source_out {o} is past the media's {len} frames"
+            )));
+        }
+    }
+    let unit = frac(1);
+    let ratio = if media.timed { &media.ratio } else { &unit };
+    let timeline_frames = |source_frames: i64| -> Result<i64, SessionError> {
+        if *ratio == unit {
+            return Ok(source_frames);
+        }
+        let exact = frac_div(&frac(source_frames), ratio);
+        Ok(floor_i64(&exact.add(&Fraction::new(1, 2)))?.max(1))
+    };
+    let (start, record_in, frames, speed) = match (
+        points.source_in,
+        points.source_out,
+        points.record_in,
+        points.record_out,
+    ) {
+        (Some(si), Some(so), Some(ri), Some(ro)) => {
+            let natural = timeline_frames(so - si)?;
+            let record = ro - ri;
+            if natural == record || !media.timed {
+                (frac(si), ri, record, 1.0)
+            } else {
+                match fit {
+                    None => {
+                        return Err(invalid(format!(
+                            "the source range lasts {natural} timeline frames but the record range lasts {record}; pass `fit` (`trim` or `fitToFill`)"
+                        )));
+                    }
+                    Some(FitMode::Trim) => (frac(si), ri, record, 1.0),
+                    Some(FitMode::FitToFill) => {
+                        let exact = frac_div(&frac(so - si), &ratio.mul(&frac(record)));
+                        let speed = fraction_to_f64(&exact);
+                        if !(MIN_SPEED..=MAX_SPEED).contains(&speed) {
+                            return Err(invalid(format!(
+                                "fit-to-fill needs speed {speed}, outside {MIN_SPEED}..={MAX_SPEED}"
+                            )));
+                        }
+                        (frac(si), ri, record, speed)
+                    }
+                }
+            }
+        }
+        (Some(si), Some(so), Some(ri), None) => (frac(si), ri, timeline_frames(so - si)?, 1.0),
+        (Some(si), Some(so), None, Some(ro)) => {
+            let frames = timeline_frames(so - si)?;
+            let ri = ro - frames;
+            if ri < 0 {
+                return Err(invalid(format!(
+                    "backtimed edit would start at record frame {ri}"
+                )));
+            }
+            (frac(si), ri, frames, 1.0)
+        }
+        (Some(si), None, Some(ri), Some(ro)) => (frac(si), ri, ro - ri, 1.0),
+        (None, Some(so), Some(ri), Some(ro)) => {
+            let frames = ro - ri;
+            let start = frac(so).sub(&ratio.mul(&frac(frames)));
+            if start.num.is_negative() && media.timed {
+                return Err(invalid(format!(
+                    "backtimed edit would start before source frame 0 ({} frames before source_out {so})",
+                    fraction_to_f64(&ratio.mul(&frac(frames)))
+                )));
+            }
+            let start = if start.num.is_negative() {
+                frac(0)
+            } else {
+                start
+            };
+            (start, ri, frames, 1.0)
+        }
+        _ => {
+            return Err(invalid(
+                "an edit needs three or four of source_in, source_out, record_in and record_out",
+            ));
+        }
+    };
+    if frames > FRAME_LIMIT || record_in > FRAME_LIMIT - frames {
+        return Err(invalid(format!(
+            "edit of {frames} frames at {record_in} passes frame {FRAME_LIMIT}"
+        )));
+    }
+    if media.timed
+        && let Some(len) = media.length
+    {
+        let step = exact_speed(speed).mul(ratio);
+        let last = start.add(&step.mul(&frac(frames - 1)));
+        if last >= frac(len) {
+            return Err(invalid(format!(
+                "the edit needs source frame {} but the media has {len} frames",
+                floor_i64(&last)?
+            )));
+        }
+    }
+    Ok(ResolvedEdit {
+        source_start: start,
+        record_in,
+        frames,
+        speed,
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Items
+// ---------------------------------------------------------------------------
+
+/// Any timeline item, owned.
+#[derive(Clone, Debug, PartialEq)]
+enum AnyItem {
+    Layer(Box<Layer>),
+    Mask(MaskLayer),
+    Controller(Controller),
+    Adjustment(AdjustmentLayer),
+    Audio(AudioItem),
+}
+
+/// Access shared by the five item vectors of a [`Timeline`].
+trait Kind: Clone + PartialEq + Sized {
+    fn id(&self) -> &str;
+    fn set_id(&mut self, id: String);
+    fn track(&self) -> &str;
+    fn start(&self) -> i64;
+    fn frames(&self) -> i64;
+    fn set_start(&mut self, from: i64);
+    fn into_any(self) -> AnyItem;
+    fn from_any(item: AnyItem) -> Option<Self>;
+    fn snapshot(index: usize, item: Self) -> RemovedItemSnapshot;
+    fn items(tl: &mut Timeline) -> &mut Vec<Self>;
+}
+
+macro_rules! plain_kind {
+    ($ty:ty, $variant:ident, $field:ident) => {
+        impl Kind for $ty {
+            fn id(&self) -> &str {
+                &self.id
+            }
+            fn set_id(&mut self, id: String) {
+                self.id = id;
+            }
+            fn track(&self) -> &str {
+                &self.track_id
+            }
+            fn start(&self) -> i64 {
+                self.from
+            }
+            fn frames(&self) -> i64 {
+                self.duration_in_frames
+            }
+            fn set_start(&mut self, from: i64) {
+                self.from = from;
+            }
+            fn into_any(self) -> AnyItem {
+                AnyItem::$variant(self)
+            }
+            fn from_any(item: AnyItem) -> Option<Self> {
+                match item {
+                    AnyItem::$variant(inner) => Some(inner),
+                    _ => None,
+                }
+            }
+            fn snapshot(index: usize, item: Self) -> RemovedItemSnapshot {
+                RemovedItemSnapshot::$variant(index, item)
+            }
+            fn items(tl: &mut Timeline) -> &mut Vec<Self> {
+                &mut tl.$field
+            }
+        }
+    };
+}
+
+plain_kind!(MaskLayer, Mask, masks);
+plain_kind!(Controller, Controller, controllers);
+plain_kind!(AdjustmentLayer, Adjustment, adjustments);
+plain_kind!(AudioItem, Audio, audio);
+
+impl Kind for Layer {
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn set_id(&mut self, id: String) {
+        self.id = id;
+    }
+    fn track(&self) -> &str {
+        &self.track_id
+    }
+    fn start(&self) -> i64 {
+        self.from
+    }
+    fn frames(&self) -> i64 {
+        self.duration_in_frames
+    }
+    fn set_start(&mut self, from: i64) {
+        self.from = from;
+        if let Content::Video { clip, .. } = &mut self.content {
+            clip.from = from;
+            clip.span_from = from;
+        }
+    }
+    fn into_any(self) -> AnyItem {
+        AnyItem::Layer(Box::new(self))
+    }
+    fn from_any(item: AnyItem) -> Option<Self> {
+        match item {
+            AnyItem::Layer(inner) => Some(*inner),
+            _ => None,
+        }
+    }
+    fn snapshot(index: usize, item: Self) -> RemovedItemSnapshot {
+        RemovedItemSnapshot::Layer(index, Box::new(item))
+    }
+    fn items(tl: &mut Timeline) -> &mut Vec<Self> {
+        &mut tl.layers
+    }
+}
+
+/// Runs `$body` with `$bound` bound to the item inside an [`AnyItem`] reference.
+macro_rules! each_item {
+    ($item:expr, $layer:ty, |$bound:ident| $body:expr) => {
+        match $item {
+            AnyItem::Layer(boxed) => {
+                let $bound: $layer = boxed;
+                $body
+            }
+            AnyItem::Mask($bound) => $body,
+            AnyItem::Controller($bound) => $body,
+            AnyItem::Adjustment($bound) => $body,
+            AnyItem::Audio($bound) => $body,
+        }
+    };
+}
+
+/// The source window of a video clip: frame `k` of the clip shows source position
+/// `start + k * step` (see `clip_source_position`).
+struct VideoWindow {
+    start: Fraction,
+    step: Fraction,
+    rate: Rate,
+}
+
+fn video_window(clip: &VideoClip, project: Rate, id: &str) -> Result<VideoWindow, SessionError> {
+    let timing = &clip.timing;
+    if timing.speed_curve.is_some() {
+        return Err(invalid(format!(
+            "clip `{id}` has a speed curve; editorial trims cannot re-time it"
+        )));
+    }
+    if timing.reversed {
+        return Err(invalid(format!(
+            "clip `{id}` is reversed; editorial trims cannot re-time it"
+        )));
+    }
+    let speed = timing.speed.unwrap_or(1.0);
+    if !(speed.is_finite() && speed > 0.0) {
+        return Err(invalid(format!("clip `{id}` has invalid speed {speed}")));
+    }
+    let rate = timing
+        .source_rate
+        .map_or(project, Rate::normalized)
+        .normalized();
+    if rate.num <= 0 || rate.den <= 0 {
+        return Err(invalid(format!(
+            "clip `{id}` has no usable source frame rate"
+        )));
+    }
+    let remainder = match timing.remainder {
+        None => Fraction::zero(),
+        Some(r) if r.den > 0 => Fraction::new(r.num, r.den),
+        Some(r) => {
+            return Err(invalid(format!(
+                "clip `{id}` has invalid source frame offset {}/{}",
+                r.num, r.den
+            )));
+        }
+    };
+    let step = exact_speed(speed).mul(&rate_ratio(rate, project));
+    if !step.num.is_positive() {
+        return Err(invalid(format!(
+            "clip `{id}` has speed {speed} too small to edit"
+        )));
+    }
+    Ok(VideoWindow {
+        start: frac(clip_source_base(timing)).add(&remainder),
+        step,
+        rate,
+    })
+}
+
+/// Stores an exact source start the way the UI does: the whole frame in
+/// `sourceStart` and the fraction in `sourceFrameOffset`. The embedded audio
+/// follows the reader's rule (`source_start_exact = sourceStart`), so the clip
+/// reads back unchanged after a save.
+fn write_video_start(
+    clip: &mut VideoClip,
+    audio: &mut EmbeddedAudio,
+    start: &Fraction,
+) -> Result<(), SessionError> {
+    let base = floor_i64(start)?;
+    let rest = start.sub(&frac(base));
+    clip.timing.remainder = if rest.num.is_zero() {
+        None
+    } else {
+        let num = rest.num.to_i64();
+        let den = rest.den.to_i64();
+        match (num, den) {
+            (Some(num), Some(den)) => Some(Remainder { num, den }),
+            _ => return Err(invalid("source frame offset overflows i64")),
+        }
+    };
+    let base = base as f64;
+    clip.timing.source_start = Some(base);
+    clip.span_source_start = base;
+    audio.source_start_exact = base;
+    Ok(())
+}
+
+/// Sets a clip's length and keeps `sourceEnd` as the UI computes it: the source
+/// start plus the frames the clip consumes, capped at the media length.
+fn set_video_frames(
+    clip: &mut VideoClip,
+    start: &Fraction,
+    step: &Fraction,
+    frames: i64,
+) -> Result<(), SessionError> {
+    clip.duration_in_frames = frames as f64;
+    clip.timing.duration_in_frames = Some(frames as f64);
+    let mut end = floor_i64(&start.add(&step.mul(&frac(frames))))?;
+    if let Some(len) = known_length(clip.source_duration) {
+        end = end.min(len);
+    }
+    clip.timing.source_end = Some(end as f64);
+    Ok(())
+}
+
+/// The source window of an audio item: frame `k` plays source position `start + k * step`.
+struct AudioWindow {
+    start: f64,
+    step: f64,
+}
+
+fn audio_window(a: &AudioItem, ctx: Ctx) -> Result<AudioWindow, SessionError> {
+    if a.is_reversed {
+        return Err(invalid(format!(
+            "audio item `{}` is reversed; editorial trims cannot re-time it",
+            a.id
+        )));
+    }
+    let source_fps = a.source_fps.unwrap_or(ctx.fps);
+    if !(a.speed.is_finite() && a.speed > 0.0 && source_fps.is_finite() && source_fps > 0.0) {
+        return Err(invalid(format!(
+            "audio item `{}` has invalid speed or source rate",
+            a.id
+        )));
+    }
+    Ok(AudioWindow {
+        start: a.source_start_exact,
+        step: a.speed * source_fps / ctx.fps,
+    })
+}
+
+impl AnyItem {
+    fn id(&self) -> &str {
+        each_item!(self, &Layer, |i| Kind::id(i))
+    }
+
+    fn set_id(&mut self, id: String) {
+        each_item!(self, &mut Layer, |i| Kind::set_id(i, id))
+    }
+
+    fn track(&self) -> &str {
+        each_item!(self, &Layer, |i| Kind::track(i))
+    }
+
+    fn start(&self) -> i64 {
+        each_item!(self, &Layer, |i| Kind::start(i))
+    }
+
+    fn frames(&self) -> i64 {
+        each_item!(self, &Layer, |i| Kind::frames(i))
+    }
+
+    fn end(&self) -> i64 {
+        self.start() + self.frames()
+    }
+
+    fn set_start(&mut self, from: i64) {
+        each_item!(self, &mut Layer, |i| Kind::set_start(i, from))
+    }
+
+    /// Advances the source window by `advance` timeline frames (negative reveals
+    /// earlier media) and sets the length to `frames`, keeping `from`. Items
+    /// without source media only change length.
+    fn retime(&mut self, advance: i64, frames: i64, ctx: Ctx) -> Result<(), SessionError> {
+        if frames < 1 {
+            return Err(invalid(format!(
+                "item `{}` would last {frames} frames",
+                self.id()
+            )));
+        }
+        match self {
+            Self::Layer(l) => {
+                if let Content::Video {
+                    clip,
+                    embedded_audio,
+                    ..
+                } = &mut l.content
+                {
+                    let window = video_window(clip, ctx.rate, &l.id)?;
+                    let start = window.start.add(&window.step.mul(&frac(advance)));
+                    if start.num.is_negative() {
+                        return Err(invalid(format!(
+                            "clip `{}` would start before source frame 0",
+                            l.id
+                        )));
+                    }
+                    if advance != 0 {
+                        write_video_start(clip, embedded_audio, &start)?;
+                    }
+                    set_video_frames(clip, &start, &window.step, frames)?;
+                }
+                l.duration_in_frames = frames;
+            }
+            Self::Audio(a) => {
+                let window = audio_window(a, ctx)?;
+                if advance != 0 {
+                    let start = window.start + advance as f64 * window.step;
+                    if start < -EPS {
+                        return Err(invalid(format!(
+                            "audio item `{}` would start before source frame 0",
+                            a.id
+                        )));
+                    }
+                    let start = start.max(0.0);
+                    a.source_start_exact = start;
+                    a.source_start = start.floor() as i64;
+                }
+                a.duration_in_frames = frames;
+            }
+            Self::Mask(m) => m.duration_in_frames = frames,
+            Self::Controller(c) => c.duration_in_frames = frames,
+            Self::Adjustment(a) => a.duration_in_frames = frames,
+        }
+        Ok(())
+    }
+
+    /// Timeline frames the start can move earlier before the source runs out.
+    /// `None` when nothing bounds it.
+    fn head_room(&self, ctx: Ctx) -> Result<Option<i64>, SessionError> {
+        match self {
+            Self::Layer(l) => match &l.content {
+                Content::Video { clip, .. } => {
+                    let window = video_window(clip, ctx.rate, &l.id)?;
+                    Ok(Some(floor_i64(&frac_div(&window.start, &window.step))?))
+                }
+                _ => Ok(None),
+            },
+            Self::Audio(a) => {
+                let window = audio_window(a, ctx)?;
+                Ok(Some((window.start / window.step + EPS).floor() as i64))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// The longest the item can last from its current source start, or `None`
+    /// when the media length is unknown.
+    fn max_frames(
+        &self,
+        ctx: Ctx,
+        media: &BTreeMap<String, f64>,
+    ) -> Result<Option<i64>, SessionError> {
+        match self {
+            Self::Layer(l) => match &l.content {
+                Content::Video { media_id, clip, .. } => {
+                    let window = video_window(clip, ctx.rate, &l.id)?;
+                    let len = known_length(clip.source_duration)
+                        .or_else(|| known_length(media.get(media_id).copied()));
+                    let Some(len) = len else {
+                        return Ok(None);
+                    };
+                    let room = frac(len).sub(&window.start);
+                    Ok(Some(ceil_i64(&frac_div(&room, &window.step))?.max(0)))
+                }
+                _ => Ok(None),
+            },
+            Self::Audio(a) => {
+                let window = audio_window(a, ctx)?;
+                let Some(len) = known_length(media.get(&a.media_id).copied()) else {
+                    return Ok(None);
+                };
+                let frames = ((len as f64 - window.start) / window.step - EPS).ceil();
+                Ok(Some(frames.max(0.0) as i64))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// The frame rate the item's source frames count in.
+    fn source_rate(&self, ctx: Ctx) -> Result<Rate, SessionError> {
+        match self {
+            Self::Layer(l) => match &l.content {
+                Content::Video { clip, .. } => Ok(video_window(clip, ctx.rate, &l.id)?.rate),
+                _ => Err(invalid(format!(
+                    "item `{}` has no source media to slip",
+                    l.id
+                ))),
+            },
+            Self::Audio(a) => {
+                audio_window(a, ctx)?;
+                rate_of(a.source_fps.unwrap_or(ctx.fps), "audio source fps")
+            }
+            other => Err(invalid(format!(
+                "item `{}` has no source media to slip",
+                other.id()
+            ))),
+        }
+    }
+
+    /// Range of slip deltas (in source frames of the slip anchor) that keeps the
+    /// item inside its media. `ratio` converts anchor frames to this item's frames.
+    fn slip_bounds(
+        &self,
+        ratio: &Fraction,
+        ctx: Ctx,
+        media: &BTreeMap<String, f64>,
+    ) -> Result<(i64, Option<i64>), SessionError> {
+        let frames = self.frames();
+        match self {
+            Self::Layer(l) => match &l.content {
+                Content::Video { media_id, clip, .. } => {
+                    let window = video_window(clip, ctx.rate, &l.id)?;
+                    let lo = ceil_i64(&frac_div(&window.start.mul(&frac(-1)), ratio))?;
+                    let last = window.start.add(&window.step.mul(&frac(frames - 1)));
+                    let len = known_length(clip.source_duration)
+                        .or_else(|| known_length(media.get(media_id).copied()));
+                    let hi = match len {
+                        Some(len) => Some(ceil_i64(&frac_div(&frac(len).sub(&last), ratio))? - 1),
+                        None => None,
+                    };
+                    Ok((lo, hi))
+                }
+                _ => Err(invalid(format!(
+                    "item `{}` has no source media to slip",
+                    l.id
+                ))),
+            },
+            Self::Audio(a) => {
+                let window = audio_window(a, ctx)?;
+                let r = fraction_to_f64(ratio);
+                let lo = (-window.start / r - EPS).ceil() as i64;
+                let last = window.start + (frames - 1) as f64 * window.step;
+                let hi = known_length(media.get(&a.media_id).copied())
+                    .map(|len| ((len as f64 - last) / r - EPS).ceil() as i64 - 1);
+                Ok((lo, hi))
+            }
+            other => Err(invalid(format!(
+                "item `{}` has no source media to slip",
+                other.id()
+            ))),
+        }
+    }
+
+    /// Moves the source window by `by` of the item's own source frames.
+    fn slip(&mut self, by: &Fraction, ctx: Ctx) -> Result<(), SessionError> {
+        let frames = self.frames();
+        match self {
+            Self::Layer(l) => {
+                if let Content::Video {
+                    clip,
+                    embedded_audio,
+                    ..
+                } = &mut l.content
+                {
+                    let window = video_window(clip, ctx.rate, &l.id)?;
+                    let start = window.start.add(by);
+                    if start.num.is_negative() {
+                        return Err(invalid(format!(
+                            "clip `{}` would start before source frame 0",
+                            l.id
+                        )));
+                    }
+                    write_video_start(clip, embedded_audio, &start)?;
+                    set_video_frames(clip, &start, &window.step, frames)?;
+                }
+                Ok(())
+            }
+            Self::Audio(a) => {
+                let window = audio_window(a, ctx)?;
+                let start = window.start + fraction_to_f64(by);
+                if start < -EPS {
+                    return Err(invalid(format!(
+                        "audio item `{}` would start before source frame 0",
+                        a.id
+                    )));
+                }
+                let start = start.max(0.0);
+                a.source_start_exact = start;
+                a.source_start = start.floor() as i64;
+                Ok(())
+            }
+            other => Err(invalid(format!(
+                "item `{}` has no source media to slip",
+                other.id()
+            ))),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Draft
+// ---------------------------------------------------------------------------
+
+/// Where an item in the draft comes from, which decides how [`commit`] stores it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Origin {
+    Existing,
+    /// The right half of a split; it goes right after the left half in its vector.
+    SplitFrom(String),
+    /// A new clip from an insert or overwrite; it goes at the end of its vector.
+    Fresh,
+}
+
+#[derive(Clone, Debug)]
+struct Entry {
+    item: AnyItem,
+    origin: Origin,
+}
+
+/// Hands out ids for split right halves: the caller's `split_ids` entry, or
+/// `{id}-r`, `{id}-r2`, … skipping every id the timeline or this command uses.
+struct IdAlloc<'a> {
+    requested: &'a BTreeMap<String, String>,
+    taken: HashSet<String>,
+}
+
+impl<'a> IdAlloc<'a> {
+    fn new(tl: &Timeline, requested: &'a BTreeMap<String, String>) -> Self {
+        let mut taken = HashSet::new();
+        taken.extend(tl.layers.iter().map(|i| i.id.clone()));
+        taken.extend(tl.masks.iter().map(|i| i.id.clone()));
+        taken.extend(tl.controllers.iter().map(|i| i.id.clone()));
+        taken.extend(tl.adjustments.iter().map(|i| i.id.clone()));
+        taken.extend(tl.audio.iter().map(|i| i.id.clone()));
+        Self { requested, taken }
+    }
+
+    fn reserve(&mut self, id: &str) -> Result<(), SessionError> {
+        if id.is_empty() {
+            return Err(invalid("item ids must not be empty"));
+        }
+        if !self.taken.insert(id.to_owned()) {
+            return Err(invalid(format!("item `{id}` already exists")));
+        }
+        Ok(())
+    }
+
+    fn split_id(&mut self, original: &str) -> Result<String, SessionError> {
+        if let Some(id) = self.requested.get(original) {
+            self.reserve(id)?;
+            return Ok(id.clone());
+        }
+        let mut n: u64 = 1;
+        loop {
+            let candidate = if n == 1 {
+                format!("{original}-r")
+            } else {
+                format!("{original}-r{n}")
+            };
+            if self.taken.insert(candidate.clone()) {
+                return Ok(candidate);
+            }
+            n = n.saturating_add(1);
+        }
+    }
+}
+
+/// Owned copies of every item on the tracks a command may touch.
+struct Draft<'a> {
+    entries: Vec<Entry>,
+    tracks: BTreeSet<String>,
+    ctx: Ctx,
+    ids: IdAlloc<'a>,
+}
+
+impl<'a> Draft<'a> {
+    fn load(tl: &Timeline, tracks: BTreeSet<String>, ctx: Ctx, ids: IdAlloc<'a>) -> Self {
+        let mut entries = Vec::new();
+        let mut take = |item: AnyItem| {
+            entries.push(Entry {
+                item,
+                origin: Origin::Existing,
+            });
+        };
+        for i in tl.layers.iter().filter(|i| tracks.contains(&i.track_id)) {
+            take(i.clone().into_any());
+        }
+        for i in tl.masks.iter().filter(|i| tracks.contains(&i.track_id)) {
+            take(i.clone().into_any());
+        }
+        for i in tl
+            .controllers
+            .iter()
+            .filter(|i| tracks.contains(&i.track_id))
+        {
+            take(i.clone().into_any());
+        }
+        for i in tl
+            .adjustments
+            .iter()
+            .filter(|i| tracks.contains(&i.track_id))
+        {
+            take(i.clone().into_any());
+        }
+        for i in tl.audio.iter().filter(|i| tracks.contains(&i.track_id)) {
+            take(i.clone().into_any());
+        }
+        Self {
+            entries,
+            tracks,
+            ctx,
+            ids,
+        }
+    }
+
+    fn position(&self, id: &str) -> Result<usize, SessionError> {
+        self.entries
+            .iter()
+            .position(|e| e.item.id() == id)
+            .ok_or_else(|| not_found(format!("item `{id}`")))
+    }
+
+    fn item(&self, id: &str) -> Result<&AnyItem, SessionError> {
+        Ok(&self.entries[self.position(id)?].item)
+    }
+
+    fn item_mut(&mut self, id: &str) -> Result<&mut AnyItem, SessionError> {
+        let index = self.position(id)?;
+        Ok(&mut self.entries[index].item)
+    }
+
+    /// Splits the entry at `index` at timeline `frame`; the right half follows it.
+    fn split_at(&mut self, index: usize, frame: i64) -> Result<(), SessionError> {
+        let ctx = self.ctx;
+        let left = &self.entries[index].item;
+        let (from, end) = (left.start(), left.end());
+        let left_id = left.id().to_owned();
+        let mut right = left.clone();
+        right.set_id(self.ids.split_id(&left_id)?);
+        right.retime(frame - from, end - frame, ctx)?;
+        right.set_start(frame);
+        self.entries[index].item.retime(0, frame - from, ctx)?;
+        self.entries.insert(
+            index + 1,
+            Entry {
+                item: right,
+                origin: Origin::SplitFrom(left_id),
+            },
+        );
+        Ok(())
+    }
+
+    /// Splits every item on `track` that spans `frame`.
+    fn split_track_at(&mut self, track: &str, frame: i64) -> Result<(), SessionError> {
+        let mut index = 0;
+        while index < self.entries.len() {
+            let item = &self.entries[index].item;
+            if item.track() == track && item.start() < frame && frame < item.end() {
+                self.split_at(index, frame)?;
+                index += 2;
+            } else {
+                index += 1;
+            }
+        }
+        Ok(())
+    }
+
+    /// Moves every item on `track` that starts at or after `at` by `by` frames.
+    fn shift_track(&mut self, track: &str, at: i64, by: i64) {
+        for entry in &mut self.entries {
+            let start = entry.item.start();
+            if entry.item.track() == track && start >= at {
+                entry.item.set_start(start + by);
+            }
+        }
+    }
+
+    /// Opens `frames` of space at `at`: splits what spans it, then pushes the rest later.
+    fn open_gap(&mut self, track: &str, at: i64, frames: i64) -> Result<(), SessionError> {
+        self.split_track_at(track, at)?;
+        self.shift_track(track, at, frames);
+        Ok(())
+    }
+
+    /// Empties `a..b` on `track`: removes covered items, trims overlapping ones,
+    /// and splits an item that spans the whole range.
+    fn clear_range(&mut self, track: &str, a: i64, b: i64) -> Result<(), SessionError> {
+        let ctx = self.ctx;
+        let mut index = 0;
+        while index < self.entries.len() {
+            let item = &self.entries[index].item;
+            if item.track() != track || item.end() <= a || item.start() >= b {
+                index += 1;
+                continue;
+            }
+            let (from, end) = (item.start(), item.end());
+            if from >= a && end <= b {
+                self.entries.remove(index);
+                continue;
+            }
+            if from < a && end > b {
+                self.split_at(index, b)?;
+                self.entries[index].item.retime(0, a - from, ctx)?;
+                index += 2;
+                continue;
+            }
+            let item = &mut self.entries[index].item;
+            if from < a {
+                item.retime(0, a - from, ctx)?;
+            } else {
+                item.retime(b - from, end - b, ctx)?;
+                item.set_start(b);
+            }
+            index += 1;
+        }
+        Ok(())
+    }
+
+    /// Removes `a..b` on `track` and pulls everything after it back by `b - a`.
+    fn close_range(&mut self, track: &str, a: i64, b: i64) -> Result<(), SessionError> {
+        self.clear_range(track, a, b)?;
+        self.shift_track(track, b, a - b);
+        Ok(())
+    }
+
+    fn push_fresh(&mut self, item: AnyItem) {
+        self.entries.push(Entry {
+            item,
+            origin: Origin::Fresh,
+        });
+    }
+}
+
+fn require_track(tl: &Timeline, track: &str) -> Result<(), SessionError> {
+    if tl.tracks.iter().any(|t| t.id == track) {
+        Ok(())
+    } else {
+        Err(not_found(format!("track `{track}`")))
+    }
+}
+
+fn item_track(tl: &Timeline, id: &str) -> Result<String, SessionError> {
+    let track = tl
+        .layers
+        .iter()
+        .find(|i| i.id == id)
+        .map(|i| &i.track_id)
+        .or_else(|| tl.masks.iter().find(|i| i.id == id).map(|i| &i.track_id))
+        .or_else(|| {
+            tl.controllers
+                .iter()
+                .find(|i| i.id == id)
+                .map(|i| &i.track_id)
+        })
+        .or_else(|| {
+            tl.adjustments
+                .iter()
+                .find(|i| i.id == id)
+                .map(|i| &i.track_id)
+        })
+        .or_else(|| tl.audio.iter().find(|i| i.id == id).map(|i| &i.track_id));
+    track
+        .cloned()
+        .ok_or_else(|| not_found(format!("item `{id}`")))
+}
+
+/// The anchor followed by its linked partners, without duplicates.
+fn member_ids(anchor: &str, linked: &[String]) -> Vec<String> {
+    let mut ids = vec![anchor.to_owned()];
+    for id in linked {
+        if !ids.contains(id) {
+            ids.push(id.clone());
+        }
+    }
+    ids
+}
+
+/// The track of each member, refusing locked tracks and, when `distinct`, shared ones.
+fn member_tracks(
+    tl: &Timeline,
+    members: &[String],
+    locked: &[String],
+    distinct: bool,
+) -> Result<Vec<String>, SessionError> {
+    let mut tracks: Vec<String> = Vec::with_capacity(members.len());
+    for id in members {
+        let track = item_track(tl, id)?;
+        if locked.contains(&track) {
+            return Err(invalid(format!(
+                "item `{id}` sits on locked track `{track}`"
+            )));
+        }
+        if distinct && tracks.contains(&track) {
+            return Err(invalid(format!(
+                "linked items must sit on different tracks; `{id}` shares track `{track}`"
+            )));
+        }
+        tracks.push(track);
+    }
+    Ok(tracks)
+}
+
+// ---------------------------------------------------------------------------
+// Insert and overwrite
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum EditMode {
+    Insert,
+    Overwrite,
+}
+
+fn target<'a>(
+    pair: (Option<&'a str>, Option<&'a str>),
+    side: &str,
+) -> Result<Option<(&'a str, &'a str)>, SessionError> {
+    match pair {
+        (Some(track), Some(item)) => Ok(Some((track, item))),
+        (Some(_), None) => Err(invalid(format!("{side}_track_id needs {side}_item_id"))),
+        (None, Some(_)) => Err(invalid(format!("{side}_item_id needs {side}_track_id"))),
+        (None, None) => Ok(None),
+    }
+}
+
+fn plan_edit<'a>(
+    tl: &Timeline,
+    mode: EditMode,
+    args: &'a EditArgs,
+    ctx: Ctx,
+) -> Result<Draft<'a>, SessionError> {
+    let src = &args.source;
+    let mut ids = IdAlloc::new(tl, &args.split_ids);
+    if src.media_id.is_empty() {
+        return Err(invalid("source.mediaId must not be empty"));
+    }
+    let timed = src.kind != EditSourceKind::Image;
+    let source_rate = match src.source_fps {
+        Some(fps) => {
+            let rate = rate_of(fps, "source.sourceFps")?;
+            if timed { rate } else { ctx.rate }
+        }
+        None => ctx.rate,
+    };
+    let length = match src.source_duration {
+        None => None,
+        Some(d) if d.is_finite() && d >= 1.0 => timed.then_some(d.floor() as i64),
+        Some(d) => {
+            return Err(invalid(format!(
+                "source.sourceDuration must be at least one frame, got {d}"
+            )));
+        }
+    };
+    if let Some((w, h)) = src.source_size
+        && !(w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0)
+    {
+        return Err(invalid("source.sourceSize must be two positive numbers"));
+    }
+    let points = EditPoints {
+        source_in: src.source_in,
+        source_out: src.source_out,
+        record_in: args.record_in,
+        record_out: args.record_out,
+    };
+    let resolved = resolve_edit_points(
+        &points,
+        args.fit,
+        &EditMedia {
+            ratio: rate_ratio(source_rate, ctx.rate),
+            length,
+            timed,
+        },
+    )?;
+    let video = target(
+        (
+            args.video_track_id.as_deref(),
+            args.video_item_id.as_deref(),
+        ),
+        "video",
+    )?;
+    let audio = target(
+        (
+            args.audio_track_id.as_deref(),
+            args.audio_item_id.as_deref(),
+        ),
+        "audio",
+    )?;
+    if video.is_some() && src.kind == EditSourceKind::Audio {
+        return Err(invalid("an audio source cannot fill a video track"));
+    }
+    let carries_audio = match src.kind {
+        EditSourceKind::Audio => true,
+        EditSourceKind::Video => src.has_audio,
+        EditSourceKind::Image => false,
+    };
+    if audio.is_some() && !carries_audio {
+        return Err(invalid(format!(
+            "source `{}` has no audio for audio_track_id",
+            src.media_id
+        )));
+    }
+    if let (Some((vt, vi)), Some((at, ai))) = (video, audio) {
+        if vt == at {
+            return Err(invalid(
+                "the video and audio targets must be different tracks",
+            ));
+        }
+        if vi == ai {
+            return Err(invalid("video_item_id and audio_item_id must differ"));
+        }
+    }
+    let mut targets: Vec<String> = Vec::new();
+    for &(track, item) in video.iter().chain(audio.iter()) {
+        require_track(tl, track)?;
+        if args.locked_track_ids.iter().any(|l| l == track) {
+            return Err(invalid(format!("target track `{track}` is locked")));
+        }
+        ids.reserve(item)?;
+        targets.push(track.to_owned());
+    }
+    if targets.is_empty() {
+        return Err(invalid(
+            "an edit needs video_track_id with video_item_id, audio_track_id with audio_item_id, or both",
+        ));
+    }
+    let mut affected: BTreeSet<String> = targets.iter().cloned().collect();
+    if mode == EditMode::Insert {
+        for track in &args.sync_locked_track_ids {
+            require_track(tl, track)?;
+            if !args.locked_track_ids.contains(track) {
+                affected.insert(track.clone());
+            }
+        }
+    }
+    let mut draft = Draft::load(tl, affected.clone(), ctx, ids);
+    let (record_in, frames) = (resolved.record_in, resolved.frames);
+    match mode {
+        EditMode::Insert => {
+            for track in &affected {
+                draft.open_gap(track, record_in, frames)?;
+            }
+        }
+        EditMode::Overwrite => {
+            for track in &targets {
+                draft.clear_range(track, record_in, record_in + frames)?;
+            }
+        }
+    }
+    if let Some((track, id)) = video {
+        let muted = audio.is_some() || !src.has_audio;
+        draft.push_fresh(fresh_visual(id, track, src, &resolved, muted, ctx)?);
+    }
+    if let Some((track, id)) = audio {
+        draft.push_fresh(fresh_audio(id, track, src, &resolved));
+    }
+    Ok(draft)
+}
+
+fn fresh_visual(
+    id: &str,
+    track: &str,
+    src: &EditSource,
+    resolved: &ResolvedEdit,
+    muted: bool,
+    ctx: Ctx,
+) -> Result<AnyItem, SessionError> {
+    let from = resolved.record_in;
+    let frames = resolved.frames;
+    let content = match src.kind {
+        EditSourceKind::Image => Content::Image {
+            media_id: src.media_id.clone(),
+        },
+        EditSourceKind::Video | EditSourceKind::Audio => {
+            let mut clip = VideoClip {
+                timing: ClipTiming {
+                    curve_kind: true,
+                    source_start: Some(0.0),
+                    source_end: None,
+                    source_rate: src.source_fps.map(to_rate),
+                    speed: Some(resolved.speed),
+                    speed_curve: None,
+                    remainder: None,
+                    reversed: false,
+                    duration_in_frames: Some(frames as f64),
+                },
+                from,
+                span_from: from,
+                span_source_start: 0.0,
+                duration_in_frames: frames as f64,
+                source_fps: src.source_fps,
+                source_duration: src.source_duration,
+            };
+            // The reader derives `speaks` from a UI `src`, which a new clip lacks;
+            // the mixer plays embedded audio from `muted` and the media table.
+            let mut embedded = EmbeddedAudio {
+                muted,
+                has_src: false,
+                volume: 0.0,
+                fade_in: NO_FADE,
+                fade_out: NO_FADE,
+                speed: resolved.speed,
+                is_reversed: false,
+                pitch_semitones: 0.0,
+                source_start_exact: 0.0,
+                source_fps: src.source_fps,
+                eq: None,
+                ducking: None,
+            };
+            let window = video_window(&clip, ctx.rate, id)?;
+            write_video_start(&mut clip, &mut embedded, &resolved.source_start)?;
+            set_video_frames(&mut clip, &resolved.source_start, &window.step, frames)?;
+            Content::Video {
+                media_id: src.media_id.clone(),
+                clip,
+                speaks: false,
+                embedded_audio: Box::new(embedded),
+                input_color: None,
+                look: None,
+                stabilization: None,
+                motion_blur: None,
+                shadow_pieces: Vec::new(),
+                shadow_ranges: Vec::new(),
+            }
+        }
+    };
+    Ok(AnyItem::Layer(Box::new(Layer {
+        id: id.to_owned(),
+        track_id: track.to_owned(),
+        from,
+        duration_in_frames: frames,
+        content,
+        source_size: src.source_size,
+        transform: None,
+        transform_3d: Transform3D::default(),
+        crop: None,
+        blend_mode: 0,
+        effects: Vec::new(),
+        layer_styles: Vec::new(),
+        is_guide: false,
+        auto_orient: AutoOrientMode::Off,
+        time_remap: None,
+        parent: None,
+        motion_layers: Vec::new(),
+        motion_modifiers: Vec::new(),
+        pin: None,
+        live: None,
+        live_effects: None,
+        fade_in_seconds: 0.0,
+        fade_out_seconds: 0.0,
+        metadata: None,
+    })))
+}
+
+fn fresh_audio(id: &str, track: &str, src: &EditSource, resolved: &ResolvedEdit) -> AnyItem {
+    let start = fraction_to_f64(&resolved.source_start).max(0.0);
+    AnyItem::Audio(AudioItem {
+        id: id.to_owned(),
+        track_id: track.to_owned(),
+        media_id: src.media_id.clone(),
+        composition_id: None,
+        from: resolved.record_in,
+        duration_in_frames: resolved.frames,
+        source_start: start.floor() as i64,
+        source_start_exact: start,
+        source_fps: src.source_fps,
+        volume: 0.0,
+        fade_in: NO_FADE,
+        fade_out: NO_FADE,
+        speed: resolved.speed,
+        is_reversed: false,
+        pitch_semitones: 0.0,
+        eq: None,
+        ducking: None,
+        metadata: None,
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Trims
+// ---------------------------------------------------------------------------
+
+struct RippleRequest<'a> {
+    item_id: &'a str,
+    edge: TrimEdge,
+    delta: i64,
+    linked: &'a [String],
+    sync_locked: &'a [String],
+    locked: &'a [String],
+    media: &'a BTreeMap<String, f64>,
+}
+
+fn plan_ripple<'a>(
+    tl: &Timeline,
+    req: &RippleRequest<'_>,
+    ctx: Ctx,
+    ids: IdAlloc<'a>,
+) -> Result<Draft<'a>, SessionError> {
+    check_delta(req.delta, "rippleTrim")?;
+    check_media(req.media)?;
+    let members = member_ids(req.item_id, req.linked);
+    let member_tracks = member_tracks(tl, &members, req.locked, true)?;
+    let mut sync: Vec<String> = Vec::new();
+    for track in req.sync_locked {
+        require_track(tl, track)?;
+        if !req.locked.contains(track) && !member_tracks.contains(track) && !sync.contains(track) {
+            sync.push(track.clone());
+        }
+    }
+    let tracks = member_tracks.iter().chain(&sync).cloned().collect();
+    let mut draft = Draft::load(tl, tracks, ctx, ids);
+    let (mut lo, mut hi) = (-FRAME_LIMIT, FRAME_LIMIT);
+    for id in &members {
+        let item = draft.item(id)?;
+        let frames = item.frames();
+        match req.edge {
+            TrimEdge::Start => {
+                hi = hi.min(frames - 1);
+                if let Some(room) = item.head_room(ctx)? {
+                    lo = lo.max(-room);
+                }
+            }
+            TrimEdge::End => {
+                lo = lo.max(1 - frames);
+                if let Some(max) = item.max_frames(ctx, req.media)? {
+                    hi = hi.min(max - frames);
+                }
+            }
+        }
+    }
+    let applied = clamp_delta(req.delta, lo, hi, "rippleTrim")?;
+    let change = match req.edge {
+        TrimEdge::Start => -applied,
+        TrimEdge::End => applied,
+    };
+    let anchor_end = draft.item(req.item_id)?.end();
+    for (id, track) in members.iter().zip(&member_tracks) {
+        let old_end = draft.item(id)?.end();
+        // A clip joined to this one by a transition may overlap its old end; it
+        // still follows the edit, as in the UI's ripple.
+        let followers: Vec<String> = tl
+            .transitions
+            .iter()
+            .filter(|t| t.left_clip_id == *id && t.right_clip_id != *id)
+            .map(|t| t.right_clip_id.clone())
+            .filter(|r| {
+                draft
+                    .item(r)
+                    .is_ok_and(|it| it.track() == track && it.start() < old_end)
+            })
+            .collect();
+        let item = draft.item_mut(id)?;
+        let frames = item.frames();
+        match req.edge {
+            TrimEdge::Start => item.retime(applied, frames - applied, ctx)?,
+            TrimEdge::End => item.retime(0, frames + applied, ctx)?,
+        }
+        draft.shift_track(track, old_end, change);
+        for follower in followers {
+            let item = draft.item_mut(&follower)?;
+            let start = item.start();
+            item.set_start((start + change).max(0));
+        }
+    }
+    for track in &sync {
+        if change < 0 {
+            draft.close_range(track, anchor_end + change, anchor_end)?;
+        } else {
+            draft.open_gap(track, anchor_end, change)?;
+        }
+    }
+    Ok(draft)
+}
+
+struct RollRequest<'a> {
+    pairs: Vec<(&'a str, &'a str)>,
+    delta: i64,
+    locked: &'a [String],
+    media: &'a BTreeMap<String, f64>,
+}
+
+fn plan_roll<'a>(
+    tl: &Timeline,
+    req: &RollRequest<'_>,
+    ctx: Ctx,
+    ids: IdAlloc<'a>,
+) -> Result<Draft<'a>, SessionError> {
+    check_delta(req.delta, "rollTrim")?;
+    check_media(req.media)?;
+    let mut tracks: Vec<String> = Vec::new();
+    for (left, right) in &req.pairs {
+        if left == right {
+            return Err(invalid(format!(
+                "roll needs two different clips, got `{left}` twice"
+            )));
+        }
+        let track = item_track(tl, left)?;
+        let right_track = item_track(tl, right)?;
+        if track != right_track {
+            return Err(invalid(format!(
+                "roll needs `{left}` and `{right}` on the same track"
+            )));
+        }
+        if req.locked.contains(&track) {
+            return Err(invalid(format!("track `{track}` is locked")));
+        }
+        if tracks.contains(&track) {
+            return Err(invalid(format!(
+                "linked roll edits must sit on different tracks; `{track}` repeats"
+            )));
+        }
+        tracks.push(track);
+    }
+    let mut draft = Draft::load(tl, tracks.into_iter().collect(), ctx, ids);
+    let (mut lo, mut hi) = (-FRAME_LIMIT, FRAME_LIMIT);
+    for (left, right) in &req.pairs {
+        let l = draft.item(left)?;
+        let r = draft.item(right)?;
+        if l.end() != r.start() {
+            return Err(invalid(format!(
+                "`{left}` ends at {} but `{right}` starts at {}; roll needs an edit point",
+                l.end(),
+                r.start()
+            )));
+        }
+        lo = lo.max(1 - l.frames());
+        hi = hi.min(r.frames() - 1);
+        if let Some(max) = l.max_frames(ctx, req.media)? {
+            hi = hi.min(max - l.frames());
+        }
+        if let Some(room) = r.head_room(ctx)? {
+            lo = lo.max(-room);
+        }
+    }
+    let applied = clamp_delta(req.delta, lo, hi, "rollTrim")?;
+    for (left, right) in &req.pairs {
+        let l = draft.item_mut(left)?;
+        let frames = l.frames();
+        l.retime(0, frames + applied, ctx)?;
+        let r = draft.item_mut(right)?;
+        let (start, frames) = (r.start(), r.frames());
+        r.retime(applied, frames - applied, ctx)?;
+        r.set_start(start + applied);
+    }
+    Ok(draft)
+}
+
+struct MemberRequest<'a> {
+    item_id: &'a str,
+    delta: i64,
+    linked: &'a [String],
+    locked: &'a [String],
+    media: &'a BTreeMap<String, f64>,
+}
+
+fn plan_slip<'a>(
+    tl: &Timeline,
+    req: &MemberRequest<'_>,
+    ctx: Ctx,
+    ids: IdAlloc<'a>,
+) -> Result<Draft<'a>, SessionError> {
+    check_delta(req.delta, "slipTrim")?;
+    check_media(req.media)?;
+    let members = member_ids(req.item_id, req.linked);
+    let tracks = member_tracks(tl, &members, req.locked, false)?;
+    let mut draft = Draft::load(tl, tracks.into_iter().collect(), ctx, ids);
+    let anchor_rate = draft.item(req.item_id)?.source_rate(ctx)?;
+    let (mut lo, mut hi) = (-FRAME_LIMIT, FRAME_LIMIT);
+    let mut ratios = Vec::with_capacity(members.len());
+    for id in &members {
+        let item = draft.item(id)?;
+        let ratio = rate_ratio(item.source_rate(ctx)?, anchor_rate);
+        let (l, h) = item.slip_bounds(&ratio, ctx, req.media)?;
+        lo = lo.max(l);
+        if let Some(h) = h {
+            hi = hi.min(h);
+        }
+        ratios.push(ratio);
+    }
+    let applied = clamp_delta(req.delta, lo, hi, "slipTrim")?;
+    for (id, ratio) in members.iter().zip(&ratios) {
+        draft.item_mut(id)?.slip(&ratio.mul(&frac(applied)), ctx)?;
+    }
+    Ok(draft)
+}
+
+struct SlideParts {
+    member: String,
+    left: Option<String>,
+    right: Option<String>,
+}
+
+fn plan_slide<'a>(
+    tl: &Timeline,
+    req: &MemberRequest<'_>,
+    ctx: Ctx,
+    ids: IdAlloc<'a>,
+) -> Result<Draft<'a>, SessionError> {
+    check_delta(req.delta, "slideTrim")?;
+    check_media(req.media)?;
+    let members = member_ids(req.item_id, req.linked);
+    let tracks = member_tracks(tl, &members, req.locked, true)?;
+    let mut draft = Draft::load(tl, tracks.iter().cloned().collect(), ctx, ids);
+    let (mut lo, mut hi) = (-FRAME_LIMIT, FRAME_LIMIT);
+    let mut parts = Vec::with_capacity(members.len());
+    for (id, track) in members.iter().zip(&tracks) {
+        let item = draft.item(id)?;
+        let (start, end) = (item.start(), item.end());
+        let mut left: Option<String> = None;
+        let mut right: Option<String> = None;
+        let mut prev_end = 0i64;
+        let mut next_start: Option<i64> = None;
+        for other in draft.entries.iter().map(|e| &e.item) {
+            if other.track() != track || other.id() == id {
+                continue;
+            }
+            if other.end() == start && left.replace(other.id().to_owned()).is_some() {
+                return Err(invalid(format!(
+                    "more than one clip ends where `{id}` starts; slide needs one left neighbour"
+                )));
+            }
+            if other.start() == end && right.replace(other.id().to_owned()).is_some() {
+                return Err(invalid(format!(
+                    "more than one clip starts where `{id}` ends; slide needs one right neighbour"
+                )));
+            }
+            if other.end() <= start {
+                prev_end = prev_end.max(other.end());
+            }
+            if other.start() >= end {
+                next_start = Some(next_start.map_or(other.start(), |n| n.min(other.start())));
+            }
+        }
+        let mut earlier = match &left {
+            Some(l) => draft.item(l)?.frames() - 1,
+            None => start - prev_end,
+        };
+        if let Some(r) = &right
+            && let Some(room) = draft.item(r)?.head_room(ctx)?
+        {
+            earlier = earlier.min(room);
+        }
+        let mut later = match &right {
+            Some(r) => draft.item(r)?.frames() - 1,
+            None => next_start.map_or(FRAME_LIMIT, |n| n - end),
+        };
+        if let Some(l) = &left {
+            let l = draft.item(l)?;
+            if let Some(max) = l.max_frames(ctx, req.media)? {
+                later = later.min(max - l.frames());
+            }
+        }
+        lo = lo.max(-earlier);
+        hi = hi.min(later);
+        parts.push(SlideParts {
+            member: id.clone(),
+            left,
+            right,
+        });
+    }
+    let applied = clamp_delta(req.delta, lo, hi, "slideTrim")?;
+    for part in &parts {
+        if let Some(l) = &part.left {
+            let item = draft.item_mut(l)?;
+            let frames = item.frames();
+            item.retime(0, frames + applied, ctx)?;
+        }
+        if let Some(r) = &part.right {
+            let item = draft.item_mut(r)?;
+            let (start, frames) = (item.start(), item.frames());
+            item.retime(applied, frames - applied, ctx)?;
+            item.set_start(start + applied);
+        }
+        let item = draft.item_mut(&part.member)?;
+        let start = item.start();
+        item.set_start(start + applied);
+    }
+    Ok(draft)
+}
+
+// ---------------------------------------------------------------------------
+// Commit and undo
+// ---------------------------------------------------------------------------
+
+/// What a command changed, for the [`SessionDelta`] of both the edit and its undo.
+#[derive(Clone, Debug, Default)]
+struct Report {
+    item_ids: Vec<String>,
+    range: Option<(i64, i64)>,
+}
+
+impl Report {
+    fn touch(&mut self, id: &str, spans: &[(i64, i64)]) {
+        self.item_ids.push(id.to_owned());
+        for &(start, end) in spans {
+            self.range = Some(match self.range {
+                Some((a, b)) => (a.min(start), b.max(end)),
+                None => (start, end),
+            });
+        }
+    }
+}
+
+/// The exact inverse of one editorial command.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct NleUndo {
+    created: Vec<String>,
+    shifted: Vec<(String, i64)>,
+    modified: Vec<AnyItem>,
+    removed: Vec<RemovedItemSnapshot>,
+    keyframes: Vec<(String, ItemKeyframes)>,
+    transitions: Vec<(usize, Transition)>,
+    report: Report,
+}
+
+impl NleUndo {
+    fn fill(&self, delta: &mut SessionDelta) {
+        delta.changes.push(ChangeKind::Items);
+        if !self.keyframes.is_empty() {
+            delta.changes.push(ChangeKind::Keyframes);
+        }
+        if !self.transitions.is_empty() {
+            delta.changes.push(ChangeKind::Transitions);
+        }
+        delta
+            .affected_item_ids
+            .extend(self.report.item_ids.iter().cloned());
+        if let Some(range) = self.report.range {
+            delta.affected_frame_ranges.push(range);
+        }
+    }
+
+    fn restore(&self, tl: &mut Timeline) {
+        let created: HashSet<&str> = self.created.iter().map(String::as_str).collect();
+        drop_ids::<Layer>(tl, &created);
+        drop_ids::<MaskLayer>(tl, &created);
+        drop_ids::<Controller>(tl, &created);
+        drop_ids::<AdjustmentLayer>(tl, &created);
+        drop_ids::<AudioItem>(tl, &created);
+        for (id, from) in &self.shifted {
+            set_start_by_id::<Layer>(tl, id, *from);
+            set_start_by_id::<MaskLayer>(tl, id, *from);
+            set_start_by_id::<Controller>(tl, id, *from);
+            set_start_by_id::<AdjustmentLayer>(tl, id, *from);
+            set_start_by_id::<AudioItem>(tl, id, *from);
+        }
+        for item in &self.modified {
+            match item.clone() {
+                AnyItem::Layer(l) => replace_by_id(tl, *l),
+                AnyItem::Mask(m) => replace_by_id(tl, m),
+                AnyItem::Controller(c) => replace_by_id(tl, c),
+                AnyItem::Adjustment(a) => replace_by_id(tl, a),
+                AnyItem::Audio(a) => replace_by_id(tl, a),
+            }
+        }
+        for snapshot in &self.removed {
+            match snapshot.clone() {
+                RemovedItemSnapshot::Layer(i, l) => insert_at(tl, i, *l),
+                RemovedItemSnapshot::Mask(i, m) => insert_at(tl, i, m),
+                RemovedItemSnapshot::Controller(i, c) => insert_at(tl, i, c),
+                RemovedItemSnapshot::Adjustment(i, a) => insert_at(tl, i, a),
+                RemovedItemSnapshot::Audio(i, a) => insert_at(tl, i, a),
+            }
+        }
+        for (id, keyframes) in &self.keyframes {
+            tl.keyframes.insert(id.clone(), keyframes.clone());
+        }
+        for (index, transition) in &self.transitions {
+            let at = (*index).min(tl.transitions.len());
+            tl.transitions.insert(at, transition.clone());
+        }
+    }
+}
+
+fn drop_ids<T: Kind>(tl: &mut Timeline, ids: &HashSet<&str>) {
+    T::items(tl).retain(|i| !ids.contains(i.id()));
+}
+
+fn set_start_by_id<T: Kind>(tl: &mut Timeline, id: &str, from: i64) {
+    if let Some(item) = T::items(tl).iter_mut().find(|i| i.id() == id) {
+        item.set_start(from);
+    }
+}
+
+fn replace_by_id<T: Kind>(tl: &mut Timeline, item: T) {
+    if let Some(slot) = T::items(tl).iter_mut().find(|i| i.id() == item.id()) {
+        *slot = item;
+    }
+}
+
+fn insert_at<T: Kind>(tl: &mut Timeline, index: usize, item: T) {
+    let items = T::items(tl);
+    let at = index.min(items.len());
+    items.insert(at, item);
+}
+
+fn insert_after<T: Kind>(tl: &mut Timeline, anchor: Option<&str>, item: T) {
+    let items = T::items(tl);
+    match anchor.and_then(|a| items.iter().position(|i| i.id() == a)) {
+        Some(pos) => items.insert(pos + 1, item),
+        None => items.push(item),
+    }
+}
+
+/// Writes one item vector back from the draft, in place and in order, and records
+/// how to undo each change against the item's original index.
+fn commit_kind<T: Kind>(
+    tl: &mut Timeline,
+    tracks: &BTreeSet<String>,
+    existing: &mut HashMap<String, AnyItem>,
+    undo: &mut NleUndo,
+    removed_ids: &mut Vec<String>,
+) {
+    let old = std::mem::take(T::items(tl));
+    let mut kept = Vec::with_capacity(old.len());
+    for (index, item) in old.into_iter().enumerate() {
+        if !tracks.contains(item.track()) {
+            kept.push(item);
+            continue;
+        }
+        let span = (item.start(), item.start() + item.frames());
+        let Some(next) = existing.remove(item.id()) else {
+            undo.report.touch(item.id(), &[span]);
+            removed_ids.push(item.id().to_owned());
+            undo.removed.push(T::snapshot(index, item));
+            continue;
+        };
+        // Item ids are unique across kinds, so the draft entry has this vector's kind.
+        let Some(next) = T::from_any(next) else {
+            kept.push(item);
+            continue;
+        };
+        if next == item {
+            kept.push(item);
+            continue;
+        }
+        let next_span = (next.start(), next.start() + next.frames());
+        undo.report.touch(item.id(), &[span, next_span]);
+        let mut moved = item.clone();
+        moved.set_start(next.start());
+        if moved == next {
+            undo.shifted.push((item.id().to_owned(), item.start()));
+        } else {
+            undo.modified.push(item.into_any());
+        }
+        kept.push(next);
+    }
+    *T::items(tl) = kept;
+}
+
+/// Applies a planned draft to the timeline and returns its exact inverse.
+fn commit(tl: &mut Timeline, draft: Draft<'_>) -> NleUndo {
+    let mut undo = NleUndo::default();
+    let mut existing: HashMap<String, AnyItem> = HashMap::new();
+    let mut created: Vec<(Option<String>, AnyItem)> = Vec::new();
+    for entry in draft.entries {
+        match entry.origin {
+            Origin::Existing => {
+                existing.insert(entry.item.id().to_owned(), entry.item);
+            }
+            Origin::SplitFrom(anchor) => created.push((Some(anchor), entry.item)),
+            Origin::Fresh => created.push((None, entry.item)),
+        }
+    }
+    let mut removed_ids = Vec::new();
+    commit_kind::<Layer>(
+        tl,
+        &draft.tracks,
+        &mut existing,
+        &mut undo,
+        &mut removed_ids,
+    );
+    commit_kind::<MaskLayer>(
+        tl,
+        &draft.tracks,
+        &mut existing,
+        &mut undo,
+        &mut removed_ids,
+    );
+    commit_kind::<Controller>(
+        tl,
+        &draft.tracks,
+        &mut existing,
+        &mut undo,
+        &mut removed_ids,
+    );
+    commit_kind::<AdjustmentLayer>(
+        tl,
+        &draft.tracks,
+        &mut existing,
+        &mut undo,
+        &mut removed_ids,
+    );
+    commit_kind::<AudioItem>(
+        tl,
+        &draft.tracks,
+        &mut existing,
+        &mut undo,
+        &mut removed_ids,
+    );
+    for id in &removed_ids {
+        if let Some(keyframes) = tl.keyframes.remove(id) {
+            undo.keyframes.push((id.clone(), keyframes));
+        }
+    }
+    if !removed_ids.is_empty() {
+        let gone: HashSet<&str> = removed_ids.iter().map(String::as_str).collect();
+        let old = std::mem::take(&mut tl.transitions);
+        for (index, transition) in old.into_iter().enumerate() {
+            if gone.contains(transition.left_clip_id.as_str())
+                || gone.contains(transition.right_clip_id.as_str())
+            {
+                undo.transitions.push((index, transition));
+            } else {
+                tl.transitions.push(transition);
+            }
+        }
+    }
+    for (anchor, item) in created {
+        undo.report.touch(item.id(), &[(item.start(), item.end())]);
+        undo.created.push(item.id().to_owned());
+        let anchor = anchor.as_deref();
+        match item {
+            AnyItem::Layer(l) => insert_after(tl, anchor, *l),
+            AnyItem::Mask(m) => insert_after(tl, anchor, m),
+            AnyItem::Controller(c) => insert_after(tl, anchor, c),
+            AnyItem::Adjustment(a) => insert_after(tl, anchor, a),
+            AnyItem::Audio(a) => insert_after(tl, anchor, a),
+        }
+    }
+    undo
+}
+
+// ---------------------------------------------------------------------------
+// Session entry points
+// ---------------------------------------------------------------------------
+
+pub(super) fn exec(
+    project: &mut Project,
+    cmd: &Command,
+    delta: &mut SessionDelta,
+) -> Result<InverseOp, SessionError> {
+    let composition_id = cmd.composition_id().map(str::to_owned);
+    let fps = match composition_id.as_deref() {
+        Some(cid) => project
+            .compositions
+            .get(cid)
+            .map(|c| c.fps)
+            .ok_or_else(|| not_found(format!("composition `{cid}`")))?,
+        None => project.fps,
+    };
+    let ctx = Ctx {
+        rate: rate_of(fps, "the composition fps")?,
+        fps,
+    };
+    let tl = timeline_mut(project, composition_id.as_deref())?;
+    let no_splits = BTreeMap::new();
+    let draft = match cmd {
+        Command::InsertEdit(args) => plan_edit(tl, EditMode::Insert, args, ctx)?,
+        Command::OverwriteEdit(args) => plan_edit(tl, EditMode::Overwrite, args, ctx)?,
+        Command::RippleTrim {
+            item_id,
+            edge,
+            delta: frames,
+            linked_item_ids,
+            sync_locked_track_ids,
+            locked_track_ids,
+            split_ids,
+            media_durations,
+            ..
+        } => plan_ripple(
+            tl,
+            &RippleRequest {
+                item_id,
+                edge: *edge,
+                delta: *frames,
+                linked: linked_item_ids,
+                sync_locked: sync_locked_track_ids,
+                locked: locked_track_ids,
+                media: media_durations,
+            },
+            ctx,
+            IdAlloc::new(tl, split_ids),
+        )?,
+        Command::RollTrim {
+            left_item_id,
+            right_item_id,
+            delta: frames,
+            linked_edits,
+            locked_track_ids,
+            media_durations,
+            ..
+        } => {
+            let mut pairs = vec![(left_item_id.as_str(), right_item_id.as_str())];
+            for pair in linked_edits {
+                let next = (pair.left_item_id.as_str(), pair.right_item_id.as_str());
+                if !pairs.contains(&next) {
+                    pairs.push(next);
+                }
+            }
+            plan_roll(
+                tl,
+                &RollRequest {
+                    pairs,
+                    delta: *frames,
+                    locked: locked_track_ids,
+                    media: media_durations,
+                },
+                ctx,
+                IdAlloc::new(tl, &no_splits),
+            )?
+        }
+        Command::SlipTrim {
+            item_id,
+            delta: frames,
+            linked_item_ids,
+            locked_track_ids,
+            media_durations,
+            ..
+        } => plan_slip(
+            tl,
+            &MemberRequest {
+                item_id,
+                delta: *frames,
+                linked: linked_item_ids,
+                locked: locked_track_ids,
+                media: media_durations,
+            },
+            ctx,
+            IdAlloc::new(tl, &no_splits),
+        )?,
+        Command::SlideTrim {
+            item_id,
+            delta: frames,
+            linked_item_ids,
+            locked_track_ids,
+            media_durations,
+            ..
+        } => plan_slide(
+            tl,
+            &MemberRequest {
+                item_id,
+                delta: *frames,
+                linked: linked_item_ids,
+                locked: locked_track_ids,
+                media: media_durations,
+            },
+            ctx,
+            IdAlloc::new(tl, &no_splits),
+        )?,
+        other => {
+            return Err(invalid(format!(
+                "`{}` is not an editorial command",
+                other.catalog_name()
+            )));
+        }
+    };
+    let undo = commit(tl, draft);
+    recompute_timeline_derived(tl);
+    undo.fill(delta);
+    Ok(InverseOp::RestoreNleEdit {
+        composition_id,
+        undo: Box::new(undo),
+    })
+}
+
+pub(super) fn apply_inverse(
+    project: &mut Project,
+    inv: &InverseOp,
+    delta_command: &str,
+) -> Result<SessionDelta, SessionError> {
+    let InverseOp::RestoreNleEdit {
+        composition_id,
+        undo,
+    } = inv
+    else {
+        return Err(invalid("not an editorial inverse"));
+    };
+    let tl = timeline_mut(project, composition_id.as_deref())?;
+    undo.restore(tl);
+    recompute_timeline_derived(tl);
+    let mut delta = SessionDelta {
+        revision: 0,
+        command: delta_command.to_owned(),
+        composition_id: composition_id.clone(),
+        changes: Vec::new(),
+        affected_item_ids: Vec::new(),
+        affected_frame_ranges: Vec::new(),
+    };
+    undo.fill(&mut delta);
+    Ok(delta)
+}

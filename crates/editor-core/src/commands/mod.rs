@@ -16,7 +16,10 @@ use editor_types::property::PropertyId;
 pub mod composition;
 pub mod effects;
 pub mod keyframes;
+pub mod nle_trim;
 pub mod timeline;
+
+pub use nle_trim::{EditArgs, EditSource, EditSourceKind, FitMode, RollPair, TrimEdge};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -242,6 +245,42 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         name: "applyJsonPatch",
         domain: "composition",
         description: "Apply a compatibility 2.1 JSON patch to the root document",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "insertEdit",
+        domain: "timeline",
+        description: "Three/four-point insert: split and push later items on targets and sync-locked tracks",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "overwriteEdit",
+        domain: "timeline",
+        description: "Three/four-point overwrite: replace the record range on the target tracks",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "rippleTrim",
+        domain: "timeline",
+        description: "Move a clip edge and shift later items on its track and sync-locked tracks",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "rollTrim",
+        domain: "timeline",
+        description: "Move the edit point between two adjacent clips without shifting",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "slipTrim",
+        domain: "timeline",
+        description: "Shift a clip's source window, keeping its position and length",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "slideTrim",
+        domain: "timeline",
+        description: "Move a clip, keeping its source window; its neighbours absorb the move",
         mutates_timeline: true,
     },
 ];
@@ -572,6 +611,64 @@ pub enum Command {
         composition_id: Option<String>,
         patch_json: String,
     },
+    /// Fields: [`EditArgs`].
+    InsertEdit(Box<EditArgs>),
+    /// Fields: [`EditArgs`].
+    OverwriteEdit(Box<EditArgs>),
+    RippleTrim {
+        #[serde(default)]
+        composition_id: Option<String>,
+        item_id: String,
+        edge: TrimEdge,
+        delta: i64,
+        #[serde(default)]
+        linked_item_ids: Vec<String>,
+        #[serde(default)]
+        sync_locked_track_ids: Vec<String>,
+        #[serde(default)]
+        locked_track_ids: Vec<String>,
+        #[serde(default)]
+        split_ids: BTreeMap<String, String>,
+        #[serde(default)]
+        media_durations: BTreeMap<String, f64>,
+    },
+    RollTrim {
+        #[serde(default)]
+        composition_id: Option<String>,
+        left_item_id: String,
+        right_item_id: String,
+        delta: i64,
+        #[serde(default)]
+        linked_edits: Vec<RollPair>,
+        #[serde(default)]
+        locked_track_ids: Vec<String>,
+        #[serde(default)]
+        media_durations: BTreeMap<String, f64>,
+    },
+    SlipTrim {
+        #[serde(default)]
+        composition_id: Option<String>,
+        item_id: String,
+        delta: i64,
+        #[serde(default)]
+        linked_item_ids: Vec<String>,
+        #[serde(default)]
+        locked_track_ids: Vec<String>,
+        #[serde(default)]
+        media_durations: BTreeMap<String, f64>,
+    },
+    SlideTrim {
+        #[serde(default)]
+        composition_id: Option<String>,
+        item_id: String,
+        delta: i64,
+        #[serde(default)]
+        linked_item_ids: Vec<String>,
+        #[serde(default)]
+        locked_track_ids: Vec<String>,
+        #[serde(default)]
+        media_durations: BTreeMap<String, f64>,
+    },
 }
 
 impl Command {
@@ -613,6 +710,12 @@ impl Command {
             Self::SetMediaPath { .. } => "setMediaPath",
             Self::RemoveMediaPath { .. } => "removeMediaPath",
             Self::ApplyJsonPatch { .. } => "applyJsonPatch",
+            Self::InsertEdit(_) => "insertEdit",
+            Self::OverwriteEdit(_) => "overwriteEdit",
+            Self::RippleTrim { .. } => "rippleTrim",
+            Self::RollTrim { .. } => "rollTrim",
+            Self::SlipTrim { .. } => "slipTrim",
+            Self::SlideTrim { .. } => "slideTrim",
         }
     }
 
@@ -655,6 +758,11 @@ impl Command {
             Self::SetProjectMetadata { .. }
             | Self::SetMediaPath { .. }
             | Self::RemoveMediaPath { .. } => None,
+            Self::InsertEdit(args) | Self::OverwriteEdit(args) => args.composition_id.as_deref(),
+            Self::RippleTrim { composition_id, .. }
+            | Self::RollTrim { composition_id, .. }
+            | Self::SlipTrim { composition_id, .. }
+            | Self::SlideTrim { composition_id, .. } => composition_id.as_deref(),
         }
     }
 }
@@ -850,6 +958,10 @@ pub(crate) enum InverseOp {
         root_timeline: Option<crate::project::Timeline>,
         compositions: Vec<(String, Option<Composition>)>,
     },
+    RestoreNleEdit {
+        composition_id: Option<String>,
+        undo: Box<nle_trim::NleUndo>,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -951,6 +1063,12 @@ pub(crate) fn execute(
         | Command::SetMediaPath { .. }
         | Command::RemoveMediaPath { .. }
         | Command::ApplyJsonPatch { .. } => composition::exec(project, cmd, &mut delta)?,
+        Command::InsertEdit(_)
+        | Command::OverwriteEdit(_)
+        | Command::RippleTrim { .. }
+        | Command::RollTrim { .. }
+        | Command::SlipTrim { .. }
+        | Command::SlideTrim { .. } => nle_trim::exec(project, cmd, &mut delta)?,
     };
     Ok((inv, delta))
 }
@@ -980,6 +1098,20 @@ pub fn normalize_command_json(mut val: serde_json::Value) -> serde_json::Value {
         ("masterBusDb", "master_bus_db"),
         ("mediaId", "media_id"),
         ("patchJson", "patch_json"),
+        ("recordIn", "record_in"),
+        ("recordOut", "record_out"),
+        ("videoTrackId", "video_track_id"),
+        ("audioTrackId", "audio_track_id"),
+        ("videoItemId", "video_item_id"),
+        ("audioItemId", "audio_item_id"),
+        ("syncLockedTrackIds", "sync_locked_track_ids"),
+        ("lockedTrackIds", "locked_track_ids"),
+        ("splitIds", "split_ids"),
+        ("linkedItemIds", "linked_item_ids"),
+        ("leftItemId", "left_item_id"),
+        ("rightItemId", "right_item_id"),
+        ("linkedEdits", "linked_edits"),
+        ("mediaDurations", "media_durations"),
     ];
     if let Some(obj) = val.as_object_mut() {
         for (camel, snake) in FIELD_ALIASES {
@@ -1047,5 +1179,6 @@ pub(crate) fn apply_inverse(
         | InverseOp::RestorePatchedSections { .. } => {
             composition::apply_inverse(project, inv, delta_command)
         }
+        InverseOp::RestoreNleEdit { .. } => nle_trim::apply_inverse(project, inv, delta_command),
     }
 }
