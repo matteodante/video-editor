@@ -22,3 +22,8 @@ editor-media.workspace = true
 wgpu.workspace = true
 napi.workspace = true
 napi-derive.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[dev-dependencies]
+stateright = "0.31"

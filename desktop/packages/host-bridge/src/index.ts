@@ -1,3 +1,23 @@
+export { isViewportKey, VIEWPORT_KEYS } from './session'
+export type {
+  ChangeKind,
+  CommandPropertyValue,
+  CropPatch,
+  EditorCommand,
+  JournalStatus,
+  NewLayerKind,
+  NewLayerSpec,
+  NewTransitionSpec,
+  SessionBridge,
+  SessionDelta,
+  TransformPatch,
+  ViewportAttachment,
+  ViewportFrame,
+  ViewportKey,
+  ViewportStreamBridge,
+} from './session'
+import type { SessionBridge, ViewportKey, ViewportStreamBridge } from './session'
+
 export type {
   AnimatablePropertiesExtension,
   BrandExtension,
@@ -16,6 +36,8 @@ export interface HostBridge {
   readonly frames: FrameStream
   readonly playback: Playback
   readonly document: DocumentPush
+  readonly session?: SessionBridge
+  readonly viewports?: ViewportStreamBridge
   readonly engine?: EngineControl
   readonly scopes?: ScopeStream
   readonly workspace?: WorkspaceBridge
@@ -422,6 +444,7 @@ export interface EngineControl {
     devicePixelRatio: number,
     quality?: number,
     media?: Record<string, string>,
+    journalPath?: string,
   ): Promise<StreamInfo & { generation: number }>
   startAudio?(request: number, fromFrame?: number): Promise<void>
   ramPreview?(from: number, end?: number, request?: number): Promise<number>
@@ -462,6 +485,7 @@ export interface PlayOptions {
 export interface FrameStream {
   info(): Promise<StreamInfo>
   subscribe(onFrame: (frame: EngineFrame) => void): () => void
+  subscribeViewport?(viewportKey: ViewportKey, onFrame: (frame: EngineFrame) => void): () => void
 }
 
 export interface StreamInfo {
@@ -473,6 +497,7 @@ export interface StreamInfo {
 }
 
 export interface EngineFrame {
+  readonly viewportKey?: ViewportKey
   readonly n: number
   readonly tick: number
   readonly revision: number

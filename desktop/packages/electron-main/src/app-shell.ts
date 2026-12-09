@@ -34,13 +34,29 @@ import {
   PLAY_CHANNEL,
   SCOPES_CONFIGURE_CHANNEL,
   SEEK_CHANNEL,
+  SESSION_APPLY_COMMAND_CHANNEL,
+  SESSION_CHECK_JOURNAL_CHANNEL,
+  SESSION_DELTA_EVENT_CHANNEL,
+  SESSION_DISCARD_JOURNAL_CHANNEL,
+  SESSION_OPEN_WITH_JOURNAL_CHANNEL,
+  SESSION_PROJECT_JSON_CHANNEL,
+  SESSION_RECOVER_JOURNAL_CHANNEL,
+  SESSION_REDO_CHANNEL,
+  SESSION_REVISION_CHANNEL,
+  SESSION_SAVE_PROJECT_CHANNEL,
+  SESSION_UNDO_CHANNEL,
   STOP_CHANNEL,
+  VIEWPORT_ATTACH_CHANNEL,
+  VIEWPORT_DETACH_CHANNEL,
+  VIEWPORT_LIST_CHANNEL,
   type AudioMonitorCommand,
   type DocumentCommand,
   type EngineOpenRequest,
   type LiveLogEventPayload,
   type PlaybackCommand,
   type ScopeConfigureCommand,
+  type SessionApplyCommandRequest,
+  type ViewportAttachRequest,
 } from './channels'
 import { EngineHost } from './engine-host'
 import { type AiHost, registerAiIpc } from './ai-host'
@@ -52,7 +68,7 @@ import {
   registerShellAndCloudAuthIpc,
   registerWorkspaceIpc,
 } from './workspace-ipc'
-import type { DesktopMicrophoneAccess, StreamInfo } from '@editor/host-bridge'
+import type { DesktopMicrophoneAccess, StreamInfo, ViewportKey } from '@editor/host-bridge'
 
 export interface DesktopShellOptions {
   readonly appTitle: string
@@ -368,6 +384,9 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
       onCacheStatus: (status) => {
         if (!win.isDestroyed()) win.webContents.send(ENGINE_CACHE_STATUS_EVENT_CHANNEL, status)
       },
+      onSessionDelta: (delta) => {
+        if (!win.isDestroyed()) win.webContents.send(SESSION_DELTA_EVENT_CHANNEL, delta)
+      },
     })
     host.start()
 
@@ -386,6 +405,7 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
         devicePixelRatio: req.devicePixelRatio,
         quality: req.quality ?? 1,
         cacheDir,
+        journalPath: req.journalPath,
       })
       generation += 1
       stream = {
@@ -447,6 +467,62 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
     ipcMain.on(DOCUMENT_PATCH_CHANNEL, (_e, c: DocumentCommand) =>
       host?.documentPatch(c.text, c.revision, mergeMedia(c.media)),
     )
+    ipcMain.handle(SESSION_APPLY_COMMAND_CHANNEL, async (_e, req: SessionApplyCommandRequest) => {
+      if (!host) throw new Error('EngineHost is not initialized')
+      return host.applyCommand(req.commandJson, req.baseRevision, req.media ? mergeMedia(req.media) : undefined)
+    })
+    ipcMain.handle(SESSION_UNDO_CHANNEL, async (_e, compositionId?: string) => {
+      if (!host) throw new Error('EngineHost is not initialized')
+      return host.undo(compositionId)
+    })
+    ipcMain.handle(SESSION_REDO_CHANNEL, async (_e, compositionId?: string) => {
+      if (!host) throw new Error('EngineHost is not initialized')
+      return host.redo(compositionId)
+    })
+    ipcMain.handle(SESSION_REVISION_CHANNEL, async () => {
+      return host ? host.revision() : 0
+    })
+    ipcMain.handle(SESSION_PROJECT_JSON_CHANNEL, async () => {
+      if (!host) throw new Error('EngineHost is not initialized')
+      return host.projectJson()
+    })
+    ipcMain.handle(SESSION_SAVE_PROJECT_CHANNEL, async (_e, destination: string) => {
+      if (!host) throw new Error('EngineHost is not initialized')
+      return host.saveProject(destination)
+    })
+    ipcMain.handle(
+      SESSION_OPEN_WITH_JOURNAL_CHANNEL,
+      async (_e, projectJson: string, journalPath: string, media?: Record<string, string>) => {
+        if (!host) throw new Error('EngineHost is not initialized')
+        return host.openWithJournal(projectJson, journalPath, media ? mergeMedia(media) : undefined)
+      },
+    )
+    ipcMain.handle(SESSION_CHECK_JOURNAL_CHANNEL, async (_e, journalPath: string) => {
+      if (!host) throw new Error('EngineHost is not initialized')
+      return host.checkJournal(journalPath)
+    })
+    ipcMain.handle(
+      SESSION_RECOVER_JOURNAL_CHANNEL,
+      async (_e, journalPath: string, media?: Record<string, string>) => {
+        if (!host) throw new Error('EngineHost is not initialized')
+        return host.recoverJournal(journalPath, media ? mergeMedia(media) : undefined)
+      },
+    )
+    ipcMain.handle(SESSION_DISCARD_JOURNAL_CHANNEL, async (_e, journalPath: string) => {
+      if (!host) throw new Error('EngineHost is not initialized')
+      return host.discardJournal(journalPath)
+    })
+    ipcMain.handle(VIEWPORT_ATTACH_CHANNEL, async (_e, req: ViewportAttachRequest) => {
+      if (!host) throw new Error('EngineHost is not initialized')
+      return host.attachViewport(req.viewportKey as ViewportKey, req.width, req.height, req.ring)
+    })
+    ipcMain.handle(VIEWPORT_DETACH_CHANNEL, async (_e, viewportKey: string) => {
+      if (!host) throw new Error('EngineHost is not initialized')
+      return host.detachViewport(viewportKey as ViewportKey)
+    })
+    ipcMain.handle(VIEWPORT_LIST_CHANNEL, async () => {
+      return host ? host.listViewports() : []
+    })
     ipcMain.on(SCOPES_CONFIGURE_CHANNEL, (_e, c: ScopeConfigureCommand) =>
       host?.configureScopes(c.enabled, c.mode, c.intensity),
     )

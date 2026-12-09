@@ -1,6 +1,8 @@
 import { sharedTexture, type WebFrameMain } from 'electron'
+import type { ViewportKey } from '@editor/host-bridge'
 
 export interface EngineFrameHandle {
+  viewportKey?: ViewportKey
   stream?: 'video' | 'scopes'
   mode?: string
   n: number
@@ -27,6 +29,7 @@ export async function sendEngineFrame(target: WebFrameMain, frame: EngineFrameHa
     await sharedTexture.sendSharedTexture(
       { frame: target, importedSharedTexture: imported },
       {
+        viewportKey: frame.viewportKey ?? (frame.stream === 'scopes' ? 'scopes' : 'program'),
         stream: frame.stream ?? 'video',
         mode: frame.mode ?? '',
         n: frame.n,

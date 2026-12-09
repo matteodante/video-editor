@@ -1,5 +1,13 @@
 import { utilityProcess, type UtilityProcess, type WebFrameMain } from 'electron'
-import type { RamCacheStatus } from '@editor/host-bridge'
+import {
+  isViewportKey,
+  type EditorCommand,
+  type JournalStatus,
+  type RamCacheStatus,
+  type SessionDelta,
+  type ViewportAttachment,
+  type ViewportKey,
+} from '@editor/host-bridge'
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
@@ -79,6 +87,7 @@ export interface EngineOpenParams {
   devicePixelRatio: number
   quality?: number
   cacheDir?: string
+  journalPath?: string
 }
 
 export interface EnginePlaybackInfo {
@@ -129,6 +138,7 @@ export interface EngineHostOptions {
   onRecovered?: (info: { pid: number; recoveryMs: number }) => void
   onProxyProgress?: (mediaId: string, progress: number) => void
   onCacheStatus?: (status: RamCacheStatus) => void
+  onSessionDelta?: (delta: SessionDelta) => void
   onDiag?: (
     source: 'engine' | 'worker' | 'rust',
     event: string,
@@ -186,8 +196,7 @@ export class EngineHost {
   private abortStartup: ((err: Error) => void) | null = null
   private nextId = 1
   private pending = new Map<number, { resolve: (value: Record<string, unknown>) => void; reject: (error: Error) => void }>()
-  private table: NativeSurfaceTable | null = null
-  private scopeTable: NativeSurfaceTable | null = null
+  private viewportTables = new Map<ViewportKey, { table: NativeSurfaceTable; attachment: ViewportAttachment }>()
   private activeOpenGeneration = 0
   private activeInfo: EnginePlaybackInfo | null = null
   private lastOpen: EngineOpenParams | null = null
@@ -347,6 +356,12 @@ export class EngineHost {
           }
           return
         }
+        if (msg.type === 'sessionDelta') {
+          if (Number(msg.openGeneration) === this.activeOpenGeneration && msg.delta) {
+            this.options.onSessionDelta?.(msg.delta as SessionDelta)
+          }
+          return
+        }
         if (msg.type === 'commandError') {
           this.options.onCommandError?.(String(msg.what ?? 'command'), String(msg.message ?? 'unknown error'))
           return
@@ -380,14 +395,7 @@ export class EngineHost {
         this.activeInfo = null
         this.options.onCacheStatus?.(this.emptyCacheStatus())
         this.forgetSlotsOut()
-        if (this.table) {
-          this.table.clear()
-          this.table = null
-        }
-        if (this.scopeTable) {
-          this.scopeTable.clear()
-          this.scopeTable = null
-        }
+        this.clearViewportTables()
         for (const entry of this.pending.values()) entry.reject(new Error(`engine worker exited (${code})`))
         this.pending.clear()
         if (!ready) {
@@ -456,16 +464,44 @@ export class EngineHost {
     }
   }
 
+  private clearViewportTables(): void {
+    for (const entry of this.viewportTables.values()) {
+      entry.table.clear()
+    }
+    this.viewportTables.clear()
+  }
+
+  private setViewportTable(attachment: ViewportAttachment): void {
+    const table = new this.SurfaceTableCtor([...attachment.surfaceIds], this.childPid)
+    const prev = this.viewportTables.get(attachment.viewportKey)
+    if (prev) prev.table.clear()
+    this.viewportTables.set(attachment.viewportKey, { table, attachment })
+  }
+
+  private releaseMessageFor(viewportKey: ViewportKey, openGen: number, slot: number, generation: number): Record<string, unknown> {
+    if (viewportKey === 'program') {
+      return { type: 'release', openGeneration: openGen, slot, generation }
+    }
+    if (viewportKey === 'scopes') {
+      return { type: 'releaseScope', openGeneration: openGen, slot, generation }
+    }
+    return { type: 'releaseViewport', viewportKey, openGeneration: openGen, slot, generation }
+  }
+
   private handleFrame(msg: Record<string, unknown>): void {
+    const rawKey = String(msg.viewportKey ?? 'program')
+    const viewportKey: ViewportKey = isViewportKey(rawKey) ? rawKey : 'program'
     const openGen = Number(msg.openGeneration)
     const slot = Number(msg.slot)
     const generation = Number(msg.generation)
     const request = Number(msg.request)
     const n = Number(msg.n)
-    if (openGen !== this.activeOpenGeneration || !this.table || !this.activeInfo) {
+    const entry = this.viewportTables.get(viewportKey)
+    if (openGen !== this.activeOpenGeneration || !entry || !this.activeInfo) {
       this.framesDroppedStaleGen += 1
       this.options.onDiag?.('engine', 'frame.drop', {
         reason: 'staleGen',
+        viewportKey,
         n,
         slot,
         request,
@@ -474,16 +510,16 @@ export class EngineHost {
       })
       return
     }
-    if (Number.isFinite(request) && this.lastRequest > 0 && request < this.lastRequest) {
+    if (viewportKey === 'program' && Number.isFinite(request) && this.lastRequest > 0 && request < this.lastRequest) {
       this.framesDroppedStaleReq += 1
-      this.post({ type: 'release', openGeneration: openGen, slot, generation })
+      this.post(this.releaseMessageFor(viewportKey, openGen, slot, generation))
       return
     }
     const target = this.options.getTargetFrame()
     if (!target) {
       this.framesDroppedNoTarget += 1
-      this.options.onDiag?.('engine', 'frame.drop', { reason: 'noTarget', n, slot, request }, 'warn')
-      this.post({ type: 'release', openGeneration: openGen, slot, generation })
+      this.options.onDiag?.('engine', 'frame.drop', { reason: 'noTarget', viewportKey, n, slot, request }, 'warn')
+      this.post(this.releaseMessageFor(viewportKey, openGen, slot, generation))
       return
     }
     const receivedAt = absNow()
@@ -497,6 +533,7 @@ export class EngineHost {
         'engine',
         'frame.slow',
         {
+          viewportKey,
           n,
           slot,
           request,
@@ -507,29 +544,33 @@ export class EngineHost {
         'warn',
       )
     }
-    this.options.onFrameDelivered?.({
-      n,
-      request,
-      revision,
-      at: receivedAt,
-      ready: readyAt,
-      ipcHopMs,
-    })
+    if (viewportKey === 'program') {
+      this.options.onFrameDelivered?.({
+        n,
+        request,
+        revision,
+        at: receivedAt,
+        ready: readyAt,
+        ipcHopMs,
+      })
+    }
     let handle: Buffer
     try {
-      handle = this.table.handleFor(slot)
+      handle = entry.table.handleFor(slot)
     } catch {
-      this.options.onDiag?.('engine', 'frame.drop', { reason: 'handleForErr', n, slot, request }, 'error')
-      this.post({ type: 'release', openGeneration: openGen, slot, generation })
+      this.options.onDiag?.('engine', 'frame.drop', { reason: 'handleForErr', viewportKey, n, slot, request }, 'error')
+      this.post(this.releaseMessageFor(viewportKey, openGen, slot, generation))
       return
     }
-    this.framesDelivered += 1
-    this.lastFrameN = n
-    this.lastFrameRequest = request
-    this.lastFrameRevision = revision
-    this.lastFrameAt = receivedAt
+    if (viewportKey === 'program') {
+      this.framesDelivered += 1
+      this.lastFrameN = n
+      this.lastFrameRequest = request
+      this.lastFrameRevision = revision
+      this.lastFrameAt = receivedAt
+    }
     const workerEpoch = this.workerEpoch
-    const slotKey = `${workerEpoch}:${openGen}:${slot}:${generation}`
+    const slotKey = `${workerEpoch}:${openGen}:${viewportKey}:${slot}:${generation}`
     let releaseSent = false
     const worker = this.child
     const sendRelease = () => {
@@ -537,27 +578,29 @@ export class EngineHost {
       releaseSent = true
       if (this.inFlightSlots.get(slotKey)?.release === sendRelease) this.inFlightSlots.delete(slotKey)
       if (this.workerEpoch === workerEpoch && this.child === worker) {
-        this.post({ type: 'release', openGeneration: openGen, slot, generation })
+        this.post(this.releaseMessageFor(viewportKey, openGen, slot, generation))
       }
     }
     this.inFlightSlots.set(slotKey, { openGen, slot, generation, n, request, sentAt: receivedAt, release: sendRelease })
+    const pixelFormat = entry.attachment.pixelFormat === 'rgbaf16' ? 'rgbaf16' : 'bgra'
     sendEngineFrame(
       target,
       {
+        viewportKey,
         n,
         tick: Number(msg.tick),
         revision,
         request,
         fromCache: Boolean(msg.fromCache),
         handle: Uint8Array.from(handle),
-        width: this.activeInfo.width,
-        height: this.activeInfo.height,
-        pixelFormat: this.activeInfo.pixelFormat,
+        width: entry.attachment.width,
+        height: entry.attachment.height,
+        pixelFormat,
       },
       sendRelease,
     ).catch(() => {
       this.framesSendErrors += 1
-      this.options.onDiag?.('engine', 'frame.drop', { reason: 'sendErr', n, slot, request }, 'error')
+      this.options.onDiag?.('engine', 'frame.drop', { reason: 'sendErr', viewportKey, n, slot, request }, 'error')
       this.options.onSendError?.()
       sendRelease()
     })
@@ -565,7 +608,8 @@ export class EngineHost {
 
   private handleScopeFrame(msg: Record<string, unknown>): void {
     const openGen = Number(msg.openGeneration)
-    if (openGen !== this.activeOpenGeneration || !this.scopeTable) return
+    const entry = this.viewportTables.get('scopes')
+    if (openGen !== this.activeOpenGeneration || !entry) return
     const slot = Number(msg.slot)
     const generation = Number(msg.generation)
     const target = this.options.getTargetFrame()
@@ -575,13 +619,13 @@ export class EngineHost {
     }
     let handle: Buffer
     try {
-      handle = this.scopeTable.handleFor(slot)
+      handle = entry.table.handleFor(slot)
     } catch {
       this.post({ type: 'releaseScope', openGeneration: openGen, slot, generation })
       return
     }
     const workerEpoch = this.workerEpoch
-    const slotKey = `${workerEpoch}:${openGen}:${slot}:${generation}`
+    const slotKey = `${workerEpoch}:${openGen}:scopes:${slot}:${generation}`
     let releaseSent = false
     const worker = this.child
     const sendReleaseScope = () => {
@@ -596,6 +640,7 @@ export class EngineHost {
     sendEngineFrame(
       target,
       {
+        viewportKey: 'scopes',
         stream: 'scopes',
         mode: String(msg.mode ?? 'parade'),
         n: 0,
@@ -603,8 +648,8 @@ export class EngineHost {
         revision: 0,
         request: 0,
         handle: Uint8Array.from(handle),
-        width: 1024,
-        height: 512,
+        width: entry.attachment.width,
+        height: entry.attachment.height,
         pixelFormat: 'bgra',
       },
       sendReleaseScope,
@@ -703,31 +748,31 @@ export class EngineHost {
       const res = await this.request({ type: 'open', ...params }, 30000, options.fromRecovery)
       if (res.closedReport) this.options.onClosedReport?.(res.closedReport as EngineClosedReport)
       const info = res.info as EnginePlaybackInfo
-      if (this.table) {
-        this.table.clear()
-        this.table = null
-      }
-      if (this.scopeTable) {
-        this.scopeTable.clear()
-        this.scopeTable = null
-      }
+      this.clearViewportTables()
       try {
-        this.table = new this.SurfaceTableCtor(info.surfaceIds, this.childPid)
+        this.setViewportTable({
+          viewportKey: 'program',
+          width: info.width,
+          height: info.height,
+          ring: info.ring,
+          pixelFormat: info.pixelFormat,
+          surfaceIds: info.surfaceIds,
+        })
         if (Array.isArray(info.scopeSurfaceIds) && info.scopeSurfaceIds.length > 0) {
-          this.scopeTable = new this.SurfaceTableCtor(info.scopeSurfaceIds, this.childPid)
+          this.setViewportTable({
+            viewportKey: 'scopes',
+            width: 1024,
+            height: 512,
+            ring: info.scopeSurfaceIds.length,
+            pixelFormat: 'bgra',
+            surfaceIds: info.scopeSurfaceIds,
+          })
         }
       } catch (err) {
         this.activeOpenGeneration = 0
         this.activeInfo = null
         this.options.onCacheStatus?.(this.emptyCacheStatus())
-        if (this.table) {
-          this.table.clear()
-          this.table = null
-        }
-        if (this.scopeTable) {
-          this.scopeTable.clear()
-          this.scopeTable = null
-        }
+        this.clearViewportTables()
         if (this.child && this.workerReady) {
           await this.sendWorkerRequest(this.child, { type: 'close' }, 5000).catch(() => {})
         }
@@ -1212,14 +1257,7 @@ export class EngineHost {
     this.activeOpenGeneration = 0
     this.activeInfo = null
     this.forgetSlotsOut()
-    if (this.table) {
-      this.table.clear()
-      this.table = null
-    }
-    if (this.scopeTable) {
-      this.scopeTable.clear()
-      this.scopeTable = null
-    }
+    this.clearViewportTables()
     this.options.onCacheStatus?.(this.emptyCacheStatus())
     const res = await this.sendWorkerRequest(child, { type: 'close' }, 10000)
     if (res.closedReport) this.options.onClosedReport?.(res.closedReport as EngineClosedReport)
@@ -1319,6 +1357,105 @@ export class EngineHost {
       },
       sent ? 'info' : 'warn',
     )
+  }
+
+  async applyCommand(
+    command: EditorCommand | string,
+    baseRevision?: number,
+    media?: Record<string, string>,
+  ): Promise<SessionDelta> {
+    const commandJson = typeof command === 'string' ? command : JSON.stringify(command)
+    const res = await this.request({ type: 'applyCommand', commandJson, baseRevision, media }, 15000)
+    return res.delta as SessionDelta
+  }
+
+  async undo(compositionId?: string): Promise<SessionDelta> {
+    const res = await this.request({ type: 'undo', compositionId }, 15000)
+    return res.delta as SessionDelta
+  }
+
+  async redo(compositionId?: string): Promise<SessionDelta> {
+    const res = await this.request({ type: 'redo', compositionId }, 15000)
+    return res.delta as SessionDelta
+  }
+
+  async revision(): Promise<number> {
+    if (this.shuttingDown || this.activeOpenGeneration <= 0 || !this.child || !this.workerReady) {
+      return 0
+    }
+    const res = await this.sendWorkerRequest(this.child, { type: 'revision' }, 5000)
+    return Number(res.revision ?? 0)
+  }
+
+  async projectJson(): Promise<string> {
+    const res = await this.request({ type: 'projectJson' }, 15000)
+    return String(res.projectJson ?? '')
+  }
+
+  async saveProject(destination: string): Promise<number> {
+    const res = await this.request({ type: 'saveProject', destination }, 15000)
+    return Number(res.revision ?? 0)
+  }
+
+  async openWithJournal(
+    projectJson: string,
+    journalPath: string,
+    media?: Record<string, string>,
+  ): Promise<number> {
+    const res = await this.request({ type: 'openWithJournal', projectJson, journalPath, media }, 15000)
+    return Number(res.revision ?? 0)
+  }
+
+  async checkJournal(journalPath: string): Promise<JournalStatus> {
+    const res = await this.request({ type: 'checkJournal', journalPath }, 10000)
+    return res.status as JournalStatus
+  }
+
+  async recoverJournal(journalPath: string, media?: Record<string, string>): Promise<number> {
+    const res = await this.request({ type: 'recoverJournal', journalPath, media }, 15000)
+    return Number(res.revision ?? 0)
+  }
+
+  async discardJournal(journalPath: string): Promise<boolean> {
+    const res = await this.request({ type: 'discardJournal', journalPath }, 10000)
+    return Boolean(res.removed)
+  }
+
+  async attachViewport(
+    viewportKey: ViewportKey,
+    width: number,
+    height: number,
+    ring?: number,
+  ): Promise<ViewportAttachment> {
+    if (!isViewportKey(viewportKey)) {
+      throw new Error(`unknown viewport key: ${viewportKey}`)
+    }
+    const res = await this.request({ type: 'attachViewport', viewportKey, width, height, ring }, 15000)
+    const viewport = res.viewport as ViewportAttachment
+    this.setViewportTable(viewport)
+    return viewport
+  }
+
+  async detachViewport(viewportKey: ViewportKey): Promise<boolean> {
+    if (!isViewportKey(viewportKey)) {
+      throw new Error(`unknown viewport key: ${viewportKey}`)
+    }
+    const res = await this.request({ type: 'detachViewport', viewportKey }, 10000)
+    const detached = Boolean(res.detached)
+    const prev = this.viewportTables.get(viewportKey)
+    if (prev) {
+      prev.table.clear()
+      this.viewportTables.delete(viewportKey)
+    }
+    return detached
+  }
+
+  async listViewports(): Promise<readonly ViewportAttachment[]> {
+    if (this.shuttingDown || this.activeOpenGeneration <= 0 || !this.child || !this.workerReady) {
+      return []
+    }
+    const res = await this.sendWorkerRequest(this.child, { type: 'listViewports' }, 5000)
+    return (res.viewports as ViewportAttachment[]) ?? []
   }
 
   async collectDiagnostics(): Promise<Record<string, unknown>> {
@@ -1429,14 +1566,7 @@ export class EngineHost {
       entry.reject(new Error('EngineHost is shutting down'))
     }
     this.pending.clear()
-    if (this.table) {
-      this.table.clear()
-      this.table = null
-    }
-    if (this.scopeTable) {
-      this.scopeTable.clear()
-      this.scopeTable = null
-    }
+    this.clearViewportTables()
     return counts
   }
 }

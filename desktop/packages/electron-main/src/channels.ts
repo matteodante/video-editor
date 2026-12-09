@@ -5,6 +5,20 @@ export const STOP_CHANNEL = 'editor:playback:stop'
 export const SEEK_CHANNEL = 'editor:playback:seek'
 export const DOCUMENT_SNAPSHOT_CHANNEL = 'editor:document:snapshot'
 export const DOCUMENT_PATCH_CHANNEL = 'editor:document:patch'
+export const SESSION_APPLY_COMMAND_CHANNEL = 'editor:session:applyCommand'
+export const SESSION_UNDO_CHANNEL = 'editor:session:undo'
+export const SESSION_REDO_CHANNEL = 'editor:session:redo'
+export const SESSION_REVISION_CHANNEL = 'editor:session:revision'
+export const SESSION_PROJECT_JSON_CHANNEL = 'editor:session:projectJson'
+export const SESSION_SAVE_PROJECT_CHANNEL = 'editor:session:saveProject'
+export const SESSION_OPEN_WITH_JOURNAL_CHANNEL = 'editor:session:openWithJournal'
+export const SESSION_CHECK_JOURNAL_CHANNEL = 'editor:session:checkJournal'
+export const SESSION_RECOVER_JOURNAL_CHANNEL = 'editor:session:recoverJournal'
+export const SESSION_DISCARD_JOURNAL_CHANNEL = 'editor:session:discardJournal'
+export const SESSION_DELTA_EVENT_CHANNEL = 'editor:session:deltaEvent'
+export const VIEWPORT_ATTACH_CHANNEL = 'editor:viewport:attach'
+export const VIEWPORT_DETACH_CHANNEL = 'editor:viewport:detach'
+export const VIEWPORT_LIST_CHANNEL = 'editor:viewport:list'
 export const SCOPES_CONFIGURE_CHANNEL = 'editor:scopes:configure'
 export const AUDIO_SET_MONITOR_CHANNEL = 'editor:audio:setMonitor'
 export const AUDIO_TELEMETRY_CHANNEL = 'editor:audio:telemetry'
@@ -90,6 +104,20 @@ export interface EngineOpenRequest {
   devicePixelRatio: number
   quality?: number
   media?: Record<string, string>
+  journalPath?: string
+}
+
+export interface SessionApplyCommandRequest {
+  commandJson: string
+  baseRevision?: number
+  media?: Record<string, string>
+}
+
+export interface ViewportAttachRequest {
+  viewportKey: string
+  width: number
+  height: number
+  ring?: number
 }
 
 export interface DocumentCommand {

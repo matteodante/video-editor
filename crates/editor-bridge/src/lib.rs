@@ -1,3 +1,15 @@
+#![cfg_attr(
+    not(test),
+    deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
+)]
+
+pub mod bridge_ops;
+
+use bridge_ops::{
+    ViewportAttachment, ViewportKey, ViewportStreamRegistry, apply_command_json,
+    check_journal_recovery, discard_journal_file, fps_to_rate, merge_media_paths,
+    readback_row_and_size, redo_to_json, undo_to_json, validate_viewport_dimensions,
+};
 use editor_core::commands::Command;
 use editor_core::preview::viewport_preview_render_size;
 use editor_core::project::Project;
@@ -14,7 +26,9 @@ use editor_engine::schedule::{Request, Span};
 use editor_gpu::color::{ColorSpaceRegistry, InputColorSpace};
 use editor_gpu::device::Gpu;
 use editor_gpu::scopes::{SCOPE_HEIGHT, SCOPE_WIDTH, ScopeConfig, ScopeMode};
-use editor_gpu::viewport::{SharedFrame, SharedTexturePresenter, SurfaceTable as GpuSurfaceTable};
+use editor_gpu::viewport::{
+    FramePresenter, SharedFrame, SharedTexturePresenter, SurfaceTable as GpuSurfaceTable,
+};
 use napi::Status;
 use napi::bindgen_prelude::*;
 use napi::threadsafe_function::{ThreadsafeFunction, ThreadsafeFunctionCallMode};
@@ -72,6 +86,13 @@ pub fn registered_stage_provider() -> Option<Arc<dyn ClipStageProvider>> {
         .read()
         .ok()
         .and_then(|reg| reg.stage_provider.clone())
+}
+
+pub fn registered_stabilization_inspector() -> Option<Arc<dyn StabilizationInspector>> {
+    extension_registry()
+        .read()
+        .ok()
+        .and_then(|reg| reg.stabilization_inspector.clone())
 }
 
 #[napi(object)]
@@ -167,12 +188,48 @@ impl EngineDevice {
 pub type ClipInfo = PlaybackInfo;
 pub type EngineClip = EnginePlayback;
 
+#[napi(object)]
+#[derive(Clone)]
+pub struct ViewportInfoJs {
+    pub viewport_key: String,
+    pub width: u32,
+    pub height: u32,
+    pub ring: u32,
+    pub pixel_format: String,
+    pub surface_ids: Vec<u32>,
+}
+
+#[napi(object)]
+#[derive(Clone)]
+pub struct JournalStatusJs {
+    pub exists: bool,
+    pub recoverable: bool,
+    pub base_revision: u32,
+    pub entry_count: u32,
+    pub ignored_truncated_tail: bool,
+    pub error: Option<String>,
+}
+
+#[derive(Default)]
+struct ViewportSlotStore {
+    registry: ViewportStreamRegistry,
+    presenters: HashMap<ViewportKey, SharedTexturePresenter>,
+}
+
+impl ViewportSlotStore {
+    fn clear(&mut self) {
+        self.presenters.clear();
+        self.registry.clear();
+    }
+}
+
 #[napi]
 pub struct EnginePlayback {
     info: PlaybackInfo,
     device: Option<wgpu::Device>,
     playback: Option<Playback<SharedTexturePresenter>>,
-    document: Mutex<Option<Session>>,
+    api: Mutex<Option<EngineApi>>,
+    viewports: Mutex<ViewportSlotStore>,
     sink: Sink,
     scope_sink: ScopeSink,
     errors: Arc<AtomicUsize>,
@@ -190,9 +247,29 @@ fn files_of(media: Option<HashMap<String, String>>) -> HashMap<String, PathBuf> 
         .collect()
 }
 
+fn viewport_info_js(attachment: &ViewportAttachment) -> ViewportInfoJs {
+    ViewportInfoJs {
+        viewport_key: attachment.viewport_key.as_str().to_owned(),
+        width: attachment.width,
+        height: attachment.height,
+        ring: attachment.ring,
+        pixel_format: attachment.pixel_format.clone(),
+        surface_ids: attachment.surface_ids.clone(),
+    }
+}
+
+fn build_engine_api(session: Session, media_files: HashMap<String, PathBuf>) -> EngineApi {
+    EngineApi::from_session(session, media_files)
+        .with_color_spaces(registered_color_spaces())
+        .with_stage_provider(registered_stage_provider())
+        .with_stabilization_inspector(registered_stabilization_inspector())
+}
+
 fn deliver(sink: Sink) -> impl FnMut(Delivered<SharedFrame>) + Send + 'static {
     move |frame: Delivered<SharedFrame>| {
-        if let Some((callback, connected)) = sink.lock().unwrap().as_ref() {
+        if let Ok(guard) = sink.lock()
+            && let Some((callback, connected)) = guard.as_ref()
+        {
             callback.call(
                 EngineFrame {
                     n: frame.n as u32,
@@ -217,7 +294,9 @@ fn deliver(sink: Sink) -> impl FnMut(Delivered<SharedFrame>) + Send + 'static {
 
 fn deliver_scope(sink: ScopeSink) -> impl FnMut(ScopeDelivered<SharedFrame>) + Send + 'static {
     move |scope: ScopeDelivered<SharedFrame>| {
-        if let Some(callback) = sink.lock().unwrap().as_ref() {
+        if let Ok(guard) = sink.lock()
+            && let Some(callback) = guard.as_ref()
+        {
             callback.call(
                 ScopeFrame {
                     mode: scope.mode.id().to_owned(),
@@ -262,6 +341,7 @@ pub struct ProjectDescription {
     pub device_pixel_ratio: Option<f64>,
     pub quality: Option<f64>,
     pub cache_dir: Option<String>,
+    pub journal_path: Option<String>,
 }
 
 #[napi]
@@ -322,13 +402,17 @@ pub fn open_project(description: ProjectDescription) -> Result<EnginePlayback> {
     };
     setup.prewarm_stages();
     let device = EngineDevice::shared().map_err(reason)?;
-    EnginePlayback::open_project_with_color_spaces(
+    let engine_playback = EnginePlayback::open_project_with_color_spaces(
         device,
         setup,
         registered_color_spaces(),
         description.ring,
     )
-    .map_err(reason)
+    .map_err(reason)?;
+    if let Some(jpath) = description.journal_path {
+        engine_playback.open_with_journal(description.project, jpath, None)?;
+    }
+    Ok(engine_playback)
 }
 
 impl EnginePlayback {
@@ -357,13 +441,12 @@ impl EnginePlayback {
         let EngineDevice { gpu, errors } = device;
         let size = setup.render_size();
         let fps = setup.project.fps;
-        let rate = if (fps * 1001.0 / 1000.0 - (fps * 1001.0 / 1000.0).round()).abs() < 1e-6
-            && fps.fract() != 0.0
-        {
-            ((fps * 1001.0).round() as u32, 1001)
-        } else {
-            ((fps * 1000.0).round() as u32, 1000)
-        };
+        let rate = fps_to_rate(fps);
+        let initial_api =
+            EngineApi::from_session(Session::new(setup.project.clone(), 1), setup.files.clone())
+                .with_color_spaces(color_spaces.clone())
+                .with_stage_provider(setup.stage_provider.clone())
+                .with_stabilization_inspector(registered_stabilization_inspector());
         let presenter = SharedTexturePresenter::new(
             &gpu.device,
             size,
@@ -379,6 +462,8 @@ impl EnginePlayback {
         )
         .map_err(|e| e.to_string())?;
         let frames = setup.project.length_in_frames().max(0) as u32;
+        let pixel_format = presenter.electron_pixel_format().to_owned();
+        let scope_pixel_format = scope_presenter.electron_pixel_format().to_owned();
         let info = PlaybackInfo {
             frames,
             width: size.0,
@@ -386,11 +471,28 @@ impl EnginePlayback {
             rate_num: rate.0,
             rate_den: rate.1,
             ring,
-            pixel_format: presenter.electron_pixel_format().into(),
+            pixel_format: pixel_format.clone(),
             adapter: gpu.adapter_name.clone(),
             surface_ids: presenter.surface_ids(),
             scope_surface_ids: scope_presenter.surface_ids(),
         };
+        let mut viewport_store = ViewportSlotStore::default();
+        viewport_store.registry.attach(ViewportAttachment {
+            viewport_key: ViewportKey::Program,
+            width: info.width,
+            height: info.height,
+            ring: info.ring,
+            pixel_format,
+            surface_ids: info.surface_ids.clone(),
+        });
+        viewport_store.registry.attach(ViewportAttachment {
+            viewport_key: ViewportKey::Scopes,
+            width: SCOPE_WIDTH,
+            height: SCOPE_HEIGHT,
+            ring: 2,
+            pixel_format: scope_pixel_format,
+            surface_ids: info.scope_surface_ids.clone(),
+        });
         let device = gpu.device.clone();
         let sink: Sink = Arc::default();
         let scope_sink: ScopeSink = Arc::default();
@@ -411,7 +513,8 @@ impl EnginePlayback {
             info,
             device: Some(device),
             playback: Some(playback),
-            document: Mutex::new(None),
+            api: Mutex::new(Some(initial_api)),
+            viewports: Mutex::new(viewport_store),
             sink,
             scope_sink,
             errors,
@@ -439,6 +542,7 @@ impl EnginePlayback {
             ring as usize,
         )
         .map_err(|e| e.to_string())?;
+        let pixel_format = presenter.electron_pixel_format().to_owned();
         let info = PlaybackInfo {
             frames: setup.frames as u32,
             width: size.0,
@@ -446,11 +550,20 @@ impl EnginePlayback {
             rate_num: rate.num as u32,
             rate_den: rate.den as u32,
             ring,
-            pixel_format: presenter.electron_pixel_format().into(),
+            pixel_format: pixel_format.clone(),
             adapter: gpu.adapter_name.clone(),
             surface_ids: presenter.surface_ids(),
             scope_surface_ids: Vec::new(),
         };
+        let mut viewport_store = ViewportSlotStore::default();
+        viewport_store.registry.attach(ViewportAttachment {
+            viewport_key: ViewportKey::Program,
+            width: info.width,
+            height: info.height,
+            ring: info.ring,
+            pixel_format,
+            surface_ids: info.surface_ids.clone(),
+        });
         let device = gpu.device.clone();
         let sink: Sink = Arc::default();
         let scope_sink: ScopeSink = Arc::default();
@@ -461,7 +574,8 @@ impl EnginePlayback {
             info,
             device: Some(device),
             playback: Some(playback),
-            document: Mutex::new(None),
+            api: Mutex::new(None),
+            viewports: Mutex::new(viewport_store),
             sink,
             scope_sink,
             errors,
@@ -475,13 +589,32 @@ impl EnginePlayback {
     }
 
     fn connected(&self) -> Result<()> {
-        if self.sink.lock().unwrap().is_some() {
+        let guard = self
+            .sink
+            .lock()
+            .map_err(|_| Error::from_reason("sink lock poisoned"))?;
+        if guard.is_some() {
             Ok(())
         } else {
             Err(Error::from_reason(
                 "connect the clip first: frames made before have nowhere to go",
             ))
         }
+    }
+
+    fn sync_playback_from_api(
+        &self,
+        api: &EngineApi,
+        extra_media: Option<HashMap<String, String>>,
+    ) -> Result<()> {
+        if let Some(playback) = &self.playback {
+            let parsed = api.project().clone();
+            let files = merge_media_paths(&parsed, extra_media);
+            playback
+                .update(api.revision(), parsed, files)
+                .map_err(reason)?;
+        }
+        Ok(())
     }
 
     fn request(&self, request: Request, number: Option<u32>) -> Result<u32> {
@@ -501,7 +634,10 @@ impl EnginePlayback {
 impl EnginePlayback {
     #[napi]
     pub fn connect(&self, on_frame: FrameCallback) -> Result<()> {
-        let mut sink = self.sink.lock().unwrap();
+        let mut sink = self
+            .sink
+            .lock()
+            .map_err(|_| Error::from_reason("sink lock poisoned"))?;
         if sink.is_some() {
             return Err(Error::from_reason("the clip is connected already"));
         }
@@ -511,7 +647,10 @@ impl EnginePlayback {
 
     #[napi]
     pub fn connect_scopes(&self, on_scope: ScopeCallback) -> Result<()> {
-        let mut sink = self.scope_sink.lock().unwrap();
+        let mut sink = self
+            .scope_sink
+            .lock()
+            .map_err(|_| Error::from_reason("scope sink lock poisoned"))?;
         *sink = Some(on_scope);
         Ok(())
     }
@@ -654,10 +793,19 @@ impl EnginePlayback {
 
     #[napi]
     pub fn close(&mut self) {
-        self.sink.lock().unwrap().take();
-        self.scope_sink.lock().unwrap().take();
+        if let Ok(mut guard) = self.sink.lock() {
+            guard.take();
+        }
+        if let Ok(mut guard) = self.scope_sink.lock() {
+            guard.take();
+        }
+        if let Ok(mut guard) = self.viewports.lock() {
+            guard.clear();
+        }
         self.playback.take();
-        self.document.lock().unwrap().take();
+        if let Ok(mut guard) = self.api.lock() {
+            guard.take();
+        }
         editor_gpu::interop::poll_and_trim_after_close(self.device.take());
     }
 
@@ -669,15 +817,15 @@ impl EnginePlayback {
         media: Option<HashMap<String, String>>,
     ) -> Result<()> {
         let session = Session::from_json(&project, u64::from(revision)).map_err(reason)?;
-        let parsed = session.project().clone();
-        let mut merged = parsed.media.clone();
-        if let Some(m) = media {
-            merged.extend(m);
-        }
-        self.live()?
-            .update(u64::from(revision), parsed, files_of(Some(merged)))
-            .map_err(reason)?;
-        *self.document.lock().unwrap() = Some(session);
+        let media_files = merge_media_paths(session.project(), media.clone());
+        let api = build_engine_api(session, media_files);
+        self.live()?;
+        self.sync_playback_from_api(&api, media)?;
+        let mut guard = self
+            .api
+            .lock()
+            .map_err(|_| Error::from_reason("session lock poisoned"))?;
+        *guard = Some(api);
         Ok(())
     }
 
@@ -688,28 +836,259 @@ impl EnginePlayback {
         revision: u32,
         media: Option<HashMap<String, String>>,
     ) -> Result<()> {
-        let mut guard = self.document.lock().unwrap();
-        let session = guard
+        let mut guard = self
+            .api
+            .lock()
+            .map_err(|_| Error::from_reason("session lock poisoned"))?;
+        let api = guard
             .as_mut()
             .ok_or_else(|| Error::from_reason("no document yet: send a snapshot first"))?;
         let target_rev = u64::from(revision);
-        if target_rev <= session.revision() {
+        if target_rev <= api.revision() {
             return Err(reason(format!(
                 "a patch for revision {revision}, the document is at {}",
-                session.revision()
+                api.revision()
             )));
         }
-        session
-            .apply(Command::ApplyJsonPatch { patch_json: patch }, None)
+        api.apply(Command::ApplyJsonPatch { patch_json: patch }, None)
             .map_err(reason)?;
-        let parsed = session.project().clone();
-        let mut merged = parsed.media.clone();
-        if let Some(m) = media {
-            merged.extend(m);
+        self.live()?;
+        if let Some(playback) = &self.playback {
+            let parsed = api.project().clone();
+            let files = merge_media_paths(&parsed, media);
+            playback.update(target_rev, parsed, files).map_err(reason)?;
         }
-        self.live()?
-            .update(target_rev, parsed, files_of(Some(merged)))
-            .map_err(reason)
+        Ok(())
+    }
+
+    #[napi]
+    pub fn apply_command(
+        &self,
+        command_json: String,
+        base_revision: Option<u32>,
+        media: Option<HashMap<String, String>>,
+    ) -> Result<String> {
+        let mut guard = self
+            .api
+            .lock()
+            .map_err(|_| Error::from_reason("session lock poisoned"))?;
+        let api = guard.as_mut().ok_or_else(|| {
+            Error::from_reason("no session yet: open a project or send a snapshot first")
+        })?;
+        let (_, delta_json) =
+            apply_command_json(api, &command_json, base_revision).map_err(reason)?;
+        self.sync_playback_from_api(api, media)?;
+        Ok(delta_json)
+    }
+
+    #[napi]
+    pub fn undo(&self, composition_id: Option<String>) -> Result<String> {
+        let mut guard = self
+            .api
+            .lock()
+            .map_err(|_| Error::from_reason("session lock poisoned"))?;
+        let api = guard.as_mut().ok_or_else(|| {
+            Error::from_reason("no session yet: open a project or send a snapshot first")
+        })?;
+        let (_, delta_json) = undo_to_json(api, composition_id.as_deref()).map_err(reason)?;
+        self.sync_playback_from_api(api, None)?;
+        Ok(delta_json)
+    }
+
+    #[napi]
+    pub fn redo(&self, composition_id: Option<String>) -> Result<String> {
+        let mut guard = self
+            .api
+            .lock()
+            .map_err(|_| Error::from_reason("session lock poisoned"))?;
+        let api = guard.as_mut().ok_or_else(|| {
+            Error::from_reason("no session yet: open a project or send a snapshot first")
+        })?;
+        let (_, delta_json) = redo_to_json(api, composition_id.as_deref()).map_err(reason)?;
+        self.sync_playback_from_api(api, None)?;
+        Ok(delta_json)
+    }
+
+    #[napi]
+    pub fn revision(&self) -> u32 {
+        self.api
+            .lock()
+            .ok()
+            .and_then(|guard| guard.as_ref().map(|api| api.revision() as u32))
+            .unwrap_or(0)
+    }
+
+    #[napi]
+    pub fn project_json(&self) -> Result<String> {
+        let guard = self
+            .api
+            .lock()
+            .map_err(|_| Error::from_reason("session lock poisoned"))?;
+        let api = guard.as_ref().ok_or_else(|| {
+            Error::from_reason("no session yet: open a project or send a snapshot first")
+        })?;
+        api.session().to_json().map_err(reason)
+    }
+
+    #[napi]
+    pub fn save_project(&self, destination: String) -> Result<u32> {
+        let mut guard = self
+            .api
+            .lock()
+            .map_err(|_| Error::from_reason("session lock poisoned"))?;
+        let api = guard.as_mut().ok_or_else(|| {
+            Error::from_reason("no session yet: open a project or send a snapshot first")
+        })?;
+        api.save_project(&destination).map_err(reason)?;
+        Ok(api.revision() as u32)
+    }
+
+    #[napi]
+    pub fn open_with_journal(
+        &self,
+        project_json: String,
+        journal_path: String,
+        media: Option<HashMap<String, String>>,
+    ) -> Result<u32> {
+        let parsed = Project::parse(&project_json).map_err(|e| reason(e.0))?;
+        let media_files = merge_media_paths(&parsed, media.clone());
+        let api = EngineApi::open_with_journal(&project_json, &journal_path, media_files)
+            .map_err(reason)?
+            .with_color_spaces(registered_color_spaces())
+            .with_stage_provider(registered_stage_provider())
+            .with_stabilization_inspector(registered_stabilization_inspector());
+        self.sync_playback_from_api(&api, media)?;
+        let rev = api.revision() as u32;
+        let mut guard = self
+            .api
+            .lock()
+            .map_err(|_| Error::from_reason("session lock poisoned"))?;
+        *guard = Some(api);
+        Ok(rev)
+    }
+
+    #[napi]
+    pub fn recover_journal(
+        &self,
+        journal_path: String,
+        media: Option<HashMap<String, String>>,
+    ) -> Result<u32> {
+        let api = EngineApi::recover_from_journal(&journal_path, files_of(media.clone()))
+            .map_err(reason)?
+            .with_color_spaces(registered_color_spaces())
+            .with_stage_provider(registered_stage_provider())
+            .with_stabilization_inspector(registered_stabilization_inspector());
+        self.sync_playback_from_api(&api, media)?;
+        let rev = api.revision() as u32;
+        let mut guard = self
+            .api
+            .lock()
+            .map_err(|_| Error::from_reason("session lock poisoned"))?;
+        *guard = Some(api);
+        Ok(rev)
+    }
+
+    #[napi]
+    pub fn discard_journal(&self, journal_path: String) -> Result<bool> {
+        discard_journal_file(Path::new(&journal_path)).map_err(reason)
+    }
+
+    #[napi]
+    pub fn attach_viewport(
+        &self,
+        viewport_key: String,
+        width: u32,
+        height: u32,
+        ring: Option<u32>,
+    ) -> Result<ViewportInfoJs> {
+        let key = ViewportKey::parse(&viewport_key).map_err(reason)?;
+        let (w, h, effective_ring) =
+            validate_viewport_dimensions(width, height, ring).map_err(reason)?;
+        let mut store = self
+            .viewports
+            .lock()
+            .map_err(|_| Error::from_reason("viewport store lock poisoned"))?;
+        if matches!(key, ViewportKey::Program | ViewportKey::Scopes)
+            && let Some(existing) = store.registry.get(key)
+            && existing.width == w
+            && existing.height == h
+            && (ring.is_none() || existing.ring == effective_ring)
+        {
+            return Ok(viewport_info_js(existing));
+        }
+        let device = self
+            .device
+            .as_ref()
+            .ok_or_else(|| Error::from_reason("the playback is closed"))?;
+        let presenter = SharedTexturePresenter::new(
+            device,
+            (w, h),
+            wgpu::TextureFormat::Bgra8Unorm,
+            effective_ring as usize,
+        )
+        .map_err(reason)?;
+        let attachment = ViewportAttachment {
+            viewport_key: key,
+            width: w,
+            height: h,
+            ring: effective_ring,
+            pixel_format: presenter.electron_pixel_format().to_owned(),
+            surface_ids: presenter.surface_ids(),
+        };
+        store.presenters.insert(key, presenter);
+        let stored = store.registry.attach(attachment);
+        Ok(viewport_info_js(&stored))
+    }
+
+    #[napi]
+    pub fn detach_viewport(&self, viewport_key: String) -> Result<bool> {
+        let key = ViewportKey::parse(&viewport_key).map_err(reason)?;
+        let mut store = self
+            .viewports
+            .lock()
+            .map_err(|_| Error::from_reason("viewport store lock poisoned"))?;
+        store.presenters.remove(&key);
+        Ok(store.registry.detach(key).is_some())
+    }
+
+    #[napi]
+    pub fn viewports(&self) -> Result<Vec<ViewportInfoJs>> {
+        let store = self
+            .viewports
+            .lock()
+            .map_err(|_| Error::from_reason("viewport store lock poisoned"))?;
+        Ok(store.registry.list().iter().map(viewport_info_js).collect())
+    }
+
+    #[napi]
+    pub fn release_viewport(&self, viewport_key: String, slot: u32, generation: u32) -> Result<()> {
+        let key = ViewportKey::parse(&viewport_key).map_err(reason)?;
+        {
+            let mut store = self
+                .viewports
+                .lock()
+                .map_err(|_| Error::from_reason("viewport store lock poisoned"))?;
+            if let Some(presenter) = store.presenters.get_mut(&key) {
+                presenter
+                    .release(slot as usize, u64::from(generation))
+                    .map_err(reason)?;
+                return Ok(());
+            }
+        }
+        match key {
+            ViewportKey::Program => {
+                if let Some(p) = &self.playback {
+                    p.release(slot as usize, u64::from(generation));
+                }
+            }
+            ViewportKey::Scopes => {
+                if let Some(p) = &self.playback {
+                    p.release_scope(slot as usize, u64::from(generation));
+                }
+            }
+            _ => {}
+        }
+        Ok(())
     }
 
     #[napi]
@@ -822,6 +1201,24 @@ impl EnginePlayback {
 }
 
 #[napi]
+pub fn check_journal(journal_path: String) -> Result<JournalStatusJs> {
+    let status = check_journal_recovery(Path::new(&journal_path)).map_err(reason)?;
+    Ok(JournalStatusJs {
+        exists: status.exists,
+        recoverable: status.recoverable,
+        base_revision: status.base_revision,
+        entry_count: status.entry_count,
+        ignored_truncated_tail: status.ignored_truncated_tail,
+        error: status.error,
+    })
+}
+
+#[napi]
+pub fn discard_journal(journal_path: String) -> Result<bool> {
+    discard_journal_file(Path::new(&journal_path)).map_err(reason)
+}
+
+#[napi]
 pub struct SurfaceTable {
     inner: GpuSurfaceTable,
 }
@@ -844,6 +1241,73 @@ impl SurfaceTable {
     #[napi]
     pub fn clear(&mut self) {
         self.inner.clear();
+    }
+}
+
+#[napi]
+#[derive(Default)]
+pub struct KeyedSurfaceTable {
+    tables: HashMap<ViewportKey, GpuSurfaceTable>,
+}
+
+#[napi]
+impl KeyedSurfaceTable {
+    #[napi(constructor)]
+    pub fn new() -> Self {
+        Self {
+            tables: HashMap::new(),
+        }
+    }
+
+    #[napi]
+    pub fn attach(
+        &mut self,
+        viewport_key: String,
+        surface_ids: Vec<u32>,
+        owner_pid: Option<u32>,
+    ) -> Result<()> {
+        let key = ViewportKey::parse(&viewport_key).map_err(reason)?;
+        let table = GpuSurfaceTable::lookup_from_pid(&surface_ids, owner_pid).map_err(reason)?;
+        if let Some(mut prev) = self.tables.insert(key, table) {
+            prev.clear();
+        }
+        Ok(())
+    }
+
+    #[napi]
+    pub fn detach(&mut self, viewport_key: String) -> Result<bool> {
+        let key = ViewportKey::parse(&viewport_key).map_err(reason)?;
+        if let Some(mut table) = self.tables.remove(&key) {
+            table.clear();
+            Ok(true)
+        } else {
+            Ok(false)
+        }
+    }
+
+    #[napi]
+    pub fn has(&self, viewport_key: String) -> Result<bool> {
+        let key = ViewportKey::parse(&viewport_key).map_err(reason)?;
+        Ok(self.tables.contains_key(&key))
+    }
+
+    #[napi]
+    pub fn handle_for(&self, viewport_key: String, slot: u32) -> Result<Buffer> {
+        let key = ViewportKey::parse(&viewport_key).map_err(reason)?;
+        let table = self
+            .tables
+            .get(&key)
+            .ok_or_else(|| reason(format!("viewport `{viewport_key}` is not attached")))?;
+        let bytes = table.handle_for(slot as usize).map_err(reason)?;
+        Ok(Buffer::from(bytes.to_vec()))
+    }
+
+    #[napi]
+    pub fn clear(&mut self) {
+        for table in self.tables.values_mut() {
+            table.clear();
+        }
+        self.tables.clear();
     }
 }
 
@@ -908,19 +1372,13 @@ fn proxy_jobs() -> &'static Mutex<HashMap<String, ProxyJobState>> {
 }
 
 fn remove_proxy_job_if_matches(media_id: &str, cancel: &Arc<AtomicBool>) {
-    let mut jobs = proxy_jobs().lock().unwrap();
-    if jobs
-        .get(media_id)
-        .is_some_and(|job| Arc::ptr_eq(&job.cancel, cancel))
+    if let Ok(mut jobs) = proxy_jobs().lock()
+        && jobs
+            .get(media_id)
+            .is_some_and(|job| Arc::ptr_eq(&job.cancel, cancel))
     {
         jobs.remove(media_id);
     }
-}
-
-fn readback_row_and_size(width: u32, height: u32) -> (u32, u64) {
-    let row = (width * 16).next_multiple_of(256);
-    let size = u64::from(row) * u64::from(height);
-    (row, size)
 }
 
 pub struct ProbeMediaTask {
@@ -1124,8 +1582,8 @@ impl Task for GenerateProxyTask {
             &options,
             &self.cancel,
             |p| {
-                let mut jobs = proxy_jobs().lock().unwrap();
-                if let Some(job) = jobs.get_mut(&media_id)
+                if let Ok(mut jobs) = proxy_jobs().lock()
+                    && let Some(job) = jobs.get_mut(&media_id)
                     && Arc::ptr_eq(&job.cancel, &self.cancel)
                 {
                     job.progress = p;
@@ -1161,7 +1619,9 @@ pub fn generate_proxy_file(
 ) -> AsyncTask<GenerateProxyTask> {
     let cancel = Arc::new(AtomicBool::new(false));
     {
-        let mut jobs = proxy_jobs().lock().unwrap();
+        let mut jobs = proxy_jobs()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         if let Some(prev) = jobs.get(&media_id) {
             prev.cancel.store(true, Ordering::Relaxed);
         }
@@ -1189,14 +1649,16 @@ pub fn generate_proxy_file(
 pub fn proxy_progress(media_id: String) -> f64 {
     proxy_jobs()
         .lock()
-        .unwrap()
-        .get(&media_id)
-        .map_or(-1.0, |j| f64::from(j.progress))
+        .ok()
+        .and_then(|jobs| jobs.get(&media_id).map(|j| f64::from(j.progress)))
+        .unwrap_or(-1.0)
 }
 
 #[napi]
 pub fn cancel_proxy_generation(media_id: String) {
-    if let Some(job) = proxy_jobs().lock().unwrap().get(&media_id) {
+    if let Ok(jobs) = proxy_jobs().lock()
+        && let Some(job) = jobs.get(&media_id)
+    {
         job.cancel.store(true, Ordering::Relaxed);
     }
 }
@@ -1425,7 +1887,9 @@ pub fn start_export(req: ExportJobRequestJs) -> Result<String> {
     let cancel = Arc::new(AtomicBool::new(false));
     let total_frames = (to - from) as u32;
     {
-        let mut jobs = export_jobs().lock().unwrap();
+        let mut jobs = export_jobs()
+            .lock()
+            .map_err(|_| reason("export jobs lock poisoned"))?;
         if jobs.len() >= 32 {
             let dead: Vec<String> = jobs
                 .iter()
@@ -1469,7 +1933,9 @@ pub fn start_export(req: ExportJobRequestJs) -> Result<String> {
                     &hooks,
                     &cancel,
                     |p| {
-                        if let Some(job) = export_jobs().lock().unwrap().get_mut(&id_for_thread) {
+                        if let Ok(mut jobs) = export_jobs().lock()
+                            && let Some(job) = jobs.get_mut(&id_for_thread)
+                        {
                             job.done_frames = p.done_frames as u32;
                             job.total_frames = p.total_frames as u32;
                             job.fps = p.fps;
@@ -1490,7 +1956,9 @@ pub fn start_export(req: ExportJobRequestJs) -> Result<String> {
                     Err(msg)
                 }
             };
-            if let Some(job) = export_jobs().lock().unwrap().get_mut(&id_for_thread) {
+            if let Ok(mut jobs) = export_jobs().lock()
+                && let Some(job) = jobs.get_mut(&id_for_thread)
+            {
                 match result {
                     Ok(summary) => {
                         job.status = "done".to_string();
@@ -1527,7 +1995,20 @@ pub fn start_export(req: ExportJobRequestJs) -> Result<String> {
 
 #[napi]
 pub fn export_progress(job_id: String) -> ExportProgressJs {
-    let jobs = export_jobs().lock().unwrap();
+    let Ok(jobs) = export_jobs().lock() else {
+        return ExportProgressJs {
+            job_id,
+            status: "error".to_string(),
+            done_frames: 0,
+            total_frames: 0,
+            progress: 0.0,
+            fps: 0.0,
+            elapsed_ms: 0.0,
+            eta_ms: None,
+            error: Some("export jobs lock poisoned".to_string()),
+            summary: None,
+        };
+    };
     match jobs.get(&job_id) {
         Some(j) => {
             let progress = if j.total_frames > 0 {
@@ -1565,7 +2046,9 @@ pub fn export_progress(job_id: String) -> ExportProgressJs {
 
 #[napi]
 pub fn cancel_export(job_id: String) -> bool {
-    if let Some(job) = export_jobs().lock().unwrap().get(&job_id) {
+    if let Ok(jobs) = export_jobs().lock()
+        && let Some(job) = jobs.get(&job_id)
+    {
         job.cancel.store(true, Ordering::Release);
         true
     } else {
@@ -1857,16 +2340,21 @@ pub fn render_project_frame(
     videos.retire(&gpu.queue);
 
     let slice = buffer.slice(..);
-    slice.map_async(wgpu::MapMode::Read, |r| r.expect("map"));
+    let (tx, rx) = std::sync::mpsc::channel();
+    slice.map_async(wgpu::MapMode::Read, move |r| {
+        let _ = tx.send(r);
+    });
     gpu.device
         .poll(wgpu::PollType::wait_indefinitely())
         .map_err(reason)?;
+    rx.recv().map_err(reason)?.map_err(reason)?;
     let data = slice.get_mapped_range().map_err(reason)?;
     let mut pixels = Vec::with_capacity(width as usize * height as usize * 4);
     for y in 0..height {
         for x in 0..width * 4 {
             let at = y as usize * row as usize + x as usize * 4;
-            let v = f32::from_le_bytes(data[at..at + 4].try_into().expect("4 bytes")) * 255.0;
+            let bytes = [data[at], data[at + 1], data[at + 2], data[at + 3]];
+            let v = f32::from_le_bytes(bytes) * 255.0;
             pixels.push(v.round().clamp(0.0, 255.0) as u8);
         }
     }

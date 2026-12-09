@@ -1,4 +1,5 @@
 import type { ComponentType } from 'react'
+import type { EditorCommand, SessionDelta, ViewportKey } from './session'
 
 export interface LogoProps {
   variant?: 'full' | 'icon'
@@ -15,6 +16,7 @@ export interface BrandExtension {
 }
 
 export interface PreviewOverlayProps {
+  readonly viewportKey?: ViewportKey
   readonly containerRect: { readonly left: number; readonly top: number; readonly width: number; readonly height: number } | null
   readonly playerSize: { readonly width: number; readonly height: number }
   readonly projectSize: { readonly width: number; readonly height: number }
@@ -83,6 +85,8 @@ export interface SdkExtension {
   readonly createShadowApi?: () => unknown
   readonly getStabilization?: (id: string) => unknown
   readonly setStabilization?: (id: string, patch: unknown) => Promise<unknown>
+  readonly dispatchCommand?: (command: EditorCommand, baseRevision?: number) => Promise<SessionDelta>
+  readonly onSessionDelta?: (delta: SessionDelta) => void
   readonly onInstall?: () => void
 }
 
@@ -96,5 +100,6 @@ export interface EditorExtensions {
   readonly colorProfiles?: ColorProfilesExtension
   readonly telemetry?: TelemetryExtension
   readonly sdk?: SdkExtension
+  readonly onSessionDelta?: (delta: SessionDelta) => void
   readonly onStartup?: () => void
 }
