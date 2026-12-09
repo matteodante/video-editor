@@ -1035,6 +1035,7 @@ dependencies = [
  "editor-media",
  "editor-text",
  "editor-types",
+ "png",
  "proptest",
  "ringbuf",
  "serde",
