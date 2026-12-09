@@ -217,11 +217,16 @@ export function buildTypedCommandFromDiff(
     }
 
     if (onlyOp.op === 'set' && onlyOp.key === 'metadata') {
-      return {
-        op: 'setProjectMetadata',
-        width: afterDoc.metadata.width,
-        height: afterDoc.metadata.height,
-        fps: afterDoc.metadata.fps,
+      const hex = afterDoc.metadata.backgroundColor
+      const bgRgb = hex !== undefined ? parseHexRgb(hex) : undefined
+      if (hex === undefined || bgRgb !== undefined) {
+        return {
+          op: 'setProjectMetadata',
+          width: afterDoc.metadata.width,
+          height: afterDoc.metadata.height,
+          fps: afterDoc.metadata.fps,
+          ...(bgRgb ? { background: bgRgb } : {}),
+        }
       }
     }
   }
@@ -229,11 +234,25 @@ export function buildTypedCommandFromDiff(
   if (patch && patch.ops.length > 0) {
     return {
       op: 'applyJsonPatch',
+      composition_id: activeCompositionId,
       patch_json: JSON.stringify(patch),
     }
   }
 
   return null
+}
+
+function parseHexRgb(value: unknown): [number, number, number] | undefined {
+  if (typeof value !== 'string') return undefined
+  const m6 = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(value.trim())
+  if (m6) {
+    return [parseInt(m6[1]!, 16), parseInt(m6[2]!, 16), parseInt(m6[3]!, 16)]
+  }
+  const m3 = /^#?([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(value.trim())
+  if (m3) {
+    return [parseInt(m3[1]! + m3[1]!, 16), parseInt(m3[2]! + m3[2]!, 16), parseInt(m3[3]! + m3[3]!, 16)]
+  }
+  return undefined
 }
 
 const VECTOR_PROPERTIES = new Set(['position', 'scale', 'anchor'])
@@ -335,10 +354,15 @@ export function uiKeyframesToCanonical21(list: readonly unknown[]): Record<strin
         }))
       : []
 
+    const separatedVectorProperties = Array.isArray(entry.separatedVectorProperties)
+      ? (entry.separatedVectorProperties as unknown[]).filter((p): p is string => typeof p === 'string')
+      : []
+
     const out: Record<string, unknown> = {
       itemId: entry.itemId,
       ...(entry.animationVersion !== undefined ? { animationVersion: entry.animationVersion } : {}),
       lanes,
+      ...(separatedVectorProperties.length > 0 ? { separatedVectorProperties } : {}),
       ...(links.length > 0 ? { links } : {}),
       ...(expressions.length > 0 ? { expressions } : {}),
     }
@@ -398,11 +422,16 @@ export function canonical21ToUiKeyframes(list: readonly unknown[]): Record<strin
             value: k.value,
             easing: k.easing ?? 'linear',
             ...(k.easingConfig !== undefined ? { easingConfig: k.easingConfig } : {}),
+            ...(k.temporalEase !== undefined ? { temporalEase: k.temporalEase } : {}),
             ...(k.source !== undefined ? { source: k.source } : {}),
           })),
         })
       }
     }
+
+    const separatedVectorProperties = Array.isArray(entry.separatedVectorProperties)
+      ? (entry.separatedVectorProperties as unknown[]).filter((p): p is string => typeof p === 'string')
+      : []
 
     const rawLinks = Array.isArray(entry.links) ? (entry.links as Array<Record<string, unknown>>) : []
     const propertyLinks = rawLinks.map((l, idx) => ({
@@ -424,6 +453,7 @@ export function canonical21ToUiKeyframes(list: readonly unknown[]): Record<strin
         animationVersion: 2,
         properties,
         ...(vectorProperties.length > 0 ? { vectorProperties } : {}),
+        ...(separatedVectorProperties.length > 0 ? { separatedVectorProperties } : {}),
         ...(propertyLinks.length > 0 ? { propertyLinks } : {}),
         ...(rawExpressions.length > 0 ? { expressions: rawExpressions } : {}),
       },

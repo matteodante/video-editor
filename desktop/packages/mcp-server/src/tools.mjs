@@ -177,6 +177,7 @@ function resolveProjectMediaMap(projectJson, projectDir) {
     item?.type === 'audio' ||
     (item?.type === 'video' &&
       item?.muted !== true &&
+      item?.embeddedAudioMuted !== true &&
       (typeof item?.volume !== 'number' || item.volume > -59.9))
   const topHasAudio = Array.isArray(doc?.timeline?.items) && doc.timeline.items.some(itemHasAudio)
   const compHasAudio =

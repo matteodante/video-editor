@@ -352,7 +352,11 @@ export type EditorCommand =
     }
   | { readonly op: 'setMediaPath'; readonly media_id: string; readonly path: string }
   | { readonly op: 'removeMediaPath'; readonly media_id: string }
-  | { readonly op: 'applyJsonPatch'; readonly patch_json: string }
+  | {
+      readonly op: 'applyJsonPatch'
+      readonly composition_id?: string | null
+      readonly patch_json: string
+    }
 
 export interface SessionBridge {
   applyCommand(

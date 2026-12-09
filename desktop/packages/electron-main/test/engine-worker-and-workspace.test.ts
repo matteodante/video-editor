@@ -18,6 +18,7 @@ import {
   VIEWPORT_ATTACH_CHANNEL,
 } from '../src/channels'
 import {
+  assertWorkspaceSessionPath,
   isPathInside,
   resolveRelativeInside,
   retryOnBusy,
@@ -620,5 +621,21 @@ describe('engine-worker renderProjectFrame & preload', () => {
     } finally {
       vi.doUnmock('electron')
     }
+  })
+
+  it('assertWorkspaceSessionPath restricts session and journal IPC paths to active workspace', () => {
+    const wsRoot = process.platform === 'win32' ? 'D:\\Projects\\Demo' : '/tmp/demo-workspace'
+    const validSave = path.join(wsRoot, 'projects', 'p1', 'session.2.1.json')
+    const validJournal = path.join(wsRoot, 'projects', 'p1', 'session.journal.ndjson')
+    expect(assertWorkspaceSessionPath(wsRoot, validSave)).toBe(path.resolve(validSave))
+    expect(assertWorkspaceSessionPath(wsRoot, validJournal)).toBe(path.resolve(validJournal))
+
+    expect(() => assertWorkspaceSessionPath('', validSave)).toThrow(/No active workspace/)
+    expect(() => assertWorkspaceSessionPath(wsRoot, '')).toThrow(/non-empty/)
+    expect(() => assertWorkspaceSessionPath(wsRoot, 'projects/p1/../../../escape.json')).toThrow(/escapes/)
+    expect(() => assertWorkspaceSessionPath(wsRoot, path.join(wsRoot, 'projects', 'p1', 'notes.txt'))).toThrow(
+      /Unsupported session path extension/,
+    )
+    expect(() => assertWorkspaceSessionPath(wsRoot, path.resolve(wsRoot, '..', 'other.ndjson'))).toThrow(/escapes/)
   })
 })

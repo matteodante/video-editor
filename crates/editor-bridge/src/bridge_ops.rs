@@ -127,7 +127,10 @@ impl ViewportStreamRegistry {
 }
 
 pub fn parse_command_json(command_json: &str) -> Result<Command, String> {
-    serde_json::from_str::<Command>(command_json).map_err(|e| format!("invalid command JSON: {e}"))
+    let val: serde_json::Value =
+        serde_json::from_str(command_json).map_err(|e| format!("invalid command JSON: {e}"))?;
+    let normalized = editor_core::commands::normalize_command_json(val);
+    serde_json::from_value::<Command>(normalized).map_err(|e| format!("invalid command JSON: {e}"))
 }
 
 pub fn format_delta_json(delta: &SessionDelta) -> Result<String, String> {

@@ -98,6 +98,7 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `desktop/packages/editor-ui/src/features/timeline/stores/session-patch.ts` | `v2` | pure canonical `2.1` minimal patch and typed `EditorCommand` mapper |
 | `desktop/packages/editor-ui/src/features/timeline/stores/session-projection.ts` | `v2` | canonical `2.1` projection from UI stores and Rust `Session` hydration |
 | `desktop/packages/editor-ui/src/features/timeline/stores/session-store.ts` | `v2` | Rust `Session` command dispatch, undo/redo labels, and journal recovery state |
+| `desktop/packages/editor-ui/src/features/timeline/stores/session-hardening.test.ts` | `v2` | Vitest specs for `session-patch` metadata/keyframes and `session-store` race/history invariants |
 | `desktop/packages/editor-ui/src/features/editor/components/session-recovery-dialog.tsx` | `v2` | crash-recovery prompt over `HostBridge.session` journal status |
 | `desktop/packages/editor-ui/src/extensions.tsx` | `v2` | |
 | `desktop/packages/editor-ui/src/index.ts` | `v2` | |

@@ -580,6 +580,7 @@ fn render(
         effects: Some(&effect_kit),
         pin: Some(&pin),
         video: Some(&kit),
+        media_paths: Some(&resolved_media),
         node_cache: node_cache.as_ref(),
     };
     let (width, height) = (project.width, project.height);
@@ -1209,47 +1210,8 @@ fn normalize_markers_command(val: &serde_json::Value) -> Result<Vec<serde_json::
     Ok(normalized)
 }
 
-fn normalize_command_json(mut val: serde_json::Value) -> serde_json::Value {
-    const FIELD_ALIASES: &[(&str, &str)] = &[
-        ("compositionId", "composition_id"),
-        ("itemId", "item_id"),
-        ("newFrom", "new_from"),
-        ("newTrackId", "new_track_id"),
-        ("newDuration", "new_duration"),
-        ("sourceStartDelta", "source_start_delta"),
-        ("splitFrame", "split_frame"),
-        ("newItemId", "new_item_id"),
-        ("isGuide", "is_guide"),
-        ("blendMode", "blend_mode"),
-        ("transitionId", "transition_id"),
-        ("targetProperty", "target_property"),
-        ("sourceItemId", "source_item_id"),
-        ("sourceProperty", "source_property"),
-        ("offsetFrames", "offset_frames"),
-        ("effectId", "effect_id"),
-        ("styleId", "style_id"),
-        ("durationInFrames", "duration_in_frames"),
-        ("masterBusDb", "master_bus_db"),
-        ("mediaId", "media_id"),
-        ("patchJson", "patch_json"),
-    ];
-    if let Some(obj) = val.as_object_mut() {
-        for (camel, snake) in FIELD_ALIASES {
-            if !obj.contains_key(*snake)
-                && let Some(v) = obj.remove(*camel)
-            {
-                obj.insert((*snake).to_owned(), v);
-            }
-        }
-        if obj.get("op").and_then(serde_json::Value::as_str) == Some("applyJsonPatch")
-            && !obj.contains_key("patch_json")
-            && let Some(patch_obj) = obj.remove("patch")
-            && let Ok(s) = serde_json::to_string(&patch_obj)
-        {
-            obj.insert("patch_json".into(), serde_json::Value::String(s));
-        }
-    }
-    val
+fn normalize_command_json(val: serde_json::Value) -> serde_json::Value {
+    editor_core::commands::normalize_command_json(val)
 }
 
 fn apply_commands_to_file(

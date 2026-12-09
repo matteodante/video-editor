@@ -10,7 +10,6 @@ use bridge_ops::{
     check_journal_recovery, discard_journal_file, fps_to_rate, merge_media_paths,
     readback_row_and_size, redo_to_json, undo_to_json, validate_viewport_dimensions,
 };
-use editor_core::commands::Command;
 use editor_core::preview::viewport_preview_render_size;
 use editor_core::project::Project;
 use editor_core::session::Session;
@@ -223,12 +222,18 @@ impl ViewportSlotStore {
     }
 }
 
+struct PreviewDocumentState {
+    project: Project,
+    revision: u64,
+}
+
 #[napi]
 pub struct EnginePlayback {
     info: PlaybackInfo,
     device: Option<wgpu::Device>,
     playback: Option<Playback<SharedTexturePresenter>>,
     api: Mutex<Option<EngineApi>>,
+    preview_doc: Mutex<Option<PreviewDocumentState>>,
     viewports: Mutex<ViewportSlotStore>,
     sink: Sink,
     scope_sink: ScopeSink,
@@ -381,6 +386,7 @@ pub fn open_project(description: ProjectDescription) -> Result<EnginePlayback> {
     };
     let mut merged = project.media.clone();
     merged.extend(description.media);
+    let merged_strings = merged.clone();
     let mut files = HashMap::new();
     let mut pictures = HashMap::new();
     for (id, file) in merged {
@@ -411,7 +417,7 @@ pub fn open_project(description: ProjectDescription) -> Result<EnginePlayback> {
     )
     .map_err(reason)?;
     if let Some(jpath) = description.journal_path {
-        engine_playback.open_with_journal(description.project, jpath, None)?;
+        engine_playback.open_with_journal(description.project, jpath, Some(merged_strings))?;
     }
     Ok(engine_playback)
 }
@@ -515,6 +521,7 @@ impl EnginePlayback {
             device: Some(device),
             playback: Some(playback),
             api: Mutex::new(Some(initial_api)),
+            preview_doc: Mutex::new(None),
             viewports: Mutex::new(viewport_store),
             sink,
             scope_sink,
@@ -576,11 +583,33 @@ impl EnginePlayback {
             device: Some(device),
             playback: Some(playback),
             api: Mutex::new(None),
+            preview_doc: Mutex::new(None),
             viewports: Mutex::new(viewport_store),
             sink,
             scope_sink,
             errors,
         })
+    }
+
+    fn clear_preview_doc(&self) {
+        if let Ok(mut guard) = self.preview_doc.lock() {
+            *guard = None;
+        }
+    }
+
+    fn close_playback_resources(&mut self) {
+        if let Ok(mut guard) = self.sink.lock() {
+            guard.take();
+        }
+        if let Ok(mut guard) = self.scope_sink.lock() {
+            guard.take();
+        }
+        if let Ok(mut guard) = self.viewports.lock() {
+            guard.clear();
+        }
+        self.clear_preview_doc();
+        self.playback.take();
+        editor_gpu::interop::poll_and_trim_after_close(self.device.take());
     }
 
     fn live(&self) -> Result<&Playback<SharedTexturePresenter>> {
@@ -794,20 +823,61 @@ impl EnginePlayback {
 
     #[napi]
     pub fn close(&mut self) {
-        if let Ok(mut guard) = self.sink.lock() {
-            guard.take();
-        }
-        if let Ok(mut guard) = self.scope_sink.lock() {
-            guard.take();
-        }
-        if let Ok(mut guard) = self.viewports.lock() {
-            guard.clear();
-        }
-        self.playback.take();
+        self.close_playback_resources();
         if let Ok(mut guard) = self.api.lock() {
             guard.take();
         }
-        editor_gpu::interop::poll_and_trim_after_close(self.device.take());
+    }
+
+    #[napi]
+    pub fn close_playback_only(&mut self) {
+        self.close_playback_resources();
+    }
+
+    #[napi]
+    pub fn inherit_session_from(
+        &self,
+        other: &EnginePlayback,
+        preview_project: Option<String>,
+        preview_revision: Option<u32>,
+        media: Option<HashMap<String, String>>,
+    ) -> Result<bool> {
+        let mut other_guard = other
+            .api
+            .lock()
+            .map_err(|_| Error::from_reason("other session lock poisoned"))?;
+        let Some(api) = other_guard.take() else {
+            return Ok(false);
+        };
+        drop(other_guard);
+
+        self.live()?;
+        if let Some(proj_json) = preview_project {
+            let parsed = Project::parse(&proj_json).map_err(|e| reason(e.0))?;
+            let target_rev = u64::from(preview_revision.unwrap_or(api.revision() as u32));
+            let files = merge_media_paths(&parsed, media);
+            if let Some(playback) = &self.playback {
+                playback
+                    .update(target_rev, parsed.clone(), files)
+                    .map_err(reason)?;
+            }
+            if let Ok(mut pguard) = self.preview_doc.lock() {
+                *pguard = Some(PreviewDocumentState {
+                    project: parsed,
+                    revision: target_rev,
+                });
+            }
+        } else {
+            self.clear_preview_doc();
+            self.sync_playback_from_api(&api, media)?;
+        }
+
+        let mut self_guard = self
+            .api
+            .lock()
+            .map_err(|_| Error::from_reason("session lock poisoned"))?;
+        *self_guard = Some(api);
+        Ok(true)
     }
 
     #[napi]
@@ -817,16 +887,30 @@ impl EnginePlayback {
         revision: u32,
         media: Option<HashMap<String, String>>,
     ) -> Result<()> {
-        let session = Session::from_json(&project, u64::from(revision)).map_err(reason)?;
-        let media_files = merge_media_paths(session.project(), media.clone());
-        let api = build_engine_api(session, media_files);
+        let target_rev = u64::from(revision);
+        let parsed = Project::parse(&project).map_err(|e| reason(e.0))?;
+        let files = merge_media_paths(&parsed, media.clone());
         self.live()?;
-        self.sync_playback_from_api(&api, media)?;
+        if let Some(playback) = &self.playback {
+            playback
+                .update(target_rev, parsed.clone(), files)
+                .map_err(reason)?;
+        }
+        if let Ok(mut pguard) = self.preview_doc.lock() {
+            *pguard = Some(PreviewDocumentState {
+                project: parsed.clone(),
+                revision: target_rev,
+            });
+        }
         let mut guard = self
             .api
             .lock()
             .map_err(|_| Error::from_reason("session lock poisoned"))?;
-        *guard = Some(api);
+        if guard.is_none() {
+            let media_files = merge_media_paths(&parsed, media);
+            let session = Session::from_json(&project, target_rev).map_err(reason)?;
+            *guard = Some(build_engine_api(session, media_files));
+        }
         Ok(())
     }
 
@@ -837,34 +921,44 @@ impl EnginePlayback {
         revision: u32,
         media: Option<HashMap<String, String>>,
     ) -> Result<()> {
-        let mut guard = self
-            .api
-            .lock()
-            .map_err(|_| Error::from_reason("session lock poisoned"))?;
-        let api = guard
-            .as_mut()
-            .ok_or_else(|| Error::from_reason("no document yet: send a snapshot first"))?;
         let target_rev = u64::from(revision);
-        if target_rev <= api.revision() {
+        let mut pguard = self
+            .preview_doc
+            .lock()
+            .map_err(|_| Error::from_reason("preview document lock poisoned"))?;
+        if pguard.is_none() {
+            let guard = self
+                .api
+                .lock()
+                .map_err(|_| Error::from_reason("session lock poisoned"))?;
+            let api = guard
+                .as_ref()
+                .ok_or_else(|| Error::from_reason("no document yet: send a snapshot first"))?;
+            *pguard = Some(PreviewDocumentState {
+                project: api.project().clone(),
+                revision: 0,
+            });
+        }
+        let state = pguard
+            .as_mut()
+            .ok_or_else(|| Error::from_reason("no preview document initialized"))?;
+        if target_rev <= state.revision {
             return Err(reason(format!(
-                "a patch for revision {revision}, the document is at {}",
-                api.revision()
+                "a patch for revision {revision}, the preview document is at {}",
+                state.revision
             )));
         }
-        api.apply(
-            Command::ApplyJsonPatch {
-                composition_id: None,
-                patch_json: patch,
-            },
-            None,
-        )
-        .map_err(reason)?;
+        let next = editor_core::commands::apply_compat_json_patch_preview(&state.project, &patch)
+            .map_err(reason)?;
         self.live()?;
         if let Some(playback) = &self.playback {
-            let parsed = api.project().clone();
-            let files = merge_media_paths(&parsed, media);
-            playback.update(target_rev, parsed, files).map_err(reason)?;
+            let files = merge_media_paths(&next, media);
+            playback
+                .update(target_rev, next.clone(), files)
+                .map_err(reason)?;
         }
+        state.project = next;
+        state.revision = target_rev;
         Ok(())
     }
 
@@ -884,6 +978,7 @@ impl EnginePlayback {
         })?;
         let (_, delta_json) =
             apply_command_json(api, &command_json, base_revision).map_err(reason)?;
+        self.clear_preview_doc();
         self.sync_playback_from_api(api, media)?;
         Ok(delta_json)
     }
@@ -898,6 +993,7 @@ impl EnginePlayback {
             Error::from_reason("no session yet: open a project or send a snapshot first")
         })?;
         let (_, delta_json) = undo_to_json(api, composition_id.as_deref()).map_err(reason)?;
+        self.clear_preview_doc();
         self.sync_playback_from_api(api, None)?;
         Ok(delta_json)
     }
@@ -912,6 +1008,7 @@ impl EnginePlayback {
             Error::from_reason("no session yet: open a project or send a snapshot first")
         })?;
         let (_, delta_json) = redo_to_json(api, composition_id.as_deref()).map_err(reason)?;
+        self.clear_preview_doc();
         self.sync_playback_from_api(api, None)?;
         Ok(delta_json)
     }
@@ -964,6 +1061,7 @@ impl EnginePlayback {
             .with_color_spaces(registered_color_spaces())
             .with_stage_provider(registered_stage_provider())
             .with_stabilization_inspector(registered_stabilization_inspector());
+        self.clear_preview_doc();
         self.sync_playback_from_api(&api, media)?;
         let rev = api.revision() as u32;
         let mut guard = self
@@ -985,6 +1083,7 @@ impl EnginePlayback {
             .with_color_spaces(registered_color_spaces())
             .with_stage_provider(registered_stage_provider())
             .with_stabilization_inspector(registered_stabilization_inspector());
+        self.clear_preview_doc();
         self.sync_playback_from_api(&api, media)?;
         let rev = api.revision() as u32;
         let mut guard = self
@@ -1017,11 +1116,16 @@ impl EnginePlayback {
             .map_err(|_| Error::from_reason("viewport store lock poisoned"))?;
         if matches!(key, ViewportKey::Program | ViewportKey::Scopes)
             && let Some(existing) = store.registry.get(key)
-            && existing.width == w
-            && existing.height == h
-            && (ring.is_none() || existing.ring == effective_ring)
         {
-            return Ok(viewport_info_js(existing));
+            if existing.width == w
+                && existing.height == h
+                && (ring.is_none() || existing.ring == effective_ring)
+            {
+                return Ok(viewport_info_js(existing));
+            }
+            return Err(reason(
+                "reconfiguring active program/scopes viewport dimensions requires reopening playback",
+            ));
         }
         let device = self
             .device
@@ -2283,6 +2387,7 @@ pub fn render_project_frame(
         effects: Some(&effect_kit),
         pin: Some(&pin),
         video: Some(&kit),
+        media_paths: None,
         node_cache: None,
     };
 

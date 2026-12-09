@@ -84,6 +84,13 @@ interface NativePlayback {
   release(slot: number, generation: number): void
   releaseScope(slot: number, generation: number): void
   close(): void
+  closePlaybackOnly?(): void
+  inheritSessionFrom?(
+    other: NativePlayback,
+    previewProject?: string,
+    previewRevision?: number,
+    media?: Record<string, string>,
+  ): boolean
   documentSnapshot(project: string, revision: number, media?: Record<string, string>): void
   documentPatch(patch: string, revision: number, media?: Record<string, string>): void
   applyCommand?(commandJson: string, baseRevision?: number, media?: Record<string, string>): string
@@ -188,11 +195,23 @@ setInterval(() => {
 }, 1000).unref()
 
 let playback: NativePlayback | null = null
+let activeJournalPath: string | null = null
+let activeProjectId: string | null = null
 let generation = 0
 let connectedAt = 0
 let lastCacheVersion = -1
 let lastCacheActive = false
 let cachePollTimer: ReturnType<typeof setInterval> | null = null
+
+function extractProjectId(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null
+  try {
+    const parsed = JSON.parse(raw) as { id?: unknown }
+    return typeof parsed.id === 'string' && parsed.id.length > 0 ? parsed.id : null
+  } catch {
+    return null
+  }
+}
 
 const absNow = () => performance.timeOrigin + performance.now()
 
@@ -280,29 +299,79 @@ port.on('message', async (event: Electron.MessageEvent) => {
       case 'open': {
         stopCachePolling()
         const openStarted = performance.now()
+        const nextJournalPath =
+          typeof msg.journalPath === 'string' && msg.journalPath.length > 0 ? msg.journalPath : null
+        const nextProjectId = extractProjectId(msg.project)
+        const preserveSession = Boolean(
+          playback &&
+            typeof playback.closePlaybackOnly === 'function' &&
+            ((nextJournalPath && nextJournalPath === activeJournalPath) ||
+              (!nextJournalPath &&
+                !activeJournalPath &&
+                nextProjectId &&
+                nextProjectId === activeProjectId)),
+        )
         let closedReport = null
+        let preservedPlayback: NativePlayback | null = null
         if (playback) {
-          closedReport = reportClose(playback, generation)
+          if (preserveSession && playback.closePlaybackOnly) {
+            closedReport = {
+              generation,
+              failure: playback.failure,
+              gpuErrors: playback.gpuErrors,
+              releaseErrors: playback.releaseErrors,
+              held: playback.held,
+            }
+            playback.closePlaybackOnly()
+            preservedPlayback = playback
+          } else {
+            closedReport = reportClose(playback, generation)
+          }
           playback = null
           port.postMessage({ type: 'cacheStatus', openGeneration: generation, status: emptyCacheStatus() })
         }
         const closedAt = performance.now()
-        const p = addon.openProject({
-          project: msg.project,
-          media: msg.media,
-          ring: msg.ring,
-          playerWidth: msg.playerWidth,
-          playerHeight: msg.playerHeight,
-          devicePixelRatio: msg.devicePixelRatio,
-          quality: msg.quality,
-          ...(typeof msg.cacheDir === 'string' ? { cacheDir: msg.cacheDir } : {}),
-          ...(typeof msg.journalPath === 'string' ? { journalPath: msg.journalPath } : {}),
-        })
+        let p: NativePlayback
+        try {
+          p = addon.openProject({
+            project: msg.project,
+            media: msg.media,
+            ring: msg.ring,
+            playerWidth: msg.playerWidth,
+            playerHeight: msg.playerHeight,
+            devicePixelRatio: msg.devicePixelRatio,
+            quality: msg.quality,
+            ...(typeof msg.cacheDir === 'string' ? { cacheDir: msg.cacheDir } : {}),
+            ...(!preserveSession && nextJournalPath ? { journalPath: nextJournalPath } : {}),
+          })
+        } catch (err) {
+          if (preservedPlayback) {
+            try {
+              preservedPlayback.close()
+            } catch {}
+          }
+          throw err
+        }
         const madeAt = performance.now()
         try {
-          if (typeof msg.journalPath !== 'string' || msg.journalPath.length === 0) {
+          let inherited = false
+          if (preservedPlayback && typeof p.inheritSessionFrom === 'function') {
+            inherited = p.inheritSessionFrom(
+              preservedPlayback,
+              msg.project as string,
+              msg.revision as number,
+              msg.media as Record<string, string> | undefined,
+            )
+            try {
+              preservedPlayback.close()
+            } catch {}
+            preservedPlayback = null
+          }
+          if (!inherited && !nextJournalPath) {
             p.documentSnapshot(msg.project as string, msg.revision as number, msg.media as Record<string, string>)
           }
+          activeJournalPath = nextJournalPath
+          activeProjectId = nextProjectId
           const phases = {
             closeMs: Math.round(closedAt - openStarted),
             openMs: Math.round(madeAt - closedAt),
@@ -473,11 +542,13 @@ port.on('message', async (event: Electron.MessageEvent) => {
         if (!playback || typeof playback.openWithJournal !== 'function') {
           throw new Error('openWithJournal: the engine session is not open')
         }
+        const nextJ = String(msg.journalPath ?? '')
         const rev = playback.openWithJournal(
           String(msg.projectJson ?? ''),
-          String(msg.journalPath ?? ''),
+          nextJ,
           msg.media as Record<string, string> | undefined,
         )
+        activeJournalPath = nextJ.length > 0 ? nextJ : null
         reply({ type: 'openWithJournalResult', revision: rev })
         break
       }
@@ -493,10 +564,12 @@ port.on('message', async (event: Electron.MessageEvent) => {
         if (!playback || typeof playback.recoverJournal !== 'function') {
           throw new Error('recoverJournal: the engine session is not open')
         }
+        const nextJ = String(msg.journalPath ?? '')
         const rev = playback.recoverJournal(
-          String(msg.journalPath ?? ''),
+          nextJ,
           msg.media as Record<string, string> | undefined,
         )
+        activeJournalPath = nextJ.length > 0 ? nextJ : null
         reply({ type: 'recoverJournalResult', revision: rev })
         break
       }
@@ -718,6 +791,8 @@ port.on('message', async (event: Electron.MessageEvent) => {
           playback = null
           port.postMessage({ type: 'cacheStatus', openGeneration: generation, status: emptyCacheStatus() })
         }
+        activeJournalPath = null
+        activeProjectId = null
         reply({ type: 'closed', closedReport, counts: addon.engineCounts() })
         break
       }

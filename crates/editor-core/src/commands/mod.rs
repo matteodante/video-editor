@@ -951,6 +951,60 @@ pub(crate) fn execute(
     Ok((inv, delta))
 }
 
+/// Normalize camelCase JSON command aliases (`itemId`, `splitFrame`, `patch`, etc.)
+/// into snake_case fields expected by [`Command`]'s serde schema.
+pub fn normalize_command_json(mut val: serde_json::Value) -> serde_json::Value {
+    const FIELD_ALIASES: &[(&str, &str)] = &[
+        ("compositionId", "composition_id"),
+        ("itemId", "item_id"),
+        ("newFrom", "new_from"),
+        ("newTrackId", "new_track_id"),
+        ("newDuration", "new_duration"),
+        ("sourceStartDelta", "source_start_delta"),
+        ("splitFrame", "split_frame"),
+        ("newItemId", "new_item_id"),
+        ("isGuide", "is_guide"),
+        ("blendMode", "blend_mode"),
+        ("transitionId", "transition_id"),
+        ("targetProperty", "target_property"),
+        ("sourceItemId", "source_item_id"),
+        ("sourceProperty", "source_property"),
+        ("offsetFrames", "offset_frames"),
+        ("effectId", "effect_id"),
+        ("styleId", "style_id"),
+        ("durationInFrames", "duration_in_frames"),
+        ("masterBusDb", "master_bus_db"),
+        ("mediaId", "media_id"),
+        ("patchJson", "patch_json"),
+    ];
+    if let Some(obj) = val.as_object_mut() {
+        for (camel, snake) in FIELD_ALIASES {
+            if !obj.contains_key(*snake)
+                && let Some(v) = obj.remove(*camel)
+            {
+                obj.insert((*snake).to_owned(), v);
+            }
+        }
+        if obj.get("op").and_then(serde_json::Value::as_str) == Some("applyJsonPatch")
+            && !obj.contains_key("patch_json")
+            && let Some(patch_obj) = obj.remove("patch")
+            && let Ok(s) = serde_json::to_string(&patch_obj)
+        {
+            obj.insert("patch_json".into(), serde_json::Value::String(s));
+        }
+    }
+    val
+}
+
+pub fn apply_compat_json_patch_preview(
+    project: &Project,
+    patch_json: &str,
+) -> Result<Project, SessionError> {
+    let (next, _) = crate::project::io::apply_compat_json_patch(project, None, patch_json)
+        .map_err(|e| SessionError::Parse { reason: e.0 })?;
+    Ok(next)
+}
+
 pub(crate) fn apply_inverse(
     project: &mut Project,
     inv: &InverseOp,

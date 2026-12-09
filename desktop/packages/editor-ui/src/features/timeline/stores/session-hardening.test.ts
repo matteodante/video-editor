@@ -1,0 +1,194 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { installTestSessionBridge, makeTimelineTrack, makeTimelineVideoItem } from '../test-helpers'
+import {
+  buildTypedCommandFromDiff,
+  canonical21ToUiKeyframes,
+  uiKeyframesToCanonical21,
+  type SessionPatchDocLike,
+} from './session-patch'
+import { useItemsStore } from './items-store'
+import { useSessionStore } from './session-store'
+import { useProjectStore } from '@/features/timeline/deps/projects'
+
+function baseDoc(overrides: Partial<SessionPatchDocLike> = {}): SessionPatchDocLike {
+  return {
+    schemaVersion: '2.1',
+    metadata: { width: 1920, height: 1080, fps: 30, backgroundColor: '#101010' },
+    timeline: {
+      tracks: [{ id: 't1', name: 'V1', kind: 'video', order: 0, visible: true }],
+      items: [
+        {
+          id: 'item-1',
+          type: 'shape',
+          trackId: 't1',
+          from: 0,
+          durationInFrames: 60,
+          transform: { x: 0, y: 0, width: 100, height: 100 },
+        },
+      ],
+      transitions: [],
+      keyframes: [],
+      compositions: [
+        {
+          id: 'comp-1',
+          name: 'Subcomp',
+          fps: 30,
+          width: 1280,
+          height: 720,
+          durationInFrames: 60,
+          tracks: [{ id: 'ct1', name: 'CV1', kind: 'video', order: 0, visible: true }],
+          items: [
+            {
+              id: 'citem-1',
+              type: 'shape',
+              trackId: 'ct1',
+              from: 0,
+              durationInFrames: 30,
+              transform: { x: 0, y: 0, width: 50, height: 50 },
+            },
+          ],
+          transitions: [],
+          keyframes: [],
+        },
+      ],
+    },
+    ...overrides,
+  }
+}
+
+describe('session hardening: patch translation, keyframe metadata, and race-safe store history', () => {
+  beforeEach(() => {
+    useSessionStore.getState().resetSession()
+    useItemsStore.getState().setTracks([makeTimelineTrack({ id: 't1', name: 'V1', kind: 'video', order: 0 })])
+    useItemsStore.getState().setItems([])
+    useProjectStore.getState().setCurrentProject({
+      id: 'proj-hardening',
+      name: 'Hardening',
+      description: '',
+      createdAt: 0,
+      updatedAt: 0,
+      duration: 0,
+      metadata: { width: 1920, height: 1080, fps: 30, backgroundColor: '#101010' },
+    })
+  })
+
+  it('includes RGB background in setProjectMetadata and composition_id in applyJsonPatch', () => {
+    const before = baseDoc()
+    const afterBg = baseDoc({
+      metadata: { width: 1920, height: 1080, fps: 30, backgroundColor: '#224466' },
+    })
+    const bgCmd = buildTypedCommandFromDiff('UPDATE_PROJECT_META', before, afterBg, null)
+    expect(bgCmd).toEqual({
+      op: 'setProjectMetadata',
+      width: 1920,
+      height: 1080,
+      fps: 30,
+      background: [0x22, 0x44, 0x66],
+    })
+
+    const afterSub = structuredClone(before)
+    ;(afterSub.timeline.compositions![0]!.items![0] as Record<string, unknown>).from = 12
+    const patchCmd = buildTypedCommandFromDiff('MOVE_ITEMS', before, afterSub, 'comp-1')
+    expect(patchCmd?.op).toBe('applyJsonPatch')
+    expect(patchCmd && 'composition_id' in patchCmd ? patchCmd.composition_id : null).toBe('comp-1')
+  })
+
+  it('round-trips scalar temporalEase and separatedVectorProperties cleanly', () => {
+    const uiEntry = {
+      itemId: 'clip-1',
+      animationVersion: 2,
+      separatedVectorProperties: ['position'],
+      properties: [
+        {
+          property: 'opacity',
+          keyframes: [
+            {
+              id: 'kf-1',
+              frame: 5,
+              value: 0.75,
+              easing: 'ease-in-out',
+              temporalEase: { in: { speed: 0.2, influence: 40 }, out: { speed: 0.4, influence: 50 } },
+            },
+          ],
+        },
+      ],
+    }
+
+    const canonical = uiKeyframesToCanonical21([uiEntry])
+    expect(canonical[0]?.separatedVectorProperties).toEqual(['position'])
+
+    const back = canonical21ToUiKeyframes(canonical)
+    expect(back[0]?.separatedVectorProperties).toEqual(['position'])
+    const props = back[0]?.properties as Array<{ keyframes: Array<Record<string, unknown>> }>
+    expect(props[0]?.keyframes[0]?.temporalEase).toEqual({
+      in: { speed: 0.2, influence: 40 },
+      out: { speed: 0.4, influence: 50 },
+    })
+  })
+
+  it('clearHistory preserves sessionOpen while clearing undo/redo stacks, and undo merges displayMeta', async () => {
+    const clip = makeTimelineVideoItem({ id: 'v1', trackId: 't1', label: 'Important Shot' })
+    useItemsStore.getState().setItems([clip])
+    installTestSessionBridge()
+    await useSessionStore.getState().flush()
+
+    useSessionStore.getState().execute({ type: 'ADD_ITEM', payload: { itemId: 'v1' } }, () => {})
+    useSessionStore.getState().execute({ type: 'REMOVE_ITEMS', payload: { ids: ['v1'] } }, () => {
+      useItemsStore.getState().setItems([])
+    })
+    await useSessionStore.getState().flush()
+
+    expect(useSessionStore.getState().displayMeta?.itemsById['v1']?.label).toBe('Important Shot')
+
+    useSessionStore.getState().clearHistory()
+    expect(useSessionStore.getState().sessionOpen).toBe(true)
+    expect(useSessionStore.getState().undoDepth).toBe(0)
+    expect(useSessionStore.getState().redoDepth).toBe(0)
+    expect(useSessionStore.getState().lastCommittedDoc).not.toBeNull()
+  })
+
+  it('prevents in-flight undo projection from overwriting a newer concurrent edit and rolls back failed undo', async () => {
+    const clip = makeTimelineVideoItem({ id: 'v1', trackId: 't1', label: 'Shot A', from: 0 })
+    useItemsStore.getState().setItems([clip])
+    installTestSessionBridge()
+    const bridge = window.editorHost!.session!
+
+    let releaseUndo!: (delta: { revision: number; command: string; compositionId: null; changes: ['items']; affectedItemIds: string[]; affectedFrameRanges: [] }) => void
+    const pendingUndo = new Promise<{ revision: number; command: string; compositionId: null; changes: ['items']; affectedItemIds: string[]; affectedFrameRanges: [] }>((resolve) => {
+      releaseUndo = resolve
+    })
+    vi.spyOn(bridge, 'undo').mockImplementationOnce(() => pendingUndo)
+
+    useSessionStore.getState().execute({ type: 'MOVE_ITEM', payload: { id: 'v1' } }, () => {
+      useItemsStore.getState().setItems([{ ...clip, from: 20 }])
+    })
+    await useSessionStore.getState().flush()
+
+    const undoPromise = useSessionStore.getState().undo()
+    // Newer local edit fires while undo is waiting for the native worker.
+    useSessionStore.getState().execute({ type: 'MOVE_ITEM', payload: { id: 'v1' } }, () => {
+      useItemsStore.getState().setItems([{ ...clip, from: 45 }])
+    })
+    expect(useSessionStore.getState().undoDepth).toBe(1)
+
+    releaseUndo({
+      revision: 3,
+      command: 'undo',
+      compositionId: null,
+      changes: ['items'],
+      affectedItemIds: ['v1'],
+      affectedFrameRanges: [],
+    })
+    await undoPromise
+    await useSessionStore.getState().flush()
+
+    // Concurrent edit incremented mutationEpoch so the stale undo did not wipe the new undoDepth.
+    expect(useSessionStore.getState().undoDepth).toBe(1)
+
+    // A failing undo with no intervening edit rolls back optimistic stack state cleanly.
+    vi.spyOn(bridge, 'undo').mockRejectedValueOnce(new Error('bridge undo error'))
+    await expect(useSessionStore.getState().undo()).rejects.toThrow('bridge undo error')
+    expect(useSessionStore.getState().undoDepth).toBe(1)
+    expect(useSessionStore.getState().redoDepth).toBe(0)
+  })
+})

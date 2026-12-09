@@ -93,6 +93,30 @@ export function isPathInside(
   return rel !== '..' && !rel.startsWith(`..${pathApi.sep}`) && !pathApi.isAbsolute(rel)
 }
 
+const ALLOWED_SESSION_EXTENSIONS = new Set(['.json', '.ndjson'])
+
+export function assertWorkspaceSessionPath(
+  workspaceRoot: string,
+  targetPath: string,
+  pathApi: Pick<typeof path, 'resolve' | 'relative' | 'isAbsolute' | 'extname' | 'sep'> = path,
+): string {
+  if (typeof workspaceRoot !== 'string' || workspaceRoot.trim().length === 0) {
+    throw new Error('No active workspace directory')
+  }
+  if (typeof targetPath !== 'string' || targetPath.trim().length === 0 || targetPath.includes('\0')) {
+    throw new Error('Session path must be a non-empty valid file path')
+  }
+  const resolved = pathApi.resolve(workspaceRoot, targetPath)
+  if (!isPathInside(workspaceRoot, resolved, pathApi, false)) {
+    throw new Error(`Session path escapes workspace root: ${targetPath}`)
+  }
+  const ext = pathApi.extname(resolved).toLowerCase()
+  if (!ALLOWED_SESSION_EXTENSIONS.has(ext)) {
+    throw new Error(`Unsupported session path extension: ${ext || '<none>'}`)
+  }
+  return resolved
+}
+
 export function resolveRelativeInside(
   rootDir: string,
   relPath: string,

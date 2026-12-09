@@ -67,6 +67,7 @@ interface SessionStoreActions {
     command: EditorCommand,
     meta?: TimelineCommand,
     media?: Record<string, string>,
+    baseRevision?: number,
   ) => Promise<SessionDelta | null>
   beginTransaction: () => void
   commitTransaction: (command: TimelineCommand) => { committed: boolean; commands: TimelineCommand[] }
@@ -94,10 +95,24 @@ interface SessionStoreActions {
   getHistoryEntries: () => SessionHistoryEntry[]
 }
 
+const MAX_UNDO_HISTORY = 500
 let dispatchChain: Promise<void> = Promise.resolve()
+let mutationEpoch = 0
+let undoRedoInFlight = 0
+let racedEditDuringUndoRedo = false
 let transactionStartDoc: CanonicalProjectDoc | null = null
 let transactionStartMeta: UiDisplayMeta | null = null
 let transactionRecordedCommands: TimelineCommand[] = []
+
+function mergeDisplayMeta(prev: UiDisplayMeta | null, next: UiDisplayMeta): UiDisplayMeta {
+  if (!prev) return next
+  return {
+    ...next,
+    tracksById: { ...prev.tracksById, ...next.tracksById },
+    itemsById: { ...prev.itemsById, ...next.itemsById },
+    compositionsById: { ...prev.compositionsById, ...next.compositionsById },
+  }
+}
 
 function getSessionBridge(): SessionBridge | undefined {
   return typeof window !== 'undefined' ? window.editorHost?.session : undefined
@@ -122,7 +137,7 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
   const pushLabelEntry = (command: TimelineCommand) => {
     const entry: SessionHistoryEntry = { command, timestamp: Date.now() }
     set((state) => {
-      const undoEntries = [...state.undoEntries, entry]
+      const undoEntries = [...state.undoEntries, entry].slice(-MAX_UNDO_HISTORY)
       return {
         undoEntries,
         redoEntries: [],
@@ -140,9 +155,10 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
   const commitDocDiff = (command: TimelineCommand, beforeDoc: CanonicalProjectDoc | null): boolean => {
     const afterDoc = buildCanonicalProjectSnapshot()
     if (!afterDoc) return false
-    const nextMeta = captureUiDisplayMeta()
+    const nextMeta = mergeDisplayMeta(get().displayMeta, captureUiDisplayMeta())
     const baseDoc = beforeDoc ?? get().lastCommittedDoc
     if (!baseDoc) {
+      mutationEpoch += 1
       pushLabelEntry(command)
       set({ lastCommittedDoc: afterDoc, displayMeta: nextMeta, revision: get().revision + 1 })
       return true
@@ -158,6 +174,9 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       set({ displayMeta: nextMeta })
       return false
     }
+    const cmdEpoch = ++mutationEpoch
+    const raced = undoRedoInFlight > 0
+    if (raced) racedEditDuringUndoRedo = true
     pushLabelEntry(command)
     set({
       lastCommittedDoc: afterDoc,
@@ -171,6 +190,18 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       void enqueueBridgeTask(async () => {
         if (!get().sessionOpen) return
         const delta = await bridge.applyCommand(typedCmd, undefined, media)
+        if ((raced || racedEditDuringUndoRedo) && mutationEpoch === cmdEpoch) {
+          const json = await bridge.projectJson()
+          const currentMeta = get().displayMeta
+          const projected = projectSessionJsonToStores(json, currentMeta)
+          racedEditDuringUndoRedo = false
+          set({
+            revision: delta.revision,
+            lastCommittedDoc: projected,
+            displayMeta: mergeDisplayMeta(currentMeta, captureUiDisplayMeta()),
+          })
+          return
+        }
         set({ revision: delta.revision })
       })
     }
@@ -198,12 +229,12 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
     displayMeta: null,
 
     markSessionOpened: (doc, revision) => {
-      set({
+      set((state) => ({
         sessionOpen: true,
-        revision,
+        revision: state.sessionOpen ? Math.max(state.revision, revision) : revision,
         lastCommittedDoc: doc,
-        displayMeta: captureUiDisplayMeta(),
-      })
+        displayMeta: mergeDisplayMeta(state.displayMeta, captureUiDisplayMeta()),
+      }))
     },
 
     onSessionDelta: (delta) => {
@@ -224,23 +255,29 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       return result
     },
 
-    dispatchCommand: async (command, meta, media) => {
+    dispatchCommand: async (command, meta, media, baseRevision) => {
       const bridge = getSessionBridge()
       const entryMeta = meta ?? { type: command.op.toUpperCase() }
+      const cmdEpoch = ++mutationEpoch
       pushLabelEntry(entryMeta)
       if (!bridge) {
         set((state) => ({ revision: state.revision + 1 }))
         return null
       }
       return enqueueBridgeTask(async () => {
-        const delta = await bridge.applyCommand(command, undefined, media)
-        const json = await bridge.projectJson()
-        const projected = projectSessionJsonToStores(json, get().displayMeta)
-        set({
-          revision: delta.revision,
-          lastCommittedDoc: projected,
-          displayMeta: captureUiDisplayMeta(),
-        })
+        const delta = await bridge.applyCommand(command, baseRevision, media)
+        if (mutationEpoch === cmdEpoch) {
+          const json = await bridge.projectJson()
+          const currentMeta = get().displayMeta
+          const projected = projectSessionJsonToStores(json, currentMeta)
+          set({
+            revision: delta.revision,
+            lastCommittedDoc: projected,
+            displayMeta: mergeDisplayMeta(currentMeta, captureUiDisplayMeta()),
+          })
+        } else {
+          set((state) => ({ revision: Math.max(state.revision, delta.revision) }))
+        }
         return delta
       })
     },
@@ -299,6 +336,17 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       const state = get()
       if (state.undoEntries.length === 0) return
 
+      const prevStack = {
+        undoEntries: state.undoEntries,
+        redoEntries: state.redoEntries,
+        undoDepth: state.undoDepth,
+        redoDepth: state.redoDepth,
+        canUndo: state.canUndo,
+        canRedo: state.canRedo,
+        lastCommandType: state.lastCommandType,
+        undoLabel: state.undoLabel,
+        redoLabel: state.redoLabel,
+      }
       const popped = state.undoEntries[state.undoEntries.length - 1]!
       const nextUndo = state.undoEntries.slice(0, -1)
       const nextRedo = [...state.redoEntries, popped]
@@ -319,15 +367,31 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       const bridge = getSessionBridge()
       if (bridge) {
         const compId = activeCompositionArg(state.activeContextKey)
+        const myEpoch = ++mutationEpoch
+        undoRedoInFlight += 1
         await enqueueBridgeTask(async () => {
-          const delta = await bridge.undo(compId)
-          const json = await bridge.projectJson()
-          const projected = projectSessionJsonToStores(json, get().displayMeta)
-          set({
-            revision: delta.revision,
-            lastCommittedDoc: projected,
-            displayMeta: captureUiDisplayMeta(),
-          })
+          try {
+            const delta = await bridge.undo(compId)
+            if (mutationEpoch !== myEpoch) {
+              set((cur) => ({ revision: Math.max(cur.revision, delta.revision) }))
+              return
+            }
+            const json = await bridge.projectJson()
+            const currentMeta = get().displayMeta
+            const projected = projectSessionJsonToStores(json, currentMeta)
+            set({
+              revision: delta.revision,
+              lastCommittedDoc: projected,
+              displayMeta: mergeDisplayMeta(currentMeta, captureUiDisplayMeta()),
+            })
+          } catch (err) {
+            if (mutationEpoch === myEpoch) {
+              set(prevStack)
+            }
+            throw err
+          } finally {
+            undoRedoInFlight = Math.max(0, undoRedoInFlight - 1)
+          }
         })
       }
     },
@@ -336,9 +400,20 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       const state = get()
       if (state.redoEntries.length === 0) return
 
+      const prevStack = {
+        undoEntries: state.undoEntries,
+        redoEntries: state.redoEntries,
+        undoDepth: state.undoDepth,
+        redoDepth: state.redoDepth,
+        canUndo: state.canUndo,
+        canRedo: state.canRedo,
+        lastCommandType: state.lastCommandType,
+        undoLabel: state.undoLabel,
+        redoLabel: state.redoLabel,
+      }
       const popped = state.redoEntries[state.redoEntries.length - 1]!
       const nextRedo = state.redoEntries.slice(0, -1)
-      const nextUndo = [...state.undoEntries, popped]
+      const nextUndo = [...state.undoEntries, popped].slice(-MAX_UNDO_HISTORY)
       set({
         undoEntries: nextUndo,
         redoEntries: nextRedo,
@@ -356,15 +431,31 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       const bridge = getSessionBridge()
       if (bridge) {
         const compId = activeCompositionArg(state.activeContextKey)
+        const myEpoch = ++mutationEpoch
+        undoRedoInFlight += 1
         await enqueueBridgeTask(async () => {
-          const delta = await bridge.redo(compId)
-          const json = await bridge.projectJson()
-          const projected = projectSessionJsonToStores(json, get().displayMeta)
-          set({
-            revision: delta.revision,
-            lastCommittedDoc: projected,
-            displayMeta: captureUiDisplayMeta(),
-          })
+          try {
+            const delta = await bridge.redo(compId)
+            if (mutationEpoch !== myEpoch) {
+              set((cur) => ({ revision: Math.max(cur.revision, delta.revision) }))
+              return
+            }
+            const json = await bridge.projectJson()
+            const currentMeta = get().displayMeta
+            const projected = projectSessionJsonToStores(json, currentMeta)
+            set({
+              revision: delta.revision,
+              lastCommittedDoc: projected,
+              displayMeta: mergeDisplayMeta(currentMeta, captureUiDisplayMeta()),
+            })
+          } catch (err) {
+            if (mutationEpoch === myEpoch) {
+              set(prevStack)
+            }
+            throw err
+          } finally {
+            undoRedoInFlight = Math.max(0, undoRedoInFlight - 1)
+          }
         })
       }
     },
@@ -425,13 +516,14 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
           Object.keys(mergedMedia).length > 0 ? mergedMedia : undefined,
         )
         const json = await bridge.projectJson()
-        const projected = projectSessionJsonToStores(json, get().displayMeta)
+        const currentMeta = get().displayMeta
+        const projected = projectSessionJsonToStores(json, currentMeta)
         set({
           pendingRecovery: null,
           sessionOpen: true,
           revision: rev,
           lastCommittedDoc: projected,
-          displayMeta: captureUiDisplayMeta(),
+          displayMeta: mergeDisplayMeta(currentMeta, captureUiDisplayMeta()),
         })
         useTimelineSettingsStore.getState().markDirty()
         return rev
@@ -537,7 +629,6 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       transactionStartMeta = null
       transactionRecordedCommands = []
       set({
-        revision: 0,
         undoEntries: [],
         redoEntries: [],
         undoDepth: 0,
@@ -548,8 +639,6 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
         undoLabel: null,
         redoLabel: null,
         historyByContext: {},
-        sessionOpen: false,
-        lastCommittedDoc: null,
       })
     },
 
