@@ -140,6 +140,52 @@ export interface NewTransitionSpec {
   readonly alignment?: number | null
 }
 
+/**
+ * Source side of an insert or overwrite edit. Source frames count at `sourceFps`
+ * (the composition rate when absent); `sourceOut` is exclusive.
+ */
+export interface EditSource {
+  readonly mediaId: string
+  readonly kind: 'video' | 'audio' | 'image'
+  readonly sourceIn?: number | null
+  readonly sourceOut?: number | null
+  readonly sourceFps?: number | null
+  /** Media length in source frames, when known; edits never reach past it. */
+  readonly sourceDuration?: number | null
+  readonly sourceSize?: readonly [number, number] | null
+  /** Whether a `video` source has an audio stream an audio target can use. */
+  readonly hasAudio?: boolean
+}
+
+/** How a four-point edit resolves source and record ranges of different lengths. */
+export type EditFitMode = 'trim' | 'fitToFill'
+
+/** One roll edit point: `leftItemId` ends where `rightItemId` starts. */
+export interface RollPair {
+  readonly leftItemId: string
+  readonly rightItemId: string
+}
+
+/**
+ * Fields shared by `insertEdit` and `overwriteEdit`. Record frames are timeline
+ * frames; `record_out` is exclusive. At least three of `source.sourceIn`,
+ * `source.sourceOut`, `record_in` and `record_out` must be set.
+ */
+export interface EditCommandFields {
+  readonly composition_id?: string | null
+  readonly source: EditSource
+  readonly record_in?: number | null
+  readonly record_out?: number | null
+  readonly fit?: EditFitMode | null
+  readonly video_track_id?: string | null
+  readonly audio_track_id?: string | null
+  readonly video_item_id?: string | null
+  readonly audio_item_id?: string | null
+  readonly locked_track_ids?: readonly string[]
+  /** Id for the right half of each cut item, keyed by the cut item's id. */
+  readonly split_ids?: Readonly<Record<string, string>>
+}
+
 export type CommandPropertyValue =
   | number
   | readonly [number, number]
@@ -356,6 +402,56 @@ export type EditorCommand =
       readonly op: 'applyJsonPatch'
       readonly composition_id?: string | null
       readonly patch_json: string
+    }
+  | (EditCommandFields & {
+      readonly op: 'insertEdit'
+      readonly sync_locked_track_ids?: readonly string[]
+    })
+  | (EditCommandFields & { readonly op: 'overwriteEdit' })
+  | {
+      readonly op: 'rippleTrim'
+      readonly composition_id?: string | null
+      readonly item_id: string
+      readonly edge: 'start' | 'end'
+      /** Timeline frames the edge moves; positive is later. */
+      readonly delta: number
+      readonly linked_item_ids?: readonly string[]
+      readonly sync_locked_track_ids?: readonly string[]
+      readonly locked_track_ids?: readonly string[]
+      readonly split_ids?: Readonly<Record<string, string>>
+      /** Media length in source frames by media id, for items that do not store it. */
+      readonly media_durations?: Readonly<Record<string, number>>
+    }
+  | {
+      readonly op: 'rollTrim'
+      readonly composition_id?: string | null
+      readonly left_item_id: string
+      readonly right_item_id: string
+      /** Timeline frames the edit point moves; positive is later. */
+      readonly delta: number
+      readonly linked_edits?: readonly RollPair[]
+      readonly locked_track_ids?: readonly string[]
+      readonly media_durations?: Readonly<Record<string, number>>
+    }
+  | {
+      readonly op: 'slipTrim'
+      readonly composition_id?: string | null
+      readonly item_id: string
+      /** Source frames of `item_id` the window moves; positive shows later material. */
+      readonly delta: number
+      readonly linked_item_ids?: readonly string[]
+      readonly locked_track_ids?: readonly string[]
+      readonly media_durations?: Readonly<Record<string, number>>
+    }
+  | {
+      readonly op: 'slideTrim'
+      readonly composition_id?: string | null
+      readonly item_id: string
+      /** Timeline frames the clip moves; positive is later. */
+      readonly delta: number
+      readonly linked_item_ids?: readonly string[]
+      readonly locked_track_ids?: readonly string[]
+      readonly media_durations?: Readonly<Record<string, number>>
     }
 
 export interface SessionRecoveredEvent {

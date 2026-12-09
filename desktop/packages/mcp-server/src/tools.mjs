@@ -733,7 +733,7 @@ export const MCP_TOOLS = [
   {
     name: 'run',
     description:
-      'Mutate or inspect a schema 2.1 project JSON file atomically with rotating backup via native Rust `editor apply` (`Session::apply`). Pass a typed Rust `command` object or `commands` array (see `catalog` `commands`: `addTrack`, `addLayer`, `setTransform`, `addEffect`, `setKeyframe`, `setProjectMetadata`, `applyJsonPatch`, etc.) and optional `baseRevision` for optimistic concurrency.',
+      'Mutate or inspect a schema 2.1 project JSON file atomically with rotating backup via native Rust `editor apply` (`Session::apply`). Pass a typed Rust `command` object or `commands` array (see `catalog` `commands`: `addTrack`, `addLayer`, `setTransform`, `addEffect`, `setKeyframe`, `setProjectMetadata`, `applyJsonPatch`, editorial `insertEdit`, `overwriteEdit`, `rippleTrim`, `rollTrim`, `slipTrim`, `slideTrim`, etc.) and optional `baseRevision` for optimistic concurrency.',
     inputSchema: {
       type: 'object',
       properties: {

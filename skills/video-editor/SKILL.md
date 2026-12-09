@@ -14,7 +14,7 @@ Use this skill when inspecting media, detecting music beats, editing schema `2.1
 2. `search` — Search built-in guides, synonyms (`twixtor`, `rsmb`, `beat`, `gyroflow`, etc.), and the SDK reference. Pass an empty query `""` to view top guides.
 3. `probe` — Inspect video, audio, or image files natively via Rust (`editor probe`): resolution, exact FPS, codecs, duration, sample rate, channels, decode path. Replaces `ffprobe` / `mediainfo`.
 4. `beats` — Detect music beats natively (low-band onset detector via native Rust audio decode, zero Python/`librosa`), estimate BPM, map beat timestamps to timeline frames, and optionally write sorted/deduplicated `project.timeline.markers` atomically through `editor apply` (supporting `baseRevision` and rotating backups).
-5. `run` — Execute typed Rust `Session` commands (`command` object or `commands` array) atomically against a `schemaVersion: "2.1"` `project.json` via `editor apply`, with rotating backups under `backups/` and optional `baseRevision` optimistic concurrency (`REVISION_CONFLICT` on stale writes). Supports all `COMMAND_CATALOG` ops (`addTrack`, `addLayer`, `moveItem`, `trimItem`, `splitClip`, `rippleDelete`, `setTransform`, `setCrop`, `setGuide`, `setBlendMode`, `addTransition`, `setKeyframe`, `addEffect`, `updateEffectParam`, `setProjectMetadata`, `applyJsonPatch`, etc.) plus `inspect: true` and `dryRun: true`.
+5. `run` — Execute typed Rust `Session` commands (`command` object or `commands` array) atomically against a `schemaVersion: "2.1"` `project.json` via `editor apply`, with rotating backups under `backups/` and optional `baseRevision` optimistic concurrency (`REVISION_CONFLICT` on stale writes). Supports all `COMMAND_CATALOG` ops (`addTrack`, `addLayer`, `moveItem`, `trimItem`, `splitClip`, `rippleDelete`, `setTransform`, `setCrop`, `setGuide`, `setBlendMode`, `addTransition`, `setKeyframe`, `addEffect`, `updateEffectParam`, `setProjectMetadata`, `applyJsonPatch`, the editorial `insertEdit`, `overwriteEdit`, `rippleTrim`, `rollTrim`, `slipTrim`, `slideTrim`, etc.) plus `inspect: true` and `dryRun: true`.
 6. `frame` — Render any 0-based `frame` index natively via the Rust GPU engine and inspect the returned PNG before exporting. Set `full: true` to save a full-resolution PNG beside the project.
 7. `export` — Hardware-encode the full timeline or a `[from, to)` range (`hevc` Main 10 P010, `h264`, `prores422`, `prores422hq`; audio `aac`, `pcm_s16le`, `pcm_s24le`, `none`).
 
@@ -22,6 +22,27 @@ Use this skill when inspecting media, detecting music beats, editing schema `2.1
 
 - `editor catalog --json` — Dump the authoritative `COMMAND_CATALOG` (`schemaVersion: "2.1"`, `commands: [...]`).
 - `editor apply <project.json> --command <json | @file | -> [--base-revision <n>] [--out <path>] [--in-place]` — Execute a single `Command` JSON object or a batch JSON array through `editor_core::session::Session`, rejecting stale `--base-revision` values with a structured `revisionConflict` error and writing atomically.
+
+## Editorial edits
+
+Six commands make the classic editing moves, each as one undo step. A rejected command leaves the project unchanged. Top-level fields are snake_case (camelCase aliases work); fields inside `source` and `linked_edits` are camelCase.
+
+- **Units**: `record_in`, `record_out` and the `delta` of ripple, roll and slide are timeline frames at the composition fps. `source.sourceIn` and `source.sourceOut` are source frames at `source.sourceFps` (the composition fps when absent). Every `out` is exclusive. `slipTrim.delta` counts source frames of `item_id`. `media_durations` maps a media id to its length in source frames.
+- **`insertEdit` / `overwriteEdit`**: `{ op, source: { mediaId, kind: "video" | "audio" | "image", sourceIn?, sourceOut?, sourceFps?, sourceDuration?, sourceSize?: [w, h], hasAudio? }, record_in?, record_out?, fit?: "trim" | "fitToFill", video_track_id?, video_item_id?, audio_track_id?, audio_item_id?, sync_locked_track_ids? (insert only), locked_track_ids?, split_ids?: { cutItemId: rightHalfId } }`.
+  - Set at least three of `sourceIn`, `sourceOut`, `record_in` and `record_out`. The fourth is derived: from `sourceIn`, `sourceOut` and `record_out` the edit is backtimed; from `sourceOut`, `record_in` and `record_out` the source in point is backtimed.
+  - A source range at another rate lasts `round(sourceFrames x compositionFps / sourceFps)` timeline frames, at least one.
+  - With all four points and ranges of different length, pass `fit`: `trim` keeps `sourceIn` and the record range; `fitToFill` changes the clip speed (0.1 to 16) so the source range fills the record range. Equal lengths and images use the record range.
+  - Insert splits whatever crosses `record_in` on each target track and on each unlocked sync-locked track, then pushes later items right. Overwrite removes, trims or splits what lies under the record range on the target tracks only.
+  - A video source with an audio target makes a video item with muted embedded audio plus an audio item. Give each new item an id (`video_item_id`, `audio_item_id`). Right halves of cut items take the ids in `split_ids`; otherwise they get `<id>-r`, `<id>-r2`, and so on.
+- **`rippleTrim`**: `{ op, item_id, edge: "start" | "end", delta, linked_item_ids?, sync_locked_track_ids?, locked_track_ids?, split_ids?, media_durations? }`. Moves one edge and shifts later items on the item's track and on its linked partners' tracks. Unlocked sync-locked tracks gain or lose the same range at the edit. A start trim keeps the clip's position and advances its source.
+- **`rollTrim`**: `{ op, left_item_id, right_item_id, delta, linked_edits?: [{ leftItemId, rightItemId }], locked_track_ids?, media_durations? }`. Moves the cut between two adjacent clips on one track; nothing else moves.
+- **`slipTrim`**: `{ op, item_id, delta, linked_item_ids?, locked_track_ids?, media_durations? }`. Moves the source window; position and length stay.
+- **`slideTrim`**: `{ op, item_id, delta, linked_item_ids?, locked_track_ids?, media_durations? }`. Moves the clip; its adjacent neighbours (or the gap beside it) absorb the move.
+- **Locks and links are arguments**: the project stores track locks, sync locks and clip links as display data only, so pass them with each command. An edit on a locked track is rejected; locked sync tracks are skipped. Linked items must sit on different tracks, except for slip. Deltas clamp to the media, to a one-frame minimum and to neighbouring clips; a delta that clamps to zero is rejected. Audio items do not store their media length, so pass `media_durations` to clamp them.
+
+```json
+{ "op": "insertEdit", "source": { "mediaId": "m1", "kind": "video", "sourceIn": 120, "sourceOut": 240, "sourceFps": 24, "hasAudio": true }, "record_in": 300, "video_track_id": "v1", "video_item_id": "clip-v", "audio_track_id": "a1", "audio_item_id": "clip-a", "sync_locked_track_ids": ["v2"] }
+```
 
 ## Standard Editing Loop
 
