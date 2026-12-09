@@ -190,6 +190,7 @@ fn render_project_pixels(
         effects: with_effects.then_some(&effect_kit),
         pin: None,
         video: Some(&kit),
+        media_paths: None,
         node_cache: None,
     };
     let canvas = gpu.device.create_texture(&wgpu::TextureDescriptor {

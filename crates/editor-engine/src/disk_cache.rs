@@ -58,6 +58,8 @@ pub struct DiskCache {
     hits: u64,
     misses: u64,
     evictions: u64,
+    index_dirty: bool,
+    hits_since_persist: u32,
 }
 
 pub fn format_tag(format: wgpu::TextureFormat) -> Option<(u32, usize)> {
@@ -108,6 +110,8 @@ impl DiskCache {
             hits: 0,
             misses: 0,
             evictions: 0,
+            index_dirty: false,
+            hits_since_persist: 0,
         };
         cache.load_and_reconcile_index();
         cache.enforce_quota();
@@ -159,7 +163,11 @@ impl DiskCache {
                 }
                 self.hits = self.hits.saturating_add(1);
                 let _ = &mut self.tmp_seq;
-                self.persist_index();
+                self.index_dirty = true;
+                self.hits_since_persist = self.hits_since_persist.saturating_add(1);
+                if self.hits_since_persist >= 32 {
+                    self.persist_index();
+                }
                 Some(entry)
             }
             Err(_) => {
@@ -364,6 +372,16 @@ impl DiskCache {
             text.push('\n');
         }
         let _ = write_atomic_bytes(&self.index_path(), text.as_bytes(), seq);
+        self.index_dirty = false;
+        self.hits_since_persist = 0;
+    }
+}
+
+impl Drop for DiskCache {
+    fn drop(&mut self) {
+        if self.index_dirty {
+            self.persist_index();
+        }
     }
 }
 

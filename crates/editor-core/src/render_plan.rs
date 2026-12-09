@@ -1,6 +1,9 @@
 use crate::effects::{Effect, Param};
 use crate::graph::{Binding, Reference};
-use crate::keyframes::{Easing, ItemKeyframes, KeyframeLane};
+use crate::keyframes::{Easing, ItemKeyframes, KeyframeLane, UnifiedKeyframe};
+use crate::motion::{
+    MotionAnimationLayer, MotionLayerBlendMode, MotionModifier, MotionModifierKind,
+};
 use crate::pin::CornerPin;
 use crate::project::{
     AdjustmentLayer, AutoOrientMode, ClipLook, Content, Draw, EmbeddedAudio, Layer, LayerStyle,
@@ -395,17 +398,18 @@ impl<'a> GraphBuilder<'a> {
 
         // Factor draws[0..len-1] into a cacheable `CompositePrefix` whenever there are >= 2 draws
         // so editing only the top draw (e.g., top title) reuses the full lower-stack cache entry.
+        // Keep `background: None` on the prefix so alpha stays intact until final Output compositing.
         let final_inputs = if active_draws.len() >= 2 {
             let split_at = active_draws.len().saturating_sub(1);
             let top = active_draws[split_at];
             let lower = active_draws[..split_at].to_vec();
-            let prefix_hash = self.hash_composite_prefix(comp_id, &lower, canvas, background);
+            let prefix_hash = self.hash_composite_prefix(comp_id, &lower, canvas, None);
             let prefix_id = self.push_node(
                 RenderNodeKind::CompositePrefix {
                     comp_id: comp_id.map(str::to_owned),
                     inputs: lower.clone(),
                     canvas,
-                    background,
+                    background: None,
                 },
                 lower,
                 prefix_hash,
@@ -750,6 +754,8 @@ impl<'a> GraphBuilder<'a> {
         hash_crop(&mut h, layer.crop.as_ref());
         hash_pin(&mut h, layer.pin.as_ref());
         hash_transform_override(&mut h, layer.live.as_ref());
+        hash_motion_layers(&mut h, &layer.motion_layers);
+        hash_motion_modifiers(&mut h, &layer.motion_modifiers);
         if let Some(kf) = timeline.keyframes(&layer.id) {
             h.u8(1);
             hash_item_keyframes(&mut h, kf);
@@ -913,6 +919,8 @@ fn hash_parent_chain(
             h.i64_le(pl.from);
             hash_transform_props(h, pl.transform.as_ref());
             hash_transform_override(h, pl.live.as_ref());
+            hash_motion_layers(h, &pl.motion_layers);
+            hash_motion_modifiers(h, &pl.motion_modifiers);
             if let Some(kf) = timeline.keyframes(&pl.id) {
                 h.u8(1);
                 hash_item_keyframes(h, kf);
@@ -925,6 +933,8 @@ fn hash_parent_chain(
             h.i64_le(c.from);
             hash_transform_props(h, c.transform.as_ref());
             hash_transform_override(h, c.live.as_ref());
+            hash_motion_layers(h, &c.motion_layers);
+            hash_motion_modifiers(h, &c.motion_modifiers);
             if let Some(kf) = timeline.keyframes(&c.id) {
                 h.u8(1);
                 hash_item_keyframes(h, kf);
@@ -937,6 +947,8 @@ fn hash_parent_chain(
             h.i64_le(m.from);
             hash_transform_props(h, m.transform.as_ref());
             hash_transform_override(h, m.live.as_ref());
+            hash_motion_layers(h, &m.motion_layers);
+            hash_motion_modifiers(h, &m.motion_modifiers);
             if let Some(kf) = timeline.keyframes(&m.id) {
                 h.u8(1);
                 hash_item_keyframes(h, kf);
@@ -987,6 +999,8 @@ fn hash_mask_layer(h: &mut Sha256, timeline: &Timeline, m: &MaskLayer) {
     hash_mask_shape_kind(h, &m.shape);
     hash_transform_props(h, m.transform.as_ref());
     hash_transform_override(h, m.live.as_ref());
+    hash_motion_layers(h, &m.motion_layers);
+    hash_motion_modifiers(h, &m.motion_modifiers);
     if let Some(verts) = &m.live_path_vertices {
         h.u8(1);
         h.u64_le(verts.len() as u64);
@@ -1134,81 +1148,7 @@ fn hash_item_keyframes(h: &mut Sha256, kf: &ItemKeyframes) {
         h.str(&format!("{:?}", lane.property));
         h.u64_le(lane.keyframes.len() as u64);
         for k in &lane.keyframes {
-            h.f64_le(k.frame);
-            match &k.value {
-                PropertyValue::Scalar(n) => {
-                    h.u8(0);
-                    h.f64_le(*n);
-                }
-                PropertyValue::Vec2(v) => {
-                    h.u8(1);
-                    h.f64_le(v[0]);
-                    h.f64_le(v[1]);
-                }
-                PropertyValue::Vec3(v) => {
-                    h.u8(2);
-                    h.f64_le(v[0]);
-                    h.f64_le(v[1]);
-                    h.f64_le(v[2]);
-                }
-                PropertyValue::ColorRgba(c) => {
-                    h.u8(3);
-                    for comp in c {
-                        h.f64_le(f64::from(*comp));
-                    }
-                }
-                PropertyValue::Path(verts) => {
-                    h.u8(4);
-                    h.u64_le(verts.len() as u64);
-                    for v in verts {
-                        h.f64_le(v.position[0]);
-                        h.f64_le(v.position[1]);
-                        h.f64_le(v.in_handle[0]);
-                        h.f64_le(v.in_handle[1]);
-                        h.f64_le(v.out_handle[0]);
-                        h.f64_le(v.out_handle[1]);
-                    }
-                }
-                PropertyValue::Bool(b) => {
-                    h.u8(5);
-                    h.bool(*b);
-                }
-                PropertyValue::Enum(s) => {
-                    h.u8(6);
-                    h.str(s);
-                }
-            }
-            h.u8(match k.easing {
-                Easing::Linear => 0,
-                Easing::EaseIn => 1,
-                Easing::EaseOut => 2,
-                Easing::EaseInOut => 3,
-                Easing::Hold => 4,
-                Easing::CubicBezier => 5,
-                Easing::Spring => 6,
-            });
-            if let Some(cfg) = k.config {
-                h.u8(1);
-                if let Some(b) = cfg.bezier {
-                    h.u8(1);
-                    h.f64_le(b.x1);
-                    h.f64_le(b.y1);
-                    h.f64_le(b.x2);
-                    h.f64_le(b.y2);
-                } else {
-                    h.u8(0);
-                }
-                if let Some(s) = cfg.spring {
-                    h.u8(1);
-                    h.f64_le(s.tension);
-                    h.f64_le(s.friction);
-                    h.f64_le(s.mass);
-                } else {
-                    h.u8(0);
-                }
-            } else {
-                h.u8(0);
-            }
+            hash_unified_keyframe(h, k);
         }
     }
     h.u64_le(kf.links.len() as u64);
@@ -1224,6 +1164,150 @@ fn hash_item_keyframes(h: &mut Sha256, kf: &ItemKeyframes) {
         h.str(&format!("{:?}", e.target));
         h.str(&e.source);
         h.bool(e.enabled);
+    }
+}
+
+fn hash_unified_keyframe(h: &mut Sha256, k: &UnifiedKeyframe) {
+    h.f64_le(k.frame);
+    match &k.value {
+        PropertyValue::Scalar(n) => {
+            h.u8(0);
+            h.f64_le(*n);
+        }
+        PropertyValue::Vec2(v) => {
+            h.u8(1);
+            h.f64_le(v[0]);
+            h.f64_le(v[1]);
+        }
+        PropertyValue::Vec3(v) => {
+            h.u8(2);
+            h.f64_le(v[0]);
+            h.f64_le(v[1]);
+            h.f64_le(v[2]);
+        }
+        PropertyValue::ColorRgba(c) => {
+            h.u8(3);
+            for comp in c {
+                h.f64_le(f64::from(*comp));
+            }
+        }
+        PropertyValue::Path(verts) => {
+            h.u8(4);
+            h.u64_le(verts.len() as u64);
+            for v in verts {
+                h.f64_le(v.position[0]);
+                h.f64_le(v.position[1]);
+                h.f64_le(v.in_handle[0]);
+                h.f64_le(v.in_handle[1]);
+                h.f64_le(v.out_handle[0]);
+                h.f64_le(v.out_handle[1]);
+            }
+        }
+        PropertyValue::Bool(b) => {
+            h.u8(5);
+            h.bool(*b);
+        }
+        PropertyValue::Enum(s) => {
+            h.u8(6);
+            h.str(s);
+        }
+    }
+    h.u8(match k.easing {
+        Easing::Linear => 0,
+        Easing::EaseIn => 1,
+        Easing::EaseOut => 2,
+        Easing::EaseInOut => 3,
+        Easing::Hold => 4,
+        Easing::CubicBezier => 5,
+        Easing::Spring => 6,
+    });
+    if let Some(cfg) = k.config {
+        h.u8(1);
+        if let Some(b) = cfg.bezier {
+            h.u8(1);
+            h.f64_le(b.x1);
+            h.f64_le(b.y1);
+            h.f64_le(b.x2);
+            h.f64_le(b.y2);
+        } else {
+            h.u8(0);
+        }
+        if let Some(s) = cfg.spring {
+            h.u8(1);
+            h.f64_le(s.tension);
+            h.f64_le(s.friction);
+            h.f64_le(s.mass);
+        } else {
+            h.u8(0);
+        }
+    } else {
+        h.u8(0);
+    }
+    for handle in [k.ease_in, k.ease_out] {
+        if let Some(th) = handle {
+            h.u8(1);
+            h.option_f64(th.speed);
+            h.option_f64(th.influence);
+        } else {
+            h.u8(0);
+        }
+    }
+    if let Some(sp) = k.spatial {
+        h.u8(1);
+        for tangent in [sp.in_tangent, sp.out_tangent] {
+            if let Some(t) = tangent {
+                h.u8(1);
+                h.f64_le(t[0]);
+                h.f64_le(t[1]);
+            } else {
+                h.u8(0);
+            }
+        }
+    } else {
+        h.u8(0);
+    }
+}
+
+fn hash_motion_layers(h: &mut Sha256, layers: &[MotionAnimationLayer]) {
+    h.u64_le(layers.len() as u64);
+    for ml in layers {
+        h.bool(ml.enabled);
+        h.u64_le(ml.tracks.len() as u64);
+        for tr in &ml.tracks {
+            h.str(&format!("{:?}", tr.property));
+            h.u8(match tr.blend {
+                MotionLayerBlendMode::Add => 0,
+                MotionLayerBlendMode::Multiply => 1,
+            });
+            h.u64_le(tr.keyframes.len() as u64);
+            for k in &tr.keyframes {
+                hash_unified_keyframe(h, k);
+            }
+        }
+    }
+}
+
+fn hash_motion_modifiers(h: &mut Sha256, modifiers: &[MotionModifier]) {
+    h.u64_le(modifiers.len() as u64);
+    for mm in modifiers {
+        h.u8(match mm.kind {
+            MotionModifierKind::FloatDrift => 0,
+            MotionModifierKind::BreathPulse => 1,
+            MotionModifierKind::MicroShake => 2,
+            MotionModifierKind::Sway => 3,
+            MotionModifierKind::Spin => 4,
+        });
+        h.bool(mm.enabled);
+        h.f64_le(mm.amplitude);
+        h.f64_le(mm.frequency);
+        h.f64_le(mm.phase_frames);
+        h.f64_le(mm.seed);
+        h.option_f64(mm.channel_gains.x);
+        h.option_f64(mm.channel_gains.y);
+        h.option_f64(mm.channel_gains.width);
+        h.option_f64(mm.channel_gains.height);
+        h.option_f64(mm.channel_gains.rotation);
+        h.option_f64(mm.channel_gains.opacity);
     }
 }
 
@@ -2031,6 +2115,68 @@ mod tests {
         let root1 = g1.node(g1.root.unwrap()).unwrap().hash;
         let root2 = g2.node(g2.root.unwrap()).unwrap().hash;
         assert_ne!(root1, root2, "root hash must change when top title changes");
+    }
+
+    #[test]
+    fn motion_layers_modifiers_and_temporal_handles_invalidate_node_hash() {
+        let mut p1 = five_layer_nested_project("A");
+        let fp = HashMap::new();
+        let g1 = compile_render_graph(&p1, 5, (640, 360), 1, false, &fp).expect("g1");
+
+        // Adding a motion modifier to a layer must change its node hash.
+        let mut p_mod = p1.clone();
+        p_mod.timeline.layers[0]
+            .motion_modifiers
+            .push(crate::motion::MotionModifier {
+                kind: crate::motion::MotionModifierKind::Sway,
+                enabled: true,
+                amplitude: 12.0,
+                frequency: 1.5,
+                phase_frames: 0.0,
+                seed: 7.0,
+                channel_gains: Default::default(),
+            });
+        let g_mod = compile_render_graph(&p_mod, 5, (640, 360), 1, false, &fp).expect("g_mod");
+        assert_ne!(
+            g1.node(g1.root.unwrap()).unwrap().hash,
+            g_mod.node(g_mod.root.unwrap()).unwrap().hash
+        );
+
+        // Changing keyframe ease_in / spatial handles must also invalidate the node hash.
+        p1.timeline.layers[0].live = None;
+        let layer_id = p1.timeline.layers[0].id.clone();
+        let mut kf = crate::keyframes::ItemKeyframes::default();
+        kf.lanes.push(crate::keyframes::KeyframeLane {
+            property: editor_types::property::PropertyId::X,
+            keyframes: vec![crate::keyframes::UnifiedKeyframe {
+                frame: 0.0,
+                value: editor_types::property::PropertyValue::Scalar(10.0),
+                easing: crate::keyframes::Easing::Linear,
+                config: None,
+                ease_in: Some(crate::keyframes::TemporalHandle {
+                    speed: Some(0.5),
+                    influence: Some(33.0),
+                }),
+                ease_out: None,
+                spatial: Some(crate::keyframes::Spatial {
+                    in_tangent: Some([1.0, 2.0]),
+                    out_tangent: None,
+                }),
+            }],
+        });
+        p1.timeline.keyframes.insert(layer_id.clone(), kf);
+        let g_kf1 = compile_render_graph(&p1, 5, (640, 360), 1, false, &fp).expect("g_kf1");
+
+        p1.timeline.keyframes.get_mut(&layer_id).unwrap().lanes[0].keyframes[0].spatial =
+            Some(crate::keyframes::Spatial {
+                in_tangent: Some([9.0, 2.0]),
+                out_tangent: None,
+            });
+        let g_kf2 = compile_render_graph(&p1, 5, (640, 360), 1, false, &fp).expect("g_kf2");
+        assert_ne!(
+            g_kf1.node(g_kf1.root.unwrap()).unwrap().hash,
+            g_kf2.node(g_kf2.root.unwrap()).unwrap().hash
+        );
     }
 
     #[test]

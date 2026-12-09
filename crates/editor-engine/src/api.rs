@@ -501,6 +501,7 @@ impl EngineApi {
             effects: Some(&effect_kit),
             pin: Some(&pin),
             video: Some(&kit),
+            media_paths: Some(&resolved_media),
             node_cache: node_cache.as_ref(),
         };
 

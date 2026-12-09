@@ -1394,6 +1394,8 @@ impl Maker for ProjectMaker<'_> {
             |id: &str, timing: &LottieTiming, local: i64, fps: f64, size: (u32, u32)| {
                 lotties.frame(self.device, self.queue, id, timing, local, fps, size)
             };
+        let mut media_paths = self.picture_paths.clone();
+        media_paths.extend(self.videos.original_files_snapshot());
         let drawer = FrameDrawer {
             device: self.device,
             queue: Some(self.queue),
@@ -1408,6 +1410,7 @@ impl Maker for ProjectMaker<'_> {
             effects: Some(&effects),
             pin: Some(self.pin),
             video: Some(&kit),
+            media_paths: Some(&media_paths),
             node_cache: Some(&self.node_cache),
         };
         let placed = drawer

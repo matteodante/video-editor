@@ -297,6 +297,7 @@ fn top_title_edit_beats_cold_render_by_at_least_2x() {
                 effects: Some(&effect_kit),
                 pin: Some(&pin),
                 video: None,
+                media_paths: None,
                 node_cache,
             };
             let mut enc = gpu.device.create_command_encoder(&Default::default());
@@ -400,6 +401,166 @@ fn node_cache_caches_and_invalidates_media_fingerprints() {
     assert_eq!(
         refreshed["m1"].byte_len,
         b"updated-larger-payload".len() as u64
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn cached_multiply_prefix_over_transparent_background_matches_uncached() {
+    let gpu = Gpu::new(true).expect("GPU");
+    let dir = temp_dir("multiply-prefix");
+    let json = json!({
+        "schemaVersion": SCHEMA_VERSION,
+        "id": "multiply-prefix",
+        "name": "Multiply Prefix",
+        "metadata": { "width": 128, "height": 72, "fps": 30, "backgroundColor": "#ff0000" },
+        "media": {},
+        "timeline": {
+            "transitions": [],
+            "keyframes": [],
+            "compositions": [],
+            "tracks": [
+                {"id": "t1", "name": "T1", "kind": "video", "order": 0, "visible": true, "muted": false, "solo": false, "volume": 0, "items": []},
+                {"id": "t2", "name": "T2", "kind": "video", "order": 1, "visible": true, "muted": false, "solo": false, "volume": 0, "items": []},
+                {"id": "t3", "name": "T3", "kind": "video", "order": 2, "visible": true, "muted": false, "solo": false, "volume": 0, "items": []}
+            ],
+            "items": [
+                {
+                    "id": "low1", "trackId": "t3", "from": 0, "durationInFrames": 30,
+                    "type": "shape", "shapeType": "rectangle", "fillColor": "#00ff00",
+                    "transform": { "x": -30, "y": 0, "width": 40, "height": 40 }
+                },
+                {
+                    "id": "low2", "trackId": "t2", "from": 0, "durationInFrames": 30,
+                    "type": "shape", "shapeType": "rectangle", "fillColor": "#0000ff",
+                    "transform": { "x": 30, "y": 0, "width": 40, "height": 40 }
+                },
+                {
+                    "id": "top-mult", "trackId": "t1", "from": 0, "durationInFrames": 30,
+                    "type": "shape", "shapeType": "rectangle", "fillColor": "#808080",
+                    "blendMode": "multiply",
+                    "transform": { "x": 0, "y": 0, "width": 128, "height": 72 }
+                }
+            ]
+        }
+    })
+    .to_string();
+
+    let uncached = EngineApi::open(&json, HashMap::new()).expect("open uncached");
+    let (_, _, px_uncached) = uncached
+        .render_frame_rgba(&gpu, 0, false)
+        .expect("render uncached");
+
+    let cached_one = EngineApi::open(&json, HashMap::new())
+        .expect("open cached")
+        .with_disk_cache(DiskCacheConfig::with_dir(&dir, 16 * 1024 * 1024));
+    let (_, _, px_cached_1, _) = cached_one
+        .render_frame_rgba_with_diagnostics(&gpu, 0, false)
+        .expect("render cached miss");
+    let cached_two = EngineApi::open(&json, HashMap::new())
+        .expect("open cached 2")
+        .with_disk_cache(DiskCacheConfig::with_dir(&dir, 16 * 1024 * 1024));
+    let (_, _, px_cached_2, diag) = cached_two
+        .render_frame_rgba_with_diagnostics(&gpu, 0, false)
+        .expect("render cached hit");
+    assert!(
+        diag.ssd_hits >= 1,
+        "expected SSD hit on CompositePrefix: {diag:?}"
+    );
+
+    let max_diff_hit = px_uncached
+        .iter()
+        .zip(&px_cached_2)
+        .map(|(a, b)| a.abs_diff(*b))
+        .max()
+        .unwrap_or(0);
+    assert!(
+        max_diff_hit <= 1,
+        "cached multiply prefix diverged from uncached by {max_diff_hit} LSB (uncached corner {:?}, cached {:?})",
+        &px_uncached[0..4],
+        &px_cached_2[0..4]
+    );
+    assert_eq!(px_cached_1, px_cached_2);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn shared_node_cache_invalidates_when_png_media_path_changes() {
+    let gpu = Gpu::new(true).expect("GPU");
+    let dir = temp_dir("png-swap");
+    let cache_dir = dir.join("cache");
+    std::fs::create_dir_all(&dir).expect("mkdir");
+
+    let write_solid_png = |path: &std::path::Path, rgba: [u8; 4]| {
+        let mut buf = Vec::with_capacity(16 * 16 * 4);
+        for _ in 0..(16 * 16) {
+            buf.extend_from_slice(&rgba);
+        }
+        let file = std::fs::File::create(path).expect("create png");
+        let mut enc = png::Encoder::new(file, 16, 16);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        let mut writer = enc.write_header().expect("header");
+        writer.write_image_data(&buf).expect("data");
+    };
+
+    let png_red = dir.join("red.png");
+    let png_green = dir.join("green.png");
+    write_solid_png(&png_red, [255, 0, 0, 255]);
+    write_solid_png(&png_green, [0, 255, 0, 255]);
+
+    let json = json!({
+        "schemaVersion": SCHEMA_VERSION,
+        "id": "png-swap",
+        "name": "PNG Swap",
+        "metadata": { "width": 64, "height": 64, "fps": 30, "backgroundColor": "#000000" },
+        "media": { "img1": "placeholder.png" },
+        "timeline": {
+            "transitions": [],
+            "keyframes": [],
+            "compositions": [],
+            "tracks": [
+                {"id": "t1", "name": "T1", "kind": "video", "order": 0, "visible": true, "muted": false, "solo": false, "volume": 0, "items": []}
+            ],
+            "items": [
+                {
+                    "id": "clip1", "trackId": "t1", "from": 0, "durationInFrames": 30,
+                    "type": "image", "mediaId": "img1",
+                    "transform": { "x": 0, "y": 0, "width": 64, "height": 64 },
+                    "effects": [{ "id": "fx1", "enabled": true, "effect": { "type": "gpu-effect", "gpuEffectType": "gpu-contrast", "params": { "contrast": 1.0 } } }]
+                }
+            ]
+        }
+    })
+    .to_string();
+
+    let mut media1 = HashMap::new();
+    media1.insert("img1".to_owned(), png_red);
+    let api1 = EngineApi::open(&json, media1)
+        .expect("open 1")
+        .with_disk_cache(DiskCacheConfig::with_dir(&cache_dir, 16 * 1024 * 1024));
+    let (_, _, px1, _) = api1
+        .render_frame_rgba_with_diagnostics(&gpu, 0, false)
+        .expect("render 1");
+    assert!(
+        px1[0] > 200 && px1[1] < 20,
+        "expected red pixel, got {:?}",
+        &px1[0..4]
+    );
+
+    let mut media2 = HashMap::new();
+    media2.insert("img1".to_owned(), png_green);
+    let api2 = EngineApi::open(&json, media2)
+        .expect("open 2")
+        .with_disk_cache(DiskCacheConfig::with_dir(&cache_dir, 16 * 1024 * 1024));
+    let (_, _, px2, _) = api2
+        .render_frame_rgba_with_diagnostics(&gpu, 0, false)
+        .expect("render 2");
+    assert!(
+        px2[1] > 200 && px2[0] < 20,
+        "expected green pixel after overriding image media path on shared cache, got {:?}",
+        &px2[0..4]
     );
 
     let _ = std::fs::remove_dir_all(&dir);

@@ -199,6 +199,7 @@ fn product_kits_draw_text_motion_captions_vello_shapes_and_mask_transitions_at_p
         effects: Some(&effect_kit),
         pin: None,
         video: None,
+        media_paths: None,
         node_cache: None,
     };
 
@@ -459,6 +460,7 @@ fn unlocked_gpu_combinations_render_cleanly() {
         effects: Some(&effect_kit),
         pin: Some(&pin),
         video: None,
+        media_paths: None,
         node_cache: None,
     };
 
@@ -551,6 +553,7 @@ fn render_project_frame(json: &str, frame: i64, size: (u32, u32)) -> (Vec<u8>, u
         effects: Some(&effect_kit),
         pin: Some(&pin),
         video: None,
+        media_paths: None,
         node_cache: None,
     };
     let mut encoder = gpu.device.create_command_encoder(&Default::default());

@@ -48,6 +48,7 @@ fn render_frame_bytes_with_media(
         effects: None,
         pin: None,
         video: Some(&kit),
+        media_paths: None,
         node_cache: None,
     };
     let canvas = gpu.device.create_texture(&wgpu::TextureDescriptor {

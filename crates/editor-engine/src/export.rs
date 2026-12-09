@@ -385,6 +385,7 @@ pub fn export_project_with_hooks(
         let export_pool = TexturePool::with_budget_bytes(budget.export_texture_pool_bytes);
         let compositor = Compositor::with_pool(&gpu.device, CANVAS, export_pool);
 
+        let all_media_paths = files.clone();
         let audio_files = files.clone();
         let mut video_files = HashMap::new();
         let mut pictures = HashMap::new();
@@ -481,6 +482,7 @@ pub fn export_project_with_hooks(
             effects: Some(&effect_kit),
             pin: Some(&pin),
             video: Some(&kit),
+            media_paths: Some(&all_media_paths),
             node_cache: None,
         };
         let canvas = gpu.device.create_texture(&wgpu::TextureDescriptor {

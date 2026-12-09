@@ -186,6 +186,22 @@ impl Timeline {
         &self.adjustments
     }
 
+    pub fn referenced_media_ids(&self) -> Vec<&str> {
+        let mut ids = Vec::new();
+        for layer in &self.layers {
+            match &layer.content {
+                super::Content::Image { media_id }
+                | super::Content::Lottie { media_id, .. }
+                | super::Content::Video { media_id, .. } => ids.push(media_id.as_str()),
+                _ => {}
+            }
+        }
+        for audio in &self.audio {
+            ids.push(audio.media_id.as_str());
+        }
+        ids
+    }
+
     pub fn track_order(&self, id: &str) -> f64 {
         self.tracks
             .iter()

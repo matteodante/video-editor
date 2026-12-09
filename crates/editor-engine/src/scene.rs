@@ -29,7 +29,7 @@ use editor_gpu::transitions::TransitionPainter;
 use editor_types::property::PropertyId;
 use editor_types::text::TextPaint;
 use std::cell::RefCell;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Mutex, OnceLock};
@@ -445,6 +445,7 @@ pub struct FrameDrawer<'a, 'k> {
     pub effects: Option<&'a EffectKit<'a>>,
     pub pin: Option<&'a PinWarper>,
     pub video: Option<&'a VideoKit<'a>>,
+    pub media_paths: Option<&'a HashMap<String, PathBuf>>,
     pub node_cache: Option<&'a TwoTierNodeCache>,
 }
 

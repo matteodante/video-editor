@@ -9,7 +9,7 @@ use editor_core::render_plan::{
     ContentHash, MediaFingerprint, RenderGraph, RenderNodeId, RenderNodeKind, compile_render_graph,
 };
 use editor_gpu::compositing::{LayerPlacement, Picture};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -62,6 +62,7 @@ pub fn execute_scene<'d, 'a, 'k>(
         omit_guide_layers,
         diag: &mut diag,
         memo: HashMap::new(),
+        draws_cache: HashMap::new(),
     };
     let placed = ctx.eval_output(encoder, root_id)?;
     if let Some(cache) = drawer.node_cache {
@@ -76,17 +77,35 @@ fn collect_project_media_fingerprints(
     drawer: &FrameDrawer<'_, '_>,
     cache: &TwoTierNodeCache,
 ) -> HashMap<String, MediaFingerprint> {
-    let mut paths: HashMap<String, PathBuf> = HashMap::new();
-    let Some(kit) = drawer.video else {
-        return HashMap::new();
-    };
-    let Some(lookup) = kit.original_path else {
-        return HashMap::new();
-    };
-    for id in drawer.project.media.keys() {
-        if let Some(p) = lookup(id) {
-            paths.insert(id.clone(), p);
+    let mut ids: HashSet<String> = drawer.project.media.keys().cloned().collect();
+    for id in drawer.project.timeline.referenced_media_ids() {
+        ids.insert(id.to_owned());
+    }
+    for comp in drawer.project.compositions.values() {
+        for id in comp.timeline.referenced_media_ids() {
+            ids.insert(id.to_owned());
         }
+    }
+    if let Some(media_paths) = drawer.media_paths {
+        for id in media_paths.keys() {
+            ids.insert(id.clone());
+        }
+    }
+
+    let video_lookup = drawer.video.and_then(|v| v.original_path);
+    let mut paths: HashMap<String, PathBuf> = HashMap::new();
+    for id in ids {
+        let path = drawer
+            .media_paths
+            .and_then(|m| m.get(&id).cloned())
+            .or_else(|| video_lookup.and_then(|lookup| lookup(&id)))
+            .or_else(|| drawer.project.media.get(&id).map(PathBuf::from));
+        if let Some(p) = path {
+            paths.insert(id, p);
+        }
+    }
+    if paths.is_empty() {
+        return HashMap::new();
     }
     cache.media_fingerprints_for(&paths)
 }
@@ -98,24 +117,76 @@ struct ExecContext<'d, 'a, 'k, 'g> {
     omit_guide_layers: bool,
     diag: &'g mut RenderGraphDiagnostics,
     memo: HashMap<RenderNodeId, Vec<(LayerPlacement, Source)>>,
+    draws_cache: HashMap<(Option<String>, i64), Vec<Draw<'a>>>,
+}
+
+fn ensure_draws<'m, 'a>(
+    draws_cache: &'m mut HashMap<(Option<String>, i64), Vec<Draw<'a>>>,
+    scene: &Scene<'a>,
+    comp_id: Option<&str>,
+    frame: i64,
+    omit_guide_layers: bool,
+) -> &'m [Draw<'a>] {
+    let key = (comp_id.map(str::to_owned), frame);
+    if !draws_cache.contains_key(&key) {
+        let draws = if omit_guide_layers {
+            scene.timeline.draws_for_export(frame)
+        } else {
+            scene.timeline.draws_at(frame)
+        };
+        draws_cache.insert(key.clone(), draws);
+    }
+    &draws_cache[&key]
+}
+
+fn lookup_cached_node(
+    drawer: &FrameDrawer<'_, '_>,
+    diag: &mut RenderGraphDiagnostics,
+    hash: ContentHash,
+) -> Option<Picture> {
+    let cache = drawer.node_cache?;
+    let queue = drawer
+        .queue
+        .or_else(|| drawer.video.and_then(|v| v.queue))
+        .or_else(|| drawer.text.map(|t| t.queue));
+    cache.lookup(
+        drawer.device,
+        queue,
+        drawer.compositor.pool(),
+        hash,
+        drawer.format,
+        diag,
+    )
+}
+
+fn store_cached_node(
+    drawer: &FrameDrawer<'_, '_>,
+    encoder: &mut wgpu::CommandEncoder,
+    hash: ContentHash,
+    picture: &Picture,
+    size: (u32, u32),
+) {
+    let Some(cache) = drawer.node_cache else {
+        return;
+    };
+    cache.store(
+        drawer.device,
+        encoder,
+        drawer.compositor,
+        hash,
+        picture,
+        size.0,
+        size.1,
+        drawer.format,
+    );
 }
 
 impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
-    fn queue(&self) -> Option<&'a wgpu::Queue> {
-        self.drawer
-            .queue
-            .or_else(|| self.drawer.video.and_then(|v| v.queue))
-            .or_else(|| self.drawer.text.map(|t| t.queue))
-    }
-
-    fn scene_for_comp<'s>(
+    fn scene_for_comp(
         &self,
         comp_id: Option<&str>,
         canvas: (u32, u32),
-    ) -> Result<Scene<'s>, String>
-    where
-        'a: 's,
-    {
+    ) -> Result<Scene<'a>, String> {
         match comp_id {
             None => Ok(Scene::root_at(self.drawer.project, self.root_size)),
             Some(id) => {
@@ -136,15 +207,7 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
     }
 
     fn lookup_cached(&mut self, hash: ContentHash) -> Option<Picture> {
-        let cache = self.drawer.node_cache?;
-        cache.lookup(
-            self.drawer.device,
-            self.queue(),
-            self.drawer.compositor.pool(),
-            hash,
-            self.drawer.format,
-            self.diag,
-        )
+        lookup_cached_node(self.drawer, self.diag, hash)
     }
 
     fn store_cached(
@@ -154,19 +217,7 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
         picture: &Picture,
         size: (u32, u32),
     ) {
-        let Some(cache) = self.drawer.node_cache else {
-            return;
-        };
-        cache.store(
-            self.drawer.device,
-            encoder,
-            self.drawer.compositor,
-            hash,
-            picture,
-            size.0,
-            size.1,
-            self.drawer.format,
-        );
+        store_cached_node(self.drawer, encoder, hash, picture, size);
     }
 
     fn target_usage(&self) -> wgpu::TextureUsages {
@@ -360,21 +411,7 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
         input: RenderNodeId,
         frame: i64,
     ) -> Result<Vec<(LayerPlacement, Source)>, String> {
-        let scene_canvas = match comp_id {
-            None => self.root_size,
-            Some(id) => {
-                let comp = self
-                    .drawer
-                    .project
-                    .compositions
-                    .get(id)
-                    .ok_or_else(|| format!("missing comp `{id}`"))?;
-                (
-                    comp.width.round().max(2.0) as u32,
-                    comp.height.round().max(2.0) as u32,
-                )
-            }
-        };
+        let scene_canvas = comp_canvas_for(self.drawer, comp_id, self.root_size)?;
         if let Some(cached) = self.lookup_cached(hash) {
             return Ok(vec![(
                 full_canvas_placement(scene_canvas, 0),
@@ -392,11 +429,13 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
         let below_pic = self
             .drawer
             .flush_layers_to_picture(encoder, &below_raw, size)?;
-        let draws = if self.omit_guide_layers {
-            scene.timeline.draws_for_export(frame)
-        } else {
-            scene.timeline.draws_at(frame)
-        };
+        let draws = ensure_draws(
+            &mut self.draws_cache,
+            &scene,
+            comp_id,
+            frame,
+            self.omit_guide_layers,
+        );
         let adj: &AdjustmentLayer = draws
             .get(draw_index)
             .and_then(|d| match d {
@@ -429,18 +468,22 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
     ) -> Result<Vec<(LayerPlacement, Source)>, String> {
         let comp_canvas = comp_canvas_for(self.drawer, comp_id, self.root_size)?;
         let scene = self.scene_for_comp(comp_id, comp_canvas)?;
-        let draws = if self.omit_guide_layers {
-            scene.timeline.draws_for_export(frame)
-        } else {
-            scene.timeline.draws_at(frame)
+        let layer: &'a Layer = {
+            let draws = ensure_draws(
+                &mut self.draws_cache,
+                &scene,
+                comp_id,
+                frame,
+                self.omit_guide_layers,
+            );
+            draws
+                .get(draw_index)
+                .and_then(|d| match d {
+                    Draw::Layer(l) => Some(*l),
+                    _ => None,
+                })
+                .ok_or_else(|| format!("missing layer at draw {draw_index}"))?
         };
-        let layer: &Layer = draws
-            .get(draw_index)
-            .and_then(|d| match d {
-                Draw::Layer(l) => Some(*l),
-                _ => None,
-            })
-            .ok_or_else(|| format!("missing layer at draw {draw_index}"))?;
         let size = (scene.canvas.0 as u32, scene.canvas.1 as u32);
 
         if has_effects
@@ -566,11 +609,14 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
     ) -> Result<Vec<(LayerPlacement, Source)>, String> {
         let comp_canvas = comp_canvas_for(self.drawer, comp_id, self.root_size)?;
         let scene = self.scene_for_comp(comp_id, comp_canvas)?;
-        let draws = if self.omit_guide_layers {
-            scene.timeline.draws_for_export(frame)
-        } else {
-            scene.timeline.draws_at(frame)
-        };
+        let omit_guide_layers = self.omit_guide_layers;
+        let draws = ensure_draws(
+            &mut self.draws_cache,
+            &scene,
+            comp_id,
+            frame,
+            omit_guide_layers,
+        );
         let t_draw: &TransitionDraw<'_> = draws
             .get(draw_index)
             .and_then(|d| match d {
@@ -579,17 +625,17 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
             })
             .ok_or_else(|| format!("missing transition at draw {draw_index}"))?;
         let size = (scene.canvas.0 as u32, scene.canvas.1 as u32);
-        if let Some(cached) = self.lookup_cached(hash) {
+        if let Some(cached) = lookup_cached_node(self.drawer, self.diag, hash) {
             let placement = editor_core::compose::transition_placement(&scene, t_draw, frame)
                 .map_err(|e| e.0)?;
             return Ok(vec![(placement, Source::Drawn(Rc::new(cached)))]);
         }
         self.diag.rendered_nodes = self.diag.rendered_nodes.saturating_add(1);
-        let item =
-            self.drawer
-                .transition(encoder, &scene, t_draw, frame, self.omit_guide_layers)?;
+        let item = self
+            .drawer
+            .transition(encoder, &scene, t_draw, frame, omit_guide_layers)?;
         if let Source::Drawn(pic) = &item.1 {
-            self.store_cached(encoder, hash, pic, size);
+            store_cached_node(self.drawer, encoder, hash, pic, size);
         }
         Ok(vec![item])
     }

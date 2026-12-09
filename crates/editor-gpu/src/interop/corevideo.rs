@@ -183,26 +183,26 @@ impl CoreVideoImporter {
             || !device
                 .features()
                 .contains(wgpu::Features::TEXTURE_FORMAT_16BIT_NORM);
-        let (luma, chroma) = match (info.format, code, use_uint16) {
-            (PixelFormat::Nv12, NV12_VIDEO | NV12_FULL, false) => (
+        let (luma, chroma) = match (info.format, code, self.writable, use_uint16) {
+            (PixelFormat::Nv12, NV12_VIDEO | NV12_FULL, false, _) => (
                 (MTLPixelFormat::R8Unorm, wgpu::TextureFormat::R8Unorm),
                 (MTLPixelFormat::RG8Unorm, wgpu::TextureFormat::Rg8Unorm),
             ),
-            (PixelFormat::P010, P010_VIDEO | P010_FULL, false)
-            | (PixelFormat::P210, P210_VIDEO | P210_FULL, false) => (
-                (MTLPixelFormat::R16Unorm, wgpu::TextureFormat::R16Unorm),
-                (MTLPixelFormat::RG16Unorm, wgpu::TextureFormat::Rg16Unorm),
-            ),
-            (PixelFormat::Nv12, NV12_VIDEO | NV12_FULL, true) => (
+            (PixelFormat::Nv12, NV12_VIDEO | NV12_FULL, true, _) => (
                 (MTLPixelFormat::R8Uint, wgpu::TextureFormat::R8Uint),
                 (MTLPixelFormat::RG8Uint, wgpu::TextureFormat::Rg8Uint),
             ),
-            (PixelFormat::P010, P010_VIDEO | P010_FULL, true)
-            | (PixelFormat::P210, P210_VIDEO | P210_FULL, true) => (
+            (PixelFormat::P010, P010_VIDEO | P010_FULL, _, false)
+            | (PixelFormat::P210, P210_VIDEO | P210_FULL, _, false) => (
+                (MTLPixelFormat::R16Unorm, wgpu::TextureFormat::R16Unorm),
+                (MTLPixelFormat::RG16Unorm, wgpu::TextureFormat::Rg16Unorm),
+            ),
+            (PixelFormat::P010, P010_VIDEO | P010_FULL, _, true)
+            | (PixelFormat::P210, P210_VIDEO | P210_FULL, _, true) => (
                 (MTLPixelFormat::R16Uint, wgpu::TextureFormat::R16Uint),
                 (MTLPixelFormat::RG16Uint, wgpu::TextureFormat::Rg16Uint),
             ),
-            (format, _, _) => {
+            (format, _, _, _) => {
                 return Err(ImportError(format!(
                     "the decoder said {format:?} but the buffer is '{}'",
                     String::from_utf8_lossy(&code.to_be_bytes())
