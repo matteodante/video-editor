@@ -492,6 +492,50 @@ pub fn apply_compat_json_patch(
     Ok((next, next_json))
 }
 
+/// The parts of the project a JSON patch writes, read before it is applied so the session can keep them for undo.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct PatchTargets {
+    pub(crate) metadata: bool,
+    pub(crate) master_bus_db: bool,
+    pub(crate) bus_audio_eq: bool,
+    pub(crate) root_timeline: bool,
+    pub(crate) compositions: std::collections::BTreeSet<String>,
+}
+
+/// Which parts of the project `patch_json` writes. Only its JSON syntax is checked here: [`apply_compat_json_patch`]
+/// refuses the ops it cannot apply.
+pub(crate) fn patch_targets(patch_json: &str) -> Result<PatchTargets, String> {
+    let parsed: Value =
+        serde_json::from_str(patch_json).map_err(|e| format!("invalid patch JSON: {e}"))?;
+    let mut targets = PatchTargets::default();
+    if let Some(ops) = parsed.get("ops").and_then(Value::as_array) {
+        for op in ops {
+            let kind = op.get("op").and_then(Value::as_str);
+            if kind == Some("set") {
+                match op.get("key").and_then(Value::as_str) {
+                    Some("metadata") => targets.metadata = true,
+                    Some("masterBusDb") => targets.master_bus_db = true,
+                    Some("busAudioEq") => targets.bus_audio_eq = true,
+                    _ => targets.root_timeline = true,
+                }
+            } else if let Some(cid) = op.get("composition").and_then(Value::as_str) {
+                targets.compositions.insert(cid.to_owned());
+            } else if op.get("in").and_then(Value::as_str) == Some("compositions") {
+                if let Some(cid) = op
+                    .get("id")
+                    .or_else(|| op.get("value").and_then(|v| v.get("id")))
+                    .and_then(Value::as_str)
+                {
+                    targets.compositions.insert(cid.to_owned());
+                }
+            } else {
+                targets.root_timeline = true;
+            }
+        }
+    }
+    Ok(targets)
+}
+
 pub fn parse_item_keyframes_json(json: &str) -> Result<(String, ItemKeyframes), String> {
     let v: Value = serde_json::from_str(json).map_err(|e| format!("not JSON: {e}"))?;
     parse_item_keyframes_with_warnings(&v, &mut Vec::new())
@@ -6172,6 +6216,42 @@ pub fn merge_non_engine_metadata_overlay(out: &mut Value, overlay: &Value) {
     merge_metadata_with_mode(out, overlay, true);
 }
 
+/// The `revision` the project document `json` records, if it is JSON and records one.
+pub fn document_revision(json: &str) -> Option<u64> {
+    serde_json::from_str::<Value>(json)
+        .ok()?
+        .get("revision")
+        .and_then(Value::as_u64)
+}
+
+/// The project file a save writes: the engine's document `engine_json` with the non-engine metadata of the file it
+/// replaces (`prior`, skipped when it is not JSON) merged in, then the editor's own document (`editor`) overlaid,
+/// stamped with `revision`, pretty-printed and ending in a newline.
+pub fn saved_project_json(
+    engine_json: &str,
+    prior: Option<&str>,
+    editor: Option<&str>,
+    revision: u64,
+) -> Result<String, String> {
+    let mut out: Value =
+        serde_json::from_str(engine_json).map_err(|e| format!("parse session json: {e}"))?;
+    if let Some(prior) = prior.and_then(|text| serde_json::from_str::<Value>(text).ok()) {
+        merge_non_engine_metadata(&mut out, &prior);
+    }
+    if let Some(editor) = editor {
+        let editor: Value =
+            serde_json::from_str(editor).map_err(|e| format!("parse ui metadata json: {e}"))?;
+        merge_non_engine_metadata_overlay(&mut out, &editor);
+    }
+    if let Some(obj) = out.as_object_mut() {
+        obj.insert("revision".into(), json!(revision));
+    }
+    let mut formatted =
+        serde_json::to_string_pretty(&out).map_err(|e| format!("format project json: {e}"))?;
+    formatted.push('\n');
+    Ok(formatted)
+}
+
 fn merge_metadata_with_mode(out: &mut Value, prior: &Value, overwrite_ui: bool) {
     let (Some(out_obj), Some(prior_obj)) = (out.as_object_mut(), prior.as_object()) else {
         return;
@@ -6371,3 +6451,6 @@ fn merge_keyed_array(
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
