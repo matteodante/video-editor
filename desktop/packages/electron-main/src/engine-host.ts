@@ -1153,6 +1153,16 @@ export class EngineHost {
     return String(res.text ?? '')
   }
 
+  /** The transcript's pauses of at least `minGap` seconds (source seconds; `Transcript::pauses` in editor-core). */
+  async transcriptPauses(
+    transcriptJson: string,
+    minGap: number,
+    window?: { readonly start: number; readonly end: number },
+  ): Promise<{ start: number; end: number }[]> {
+    const res = await this.request({ type: 'transcriptPauses', transcriptJson, minGap, window }, 30000)
+    return (res.pauses ?? []) as { start: number; end: number }[]
+  }
+
   /** Every transcript's words as the open session's main timeline plays them (timeline seconds, cut parts left out). */
   async captionsForProject(
     transcripts: readonly { readonly mediaId: string; readonly transcriptJson: string }[],

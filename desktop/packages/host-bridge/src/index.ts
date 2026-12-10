@@ -158,6 +158,12 @@ export interface AiBridge {
    */
   transcribe(request: TranscribeRequest, onProgress?: (progress: TranscribeProgress) => void): Promise<NativeTranscript>
   cancelTranscription(jobId: string): Promise<void>
+  /**
+   * The transcript's pauses of at least `minGapSeconds`: the quiet part of each gap between words (the whole gap when
+   * the transcript has no measured `silences`), and before the first and after the last word inside `window`, the
+   * source span a clip plays, when given. Source seconds; the engine's `Transcript::pauses`.
+   */
+  pauses(transcript: NativeTranscript, minGapSeconds: number, window?: SourceSpan): Promise<readonly SourceSpan[]>
 }
 
 export type SubtitleFileFormat = 'srt' | 'vtt' | 'ass'

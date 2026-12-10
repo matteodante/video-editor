@@ -204,6 +204,11 @@ interface EngineAddon {
     projectJson: string,
     transcripts: { mediaId: string; transcriptJson: string }[],
   ): { start: number; end: number; text: string }[]
+  transcriptPauses(
+    transcriptJson: string,
+    minGap: number,
+    window?: { start: number; end: number },
+  ): { start: number; end: number }[]
   visionModels(modelsRoot: string): unknown[]
   visionInstallPart(modelsRoot: string, modelId: string, fileName: string): void
   visionRemoveModel(modelsRoot: string, modelId: string): boolean
@@ -795,6 +800,14 @@ port.on('message', async (event: Electron.MessageEvent) => {
       case 'subtitlesWrite': {
         const cues = (msg.cues ?? []) as { start: number; end: number; text: string }[]
         reply({ type: 'subtitlesWriteResult', text: addon.subtitlesWrite(cues, String(msg.format ?? '')) })
+        break
+      }
+      case 'transcriptPauses': {
+        const window = msg.window as { start: number; end: number } | undefined
+        reply({
+          type: 'transcriptPausesResult',
+          pauses: addon.transcriptPauses(String(msg.transcriptJson ?? ''), Number(msg.minGap ?? 0), window ?? undefined),
+        })
         break
       }
       case 'captionsForProject': {

@@ -1,9 +1,9 @@
-//! Caption interchange for the desktop shell: SRT, WebVTT and ASS files read and written by `editor-core`, and a
-//! project's transcripts mapped onto its timeline as the cut plays them.
+//! Caption interchange for the desktop shell: SRT, WebVTT and ASS files read and written by `editor-core`, a
+//! project's transcripts mapped onto its timeline as the cut plays them, and a transcript's pauses.
 
 use editor_core::project::Project;
 use editor_core::subtitle::{SubtitleCue, SubtitleFormat, parse_subtitles, write_subtitles};
-use editor_core::transcript::{CueOptions, Transcript, timeline_cues};
+use editor_core::transcript::{CueOptions, SourceRange, Transcript, timeline_cues};
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 
@@ -87,4 +87,35 @@ pub fn captions_for_project(
     }
     cues.sort_by(|a, b| a.start_seconds.total_cmp(&b.start_seconds));
     Ok(cues.into_iter().map(SubtitleCueJs::from).collect())
+}
+
+/// A span of source media time in seconds.
+#[napi(object)]
+pub struct SourceSpanJs {
+    pub start: f64,
+    pub end: f64,
+}
+
+/// A transcript's pauses of at least `min_gap` seconds, as `Transcript::pauses` finds them: the quiet part of each
+/// gap between words (all of it when the transcript has no measured silences), and before the first and after the
+/// last word inside `window`, the source span a clip plays, when given. Source seconds.
+#[napi(js_name = "transcriptPauses")]
+pub fn transcript_pauses(
+    transcript_json: String,
+    min_gap: f64,
+    window: Option<SourceSpanJs>,
+) -> Result<Vec<SourceSpanJs>> {
+    let transcript: Transcript = serde_json::from_str(&transcript_json).map_err(reason)?;
+    let window = window.map(|w| SourceRange {
+        start: w.start,
+        end: w.end,
+    });
+    Ok(transcript
+        .pauses(min_gap, window)
+        .into_iter()
+        .map(|r| SourceSpanJs {
+            start: r.start,
+            end: r.end,
+        })
+        .collect())
 }

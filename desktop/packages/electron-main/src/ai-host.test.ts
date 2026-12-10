@@ -14,6 +14,7 @@ import {
   resolveOnnxRuntimePath,
 } from './ai-host'
 import {
+  AI_PAUSES_CHANNEL,
   AI_TRANSCRIBE_CHANNEL,
   AI_TRANSCRIBE_PROGRESS_CHANNEL,
   CAPTIONS_OPEN_FILE_CHANNEL,
@@ -371,6 +372,24 @@ describe('registerAiIpc', () => {
       channel: AI_TRANSCRIBE_PROGRESS_CHANNEL,
       payload: { key: 'job-1', progress: { stage: 'transcribing', progress: 0.5 } },
     })
+  })
+
+  it('asks the engine for pauses with the transcript as JSON', async () => {
+    const ipc = fakeIpc()
+    const calls: unknown[] = []
+    const host = {
+      transcriptPauses: async (...args: unknown[]) => {
+        calls.push(args)
+        return [{ start: 1, end: 2 }]
+      },
+    } as unknown as EngineHost
+    registerAiIpc({ ipcMain: ipc.ipcMain, getHost: () => host, modelsRoot: '/m', runtimePath: '/r' })
+    const transcript = { segments: [], silences: [{ start: 1, end: 2 }] }
+
+    const pauses = await ipc.invoke(AI_PAUSES_CHANNEL, transcript, 0.5, { start: 0, end: 10 })
+
+    expect(pauses).toEqual([{ start: 1, end: 2 }])
+    expect(calls).toEqual([[JSON.stringify(transcript), 0.5, { start: 0, end: 10 }]])
   })
 })
 

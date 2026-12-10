@@ -26,6 +26,7 @@ import {
   type PlayOptions,
   type RamCacheStatus,
   type ScopeConfigureOptions,
+  type SourceSpan,
   type ScopeEngineFrame,
   type SessionDelta,
   type SessionRecoveredEvent,
@@ -50,6 +51,7 @@ import {
   AI_MODEL_DOWNLOAD_PROGRESS_CHANNEL,
   AI_MODELS_CHANNEL,
   AI_REMOVE_MODEL_CHANNEL,
+  AI_PAUSES_CHANNEL,
   AI_RESERVATION_CHANNEL,
   AI_TRANSCRIBE_CANCEL_CHANNEL,
   AI_TRANSCRIBE_CHANNEL,
@@ -616,6 +618,8 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
         ),
       cancelTranscription: (jobId: string) =>
         ipcRenderer.invoke(AI_TRANSCRIBE_CANCEL_CHANNEL, jobId) as Promise<void>,
+      pauses: (transcript: NativeTranscript, minGapSeconds: number, window?: SourceSpan) =>
+        ipcRenderer.invoke(AI_PAUSES_CHANNEL, transcript, minGapSeconds, window) as Promise<readonly SourceSpan[]>,
     },
     captions: {
       openFile: () =>

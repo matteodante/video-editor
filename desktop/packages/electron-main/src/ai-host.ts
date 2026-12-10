@@ -6,6 +6,7 @@ import type {
   MemoryReservation,
   ModelDownloadProgress,
   NativeTranscript,
+  SourceSpan,
   SubtitleCue,
   SubtitleFileFormat,
   TranscribeProgress,
@@ -17,6 +18,7 @@ import {
   AI_DOWNLOAD_MODEL_CHANNEL,
   AI_MODEL_DOWNLOAD_PROGRESS_CHANNEL,
   AI_MODELS_CHANNEL,
+  AI_PAUSES_CHANNEL,
   AI_REMOVE_MODEL_CHANNEL,
   AI_RESERVATION_CHANNEL,
   AI_TRANSCRIBE_CANCEL_CHANNEL,
@@ -253,6 +255,11 @@ export function registerAiIpc(options: {
   ipcMain.handle(AI_TRANSCRIBE_CANCEL_CHANNEL, async (_e, jobId: string): Promise<void> => {
     await requireHost(getHost).transcribeCancel(jobId)
   })
+  ipcMain.handle(
+    AI_PAUSES_CHANNEL,
+    (_e, transcript: NativeTranscript, minGapSeconds: number, window?: SourceSpan): Promise<SourceSpan[]> =>
+      requireHost(getHost).transcriptPauses(JSON.stringify(transcript), minGapSeconds, window),
+  )
 }
 
 const SUBTITLE_FORMATS: readonly SubtitleFileFormat[] = ['srt', 'vtt', 'ass']
