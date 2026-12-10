@@ -5,6 +5,11 @@ import {
   type AnimatableProperty,
 } from '@/types/keyframe'
 import { getGpuEffect } from '@/infrastructure/gpu-effects'
+import { LAYER_STYLE_KIND_LABELS, parseLayerStyleAnimatableProperty } from '@/types/layer-style'
+
+function isLayerStyleProperty(property: AnimatableProperty): boolean {
+  return parseLayerStyleAnimatableProperty(property) !== null
+}
 
 export interface PropertyAccordionGroup {
   id: string
@@ -51,6 +56,11 @@ const PROPERTY_GROUP_DEFINITIONS: Array<{
     id: 'audio',
     label: 'Audio',
     properties: ['volume'],
+  },
+  {
+    id: 'timeRemap',
+    label: 'Time Remap',
+    properties: ['timeRemap'],
   },
   {
     id: 'shape',
@@ -100,6 +110,15 @@ export function getPropertyAccordionGroups(
     })
   }
 
+  const layerStyleProperties = otherProperties.filter(isLayerStyleProperty)
+  if (layerStyleProperties.length > 0) {
+    groups.push({
+      id: 'layerStyles',
+      label: 'Layer Styles',
+      properties: layerStyleProperties,
+    })
+  }
+
   const effectProperties = otherProperties.filter((property) =>
     isEffectAnimatableProperty(property),
   )
@@ -113,7 +132,9 @@ export function getPropertyAccordionGroups(
 
   const ungroupedProperties = otherProperties.filter(
     (property) =>
-      !isEffectAnimatableProperty(property) && !isPathVertexAnimatableProperty(property),
+      !isEffectAnimatableProperty(property) &&
+      !isPathVertexAnimatableProperty(property) &&
+      !isLayerStyleProperty(property),
   )
   if (ungroupedProperties.length > 0) {
     groups.push({
@@ -133,6 +154,10 @@ export function getPropertyDisplayGroups(
   const displayGroups: PropertyAccordionGroup[] = []
 
   for (const group of filterGroups) {
+    if (group.id === 'layerStyles') {
+      displayGroups.push(...getLayerStyleDisplayGroups(group.properties))
+      continue
+    }
     if (group.id !== 'effects') {
       displayGroups.push(group)
       continue
@@ -181,4 +206,20 @@ export function getPropertyDisplayGroups(
   }
 
   return displayGroups
+}
+
+/** One group per style, id `layerStyle:<kind>:<styleId>`, in the order the lanes arrive. */
+function getLayerStyleDisplayGroups(
+  properties: readonly AnimatableProperty[],
+): PropertyAccordionGroup[] {
+  const groups = new Map<string, PropertyAccordionGroup>()
+  for (const property of properties) {
+    const parsed = parseLayerStyleAnimatableProperty(property)
+    if (!parsed) continue
+    const id = `layerStyle:${parsed.kind}:${parsed.styleId}`
+    const group = groups.get(id)
+    if (group) group.properties.push(property)
+    else groups.set(id, { id, label: LAYER_STYLE_KIND_LABELS[parsed.kind], properties: [property] })
+  }
+  return [...groups.values()]
 }

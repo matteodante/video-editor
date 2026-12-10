@@ -1,0 +1,12 @@
+{
+  "timeRemap": {
+    "title": "시간 다시 매핑",
+    "remap": "시간 다시 매핑 사용",
+    "time": "중첩된 시간"
+  },
+  "keyframes": {
+    "groups": {
+      "timeRemap": "시간 다시 매핑"
+    }
+  }
+}

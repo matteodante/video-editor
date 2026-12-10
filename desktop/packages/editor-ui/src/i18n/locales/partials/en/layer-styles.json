@@ -1,0 +1,42 @@
+{
+  "layerStyles": {
+    "title": "Layer Styles",
+    "add": "Add Style",
+    "empty": "No layer styles on this clip",
+    "toggle": "Turn {{name}} on or off",
+    "remove": "Remove {{name}}",
+    "kinds": {
+      "dropShadow": "Drop Shadow",
+      "innerShadow": "Inner Shadow",
+      "outerGlow": "Outer Glow",
+      "innerGlow": "Inner Glow",
+      "bevel": "Bevel",
+      "stroke": "Stroke"
+    },
+    "fields": {
+      "color": "Color",
+      "opacity": "Opacity",
+      "angle": "Angle",
+      "distance": "Distance",
+      "spread": "Spread",
+      "choke": "Choke",
+      "size": "Size",
+      "highlight": "Highlight",
+      "shadow": "Shadow",
+      "altitude": "Altitude",
+      "depth": "Depth",
+      "soften": "Soften",
+      "position": "Position"
+    },
+    "positions": {
+      "outside": "Outside",
+      "inside": "Inside",
+      "center": "Center"
+    }
+  },
+  "keyframes": {
+    "groups": {
+      "layerStyles": "Layer Styles"
+    }
+  }
+}

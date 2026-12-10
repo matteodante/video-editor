@@ -1,0 +1,67 @@
+{
+  "effects": {
+    "names": {
+      "gpu-displacement-map": "置换图",
+      "gpu-set-matte": "设置遮罩",
+      "gpu-compound-blur": "复合模糊",
+      "gpu-calculations": "计算"
+    },
+    "panel": {
+      "noLayer": "无"
+    },
+    "paramsFor": {
+      "gpu-displacement-map": {
+        "layer": "置换图图层",
+        "horizontalSource": "用于水平置换",
+        "verticalSource": "用于垂直置换",
+        "maxHorizontal": "最大水平置换",
+        "maxVertical": "最大垂直置换",
+        "wrap": "像素回绕"
+      },
+      "gpu-set-matte": {
+        "layer": "从图层获取遮罩",
+        "channel": "用于遮罩",
+        "invert": "反转遮罩"
+      },
+      "gpu-compound-blur": {
+        "layer": "模糊图层",
+        "maxBlur": "最大模糊",
+        "invert": "反转模糊"
+      },
+      "gpu-calculations": {
+        "layer": "第二个图层",
+        "mode": "混合模式",
+        "opacity": "第二个图层不透明度",
+        "preserveTransparency": "保持透明度"
+      }
+    },
+    "optionsFor": {
+      "gpu-displacement-map": {
+        "luminance": "明亮度",
+        "red": "红色",
+        "green": "绿色",
+        "blue": "蓝色",
+        "alpha": "Alpha",
+        "off": "关"
+      },
+      "gpu-set-matte": {
+        "alpha": "Alpha",
+        "luminance": "明亮度",
+        "red": "红色",
+        "green": "绿色",
+        "blue": "蓝色"
+      },
+      "gpu-calculations": {
+        "normal": "正常",
+        "add": "相加",
+        "multiply": "相乘",
+        "screen": "滤色",
+        "overlay": "叠加",
+        "difference": "差值",
+        "lighten": "变亮",
+        "darken": "变暗",
+        "subtract": "相减"
+      }
+    }
+  }
+}

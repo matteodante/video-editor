@@ -1,3 +1,9 @@
+import {
+  LAYER_STYLE_KIND_LABELS,
+  LAYER_STYLE_NUMBER_LABELS,
+  parseLayerStyleAnimatableProperty,
+} from './layer-style'
+
 export type BuiltInAnimatableProperty =
   | 'x'
   | 'y'
@@ -35,6 +41,12 @@ export type BuiltInAnimatableProperty =
 
 export type EffectAnimatableProperty = `effect:${string}:${string}:${string}`
 
+/** `layerStyle:<kind>:<styleId>:<param>` (Rust `PropertyId::LayerStyle`). */
+export type LayerStyleAnimatableProperty = `layerStyle:${string}:${string}:${string}`
+
+/** Seconds of a nested composition's own time, on composition items (Rust `PropertyId::TimeRemap`). */
+export type TimeRemapAnimatableProperty = 'timeRemap'
+
 export type PathVertexAnimatableComponent =
   | 'positionX'
   | 'positionY'
@@ -50,6 +62,8 @@ export type AnimatableProperty =
   | BuiltInAnimatableProperty
   | PathVertexAnimatableProperty
   | EffectAnimatableProperty
+  | LayerStyleAnimatableProperty
+  | TimeRemapAnimatableProperty
 
 export const ANIMATION_CORE_VERSION = 2 as const
 
@@ -463,6 +477,12 @@ function getAnimatablePropertyLabel(property: AnimatableProperty): string {
       outY: 'Out Y',
     }
     return `Vertex ${pathVertex.vertexIndex + 1} ${componentLabels[pathVertex.component]}`
+  }
+
+  if (property === 'timeRemap') return 'Time Remap'
+  const layerStyle = parseLayerStyleAnimatableProperty(property)
+  if (layerStyle) {
+    return `${LAYER_STYLE_KIND_LABELS[layerStyle.kind]} ${LAYER_STYLE_NUMBER_LABELS[layerStyle.param]}`
   }
 
   const parsed = parseEffectAnimatableProperty(property)

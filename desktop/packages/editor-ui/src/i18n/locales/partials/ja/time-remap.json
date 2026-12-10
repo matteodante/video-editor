@@ -1,0 +1,12 @@
+{
+  "timeRemap": {
+    "title": "タイムリマップ",
+    "remap": "時間をリマップ",
+    "time": "ネストされた時間"
+  },
+  "keyframes": {
+    "groups": {
+      "timeRemap": "タイムリマップ"
+    }
+  }
+}

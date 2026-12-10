@@ -103,7 +103,7 @@ export const GpuLutPanel = memo(function GpuLutPanel({
   return (
     <div className="space-y-0">
       <EffectPanelHeaderRow
-        label={getEffectDefinitionName(definition)}
+        label={getEffectDefinitionName(t, definition)}
         effectId={effect.id}
         enabled={effect.enabled}
         isDefault={isDefault}
