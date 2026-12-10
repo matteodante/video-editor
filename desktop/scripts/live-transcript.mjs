@@ -12,10 +12,11 @@
 //   6. the cut is exported by the engine and transcribed again with `editor transcribe`, using the model the app
 //      downloaded: `scripts/transcript-cut-judge.mjs` (the thresholds `scripts/check-transcript-cuts.mjs` uses) checks
 //      the deleted sentences are gone, the kept ones heard, the duration, and that each caption of both .srt files
-//      starts where its words are heard.
+//      starts where its words are heard; the exported frames at the sampled cues show the captions.
 // The clip is cut from the speech recording named by an environment variable (never printed or saved; the clip is
 // seeded under a neutral name). Every run seeds a fresh workspace, user data and cache folder in the OS temp dir.
-// Screenshots (ui-*.png), both .srt files and summary.json go to --out-dir; the process exits 1 when a check fails.
+// Screenshots (ui-*.png), a preview and an exported frame with a caption, both .srt files and summary.json go to
+// --out-dir; the process exits 1 when a check fails.
 // Needs `npm --prefix desktop/apps/standalone run build`, a release or debug `editor` CLI build, the network for the
 // model download, and the ONNX Runtime library (`scripts/fetch-onnxruntime.sh`).
 // Usage: SPEECH=/Volumes/SSD/speech.mp3 node desktop/scripts/live-transcript.mjs --speech-env SPEECH
@@ -386,6 +387,15 @@ async function selectWords(cdp, firstKey, lastKey) {
  * the title do not), counted at the capture's own resolution so thin glyph strokes are not averaged away. Read
  * from a full-page capture: a clipped capture returns the engine surface black on macOS.
  */
+// Page-side: the share of the RGBA pixels in `data` brighter than luma 200 (the captions are drawn white).
+const BRIGHT_SHARE = `(data) => {
+  let bright = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    if (0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2] > 200) bright++;
+  }
+  return bright / (data.length / 4);
+}`
+
 async function captionInkAt(cdp, frame, screenshot = null) {
   const delivered = await cdp.evalValue(`(async () => {
     const got = new Promise((resolve) => {
@@ -420,14 +430,33 @@ async function captionInkAt(cdp, frame, screenshot = null) {
     c.height = band;
     c.getContext('2d').drawImage(bmp, r.left * sx, r.top * sy + (h - band), w, band, 0, 0, w, band);
     const data = c.getContext('2d').getImageData(0, 0, w, band).data;
-    let bright = 0;
-    for (let i = 0; i < data.length; i += 4) {
-      if (0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2] > 200) bright++;
-    }
     bmp.close();
-    return bright / (w * band);
+    return (${BRIGHT_SHARE})(data);
   })()`)
   return { delivered, ink: Number(ink.toFixed(5)) }
+}
+
+/** The caption ink in the bottom third of frame `frame` of the exported `file`, read with `editor frame` into `png`. */
+async function exportInkAt(cdp, cli, file, frame, png) {
+  execFileSync(cli, ['frame', file, '--at', String((frame + 0.5) / FPS), '--out', png], {
+    env: runtimeEnv(process.env),
+    stdio: 'ignore',
+  })
+  const ink = await cdp.evalValue(`(async () => {
+    const bin = atob(${JSON.stringify(fs.readFileSync(png).toString('base64'))});
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+    const band = Math.floor(bmp.height / 3);
+    const c = document.createElement('canvas');
+    c.width = bmp.width;
+    c.height = band;
+    c.getContext('2d').drawImage(bmp, 0, bmp.height - band, bmp.width, band, 0, 0, bmp.width, band);
+    const data = c.getContext('2d').getImageData(0, 0, bmp.width, band).data;
+    bmp.close();
+    return (${BRIGHT_SHARE})(data);
+  })()`)
+  return Number(ink.toFixed(5))
 }
 
 async function playAcross(cdp, fromFrame, ms) {
@@ -787,6 +816,19 @@ async function main() {
 
       // 6. The engine exports the cut.
       r.export = await exportCut(cdp, clip, cutMp4, r.keptFrames)
+
+      // 7. The exported frames show the captions at the cues the preview was probed at.
+      if (r.export?.status === 'done') {
+        r.exportCaptionProbes = []
+        for (const [i, { frame }] of r.captionProbes.entries()) {
+          const png = i === 0 ? path.join(outDir, 'export-caption.png') : path.join(scratch, `export-${frame}.png`)
+          r.exportCaptionProbes.push({ frame, ink: await exportInkAt(cdp, cli, cutMp4, frame, png) })
+        }
+        if (r.quietProbe) {
+          const { frame } = r.quietProbe
+          r.exportQuietProbe = { frame, ink: await exportInkAt(cdp, cli, cutMp4, frame, path.join(scratch, 'quiet.png')) }
+        }
+      }
     }
 
     const session = await withElectronSession({
@@ -835,6 +877,8 @@ async function main() {
 
     const ink = r.captionProbes ?? []
     const shown = ink.filter((p) => p.delivered && p.ink > Math.max(0.001, 4 * (r.quietProbe?.ink ?? 0)))
+    const exportInk = r.exportCaptionProbes ?? []
+    const exportShown = exportInk.filter((p) => p.ink > Math.max(0.001, 4 * (r.exportQuietProbe?.ink ?? 0)))
     const checks = {
       cleanHost:
         !session.leaked &&
@@ -872,6 +916,7 @@ async function main() {
       exportJudgedFromTimelineCaptionsSrt: Boolean(
         judged.captions?.checks.captionsFoundInExport && judged.captions?.checks.captionsStartWhereHeard,
       ),
+      captionsDrawnInExport: exportInk.length > 0 && exportShown.length >= Math.ceil(exportInk.length * 0.8),
     }
     const passed = Object.values(checks).every(Boolean)
     const summary = {
@@ -904,6 +949,8 @@ async function main() {
       quietProbe: r.quietProbe ?? null,
       playback: r.playback,
       export: r.export,
+      exportCaptionProbes: r.exportCaptionProbes ?? [],
+      exportQuietProbe: r.exportQuietProbe ?? null,
       judged,
       host: {
         leaked: session.leaked,
