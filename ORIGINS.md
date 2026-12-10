@@ -168,6 +168,7 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `desktop/packages/editor-ui/src/features/timeline/utils/silence-removal-preview.test.ts` | `v2` | Vitest specs for the silence dialog's speech mode on engine pauses |
 | `desktop/packages/editor-ui/src/features/timeline/utils/transcript-edit-model.test.ts` | `v2` | Vitest specs for transcript pause collection and sentence indexing |
 | `desktop/packages/editor-ui/src/features/timeline/components/transcript-editor/transcript-editing-locales.test.ts` | `v2` | Vitest locale completeness for the text-based editing strings |
+| `desktop/packages/editor-ui/src/features/captions/` | `v2` | caption import and export dialog for SRT, WebVTT and ASS over the engine's `CaptionsBridge`: transcripts as the cut timeline plays them or caption items as cues, a file's cues added as caption items in one session edit, with specs |
 | `desktop/packages/editor-ui/src/features/effects/utils/layer-style-target.ts` | `v2` | which selected clip the Layer Styles section edits: a single visual layer |
 | `desktop/packages/editor-ui/src/features/effects/utils/layer-style-edits.ts` | `v2` | absent-kind list and numeric style commits that key the `layerStyle:` lane or store the value |
 | `desktop/packages/editor-ui/src/features/keyframes/utils/layer-style-animatable-properties.ts` | `v2` | `layerStyle:` and `timeRemap` lanes, base values, and playhead display values |

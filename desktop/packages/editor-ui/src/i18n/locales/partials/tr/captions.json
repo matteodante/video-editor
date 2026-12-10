@@ -1,0 +1,38 @@
+{
+  "toolbar": {
+    "importCaptions": "Altyazı içe aktar…",
+    "exportCaptions": "Altyazı dışa aktar…"
+  },
+  "captions": {
+    "format": "Biçim",
+    "cueCount_one": "{{count}} altyazı",
+    "cueCount_other": "{{count}} altyazı",
+    "export": {
+      "title": "Altyazıları dışa aktar",
+      "description": "Altyazıları zaman çizelgesinin oynattığı şekilde, kesilen bölümler olmadan yazar.",
+      "source": "Kaynak",
+      "sources": {
+        "transcript": "Transkript sözcükleri",
+        "captions": "Altyazı öğeleri"
+      },
+      "loading": "Zaman çizelgesindeki medyaların transkriptleri okunuyor…",
+      "nothing": "Dışa aktarılacak bir şey yok: zaman çizelgesindeki hiçbir medyanın transkripti yok ve zaman çizelgesinde altyazı öğesi yok.",
+      "transcriptFailed": "Transkriptler okunamadı: {{message}}",
+      "save": "Kaydet…",
+      "saving": "Kaydediliyor…",
+      "savedTo": "{{path}} konumuna kaydedildi",
+      "saveFailed": "Dosya kaydedilemedi: {{message}}"
+    },
+    "import": {
+      "title": "Altyazıları içe aktar",
+      "description": "Bir SRT, WebVTT veya ASS dosyasındaki altyazıları her birini kendi zamanında yeni bir altyazı kanalına ekler.",
+      "chooseFile": "Dosya seç…",
+      "reading": "Dosya okunuyor…",
+      "empty": "Dosyada eklenecek altyazı yok.",
+      "readFailed": "Dosya okunamadı: {{message}}",
+      "add": "Zaman çizelgesine ekle",
+      "added_one": "Yeni bir altyazı kanalına {{count}} altyazı eklendi",
+      "added_other": "Yeni bir altyazı kanalına {{count}} altyazı eklendi"
+    }
+  }
+}
