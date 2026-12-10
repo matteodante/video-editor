@@ -301,7 +301,8 @@ export interface TranscriptEditorPanelProps {
  * sentences i and i+1: `pointerdown` on the first `transcript-word` of i, `pointerup` on `window`, `pointerdown`
  * with `shiftKey` on the last word of i+1, `pointerup`; then click `transcript-mark-delete` and
  * `transcript-delete-marked` (or `transcript-cut` to cut and copy at once). Pauses: `transcript-pause-threshold`,
- * `transcript-pause-preview` (`data-status`, `data-count`, `data-seconds`), `transcript-pause-apply`.
+ * `transcript-pause-preview` (`data-status`, `data-count`, `data-seconds`), `transcript-pause-apply`. Scope:
+ * `transcript-scope-selection`, `transcript-scope-project`.
  */
 export function TranscriptEditorPanel({ active }: TranscriptEditorPanelProps) {
   const { t } = useTranslation()
@@ -1310,6 +1311,7 @@ function ScopeToggle({
         <button
           key={option.value}
           type="button"
+          data-testid={`transcript-scope-${option.value}`}
           onClick={() => onChange(option.value)}
           className={cn(
             'flex-1 rounded-md px-2 py-1 text-xs font-medium transition-colors',
