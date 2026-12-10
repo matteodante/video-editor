@@ -289,6 +289,25 @@ fn check_boundaries() -> ExitCode {
         _ => problems
             .push("scripts/ocio-libs.sh or THIRD_PARTY_NOTICES.md cannot be read (rule 12)".into()),
     }
+    // Rule 13: agent doc size and line-length budgets
+    problems.extend(doc_hygiene_problems(
+        &root,
+        &[
+            DocBudget {
+                rel_path: "AGENTS.md",
+                max_bytes: 12 * 1024,
+                max_line_chars: 700,
+                forbid_done_entries: false,
+            },
+            DocBudget {
+                rel_path: "docs/ARCHITECTURE.md",
+                max_bytes: 14 * 1024,
+                max_line_chars: 700,
+                forbid_done_entries: false,
+            },
+        ],
+        None,
+    ));
     if problems.is_empty() {
         println!("check-boundaries: {} packages, no problem", packages.len());
         ExitCode::SUCCESS

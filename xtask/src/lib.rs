@@ -1276,6 +1276,112 @@ pub fn pin_problems(script: &str, notices: &str) -> Vec<String> {
     problems
 }
 
+pub struct DocBudget {
+    pub rel_path: &'static str,
+    pub max_bytes: usize,
+    pub max_line_chars: usize,
+    pub forbid_done_entries: bool,
+}
+
+pub fn check_doc_content(
+    rel_path: &str,
+    content: &str,
+    max_bytes: usize,
+    max_line_chars: usize,
+    forbid_done_entries: bool,
+) -> Vec<String> {
+    let mut problems = Vec::new();
+    if content.len() > max_bytes {
+        problems.push(format!(
+            "{rel_path} is {} bytes, above the {max_bytes}-byte doc budget (keep agent docs concise and single-source-of-truth)",
+            content.len()
+        ));
+    }
+    let mut in_fence = false;
+    for (idx, raw) in content.lines().enumerate() {
+        let trimmed = raw.trim_start();
+        if trimmed.starts_with("```") {
+            in_fence = !in_fence;
+            continue;
+        }
+        if in_fence {
+            continue;
+        }
+        if !raw.contains("http://") && !raw.contains("https://") {
+            let chars = raw.chars().count();
+            if chars > max_line_chars {
+                problems.push(format!(
+                    "{rel_path}:{} is {chars} chars, above the {max_line_chars}-char line cap (split wall-of-text paragraphs into short bullets)",
+                    idx + 1
+                ));
+            }
+        }
+        if forbid_done_entries
+            && (trimmed.starts_with("- **Done (")
+                || trimmed.starts_with("- Done (")
+                || trimmed.starts_with("## Done"))
+        {
+            problems.push(format!(
+                "{rel_path}:{} records a closed 'Done' item; delete closed items instead of keeping history in OPEN_ITEMS.md",
+                idx + 1
+            ));
+        }
+    }
+    problems
+}
+
+pub fn doc_hygiene_problems(
+    root: &Path,
+    budgets: &[DocBudget],
+    allowed_docs_entries: Option<&[&str]>,
+) -> Vec<String> {
+    let mut problems = Vec::new();
+    for budget in budgets {
+        let path = root.join(budget.rel_path);
+        match std::fs::read_to_string(&path) {
+            Ok(content) => problems.extend(check_doc_content(
+                budget.rel_path,
+                &content,
+                budget.max_bytes,
+                budget.max_line_chars,
+                budget.forbid_done_entries,
+            )),
+            Err(err) => problems.push(format!("{} cannot be read ({err})", budget.rel_path)),
+        }
+    }
+    if let Some(allowed) = allowed_docs_entries {
+        let docs_dir = root.join("docs");
+        if let Ok(entries) = std::fs::read_dir(&docs_dir) {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                if !allowed.contains(&name.as_str()) {
+                    problems.push(format!(
+                        "docs/{name} is not allowed in root docs/ (only {:?} may live there)",
+                        allowed
+                    ));
+                }
+            }
+        }
+    }
+    let designs = root.join("docs/designs");
+    if designs.exists() {
+        problems.push("docs/designs/ is forbidden; keep active specs in docs/ROADMAP.md".into());
+    }
+    if let Ok(entries) = std::fs::read_dir(root) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.ends_with(".md")
+                && (name.starts_with("PLAN_") || name.starts_with("FINDINGS_"))
+            {
+                problems.push(format!(
+                    "{name} is forbidden; track plans in docs/ROADMAP.md and open items in docs/OPEN_ITEMS.md"
+                ));
+            }
+        }
+    }
+    problems
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1449,5 +1555,29 @@ mod tests {
         assert_eq!(split.len(), 1, "{split:?}");
         assert!(split[0].contains("different lines"));
         assert_eq!(pin_problems("# renamed\n", row).len(), 1);
+    }
+
+    #[test]
+    fn doc_hygiene_rejects_bloat_long_lines_and_done_graveyards() {
+        let ok = "# Doc\n\n- Short bullet.\n```\n".to_string() + &"x".repeat(800) + "\n```\n";
+        assert!(check_doc_content("AGENTS.md", &ok, 2048, 700, true).is_empty());
+
+        let too_big = "a".repeat(200);
+        let p = check_doc_content("AGENTS.md", &too_big, 100, 700, false);
+        assert_eq!(p.len(), 1);
+        assert!(p[0].contains("above the 100-byte doc budget"));
+
+        let wall = "word ".repeat(200);
+        let p = check_doc_content("ARCHITECTURE.md", &wall, 4096, 700, false);
+        assert_eq!(p.len(), 1);
+        assert!(p[0].contains("above the 700-char line cap"));
+
+        let url_line = format!("See https://example.com/{}", "a".repeat(750));
+        assert!(check_doc_content("AGENTS.md", &url_line, 4096, 700, false).is_empty());
+
+        let done = "# Open items\n- **Done (4 Dec 2026):** old item.\n";
+        let p = check_doc_content("docs/OPEN_ITEMS.md", done, 4096, 700, true);
+        assert_eq!(p.len(), 1);
+        assert!(p[0].contains("closed 'Done' item"));
     }
 }
