@@ -157,6 +157,7 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/source-edit-actions.test.ts` | `v2` | insert and overwrite dispatch with seeded display metadata |
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/edit/trim-commands.ts` | `v2` | builds ripple, roll, slip and slide session commands with linked partners, sync-locked and locked tracks |
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/edit/trim-commands.test.ts` | `v2` | trim command payloads |
+| `desktop/packages/editor-ui/src/features/timeline/utils/slide-utils.test.ts` | `v2` | slide continuity and the linked counterpart's slip |
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/edit/trim-actions.test.ts` | `v2` | trim actions dispatch Rust commands |
 | `desktop/packages/editor-ui/src/features/timeline/stores/display-meta-seed.ts` | `v2` | display metadata for items and cut right halves that session edits create |
 | `desktop/packages/editor-ui/src/features/timeline/stores/display-meta-seed.test.ts` | `v2` | right-half display metadata and link groups |
