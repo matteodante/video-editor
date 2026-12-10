@@ -932,6 +932,129 @@ fn half_and_full_float_pictures_style_alike() {
     assert!(half.alpha(10, 10) == 0.0 && half.alpha(118, 80) > 0.1);
 }
 
+#[test]
+fn a_float32_styled_layer_keeps_its_super_whites_under_glows_and_blend_modes() {
+    use crate::working::WorkingFormat;
+    let super_white = 4.0 + 1.0 / 1024.0;
+    let layer = square([super_white, super_white, super_white, 1.0]);
+    let grey = vec![[0.5, 0.5, 0.5, 1.0]; (CANVAS * CANVAS) as usize];
+    let glows = [
+        CanvasStyle::OuterGlow {
+            color: [1.0, 0.8, 0.2, 1.0],
+            opacity: 1.0,
+            spread: 0.0,
+            size: 10.0,
+        },
+        CanvasStyle::InnerGlow {
+            color: [1.0, 0.8, 0.2, 1.0],
+            opacity: 1.0,
+            choke: 0.0,
+            size: 10.0,
+        },
+    ];
+    let at = |x: u32, y: u32| (y * CANVAS + x) as usize;
+    // Half floats round the layer to 4.0 and Linear Dodge clips it at 1.0; float32 keeps both.
+    for (format, working, want, dodged) in [
+        (
+            wgpu::TextureFormat::Rgba32Float,
+            WorkingFormat::Float32,
+            super_white,
+            super_white + 0.5,
+        ),
+        (
+            wgpu::TextureFormat::Rgba16Float,
+            WorkingFormat::Float16,
+            4.0,
+            1.0,
+        ),
+    ] {
+        let bench = Bench::new(format);
+        let device = &bench.gpu.device;
+        let compositor =
+            crate::compositing::Compositor::with_pool(device, format, working, bench.pool.clone());
+        let picture = upload(&bench.gpu, &bench.pool, format, SIZE, &layer);
+        let base = upload(&bench.gpu, &bench.pool, format, SIZE, &grey);
+        let mut encoder = device.create_command_encoder(&Default::default());
+        let applied = bench
+            .styler
+            .apply(device, &mut encoder, &picture, SIZE, &glows, 1.0)
+            .unwrap();
+        let deferred = bench
+            .styler
+            .defer(device, &mut encoder, &picture, SIZE, &glows, 1.0)
+            .unwrap();
+        bench.gpu.queue.submit([encoder.finish()]);
+        let draw = |layers: &[(
+            crate::compositing::LayerPlacement,
+            &Picture,
+            Option<&Picture>,
+        )]| {
+            let target = bench.pool.take(
+                device,
+                "styles test super-white composite",
+                SIZE,
+                format,
+                wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            );
+            let mut encoder = device.create_command_encoder(&Default::default());
+            compositor.encode_picture_layers(device, &mut encoder, target.texture(), layers);
+            bench.gpu.queue.submit([encoder.finish()]);
+            read_back(&bench.gpu, &bench.pool, &Picture::from_pooled(target), SIZE)
+        };
+        // The styled layer drawn by the compositor's styled layer pass, and the styles' own composite pass.
+        let composited = draw(&[(whole(1.0, "normal"), &deferred, None)]);
+        let alone = read_back(&bench.gpu, &bench.pool, &applied, SIZE);
+        for (name, image) in [("composited", &composited), ("styled", &alone)] {
+            assert_eq!(
+                image[at(80, 80)],
+                [want, want, want, 1.0],
+                "{working:?} {name}: the layer's centre under the inner glow"
+            );
+            assert!(
+                image[at(44, 80)][3] > 0.05,
+                "{working:?} {name}: no outer glow outside the layer"
+            );
+            // Inner Glow screens its colour over the edge: c + g - c * g pulls a super-white towards 1.0 as far
+            // as the glow's channel is bright (the Screen blend mode's formula, which no format clamps).
+            let edge = image[at(49, 80)];
+            assert!(
+                edge[0] < edge[1] && edge[1] < edge[2] && edge[2] < want && edge[0] > 1.0,
+                "{working:?} {name}: no inner glow at the layer's edge: {edge:?}"
+            );
+        }
+        // Over grey in Linear Dodge, a blend mode float16 clamps: the styled layer pass compiles the working
+        // format's blend modes, as the plain layer pass does for the applied picture.
+        let dodge_deferred = draw(&[
+            (whole(1.0, "normal"), &base, None),
+            (whole(1.0, "linear-dodge"), &deferred, None),
+        ]);
+        let dodge_applied = draw(&[
+            (whole(1.0, "normal"), &base, None),
+            (whole(1.0, "linear-dodge"), &applied, None),
+        ]);
+        let worst = dodge_deferred
+            .iter()
+            .zip(&dodge_applied)
+            .flat_map(|(d, a)| d.iter().zip(a).map(|(x, y)| (x - y).abs()))
+            .fold(0.0f32, f32::max);
+        // The applied float16 picture is rounded to half floats before it is composited; the deferred one is not.
+        let tolerance = if working == WorkingFormat::Float32 {
+            1e-5
+        } else {
+            2e-3
+        };
+        assert!(
+            worst <= tolerance,
+            "{working:?}: the deferred picture dodges {worst} away from the applied one"
+        );
+        assert_eq!(
+            dodge_deferred[at(80, 80)],
+            [dodged, dodged, dodged, 1.0],
+            "{working:?}: the dodged centre"
+        );
+    }
+}
+
 const PATTERN_WGSL: &str = r"
 @vertex
 fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
