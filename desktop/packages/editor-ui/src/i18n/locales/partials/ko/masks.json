@@ -1,0 +1,38 @@
+{
+  "masks": {
+    "mode": "마스크 모드",
+    "modes": {
+      "add": "더하기",
+      "subtract": "빼기",
+      "intersect": "교차",
+      "difference": "차이"
+    },
+    "expansion": "마스크 확장",
+    "trackMatte": {
+      "title": "트랙 매트",
+      "layer": "매트 레이어",
+      "none": "없음",
+      "mode": "매트 모드",
+      "modes": {
+        "alpha": "알파 매트",
+        "alphaInverted": "알파 반전 매트",
+        "luma": "루마 매트",
+        "lumaInverted": "루마 반전 매트"
+      },
+      "hints": {
+        "alpha": "매트 레이어가 불투명한 곳에서만 이 레이어를 표시합니다. 매트 레이어 자체는 숨겨집니다.",
+        "alphaInverted": "매트 레이어가 투명한 곳에서만 이 레이어를 표시합니다. 매트 레이어 자체는 숨겨집니다.",
+        "luma": "매트 레이어가 밝은 곳에서만 이 레이어를 표시합니다. 매트 레이어 자체는 숨겨집니다.",
+        "lumaInverted": "매트 레이어가 어두운 곳에서만 이 레이어를 표시합니다. 매트 레이어 자체는 숨겨집니다."
+      }
+    }
+  },
+  "keyframes": {
+    "properties": {
+      "maskExpansion": "마스크 확장"
+    },
+    "groups": {
+      "mask": "마스크"
+    }
+  }
+}

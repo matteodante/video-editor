@@ -72,7 +72,7 @@ export interface UiDisplayMeta {
   inPoint: number | null
   outPoint: number | null
   /** The timeline mark the editor filled in itself (see `InOutAutoMark`). */
-  autoMark: InOutAutoMark
+  autoMark?: InOutAutoMark
 }
 
 export function buildMinimalSessionPatch(
@@ -244,7 +244,6 @@ export function captureUiDisplayMeta(): UiDisplayMeta {
     compositionsById[c.id] = {
       name: c.name,
       editorKind: c.editorKind,
-      compositionControls: c.compositionControls,
       markers: c.markers,
       inPoint: c.inPoint,
       outPoint: c.outPoint,
@@ -395,7 +394,6 @@ export function projectSessionJsonToStores(
       items: compItems,
       transitions: (c.transitions ?? []) as Transition[],
       keyframes: mergeKeyframesWithMeta(c.keyframes ?? [], compItemIds),
-      ...(meta?.compositionControls ? { compositionControls: meta.compositionControls } : {}),
       ...(meta?.markers ? { markers: meta.markers } : {}),
       ...(meta?.inPoint !== undefined ? { inPoint: meta.inPoint } : {}),
       ...(meta?.outPoint !== undefined ? { outPoint: meta.outPoint } : {}),
@@ -455,6 +453,7 @@ export function projectSessionJsonToStores(
       height: raw.metadata.height,
       fps: raw.metadata.fps,
       backgroundColor: raw.metadata.backgroundColor ?? projectStore.currentProject.metadata.backgroundColor,
+      ...(raw.metadata.workingFormat ? { workingFormat: raw.metadata.workingFormat } : {}),
     }
     const updatedProject = {
       ...projectStore.currentProject,

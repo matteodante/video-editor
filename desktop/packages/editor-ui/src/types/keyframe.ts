@@ -36,6 +36,7 @@ export type BuiltInAnimatableProperty =
   | 'taperEndWidth'
   | 'taperStartLength'
   | 'taperEndLength'
+  | 'maskExpansion'
   | 'framingX'
   | 'framingY'
 
@@ -121,6 +122,7 @@ export type ShapeAnimatableProperty =
   | 'taperEndWidth'
   | 'taperStartLength'
   | 'taperEndLength'
+  | 'maskExpansion'
 
 const SHAPE_ANIMATABLE_PROPERTIES = new Set<ShapeAnimatableProperty>([
   'trimPathStart',
@@ -130,6 +132,7 @@ const SHAPE_ANIMATABLE_PROPERTIES = new Set<ShapeAnimatableProperty>([
   'taperEndWidth',
   'taperStartLength',
   'taperEndLength',
+  'maskExpansion',
 ])
 
 export function isShapeAnimatableProperty(
@@ -204,14 +207,63 @@ export interface DirectPropertyLink {
   timeOffsetFrames: number
 }
 
+/**
+ * An expression on a property, compiled and evaluated only by the Rust session. `language: 'ae'`
+ * marks After Effects syntax; without it the source is the 0.1.11 dialect older projects wrote.
+ */
 export interface PropertyExpression {
   type: 'expression'
   targetProperty: DirectLinkableProperty
   source: string
   enabled: boolean
+  language?: 'ae'
 }
 
 export type StoredPropertyExpression = PropertyExpression | DirectPropertyLink
+
+export const EXPRESSION_CONTROL_KINDS = [
+  'slider',
+  'angle',
+  'point',
+  'point3d',
+  'checkbox',
+  'color',
+  'layer',
+] as const
+
+export type ExpressionControlKind = (typeof EXPRESSION_CONTROL_KINDS)[number]
+
+export function isExpressionControlKind(value: string): value is ExpressionControlKind {
+  return (EXPRESSION_CONTROL_KINDS as readonly string[]).includes(value)
+}
+
+/** An Expression Control's value as project JSON writes it, by kind. */
+export interface ExpressionControlValueByKind {
+  slider: number
+  angle: number
+  point: [number, number]
+  point3d: [number, number, number]
+  checkbox: boolean
+  /** Straight RGBA, each channel 0..1. */
+  color: [number, number, number, number]
+  /** The id of a layer in the same composition, or `''` for none. */
+  layer: string
+}
+
+/**
+ * A named value on a layer that expressions read After Effects style (`effect("Accent")("Color")`).
+ * Its property key is `control:<kind>:<id>`; sliders, angles and points can carry keyframe lanes
+ * under that key. The session owns controls: only `setExpressionControl` and
+ * `removeExpressionControl` change them, and document patches carry them unchanged.
+ */
+export type ExpressionControl = {
+  [K in ExpressionControlKind]: {
+    id: string
+    name: string
+    kind: K
+    value: ExpressionControlValueByKind[K]
+  }
+}[ExpressionControlKind]
 
 export function getDirectPropertyLinks(
   itemKeyframes: Pick<ItemKeyframes, 'propertyLinks' | 'expressions'> | undefined,
@@ -360,6 +412,7 @@ export interface ItemKeyframes {
   separatedVectorProperties?: VectorAnimatableProperty[]
   propertyLinks?: DirectPropertyLink[]
   expressions?: StoredPropertyExpression[]
+  controls?: ExpressionControl[]
 }
 
 const BUILT_IN_PROPERTY_LABELS: Record<BuiltInAnimatableProperty, string> = {
@@ -394,6 +447,7 @@ const BUILT_IN_PROPERTY_LABELS: Record<BuiltInAnimatableProperty, string> = {
   taperEndWidth: 'Taper End Width',
   taperStartLength: 'Taper Start Length',
   taperEndLength: 'Taper End Length',
+  maskExpansion: 'Mask Expansion',
   framingX: 'Stabilization Framing X',
   framingY: 'Stabilization Framing Y',
 }

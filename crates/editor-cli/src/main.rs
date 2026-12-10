@@ -17,6 +17,7 @@ use editor_gpu::color::{ChromaFilter, Conversion, LinearToSrgb8, YuvToLinear};
 use editor_gpu::compositing::{Compositor, Picture};
 use editor_gpu::device::Gpu;
 use editor_gpu::interop::Importer;
+use editor_gpu::working::WorkingFormat;
 use editor_media::decode::VideoDecoder;
 use editor_media::probe::{library_record, probe_media};
 use editor_media::thumbnail::{extract_filmstrip, extract_thumbnail};
@@ -97,6 +98,18 @@ fn main() -> ExitCode {
                 None => Err(CliError::from("apply needs --command <json | @file | ->")),
             }
         }
+        Some("template") if args.len() >= 2 => match (flag("--composition"), flag("--out")) {
+            (Some(composition), Some(out)) => write_template_package(
+                Path::new(&args[1]),
+                &composition,
+                flag("--name").as_deref().unwrap_or(&composition),
+                Path::new(&out),
+            )
+            .map_err(CliError::from),
+            _ => Err(CliError::from(
+                "template needs --composition <id> and --out <file>",
+            )),
+        },
         Some("probe") if args.len() >= 2 => probe(Path::new(&args[1])).map_err(CliError::from),
         Some("waveform") if args.len() >= 2 => (|| -> Result<(), String> {
             let rate = flag("--rate")
@@ -329,7 +342,7 @@ fn main() -> ExitCode {
     }
 }
 
-const USAGE: &str = "usage: editor catalog [--json]\n       editor apply <project.json> --command <json | @file | -> [--base-revision <n>] [--out <path>] [--in-place]\n       editor probe <file>\n       editor waveform <file> [--rate R]\n       editor audio-pcm <file> --out <file.f32>\n       editor loudness <file>\n       editor thumbnail <file> --at <seconds> --out <file.png> [--width W] [--height H]\n       editor filmstrip <file> --out-dir <dir> [--count N] [--width W] [--height H]\n       editor proxy <file> --out <file.mp4> [--max-width W] [--max-height H] [--bitrate BPS] [--gop G]\n       editor frame <file> --at <seconds> --out <file.png> [--assume-transfer bt709|srgb] [--reading scene]\n       editor render <project.json> --frame <n> --out <file.png> --media <id>=<file>...\n       editor export <project.json> --out <file> --media <id>=<file>... [--from <n>] [--to <n>] [--codec hevc_main10|h264|prores_422|prores_422_hq] [--audio-codec aac|pcm_s16le|pcm_s24le|none] [--bitrate <bps>] [--audio-bitrate <bps>] [--width W --height H] [--bits-per-pixel <b>] [--scale <1|0.666|0.5>]";
+const USAGE: &str = "usage: editor catalog [--json]\n       editor apply <project.json> --command <json | @file | -> [--base-revision <n>] [--out <path>] [--in-place]\n       editor template <project.json> --composition <id> [--name <name>] --out <file.json>\n       editor probe <file>\n       editor waveform <file> [--rate R]\n       editor audio-pcm <file> --out <file.f32>\n       editor loudness <file>\n       editor thumbnail <file> --at <seconds> --out <file.png> [--width W] [--height H]\n       editor filmstrip <file> --out-dir <dir> [--count N] [--width W] [--height H]\n       editor proxy <file> --out <file.mp4> [--max-width W] [--max-height H] [--bitrate BPS] [--gop G]\n       editor frame <file> --at <seconds> --out <file.png> [--assume-transfer bt709|srgb] [--reading scene]\n       editor render <project.json> --frame <n> --out <file.png> --media <id>=<file>...\n       editor export <project.json> --out <file> --media <id>=<file>... [--from <n>] [--to <n>] [--codec hevc_main10|h264|prores_422|prores_422_hq] [--audio-codec aac|pcm_s16le|pcm_s24le|none] [--bitrate <bps>] [--audio-bitrate <bps>] [--width W --height H] [--bits-per-pixel <b>] [--scale <1|0.666|0.5>]";
 
 fn resolve_project_media(
     project_file: &Path,
@@ -374,7 +387,7 @@ fn export(
     };
     let text = std::fs::read_to_string(project_file)
         .map_err(|e| format!("{}: {e}", project_file.display()))?;
-    let project = Project::parse(&text).map_err(|e| e.0)?;
+    let project = Project::parse_for_render(&text).map_err(|e| e.0)?;
     let resolved_media = resolve_project_media(project_file, &project, media);
     let to = to.unwrap_or_else(|| project.length_in_frames());
     let size = match (width, height, scale) {
@@ -440,7 +453,7 @@ fn export(
         })
         .unwrap_or_default();
     println!(
-        "editor: {} frames of {} exported to {} ({}x{}, {}, audio={}, {} audio samples, {} bytes, {:.1} frames a second{loudness})",
+        "editor: {} frames of {} exported to {} ({}x{}, {}, audio={}, {} audio samples, {} bytes, {:.1} frames a second, {} working format{loudness})",
         done.frames,
         project_file.display(),
         out.display(),
@@ -450,7 +463,8 @@ fn export(
         done.audio_codec.as_str(),
         done.audio_samples,
         done.bytes,
-        done.frames as f64 / seconds
+        done.frames as f64 / seconds,
+        done.working_format.as_str()
     );
     Ok(())
 }
@@ -492,7 +506,7 @@ fn render(
 ) -> Result<(), String> {
     let json = std::fs::read_to_string(project_file)
         .map_err(|e| format!("{}: {e}", project_file.display()))?;
-    let project = Project::parse(&json).map_err(|e| e.0)?;
+    let project = Project::parse_for_render(&json).map_err(|e| e.0)?;
     let resolved_media = resolve_project_media(project_file, &project, media);
     let gpu = Gpu::new(false)?;
     let importer = Importer::new(&gpu).map_err(|e| e.0)?;
@@ -534,7 +548,10 @@ fn render(
             _ => continue,
         }
     }
-    let videos = Videos::new(&gpu.device, &gpu.queue, &importer, videos_used);
+    // The canvas is 32-bit float in either working format; the project's format picks the passes' precision.
+    let working = editor_engine::kits::working_format_for(&gpu.device, project.working_format);
+    let videos =
+        Videos::new(&gpu.device, &gpu.queue, &importer, videos_used).with_working_format(working);
     let frames = |e: &mut wgpu::CommandEncoder, l: &str, m: &str, t: f64| videos.frame(e, l, m, t);
     let frame_from_path =
         |e: &mut wgpu::CommandEncoder, l: &str, k: &str, p: &std::path::Path, s: f64| {
@@ -542,7 +559,7 @@ fn render(
         };
     let orig_path = |m: &str| videos.original_path(m);
     let format = wgpu::TextureFormat::Rgba32Float;
-    let retime = editor_engine::retime::RetimePasses::new(wgpu::TextureFormat::Rgba16Float);
+    let retime = editor_engine::retime::RetimePasses::new(working);
     let kit = VideoKit {
         frames: &frames,
         frame_from_path: Some(&frame_from_path),
@@ -553,9 +570,10 @@ fn render(
         retime: Some(&retime),
     };
     let picture_of = |id: &str| pictures.get(id).map(|(p, s)| (p, *s));
-    let compositor = Compositor::new(&gpu.device, format);
+    let compositor = Compositor::new(&gpu.device, format, working);
     let pool = compositor.pool().clone();
-    let effects = editor_engine::kits::Effects::with_pool(&gpu.device, format, pool.clone())?;
+    let effects =
+        editor_engine::kits::Effects::with_pool(&gpu.device, format, working, pool.clone())?;
     let effect_kit = effects.kit();
     let texts = editor_engine::kits::Texts::new(&gpu.device, format);
     let text_kit = texts.kit(&gpu.queue);
@@ -565,7 +583,7 @@ fn render(
             lotties.frame(&gpu.device, &gpu.queue, id, timing, local, fps, size)
         };
     let transitions =
-        editor_engine::kits::Transitions::with_pool(&gpu.device, format, pool.clone())?;
+        editor_engine::kits::Transitions::with_pool(&gpu.device, format, working, pool.clone())?;
     let transition_kit = transitions.kit();
     let pin = editor_gpu::compositing::pin::PinWarper::with_pool(&gpu.device, format, pool);
     let node_cache = cache_dir
@@ -940,12 +958,19 @@ fn frame(
     let linear = YuvToLinear::output_texture(
         &gpu.device,
         &info,
+        WorkingFormat::Float16,
         wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
     );
     let srgb = LinearToSrgb8::output_texture(&gpu.device, info.width, info.height);
     let to_srgb = LinearToSrgb8::new(&gpu.device);
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
-    YuvToLinear::new(&gpu.device).encode(&gpu.device, &mut encoder, &lease.planes, &conv, &linear);
+    YuvToLinear::new(&gpu.device, WorkingFormat::Float16).encode(
+        &gpu.device,
+        &mut encoder,
+        &lease.planes,
+        &conv,
+        &linear,
+    );
     let (read, texel) = if scene {
         to_srgb.encode(&gpu.device, &mut encoder, &linear, &srgb);
         (&srgb, 4)
@@ -1175,6 +1200,24 @@ fn catalog_json_value() -> serde_json::Value {
         "schemaVersion": editor_core::project::SCHEMA_VERSION,
         "commands": Session::catalog(),
     })
+}
+
+/// Writes a Motion Graphics Template package of `composition` (it, the compositions it nests and
+/// their media), which `importTemplatePackage` adds to another project.
+fn write_template_package(
+    project_path: &Path,
+    composition: &str,
+    name: &str,
+    out: &Path,
+) -> Result<(), String> {
+    let text = std::fs::read_to_string(project_path)
+        .map_err(|e| format!("read {}: {e}", project_path.display()))?;
+    let project = Project::parse(&text).map_err(|e| e.0)?;
+    let package = editor_core::project::io::template_package_to_json(&project, composition, name)
+        .map_err(|e| e.0)?;
+    std::fs::write(out, package).map_err(|e| format!("write {}: {e}", out.display()))?;
+    println!("{}", out.display());
+    Ok(())
 }
 
 fn run_catalog(json_output: bool) -> Result<(), String> {

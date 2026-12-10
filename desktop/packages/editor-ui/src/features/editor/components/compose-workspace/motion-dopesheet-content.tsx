@@ -56,7 +56,6 @@ import {
   removeVectorKeyframe,
   resolveAnimatedShapeItem,
   resolveAnimatedTransform,
-  resolveExpressionReferenceValue,
   setVectorDimensionsSeparated,
   updateItem,
   updateKeyframe,
@@ -539,20 +538,6 @@ function useMotionPropertySystems(params: {
     ],
   )
   const propertyValues = useMemo(() => buildValues(itemKeyframes), [buildValues, itemKeyframes])
-  const preExpressionPropertyValues = useMemo(
-    () => buildValues(withoutPropertyExpressions(itemKeyframes)),
-    [buildValues, itemKeyframes],
-  )
-  const resolveExpressionReference = useCallback(
-    (sourceItemId: string, sourceProperty: DirectLinkableProperty) =>
-      resolveExpressionReferenceValue(sourceItemId, sourceProperty, {
-        globalFrame: currentFrame,
-        canvas: { ...canvas, fps },
-        getItem: (candidateId) => itemById[candidateId],
-        getKeyframes: (candidateId) => allKeyframesByItemId[candidateId],
-      }),
-    [allKeyframesByItemId, canvas, currentFrame, fps, itemById],
-  )
   const propertyLinkSourceLabels = useMemo(
     () => buildPropertyLinkSourceLabels(itemKeyframes, itemById),
     [itemById, itemKeyframes],
@@ -569,8 +554,6 @@ function useMotionPropertySystems(params: {
   )
   return {
     propertyValues,
-    preExpressionPropertyValues,
-    resolveExpressionReference,
     propertyLinkSourceLabels,
     propertyLinkHandlers,
   }
@@ -726,8 +709,6 @@ const MotionDopesheetContent = memo(function MotionDopesheetContent({
   }, [item.id, originalKeyframesByProperty, selectedKeyframes])
   const {
     propertyValues,
-    preExpressionPropertyValues,
-    resolveExpressionReference,
     propertyLinkSourceLabels,
     propertyLinkHandlers,
   } = useMotionPropertySystems({
@@ -1623,7 +1604,6 @@ const MotionDopesheetContent = memo(function MotionDopesheetContent({
           hasProceduralMotion={hasEnabledProceduralMotion(item)}
           keyframesByProperty={keyframesByProperty}
           propertyValues={propertyValues}
-          preExpressionPropertyValues={preExpressionPropertyValues}
           hiddenPropertyRows={hiddenPropertyRows}
           compoundPropertyRows={compoundPropertyRows}
           compoundSecondaryProperties={compoundSecondaryProperties}
@@ -1632,7 +1612,6 @@ const MotionDopesheetContent = memo(function MotionDopesheetContent({
           propertyExpressions={itemKeyframes?.expressions?.filter(
             (expression) => expression.type === 'expression',
           )}
-          resolveExpressionReference={resolveExpressionReference}
           onSetPropertyExpression={
             onSetPropertyExpression
               ? (property, source, enabled) =>

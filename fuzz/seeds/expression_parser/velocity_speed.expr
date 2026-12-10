@@ -1,0 +1,4 @@
+var v = thisProperty.velocity;
+var s = speedAtTime(time);
+var k = nearestKey(time);
+v * thisComp.frameDuration + s * 0.01 + k.index + numKeys + smooth(0.2, 5)

@@ -1,0 +1,3 @@
+var target = effect("Layer Control")("Layer");
+var offset = effect("Point Control")("Point");
+target.toComp([0, 0]) + offset * (effect("Checkbox Control")("Checkbox") ? 1 : -1)

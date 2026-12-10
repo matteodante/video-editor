@@ -7,13 +7,19 @@ export type {
   CommandPropertyValue,
   CropPatch,
   EditorCommand,
+  ExpressionControlKindName,
+  ExpressionDiagnostic,
+  ExpressionReport,
+  ExpressionReportValue,
   JournalStatus,
   NewLayerKind,
   NewLayerSpec,
   NewTransitionSpec,
+  PromotedControlCommand,
   SessionBridge,
   SessionDelta,
   SessionRecoveredEvent,
+  TemplateControlValue,
   TransformPatch,
   ViewportAttachment,
   ViewportFrame,
@@ -193,6 +199,8 @@ export interface ExportSummary {
   readonly elapsedMs: number
   readonly codec: string
   readonly audioCodec: string
+  /** The working format the frames were drawn in: the project's, or `float16` where the GPU cannot filter 32-bit float. */
+  readonly workingFormat?: 'float16' | 'float32'
 }
 
 export interface ExportProgress {

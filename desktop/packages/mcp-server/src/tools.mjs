@@ -425,6 +425,15 @@ function builtinCapabilities() {
       howTo: 'Edit `project.timeline.items` via `run` (`studio.clips.add` / `update`) with `blendMode`, `cornerPin`, `isMask: true`, `type: "text"`, or `type: "lottie"`.',
     },
     {
+      id: 'expressions-templates',
+      category: 'compositing',
+      title: 'After Effects Expressions, Expression Controls & Motion Graphics Templates',
+      tool: 'run',
+      aliases: ['expression', 'wiggle', 'loopOut', 'sourceRectAtTime', 'expression control', 'slider control', 'color control', 'mogrt', 'motion graphics template', 'lower third'],
+      replaces: ['after effects expressions', 'after effects essential graphics'],
+      howTo: 'Call `run` with `{ op: "setPropertyExpression", itemId: "box", targetProperty: "width", source: "thisComp.layer(\\"title\\").sourceRectAtTime().width + 48", enabled: true }` (After Effects syntax on any property: `wiggle`, `loopOut("pingpong")`, `valueAtTime`, `linear`, `ease`, `toComp`, `comp().layer().effect()`), `{ op: "setExpressionControl", itemId: "ctrl", controlId: "accent", name: "Accent", kind: "color", value: "#ff9a1a" }` (kinds slider, point, point3d, angle, checkbox, color, layer), then `{ op: "setCompositionControls", compositionId: "lt", controls: [{ id: "name", targetItemId: "title", property: "text.text" }, { id: "accent", targetItemId: "ctrl", property: "control:color:accent" }] }` and per instance `{ op: "setCompositionControlOverride", itemId: "lowerThird1", controlId: "name", value: "Ada Lovelace" }`. `{ op: "importTemplatePackage", packageJson }` adds a template package (`editor template <project.json> --composition <id> --name <name> --out <file>` writes one).',
+    },
+    {
       id: 'keyframes-easing',
       category: 'keyframes',
       title: 'Keyframe Animation, Cubic-Bezier / Spring Easing & Expressions',

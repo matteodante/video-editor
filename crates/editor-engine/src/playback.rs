@@ -30,6 +30,7 @@ use editor_gpu::reduce::Reduce;
 use editor_gpu::scopes::{ScopeConfig, ScopeMode, ScopeRenderer};
 use editor_gpu::stage::ClipStage;
 use editor_gpu::viewport::{Blit, FramePresenter, Target};
+use editor_gpu::working::{self, WorkingFormat};
 use editor_media::ahead::FrameSource;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
@@ -695,6 +696,11 @@ where
         on_frame: impl FnMut(Delivered<P::Delivery>) + Send + 'static,
         on_scope: impl FnMut(ScopeDelivered<P::Delivery>) + Send + 'static,
     ) -> Result<Self, EngineError> {
+        // Playback draws Motion Graphics Template instances as their own compositions.
+        let setup = ProjectSetup {
+            project: setup.project.for_render(),
+            ..setup
+        };
         let size = setup.render_size();
         if presenter.size() != size {
             return Err(EngineError(format!(
@@ -708,7 +714,9 @@ where
             return Err(EngineError("a project of no frames".into()));
         }
         if let Some(provider) = &setup.stage_provider {
-            provider.prewarm_gpu_stages(&gpu.device, crate::video::FRAME_FORMAT, PICTURE);
+            let working =
+                crate::kits::working_format_for(&gpu.device, setup.project.working_format);
+            provider.prewarm_gpu_stages(&gpu.device, working::texture_format(working), PICTURE);
         }
         let plan = setup.project.audio().ok().map(Arc::new);
         let audio = plan.clone().map(|plan| match sink {
@@ -1238,6 +1246,7 @@ where
         project: Project,
         files: HashMap<String, PathBuf>,
     ) -> Result<(), EngineError> {
+        let project = project.for_render();
         let len = project.length_in_frames();
         if len > 0 {
             self.frames.store(len as usize, Ordering::Relaxed);
@@ -1485,13 +1494,14 @@ impl Stages {
             height: s.1,
         };
         let device = &gpu.device;
-        let flow_staged = OpticalFlow::new(device, PICTURE, size(staged_size), FlowDetail::Normal);
+        let half = WorkingFormat::Float16;
+        let flow_staged = OpticalFlow::new(device, half, size(staged_size), FlowDetail::Normal);
         Ok(Self {
             importer: Importer::new(gpu).map_err(|e| EngineError(format!("the importer: {e}")))?,
-            to_code: YuvToLinear::new(device),
+            to_code: YuvToLinear::new(device, half),
             reduce: Reduce::new(device, PICTURE),
-            flow_raw: OpticalFlow::new(device, PICTURE, size(raw_size), FlowDetail::Normal),
-            blur: VectorBlur::new(device, PICTURE, size(staged_size), flow_staged.flow_size),
+            flow_raw: OpticalFlow::new(device, half, size(raw_size), FlowDetail::Normal),
+            blur: VectorBlur::new(device, half, size(staged_size), flow_staged.flow_size),
             flow_staged,
             stage,
         })
@@ -1573,13 +1583,14 @@ impl Maker for ClipMaker<'_> {
 }
 
 struct ProjectMaker<'a> {
+    gpu: &'a Gpu,
     device: &'a wgpu::Device,
     queue: &'a wgpu::Queue,
-    compositor: &'a Compositor,
-    pin: &'a PinWarper,
-    effects: &'a Effects,
-    texts: &'a Texts,
-    transitions: &'a Transitions,
+    /// The kits the playback opened with, and those compiled when the project switched to the other working format.
+    kits: &'a ProjectKits,
+    switched: Option<Box<ProjectKits>>,
+    color_spaces: Arc<ColorSpaceRegistry>,
+    texture_pool_bytes: u64,
     videos: &'a Videos<'a>,
     retime: crate::retime::RetimePasses,
     node_cache: TwoTierNodeCache,
@@ -1602,7 +1613,8 @@ impl Maker for ProjectMaker<'_> {
         n: usize,
         picture: &wgpu::Texture,
     ) -> Result<(), EngineError> {
-        self.compositor.pool().advance_frame();
+        let kits = self.kits();
+        kits.compositor.pool().advance_frame();
         let videos = self.videos;
         let frames =
             |e: &mut wgpu::CommandEncoder, l: &str, m: &str, t: f64| videos.frame(e, l, m, t);
@@ -1624,9 +1636,9 @@ impl Maker for ProjectMaker<'_> {
         let pictures = &self.pictures;
         let offline = (self.offline_slate.0.as_ref(), self.offline_slate.1);
         let picture_of = |id: &str| pictures.get(id).map(|(p, s)| (p, *s)).or(Some(offline));
-        let effects = self.effects.kit();
-        let texts = self.texts.kit(self.queue);
-        let transitions = self.transitions.kit();
+        let effects = kits.effects.kit();
+        let texts = kits.texts.kit(self.queue);
+        let transitions = kits.transitions.kit();
         let lotties = &self.lotties;
         let lottie_frames =
             |id: &str, timing: &LottieTiming, local: i64, fps: f64, size: (u32, u32)| {
@@ -1637,7 +1649,7 @@ impl Maker for ProjectMaker<'_> {
         let drawer = FrameDrawer {
             device: self.device,
             queue: Some(self.queue),
-            compositor: self.compositor,
+            compositor: &kits.compositor,
             format: PICTURE,
             project: &self.project,
             pictures: &picture_of,
@@ -1646,7 +1658,7 @@ impl Maker for ProjectMaker<'_> {
             lottie: Some(&lottie_frames),
             transitions: Some(&transitions),
             effects: Some(&effects),
-            pin: Some(self.pin),
+            pin: Some(&kits.pin),
             video: Some(&kit),
             media_paths: Some(&media_paths),
             node_cache: Some(&self.node_cache),
@@ -1655,7 +1667,7 @@ impl Maker for ProjectMaker<'_> {
             .layers_at(encoder, n as i64, self.size)
             .map_err(EngineError)?;
         let layers = drawer.resolve(&placed).map_err(EngineError)?;
-        self.compositor.encode_layers(
+        kits.compositor.encode_layers(
             self.device,
             encoder,
             picture,
@@ -1669,14 +1681,16 @@ impl Maker for ProjectMaker<'_> {
     fn submitted(&mut self, queue: &wgpu::Queue) {
         self.videos.retire(queue);
         let _ = self.node_cache.flush_pending_disk_writes(self.device);
-        self.compositor.pool().advance_frame();
-        self.compositor.pool().trim_stale(2);
+        let pool = self.kits().compositor.pool();
+        pool.advance_frame();
+        pool.trim_stale(2);
     }
 
     fn on_cache_hit(&mut self) {
         self.videos.retire(self.queue);
-        self.compositor.pool().advance_frame();
-        self.compositor.pool().trim_stale(2);
+        let pool = self.kits().compositor.pool();
+        pool.advance_frame();
+        pool.trim_stale(2);
     }
 
     fn abandoned(&mut self, _queue: &wgpu::Queue) {
@@ -1700,6 +1714,9 @@ impl Maker for ProjectMaker<'_> {
                 "the project's size changed from {}x{} to {}x{}: a playback is opened again for that",
                 self.project.width, self.project.height, project.width, project.height
             )));
+        }
+        if project.working_format != self.project.working_format {
+            self.switch_working_format(project.working_format)?;
         }
         let files_empty = files.is_empty();
         let mut video_files = HashMap::new();
@@ -1799,6 +1816,32 @@ impl Maker for ProjectMaker<'_> {
 }
 
 impl ProjectMaker<'_> {
+    fn kits(&self) -> &ProjectKits {
+        self.switched.as_deref().unwrap_or(self.kits)
+    }
+
+    /// Draws the project's next frames in `requested` (or half float where the adapter cannot filter 32-bit float),
+    /// compiling the other format's kits once; the playback keeps its half-float canvas either way.
+    fn switch_working_format(&mut self, requested: WorkingFormat) -> Result<(), EngineError> {
+        let working = crate::kits::working_format_for(self.device, requested);
+        if working == self.kits().working {
+            return Ok(());
+        }
+        self.kits().compositor.pool().clear();
+        if working == self.kits.working {
+            self.switched = None;
+        } else {
+            let kits = ProjectKits::compile(self.gpu, self.color_spaces.clone(), working)?;
+            kits.compositor
+                .pool()
+                .set_budget_bytes(self.texture_pool_bytes);
+            self.switched = Some(Box::new(kits));
+        }
+        self.videos.set_working_format(working);
+        self.retime = crate::retime::RetimePasses::for_preview(working);
+        Ok(())
+    }
+
     fn prewarm_upcoming_clips(&self, frame: i64) {
         let lookahead_frames = (self.project.fps * 3.0).round().max(30.0) as i64;
         let upcoming = self
@@ -1919,7 +1962,8 @@ fn produce_project<P: FramePresenter>(
             return;
         }
     };
-    let kits = match ProjectKits::take(&gpu, color_spaces) {
+    let working = crate::kits::working_format_for(&gpu.device, setup.project.working_format);
+    let kits = match ProjectKits::take(&gpu, color_spaces.clone(), working) {
         Ok(kits) => kits,
         Err(e) => {
             let _ = ready.send(Err(e));
@@ -1930,6 +1974,7 @@ fn produce_project<P: FramePresenter>(
         &gpu,
         &importer,
         &kits,
+        color_spaces,
         setup,
         budget,
         presenter,
@@ -1947,6 +1992,8 @@ fn produce_project<P: FramePresenter>(
 
 struct ProjectKits {
     device: wgpu::Device,
+    working: WorkingFormat,
+    /// Decodes the playback's rendered-frame cache, which holds half-float display frames in either format.
     to_code: YuvToLinear,
     compositor: Compositor,
     pin: PinWarper,
@@ -1997,7 +2044,7 @@ impl ParkedKits {
             .name("kits-refill".into())
             .spawn(move || {
                 let mut warming = Warming(&gpu.device, None);
-                match ProjectKits::compile(&gpu, color_spaces) {
+                match ProjectKits::compile(&gpu, color_spaces, WorkingFormat::Float16) {
                     Ok(kits) => warming.1 = Some(kits),
                     Err(e) => eprintln!("[rust-diag] kits_refill err={e}"),
                 }
@@ -2016,13 +2063,22 @@ pub fn prewarm_project_kits(
     {
         let mut pool = parked_kits();
         pool.keep_for(&gpu.device);
-        if !pool.ready.is_empty() || pool.warming.as_ref() == Some(&gpu.device) {
+        if pool
+            .ready
+            .iter()
+            .any(|kits| kits.working == WorkingFormat::Float16)
+            || pool.warming.as_ref() == Some(&gpu.device)
+        {
             return Ok(());
         }
         pool.warming = Some(gpu.device.clone());
     }
     let mut warming = Warming(&gpu.device, None);
-    warming.1 = Some(ProjectKits::compile(gpu, color_spaces)?);
+    warming.1 = Some(ProjectKits::compile(
+        gpu,
+        color_spaces,
+        WorkingFormat::Float16,
+    )?);
     Ok(())
 }
 
@@ -2053,13 +2109,18 @@ impl Drop for Warming<'_> {
 }
 
 impl ProjectKits {
-    /// A parked set, waiting for one compiling for this device, or a new one. Taking the last parked set starts the
-    /// next one compiling in the background, so the playback opened after this one finds it ready.
-    fn take(gpu: &Gpu, color_spaces: Arc<ColorSpaceRegistry>) -> Result<Self, EngineError> {
+    /// A parked set drawing in `working`, waiting for one compiling for this device, or a new one. Taking the last parked
+    /// set starts the next one compiling in the background, so the playback opened after this one finds it ready.
+    fn take(
+        gpu: &Gpu,
+        color_spaces: Arc<ColorSpaceRegistry>,
+        working: WorkingFormat,
+    ) -> Result<Self, EngineError> {
         let mut pool = parked_kits();
         loop {
             pool.keep_for(&gpu.device);
-            if let Some(mut kits) = pool.ready.pop() {
+            if let Some(index) = pool.ready.iter().position(|kits| kits.working == working) {
+                let mut kits = pool.ready.swap_remove(index);
                 if pool.ready.is_empty() && pool.warming.as_ref() != Some(&gpu.device) {
                     pool.refill(gpu, &color_spaces);
                 }
@@ -2073,23 +2134,33 @@ impl ProjectKits {
             pool = KITS_PARKED.wait(pool).unwrap_or_else(|e| e.into_inner());
         }
         drop(pool);
-        Self::compile(gpu, color_spaces)
+        Self::compile(gpu, color_spaces, working)
     }
 
-    fn compile(gpu: &Gpu, color_spaces: Arc<ColorSpaceRegistry>) -> Result<Self, EngineError> {
+    fn compile(
+        gpu: &Gpu,
+        color_spaces: Arc<ColorSpaceRegistry>,
+        working: WorkingFormat,
+    ) -> Result<Self, EngineError> {
         let device = &gpu.device;
-        let compositor = Compositor::new(device, PICTURE);
+        let compositor = Compositor::new(device, PICTURE, working);
         let pool = compositor.pool().clone();
         let pin = PinWarper::with_pool(device, PICTURE, pool.clone());
         let (effects, transitions, texts) = std::thread::scope(|scope| {
-            let transitions = scope.spawn(|| Transitions::with_pool(device, PICTURE, pool.clone()));
+            let transitions =
+                scope.spawn(|| Transitions::with_pool(device, PICTURE, working, pool.clone()));
             let texts = scope.spawn(|| {
                 let texts = Texts::new(device, PICTURE);
                 texts.warm(device, &gpu.queue);
                 texts
             });
-            let effects =
-                Effects::with_pool_and_color_spaces(device, PICTURE, pool.clone(), color_spaces);
+            let effects = Effects::with_pool_and_color_spaces(
+                device,
+                PICTURE,
+                working,
+                pool.clone(),
+                color_spaces,
+            );
             let transitions = transitions
                 .join()
                 .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
@@ -2103,7 +2174,8 @@ impl ProjectKits {
             transitions.map_err(|e| EngineError(format!("0.1.11's transition shaders: {e}")))?;
         Ok(Self {
             device: device.clone(),
-            to_code: YuvToLinear::new(device),
+            working,
+            to_code: YuvToLinear::new(device, WorkingFormat::Float16),
             compositor,
             pin,
             effects,
@@ -2126,6 +2198,7 @@ fn serve_project<P: FramePresenter>(
     gpu: &Gpu,
     importer: &Importer,
     kits: &ProjectKits,
+    color_spaces: Arc<ColorSpaceRegistry>,
     setup: ProjectSetup,
     budget: MemoryBudget,
     presenter: &Mutex<P>,
@@ -2149,16 +2222,8 @@ fn serve_project<P: FramePresenter>(
         ..
     } = setup;
     let device = &gpu.device;
-    let ProjectKits {
-        to_code,
-        compositor,
-        pin,
-        effects,
-        texts,
-        transitions,
-        ..
-    } = kits;
-    compositor
+    let to_code = &kits.to_code;
+    kits.compositor
         .pool()
         .set_budget_bytes(budget.texture_pool_bytes);
     let pictures: HashMap<String, (Picture, (u32, u32))> = pictures
@@ -2182,7 +2247,8 @@ fn serve_project<P: FramePresenter>(
         .with_max_decoders(budget.max_decoders)
         .with_frame_cache_bytes(budget.video_frame_cache_bytes)
         .with_decoder_surface_cap(budget.decoder_surface_cap)
-        .with_lookahead(true);
+        .with_lookahead(true)
+        .with_working_format(kits.working);
     if let Some(idle_frames) = budget.idle_decoder_frames {
         videos = videos.with_idle_close(idle_frames);
     }
@@ -2191,15 +2257,15 @@ fn serve_project<P: FramePresenter>(
     let node_cache = TwoTierNodeCache::open(node_vram_budget, disk_cache)
         .unwrap_or_else(|_| TwoTierNodeCache::with_vram_budget(node_vram_budget));
     let maker = ProjectMaker {
+        gpu,
         device,
         queue: &gpu.queue,
-        compositor,
-        pin,
-        effects,
-        texts,
-        transitions,
+        kits,
+        switched: None,
+        color_spaces,
+        texture_pool_bytes: budget.texture_pool_bytes,
         videos: &videos,
-        retime: crate::retime::RetimePasses::for_preview(PICTURE),
+        retime: crate::retime::RetimePasses::for_preview(kits.working),
         node_cache,
         lotties,
         stage_provider,
@@ -3486,7 +3552,7 @@ mod tests {
 
         let _held = presenter.lock().unwrap().acquire().unwrap();
         let importer = Importer::new(&gpu).unwrap();
-        let to_code = YuvToLinear::new(&gpu.device);
+        let to_code = YuvToLinear::new(&gpu.device, WorkingFormat::Float16);
         let (_msg_tx, msg_rx) = mpsc::channel();
         let (del_tx, _del_rx) = mpsc::channel();
         let mut producer = Producer::new(
@@ -3510,7 +3576,7 @@ mod tests {
         let presenter = Mutex::new(DummyPresenter::new(&gpu, 2));
         let shared = Shared::default();
         let importer = Importer::new(&gpu).unwrap();
-        let to_code = YuvToLinear::new(&gpu.device);
+        let to_code = YuvToLinear::new(&gpu.device, WorkingFormat::Float16);
         let (_msg_tx, msg_rx) = mpsc::channel();
         let (del_tx, _del_rx) = mpsc::channel();
         let mut producer = Producer::new(
@@ -3612,18 +3678,9 @@ mod tests {
 
         let gpu = Gpu::new(false).expect("gpu");
         let importer = Importer::new(&gpu).expect("importer");
-        let compositor = Compositor::new(&gpu.device, PICTURE);
-        let pool = compositor.pool().clone();
-        let pin = PinWarper::with_pool(&gpu.device, PICTURE, pool.clone());
-        let effects = Effects::with_pool_and_color_spaces(
-            &gpu.device,
-            PICTURE,
-            pool.clone(),
-            Arc::new(ColorSpaceRegistry::with_defaults()),
-        )
-        .unwrap();
-        let texts = Texts::new(&gpu.device, PICTURE);
-        let transitions = Transitions::with_pool(&gpu.device, PICTURE, pool).unwrap();
+        let color_spaces = Arc::new(ColorSpaceRegistry::with_defaults());
+        let kits =
+            ProjectKits::compile(&gpu, color_spaces.clone(), WorkingFormat::Float16).unwrap();
         let offline_slate = crate::scene::offline_slate_picture(&gpu.device, &gpu.queue);
         let videos = Videos::new(&gpu.device, &gpu.queue, &importer, HashMap::new());
         let project = Project::parse(
@@ -3632,15 +3689,15 @@ mod tests {
         .unwrap();
 
         let mut maker = ProjectMaker {
+            gpu: &gpu,
             device: &gpu.device,
             queue: &gpu.queue,
-            compositor: &compositor,
-            pin: &pin,
-            effects: &effects,
-            texts: &texts,
-            transitions: &transitions,
+            kits: &kits,
+            switched: None,
+            color_spaces,
+            texture_pool_bytes: 64 * 1024 * 1024,
             videos: &videos,
-            retime: crate::retime::RetimePasses::for_preview(PICTURE),
+            retime: crate::retime::RetimePasses::for_preview(WorkingFormat::Float16),
             node_cache: TwoTierNodeCache::with_vram_budget(64 * 1024 * 1024),
             lotties: LottieKit::new(HashMap::new()),
             stage_provider: None,
@@ -3687,9 +3744,33 @@ mod tests {
         assert!(maker.pictures.contains_key("img"));
         assert_eq!(maker.picture_paths.get("img"), Some(&png_b));
 
-        maker.update(4, project, HashMap::new()).unwrap();
+        maker.update(4, project.clone(), HashMap::new()).unwrap();
         assert!(!maker.pictures.contains_key("img"));
         assert!(!maker.picture_paths.contains_key("img"));
+
+        // Switching the project to float32 compiles float32 kits next to the opened ones and draws with them on the
+        // same half-float canvas; switching back drops them.
+        let mut float32 = project.clone();
+        float32.working_format = WorkingFormat::Float32;
+        maker.update(5, float32, HashMap::new()).unwrap();
+        assert_eq!(maker.kits().working, WorkingFormat::Float32);
+        assert_eq!(maker.kits().compositor.working(), WorkingFormat::Float32);
+        assert_eq!(videos.working_format(), WorkingFormat::Float32);
+        let picture = texture(
+            &gpu,
+            (16, 16),
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        );
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        maker.render(&mut encoder, 0, &picture).unwrap();
+        gpu.queue.submit([encoder.finish()]);
+        maker.submitted(&gpu.queue);
+        maker.update(6, project, HashMap::new()).unwrap();
+        assert!(maker.switched.is_none());
+        assert_eq!(videos.working_format(), WorkingFormat::Float16);
+        gpu.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .unwrap();
 
         let _ = std::fs::remove_dir_all(&dir);
     }

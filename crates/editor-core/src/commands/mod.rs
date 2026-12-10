@@ -18,6 +18,7 @@ pub mod composition;
 pub mod effects;
 pub mod keyframes;
 pub mod nle_trim;
+pub mod templates;
 pub mod timeline;
 
 pub use nle_trim::{
@@ -229,7 +230,7 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
     CommandMeta {
         name: "setProjectMetadata",
         domain: "composition",
-        description: "Update canvas dimensions, fps, background, or master bus dB",
+        description: "Update canvas dimensions, fps, background, master bus dB, or working format (float16 or float32)",
         mutates_timeline: false,
     },
     CommandMeta {
@@ -296,6 +297,36 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         name: "mapClipChannels",
         domain: "mixer",
         description: "Map a multichannel clip's channels onto mono or stereo tracks",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "setExpressionControl",
+        domain: "keyframes",
+        description: "Add or replace an Expression Control (slider, point, point3d, angle, checkbox, color, layer) on a layer",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "removeExpressionControl",
+        domain: "keyframes",
+        description: "Remove an Expression Control and its keyframes from a layer",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "setCompositionControls",
+        domain: "composition",
+        description: "Replace a composition's promoted template controls (text, colours, Expression Controls)",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "setCompositionControlOverride",
+        domain: "composition",
+        description: "Set or clear one template control's value on a composition layer (a template instance)",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "importTemplatePackage",
+        domain: "composition",
+        description: "Add a Motion Graphics Template package's compositions and media to the project",
         mutates_timeline: true,
     },
     CommandMeta {
@@ -649,6 +680,7 @@ pub enum Command {
         fps: Option<f64>,
         background: Option<[u8; 3]>,
         master_bus_db: Option<f64>,
+        working_format: Option<String>,
     },
     SetMediaPath {
         media_id: String,
@@ -724,6 +756,39 @@ pub enum Command {
         composition_id: Option<String>,
         item_id: String,
         targets: Vec<audio::ChannelTarget>,
+    },
+    SetExpressionControl {
+        #[serde(default)]
+        composition_id: Option<String>,
+        item_id: String,
+        control_id: String,
+        #[serde(default)]
+        name: Option<String>,
+        kind: String,
+        /// A number, a point (`[x, y]` / `[x, y, z]`), a `#rrggbb` colour, a boolean or a layer id.
+        value: crate::template::ControlValue,
+    },
+    RemoveExpressionControl {
+        #[serde(default)]
+        composition_id: Option<String>,
+        item_id: String,
+        control_id: String,
+    },
+    SetCompositionControls {
+        composition_id: String,
+        controls: Vec<templates::PromotedControlSpec>,
+    },
+    /// `value: null` (or absent) clears the instance's value, so the template's own shows.
+    SetCompositionControlOverride {
+        #[serde(default)]
+        composition_id: Option<String>,
+        item_id: String,
+        control_id: String,
+        #[serde(default)]
+        value: Option<crate::template::ControlValue>,
+    },
+    ImportTemplatePackage {
+        package_json: String,
     },
     /// Fields: [`EditArgs`].
     InsertEdit(Box<EditArgs>),
@@ -835,6 +900,11 @@ impl Command {
             Self::SetAutomation { .. } => "setAutomation",
             Self::RecordAutomation { .. } => "recordAutomation",
             Self::MapClipChannels { .. } => "mapClipChannels",
+            Self::SetExpressionControl { .. } => "setExpressionControl",
+            Self::RemoveExpressionControl { .. } => "removeExpressionControl",
+            Self::SetCompositionControls { .. } => "setCompositionControls",
+            Self::SetCompositionControlOverride { .. } => "setCompositionControlOverride",
+            Self::ImportTemplatePackage { .. } => "importTemplatePackage",
             Self::InsertEdit(_) => "insertEdit",
             Self::OverwriteEdit(_) => "overwriteEdit",
             Self::RippleTrim { .. } => "rippleTrim",
@@ -891,6 +961,13 @@ impl Command {
             | Self::RemoveAudioSend { .. }
             | Self::SetAutomation { .. }
             | Self::RecordAutomation { .. } => None,
+            Self::SetExpressionControl { composition_id, .. }
+            | Self::RemoveExpressionControl { composition_id, .. }
+            | Self::SetCompositionControlOverride { composition_id, .. } => {
+                composition_id.as_deref()
+            }
+            Self::SetCompositionControls { composition_id, .. } => Some(composition_id.as_str()),
+            Self::ImportTemplatePackage { .. } => None,
             Self::InsertEdit(args) | Self::OverwriteEdit(args) => args.composition_id.as_deref(),
             Self::RippleTrim { composition_id, .. }
             | Self::RollTrim { composition_id, .. }
@@ -1078,6 +1155,7 @@ pub(crate) enum InverseOp {
         fps: f64,
         background: [u8; 3],
         master_bus_db: f64,
+        working_format: crate::project::WorkingFormat,
     },
     RestoreMediaPath {
         media_id: String,
@@ -1103,6 +1181,16 @@ pub(crate) enum InverseOp {
         old_embedded_muted: Option<bool>,
         added_items: Vec<String>,
         added_tracks: Vec<String>,
+    },
+    RestoreControlOverride {
+        composition_id: Option<String>,
+        item_id: String,
+        control_id: String,
+        old: Option<crate::template::ControlValue>,
+    },
+    RemoveImportedTemplate {
+        compositions: Vec<String>,
+        media: Vec<String>,
     },
     RestoreNleEdit {
         composition_id: Option<String>,
@@ -1218,6 +1306,11 @@ pub(crate) fn execute(
         | Command::SetAutomation { .. }
         | Command::RecordAutomation { .. }
         | Command::MapClipChannels { .. } => audio::exec(project, cmd, &mut delta)?,
+        Command::SetExpressionControl { .. }
+        | Command::RemoveExpressionControl { .. }
+        | Command::SetCompositionControls { .. }
+        | Command::SetCompositionControlOverride { .. }
+        | Command::ImportTemplatePackage { .. } => templates::exec(project, cmd, &mut delta)?,
         Command::InsertEdit(_)
         | Command::OverwriteEdit(_)
         | Command::RippleTrim { .. }
@@ -1259,6 +1352,9 @@ pub fn normalize_command_json(mut val: serde_json::Value) -> serde_json::Value {
         ("levelDb", "level_db"),
         ("preFader", "pre_fader"),
         ("guardFrames", "guard_frames"),
+        ("controlId", "control_id"),
+        ("packageJson", "package_json"),
+        ("workingFormat", "working_format"),
         ("recordIn", "record_in"),
         ("recordOut", "record_out"),
         ("videoTrackId", "video_track_id"),
@@ -1344,6 +1440,9 @@ pub(crate) fn apply_inverse(
         }
         InverseOp::RestoreMixer { .. } | InverseOp::RestoreChannelMap { .. } => {
             audio::apply_inverse(project, inv, delta_command)
+        }
+        InverseOp::RestoreControlOverride { .. } | InverseOp::RemoveImportedTemplate { .. } => {
+            templates::apply_inverse(project, inv, delta_command)
         }
         InverseOp::RestoreNleEdit { .. } => nle_trim::apply_inverse(project, inv, delta_command),
     }

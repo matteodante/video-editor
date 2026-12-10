@@ -241,12 +241,17 @@ fn top_title_edit_beats_cold_render_by_at_least_2x() {
     let p1 = Project::parse(&j1).expect("p1");
     let p2 = Project::parse(&j2).expect("p2");
 
-    let compositor =
-        editor_gpu::compositing::Compositor::new(&gpu.device, wgpu::TextureFormat::Rgba16Float);
+    let working = editor_gpu::working::WorkingFormat::Float16;
+    let compositor = editor_gpu::compositing::Compositor::new(
+        &gpu.device,
+        wgpu::TextureFormat::Rgba16Float,
+        working,
+    );
     let pool = compositor.pool().clone();
     let effects = editor_engine::kits::Effects::with_pool(
         &gpu.device,
         wgpu::TextureFormat::Rgba16Float,
+        working,
         pool.clone(),
     )
     .expect("effects");
@@ -254,6 +259,7 @@ fn top_title_edit_beats_cold_render_by_at_least_2x() {
     let transitions = editor_engine::kits::Transitions::with_pool(
         &gpu.device,
         wgpu::TextureFormat::Rgba16Float,
+        working,
         pool.clone(),
     )
     .expect("transitions");

@@ -1,8 +1,11 @@
 pub mod blend;
+pub mod masks;
+mod matte;
 pub mod pin;
 
 use crate::pool::{PooledTexture, TexturePool};
 use crate::styles::StyledLayer;
+use crate::working::{self, WorkingFormat};
 pub use editor_types::blend::{BLEND_MODES, blend_index};
 pub use editor_types::compose::LayerPlacement;
 use editor_types::compose::{MAX_MASKS, MaskCoverage, MaskShape};
@@ -22,8 +25,8 @@ fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
 
 const MASK_COMMON_WGSL: &str = r#"
 // One analytic mask (`editor_types::compose::MaskShape`): `shape.x` coverage (0 rect clip, 2 filled rect),
-// `more` inverted / opacity / feather, `rect` canvas bounds (left, top, right, bottom). Non-rectangular
-// and feathered masks are pre-rasterized via Vello into `mask_tex`.
+// `more` inverted / opacity / feather, `rect` canvas bounds (left, top, right, bottom). Only the masks
+// `MaskSet::inline` cuts here are listed; the others reach the pass rasterized, in `mask_tex` (`compositing::masks`).
 struct Mask {
     shape: vec4f,
     more: vec4f,
@@ -45,7 +48,7 @@ const LAYER_WGSL: &str = r#"
 @group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var base: texture_2d<f32>;
 @group(0) @binding(2) var<uniform> layer: Layer;
-// Vello-rasterized non-rectangular / feathered masks product (`TextPainter::rasterize_masks`), or 1x1 ones.
+// The rasterized masks' combined coverage (`compositing::masks`), or 1x1 ones.
 @group(0) @binding(3) var mask_tex: texture_2d<f32>;
 struct Layer {
     row0: vec4f,
@@ -75,9 +78,6 @@ fn mask_factor(position: vec2f, mutation: u32) -> f32 {
     }
     for (var k = 0u; k < u32(layer.mask_count.x); k++) {
         let m = layer.masks[k];
-        if (m.more.z > 0.0) {
-            continue;
-        }
         let coverage = u32(m.shape.x);
         if (coverage == 0u) {
             f *= rect_cover(m.rect, position);
@@ -219,6 +219,17 @@ fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
     return vec4f(o.rgb * o.a, o.a);
 }
 
+// `fs` in the normal blend mode, for a pipeline that blends it over the accumulator in place
+// (`BlendState::PREMULTIPLIED_ALPHA_BLENDING`: what it returns plus the accumulator times one less its alpha): the sum
+// `fs` makes, without reading the accumulator.
+@fragment
+fn layer_over(@builtin(position) position: vec4f) -> @location(0) vec4f {
+    let mutation = u32(layer.params.y);
+    var s = layer_source(position.xy, mutation);
+    s.alpha *= mask_factor(position.xy, mutation);
+    return vec4f(s.color * s.alpha, s.alpha);
+}
+
 // The layer alone on a transparent canvas, straight colour, in one pass: what `fs` over a cleared accumulator and the
 // final pass give for one layer in the normal blend mode, without the accumulator's round trip.
 @fragment
@@ -287,8 +298,13 @@ pub struct Compositor {
     final_layout: wgpu::BindGroupLayout,
     pool: TexturePool,
     mutation: u32,
+    working: WorkingFormat,
     styled_layer_pipeline: wgpu::RenderPipeline,
     styled_place_pipeline: wgpu::RenderPipeline,
+    matte: matte::MattePass,
+    /// The `layer_over` pipelines (plain, styled) when the accumulator's format blends on this device: a layer in the normal
+    /// blend mode is drawn over the accumulator in place, consecutive ones in one pass, without its round trip.
+    over: Option<(wgpu::RenderPipeline, wgpu::RenderPipeline)>,
 }
 
 fn texture_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
@@ -344,6 +360,17 @@ fn pipeline_with(
     layouts: &[Option<&wgpu::BindGroupLayout>],
     (format, entry): (wgpu::TextureFormat, &str),
 ) -> wgpu::RenderPipeline {
+    pipeline_target(device, label, source, layouts, (format.into(), entry))
+}
+
+/// [`pipeline_with`] drawing into `target`, its format with its blend state.
+fn pipeline_target(
+    device: &wgpu::Device,
+    label: &str,
+    source: String,
+    layouts: &[Option<&wgpu::BindGroupLayout>],
+    (target, entry): (wgpu::ColorTargetState, &str),
+) -> wgpu::RenderPipeline {
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some(label),
         source: wgpu::ShaderSource::Wgsl(source.into()),
@@ -366,7 +393,7 @@ fn pipeline_with(
             module: &module,
             entry_point: Some(entry),
             compilation_options: Default::default(),
-            targets: &[Some(format.into())],
+            targets: &[Some(target)],
         }),
         primitive: Default::default(),
         depth_stencil: None,
@@ -398,6 +425,11 @@ fn layer_words(
     size: (u32, u32),
     has_raster_mask: bool,
 ) -> Vec<f32> {
+    // The masks this pass cuts (`MaskSet::inline`); the check mutation 15 lists them all, feathered or not.
+    let inline: Vec<&MaskShape> = (p.masks.active().iter().enumerate())
+        .filter(|&(k, _)| mutation == 15 || p.masks.inline(k))
+        .map(|(_, m)| m)
+        .collect();
     let [a, c, e, b, d, f] = p.to_layer;
     let members: [[f32; 4]; LAYER_MEMBERS.len() - 1] = [
         [a, c, e, 0.0],
@@ -410,7 +442,7 @@ fn layer_words(
         p.rounded.map_or([0.0; 4], |r| r.rect),
         p.feather,
         [
-            p.masks.count as f32,
+            inline.len() as f32,
             if has_raster_mask && mutation != 12 {
                 1.0
             } else {
@@ -421,8 +453,8 @@ fn layer_words(
         ],
     ];
     let mut words: Vec<f32> = members.iter().flatten().copied().collect();
-    for m in &p.masks.masks {
-        let mut one = mask_words(m);
+    for k in 0..MAX_MASKS {
+        let mut one = inline.get(k).map_or([0.0; MASK_WORDS], |m| mask_words(m));
         if mutation == 15 {
             one[6] = 0.0;
         }
@@ -622,10 +654,11 @@ impl Picture {
 }
 
 /// The layer module for a styled picture: the styles' composite as group 1 and `layer_source` drawing it.
-pub(crate) fn styled_layer_wgsl() -> String {
+/// The layer pass of a styled picture, with the blend modes of `working`.
+pub(crate) fn styled_layer_wgsl(working: WorkingFormat) -> String {
     format!(
         "{FULL_TRIANGLE_WGSL}{}{MASK_COMMON_WGSL}{LAYER_WGSL}{}{STYLED_SOURCE_WGSL}",
-        blend::BLEND_MODES_WGSL,
+        working::shader_source(working, blend::BLEND_MODES_WGSL),
         crate::styles::COMPOSITE_WGSL.replace("@group(0)", "@group(1)")
     )
 }
@@ -650,15 +683,20 @@ fn buffer(device: &wgpu::Device, words: &[f32], usage: wgpu::BufferUsages) -> wg
 }
 
 impl Compositor {
-    pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
-        Self::with_pool(device, format, TexturePool::default())
+    /// `format` is the canvas format; `working` selects the blend modes' variant (a `Float32` project's blend modes
+    /// keep values above 1.0). Layers accumulate in `Rgba32Float` either way: a layer in the normal blend mode is blended
+    /// over the accumulator in place where the device blends that format, every other layer in the shader.
+    pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat, working: WorkingFormat) -> Self {
+        Self::with_pool(device, format, working, TexturePool::default())
     }
 
     pub fn with_pool(
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
+        working: WorkingFormat,
         pool: TexturePool,
     ) -> Self {
+        let blend_modes = working::shader_source(working, blend::BLEND_MODES_WGSL);
         let layer_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("composite layer"),
             entries: &[
@@ -676,8 +714,7 @@ impl Compositor {
             device,
             "composite layer",
             format!(
-                "{FULL_TRIANGLE_WGSL}{}{MASK_COMMON_WGSL}{LAYER_WGSL}{PICTURE_SOURCE_WGSL}",
-                blend::BLEND_MODES_WGSL
+                "{FULL_TRIANGLE_WGSL}{blend_modes}{MASK_COMMON_WGSL}{LAYER_WGSL}{PICTURE_SOURCE_WGSL}"
             ),
             &layer_layout,
             ACCUMULATOR,
@@ -693,14 +730,13 @@ impl Compositor {
             device,
             "composite place",
             format!(
-                "{FULL_TRIANGLE_WGSL}{}{MASK_COMMON_WGSL}{LAYER_WGSL}{PICTURE_SOURCE_WGSL}",
-                blend::BLEND_MODES_WGSL
+                "{FULL_TRIANGLE_WGSL}{blend_modes}{MASK_COMMON_WGSL}{LAYER_WGSL}{PICTURE_SOURCE_WGSL}"
             ),
             &layer_layout,
             (format, "place"),
         );
         let style_layout = crate::styles::composite_layout(device);
-        let styled_source = styled_layer_wgsl();
+        let styled_source = styled_layer_wgsl(working);
         let styled_layouts = [Some(&layer_layout), Some(&style_layout)];
         let styled_layer_pipeline = pipeline_with(
             device,
@@ -712,10 +748,39 @@ impl Compositor {
         let styled_place_pipeline = pipeline_with(
             device,
             "composite styled place",
-            styled_source,
+            styled_source.clone(),
             &styled_layouts,
             (format, "place"),
         );
+        let blendable = ACCUMULATOR
+            .guaranteed_format_features(device.features())
+            .flags
+            .contains(wgpu::TextureFormatFeatureFlags::BLENDABLE);
+        let over_target = wgpu::ColorTargetState {
+            format: ACCUMULATOR,
+            blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+            write_mask: wgpu::ColorWrites::ALL,
+        };
+        let over = blendable.then(|| {
+            (
+                pipeline_target(
+                    device,
+                    "composite layer over",
+                    format!(
+                        "{FULL_TRIANGLE_WGSL}{blend_modes}{MASK_COMMON_WGSL}{LAYER_WGSL}{PICTURE_SOURCE_WGSL}"
+                    ),
+                    &[Some(&layer_layout)],
+                    (over_target.clone(), "layer_over"),
+                ),
+                pipeline_target(
+                    device,
+                    "composite styled layer over",
+                    styled_source,
+                    &styled_layouts,
+                    (over_target, "layer_over"),
+                ),
+            )
+        });
         Self {
             layer_pipeline,
             final_pipeline,
@@ -724,8 +789,11 @@ impl Compositor {
             final_layout,
             pool,
             mutation: 0,
+            working,
             styled_layer_pipeline,
             styled_place_pipeline,
+            matte: matte::MattePass::new(device, format),
+            over,
         }
     }
 
@@ -733,8 +801,20 @@ impl Compositor {
         &self.pool
     }
 
+    /// The working format the compositor's blend modes were compiled for.
+    pub fn working(&self) -> WorkingFormat {
+        self.working
+    }
+
     pub fn with_mutation(mut self, mutation: u32) -> Self {
         self.mutation = mutation;
+        self
+    }
+
+    /// The compositor as on a device whose accumulator format does not blend: every layer reads the accumulator in its
+    /// own pass and writes the other one.
+    pub fn without_blending(mut self) -> Self {
+        self.over = None;
         self
     }
 
@@ -938,7 +1018,6 @@ impl Compositor {
     ) {
         let size = (canvas.width(), canvas.height());
         let accumulators = self.accumulators(device, size);
-        Self::pass(encoder, accumulators[0].view(), None);
         let mut current = 0;
         let ones = if layers.iter().any(|(_, _, mask)| mask.is_none()) {
             let t = self.pool.take(
@@ -953,54 +1032,134 @@ impl Compositor {
         } else {
             None
         };
-        for (placement, picture, mask_pic) in layers {
-            let buffer = uniform(
-                device,
-                &layer_words(placement, self.mutation, size, mask_pic.is_some()),
-            );
-            let mask_view = match (mask_pic, ones.as_ref()) {
-                (Some(m), _) => m.level(0),
-                (None, Some(o)) => o.view(),
-                (None, None) => continue,
-            };
-            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("composite layer"),
-                layout: &self.layer_layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(picture.layer_level(
-                            if self.mutation == 10 {
-                                0
-                            } else {
-                                placement.mip_level
-                            },
-                        )),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::TextureView(accumulators[current].view()),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: buffer.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 3,
-                        resource: wgpu::BindingResource::TextureView(mask_view),
-                    },
-                ],
-            });
-            let target = accumulators[1 - current].view();
-            match picture.styles() {
-                Some(styles) => Self::pass_groups(
-                    encoder,
-                    target,
-                    Some((&self.styled_layer_pipeline, [&group, styles.group()])),
-                ),
-                None => Self::pass(encoder, target, Some((&self.layer_pipeline, &group))),
+        let mip = |placement: &LayerPlacement| {
+            if self.mutation == 10 {
+                0
+            } else {
+                placement.mip_level
             }
-            current = 1 - current;
+        };
+        // A layer's bind group, `base` the accumulator it reads; none for a layer with no mask to bind.
+        let group =
+            |(placement, picture, mask_pic): (&LayerPlacement, &Picture, Option<&Picture>),
+             base: &wgpu::TextureView| {
+                let mask = match (mask_pic, ones.as_ref()) {
+                    (Some(m), _) => m.level(0),
+                    (None, Some(o)) => o.view(),
+                    (None, None) => return None,
+                };
+                let buffer = uniform(
+                    device,
+                    &layer_words(placement, self.mutation, size, mask_pic.is_some()),
+                );
+                Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("composite layer"),
+                    layout: &self.layer_layout,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(
+                                picture.layer_level(mip(placement)),
+                            ),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::TextureView(base),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 2,
+                            resource: buffer.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 3,
+                            resource: wgpu::BindingResource::TextureView(mask),
+                        },
+                    ],
+                }))
+            };
+        let blends =
+            |p: &LayerPlacement| self.over.is_some() && (p.blend_mode == 0 || self.mutation == 5);
+        // Whether the accumulator holds anything yet: the first pass clears it.
+        let mut started = false;
+        for run in layers.chunk_by(|a, b| blends(&a.0) == blends(&b.0)) {
+            match (&self.over, run.first()) {
+                (Some((plain, styled)), Some(first)) if blends(&first.0) => {
+                    // The layers of a run in the normal blend mode, drawn over the accumulator in one pass; the one
+                    // drawn on cannot also be bound, so the other stands in for `base`, which `layer_over` does not read.
+                    let draws: Vec<_> = run
+                        .iter()
+                        .filter_map(|(placement, picture, mask_pic)| {
+                            let bound = group(
+                                (placement, picture, *mask_pic),
+                                accumulators[1 - current].view(),
+                            )?;
+                            Some((bound, picture.styles()))
+                        })
+                        .collect();
+                    let load = if started {
+                        wgpu::LoadOp::Load
+                    } else {
+                        wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
+                    };
+                    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some("composite over"),
+                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                            view: accumulators[current].view(),
+                            depth_slice: None,
+                            resolve_target: None,
+                            ops: wgpu::Operations {
+                                load,
+                                store: wgpu::StoreOp::Store,
+                            },
+                        })],
+                        depth_stencil_attachment: None,
+                        timestamp_writes: None,
+                        occlusion_query_set: None,
+                        multiview_mask: None,
+                    });
+                    for (bound, styles) in &draws {
+                        match styles {
+                            Some(styles) => {
+                                pass.set_pipeline(styled);
+                                pass.set_bind_group(1, styles.group(), &[]);
+                            }
+                            None => pass.set_pipeline(plain),
+                        }
+                        pass.set_bind_group(0, bound, &[]);
+                        pass.draw(0..3, 0..1);
+                    }
+                    started = true;
+                }
+                _ => {
+                    if !started {
+                        Self::pass(encoder, accumulators[current].view(), None);
+                        started = true;
+                    }
+                    for (placement, picture, mask_pic) in run {
+                        let Some(bound) = group(
+                            (placement, picture, *mask_pic),
+                            accumulators[current].view(),
+                        ) else {
+                            continue;
+                        };
+                        let target = accumulators[1 - current].view();
+                        match picture.styles() {
+                            Some(styles) => Self::pass_groups(
+                                encoder,
+                                target,
+                                Some((&self.styled_layer_pipeline, [&bound, styles.group()])),
+                            ),
+                            None => {
+                                Self::pass(encoder, target, Some((&self.layer_pipeline, &bound)))
+                            }
+                        }
+                        current = 1 - current;
+                    }
+                }
+            }
+        }
+        if !started {
+            Self::pass(encoder, accumulators[current].view(), None);
         }
         let buffer = uniform(device, &background);
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -1143,6 +1302,7 @@ mod tests {
     fn stored(gpu: &Gpu, canvas: &wgpu::Texture, mut encoder: wgpu::CommandEncoder) -> Vec<f32> {
         let (w, h) = (canvas.width(), canvas.height());
         let texel = match canvas.format() {
+            wgpu::TextureFormat::Rgba32Float => 16,
             wgpu::TextureFormat::Rgba16Float => 8,
             wgpu::TextureFormat::Rgba8Unorm => 4,
             f => panic!("{f:?}"),
@@ -1176,7 +1336,10 @@ mod tests {
         let mut out = Vec::with_capacity((w * h * 4) as usize);
         for y in 0..h {
             for x in 0..w * 4 {
-                out.push(if texel == 8 {
+                out.push(if texel == 16 {
+                    let at = (y * row + x * 4) as usize;
+                    f32::from_le_bytes(bytes[at..at + 4].try_into().unwrap())
+                } else if texel == 8 {
                     let at = (y * row + x * 2) as usize;
                     half_to_f32(u16::from_le_bytes([bytes[at], bytes[at + 1]]))
                 } else {
@@ -1194,7 +1357,11 @@ mod tests {
         let rgba = [255u8, 255, 255, 255].repeat(4);
         let pic = picture(&gpu, size, &rgba);
         let view = Picture::from_view(pic.create_view(&Default::default()));
-        let compositor = Compositor::new(&gpu.device, wgpu::TextureFormat::Rgba16Float);
+        let compositor = Compositor::new(
+            &gpu.device,
+            wgpu::TextureFormat::Rgba16Float,
+            WorkingFormat::Float16,
+        );
         let mut placement = whole(size);
         let exact_alpha = 128.5 / 255.0;
         placement.opacity = exact_alpha;
@@ -1250,7 +1417,11 @@ mod tests {
             .collect();
         let pic = picture(&gpu, (8, 8), &rgba);
         let view = Picture::from_view(pic.create_view(&Default::default()));
-        let compositor = Compositor::new(&gpu.device, wgpu::TextureFormat::Rgba16Float);
+        let compositor = Compositor::new(
+            &gpu.device,
+            wgpu::TextureFormat::Rgba16Float,
+            WorkingFormat::Float16,
+        );
         let mut placement = whole((8, 8));
         placement.to_layer = [0.45, 0.05, -0.7, -0.05, 0.45, -0.3];
         placement.opacity = 0.6;
@@ -1298,7 +1469,7 @@ mod tests {
             wgpu::TextureFormat::Rgba32Float,
         ] {
             let target = canvas(&gpu, (256, 1), format);
-            let compositor = Compositor::new(&gpu.device, format);
+            let compositor = Compositor::new(&gpu.device, format, WorkingFormat::Float16);
             let mut encoder = gpu.device.create_command_encoder(&Default::default());
             compositor.encode(
                 &gpu.device,
@@ -1382,7 +1553,7 @@ mod tests {
         let pic = picture(&gpu, (8, 4), &rgba);
         let format = wgpu::TextureFormat::Rgba32Float;
         let target = canvas(&gpu, (8, 4), format);
-        let compositor = Compositor::new(&gpu.device, format);
+        let compositor = Compositor::new(&gpu.device, format, WorkingFormat::Float16);
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         let view = Picture::from_view(pic.create_view(&Default::default()));
         let placement = LayerPlacement {
@@ -1412,7 +1583,7 @@ mod tests {
     fn a_multiply_layer_multiplies_what_is_under_it_and_not_the_background() {
         let gpu = Gpu::new(true).expect("the GPU");
         let format = wgpu::TextureFormat::Rgba32Float;
-        let compositor = Compositor::new(&gpu.device, format);
+        let compositor = Compositor::new(&gpu.device, format, WorkingFormat::Float16);
         let flat = |c: u8| picture(&gpu, (4, 1), &[c, c, c, 255].repeat(4));
         let (under, top) = (flat(200), flat(100));
         let (under_view, top_view) = (
@@ -1443,6 +1614,211 @@ mod tests {
             &[(multiply, &top_view)],
         );
         assert_eq!(codes(&gpu, &target, encoder)[0], 100);
+    }
+
+    #[test]
+    fn normal_layers_blended_in_place_match_the_round_trip() {
+        let gpu = Gpu::new(true).expect("the GPU");
+        let size = (61, 37);
+        let blended = Compositor::new(
+            &gpu.device,
+            wgpu::TextureFormat::Rgba16Float,
+            WorkingFormat::Float16,
+        );
+        assert!(
+            blended.over.is_some(),
+            "the accumulator blends on this device"
+        );
+        let round_trip = Compositor::new(
+            &gpu.device,
+            wgpu::TextureFormat::Rgba16Float,
+            WorkingFormat::Float16,
+        )
+        .without_blending();
+        // Translucent, unevenly coloured pictures, a coverage picture with every level, and a turned, scaled layer.
+        let mut seed = 0x9e37_79b9_u32;
+        let mut noise = |n: usize| -> Vec<u8> {
+            (0..n)
+                .map(|_| {
+                    seed ^= seed << 13;
+                    seed ^= seed >> 17;
+                    seed ^= seed << 5;
+                    (seed >> 24) as u8
+                })
+                .collect()
+        };
+        let pixels = (size.0 * size.1) as usize;
+        let textures: Vec<wgpu::Texture> = (0..5)
+            .map(|_| picture(&gpu, size, &noise(pixels * 4)))
+            .collect();
+        let pictures: Vec<Picture> = textures
+            .iter()
+            .map(|t| Picture::from_view(t.create_view(&Default::default())))
+            .collect();
+        let coverage = picture(&gpu, size, &noise(pixels * 4));
+        let coverage = Picture::from_view(coverage.create_view(&Default::default()));
+        let (sin, cos) = 0.4f32.sin_cos();
+        let (scale, o) = (0.8f32, [9.5f32, -4.25f32]);
+        let turned = LayerPlacement {
+            to_layer: [
+                cos / scale,
+                sin / scale,
+                -(cos * o[0] + sin * o[1]) / scale,
+                -sin / scale,
+                cos / scale,
+                -(-sin * o[0] + cos * o[1]) / scale,
+            ],
+            opacity: 0.7,
+            ..whole(size)
+        };
+        let mode = |name: &str, opacity: f32| LayerPlacement {
+            blend_mode: blend_index(name).unwrap(),
+            opacity,
+            ..whole(size)
+        };
+        // Normal runs at the start, between and at the end, broken by modes that read the backdrop.
+        let layers: Vec<(LayerPlacement, &Picture, Option<&Picture>)> = vec![
+            (whole(size), &pictures[0], None),
+            (turned.clone(), &pictures[1], Some(&coverage)),
+            (mode("multiply", 0.8), &pictures[2], None),
+            (turned, &pictures[3], None),
+            (mode("normal", 0.5), &pictures[4], Some(&coverage)),
+            (mode("screen", 1.0), &pictures[1], Some(&coverage)),
+            (mode("normal", 0.9), &pictures[2], None),
+        ];
+        let render = |compositor: &Compositor, background: Option<[u8; 3]>| {
+            let target = canvas(&gpu, size, wgpu::TextureFormat::Rgba16Float);
+            let mut encoder = gpu.device.create_command_encoder(&Default::default());
+            match background {
+                Some(b) => compositor.encode_layers(&gpu.device, &mut encoder, &target, b, &layers),
+                None => {
+                    compositor.encode_picture_layers(&gpu.device, &mut encoder, &target, &layers)
+                }
+            }
+            stored(&gpu, &target, encoder)
+        };
+        for background in [Some([30, 60, 90]), None] {
+            let (a, b) = (
+                render(&blended, background),
+                render(&round_trip, background),
+            );
+            let differing = a
+                .iter()
+                .zip(&b)
+                .filter(|(x, y)| x.to_bits() != y.to_bits())
+                .count();
+            let worst = a
+                .iter()
+                .zip(&b)
+                .map(|(x, y)| (x - y).abs())
+                .fold(0.0f32, f32::max);
+            assert_eq!(
+                differing,
+                0,
+                "{background:?}: {differing} of {} channels differ, by up to {worst}",
+                a.len()
+            );
+        }
+    }
+
+    #[test]
+    fn super_whites_survive_both_compositing_paths_in_float32_only() {
+        let gpu = Gpu::new(true).expect("the GPU");
+        let size = (4, 1);
+        let flat = |format: wgpu::TextureFormat, value: f32| {
+            let t = gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("flat picture"),
+                size: wgpu::Extent3d {
+                    width: size.0,
+                    height: size.1,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            let texel: Vec<u8> = if format == wgpu::TextureFormat::Rgba32Float {
+                [value, value, value, 1.0]
+                    .iter()
+                    .flat_map(|c| c.to_le_bytes())
+                    .collect()
+            } else {
+                [value, value, value, 1.0]
+                    .iter()
+                    .flat_map(|c| f32_to_f16_bits(*c).to_le_bytes())
+                    .collect()
+            };
+            let bytes = texel.repeat((size.0 * size.1) as usize);
+            gpu.queue.write_texture(
+                t.as_image_copy(),
+                &bytes,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(size.0 * texel.len() as u32),
+                    rows_per_image: Some(size.1),
+                },
+                t.size(),
+            );
+            Picture::from_view(t.create_view(&Default::default()))
+        };
+        let half = LayerPlacement {
+            opacity: 0.5,
+            ..whole(size)
+        };
+        let dodge = LayerPlacement {
+            blend_mode: blend_index("linear-dodge").unwrap(),
+            ..whole(size)
+        };
+        // Grey, a 4.0 layer at half opacity over it (2.25), a 0.25 layer in Linear Dodge (2.5 unclamped, 1.0 clamped),
+        // the 4.0 layer at half opacity again: normal runs before and after a mode that reads the accumulator.
+        for (format, working, dodged) in [
+            (
+                wgpu::TextureFormat::Rgba32Float,
+                WorkingFormat::Float32,
+                2.5,
+            ),
+            (
+                wgpu::TextureFormat::Rgba16Float,
+                WorkingFormat::Float16,
+                1.0,
+            ),
+        ] {
+            let top = 0.5 * 4.0 + 0.5 * dodged;
+            let (grey, white, quarter) = (flat(format, 0.5), flat(format, 4.0), flat(format, 0.25));
+            let blended = Compositor::new(&gpu.device, format, working);
+            assert!(
+                blended.over.is_some(),
+                "the accumulator blends on this device"
+            );
+            let round_trip = Compositor::new(&gpu.device, format, working).without_blending();
+            for (path, compositor) in [("in place", &blended), ("round trip", &round_trip)] {
+                let draw = |layers: &[(LayerPlacement, &Picture, Option<&Picture>)]| {
+                    let target = canvas(&gpu, size, format);
+                    let mut encoder = gpu.device.create_command_encoder(&Default::default());
+                    compositor.encode_picture_layers(&gpu.device, &mut encoder, &target, layers);
+                    stored(&gpu, &target, encoder)[..4].to_vec()
+                };
+                let over = draw(&[(whole(size), &grey, None), (half.clone(), &white, None)]);
+                assert_eq!(
+                    over,
+                    [2.25, 2.25, 2.25, 1.0],
+                    "{working:?} {path}: 4.0 at half over grey"
+                );
+                let all = draw(&[
+                    (whole(size), &grey, None),
+                    (half.clone(), &white, None),
+                    (dodge.clone(), &quarter, None),
+                    (half.clone(), &white, None),
+                ]);
+                assert!(
+                    all[..3].iter().all(|c| (c - top).abs() <= 1e-5) && all[3] == 1.0,
+                    "{working:?} {path}: {all:?}, want {top} (Linear Dodge giving {dodged})"
+                );
+            }
+        }
     }
 
     fn f32_to_f16_bits(v: f32) -> u16 {
@@ -1509,7 +1885,7 @@ mod tests {
 
     fn composite_pair_f32(gpu: &Gpu, base_px: [f32; 4], top_px: [f32; 4], mode: &str) -> [f32; 4] {
         let format = wgpu::TextureFormat::Rgba16Float;
-        let compositor = Compositor::new(&gpu.device, format);
+        let compositor = Compositor::new(&gpu.device, format, WorkingFormat::Float16);
         let base_tex = picture_f16(gpu, (2, 2), &[base_px; 4]);
         let top_tex = picture_f16(gpu, (2, 2), &[top_px; 4]);
         let base_pic = Picture::from_view(base_tex.create_view(&Default::default()));
@@ -1536,7 +1912,7 @@ mod tests {
         let size = (16, 16);
         let count = (size.0 * size.1) as usize;
         let format = wgpu::TextureFormat::Rgba32Float;
-        let compositor = Compositor::new(&gpu.device, format);
+        let compositor = Compositor::new(&gpu.device, format, WorkingFormat::Float16);
         let black = picture(&gpu, size, &[0u8, 0, 0, 255].repeat(count));
         let white = picture(&gpu, size, &[255u8, 255, 255, 255].repeat(count));
         let black_view = Picture::from_view(black.create_view(&Default::default()));
@@ -1714,6 +2090,67 @@ mod tests {
                 v.is_finite(),
                 "Luminosity HDR channel {c} produced non-finite {v}"
             );
+        }
+    }
+
+    #[test]
+    fn the_four_track_matte_modes_match_the_cpu_oracle_within_one_lsb() {
+        use editor_types::layer::TrackMatteMode;
+        let gpu = Gpu::new(true).expect("the GPU");
+        let size = (16u32, 16u32);
+        let n = (size.0 * size.1) as usize;
+        // The layer: every colour and alpha step; the matte: a luma ramp across, an alpha ramp down, tinted.
+        let layer: Vec<u8> = (0..n)
+            .flat_map(|i| {
+                let i = i as u32;
+                [
+                    (i * 37 % 256) as u8,
+                    (i * 11 % 256) as u8,
+                    (255 - i % 256) as u8,
+                    (i * 53 % 256) as u8,
+                ]
+            })
+            .collect();
+        let matte: Vec<u8> = (0..n)
+            .flat_map(|i| {
+                let (x, y) = (i as u32 % size.0, i as u32 / size.0);
+                let v = (x * 17) as u8;
+                [v, v.saturating_add(9), v / 2, (y * 17) as u8]
+            })
+            .collect();
+        let layer_pic =
+            Picture::from_view(picture(&gpu, size, &layer).create_view(&Default::default()));
+        let matte_pic =
+            Picture::from_view(picture(&gpu, size, &matte).create_view(&Default::default()));
+        let format = wgpu::TextureFormat::Rgba16Float;
+        let compositor = Compositor::new(&gpu.device, format, WorkingFormat::Float16);
+        for mode in TrackMatteMode::ALL {
+            let target = canvas(&gpu, size, format);
+            let mut encoder = gpu.device.create_command_encoder(&Default::default());
+            compositor.encode_track_matte(
+                &gpu.device,
+                &mut encoder,
+                &target,
+                (&layer_pic, &matte_pic),
+                mode,
+            );
+            let got = stored(&gpu, &target, encoder);
+            let mut worst = 0.0f64;
+            for i in 0..n {
+                let c = |k: usize| f64::from(layer[i * 4 + k]) / 255.0;
+                let m = |k: usize| f32::from(matte[i * 4 + k]) / 255.0;
+                let a = c(3) * f64::from(mode.factor([m(0), m(1), m(2)], m(3)));
+                let want = if a <= 0.0 {
+                    [0.0; 4]
+                } else {
+                    [c(0), c(1), c(2), a]
+                };
+                for k in 0..4 {
+                    worst = worst.max((f64::from(got[i * 4 + k]) - want[k]).abs());
+                }
+            }
+            println!("{mode:?}: worst {worst:.2e}");
+            assert!(worst <= 1.0 / 255.0, "{mode:?}: {worst} from the oracle");
         }
     }
 }

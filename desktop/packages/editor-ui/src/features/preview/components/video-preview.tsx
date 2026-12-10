@@ -1,7 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { VideoViewport, type Presented } from '@/VideoViewport'
 import { useEditorExtensions } from '@/extensions'
-import type { HostBridge, StreamInfo } from '@editor/host-bridge'
+import type { EditorCommand, HostBridge, SessionDelta, StreamInfo } from '@editor/host-bridge'
 import { EDITOR_LAYOUT_CSS_VALUES } from '@/config/editor-layout'
 import { useRafDeferredValue } from '@/shared/hooks/use-raf-deferred-value'
 import { getResolvedPlaybackFrame, usePlaybackStore } from '@/shared/state/playback'
@@ -1113,6 +1113,8 @@ const PreviewBase = memo(function PreviewBase({
       __m3StartMaskEdit?: (id: string) => void
       __m3StopMaskEdit?: () => void
       __m3Seek?: (frame: number) => void
+      __m3EnterComposition?: (compositionId: string, label: string) => void
+      __m3Dispatch?: (command: EditorCommand) => Promise<SessionDelta | null>
     }
     helpers.__m3SetQuality = (q) => usePlaybackStore.getState().setPreviewQuality(q)
     helpers.__m3SetCanvasSize = (w, h) => {
@@ -1124,6 +1126,9 @@ const PreviewBase = memo(function PreviewBase({
     helpers.__m3StartMaskEdit = (id) => useMaskEditorStore.getState().startEditing(id)
     helpers.__m3StopMaskEdit = () => useMaskEditorStore.getState().stopEditing()
     helpers.__m3Seek = (frame) => usePlaybackStore.getState().setCurrentFrame(frame)
+    helpers.__m3EnterComposition = (compositionId, label) =>
+      useCompositionNavigationStore.getState().enterComposition(compositionId, label)
+    helpers.__m3Dispatch = (command) => useSessionStore.getState().dispatchCommand(command)
     const stores = [
       useItemsStore,
       useKeyframesStore,

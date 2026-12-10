@@ -19,7 +19,6 @@ export {
   resolveAnimatedTransform,
   getShapeAnimatableBaseValue,
   resolveAnimatedShapeItem,
-  resolveExpressionReferenceValue,
   captureAnimationFromItem,
   getPresetCompatibility,
   buildBakeMotionPlan,

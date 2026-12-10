@@ -10,7 +10,8 @@ pub use types::{
     AdjustmentLayer, AutoOrientMode, ClipLook, Composition, Content, Controller, Draw,
     EmbeddedAudio, Layer, LayerStyle, MaskBooleanMode, MaskLayer, MaskShapeKind, MaskVertex,
     MetadataValue, MotionBlurSpec, Project, ShadowPiece, ShadowRange, StabilizationSettings,
-    Timeline, Transform3D, TransitionDraw, TriangleDirection,
+    Timeline, TrackMatte, TrackMatteMode, Transform3D, TransitionDraw, TriangleDirection,
+    WorkingFormat,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -51,6 +52,17 @@ impl Project {
 
     pub fn to_json(&self) -> Result<String, ProjectError> {
         io::serialize_project(self)
+    }
+
+    /// The project as it draws: Motion Graphics Template instances expanded into their own
+    /// compositions (`template::expand`). Every renderer reads projects through this.
+    pub fn for_render(self) -> Self {
+        crate::template::expand(&self).unwrap_or(self)
+    }
+
+    /// `parse` then `for_render`.
+    pub fn parse_for_render(json: &str) -> Result<Self, ProjectError> {
+        Self::parse(json).map(Self::for_render)
     }
 
     /// Return a project projection scoped to either the root timeline (`None`) or the named
@@ -391,6 +403,9 @@ impl Project {
             self.height.hash(h);
             self.fps.to_bits().hash(h);
             self.background.hash(h);
+            if self.working_format != WorkingFormat::Float16 {
+                self.working_format.hash(h);
+            }
             comps_hash.hash(h);
             tracks_hash.hash(h);
         });

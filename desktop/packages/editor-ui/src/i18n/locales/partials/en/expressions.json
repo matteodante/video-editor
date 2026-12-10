@@ -1,0 +1,402 @@
+{
+  "expressions": {
+    "editor": {
+      "region": "{{property}} expression editor",
+      "title": "{{property}} expression",
+      "language": "After Effects",
+      "enabled": "Enabled",
+      "disabled": "Disabled",
+      "remove": "Remove",
+      "cancel": "Cancel",
+      "apply": "Apply",
+      "preValue": "Pre-expression",
+      "postValue": "Post-expression",
+      "sourceLabel": "{{property}} expression source",
+      "applyHint": "Ctrl/Cmd+Enter to apply",
+      "checking": "Checking…",
+      "pickProperty": "Pick property",
+      "choosingProperty": "Choose property…",
+      "pickHint": "Click, then choose a highlighted property; or drag directly",
+      "pickLabel": "Pick a reference property for {{property}}",
+      "pickStatus": "Click a highlighted row · Esc to cancel",
+      "syntax": "Syntax",
+      "openGuide": "Open expression syntax guide",
+      "closeGuide": "Close expression syntax guide",
+      "guide": "Expression syntax guide",
+      "presets": "Presets…",
+      "presetsLabel": "Expression presets"
+    },
+    "diagnostic": {
+      "compile": "Syntax error",
+      "runtime": "Runtime error, keyframed value kept",
+      "location": "line {{line}}, column {{column}}"
+    },
+    "controls": {
+      "title": "Expression Controls",
+      "empty": "No Expression Controls on this layer.",
+      "add": "Add control",
+      "kindLabel": "Control type",
+      "rename": "Rename {{name}}",
+      "remove": "Remove {{name}}",
+      "value": "{{name}} value",
+      "valueLabel": "Value",
+      "noLayer": "None",
+      "missingLayer": "Missing layer",
+      "kinds": {
+        "slider": "Slider Control",
+        "angle": "Angle Control",
+        "point": "Point Control",
+        "point3d": "3D Point Control",
+        "checkbox": "Checkbox Control",
+        "color": "Color Control",
+        "layer": "Layer Control"
+      },
+      "errors": {
+        "commandFailed": "The Expression Control could not be changed"
+      }
+    },
+    "presets": {
+      "groups": {
+        "adjust": "Adjust",
+        "motion": "Motion",
+        "timing": "Timing"
+      },
+      "items": {
+        "scalar": {
+          "add50": {
+            "label": "Add 50",
+            "description": "Add a fixed offset."
+          },
+          "subtract50": {
+            "label": "Subtract 50",
+            "description": "Subtract a fixed offset."
+          },
+          "double": {
+            "label": "Double",
+            "description": "Double the authored value."
+          },
+          "half": {
+            "label": "Half",
+            "description": "Halve the authored value."
+          },
+          "clamp0To100": {
+            "label": "Clamp 0–100",
+            "description": "Keep the result between 0 and 100."
+          },
+          "gentleOscillation": {
+            "label": "Gentle oscillation",
+            "description": "Move smoothly around the authored value once per second."
+          },
+          "fastOscillation": {
+            "label": "Fast oscillation",
+            "description": "A smaller two-cycle-per-second oscillation."
+          },
+          "positiveBounce": {
+            "label": "Positive bounce",
+            "description": "Bounce above the authored value."
+          },
+          "increaseOverTime": {
+            "label": "Increase over time",
+            "description": "Add 20 units per second."
+          },
+          "increaseByFrame": {
+            "label": "Increase by frame",
+            "description": "Add two units for each composition frame."
+          },
+          "blendToward100": {
+            "label": "Blend toward 100",
+            "description": "Blend toward 100 during the first two seconds."
+          }
+        },
+        "position": {
+          "offsetRight": {
+            "label": "Offset right",
+            "description": "Move {{px}} px right."
+          },
+          "offsetDown": {
+            "label": "Offset down",
+            "description": "Move {{px}} px down."
+          },
+          "horizontalDrift": {
+            "label": "Horizontal drift",
+            "description": "Drift left and right once per second."
+          },
+          "verticalBob": {
+            "label": "Vertical bob",
+            "description": "Bob vertically once per second."
+          },
+          "circularOrbit": {
+            "label": "Circular orbit",
+            "description": "Orbit around the authored position."
+          },
+          "ellipticalOrbit": {
+            "label": "Elliptical orbit",
+            "description": "Follow a wide elliptical orbit."
+          },
+          "positiveBounce": {
+            "label": "Positive bounce",
+            "description": "Bounce downward from the authored position."
+          },
+          "glideTowardOrigin": {
+            "label": "Glide toward origin",
+            "description": "Glide to the composition's top-left corner over two seconds."
+          }
+        },
+        "scale": {
+          "enlarge10": {
+            "label": "Enlarge 10%",
+            "description": "Scale both axes up by 10%."
+          },
+          "shrink10": {
+            "label": "Shrink 10%",
+            "description": "Scale both axes down by 10%."
+          },
+          "resetTo100": {
+            "label": "Reset to 100%",
+            "description": "Return both axes to 100%."
+          },
+          "gentleBreathe": {
+            "label": "Gentle breathe",
+            "description": "A subtle one-cycle-per-second scale pulse."
+          },
+          "strongPulse": {
+            "label": "Strong pulse",
+            "description": "A pronounced scale pulse."
+          },
+          "positivePulse": {
+            "label": "Positive pulse",
+            "description": "Pulse above the authored scale without shrinking."
+          },
+          "alternatingAxes": {
+            "label": "Alternating axes",
+            "description": "Alternate the X and Y scale axes."
+          },
+          "growOverTime": {
+            "label": "Grow over time",
+            "description": "Grow by 5% of the authored scale per second."
+          },
+          "settleToward100": {
+            "label": "Settle toward 100%",
+            "description": "Blend both axes toward 100% over two seconds."
+          }
+        },
+        "rotation": {
+          "quarterTurn": {
+            "label": "Quarter turn",
+            "description": "Add 90 degrees."
+          },
+          "halfTurn": {
+            "label": "Half turn",
+            "description": "Add 180 degrees."
+          },
+          "reverse": {
+            "label": "Reverse",
+            "description": "Reverse the authored angle."
+          },
+          "clockwiseSpin": {
+            "label": "Clockwise spin",
+            "description": "Rotate clockwise at 45° per second."
+          },
+          "fastSpin": {
+            "label": "Fast spin",
+            "description": "Rotate clockwise at 180° per second."
+          },
+          "counterClockwise": {
+            "label": "Counter-clockwise",
+            "description": "Rotate counter-clockwise at 45° per second."
+          },
+          "gentleSwing": {
+            "label": "Gentle swing",
+            "description": "Swing 15° around the authored angle."
+          },
+          "fastWobble": {
+            "label": "Fast wobble",
+            "description": "A small three-cycle-per-second wobble."
+          },
+          "rotateByFrame": {
+            "label": "Rotate by frame",
+            "description": "Add two degrees per composition frame."
+          }
+        },
+        "opacity": {
+          "halfOpacity": {
+            "label": "Half opacity",
+            "description": "Halve the authored opacity."
+          },
+          "invertOpacity": {
+            "label": "Invert opacity",
+            "description": "Invert the opacity (0–100)."
+          },
+          "clampValidRange": {
+            "label": "Clamp valid range",
+            "description": "Keep opacity between 0 and 100."
+          },
+          "gentlePulse": {
+            "label": "Gentle pulse",
+            "description": "Pulse opacity gently once per second."
+          },
+          "strongPulse": {
+            "label": "Strong pulse",
+            "description": "Pulse opacity strongly once per second."
+          },
+          "softBlink": {
+            "label": "Soft blink",
+            "description": "Fade between transparent and opaque every two seconds."
+          },
+          "rapidBlink": {
+            "label": "Rapid blink",
+            "description": "Fade rapidly between transparent and opaque."
+          },
+          "fadeOut": {
+            "label": "Fade out",
+            "description": "Reduce opacity by 25 per second."
+          },
+          "fadeIn": {
+            "label": "Fade in",
+            "description": "Increase opacity by 25 per second."
+          }
+        },
+        "percent": {
+          "clamp0To100": {
+            "label": "Clamp 0–100",
+            "description": "Keep the value in a percentage-like range."
+          },
+          "half": {
+            "label": "Half",
+            "description": "Halve the authored value."
+          },
+          "gentlePulse": {
+            "label": "Gentle pulse",
+            "description": "Pulse within the 0–100 range."
+          },
+          "fullPingPong": {
+            "label": "Full ping-pong",
+            "description": "Travel smoothly between 0 and 100."
+          },
+          "revealOverTime": {
+            "label": "Reveal over time",
+            "description": "Increase by 20 per second, capped at 100."
+          }
+        },
+        "offset": {
+          "quarterTurn": {
+            "label": "Quarter turn",
+            "description": "Add a 90° path offset."
+          },
+          "continuousSpin": {
+            "label": "Continuous spin",
+            "description": "Rotate the path offset at 90° per second."
+          },
+          "fastSpin": {
+            "label": "Fast spin",
+            "description": "Rotate the path offset once per second."
+          },
+          "gentleSwing": {
+            "label": "Gentle swing",
+            "description": "Swing the path offset by 45°."
+          }
+        }
+      }
+    },
+    "guide": {
+      "sections": {
+        "basics": "Basics",
+        "functions": "Functions",
+        "references": "References",
+        "errors": "Errors",
+        "recipes": "Recipes"
+      }
+    },
+    "reference": {
+      "currentValue": {
+        "title": "Current value",
+        "description": "The property value before this expression."
+      },
+      "seconds": {
+        "title": "Seconds",
+        "description": "Composition time in seconds."
+      },
+      "frame": {
+        "title": "Frame",
+        "description": "The current composition frame."
+      },
+      "arithmetic": {
+        "title": "Arithmetic",
+        "description": "Combine scalar or matching vector values."
+      },
+      "vector": {
+        "title": "Vector",
+        "description": "A two-axis value for Position, Scale, or Anchor; read one axis with value[0]."
+      },
+      "sineCosine": {
+        "title": "Sine / cosine",
+        "description": "Smooth repeating motion. One cycle is 2 * Math.PI radians."
+      },
+      "absolute": {
+        "title": "Absolute",
+        "description": "Turn negative values positive; useful for bounces."
+      },
+      "minMax": {
+        "title": "Minimum / maximum",
+        "description": "Choose the lower or higher value."
+      },
+      "clamp": {
+        "title": "Clamp",
+        "description": "Keep a result inside a range."
+      },
+      "interpolate": {
+        "title": "Interpolate",
+        "description": "Map t from tMin–tMax onto from–to; ease() does the same with smoothing."
+      },
+      "wiggle": {
+        "title": "Wiggle",
+        "description": "Random motion around the value: freq wiggles per second, amp in property units."
+      },
+      "propertyReference": {
+        "title": "Property reference",
+        "description": "Read a compatible property from a layer."
+      },
+      "layerByName": {
+        "title": "Layer by name",
+        "description": "Read another layer's property the After Effects way."
+      },
+      "expressionControl": {
+        "title": "Expression Control",
+        "description": "Read an Expression Control of this layer by name."
+      },
+      "pickProperty": {
+        "title": "Pick property",
+        "description": "Click the picker, then choose a highlighted property row."
+      },
+      "addOffset": {
+        "title": "Add an offset",
+        "description": "References can participate in normal arithmetic."
+      },
+      "valueTypes": {
+        "title": "Value types",
+        "description": "References must return the same value shape as the target."
+      },
+      "wrongValueType": {
+        "title": "Wrong value type",
+        "description": "A scalar property cannot return a vector, and vice versa."
+      },
+      "unavailableReference": {
+        "title": "Unavailable reference",
+        "description": "The referenced layer or property no longer exists."
+      },
+      "runtimeError": {
+        "title": "Runtime error",
+        "description": "The property keeps its keyframed value; the error shows under the source."
+      },
+      "unknownName": {
+        "title": "Unknown name",
+        "description": "Math functions live on Math: write Math.sin(time)."
+      },
+      "syntaxError": {
+        "title": "Syntax error",
+        "syntax": "Apply disabled",
+        "description": "The line, column and range of the error are marked; fix it or Cancel."
+      }
+    }
+  }
+}

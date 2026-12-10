@@ -412,6 +412,7 @@ export type EditorCommand =
       readonly fps?: number | null
       readonly background?: readonly [number, number, number] | null
       readonly master_bus_db?: number | null
+      readonly working_format?: 'float16' | 'float32' | null
     }
   | { readonly op: 'setMediaPath'; readonly media_id: string; readonly path: string }
   | { readonly op: 'removeMediaPath'; readonly media_id: string }
@@ -468,6 +469,37 @@ export type EditorCommand =
       readonly item_id: string
       readonly targets: readonly ChannelTargetCommand[]
     }
+  | {
+      /** Adds or replaces an Expression Control on a layer; `value` is a number, a point, a `#rrggbb` colour, a boolean or a layer id. */
+      readonly op: 'setExpressionControl'
+      readonly composition_id?: string | null
+      readonly item_id: string
+      readonly control_id: string
+      readonly name?: string | null
+      readonly kind: ExpressionControlKindName
+      readonly value: TemplateControlValue
+    }
+  | {
+      readonly op: 'removeExpressionControl'
+      readonly composition_id?: string | null
+      readonly item_id: string
+      readonly control_id: string
+    }
+  | {
+      /** Replaces a composition's promoted template controls. */
+      readonly op: 'setCompositionControls'
+      readonly composition_id: string
+      readonly controls: readonly PromotedControlCommand[]
+    }
+  | {
+      /** Sets one template control's value on a composition layer; `null` shows the template's own. */
+      readonly op: 'setCompositionControlOverride'
+      readonly composition_id?: string | null
+      readonly item_id: string
+      readonly control_id: string
+      readonly value: TemplateControlValue | null
+    }
+  | { readonly op: 'importTemplatePackage'; readonly package_json: string }
   | (EditCommandFields & {
       readonly op: 'insertEdit'
       readonly sync_locked_track_ids?: readonly string[]
@@ -522,6 +554,48 @@ export type EditorCommand =
 
 export type AutomationLaneName = 'volume' | 'pan'
 
+/** Where an expression went wrong: 1-based line and column, and the UTF-16 range `[start, end)` of the source. */
+export interface ExpressionDiagnostic {
+  readonly message: string
+  readonly line: number
+  readonly column: number
+  readonly start: number
+  readonly end: number
+}
+
+/** A property value as the session reports it: a number, a point or colour list, a string or a boolean. */
+export type ExpressionReportValue = number | readonly number[] | string | boolean
+
+export interface ExpressionReport {
+  readonly pre: ExpressionReportValue
+  readonly value: ExpressionReportValue
+  readonly error: ExpressionDiagnostic | null
+}
+
+export type ExpressionControlKindName =
+  | 'slider'
+  | 'point'
+  | 'point3d'
+  | 'angle'
+  | 'checkbox'
+  | 'color'
+  | 'layer'
+
+/** A template or Expression Control value as project JSON writes it. */
+export type TemplateControlValue = string | number | boolean | readonly number[]
+
+/**
+ * A promoted control: `property` is `text.text`, `text.color`, `shape.fillColor`, `shape.strokeColor`
+ * or `control:<kind>:<control id>`; a missing `defaultValue` takes the property's current value.
+ */
+export interface PromotedControlCommand {
+  readonly id: string
+  readonly name?: string
+  readonly targetItemId: string
+  readonly property: string
+  readonly defaultValue?: TemplateControlValue
+}
+
 export interface AutomationPointCommand {
   readonly frame: number
   readonly value: number
@@ -566,6 +640,21 @@ export interface SessionBridge {
   recoverJournal(journalPath: string, media?: Record<string, string>): Promise<number>
   discardJournal(journalPath: string): Promise<boolean>
   closeSession?(): Promise<void>
+  /** Compiles an After Effects expression without applying it: its syntax error, or `null`. */
+  checkExpression?(source: string): Promise<ExpressionDiagnostic | null>
+  /**
+   * What the expression on `property` of `itemId` gives at `frame` (the composition's own frames): the
+   * value before and after it and the error that made it fall back. `null` when the property has no
+   * expression. Expressions are evaluated only here, in the Rust session.
+   */
+  expressionReport?(
+    itemId: string,
+    property: string,
+    frame: number,
+    compositionId?: string | null,
+  ): Promise<ExpressionReport | null>
+  /** A Motion Graphics Template package of a composition, as `importTemplatePackage` reads it. */
+  templatePackage?(compositionId: string, name: string): Promise<string>
   onDelta(listener: (delta: SessionDelta) => void): () => void
   onRecovered?(listener: (event: SessionRecoveredEvent) => void): () => void
 }

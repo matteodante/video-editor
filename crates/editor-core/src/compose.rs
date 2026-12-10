@@ -4,10 +4,10 @@ use crate::graph;
 use crate::keyframes::{ItemKeyframes, animated_crop, interpolate, interpolate_path};
 use crate::outline::{self, ShapeBox, ShapeTransform, Tessellation};
 use crate::project::{
-    Composition, Content, Layer, MaskLayer, MaskShapeKind, Project, ProjectError, Timeline,
-    TransitionDraw,
+    Composition, Content, Layer, MaskBooleanMode, MaskLayer, MaskShapeKind, Project, ProjectError,
+    Timeline, TransitionDraw,
 };
-use crate::shape::{ShapeStyle, animated_shape, shape_paint_with_flip};
+use crate::shape::{ShapeStyle, shape_paint_with_flip};
 use crate::text::{Measurer, TextLayout, TextShadow, TextStyle, fitted_height, layout};
 use crate::time::timeline_to_source_frames;
 use crate::transforms::{
@@ -17,7 +17,7 @@ use crate::transforms::{
 use editor_types::compose::{
     LayerPlacement, MAX_MASKS, MaskCoverage, MaskSet, MaskShape, PinMesh, RoundedClip,
 };
-use editor_types::property::PropertyId;
+use editor_types::property::{PropertyId, PropertyValue};
 
 pub fn mask_shape(
     mask: &MaskLayer,
@@ -131,6 +131,8 @@ fn mask_shape_with_shape(
                 opacity as f32
             },
             feather: 0.0,
+            mode: mask.boolean_mode,
+            expansion: 0.0,
         };
     }
     let path = outline::mask_path_with_transform(
@@ -180,15 +182,35 @@ fn mask_shape_with_shape(
         invert: mask.invert,
         opacity: opacity as f32,
         feather: (mask.feather * uniform) as f32,
+        mode: mask.boolean_mode,
+        expansion: (mask.expansion * uniform) as f32,
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+/// A composition's timeline as it draws: canvas pixels, logical size and frame rate, with the
+/// project it belongs to (`comp: None` is the root timeline) and the measurer expressions lay
+/// text out with for `sourceRectAtTime()`.
+#[derive(Clone, Copy)]
 pub struct Scene<'a> {
     pub timeline: &'a Timeline,
     pub canvas: (f64, f64),
     pub logical: (f64, f64),
     pub fps: f64,
+    pub project: &'a Project,
+    pub comp: Option<&'a str>,
+    pub measurer: Option<&'a dyn Measurer>,
+}
+
+impl std::fmt::Debug for Scene<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Scene")
+            .field("comp", &self.comp)
+            .field("canvas", &self.canvas)
+            .field("logical", &self.logical)
+            .field("fps", &self.fps)
+            .field("measured", &self.measurer.is_some())
+            .finish_non_exhaustive()
+    }
 }
 
 fn layer_source(layer: &Layer) -> Option<(f64, f64)> {
@@ -250,6 +272,16 @@ impl graph::Items for Scene<'_> {
             live,
         })
     }
+
+    fn scope(&self) -> Option<graph::Scope<'_>> {
+        Some(graph::Scope {
+            project: self.project,
+            comp: self.comp,
+            timeline: self.timeline,
+            logical: self.logical,
+            measurer: self.measurer,
+        })
+    }
 }
 
 impl<'a> Scene<'a> {
@@ -260,7 +292,34 @@ impl<'a> Scene<'a> {
             canvas: size,
             logical: size,
             fps: project.fps,
+            project,
+            comp: None,
+            measurer: None,
         }
+    }
+
+    /// The composition `id` at its own size, as an expression in another composition reads it.
+    pub fn composition(
+        project: &'a Project,
+        id: &str,
+        measurer: Option<&'a dyn Measurer>,
+    ) -> Option<Self> {
+        let (id, composition) = project.compositions.get_key_value(id)?;
+        let size = (composition.width, composition.height);
+        Some(Scene {
+            timeline: &composition.timeline,
+            canvas: size,
+            logical: size,
+            fps: composition.fps,
+            project,
+            comp: Some(id.as_str()),
+            measurer,
+        })
+    }
+
+    /// This scene with a text measurer, so expressions can call `sourceRectAtTime()`.
+    pub fn measured(self, measurer: Option<&'a dyn Measurer>) -> Self {
+        Scene { measurer, ..self }
     }
 
     pub fn root_at(project: &'a Project, size: (u32, u32)) -> Self {
@@ -321,7 +380,8 @@ impl<'a> Scene<'a> {
         else {
             return None;
         };
-        let composition: &Composition = project.compositions.get(id)?;
+        let (id, composition): (&'a String, &'a Composition) =
+            project.compositions.get_key_value(id)?;
         let local = crate::timeline::precomp::nested_frame(self, layer, composition, frame)?;
         let canvas = crate::timeline::precomp::nested_canvas(
             self,
@@ -337,6 +397,9 @@ impl<'a> Scene<'a> {
                 canvas,
                 logical: (*width, *height),
                 fps: composition.fps,
+                project,
+                comp: Some(id.as_str()),
+                measurer: self.measurer,
             },
             local,
         ))
@@ -381,7 +444,8 @@ pub fn mask_set_tessellated(
         };
         let mut resolved = graph::world_of(scene, &mask.id, node, frame as f64, scene.fps);
         scene.to_canvas(&mut resolved);
-        let shape = resolve_mask_shape(mask, keyframes, (frame - mask.from) as f64);
+        let relative_frame = (frame - mask.from) as f64;
+        let shape = resolve_mask_shape(mask, keyframes, relative_frame);
         *slot = mask_shape_with_shape(
             mask,
             &shape,
@@ -391,6 +455,13 @@ pub fn mask_set_tessellated(
             tessellation,
             &mut set.segments,
         );
+        if let Some(lane) = keyframes
+            .map(|k| k.lane(&PropertyId::MaskExpansion))
+            .filter(|lane| !lane.is_empty())
+        {
+            let expansion = interpolate(lane, relative_frame, mask.expansion);
+            slot.expansion = (expansion * scene.scale().2) as f32;
+        }
     }
     set.count = over.len() as u32;
     Ok(set)
@@ -850,6 +921,275 @@ impl Turn {
     }
 }
 
+/// The text style a layer draws at `frame`: keyframes, then expressions on its text properties.
+pub fn text_style_at(
+    scene: &Scene,
+    layer: &Layer,
+    style: &TextStyle,
+    frame: i64,
+) -> Result<TextStyle, String> {
+    graph::text_style(scene, layer, style, frame as f64, scene.fps)
+}
+
+/// A layer's effects at `frame` with expressions applied to their parameters.
+pub fn express_effects(
+    scene: &Scene,
+    layer: &Layer,
+    effects: &mut [crate::effects::Effect],
+    frame: i64,
+) {
+    graph::expressed_effects(scene, &layer.id, effects, frame as f64, scene.fps);
+}
+
+pub fn is_text_property(p: &PropertyId) -> bool {
+    matches!(
+        p,
+        PropertyId::SourceText
+            | PropertyId::TextColor
+            | PropertyId::FontSize
+            | PropertyId::LineHeight
+            | PropertyId::TextPadding
+            | PropertyId::BackgroundRadius
+            | PropertyId::TextShadowOffsetX
+            | PropertyId::TextShadowOffsetY
+            | PropertyId::TextShadowBlur
+            | PropertyId::StrokeWidth
+    )
+}
+
+pub fn is_shape_property(p: &PropertyId) -> bool {
+    matches!(
+        p,
+        PropertyId::FillColor
+            | PropertyId::StrokeColor
+            | PropertyId::StrokeWidth
+            | PropertyId::TrimPathStart
+            | PropertyId::TrimPathEnd
+            | PropertyId::TrimPathOffset
+            | PropertyId::TaperStartWidth
+            | PropertyId::TaperEndWidth
+            | PropertyId::TaperStartLength
+            | PropertyId::TaperEndLength
+    )
+}
+
+pub(crate) fn rgba([r, g, b]: [u8; 3]) -> PropertyValue {
+    PropertyValue::ColorRgba([
+        f32::from(r) / 255.0,
+        f32::from(g) / 255.0,
+        f32::from(b) / 255.0,
+        1.0,
+    ])
+}
+
+pub(crate) fn rgb(value: &PropertyValue) -> Option<[u8; 3]> {
+    let [r, g, b, _] = value.as_color_rgba()?;
+    let byte = |c: f32| (f64::from(c).clamp(0.0, 1.0) * 255.0).round() as u8;
+    Some([byte(r), byte(g), byte(b)])
+}
+
+fn plain_text(style: &TextStyle) -> String {
+    if style.spans.is_empty() {
+        style.text.clone()
+    } else {
+        style.spans.iter().map(|s| s.text.as_str()).collect()
+    }
+}
+
+/// A text property's value in a style (the expression's value before it runs).
+pub fn text_property(style: &TextStyle, p: &PropertyId) -> Option<PropertyValue> {
+    let shadow = style.shadow.unwrap_or(TextShadow {
+        offset_x: 0.0,
+        offset_y: 0.0,
+        blur: 0.0,
+        color: [0, 0, 0, 255],
+    });
+    Some(match p {
+        PropertyId::SourceText => PropertyValue::Text(plain_text(style)),
+        PropertyId::TextColor => rgba(style.color),
+        PropertyId::FontSize => PropertyValue::Scalar(style.font_size),
+        PropertyId::LineHeight => PropertyValue::Scalar(style.line_height),
+        PropertyId::TextPadding => PropertyValue::Scalar(style.padding),
+        PropertyId::BackgroundRadius => PropertyValue::Scalar(style.background_radius),
+        PropertyId::TextShadowOffsetX => PropertyValue::Scalar(shadow.offset_x),
+        PropertyId::TextShadowOffsetY => PropertyValue::Scalar(shadow.offset_y),
+        PropertyId::TextShadowBlur => PropertyValue::Scalar(shadow.blur),
+        PropertyId::StrokeWidth => PropertyValue::Scalar(style.stroke.map_or(0.0, |s| s.0)),
+        _ => return None,
+    })
+}
+
+/// Writes an expression's result into a style, with the same limits keyframes keep.
+pub fn set_text_property(style: &mut TextStyle, p: &PropertyId, value: &PropertyValue) {
+    if let PropertyId::SourceText = p {
+        if let Some(text) = value.as_text()
+            && text != plain_text(style)
+        {
+            // One span in the first span's look: layout draws spans, so the text needs one.
+            let look = style
+                .spans
+                .first()
+                .cloned()
+                .unwrap_or_else(|| crate::text::Span {
+                    text: String::new(),
+                    font: crate::text::Font {
+                        family: style.font_family.clone(),
+                        size: style.font_size,
+                        weight: style.font_weight,
+                        italic: false,
+                    },
+                    letter_spacing: style.letter_spacing,
+                    color: style.color,
+                    underline: style.underline,
+                    own_size: false,
+                });
+            style.text = text.to_string();
+            style.spans = vec![crate::text::Span {
+                text: text.to_string(),
+                ..look
+            }];
+        }
+        return;
+    }
+    if let PropertyId::TextColor = p {
+        if let Some(colour) = rgb(value) {
+            style.color = colour;
+            for span in &mut style.spans {
+                span.color = colour;
+            }
+        }
+        return;
+    }
+    let Some(v) = value.as_scalar() else {
+        return;
+    };
+    let mut shadow = style.shadow.unwrap_or(TextShadow {
+        offset_x: 0.0,
+        offset_y: 0.0,
+        blur: 0.0,
+        color: [0, 0, 0, 255],
+    });
+    match p {
+        PropertyId::FontSize => {
+            style.font_size = v.max(1.0);
+            for span in &mut style.spans {
+                if !span.own_size {
+                    span.font.size = style.font_size;
+                }
+            }
+        }
+        PropertyId::LineHeight => style.line_height = v.max(0.1),
+        PropertyId::TextPadding => style.padding = v.max(0.0),
+        PropertyId::BackgroundRadius => style.background_radius = v.max(0.0),
+        PropertyId::TextShadowOffsetX
+        | PropertyId::TextShadowOffsetY
+        | PropertyId::TextShadowBlur => {
+            match p {
+                PropertyId::TextShadowOffsetX => shadow.offset_x = v,
+                PropertyId::TextShadowOffsetY => shadow.offset_y = v,
+                _ => shadow.blur = v.max(0.0),
+            }
+            style.shadow = (shadow.offset_x != 0.0 || shadow.offset_y != 0.0 || shadow.blur != 0.0)
+                .then_some(shadow);
+        }
+        PropertyId::StrokeWidth => {
+            let colour = style.stroke.map_or([0x11, 0x18, 0x27], |s| s.1);
+            style.stroke = (v > 0.0).then_some((v, colour));
+        }
+        _ => {}
+    }
+}
+
+/// A shape property's value in a style.
+pub fn shape_property(style: &ShapeStyle, p: &PropertyId) -> Option<PropertyValue> {
+    Some(match p {
+        PropertyId::FillColor => rgba(style.fill_color.unwrap_or([255, 255, 255])),
+        PropertyId::StrokeColor => rgba(style.stroke_color.unwrap_or([0, 0, 0])),
+        PropertyId::StrokeWidth => PropertyValue::Scalar(style.stroke_width),
+        PropertyId::TrimPathStart => PropertyValue::Scalar(style.trim_start),
+        PropertyId::TrimPathEnd => PropertyValue::Scalar(style.trim_end),
+        PropertyId::TrimPathOffset => PropertyValue::Scalar(style.trim_offset),
+        PropertyId::TaperStartWidth => PropertyValue::Scalar(style.taper_start_width),
+        PropertyId::TaperEndWidth => PropertyValue::Scalar(style.taper_end_width),
+        PropertyId::TaperStartLength => PropertyValue::Scalar(style.taper_start_length),
+        PropertyId::TaperEndLength => PropertyValue::Scalar(style.taper_end_length),
+        _ => return None,
+    })
+}
+
+pub fn set_shape_property(style: &mut ShapeStyle, p: &PropertyId, value: &PropertyValue) {
+    match p {
+        PropertyId::FillColor => {
+            if let Some(colour) = rgb(value) {
+                style.fill_color = Some(colour);
+            }
+        }
+        PropertyId::StrokeColor => {
+            if let Some(colour) = rgb(value) {
+                style.stroke_color = Some(colour);
+            }
+        }
+        _ => {
+            let Some(v) = value.as_scalar() else {
+                return;
+            };
+            match p {
+                PropertyId::StrokeWidth => style.stroke_width = v.max(0.0),
+                PropertyId::TrimPathStart => style.trim_start = v,
+                PropertyId::TrimPathEnd => style.trim_end = v,
+                PropertyId::TrimPathOffset => style.trim_offset = v,
+                PropertyId::TaperStartWidth => style.taper_start_width = v,
+                PropertyId::TaperEndWidth => style.taper_end_width = v,
+                PropertyId::TaperStartLength => style.taper_start_length = v,
+                PropertyId::TaperEndLength => style.taper_end_length = v,
+                _ => {}
+            }
+        }
+    }
+}
+
+/// A property of a layer's static settings (an effect parameter), before keyframes.
+pub fn static_property(layer: &Layer, p: &PropertyId) -> Option<PropertyValue> {
+    match p {
+        PropertyId::Effect {
+            effect_id,
+            param_key,
+            ..
+        } => layer
+            .effects
+            .iter()
+            .find(|e| &e.id == effect_id)
+            .and_then(|e| e.params.get(param_key))
+            .and_then(graph::effect_param_value),
+        _ => None,
+    }
+}
+
+/// `sourceRectAtTime()` of a text layer: the laid-out lines' bounds in the text box, from its
+/// top-left corner, `[left, top, width, height]`, in logical (composition) units.
+pub fn text_rect(style: &TextStyle, width: f64, height: f64, m: &dyn Measurer) -> [f64; 4] {
+    let height = fitted_height(style, width, height, m);
+    let laid = layout(style, width, height, m);
+    let (Some(first), Some(last)) = (laid.lines.first(), laid.lines.last()) else {
+        return [0.0, 0.0, 0.0, 0.0];
+    };
+    let top = first.top;
+    let bottom = last.top + last.line_height;
+    let inked = laid.lines.iter().filter(|l| l.width > 0.0);
+    let left = inked
+        .clone()
+        .map(|l| l.start_x)
+        .fold(f64::INFINITY, f64::min);
+    let right = inked
+        .map(|l| l.start_x + l.width)
+        .fold(f64::NEG_INFINITY, f64::max);
+    if left.is_finite() && right.is_finite() {
+        [left, top, right - left, bottom - top]
+    } else {
+        [first.start_x, top, 0.0, bottom - top]
+    }
+}
+
 pub fn animated_text(
     style: &TextStyle,
     keyframes: Option<&ItemKeyframes>,
@@ -1096,6 +1436,8 @@ fn text_frame_inner(
                 invert: false,
                 opacity: 1.0,
                 feather: 0.0,
+                mode: MaskBooleanMode::Intersect,
+                expansion: 0.0,
             };
             masks.count += 1;
             [0.0, 0.0, w, h]
@@ -1187,11 +1529,7 @@ fn shape_frame_inner(
         )
     };
     let (_, _, uniform) = scene.scale();
-    let animated = animated_shape(
-        style,
-        scene.timeline.keyframes(&layer.id),
-        (frame - layer.from) as f64,
-    );
+    let animated = graph::shape_style(scene, layer, style, frame as f64, scene.fps);
     let paint = shape_paint_with_flip(
         &animated,
         &resolved,
@@ -1380,6 +1718,44 @@ mod tests {
         }
         assert_eq!(mip_level(pic, (100.0, 180.0)), 0);
         assert_eq!(mip_level(pic, (0.0, 0.0)), 0);
+    }
+
+    #[test]
+    fn a_masks_mode_and_keyframed_expansion_reach_the_mask_set_in_canvas_pixels() {
+        let p = |keyframes: &str| {
+            Project::parse(&format!(
+                r##"{{"schemaVersion": "2.1", "metadata": {{"width": 320, "height": 180, "fps": 24}},
+                  "timeline": {{"tracks": [{{"id": "m", "kind": "video", "order": 0, "items": []}},
+                                          {{"id": "t", "kind": "video", "order": 1, "items": []}}],
+                    "items": [{{"id": "a", "trackId": "t", "from": 0, "durationInFrames": 20, "type": "image",
+                        "mediaId": "m", "sourceWidth": 320, "sourceHeight": 180}},
+                      {{"id": "k", "trackId": "m", "from": 0, "durationInFrames": 20, "type": "shape",
+                        "shapeType": "ellipse", "fillColor": "#ffffff", "isMask": true, "maskType": "alpha",
+                        "maskMode": "subtract", "maskExpansion": 4,
+                        "transform": {{"x": 0, "y": 0, "width": 100, "height": 60, "rotation": 0, "opacity": 1}}}}],
+                    "transitions": [], "keyframes": [{keyframes}], "compositions": []}}}}"##
+            ))
+            .unwrap()
+        };
+        let at = |p: &Project, size: (u32, u32), frame: i64| {
+            let set = mask_set(&Scene::root_at(p, size), &p.layers()[0], frame).unwrap();
+            (set.masks[0].mode, set.masks[0].expansion)
+        };
+        let animated = p(
+            r#"{"itemId": "k", "lanes": [{"property": "maskExpansion", "keyframes": [
+            {"id": "e0", "frame": 0, "value": -12, "easing": "linear"},
+            {"id": "e1", "frame": 10, "value": 12, "easing": "linear"}]}]}"#,
+        );
+        let full = (320, 180);
+        assert_eq!(at(&animated, full, 0), (MaskBooleanMode::Subtract, -12.0));
+        assert_eq!(at(&animated, full, 5), (MaskBooleanMode::Subtract, 0.0));
+        assert_eq!(at(&animated, full, 15), (MaskBooleanMode::Subtract, 12.0));
+        assert_eq!(
+            at(&animated, (160, 90), 0).1,
+            -6.0,
+            "it scales with the canvas"
+        );
+        assert_eq!(at(&p(""), full, 0).1, 4.0, "no lane: the base value");
     }
 
     #[test]

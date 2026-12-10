@@ -2,6 +2,7 @@ export {
   addCompositionControl,
   removeCompositionControl,
   renameCompositionControl,
+  setCompositionControlOverride,
 } from './composition-control-actions'
 export { repairCompositeCompositionEditorialLeak } from './composition-actions'
 export {

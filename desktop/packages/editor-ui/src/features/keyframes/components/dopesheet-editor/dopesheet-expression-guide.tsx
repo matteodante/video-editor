@@ -1,5 +1,6 @@
 import { ArrowLeft } from 'lucide-react'
 import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/shared/ui/cn'
 import type { DirectLinkableProperty } from '@/types/keyframe'
@@ -21,6 +22,7 @@ export function DopesheetExpressionGuide({
   onApplyPreset,
   onClose,
 }: DopesheetExpressionGuideProps) {
+  const { t } = useTranslation()
   const [activeSection, setActiveSection] = useState<ExpressionGuideSectionId>('basics')
   const presets = getExpressionPresets(property)
 
@@ -28,7 +30,7 @@ export function DopesheetExpressionGuide({
     <div
       className="flex min-h-0 flex-1 flex-col overflow-hidden rounded border border-border/70 bg-background/60"
       role="region"
-      aria-label="Expression syntax guide"
+      aria-label={t('expressions.editor.guide')}
     >
       <div className="flex h-6 flex-shrink-0 items-center border-b border-border/60 px-1">
         <Button
@@ -37,10 +39,10 @@ export function DopesheetExpressionGuide({
           size="sm"
           className="h-5 gap-1 px-1.5 text-[9px]"
           onClick={onClose}
-          aria-label="Close expression syntax guide"
+          aria-label={t('expressions.editor.closeGuide')}
         >
           <ArrowLeft className="h-2.5 w-2.5" />
-          Syntax
+          {t('expressions.editor.syntax')}
         </Button>
         <div className="ml-1 flex min-w-0 flex-1 items-center gap-0.5" role="tablist">
           {EXPRESSION_GUIDE_SECTIONS.map((section) => (
@@ -55,7 +57,7 @@ export function DopesheetExpressionGuide({
               )}
               onClick={() => setActiveSection(section.id)}
             >
-              {section.label}
+              {t(`expressions.guide.sections.${section.id}`)}
             </button>
           ))}
         </div>
@@ -66,13 +68,15 @@ export function DopesheetExpressionGuide({
           <div className="grid grid-cols-2 gap-1">
             {presets.map((preset) => (
               <button
-                key={`${preset.group}-${preset.label}`}
+                key={preset.key}
                 type="button"
                 className="min-w-0 rounded border border-border/60 bg-background/70 px-1.5 py-1 text-left hover:border-sky-500/50 hover:bg-sky-500/5"
-                title={`${preset.description}\n${preset.source}`}
+                title={`${t(`${preset.key}.description`, preset.values)}\n${preset.source}`}
                 onClick={() => onApplyPreset(preset.source)}
               >
-                <span className="block truncate text-[9px] text-foreground">{preset.label}</span>
+                <span className="block truncate text-[9px] text-foreground">
+                  {t(`${preset.key}.label`)}
+                </span>
                 <span className="block truncate font-mono text-[8px] text-muted-foreground">
                   {preset.source}
                 </span>
@@ -81,21 +85,26 @@ export function DopesheetExpressionGuide({
           </div>
         ) : (
           <div className="grid grid-cols-2 gap-1">
-            {EXPRESSION_GUIDE_ITEMS[activeSection].map((item) => (
-              <div
-                key={item.title}
-                className="min-w-0 rounded border border-border/60 bg-background/70 px-1.5 py-1"
-                title={item.description}
-              >
-                <div className="flex items-baseline gap-1">
-                  <span className="shrink-0 text-[8px] font-medium text-foreground">
-                    {item.title}
-                  </span>
-                  <code className="truncate text-[8px] text-sky-300">{item.syntax}</code>
+            {EXPRESSION_GUIDE_ITEMS[activeSection].map((item) => {
+              const description = t(`expressions.reference.${item.id}.description`)
+              return (
+                <div
+                  key={item.id}
+                  className="min-w-0 rounded border border-border/60 bg-background/70 px-1.5 py-1"
+                  title={description}
+                >
+                  <div className="flex items-baseline gap-1">
+                    <span className="shrink-0 text-[8px] font-medium text-foreground">
+                      {t(`expressions.reference.${item.id}.title`)}
+                    </span>
+                    <code className="truncate text-[8px] text-sky-300">
+                      {'syntax' in item ? item.syntax : t(item.syntaxKey)}
+                    </code>
+                  </div>
+                  <div className="truncate text-[8px] text-muted-foreground">{description}</div>
                 </div>
-                <div className="truncate text-[8px] text-muted-foreground">{item.description}</div>
-              </div>
-            ))}
+              )
+            })}
           </div>
         )}
       </div>

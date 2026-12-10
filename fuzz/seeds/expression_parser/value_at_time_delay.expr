@@ -1,0 +1,3 @@
+var delay = 0.25 * (index - 1);
+var leader = thisComp.layer("Title");
+valueAtTime(time - delay) + leader.rotation.valueAtTime(time - delay) * 0.5

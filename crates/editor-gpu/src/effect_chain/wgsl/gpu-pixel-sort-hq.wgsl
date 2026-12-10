@@ -7,7 +7,7 @@ struct PixelSortHqParams {
   width: f32, height: f32, _p0: f32, _p1: f32,
 };
 @group(0) @binding(0) var inputTex: texture_2d<f32>;
-@group(0) @binding(1) var outputTex: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(1) var outputTex: texture_storage_2d<rgba16float, write>; // float32: @group(0) @binding(1) var outputTex: texture_storage_2d<rgba32float, write>;
 @group(0) @binding(2) var<uniform> params: PixelSortHqParams;
 
 fn psInBand(l: f32) -> bool {

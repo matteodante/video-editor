@@ -206,6 +206,7 @@ fn nth_command(seq: usize, kind: usize) -> Command {
             fps: None,
             background: Some([((seq * 17) & 0xff) as u8, 32, 64]),
             master_bus_db: Some(-1.5),
+            working_format: None,
         },
         5 => Command::AddLayer {
             composition_id: None,
@@ -520,6 +521,7 @@ fn journal_replay_from_every_offset_and_truncated_tail_recovery() {
             fps: Some(60.0),
             background: Some([10, 20, 30]),
             master_bus_db: Some(-3.0),
+            working_format: None,
         },
     ];
 
@@ -630,6 +632,7 @@ impl Model for OptimisticSessionModel {
                     fps: None,
                     background: None,
                     master_bus_db: Some(f64::from(next_val)),
+                    working_format: None,
                 };
                 match sess.apply(cmd, Some(base_rev)) {
                     Ok(delta) => {
@@ -947,6 +950,7 @@ fn set_keyframe_rejects_mismatched_kind_and_set_metadata_is_atomic() {
                 fps: None,
                 background: None,
                 master_bus_db: None,
+                working_format: None,
             },
             Some(1),
         )
@@ -1053,6 +1057,39 @@ fn apply_json_patch_root_undo_preserves_subcomposition_edits() {
     let c1_layer = &session.project().compositions["c1"].timeline.layers()[0];
     assert_eq!(c1_layer.from, 12);
     assert_eq!(c1_layer.duration_in_frames, 40);
+}
+
+#[test]
+fn set_project_metadata_switches_the_working_format_and_undo_restores_it() {
+    use editor_core::commands::normalize_command_json;
+    use editor_core::project::WorkingFormat;
+    let mut session = Session::from_json(&base_project_json(), 1).unwrap();
+    assert_eq!(session.project().working_format, WorkingFormat::Float16);
+    let cmd: Command = serde_json::from_value(normalize_command_json(serde_json::json!({
+        "op": "setProjectMetadata",
+        "workingFormat": "float32"
+    })))
+    .unwrap();
+    session.apply(cmd, None).unwrap();
+    assert_eq!(session.project().working_format, WorkingFormat::Float32);
+    assert_eq!(session.project().width, 1280, "the other fields stay");
+    session.undo(None).unwrap();
+    assert_eq!(session.project().working_format, WorkingFormat::Float16);
+
+    let err = session
+        .apply(
+            Command::SetProjectMetadata {
+                width: None,
+                height: None,
+                fps: None,
+                background: None,
+                master_bus_db: None,
+                working_format: Some("float64".into()),
+            },
+            None,
+        )
+        .unwrap_err();
+    assert!(matches!(err, SessionError::Invalid { .. }));
 }
 
 // ---------------------------------------------------------------------------

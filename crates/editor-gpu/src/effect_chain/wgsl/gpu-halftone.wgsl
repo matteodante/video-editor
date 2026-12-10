@@ -474,5 +474,5 @@ fn halftoneFragment(input: VertexOutput) -> @location(0) vec4f {
 
   opacity = clamp(opacity, 0.0, 1.0) * sourceAlpha;
 
-  return vec4f(clamp(color, vec3f(0.0), vec3f(1.0)), opacity);
+  return vec4f(clamp(color, vec3f(0.0), vec3f(1.0)), opacity); // float32: return vec4f(max(color, vec3f(0.0)), opacity);
 }

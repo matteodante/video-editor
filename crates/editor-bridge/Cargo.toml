@@ -16,6 +16,7 @@ doctest = false
 
 [dependencies]
 editor-core.workspace = true
+editor-types.workspace = true
 editor-engine.workspace = true
 editor-gpu.workspace = true
 editor-media.workspace = true

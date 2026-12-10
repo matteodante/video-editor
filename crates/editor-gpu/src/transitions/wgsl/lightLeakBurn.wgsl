@@ -117,7 +117,7 @@ fn lightLeakBurnFragment(input: VertexOutput) -> @location(0) vec4f {
 
   let overexposed = 1.0 - exp(-(base.rgb + burnLight + grain) * (1.0 + hotCore * params.burn));
   let color = mix(base.rgb, overexposed, clamp((warmHalo + hotCore) * envelope, 0.0, 1.0));
-  let outRgb = clamp(color, vec3f(0.0), vec3f(1.0));
+  let outRgb = clamp(color, vec3f(0.0), vec3f(1.0)); // float32: let outRgb = max(color, vec3f(0.0));
   let emissiveAlpha = max(outRgb.r, max(outRgb.g, outRgb.b));
   let outAlpha = clamp(max(base.a, emissiveAlpha), 0.0, 1.0);
   return vec4f(outRgb, outAlpha);

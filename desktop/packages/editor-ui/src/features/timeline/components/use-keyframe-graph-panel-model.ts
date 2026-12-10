@@ -393,7 +393,6 @@ export function useKeyframeGraphPanelModel({
     transitionBlockedRanges,
     vectorBaseTransform,
     vectorResolvedTransform,
-    vectorPreExpressionTransform,
     positionDimensionsSeparated,
     vectorControlRows,
     scaleAxesConstrained,

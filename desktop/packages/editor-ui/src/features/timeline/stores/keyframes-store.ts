@@ -9,6 +9,7 @@ import type {
   KeyframeRef,
   DirectLinkableProperty,
   DirectPropertyLink,
+  ExpressionControl,
   PropertyExpression,
   Vector2,
   VectorAnimatableProperty,
@@ -208,6 +209,7 @@ function hasStoredAnimation(itemKeyframes: ItemKeyframes): boolean {
     itemKeyframes.separatedVectorProperties,
     itemKeyframes.propertyLinks,
     itemKeyframes.expressions,
+    itemKeyframes.controls,
   ]
   return nonScalarAnimation.some((entries) => entries !== undefined && entries.length > 0)
 }
@@ -1096,7 +1098,7 @@ export const useKeyframesStore = create<KeyframesState & KeyframesActions>()((se
 
       const sharedMeta: Pick<
         ItemKeyframes,
-        'animationVersion' | 'separatedVectorProperties' | 'propertyLinks' | 'expressions'
+        'animationVersion' | 'separatedVectorProperties' | 'propertyLinks' | 'expressions' | 'controls'
       > = {
         ...(source.animationVersion !== undefined && { animationVersion: source.animationVersion }),
         ...(source.separatedVectorProperties?.length && {
@@ -1107,6 +1109,9 @@ export const useKeyframesStore = create<KeyframesState & KeyframesActions>()((se
         }),
         ...(source.expressions?.length && {
           expressions: source.expressions.map((expr) => ({ ...expr })),
+        }),
+        ...(source.controls?.length && {
+          controls: source.controls.map((control) => ({ ...control })),
         }),
       }
 
@@ -1188,6 +1193,7 @@ export const useKeyframesStore = create<KeyframesState & KeyframesActions>()((se
       const separatedSet = new Set<VectorAnimatableProperty>()
       const linksByTarget = new Map<DirectLinkableProperty, DirectPropertyLink>()
       const expressionsByTarget = new Map<string, ItemKeyframes['expressions'] extends (infer E)[] | undefined ? E : never>()
+      const controlsById = new Map<string, ExpressionControl>()
       let animationVersion: typeof ANIMATION_CORE_VERSION | undefined
 
       for (const { part, entry } of existingParts) {
@@ -1231,6 +1237,9 @@ export const useKeyframesStore = create<KeyframesState & KeyframesActions>()((se
             expressionsByTarget.set(key, { ...expr })
           }
         }
+        for (const control of entry.controls ?? []) {
+          if (!controlsById.has(control.id)) controlsById.set(control.id, { ...control })
+        }
       }
 
       const mergedProperties: PropertyKeyframes[] = []
@@ -1259,6 +1268,7 @@ export const useKeyframesStore = create<KeyframesState & KeyframesActions>()((se
         ...(expressionsByTarget.size > 0 && {
           expressions: Array.from(expressionsByTarget.values()),
         }),
+        ...(controlsById.size > 0 && { controls: Array.from(controlsById.values()) }),
       }
 
       const nextKeyframes = state.keyframes

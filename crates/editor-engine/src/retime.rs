@@ -9,6 +9,7 @@ use editor_gpu::compositing::Picture;
 use editor_gpu::effects::blur::{FlowPair, GatherStep, VectorBlur, VectorSample};
 use editor_gpu::effects::flow::{FlowDetail, FlowEdges, FlowSize, GapFlow, OpticalFlow};
 use editor_gpu::pool::TexturePool;
+use editor_gpu::working::{self, WorkingFormat};
 use std::cell::RefCell;
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeSet, HashMap};
@@ -62,7 +63,7 @@ impl RetimeState {
     fn pass_pair(
         &mut self,
         device: &wgpu::Device,
-        format: wgpu::TextureFormat,
+        working: WorkingFormat,
         size: (u32, u32),
         high_detail: bool,
     ) -> &(OpticalFlow, VectorBlur) {
@@ -83,8 +84,8 @@ impl RetimeState {
             } else {
                 FlowDetail::Normal
             };
-            let flow = OpticalFlow::new(device, format, frame_size, detail);
-            let blur = VectorBlur::new(device, format, frame_size, flow.flow_size);
+            let flow = OpticalFlow::new(device, working, frame_size, detail);
+            let blur = VectorBlur::new(device, working, frame_size, flow.flow_size);
             self.passes.push((key, (flow, blur)));
         }
         let idx = self.passes.len().saturating_sub(1);
@@ -95,7 +96,7 @@ impl RetimeState {
         &mut self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
-        format: wgpu::TextureFormat,
+        working: WorkingFormat,
         key: GapCacheKey,
         first: &wgpu::Texture,
         second: &wgpu::Texture,
@@ -109,7 +110,7 @@ impl RetimeState {
         let pass_key = (key.size.0.max(1), key.size.1.max(1), key.high_detail);
         let reuse = self.spare_gaps.get_mut(&pass_key).and_then(Vec::pop);
         let gap = {
-            let (flow, _) = self.pass_pair(device, format, key.size, key.high_detail);
+            let (flow, _) = self.pass_pair(device, working, key.size, key.high_detail);
             Rc::new(flow.measure_into(device, encoder, first, second, reuse))
         };
         if self.gaps.len() >= MAX_GAP_ENTRIES {
@@ -149,6 +150,7 @@ impl RetimeState {
 }
 
 pub struct RetimePasses {
+    working: WorkingFormat,
     format: wgpu::TextureFormat,
     preview_fast_ramp: bool,
     state: RefCell<RetimeState>,
@@ -272,19 +274,20 @@ fn compact_preview_ramp_samples(samples: &[MotionBlurSample]) -> Vec<MotionBlurS
 }
 
 impl RetimePasses {
-    pub fn new(format: wgpu::TextureFormat) -> Self {
+    /// Retimes and motion-blurs pictures of the `working` format.
+    pub fn new(working: WorkingFormat) -> Self {
         Self {
-            format,
+            working,
+            format: working::texture_format(working),
             preview_fast_ramp: false,
             state: RefCell::new(RetimeState::default()),
         }
     }
 
-    pub fn for_preview(format: wgpu::TextureFormat) -> Self {
+    pub fn for_preview(working: WorkingFormat) -> Self {
         Self {
-            format,
             preview_fast_ramp: true,
-            state: RefCell::new(RetimeState::default()),
+            ..Self::new(working)
         }
     }
 
@@ -538,8 +541,8 @@ impl RetimePasses {
             };
             let gap = {
                 let mut state = self.state.borrow_mut();
-                let gap = state.get_or_measure_gap(device, encoder, self.format, gap_key, t0, t1);
-                let (flow, _) = state.pass_pair(device, self.format, size, mb.high_detail);
+                let gap = state.get_or_measure_gap(device, encoder, self.working, gap_key, t0, t1);
+                let (flow, _) = state.pass_pair(device, self.working, size, mb.high_detail);
                 flow.interpolate(
                     device,
                     encoder,
@@ -556,7 +559,7 @@ impl RetimePasses {
             if mb.shutter_degrees > 0.0 && slow_extent > 0.0 {
                 let blurred = pool.take(device, "retime-blur", size, self.format, usage);
                 let mut state = self.state.borrow_mut();
-                let (_, blur) = state.pass_pair(device, self.format, size, mb.high_detail);
+                let (_, blur) = state.pass_pair(device, self.working, size, mb.high_detail);
                 let pair = FlowPair::from(gap.as_ref());
                 let sample = VectorSample {
                     picture: interp.texture(),
@@ -647,7 +650,7 @@ impl RetimePasses {
                         high_detail: mb.high_detail,
                         stage_tag,
                     };
-                    let gap = state.get_or_measure_gap(device, encoder, self.format, key, ta, tb);
+                    let gap = state.get_or_measure_gap(device, encoder, self.working, key, ta, tb);
                     gaps.insert(first_idx, gap);
                 }
             };
@@ -665,7 +668,7 @@ impl RetimePasses {
                 }
             }
 
-            let (_, blur) = state.pass_pair(device, self.format, size, mb.high_detail);
+            let (_, blur) = state.pass_pair(device, self.working, size, mb.high_detail);
             let weight_sum: f64 = active.iter().map(|s| s.weight).sum();
             let count = active.len();
             for (i, s) in active.iter().enumerate() {
@@ -865,7 +868,7 @@ mod tests {
                 &importer,
                 HashMap::from([("m".into(), clip.clone())]),
             );
-            let compositor = Compositor::new(&gpu.device, format);
+            let compositor = Compositor::new(&gpu.device, format, WorkingFormat::Float16);
             let fetch =
                 |e: &mut wgpu::CommandEncoder, l: &str, m: &str, s: f64| videos.frame(e, l, m, s);
             let kit = VideoKit {
@@ -975,15 +978,15 @@ mod tests {
             results
         };
 
-        let preview = RetimePasses::for_preview(format);
-        let export = RetimePasses::new(format);
+        let preview = RetimePasses::for_preview(WorkingFormat::Float16);
+        let export = RetimePasses::new(WorkingFormat::Float16);
         let preview_frames = render_with(&preview, &[0, 1, 2, 14, 15, 16, 27, 28, 29]);
         let export_slowmo = render_with(&export, &[15]);
         assert!(
             preview.state.borrow().staged.len() <= MAX_STAGED_ENTRIES,
             "staged cache exceeded bound"
         );
-        let fast_only = RetimePasses::for_preview(format);
+        let fast_only = RetimePasses::for_preview(WorkingFormat::Float16);
         let _ = render_with(&fast_only, &[0, 1, 28, 29]);
         assert!(
             fast_only.state.borrow().gaps.is_empty(),

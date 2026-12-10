@@ -1,0 +1,3 @@
+posterizeTime(8);
+seedRandom(index * 7, true);
+random(-30, 30) + noise([time, index]) * 10 + gaussRandom(0, 1)

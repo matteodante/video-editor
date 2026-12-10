@@ -1,0 +1,38 @@
+{
+  "masks": {
+    "mode": "Modo de máscara",
+    "modes": {
+      "add": "Adicionar",
+      "subtract": "Subtrair",
+      "intersect": "Interseção",
+      "difference": "Diferença"
+    },
+    "expansion": "Expansão da máscara",
+    "trackMatte": {
+      "title": "Fosco de controle",
+      "layer": "Camada de fosco",
+      "none": "Nenhuma",
+      "mode": "Modo de fosco",
+      "modes": {
+        "alpha": "Fosco alfa",
+        "alphaInverted": "Fosco alfa invertido",
+        "luma": "Fosco luma",
+        "lumaInverted": "Fosco luma invertido"
+      },
+      "hints": {
+        "alpha": "Mostra esta camada só onde a camada de fosco é opaca. A própria camada de fosco fica oculta.",
+        "alphaInverted": "Mostra esta camada só onde a camada de fosco é transparente. A própria camada de fosco fica oculta.",
+        "luma": "Mostra esta camada só onde a camada de fosco é clara. A própria camada de fosco fica oculta.",
+        "lumaInverted": "Mostra esta camada só onde a camada de fosco é escura. A própria camada de fosco fica oculta."
+      }
+    }
+  },
+  "keyframes": {
+    "properties": {
+      "maskExpansion": "Expansão da máscara"
+    },
+    "groups": {
+      "mask": "Máscara"
+    }
+  }
+}

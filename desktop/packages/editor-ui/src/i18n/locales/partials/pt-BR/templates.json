@@ -1,0 +1,57 @@
+{
+  "templates": {
+    "tabLabel": "Modelos",
+    "projectSection": "Neste projeto",
+    "packagesSection": "Pacotes salvos",
+    "projectEmpty": "Nenhum modelo ainda. Abra uma composição animada e exponha suas propriedades em Controles publicados.",
+    "packagesEmpty": "Nenhum pacote na pasta templates do espaço de trabalho ainda.",
+    "controlCount": "Controles: {{count}}",
+    "addToTimeline": "Adicionar à linha do tempo",
+    "saveAsPackage": "Salvar como pacote",
+    "import": "Importar",
+    "refresh": "Atualizar",
+    "added": "{{name}} adicionado à linha do tempo",
+    "saved": "templates/{{file}} salvo",
+    "imported": "{{name}} importado",
+    "errors": {
+      "commandFailed": "A alteração no modelo não foi aplicada",
+      "addFailed": "Não foi possível adicionar o modelo à linha do tempo",
+      "saveFailed": "Não foi possível salvar o pacote",
+      "importFailed": "Não foi possível importar o pacote",
+      "listFailed": "Não foi possível ler a pasta templates"
+    },
+    "controls": {
+      "authoringTitle": "Controles publicados ({{count}})",
+      "authoringHint": "Escolha os textos, cores e Expression Controls que continuam editáveis quando esta composição for reutilizada.",
+      "add": "Expor propriedade",
+      "addAnother": "Expor outra propriedade",
+      "allExposed": "Todas as propriedades compatíveis estão expostas.",
+      "noCandidates": "Adicione uma camada de texto ou forma, ou um Expression Control, para expor propriedades editáveis.",
+      "rename": "Renomear {{name}}",
+      "remove": "Remover {{name}}",
+      "instanceTitle": "Controles do modelo",
+      "instanceHint": "As alterações valem apenas para esta instância. Um ponto marca os valores diferentes do modelo.",
+      "overridden": "{{name}} foi alterado",
+      "reset": "Redefinir {{name}}",
+      "properties": {
+        "text": "Texto",
+        "textColor": "Cor do texto",
+        "fillColor": "Cor de preenchimento",
+        "strokeColor": "Cor do contorno"
+      },
+      "kinds": {
+        "color": "Cor",
+        "slider": "Controle deslizante",
+        "angle": "Ângulo",
+        "point": "Ponto",
+        "point3d": "Ponto 3D",
+        "checkbox": "Caixa de seleção"
+      },
+      "axes": {
+        "x": "X",
+        "y": "Y",
+        "z": "Z"
+      }
+    }
+  }
+}

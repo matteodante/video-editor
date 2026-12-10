@@ -12,9 +12,10 @@ use crate::text::TextStyle;
 use crate::timeline::video::VideoClip;
 use crate::transforms::{CropSettings, TransformOverride, TransformProperties};
 use crate::transitions::{Transition, Window};
+pub use editor_types::WorkingFormat;
 pub use editor_types::layer::{
     AutoOrientMode, LayerStyle, MaskBooleanMode, MetadataValue, PathVertex as MaskVertex,
-    Transform3D,
+    TrackMatte, TrackMatteMode, Transform3D,
 };
 use std::collections::{BTreeMap, HashMap};
 
@@ -26,6 +27,8 @@ pub struct Project {
     pub master_bus_db: f64,
     pub bus_audio_eq: Option<AudioEqSettings>,
     pub background: [u8; 3],
+    /// The precision the engine keeps the project's pictures in (`metadata.workingFormat`, `float16` when absent).
+    pub working_format: WorkingFormat,
     pub timeline: Timeline,
     pub compositions: HashMap<String, Composition>,
     pub media: HashMap<String, String>,
@@ -102,6 +105,8 @@ pub struct Composition {
     pub height: f64,
     pub background: Option<[u8; 3]>,
     pub bus_audio_eq: Option<AudioEqSettings>,
+    /// Template controls this composition promotes (empty for an ordinary composition).
+    pub controls: Vec<crate::template::PromotedControl>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -300,6 +305,10 @@ pub struct Layer {
     pub fade_in_seconds: f64,
     pub fade_out_seconds: f64,
     pub metadata: Option<MetadataValue>,
+    /// The layer of the same composition this one shows through, and what it reads from it.
+    pub track_matte: Option<TrackMatte>,
+    /// A composition layer's values for its template's promoted controls, by control id.
+    pub control_overrides: std::collections::BTreeMap<String, crate::template::ControlValue>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

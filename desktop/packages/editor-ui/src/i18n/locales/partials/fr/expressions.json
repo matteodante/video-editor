@@ -1,0 +1,402 @@
+{
+  "expressions": {
+    "editor": {
+      "region": "Éditeur d’expression de {{property}}",
+      "title": "Expression de {{property}}",
+      "language": "After Effects",
+      "enabled": "Activée",
+      "disabled": "Désactivée",
+      "remove": "Supprimer",
+      "cancel": "Annuler",
+      "apply": "Appliquer",
+      "preValue": "Avant l’expression",
+      "postValue": "Après l’expression",
+      "sourceLabel": "Source de l’expression de {{property}}",
+      "applyHint": "Ctrl/Cmd+Entrée pour appliquer",
+      "checking": "Vérification…",
+      "pickProperty": "Choisir une propriété",
+      "choosingProperty": "Choisissez une propriété…",
+      "pickHint": "Cliquez, puis choisissez une propriété en surbrillance, ou faites glisser directement",
+      "pickLabel": "Choisir une propriété de référence pour {{property}}",
+      "pickStatus": "Cliquez sur une ligne en surbrillance · Échap pour annuler",
+      "syntax": "Syntaxe",
+      "openGuide": "Ouvrir le guide de syntaxe des expressions",
+      "closeGuide": "Fermer le guide de syntaxe des expressions",
+      "guide": "Guide de syntaxe des expressions",
+      "presets": "Préréglages…",
+      "presetsLabel": "Préréglages d’expression"
+    },
+    "diagnostic": {
+      "compile": "Erreur de syntaxe",
+      "runtime": "Erreur d’exécution, la valeur des images clés est conservée",
+      "location": "ligne {{line}}, colonne {{column}}"
+    },
+    "controls": {
+      "title": "Paramètres pour expressions",
+      "empty": "Ce calque n’a aucun paramètre pour expressions.",
+      "add": "Ajouter un paramètre",
+      "kindLabel": "Type de paramètre",
+      "rename": "Renommer {{name}}",
+      "remove": "Supprimer {{name}}",
+      "value": "Valeur de {{name}}",
+      "valueLabel": "Valeur",
+      "noLayer": "Aucun",
+      "missingLayer": "Calque introuvable",
+      "kinds": {
+        "slider": "Paramètre glissière",
+        "angle": "Paramètre angle",
+        "point": "Paramètre point",
+        "point3d": "Paramètre point 3D",
+        "checkbox": "Paramètre case à cocher",
+        "color": "Paramètre couleur",
+        "layer": "Paramètre calque"
+      },
+      "errors": {
+        "commandFailed": "Impossible de modifier le paramètre pour expressions"
+      }
+    },
+    "presets": {
+      "groups": {
+        "adjust": "Ajuster",
+        "motion": "Mouvement",
+        "timing": "Minutage"
+      },
+      "items": {
+        "scalar": {
+          "add50": {
+            "label": "Ajouter 50",
+            "description": "Ajouter un décalage fixe."
+          },
+          "subtract50": {
+            "label": "Soustraire 50",
+            "description": "Soustraire un décalage fixe."
+          },
+          "double": {
+            "label": "Doubler",
+            "description": "Doubler la valeur définie."
+          },
+          "half": {
+            "label": "Moitié",
+            "description": "Diviser par deux la valeur définie."
+          },
+          "clamp0To100": {
+            "label": "Limiter à 0–100",
+            "description": "Maintenir le résultat entre 0 et 100."
+          },
+          "gentleOscillation": {
+            "label": "Oscillation douce",
+            "description": "Osciller en douceur autour de la valeur définie une fois par seconde."
+          },
+          "fastOscillation": {
+            "label": "Oscillation rapide",
+            "description": "Une oscillation plus petite de deux cycles par seconde."
+          },
+          "positiveBounce": {
+            "label": "Rebond positif",
+            "description": "Rebondir au-dessus de la valeur définie."
+          },
+          "increaseOverTime": {
+            "label": "Augmenter dans le temps",
+            "description": "Ajouter 20 unités par seconde."
+          },
+          "increaseByFrame": {
+            "label": "Augmenter par image",
+            "description": "Ajouter deux unités par image de la composition."
+          },
+          "blendToward100": {
+            "label": "Transition vers 100",
+            "description": "Passer progressivement à 100 pendant les deux premières secondes."
+          }
+        },
+        "position": {
+          "offsetRight": {
+            "label": "Décaler à droite",
+            "description": "Déplacer de {{px}} px vers la droite."
+          },
+          "offsetDown": {
+            "label": "Décaler vers le bas",
+            "description": "Déplacer de {{px}} px vers le bas."
+          },
+          "horizontalDrift": {
+            "label": "Dérive horizontale",
+            "description": "Dériver à gauche et à droite une fois par seconde."
+          },
+          "verticalBob": {
+            "label": "Balancement vertical",
+            "description": "Se balancer verticalement une fois par seconde."
+          },
+          "circularOrbit": {
+            "label": "Orbite circulaire",
+            "description": "Orbiter autour de la position définie."
+          },
+          "ellipticalOrbit": {
+            "label": "Orbite elliptique",
+            "description": "Suivre une large orbite elliptique."
+          },
+          "positiveBounce": {
+            "label": "Rebond positif",
+            "description": "Rebondir vers le bas depuis la position définie."
+          },
+          "glideTowardOrigin": {
+            "label": "Glisser vers l’origine",
+            "description": "Glisser vers le coin supérieur gauche de la composition en deux secondes."
+          }
+        },
+        "scale": {
+          "enlarge10": {
+            "label": "Agrandir de 10 %",
+            "description": "Agrandir les deux axes de 10 %."
+          },
+          "shrink10": {
+            "label": "Réduire de 10 %",
+            "description": "Réduire les deux axes de 10 %."
+          },
+          "resetTo100": {
+            "label": "Rétablir à 100 %",
+            "description": "Ramener les deux axes à 100 %."
+          },
+          "gentleBreathe": {
+            "label": "Respiration douce",
+            "description": "Une pulsation d’échelle subtile d’un cycle par seconde."
+          },
+          "strongPulse": {
+            "label": "Pulsation forte",
+            "description": "Une pulsation d’échelle marquée."
+          },
+          "positivePulse": {
+            "label": "Pulsation positive",
+            "description": "Pulser au-dessus de l’échelle définie sans rétrécir."
+          },
+          "alternatingAxes": {
+            "label": "Axes alternés",
+            "description": "Alterner les axes d’échelle X et Y."
+          },
+          "growOverTime": {
+            "label": "Grandir dans le temps",
+            "description": "Grandir de 5 % de l’échelle définie par seconde."
+          },
+          "settleToward100": {
+            "label": "Stabiliser vers 100 %",
+            "description": "Amener progressivement les deux axes à 100 % en deux secondes."
+          }
+        },
+        "rotation": {
+          "quarterTurn": {
+            "label": "Quart de tour",
+            "description": "Ajouter 90 degrés."
+          },
+          "halfTurn": {
+            "label": "Demi-tour",
+            "description": "Ajouter 180 degrés."
+          },
+          "reverse": {
+            "label": "Inverser",
+            "description": "Inverser l’angle défini."
+          },
+          "clockwiseSpin": {
+            "label": "Rotation horaire",
+            "description": "Tourner dans le sens horaire à 45° par seconde."
+          },
+          "fastSpin": {
+            "label": "Rotation rapide",
+            "description": "Tourner dans le sens horaire à 180° par seconde."
+          },
+          "counterClockwise": {
+            "label": "Sens antihoraire",
+            "description": "Tourner dans le sens antihoraire à 45° par seconde."
+          },
+          "gentleSwing": {
+            "label": "Balancement doux",
+            "description": "Se balancer de 15° autour de l’angle défini."
+          },
+          "fastWobble": {
+            "label": "Oscillation rapide",
+            "description": "Une petite oscillation de trois cycles par seconde."
+          },
+          "rotateByFrame": {
+            "label": "Rotation par image",
+            "description": "Ajouter deux degrés par image de la composition."
+          }
+        },
+        "opacity": {
+          "halfOpacity": {
+            "label": "Demi-opacité",
+            "description": "Diviser par deux l’opacité définie."
+          },
+          "invertOpacity": {
+            "label": "Inverser l’opacité",
+            "description": "Inverser l’opacité (0–100)."
+          },
+          "clampValidRange": {
+            "label": "Limiter à la plage valide",
+            "description": "Maintenir l’opacité entre 0 et 100."
+          },
+          "gentlePulse": {
+            "label": "Pulsation douce",
+            "description": "Faire pulser doucement l’opacité une fois par seconde."
+          },
+          "strongPulse": {
+            "label": "Pulsation forte",
+            "description": "Faire pulser fortement l’opacité une fois par seconde."
+          },
+          "softBlink": {
+            "label": "Clignotement doux",
+            "description": "Passer en fondu de transparent à opaque toutes les deux secondes."
+          },
+          "rapidBlink": {
+            "label": "Clignotement rapide",
+            "description": "Passer rapidement en fondu de transparent à opaque."
+          },
+          "fadeOut": {
+            "label": "Fondu de sortie",
+            "description": "Réduire l’opacité de 25 par seconde."
+          },
+          "fadeIn": {
+            "label": "Fondu d’entrée",
+            "description": "Augmenter l’opacité de 25 par seconde."
+          }
+        },
+        "percent": {
+          "clamp0To100": {
+            "label": "Limiter à 0–100",
+            "description": "Maintenir la valeur dans une plage de type pourcentage."
+          },
+          "half": {
+            "label": "Moitié",
+            "description": "Diviser par deux la valeur définie."
+          },
+          "gentlePulse": {
+            "label": "Pulsation douce",
+            "description": "Pulser dans la plage 0–100."
+          },
+          "fullPingPong": {
+            "label": "Ping-pong complet",
+            "description": "Aller et venir en douceur entre 0 et 100."
+          },
+          "revealOverTime": {
+            "label": "Révéler dans le temps",
+            "description": "Augmenter de 20 par seconde, plafonné à 100."
+          }
+        },
+        "offset": {
+          "quarterTurn": {
+            "label": "Quart de tour",
+            "description": "Ajouter un décalage de tracé de 90°."
+          },
+          "continuousSpin": {
+            "label": "Rotation continue",
+            "description": "Faire tourner le décalage du tracé à 90° par seconde."
+          },
+          "fastSpin": {
+            "label": "Rotation rapide",
+            "description": "Faire tourner le décalage du tracé une fois par seconde."
+          },
+          "gentleSwing": {
+            "label": "Balancement doux",
+            "description": "Faire osciller le décalage du tracé de 45°."
+          }
+        }
+      }
+    },
+    "guide": {
+      "sections": {
+        "basics": "Notions de base",
+        "functions": "Fonctions",
+        "references": "Références",
+        "errors": "Erreurs",
+        "recipes": "Recettes"
+      }
+    },
+    "reference": {
+      "currentValue": {
+        "title": "Valeur actuelle",
+        "description": "La valeur de la propriété avant cette expression."
+      },
+      "seconds": {
+        "title": "Secondes",
+        "description": "Temps de la composition en secondes."
+      },
+      "frame": {
+        "title": "Image",
+        "description": "L’image actuelle de la composition."
+      },
+      "arithmetic": {
+        "title": "Arithmétique",
+        "description": "Combiner des valeurs scalaires ou vectorielles compatibles."
+      },
+      "vector": {
+        "title": "Vecteur",
+        "description": "Une valeur à deux axes pour Position, Échelle ou Ancrage ; lisez un axe avec value[0]."
+      },
+      "sineCosine": {
+        "title": "Sinus / cosinus",
+        "description": "Mouvement fluide et répétitif. Un cycle vaut 2 * Math.PI radians."
+      },
+      "absolute": {
+        "title": "Valeur absolue",
+        "description": "Rendre positives les valeurs négatives ; utile pour les rebonds."
+      },
+      "minMax": {
+        "title": "Minimum / maximum",
+        "description": "Choisir la valeur la plus basse ou la plus haute."
+      },
+      "clamp": {
+        "title": "Limiter",
+        "description": "Maintenir un résultat dans une plage."
+      },
+      "interpolate": {
+        "title": "Interpoler",
+        "description": "Faire correspondre t de tMin–tMax à from–to ; ease() fait de même avec lissage."
+      },
+      "wiggle": {
+        "title": "Wiggle",
+        "description": "Mouvement aléatoire autour de la valeur : freq oscillations par seconde, amp en unités de la propriété."
+      },
+      "propertyReference": {
+        "title": "Référence de propriété",
+        "description": "Lire une propriété compatible d’un calque."
+      },
+      "layerByName": {
+        "title": "Calque par nom",
+        "description": "Lire la propriété d’un autre calque à la manière d’After Effects."
+      },
+      "expressionControl": {
+        "title": "Paramètre pour expressions",
+        "description": "Lire par son nom un paramètre pour expressions de ce calque."
+      },
+      "pickProperty": {
+        "title": "Choisir une propriété",
+        "description": "Cliquez sur le sélecteur, puis choisissez une ligne de propriété en surbrillance."
+      },
+      "addOffset": {
+        "title": "Ajouter un décalage",
+        "description": "Les références peuvent servir dans une arithmétique normale."
+      },
+      "valueTypes": {
+        "title": "Types de valeur",
+        "description": "Les références doivent renvoyer la même forme de valeur que la cible."
+      },
+      "wrongValueType": {
+        "title": "Type de valeur incorrect",
+        "description": "Une propriété scalaire ne peut pas renvoyer un vecteur, et inversement."
+      },
+      "unavailableReference": {
+        "title": "Référence indisponible",
+        "description": "Le calque ou la propriété référencé n’existe plus."
+      },
+      "runtimeError": {
+        "title": "Erreur d’exécution",
+        "description": "La propriété conserve la valeur de ses images clés ; l’erreur s’affiche sous la source."
+      },
+      "unknownName": {
+        "title": "Nom inconnu",
+        "description": "Les fonctions mathématiques sont sur Math : écrivez Math.sin(time)."
+      },
+      "syntaxError": {
+        "title": "Erreur de syntaxe",
+        "syntax": "Appliquer désactivé",
+        "description": "La ligne, la colonne et la plage de l’erreur sont signalées ; corrigez-la ou cliquez sur Annuler."
+      }
+    }
+  }
+}

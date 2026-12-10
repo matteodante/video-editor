@@ -10,10 +10,18 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 editor-core = { path = "../crates/editor-core" }
+editor-types = { path = "../crates/editor-types" }
 
 [[bin]]
 name = "project_v21"
 path = "fuzz_targets/project_v21.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "expression_parser"
+path = "fuzz_targets/expression_parser.rs"
 test = false
 doc = false
 bench = false

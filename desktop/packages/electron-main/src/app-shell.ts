@@ -45,6 +45,7 @@ import {
   SESSION_DISCARD_JOURNAL_CHANNEL,
   SESSION_OPEN_WITH_JOURNAL_CHANNEL,
   SESSION_PROJECT_JSON_CHANNEL,
+  SESSION_QUERY_EXPRESSION_CHANNEL,
   SESSION_RECOVERED_EVENT_CHANNEL,
   SESSION_RECOVER_JOURNAL_CHANNEL,
   SESSION_REDO_CHANNEL,
@@ -516,6 +517,10 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
     })
     ipcMain.handle(SESSION_REVISION_CHANNEL, async () => {
       return host ? host.revision() : 0
+    })
+    ipcMain.handle(SESSION_QUERY_EXPRESSION_CHANNEL, async (_e, request: string) => {
+      if (!host) throw new Error('EngineHost is not initialized')
+      return host.queryExpression(String(request))
     })
     ipcMain.handle(SESSION_PROJECT_JSON_CHANNEL, async () => {
       if (!host) throw new Error('EngineHost is not initialized')

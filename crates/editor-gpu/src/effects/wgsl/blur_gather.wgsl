@@ -115,7 +115,7 @@ fn onlyMain(@builtin(position) position: vec4f) -> @location(0) vec4f {
   let b = blurred(position);
   let texel = textureLoad(picture, vec2i(position.xy), 0);
   if (b.still) { return texel; }
-  return vec4f(round_half(from_linear(b.light)), texel.a);
+  return vec4f(round_half(from_linear(b.light)), texel.a); // float32: return vec4f(from_linear(b.light), texel.a);
 }
 
 @fragment
@@ -130,5 +130,13 @@ fn lastMain(@builtin(position) position: vec4f) -> @location(0) vec4f {
   let b = blurred(position);
   let alpha = textureLoad(picture, vec2i(position.xy), 0).a;
   let total = vec4f(b.light, alpha) * u.weight + textureLoad(sum, vec2i(position.xy), 0);
-  return vec4f(round_half(from_linear(total.rgb)), total.a);
+  return vec4f(round_half(from_linear(total.rgb)), total.a); // float32: return vec4f(from_linear(total.rgb), total.a);
+}
+
+// A middle pass on a device that does not blend the accumulator: adds this sample to the sum read from `sum`.
+@fragment
+fn addMain(@builtin(position) position: vec4f) -> @location(0) vec4f {
+  let b = blurred(position);
+  let alpha = textureLoad(picture, vec2i(position.xy), 0).a;
+  return vec4f(b.light, alpha) * u.weight + textureLoad(sum, vec2i(position.xy), 0);
 }

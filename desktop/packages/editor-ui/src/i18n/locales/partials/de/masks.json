@@ -1,0 +1,38 @@
+{
+  "masks": {
+    "mode": "Maskenmodus",
+    "modes": {
+      "add": "Addieren",
+      "subtract": "Subtrahieren",
+      "intersect": "Schnittmenge bilden",
+      "difference": "Differenz"
+    },
+    "expansion": "Maskenausweitung",
+    "trackMatte": {
+      "title": "Bewegte Maske",
+      "layer": "Matte-Ebene",
+      "none": "Keine",
+      "mode": "Matte-Modus",
+      "modes": {
+        "alpha": "Alpha-Matte",
+        "alphaInverted": "Umgekehrte Alpha-Matte",
+        "luma": "Luma-Matte",
+        "lumaInverted": "Umgekehrte Luma-Matte"
+      },
+      "hints": {
+        "alpha": "Zeigt diese Ebene nur dort, wo die Matte-Ebene deckend ist. Die Matte-Ebene selbst wird ausgeblendet.",
+        "alphaInverted": "Zeigt diese Ebene nur dort, wo die Matte-Ebene transparent ist. Die Matte-Ebene selbst wird ausgeblendet.",
+        "luma": "Zeigt diese Ebene nur dort, wo die Matte-Ebene hell ist. Die Matte-Ebene selbst wird ausgeblendet.",
+        "lumaInverted": "Zeigt diese Ebene nur dort, wo die Matte-Ebene dunkel ist. Die Matte-Ebene selbst wird ausgeblendet."
+      }
+    }
+  },
+  "keyframes": {
+    "properties": {
+      "maskExpansion": "Maskenausweitung"
+    },
+    "groups": {
+      "mask": "Maske"
+    }
+  }
+}

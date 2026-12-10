@@ -337,6 +337,50 @@ pub fn engine_counts() -> EngineCounts {
     }
 }
 
+#[derive(serde::Deserialize)]
+#[serde(tag = "op", rename_all = "camelCase", rename_all_fields = "camelCase")]
+enum ExpressionQuery {
+    Check {
+        source: String,
+    },
+    Report {
+        #[serde(default)]
+        composition_id: Option<String>,
+        item_id: String,
+        property: String,
+        frame: f64,
+    },
+    TemplatePackage {
+        composition_id: String,
+        name: String,
+    },
+}
+
+fn diagnostic_json(d: Option<&editor_core::expression::Diagnostic>) -> serde_json::Value {
+    d.map_or(serde_json::Value::Null, |d| {
+        serde_json::json!({
+            "message": d.message,
+            "line": d.line,
+            "column": d.column,
+            "start": d.start,
+            "end": d.end,
+        })
+    })
+}
+
+fn property_value_json(v: &editor_types::property::PropertyValue) -> serde_json::Value {
+    use editor_types::property::PropertyValue;
+    match v {
+        PropertyValue::Scalar(x) => serde_json::json!(x),
+        PropertyValue::Vec2(p) => serde_json::json!(p),
+        PropertyValue::Vec3(p) => serde_json::json!(p),
+        PropertyValue::ColorRgba(c) => serde_json::json!(c),
+        PropertyValue::Bool(b) => serde_json::json!(b),
+        PropertyValue::Enum(t) | PropertyValue::Text(t) => serde_json::json!(t),
+        PropertyValue::Path(_) => serde_json::Value::Null,
+    }
+}
+
 #[napi]
 pub struct EngineSession {
     api: Mutex<Option<EngineApi>>,
@@ -519,6 +563,70 @@ impl EngineSession {
             .as_ref()
             .ok_or_else(|| Error::from_reason("no session yet: open a project first"))?;
         api.session().to_json().map_err(reason)
+    }
+
+    /// Answers a question about expressions or templates without changing the session (JSON in,
+    /// JSON out): `{ op: "check", source }` -> a diagnostic or `null`; `{ op: "report", itemId,
+    /// property, frame, compositionId? }` -> `{ pre, value, error }` or `null`; `{ op:
+    /// "templatePackage", compositionId, name }` -> the package as a JSON string.
+    #[napi]
+    pub fn query_expression(&self, request_json: String) -> Result<String> {
+        let request: ExpressionQuery = serde_json::from_str(&request_json)
+            .map_err(|e| Error::from_reason(format!("not an expression query: {e}")))?;
+        let answer = match request {
+            ExpressionQuery::Check { source } => diagnostic_json(
+                editor_core::expression::Program::compile(&source)
+                    .err()
+                    .as_ref(),
+            ),
+            ExpressionQuery::Report {
+                composition_id,
+                item_id,
+                property,
+                frame,
+            } => {
+                let property =
+                    editor_core::property_registry::PropertyRegistry::parse_id(&property)
+                        .ok_or_else(|| {
+                            Error::from_reason(format!("unknown property `{property}`"))
+                        })?;
+                let guard = self
+                    .api
+                    .lock()
+                    .map_err(|_| Error::from_reason("session lock poisoned"))?;
+                let api = guard
+                    .as_ref()
+                    .ok_or_else(|| Error::from_reason("no session yet: open a project first"))?;
+                match api.expression_report(composition_id.as_deref(), &item_id, &property, frame) {
+                    Some(report) => serde_json::json!({
+                        "pre": property_value_json(&report.pre),
+                        "value": property_value_json(&report.value),
+                        "error": diagnostic_json(report.error.as_ref()),
+                    }),
+                    None => serde_json::Value::Null,
+                }
+            }
+            ExpressionQuery::TemplatePackage {
+                composition_id,
+                name,
+            } => {
+                let guard = self
+                    .api
+                    .lock()
+                    .map_err(|_| Error::from_reason("session lock poisoned"))?;
+                let api = guard
+                    .as_ref()
+                    .ok_or_else(|| Error::from_reason("no session yet: open a project first"))?;
+                let package = editor_core::project::io::template_package_to_json(
+                    api.project(),
+                    &composition_id,
+                    &name,
+                )
+                .map_err(|e| reason(e.0))?;
+                serde_json::Value::String(package)
+            }
+        };
+        serde_json::to_string(&answer).map_err(reason)
     }
 
     #[napi]
@@ -2565,6 +2673,7 @@ pub struct ExportSummaryJs {
     pub elapsed_ms: f64,
     pub codec: String,
     pub audio_codec: String,
+    pub working_format: String,
 }
 
 #[napi(object)]
@@ -2616,7 +2725,7 @@ pub fn start_export(req: ExportJobRequestJs) -> Result<String> {
         ExportAudioCodec, ExportCodec, ExportHooks, ExportOptions, export_project_with_hooks,
     };
 
-    let project = Project::parse(&req.project_json).map_err(|e| reason(e.0))?;
+    let project = Project::parse_for_render(&req.project_json).map_err(|e| reason(e.0))?;
     let codec = ExportCodec::from_str_id(&req.codec)
         .ok_or_else(|| reason(format!("unsupported export codec: {}", req.codec)))?;
     let audio_codec = ExportAudioCodec::from_str_id(&req.audio_codec).ok_or_else(|| {
@@ -2761,6 +2870,7 @@ pub fn start_export(req: ExportJobRequestJs) -> Result<String> {
                             elapsed_ms: summary.elapsed_ms as f64,
                             codec: summary.codec.as_str().to_string(),
                             audio_codec: summary.audio_codec.as_str().to_string(),
+                            working_format: summary.working_format.as_str().to_string(),
                         });
                     }
                     Err(e) => {
@@ -2958,7 +3068,7 @@ pub fn render_project_frame(
     use editor_gpu::compositing::{Compositor, Picture};
     use editor_gpu::interop::Importer;
 
-    let project = Project::parse(&project_json).map_err(|e| reason(e.0))?;
+    let project = Project::parse_for_render(&project_json).map_err(|e| reason(e.0))?;
     let mut merged = project.media.clone();
     if let Some(m) = media {
         merged.extend(m);
@@ -3008,7 +3118,10 @@ pub fn render_project_frame(
         }
     }
 
-    let videos = Videos::new(&gpu.device, &gpu.queue, &importer, videos_used);
+    // The canvas is 32-bit float in either working format; the project's format picks the passes' precision.
+    let working = editor_engine::kits::working_format_for(&gpu.device, project.working_format);
+    let videos =
+        Videos::new(&gpu.device, &gpu.queue, &importer, videos_used).with_working_format(working);
     let frames = |e: &mut wgpu::CommandEncoder, l: &str, m: &str, t: f64| videos.frame(e, l, m, t);
     let frame_from_path = |e: &mut wgpu::CommandEncoder, l: &str, k: &str, p: &Path, t: f64| {
         videos.frame_from_path(e, l, k, p, t)
@@ -3016,7 +3129,7 @@ pub fn render_project_frame(
     let orig_path = |m: &str| videos.original_path(m);
     let stage_provider = registered_stage_provider();
     let format = wgpu::TextureFormat::Rgba32Float;
-    let retime = editor_engine::retime::RetimePasses::new(wgpu::TextureFormat::Rgba16Float);
+    let retime = editor_engine::retime::RetimePasses::new(working);
     let kit = VideoKit {
         frames: &frames,
         frame_from_path: Some(&frame_from_path),
@@ -3027,11 +3140,12 @@ pub fn render_project_frame(
         retime: Some(&retime),
     };
     let picture_of = |id: &str| pictures.get(id).map(|(p, s)| (p, *s));
-    let compositor = Compositor::new(&gpu.device, format);
+    let compositor = Compositor::new(&gpu.device, format, working);
     let pool = compositor.pool().clone();
     let effects = Effects::with_pool_and_color_spaces(
         &gpu.device,
         format,
+        working,
         pool.clone(),
         registered_color_spaces(),
     )
@@ -3044,7 +3158,8 @@ pub fn render_project_frame(
         |id: &str, timing: &LottieTiming, local: i64, fps: f64, size: (u32, u32)| {
             lotties.frame(&gpu.device, &gpu.queue, id, timing, local, fps, size)
         };
-    let transitions = Transitions::with_pool(&gpu.device, format, pool.clone()).map_err(reason)?;
+    let transitions =
+        Transitions::with_pool(&gpu.device, format, working, pool.clone()).map_err(reason)?;
     let transition_kit = transitions.kit();
     let pin = PinWarper::with_pool(&gpu.device, format, pool);
     let drawer = FrameDrawer {

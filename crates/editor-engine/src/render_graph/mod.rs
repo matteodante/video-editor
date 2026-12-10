@@ -1,6 +1,7 @@
 pub mod cache;
 pub mod executor;
 mod layer_inputs;
+mod matte;
 mod precomp;
 mod styles;
 

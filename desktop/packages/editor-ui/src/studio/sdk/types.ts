@@ -956,6 +956,7 @@ export type PathVertexComponent = 'positionX' | 'positionY' | 'inX' | 'inY' | 'o
  * stabilized window's framing of a video clip whose stabilization is on (`clips.setStabilization`'s `framingX` and
  * `framingY`, which are the value where the lane has no keyframe). `layerStyle:<kind>:<styleId>:<param>` animates
  * a layer style number (`buildLayerStyleAnimatableProperty`), `timeRemap` a composition clip's nested time in seconds.
+ * `maskExpansion` grows (positive) or shrinks (negative) a mask shape's edge, in composition pixels.
  */
 export type KeyframeProperty =
   | 'x'
@@ -989,6 +990,7 @@ export type KeyframeProperty =
   | 'taperEndWidth'
   | 'taperStartLength'
   | 'taperEndLength'
+  | 'maskExpansion'
   | 'framingX'
   | 'framingY'
   | `effect:${string}:${string}:${string}`

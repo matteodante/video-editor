@@ -13,6 +13,7 @@ import type { SourceRemainder, SpeedCurve } from '@/studio/speed'
 import type { ColorProfileId } from '@/studio/color/types'
 import type { ClipLook } from '@/studio/looks/types'
 import type { MotionBlurSettings } from '@/studio/motion-blur/types'
+import type { MaskMode, MaskVertex, TrackMatte } from './masks'
 
 export interface TimelineItemCornerPin {
   topLeft: [number, number]
@@ -150,6 +151,11 @@ type BaseTimelineItem = {
   transcriptCaptions?: TimelineTranscriptCaptions
 }
 
+/** Fields of the visual layers that can take a track matte (a shape only while it is not a mask). */
+type TrackMatteFields = {
+  trackMatte?: TrackMatte | null
+}
+
 export interface GeneratedCaptionSource {
   type: 'transcript' | 'ai-captions' | 'subtitle-import' | 'embedded-subtitles'
   clipId: string
@@ -159,7 +165,7 @@ export interface GeneratedCaptionSource {
   importedAt?: number
 }
 
-export type VideoItem = BaseTimelineItem & {
+export type VideoItem = BaseTimelineItem & TrackMatteFields & {
   type: 'video'
   src: string
   audioSrc?: string
@@ -188,6 +194,7 @@ export type AudioItem = BaseTimelineItem & {
 export type { TextLayoutDrafts, TextSingleLayoutDraft, TextSpan } from './text'
 
 export type TextItem = BaseTimelineItem &
+  TrackMatteFields &
   TextStyleFields & {
     type: 'text'
     text: string
@@ -202,7 +209,7 @@ export type TextItem = BaseTimelineItem &
     color: string
   }
 
-export type ImageItem = BaseTimelineItem & {
+export type ImageItem = BaseTimelineItem & TrackMatteFields & {
   type: 'image'
   src: string
   thumbnailUrl?: string
@@ -210,7 +217,7 @@ export type ImageItem = BaseTimelineItem & {
   sourceHeight?: number
 }
 
-export type LottieItem = BaseTimelineItem & {
+export type LottieItem = BaseTimelineItem & TrackMatteFields & {
   type: 'lottie'
   src: string
   thumbnailUrl?: string
@@ -263,6 +270,7 @@ export interface ShapeStyleFields {
 }
 
 export type ShapeItem = BaseTimelineItem &
+  TrackMatteFields &
   ShapeStyleFields & {
     type: 'shape'
     shapeType: ShapeType
@@ -270,13 +278,17 @@ export type ShapeItem = BaseTimelineItem &
     direction?: 'up' | 'down' | 'left' | 'right'
     points?: number
     innerRadius?: number
-    pathVertices?: import('@/types/masks').MaskVertex[]
+    pathVertices?: MaskVertex[]
     pathClosed?: boolean
     isMask?: boolean
     maskType?: 'clip' | 'alpha'
     maskFeather?: number
     maskOpacity?: number
     maskInvert?: boolean
+    /** Absent means `add`. */
+    maskMode?: MaskMode
+    /** Composition pixels: positive grows the mask outward, negative shrinks it. Absent means 0. */
+    maskExpansion?: number
   }
 
 export type AdjustmentItem = BaseTimelineItem & {
@@ -291,7 +303,7 @@ export type ControllerItem = BaseTimelineItem & {
   transform: TransformProperties
 }
 
-export type CompositionItem = BaseTimelineItem & {
+export type CompositionItem = BaseTimelineItem & TrackMatteFields & {
   type: 'composition'
   compositionId: string
   compositionControlOverrides?: CompositionControlOverrides
@@ -309,6 +321,7 @@ export interface SubtitleSegmentCue {
 }
 
 export type SubtitleSegmentItem = BaseTimelineItem &
+  TrackMatteFields &
   TextStyleFields & {
     type: 'subtitle'
     sourceLabel?: string

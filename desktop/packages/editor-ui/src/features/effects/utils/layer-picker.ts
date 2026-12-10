@@ -10,16 +10,17 @@ export interface LayerPickerOption {
 }
 
 /**
- * The visual items of the current composition a layer param can name, without `excludeIds`
- * (the items the effect sits on). An empty label falls back to the clip type, and repeated
- * names get a ` (n)` suffix so each entry is distinct.
+ * The items of the current composition a layer param can name (`isEligible`, by default the
+ * visual items), without `excludeIds` (the items the effect sits on). An empty label falls
+ * back to the clip type, and repeated names get a ` (n)` suffix so each entry is distinct.
  */
 export function getLayerPickerOptions(
   items: readonly TimelineItem[],
   excludeIds: readonly string[],
+  isEligible: (item: TimelineItem) => boolean = isVisualLayerItem,
 ): LayerPickerOption[] {
   const excluded = new Set(excludeIds)
-  const sources = items.filter((item) => isVisualLayerItem(item) && !excluded.has(item.id))
+  const sources = items.filter((item) => isEligible(item) && !excluded.has(item.id))
   const names = sources.map((item) => item.label.trim() || item.type)
   const totals = new Map<string, number>()
   for (const name of names) totals.set(name, (totals.get(name) ?? 0) + 1)

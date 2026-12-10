@@ -52,3 +52,4 @@ export {
 export { createMotionAnimationLayer } from '@/features/keyframes/utils/motion-layer-eval'
 export { buildBakeMotionPlan } from '@/features/keyframes/utils/bake-motion'
 export { setPropertyRangeCanvas } from '@/features/keyframes/property-value-ranges'
+export { ExpressionControlsInspector } from '@/features/keyframes/components/expression-controls/expression-controls-inspector'

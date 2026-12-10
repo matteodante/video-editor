@@ -1,0 +1,38 @@
+{
+  "masks": {
+    "mode": "Modalità maschera",
+    "modes": {
+      "add": "Aggiungi",
+      "subtract": "Sottrai",
+      "intersect": "Interseca",
+      "difference": "Differenza"
+    },
+    "expansion": "Espansione maschera",
+    "trackMatte": {
+      "title": "Mascherino traccia",
+      "layer": "Livello mascherino",
+      "none": "Nessuno",
+      "mode": "Modalità mascherino",
+      "modes": {
+        "alpha": "Mascherino alfa",
+        "alphaInverted": "Mascherino alfa invertito",
+        "luma": "Mascherino luma",
+        "lumaInverted": "Mascherino luma invertito"
+      },
+      "hints": {
+        "alpha": "Mostra questo livello solo dove il livello mascherino è opaco. Il livello mascherino viene nascosto.",
+        "alphaInverted": "Mostra questo livello solo dove il livello mascherino è trasparente. Il livello mascherino viene nascosto.",
+        "luma": "Mostra questo livello solo dove il livello mascherino è chiaro. Il livello mascherino viene nascosto.",
+        "lumaInverted": "Mostra questo livello solo dove il livello mascherino è scuro. Il livello mascherino viene nascosto."
+      }
+    }
+  },
+  "keyframes": {
+    "properties": {
+      "maskExpansion": "Espansione maschera"
+    },
+    "groups": {
+      "mask": "Maschera"
+    }
+  }
+}

@@ -932,6 +932,136 @@ fn half_and_full_float_pictures_style_alike() {
     assert!(half.alpha(10, 10) == 0.0 && half.alpha(118, 80) > 0.1);
 }
 
+#[test]
+fn a_float32_styled_layer_keeps_its_super_whites_under_glows_and_blend_modes() {
+    use crate::working::WorkingFormat;
+    let super_white = 4.0 + 1.0 / 1024.0;
+    let layer = square([super_white, super_white, super_white, 1.0]);
+    let grey = vec![[0.5, 0.5, 0.5, 1.0]; (CANVAS * CANVAS) as usize];
+    let glows = [
+        CanvasStyle::OuterGlow {
+            color: [1.0, 0.8, 0.2, 1.0],
+            opacity: 1.0,
+            spread: 0.0,
+            size: 10.0,
+        },
+        CanvasStyle::InnerGlow {
+            color: [1.0, 0.8, 0.2, 1.0],
+            opacity: 1.0,
+            choke: 0.0,
+            size: 10.0,
+        },
+    ];
+    let at = |x: u32, y: u32| (y * CANVAS + x) as usize;
+    // Half floats round the layer to 4.0 and Linear Dodge clips it at 1.0; float32 keeps both.
+    for (format, working, want, dodged) in [
+        (
+            wgpu::TextureFormat::Rgba32Float,
+            WorkingFormat::Float32,
+            super_white,
+            super_white + 0.5,
+        ),
+        (
+            wgpu::TextureFormat::Rgba16Float,
+            WorkingFormat::Float16,
+            4.0,
+            1.0,
+        ),
+    ] {
+        let bench = Bench::new(format);
+        let device = &bench.gpu.device;
+        // Normal layers drawn over the accumulator in place, and every layer through the accumulator's round trip (a
+        // device without blendable `Rgba32Float`).
+        let compositors = [
+            crate::compositing::Compositor::with_pool(device, format, working, bench.pool.clone()),
+            crate::compositing::Compositor::with_pool(device, format, working, bench.pool.clone())
+                .without_blending(),
+        ];
+        let picture = upload(&bench.gpu, &bench.pool, format, SIZE, &layer);
+        let base = upload(&bench.gpu, &bench.pool, format, SIZE, &grey);
+        let mut encoder = device.create_command_encoder(&Default::default());
+        let applied = bench
+            .styler
+            .apply(device, &mut encoder, &picture, SIZE, &glows, 1.0)
+            .unwrap();
+        let deferred = bench
+            .styler
+            .defer(device, &mut encoder, &picture, SIZE, &glows, 1.0)
+            .unwrap();
+        bench.gpu.queue.submit([encoder.finish()]);
+        for (path, compositor) in ["in place", "round trip"].into_iter().zip(&compositors) {
+            let draw = |layers: &[(
+                crate::compositing::LayerPlacement,
+                &Picture,
+                Option<&Picture>,
+            )]| {
+                let target = bench.pool.take(
+                    device,
+                    "styles test super-white composite",
+                    SIZE,
+                    format,
+                    wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                );
+                let mut encoder = device.create_command_encoder(&Default::default());
+                compositor.encode_picture_layers(device, &mut encoder, target.texture(), layers);
+                bench.gpu.queue.submit([encoder.finish()]);
+                read_back(&bench.gpu, &bench.pool, &Picture::from_pooled(target), SIZE)
+            };
+            // The styled layer drawn by the compositor's styled layer pass, and the styles' own composite pass.
+            let composited = draw(&[(whole(1.0, "normal"), &deferred, None)]);
+            let alone = read_back(&bench.gpu, &bench.pool, &applied, SIZE);
+            for (name, image) in [("composited", &composited), ("styled", &alone)] {
+                assert_eq!(
+                    image[at(80, 80)],
+                    [want, want, want, 1.0],
+                    "{working:?} {path} {name}: the layer's centre under the inner glow"
+                );
+                assert!(
+                    image[at(44, 80)][3] > 0.05,
+                    "{working:?} {path} {name}: no outer glow outside the layer"
+                );
+                // Inner Glow screens its colour over the edge: c + g - c * g pulls a super-white towards 1.0 as far
+                // as the glow's channel is bright (the Screen blend mode's formula, which no format clamps).
+                let edge = image[at(49, 80)];
+                assert!(
+                    edge[0] < edge[1] && edge[1] < edge[2] && edge[2] < want && edge[0] > 1.0,
+                    "{working:?} {path} {name}: no inner glow at the layer's edge: {edge:?}"
+                );
+            }
+            // Over grey in Linear Dodge, a blend mode float16 clamps: the styled layer pass compiles the working
+            // format's blend modes, as the plain layer pass does for the applied picture.
+            let dodge_deferred = draw(&[
+                (whole(1.0, "normal"), &base, None),
+                (whole(1.0, "linear-dodge"), &deferred, None),
+            ]);
+            let dodge_applied = draw(&[
+                (whole(1.0, "normal"), &base, None),
+                (whole(1.0, "linear-dodge"), &applied, None),
+            ]);
+            let worst = dodge_deferred
+                .iter()
+                .zip(&dodge_applied)
+                .flat_map(|(d, a)| d.iter().zip(a).map(|(x, y)| (x - y).abs()))
+                .fold(0.0f32, f32::max);
+            // The applied float16 picture is rounded to half floats before it is composited; the deferred one is not.
+            let tolerance = if working == WorkingFormat::Float32 {
+                1e-5
+            } else {
+                2e-3
+            };
+            assert!(
+                worst <= tolerance,
+                "{working:?} {path}: the deferred picture dodges {worst} away from the applied one"
+            );
+            assert_eq!(
+                dodge_deferred[at(80, 80)],
+                [dodged, dodged, dodged, 1.0],
+                "{working:?} {path}: the dodged centre"
+            );
+        }
+    }
+}
+
 const PATTERN_WGSL: &str = r"
 @vertex
 fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
@@ -1379,11 +1509,85 @@ fn whole(opacity: f32, blend: &str) -> crate::compositing::LayerPlacement {
 }
 
 #[test]
+fn styled_layers_blended_in_place_match_the_round_trip() {
+    // Deferred styled pictures in normal runs, broken by a multiply layer, composite to the same bits whether the
+    // accumulator blends them in place or each pass reads one accumulator and writes the other.
+    let bench = Bench::new(wgpu::TextureFormat::Rgba16Float);
+    let device = &bench.gpu.device;
+    let float16 = crate::working::WorkingFormat::Float16;
+    let blended = crate::compositing::Compositor::with_pool(
+        device,
+        bench.format,
+        float16,
+        bench.pool.clone(),
+    );
+    let round_trip = crate::compositing::Compositor::with_pool(
+        device,
+        bench.format,
+        float16,
+        bench.pool.clone(),
+    )
+    .without_blending();
+    let layer = upload(&bench.gpu, &bench.pool, bench.format, SIZE, &disc());
+    let gradient: Vec<[f32; 4]> = (0..CANVAS * CANVAS)
+        .map(|i| {
+            let (x, y) = ((i % CANVAS) as f32 / 160.0, (i / CANVAS) as f32 / 160.0);
+            [0.2 + 0.6 * x, 0.7 - 0.5 * y, 0.4, 0.6 + 0.4 * x]
+        })
+        .collect();
+    let base = upload(&bench.gpu, &bench.pool, bench.format, SIZE, &gradient);
+    let ramp: Vec<[f32; 4]> = (0..CANVAS * CANVAS)
+        .map(|i| {
+            let m = 1.0 - (i % CANVAS) as f32 / 200.0;
+            [m, m, m, 1.0]
+        })
+        .collect();
+    let mask = upload(&bench.gpu, &bench.pool, bench.format, SIZE, &ramp);
+    let mut encoder = device.create_command_encoder(&Default::default());
+    let styled = bench
+        .styler
+        .defer(device, &mut encoder, &layer, SIZE, &every_style(), 0.8)
+        .unwrap();
+    bench.gpu.queue.submit([encoder.finish()]);
+    assert!(styled.is_styled());
+    let layers = [
+        (whole(1.0, "normal"), &base, None),
+        (whole(0.9, "normal"), &styled, Some(&mask)),
+        (whole(0.7, "multiply"), &layer, None),
+        (whole(0.6, "normal"), &styled, None),
+        (whole(1.0, "normal"), &layer, Some(&mask)),
+    ];
+    let draw = |compositor: &crate::compositing::Compositor| {
+        let target = bench.pool.take(
+            device,
+            "styles test composite",
+            SIZE,
+            bench.format,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        );
+        let mut encoder = device.create_command_encoder(&Default::default());
+        compositor.encode_picture_layers(device, &mut encoder, target.texture(), &layers);
+        bench.gpu.queue.submit([encoder.finish()]);
+        read_back(&bench.gpu, &bench.pool, &Picture::from_pooled(target), SIZE)
+    };
+    let (a, b) = (draw(&blended), draw(&round_trip));
+    let differing = (a.iter().zip(&b))
+        .flat_map(|(x, y)| x.iter().zip(y))
+        .filter(|(x, y)| x.to_bits() != y.to_bits())
+        .count();
+    assert_eq!(differing, 0, "{differing} channels differ");
+}
+
+#[test]
 fn a_deferred_styled_picture_composites_as_its_applied_styles_do() {
     let bench = Bench::new(wgpu::TextureFormat::Rgba16Float);
     let device = &bench.gpu.device;
-    let compositor =
-        crate::compositing::Compositor::with_pool(device, bench.format, bench.pool.clone());
+    let compositor = crate::compositing::Compositor::with_pool(
+        device,
+        bench.format,
+        crate::working::WorkingFormat::Float16,
+        bench.pool.clone(),
+    );
     let layer = upload(&bench.gpu, &bench.pool, bench.format, SIZE, &disc());
     // A coloured gradient under the layer, and a raster mask fading it out from left to right.
     let gradient: Vec<[f32; 4]> = (0..CANVAS * CANVAS)
@@ -1480,21 +1684,26 @@ fn a_deferred_styled_picture_composites_as_its_applied_styles_do() {
 
 #[test]
 fn the_compositors_styled_layer_module_validates_with_the_composite_as_group_1() {
-    let source = crate::compositing::styled_layer_wgsl();
-    let module = wgpu::naga::front::wgsl::parse_str(&source)
-        .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
-    wgpu::naga::valid::Validator::new(
-        wgpu::naga::valid::ValidationFlags::all(),
-        wgpu::naga::valid::Capabilities::all(),
-    )
-    .validate(&module)
-    .unwrap_or_else(|e| panic!("{e:?}"));
-    let groups: Vec<u32> = module
-        .global_variables
-        .iter()
-        .filter_map(|(_, var)| var.binding.as_ref().map(|b| b.group))
-        .collect();
-    assert!(groups.contains(&0) && groups.contains(&1) && groups.iter().all(|g| *g <= 1));
+    for working in [
+        crate::working::WorkingFormat::Float16,
+        crate::working::WorkingFormat::Float32,
+    ] {
+        let source = crate::compositing::styled_layer_wgsl(working);
+        let module = wgpu::naga::front::wgsl::parse_str(&source)
+            .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
+        wgpu::naga::valid::Validator::new(
+            wgpu::naga::valid::ValidationFlags::all(),
+            wgpu::naga::valid::Capabilities::all(),
+        )
+        .validate(&module)
+        .unwrap_or_else(|e| panic!("{working:?}: {e:?}"));
+        let groups: Vec<u32> = module
+            .global_variables
+            .iter()
+            .filter_map(|(_, var)| var.binding.as_ref().map(|b| b.group))
+            .collect();
+        assert!(groups.contains(&0) && groups.contains(&1) && groups.iter().all(|g| *g <= 1));
+    }
     assert!(!COMPOSITE_WGSL.contains("@group(1)"));
     assert_eq!(SPECS[COMPOSITE].entry, "composite");
 }

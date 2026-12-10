@@ -1808,6 +1808,8 @@ fn fresh_visual(
         live_effects: None,
         fade_in_seconds: 0.0,
         fade_out_seconds: 0.0,
+        track_matte: None,
+        control_overrides: BTreeMap::new(),
         metadata: None,
     })))
 }

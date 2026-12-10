@@ -10,7 +10,7 @@ use editor_core::cube::{
     LOOK_SHAPER_SIZE, encode_look_grid_rgba16f, encode_look_shaper_rgba16f, parse_cube,
 };
 use editor_core::effects::{DataTextureKind, Effect, Pass, layer_ref};
-use editor_core::keyframes::{ItemKeyframes, interpolate};
+use editor_core::keyframes::interpolate;
 use editor_core::lottie::LottieTiming;
 use editor_core::project::{
     ClipLook, Content, Draw, Layer, Project, ProjectError, ShadowPiece, ShadowRange,
@@ -420,8 +420,38 @@ pub struct TextKit<'a> {
     pub animate: &'a AnimateText<'a>,
 }
 
+/// Text measured with the loaded faces, so expressions can call `sourceRectAtTime()`.
+impl Measurer for TextKit<'_> {
+    fn measure(&self, font: &Font, text: &str, letter_spacing: f64) -> f64 {
+        face_for(self.fonts, font).map_or(f64::NAN, |d| {
+            d.face.measure(text, font.size, letter_spacing)
+        })
+    }
+
+    fn metrics(&self, font: &Font) -> (f64, f64) {
+        face_for(self.fonts, font).map_or((f64::NAN, f64::NAN), |d| d.face.metrics(font.size))
+    }
+}
+
+/// Text measured with a font book alone (no GPU), for evaluating expressions outside a frame
+/// draw: the session's expression reports.
+pub struct FontMeasurer<'a>(pub &'a dyn FontBook);
+
+impl Measurer for FontMeasurer<'_> {
+    fn measure(&self, font: &Font, text: &str, letter_spacing: f64) -> f64 {
+        face_for(self.0, font).map_or(f64::NAN, |d| {
+            d.face.measure(text, font.size, letter_spacing)
+        })
+    }
+
+    fn metrics(&self, font: &Font) -> (f64, f64) {
+        face_for(self.0, font).map_or((f64::NAN, f64::NAN), |d| d.face.metrics(font.size))
+    }
+}
+
+/// A text layer's style at a frame: its keyframes and text expressions applied.
 pub type AnimateText<'a> =
-    dyn Fn(&TextStyle, Option<&ItemKeyframes>, f64) -> Result<TextStyle, String> + 'a;
+    dyn Fn(&Scene, &Layer, &TextStyle, i64) -> Result<TextStyle, String> + 'a;
 
 pub fn place_text(
     scene: &Scene,
@@ -683,13 +713,18 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                     let before = raw.len();
                     self.draw_layer(encoder, scene, layer, frame, omit_guide_layers, &mut raw)?;
                     if raw.len() > before {
-                        let effects = match self.effects {
-                            Some(kit) => (kit.effects_for)(scene.timeline, layer, frame),
-                            None => scene.timeline.effects_for(layer, frame),
-                        };
-                        if (!effects.is_empty() || any_enabled(&layer.layer_styles))
-                            && let Some(drawn) = raw.pop()
-                        {
+                        let effects = self.layer_effects(scene, layer, frame);
+                        let effects_follow =
+                            !effects.is_empty() || any_enabled(&layer.layer_styles);
+                        let drawn = raw.split_off(before);
+                        raw.extend(self.track_matted_now(
+                            encoder,
+                            scene,
+                            layer,
+                            drawn,
+                            (frame, omit_guide_layers, effects_follow),
+                        )?);
+                        if effects_follow && let Some(drawn) = raw.pop() {
                             raw.push(self.finished(
                                 encoder,
                                 scene,
@@ -1157,6 +1192,16 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         Ok(())
     }
 
+    /// A layer's effects at `frame`, keyframed and with their expressions applied.
+    pub(crate) fn layer_effects(&self, scene: &Scene, layer: &Layer, frame: i64) -> Vec<Effect> {
+        let mut effects = match self.effects {
+            Some(kit) => (kit.effects_for)(scene.timeline, layer, frame),
+            None => scene.timeline.effects_for(layer, frame),
+        };
+        editor_core::compose::express_effects(scene, layer, &mut effects, frame);
+        effects
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn draw_text_style(
         &self,
@@ -1172,12 +1217,8 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         let is_pinned = layer.pin.is_some();
         let animated;
         let base_style = if animate {
-            animated = (kit.animate)(
-                style,
-                scene.timeline.keyframes(&layer.id),
-                (frame - layer.from) as f64,
-            )
-            .map_err(|e| format!("the text `{}` {e}", layer.id))?;
+            animated = (kit.animate)(scene, layer, style, frame)
+                .map_err(|e| format!("the text `{}` {e}", layer.id))?;
             &animated
         } else {
             style
@@ -1457,13 +1498,16 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
             for (p, _) in &mut part_layers {
                 p.masks = Default::default();
             }
-            let effects = match self.effects {
-                Some(kit) => (kit.effects_for)(scene.timeline, participant, frame),
-                None => scene.timeline.effects_for(participant, frame),
-            };
-            if (!effects.is_empty() || any_enabled(&participant.layer_styles))
-                && let Some(drawn) = part_layers.pop()
-            {
+            let effects = self.layer_effects(scene, participant, frame);
+            let effects_follow = !effects.is_empty() || any_enabled(&participant.layer_styles);
+            let mut part_layers = self.track_matted_now(
+                encoder,
+                scene,
+                participant,
+                part_layers,
+                (frame, omit_guide_layers, effects_follow),
+            )?;
+            if effects_follow && let Some(drawn) = part_layers.pop() {
                 let mut effected = self.finished(
                     encoder,
                     scene,

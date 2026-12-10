@@ -1,0 +1,38 @@
+{
+  "masks": {
+    "mode": "Mode de masque",
+    "modes": {
+      "add": "Addition",
+      "subtract": "Soustraction",
+      "intersect": "Intersection",
+      "difference": "Différence"
+    },
+    "expansion": "Expansion du masque",
+    "trackMatte": {
+      "title": "Cache par approche",
+      "layer": "Calque de cache",
+      "none": "Aucun",
+      "mode": "Mode de cache",
+      "modes": {
+        "alpha": "Cache alpha",
+        "alphaInverted": "Cache alpha inversé",
+        "luma": "Cache luma",
+        "lumaInverted": "Cache luma inversé"
+      },
+      "hints": {
+        "alpha": "Affiche ce calque uniquement là où le calque de cache est opaque. Le calque de cache lui-même est masqué.",
+        "alphaInverted": "Affiche ce calque uniquement là où le calque de cache est transparent. Le calque de cache lui-même est masqué.",
+        "luma": "Affiche ce calque uniquement là où le calque de cache est clair. Le calque de cache lui-même est masqué.",
+        "lumaInverted": "Affiche ce calque uniquement là où le calque de cache est sombre. Le calque de cache lui-même est masqué."
+      }
+    }
+  },
+  "keyframes": {
+    "properties": {
+      "maskExpansion": "Expansion du masque"
+    },
+    "groups": {
+      "mask": "Masque"
+    }
+  }
+}

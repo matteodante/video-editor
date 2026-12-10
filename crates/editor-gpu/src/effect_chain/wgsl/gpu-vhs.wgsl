@@ -159,5 +159,5 @@ fn vhsFragment(input: VertexOutput) -> @location(0) vec4f {
   let n = hash(uv * vec2f(params.width, params.height) * 0.5 + vec2f(tnx, tny)) - 0.5;
   rgb = rgb + n * params.noise * 0.5;
 
-  return vec4f(clamp(rgb, vec3f(0.0), vec3f(1.0)), a);
+  return vec4f(clamp(rgb, vec3f(0.0), vec3f(1.0)), a); // float32: return vec4f(max(rgb, vec3f(0.0)), a);
 }

@@ -5,7 +5,7 @@ import type { CropSettings } from './transform'
 import type { TextStylePresetId } from '@/shared/typography/text-style-preset-ids'
 import type { TextLayoutDrafts, TextSpan, TextStyleFields } from './text'
 import type { TextMotionSpec } from './text-motion'
-import type { MaskVertex } from './masks'
+import type { MaskMode, MaskVertex, TrackMatte } from './masks'
 import type { ShapeStyleFields } from './timeline'
 import type { CompositionControlOverrides, CompositionControlSchema } from './composition-controls'
 import type { Subclip } from '@/studio/subclips/model'
@@ -128,6 +128,9 @@ export interface ProjectTimeline {
       maskFeather?: number
       maskOpacity?: number
       maskInvert?: boolean
+      maskMode?: MaskMode
+      maskExpansion?: number
+      trackMatte?: TrackMatte | null
       speed?: number
       compositionId?: string
       compositionWidth?: number
@@ -244,9 +247,13 @@ export interface ProjectTimeline {
   keyframes?: ItemKeyframes[]
 }
 
+/** Precision of the engine's intermediate pictures; absent means `float16`. Engine-owned: set by `setProjectMetadata`. */
+export type WorkingFormat = 'float16' | 'float32'
+
 export interface ProjectResolution {
   width: number
   height: number
   fps: number
   backgroundColor?: string
+  workingFormat?: WorkingFormat
 }

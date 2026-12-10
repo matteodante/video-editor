@@ -1,0 +1,57 @@
+{
+  "templates": {
+    "tabLabel": "模板",
+    "projectSection": "本项目中",
+    "packagesSection": "已保存的包",
+    "projectEmpty": "还没有模板。打开一个动态合成，并在“已发布的控件”中公开其属性。",
+    "packagesEmpty": "工作区的 templates 文件夹中还没有包。",
+    "controlCount": "控件：{{count}}",
+    "addToTimeline": "添加到时间线",
+    "saveAsPackage": "另存为包",
+    "import": "导入",
+    "refresh": "刷新",
+    "added": "已将 {{name}} 添加到时间线",
+    "saved": "已保存 templates/{{file}}",
+    "imported": "已导入 {{name}}",
+    "errors": {
+      "commandFailed": "模板更改未应用",
+      "addFailed": "无法将模板添加到时间线",
+      "saveFailed": "无法保存包",
+      "importFailed": "无法导入包",
+      "listFailed": "无法读取 templates 文件夹"
+    },
+    "controls": {
+      "authoringTitle": "已发布的控件（{{count}}）",
+      "authoringHint": "选择在重复使用此合成时仍可编辑的文本、颜色和表达式控件。",
+      "add": "公开属性",
+      "addAnother": "公开其他属性",
+      "allExposed": "所有支持的属性均已公开。",
+      "noCandidates": "添加文本或形状图层，或添加表达式控件，以公开可编辑的属性。",
+      "rename": "重命名 {{name}}",
+      "remove": "移除 {{name}}",
+      "instanceTitle": "模板控件",
+      "instanceHint": "更改仅应用于此实例。圆点标记与模板不同的值。",
+      "overridden": "{{name}} 已覆盖",
+      "reset": "重置 {{name}}",
+      "properties": {
+        "text": "文本",
+        "textColor": "文本颜色",
+        "fillColor": "填充颜色",
+        "strokeColor": "描边颜色"
+      },
+      "kinds": {
+        "color": "颜色",
+        "slider": "滑块",
+        "angle": "角度",
+        "point": "点",
+        "point3d": "3D 点",
+        "checkbox": "复选框"
+      },
+      "axes": {
+        "x": "X",
+        "y": "Y",
+        "z": "Z"
+      }
+    }
+  }
+}

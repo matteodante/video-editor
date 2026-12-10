@@ -1,0 +1,57 @@
+{
+  "templates": {
+    "tabLabel": "Plantillas",
+    "projectSection": "En este proyecto",
+    "packagesSection": "Paquetes guardados",
+    "projectEmpty": "Aún no hay plantillas. Abre una composición animada y expón sus propiedades en Controles publicados.",
+    "packagesEmpty": "Aún no hay paquetes en la carpeta templates del espacio de trabajo.",
+    "controlCount": "Controles: {{count}}",
+    "addToTimeline": "Añadir a la línea de tiempo",
+    "saveAsPackage": "Guardar como paquete",
+    "import": "Importar",
+    "refresh": "Actualizar",
+    "added": "{{name}} añadida a la línea de tiempo",
+    "saved": "Guardado templates/{{file}}",
+    "imported": "{{name}} importada",
+    "errors": {
+      "commandFailed": "No se aplicó el cambio en la plantilla",
+      "addFailed": "No se pudo añadir la plantilla a la línea de tiempo",
+      "saveFailed": "No se pudo guardar el paquete",
+      "importFailed": "No se pudo importar el paquete",
+      "listFailed": "No se pudo leer la carpeta templates"
+    },
+    "controls": {
+      "authoringTitle": "Controles publicados ({{count}})",
+      "authoringHint": "Elige los textos, colores y Expression Controls que siguen siendo editables al reutilizar esta composición.",
+      "add": "Exponer propiedad",
+      "addAnother": "Exponer otra propiedad",
+      "allExposed": "Todas las propiedades admitidas están expuestas.",
+      "noCandidates": "Añade una capa de texto o forma, o un Expression Control, para exponer propiedades editables.",
+      "rename": "Renombrar {{name}}",
+      "remove": "Quitar {{name}}",
+      "instanceTitle": "Controles de la plantilla",
+      "instanceHint": "Los cambios solo afectan a esta instancia. Un punto marca los valores que difieren de la plantilla.",
+      "overridden": "{{name}} está modificado",
+      "reset": "Restablecer {{name}}",
+      "properties": {
+        "text": "Texto",
+        "textColor": "Color del texto",
+        "fillColor": "Color de relleno",
+        "strokeColor": "Color del trazo"
+      },
+      "kinds": {
+        "color": "Color",
+        "slider": "Deslizador",
+        "angle": "Ángulo",
+        "point": "Punto",
+        "point3d": "Punto 3D",
+        "checkbox": "Casilla"
+      },
+      "axes": {
+        "x": "X",
+        "y": "Y",
+        "z": "Z"
+      }
+    }
+  }
+}

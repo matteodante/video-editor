@@ -290,6 +290,34 @@ impl EngineApi {
         self.session.project()
     }
 
+    /// What the expression on `property` of `item` gives at `frame` of composition `comp` (the
+    /// root timeline for `None`), with text measured in the bundled fonts so `sourceRectAtTime()`
+    /// answers as it does when the frame draws. `None` when the item has no such expression.
+    pub fn expression_report(
+        &self,
+        comp: Option<&str>,
+        item: &str,
+        property: &editor_types::property::PropertyId,
+        frame: f64,
+    ) -> Option<editor_core::graph::ExpressionReport> {
+        let measurer = crate::scene::FontMeasurer(crate::fonts::BundledFontBook::shared());
+        let project = self.session.project();
+        let scene = match comp {
+            None => editor_core::compose::Scene::root(project).measured(Some(&measurer)),
+            Some(id) => editor_core::compose::Scene::composition(project, id, Some(&measurer))?,
+        };
+        editor_core::graph::expression_report(&scene, item, property, frame, scene.fps)
+    }
+
+    /// The session's project as it draws: Motion Graphics Template instances expanded
+    /// (`editor_core::template::expand`).
+    fn render_project(&self) -> std::borrow::Cow<'_, Project> {
+        editor_core::template::expand(self.session.project()).map_or(
+            std::borrow::Cow::Borrowed(self.session.project()),
+            std::borrow::Cow::Owned,
+        )
+    }
+
     pub fn revision(&self) -> u64 {
         self.session.revision()
     }
@@ -614,7 +642,7 @@ impl EngineApi {
         };
         export_project_with_hooks(
             gpu,
-            self.session.project(),
+            &self.render_project(),
             files,
             range,
             out,
@@ -644,7 +672,8 @@ impl EngineApi {
         frame: i64,
         omit_guide_layers: bool,
     ) -> Result<(u32, u32, Vec<u8>, RenderGraphDiagnostics), String> {
-        let project = self.session.project();
+        let project = self.render_project();
+        let project = &*project;
         let importer = Importer::new(gpu).map_err(|e| e.0)?;
         let mut resolved_media = self.media_files.clone();
         for (id, raw) in &project.media {
@@ -689,7 +718,10 @@ impl EngineApi {
             }
         }
 
-        let videos = Videos::new(&gpu.device, &gpu.queue, &importer, videos_used);
+        // The canvas is 32-bit float in either working format; the project's format picks the passes' precision.
+        let working = crate::kits::working_format_for(&gpu.device, project.working_format);
+        let videos = Videos::new(&gpu.device, &gpu.queue, &importer, videos_used)
+            .with_working_format(working);
         let frames =
             |e: &mut wgpu::CommandEncoder, l: &str, m: &str, t: f64| videos.frame(e, l, m, t);
         let frame_from_path = |e: &mut wgpu::CommandEncoder, l: &str, k: &str, p: &Path, s: f64| {
@@ -697,7 +729,7 @@ impl EngineApi {
         };
         let orig_path = |m: &str| videos.original_path(m);
         let format = wgpu::TextureFormat::Rgba32Float;
-        let retime = RetimePasses::new(wgpu::TextureFormat::Rgba16Float);
+        let retime = RetimePasses::new(working);
         let kit = VideoKit {
             frames: &frames,
             frame_from_path: Some(&frame_from_path),
@@ -708,9 +740,9 @@ impl EngineApi {
             retime: Some(&retime),
         };
         let picture_of = |id: &str| pictures.get(id).map(|(p, s)| (p, *s));
-        let compositor = Compositor::new(&gpu.device, format);
+        let compositor = Compositor::new(&gpu.device, format, working);
         let pool = compositor.pool().clone();
-        let effects = Effects::with_pool(&gpu.device, format, pool.clone())?;
+        let effects = Effects::with_pool(&gpu.device, format, working, pool.clone())?;
         let effect_kit = effects.kit();
         let texts = Texts::new(&gpu.device, format);
         let text_kit = texts.kit(&gpu.queue);
@@ -719,7 +751,7 @@ impl EngineApi {
             |id: &str, timing: &LottieTiming, local: i64, fps: f64, size: (u32, u32)| {
                 lotties.frame(&gpu.device, &gpu.queue, id, timing, local, fps, size)
             };
-        let transitions = Transitions::with_pool(&gpu.device, format, pool.clone())?;
+        let transitions = Transitions::with_pool(&gpu.device, format, working, pool.clone())?;
         let transition_kit = transitions.kit();
         let pin = editor_gpu::compositing::pin::PinWarper::with_pool(&gpu.device, format, pool);
         let node_cache = self
@@ -942,6 +974,7 @@ mod tests {
                 fps: None,
                 background: None,
                 master_bus_db: None,
+                working_format: None,
             },
             None,
         )
@@ -1042,6 +1075,7 @@ mod tests {
                 fps: None,
                 background: None,
                 master_bus_db: None,
+                working_format: None,
             },
             Some(1),
         )

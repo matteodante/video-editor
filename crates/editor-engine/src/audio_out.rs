@@ -131,6 +131,8 @@ pub struct AudioClock {
     rms_r_bits: AtomicU32,
     underruns: AtomicU64,
     headless: AtomicBool,
+    /// Whether the worker raised itself for a device (see [`AudioClock::realtime`]).
+    realtime: AtomicBool,
     monitor_gain_bits: AtomicU32,
     monitor_muted: AtomicBool,
     flush_seq: AtomicU64,
@@ -165,6 +167,7 @@ impl AudioClock {
             rms_r_bits: AtomicU32::new(0),
             underruns: AtomicU64::new(0),
             headless: AtomicBool::new(false),
+            realtime: AtomicBool::new(false),
             monitor_gain_bits: AtomicU32::new(1.0_f32.to_bits()),
             monitor_muted: AtomicBool::new(false),
             flush_seq: AtomicU64::new(0),
@@ -179,6 +182,12 @@ impl AudioClock {
             ahead_opens: AtomicU64::new(0),
             mix: Mutex::new(MixSnapshot::default()),
         }
+    }
+
+    /// Whether the worker raised itself for a device: the time-constraint policy on macOS, the playback
+    /// priority elsewhere. A headless worker does not.
+    pub fn realtime(&self) -> bool {
+        self.realtime.load(Ordering::Relaxed)
     }
 
     fn record_mix_time(
@@ -793,6 +802,16 @@ impl MixInterval {
         Self {}
     }
 
+    /// No interval: `start` and `finish` do nothing.
+    fn none() -> Self {
+        Self {
+            #[cfg(target_os = "macos")]
+            joined: None,
+            #[cfg(target_os = "macos")]
+            failed: false,
+        }
+    }
+
     fn start(&mut self) {
         #[cfg(target_os = "macos")]
         if let Some(i) = self.joined.as_mut()
@@ -819,6 +838,38 @@ impl MixInterval {
             eprintln!("[rust-diag] audio_worker_interval_failed errno {errno}");
         }
     }
+}
+
+/// Puts the worker under the time-constraint policy and in its own audio work interval, once it feeds a
+/// device and its setup is done. The worker mixes a block about every 10.7 ms; under the policy it may take
+/// half of each period (the least the kernel grants, over the 3.5 ms p99 budget) ahead of ordinary threads,
+/// so other work delays it less: on an M4 with 4 busy processes, p99 0.9 ms against 2.2 ms without (one
+/// 60 s run each).
+///
+/// Only a device has a deadline: each IO cycle takes frames from the ring. A headless worker paces itself
+/// on the wall clock and nothing waits on its blocks, so it stays at the playback QoS class. Under the
+/// policy, a worker running past its declared computation (the first `AudioWorkIntervalCreate` in a
+/// process takes 55 to 100 ms, hence the join first; a debug build mixes a block in 8 to 23 ms) goes
+/// behind every real-time thread still within its own: beside eight such threads (4 ms of every 10 ms
+/// each) a headless worker had mixed no block 120 ms after play in 20 runs of 20 (quiet, its first block
+/// lands in about 20 ms).
+fn raise_for_device(clock: &AudioClock) -> MixInterval {
+    // Joining makes the interval, the slow step, so it comes before the policy.
+    let interval = MixInterval::join();
+    let block = Duration::from_secs_f64(BLOCK_FRAMES as f64 / f64::from(AUDIO_MIX_RATE));
+    let raised = editor_media::thread::mark_realtime(block, block / 2);
+    if !raised {
+        eprintln!("[rust-diag] audio_worker_priority_not_raised");
+    }
+    clock.realtime.store(raised, Ordering::Relaxed);
+    interval
+}
+
+/// Undoes [`raise_for_device`] when the device goes and the worker carries on headless.
+fn lower_for_headless(clock: &AudioClock, interval: &mut MixInterval) {
+    *interval = MixInterval::none();
+    editor_media::thread::clear_realtime();
+    clock.realtime.store(false, Ordering::Relaxed);
 }
 
 fn try_open_cpal(clock: &Arc<AudioClock>) -> Option<LiveStream> {
@@ -1024,14 +1075,7 @@ fn audio_thread(
     clock: Arc<AudioClock>,
     force_headless: bool,
 ) {
-    // The worker mixes a block about every 10.7 ms. Under the time-constraint policy it may take half of
-    // each period (the least the kernel grants, over the 3.5 ms p99 budget) ahead of ordinary threads, so
-    // other work delays it less: on an M4 with 4 busy processes, p99 0.9 ms against 2.2 ms without (one
-    // 60 s run each).
-    let block = Duration::from_secs_f64(BLOCK_FRAMES as f64 / f64::from(AUDIO_MIX_RATE));
-    if !editor_media::thread::mark_realtime(block, block / 2) {
-        eprintln!("[rust-diag] audio_worker_priority_not_raised");
-    }
+    editor_media::thread::mark_playback();
     let mut mixer = AudioMixer::new(plan, files);
     mixer.enable_open_ahead();
     let mut live = if force_headless {
@@ -1039,10 +1083,12 @@ fn audio_thread(
     } else {
         try_open_cpal(&clock)
     };
-    if live.is_none() {
+    let mut interval = if live.is_some() {
+        raise_for_device(&clock)
+    } else {
         clock.headless.store(true, Ordering::Relaxed);
-    }
-    let mut interval = MixInterval::join();
+        MixInterval::none()
+    };
 
     let mut playing = false;
     let mut pending_start_clock = false;
@@ -1185,6 +1231,7 @@ fn audio_thread(
             live = try_open_cpal(&clock);
             if live.is_none() {
                 clock.headless.store(true, Ordering::Relaxed);
+                lower_for_headless(&clock, &mut interval);
                 if pending_start_clock {
                     pending_start_clock = false;
                     prefilled_frames = 0;

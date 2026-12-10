@@ -1,0 +1,57 @@
+{
+  "templates": {
+    "tabLabel": "Modèles",
+    "projectSection": "Dans ce projet",
+    "packagesSection": "Paquets enregistrés",
+    "projectEmpty": "Aucun modèle pour l’instant. Ouvrez une composition animée et exposez ses propriétés dans Contrôles publiés.",
+    "packagesEmpty": "Aucun paquet dans le dossier templates de l’espace de travail.",
+    "controlCount": "Contrôles : {{count}}",
+    "addToTimeline": "Ajouter à la timeline",
+    "saveAsPackage": "Enregistrer comme paquet",
+    "import": "Importer",
+    "refresh": "Actualiser",
+    "added": "{{name}} ajouté à la timeline",
+    "saved": "templates/{{file}} enregistré",
+    "imported": "{{name}} importé",
+    "errors": {
+      "commandFailed": "La modification du modèle n’a pas été appliquée",
+      "addFailed": "Impossible d’ajouter le modèle à la timeline",
+      "saveFailed": "Impossible d’enregistrer le paquet",
+      "importFailed": "Impossible d’importer le paquet",
+      "listFailed": "Impossible de lire le dossier templates"
+    },
+    "controls": {
+      "authoringTitle": "Contrôles publiés ({{count}})",
+      "authoringHint": "Choisissez les textes, couleurs et Expression Controls qui restent modifiables quand cette composition est réutilisée.",
+      "add": "Exposer une propriété",
+      "addAnother": "Exposer une autre propriété",
+      "allExposed": "Toutes les propriétés prises en charge sont exposées.",
+      "noCandidates": "Ajoutez un calque de texte ou de forme, ou un Expression Control, pour exposer des propriétés modifiables.",
+      "rename": "Renommer {{name}}",
+      "remove": "Supprimer {{name}}",
+      "instanceTitle": "Contrôles du modèle",
+      "instanceHint": "Les modifications s’appliquent uniquement à cette instance. Un point signale les valeurs qui diffèrent du modèle.",
+      "overridden": "{{name}} est modifié",
+      "reset": "Réinitialiser {{name}}",
+      "properties": {
+        "text": "Texte",
+        "textColor": "Couleur du texte",
+        "fillColor": "Couleur de remplissage",
+        "strokeColor": "Couleur du contour"
+      },
+      "kinds": {
+        "color": "Couleur",
+        "slider": "Curseur",
+        "angle": "Angle",
+        "point": "Point",
+        "point3d": "Point 3D",
+        "checkbox": "Case à cocher"
+      },
+      "axes": {
+        "x": "X",
+        "y": "Y",
+        "z": "Z"
+      }
+    }
+  }
+}

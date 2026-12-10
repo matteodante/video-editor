@@ -1,11 +1,13 @@
 import type { Dispatch, RefObject, SetStateAction } from 'react'
 import type { DirectLinkableProperty } from '@/types/keyframe'
 import { DopesheetExpressionDock } from './dopesheet-expression-dock'
-import { formatExpressionValue, type ExpressionDockContext } from './expression-dock-context'
+import type { ExpressionDockContext } from './expression-dock-context'
+import { formatExpressionValue, pickShownDiagnostic } from './expression-diagnostics'
 import type {
   ExpressionReferenceDragOrigin,
   PropertyExpressionDraft,
 } from './expression-reference-utils'
+import { useExpressionCheck, useExpressionReport } from './use-expression-session'
 import type { PropertyExpressionEditorApi } from './use-property-expression-editor'
 
 export interface DopesheetExpressionDockLayerProps {
@@ -13,6 +15,8 @@ export interface DopesheetExpressionDockLayerProps {
   editor: PropertyExpressionDraft
   pickingReference: boolean
   itemId: string
+  /** The playhead in the active composition's frames, where the session reports the expression. */
+  compositionFrame: number
   rootRef: RefObject<HTMLElement | null>
   textareaRef: RefObject<HTMLTextAreaElement | null>
   setEditor: Dispatch<SetStateAction<PropertyExpressionDraft | null>>
@@ -32,6 +36,7 @@ export function DopesheetExpressionDockLayer({
   editor,
   pickingReference,
   itemId,
+  compositionFrame,
   rootRef,
   textareaRef,
   setEditor,
@@ -41,17 +46,36 @@ export function DopesheetExpressionDockLayer({
   onSetPropertyExpression,
   onRemovePropertyExpression,
 }: DopesheetExpressionDockLayerProps) {
-  const { property } = context
+  const { property, storedExpression } = context
+  const check = useExpressionCheck(editor.source)
+  const report = useExpressionReport({
+    itemId,
+    property,
+    frame: Math.round(compositionFrame),
+    storedExpression: storedExpression
+      ? { source: storedExpression.source, enabled: storedExpression.enabled }
+      : null,
+  })
+  const shownDiagnostic = pickShownDiagnostic({
+    draftSource: editor.source,
+    storedSource: storedExpression?.source,
+    compileDiagnostic: check.diagnostic,
+    runtimeError: report?.error ?? null,
+  })
+  const canApply = !check.pending && check.diagnostic === null
+
   return (
     <DopesheetExpressionDock
       property={property}
       propertyLabel={context.propertyLabel}
       source={editor.source}
       enabled={editor.enabled}
-      preExpressionDisplay={formatExpressionValue(context.preExpressionValue)}
-      postExpressionDisplay={formatExpressionValue(context.postExpressionValue)}
-      error={context.error}
-      hasStoredExpression={context.hasStoredExpression}
+      preExpressionDisplay={formatExpressionValue(report?.pre)}
+      postExpressionDisplay={formatExpressionValue(report?.value)}
+      diagnostic={shownDiagnostic}
+      checking={check.pending}
+      canApply={canApply}
+      hasStoredExpression={storedExpression !== undefined}
       pickingReference={pickingReference}
       rootRef={rootRef}
       textareaRef={textareaRef}
@@ -94,7 +118,7 @@ export function DopesheetExpressionDockLayer({
         setEditor(null)
       }}
       onApply={() => {
-        if (context.error) return
+        if (!canApply) return
         onSetPropertyExpression?.(property, editor.source, editor.enabled)
         setReferencePick(null)
         setEditor(null)

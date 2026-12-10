@@ -223,6 +223,7 @@ export function ShapeSection({ items }: ShapeSectionProps) {
       />
 
       <ShapeMaskControls
+        shapeItems={shapeItems}
         isMask={sharedValues.isMask}
         maskType={sharedValues.maskType}
         maskFeather={sharedValues.maskFeather}

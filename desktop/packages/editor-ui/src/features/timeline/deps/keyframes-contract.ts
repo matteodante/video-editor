@@ -15,7 +15,6 @@ export {
 } from '@/features/keyframes/utils/vector-promotion'
 export {
   resolveAnimatedTransform,
-  resolveExpressionReferenceValue,
   wouldCreateDirectPropertyLinkCycle,
 } from '@/features/keyframes/utils/animated-transform-resolver'
 export {

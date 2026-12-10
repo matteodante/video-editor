@@ -34,6 +34,7 @@ export const WorkspaceSwitcher = memo(function WorkspaceSwitcher() {
             key={id}
             type="button"
             role="tab"
+            data-testid={`workspace-tab-${id}`}
             aria-selected={isActive}
             onClick={() => setWorkspace(id)}
             className={cn(

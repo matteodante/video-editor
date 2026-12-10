@@ -54,6 +54,8 @@ import { GifSection } from './gif-section'
 import { LottieSection } from './lottie-section'
 import { ShapeSection } from './shape-section'
 import { CornerPinSection } from './corner-pin-section'
+import { TrackMatteSection } from '../../masks'
+import { ExpressionControlsInspector } from '@/features/editor/deps/keyframes'
 import { CompositionControlsSection } from './composition-controls-section'
 import { MotionBlurRows } from '@/studio/motion-blur/ui/MotionBlurRows'
 import { useEditorExtensions } from '@/extensions'
@@ -684,6 +686,8 @@ const ClipPanelCore = memo(function ClipPanelCore({
                 />
               )}
               {paintableLayoutItems.length > 0 && <CornerPinSection items={paintableLayoutItems} />}
+              <TrackMatteSection items={selectedItems} />
+              <ExpressionControlsInspector items={selectedItems} />
               {hasTextItems && (
                 <Suspense fallback={null}>
                   <LazyTextContentSection items={selectedItems} canvas={canvas} />
