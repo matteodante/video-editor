@@ -1409,6 +1409,16 @@ fn split_item(
             clip.timing.duration_in_frames = Some(right_dur as f64);
             embedded_audio.source_start_exact = next_src;
         }
+        // Cue times count from the item's start: the right piece's start later by the left's length. The left
+        // keeps its cues, the ones past its new end unseen (a trim back out shows them again), so undo is exact.
+        if let Content::Subtitle(seg) = &mut right.content {
+            let split_seconds = left_dur as f64 / project_fps.max(1.0);
+            seg.cues.retain(|cue| cue.end_seconds > split_seconds);
+            for cue in &mut seg.cues {
+                cue.start_seconds = (cue.start_seconds - split_seconds).max(0.0);
+                cue.end_seconds -= split_seconds;
+            }
+        }
         tl.layers[pos].duration_in_frames = left_dur;
         if let Content::Video { clip, .. } = &mut tl.layers[pos].content {
             clip.duration_in_frames = left_dur as f64;

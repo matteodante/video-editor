@@ -202,10 +202,10 @@ export function planSourceRangeCut(
 
   const members = Array.from(covered.values())
 
-  // The other sync-locked tracks lose the same frames: what lies across a cut edge there is split (or, for an
-  // adjustment layer, shortened), so it must not carry keyframes or transitions either.
-  const memberTrackIds = new Set(members.map((member) => member.trackId))
+  // The sync-locked tracks, and the tracks of the clips cut, lose the same frames: what lies across a cut edge
+  // there is split (or, for an adjustment layer, shortened), so it must not carry keyframes or transitions either.
   const rippleTrackIds = tracks.filter((track) => isTrackSyncLockEnabled(track)).map((track) => track.id)
+  const closingTrackIds = new Set([...rippleTrackIds, ...members.map((member) => member.trackId)])
   const cutFrames = Array.from(framesByItemId.values()).flat()
   const crossesEdge = (item: TimelineItem) =>
     cutFrames.some(([f0, f1]) => {
@@ -213,7 +213,7 @@ export function planSourceRangeCut(
       return (item.from < f0 && end > f0) || (item.from < f1 && end > f1)
     })
   const rippleSplits = items.filter(
-    (item) => !memberTrackIds.has(item.trackId) && rippleTrackIds.includes(item.trackId) && crossesEdge(item),
+    (item) => !covered.has(item.id) && closingTrackIds.has(item.trackId) && crossesEdge(item),
   )
   const touched = [...members, ...rippleSplits]
 

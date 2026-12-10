@@ -54,8 +54,8 @@ pub(super) fn exec(
         });
     }
     let group = synced_items(tl, item_id, media_id.to_owned(), &primary, fps);
-    let ripple = ripple_tracks(tl, &group, ripple_track_ids)?;
-    if let Err(e) = cut(project, composition_id, &frames, group, &ripple, delta) {
+    let tracks = span_tracks(tl, &group, ripple_track_ids)?;
+    if let Err(e) = cut(project, composition_id, &frames, group, &tracks, delta) {
         // A failed step must not leave half a cut behind: the session records nothing for an error.
         let _ = super::apply_inverse(project, &undo, "deleteSourceRanges");
         return Err(e);
@@ -69,21 +69,26 @@ pub(super) fn exec(
     Ok(undo)
 }
 
-/// The named tracks that hold none of `group`'s items (those close their gaps themselves), each once.
-fn ripple_tracks(
+/// The tracks every removed span closes on: those of `group`'s items (a clip's sound trimmed shorter than the
+/// clip still keeps sync with it) and the named ones, each once.
+fn span_tracks(
     tl: &Timeline,
     group: &[String],
     named: &[String],
 ) -> Result<Vec<String>, SessionError> {
-    let own: Vec<&str> = group.iter().filter_map(|id| track_of(tl, id)).collect();
     let mut out: Vec<String> = Vec::new();
+    for track in group.iter().filter_map(|id| track_of(tl, id)) {
+        if !out.iter().any(|t| t == track) {
+            out.push(track.to_owned());
+        }
+    }
     for track in named {
         if !tl.tracks.iter().any(|t| t.id == *track) {
             return Err(SessionError::Invalid {
                 reason: format!("unknown ripple track `{track}`"),
             });
         }
-        if !own.contains(&track.as_str()) && !out.contains(track) {
+        if !out.contains(track) {
             out.push(track.clone());
         }
     }
@@ -105,17 +110,19 @@ fn track_of<'a>(tl: &'a Timeline, id: &str) -> Option<&'a str> {
 
 /// Removes `frames` from every item of `group`, last span first: a ripple only moves what lies after it,
 /// so the earlier spans keep their frames. Each removal splits the piece at the span's edges and ripple
-/// deletes the middle, so the item's own track closes the gap; each of `ripple` loses the same span.
+/// deletes the middle, so the item's own track closes the gap; each of `tracks` that no piece covered loses
+/// the same span.
 fn cut(
     project: &mut Project,
     composition_id: &Option<String>,
     frames: &[(i64, i64)],
     mut group: Vec<String>,
-    ripple: &[String],
+    tracks: &[String],
     delta: &mut SessionDelta,
 ) -> Result<(), SessionError> {
     let comp = composition_id.as_deref();
     for &(r0, r1) in frames.iter().rev() {
+        let mut closed: Vec<String> = Vec::new();
         let tl = project_timeline(project, comp);
         let pieces: Vec<(String, i64, i64)> = group
             .iter()
@@ -152,6 +159,9 @@ fn cut(
                 )?;
                 target = middle;
             }
+            if let Some(track) = track_of(project_timeline(project, comp), &target) {
+                closed.push(track.to_owned());
+            }
             run(
                 project,
                 delta,
@@ -162,7 +172,7 @@ fn cut(
             )?;
             group.retain(|id| *id != target);
         }
-        for track in ripple {
+        for track in tracks.iter().filter(|t| !closed.contains(t)) {
             close_span(project, composition_id, track, (r0, r1), delta)?;
         }
     }
@@ -687,8 +697,8 @@ mod tests {
     }
 
     /// `session()`'s clip and sound, plus a caption track `t1` (a caption across the first pause and a logo
-    /// after the clip's middle), a track `t2` that does not keep sync, and adjustment layers on `t3`: one over
-    /// the whole clip and one inside the first pause.
+    /// after the clip's middle), a track `t2` that does not keep sync, adjustment layers on `t3` (one over
+    /// the whole clip, one inside the first pause), and a subtitle item on `t4` whose cues follow the speech.
     fn session_with_other_tracks() -> Session {
         Session::from_json(
             r#"{
@@ -697,7 +707,7 @@ mod tests {
             "timeline": {
                 "tracks": [ { "id": "v0", "order": 0 }, { "id": "a0", "order": 1 },
                             { "id": "t1", "order": 2 }, { "id": "t2", "order": 3 },
-                            { "id": "t3", "order": 4 } ],
+                            { "id": "t3", "order": 4 }, { "id": "t4", "order": 5 } ],
                 "items": [
                     { "id": "cam", "trackId": "v0", "from": 0, "durationInFrames": 300, "type": "video",
                       "mediaId": "m", "src": "talk.mp4", "audioSrc": "embedded", "sourceStart": 30,
@@ -713,7 +723,11 @@ mod tests {
                     { "id": "grade", "trackId": "t3", "from": 0, "durationInFrames": 300,
                       "type": "adjustment" },
                     { "id": "flash", "trackId": "t3", "from": 50, "durationInFrames": 10,
-                      "type": "adjustment" }
+                      "type": "adjustment" },
+                    { "id": "subs", "trackId": "t4", "from": 0, "durationInFrames": 300, "type": "subtitle",
+                      "cues": [ { "startSeconds": 0.0, "endSeconds": 1.4, "text": "One" },
+                                { "startSeconds": 1.4, "endSeconds": 2.0, "text": "Two" },
+                                { "startSeconds": 2.6, "endSeconds": 4.0, "text": "Three" } ] }
                 ]
             }
         }"#,
@@ -746,7 +760,7 @@ mod tests {
                 start: 2.5,
                 end: 3.5,
             }],
-            ripple_track_ids: vec!["t1".into(), "v0".into(), "t3".into()],
+            ripple_track_ids: vec!["t1".into(), "v0".into(), "t3".into(), "t4".into()],
         };
         s.apply(pause, None).unwrap();
         let adjustments: Vec<_> = s
@@ -757,6 +771,27 @@ mod tests {
             .map(|a| (a.id.clone(), a.from, a.duration_in_frames))
             .collect();
         assert_eq!(adjustments, vec![("grade".into(), 0, 270)]);
+        // The subtitle shows after the cut what it showed 30 frames later before it.
+        let shown = |s: &Session, frame: i64| {
+            s.project()
+                .timeline
+                .layers
+                .iter()
+                .filter(|l| {
+                    l.track_id == "t4" && l.from <= frame && frame < l.from + l.duration_in_frames
+                })
+                .find_map(|l| match &l.content {
+                    Content::Subtitle(seg) => {
+                        crate::subtitle::resolve_subtitle_text(seg, frame, l.from, 30.0)
+                            .map(|t| t.spans.iter().map(|sp| sp.text.clone()).collect::<String>())
+                    }
+                    _ => None,
+                })
+        };
+        assert_eq!(shown(&s, 20).as_deref(), Some("One"));
+        assert_eq!(shown(&s, 50).as_deref(), Some("Three"));
+        assert_eq!(shown(&s, 80).as_deref(), Some("Three"));
+        assert_eq!(shown(&s, 100), None);
         assert_eq!(
             text_spans(s.project()),
             vec![
@@ -809,6 +844,44 @@ mod tests {
                 .into_iter()
                 .find(|(id, ..)| id == "logo"),
             Some(("logo".into(), 170, 60))
+        );
+    }
+
+    #[test]
+    fn a_sound_trimmed_shorter_than_its_clip_stays_in_sync() {
+        // `snd` starts 100 frames into the clip (source 130), so the first pause (frames 45-75) is outside it.
+        let mut s = Session::from_json(
+            r#"{
+            "schemaVersion": "2.1", "id": "p", "name": "p",
+            "metadata": { "width": 320, "height": 180, "fps": 30 },
+            "timeline": {
+                "tracks": [ { "id": "v0", "order": 0 }, { "id": "a0", "order": 1 } ],
+                "items": [
+                    { "id": "cam", "trackId": "v0", "from": 0, "durationInFrames": 300, "type": "video",
+                      "mediaId": "m", "src": "talk.mp4", "sourceStart": 30, "sourceFps": 30 },
+                    { "id": "snd", "trackId": "a0", "from": 100, "durationInFrames": 200, "type": "audio",
+                      "mediaId": "m", "sourceStart": 130, "sourceFps": 30 }
+                ]
+            }
+        }"#,
+            1,
+        )
+        .unwrap();
+        s.apply(
+            delete(&[SourceRange {
+                start: 2.5,
+                end: 3.5,
+            }]),
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            spans(s.project()),
+            vec![
+                ("cam".into(), 0, 45, 30.0),
+                ("cam~cut1".into(), 45, 225, 105.0),
+                ("snd".into(), 70, 200, 130.0),
+            ]
         );
     }
 }
