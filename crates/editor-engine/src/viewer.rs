@@ -10,6 +10,7 @@
 use crate::ram_cache::MemoryBudget;
 use editor_core::project::Project;
 use editor_core::time::Rate;
+use serde::Serialize;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -76,40 +77,171 @@ impl MediaViewerSpec {
     /// The one-layer project a viewer plays: timeline frame `n` is source frame `n`.
     pub fn project(&self) -> Result<Project, String> {
         self.validate()?;
-        Project::parse(&self.project_json().to_string()).map_err(|e| e.0)
+        let json = serde_json::to_string(&self.viewer_project()).map_err(|e| e.to_string())?;
+        Project::parse(&json).map_err(|e| e.0)
     }
 
-    fn project_json(&self) -> serde_json::Value {
+    fn viewer_project(&self) -> ViewerProject<'_> {
         let (width, height) = self.size;
         let fps = self.fps();
         let frames = self.frames;
-        let mut items = vec![serde_json::json!({
-            "id": VIEWER_VIDEO_ITEM, "trackId": "viewer-v", "from": 0, "durationInFrames": frames,
-            "type": "video", "mediaId": self.media_id,
-            "sourceWidth": width, "sourceHeight": height, "sourceFps": fps,
-            "sourceStart": 0, "sourceDuration": frames, "speed": 1,
-            "transform": {"x": 0, "y": 0, "width": width, "height": height, "rotation": 0, "opacity": 1}
-        })];
-        let mut tracks = vec![serde_json::json!({
-            "id": "viewer-v", "kind": "video", "visible": true, "solo": false, "order": 0, "items": []
-        })];
+        let mut tracks = vec![ViewerTrack {
+            id: "viewer-v",
+            kind: "video",
+            visible: true,
+            muted: None,
+            solo: false,
+            volume: None,
+            order: 0,
+            items: [],
+        }];
+        let mut items = vec![ViewerItem {
+            id: VIEWER_VIDEO_ITEM,
+            track_id: "viewer-v",
+            from: 0,
+            duration_in_frames: frames,
+            kind: "video",
+            media_id: &self.media_id,
+            source_width: Some(width),
+            source_height: Some(height),
+            source_fps: fps,
+            source_start: 0,
+            source_duration: frames,
+            speed: 1,
+            transform: Some(ViewerTransform {
+                x: 0,
+                y: 0,
+                width,
+                height,
+                rotation: 0,
+                opacity: 1,
+            }),
+            volume: None,
+        }];
         if self.has_audio {
-            tracks.push(serde_json::json!({
-                "id": "viewer-a", "kind": "audio", "visible": true, "muted": false, "solo": false, "volume": 0,
-                "order": 1, "items": []
-            }));
-            items.push(serde_json::json!({
-                "id": VIEWER_AUDIO_ITEM, "trackId": "viewer-a", "from": 0, "durationInFrames": frames,
-                "type": "audio", "mediaId": self.media_id, "sourceFps": fps,
-                "sourceStart": 0, "sourceDuration": frames, "speed": 1, "volume": 0
-            }));
+            tracks.push(ViewerTrack {
+                id: "viewer-a",
+                kind: "audio",
+                visible: true,
+                muted: Some(false),
+                solo: false,
+                volume: Some(0),
+                order: 1,
+                items: [],
+            });
+            items.push(ViewerItem {
+                id: VIEWER_AUDIO_ITEM,
+                track_id: "viewer-a",
+                from: 0,
+                duration_in_frames: frames,
+                kind: "audio",
+                media_id: &self.media_id,
+                source_width: None,
+                source_height: None,
+                source_fps: fps,
+                source_start: 0,
+                source_duration: frames,
+                speed: 1,
+                transform: None,
+                volume: Some(0),
+            });
         }
-        serde_json::json!({
-            "schemaVersion": "2.1", "id": "media-viewer", "name": "media-viewer",
-            "metadata": {"width": width, "height": height, "fps": fps, "backgroundColor": "#000000"},
-            "timeline": {"tracks": tracks, "items": items, "transitions": [], "keyframes": [], "compositions": []}
-        })
+        ViewerProject {
+            schema_version: "2.1",
+            id: "media-viewer",
+            name: "media-viewer",
+            metadata: ViewerMetadata {
+                width,
+                height,
+                fps,
+                background_color: "#000000",
+            },
+            timeline: ViewerTimeline {
+                tracks,
+                items,
+                transitions: [],
+                keyframes: [],
+                compositions: [],
+            },
+        }
     }
+}
+
+/// The schema-2.1 project file of a viewer: one video layer, and one audio item when the media has sound.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ViewerProject<'a> {
+    schema_version: &'static str,
+    id: &'static str,
+    name: &'static str,
+    metadata: ViewerMetadata,
+    timeline: ViewerTimeline<'a>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ViewerMetadata {
+    width: u32,
+    height: u32,
+    fps: f64,
+    background_color: &'static str,
+}
+
+#[derive(Serialize)]
+struct ViewerTimeline<'a> {
+    tracks: Vec<ViewerTrack>,
+    items: Vec<ViewerItem<'a>>,
+    transitions: [(); 0],
+    keyframes: [(); 0],
+    compositions: [(); 0],
+}
+
+#[derive(Serialize)]
+struct ViewerTrack {
+    id: &'static str,
+    kind: &'static str,
+    visible: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    muted: Option<bool>,
+    solo: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    volume: Option<u8>,
+    order: u32,
+    items: [(); 0],
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ViewerItem<'a> {
+    id: &'static str,
+    track_id: &'static str,
+    from: i64,
+    duration_in_frames: usize,
+    #[serde(rename = "type")]
+    kind: &'static str,
+    media_id: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source_width: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source_height: Option<u32>,
+    source_fps: f64,
+    source_start: i64,
+    source_duration: usize,
+    speed: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    transform: Option<ViewerTransform>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    volume: Option<u8>,
+}
+
+#[derive(Serialize)]
+struct ViewerTransform {
+    x: u8,
+    y: u8,
+    width: u32,
+    height: u32,
+    rotation: u8,
+    opacity: u8,
 }
 
 /// A viewer's own small memory budget: three viewers next to the program must not claim the program's caches.
