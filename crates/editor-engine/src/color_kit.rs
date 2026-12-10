@@ -123,8 +123,43 @@ pub struct ColorKit {
     pq: bool,
     hlg: bool,
     sdr_to_working: Processor,
+    hdr_white_nits: f32,
     pass: Lut3dPass,
     luts: Mutex<HashMap<Lut, Arc<Lut3dTexture>>>,
+}
+
+/// Scene mid grey, at which the HDR viewport matches the SDR view.
+const MID_GREY: f32 = 0.18;
+/// The range a matched SDR white may take; outside it the views are too far apart to match, and the BT.2408
+/// reference white stands.
+const WHITE_NITS_RANGE: std::ops::RangeInclusive<f64> = 80.0..=400.0;
+
+/// The SDR white level, in cd/m², at which the HDR view shows scene mid grey as bright, relative to SDR white, as
+/// the SDR view does (its display read with the sRGB curve). Turning the HDR viewport on then keeps the mid-tones
+/// and only lets the highlights rise above SDR white; the ACES 2.0 1,000 cd/m² view matches at about 145 cd/m²,
+/// where BT.2408's 203 would show the picture half a stop darker.
+fn matched_white_nits(config: &Config, settings: &ColorManagement) -> f32 {
+    let grey = |display: &str, view: &str| -> Option<f32> {
+        let mut px = [[MID_GREY; 3]];
+        config
+            .display_view(&settings.working_space, display, view)
+            .ok()?
+            .apply(&mut px)
+            .ok()?;
+        Some(px[0][1])
+    };
+    let hdr_nits = grey(PQ_DISPLAY, &settings.hdr_view)
+        .map(|code| editor_gpu::hdr::pq_eotf(f64::from(code)) * 10_000.0);
+    let sdr_relative = grey(&settings.display, &settings.view)
+        .map(|code| editor_gpu::hdr::srgb_decode(f64::from(code)));
+    match (hdr_nits, sdr_relative) {
+        (Some(nits), Some(relative))
+            if relative > 0.0 && WHITE_NITS_RANGE.contains(&(nits / relative)) =>
+        {
+            (nits / relative) as f32
+        }
+        _ => editor_gpu::hdr::REFERENCE_WHITE_NITS as f32,
+    }
 }
 
 impl ColorKit {
@@ -136,6 +171,11 @@ impl ColorKit {
             hlg,
         } = check(settings)?;
         let sdr_to_working = config.processor(sdr_space, &settings.working_space)?;
+        let hdr_white_nits = if pq {
+            matched_white_nits(&config, settings)
+        } else {
+            editor_gpu::hdr::REFERENCE_WHITE_NITS as f32
+        };
         Ok(Self {
             settings: settings.clone(),
             config,
@@ -143,6 +183,7 @@ impl ColorKit {
             pq,
             hlg,
             sdr_to_working,
+            hdr_white_nits,
             pass: Lut3dPass::new(device),
             luts: Mutex::new(HashMap::new()),
         })
@@ -169,6 +210,11 @@ impl ColorKit {
             OutputTarget::Pq => self.pq,
             OutputTarget::Hlg => self.hlg,
         }
+    }
+
+    /// The SDR white level, in cd/m², the HDR viewport shows PQ frames with (see [`matched_white_nits`]).
+    pub fn hdr_white_nits(&self) -> f32 {
+        self.hdr_white_nits
     }
 
     /// The project background (display codes) in the working space.

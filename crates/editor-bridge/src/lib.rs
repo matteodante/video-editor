@@ -676,6 +676,9 @@ pub struct ViewportOpenOptions {
     pub cache_dir: Option<String>,
     pub composition_id: Option<String>,
     pub media: Option<HashMap<String, String>>,
+    /// Show the HDR view: an extended-range (`rgbaf16`) ring that a colour-managed project with a PQ display renders
+    /// PQ frames into, shown as extended sRGB.
+    pub hdr: Option<bool>,
 }
 
 #[napi(object)]
@@ -689,6 +692,8 @@ pub struct ProjectDescription {
     pub quality: Option<f64>,
     pub cache_dir: Option<String>,
     pub journal_path: Option<String>,
+    /// Show the HDR view (see [`ViewportOpenOptions::hdr`]).
+    pub hdr: Option<bool>,
 }
 
 #[napi]
@@ -802,6 +807,7 @@ pub fn open_viewport_for_session(
         setup,
         registered_color_spaces(),
         opts.ring,
+        opts.hdr.unwrap_or(false),
     )
     .map_err(reason)?;
     if rev > 1
@@ -858,6 +864,7 @@ pub fn open_project(description: ProjectDescription) -> Result<EnginePlayback> {
         setup,
         registered_color_spaces(),
         description.ring,
+        description.hdr.unwrap_or(false),
     )
     .map_err(reason)?;
     if let Some(jpath) = description.journal_path {
@@ -1000,30 +1007,35 @@ impl EnginePlayback {
             setup,
             Arc::new(ColorSpaceRegistry::with_defaults()),
             ring,
+            false,
         )
     }
 
+    /// `hdr` opens an extended-range (`Rgba16Float`) ring for the HDR view.
     pub fn open_project_with_color_spaces(
         device: EngineDevice,
         setup: ProjectSetup,
         color_spaces: Arc<ColorSpaceRegistry>,
         ring: u32,
+        hdr: bool,
     ) -> std::result::Result<Self, String> {
         let initial_api =
             EngineApi::from_session(Session::new(setup.project.clone(), 1), setup.files.clone())
                 .with_color_spaces(color_spaces.clone())
                 .with_stage_provider(setup.stage_provider.clone())
                 .with_stabilization_inspector(registered_stabilization_inspector());
-        Self::open_playback_internal(device, setup, color_spaces, ring, Some(initial_api))
+        Self::open_playback_internal(device, setup, color_spaces, ring, hdr, Some(initial_api))
     }
 
+    /// `hdr` opens an extended-range (`Rgba16Float`) ring for the HDR view.
     pub fn open_viewport_with_color_spaces(
         device: EngineDevice,
         setup: ProjectSetup,
         color_spaces: Arc<ColorSpaceRegistry>,
         ring: u32,
+        hdr: bool,
     ) -> std::result::Result<Self, String> {
-        Self::open_playback_internal(device, setup, color_spaces, ring, None)
+        Self::open_playback_internal(device, setup, color_spaces, ring, hdr, None)
     }
 
     fn open_playback_internal(
@@ -1031,6 +1043,7 @@ impl EnginePlayback {
         setup: ProjectSetup,
         color_spaces: Arc<ColorSpaceRegistry>,
         ring: u32,
+        hdr: bool,
         initial_api: Option<EngineApi>,
     ) -> std::result::Result<Self, String> {
         if ring == 0 {
@@ -1043,7 +1056,11 @@ impl EnginePlayback {
         let presenter = SharedTexturePresenter::new(
             &gpu.device,
             size,
-            wgpu::TextureFormat::Bgra8Unorm,
+            if hdr {
+                wgpu::TextureFormat::Rgba16Float
+            } else {
+                wgpu::TextureFormat::Bgra8Unorm
+            },
             ring as usize,
         )
         .map_err(|e| e.to_string())?;
@@ -1279,6 +1296,7 @@ impl EnginePlayback {
                 enabled,
                 mode: parsed_mode,
                 intensity: intensity.unwrap_or(1.0) as f32,
+                bt2020: false,
             });
         }
     }

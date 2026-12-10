@@ -464,3 +464,199 @@ fn the_engine_refuses_colour_settings_its_config_does_not_hold() {
     api.apply(good, None).unwrap();
     assert_eq!(api.project().color_management, Some(aces()));
 }
+
+/// A presenter that reads each delivered slot back as `Rgba16Float` floats.
+struct FloatReadback {
+    slots: Vec<(wgpu::Texture, u64, bool)>,
+    queue: wgpu::Queue,
+}
+
+struct FloatFrame {
+    slot: usize,
+    generation: u64,
+    pixels: Vec<[f32; 3]>,
+}
+
+fn f16_to_f32(lo: u8, hi: u8) -> f32 {
+    let h = u16::from_le_bytes([lo, hi]);
+    let sign = if h & 0x8000 != 0 { -1.0 } else { 1.0 };
+    let exp = ((h >> 10) & 0x1f) as i32;
+    let frac = f32::from(h & 0x3ff);
+    sign * match exp {
+        0 => frac * 2f32.powi(-24),
+        31 => f32::INFINITY,
+        _ => (1.0 + frac / 1024.0) * 2f32.powi(exp - 15),
+    }
+}
+
+impl editor_gpu::viewport::FramePresenter for FloatReadback {
+    type Delivery = FloatFrame;
+
+    fn format(&self) -> wgpu::TextureFormat {
+        wgpu::TextureFormat::Rgba16Float
+    }
+
+    fn size(&self) -> (u32, u32) {
+        (W, H)
+    }
+
+    fn acquire(&mut self) -> Option<editor_gpu::viewport::Target> {
+        let slot = self.slots.iter().position(|s| !s.2)?;
+        let s = &mut self.slots[slot];
+        s.1 += 1;
+        s.2 = true;
+        Some(editor_gpu::viewport::Target {
+            slot,
+            generation: s.1,
+            texture: s.0.clone(),
+        })
+    }
+
+    fn deliver(
+        &mut self,
+        device: &wgpu::Device,
+        slot: usize,
+        _after: wgpu::SubmissionIndex,
+    ) -> Result<FloatFrame, editor_gpu::viewport::PresentError> {
+        let texture = &self.slots[slot].0;
+        let row = (W * 8).next_multiple_of(256);
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("readback"),
+            size: u64::from(row * H),
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut encoder = device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_buffer(
+            texture.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(row),
+                    rows_per_image: Some(H),
+                },
+            },
+            texture.size(),
+        );
+        self.queue.submit([encoder.finish()]);
+        buffer
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, |r| r.unwrap());
+        device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .map_err(|e| editor_gpu::viewport::PresentError(e.to_string()))?;
+        let data = buffer.slice(..).get_mapped_range().unwrap();
+        let mut pixels = Vec::with_capacity((W * H) as usize);
+        for y in 0..H {
+            for x in 0..W {
+                let at = (y * row + x * 8) as usize;
+                pixels.push([0, 2, 4].map(|o| f16_to_f32(data[at + o], data[at + o + 1])));
+            }
+        }
+        Ok(FloatFrame {
+            slot,
+            generation: self.slots[slot].1,
+            pixels,
+        })
+    }
+
+    fn release(
+        &mut self,
+        slot: usize,
+        _generation: u64,
+    ) -> Result<(), editor_gpu::viewport::PresentError> {
+        self.slots[slot].2 = false;
+        Ok(())
+    }
+
+    fn cancel(&mut self, slot: usize) -> Result<(), editor_gpu::viewport::PresentError> {
+        self.slots[slot].2 = false;
+        Ok(())
+    }
+
+    fn held(&self) -> usize {
+        self.slots.iter().filter(|s| s.2).count()
+    }
+}
+
+#[test]
+fn the_hdr_viewport_shows_the_hdr_views_pq_codes_as_extended_srgb_with_mid_grey_matched() {
+    use editor_core::project::Project;
+    use editor_engine::playback::{Playback, ProjectSetup};
+    use editor_engine::schedule::Request;
+
+    let gpu = Gpu::new(false).expect("GPU");
+    let color = aces();
+    let kit = ColorKit::new(&gpu.device, &color).unwrap();
+    // The ACES 2.0 1,000 cd/m² view shows scene mid grey at 14.5 cd/m²; the SDR view at 10% of SDR white.
+    let white = kit.hdr_white_nits();
+    assert!((white - 145.1).abs() < 1.0, "matched SDR white {white}");
+
+    let slots = (0..3)
+        .map(|_| {
+            let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("hdr slot"),
+                size: wgpu::Extent3d {
+                    width: W,
+                    height: H,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba16Float,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+            });
+            (texture, 0, false)
+        })
+        .collect();
+    let presenter = FloatReadback {
+        slots,
+        queue: gpu.queue.clone(),
+    };
+    let (tx, frames) = std::sync::mpsc::channel();
+    let playback = Playback::spawn_project(
+        gpu,
+        ProjectSetup {
+            project: Project::parse(&project(Some(&color), json!({}), rectangle())).unwrap(),
+            files: HashMap::new(),
+            pictures: HashMap::new(),
+            size: None,
+            stage_provider: None,
+            disk_cache: None,
+        },
+        presenter,
+        move |frame| {
+            let _ = tx.send(frame);
+        },
+    )
+    .unwrap();
+    playback.request(Request::Seek(0)).unwrap();
+    let frame = frames
+        .recv_timeout(std::time::Duration::from_secs(20))
+        .unwrap_or_else(|_| panic!("no frame: {:?}", playback.failure()));
+
+    let config = studio();
+    let to_709 = editor_gpu::color::bt2020_to_bt709();
+    for (x, rgb) in [(W / 4, FILL), (3 * W / 4, BACKGROUND)] {
+        let code = cpu_pipeline(&config, codes(rgb), PQ_DISPLAY, &color.hdr_view);
+        let relative =
+            code.map(|e| editor_gpu::hdr::pq_eotf(f64::from(e)) * 10_000.0 / f64::from(white));
+        let want = to_709.map(|r| {
+            editor_gpu::hdr::srgb_encode(
+                r[0] * relative[0] + r[1] * relative[1] + r[2] * relative[2],
+            )
+        });
+        let got = frame.frame.pixels[(H / 2 * W + x) as usize];
+        for c in 0..3 {
+            assert!(
+                (f64::from(got[c]) - want[c]).abs() < 0.02 * want[c].abs().max(1.0),
+                "x {x} channel {c}: {got:?} against {want:?}"
+            );
+        }
+    }
+    playback.release(frame.frame.slot, frame.frame.generation);
+    assert_eq!(playback.failure(), None);
+}

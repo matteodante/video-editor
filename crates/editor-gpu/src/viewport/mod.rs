@@ -141,46 +141,107 @@ fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
 }
 "#;
 
+/// The extended-range blit: BT.2020 PQ codes to extended sRGB (BT.709 primaries, the sRGB curve mirrored below 0
+/// and continued above 1), SDR white at `WHITE_NITS`. Colours outside BT.709 keep their negative channels.
+fn pq_blit_wgsl() -> String {
+    let m = crate::color::bt2020_to_bt709();
+    let row = |r: [f64; 3]| {
+        format!(
+            "vec3f({:?}, {:?}, {:?})",
+            r[0] as f32, r[1] as f32, r[2] as f32
+        )
+    };
+    format!(
+        r#"{blit}
+{hdr}
+override WHITE_NITS: f32 = 203.0;
+@fragment
+fn fs_pq(@builtin(position) position: vec4f) -> @location(0) vec4f {{
+  let code = textureLoad(picture, vec2i(position.xy), 0).rgb;
+  let relative = vec3f(pq_eotf(code.r), pq_eotf(code.g), pq_eotf(code.b)) * (10000.0 / WHITE_NITS);
+  let linear = vec3f(dot({r0}, relative), dot({r1}, relative), dot({r2}, relative));
+  return vec4f(srgb_encode(linear.r), srgb_encode(linear.g), srgb_encode(linear.b), 1.0);
+}}
+"#,
+        blit = BLIT_WGSL,
+        hdr = crate::hdr::HDR_WGSL,
+        r0 = row(m[0]),
+        r1 = row(m[1]),
+        r2 = row(m[2]),
+    )
+}
+
+/// What a picture handed to [`Blit::encode`] holds.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Presentation {
+    /// SDR display codes: the blit clamps them to [0, 1].
+    #[default]
+    Sdr,
+    /// BT.2020 PQ codes. A `Rgba16Float` target gets them as extended sRGB with SDR white at `white_nits`; an 8-bit
+    /// target, which cannot show them, gets the codes clamped.
+    Pq { white_nits: f32 },
+}
+
 pub struct Blit {
+    target: wgpu::TextureFormat,
     pipeline: wgpu::RenderPipeline,
+    /// The extended-range pipeline of a `Rgba16Float` target, built for the white level it was last asked for.
+    pq: Option<(u32, wgpu::RenderPipeline)>,
+}
+
+fn blit_pipeline(
+    device: &wgpu::Device,
+    target: wgpu::TextureFormat,
+    source: &str,
+    entry: &str,
+    constants: &[(&str, f64)],
+) -> wgpu::RenderPipeline {
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("present blit"),
+        source: wgpu::ShaderSource::Wgsl(source.into()),
+    });
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("present blit"),
+        layout: None,
+        vertex: wgpu::VertexState {
+            module: &module,
+            entry_point: Some("vs"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &module,
+            entry_point: Some(entry),
+            compilation_options: wgpu::PipelineCompilationOptions {
+                constants,
+                ..Default::default()
+            },
+            targets: &[Some(target.into())],
+        }),
+        primitive: Default::default(),
+        depth_stencil: None,
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    })
 }
 
 impl Blit {
     pub fn new(device: &wgpu::Device, target: wgpu::TextureFormat) -> Self {
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("present blit"),
-            source: wgpu::ShaderSource::Wgsl(BLIT_WGSL.into()),
-        });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("present blit"),
-            layout: None,
-            vertex: wgpu::VertexState {
-                module: &module,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &module,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(target.into())],
-            }),
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
-        Self { pipeline }
+        Self {
+            target,
+            pipeline: blit_pipeline(device, target, BLIT_WGSL, "fs", &[]),
+            pq: None,
+        }
     }
 
     pub fn encode(
-        &self,
+        &mut self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
         picture: &wgpu::Texture,
         target: &wgpu::Texture,
+        presentation: Presentation,
     ) -> Result<(), PresentError> {
         if picture.size() != target.size() {
             return Err(PresentError(format!(
@@ -191,10 +252,30 @@ impl Blit {
                 target.height()
             )));
         }
+        let pipeline = match presentation {
+            Presentation::Pq { white_nits } if self.target == wgpu::TextureFormat::Rgba16Float => {
+                let key = white_nits.to_bits();
+                if self.pq.as_ref().is_none_or(|(k, _)| *k != key) {
+                    let pipeline = blit_pipeline(
+                        device,
+                        self.target,
+                        &pq_blit_wgsl(),
+                        "fs_pq",
+                        &[("WHITE_NITS", f64::from(white_nits))],
+                    );
+                    self.pq = Some((key, pipeline));
+                }
+                match &self.pq {
+                    Some((_, pipeline)) => pipeline,
+                    None => &self.pipeline,
+                }
+            }
+            _ => &self.pipeline,
+        };
         let view = picture.create_view(&Default::default());
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("present blit"),
-            layout: &self.pipeline.get_bind_group_layout(0),
+            layout: &pipeline.get_bind_group_layout(0),
             entries: &[wgpu::BindGroupEntry {
                 binding: 0,
                 resource: wgpu::BindingResource::TextureView(&view),
@@ -217,7 +298,7 @@ impl Blit {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        pass.set_pipeline(&self.pipeline);
+        pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &group, &[]);
         pass.draw(0..3, 0..1);
         Ok(())
@@ -285,5 +366,179 @@ mod tests {
         drop(target);
         drop(gpu);
         drop(presenter);
+    }
+
+    fn f16_to_f32(lo: u8, hi: u8) -> f32 {
+        let h = u16::from_le_bytes([lo, hi]);
+        let sign = if h & 0x8000 != 0 { -1.0 } else { 1.0 };
+        let exp = ((h >> 10) & 0x1f) as i32;
+        let frac = f32::from(h & 0x3ff);
+        sign * match exp {
+            0 => frac * 2f32.powi(-24),
+            31 => f32::INFINITY,
+            _ => (1.0 + frac / 1024.0) * 2f32.powi(exp - 15),
+        }
+    }
+
+    /// Blits one row of `codes` (an `Rgba32Float` picture) into a `target` texture and reads it back as floats.
+    fn blit_row(
+        gpu: &crate::device::Gpu,
+        codes: &[[f32; 3]],
+        target: wgpu::TextureFormat,
+        presentation: Presentation,
+    ) -> Vec<[f32; 3]> {
+        use wgpu::util::DeviceExt;
+        let width = codes.len() as u32;
+        let extent = wgpu::Extent3d {
+            width,
+            height: 1,
+            depth_or_array_layers: 1,
+        };
+        let bytes: Vec<u8> = codes
+            .iter()
+            .flat_map(|c| [c[0], c[1], c[2], 1.0])
+            .flat_map(f32::to_le_bytes)
+            .collect();
+        let picture = gpu.device.create_texture_with_data(
+            &gpu.queue,
+            &wgpu::TextureDescriptor {
+                label: Some("codes"),
+                size: extent,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba32Float,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            },
+            wgpu::util::TextureDataOrder::LayerMajor,
+            &bytes,
+        );
+        let shown = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("shown"),
+            size: extent,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: target,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let texel = target.block_copy_size(None).expect("a plain colour format");
+        let row = (width * texel).next_multiple_of(256);
+        let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("readback"),
+            size: u64::from(row),
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut blit = Blit::new(&gpu.device, target);
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        blit.encode(&gpu.device, &mut encoder, &picture, &shown, presentation)
+            .expect("the blit");
+        encoder.copy_texture_to_buffer(
+            shown.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(row),
+                    rows_per_image: Some(1),
+                },
+            },
+            extent,
+        );
+        gpu.queue.submit([encoder.finish()]);
+        buffer
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, |r| r.expect("mapped"));
+        gpu.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("the readback");
+        let data = buffer
+            .slice(..)
+            .get_mapped_range()
+            .expect("the mapped range");
+        (0..width as usize)
+            .map(|x| {
+                let b = &data[x * texel as usize..];
+                match target {
+                    wgpu::TextureFormat::Rgba16Float => {
+                        [0, 2, 4].map(|o| f16_to_f32(b[o], b[o + 1]))
+                    }
+                    _ => [2, 1, 0].map(|o| f32::from(b[o]) / 255.0),
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_extended_blit_shows_pq_codes_as_extended_srgb_and_sdr_codes_as_they_are() {
+        let gpu = crate::device::Gpu::new(false).expect("the GPU");
+        let white_nits = 145.0f32;
+        let to_709 = crate::color::bt2020_to_bt709();
+        // Black, 100 and 145 cd/m² white, 1,000 cd/m² white, a saturated BT.2020 green (negative red in BT.709) and
+        // a mid colour.
+        let codes: Vec<[f32; 3]> = [0.0, 100.0, 145.0, 1000.0]
+            .map(|nits: f64| [crate::hdr::pq_inverse_eotf(nits / 10_000.0) as f32; 3])
+            .into_iter()
+            .chain([[0.2, 0.6, 0.25], [0.45, 0.4, 0.3]])
+            .collect();
+        let shown = blit_row(
+            &gpu,
+            &codes,
+            wgpu::TextureFormat::Rgba16Float,
+            Presentation::Pq { white_nits },
+        );
+        for (code, got) in codes.iter().zip(&shown) {
+            let relative =
+                code.map(|e| crate::hdr::pq_eotf(f64::from(e)) * 10_000.0 / f64::from(white_nits));
+            let want = to_709.map(|r| {
+                crate::hdr::srgb_encode(
+                    r[0] * relative[0] + r[1] * relative[1] + r[2] * relative[2],
+                )
+            });
+            for c in 0..3 {
+                let tolerance = 2e-3 * want[c].abs().max(1.0);
+                assert!(
+                    (f64::from(got[c]) - want[c]).abs() <= tolerance,
+                    "{code:?} channel {c}: {} against {}",
+                    got[c],
+                    want[c]
+                );
+            }
+        }
+        assert!(
+            (shown[2][1] - 1.0).abs() < 2e-3,
+            "SDR white reads 1.0: {:?}",
+            shown[2]
+        );
+        assert!(
+            shown[3][1] > 2.0,
+            "1,000 cd/m² reads above SDR white: {:?}",
+            shown[3]
+        );
+        assert!(
+            shown[4][0] < 0.0,
+            "a BT.2020 green keeps its negative red: {:?}",
+            shown[4]
+        );
+
+        // SDR codes, and any picture on an 8-bit target, are clamped to [0, 1] as before.
+        let sdr = [[0.25f32, 0.5, 1.5]];
+        let wide = blit_row(
+            &gpu,
+            &sdr,
+            wgpu::TextureFormat::Rgba16Float,
+            Presentation::Sdr,
+        );
+        assert_eq!(wide[0], [0.25, 0.5, 1.0]);
+        let narrow = blit_row(
+            &gpu,
+            &sdr,
+            wgpu::TextureFormat::Bgra8Unorm,
+            Presentation::Pq { white_nits },
+        );
+        assert_eq!(narrow[0].map(|v| (v * 255.0).round()), [64.0, 128.0, 255.0]);
     }
 }

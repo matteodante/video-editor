@@ -86,6 +86,8 @@ pub struct ScopeConfig {
     pub enabled: bool,
     pub mode: ScopeMode,
     pub intensity: f32,
+    /// The picture holds BT.2020 codes (the HDR view's PQ): luma and chroma take the BT.2020 weights.
+    pub bt2020: bool,
 }
 
 impl Default for ScopeConfig {
@@ -94,6 +96,7 @@ impl Default for ScopeConfig {
             enabled: false,
             mode: ScopeMode::Parade,
             intensity: 1.0,
+            bt2020: false,
         }
     }
 }
@@ -858,6 +861,11 @@ impl ScopeRenderer {
         let (src_w, src_h) = (src_size.0.max(1), src_size.1.max(1));
         let total_px = f32::from_bits(0) + (src_w * src_h) as f32;
         let intensity = config.intensity.clamp(0.1, 3.0);
+        let (kr, kb) = if config.bt2020 {
+            (0.2627f32, 0.0593f32)
+        } else {
+            (0.2126f32, 0.0722f32)
+        };
         let ref_val_wf =
             ((src_w as f32 * src_h as f32 / (SCOPE_WIDTH as f32 * 4.0)).sqrt() * 8.0).max(12.0);
         let ref_val_vs = ((src_w as f32 * src_h as f32).sqrt() * 1.4).max(16.0);
@@ -880,8 +888,8 @@ impl ScopeRenderer {
                     SCOPE_HEIGHT,
                     src_w,
                     src_h,
-                    0.2126f32.to_bits(),
-                    0.0722f32.to_bits(),
+                    kr.to_bits(),
+                    kb.to_bits(),
                     0.0f32.to_bits(),
                     1.0f32.to_bits(),
                 ],
@@ -934,8 +942,8 @@ impl ScopeRenderer {
                     src_w,
                     src_h,
                     0,
-                    0.2126f32.to_bits(),
-                    0.0722f32.to_bits(),
+                    kr.to_bits(),
+                    kb.to_bits(),
                     0,
                     0,
                 ],
@@ -984,8 +992,8 @@ impl ScopeRenderer {
                     src_h,
                     0,
                     0,
-                    0.2126f32.to_bits(),
-                    0.0722f32.to_bits(),
+                    kr.to_bits(),
+                    kb.to_bits(),
                     0.0f32.to_bits(),
                     1.0f32.to_bits(),
                 ],
@@ -1351,6 +1359,7 @@ mod tests {
                 enabled: true,
                 mode: ScopeMode::Parade,
                 intensity: 1.5,
+                bt2020: false,
             },
         );
         gpu.queue.submit([enc.finish()]);
@@ -1397,6 +1406,7 @@ mod tests {
                     enabled: true,
                     mode,
                     intensity: 1.4,
+                    bt2020: false,
                 },
             );
             gpu.queue.submit([enc.finish()]);
