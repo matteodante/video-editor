@@ -339,6 +339,7 @@ const KEYS = {
   comma: { key: ',', code: 'Comma', keyCode: 188 },
   period: { key: '.', code: 'Period', keyCode: 190 },
   backslash: { key: '\\', code: 'Backslash', keyCode: 220 },
+  equal: { key: '=', code: 'Equal', keyCode: 187 },
 }
 const MOD_ALT = 1
 const MOD_META = 4
@@ -659,6 +660,13 @@ async function run() {
       await sleep(400)
       check('2-up closes at drag end', !(await cdp.eval(`Boolean(document.querySelector('[data-trim-preview]'))`)))
       await shot(cdp, 'roll-committed')
+      // The session JSON has no labels: the projection must carry them over the roll. Zoom in first,
+      // since clips narrower than the label threshold render no content at all.
+      await cdp.mouse('mouseMoved', timelineRect.x, timelineRect.bottom + 20)
+      for (let i = 0; i < 3; i++) await cdp.key('equal', MOD_META)
+      await sleep(400)
+      const rolledLabels = await cdp.eval(`[${JSON.stringify(left.id)}, ${JSON.stringify(right.id)}].map((id) => document.querySelector('[data-item-id="' + id + '"]')?.textContent?.trim().slice(0, 40) ?? null)`)
+      check('rolled clips keep their labels', rolledLabels[0]?.startsWith('Clip A') && rolledLabels[1]?.startsWith('Clip B'), rolledLabels)
     }
 
     // 4. Program reverse play.
@@ -680,6 +688,11 @@ async function run() {
     summary.windowErrors = liveEvents(logPath).filter((e) => ['window.error', 'window.unhandledrejection', 'crash'].includes(e.ev)).map((e) => e.d)
     summary.commandErrors = liveEvents(logPath).filter((e) => String(e.ev).includes('commandError')).map((e) => e.d)
     check('no renderer exceptions or window errors', summary.exceptions.length === 0 && summary.windowErrors.length === 0, { exceptions: summary.exceptions, windowErrors: summary.windowErrors })
+    // A decoder the engine refuses still opens viewers and plays, but every picture is the offline slate.
+    summary.mediaErrors = liveEvents(logPath)
+      .filter((e) => e.level === 'error' || /extraction failed/i.test(String(e.d?.message ?? '')))
+      .map((e) => ({ src: e.src, ev: e.ev, d: e.d }))
+    check('media decodes without engine errors (no offline slates)', summary.mediaErrors.length === 0, summary.mediaErrors.slice(0, 3))
     await cdp.eval('window.close()').catch(() => {})
     await waitFor('electron exit', () => child.exitCode !== null, 20000).catch(() => null)
   } finally {
