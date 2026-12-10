@@ -8,7 +8,7 @@ import { useSessionStore } from '../../session-store'
 import { interpolatePropertyValue } from '@/features/keyframes/utils/interpolation'
 import { interpolateVectorPropertyValue } from '@/features/keyframes/utils/vector-interpolation'
 import { splitItem } from './split-actions'
-import { trimItemStart, rippleTrimItem, rollingTrimItems, slideItem } from './trim-actions'
+import { trimItemStart } from './trim-actions'
 import { joinItems } from './join-actions'
 
 function makeTrack(): TimelineTrack {
@@ -45,7 +45,7 @@ function makeVideo(overrides: Partial<VideoItem> = {}): VideoItem {
   }
 }
 
-describe('UI-3 split, start-trim (normal/ripple/rolling/slide), and join keyframe sync', () => {
+describe('UI-3 split, start-trim, and join keyframe sync', () => {
   beforeEach(() => {
     useTimelineSettingsStore.getState().setFps(30)
     useTimelineSettingsStore.getState().markClean()
@@ -160,62 +160,6 @@ describe('UI-3 split, start-trim (normal/ripple/rolling/slide), and join keyfram
 
     const posKfs = useKeyframesStore.getState().getVectorKeyframesForProperty('vid-1', 'position')
     expect(posKfs.map((k) => k.frame)).toEqual([15])
-  })
-
-  it('shifts keyframes on rippleTrimItem, rollingTrimItems, and slideItem start-trim paths', () => {
-    // 1. Ripple start trim
-    useItemsStore.getState().setItems([makeVideo({ id: 'rip-1', from: 0, durationInFrames: 60 })])
-    useKeyframesStore.getState().setKeyframes([
-      {
-        itemId: 'rip-1',
-        properties: [
-          { property: 'x', keyframes: [{ id: 'rk1', frame: 40, value: 80, easing: 'linear' }] },
-        ],
-      },
-    ])
-    rippleTrimItem('rip-1', 'start', 15)
-    expect(
-      useKeyframesStore.getState().getAllKeyframesForProperty('rip-1', 'x').map((k) => k.frame),
-    ).toEqual([25])
-
-    // 2. Rolling edit shifts right clip keyframes
-    useItemsStore.getState().setItems([
-      makeVideo({ id: 'left', from: 0, durationInFrames: 60 }),
-      makeVideo({ id: 'right', from: 60, durationInFrames: 60 }),
-    ])
-    useKeyframesStore.getState().setKeyframes([
-      {
-        itemId: 'right',
-        properties: [
-          { property: 'x', keyframes: [{ id: 'roll-k1', frame: 30, value: 90, easing: 'linear' }] },
-        ],
-      },
-    ])
-    rollingTrimItems('left', 'right', 10)
-    expect(useItemsStore.getState().itemById['right']!.from).toBe(70)
-    expect(
-      useKeyframesStore.getState().getAllKeyframesForProperty('right', 'x').map((k) => k.frame),
-    ).toEqual([20])
-
-    // 3. Slide edit shifts right neighbor keyframes
-    useItemsStore.getState().setItems([
-      makeVideo({ id: 's-left', from: 0, durationInFrames: 60 }),
-      makeVideo({ id: 's-mid', from: 60, durationInFrames: 30 }),
-      makeVideo({ id: 's-right', from: 90, durationInFrames: 60 }),
-    ])
-    useKeyframesStore.getState().setKeyframes([
-      {
-        itemId: 's-right',
-        properties: [
-          { property: 'x', keyframes: [{ id: 'sl-k1', frame: 30, value: 75, easing: 'linear' }] },
-        ],
-      },
-    ])
-    slideItem('s-mid', 10, 's-left', 's-right')
-    expect(useItemsStore.getState().itemById['s-right']!.from).toBe(100)
-    expect(
-      useKeyframesStore.getState().getAllKeyframesForProperty('s-right', 'x').map((k) => k.frame),
-    ).toEqual([20])
   })
 
   it('merges and shifts right-clip keyframes on joinItems instead of deleting them', () => {

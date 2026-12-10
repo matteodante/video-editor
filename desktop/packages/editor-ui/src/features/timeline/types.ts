@@ -89,8 +89,8 @@ export interface TimelineActions {
   ) => TimelineItem[]
   trimItemStart: (id: string, trimAmount: number) => void
   trimItemEnd: (id: string, trimAmount: number) => void
-  rollingTrimItems: (leftId: string, rightId: string, editPointDelta: number) => void
-  rippleTrimItem: (id: string, handle: 'start' | 'end', trimDelta: number) => void
+  rollingTrimItems: (leftId: string, rightId: string, editPointDelta: number) => Promise<void>
+  rippleTrimItem: (id: string, handle: 'start' | 'end', trimDelta: number) => Promise<void>
   splitItem: (id: string, splitFrame: number) => void
   splitItemAtFrames: (id: string, splitFrames: number[]) => number
   removeSilenceFromItems: (

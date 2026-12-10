@@ -1,0 +1,182 @@
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('sonner', () => ({ toast: { warning: vi.fn(), error: vi.fn(), success: vi.fn() } }))
+
+import { toast } from 'sonner'
+import type { EditorCommand, HostBridge, SessionBridge } from '@editor/host-bridge'
+import type { MediaMetadata } from '@/types/storage'
+import type { TextItem } from '@/types/timeline'
+import { i18nReady } from '@/i18n'
+import { useMediaLibraryStore } from '@/features/timeline/deps/media-library-store'
+import { useProjectStore } from '@/features/timeline/deps/projects'
+import { makeTimelineAudioItem, makeTimelineTrack, makeTimelineVideoItem } from '../../../test-helpers'
+import { useItemsStore } from '../../items-store'
+import { useSessionStore } from '../../session-store'
+import { useTimelineSettingsStore } from '../../timeline-settings-store'
+import { rippleTrimItem, slideItem, slipItem } from './trim-actions'
+
+const sessionTracks = [
+  { id: 'v1', order: 0, visible: true, muted: false, solo: false, volume: 0 },
+  { id: 'a1', order: 1, visible: true, muted: false, solo: false, volume: 0 },
+  { id: 'v2', order: 2, visible: true, muted: false, solo: false, volume: 0 },
+]
+
+/**
+ * Items as `editor apply` writes them after the ripple below: c1 and its audio lose 30 frames,
+ * and the title on sync-locked V2 is cut at frame 90, its right half pulled back to frame 60.
+ */
+function sessionItemsAfterRipple(rightHalfId: string): unknown[] {
+  return [
+    { id: 'c1', type: 'video', trackId: 'v1', from: 0, durationInFrames: 60, mediaId: 'm1', sourceStart: 0, sourceEnd: 60, sourceFps: 30, sourceDuration: 300, speed: 1 },
+    { id: 'c1a', type: 'audio', trackId: 'a1', from: 0, durationInFrames: 60, mediaId: 'm1', sourceStart: 0, sourceFps: 30, speed: 1, sourceEnd: 90, sourceDuration: 300 },
+    { id: 't1', type: 'text', trackId: 'v2', from: 0, durationInFrames: 60, text: 't1' },
+    { id: rightHalfId, type: 'text', trackId: 'v2', from: 60, durationInFrames: 10, text: 't1' },
+  ]
+}
+
+function installBridge(
+  applyCommand: (command: EditorCommand) => { revision: number; items: unknown[]; affected: string[] },
+): EditorCommand[] {
+  const sent: EditorCommand[] = []
+  let items: unknown[] = []
+  const bridge = {
+    applyCommand: async (command: EditorCommand) => {
+      sent.push(command)
+      const result = applyCommand(command)
+      items = result.items
+      return {
+        revision: result.revision,
+        command: command.op,
+        compositionId: null,
+        changes: ['items'],
+        affectedItemIds: result.affected,
+        affectedFrameRanges: [],
+      }
+    },
+    projectJson: async () =>
+      JSON.stringify({
+        schemaVersion: '2.1',
+        metadata: { width: 256, height: 144, fps: 30 },
+        timeline: { tracks: sessionTracks, items, transitions: [], keyframes: [] },
+      }),
+    onDelta: () => () => {},
+  } as unknown as SessionBridge
+  const g = globalThis as unknown as { window?: { editorHost?: Partial<HostBridge> } }
+  g.window ??= {}
+  g.window.editorHost = { ...(g.window.editorHost ?? {}), session: bridge }
+  return sent
+}
+
+describe('trim actions dispatch session commands', () => {
+  beforeAll(async () => {
+    await i18nReady
+  })
+
+  beforeEach(() => {
+    vi.mocked(toast.warning).mockClear()
+    useMediaLibraryStore.setState({ mediaById: {} })
+    useSessionStore.getState().resetSession()
+    useProjectStore.getState().setCurrentProject({
+      id: 'proj-trim',
+      name: 'Trim',
+      description: '',
+      createdAt: 0,
+      updatedAt: 0,
+      duration: 0,
+      metadata: { width: 256, height: 144, fps: 30 },
+    })
+    useTimelineSettingsStore.getState().setFps(30)
+    useTimelineSettingsStore.getState().markClean()
+    useItemsStore.getState().setTracks([
+      makeTimelineTrack({ id: 'v1', name: 'V1', kind: 'video', order: 0 }),
+      makeTimelineTrack({ id: 'a1', name: 'A1', kind: 'audio', order: 1 }),
+      makeTimelineTrack({ id: 'v2', name: 'V2', kind: 'video', order: 2 }),
+    ])
+    useItemsStore.getState().setItems([
+      makeTimelineVideoItem({ id: 'c1', trackId: 'v1', durationInFrames: 90, mediaId: 'm1', sourceEnd: 90, sourceDuration: 300, linkedGroupId: 'g1' }),
+      makeTimelineAudioItem({ id: 'c1a', trackId: 'a1', durationInFrames: 90, mediaId: 'm1', sourceEnd: 90, sourceDuration: 300, linkedGroupId: 'g1' }),
+      { id: 't1', type: 'text', trackId: 'v2', from: 0, durationInFrames: 100, label: 'Lower third', text: 't1' } as TextItem,
+    ])
+    useSessionStore.setState({ sessionOpen: true })
+  })
+
+  afterEach(() => {
+    const g = globalThis as unknown as { window?: { editorHost?: Partial<HostBridge> } }
+    if (g.window?.editorHost) g.window.editorHost = { ...g.window.editorHost, session: undefined }
+  })
+
+  it('commits a ripple as one rippleTrim and projects the cut title with its display metadata', async () => {
+    const sent = installBridge((command) => {
+      const rightHalfId = (command as { split_ids: Record<string, string> }).split_ids.t1!
+      return { revision: 2, items: sessionItemsAfterRipple(rightHalfId), affected: ['c1', 'c1a', 't1', rightHalfId] }
+    })
+
+    await rippleTrimItem('c1', 'end', -30)
+
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toMatchObject({
+      op: 'rippleTrim',
+      item_id: 'c1',
+      edge: 'end',
+      delta: -30,
+      linked_item_ids: ['c1a'],
+      sync_locked_track_ids: ['v2'],
+      locked_track_ids: [],
+      media_durations: { m1: 300 },
+    })
+    const rightHalfId = (sent[0] as { split_ids: Record<string, string> }).split_ids.t1!
+    const byId = useItemsStore.getState().itemById
+    expect(byId['c1']).toMatchObject({ durationInFrames: 60, label: 'clip.mp4' })
+    expect(byId[rightHalfId]).toMatchObject({ from: 60, durationInFrames: 10, label: 'Lower third' })
+    expect(useSessionStore.getState().undoEntries.map((entry) => entry.command)).toEqual([
+      { type: 'RIPPLE_EDIT', payload: { id: 'c1', handle: 'end', trimDelta: -30 } },
+    ])
+    expect(useTimelineSettingsStore.getState().isDirty).toBe(true)
+  })
+
+  it('tells the user when the session refuses a trim and keeps no undo step', async () => {
+    installBridge(() => {
+      throw new Error('slipTrim: delta -5 has no room')
+    })
+    const before = useItemsStore.getState().items
+
+    await expect(slipItem('c1', -5)).resolves.toBeUndefined()
+
+    expect(toast.warning).toHaveBeenCalledWith("Couldn't apply the slip edit")
+    expect(useSessionStore.getState().undoEntries).toEqual([])
+    expect(useItemsStore.getState().items).toBe(before)
+    expect(useTimelineSettingsStore.getState().isDirty).toBe(false)
+  })
+
+  it('reads the media length from the library, in the source frames the session counts', async () => {
+    useMediaLibraryStore.setState({
+      mediaById: {
+        m2: { id: 'm2', fileName: 'two.mp4', mimeType: 'video/mp4', duration: 10, fps: 25 } as MediaMetadata,
+        m3: { id: 'm3', fileName: 'three.wav', mimeType: 'audio/wav', duration: 10, fps: 25 } as MediaMetadata,
+      },
+    })
+    const items = [
+      makeTimelineVideoItem({ id: 'c2', trackId: 'v1', durationInFrames: 60, mediaId: 'm2', sourceStart: 40, sourceEnd: 90, sourceFps: 25, sourceDuration: undefined, linkedGroupId: 'g2' }),
+      makeTimelineAudioItem({ id: 'c2a', trackId: 'a1', durationInFrames: 60, mediaId: 'm2', sourceStart: 40, sourceEnd: 90, sourceFps: 25, sourceDuration: undefined, linkedGroupId: 'g2' }),
+      makeTimelineAudioItem({ id: 'music', trackId: 'a1', from: 60, durationInFrames: 60, mediaId: 'm3', sourceStart: 0, sourceEnd: 60, sourceFps: undefined, sourceDuration: undefined }),
+    ]
+    useItemsStore.getState().setItems(items)
+    const sent = installBridge(() => ({ revision: 2, items, affected: [] }))
+
+    await slipItem('c2', 20)
+    await slipItem('music', 20)
+
+    // Ten seconds at the clips' own 25 fps; at the 30 fps timeline rate for an item without one.
+    expect(sent[0]).toMatchObject({ item_id: 'c2', linked_item_ids: ['c2a'], media_durations: { m2: 250 } })
+    expect(sent[1]).toMatchObject({ item_id: 'music', linked_item_ids: [], media_durations: { m3: 300 } })
+  })
+
+  it('sends nothing for a zero delta', async () => {
+    const sent = installBridge(() => ({ revision: 2, items: [], affected: [] }))
+
+    await slideItem('c1', 0)
+
+    expect(sent).toEqual([])
+    expect(useSessionStore.getState().undoEntries).toEqual([])
+  })
+})

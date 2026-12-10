@@ -1,0 +1,8 @@
+{
+  "trimCommands": {
+    "rippleRefused": "No se pudo aplicar la edición de rizo",
+    "rollRefused": "No se pudo aplicar la edición de rotación",
+    "slipRefused": "No se pudo aplicar el desplazamiento",
+    "slideRefused": "No se pudo aplicar el deslizamiento"
+  }
+}

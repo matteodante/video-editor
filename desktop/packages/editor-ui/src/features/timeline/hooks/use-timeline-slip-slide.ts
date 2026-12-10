@@ -1324,21 +1324,30 @@ export function useTimelineSlipSlide(
   const handleMouseUp = useCallback(() => {
     if (!stateRef.current.isActive) return
 
-    const { mode, leftNeighborId, rightNeighborId } = stateRef.current
+    const { mode } = stateRef.current
     const currentDelta = latestDeltaRef.current
-
-    try {
-      if (currentDelta !== 0) {
-        if (mode === 'slip') {
-          slipItem(item.id, currentDelta)
-        } else if (mode === 'slide') {
-          slideItem(item.id, currentDelta, leftNeighborId, rightNeighborId)
-        }
-      }
-    } finally {
+    const clearPreviews = () => {
       useSlipEditPreviewStore.getState().clearPreview()
       useSlideEditPreviewStore.getState().clearPreview()
       useLinkedEditPreviewStore.getState().clear()
+    }
+
+    // The session applies the edit asynchronously; the previews stay up until its result lands.
+    let pending: Promise<void> | undefined
+    try {
+      if (currentDelta !== 0) {
+        if (mode === 'slip') {
+          pending = slipItem(item.id, currentDelta)
+        } else if (mode === 'slide') {
+          pending = slideItem(item.id, currentDelta)
+        }
+      }
+    } finally {
+      if (pending) {
+        void pending.finally(clearPreviews)
+      } else {
+        clearPreviews()
+      }
 
       setDragState(null)
 

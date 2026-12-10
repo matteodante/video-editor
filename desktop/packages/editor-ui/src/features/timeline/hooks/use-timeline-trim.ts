@@ -651,33 +651,39 @@ function buildRippleDownstreamMoveUpdates(
   )
 }
 
+/**
+ * Sync-locked tracks gain or lose the ripple's frames at the edit point, as the session's
+ * `rippleTrim` cuts them: the clip's start for a start edge, its end for an end edge.
+ */
 function buildRippleSyncLockUpdates(options: {
   synchronizedItems: TimelineItem[]
   currentItem: TimelineItem
+  handle: TrimHandle
   allItems: TimelineItem[]
   tracks: ReturnType<typeof useItemsStore.getState>['tracks']
   rippleShift: number
 }): PreviewItemUpdate[] {
-  const { synchronizedItems, currentItem, allItems, tracks, rippleShift } = options
+  const { synchronizedItems, currentItem, handle, allItems, tracks, rippleShift } = options
   if (rippleShift === 0) return []
   const editedTrackIds = new Set(synchronizedItems.map((linkedItem) => linkedItem.trackId))
+  const editPoint =
+    handle === 'start' ? currentItem.from : currentItem.from + currentItem.durationInFrames
   return rippleShift < 0
     ? buildRemovedIntervalPreviewUpdatesForSyncLockedTracks({
         items: allItems,
         tracks,
         editedTrackIds,
         intervals: [
-          {
-            start: currentItem.from + currentItem.durationInFrames + rippleShift,
-            end: currentItem.from + currentItem.durationInFrames,
-          },
+          handle === 'start'
+            ? { start: editPoint, end: editPoint - rippleShift }
+            : { start: editPoint + rippleShift, end: editPoint },
         ],
       })
     : buildInsertedGapPreviewUpdatesForSyncLockedTracks({
         items: allItems,
         tracks,
         editedTrackIds,
-        cutFrame: currentItem.from + currentItem.durationInFrames,
+        cutFrame: editPoint,
         amount: rippleShift,
       })
 }
@@ -702,9 +708,11 @@ function buildRippleLinkedUpdates(options: {
     transitions,
     tracks,
   } = options
-  const synchronizedItems = linkedSelectionEnabled
-    ? getSynchronizedLinkedItems(allItems, currentItem.id)
-    : [currentItem]
+  // Partners on locked tracks stay put, as the committed `rippleTrim` leaves them.
+  const lockedTrackIds = new Set(tracks.filter((track) => track.locked).map((track) => track.id))
+  const synchronizedItems = (
+    linkedSelectionEnabled ? getSynchronizedLinkedItems(allItems, currentItem.id) : [currentItem]
+  ).filter((item) => item.id === currentItem.id || !lockedTrackIds.has(item.trackId))
   const rippleShift = computeRippleShift(handle, deltaFrames)
   return [
     ...buildRippleCompanionUpdates(synchronizedItems, currentItem, handle, deltaFrames, fps),
@@ -718,6 +726,7 @@ function buildRippleLinkedUpdates(options: {
     ...buildRippleSyncLockUpdates({
       synchronizedItems,
       currentItem,
+      handle,
       allItems,
       tracks,
       rippleShift,
@@ -873,9 +882,13 @@ function resolveBrokenTransitionIds(state: TrimState, itemId: string): string[] 
     .map((transition) => transition.id)
 }
 
-function commitTrimStateToStore(itemId: string, state: TrimState): void {
+/**
+ * Commits the drag. Ripple and roll go through the session and return the pending result, so the
+ * caller keeps their previews up until the session's timeline replaces them.
+ */
+function commitTrimStateToStore(itemId: string, state: TrimState): Promise<void> | undefined {
   const deltaFrames = state.currentDelta
-  if (deltaFrames === 0) return
+  if (deltaFrames === 0) return undefined
   if (state.destroyTransitionAtHandle && state.handle) {
     trimItemBreakingTransition(
       itemId,
@@ -884,25 +897,29 @@ function commitTrimStateToStore(itemId: string, state: TrimState): void {
       resolveBrokenTransitionIds(state, itemId),
       { itemIds: state.trimmedItemIds },
     )
-    return
+    return undefined
   }
   if (state.isRippleEdit) {
-    rippleTrimItem(itemId, state.handle!, deltaFrames)
-    return
+    return rippleTrimItem(itemId, state.handle!, deltaFrames)
   }
   if (state.isRollingEdit && state.neighborId) {
-    if (state.handle === 'end') {
-      rollingTrimItems(itemId, state.neighborId, deltaFrames)
-    } else {
-      rollingTrimItems(state.neighborId, itemId, deltaFrames)
-    }
-    return
+    return state.handle === 'end'
+      ? rollingTrimItems(itemId, state.neighborId, deltaFrames)
+      : rollingTrimItems(state.neighborId, itemId, deltaFrames)
   }
   if (state.handle === 'start') {
     trimSelectedItemStarts(itemId, deltaFrames, { itemIds: state.trimmedItemIds })
   } else if (state.handle === 'end') {
     trimSelectedItemEnds(itemId, deltaFrames, { itemIds: state.trimmedItemIds })
   }
+  return undefined
+}
+
+function clearTrimPreviews(): void {
+  useRollingEditPreviewStore.getState().clearPreview()
+  useRippleEditPreviewStore.getState().clearPreview()
+  useTransitionBreakPreviewStore.getState().clearPreview()
+  useLinkedEditPreviewStore.getState().clear()
 }
 
 export function useTimelineTrim(
@@ -1178,13 +1195,12 @@ export function useTimelineTrim(
 
   const handleMouseUp = useCallback(() => {
     if (!trimStateRef.current.isTrimming) return
-    commitTrimStateToStore(item.id, trimStateRef.current)
-
-    useRollingEditPreviewStore.getState().clearPreview()
-
-    useRippleEditPreviewStore.getState().clearPreview()
-    useTransitionBreakPreviewStore.getState().clearPreview()
-    useLinkedEditPreviewStore.getState().clear()
+    const pending = commitTrimStateToStore(item.id, trimStateRef.current)
+    if (pending) {
+      void pending.finally(clearTrimPreviews)
+    } else {
+      clearTrimPreviews()
+    }
 
     setActiveSnapTarget(null)
     setDragState(null)

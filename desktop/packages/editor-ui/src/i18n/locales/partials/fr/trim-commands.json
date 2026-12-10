@@ -1,0 +1,8 @@
+{
+  "trimCommands": {
+    "rippleRefused": "Impossible d'appliquer la modification par propagation",
+    "rollRefused": "Impossible d'appliquer la modification compensée",
+    "slipRefused": "Impossible d'appliquer le décalage",
+    "slideRefused": "Impossible d'appliquer le glissement"
+  }
+}
