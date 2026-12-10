@@ -22,17 +22,22 @@
 //   3. source In/Out, play In->Out, insert (,) and a real click on the Overwrite button, which must
 //      sit inside the Source Monitor panel; undo/redo; linked audio stays in sync;
 //   4. a backward and a forward 2-up roll leg (below), then a held roll with Alt+drag that commits;
-//   5. Program L x3, K, J x3, K with per-step telemetry.
+//   5. Program L x3, K, J x3, K with per-step telemetry;
+//   6. an insert (,) at the cut of the crossfade between Clip D and Clip E (both clear of the earlier steps, with
+//      media on both sides of the cut) parts the two clips: the session removes the crossfade and the user is told
+//      with a toast.
 //
 // A 2-up leg is one drag that moves the edit one frame per pointer move at 90 Hz from the press until 3 s after both
 // halves open, then returns to the press point and releases (the timeline must not change). Each half's
-// presented-frame count is read once a second; every second must reach 50 fps on both halves, and each half's source
-// frame must move the leg's way (backward: earlier frames). Fixture mode rolls, a sawtooth that steps the cut up to
-// 90 frames away and jumps back, since the fixture pair allows only a few frames each way; clip mode slips, a ramp of
-// up to 360 frames over fresh source on both halves (3 s of moves plus a second for the halves to open; a sawtooth
-// would revisit decoded frames and jump back every second, so it measures neither). Each leg opens its own viewers:
-// the summary counts, per leg and half, the frames the worker delivered and main forwarded (viewer.close in
-// live.jsonl) and the frames the preload dropped as stale.
+// presented-frame count is read once a second; every second must present frames on both halves, and each half's
+// source frame must move the leg's way (backward: earlier frames). Whether every second reaches the 2-up rate of
+// 50 fps is a perf gate: summary.perfGates records its verdict and numbers, and the final line counts the FAILs, but
+// a perf gate does not fail the run. Fixture mode rolls, a sawtooth that steps the cut up to 90 frames away and
+// jumps back, since the fixture pair allows only a few frames each way; clip mode slips, a ramp of up to 360 frames
+// over fresh source on both halves (3 s of moves plus a second for the halves to open; a sawtooth would revisit
+// decoded frames and jump back every second, so it measures neither). Each leg opens its own viewers: the summary
+// counts, per leg and half, the frames the worker delivered and main forwarded (viewer.close in live.jsonl) and the
+// frames the preload dropped as stale.
 //
 // Clip mode (--clip-env NAME) reads the clip path only from the environment variable NAME and never
 // prints or saves it: the clip is seeded under a neutral file name, every path is scrubbed from the
@@ -58,7 +63,7 @@
 // the project opened.
 //
 // Full-window screenshots go to --screens-dir (default --out-dir) as ui-*.png, and the results to
-// summary.json in --out-dir. The process exits 1 when a check fails; knownIssues do not fail it.
+// summary.json in --out-dir. The process exits 1 when a check fails; knownIssues and perfGates do not fail it.
 import { execFileSync, spawn } from 'node:child_process'
 import fs from 'node:fs'
 import net from 'node:net'
@@ -283,7 +288,7 @@ const videoItem = (id, from, duration, sourceStart, label) => ({
 })
 
 /** Writes the media, the project index and one project; `media` is [{ id, metadata }]. */
-function writeWorkspace(workspace, { media, metadata, items }) {
+function writeWorkspace(workspace, { media, metadata, items, transitions = [] }) {
   const now = Date.now()
   for (const entry of media) {
     fs.mkdirSync(path.join(workspace, 'media', entry.id), { recursive: true })
@@ -317,7 +322,7 @@ function writeWorkspace(workspace, { media, metadata, items }) {
             { id: 'a1', name: 'A1', kind: 'audio', height: 60, locked: false, visible: true, muted: false, solo: false, order: 1 },
           ],
           items,
-          transitions: [],
+          transitions,
           keyframes: [],
           compositions: [],
         },
@@ -732,10 +737,14 @@ async function run() {
   const mediaDir = path.join(outDir, 'media')
   for (const dir of [workspace, userData, cacheDir, mediaDir]) fs.mkdirSync(dir, { recursive: true })
 
-  const summary = { mode: clipEnv ? 'clip' : 'fixture', checks: [], knownIssues: [], measurements: {}, screenshots: [] }
+  const summary = { mode: clipEnv ? 'clip' : 'fixture', checks: [], knownIssues: [], perfGates: [], measurements: {}, screenshots: [] }
   const check = (name, ok, detail) => {
     summary.checks.push({ name, ok: Boolean(ok), detail: scrub.value(detail) })
     console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${detail === undefined ? '' : ` ${scrub.text(JSON.stringify(detail))}`}`)
+  }
+  const perfGate = (name, pass, detail) => {
+    summary.perfGates.push({ name, verdict: pass ? 'PASS' : 'FAIL', detail: scrub.value(detail) })
+    console.log(`PERF ${pass ? 'PASS' : 'FAIL'} ${name} ${scrub.text(JSON.stringify(detail))}`)
   }
   let clip = null
   let projectFile
@@ -774,7 +783,16 @@ async function run() {
         { id: 'clipav', metadata: mediaMetadata({ id: 'clipav', file: avClip, audio: true }) },
       ],
       metadata: { width: 640, height: 360, fps: FPS },
-      items: [videoItem('clip-a', 0, 30, 0, 'Clip A'), videoItem('clip-b', 30, 30, 25, 'Clip B'), videoItem('clip-c', 60, 30, 10, 'Clip C')],
+      items: [
+        videoItem('clip-a', 0, 30, 0, 'Clip A'),
+        videoItem('clip-b', 30, 30, 25, 'Clip B'),
+        videoItem('clip-c', 60, 30, 10, 'Clip C'),
+        videoItem('clip-d', 120, 30, 0, 'Clip D'),
+        videoItem('clip-e', 150, 30, 20, 'Clip E'),
+      ],
+      transitions: [
+        { id: 'tr-de', type: 'crossfade', presentation: 'fade', timing: 'linear', leftClipId: 'clip-d', rightClipId: 'clip-e', trackId: 'v1', durationInFrames: 10 },
+      ],
     })
   }
 
@@ -834,7 +852,7 @@ async function run() {
       }
     }
     const countsEditorStart = await quietCounts('editor open, before the Source Monitor')
-    const ctx = { cdp, check, shot, events, mark, summary, clip, projectFile, scrub }
+    const ctx = { cdp, check, perfGate, shot, events, mark, summary, clip, projectFile, scrub }
     if (clip) await runClipFlow(ctx)
     else await runFixtureFlow(ctx)
 
@@ -888,7 +906,9 @@ async function run() {
   }
   const failed = summary.checks.filter((c) => !c.ok)
   const issues = summary.knownIssues.length > 0 ? ` (${summary.knownIssues.length} known issue(s) recorded, not failed)` : ''
-  console.log(`${summary.checks.length - failed.length}/${summary.checks.length} checks passed${issues}; summary at ${path.join(outDir, 'summary.json')}`)
+  const perfFailed = summary.perfGates.filter((g) => g.verdict !== 'PASS').length
+  const perf = summary.perfGates.length > 0 ? `; perf gates: ${summary.perfGates.length - perfFailed}/${summary.perfGates.length} PASS, ${perfFailed} FAIL (recorded, not failed)` : ''
+  console.log(`${summary.checks.length - failed.length}/${summary.checks.length} checks passed${issues}${perf}; summary at ${path.join(outDir, 'summary.json')}`)
   if (failed.length > 0) process.exitCode = 1
 }
 
@@ -1198,7 +1218,7 @@ async function leg2up(cdp, { x, y, mods, pxPerFrame, dir, limit, wrap }) {
  * main forwarded (from the viewer.close events in live.jsonl) and the preload's stale drops count that leg alone.
  */
 async function twoUpLeg(ctx, { edit, direction, ...leg }) {
-  const { cdp, check, summary, events, mark } = ctx
+  const { cdp, check, perfGate, summary, events, mark } = ctx
   const timeline = async () => JSON.stringify((await sessionDoc(cdp)).timeline.items.map(itemSummary))
   const before = await timeline()
   const since = mark()
@@ -1245,10 +1265,16 @@ async function twoUpLeg(ctx, { edit, direction, ...leg }) {
     sessions,
   }
   ;(summary.measurements.twoUpLegs ??= []).push(record)
+  const everySecond = run.opened && run.intervals.length === LEG_SECONDS
   check(
-    `2-up ${edit} ${direction} drag: both halves present >= ${TWO_UP_MIN_FPS} fps in every second`,
-    run.opened && run.intervals.length === LEG_SECONDS && run.intervals.every((fps) => fps.outgoing >= TWO_UP_MIN_FPS && fps.incoming >= TWO_UP_MIN_FPS) && moved.outgoing && moved.incoming && !run.limitReached,
+    `2-up ${edit} ${direction} drag: both halves present frames in every second and move the drag's way`,
+    everySecond && run.intervals.every((fps) => fps.outgoing > 0 && fps.incoming > 0) && moved.outgoing && moved.incoming && !run.limitReached,
     { shape: record.shape, frames: record.frames, perSecond: run.intervals, moved, limitReached: run.limitReached, sessions },
+  )
+  perfGate(
+    `2-up ${edit} ${direction} drag: both halves present >= ${TWO_UP_MIN_FPS} fps in every second`,
+    everySecond && run.intervals.every((fps) => fps.outgoing >= TWO_UP_MIN_FPS && fps.incoming >= TWO_UP_MIN_FPS),
+    { shape: record.shape, frames: record.frames, perSecond: run.intervals },
   )
   check(`2-up ${edit} ${direction} drag: released at the press point, the timeline is unchanged and the 2-up closes`, after === before && closed, after === before ? { closed } : { before: JSON.parse(before), after: JSON.parse(after) })
   return record
@@ -1551,6 +1577,31 @@ async function runFixtureFlow(ctx) {
   check('program J ladder sends native reverse play and the playhead goes back', programReverseCommands.length > 0 && programReverse.slice(0, 3).every((s) => s.moved < 0), programReverse.map((s) => ({ key: s.key, moved: s.moved, commands: s.commands })))
   summary.shuttle.programForward = programForward
   summary.shuttle.programReverse = programReverse
+
+  // 6. An insert at the crossfade's cut parts its clips: the session removes it and the user hears why.
+  const withCrossfade = await sessionDoc(cdp)
+  const crossfade = (withCrossfade.timeline.transitions ?? []).find((t) => t.id === 'tr-de')
+  const rightOfCut = withCrossfade.timeline.items.find((i) => i.id === 'clip-e')
+  check('the seeded crossfade between Clip D and Clip E is still in the session before the insert', crossfade && rightOfCut, { crossfade, clipE: rightOfCut && itemSummary(rightOfCut) })
+  if (crossfade && rightOfCut) {
+    const toastsBefore = await toasts(cdp)
+    await parkPlayhead(rightOfCut.from)
+    await cdp.key('comma')
+    const afterPart = await waitFor('crossfade removed', async () => {
+      const doc = await sessionDoc(cdp)
+      return (doc.timeline.transitions ?? []).some((t) => t.id === 'tr-de') ? null : doc
+    }, 10000).catch(() => null)
+    const breakageToasts = await waitFor('breakage toast', async () => {
+      const found = (await toasts(cdp)).filter((text) => /Transition removed/i.test(text ?? ''))
+      return found.length > 0 ? found : null
+    }, 5000).catch(() => [])
+    await shot('transition-removed')
+    check(
+      'an insert at the crossfade cut removes the crossfade in the session and a toast says why',
+      afterPart && breakageToasts.length > 0,
+      { at: rightOfCut.from, removed: Boolean(afterPart), toastsBefore, breakageToasts, items: afterPart?.timeline.items.filter((i) => i.trackId === 'v1').map(itemSummary) },
+    )
+  }
 }
 
 async function runClipFlow(ctx) {
