@@ -226,6 +226,7 @@ async function streamHdr(cdp, hdr) {
   })
 }
 
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 const round = (values) => values.map((rgb) => rgb.map((v) => Number(v.toFixed(4))))
 const luma709 = ([r, g, b]) => 0.2126 * r + 0.7152 * g + 0.0722 * b
 
@@ -333,7 +334,45 @@ async function runClip({ cli, env, clip, info, exportFrames, outDir, scratch, sy
           throw new Error('export timed out');
         })()`)
       }
-      return { viewport, unmanaged, settingsPanel, managedSettings, sdr, hdrInfo, hdr, toggle, display, back, exported }
+      // An ordinary edit after the switch: the clip nudged one pixel right reaches the engine as a document patch,
+      // which leaves the engine's colour management as it is. Then saved, closed to the dashboard and opened again.
+      const engineDoc = () => cdp.evalValue('window.editorHost.session.projectJson().then((t) => JSON.parse(t))')
+      const clipX = (d) => d?.timeline?.items?.find((i) => i.id === 'clip')?.transform?.x
+      const xBefore = clipX(await engineDoc())
+      await cdp.evalValue(`window.__m3Select(['clip'])`)
+      await sleep(300)
+      await cdp.keyChord({ key: 'ArrowRight', code: 'ArrowRight', keyCode: 39, modifiers: 8 })
+      const edited = await waitFor('the nudge in the engine', async () => {
+        const d = await engineDoc()
+        return clipX(d) !== xBefore ? d : null
+      })
+      await cdp.keyChord({ key: 's', code: 'KeyS', keyCode: 83, modifiers: 4 })
+      const stored = await waitFor('the save on disk', async () => {
+        const p = await cdp.evalValue(`window.__DEBUG__.getProject(${JSON.stringify(doc.id)})`)
+        return p && clipX(p) === clipX(edited) ? p : null
+      })
+      const generation = (await cdp.evalValue('window.editorHost.frames.info()')).generation
+      await clickElement(cdp, 'button:has(> svg.lucide-arrow-left)')
+      await openProjectFromDashboard(cdp, doc.id)
+      const reopened = await waitFor(
+        'the reopened session',
+        async () => {
+          const info = await cdp.evalValue('window.editorHost.frames.info()')
+          // The editor reopens in the Color workspace it was left in, which shows no timeline items.
+          const ready = await cdp.evalValue(`Boolean(document.querySelector('[data-engine-preview]'))`)
+          return ready && info?.generation > generation ? engineDoc() : null
+        },
+        60000,
+      )
+      const reopenedSample = await sampleAt(cdp, PROBE_FRAME, points)
+      const afterEdit = {
+        x: [xBefore, clipX(edited), clipX(reopened)],
+        editedColorManagement: edited.metadata?.colorManagement ?? null,
+        storedColorManagement: stored.metadata?.colorManagement ?? null,
+        reopenedColorManagement: reopened.metadata?.colorManagement ?? null,
+        reopenedSample,
+      }
+      return { viewport, unmanaged, settingsPanel, managedSettings, sdr, hdrInfo, hdr, toggle, display, back, exported, afterEdit }
     },
   })
 
@@ -358,6 +397,17 @@ async function runClip({ cli, env, clip, info, exportFrames, outDir, scratch, sy
       r.back.delivered &&
       r.back.extended === false &&
       r.back.values.every((rgb, i) => rgb.every((v, c) => Math.abs(v - r.sdr.values[i][c]) <= 3 / 255)),
+    colourManagementChangesThePicture: r.unmanaged.values.some((rgb, i) =>
+      rgb.some((v, c) => Math.abs(v - r.sdr.values[i][c]) > 0.02),
+    ),
+    colourManagementSurvivesAnEdit:
+      r.afterEdit.x[1] !== r.afterEdit.x[0] && same(r.afterEdit.editedColorManagement, COLOR_MANAGEMENT),
+    colourManagementSurvivesSaveAndReopen:
+      r.afterEdit.x[2] === r.afterEdit.x[1] &&
+      same(r.afterEdit.storedColorManagement, COLOR_MANAGEMENT) &&
+      same(r.afterEdit.reopenedColorManagement, COLOR_MANAGEMENT) &&
+      r.afterEdit.reopenedSample.delivered &&
+      r.afterEdit.reopenedSample.values.some((rgb, i) => rgb.some((v, c) => Math.abs(v - r.unmanaged.values[i][c]) > 0.02)),
   }
   if (synthetic) {
     const [greySdr, , brightSdr] = r.sdr.values
@@ -394,6 +444,7 @@ async function runClip({ cli, env, clip, info, exportFrames, outDir, scratch, sy
       back: round(r.back.values),
     },
     peaks: { sdr: peak(r.sdr), hdr: peak(r.hdr) },
+    afterEdit: { ...r.afterEdit, reopenedSample: round(r.afterEdit.reopenedSample.values) },
     export: r.exported && { status: r.exported.status, error: r.exported.error, summary: r.exported.summary, probe: exportProbe },
     host: {
       leaked: session.leaked,
