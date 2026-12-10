@@ -1,10 +1,11 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { MediaViewerBridge } from '@editor/host-bridge'
 import type { SourceClockController } from '../components/source-clock'
 import {
   createClockTransportEngine,
   createSourceTransportRunner,
   createSourceViewerEngine,
+  SOURCE_SEEK_TIMEOUT_MS,
   sourceMonitorEngineKind,
   type SourceEngineEvent,
 } from './source-transport-engines'
@@ -142,6 +143,83 @@ describe('the native viewer engine', () => {
       { type: 'frame', frame: 10 },
       { type: 'frame', frame: 29 },
     ])
+  })
+  it('keeps one seek in flight and sends only the latest waiting seek once its frame lands', () => {
+    const { engine, log, events } = attachedViewer()
+    engine.apply([{ type: 'seek', frame: 60 }])
+    engine.apply([{ type: 'seek', frame: 59 }])
+    engine.apply([{ type: 'seek', frame: 58 }])
+    engine.apply([{ type: 'seek', frame: 57 }])
+    expect(log.filter(([name]) => name === 'seek')).toEqual([['seek', 60]])
+    engine.presented({ n: 60, request: 1 })
+    expect(log.filter(([name]) => name === 'seek')).toEqual([
+      ['seek', 60],
+      ['seek', 57],
+    ])
+    engine.presented({ n: 57, request: 2 })
+    engine.apply([{ type: 'seek', frame: 50 }])
+    expect(log.filter(([name]) => name === 'seek')).toEqual([
+      ['seek', 60],
+      ['seek', 57],
+      ['seek', 50],
+    ])
+    expect(events.filter((event) => event.type === 'frame')).toEqual([
+      { type: 'frame', frame: 60 },
+      { type: 'frame', frame: 57 },
+    ])
+  })
+
+  it('shows frames all through a backward scrub slower to decode than the scrub moves', () => {
+    // Every seek takes three scrub steps to decode; a frame lands only for the request still current, as main forwards.
+    const { engine, log, events } = attachedViewer(400)
+    let request = 0
+    let pending: { n: number; request: number; due: number } | null = null
+    let seen = 0
+    const takeSentSeek = (step: number) => {
+      for (const [name, frame] of log.slice(seen)) {
+        if (name !== 'seek') continue
+        request += 1
+        pending = { n: frame as number, request, due: step + 3 }
+      }
+      seen = log.length
+    }
+    for (let step = 0; step < 60; step += 1) {
+      engine.apply([{ type: 'seek', frame: 300 - step }])
+      takeSentSeek(step)
+      const landing = pending as { n: number; request: number; due: number } | null
+      if (landing && landing.due <= step && landing.request === request) {
+        pending = null
+        engine.presented({ n: landing.n, request: landing.request })
+        takeSentSeek(step)
+      }
+    }
+    const shown = events.filter((event) => event.type === 'frame').map((event) => (event as { frame: number }).frame)
+    expect(shown.length).toBeGreaterThanOrEqual(15)
+    expect(shown).toEqual([...shown].sort((a, b) => b - a))
+  })
+
+  it('sends the waiting seek after a timeout when the in-flight frame never lands, and a play drops it', () => {
+    vi.useFakeTimers()
+    try {
+      const { engine, log } = attachedViewer()
+      engine.apply([{ type: 'seek', frame: 20 }])
+      engine.apply([{ type: 'seek', frame: 19 }])
+      vi.advanceTimersByTime(SOURCE_SEEK_TIMEOUT_MS)
+      expect(log.filter(([name]) => name === 'seek')).toEqual([
+        ['seek', 20],
+        ['seek', 19],
+      ])
+      engine.apply([{ type: 'seek', frame: 18 }])
+      engine.apply([{ type: 'play', from: 18, end: 100, rate: 1 }])
+      vi.advanceTimersByTime(SOURCE_SEEK_TIMEOUT_MS * 2)
+      engine.presented({ n: 18, request: 3 })
+      expect(log.filter(([name]) => name === 'seek')).toEqual([
+        ['seek', 20],
+        ['seek', 19],
+      ])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

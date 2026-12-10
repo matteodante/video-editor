@@ -98,6 +98,9 @@ type ViewerSpan =
   | { readonly kind: 'forward'; readonly from: number; readonly end: number }
   | { readonly kind: 'reverse'; readonly from: number }
 
+/** How long a seek may wait for its frame before the latest waiting seek is sent anyway. */
+export const SOURCE_SEEK_TIMEOUT_MS = 1000
+
 function inSpan(span: ViewerSpan, n: number): boolean {
   if (span.kind === 'forward') return n >= span.from && n < span.end
   if (span.kind === 'reverse') return n <= span.from
@@ -110,6 +113,11 @@ function inSpan(span: ViewerSpan, n: number): boolean {
  * count, which the engine enforces; and a seek to the frame the last call already asked for is skipped. A presented
  * frame is dropped when its request is no newer than the newest seen before the latest call, or when the latest call
  * could not have shown it, so a frame of a superseded play can never end the new one.
+ *
+ * One seek is in flight at a time: a seek asked for while another has not presented its frame waits, and only the
+ * latest waiting one is sent once that frame arrives (or after `SOURCE_SEEK_TIMEOUT_MS` if it never does). A scrub
+ * faster than the engine decodes, as a backward scrub over long-GOP media is, so keeps showing frames instead of
+ * superseding every request before its frame lands.
  */
 export function createSourceViewerEngine(
   viewers: MediaViewerBridge | undefined,
@@ -123,11 +131,44 @@ export function createSourceViewerEngine(
   let newestRequest = -1
   let staleThrough = -1
   let span: ViewerSpan = { kind: 'any' }
+  let seekInFlight = false
+  let heldSeek: number | null = null
+  let seekTimer: ReturnType<typeof setTimeout> | null = null
   const listeners = new Set<(event: SourceEngineEvent) => void>()
   const notify = (event: SourceEngineEvent) => {
     for (const listener of listeners) listener(event)
   }
   const clamp = (frame: number, count: number) => Math.max(0, Math.min(count - 1, Math.round(frame)))
+  const clearSeekTimer = () => {
+    if (seekTimer !== null) clearTimeout(seekTimer)
+    seekTimer = null
+  }
+  const dropHeldSeek = () => {
+    seekInFlight = false
+    heldSeek = null
+    clearSeekTimer()
+  }
+  const sendSeek = (frame: number) => {
+    if (status !== 'attached' || !target || !viewers) return
+    staleThrough = newestRequest
+    span = { kind: 'any' }
+    target.setPlaying(false)
+    viewers.seek(key, frame)
+    emit?.('source_viewer.seek', { frame })
+    seekInFlight = true
+    clearSeekTimer()
+    seekTimer = setTimeout(() => {
+      seekTimer = null
+      seekInFlight = false
+      sendHeldSeek()
+    }, SOURCE_SEEK_TIMEOUT_MS)
+  }
+  const sendHeldSeek = () => {
+    if (heldSeek === null) return
+    const frame = heldSeek
+    heldSeek = null
+    sendSeek(frame)
+  }
 
   return {
     canPlay: () => status !== 'unavailable',
@@ -140,13 +181,11 @@ export function createSourceViewerEngine(
           const frame = clamp(call.frame, count)
           if (frame === lastSeek) continue
           lastSeek = frame
-          staleThrough = newestRequest
-          span = { kind: 'any' }
-          target.setPlaying(false)
-          viewers.seek(key, frame)
-          emit?.('source_viewer.seek', { frame })
+          if (seekInFlight) heldSeek = frame
+          else sendSeek(frame)
           continue
         }
+        dropHeldSeek()
         lastSeek = null
         staleThrough = newestRequest
         if (call.type === 'play') {
@@ -182,6 +221,7 @@ export function createSourceViewerEngine(
       frames = next.frames
       status = 'attached'
       lastSeek = null
+      dropHeldSeek()
       span = { kind: 'any' }
       emit?.('source_viewer.attach', { frames: next.frames })
       notify({ type: 'attach' })
@@ -189,6 +229,7 @@ export function createSourceViewerEngine(
     detach(reason) {
       target = null
       lastSeek = null
+      dropHeldSeek()
       const wasUnavailable = status === 'unavailable'
       status = viewers && reason === 'reopening' ? 'pending' : 'unavailable'
       if (status === 'unavailable' && !wasUnavailable) notify({ type: 'lost' })
@@ -197,6 +238,12 @@ export function createSourceViewerEngine(
       if (request <= staleThrough || !inSpan(span, n)) return
       newestRequest = Math.max(newestRequest, request)
       notify({ type: 'frame', frame: n })
+      if (seekInFlight) {
+        seekInFlight = false
+        clearSeekTimer()
+        if (heldSeek === n) heldSeek = null
+        sendHeldSeek()
+      }
     },
   }
 }
