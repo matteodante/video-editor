@@ -908,9 +908,13 @@ fn audio_thread(
     clock: Arc<AudioClock>,
     force_headless: bool,
 ) {
-    // The worker mixes about a millisecond of every ten: at the default class macOS parks such a thread
-    // on an efficiency core at a low clock, and the mix takes several times longer.
-    editor_media::thread::mark_playback();
+    // The worker mixes a block about every 10.7 ms. Under the time-constraint policy it may take half of
+    // each period (the least the kernel grants, over the 3.5 ms p99 budget) ahead of ordinary threads, so
+    // other work does not delay it: on an M4 with 4 busy processes, p99 0.9 ms against 2.2 ms without.
+    let block = Duration::from_secs_f64(BLOCK_FRAMES as f64 / f64::from(AUDIO_MIX_RATE));
+    if !editor_media::thread::mark_realtime(block, block / 2) {
+        eprintln!("[rust-diag] audio_worker_priority_not_raised");
+    }
     let mut mixer = AudioMixer::new(plan, files);
     mixer.enable_open_ahead();
     let mut live = if force_headless {
