@@ -11,7 +11,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 fn write_stereo_wav_s16(path: &Path, sample_rate: u32, seconds: f32, amp: f32) {
     let total_frames = (sample_rate as f32 * seconds) as usize;
@@ -102,6 +102,55 @@ fn real_time_audio_mixer_and_headless_output_advance_clock_and_meters() {
     let t_pause = out.telemetry();
     assert!(!t_pause.playing);
     assert_eq!(t_pause.peak_l, 0.0);
+
+    drop(out);
+    let _ = fs::remove_file(&wav_path);
+}
+
+/// Nothing waits on a headless worker's blocks, so it stays at the playback QoS class. Under the
+/// time-constraint policy it ran past its declared computation (cold start, debug-build blocks) and went
+/// behind every other real-time thread: beside eight of them it had mixed no block 120 ms after play.
+#[test]
+fn a_headless_worker_stays_off_the_time_constraint_policy() {
+    let wav_path = std::env::temp_dir().join(format!(
+        "dcs_headless_sched_{}_{}.wav",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    write_stereo_wav_s16(&wav_path, 48_000, 1.0, 0.5);
+    let json = r#"{
+        "schemaVersion": "2.1",
+        "id": "p",
+        "name": "p",
+        "metadata": { "width": 320, "height": 180, "fps": 24 },
+        "timeline": {
+            "masterBusDb": 0.0,
+            "tracks": [{ "id": "t0", "order": 0, "muted": false, "solo": false, "volume": 0 }],
+            "items": [{
+                "id": "a0", "trackId": "t0", "from": 0, "durationInFrames": 24,
+                "type": "audio", "mediaId": "m0", "volume": 0
+            }]
+        }
+    }"#;
+    let plan = Project::parse(json).expect("parse").audio().expect("plan");
+    let files = HashMap::from([("m0".to_string(), wav_path.clone())]);
+
+    let out = AudioOutput::spawn_headless(Arc::new(plan), files);
+    out.play_from_frame(0);
+    // The worker sets its scheduling before its first block: wait for one.
+    let started = Instant::now();
+    while out.telemetry().sample_position == 0 && started.elapsed() < Duration::from_secs(10) {
+        thread::sleep(Duration::from_millis(5));
+    }
+    let t = out.telemetry();
+    assert!(t.headless && t.sample_position > 0, "{t:?}");
+    assert!(
+        !out.clock().realtime(),
+        "headless worker under the time-constraint policy"
+    );
 
     drop(out);
     let _ = fs::remove_file(&wav_path);
