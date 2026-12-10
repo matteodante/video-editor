@@ -16,6 +16,8 @@
       "slide": "A edição slide precisa do mecanismo, que não consegue abrir este projeto: {{reason}}",
       "insert": "A edição de inserção precisa do mecanismo, que não consegue abrir este projeto: {{reason}}",
       "overwrite": "A edição de sobrescrita precisa do mecanismo, que não consegue abrir este projeto: {{reason}}"
-    }
+    },
+    "changeRefused": "O mecanismo recusou esta alteração, e a linha do tempo voltou atrás: {{reason}}",
+    "reverseVideoUnavailable": "Vídeo revertido ainda não pode ser visualizado nem exportado"
   }
 }

@@ -22,7 +22,7 @@ import {
   type CanonicalProjectDoc,
   type UiDisplayMeta,
 } from './session-projection'
-import { sessionRefusalReason } from './session-refusal'
+import { notifyRefusedChange, sessionRefusalReason } from './session-refusal'
 
 export const ROOT_HISTORY_CONTEXT = '__root__'
 
@@ -483,7 +483,9 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
     const cmdEpoch = ++mutationEpoch
     const raced = undoRedoInFlight > 0
     if (raced) racedEditDuringUndoRedo = true
-    pushLabelEntry(command)
+    const clearedRedo = get().redoEntries
+    const entry = pushLabelEntry(command)
+    const leftRedo = get().redoEntries
     set({
       lastCommittedDoc: afterDoc,
       displayMeta: nextMeta,
@@ -501,7 +503,17 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
           if (refusedOpen && ticket === editsWithoutSession) await reopenRefusedSession(bridge, afterDoc)
           return
         }
-        const delta = await bridge.applyCommand(typedCmd, undefined, media)
+        let delta: SessionDelta
+        try {
+          delta = await bridge.applyCommand(typedCmd, undefined, media)
+        } catch (err) {
+          // The session keeps its timeline: the stores go back to it as the queue drains (edits
+          // address items by id, so the ones queued after this still apply), and the user is told.
+          dropHistoryEntry(entry, { cleared: clearedRedo, left: leftRedo })
+          projectionStale = true
+          notifyRefusedChange(err)
+          return
+        }
         if ((raced || racedEditDuringUndoRedo) && mutationEpoch === cmdEpoch) {
           const json = await bridge.projectJson()
           const currentMeta = get().displayMeta

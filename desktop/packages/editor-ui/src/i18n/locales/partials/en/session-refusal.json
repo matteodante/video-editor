@@ -16,6 +16,8 @@
       "slide": "Slide edit needs the engine, which can't open this project: {{reason}}",
       "insert": "Insert edit needs the engine, which can't open this project: {{reason}}",
       "overwrite": "Overwrite edit needs the engine, which can't open this project: {{reason}}"
-    }
+    },
+    "changeRefused": "The engine refused this change, so the timeline went back: {{reason}}",
+    "reverseVideoUnavailable": "Reversed video can't be previewed or exported yet"
   }
 }

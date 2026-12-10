@@ -16,6 +16,8 @@
       "slide": "滑移编辑需要引擎，但引擎无法打开此项目：{{reason}}",
       "insert": "插入编辑需要引擎，但引擎无法打开此项目：{{reason}}",
       "overwrite": "覆盖编辑需要引擎，但引擎无法打开此项目：{{reason}}"
-    }
+    },
+    "changeRefused": "引擎拒绝了此更改，时间线已恢复：{{reason}}",
+    "reverseVideoUnavailable": "反向视频暂时无法预览或导出"
   }
 }

@@ -16,6 +16,8 @@
       "slide": "Slide düzenlemesi motoru gerektirir, motor bu projeyi açamıyor: {{reason}}",
       "insert": "Ekleme düzenlemesi motoru gerektirir, motor bu projeyi açamıyor: {{reason}}",
       "overwrite": "Üzerine yazma düzenlemesi motoru gerektirir, motor bu projeyi açamıyor: {{reason}}"
-    }
+    },
+    "changeRefused": "Motor bu değişikliği reddetti, zaman çizelgesi geri alındı: {{reason}}",
+    "reverseVideoUnavailable": "Ters çevrilmiş video henüz önizlenemez veya dışa aktarılamaz"
   }
 }

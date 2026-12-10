@@ -16,6 +16,8 @@
       "slide": "El deslizamiento necesita el motor, que no puede abrir este proyecto: {{reason}}",
       "insert": "La edición de inserción necesita el motor, que no puede abrir este proyecto: {{reason}}",
       "overwrite": "La edición de sobrescritura necesita el motor, que no puede abrir este proyecto: {{reason}}"
-    }
+    },
+    "changeRefused": "El motor rechazó este cambio y la línea de tiempo volvió atrás: {{reason}}",
+    "reverseVideoUnavailable": "El vídeo invertido aún no se puede previsualizar ni exportar"
   }
 }

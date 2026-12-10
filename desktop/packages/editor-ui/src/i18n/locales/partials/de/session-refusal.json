@@ -16,6 +16,8 @@
       "slide": "Die Slide-Bearbeitung braucht die Engine, die dieses Projekt nicht öffnen kann: {{reason}}",
       "insert": "Die Einfügebearbeitung braucht die Engine, die dieses Projekt nicht öffnen kann: {{reason}}",
       "overwrite": "Die Überschreibbearbeitung braucht die Engine, die dieses Projekt nicht öffnen kann: {{reason}}"
-    }
+    },
+    "changeRefused": "Die Engine hat diese Änderung abgelehnt, die Timeline wurde zurückgesetzt: {{reason}}",
+    "reverseVideoUnavailable": "Umgekehrtes Video lässt sich noch nicht in der Vorschau zeigen oder exportieren"
   }
 }

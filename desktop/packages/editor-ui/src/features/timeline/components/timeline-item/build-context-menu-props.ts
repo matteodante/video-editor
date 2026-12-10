@@ -2,6 +2,8 @@ import type { TimelineItem as TimelineItemType } from '@/types/timeline'
 import type { AnimatableProperty, PropertyKeyframes } from '@/types/keyframe'
 import type { SceneDetectionMethod, VerificationModel } from '@/features/timeline/deps/analysis'
 import { usePlaybackStore } from '@/shared/state/playback'
+import { useSelectionStore } from '@/shared/state/selection'
+import { isReversingVideoRefused } from '../../stores/actions/item-actions'
 import { markBeatsFromMenu } from '@/studio/beats/menu-action'
 import type { CaptionDialogState } from './use-caption-dialog-state'
 import type { ItemContextMenuProps } from './item-context-menu'
@@ -119,6 +121,11 @@ export function buildTimelineItemContextMenuProps({
     mediaActions: {
       canReverse: item.type === 'video' || item.type === 'audio',
       isReversed: reverseMenuShowsUnreverse,
+      // What the reverse action reverses: the selection, or this clip when nothing is selected.
+      reverseRefused: (() => {
+        const selectedItemIds = useSelectionStore.getState().selectedItemIds
+        return isReversingVideoRefused(selectedItemIds.length > 0 ? selectedItemIds : [item.id])
+      })(),
       onReverse: handleReverseSelected,
       isVideoItem: item.type === 'video',
       playheadInBounds: (() => {

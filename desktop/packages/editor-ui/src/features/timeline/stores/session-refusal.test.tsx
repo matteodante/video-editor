@@ -15,7 +15,8 @@ import { useItemsStore } from './items-store'
 import { useSessionStore } from './session-store'
 import { buildCanonicalProjectSnapshot, type CanonicalProjectDoc } from './session-projection'
 import { refusedItemId, sessionRefusalReason } from './session-refusal'
-import { moveItem, removeItems, reverseItems } from './actions/item-actions'
+import { isReversingVideoRefused, moveItem, removeItems, reverseItems, updateItem } from './actions/item-actions'
+import { useReverseConformDialogStore } from './reverse-conform-dialog-store'
 import { rippleTrimItem, rollingTrimItems, slideItem, slipItem } from './actions/edit/trim-actions'
 import { performInsertEdit, performOverwriteEdit } from './actions/source-edit-actions'
 import type { TimelineItem, VideoItem } from '@/types/timeline'
@@ -23,6 +24,7 @@ import type { TimelineItem, VideoItem } from '@/types/timeline'
 /** The reader's sentence for a reversed video item, as the renderer receives it over IPC. */
 const REASON = 'the item `clip-b` is reversed, which v2 does not draw yet'
 const OPEN_REFUSAL = `Error invoking remote method 'editor:session:openWithJournal': Error: ${REASON}`
+const APPLY_REFUSAL = `Error invoking remote method 'editor:session:applyCommand': Error: ${REASON}`
 const NO_SESSION = "Error invoking remote method 'editor:session:applyCommand': Error: no session yet: open a project first"
 
 const clip = (id: string, from: number, extra: Partial<VideoItem> = {}) =>
@@ -67,7 +69,12 @@ function installRefusingSession(): RefusingSession {
     },
     applyCommand: async (command, baseRevision, media) => {
       if (!open) throw new Error(NO_SESSION)
-      state.applied.push(typeof command === 'string' ? (JSON.parse(command) as EditorCommand) : command)
+      const cmd = typeof command === 'string' ? (JSON.parse(command) as EditorCommand) : command
+      // The reader runs on every patch: one that would leave a reversed video item is refused.
+      const patched = cmd.op === 'applyJsonPatch' ? (JSON.parse(cmd.patch_json) as { ops: Array<{ value?: { id?: string; type?: string; isReversed?: boolean } }> }) : null
+      const reversed = patched?.ops.find((op) => op.value?.type === 'video' && op.value.isReversed)
+      if (reversed) throw new Error(APPLY_REFUSAL.replace('clip-b', String(reversed.value!.id)))
+      state.applied.push(cmd)
       return base.applyCommand(command, baseRevision, media)
     },
     projectJson: async () => {
@@ -235,3 +242,55 @@ describe('a project the engine refuses to open', () => {
     expect(useSessionStore.getState().sessionOpen).toBe(true)
   })
 })
+
+describe('a change the open session refuses', () => {
+  beforeAll(async () => {
+    await i18nReady
+  })
+
+  beforeEach(async () => {
+    vi.mocked(toast.warning).mockClear()
+    useItemsStore.getState().setTracks([makeTimelineTrack({ id: 'v1', name: 'V1', kind: 'video', order: 0 })])
+    useItemsStore.getState().setItems([clip('clip-a', 0), clip('clip-c', 60)])
+    installRefusingSession()
+    useSessionStore.getState().resetSession()
+    await useSessionStore.getState().openSessionForProject('p', buildCanonicalProjectSnapshot()!, '/journal', {})
+    useReverseConformDialogStore.getState().close()
+  })
+
+  afterEach(() => {
+    useSessionStore.getState().resetSession()
+    const g = globalThis as unknown as { window?: { editorHost?: Partial<HostBridge> } }
+    if (g.window?.editorHost) g.window.editorHost = { ...g.window.editorHost, session: undefined }
+  })
+
+  it('brings the timeline back to the session at once, drops its undo step and tells the user why', async () => {
+    expect(useSessionStore.getState().sessionOpen).toBe(true)
+    updateItem('clip-a', { isReversed: true } as Partial<TimelineItem>)
+    moveItem('clip-c', 90)
+    await useSessionStore.getState().flush()
+    const items = useItemsStore.getState().itemById
+    expect((items['clip-a'] as { isReversed?: boolean }).isReversed ?? false).toBe(false)
+    expect(items['clip-c']!.from).toBe(90)
+    expect(useSessionStore.getState().undoEntries.map((e) => e.command.type)).toEqual(['MOVE_ITEM'])
+    expect(warnings()).toEqual([i18n.t('sessionRefusal.changeRefused', { reason: REASON.replace('clip-b', 'clip-a') })])
+    const stored = useSessionStore.getState().lastCommittedDoc!.timeline.items as Array<{ id: string; isReversed?: boolean }>
+    expect(stored.find((i) => i.id === 'clip-a')?.isReversed ?? false).toBe(false)
+  })
+
+  it('refuses to reverse a video clip up front, before the conform, and lets audio and unreverse through', () => {
+    expect(isReversingVideoRefused(['clip-a'])).toBe(true)
+    reverseItems(['clip-a'])
+    expect(warnings()).toEqual([i18n.t('sessionRefusal.reverseVideoUnavailable')])
+    expect(useReverseConformDialogStore.getState().request).toBeNull()
+    expect((useItemsStore.getState().itemById['clip-a'] as { isReversed?: boolean }).isReversed ?? false).toBe(false)
+
+    useItemsStore.getState().setItems([
+      clip('clip-a', 0, { isReversed: true }),
+      { id: 'aud', type: 'audio', trackId: 'v1', from: 30, durationInFrames: 30, label: 'aud', src: 'blob:a', mediaId: 'm' } as TimelineItem,
+    ])
+    expect(isReversingVideoRefused(['clip-a'])).toBe(false)
+    expect(isReversingVideoRefused(['aud'])).toBe(false)
+  })
+})
+

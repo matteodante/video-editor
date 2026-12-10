@@ -32,3 +32,8 @@ export function refuseSessionEdit(kind: SessionEditKind, refusal: string | null)
   toast.warning(i18n.t(`sessionRefusal.edit.${kind}`, { reason: refusal }))
   return true
 }
+
+/** Tells the user the open session refused a change, which the timeline no longer shows. */
+export function notifyRefusedChange(error: unknown): void {
+  toast.warning(i18n.t('sessionRefusal.changeRefused', { reason: sessionRefusalReason(error) }))
+}

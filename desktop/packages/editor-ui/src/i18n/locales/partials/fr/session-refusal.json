@@ -16,6 +16,8 @@
       "slide": "Le glissement a besoin du moteur, qui ne peut pas ouvrir ce projet : {{reason}}",
       "insert": "La modification d'insertion a besoin du moteur, qui ne peut pas ouvrir ce projet : {{reason}}",
       "overwrite": "La modification d'écrasement a besoin du moteur, qui ne peut pas ouvrir ce projet : {{reason}}"
-    }
+    },
+    "changeRefused": "Le moteur a refusé cette modification, la timeline est revenue en arrière : {{reason}}",
+    "reverseVideoUnavailable": "La vidéo inversée ne peut pas encore être prévisualisée ni exportée"
   }
 }
