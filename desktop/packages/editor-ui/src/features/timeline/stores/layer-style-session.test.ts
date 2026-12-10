@@ -1,0 +1,287 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { EditorCommand } from '@editor/host-bridge'
+import type { CompositionItem, TimelineItem } from '@/types/timeline'
+import type { ItemKeyframes } from '@/types/keyframe'
+import { createLayerStyle } from '@/types/layer-style'
+import { installTestSessionBridge, makeTimelineTrack, makeTimelineVideoItem } from '../test-helpers'
+import { useItemsStore } from './items-store'
+import { useKeyframesStore } from './keyframes-store'
+import { useSessionStore } from './session-store'
+import { useProjectStore } from '@/features/timeline/deps/projects'
+import { projectSessionJsonToStores } from './session-projection'
+import { buildTypedCommandFromDiff, type SessionPatchDocLike } from './session-patch'
+import { updateItem } from './actions/item-actions'
+import { addEffect, updateEffect } from './actions/effect-actions'
+import {
+  addLayerStyle,
+  removeLayerStyle,
+  setTimeRemap,
+  updateLayerStyle,
+} from './actions/layer-style-actions'
+
+type PatchOp = { op: string; in?: string; value?: Record<string, unknown> }
+
+function compositionItem(overrides: Partial<CompositionItem> = {}): CompositionItem {
+  return {
+    id: 'comp-item',
+    type: 'composition',
+    trackId: 't1',
+    from: 0,
+    durationInFrames: 90,
+    label: 'Title',
+    compositionId: 'comp-1',
+    compositionWidth: 1920,
+    compositionHeight: 1080,
+    ...overrides,
+  }
+}
+
+function lane(itemId: string, property: string): ItemKeyframes {
+  return {
+    itemId,
+    animationVersion: 2,
+    properties: [
+      {
+        property: property as ItemKeyframes['properties'][number]['property'],
+        keyframes: [{ id: `${property}-k0`, frame: 0, value: 3, easing: 'linear' }],
+      },
+    ],
+  }
+}
+
+/** Seed the stores, open the in-memory session, and record every command it receives. */
+async function openSession(items: TimelineItem[], keyframes: ItemKeyframes[] = []) {
+  useItemsStore.getState().setItems(items)
+  useKeyframesStore.getState().setKeyframes(keyframes)
+  installTestSessionBridge()
+  const bridge = window.editorHost!.session!
+  const sent: EditorCommand[] = []
+  const original = bridge.applyCommand.bind(bridge)
+  vi.spyOn(bridge, 'applyCommand').mockImplementation(async (command, base, media) => {
+    sent.push(typeof command === 'string' ? (JSON.parse(command) as EditorCommand) : command)
+    return original(command, base, media)
+  })
+  await useSessionStore.getState().flush()
+  return { sent, bridge }
+}
+
+function patchOps(command: EditorCommand | undefined): PatchOp[] {
+  if (command?.op !== 'applyJsonPatch') throw new Error(`expected applyJsonPatch, got ${command?.op}`)
+  return (JSON.parse(command.patch_json) as { ops: PatchOp[] }).ops
+}
+
+function upsertedItem(command: EditorCommand | undefined, id: string): Record<string, unknown> {
+  const op = patchOps(command).find((o) => o.op === 'upsert' && o.in === 'items' && o.value?.id === id)
+  if (!op?.value) throw new Error(`no upsert of ${id}`)
+  return op.value
+}
+
+describe('layer styles and time remap through the session', () => {
+  beforeEach(() => {
+    useSessionStore.getState().resetSession()
+    useItemsStore.getState().setTracks([makeTimelineTrack({ id: 't1', name: 'V1', kind: 'video', order: 0 })])
+    useProjectStore.getState().setCurrentProject({
+      id: 'proj-styles',
+      name: 'Styles',
+      description: '',
+      createdAt: 0,
+      updatedAt: 0,
+      duration: 0,
+      metadata: { width: 1920, height: 1080, fps: 30 },
+    })
+  })
+
+  it('creates each kind at the values Rust LayerStyle::with_defaults serializes', () => {
+    const shared = {
+      enabled: true,
+      secondaryColor: '#000000',
+      opacity: 0.75,
+      angle: 120,
+      distance: 5,
+      size: 5,
+      soften: 0,
+      depth: 100,
+      altitude: 30,
+      position: 'outside',
+    }
+    expect(createLayerStyle('a', 'dropShadow')).toEqual({ id: 'a', kind: 'dropShadow', color: '#000000', spread: 0, ...shared })
+    expect(createLayerStyle('a', 'innerShadow')).toEqual({ id: 'a', kind: 'innerShadow', color: '#000000', choke: 0, ...shared })
+    expect(createLayerStyle('a', 'outerGlow')).toEqual({ id: 'a', kind: 'outerGlow', color: '#ffffbe', spread: 0, ...shared })
+    expect(createLayerStyle('a', 'innerGlow')).toEqual({ id: 'a', kind: 'innerGlow', color: '#ffffbe', choke: 0, ...shared })
+    expect(createLayerStyle('a', 'bevel')).toEqual({ id: 'a', kind: 'bevel', color: '#ffffff', spread: 0, ...shared })
+    expect(createLayerStyle('a', 'stroke')).toEqual({ id: 'a', kind: 'stroke', color: '#ffffff', spread: 0, ...shared })
+  })
+
+  it('sends addLayerStyle for a new style and refuses a second style of the same kind', async () => {
+    const { sent } = await openSession([makeTimelineVideoItem({ id: 'v1', trackId: 't1' })])
+
+    expect(addLayerStyle('v1', 'dropShadow')).toBe('ds-1')
+    expect(addLayerStyle('v1', 'dropShadow')).toBeNull()
+    await useSessionStore.getState().flush()
+
+    expect(sent).toEqual([
+      { op: 'addLayerStyle', composition_id: null, item_id: 'v1', style_id: 'ds-1', kind: 'dropShadow' },
+    ])
+    expect(useItemsStore.getState().itemById.v1?.layerStyles).toEqual([createLayerStyle('ds-1', 'dropShadow')])
+  })
+
+  it('upserts the whole item when a style parameter changes, with Rust clamps and colour form', async () => {
+    const style = createLayerStyle('ds-1', 'dropShadow')
+    const { sent } = await openSession([makeTimelineVideoItem({ id: 'v1', trackId: 't1', layerStyles: [style] })])
+
+    updateLayerStyle('v1', 'ds-1', { distance: 12, spread: 140, color: '#FF000080' })
+    updateLayerStyle('v1', 'ds-1', { enabled: false })
+    await useSessionStore.getState().flush()
+
+    expect(sent).toHaveLength(2)
+    expect(upsertedItem(sent[0], 'v1').layerStyles).toEqual([
+      { ...style, distance: 12, spread: 100, color: '#ff000080' },
+    ])
+    expect(upsertedItem(sent[1], 'v1').layerStyles).toEqual([
+      { ...style, distance: 12, spread: 100, color: '#ff000080', enabled: false },
+    ])
+  })
+
+  it('writes the shared spread value under choke for the inner kinds', async () => {
+    const style = createLayerStyle('ig-1', 'innerGlow')
+    await openSession([makeTimelineVideoItem({ id: 'v1', trackId: 't1', layerStyles: [style] })])
+
+    updateLayerStyle('v1', 'ig-1', { choke: 40 })
+
+    expect(useItemsStore.getState().itemById.v1?.layerStyles).toEqual([{ ...style, choke: 40 }])
+  })
+
+  it('sends removeLayerStyle for a style without keyframes', async () => {
+    const { sent } = await openSession([
+      makeTimelineVideoItem({
+        id: 'v1',
+        trackId: 't1',
+        layerStyles: [createLayerStyle('ds-1', 'dropShadow'), createLayerStyle('st-1', 'stroke')],
+      }),
+    ])
+
+    removeLayerStyle('v1', 'ds-1')
+    await useSessionStore.getState().flush()
+
+    expect(sent).toEqual([{ op: 'removeLayerStyle', composition_id: null, item_id: 'v1', style_id: 'ds-1' }])
+    expect(useItemsStore.getState().itemById.v1?.layerStyles).toEqual([createLayerStyle('st-1', 'stroke')])
+  })
+
+  it('removes a keyframed style and its lanes in one patch and one undo step', async () => {
+    const { sent } = await openSession(
+      [makeTimelineVideoItem({ id: 'v1', trackId: 't1', layerStyles: [createLayerStyle('ds-1', 'dropShadow')] })],
+      [lane('v1', 'layerStyle:dropShadow:ds-1:distance')],
+    )
+
+    removeLayerStyle('v1', 'ds-1')
+    await useSessionStore.getState().flush()
+
+    expect(sent).toHaveLength(1)
+    const ops = patchOps(sent[0])
+    expect(upsertedItem(sent[0], 'v1').layerStyles).toBeUndefined()
+    const keyframesOp = ops.find((o) => o.in === 'keyframes')
+    expect(keyframesOp).toBeDefined()
+    expect(keyframesOp?.value?.lanes ?? []).toEqual([])
+    expect(useSessionStore.getState().undoDepth).toBe(1)
+  })
+
+  it('turns time remap on with a seconds value and off together with its lane', async () => {
+    const { sent } = await openSession([compositionItem()], [lane('comp-item', 'timeRemap')])
+
+    setTimeRemap('comp-item', 1.5)
+    await useSessionStore.getState().flush()
+    expect(upsertedItem(sent[0], 'comp-item').timeRemap).toBe(1.5)
+
+    setTimeRemap('comp-item', null)
+    await useSessionStore.getState().flush()
+    expect(sent).toHaveLength(2)
+    expect(upsertedItem(sent[1], 'comp-item')).not.toHaveProperty('timeRemap')
+    const keyframesOp = patchOps(sent[1]).find((o) => o.in === 'keyframes')
+    expect(keyframesOp).toBeDefined()
+    expect(keyframesOp?.value?.lanes ?? []).toEqual([])
+    expect(useKeyframesStore.getState().keyframesByItemId['comp-item']?.properties ?? []).toEqual([])
+    expect(useSessionStore.getState().undoDepth).toBe(2)
+  })
+
+  it('ignores time remap on items that are not compositions', async () => {
+    const { sent } = await openSession([makeTimelineVideoItem({ id: 'v1', trackId: 't1' })])
+
+    setTimeRemap('v1', 2)
+    await useSessionStore.getState().flush()
+
+    expect(sent).toEqual([])
+  })
+
+  it('keeps layerStyles and timeRemap from the Rust projection through unrelated edits', async () => {
+    const styles = [
+      { ...createLayerStyle('ds-1', 'dropShadow'), distance: 9 },
+      { ...createLayerStyle('ig-1', 'innerGlow'), choke: 25, color: '#ff00ff80' },
+    ]
+    const { sent } = await openSession([compositionItem()])
+    projectSessionJsonToStores(
+      JSON.stringify({
+        schemaVersion: '2.1',
+        metadata: { width: 1920, height: 1080, fps: 30 },
+        timeline: {
+          tracks: [{ id: 't1', order: 0 }],
+          items: [{ ...compositionItem(), layerStyles: styles, timeRemap: 2.25 }],
+        },
+      }),
+      useSessionStore.getState().displayMeta,
+    )
+    useSessionStore.getState().markSessionOpened(useSessionStore.getState().lastCommittedDoc!, 2)
+
+    updateItem('comp-item', { from: 30 })
+    updateItem('comp-item', { label: 'Renamed' })
+    addEffect('comp-item', { type: 'gpu-effect', gpuEffectType: 'gpu-brightness', params: { amount: 0.1 } })
+    const effectId = useItemsStore.getState().itemById['comp-item']!.effects![0]!.id
+    updateEffect('comp-item', effectId, {
+      effect: { type: 'gpu-effect', gpuEffectType: 'gpu-brightness', params: { amount: 0.4 } },
+    })
+    await useSessionStore.getState().flush()
+
+    const upserts = sent.map((command) => upsertedItem(command, 'comp-item'))
+    expect(upserts.length).toBeGreaterThanOrEqual(3)
+    for (const item of upserts) {
+      expect(item.layerStyles).toEqual(styles)
+      expect(item.timeRemap).toBe(2.25)
+    }
+    expect(upserts.at(-1)?.from).toBe(30)
+  })
+
+  it('scopes the typed style ops to the sub-composition that holds the item', () => {
+    const doc = (layerStyles?: unknown[]): SessionPatchDocLike => ({
+      schemaVersion: '2.1',
+      metadata: { width: 1920, height: 1080, fps: 30 },
+      timeline: {
+        tracks: [],
+        items: [],
+        compositions: [
+          {
+            id: 'comp-1',
+            items: [{ id: 'title', type: 'text', from: 0, ...(layerStyles ? { layerStyles } : {}) }],
+          },
+        ],
+      },
+    })
+    const glow = createLayerStyle('og-1', 'outerGlow')
+
+    expect(buildTypedCommandFromDiff('ADD_LAYER_STYLE', doc(), doc([glow]), 'comp-1')).toEqual({
+      op: 'addLayerStyle',
+      composition_id: 'comp-1',
+      item_id: 'title',
+      style_id: 'og-1',
+      kind: 'outerGlow',
+    })
+    expect(buildTypedCommandFromDiff('REMOVE_LAYER_STYLE', doc([glow]), doc(), 'comp-1')).toEqual({
+      op: 'removeLayerStyle',
+      composition_id: 'comp-1',
+      item_id: 'title',
+      style_id: 'og-1',
+    })
+    // A pasted style that is not at the defaults cannot be an addLayerStyle.
+    expect(
+      buildTypedCommandFromDiff('PASTE', doc(), doc([{ ...glow, size: 20 }]), 'comp-1')?.op,
+    ).toBe('applyJsonPatch')
+  })
+})

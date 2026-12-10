@@ -35,6 +35,12 @@ export type BuiltInAnimatableProperty =
 
 export type EffectAnimatableProperty = `effect:${string}:${string}:${string}`
 
+/** `layerStyle:<kind>:<styleId>:<param>` (Rust `PropertyId::LayerStyle`). */
+export type LayerStyleAnimatableProperty = `layerStyle:${string}:${string}:${string}`
+
+/** Seconds of a nested composition's own time, on composition items (Rust `PropertyId::TimeRemap`). */
+export type TimeRemapAnimatableProperty = 'timeRemap'
+
 export type PathVertexAnimatableComponent =
   | 'positionX'
   | 'positionY'
@@ -50,6 +56,8 @@ export type AnimatableProperty =
   | BuiltInAnimatableProperty
   | PathVertexAnimatableProperty
   | EffectAnimatableProperty
+  | LayerStyleAnimatableProperty
+  | TimeRemapAnimatableProperty
 
 export const ANIMATION_CORE_VERSION = 2 as const
 

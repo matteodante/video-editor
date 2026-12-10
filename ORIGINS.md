@@ -100,6 +100,9 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `desktop/packages/editor-ui/src/features/timeline/stores/session-projection.ts` | `v2` | canonical `2.1` projection from UI stores and Rust `Session` hydration |
 | `desktop/packages/editor-ui/src/features/timeline/stores/session-store.ts` | `v2` | Rust `Session` command dispatch, undo/redo labels, and journal recovery state |
 | `desktop/packages/editor-ui/src/features/timeline/stores/session-hardening.test.ts` | `v2` | Vitest specs for `session-patch` metadata/keyframes and `session-store` race/history invariants |
+| `desktop/packages/editor-ui/src/types/layer-style.ts` | `v2` | layer style model mirroring Rust `LayerStyle` defaults, clamps, colour form, and `layerStyle:` lane keys |
+| `desktop/packages/editor-ui/src/features/timeline/stores/actions/layer-style-actions.ts` | `v2` | layer style add/edit/remove and composition time remap actions over the item update path |
+| `desktop/packages/editor-ui/src/features/timeline/stores/layer-style-session.test.ts` | `v2` | Vitest specs for layer style and time remap session commands and projection round trips |
 | `desktop/packages/editor-ui/src/features/editor/components/session-recovery-dialog.tsx` | `v2` | crash-recovery prompt over `HostBridge.session` journal status |
 | `desktop/packages/editor-ui/src/extensions.tsx` | `v2` | |
 | `desktop/packages/editor-ui/src/index.ts` | `v2` | |
