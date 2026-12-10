@@ -910,7 +910,8 @@ fn audio_thread(
 ) {
     // The worker mixes a block about every 10.7 ms. Under the time-constraint policy it may take half of
     // each period (the least the kernel grants, over the 3.5 ms p99 budget) ahead of ordinary threads, so
-    // other work does not delay it: on an M4 with 4 busy processes, p99 0.9 ms against 2.2 ms without.
+    // other work delays it less: on an M4 with 4 busy processes, p99 0.9 ms against 2.2 ms without (one
+    // 60 s run each).
     let block = Duration::from_secs_f64(BLOCK_FRAMES as f64 / f64::from(AUDIO_MIX_RATE));
     if !editor_media::thread::mark_realtime(block, block / 2) {
         eprintln!("[rust-diag] audio_worker_priority_not_raised");

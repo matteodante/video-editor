@@ -27,10 +27,10 @@ pub fn mark_playback() -> bool {
 /// Puts the calling thread under the Mach time-constraint (real-time) policy: it needs up to `computation`
 /// of every `period`, finished within that period (`<mach/thread_policy.h>`: the kernel raises a
 /// computation below half the constraint to half, and may preempt the thread once it runs past it).
-/// The scheduler then runs it ahead of ordinary threads, so a busy machine does not delay it; it does not
-/// raise the clock of an otherwise quiet machine. If the kernel refuses, or elsewhere, it raises the
-/// thread as [`mark_playback`] does. Returns whether the time-constraint policy (or, elsewhere, the
-/// playback priority) took effect.
+/// The scheduler then runs it ahead of ordinary threads, so a busy machine delays it less; on a quiet
+/// machine it made no consistent difference in measurements. If the kernel refuses, or elsewhere, it
+/// raises the thread as [`mark_playback`] does. Returns whether the time-constraint policy (or,
+/// elsewhere, the playback priority) took effect.
 pub fn mark_realtime(period: std::time::Duration, computation: std::time::Duration) -> bool {
     #[cfg(target_os = "macos")]
     {
