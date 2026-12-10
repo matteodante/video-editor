@@ -705,6 +705,20 @@ impl StreamingTimePitch {
         (self.out.len() / 2).saturating_sub(self.out_read)
     }
 
+    /// Sizes the buffers for input pushed and output popped at most `chunk_frames` at a time, so that
+    /// streaming never grows them (each holds what it has not dropped yet, under 4096 frames, plus one
+    /// push's worth at its own rate).
+    pub fn reserve(&mut self, chunk_frames: usize) {
+        let speed = self.wsola_rate * self.pitch_ratio;
+        let at = |rate: f64| (chunk_frames as f64 / rate.min(1.0)).ceil() as usize;
+        let w_in = 2 * chunk_frames + 4096 + STREAM_WSOLA_WIN;
+        let r_in = chunk_frames + 4096 + at(self.wsola_rate);
+        let out = 2 * chunk_frames + 4096 + at(speed);
+        self.w_in.reserve(w_in * 2);
+        self.r_in.reserve(r_in * 2);
+        self.out.reserve(out * 2);
+    }
+
     pub fn push_input(&mut self, interleaved: &[f32]) {
         let frames = interleaved.len() / 2;
         if frames == 0 {

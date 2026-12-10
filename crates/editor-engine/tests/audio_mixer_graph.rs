@@ -244,6 +244,19 @@ fn automation_is_sample_accurate_and_the_same_for_any_block_size() {
             "R at {s}"
         );
     }
+    // The meters report the fader and pan the lanes played at the block's last sample.
+    let mut m2 = mixer(&p, &m);
+    render(&mut m2, 0, 12_000, 4_000);
+    let frame = 11_999.0 * 30.0 / 48_000.0;
+    let meter = m2.strip_meters()[0];
+    assert!(
+        (meter.volume_db - (-20.0 + 2.0 * frame)).abs() < 1e-9,
+        "{meter:?}"
+    );
+    assert!(
+        (meter.pan - (-1.0 + 0.2 * (frame - 5.0))).abs() < 1e-9,
+        "{meter:?}"
+    );
 }
 
 #[test]
@@ -372,9 +385,9 @@ fn mixing_allocates_nothing_once_the_decoders_are_open() {
         .collect();
     let items: Vec<String> = (0..6)
         .map(|k| format!(r#"{{"id": "c{k}", "trackId": "t{k}", "from": 0, "durationInFrames": 60, "type": "audio",
-                             "mediaId": "eight", "audioChannelMap": [{k}],
+                             "mediaId": "eight", "audioChannelMap": [{k}], "speed": {},
                              "audioEqLowCutEnabled": {}, "audioEqLowCutFrequencyHz": 100,
-                             "audioDucking": {{"enabled": {}, "triggerTrackIds": ["t0"]}}}}"#, k % 2 == 0, k == 5))
+                             "audioDucking": {{"enabled": {}, "triggerTrackIds": ["t0"]}}}}"#, match k { 3 => 0.5, 4 => 1.7, _ => 1.0 }, k % 2 == 0, k == 5))
         .collect();
     let p = project(
         &tracks.join(","),

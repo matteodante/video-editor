@@ -53,8 +53,10 @@ pub struct MixMeter {
     pub rms_r: f32,
 }
 
-/// A strip's level over the last `mix_block` call (after its fader and pan), and its loudness since the
-/// last [`AudioMixer::reset_loudness`] (LUFS; `-inf` until there is something to measure).
+/// A strip's level over the last `mix_block` call (after its fader and pan), its loudness since the
+/// last [`AudioMixer::reset_loudness`] (LUFS; `-inf` until there is something to measure), and the fader
+/// (dB) and pan it played at the block's last sample, automation and live moves included, so a fader
+/// can follow its lane without evaluating it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StripMeter {
     pub peak_l: f32,
@@ -64,6 +66,8 @@ pub struct StripMeter {
     pub momentary: f64,
     pub short_term: f64,
     pub integrated: f64,
+    pub volume_db: f64,
+    pub pan: f64,
 }
 
 impl Default for StripMeter {
@@ -76,6 +80,8 @@ impl Default for StripMeter {
             momentary: f64::NEG_INFINITY,
             short_term: f64::NEG_INFINITY,
             integrated: f64::NEG_INFINITY,
+            volume_db: 0.0,
+            pan: 0.0,
         }
     }
 }
@@ -177,6 +183,8 @@ struct StripState {
     loudness: LoudnessMeter,
     peak: [f32; 2],
     sum_sq: [f64; 2],
+    /// The fader (dB) and pan at the last sample mixed.
+    played: (f64, f64),
 }
 
 impl StripState {
@@ -192,6 +200,7 @@ impl StripState {
             loudness: LoudnessMeter::stereo(false),
             peak: [0.0; 2],
             sum_sq: [0.0; 2],
+            played: (0.0, 0.0),
         }
     }
 }
@@ -575,6 +584,8 @@ impl AudioMixer {
                 momentary: s.loudness.momentary(),
                 short_term: s.loudness.short_term(),
                 integrated: s.loudness.integrated(),
+                volume_db: s.played.0,
+                pan: s.played.1,
             };
         }
         MixMeter {
@@ -711,6 +722,7 @@ impl AudioMixer {
             st.gain[..frames].fill(g);
             st.gain_l[..frames].fill(g * pl);
             st.gain_r[..frames].fill(g * pr);
+            st.played = (strip.volume_db, strip.pan);
             return;
         }
         let frames_per_sample = fps / AUDIO_MIX_RATE as f64;
@@ -741,6 +753,7 @@ impl AudioMixer {
             st.gain[f] = g;
             st.gain_l[f] = g * pl;
             st.gain_r[f] = g * pr;
+            st.played = (db, pan);
         }
     }
 
@@ -957,7 +970,11 @@ impl AudioMixer {
                     base_src_sample,
                     fed_src_frames: 0,
                     eof: false,
-                    processor: StreamingTimePitch::new(speed, pitch),
+                    processor: {
+                        let mut p = StreamingTimePitch::new(speed, pitch);
+                        p.reserve(STRETCH_CHUNK_FRAMES.max(MIX_CHUNK_FRAMES));
+                        p
+                    },
                 }
             }
         };

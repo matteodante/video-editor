@@ -357,6 +357,73 @@ export type EditorCommand =
       readonly composition_id?: string | null
       readonly patch_json: string
     }
+  | {
+      readonly op: 'addAudioBus'
+      readonly id: string
+      readonly name?: string | null
+      readonly volume?: number | null
+      readonly output_bus_id?: string | null
+    }
+  | { readonly op: 'removeAudioBus'; readonly id: string }
+  | {
+      /** A root track or a submix bus; `output_bus_id: null` routes to the master, absent leaves it. */
+      readonly op: 'updateMixerStrip'
+      readonly strip_id: string
+      readonly name?: string | null
+      readonly volume?: number | null
+      readonly pan?: number | null
+      readonly muted?: boolean | null
+      readonly solo?: boolean | null
+      readonly output_bus_id?: string | null
+    }
+  | {
+      readonly op: 'setAudioSend'
+      readonly strip_id: string
+      readonly bus_id: string
+      readonly level_db?: number | null
+      readonly pre_fader?: boolean | null
+    }
+  | { readonly op: 'removeAudioSend'; readonly strip_id: string; readonly bus_id: string }
+  | {
+      /** Replaces a whole lane; frames are root timeline frames, volume in dB, pan from -1 to 1. */
+      readonly op: 'setAutomation'
+      readonly strip_id: string
+      readonly lane: AutomationLaneName
+      readonly keyframes: readonly AutomationPointCommand[]
+    }
+  | {
+      /** Writes a touch pass: `[frame, value]` pairs in frame order, thinned, joined to the lane around them. */
+      readonly op: 'recordAutomation'
+      readonly strip_id: string
+      readonly lane: AutomationLaneName
+      readonly points: readonly (readonly [number, number])[]
+      readonly guard_frames?: number | null
+    }
+  | {
+      readonly op: 'mapClipChannels'
+      readonly composition_id?: string | null
+      readonly item_id: string
+      readonly targets: readonly ChannelTargetCommand[]
+    }
+
+export type AutomationLaneName = 'volume' | 'pan'
+
+export interface AutomationPointCommand {
+  readonly frame: number
+  readonly value: number
+  readonly easing?: string
+}
+
+/**
+ * One track a multichannel clip plays on: one 0-based source channel (mono) or two (left, right). The
+ * first target keeps an audio item in place; a video item mutes its embedded audio and every target
+ * becomes a new audio item (`newItemId`, or a generated id). A missing track is created.
+ */
+export interface ChannelTargetCommand {
+  readonly channels: readonly number[]
+  readonly trackId: string
+  readonly newItemId?: string
+}
 
 export interface SessionRecoveredEvent {
   readonly revision: number

@@ -780,6 +780,8 @@ fn clear_meters(clock: &AudioClock) {
     for s in &mut mix.strips {
         s.meter = StripMeter {
             integrated: s.meter.integrated,
+            volume_db: s.meter.volume_db,
+            pan: s.meter.pan,
             ..StripMeter::default()
         };
     }

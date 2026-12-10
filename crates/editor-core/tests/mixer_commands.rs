@@ -360,3 +360,63 @@ fn removing_a_track_and_undoing_keeps_its_routing() {
     assert_eq!(spare.pan, 0.75);
     assert!(spare.output.is_some());
 }
+
+#[test]
+fn a_document_patch_cannot_undo_mixer_state_it_does_not_carry_or_carries_stale() {
+    let mut s = session();
+    for c in [
+        r#"{"op": "addAudioBus", "id": "dialogue"}"#,
+        r#"{"op": "updateMixerStrip", "stripId": "dx", "outputBusId": "dialogue", "pan": -0.4}"#,
+        r#"{"op": "setAudioSend", "stripId": "dx", "busId": "dialogue", "levelDb": -9, "preFader": true}"#,
+        r#"{"op": "recordAutomation", "stripId": "dx", "lane": "volume", "points": [[0, -6], [10, -3], [20, 0]]}"#,
+    ] {
+        s.apply(cmd(c), None).unwrap();
+    }
+    let doc = |s: &Session| -> serde_json::Value { serde_json::from_str(&json(s)).unwrap() };
+    let mix = |d: &serde_json::Value| -> Vec<serde_json::Value> {
+        ["pan", "outputBusId", "sends", "automation"]
+            .iter()
+            .map(|k| d["timeline"]["tracks"][0][*k].clone())
+            .collect()
+    };
+    let start = doc(&s);
+    let before = mix(&start);
+    assert!(before.iter().all(|v| !v.is_null()), "{before:?}");
+    let track = start["timeline"]["tracks"][0].clone();
+
+    // The UI's track object without the mixer keys, then with older values, as a whole-list `set` and as
+    // an `upsert`: the routing, sends and automation stay.
+    let mut bare = track.clone();
+    for k in ["pan", "outputBusId", "sends", "automation"] {
+        bare.as_object_mut().unwrap().remove(k);
+    }
+    let mut stale = track.clone();
+    stale["pan"] = serde_json::json!(0.9);
+    stale["outputBusId"] = serde_json::json!("nowhere");
+    stale.as_object_mut().unwrap().remove("automation");
+    for (name, t) in [("bare", &bare), ("stale", &stale)] {
+        let tracks: Vec<serde_json::Value> = start["timeline"]["tracks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| {
+                if x["id"] == t["id"] {
+                    t.clone()
+                } else {
+                    x.clone()
+                }
+            })
+            .collect();
+        for ops in [
+            serde_json::json!([{ "op": "set", "key": "tracks", "value": tracks }]),
+            serde_json::json!([{ "op": "upsert", "in": "tracks", "value": t }]),
+        ] {
+            let patch = serde_json::json!({
+                "op": "applyJsonPatch",
+                "patch_json": serde_json::json!({ "ops": ops }).to_string(),
+            });
+            s.apply(cmd(&patch.to_string()), None).unwrap();
+            assert_eq!(mix(&doc(&s)), before, "{name}: {ops}");
+        }
+    }
+}

@@ -1,6 +1,9 @@
 export { isViewportKey, VIEWPORT_KEYS } from './session'
 export type {
+  AutomationLaneName,
+  AutomationPointCommand,
   ChangeKind,
+  ChannelTargetCommand,
   CommandPropertyValue,
   CropPatch,
   EditorCommand,
@@ -241,6 +244,9 @@ export interface AudioStripTelemetry {
   readonly momentary?: number
   readonly shortTerm?: number
   readonly integrated?: number
+  /** The fader (dB) and pan (-1 to 1) the strip last played at, automation and live moves included. */
+  readonly volumeDb: number
+  readonly pan: number
 }
 
 /** The master's BS.1770 loudness (LUFS) and maximum true-peak (dB TP); absent until measurable. */

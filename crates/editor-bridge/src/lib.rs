@@ -1695,6 +1695,8 @@ impl EnginePlayback {
                     momentary: finite(s.meter.momentary),
                     short_term: finite(s.meter.short_term),
                     integrated: finite(s.meter.integrated),
+                    volume_db: s.meter.volume_db,
+                    pan: s.meter.pan,
                 })
                 .collect(),
             loudness: LoudnessJs {
@@ -2267,7 +2269,8 @@ pub struct AudioTelemetryJs {
     pub output_channels: u32,
 }
 
-/// A mixer strip's level after its fader and pan; loudness in LUFS, absent until measurable.
+/// A mixer strip's level after its fader and pan; loudness in LUFS, absent until measurable; the fader
+/// (dB) and pan it last played at, automation and live moves included.
 #[napi(object)]
 pub struct StripTelemetryJs {
     pub id: String,
@@ -2278,6 +2281,8 @@ pub struct StripTelemetryJs {
     pub momentary: Option<f64>,
     pub short_term: Option<f64>,
     pub integrated: Option<f64>,
+    pub volume_db: f64,
+    pub pan: f64,
 }
 
 /// The master's BS.1770 loudness (LUFS) and maximum true-peak (dB TP) since playback started from a

@@ -5589,6 +5589,17 @@ fn apply_json_op(root: &mut Value, op: &Value) -> Result<(), ProjectError> {
             .get("value")
             .cloned()
             .ok_or_else(|| refuse("a `set` without `value`"))?;
+        let mut value = value;
+        if key == "tracks"
+            && let (Some(next), Some(current)) =
+                (value.as_array_mut(), root["timeline"]["tracks"].as_array())
+        {
+            for track in next {
+                if let Some(old) = current.iter().find(|t| t["id"] == track["id"]) {
+                    keep_engine_mix_keys(track, old, ENGINE_TRACK_MIX_KEYS);
+                }
+            }
+        }
         let slot = match key {
             "metadata" => &mut root["metadata"],
             "tracks" => &mut root["timeline"]["tracks"],
@@ -5644,7 +5655,7 @@ fn apply_json_op(root: &mut Value, op: &Value) -> Result<(), ProjectError> {
     };
     match kind {
         "upsert" => {
-            let value = op
+            let mut value = op
                 .get("value")
                 .cloned()
                 .ok_or_else(|| refuse("an `upsert` without `value`"))?;
@@ -5653,6 +5664,11 @@ fn apply_json_op(root: &mut Value, op: &Value) -> Result<(), ProjectError> {
                 .ok_or_else(|| refuse(format!("an `upsert` into `{collection}` without `{key}`")))?
                 .to_owned();
             if let Some(pos) = list.iter().position(|r| r[key] == id.as_str()) {
+                match collection {
+                    "tracks" => keep_engine_mix_keys(&mut value, &list[pos], ENGINE_TRACK_MIX_KEYS),
+                    "items" => keep_engine_mix_keys(&mut value, &list[pos], ENGINE_ITEM_MIX_KEYS),
+                    _ => {}
+                }
                 list[pos] = value;
             } else {
                 list.push(value);
@@ -5667,6 +5683,24 @@ fn apply_json_op(root: &mut Value, op: &Value) -> Result<(), ProjectError> {
             Ok(())
         }
         other => Err(refuse(format!("the operation `{other}`"))),
+    }
+}
+
+/// The mixer state of a track or item that a patch replaces stays the engine's: it changes only through
+/// the mixer commands, so a document that is missing it or holds an older copy cannot undo them.
+fn keep_engine_mix_keys(next: &mut Value, current: &Value, keys: &[&str]) {
+    let Some(next) = next.as_object_mut() else {
+        return;
+    };
+    for &k in keys {
+        match current.get(k) {
+            Some(v) => {
+                next.insert(k.to_owned(), v.clone());
+            }
+            None => {
+                next.remove(k);
+            }
+        }
     }
 }
 
