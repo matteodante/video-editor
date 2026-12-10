@@ -4,6 +4,8 @@
 use super::*;
 use crate::project::audio::tests::{linked_sound_project, playing};
 use crate::project::tests::project;
+use crate::project::types::{Content, Project, Timeline};
+use std::collections::BTreeMap;
 
 #[test]
 fn merge_non_engine_metadata_preserves_ui_fields_across_save() {
