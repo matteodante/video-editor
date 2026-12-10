@@ -21,7 +21,7 @@ struct Stroke {
 }
 
 struct Composite {
-    // x: the masks' margin in canvas pixels, yz: canvas size
+    // x: the masks' margin in canvas pixels, yz: canvas size, w: the layer's opacity, scaling the styled result
     canvas: vec4<f32>,
     drop_shadow: Style,
     outer_glow: Style,
@@ -170,7 +170,7 @@ fn composite(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
             c = mix(c, screen(c, u.inner_glow.color.rgb), m * u.inner_glow.color.a);
         }
         if (u.inner_shadow.color.a > 0.0) {
-            let m = 1.0 - spread(lit, u.inner_shadow.shape.z);
+            let m = spread(1.0 - lit, u.inner_shadow.shape.z);
             c = mix(c, c * u.inner_shadow.color.rgb, m * u.inner_shadow.color.a);
         }
         if (u.bevel.highlight.a > 0.0 || u.bevel.shadow.a > 0.0) {
@@ -182,5 +182,5 @@ fn composite(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
         }
         front = vec4<f32>(c * a, a);
     }
-    return front + behind * (1.0 - a);
+    return (front + behind * (1.0 - a)) * u.canvas.w;
 }

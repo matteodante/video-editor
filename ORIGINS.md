@@ -80,6 +80,10 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `crates/editor-gpu/src/effect_chain/wgsl/gpu-sky.wgsl` | `0.1.11` | `studio/src/studio/color/sky/effect.ts` |
 | `crates/editor-gpu/src/effect_chain/wgsl/look-pass.wgsl` | `0.1.11` | `studio/src/studio/color/gpu/look-pass.ts` |
 | `crates/editor-gpu/src/effect_chain/wgsl/color-batch.wgsl` | `0.1.11` | the colour batch as DroneClean changed it (each operation clamped, the chain rounded once) |
+| `crates/editor-gpu/src/effect_chain/wgsl/gpu-displacement-map.wgsl` | `v2` | cross-layer Displacement Map: shifts the layer by another layer's channel, read over 50 % grey |
+| `crates/editor-gpu/src/effect_chain/wgsl/gpu-set-matte.wgsl` | `v2` | cross-layer Set Matte: another layer's alpha, luminance or colour channel as the layer's matte |
+| `crates/editor-gpu/src/effect_chain/wgsl/gpu-compound-blur.wgsl` | `v2` | cross-layer Compound Blur: a disk blur whose radius follows another layer's luminance |
+| `crates/editor-gpu/src/effect_chain/wgsl/gpu-calculations.wgsl` | `v2` | cross-layer Calculations: another layer composited over the layer by a separable blend mode |
 | `crates/editor-addon/` | `v2` | standalone `cdylib` wrapper over `editor-bridge` for `apps/standalone` |
 | `crates/editor-gpu/src/styles/` | `v2` | layer styles (shadows, glows, bevel, stroke) drawn from the layer's alpha: a downsampled mask, separable blurs, a jump-flood edge distance for the stroke, one composite pass |
 | `crates/editor-gpu/src/reduce.rs` | `0.1.11` | `studio/src/studio/render/stages/reduce-frame.ts` (its WGSL copied) |

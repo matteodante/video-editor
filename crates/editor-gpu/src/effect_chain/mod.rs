@@ -9,6 +9,8 @@ use std::sync::{Arc, Mutex};
 pub enum DataBinding {
     D2,
     D3,
+    /// Another layer drawn on the effect's canvas, read texel for texel (it may be a non-filterable format).
+    Layer,
 }
 
 pub struct EffectShader {
@@ -66,6 +68,22 @@ const fn compute_fx(
         uniform_size,
         data: None,
         compute: true,
+    }
+}
+
+const fn layer_fx(
+    id: &'static str,
+    source: &'static str,
+    entry: &'static str,
+    uniform_size: u64,
+) -> EffectShader {
+    EffectShader {
+        id,
+        source,
+        entry,
+        uniform_size,
+        data: Some(DataBinding::Layer),
+        compute: false,
     }
 }
 
@@ -404,6 +422,30 @@ pub const EFFECT_SHADERS: &[EffectShader] = &[
         "pixelSortHqMain",
         32,
     ),
+    layer_fx(
+        "gpu-displacement-map",
+        include_str!("wgsl/gpu-displacement-map.wgsl"),
+        "displacementMapFragment",
+        32,
+    ),
+    layer_fx(
+        "gpu-set-matte",
+        include_str!("wgsl/gpu-set-matte.wgsl"),
+        "setMatteFragment",
+        16,
+    ),
+    layer_fx(
+        "gpu-compound-blur",
+        include_str!("wgsl/gpu-compound-blur.wgsl"),
+        "compoundBlurFragment",
+        16,
+    ),
+    layer_fx(
+        "gpu-calculations",
+        include_str!("wgsl/gpu-calculations.wgsl"),
+        "calculationsFragment",
+        16,
+    ),
 ];
 
 const COLOR_BATCH: &str = include_str!("wgsl/color-batch.wgsl");
@@ -453,6 +495,12 @@ pub enum ChainPass<'a> {
     Compute {
         kind: &'a str,
         uniforms: &'a [u8],
+    },
+    /// An effect that reads another layer, drawn on the same canvas as the chain's input.
+    Layer {
+        kind: &'a str,
+        uniforms: &'a [u8],
+        layer: &'a Picture,
     },
 }
 
@@ -538,7 +586,7 @@ impl DataTextureCache {
             mip_level_count: 1,
             sample_count: 1,
             dimension: match data.dimension {
-                DataBinding::D2 => wgpu::TextureDimension::D2,
+                DataBinding::D2 | DataBinding::Layer => wgpu::TextureDimension::D2,
                 DataBinding::D3 => wgpu::TextureDimension::D3,
             },
             format: wgpu::TextureFormat::Rgba16Float,
@@ -590,7 +638,7 @@ impl DataTextureCache {
 
         let view = Arc::new(tex.create_view(&wgpu::TextureViewDescriptor {
             dimension: Some(match data.dimension {
-                DataBinding::D2 => wgpu::TextureViewDimension::D2,
+                DataBinding::D2 | DataBinding::Layer => wgpu::TextureViewDimension::D2,
                 DataBinding::D3 => wgpu::TextureViewDimension::D3,
             }),
             ..Default::default()
@@ -676,9 +724,11 @@ fn stage(
             binding: 3,
             visibility: wgpu::ShaderStages::FRAGMENT,
             ty: wgpu::BindingType::Texture {
-                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                sample_type: wgpu::TextureSampleType::Float {
+                    filterable: dim != DataBinding::Layer,
+                },
                 view_dimension: match dim {
-                    DataBinding::D2 => wgpu::TextureViewDimension::D2,
+                    DataBinding::D2 | DataBinding::Layer => wgpu::TextureViewDimension::D2,
                     DataBinding::D3 => wgpu::TextureViewDimension::D3,
                 },
                 multisampled: false,
@@ -1311,6 +1361,7 @@ impl EffectChain {
                 continue;
             }
 
+            let mut layer_view = None;
             let (stage, uniforms, data_view) = match p {
                 ChainPass::Single { kind, uniforms } => {
                     let s = self.effects.get(kind).ok_or_else(|| {
@@ -1341,6 +1392,31 @@ impl EffectChain {
                     (s, *uniforms, Some(view))
                 }
                 ChainPass::Compute { .. } => unreachable!(),
+                ChainPass::Layer {
+                    kind,
+                    uniforms,
+                    layer,
+                } => {
+                    let s = self.effects.get(kind).ok_or_else(|| {
+                        format!("the effect `{kind}`, which v2 does not draw yet")
+                    })?;
+                    if s.data != Some(DataBinding::Layer) {
+                        return Err(format!("the effect `{kind}` does not read another layer"));
+                    }
+                    if let Some(t) = layer.texture()
+                        && (t.width(), t.height()) != size
+                    {
+                        return Err(format!(
+                            "the effect `{kind}` reads a {}x{} layer on a {}x{} canvas",
+                            t.width(),
+                            t.height(),
+                            size.0,
+                            size.1
+                        ));
+                    }
+                    layer_view = Some(layer.level(0));
+                    (s, *uniforms, None)
+                }
             };
             if uniforms.len() as u64 != stage.uniform_size {
                 return Err(format!(
@@ -1384,6 +1460,12 @@ impl EffectChain {
                     resource: wgpu::BindingResource::TextureView(dv.as_ref()),
                 });
             }
+            if let Some(view) = layer_view {
+                entries.push(wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(view),
+                });
+            }
             let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("effect"),
                 layout: &stage.layout,
@@ -1417,7 +1499,7 @@ mod tests {
         let gpu = Gpu::new(true).expect("the GPU");
         let chain = EffectChain::new(&gpu.device, wgpu::TextureFormat::Rgba32Float)
             .unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(EFFECT_SHADERS.len(), 55);
+        assert_eq!(EFFECT_SHADERS.len(), 59);
         assert!(EFFECT_SHADERS.iter().all(|s| chain.has(s.id)));
     }
 
@@ -2721,5 +2803,184 @@ mod tests {
             "zero-range look pass produced non-finite: {:?}",
             out_z
         );
+    }
+
+    /// Runs the cross-layer effect `kind` over the `w`x`h` `input`, reading `layer` as its other layer.
+    fn cross_layer(
+        kind: &str,
+        uniforms: &[f32],
+        (w, h): (u32, u32),
+        input: &[[f32; 4]],
+        layer: &[[f32; 4]],
+    ) -> Vec<[f32; 4]> {
+        let gpu = Gpu::new(true).expect("the GPU");
+        let chain = EffectChain::new(&gpu.device, wgpu::TextureFormat::Rgba16Float).expect("chain");
+        let (_input_tex, input) = upload_rgba16f_picture(&gpu.device, &gpu.queue, w, h, input);
+        let (_layer_tex, layer) = upload_rgba16f_picture(&gpu.device, &gpu.queue, w, h, layer);
+        let uniforms: Vec<u8> = uniforms.iter().flat_map(|v| v.to_le_bytes()).collect();
+        let passes = [ChainPass::Layer {
+            kind,
+            uniforms: &uniforms,
+            layer: &layer,
+        }];
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        let out = chain
+            .paint(&gpu.device, &mut enc, &input, (w, h), &passes)
+            .unwrap_or_else(|e| panic!("{e}"));
+        gpu.queue.submit([enc.finish()]);
+        read_picture_rgba(&gpu, &out, w, h)
+    }
+
+    fn near(got: [f32; 4], want: [f32; 4], tolerance: f32) -> bool {
+        got.iter()
+            .zip(want)
+            .all(|(g, w)| (g - w).abs() <= tolerance)
+    }
+
+    #[test]
+    fn a_displacement_map_shifts_by_the_other_layers_luminance_and_reads_transparent_as_no_shift() {
+        // A ramp, 16 px wide; the map shifts by (lum - 0.5) * 2 * 2 px horizontally, nothing vertically.
+        let ramp: Vec<[f32; 4]> = (0..16 * 2)
+            .map(|i| {
+                let v = (i % 16) as f32 / 16.0;
+                [v, v, v, 1.0]
+            })
+            .collect();
+        let params = |wrap: f32| [0.0, 5.0, 2.0, 2.0, 16.0, 2.0, wrap, 0.0];
+        let white = vec![[1.0; 4]; 32];
+        let shifted = cross_layer("gpu-displacement-map", &params(0.0), (16, 2), &ramp, &white);
+        for x in 0..14 {
+            assert!(
+                near(shifted[x], ramp[x + 2], 2e-3),
+                "x {x}: {:?}",
+                shifted[x]
+            );
+        }
+        assert!(
+            near(shifted[14], [0.0; 4], 1e-6),
+            "past the edge without wrap: transparent"
+        );
+        let wrapped = cross_layer("gpu-displacement-map", &params(1.0), (16, 2), &ramp, &white);
+        assert!(
+            near(wrapped[15], ramp[1], 2e-3),
+            "wrapped around: {:?}",
+            wrapped[15]
+        );
+        for map in [vec![[0.0; 4]; 32], vec![[0.5, 0.5, 0.5, 1.0]; 32]] {
+            let still = cross_layer("gpu-displacement-map", &params(0.0), (16, 2), &ramp, &map);
+            assert!(
+                (0..16).all(|x| near(still[x], ramp[x], 2e-3)),
+                "transparent or 50 % grey: no shift"
+            );
+        }
+    }
+
+    #[test]
+    fn set_matte_takes_the_chosen_channel_of_the_other_layer_as_alpha() {
+        let red = vec![[1.0, 0.0, 0.0, 1.0]; 4];
+        let half: Vec<[f32; 4]> = (0..4)
+            .map(|x| if x < 2 { [1.0; 4] } else { [0.0; 4] })
+            .collect();
+        let alpha = cross_layer("gpu-set-matte", &[0.0, 0.0, 0.0, 0.0], (4, 1), &red, &half);
+        assert!(
+            near(alpha[0], red[0], 2e-3) && near(alpha[3], [0.0; 4], 1e-6),
+            "{alpha:?}"
+        );
+        let inverted = cross_layer("gpu-set-matte", &[0.0, 1.0, 0.0, 0.0], (4, 1), &red, &half);
+        assert!(near(inverted[0], [0.0; 4], 1e-6) && near(inverted[3], red[0], 2e-3));
+        let grey = vec![[0.25, 0.25, 0.25, 1.0]; 4];
+        let lum = cross_layer("gpu-set-matte", &[1.0, 0.0, 0.0, 0.0], (4, 1), &red, &grey);
+        assert!(near(lum[1], [0.25, 0.0, 0.0, 0.25], 2e-3), "{:?}", lum[1]);
+    }
+
+    #[test]
+    fn compound_blur_blurs_where_the_other_layer_is_bright_and_leaves_dark_areas_sharp() {
+        // Alternating black and white columns; the map is black on the left half and white on the right.
+        let (w, h) = (32, 8);
+        let stripes: Vec<[f32; 4]> = (0..w * h)
+            .map(|i| {
+                if i % 2 == 0 {
+                    [1.0; 4]
+                } else {
+                    [0.0, 0.0, 0.0, 1.0]
+                }
+            })
+            .collect();
+        let map: Vec<[f32; 4]> = (0..w * h)
+            .map(|i| {
+                if i % w < w / 2 {
+                    [0.0, 0.0, 0.0, 1.0]
+                } else {
+                    [1.0; 4]
+                }
+            })
+            .collect();
+        let params = |invert: f32| [6.0, w as f32, h as f32, invert];
+        let blurred = cross_layer("gpu-compound-blur", &params(0.0), (w, h), &stripes, &map);
+        let at = |img: &[[f32; 4]], x: u32| img[(4 * w + x) as usize];
+        assert!(near(at(&blurred, 4), [1.0; 4], 2e-3), "dark map: sharp");
+        let soft = at(&blurred, 24)[0];
+        assert!(
+            soft > 0.2 && soft < 0.8,
+            "bright map: blurred to grey, got {soft}"
+        );
+        let inverted = cross_layer("gpu-compound-blur", &params(1.0), (w, h), &stripes, &map);
+        let soft = at(&inverted, 4)[0];
+        assert!(
+            soft > 0.2 && soft < 0.8,
+            "inverted: the dark half blurs, got {soft}"
+        );
+        assert!(
+            near(at(&inverted, 24), [1.0; 4], 2e-3),
+            "inverted: the bright half stays sharp"
+        );
+    }
+
+    #[test]
+    fn calculations_blends_the_other_layer_over_this_one_by_its_mode_and_opacity() {
+        let base = vec![[0.5, 0.5, 0.5, 1.0]; 2];
+        let other = vec![[0.5, 0.25, 1.0, 1.0]; 2];
+        let multiply = cross_layer(
+            "gpu-calculations",
+            &[2.0, 1.0, 0.0, 0.0],
+            (2, 1),
+            &base,
+            &other,
+        );
+        assert!(
+            near(multiply[0], [0.25, 0.125, 0.5, 1.0], 2e-3),
+            "{:?}",
+            multiply[0]
+        );
+        let normal_half = cross_layer(
+            "gpu-calculations",
+            &[0.0, 0.5, 0.0, 0.0],
+            (2, 1),
+            &base,
+            &other,
+        );
+        assert!(
+            near(normal_half[0], [0.5, 0.375, 0.75, 1.0], 2e-3),
+            "{:?}",
+            normal_half[0]
+        );
+        // Over a transparent pixel the other layer shows, unless this layer's transparency is preserved.
+        let clear = vec![[0.0; 4]; 2];
+        let shown = cross_layer(
+            "gpu-calculations",
+            &[0.0, 1.0, 0.0, 0.0],
+            (2, 1),
+            &clear,
+            &other,
+        );
+        assert!(near(shown[0], other[0], 2e-3), "{:?}", shown[0]);
+        let kept = cross_layer(
+            "gpu-calculations",
+            &[0.0, 1.0, 1.0, 0.0],
+            (2, 1),
+            &clear,
+            &other,
+        );
+        assert!(near(kept[0], [0.0; 4], 1e-6), "{:?}", kept[0]);
     }
 }

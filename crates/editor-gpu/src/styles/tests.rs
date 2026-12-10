@@ -250,11 +250,25 @@ impl Bench {
     }
 
     fn style(&self, layer: &[[f32; 4]], styles: &[CanvasStyle]) -> Result<Image, String> {
+        self.style_at(layer, styles, 1.0)
+    }
+
+    fn style_at(
+        &self,
+        layer: &[[f32; 4]],
+        styles: &[CanvasStyle],
+        opacity: f32,
+    ) -> Result<Image, String> {
         let picture = upload(&self.gpu, &self.pool, self.format, SIZE, layer);
         let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
-        let out = self
-            .styler
-            .apply(&self.gpu.device, &mut encoder, &picture, SIZE, styles)?;
+        let out = self.styler.apply(
+            &self.gpu.device,
+            &mut encoder,
+            &picture,
+            SIZE,
+            styles,
+            opacity,
+        )?;
         self.gpu.queue.submit([encoder.finish()]);
         Ok(Image(read_back(&self.gpu, &self.pool, &out, SIZE)))
     }
@@ -343,6 +357,30 @@ fn an_unblurred_drop_shadow_is_the_alpha_moved_by_the_offset_behind_the_layer() 
     for (x, y) in [(80, 80), (48, 48), (111, 111), (48, 111)] {
         assert_eq!(image.at(x, y), WHITE, "({x}, {y}) is the layer");
     }
+}
+
+#[test]
+fn the_layers_opacity_scales_the_styled_result_so_the_shadow_never_shows_through_the_layer() {
+    let bench = Bench::new(wgpu::TextureFormat::Rgba16Float);
+    let style = [CanvasStyle::DropShadow {
+        color: [0.0, 0.0, 0.0, 1.0],
+        opacity: 1.0,
+        offset: [10.0, 6.0],
+        spread: 0.0,
+        size: 0.0,
+    }];
+    let full = bench.style(&square(WHITE), &style).unwrap();
+    let half = bench.style_at(&square(WHITE), &style, 0.5).unwrap();
+    for (x, y) in [(80, 80), (115, 80), (115, 116), (40, 40)] {
+        let want = full.at(x, y).map(|v| v * 0.5);
+        assert!(
+            close(half.at(x, y), want, 2e-3),
+            "({x}, {y}) is {:?}, not {want:?}",
+            half.at(x, y)
+        );
+    }
+    // Inside the layer, where the shadow lies under it, only the layer shows: white at half opacity.
+    assert!(close(half.at(100, 100), [0.5, 0.5, 0.5, 0.5], 2e-3));
 }
 
 #[test]
@@ -441,7 +479,7 @@ fn an_outer_glow_reaches_its_size_outside_every_edge_and_stops_by_twice_its_size
 }
 
 #[test]
-fn an_inner_shadows_choke_remaps_the_lit_alpha_so_it_narrows_the_shadow() {
+fn an_inner_shadows_choke_grows_the_shadow_matte_like_an_inner_glows() {
     let bench = Bench::new(wgpu::TextureFormat::Rgba16Float);
     let offset = [6.0, 6.0];
     let image = bench
@@ -456,11 +494,11 @@ fn an_inner_shadows_choke_remaps_the_lit_alpha_so_it_narrows_the_shadow() {
             }],
         )
         .unwrap();
-    // mask = 1 - clamp(lit / (1 - choke)), with lit the blurred alpha moved by the offset.
+    // mask = clamp((1 - lit) / (1 - choke)), with lit the blurred alpha moved by the offset.
     for x in 48..64 {
         let got = image.at(x, 80)[0];
         let lit = blurred_square(x, 80, 2.0, [offset[0].into(), offset[1].into()]);
-        let want = 0.5 * (2.0 * lit).min(1.0);
+        let want = 0.5 * (1.0 - (2.0 * (1.0 - lit)).min(1.0));
         assert!((got - want).abs() <= 0.02, "({x}, 80) is {got}, not {want}");
     }
 }
@@ -1131,7 +1169,7 @@ fn styles_perf_4k() {
         USAGE,
     );
     let copy_view = copy_target.view();
-    let planned = plan(&styles, size).unwrap_or_else(|e| panic!("{e}"));
+    let planned = plan(&styles, size, 1.0).unwrap_or_else(|e| panic!("{e}"));
     let masks_plan = planned.masks.as_ref().expect("the two styles are blurred");
     let extraction_alone = MaskPlan {
         blurs: Vec::new(),
@@ -1164,7 +1202,7 @@ fn styles_perf_4k() {
             &format!("Drop Shadow + Outer Glow apply, {card}"),
             &mut |encoder, set| {
                 styler
-                    .encode(&device, encoder, picture, size, &styles, set)
+                    .encode(&device, encoder, picture, size, (&styles, 1.0), set)
                     .unwrap_or_else(|e| panic!("{e}"));
                 runs += 1;
                 if runs == 10 {
@@ -1234,7 +1272,7 @@ fn styles_perf_4k() {
 
     let mut encoder = device.create_command_encoder(&Default::default());
     let out = styler
-        .apply(&device, &mut encoder, &layer, size, &styles)
+        .apply(&device, &mut encoder, &layer, size, &styles, 1.0)
         .unwrap_or_else(|e| panic!("{e}"));
     queue.submit([encoder.finish()]);
     let probe = Gpu {

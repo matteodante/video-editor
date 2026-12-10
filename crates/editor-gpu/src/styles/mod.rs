@@ -8,9 +8,9 @@
 //! - **Spread and choke** remap the blurred alpha: `a' = clamp(a / max(1 - f, 0.01), 0, 1)`.
 //! - **Drop Shadow**: `remap(blur(alpha))(x - offset)` times opacity, the colour normal-over behind the layer.
 //! - **Outer Glow**: `remap(blur(alpha))(x)` times opacity, normal-over behind the layer, above the drop shadow.
-//! - **Inner Shadow**: mask `1 - remap(blur(alpha))(x - offset)`; the layer's colour multiplied by the style's colour,
-//!   by mask times opacity, clipped to the layer's alpha. Choke, like spread, grows the lit part, so it shrinks the
-//!   shadow.
+//! - **Inner Shadow**: mask `remap(1 - blur(alpha)(x - offset))`; the layer's colour multiplied by the style's colour,
+//!   by mask times opacity, clipped to the layer's alpha. Choke, as on Inner Glow, grows the matte the style draws from,
+//!   so it thickens the shadow.
 //! - **Inner Glow** (from the edges): mask `remap(1 - blur(alpha))`, glowing inwards from the edges; the colour screened
 //!   over the layer's, clipped to the layer's alpha.
 //! - **Bevel** (inner, smooth): a height field `blur(alpha)` of sigma `hypot(size, soften) / 3`, its gradient scaled by
@@ -28,6 +28,7 @@
 //!   the layer is left as it is. From the bottom up: Drop Shadow, Outer Glow, the Outside or Center stroke's part
 //!   behind, the layer, then on it Inner Glow, Inner Shadow, Bevel, the Inside or Center stroke's part on top.
 //! - The canvas is surrounded by alpha 0.
+//! - The layer's own opacity scales the whole styled result, so a fading layer never shows its shadow through itself.
 //!
 //! One pass reads the layer's alpha into an `R16Float` mask at a resolution set by the largest sigma (1/1 below
 //! sigma 2, 1/2 below sigma 6, else 1/4), averaging the canvas pixels each mask texel covers. Each distinct sigma is
@@ -430,9 +431,12 @@ struct Plan {
     uniforms: [[f32; 4]; COMPOSITE_ROWS],
 }
 
-fn plan(styles: &[CanvasStyle], (width, height): (u32, u32)) -> Result<Plan, String> {
+fn plan(styles: &[CanvasStyle], (width, height): (u32, u32), opacity: f32) -> Result<Plan, String> {
     if styles.is_empty() {
         return Err("no layer styles to apply".into());
+    }
+    if !opacity.is_finite() {
+        return Err("a styled layer whose opacity is not finite".into());
     }
     if width == 0 || height == 0 {
         return Err(format!("a {width}x{height} canvas has no pixels"));
@@ -502,7 +506,7 @@ fn plan(styles: &[CanvasStyle], (width, height): (u32, u32)) -> Result<Plan, Str
         masks.as_ref().map_or(0.0, |m| m.margin as f32),
         width as f32,
         height as f32,
-        0.0,
+        opacity.clamp(0.0, 1.0),
     ];
     let [behind, front, ..] = uniforms[STROKE_SHAPE_ROW];
     let width = behind.max(front);
@@ -854,7 +858,8 @@ impl LayerStyler {
     /// `layer`: a canvas-size premultiplied picture in the styler's format. Returns a new canvas-size premultiplied
     /// picture in that format: the shadow, the glow and an Outside or Center stroke behind the layer, the inner styles
     /// and an Inside or Center stroke on it, clipped to its alpha.
-    /// `styles` holds at most one style of each kind; a second one, or none at all, is an error.
+    /// `styles` holds at most one style of each kind; a second one, or none at all, is an error. `opacity` (0..1) is the
+    /// layer's own opacity, applied to the styled result as a whole.
     pub fn apply(
         &self,
         device: &wgpu::Device,
@@ -862,8 +867,9 @@ impl LayerStyler {
         layer: &Picture,
         size: (u32, u32),
         styles: &[CanvasStyle],
+        opacity: f32,
     ) -> Result<Picture, String> {
-        self.encode(device, encoder, layer, size, styles, None)
+        self.encode(device, encoder, layer, size, (styles, opacity), None)
     }
 
     fn encode(
@@ -872,10 +878,10 @@ impl LayerStyler {
         encoder: &mut wgpu::CommandEncoder,
         layer: &Picture,
         size: (u32, u32),
-        styles: &[CanvasStyle],
+        (styles, opacity): (&[CanvasStyle], f32),
         query_set: Option<&wgpu::QuerySet>,
     ) -> Result<Picture, String> {
-        let plan = plan(styles, size)?;
+        let plan = plan(styles, size, opacity)?;
         let mut timing = Timing {
             query_set,
             started: false,
