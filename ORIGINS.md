@@ -219,6 +219,7 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `desktop/packages/editor-ui/src/features/editor/deps/audio-mixer.ts` | `v2` | editor's dependency on the lazy audio mixer host and its store |
 | `desktop/packages/editor-ui/src/features/editor/deps/audio-mixer-contract.ts` | `v2` | |
 | `desktop/packages/editor-ui/src/features/timeline/stores/session-projection-buses.test.ts` | `v2` | Vitest spec: audio buses survive session projection, snapshots, rollback, save, and project load |
+| `desktop/packages/editor-ui/src/features/timeline/stores/session-projection-color.test.ts` | `v2` | Vitest spec: the working format and colour management reach the snapshot a reopened project opens its session from |
 | `desktop/packages/editor-ui/src/features/export/utils/smart-copy-mix-routing.test.ts` | `v2` | Vitest spec: smart copy re-encodes tracks the mixer pans, routes, sends or automates |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/de/audio-mixer.json` | `v2` | audio mixer strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/en/audio-mixer.json` | `v2` | audio mixer strings |

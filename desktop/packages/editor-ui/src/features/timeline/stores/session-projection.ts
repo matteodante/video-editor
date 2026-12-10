@@ -184,6 +184,11 @@ export function buildCanonicalProjectSnapshot(): CanonicalProjectDoc | null {
       ...(project.metadata.backgroundColor
         ? { backgroundColor: project.metadata.backgroundColor }
         : {}),
+      // Engine-owned: patches keep the engine's copy, but a session opened from this snapshot takes them from here.
+      ...(project.metadata.workingFormat ? { workingFormat: project.metadata.workingFormat } : {}),
+      ...(project.metadata.colorManagement
+        ? { colorManagement: project.metadata.colorManagement }
+        : {}),
     },
     ...(Object.keys(media).length > 0 ? { media } : {}),
     timeline: {
