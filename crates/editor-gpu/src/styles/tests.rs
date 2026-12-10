@@ -1379,6 +1379,67 @@ fn whole(opacity: f32, blend: &str) -> crate::compositing::LayerPlacement {
 }
 
 #[test]
+fn styled_layers_blended_in_place_match_the_round_trip() {
+    // Deferred styled pictures in normal runs, broken by a multiply layer, composite to the same bits whether the
+    // accumulator blends them in place or each pass reads one accumulator and writes the other.
+    let bench = Bench::new(wgpu::TextureFormat::Rgba16Float);
+    let device = &bench.gpu.device;
+    let blended =
+        crate::compositing::Compositor::with_pool(device, bench.format, bench.pool.clone());
+    let round_trip =
+        crate::compositing::Compositor::with_pool(device, bench.format, bench.pool.clone())
+            .without_blending();
+    let layer = upload(&bench.gpu, &bench.pool, bench.format, SIZE, &disc());
+    let gradient: Vec<[f32; 4]> = (0..CANVAS * CANVAS)
+        .map(|i| {
+            let (x, y) = ((i % CANVAS) as f32 / 160.0, (i / CANVAS) as f32 / 160.0);
+            [0.2 + 0.6 * x, 0.7 - 0.5 * y, 0.4, 0.6 + 0.4 * x]
+        })
+        .collect();
+    let base = upload(&bench.gpu, &bench.pool, bench.format, SIZE, &gradient);
+    let ramp: Vec<[f32; 4]> = (0..CANVAS * CANVAS)
+        .map(|i| {
+            let m = 1.0 - (i % CANVAS) as f32 / 200.0;
+            [m, m, m, 1.0]
+        })
+        .collect();
+    let mask = upload(&bench.gpu, &bench.pool, bench.format, SIZE, &ramp);
+    let mut encoder = device.create_command_encoder(&Default::default());
+    let styled = bench
+        .styler
+        .defer(device, &mut encoder, &layer, SIZE, &every_style(), 0.8)
+        .unwrap();
+    bench.gpu.queue.submit([encoder.finish()]);
+    assert!(styled.is_styled());
+    let layers = [
+        (whole(1.0, "normal"), &base, None),
+        (whole(0.9, "normal"), &styled, Some(&mask)),
+        (whole(0.7, "multiply"), &layer, None),
+        (whole(0.6, "normal"), &styled, None),
+        (whole(1.0, "normal"), &layer, Some(&mask)),
+    ];
+    let draw = |compositor: &crate::compositing::Compositor| {
+        let target = bench.pool.take(
+            device,
+            "styles test composite",
+            SIZE,
+            bench.format,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        );
+        let mut encoder = device.create_command_encoder(&Default::default());
+        compositor.encode_picture_layers(device, &mut encoder, target.texture(), &layers);
+        bench.gpu.queue.submit([encoder.finish()]);
+        read_back(&bench.gpu, &bench.pool, &Picture::from_pooled(target), SIZE)
+    };
+    let (a, b) = (draw(&blended), draw(&round_trip));
+    let differing = (a.iter().zip(&b))
+        .flat_map(|(x, y)| x.iter().zip(y))
+        .filter(|(x, y)| x.to_bits() != y.to_bits())
+        .count();
+    assert_eq!(differing, 0, "{differing} channels differ");
+}
+
+#[test]
 fn a_deferred_styled_picture_composites_as_its_applied_styles_do() {
     let bench = Bench::new(wgpu::TextureFormat::Rgba16Float);
     let device = &bench.gpu.device;
