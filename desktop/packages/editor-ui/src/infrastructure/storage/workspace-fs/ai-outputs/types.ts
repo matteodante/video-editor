@@ -3,6 +3,8 @@ import type {
   MediaTranscript,
   MediaTranscriptModel,
   MediaTranscriptQuantization,
+  MediaTranscriptSegment,
+  MediaTranscriptSpan,
 } from '@/types/storage'
 
 export type AiOutputKind = 'transcript' | 'captions' | 'scenes'
@@ -29,10 +31,11 @@ export interface AiOutput<K extends AiOutputKind> {
 
 export interface TranscriptPayload {
   language?: string
-  quantization: MediaTranscriptQuantization
+  quantization?: MediaTranscriptQuantization
   modelVariant: MediaTranscriptModel
   text: string
-  segments: Array<{ text: string; start: number; end: number }>
+  segments: MediaTranscriptSegment[]
+  silences?: MediaTranscriptSpan[]
 }
 
 export type CaptionsPayload = {
@@ -78,6 +81,7 @@ export function transcriptFromLegacy(record: MediaTranscript): AiOutput<'transcr
       modelVariant: record.model,
       text: record.text,
       segments: record.segments,
+      ...(record.silences ? { silences: record.silences } : {}),
     },
   }
 }
@@ -91,6 +95,7 @@ export function transcriptToLegacy(envelope: AiOutput<'transcript'>): MediaTrans
     quantization: envelope.data.quantization,
     text: envelope.data.text,
     segments: envelope.data.segments,
+    ...(envelope.data.silences ? { silences: envelope.data.silences } : {}),
     createdAt: envelope.createdAt,
     updatedAt: envelope.updatedAt,
   }

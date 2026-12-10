@@ -8,3 +8,7 @@ export {
   getPendingDefaultTranscriptionDownload,
   type PendingTranscriptionDownload,
 } from './media-transcription-service-contract'
+export {
+  transcriptionProgressLabel,
+  transcriptionProgressPercent,
+} from './media-transcription-service-contract'

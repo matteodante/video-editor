@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { useItemsStore } from './items-store'
-import { removeTranscriptRangesFromItems } from './actions'
+import { cutSourceRanges, type SourceRangeCutResult } from './actions/item-edit-actions'
 import {
   normalizeRanges,
   subtractRanges,
@@ -9,7 +9,6 @@ import {
   type SourceRange,
 } from '../utils/source-range-intervals'
 import { isTranscriptableItem } from '../utils/transcript-edit-model'
-import type { RemoveSilenceResult } from './actions/edit/range-removal-actions'
 
 export type RangesByMediaId = Record<string, SourceRange[]>
 
@@ -18,7 +17,8 @@ interface TranscriptIgnoreState {
   ignore: (rangesByMediaId: RangesByMediaId) => void
   restore: (rangesByMediaId: RangesByMediaId) => void
   clear: () => void
-  commit: () => RemoveSilenceResult | null
+  /** Cuts the marked ranges from every clip of their media; marks stay when the cut is refused or stops. */
+  commit: () => Promise<SourceRangeCutResult | null>
 }
 
 function mergeIn(base: RangesByMediaId, add: RangesByMediaId): RangesByMediaId {
@@ -49,7 +49,7 @@ export const useTranscriptIgnoreStore = create<TranscriptIgnoreState>((set, get)
 
   clear: () => set({ ranges: {} }),
 
-  commit: () => {
+  commit: async () => {
     const { ranges } = get()
     const mediaIds = Object.keys(ranges)
     if (mediaIds.length === 0) return null
@@ -70,8 +70,8 @@ export const useTranscriptIgnoreStore = create<TranscriptIgnoreState>((set, get)
       rangesByMediaId[mediaId] = normalizeRanges(ranges[mediaId] ?? [])
     }
 
-    const result = removeTranscriptRangesFromItems(itemIds, rangesByMediaId)
-    set({ ranges: {} })
+    const result = await cutSourceRanges(itemIds, rangesByMediaId, 'REMOVE_TRANSCRIPT_SELECTION')
+    if (result.refusals.length === 0 && result.error === null) set({ ranges: {} })
     return result
   },
 }))

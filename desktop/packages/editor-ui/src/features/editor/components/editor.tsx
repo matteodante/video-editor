@@ -8,6 +8,7 @@ import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from '@/componen
 import { ErrorBoundary } from '@/components/error-boundary'
 import { Toolbar } from './toolbar'
 import { MediaSidebar } from './media-sidebar'
+import { TranscriptionPromptHost } from '@/features/editor/deps/transcription-prompt-host'
 import { PropertiesSidebar } from './properties-sidebar'
 import { PreviewArea } from './preview-area'
 import { MotionPreviewArea, MotionTimelineDock } from './compose-workspace/compose-layout'
@@ -856,6 +857,7 @@ export const LoadedEditor = memo(function LoadedEditor({
 
       <EditorDialogHost projectId={projectId} />
       <TimelineDialogHost />
+      <TranscriptionPromptHost />
       <SessionRecoveryDialog />
 
       {/* Single global cursor-readout for IO (in/out) drags across all surfaces. */}

@@ -42,7 +42,6 @@ const page = {
           rows: [
             ['Contenedores de vídeo', 'MP4, MOV, WebM, MKV'],
             ['Solo audio', 'MP3, AAC, WAV'],
-            ['Pista de subtítulos activable', 'WebM, MKV'],
           ],
         },
         {
@@ -57,7 +56,7 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'Cuando una exportación de vídeo tiene una transcripción, el control **Subtítulos** elige cómo se incluyen los subtítulos. Las opciones se adaptan al contenedor que hayas elegido.',
+          text: 'Cuando una exportación de vídeo tiene una transcripción, el control **Subtítulos** elige cómo se incluyen los subtítulos.',
         },
         {
           kind: 'table',
@@ -72,16 +71,7 @@ const page = {
               '**Archivo** `.srt`',
               'Vídeo limpio más un archivo de subtítulos `.srt` aparte que se descarga junto a él.',
             ],
-            [
-              '**Pista incrustada**',
-              'Una pista de subtítulos activable que va dentro del contenedor.',
-            ],
           ],
-        },
-        {
-          kind: 'note',
-          tone: 'info',
-          text: 'La opción de pista incrustada solo aparece con `WebM` y `MKV`. Con `MP4` y `MOV`, elige incrustar los subtítulos o un archivo aparte, o cambia de contenedor para tener una pista activable.',
         },
         {
           kind: 'note',

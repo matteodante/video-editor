@@ -7,11 +7,12 @@ import {
 } from '../deps/timeline-caption-utils-contract'
 import type { MediaTranscriptSegment } from '@/types/storage'
 import type { MediaCaption } from '@/infrastructure/analysis/media-tagger'
-import type { SubtitleCue, SubtitleFormat } from '@/shared/utils/subtitles'
+import type { SubtitleCue } from '@/shared/utils/subtitles'
 import type {
   AudioItem,
   GeneratedCaptionSource,
   SubtitleSegmentItem,
+  SubtitleSegmentSource,
   TextItem,
   TimelineItem,
   TimelineTrack,
@@ -34,32 +35,6 @@ interface BuildCaptionTextItemsOptions {
   canvasHeight: number
   styleTemplate?: CaptionTextItemTemplate
   sourceType?: GeneratedCaptionSource['type']
-}
-
-interface BuildSubtitleTextItemsOptions {
-  trackId: string
-  cues: readonly SubtitleCue[]
-  timelineFps: number
-  canvasWidth: number
-  canvasHeight: number
-  fileName: string
-  format: SubtitleFormat
-  startFrame?: number
-  styleTemplate?: CaptionTextItemTemplate
-  sourceType?: Extract<GeneratedCaptionSource['type'], 'subtitle-import' | 'embedded-subtitles'>
-}
-
-interface BuildSubtitleTextItemsForClipOptions {
-  trackId: string
-  cues: readonly SubtitleCue[]
-  clip: AudioItem | VideoItem
-  timelineFps: number
-  canvasWidth: number
-  canvasHeight: number
-  fileName: string
-  format: SubtitleFormat
-  styleTemplate?: CaptionTextItemTemplate
-  sourceType?: Extract<GeneratedCaptionSource['type'], 'subtitle-import' | 'embedded-subtitles'>
 }
 
 export type CaptionTextItemTemplate = Pick<
@@ -587,157 +562,6 @@ export function buildCaptionTextItems({
   })
 }
 
-export function buildSubtitleTextItems({
-  trackId,
-  cues,
-  timelineFps,
-  canvasWidth,
-  canvasHeight,
-  fileName,
-  format,
-  startFrame = 0,
-  styleTemplate,
-  sourceType = 'subtitle-import',
-}: BuildSubtitleTextItemsOptions): TextItem[] {
-  return cues.flatMap((cue) => {
-    const from = startFrame + Math.max(0, Math.round(cue.startSeconds * timelineFps))
-    const endFrame = Math.max(from + 1, startFrame + Math.round(cue.endSeconds * timelineFps))
-    const durationInFrames = Math.max(1, endFrame - from)
-    const defaultCaptionItem: TextItem = {
-      id: crypto.randomUUID(),
-      type: 'text',
-      textRole: 'caption',
-      trackId,
-      from,
-      durationInFrames,
-      mediaId: '',
-      captionSource: buildCaptionSource('', '', sourceType, {
-        fileName,
-        format,
-        importedAt: Date.now(),
-      }),
-      label: cue.text.slice(0, 48),
-      text: cue.text,
-      fontSize: Math.max(36, Math.round(canvasHeight * 0.045)),
-      fontFamily: 'Inter',
-      fontWeight: 'semibold',
-      fontStyle: 'normal',
-      underline: false,
-      color: '#ffffff',
-      backgroundColor: 'rgba(0, 0, 0, 0.55)',
-      textAlign: 'center',
-      verticalAlign: 'middle',
-      lineHeight: 1.15,
-      letterSpacing: 0,
-      textShadow: {
-        offsetX: 0,
-        offsetY: 3,
-        blur: 10,
-        color: 'rgba(0, 0, 0, 0.75)',
-      },
-      transform: {
-        x: 0,
-        y: Math.round(canvasHeight * 0.32),
-        width: canvasWidth * 0.82,
-        height: canvasHeight * 0.16,
-        rotation: 0,
-        opacity: 1,
-      },
-    }
-
-    return [
-      {
-        ...defaultCaptionItem,
-        ...styleTemplate,
-      },
-    ]
-  })
-}
-
-export function buildSubtitleTextItemsForClip({
-  trackId,
-  cues,
-  clip,
-  timelineFps,
-  canvasWidth,
-  canvasHeight,
-  fileName,
-  format,
-  styleTemplate,
-  sourceType = 'embedded-subtitles',
-}: BuildSubtitleTextItemsForClipOptions): TextItem[] {
-  const { sourceStart, sourceEnd, sourceFps, speed } = getClipSourceBounds(clip, timelineFps)
-  const sourceStartSeconds = sourceStart / sourceFps
-  const sourceEndSeconds = sourceEnd / sourceFps
-  const clipEndFrame = clip.from + clip.durationInFrames
-
-  return cues.flatMap((cue) => {
-    const overlapStartSec = Math.max(cue.startSeconds, sourceStartSeconds)
-    const overlapEndSec = Math.min(cue.endSeconds, sourceEndSeconds)
-    if (overlapEndSec <= overlapStartSec) return []
-
-    const fromOffsetFrames = Math.floor(
-      ((overlapStartSec - sourceStartSeconds) * timelineFps) / speed,
-    )
-    const endOffsetFrames = Math.ceil(((overlapEndSec - sourceStartSeconds) * timelineFps) / speed)
-    const from = clip.from + Math.max(0, Math.min(fromOffsetFrames, clip.durationInFrames - 1))
-    const endFrame = Math.min(
-      clipEndFrame,
-      clip.from + Math.max(fromOffsetFrames + 1, endOffsetFrames),
-    )
-    const durationInFrames = Math.max(1, endFrame - from)
-
-    const defaultCaptionItem: TextItem = {
-      id: crypto.randomUUID(),
-      type: 'text',
-      textRole: 'caption',
-      trackId,
-      from,
-      durationInFrames,
-      mediaId: clip.mediaId ?? '',
-      captionSource: buildCaptionSource(clip.mediaId ?? '', clip.id, sourceType, {
-        fileName,
-        format,
-        importedAt: Date.now(),
-      }),
-      label: cue.text.slice(0, 48),
-      text: cue.text,
-      fontSize: Math.max(36, Math.round(canvasHeight * 0.045)),
-      fontFamily: 'Inter',
-      fontWeight: 'semibold',
-      fontStyle: 'normal',
-      underline: false,
-      color: '#ffffff',
-      backgroundColor: 'rgba(0, 0, 0, 0.55)',
-      textAlign: 'center',
-      verticalAlign: 'middle',
-      lineHeight: 1.15,
-      letterSpacing: 0,
-      textShadow: {
-        offsetX: 0,
-        offsetY: 3,
-        blur: 10,
-        color: 'rgba(0, 0, 0, 0.75)',
-      },
-      transform: {
-        x: 0,
-        y: Math.round(canvasHeight * 0.32),
-        width: canvasWidth * 0.82,
-        height: canvasHeight * 0.16,
-        rotation: 0,
-        opacity: 1,
-      },
-    }
-
-    return [
-      {
-        ...defaultCaptionItem,
-        ...styleTemplate,
-      },
-    ]
-  })
-}
-
 export function findCaptionTargetClipsForMedia(
   items: readonly TimelineItem[],
   mediaId: string,
@@ -765,6 +589,93 @@ export function findCaptionTargetClipsForMedia(
   }
 
   return selected.sort((a, b) => a.from - b.from)
+}
+
+function subtitleSegmentStyle(canvasWidth: number, canvasHeight: number) {
+  return {
+    fontSize: Math.max(36, Math.round(canvasHeight * 0.045)),
+    fontFamily: 'Inter',
+    fontWeight: 'semibold' as const,
+    fontStyle: 'normal' as const,
+    underline: false,
+    color: '#ffffff',
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    textAlign: 'center' as const,
+    verticalAlign: 'middle' as const,
+    lineHeight: 1.15,
+    letterSpacing: 0,
+    textShadow: {
+      offsetX: 0,
+      offsetY: 3,
+      blur: 10,
+      color: 'rgba(0, 0, 0, 0.75)',
+    },
+    transform: {
+      x: 0,
+      y: Math.round(canvasHeight * 0.32),
+      width: canvasWidth * 0.82,
+      height: canvasHeight * 0.16,
+      rotation: 0,
+      opacity: 1,
+    },
+  }
+}
+
+/** Frame counts are products of seconds and fps; absorb their rounding error before flooring or ceiling. */
+const FRAME_EPSILON = 1e-6
+
+interface BuildSubtitleSegmentOptions {
+  trackId: string
+  /** Cues in timeline seconds. */
+  cues: readonly SubtitleCue[]
+  timelineFps: number
+  canvasWidth: number
+  canvasHeight: number
+  source: SubtitleSegmentSource
+  label: string
+  styleTemplate?: CaptionTextItemTemplate
+}
+
+/** One subtitle item over cues placed in timeline seconds, from the first cue's frame to the last cue's end. */
+export function buildSubtitleSegment({
+  trackId,
+  cues,
+  timelineFps,
+  canvasWidth,
+  canvasHeight,
+  source,
+  label,
+  styleTemplate,
+}: BuildSubtitleSegmentOptions): SubtitleSegmentItem | null {
+  const kept = cues
+    .map((cue) => ({ ...cue, startSeconds: Math.max(0, cue.startSeconds) }))
+    .filter((cue) => cue.text.trim().length > 0 && cue.endSeconds > cue.startSeconds)
+  if (kept.length === 0) return null
+
+  const firstStart = kept.reduce((min, cue) => Math.min(min, cue.startSeconds), Infinity)
+  const lastEnd = kept.reduce((max, cue) => Math.max(max, cue.endSeconds), 0)
+  const from = Math.floor(firstStart * timelineFps + FRAME_EPSILON)
+  const end = Math.max(from + 1, Math.ceil(lastEnd * timelineFps - FRAME_EPSILON))
+  const offsetSeconds = from / timelineFps
+
+  return {
+    id: crypto.randomUUID(),
+    type: 'subtitle',
+    trackId,
+    from,
+    durationInFrames: end - from,
+    label,
+    sourceLabel: label,
+    source,
+    cues: kept.map((cue) => ({
+      id: cue.id,
+      startSeconds: cue.startSeconds - offsetSeconds,
+      endSeconds: cue.endSeconds - offsetSeconds,
+      text: cue.text,
+    })),
+    ...subtitleSegmentStyle(canvasWidth, canvasHeight),
+    ...styleTemplate,
+  }
 }
 
 interface BuildSubtitleSegmentForClipOptions {
@@ -839,34 +750,6 @@ export function buildSubtitleSegmentForClip(
     text: cue.text,
   }))
 
-  const defaultStyle = {
-    fontSize: Math.max(36, Math.round(canvasHeight * 0.045)),
-    fontFamily: 'Inter',
-    fontWeight: 'semibold' as const,
-    fontStyle: 'normal' as const,
-    underline: false,
-    color: '#ffffff',
-    backgroundColor: 'rgba(0, 0, 0, 0.55)',
-    textAlign: 'center' as const,
-    verticalAlign: 'middle' as const,
-    lineHeight: 1.15,
-    letterSpacing: 0,
-    textShadow: {
-      offsetX: 0,
-      offsetY: 3,
-      blur: 10,
-      color: 'rgba(0, 0, 0, 0.75)',
-    },
-    transform: {
-      x: 0,
-      y: Math.round(canvasHeight * 0.32),
-      width: canvasWidth * 0.82,
-      height: canvasHeight * 0.16,
-      rotation: 0,
-      opacity: 1,
-    },
-  }
-
   return {
     id: crypto.randomUUID(),
     type: 'subtitle',
@@ -885,7 +768,7 @@ export function buildSubtitleSegmentForClip(
     sourceLabel: label,
     source,
     cues: segmentRelativeCues,
-    ...defaultStyle,
+    ...subtitleSegmentStyle(canvasWidth, canvasHeight),
     ...styleTemplate,
   }
 }

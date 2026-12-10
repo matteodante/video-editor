@@ -1,8 +1,14 @@
-export type { RemoveSilenceResult } from './edit/range-removal-actions'
+export type {
+  SourceRangeCutLabel,
+  SourceRangeCutPlan,
+  SourceRangeCutRefusal,
+  SourceRangeCutResult,
+  SourceRangesByMediaId,
+} from './edit/range-removal-actions'
 export {
-  removeSilenceFromItems,
-  removeFillerWordsFromItems,
-  removeTranscriptRangesFromItems,
+  cutSourceRanges,
+  planSourceRangeCut,
+  sourceRangeCutRefusalMessage,
 } from './edit/range-removal-actions'
 export {
   trimItemStart,

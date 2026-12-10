@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Loader2, Square } from 'lucide-react'
 import {
@@ -23,25 +23,19 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { useSettingsStore } from '@/features/media-library/deps/settings-contract'
-import { getMediaTranscriptionModelOptions } from '../transcription/registry'
-import {
-  isParakeetModel,
-  PARAKEET_SUPPORTED_LANGUAGES,
-} from '../transcription/transcription-engine'
+import { formatBytes } from '@/shared/utils/format-utils'
 import {
   getWhisperLanguageSelectValue,
   getWhisperLanguageSettingValue,
-  normalizeSelectableWhisperModel,
-  WHISPER_AUTO_LANGUAGE_VALUE,
+  pickTranscriptionModel,
   WHISPER_LANGUAGE_OPTIONS,
-  WHISPER_QUANTIZATION_OPTIONS,
 } from '@/shared/utils/whisper-settings'
-import type { MediaTranscriptModel, MediaTranscriptQuantization } from '@/types/storage'
-import { FirstUseDownloadHint } from './transcribe-dialog-first-use-hint'
+import type { MediaTranscriptModel } from '@/types/storage'
+import { useTranscriptionModels } from '../transcription/use-transcription-models'
 
 export interface TranscribeDialogValues {
+  /** An id from `AiBridge.models()`. */
   model: MediaTranscriptModel
-  quantization: MediaTranscriptQuantization
   language: string
 }
 
@@ -60,41 +54,6 @@ interface TranscribeDialogProps {
   onCancel: () => void
 }
 
-interface TranscribeFailureAlertProps {
-  message: string
-  offerWhisperFallback: boolean
-  onRetry: () => void
-  onUseWhisperInstead: () => void
-}
-
-function TranscribeFailureAlert({
-  message,
-  offerWhisperFallback,
-  onRetry,
-  onUseWhisperInstead,
-}: TranscribeFailureAlertProps) {
-  const { t } = useTranslation()
-
-  return (
-    <div
-      role="alert"
-      className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
-    >
-      <p>{message}</p>
-      <div className="mt-2 flex flex-wrap gap-2">
-        <Button variant="outline" onClick={onRetry}>
-          {t('media.transcribe.tryAgain')}
-        </Button>
-        {offerWhisperFallback && (
-          <Button variant="outline" onClick={onUseWhisperInstead}>
-            {t('media.transcribe.useWhisperInstead')}
-          </Button>
-        )}
-      </div>
-    </div>
-  )
-}
-
 export function TranscribeDialog({
   open,
   onOpenChange,
@@ -111,34 +70,27 @@ export function TranscribeDialog({
 }: TranscribeDialogProps) {
   const { t } = useTranslation()
   const defaultModel = useSettingsStore((s) => s.defaultWhisperModel)
-  const defaultQuantization = useSettingsStore((s) => s.defaultWhisperQuantization)
   const defaultLanguage = useSettingsStore((s) => s.defaultWhisperLanguage)
   const clearMediaSkimPreview = useEditorStore((s) => s.clearMediaSkimPreview)
   const clearCompoundClipSkimPreview = useEditorStore((s) => s.clearCompoundClipSkimPreview)
   const beginTranscriptionDialog = useEditorStore((s) => s.beginTranscriptionDialog)
   const endTranscriptionDialog = useEditorStore((s) => s.endTranscriptionDialog)
 
-  const modelOptions = useMemo(() => getMediaTranscriptionModelOptions(), [])
-
-  const [model, setModel] = useState<MediaTranscriptModel>(() =>
-    normalizeSelectableWhisperModel(defaultModel),
-  )
-  const [quantization, setQuantization] = useState<MediaTranscriptQuantization>(defaultQuantization)
+  const modelsState = useTranscriptionModels(open)
+  const models = modelsState.status === 'ready' ? modelsState.models : []
+  const [model, setModel] = useState<MediaTranscriptModel | null>(null)
   const [languageValue, setLanguageValue] = useState<string>(() =>
     getWhisperLanguageSelectValue(defaultLanguage),
   )
 
   useEffect(() => {
     if (!open) return
-    const nextModel = normalizeSelectableWhisperModel(defaultModel)
-    setModel(nextModel)
-    setQuantization(defaultQuantization)
-    setLanguageValue(
-      isParakeetModel(nextModel)
-        ? WHISPER_AUTO_LANGUAGE_VALUE
-        : getWhisperLanguageSelectValue(defaultLanguage),
-    )
-  }, [open, defaultLanguage, defaultModel, defaultQuantization])
+    setModel(null)
+    setLanguageValue(getWhisperLanguageSelectValue(defaultLanguage))
+  }, [open, defaultLanguage])
+
+  const selectedModel =
+    models.find((candidate) => candidate.id === model) ?? pickTranscriptionModel(models, defaultModel)
 
   useEffect(() => {
     if (!open) return
@@ -160,32 +112,11 @@ export function TranscribeDialog({
   ])
 
   const handleStart = () => {
+    if (!selectedModel) return
     onStart({
-      model,
-      quantization,
-      language: isParakeetModel(model)
-        ? getWhisperLanguageSettingValue(WHISPER_AUTO_LANGUAGE_VALUE)
-        : getWhisperLanguageSettingValue(languageValue),
+      model: selectedModel.id,
+      language: getWhisperLanguageSettingValue(languageValue),
     })
-  }
-
-  const handleUseWhisperInstead = () => {
-    const fallbackModel: MediaTranscriptModel = 'whisper-base'
-    setModel(fallbackModel)
-    setLanguageValue(WHISPER_AUTO_LANGUAGE_VALUE)
-    onStart({
-      model: fallbackModel,
-      quantization,
-      language: getWhisperLanguageSettingValue(WHISPER_AUTO_LANGUAGE_VALUE),
-    })
-  }
-
-  const handleModelChange = (value: string) => {
-    const nextModel = value as MediaTranscriptModel
-    setModel(nextModel)
-    if (isParakeetModel(nextModel)) {
-      setLanguageValue(WHISPER_AUTO_LANGUAGE_VALUE)
-    }
   }
 
   const handleOpenChange = useCallback(
@@ -206,6 +137,7 @@ export function TranscribeDialog({
     <Dialog open={open} onOpenChange={handleOpenChange} modal>
       <DialogContent
         className="sm:max-w-md"
+        data-testid="transcribe-dialog"
         hideCloseButton={isRunning}
         onPointerDownOutside={(event) => event.preventDefault()}
         onInteractOutside={(event) => event.preventDefault()}
@@ -223,93 +155,77 @@ export function TranscribeDialog({
             <Label htmlFor="transcribe-model" className="text-sm">
               {t('media.transcribe.model')}
             </Label>
-            <Select value={model} onValueChange={handleModelChange} disabled={isRunning}>
-              <SelectTrigger id="transcribe-model">
+            <Select
+              value={selectedModel?.id ?? ''}
+              onValueChange={setModel}
+              disabled={isRunning || models.length === 0}
+            >
+              <SelectTrigger id="transcribe-model" data-testid="transcribe-model">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {modelOptions.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
+                {models.map((option) => (
+                  <SelectItem key={option.id} value={option.id}>
                     {option.label}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
+            {selectedModel && (
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                {selectedModel.installed
+                  ? t('transcription.model.installed')
+                  : t('transcription.model.notInstalled', {
+                      size: formatBytes(selectedModel.downloadBytes),
+                    })}
+              </p>
+            )}
+            {modelsState.status === 'unavailable' && (
+              <p role="alert" className="text-xs leading-relaxed text-destructive">
+                {t('transcription.errors.noEngine')}
+              </p>
+            )}
           </div>
 
-          {!isParakeetModel(model) && (
-            <div className="space-y-1.5">
-              <Label htmlFor="transcribe-quantization" className="text-sm">
-                {t('media.transcribe.quantization')}
-              </Label>
-              <Select
-                value={quantization}
-                onValueChange={(value) => setQuantization(value as MediaTranscriptQuantization)}
-                disabled={isRunning}
-              >
-                <SelectTrigger id="transcribe-quantization">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {WHISPER_QUANTIZATION_OPTIONS.map((option) => (
-                    <SelectItem key={option.value} value={option.value}>
-                      {option.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          )}
-
-          {isParakeetModel(model) ? (
-            <div className="space-y-1.5">
-              <Label className="text-sm">{t('media.transcribe.language')}</Label>
-              <div className="rounded-md border border-border bg-secondary/35 px-3 py-2.5">
-                <div className="text-sm font-medium">{t('media.transcribe.autoDetect')}</div>
-                <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-                  {t('media.transcribe.parakeetAutoDetects', {
-                    count: PARAKEET_SUPPORTED_LANGUAGES.size,
-                  })}
-                </p>
-                <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-                  {t('media.transcribe.parakeetChooseWhisper')}
-                </p>
-              </div>
-            </div>
-          ) : (
-            <div className="space-y-1.5">
-              <Label htmlFor="transcribe-language" className="text-sm">
-                {t('media.transcribe.language')}
-              </Label>
-              <Combobox
-                id="transcribe-language"
-                value={languageValue}
-                onValueChange={setLanguageValue}
-                options={WHISPER_LANGUAGE_OPTIONS}
-                placeholder={t('media.transcribe.autoDetect')}
-                searchPlaceholder={t('media.transcribe.searchLanguages')}
-                emptyMessage={t('media.transcribe.noLanguages')}
-                disabled={isRunning}
-              />
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                {t('media.transcribe.whisperLanguageHint')}
-              </p>
-            </div>
-          )}
-
-          <FirstUseDownloadHint open={open} model={model} />
+          <div className="space-y-1.5">
+            <Label htmlFor="transcribe-language" className="text-sm">
+              {t('media.transcribe.language')}
+            </Label>
+            <Combobox
+              id="transcribe-language"
+              value={languageValue}
+              onValueChange={setLanguageValue}
+              options={WHISPER_LANGUAGE_OPTIONS}
+              placeholder={t('media.transcribe.autoDetect')}
+              searchPlaceholder={t('media.transcribe.searchLanguages')}
+              emptyMessage={t('media.transcribe.noLanguages')}
+              disabled={isRunning}
+            />
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              {t('media.transcribe.whisperLanguageHint')}
+            </p>
+          </div>
 
           {errorMessage && !isRunning && (
-            <TranscribeFailureAlert
-              message={errorMessage}
-              offerWhisperFallback={isParakeetModel(model)}
-              onRetry={handleStart}
-              onUseWhisperInstead={handleUseWhisperInstead}
-            />
+            <div
+              role="alert"
+              data-testid="transcribe-error"
+              className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+            >
+              <p>{errorMessage}</p>
+              <div className="mt-2">
+                <Button variant="outline" onClick={handleStart} disabled={!selectedModel}>
+                  {t('media.transcribe.tryAgain')}
+                </Button>
+              </div>
+            </div>
           )}
 
           {isRunning && (
-            <div className="space-y-1.5 rounded-md border border-border bg-secondary/40 px-3 py-2">
+            <div
+              data-testid="transcribe-progress"
+              className="space-y-1.5 rounded-md border border-border bg-secondary/40 px-3 py-2"
+            >
               <div className="flex items-center gap-2 text-sm">
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 <span className="truncate">{progressLabel}</span>
@@ -350,7 +266,7 @@ export function TranscribeDialog({
 
         <DialogFooter>
           {isRunning ? (
-            <Button variant="destructive" onClick={onCancel}>
+            <Button variant="destructive" data-testid="transcribe-cancel" onClick={onCancel}>
               <Square className="mr-1.5 h-3.5 w-3.5" />
               {t('media.transcribe.stop')}
             </Button>
@@ -359,7 +275,9 @@ export function TranscribeDialog({
               <Button variant="outline" onClick={() => handleOpenChange(false)}>
                 {t('common.cancel')}
               </Button>
-              <Button onClick={handleStart}>{t('media.transcribe.start')}</Button>
+              <Button data-testid="transcribe-start" onClick={handleStart} disabled={!selectedModel}>
+                {t('media.transcribe.start')}
+              </Button>
             </>
           )}
         </DialogFooter>

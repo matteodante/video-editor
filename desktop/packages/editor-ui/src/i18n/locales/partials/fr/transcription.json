@@ -1,0 +1,50 @@
+{
+  "transcription": {
+    "download": {
+      "title": "Télécharger le modèle vocal",
+      "body": "La transcription s'exécute sur cet ordinateur avec {{model}}. Le modèle se télécharge une seule fois, uniquement après un clic sur Télécharger, et reste sur cet ordinateur.",
+      "modelLabel": "Modèle",
+      "licenceLabel": "Licence",
+      "sizeLabel": "Taille du téléchargement",
+      "download": "Télécharger",
+      "tryAgain": "Réessayer",
+      "progressAria": "Progression du téléchargement du modèle",
+      "progress": "{{received}} sur {{total}}"
+    },
+    "overBudget": {
+      "title": "Mémoire libre insuffisante",
+      "body": "La transcription de {{file}} nécessite environ {{needed}} Go de mémoire, mais seulement {{budget}} Go peuvent être réservés pour le moment. Transcrire quand même peut ralentir l'éditeur ou échouer. Fermez d'abord d'autres apps ou projets, ou transcrivez quand même.",
+      "transcribeAnyway": "Transcrire quand même"
+    },
+    "errors": {
+      "cancelled": "La transcription a été annulée.",
+      "modelMissing": "Le modèle vocal n'est pas téléchargé. Relancez la transcription pour le télécharger.",
+      "checksumMismatch": "Les fichiers du modèle téléchargés ne correspondaient pas à leur somme de contrôle et ont été supprimés. Vérifiez votre connexion et réessayez.",
+      "runtimeMissing": "Le moteur d'exécution de la transcription manque dans cette installation. Réinstallez l'app pour le restaurer.",
+      "overBudget": "La transcription nécessite environ {{needed}} Go de mémoire, mais seulement {{budget}} Go peuvent être réservés pour le moment.",
+      "failed": "La transcription a échoué : {{message}}",
+      "noEngine": "La transcription nécessite le moteur de l'app de bureau, qui n'est pas disponible ici.",
+      "noPromptHost": "La transcription nécessite une fenêtre de l'éditeur ouverte pour demander avant de télécharger le modèle ou de dépasser la limite de mémoire.",
+      "noModels": "Le moteur de transcription ne propose aucun modèle vocal.",
+      "mediaNotFound": "Média introuvable.",
+      "notAudioVideo": "Seuls les fichiers audio et vidéo peuvent être transcrits.",
+      "noFilePath": "Le fichier de {{file}} est introuvable sur le disque. Reliez-le, puis réessayez.",
+      "unreadable": "Impossible de lire {{file}}. Reliez-le, puis réessayez.",
+      "tooLargeToCopy": "{{file}} est stocké dans le projet au lieu d'être lié depuis le disque, et il est trop volumineux pour être copié pour la transcription. Reliez-le au fichier d'origine, puis réessayez.",
+      "captionsFailed": "Impossible de générer les sous-titres."
+    },
+    "progress": {
+      "queued": "En attente",
+      "decoding": "Lecture de l'audio",
+      "loading": "Chargement du modèle",
+      "transcribing": "Transcription"
+    },
+    "model": {
+      "installed": "Téléchargé et prêt sur cet ordinateur.",
+      "notInstalled": "Pas encore téléchargé ({{size}}). Une confirmation vous sera demandée avant le téléchargement."
+    },
+    "cache": {
+      "legacyLabel": "{{label}} (versions précédentes)"
+    }
+  }
+}

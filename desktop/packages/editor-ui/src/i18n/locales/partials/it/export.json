@@ -114,11 +114,9 @@
         "off": "Disattivati",
         "burn": "Impressi nel video",
         "sidecar": "File .srt separato",
-        "embedded": "Traccia incorporata",
         "offDescription": "Nessuna didascalia nel video esportato.",
         "burnDescription": "Le didascalie sono disegnate nel video: visibili in ogni lettore.",
-        "sidecarDescription": "Video pulito più un file di sottotitoli .srt separato.",
-        "embeddedDescription": "Una traccia di sottotitoli attivabile e disattivabile (WebM/MKV)."
+        "sidecarDescription": "Video pulito più un file di sottotitoli .srt separato."
       },
       "subtitles": "Sottotitoli",
       "video": "Video",

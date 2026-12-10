@@ -2,11 +2,9 @@ import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   getTranscriptionOverallProgress,
-  getTranscriptionProgressDetail,
-  getTranscriptionProgressLabel,
-  getTranscriptionStageLabel,
   isIndeterminateTranscriptionProgress,
 } from '@/shared/utils/transcription-progress'
+import { transcriptionProgressLabel } from '../transcription/transcription-messages'
 import { formatDuration } from '@/shared/utils/time-utils'
 import { useMediaLibraryStore } from '../stores/media-library-store'
 import { useMediaPreparationStore } from '../stores/media-preparation-store'
@@ -194,13 +192,8 @@ export function useMediaTaskProgress() {
   }, [transcriptStatus, transcriptProgress, transcribingCount])
 
   const singleTranscriptionStageLabel = singleTranscriptionProgress
-    ? getTranscriptionProgressLabel(singleTranscriptionProgress)
+    ? transcriptionProgressLabel(singleTranscriptionProgress)
     : null
-
-  const singleTranscriptionDetail =
-    singleTranscriptionProgress?.stage === 'downloading'
-      ? getTranscriptionProgressDetail(singleTranscriptionProgress)
-      : null
 
   const singleTranscriptionIndeterminate = singleTranscriptionProgress
     ? isIndeterminateTranscriptionProgress(singleTranscriptionProgress)
@@ -229,7 +222,7 @@ export function useMediaTaskProgress() {
           id,
           name: mediaById[id]?.fileName ?? id,
           percent: progress ? Math.round(getTranscriptionOverallProgress(progress) * 100) : 0,
-          stage: progress ? getTranscriptionStageLabel(progress.stage) : null,
+          stage: progress ? transcriptionProgressLabel(progress) : null,
         })
       }
     }
@@ -313,7 +306,6 @@ export function useMediaTaskProgress() {
     transcribingCount,
     transcribingAvgProgress,
     singleTranscriptionStageLabel,
-    singleTranscriptionDetail,
     singleTranscriptionIndeterminate,
     transcriptionItemRows,
     preparationItemRows,

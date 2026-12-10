@@ -8,7 +8,7 @@ import { Slider } from '@/components/ui/slider'
 import { Switch } from '@/components/ui/switch'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { toast } from 'sonner'
-import { removeSilenceFromItems } from '../stores/actions'
+import { cutSourceRanges, sourceRangeCutRefusalMessage } from '../stores/actions/item-edit-actions'
 import { useSilenceRemovalDialogStore } from '../stores/silence-removal-dialog-store'
 import {
   analyzeSilenceForItems,
@@ -16,7 +16,6 @@ import {
   clearSilencePreviewOverlays,
   type SilenceRemovalSettings,
 } from '../utils/silence-removal-preview'
-import type { RemoveSilenceResult } from '../stores/actions/item-edit-actions'
 import {
   getPendingTranscriptionDownload,
   type PendingTranscriptionDownload,
@@ -144,6 +143,7 @@ export function SilenceRemovalDialog() {
   const close = useSilenceRemovalDialogStore((state) => state.close)
   const [draft, setDraft] = useState<SilenceRemovalSettings>(settings)
   const [isAnalyzing, setIsAnalyzing] = useState(false)
+  const [isApplying, setIsApplying] = useState(false)
   const [analysisProgress, setAnalysisProgress] = useState(0)
   const [pendingDownload, setPendingDownload] = useState<PendingTranscriptionDownload | null>(null)
   const [waveformZoom, setWaveformZoom] = useState(1)
@@ -363,25 +363,31 @@ export function SilenceRemovalDialog() {
     runPreviewAnalysis(settings)
   }, [isOpen, runPreviewAnalysis, settings])
 
-  const handleApply = useCallback(() => {
+  const handleApply = useCallback(async () => {
     if (!areSettingsEqual(draft, settings)) {
       toast.info(t('timeline.silenceRemoval.toastSettingsChanged'))
       return
     }
 
-    let result: RemoveSilenceResult | null = null
-    try {
-      result = removeSilenceFromItems(itemIds, rangesByMediaId)
-    } finally {
-      clearSilencePreviewOverlays(itemIds)
-      close()
+    setIsApplying(true)
+    const result = await cutSourceRanges(itemIds, rangesByMediaId, 'REMOVE_SILENCE')
+    setIsApplying(false)
+    if (result.refusals.length > 0) {
+      toast.error(sourceRangeCutRefusalMessage(result.refusals))
+      return
     }
+    clearSilencePreviewOverlays(itemIds)
+    close()
 
-    if (!result || result.removedItemCount === 0) {
+    if (result.error) {
+      logger.warn('Silence removal stopped', result.error)
+      toast.error(t('textCut.failed', { count: result.cutClipCount, message: result.error }))
+      return
+    }
+    if (result.removedRangeCount === 0) {
       toast.info(t('timeline.silenceRemoval.toastNoneInClips'))
       return
     }
-
     toast.success(t('timeline.silenceRemoval.toastRemoved', { count: result.removedRangeCount }))
   }, [close, draft, itemIds, rangesByMediaId, settings, t])
 
@@ -815,6 +821,7 @@ export function SilenceRemovalDialog() {
             variant="secondary"
             size="sm"
             onClick={isAnalyzing ? () => analysisAbortRef.current?.abort() : handleUpdatePreview}
+            disabled={isApplying}
           >
             {isAnalyzing
               ? `${t('timeline.silenceRemoval.cancelAnalysis')} ${Math.round(analysisProgress * 100)}%`
@@ -822,8 +829,8 @@ export function SilenceRemovalDialog() {
           </Button>
           <Button
             size="sm"
-            onClick={handleApply}
-            disabled={isAnalyzing || summary.rangeCount === 0}
+            onClick={() => void handleApply()}
+            disabled={isAnalyzing || isApplying || summary.rangeCount === 0}
           >
             {t('timeline.silenceRemoval.remove')}
           </Button>

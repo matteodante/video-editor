@@ -19,6 +19,7 @@ import { getSideWork } from '@/infrastructure/side-work'
 import type { NativeMasterFormat } from '@/studio/export/presets'
 import { trySmartCopyExport } from '../utils/smart-copy'
 import { convertTimelineToComposition } from '../utils/timeline-to-composition'
+import { omitsTranscriptSubtitlesFromVideo } from '../utils/export-subtitles'
 import { buildTranscriptSubtitleCues } from '../deps/renderer'
 import { serializeSrt } from '@/shared/utils/subtitles'
 import {
@@ -362,6 +363,7 @@ export function useClientRender(): UseClientRenderReturn {
         const nativePayload = buildNativeProjectPayload({
           inPoint: effectiveInPoint,
           outPoint: effectiveOutPoint,
+          omitTranscriptSubtitles: omitsTranscriptSubtitlesFromVideo(clientSettings.subtitleMode),
         })
 
         const {

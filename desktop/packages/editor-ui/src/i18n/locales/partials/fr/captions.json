@@ -1,0 +1,38 @@
+{
+  "toolbar": {
+    "importCaptions": "Importer des sous-titres…",
+    "exportCaptions": "Exporter les sous-titres…"
+  },
+  "captions": {
+    "format": "Format",
+    "cueCount_one": "{{count}} sous-titre",
+    "cueCount_other": "{{count}} sous-titres",
+    "export": {
+      "title": "Exporter les sous-titres",
+      "description": "Écrit les sous-titres tels que la timeline les lit, sans les parties coupées.",
+      "source": "Source",
+      "sources": {
+        "transcript": "Mots de la transcription",
+        "captions": "Éléments de sous-titres"
+      },
+      "loading": "Lecture des transcriptions des médias de la timeline…",
+      "nothing": "Rien à exporter : aucun média de la timeline n'a de transcription et la timeline n'a aucun élément de sous-titres.",
+      "transcriptFailed": "Impossible de lire les transcriptions : {{message}}",
+      "save": "Enregistrer…",
+      "saving": "Enregistrement…",
+      "savedTo": "Enregistré dans {{path}}",
+      "saveFailed": "Impossible d'enregistrer le fichier : {{message}}"
+    },
+    "import": {
+      "title": "Importer des sous-titres",
+      "description": "Ajoute les sous-titres d'un fichier SRT, WebVTT ou ASS à une nouvelle piste de sous-titres, chacun à son horaire.",
+      "chooseFile": "Choisir un fichier…",
+      "reading": "Lecture du fichier…",
+      "empty": "Le fichier ne contient aucun sous-titre à ajouter.",
+      "readFailed": "Impossible de lire le fichier : {{message}}",
+      "add": "Ajouter à la timeline",
+      "added_one": "{{count}} sous-titre ajouté sur une nouvelle piste de sous-titres",
+      "added_other": "{{count}} sous-titres ajoutés sur une nouvelle piste de sous-titres"
+    }
+  }
+}

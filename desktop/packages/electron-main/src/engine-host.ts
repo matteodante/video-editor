@@ -245,6 +245,30 @@ const DEFAULT_VIEWER_RING = 4
 const DEFAULT_VIEWER_PREROLL = 2
 const STABLE_WORKER_MS = 10_000
 
+/** One downloadable local-inference model, as the engine's model store reports it. */
+export interface SubtitleCueInfo {
+  readonly start: number
+  readonly end: number
+  readonly text: string
+}
+
+export interface VisionModelInfo {
+  readonly id: string
+  readonly label: string
+  readonly licence: string
+  readonly installed: boolean
+  readonly missing: readonly string[]
+  readonly downloadBytes: number
+  readonly installedBytes: number
+  readonly path: string
+  readonly files: ReadonlyArray<{
+    readonly name: string
+    readonly url: string
+    readonly sha256: string
+    readonly bytes: number
+  }>
+}
+
 export class EngineHost {
   private readonly options: EngineHostOptions
   private readonly SurfaceTableCtor: MainAddon['SurfaceTable']
@@ -1497,6 +1521,84 @@ export class EngineHost {
       duration: w.duration,
       samplesPerSecond: w.samplesPerSecond,
     }
+  }
+
+  /**
+   * Local transcription in the engine process; resolves to the transcript JSON (source seconds). Rejects with
+   * "cancelled" after `transcribeCancel(jobId)` and with "over budget: {neededBytes, budgetBytes}" when the memory
+   * budget cannot grant the reservation and `allowOverBudget` is not set.
+   */
+  async transcribeMedia(req: {
+    readonly jobId: string
+    readonly path: string
+    readonly modelsRoot: string
+    readonly runtimePath: string
+    readonly modelId: string
+    readonly language?: string
+    readonly allowOverBudget?: boolean
+  }): Promise<string> {
+    const res = await this.request({ type: 'transcribeMedia', ...req }, 6 * 60 * 60 * 1000)
+    return String(res.transcript ?? '')
+  }
+
+  async transcribeProgress(jobId: string): Promise<{ stage: string; progress: number } | null> {
+    const res = await this.request({ type: 'transcribeProgress', jobId }, 10000)
+    return (res.progress ?? null) as { stage: string; progress: number } | null
+  }
+
+  async transcribeCancel(jobId: string): Promise<boolean> {
+    const res = await this.request({ type: 'transcribeCancel', jobId }, 10000)
+    return res.cancelled === true
+  }
+
+  async transcribeReservation(
+    modelId: string,
+    seconds: number,
+  ): Promise<{ neededBytes: number; budgetBytes: number }> {
+    const res = await this.request({ type: 'transcribeReservation', modelId, seconds }, 10000)
+    return res.reservation as { neededBytes: number; budgetBytes: number }
+  }
+
+  async subtitlesParse(text: string, format: string): Promise<SubtitleCueInfo[]> {
+    const res = await this.request({ type: 'subtitlesParse', text, format }, 30000)
+    return (res.cues ?? []) as SubtitleCueInfo[]
+  }
+
+  async subtitlesWrite(cues: readonly SubtitleCueInfo[], format: string): Promise<string> {
+    const res = await this.request({ type: 'subtitlesWrite', cues, format }, 30000)
+    return String(res.text ?? '')
+  }
+
+  /** The transcript's pauses of at least `minGap` seconds (source seconds; `Transcript::pauses` in editor-core). */
+  async transcriptPauses(
+    transcriptJson: string,
+    minGap: number,
+    window?: { readonly start: number; readonly end: number },
+  ): Promise<{ start: number; end: number }[]> {
+    const res = await this.request({ type: 'transcriptPauses', transcriptJson, minGap, window }, 30000)
+    return (res.pauses ?? []) as { start: number; end: number }[]
+  }
+
+  /** Every transcript's words as the open session's main timeline plays them (timeline seconds, cut parts left out). */
+  async captionsForProject(
+    transcripts: readonly { readonly mediaId: string; readonly transcriptJson: string }[],
+  ): Promise<SubtitleCueInfo[]> {
+    const res = await this.request({ type: 'captionsForProject', transcripts }, 30000)
+    return (res.cues ?? []) as SubtitleCueInfo[]
+  }
+
+  async visionModels(modelsRoot: string): Promise<VisionModelInfo[]> {
+    const res = await this.request({ type: 'visionModels', modelsRoot }, 10000)
+    return (res.models ?? []) as VisionModelInfo[]
+  }
+
+  async visionInstallPart(modelsRoot: string, modelId: string, fileName: string): Promise<void> {
+    await this.request({ type: 'visionInstallPart', modelsRoot, modelId, fileName }, 120000)
+  }
+
+  async visionRemoveModel(modelsRoot: string, modelId: string): Promise<boolean> {
+    const res = await this.request({ type: 'visionRemoveModel', modelsRoot, modelId }, 30000)
+    return res.removed === true
   }
 
   async decodeAudioMono16k(absPath: string): Promise<Float32Array> {

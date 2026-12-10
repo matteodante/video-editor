@@ -74,8 +74,8 @@ const page = {
           kind: 'list',
           items: [
             'La trascrizione si trova nella libreria Media e nel flusso di lavoro Trascrizione, separata dalla scheda IA.',
-            '**Parakeet** è il motore predefinito veloce e copre molte lingue europee.',
-            'Sono disponibili anche i modelli Whisper (Tiny, Base, Small, Large v3 Turbo), e Editor ripiega su Whisper quando serve.',
+            'La trascrizione avviene su questo computer con **Whisper Base** (circa 290 MB); nessun audio lascia il tuo computer.',
+            'Il modello si scarica una sola volta, solo dopo aver fatto clic su **Scarica** nella richiesta, e viene verificato con il suo SHA-256 prima dell’uso. Se una trascrizione richiede più memoria di quanta se ne possa riservare, una richiesta lo segnala e propone **Trascrivi comunque**.',
           ],
         },
         {

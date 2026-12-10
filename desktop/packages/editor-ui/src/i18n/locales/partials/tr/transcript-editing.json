@@ -1,0 +1,23 @@
+{
+  "textCut": {
+    "engineMissing": "Metinden kesme masaüstü motorunu gerektirir.",
+    "failed": "Kesme {{count}} klipten sonra durdu: {{message}}",
+    "refusal": {
+      "keyframes": "{{names}}: anahtar kareler veya ifadeler kesmeden sonraki parçalarda kaybolur. Önce bunları kaldırın.",
+      "linkedClips": "{{names}}: başka bir medyayı oynatan veya senkron dışı oynayan bağlı bir klip onunla birlikte kesilmez. Önce bağlantıyı kaldırın veya bağlı seçimi kapatın.",
+      "unmappedClips": "{{names}}: ters çevrilmiş, hız rampalı veya iç içe bir sekanstaki klipler kaynak zamanına göre kesilemez."
+    }
+  },
+  "transcriptPauses": {
+    "label": "Şundan uzun duraklamaları kaldır:",
+    "unit": "sn",
+    "preview": "Bulunan duraklama: {{count}} · {{seconds}} sn",
+    "none": "Bu kadar uzun duraklama yok",
+    "computing": "Duraklamalar aranıyor…",
+    "apply": "Kaldır",
+    "needsTranscript": "Duraklamalarını bulmak için klibi yazıya dökün.",
+    "invalid": "0 sn’den uzun bir süre girin.",
+    "failed": "Duraklamalar bulunamadı: {{message}}",
+    "toastRemoved": "Kaldırılan duraklama: {{count}}"
+  }
+}

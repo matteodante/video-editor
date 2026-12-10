@@ -13,7 +13,9 @@
 | assert_no_alloc (`1.1.2`) | Allocation checks around the audio device callback (debug and test builds) | BSD-1-Clause | `LICENSE` in the crate (`Copyright (c) 2020 Florian Jung`) |
 | dotlottie-rs / vello / parley | Vector & text rendering | MIT OR Apache-2.0 | Build-time `cbindgen` (`MPL-2.0`, not linked) |
 | DirectX Shader Compiler (`dxcompiler.dll`, Windows only) | `v1.9.2609`, fetched by `scripts/fetch-dxc.sh` | Apache-2.0 WITH LLVM-exception / NCSA (LLVM Release License) and MIT | `LICENSE-LLVM.txt` and `LICENCE-MIT.txt` shipped beside `dxcompiler.dll` (`dxil.dll` is not bundled) |
-| onnxruntime-web / onnxruntime-node / `@huggingface/transformers` | Local ONNX AI runtimes | MIT / Apache-2.0 | Packaged headers; native `sharp` (`@img/sharp-libvips-*`, LGPL-3.0) excluded from app bundles |
+| ONNX Runtime (`libonnxruntime`, `1.31.1`) | Local inference in `editor-vision`, fetched by `scripts/fetch-onnxruntime.sh` (macOS arm64 `onnxruntime-osx-arm64-1.31.1.tgz` SHA-256 `2e1344a1926ee50eb25b38153cb6992c3567515aef0e677a1a520a1798896d6f`; Windows x64 `onnxruntime-win-x64-1.31.1.zip` SHA-256 `5869e26bb25314375f2d5ef1877e3ea06b1543d6c710e6e4a1ec2f7177ab4b2c`) from `github.com/microsoft/onnxruntime/releases`, loaded at run time | MIT (`Copyright (c) Microsoft Corporation`) | `LICENSE` and `ThirdPartyNotices.txt` copied beside the library in the app's `Resources/onnxruntime/` (`resources/onnxruntime/` on Windows) |
+| `ort` / `ort-sys` (`2.0.0-rc.15`) | Rust bindings to ONNX Runtime in `editor-vision`, built without download features (`load-dynamic`) | MIT OR Apache-2.0 | Standard Cargo dependency notices |
+| onnxruntime-web / `@huggingface/transformers` | In-browser ONNX inference in `editor-ui` | MIT / Apache-2.0 | Packaged headers; their Node-only `onnxruntime-node` and native `sharp` (`@img/sharp-libvips-*`, LGPL-3.0) are not in app bundles |
 
 ## Weak Copyleft / Shared Native Dependencies
 
@@ -38,7 +40,13 @@ Both FFmpeg builders fetch these exact releases over HTTPS from upstream, check 
 
 ## Models Downloaded on User Demand (Not Bundled)
 
-The editor makes no network request the user did not initiate. Optional AI models (Whisper / Parakeet ASR, RIFE interpolation, CLIP / MiniLM semantic search) are downloaded on demand from Hugging Face only when triggered by the user and stored locally under `<userData>/models/` or browser Cache Storage.
+The editor makes no network request the user did not initiate. Optional AI models (RIFE interpolation, CLIP / MiniLM semantic search and the other browser-run models) are downloaded on demand from Hugging Face only when triggered by the user and stored in browser Cache Storage. The Whisper base speech model below is downloaded by the desktop shell only after the user clicks Download, checked against its SHA-256 and stored under `<userData>/models/`.
+
+Local transcription (`editor-vision`) offers one model. Nothing in the editor downloads it on its own: the engine's model store installs a file the host has downloaded at the user's request (`visionInstallPart`), verified against the SHA-256 compiled into `crates/editor-vision/src/manifest.rs` before it is renamed into place:
+
+| Model | Files (revision `27a07b4b52b3a4c5886134bb4320e93e1a4bbc7c`) | License |
+|---|---|---|
+| Whisper base, ONNX export `huggingface.co/onnx-community/whisper-base` | `onnx/encoder_model.onnx` (`a9f3b752833b49e880dec91ee5b6d936112be7c3ea07c221024ba493439f46fe`), `onnx/decoder_model_merged.onnx` (`514903744bb1b45803ec571af99b31110491c6f77b0a154825866995fb124b73`), `vocab.json` (`50d6a919f0a0601d56a04eb583c780d18553aa388254ba3158eb6a00f13e2c1a`), `generation_config.json` (`61070cf8de25b1e9256e8e102ded49d8d24a8369ed36ef84fdf21549e68125a0`), `config.json` (`f4d0608f7d918166da7edb3e188de5ef1bfe70d9802e785d271fd88111e9cf4b`) | Weights MIT (`github.com/openai/whisper` `LICENSE`, `Copyright (c) 2022 OpenAI`); ONNX export Apache-2.0 (model card of `onnx-community/whisper-base`) |
 
 ## Showcase Media (`docs/media/`)
 

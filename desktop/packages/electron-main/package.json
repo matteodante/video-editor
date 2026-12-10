@@ -13,7 +13,6 @@
     "./engine-worker": "./src/engine-worker.ts",
     "./app-shell": "./src/app-shell.ts",
     "./ai-host": "./src/ai-host.ts",
-    "./ai-worker": "./src/ai-worker.ts",
     "./workspace-fs": "./src/workspace-fs.ts",
     "./workspace-ipc": "./src/workspace-ipc.ts"
   },

@@ -23,6 +23,11 @@ import type {
 } from '@/types/keyframe'
 import type { MaskVertex } from '@/types/masks'
 import type { AutoKeyframeOperation } from '@/features/timeline/deps/keyframes'
+import type {
+  SourceRangeCutLabel,
+  SourceRangeCutResult,
+  SourceRangesByMediaId,
+} from './stores/actions/edit/range-removal-actions'
 
 export type TransformHistoryOperation =
   | 'move'
@@ -93,33 +98,11 @@ export interface TimelineActions {
   rippleTrimItem: (id: string, handle: 'start' | 'end', trimDelta: number) => Promise<void>
   splitItem: (id: string, splitFrame: number) => void
   splitItemAtFrames: (id: string, splitFrames: number[]) => number
-  removeSilenceFromItems: (
-    itemIds: string[],
-    silenceRangesByMediaId: Record<string, Array<{ start: number; end: number }>>,
-  ) => {
-    analyzedItemCount: number
-    removedRangeCount: number
-    removedItemCount: number
-    splitCount: number
-  }
-  removeFillerWordsFromItems: (
-    itemIds: string[],
-    fillerRangesByMediaId: Record<string, Array<{ start: number; end: number }>>,
-  ) => {
-    analyzedItemCount: number
-    removedRangeCount: number
-    removedItemCount: number
-    splitCount: number
-  }
-  removeTranscriptRangesFromItems: (
-    itemIds: string[],
-    rangesByMediaId: Record<string, Array<{ start: number; end: number }>>,
-  ) => {
-    analyzedItemCount: number
-    removedRangeCount: number
-    removedItemCount: number
-    splitCount: number
-  }
+  cutSourceRanges: (
+    itemIds: readonly string[],
+    rangesByMediaId: SourceRangesByMediaId,
+    label: SourceRangeCutLabel,
+  ) => Promise<SourceRangeCutResult>
   joinItems: (itemIds: string[]) => void
   rateStretchItem: (id: string, newFrom: number, newDuration: number, newSpeed: number) => void
   resetSpeedWithRipple: (itemIds: string[]) => void

@@ -1,11 +1,25 @@
 import type { SubtitleExportMode } from '@/types/export'
 import type { TimelineItem } from '@/types/timeline'
-import type { ClientVideoContainer } from '../deps/renderer'
 
-export function getSubtitleModeOptions(container: ClientVideoContainer): SubtitleExportMode[] {
-  return container === 'webm' || container === 'mkv'
-    ? ['off', 'burn', 'embedded', 'sidecar']
-    : ['off', 'burn', 'sidecar']
+/** The subtitle modes an export offers, the same for every container. */
+export const SUBTITLE_EXPORT_MODES: readonly SubtitleExportMode[] = ['off', 'burn', 'sidecar']
+
+/** Whether `mode` leaves the transcript captions out of the picture (no captions, or a separate file). */
+export function omitsTranscriptSubtitlesFromVideo(mode: SubtitleExportMode | undefined): boolean {
+  return mode === 'off' || mode === 'sidecar'
+}
+
+/** The items of a serialized timeline without the subtitle items made from transcripts. */
+export function withoutTranscriptSubtitleItems(items: readonly unknown[]): unknown[] {
+  return items.filter((item) => {
+    const candidate = item as { type?: unknown; source?: { type?: unknown } }
+    return !(candidate.type === 'subtitle' && candidate.source?.type === 'transcript')
+  })
+}
+
+/** The sidecar subtitle file of the video at `videoPath`: the same name with `.srt`. */
+export function sidecarPathFor(videoPath: string): string {
+  return `${videoPath.replace(/\.[^./]+$/, '')}.srt`
 }
 
 function hasTranscriptCaptionTrack(item: TimelineItem): boolean {

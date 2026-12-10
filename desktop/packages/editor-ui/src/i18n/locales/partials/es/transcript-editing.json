@@ -1,0 +1,23 @@
+{
+  "textCut": {
+    "engineMissing": "Los cortes desde el texto necesitan el motor de escritorio.",
+    "failed": "El corte se detuvo tras {{count}} clip(s): {{message}}",
+    "refusal": {
+      "keyframes": "{{names}}: los fotogramas clave o las expresiones se perderían en los trozos posteriores al corte. Elimínalos antes.",
+      "linkedClips": "{{names}}: un clip vinculado que reproduce otro medio o va fuera de sincronía no se cortaría con él. Desvincúlalo o desactiva la selección vinculada antes.",
+      "unmappedClips": "{{names}}: los clips invertidos, con rampa de velocidad o dentro de una secuencia anidada no se pueden cortar por tiempo de origen."
+    }
+  },
+  "transcriptPauses": {
+    "label": "Quitar pausas de más de",
+    "unit": "s",
+    "preview": "Pausas encontradas: {{count}} · {{seconds}} s",
+    "none": "No hay pausas tan largas",
+    "computing": "Buscando pausas…",
+    "apply": "Quitar",
+    "needsTranscript": "Transcribe el clip para encontrar sus pausas.",
+    "invalid": "Introduce una duración mayor que 0 s.",
+    "failed": "No se pudieron encontrar las pausas: {{message}}",
+    "toastRemoved": "Pausas quitadas: {{count}}"
+  }
+}

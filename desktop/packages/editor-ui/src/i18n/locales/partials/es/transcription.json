@@ -1,0 +1,50 @@
+{
+  "transcription": {
+    "download": {
+      "title": "Descargar el modelo de voz",
+      "body": "La transcripción se ejecuta en este ordenador con {{model}}. El modelo se descarga una sola vez, solo después de que hagas clic en Descargar, y se queda en este ordenador.",
+      "modelLabel": "Modelo",
+      "licenceLabel": "Licencia",
+      "sizeLabel": "Tamaño de la descarga",
+      "download": "Descargar",
+      "tryAgain": "Reintentar",
+      "progressAria": "Progreso de la descarga del modelo",
+      "progress": "{{received}} de {{total}}"
+    },
+    "overBudget": {
+      "title": "No hay suficiente memoria libre",
+      "body": "Transcribir {{file}} necesita unos {{needed}} GB de memoria, pero ahora solo se pueden reservar {{budget}} GB. Transcribir de todos modos puede ralentizar el editor o fallar. Cierra antes otras apps o proyectos, o transcribe de todos modos.",
+      "transcribeAnyway": "Transcribir de todos modos"
+    },
+    "errors": {
+      "cancelled": "Se canceló la transcripción.",
+      "modelMissing": "El modelo de voz no está descargado. Vuelve a iniciar la transcripción para descargarlo.",
+      "checksumMismatch": "Los archivos del modelo descargados no coincidían con su suma de comprobación y se descartaron. Comprueba la conexión y vuelve a intentarlo.",
+      "runtimeMissing": "Falta el runtime de transcripción en esta instalación. Reinstala la app para restaurarlo.",
+      "overBudget": "La transcripción necesita unos {{needed}} GB de memoria, pero ahora solo se pueden reservar {{budget}} GB.",
+      "failed": "La transcripción falló: {{message}}",
+      "noEngine": "La transcripción necesita el motor de la app de escritorio, que aquí no está disponible.",
+      "noPromptHost": "La transcripción necesita una ventana del editor abierta para preguntar antes de descargar el modelo o superar el límite de memoria.",
+      "noModels": "El motor de transcripción no ofrece ningún modelo de voz.",
+      "mediaNotFound": "No se encontró el medio.",
+      "notAudioVideo": "Solo se pueden transcribir archivos de audio y vídeo.",
+      "noFilePath": "No se encontró en el disco el archivo de {{file}}. Vuelve a vincularlo e inténtalo de nuevo.",
+      "unreadable": "No se pudo leer {{file}}. Vuelve a vincularlo e inténtalo de nuevo.",
+      "tooLargeToCopy": "{{file}} está guardado dentro del proyecto en lugar de vinculado desde el disco, y es demasiado grande para copiarlo para la transcripción. Vuelve a vincularlo al archivo original e inténtalo de nuevo.",
+      "captionsFailed": "No se pudieron generar los subtítulos."
+    },
+    "progress": {
+      "queued": "En cola",
+      "decoding": "Leyendo el audio",
+      "loading": "Cargando el modelo",
+      "transcribing": "Transcribiendo"
+    },
+    "model": {
+      "installed": "Descargado y listo en este ordenador.",
+      "notInstalled": "Aún no se ha descargado ({{size}}). Se te preguntará antes de descargarlo."
+    },
+    "cache": {
+      "legacyLabel": "{{label}} (versiones anteriores)"
+    }
+  }
+}
