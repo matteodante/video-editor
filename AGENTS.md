@@ -4,7 +4,7 @@ Dual-licensed (`AGPL-3.0-or-later` / Commercial) native desktop video editor (`C
 
 ## Layout
 
-- `crates/`: Rust engine workspace (`editor-types`, `editor-core`, `editor-media`, `editor-text`, `editor-lottie`, `editor-gpu`, `editor-engine`, `editor-bridge`, `editor-cli`, `editor-addon`, `editor-ffmpeg-sys`)
+- `crates/`: Rust engine workspace (`editor-types`, `editor-core`, `editor-media`, `editor-text`, `editor-lottie`, `editor-vision`, `editor-gpu`, `editor-engine`, `editor-bridge`, `editor-cli`, `editor-addon`, `editor-ffmpeg-sys`)
 - `desktop/packages/editor-ui/`: React + TypeScript UI (thin projection over Rust `Session`), Zustand view stores, 10-locale i18n, clean `infrastructure/` modules (`_legacy/` removed)
 - `desktop/packages/electron-main/`: Electron shell (`SurfaceTable`, isolated `utilityProcess` engine host)
 - `desktop/packages/mcp-server/`: English-only 7-tool MCP stdio server (`catalog`, `search`, `probe`, `beats`, `run`, `frame`, `export`)
@@ -47,6 +47,7 @@ node desktop/scripts/live-layer-styles.mjs --out-dir <dir> # CDP live check: nes
 node desktop/scripts/live-masks.mjs --out-dir <dir>      # CDP live check: luma track matte from a gradient + two intersecting masks with keyframed expansion, matte and mask mode set in the Properties panel, 59.94 fps playback, 60-frame export (standalone + `editor` CLI builds)
 npm --prefix desktop/packages/mcp-server test           # MCP unit + stdio integration tests
 npm --prefix desktop/apps/standalone run build:addon    # rebuild release dist/editor_bridge.node native addon (export EDITOR_FFMPEG_LIBDIR on macOS for release bench scripts)
+sh scripts/fetch-onnxruntime.sh                         # pinned ONNX Runtime 1.31.1 (SHA-256 checked) into vendor/onnxruntime/<platform>/ for local transcription (editor-vision)
 sh scripts/build-ffmpeg-shared.sh                       # build vendored LGPL FFmpeg shared libs with libvpx/dav1d/SVT-AV1/Opus (macOS, needs cmake meson ninja pkg-config; *-win.sh + fetch-dxc.sh on Windows)
 ```
 
