@@ -372,13 +372,7 @@ async function screenshots(cdp, outDir) {
   await sleep(500)
   await cdp.capturePng('expression-control-inspector.png')
   // The expression editor with a syntax error: the Motion workspace's dopesheet, the box's opacity row.
-  shots.motionWorkspace = await cdp.evalValue(`(() => {
-    const tabs = Array.from(document.querySelectorAll('[role="tablist"] [role="tab"]'));
-    const motion = tabs[tabs.length - 1];
-    if (!motion) return false;
-    motion.click();
-    return true;
-  })()`)
+  shots.motionWorkspace = await click(cdp, '[data-testid="workspace-tab-motion"]')
   await sleep(800)
   await cdp.evalValue(`window.__m3Select(['box'])`)
   const button = '[data-testid="property-expression-button"][data-property="opacity"]'
