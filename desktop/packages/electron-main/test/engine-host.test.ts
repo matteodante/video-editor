@@ -23,6 +23,7 @@ let sendFrameMock = vi.fn<
   ) => Promise<void>
 >()
 let surfaceTableShouldThrow = false
+const surfaceTables: Array<{ surfaceIds: number[]; cleared: boolean }> = []
 
 function createMockChild(pid: number): MockChild {
   const child = new EventEmitter() as MockChild
@@ -64,10 +65,13 @@ vi.mock('node:module', () => ({
   createRequire: () => () => ({
     SurfaceTable: class MockSurfaceTable {
       cleared = false
-      constructor(_surfaceIds: number[], _ownerPid?: number) {
+      surfaceIds: number[]
+      constructor(surfaceIds: number[], _ownerPid?: number) {
         if (surfaceTableShouldThrow) {
           throw new Error('SurfaceTable creation failed')
         }
+        this.surfaceIds = surfaceIds
+        surfaceTables.push(this)
       }
       handleFor(slot: number): Buffer {
         return Buffer.from([slot])
@@ -1055,6 +1059,288 @@ describe('EngineHost', () => {
       },
     ])
 
+    await host.closeAndShutdown()
+  })
+})
+
+const viewerSpec = (overrides: Record<string, unknown> = {}) => ({
+  mediaId: 'clip',
+  path: '/tmp/clip.mp4',
+  frames: 600,
+  rate: { num: 30000, den: 1001 },
+  width: 3840,
+  height: 2160,
+  hasAudio: true,
+  renderWidth: 960,
+  renderHeight: 540,
+  ...overrides,
+})
+
+const viewerNativeInfo = (surfaceBase: number) => ({
+  frames: 600,
+  width: 960,
+  height: 540,
+  rateNum: 30000,
+  rateDen: 1001,
+  ring: 4,
+  pixelFormat: 'bgra' as const,
+  adapter: 'mock',
+  surfaceIds: [surfaceBase, surfaceBase + 1, surfaceBase + 2, surfaceBase + 3],
+  scopeSurfaceIds: [],
+})
+
+/** Answers the worker's viewer requests; `hold` keeps an openViewer reply back until the test releases it. */
+function autoRespondViewers(child: MockChild, hold?: (reply: () => void) => void): void {
+  let opened = 0
+  const origPost = child.postMessage.bind(child)
+  child.postMessage = (msg: Record<string, unknown>) => {
+    origPost(msg)
+    if (msg.type === 'openViewer') {
+      opened += 1
+      const reply = () =>
+        child.emitMessage({
+          type: 'viewerOpened',
+          id: msg.id,
+          info: viewerNativeInfo(100 * opened),
+          openMs: 42.5,
+          closedReport: null,
+        })
+      if (hold) hold(reply)
+      else queueMicrotask(reply)
+    } else if (msg.type === 'closeViewer') {
+      queueMicrotask(() =>
+        child.emitMessage({ type: 'viewerClosed', id: msg.id, closedReport: null, counts: { threads: 0, decoders: 0, leases: 0 } }),
+      )
+    } else if (msg.type === 'viewerTelemetry') {
+      queueMicrotask(() =>
+        child.emitMessage({
+          type: 'viewerTelemetryResult',
+          id: msg.id,
+          telemetry: { samplePosition: 0, timeSeconds: 0, frame: 12, playing: true, peakL: 0.4, peakR: 0.4, rmsL: 0.1, rmsR: 0.1, underruns: 0, headless: false, reverse: true },
+        }),
+      )
+    }
+  }
+}
+
+function viewerFrame(key: string, viewerGeneration: number, n: number, request: number, slot = 0, generation = n + 1) {
+  return { type: 'viewerFrame', viewportKey: key, viewerGeneration, n, tick: 0, revision: 0, request, slot, generation, ready: 0, sentAt: 0 }
+}
+
+const flush = () => new Promise((r) => setTimeout(r, 0))
+
+describe('EngineHost media viewers', () => {
+  beforeEach(() => {
+    forkedChildren.length = 0
+    surfaceTables.length = 0
+    forkBehavior = (child, idx) => {
+      autoRespondOpen(child, idx + 1)
+      autoRespondViewers(child)
+      queueMicrotask(() => child.emitReady(5000 + idx))
+    }
+    surfaceTableShouldThrow = false
+    sendFrameMock = vi.fn(async (_t, _f, released) => {
+      released()
+    })
+  })
+
+  it('keeps viewer surfaces apart from the program across program reopen and close, and routes each key by generation and request', async () => {
+    const diag: Array<{ event: string; data?: Record<string, unknown> }> = []
+    const host = new EngineHost({
+      workerScript: '/mock/worker.cjs',
+      addonPath: '/mock/addon.node',
+      getTargetFrame: () => ({}) as never,
+      onDiag: (_source, event, data) => diag.push({ event, data }),
+    })
+    await host.open(baseOpenParams())
+    const source = await host.openViewer('source', viewerSpec())
+    const trimIn = await host.openViewer('trim-in', viewerSpec({ renderWidth: 480, renderHeight: 270 }))
+    expect(source).toEqual({
+      viewportKey: 'source',
+      mediaId: 'clip',
+      generation: 1,
+      openMs: 42.5,
+      frames: 600,
+      width: 960,
+      height: 540,
+      rate: { num: 30000, den: 1001 },
+      preroll: 2,
+    })
+    expect(trimIn.generation).toBe(2)
+    const child = forkedChildren[0]!
+    const opens = child.posted.filter((m) => m.type === 'openViewer')
+    expect(opens.map((m) => [m.viewportKey, m.viewerGeneration, m.ring])).toEqual([
+      ['source', 1, 4],
+      ['trim-in', 2, 4],
+    ])
+    const sourceTable = surfaceTables.find((t) => t.surfaceIds[0] === 100)!
+    const trimTable = surfaceTables.find((t) => t.surfaceIds[0] === 200)!
+    expect(diag.some((d) => d.event === 'viewer.open.ok' && d.data?.viewportKey === 'source' && d.data?.openMs === 42.5)).toBe(true)
+
+    host.viewerSeek('source', 10, 1)
+    expect(child.posted.at(-1)).toEqual({ type: 'viewerSeek', frame: 10, request: 1, viewportKey: 'source', viewerGeneration: 1 })
+    child.emitMessage(viewerFrame('source', 1, 10, 1, 2))
+    await flush()
+    expect(sendFrameMock).toHaveBeenCalledTimes(1)
+    expect(sendFrameMock.mock.calls[0]![1]).toMatchObject({ viewportKey: 'source', stream: 'viewer', n: 10, request: 1, width: 960, height: 540 })
+    expect(child.posted.at(-1)).toEqual({ type: 'releaseViewer', viewportKey: 'source', viewerGeneration: 1, slot: 2, generation: 11 })
+
+    await host.open(baseOpenParams({ revision: 2 }))
+    await host.close()
+    expect(sourceTable.cleared).toBe(false)
+    expect(trimTable.cleared).toBe(false)
+    child.emitMessage(viewerFrame('source', 1, 11, 1))
+    await flush()
+    expect(sendFrameMock).toHaveBeenCalledTimes(2)
+
+    child.emitMessage(viewerFrame('source', 9, 12, 1))
+    await flush()
+    expect(sendFrameMock).toHaveBeenCalledTimes(2)
+    expect(child.posted.filter((m) => m.type === 'releaseViewer' && m.viewerGeneration === 9)).toEqual([])
+
+    host.viewerSeek('source', 20, 5)
+    child.emitMessage(viewerFrame('source', 1, 13, 4, 1, 77))
+    await flush()
+    expect(sendFrameMock).toHaveBeenCalledTimes(2)
+    expect(child.posted.at(-1)).toEqual({ type: 'releaseViewer', viewportKey: 'source', viewerGeneration: 1, slot: 1, generation: 77 })
+
+    host.viewerWarm('source', 0, 40, 6)
+    expect(child.posted.at(-1)).toMatchObject({ type: 'viewerWarm', frame: 0, end: 40, request: 6 })
+    child.emitMessage(viewerFrame('source', 1, 20, 5))
+    await flush()
+    expect(sendFrameMock).toHaveBeenCalledTimes(3)
+
+    host.viewerPlay('trim-in', 3, { rate: { num: 2, den: 1 } }, 1)
+    host.viewerPlayReverse('trim-in', 50, 4, 2)
+    host.viewerStop('trim-in', 3)
+    host.viewerStartAudio('trim-in', 1, 3)
+    host.viewerSetMonitor('trim-in', 0.5, false)
+    expect(child.posted.slice(-5)).toEqual([
+      { type: 'viewerPlay', frame: 3, request: 1, end: undefined, rateNum: 2, rateDen: 1, loopFrom: undefined, viewportKey: 'trim-in', viewerGeneration: 2 },
+      { type: 'viewerPlayReverse', frame: 50, speed: 4, request: 2, viewportKey: 'trim-in', viewerGeneration: 2 },
+      { type: 'viewerStop', request: 3, viewportKey: 'trim-in', viewerGeneration: 2 },
+      { type: 'viewerStartAudio', request: 1, fromFrame: 3, viewportKey: 'trim-in', viewerGeneration: 2 },
+      { type: 'viewerSetMonitor', volume: 0.5, muted: false, viewportKey: 'trim-in', viewerGeneration: 2 },
+    ])
+    expect((await host.viewerTelemetry('trim-in')).reverse).toBe(true)
+    expect((await host.viewerTelemetry('trim-out')).playing).toBe(false)
+
+    await host.closeViewer('source')
+    expect(child.posted.at(-1)).toMatchObject({ type: 'closeViewer', viewportKey: 'source' })
+    expect(sourceTable.cleared).toBe(true)
+    expect(trimTable.cleared).toBe(false)
+    expect(host.viewerInfo('source')).toBeNull()
+    expect(host.viewerInfo('trim-in')?.generation).toBe(2)
+    child.emitMessage(viewerFrame('source', 1, 21, 9))
+    child.emitMessage(viewerFrame('trim-in', 2, 50, 3))
+    await flush()
+    expect(sendFrameMock).toHaveBeenCalledTimes(4)
+    expect(sendFrameMock.mock.calls[3]![1]).toMatchObject({ viewportKey: 'trim-in', stream: 'viewer', width: 960 })
+
+    const diagnostics = await host.collectDiagnostics()
+    const main = diagnostics.main as Record<string, unknown>
+    expect(main.framesDelivered).toBe(0)
+    expect((main.viewers as Record<string, Record<string, unknown>>)['trim-in']).toMatchObject({ generation: 2, openMs: 42.5, framesDelivered: 1 })
+
+    await host.closeAndShutdown()
+    expect(child.posted.find((m) => m.type === 'close' && m.viewers === true)).toBeDefined()
+    expect(trimTable.cleared).toBe(true)
+  })
+
+  it('drops viewer surfaces and slots when the worker dies, then reopens each viewer under a new generation and reseeks it', async () => {
+    const held: Array<() => void> = []
+    sendFrameMock = vi.fn(async (_t, _f, released) => {
+      held.push(released)
+    })
+    const host = new EngineHost({
+      workerScript: '/mock/worker.cjs',
+      addonPath: '/mock/addon.node',
+      getTargetFrame: () => ({}) as never,
+      restartBackoffMs: 1,
+    })
+    await host.openViewer('source', viewerSpec())
+    await host.openViewer('trim-out', viewerSpec())
+    host.viewerSetMonitor('source', 0.25, true)
+    host.viewerSeek('source', 12, 3)
+    host.viewerWarm('source', 0, 30, 4)
+    const first = forkedChildren[0]!
+    first.emitMessage(viewerFrame('source', 1, 12, 3, 1))
+    first.emitMessage(viewerFrame('trim-out', 2, 0, 0, 0))
+    await flush()
+    expect(held).toHaveLength(2)
+    expect(host.releaseFramesHeldByGpuProcess()).toBe(2)
+    expect(first.posted.filter((m) => m.type === 'releaseViewer').map((m) => m.viewportKey)).toEqual(['source', 'trim-out'])
+
+    first.emitMessage(viewerFrame('source', 1, 13, 3, 2))
+    await flush()
+    const tablesBefore = [...surfaceTables]
+    first.emitExit(1)
+    expect(tablesBefore.every((t) => t.cleared)).toBe(true)
+    expect(host.viewerInfo('source')).toBeNull()
+    expect(host.releaseFramesHeldByGpuProcess()).toBe(0)
+
+    await host.waitRecovery()
+    const fresh = forkedChildren[1]!
+    const reopened = fresh.posted.filter((m) => m.type === 'openViewer')
+    expect(reopened.map((m) => m.viewportKey).sort()).toEqual(['source', 'trim-out'])
+    expect(reopened.every((m) => Number(m.viewerGeneration) > 2)).toBe(true)
+    const sourceGen = host.viewerInfo('source')!.generation
+    expect(fresh.posted).toContainEqual({ type: 'viewerSeek', frame: 13, request: 4, viewportKey: 'source', viewerGeneration: sourceGen })
+    expect(fresh.posted).toContainEqual({ type: 'viewerSetMonitor', volume: 0.25, muted: true, viewportKey: 'source', viewerGeneration: sourceGen })
+
+    fresh.emitMessage(viewerFrame('source', 1, 14, 4))
+    fresh.emitMessage(viewerFrame('source', sourceGen, 13, 4))
+    await flush()
+    expect(sendFrameMock).toHaveBeenCalledTimes(4)
+    await host.closeAndShutdown()
+  })
+
+  it('runs one open or close per key at a time, so a quick reopen never builds a table from freed surfaces', async () => {
+    const replies: Array<() => void> = []
+    forkBehavior = (child, idx) => {
+      autoRespondOpen(child, idx + 1)
+      autoRespondViewers(child, (reply) => replies.push(reply))
+      queueMicrotask(() => child.emitReady(6000 + idx))
+    }
+    const host = new EngineHost({
+      workerScript: '/mock/worker.cjs',
+      addonPath: '/mock/addon.node',
+      getTargetFrame: () => ({}) as never,
+    })
+    const a = host.openViewer('source', viewerSpec({ mediaId: 'a' }))
+    const b = host.openViewer('source', viewerSpec({ mediaId: 'b' }))
+    const closed = host.closeViewer('source')
+    const other = host.openViewer('trim-in', viewerSpec({ mediaId: 'c' }))
+    await vi.waitFor(() => expect(replies).toHaveLength(2))
+    const child = forkedChildren[0]!
+    expect(child.posted.filter((m) => m.type === 'openViewer').map((m) => (m.spec as { mediaId: string }).mediaId)).toEqual(['a', 'c'])
+    replies[0]!()
+    expect((await a).mediaId).toBe('a')
+    await vi.waitFor(() => expect(replies).toHaveLength(3))
+    expect(child.posted.some((m) => m.type === 'closeViewer')).toBe(false)
+    replies[2]!()
+    expect((await b).generation).toBe(3)
+    await closed
+    const order = child.posted
+      .filter((m) => m.type === 'openViewer' || m.type === 'closeViewer')
+      .map((m) => `${String(m.type)}:${String(m.viewportKey)}`)
+    expect(order).toEqual(['openViewer:source', 'openViewer:trim-in', 'openViewer:source', 'closeViewer:source'])
+    expect(surfaceTables.filter((t) => t.surfaceIds[0] === 100 || t.surfaceIds[0] === 300).every((t) => t.cleared)).toBe(true)
+    replies[1]!()
+    expect((await other).viewportKey).toBe('trim-in')
+    expect(host.viewerInfo('source')).toBeNull()
+    await host.closeAndShutdown()
+  })
+
+  it('refuses a key that is not a viewer and a file without an absolute path', async () => {
+    const host = new EngineHost({
+      workerScript: '/mock/worker.cjs',
+      addonPath: '/mock/addon.node',
+      getTargetFrame: () => null,
+    })
+    await expect(host.openViewer('program' as never, viewerSpec())).rejects.toThrow(/not a media viewer key/)
+    await expect(host.openViewer('source', viewerSpec({ path: 'clip.mp4' }))).rejects.toThrow(/absolute path/)
+    expect(forkedChildren.flatMap((c) => c.posted).some((m) => m.type === 'openViewer')).toBe(false)
     await host.closeAndShutdown()
   })
 })

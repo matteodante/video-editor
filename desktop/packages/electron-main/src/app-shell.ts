@@ -64,6 +64,7 @@ import {
   type ViewportAttachRequest,
 } from './channels'
 import { EngineHost } from './engine-host'
+import { registerViewerIpc } from './viewer-ipc'
 import { type AiHost, registerAiIpc } from './ai-host'
 import { LiveLog } from './live-log'
 import { WorkspaceFs } from './workspace-fs'
@@ -397,6 +398,7 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
       },
     })
     host.start()
+    registerViewerIpc({ ipcMain, getHost: () => host })
 
     const mergeMedia = (incoming?: Record<string, string>) =>
       incoming ? { ...baseMediaMap, ...incoming } : baseMediaMap
@@ -647,8 +649,13 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
             }
           }
 
+          const viewers = Object.values((main.viewers ?? {}) as Record<string, Record<string, unknown>>)
+          const viewersActive = viewers.some(
+            (v) => Number(v.framesDelivered ?? 0) > 0 || Number(v.inFlight ?? 0) > 0,
+          )
           const active =
             audioPlaying ||
+            viewersActive ||
             Number(main.framesDelivered ?? 0) > 0 ||
             Number(main.framesDroppedStaleReq ?? 0) > 0 ||
             Number(main.inFlightCount ?? 0) > 0 ||

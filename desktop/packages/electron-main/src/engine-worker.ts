@@ -97,6 +97,7 @@ interface NativePlayback {
   play(from: number, request?: number): number
   stop(request?: number): number
   seek(n: number, request?: number): number
+  playReverse?(from: number, speed: number, request?: number): number
   playSpan(from: number, end: number | undefined, rateNum: number, rateDen: number, repeat: number | undefined, request?: number): number
   release(slot: number, generation: number): void
   releaseScope(slot: number, generation: number): void
@@ -150,7 +151,23 @@ interface NativePlayback {
     rmsR: number
     underruns: number
     headless: boolean
+    reverse?: boolean
   }
+}
+
+interface NativeMediaViewerDescription {
+  viewportKey: string
+  mediaId: string
+  path: string
+  frames: number
+  rateNum: number
+  rateDen: number
+  width: number
+  height: number
+  hasAudio: boolean
+  renderWidth: number
+  renderHeight: number
+  ring: number
 }
 
 interface EngineAddon {
@@ -159,6 +176,7 @@ interface EngineAddon {
   EngineSession?: new () => NativeSession
   openViewportForSession?(session: NativeSession, opts: Record<string, unknown>): NativePlayback
   openProject(description: Record<string, unknown>): NativePlayback
+  openMediaViewer?(description: NativeMediaViewerDescription): NativePlayback
   checkJournal?(journalPath: string): NativeJournalStatus
   discardJournal?(journalPath: string): boolean
   engineCounts(): { threads: number; decoders: number; leases: number }
@@ -316,6 +334,47 @@ function reportClose(p: NativePlayback, gen: number) {
   }
   p.close()
   return report
+}
+
+const VIEWER_KEYS = new Set(['source', 'trim-in', 'trim-out'])
+
+/** A media viewer's own playback; `generation` is minted by the host, so it never repeats across worker restarts. */
+interface Viewer {
+  playback: NativePlayback
+  generation: number
+  openMs: number
+  framesDelivered: number
+}
+
+const viewers = new Map<string, Viewer>()
+
+/** The viewer a command names, or null when that key is closed or was reopened since (a stale command). */
+function liveViewer(msg: Record<string, unknown>): Viewer | null {
+  const viewer = viewers.get(String(msg.viewportKey ?? ''))
+  return viewer && viewer.generation === Number(msg.viewerGeneration) ? viewer : null
+}
+
+function closeViewer(key: string) {
+  const viewer = viewers.get(key)
+  if (!viewer) return null
+  viewers.delete(key)
+  return { viewportKey: key, framesDelivered: viewer.framesDelivered, ...reportClose(viewer.playback, viewer.generation) }
+}
+
+function silentTelemetry() {
+  return {
+    samplePosition: 0,
+    timeSeconds: 0,
+    frame: 0,
+    playing: false,
+    peakL: 0,
+    peakR: 0,
+    rmsL: 0,
+    rmsR: 0,
+    underruns: 0,
+    headless: false,
+    reverse: false,
+  }
 }
 
 port.on('message', async (event: Electron.MessageEvent) => {
@@ -838,6 +897,126 @@ port.on('message', async (event: Electron.MessageEvent) => {
         }
         break
       }
+      case 'openViewer': {
+        const started = performance.now()
+        const key = String(msg.viewportKey ?? '')
+        if (!VIEWER_KEYS.has(key)) throw new Error(`openViewer: ${key} is not a media viewer key`)
+        if (typeof addon.openMediaViewer !== 'function') {
+          throw new Error('openMediaViewer is not supported by this native addon')
+        }
+        const spec = (msg.spec ?? {}) as Record<string, unknown>
+        const rate = (spec.rate ?? {}) as Record<string, unknown>
+        const closedReport = closeViewer(key)
+        const p = addon.openMediaViewer({
+          viewportKey: key,
+          mediaId: String(spec.mediaId ?? ''),
+          path: String(spec.path ?? ''),
+          frames: Number(spec.frames ?? 0),
+          rateNum: Number(rate.num ?? 0),
+          rateDen: Number(rate.den ?? 0),
+          width: Number(spec.width ?? 0),
+          height: Number(spec.height ?? 0),
+          hasAudio: Boolean(spec.hasAudio),
+          renderWidth: Number(spec.renderWidth ?? 0),
+          renderHeight: Number(spec.renderHeight ?? 0),
+          ring: Number(msg.ring ?? 4),
+        })
+        try {
+          const viewer: Viewer = { playback: p, generation: Number(msg.viewerGeneration), openMs: 0, framesDelivered: 0 }
+          const connected = absNow()
+          p.connect((frame) => {
+            viewer.framesDelivered += 1
+            port.postMessage({
+              type: 'viewerFrame',
+              viewportKey: key,
+              viewerGeneration: viewer.generation,
+              n: frame.n,
+              tick: frame.tick,
+              revision: frame.revision,
+              request: frame.request,
+              slot: frame.slot,
+              generation: frame.generation,
+              ready: connected + frame.readyMs,
+              sentAt: absNow(),
+              fromCache: Boolean(frame.fromCache),
+            })
+          })
+          viewer.openMs = Math.round((performance.now() - started) * 10) / 10
+          viewers.set(key, viewer)
+          reply({ type: 'viewerOpened', info: p.info, openMs: viewer.openMs, closedReport })
+        } catch (err) {
+          try {
+            p.close()
+          } catch {}
+          throw err
+        }
+        break
+      }
+      case 'closeViewer': {
+        const closedReport = closeViewer(String(msg.viewportKey ?? ''))
+        reply({ type: 'viewerClosed', closedReport, counts: addon.engineCounts() })
+        break
+      }
+      case 'viewerPlay': {
+        const viewer = liveViewer(msg)
+        if (!viewer) break
+        const request = msg.request as number | undefined
+        if (msg.end !== undefined || msg.rateNum !== undefined || msg.loopFrom !== undefined) {
+          viewer.playback.playSpan(
+            Number(msg.frame),
+            msg.end as number | undefined,
+            Number(msg.rateNum ?? 1),
+            Number(msg.rateDen ?? 1),
+            msg.loopFrom as number | undefined,
+            request,
+          )
+        } else {
+          viewer.playback.play(Number(msg.frame), request)
+        }
+        break
+      }
+      case 'viewerPlayReverse': {
+        const viewer = liveViewer(msg)
+        if (!viewer) break
+        if (typeof viewer.playback.playReverse !== 'function') {
+          throw new Error('playReverse is not supported by this native addon')
+        }
+        viewer.playback.playReverse(Number(msg.frame), Number(msg.speed), msg.request as number | undefined)
+        break
+      }
+      case 'viewerStop':
+        liveViewer(msg)?.playback.stop(msg.request as number | undefined)
+        break
+      case 'viewerSeek':
+        liveViewer(msg)?.playback.seek(Number(msg.frame), msg.request as number | undefined)
+        break
+      case 'viewerWarm':
+        liveViewer(msg)?.playback.ramPreview(
+          Number(msg.frame ?? 0),
+          typeof msg.end === 'number' ? msg.end : undefined,
+          msg.request as number | undefined,
+        )
+        break
+      case 'viewerStartAudio':
+        liveViewer(msg)?.playback.startAudio(
+          Number(msg.request),
+          typeof msg.fromFrame === 'number' ? msg.fromFrame : undefined,
+        )
+        break
+      case 'viewerSetMonitor':
+        liveViewer(msg)?.playback.setMonitorAudio(Number(msg.volume ?? 1), Boolean(msg.muted))
+        break
+      case 'viewerTelemetry': {
+        const viewer = liveViewer(msg)
+        reply({
+          type: 'viewerTelemetryResult',
+          telemetry: viewer ? { ...silentTelemetry(), ...viewer.playback.audioTelemetry() } : silentTelemetry(),
+        })
+        break
+      }
+      case 'releaseViewer':
+        liveViewer(msg)?.playback.release(Number(msg.slot), Number(msg.generation))
+        break
       case 'release':
         if (playback && msg.openGeneration === generation) {
           playback.release(msg.slot as number, msg.generation as number)
@@ -863,7 +1042,8 @@ port.on('message', async (event: Electron.MessageEvent) => {
           playback = null
           port.postMessage({ type: 'cacheStatus', openGeneration: generation, status: emptyCacheStatus() })
         }
-        reply({ type: 'closed', closedReport, counts: addon.engineCounts() })
+        const viewerReports = msg.viewers === true ? [...viewers.keys()].map(closeViewer) : []
+        reply({ type: 'closed', closedReport, viewerReports, counts: addon.engineCounts() })
         break
       }
       case 'sessionClose': {
@@ -895,6 +1075,17 @@ port.on('message', async (event: Electron.MessageEvent) => {
             gpuAllocatedMb: playback ? Math.round(playback.gpuAllocatedMb * 10) / 10 : 0,
             counts: addon.engineCounts(),
             audio: playback ? playback.audioTelemetry() : null,
+            viewers: [...viewers].map(([viewportKey, viewer]) => ({
+              viewportKey,
+              generation: viewer.generation,
+              openMs: viewer.openMs,
+              framesDelivered: viewer.framesDelivered,
+              held: viewer.playback.held,
+              failure: viewer.playback.failure,
+              gpuErrors: viewer.playback.gpuErrors,
+              releaseErrors: viewer.playback.releaseErrors,
+              reseeks: viewer.playback.reseeks,
+            })),
           },
         })
         break
