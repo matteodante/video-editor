@@ -68,6 +68,7 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `crates/editor-engine/src/render_graph/precomp.rs` | `v2` | the open nested scenes, each with its instance's canvas |
 | `crates/editor-engine/src/render_graph/matte.rs` | `v2` | track mattes: the matte layer drawn alone on the canvas as a cached graph node, the layer shown through its alpha or luma before its effects and styles |
 | `crates/editor-engine/tests/layer_styles_perf.rs` | `v2` | GPU time Drop Shadow, Outer Glow and a cross-layer Displacement Map add to a 4K frame (ignored; run alone) |
+| `crates/editor-engine/tests/masks_perf.rs` | `v2` | GPU time four moving boolean masks with 12 px expansion cost a 4K footage layer: rasterization plus the composite pass (ignored; run alone) |
 | `crates/editor-engine/tests/visual_golden.rs` | `v2` | cross-GPU SSIM + pixel-delta visual regression suite (`tests/goldens/*.png`) |
 | `crates/editor-engine/tests/goldens/` | `v2` | deterministic `256x144` golden PNG fixtures for `visual_golden` and the `audio_mix.json` mixer fingerprint for `audio_mix_golden` |
 | `crates/editor-engine/tests/audio_mix_golden.rs` | `v2` | mixer regression fingerprint of a bus-less project (track volume, mute, solo, fades, keyframes, EQ, ducking, crossfade, master EQ) |
