@@ -1,5 +1,5 @@
 //! The project document's JSON as [`super`] writes it: the editor-only keys a save merges in, the engine-owned keys it
-//! keeps out, and links over a patch and a save.
+//! keeps out, links over a patch and a save, and the sections a patch writes.
 
 use super::*;
 use crate::project::audio::tests::{linked_sound_project, playing};
@@ -106,6 +106,54 @@ fn engine_owned_mixer_keys_are_not_merged_back_from_a_prior_document() {
     );
     assert_eq!(track["uiColor"], "red", "UI keys still merge");
     assert!(out["timeline"].get("audioBuses").is_none());
+}
+
+#[test]
+fn the_patch_targets_are_the_sections_a_patch_writes() {
+    let targets = patch_targets(
+        r#"{"ops": [
+            {"op": "set", "key": "metadata", "value": {"width": 640, "height": 360, "fps": 24}},
+            {"op": "set", "key": "busAudioEq", "value": {}},
+            {"op": "upsert", "in": "items", "composition": "c1", "value": {"id": "a"}},
+            {"op": "remove", "in": "compositions", "id": "c2"},
+            {"op": "upsert", "in": "compositions", "value": {"id": "c3"}}
+        ]}"#,
+    )
+    .unwrap();
+    let compositions = ["c1", "c2", "c3"].map(String::from).into();
+    assert_eq!(
+        targets,
+        PatchTargets {
+            metadata: true,
+            bus_audio_eq: true,
+            compositions,
+            ..PatchTargets::default()
+        }
+    );
+    let targets = patch_targets(
+        r#"{"ops": [{"op": "set", "key": "masterBusDb", "value": -3},
+            {"op": "set", "key": "audioBuses", "value": []}]}"#,
+    )
+    .unwrap();
+    let expected = PatchTargets {
+        master_bus_db: true,
+        root_timeline: true,
+        ..PatchTargets::default()
+    };
+    assert_eq!(targets, expected);
+    let targets =
+        patch_targets(r#"{"ops": [{"op": "upsert", "in": "items", "value": {"id": "a"}}]}"#);
+    let expected = PatchTargets {
+        root_timeline: true,
+        ..PatchTargets::default()
+    };
+    assert_eq!(targets.unwrap(), expected);
+    assert_eq!(patch_targets("{}").unwrap(), PatchTargets::default());
+    assert!(
+        patch_targets("{ops")
+            .unwrap_err()
+            .starts_with("invalid patch JSON: ")
+    );
 }
 
 #[test]

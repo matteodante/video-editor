@@ -493,7 +493,7 @@ pub fn apply_compat_json_patch(
 }
 
 /// The parts of the project a JSON patch writes, read before it is applied so the session can keep them for undo.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, PartialEq)]
 pub(crate) struct PatchTargets {
     pub(crate) metadata: bool,
     pub(crate) master_bus_db: bool,
