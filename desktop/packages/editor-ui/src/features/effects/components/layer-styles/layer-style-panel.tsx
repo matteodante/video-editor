@@ -23,11 +23,9 @@ import {
   LAYER_STYLE_KIND_LABELS,
   LAYER_STYLE_NUMBER_RANGES,
   LAYER_STYLE_POSITIONS,
-  applyLayerStyleUpdate,
   buildLayerStyleAnimatableProperty,
   getLayerStyleNumber,
   type LayerStyle,
-  type LayerStyleColorParam,
   type LayerStyleNumberParam,
   type LayerStylePosition,
 } from '@/types/layer-style'
@@ -81,14 +79,6 @@ export const LayerStylePanel = memo(function LayerStylePanel({
     [currentFrame, item, itemKeyframes, style],
   )
 
-  const handleColorChange = useCallback(
-    (param: LayerStyleColorParam, value: string) => {
-      if (applyLayerStyleUpdate(style, { [param]: value })[param] === style[param]) return
-      updateLayerStyle(item.id, style.id, { [param]: value })
-    },
-    [item.id, style],
-  )
-
   return (
     <div className="space-y-0" data-testid={`layer-style-${style.kind}`}>
       <div className={HEADER_CLASS}>
@@ -136,7 +126,7 @@ export const LayerStylePanel = memo(function LayerStylePanel({
                 <PropertyRow key={field.labelKey} label={label} className={rowClass}>
                   <ColorPicker
                     color={style[field.param]}
-                    onChange={(value) => handleColorChange(field.param, value)}
+                    onChange={(value) => updateLayerStyle(item.id, style.id, { [field.param]: value })}
                     label={label}
                     allowAlpha
                   />

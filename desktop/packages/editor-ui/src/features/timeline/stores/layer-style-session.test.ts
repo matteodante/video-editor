@@ -382,6 +382,27 @@ describe('layer style and time remap keyframe lanes', () => {
     expect(chokeLane?.keyframes.at(-1)).toMatchObject({ frame: 5, value: 100 })
   })
 
+  it("stores the picker's colours, opaque ones as six digits, and sends nothing for a colour already stored", async () => {
+    const { sent } = await openSession([
+      makeTimelineVideoItem({ id: 'v1', trackId: 't1', layerStyles: [createLayerStyle('bv-1', 'bevel')] }),
+    ])
+    const stored = () => useItemsStore.getState().itemById.v1?.layerStyles?.[0]
+
+    updateLayerStyle('v1', 'bv-1', { color: '#00FF00FF' })
+    updateLayerStyle('v1', 'bv-1', { secondaryColor: '#33669980' })
+    await useSessionStore.getState().flush()
+    expect(stored()).toMatchObject({ color: '#00ff00', secondaryColor: '#33669980' })
+    const commandsBefore = sent.length
+    const undoBefore = useSessionStore.getState().undoDepth
+
+    updateLayerStyle('v1', 'bv-1', { color: '#00ff00' })
+    updateLayerStyle('v1', 'bv-1', { color: '#00FF00FF' })
+    updateLayerStyle('v1', 'bv-1', { secondaryColor: '#33669980' })
+    await useSessionStore.getState().flush()
+    expect(sent.length).toBe(commandsBefore)
+    expect(useSessionStore.getState().undoDepth).toBe(undoBefore)
+  })
+
   it('keyframes a nested time edit when the timeRemap lane has keys, clamped to the composition', async () => {
     await openSession([compositionItem({ timeRemap: 0.5 })], [lane('comp-item', 'timeRemap')])
     const item = useItemsStore.getState().itemById['comp-item'] as CompositionItem
