@@ -31,6 +31,8 @@
  *        --machine-id=ID --machine-label=TEXT (override the detected ones)
  *        --x265-runs=N (default min(runs, 3): the CPU libx265 baseline takes minutes a run)
  *        --max-idle-load=PCT (default 5) --idle-attempts=N (default 40): the idle gate before each timed run
+ *        --working-format=float16|float32|both (default float16): the project working format of every workload; a
+ *        float32 row is the workload's id with `-fp32`, and `both` runs each workload in float16, then in float32
  */
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -174,7 +176,8 @@ const MEASUREMENT = {
   darwin: {
     wrapper: '/usr/bin/time -l',
     cpu: 'user+sys of the measured process and the children it waited for',
-    memory: 'maximum resident set size (ru_maxrss)',
+    memory:
+      'maximum resident set size (ru_maxrss); peakFootprintMb is the peak memory footprint (phys_footprint), which also counts the Metal buffers and textures the process owns',
   },
   win32: {
     wrapper: 'scripts/bench-wintime.py (Windows job object)',
@@ -270,6 +273,7 @@ function runTimedCommand(cmd, args, { env = cleanToolEnv(), timeoutMs = 300_000 
   let userCpuSec = null
   let sysCpuSec = null
   let peakRssMb = null
+  let peakFootprintMb = null
   let windowsTree = {}
 
   if (process.platform === 'win32') {
@@ -295,6 +299,10 @@ function runTimedCommand(cmd, args, { env = cleanToolEnv(), timeoutMs = 300_000 
     if (rssMatch) {
       peakRssMb = Number.parseInt(rssMatch[1], 10) / (1024 * 1024)
     }
+    const footprintMatch = stderr.match(/(\d+)\s+peak memory footprint/)
+    if (footprintMatch) {
+      peakFootprintMb = Number.parseInt(footprintMatch[1], 10) / (1024 * 1024)
+    }
   } else {
     const lastLine = (res.stdout || '').trim().split(/\r?\n/).pop() || ''
     if (lastLine.startsWith('{') && lastLine.includes('"userCpuSec"')) {
@@ -309,7 +317,7 @@ function runTimedCommand(cmd, args, { env = cleanToolEnv(), timeoutMs = 300_000 
     }
   }
 
-  return { wallSec, userCpuSec, sysCpuSec, peakRssMb, ...windowsTree, stdout: res.stdout || '', stderr }
+  return { wallSec, userCpuSec, sysCpuSec, peakRssMb, peakFootprintMb, ...windowsTree, stdout: res.stdout || '', stderr }
 }
 
 function probeMedia(filePath) {
@@ -744,6 +752,9 @@ async function main() {
   const runBaseline = hasFlag('--ffmpeg-baseline')
   const keepTmp = hasFlag('--keep-tmp')
   const mediaArg = argValue('--media=')
+  const workingFormatArg = argValue('--working-format=') || 'float16'
+  const workingFormats = { float16: ['float16'], float32: ['float32'], both: ['float16', 'float32'] }[workingFormatArg]
+  assert(workingFormats, `--working-format must be float16, float32 or both, not ${workingFormatArg}`)
   const machineId = machineIdentity()
   const outJsonArg = argValue('--out-json=')
   const outJsonPath =
@@ -879,8 +890,28 @@ async function main() {
       })
     }
 
+    // A float32 row is the same workload with the project's working format set to float32.
+    const rows = workloads.flatMap((w) =>
+      workingFormats.map((workingFormat) =>
+        workingFormat === 'float16'
+          ? { ...w, workingFormat }
+          : {
+              ...w,
+              workingFormat,
+              id: `${w.id}-fp32`,
+              title: `${w.title}, float32 working format`,
+              project: {
+                ...w.project,
+                id: `${w.project.id}-fp32`,
+                name: `${w.project.id}-fp32`,
+                metadata: { ...w.project.metadata, workingFormat },
+              },
+            },
+      ),
+    )
+
     const results = []
-    for (const w of workloads) {
+    for (const w of rows) {
       const payloadPath = path.join(tmpDir, `${w.id}-payload.json`)
       fs.writeFileSync(
         payloadPath,
@@ -927,6 +958,7 @@ async function main() {
       results.push({
         id: w.id,
         title: w.title,
+        workingFormat: w.workingFormat,
         frames: w.frames,
         clipSeconds: +(w.frames / FPS).toFixed(2),
         pixFmt: last.pixFmt,
@@ -938,6 +970,7 @@ async function main() {
         errors: 0,
         totalCpuSec: summarize(timed.map((r) => r.cpuSec)),
         peakRssMb: summarize([worker.peakRssMb]),
+        ...(worker.peakFootprintMb != null ? { peakFootprintMb: summarize([worker.peakFootprintMb]) } : {}),
         trials: timed.map((r) => ({
           wallMs: +r.wallMs.toFixed(0),
           fps: +r.fps.toFixed(2),
@@ -1022,7 +1055,8 @@ async function main() {
       `CPU ${l.cpuBusyPct}% busy${l.gpu ? `, GPU ${l.gpu.utilPct}% ${l.gpu.tempC} C ${l.gpu.pstate}, ${l.gpu.encoderSessions} NVENC sessions` : ''}`
     console.log(`Load before: ${loadText(machine.loadBefore)} | after: ${loadText(machine.loadAfter)}`)
     console.log(`Measured with ${MEASUREMENT.wrapper}; peak memory = ${MEASUREMENT.memory}`)
-    const usage = (r) => `cpu ${r.totalCpuSec?.median ?? 'n/a'} s, peak ${r.peakRssMb ? Math.round(r.peakRssMb.median) : 'n/a'} MB`
+    const usage = (r) =>
+      `cpu ${r.totalCpuSec?.median ?? 'n/a'} s, peak ${r.peakRssMb ? Math.round(r.peakRssMb.median) : 'n/a'} MB${r.peakFootprintMb ? `, footprint ${Math.round(r.peakFootprintMb.median)} MB` : ''}`
     for (const r of results) {
       console.log(
         `${r.id}: median ${r.fps.median} fps (${r.fps.min}-${r.fps.max} fps), wall ${r.wallMs.median} ms, ${r.realtimeRatio}x real-time, ${r.sizeMb} MB, ${r.pixFmt}, ${usage(r)}, errors=${r.errors} (n=${r.fps.runs})`,
