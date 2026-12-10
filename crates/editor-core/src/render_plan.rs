@@ -2712,7 +2712,9 @@ mod tests {
         assert_eq!(layer_hash(&unset, "a"), layer_hash(&unset_recolored, "a"));
     }
 
-    fn matte_project(matte: serde_json::Value, matte_color: &str, matte_from: i64) -> Project {
+    /// `matte` is the fill layer's `trackMatte` as its layer id and mode.
+    fn matte_project(matte: Option<(&str, &str)>, matte_color: &str, matte_from: i64) -> Project {
+        let matte = matte.map(|(layer, mode)| json!({"layerId": layer, "mode": mode}));
         let json = json!({
             "schemaVersion": SCHEMA_VERSION,
             "metadata": {"width": 320, "height": 180, "fps": 30},
@@ -2740,8 +2742,8 @@ mod tests {
         let fp = HashMap::new();
         let graph =
             |p: &Project| compile_render_graph(p, 5, (320, 180), 1, false, &fp).expect("graph");
-        let luma = json!({"layerId": "matte", "mode": "luma"});
-        let base = graph(&matte_project(luma.clone(), "#808080", 0));
+        let luma = Some(("matte", "luma"));
+        let base = graph(&matte_project(luma, "#808080", 0));
         assert!(base.validate().is_ok());
         let fill = base
             .nodes
@@ -2766,16 +2768,16 @@ mod tests {
             |n| matches!(&n.kind, RenderNodeKind::Layer { layer_id, .. } if layer_id == "matte")
         ));
         // The matte's pixels and the mode reach the layer's hash.
-        let recolored = graph(&matte_project(luma.clone(), "#ffffff", 0));
+        let recolored = graph(&matte_project(luma, "#ffffff", 0));
         assert_ne!(layer_hash(&base, "fill"), layer_hash(&recolored, "fill"));
         let inverted = graph(&matte_project(
-            json!({"layerId": "matte", "mode": "lumaInverted"}),
+            Some(("matte", "lumaInverted")),
             "#808080",
             0,
         ));
         assert_ne!(layer_hash(&base, "fill"), layer_hash(&inverted, "fill"));
         // Outside its time the matte is empty, whatever its colour.
-        let later = graph(&matte_project(luma.clone(), "#808080", 20));
+        let later = graph(&matte_project(luma, "#808080", 20));
         let later_recolored = graph(&matte_project(luma, "#ffffff", 20));
         assert_eq!(
             layer_hash(&later, "fill"),
@@ -2788,13 +2790,9 @@ mod tests {
                 .any(|n| matches!(&n.kind, RenderNodeKind::MatteSource { drawn: false, .. }))
         );
         // A matte naming no layer, or the layer itself, is no matte: the layer hashes as it does without one.
-        let none = graph(&matte_project(serde_json::Value::Null, "#808080", 0));
+        let none = graph(&matte_project(None, "#808080", 0));
         for orphan in ["gone", "fill"] {
-            let g = graph(&matte_project(
-                json!({"layerId": orphan, "mode": "alpha"}),
-                "#808080",
-                0,
-            ));
+            let g = graph(&matte_project(Some((orphan, "alpha")), "#808080", 0));
             assert_eq!(
                 layer_hash(&g, "fill"),
                 layer_hash(&none, "fill"),
@@ -2874,20 +2872,25 @@ mod tests {
     #[test]
     fn enabled_layer_styles_bake_the_layer_on_an_effect_canvas_and_disabled_ones_do_not() {
         let fp = HashMap::new();
-        let mut json: serde_json::Value =
-            serde_json::from_str(&five_layer_nested_project("T").to_json().unwrap()).unwrap();
-        let items = json["timeline"]["items"].as_array_mut().unwrap();
-        let star = items.iter_mut().find(|i| i["id"] == "badge-star").unwrap();
-        star["layerStyles"] = json!([{"id": "ds", "kind": "dropShadow", "enabled": false}]);
-        let off = Project::parse(&json.to_string()).unwrap();
-        let star = json["timeline"]["items"]
-            .as_array_mut()
-            .unwrap()
-            .iter_mut()
-            .find(|i| i["id"] == "badge-star")
-            .unwrap();
-        star["layerStyles"] = json!([{"id": "ds", "kind": "dropShadow", "enabled": true}]);
-        let on = Project::parse(&json.to_string()).unwrap();
+        let with_drop_shadow = |enabled: bool| {
+            let mut p = five_layer_nested_project("T");
+            let star = p
+                .timeline
+                .layers
+                .iter_mut()
+                .find(|l| l.id == "badge-star")
+                .unwrap();
+            star.layer_styles = vec![crate::project::LayerStyle {
+                enabled,
+                ..crate::project::LayerStyle::with_defaults(
+                    "ds",
+                    editor_types::layer::LayerStyleKind::DropShadow,
+                )
+            }];
+            p
+        };
+        let off = with_drop_shadow(false);
+        let on = with_drop_shadow(true);
         let effects_of = |p: &Project| {
             let g = compile_render_graph(p, 5, (640, 360), 1, false, &fp).expect("graph");
             g.nodes

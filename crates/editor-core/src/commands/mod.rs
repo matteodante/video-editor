@@ -13,9 +13,12 @@ use crate::transforms::{CropSettings, TransformProperties};
 use crate::transitions::Transition;
 use editor_types::property::PropertyId;
 
+pub use io::normalize_command_json;
+
 pub mod audio;
 pub mod composition;
 pub mod effects;
+mod io;
 pub mod keyframes;
 pub mod templates;
 pub mod timeline;
@@ -1214,9 +1217,9 @@ pub(crate) fn execute(
     Ok((inv, delta))
 }
 
-/// Normalize camelCase JSON command aliases (`itemId`, `splitFrame`, `patch`, etc.)
-/// into snake_case fields expected by [`Command`]'s serde schema.
-pub fn normalize_command_json(mut val: serde_json::Value) -> serde_json::Value {
+/// The camelCase aliases (`itemId`, `splitFrame`, ...) command JSON may use for the snake_case fields of
+/// [`Command`]'s serde schema; [`normalize_command_json`] renames them.
+pub(crate) fn command_field_aliases() -> &'static [(&'static str, &'static str)] {
     const FIELD_ALIASES: &[(&str, &str)] = &[
         ("compositionId", "composition_id"),
         ("itemId", "item_id"),
@@ -1249,23 +1252,7 @@ pub fn normalize_command_json(mut val: serde_json::Value) -> serde_json::Value {
         ("packageJson", "package_json"),
         ("workingFormat", "working_format"),
     ];
-    if let Some(obj) = val.as_object_mut() {
-        for (camel, snake) in FIELD_ALIASES {
-            if !obj.contains_key(*snake)
-                && let Some(v) = obj.remove(*camel)
-            {
-                obj.insert((*snake).to_owned(), v);
-            }
-        }
-        if obj.get("op").and_then(serde_json::Value::as_str) == Some("applyJsonPatch")
-            && !obj.contains_key("patch_json")
-            && let Some(patch_obj) = obj.remove("patch")
-            && let Ok(s) = serde_json::to_string(&patch_obj)
-        {
-            obj.insert("patch_json".into(), serde_json::Value::String(s));
-        }
-    }
-    val
+    FIELD_ALIASES
 }
 
 pub fn apply_compat_json_patch_preview(

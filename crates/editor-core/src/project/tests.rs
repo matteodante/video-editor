@@ -2,7 +2,7 @@ use super::*;
 use crate::lottie::LoopMode;
 use crate::text::{Font, HAlign, TextShadow, VAlign};
 
-fn project(items: &str, extra_timeline: &str) -> String {
+pub(super) fn project(items: &str, extra_timeline: &str) -> String {
     format!(
         r##"{{"schemaVersion": "2.1", "id": "p", "name": "p",
               "metadata": {{"width": 320, "height": 180, "fps": 24, "backgroundColor": "#202020"}},
@@ -183,20 +183,20 @@ fn the_ui_patch_that_sets_a_matte_a_mask_mode_and_an_expansion_lane_reaches_the_
         "shapeType": "ellipse", "fillColor": "#ffffff", "isMask": true,
         "transform": {"x": 0, "y": 0, "width": 100, "height": 60, "rotation": 0, "opacity": 1}}"##;
     let p = Project::parse(&project(&format!("{mask}, {fill}"), "")).unwrap();
-    let mut fill: serde_json::Value = serde_json::from_str(fill).unwrap();
-    fill["trackMatte"] = serde_json::json!({"layerId": "k", "mode": "lumaInverted"});
-    let mut mask: serde_json::Value = serde_json::from_str(mask).unwrap();
-    mask["maskMode"] = "difference".into();
-    mask["maskExpansion"] = 6.into();
-    let patch = serde_json::json!({"ops": [
-        {"op": "upsert", "in": "items", "value": fill},
-        {"op": "upsert", "in": "items", "value": mask},
+    let patch = r##"{"ops": [
+        {"op": "upsert", "in": "items", "value": {"id": "fill", "trackId": "track-1", "from": 0,
+            "durationInFrames": 48, "type": "image", "mediaId": "m",
+            "trackMatte": {"layerId": "k", "mode": "lumaInverted"}}},
+        {"op": "upsert", "in": "items", "value": {"id": "k", "trackId": "track-0", "from": 0,
+            "durationInFrames": 48, "type": "shape", "shapeType": "ellipse", "fillColor": "#ffffff",
+            "isMask": true, "maskMode": "difference", "maskExpansion": 6,
+            "transform": {"x": 0, "y": 0, "width": 100, "height": 60, "rotation": 0, "opacity": 1}}},
         {"op": "upsert", "in": "keyframes", "value": {"itemId": "k", "lanes": [
             {"property": "maskExpansion", "keyframes": [
                 {"id": "e0", "frame": 0, "value": -10, "easing": "linear"},
                 {"id": "e1", "frame": 20, "value": 30, "easing": "linear"}]}]}}
-    ]});
-    let (next, _) = io::apply_compat_json_patch(&p, None, &patch.to_string()).unwrap();
+    ]}"##;
+    let (next, _) = io::apply_compat_json_patch(&p, None, patch).unwrap();
     let layer = next.layers().iter().find(|l| l.id == "fill").unwrap();
     assert_eq!(
         layer.track_matte,
@@ -1902,84 +1902,6 @@ fn v21_perf_1000_frames_20_animated_properties() {
 }
 
 #[test]
-fn merge_non_engine_metadata_preserves_ui_fields_across_save() {
-    let prior_json = r##"{
-        "schemaVersion": "2.1",
-        "id": "real-proj-id",
-        "name": "Drone Edit",
-        "description": "UI notes preserved",
-        "createdAt": 1700000000000,
-        "updatedAt": 1700000001000,
-        "duration": 12.5,
-        "thumbnailId": "project:real-proj-id:cover",
-        "metadata": { "width": 1280, "height": 720, "fps": 30, "backgroundColor": "#000000" },
-        "media": { "m0": "clip.mp4" },
-        "timeline": {
-            "zoomLevel": 2.25,
-            "scrollPosition": 140,
-            "inPoint": 5,
-            "outPoint": 55,
-            "markers": [{ "id": "mk-1", "frame": 15, "label": "Drop", "color": "#ff00ff" }],
-            "tracks": [
-                { "id": "t-v1", "name": "V1", "kind": "video", "height": 84, "locked": true, "visible": true, "solo": false, "muted": false, "order": 0, "items": [] },
-                { "id": "t-a1", "name": "A1", "kind": "audio", "height": 64, "locked": false, "visible": true, "solo": false, "muted": false, "order": 1, "items": [] }
-            ],
-            "items": [
-                { "id": "c0", "trackId": "t-v1", "from": 0, "durationInFrames": 60, "type": "image", "mediaId": "m0", "label": "Hero Shot", "thumbnailUrl": "blob:thumb" }
-            ],
-            "transitions": [],
-            "keyframes": [],
-            "compositions": [
-                {
-                    "id": "comp-1",
-                    "name": "Title Comp",
-                    "editorKind": "composite-2d",
-                    "fps": 30,
-                    "width": 640,
-                    "height": 360,
-                    "durationInFrames": 30,
-                    "tracks": [{ "id": "ct-1", "name": "CV1", "kind": "video", "height": 72, "order": 0, "visible": true, "items": [] }],
-                    "items": [{ "id": "ci-1", "trackId": "ct-1", "from": 0, "durationInFrames": 30, "type": "shape", "shapeType": "rectangle", "label": "Box" }],
-                    "transitions": [],
-                    "keyframes": []
-                }
-            ]
-        }
-    }"##;
-
-    let prior_val: serde_json::Value = serde_json::from_str(prior_json).expect("prior json");
-    let project = Project::parse(prior_json).expect("parse");
-    let serialized = project.to_json().expect("serialize");
-    let mut out_val: serde_json::Value = serde_json::from_str(&serialized).expect("out json");
-    merge_non_engine_metadata(&mut out_val, &prior_val);
-
-    assert_eq!(out_val["id"], "real-proj-id");
-    assert_eq!(out_val["name"], "Drone Edit");
-    assert_eq!(out_val["description"], "UI notes preserved");
-    assert_eq!(out_val["createdAt"], 1700000000000i64);
-    assert_eq!(out_val["thumbnailId"], "project:real-proj-id:cover");
-    assert_eq!(out_val["timeline"]["zoomLevel"], 2.25);
-    assert_eq!(out_val["timeline"]["markers"][0]["label"], "Drop");
-    assert_eq!(out_val["timeline"]["tracks"][0]["name"], "V1");
-    assert_eq!(out_val["timeline"]["tracks"][0]["height"], 84);
-    assert_eq!(out_val["timeline"]["tracks"][1]["kind"], "audio");
-    assert_eq!(out_val["timeline"]["items"][0]["label"], "Hero Shot");
-    assert_eq!(out_val["timeline"]["compositions"][0]["name"], "Title Comp");
-    assert_eq!(
-        out_val["timeline"]["compositions"][0]["editorKind"],
-        "composite-2d"
-    );
-    assert_eq!(
-        out_val["timeline"]["compositions"][0]["tracks"][0]["name"],
-        "CV1"
-    );
-    assert_eq!(
-        out_val["timeline"]["compositions"][0]["items"][0]["label"],
-        "Box"
-    );
-}
-
-#[test]
 fn project_for_viewport_promotes_subcomposition_without_mutating_root() {
     let raw = r##"{
         "schemaVersion": "2.1",
@@ -2150,31 +2072,6 @@ fn mixer_routing_buses_and_channel_maps_survive_a_round_trip() {
 }
 
 #[test]
-fn engine_owned_mixer_keys_are_not_merged_back_from_a_prior_document() {
-    let json = project(
-        "",
-        r#", "audioBuses": [{"id": "b", "name": "B", "volume": 0}]"#,
-    )
-    .replace(
-        r#""order": 0, "items": []}"#,
-        r#""order": 0, "items": [], "pan": 0.5, "outputBusId": "b", "uiColor": "red"}"#,
-    );
-    let prior: serde_json::Value = serde_json::from_str(&json).unwrap();
-    let mut p = Project::parse(&json).unwrap();
-    p.timeline.tracks[0].routing = Default::default();
-    p.timeline.audio_buses.clear();
-    let mut out: serde_json::Value = serde_json::from_str(&p.to_json().unwrap()).unwrap();
-    crate::project::io::merge_non_engine_metadata(&mut out, &prior);
-    let track = &out["timeline"]["tracks"][0];
-    assert!(
-        track.get("pan").is_none() && track.get("outputBusId").is_none(),
-        "{track}"
-    );
-    assert_eq!(track["uiColor"], "red", "UI keys still merge");
-    assert!(out["timeline"].get("audioBuses").is_none());
-}
-
-#[test]
 fn routing_that_cannot_be_honoured_is_a_warning() {
     let json = project(
         "",
@@ -2213,17 +2110,10 @@ fn the_working_format_round_trips_and_stays_the_engines() {
     let p = Project::parse(&float32).unwrap();
     assert!(p.warnings.is_empty(), "{:?}", p.warnings);
     assert_eq!(p.working_format, WorkingFormat::Float32);
-    let written: serde_json::Value = serde_json::from_str(&p.to_json().unwrap()).unwrap();
-    assert_eq!(written["metadata"]["workingFormat"], "float32");
     assert_eq!(Project::parse(&p.to_json().unwrap()).unwrap(), p);
 
     let default = Project::parse(&project("", "")).unwrap();
     assert_eq!(default.working_format, WorkingFormat::Float16);
-    let written: serde_json::Value = serde_json::from_str(&default.to_json().unwrap()).unwrap();
-    assert!(
-        written["metadata"].get("workingFormat").is_none(),
-        "the default is not written, so float16 documents keep their bytes"
-    );
 
     let bad = project("", "").replace(
         r##""backgroundColor": "#202020""##,
@@ -2248,12 +2138,6 @@ fn the_working_format_round_trips_and_stays_the_engines() {
         "value": {"width": 640, "height": 360, "fps": 24, "workingFormat": "float32"}}]}"##;
     let (patched, _) = io::apply_compat_json_patch(&default, None, sneaky).unwrap();
     assert_eq!(patched.working_format, WorkingFormat::Float16);
-
-    // A prior document's `workingFormat` does not come back once the engine wrote float16.
-    let prior: serde_json::Value = serde_json::from_str(&float32).unwrap();
-    let mut out: serde_json::Value = serde_json::from_str(&default.to_json().unwrap()).unwrap();
-    merge_non_engine_metadata(&mut out, &prior);
-    assert!(out["metadata"].get("workingFormat").is_none(), "{out}");
 
     // The preview's RAM cache keys frames on the working format, so switching it redraws them; float16 keeps the
     // keys it had.
