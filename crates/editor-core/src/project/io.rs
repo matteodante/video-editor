@@ -5,7 +5,8 @@ use super::{
         AdjustmentLayer, AudioItem, AutoOrientMode, ClipLook, Composition, Content, Controller,
         EmbeddedAudio, Item, Layer, LayerStyle, LivePreview, MaskBooleanMode, MaskLayer,
         MaskShapeKind, MaskVertex, MetadataValue, MotionBlurSpec, Project, ShadowPiece,
-        ShadowRange, StabilizationSettings, Timeline, Track, Transform3D, TriangleDirection,
+        ShadowRange, StabilizationSettings, Timeline, Track, TrackMatte, TrackMatteMode,
+        Transform3D, TriangleDirection,
     },
 };
 use crate::audio::mixer::{AudioBus, AudioSend, Automation, Routing};
@@ -225,6 +226,7 @@ const ITEM_KEYS: &[&str] = &[
     "cornerPin",
     "livePreview",
     "metadata",
+    "trackMatte",
 ];
 
 const COMPOSITION_ITEM_KEYS: &[&str] = &[
@@ -3834,8 +3836,31 @@ fn item(value: &Value, _nested: bool, warnings: &mut Vec<String>) -> Result<Item
         fade_in_seconds,
         fade_out_seconds,
         metadata: opt_metadata(map),
+        track_matte: parse_track_matte(map, &what)?,
         id,
     })))
+}
+
+/// The item's `trackMatte` (absent or `null`: none). Any `layerId` is kept: a name that is no layer of the composition
+/// (or the layer itself) shows the layer with no matte.
+fn parse_track_matte(
+    map: &Map<String, Value>,
+    what: &str,
+) -> Result<Option<TrackMatte>, ProjectError> {
+    let Some(v) = map.get("trackMatte").filter(|v| !v.is_null()) else {
+        return Ok(None);
+    };
+    let mwhat = format!("{what}'s trackMatte");
+    let m = object(v, &mwhat)?;
+    let layer_id = string(m, "layerId", &mwhat)?.to_string();
+    let mode = match m.get("mode") {
+        None | Some(Value::Null) => TrackMatteMode::Alpha,
+        Some(v) => v
+            .as_str()
+            .and_then(TrackMatteMode::from_str_id)
+            .ok_or_else(|| refuse(format!("{mwhat} has unknown `mode: {v}`")))?,
+    };
+    Ok(Some(TrackMatte { layer_id, mode }))
 }
 
 fn track(value: &Value, warnings: &mut Vec<String>) -> Result<Track, ProjectError> {
@@ -4876,6 +4901,12 @@ fn layer_to_value(l: &Layer) -> Value {
     if let Some(meta) = &l.metadata {
         m.insert("metadata".into(), metadata_to_value(meta));
     }
+    if let Some(tm) = &l.track_matte {
+        m.insert(
+            "trackMatte".into(),
+            json!({ "layerId": tm.layer_id, "mode": tm.mode.as_str() }),
+        );
+    }
     match &l.content {
         Content::Null => {
             m.insert("type".into(), Value::String("null".into()));
@@ -5360,7 +5391,7 @@ fn timeline_to_value(
         );
         mm.insert("maskExpansion".into(), json!(mask.expansion));
         mm.insert("maskInvert".into(), Value::Bool(mask.invert));
-        mm.insert("maskOpacity".into(), json!(mask.opacity));
+        mm.insert("maskOpacity".into(), json!(mask.opacity * 100.0));
         mm.insert("maskFeather".into(), json!(mask.feather));
         mm.insert("cornerRadius".into(), json!(mask.corner_radius));
         shape_kind_fields(&mut mm, &mask.shape);

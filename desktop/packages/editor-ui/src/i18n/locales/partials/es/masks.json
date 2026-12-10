@@ -1,0 +1,38 @@
+{
+  "masks": {
+    "mode": "Modo de máscara",
+    "modes": {
+      "add": "Sumar",
+      "subtract": "Restar",
+      "intersect": "Intersección",
+      "difference": "Diferencia"
+    },
+    "expansion": "Expansión de máscara",
+    "trackMatte": {
+      "title": "Mate de seguimiento",
+      "layer": "Capa de mate",
+      "none": "Ninguna",
+      "mode": "Modo de mate",
+      "modes": {
+        "alpha": "Mate alfa",
+        "alphaInverted": "Mate alfa invertido",
+        "luma": "Mate de luminancia",
+        "lumaInverted": "Mate de luminancia invertido"
+      },
+      "hints": {
+        "alpha": "Muestra esta capa solo donde la capa de mate es opaca. La propia capa de mate se oculta.",
+        "alphaInverted": "Muestra esta capa solo donde la capa de mate es transparente. La propia capa de mate se oculta.",
+        "luma": "Muestra esta capa solo donde la capa de mate es clara. La propia capa de mate se oculta.",
+        "lumaInverted": "Muestra esta capa solo donde la capa de mate es oscura. La propia capa de mate se oculta."
+      }
+    }
+  },
+  "keyframes": {
+    "properties": {
+      "maskExpansion": "Expansión de máscara"
+    },
+    "groups": {
+      "mask": "Máscara"
+    }
+  }
+}

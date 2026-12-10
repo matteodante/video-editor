@@ -1,6 +1,7 @@
 use crate::compositing::Picture;
+use crate::compositing::masks::MaskRaster;
 use crate::pool::TexturePool;
-use editor_types::compose::{MaskCoverage, MaskSet, MaskShape};
+use editor_types::compose::MaskSet;
 use editor_types::text::{PathVerb, Shadow, StrokeCap, StrokeJoin, TextDraw, TextPaint, TextShape};
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -254,28 +255,6 @@ fn fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 }
 ";
 
-const MASK_COMBINE_WGSL: &str = r"
-struct Combine {
-    params: vec4<f32>,
-}
-@group(0) @binding(0) var mask_cov: texture_2d<f32>;
-@group(0) @binding(1) var prev_product: texture_2d<f32>;
-@group(0) @binding(2) var<uniform> combine: Combine;
-
-@fragment
-fn fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
-    let here = vec2<i32>(position.xy);
-    let raw = textureLoad(mask_cov, here, 0);
-    var c = select(raw.r, raw.a, combine.params.z > 0.5);
-    if (combine.params.x > 0.5) {
-        c = 1.0 - c;
-    }
-    c *= combine.params.y;
-    let prev = textureLoad(prev_product, here, 0).r;
-    return vec4<f32>(prev * c, 0.0, 0.0, 1.0);
-}
-";
-
 struct Vello {
     renderer: vello_gpu::Renderer,
     resources: vello_gpu::Resources,
@@ -297,7 +276,7 @@ pub struct TextPainter {
     straighten: Pass,
     blur: Pass,
     lay: Pass,
-    mask_combine: Pass,
+    masks: MaskRaster,
     pool: TexturePool,
     vello: Option<Vello>,
     depths: Vec<((u16, u16), wgpu::TextureView)>,
@@ -516,67 +495,6 @@ impl TextPainter {
             dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
             operation: wgpu::BlendOperation::Add,
         };
-        let tex_entry = |binding: u32| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Texture {
-                sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                view_dimension: wgpu::TextureViewDimension::D2,
-                multisampled: false,
-            },
-            count: None,
-        };
-        let buf_entry = |binding: u32| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
-                has_dynamic_offset: false,
-                min_binding_size: None,
-            },
-            count: None,
-        };
-        let mask_combine_layout =
-            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("mask combine"),
-                entries: &[tex_entry(0), tex_entry(1), buf_entry(2)],
-            });
-        let mask_combine_mod = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("mask combine"),
-            source: wgpu::ShaderSource::Wgsl(
-                format!("{FULLSCREEN_WGSL}{MASK_COMBINE_WGSL}").into(),
-            ),
-        });
-        let mask_combine_pipe_layout =
-            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("mask combine"),
-                bind_group_layouts: &[Some(&mask_combine_layout)],
-                immediate_size: 0,
-            });
-        let mask_combine = Pass {
-            layout: mask_combine_layout,
-            pipeline: device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("mask combine"),
-                layout: Some(&mask_combine_pipe_layout),
-                vertex: wgpu::VertexState {
-                    module: &mask_combine_mod,
-                    entry_point: Some("vs"),
-                    compilation_options: Default::default(),
-                    buffers: &[],
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &mask_combine_mod,
-                    entry_point: Some("fs"),
-                    compilation_options: Default::default(),
-                    targets: &[Some(plain(wgpu::TextureFormat::R32Float))],
-                }),
-                primitive: Default::default(),
-                depth_stencil: None,
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            }),
-        };
         Self {
             format,
             straighten: pass("text straighten", STRAIGHTEN_WGSL, false, plain(format)),
@@ -599,7 +517,7 @@ impl TextPainter {
                     write_mask: wgpu::ColorWrites::ALL,
                 },
             ),
-            mask_combine,
+            masks: MaskRaster::new(device),
             pool,
             vello: None,
             depths: Vec::new(),
@@ -1036,6 +954,8 @@ impl TextPainter {
         Ok(out)
     }
 
+    /// The combined coverage of the masks of `masks` the layer pass does not cut inline ([`MaskRaster`]), at canvas
+    /// `size`, cached; `None` when it cuts them all.
     pub fn rasterize_masks(
         &mut self,
         device: &wgpu::Device,
@@ -1043,283 +963,23 @@ impl TextPainter {
         masks: &MaskSet,
         (width, height): (u32, u32),
     ) -> Result<Option<Picture>, String> {
-        let active = &masks.masks[..masks.count as usize];
-        let complex: Vec<&MaskShape> = active
-            .iter()
-            .filter(|m| {
-                !matches!(m.coverage, MaskCoverage::Rect | MaskCoverage::FillRect)
-                    || m.feather > 0.0
-            })
-            .collect();
-        if complex.is_empty() || width == 0 || height == 0 {
+        if !masks.rasterized() || width == 0 || height == 0 {
             return Ok(None);
         }
-
-        let mut h = DefaultHasher::new();
-        0x4D41_534Bu32.hash(&mut h);
-        width.hash(&mut h);
-        height.hash(&mut h);
-        complex.len().hash(&mut h);
-        for m in &complex {
-            let tag = match m.coverage {
-                MaskCoverage::Rect => 0u8,
-                MaskCoverage::Outline => 1,
-                MaskCoverage::FillRect => 2,
-                MaskCoverage::FillOutline => 3,
-            };
-            tag.hash(&mut h);
-            m.invert.hash(&mut h);
-            hash_f32(m.opacity, &mut h);
-            hash_f32(m.feather, &mut h);
-            for v in m.rect {
-                hash_f32(v, &mut h);
-            }
-            let first = m.outline[0] as usize;
-            let count = m.outline[1] as usize;
-            let segs = masks.segments.get(first..first + count).unwrap_or(&[]);
-            segs.len().hash(&mut h);
-            for s in segs {
-                for v in *s {
-                    hash_f32(v, &mut h);
-                }
-            }
-        }
-        let key = h.finish();
+        let key = crate::compositing::masks::key(masks, (width, height));
         if let Some(cached) = self.cache_get(key) {
             return Ok(Some(cached));
         }
-
-        let size = (
-            u16::try_from(width).map_err(|_| format!("a mask canvas {width} wide"))?,
-            u16::try_from(height).map_err(|_| format!("a mask canvas {height} high"))?,
-        );
-        let qsize = (quantize_64(size.0), quantize_64(size.1));
-        let qdim = (u32::from(qsize.0), u32::from(qsize.1));
-        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
-        let product_usage = usage | wgpu::TextureUsages::COPY_SRC;
-        let products = [
-            self.pool.take(
-                device,
-                "mask product a",
-                (width, height),
-                wgpu::TextureFormat::R32Float,
-                product_usage,
-            ),
-            self.pool.take(
-                device,
-                "mask product b",
-                (width, height),
-                wgpu::TextureFormat::R32Float,
-                product_usage,
-            ),
-        ];
-        {
-            let mut enc = device.create_command_encoder(&Default::default());
-            enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("mask product init"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: products[0].view(),
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::WHITE),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            queue.submit([enc.finish()]);
+        let mut encoder = device.create_command_encoder(&Default::default());
+        let picture = self
+            .masks
+            .encode(device, &mut encoder, &self.pool, masks, (width, height));
+        queue.submit([encoder.finish()]);
+        if let Some(picture) = &picture {
+            let bytes = (width as usize) * (height as usize) * 4;
+            self.cache_insert(key, bytes, picture.clone());
         }
-
-        let mut cur = 0usize;
-        for m in &complex {
-            let mut bz = BezPath::new();
-            let first = m.outline[0] as usize;
-            let count = m.outline[1] as usize;
-            if count > 0
-                && let Some(segs) = masks.segments.get(first..first + count)
-            {
-                let mut cursor: Option<[f32; 2]> = None;
-                for &[ax, ay, bx, by] in segs {
-                    if cursor != Some([ax, ay]) {
-                        if cursor.is_some() {
-                            bz.close_path();
-                        }
-                        bz.move_to((f64::from(ax), f64::from(ay)));
-                    }
-                    bz.line_to((f64::from(bx), f64::from(by)));
-                    cursor = Some([bx, by]);
-                }
-                bz.close_path();
-            } else if matches!(m.coverage, MaskCoverage::Rect | MaskCoverage::FillRect) {
-                let [l, t, r, b] = m.rect;
-                if r > l && b > t {
-                    bz = Rect::new(f64::from(l), f64::from(t), f64::from(r), f64::from(b))
-                        .to_path(0.0);
-                }
-            }
-
-            let cov = self.pool.take(
-                device,
-                "mask coverage",
-                qdim,
-                wgpu::TextureFormat::Rgba8Unorm,
-                usage,
-            );
-            let mut scene = vello_gpu::Scene::new(qsize.0, qsize.1);
-            scene.set_fill_rule(Fill::NonZero);
-            scene.set_paint(color([1.0, 1.0, 1.0, 1.0]));
-            scene.fill_path(&bz);
-            self.render(device, queue, &scene, qsize, cov.view(), true)?;
-
-            let mut encoder = device.create_command_encoder(&Default::default());
-            let mut keep_ping = None;
-            let (mask_view, use_alpha) = if m.feather > 0.0 {
-                let ping = [
-                    self.pool.take(
-                        device,
-                        "mask blur a",
-                        qdim,
-                        wgpu::TextureFormat::R32Float,
-                        usage,
-                    ),
-                    self.pool.take(
-                        device,
-                        "mask blur b",
-                        qdim,
-                        wgpu::TextureFormat::R32Float,
-                        usage,
-                    ),
-                ];
-                let sigma = m.feather.max(0.01);
-                let radius = (3.0 * sigma).ceil();
-                let u_x = Self::uniform(
-                    device,
-                    queue,
-                    &[
-                        0.0,
-                        0.0,
-                        sigma,
-                        radius,
-                        1.0,
-                        width as f32,
-                        height as f32,
-                        1.0,
-                    ],
-                );
-                let u_y = Self::uniform(
-                    device,
-                    queue,
-                    &[
-                        1.0,
-                        0.0,
-                        sigma,
-                        radius,
-                        0.0,
-                        width as f32,
-                        height as f32,
-                        1.0,
-                    ],
-                );
-                Self::fullscreen(
-                    device,
-                    &mut encoder,
-                    &self.blur,
-                    cov.view(),
-                    Some(&u_x),
-                    ping[0].view(),
-                    wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                );
-                Self::fullscreen(
-                    device,
-                    &mut encoder,
-                    &self.blur,
-                    ping[0].view(),
-                    Some(&u_y),
-                    ping[1].view(),
-                    wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                );
-                let blurred_view = ping[1].view().clone();
-                keep_ping = Some(ping);
-                (blurred_view, 0.0f32)
-            } else {
-                (cov.view().clone(), 1.0f32)
-            };
-
-            let opacity = if matches!(
-                m.coverage,
-                MaskCoverage::FillRect | MaskCoverage::FillOutline
-            ) {
-                m.opacity
-            } else {
-                1.0
-            };
-            let combine_buf = Self::uniform(
-                device,
-                queue,
-                &[
-                    if m.invert { 1.0 } else { 0.0 },
-                    opacity,
-                    use_alpha,
-                    0.0,
-                    0.0,
-                    0.0,
-                    0.0,
-                    0.0,
-                ],
-            );
-            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("mask combine"),
-                layout: &self.mask_combine.layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(&mask_view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::TextureView(products[cur].view()),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: combine_buf.as_entire_binding(),
-                    },
-                ],
-            });
-            let mut rp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("mask combine"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: products[1 - cur].view(),
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            rp.set_pipeline(&self.mask_combine.pipeline);
-            rp.set_bind_group(0, &group, &[]);
-            rp.draw(0..3, 0..1);
-            drop(rp);
-            queue.submit([encoder.finish()]);
-            drop(keep_ping);
-            cur = 1 - cur;
-        }
-
-        let [pa, pb] = products;
-        let final_tex = if cur == 0 { pa } else { pb };
-        let pic = Picture::from_pooled(final_tex);
-        let bytes = (width as usize) * (height as usize) * 4;
-        self.cache_insert(key, bytes, pic.clone());
-        Ok(Some(pic))
+        Ok(picture)
     }
 }
 
@@ -1327,6 +987,7 @@ impl TextPainter {
 mod tests {
     use super::*;
     use crate::device::Gpu;
+    use editor_types::compose::{MaskCoverage, MaskShape};
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -1419,6 +1080,7 @@ mod tests {
                     invert: false,
                     opacity: 0.85,
                     feather: 3.0,
+                    ..Default::default()
                 };
                 m
             },
@@ -1487,6 +1149,7 @@ mod tests {
                     invert: true,
                     opacity: 0.9,
                     feather: 3.0,
+                    ..Default::default()
                 }; editor_types::compose::MAX_MASKS];
                 m[1..].fill(MaskShape::default());
                 m
@@ -1689,6 +1352,7 @@ mod tests {
                     invert: false,
                     opacity: 1.0,
                     feather: 10.0,
+                    ..Default::default()
                 };
                 m
             },
@@ -1723,6 +1387,7 @@ mod tests {
                     invert: false,
                     opacity: 1.0,
                     feather: 10.0,
+                    ..Default::default()
                 };
                 m
             },

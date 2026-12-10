@@ -13,6 +13,8 @@ interface PropertySliderControlProps extends Omit<SliderInputProps, 'className'>
     itemIds: string[]
     property: AnimatableProperty
     currentValue: number
+    /** Each item's own value, for a multi-selection whose values differ. */
+    currentValuesByItemId?: Readonly<Record<string, number>>
     disabled?: boolean
   }
   onReset?: () => void
@@ -34,6 +36,7 @@ export function PropertySliderControl({
           itemIds={keyframe.itemIds}
           property={keyframe.property}
           currentValue={keyframe.currentValue}
+          currentValuesByItemId={keyframe.currentValuesByItemId}
           disabled={keyframe.disabled}
         />
       )}

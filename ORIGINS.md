@@ -66,6 +66,7 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `crates/editor-engine/src/render_graph/styles.rs` | `v2` | a layer's effects and styles finished on a canvas-size picture, styles after effects and masks, before the blend mode |
 | `crates/editor-engine/src/render_graph/layer_inputs.rs` | `v2` | cross-layer effect sources drawn on the owner's canvas, with a guard against cycles |
 | `crates/editor-engine/src/render_graph/precomp.rs` | `v2` | the open nested scenes, each with its instance's canvas |
+| `crates/editor-engine/src/render_graph/matte.rs` | `v2` | track mattes: the matte layer drawn alone on the canvas as a cached graph node, the layer shown through its alpha or luma before its effects and styles |
 | `crates/editor-engine/tests/layer_styles_perf.rs` | `v2` | GPU time Drop Shadow, Outer Glow and a cross-layer Displacement Map add to a 4K frame (ignored; run alone) |
 | `crates/editor-engine/tests/visual_golden.rs` | `v2` | cross-GPU SSIM + pixel-delta visual regression suite (`tests/goldens/*.png`) |
 | `crates/editor-engine/tests/goldens/` | `v2` | deterministic `256x144` golden PNG fixtures for `visual_golden` and the `audio_mix.json` mixer fingerprint for `audio_mix_golden` |
@@ -83,6 +84,8 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `crates/editor-gpu/src/effects/blur.rs` | `0.1.11` | `studio/src/studio/motion-blur/vector-stage.ts` |
 | `crates/editor-gpu/src/compositing/` | `v2` | the compositor is new; its rules were read from 0.1.11's output with scenes it draws (`v2/gates/c1-layer/scenes.mjs`) |
 | `crates/editor-gpu/src/compositing/blend.rs` | `freecut` | `studio/src/infrastructure/gpu-shared/blend-modes.ts` (the WGSL unchanged) |
+| `crates/editor-gpu/src/compositing/masks.rs` | `v2` | mask rasterization: signed distance to each shape's nonzero boundary over 32 px tiles, expansion as a distance offset, separable Gaussian feather, Add/Subtract/Intersect/Difference combined top to bottom on plain coverage; with an `f64` CPU oracle for its tests |
+| `crates/editor-gpu/src/compositing/matte.rs` | `v2` | the track matte pass: a canvas-size layer's alpha scaled by its matte's alpha or Rec. 709 luma, as is or inverted |
 | `crates/editor-gpu/src/effects/wgsl/` | `0.1.11` | the WGSL of 0.1.11's flow and blur, unchanged (`v2/tools/extract-wgsl.ts`) |
 | `crates/editor-gpu/src/transitions/wgsl/` | `freecut` | `studio/src/infrastructure/gpu-transitions/` (each module as its pipeline assembles it, written by `v2/tools/transition-fixture.mjs wgsl`) |
 | `crates/editor-gpu/src/transitions/wgsl/fade.wgsl` | `0.1.11` | the fade as DroneClean changed it on 20 Nov 2026 (the outgoing clip grows instead of shrinking) |
@@ -125,7 +128,7 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `desktop/packages/editor-ui/src/features/timeline/stores/layer-style-session.test.ts` | `v2` | Vitest specs for layer style and time remap session commands and projection round trips |
 | `desktop/packages/editor-ui/src/infrastructure/gpu-effects/effects/cross-layer.ts` | `v2` | Displacement Map, Set Matte, Compound Blur, and Calculations definitions whose catalog tiles stand a procedural map in for the `layer` input |
 | `desktop/packages/editor-ui/src/infrastructure/gpu-effects/effects/cross-layer.test.ts` | `v2` | Vitest specs for the cross-layer effect defaults, options, and uniform packing |
-| `desktop/packages/editor-ui/src/features/effects/utils/layer-picker.ts` | `v2` | options and select-value mapping for the `layer` effect param |
+| `desktop/packages/editor-ui/src/features/effects/utils/layer-picker.ts` | `v2` | options and select-value mapping for the `layer` effect param and the Track Matte layer picker |
 | `desktop/packages/editor-ui/src/features/effects/utils/layer-picker.test.ts` | `v2` | Vitest specs for the `layer` param picker |
 | `desktop/packages/editor-ui/src/features/effects/utils/effect-i18n.test.ts` | `v2` | Vitest specs for scoped effect labels and cross-layer effect locale completeness |
 | `desktop/packages/editor-ui/src/features/effects/components/layer-styles/` | `v2` | Layer Styles section: add menu of absent kinds, per-style switch, remove, colour, position and keyframable number rows, with render and locale specs |
@@ -137,6 +140,9 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/time-remap-section.test.tsx` | `v2` | Vitest render specs for the Time Remap section |
 | `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/time-remap-utils.ts` | `v2` | nested time at the playhead, clamping, and time remap commits |
 | `desktop/packages/editor-ui/src/features/editor/components/properties-sidebar/clip-panel/time-remap-utils.test.ts` | `v2` | Vitest specs for nested time with speed, source start, and differing frame rates |
+| `desktop/packages/editor-ui/src/features/editor/components/masks/` | `v2` | Mask Mode select and keyframable Mask Expansion slider for mask shapes, Track Matte section (matte layer picker and mode), their session edits, with render, session and locale specs |
+| `desktop/packages/editor-ui/src/shared/projects/migrations/legacy-mask-mode.test.ts` | `v2` | Vitest specs for the legacy-project upgrade that keeps modeless masks intersecting |
+| `desktop/packages/editor-ui/src/features/keyframes/utils/mask-expansion-property.test.ts` | `v2` | Vitest specs for the mask-only Mask Expansion lane: base value, range, dopesheet group and label |
 | `desktop/packages/editor-ui/src/i18n/test-locale-trees.ts` | `v2` | merged locale trees and no-fallback translators for per-language test checks |
 | `desktop/packages/editor-ui/src/features/editor/components/session-recovery-dialog.tsx` | `v2` | crash-recovery prompt over `HostBridge.session` journal status |
 | `desktop/packages/editor-ui/src/extensions.tsx` | `v2` | |
@@ -164,6 +170,16 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `desktop/packages/editor-ui/src/i18n/locales/partials/pt-BR/audio-mixer.json` | `v2` | audio mixer strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/tr/audio-mixer.json` | `v2` | audio mixer strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/zh/audio-mixer.json` | `v2` | audio mixer strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/de/masks.json` | `v2` | mask mode, mask expansion and track matte strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/en/masks.json` | `v2` | mask mode, mask expansion and track matte strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/es/masks.json` | `v2` | mask mode, mask expansion and track matte strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/fr/masks.json` | `v2` | mask mode, mask expansion and track matte strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/it/masks.json` | `v2` | mask mode, mask expansion and track matte strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ja/masks.json` | `v2` | mask mode, mask expansion and track matte strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/ko/masks.json` | `v2` | mask mode, mask expansion and track matte strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/pt-BR/masks.json` | `v2` | mask mode, mask expansion and track matte strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/tr/masks.json` | `v2` | mask mode, mask expansion and track matte strings |
+| `desktop/packages/editor-ui/src/i18n/locales/partials/zh/masks.json` | `v2` | mask mode, mask expansion and track matte strings |
 | `desktop/packages/editor-ui/src/infrastructure/side-work/` | `0.1.11` | `studio/src/studio/side-work/` |
 | `desktop/packages/editor-ui/src/studio/` | `0.1.11` | DroneClean Studio 0.1.11's generic core modules (`agent`, `beats`, `color`, `desktop`, `export`, `export-file`, `feature-switches.ts`, `fonts`, `licenses`, `looks`, `motion-blur`, `presets/{batch-update,drone-model}`, `preview`, `sdk`, `smooth-edit`, `speed`, `subclips`, `time`, `transcription`), `AGPL-3.0-or-later` / Commercial in v2 |
 | `scripts/` | `v2` | |

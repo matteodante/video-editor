@@ -113,12 +113,12 @@ fn collect_project_media_fingerprints(
     cache.media_fingerprints_for(&paths)
 }
 
-struct ExecContext<'d, 'a, 'k, 'g> {
-    drawer: &'d FrameDrawer<'a, 'k>,
-    graph: &'g RenderGraph,
+pub(super) struct ExecContext<'d, 'a, 'k, 'g> {
+    pub(super) drawer: &'d FrameDrawer<'a, 'k>,
+    pub(super) graph: &'g RenderGraph,
     root_size: (u32, u32),
-    omit_guide_layers: bool,
-    diag: &'g mut RenderGraphDiagnostics,
+    pub(super) omit_guide_layers: bool,
+    pub(super) diag: &'g mut RenderGraphDiagnostics,
     memo: HashMap<RenderNodeId, Vec<(LayerPlacement, Source)>>,
     draws_cache: HashMap<(Option<String>, i64), Vec<Draw<'a>>>,
     nested: NestedScenes<'a>,
@@ -186,16 +186,16 @@ fn store_cached_node(
 }
 
 impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
-    fn scene_for_comp(&self, comp_id: Option<&str>) -> Result<Scene<'a>, String> {
+    pub(super) fn scene_for_comp(&self, comp_id: Option<&str>) -> Result<Scene<'a>, String> {
         self.nested
             .scene(self.drawer.project, comp_id, self.root_size)
     }
 
-    fn lookup_cached(&mut self, hash: ContentHash) -> Option<Picture> {
+    pub(super) fn lookup_cached(&mut self, hash: ContentHash) -> Option<Picture> {
         lookup_cached_node(self.drawer, self.diag, hash)
     }
 
-    fn store_cached(
+    pub(super) fn store_cached(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         hash: ContentHash,
@@ -244,7 +244,7 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
             .collect()
     }
 
-    fn eval_raw(
+    pub(super) fn eval_raw(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
         node_id: RenderNodeId,
@@ -303,6 +303,7 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
                 *frame,
                 *subcomp_root,
                 *has_effects,
+                self.matte_of(&node.deps),
             )?,
             RenderNodeKind::Transition {
                 comp_id,
@@ -315,6 +316,21 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
             RenderNodeKind::Output { .. } => {
                 return Err("nested Output must be evaluated through eval_subcomp_picture".into());
             }
+            RenderNodeKind::MatteSource {
+                comp_id,
+                layer_id,
+                frame,
+                subcomp_root,
+                drawn,
+            } => self.eval_matte_source(
+                encoder,
+                (node.hash, node.cacheable),
+                comp_id.as_deref(),
+                layer_id,
+                *frame,
+                *subcomp_root,
+                *drawn,
+            )?,
         };
 
         self.memo.insert(node_id, result.clone());
@@ -454,6 +470,7 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
         frame: i64,
         subcomp_root: Option<RenderNodeId>,
         has_effects: bool,
+        matte: Option<RenderNodeId>,
     ) -> Result<Vec<(LayerPlacement, Source)>, String> {
         let scene = self.scene_for_comp(comp_id)?;
         let layer: &'a Layer = {
@@ -487,6 +504,47 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
         }
 
         self.diag.rendered_nodes = self.diag.rendered_nodes.saturating_add(1);
+        let mut raw = self.draw_raw(encoder, &scene, layer, frame, subcomp_root)?;
+        if let Some(matte) = matte {
+            raw = self.track_matted(encoder, &scene, layer, raw, matte, has_effects)?;
+        }
+
+        if !raw.is_empty() && has_effects {
+            let effects = match self.drawer.effects {
+                Some(kit) => (kit.effects_for)(scene.timeline, layer, frame),
+                None => scene.timeline.effects_for(layer, frame),
+            };
+            if (!effects.is_empty() || any_enabled(&layer.layer_styles))
+                && let Some(drawn) = raw.pop()
+            {
+                let effected = self.drawer.finished(
+                    encoder,
+                    &scene,
+                    layer,
+                    drawn,
+                    &effects,
+                    frame,
+                    self.omit_guide_layers,
+                )?;
+                if cacheable && let Source::Drawn(pic) = &effected.1 {
+                    self.store_cached(encoder, hash, pic, size);
+                }
+                raw.push(effected);
+            }
+        }
+        Ok(raw)
+    }
+
+    /// What `layer` draws on `scene` at `frame` before its track matte, effects and styles: its nested composition's
+    /// node (`subcomp_root`) drawn or read from the cache, or the layer drawn.
+    pub(super) fn draw_raw(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        scene: &Scene<'a>,
+        layer: &'a Layer,
+        frame: i64,
+        subcomp_root: Option<RenderNodeId>,
+    ) -> Result<Vec<(LayerPlacement, Source)>, String> {
         let mut raw = Vec::new();
         if let (Content::Composition { id: sub_comp, .. }, Some(sub_id)) =
             (&layer.content, subcomp_root)
@@ -494,7 +552,7 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
             if let Some((inner, _)) = scene.inside(self.drawer.project, layer, frame) {
                 let inner_size = (inner.canvas.0 as u32, inner.canvas.1 as u32);
                 let place_ok = layer.pin.is_some()
-                    || (self.drawer.place)(&scene, layer, inner_size, frame)
+                    || (self.drawer.place)(scene, layer, inner_size, frame)
                         .map_err(|e| e.0)?
                         .is_some();
                 if place_ok {
@@ -564,7 +622,7 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
                     };
                     self.drawer.finish_media_layer(
                         encoder,
-                        &scene,
+                        scene,
                         layer,
                         inner_size,
                         Source::Drawn(Rc::new(pic)),
@@ -576,7 +634,7 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
         } else {
             self.drawer.draw_layer(
                 encoder,
-                &scene,
+                scene,
                 layer,
                 frame,
                 self.omit_guide_layers,
@@ -584,29 +642,6 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
             )?;
         }
 
-        if !raw.is_empty() && has_effects {
-            let effects = match self.drawer.effects {
-                Some(kit) => (kit.effects_for)(scene.timeline, layer, frame),
-                None => scene.timeline.effects_for(layer, frame),
-            };
-            if (!effects.is_empty() || any_enabled(&layer.layer_styles))
-                && let Some(drawn) = raw.pop()
-            {
-                let effected = self.drawer.finished(
-                    encoder,
-                    &scene,
-                    layer,
-                    drawn,
-                    &effects,
-                    frame,
-                    self.omit_guide_layers,
-                )?;
-                if cacheable && let Source::Drawn(pic) = &effected.1 {
-                    self.store_cached(encoder, hash, pic, size);
-                }
-                raw.push(effected);
-            }
-        }
         Ok(raw)
     }
 

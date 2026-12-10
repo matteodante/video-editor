@@ -1,0 +1,38 @@
+{
+  "masks": {
+    "mode": "Mask Mode",
+    "modes": {
+      "add": "Add",
+      "subtract": "Subtract",
+      "intersect": "Intersect",
+      "difference": "Difference"
+    },
+    "expansion": "Mask Expansion",
+    "trackMatte": {
+      "title": "Track Matte",
+      "layer": "Matte Layer",
+      "none": "None",
+      "mode": "Matte Mode",
+      "modes": {
+        "alpha": "Alpha Matte",
+        "alphaInverted": "Alpha Inverted Matte",
+        "luma": "Luma Matte",
+        "lumaInverted": "Luma Inverted Matte"
+      },
+      "hints": {
+        "alpha": "Shows this layer only where the matte layer is opaque. The matte layer itself is hidden.",
+        "alphaInverted": "Shows this layer only where the matte layer is transparent. The matte layer itself is hidden.",
+        "luma": "Shows this layer only where the matte layer is bright. The matte layer itself is hidden.",
+        "lumaInverted": "Shows this layer only where the matte layer is dark. The matte layer itself is hidden."
+      }
+    }
+  },
+  "keyframes": {
+    "properties": {
+      "maskExpansion": "Mask Expansion"
+    },
+    "groups": {
+      "mask": "Mask"
+    }
+  }
+}

@@ -9,7 +9,8 @@ use crate::pin::CornerPin;
 use crate::project::{
     AdjustmentLayer, AutoOrientMode, ClipLook, Content, Draw, EmbeddedAudio, Layer, LayerStyle,
     MaskBooleanMode, MaskLayer, MaskShapeKind, MotionBlurSpec, Project, ShadowPiece, ShadowRange,
-    StabilizationSettings, Timeline, Transform3D, TransitionDraw, TriangleDirection,
+    StabilizationSettings, Timeline, TrackMatteMode, Transform3D, TransitionDraw,
+    TriangleDirection,
 };
 use crate::shape::ShapeStyle;
 use crate::subtitle::SubtitleSegment;
@@ -160,6 +161,17 @@ pub enum RenderNodeKind {
         comp_id: Option<String>,
         inputs: Vec<RenderNodeId>,
         canvas: (u32, u32),
+    },
+    /// The layer `layer_id` drawn alone as another layer's track matte: in its own place on a canvas-size picture,
+    /// with its masks, effects and styles but no blend mode and no track matte of its own. `drawn` is false when the
+    /// layer draws nothing at `frame` (outside its time, or a null): an empty matte. A dependency of the
+    /// [`RenderNodeKind::Layer`] that shows through it.
+    MatteSource {
+        comp_id: Option<String>,
+        layer_id: String,
+        frame: i64,
+        subcomp_root: Option<RenderNodeId>,
+        drawn: bool,
     },
 }
 
@@ -466,11 +478,22 @@ impl<'a> GraphBuilder<'a> {
         fps: f64,
         draw_index: usize,
     ) -> Result<Option<RenderNodeId>, RenderGraphError> {
-        let Some(parts) =
+        let Some(mut parts) =
             self.layer_parts(comp_id, timeline, layer, frame, canvas, logical, fps)?
         else {
             return Ok(None);
         };
+        if let Some((matte_id, mode)) =
+            self.compile_track_matte(comp_id, timeline, layer, frame, canvas, logical, fps)?
+        {
+            let mut h = Sha256::new();
+            h.tag(b"track_matte");
+            h.bytes(&parts.hash.0);
+            h.bytes(&self.node_hash(matte_id).0);
+            h.str(mode.as_str());
+            parts.hash = h.finish();
+            parts.deps.push(matte_id);
+        }
         let node_id = self.push_node(
             RenderNodeKind::Layer {
                 comp_id: comp_id.map(str::to_owned),
@@ -486,6 +509,62 @@ impl<'a> GraphBuilder<'a> {
             parts.cacheable,
         );
         Ok(Some(node_id))
+    }
+
+    /// The [`RenderNodeKind::MatteSource`] node of the layer `layer` shows through ([`Timeline::track_matte_of`]) and
+    /// what it reads from it; `None` when it has no track matte. The source is compiled without a track matte of its
+    /// own, so mattes never chain or cycle.
+    #[allow(clippy::too_many_arguments)]
+    fn compile_track_matte(
+        &mut self,
+        comp_id: Option<&str>,
+        timeline: &Timeline,
+        layer: &Layer,
+        frame: i64,
+        canvas: (u32, u32),
+        logical: (f64, f64),
+        fps: f64,
+    ) -> Result<Option<(RenderNodeId, TrackMatteMode)>, RenderGraphError> {
+        let Some((source, mode)) = timeline.track_matte_of(layer) else {
+            return Ok(None);
+        };
+        let in_time = frame >= source.from && frame < source.from + source.duration_in_frames;
+        let parts = if in_time {
+            self.layer_parts(comp_id, timeline, source, frame, canvas, logical, fps)?
+        } else {
+            None
+        };
+        let mut h = Sha256::new();
+        h.tag(b"matte_source");
+        h.opt_str(comp_id);
+        h.u32_le(self.format_tag);
+        h.str(&source.id);
+        h.u32_le(canvas.0);
+        h.u32_le(canvas.1);
+        match &parts {
+            None => h.u8(0),
+            Some(p) => {
+                h.u8(1);
+                h.bytes(&p.hash.0);
+            }
+        }
+        let hash = h.finish();
+        let drawn = parts.is_some();
+        let cacheable = parts.as_ref().is_none_or(|p| p.cacheable);
+        let (deps, subcomp_root) = parts.map_or((Vec::new(), None), |p| (p.deps, p.subcomp_root));
+        let id = self.push_node(
+            RenderNodeKind::MatteSource {
+                comp_id: comp_id.map(str::to_owned),
+                layer_id: source.id.clone(),
+                frame,
+                subcomp_root,
+                drawn,
+            },
+            deps,
+            hash,
+            cacheable,
+        );
+        Ok(Some((id, mode)))
     }
 
     /// Everything a layer's node needs but its place in the draw list: its nested composition (compiled), its hash
@@ -2373,6 +2452,102 @@ mod tests {
         let unset = graph(&cross_layer_project("", "", "#ff0000", 0));
         let unset_recolored = graph(&cross_layer_project("", "", "#00ff00", 0));
         assert_eq!(layer_hash(&unset, "a"), layer_hash(&unset_recolored, "a"));
+    }
+
+    fn matte_project(matte: serde_json::Value, matte_color: &str, matte_from: i64) -> Project {
+        let json = json!({
+            "schemaVersion": SCHEMA_VERSION,
+            "metadata": {"width": 320, "height": 180, "fps": 30},
+            "timeline": {
+                "tracks": [
+                    {"id": "t2", "name": "T2", "kind": "video", "order": 0, "items": []},
+                    {"id": "t1", "name": "T1", "kind": "video", "order": 1, "visible": false, "items": []}
+                ],
+                "items": [
+                    {"id": "fill", "type": "shape", "trackId": "t2", "from": 0, "durationInFrames": 30,
+                     "shapeType": "rectangle", "fillColor": "#ffffff", "trackMatte": matte,
+                     "transform": {"x": 0, "y": 0, "width": 320, "height": 180, "rotation": 0, "opacity": 1}},
+                    {"id": "matte", "type": "shape", "trackId": "t1", "from": matte_from, "durationInFrames": 30,
+                     "shapeType": "circle", "fillColor": matte_color,
+                     "transform": {"x": 0, "y": 0, "width": 80, "height": 80, "rotation": 0, "opacity": 1}}
+                ],
+                "transitions": [], "keyframes": [], "compositions": []
+            }
+        });
+        Project::parse(&json.to_string()).expect("valid track matte project")
+    }
+
+    #[test]
+    fn a_track_matte_is_an_edge_of_its_layer_and_its_layer_is_not_drawn() {
+        let fp = HashMap::new();
+        let graph =
+            |p: &Project| compile_render_graph(p, 5, (320, 180), 1, false, &fp).expect("graph");
+        let luma = json!({"layerId": "matte", "mode": "luma"});
+        let base = graph(&matte_project(luma.clone(), "#808080", 0));
+        assert!(base.validate().is_ok());
+        let fill = base
+            .nodes
+            .iter()
+            .find(
+                |n| matches!(&n.kind, RenderNodeKind::Layer { layer_id, .. } if layer_id == "fill"),
+            )
+            .expect("the filled layer's node");
+        let matte = fill
+            .deps
+            .iter()
+            .filter_map(|d| base.node(*d))
+            .find_map(|n| match &n.kind {
+                RenderNodeKind::MatteSource {
+                    layer_id, drawn, ..
+                } => Some((layer_id.clone(), *drawn, n.cacheable)),
+                _ => None,
+            });
+        assert_eq!(matte, Some(("matte".to_owned(), true, true)));
+        // The matte layer (on a hidden track, which a matte ignores) has no node of its own.
+        assert!(!base.nodes.iter().any(
+            |n| matches!(&n.kind, RenderNodeKind::Layer { layer_id, .. } if layer_id == "matte")
+        ));
+        // The matte's pixels and the mode reach the layer's hash.
+        let recolored = graph(&matte_project(luma.clone(), "#ffffff", 0));
+        assert_ne!(layer_hash(&base, "fill"), layer_hash(&recolored, "fill"));
+        let inverted = graph(&matte_project(
+            json!({"layerId": "matte", "mode": "lumaInverted"}),
+            "#808080",
+            0,
+        ));
+        assert_ne!(layer_hash(&base, "fill"), layer_hash(&inverted, "fill"));
+        // Outside its time the matte is empty, whatever its colour.
+        let later = graph(&matte_project(luma.clone(), "#808080", 20));
+        let later_recolored = graph(&matte_project(luma, "#ffffff", 20));
+        assert_eq!(
+            layer_hash(&later, "fill"),
+            layer_hash(&later_recolored, "fill")
+        );
+        assert!(
+            later
+                .nodes
+                .iter()
+                .any(|n| matches!(&n.kind, RenderNodeKind::MatteSource { drawn: false, .. }))
+        );
+        // A matte naming no layer, or the layer itself, is no matte: the layer hashes as it does without one.
+        let none = graph(&matte_project(serde_json::Value::Null, "#808080", 0));
+        for orphan in ["gone", "fill"] {
+            let g = graph(&matte_project(
+                json!({"layerId": orphan, "mode": "alpha"}),
+                "#808080",
+                0,
+            ));
+            assert_eq!(
+                layer_hash(&g, "fill"),
+                layer_hash(&none, "fill"),
+                "`{orphan}`"
+            );
+            assert!(
+                !g.nodes
+                    .iter()
+                    .any(|n| matches!(&n.kind, RenderNodeKind::MatteSource { .. }))
+            );
+        }
     }
 
     #[test]

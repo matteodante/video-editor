@@ -1,4 +1,6 @@
 pub mod blend;
+pub mod masks;
+mod matte;
 pub mod pin;
 
 use crate::pool::{PooledTexture, TexturePool};
@@ -21,8 +23,8 @@ fn vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
 
 const MASK_COMMON_WGSL: &str = r#"
 // One analytic mask (`editor_types::compose::MaskShape`): `shape.x` coverage (0 rect clip, 2 filled rect),
-// `more` inverted / opacity / feather, `rect` canvas bounds (left, top, right, bottom). Non-rectangular
-// and feathered masks are pre-rasterized via Vello into `mask_tex`.
+// `more` inverted / opacity / feather / 1 when it is rasterized, `rect` canvas bounds (left, top, right, bottom).
+// The masks `MaskSet::inline` does not cut here are rasterized into `mask_tex` (`compositing::masks`).
 struct Mask {
     shape: vec4f,
     more: vec4f,
@@ -44,7 +46,7 @@ const LAYER_WGSL: &str = r#"
 @group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var base: texture_2d<f32>;
 @group(0) @binding(2) var<uniform> layer: Layer;
-// Vello-rasterized non-rectangular / feathered masks product (`TextPainter::rasterize_masks`), or 1x1 ones.
+// The rasterized masks' combined coverage (`compositing::masks`), or 1x1 ones.
 @group(0) @binding(3) var mask_tex: texture_2d<f32>;
 struct Layer {
     row0: vec4f,
@@ -74,7 +76,7 @@ fn mask_factor(position: vec2f, mutation: u32) -> f32 {
     }
     for (var k = 0u; k < u32(layer.mask_count.x); k++) {
         let m = layer.masks[k];
-        if (m.more.z > 0.0) {
+        if (m.more.w > 0.5) {
             continue;
         }
         let coverage = u32(m.shape.x);
@@ -269,6 +271,7 @@ pub struct Compositor {
     final_layout: wgpu::BindGroupLayout,
     pool: TexturePool,
     mutation: u32,
+    matte: matte::MattePass,
 }
 
 fn texture_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
@@ -391,11 +394,12 @@ fn layer_words(
         ],
     ];
     let mut words: Vec<f32> = members.iter().flatten().copied().collect();
-    for m in &p.masks.masks {
+    for (k, m) in p.masks.masks.iter().enumerate() {
         let mut one = mask_words(m);
         if mutation == 15 {
             one[6] = 0.0;
         }
+        one[7] = f32::from(u8::from(!p.masks.inline(k)));
         words.extend_from_slice(&one);
     }
     debug_assert_eq!(
@@ -633,6 +637,7 @@ impl Compositor {
             final_layout,
             pool,
             mutation: 0,
+            matte: matte::MattePass::new(device, format),
         }
     }
 
@@ -1595,6 +1600,67 @@ mod tests {
                 v.is_finite(),
                 "Luminosity HDR channel {c} produced non-finite {v}"
             );
+        }
+    }
+
+    #[test]
+    fn the_four_track_matte_modes_match_the_cpu_oracle_within_one_lsb() {
+        use editor_types::layer::TrackMatteMode;
+        let gpu = Gpu::new(true).expect("the GPU");
+        let size = (16u32, 16u32);
+        let n = (size.0 * size.1) as usize;
+        // The layer: every colour and alpha step; the matte: a luma ramp across, an alpha ramp down, tinted.
+        let layer: Vec<u8> = (0..n)
+            .flat_map(|i| {
+                let i = i as u32;
+                [
+                    (i * 37 % 256) as u8,
+                    (i * 11 % 256) as u8,
+                    (255 - i % 256) as u8,
+                    (i * 53 % 256) as u8,
+                ]
+            })
+            .collect();
+        let matte: Vec<u8> = (0..n)
+            .flat_map(|i| {
+                let (x, y) = (i as u32 % size.0, i as u32 / size.0);
+                let v = (x * 17) as u8;
+                [v, v.saturating_add(9), v / 2, (y * 17) as u8]
+            })
+            .collect();
+        let layer_pic =
+            Picture::from_view(picture(&gpu, size, &layer).create_view(&Default::default()));
+        let matte_pic =
+            Picture::from_view(picture(&gpu, size, &matte).create_view(&Default::default()));
+        let format = wgpu::TextureFormat::Rgba16Float;
+        let compositor = Compositor::new(&gpu.device, format);
+        for mode in TrackMatteMode::ALL {
+            let target = canvas(&gpu, size, format);
+            let mut encoder = gpu.device.create_command_encoder(&Default::default());
+            compositor.encode_track_matte(
+                &gpu.device,
+                &mut encoder,
+                &target,
+                (&layer_pic, &matte_pic),
+                mode,
+            );
+            let got = stored(&gpu, &target, encoder);
+            let mut worst = 0.0f64;
+            for i in 0..n {
+                let c = |k: usize| f64::from(layer[i * 4 + k]) / 255.0;
+                let m = |k: usize| f32::from(matte[i * 4 + k]) / 255.0;
+                let a = c(3) * f64::from(mode.factor([m(0), m(1), m(2)], m(3)));
+                let want = if a <= 0.0 {
+                    [0.0; 4]
+                } else {
+                    [c(0), c(1), c(2), a]
+                };
+                for k in 0..4 {
+                    worst = worst.max((f64::from(got[i * 4 + k]) - want[k]).abs());
+                }
+            }
+            println!("{mode:?}: worst {worst:.2e}");
+            assert!(worst <= 1.0 / 255.0, "{mode:?}: {worst} from the oracle");
         }
     }
 }

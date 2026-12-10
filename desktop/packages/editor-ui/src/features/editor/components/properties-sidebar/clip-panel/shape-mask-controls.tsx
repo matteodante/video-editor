@@ -10,8 +10,10 @@ import {
 import type { ShapeItem } from '@/types/timeline'
 import { PropertyRow, PropertySliderControl } from '../components'
 import type { SharedShapeValue } from './shape-section-shared-values'
+import { MaskBooleanControls } from '../../masks'
 
 interface ShapeMaskControlsProps {
+  shapeItems: ShapeItem[]
   isMask: SharedShapeValue<boolean>
   maskType: ShapeItem['maskType']
   maskFeather: SharedShapeValue<number>
@@ -29,6 +31,7 @@ interface ShapeMaskControlsProps {
 }
 
 export function ShapeMaskControls({
+  shapeItems,
   isMask,
   maskType,
   maskFeather,
@@ -71,6 +74,8 @@ export function ShapeMaskControls({
       {/* Mask settings - only show when isMask is true */}
       {(isMask === true || isMask === 'mixed') && (
         <>
+          <MaskBooleanControls masks={shapeItems} disabled={isMask !== true} />
+
           {/* Mask Type */}
           <PropertyRow label={t('editor.shapeSection.maskType')}>
             <Select value={maskType} onValueChange={onMaskTypeChange} disabled={isMask !== true}>

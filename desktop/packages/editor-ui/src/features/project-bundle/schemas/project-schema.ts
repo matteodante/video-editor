@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { TEXT_STYLE_PRESET_IDS } from '@/shared/typography/text-style-preset-ids'
+import { MASK_MODES, TRACK_MATTE_MODES } from '@/types/masks'
 import { SNAPSHOT_VERSION } from '../types/snapshot'
 
 const animatablePropertySchema = z.string().min(1)
@@ -521,6 +522,12 @@ const timelineItemSchema = z
     maskFeather: z.number().min(0).max(100).optional(),
     maskOpacity: z.number().min(0).max(100).optional(),
     maskInvert: z.boolean().optional(),
+    maskMode: z.enum(MASK_MODES).optional(),
+    maskExpansion: z.number().optional(),
+    trackMatte: z
+      .object({ layerId: z.string().min(1), mode: z.enum(TRACK_MATTE_MODES) })
+      .nullable()
+      .optional(),
     speed: z.number().min(0.1).max(10).optional(),
     speedCurve: speedCurveSchema.optional(),
     motionBlur: motionBlurSchema.optional(),

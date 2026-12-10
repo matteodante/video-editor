@@ -81,6 +81,7 @@ export function getAnimatablePropertiesForItem(item: TimelineItem): AnimatablePr
         'taperEndWidth',
         'taperStartLength',
         'taperEndLength',
+        ...(item.isMask ? (['maskExpansion'] as const) : []),
         ...(item.shapeType === 'path'
           ? getPathVertexAnimatableProperties(item.pathVertices)
           : []),
