@@ -1,0 +1,67 @@
+{
+  "effects": {
+    "names": {
+      "gpu-displacement-map": "Verschiebungskarte",
+      "gpu-set-matte": "Matte festlegen",
+      "gpu-compound-blur": "Zusammengesetzter Weichzeichner",
+      "gpu-calculations": "Berechnungen"
+    },
+    "panel": {
+      "noLayer": "Keine"
+    },
+    "paramsFor": {
+      "gpu-displacement-map": {
+        "layer": "Ebene der Verschiebungskarte",
+        "horizontalSource": "Für horizontal verwenden",
+        "verticalSource": "Für vertikal verwenden",
+        "maxHorizontal": "Max. horizontale Verschiebung",
+        "maxVertical": "Max. vertikale Verschiebung",
+        "wrap": "Pixel umbrechen"
+      },
+      "gpu-set-matte": {
+        "layer": "Matte aus Ebene übernehmen",
+        "channel": "Für Matte verwenden",
+        "invert": "Matte umkehren"
+      },
+      "gpu-compound-blur": {
+        "layer": "Weichzeichnungsebene",
+        "maxBlur": "Maximale Weichzeichnung",
+        "invert": "Weichzeichnung umkehren"
+      },
+      "gpu-calculations": {
+        "layer": "Zweite Ebene",
+        "mode": "Füllmethode",
+        "opacity": "Deckkraft der zweiten Ebene",
+        "preserveTransparency": "Transparenz erhalten"
+      }
+    },
+    "optionsFor": {
+      "gpu-displacement-map": {
+        "luminance": "Luminanz",
+        "red": "Rot",
+        "green": "Grün",
+        "blue": "Blau",
+        "alpha": "Alpha",
+        "off": "Aus"
+      },
+      "gpu-set-matte": {
+        "alpha": "Alpha",
+        "luminance": "Luminanz",
+        "red": "Rot",
+        "green": "Grün",
+        "blue": "Blau"
+      },
+      "gpu-calculations": {
+        "normal": "Normal",
+        "add": "Addieren",
+        "multiply": "Multiplizieren",
+        "screen": "Negativ multiplizieren",
+        "overlay": "Ineinanderkopieren",
+        "difference": "Differenz",
+        "lighten": "Aufhellen",
+        "darken": "Abdunkeln",
+        "subtract": "Subtrahieren"
+      }
+    }
+  }
+}

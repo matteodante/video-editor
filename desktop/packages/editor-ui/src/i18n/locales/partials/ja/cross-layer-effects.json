@@ -1,0 +1,67 @@
+{
+  "effects": {
+    "names": {
+      "gpu-displacement-map": "ディスプレイスメントマップ",
+      "gpu-set-matte": "マットの設定",
+      "gpu-compound-blur": "ブラー (合成)",
+      "gpu-calculations": "演算"
+    },
+    "panel": {
+      "noLayer": "なし"
+    },
+    "paramsFor": {
+      "gpu-displacement-map": {
+        "layer": "ディスプレイスメントマップレイヤー",
+        "horizontalSource": "水平に使用",
+        "verticalSource": "垂直に使用",
+        "maxHorizontal": "最大水平置き換え",
+        "maxVertical": "最大垂直置き換え",
+        "wrap": "ピクセルを折り返す"
+      },
+      "gpu-set-matte": {
+        "layer": "マットの取得元レイヤー",
+        "channel": "マットに使用",
+        "invert": "マットを反転"
+      },
+      "gpu-compound-blur": {
+        "layer": "ブラーレイヤー",
+        "maxBlur": "最大ブラー",
+        "invert": "ブラーを反転"
+      },
+      "gpu-calculations": {
+        "layer": "2 番目のレイヤー",
+        "mode": "描画モード",
+        "opacity": "2 番目のレイヤーの不透明度",
+        "preserveTransparency": "透明部分を保持"
+      }
+    },
+    "optionsFor": {
+      "gpu-displacement-map": {
+        "luminance": "輝度",
+        "red": "赤",
+        "green": "緑",
+        "blue": "青",
+        "alpha": "アルファ",
+        "off": "オフ"
+      },
+      "gpu-set-matte": {
+        "alpha": "アルファ",
+        "luminance": "輝度",
+        "red": "赤",
+        "green": "緑",
+        "blue": "青"
+      },
+      "gpu-calculations": {
+        "normal": "通常",
+        "add": "加算",
+        "multiply": "乗算",
+        "screen": "スクリーン",
+        "overlay": "オーバーレイ",
+        "difference": "差",
+        "lighten": "比較 (明)",
+        "darken": "比較 (暗)",
+        "subtract": "減算"
+      }
+    }
+  }
+}

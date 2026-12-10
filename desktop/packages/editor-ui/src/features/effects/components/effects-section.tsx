@@ -546,10 +546,10 @@ export const EffectsSection = memo(function EffectsSection({
     return visibleCategories
       .map(({ category, effects: catEffects }) => ({
         category,
-        effects: catEffects.filter((def) => getEffectDefinitionName(def).toLowerCase().includes(q)),
+        effects: catEffects.filter((def) => getEffectDefinitionName(t, def).toLowerCase().includes(q)),
       }))
       .filter(({ effects: catEffects }) => catEffects.length > 0)
-  }, [gpuCategories, hiddenGpuEffectTypeSet, searchQuery])
+  }, [gpuCategories, hiddenGpuEffectTypeSet, searchQuery, t])
 
   const filteredPresets = useMemo(() => {
     const visiblePresets =
@@ -634,7 +634,7 @@ export const EffectsSection = memo(function EffectsSection({
                         active={hoveredPickerKey === def.id}
                         className="w-8 h-[18px] rounded-sm flex-shrink-0"
                       />
-                      {getEffectDefinitionName(def)}
+                      {getEffectDefinitionName(t, def)}
                     </button>
                   ))}
                 </div>

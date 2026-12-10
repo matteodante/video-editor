@@ -1,0 +1,12 @@
+{
+  "timeRemap": {
+    "title": "Remapeamento de tempo",
+    "remap": "Remapear tempo",
+    "time": "Tempo aninhado"
+  },
+  "keyframes": {
+    "groups": {
+      "timeRemap": "Remapeamento de tempo"
+    }
+  }
+}

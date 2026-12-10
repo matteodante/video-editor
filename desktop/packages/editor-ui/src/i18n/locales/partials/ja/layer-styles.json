@@ -1,0 +1,42 @@
+{
+  "layerStyles": {
+    "title": "レイヤースタイル",
+    "add": "スタイルを追加",
+    "empty": "このクリップにレイヤースタイルはありません",
+    "toggle": "{{name}} のオン/オフ",
+    "remove": "{{name}} を削除",
+    "kinds": {
+      "dropShadow": "ドロップシャドウ",
+      "innerShadow": "シャドウ (内側)",
+      "outerGlow": "光彩 (外側)",
+      "innerGlow": "光彩 (内側)",
+      "bevel": "ベベル",
+      "stroke": "境界線"
+    },
+    "fields": {
+      "color": "カラー",
+      "opacity": "不透明度",
+      "angle": "角度",
+      "distance": "距離",
+      "spread": "スプレッド",
+      "choke": "チョーク",
+      "size": "サイズ",
+      "highlight": "ハイライト",
+      "shadow": "シャドウ",
+      "altitude": "高度",
+      "depth": "深さ",
+      "soften": "ソフト",
+      "position": "位置"
+    },
+    "positions": {
+      "outside": "外側",
+      "inside": "内側",
+      "center": "中央"
+    }
+  },
+  "keyframes": {
+    "groups": {
+      "layerStyles": "レイヤースタイル"
+    }
+  }
+}

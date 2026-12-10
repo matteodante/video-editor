@@ -14,6 +14,7 @@ pub mod pool;
 pub mod reduce;
 pub mod scopes;
 pub mod stage;
+pub mod styles;
 pub mod text;
 pub mod transitions;
 pub mod viewport;

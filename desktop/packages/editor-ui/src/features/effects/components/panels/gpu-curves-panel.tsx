@@ -448,7 +448,7 @@ export const GpuCurvesPanel = memo(function GpuCurvesPanel({
   return (
     <div className={cn('space-y-0', isDock && 'flex h-full min-h-0 flex-col overflow-hidden')}>
       <EffectPanelHeaderRow
-        label={getEffectDefinitionName(definition)}
+        label={getEffectDefinitionName(t, definition)}
         effectId={effect.id}
         enabled={effect.enabled}
         isDefault={isDefault}

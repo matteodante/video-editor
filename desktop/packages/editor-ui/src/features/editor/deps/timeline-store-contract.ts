@@ -80,6 +80,7 @@ export {
   removeTransition,
   setInPoint,
   setOutPoint,
+  setTimeRemap,
   toggleSnap,
   updateItem,
   updateItemsTransform,

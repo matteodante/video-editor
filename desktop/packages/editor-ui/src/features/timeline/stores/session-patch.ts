@@ -1,4 +1,5 @@
 import type { CropPatch, EditorCommand, TransformPatch } from '@editor/host-bridge'
+import { createLayerStyle, isLayerStyleKind } from '../../../types/layer-style.ts'
 
 export interface SessionPatchTimelineItem {
   id: string
@@ -161,6 +162,14 @@ export function buildTypedCommandFromDiff(
 
   if (patch && patch.ops.length === 1) {
     const onlyOp = patch.ops[0]!
+    if (onlyOp.op === 'upsert' && onlyOp.in === 'items') {
+      const scope = onlyOp.composition ?? null
+      const beforeItem = itemsInScope(beforeDoc, scope).find((i) => i.id === onlyOp.value.id)
+      const styleCommand = beforeItem
+        ? layerStyleCommandFromItemDiff(beforeItem, onlyOp.value, scope)
+        : null
+      if (styleCommand) return styleCommand
+    }
     if (commandType === 'SET_TRANSFORM' || commandType === 'UPDATE_TRANSFORM') {
       if (onlyOp.op === 'upsert' && onlyOp.in === 'items') {
         const afterItem = onlyOp.value as unknown as SessionPatchTimelineItem
@@ -246,6 +255,49 @@ export function buildTypedCommandFromDiff(
     }
   }
 
+  return null
+}
+
+function itemsInScope(doc: SessionPatchDocLike, compositionId: string | null): Keyed[] {
+  const items = compositionId
+    ? doc.timeline.compositions?.find((c) => c.id === compositionId)?.items
+    : doc.timeline.items
+  return (items ?? []) as Keyed[]
+}
+
+/**
+ * `addLayerStyle` when the only change is one appended style still at Rust's defaults,
+ * `removeLayerStyle` when the only change is one dropped style; anything else stays a patch.
+ */
+function layerStyleCommandFromItemDiff(
+  before: Keyed,
+  after: Keyed,
+  compositionId: string | null,
+): EditorCommand | null {
+  if (!sameValue({ ...before, layerStyles: undefined }, { ...after, layerStyles: undefined })) {
+    return null
+  }
+  const was = Array.isArray(before.layerStyles) ? (before.layerStyles as Keyed[]) : []
+  const now = Array.isArray(after.layerStyles) ? (after.layerStyles as Keyed[]) : []
+  const target = { composition_id: compositionId, item_id: String(after.id) }
+
+  if (now.length === was.length + 1 && sameValue(now.slice(0, -1), was)) {
+    const added = now[now.length - 1]!
+    const { id, kind } = added
+    if (typeof id === 'string' && isLayerStyleKind(kind) && sameValue(added, createLayerStyle(id, kind))) {
+      return { op: 'addLayerStyle', ...target, style_id: id, kind }
+    }
+    return null
+  }
+
+  if (now.length === was.length - 1) {
+    const index = was.findIndex((style, i) => !sameValue(style, now[i]))
+    const removedAt = index === -1 ? was.length - 1 : index
+    const removed = was[removedAt]!
+    if (typeof removed.id === 'string' && sameValue(was.toSpliced(removedAt, 1), now)) {
+      return { op: 'removeLayerStyle', ...target, style_id: removed.id }
+    }
+  }
   return null
 }
 

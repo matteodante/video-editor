@@ -1,5 +1,6 @@
 import type { CropSettings, TransformParentBinding, TransformProperties } from './transform'
 import type { ItemEffect } from './effects'
+import type { LayerStyle } from './layer-style'
 import type { MotionAnimationLayer, MotionModifier } from './motion'
 import type { BlendMode } from './blend-modes'
 import type { AudioEqSettings, AudioRouting } from './audio'
@@ -141,6 +142,7 @@ type BaseTimelineItem = {
   fadeIn?: number
   fadeOut?: number
   effects?: ItemEffect[]
+  layerStyles?: LayerStyle[]
   motionModifiers?: MotionModifier[]
   motionLayers?: MotionAnimationLayer[]
   blendMode?: BlendMode
@@ -295,6 +297,8 @@ export type CompositionItem = BaseTimelineItem & {
   compositionControlOverrides?: CompositionControlOverrides
   compositionWidth: number
   compositionHeight: number
+  /** Seconds of the nested composition's own time; overrides `sourceStart`/`speed` when set. */
+  timeRemap?: number
 }
 
 export interface SubtitleSegmentCue {

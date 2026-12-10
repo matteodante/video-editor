@@ -1,0 +1,12 @@
+{
+  "timeRemap": {
+    "title": "时间重映射",
+    "remap": "重映射时间",
+    "time": "嵌套时间"
+  },
+  "keyframes": {
+    "groups": {
+      "timeRemap": "时间重映射"
+    }
+  }
+}

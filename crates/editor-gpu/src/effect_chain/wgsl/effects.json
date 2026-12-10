@@ -138,5 +138,25 @@
     "id": "gpu-chroma-key",
     "entryPoint": "chromaKeyFragment",
     "uniformSize": 32
+  },
+  {
+    "id": "gpu-displacement-map",
+    "entryPoint": "displacementMapFragment",
+    "uniformSize": 32
+  },
+  {
+    "id": "gpu-set-matte",
+    "entryPoint": "setMatteFragment",
+    "uniformSize": 16
+  },
+  {
+    "id": "gpu-compound-blur",
+    "entryPoint": "compoundBlurFragment",
+    "uniformSize": 16
+  },
+  {
+    "id": "gpu-calculations",
+    "entryPoint": "calculationsFragment",
+    "uniformSize": 16
   }
 ]

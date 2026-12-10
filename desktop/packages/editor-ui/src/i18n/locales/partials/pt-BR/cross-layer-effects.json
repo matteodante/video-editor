@@ -1,0 +1,67 @@
+{
+  "effects": {
+    "names": {
+      "gpu-displacement-map": "Mapa de deslocamento",
+      "gpu-set-matte": "Definir fosco",
+      "gpu-compound-blur": "Desfoque composto",
+      "gpu-calculations": "Cálculos"
+    },
+    "panel": {
+      "noLayer": "Nenhuma"
+    },
+    "paramsFor": {
+      "gpu-displacement-map": {
+        "layer": "Camada do mapa de deslocamento",
+        "horizontalSource": "Usar para horizontal",
+        "verticalSource": "Usar para vertical",
+        "maxHorizontal": "Deslocamento horizontal máximo",
+        "maxVertical": "Deslocamento vertical máximo",
+        "wrap": "Repetir pixels nas bordas"
+      },
+      "gpu-set-matte": {
+        "layer": "Obter fosco da camada",
+        "channel": "Usar para fosco",
+        "invert": "Inverter fosco"
+      },
+      "gpu-compound-blur": {
+        "layer": "Camada de desfoque",
+        "maxBlur": "Desfoque máximo",
+        "invert": "Inverter desfoque"
+      },
+      "gpu-calculations": {
+        "layer": "Segunda camada",
+        "mode": "Modo de mesclagem",
+        "opacity": "Opacidade da segunda camada",
+        "preserveTransparency": "Preservar transparência"
+      }
+    },
+    "optionsFor": {
+      "gpu-displacement-map": {
+        "luminance": "Luminância",
+        "red": "Vermelho",
+        "green": "Verde",
+        "blue": "Azul",
+        "alpha": "Alfa",
+        "off": "Desativado"
+      },
+      "gpu-set-matte": {
+        "alpha": "Alfa",
+        "luminance": "Luminância",
+        "red": "Vermelho",
+        "green": "Verde",
+        "blue": "Azul"
+      },
+      "gpu-calculations": {
+        "normal": "Normal",
+        "add": "Adição",
+        "multiply": "Multiplicação",
+        "screen": "Tela",
+        "overlay": "Sobrepor",
+        "difference": "Diferença",
+        "lighten": "Clarear",
+        "darken": "Escurecer",
+        "subtract": "Subtração"
+      }
+    }
+  }
+}

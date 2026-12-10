@@ -1,0 +1,42 @@
+{
+  "layerStyles": {
+    "title": "레이어 스타일",
+    "add": "스타일 추가",
+    "empty": "이 클립에 레이어 스타일이 없습니다",
+    "toggle": "{{name}} 켜기/끄기",
+    "remove": "{{name}} 제거",
+    "kinds": {
+      "dropShadow": "드롭 섀도",
+      "innerShadow": "내부 그림자",
+      "outerGlow": "외부 광선",
+      "innerGlow": "내부 광선",
+      "bevel": "경사",
+      "stroke": "획"
+    },
+    "fields": {
+      "color": "색상",
+      "opacity": "불투명도",
+      "angle": "각도",
+      "distance": "거리",
+      "spread": "스프레드",
+      "choke": "경계 감소",
+      "size": "크기",
+      "highlight": "밝은 영역",
+      "shadow": "그림자",
+      "altitude": "고도",
+      "depth": "깊이",
+      "soften": "부드럽게",
+      "position": "위치"
+    },
+    "positions": {
+      "outside": "바깥쪽",
+      "inside": "안쪽",
+      "center": "가운데"
+    }
+  },
+  "keyframes": {
+    "groups": {
+      "layerStyles": "레이어 스타일"
+    }
+  }
+}
