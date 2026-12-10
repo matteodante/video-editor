@@ -460,11 +460,11 @@ async function screenshots(cdp, outDir) {
     return true;
   })()`)
   await sleep(800)
-  await cdp.evalValue(`window.__m3Select(['box'])`)
+  // The panel lists animated properties: the bar's opacity carries keyframes and its loopOut("pingpong") expression.
+  await cdp.evalValue(`window.__m3Select(['bar'])`)
   await sleep(500)
-  // The box's opacity row, or its width row (which carries the sourceRectAtTime() expression) when the sheet lists
-  // only animated properties.
   shots.expressionRows = await present(cdp, '[data-testid="property-expression-button"]')
+  await cdp.capturePng('keyframe-panel.png')
   shots.expressionButton = await cdp.evalValue(`(() => {
     const buttons = Array.from(document.querySelectorAll('[data-testid="property-expression-button"]'));
     const pick = ['opacity', 'width'].map((p) => buttons.find((b) => b.dataset.property === p)).find(Boolean) ?? buttons[0];
@@ -623,7 +623,9 @@ async function main() {
       syntaxErrorReported: reports.check !== null && typeof reports.check?.line === 'number',
       templateBrowserShown: shots.templateBrowser,
       inspectorShowsTheColorControl: shots.inspector && shots.inspectorControls.some(([id, kind]) => id === 'accent' && kind === 'color'),
-      expressionEditorShowsTheError: shots.diagnosticShown && shots.diagnostic?.kind === 'compile' && shots.diagnostic?.applyDisabled,
+      expressionEditorShowsTheError: Boolean(
+        shots.diagnosticShown && shots.diagnostic?.kind === 'compile' && shots.diagnostic?.applyDisabled,
+      ),
     }
     const passed = Object.values(checks).every(Boolean)
     const report = {
