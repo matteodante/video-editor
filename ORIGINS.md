@@ -74,6 +74,7 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `crates/editor-engine/src/render_graph/layer_inputs.rs` | `v2` | cross-layer effect sources drawn on the owner's canvas, with a guard against cycles |
 | `crates/editor-engine/src/render_graph/precomp.rs` | `v2` | the open nested scenes, each with its instance's canvas |
 | `crates/editor-engine/src/render_graph/matte.rs` | `v2` | track mattes: the matte layer drawn alone on the canvas as a cached graph node, the layer shown through its alpha or luma before its effects and styles |
+| `crates/editor-engine/tests/whisper_model.rs` | `v2` | ignored real-model check: Whisper base over the pinned ONNX Runtime transcribes a LibriVox reading with ordered word times; cancellation stops before the first window |
 | `crates/editor-engine/tests/layer_styles_perf.rs` | `v2` | GPU time Drop Shadow, Outer Glow and a cross-layer Displacement Map add to a 4K frame (ignored; run alone) |
 | `crates/editor-engine/tests/masks_perf.rs` | `v2` | GPU time four moving boolean masks with 12 px expansion cost a 4K footage layer: rasterization plus the composite pass (ignored; run alone) |
 | `crates/editor-engine/tests/visual_golden.rs` | `v2` | cross-GPU SSIM + pixel-delta visual regression suite (`tests/goldens/*.png`) |
@@ -193,5 +194,7 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `desktop/packages/editor-ui/src/infrastructure/side-work/` | `0.1.11` | `studio/src/studio/side-work/` |
 | `desktop/packages/editor-ui/src/studio/` | `0.1.11` | DroneClean Studio 0.1.11's generic core modules (`agent`, `beats`, `color`, `desktop`, `export`, `export-file`, `feature-switches.ts`, `fonts`, `licenses`, `looks`, `motion-blur`, `presets/{batch-update,drone-model}`, `preview`, `sdk`, `smooth-edit`, `speed`, `subclips`, `time`, `transcription`), `AGPL-3.0-or-later` / Commercial in v2 |
 | `scripts/` | `v2` | |
+| `scripts/fetch-onnxruntime.sh` | `v2` | fetches the pinned ONNX Runtime 1.31.1 release for macOS arm64 or Windows x64 and checks its SHA-256 before unpacking into `vendor/onnxruntime/` |
+| `scripts/check-transcript-cuts.mjs` | `v2` | end-to-end text-based cut check through the `editor` CLI: transcribe, delete sentences and pauses, write SRT, export, transcribe the export |
 | `fuzz/` | `v2` | `cargo-fuzz` targets for `2.1` project JSON and parsers |
 | `xtask/` | `v2` | standalone repo workspace checks |
