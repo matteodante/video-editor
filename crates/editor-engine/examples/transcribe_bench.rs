@@ -56,6 +56,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         arena: switch("--arena", defaults.arena)?,
         memory_pattern: switch("--mem-pattern", defaults.memory_pattern)?,
         prepacking: switch("--prepack", defaults.prepacking)?,
+        full_optimization: switch("--level3", defaults.full_optimization)?,
+        intra_threads: arg("--threads").map(|t| t.parse()).transpose()?,
     };
     let mut model = load_model_with(&req, &budget, memory)?;
     let t_loaded = t0.elapsed().as_secs_f64();

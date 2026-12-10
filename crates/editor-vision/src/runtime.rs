@@ -56,6 +56,10 @@ pub struct SessionMemory {
     pub memory_pattern: bool,
     /// A packed copy of the weights for faster matrix products.
     pub prepacking: bool,
+    /// All graph optimizations (level 3) rather than the basic ones (level 1).
+    pub full_optimization: bool,
+    /// Intra-op threads per session in place of the caller's count.
+    pub intra_threads: Option<usize>,
 }
 
 impl Default for SessionMemory {
@@ -64,6 +68,8 @@ impl Default for SessionMemory {
             arena: false,
             memory_pattern: false,
             prepacking: true,
+            full_optimization: true,
+            intra_threads: None,
         }
     }
 }
@@ -82,8 +88,15 @@ pub fn open_session(
         .build()
         .error_on_failure();
     let session = Session::builder(env)?
-        .with_optimization_level(GraphOptimizationLevel::Level3)?
-        .with_intra_threads(intra_threads.max(1))?
+        .with_optimization_level(if memory.full_optimization {
+            GraphOptimizationLevel::Level3
+        } else {
+            GraphOptimizationLevel::Level1
+        })?
+        .with_intra_threads(memory.intra_threads.unwrap_or(intra_threads).max(1))?
+        // ort's builder defaults to the MaxEfficiency device policy, which on macOS hands the graph to CoreML; its
+        // Predict buffers held about 1.9 GB of a 3.5 GB peak. Keep inference on the CPU EP configured below.
+        .with_auto_device(ort::session::builder::AutoDevicePolicy::PreferCPU)?
         .with_memory_pattern(memory.memory_pattern)?
         .with_prepacking(memory.prepacking)?
         .with_execution_providers([cpu])?

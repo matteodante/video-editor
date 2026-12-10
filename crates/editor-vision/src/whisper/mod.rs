@@ -301,8 +301,13 @@ impl Whisper {
             .copied()
             .ok_or_else(|| VisionError::InvalidModel("no transcribe task token".into()))?;
         let window = &samples[..samples.len().min(mel::WINDOW_SAMPLES)];
+        let features = self.front.features(window);
+        after("log-mel features", format!("{} values", features.len()));
+        drop(features);
         let states = self.encode(window)?;
         after("encoder", format!("last_hidden_state {}", shape(&states)));
+        drop(self.encode(window)?);
+        after("encoder again", "same window, output dropped".into());
         let prompt = [self.generation.decoder_start_token_id, lang, transcribe];
         let (mut logits, mut past_dec, past_enc) = self.step(&prompt, &states, None)?;
         after(

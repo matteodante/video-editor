@@ -73,6 +73,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         arena: switch("--arena", defaults.arena)?,
         memory_pattern: switch("--mem-pattern", defaults.memory_pattern)?,
         prepacking: switch("--prepack", defaults.prepacking)?,
+        full_optimization: switch("--level3", defaults.full_optimization)?,
+        intra_threads: arg("--threads").map(|t| t.parse()).transpose()?,
     };
     report("start", &format!("{memory:?}"));
     let samples = decode_speech(&media)?;
@@ -82,9 +84,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "sessions created",
         &format!(
             "intra-op threads {} per session",
-            editor_vision::runtime::default_intra_threads()
+            memory
+                .intra_threads
+                .unwrap_or_else(editor_vision::runtime::default_intra_threads)
         ),
     );
-    model.stage_first_window(&samples, "en", &mut |stage, detail| report(stage, &detail))?;
+    // `--hold <s>` pauses after the second encoder run so `vmmap` can classify the resident memory.
+    let hold: u64 = arg("--hold").map(|s| s.parse()).transpose()?.unwrap_or(0);
+    model.stage_first_window(&samples, "en", &mut |stage, detail| {
+        report(stage, &detail);
+        if stage == "encoder again" && hold > 0 {
+            std::thread::sleep(std::time::Duration::from_secs(hold));
+        }
+    })?;
     Ok(())
 }
