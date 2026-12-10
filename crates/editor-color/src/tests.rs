@@ -326,6 +326,24 @@ fn a_baked_lut_tracks_its_processor() {
             worst < 1e-3,
             "{display} / {view}: worst LUT error on neutral tones {worst}"
         );
+        // Black lands where the processor puts it, not on the colour of the first log2 stop (2^-14, about 15 PQ
+        // codes up), and the shadows below that toe stay within two 10-bit codes (0.0011 at 1e-6 under PQ's steep
+        // foot, measured). Negative input reads as black: the LUT's domain starts at 0.
+        let worst = worst_lut_error(&p, &lut, &[[0.0; 3]]);
+        assert!(
+            worst < 1e-6,
+            "{display} / {view}: LUT error at black {worst}"
+        );
+        let shadows: Vec<[f32; 3]> = [1e-6f32, 1e-5, 3e-5, 6e-5, 1e-4, 3e-4]
+            .iter()
+            .map(|v| [*v; 3])
+            .chain([[0.0, 2e-5, 0.0], [4e-5, 0.0, 1e-5]])
+            .collect();
+        let worst = worst_lut_error(&p, &lut, &shadows);
+        assert!(
+            worst < 2e-3,
+            "{display} / {view}: worst LUT error in the shadows {worst}"
+        );
     }
     // A display encoding in, through an identity shaper.
     let p = c
@@ -350,6 +368,8 @@ fn the_scene_linear_shaper_inverts() {
         assert!((s.forward(s.inverse(u)) - u).abs() < 1e-6);
     }
     assert_eq!(s.forward(-1.0), 0.0);
+    assert_eq!(s.forward(0.0), 0.0);
+    assert_eq!(s.inverse(0.0), 0.0);
     assert_eq!(s.forward(1e9), 1.0);
     assert_eq!(Shaper::Identity.forward(1.5), 1.0);
 }

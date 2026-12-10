@@ -215,8 +215,9 @@ impl Processor {
 pub enum Shaper {
     /// Input in [0, 1], evenly spaced: display encodings and other code values.
     Identity,
-    /// Scene-linear input from `2^min` to `2^max`, evenly spaced in stops; values at or below `2^min` read as
-    /// `2^min`.
+    /// Scene-linear input from 0 to about `2^max`, laid out by `log2(x + 2^min)`: evenly spaced in stops above
+    /// `2^min` and close to linear below it, so black (and negative input) lands on the first lattice point
+    /// exactly rather than on the colour of `2^min`.
     Log2 { min: f32, max: f32 },
 }
 
@@ -232,7 +233,7 @@ impl Shaper {
         match self {
             Self::Identity => x.clamp(0.0, 1.0),
             Self::Log2 { min, max } => {
-                ((x.max(min.exp2()).log2() - min) / (max - min)).clamp(0.0, 1.0)
+                (((x.max(0.0) + min.exp2()).log2() - min) / (max - min)).clamp(0.0, 1.0)
             }
         }
     }
@@ -241,7 +242,7 @@ impl Shaper {
     pub fn inverse(self, u: f32) -> f32 {
         match self {
             Self::Identity => u,
-            Self::Log2 { min, max } => (min + u * (max - min)).exp2(),
+            Self::Log2 { min, max } => (min + u * (max - min)).exp2() - min.exp2(),
         }
     }
 }

@@ -1162,7 +1162,7 @@ impl LinearToSrgb8 {
 pub enum LutShaper {
     /// Input in [0, 1], evenly spaced.
     Identity,
-    /// Scene-linear input from `2^min` to `2^max`, evenly spaced in stops.
+    /// Scene-linear input from 0 to about `2^max`, laid out by `log2(x + 2^min)`.
     Log2 { min: f32, max: f32 },
 }
 
@@ -1246,7 +1246,7 @@ fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
 fn shape(x: f32) -> f32 {
     if p.shaper.x < 0.5 { return clamp(x, 0.0, 1.0); }
     let lo = p.shaper.y;
-    return clamp((log2(max(x, exp2(lo))) - lo) / (p.shaper.z - lo), 0.0, 1.0);
+    return clamp((log2(max(x, 0.0) + exp2(lo)) - lo) / (p.shaper.z - lo), 0.0, 1.0);
 }
 
 fn at(i: vec3<i32>) -> vec3<f32> {
@@ -1911,7 +1911,7 @@ mod tests {
             let shape = |x: f32| match shaper {
                 LutShaper::Identity => x.clamp(0.0, 1.0),
                 LutShaper::Log2 { min, max } => {
-                    ((x.max(min.exp2()).log2() - min) / (max - min)).clamp(0.0, 1.0)
+                    (((x.max(0.0) + min.exp2()).log2() - min) / (max - min)).clamp(0.0, 1.0)
                 }
             };
             let lut = Lut3dTexture::new(&gpu.device, &gpu.queue, n as u32, shaper, &rgb).unwrap();
