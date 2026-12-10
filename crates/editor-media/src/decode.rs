@@ -436,7 +436,8 @@ type Found<T> = (Option<T>, Option<T>, Option<T>);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Unreferenced {
     /// A sub-layer non-reference picture (TRAIL_N, TSA_N, STSA_N, RADL_N, RASL_N) is predicted from only by pictures
-    /// of a higher temporal sub-layer: at or above the top sub-layer the SPS declares, none is.
+    /// of a higher temporal sub-layer: at or above both the top sub-layer the SPS declares and the highest TemporalId
+    /// the stream has shown (an SPS can declare fewer sub-layers than the stream carries), none is.
     Hevc { length_size: usize, top_layer: u8 },
     /// A picture whose slices all carry `nal_ref_idc` 0.
     H264 { length_size: usize },
@@ -460,13 +461,16 @@ impl Unreferenced {
     }
 
     /// Whether every picture slice in `packet` is unreferenced; a packet that also carries a parameter set, an end of
-    /// sequence, another layer or anything unparsed is not.
-    fn marks(self, packet: &[u8]) -> bool {
+    /// sequence, another layer or anything unparsed is not. `highest` is the highest HEVC TemporalId read so far on the
+    /// stream, raised by this packet's.
+    fn marks(self, packet: &[u8], highest: &mut u8) -> bool {
         let length_size = match self {
             Self::Hevc { length_size, .. } | Self::H264 { length_size } => length_size,
         };
         let mut rest = packet;
         let mut slices = 0;
+        let mut lowest = u8::MAX;
+        let mut unreferenced = true;
         while !rest.is_empty() {
             let Some((size, tail)) = rest.split_at_checked(length_size) else {
                 return false;
@@ -477,17 +481,21 @@ impl Unreferenced {
             };
             rest = tail;
             match self {
-                Self::Hevc { top_layer, .. } => {
+                Self::Hevc { .. } => {
                     let [b0, b1, ..] = *nal else { return false };
                     let kind = (b0 >> 1) & 0x3f;
                     let layer = ((b0 & 1) << 5) | (b1 >> 3);
                     let temporal = (b1 & 7).saturating_sub(1);
+                    if kind < 32 {
+                        *highest = (*highest).max(temporal);
+                    }
                     match kind {
-                        0 | 2 | 4 | 6 | 8 | 10 | 12 | 14 if layer == 0 && temporal >= top_layer => {
-                            slices += 1
+                        0 | 2 | 4 | 6 | 8 | 10 | 12 | 14 if layer == 0 => {
+                            slices += 1;
+                            lowest = lowest.min(temporal);
                         }
                         35 | 38..=40 if layer == 0 => {}
-                        _ => return false,
+                        _ => unreferenced = false,
                     }
                 }
                 Self::H264 { .. } => {
@@ -500,7 +508,11 @@ impl Unreferenced {
                 }
             }
         }
-        slices > 0
+        let floor = match self {
+            Self::Hevc { top_layer, .. } => top_layer.max(*highest),
+            Self::H264 { .. } => 0,
+        };
+        unreferenced && slices > 0 && lowest >= floor
     }
 }
 
@@ -546,6 +558,8 @@ pub struct VideoDecoder {
     software: bool,
     mutation: u32,
     unreferenced: Option<Unreferenced>,
+    /// The highest HEVC TemporalId read on the stream so far.
+    highest_temporal: u8,
     /// The target, in seconds, of the seek decoding now: an unreferenced picture before it can be left undecoded.
     skip_before: Option<f64>,
     held: *mut ff::AVPacket,
@@ -767,6 +781,7 @@ impl VideoDecoder {
             software: backend.is_none(),
             mutation: 0,
             unreferenced: None,
+            highest_temporal: 0,
             skip_before: None,
             held: ptr::null_mut(),
             holding: Held::Nothing,
@@ -995,21 +1010,25 @@ impl VideoDecoder {
             .is_some_and(|target| pts as f64 * self.info.time_base.as_f64() <= target)
     }
 
-    /// An unreferenced picture before the target of the seek decoding now.
-    unsafe fn skippable(&self, packet: *const ff::AVPacket) -> bool {
+    /// An unreferenced picture before the target of the seek decoding now. Every packet is read, seeking or not, for
+    /// the temporal sub-layer it carries.
+    unsafe fn skippable(&mut self, packet: *const ff::AVPacket) -> bool {
         let Some(layout) = self.unreferenced else {
             return false;
         };
         // SAFETY: a packet av_read_frame filled; its data holds `size` bytes.
         unsafe {
             let p = &*packet;
-            if p.pts == ff::AV_NOPTS_VALUE || p.data.is_null() || p.size <= 0 {
+            if p.data.is_null() || p.size <= 0 {
                 return false;
             }
-            let before = self
-                .skip_before
-                .is_some_and(|target| (p.pts as f64 * self.info.time_base.as_f64()) < target);
-            before && layout.marks(std::slice::from_raw_parts(p.data, p.size as usize))
+            let data = std::slice::from_raw_parts(p.data, p.size as usize);
+            let marked = layout.marks(data, &mut self.highest_temporal);
+            let before = p.pts != ff::AV_NOPTS_VALUE
+                && self
+                    .skip_before
+                    .is_some_and(|target| (p.pts as f64 * self.info.time_base.as_f64()) < target);
+            marked && before
         }
     }
 
@@ -1660,6 +1679,7 @@ mod unreferenced_tests {
     }
 
     const TRAIL_N_TID1: [u8; 3] = [0x00, 0x02, 0xaf];
+    const TRAIL_N_TID2: [u8; 3] = [0x00, 0x03, 0xaf];
     const TRAIL_N_TID0: [u8; 3] = [0x00, 0x01, 0xaf];
     const TRAIL_R_TID0: [u8; 3] = [0x02, 0x01, 0xaf];
     const PREFIX_SEI: [u8; 3] = [0x4e, 0x01, 0x05];
@@ -1704,43 +1724,72 @@ mod unreferenced_tests {
             top_layer: 1,
         };
         // a stream whose SPS declares one sub-layer but whose TRAIL_N pictures carry TemporalId 1, as some cameras write
-        assert!(top0.marks(&packet(&[&TRAIL_N_TID1, &TRAIL_N_TID1])));
-        assert!(top0.marks(&packet(&[&PREFIX_SEI, &TRAIL_N_TID0])));
+        assert!(top0.marks(&packet(&[&TRAIL_N_TID1, &TRAIL_N_TID1]), &mut 0));
+        assert!(top0.marks(&packet(&[&PREFIX_SEI, &TRAIL_N_TID0]), &mut 0));
         assert!(
-            !top1.marks(&packet(&[&TRAIL_N_TID0])),
+            !top1.marks(&packet(&[&TRAIL_N_TID0]), &mut 0),
             "a higher sub-layer may predict from it"
         );
-        assert!(!top0.marks(&packet(&[&TRAIL_R_TID0])));
-        assert!(!top0.marks(&packet(&[&TRAIL_N_TID1, &TRAIL_R_TID0])));
+        assert!(!top0.marks(&packet(&[&TRAIL_R_TID0]), &mut 0));
+        assert!(!top0.marks(&packet(&[&TRAIL_N_TID1, &TRAIL_R_TID0]), &mut 0));
         assert!(
-            !top0.marks(&packet(&[&PPS, &TRAIL_N_TID1])),
+            !top0.marks(&packet(&[&PPS, &TRAIL_N_TID1]), &mut 0),
             "a parameter set is never dropped"
         );
-        assert!(!top0.marks(&packet(&[&PREFIX_SEI])), "no picture");
+        assert!(!top0.marks(&packet(&[&PREFIX_SEI]), &mut 0), "no picture");
         assert!(
-            !top0.marks(&packet(&[&[0x01, 0x0a, 0xaf]])),
+            !top0.marks(&packet(&[&[0x01, 0x0a, 0xaf]]), &mut 0),
             "another layer"
         );
         let mut cut = packet(&[&TRAIL_N_TID1]);
         cut.pop();
-        assert!(!top0.marks(&cut), "a truncated unit");
-        assert!(!top0.marks(&[]));
+        assert!(!top0.marks(&cut, &mut 0), "a truncated unit");
+        assert!(!top0.marks(&[], &mut 0));
+    }
+
+    #[test]
+    fn a_sub_layer_non_reference_picture_below_the_highest_temporal_id_read_is_not_unreferenced() {
+        let layout = Unreferenced::Hevc {
+            length_size: 4,
+            top_layer: 0,
+        };
+        let mut highest = 0;
+        assert!(layout.marks(&packet(&[&TRAIL_N_TID1]), &mut highest));
+        assert_eq!(highest, 1);
+        assert!(!layout.marks(&packet(&[&TRAIL_R_TID0]), &mut highest));
+        assert!(layout.marks(&packet(&[&TRAIL_N_TID2]), &mut highest));
+        assert_eq!(highest, 2);
+        assert!(
+            !layout.marks(&packet(&[&TRAIL_N_TID1]), &mut highest),
+            "a TemporalId 2 picture may predict from it"
+        );
+        assert!(!layout.marks(&packet(&[&PPS, &TRAIL_N_TID2]), &mut highest));
+        assert_eq!(highest, 2);
     }
 
     #[test]
     fn h264_pictures_whose_slices_have_nal_ref_idc_0_are_unreferenced() {
         let layout = Unreferenced::H264 { length_size: 4 };
-        assert!(layout.marks(&packet(&[&[0x01, 0x9a], &[0x01, 0x9b]])));
-        assert!(layout.marks(&packet(&[&[0x09, 0x10], &[0x06, 0x05], &[0x01, 0x9a]])));
+        assert!(layout.marks(&packet(&[&[0x01, 0x9a], &[0x01, 0x9b]]), &mut 0));
+        assert!(layout.marks(
+            &packet(&[&[0x09, 0x10], &[0x06, 0x05], &[0x01, 0x9a]]),
+            &mut 0
+        ));
         assert!(
-            !layout.marks(&packet(&[&[0x21, 0x9a]])),
+            !layout.marks(&packet(&[&[0x21, 0x9a]]), &mut 0),
             "a reference P slice"
         );
-        assert!(!layout.marks(&packet(&[&[0x65, 0x88]])), "an IDR slice");
         assert!(
-            !layout.marks(&packet(&[&[0x67, 0x64], &[0x01, 0x9a]])),
+            !layout.marks(&packet(&[&[0x65, 0x88]]), &mut 0),
+            "an IDR slice"
+        );
+        assert!(
+            !layout.marks(&packet(&[&[0x67, 0x64], &[0x01, 0x9a]]), &mut 0),
             "an SPS"
         );
-        assert!(!layout.marks(&packet(&[&[0x06, 0x05]])), "no picture");
+        assert!(
+            !layout.marks(&packet(&[&[0x06, 0x05]]), &mut 0),
+            "no picture"
+        );
     }
 }
