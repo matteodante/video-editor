@@ -142,6 +142,6 @@ fn lensWarpZoomFragment(input: VertexOutput) -> @location(0) vec4f {
   let edgeLight = vec3f(0.78, 0.9, 1.0) * ring * 0.18;
 
   let color = mix(leftColor, rightColor, reveal);
-  let outRgb = clamp(color.rgb * vignette + edgeLight * color.a, vec3f(0.0), vec3f(color.a));
+  let outRgb = clamp(color.rgb * vignette + edgeLight * color.a, vec3f(0.0), vec3f(color.a)); // float32: let outRgb = max(color.rgb * vignette + edgeLight * color.a, vec3f(0.0));
   return vec4f(outRgb, color.a);
 }

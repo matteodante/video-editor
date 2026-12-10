@@ -36,7 +36,13 @@ pub fn execute_scene<'d, 'a, 'k>(
     size: (u32, u32),
     omit_guide_layers: bool,
 ) -> Result<(Vec<PlacedLayer>, RenderGraphDiagnostics), String> {
-    let tag = format_tag(drawer.format).map_or(0, |(t, _)| t);
+    // A float32 project's passes draw other pixels than a float16 one's on the same canvas format; float16 keeps
+    // the tags (and so the cached nodes) it had before working formats existed.
+    let working = match drawer.compositor.working() {
+        editor_gpu::working::WorkingFormat::Float16 => 0,
+        editor_gpu::working::WorkingFormat::Float32 => 0x100,
+    };
+    let tag = format_tag(drawer.format).map_or(0, |(t, _)| t) | working;
     let fingerprints = drawer
         .node_cache
         .map(|cache| collect_project_media_fingerprints(drawer, cache))

@@ -10,6 +10,7 @@ use editor_gpu::interop::FrameLease;
 use editor_gpu::interop::Importer;
 use editor_gpu::reduce::Reduce;
 use editor_gpu::stage::{ClipStage, StageFrame};
+use editor_gpu::working::WorkingFormat;
 use editor_media::ahead::FrameSource;
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
@@ -308,7 +309,12 @@ impl<'a> Player<'a> {
                 let full = self
                     .full_temp
                     .get_or_insert_with(|| {
-                        YuvToLinear::output_texture(&gpu.device, &info, U::TEXTURE_BINDING)
+                        YuvToLinear::output_texture(
+                            &gpu.device,
+                            &info,
+                            WorkingFormat::Float16,
+                            U::TEXTURE_BINDING,
+                        )
                     })
                     .clone();
                 self.passes
@@ -589,11 +595,11 @@ mod tests {
             .join("tests/fixtures/testsrc2-256x144-30fps.mp4");
         let gpu = Gpu::new(false).expect("gpu");
         let importer = Importer::new(&gpu).expect("importer");
-        let to_code = YuvToLinear::new(&gpu.device);
+        let to_code = YuvToLinear::new(&gpu.device, WorkingFormat::Float16);
         let reduce = Reduce::new(&gpu.device, PICTURE);
         let flow_raw = OpticalFlow::new(
             &gpu.device,
-            PICTURE,
+            WorkingFormat::Float16,
             FlowSize {
                 width: 256,
                 height: 144,
@@ -602,7 +608,7 @@ mod tests {
         );
         let flow_staged = OpticalFlow::new(
             &gpu.device,
-            PICTURE,
+            WorkingFormat::Float16,
             FlowSize {
                 width: 256,
                 height: 144,
@@ -611,7 +617,7 @@ mod tests {
         );
         let blur = VectorBlur::new(
             &gpu.device,
-            PICTURE,
+            WorkingFormat::Float16,
             FlowSize {
                 width: 256,
                 height: 144,
@@ -685,11 +691,11 @@ mod tests {
             .join("tests/fixtures/testsrc2-256x144-30fps.mp4");
         let gpu = Gpu::new(false).expect("gpu");
         let importer = Importer::new(&gpu).expect("importer");
-        let to_code = YuvToLinear::new(&gpu.device);
+        let to_code = YuvToLinear::new(&gpu.device, WorkingFormat::Float16);
         let reduce = Reduce::new(&gpu.device, PICTURE);
         let flow_raw = OpticalFlow::new(
             &gpu.device,
-            PICTURE,
+            WorkingFormat::Float16,
             FlowSize {
                 width: 256,
                 height: 144,
@@ -698,7 +704,7 @@ mod tests {
         );
         let flow_staged = OpticalFlow::new(
             &gpu.device,
-            PICTURE,
+            WorkingFormat::Float16,
             FlowSize {
                 width: 256,
                 height: 144,
@@ -707,7 +713,7 @@ mod tests {
         );
         let blur = VectorBlur::new(
             &gpu.device,
-            PICTURE,
+            WorkingFormat::Float16,
             FlowSize {
                 width: 256,
                 height: 144,

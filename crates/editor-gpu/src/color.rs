@@ -1,5 +1,6 @@
 pub use crate::input_color::{ColorSpaceRegistry, InputColorPass, InputColorSpace};
 use crate::interop::Planes;
+use crate::working::{self, WorkingFormat};
 use editor_types::{ColorInfo, FrameInfo, Matrix, PixelFormat, Primaries, Range, Transfer};
 use wgpu::util::DeviceExt;
 
@@ -269,7 +270,7 @@ struct Params {
     // the box reduction of `reduced` (x: the side of the block, unused by `main`); y: 1 to clamp each value to 0..1
     extra: vec4<f32>,
 }
-@group(0) @binding(2) var out_image: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(2) var out_image: texture_storage_2d<rgba16float, write>; // float32: @group(0) @binding(2) var out_image: texture_storage_2d<rgba32float, write>;
 @group(0) @binding(3) var<uniform> p: Params;
 
 fn to_code(v: f32) -> f32 {
@@ -361,6 +362,7 @@ fn yuv_to_linear_wgsl(uint16_inputs: bool) -> String {
 }
 
 pub struct YuvToLinear {
+    working: WorkingFormat,
     pipeline: wgpu::ComputePipeline,
     reduced: wgpu::ComputePipeline,
     layout: wgpu::BindGroupLayout,
@@ -374,6 +376,7 @@ pub struct YuvToLinear {
 impl YuvToLinear {
     fn build_variant(
         device: &wgpu::Device,
+        working: WorkingFormat,
         uint16_inputs: bool,
     ) -> (
         wgpu::ComputePipeline,
@@ -387,7 +390,11 @@ impl YuvToLinear {
         };
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some(label),
-            source: wgpu::ShaderSource::Wgsl(yuv_to_linear_wgsl(uint16_inputs).into()),
+            source: wgpu::ShaderSource::Wgsl(
+                working::shader_source(working, &yuv_to_linear_wgsl(uint16_inputs))
+                    .into_owned()
+                    .into(),
+            ),
         });
         let sample_type = if uint16_inputs {
             wgpu::TextureSampleType::Uint
@@ -414,7 +421,7 @@ impl YuvToLinear {
                     visibility: wgpu::ShaderStages::COMPUTE,
                     ty: wgpu::BindingType::StorageTexture {
                         access: wgpu::StorageTextureAccess::WriteOnly,
-                        format: wgpu::TextureFormat::Rgba16Float,
+                        format: working::texture_format(working),
                         view_dimension: wgpu::TextureViewDimension::D2,
                     },
                     count: None,
@@ -449,16 +456,19 @@ impl YuvToLinear {
         (entry("main"), entry("reduced"), layout)
     }
 
-    pub fn new(device: &wgpu::Device) -> Self {
-        let (pipeline, reduced, layout) = Self::build_variant(device, false);
+    /// Converts frames into pictures of the `working` format. A `Float32` converter keeps the values a display-referred
+    /// conversion would clamp to 0..1 (super-whites and super-blacks), so they reach the effects.
+    pub fn new(device: &wgpu::Device, working: WorkingFormat) -> Self {
+        let (pipeline, reduced, layout) = Self::build_variant(device, working, false);
         let uint_fallback = std::sync::OnceLock::new();
         if !device
             .features()
             .contains(wgpu::Features::TEXTURE_FORMAT_16BIT_NORM)
         {
-            let _ = uint_fallback.set(Self::build_variant(device, true));
+            let _ = uint_fallback.set(Self::build_variant(device, working, true));
         }
         Self {
+            working,
             pipeline,
             reduced,
             layout,
@@ -469,6 +479,7 @@ impl YuvToLinear {
     pub fn output_texture(
         device: &wgpu::Device,
         info: &FrameInfo,
+        working: WorkingFormat,
         extra_usage: wgpu::TextureUsages,
     ) -> wgpu::Texture {
         device.create_texture(&wgpu::TextureDescriptor {
@@ -481,7 +492,7 @@ impl YuvToLinear {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba16Float,
+            format: working::texture_format(working),
             usage: wgpu::TextureUsages::STORAGE_BINDING | extra_usage,
             view_formats: &[],
         })
@@ -588,7 +599,16 @@ impl YuvToLinear {
             row(conv.to_bt2020[0]),
             row(conv.to_bt2020[1]),
             row(conv.to_bt2020[2]),
-            [factor as f32, if conv.clamp { 1.0 } else { 0.0 }, 0.0, 0.0],
+            [
+                factor as f32,
+                if conv.clamp && self.working == WorkingFormat::Float16 {
+                    1.0
+                } else {
+                    0.0
+                },
+                0.0,
+                0.0,
+            ],
         ];
         let bytes: Vec<u8> = params
             .iter()
@@ -605,7 +625,7 @@ impl YuvToLinear {
         let (layout, pipeline, reduced) = if use_uint16 {
             let (uint_pipeline, uint_reduced, uint_layout) = self
                 .uint_fallback
-                .get_or_init(|| Self::build_variant(device, true));
+                .get_or_init(|| Self::build_variant(device, self.working, true));
             (uint_layout, uint_pipeline, uint_reduced)
         } else {
             (&self.layout, &self.pipeline, &self.reduced)
@@ -1170,7 +1190,7 @@ mod tests {
             return;
         };
         let importer = crate::interop::Importer::new(&gpu).unwrap();
-        let yuv_to_lin = YuvToLinear::new(&gpu.device);
+        let yuv_to_lin = YuvToLinear::new(&gpu.device, WorkingFormat::Float16);
         let lin_to_yuv = LinearToYuv::new(&gpu.device);
 
         let (w, h) = (4u32, 2u32);
@@ -1203,8 +1223,12 @@ mod tests {
         let lease = importer
             .upload(&gpu.device, &gpu.queue, &[luma_in, chroma_in], info)
             .unwrap();
-        let linear =
-            YuvToLinear::output_texture(&gpu.device, &info, wgpu::TextureUsages::TEXTURE_BINDING);
+        let linear = YuvToLinear::output_texture(
+            &gpu.device,
+            &info,
+            WorkingFormat::Float16,
+            wgpu::TextureUsages::TEXTURE_BINDING,
+        );
 
         let out_luma = gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("p210 out luma"),

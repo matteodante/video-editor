@@ -83,5 +83,5 @@ fn additiveDissolveFragment(input: VertexOutput) -> @location(0) vec4f {
   let right = textureSample(rightTex, texSampler, input.uv);
   let base = left.rgb * (1.0 - p) + right.rgb * p;
   let flash = (left.rgb + right.rgb) * sin(p * PI) * 0.22;
-  return vec4f(clamp(base + flash, vec3f(0.0), vec3f(1.0)), mix(left.a, right.a, p));
+  return vec4f(clamp(base + flash, vec3f(0.0), vec3f(1.0)), mix(left.a, right.a, p)); // float32: return vec4f(max(base + flash, vec3f(0.0)), mix(left.a, right.a, p));
 }

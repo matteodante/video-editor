@@ -2084,3 +2084,68 @@ fn routing_that_cannot_be_honoured_is_a_warning() {
             .contains("two mixer strips")
     );
 }
+
+#[test]
+fn the_working_format_round_trips_and_stays_the_engines() {
+    let float32 = project("", "").replace(
+        r##""backgroundColor": "#202020""##,
+        r##""backgroundColor": "#202020", "workingFormat": "float32""##,
+    );
+    let p = Project::parse(&float32).unwrap();
+    assert!(p.warnings.is_empty(), "{:?}", p.warnings);
+    assert_eq!(p.working_format, WorkingFormat::Float32);
+    let written: serde_json::Value = serde_json::from_str(&p.to_json().unwrap()).unwrap();
+    assert_eq!(written["metadata"]["workingFormat"], "float32");
+    assert_eq!(Project::parse(&p.to_json().unwrap()).unwrap(), p);
+
+    let default = Project::parse(&project("", "")).unwrap();
+    assert_eq!(default.working_format, WorkingFormat::Float16);
+    let written: serde_json::Value = serde_json::from_str(&default.to_json().unwrap()).unwrap();
+    assert!(
+        written["metadata"].get("workingFormat").is_none(),
+        "the default is not written, so float16 documents keep their bytes"
+    );
+
+    let bad = project("", "").replace(
+        r##""backgroundColor": "#202020""##,
+        r##""backgroundColor": "#202020", "workingFormat": "float64""##,
+    );
+    assert!(
+        Project::parse(&bad)
+            .unwrap_err()
+            .0
+            .contains("workingFormat")
+    );
+
+    // A document patch sets metadata whole; the working format survives it and cannot be set by it.
+    let patch = r##"{"ops": [{"op": "set", "key": "metadata",
+        "value": {"width": 640, "height": 360, "fps": 24, "backgroundColor": "#202020"}}]}"##;
+    let (patched, _) = io::apply_compat_json_patch(&p, None, patch).unwrap();
+    assert_eq!(
+        (patched.width, patched.working_format),
+        (640, WorkingFormat::Float32)
+    );
+    let sneaky = r##"{"ops": [{"op": "set", "key": "metadata",
+        "value": {"width": 640, "height": 360, "fps": 24, "workingFormat": "float32"}}]}"##;
+    let (patched, _) = io::apply_compat_json_patch(&default, None, sneaky).unwrap();
+    assert_eq!(patched.working_format, WorkingFormat::Float16);
+
+    // A prior document's `workingFormat` does not come back once the engine wrote float16.
+    let prior: serde_json::Value = serde_json::from_str(&float32).unwrap();
+    let mut out: serde_json::Value = serde_json::from_str(&default.to_json().unwrap()).unwrap();
+    merge_non_engine_metadata(&mut out, &prior);
+    assert!(out["metadata"].get("workingFormat").is_none(), "{out}");
+
+    // The preview's RAM cache keys frames on the working format, so switching it redraws them; float16 keeps the
+    // keys it had.
+    let half = Project::parse(&project(IMAGE, "")).unwrap();
+    let mut switched = half.clone();
+    switched.working_format = WorkingFormat::Float32;
+    let none = HashMap::new();
+    let (half_keys, float_keys) = (
+        half.visual_frame_hashes((64, 36), &none),
+        switched.visual_frame_hashes((64, 36), &none),
+    );
+    assert_eq!(half_keys.len(), 48);
+    assert!(half_keys.iter().zip(&float_keys).all(|(a, b)| a != b));
+}

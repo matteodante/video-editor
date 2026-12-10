@@ -224,7 +224,7 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
     CommandMeta {
         name: "setProjectMetadata",
         domain: "composition",
-        description: "Update canvas dimensions, fps, background, or master bus dB",
+        description: "Update canvas dimensions, fps, background, master bus dB, or working format (float16 or float32)",
         mutates_timeline: false,
     },
     CommandMeta {
@@ -608,6 +608,7 @@ pub enum Command {
         fps: Option<f64>,
         background: Option<[u8; 3]>,
         master_bus_db: Option<f64>,
+        working_format: Option<String>,
     },
     SetMediaPath {
         media_id: String,
@@ -965,6 +966,7 @@ pub(crate) enum InverseOp {
         fps: f64,
         background: [u8; 3],
         master_bus_db: f64,
+        working_format: crate::project::WorkingFormat,
     },
     RestoreMediaPath {
         media_id: String,
@@ -1136,6 +1138,7 @@ pub fn normalize_command_json(mut val: serde_json::Value) -> serde_json::Value {
         ("levelDb", "level_db"),
         ("preFader", "pre_fader"),
         ("guardFrames", "guard_frames"),
+        ("workingFormat", "working_format"),
     ];
     if let Some(obj) = val.as_object_mut() {
         for (camel, snake) in FIELD_ALIASES {

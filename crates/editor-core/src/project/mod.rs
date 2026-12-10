@@ -10,7 +10,7 @@ pub use types::{
     AdjustmentLayer, AutoOrientMode, ClipLook, Composition, Content, Controller, Draw,
     EmbeddedAudio, Layer, LayerStyle, MaskBooleanMode, MaskLayer, MaskShapeKind, MaskVertex,
     MetadataValue, MotionBlurSpec, Project, ShadowPiece, ShadowRange, StabilizationSettings,
-    Timeline, Transform3D, TransitionDraw, TriangleDirection,
+    Timeline, Transform3D, TransitionDraw, TriangleDirection, WorkingFormat,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -391,6 +391,9 @@ impl Project {
             self.height.hash(h);
             self.fps.to_bits().hash(h);
             self.background.hash(h);
+            if self.working_format != WorkingFormat::Float16 {
+                self.working_format.hash(h);
+            }
             comps_hash.hash(h);
             tracks_hash.hash(h);
         });

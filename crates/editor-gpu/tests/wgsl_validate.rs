@@ -3,6 +3,7 @@
 use editor_gpu::effect_chain::EFFECT_SHADERS;
 use editor_gpu::styles::SHADERS as STYLE_SHADERS;
 use editor_gpu::transitions::SHADERS as TRANSITION_SHADERS;
+use editor_gpu::working::{FLOAT32_MARKER, WorkingFormat, shader_source};
 use naga::valid::{Capabilities, ValidationFlags, Validator};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -83,6 +84,45 @@ fn all_repo_wgsl_shaders_validate_on_cpu_under_one_second() {
         "CPU naga validation of {} WGSL files took {:.3}s (>= 1.0s limit)",
         files.len(),
         elapsed.as_secs_f64()
+    );
+}
+
+#[test]
+fn every_float32_shader_variant_validates_on_cpu() {
+    let src_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    collect_wgsl_files(&src_dir, &mut files);
+    files.sort();
+    let mut validator = Validator::new(ValidationFlags::all(), Capabilities::all());
+    let mut marked = 0;
+    for file in &files {
+        let source = std::fs::read_to_string(file)
+            .unwrap_or_else(|e| panic!("read {}: {e}", file.display()));
+        if !source.contains(FLOAT32_MARKER) {
+            continue;
+        }
+        marked += 1;
+        let float32 = shader_source(WorkingFormat::Float32, &source);
+        assert_ne!(
+            float32,
+            source,
+            "{} has a marker that changes nothing",
+            file.display()
+        );
+        let module = naga::front::wgsl::parse_str(&float32).unwrap_or_else(|e| {
+            panic!(
+                "parse float32 {}: {}",
+                file.display(),
+                e.emit_to_string(&float32)
+            )
+        });
+        validator
+            .validate(&module)
+            .unwrap_or_else(|e| panic!("validate float32 {}: {e:?}", file.display()));
+    }
+    assert!(
+        marked >= 20,
+        "only {marked} WGSL files carry float32 variants"
     );
 }
 

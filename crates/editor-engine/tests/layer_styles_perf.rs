@@ -15,6 +15,7 @@ use editor_engine::kits::{Effects, Texts, Transitions};
 use editor_engine::scene::{FrameDrawer, place};
 use editor_gpu::compositing::{Compositor, Picture};
 use editor_gpu::device::Gpu;
+use editor_gpu::working::WorkingFormat;
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -121,11 +122,13 @@ fn drop_shadow_outer_glow_and_displacement_map_cost_at_4k() {
             errors.fetch_add(1, Ordering::Relaxed);
         }));
     }
-    let compositor = Compositor::new(&gpu.device, CANVAS);
+    let compositor = Compositor::new(&gpu.device, CANVAS, WorkingFormat::Float16);
     let pool = compositor.pool().clone();
-    let effects = Effects::with_pool(&gpu.device, CANVAS, pool.clone()).expect("effects");
+    let effects = Effects::with_pool(&gpu.device, CANVAS, WorkingFormat::Float16, pool.clone())
+        .expect("effects");
     let texts = Texts::new(&gpu.device, CANVAS);
-    let transitions = Transitions::with_pool(&gpu.device, CANVAS, pool).expect("transitions");
+    let transitions = Transitions::with_pool(&gpu.device, CANVAS, WorkingFormat::Float16, pool)
+        .expect("transitions");
     let (effect_kit, text_kit, transition_kit) =
         (effects.kit(), texts.kit(&gpu.queue), transitions.kit());
     let footage = Picture::upload(&gpu.device, &gpu.queue, &noise(SIZE, 1), SIZE);

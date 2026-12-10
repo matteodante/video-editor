@@ -88,5 +88,5 @@ fn fragmentMain(@builtin(position) position: vec4f) -> @location(0) vec4f {
   var moved = (1.0 - t) * a + t * b;
   if (u.edges == 1u) { moved = select(b, a, w0 >= w1); }
   let k = smoothstep(0.02, 0.15, ws);
-  return round_half(mix(moved, warped, k));
+  return round_half(mix(moved, warped, k)); // float32: return mix(moved, warped, k);
 }
