@@ -28,16 +28,18 @@
 //      with a toast.
 //
 // A 2-up leg is one drag that moves the edit one frame per pointer move at 90 Hz from the press until 3 s after both
-// halves open, then returns to the press point and releases (the timeline must not change). Each half's
-// presented-frame count is read once a second; every second must present frames on both halves, and each half's
-// source frame must move the leg's way (backward: earlier frames). Whether every second reaches the 2-up rate of
-// 50 fps is a perf gate: summary.perfGates records its verdict and numbers, and the final line counts the FAILs, but
-// a perf gate does not fail the run. Fixture mode rolls, a sawtooth that steps the cut up to 90 frames away and
-// jumps back, since the fixture pair allows only a few frames each way; clip mode slips, a ramp of up to 360 frames
-// over fresh source on both halves (3 s of moves plus a second for the halves to open; a sawtooth would revisit
-// decoded frames and jump back every second, so it measures neither). Each leg opens its own viewers: the summary
-// counts, per leg and half, the frames the worker delivered and main forwarded (viewer.close in live.jsonl) and the
-// frames the preload dropped as stale.
+// halves open, then returns to the press point and releases (the timeline must not change). Each half's presented-frame
+// count is read once a second; every second must present frames on both halves, and each half's source frame must move
+// the leg's way (backward: earlier frames). Whether every second reaches the 2-up rate of 50 fps is a perf gate:
+// summary.perfGates records its verdict and numbers, and the final line counts the verdicts, but a perf gate does not
+// fail the run. A clip-mode ramp the visible timeline cuts below 270 frames (3 s of moves) moves a frame every few
+// pointer moves so it lasts the whole leg; below 50 targets a second its perf gate fails when a second shows fewer
+// frames than it was given targets, and is NOT MEASURED otherwise. Fixture mode rolls, a sawtooth that steps the cut up
+// to 90 frames away and jumps back, since the fixture pair allows only a few frames each way; clip mode slips, a ramp
+// of up to 360 frames over fresh source on both halves (3 s of moves plus a second for the halves to open; a sawtooth
+// would revisit decoded frames and jump back every second, so it measures neither). Each leg opens its own viewers: the
+// summary counts, per leg and half, the frames the worker delivered and main forwarded (viewer.close in live.jsonl) and
+// the frames the preload dropped as stale.
 //
 // Clip mode (--clip-env NAME) reads the clip path only from the environment variable NAME and never
 // prints or saves it: the clip is seeded under a neutral file name, every path is scrubbed from the
@@ -742,9 +744,11 @@ async function run() {
     summary.checks.push({ name, ok: Boolean(ok), detail: scrub.value(detail) })
     console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${detail === undefined ? '' : ` ${scrub.text(JSON.stringify(detail))}`}`)
   }
+  /** `pass` null: the run could not measure the gate (the detail says why). */
   const perfGate = (name, pass, detail) => {
-    summary.perfGates.push({ name, verdict: pass ? 'PASS' : 'FAIL', detail: scrub.value(detail) })
-    console.log(`PERF ${pass ? 'PASS' : 'FAIL'} ${name} ${scrub.text(JSON.stringify(detail))}`)
+    const verdict = pass === null ? 'NOT MEASURED' : pass ? 'PASS' : 'FAIL'
+    summary.perfGates.push({ name, verdict, detail: scrub.value(detail) })
+    console.log(`PERF ${verdict} ${name} ${scrub.text(JSON.stringify(detail))}`)
   }
   let clip = null
   let projectFile
@@ -906,8 +910,8 @@ async function run() {
   }
   const failed = summary.checks.filter((c) => !c.ok)
   const issues = summary.knownIssues.length > 0 ? ` (${summary.knownIssues.length} known issue(s) recorded, not failed)` : ''
-  const perfFailed = summary.perfGates.filter((g) => g.verdict !== 'PASS').length
-  const perf = summary.perfGates.length > 0 ? `; perf gates: ${summary.perfGates.length - perfFailed}/${summary.perfGates.length} PASS, ${perfFailed} FAIL (recorded, not failed)` : ''
+  const verdicts = (v) => summary.perfGates.filter((g) => g.verdict === v).length
+  const perf = summary.perfGates.length > 0 ? `; perf gates: ${verdicts('PASS')}/${summary.perfGates.length} PASS, ${verdicts('FAIL')} FAIL, ${verdicts('NOT MEASURED')} not measured (recorded, not failed)` : ''
   console.log(`${summary.checks.length - failed.length}/${summary.checks.length} checks passed${issues}${perf}; summary at ${path.join(outDir, 'summary.json')}`)
   if (failed.length > 0) process.exitCode = 1
 }
@@ -1154,15 +1158,16 @@ const TWO_UP_STATE = `(() => {
 
 /**
  * One 2-up leg, one drag: presses at (`x`, `y`) with `mods` and moves the edit one frame per pointer move at 90 Hz,
- * `dir` (+1 right, -1 left) away from the press, until LEG_SECONDS after both halves open. The leg moves from the
- * press on, so the viewers never sit still long enough to warm their caches. A ramp stops at `limit` frames and shows
- * a fresh frame on every move; a sawtooth (`wrap`), for edits too short for a ramp, jumps back to the press point
- * every `limit` frames and revisits frames. Moves are sent without waiting for the previous one, so the input rate
- * does not cap the measured frame rate. Each half's presented count and source frame are read once a second from the
- * moment both halves are open; `home` is the source frame at the press point, read once the pointer is back there.
- * Releases at the press point.
+ * `dir` (+1 right, -1 left) away from the press, until LEG_SECONDS after both halves open. The leg moves from the press
+ * on, so the viewers never sit still long enough to warm their caches. A ramp stops at `limit` frames and shows a fresh
+ * frame on every move; a sawtooth (`wrap`), for edits too short for a ramp, jumps back to the press point every `limit`
+ * frames and revisits frames. With `stepEvery` above 1 the edit moves a frame every `stepEvery` pointer moves instead,
+ * so a ramp the visible timeline cuts short still moves for the whole leg, at a lower target rate. Moves are sent
+ * without waiting for the previous one, so the input rate does not cap the measured frame rate. Each half's presented
+ * count and source frame are read once a second from the moment both halves are open; `home` is the source frame at the
+ * press point, read once the pointer is back there. Releases at the press point.
  */
-async function leg2up(cdp, { x, y, mods, pxPerFrame, dir, limit, wrap }) {
+async function leg2up(cdp, { x, y, mods, pxPerFrame, dir, limit, wrap, stepEvery = 1 }) {
   const held = { button: 'left', buttons: 1, modifiers: mods }
   const moveTo = (offset) => cdp.mouse('mouseMoved', x + dir * offset * pxPerFrame, y, held)
   await cdp.mouse('mouseMoved', x, y, { modifiers: mods })
@@ -1178,7 +1183,7 @@ async function leg2up(cdp, { x, y, mods, pxPerFrame, dir, limit, wrap }) {
   for (let tick = 1; ; tick++) {
     const now = Date.now()
     if (opened ? reads.length > LEG_SECONDS : now - t0 > 10000) break
-    offset = offset < limit ? offset + 1 : wrap ? 0 : limit
+    if (tick % stepEvery === 0) offset = offset < limit ? offset + 1 : wrap ? 0 : limit
     reached = Math.max(reached, offset)
     sent.push(moveTo(offset))
     if (now >= nextRead) {
@@ -1208,7 +1213,7 @@ async function leg2up(cdp, { x, y, mods, pxPerFrame, dir, limit, wrap }) {
     const seconds = (next.t - read.t) / 1000
     return Object.fromEntries(Object.keys(TWO_UP_SIDE_KEYS).map((side) => [side, Number(((next.presented[side] - read.presented[side]) / seconds).toFixed(1))]))
   })
-  return { opened, reads, intervals, home, reached, limitReached: !wrap && reached >= limit, pointerMovesPerSecond: Number((sent.length / elapsed).toFixed(1)) }
+  return { opened, reads, intervals, home, reached, limitReached: !wrap && reached >= limit, pointerMovesPerSecond: Number((sent.length / elapsed).toFixed(1)), targetsPerSecond: Number((POINTER_HZ / stepEvery).toFixed(1)) }
 }
 
 /**
@@ -1258,6 +1263,7 @@ async function twoUpLeg(ctx, { edit, direction, ...leg }) {
     pxPerFrame: Number(leg.pxPerFrame.toFixed(2)),
     pointerHz: POINTER_HZ,
     pointerMovesPerSecond: run.pointerMovesPerSecond,
+    targetsPerSecond: run.targetsPerSecond,
     opened: run.opened,
     perSecond: run.intervals,
     home: run.home,
@@ -1271,10 +1277,13 @@ async function twoUpLeg(ctx, { edit, direction, ...leg }) {
     everySecond && run.intervals.every((fps) => fps.outgoing > 0 && fps.incoming > 0) && moved.outgoing && moved.incoming && !run.limitReached,
     { shape: record.shape, frames: record.frames, perSecond: run.intervals, moved, limitReached: run.limitReached, sessions },
   )
+  // Below TWO_UP_MIN_FPS targets a second the gate cannot pass, but a second that shows fewer frames than it was
+  // given targets (one frame of slack) still fails it.
+  const everySecondAtLeast = (fps) => everySecond && run.intervals.every((s) => s.outgoing >= fps && s.incoming >= fps)
   perfGate(
     `2-up ${edit} ${direction} drag: both halves present >= ${TWO_UP_MIN_FPS} fps in every second`,
-    everySecond && run.intervals.every((fps) => fps.outgoing >= TWO_UP_MIN_FPS && fps.incoming >= TWO_UP_MIN_FPS),
-    { shape: record.shape, frames: record.frames, perSecond: run.intervals },
+    run.targetsPerSecond < TWO_UP_MIN_FPS ? (everySecondAtLeast(run.targetsPerSecond - 1) ? null : false) : everySecondAtLeast(TWO_UP_MIN_FPS),
+    { shape: record.shape, frames: record.frames, targetsPerSecond: run.targetsPerSecond, perSecond: run.intervals },
   )
   check(`2-up ${edit} ${direction} drag: released at the press point, the timeline is unchanged and the 2-up closes`, after === before && closed, after === before ? { closed } : { before: JSON.parse(before), after: JSON.parse(after) })
   return record
@@ -1384,8 +1393,10 @@ async function slipLegs(ctx, items) {
   await cdp.key('t')
   await sleep(150)
   const at = { x, y, mods: 0, pxPerFrame, wrap: false }
-  await twoUpLeg(ctx, { edit: 'slip', direction: 'backward', ...at, dir: 1, limit: Math.min(RAMP_FRAMES, head - 1, room.right) })
-  await twoUpLeg(ctx, { edit: 'slip', direction: 'forward', ...at, dir: -1, limit: Math.min(RAMP_FRAMES, tail - 1, room.left) })
+  // A ramp too short to last LEG_SECONDS at a frame per pointer move moves a frame every few moves instead.
+  const ramp = (limit) => ({ limit, stepEvery: limit >= LEG_SECONDS * POINTER_HZ ? 1 : Math.ceil(RAMP_FRAMES / Math.max(1, limit)) })
+  await twoUpLeg(ctx, { edit: 'slip', direction: 'backward', ...at, dir: 1, ...ramp(Math.min(RAMP_FRAMES, head - 1, room.right)) })
+  await twoUpLeg(ctx, { edit: 'slip', direction: 'forward', ...at, dir: -1, ...ramp(Math.min(RAMP_FRAMES, tail - 1, room.left)) })
   await cdp.mouse('mouseMoved', x, rect.bottom + 20)
   await cdp.key('v')
   await sleep(150)
