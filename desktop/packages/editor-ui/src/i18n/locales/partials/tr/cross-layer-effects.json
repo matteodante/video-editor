@@ -1,0 +1,67 @@
+{
+  "effects": {
+    "names": {
+      "gpu-displacement-map": "Yer Değiştirme Haritası",
+      "gpu-set-matte": "Mat Ayarla",
+      "gpu-compound-blur": "Bileşik Bulanıklık",
+      "gpu-calculations": "Hesaplamalar"
+    },
+    "panel": {
+      "noLayer": "Yok"
+    },
+    "paramsFor": {
+      "gpu-displacement-map": {
+        "layer": "Yer değiştirme haritası katmanı",
+        "horizontalSource": "Yatay için kullan",
+        "verticalSource": "Dikey için kullan",
+        "maxHorizontal": "Maks. yatay yer değiştirme",
+        "maxVertical": "Maks. dikey yer değiştirme",
+        "wrap": "Pikselleri kenarlardan sar"
+      },
+      "gpu-set-matte": {
+        "layer": "Matı katmandan al",
+        "channel": "Mat için kullan",
+        "invert": "Matı ters çevir"
+      },
+      "gpu-compound-blur": {
+        "layer": "Bulanıklık katmanı",
+        "maxBlur": "Maksimum bulanıklık",
+        "invert": "Bulanıklığı ters çevir"
+      },
+      "gpu-calculations": {
+        "layer": "İkinci katman",
+        "mode": "Karışım modu",
+        "opacity": "İkinci katman opaklığı",
+        "preserveTransparency": "Saydamlığı koru"
+      }
+    },
+    "optionsFor": {
+      "gpu-displacement-map": {
+        "luminance": "Luminans",
+        "red": "Kırmızı",
+        "green": "Yeşil",
+        "blue": "Mavi",
+        "alpha": "Alfa",
+        "off": "Kapalı"
+      },
+      "gpu-set-matte": {
+        "alpha": "Alfa",
+        "luminance": "Luminans",
+        "red": "Kırmızı",
+        "green": "Yeşil",
+        "blue": "Mavi"
+      },
+      "gpu-calculations": {
+        "normal": "Normal",
+        "add": "Ekle",
+        "multiply": "Çarp",
+        "screen": "Ekran",
+        "overlay": "Kaplama",
+        "difference": "Fark",
+        "lighten": "Aydınlat",
+        "darken": "Koyulaştır",
+        "subtract": "Çıkar"
+      }
+    }
+  }
+}

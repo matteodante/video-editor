@@ -3121,7 +3121,7 @@ One parameter of an effect type (`EffectParam` in `gpu-effects/types.ts`).
 
 ```ts
 export interface EffectParamInfo {
-    type: 'number' | 'boolean' | 'select' | 'color' | 'point' | 'json' | 'text';
+    type: 'number' | 'boolean' | 'select' | 'color' | 'point' | 'json' | 'text' | 'layer';
     label: string;
     default: EffectParamValue;
     min?: number;

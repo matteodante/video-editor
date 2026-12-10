@@ -103,6 +103,11 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `desktop/packages/editor-ui/src/types/layer-style.ts` | `v2` | layer style model mirroring Rust `LayerStyle` defaults, clamps, colour form, and `layerStyle:` lane keys |
 | `desktop/packages/editor-ui/src/features/timeline/stores/actions/layer-style-actions.ts` | `v2` | layer style add/edit/remove and composition time remap actions over the item update path |
 | `desktop/packages/editor-ui/src/features/timeline/stores/layer-style-session.test.ts` | `v2` | Vitest specs for layer style and time remap session commands and projection round trips |
+| `desktop/packages/editor-ui/src/infrastructure/gpu-effects/effects/cross-layer.ts` | `v2` | Displacement Map, Set Matte, Compound Blur, and Calculations definitions whose catalog tiles stand a procedural map in for the `layer` input |
+| `desktop/packages/editor-ui/src/infrastructure/gpu-effects/effects/cross-layer.test.ts` | `v2` | Vitest specs for the cross-layer effect defaults, options, and uniform packing |
+| `desktop/packages/editor-ui/src/features/effects/utils/layer-picker.ts` | `v2` | options and select-value mapping for the `layer` effect param |
+| `desktop/packages/editor-ui/src/features/effects/utils/layer-picker.test.ts` | `v2` | Vitest specs for the `layer` param picker |
+| `desktop/packages/editor-ui/src/features/effects/utils/effect-i18n.test.ts` | `v2` | Vitest specs for scoped effect labels and cross-layer effect locale completeness |
 | `desktop/packages/editor-ui/src/features/editor/components/session-recovery-dialog.tsx` | `v2` | crash-recovery prompt over `HostBridge.session` journal status |
 | `desktop/packages/editor-ui/src/extensions.tsx` | `v2` | |
 | `desktop/packages/editor-ui/src/index.ts` | `v2` | |

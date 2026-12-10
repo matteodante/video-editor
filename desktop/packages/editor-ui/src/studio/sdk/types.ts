@@ -886,8 +886,8 @@ export type EffectParamValue = number | boolean | string
 
 /** One parameter of an effect type (`EffectParam` in `gpu-effects/types.ts`). */
 export interface EffectParamInfo {
-  /** Control to draw for it. */
-  type: 'number' | 'boolean' | 'select' | 'color' | 'point' | 'json' | 'text'
+  /** Control to draw for it. `layer` holds the id of another clip in the same composition, `''` for none. */
+  type: 'number' | 'boolean' | 'select' | 'color' | 'point' | 'json' | 'text' | 'layer'
   /** Display label. */
   label: string
   /** Value used when the effect is added without the parameter. */

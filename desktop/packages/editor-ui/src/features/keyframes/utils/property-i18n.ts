@@ -22,11 +22,17 @@ export function getKeyframePropertyLabel(t: TFunction, property: AnimatablePrope
   const definition = getGpuEffect(parsed.gpuEffectType)
   const param = definition?.params[parsed.paramKey]
   if (definition && param) {
-    const paramLabel = t(`effects.params.${parsed.paramKey}`, { defaultValue: param.label })
-    return `${definition.name}: ${paramLabel}`
+    const effectName = t(`effects.names.${definition.id}`, { defaultValue: definition.name })
+    return `${effectName}: ${effectParamLabel(t, definition.id, parsed.paramKey, param.label)}`
   }
 
   return parsed.paramKey
+}
+
+function effectParamLabel(t: TFunction, effectId: string, paramKey: string, fallback: string): string {
+  return t([`effects.paramsFor.${effectId}.${paramKey}`, `effects.params.${paramKey}`], {
+    defaultValue: fallback,
+  })
 }
 
 export function getKeyframePropertyShortLabel(t: TFunction, property: AnimatableProperty): string {
@@ -39,9 +45,7 @@ export function getKeyframePropertyShortLabel(t: TFunction, property: Animatable
   if (!parsed) return property
 
   const param = getGpuEffect(parsed.gpuEffectType)?.params[parsed.paramKey]
-  return param
-    ? t(`effects.params.${parsed.paramKey}`, { defaultValue: param.label })
-    : parsed.paramKey
+  return param ? effectParamLabel(t, parsed.gpuEffectType, parsed.paramKey, param.label) : parsed.paramKey
 }
 
 export function getKeyframeGroupLabel(t: TFunction, groupId: string, fallback: string): string {

@@ -153,6 +153,7 @@ const PARAM_EXPECTATIONS = {
   point: 'a point string',
   json: 'a JSON string',
   text: 'a string',
+  layer: "a clip id in the same composition, or '' for none",
 } satisfies Record<EffectParam['type'], string>
 
 /** How a parameter's accepted values read in an `INVALID_ARGUMENT` message. */
@@ -212,7 +213,7 @@ function checkSelectParamValue(
   }
 }
 
-/** Throw unless `value` is a string: a colour, point, JSON payload or text. */
+/** Throw unless `value` is a string: a colour, point, JSON payload, text or layer id. */
 function checkStringParamValue(
   param: EffectParam,
   name: string,
@@ -248,6 +249,7 @@ const PARAM_VALUE_CHECKS: Record<
   point: checkStringParamValue,
   json: checkStringParamValue,
   text: checkStringParamValue,
+  layer: checkStringParamValue,
 }
 
 /** Throw `INVALID_ARGUMENT` unless a parameter value matches its definition. */

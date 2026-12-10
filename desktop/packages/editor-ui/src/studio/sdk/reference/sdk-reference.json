@@ -1763,7 +1763,7 @@
     },
     {
       "name": "EffectParamInfo",
-      "declaration": "export interface EffectParamInfo {\n    type: 'number' | 'boolean' | 'select' | 'color' | 'point' | 'json' | 'text';\n    label: string;\n    default: EffectParamValue;\n    min?: number;\n    max?: number;\n    step?: number;\n    options?: Array<{\n        value: string;\n        label: string;\n    }>;\n    animatable?: boolean;\n}",
+      "declaration": "export interface EffectParamInfo {\n    type: 'number' | 'boolean' | 'select' | 'color' | 'point' | 'json' | 'text' | 'layer';\n    label: string;\n    default: EffectParamValue;\n    min?: number;\n    max?: number;\n    step?: number;\n    options?: Array<{\n        value: string;\n        label: string;\n    }>;\n    animatable?: boolean;\n}",
       "summary": "One parameter of an effect type (`EffectParam` in `gpu-effects/types.ts`)."
     },
     {
