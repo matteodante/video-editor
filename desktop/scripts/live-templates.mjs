@@ -355,6 +355,28 @@ function compare(fileA, fileB) {
   }
 }
 
+// The colours a full-page capture gives two CSS swatches of the accents: the reference for the preview's boxes, since
+// the capture goes through the same display colour conversion as the engine surface (a colour outside the display's
+// gamut comes back changed).
+async function captureSwatches(cdp, outDir) {
+  const swatch = (rgb, left) =>
+    `(() => { const d = document.createElement('div'); d.className = 'live-swatch'; d.style.cssText = 'position:fixed;top:0;left:${left}px;width:48px;height:48px;z-index:2147483647;background:rgb(${rgb.join(',')})'; document.body.appendChild(d); })()`
+  await cdp.evalValue(swatch(ACCENT_A, 0))
+  await cdp.evalValue(swatch(ACCENT_B, 60))
+  await sleep(300)
+  const shot = await cdp.send('Page.captureScreenshot', { format: 'png' })
+  await cdp.evalValue(`document.querySelectorAll('.live-swatch').forEach((d) => d.remove())`)
+  const file = path.join(outDir, 'swatches.png')
+  fs.writeFileSync(file, Buffer.from(shot.data, 'base64'))
+  const img = readPng(file)
+  const scale = img.w / (await cdp.evalValue('window.innerWidth'))
+  const at = (x, y) => {
+    const p = (Math.round(y * scale) * img.w + Math.round(x * scale)) * img.channels
+    return [img.px[p], img.px[p + 1], img.px[p + 2]]
+  }
+  return { a: at(24, 24), b: at(84, 24) }
+}
+
 const click = (cdp, selector) =>
   cdp.evalValue(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; el.click(); return true; })()`)
 
@@ -467,6 +489,7 @@ async function main() {
         const probes = []
         for (const frame of PROBES) probes.push(await previewAt(cdp, frame, outDir))
         await cdp.capturePng('editor-two-instances.png')
+        const swatches = await captureSwatches(cdp, outDir)
         // What the session reports for the template's own expressions (evaluated in Rust).
         const reports = await cdp.evalValue(`(async () => {
           const s = window.editorHost.session;
@@ -502,14 +525,14 @@ async function main() {
           else await sleep(250)
         }
         const shots = await screenshots(cdp, outDir)
-        return { applied, viewport, probes, reports, exported, shots }
+        return { applied, viewport, probes, swatches, reports, exported, shots }
       },
     })
 
     const env = runtimeEnv(process.env)
     const probe = JSON.parse(execFileSync(cli, ['probe', exportMp4], { env, encoding: 'utf8' }))
     const video = probe.video ?? probe
-    const { applied, viewport, probes, reports, exported, shots } = session.result
+    const { applied, viewport, probes, swatches, reports, exported, shots } = session.result
     const frames = PROBES.map((frame) => {
       const exp = path.join(outDir, `export-${String(frame).padStart(3, '0')}.png`)
       const ref = path.join(outDir, `render-${String(frame).padStart(3, '0')}.png`)
@@ -522,7 +545,7 @@ async function main() {
         exportVsRender: compare(exp, ref),
         previewVsExportLuma: Number(meanAbs(lumaGrid(pImg), lumaGrid(eImg)).toFixed(3)),
         export: { a: colourRegion(eImg, ACCENT_A), b: colourRegion(eImg, ACCENT_B) },
-        preview: { a: colourRegion(pImg, ACCENT_A), b: colourRegion(pImg, ACCENT_B) },
+        preview: { a: colourRegion(pImg, swatches.a), b: colourRegion(pImg, swatches.b) },
         render: { a: colourRegion(rImg, ACCENT_A), b: colourRegion(rImg, ACCENT_B) },
         colours: { preview: dominantColours(pImg), export: dominantColours(eImg), render: dominantColours(rImg) },
       }
@@ -574,6 +597,7 @@ async function main() {
       checks,
       applied,
       viewport,
+      swatches: { css: { a: ACCENT_A, b: ACCENT_B }, captured: swatches },
       reports,
       frames,
       shots,
@@ -587,7 +611,7 @@ async function main() {
       },
     }
     fs.writeFileSync(path.join(outDir, 'report.json'), JSON.stringify(report, null, 2))
-    console.log(JSON.stringify({ passed, outDir, checks, frames, reports, shots }, null, 2))
+    console.log(JSON.stringify({ passed, outDir, checks, swatches, frames, reports, shots }, null, 2))
     if (!passed) process.exitCode = 1
   } finally {
     fs.rmSync(scratch, { recursive: true, force: true })
