@@ -53,7 +53,7 @@ impl FrameDrawer<'_, '_> {
         let opacity = placement.opacity;
         placement.opacity = 1.0;
         let (after, canvas) =
-            self.on_effect_canvas(encoder, scene, layer, (placement, source), frame)?;
+            self.on_effect_canvas(encoder, scene, layer, (placement, source), (frame, true))?;
         let canvas = if effects.is_empty() {
             canvas
         } else {

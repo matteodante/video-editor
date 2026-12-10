@@ -9,7 +9,7 @@ use editor_core::compose::{
 use editor_core::cube::{
     LOOK_SHAPER_SIZE, encode_look_grid_rgba16f, encode_look_shaper_rgba16f, parse_cube,
 };
-use editor_core::effects::{DataTextureKind, Effect, Pass};
+use editor_core::effects::{DataTextureKind, Effect, Pass, layer_ref};
 use editor_core::keyframes::{ItemKeyframes, interpolate};
 use editor_core::lottie::LottieTiming;
 use editor_core::project::{
@@ -530,24 +530,77 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         Ok(pic.map(Rc::new))
     }
 
+    /// One drawn layer alone on a canvas-size picture, straight colour, in one pass (its blend mode not applied); a
+    /// layer that already covers the canvas exactly is that picture.
+    pub(crate) fn place_on_canvas(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        drawn: &(LayerPlacement, Source),
+        size: (u32, u32),
+    ) -> Result<Rc<Picture>, String> {
+        if let Some(picture) = Self::covering(std::slice::from_ref(drawn), size) {
+            return Ok(picture);
+        }
+        let (placement, source) = drawn;
+        if let Some(picture) = self.covering_picture((placement, source), size) {
+            return Ok(Rc::new(picture));
+        }
+        let mask = self.rasterize_mask(&placement.masks, size)?;
+        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+        let target =
+            self.compositor
+                .pool()
+                .take(self.device, "placed layer", size, self.format, usage);
+        self.compositor.encode_placed(
+            self.device,
+            encoder,
+            target.texture(),
+            (placement, self.resolve_source(source)?, mask.as_deref()),
+        );
+        Ok(Rc::new(Picture::from_pooled(target)))
+    }
+
+    /// The picture of `raw`'s one layer when it is drawn at the canvas's exact size and place, untouched.
+    fn covering(raw: &[(LayerPlacement, Source)], size: (u32, u32)) -> Option<Rc<Picture>> {
+        if raw.len() == 1
+            && let (p, Source::Drawn(pic)) = &raw[0]
+            && untouched(p, size)
+        {
+            return Some(Rc::clone(pic));
+        }
+        None
+    }
+
+    /// The picture of a layer drawn untouched at the canvas's exact size and place from a picture of exactly the
+    /// canvas's size: the same pixels a placement pass would write, without the pass.
+    fn covering_picture(
+        &self,
+        (placement, source): (&LayerPlacement, &Source),
+        size: (u32, u32),
+    ) -> Option<Picture> {
+        if !untouched(placement, size) || placement.mip_level != 0 {
+            return None;
+        }
+        match source {
+            Source::Media(id) => {
+                let (picture, dims) = (self.pictures)(id)?;
+                (dims == size).then(|| picture.clone())
+            }
+            Source::Drawn(picture) => picture
+                .texture()
+                .is_some_and(|t| (t.width(), t.height()) == size)
+                .then(|| Picture::clone(picture)),
+        }
+    }
+
     pub(crate) fn flush_layers_to_picture(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         raw: &[(LayerPlacement, Source)],
         size: (u32, u32),
     ) -> Result<Rc<Picture>, String> {
-        if raw.len() == 1
-            && let (p, Source::Drawn(pic)) = &raw[0]
-            && p.to_layer == [1.0, 0.0, 0.0, 0.0, 1.0, 0.0]
-            && p.media == [0.0, 0.0, size.0 as f32, size.1 as f32]
-            && p.viewport == [0.0, 0.0, size.0 as f32, size.1 as f32]
-            && p.opacity == 1.0
-            && p.blend_mode == 0
-            && p.rounded.is_none()
-            && p.feather == [0.0; 4]
-            && p.masks.count == 0
-        {
-            return Ok(Rc::clone(pic));
+        if let Some(picture) = Self::covering(raw, size) {
+            return Ok(picture);
         }
         let mut prepared = Vec::with_capacity(raw.len());
         for (placement, source) in raw {
@@ -1245,14 +1298,16 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
     }
 
     /// `drawn` (what `layer` drew last) baked at full canvas size with its placement, masks included, but no blend
-    /// mode; returns the placement that draws the baked picture back where it belongs.
+    /// mode; returns the placement that draws the baked picture back where it belongs. `one_pass` bakes it with
+    /// [`Compositor::encode_placed`]; layers with no layer style and no cross-layer effect keep the accumulated bake,
+    /// so they draw exactly as they did before those existed.
     pub(crate) fn on_effect_canvas(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         scene: &Scene,
         layer: &Layer,
         (placement, source): (LayerPlacement, Source),
-        frame: i64,
+        (frame, one_pass): (i64, bool),
     ) -> Result<(LayerPlacement, Picture), String> {
         let kit = self
             .effects
@@ -1274,24 +1329,39 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         if !kit.masks_before {
             before.masks = Default::default();
         }
+        let after = |scene: &Scene| -> Result<LayerPlacement, String> {
+            let mut after = canvas_placement(scene, layer, frame).map_err(|e| e.0)?;
+            if kit.masks_before {
+                after.masks = Default::default();
+            }
+            after.blend_mode = layer.blend_mode;
+            Ok(after)
+        };
+        if one_pass && let Some(picture) = self.covering_picture((&before, &source), size) {
+            return Ok((after(scene)?, picture));
+        }
         let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
         let canvas =
             self.compositor
                 .pool()
                 .take(self.device, "effect canvas", size, self.format, usage);
         let before_mask = self.rasterize_mask(&before.masks, size)?;
-        self.compositor.encode_picture_layers(
-            self.device,
-            encoder,
-            canvas.texture(),
-            &[(before, picture, before_mask.as_deref())],
-        );
-        let mut after = canvas_placement(scene, layer, frame).map_err(|e| e.0)?;
-        if kit.masks_before {
-            after.masks = Default::default();
+        if one_pass {
+            self.compositor.encode_placed(
+                self.device,
+                encoder,
+                canvas.texture(),
+                (&before, picture, before_mask.as_deref()),
+            );
+        } else {
+            self.compositor.encode_picture_layers(
+                self.device,
+                encoder,
+                canvas.texture(),
+                &[(before, picture, before_mask.as_deref())],
+            );
         }
-        after.blend_mode = layer.blend_mode;
-        Ok((after, Picture::from_pooled(canvas)))
+        Ok((after(scene)?, Picture::from_pooled(canvas)))
     }
 
     pub(crate) fn effected(
@@ -1303,7 +1373,9 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         effects: &[Effect],
         (frame, omit_guide_layers): (i64, bool),
     ) -> Result<(LayerPlacement, Source), String> {
-        let (after, canvas_pic) = self.on_effect_canvas(encoder, scene, layer, drawn, frame)?;
+        let one_pass = effects.iter().any(|e| layer_ref(e).is_some());
+        let (after, canvas_pic) =
+            self.on_effect_canvas(encoder, scene, layer, drawn, (frame, one_pass))?;
         let result = self.run_effect_chain(
             encoder,
             scene,
@@ -1557,6 +1629,19 @@ pub fn offline_slate_picture(
         Rc::new(Picture::upload(device, queue, &rgba, (W, H))),
         (W, H),
     )
+}
+
+/// A placement that draws its picture at the canvas's exact size and place with nothing applied: no turn, scale,
+/// crop, opacity, blend mode, rounding, feather or mask.
+fn untouched(p: &LayerPlacement, size: (u32, u32)) -> bool {
+    p.to_layer == [1.0, 0.0, 0.0, 0.0, 1.0, 0.0]
+        && p.media == [0.0, 0.0, size.0 as f32, size.1 as f32]
+        && p.viewport == [0.0, 0.0, size.0 as f32, size.1 as f32]
+        && p.opacity == 1.0
+        && p.blend_mode == 0
+        && p.rounded.is_none()
+        && p.feather == [0.0; 4]
+        && p.masks.count == 0
 }
 
 #[cfg(test)]

@@ -39,8 +39,10 @@ fn layer_at(position: vec4f) -> vec4f {
   return textureLoad(layerTex, p, 0);
 }
 
+// Straight colour with the chain's output rule applied (alpha 0 below 1e-6, at most 1), so a chain ending here needs
+// no sanitizing pass.
 fn straight(p: vec4f) -> vec4f {
-  return select(vec4f(0.0), vec4f(p.rgb / p.a, p.a), p.a > 1.0e-6);
+  return select(vec4f(0.0), vec4f(p.rgb / p.a, min(p.a, 1.0)), p.a > 1.0e-6);
 }
 
 // Displaces this layer by another layer's channels, read as if composited over 50 % grey (transparent: no shift).

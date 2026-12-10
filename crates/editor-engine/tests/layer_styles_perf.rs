@@ -3,13 +3,19 @@
 //! What Drop Shadow, Outer Glow and a cross-layer Displacement Map add to a 4K frame's GPU time. Run alone, with
 //! `--ignored --nocapture`, so the device is made without validation:
 //! `cargo test --release -p editor-engine --test layer_styles_perf -- --ignored --nocapture`.
+//!
+//! The budgeted case is the hardest realistic one: the styles and the displacement on a full-frame 4K layer that
+//! holds footage-like content (per-pixel noise, which no framebuffer compression can shrink), displaced by a second
+//! such layer, with the defaults a new style and a new Displacement Map get. A 4K title card on a flat background is
+//! measured beside it, under its own key, as is the same footage with two different small style sizes (two full
+//! resolution blurs instead of one).
 
 use editor_core::project::{Project, SCHEMA_VERSION};
 use editor_engine::kits::{Effects, Texts, Transitions};
 use editor_engine::scene::{FrameDrawer, place};
 use editor_gpu::compositing::{Compositor, Picture};
 use editor_gpu::device::Gpu;
-use serde_json::json;
+use serde_json::{Value, json};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -21,25 +27,35 @@ const BATCH: u32 = 10;
 const ROUNDS: usize = 15;
 const BUDGET_MS: f64 = 3.5;
 
-/// A 4K title card on a dark background; the displacement map is a soft disc on a hidden track.
-fn project(styles: bool, displace: bool) -> Project {
-    let mut title = json!({
-        "id": "title", "type": "text", "trackId": "t1", "from": 0, "durationInFrames": 60,
-        "text": "TITLE CARD", "color": "#f2f2f2", "fontFamily": "Inter", "fontSize": 280,
-        "transform": { "x": 0, "y": 0, "width": 2600, "height": 520, "rotation": 0, "opacity": 1 }
-    });
-    if styles {
-        title["layerStyles"] = json!([
-            { "id": "ds", "kind": "dropShadow", "color": "#000000", "opacity": 0.75, "angle": 135,
-              "distance": 11, "spread": 10, "size": 12 },
-            { "id": "og", "kind": "outerGlow", "color": "#ffe680", "opacity": 0.8, "spread": 0, "size": 18 }
-        ]);
+/// A new Drop Shadow and a new Outer Glow, as `LayerStyle::with_defaults` makes them.
+fn default_styles() -> Value {
+    json!([
+        { "id": "ds", "kind": "dropShadow", "color": "#000000", "opacity": 0.75, "angle": 120,
+          "distance": 5, "spread": 0, "size": 5 },
+        { "id": "og", "kind": "outerGlow", "color": "#ffffbe", "opacity": 0.75, "spread": 0, "size": 5 }
+    ])
+}
+
+/// A new Displacement Map (the effect's defaults) reading the layer `map`.
+fn default_displacement() -> Value {
+    json!([{ "id": "dm", "enabled": true, "effect": { "type": "gpu-effect",
+        "gpuEffectType": "gpu-displacement-map",
+        "params": { "layer": "map", "horizontalSource": "luminance", "verticalSource": "luminance",
+            "maxHorizontal": 20, "maxVertical": 20 } } }])
+}
+
+/// `subject` on a visible track over the background, `map` on a hidden track above it.
+fn project(
+    mut subject: Value,
+    map: &Value,
+    styles: Option<Value>,
+    effects: Option<Value>,
+) -> Project {
+    if let Some(styles) = styles {
+        subject["layerStyles"] = styles;
     }
-    if displace {
-        title["effects"] = json!([{ "id": "dm", "enabled": true, "effect": { "type": "gpu-effect",
-            "gpuEffectType": "gpu-displacement-map",
-            "params": { "layer": "map", "horizontalSource": "luminance", "verticalSource": "luminance",
-                "maxHorizontal": 40, "maxVertical": 40 } } }]);
+    if let Some(effects) = effects {
+        subject["effects"] = effects;
     }
     let track = |id: &str, order: u32, visible: bool| {
         json!({ "id": id, "name": id, "kind": "video", "order": order, "visible": visible,
@@ -50,16 +66,30 @@ fn project(styles: bool, displace: bool) -> Project {
         "metadata": { "width": SIZE.0, "height": SIZE.1, "fps": 30, "backgroundColor": "#141820" },
         "timeline": {
             "tracks": [track("map", 0, false), track("t1", 1, true)],
-            "items": [
-                title,
-                { "id": "map", "type": "image", "mediaId": "disc", "trackId": "map", "from": 0,
-                  "durationInFrames": 60,
-                  "transform": { "x": 0, "y": 0, "width": 2000, "height": 2000, "rotation": 0, "opacity": 1 } }
-            ],
+            "items": [subject, map],
             "transitions": [], "keyframes": [], "compositions": []
         }
     });
     Project::parse(&doc.to_string()).expect("parse the perf project")
+}
+
+fn image(id: &str, track: &str, media: &str, (width, height): (u32, u32)) -> Value {
+    json!({ "id": id, "type": "image", "mediaId": media, "trackId": track, "from": 0, "durationInFrames": 60,
+        "transform": { "x": 0, "y": 0, "width": width, "height": height, "rotation": 0, "opacity": 1 } })
+}
+
+/// Opaque per-pixel noise: as incompressible as footage gets.
+fn noise((width, height): (u32, u32), seed: u64) -> Vec<u8> {
+    let mut state = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
+    let mut out = Vec::with_capacity((width * height * 4) as usize);
+    for _ in 0..width * height {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        let [r, g, b, ..] = state.to_le_bytes();
+        out.extend_from_slice(&[r, g, b, 255]);
+    }
+    out
 }
 
 fn disc(side: u32) -> Vec<u8> {
@@ -98,8 +128,15 @@ fn drop_shadow_outer_glow_and_displacement_map_cost_at_4k() {
     let transitions = Transitions::with_pool(&gpu.device, CANVAS, pool).expect("transitions");
     let (effect_kit, text_kit, transition_kit) =
         (effects.kit(), texts.kit(&gpu.queue), transitions.kit());
-    let map = Picture::upload(&gpu.device, &gpu.queue, &disc(1024), (1024, 1024));
-    let pictures = |id: &str| (id == "disc").then_some((&map, (1024, 1024)));
+    let footage = Picture::upload(&gpu.device, &gpu.queue, &noise(SIZE, 1), SIZE);
+    let footage_map = Picture::upload(&gpu.device, &gpu.queue, &noise(SIZE, 2), SIZE);
+    let disc_map = Picture::upload(&gpu.device, &gpu.queue, &disc(1024), (1024, 1024));
+    let pictures = |id: &str| match id {
+        "footage" => Some((&footage, SIZE)),
+        "footage-map" => Some((&footage_map, SIZE)),
+        "disc" => Some((&disc_map, (1024, 1024))),
+        _ => None,
+    };
     let canvas = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("perf canvas"),
         size: wgpu::Extent3d {
@@ -120,13 +157,77 @@ fn drop_shadow_outer_glow_and_displacement_map_cost_at_4k() {
             .expect("the GPU finishes");
     };
 
+    let clip = image("clip", "t1", "footage", SIZE);
+    let clip_map = image("map", "map", "footage-map", SIZE);
+    let title = json!({
+        "id": "title", "type": "text", "trackId": "t1", "from": 0, "durationInFrames": 60,
+        "text": "TITLE CARD", "color": "#f2f2f2", "fontFamily": "Inter", "fontSize": 280,
+        "transform": { "x": 0, "y": 0, "width": 2600, "height": 520, "rotation": 0, "opacity": 1 }
+    });
+    let title_map = image("map", "map", "disc", (2000, 2000));
+    let title_styles = json!([
+        { "id": "ds", "kind": "dropShadow", "color": "#000000", "opacity": 0.75, "angle": 135,
+          "distance": 11, "spread": 10, "size": 12 },
+        { "id": "og", "kind": "outerGlow", "color": "#ffe680", "opacity": 0.8, "spread": 0, "size": 18 }
+    ]);
+    let mut two_sizes = default_styles();
+    two_sizes[1]["size"] = json!(4);
     let variants = [
-        ("plain title", project(false, false)),
-        ("Drop Shadow + Outer Glow", project(true, false)),
-        ("Displacement Map", project(false, true)),
         (
-            "Drop Shadow + Outer Glow + Displacement Map",
-            project(true, true),
+            "footage: plain",
+            project(clip.clone(), &clip_map, None, None),
+        ),
+        (
+            "footage: Drop Shadow + Outer Glow",
+            project(clip.clone(), &clip_map, Some(default_styles()), None),
+        ),
+        (
+            "footage: Displacement Map",
+            project(clip.clone(), &clip_map, None, Some(default_displacement())),
+        ),
+        (
+            "footage: Drop Shadow + Outer Glow + Displacement Map",
+            project(
+                clip.clone(),
+                &clip_map,
+                Some(default_styles()),
+                Some(default_displacement()),
+            ),
+        ),
+        (
+            "footage, glow size 4: Drop Shadow + Outer Glow + Displacement Map",
+            project(
+                clip,
+                &clip_map,
+                Some(two_sizes),
+                Some(default_displacement()),
+            ),
+        ),
+        (
+            "title card: plain",
+            project(title.clone(), &title_map, None, None),
+        ),
+        (
+            "title card: Drop Shadow + Outer Glow",
+            project(title.clone(), &title_map, Some(title_styles.clone()), None),
+        ),
+        (
+            "title card: Displacement Map",
+            project(
+                title.clone(),
+                &title_map,
+                None,
+                Some(default_displacement()),
+            ),
+        ),
+        (
+            "title card: Drop Shadow + Outer Glow + Displacement Map",
+            project(
+                title,
+                &title_map,
+                Some(title_styles),
+                Some(default_displacement()),
+            ),
         ),
     ];
     let drawers: Vec<FrameDrawer> = variants
@@ -184,9 +285,10 @@ fn drop_shadow_outer_glow_and_displacement_map_cost_at_4k() {
         started.elapsed().as_secs_f64() * 1e3
     };
 
+    // The first frame of each variant, cold: its textures not yet in the pool.
+    let cold_ms: Vec<f64> = drawers.iter().map(&single).collect();
     for drawer in &drawers {
         batched(drawer);
-        single(drawer);
     }
     let mut gpu_ms = vec![Vec::new(); drawers.len()];
     let mut wall_ms = vec![Vec::new(); drawers.len()];
@@ -204,37 +306,38 @@ fn drop_shadow_outer_glow_and_displacement_map_cost_at_4k() {
         .zip(&mut wall_ms)
         .map(|(g, w)| (median(g), median(w)))
         .collect();
-    for (((name, _), (g, w)), samples) in variants.iter().zip(&medians).zip(&gpu_ms) {
+    let mut rows = Vec::new();
+    for ((((name, _), (g, w)), samples), cold) in
+        variants.iter().zip(&medians).zip(&gpu_ms).zip(&cold_ms)
+    {
+        let (min, max) = (samples[0], samples[samples.len() - 1]);
         println!(
-            "{name}: GPU {g:.3} ms per frame (min {:.3}, max {:.3}), wall {w:.3} ms",
-            samples[0],
-            samples[samples.len() - 1]
+            "{name}: GPU {g:.3} ms per frame (min {min:.3}, max {max:.3}), wall {w:.3} ms, cold first frame {cold:.3} ms"
         );
+        rows.push(json!({ "variant": name, "gpu_ms_median": round(*g), "gpu_ms_min": round(min),
+            "gpu_ms_max": round(max), "wall_ms_median": round(*w), "cold_first_frame_wall_ms": round(*cold) }));
     }
-    let extra = |i: usize| medians[i].0 - medians[0].0;
+    let extra = |i: usize, base: usize| round(medians[i].0 - medians[base].0);
+    let gate = extra(3, 0);
     println!(
-        "{{\"adapter\":{:?},\"size\":[{},{}],\"batch\":{BATCH},\"rounds\":{ROUNDS},\
-         \"gpu_ms\":{{\"plain\":{:.3},\"styles\":{:.3},\"displacement\":{:.3},\"all\":{:.3}}},\
-         \"wall_ms\":{{\"plain\":{:.3},\"styles\":{:.3},\"displacement\":{:.3},\"all\":{:.3}}},\
-         \"extra_gpu_ms\":{{\"styles\":{:.3},\"displacement\":{:.3},\"all\":{:.3}}},\"budget_ms\":{BUDGET_MS}}}",
-        gpu.adapter_name,
-        SIZE.0,
-        SIZE.1,
-        medians[0].0,
-        medians[1].0,
-        medians[2].0,
-        medians[3].0,
-        medians[0].1,
-        medians[1].1,
-        medians[2].1,
-        medians[3].1,
-        extra(1),
-        extra(2),
-        extra(3)
+        "RESULT {}",
+        json!({
+            "adapter": gpu.adapter_name, "size": [SIZE.0, SIZE.1], "format": "Rgba16Float",
+            "batch": BATCH, "rounds": ROUNDS, "budget_ms": BUDGET_MS, "variants": rows,
+            "gate_extra_gpu_ms": gate,
+            "extra_gpu_ms": {
+                "footage": { "styles": extra(1, 0), "displacement": extra(2, 0), "all": gate },
+                "footage_glow_size_4_stress": { "all": extra(4, 0) },
+                "flat_title_card": { "styles": extra(6, 5), "displacement": extra(7, 5), "all": extra(8, 5) }
+            }
+        })
     );
     assert!(
-        extra(3) <= BUDGET_MS,
-        "Drop Shadow + Outer Glow + Displacement Map add {:.3} ms per 4K frame, over {BUDGET_MS} ms",
-        extra(3)
+        gate <= BUDGET_MS,
+        "Drop Shadow + Outer Glow + Displacement Map add {gate:.3} ms per 4K footage frame, over {BUDGET_MS} ms"
     );
+}
+
+fn round(ms: f64) -> f64 {
+    (ms * 1000.0).round() / 1000.0
 }

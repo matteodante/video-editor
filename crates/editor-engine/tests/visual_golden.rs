@@ -558,6 +558,70 @@ fn golden_cross_layer_displacement_map() {
     assert_golden("cross_layer_displacement_map", W, H, &frame, 0.990, 3.0);
 }
 
+/// A picture that fills the canvas exactly is used as it is, with no placement pass, for a layer with styles and a
+/// Displacement Map and for the layer the map reads; it draws what the placement pass draws (a 360 degree turn
+/// forces that pass and changes nothing else).
+#[test]
+fn canvas_size_pictures_draw_the_same_without_their_placement_pass() {
+    let dir = std::env::temp_dir().join(format!("golden-covering-{}", std::process::id()));
+    let noise = |seed: u64| -> Vec<u8> {
+        let mut state = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
+        (0..W * H)
+            .flat_map(|_| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                let [r, g, b, a, ..] = state.to_le_bytes();
+                [r, g, b, a.max(128)]
+            })
+            .collect()
+    };
+    let (clip_png, map_png) = (dir.join("clip.png"), dir.join("map.png"));
+    save_rgba_png(&clip_png, W, H, &noise(1));
+    save_rgba_png(&map_png, W, H, &noise(2));
+    let render = |rotation: f64| {
+        let transform =
+            json!({ "x": 0, "y": 0, "width": W, "height": H, "rotation": rotation, "opacity": 1 });
+        let project = json!({
+            "schemaVersion": SCHEMA_VERSION, "id": "golden-covering", "name": "Golden Covering",
+            "metadata": { "width": W, "height": H, "fps": 30, "backgroundColor": "#101418" },
+            "timeline": {
+                "tracks": [track("map", 0, false), track("t1", 1, true)],
+                "items": [
+                    { "id": "clip", "type": "image", "mediaId": "clip-png", "trackId": "t1", "from": 0,
+                      "durationInFrames": 30, "transform": transform,
+                      "layerStyles": [{ "id": "ds", "kind": "dropShadow" }, { "id": "og", "kind": "outerGlow" }],
+                      "effects": [{ "id": "fx", "enabled": true, "effect": { "type": "gpu-effect",
+                          "gpuEffectType": "gpu-displacement-map",
+                          "params": { "layer": "map", "horizontalSource": "luminance",
+                              "verticalSource": "luminance", "maxHorizontal": 6, "maxVertical": 6 } } }] },
+                    { "id": "map", "type": "image", "mediaId": "map-png", "trackId": "map", "from": 0,
+                      "durationInFrames": 30, "transform": transform }
+                ],
+                "transitions": [], "keyframes": [], "compositions": []
+            }
+        })
+        .to_string();
+        let media = HashMap::from([
+            ("clip-png".to_owned(), clip_png.clone()),
+            ("map-png".to_owned(), map_png.clone()),
+        ]);
+        render_frames(&project, media, &[3]).remove(0)
+    };
+    let (direct, placed) = (render(0.0), render(360.0));
+    let _ = std::fs::remove_dir_all(&dir);
+    let worst = direct
+        .iter()
+        .zip(&placed)
+        .map(|(a, b)| a.abs_diff(*b))
+        .max()
+        .unwrap_or(0);
+    assert!(
+        worst <= 1,
+        "the direct picture differs from the placed one by {worst} codes"
+    );
+}
+
 /// A nested clock (a marker sweeping across 30 frames) under keyframed Time Remapping: slow, frozen, reversed, held
 /// past the composition's end.
 #[test]

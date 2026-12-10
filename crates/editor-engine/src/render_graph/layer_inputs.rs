@@ -107,6 +107,9 @@ impl FrameDrawer<'_, '_> {
                 raw.push((placement, source));
             }
         }
-        Ok(Some(self.flush_layers_to_picture(encoder, &raw, size)?))
+        Ok(Some(match raw.as_slice() {
+            [drawn] => self.place_on_canvas(encoder, drawn, size)?,
+            _ => self.flush_layers_to_picture(encoder, &raw, size)?,
+        }))
     }
 }

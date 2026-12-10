@@ -217,6 +217,26 @@ fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let o = compositeBlendSourceOver(base_straight, layer_straight, s.alpha, 1.0, mode, floor(position.xy), s.alpha);
     return vec4f(o.rgb * o.a, o.a);
 }
+
+// The layer alone on a transparent canvas, straight colour, in one pass: what `fs` over a cleared accumulator and the
+// final pass give for one layer in the normal blend mode, without the accumulator's round trip.
+@fragment
+fn place(@builtin(position) position: vec4f) -> @location(0) vec4f {
+    // A pixel whose unit square misses the drawn rectangle has no coverage: transparent, without the sampling.
+    let q = vec3f(position.xy, 1.0);
+    let p = vec2f(dot(layer.row0.xyz, q), dot(layer.row1.xyz, q));
+    let lo = max(layer.media.xy, layer.viewport.xy);
+    let hi = min(layer.media.xy + layer.media.zw, layer.viewport.xy + layer.viewport.zw);
+    if (any(p + 0.5 <= lo) || any(p - 0.5 >= hi)) {
+        return vec4f(0.0);
+    }
+    var s = sample_layer(position.xy, u32(layer.params.y));
+    s.alpha *= mask_factor(position.xy, u32(layer.params.y));
+    if (s.alpha <= 1.0e-6) {
+        return vec4f(0.0);
+    }
+    return vec4f(s.color, clamp(s.alpha, 0.0, 1.0));
+}
 "#;
 
 const FINAL_WGSL: &str = r#"
@@ -244,6 +264,7 @@ fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
 pub struct Compositor {
     layer_pipeline: wgpu::RenderPipeline,
     final_pipeline: wgpu::RenderPipeline,
+    place_pipeline: wgpu::RenderPipeline,
     layer_layout: wgpu::BindGroupLayout,
     final_layout: wgpu::BindGroupLayout,
     pool: TexturePool,
@@ -283,6 +304,16 @@ fn pipeline(
     layout: &wgpu::BindGroupLayout,
     format: wgpu::TextureFormat,
 ) -> wgpu::RenderPipeline {
+    pipeline_at(device, label, source, layout, (format, "fs"))
+}
+
+fn pipeline_at(
+    device: &wgpu::Device,
+    label: &str,
+    source: String,
+    layout: &wgpu::BindGroupLayout,
+    (format, entry): (wgpu::TextureFormat, &str),
+) -> wgpu::RenderPipeline {
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some(label),
         source: wgpu::ShaderSource::Wgsl(source.into()),
@@ -303,7 +334,7 @@ fn pipeline(
         },
         fragment: Some(wgpu::FragmentState {
             module: &module,
-            entry_point: Some("fs"),
+            entry_point: Some(entry),
             compilation_options: Default::default(),
             targets: &[Some(format.into())],
         }),
@@ -584,9 +615,20 @@ impl Compositor {
             &final_layout,
             format,
         );
+        let place_pipeline = pipeline_at(
+            device,
+            "composite place",
+            format!(
+                "{FULL_TRIANGLE_WGSL}{}{MASK_COMMON_WGSL}{LAYER_WGSL}",
+                blend::BLEND_MODES_WGSL
+            ),
+            &layer_layout,
+            (format, "place"),
+        );
         Self {
             layer_pipeline,
             final_pipeline,
+            place_pipeline,
             layer_layout,
             final_layout,
             pool,
@@ -706,6 +748,55 @@ impl Compositor {
         layers: &[(LayerPlacement, &Picture, Option<&Picture>)],
     ) {
         self.composite(device, encoder, target, [0.0, 0.0, 0.0, -1.0], layers);
+    }
+
+    /// One layer alone on `canvas` (a texture in the compositor's format), straight colour, in a single pass: what
+    /// [`Compositor::encode_picture_layers`] draws for that one layer, less the accumulator's round trip, which can
+    /// round the colour of a translucent pixel differently. The layer's blend mode is not applied.
+    pub fn encode_placed(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        canvas: &wgpu::Texture,
+        (placement, picture, mask): (&LayerPlacement, &Picture, Option<&Picture>),
+    ) {
+        let size = (canvas.width(), canvas.height());
+        let level = if self.mutation == 10 {
+            0
+        } else {
+            placement.mip_level
+        };
+        let buffer = uniform(
+            device,
+            &layer_words(placement, self.mutation, size, mask.is_some()),
+        );
+        // `base` is never read and the mask only when there is one: the picture stands in for both.
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("composite place"),
+            layout: &self.layer_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(picture.level(level)),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(picture.level(level)),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(
+                        mask.map_or(picture.level(level), |m| m.level(0)),
+                    ),
+                },
+            ],
+        });
+        let view = canvas.create_view(&Default::default());
+        Self::pass(encoder, &view, Some((&self.place_pipeline, &group)));
     }
 
     pub fn encode_picture(
@@ -1029,6 +1120,49 @@ mod tests {
             mip_level: 0,
             feather: [0.0; 4],
             masks: Default::default(),
+        }
+    }
+
+    #[test]
+    fn a_placed_layer_matches_the_same_layer_composited_alone() {
+        let gpu = Gpu::new(true).expect("the GPU");
+        let rgba: Vec<u8> = (0..64u8)
+            .flat_map(|i| [i * 4, 255 - i * 3, i.wrapping_mul(37), 40 + i * 3])
+            .collect();
+        let pic = picture(&gpu, (8, 8), &rgba);
+        let view = Picture::from_view(pic.create_view(&Default::default()));
+        let compositor = Compositor::new(&gpu.device, wgpu::TextureFormat::Rgba16Float);
+        let mut placement = whole((8, 8));
+        placement.to_layer = [0.45, 0.05, -0.7, -0.05, 0.45, -0.3];
+        placement.opacity = 0.6;
+        let size = (20, 14);
+        let composited = canvas(&gpu, size, wgpu::TextureFormat::Rgba16Float);
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        compositor.encode_picture_layers(
+            &gpu.device,
+            &mut encoder,
+            &composited,
+            &[(placement.clone(), &view, None)],
+        );
+        let composited = stored(&gpu, &composited, encoder);
+        let placed = canvas(&gpu, size, wgpu::TextureFormat::Rgba16Float);
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        compositor.encode_placed(
+            &gpu.device,
+            &mut encoder,
+            &placed,
+            (&placement, &view, None),
+        );
+        let placed = stored(&gpu, &placed, encoder);
+        assert!(
+            composited.iter().any(|&v| v > 0.0 && v < 0.6),
+            "translucent pixels drawn"
+        );
+        for (i, (p, c)) in placed.iter().zip(&composited).enumerate() {
+            assert!(
+                (p - c).abs() <= 1.0 / 1024.0,
+                "value {i}: placed {p}, composited {c}"
+            );
         }
     }
 

@@ -39,8 +39,15 @@ fn layer_at(position: vec4f) -> vec4f {
   return textureLoad(layerTex, p, 0);
 }
 
+// Straight colour with the chain's output rule applied (alpha 0 below 1e-6, at most 1), so a chain ending here needs
+// no sanitizing pass.
 fn straight(p: vec4f) -> vec4f {
-  return select(vec4f(0.0), vec4f(p.rgb / p.a, p.a), p.a > 1.0e-6);
+  return select(vec4f(0.0), vec4f(p.rgb / p.a, min(p.a, 1.0)), p.a > 1.0e-6);
+}
+
+// A straight colour under the same rule.
+fn sanitized(c: vec4f) -> vec4f {
+  return select(vec4f(0.0), vec4f(c.rgb, min(c.a, 1.0)), c.a > 1.0e-6);
 }
 
 // Blurs this layer by a radius that follows another layer's luminance (transparent reads 0: no blur), up to
@@ -78,7 +85,7 @@ fn compoundBlurFragment(input: VertexOutput) -> @location(0) vec4f {
   if (params.invert > 0.5) { amount = 1.0 - amount; }
   let radius = amount * max(params.maxBlur, 0.0);
   if (radius < 0.5) {
-    return textureSampleLevel(inputTex, texSampler, input.uv, 0.0);
+    return sanitized(textureSampleLevel(inputTex, texSampler, input.uv, 0.0));
   }
   let taps = u32(clamp(radius * radius * 0.75, 8.0, 96.0));
   let texel = vec2f(1.0 / max(params.width, 1.0), 1.0 / max(params.height, 1.0));

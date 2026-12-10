@@ -1475,6 +1475,10 @@ impl EffectChain {
             std::mem::swap(&mut ping, &mut pong);
         }
         if self.format == work_fmt {
+            // The cross-layer passes write their output already sanitized.
+            if matches!(passes.last(), Some(ChainPass::Layer { .. })) {
+                return Ok(Picture::from_pooled(ping));
+            }
             Self::pass(encoder, pong.view(), &self.sanitize, &load(ping.view()), 3);
             Ok(Picture::from_pooled(pong))
         } else {
@@ -2962,6 +2966,52 @@ mod tests {
             &clear,
         );
         assert_eq!(kept[0], red[0], "nothing over it leaves the layer as it is");
+    }
+
+    #[test]
+    fn a_chain_ending_in_a_cross_layer_pass_needs_no_sanitizing_pass() {
+        // The chain returns the last cross-layer pass's output as it is: each pass holds alpha to 1 and clears what
+        // is transparent itself, on its displaced, matted, blended and passed-through pixels alike.
+        let over = vec![[0.2, 0.4, 0.6, 1.5]; 2];
+        let held = [0.2, 0.4, 0.6, 1.0];
+        let opaque = vec![[1.0; 4]; 2];
+        let clear = vec![[0.0; 4]; 2];
+        let grey = vec![[0.5, 0.5, 0.5, 1.0]; 2];
+        let displaced = cross_layer(
+            "gpu-displacement-map",
+            &[0.0, 5.0, 2.0, 2.0, 2.0, 1.0, 0.0, 0.0],
+            (2, 1),
+            &over,
+            &grey,
+        );
+        let matted = cross_layer("gpu-set-matte", &[0.0; 4], (2, 1), &over, &opaque);
+        let passed = cross_layer(
+            "gpu-calculations",
+            &[0.0, 1.0, 0.0, 0.0],
+            (2, 1),
+            &over,
+            &clear,
+        );
+        let unblurred = cross_layer(
+            "gpu-compound-blur",
+            &[3.0, 2.0, 1.0, 0.0],
+            (2, 1),
+            &over,
+            &clear,
+        );
+        for (name, got) in [
+            ("displaced", displaced[0]),
+            ("matted", matted[0]),
+            ("passed through", passed[0]),
+            ("not blurred", unblurred[0]),
+        ] {
+            assert!(near(got, held, 2e-3), "{name}: {got:?}");
+        }
+        let cleared = cross_layer("gpu-set-matte", &[0.0; 4], (2, 1), &over, &clear);
+        assert_eq!(
+            cleared[0], [0.0; 4],
+            "matted out: nothing left, colour included"
+        );
     }
 
     #[test]
