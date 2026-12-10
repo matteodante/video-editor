@@ -1931,7 +1931,7 @@ struct ProjectKits {
 
 /// Kit sets compiled for one device and not in use. A playback takes one instead of compiling its shaders (40 ms on an
 /// M4, on the opener's thread) and parks it back when it closes. The program and each media viewer hold one while open.
-struct KitPool {
+struct ParkedKits {
     ready: Vec<ProjectKits>,
     /// The device a set is compiling for in the background.
     warming: Option<wgpu::Device>,
@@ -1940,17 +1940,17 @@ struct KitPool {
 /// The sets kept back: one per media viewer key.
 const PARKED_KIT_SETS: usize = 3;
 
-static PARKED_KITS: Mutex<KitPool> = Mutex::new(KitPool {
+static PARKED_KITS: Mutex<ParkedKits> = Mutex::new(ParkedKits {
     ready: Vec::new(),
     warming: None,
 });
 static KITS_PARKED: Condvar = Condvar::new();
 
-fn parked_kits() -> MutexGuard<'static, KitPool> {
+fn parked_kits() -> MutexGuard<'static, ParkedKits> {
     PARKED_KITS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-impl KitPool {
+impl ParkedKits {
     /// Keeps only `device`'s sets: one pool serves one device at a time.
     fn keep_for(&mut self, device: &wgpu::Device) {
         self.ready.retain(|kits| kits.device == *device);
