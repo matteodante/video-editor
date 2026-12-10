@@ -430,6 +430,110 @@ fn software_format(format: ff::AVPixelFormat::Type) -> Option<PixelFormat> {
 
 type Found<T> = (Option<T>, Option<T>, Option<T>);
 
+/// How a stream's length-prefixed packets (an MP4's `hvcC` / `avcC` layout) mark a picture no other picture predicts
+/// from. Such a picture before a seek's target is not decoded once a later picture, still at or before the target, is
+/// read: a seek into a camera's 4K HEVC GOP whose every other picture is one decodes half its pictures.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Unreferenced {
+    /// A sub-layer non-reference picture (TRAIL_N, TSA_N, STSA_N, RADL_N, RASL_N) is predicted from only by pictures
+    /// of a higher temporal sub-layer: at or above the top sub-layer the SPS declares, none is.
+    Hevc { length_size: usize, top_layer: u8 },
+    /// A picture whose slices all carry `nal_ref_idc` 0.
+    H264 { length_size: usize },
+}
+
+impl Unreferenced {
+    fn of(codec: ff::AVCodecID::Type, extradata: &[u8]) -> Option<Self> {
+        if extradata.first() != Some(&1) {
+            return None;
+        }
+        match codec {
+            ff::AVCodecID::AV_CODEC_ID_HEVC => Some(Self::Hevc {
+                length_size: usize::from(*extradata.get(21)? & 3) + 1,
+                top_layer: hvcc_max_sub_layers_minus1(extradata)?,
+            }),
+            ff::AVCodecID::AV_CODEC_ID_H264 => Some(Self::H264 {
+                length_size: usize::from(*extradata.get(4)? & 3) + 1,
+            }),
+            _ => None,
+        }
+    }
+
+    /// Whether every picture slice in `packet` is unreferenced; a packet that also carries a parameter set, an end of
+    /// sequence, another layer or anything unparsed is not.
+    fn marks(self, packet: &[u8]) -> bool {
+        let length_size = match self {
+            Self::Hevc { length_size, .. } | Self::H264 { length_size } => length_size,
+        };
+        let mut rest = packet;
+        let mut slices = 0;
+        while !rest.is_empty() {
+            let Some((size, tail)) = rest.split_at_checked(length_size) else {
+                return false;
+            };
+            let size = size.iter().fold(0usize, |n, &b| (n << 8) | usize::from(b));
+            let Some((nal, tail)) = tail.split_at_checked(size) else {
+                return false;
+            };
+            rest = tail;
+            match self {
+                Self::Hevc { top_layer, .. } => {
+                    let [b0, b1, ..] = *nal else { return false };
+                    let kind = (b0 >> 1) & 0x3f;
+                    let layer = ((b0 & 1) << 5) | (b1 >> 3);
+                    let temporal = (b1 & 7).saturating_sub(1);
+                    match kind {
+                        0 | 2 | 4 | 6 | 8 | 10 | 12 | 14 if layer == 0 && temporal >= top_layer => {
+                            slices += 1
+                        }
+                        35 | 38..=40 if layer == 0 => {}
+                        _ => return false,
+                    }
+                }
+                Self::H264 { .. } => {
+                    let [b0, ..] = *nal else { return false };
+                    match b0 & 0x1f {
+                        1..=4 if b0 & 0x60 == 0 => slices += 1,
+                        6 | 9 | 12 => {}
+                        _ => return false,
+                    }
+                }
+            }
+        }
+        slices > 0
+    }
+}
+
+/// `sps_max_sub_layers_minus1` of the first SPS in an `hvcC` record.
+fn hvcc_max_sub_layers_minus1(hvcc: &[u8]) -> Option<u8> {
+    let mut at = 23;
+    for _ in 0..*hvcc.get(22)? {
+        let kind = hvcc.get(at)? & 0x3f;
+        let count = u16::from_be_bytes([*hvcc.get(at + 1)?, *hvcc.get(at + 2)?]);
+        at += 3;
+        for _ in 0..count {
+            let size = usize::from(u16::from_be_bytes([*hvcc.get(at)?, *hvcc.get(at + 1)?]));
+            at += 2;
+            if kind == 33 {
+                return Some((hvcc.get(at + 2)? >> 1) & 7);
+            }
+            at += size;
+        }
+    }
+    None
+}
+
+/// The packet `feed` holds back while deciding whether a seek needs it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Held {
+    Nothing,
+    /// An unreferenced picture before the target: dropped when the next picture read is later and still at or before
+    /// the target, sent otherwise.
+    Unreferenced,
+    /// The packet to send next, read while deciding on an `Unreferenced` one.
+    Next,
+}
+
 pub struct VideoDecoder {
     format: *mut ff::AVFormatContext,
     codec: *mut ff::AVCodecContext,
@@ -441,6 +545,13 @@ pub struct VideoDecoder {
     finished: bool,
     software: bool,
     mutation: u32,
+    unreferenced: Option<Unreferenced>,
+    /// The target, in seconds, of the seek decoding now: an unreferenced picture before it can be left undecoded.
+    skip_before: Option<f64>,
+    held: *mut ff::AVPacket,
+    holding: Held,
+    /// Pictures a seek left undecoded, for the tests.
+    skipped: u64,
 }
 
 // SAFETY: the FFmpeg contexts are owned by this value and used from one thread at a time (&mut self).
@@ -655,6 +766,11 @@ impl VideoDecoder {
             finished: false,
             software: backend.is_none(),
             mutation: 0,
+            unreferenced: None,
+            skip_before: None,
+            held: ptr::null_mut(),
+            holding: Held::Nothing,
+            skipped: 0,
         };
         LIVE_DECODERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         // SAFETY: standard FFmpeg open sequence; every pointer is checked, and Drop frees whatever was made.
@@ -739,10 +855,17 @@ impl VideoDecoder {
                 return Err(av_error("avcodec_open2", r));
             }
             decoder.packet = ff::av_packet_alloc();
+            decoder.held = ff::av_packet_alloc();
             decoder.frame = ff::av_frame_alloc();
-            if decoder.packet.is_null() || decoder.frame.is_null() {
+            if decoder.packet.is_null() || decoder.held.is_null() || decoder.frame.is_null() {
                 return Err(plain_error("av_packet_alloc", "out of memory"));
             }
+            let extradata = if (*params).extradata.is_null() || (*params).extradata_size <= 0 {
+                &[][..]
+            } else {
+                std::slice::from_raw_parts((*params).extradata, (*params).extradata_size as usize)
+            };
+            decoder.unreferenced = Unreferenced::of((*params).codec_id, extradata);
             let tb = (*stream).time_base;
             let rate = (*stream).avg_frame_rate;
             let duration = if (*stream).duration > 0 {
@@ -802,11 +925,22 @@ impl VideoDecoder {
         }
     }
 
+    /// Sends the stream's next packet, or the flush at its end. During a seek (`skip_before`) an unreferenced picture
+    /// before the target is held until the next packet shows whether a later picture also comes at or before it: then
+    /// it is dropped, as no picture predicts from it and the seek's frame is a later one.
     unsafe fn feed(&mut self) -> Result<(), DecodeError> {
         unsafe {
+            if self.holding == Held::Next {
+                self.holding = Held::Nothing;
+                return self.send(self.held);
+            }
             loop {
                 let r = ff::av_read_frame(self.format, self.packet);
                 if r == ff::AVERROR_EOF {
+                    if self.holding == Held::Unreferenced {
+                        self.holding = Held::Nothing;
+                        return self.send(self.held);
+                    }
                     self.draining = true;
                     let r = ff::avcodec_send_packet(self.codec, ptr::null());
                     if r < 0 && r != ff::AVERROR_EOF {
@@ -817,20 +951,65 @@ impl VideoDecoder {
                 if r < 0 {
                     return Err(av_error("av_read_frame", r));
                 }
-                let ours = (*self.packet).stream_index == self.stream_index;
-                let sent = if ours {
-                    ff::avcodec_send_packet(self.codec, self.packet)
-                } else {
-                    0
-                };
-                ff::av_packet_unref(self.packet);
-                if sent < 0 {
-                    return Err(av_error("avcodec_send_packet", sent));
+                if (*self.packet).stream_index != self.stream_index {
+                    ff::av_packet_unref(self.packet);
+                    continue;
                 }
-                if ours {
-                    return Ok(());
+                if self.holding == Held::Unreferenced {
+                    let (held, next) = ((*self.held).pts, (*self.packet).pts);
+                    if next != ff::AV_NOPTS_VALUE && next > held && self.at_or_before_target(next) {
+                        ff::av_packet_unref(self.held);
+                        self.holding = Held::Nothing;
+                        self.skipped += 1;
+                    } else {
+                        let sent = self.send(self.held);
+                        ff::av_packet_move_ref(self.held, self.packet);
+                        self.holding = Held::Next;
+                        return sent;
+                    }
                 }
+                if self.skippable(self.packet) {
+                    ff::av_packet_move_ref(self.held, self.packet);
+                    self.holding = Held::Unreferenced;
+                    continue;
+                }
+                return self.send(self.packet);
             }
+        }
+    }
+
+    /// Sends `packet` to the decoder and empties it.
+    unsafe fn send(&mut self, packet: *mut ff::AVPacket) -> Result<(), DecodeError> {
+        unsafe {
+            let sent = ff::avcodec_send_packet(self.codec, packet);
+            ff::av_packet_unref(packet);
+            if sent < 0 {
+                return Err(av_error("avcodec_send_packet", sent));
+            }
+        }
+        Ok(())
+    }
+
+    fn at_or_before_target(&self, pts: i64) -> bool {
+        self.skip_before
+            .is_some_and(|target| pts as f64 * self.info.time_base.as_f64() <= target)
+    }
+
+    /// An unreferenced picture before the target of the seek decoding now.
+    unsafe fn skippable(&self, packet: *const ff::AVPacket) -> bool {
+        let Some(layout) = self.unreferenced else {
+            return false;
+        };
+        // SAFETY: a packet av_read_frame filled; its data holds `size` bytes.
+        unsafe {
+            let p = &*packet;
+            if p.pts == ff::AV_NOPTS_VALUE || p.data.is_null() || p.size <= 0 {
+                return false;
+            }
+            let before = self
+                .skip_before
+                .is_some_and(|target| (p.pts as f64 * self.info.time_base.as_f64()) < target);
+            before && layout.marks(std::slice::from_raw_parts(p.data, p.size as usize))
         }
     }
 
@@ -960,6 +1139,17 @@ impl VideoDecoder {
         seconds: f64,
         target: f64,
     ) -> Result<Found<T>, DecodeError> {
+        self.skip_before = Some(target);
+        let found = self.find_last_and_ahead(seconds, target);
+        self.skip_before = None;
+        found
+    }
+
+    fn find_last_and_ahead<T: Taken>(
+        &mut self,
+        seconds: f64,
+        target: f64,
+    ) -> Result<Found<T>, DecodeError> {
         let tb = self.info.time_base.as_f64();
         let mut back = 0.0;
         loop {
@@ -1021,6 +1211,8 @@ impl VideoDecoder {
             if r < 0 {
                 return Err(av_error("av_seek_frame", r));
             }
+            ff::av_packet_unref(self.held);
+            self.holding = Held::Nothing;
             ff::avcodec_flush_buffers(self.codec);
             // a hardware decoder can still hand back a frame of the old position after the flush (VideoToolbox's HEVC,
             // measured: the frame after the one just returned, once the next seek had flushed): taken and dropped here
@@ -1041,6 +1233,7 @@ impl Drop for VideoDecoder {
         unsafe {
             ff::av_frame_free(&mut self.frame);
             ff::av_packet_free(&mut self.packet);
+            ff::av_packet_free(&mut self.held);
             ff::avcodec_free_context(&mut self.codec);
             ff::avformat_close_input(&mut self.format);
         }
@@ -1239,6 +1432,39 @@ mod memory_planes_tests {
     }
 
     #[test]
+    fn a_seek_leaves_unreferenced_pictures_before_its_frame_undecoded() {
+        let fixtures = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../editor-engine/tests/fixtures");
+        let mut with_b =
+            SoftwareDecoder::open(&fixtures.join("testsrc2-256x144-30fps-bframes.mp4"))
+                .expect("open the fixture");
+        assert_eq!(
+            with_b.0.unreferenced,
+            Some(Unreferenced::H264 { length_size: 4 })
+        );
+        with_b
+            .frame_at(11.0 / 30.0)
+            .expect("frame_at")
+            .expect("a frame");
+        assert!(
+            with_b.0.skipped > 0,
+            "the B-pictures before frame 11 are skipped"
+        );
+        let skipped = with_b.0.skipped;
+        while with_b.next_frame().expect("decode on").is_some() {}
+        assert_eq!(with_b.0.skipped, skipped, "decoding on skips nothing");
+
+        let mut all_referenced =
+            SoftwareDecoder::open(&fixtures.join("testsrc2-256x144-30fps.mp4"))
+                .expect("open the fixture");
+        all_referenced
+            .frame_at(9.0 / 30.0)
+            .expect("frame_at")
+            .expect("a frame");
+        assert_eq!(all_referenced.0.skipped, 0);
+    }
+
+    #[test]
     fn frame_at_lands_on_every_frame_of_a_variable_frame_rate_stream() {
         assert_every_frame_through_the_seek("testsrc2-256x144-vfr.mp4", 60);
     }
@@ -1401,5 +1627,120 @@ mod library_decoder_tests {
             assert_eq!(hardware.info().codec, "av1");
         }
         std::fs::remove_dir_all(&dir).expect("remove the scratch folder");
+    }
+}
+
+#[cfg(test)]
+mod unreferenced_tests {
+    use super::*;
+
+    /// Length-prefixed NAL units, 4-byte sizes.
+    fn packet(nals: &[&[u8]]) -> Vec<u8> {
+        nals.iter()
+            .flat_map(|nal| {
+                (nal.len() as u32)
+                    .to_be_bytes()
+                    .into_iter()
+                    .chain(nal.iter().copied())
+            })
+            .collect()
+    }
+
+    fn hvcc(sps_byte2: Option<u8>) -> Vec<u8> {
+        let mut record = vec![0u8; 22];
+        record[0] = 1;
+        record[21] = 0x03;
+        // a VPS array, then the SPS array whose byte 2 holds sps_max_sub_layers_minus1
+        record.push(u8::from(sps_byte2.is_some()) + 1);
+        record.extend_from_slice(&[0x20, 0, 1, 0, 3, 0x40, 0x01, 0x0c]);
+        if let Some(byte2) = sps_byte2 {
+            record.extend_from_slice(&[0x21, 0, 1, 0, 4, 0x42, 0x01, byte2, 0x60]);
+        }
+        record
+    }
+
+    const TRAIL_N_TID1: [u8; 3] = [0x00, 0x02, 0xaf];
+    const TRAIL_N_TID0: [u8; 3] = [0x00, 0x01, 0xaf];
+    const TRAIL_R_TID0: [u8; 3] = [0x02, 0x01, 0xaf];
+    const PREFIX_SEI: [u8; 3] = [0x4e, 0x01, 0x05];
+    const PPS: [u8; 3] = [0x44, 0x01, 0xc1];
+
+    #[test]
+    fn the_hevc_layout_comes_from_the_hvcc_sps() {
+        assert_eq!(
+            Unreferenced::of(ff::AVCodecID::AV_CODEC_ID_HEVC, &hvcc(Some(0x03))),
+            Some(Unreferenced::Hevc {
+                length_size: 4,
+                top_layer: 1
+            })
+        );
+        assert_eq!(
+            Unreferenced::of(ff::AVCodecID::AV_CODEC_ID_HEVC, &hvcc(None)),
+            None
+        );
+        assert_eq!(
+            Unreferenced::of(ff::AVCodecID::AV_CODEC_ID_HEVC, &[0, 0, 0, 1, 0x40, 0x01]),
+            None,
+            "Annex B extradata is not parsed"
+        );
+        assert_eq!(
+            Unreferenced::of(ff::AVCodecID::AV_CODEC_ID_H264, &[1, 0x64, 0, 0x1f, 0xfd]),
+            Some(Unreferenced::H264 { length_size: 2 })
+        );
+        assert_eq!(
+            Unreferenced::of(ff::AVCodecID::AV_CODEC_ID_VP9, &[1, 2, 3]),
+            None
+        );
+    }
+
+    #[test]
+    fn hevc_sub_layer_non_reference_pictures_at_the_top_sub_layer_are_unreferenced() {
+        let top0 = Unreferenced::Hevc {
+            length_size: 4,
+            top_layer: 0,
+        };
+        let top1 = Unreferenced::Hevc {
+            length_size: 4,
+            top_layer: 1,
+        };
+        // a stream whose SPS declares one sub-layer but whose TRAIL_N pictures carry TemporalId 1, as some cameras write
+        assert!(top0.marks(&packet(&[&TRAIL_N_TID1, &TRAIL_N_TID1])));
+        assert!(top0.marks(&packet(&[&PREFIX_SEI, &TRAIL_N_TID0])));
+        assert!(
+            !top1.marks(&packet(&[&TRAIL_N_TID0])),
+            "a higher sub-layer may predict from it"
+        );
+        assert!(!top0.marks(&packet(&[&TRAIL_R_TID0])));
+        assert!(!top0.marks(&packet(&[&TRAIL_N_TID1, &TRAIL_R_TID0])));
+        assert!(
+            !top0.marks(&packet(&[&PPS, &TRAIL_N_TID1])),
+            "a parameter set is never dropped"
+        );
+        assert!(!top0.marks(&packet(&[&PREFIX_SEI])), "no picture");
+        assert!(
+            !top0.marks(&packet(&[&[0x01, 0x0a, 0xaf]])),
+            "another layer"
+        );
+        let mut cut = packet(&[&TRAIL_N_TID1]);
+        cut.pop();
+        assert!(!top0.marks(&cut), "a truncated unit");
+        assert!(!top0.marks(&[]));
+    }
+
+    #[test]
+    fn h264_pictures_whose_slices_have_nal_ref_idc_0_are_unreferenced() {
+        let layout = Unreferenced::H264 { length_size: 4 };
+        assert!(layout.marks(&packet(&[&[0x01, 0x9a], &[0x01, 0x9b]])));
+        assert!(layout.marks(&packet(&[&[0x09, 0x10], &[0x06, 0x05], &[0x01, 0x9a]])));
+        assert!(
+            !layout.marks(&packet(&[&[0x21, 0x9a]])),
+            "a reference P slice"
+        );
+        assert!(!layout.marks(&packet(&[&[0x65, 0x88]])), "an IDR slice");
+        assert!(
+            !layout.marks(&packet(&[&[0x67, 0x64], &[0x01, 0x9a]])),
+            "an SPS"
+        );
+        assert!(!layout.marks(&packet(&[&[0x06, 0x05]])), "no picture");
     }
 }
