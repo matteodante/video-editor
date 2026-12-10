@@ -29,5 +29,6 @@ pub mod text;
 pub mod text_motion;
 pub mod time;
 pub mod timeline;
+pub mod transcript;
 pub mod transforms;
 pub mod transitions;

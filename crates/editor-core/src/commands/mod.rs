@@ -18,6 +18,7 @@ pub mod composition;
 pub mod effects;
 pub mod keyframes;
 pub mod timeline;
+pub mod transcript;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -291,6 +292,12 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         name: "mapClipChannels",
         domain: "mixer",
         description: "Map a multichannel clip's channels onto mono or stereo tracks",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "deleteSourceRanges",
+        domain: "timeline",
+        description: "Cut source-time ranges (transcript words, sentences or pauses) from a clip and its synced sound, rippling each track",
         mutates_timeline: true,
     },
 ];
@@ -684,6 +691,12 @@ pub enum Command {
         item_id: String,
         targets: Vec<audio::ChannelTarget>,
     },
+    DeleteSourceRanges {
+        #[serde(default)]
+        composition_id: Option<String>,
+        item_id: String,
+        ranges: Vec<crate::transcript::SourceRange>,
+    },
 }
 
 impl Command {
@@ -733,6 +746,7 @@ impl Command {
             Self::SetAutomation { .. } => "setAutomation",
             Self::RecordAutomation { .. } => "recordAutomation",
             Self::MapClipChannels { .. } => "mapClipChannels",
+            Self::DeleteSourceRanges { .. } => "deleteSourceRanges",
         }
     }
 
@@ -783,6 +797,7 @@ impl Command {
             | Self::RemoveAudioSend { .. }
             | Self::SetAutomation { .. }
             | Self::RecordAutomation { .. } => None,
+            Self::DeleteSourceRanges { composition_id, .. } => composition_id.as_deref(),
         }
     }
 }
@@ -1101,6 +1116,7 @@ pub(crate) fn execute(
         | Command::SetAutomation { .. }
         | Command::RecordAutomation { .. }
         | Command::MapClipChannels { .. } => audio::exec(project, cmd, &mut delta)?,
+        Command::DeleteSourceRanges { .. } => transcript::exec(project, cmd, &mut delta)?,
     };
     Ok((inv, delta))
 }
