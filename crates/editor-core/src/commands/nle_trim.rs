@@ -15,6 +15,8 @@
 //! `delta` are source frames at the media's own frame rate.
 
 #[cfg(test)]
+mod interchange_tests;
+#[cfg(test)]
 mod tests;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};

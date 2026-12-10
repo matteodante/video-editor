@@ -1,0 +1,71 @@
+//! The editorial commands' JSON interchange: the documented wire shapes (snake_case and camelCase) parse,
+//! round-trip, and sit in the command catalog.
+
+use super::tests::{Edit, image_source, roll};
+use super::*;
+use crate::commands::{COMMAND_CATALOG, normalize_command_json};
+
+#[test]
+fn commands_read_their_documented_json_and_round_trip() {
+    let documented = [
+        r#"{"op": "insertEdit", "source": {"mediaId": "m1", "kind": "video", "sourceIn": 120,
+            "sourceOut": 240, "sourceFps": 24, "sourceDuration": 4800, "sourceSize": [1920, 1080],
+            "hasAudio": true}, "recordIn": 300, "videoTrackId": "v1", "audioTrackId": "a1",
+            "videoItemId": "clip-v", "audioItemId": "clip-a", "syncLockedTrackIds": ["v2", "a2"],
+            "lockedTrackIds": ["a2"], "splitIds": {"clip-7": "clip-7b"}}"#,
+        r#"{"op": "overwriteEdit", "source": {"mediaId": "m1", "kind": "video", "sourceIn": 0,
+            "sourceOut": 100, "sourceFps": 30}, "recordIn": 50, "recordOut": 110,
+            "fit": "fitToFill", "videoTrackId": "v1", "videoItemId": "clip-v"}"#,
+        r#"{"op": "rippleTrim", "itemId": "clip-3", "edge": "end", "delta": -12,
+            "linkedItemIds": ["clip-3a"], "syncLockedTrackIds": ["v2"], "mediaDurations": {"m1": 4800}}"#,
+        r#"{"op": "rollTrim", "leftItemId": "clip-3", "rightItemId": "clip-4", "delta": 6,
+            "linkedEdits": [{"leftItemId": "clip-3a", "rightItemId": "clip-4a"}]}"#,
+        r#"{"op": "slipTrim", "itemId": "clip-4", "delta": -24, "linkedItemIds": ["clip-4a"]}"#,
+        r#"{"op": "slideTrim", "item_id": "clip-4", "delta": 10, "locked_track_ids": ["v3"]}"#,
+    ];
+    let mut names = Vec::new();
+    for text in documented {
+        let value: serde_json::Value = serde_json::from_str(text).expect("valid JSON");
+        let cmd: Command =
+            serde_json::from_value(normalize_command_json(value)).expect("documented shape parses");
+        let wire = serde_json::to_value(&cmd).expect("serialize");
+        let again: Command = serde_json::from_value(normalize_command_json(wire)).expect("reparse");
+        assert_eq!(again, cmd);
+        names.push(cmd.catalog_name());
+    }
+    assert_eq!(
+        names,
+        [
+            "insertEdit",
+            "overwriteEdit",
+            "rippleTrim",
+            "rollTrim",
+            "slipTrim",
+            "slideTrim"
+        ]
+    );
+    for name in names {
+        assert!(
+            COMMAND_CATALOG
+                .iter()
+                .any(|e| e.name == name && e.domain == "timeline" && e.mutates_timeline),
+            "`{name}` is in the catalog as a timeline edit"
+        );
+    }
+    let snake: Command = serde_json::from_str(
+        r#"{"op": "rollTrim", "left_item_id": "l", "right_item_id": "r", "delta": 1,
+            "linked_edits": [{"left_item_id": "la", "right_item_id": "ra"}]}"#,
+    )
+    .expect("snake_case nested pairs parse");
+    assert_eq!(snake, roll("l", "r", 1, &[("la", "ra")]));
+
+    // The boxed edit arguments still sit next to `op` on the wire.
+    let edit = Edit::at(5)
+        .on_video("v1", "n")
+        .insert(image_source(Some(0), Some(10)));
+    let wire = serde_json::to_value(&edit).expect("serialize");
+    assert_eq!(wire["op"], "insertEdit");
+    assert_eq!(wire["record_in"], 5);
+    assert_eq!(wire["video_item_id"], "n");
+    assert_eq!(wire["source"]["mediaId"], "mi");
+}
