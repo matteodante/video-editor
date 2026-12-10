@@ -1,0 +1,282 @@
+use super::super::{ProjectError, refuse, types::MaskVertex, types::MetadataValue};
+use serde_json::{Map, Value, json};
+
+pub(super) fn to_metadata(v: &Value) -> MetadataValue {
+    match v {
+        Value::Null => MetadataValue::Null,
+        Value::Bool(b) => MetadataValue::Bool(*b),
+        Value::Number(n) => MetadataValue::Number(n.as_f64().unwrap_or(0.0)),
+        Value::String(s) => MetadataValue::String(s.clone()),
+        Value::Array(arr) => MetadataValue::Array(arr.iter().map(to_metadata).collect()),
+        Value::Object(obj) => MetadataValue::Object(
+            obj.iter()
+                .map(|(k, v)| (k.clone(), to_metadata(v)))
+                .collect(),
+        ),
+    }
+}
+
+pub(super) fn opt_metadata(map: &Map<String, Value>) -> Option<MetadataValue> {
+    map.get("metadata")
+        .filter(|v| !v.is_null())
+        .map(to_metadata)
+}
+
+pub(super) fn object<'a>(
+    value: &'a Value,
+    what: &str,
+) -> Result<&'a Map<String, Value>, ProjectError> {
+    value
+        .as_object()
+        .ok_or_else(|| refuse(format!("{what} is not an object")))
+}
+
+pub(super) fn warn_unknown_keys(
+    map: &Map<String, Value>,
+    keys: &[&str],
+    what: &str,
+    warnings: &mut Vec<String>,
+) {
+    for key in map.keys() {
+        if !keys.contains(&key.as_str()) {
+            let msg = format!("{what} has unknown field `{key}` (ignored)");
+            #[cfg(all(debug_assertions, not(test)))]
+            eprintln!("[project] warning: {msg}");
+            warnings.push(msg);
+        }
+    }
+}
+
+pub(super) fn number(
+    map: &Map<String, Value>,
+    key: &str,
+    what: &str,
+) -> Result<Option<f64>, ProjectError> {
+    match map.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v
+            .as_f64()
+            .map(Some)
+            .ok_or_else(|| refuse(format!("{what}: `{key}` is not a number"))),
+    }
+}
+
+pub(super) fn required_number(
+    map: &Map<String, Value>,
+    key: &str,
+    what: &str,
+) -> Result<f64, ProjectError> {
+    number(map, key, what)?.ok_or_else(|| refuse(format!("{what} has no `{key}`")))
+}
+
+pub(super) fn string<'a>(
+    map: &'a Map<String, Value>,
+    key: &str,
+    what: &str,
+) -> Result<&'a str, ProjectError> {
+    map.get(key)
+        .and_then(Value::as_str)
+        .ok_or_else(|| refuse(format!("{what} has no `{key}` string")))
+}
+
+pub(super) fn flag(
+    map: &Map<String, Value>,
+    key: &str,
+    what: &str,
+) -> Result<Option<bool>, ProjectError> {
+    match map.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v
+            .as_bool()
+            .map(Some)
+            .ok_or_else(|| refuse(format!("{what}: `{key}` is not true or false"))),
+    }
+}
+
+pub(super) fn whole_frames(
+    map: &Map<String, Value>,
+    key: &str,
+    what: &str,
+) -> Result<i64, ProjectError> {
+    let v = required_number(map, key, what)?;
+    if v.fract() != 0.0 {
+        return Err(refuse(format!("{what}: `{key}` is not a whole frame")));
+    }
+    Ok(v as i64)
+}
+
+pub(super) fn hex_colour_alpha(text: &str) -> Option<[u8; 4]> {
+    let digits = text.strip_prefix('#')?;
+    match digits.len() {
+        6 => hex_colour(text).map(|[r, g, b]| [r, g, b, 255]),
+        8 if digits.bytes().all(|b| b.is_ascii_hexdigit()) => {
+            let value = u32::from_str_radix(digits, 16).ok()?;
+            Some([
+                (value >> 24) as u8,
+                (value >> 16) as u8,
+                (value >> 8) as u8,
+                value as u8,
+            ])
+        }
+        _ => None,
+    }
+}
+
+/// `#rrggbb`, `#rrggbbaa`, or the CSS `rgb(r, g, b)` / `rgba(r, g, b, a)` the editor's caption styles write
+/// (channels 0 to 255, alpha 0 to 1).
+pub(super) fn css_colour_alpha(text: &str) -> Option<[u8; 4]> {
+    let text = text.trim();
+    if text.starts_with('#') {
+        return hex_colour_alpha(text);
+    }
+    let args = text
+        .strip_prefix("rgba(")
+        .or_else(|| text.strip_prefix("rgb("))?
+        .strip_suffix(')')?;
+    let parts: Vec<&str> = args.split(',').map(str::trim).collect();
+    let channel = |p: &str| -> Option<u8> {
+        let v: f64 = p.parse().ok()?;
+        (0.0..=255.0).contains(&v).then(|| v.round() as u8)
+    };
+    let alpha = match parts.get(3) {
+        None => 255,
+        Some(p) => {
+            let v: f64 = p.parse().ok()?;
+            if !(0.0..=1.0).contains(&v) {
+                return None;
+            }
+            (v * 255.0).round() as u8
+        }
+    };
+    if parts.len() > 4 {
+        return None;
+    }
+    Some([
+        channel(parts.first()?)?,
+        channel(parts.get(1)?)?,
+        channel(parts.get(2)?)?,
+        alpha,
+    ])
+}
+
+pub(super) fn hex_colour(text: &str) -> Option<[u8; 3]> {
+    let digits = text.strip_prefix('#')?;
+    if digits.len() != 6 || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let value = u32::from_str_radix(digits, 16).ok()?;
+    Some([(value >> 16) as u8, (value >> 8) as u8, value as u8])
+}
+
+pub(super) fn parse_vertex_list(
+    list: &[Value],
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<Vec<MaskVertex>, ProjectError> {
+    let pair = |v: &Map<String, Value>, key: &str| -> Result<[f64; 2], ProjectError> {
+        match v.get(key).and_then(Value::as_array).map(Vec::as_slice) {
+            Some([x, y]) => match (x.as_f64(), y.as_f64()) {
+                (Some(x), Some(y)) => Ok([x, y]),
+                _ => Err(refuse(format!(
+                    "{what}: a vertex's `{key}` is not two numbers"
+                ))),
+            },
+            _ => Err(refuse(format!(
+                "{what}: a vertex's `{key}` is not two numbers"
+            ))),
+        }
+    };
+    list.iter()
+        .map(|v| {
+            let v = object(v, &format!("{what}'s vertex"))?;
+            warn_unknown_keys(
+                v,
+                &["position", "inHandle", "outHandle", "tangentMode"],
+                what,
+                warnings,
+            );
+            Ok(MaskVertex {
+                position: pair(v, "position")?,
+                in_handle: pair(v, "inHandle")?,
+                out_handle: pair(v, "outHandle")?,
+            })
+        })
+        .collect()
+}
+
+pub(super) fn parse_mask_vertices(
+    map: &Map<String, Value>,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<Vec<MaskVertex>, ProjectError> {
+    let list = match map.get("pathVertices") {
+        None | Some(Value::Null) => return Ok(Vec::new()),
+        Some(Value::Array(list)) => list,
+        Some(_) => return Err(refuse(format!("{what}: `pathVertices` is not a list"))),
+    };
+    parse_vertex_list(list, what, warnings)
+}
+
+pub(super) fn opt_bool_m(map: &Map<String, Value>, k: &str) -> Option<bool> {
+    map.get(k).and_then(Value::as_bool)
+}
+
+pub(super) fn opt_f64_m(map: &Map<String, Value>, k: &str) -> Option<f64> {
+    map.get(k).and_then(Value::as_f64).filter(|v| v.is_finite())
+}
+
+pub(super) fn opt_str_m<'a>(map: &'a Map<String, Value>, k: &str) -> Option<&'a str> {
+    map.get(k).and_then(Value::as_str)
+}
+
+pub(super) fn lower_first(suffix: &str) -> String {
+    let mut chars = suffix.chars();
+    match chars.next() {
+        Some(c) => format!("{}{}", c.to_ascii_lowercase(), chars.as_str()),
+        None => String::new(),
+    }
+}
+
+pub(super) fn hex_rgb(c: [u8; 3]) -> String {
+    format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])
+}
+
+pub(super) fn hex_rgba(c: [u8; 4]) -> String {
+    if c[3] == 255 {
+        format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])
+    } else {
+        format!("#{:02x}{:02x}{:02x}{:02x}", c[0], c[1], c[2], c[3])
+    }
+}
+
+pub(super) fn metadata_to_value(m: &MetadataValue) -> Value {
+    match m {
+        MetadataValue::Null => Value::Null,
+        MetadataValue::Bool(b) => Value::Bool(*b),
+        MetadataValue::Number(n) => json!(*n),
+        MetadataValue::String(s) => Value::String(s.clone()),
+        MetadataValue::Array(arr) => Value::Array(arr.iter().map(metadata_to_value).collect()),
+        MetadataValue::Object(obj) => {
+            let mut map = Map::new();
+            for (k, v) in obj {
+                map.insert(k.clone(), metadata_to_value(v));
+            }
+            Value::Object(map)
+        }
+    }
+}
+
+pub(super) fn path_vertices_to_value(verts: &[MaskVertex]) -> Value {
+    Value::Array(
+        verts
+            .iter()
+            .map(|v| {
+                json!({
+                    "position": [v.position[0], v.position[1]],
+                    "inHandle": [v.in_handle[0], v.in_handle[1]],
+                    "outHandle": [v.out_handle[0], v.out_handle[1]],
+                })
+            })
+            .collect(),
+    )
+}

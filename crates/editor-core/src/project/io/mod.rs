@@ -1,0 +1,31 @@
+mod audio;
+mod helpers;
+mod items;
+mod keyframes;
+mod patch;
+mod properties;
+mod read;
+mod templates;
+mod text_shape;
+mod write;
+
+#[cfg(test)]
+mod tests;
+
+pub(crate) use keyframes::expressible;
+pub use keyframes::{
+    EXPRESSION_LANGUAGE_AE, parse_item_keyframes_json, parse_motion_layers_json,
+    parse_motion_modifiers_json,
+};
+#[cfg(test)]
+pub(crate) use patch::PatchTargets;
+pub(crate) use patch::patch_targets;
+pub use patch::{
+    apply_compat_json_patch, document_revision, merge_non_engine_metadata,
+    merge_non_engine_metadata_overlay, saved_project_json,
+};
+pub use properties::parse_binding_json;
+pub use read::{ReadMemo, from_value, from_value_memo, parse_project};
+pub use templates::{TEMPLATE_PACKAGE_FORMAT, parse_template_package, template_package_to_json};
+pub use text_shape::parse_text_motion_json;
+pub use write::serialize_project;
