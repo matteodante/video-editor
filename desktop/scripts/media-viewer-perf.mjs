@@ -812,9 +812,15 @@ async function twoUpSeries(ctx) {
     })()`)
     const pxPerFrame = left.width / TWO_UP_ITEM_FRAMES
     const stepPx = Math.max(1, pxPerFrame)
-    const edgeX = left.right - Math.min(2, pxPerFrame / 2)
-    const y = left.bottom - 4
+    const readEdge = `(() => {
+      const r = document.querySelector('[data-item-id="roll-a"]').getBoundingClientRect();
+      return { right: r.right, bottom: r.bottom };
+    })()`
     for (let d = 0; d < opts.drags; d++) {
+      // Each drag ends where it started, so the edit point should not move; it is read again before each press.
+      const edge = await cdp.eval(readEdge)
+      const edgeX = edge.right - Math.min(2, pxPerFrame / 2)
+      const y = edge.bottom - 4
       await cdp.mouse('mouseMoved', edgeX, y)
       await sleep(150)
       await cdp.mouse('mousePressed', edgeX, y, { button: 'left', buttons: 1, clickCount: 1, modifiers: MOD_ALT })
@@ -876,15 +882,17 @@ async function twoUpSeries(ctx) {
       for (let i = 1; i < states.length; i++) {
         const [a, b] = [states[i - 1], states[i]]
         const seconds = (b.t - a.t) / 1000
-        if (!a.open || !b.open || seconds <= 0) continue
+        if (seconds <= 0) continue
         for (const key of ['trim-in', 'trim-out']) {
           const frames = (b.presented[key] ?? 0) - (a.presented[key] ?? 0)
           intervals.push({ key, seconds: Math.round(seconds * 1000) / 1000, frames, fps: round1(frames / seconds) })
         }
       }
+      if (states.some((st) => !st.open)) errors.push({ drag: d + 1, error: 'the 2-up closed during the drag' })
       const [first, last] = [states[0], states.at(-1)]
       drags.push({
         drag: d + 1,
+        editPointX: round1(edge.right),
         seconds: round1(elapsed),
         pointerMoves: sent.length,
         page: { visibility: raf.visibility, hiddenDuringDrag: raf.hidden, rafFps: round1(raf.fps) },
