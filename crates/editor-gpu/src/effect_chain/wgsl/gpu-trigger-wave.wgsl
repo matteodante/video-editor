@@ -174,5 +174,5 @@ fn triggerWaveFragment(input: VertexOutput) -> @location(0) vec4f {
 
   let glow = band * tail * clamp(abs(strength) * 12.0, 0.0, 1.0);
   color = vec4f(color.rgb + glowColor * glow, color.a);
-  return vec4f(clamp(color.rgb, vec3f(0.0), vec3f(1.0)), color.a);
+  return vec4f(clamp(color.rgb, vec3f(0.0), vec3f(1.0)), color.a); // float32: return vec4f(max(color.rgb, vec3f(0.0)), color.a);
 }

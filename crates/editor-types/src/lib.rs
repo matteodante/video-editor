@@ -59,6 +59,43 @@ impl PixelFormat {
     }
 }
 
+/// The precision a project keeps every intermediate picture in.
+///
+/// `Float16` is the default: half-float pictures, display-referred, with the effect shaders' colour clamps at 1.0.
+/// `Float32` keeps the pictures in full float and lifts every colour clamp above 1.0, so super-white values survive
+/// blurs, glows, curves and transitions; it needs an adapter that filters 32-bit float textures.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum WorkingFormat {
+    #[default]
+    Float16,
+    Float32,
+}
+
+impl WorkingFormat {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Float16 => "float16",
+            Self::Float32 => "float32",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "float16" => Some(Self::Float16),
+            "float32" => Some(Self::Float32),
+            _ => None,
+        }
+    }
+
+    /// Bytes one RGBA texel of a working picture takes.
+    pub fn bytes_per_pixel(self) -> u64 {
+        match self {
+            Self::Float16 => 8,
+            Self::Float32 => 16,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Primaries {
     Bt709,

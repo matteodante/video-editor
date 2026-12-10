@@ -122,5 +122,5 @@ fn filmGateSlipFragment(input: VertexOutput) -> @location(0) vec4f {
   let vignette = 1.0 - dot(uv - vec2f(0.5), uv - vec2f(0.5)) * envelope * 0.35;
 
   let adjusted = color.rgb * flicker * vignette + (vec3f(grain) + vec3f(gateFlash)) * color.a;
-  return vec4f(clamp(adjusted, vec3f(0.0), vec3f(color.a)), color.a);
+  return vec4f(clamp(adjusted, vec3f(0.0), vec3f(color.a)), color.a); // float32: return vec4f(max(adjusted, vec3f(0.0)), color.a);
 }

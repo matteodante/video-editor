@@ -52,6 +52,15 @@ fn dxc_path() -> Result<String, String> {
     ))
 }
 
+/// The features the engine asks for when the adapter has them. `FLOAT32_FILTERABLE` lets a project keep its
+/// pictures in `Rgba32Float` (they are sampled through linear filters); `FLOAT32_BLENDABLE` lets passes blend into
+/// `Rgba32Float` in fixed function, and they blend in the shader without it. Neither depends on the other.
+const OPTIONAL_FEATURES: wgpu::Features = wgpu::Features::TEXTURE_FORMAT_16BIT_NORM
+    .union(wgpu::Features::FLOAT32_BLENDABLE)
+    .union(wgpu::Features::FLOAT32_FILTERABLE)
+    .union(wgpu::Features::TEXTURE_FORMAT_NV12)
+    .union(wgpu::Features::TEXTURE_FORMAT_P010);
+
 #[derive(Clone)]
 pub struct Gpu {
     pub adapter: wgpu::Adapter,
@@ -169,13 +178,30 @@ impl Gpu {
         }
     }
 
+    /// A device of its own without some of the optional features, to exercise the fallbacks the engine takes on
+    /// adapters that lack them (for example `Rgba32Float` blended in the shader without `FLOAT32_BLENDABLE`).
+    pub fn without_features(validation: bool, removed: wgpu::Features) -> Result<Self, String> {
+        let adapter = {
+            let mut cached = ADAPTER.lock().unwrap_or_else(|e| e.into_inner());
+            match cached.as_ref() {
+                Some((_, _, adapter)) => adapter.clone(),
+                None => {
+                    let (instance, adapter) = find_adapter(validation)?;
+                    *cached = Some((validation, instance, adapter.clone()));
+                    adapter
+                }
+            }
+        };
+        Self::with_optional(adapter, OPTIONAL_FEATURES - removed)
+    }
+
     fn on(adapter: wgpu::Adapter) -> Result<Self, String> {
+        Self::with_optional(adapter, OPTIONAL_FEATURES)
+    }
+
+    fn with_optional(adapter: wgpu::Adapter, wanted: wgpu::Features) -> Result<Self, String> {
         let info = adapter.get_info();
-        let optional = adapter.features()
-            & (wgpu::Features::TEXTURE_FORMAT_16BIT_NORM
-                | wgpu::Features::FLOAT32_BLENDABLE
-                | wgpu::Features::TEXTURE_FORMAT_NV12
-                | wgpu::Features::TEXTURE_FORMAT_P010);
+        let optional = adapter.features() & wanted;
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("editor-gpu"),
             required_features: optional,

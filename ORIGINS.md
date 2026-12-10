@@ -88,15 +88,16 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `crates/editor-text/` | `v2` | WOFF read, text shaped by `harfrust` and outlined by `skrifa` (MIT/Apache-2.0); the rules it keeps (ligatures off under letter-spacing, the metrics' rounding, Chrome's fixed-point advances and word-by-word shaping) read from 0.1.11's page; `gpos_space.rs` written here, following HarfBuzz's `hb_ot_layout_lookup_collect_glyphs` semantics (no code copied; HarfBuzz is MIT) and checked against its results on every catalogue face |
 | `crates/editor-gpu/` | `v2` | device, interop, colour (the one-pass staging included), stage seam, viewport (from Gate A3's harness, v2 code) |
 | `crates/editor-gpu/src/input_color.rs` | `v2` | extensible `InputColorSpace` + `ColorSpaceRegistry` hook with built-in color-space standards |
+| `crates/editor-gpu/src/working.rs` | `v2` | the project working format (`Rgba16Float` or `Rgba32Float` intermediates) and the per-line `// float32:` shader variants it selects |
 | `crates/editor-gpu/tests/wgsl_validate.rs` | `v2` | CPU `naga` WGSL parser/validator and 16-byte uniform layout alignment checks |
 | `crates/editor-gpu/src/scopes/` | `0.1.11` | `studio/src/infrastructure/gpu-scopes/` concepts rebuilt natively on pre-blit half-float frames |
 | `crates/editor-gpu/src/effects/flow.rs` | `0.1.11` | `studio/src/studio/optical-flow/` (dispatches and uniforms transliterated) |
 | `crates/editor-gpu/src/effects/blur.rs` | `0.1.11` | `studio/src/studio/motion-blur/vector-stage.ts` |
 | `crates/editor-gpu/src/compositing/` | `v2` | the compositor is new; its rules were read from 0.1.11's output with scenes it draws (`v2/gates/c1-layer/scenes.mjs`) |
-| `crates/editor-gpu/src/compositing/blend.rs` | `freecut` | `studio/src/infrastructure/gpu-shared/blend-modes.ts` (the WGSL unchanged) |
+| `crates/editor-gpu/src/compositing/blend.rs` | `freecut` | `studio/src/infrastructure/gpu-shared/blend-modes.ts` (the WGSL unchanged; the `// float32:` variants that lift its clamps above 1.0 written here) |
 | `crates/editor-gpu/src/compositing/masks.rs` | `v2` | mask rasterization: signed distance to each shape's nonzero boundary over 32 px tiles, expansion as a distance offset, separable Gaussian feather, Add/Subtract/Intersect/Difference combined top to bottom on plain coverage; with an `f64` CPU oracle for its tests |
 | `crates/editor-gpu/src/compositing/matte.rs` | `v2` | the track matte pass: a canvas-size layer's alpha scaled by its matte's alpha or Rec. 709 luma, as is or inverted |
-| `crates/editor-gpu/src/effects/wgsl/` | `0.1.11` | the WGSL of 0.1.11's flow and blur, unchanged (`v2/tools/extract-wgsl.ts`) |
+| `crates/editor-gpu/src/effects/wgsl/` | `0.1.11` | the WGSL of 0.1.11's flow and blur, unchanged (`v2/tools/extract-wgsl.ts`), plus the `// float32:` variants and the shader-summed `addMain` gather written here |
 | `crates/editor-gpu/src/transitions/wgsl/` | `freecut` | `studio/src/infrastructure/gpu-transitions/` (each module as its pipeline assembles it, written by `v2/tools/transition-fixture.mjs wgsl`) |
 | `crates/editor-gpu/src/transitions/wgsl/fade.wgsl` | `0.1.11` | the fade as DroneClean changed it on 20 Nov 2026 (the outgoing clip grows instead of shrinking) |
 | `crates/editor-gpu/src/transitions/wgsl/clockWipe.wgsl` | `0.1.11` | the clock wipe as DroneClean changed it on 20 Nov 2026 (no stretched edge band) |

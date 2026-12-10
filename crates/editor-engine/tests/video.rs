@@ -6,6 +6,7 @@ use editor_engine::video::Videos;
 use editor_gpu::compositing::Compositor;
 use editor_gpu::device::Gpu;
 use editor_gpu::interop::{Importer, live_leases};
+use editor_gpu::working::WorkingFormat;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -48,7 +49,7 @@ fn a_video_frame_s_lease_lives_until_its_work_has_run() {
         HashMap::from([("m".into(), clip)]),
     );
     let format = wgpu::TextureFormat::Rgba8Unorm;
-    let compositor = Compositor::new(&gpu.device, format);
+    let compositor = Compositor::new(&gpu.device, format, WorkingFormat::Float16);
     let frames = |e: &mut wgpu::CommandEncoder, l: &str, m: &str, s: f64| videos.frame(e, l, m, s);
     let kit = VideoKit {
         frames: &frames,

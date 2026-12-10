@@ -1,3 +1,4 @@
+use crate::working::{self, WorkingFormat};
 use wgpu::util::DeviceExt;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -201,12 +202,14 @@ const SCRATCH: wgpu::BufferUsages = wgpu::BufferUsages::STORAGE
     .union(wgpu::BufferUsages::COPY_DST);
 
 impl OpticalFlow {
+    /// Interpolates pictures of the `working` format into pictures of that format.
     pub fn new(
         device: &wgpu::Device,
-        format: wgpu::TextureFormat,
+        working: WorkingFormat,
         frame_size: FlowSize,
         detail: FlowDetail,
     ) -> Self {
+        let format = working::texture_format(working);
         let flow_size = flow_size_for(frame_size, detail);
         let packing = splat_packing_for(flow_size.width * flow_size.height);
         let pipelines: Vec<wgpu::ComputePipeline> = KERNELS
@@ -269,7 +272,7 @@ impl OpticalFlow {
             });
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("optical-flow-interpolate"),
-            source: wgpu::ShaderSource::Wgsl(INTERPOLATE_WGSL.into()),
+            source: wgpu::ShaderSource::Wgsl(working::shader_source(working, INTERPOLATE_WGSL)),
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("optical-flow-interpolate"),

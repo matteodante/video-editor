@@ -4,6 +4,7 @@ use crate::source::{
 use editor_gpu::color::{Conversion, YuvToLinear};
 use editor_gpu::compositing::Picture;
 use editor_gpu::interop::{FrameLease, Importer};
+use editor_gpu::working::{self, WorkingFormat};
 use editor_media::decode::Backend;
 use editor_types::{ColorInfo, PixelFormat};
 use std::cell::{Cell, RefCell};
@@ -20,8 +21,6 @@ pub const DEFAULT_MAX_DECODERS: usize = 6;
 pub const DEFAULT_FRAME_CACHE_BYTES: usize = 192 * 1024 * 1024;
 
 pub const DEFAULT_DECODER_SURFACE_CAP: usize = 2;
-
-pub const FRAME_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 #[derive(Clone)]
 pub struct VideoFrame {
@@ -243,7 +242,8 @@ pub struct Videos<'a> {
     queue: &'a wgpu::Queue,
     importer: &'a Importer,
     policy: Policy,
-    to_code: YuvToLinear,
+    working: Cell<WorkingFormat>,
+    to_code: RefCell<YuvToLinear>,
     files: RefCell<HashMap<String, PathBuf>>,
     proxies: RefCell<HashMap<String, PathBuf>>,
     offline: RefCell<HashSet<String>>,
@@ -282,7 +282,8 @@ impl<'a> Videos<'a> {
             queue,
             importer,
             policy: Policy::Fallback,
-            to_code: YuvToLinear::new(device),
+            working: Cell::new(WorkingFormat::Float16),
+            to_code: RefCell::new(YuvToLinear::new(device, WorkingFormat::Float16)),
             files: RefCell::new(files),
             proxies: RefCell::new(HashMap::new()),
             offline: RefCell::new(HashSet::new()),
@@ -406,6 +407,29 @@ impl<'a> Videos<'a> {
     pub fn with_frame_cache_bytes(mut self, bytes: usize) -> Self {
         self.max_cache_bytes = bytes;
         self
+    }
+
+    /// Decodes frames into pictures of `working` (`Float16` unless set).
+    pub fn with_working_format(self, working: WorkingFormat) -> Self {
+        self.set_working_format(working);
+        self
+    }
+
+    /// Switches the pictures frames decode into, dropping the cached frames of the other format.
+    pub fn set_working_format(&self, working: WorkingFormat) {
+        if working == self.working.get() {
+            return;
+        }
+        self.working.set(working);
+        *self.to_code.borrow_mut() = YuvToLinear::new(self.device, working);
+        self.frame_cache.borrow_mut().clear();
+        self.cache_bytes.set(0);
+        self.pool.borrow_mut().clear();
+        self.returning.borrow_mut().clear();
+    }
+
+    pub fn working_format(&self) -> WorkingFormat {
+        self.working.get()
     }
 
     pub fn open_decoder_count(&self) -> usize {
@@ -594,7 +618,7 @@ impl<'a> Videos<'a> {
         }
         let bytes = (frame.size.0 as usize)
             .saturating_mul(frame.size.1 as usize)
-            .saturating_mul(8);
+            .saturating_mul(self.working.get().bytes_per_pixel() as usize);
         if bytes > self.max_cache_bytes {
             return;
         }
@@ -879,6 +903,7 @@ impl<'a> Videos<'a> {
                 YuvToLinear::output_texture(
                     self.device,
                     &info,
+                    self.working.get(),
                     wgpu::TextureUsages::TEXTURE_BINDING,
                 )
             } else {
@@ -892,7 +917,7 @@ impl<'a> Videos<'a> {
                     mip_level_count: 1,
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D2,
-                    format: FRAME_FORMAT,
+                    format: working::texture_format(self.working.get()),
                     usage: wgpu::TextureUsages::STORAGE_BINDING
                         | wgpu::TextureUsages::TEXTURE_BINDING,
                     view_formats: &[],
@@ -906,6 +931,7 @@ impl<'a> Videos<'a> {
         let texture = if factor > 1 {
             if self
                 .to_code
+                .borrow()
                 .encode_reduced(
                     self.device,
                     encoder,
@@ -925,13 +951,23 @@ impl<'a> Videos<'a> {
                     reused_for(&self.pool, out_w, out_h)
                         .unwrap_or_else(|| make_linear_texture(out_w, out_h)),
                 );
-                self.to_code
-                    .encode(self.device, encoder, &lease.planes, &conversion, &full);
+                self.to_code.borrow().encode(
+                    self.device,
+                    encoder,
+                    &lease.planes,
+                    &conversion,
+                    &full,
+                );
                 full
             }
         } else {
-            self.to_code
-                .encode(self.device, encoder, &lease.planes, &conversion, &candidate);
+            self.to_code.borrow().encode(
+                self.device,
+                encoder,
+                &lease.planes,
+                &conversion,
+                &candidate,
+            );
             candidate
         };
         self.pending.borrow_mut().push(lease);
@@ -1095,7 +1131,11 @@ impl<'a> Videos<'a> {
             POOLED
         };
         let mut pool = self.pool.borrow_mut();
+        let format = working::texture_format(self.working.get());
         for t in self.returning.borrow_mut().drain(..) {
+            if t.format() != format {
+                continue;
+            }
             let same = pool
                 .iter()
                 .filter(|p| p.width() == t.width() && p.height() == t.height())

@@ -55,10 +55,10 @@ fn compositor_clipColor(c_in: vec3f) -> vec3f {
   if (mn < 0.0) {
     r = vec3f(ll) + (r - vec3f(ll)) * ll / max(ll - mn, 1.0e-6);
   }
-  if (mx > 1.0) {
+  if (mx > 1.0) { // float32: if (false) {
     r = vec3f(ll) + (r - vec3f(ll)) * (1.0 - ll) / max(mx - ll, 1.0e-6);
   }
-  return clamp(r, vec3f(0.0), vec3f(1.0));
+  return clamp(r, vec3f(0.0), vec3f(1.0)); // float32: return max(r, vec3f(0.0));
 }
 
 fn compositor_setLum(c: vec3f, l: f32) -> vec3f {
@@ -99,7 +99,7 @@ fn blendColorDodge(base: vec3f, layer: vec3f) -> vec3f {
   let nonZero = select(dodged, vec3f(1.0), layer >= vec3f(1.0));
   return select(nonZero, vec3f(0.0), base <= vec3f(0.0));
 }
-fn blendLinearDodge(base: vec3f, layer: vec3f) -> vec3f { return min(base + layer, vec3f(1.0)); }
+fn blendLinearDodge(base: vec3f, layer: vec3f) -> vec3f { return min(base + layer, vec3f(1.0)); } // float32: fn blendLinearDodge(base: vec3f, layer: vec3f) -> vec3f { return base + layer; }
 
 fn blendOverlay(base: vec3f, layer: vec3f) -> vec3f {
   return select(
@@ -136,7 +136,7 @@ fn blendVividLight(base: vec3f, layer: vec3f) -> vec3f {
   );
 }
 fn blendLinearLight(base: vec3f, layer: vec3f) -> vec3f {
-  return clamp(base + 2.0 * layer - 1.0, vec3f(0.0), vec3f(1.0));
+  return clamp(base + 2.0 * layer - 1.0, vec3f(0.0), vec3f(1.0)); // float32: return max(base + 2.0 * layer - 1.0, vec3f(0.0));
 }
 fn blendPinLight(base: vec3f, layer: vec3f) -> vec3f {
   return select(
@@ -152,26 +152,26 @@ fn blendHardMix(base: vec3f, layer: vec3f) -> vec3f {
 fn blendDifference(base: vec3f, layer: vec3f) -> vec3f { return abs(base - layer); }
 fn blendExclusion(base: vec3f, layer: vec3f) -> vec3f { return base + layer - 2.0 * base * layer; }
 fn blendSubtract(base: vec3f, layer: vec3f) -> vec3f { return max(base - layer, vec3f(0.0)); }
-fn blendDivide(base: vec3f, layer: vec3f) -> vec3f { return min(base / max(layer, vec3f(0.001)), vec3f(1.0)); }
+fn blendDivide(base: vec3f, layer: vec3f) -> vec3f { return min(base / max(layer, vec3f(0.001)), vec3f(1.0)); } // float32: fn blendDivide(base: vec3f, layer: vec3f) -> vec3f { return base / max(layer, vec3f(0.001)); }
 
 fn blendHue(base: vec3f, layer: vec3f) -> vec3f {
-  let b = clamp(base, vec3f(0.0), vec3f(1.0));
-  let l = clamp(layer, vec3f(0.0), vec3f(1.0));
+  let b = clamp(base, vec3f(0.0), vec3f(1.0)); // float32: let b = max(base, vec3f(0.0));
+  let l = clamp(layer, vec3f(0.0), vec3f(1.0)); // float32: let l = max(layer, vec3f(0.0));
   return compositor_setLum(compositor_setSat(l, compositor_sat(b)), compositor_lum(b));
 }
 fn blendSaturation(base: vec3f, layer: vec3f) -> vec3f {
-  let b = clamp(base, vec3f(0.0), vec3f(1.0));
-  let l = clamp(layer, vec3f(0.0), vec3f(1.0));
+  let b = clamp(base, vec3f(0.0), vec3f(1.0)); // float32: let b = max(base, vec3f(0.0));
+  let l = clamp(layer, vec3f(0.0), vec3f(1.0)); // float32: let l = max(layer, vec3f(0.0));
   return compositor_setLum(compositor_setSat(b, compositor_sat(l)), compositor_lum(b));
 }
 fn blendColor(base: vec3f, layer: vec3f) -> vec3f {
-  let b = clamp(base, vec3f(0.0), vec3f(1.0));
-  let l = clamp(layer, vec3f(0.0), vec3f(1.0));
+  let b = clamp(base, vec3f(0.0), vec3f(1.0)); // float32: let b = max(base, vec3f(0.0));
+  let l = clamp(layer, vec3f(0.0), vec3f(1.0)); // float32: let l = max(layer, vec3f(0.0));
   return compositor_setLum(l, compositor_lum(b));
 }
 fn blendLuminosity(base: vec3f, layer: vec3f) -> vec3f {
-  let b = clamp(base, vec3f(0.0), vec3f(1.0));
-  let l = clamp(layer, vec3f(0.0), vec3f(1.0));
+  let b = clamp(base, vec3f(0.0), vec3f(1.0)); // float32: let b = max(base, vec3f(0.0));
+  let l = clamp(layer, vec3f(0.0), vec3f(1.0)); // float32: let l = max(layer, vec3f(0.0));
   return compositor_setLum(b, compositor_lum(l));
 }
 

@@ -152,5 +152,5 @@ fn blocksFragment(input: VertexOutput) -> @location(0) vec4f {
   let gapMask = step(edge, 0.5 - clamp(params.gap, 0.0, 0.4));
   rgb = rgb * mix(0.55, 1.0, gapMask);
 
-  return vec4f(clamp(rgb, vec3f(0.0), vec3f(1.0)), color.a);
+  return vec4f(clamp(rgb, vec3f(0.0), vec3f(1.0)), color.a); // float32: return vec4f(max(rgb, vec3f(0.0)), color.a);
 }
