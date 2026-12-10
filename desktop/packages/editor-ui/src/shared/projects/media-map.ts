@@ -46,6 +46,23 @@ export function collectShadowPiecePaths(items: readonly unknown[]): ShadowPieceL
   return out
 }
 
+function trimWorkspaceRoot(workspaceRoot: string | null): string | null {
+  return workspaceRoot ? workspaceRoot.replace(/[/\\]+$/, '') : null
+}
+
+/** Absolute path of a media file on disk, or `null` when it has none (not linked, no workspace). */
+export function resolveMediaFilePath(
+  item: Pick<MediaMetadata, 'id' | 'storageType' | 'filePath' | 'fileName'>,
+  workspaceRoot: string | null,
+): string | null {
+  if (item.storageType === 'path' && item.filePath) return item.filePath
+  const cleanRoot = trimWorkspaceRoot(workspaceRoot)
+  if (item.storageType === 'workspace' && cleanRoot) {
+    return `${cleanRoot}/${mediaSourceByFileName(item.id, item.fileName).join('/')}`
+  }
+  return null
+}
+
 export function buildProjectMediaMap(
   mediaItems: readonly MediaMetadata[],
   workspaceRoot: string | null,
@@ -53,13 +70,10 @@ export function buildProjectMediaMap(
   timelineItems?: readonly unknown[],
 ): Record<string, string> {
   const media: Record<string, string> = existingMedia ? { ...existingMedia } : {}
-  const cleanRoot = workspaceRoot ? workspaceRoot.replace(/[/\\]+$/, '') : null
+  const cleanRoot = trimWorkspaceRoot(workspaceRoot)
   for (const item of mediaItems) {
-    if (item.storageType === 'path' && item.filePath) {
-      media[item.id] = item.filePath
-    } else if (item.storageType === 'workspace' && cleanRoot) {
-      media[item.id] = `${cleanRoot}/${mediaSourceByFileName(item.id, item.fileName).join('/')}`
-    }
+    const path = resolveMediaFilePath(item, cleanRoot)
+    if (path) media[item.id] = path
   }
   if (cleanRoot && timelineItems && timelineItems.length > 0) {
     for (const piece of collectShadowPiecePaths(timelineItems)) {

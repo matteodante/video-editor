@@ -6,7 +6,7 @@ import type {
   SessionDelta,
   SessionRecoveredEvent,
 } from '@editor/host-bridge'
-import type { ProjectMarker } from '@/types/timeline'
+import type { ProjectMarker, TimelineItem, TimelineTrack } from '@/types/timeline'
 import { registerSessionContextSync } from './composition-navigation-store'
 import { useMarkersStore } from './markers-store'
 import type { TimelineCommand } from './commands/types'
@@ -42,6 +42,16 @@ export interface SessionHistoryEntry {
     before: UiMarkerInOutSnapshot
     after: UiMarkerInOutSnapshot
   }
+}
+
+/**
+ * Display metadata for ids a session command is about to create (new items, split halves, new
+ * tracks). The session JSON carries no labels, blob URLs, thumbnails, link groups or track kinds,
+ * so `dispatchCommand` merges this into `displayMeta` before it projects the command's result.
+ */
+export interface DisplayMetaSeed {
+  tracksById?: Record<string, Partial<TimelineTrack>>
+  itemsById?: Record<string, Partial<TimelineItem>>
 }
 
 export interface PendingJournalRecovery {
@@ -82,11 +92,16 @@ interface SessionStoreActions {
   onSessionDelta: (delta: SessionDelta) => void
   onSessionRecovered: (event: SessionRecoveredEvent) => void
   execute: <T>(command: TimelineCommand, action: () => T) => T
+  /**
+   * Applies one session command as one undo step and re-projects the session JSON. A command the
+   * session rejects removes its history entry again and rejects the returned promise.
+   */
   dispatchCommand: (
     command: EditorCommand,
     meta?: TimelineCommand,
     media?: Record<string, string>,
     baseRevision?: number,
+    seed?: DisplayMetaSeed,
   ) => Promise<SessionDelta | null>
   beginTransaction: () => void
   commitTransaction: (command: TimelineCommand) => { committed: boolean; commands: TimelineCommand[] }
@@ -196,12 +211,26 @@ function mergeDisplayMeta(prev: UiDisplayMeta | null, next: UiDisplayMeta): UiDi
   }
 }
 
+function seedDisplayMeta(prev: UiDisplayMeta | null, seed: DisplayMetaSeed): UiDisplayMeta {
+  const base = prev ?? captureUiDisplayMeta()
+  return {
+    ...base,
+    tracksById: { ...base.tracksById, ...seed.tracksById },
+    itemsById: { ...base.itemsById, ...seed.itemsById },
+  }
+}
+
 function getSessionBridge(): SessionBridge | undefined {
   return typeof window !== 'undefined' ? window.editorHost?.session : undefined
 }
 
 function activeCompositionArg(activeContextKey: string): string | undefined {
   return activeContextKey === ROOT_HISTORY_CONTEXT ? undefined : activeContextKey
+}
+
+/** The `composition_id` a session command for the open timeline carries (`undefined` at the root). */
+export function getActiveSessionCompositionId(): string | undefined {
+  return activeCompositionArg(useSessionStore.getState().activeContextKey)
 }
 
 function enqueueBridgeTask<T>(task: () => Promise<T>): Promise<T> {
@@ -233,8 +262,25 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
     })
   }
 
-  const pushLabelEntry = (command: TimelineCommand) => {
-    pushHistoryEntry({ command, timestamp: Date.now() })
+  const pushLabelEntry = (command: TimelineCommand): SessionHistoryEntry => {
+    const entry = { command, timestamp: Date.now() }
+    pushHistoryEntry(entry)
+    return entry
+  }
+
+  const dropHistoryEntry = (entry: SessionHistoryEntry) => {
+    set((state) => {
+      if (!state.undoEntries.includes(entry)) return state
+      const undoEntries = state.undoEntries.filter((candidate) => candidate !== entry)
+      const top = undoEntries[undoEntries.length - 1]
+      return {
+        undoEntries,
+        undoDepth: undoEntries.length,
+        canUndo: undoEntries.length > 0,
+        lastCommandType: top?.command.type ?? null,
+        undoLabel: top ? formatTimelineCommandLabel(top.command) : null,
+      }
+    })
   }
 
   const commitDocDiff = (
@@ -384,17 +430,24 @@ export const useSessionStore = create<SessionStoreState & SessionStoreActions>()
       return result
     },
 
-    dispatchCommand: async (command, meta, media, baseRevision) => {
+    dispatchCommand: async (command, meta, media, baseRevision, seed) => {
       const bridge = getSessionBridge()
       const entryMeta = meta ?? { type: command.op.toUpperCase() }
       const cmdEpoch = ++mutationEpoch
-      pushLabelEntry(entryMeta)
+      const entry = pushLabelEntry(entryMeta)
+      if (seed) set((state) => ({ displayMeta: seedDisplayMeta(state.displayMeta, seed) }))
       if (!bridge) {
         set((state) => ({ revision: state.revision + 1 }))
         return null
       }
       return enqueueBridgeTask(async () => {
-        const delta = await bridge.applyCommand(command, baseRevision, media)
+        let delta: SessionDelta
+        try {
+          delta = await bridge.applyCommand(command, baseRevision, media)
+        } catch (err) {
+          dropHistoryEntry(entry)
+          throw err
+        }
         if (mutationEpoch === cmdEpoch) {
           const json = await bridge.projectJson()
           const currentMeta = get().displayMeta

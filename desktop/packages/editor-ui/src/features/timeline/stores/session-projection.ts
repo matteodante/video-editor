@@ -17,6 +17,7 @@ import { usePlaybackStore } from '@/shared/state/playback'
 import { buildProjectMediaMap } from '@/shared/projects/media-map'
 import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
 import { sanitizeInOutPoints } from '../utils/in-out-points'
+import { timelineToSourceFrames } from '../utils/source-calculations'
 import { getActiveInOutMaxFrame } from './in-out-bound'
 import type { TimelineCommand } from './commands/types'
 import {
@@ -281,6 +282,24 @@ export function buildTypedEditorCommand(
 }
 
 /**
+ * The session models an audio item by `sourceStart`, `durationInFrames` and `speed` and carries
+ * `sourceEnd` only as an opaque passthrough: an edit that cuts or retimes the item keeps a stale
+ * value on the left half and none on new items or right halves. `sourceEnd` follows from the
+ * modelled fields, so the projection always derives it.
+ */
+export function withDerivedAudioSourceEnd(item: TimelineItem, timelineFps: number): TimelineItem {
+  if (item.type !== 'audio' || typeof item.sourceStart !== 'number') return item
+  const sourceFrames = timelineToSourceFrames(
+    item.durationInFrames,
+    item.speed ?? 1,
+    timelineFps,
+    item.sourceFps ?? timelineFps,
+  )
+  const sourceEnd = item.sourceStart + sourceFrames
+  return item.sourceEnd === sourceEnd ? item : { ...item, sourceEnd }
+}
+
+/**
  * Hydrate all timeline/composition UI projection stores from Rust `Session.to_json()` (`2.1`).
  * Preserves non-engine display metadata (track names/heights, clip labels, blob URLs) via `displayMeta`.
  */
@@ -304,13 +323,16 @@ export function projectSessionJsonToStores(
     }
   }
 
-  const mergeItem = (item: TimelineItem): TimelineItem => {
+  const mergeItemAt = (fps: number) => (item: TimelineItem): TimelineItem => {
     const meta = displayMeta?.itemsById[item.id]
     const merged = meta ? ({ ...meta, ...item } as TimelineItem) : item
-    return {
-      ...merged,
-      label: merged.label ?? (merged as { id?: string }).id ?? 'Clip',
-    } as TimelineItem
+    return withDerivedAudioSourceEnd(
+      {
+        ...merged,
+        label: merged.label ?? (merged as { id?: string }).id ?? 'Clip',
+      } as TimelineItem,
+      fps,
+    )
   }
 
   const mergeKeyframesWithMeta = (
@@ -346,10 +368,11 @@ export function projectSessionJsonToStores(
     return converted
   }
 
+  const rootFps = raw.metadata?.fps ?? useTimelineSettingsStore.getState().fps
   const rawComps = (raw.timeline?.compositions ?? []) as SubComposition[]
   const hydratedComps: SubComposition[] = rawComps.map((c) => {
     const meta = displayMeta?.compositionsById[c.id]
-    const compItems = (c.items ?? []).map(mergeItem)
+    const compItems = (c.items ?? []).map(mergeItemAt(c.fps ?? rootFps))
     const compItemIds = new Set(compItems.map((item) => item.id))
     return {
       ...c,
@@ -377,7 +400,7 @@ export function projectSessionJsonToStores(
     : (raw.timeline?.tracks ?? []).map(mergeTrack)
   const activeItems = activeComp
     ? activeComp.items
-    : (raw.timeline?.items ?? []).map(mergeItem)
+    : (raw.timeline?.items ?? []).map(mergeItemAt(rootFps))
   const activeItemIds = new Set(activeItems.map((item) => item.id))
   const activeTransitions = activeComp
     ? activeComp.transitions
