@@ -19,6 +19,7 @@ export interface RenderJobSnapshot {
   backgroundColor?: string
   busAudioEq?: AudioEqSettings
   masterBusDb?: number
+  colorManaged: boolean
 }
 
 export interface RenderJob {

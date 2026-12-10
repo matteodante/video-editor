@@ -36,6 +36,7 @@ export type SmartCopyReason =
   | 'audio-processing'
   | 'project-mismatch'
   | 'format-mismatch'
+  | 'color-managed'
 
 export interface SmartCopyAssessment {
   eligible: boolean
@@ -58,6 +59,8 @@ export interface SmartCopyContext {
   busAudioEq?: AudioEqSettings
   masterBusDb?: number
   source?: MediaMetadata
+  /** The project renders through its colour pipeline (view transform), which a copied stream lacks. */
+  colorManaged: boolean
 }
 
 function nearlyEqual(a: number | undefined, b: number, tolerance = 0.01): boolean {
@@ -330,6 +333,7 @@ export function assessSmartCopyEligibility(context: SmartCopyContext): SmartCopy
   if (context.inPoint !== null || context.outPoint !== null) {
     return { eligible: false, reason: 'range' }
   }
+  if (context.colorManaged) return { eligible: false, reason: 'color-managed' }
 
   const candidate = getSmartCopyCandidate(context.items)
   if (!candidate) {

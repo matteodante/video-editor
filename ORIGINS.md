@@ -264,6 +264,7 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `desktop/packages/editor-ui/src/features/timeline/stores/session-projection-color.test.ts` | `v2` | Vitest spec: the working format and colour management reach the snapshot a reopened project opens its session from |
 | `desktop/packages/editor-ui/src/features/export/utils/export-subtitles.test.ts` | `v2` | Vitest spec: subtitle export modes, transcript captions left out of off and sidecar exports, sidecar file name |
 | `desktop/packages/editor-ui/src/features/export/utils/smart-copy-mix-routing.test.ts` | `v2` | Vitest spec: smart copy re-encodes tracks the mixer pans, routes, sends or automates |
+| `desktop/packages/editor-ui/src/features/export/utils/smart-copy-color-management.test.ts` | `v2` | Vitest spec: a colour-managed project is rendered, never stream-copied, in the dialog, the client render and the queue |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/de/audio-mixer.json` | `v2` | audio mixer strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/en/audio-mixer.json` | `v2` | audio mixer strings |
 | `desktop/packages/editor-ui/src/i18n/locales/partials/es/audio-mixer.json` | `v2` | audio mixer strings |
