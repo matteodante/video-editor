@@ -1,5 +1,11 @@
 use crate::text::{Font, HAlign, Span, TextShadow, TextStyle, VAlign};
 
+mod interchange;
+
+pub use interchange::{
+    SubtitleFormat, SubtitleParseError, SubtitleParseErrorKind, parse_subtitles, write_subtitles,
+};
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct SubtitleCue {
     pub start_seconds: f64,
