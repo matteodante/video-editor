@@ -76,6 +76,7 @@ fn a_video_frame_s_lease_lives_until_its_work_has_run() {
         video: Some(&kit),
         media_paths: None,
         node_cache: None,
+        color: None,
     };
     let canvas = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("canvas"),

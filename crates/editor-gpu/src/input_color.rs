@@ -2,7 +2,18 @@ use crate::compositing::Picture;
 use crate::pool::TexturePool;
 use crate::working::{self, WorkingFormat};
 use std::collections::{BTreeMap, HashMap};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, LazyLock, Mutex, RwLock};
+
+/// What an input colour space's transform hands the pipeline.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InputTarget {
+    /// Display codes, as ordinary BT.709 video holds: shown as they are, and in a colour-managed project brought
+    /// into its working space through the sRGB input transform.
+    DisplayReferred,
+    /// Scene-linear values already in a colour-managed project's working space: no input transform follows (an
+    /// unmanaged project shows them as display codes).
+    SceneLinear,
+}
 
 pub trait InputColorSpace: Send + Sync {
     fn id(&self) -> &'static str;
@@ -12,6 +23,11 @@ pub trait InputColorSpace: Send + Sync {
     fn wgsl_transform_fn(&self) -> &'static str;
 
     fn cpu_reference(&self, rgb: [f64; 3]) -> [f64; 3];
+
+    /// What [`InputColorSpace::wgsl_transform_fn`] gives: display codes unless the space says otherwise.
+    fn target(&self) -> InputTarget {
+        InputTarget::DisplayReferred
+    }
 }
 
 struct Rec709Space;
@@ -27,15 +43,6 @@ fn bt709_oetf(l: f64) -> f64 {
     } else {
         1.099 * v.powf(0.45) - 0.099
     }
-}
-
-#[inline]
-fn bt2020_to_bt709(rgb: [f64; 3]) -> [f64; 3] {
-    [
-        (1.6604910 * rgb[0] - 0.5876411 * rgb[1] - 0.0728499 * rgb[2]).max(0.0),
-        (-0.1245505 * rgb[0] + 1.1328999 * rgb[1] - 0.0083494 * rgb[2]).max(0.0),
-        (-0.0181508 * rgb[0] - 0.1005789 * rgb[1] + 1.1187297 * rgb[2]).max(0.0),
-    ]
 }
 
 impl InputColorSpace for Rec709Space {
@@ -100,6 +107,28 @@ fn transformInput(c: vec3f) -> vec3f {
     }
 }
 
+/// The WGSL of a BT.2020 PQ or HLG signal shown on an SDR display: the BT.2390 tone map of `hdr.rs`, the same the
+/// decoder gives tagged PQ and HLG streams, so declaring a mis-tagged clip's space gives what its tags would have.
+fn hdr_transform_wgsl(hlg: bool) -> String {
+    let m = crate::color::bt2020_to_bt709();
+    let row = |r: [f64; 3]| {
+        format!(
+            "vec3f({:?}, {:?}, {:?})",
+            r[0] as f32, r[1] as f32, r[2] as f32
+        )
+    };
+    format!(
+        "{}\nfn transformInput(c: vec3f) -> vec3f {{ return hdr_to_sdr(c, {hlg}, {}, {}, {}); }}\n",
+        crate::hdr::HDR_WGSL,
+        row(m[0]),
+        row(m[1]),
+        row(m[2]),
+    )
+}
+
+static HLG_WGSL: LazyLock<String> = LazyLock::new(|| hdr_transform_wgsl(true));
+static PQ_WGSL: LazyLock<String> = LazyLock::new(|| hdr_transform_wgsl(false));
+
 impl InputColorSpace for Rec2020HlgSpace {
     fn id(&self) -> &'static str {
         "rec2020-hlg"
@@ -110,37 +139,11 @@ impl InputColorSpace for Rec2020HlgSpace {
     }
 
     fn wgsl_transform_fn(&self) -> &'static str {
-        r#"
-fn hlgInv(e: f32) -> f32 {
-  let x = clamp(e, 0.0, 1.0);
-  if (x <= 0.5) { return (x * x) / 3.0; }
-  return (exp((x - 0.55991073) / 0.17883277) + 0.28466892) / 12.0;
-}
-fn linearTo709(v: f32) -> f32 {
-  let x = max(v, 0.0);
-  if (x < 0.018) { return 4.5 * x; }
-  return 1.099 * pow(x, 0.45) - 0.099;
-}
-fn transformInput(c: vec3f) -> vec3f {
-  let lin2020 = vec3f(hlgInv(c.r), hlgInv(c.g), hlgInv(c.b));
-  let m0 = dot(lin2020, vec3f(1.6604910, -0.5876411, -0.0728499));
-  let m1 = dot(lin2020, vec3f(-0.1245505, 1.1328999, -0.0083494));
-  let m2 = dot(lin2020, vec3f(-0.0181508, -0.1005789, 1.1187297));
-  return vec3f(linearTo709(m0), linearTo709(m1), linearTo709(m2));
-}
-"#
+        HLG_WGSL.as_str()
     }
 
     fn cpu_reference(&self, rgb: [f64; 3]) -> [f64; 3] {
-        let lin2020 = rgb.map(|e| {
-            let x = e.clamp(0.0, 1.0);
-            if x <= 0.5 {
-                (x * x) / 3.0
-            } else {
-                (((x - 0.55991073) / 0.17883277).exp() + 0.28466892) / 12.0
-            }
-        });
-        bt2020_to_bt709(lin2020).map(bt709_oetf)
+        crate::hdr::hdr_to_sdr(rgb, true, crate::color::bt2020_to_bt709())
     }
 }
 
@@ -154,50 +157,11 @@ impl InputColorSpace for Rec2020PqSpace {
     }
 
     fn wgsl_transform_fn(&self) -> &'static str {
-        r#"
-fn pqToLinear100(e: f32) -> f32 {
-  let x = clamp(e, 0.0, 1.0);
-  let m1 = 0.1593017578125;
-  let m2 = 78.84375;
-  let c1 = 0.8359375;
-  let c2 = 18.8515625;
-  let c3 = 18.6875;
-  let p = pow(x, 1.0 / m2);
-  let num = max(p - c1, 0.0);
-  let den = max(c2 - c3 * p, 1.0e-5);
-  let nits100 = pow(num / den, 1.0 / m1) * 100.0;
-  return nits100 / (1.0 + nits100 * 0.1);
-}
-fn linearTo709(v: f32) -> f32 {
-  let x = max(v, 0.0);
-  if (x < 0.018) { return 4.5 * x; }
-  return 1.099 * pow(x, 0.45) - 0.099;
-}
-fn transformInput(c: vec3f) -> vec3f {
-  let lin2020 = vec3f(pqToLinear100(c.r), pqToLinear100(c.g), pqToLinear100(c.b));
-  let m0 = dot(lin2020, vec3f(1.6604910, -0.5876411, -0.0728499));
-  let m1 = dot(lin2020, vec3f(-0.1245505, 1.1328999, -0.0083494));
-  let m2 = dot(lin2020, vec3f(-0.0181508, -0.1005789, 1.1187297));
-  return vec3f(linearTo709(m0), linearTo709(m1), linearTo709(m2));
-}
-"#
+        PQ_WGSL.as_str()
     }
 
     fn cpu_reference(&self, rgb: [f64; 3]) -> [f64; 3] {
-        let lin2020 = rgb.map(|e| {
-            let x = e.clamp(0.0, 1.0);
-            let m1 = 0.1593017578125;
-            let m2 = 78.84375;
-            let c1 = 0.8359375;
-            let c2 = 18.8515625;
-            let c3 = 18.6875;
-            let p = x.powf(1.0 / m2);
-            let num = (p - c1).max(0.0);
-            let den = (c2 - c3 * p).max(1.0e-5);
-            let nits100 = (num / den).powf(1.0 / m1) * 100.0;
-            nits100 / (1.0 + nits100 * 0.1)
-        });
-        bt2020_to_bt709(lin2020).map(bt709_oetf)
+        crate::hdr::hdr_to_sdr(rgb, false, crate::color::bt2020_to_bt709())
     }
 }
 

@@ -9,6 +9,7 @@ import type {
   CloudAuthRequestOptions,
   CloudAuthResponse,
   CloudAuthStatus,
+  ColorConfigDescription,
   ExportCapabilities,
   ExportJobRequest,
   ExportProgress,
@@ -26,6 +27,8 @@ import {
   CLOUD_AUTH_SET_TOKEN_CHANNEL,
   CLOUD_AUTH_SIGN_OUT_CHANNEL,
   CLOUD_AUTH_STATUS_CHANNEL,
+  COLOR_BUILTIN_CONFIGS_CHANNEL,
+  COLOR_DESCRIBE_CONFIG_CHANNEL,
   EXPORT_CANCEL_CHANNEL,
   EXPORT_CAPABILITIES_CHANNEL,
   EXPORT_PROGRESS_CHANNEL,
@@ -401,6 +404,14 @@ export function registerMediaIpc(options: {
 
   ipcMain.handle(EXPORT_CAPABILITIES_CHANNEL, async (): Promise<ExportCapabilities> =>
     requireHost().exportCapabilities(),
+  )
+
+  ipcMain.handle(COLOR_BUILTIN_CONFIGS_CHANNEL, async (): Promise<string[]> =>
+    requireHost().builtinColorConfigs(),
+  )
+
+  ipcMain.handle(COLOR_DESCRIBE_CONFIG_CHANNEL, async (_e, config: string): Promise<ColorConfigDescription> =>
+    requireHost().describeColorConfig(String(config)),
   )
 
   ipcMain.handle(EXPORT_START_CHANNEL, async (_e, req: ExportJobRequest): Promise<string> =>

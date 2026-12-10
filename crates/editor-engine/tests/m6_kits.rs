@@ -204,6 +204,7 @@ fn product_kits_draw_text_motion_captions_vello_shapes_and_mask_transitions_at_p
         video: None,
         media_paths: None,
         node_cache: None,
+        color: None,
     };
 
     let size = (320u32, 180u32);
@@ -467,6 +468,7 @@ fn unlocked_gpu_combinations_render_cleanly() {
         video: None,
         media_paths: None,
         node_cache: None,
+        color: None,
     };
 
     let size = (320u32, 180u32);
@@ -562,6 +564,7 @@ fn render_project_frame(json: &str, frame: i64, size: (u32, u32)) -> (Vec<u8>, u
         video: None,
         media_paths: None,
         node_cache: None,
+        color: None,
     };
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
     let placed = drawer

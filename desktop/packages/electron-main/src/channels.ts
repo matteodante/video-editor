@@ -63,6 +63,9 @@ export const EXPORT_START_CHANNEL = 'editor:export:start'
 export const EXPORT_PROGRESS_CHANNEL = 'editor:export:progress'
 export const EXPORT_CANCEL_CHANNEL = 'editor:export:cancel'
 
+export const COLOR_BUILTIN_CONFIGS_CHANNEL = 'editor:color:builtinConfigs'
+export const COLOR_DESCRIBE_CONFIG_CHANNEL = 'editor:color:describeConfig'
+
 export const STABILIZATION_METHODS_CHANNEL = 'editor:stabilization:methods'
 export const STABILIZATION_PROBE_CHANNEL = 'editor:stabilization:probe'
 

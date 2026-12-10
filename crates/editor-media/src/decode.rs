@@ -154,6 +154,9 @@ pub struct StreamInfo {
     pub time_base: Rational,
     pub frame_rate: Option<Rational>,
     pub duration_seconds: Option<f64>,
+    /// The transfer the stream declares (`Unspecified` where it declares none): what its frames' `color.transfer`
+    /// will read, known before a frame is decoded.
+    pub transfer: Transfer,
 }
 
 pub struct DecodedFrame {
@@ -602,6 +605,7 @@ impl VideoDecoder {
                     frame_rate: Rational::new(rate.num as i64, rate.den as i64)
                         .filter(|r| r.num > 0),
                     duration_seconds: duration,
+                    transfer: transfer((*params).color_trc),
                 })
             })();
             ff::avformat_close_input(&mut format);
@@ -650,6 +654,7 @@ impl VideoDecoder {
                 time_base: Rational { num: 0, den: 1 },
                 frame_rate: None,
                 duration_seconds: None,
+                transfer: Transfer::Unspecified,
             },
             draining: false,
             finished: false,
@@ -762,6 +767,7 @@ impl VideoDecoder {
                     .ok_or_else(|| plain_error("open", "zero time base"))?,
                 frame_rate: Rational::new(rate.num as i64, rate.den as i64).filter(|r| r.num > 0),
                 duration_seconds: duration,
+                transfer: transfer((*params).color_trc),
             };
         }
         Ok(decoder)

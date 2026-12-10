@@ -1043,6 +1043,7 @@ version = "0.0.0"
 dependencies = [
  "assert_no_alloc",
  "cpal",
+ "editor-color",
  "editor-core",
  "editor-ffmpeg-sys",
  "editor-gpu",

@@ -1,4 +1,5 @@
 use crate::audio_out::{AudioOutput, AudioTelemetry};
+use crate::color_kit::{ColorKit, OutputTarget, Signal};
 use crate::disk_cache::DiskCacheConfig;
 use crate::kits::{Effects, Texts, Transitions};
 use crate::lottie::LottieKit;
@@ -1390,6 +1391,36 @@ struct ProjectMaker<'a> {
     picture_paths: HashMap<String, PathBuf>,
     offline_slate: (Rc<Picture>, (u32, u32)),
     size: (u32, u32),
+    /// The project's colour management, rebuilt when its settings change.
+    color: Option<Arc<ColorKit>>,
+    /// What a colour-managed project's frames are rendered for (the HDR viewport asks for PQ).
+    output: OutputTarget,
+}
+
+impl ProjectMaker<'_> {
+    /// Keeps the colour kit in step with the project's colour management: a colour-managed project decodes PQ and
+    /// HLG video to its own codes where the config takes them, so the retimed frames it staged are dropped.
+    fn sync_color(&mut self) -> Result<(), EngineError> {
+        let wanted = self.project.color_management.as_ref();
+        if self.color.as_ref().map(|k| k.settings()) == wanted {
+            return Ok(());
+        }
+        let kit = match wanted {
+            None => None,
+            Some(settings) => Some(Arc::new(
+                ColorKit::new(self.device, settings).map_err(EngineError)?,
+            )),
+        };
+        let accepts = |signal| {
+            kit.as_ref()
+                .is_some_and(|k: &Arc<ColorKit>| k.accepts(signal))
+        };
+        self.videos
+            .set_hdr_signals(accepts(Signal::Pq), accepts(Signal::Hlg));
+        self.retime = crate::retime::RetimePasses::for_preview(self.kits().working);
+        self.color = kit;
+        Ok(())
+    }
 }
 
 impl Maker for ProjectMaker<'_> {
@@ -1448,18 +1479,15 @@ impl Maker for ProjectMaker<'_> {
             video: Some(&kit),
             media_paths: Some(&media_paths),
             node_cache: Some(&self.node_cache),
+            color: self.color.as_deref(),
         };
         let placed = drawer
             .layers_at(encoder, n as i64, self.size)
             .map_err(EngineError)?;
         let layers = drawer.resolve(&placed).map_err(EngineError)?;
-        kits.compositor.encode_layers(
-            self.device,
-            encoder,
-            picture,
-            self.project.background,
-            &layers,
-        );
+        drawer
+            .composite_frame(encoder, picture, &layers, self.output)
+            .map_err(EngineError)?;
         self.prewarm_upcoming_clips(n as i64);
         Ok(())
     }
@@ -1504,6 +1532,7 @@ impl Maker for ProjectMaker<'_> {
         if project.working_format != self.project.working_format {
             self.switch_working_format(project.working_format)?;
         }
+
         let files_empty = files.is_empty();
         let mut video_files = HashMap::new();
         let mut seen_pictures = HashSet::new();
@@ -1556,7 +1585,7 @@ impl Maker for ProjectMaker<'_> {
         }
         self.project = project;
         self.revision = revision;
-        Ok(())
+        self.sync_color()
     }
 
     fn set_proxies(&mut self, proxies: HashMap<String, PathBuf>) {
@@ -2003,7 +2032,14 @@ fn serve_project<P: FramePresenter>(
         picture_paths,
         offline_slate,
         size,
+        color: None,
+        output: OutputTarget::Sdr,
     };
+    let mut maker = maker;
+    if let Err(e) = maker.sync_color() {
+        let _ = ready.send(Err(e));
+        return;
+    }
     let mut producer = Producer::new(
         gpu,
         importer,
@@ -3402,6 +3438,8 @@ mod tests {
             picture_paths: HashMap::new(),
             offline_slate,
             size: (16, 16),
+            color: None,
+            output: OutputTarget::Sdr,
         };
 
         maker

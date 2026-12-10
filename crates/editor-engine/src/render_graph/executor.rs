@@ -390,13 +390,10 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
             self.target_usage(),
         );
         match background {
-            Some(bg) => self.drawer.compositor.encode_layers(
-                self.drawer.device,
-                encoder,
-                target.texture(),
-                bg,
-                &resolved,
-            ),
+            Some(bg) => {
+                self.drawer
+                    .composite_over_background(encoder, target.texture(), bg, &resolved)?;
+            }
             None => self.drawer.compositor.encode_picture_layers(
                 self.drawer.device,
                 encoder,

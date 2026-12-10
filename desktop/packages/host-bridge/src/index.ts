@@ -57,6 +57,7 @@ export interface HostBridge {
   readonly audio?: AudioBridge
   readonly export?: ExportBridge
   readonly stabilization?: StabilizationBridge
+  readonly color?: ColorBridge
   readonly shell?: ShellBridge
   readonly cloudAuth?: CloudAuthBridge
   readonly ai?: AiBridge
@@ -187,6 +188,8 @@ export interface ExportJobRequest {
   readonly fromFrame?: number
   readonly toFrame?: number
   readonly overwrite?: boolean
+  /** Export the colour-managed project as HDR through its HDR view: 10-bit HEVC (`hevc_main10`) tagged BT.2020 PQ or HLG. */
+  readonly hdr?: 'pq' | 'hlg'
 }
 
 export interface ExportSummary {
@@ -214,6 +217,30 @@ export interface ExportProgress {
   readonly etaMs?: number | null
   readonly error?: string | null
   readonly summary?: ExportSummary | null
+}
+
+export interface ColorDisplay {
+  readonly name: string
+  readonly views: readonly string[]
+}
+
+/** What an OpenColorIO config offers a project's colour management settings. */
+export interface ColorConfigDescription {
+  /** The config as asked: a built-in's versioned `ocio://` URI or a `.ocio` file's absolute path. */
+  readonly config: string
+  /** Its scene-referred colour spaces: the working-space choices. */
+  readonly workingSpaces: readonly string[]
+  readonly displays: readonly ColorDisplay[]
+  /** HDR viewing and PQ export can use it (it has the `Rec.2100-PQ - Display` space and display). */
+  readonly pq: boolean
+  /** HLG export can use it (it has the `Rec.2100-HLG - Display` space and display). */
+  readonly hlg: boolean
+}
+
+export interface ColorBridge {
+  /** The built-in OpenColorIO configs, by their versioned `ocio://` URIs. */
+  builtinConfigs(): Promise<readonly string[]>
+  describeConfig(config: string): Promise<ColorConfigDescription>
 }
 
 export interface ExportBridge {

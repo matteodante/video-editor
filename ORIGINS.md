@@ -70,12 +70,14 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `crates/editor-engine/src/audio_mixer.rs` | `v2` | 48 kHz bus-graph mixer: channel-mapped LRU decoders, core DSP, strips in signal order with sends, sample-accurate automation, live fader moves, per-strip and master meters and loudness |
 | `crates/editor-engine/src/audio_out.rs` | `v2` | real-time `cpal` audio output (allocation-free device callback), master A/V clock, underrun accounting, and mixer telemetry |
 | `crates/editor-engine/src/audio_ring.rs` | `v2` | lock-free SPSC frame ring of atomic slots between the mix worker and the device callback |
+| `crates/editor-engine/src/color_kit.rs` | `v2` | a colour-managed project's OpenColorIO pipeline on the GPU: input and output transforms baked into 3D LUTs, the background brought into the working space, HDR signals and output targets |
 | `crates/editor-engine/src/disk_cache.rs` | `v2` | checksummed persistent LRU SSD render-frame disk cache (`VECF0001`, atomic temp+rename) |
 | `crates/editor-engine/src/render_graph/` | `v2` | demand-driven DAG executor and two-tier VRAM + SSD node result cache |
 | `crates/editor-engine/src/render_graph/styles.rs` | `v2` | a layer's effects and styles finished on a canvas-size picture, styles after effects and masks, before the blend mode |
 | `crates/editor-engine/src/render_graph/layer_inputs.rs` | `v2` | cross-layer effect sources drawn on the owner's canvas, with a guard against cycles |
 | `crates/editor-engine/src/render_graph/precomp.rs` | `v2` | the open nested scenes, each with its instance's canvas |
 | `crates/editor-engine/src/render_graph/matte.rs` | `v2` | track mattes: the matte layer drawn alone on the canvas as a cached graph node, the layer shown through its alpha or luma before its effects and styles |
+| `crates/editor-engine/tests/color_management.rs` | `v2` | colour-managed rendering and PQ/HLG export against OpenColorIO on the CPU: LUT parity, frame colours, tagged 10-bit HEVC read back, render-node salts, settings validation |
 | `crates/editor-engine/tests/layer_styles_perf.rs` | `v2` | GPU time Drop Shadow, Outer Glow and a cross-layer Displacement Map add to a 4K frame (ignored; run alone) |
 | `crates/editor-engine/tests/masks_perf.rs` | `v2` | GPU time four moving boolean masks with 12 px expansion cost a 4K footage layer: rasterization plus the composite pass (ignored; run alone) |
 | `crates/editor-engine/tests/visual_golden.rs` | `v2` | cross-GPU SSIM + pixel-delta visual regression suite (`tests/goldens/*.png`) |

@@ -49,6 +49,8 @@ pub(crate) struct RetimedFrame {
     pub offline: bool,
     pub staged: bool,
     pub input_color_applied: bool,
+    /// What the picture holds ([`VideoFrame::signal`](crate::video::VideoFrame::signal)).
+    pub signal: crate::color_kit::Signal,
 }
 
 #[derive(Default)]
@@ -164,6 +166,7 @@ struct StagedSource {
     offline: bool,
     staged: bool,
     input_color_applied: bool,
+    signal: crate::color_kit::Signal,
 }
 
 impl StagedSource {
@@ -178,6 +181,7 @@ impl StagedSource {
             offline: self.offline,
             staged: self.staged,
             input_color_applied: self.input_color_applied,
+            signal: self.signal,
         }
     }
 }
@@ -361,6 +365,7 @@ impl RetimePasses {
             let mut texture = video.texture;
             let mut size = video.size;
             let offline = video.offline;
+            let signal = video.signal;
             let mut staged = false;
             if !offline
                 && let Some(stab) = stabilization
@@ -419,6 +424,7 @@ impl RetimePasses {
                 offline,
                 staged,
                 input_color_applied,
+                signal,
             };
             if !result.offline {
                 self.state
@@ -502,6 +508,7 @@ impl RetimePasses {
                     offline: false,
                     staged: s0.staged,
                     input_color_applied: s0.input_color_applied,
+                    signal: s0.signal,
                 }));
             };
             if s0.size != s1.size {
@@ -511,6 +518,7 @@ impl RetimePasses {
                     offline: false,
                     staged: s0.staged,
                     input_color_applied: s0.input_color_applied,
+                    signal: s0.signal,
                 }));
             }
             let (Some(t0), Some(t1)) = (s0.tex(), s1.tex()) else {
@@ -520,6 +528,7 @@ impl RetimePasses {
                     offline: false,
                     staged: s0.staged,
                     input_color_applied: s0.input_color_applied,
+                    signal: s0.signal,
                 }));
             };
             let size = s0.size;
@@ -582,6 +591,7 @@ impl RetimePasses {
                     offline: false,
                     staged: s0.staged,
                     input_color_applied: s0.input_color_applied,
+                    signal: s0.signal,
                 }));
             }
             return Ok(Some(RetimedFrame {
@@ -590,6 +600,7 @@ impl RetimePasses {
                 offline: false,
                 staged: s0.staged,
                 input_color_applied: s0.input_color_applied,
+                signal: s0.signal,
             }));
         }
 
@@ -614,6 +625,7 @@ impl RetimePasses {
                 offline: false,
                 staged: any_staged,
                 input_color_applied: any_color,
+                signal: first_src.signal,
             }));
         }
         if active.len() == 1 && (mb.shutter_degrees <= 0.0 || (active[0].extent as f32) <= 0.0) {
@@ -624,6 +636,7 @@ impl RetimePasses {
                 offline: false,
                 staged: s.staged,
                 input_color_applied: s.input_color_applied,
+                signal: s.signal,
             }));
         }
 
@@ -716,6 +729,7 @@ impl RetimePasses {
             offline: false,
             staged: any_staged,
             input_color_applied: any_color,
+            signal: first_src.signal,
         }))
     }
 }
@@ -904,6 +918,7 @@ mod tests {
                 video: Some(&kit),
                 media_paths: None,
                 node_cache: None,
+                color: None,
             };
             let canvas = gpu.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("retime fast ramp test"),

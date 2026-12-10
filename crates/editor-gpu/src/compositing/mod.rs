@@ -913,6 +913,20 @@ impl Compositor {
         self.composite(device, encoder, canvas, background, layers);
     }
 
+    /// [`Compositor::encode_layers`] over a background given as a working-space colour rather than display codes:
+    /// a colour-managed project's background after its input transform.
+    pub fn encode_layers_over(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        canvas: &wgpu::Texture,
+        background: [f32; 3],
+        layers: &[(LayerPlacement, &Picture, Option<&Picture>)],
+    ) {
+        let [r, g, b] = background;
+        self.composite(device, encoder, canvas, [r, g, b, 1.0], layers);
+    }
+
     pub fn encode(
         &self,
         device: &wgpu::Device,

@@ -254,6 +254,7 @@ fn drop_shadow_outer_glow_and_displacement_map_cost_at_4k() {
             video: None,
             media_paths: None,
             node_cache: None,
+            color: None,
         })
         .collect();
     let encode = |drawer: &FrameDrawer, encoder: &mut wgpu::CommandEncoder| {
@@ -491,6 +492,7 @@ fn drop_shadow_and_outer_glow_by_placement_and_with_the_node_cache_at_4k() {
                 video: None,
                 media_paths: None,
                 node_cache: cached.then_some(&node_cache),
+                color: None,
             };
             (drawer, *cached)
         })

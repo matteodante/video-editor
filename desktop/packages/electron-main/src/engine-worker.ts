@@ -188,6 +188,8 @@ interface EngineAddon {
   ): Promise<{ peaks: Float32Array; duration: number; samplesPerSecond: number }>
   decodeAudioMono16k(path: string): Promise<Float32Array>
   exportCapabilities(): { codecs: string[]; audioCodecs: string[]; hardwareProres: boolean }
+  builtinColorConfigs(): string[]
+  describeColorConfig(config: string): Record<string, unknown>
   startExport(req: Record<string, unknown>): string
   exportProgress(jobId: string): Record<string, unknown>
   cancelExport(jobId: string): boolean
@@ -799,6 +801,12 @@ port.on('message', async (event: Electron.MessageEvent) => {
         break
       case 'exportCapabilities':
         reply({ type: 'exportCapabilitiesResult', capabilities: addon.exportCapabilities() })
+        break
+      case 'builtinColorConfigs':
+        reply({ type: 'builtinColorConfigsResult', configs: addon.builtinColorConfigs() })
+        break
+      case 'describeColorConfig':
+        reply({ type: 'describeColorConfigResult', description: addon.describeColorConfig(String(msg.config ?? '')) })
         break
       case 'startExport': {
         const jobId = addon.startExport((msg.req as Record<string, unknown>) ?? {})

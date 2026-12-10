@@ -3,6 +3,7 @@ import {
   EMPTY_AUDIO_TELEMETRY,
   isViewportKey,
   type AudioTelemetry,
+  type ColorConfigDescription,
   type EditorCommand,
   type JournalStatus,
   type RamCacheStatus,
@@ -1097,6 +1098,16 @@ export class EngineHost {
   async exportCapabilities(): Promise<{ codecs: string[]; audioCodecs: string[]; hardwareProres: boolean }> {
     const res = await this.request({ type: 'exportCapabilities' }, 10000)
     return res.capabilities as { codecs: string[]; audioCodecs: string[]; hardwareProres: boolean }
+  }
+
+  async builtinColorConfigs(): Promise<string[]> {
+    const res = await this.request({ type: 'builtinColorConfigs' }, 10000)
+    return (res.configs as string[]) ?? []
+  }
+
+  async describeColorConfig(config: string): Promise<ColorConfigDescription> {
+    const res = await this.request({ type: 'describeColorConfig', config }, 30000)
+    return res.description as ColorConfigDescription
   }
 
   async startExport(req: Record<string, unknown>): Promise<string> {

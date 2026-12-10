@@ -1,3 +1,4 @@
+use crate::color_kit::{ColorKit, OutputTarget, Signal};
 use crate::render_graph::{RenderGraphDiagnostics, TwoTierNodeCache};
 use crate::retime::RetimePasses;
 use crate::text::{Faces, FontBook, face_for, paint};
@@ -24,6 +25,7 @@ use editor_core::timeline::video::{frame_seconds, source_seconds};
 use editor_gpu::compositing::pin::PinWarper;
 use editor_gpu::compositing::{Compositor, LayerPlacement, Picture};
 use editor_gpu::effect_chain::{ChainDataTexture, ChainPass, DataBinding, EffectChain};
+use editor_gpu::input_color::{InputColorSpace, InputTarget};
 use editor_gpu::pool::TexturePool;
 use editor_gpu::styles::LayerStyler;
 use editor_gpu::text::TextPainter;
@@ -488,6 +490,9 @@ pub struct FrameDrawer<'a, 'k> {
     pub video: Option<&'a VideoKit<'a>>,
     pub media_paths: Option<&'a HashMap<String, PathBuf>>,
     pub node_cache: Option<&'a TwoTierNodeCache>,
+    /// The project's colour management (`None` for a project without it): each leaf layer enters its working space
+    /// and [`FrameDrawer::composite_frame`] renders the frame for its target.
+    pub color: Option<&'a ColorKit>,
 }
 
 pub type ResolvedLayer<'b> = (LayerPlacement, &'b Picture, Option<&'b Picture>);
@@ -544,6 +549,88 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         omit_guide_layers: bool,
     ) -> Result<(Vec<PlacedLayer>, RenderGraphDiagnostics), String> {
         crate::render_graph::execute_scene(self, encoder, frame, size, omit_guide_layers)
+    }
+
+    /// A leaf layer's picture (`size` texels holding `signal`) in a colour-managed project's working space; the
+    /// picture itself in a project without colour management, or where `signal` is `None` (already there).
+    fn picture_in_working_space(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        picture: Rc<Picture>,
+        size: (u32, u32),
+        signal: Option<Signal>,
+    ) -> Result<Rc<Picture>, String> {
+        let (Some(kit), Some(signal)) = (self.color, signal) else {
+            return Ok(picture);
+        };
+        let queue = self
+            .queue
+            .ok_or("a colour-managed project, with no GPU queue to bake its transforms")?;
+        Ok(Rc::new(kit.to_working(
+            self.device,
+            queue,
+            encoder,
+            self.compositor.pool(),
+            &picture,
+            size,
+            self.format,
+            signal,
+        )?))
+    }
+
+    /// Composites `layers` over `background` (display codes; in a colour-managed project, brought into the working
+    /// space) onto `canvas`, without an output transform: a frame still in the working space.
+    pub fn composite_over_background(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        canvas: &wgpu::Texture,
+        background: [u8; 3],
+        layers: &[ResolvedLayer<'_>],
+    ) -> Result<(), String> {
+        match self.color {
+            None => {
+                self.compositor
+                    .encode_layers(self.device, encoder, canvas, background, layers);
+            }
+            Some(kit) => self.compositor.encode_layers_over(
+                self.device,
+                encoder,
+                canvas,
+                kit.background(background)?,
+                layers,
+            ),
+        }
+        Ok(())
+    }
+
+    /// The finished frame: `layers` composited over the project background onto `canvas`. A colour-managed project
+    /// composites in its working space and renders the result for `target` through its output transform; a project
+    /// without colour management draws exactly as [`Compositor::encode_layers`] does and ignores `target`.
+    pub fn composite_frame(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        canvas: &wgpu::Texture,
+        layers: &[ResolvedLayer<'_>],
+        target: OutputTarget,
+    ) -> Result<(), String> {
+        let background = self.project.background;
+        let Some(kit) = self.color else {
+            return self.composite_over_background(encoder, canvas, background, layers);
+        };
+        let queue = self
+            .queue
+            .ok_or("a colour-managed project, with no GPU queue to bake its transforms")?;
+        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+        let working = self.compositor.pool().take(
+            self.device,
+            "working-space frame",
+            (canvas.width(), canvas.height()),
+            self.format,
+            usage,
+        );
+        self.composite_over_background(encoder, working.texture(), background, layers)?;
+        let view = working.texture().create_view(&Default::default());
+        kit.to_target(self.device, queue, encoder, &view, canvas, target)
     }
 
     pub(crate) fn rasterize_mask(
@@ -868,17 +955,20 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
         match &layer.content {
             Content::Null => {}
             Content::Image { media_id } => {
-                let (_, size) = (self.pictures)(media_id)
+                let (picture, size) = (self.pictures)(media_id)
                     .ok_or_else(|| format!("the media `{media_id}` is not loaded"))?;
-                self.finish_media_layer(
-                    encoder,
-                    scene,
-                    layer,
-                    size,
-                    Source::Media(media_id.clone()),
-                    frame,
-                    out,
-                )?;
+                let source = if self.color.is_some() {
+                    let picture = Rc::new(picture.clone());
+                    Source::Drawn(self.picture_in_working_space(
+                        encoder,
+                        picture,
+                        size,
+                        Some(Signal::Sdr),
+                    )?)
+                } else {
+                    Source::Media(media_id.clone())
+                };
+                self.finish_media_layer(encoder, scene, layer, size, source, frame, out)?;
             }
             Content::Composition { .. } => {
                 let Some((inner, local)) = scene.inside(self.project, layer, frame) else {
@@ -972,6 +1062,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                 let mut staged_size: Option<(u32, u32)> = None;
                 let offline: bool;
                 let mut input_color_applied = false;
+                let mut signal: Option<Signal>;
 
                 if let (Some(mb), Some(retime)) = (motion_blur, kit.retime) {
                     let Some(retimed) = retime.render_video_layer(
@@ -1002,6 +1093,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                     offline = retimed.offline;
                     staged_size = retimed.staged.then_some(retimed.size);
                     input_color_applied = retimed.input_color_applied;
+                    signal = Some(retimed.signal);
                 } else {
                     let source_fps = clip.source_fps.unwrap_or(scene.fps).max(1.0);
                     let Some(video) = fetch_video_source_frame(
@@ -1022,6 +1114,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                     _backing_texture = video.texture;
                     working_size = video.size;
                     offline = video.offline;
+                    signal = Some(video.signal);
                     if !offline
                         && let Some(stab) = stabilization.as_deref()
                         && stab.enabled
@@ -1075,6 +1168,7 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                         space.as_ref(),
                     )?);
                     _backing_texture = None;
+                    signal = Self::declared_signal(space.as_ref());
                 }
                 if !offline
                     && let (Some(look), Some(fx_kit)) = (look, self.effects)
@@ -1092,6 +1186,16 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                     )?);
                     _backing_texture = None;
                 }
+                if input_color_applied
+                    && let (Some(color_id), Some(fx_kit)) = (input_color, self.effects)
+                    && let Some(space) = fx_kit.chain.color_spaces().get(color_id)
+                {
+                    signal = Self::declared_signal(space.as_ref());
+                }
+                if offline {
+                    signal = Some(Signal::Sdr);
+                }
+                picture = self.picture_in_working_space(encoder, picture, working_size, signal)?;
                 let placement_size = if offline {
                     working_size
                 } else if let Some(out_dim) = staged_size {
@@ -1127,6 +1231,8 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                 }
                 let picture = frames(media_id, timing, frame - layer.from, scene.fps, size)
                     .map_err(|e| format!("the Lottie `{}`: {e}", layer.id))?;
+                let picture =
+                    self.picture_in_working_space(encoder, picture, size, Some(Signal::Sdr))?;
                 self.finish_media_layer(
                     encoder,
                     scene,
@@ -1178,6 +1284,12 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                         kit.painter
                             .borrow_mut()
                             .paint(self.device, kit.queue, &draws, pre_size)?;
+                    let picture = self.picture_in_working_space(
+                        encoder,
+                        Rc::new(picture),
+                        pre_size,
+                        Some(Signal::Sdr),
+                    )?;
                     let warped = warper.warp(self.device, encoder, &picture, &pinned.mesh, size);
                     out.push((pinned.placement, Source::Drawn(Rc::new(warped))));
                 } else {
@@ -1185,11 +1297,26 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                         kit.painter
                             .borrow_mut()
                             .paint(self.device, kit.queue, &draws, size)?;
-                    out.push((placement, Source::Drawn(Rc::new(picture))));
+                    let picture = self.picture_in_working_space(
+                        encoder,
+                        Rc::new(picture),
+                        size,
+                        Some(Signal::Sdr),
+                    )?;
+                    out.push((placement, Source::Drawn(picture)));
                 }
             }
         }
         Ok(())
+    }
+
+    /// What a clip's picture holds after its declared input colour space: display codes, or (for a space that
+    /// already gives working-space values) nothing left to transform.
+    fn declared_signal(space: &dyn InputColorSpace) -> Option<Signal> {
+        match space.target() {
+            InputTarget::DisplayReferred => Some(Signal::Sdr),
+            InputTarget::SceneLinear => None,
+        }
     }
 
     /// A layer's effects at `frame`, keyframed and with their expressions applied.
@@ -1267,6 +1394,12 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                 kit.painter
                     .borrow_mut()
                     .paint(self.device, kit.queue, &draws, pre_size)?;
+            let picture = self.picture_in_working_space(
+                encoder,
+                Rc::new(picture),
+                pre_size,
+                Some(Signal::Sdr),
+            )?;
             let warped = warper.warp(self.device, encoder, &picture, &pinned.mesh, size);
             out.push((pinned.placement, Source::Drawn(Rc::new(warped))));
         } else {
@@ -1274,7 +1407,9 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                 .painter
                 .borrow_mut()
                 .paint(self.device, kit.queue, &draws, size)?;
-            out.push((text.placement, Source::Drawn(Rc::new(picture))));
+            let picture =
+                self.picture_in_working_space(encoder, Rc::new(picture), size, Some(Signal::Sdr))?;
+            out.push((text.placement, Source::Drawn(picture)));
         }
         Ok(())
     }

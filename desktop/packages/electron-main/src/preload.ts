@@ -10,6 +10,7 @@ import {
   type CloudAuthRequestOptions,
   type CloudAuthResponse,
   type CloudAuthStatus,
+  type ColorConfigDescription,
   type DesktopMicrophoneAccess,
   type EditorCommand,
   type EngineFrame,
@@ -70,6 +71,8 @@ import {
   ENGINE_OPEN_CHANNEL,
   ENGINE_RAM_PREVIEW_CHANNEL,
   ENGINE_START_AUDIO_CHANNEL,
+  COLOR_BUILTIN_CONFIGS_CHANNEL,
+  COLOR_DESCRIBE_CONFIG_CHANNEL,
   EXPORT_CANCEL_CHANNEL,
   EXPORT_CAPABILITIES_CHANNEL,
   EXPORT_PROGRESS_CHANNEL,
@@ -575,6 +578,11 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
         ipcRenderer.invoke(EXPORT_PROGRESS_CHANNEL, jobId) as Promise<ExportProgress>,
       cancel: (jobId: string) =>
         ipcRenderer.invoke(EXPORT_CANCEL_CHANNEL, jobId) as Promise<boolean>,
+    },
+    color: {
+      builtinConfigs: () => ipcRenderer.invoke(COLOR_BUILTIN_CONFIGS_CHANNEL) as Promise<string[]>,
+      describeConfig: (config: string) =>
+        ipcRenderer.invoke(COLOR_DESCRIBE_CONFIG_CHANNEL, config) as Promise<ColorConfigDescription>,
     },
     stabilization: {
       methods: () =>
