@@ -55,17 +55,22 @@ enum State {
 struct Readback {
     slots: Vec<(wgpu::Texture, u64, State)>,
     queue: wgpu::Queue,
+    size: (u32, u32),
 }
 
 impl Readback {
     fn new(gpu: &Gpu) -> Self {
+        Self::sized(gpu, (W, H))
+    }
+
+    fn sized(gpu: &Gpu, (width, height): (u32, u32)) -> Self {
         let slots = (0..RING)
             .map(|_| {
                 let t = gpu.device.create_texture(&wgpu::TextureDescriptor {
                     label: Some("readback slot"),
                     size: wgpu::Extent3d {
-                        width: W,
-                        height: H,
+                        width,
+                        height,
                         depth_or_array_layers: 1,
                     },
                     mip_level_count: 1,
@@ -81,6 +86,7 @@ impl Readback {
         Self {
             slots,
             queue: gpu.queue.clone(),
+            size: (width, height),
         }
     }
 }
@@ -99,7 +105,7 @@ impl FramePresenter for Readback {
     }
 
     fn size(&self) -> (u32, u32) {
-        (W, H)
+        self.size
     }
 
     fn acquire(&mut self) -> Option<Target> {
@@ -121,10 +127,11 @@ impl FramePresenter for Readback {
         _after: wgpu::SubmissionIndex,
     ) -> Result<Read, PresentError> {
         let texture = &self.slots[slot].0;
-        let row = W * 4;
+        let (width, height) = self.size;
+        let row = (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("readback"),
-            size: u64::from(row * H),
+            size: u64::from(row * height),
             usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -136,7 +143,7 @@ impl FramePresenter for Readback {
                 layout: wgpu::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(row),
-                    rows_per_image: Some(H),
+                    rows_per_image: Some(height),
                 },
             },
             texture.size(),
@@ -219,7 +226,7 @@ fn viewer(gpu: &Gpu, spec: &MediaViewerSpec) -> Rig {
     let playback = EngineApi::spawn_media_viewer(
         gpu.clone(),
         spec,
-        Readback::new(gpu),
+        Readback::sized(gpu, spec.render_size()),
         Arc::new(ColorSpaceRegistry::with_defaults()),
         None,
         move |d| {
@@ -524,6 +531,121 @@ fn gpu_a_viewer_with_audio_plays_its_file_backwards_with_sound_and_closes_to_bas
         counts(),
         baseline,
         "closing a viewer joins its threads and frees its decoders before it returns"
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// An audio-only file (the WAV tone) on a media viewer: no picture, no video decoder, a cleared 2x2 frame per tick so
+/// the presenter keeps its clock; forward play sounds, and J at 1x, 2x and 4x plays the sound backwards.
+#[test]
+fn gpu_an_audio_only_viewer_plays_its_sound_forward_and_backwards_and_closes_to_baseline() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    headless_audio();
+    let gpu = Gpu::new(false).expect("gpu");
+    let dir = std::env::temp_dir().join(format!("media-viewer-audio-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("dir");
+    let audio_only = MediaViewerSpec {
+        size: (0, 0),
+        ..spec(true, tone(&dir))
+    };
+    let baseline = counts();
+    let rig = viewer(&gpu, &audio_only);
+    assert_eq!(rig.playback.size(), (2, 2));
+    assert_eq!(
+        counts().1,
+        baseline.1,
+        "an audio-only viewer opens no video decoder"
+    );
+
+    let seek = rig.playback.request(Request::Seek(0)).expect("seek");
+    let still = rig.next(seek);
+    assert_eq!(still.n, 0);
+    assert!(
+        still.frame.pixels[..8]
+            .chunks(4)
+            .all(|px| px[..3] == [0, 0, 0]),
+        "the picture is the cleared canvas: {:?}",
+        &still.frame.pixels[..8]
+    );
+
+    let play = rig
+        .playback
+        .request(Request::Play { from: 0 })
+        .expect("play");
+    let played: Vec<usize> = (0..15).map(|_| rig.next(play).n).collect();
+    assert_eq!(played, (0..15).collect::<Vec<_>>());
+    // The producer draws ahead of the clock; the audio clock runs in real time.
+    let deadline = Instant::now() + WAIT;
+    let mut forward_peak = 0.0_f32;
+    let mut forward_clock = Vec::new();
+    while forward_clock.last().is_none_or(|&frame| frame < 15) {
+        let telemetry = rig.playback.audio_telemetry();
+        forward_peak = forward_peak.max(telemetry.peak_l);
+        if telemetry.playing {
+            forward_clock.push(telemetry.frame);
+        }
+        while let Ok(d) = rig.frames.try_recv() {
+            rig.playback.release(d.frame.slot, d.frame.generation);
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the forward audio clock never reached frame 15"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert!(
+        forward_clock.windows(2).all(|w| w[1] >= w[0]),
+        "the forward audio clock only goes forward: {forward_clock:?}"
+    );
+    assert!(
+        forward_peak > 0.1,
+        "forward play sounds the tone (peak {forward_peak})"
+    );
+    rig.playback.request(Request::Stop).expect("stop");
+
+    for speed in [1_u32, 2, 4] {
+        let request = rig
+            .playback
+            .request(Request::Reverse { from: 45, speed })
+            .expect("reverse");
+        assert_eq!(rig.next(request).n, 45);
+        let deadline = Instant::now() + WAIT;
+        let mut peak = 0.0_f32;
+        let mut clock = Vec::new();
+        let mut shown = vec![45];
+        while rig.playback.reverse_active() {
+            let telemetry = rig.playback.audio_telemetry();
+            peak = peak.max(telemetry.peak_l);
+            if telemetry.playing {
+                clock.push(telemetry.frame);
+            }
+            while let Ok(d) = rig.frames.try_recv() {
+                rig.playback.release(d.frame.slot, d.frame.generation);
+                if d.request == request {
+                    shown.push(d.n);
+                }
+            }
+            assert!(Instant::now() < deadline, "the reverse play never ended");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert!(
+            peak > 0.1,
+            "speed {speed}: the reverse play sounds the tone (peak {peak})"
+        );
+        assert!(
+            clock.windows(2).all(|w| w[1] <= w[0]) && clock.first() > clock.last(),
+            "speed {speed}: the reverse audio clock only goes back: {clock:?}"
+        );
+        assert!(
+            shown.windows(2).all(|w| w[1] < w[0]) && shown.len() > 2,
+            "speed {speed}: the presented frames follow it back: {shown:?}"
+        );
+    }
+    drop(rig);
+    assert_eq!(
+        counts(),
+        baseline,
+        "closing an audio-only viewer joins its threads before it returns"
     );
     std::fs::remove_dir_all(&dir).ok();
 }

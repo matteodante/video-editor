@@ -27,7 +27,7 @@ pub struct MediaViewerSpec {
     /// Source frame count at `rate`.
     pub frames: usize,
     pub rate: Rate,
-    /// Source picture size in pixels.
+    /// Source picture size in pixels; `(0, 0)` for audio-only media, which the viewer plays with no picture.
     pub size: (u32, u32),
     pub has_audio: bool,
     /// Backing-pixel size the engine draws at; clamped to the source size by [`MediaViewerSpec::render_size`].
@@ -48,6 +48,16 @@ impl MediaViewerSpec {
                 self.rate.num, self.rate.den
             ));
         }
+        if !self.has_picture() {
+            return if self.has_audio {
+                Ok(())
+            } else {
+                Err(
+                    "a media viewer of a file with neither picture nor sound has nothing to play"
+                        .into(),
+                )
+            };
+        }
         if self.size.0 < 2 || self.size.1 < 2 {
             return Err(format!(
                 "a source picture of {}x{}: a viewer needs at least 2x2",
@@ -57,11 +67,18 @@ impl MediaViewerSpec {
         Ok(())
     }
 
+    /// False for audio-only media: the viewer then draws a cleared 2x2 canvas per frame, so the presenter and the
+    /// transport keep their clock while the audio plays.
+    pub fn has_picture(&self) -> bool {
+        self.size != (0, 0)
+    }
+
     pub fn fps(&self) -> f64 {
         self.rate.num as f64 / self.rate.den as f64
     }
 
-    /// The draw size: the requested size, never above the source picture, even on both axes, at least 2x2.
+    /// The draw size: the requested size, never above the source picture, even on both axes, at least 2x2 (exactly
+    /// 2x2 without a picture).
     pub fn render_size(&self) -> (u32, u32) {
         let fit = |want: u32, source: u32| even(want.min(source).max(2));
         (
@@ -82,42 +99,50 @@ impl MediaViewerSpec {
     }
 
     fn viewer_project(&self) -> ViewerProject<'_> {
-        let (width, height) = self.size;
+        let (width, height) = if self.has_picture() {
+            self.size
+        } else {
+            self.render_size()
+        };
         let fps = self.fps();
         let frames = self.frames;
-        let mut tracks = vec![ViewerTrack {
-            id: "viewer-v",
-            kind: "video",
-            visible: true,
-            muted: None,
-            solo: false,
-            volume: None,
-            order: 0,
-            items: [],
-        }];
-        let mut items = vec![ViewerItem {
-            id: VIEWER_VIDEO_ITEM,
-            track_id: "viewer-v",
-            from: 0,
-            duration_in_frames: frames,
-            kind: "video",
-            media_id: &self.media_id,
-            source_width: Some(width),
-            source_height: Some(height),
-            source_fps: fps,
-            source_start: 0,
-            source_duration: frames,
-            speed: 1,
-            transform: Some(ViewerTransform {
-                x: 0,
-                y: 0,
-                width,
-                height,
-                rotation: 0,
-                opacity: 1,
-            }),
-            volume: None,
-        }];
+        let mut tracks = Vec::new();
+        let mut items = Vec::new();
+        if self.has_picture() {
+            tracks.push(ViewerTrack {
+                id: "viewer-v",
+                kind: "video",
+                visible: true,
+                muted: None,
+                solo: false,
+                volume: None,
+                order: 0,
+                items: [],
+            });
+            items.push(ViewerItem {
+                id: VIEWER_VIDEO_ITEM,
+                track_id: "viewer-v",
+                from: 0,
+                duration_in_frames: frames,
+                kind: "video",
+                media_id: &self.media_id,
+                source_width: Some(width),
+                source_height: Some(height),
+                source_fps: fps,
+                source_start: 0,
+                source_duration: frames,
+                speed: 1,
+                transform: Some(ViewerTransform {
+                    x: 0,
+                    y: 0,
+                    width,
+                    height,
+                    rotation: 0,
+                    opacity: 1,
+                }),
+                volume: None,
+            });
+        }
         if self.has_audio {
             tracks.push(ViewerTrack {
                 id: "viewer-a",
@@ -167,7 +192,8 @@ impl MediaViewerSpec {
     }
 }
 
-/// The schema-2.1 project file of a viewer: one video layer, and one audio item when the media has sound.
+/// The schema-2.1 project file of a viewer: one video layer when the media has a picture, one audio item when it has
+/// sound.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ViewerProject<'a> {
@@ -336,6 +362,34 @@ mod tests {
         let mut anonymous = spec(Rate::new(30, 1), 10, false);
         anonymous.media_id.clear();
         assert!(anonymous.project().is_err());
+    }
+
+    #[test]
+    fn an_audio_only_viewer_plays_the_sound_over_a_cleared_two_by_two_canvas() {
+        let mut audio = spec(Rate::new(30, 1), 1_441, true);
+        audio.size = (0, 0);
+        assert!(!audio.has_picture());
+        assert_eq!(audio.render_size(), (2, 2));
+        let project = audio.project().expect("audio-only project");
+        assert_eq!((project.width, project.height), (2, 2));
+        assert_eq!(project.length_in_frames(), 1_441);
+        let file = serde_json::to_value(audio.viewer_project()).expect("json");
+        let kinds: Vec<&str> = file["timeline"]["items"]
+            .as_array()
+            .expect("items")
+            .iter()
+            .map(|item| item["type"].as_str().expect("type"))
+            .collect();
+        assert_eq!(kinds, ["audio"], "no video layer, so no video decoder");
+        let plan = project.audio().expect("plan");
+        assert_eq!(plan.clips.len(), 1);
+        assert_eq!(plan.clips[0].duration_in_frames, 1_441);
+
+        audio.has_audio = false;
+        assert!(audio.project().is_err(), "neither picture nor sound");
+        let mut half = spec(Rate::new(30, 1), 10, true);
+        half.size = (0, 720);
+        assert!(half.project().is_err(), "a picture of no width");
     }
 
     #[test]

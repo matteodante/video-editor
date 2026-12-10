@@ -867,7 +867,8 @@ pub fn open_project(description: ProjectDescription) -> Result<EnginePlayback> {
 }
 
 /// A media viewer to open: one media file on its own playback, drawn into the `source`, `trim-in` or `trim-out`
-/// viewport (the host bridge's `MediaViewerSpec`, flattened).
+/// viewport (the host bridge's `MediaViewerSpec`, flattened). A `width` and `height` of 0 open audio-only media: the
+/// viewer plays the sound and draws a cleared 2x2 picture per frame.
 #[napi(object)]
 pub struct MediaViewerDescription {
     pub viewport_key: String,

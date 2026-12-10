@@ -316,7 +316,10 @@ export interface MediaViewerSpec {
   readonly frames: number
   /** Source frame rate. */
   readonly rate: { num: number; den: number }
-  /** Source picture size in pixels. */
+  /**
+   * Source picture size in pixels. Both 0 for audio-only media (with `hasAudio`): the viewer plays the sound and
+   * draws a cleared 2x2 picture per frame, which keeps the presenter's clock.
+   */
   readonly width: number
   readonly height: number
   readonly hasAudio: boolean
