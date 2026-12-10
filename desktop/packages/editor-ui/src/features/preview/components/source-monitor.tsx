@@ -396,6 +396,7 @@ function ClockSourceMonitor({ src, ...shared }: SourceMonitorSharedProps & { src
 /**
  * The monitor's picture area: measures the space left by the panel padding and hands `children` the media's fitted,
  * pixel-snapped CSS size. A collapsed area keeps the last size, so the picture (and an open viewer) survives it.
+ * `overlay` sits over the top-left corner of the area.
  */
 function SourcePictureArea({
   mediaWidth,
@@ -403,6 +404,7 @@ function SourcePictureArea({
   draggable,
   onDragStart,
   onDragEnd,
+  overlay,
   children,
 }: {
   mediaWidth: number
@@ -410,6 +412,7 @@ function SourcePictureArea({
   draggable: boolean
   onDragStart?: (e: React.DragEvent) => void
   onDragEnd?: () => void
+  overlay?: ReactNode
   children: (fit: PixelSize) => ReactNode
 }) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -477,6 +480,7 @@ function SourcePictureArea({
       onDragEnd={onDragEnd}
     >
       {fit ? children(fit) : null}
+      {overlay ? <div className="pointer-events-none absolute left-2 top-2 z-10">{overlay}</div> : null}
     </div>
   )
 }
@@ -530,6 +534,9 @@ function SourceMonitorInner({
   }, [interactive])
   const transport = useSourceTransport(engine, getBounds)
   const dispatchTransport = transport.dispatch
+  const { mode } = transport
+  const shuttleActive = mode.kind === 'reverse' || (mode.kind === 'forward' && mode.shuttle)
+  const shuttleRate = mode.kind === 'forward' ? mode.rate : mode.kind === 'reverse' ? -mode.speed : 0
 
   useEffect(() => {
     if (!interactive) return
@@ -722,6 +729,7 @@ function SourceMonitorInner({
         draggable={rangeDraggable}
         onDragStart={rangeDraggable ? handlePictureDragStart : undefined}
         onDragEnd={rangeDraggable ? cleanupDrag : undefined}
+        overlay={shuttleActive ? <ShuttleIndicator active playbackRate={shuttleRate} /> : null}
       >
         {(fit) => renderPicture(fit, transport)}
       </SourcePictureArea>
@@ -771,8 +779,6 @@ function SourcePlaybackControls({
   const { t } = useTranslation()
   const { mode, dispatch, getFrame, isPlaying, onFrameChange } = transport
   const playing = mode.kind !== 'paused'
-  const shuttleActive = mode.kind === 'reverse' || (mode.kind === 'forward' && mode.shuttle)
-  const shuttleRate = mode.kind === 'forward' ? mode.rate : mode.kind === 'reverse' ? -mode.speed : 0
   const lastFrame = Math.max(0, durationInFrames - 1)
   const windowStart = activeWindow?.start ?? null
   const windowEnd = activeWindow?.end ?? null
@@ -1357,9 +1363,9 @@ function SourcePlaybackControls({
 
   return (
     <div className="@container flex flex-col shrink-0">
-      {/* Seek bar row with I/O region above and editing buttons */}
-      <div className="border-t border-border panel-header flex items-center gap-2 px-4 h-7 shrink-0">
-        <div className="flex-1 flex flex-col justify-center gap-0.5 min-w-0">
+      {/* Seek bar row with I/O region above and editing buttons; on a narrow monitor the buttons wrap below the bar */}
+      <div className="border-t border-border panel-header flex flex-wrap items-center gap-x-2 gap-y-1 px-4 py-0.5 min-h-7 shrink-0">
+        <div className="flex-1 flex flex-col justify-center gap-0.5 min-w-32">
           {/* I/O region strip — styled like timeline I/O controls */}
           {interactive && (inPct !== null || outPct !== null) && (
             <div ref={ioStripMeasureRef} className="w-full h-2.5 relative shrink-0">
@@ -1400,7 +1406,7 @@ function SourcePlaybackControls({
           </div>
         </div>
         {interactive && (
-          <div className="flex items-center gap-0.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-0.5">
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
@@ -1498,18 +1504,54 @@ function SourcePlaybackControls({
               </TooltipTrigger>
               <TooltipContent side="top">Clear In/Out (Alt+X)</TooltipContent>
             </Tooltip>
+            <div className="w-px h-4 bg-border mx-0.5" />
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  style={{
+                    width: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
+                    height: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
+                  }}
+                  onClick={() => performInsertEdit()}
+                  aria-label="Insert (,)"
+                >
+                  <ArrowDownToLine className="w-3.5 h-3.5" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="top">Insert (,)</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  style={{
+                    width: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
+                    height: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
+                  }}
+                  onClick={() => performOverwriteEdit()}
+                  aria-label="Overwrite (.)"
+                >
+                  <Replace className="w-3.5 h-3.5" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="top">Overwrite (.)</TooltipContent>
+            </Tooltip>
           </div>
         )}
       </div>
 
-      {/* Transport row */}
+      {/* Transport row: wraps rather than running under the next panel when the monitor is narrow */}
       <div
-        className="border-t border-border panel-header flex items-center justify-between px-4 shrink-0"
-        style={{ height: EDITOR_LAYOUT_CSS_VALUES.previewControlsHeight }}
+        className="border-t border-border panel-header flex flex-wrap items-center justify-between gap-y-1 px-4 shrink-0"
+        style={{ minHeight: EDITOR_LAYOUT_CSS_VALUES.previewControlsHeight }}
       >
         <div className="flex min-w-0 shrink-0 items-center gap-2">
           <button
             type="button"
+            data-testid="source-monitor-time"
             className="inline-flex items-center gap-1.5 bg-transparent p-0 font-mono text-[11px] tabular-nums text-left transition-colors select-none text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded-sm shrink-0"
             onClick={() => setShowFrames((prev) => !prev)}
           >
@@ -1519,7 +1561,6 @@ function SourcePlaybackControls({
             <span className="text-muted-foreground">/</span>
             <span>{formatTime(lastFrame)}</span>
           </button>
-          <ShuttleIndicator active={shuttleActive} playbackRate={shuttleRate} />
         </div>
         <span className="text-[11px] font-mono text-primary/70 shrink-0 hidden @min-[480px]:inline">
           {ioDuration ? `[${ioDuration}]` : ''}
@@ -1617,9 +1658,9 @@ function SourcePlaybackControls({
         </div>
 
         {interactive ? (
-          <div className="flex items-center gap-0.5 shrink-0">
-            <div className="flex items-center gap-1 shrink-0">
-              <div className="flex items-center gap-0.5 rounded-md border border-border bg-secondary/50 px-1 py-0.5">
+          <div className="flex min-w-0 items-center gap-0.5">
+            <div className="flex min-w-0 items-center gap-1">
+              <div className="flex flex-wrap items-center gap-0.5 rounded-md border border-border bg-secondary/50 px-1 py-0.5">
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <Button
@@ -1699,41 +1740,6 @@ function SourcePlaybackControls({
                 </div>
               ) : null}
             </div>
-            <div className="w-px h-4 bg-border mx-0.5" />
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  style={{
-                    width: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
-                    height: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
-                  }}
-                  onClick={() => performInsertEdit()}
-                  aria-label="Insert (,)"
-                >
-                  <ArrowDownToLine className="w-3.5 h-3.5" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="top">Insert (,)</TooltipContent>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  style={{
-                    width: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
-                    height: EDITOR_LAYOUT_CSS_VALUES.toolbarButtonSize,
-                  }}
-                  onClick={() => performOverwriteEdit()}
-                  aria-label="Overwrite (.)"
-                >
-                  <Replace className="w-3.5 h-3.5" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="top">Overwrite (.)</TooltipContent>
-            </Tooltip>
           </div>
         ) : (
           <div className="w-[11ch] shrink-0" aria-hidden="true" />
