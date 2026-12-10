@@ -281,11 +281,14 @@ describe('cutSourceRanges', () => {
     expect(sent).toEqual([])
   })
 
-  it('refuses a linked clip of other media that the cut would leave in place', async () => {
+  it('refuses a linked clip of other media on a track that keeps the cut frames', async () => {
     seed([
       makeTimelineVideoItem({ id: 'v', durationInFrames: 90, sourceEnd: 90, linkedGroupId: 'g' }),
       makeTimelineAudioItem({ id: 'au', mediaId: 'media-2', durationInFrames: 90, sourceEnd: 90, linkedGroupId: 'g' }),
     ])
+    useItemsStore
+      .getState()
+      .setTracks(useItemsStore.getState().tracks.map((track) => (track.id === 'track-a1' ? { ...track, syncLock: false } : track)))
     const sent = mirrorDeleteSourceRanges()
 
     const result = await cutSourceRanges(['v'], { 'media-1': [{ start: 1, end: 2 }] }, 'REMOVE_SILENCE')
@@ -293,6 +296,42 @@ describe('cutSourceRanges', () => {
     expect(result.refusals.map((refusal) => refusal.kind)).toContain('linkedClips')
     expect(result.refusals.find((refusal) => refusal.kind === 'linkedClips')?.names).toEqual(['clip.wav'])
     expect(sent).toEqual([])
+  })
+
+  it('takes a linked clip of other media, or generated captions of the clip, along on a sync-locked track', async () => {
+    const caption = {
+      id: 'cap',
+      type: 'subtitle',
+      trackId: 'track-c',
+      from: 0,
+      durationInFrames: 90,
+      label: 'Transcript',
+      mediaId: 'media-1',
+      linkedGroupId: 'g',
+      cues: [{ id: 'c0', startSeconds: 0, endSeconds: 3, text: 'Hello there' }],
+      source: { type: 'transcript', mediaId: 'media-1', clipId: 'v' },
+    }
+    seed([
+      makeTimelineVideoItem({ id: 'v', durationInFrames: 90, sourceEnd: 90, linkedGroupId: 'g' }),
+      makeTimelineAudioItem({ id: 'au', mediaId: 'media-2', durationInFrames: 90, sourceEnd: 90, linkedGroupId: 'g' }),
+      caption as unknown as TimelineItem,
+    ])
+    useItemsStore
+      .getState()
+      .setTracks([...useItemsStore.getState().tracks, makeTimelineTrack({ id: 'track-c', name: 'Captions', kind: 'video', order: -1 })])
+    const sent = mirrorDeleteSourceRanges()
+
+    expect(planSourceRangeCut(['v'], { 'media-1': [{ start: 1, end: 2 }] }).refusals).toEqual([])
+    const cut = await cutSourceRanges(['v'], { 'media-1': [{ start: 1, end: 2 }] }, 'REMOVE_SILENCE')
+
+    expect(cut).toMatchObject({ cutClipCount: 1, refusals: [], error: null })
+    expect((sent[0] as { ripple_track_ids?: string[] }).ripple_track_ids).toEqual(['track-c', 'track-v1', 'track-a1'])
+    const pieces = (trackId: string) => timeline(trackId).map(({ from, duration }) => ({ from, duration }))
+    expect(pieces('track-c')).toEqual([
+      { from: 0, duration: 30 },
+      { from: 30, duration: 30 },
+    ])
+    expect(pieces('track-a1')).toEqual(pieces('track-v1'))
   })
 
   it('refuses keyframed clips, changing nothing', async () => {

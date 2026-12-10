@@ -183,24 +183,6 @@ export function planSourceRangeCut(
     for (const member of engineCutGroup(items, item, window)) covered.set(member.id, member)
   }
 
-  // With linked selection on, a linked clip over the cut frames has to go with the cut; one dispatch takes only
-  // what `engineCutGroup` names.
-  const linkedLeftBehind = linkedSelection
-    ? cuts.flatMap((cut) =>
-        getLinkedItemIds(items, cut.itemId)
-          .flatMap((id) => itemById[id] ?? [])
-          .filter(
-            (partner) =>
-              !covered.has(partner.id) &&
-              !framesByItemId.has(partner.id) &&
-              framesByItemId
-                .get(cut.itemId)!
-                .some(([f0, f1]) => partner.from < f1 && partner.from + partner.durationInFrames > f0),
-          )
-          .map((partner) => partner.label),
-      )
-    : []
-
   const members = Array.from(covered.values())
 
   // The sync-locked tracks, and the tracks of the clips cut, lose the same frames: what lies across a cut edge
@@ -216,6 +198,27 @@ export function planSourceRangeCut(
   const rippleSplits = items.filter(
     (item) => !covered.has(item.id) && closingTrackIds.has(item.trackId) && crossesEdge(item),
   )
+
+  // With linked selection on, a linked clip over the cut frames has to go with the cut: one dispatch takes what
+  // `engineCutGroup` names, and a track that loses the frames takes the rest (a clip's generated captions, a
+  // separately recorded sound); a linked clip on a track that keeps them would be left out of sync.
+  const linkedLeftBehind = linkedSelection
+    ? cuts.flatMap((cut) =>
+        getLinkedItemIds(items, cut.itemId)
+          .flatMap((id) => itemById[id] ?? [])
+          .filter(
+            (partner) =>
+              !covered.has(partner.id) &&
+              !framesByItemId.has(partner.id) &&
+              !closingTrackIds.has(partner.trackId) &&
+              framesByItemId
+                .get(cut.itemId)!
+                .some(([f0, f1]) => partner.from < f1 && partner.from + partner.durationInFrames > f0),
+          )
+          .map((partner) => partner.label),
+      )
+    : []
+
   const touched = [...members, ...rippleSplits]
 
   const refusals: SourceRangeCutRefusal[] = []

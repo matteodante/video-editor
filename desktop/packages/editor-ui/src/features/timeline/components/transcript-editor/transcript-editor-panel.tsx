@@ -1026,35 +1026,38 @@ export function TranscriptEditorPanel({ active }: TranscriptEditorPanelProps) {
             />
             <span className="text-xs text-muted-foreground">{t('transcriptPauses.unit')}</span>
           </div>
-          <span
-            id="transcript-pause-status"
-            data-testid="transcript-pause-preview"
-            data-status={pauseItems.length === 0 ? 'needs-transcript' : pausePreview.status}
-            data-count={pausePreview.status === 'ready' ? pausePreview.count : undefined}
-            data-seconds={pausePreview.status === 'ready' ? pausePreview.seconds : undefined}
-            className={cn(
-              'min-w-0 flex-1 text-xs',
-              pausePreview.status === 'error' ||
-                (pausePreview.status === 'ready' && pausePreview.refusals.length > 0)
-                ? 'text-amber-500'
-                : 'text-muted-foreground',
-            )}
-          >
-            {pauseStatusText}
-          </span>
-          <Button
-            size="sm"
-            variant="secondary"
-            className="h-7 gap-1.5"
-            data-testid="transcript-pause-apply"
-            disabled={!canRemovePauses}
-            data-tooltip={canRemovePauses ? undefined : pauseStatusText}
-            aria-describedby="transcript-pause-status"
-            onClick={() => void handleRemovePauses()}
-          >
-            {isCutting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            {t('transcriptPauses.apply')}
-          </Button>
+          {/* The status and its action share a full-width line, so a long refusal wraps across the panel. */}
+          <div className="flex w-full min-w-0 items-center gap-2">
+            <span
+              id="transcript-pause-status"
+              data-testid="transcript-pause-preview"
+              data-status={pauseItems.length === 0 ? 'needs-transcript' : pausePreview.status}
+              data-count={pausePreview.status === 'ready' ? pausePreview.count : undefined}
+              data-seconds={pausePreview.status === 'ready' ? pausePreview.seconds : undefined}
+              className={cn(
+                'min-w-0 flex-1 text-xs',
+                pausePreview.status === 'error' ||
+                  (pausePreview.status === 'ready' && pausePreview.refusals.length > 0)
+                  ? 'text-amber-500'
+                  : 'text-muted-foreground',
+              )}
+            >
+              {pauseStatusText}
+            </span>
+            <Button
+              size="sm"
+              variant="secondary"
+              className="h-7 gap-1.5"
+              data-testid="transcript-pause-apply"
+              disabled={!canRemovePauses}
+              data-tooltip={canRemovePauses ? undefined : pauseStatusText}
+              aria-describedby="transcript-pause-status"
+              onClick={() => void handleRemovePauses()}
+            >
+              {isCutting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              {t('transcriptPauses.apply')}
+            </Button>
+          </div>
         </div>
       )}
 
