@@ -31,8 +31,8 @@ pub struct MemoryBudget {
     pub export_frame_cache_bytes: usize,
     /// Ceiling for one loaded inference model (weights, a prepacked copy and its working set).
     pub inference_bytes: u64,
-    /// Memory a local transcription may reserve (the model's measured peak plus its decoded audio). Above
-    /// `inference_bytes` on 16 GB hosts by operator decision (10 Dec 2026): Whisper base may reserve up to 1.25 GB.
+    /// Memory a local transcription may reserve (the model's measured peak plus its decoded audio). On 16 GB hosts
+    /// it is 1.25 GB, above `inference_bytes`, so Whisper base (measured peak 1.17 GB on Apple M4) fits.
     pub transcription_bytes: u64,
 }
 
