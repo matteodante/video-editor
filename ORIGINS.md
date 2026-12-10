@@ -81,6 +81,7 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `crates/editor-gpu/src/effect_chain/wgsl/look-pass.wgsl` | `0.1.11` | `studio/src/studio/color/gpu/look-pass.ts` |
 | `crates/editor-gpu/src/effect_chain/wgsl/color-batch.wgsl` | `0.1.11` | the colour batch as DroneClean changed it (each operation clamped, the chain rounded once) |
 | `crates/editor-addon/` | `v2` | standalone `cdylib` wrapper over `editor-bridge` for `apps/standalone` |
+| `crates/editor-gpu/src/styles/` | `v2` | layer styles (shadows, glows, bevel, stroke) drawn from the layer's alpha: a downsampled mask, separable blurs, a jump-flood edge distance for the stroke, one composite pass |
 | `crates/editor-gpu/src/reduce.rs` | `0.1.11` | `studio/src/studio/render/stages/reduce-frame.ts` (its WGSL copied) |
 | `crates/editor-media/` | `v2` | |
 | `crates/editor-media/src/probe.rs` | `0.1.11` | `studio/src/features/media-library/` (`getMimeType`'s table, `isAudioCodecSupported`'s list), `studio/src/studio/media/average-bitrate.ts`, `studio/src/studio/presets/drone-model.ts` (the DJI model in `©too`); the duration's rule is mediabunny's `computeDuration` (MPL-2.0), whose source was read and whose rule (each track's latest packet, its time plus its duration, the latest of them) is re-expressed over FFmpeg's packets: no code copied |

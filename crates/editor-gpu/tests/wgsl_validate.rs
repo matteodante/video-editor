@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use editor_gpu::effect_chain::EFFECT_SHADERS;
+use editor_gpu::styles::SHADERS as STYLE_SHADERS;
 use editor_gpu::transitions::SHADERS as TRANSITION_SHADERS;
 use naga::valid::{Capabilities, ValidationFlags, Validator};
 use std::path::{Path, PathBuf};
@@ -92,5 +93,28 @@ fn effect_and_transition_uniform_buffers_match_naga_layout_and_alignment() {
     }
     for shader in TRANSITION_SHADERS {
         validate_uniform_layouts(shader.id, shader.source, shader.uniform_size);
+    }
+}
+
+#[test]
+fn style_uniform_buffers_are_exactly_their_wgsl_structs() {
+    for shader in STYLE_SHADERS {
+        validate_uniform_layouts(shader.id, shader.source, shader.uniform_size);
+        let module = naga::front::wgsl::parse_str(shader.source).unwrap();
+        let mut layouter = naga::proc::Layouter::default();
+        layouter.update(module.to_ctx()).unwrap();
+        let sizes: Vec<u64> = module
+            .global_variables
+            .iter()
+            .filter(|(_, var)| var.space == naga::AddressSpace::Uniform)
+            .map(|(_, var)| u64::from(layouter[var.ty].size))
+            .collect();
+        assert_eq!(
+            sizes,
+            [shader.uniform_size],
+            "shader `{}` packs {} uniform bytes",
+            shader.id,
+            shader.uniform_size
+        );
     }
 }
