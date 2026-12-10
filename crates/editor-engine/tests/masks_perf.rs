@@ -13,7 +13,7 @@
 use editor_core::compose::{Scene, layer_placement};
 use editor_core::project::{Layer, Project, SCHEMA_VERSION};
 use editor_gpu::compositing::masks::{MaskRaster, Prepared};
-use editor_gpu::compositing::{Compositor, LayerPlacement, Picture};
+use editor_gpu::compositing::{Compositor, LayerPlacement, Picture, blend_index};
 use editor_gpu::device::Gpu;
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -150,9 +150,15 @@ enum Variant {
     MaskDrawn,
     /// Both layers composited, the masked layer without its masks.
     Unmasked,
+    /// The gate with the masked layer in the multiply blend mode, which reads what is under it.
+    GateMultiply,
+    /// The layer under alone, on a compositor whose accumulator does not blend.
+    UnderNoBlending,
+    /// The gate on a compositor whose accumulator does not blend.
+    GateNoBlending,
 }
 
-const VARIANTS: [(&str, Variant); 5] = [
+const VARIANTS: [(&str, Variant); 8] = [
     ("under only", Variant::Under),
     (
         "masks rasterized + under + masked layer (gate)",
@@ -164,6 +170,18 @@ const VARIANTS: [(&str, Variant); 5] = [
         Variant::MaskDrawn,
     ),
     ("under + the same layer unmasked", Variant::Unmasked),
+    (
+        "masks rasterized + under + masked layer in multiply",
+        Variant::GateMultiply,
+    ),
+    (
+        "under only, accumulator not blended",
+        Variant::UnderNoBlending,
+    ),
+    (
+        "masks rasterized + under + masked layer, accumulator not blended",
+        Variant::GateNoBlending,
+    ),
 ];
 
 #[test]
@@ -182,6 +200,8 @@ fn four_boolean_masks_with_12px_expansion_cost_at_4k() {
     let device = &gpu.device;
     let compositor = Compositor::new(device, CANVAS);
     let pool = compositor.pool().clone();
+    let unblended = Compositor::with_pool(device, CANVAS, pool.clone()).without_blending();
+    let multiply = blend_index("multiply").expect("the multiply blend mode");
     let raster = MaskRaster::new(device);
     let footage = Picture::upload(device, &gpu.queue, &noise(SIZE, 1), SIZE);
     let footage_under = Picture::upload(device, &gpu.queue, &noise(SIZE, 2), SIZE);
@@ -209,9 +229,15 @@ fn four_boolean_masks_with_12px_expansion_cost_at_4k() {
             .expect("the GPU finishes");
     };
     let background = project.background;
+    let compose_on =
+        |compositor: &Compositor,
+         encoder: &mut wgpu::CommandEncoder,
+         layers: &[(LayerPlacement, &Picture, Option<&Picture>)]| {
+            compositor.encode_layers(device, encoder, &canvas, background, layers);
+        };
     let compose = |encoder: &mut wgpu::CommandEncoder,
                    layers: &[(LayerPlacement, &Picture, Option<&Picture>)]| {
-        compositor.encode_layers(device, encoder, &canvas, background, layers);
+        compose_on(&compositor, encoder, layers);
     };
     let rasterize = |encoder: &mut wgpu::CommandEncoder, f: &Frame| {
         raster.encode_prepared(
@@ -243,6 +269,21 @@ fn four_boolean_masks_with_12px_expansion_cost_at_4k() {
                     let mut clip = f.clip.clone();
                     clip.masks = Default::default();
                     compose(encoder, &[under, (clip, &footage, None)]);
+                }
+                Variant::GateMultiply => {
+                    let coverage = rasterize(encoder, &f);
+                    let mut clip = f.clip.clone();
+                    clip.blend_mode = multiply;
+                    compose(encoder, &[under, (clip, &footage, Some(&coverage))]);
+                }
+                Variant::UnderNoBlending => compose_on(&unblended, encoder, &[under]),
+                Variant::GateNoBlending => {
+                    let coverage = rasterize(encoder, &f);
+                    compose_on(
+                        &unblended,
+                        encoder,
+                        &[under, (f.clip.clone(), &footage, Some(&coverage))],
+                    );
                 }
             }
         };
@@ -331,6 +372,8 @@ fn four_boolean_masks_with_12px_expansion_cost_at_4k() {
                 "raster_only_gpu_ms": round(medians[2]),
                 "masked_layer_pass_gpu_ms_masks_drawn_beforehand": round(medians[3] - medians[0]),
                 "unmasked_layer_pass_gpu_ms": round(medians[4] - medians[0]),
+                "gate_with_the_masked_layer_in_multiply_gpu_ms": round(medians[5] - medians[0]),
+                "gate_accumulator_not_blended_gpu_ms": round(medians[7] - medians[6]),
                 "cpu_tessellate_and_bin_ms": round(prepare),
                 "single_frame_wall_ms": round(wall),
                 "cold_first_frame_wall_ms": round(cold_ms)
