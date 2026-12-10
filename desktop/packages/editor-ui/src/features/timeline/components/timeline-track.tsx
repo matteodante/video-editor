@@ -67,6 +67,7 @@ import {
   type DroppedMediaEntry,
 } from '../utils/drop-execution'
 import { prewarmDroppedTimelineAudio } from '../utils/drop-audio-prewarm'
+import { AutomationLaneOverlay } from '@/features/timeline/deps/audio-mixer-ui'
 import { toast } from 'sonner'
 import {
   ContextMenu,
@@ -1246,6 +1247,8 @@ export const TimelineTrack = memo(function TimelineTrack({ track }: TimelineTrac
                 />
               ))}
           </div>
+
+          <AutomationLaneOverlay track={track} />
 
           {/* Locked track overlay indicator */}
           {isTrackLocked && (

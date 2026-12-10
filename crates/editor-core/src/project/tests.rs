@@ -435,14 +435,21 @@ fn audio_items_join_their_tracks_in_the_order_of_the_sum() {
     let ids: Vec<&str> = plan.clips.iter().map(|c| c.id.as_str()).collect();
     assert_eq!(ids, ["b", "a"]);
     let (b, a) = (&plan.clips[0], &plan.clips[1]);
+    // A root track's volume is its mixer strip's fader, not folded into the clip; mute folds into both.
     assert_eq!(
         (b.source_start, b.source_rate, b.volume_db, b.muted),
-        (9, crate::time::Rate::new(25, 1), 1.5, true)
+        (9, crate::time::Rate::new(25, 1), 0.0, true)
+    );
+    let strip = &plan.strips[b.strip];
+    assert_eq!(
+        (strip.id.as_str(), strip.volume_db, strip.muted),
+        ("track-1", 1.5, true)
     );
     assert_eq!(
         (a.source_start, a.volume_db, a.muted, a.fade_in.frames),
         (4, -2.0, false, 12)
     );
+    assert_eq!(plan.strips[a.strip].id, "track-0");
     assert_eq!(a.volume_keyframes.len(), 1);
     assert_eq!((plan.master_db, plan.duration_in_frames), (-3.0, 33));
     assert_eq!(plan.active().count(), 1);
@@ -1969,4 +1976,111 @@ fn project_for_viewport_applies_composition_background_and_bus_audio_eq() {
         Some([0x44, 0x55, 0x66])
     );
     assert!(roundtrip.compositions["comp-bg"].bus_audio_eq.is_some());
+}
+
+#[test]
+fn mixer_routing_buses_and_channel_maps_survive_a_round_trip() {
+    let items = r#"{"id": "a", "trackId": "track-0", "from": 0, "durationInFrames": 48, "type": "audio",
+            "mediaId": "m", "audioChannelMap": [2, 3]},
+        {"id": "v", "trackId": "track-1", "from": 0, "durationInFrames": 48, "type": "video",
+            "mediaId": "mv", "src": "x.mov", "audioChannelMap": [0]}"#;
+    let buses = r#", "audioBuses": [
+            {"id": "dialogue", "name": "Dialogue", "volume": -3, "muted": false, "outputBusId": "stems",
+             "sends": [{"busId": "verb", "levelDb": -12, "preFader": true}]},
+            {"id": "stems", "name": "Stems", "volume": 0, "pan": -0.25},
+            {"id": "verb", "name": "Verb", "volume": -6, "muted": true, "outputBusId": "stems"}]"#;
+    let json = project(items, buses).replace(
+        r#""order": 0, "items": []}"#,
+        r#""order": 0, "items": [], "volume": -2, "pan": 0.5, "outputBusId": "dialogue",
+            "sends": [{"busId": "verb", "levelDb": -6}],
+            "automation": {"volume": [{"frame": 0, "value": -10, "easing": "linear"},
+                                      {"frame": 24, "value": 0, "easing": "linear"}]}}"#,
+    );
+    let p = Project::parse(&json).unwrap();
+    assert!(p.warnings.is_empty(), "{:?}", p.warnings);
+    let again = Project::parse(&p.to_json().unwrap()).unwrap();
+    assert_eq!(again.timeline.audio_buses, p.timeline.audio_buses);
+    assert_eq!(again.timeline.tracks, p.timeline.tracks);
+    let track = &again.timeline.tracks[0];
+    assert_eq!(track.routing.pan, 0.5);
+    assert_eq!(track.routing.output.as_deref(), Some("dialogue"));
+    assert_eq!(track.routing.sends[0].bus_id, "verb");
+    assert!(!track.routing.sends[0].pre_fader);
+    assert_eq!(track.routing.automation.volume.len(), 2);
+    assert!(
+        track.routing.automation.pan.is_empty(),
+        "a missing lane reads as empty"
+    );
+    assert_eq!(again.timeline.audio[0].channel_map, Some(vec![2, 3]));
+    let embedded = again.timeline.layers.iter().find_map(|l| match &l.content {
+        crate::project::types::Content::Video { embedded_audio, .. } => {
+            embedded_audio.channel_map.clone()
+        }
+        _ => None,
+    });
+    assert_eq!(embedded, Some(vec![0]));
+
+    let plan = again.audio().unwrap();
+    let ids: Vec<&str> = plan.strips.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(ids, ["track-0", "track-1", "dialogue", "verb", "stems"]);
+    assert_eq!(plan.strips[0].output, Some(2));
+    assert_eq!(plan.strips[2].sends[0].target, 3);
+    assert!(plan.strips[2].sends[0].pre_fader);
+    assert_eq!(plan.strips[3].output, Some(4));
+    assert!(plan.strips[3].muted);
+}
+
+#[test]
+fn engine_owned_mixer_keys_are_not_merged_back_from_a_prior_document() {
+    let json = project(
+        "",
+        r#", "audioBuses": [{"id": "b", "name": "B", "volume": 0}]"#,
+    )
+    .replace(
+        r#""order": 0, "items": []}"#,
+        r#""order": 0, "items": [], "pan": 0.5, "outputBusId": "b", "uiColor": "red"}"#,
+    );
+    let prior: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let mut p = Project::parse(&json).unwrap();
+    p.timeline.tracks[0].routing = Default::default();
+    p.timeline.audio_buses.clear();
+    let mut out: serde_json::Value = serde_json::from_str(&p.to_json().unwrap()).unwrap();
+    crate::project::io::merge_non_engine_metadata(&mut out, &prior);
+    let track = &out["timeline"]["tracks"][0];
+    assert!(
+        track.get("pan").is_none() && track.get("outputBusId").is_none(),
+        "{track}"
+    );
+    assert_eq!(track["uiColor"], "red", "UI keys still merge");
+    assert!(out["timeline"].get("audioBuses").is_none());
+}
+
+#[test]
+fn routing_that_cannot_be_honoured_is_a_warning() {
+    let json = project(
+        "",
+        r#", "audioBuses": [{"id": "a", "outputBusId": "b"}, {"id": "b", "outputBusId": "a"}]"#,
+    )
+    .replace(
+        r#""order": 0, "items": []}"#,
+        r#""order": 0, "items": [], "outputBusId": "ghost"}"#,
+    );
+    let p = Project::parse(&json).unwrap();
+    // The loop, the edge it drops to break it, and the unknown bus.
+    assert_eq!(p.warnings.len(), 3, "{:?}", p.warnings);
+    assert!(p.warnings.iter().any(|w| w.contains("in a loop")));
+    assert!(p.warnings.iter().any(|w| w.contains("`ghost`")));
+    let plan = p.audio().unwrap();
+    assert!(
+        plan.strips
+            .iter()
+            .all(|s| s.output.is_none_or(|o| o < plan.strips.len()))
+    );
+    let dup = project("", r#", "audioBuses": [{"id": "track-0"}]"#);
+    assert!(
+        Project::parse(&dup)
+            .unwrap_err()
+            .0
+            .contains("two mixer strips")
+    );
 }

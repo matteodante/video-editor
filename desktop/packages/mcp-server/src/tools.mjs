@@ -302,8 +302,13 @@ function builtinGuideEntries() {
         'pitch',
         'audioPitchSemitones',
         'eq',
+        'mixer',
+        'submix bus',
+        'send',
+        'automation',
+        'channel mapping',
       ],
-      text: 'Constant clip speed changes via studio.clips.setSpeed(id, speed) preserve pitch with native WSOLA audio stretching. Configure volume (dB), audioFadeIn/audioFadeOut (frames), audioPitchSemitones, and audioDucking directly on clips via studio.clips.update(id, patch).',
+      text: 'Constant clip speed changes via studio.clips.setSpeed(id, speed) preserve pitch with native WSOLA audio stretching. Configure volume (dB), audioFadeIn/audioFadeOut (frames), audioPitchSemitones, and audioDucking directly on clips via studio.clips.update(id, patch). The track mixer is a graph of root tracks and submix buses (timeline.audioBuses): route with updateMixerStrip { stripId, outputBusId, volume, pan }, add pre- or post-fader sends with setAudioSend, draw volume/pan automation lanes with setAutomation, and split a multichannel recording onto mono or stereo tracks with mapClipChannels.',
     },
     {
       title: 'Vertical Presets › TikTok & YouTube Shorts (1080x1920)',
@@ -382,6 +387,15 @@ function builtinCapabilities() {
       aliases: ['wsola', 'audio fade', 'ducking', 'volume', 'pitch'],
       replaces: ['ffmpeg atempo', 'sox', 'pydub'],
       howTo: 'Call `run` with `studio.clips.setSpeed(id, speed)` for pitch-preserving WSOLA or `studio.clips.update(id, { volume, audioFadeIn, audioFadeOut, audioDucking })`.',
+    },
+    {
+      id: 'audio-mixer-buses-automation',
+      category: 'audio',
+      title: 'Track Mixer: Submix Buses, Sends, Automation Lanes & Multichannel Routing',
+      tool: 'run',
+      aliases: ['mixer', 'submix', 'bus', 'send', 'automation', 'pan', 'channel map', 'multichannel', 'stems'],
+      replaces: ['ffmpeg pan', 'ffmpeg amerge', 'ffmpeg channelsplit', 'sox remix'],
+      howTo: 'Call `run` with `{ command: { op: "addAudioBus", id: "dialogue", name: "Dialogue" } }`, `{ op: "updateMixerStrip", stripId: "a1", outputBusId: "dialogue", volume: -3, pan: -0.2 }`, `{ op: "setAudioSend", stripId: "a1", busId: "verb", levelDb: -12, preFader: false }`, `{ op: "setAutomation", stripId: "a1", lane: "volume", keyframes: [{ frame: 0, value: -6 }, { frame: 48, value: 0 }] }`, or `{ op: "mapClipChannels", itemId: "cam", targets: [{ channels: [0], trackId: "boom" }, { channels: [1], trackId: "lav" }] }` (0-based source channels, one per mono track or two per stereo track).',
     },
     {
       id: 'gpu-color-grading',
@@ -551,9 +565,10 @@ function rustCommandMatchesCategory(cmd, category) {
       return cmd.domain === 'keyframes'
     case 'effects':
       return cmd.domain === 'effects'
+    case 'audio':
+      return cmd.name === 'applyJsonPatch' || cmd.domain === 'effects' || cmd.domain === 'mixer'
     case 'color':
     case 'retime':
-    case 'audio':
     case 'stabilization':
     case 'shadow':
       return cmd.name === 'applyJsonPatch' || cmd.domain === 'effects'

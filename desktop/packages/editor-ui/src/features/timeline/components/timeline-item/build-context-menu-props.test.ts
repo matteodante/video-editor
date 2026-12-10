@@ -150,6 +150,22 @@ describe('buildTimelineItemContextMenuProps per-clip proxy target', () => {
     expect(motionProps.compositionActions?.canOpenInMotion).toBe(false)
     expect(motionProps.compositionActions?.isMotionCompositionItem).toBe(true)
   })
+
+  it('offers channel mapping on audio clips and on video clips whose audio plays', () => {
+    const base = { trackId: 't1', from: 0, durationInFrames: 60, label: 'Clip', mediaId: 'm-1', src: 'x' }
+    const audioClip = { ...base, id: 'a1', type: 'audio' } as TimelineItem
+    const videoClip = { ...base, id: 'v1', type: 'video' } as TimelineItem
+    const mutedVideo = { ...base, id: 'v2', type: 'video', embeddedAudioMuted: true } as TimelineItem
+    const unlinked = { ...base, id: 'a2', type: 'audio', mediaId: undefined } as TimelineItem
+    const channelMap = (item: TimelineItem, isBroken = false) =>
+      buildTimelineItemContextMenuProps(makeMenuParams(item, { isBroken })).channelMapItemId
+
+    expect(channelMap(audioClip)).toBe('a1')
+    expect(channelMap(videoClip)).toBe('v1')
+    expect(channelMap(mutedVideo)).toBeUndefined()
+    expect(channelMap(unlinked)).toBeUndefined()
+    expect(channelMap(audioClip, true)).toBeUndefined()
+  })
 })
 
 describe('startActivityHolds RAM preview hold', () => {

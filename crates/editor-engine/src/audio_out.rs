@@ -1,27 +1,24 @@
-use crate::audio_mixer::{AUDIO_MIX_RATE, AudioMixer, BLOCK_FRAMES, MixMeter};
+use crate::audio_mixer::{
+    AUDIO_MIX_RATE, AudioMixer, BLOCK_FRAMES, LoudnessReading, MixMeter, StripMeter,
+};
+use crate::audio_ring::{RingConsumer, RingFrame, RingProducer, frame_ring};
 use crate::schedule::Span;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use editor_core::audio::AudioPlan;
-use ringbuf::{HeapRb, traits::*};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 const RING_CAPACITY_FRAMES: usize = 4096;
+/// The worker's mix-time histogram: 50 µs buckets up to 12.8 ms; the last bucket holds anything slower.
+const MIX_TIME_BUCKET_NS: u64 = 50_000;
+const MIX_TIME_BUCKETS: usize = 256;
 const LIVE_START_PREFILL_FRAMES: usize = BLOCK_FRAMES * 2;
 const SAMPLE_BITS: u32 = 42;
 const SAMPLE_MASK: u64 = (1_u64 << SAMPLE_BITS) - 1;
-
-#[derive(Clone, Copy, Debug, Default)]
-struct RingFrame {
-    epoch: u64,
-    next_sample: u64,
-    l: f32,
-    r: f32,
-}
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AudioTelemetry {
@@ -35,6 +32,41 @@ pub struct AudioTelemetry {
     pub rms_r: f32,
     pub underruns: u64,
     pub headless: bool,
+    /// Every mixer strip's level (root tracks, then buses, in signal order) after the last mixed block.
+    pub strips: Vec<StripLevel>,
+    /// The master's loudness since playback last started from a new position.
+    pub loudness: LoudnessReading,
+    /// The output device's rate and channel count; zero when headless.
+    pub output_rate: u32,
+    pub output_channels: u16,
+}
+
+/// How long the audio worker's `mix_block` took per block while playing, how many decoders it had to open
+/// itself (at the first block, after seeks and plan changes, or when open-ahead was late), and how many it
+/// asked the opener thread for.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct MixTiming {
+    pub blocks: u64,
+    pub p50_ms: f64,
+    pub p95_ms: f64,
+    pub p99_ms: f64,
+    pub max_ms: f64,
+    pub inline_opens: u64,
+    pub ahead_opens: u64,
+}
+
+/// One mixer strip's level in [`AudioTelemetry`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct StripLevel {
+    pub id: String,
+    pub meter: StripMeter,
+}
+
+/// What the worker last measured; the device callback never touches it.
+#[derive(Default)]
+struct MixSnapshot {
+    strips: Vec<StripLevel>,
+    loudness: LoudnessReading,
 }
 
 pub struct AudioClock {
@@ -50,6 +82,22 @@ pub struct AudioClock {
     monitor_gain_bits: AtomicU32,
     monitor_muted: AtomicBool,
     flush_seq: AtomicU64,
+    /// The epoch whose bounded span has been pushed to its last frame: once the ring empties, that span
+    /// is over, and the silence after it is not an underrun.
+    span_end_epoch: AtomicU64,
+    /// The epoch the device callback last played a frame of: before the first frame of a new epoch (a
+    /// seek, waiting for the worker to mix from the new position) silence is not an underrun either.
+    played_epoch: AtomicU64,
+    output_rate: AtomicU32,
+    output_channels: AtomicU32,
+    /// How long each `mix_block` of the worker took while playing (see [`AudioClock::mix_timing`]).
+    mix_time_hist: [AtomicU32; MIX_TIME_BUCKETS],
+    mix_time_max_ns: AtomicU64,
+    inline_opens: AtomicU64,
+    ahead_opens: AtomicU64,
+    /// Written by the worker with `try_lock` (a reader holding it delays one publication), read by
+    /// [`AudioClock::telemetry`].
+    mix: Mutex<MixSnapshot>,
 }
 
 impl AudioClock {
@@ -67,6 +115,56 @@ impl AudioClock {
             monitor_gain_bits: AtomicU32::new(1.0_f32.to_bits()),
             monitor_muted: AtomicBool::new(false),
             flush_seq: AtomicU64::new(0),
+            // No epoch is ever `u64::MAX`: nothing has ended or played yet.
+            span_end_epoch: AtomicU64::new(u64::MAX),
+            played_epoch: AtomicU64::new(u64::MAX),
+            output_rate: AtomicU32::new(0),
+            output_channels: AtomicU32::new(0),
+            mix_time_hist: std::array::from_fn(|_| AtomicU32::new(0)),
+            mix_time_max_ns: AtomicU64::new(0),
+            inline_opens: AtomicU64::new(0),
+            ahead_opens: AtomicU64::new(0),
+            mix: Mutex::new(MixSnapshot::default()),
+        }
+    }
+
+    fn record_mix_time(&self, took: Duration, inline_opens: u64, ahead_opens: u64) {
+        let ns = u64::try_from(took.as_nanos()).unwrap_or(u64::MAX);
+        let bucket = ((ns / MIX_TIME_BUCKET_NS) as usize).min(MIX_TIME_BUCKETS - 1);
+        self.mix_time_hist[bucket].fetch_add(1, Ordering::Relaxed);
+        self.mix_time_max_ns.fetch_max(ns, Ordering::Relaxed);
+        self.inline_opens.store(inline_opens, Ordering::Relaxed);
+        self.ahead_opens.store(ahead_opens, Ordering::Relaxed);
+    }
+
+    /// The worker's mix time per block since the output started, from a 50 µs histogram (percentiles are
+    /// bucket upper edges, so they round up by at most 50 µs; the maximum is exact).
+    pub fn mix_timing(&self) -> MixTiming {
+        let counts: [u64; MIX_TIME_BUCKETS] =
+            std::array::from_fn(|i| u64::from(self.mix_time_hist[i].load(Ordering::Relaxed)));
+        let blocks: u64 = counts.iter().sum();
+        let at = |q: f64| {
+            if blocks == 0 {
+                return 0.0;
+            }
+            let rank = ((q * blocks as f64).ceil() as u64).clamp(1, blocks);
+            let mut seen = 0;
+            for (i, c) in counts.iter().enumerate() {
+                seen += c;
+                if seen >= rank {
+                    return ((i as u64 + 1) * MIX_TIME_BUCKET_NS) as f64 / 1e6;
+                }
+            }
+            (MIX_TIME_BUCKETS as u64 * MIX_TIME_BUCKET_NS) as f64 / 1e6
+        };
+        MixTiming {
+            blocks,
+            p50_ms: at(0.50),
+            p95_ms: at(0.95),
+            p99_ms: at(0.99),
+            max_ms: self.mix_time_max_ns.load(Ordering::Relaxed) as f64 / 1e6,
+            inline_opens: self.inline_opens.load(Ordering::Relaxed),
+            ahead_opens: self.ahead_opens.load(Ordering::Relaxed),
         }
     }
 
@@ -134,6 +232,10 @@ impl AudioClock {
         let sample_position = self.pos_and_epoch.load(Ordering::Acquire) & SAMPLE_MASK;
         let time_seconds = (sample_position as f64) / (AUDIO_MIX_RATE as f64);
         let fps = self.fps();
+        let (strips, loudness) = {
+            let mix = self.mix.lock().unwrap_or_else(|e| e.into_inner());
+            (mix.strips.clone(), mix.loudness)
+        };
         AudioTelemetry {
             sample_position,
             time_seconds,
@@ -145,7 +247,17 @@ impl AudioClock {
             rms_r: f32::from_bits(self.rms_r_bits.load(Ordering::Relaxed)),
             underruns: self.underruns.load(Ordering::Relaxed),
             headless: self.headless.load(Ordering::Relaxed),
+            strips,
+            loudness,
+            output_rate: self.output_rate.load(Ordering::Relaxed),
+            output_channels: self.output_channels.load(Ordering::Relaxed) as u16,
         }
+    }
+
+    fn set_output(&self, rate: u32, channels: u16) {
+        self.output_rate.store(rate, Ordering::Relaxed);
+        self.output_channels
+            .store(u32::from(channels), Ordering::Relaxed);
     }
 }
 
@@ -160,6 +272,12 @@ enum AudioCmd {
     Seek(u64),
     Pause,
     Shutdown,
+    Live {
+        strip_id: String,
+        volume_db: Option<f64>,
+        pan: Option<f64>,
+    },
+    ReleaseLive(String),
 }
 
 fn frame_to_sample(frame: usize, fps: f64) -> u64 {
@@ -236,6 +354,21 @@ impl AudioOutput {
     pub fn pause(&self) {
         let _ = self.tx.send(AudioCmd::Pause);
     }
+
+    /// Plays a fader or pan move on a mixer strip before the command that commits it (see
+    /// [`AudioMixer::set_live`]).
+    pub fn set_live(&self, strip_id: &str, volume_db: Option<f64>, pan: Option<f64>) {
+        let _ = self.tx.send(AudioCmd::Live {
+            strip_id: strip_id.to_owned(),
+            volume_db,
+            pan,
+        });
+    }
+
+    /// Lets go of a live move (see [`AudioMixer::release_live`]).
+    pub fn release_live(&self, strip_id: &str) {
+        let _ = self.tx.send(AudioCmd::ReleaseLive(strip_id.to_owned()));
+    }
 }
 
 impl Drop for AudioOutput {
@@ -249,7 +382,7 @@ impl Drop for AudioOutput {
 
 struct LiveStream {
     _stream: cpal::Stream,
-    prod: ringbuf::HeapProd<RingFrame>,
+    prod: RingProducer,
     disconnected: Arc<AtomicBool>,
 }
 
@@ -402,7 +535,7 @@ impl FallbackResampler {
     }
 }
 
-fn drain_stale_frames(cons: &mut ringbuf::HeapCons<RingFrame>, target_epoch: u64) {
+fn drain_stale_frames(cons: &mut RingConsumer, target_epoch: u64) {
     while let Some(front) = cons.try_peek() {
         if front.epoch < target_epoch {
             let _ = cons.try_pop();
@@ -412,12 +545,24 @@ fn drain_stale_frames(cons: &mut ringbuf::HeapCons<RingFrame>, target_epoch: u64
     }
 }
 
-fn consume_48k_stereo(
-    cons: &mut ringbuf::HeapCons<RingFrame>,
+/// Whether silence the callback had to write is an underrun: the ring ran dry after the epoch's first
+/// frame was played and before its span's last frame was pushed. A seek's new epoch waiting for its
+/// first frames, a span boundary within one buffer, and the end of a bounded span are not.
+fn is_underrun(
     clock: &AudioClock,
-    data: &mut [f32],
-) {
+    ring_ran_dry: bool,
+    epoch: u64,
+    played_now: bool,
+    ended: u64,
+) -> bool {
+    let started = played_now || clock.played_epoch.load(Ordering::Relaxed) == epoch;
+    ring_ran_dry && started && ended != epoch
+}
+
+fn consume_48k_stereo(cons: &mut RingConsumer, clock: &AudioClock, data: &mut [f32]) {
     let target_epoch = clock.flush_seq.load(Ordering::Acquire);
+    // Read before the ring: a marker set before this load means the span's last frame was already pushed.
+    let ended_epoch = clock.span_end_epoch.load(Ordering::Acquire);
     drain_stale_frames(cons, target_epoch);
     if !clock.playing.load(Ordering::Acquire) {
         data.fill(0.0);
@@ -427,8 +572,10 @@ fn consume_48k_stereo(
     let mut written = 0usize;
     let mut played_epoch: Option<u64> = None;
     let mut last_next_sample: Option<u64> = None;
+    let mut ring_ran_dry = false;
     while written < out_frames {
         let Some(front) = cons.try_peek() else {
+            ring_ran_dry = true;
             break;
         };
         if front.epoch < target_epoch {
@@ -451,7 +598,19 @@ fn consume_48k_stereo(
     }
     if written < out_frames {
         data[written * 2..].fill(0.0);
-        clock.underruns.fetch_add(1, Ordering::Relaxed);
+        let epoch = played_epoch.unwrap_or(target_epoch);
+        if is_underrun(
+            clock,
+            ring_ran_dry,
+            epoch,
+            played_epoch.is_some(),
+            ended_epoch,
+        ) {
+            clock.underruns.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+    if let Some(ep) = played_epoch {
+        clock.played_epoch.store(ep, Ordering::Relaxed);
     }
     if let (Some(ep), Some(next_s)) = (played_epoch, last_next_sample) {
         clock.advance_clock_if_epoch(ep, next_s);
@@ -459,12 +618,13 @@ fn consume_48k_stereo(
 }
 
 fn consume_resampled(
-    cons: &mut ringbuf::HeapCons<RingFrame>,
+    cons: &mut RingConsumer,
     clock: &AudioClock,
     resampler: &mut FallbackResampler,
     data: &mut [f32],
 ) {
     let target_epoch = clock.flush_seq.load(Ordering::Acquire);
+    let ended_epoch = clock.span_end_epoch.load(Ordering::Acquire);
     drain_stale_frames(cons, target_epoch);
     if resampler.epoch < target_epoch {
         resampler.reset_for_epoch(target_epoch);
@@ -474,6 +634,7 @@ fn consume_resampled(
         return;
     }
     let already_buffered = resampler.buffered_frames > 0;
+    let mut ring_ran_dry = false;
     let outcome = resampler.render(data, target_epoch, |dst, target_ep, cur_ep| {
         let mut count = 0usize;
         let mut active_ep = if already_buffered || cur_ep > 0 {
@@ -483,6 +644,7 @@ fn consume_resampled(
         };
         while count < dst.len() {
             let Some(front) = cons.try_peek() else {
+                ring_ran_dry = true;
                 break;
             };
             if front.epoch < target_ep {
@@ -509,11 +671,38 @@ fn consume_resampled(
         (count, active_ep)
     });
     if outcome.underrun {
-        clock.underruns.fetch_add(1, Ordering::Relaxed);
+        let epoch = outcome.last_epoch.unwrap_or(resampler.epoch);
+        let played_now = outcome.last_epoch.is_some();
+        if is_underrun(clock, ring_ran_dry, epoch, played_now, ended_epoch) {
+            clock.underruns.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+    if let Some(ep) = outcome.last_epoch {
+        clock.played_epoch.store(ep, Ordering::Relaxed);
     }
     if let (Some(ep), Some(next_s)) = (outcome.last_epoch, outcome.last_next_sample) {
         clock.advance_clock_if_epoch(ep, next_s);
     }
+}
+
+/// The body of the device callback when the device runs at 48 kHz stereo. The callback only pops frames
+/// from the preallocated ring, writes the device buffer and stores atomics: no allocation, lock, syscall
+/// or I/O. Debug builds run it inside `assert_no_alloc`, so the test binary, which installs the
+/// counting `AllocDisabler` as its global allocator, catches any allocator call on this path; release
+/// builds compile the wrapper to a plain call.
+fn device_callback_48k_stereo(cons: &mut RingConsumer, clock: &AudioClock, data: &mut [f32]) {
+    assert_no_alloc::assert_no_alloc(|| consume_48k_stereo(cons, clock, data));
+}
+
+/// The body of the device callback for any other device rate or channel count (see
+/// [`device_callback_48k_stereo`]); the resampler's scratch buffer is sized before the stream starts.
+fn device_callback_resampled(
+    cons: &mut RingConsumer,
+    clock: &AudioClock,
+    resampler: &mut FallbackResampler,
+    data: &mut [f32],
+) {
+    assert_no_alloc::assert_no_alloc(|| consume_resampled(cons, clock, resampler, data));
 }
 
 fn try_open_cpal(clock: &Arc<AudioClock>) -> Option<LiveStream> {
@@ -529,8 +718,7 @@ fn try_open_cpal(clock: &Arc<AudioClock>) -> Option<LiveStream> {
         buffer_size: cpal::BufferSize::Default,
     };
 
-    let rb = HeapRb::<RingFrame>::new(RING_CAPACITY_FRAMES);
-    let (prod, cons) = rb.split();
+    let (prod, cons) = frame_ring(RING_CAPACITY_FRAMES);
     let disconnected = Arc::new(AtomicBool::new(false));
     let err_flag = Arc::clone(&disconnected);
     let cb_clock = Arc::clone(clock);
@@ -542,6 +730,7 @@ fn try_open_cpal(clock: &Arc<AudioClock>) -> Option<LiveStream> {
     if let Ok(stream) = build_48k_stereo_stream(&device, &preferred, cons, cb_clock, err_cb) {
         let _ = stream.play();
         clock.headless.store(false, Ordering::Relaxed);
+        clock.set_output(AUDIO_MIX_RATE, 2);
         return Some(LiveStream {
             _stream: stream,
             prod,
@@ -549,8 +738,7 @@ fn try_open_cpal(clock: &Arc<AudioClock>) -> Option<LiveStream> {
         });
     }
 
-    let rb2 = HeapRb::<RingFrame>::new(RING_CAPACITY_FRAMES);
-    let (prod2, mut cons2) = rb2.split();
+    let (prod2, mut cons2) = frame_ring(RING_CAPACITY_FRAMES);
     let err_flag2 = Arc::clone(&disconnected);
     let cb_clock2 = Arc::clone(clock);
     let cfg2 = default_cfg.config();
@@ -559,7 +747,7 @@ fn try_open_cpal(clock: &Arc<AudioClock>) -> Option<LiveStream> {
         .build_output_stream(
             cfg2,
             move |data: &mut [f32], _| {
-                consume_resampled(&mut cons2, &cb_clock2, &mut resampler, data);
+                device_callback_resampled(&mut cons2, &cb_clock2, &mut resampler, data);
             },
             move |_| err_flag2.store(true, Ordering::Release),
             None,
@@ -567,6 +755,7 @@ fn try_open_cpal(clock: &Arc<AudioClock>) -> Option<LiveStream> {
         .ok()?;
     let _ = stream.play();
     clock.headless.store(false, Ordering::Relaxed);
+    clock.set_output(cfg2.sample_rate, cfg2.channels);
     Some(LiveStream {
         _stream: stream,
         prod: prod2,
@@ -577,14 +766,14 @@ fn try_open_cpal(clock: &Arc<AudioClock>) -> Option<LiveStream> {
 fn build_48k_stereo_stream(
     device: &cpal::Device,
     config: &cpal::StreamConfig,
-    mut cons: ringbuf::HeapCons<RingFrame>,
+    mut cons: RingConsumer,
     clock: Arc<AudioClock>,
     err_cb: impl FnMut(cpal::Error) + Send + 'static,
 ) -> Result<cpal::Stream, cpal::Error> {
     device.build_output_stream(
         *config,
         move |data: &mut [f32], _| {
-            consume_48k_stereo(&mut cons, &clock, data);
+            device_callback_48k_stereo(&mut cons, &clock, data);
         },
         err_cb,
         None,
@@ -652,6 +841,49 @@ fn clear_meters(clock: &AudioClock) {
         .store(0.0_f32.to_bits(), Ordering::Relaxed);
     clock.rms_l_bits.store(0.0_f32.to_bits(), Ordering::Relaxed);
     clock.rms_r_bits.store(0.0_f32.to_bits(), Ordering::Relaxed);
+    // Levels and the momentary and short-term windows drop; the integrated loudness of what played stays.
+    let mut mix = clock.mix.lock().unwrap_or_else(|e| e.into_inner());
+    for s in &mut mix.strips {
+        s.meter = StripMeter {
+            integrated: s.meter.integrated,
+            volume_db: s.meter.volume_db,
+            pan: s.meter.pan,
+            ..StripMeter::default()
+        };
+    }
+    mix.loudness.momentary = f64::NEG_INFINITY;
+    mix.loudness.short_term = f64::NEG_INFINITY;
+}
+
+/// Publishes the strips' meters and the master loudness after a block; skipped (not waited for) while a
+/// reader holds the snapshot. Allocates only when the strips changed.
+fn publish_mix(clock: &AudioClock, mixer: &AudioMixer) {
+    let Ok(mut mix) = clock.mix.try_lock() else {
+        return;
+    };
+    let strips = &mixer.plan().strips;
+    let meters = mixer.strip_meters();
+    let same = mix.strips.len() == strips.len()
+        && mix
+            .strips
+            .iter()
+            .zip(strips.iter())
+            .all(|(a, b)| a.id == b.id);
+    if same {
+        for (a, m) in mix.strips.iter_mut().zip(meters) {
+            a.meter = *m;
+        }
+    } else {
+        mix.strips = strips
+            .iter()
+            .zip(meters)
+            .map(|(s, m)| StripLevel {
+                id: s.id.clone(),
+                meter: *m,
+            })
+            .collect();
+    }
+    mix.loudness = mixer.loudness();
 }
 
 fn store_meters(clock: &AudioClock, meter: MixMeter) {
@@ -676,7 +908,16 @@ fn audio_thread(
     clock: Arc<AudioClock>,
     force_headless: bool,
 ) {
+    // The worker mixes a block about every 10.7 ms. Under the time-constraint policy it may take half of
+    // each period (the least the kernel grants, over the 3.5 ms p99 budget) ahead of ordinary threads, so
+    // other work delays it less: on an M4 with 4 busy processes, p99 0.9 ms against 2.2 ms without (one
+    // 60 s run each).
+    let block = Duration::from_secs_f64(BLOCK_FRAMES as f64 / f64::from(AUDIO_MIX_RATE));
+    if !editor_media::thread::mark_realtime(block, block / 2) {
+        eprintln!("[rust-diag] audio_worker_priority_not_raised");
+    }
     let mut mixer = AudioMixer::new(plan, files);
+    mixer.enable_open_ahead();
     let mut live = if force_headless {
         None
     } else {
@@ -714,7 +955,13 @@ fn audio_thread(
                 }
             };
             match cmd {
-                AudioCmd::Update(p, f) => mixer.update(p, f),
+                AudioCmd::Update(p, f) => {
+                    mixer.update(p, f);
+                    publish_mix(&clock, &mixer);
+                    if !playing {
+                        clear_meters(&clock);
+                    }
+                }
                 AudioCmd::PlaySpan {
                     from_frame,
                     end_frame,
@@ -772,6 +1019,12 @@ fn audio_thread(
                     clear_meters(&clock);
                 }
                 AudioCmd::Shutdown => break 'outer,
+                AudioCmd::Live {
+                    strip_id,
+                    volume_db,
+                    pan,
+                } => mixer.set_live(&strip_id, volume_db, pan),
+                AudioCmd::ReleaseLive(strip_id) => mixer.release_live(&strip_id),
             }
         }
 
@@ -862,6 +1115,7 @@ fn audio_thread(
         }
 
         let (mon_g, mon_m) = clock.monitor();
+        let mix_started = Instant::now();
         let (meter, src_frames, next_frac) = if is_unit_rate {
             let meter = mixer.mix_block(mix_sample, &mut block[..out_frames * 2], mon_g, mon_m);
             for i in 0..out_frames {
@@ -919,13 +1173,22 @@ fn audio_thread(
             }
             (meter, src_frames, next_frac)
         };
+        clock.record_mix_time(
+            mix_started.elapsed(),
+            mixer.inline_opens(),
+            mixer.opens_requested(),
+        );
 
         store_meters(&clock, meter);
+        publish_mix(&clock, &mixer);
         if let Some(ref mut l) = live {
             let pushed = l.prod.push_slice(&push_frames[..out_frames]);
             if pushed > 0 {
                 mix_sample = push_frames[pushed - 1].next_sample;
                 span.timeline_frac = if pushed == out_frames { next_frac } else { 0.0 };
+            }
+            if span.repeat_sample.is_none() && span.end_sample.is_some_and(|e| mix_sample >= e) {
+                clock.span_end_epoch.store(epoch, Ordering::Release);
             }
             if pending_start_clock {
                 prefilled_frames += pushed;
@@ -959,7 +1222,7 @@ mod tests {
     use super::*;
 
     fn push_sine_frames(
-        prod: &mut ringbuf::HeapProd<RingFrame>,
+        prod: &mut RingProducer,
         epoch: u64,
         start_sample: u64,
         count: usize,
@@ -985,8 +1248,7 @@ mod tests {
 
     #[test]
     fn resampler_44100_96000_mono_and_surround_preserve_phase_and_clock() {
-        let rb = HeapRb::<RingFrame>::new(RING_CAPACITY_FRAMES);
-        let (mut prod, mut cons) = rb.split();
+        let (mut prod, mut cons) = frame_ring(RING_CAPACITY_FRAMES);
         let clock = Arc::new(AudioClock::new(30.0));
         clock.playing.store(true, Ordering::Release);
         let mut resampler = FallbackResampler::new(44_100, 2);
@@ -1008,8 +1270,7 @@ mod tests {
         }
         assert_eq!(clock.telemetry().sample_position, 2229);
 
-        let rb96 = HeapRb::<RingFrame>::new(RING_CAPACITY_FRAMES);
-        let (mut prod96, mut cons96) = rb96.split();
+        let (mut prod96, mut cons96) = frame_ring(RING_CAPACITY_FRAMES);
         let clock96 = Arc::new(AudioClock::new(30.0));
         clock96.playing.store(true, Ordering::Release);
         let mut resampler96 = FallbackResampler::new(96_000, 2);
@@ -1019,8 +1280,7 @@ mod tests {
         assert_eq!(clock96.underruns.load(Ordering::Relaxed), 0);
         assert_eq!(clock96.telemetry().sample_position, 512);
 
-        let rb_ch = HeapRb::<RingFrame>::new(RING_CAPACITY_FRAMES);
-        let (mut prod_ch, mut cons_ch) = rb_ch.split();
+        let (mut prod_ch, mut cons_ch) = frame_ring(RING_CAPACITY_FRAMES);
         let clock_ch = Arc::new(AudioClock::new(30.0));
         clock_ch.playing.store(true, Ordering::Release);
         prod_ch.push_slice(&[
@@ -1046,8 +1306,7 @@ mod tests {
         assert_eq!(mono_out[3], 0.0);
         assert_eq!(clock_ch.underruns.load(Ordering::Relaxed), 1);
 
-        let rb_4ch = HeapRb::<RingFrame>::new(RING_CAPACITY_FRAMES);
-        let (mut prod_4ch, mut cons_4ch) = rb_4ch.split();
+        let (mut prod_4ch, mut cons_4ch) = frame_ring(RING_CAPACITY_FRAMES);
         let clock_4ch = Arc::new(AudioClock::new(30.0));
         clock_4ch.playing.store(true, Ordering::Release);
         prod_4ch.push_slice(&[
@@ -1083,10 +1342,72 @@ mod tests {
         assert_eq!(out_4ch[7], 0.0);
     }
 
+    /// The test binary's allocator: counts (with the `warn_debug` dev feature) every allocator call made
+    /// inside `assert_no_alloc` on the calling thread. Release test builds have no checker to install.
+    #[cfg(debug_assertions)]
+    #[global_allocator]
+    static ALLOCATIONS: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn the_device_callbacks_never_call_the_allocator() {
+        // Negative control: the checker sees an allocation made inside the scope.
+        assert_no_alloc::reset_violation_count();
+        let boxed = assert_no_alloc::assert_no_alloc(|| std::hint::black_box(vec![1u8; 64]));
+        assert!(
+            assert_no_alloc::violation_count() > 0,
+            "the allocation checker is not installed"
+        );
+        drop(boxed);
+
+        // Everything the callbacks touch is made before the stream starts, as in `try_open_cpal`.
+        let (mut prod, mut cons) = frame_ring(RING_CAPACITY_FRAMES);
+        let clock = Arc::new(AudioClock::new(30.0));
+        clock.playing.store(true, Ordering::Release);
+        let mut out = vec![0.0_f32; 512 * 2];
+        let (mut prod_rs, mut cons_rs) = frame_ring(RING_CAPACITY_FRAMES);
+        let clock_rs = Arc::new(AudioClock::new(30.0));
+        clock_rs.playing.store(true, Ordering::Release);
+        let mut resampler = FallbackResampler::new(44_100, 6);
+        let mut out_rs = vec![0.0_f32; 470 * 6];
+
+        assert_no_alloc::reset_violation_count();
+        // Steady playback, a seek that flushes stale frames, a short read (underrun) and a paused clock.
+        push_sine_frames(&mut prod, 0, 0, 1_024, 440.0);
+        push_sine_frames(&mut prod_rs, 0, 0, 1_024, 440.0);
+        let before = assert_no_alloc::violation_count();
+        device_callback_48k_stereo(&mut cons, &clock, &mut out);
+        device_callback_resampled(&mut cons_rs, &clock_rs, &mut resampler, &mut out_rs);
+        assert_eq!(assert_no_alloc::violation_count(), before);
+
+        let epoch = clock.set_sample_position_and_bump_epoch(96_000);
+        let epoch_rs = clock_rs.set_sample_position_and_bump_epoch(96_000);
+        push_sine_frames(&mut prod, epoch, 96_000, 700, 440.0);
+        push_sine_frames(&mut prod_rs, epoch_rs, 96_000, 700, 440.0);
+        let before = assert_no_alloc::violation_count();
+        for _ in 0..3 {
+            device_callback_48k_stereo(&mut cons, &clock, &mut out);
+            device_callback_resampled(&mut cons_rs, &clock_rs, &mut resampler, &mut out_rs);
+        }
+        clock.playing.store(false, Ordering::Release);
+        clock_rs.playing.store(false, Ordering::Release);
+        device_callback_48k_stereo(&mut cons, &clock, &mut out);
+        device_callback_resampled(&mut cons_rs, &clock_rs, &mut resampler, &mut out_rs);
+        assert_eq!(
+            assert_no_alloc::violation_count(),
+            before,
+            "a device callback called the allocator"
+        );
+        assert!(
+            clock.underruns.load(Ordering::Relaxed) > 0,
+            "the underrun path did not run"
+        );
+        assert!(clock_rs.underruns.load(Ordering::Relaxed) > 0);
+    }
+
     #[test]
     fn flush_epoch_discards_only_pre_seek_frames_and_keeps_post_seek_blocks() {
-        let rb = HeapRb::<RingFrame>::new(RING_CAPACITY_FRAMES);
-        let (mut prod, mut cons) = rb.split();
+        let (mut prod, mut cons) = frame_ring(RING_CAPACITY_FRAMES);
         let clock = Arc::new(AudioClock::new(30.0));
         clock.playing.store(true, Ordering::Release);
 
@@ -1118,5 +1439,86 @@ mod tests {
         assert!((out[1] - 0.75).abs() < 1e-6);
         assert!((out[511 * 2] - 0.25).abs() < 1e-6);
         assert_eq!(clock.telemetry().sample_position, 48_512);
+    }
+
+    fn frames(epoch: u64, from: u64, n: u64) -> Vec<RingFrame> {
+        (0..n)
+            .map(|i| RingFrame {
+                epoch,
+                next_sample: from + i + 1,
+                l: 0.1,
+                r: 0.1,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn only_a_ring_that_runs_dry_in_the_middle_of_a_span_counts_as_an_underrun() {
+        let (mut prod, mut cons) = frame_ring(RING_CAPACITY_FRAMES);
+        let clock = Arc::new(AudioClock::new(30.0));
+        clock.playing.store(true, Ordering::Release);
+        let underruns = || clock.underruns.load(Ordering::Relaxed);
+        let mut out = vec![0.0_f32; 512 * 2];
+        let e1 = clock.set_sample_position_and_bump_epoch(0);
+
+        // Waiting for a new position's first frames (the worker is still mixing them).
+        consume_48k_stereo(&mut cons, &clock, &mut out);
+        assert_eq!(underruns(), 0, "waiting for the first frames");
+
+        // A seek lands inside the buffer: the old position's frames stop, the new ones start next time.
+        prod.push_slice(&frames(e1, 0, 256));
+        prod.push_slice(&frames(e1 + 1, 48_000, 512));
+        consume_48k_stereo(&mut cons, &clock, &mut out);
+        assert_eq!(underruns(), 0, "a span boundary inside the buffer");
+        assert_eq!(out[255 * 2], 0.1);
+        assert_eq!(out[256 * 2], 0.0);
+
+        // Playing, then the ring runs dry: an underrun.
+        let e2 = clock.set_sample_position_and_bump_epoch(48_000);
+        assert_eq!(e2, e1 + 1);
+        consume_48k_stereo(&mut cons, &clock, &mut out);
+        assert_eq!(underruns(), 0);
+        consume_48k_stereo(&mut cons, &clock, &mut out);
+        assert_eq!(underruns(), 1, "the ring ran dry while playing");
+
+        // The end of a bounded span: the worker marked its last frame as pushed.
+        prod.push_slice(&frames(e2, 48_512, 100));
+        clock.span_end_epoch.store(e2, Ordering::Release);
+        consume_48k_stereo(&mut cons, &clock, &mut out);
+        consume_48k_stereo(&mut cons, &clock, &mut out);
+        assert_eq!(underruns(), 1, "the span ended");
+    }
+
+    #[test]
+    fn the_resampling_callback_counts_underruns_the_same_way() {
+        let (mut prod, mut cons) = frame_ring(RING_CAPACITY_FRAMES);
+        let clock = Arc::new(AudioClock::new(30.0));
+        clock.playing.store(true, Ordering::Release);
+        let underruns = || clock.underruns.load(Ordering::Relaxed);
+        let mut resampler = FallbackResampler::new(44_100, 2);
+        let mut out = vec![0.0_f32; 441 * 2];
+        let e1 = clock.set_sample_position_and_bump_epoch(0);
+
+        consume_resampled(&mut cons, &clock, &mut resampler, &mut out);
+        assert_eq!(underruns(), 0, "waiting for the first frames");
+
+        prod.push_slice(&frames(e1, 0, 2_000));
+        for _ in 0..3 {
+            consume_resampled(&mut cons, &clock, &mut resampler, &mut out);
+        }
+        assert_eq!(underruns(), 0);
+        for _ in 0..3 {
+            consume_resampled(&mut cons, &clock, &mut resampler, &mut out);
+        }
+        assert!(underruns() >= 1, "the ring ran dry while playing");
+
+        let before = underruns();
+        let e2 = clock.set_sample_position_and_bump_epoch(96_000);
+        prod.push_slice(&frames(e2, 96_000, 700));
+        clock.span_end_epoch.store(e2, Ordering::Release);
+        for _ in 0..4 {
+            consume_resampled(&mut cons, &clock, &mut resampler, &mut out);
+        }
+        assert_eq!(underruns(), before, "the span ended");
     }
 }

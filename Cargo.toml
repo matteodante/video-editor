@@ -34,7 +34,7 @@ windows = "=0.62.2"
 napi = "=3.16.3"
 napi-derive = "=3.7.2"
 cpal = "=0.18.2"
-ringbuf = "=0.4.8"
+assert_no_alloc = "=1.1.2"
 
 [workspace.lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }

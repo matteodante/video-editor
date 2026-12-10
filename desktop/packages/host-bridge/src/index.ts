@@ -1,6 +1,9 @@
 export { isViewportKey, VIEWPORT_KEYS } from './session'
 export type {
+  AutomationLaneName,
+  AutomationPointCommand,
   ChangeKind,
+  ChannelTargetCommand,
   CommandPropertyValue,
   CropPatch,
   EditorCommand,
@@ -222,6 +225,56 @@ export interface AudioTelemetry {
   readonly rmsR: number
   readonly underruns: number
   readonly headless: boolean
+  /** Every mixer strip: root tracks, then submix buses, in signal order. */
+  readonly strips: readonly AudioStripTelemetry[]
+  readonly loudness: AudioLoudness
+  /** The output device's rate and channel count; 0 when headless. */
+  readonly outputRate: number
+  readonly outputChannels: number
+}
+
+/** A mixer strip's level after its fader and pan over the last mixed block. */
+export interface AudioStripTelemetry {
+  readonly id: string
+  readonly peakL: number
+  readonly peakR: number
+  readonly rmsL: number
+  readonly rmsR: number
+  /** BS.1770 loudness (LUFS) since playback started from a new position; absent until measurable. */
+  readonly momentary?: number
+  readonly shortTerm?: number
+  readonly integrated?: number
+  /** The fader (dB) and pan (-1 to 1) the strip last played at, automation and live moves included. */
+  readonly volumeDb: number
+  readonly pan: number
+}
+
+/** The master's BS.1770 loudness (LUFS) and maximum true-peak (dB TP); absent until measurable. */
+export interface AudioLoudness {
+  readonly momentary?: number
+  readonly shortTerm?: number
+  readonly integrated?: number
+  readonly momentaryMax?: number
+  readonly shortTermMax?: number
+  readonly truePeakDb?: number
+}
+
+/** What telemetry reads while nothing plays or no engine is open. */
+export const EMPTY_AUDIO_TELEMETRY: AudioTelemetry = {
+  samplePosition: 0,
+  timeSeconds: 0,
+  frame: 0,
+  playing: false,
+  peakL: 0,
+  peakR: 0,
+  rmsL: 0,
+  rmsR: 0,
+  underruns: 0,
+  headless: false,
+  strips: [],
+  loudness: {},
+  outputRate: 0,
+  outputChannels: 0,
 }
 
 export type DesktopMicrophoneAccess =
@@ -235,6 +288,12 @@ export interface AudioBridge {
   setMonitor(volume: number, muted: boolean): void
   telemetry(): Promise<AudioTelemetry>
   requestMicrophone?(): Promise<DesktopMicrophoneAccess>
+  /**
+   * Plays a fader (`volumeDb`) or pan move on a mixer strip before the command that commits it; the strip
+   * follows it, smoothed, until `releaseMixerLive`, then hands back to its committed values.
+   */
+  setMixerLive?(stripId: string, volumeDb?: number, pan?: number): void
+  releaseMixerLive?(stripId: string): void
 }
 
 export interface MediaWaveformResult {

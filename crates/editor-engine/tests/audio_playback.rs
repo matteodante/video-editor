@@ -366,3 +366,75 @@ fn cut_centered_transition_crossfades_without_splice_dip() {
 
     let _ = fs::remove_file(&wav_path);
 }
+
+#[test]
+fn headless_output_publishes_strip_meters_and_loudness_and_follows_a_live_fader() {
+    let wav_path = std::env::temp_dir().join(format!(
+        "dcs_live_fader_{}_{}.wav",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    write_stereo_wav_s16(&wav_path, 48_000, 4.0, 0.5);
+    let json = r#"{
+        "schemaVersion": "2.1", "id": "p", "name": "p",
+        "metadata": { "width": 320, "height": 180, "fps": 24 },
+        "timeline": {
+            "tracks": [{ "id": "t0", "order": 0, "outputBusId": "dx" }],
+            "audioBuses": [{ "id": "dx", "name": "Dialogue" }],
+            "items": [{ "id": "a0", "trackId": "t0", "from": 0, "durationInFrames": 96,
+                        "type": "audio", "mediaId": "m0" }]
+        }
+    }"#;
+    let plan = Project::parse(json).unwrap().audio().unwrap();
+    let files = HashMap::from([("m0".into(), wav_path.clone())]);
+    let out = AudioOutput::spawn_headless(Arc::new(plan), files);
+    out.play_from_frame(0);
+    thread::sleep(Duration::from_millis(700));
+    let t = out.telemetry();
+    let ids: Vec<&str> = t.strips.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(ids, ["t0", "dx"]);
+    assert!(t.strips[0].meter.peak_l > 0.4, "{t:?}");
+    assert!(t.strips[1].meter.peak_l > 0.4, "the bus carries the track");
+    // A 0.5 sine at 440 Hz on both channels: about -6.7 LUFS.
+    assert!(
+        (-8.0..-5.5).contains(&t.loudness.momentary),
+        "momentary {}",
+        t.loudness.momentary
+    );
+    assert_eq!(t.output_rate, 0, "headless has no device");
+
+    out.set_live("t0", Some(-20.0), None);
+    thread::sleep(Duration::from_millis(250));
+    let moved = out.telemetry();
+    assert!(
+        moved.strips[0].meter.peak_l < 0.08,
+        "the live fader at -20 dB: {:?}",
+        moved.strips[0].meter
+    );
+
+    // Released without a committing plan: the strip goes back to its own 0 dB after the latch.
+    out.release_live("t0");
+    thread::sleep(Duration::from_millis(900));
+    let back = out.telemetry();
+    assert!(
+        back.strips[0].meter.peak_l > 0.4,
+        "{:?}",
+        back.strips[0].meter
+    );
+
+    out.pause();
+    thread::sleep(Duration::from_millis(40));
+    let paused = out.telemetry();
+    assert_eq!(paused.strips[0].meter.peak_l, 0.0);
+    assert!(
+        paused.loudness.integrated.is_finite(),
+        "the integrated loudness stays"
+    );
+    assert_eq!(paused.underruns, 0);
+
+    drop(out);
+    let _ = fs::remove_file(&wav_path);
+}

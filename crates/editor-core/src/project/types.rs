@@ -1,3 +1,4 @@
+use crate::audio::mixer::{AudioBus, Routing};
 use crate::audio_dsp::{AudioDuckingSettings, AudioEqSettings};
 use crate::effects::Effect;
 use crate::graph::Binding;
@@ -43,6 +44,8 @@ pub struct Timeline {
     pub(crate) adjustments: Vec<AdjustmentLayer>,
     pub(crate) audio: Vec<AudioItem>,
     pub(crate) last_end: i64,
+    /// Submix buses; only the root timeline routes through buses.
+    pub(crate) audio_buses: Vec<AudioBus>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -65,6 +68,9 @@ pub(crate) struct AudioItem {
     pub eq: Option<AudioEqSettings>,
     pub ducking: Option<AudioDuckingSettings>,
     pub metadata: Option<MetadataValue>,
+    /// The source channels this item plays (0-based, in decoded order): one for a mono item, two for a
+    /// stereo pair. `None` plays the source downmixed to stereo.
+    pub channel_map: Option<Vec<u16>>,
 }
 
 #[derive(Debug)]
@@ -110,6 +116,8 @@ pub struct EmbeddedAudio {
     pub source_fps: Option<f64>,
     pub eq: Option<AudioEqSettings>,
     pub ducking: Option<AudioDuckingSettings>,
+    /// As [`AudioItem::channel_map`].
+    pub channel_map: Option<Vec<u16>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -257,6 +265,9 @@ pub(crate) struct Track {
     pub solo: bool,
     pub muted: bool,
     pub volume: f64,
+    /// Pan, output, sends and automation; read on root tracks only (a nested composition plays through
+    /// the root track that holds it).
+    pub routing: Routing,
 }
 
 #[derive(Debug, Clone, PartialEq)]

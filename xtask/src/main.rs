@@ -46,6 +46,19 @@ fn has_cargo_nextest(cargo: &str, path: &std::ffi::OsStr) -> bool {
         .is_ok_and(|status| status.success())
 }
 
+/// The `editor` binary this run just built. Without it the MCP tests take the first binary they find, release
+/// before debug, and a stale release build left in the checkout answers with an old command catalog.
+fn built_editor_cli(root: &Path) -> PathBuf {
+    let target = match std::env::var_os("CARGO_TARGET_DIR").map(PathBuf::from) {
+        Some(dir) if dir.is_absolute() => dir,
+        Some(dir) => root.join(dir),
+        None => root.join("target"),
+    };
+    target
+        .join("debug")
+        .join(format!("editor{}", std::env::consts::EXE_SUFFIX))
+}
+
 fn npm_cmd(
     desktop: &Path,
     path: &std::ffi::OsStr,
@@ -208,12 +221,13 @@ fn verify() -> ExitCode {
 
     if let Err(err) = run_captured(
         "mcp-server tests (desktop/packages/mcp-server)",
-        &mut npm_cmd(
+        npm_cmd(
             &desktop,
             &path,
             &extra_envs,
             &["--prefix", "packages/mcp-server", "test"],
-        ),
+        )
+        .env("EDITOR_CLI_BIN", built_editor_cli(&root)),
     ) {
         eprintln!("{err}");
         return ExitCode::FAILURE;
