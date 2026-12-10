@@ -1,4 +1,6 @@
+import type { SubtitleCue } from '@editor/host-bridge'
 import { i18n } from '@/i18n'
+import { serializeSrt } from '@/shared/utils/subtitles'
 import { getDesktopBridge } from '@/studio/desktop/bridge'
 import { openDestination, type ExportOutputDestination } from './writable'
 import type { ExportFileBridge } from './wire'
@@ -29,7 +31,8 @@ export interface ExportDestination {
   readonly output: ExportOutputDestination
   readonly label: string
   readonly nativePath: string | null
-  commit(sidecar?: { readonly content: string }): Promise<number | null>
+  /** Finishes the file; `sidecar`'s cues go into a subtitle file beside it. */
+  commit(sidecar?: { readonly cues: readonly SubtitleCue[] }): Promise<number | null>
   discard(): Promise<void>
 }
 
@@ -65,7 +68,12 @@ export async function chooseExportDestination(request: {
         output: { kind: 'desktop-file', id: chosen },
         label: chosen,
         nativePath: chosen,
-        commit: async () => {
+        commit: async (sidecar) => {
+          if (sidecar !== undefined) {
+            const captions = window.editorHost?.captions
+            if (!captions) throw new Error('Writing the subtitle file needs the desktop engine')
+            await captions.writeBeside(sidecar.cues, chosen)
+          }
           const stats = await window.editorHost?.files?.statPaths([chosen])
           return stats?.[chosen]?.size ?? null
         },
@@ -104,7 +112,10 @@ async function chooseInDesktopShell(
       label: path,
       nativePath: native === true ? path : null,
       commit: async (sidecar) => {
-        const committed = await shell.commit({ id, sidecar })
+        const committed = await shell.commit({
+          id,
+          ...(sidecar !== undefined ? { sidecar: { content: serializeSrt(sidecar.cues) } } : {}),
+        })
         if (!committed.ok) throw new Error(committed.message)
         return committed.value.size
       },
@@ -136,7 +147,9 @@ async function chooseWithSavePicker(
       label: handle.name,
       nativePath: null,
       commit: (sidecar) => {
-        if (sidecar !== undefined) downloadText(`${handle.name.replace(/\.[^.]+$/, '')}.srt`, sidecar.content)
+        if (sidecar !== undefined) {
+          downloadText(`${handle.name.replace(/\.[^.]+$/, '')}.srt`, serializeSrt(sidecar.cues))
+        }
         return Promise.resolve(null)
       },
       discard: () => Promise.resolve(),

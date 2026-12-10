@@ -111,6 +111,7 @@ export const AI_PAUSES_CHANNEL = 'editor:ai:pauses'
 export const CAPTIONS_OPEN_FILE_CHANNEL = 'editor:captions:openFile'
 export const CAPTIONS_FOR_TIMELINE_CHANNEL = 'editor:captions:forTimeline'
 export const CAPTIONS_SAVE_FILE_CHANNEL = 'editor:captions:saveFile'
+export const CAPTIONS_WRITE_BESIDE_CHANNEL = 'editor:captions:writeBeside'
 
 export const MEDIA_PROBE_CHANNEL = 'editor:media:probe'
 export const MEDIA_THUMBNAIL_CHANNEL = 'editor:media:extractThumbnail'

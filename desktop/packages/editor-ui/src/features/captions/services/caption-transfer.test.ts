@@ -63,6 +63,7 @@ function fakeCaptions(overrides: Partial<CaptionsBridge> = {}): CaptionsBridge {
     openFile: vi.fn(async () => null),
     forTimeline: vi.fn(async () => [{ start: 2, end: 2.4, text: 'hello there' }]),
     saveFile: vi.fn(async () => '/Volumes/SSD/out.vtt'),
+    writeBeside: vi.fn(async () => '/Volumes/SSD/out.srt'),
     ...overrides,
   }
   const g = globalThis as unknown as TestWindow

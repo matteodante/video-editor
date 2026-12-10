@@ -6,7 +6,7 @@ Dual-licensed (`AGPL-3.0-or-later` / Commercial) native desktop video editor (`C
 
 - `crates/`: Rust engine workspace (`editor-types`, `editor-core`, `editor-media`, `editor-text`, `editor-lottie`, `editor-vision`, `editor-gpu`, `editor-engine`, `editor-bridge`, `editor-cli`, `editor-addon`, `editor-ffmpeg-sys`, `editor-color`)
 - `desktop/packages/editor-ui/`: React + TypeScript UI (thin projection over Rust `Session`), Zustand view stores, 10-locale i18n
-- `desktop/packages/electron-main/`: Electron shell (`SurfaceTable`, isolated `utilityProcess` engine host; `ai-host.ts` adapts the engine's transcription, the user-started model downloads and SRT/WebVTT/ASS file dialogs to `AiBridge`/`CaptionsBridge`)
+- `desktop/packages/electron-main/`: Electron shell (`SurfaceTable`, isolated `utilityProcess` engine host; `ai-host.ts` adapts the engine's transcription, the user-started model downloads, SRT/WebVTT/ASS file dialogs and an export's sidecar `.srt` (written beside the video, never over an existing file) to `AiBridge`/`CaptionsBridge`)
 - `desktop/packages/mcp-server/`: English-only 7-tool MCP stdio server (`catalog`, `search`, `probe`, `beats`, `run`, `frame`, `export`)
 - `desktop/apps/standalone/`: Standalone desktop app shell and packagers
 - `scripts/`: Vendored LGPL FFmpeg builders (`build-ffmpeg-shared.sh`, `build-ffmpeg-shared-win.sh`; codec library pins in `ffmpeg-codec-libs.sh`), static OpenColorIO builders for `editor-color` (`build-ocio-static.sh`, `build-ocio-static-win.sh`; pins in `ocio-libs.sh`), the pinned ONNX Runtime fetcher for `editor-vision` (`fetch-onnxruntime.sh`), `fetch-dxc.sh`, the CLI transcript-cut check (`check-transcript-cuts.mjs`), benchmarks

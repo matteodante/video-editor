@@ -1,25 +1,49 @@
-import type { SubtitleExportMode } from '@/types/export'
+import type { SubtitleCue } from '@editor/host-bridge'
+import type { CompositionInputProps, SubtitleExportMode } from '@/types/export'
 import type { TimelineItem } from '@/types/timeline'
+import { buildSubtitleCues } from '@/infrastructure/export/embedded-subtitle-export'
 
 /** The subtitle modes an export offers, the same for every container. */
 export const SUBTITLE_EXPORT_MODES: readonly SubtitleExportMode[] = ['off', 'burn', 'sidecar']
 
-/** Whether `mode` leaves the transcript captions out of the picture (no captions, or a separate file). */
-export function omitsTranscriptSubtitlesFromVideo(mode: SubtitleExportMode | undefined): boolean {
-  return mode === 'off' || mode === 'sidecar'
+/** What an export does with the timeline's subtitle items (generated captions and imported files alike). */
+export interface SubtitleExportPlan {
+  /** Leave every subtitle item out of the picture. */
+  readonly omitFromVideo: boolean
+  /** The cues to write beside the video, in export seconds; `null` when no file is written. */
+  readonly sidecarCues: readonly SubtitleCue[] | null
 }
 
-/** The items of a serialized timeline without the subtitle items made from transcripts. */
-export function withoutTranscriptSubtitleItems(items: readonly unknown[]): unknown[] {
-  return items.filter((item) => {
-    const candidate = item as { type?: unknown; source?: { type?: unknown } }
-    return !(candidate.type === 'subtitle' && candidate.source?.type === 'transcript')
-  })
+/**
+ * The subtitle `mode` applied to `composition`: `off` burns nothing and writes nothing, `burn` (the default) burns
+ * the captions in, `sidecar` writes them beside the video and burns nothing. A mode that keeps them out of the
+ * picture also removes them from `composition`, so a render from it draws none.
+ */
+export function prepareSubtitleExport(
+  mode: SubtitleExportMode | undefined,
+  composition: CompositionInputProps,
+): SubtitleExportPlan {
+  if (mode === undefined || mode === 'burn') return { omitFromVideo: false, sidecarCues: null }
+  const cues = mode === 'sidecar' ? buildSubtitleCues(composition) : []
+  composition.tracks = composition.tracks.map((track) =>
+    track.items ? { ...track, items: track.items.filter((item) => item.type !== 'subtitle') } : track,
+  )
+  return { omitFromVideo: true, sidecarCues: cues.length > 0 ? cues : null }
 }
 
-/** The sidecar subtitle file of the video at `videoPath`: the same name with `.srt`. */
-export function sidecarPathFor(videoPath: string): string {
-  return `${videoPath.replace(/\.[^./]+$/, '')}.srt`
+/** The items of a serialized timeline without its subtitle items. */
+export function withoutSubtitleItems(items: readonly unknown[]): unknown[] {
+  return items.filter((item) => (item as { type?: unknown }).type !== 'subtitle')
+}
+
+/**
+ * Writes `cues` with the engine's SRT writer beside the video at absolute `videoPath`, never replacing an existing
+ * file; returns the path written.
+ */
+export async function writeSubtitleSidecar(cues: readonly SubtitleCue[], videoPath: string | undefined): Promise<string> {
+  const captions = typeof window !== 'undefined' ? window.editorHost?.captions : undefined
+  if (!captions || videoPath === undefined) throw new Error('Writing the subtitle file needs the desktop engine')
+  return captions.writeBeside(cues, videoPath)
 }
 
 function hasTranscriptCaptionTrack(item: TimelineItem): boolean {
@@ -30,13 +54,14 @@ function hasTranscriptCaptionTrack(item: TimelineItem): boolean {
   return captions?.enabled === true && captions.type === 'transcript'
 }
 
-function isTranscriptFromLiveClip(item: TimelineItem, reversedClipIds: Set<string>): boolean {
+function isLiveSubtitle(item: TimelineItem, reversedClipIds: Set<string>): boolean {
   if (item.type !== 'subtitle') return false
-  if (item.source.type !== 'transcript') return false
+  if (item.source.type !== 'transcript') return true
 
   return !reversedClipIds.has(item.source.clipId)
 }
 
+/** Whether the export has subtitles its subtitle mode governs: subtitle items of any source, or clip captions. */
 export function detectTranscriptSubtitles(items: TimelineItem[]): boolean {
   const reversedClipIds = new Set(
     items
@@ -48,7 +73,7 @@ export function detectTranscriptSubtitles(items: TimelineItem[]): boolean {
 
   return items.some((item) =>
     item.type === 'subtitle'
-      ? isTranscriptFromLiveClip(item, reversedClipIds)
+      ? isLiveSubtitle(item, reversedClipIds)
       : hasTranscriptCaptionTrack(item),
   )
 }

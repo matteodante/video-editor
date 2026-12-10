@@ -27,6 +27,7 @@ import {
   CAPTIONS_FOR_TIMELINE_CHANNEL,
   CAPTIONS_OPEN_FILE_CHANNEL,
   CAPTIONS_SAVE_FILE_CHANNEL,
+  CAPTIONS_WRITE_BESIDE_CHANNEL,
   type KeyedProgressEvent,
 } from './channels'
 import type { EngineHost } from './engine-host'
@@ -327,4 +328,29 @@ export function registerCaptionsIpc(options: {
       return filePath
     },
   )
+  ipcMain.handle(
+    CAPTIONS_WRITE_BESIDE_CHANNEL,
+    async (_e, cues: readonly SubtitleCue[], videoPath: string): Promise<string> => {
+      if (typeof videoPath !== 'string' || !path.isAbsolute(videoPath)) {
+        throw new Error('the video path of a subtitle file must be absolute')
+      }
+      return writeNewFileBeside(videoPath, '.srt', await requireHost(getHost).subtitlesWrite(cues, 'srt'))
+    },
+  )
+}
+
+/** Creates `<video name><extension>` beside `videoPath`, or `<video name> (n)<extension>` when that exists. */
+async function writeNewFileBeside(videoPath: string, extension: string, text: string): Promise<string> {
+  const parsed = path.parse(videoPath)
+  const base = path.join(parsed.dir, parsed.name)
+  for (let n = 1; n < 1000; n++) {
+    const candidate = n === 1 ? `${base}${extension}` : `${base} (${n})${extension}`
+    try {
+      await fs.writeFile(candidate, text, { encoding: 'utf8', flag: 'wx' })
+      return candidate
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    }
+  }
+  throw new Error(`no free subtitle file name beside ${videoPath}`)
 }

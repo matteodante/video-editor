@@ -20,6 +20,7 @@ import {
   AI_TRANSCRIBE_PROGRESS_CHANNEL,
   CAPTIONS_OPEN_FILE_CHANNEL,
   CAPTIONS_SAVE_FILE_CHANNEL,
+  CAPTIONS_WRITE_BESIDE_CHANNEL,
 } from './channels'
 import type { EngineHost, VisionModelInfo } from './engine-host'
 
@@ -468,5 +469,29 @@ describe('registerCaptionsIpc', () => {
     expect(await ipc.invoke(CAPTIONS_SAVE_FILE_CHANNEL, [{ start: 0, end: 1, text: 'a' }], 'srt')).toBe(file)
     expect(await fs.readFile(file, 'utf8')).toBe('srt:1')
     await expect(ipc.invoke(CAPTIONS_SAVE_FILE_CHANNEL, [], 'txt')).rejects.toThrow('unsupported subtitle format')
+  })
+
+  it('writes the engine\'s SRT beside a video and never replaces an existing file', async () => {
+    const dir = path.join(tmp, 'beside')
+    await fs.mkdir(dir, { recursive: true })
+    await fs.writeFile(path.join(dir, 'cut.srt'), 'kept')
+    const written: Array<{ count: number; format: string }> = []
+    const ipc = register({
+      subtitlesWrite: async (cues, format) => {
+        written.push({ count: cues.length, format })
+        return `engine ${format} ${cues.map((c) => c.text).join('|')}`
+      },
+    })
+    const cues = [{ start: 0, end: 1, text: 'a' }, { start: 1, end: 2, text: 'b' }]
+
+    const first = await ipc.invoke(CAPTIONS_WRITE_BESIDE_CHANNEL, cues, path.join(dir, 'cut.mp4'))
+    const second = await ipc.invoke(CAPTIONS_WRITE_BESIDE_CHANNEL, cues, path.join(dir, 'cut.mov'))
+
+    expect(first).toBe(path.join(dir, 'cut (2).srt'))
+    expect(second).toBe(path.join(dir, 'cut (3).srt'))
+    expect(await fs.readFile(path.join(dir, 'cut.srt'), 'utf8')).toBe('kept')
+    expect(await fs.readFile(first as string, 'utf8')).toBe('engine srt a|b')
+    expect(written).toEqual([{ count: 2, format: 'srt' }, { count: 2, format: 'srt' }])
+    await expect(ipc.invoke(CAPTIONS_WRITE_BESIDE_CHANNEL, cues, 'relative/cut.mp4')).rejects.toThrow('must be absolute')
   })
 })

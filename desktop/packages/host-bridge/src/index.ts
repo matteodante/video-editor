@@ -198,6 +198,11 @@ export interface CaptionsBridge {
   ): Promise<readonly SubtitleCue[]>
   /** Asks where to save, writes the cues in `format`, and returns the path; `null` when the user cancels. */
   saveFile(cues: readonly SubtitleCue[], format: SubtitleFileFormat, defaultName?: string): Promise<string | null>
+  /**
+   * Writes the cues as SRT beside the video at absolute `videoPath`: `<name>.srt`, or `<name> (2).srt` and so on when
+   * that file exists (an existing file is never replaced). Returns the path written.
+   */
+  writeBeside(cues: readonly SubtitleCue[], videoPath: string): Promise<string>
 }
 
 export interface SmoothingParameterSpec {

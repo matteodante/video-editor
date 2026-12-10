@@ -5,13 +5,16 @@ export interface SubtitleCue {
   text: string
 }
 
-/** SRT text for the export's sidecar file, which needs a string rather than a saved file. */
-export function serializeSrt(cues: readonly SubtitleCue[]): string {
+/**
+ * SRT text for a subtitle file an export writes where no engine runs (a browser download, an export shell that
+ * takes the text); the desktop app writes it with the engine's writer.
+ */
+export function serializeSrt(cues: readonly { start: number; end: number; text: string }[]): string {
   return normalizeCuesForExport(cues)
     .map((cue, index) =>
       [
         String(index + 1),
-        `${formatSrtTimestamp(cue.startSeconds)} --> ${formatSrtTimestamp(cue.endSeconds)}`,
+        `${formatSrtTimestamp(cue.start)} --> ${formatSrtTimestamp(cue.end)}`,
         cue.text,
       ].join('\n'),
     )
@@ -29,11 +32,13 @@ function formatSrtTimestamp(seconds: number): string {
   return `${pad2(h)}:${pad2(m)}:${pad2(s)},${String(ms).padStart(3, '0')}`
 }
 
-function normalizeCuesForExport(cues: readonly SubtitleCue[]): SubtitleCue[] {
+function normalizeCuesForExport(
+  cues: readonly { start: number; end: number; text: string }[],
+): { start: number; end: number; text: string }[] {
   return cues
-    .filter((cue) => cue.text.trim().length > 0 && cue.endSeconds > cue.startSeconds)
+    .filter((cue) => cue.text.trim().length > 0 && cue.end > cue.start)
     .map((cue) => ({ ...cue, text: cue.text.trim() }))
-    .sort((a, b) => a.startSeconds - b.startSeconds)
+    .sort((a, b) => a.start - b.start)
 }
 
 function pad2(value: number): string {

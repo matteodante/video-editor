@@ -73,6 +73,7 @@ import {
   CAPTIONS_FOR_TIMELINE_CHANNEL,
   CAPTIONS_OPEN_FILE_CHANNEL,
   CAPTIONS_SAVE_FILE_CHANNEL,
+  CAPTIONS_WRITE_BESIDE_CHANNEL,
   type AudioMonitorCommand,
   type KeyedProgressEvent,
   type MixerLiveCommand,
@@ -753,6 +754,8 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
         ipcRenderer.invoke(CAPTIONS_FOR_TIMELINE_CHANNEL, transcripts) as Promise<readonly SubtitleCue[]>,
       saveFile: (cues: readonly SubtitleCue[], format: SubtitleFileFormat, defaultName?: string) =>
         ipcRenderer.invoke(CAPTIONS_SAVE_FILE_CHANNEL, cues, format, defaultName) as Promise<string | null>,
+      writeBeside: (cues: readonly SubtitleCue[], videoPath: string) =>
+        ipcRenderer.invoke(CAPTIONS_WRITE_BESIDE_CHANNEL, cues, videoPath) as Promise<string>,
     },
     diagnostics: {
       record(kind, value) {
