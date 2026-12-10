@@ -8,7 +8,6 @@
       "videoPatchDisabled": "Attiva la traccia di destinazione V della sorgente per modificare questa sorgente",
       "noTargets": "Impossibile determinare le tracce di destinazione della sorgente",
       "lockedTarget": "La traccia di destinazione {{name}} è bloccata",
-      "lottieUnsupported": "Le modifiche con inserimento e sovrascrittura non supportano ancora le animazioni Lottie",
       "fitToFillNeedsRecordRange": "Adatta per riempire richiede un punto In e un punto Out nella timeline",
       "insertApplied": "Modifica con inserimento applicata",
       "overwriteApplied": "Modifica con sovrascrittura applicata",

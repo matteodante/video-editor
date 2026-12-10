@@ -8,7 +8,6 @@
       "videoPatchDisabled": "Bu kaynağı düzenlemek için kaynağın V hedef parçasını etkinleştirin",
       "noTargets": "Kaynağın hedef parçaları belirlenemedi",
       "lockedTarget": "{{name}} hedef parçası kilitli",
-      "lottieUnsupported": "Ekleme ve üzerine yazma düzenlemeleri henüz Lottie animasyonlarını desteklemiyor",
       "fitToFillNeedsRecordRange": "Aralığa sığdırmak için zaman çizelgesinde bir giriş ve bir çıkış noktası gerekir",
       "insertApplied": "Ekleme düzenlemesi uygulandı",
       "overwriteApplied": "Üzerine yazma düzenlemesi uygulandı",

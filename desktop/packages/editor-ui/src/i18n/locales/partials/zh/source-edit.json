@@ -8,7 +8,6 @@
       "videoPatchDisabled": "要编辑此源，请启用源的 V 目标轨道",
       "noTargets": "无法确定源的目标轨道",
       "lockedTarget": "目标轨道 {{name}} 已锁定",
-      "lottieUnsupported": "插入编辑和覆盖编辑暂不支持 Lottie 动画",
       "fitToFillNeedsRecordRange": "适配填充需要时间线的入点和出点",
       "insertApplied": "已应用插入编辑",
       "overwriteApplied": "已应用覆盖编辑",

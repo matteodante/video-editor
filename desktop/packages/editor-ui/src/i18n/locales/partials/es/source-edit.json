@@ -8,7 +8,6 @@
       "videoPatchDisabled": "Activa la pista de destino V de la fuente para editar esta fuente",
       "noTargets": "No se pudieron determinar las pistas de destino de la fuente",
       "lockedTarget": "La pista de destino {{name}} está bloqueada",
-      "lottieUnsupported": "Las ediciones de inserción y sobrescritura aún no admiten animaciones Lottie",
       "fitToFillNeedsRecordRange": "Ajustar para rellenar necesita un punto de entrada y uno de salida en la línea de tiempo",
       "insertApplied": "Edición de inserción aplicada",
       "overwriteApplied": "Edición de sobrescritura aplicada",

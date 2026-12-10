@@ -8,7 +8,6 @@
       "videoPatchDisabled": "Aktiviere die V-Zielspur der Quelle, um diese Quelle zu bearbeiten",
       "noTargets": "Die Zielspuren der Quelle konnten nicht ermittelt werden",
       "lockedTarget": "Die Zielspur {{name}} ist gesperrt",
-      "lottieUnsupported": "Einfüge- und Überschreibbearbeitungen unterstützen noch keine Lottie-Animationen",
       "fitToFillNeedsRecordRange": "„An Bereich anpassen“ braucht einen In- und einen Out-Punkt in der Timeline",
       "insertApplied": "Einfügebearbeitung ausgeführt",
       "overwriteApplied": "Überschreibbearbeitung ausgeführt",
