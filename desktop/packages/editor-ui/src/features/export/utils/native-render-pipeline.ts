@@ -20,6 +20,7 @@ import {
 } from '../deps/timeline'
 import { useProjectStore } from '../deps/projects'
 import { useMediaLibraryStore } from '../deps/media-library'
+import { withoutTranscriptSubtitleItems } from './export-subtitles'
 import {
   getAudioBitrateForQuality,
   getDefaultAudioCodec,
@@ -135,6 +136,8 @@ export async function resolveClientSettings(
 export function buildNativeProjectPayload(range?: {
   inPoint?: number | null
   outPoint?: number | null
+  /** Leaves out the subtitle items made from transcripts (the captions the export's subtitle mode governs). */
+  omitTranscriptSubtitles?: boolean
 }): NativeProjectPayload {
   const currentProject = useProjectStore.getState().currentProject
   if (!currentProject) {
@@ -157,6 +160,14 @@ export function buildNativeProjectPayload(range?: {
         ? { ...comp, keyframes: uiKeyframesToCanonical21(comp.keyframes) }
         : comp,
     )
+  }
+  if (range?.omitTranscriptSubtitles) {
+    if (Array.isArray(timeline.items)) timeline.items = withoutTranscriptSubtitleItems(timeline.items)
+    if (Array.isArray(timeline.compositions)) {
+      timeline.compositions = (timeline.compositions as Array<Record<string, unknown>>).map((comp) =>
+        Array.isArray(comp.items) ? { ...comp, items: withoutTranscriptSubtitleItems(comp.items) } : comp,
+      )
+    }
   }
   delete timeline.currentFrame
   delete timeline.zoomLevel

@@ -263,25 +263,10 @@ export function registerWorkspaceIpc(options: {
 
   ipcMain.handle(
     FILES_PICK_SAVE_CHANNEL,
-    async (
+    (
       _e,
       saveOpts?: { readonly defaultPath?: string; readonly filters?: readonly NativeSaveFileFilter[] },
-    ): Promise<string | null> => {
-      const overridePath = process.env.EDITOR_SAVE_DIALOG_PATH?.trim()
-      if (overridePath) {
-        return path.resolve(overridePath)
-      }
-      const win = getWindow()
-      const dialogOpts = {
-        defaultPath: saveOpts?.defaultPath,
-        filters: saveOpts?.filters?.map((f) => ({ name: f.name, extensions: [...f.extensions] })),
-      }
-      const res = win
-        ? await dialog.showSaveDialog(win, dialogOpts)
-        : await dialog.showSaveDialog(dialogOpts)
-      if (res.canceled || !res.filePath) return null
-      return path.resolve(res.filePath)
-    },
+    ): Promise<string | null> => pickSavePath(dialog, getWindow(), saveOpts),
   )
 
   ipcMain.handle(FILES_STAT_PATHS_CHANNEL, (_e, paths: readonly string[]) =>
@@ -295,6 +280,44 @@ export function registerWorkspaceIpc(options: {
   ipcMain.handle(FILES_MEDIA_URL_CHANNEL, (_e, absPath: string) =>
     workspaceFs.mediaUrlForPath(absPath),
   )
+}
+
+/** Asks where to save; `EDITOR_SAVE_DIALOG_PATH` answers without a dialog (automation). `null` when cancelled. */
+export async function pickSavePath(
+  dialog: Dialog,
+  win: BrowserWindow | null,
+  saveOpts?: { readonly defaultPath?: string; readonly filters?: readonly NativeSaveFileFilter[] },
+): Promise<string | null> {
+  const overridePath = process.env.EDITOR_SAVE_DIALOG_PATH?.trim()
+  if (overridePath) {
+    return path.resolve(overridePath)
+  }
+  const dialogOpts = {
+    defaultPath: saveOpts?.defaultPath,
+    filters: saveOpts?.filters?.map((f) => ({ name: f.name, extensions: [...f.extensions] })),
+  }
+  const res = win ? await dialog.showSaveDialog(win, dialogOpts) : await dialog.showSaveDialog(dialogOpts)
+  if (res.canceled || !res.filePath) return null
+  return path.resolve(res.filePath)
+}
+
+/** Asks for one file; `EDITOR_OPEN_DIALOG_PATH` answers without a dialog (automation). `null` when cancelled. */
+export async function pickOpenPath(
+  dialog: Dialog,
+  win: BrowserWindow | null,
+  filters: readonly NativeSaveFileFilter[],
+): Promise<string | null> {
+  const overridePath = process.env.EDITOR_OPEN_DIALOG_PATH?.trim()
+  if (overridePath) {
+    return path.resolve(overridePath)
+  }
+  const dialogOpts = {
+    properties: ['openFile' as const],
+    filters: filters.map((f) => ({ name: f.name, extensions: [...f.extensions] })),
+  }
+  const res = win ? await dialog.showOpenDialog(win, dialogOpts) : await dialog.showOpenDialog(dialogOpts)
+  if (res.canceled || res.filePaths.length === 0) return null
+  return path.resolve(res.filePaths[0]!)
 }
 
 function sanitizeCacheId(mediaId: string): string {

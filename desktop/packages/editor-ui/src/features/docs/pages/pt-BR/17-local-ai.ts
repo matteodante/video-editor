@@ -74,8 +74,8 @@ const page = {
           kind: 'list',
           items: [
             'A transcrição fica na biblioteca de mídia e no fluxo de Transcrição, separada da aba IA.',
-            'O **Parakeet** é o mecanismo padrão, rápido, e cobre muitos idiomas europeus.',
-            'Os modelos Whisper (Tiny, Base, Small, Large v3 Turbo) também estão disponíveis, e o Editor recorre ao Whisper quando necessário.',
+            'A transcrição roda neste computador com o **Whisper Base** (cerca de 290 MB); nenhum áudio sai da sua máquina.',
+            'O modelo é baixado uma única vez, só depois que você clica em **Baixar** no aviso, e é conferido pelo SHA-256 antes do uso. Se uma transcrição precisar de mais memória do que pode ser reservada, um aviso informa isso e oferece **Transcrever mesmo assim**.',
           ],
         },
         {

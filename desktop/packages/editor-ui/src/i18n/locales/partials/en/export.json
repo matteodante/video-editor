@@ -114,11 +114,9 @@
         "off": "Off",
         "burn": "Burn in",
         "sidecar": "Sidecar .srt",
-        "embedded": "Embedded track",
         "offDescription": "No captions in the exported video.",
         "burnDescription": "Captions are drawn into the video — visible in every player.",
-        "sidecarDescription": "Clean video plus a separate .srt subtitle file.",
-        "embeddedDescription": "A soft, toggleable subtitle track (WebM/MKV)."
+        "sidecarDescription": "Clean video plus a separate .srt subtitle file."
       },
       "subtitles": "Subtitles",
       "video": "Video",

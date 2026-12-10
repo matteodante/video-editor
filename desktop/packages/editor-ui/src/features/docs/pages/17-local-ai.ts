@@ -74,8 +74,8 @@ const page = {
           kind: 'list',
           items: [
             'Transcription lives in the Media library and Transcript workflow, separate from the AI tab.',
-            '**Parakeet** is the fast default engine and covers many European languages.',
-            'Whisper models (Tiny, Base, Small, Large v3 Turbo) are also available, and Editor falls back to Whisper when needed.',
+            'Transcription runs on this computer with **Whisper Base** (about 290 MB); no audio leaves your machine.',
+            'The model downloads once, only after you click **Download** in the prompt, and is checked against its SHA-256 before use. If a transcription needs more memory than can be set aside, a prompt says so and offers **Transcribe anyway**.',
           ],
         },
         {

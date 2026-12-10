@@ -42,7 +42,6 @@ const page = {
           rows: [
             ['Conteneurs vidéo', 'MP4, MOV, WebM, MKV'],
             ['Audio seul', 'MP3, AAC, WAV'],
-            ['Piste de sous-titres désactivable', 'WebM, MKV'],
           ],
         },
         {
@@ -57,7 +56,7 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'Quand une exportation vidéo dispose d’une transcription, la commande **Sous-titres** choisit la façon dont les légendes sont incluses. Les options s’adaptent au conteneur que vous avez choisi.',
+          text: 'Quand une exportation vidéo dispose d’une transcription, la commande **Sous-titres** choisit la façon dont les légendes sont incluses.',
         },
         {
           kind: 'table',
@@ -72,16 +71,7 @@ const page = {
               '**Fichier** `.srt`',
               'Une vidéo propre, plus un fichier de sous-titres `.srt` séparé, téléchargé en même temps.',
             ],
-            [
-              '**Piste intégrée**',
-              'Une piste de sous-titres désactivable, transportée à l’intérieur du conteneur.',
-            ],
           ],
-        },
-        {
-          kind: 'note',
-          tone: 'info',
-          text: 'L’option de piste intégrée n’apparaît que pour `WebM` et `MKV`. Avec `MP4` et `MOV`, choisissez l’incrustation ou un fichier séparé, ou changez de conteneur pour obtenir une piste désactivable.',
         },
         {
           kind: 'note',

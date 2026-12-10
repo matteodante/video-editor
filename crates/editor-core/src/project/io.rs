@@ -822,6 +822,43 @@ fn hex_colour_alpha(text: &str) -> Option<[u8; 4]> {
     }
 }
 
+/// `#rrggbb`, `#rrggbbaa`, or the CSS `rgb(r, g, b)` / `rgba(r, g, b, a)` the editor's caption styles write
+/// (channels 0 to 255, alpha 0 to 1).
+fn css_colour_alpha(text: &str) -> Option<[u8; 4]> {
+    let text = text.trim();
+    if text.starts_with('#') {
+        return hex_colour_alpha(text);
+    }
+    let args = text
+        .strip_prefix("rgba(")
+        .or_else(|| text.strip_prefix("rgb("))?
+        .strip_suffix(')')?;
+    let parts: Vec<&str> = args.split(',').map(str::trim).collect();
+    let channel = |p: &str| -> Option<u8> {
+        let v: f64 = p.parse().ok()?;
+        (0.0..=255.0).contains(&v).then(|| v.round() as u8)
+    };
+    let alpha = match parts.get(3) {
+        None => 255,
+        Some(p) => {
+            let v: f64 = p.parse().ok()?;
+            if !(0.0..=1.0).contains(&v) {
+                return None;
+            }
+            (v * 255.0).round() as u8
+        }
+    };
+    if parts.len() > 4 {
+        return None;
+    }
+    Some([
+        channel(parts.first()?)?,
+        channel(parts.get(1)?)?,
+        channel(parts.get(2)?)?,
+        alpha,
+    ])
+}
+
 fn hex_colour(text: &str) -> Option<[u8; 3]> {
     let digits = text.strip_prefix('#')?;
     if digits.len() != 6 || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -2746,10 +2783,10 @@ fn text_style(
             let color = s
                 .get("color")
                 .and_then(Value::as_str)
-                .and_then(hex_colour_alpha)
+                .and_then(css_colour_alpha)
                 .ok_or_else(|| {
                     refuse(format!(
-                        "{what}: the shadow's colour is not #rrggbb or #rrggbbaa, which v2 does not read yet"
+                        "{what}: the shadow's colour is not #rrggbb, #rrggbbaa, rgb() or rgba(), which v2 does not read yet"
                     ))
                 })?;
             Some(TextShadow {
@@ -2927,7 +2964,14 @@ fn text_style(
         "middle" => VAlign::Middle,
         other => return Err(unknown("verticalAlign", other)),
     };
-    let background = colour("backgroundColor", [0, 0, 0])?;
+    let background = match map.get("backgroundColor") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(v.as_str().and_then(css_colour_alpha).ok_or_else(|| {
+            refuse(format!(
+                "{what}: `backgroundColor` {v} is not #rrggbb, #rrggbbaa, rgb() or rgba(), which v2 does not read yet"
+            ))
+        })?),
+    };
     let background_radius = number(map, "backgroundRadius", what)?
         .unwrap_or(0.0)
         .max(0.0);
@@ -5521,7 +5565,7 @@ fn layer_to_value(l: &Layer) -> Value {
                 m.insert("textMotion".into(), text_motion_to_value(motion));
             }
             if let Some(bg) = ts.background {
-                m.insert("backgroundColor".into(), Value::String(hex_rgb(bg)));
+                m.insert("backgroundColor".into(), Value::String(hex_rgba(bg)));
             }
             m.insert(
                 "textAlign".into(),
@@ -5643,7 +5687,7 @@ fn layer_to_value(l: &Layer) -> Value {
             m.insert("textPadding".into(), json!(sub.padding));
             m.insert("backgroundRadius".into(), json!(sub.background_radius));
             if let Some(bg) = sub.background {
-                m.insert("backgroundColor".into(), Value::String(hex_rgb(bg)));
+                m.insert("backgroundColor".into(), Value::String(hex_rgba(bg)));
             }
             m.insert(
                 "textAlign".into(),

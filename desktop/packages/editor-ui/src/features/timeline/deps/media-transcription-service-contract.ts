@@ -8,3 +8,7 @@ export {
   getPendingDefaultTranscriptionDownload,
   type PendingTranscriptionDownload,
 } from '@/studio/transcription/first-use-download'
+export {
+  transcriptionProgressLabel,
+  transcriptionProgressPercent,
+} from '@/features/media-library/transcription/transcription-messages'

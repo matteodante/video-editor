@@ -1168,6 +1168,62 @@ fn reads_a_text_s_shadow() {
 }
 
 #[test]
+fn reads_the_css_colours_caption_styles_write_and_writes_hex_back() {
+    // The caption presets give a translucent box and shadow as CSS `rgba()`.
+    let subtitle = r##"{"id": "cap", "trackId": "track-0", "from": 0, "durationInFrames": 48, "type": "subtitle",
+        "cues": [{"id": "c0", "startSeconds": 0, "endSeconds": 1, "text": "Hello"}],
+        "fontFamily": "Inter", "fontSize": 32, "color": "#ffffff", "backgroundColor": "rgba(0, 0, 0, 0.55)",
+        "textShadow": {"offsetX": 0, "offsetY": 3, "blur": 10, "color": "rgba(0, 0, 0, 0.75)"},
+        "transform": {"x": 0, "y": 0, "width": 200, "height": 60}}"##;
+    let opaque = TEXT.replace(r##""track-0""##, r##""track-1""##).replace(
+        r##""text": "Hi""##,
+        r##""text": "Hi", "backgroundColor": "rgb(17, 34, 51)""##,
+    );
+    let p = Project::parse(&project(&format!("{subtitle}, {opaque}"), "")).unwrap();
+    let layers = p.layers_at(0);
+    let Content::Subtitle(sub) = &layers.iter().find(|l| l.id == "cap").unwrap().content else {
+        panic!("a subtitle layer");
+    };
+    assert_eq!(sub.background, Some([0, 0, 0, 140]));
+    assert_eq!(sub.shadow.map(|s| s.color), Some([0, 0, 0, 191]));
+    let Content::Text(text) = &layers.iter().find(|l| l.id == "t").unwrap().content else {
+        panic!("a text layer");
+    };
+    assert_eq!(text.background, Some([17, 34, 51, 255]));
+
+    let json = p.to_json().unwrap();
+    for written in ["#0000008c", "#000000bf", "#112233"] {
+        assert!(json.contains(written), "{written}");
+    }
+    assert!(!json.contains("rgb"));
+    let reread = Project::parse(&json).unwrap();
+    assert_eq!(reread.layers_at(0).len(), 2);
+    assert!(reread.layers_at(0).iter().any(
+        |l| matches!(&l.content, Content::Subtitle(s) if s.background == Some([0, 0, 0, 140]))
+    ));
+
+    for bad in [
+        "rgba(0, 0, 0, 2)",
+        "rgb(300, 0, 0)",
+        "rgba(0, 0, 0, 0.5, 1)",
+        "rgb(0, 0)",
+        "black",
+    ] {
+        let item = TEXT.replace(
+            r##""text": "Hi""##,
+            &format!(r##""text": "Hi", "backgroundColor": "{bad}""##),
+        );
+        assert!(
+            Project::parse(&project(&item, ""))
+                .unwrap_err()
+                .0
+                .contains("backgroundColor"),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
 fn refuses_the_text_it_does_not_draw() {
     let cases = [
         (r##""fontSize": 32"##, r##""fontSize": 0"##, "is 0 px"),

@@ -32,7 +32,13 @@ export interface LocalModelCacheDefinition {
   description: string
   cacheName: string
   matchPathFragments?: string[]
+  /** A browser copy only earlier versions downloaded; listed while it still takes space, so it can be cleared. */
+  legacy?: boolean
 }
+
+/** The `cacheName` of the speech models the native engine keeps on disk. */
+export const NATIVE_MODEL_CACHE_NAME = 'native-disk'
+const NATIVE_MODEL_ID_PREFIX = 'native:'
 
 export interface LocalModelCacheSummary extends LocalModelCacheDefinition {
   supported: boolean
@@ -71,9 +77,10 @@ export const LOCAL_MODEL_CACHE_DEFINITIONS: LocalModelCacheDefinition[] = [
   {
     id: 'whisper',
     label: 'Whisper',
-    description: 'Whisper ONNX model files and tokenizers.',
+    description: 'Whisper ONNX files the browser transcription of earlier versions downloaded.',
     cacheName: TRANSFORMERS_CACHE_NAME,
     matchPathFragments: WHISPER_CACHE_MATCH_FRAGMENTS,
+    legacy: true,
   },
   ...SCENE_VERIFICATION_MODEL_CACHE_DEFINITIONS,
   ...MUSICGEN_MODEL_CACHE_DEFINITIONS,
@@ -87,9 +94,10 @@ export const LOCAL_MODEL_CACHE_DEFINITIONS: LocalModelCacheDefinition[] = [
   {
     id: 'parakeet',
     label: 'Parakeet',
-    description: 'Parakeet TDT ASR encoder, decoder/joint, preprocessor, and vocab files.',
+    description: 'Parakeet files the browser transcription of earlier versions downloaded.',
     cacheName: ONNX_MODEL_CACHE_NAME,
     matchPathFragments: ['/parakeet-tdt-0.6b-v3-optimized-onnx/'],
+    legacy: true,
   },
   {
     id: 'supertonic-tts',
@@ -360,41 +368,46 @@ async function inspectLocalModelCache(
   }
 }
 
+/** The speech models the native engine offers, installed or not; read from its model folder, no network. */
+async function inspectNativeModels(): Promise<LocalModelCacheSummary[]> {
+  const ai = globalThis.window?.editorHost?.ai
+  if (!ai) return []
+  const models = await ai.models()
+  return models.map((model) => ({
+    id: `${NATIVE_MODEL_ID_PREFIX}${model.id}`,
+    label: model.label,
+    description: `${model.label} speech model files of the native engine.`,
+    cacheName: NATIVE_MODEL_CACHE_NAME,
+    supported: true,
+    exists: model.installed,
+    downloaded: model.installed,
+    entryCount: model.installed ? 1 : 0,
+    totalBytes: model.installedBytes,
+    sizeStatus: 'exact',
+    inspectionState: 'ready',
+  }))
+}
+
 export async function inspectAllLocalModelCaches(): Promise<LocalModelCacheSummary[]> {
-  const browserSummaries = getCacheStorage()
-    ? await Promise.all(
-        LOCAL_MODEL_CACHE_DEFINITIONS.map((definition) => inspectLocalModelCache(definition)),
-      )
-    : []
-  const nativeModelsBridge = window.editorHost?.ai?.models
-  if (!nativeModelsBridge) return browserSummaries
-  try {
-    const entries = await nativeModelsBridge.list()
-    const nativeSummaries: LocalModelCacheSummary[] = entries.map((entry) => ({
-      id: `native:${entry.id}`,
-      label: entry.label,
-      description: `Disk cache at ${entry.path}`,
-      cacheName: 'native-disk',
-      supported: true,
-      exists: entry.downloaded,
-      downloaded: entry.downloaded,
-      entryCount: entry.downloaded ? 1 : 0,
-      totalBytes: entry.totalBytes,
-      sizeStatus: 'exact',
-      inspectionState: 'ready',
-    }))
-    return [...nativeSummaries, ...browserSummaries]
-  } catch {
-    return browserSummaries
-  }
+  const [nativeSummaries, browserSummaries] = await Promise.all([
+    inspectNativeModels(),
+    getCacheStorage()
+      ? Promise.all(LOCAL_MODEL_CACHE_DEFINITIONS.map((definition) => inspectLocalModelCache(definition)))
+      : Promise.resolve([]),
+  ])
+  return [
+    ...nativeSummaries,
+    ...browserSummaries.filter((summary) => !summary.legacy || summary.downloaded),
+  ]
 }
 
 export async function clearLocalModelCache(
   definition: LocalModelCacheDefinition,
 ): Promise<boolean> {
-  if (definition.cacheName === 'native-disk' && definition.id.startsWith('native:')) {
-    const modelId = definition.id.slice('native:'.length)
-    return Boolean(await window.editorHost?.ai?.models?.delete(modelId))
+  if (definition.cacheName === NATIVE_MODEL_CACHE_NAME) {
+    const ai = globalThis.window?.editorHost?.ai
+    if (!ai) return false
+    return ai.removeModel(definition.id.slice(NATIVE_MODEL_ID_PREFIX.length))
   }
 
   const cacheStorage = getCacheStorage()

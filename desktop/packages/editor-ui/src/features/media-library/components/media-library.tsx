@@ -467,7 +467,6 @@ export const MediaLibrary = memo(function MediaLibrary({ onMediaSelect }: MediaL
     transcribingCount,
     transcribingAvgProgress,
     singleTranscriptionStageLabel,
-    singleTranscriptionDetail,
     singleTranscriptionIndeterminate,
     transcriptionItemRows,
     preparationItemRows,
@@ -1365,18 +1364,15 @@ export const MediaLibrary = memo(function MediaLibrary({ onMediaSelect }: MediaL
                 ))
               : undefined
           }
+          testId="media-library-transcription-progress"
           meta={
             <>
-              {singleTranscriptionDetail && (
-                <span className="truncate tabular-nums">{singleTranscriptionDetail}</span>
-              )}
-              {/* The byte counter already says how far along the transfer is, and the fill bar
-                  shows it too; a percent as well only crowds out the counter in a narrow panel. */}
-              {!singleTranscriptionIndeterminate && !singleTranscriptionDetail && (
+              {!singleTranscriptionIndeterminate && (
                 <span className="tabular-nums">{Math.round(transcribingAvgProgress * 100)}%</span>
               )}
               <button
                 type="button"
+                data-testid="media-library-transcription-cancel-all"
                 onClick={handleCancelAllTranscriptions}
                 className="text-muted-foreground hover:text-foreground transition-colors"
               >

@@ -42,7 +42,6 @@ const page = {
           rows: [
             ['Video kapsayıcıları', 'MP4, MOV, WebM, MKV'],
             ['Yalnızca ses', 'MP3, AAC, WAV'],
-            ['Yumuşak alt yazı parçası', 'WebM, MKV'],
           ],
         },
         {
@@ -57,7 +56,7 @@ const page = {
       blocks: [
         {
           kind: 'paragraph',
-          text: 'Bir video dışa aktarmasında transkript olduğunda **Altyazılar** denetimi, altyazıların nasıl dahil edileceğini seçer. Seçenekler, seçtiğiniz kapsayıcıya göre uyum sağlar.',
+          text: 'Bir video dışa aktarmasında transkript olduğunda **Altyazılar** denetimi, altyazıların nasıl dahil edileceğini seçer.',
         },
         {
           kind: 'table',
@@ -69,16 +68,7 @@ const page = {
               '**.srt dosyası** (`.srt`)',
               'Temiz video ve onunla birlikte indirilen ayrı bir `.srt` altyazı dosyası.',
             ],
-            [
-              '**Gömülü parça**',
-              'Kapsayıcının içinde taşınan, açılıp kapatılabilen yumuşak bir alt yazı parçası.',
-            ],
           ],
-        },
-        {
-          kind: 'note',
-          tone: 'info',
-          text: 'Gömülü parça seçeneği yalnızca `WebM` ve `MKV` için görünür. `MP4` ve `MOV` biçimlerinde gömmeyi ya da ayrı bir dosyayı seçin veya açılıp kapatılabilen bir parça için kapsayıcıyı değiştirin.',
         },
         {
           kind: 'note',

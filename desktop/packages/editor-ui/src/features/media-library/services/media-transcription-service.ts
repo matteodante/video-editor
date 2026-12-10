@@ -1,15 +1,39 @@
+import type {
+  AiBridge,
+  NativeTranscript,
+  TranscribeProgress,
+  TranscriptionModel,
+} from '@editor/host-bridge'
 import {
   deleteTranscript,
   getTranscript,
   getTranscriptMediaIds,
   saveTranscript,
 } from '@/infrastructure/storage'
+import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
+import {
+  mediaCacheDir,
+  mediaSourceByFileName,
+} from '@/infrastructure/storage/workspace-fs/paths'
+import { i18n } from '@/i18n'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { useSelectionStore } from '@/shared/state/selection'
 import { createLogger } from '@/shared/logging/logger'
 import { joinTranscriptWords } from '@/shared/utils/transcript-text'
+import {
+  classifyTranscriptionError,
+  type TranscriptionFailure,
+} from '@/shared/utils/native-transcript'
+import type { TranscriptionProgressSnapshot } from '@/shared/utils/transcription-progress'
+import { buildProjectMediaMap } from '@/shared/projects/media-map'
 import { DEFAULT_PROJECT_HEIGHT, DEFAULT_PROJECT_WIDTH } from '@/shared/projects/defaults'
-import type { MediaTranscript, MediaTranscriptModel, MediaTranscriptSegment } from '@/types/storage'
+import type {
+  MediaMetadata,
+  MediaTranscript,
+  MediaTranscriptModel,
+  MediaTranscriptSegment,
+  MediaTranscriptWord,
+} from '@/types/storage'
 import type {
   AudioItem,
   SubtitleSegmentItem,
@@ -18,13 +42,14 @@ import type {
   TimelineTrack,
   VideoItem,
 } from '@/types/timeline'
-import type { TranscriptSegment, TranscribeOptions } from '../transcription/types'
+import { getMediaTranscriptionModelLabel } from '../transcription/registry'
 import {
-  getDefaultMediaTranscriptionAdapter,
-  getMediaTranscriptionModelLabel,
-} from '../transcription/registry'
+  askToDownloadModel,
+  askToTranscribeOverBudget,
+  withdrawTranscriptionPrompt,
+} from '../transcription/transcription-prompts'
+import { transcriptionFailureMessage } from '../transcription/transcription-messages'
 import { importMediaLibraryService } from './media-library-service-loader'
-import { resolveMediaUrl } from '../utils/media-resolver'
 import {
   buildSubtitleSegmentForClip,
   getCaptionStyleTemplateFromPreset,
@@ -48,19 +73,13 @@ import {
 } from '@/features/media-library/deps/timeline-stores'
 import { useSettingsStore } from '@/features/media-library/deps/settings-contract'
 import {
-  needsCustomAudioDecoder,
-  resolvePreviewAudioConformUrl,
-  startPreviewAudioConform,
-} from '@/features/media-library/deps/composition-runtime-contract'
-import {
-  DEFAULT_WHISPER_MODEL,
-  DEFAULT_WHISPER_QUANTIZATION,
+  normalizeTranscriptionModelPreference,
   normalizeWhisperLanguage,
+  pickTranscriptionModel,
 } from '@/shared/utils/whisper-settings'
-import { TRANSCRIPTION_CANCELLED_MESSAGE } from '@/shared/utils/transcription-cancellation'
+import { TranscriptionCancelledError } from '@/shared/utils/transcription-cancellation'
 
 const logger = createLogger('MediaTranscriptionService')
-const DEFAULT_MODEL: MediaTranscriptModel = DEFAULT_WHISPER_MODEL
 const MAX_TRANSCRIPT_CAPTION_CHARS = 42
 const MAX_TRANSCRIPT_CAPTION_WORDS = 8
 const MAX_TRANSCRIPT_CAPTION_SECONDS = 2.2
@@ -69,7 +88,8 @@ const MIN_TRANSCRIPT_CAPTION_WORDS = 2
 const TRANSCRIPT_CAPTION_BREAK_GAP_SECONDS = 0.18
 const TRANSCRIPT_CAPTION_TIMING_VERSION = 4
 const SENTENCE_END_PATTERN = /[.!?。！？]$/
-const DEFAULT_QUANTIZATION = DEFAULT_WHISPER_QUANTIZATION
+/** The largest file copied to disk for the engine when the editor holds only its bytes (a file handle, OPFS). */
+const MAX_COPIED_SOURCE_BYTES = 1024 ** 3
 
 type CaptionableClip = AudioItem | VideoItem
 
@@ -111,13 +131,12 @@ type QueueState = 'queued' | 'running'
 interface TranscriptionRequestOptions {
   language?: string
   model?: MediaTranscriptModel
-  quantization?: TranscribeOptions['quantization']
-  onProgress?: TranscribeOptions['onProgress']
+  onProgress?: (progress: TranscriptionProgressSnapshot) => void
   onQueueStatusChange?: (state: QueueState) => void
 }
 
 interface QueuedTranscriptionListener {
-  onProgress?: TranscribeOptions['onProgress']
+  onProgress?: (progress: TranscriptionProgressSnapshot) => void
   onQueueStatusChange?: (state: QueueState) => void
 }
 
@@ -125,20 +144,89 @@ interface QueuedTranscriptionJob {
   mediaId: string
   requestKey: string
   model: MediaTranscriptModel
-  quantization: NonNullable<TranscribeOptions['quantization']>
   language?: string
   listeners: QueuedTranscriptionListener[]
   promise: Promise<MediaTranscript>
   resolve: (value: MediaTranscript) => void
   reject: (reason?: unknown) => void
   state: QueueState
-  stream: { collect(): Promise<TranscriptSegment[]>; cancel(message?: string): void } | null
-  nativeCancel?: () => void
   cancelled: boolean
-  cancelMessage: string
+  /** Stops what the running job waits on: a prompt, a model download or the engine's transcription. */
+  abort: (() => void) | null
 }
 
-function sanitizeTranscriptWord(word: NonNullable<TranscriptSegment['words']>[number]) {
+/** The file the engine opens, and how to remove it when it is a copy made for this job. */
+interface TranscriptionSource {
+  absPath: string
+  release(): Promise<void>
+}
+
+function cancelledError(): Error {
+  return new TranscriptionCancelledError()
+}
+
+function isAbsolutePath(path: string): boolean {
+  return path.startsWith('/') || /^[A-Za-z]:[\\/]/.test(path) || path.startsWith('\\\\')
+}
+
+/**
+ * The absolute path the engine transcribes. Linked files (`path`) and workspace copies (`workspace`) open where they
+ * are; for a file the editor holds only as bytes (`handle`, `opfs`), the desktop file path when Electron knows it,
+ * else a copy written to the media's workspace cache and removed after the job.
+ */
+async function resolveTranscriptionSource(
+  media: MediaMetadata,
+  readFile: () => Promise<Blob | null>,
+): Promise<TranscriptionSource> {
+  const host = window.editorHost
+  const release = async () => {}
+  if (media.storageType === 'path' || media.storageType === 'workspace') {
+    const mapped =
+      buildProjectMediaMap([media], getWorkspaceRoot())[media.id] ??
+      (media.storageType === 'workspace'
+        ? mediaSourceByFileName(media.id, media.fileName).join('/')
+        : undefined)
+    if (!mapped) throw new Error(i18n.t('transcription.errors.noFilePath', { file: media.fileName }))
+    if (isAbsolutePath(mapped)) return { absPath: mapped, release }
+    if (!host?.workspace) throw new Error(i18n.t('transcription.errors.noEngine'))
+    return { absPath: await host.workspace.resolvePath(mapped), release }
+  }
+
+  const blob = await readFile()
+  if (!blob) throw new Error(i18n.t('transcription.errors.unreadable', { file: media.fileName }))
+  const linkedPath = blob instanceof File ? host?.files?.getPathForFile(blob) : undefined
+  if (linkedPath) return { absPath: linkedPath, release }
+
+  const workspace = host?.workspace
+  if (!workspace) throw new Error(i18n.t('transcription.errors.noEngine'))
+  if (blob.size > MAX_COPIED_SOURCE_BYTES) {
+    throw new Error(i18n.t('transcription.errors.tooLargeToCopy', { file: media.fileName }))
+  }
+  const extension = /\.[A-Za-z0-9]{1,8}$/.exec(media.fileName)?.[0] ?? ''
+  const relPath = [...mediaCacheDir(media.id), `transcription-source${extension}`].join('/')
+  await workspace.writeBytes(relPath, new Uint8Array(await blob.arrayBuffer()))
+  return {
+    absPath: await workspace.resolvePath(relPath),
+    release: () =>
+      workspace.remove(relPath).catch((error: unknown) => {
+        logger.warn('Could not remove the copy made for transcription', { mediaId: media.id, error })
+      }),
+  }
+}
+
+/** The engine's stages as the progress the media library shows. */
+function toProgressSnapshot(progress: TranscribeProgress): TranscriptionProgressSnapshot {
+  switch (progress.stage) {
+    case 'decoding':
+      return { stage: 'decoding', progress: 0, indeterminate: true }
+    case 'loading':
+      return { stage: 'preparing', progress: 1, indeterminate: true }
+    case 'transcribing':
+      return { stage: 'transcribing', progress: progress.progress }
+  }
+}
+
+function sanitizeTranscriptWord(word: MediaTranscriptWord): MediaTranscriptWord {
   return {
     text: word.text.trim(),
     start: word.start,
@@ -147,10 +235,14 @@ function sanitizeTranscriptWord(word: NonNullable<TranscriptSegment['words']>[nu
   }
 }
 
+function hasWordContent(word: MediaTranscriptWord): boolean {
+  return word.text.length > 0 && word.end >= word.start
+}
+
 function buildTranscriptSegmentFromWords(
-  words: ReturnType<typeof sanitizeTranscriptWord>[],
+  words: MediaTranscriptWord[],
 ): MediaTranscriptSegment | null {
-  const validWords = words.filter((word) => word.text.length > 0 && word.end > word.start)
+  const validWords = words.filter(hasWordContent)
   const first = validWords[0]
   const last = validWords.at(-1)
   if (!first || !last) return null
@@ -222,11 +314,11 @@ function transcriptCaptionGroupFitsLimits(
   )
 }
 
-function segmentTranscriptForCaptions(segments: TranscriptSegment[]): MediaTranscriptSegment[] {
+function segmentTranscriptForCaptions(
+  segments: readonly MediaTranscriptSegment[],
+): MediaTranscriptSegment[] {
   const sanitizedBySegment = segments.map((segment) =>
-    (segment.words?.map(sanitizeTranscriptWord) ?? []).filter(
-      (word) => word.text.length > 0 && word.end > word.start,
-    ),
+    (segment.words?.map(sanitizeTranscriptWord) ?? []).filter(hasWordContent),
   )
   const words = sanitizedBySegment.flat().toSorted((left, right) => left.start - right.start)
 
@@ -344,12 +436,35 @@ function syncTranscriptCaptionItems(
   }
 }
 
+/** A native transcript as the stored record: every word timing, the caption-sized segments and the measured silences. */
+function toMediaTranscript(
+  mediaId: string,
+  model: MediaTranscriptModel,
+  requestedLanguage: string | undefined,
+  native: NativeTranscript,
+): MediaTranscript {
+  const segments: MediaTranscriptSegment[] = native.segments.map((segment) => ({
+    text: segment.text,
+    start: segment.start,
+    end: segment.end,
+    words: segment.words.map((word) => ({ ...word })),
+  }))
+  const language = native.language ?? requestedLanguage
+  const now = Date.now()
+  return {
+    id: mediaId,
+    mediaId,
+    model,
+    ...(language ? { language } : {}),
+    text: joinTranscriptWords(segments.map((segment) => segment.text)),
+    segments: segmentTranscriptForCaptions(segments),
+    ...(native.silences ? { silences: native.silences.map(({ start, end }) => ({ start, end })) } : {}),
+    createdAt: now,
+    updatedAt: now,
+  }
+}
+
 class MediaTranscriptionService {
-  private readonly adapter = getDefaultMediaTranscriptionAdapter()
-  private readonly transcriber = this.adapter.createTranscriber({
-    model: DEFAULT_MODEL,
-    quantization: DEFAULT_QUANTIZATION,
-  })
   private activeJob: QueuedTranscriptionJob | null = null
   private queue: QueuedTranscriptionJob[] = []
   private readonly transcriptChangeListeners = new Set<(mediaId: string) => void>()
@@ -379,11 +494,9 @@ class MediaTranscriptionService {
     options: TranscriptionRequestOptions = {},
   ): Promise<MediaTranscript> {
     const settings = useSettingsStore.getState()
-    const model = options.model ?? settings.defaultWhisperModel ?? DEFAULT_MODEL
-    const quantization =
-      options.quantization ?? settings.defaultWhisperQuantization ?? DEFAULT_QUANTIZATION
+    const model = normalizeTranscriptionModelPreference(options.model ?? settings.defaultWhisperModel)
     const language = normalizeWhisperLanguage(options.language ?? settings.defaultWhisperLanguage)
-    const requestKey = `${mediaId}:${model}:${quantization}:${language ?? 'auto'}`
+    const requestKey = `${mediaId}:${model}:${language ?? 'auto'}`
     const listener: QueuedTranscriptionListener = {
       onProgress: options.onProgress,
       onQueueStatusChange: options.onQueueStatusChange,
@@ -395,14 +508,7 @@ class MediaTranscriptionService {
       return existingJob.promise
     }
 
-    const job = this.createJob({
-      mediaId,
-      requestKey,
-      model,
-      quantization,
-      language,
-      listener,
-    })
+    const job = this.createJob({ mediaId, requestKey, model, language, listener })
 
     if (this.activeJob) {
       this.queue.push(job)
@@ -414,7 +520,7 @@ class MediaTranscriptionService {
     return job.promise
   }
 
-  cancelTranscription(mediaId: string, message = TRANSCRIPTION_CANCELLED_MESSAGE): boolean {
+  cancelTranscription(mediaId: string): boolean {
     let cancelled = false
 
     this.queue = this.queue.filter((job) => {
@@ -423,13 +529,13 @@ class MediaTranscriptionService {
       }
 
       cancelled = true
-      this.cancelJob(job, message)
+      this.cancelJob(job)
       return false
     })
 
     if (this.activeJob?.mediaId === mediaId) {
       cancelled = true
-      this.cancelJob(this.activeJob, message)
+      this.cancelJob(this.activeJob)
     }
 
     return cancelled
@@ -447,14 +553,12 @@ class MediaTranscriptionService {
     mediaId,
     requestKey,
     model,
-    quantization,
     language,
     listener,
   }: {
     mediaId: string
     requestKey: string
     model: MediaTranscriptModel
-    quantization: NonNullable<TranscribeOptions['quantization']>
     language?: string
     listener: QueuedTranscriptionListener
   }): QueuedTranscriptionJob {
@@ -469,16 +573,14 @@ class MediaTranscriptionService {
       mediaId,
       requestKey,
       model,
-      quantization,
       language,
       listeners: [listener],
       promise,
       resolve,
       reject,
       state: 'queued',
-      stream: null,
       cancelled: false,
-      cancelMessage: TRANSCRIPTION_CANCELLED_MESSAGE,
+      abort: null,
     }
   }
 
@@ -494,17 +596,28 @@ class MediaTranscriptionService {
     }
   }
 
-  private cancelJob(job: QueuedTranscriptionJob, message: string): void {
+  private emitProgress(job: QueuedTranscriptionJob, progress: TranscriptionProgressSnapshot): void {
+    for (const listener of job.listeners) {
+      listener.onProgress?.(progress)
+    }
+  }
+
+  private cancelJob(job: QueuedTranscriptionJob): void {
     job.cancelled = true
-    job.cancelMessage = message
 
     if (job.state === 'queued') {
-      job.reject(new Error(message))
+      job.reject(cancelledError())
       return
     }
 
-    job.nativeCancel?.()
-    job.stream?.cancel(message)
+    job.abort?.()
+  }
+
+  /** The user declined the model every waiting job needs: they end as cancelled instead of asking again. */
+  private cancelQueuedJobs(): void {
+    const queued = this.queue
+    this.queue = []
+    for (const job of queued) this.cancelJob(job)
   }
 
   private startJob(job: QueuedTranscriptionJob): void {
@@ -539,140 +652,136 @@ class MediaTranscriptionService {
 
   private throwIfCancelled(job: QueuedTranscriptionJob): void {
     if (job.cancelled) {
-      throw new Error(job.cancelMessage)
+      throw cancelledError()
+    }
+  }
+
+  /** Awaits a prompt that the job's cancellation withdraws. */
+  private async whilePrompting<T>(job: QueuedTranscriptionJob, ask: () => Promise<T>): Promise<T> {
+    this.emitProgress(job, { stage: 'queued', progress: 0 })
+    job.abort = withdrawTranscriptionPrompt
+    try {
+      return await ask()
+    } finally {
+      job.abort = null
+      this.throwIfCancelled(job)
+    }
+  }
+
+  /** The offered model the job asked for (the first offered one for a legacy or unknown id), installed. */
+  private async installedModel(job: QueuedTranscriptionJob, ai: AiBridge): Promise<string> {
+    const model = pickTranscriptionModel(await ai.models(), job.model)
+    if (!model) throw new Error(i18n.t('transcription.errors.noModels'))
+    if (!model.installed) await this.downloadModel(job, ai, model)
+    return model.id
+  }
+
+  private async downloadModel(
+    job: QueuedTranscriptionJob,
+    ai: AiBridge,
+    model: TranscriptionModel,
+  ): Promise<void> {
+    const outcome = await this.whilePrompting(job, () => askToDownloadModel(ai, model))
+    if (outcome.kind === 'declined') {
+      this.cancelQueuedJobs()
+      throw cancelledError()
+    }
+    if (outcome.kind === 'failed') {
+      throw new Error(transcriptionFailureMessage(classifyTranscriptionError(outcome.error)), {
+        cause: outcome.error,
+      })
+    }
+  }
+
+  /** `ai.transcribe`, asking before an over-budget run and before downloading a model removed meanwhile. */
+  private async transcribeNative(
+    job: QueuedTranscriptionJob,
+    ai: AiBridge,
+    fileName: string,
+    absPath: string,
+    modelId: string,
+  ): Promise<NativeTranscript> {
+    let allowOverBudget = false
+    let redownloaded = false
+    for (;;) {
+      this.throwIfCancelled(job)
+      const jobId = crypto.randomUUID()
+      job.abort = () => {
+        void ai.cancelTranscription(jobId)
+      }
+      this.emitProgress(job, { stage: 'decoding', progress: 0, indeterminate: true })
+      try {
+        return await ai.transcribe(
+          { jobId, absPath, modelId, ...(job.language ? { language: job.language } : {}), allowOverBudget },
+          (progress) => this.emitProgress(job, toProgressSnapshot(progress)),
+        )
+      } catch (error) {
+        job.abort = null
+        // Only this job's own cancel ends it as cancelled; an engine error that merely says so is a failure.
+        this.throwIfCancelled(job)
+        const classified = classifyTranscriptionError(error)
+        const failure: TranscriptionFailure =
+          classified.kind === 'cancelled'
+            ? { kind: 'other', message: error instanceof Error ? error.message : String(error) }
+            : classified
+        if (failure.kind === 'over-budget' && !allowOverBudget) {
+          const reservation = { neededBytes: failure.neededBytes, budgetBytes: failure.budgetBytes }
+          const proceed = await this.whilePrompting(job, () =>
+            askToTranscribeOverBudget(fileName, reservation),
+          )
+          if (!proceed) throw cancelledError()
+          allowOverBudget = true
+          continue
+        }
+        if (failure.kind === 'model-missing' && !redownloaded) {
+          const model = (await ai.models()).find((candidate) => candidate.id === modelId)
+          if (model && !model.installed) {
+            await this.downloadModel(job, ai, model)
+            redownloaded = true
+            continue
+          }
+        }
+        throw new Error(transcriptionFailureMessage(failure), { cause: error })
+      } finally {
+        job.abort = null
+      }
     }
   }
 
   private async executeTranscriptionJob(job: QueuedTranscriptionJob): Promise<MediaTranscript> {
     const mediaId = job.mediaId
+    const ai = window.editorHost?.ai
+    if (!ai) throw new Error(i18n.t('transcription.errors.noEngine'))
+
     const { mediaLibraryService } = await importMediaLibraryService()
     const media = await mediaLibraryService.getMedia(mediaId)
     if (!media) {
-      throw new Error(`Media not found: ${mediaId}`)
+      throw new Error(i18n.t('transcription.errors.mediaNotFound'))
+    }
+    if (!media.mimeType.startsWith('audio/') && !media.mimeType.startsWith('video/')) {
+      throw new Error(i18n.t('transcription.errors.notAudioVideo'))
     }
     this.throwIfCancelled(job)
 
-    if (!media.mimeType.startsWith('audio/') && !media.mimeType.startsWith('video/')) {
-      throw new Error('Only audio and video files can be transcribed')
+    const modelId = await this.installedModel(job, ai)
+    this.throwIfCancelled(job)
+    const source = await resolveTranscriptionSource(media, () => mediaLibraryService.getMediaFile(media))
+    let native: NativeTranscript
+    try {
+      native = await this.transcribeNative(job, ai, media.fileName, source.absPath, modelId)
+    } finally {
+      await source.release()
     }
+    this.throwIfCancelled(job)
 
-    let segments: TranscriptSegment[] | null = null
-    const aiBridge = window.editorHost?.ai
-    if (
-      aiBridge &&
-      job.model !== 'parakeet-tdt-v3' &&
-      media.storageType === 'path' &&
-      media.filePath
-    ) {
-      let absPath = media.filePath
-      if (
-        !absPath.startsWith('/') &&
-        !/^[A-Za-z]:[\\/]/.test(absPath) &&
-        window.editorHost?.workspace?.resolvePath
-      ) {
-        absPath = await window.editorHost.workspace.resolvePath(absPath)
-      }
-      job.nativeCancel = () => {
-        void aiBridge.cancelTranscription(job.requestKey)
-      }
-      try {
-        const result = await aiBridge.transcribe(
-          job.requestKey,
-          absPath,
-          {
-            model: job.model,
-            language: job.language,
-            quantization: job.quantization,
-          },
-          (progress) => {
-            const mappedStage = progress.stage === 'loading' ? 'downloading' : progress.stage
-            for (const listener of job.listeners) {
-              listener.onProgress?.({ stage: mappedStage, progress: progress.progress })
-            }
-          },
-        )
-        this.throwIfCancelled(job)
-        if (result.chunks.length > 0) {
-          segments = result.chunks.map((chunk) => ({
-            text: chunk.text,
-            start: chunk.timestamp[0],
-            end: chunk.timestamp[1] ?? chunk.timestamp[0] + 0.5,
-          }))
-        } else if (result.text.trim().length > 0) {
-          segments = [{ text: result.text.trim(), start: 0, end: media.duration || 0 }]
-        } else {
-          segments = []
-        }
-      } catch (error) {
-        this.throwIfCancelled(job)
-        logger.warn('Native utilityProcess transcription failed; falling back to browser runtime', {
-          mediaId,
-          model: job.model,
-          error,
-        })
-      } finally {
-        job.nativeCancel = undefined
-      }
-    }
-
-    if (segments === null) {
-      let sourceBlob = await mediaLibraryService.getMediaFile(mediaId)
-      if (!sourceBlob && media.storageType === 'path' && media.filePath) {
-        const url = await resolveMediaUrl(mediaId)
-        if (url) {
-          const response = await fetch(url)
-          if (response.ok) sourceBlob = await response.blob()
-        }
-      }
-      if (!sourceBlob) {
-        throw new Error(`Could not load media file: ${media.fileName}`)
-      }
-      this.throwIfCancelled(job)
-
-      const transcriptionBlob = await this.resolveTranscriptionBlob(media, sourceBlob)
-      this.throwIfCancelled(job)
-
-      const file =
-        transcriptionBlob instanceof File
-          ? transcriptionBlob
-          : new File([transcriptionBlob], media.fileName, {
-              type: transcriptionBlob.type || media.mimeType,
-              lastModified: media.fileLastModified ?? Date.now(),
-            })
-
-      const stream = this.transcriber.transcribe(file, {
-        model: job.model,
-        language: job.language,
-        quantization: job.quantization,
-        onProgress: (progress) => {
-          for (const listener of job.listeners) {
-            listener.onProgress?.(progress)
-          }
-        },
-      })
-      job.stream = stream
-      segments = await stream.collect()
-      this.throwIfCancelled(job)
-    }
-
-    const transcript: MediaTranscript = {
-      id: mediaId,
-      mediaId,
-      model: job.model,
-      language: job.language,
-      quantization: job.quantization,
-      text: joinTranscriptWords(segments.map((segment) => segment.text)),
-      segments: segmentTranscriptForCaptions(segments),
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-    }
-
+    const transcript = toMediaTranscript(mediaId, modelId, job.language, native)
     await saveTranscript(transcript)
     this.syncExistingTranscriptCaptions(mediaId, transcript)
     this.emitTranscriptChanged(mediaId)
     logger.info('Saved transcript', {
       mediaId,
       segments: transcript.segments.length,
+      silences: transcript.silences?.length ?? 0,
       model: getMediaTranscriptionModelLabel(transcript.model),
     })
     return transcript
@@ -725,36 +834,6 @@ class MediaTranscriptionService {
     }
 
     return updatedClipCount
-  }
-
-  private async resolveTranscriptionBlob(
-    media: { id: string; fileName: string; mimeType: string; codec: string; audioCodec?: string },
-    sourceBlob: Blob,
-  ): Promise<Blob> {
-    const transcriptionCodec = media.mimeType.startsWith('audio/')
-      ? media.codec
-      : (media.audioCodec ?? media.codec)
-
-    if (!needsCustomAudioDecoder(transcriptionCodec)) {
-      return sourceBlob
-    }
-
-    let conformedUrl = await resolvePreviewAudioConformUrl(media.id)
-    if (!conformedUrl) {
-      await startPreviewAudioConform(media.id, sourceBlob)
-      conformedUrl = await resolvePreviewAudioConformUrl(media.id)
-    }
-
-    if (!conformedUrl) {
-      throw new Error(`Failed to prepare ${transcriptionCodec || 'custom'} audio for transcription`)
-    }
-
-    const response = await fetch(conformedUrl)
-    if (!response.ok) {
-      throw new Error(`Failed to load conformed audio for transcription (${response.status})`)
-    }
-
-    return await response.blob()
   }
 
   async insertTranscriptAsCaptions(

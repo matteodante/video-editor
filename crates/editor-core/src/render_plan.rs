@@ -1194,6 +1194,21 @@ impl<'a> GraphBuilder<'a> {
     }
 }
 
+/// An opaque box hashes as it did before backgrounds carried alpha, so opaque titles keep their cache keys.
+fn hash_text_background(h: &mut Sha256, background: Option<[u8; 4]>) {
+    match background {
+        Some([r, g, b, 255]) => {
+            h.u8(1);
+            h.bytes(&[r, g, b]);
+        }
+        Some(rgba) => {
+            h.u8(2);
+            h.bytes(&rgba);
+        }
+        None => h.u8(0),
+    }
+}
+
 fn hash_transition_timing(h: &mut Sha256, timing: TransitionTiming) {
     match timing {
         TransitionTiming::Linear => h.u8(0),
@@ -1926,13 +1941,7 @@ fn hash_text_style(h: &mut Sha256, style: &TextStyle) {
     h.u8(style.align as u8);
     h.u8(style.vertical as u8);
     h.f64_le(style.padding);
-    match style.background {
-        Some(bg) => {
-            h.u8(1);
-            h.bytes(&bg);
-        }
-        None => h.u8(0),
-    }
+    hash_text_background(h, style.background);
     h.f64_le(style.background_radius);
     h.bool(style.underline);
     match style.stroke {
@@ -2051,13 +2060,7 @@ fn hash_subtitle(h: &mut Sha256, seg: &SubtitleSegment) {
     h.bool(seg.italic);
     h.bool(seg.underline);
     h.bytes(&seg.color);
-    match seg.background {
-        Some(bg) => {
-            h.u8(1);
-            h.bytes(&bg);
-        }
-        None => h.u8(0),
-    }
+    hash_text_background(h, seg.background);
     h.f64_le(seg.background_radius);
     h.u8(seg.align as u8);
     h.u8(seg.vertical as u8);

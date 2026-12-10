@@ -16,7 +16,7 @@ export interface SourceVideoEncodingInfo {
   codec: string
 }
 
-export type SubtitleExportMode = 'off' | 'burn' | 'sidecar' | 'embedded'
+export type SubtitleExportMode = 'off' | 'burn' | 'sidecar'
 
 export interface ExportSettings {
   codec: 'h264' | 'h265' | 'vp8' | 'vp9' | 'av1' | 'prores'

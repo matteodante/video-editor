@@ -100,11 +100,9 @@
         "off": "オフ",
         "burn": "焼き込み",
         "sidecar": "外部 .srt",
-        "embedded": "埋め込みトラック",
         "offDescription": "書き出した動画に字幕は入りません。",
         "burnDescription": "字幕を動画に焼き込みます。すべてのプレーヤーで表示されます。",
-        "sidecarDescription": "字幕なしの動画と別の .srt 字幕ファイル。",
-        "embeddedDescription": "オン/オフ切り替え可能な字幕トラック（WebM/MKV）。"
+        "sidecarDescription": "字幕なしの動画と別の .srt 字幕ファイル。"
       },
       "subtitles": "字幕",
       "video": "動画",

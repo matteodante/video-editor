@@ -166,15 +166,16 @@
         {
           "name": "transcribe",
           "signature": "transcribe(id: MediaId, options?: MediaTranscribeOptions): Promise<MediaTranscriptInfo>",
-          "summary": "Transcribe a file's speech on this machine: one Whisper or Parakeet pass over its audio, minutes for a long file. The transcript is stored with the media (the editor's Generate transcript) and returned. Library state. Not an undo step.",
+          "summary": "Transcribe a file's speech on this machine with the native engine's Whisper model, minutes for a long file. The transcript, with every word's times and the measured silences, is stored with the media (the editor's Generate transcript) and returned. When the model is not downloaded yet, or the memory budget cannot cover the run, the editor asks the person first and the call waits for their answer; nothing downloads without their click. Library state. Not an undo step.",
           "mapsTo": "runMediaTranscriptionJob (media-transcription-runner.ts)",
           "throws": [
             "NOT_FOUND",
             "INVALID_ARGUMENT",
+            "UNSUPPORTED",
             "CONFLICT",
             "INTERNAL"
           ],
-          "example": "const t = await studio.media.transcribe('m-1', { model: 'whisper-small' })"
+          "example": "const t = await studio.media.transcribe('m-1', { language: 'it' })"
         },
         {
           "name": "cancelTranscription",
@@ -1938,7 +1939,7 @@
     },
     {
       "name": "ExportSubtitleMode",
-      "declaration": "export type ExportSubtitleMode = 'off' | 'burn' | 'sidecar' | 'embedded';",
+      "declaration": "export type ExportSubtitleMode = 'off' | 'burn' | 'sidecar';",
       "summary": "What happens to transcript subtitles on export (`SubtitleExportMode`)."
     },
     {
@@ -2053,12 +2054,12 @@
     },
     {
       "name": "MediaTranscribeOptions",
-      "declaration": "export interface MediaTranscribeOptions {\n    model?: 'parakeet-tdt-v3' | 'whisper-tiny' | 'whisper-base' | 'whisper-small' | 'whisper-large';\n    quantization?: 'hybrid' | 'fp32' | 'fp16' | 'q8' | 'q4';\n    language?: string;\n}",
-      "summary": "The options of `media.transcribe`: which model runs, and how."
+      "declaration": "export interface MediaTranscribeOptions {\n    model?: string;\n    language?: string;\n}",
+      "summary": "The options of `media.transcribe`: which model runs, and in which language."
     },
     {
       "name": "MediaTranscriptInfo",
-      "declaration": "export interface MediaTranscriptInfo {\n    mediaId: string;\n    model: 'parakeet-tdt-v3' | 'whisper-tiny' | 'whisper-base' | 'whisper-small' | 'whisper-large';\n    language?: string;\n    quantization: 'hybrid' | 'fp32' | 'fp16' | 'q8' | 'q4';\n    text: string;\n    segments: Array<{\n        text: string;\n        start: number;\n        end: number;\n        words?: Array<{\n            text: string;\n            start: number;\n            end: number;\n            confidence?: number;\n        }>;\n    }>;\n    createdAt: number;\n    updatedAt: number;\n}",
+      "declaration": "export interface MediaTranscriptInfo {\n    mediaId: string;\n    model: string;\n    language?: string;\n    text: string;\n    segments: Array<{\n        text: string;\n        start: number;\n        end: number;\n        words?: Array<{\n            text: string;\n            start: number;\n            end: number;\n            confidence?: number;\n        }>;\n    }>;\n    silences?: Array<{\n        start: number;\n        end: number;\n    }>;\n    createdAt: number;\n    updatedAt: number;\n}",
       "summary": "The transcript `media.transcribe` returned: the same record the editor stores."
     },
     {

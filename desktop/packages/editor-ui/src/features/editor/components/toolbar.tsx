@@ -5,8 +5,10 @@ import {
   ArrowLeft,
   BookOpen,
   Bug,
+  Captions,
   ChevronDown,
   Download,
+  FileInput,
   FolderArchive,
   Keyboard,
   ListVideo,
@@ -20,6 +22,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -39,6 +42,7 @@ import { formatProjectFps } from '@/features/editor/deps/projects'
 import { useDebugStore } from '@/features/editor/stores/debug-store'
 import { useItemsStore, useTimelineSettingsStore } from '@/features/editor/deps/timeline-store'
 import { useMediaLibraryStore } from '@/features/editor/deps/media-library'
+import { CaptionsDialog, captionsBridge, type CaptionsDialogMode } from '@/features/captions'
 
 const SAVE_ANIMATION_MIN_MS = 1800
 
@@ -88,6 +92,8 @@ export const Toolbar = memo(function Toolbar({
   const [showSettingsDialog, setShowSettingsDialog] = useState(false)
   const [showWhatsNewDialog, setShowWhatsNewDialog] = useState(false)
   const [hasUnseenWhatsNew, setHasUnseenWhatsNew] = useState(false)
+  const [captionsDialogMode, setCaptionsDialogMode] = useState<CaptionsDialogMode | null>(null)
+  const hasCaptionFiles = captionsBridge() !== null
   const [isSaveAnimating, setIsSaveAnimating] = useState(false)
   const [saveAnimationKey, setSaveAnimationKey] = useState(0)
   const saveAnimationTimeoutRef = useRef<number | undefined>(undefined)
@@ -221,6 +227,8 @@ export const Toolbar = memo(function Toolbar({
 
       <WhatsNewDialog open={showWhatsNewDialog} onOpenChange={setShowWhatsNewDialog} />
 
+      <CaptionsDialog mode={captionsDialogMode} onClose={() => setCaptionsDialogMode(null)} />
+
       <div className="flex items-center gap-1.5">
         {import.meta.env.VITE_SHOW_DEBUG_PANEL !== 'false' && (
           <DebugPopover projectId={projectId} />
@@ -324,7 +332,7 @@ export const Toolbar = memo(function Toolbar({
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button size="sm" className="gap-1.5 glow-primary-sm">
+            <Button size="sm" className="gap-1.5 glow-primary-sm" data-testid="toolbar-export-menu">
               <Download className="h-4 w-4" />
               {t('toolbar.export')}
               <ChevronDown className="h-3 w-3" />
@@ -339,6 +347,27 @@ export const Toolbar = memo(function Toolbar({
               <FolderArchive className="h-4 w-4" />
               {t('toolbar.downloadProjectZip')}
             </DropdownMenuItem>
+            {hasCaptionFiles && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onClick={() => setCaptionsDialogMode('export')}
+                  className="gap-2"
+                  data-testid="captions-export-entry"
+                >
+                  <Captions className="h-4 w-4" />
+                  {t('toolbar.exportCaptions')}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() => setCaptionsDialogMode('import')}
+                  className="gap-2"
+                  data-testid="captions-import-entry"
+                >
+                  <FileInput className="h-4 w-4" />
+                  {t('toolbar.importCaptions')}
+                </DropdownMenuItem>
+              </>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       </div>

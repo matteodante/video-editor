@@ -502,6 +502,14 @@ export type EditorCommand =
       readonly targets: readonly ChannelTargetCommand[]
     }
   | {
+      readonly op: 'deleteSourceRanges'
+      readonly composition_id?: string | null
+      readonly item_id: string
+      readonly ranges: readonly SourceRangeCommand[]
+      /** Other tracks that keep sync with the cut: each removed span is cut out of them and what follows moves left. */
+      readonly ripple_track_ids?: readonly string[]
+    }
+  | {
       /** Adds or replaces an Expression Control on a layer; `value` is a number, a point, a `#rrggbb` colour, a boolean or a layer id. */
       readonly op: 'setExpressionControl'
       readonly composition_id?: string | null
@@ -590,6 +598,15 @@ export type EditorCommand =
     }
 
 export type AutomationLaneName = 'volume' | 'pan'
+
+/**
+ * A span of the clip's source media in seconds (a transcript's word times). `deleteSourceRanges` removes every
+ * part of the item, and of the clips linked to it, that plays these spans and closes the gaps on their tracks.
+ */
+export interface SourceRangeCommand {
+  readonly start: number
+  readonly end: number
+}
 
 /** Where an expression went wrong: 1-based line and column, and the UTF-16 range `[start, end)` of the source. */
 export interface ExpressionDiagnostic {

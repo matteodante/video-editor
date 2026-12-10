@@ -10,6 +10,7 @@
  * (`MediaMetadata`); a caller never gets a store object it could mutate.
  */
 
+import type { AiBridge } from '@editor/host-bridge'
 import type { MediaMetadata, MediaTranscript } from '@/types/storage'
 import { useMediaLibraryStore } from '@/features/media-library/stores/media-library-store'
 import { getMediaType } from '@/features/media-library/utils/validation'
@@ -25,7 +26,6 @@ import type {
   MediaApi,
   MediaFilter,
   MediaInfo,
-  MediaTranscribeOptions,
   MediaTranscriptInfo,
 } from '../types'
 
@@ -119,48 +119,17 @@ function importSubject(count: number): string {
   return `all ${count} files`
 }
 
-/** The transcription models the editor's own menu offers. */
-const TRANSCRIBE_MODELS = [
-  'parakeet-tdt-v3',
-  'whisper-tiny',
-  'whisper-base',
-  'whisper-small',
-  'whisper-large',
-] as const
-
-/** The quantizations the transcription models run with. */
-const TRANSCRIBE_QUANTIZATIONS = ['hybrid', 'fp32', 'fp16', 'q8', 'q4'] as const
-
-/** `value` as a transcription model, or undefined when the caller left it out. */
-function requireTranscribeModel(value: unknown): MediaTranscribeOptions['model'] {
+/** `value` as a model id the engine offers, or undefined when the caller left it out. */
+async function requireTranscribeModel(ai: AiBridge, value: unknown): Promise<string | undefined> {
   if (value === undefined) return undefined
-  if (typeof value === 'string' && (TRANSCRIBE_MODELS as readonly string[]).includes(value)) {
-    return value as MediaTranscribeOptions['model']
-  }
+  const offered = (await ai.models()).map((model) => model.id)
+  if (typeof value === 'string' && offered.includes(value)) return value
   throw invalidArgumentError({
     method: 'media.transcribe',
     argument: 'model',
-    expectation: 'a transcription model',
+    expectation: 'a model id the transcription engine offers',
     value,
-    valid: [...TRANSCRIBE_MODELS],
-  })
-}
-
-/** `value` as a quantization, or undefined when the caller left it out. */
-function requireTranscribeQuantization(value: unknown): MediaTranscribeOptions['quantization'] {
-  if (value === undefined) return undefined
-  if (
-    typeof value === 'string' &&
-    (TRANSCRIBE_QUANTIZATIONS as readonly string[]).includes(value)
-  ) {
-    return value as MediaTranscribeOptions['quantization']
-  }
-  throw invalidArgumentError({
-    method: 'media.transcribe',
-    argument: 'quantization',
-    expectation: 'a quantization',
-    value,
-    valid: [...TRANSCRIBE_QUANTIZATIONS],
+    valid: offered,
   })
 }
 
@@ -182,7 +151,6 @@ function toTranscriptInfo(transcript: MediaTranscript): MediaTranscriptInfo {
     mediaId: transcript.mediaId,
     model: transcript.model,
     ...(transcript.language ? { language: transcript.language } : {}),
-    quantization: transcript.quantization,
     text: transcript.text,
     segments: transcript.segments.map((segment) => ({
       text: segment.text,
@@ -190,6 +158,9 @@ function toTranscriptInfo(transcript: MediaTranscript): MediaTranscriptInfo {
       end: segment.end,
       ...(segment.words ? { words: segment.words.map((word) => ({ ...word })) } : {}),
     })),
+    ...(transcript.silences
+      ? { silences: transcript.silences.map(({ start, end }) => ({ start, end })) }
+      : {}),
     createdAt: transcript.createdAt,
     updatedAt: transcript.updatedAt,
   }
@@ -290,15 +261,21 @@ export function createMediaApi(): MediaApi {
 
     async transcribe(id, options) {
       requireMedia(id, 'media.transcribe', 'id')
-      const model = requireTranscribeModel(options?.model)
-      const quantization = requireTranscribeQuantization(options?.quantization)
+      const ai = window.editorHost?.ai
+      if (!ai) {
+        throw studioError({
+          code: 'UNSUPPORTED',
+          method: 'media.transcribe',
+          message: 'transcription runs in the desktop engine, which this editor runs without',
+        })
+      }
+      const model = await requireTranscribeModel(ai, options?.model)
       const language = requireTranscribeLanguage(options?.language)
 
       let result: MediaTranscriptionJobResult
       try {
         result = await runMediaTranscriptionJob(id, {
           ...(model ? { model } : {}),
-          ...(quantization ? { quantization } : {}),
           ...(language ? { language } : {}),
         })
       } catch (error) {
@@ -312,8 +289,9 @@ export function createMediaApi(): MediaApi {
         throw studioError({
           code: 'CONFLICT',
           method: 'media.transcribe',
-          message: 'the transcription was cancelled before it finished',
-          hint: 'Run it again; only a person or media.cancelTranscription cancels one.',
+          message:
+            'the transcription was cancelled, or the person declined the model download or the over-budget run',
+          hint: 'Run it again once the person agrees; a person or media.cancelTranscription cancels one.',
         })
       }
       return toTranscriptInfo(result.transcript)

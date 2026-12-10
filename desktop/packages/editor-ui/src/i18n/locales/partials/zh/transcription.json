@@ -1,0 +1,50 @@
+{
+  "transcription": {
+    "download": {
+      "title": "下载语音模型",
+      "body": "转录在这台电脑上使用 {{model}} 运行。模型只会在你点击“下载”后下载一次，并保留在这台电脑上。",
+      "modelLabel": "模型",
+      "licenceLabel": "许可证",
+      "sizeLabel": "下载大小",
+      "download": "下载",
+      "tryAgain": "重试",
+      "progressAria": "模型下载进度",
+      "progress": "{{received}} / {{total}}"
+    },
+    "overBudget": {
+      "title": "可用内存不足",
+      "body": "转录 {{file}} 大约需要 {{needed}} GB 内存，但目前只能预留 {{budget}} GB。仍然转录可能会让编辑器变慢或失败。请先关闭其他应用或项目，或者仍然转录。",
+      "transcribeAnyway": "仍然转录"
+    },
+    "errors": {
+      "cancelled": "转录已取消。",
+      "modelMissing": "语音模型尚未下载。请重新开始转录以下载它。",
+      "checksumMismatch": "下载的模型文件与其校验和不匹配，已被丢弃。请检查网络连接后重试。",
+      "runtimeMissing": "此安装缺少转录运行时。请重新安装应用以恢复它。",
+      "overBudget": "转录大约需要 {{needed}} GB 内存，但目前只能预留 {{budget}} GB。",
+      "failed": "转录失败：{{message}}",
+      "noEngine": "转录需要桌面应用的引擎，但此处不可用。",
+      "noPromptHost": "转录需要一个打开的编辑器窗口，以便在下载模型或超出内存上限前征得同意。",
+      "noModels": "转录引擎没有提供任何语音模型。",
+      "mediaNotFound": "未找到媒体。",
+      "notAudioVideo": "只能转录音频和视频文件。",
+      "noFilePath": "在磁盘上找不到 {{file}} 的文件。请重新链接后重试。",
+      "unreadable": "无法读取 {{file}}。请重新链接后重试。",
+      "tooLargeToCopy": "{{file}} 存储在项目内部而不是从磁盘链接，并且太大，无法复制用于转录。请将其重新链接到原始文件后重试。",
+      "captionsFailed": "无法生成字幕。"
+    },
+    "progress": {
+      "queued": "排队中",
+      "decoding": "正在读取音频",
+      "loading": "正在加载模型",
+      "transcribing": "正在转录"
+    },
+    "model": {
+      "installed": "已下载，可在这台电脑上使用。",
+      "notInstalled": "尚未下载（{{size}}）。下载前会先征求你的同意。"
+    },
+    "cache": {
+      "legacyLabel": "{{label}}（早期版本）"
+    }
+  }
+}

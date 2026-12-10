@@ -74,8 +74,8 @@ const page = {
           kind: 'list',
           items: [
             'Die Transkription liegt in der Medienbibliothek und im Transkript-Workflow, getrennt vom Tab KI.',
-            '**Parakeet** ist die schnelle Standard-Engine und deckt viele europäische Sprachen ab.',
-            'Whisper-Modelle (Tiny, Base, Small, Large v3 Turbo) sind ebenfalls verfügbar, und Editor weicht bei Bedarf auf Whisper aus.',
+            'Die Transkription läuft mit **Whisper Base** (etwa 290 MB) auf diesem Computer; kein Audio verlässt Ihr Gerät.',
+            'Das Modell wird einmal heruntergeladen, erst nachdem Sie in der Abfrage auf **Herunterladen** klicken, und vor der Verwendung anhand seiner SHA-256-Prüfsumme kontrolliert. Braucht eine Transkription mehr Arbeitsspeicher, als freigehalten werden kann, weist eine Abfrage darauf hin und bietet **Trotzdem transkribieren** an.',
           ],
         },
         {

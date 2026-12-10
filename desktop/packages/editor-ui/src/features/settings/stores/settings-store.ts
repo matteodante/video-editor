@@ -1,11 +1,10 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import type { MediaTranscriptModel, MediaTranscriptQuantization } from '@/types/storage'
+import type { MediaTranscriptModel } from '@/types/storage'
 import {
+  DEFAULT_TRANSCRIPTION_MODEL,
   DEFAULT_WHISPER_LANGUAGE,
-  DEFAULT_WHISPER_MODEL,
-  DEFAULT_WHISPER_QUANTIZATION,
-  normalizeSelectableWhisperModel,
+  normalizeTranscriptionModelPreference,
 } from '@/shared/utils/whisper-settings'
 import type { EditorDensityPresetName } from '@/config/editor-layout'
 import { DEFAULT_EDITOR_DENSITY_PRESET, normalizeEditorDensityPreset } from '@/config/editor-layout'
@@ -31,8 +30,8 @@ interface AppSettings {
   maxUndoHistory: number
   autoSaveInterval: number
 
+  /** The preferred transcription model; jobs run the offered model it names, or the first one offered. */
   defaultWhisperModel: MediaTranscriptModel
-  defaultWhisperQuantization: MediaTranscriptQuantization
   defaultWhisperLanguage: string
 
   captioningIntervalUnit: CaptioningIntervalUnit
@@ -125,8 +124,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   maxUndoHistory: 50,
   autoSaveInterval: 5,
 
-  defaultWhisperModel: DEFAULT_WHISPER_MODEL,
-  defaultWhisperQuantization: DEFAULT_WHISPER_QUANTIZATION,
+  defaultWhisperModel: DEFAULT_TRANSCRIPTION_MODEL,
   defaultWhisperLanguage: DEFAULT_WHISPER_LANGUAGE,
 
   captioningIntervalUnit: 'seconds',
@@ -147,7 +145,7 @@ export const useSettingsStore = create<SettingsStore>()(
       setSetting: (key, value) =>
         set((state) => {
           if (key === 'defaultWhisperModel') {
-            return { [key]: normalizeSelectableWhisperModel(value as MediaTranscriptModel) }
+            return { [key]: normalizeTranscriptionModelPreference(value) }
           }
           if (key === 'captioningIntervalUnit') {
             const unit = normalizeCaptioningIntervalUnit(value)
@@ -256,13 +254,11 @@ export const useSettingsStore = create<SettingsStore>()(
         if (version < 1 && (state.autoSaveInterval == null || state.autoSaveInterval <= 0)) {
           state = { ...state, autoSaveInterval: 5 }
         }
-        if (version < 2 && state.defaultWhisperModel === 'whisper-base') {
-          state = { ...state, defaultWhisperModel: 'parakeet-tdt-v3' }
-        }
         return state
       },
       merge: (persistedState, currentState) => {
-        const typedState = (persistedState as Partial<AppSettings> | undefined) ?? {}
+        const { defaultWhisperQuantization: _legacyQuantization, ...typedState } =
+          (persistedState as (Partial<AppSettings> & { defaultWhisperQuantization?: unknown }) | undefined) ?? {}
         const captioningIntervalUnit = normalizeCaptioningIntervalUnit(
           typedState.captioningIntervalUnit,
         )
@@ -270,7 +266,7 @@ export const useSettingsStore = create<SettingsStore>()(
         return {
           ...currentState,
           ...typedState,
-          defaultWhisperModel: normalizeSelectableWhisperModel(typedState.defaultWhisperModel),
+          defaultWhisperModel: normalizeTranscriptionModelPreference(typedState.defaultWhisperModel),
           hotkeyOverrides: sanitizeHotkeyOverrides(typedState.hotkeyOverrides),
           editorDensity: normalizeEditorDensityPreset(typedState.editorDensity),
           captioningIntervalUnit,

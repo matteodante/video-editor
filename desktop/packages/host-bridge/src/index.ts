@@ -62,52 +62,142 @@ export interface HostBridge {
   readonly shell?: ShellBridge
   readonly cloudAuth?: CloudAuthBridge
   readonly ai?: AiBridge
+  readonly captions?: CaptionsBridge
   readonly diagnostics?: HostDiagnostics
 }
 
-export interface AiTranscriptionOptions {
-  readonly model?: string
-  readonly language?: string
-  readonly quantization?: string
-}
-
-export interface AiTranscriptChunk {
-  readonly text: string
-  readonly timestamp: readonly [number, number | null]
-}
-
-export interface AiTranscriptionProgress {
-  readonly stage: 'loading' | 'decoding' | 'transcribing'
-  readonly progress: number
-  readonly message?: string
-}
-
-export interface AiTranscriptionResult {
-  readonly text: string
-  readonly chunks: readonly AiTranscriptChunk[]
-}
-
-export interface AiModelCacheEntry {
+/** A speech-to-text model the native engine offers (pinned files, SHA-256 checked on install). */
+export interface TranscriptionModel {
   readonly id: string
   readonly label: string
-  readonly downloaded: boolean
-  readonly totalBytes: number
-  readonly path: string
+  readonly licence: string
+  readonly installed: boolean
+  /** Bytes of every file of the model (the download size). */
+  readonly downloadBytes: number
+  /** Bytes of the files already installed. */
+  readonly installedBytes: number
 }
 
-export interface AiBridge {
-  transcribe(
-    jobId: string,
-    absPath: string,
-    options?: AiTranscriptionOptions,
-    onProgress?: (progress: AiTranscriptionProgress) => void,
-  ): Promise<AiTranscriptionResult>
-  cancelTranscription(jobId: string): Promise<void>
-  readonly models: {
-    dir(): Promise<string>
-    list(): Promise<readonly AiModelCacheEntry[]>
-    delete(id: string): Promise<boolean>
+export interface ModelDownloadProgress {
+  readonly modelId: string
+  readonly receivedBytes: number
+  readonly totalBytes: number
+}
+
+export interface TranscribeRequest {
+  readonly jobId: string
+  readonly absPath: string
+  readonly modelId: string
+  /** ISO 639-1 code; `undefined` or `'auto'` detects the language from the first 30 s. */
+  readonly language?: string
+  /** Transcribe although the memory budget cannot grant the reservation (the user chose to proceed). */
+  readonly allowOverBudget?: boolean
+}
+
+export interface TranscribeProgress {
+  readonly stage: 'decoding' | 'loading' | 'transcribing'
+  /** Fraction of the transcribing stage, 0 to 1. */
+  readonly progress: number
+}
+
+/** A span of source media time in seconds. */
+export interface SourceSpan {
+  readonly start: number
+  readonly end: number
+}
+
+export interface NativeTranscriptWord {
+  readonly text: string
+  readonly start: number
+  readonly end: number
+  readonly confidence?: number
+}
+
+export interface NativeTranscriptSegment {
+  readonly text: string
+  readonly start: number
+  readonly end: number
+  readonly words: readonly NativeTranscriptWord[]
+}
+
+/** The engine's transcript of a media file; every time is seconds of source media. */
+export interface NativeTranscript {
+  readonly language?: string
+  readonly segments: readonly NativeTranscriptSegment[]
+  /** Stretches where the audio is quiet, measured when the file was transcribed. */
+  readonly silences?: readonly SourceSpan[]
+}
+
+/** Memory a transcription reserves and the budget that grants it, in bytes. */
+export interface MemoryReservation {
+  readonly neededBytes: number
+  readonly budgetBytes: number
+}
+
+/**
+ * The reservation carried by a `transcribe` rejection when the memory budget cannot grant it (the engine fails with
+ * `over budget: {"neededBytes":..,"budgetBytes":..}`), or `null` for any other error.
+ */
+export function parseOverBudget(error: unknown): MemoryReservation | null {
+  const message = error instanceof Error ? error.message : String(error)
+  const match = /over budget: (\{[^}]*\})/.exec(message)
+  if (!match) return null
+  try {
+    const parsed = JSON.parse(match[1]!) as Partial<MemoryReservation>
+    return typeof parsed.neededBytes === 'number' && typeof parsed.budgetBytes === 'number'
+      ? { neededBytes: parsed.neededBytes, budgetBytes: parsed.budgetBytes }
+      : null
+  } catch {
+    return null
   }
+}
+
+/** Local speech to text in the native engine. Nothing here touches the network except `downloadModel`. */
+export interface AiBridge {
+  models(): Promise<readonly TranscriptionModel[]>
+  /** Downloads the model's pinned files, verifies each SHA-256 and installs it; refuses (and deletes) a mismatch. */
+  downloadModel(modelId: string, onProgress?: (progress: ModelDownloadProgress) => void): Promise<void>
+  cancelModelDownload(modelId: string): Promise<void>
+  removeModel(modelId: string): Promise<boolean>
+  /** What transcribing `seconds` of audio with the model would reserve, and the budget's grant. */
+  reservation(modelId: string, seconds: number): Promise<MemoryReservation>
+  /**
+   * Rejects with a message containing `cancelled` after `cancelTranscription(jobId)`, `model missing` when the model
+   * is not installed, and `over budget: {...}` (see `parseOverBudget`) when the budget cannot grant the reservation.
+   */
+  transcribe(request: TranscribeRequest, onProgress?: (progress: TranscribeProgress) => void): Promise<NativeTranscript>
+  cancelTranscription(jobId: string): Promise<void>
+  /**
+   * The transcript's pauses of at least `minGapSeconds`: the quiet part of each gap between words (the whole gap when
+   * the transcript has no measured `silences`), and before the first and after the last word inside `window`, the
+   * source span a clip plays, when given. Source seconds; the engine's `Transcript::pauses`.
+   */
+  pauses(transcript: NativeTranscript, minGapSeconds: number, window?: SourceSpan): Promise<readonly SourceSpan[]>
+}
+
+export type SubtitleFileFormat = 'srt' | 'vtt' | 'ass'
+
+/** One caption, in seconds. */
+export interface SubtitleCue {
+  readonly start: number
+  readonly end: number
+  readonly text: string
+}
+
+/** SRT, WebVTT and ASS files, read and written by the native engine. */
+export interface CaptionsBridge {
+  /** Asks for a `.srt`, `.vtt` or `.ass` file and parses it; `null` when the user cancels. */
+  openFile(): Promise<{
+    readonly path: string
+    readonly format: SubtitleFileFormat
+    readonly cues: readonly SubtitleCue[]
+  } | null>
+  /** The transcripts' words as the open session's main timeline plays them: timeline seconds, cut parts left out. */
+  forTimeline(
+    transcripts: readonly { readonly mediaId: string; readonly transcript: NativeTranscript }[],
+  ): Promise<readonly SubtitleCue[]>
+  /** Asks where to save, writes the cues in `format`, and returns the path; `null` when the user cancels. */
+  saveFile(cues: readonly SubtitleCue[], format: SubtitleFileFormat, defaultName?: string): Promise<string | null>
 }
 
 export interface SmoothingParameterSpec {

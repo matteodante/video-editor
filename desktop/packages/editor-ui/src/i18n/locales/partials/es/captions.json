@@ -1,0 +1,38 @@
+{
+  "toolbar": {
+    "importCaptions": "Importar subtítulos…",
+    "exportCaptions": "Exportar subtítulos…"
+  },
+  "captions": {
+    "format": "Formato",
+    "cueCount_one": "{{count}} subtítulo",
+    "cueCount_other": "{{count}} subtítulos",
+    "export": {
+      "title": "Exportar subtítulos",
+      "description": "Escribe los subtítulos tal como los reproduce la línea de tiempo, sin las partes cortadas.",
+      "source": "Origen",
+      "sources": {
+        "transcript": "Palabras de la transcripción",
+        "captions": "Elementos de subtítulo"
+      },
+      "loading": "Leyendo las transcripciones de los medios de la línea de tiempo…",
+      "nothing": "Nada que exportar: ningún medio de la línea de tiempo tiene transcripción y la línea de tiempo no tiene elementos de subtítulo.",
+      "transcriptFailed": "No se pudieron leer las transcripciones: {{message}}",
+      "save": "Guardar…",
+      "saving": "Guardando…",
+      "savedTo": "Guardado en {{path}}",
+      "saveFailed": "No se pudo guardar el archivo: {{message}}"
+    },
+    "import": {
+      "title": "Importar subtítulos",
+      "description": "Añade los subtítulos de un archivo SRT, WebVTT o ASS a una nueva pista de subtítulos, cada uno en su momento.",
+      "chooseFile": "Elegir archivo…",
+      "reading": "Leyendo el archivo…",
+      "empty": "El archivo no tiene subtítulos que añadir.",
+      "readFailed": "No se pudo leer el archivo: {{message}}",
+      "add": "Añadir a la línea de tiempo",
+      "added_one": "Se añadió {{count}} subtítulo en una nueva pista de subtítulos",
+      "added_other": "Se añadieron {{count}} subtítulos en una nueva pista de subtítulos"
+    }
+  }
+}

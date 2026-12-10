@@ -26,5 +26,6 @@ pub mod scene;
 pub mod schedule;
 pub mod source;
 pub mod text;
+pub mod transcript;
 pub mod video;
 pub mod viewer;

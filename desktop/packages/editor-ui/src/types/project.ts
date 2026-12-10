@@ -101,7 +101,7 @@ export interface ProjectTimeline {
         clipId: string
         mediaId: string
         fileName?: string
-        format?: 'srt' | 'vtt'
+        format?: 'srt' | 'vtt' | 'ass'
         importedAt?: number
       }
       textStylePresetId?: TextStylePresetId

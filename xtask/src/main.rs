@@ -298,6 +298,17 @@ fn search_path(root: &Path) -> std::ffi::OsString {
     std::env::join_paths(dirs).unwrap_or(path)
 }
 
+const NETWORK_CRATES: &[&str] = &[
+    "ureq",
+    "reqwest",
+    "hyper",
+    "curl",
+    "isahc",
+    "attohttpc",
+    "surf",
+    "native-tls",
+    "rustls",
+];
 const PLATFORM_CRATES: &[&str] = &[
     "objc2",
     "windows",
@@ -328,6 +339,8 @@ const PRESENTATION_TOKENS: &[&str] = &[
 ];
 
 const MUTABLE_STATIC_ALLOWLIST: &[(&str, &str)] = &[
+    ("crates/editor-vision/src/runtime.rs", "static ENVIRONMENT:"),
+    ("crates/editor-vision/src/runtime.rs", "static INIT:"),
     ("crates/editor-bridge/src/lib.rs", "static REG:"),
     ("crates/editor-bridge/src/lib.rs", "static JOBS:"),
     (
@@ -335,6 +348,7 @@ const MUTABLE_STATIC_ALLOWLIST: &[(&str, &str)] = &[
         "static NEXT_THUMB_TMP_SEQ: AtomicU64",
     ),
     ("crates/editor-bridge/src/lib.rs", "static EXPORT_JOBS:"),
+    ("crates/editor-bridge/src/transcribe.rs", "static JOBS:"),
     (
         "crates/editor-bridge/src/lib.rs",
         "static NEXT_EXPORT_ID: AtomicUsize",
@@ -462,6 +476,38 @@ fn check_boundaries() -> ExitCode {
                 problems.push(format!(
                     "{name} uses {d}: FFmpeg comes only from scripts/build-ffmpeg-shared*.sh"
                 ));
+            }
+        }
+        // Local inference: ONNX Runtime only in editor-vision, never with a build-time download feature (the runtime
+        // comes from scripts/fetch-onnxruntime.sh); no HTTP client crate in the engine (it opens no sockets).
+        {
+            for dep in p["dependencies"].as_array().unwrap() {
+                let d = dep["name"].as_str().unwrap();
+                if d == "ort" || d == "ort-sys" {
+                    if name != "editor-vision" {
+                        problems.push(format!(
+                            "{name} depends directly on {d} (allowed only in editor-vision)"
+                        ));
+                    }
+                    let features: Vec<&str> = dep["features"]
+                        .as_array()
+                        .map(|f| f.iter().filter_map(|x| x.as_str()).collect())
+                        .unwrap_or_default();
+                    if dep["uses_default_features"].as_bool().unwrap_or(true)
+                        || features.iter().any(|f| {
+                            matches!(*f, "download-binaries" | "fetch-models" | "copy-dylibs")
+                        })
+                    {
+                        problems.push(format!(
+                            "{name} enables a download feature of {d}: ONNX Runtime comes only from scripts/fetch-onnxruntime.sh"
+                        ));
+                    }
+                }
+                if NETWORK_CRATES.contains(&d) {
+                    problems.push(format!(
+                        "{name} depends directly on the network crate {d} (downloads run in the desktop shell after a user action)"
+                    ));
+                }
             }
         }
         if name == "editor-types" && !direct.is_empty() {

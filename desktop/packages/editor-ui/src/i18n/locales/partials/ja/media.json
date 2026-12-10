@@ -298,21 +298,16 @@
     },
     "transcribe": {
       "autoDetect": "自動検出",
-      "firstUseDownload": "初回利用時に約{{size}}をダウンロードします。",
       "generateTitle": "文字起こしを生成",
       "language": "言語",
       "model": "モデル",
       "noLanguages": "利用できる言語がありません。",
-      "parakeetAutoDetects": "ヨーロッパの{{count}}言語を自動検出します。",
-      "parakeetChooseWhisper": "中国語、日本語、韓国語などには Whisper モデルを選択してください。",
       "progressAria": "文字起こしの進行状況",
-      "quantization": "量子化",
       "refreshTitle": "文字起こしを更新",
       "searchLanguages": "言語を検索",
       "start": "開始",
       "stop": "停止",
       "tryAgain": "再試行",
-      "useWhisperInstead": "代わりに Whisper を使用",
       "whisperLanguageHint": "精度を高めるには話されている言語を選択するか、自動検出を使用してください。"
     },
     "type": {

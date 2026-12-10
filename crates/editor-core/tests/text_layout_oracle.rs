@@ -95,7 +95,9 @@ fn layouts_equal_0_1_11() {
                 _ => VAlign::Middle,
             },
             padding: f(&item["textPadding"]).max(0.0),
-            background: item["backgroundColor"].as_str().map(|_| [0x10, 0x20, 0x30]),
+            background: item["backgroundColor"]
+                .as_str()
+                .map(|_| [0x10, 0x20, 0x30, 0xff]),
             background_radius: f(&item["backgroundRadius"]).max(0.0),
             underline: false,
             stroke: None,

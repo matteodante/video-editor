@@ -5,7 +5,7 @@ import { FloatingPanel } from '@/components/ui/floating-panel'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { toast } from 'sonner'
-import { removeFillerWordsFromItems } from '../stores/actions'
+import { cutSourceRanges, sourceRangeCutRefusalMessage } from '../stores/actions/item-edit-actions'
 import { useMediaLibraryStore } from '@/features/timeline/deps/media-library-store'
 import { useItemsStore } from '../stores/items-store'
 import { useTimelineSettingsStore } from '../stores/timeline-settings-store'
@@ -25,7 +25,6 @@ import {
 } from '../utils/filler-word-removal-preview'
 import { scoreFillerRangesWithClap } from '../utils/filler-audio-confidence'
 import { getItemSourceSpanSeconds, sourceSecondsToTimelineFrame } from '../utils/media-item-frames'
-import type { RemoveSilenceResult } from '../stores/actions/item-edit-actions'
 import { hasCachedModelEntries, TRANSFORMERS_CACHE_NAME } from '@/shared/utils/local-model-cache'
 import { createLogger } from '@/shared/logging/logger'
 
@@ -497,6 +496,7 @@ export function FillerRemovalDialog() {
   )
   const [isAnalyzing, setIsAnalyzing] = useState(false)
   const [isScoringAudio, setIsScoringAudio] = useState(false)
+  const [isApplying, setIsApplying] = useState(false)
   const [clapDownloadHint, setClapDownloadHint] = useState<string | null>(null)
   const [hasApplied, setHasApplied] = useState(false)
   const wasOpenRef = useRef(false)
@@ -738,26 +738,28 @@ export function FillerRemovalDialog() {
     void run()
   }, [draft, itemIds, reviewRangesByMediaId, t, updatePreview])
 
-  const handleApply = useCallback(() => {
-    let result: RemoveSilenceResult | null = null
-    try {
-      result = removeFillerWordsFromItems(itemIds, selectedRangesByMediaId)
-    } catch (error) {
-      logger.warn('Filler removal failed', error)
-      toast.error(
-        error instanceof Error ? error.message : t('timeline.fillerRemoval.toastRemoveFailed'),
-      )
+  const handleApply = useCallback(async () => {
+    setIsApplying(true)
+    const result = await cutSourceRanges(itemIds, selectedRangesByMediaId, 'REMOVE_FILLER_WORDS')
+    setIsApplying(false)
+    if (result.refusals.length > 0) {
+      toast.error(sourceRangeCutRefusalMessage(result.refusals))
       return
-    } finally {
-      clearFillerPreviewOverlays(itemIds)
     }
+    clearFillerPreviewOverlays(itemIds)
 
-    if (!result || result.removedItemCount === 0) {
+    if (result.error) {
+      logger.warn('Filler removal stopped', result.error)
+      toast.error(t('textCut.failed', { count: result.cutClipCount, message: result.error }))
+      if (result.cutClipCount > 0) setHasApplied(true)
+      return
+    }
+    if (result.removedRangeCount === 0) {
       toast.info(t('timeline.fillerRemoval.toastNoneInClips'))
       return
     }
 
-    toast.success(t('timeline.fillerRemoval.toastRemoved', { count: result.removedItemCount }))
+    toast.success(t('timeline.fillerRemoval.toastRemoved', { count: result.removedRangeCount }))
     setHasApplied(true)
   }, [itemIds, selectedRangesByMediaId, t])
 
@@ -966,9 +968,13 @@ export function FillerRemovalDialog() {
           </Button>
           <Button
             size="sm"
-            onClick={handleApply}
+            onClick={() => void handleApply()}
             disabled={
-              isAnalyzing || isScoringAudio || hasApplied || selectedSummary.rangeCount === 0
+              isAnalyzing ||
+              isScoringAudio ||
+              isApplying ||
+              hasApplied ||
+              selectedSummary.rangeCount === 0
             }
           >
             {hasApplied ? t('timeline.fillerRemoval.removed') : t('timeline.fillerRemoval.remove')}

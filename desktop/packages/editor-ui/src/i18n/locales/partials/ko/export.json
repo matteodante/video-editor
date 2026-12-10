@@ -100,11 +100,9 @@
         "off": "끄기",
         "burn": "굽기",
         "sidecar": "사이드카 .srt",
-        "embedded": "내장 트랙",
         "offDescription": "내보낸 영상에 자막이 없습니다.",
         "burnDescription": "자막을 영상에 새겨 넣습니다 — 모든 플레이어에서 보입니다.",
-        "sidecarDescription": "자막 없는 영상과 별도의 .srt 자막 파일.",
-        "embeddedDescription": "켜고 끌 수 있는 자막 트랙 (WebM/MKV)."
+        "sidecarDescription": "자막 없는 영상과 별도의 .srt 자막 파일."
       },
       "subtitles": "자막",
       "video": "동영상",
