@@ -225,13 +225,35 @@ pub struct AudioDecoder {
     seek_target_sample: Option<u64>,
     swr_scratch: Vec<f32>,
     container_seeks: u64,
+    /// Samples per frame out of the resampler: 2 for the stereo downmix, the source's channel count when
+    /// a channel map picks channels.
+    swr_channels: usize,
+    /// The source channels played on the left and right when a channel map is set; `None` on a side is
+    /// a channel the source does not have, which plays silence.
+    pick: Option<[Option<usize>; 2]>,
+    /// Reused by forward seeks that read and drop samples.
+    discard: Vec<f32>,
 }
 
 // SAFETY: `AudioDecoder` exclusively owns its FFmpeg contexts and never aliases them across threads.
 unsafe impl Send for AudioDecoder {}
 
 impl AudioDecoder {
+    /// Opens the file's primary audio stream, downmixed to stereo at the mix rate.
     pub fn open(path: &Path) -> Result<Self, DecodeError> {
+        Self::open_with(path, None)
+    }
+
+    /// Opens the file's primary audio stream and plays only the given channels (0-based, in the stream's
+    /// decoded order): one channel plays on both sides, two play as left and right. The channels are
+    /// resampled without any remix, so each keeps exactly its own signal. An index past the stream's
+    /// channel count plays silence on its side. An empty map is [`AudioDecoder::open`]. (Files that carry
+    /// each channel as its own mono stream expose only their primary stream here.)
+    pub fn open_mapped(path: &Path, map: &[u16]) -> Result<Self, DecodeError> {
+        Self::open_with(path, (!map.is_empty()).then_some(map))
+    }
+
+    fn open_with(path: &Path, map: Option<&[u16]>) -> Result<Self, DecodeError> {
         checked_build()?;
         let c_path = CString::new(path.to_string_lossy().as_bytes())
             .map_err(|_| plain_error("AudioDecoder::open", "path has a NUL"))?;
@@ -289,7 +311,22 @@ impl AudioDecoder {
                     ff::av_channel_layout_copy(&mut in_layout, &(*codec_ctx).ch_layout);
                 }
                 let mut out_layout: ff::AVChannelLayout = std::mem::zeroed();
-                ff::av_channel_layout_default(&mut out_layout, 2);
+                let (swr_channels, pick) = match map {
+                    None => {
+                        ff::av_channel_layout_default(&mut out_layout, 2);
+                        (2, None)
+                    }
+                    Some(map) => {
+                        ff::av_channel_layout_copy(&mut out_layout, &in_layout);
+                        let side = |c: u16| (c < source_channels).then_some(usize::from(c));
+                        let left = map[0];
+                        let right = map.get(1).copied().unwrap_or(left);
+                        (
+                            usize::from(source_channels),
+                            Some([side(left), side(right)]),
+                        )
+                    }
+                };
                 let r = ff::swr_alloc_set_opts2(
                     &mut swr,
                     &out_layout,
@@ -347,6 +384,9 @@ impl AudioDecoder {
                     seek_target_sample: None,
                     swr_scratch: Vec::with_capacity(8192),
                     container_seeks: 0,
+                    swr_channels,
+                    pick,
+                    discard: Vec::new(),
                 })
             })();
             match init {
@@ -404,17 +444,23 @@ impl AudioDecoder {
             && target_sample - self.next_out_sample <= (MIX_SAMPLE_RATE as u64 / 2)
         {
             let skip = (target_sample - self.next_out_sample) as usize;
-            let mut discard = vec![0.0_f32; skip.min(4096) * 2];
+            let mut discard = std::mem::take(&mut self.discard);
+            discard.resize(skip.min(4096) * 2, 0.0);
             let mut rem = skip;
+            let mut result = Ok(());
             while rem > 0 {
                 let n = rem.min(4096);
-                let got = self.read_stereo_into(&mut discard[..n * 2])?;
-                rem -= n;
-                if got < n {
-                    break;
+                match self.read_stereo_into(&mut discard[..n * 2]) {
+                    Ok(got) if got < n => break,
+                    Ok(_) => rem -= n,
+                    Err(e) => {
+                        result = Err(e);
+                        break;
+                    }
                 }
             }
-            return Ok(());
+            self.discard = discard;
+            return result;
         }
 
         let target_sec = (target_sample as f64) / (MIX_SAMPLE_RATE as f64);
@@ -555,7 +601,7 @@ impl AudioDecoder {
                     let out_cap = (((delay + nb_in as i64) * MIX_SAMPLE_RATE as i64)
                         / self.source_rate as i64
                         + 32) as usize;
-                    self.swr_scratch.resize(out_cap * 2, 0.0);
+                    self.swr_scratch.resize(out_cap * self.swr_channels, 0.0);
                     let out_ptr = self.swr_scratch.as_mut_ptr() as *mut u8;
                     let in_ptr = (*self.frame).extended_data as *const *const u8;
                     let conv = ff::swr_convert(self.swr, &out_ptr, out_cap as i32, in_ptr, nb_in);
@@ -581,12 +627,10 @@ impl AudioDecoder {
                             continue;
                         }
                         let skip = (want - frame_start).max(0) as usize;
-                        self.pending
-                            .extend_from_slice(&self.swr_scratch[skip.min(conv) * 2..conv * 2]);
+                        self.push_pending(skip.min(conv), conv);
                         self.seek_target_sample = None;
                     } else {
-                        self.pending
-                            .extend_from_slice(&self.swr_scratch[..conv * 2]);
+                        self.push_pending(0, conv);
                     }
                     produced = !self.pending.is_empty();
                     if produced {
@@ -600,9 +644,24 @@ impl AudioDecoder {
         }
     }
 
+    /// Appends resampled frames `from..to` of the scratch buffer to the stereo queue, picking the mapped
+    /// channels when a channel map is set.
+    fn push_pending(&mut self, from: usize, to: usize) {
+        let (pending, scratch, n) = (&mut self.pending, &self.swr_scratch, self.swr_channels);
+        match self.pick {
+            None => pending.extend_from_slice(&scratch[from * 2..to * 2]),
+            Some([left, right]) => {
+                for frame in scratch[from * n..to * n].chunks_exact(n) {
+                    pending.push(left.map_or(0.0, |c| frame[c]));
+                    pending.push(right.map_or(0.0, |c| frame[c]));
+                }
+            }
+        }
+    }
+
     unsafe fn flush_swr(&mut self) -> Result<(), DecodeError> {
         let max_out = 2048usize;
-        self.swr_scratch.resize(max_out * 2, 0.0);
+        self.swr_scratch.resize(max_out * self.swr_channels, 0.0);
         loop {
             let out_ptr = self.swr_scratch.as_mut_ptr() as *mut u8;
             // SAFETY: null input flushes remaining resampler delay samples.
@@ -616,8 +675,7 @@ impl AudioDecoder {
                 break;
             }
             if self.seek_target_sample.is_none() {
-                self.pending
-                    .extend_from_slice(&self.swr_scratch[..conv * 2]);
+                self.push_pending(0, conv);
             }
             if conv < max_out {
                 break;
@@ -765,6 +823,101 @@ mod tests {
                 .unwrap()
                 .as_nanos()
         ))
+    }
+
+    /// An `n`-channel 48 kHz WAV whose channel `k` holds `(k + 1) * 1000 + i % 100` at frame `i`, so every
+    /// output sample names the channel it came from.
+    fn write_channel_ramps(path: &Path, channels: u16, frames: usize) {
+        let mut samples = Vec::with_capacity(frames * channels as usize);
+        for i in 0..frames {
+            for k in 0..channels {
+                samples.push((i32::from(k + 1) * 1000 + (i % 100) as i32) as i16);
+            }
+        }
+        write_wav_s16(path, 48_000, channels, &samples);
+    }
+
+    fn channel_value(k: u16, i: usize) -> f32 {
+        ((i32::from(k + 1) * 1000 + (i % 100) as i32) as f32) / 32768.0
+    }
+
+    #[test]
+    fn every_channel_of_an_eight_channel_file_maps_to_either_side() {
+        let path = temp_wav_path("map8");
+        write_channel_ramps(&path, 8, 9_600);
+        let mut buf = vec![0.0_f32; 600 * 2];
+        for left in 0..8u16 {
+            for right in 0..8u16 {
+                let mut dec = AudioDecoder::open_mapped(&path, &[left, right]).unwrap();
+                assert_eq!(dec.channels(), 8);
+                dec.seek_to_sample(3_000).unwrap();
+                assert_eq!(dec.read_stereo_into(&mut buf).unwrap(), 600);
+                for f in [0, 1, 99, 599] {
+                    let i = 3_000 + f;
+                    assert_eq!(
+                        buf[f * 2],
+                        channel_value(left, i),
+                        "L of [{left}, {right}] at {i}"
+                    );
+                    assert_eq!(
+                        buf[f * 2 + 1],
+                        channel_value(right, i),
+                        "R of [{left}, {right}]"
+                    );
+                }
+            }
+            let mut mono = AudioDecoder::open_mapped(&path, &[left]).unwrap();
+            mono.read_stereo_into(&mut buf).unwrap();
+            assert_eq!(
+                (buf[20], buf[21]),
+                (channel_value(left, 10), channel_value(left, 10))
+            );
+        }
+        let mut past = AudioDecoder::open_mapped(&path, &[7, 8]).unwrap();
+        past.read_stereo_into(&mut buf).unwrap();
+        assert_eq!(buf[2], channel_value(7, 1));
+        assert!(
+            buf.iter().skip(1).step_by(2).all(|&r| r == 0.0),
+            "a missing channel is silence"
+        );
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn a_mapped_four_channel_file_resamples_each_channel_on_its_own() {
+        let path = temp_wav_path("map4_441");
+        let sr = 44_100u32;
+        let frames = sr as usize;
+        let tone = |k: usize, i: usize| {
+            (0.2 * (k + 1) as f32 * (TAU * 300.0 * i as f32 / sr as f32).sin() * 32767.0) as i16
+        };
+        let samples: Vec<i16> = (0..frames)
+            .flat_map(|i| (0..4).map(move |k| tone(k, i)))
+            .collect();
+        write_wav_s16(&path, sr, 4, &samples);
+        let mut dec = AudioDecoder::open_mapped(&path, &[3, 1]).unwrap();
+        let mut buf = vec![0.0_f32; 24_000 * 2];
+        assert_eq!(dec.read_stereo_into(&mut buf).unwrap(), 24_000);
+        let peak = |side: usize| {
+            buf.iter()
+                .skip(side)
+                .step_by(2)
+                .skip(4_800)
+                .fold(0.0_f32, |m, v| m.max(v.abs()))
+        };
+        assert!(
+            (peak(0) - 0.8).abs() < 0.01,
+            "L is channel 3 alone: {}",
+            peak(0)
+        );
+        assert!(
+            (peak(1) - 0.4).abs() < 0.01,
+            "R is channel 1 alone: {}",
+            peak(1)
+        );
+        let mut downmix = AudioDecoder::open(&path).unwrap();
+        assert_eq!(downmix.read_stereo_into(&mut buf).unwrap(), 24_000);
+        let _ = fs::remove_file(&path);
     }
 
     #[test]

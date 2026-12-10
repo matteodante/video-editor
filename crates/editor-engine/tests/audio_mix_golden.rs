@@ -3,6 +3,9 @@
 //! mute and solo, fades, clip volume keyframes, an EQ'd clip, ducking triggered by another track, a
 //! crossfade, the master bus EQ and the master level. The fingerprint in `goldens/audio_mix.json` was
 //! captured from the mixer as it was before buses existed; the bus graph must keep reproducing it.
+//! The keyframed clip sits on a 0 dB track: the old mixer let a clip's volume keyframes replace its
+//! track's volume too, which the bus graph fixes (the track fader reaches keyframed clips), so that one
+//! case is pinned by its own test rather than here.
 //! Run with `UPDATE_GOLDENS=1` to capture it again (only when a change of sound is intended).
 
 use editor_core::project::Project;
@@ -16,6 +19,9 @@ use std::sync::Arc;
 const RATE: u32 = 48_000;
 const SECONDS: f64 = 4.0;
 const TOLERANCE: f64 = 2e-5;
+
+/// (frequency, amplitude) pairs summed into one channel.
+type Tones = &'static [(f64, f64)];
 
 /// A 16-bit stereo WAV whose left and right channels are sums of the given (frequency, amplitude) tones.
 fn write_wav(path: &Path, left: &[(f64, f64)], right: &[(f64, f64)]) {
@@ -60,7 +66,7 @@ impl Drop for Media {
 fn media(tag: &str) -> Media {
     let dir = std::env::temp_dir().join(format!("audio_mix_golden_{tag}_{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
-    let specs: [(&str, &[(f64, f64)], &[(f64, f64)]); 4] = [
+    let specs: [(&str, Tones, Tones); 4] = [
         ("m0", &[(440.0, 0.5)], &[(440.0, 0.25)]),
         ("m1", &[(660.0, 0.4)], &[(990.0, 0.4)]),
         ("m2", &[(220.0, 0.3), (1320.0, 0.2)], &[(330.0, 0.3)]),
@@ -109,7 +115,7 @@ fn project(solo_dialogue: bool) -> Project {
                 "leftClipId": "a3", "rightClipId": "a4", "trackId": "t3", "durationInFrames": 20
             }}],
             "keyframes": [{{
-                "itemId": "a0",
+                "itemId": "a1",
                 "lanes": [{{ "property": "volume", "keyframes": [
                     {{ "id": "k0", "frame": 0, "value": -12.0, "easing": "linear" }},
                     {{ "id": "k1", "frame": 45, "value": 0.0, "easing": "linear" }}

@@ -33,6 +33,16 @@ pub(super) fn validate_timeline(timeline: &Timeline, what: &str) -> Result<(), P
             )));
         }
     }
+    for (i, bus) in timeline.audio_buses.iter().enumerate() {
+        if timeline.audio_buses[..i].iter().any(|b| b.id == bus.id)
+            || tracks.iter().any(|t| t.id == bus.id)
+        {
+            return Err(refuse(format!(
+                "{what} has two mixer strips named `{}` (bus and track ids share one namespace)",
+                bus.id
+            )));
+        }
+    }
     let untracked =
         |id: &str| adjustments.iter().any(|a| a.id == id) || audio.iter().any(|a| a.id == id);
     let parents = layers

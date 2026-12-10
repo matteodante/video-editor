@@ -89,3 +89,40 @@ export interface ResolvedAudioEqSettings {
   highCutFrequencyHz: number
   highCutSlopeDbPerOct: AudioEqCutSlopeDbPerOct
 }
+
+/** One point of a mixer automation lane, in root timeline frames (no id: lanes are edited whole). */
+export interface AudioAutomationPoint {
+  frame: number
+  value: number
+  easing: import('./keyframe').EasingType
+  easingConfig?: import('./keyframe').EasingConfig
+}
+
+/** A strip's automation: fader level in dB and pan from -1 (left) to 1 (right). */
+export interface AudioAutomation {
+  volume?: AudioAutomationPoint[]
+  pan?: AudioAutomationPoint[]
+}
+
+/** A send from a mixer strip to a submix bus, before or after the strip's fader. */
+export interface AudioSend {
+  busId: string
+  levelDb?: number
+  preFader?: boolean
+}
+
+/** Where a track or bus goes in the mixer; an absent `outputBusId` is the master. */
+export interface AudioRouting {
+  pan?: number
+  outputBusId?: string
+  sends?: AudioSend[]
+  automation?: AudioAutomation
+}
+
+/** A submix bus (`timeline.audioBuses`); its id never equals a track's. */
+export interface AudioBus extends AudioRouting {
+  id: string
+  name?: string
+  volume?: number
+  muted?: boolean
+}

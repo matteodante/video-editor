@@ -2,6 +2,7 @@ use super::{
     ProjectError, refuse,
     types::{Composition, Content, Project, Timeline, Track},
 };
+use crate::audio::mixer::{TrackStrip, route};
 use crate::audio::{AudioClip, AudioPlan, AudioTransition, Fade, project_length};
 use crate::transitions::{Window, participant_span};
 use editor_types::property::PropertyId;
@@ -12,6 +13,8 @@ struct SubcompContext<'a> {
     compositions: &'a HashMap<String, Composition>,
     media: &'a HashMap<String, String>,
     project_fps: f64,
+    /// The plan strip of each root track.
+    root_strips: &'a HashMap<&'a str, usize>,
 }
 
 struct WalkScope<'a> {
@@ -24,6 +27,9 @@ struct WalkScope<'a> {
     parent_window: Option<(i64, i64)>,
     id_prefix: Option<String>,
     depth: u8,
+    /// The strip of the root track this walk plays through (ignored at the root, where each track is
+    /// its own strip).
+    strip: usize,
 }
 
 fn qualify_id(prefix: Option<&str>, id: &str) -> String {
@@ -49,6 +55,7 @@ fn collect_timeline_audio(
         parent_window,
         id_prefix,
         depth,
+        strip: parent_strip,
     } = scope;
     if depth > 8 {
         return;
@@ -68,7 +75,22 @@ fn collect_timeline_audio(
 
     for track in tracks {
         let track_muted = parent_muted || track.muted || (any_solo && !track.solo);
-        let track_volume = parent_volume_db + track.volume;
+        // A root track's volume is its strip's fader (automatable); nested tracks fold into the clips.
+        let (track_volume, strip) = if depth == 0 {
+            (
+                0.0,
+                ctx.root_strips.get(track.id.as_str()).copied().unwrap_or(0),
+            )
+        } else {
+            (parent_volume_db + track.volume, parent_strip)
+        };
+        let fader_floor = if depth > 0 {
+            track_volume
+        } else if track.routing.automation.volume.is_empty() {
+            track.volume
+        } else {
+            f64::INFINITY
+        };
 
         for a in timeline.audio.iter().filter(|a| a.track_id == track.id) {
             if let Some(comp_id) = &a.composition_id {
@@ -116,6 +138,7 @@ fn collect_timeline_audio(
                                 parent_window: Some((win_lo, win_hi)),
                                 id_prefix: Some(qualify_id(id_prefix.as_deref(), &a.id)),
                                 depth: depth + 1,
+                                strip,
                             },
                             clips,
                             transitions,
@@ -134,6 +157,7 @@ fn collect_timeline_audio(
                     kf.frame *= time_scale;
                 }
             }
+            offset_volume_lane(&mut lane, track_volume);
             let mapped_from = if depth == 0 {
                 a.from
             } else {
@@ -175,6 +199,8 @@ fn collect_timeline_audio(
                 pitch_semitones: a.pitch_semitones,
                 eq: a.eq.clone(),
                 ducking: a.ducking.clone(),
+                strip,
+                channel_map: a.channel_map.clone(),
             });
         }
 
@@ -191,7 +217,7 @@ fn collect_timeline_audio(
                         .map(|k| k.lane(&PropertyId::Volume).to_vec())
                         .unwrap_or_default();
                     let audible_level =
-                        embedded_audio.volume + track_volume > -59.9 || !lane.is_empty();
+                        embedded_audio.volume + fader_floor > -59.9 || !lane.is_empty();
                     let speaks = !embedded_audio.muted
                         && audible_level
                         && (embedded_audio.has_src || ctx.media.contains_key(media_id));
@@ -203,6 +229,7 @@ fn collect_timeline_audio(
                             kf.frame *= time_scale;
                         }
                     }
+                    offset_volume_lane(&mut lane, track_volume);
                     let mapped_from = if depth == 0 {
                         layer.from
                     } else {
@@ -247,6 +274,8 @@ fn collect_timeline_audio(
                         pitch_semitones: embedded_audio.pitch_semitones,
                         eq: embedded_audio.eq.clone(),
                         ducking: embedded_audio.ducking.clone(),
+                        strip,
+                        channel_map: embedded_audio.channel_map.clone(),
                     });
                 }
                 Content::Composition {
@@ -301,6 +330,7 @@ fn collect_timeline_audio(
                                     parent_window: Some((win_lo, win_hi)),
                                     id_prefix: Some(qualify_id(id_prefix.as_deref(), &layer.id)),
                                     depth: depth + 1,
+                                    strip,
                                 },
                                 clips,
                                 transitions,
@@ -471,16 +501,57 @@ fn collect_timeline_audio(
     }
 }
 
+/// A clip's volume keyframes replace its static volume, not the volume of the nested tracks and
+/// composition items around it: those are added to every keyframe, as they are to the static volume.
+/// (A root track's volume is its mixer strip's fader and reaches keyframed clips there.)
+fn offset_volume_lane(lane: &mut [crate::keyframes::UnifiedKeyframe], db: f64) {
+    if db == 0.0 {
+        return;
+    }
+    for kf in lane {
+        if let editor_types::property::PropertyValue::Scalar(v) = &mut kf.value {
+            *v += db;
+        }
+    }
+}
+
 impl Project {
+    /// The plan's strips: root tracks (mute folding in solo), then buses in signal order. Routing that
+    /// cannot be honoured is reported in `warnings` (parsing adds them to the project's warnings).
+    pub fn mixer_strips(&self, warnings: &mut Vec<String>) -> Vec<crate::audio::mixer::MixStrip> {
+        let any_solo = self.timeline.tracks.iter().any(|t| t.solo);
+        let track_strips: Vec<TrackStrip<'_>> = self
+            .timeline
+            .tracks
+            .iter()
+            .map(|t| TrackStrip {
+                id: &t.id,
+                volume: t.volume,
+                muted: t.muted || (any_solo && !t.solo),
+                routing: &t.routing,
+            })
+            .collect();
+        route(&track_strips, &self.timeline.audio_buses, warnings)
+    }
+
     pub fn audio(&self) -> Result<AudioPlan, ProjectError> {
         let rate = crate::time::to_rate(self.fps);
         let mut clips = Vec::new();
         let mut transitions = Vec::new();
+        let strips = self.mixer_strips(&mut Vec::new());
+        let root_strips: HashMap<&str, usize> = self
+            .timeline
+            .tracks
+            .iter()
+            .enumerate()
+            .map(|(i, t)| (t.id.as_str(), i))
+            .collect();
         collect_timeline_audio(
             SubcompContext {
                 compositions: &self.compositions,
                 media: &self.media,
                 project_fps: self.fps,
+                root_strips: &root_strips,
             },
             WalkScope {
                 timeline: &self.timeline,
@@ -492,6 +563,7 @@ impl Project {
                 parent_window: None,
                 id_prefix: None,
                 depth: 0,
+                strip: 0,
             },
             &mut clips,
             &mut transitions,
@@ -512,6 +584,7 @@ impl Project {
             bus_audio_eq: self.bus_audio_eq.clone(),
             clips,
             transitions,
+            strips,
         })
     }
 }
@@ -630,6 +703,51 @@ mod tests {
         assert_eq!(c2.from, 60);
         assert_eq!(c2.duration_in_frames, 20);
         assert!((c2.source_start_exact - 5.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn nested_track_volumes_reach_keyframed_clips_and_the_root_track_is_the_strip() {
+        let json = r#"{
+            "schemaVersion": "2.1", "id": "p", "name": "p",
+            "metadata": { "width": 320, "height": 180, "fps": 30 },
+            "timeline": {
+                "tracks": [{ "id": "t0", "order": 0, "volume": -6 }],
+                "items": [{
+                    "id": "inst", "trackId": "t0", "from": 0, "durationInFrames": 60,
+                    "type": "composition", "compositionId": "inner",
+                    "compositionWidth": 320, "compositionHeight": 180
+                }],
+                "compositions": [{
+                    "id": "inner", "width": 320, "height": 180, "fps": 30, "durationInFrames": 60,
+                    "tracks": [{ "id": "it0", "order": 0, "volume": -4 }],
+                    "items": [
+                        { "id": "keyed", "trackId": "it0", "from": 0, "durationInFrames": 60,
+                          "type": "audio", "mediaId": "m0", "volume": 3 },
+                        { "id": "flat", "trackId": "it0", "from": 0, "durationInFrames": 60,
+                          "type": "audio", "mediaId": "m0", "volume": 3 }
+                    ],
+                    "keyframes": [{ "itemId": "keyed", "lanes": [{ "property": "volume", "keyframes": [
+                        { "id": "k0", "frame": 0, "value": -12.0, "easing": "linear" },
+                        { "id": "k1", "frame": 30, "value": 0.0, "easing": "linear" }
+                    ] }] }]
+                }]
+            }
+        }"#;
+        let plan = Project::parse(json).unwrap().audio().unwrap();
+        let clip = |id: &str| plan.clips.iter().find(|c| c.id.ends_with(id)).unwrap();
+        let values: Vec<f64> = clip("keyed")
+            .volume_keyframes
+            .iter()
+            .map(|k| k.value.as_scalar().unwrap())
+            .collect();
+        assert_eq!(
+            values,
+            [-16.0, -4.0],
+            "the inner track's -4 dB rides on the keyframes"
+        );
+        assert_eq!(clip("flat").volume_db, -1.0);
+        assert_eq!(plan.strips[clip("keyed").strip].volume_db, -6.0);
+        assert_eq!(plan.strips.len(), 1, "nested tracks are not strips");
     }
 
     #[test]

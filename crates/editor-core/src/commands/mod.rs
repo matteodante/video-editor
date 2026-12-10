@@ -13,6 +13,7 @@ use crate::transforms::{CropSettings, TransformProperties};
 use crate::transitions::Transition;
 use editor_types::property::PropertyId;
 
+pub mod audio;
 pub mod composition;
 pub mod effects;
 pub mod keyframes;
@@ -242,6 +243,54 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         name: "applyJsonPatch",
         domain: "composition",
         description: "Apply a compatibility 2.1 JSON patch to the root document",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "addAudioBus",
+        domain: "mixer",
+        description: "Add a submix bus to the root timeline's mixer",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "removeAudioBus",
+        domain: "mixer",
+        description: "Remove a submix bus; what fed it goes where it went",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "updateMixerStrip",
+        domain: "mixer",
+        description: "Set a track or bus strip's fader, pan, mute, solo, name, or output bus",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "setAudioSend",
+        domain: "mixer",
+        description: "Add or change a pre-fader or post-fader send from a strip to a bus",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "removeAudioSend",
+        domain: "mixer",
+        description: "Remove a strip's send to a bus",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "setAutomation",
+        domain: "mixer",
+        description: "Replace a strip's volume or pan automation lane",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "recordAutomation",
+        domain: "mixer",
+        description: "Write a recorded fader or pan pass into a strip's automation lane",
+        mutates_timeline: false,
+    },
+    CommandMeta {
+        name: "mapClipChannels",
+        domain: "mixer",
+        description: "Map a multichannel clip's channels onto mono or stereo tracks",
         mutates_timeline: true,
     },
 ];
@@ -572,6 +621,69 @@ pub enum Command {
         composition_id: Option<String>,
         patch_json: String,
     },
+    AddAudioBus {
+        id: String,
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        volume: Option<f64>,
+        #[serde(default)]
+        output_bus_id: Option<String>,
+    },
+    RemoveAudioBus {
+        id: String,
+    },
+    UpdateMixerStrip {
+        strip_id: String,
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        volume: Option<f64>,
+        #[serde(default)]
+        pan: Option<f64>,
+        #[serde(default)]
+        muted: Option<bool>,
+        #[serde(default)]
+        solo: Option<bool>,
+        /// A bus id, or `null` for the master; absent leaves the output alone.
+        #[serde(
+            default,
+            deserialize_with = "audio::double_option",
+            skip_serializing_if = "Option::is_none"
+        )]
+        output_bus_id: Option<Option<String>>,
+    },
+    SetAudioSend {
+        strip_id: String,
+        bus_id: String,
+        #[serde(default)]
+        level_db: Option<f64>,
+        #[serde(default)]
+        pre_fader: Option<bool>,
+    },
+    RemoveAudioSend {
+        strip_id: String,
+        bus_id: String,
+    },
+    SetAutomation {
+        strip_id: String,
+        lane: String,
+        keyframes: Vec<audio::AutomationPoint>,
+    },
+    RecordAutomation {
+        strip_id: String,
+        lane: String,
+        /// `[frame, value]` pairs in frame order, as the fader moved.
+        points: Vec<[f64; 2]>,
+        #[serde(default)]
+        guard_frames: Option<f64>,
+    },
+    MapClipChannels {
+        #[serde(default)]
+        composition_id: Option<String>,
+        item_id: String,
+        targets: Vec<audio::ChannelTarget>,
+    },
 }
 
 impl Command {
@@ -613,6 +725,14 @@ impl Command {
             Self::SetMediaPath { .. } => "setMediaPath",
             Self::RemoveMediaPath { .. } => "removeMediaPath",
             Self::ApplyJsonPatch { .. } => "applyJsonPatch",
+            Self::AddAudioBus { .. } => "addAudioBus",
+            Self::RemoveAudioBus { .. } => "removeAudioBus",
+            Self::UpdateMixerStrip { .. } => "updateMixerStrip",
+            Self::SetAudioSend { .. } => "setAudioSend",
+            Self::RemoveAudioSend { .. } => "removeAudioSend",
+            Self::SetAutomation { .. } => "setAutomation",
+            Self::RecordAutomation { .. } => "recordAutomation",
+            Self::MapClipChannels { .. } => "mapClipChannels",
         }
     }
 
@@ -655,6 +775,14 @@ impl Command {
             Self::SetProjectMetadata { .. }
             | Self::SetMediaPath { .. }
             | Self::RemoveMediaPath { .. } => None,
+            Self::MapClipChannels { composition_id, .. } => composition_id.as_deref(),
+            Self::AddAudioBus { .. }
+            | Self::RemoveAudioBus { .. }
+            | Self::UpdateMixerStrip { .. }
+            | Self::SetAudioSend { .. }
+            | Self::RemoveAudioSend { .. }
+            | Self::SetAutomation { .. }
+            | Self::RecordAutomation { .. } => None,
         }
     }
 }
@@ -850,6 +978,19 @@ pub(crate) enum InverseOp {
         root_timeline: Option<crate::project::Timeline>,
         compositions: Vec<(String, Option<Composition>)>,
     },
+    RestoreMixer {
+        buses: Option<Vec<crate::audio::mixer::AudioBus>>,
+        tracks: Vec<audio::TrackMix>,
+    },
+    RestoreChannelMap {
+        composition_id: Option<String>,
+        item_id: String,
+        old_track_id: String,
+        old_map: Option<Vec<u16>>,
+        old_embedded_muted: Option<bool>,
+        added_items: Vec<String>,
+        added_tracks: Vec<String>,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -860,6 +1001,7 @@ pub(crate) struct TrackSnapshot {
     pub solo: bool,
     pub muted: bool,
     pub volume: f64,
+    pub routing: crate::audio::mixer::Routing,
 }
 
 #[derive(Clone, Debug)]
@@ -951,6 +1093,14 @@ pub(crate) fn execute(
         | Command::SetMediaPath { .. }
         | Command::RemoveMediaPath { .. }
         | Command::ApplyJsonPatch { .. } => composition::exec(project, cmd, &mut delta)?,
+        Command::AddAudioBus { .. }
+        | Command::RemoveAudioBus { .. }
+        | Command::UpdateMixerStrip { .. }
+        | Command::SetAudioSend { .. }
+        | Command::RemoveAudioSend { .. }
+        | Command::SetAutomation { .. }
+        | Command::RecordAutomation { .. }
+        | Command::MapClipChannels { .. } => audio::exec(project, cmd, &mut delta)?,
     };
     Ok((inv, delta))
 }
@@ -980,6 +1130,12 @@ pub fn normalize_command_json(mut val: serde_json::Value) -> serde_json::Value {
         ("masterBusDb", "master_bus_db"),
         ("mediaId", "media_id"),
         ("patchJson", "patch_json"),
+        ("outputBusId", "output_bus_id"),
+        ("stripId", "strip_id"),
+        ("busId", "bus_id"),
+        ("levelDb", "level_db"),
+        ("preFader", "pre_fader"),
+        ("guardFrames", "guard_frames"),
     ];
     if let Some(obj) = val.as_object_mut() {
         for (camel, snake) in FIELD_ALIASES {
@@ -1046,6 +1202,9 @@ pub(crate) fn apply_inverse(
         | InverseOp::RestoreMediaPath { .. }
         | InverseOp::RestorePatchedSections { .. } => {
             composition::apply_inverse(project, inv, delta_command)
+        }
+        InverseOp::RestoreMixer { .. } | InverseOp::RestoreChannelMap { .. } => {
+            audio::apply_inverse(project, inv, delta_command)
         }
     }
 }

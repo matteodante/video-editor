@@ -1,5 +1,6 @@
+use crate::audio::mixer::MixStrip;
 use crate::audio_dsp::{AudioDuckingSettings, AudioEqSettings};
-use crate::keyframes::{UnifiedKeyframe, interpolate};
+use crate::keyframes::UnifiedKeyframe;
 use crate::time::{Rate, to_rate};
 
 pub const MIX_RATE: i64 = 48_000;
@@ -75,6 +76,10 @@ pub struct AudioClip {
     pub pitch_semitones: f64,
     pub eq: Option<AudioEqSettings>,
     pub ducking: Option<AudioDuckingSettings>,
+    /// The index in [`AudioPlan::strips`] of the root track this clip plays through.
+    pub strip: usize,
+    /// The source channels the clip plays (see the project's `audioChannelMap`); `None` downmixes.
+    pub channel_map: Option<Vec<u16>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -114,6 +119,9 @@ pub struct AudioPlan {
     pub bus_audio_eq: Option<AudioEqSettings>,
     pub clips: Vec<AudioClip>,
     pub transitions: Vec<AudioTransition>,
+    /// Root tracks, then buses, in signal order (see [`mixer`]). The track volume lives here, not in the
+    /// clips; mute and solo are folded into both.
+    pub strips: Vec<MixStrip>,
 }
 
 impl AudioPlan {
@@ -192,160 +200,8 @@ pub fn fade_out_gain(progress: f64, curve: f64, curve_x: f64) -> f64 {
     power(1.0 - p, solve_exponent(1.0 - x, y))
 }
 
-pub fn apply_volume(samples: &mut [f32], volume_db: f64) {
-    let gain = db_to_gain(volume_db);
-    for s in samples {
-        *s = (*s as f64 * gain) as f32;
-    }
-}
-
-pub fn apply_animated_volume(samples: &mut [f32], clip: &AudioClip, fps: f64) {
-    let rate = MIX_RATE as f64;
-    for (i, s) in samples.iter_mut().enumerate() {
-        let timeline_frame = clip.from as f64 + (i as f64 / rate) * fps;
-        let relative = timeline_frame - clip.from as f64;
-        let db = interpolate(&clip.volume_keyframes, relative, clip.volume_db);
-        *s = (*s as f64 * db_to_gain(db)) as f32;
-    }
-}
-
-pub fn apply_fades(samples: &mut [f32], clip: &AudioClip, rate: Rate) {
-    let span_end = (samples.len() as i64).min(sample_at(clip.duration_in_frames, rate, MIX_RATE));
-    let span = span_end.max(0);
-    if span == 0 {
-        return;
-    }
-    let fade_in = sample_at(clip.fade_in.frames, rate, MIX_RATE)
-        .min(span)
-        .max(0);
-    let fade_out = sample_at(clip.fade_out.frames, rate, MIX_RATE)
-        .min(span)
-        .max(0);
-    for i in 0..fade_in {
-        let progress = i as f64 / fade_in.max(1) as f64;
-        let gain = fade_in_gain(progress, clip.fade_in.curve, clip.fade_in.curve_x);
-        let s = &mut samples[i as usize];
-        *s = (*s as f64 * gain) as f32;
-    }
-    let start = span_end - fade_out;
-    for i in 0..fade_out {
-        let index = start + i;
-        if index < 0 || index >= span_end {
-            continue;
-        }
-        let progress = i as f64 / fade_out.max(1) as f64;
-        let gain = fade_out_gain(progress, clip.fade_out.curve, clip.fade_out.curve_x);
-        let s = &mut samples[index as usize];
-        *s = (*s as f64 * gain) as f32;
-    }
-}
-
-pub fn process_clip(channels: &mut [Vec<f32>], clip: &AudioClip, plan: &AudioPlan) {
-    for channel in channels.iter_mut() {
-        if !clip.volume_keyframes.is_empty() {
-            apply_animated_volume(channel, clip, plan.fps);
-        } else if clip.volume_db != 0.0 {
-            apply_volume(channel, clip.volume_db);
-        }
-        apply_fades(channel, clip, plan.rate);
-    }
-}
-
-pub fn downmix_to_stereo(source: Vec<Vec<f32>>) -> [Vec<f32>; 2] {
-    match source.len() {
-        0 => [Vec::new(), Vec::new()],
-        1 => {
-            let mono = source.into_iter().next().unwrap_or_default();
-            [mono.clone(), mono]
-        }
-        2 => {
-            let mut it = source.into_iter();
-            let left = it.next().unwrap_or_default();
-            [left, it.next().unwrap_or_default()]
-        }
-        _ => {
-            let half = std::f64::consts::FRAC_1_SQRT_2;
-            let at = |c: usize, i: usize| source.get(c).and_then(|ch| ch.get(i)).map(|&v| v as f64);
-            let length = source[0].len();
-            let mut left = Vec::with_capacity(length);
-            let mut right = Vec::with_capacity(length);
-            for i in 0..length {
-                let mut lo = at(0, i).unwrap_or(0.0);
-                let mut ro = at(1, i).unwrap_or(0.0);
-                if let Some(c) = at(2, i) {
-                    lo += half * c;
-                    ro += half * c;
-                }
-                if let Some(ls) = at(4, i) {
-                    lo += half * ls;
-                }
-                if let Some(rs) = at(5, i) {
-                    ro += half * rs;
-                }
-                if let Some(lr) = at(6, i) {
-                    lo += half * lr;
-                }
-                if let Some(rr) = at(7, i) {
-                    ro += half * rr;
-                }
-                left.push(lo as f32);
-                right.push(ro as f32);
-            }
-            [left, right]
-        }
-    }
-}
-
-pub fn mix_into(mix: &mut [Vec<f32>; 2], samples: &[Vec<f32>; 2], start: i64) {
-    for (out, channel) in mix.iter_mut().zip(samples) {
-        let total = out.len() as i64;
-        let first = (-start).max(0);
-        let last = (channel.len() as i64).min(total - start);
-        for i in first..last {
-            let o = &mut out[(start + i) as usize];
-            *o = (*o as f64 + channel[i as usize] as f64) as f32;
-        }
-    }
-}
-
-pub fn soft_clip(mix: &mut [Vec<f32>; 2]) {
-    for s in mix.iter_mut().flatten() {
-        if (*s).abs() > 1.0 {
-            *s = (*s as f64).tanh() as f32;
-        }
-    }
-}
-
-pub fn apply_master(mix: &mut [Vec<f32>; 2], master_db: f64) {
-    if master_db == 0.0 {
-        return;
-    }
-    let gain = db_to_gain(master_db);
-    for s in mix.iter_mut().flatten() {
-        *s = (*s as f64 * gain) as f32;
-    }
-}
-
-pub type Decode<'a> = dyn FnMut(&AudioClip) -> Result<Vec<Vec<f32>>, String> + 'a;
-
-pub fn mix(plan: &AudioPlan, decode: &mut Decode<'_>) -> Result<Option<[Vec<f32>; 2]>, String> {
-    let active: Vec<&AudioClip> = plan.active().collect();
-    if active.is_empty() {
-        return Ok(None);
-    }
-    let total = buffer_samples(plan.duration_in_frames, plan.rate, MIX_RATE) as usize;
-    let mut out = [vec![0f32; total], vec![0f32; total]];
-    for clip in active {
-        let mut channels = decode(clip)?;
-        process_clip(&mut channels, clip, plan);
-        let (start, _) = clip.span(plan.rate);
-        mix_into(&mut out, &downmix_to_stereo(channels), start);
-    }
-    soft_clip(&mut out);
-    apply_master(&mut out, plan.master_db);
-    Ok(Some(out))
-}
-
+/// The routing graph of root tracks and submix buses: outputs, sends, pan and automation lanes.
+pub mod mixer;
 /// Index arithmetic of the frame ring between the mix worker and the device callback (Kani-proved).
 pub mod ring;
 
@@ -385,14 +241,6 @@ mod tests {
             assert_eq!(fade_out_gain(1.0, curve, x), 0.0);
         }
         assert_eq!(fade_in_gain(0.25, 0.0, 0.52), 0.25);
-    }
-
-    #[test]
-    fn the_soft_clip_leaves_one_alone() {
-        let mut m = [vec![1.0, -1.0, 1.001, 0.5], vec![0.0; 4]];
-        soft_clip(&mut m);
-        assert_eq!(m[0][..2], [1.0, -1.0]);
-        assert!((m[0][2] - 0.762).abs() < 0.001);
     }
 
     #[test]
