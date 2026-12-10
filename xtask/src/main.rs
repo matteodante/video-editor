@@ -26,14 +26,15 @@
 //!       stands in `THIRD_PARTY_NOTICES.md`, each SHA-256 on the line of its version.
 
 use editor_xtask::{
-    built_editor_cli, cargo_cmd, cargo_metadata, check_crate_includes, check_editor_core_purity,
-    check_editor_types_deps, check_json_value_boundary, check_mutable_statics, check_napi_deps,
-    check_napi_tokens, check_ort_and_network_deps, check_path_deps, check_pkg_config_deps,
-    check_platform_crates, check_platform_tokens, check_presentation_tokens,
-    check_unsafe_isolation, create_texture_problems, dependency_closure, has_cargo_nextest,
-    leak_problems, licence_problems, npm_cmd, origin_problems, package_rel_dir, pin_problems,
-    private_refs, run_captured, runtime_envs, rust_files, script_problems, search_path,
-    strip_comments, workspace_members, workspace_packages,
+    DocBudget, built_editor_cli, cargo_cmd, cargo_metadata, check_crate_includes,
+    check_editor_core_purity, check_editor_types_deps, check_json_value_boundary,
+    check_mutable_statics, check_napi_deps, check_napi_tokens, check_ort_and_network_deps,
+    check_path_deps, check_pkg_config_deps, check_platform_crates, check_platform_tokens,
+    check_presentation_tokens, check_unsafe_isolation, create_texture_problems, dependency_closure,
+    doc_hygiene_problems, has_cargo_nextest, leak_problems, licence_problems, npm_cmd,
+    origin_problems, package_rel_dir, pin_problems, private_refs, run_captured, runtime_envs,
+    rust_files, script_problems, search_path, strip_comments, workspace_members,
+    workspace_packages,
 };
 use serde_json::Value;
 use std::path::PathBuf;

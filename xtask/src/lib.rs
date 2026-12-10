@@ -1370,8 +1370,7 @@ pub fn doc_hygiene_problems(
     if let Ok(entries) = std::fs::read_dir(root) {
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().to_string();
-            if name.ends_with(".md")
-                && (name.starts_with("PLAN_") || name.starts_with("FINDINGS_"))
+            if name.ends_with(".md") && (name.starts_with("PLAN_") || name.starts_with("FINDINGS_"))
             {
                 problems.push(format!(
                     "{name} is forbidden; track plans in docs/ROADMAP.md and open items in docs/OPEN_ITEMS.md"
