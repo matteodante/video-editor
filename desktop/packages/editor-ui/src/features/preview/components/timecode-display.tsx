@@ -75,6 +75,7 @@ export function TimecodeDisplay({ fps, totalFrames }: TimecodeDisplayProps) {
   return (
     <button
       type="button"
+      data-testid="program-time"
       className="inline-flex items-center gap-1.5 bg-transparent p-0 font-mono text-[11px] tabular-nums text-left transition-colors select-none text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded-sm"
       style={{ width: reservedDisplayWidth }}
       onClick={() => setShowFrames((prev) => !prev)}
