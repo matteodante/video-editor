@@ -3,7 +3,6 @@
     "rippleRefused": "Impossibile applicare il taglio ripple",
     "rollRefused": "Impossibile applicare il taglio roll",
     "slipRefused": "Impossibile applicare la modifica slip",
-    "slideRefused": "Impossibile applicare la modifica slide",
-    "speedCurveRefused": "I tagli ripple e roll e le modifiche slip e slide non possono cambiare una clip con una curva di velocità"
+    "slideRefused": "Impossibile applicare la modifica slide"
   }
 }

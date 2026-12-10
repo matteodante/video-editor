@@ -3,7 +3,6 @@
     "rippleRefused": "Ripple-Trimmung konnte nicht angewendet werden",
     "rollRefused": "Roll-Trimmung konnte nicht angewendet werden",
     "slipRefused": "Slip-Bearbeitung konnte nicht angewendet werden",
-    "slideRefused": "Slide-Bearbeitung konnte nicht angewendet werden",
-    "speedCurveRefused": "Ripple-, Roll-, Slip- und Slide-Bearbeitungen können keinen Clip mit Geschwindigkeitskurve ändern"
+    "slideRefused": "Slide-Bearbeitung konnte nicht angewendet werden"
   }
 }

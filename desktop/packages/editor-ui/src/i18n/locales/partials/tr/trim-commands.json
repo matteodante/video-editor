@@ -3,7 +3,6 @@
     "rippleRefused": "Ripple kırpma uygulanamadı",
     "rollRefused": "Roll kırpma uygulanamadı",
     "slipRefused": "Slip düzenlemesi uygulanamadı",
-    "slideRefused": "Slide düzenlemesi uygulanamadı",
-    "speedCurveRefused": "Ripple, roll, slip ve slide düzenlemeleri hız eğrisi olan bir klibi değiştiremez"
+    "slideRefused": "Slide düzenlemesi uygulanamadı"
   }
 }

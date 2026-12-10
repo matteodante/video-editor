@@ -3,7 +3,6 @@
     "rippleRefused": "无法应用波纹修剪",
     "rollRefused": "无法应用滚动修剪",
     "slipRefused": "无法应用滑动编辑",
-    "slideRefused": "无法应用滑移编辑",
-    "speedCurveRefused": "波纹、滚动、滑动和滑移编辑无法更改带有速度曲线的片段"
+    "slideRefused": "无法应用滑移编辑"
   }
 }

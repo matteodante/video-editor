@@ -14,12 +14,7 @@ import { useSlipEditPreviewStore } from '../stores/slip-edit-preview-store'
 import { useSlideEditPreviewStore } from '../stores/slide-edit-preview-store'
 import { useLinkedEditPreviewStore } from '../stores/linked-edit-preview-store'
 import { useKeyframesStore } from '../stores/keyframes-store'
-import {
-  isSpeedCurveTrimBlocked,
-  slipItem,
-  slideItem,
-  warnSpeedCurveTrimRefused,
-} from '../stores/actions/item-actions'
+import { slipItem, slideItem } from '../stores/actions/item-actions'
 import { beginEditPreviewDrag, clearEditPreviewsAfter } from '../stores/edit-preview-drag'
 import {
   getSourceProperties,
@@ -774,12 +769,6 @@ export function useTimelineSlipSlide(
 
   const beginSlipSlideGesture = useCallback(
     (startX: number, mode: 'slip' | 'slide') => {
-      // The session refuses to re-time a speed-ramped clip; do not start a live preview it would
-      // throw away.
-      if (isSpeedCurveTrimBlocked({ kind: mode, itemId: item.id })) {
-        warnSpeedCurveTrimRefused()
-        return
-      }
       commitPreviewFrameToCurrentFrame()
       dragGenerationRef.current = beginEditPreviewDrag()
 

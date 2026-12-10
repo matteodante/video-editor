@@ -18,15 +18,12 @@ import { useRippleEditPreviewStore } from '../stores/ripple-edit-preview-store'
 import { useTransitionBreakPreviewStore } from '../stores/transition-break-preview-store'
 import { useLinkedEditPreviewStore } from '../stores/linked-edit-preview-store'
 import {
-  isSpeedCurveTrimBlocked,
   rollingTrimItems,
   rippleTrimItem,
   trimItemEnd as trimSelectedItemEnds,
   trimItemBreakingTransition,
   trimItemStart as trimSelectedItemStarts,
-  warnSpeedCurveTrimRefused,
 } from '../stores/actions/item-actions'
-import type { TrimGesture } from '../stores/actions/edit/trim-commands'
 import { beginEditPreviewDrag, clearEditPreviewsAfter } from '../stores/edit-preview-drag'
 import {
   buildInsertedGapPreviewUpdatesForSyncLockedTracks,
@@ -887,27 +884,6 @@ function resolveBrokenTransitionIds(state: TrimState, itemId: string): string[] 
 }
 
 /**
- * The session trim a drag in these modes commits, as `commitTrimStateToStore` picks it, or null
- * for a trim the stores apply themselves.
- */
-function sessionTrimGesture(options: {
-  itemId: string
-  handle: TrimHandle
-  isRippleEdit: boolean
-  isRollingEdit: boolean
-  neighborId: string | null
-  destroyTransitionAtHandle: boolean
-}): TrimGesture | null {
-  const { itemId, handle, neighborId } = options
-  if (options.destroyTransitionAtHandle) return null
-  if (options.isRippleEdit) return { kind: 'ripple', itemId, edge: handle }
-  if (!options.isRollingEdit || !neighborId) return null
-  return handle === 'end'
-    ? { kind: 'roll', leftId: itemId, rightId: neighborId }
-    : { kind: 'roll', leftId: neighborId, rightId: itemId }
-}
-
-/**
  * Commits the drag. Ripple and roll go through the session and return the pending result, so the
  * caller keeps their previews up until the session's timeline replaces them.
  */
@@ -992,8 +968,6 @@ export function useTimelineTrim(
 
   /** Generation of this hook's latest drag (`beginEditPreviewDrag`). */
   const dragGenerationRef = useRef(0)
-  /** Whether this drag already said a modifier cannot turn it into a ripple or roll. */
-  const speedCurveWarnedRef = useRef(false)
 
   const prevSnapTargetRef = useRef<{ frame: number; type: string } | null>(null)
   const magneticSnapTargetsRef = useRef<SnapTarget[]>([])
@@ -1045,35 +1019,16 @@ export function useTimelineTrim(
         altKey: altKeyRef.current,
         shiftKey: shiftKeyRef.current,
       }
-      let { isRollingEdit, isRippleEdit } = resolveTrimEditModes(drag)
+      const { isRollingEdit, isRippleEdit } = resolveTrimEditModes(drag)
       const allItems = useItemsStore.getState().items
       const transitions = useTransitionsStore.getState().transitions
       const keyframesByItemId = useKeyframesStore.getState().keyframesByItemId
       const tracks = useItemsStore.getState().tracks
       const currentItem = getItemFromStore()
       const normalTrimItems = resolveNormalTrimItems(allItems, currentItem, drag.trimmedItemIds)
-      let neighborId = isRollingEdit
+      const neighborId = isRollingEdit
         ? findRollingNeighborId(currentItem, handle, allItems, transitions)
         : null
-      // A modifier pressed mid-drag cannot turn the trim into a ripple or roll the session would
-      // refuse on a speed-ramped clip; the drag stays a plain trim and says so once.
-      const modeGesture = sessionTrimGesture({
-        itemId: currentItem.id,
-        handle,
-        isRippleEdit,
-        isRollingEdit,
-        neighborId,
-        destroyTransitionAtHandle: drag.destroyTransitionAtHandle,
-      })
-      if (modeGesture && isSpeedCurveTrimBlocked(modeGesture)) {
-        if (!speedCurveWarnedRef.current) {
-          speedCurveWarnedRef.current = true
-          warnSpeedCurveTrimRefused()
-        }
-        isRollingEdit = false
-        isRippleEdit = false
-        neighborId = null
-      }
 
       const snapExcludeIds = buildTrimSnapExclusions({
         trimmedItemIds: drag.trimmedItemIds,
@@ -1341,22 +1296,8 @@ export function useTimelineTrim(
         toast.warning('Rolling edit needs a neighbor on this edge')
         return
       }
-      const gesture = sessionTrimGesture({
-        itemId: currentItem.id,
-        handle,
-        isRippleEdit: wantsRipple,
-        isRollingEdit: wantsRolling,
-        neighborId,
-        destroyTransitionAtHandle,
-      })
-      if (gesture && isSpeedCurveTrimBlocked(gesture)) {
-        warnSpeedCurveTrimRefused()
-        return
-      }
-
       const trimmedItemIds = resolveTrimItemIds(currentItem, handle, allItems)
       dragGenerationRef.current = beginEditPreviewDrag()
-      speedCurveWarnedRef.current = false
 
       magneticSnapTargetsRef.current = getMagneticSnapTargets()
       setDragState({

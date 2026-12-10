@@ -3,7 +3,6 @@
     "rippleRefused": "Não foi possível aplicar o corte ripple",
     "rollRefused": "Não foi possível aplicar o corte roll",
     "slipRefused": "Não foi possível aplicar a edição slip",
-    "slideRefused": "Não foi possível aplicar a edição slide",
-    "speedCurveRefused": "Cortes ripple e roll e edições slip e slide não podem alterar um clipe com curva de velocidade"
+    "slideRefused": "Não foi possível aplicar a edição slide"
   }
 }

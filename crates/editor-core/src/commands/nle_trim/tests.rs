@@ -1,10 +1,17 @@
 use super::*;
 use crate::session::Session;
+use crate::timeline::position::clip_source_position;
+use crate::timeline::speed::Ease;
 use crate::timeline::video::source_frame;
 
 const FPS: f64 = 30.0;
 
 fn doc(items: &[String], attachments: &str) -> String {
+    doc_at(items, attachments, FPS)
+}
+
+/// A project at `fps` with tracks `v1`..`v3`, `a1` and `a2`.
+fn doc_at(items: &[String], attachments: &str, fps: f64) -> String {
     let tracks = ["v1", "v2", "v3", "a1", "a2"]
         .iter()
         .enumerate()
@@ -22,7 +29,7 @@ fn doc(items: &[String], attachments: &str) -> String {
     };
     format!(
         r##"{{"schemaVersion": "2.1", "id": "p", "name": "p",
-            "metadata": {{"width": 1280, "height": 720, "fps": 30, "backgroundColor": "#101010"}},
+            "metadata": {{"width": 1280, "height": 720, "fps": {fps}, "backgroundColor": "#101010"}},
             "timeline": {{"tracks": [{tracks}], "items": [{items}], {attachments}, "compositions": []}}}}"##,
         items = items.join(", ")
     )
@@ -879,18 +886,22 @@ fn insert_refuses_bad_targets_without_touching_the_timeline() {
 }
 
 #[test]
-fn insert_refuses_to_cut_a_speed_curve_clip_on_a_sync_locked_track() {
+fn insert_cuts_a_speed_curve_clip_on_a_sync_locked_track_and_keeps_its_frames() {
     let curve = r#"{"id": "c", "trackId": "v2", "from": 0, "durationInFrames": 100, "type": "video",
         "mediaId": "mv", "sourceWidth": 1280, "sourceHeight": 720, "sourceStart": 0, "sourceFps": 30,
         "sourceDuration": 1000, "embeddedAudioMuted": true,
         "speedCurve": {"keys": [{"frame": 0, "speed": 2.0}, {"frame": 10, "speed": 0.5}]}}"#;
     let mut s = session(&[image("a", "v1", 0, 100), curve.to_owned()]);
+    let before = curve_frames(&s, "c");
     let cmd = Edit {
         sync: vec!["v2"],
-        ..Edit::at(50).on_video("v1", "new")
+        ..Edit::at(5).on_video("v1", "new")
     }
     .insert(image_source(Some(0), Some(10)));
-    assert!(matches!(refuse(&mut s, cmd), SessionError::Invalid { .. }));
+    run(&mut s, cmd);
+    assert_eq!(spans(&s, "v2"), vec![at("c", 0, 5), at("c-r", 15, 110)]);
+    assert_eq!(curve_frames(&s, "c"), before[..5]);
+    assert_eq!(curve_frames(&s, "c-r"), before[5..]);
 }
 
 #[test]
@@ -1838,4 +1849,791 @@ fn a_lottie_source_inserts_the_whole_animation_looping() {
         ..Edit::at(0)
     };
     refuse(&mut s, audio_only.insert(lottie_source(Some(96.0))));
+}
+
+// ---------------------------------------------------------------------------
+// Speed curves and reversed audio
+// ---------------------------------------------------------------------------
+
+/// A muted video clip with a speed curve, as the UI saves one: the curve's keys end at the
+/// clip's length and `speed` holds its average.
+struct CurveClip {
+    id: &'static str,
+    from: i64,
+    frames: i64,
+    source_start: i64,
+    source_end: i64,
+    source_fps: f64,
+    length: i64,
+    speed: f64,
+    offset: Option<(i64, i64)>,
+    keys: &'static str,
+}
+
+impl CurveClip {
+    fn json(&self, track: &str) -> String {
+        let offset = self.offset.map_or(String::new(), |(num, den)| {
+            format!(r#", "sourceFrameOffset": {{"num": {num}, "den": {den}}}"#)
+        });
+        format!(
+            r#"{{"id": "{}", "trackId": "{track}", "from": {}, "durationInFrames": {},
+                "type": "video", "mediaId": "mv", "sourceWidth": 1280, "sourceHeight": 720,
+                "sourceStart": {}, "sourceEnd": {}, "sourceFps": {}, "sourceDuration": {},
+                "speed": {}, "embeddedAudioMuted": true, "speedCurve": {{"keys": {}}}{offset}}}"#,
+            self.id,
+            self.from,
+            self.frames,
+            self.source_start,
+            self.source_end,
+            self.source_fps,
+            self.length,
+            self.speed,
+            self.keys
+        )
+    }
+}
+
+/// A linear ramp from 2x to 0.5x over the first ten frames, at the timeline rate.
+const RAMP: CurveClip = CurveClip {
+    id: "c",
+    from: 0,
+    frames: 60,
+    source_start: 100,
+    source_end: 155,
+    source_fps: 30.0,
+    length: 600,
+    speed: 0.625,
+    offset: None,
+    keys: r#"[{"frame": 0, "speed": 2}, {"frame": 10, "speed": 0.5}, {"frame": 60, "speed": 0.5}]"#,
+};
+
+/// A smooth ramp from 0.5x to 3x over 40 frames of 23.976 fps media on a 30 fps timeline, from
+/// a third of a source frame in.
+const EASED: CurveClip = CurveClip {
+    id: "c",
+    from: 0,
+    frames: 90,
+    source_start: 1234,
+    source_end: 1400,
+    source_fps: 24000.0 / 1001.0,
+    length: 5000,
+    speed: 2.4444444444444446,
+    offset: Some((1, 3)),
+    keys: r#"[{"frame": 0, "speed": 0.5, "ease": "smooth"}, {"frame": 40, "speed": 3}, {"frame": 90, "speed": 3}]"#,
+};
+
+/// An ease-in from 1.25x down to 0.37x after a held start, 60 fps media on a 29.97 fps timeline.
+const EASE_IN: CurveClip = CurveClip {
+    id: "c",
+    from: 0,
+    frames: 80,
+    source_start: 50,
+    source_end: 300,
+    source_fps: 60.0,
+    length: 400,
+    speed: 0.9566666666666668,
+    offset: None,
+    keys: r#"[{"frame": 0, "speed": 1.25}, {"frame": 20, "speed": 1.25, "ease": "ease-in"},
+        {"frame": 70, "speed": 0.37}, {"frame": 80, "speed": 0.37}]"#,
+};
+
+const FPS_2997: f64 = 30000.0 / 1001.0;
+
+fn curve_session(clip: &CurveClip, fps: f64, more: &[String]) -> Session {
+    let mut items = vec![clip.json("v1")];
+    items.extend_from_slice(more);
+    Session::from_json(&doc_at(&items, "", fps), 1).expect("test project parses")
+}
+
+/// A key as `(frame, speed, ease, (offset, length, from, to))`.
+type CurveKey = (i64, f64, Option<&'static str>, Option<(i64, i64, f64, f64)>);
+
+/// The timing fields the UI stores for a video clip.
+#[derive(Debug, PartialEq)]
+struct UiTiming {
+    source_start: f64,
+    source_end: Option<f64>,
+    offset: Option<(i64, i64)>,
+    speed: f64,
+    keys: Option<Vec<CurveKey>>,
+    frames: i64,
+}
+
+fn ease_name(ease: Ease) -> &'static str {
+    match ease {
+        Ease::Linear => "linear",
+        Ease::Smooth => "smooth",
+        Ease::EaseIn => "ease-in",
+        Ease::EaseOut => "ease-out",
+    }
+}
+
+fn ui_timing(s: &Session, id: &str) -> UiTiming {
+    let c = clip(s, id);
+    let t = &c.timing;
+    UiTiming {
+        source_start: t.source_start.unwrap_or(0.0),
+        source_end: t.source_end,
+        offset: t.remainder.map(|r| (r.num, r.den)),
+        speed: t.speed.unwrap_or(1.0),
+        keys: t.speed_curve.as_ref().map(|curve| {
+            curve
+                .keys
+                .iter()
+                .map(|k| {
+                    (
+                        k.frame,
+                        k.speed,
+                        k.ease.map(ease_name),
+                        k.ease_slice.map(|s| (s.offset, s.length, s.from, s.to)),
+                    )
+                })
+                .collect()
+        }),
+        frames: c.duration_in_frames as i64,
+    }
+}
+
+/// The source frame each frame of video `id` shows, by the clip's own mapping (no media clamp).
+fn curve_frames(s: &Session, id: &str) -> Vec<i64> {
+    let c = clip(s, id);
+    let rate = to_rate(s.project().fps);
+    (0..c.duration_in_frames as i64)
+        .map(|k| clip_source_position(&c.timing, k, rate).frame)
+        .collect()
+}
+
+/// Runs `cmd` on `clip` and checks every resulting clip against the timing the editor gave it
+/// before the session owned these edits (values from its `trimClipTiming`, `splitClipTiming` and
+/// `clampTrimExtension` for the same clip), and that each piece shows the frames it showed.
+fn matches_the_editor(
+    clip: &CurveClip,
+    fps: f64,
+    cmd: Command,
+    want: &[(&str, std::ops::Range<i64>, UiTiming)],
+) {
+    let mut s = curve_session(clip, fps, &[]);
+    let before = curve_frames(&s, clip.id);
+    run(&mut s, cmd);
+    for (id, kept, timing) in want {
+        assert_eq!(&ui_timing(&s, id), timing, "`{id}` after the edit");
+        let after = curve_frames(&s, id);
+        let (shown, was) = if kept.start < 0 {
+            // A head extension: the old frames follow the revealed ones.
+            let revealed = (-kept.start) as usize;
+            (&after[revealed..], &before[..])
+        } else if kept.end > before.len() as i64 {
+            // A tail extension: the old frames come first.
+            (&after[..before.len()], &before[..])
+        } else {
+            (&after[..], &before[kept.start as usize..kept.end as usize])
+        };
+        assert_eq!(shown, was, "`{id}` shows the frames it showed");
+    }
+}
+
+#[test]
+fn ripple_trims_of_a_linear_ramp_cut_and_grow_the_curve_as_the_editor_did() {
+    let t = |start, end, offset, speed, keys: Vec<CurveKey>, frames| UiTiming {
+        source_start: start,
+        source_end: Some(end),
+        offset,
+        speed,
+        keys: Some(keys),
+        frames,
+    };
+    let start = |d| ripple("c", TrimEdge::Start, d, &[], &[]);
+    let end = |d| ripple("c", TrimEdge::End, d, &[], &[]);
+    let cases = [
+        (
+            start(5),
+            5..60,
+            t(
+                108.0,
+                155.0,
+                Some((1, 8)),
+                0.5340909090909091,
+                vec![
+                    (0, 1.25, None, None),
+                    (5, 0.5, None, None),
+                    (55, 0.5, None, None),
+                ],
+                55,
+            ),
+        ),
+        (
+            start(3),
+            3..60,
+            t(
+                105.0,
+                155.0,
+                Some((13, 40)),
+                0.5644736842105262,
+                vec![
+                    (0, 1.55, None, None),
+                    (7, 0.5, None, None),
+                    (57, 0.5, None, None),
+                ],
+                57,
+            ),
+        ),
+        (
+            start(-10),
+            -10..60,
+            t(
+                80.0,
+                155.0,
+                None,
+                0.8214285714285714,
+                vec![
+                    (0, 2.0, None, None),
+                    (10, 2.0, None, None),
+                    (20, 0.5, None, None),
+                    (70, 0.5, None, None),
+                ],
+                70,
+            ),
+        ),
+        // The editor reveals at most the 100 source frames before the clip, at 2x: 50 frames.
+        (
+            start(-80),
+            -50..60,
+            t(
+                0.0,
+                155.0,
+                None,
+                1.25,
+                vec![
+                    (0, 2.0, None, None),
+                    (50, 2.0, None, None),
+                    (60, 0.5, None, None),
+                    (110, 0.5, None, None),
+                ],
+                110,
+            ),
+        ),
+        (
+            end(-10),
+            0..50,
+            t(
+                100.0,
+                132.0,
+                None,
+                0.65,
+                vec![
+                    (0, 2.0, None, None),
+                    (10, 0.5, None, None),
+                    (50, 0.5, None, None),
+                ],
+                50,
+            ),
+        ),
+        (
+            end(-55),
+            0..5,
+            t(
+                100.0,
+                108.0,
+                None,
+                1.625,
+                vec![(0, 2.0, None, None), (5, 1.25, None, None)],
+                5,
+            ),
+        ),
+        (
+            end(10),
+            0..70,
+            t(
+                100.0,
+                142.0,
+                None,
+                0.6071428571428571,
+                vec![
+                    (0, 2.0, None, None),
+                    (10, 0.5, None, None),
+                    (60, 0.5, None, None),
+                    (70, 0.5, None, None),
+                ],
+                70,
+            ),
+        ),
+        // The 462.5 source frames after the clip last 925 frames at its last speed.
+        (
+            end(9999),
+            0..985,
+            t(
+                100.0,
+                600.0,
+                None,
+                0.5076142131979695,
+                vec![
+                    (0, 2.0, None, None),
+                    (10, 0.5, None, None),
+                    (60, 0.5, None, None),
+                    (985, 0.5, None, None),
+                ],
+                985,
+            ),
+        ),
+    ];
+    for (cmd, kept, timing) in cases {
+        matches_the_editor(&RAMP, FPS, cmd, &[("c", kept, timing)]);
+    }
+}
+
+#[test]
+fn ripple_trims_of_eased_ramps_keep_slices_of_the_ease_as_the_editor_did() {
+    let start = |d| ripple("c", TrimEdge::Start, d, &[], &[]);
+    let end = |d| ripple("c", TrimEdge::End, d, &[], &[]);
+    let eased = [
+        (
+            start(17),
+            17..90,
+            UiTiming {
+                source_start: 1245.0,
+                source_end: Some(1400.0),
+                offset: Some((184109, 192192)),
+                speed: 2.8144480415239723,
+                keys: Some(vec![
+                    (0, 1.470859375, Some("smooth"), Some((17, 40, 0.5, 3.0))),
+                    (23, 3.0, None, None),
+                    (73, 3.0, None, None),
+                ]),
+                frames: 73,
+            },
+        ),
+        (
+            start(-20),
+            -20..90,
+            UiTiming {
+                source_start: 1226.0,
+                source_end: Some(1400.0),
+                offset: Some((1025, 3003)),
+                speed: 2.090909090909091,
+                keys: Some(vec![
+                    (0, 0.5, None, None),
+                    (20, 0.5, Some("smooth"), None),
+                    (60, 3.0, None, None),
+                    (110, 3.0, None, None),
+                ]),
+                frames: 110,
+            },
+        ),
+        (
+            start(-9999),
+            -3088..90,
+            UiTiming {
+                source_start: 0.0,
+                source_end: Some(1400.0),
+                offset: Some((1103, 3003)),
+                speed: 0.5550660792951542,
+                keys: Some(vec![
+                    (0, 0.5, None, None),
+                    (3088, 0.5, Some("smooth"), None),
+                    (3128, 3.0, None, None),
+                    (3178, 3.0, None, None),
+                ]),
+                frames: 3178,
+            },
+        ),
+        (
+            end(-60),
+            0..30,
+            UiTiming {
+                source_start: 1234.0,
+                source_end: Some(1267.0),
+                offset: Some((1, 3)),
+                speed: 1.37890625,
+                keys: Some(vec![
+                    (0, 0.5, Some("smooth"), Some((0, 40, 0.5, 3.0))),
+                    (30, 2.609375, None, None),
+                ]),
+                frames: 30,
+            },
+        ),
+        (
+            end(15),
+            0..105,
+            UiTiming {
+                source_start: 1234.0,
+                source_end: Some(1446.0),
+                offset: Some((1, 3)),
+                speed: 2.5238095238095237,
+                keys: Some(vec![
+                    (0, 0.5, Some("smooth"), None),
+                    (40, 3.0, None, None),
+                    (90, 3.0, None, None),
+                    (105, 3.0, None, None),
+                ]),
+                frames: 105,
+            },
+        ),
+    ];
+    for (cmd, kept, timing) in eased {
+        matches_the_editor(&EASED, FPS, cmd, &[("c", kept, timing)]);
+    }
+    let ease_in = [
+        (
+            start(33),
+            33..80,
+            UiTiming {
+                source_start: 132.0,
+                source_end: Some(300.0),
+                offset: Some((6227041, 93750000)),
+                speed: 0.7561939290780143,
+                keys: Some(vec![
+                    (0, 1.190512, Some("ease-in"), Some((13, 50, 1.25, 0.37))),
+                    (37, 0.37, None, None),
+                    (47, 0.37, None, None),
+                ]),
+                frames: 47,
+            },
+        ),
+        (
+            end(-21),
+            0..59,
+            UiTiming {
+                source_start: 50.0,
+                source_end: Some(183.0),
+                offset: None,
+                speed: 1.1320322711864408,
+                keys: Some(vec![
+                    (0, 1.25, None, None),
+                    (20, 1.25, Some("ease-in"), Some((0, 50, 1.25, 0.37))),
+                    (59, 0.714608, None, None),
+                ]),
+                frames: 59,
+            },
+        ),
+        (
+            end(9999),
+            0..345,
+            UiTiming {
+                source_start: 50.0,
+                source_end: Some(399.0),
+                offset: None,
+                speed: 0.5060386473429952,
+                keys: Some(vec![
+                    (0, 1.25, None, None),
+                    (20, 1.25, Some("ease-in"), None),
+                    (70, 0.37, None, None),
+                    (80, 0.37, None, None),
+                    (345, 0.37, None, None),
+                ]),
+                frames: 345,
+            },
+        ),
+    ];
+    for (cmd, kept, timing) in ease_in {
+        matches_the_editor(&EASE_IN, FPS_2997, cmd, &[("c", kept, timing)]);
+    }
+}
+
+#[test]
+fn an_insert_splits_speed_curves_as_the_editor_did() {
+    let insert = |at| {
+        Edit::at(at)
+            .on_video("v1", "new")
+            .insert(image_source(Some(0), Some(10)))
+    };
+    matches_the_editor(
+        &RAMP,
+        FPS,
+        insert(7),
+        &[
+            (
+                "c",
+                0..7,
+                UiTiming {
+                    source_start: 100.0,
+                    source_end: Some(110.0),
+                    offset: None,
+                    speed: 1.4749999999999999,
+                    keys: Some(vec![(0, 2.0, None, None), (7, 0.95, None, None)]),
+                    frames: 7,
+                },
+            ),
+            (
+                "c-r",
+                7..60,
+                UiTiming {
+                    source_start: 110.0,
+                    source_end: Some(155.0),
+                    offset: Some((13, 40)),
+                    speed: 0.5127358490566037,
+                    keys: Some(vec![
+                        (0, 0.95, None, None),
+                        (3, 0.5, None, None),
+                        (53, 0.5, None, None),
+                    ]),
+                    frames: 53,
+                },
+            ),
+        ],
+    );
+    matches_the_editor(
+        &EASED,
+        FPS,
+        insert(25),
+        &[
+            (
+                "c",
+                0..25,
+                UiTiming {
+                    source_start: 1234.0,
+                    source_end: Some(1257.0),
+                    offset: Some((1, 3)),
+                    speed: 1.17138671875,
+                    keys: Some(vec![
+                        (0, 0.5, Some("smooth"), Some((0, 40, 0.5, 3.0))),
+                        (25, 2.208984375, None, None),
+                    ]),
+                    frames: 25,
+                },
+            ),
+            (
+                "c-r",
+                25..90,
+                UiTiming {
+                    source_start: 1257.0,
+                    source_end: Some(1400.0),
+                    offset: Some((141773, 192192)),
+                    speed: 2.93408203125,
+                    keys: Some(vec![
+                        (0, 2.208984375, Some("smooth"), Some((25, 40, 0.5, 3.0))),
+                        (15, 3.0, None, None),
+                        (65, 3.0, None, None),
+                    ]),
+                    frames: 65,
+                },
+            ),
+        ],
+    );
+    matches_the_editor(
+        &EASE_IN,
+        FPS_2997,
+        insert(44),
+        &[
+            (
+                "c",
+                0..44,
+                UiTiming {
+                    source_start: 50.0,
+                    source_end: Some(156.0),
+                    offset: None,
+                    speed: 1.213136,
+                    keys: Some(vec![
+                        (0, 1.25, None, None),
+                        (20, 1.25, Some("ease-in"), Some((0, 50, 1.25, 0.37))),
+                        (44, 1.047248, None, None),
+                    ]),
+                    frames: 44,
+                },
+            ),
+            (
+                "c-r",
+                44..80,
+                UiTiming {
+                    source_start: 156.0,
+                    source_end: Some(300.0),
+                    offset: Some((6740031, 7812500)),
+                    speed: 0.6432041481481482,
+                    keys: Some(vec![
+                        (0, 1.047248, Some("ease-in"), Some((24, 50, 1.25, 0.37))),
+                        (26, 0.37, None, None),
+                        (36, 0.37, None, None),
+                    ]),
+                    frames: 36,
+                },
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_curve_cut_to_a_constant_speed_becomes_a_plain_speed() {
+    // Frames 10.. of the ramp run at 0.5x; the UI drops a constant curve for its speed.
+    let mut s = curve_session(&RAMP, FPS, &[]);
+    let before = curve_frames(&s, "c");
+    run(&mut s, ripple("c", TrimEdge::Start, 20, &[], &[]));
+    let t = ui_timing(&s, "c");
+    assert_eq!((t.keys, t.speed, t.offset), (None, 0.5, Some((1, 2))));
+    assert_eq!(curve_frames(&s, "c"), before[20..]);
+    let layer = s.project().timeline.layers.iter().find(|l| l.id == "c");
+    match layer.map(|l| &l.content) {
+        Some(Content::Video { embedded_audio, .. }) => assert_eq!(embedded_audio.speed, 0.5),
+        other => panic!("`c` is not a video: {other:?}"),
+    }
+}
+
+#[test]
+fn roll_slide_and_overwrite_keep_the_frames_of_speed_curve_clips() {
+    let left = CurveClip { frames: 60, ..RAMP };
+    let right = CurveClip {
+        id: "d",
+        from: 60,
+        source_start: 300,
+        source_end: 400,
+        ..EASED
+    };
+    let pair = || curve_session(&left, FPS, &[right.json("v1")]);
+    for delta in [-17, 9] {
+        let mut s = pair();
+        let (c, d) = (curve_frames(&s, "c"), curve_frames(&s, "d"));
+        run(&mut s, roll("c", "d", delta, &[]));
+        let (c2, d2) = (curve_frames(&s, "c"), curve_frames(&s, "d"));
+        if delta < 0 {
+            assert_eq!(c2, c[..(60 + delta) as usize]);
+            assert_eq!(d2[(-delta) as usize..], d[..]);
+        } else {
+            assert_eq!(c2[..60], c[..]);
+            assert_eq!(d2, d[delta as usize..]);
+        }
+    }
+
+    // A clip slid between the two: its neighbours absorb the move.
+    let mid = image("m", "v1", 60, 20);
+    let shifted = CurveClip { from: 80, ..right };
+    let mut s = curve_session(&left, FPS, &[mid, shifted.json("v1")]);
+    let (c, d) = (curve_frames(&s, "c"), curve_frames(&s, "d"));
+    run(&mut s, slide("m", -12, &[]));
+    assert_eq!(curve_frames(&s, "c"), c[..48]);
+    assert_eq!(curve_frames(&s, "d")[12..], d[..]);
+
+    // An overwrite inside a curve clip leaves a head and a tail that show what they showed.
+    let mut s = curve_session(&left, FPS, &[]);
+    let c = curve_frames(&s, "c");
+    let over = Edit {
+        record_out: Some(30),
+        ..Edit::at(4).on_video("v1", "new")
+    };
+    run(&mut s, over.overwrite(image_source(Some(0), Some(26))));
+    assert_eq!(
+        spans(&s, "v1"),
+        vec![at("c", 0, 4), at("new", 4, 30), at("c-r", 30, 60)]
+    );
+    assert_eq!(curve_frames(&s, "c"), c[..4]);
+    assert_eq!(curve_frames(&s, "c-r"), c[30..]);
+}
+
+#[test]
+fn slip_moves_a_speed_curve_clip_over_its_media_and_keeps_the_curve() {
+    let mut s = curve_session(&RAMP, FPS, &[]);
+    let before = curve_frames(&s, "c");
+    let keys = ui_timing(&s, "c").keys;
+    run(&mut s, slip("c", 7, &[]));
+    let t = ui_timing(&s, "c");
+    assert_eq!(
+        (t.source_start, t.source_end, t.keys),
+        (107.0, Some(162.0), keys)
+    );
+    let moved: Vec<i64> = before.iter().map(|f| f + 7).collect();
+    assert_eq!(curve_frames(&s, "c"), moved);
+    // The last frame (source 137.5 + 7) may reach frame 599 of the 600 the media has.
+    run(&mut s, slip("c", 10_000, &[]));
+    assert_eq!(curve_frames(&s, "c").last(), Some(&599));
+    run(&mut s, slip("c", -10_000, &[]));
+    assert_eq!(curve_frames(&s, "c").first(), Some(&0));
+}
+
+fn reversed_audio(id: &str, track: &str, from: i64, frames: i64, source_start: i64) -> String {
+    format!(
+        r#"{{"id": "{id}", "trackId": "{track}", "from": {from}, "durationInFrames": {frames},
+            "type": "audio", "mediaId": "mv", "sourceStart": {source_start}, "sourceFps": 48,
+            "speed": 1.5, "isReversed": true}}"#
+    )
+}
+
+/// The source position under the start of each frame of audio item `id`: a reversed item plays
+/// its window from the top down.
+fn played(s: &Session, id: &str) -> Vec<(i64, f64)> {
+    let a = audio_item(s, id);
+    let step = a.speed * a.source_fps.unwrap_or(FPS) / FPS;
+    (0..a.duration_in_frames)
+        .map(|k| {
+            let offset = if a.is_reversed {
+                (a.duration_in_frames - k) as f64 * step
+            } else {
+                k as f64 * step
+            };
+            (a.from + k, a.source_start_exact + offset)
+        })
+        .collect()
+}
+
+fn same_sound(after: &[(i64, f64)], before: &[(i64, f64)]) {
+    assert_eq!(after.len(), before.len());
+    for (a, b) in after.iter().zip(before) {
+        assert!((a.1 - b.1).abs() < 1e-9, "{a:?} vs {b:?}");
+    }
+}
+
+#[test]
+fn trims_of_a_reversed_audio_item_keep_the_sound_under_each_frame() {
+    let item = || reversed_audio("r", "a1", 0, 100, 960);
+    // A head trim only shortens the window's top; a tail trim moves its bottom.
+    let mut s = session(&[item()]);
+    let before = played(&s, "r");
+    run(&mut s, ripple("r", TrimEdge::Start, 10, &[], &[]));
+    assert_eq!(audio_item(&s, "r").source_start_exact, 960.0);
+    same_sound(&played(&s, "r"), &before[10..]);
+
+    let mut s = session(&[item()]);
+    run(&mut s, ripple("r", TrimEdge::End, -10, &[], &[]));
+    assert_eq!(audio_item(&s, "r").source_start_exact, 984.0);
+    same_sound(&played(&s, "r"), &before[..90]);
+
+    // A tail extension reveals the media before the window, down to source frame 0.
+    let mut s = session(&[item()]);
+    run(&mut s, ripple("r", TrimEdge::End, 1000, &[], &[]));
+    assert_eq!(spans(&s, "a1"), vec![at("r", 0, 500)]);
+    assert_eq!(audio_item(&s, "r").source_start_exact, 0.0);
+    same_sound(&played(&s, "r")[..100], &before);
+
+    // A head extension reveals the media after it, as far as the media goes.
+    let mut s = session(&[item()]);
+    let mut grow = ripple("r", TrimEdge::Start, -1000, &[], &[]);
+    if let Command::RippleTrim {
+        media_durations, ..
+    } = &mut grow
+    {
+        media_durations.insert("mv".into(), 1500.0);
+    }
+    run(&mut s, grow);
+    // 300 source frames remain after the window: 125 frames at 2.4 source frames each.
+    assert_eq!(spans(&s, "a1"), vec![at("r", 0, 225)]);
+    same_sound(&played(&s, "r")[125..], &before);
+
+    // A cut gives the left piece the window's top and the right piece its bottom.
+    let mut s = session(&[item()]);
+    let cut = Edit {
+        sync: vec!["a1"],
+        ..Edit::at(40).on_video("v1", "new")
+    };
+    run(&mut s, cut.insert(image_source(Some(0), Some(10))));
+    assert_eq!(spans(&s, "a1"), vec![at("r", 0, 40), at("r-r", 50, 110)]);
+    same_sound(&played(&s, "r"), &before[..40]);
+    same_sound(&played(&s, "r-r"), &before[40..]);
+    assert_eq!(audio_item(&s, "r-r").source_start_exact, 960.0);
+}
+
+#[test]
+fn roll_and_slip_of_reversed_audio_keep_the_sound_under_each_frame() {
+    let mut s = session(&[
+        reversed_audio("l", "a1", 0, 100, 960),
+        reversed_audio("r", "a1", 100, 100, 2000),
+    ]);
+    let (l, r) = (played(&s, "l"), played(&s, "r"));
+    run(&mut s, roll("l", "r", -30, &[]));
+    same_sound(&played(&s, "l"), &l[..70]);
+    same_sound(&played(&s, "r")[30..], &r);
+    run(&mut s, roll("l", "r", 60, &[]));
+    same_sound(&played(&s, "l")[..100], &l);
+    same_sound(&played(&s, "r"), &r[30..]);
+
+    let mut s = session(&[reversed_audio("r", "a1", 0, 100, 960)]);
+    let before = played(&s, "r");
+    run(&mut s, slip("r", 48, &[]));
+    let later: Vec<(i64, f64)> = before.iter().map(|(f, p)| (*f, p + 48.0)).collect();
+    same_sound(&played(&s, "r"), &later);
 }

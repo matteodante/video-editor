@@ -3,7 +3,6 @@
     "rippleRefused": "리플 트리밍을 적용할 수 없습니다",
     "rollRefused": "롤 트리밍을 적용할 수 없습니다",
     "slipRefused": "슬립 편집을 적용할 수 없습니다",
-    "slideRefused": "슬라이드 편집을 적용할 수 없습니다",
-    "speedCurveRefused": "리플, 롤, 슬립, 슬라이드 편집으로는 속도 곡선이 있는 클립을 바꿀 수 없습니다"
+    "slideRefused": "슬라이드 편집을 적용할 수 없습니다"
   }
 }

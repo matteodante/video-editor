@@ -45,9 +45,11 @@ use crate::project::{
 };
 use crate::subtitle::SubtitleCue;
 use crate::time::{
-    Fraction, Rate, exact_speed, fraction_to_f64, rate_ratio, timeline_to_source_frames, to_rate,
+    Fraction, Rate, exact_speed, fraction_to_f64, nearest_fraction_of, rate_ratio,
+    timeline_to_source_frames, to_rate,
 };
-use crate::timeline::position::{ClipTiming, Remainder, clip_source_base};
+use crate::timeline::position::{ClipTiming, Remainder, clip_source_base, clip_source_offset};
+use crate::timeline::speed::{MAX_RAMP_SEGMENT_FRAMES, SpeedCurve};
 use crate::timeline::video::VideoClip;
 use crate::transitions::Transition;
 
@@ -58,6 +60,8 @@ const MIN_SPEED: f64 = 0.1;
 const MAX_SPEED: f64 = 16.0;
 /// Tolerance for the `f64` source positions of audio items.
 const EPS: f64 = 1e-9;
+/// Largest denominator of a stored source frame offset: its terms stay exact as doubles.
+const MAX_SAFE_INTEGER: i64 = (1 << 53) - 1;
 /// Fade defaults of the project reader (`audioFade*`, `audioFade*Curve`, `audioFade*CurveX`).
 const NO_FADE: (f64, f64, f64) = (0.0, 0.0, 0.52);
 
@@ -619,20 +623,57 @@ macro_rules! each_item {
 }
 
 /// The source window of a video clip: frame `k` of the clip shows source position
-/// `start + k * step` (see `clip_source_position`).
-struct VideoWindow {
+/// `start + advance(k)` (see `clip_source_position`), which follows the speed curve when the
+/// clip has one.
+struct VideoWindow<'c> {
     start: Fraction,
-    step: Fraction,
+    speed: Fraction,
+    ratio: Fraction,
+    curve: Option<&'c SpeedCurve>,
     rate: Rate,
 }
 
-fn video_window(clip: &VideoClip, project: Rate, id: &str) -> Result<VideoWindow, SessionError> {
-    let timing = &clip.timing;
-    if timing.speed_curve.is_some() {
-        return Err(invalid(format!(
-            "clip `{id}` has a speed curve; editorial trims cannot re-time it"
-        )));
+impl VideoWindow<'_> {
+    /// Source frames from the window start to clip frame `k`; `k` is negative only for a clip
+    /// without a curve.
+    fn advance(&self, k: i64) -> Fraction {
+        match self.curve {
+            Some(curve) if k >= 0 => curve.exact_area_at(k).mul(&self.ratio),
+            _ => self.speed.mul(&frac(k)).mul(&self.ratio),
+        }
     }
+
+    fn position(&self, k: i64) -> Fraction {
+        self.start.add(&self.advance(k))
+    }
+
+    /// Source frames per timeline frame at clip frame `k`.
+    fn step_at(&self, k: i64) -> Fraction {
+        match self.curve {
+            Some(curve) => curve.exact_speed_at(k).mul(&self.ratio),
+            None => self.speed.mul(&self.ratio),
+        }
+    }
+
+    /// The window start after moving the clip's start by `advance` frames: into the curve, or
+    /// back at the speed of its first frame, as the UI extends a start.
+    fn start_after(&self, advance: i64) -> Fraction {
+        if advance < 0 {
+            self.start.sub(&self.step_at(0).mul(&frac(-advance)))
+        } else {
+            self.position(advance)
+        }
+    }
+}
+
+fn video_window<'c>(
+    clip: &'c VideoClip,
+    project: Rate,
+    id: &str,
+) -> Result<VideoWindow<'c>, SessionError> {
+    let timing = &clip.timing;
+    // The project reader refuses reversed video clips (v2 does not draw them yet), so none
+    // reaches a session; the reversed mapping anchors at `sourceEnd`, which this window does not.
     if timing.reversed {
         return Err(invalid(format!(
             "clip `{id}` is reversed; editorial trims cannot re-time it"
@@ -661,17 +702,33 @@ fn video_window(clip: &VideoClip, project: Rate, id: &str) -> Result<VideoWindow
             )));
         }
     };
-    let step = exact_speed(speed).mul(&rate_ratio(rate, project));
-    if !step.num.is_positive() {
+    let exact = exact_speed(speed);
+    let ratio = rate_ratio(rate, project);
+    if timing.speed_curve.is_none() && !exact.mul(&ratio).num.is_positive() {
         return Err(invalid(format!(
             "clip `{id}` has speed {speed} too small to edit"
         )));
     }
     Ok(VideoWindow {
         start: frac(clip_source_base(timing)).add(&remainder),
-        step,
+        speed: exact,
+        ratio,
+        curve: timing.speed_curve.as_ref(),
         rate,
     })
+}
+
+/// A source frame offset in `[0, 1)` as the UI stores it (`toSourceRemainder`): terms that fit
+/// a double exactly, the nearest such fraction when they do not, and none for a whole frame.
+fn source_remainder(rest: &Fraction) -> Result<Option<Remainder>, SessionError> {
+    let fitting = nearest_fraction_of(rest, MAX_SAFE_INTEGER);
+    if fitting.num.is_zero() || fitting.num == fitting.den {
+        return Ok(None);
+    }
+    match (fitting.num.to_i64(), fitting.den.to_i64()) {
+        (Some(num), Some(den)) => Ok(Some(Remainder { num, den })),
+        _ => Err(invalid("source frame offset overflows i64")),
+    }
 }
 
 /// Stores an exact source start the way the UI does: the whole frame in
@@ -684,17 +741,7 @@ fn write_video_start(
     start: &Fraction,
 ) -> Result<(), SessionError> {
     let base = floor_i64(start)?;
-    let rest = start.sub(&frac(base));
-    clip.timing.remainder = if rest.num.is_zero() {
-        None
-    } else {
-        let num = rest.num.to_i64();
-        let den = rest.den.to_i64();
-        match (num, den) {
-            (Some(num), Some(den)) => Some(Remainder { num, den }),
-            _ => return Err(invalid("source frame offset overflows i64")),
-        }
-    };
+    clip.timing.remainder = source_remainder(&start.sub(&frac(base)))?;
     let base = base as f64;
     clip.timing.source_start = Some(base);
     clip.span_source_start = base;
@@ -713,6 +760,49 @@ fn set_video_frames(
     clip.duration_in_frames = frames as f64;
     clip.timing.duration_in_frames = Some(frames as f64);
     let mut end = floor_i64(&start.add(&step.mul(&frac(frames))))?;
+    if let Some(len) = known_length(clip.source_duration) {
+        end = end.min(len);
+    }
+    clip.timing.source_end = Some(end as f64);
+    Ok(())
+}
+
+/// The curve of clip frames `advance..advance + frames` of a clip that lasts `old` frames, as
+/// the UI's `trimClipTiming` and `splitClipTiming` cut it: a moved start cuts the curve there or
+/// grows it at its first speed, and a moved end cuts it there or holds its last speed.
+fn retimed_curve(curve: &SpeedCurve, old: i64, advance: i64, frames: i64) -> Option<SpeedCurve> {
+    if advance > 0 {
+        return curve.window(advance, advance + frames);
+    }
+    let (curve, old) = if advance < 0 {
+        let grown = old - advance;
+        (curve.extend_start(-advance, grown)?, grown)
+    } else {
+        (curve.clone(), old)
+    };
+    match frames.cmp(&old) {
+        std::cmp::Ordering::Less => curve.window(0, frames),
+        std::cmp::Ordering::Greater => curve.normalized(frames),
+        std::cmp::Ordering::Equal => Some(curve),
+    }
+}
+
+/// Stores a re-timed curve as the UI keeps one: a constant curve as the plain speed, any other
+/// with its average speed in `speed`. The embedded audio reads the clip's speed.
+fn set_video_curve(clip: &mut VideoClip, audio: &mut EmbeddedAudio, curve: SpeedCurve) {
+    let speed = curve.clip_speed();
+    clip.timing.speed = Some(speed);
+    clip.timing.speed_curve = curve.constant_speed().is_none().then_some(curve);
+    audio.speed = speed;
+}
+
+/// `sourceEnd` of a clip with a speed curve after its end or source moved, as the UI sets it:
+/// the source frame its end reaches, at least one past its start and at most the media length.
+fn set_curve_source_end(clip: &mut VideoClip, project: Rate) -> Result<(), SessionError> {
+    let base = clip_source_base(&clip.timing);
+    let frames = clip.duration_in_frames as i64;
+    let reach = floor_i64(&clip_source_offset(&clip.timing, frames, project))?;
+    let mut end = (base + reach).max(base + 1);
     if let Some(len) = known_length(clip.source_duration) {
         end = end.min(len);
     }
@@ -766,10 +856,12 @@ fn cues_until(cues: &mut Vec<SubtitleCue>, end: f64) {
     });
 }
 
-/// The source window of an audio item: frame `k` plays source position `start + k * step`.
+/// The source window of an audio item: `start + k * step` for frame `k`. A reversed item plays
+/// the window from its end back, as the mixer does, so its first frame plays the window's top.
 struct AudioWindow {
     start: f64,
     step: f64,
+    reversed: bool,
 }
 
 /// The rate an audio item counts its source frames in; a composition's sound counts at the
@@ -782,12 +874,6 @@ fn audio_source_fps(a: &AudioItem, ctx: Ctx<'_>) -> f64 {
 }
 
 fn audio_window(a: &AudioItem, ctx: Ctx<'_>) -> Result<AudioWindow, SessionError> {
-    if a.is_reversed {
-        return Err(invalid(format!(
-            "audio item `{}` is reversed; editorial trims cannot re-time it",
-            a.id
-        )));
-    }
     let source_fps = audio_source_fps(a, ctx);
     if !(a.speed.is_finite() && a.speed > 0.0 && source_fps.is_finite() && source_fps > 0.0) {
         return Err(invalid(format!(
@@ -798,6 +884,7 @@ fn audio_window(a: &AudioItem, ctx: Ctx<'_>) -> Result<AudioWindow, SessionError
     Ok(AudioWindow {
         start: a.source_start_exact,
         step: a.speed * source_fps / ctx.fps,
+        reversed: a.is_reversed,
     })
 }
 
@@ -865,7 +952,8 @@ impl AnyItem {
                 self.id()
             )));
         }
-        let end_moved = frames != self.frames() - advance;
+        let old_frames = self.frames();
+        let end_moved = frames != old_frames - advance;
         match self {
             Self::Layer(l) => {
                 match &mut l.content {
@@ -875,7 +963,23 @@ impl AnyItem {
                         ..
                     } => {
                         let window = video_window(clip, ctx.rate, &l.id)?;
-                        let start = window.start.add(&window.step.mul(&frac(advance)));
+                        let start = window.start_after(advance);
+                        let step = window.step_at(0);
+                        let curve = match window.curve {
+                            Some(_) if advance == 0 && !end_moved => None,
+                            Some(curve) => Some(
+                                retimed_curve(curve, old_frames, advance, frames).ok_or_else(
+                                    || {
+                                        invalid(format!(
+                                            "clip `{}` has a speed ramp longer than {MAX_RAMP_SEGMENT_FRAMES} frames, which an edit cannot cut",
+                                            l.id
+                                        ))
+                                    },
+                                )?,
+                            ),
+                            None => None,
+                        };
+                        let curved = window.curve.is_some();
                         if start.num.is_negative() {
                             return Err(invalid(format!(
                                 "clip `{}` would start before source frame 0",
@@ -885,7 +989,18 @@ impl AnyItem {
                         if advance != 0 {
                             write_video_start(clip, embedded_audio, &start)?;
                         }
-                        set_video_frames(clip, &start, &window.step, frames)?;
+                        if !curved {
+                            set_video_frames(clip, &start, &step, frames)?;
+                        } else {
+                            if let Some(curve) = curve {
+                                set_video_curve(clip, embedded_audio, curve);
+                            }
+                            clip.duration_in_frames = frames as f64;
+                            clip.timing.duration_in_frames = Some(frames as f64);
+                            if end_moved {
+                                set_curve_source_end(clip, ctx.rate)?;
+                            }
+                        }
                     }
                     Content::Composition { .. } if advance != 0 => {
                         let moved = composition_frames(l, advance, ctx)?;
@@ -916,8 +1031,16 @@ impl AnyItem {
             }
             Self::Audio(a) => {
                 let window = audio_window(a, ctx)?;
-                if advance != 0 {
-                    let start = window.start + advance as f64 * window.step;
+                // A reversed item plays its window from the top down, so its source start stays
+                // with its last frame: it moves only when the end does, by what the end gains or
+                // loses, and a moved start only shortens or lengthens the window's top.
+                let moved = if window.reversed {
+                    old_frames - advance - frames
+                } else {
+                    advance
+                };
+                if moved != 0 {
+                    let start = window.start + moved as f64 * window.step;
                     if start < -EPS {
                         return Err(invalid(format!(
                             "audio item `{}` would start before source frame 0",
@@ -939,12 +1062,20 @@ impl AnyItem {
 
     /// Timeline frames the start can move earlier before the source runs out.
     /// `None` when nothing bounds it.
-    fn head_room(&self, ctx: Ctx<'_>) -> Result<Option<i64>, SessionError> {
+    fn head_room(
+        &self,
+        ctx: Ctx<'_>,
+        media: &BTreeMap<String, f64>,
+    ) -> Result<Option<i64>, SessionError> {
         match self {
             Self::Layer(l) => match &l.content {
                 Content::Video { clip, .. } => {
+                    // The source before the window, at the speed of the first frame.
                     let window = video_window(clip, ctx.rate, &l.id)?;
-                    Ok(Some(floor_i64(&frac_div(&window.start, &window.step))?))
+                    Ok(Some(floor_i64(&frac_div(
+                        &window.start,
+                        &window.step_at(0),
+                    ))?))
                 }
                 Content::Composition {
                     id,
@@ -974,6 +1105,15 @@ impl AnyItem {
             },
             Self::Audio(a) => {
                 let window = audio_window(a, ctx)?;
+                if window.reversed {
+                    // A reversed item's first frame plays the window's top, so the start reaches
+                    // back as far as media remains after the window.
+                    let Some(len) = known_length(media.get(&a.media_id).copied()) else {
+                        return Ok(None);
+                    };
+                    let top = window.start + a.duration_in_frames as f64 * window.step;
+                    return Ok(Some(((len as f64 - top) / window.step + EPS).floor() as i64));
+                }
                 Ok(Some((window.start / window.step + EPS).floor() as i64))
             }
             _ => Ok(None),
@@ -996,13 +1136,27 @@ impl AnyItem {
                     let Some(len) = len else {
                         return Ok(None);
                     };
+                    if window.curve.is_some() {
+                        // As the UI's `maxTrimExtension`: the media left after the clip's end, at
+                        // the speed of its last frame. Media shorter than the clip already is
+                        // gives fewer frames than it has, which allows no extension.
+                        let frames = l.duration_in_frames;
+                        let left = frac(len).sub(&window.position(frames));
+                        let more = floor_i64(&frac_div(&left, &window.step_at(frames)))?;
+                        return Ok(Some(frames + more));
+                    }
                     let room = frac(len).sub(&window.start);
-                    Ok(Some(ceil_i64(&frac_div(&room, &window.step))?.max(0)))
+                    Ok(Some(ceil_i64(&frac_div(&room, &window.step_at(0)))?.max(0)))
                 }
                 _ => Ok(None),
             },
             Self::Audio(a) => {
                 let window = audio_window(a, ctx)?;
+                if window.reversed {
+                    // The end grows by moving the source start earlier, as far as frame 0.
+                    let more = (window.start / window.step + EPS).floor() as i64;
+                    return Ok(Some(a.duration_in_frames + more));
+                }
                 let Some(len) = known_length(media.get(&a.media_id).copied()) else {
                     return Ok(None);
                 };
@@ -1048,7 +1202,7 @@ impl AnyItem {
                 Content::Video { media_id, clip, .. } => {
                     let window = video_window(clip, ctx.rate, &l.id)?;
                     let lo = ceil_i64(&frac_div(&window.start.mul(&frac(-1)), ratio))?;
-                    let last = window.start.add(&window.step.mul(&frac(frames - 1)));
+                    let last = window.position(frames - 1);
                     let len = known_length(clip.source_duration)
                         .or_else(|| known_length(media.get(media_id).copied()));
                     let hi = match len {
@@ -1091,14 +1245,28 @@ impl AnyItem {
                 {
                     let window = video_window(clip, ctx.rate, &l.id)?;
                     let start = window.start.add(by);
+                    let step = window.step_at(0);
+                    let curved = window.curve.is_some();
                     if start.num.is_negative() {
                         return Err(invalid(format!(
                             "clip `{}` would start before source frame 0",
                             l.id
                         )));
                     }
+                    let old_base = clip_source_base(&clip.timing);
                     write_video_start(clip, embedded_audio, &start)?;
-                    set_video_frames(clip, &start, &window.step, frames)?;
+                    if !curved {
+                        set_video_frames(clip, &start, &step, frames)?;
+                    } else if let Some(end) = clip.timing.source_end {
+                        // The curve stays as it is and `sourceEnd` moves with the start, as the
+                        // UI's slip moved both.
+                        let moved = (clip_source_base(&clip.timing) - old_base) as f64;
+                        let len =
+                            known_length(clip.source_duration).map_or(f64::INFINITY, |l| l as f64);
+                        clip.timing.source_end = Some((end + moved).min(len));
+                    } else {
+                        set_curve_source_end(clip, ctx.rate)?;
+                    }
                 }
                 Ok(())
             }
@@ -1767,9 +1935,9 @@ fn fresh_visual(
                 ducking: None,
                 channel_map: None,
             };
-            let window = video_window(&clip, ctx.rate, id)?;
+            let step = video_window(&clip, ctx.rate, id)?.step_at(0);
             write_video_start(&mut clip, &mut embedded, &resolved.source_start)?;
-            set_video_frames(&mut clip, &resolved.source_start, &window.step, frames)?;
+            set_video_frames(&mut clip, &resolved.source_start, &step, frames)?;
             Content::Video {
                 media_id: src.media_id.clone(),
                 clip,
@@ -1881,7 +2049,7 @@ fn plan_ripple<'a>(
         match req.edge {
             TrimEdge::Start => {
                 hi = hi.min(frames - 1);
-                if let Some(room) = item.head_room(ctx)? {
+                if let Some(room) = item.head_room(ctx, req.media)? {
                     lo = lo.max(-room);
                 }
             }
@@ -2007,7 +2175,7 @@ fn plan_roll<'a>(
         if let Some(max) = l.max_frames(ctx, req.media)? {
             hi = hi.min(max - l.frames());
         }
-        if let Some(room) = r.head_room(ctx)? {
+        if let Some(room) = r.head_room(ctx, req.media)? {
             lo = lo.max(-room);
         }
     }
@@ -2116,7 +2284,7 @@ fn plan_slide<'a>(
             None => start - prev_end,
         };
         if let Some(r) = &right
-            && let Some(room) = draft.item(r)?.head_room(ctx)?
+            && let Some(room) = draft.item(r)?.head_room(ctx, req.media)?
         {
             earlier = earlier.min(room);
         }

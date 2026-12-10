@@ -46,30 +46,35 @@ fn base_project_json() -> String {
 /// The base project plus a 24 fps video track `t2` (`r-a`, `r-b`, `r-c` back to back),
 /// an audio track `t3` whose items `x-a`, `x-b`, `x-c` sit under them, each linked to
 /// the video above it (`g-a`, `g-b`, `g-c`), crossfades `r-a`->`r-b` and
-/// `clip-0`->`clip-1`, and opacity keyframes on `r-b` and `clip-0`.
+/// `clip-0`->`clip-1`, and opacity keyframes on `r-b` and `clip-0`. `r-c` ramps its speed
+/// with linear and eased segments, and `x-c` plays reversed.
 fn editorial_project_json() -> String {
-    let video = |id: &str, from: i64, group: &str| {
+    let video = |id: &str, from: i64, group: &str, extra: &str| {
         format!(
             r#"{{"id": "{id}", "trackId": "t2", "from": {from}, "durationInFrames": 1000,
                 "type": "video", "mediaId": "mv", "sourceWidth": 1280, "sourceHeight": 720,
                 "sourceStart": 10000, "sourceFps": 24, "sourceDuration": 1000000,
-                "embeddedAudioMuted": true, "linkedGroupId": "{group}"}}"#
+                "embeddedAudioMuted": true, "linkedGroupId": "{group}"{extra}}}"#
         )
     };
-    let audio = |id: &str, from: i64, group: &str| {
+    let audio = |id: &str, from: i64, group: &str, extra: &str| {
         format!(
             r#"{{"id": "{id}", "trackId": "t3", "from": {from}, "durationInFrames": 1000,
                 "type": "audio", "mediaId": "mv", "sourceStart": 10000, "sourceFps": 24,
-                "linkedGroupId": "{group}"}}"#
+                "linkedGroupId": "{group}"{extra}}}"#
         )
     };
+    let ramp = r#", "speed": 1.2, "speedCurve": {"keys": [
+        {"frame": 0, "speed": 0.75, "ease": "smooth"}, {"frame": 300, "speed": 2.4},
+        {"frame": 450, "speed": 2.4}, {"frame": 700, "speed": 0.33, "ease": "ease-out"},
+        {"frame": 1000, "speed": 1.37}]}"#;
     let items = [
-        video("r-a", 0, "g-a"),
-        video("r-b", 1000, "g-b"),
-        video("r-c", 2000, "g-c"),
-        audio("x-a", 0, "g-a"),
-        audio("x-b", 1000, "g-b"),
-        audio("x-c", 2000, "g-c"),
+        video("r-a", 0, "g-a", ""),
+        video("r-b", 1000, "g-b", ""),
+        video("r-c", 2000, "g-c", ramp),
+        audio("x-a", 0, "g-a", ""),
+        audio("x-b", 1000, "g-b", ""),
+        audio("x-c", 2000, "g-c", r#", "isReversed": true"#),
     ]
     .join(", ");
     let transition = |id: &str, left: &str, right: &str, track: &str| {

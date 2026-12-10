@@ -1,10 +1,16 @@
-use crate::time::{Fraction, Rate, exact_speed, rate_ratio};
+use crate::time::{
+    Fraction, MAX_SPEED_DENOMINATOR, Rate, exact_speed, fraction_to_f64, rate_ratio,
+};
 use num_bigint::BigInt;
 use num_traits::ToPrimitive;
 use std::cmp::Ordering;
+use std::collections::BTreeMap;
 
 pub const MIN_CURVE_SPEED: f64 = 0.1;
 pub const MAX_CURVE_SPEED: f64 = 10.0;
+/// The longest ramp (a segment whose speed changes) a normalized curve keeps: past it the exact
+/// speeds along the ramp no longer fit the speed denominator.
+pub const MAX_RAMP_SEGMENT_FRAMES: i64 = MAX_SPEED_DENOMINATOR / 100;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ease {
@@ -374,6 +380,182 @@ impl SpeedCurve {
         }
         frames
     }
+
+    /// The speed a clip's `speed` field holds for this curve: the constant speed, else the
+    /// average over the keyed frames.
+    pub fn clip_speed(&self) -> f64 {
+        self.constant_speed()
+            .unwrap_or_else(|| self.average_speed())
+    }
+
+    /// The speed a cut at `frame` gives the key it makes: a key's own speed on a key or at and
+    /// past the last one, else the exact speed there as the nearest double.
+    fn cut_speed(&self, frame: i64) -> f64 {
+        let last = &self.keys[self.keys.len() - 1];
+        if frame >= last.frame {
+            return last.speed;
+        }
+        match self.keys.iter().find(|k| k.frame == frame) {
+            Some(key) => key.speed,
+            None => fraction_to_f64(&self.exact_speed_at(frame)),
+        }
+    }
+
+    /// The ease a cut keeps for its part `from..to` of the segment `from` falls in: the
+    /// segment's own ease when the part is the whole eased shape, else a slice of that shape.
+    fn ease_for_part(&self, from: i64, to: i64) -> (Option<Ease>, Option<EaseSlice>) {
+        let Some(index) = self.keys.iter().rposition(|k| k.frame <= from) else {
+            return (None, None);
+        };
+        let (start, Some(end)) = (&self.keys[index], self.keys.get(index + 1)) else {
+            return (None, None);
+        };
+        let ease = match start.ease {
+            None | Some(Ease::Linear) => return (None, None),
+            Some(ease) => ease,
+        };
+        let parent_length = start
+            .ease_slice
+            .map_or(end.frame - start.frame, |s| s.length);
+        let offset = start.ease_slice.map_or(0, |s| s.offset) + (from - start.frame);
+        if offset == 0 && to - from == parent_length {
+            return (Some(ease), start.ease_slice);
+        }
+        let slice = EaseSlice {
+            offset,
+            length: parent_length,
+            from: start.ease_slice.map_or(start.speed, |s| s.from),
+            to: start.ease_slice.map_or(end.speed, |s| s.to),
+        };
+        (Some(ease), Some(slice))
+    }
+
+    /// The part of the curve from clip frame `from` to `to`, re-keyed from frame 0: the keys
+    /// inside it keep their speeds and the cut ends take the speed there, so frame `k` of the
+    /// part moves as frame `from + k` of the whole. `None` when the part would hold a ramp longer
+    /// than [`MAX_RAMP_SEGMENT_FRAMES`].
+    pub fn window(&self, from: i64, to: i64) -> Option<SpeedCurve> {
+        let length = (to - from).max(1);
+        let inner: Vec<&SpeedKey> = self
+            .keys
+            .iter()
+            .filter(|k| k.frame > from && k.frame < to)
+            .collect();
+        let mut cuts = Vec::with_capacity(inner.len() + 2);
+        cuts.push(from);
+        cuts.extend(inner.iter().map(|k| k.frame));
+        cuts.push(to);
+        let mut keys = Vec::with_capacity(cuts.len());
+        keys.push(plain_key(0, self.cut_speed(from)));
+        keys.extend(inner.iter().map(|k| plain_key(k.frame - from, k.speed)));
+        keys.push(plain_key(length, self.cut_speed(to)));
+        for i in 0..keys.len() - 1 {
+            let (ease, slice) = self.ease_for_part(cuts[i], cuts[i + 1]);
+            keys[i].ease = ease;
+            keys[i].ease_slice = slice;
+        }
+        normalize_keys(&keys, length)
+    }
+
+    /// The curve with `frames` more frames before its start, run at its first speed, for a clip
+    /// that then lasts `duration` frames.
+    pub fn extend_start(&self, frames: i64, duration: i64) -> Option<SpeedCurve> {
+        let mut keys = Vec::with_capacity(self.keys.len() + 1);
+        keys.push(plain_key(0, self.keys[0].speed));
+        keys.extend(self.keys.iter().map(|k| SpeedKey {
+            frame: k.frame + frames,
+            ..*k
+        }));
+        normalize_keys(&keys, duration)
+    }
+
+    /// The curve for a clip of `duration` frames: keys past the end move onto it, a key at frame
+    /// 0 and one at the end hold the speeds there, and linear eases are dropped.
+    pub fn normalized(&self, duration: i64) -> Option<SpeedCurve> {
+        normalize_keys(&self.keys, duration)
+    }
+}
+
+fn plain_key(frame: i64, speed: f64) -> SpeedKey {
+    SpeedKey {
+        frame,
+        speed,
+        ease: None,
+        ease_slice: None,
+    }
+}
+
+fn clamp_curve_speed(speed: f64) -> f64 {
+    speed.clamp(MIN_CURVE_SPEED, MAX_CURVE_SPEED)
+}
+
+/// An ease slice that still holds a segment `segment_length` frames long, its speeds clamped.
+fn holding_slice(slice: EaseSlice, segment_length: i64) -> Option<EaseSlice> {
+    if slice.offset < 0
+        || slice.length < 1
+        || slice.offset + segment_length > slice.length
+        || !slice.from.is_finite()
+        || !slice.to.is_finite()
+    {
+        return None;
+    }
+    Some(EaseSlice {
+        from: clamp_curve_speed(slice.from),
+        to: clamp_curve_speed(slice.to),
+        ..slice
+    })
+}
+
+/// Keys as a curve for a clip of `duration` frames, as the UI normalizes a curve: frames clamped
+/// to `0..=duration` (a later key at the same frame wins), speeds clamped, linear eases and
+/// slices that no longer fit dropped, and keys added at frame 0 and at the end.
+fn normalize_keys(keys: &[SpeedKey], duration: i64) -> Option<SpeedCurve> {
+    if keys.is_empty() || duration < 1 {
+        return None;
+    }
+    let mut at: BTreeMap<i64, SpeedKey> = BTreeMap::new();
+    for key in keys {
+        if !key.speed.is_finite() {
+            return None;
+        }
+        let frame = key.frame.clamp(0, duration);
+        at.insert(
+            frame,
+            SpeedKey {
+                frame,
+                speed: clamp_curve_speed(key.speed),
+                ease: key.ease.filter(|e| *e != Ease::Linear),
+                ease_slice: key.ease_slice,
+            },
+        );
+    }
+    let frames: Vec<i64> = at.keys().copied().collect();
+    let mut out: Vec<SpeedKey> = Vec::with_capacity(frames.len() + 2);
+    for (i, frame) in frames.iter().enumerate() {
+        let key = at[frame];
+        match (key.ease, frames.get(i + 1)) {
+            (Some(ease), Some(next)) => out.push(SpeedKey {
+                ease: Some(ease),
+                ease_slice: key.ease_slice.and_then(|s| holding_slice(s, next - frame)),
+                ..plain_key(*frame, key.speed)
+            }),
+            _ => out.push(plain_key(*frame, key.speed)),
+        }
+    }
+    if out[0].frame != 0 {
+        out.insert(0, plain_key(0, out[0].speed));
+    }
+    let last = out[out.len() - 1];
+    if last.frame != duration {
+        out.push(plain_key(duration, last.speed));
+    }
+    let overlong = out
+        .windows(2)
+        .any(|w| w[0].speed != w[1].speed && w[1].frame - w[0].frame > MAX_RAMP_SEGMENT_FRAMES);
+    if overlong {
+        return None;
+    }
+    SpeedCurve::new(out).ok()
 }
 
 struct Segment {
