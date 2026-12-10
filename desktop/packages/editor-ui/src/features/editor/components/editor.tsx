@@ -3,6 +3,7 @@ import { useRouter } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import { createLogger, createOperationId } from '@/shared/logging/logger'
 import { i18n } from '@/i18n'
+import type { ProjectResolution } from '@/types/project'
 import type { ImperativePanelHandle } from 'react-resizable-panels'
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from '@/components/ui/resizable'
 import { ErrorBoundary } from '@/components/error-boundary'
@@ -195,6 +196,8 @@ interface EditorProps {
     height: number
     fps: number
     backgroundColor?: string
+    workingFormat?: ProjectResolution['workingFormat']
+    colorManagement?: ProjectResolution['colorManagement']
   }
   migration: {
     storedSchemaVersion: number | '2.1'
@@ -466,6 +469,9 @@ export const LoadedEditor = memo(function LoadedEditor({
         height: project.height,
         fps: project.fps,
         backgroundColor: project.backgroundColor,
+        // Engine-owned, but the session opens from this metadata: a saved project keeps them.
+        ...(project.workingFormat ? { workingFormat: project.workingFormat } : {}),
+        ...(project.colorManagement ? { colorManagement: project.colorManagement } : {}),
       },
       createdAt: Date.now(),
       updatedAt: Date.now(),
