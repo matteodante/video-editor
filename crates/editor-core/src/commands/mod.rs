@@ -225,7 +225,7 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
     CommandMeta {
         name: "setProjectMetadata",
         domain: "composition",
-        description: "Update canvas dimensions, fps, background, master bus dB, or working format (float16 or float32)",
+        description: "Update canvas dimensions, fps, background, master bus dB, working format (float16 or float32), or the OpenColorIO colour management (null turns it off)",
         mutates_timeline: false,
     },
     CommandMeta {
@@ -640,6 +640,13 @@ pub enum Command {
         background: Option<[u8; 3]>,
         master_bus_db: Option<f64>,
         working_format: Option<String>,
+        /// The OpenColorIO pipeline, or `null` to stop colour managing; absent leaves it as it is.
+        #[serde(
+            default,
+            deserialize_with = "double_option_of",
+            skip_serializing_if = "Option::is_none"
+        )]
+        color_management: Option<Option<crate::project::ColorManagement>>,
     },
     SetMediaPath {
         media_id: String,
@@ -1043,6 +1050,7 @@ pub(crate) enum InverseOp {
         background: [u8; 3],
         master_bus_db: f64,
         working_format: crate::project::WorkingFormat,
+        color_management: Option<crate::project::ColorManagement>,
     },
     RestoreMediaPath {
         media_id: String,
@@ -1200,6 +1208,15 @@ pub(crate) fn execute(
 
 /// Normalize camelCase JSON command aliases (`itemId`, `splitFrame`, `patch`, etc.)
 /// into snake_case fields expected by [`Command`]'s serde schema.
+/// A field that may be absent (`None`), `null` (`Some(None)`) or a value.
+fn double_option_of<'de, T, D>(d: D) -> Result<Option<Option<T>>, D::Error>
+where
+    T: Deserialize<'de>,
+    D: serde::Deserializer<'de>,
+{
+    Option::<T>::deserialize(d).map(Some)
+}
+
 pub fn normalize_command_json(mut val: serde_json::Value) -> serde_json::Value {
     const FIELD_ALIASES: &[(&str, &str)] = &[
         ("compositionId", "composition_id"),
@@ -1232,6 +1249,7 @@ pub fn normalize_command_json(mut val: serde_json::Value) -> serde_json::Value {
         ("controlId", "control_id"),
         ("packageJson", "package_json"),
         ("workingFormat", "working_format"),
+        ("colorManagement", "color_management"),
     ];
     if let Some(obj) = val.as_object_mut() {
         for (camel, snake) in FIELD_ALIASES {

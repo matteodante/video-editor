@@ -90,6 +90,7 @@ fn nth_command(seq: usize, kind: usize) -> Command {
             background: Some([((seq * 17) & 0xff) as u8, 32, 64]),
             master_bus_db: Some(-1.5),
             working_format: None,
+            color_management: None,
         },
         _ => Command::AddLayer {
             composition_id: None,
@@ -171,6 +172,7 @@ fn journal_replay_from_every_offset_and_truncated_tail_recovery() {
             background: Some([10, 20, 30]),
             master_bus_db: Some(-3.0),
             working_format: None,
+            color_management: None,
         },
     ];
 
@@ -282,6 +284,7 @@ impl Model for OptimisticSessionModel {
                     background: None,
                     master_bus_db: Some(f64::from(next_val)),
                     working_format: None,
+                    color_management: None,
                 };
                 match sess.apply(cmd, Some(base_rev)) {
                     Ok(delta) => {
@@ -600,6 +603,7 @@ fn set_keyframe_rejects_mismatched_kind_and_set_metadata_is_atomic() {
                 background: None,
                 master_bus_db: None,
                 working_format: None,
+                color_management: None,
             },
             Some(1),
         )
@@ -734,9 +738,74 @@ fn set_project_metadata_switches_the_working_format_and_undo_restores_it() {
                 background: None,
                 master_bus_db: None,
                 working_format: Some("float64".into()),
+                color_management: None,
             },
             None,
         )
         .unwrap_err();
     assert!(matches!(err, SessionError::Invalid { .. }));
+}
+
+#[test]
+fn turning_colour_management_on_lifts_float32_and_undo_restores_both() {
+    use editor_core::commands::normalize_command_json;
+    use editor_core::project::{ColorManagement, WorkingFormat};
+    let mut session = Session::from_json(&base_project_json(), 1).unwrap();
+    let on: Command = serde_json::from_value(normalize_command_json(serde_json::json!({
+        "op": "setProjectMetadata",
+        "colorManagement": {
+            "config": "ocio://studio-config-v4.0.0_aces-v2.0_ocio-v2.5", "workingSpace": "ACEScg",
+            "display": "sRGB - Display", "view": "ACES 2.0 - SDR 100 nits (Rec.709)",
+            "hdrView": "ACES 2.0 - HDR 1000 nits (P3 D65)"
+        }
+    })))
+    .unwrap();
+    session.apply(on, None).unwrap();
+    assert_eq!(
+        session.project().color_management,
+        Some(ColorManagement::aces())
+    );
+    assert_eq!(session.project().working_format, WorkingFormat::Float32);
+
+    // A colour-managed project cannot go back to float16, and a refused command changes nothing.
+    let half: Command = serde_json::from_value(normalize_command_json(serde_json::json!({
+        "op": "setProjectMetadata", "workingFormat": "float16", "width": 640
+    })))
+    .unwrap();
+    assert!(matches!(
+        session.apply(half, None),
+        Err(SessionError::Invalid { .. })
+    ));
+    assert_eq!(session.project().width, 1280);
+    assert_eq!(session.project().working_format, WorkingFormat::Float32);
+
+    // `null` turns it off and keeps float32; undo walks back through both.
+    let off: Command = serde_json::from_value(normalize_command_json(serde_json::json!({
+        "op": "setProjectMetadata", "colorManagement": null
+    })))
+    .unwrap();
+    session.apply(off, None).unwrap();
+    assert_eq!(session.project().color_management, None);
+    assert_eq!(session.project().working_format, WorkingFormat::Float32);
+    session.undo(None).unwrap();
+    assert_eq!(
+        session.project().color_management,
+        Some(ColorManagement::aces())
+    );
+    session.undo(None).unwrap();
+    assert_eq!(session.project().color_management, None);
+    assert_eq!(session.project().working_format, WorkingFormat::Float16);
+
+    // An unpinned config is refused before anything changes.
+    let bad: Command = serde_json::from_value(normalize_command_json(serde_json::json!({
+        "op": "setProjectMetadata",
+        "colorManagement": {"config": "ocio://default", "workingSpace": "ACEScg",
+            "display": "sRGB - Display", "view": "Raw", "hdrView": "Raw"}
+    })))
+    .unwrap();
+    assert!(matches!(
+        session.apply(bad, None),
+        Err(SessionError::Invalid { .. })
+    ));
+    assert_eq!(session.project().working_format, WorkingFormat::Float16);
 }

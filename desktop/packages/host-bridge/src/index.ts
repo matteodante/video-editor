@@ -3,6 +3,7 @@ export type {
   AutomationLaneName,
   AutomationPointCommand,
   ChangeKind,
+  ColorManagement,
   ChannelTargetCommand,
   CommandPropertyValue,
   CropPatch,

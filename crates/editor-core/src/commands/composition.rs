@@ -62,7 +62,13 @@ pub(super) fn exec(
             background,
             master_bus_db,
             working_format,
+            color_management,
         } => {
+            if let Some(Some(color)) = color_management {
+                color
+                    .check()
+                    .map_err(|reason| SessionError::Invalid { reason })?;
+            }
             let working_format = match working_format {
                 None => None,
                 Some(name) => {
@@ -103,6 +109,22 @@ pub(super) fn exec(
                     reason: "masterBusDb must be finite".into(),
                 });
             }
+            // Scene-linear pictures need the float32 working format, whose passes keep values above 1.0: turning
+            // colour management on lifts the project to it, and nothing may take a colour-managed project back.
+            let mut next_working = working_format.unwrap_or(project.working_format);
+            let next_managed = match color_management {
+                Some(color) => color.is_some(),
+                None => project.color_management.is_some(),
+            };
+            if next_managed && next_working != crate::project::WorkingFormat::Float32 {
+                if matches!(color_management, Some(Some(_))) && working_format.is_none() {
+                    next_working = crate::project::WorkingFormat::Float32;
+                } else {
+                    return Err(SessionError::Invalid {
+                        reason: "a colour-managed project needs the float32 working format".into(),
+                    });
+                }
+            }
             let inv = InverseOp::RestoreProjectMetadata {
                 width: project.width,
                 height: project.height,
@@ -110,6 +132,7 @@ pub(super) fn exec(
                 background: project.background,
                 master_bus_db: project.master_bus_db,
                 working_format: project.working_format,
+                color_management: project.color_management.clone(),
             };
             if let Some(w) = width {
                 project.width = *w;
@@ -126,8 +149,9 @@ pub(super) fn exec(
             if let Some(db) = master_bus_db {
                 project.master_bus_db = *db;
             }
-            if let Some(working) = working_format {
-                project.working_format = working;
+            project.working_format = next_working;
+            if let Some(color) = color_management {
+                project.color_management = color.clone();
             }
             delta.changes.push(ChangeKind::Metadata);
             Ok(inv)
@@ -261,6 +285,7 @@ pub(super) fn apply_inverse(
             background,
             master_bus_db,
             working_format,
+            color_management,
         } => {
             project.width = *width;
             project.height = *height;
@@ -268,6 +293,7 @@ pub(super) fn apply_inverse(
             project.background = *background;
             project.master_bus_db = *master_bus_db;
             project.working_format = *working_format;
+            project.color_management = color_management.clone();
             Ok(SessionDelta {
                 revision: 0,
                 command: delta_command.to_owned(),

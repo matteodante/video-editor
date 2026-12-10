@@ -250,10 +250,20 @@ export interface ProjectTimeline {
 /** Precision of the engine's intermediate pictures; absent means `float16`. Engine-owned: set by `setProjectMetadata`. */
 export type WorkingFormat = 'float16' | 'float32'
 
+/** A colour-managed project's OpenColorIO pipeline; absent means not colour managed. Engine-owned: set by `setProjectMetadata`. */
+export interface ColorManagement {
+  config: string
+  workingSpace: string
+  display: string
+  view: string
+  hdrView: string
+}
+
 export interface ProjectResolution {
   width: number
   height: number
   fps: number
   backgroundColor?: string
   workingFormat?: WorkingFormat
+  colorManagement?: ColorManagement
 }

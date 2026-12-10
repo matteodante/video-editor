@@ -938,6 +938,7 @@ mod tests {
                 background: None,
                 master_bus_db: None,
                 working_format: None,
+                color_management: None,
             },
             None,
         )
@@ -1039,6 +1040,7 @@ mod tests {
                 background: None,
                 master_bus_db: None,
                 working_format: None,
+                color_management: None,
             },
             Some(1),
         )

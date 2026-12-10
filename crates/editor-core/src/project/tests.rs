@@ -2268,3 +2268,69 @@ fn the_working_format_round_trips_and_stays_the_engines() {
     assert_eq!(half_keys.len(), 48);
     assert!(half_keys.iter().zip(&float_keys).all(|(a, b)| a != b));
 }
+
+#[test]
+fn colour_management_round_trips_hashes_and_stays_the_engines() {
+    let managed = project("", "").replace(
+        r##""backgroundColor": "#202020""##,
+        r##""backgroundColor": "#202020", "workingFormat": "float32", "colorManagement": {
+            "config": "ocio://studio-config-v4.0.0_aces-v2.0_ocio-v2.5", "workingSpace": "ACEScg",
+            "display": "sRGB - Display", "view": "ACES 2.0 - SDR 100 nits (Rec.709)",
+            "hdrView": "ACES 2.0 - HDR 1000 nits (P3 D65)"}"##,
+    );
+    let p = Project::parse(&managed).unwrap();
+    assert!(p.warnings.is_empty(), "{:?}", p.warnings);
+    assert_eq!(p.color_management, Some(ColorManagement::aces()));
+    let written: serde_json::Value = serde_json::from_str(&p.to_json().unwrap()).unwrap();
+    assert_eq!(
+        written["metadata"]["colorManagement"]["workingSpace"],
+        "ACEScg"
+    );
+    assert_eq!(Project::parse(&p.to_json().unwrap()).unwrap(), p);
+
+    // Absent, the project is not colour managed, nothing is written and the frame keys are those it had.
+    let plain = Project::parse(&project(IMAGE, "")).unwrap();
+    assert_eq!(plain.color_management, None);
+    let written: serde_json::Value = serde_json::from_str(&plain.to_json().unwrap()).unwrap();
+    assert!(written["metadata"].get("colorManagement").is_none());
+    let mut switched = plain.clone();
+    switched.working_format = WorkingFormat::Float32;
+    let float_keys = switched.visual_frame_hashes((64, 36), &HashMap::new());
+    switched.color_management = Some(ColorManagement::aces());
+    let managed_keys = switched.visual_frame_hashes((64, 36), &HashMap::new());
+    assert!(float_keys.iter().zip(&managed_keys).all(|(a, b)| a != b));
+
+    for (bad, why) in [
+        (r#""config": "ocio://default""#, "not pinned"),
+        (r#""config": "relative/config.ocio""#, "absolute"),
+        (r#""workingSpace": " ""#, "empty"),
+    ] {
+        let key = bad.split(':').next().unwrap();
+        let doc = managed.replace(
+            &managed[managed.find(key).unwrap()..]
+                .split([',', '}'])
+                .next()
+                .unwrap()
+                .to_string(),
+            bad,
+        );
+        let err = Project::parse(&doc).unwrap_err().0;
+        assert!(err.contains(why), "{bad}: {err}");
+    }
+
+    // A document patch keeps the engine's colour management and cannot set it.
+    let patch = r##"{"ops": [{"op": "set", "key": "metadata",
+        "value": {"width": 640, "height": 360, "fps": 24, "backgroundColor": "#202020"}}]}"##;
+    let (patched, _) = io::apply_compat_json_patch(&p, None, patch).unwrap();
+    assert_eq!(patched.color_management, Some(ColorManagement::aces()));
+    let default = Project::parse(&project("", "")).unwrap();
+    let sneaky = r##"{"ops": [{"op": "set", "key": "metadata", "value": {"width": 640, "height": 360,
+        "fps": 24, "colorManagement": {"config": "ocio://cg-config-v4.0.0_aces-v2.0_ocio-v2.5",
+        "workingSpace": "ACEScg", "display": "sRGB - Display", "view": "Raw", "hdrView": "Raw"}}}]}"##;
+    let (patched, _) = io::apply_compat_json_patch(&default, None, sneaky).unwrap();
+    assert_eq!(patched.color_management, None);
+    let prior: serde_json::Value = serde_json::from_str(&managed).unwrap();
+    let mut out: serde_json::Value = serde_json::from_str(&default.to_json().unwrap()).unwrap();
+    merge_non_engine_metadata(&mut out, &prior);
+    assert!(out["metadata"].get("colorManagement").is_none(), "{out}");
+}

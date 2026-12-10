@@ -29,6 +29,9 @@ pub struct Project {
     pub background: [u8; 3],
     /// The precision the engine keeps the project's pictures in (`metadata.workingFormat`, `float16` when absent).
     pub working_format: WorkingFormat,
+    /// The project's OpenColorIO pipeline (`metadata.colorManagement`); absent, the project is not colour managed
+    /// and renders display-referred.
+    pub color_management: Option<ColorManagement>,
     pub timeline: Timeline,
     pub compositions: HashMap<String, Composition>,
     pub media: HashMap<String, String>,
@@ -336,4 +339,64 @@ pub(super) struct LivePreview {
     pub transform: Option<TransformOverride>,
     pub path_vertices: Option<Vec<MaskVertex>>,
     pub effects: Option<Vec<Effect>>,
+}
+
+/// A colour-managed project's OpenColorIO pipeline: every layer enters `working_space` through an input transform,
+/// effects and compositing run there, and the picture leaves through `display` and `view` (or, for HDR viewing and
+/// export, the config's PQ or HLG display under `hdr_view`).
+#[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ColorManagement {
+    /// A built-in config's versioned `ocio://` URI, or the absolute path of a `.ocio` file.
+    pub config: String,
+    pub working_space: String,
+    pub display: String,
+    pub view: String,
+    pub hdr_view: String,
+}
+
+impl ColorManagement {
+    /// The built-in ACES 2.0 studio config, pinned by version.
+    pub const STUDIO_CONFIG: &'static str = "ocio://studio-config-v4.0.0_aces-v2.0_ocio-v2.5";
+
+    /// ACEScg working space, shown through the ACES 2.0 SDR view on an sRGB display and the 1,000 cd/m² HDR view.
+    pub fn aces() -> Self {
+        Self {
+            config: Self::STUDIO_CONFIG.into(),
+            working_space: "ACEScg".into(),
+            display: "sRGB - Display".into(),
+            view: "ACES 2.0 - SDR 100 nits (Rec.709)".into(),
+            hdr_view: "ACES 2.0 - HDR 1000 nits (P3 D65)".into(),
+        }
+    }
+
+    /// The checks that need no config: names present, the config a versioned `ocio://` URI or an absolute path.
+    /// Whether the config loads and holds these names is the engine's to check.
+    pub fn check(&self) -> Result<(), String> {
+        for (field, value) in [
+            ("config", &self.config),
+            ("workingSpace", &self.working_space),
+            ("display", &self.display),
+            ("view", &self.view),
+            ("hdrView", &self.hdr_view),
+        ] {
+            if value.trim().is_empty() {
+                return Err(format!("colorManagement.{field} is empty"));
+            }
+        }
+        if let Some(name) = self.config.strip_prefix("ocio://") {
+            if name == "default" || name.ends_with("-latest") {
+                return Err(format!(
+                    "colorManagement.config `{}` is not pinned to a version",
+                    self.config
+                ));
+            }
+        } else if !std::path::Path::new(&self.config).is_absolute() {
+            return Err(format!(
+                "colorManagement.config `{}` is neither an ocio:// URI nor an absolute path",
+                self.config
+            ));
+        }
+        Ok(())
+    }
 }

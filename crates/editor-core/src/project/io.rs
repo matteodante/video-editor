@@ -2,9 +2,9 @@ use super::{
     ProjectError, SCHEMA_VERSION, refuse,
     timeline::validate_timeline,
     types::{
-        AdjustmentLayer, AudioItem, AutoOrientMode, ClipLook, Composition, Content, Controller,
-        EmbeddedAudio, Item, Layer, LayerStyle, LivePreview, MaskBooleanMode, MaskLayer,
-        MaskShapeKind, MaskVertex, MetadataValue, MotionBlurSpec, Project, ShadowPiece,
+        AdjustmentLayer, AudioItem, AutoOrientMode, ClipLook, ColorManagement, Composition,
+        Content, Controller, EmbeddedAudio, Item, Layer, LayerStyle, LivePreview, MaskBooleanMode,
+        MaskLayer, MaskShapeKind, MaskVertex, MetadataValue, MotionBlurSpec, Project, ShadowPiece,
         ShadowRange, StabilizationSettings, Timeline, Track, TrackMatte, TrackMatteMode,
         Transform3D, TriangleDirection, WorkingFormat,
     },
@@ -52,7 +52,18 @@ pub struct ReadMemo {
     pub(super) keyframes: HashMap<String, (Value, ItemKeyframes, Vec<String>)>,
 }
 
-const METADATA_KEYS: &[&str] = &["width", "height", "fps", "backgroundColor", "workingFormat"];
+const METADATA_KEYS: &[&str] = &[
+    "width",
+    "height",
+    "fps",
+    "backgroundColor",
+    "workingFormat",
+    "colorManagement",
+];
+
+/// Metadata keys only the engine changes (through `setProjectMetadata`) and writes only when they are not the
+/// default: a document patch keeps the engine's copy, and a key's absence is a value.
+const ENGINE_METADATA_KEYS: &[&str] = &["workingFormat", "colorManagement"];
 
 const TIMELINE_KEYS: &[&str] = &[
     "tracks",
@@ -585,6 +596,18 @@ fn read_project(root: &Value, memo: Option<&mut ReadMemo>) -> Result<Project, Pr
             ))
         })?,
     };
+    let color_management = match metadata.get("colorManagement") {
+        None | Some(Value::Null) => None,
+        Some(v) => {
+            let color = <ColorManagement as serde::Deserialize>::deserialize(v).map_err(|e| {
+                refuse(format!(
+                    "the metadata's `colorManagement` {v} is not read: {e}"
+                ))
+            })?;
+            color.check().map_err(refuse)?;
+            Some(color)
+        }
+    };
     let timeline = object(
         root.get("timeline")
             .ok_or_else(|| refuse("the project has no timeline"))?,
@@ -615,6 +638,7 @@ fn read_project(root: &Value, memo: Option<&mut ReadMemo>) -> Result<Project, Pr
         bus_audio_eq,
         background,
         working_format,
+        color_management,
         timeline: body,
         compositions,
         media,
@@ -5999,6 +6023,15 @@ fn project_to_value(project: &Project) -> Value {
     if project.working_format != WorkingFormat::Float16 {
         metadata["workingFormat"] = Value::String(project.working_format.as_str().into());
     }
+    if let Some(color) = &project.color_management {
+        metadata["colorManagement"] = json!({
+            "config": color.config,
+            "workingSpace": color.working_space,
+            "display": color.display,
+            "view": color.view,
+            "hdrView": color.hdr_view,
+        });
+    }
     json!({
         "schemaVersion": SCHEMA_VERSION,
         "id": "p",
@@ -6037,14 +6070,16 @@ fn apply_json_op(root: &mut Value, op: &Value) -> Result<(), ProjectError> {
                 }
             }
         }
-        // The working format is the engine's: only `setProjectMetadata` changes it, so a patch's metadata keeps the
-        // current one.
+        // The working format and colour management are the engine's: only `setProjectMetadata` changes them, so a
+        // patch's metadata keeps the current ones.
         if key == "metadata"
             && let Some(next) = value.as_object_mut()
         {
-            next.remove("workingFormat");
-            if let Some(working) = root["metadata"].get("workingFormat").cloned() {
-                next.insert("workingFormat".into(), working);
+            for engine_key in ENGINE_METADATA_KEYS {
+                next.remove(*engine_key);
+                if let Some(current) = root["metadata"].get(*engine_key).cloned() {
+                    next.insert((*engine_key).into(), current);
+                }
             }
         }
         let slot = match key {
@@ -6196,8 +6231,8 @@ fn merge_metadata_with_mode(out: &mut Value, prior: &Value, overwrite_ui: bool) 
         prior_obj.get("metadata").and_then(Value::as_object),
     ) {
         for (key, val) in prior_meta {
-            // The engine writes `workingFormat` only when it is not the default, so its absence is a value.
-            if key != "workingFormat" && !out_meta.contains_key(key) {
+            // The engine writes its keys only when they are not the default, so their absence is a value.
+            if !ENGINE_METADATA_KEYS.contains(&key.as_str()) && !out_meta.contains_key(key) {
                 out_meta.insert(key.clone(), val.clone());
             }
         }
