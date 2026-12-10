@@ -1649,6 +1649,22 @@ impl EnginePlayback {
         }
     }
 
+    /// Plays a fader (`volumeDb`) or pan move on a mixer strip before the command that commits it; the
+    /// strip follows it, smoothed, until `releaseMixerLive`.
+    #[napi]
+    pub fn set_mixer_live(&self, strip_id: String, volume_db: Option<f64>, pan: Option<f64>) {
+        if let Some(p) = &self.playback {
+            p.set_mixer_live(&strip_id, volume_db, pan);
+        }
+    }
+
+    #[napi]
+    pub fn release_mixer_live(&self, strip_id: String) {
+        if let Some(p) = &self.playback {
+            p.release_mixer_live(&strip_id);
+        }
+    }
+
     #[napi]
     pub fn audio_telemetry(&self) -> AudioTelemetryJs {
         let t = self
@@ -1667,6 +1683,30 @@ impl EnginePlayback {
             rms_r: f64::from(t.rms_r),
             underruns: t.underruns as f64,
             headless: t.headless,
+            strips: t
+                .strips
+                .iter()
+                .map(|s| StripTelemetryJs {
+                    id: s.id.clone(),
+                    peak_l: f64::from(s.meter.peak_l),
+                    peak_r: f64::from(s.meter.peak_r),
+                    rms_l: f64::from(s.meter.rms_l),
+                    rms_r: f64::from(s.meter.rms_r),
+                    momentary: finite(s.meter.momentary),
+                    short_term: finite(s.meter.short_term),
+                    integrated: finite(s.meter.integrated),
+                })
+                .collect(),
+            loudness: LoudnessJs {
+                momentary: finite(t.loudness.momentary),
+                short_term: finite(t.loudness.short_term),
+                integrated: finite(t.loudness.integrated),
+                momentary_max: finite(t.loudness.momentary_max),
+                short_term_max: finite(t.loudness.short_term_max),
+                true_peak_db: finite(t.loudness.true_peak_db),
+            },
+            output_rate: t.output_rate,
+            output_channels: u32::from(t.output_channels),
         }
     }
 
@@ -2219,6 +2259,42 @@ pub struct AudioTelemetryJs {
     pub rms_r: f64,
     pub underruns: f64,
     pub headless: bool,
+    /// Root tracks, then submix buses, in signal order.
+    pub strips: Vec<StripTelemetryJs>,
+    pub loudness: LoudnessJs,
+    /// The output device's rate and channel count; 0 when headless.
+    pub output_rate: u32,
+    pub output_channels: u32,
+}
+
+/// A mixer strip's level after its fader and pan; loudness in LUFS, absent until measurable.
+#[napi(object)]
+pub struct StripTelemetryJs {
+    pub id: String,
+    pub peak_l: f64,
+    pub peak_r: f64,
+    pub rms_l: f64,
+    pub rms_r: f64,
+    pub momentary: Option<f64>,
+    pub short_term: Option<f64>,
+    pub integrated: Option<f64>,
+}
+
+/// The master's BS.1770 loudness (LUFS) and maximum true-peak (dB TP) since playback started from a
+/// new position; absent until measurable.
+#[napi(object)]
+pub struct LoudnessJs {
+    pub momentary: Option<f64>,
+    pub short_term: Option<f64>,
+    pub integrated: Option<f64>,
+    pub momentary_max: Option<f64>,
+    pub short_term_max: Option<f64>,
+    pub true_peak_db: Option<f64>,
+}
+
+/// A measurement, or nothing for the `-inf` of silence or too little signal.
+fn finite(v: f64) -> Option<f64> {
+    v.is_finite().then_some(v)
 }
 
 #[napi(object)]

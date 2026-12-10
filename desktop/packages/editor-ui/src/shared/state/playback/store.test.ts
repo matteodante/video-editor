@@ -87,6 +87,10 @@ describe('subscribeNativeAudioTelemetry', () => {
       rmsR: 0.3,
       underruns: 0,
       headless: false,
+      strips: [],
+      loudness: {},
+      outputRate: 48_000,
+      outputChannels: 2,
     }
     const telemetry = vi.fn(async () => sample)
     const audioBridge: AudioBridge = {
