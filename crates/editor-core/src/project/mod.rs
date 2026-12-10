@@ -10,7 +10,8 @@ pub use types::{
     AdjustmentLayer, AutoOrientMode, ClipLook, Composition, Content, Controller, Draw,
     EmbeddedAudio, Layer, LayerStyle, MaskBooleanMode, MaskLayer, MaskShapeKind, MaskVertex,
     MetadataValue, MotionBlurSpec, Project, ShadowPiece, ShadowRange, StabilizationSettings,
-    Timeline, Transform3D, TransitionDraw, TriangleDirection, WorkingFormat,
+    Timeline, TrackMatte, TrackMatteMode, Transform3D, TransitionDraw, TriangleDirection,
+    WorkingFormat,
 };
 
 #[derive(Clone, Debug, PartialEq)]

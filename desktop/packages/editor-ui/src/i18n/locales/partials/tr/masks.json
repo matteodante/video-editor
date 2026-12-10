@@ -1,0 +1,38 @@
+{
+  "masks": {
+    "mode": "Maske Modu",
+    "modes": {
+      "add": "Ekle",
+      "subtract": "Çıkar",
+      "intersect": "Kesiştir",
+      "difference": "Fark"
+    },
+    "expansion": "Maske Genişletme",
+    "trackMatte": {
+      "title": "Parça Matı",
+      "layer": "Mat Katmanı",
+      "none": "Yok",
+      "mode": "Mat Modu",
+      "modes": {
+        "alpha": "Alfa Matı",
+        "alphaInverted": "Ters Alfa Matı",
+        "luma": "Luma Matı",
+        "lumaInverted": "Ters Luma Matı"
+      },
+      "hints": {
+        "alpha": "Bu katmanı yalnızca mat katmanının opak olduğu yerlerde gösterir. Mat katmanının kendisi gizlenir.",
+        "alphaInverted": "Bu katmanı yalnızca mat katmanının saydam olduğu yerlerde gösterir. Mat katmanının kendisi gizlenir.",
+        "luma": "Bu katmanı yalnızca mat katmanının parlak olduğu yerlerde gösterir. Mat katmanının kendisi gizlenir.",
+        "lumaInverted": "Bu katmanı yalnızca mat katmanının koyu olduğu yerlerde gösterir. Mat katmanının kendisi gizlenir."
+      }
+    }
+  },
+  "keyframes": {
+    "properties": {
+      "maskExpansion": "Maske Genişletme"
+    },
+    "groups": {
+      "mask": "Maske"
+    }
+  }
+}

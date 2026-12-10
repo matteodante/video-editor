@@ -174,3 +174,57 @@ impl MetadataValue {
         }
     }
 }
+
+/// What a layer reads from its track matte ([`TrackMatte`]): the matte's alpha or its luma (Rec. 709 of its straight
+/// colour, times its alpha), as is or inverted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TrackMatteMode {
+    Alpha,
+    AlphaInverted,
+    Luma,
+    LumaInverted,
+}
+
+impl TrackMatteMode {
+    pub const ALL: [Self; 4] = [
+        Self::Alpha,
+        Self::AlphaInverted,
+        Self::Luma,
+        Self::LumaInverted,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Alpha => "alpha",
+            Self::AlphaInverted => "alphaInverted",
+            Self::Luma => "luma",
+            Self::LumaInverted => "lumaInverted",
+        }
+    }
+
+    pub fn from_str_id(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|m| m.as_str() == s)
+    }
+
+    /// The share of the consumer a matte pixel lets through: `rgb` its straight colour, `alpha` its alpha.
+    pub fn factor(self, rgb: [f32; 3], alpha: f32) -> f32 {
+        let luma = || {
+            (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]).clamp(0.0, 1.0)
+                * alpha.clamp(0.0, 1.0)
+        };
+        match self {
+            Self::Alpha => alpha.clamp(0.0, 1.0),
+            Self::AlphaInverted => 1.0 - alpha.clamp(0.0, 1.0),
+            Self::Luma => luma(),
+            Self::LumaInverted => 1.0 - luma(),
+        }
+    }
+}
+
+/// A layer shown only through another layer of its composition, the matte, drawn in the matte's own place before the
+/// layer's effects. The matte layer itself is not drawn.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TrackMatte {
+    pub layer_id: String,
+    pub mode: TrackMatteMode,
+}

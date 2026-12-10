@@ -687,9 +687,17 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                             Some(kit) => (kit.effects_for)(scene.timeline, layer, frame),
                             None => scene.timeline.effects_for(layer, frame),
                         };
-                        if (!effects.is_empty() || any_enabled(&layer.layer_styles))
-                            && let Some(drawn) = raw.pop()
-                        {
+                        let effects_follow =
+                            !effects.is_empty() || any_enabled(&layer.layer_styles);
+                        let drawn = raw.split_off(before);
+                        raw.extend(self.track_matted_now(
+                            encoder,
+                            scene,
+                            layer,
+                            drawn,
+                            (frame, omit_guide_layers, effects_follow),
+                        )?);
+                        if effects_follow && let Some(drawn) = raw.pop() {
                             raw.push(self.finished(
                                 encoder,
                                 scene,
@@ -1461,9 +1469,15 @@ impl<'a, 'k> FrameDrawer<'a, 'k> {
                 Some(kit) => (kit.effects_for)(scene.timeline, participant, frame),
                 None => scene.timeline.effects_for(participant, frame),
             };
-            if (!effects.is_empty() || any_enabled(&participant.layer_styles))
-                && let Some(drawn) = part_layers.pop()
-            {
+            let effects_follow = !effects.is_empty() || any_enabled(&participant.layer_styles);
+            let mut part_layers = self.track_matted_now(
+                encoder,
+                scene,
+                participant,
+                part_layers,
+                (frame, omit_guide_layers, effects_follow),
+            )?;
+            if effects_follow && let Some(drawn) = part_layers.pop() {
                 let mut effected = self.finished(
                     encoder,
                     scene,

@@ -157,6 +157,124 @@ fn reads_masks_and_whom_they_cut() {
 }
 
 #[test]
+fn mask_modes_expansion_and_opacity_survive_a_round_trip() {
+    let mask = r##"{"id": "m", "trackId": "track-0", "from": 0, "durationInFrames": 48, "type": "shape",
+        "shapeType": "ellipse", "fillColor": "#ffffff", "isMask": true, "maskType": "alpha",
+        "maskMode": "difference", "maskExpansion": -12.5, "maskOpacity": 70,
+        "transform": {"x": 0, "y": 0, "width": 100, "height": 60, "rotation": 0, "opacity": 1}}"##;
+    let under = r#"{"id": "u", "trackId": "track-1", "from": 0, "durationInFrames": 48, "type": "image", "mediaId": "m"}"#;
+    let p = Project::parse(&project(&format!("{mask}, {under}"), "")).unwrap();
+    let again = Project::parse(&p.to_json().unwrap()).unwrap();
+    for p in [&p, &again] {
+        let m = &p.masks_over(&p.layers()[0], 0)[0];
+        assert_eq!(
+            (m.boolean_mode, m.expansion, m.opacity),
+            (MaskBooleanMode::Difference, -12.5, 0.7)
+        );
+    }
+}
+
+#[test]
+fn the_ui_patch_that_sets_a_matte_a_mask_mode_and_an_expansion_lane_reaches_the_project() {
+    // The ops the editor UI sends for Track Matte, Mask Mode and a Mask Expansion keyframe (`applyJsonPatch`, its
+    // keyframes in the session document's `lanes`, `uiKeyframesToCanonical21`).
+    let fill = r#"{"id": "fill", "trackId": "track-1", "from": 0, "durationInFrames": 48, "type": "image", "mediaId": "m"}"#;
+    let mask = r##"{"id": "k", "trackId": "track-0", "from": 0, "durationInFrames": 48, "type": "shape",
+        "shapeType": "ellipse", "fillColor": "#ffffff", "isMask": true,
+        "transform": {"x": 0, "y": 0, "width": 100, "height": 60, "rotation": 0, "opacity": 1}}"##;
+    let p = Project::parse(&project(&format!("{mask}, {fill}"), "")).unwrap();
+    let mut fill: serde_json::Value = serde_json::from_str(fill).unwrap();
+    fill["trackMatte"] = serde_json::json!({"layerId": "k", "mode": "lumaInverted"});
+    let mut mask: serde_json::Value = serde_json::from_str(mask).unwrap();
+    mask["maskMode"] = "difference".into();
+    mask["maskExpansion"] = 6.into();
+    let patch = serde_json::json!({"ops": [
+        {"op": "upsert", "in": "items", "value": fill},
+        {"op": "upsert", "in": "items", "value": mask},
+        {"op": "upsert", "in": "keyframes", "value": {"itemId": "k", "lanes": [
+            {"property": "maskExpansion", "keyframes": [
+                {"id": "e0", "frame": 0, "value": -10, "easing": "linear"},
+                {"id": "e1", "frame": 20, "value": 30, "easing": "linear"}]}]}}
+    ]});
+    let (next, _) = io::apply_compat_json_patch(&p, None, &patch.to_string()).unwrap();
+    let layer = next.layers().iter().find(|l| l.id == "fill").unwrap();
+    assert_eq!(
+        layer.track_matte,
+        Some(TrackMatte {
+            layer_id: "k".into(),
+            mode: TrackMatteMode::LumaInverted
+        })
+    );
+    let m = next.timeline.mask("k").unwrap();
+    assert_eq!(
+        (m.boolean_mode, m.expansion),
+        (MaskBooleanMode::Difference, 6.0)
+    );
+    let set = crate::compose::mask_set(&crate::compose::Scene::root(&next), layer, 10).unwrap();
+    assert_eq!(
+        (set.masks[0].mode, set.masks[0].expansion),
+        (MaskBooleanMode::Difference, 10.0)
+    );
+}
+
+#[test]
+fn a_track_matte_round_trips_and_its_layer_is_not_drawn() {
+    let with = |matte: &str| {
+        let fill = format!(
+            r#"{{"id": "fill", "trackId": "track-0", "from": 0, "durationInFrames": 48, "type": "image",
+                "mediaId": "m", "trackMatte": {matte}}}"#
+        );
+        let matte = r#"{"id": "matte", "trackId": "track-1", "from": 0, "durationInFrames": 48, "type": "image", "mediaId": "m"}"#;
+        project(&format!("{fill}, {matte}"), "")
+    };
+    let p = Project::parse(&with(r#"{"layerId": "matte", "mode": "lumaInverted"}"#)).unwrap();
+    assert!(p.warnings.is_empty(), "{:?}", p.warnings);
+    let fill = p.layers().iter().find(|l| l.id == "fill").unwrap();
+    assert_eq!(
+        fill.track_matte,
+        Some(TrackMatte {
+            layer_id: "matte".into(),
+            mode: TrackMatteMode::LumaInverted
+        })
+    );
+    let again = Project::parse(&p.to_json().unwrap()).unwrap();
+    assert_eq!(again.timeline.layers, p.timeline.layers);
+    let drawn = |p: &Project| -> Vec<String> {
+        p.timeline
+            .draws_at(0)
+            .iter()
+            .filter_map(|d| match d {
+                Draw::Layer(l) => Some(l.id.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(drawn(&p), ["fill"]);
+    let (source, mode) = p.timeline.track_matte_of(fill).unwrap();
+    assert_eq!(
+        (source.id.as_str(), mode),
+        ("matte", TrackMatteMode::LumaInverted)
+    );
+    // No mode reads the alpha; null is no matte; a name that is no layer (or the layer itself) is kept but draws as no
+    // matte, and the layer it would name stays drawn.
+    let p = Project::parse(&with(r#"{"layerId": "matte"}"#)).unwrap();
+    assert_eq!(
+        p.layers()[0].track_matte.as_ref().map(|m| m.mode),
+        Some(TrackMatteMode::Alpha)
+    );
+    let p = Project::parse(&with("null")).unwrap();
+    assert_eq!(p.layers()[0].track_matte, None);
+    assert_eq!(drawn(&p), ["matte", "fill"]);
+    for orphan in ["gone", "fill"] {
+        let p = Project::parse(&with(&format!(r#"{{"layerId": "{orphan}"}}"#))).unwrap();
+        assert!(p.timeline.track_matte_of(&p.layers()[0]).is_none());
+        assert_eq!(drawn(&p), ["matte", "fill"]);
+    }
+    let e = Project::parse(&with(r#"{"layerId": "matte", "mode": "stencil"}"#)).unwrap_err();
+    assert!(e.0.contains("trackMatte"), "{e}");
+}
+
+#[test]
 fn reads_sub_compositions_and_their_layers() {
     let composition = |items: &str, extra: &str| {
         format!(

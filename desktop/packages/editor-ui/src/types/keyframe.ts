@@ -36,6 +36,7 @@ export type BuiltInAnimatableProperty =
   | 'taperEndWidth'
   | 'taperStartLength'
   | 'taperEndLength'
+  | 'maskExpansion'
   | 'framingX'
   | 'framingY'
 
@@ -121,6 +122,7 @@ export type ShapeAnimatableProperty =
   | 'taperEndWidth'
   | 'taperStartLength'
   | 'taperEndLength'
+  | 'maskExpansion'
 
 const SHAPE_ANIMATABLE_PROPERTIES = new Set<ShapeAnimatableProperty>([
   'trimPathStart',
@@ -130,6 +132,7 @@ const SHAPE_ANIMATABLE_PROPERTIES = new Set<ShapeAnimatableProperty>([
   'taperEndWidth',
   'taperStartLength',
   'taperEndLength',
+  'maskExpansion',
 ])
 
 export function isShapeAnimatableProperty(
@@ -394,6 +397,7 @@ const BUILT_IN_PROPERTY_LABELS: Record<BuiltInAnimatableProperty, string> = {
   taperEndWidth: 'Taper End Width',
   taperStartLength: 'Taper Start Length',
   taperEndLength: 'Taper End Length',
+  maskExpansion: 'Mask Expansion',
   framingX: 'Stabilization Framing X',
   framingY: 'Stabilization Framing Y',
 }

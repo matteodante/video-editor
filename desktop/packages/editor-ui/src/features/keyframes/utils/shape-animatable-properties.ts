@@ -10,6 +10,7 @@ export const SHAPE_ANIMATABLE_PROPERTIES: readonly ShapeAnimatableProperty[] = [
   'taperEndWidth',
   'taperStartLength',
   'taperEndLength',
+  'maskExpansion',
 ]
 
 const SHAPE_PROPERTY_DEFAULTS: Record<ShapeAnimatableProperty, number> = {
@@ -20,6 +21,7 @@ const SHAPE_PROPERTY_DEFAULTS: Record<ShapeAnimatableProperty, number> = {
   taperEndWidth: 100,
   taperStartLength: 0,
   taperEndLength: 0,
+  maskExpansion: 0,
 }
 
 export { isShapeAnimatableProperty }

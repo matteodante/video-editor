@@ -15,7 +15,7 @@ use crate::transitions::{Transition, Window};
 pub use editor_types::WorkingFormat;
 pub use editor_types::layer::{
     AutoOrientMode, LayerStyle, MaskBooleanMode, MetadataValue, PathVertex as MaskVertex,
-    Transform3D,
+    TrackMatte, TrackMatteMode, Transform3D,
 };
 use std::collections::{BTreeMap, HashMap};
 
@@ -303,6 +303,8 @@ pub struct Layer {
     pub fade_in_seconds: f64,
     pub fade_out_seconds: f64,
     pub metadata: Option<MetadataValue>,
+    /// The layer of the same composition this one shows through, and what it reads from it.
+    pub track_matte: Option<TrackMatte>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
