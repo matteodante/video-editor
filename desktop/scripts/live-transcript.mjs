@@ -381,8 +381,12 @@ async function selectWords(cdp, firstKey, lastKey) {
   await mouse(cdp, await wordAt(cdp, lastKey), SHIFT)
 }
 
-/** The preview at `frame` from a full-page capture (a clipped capture returns the engine surface black on macOS). */
-async function previewLuma(cdp, frame, gridW = 192, gridH = 108) {
+/**
+ * The share of bright pixels in the bottom third of the preview at `frame`, where the captions sit (the card and
+ * the title do not), counted at the capture's own resolution so thin glyph strokes are not averaged away. Read
+ * from a full-page capture: a clipped capture returns the engine surface black on macOS.
+ */
+async function captionInkAt(cdp, frame, screenshot = null) {
   const delivered = await cdp.evalValue(`(async () => {
     const got = new Promise((resolve) => {
       let unsub = () => {};
@@ -397,7 +401,8 @@ async function previewLuma(cdp, frame, gridW = 192, gridH = 108) {
   })()`)
   await sleep(300)
   const shot = await cdp.send('Page.captureScreenshot', { format: 'png' })
-  const luma = await cdp.evalValue(`(async () => {
+  if (screenshot) fs.writeFileSync(path.join(cdp.outDir, screenshot), Buffer.from(shot.data, 'base64'))
+  const ink = await cdp.evalValue(`(async () => {
     const host = document.querySelector('[data-engine-preview]');
     const target = host && (host.querySelector('canvas') || host);
     const r = target.getBoundingClientRect();
@@ -407,31 +412,22 @@ async function previewLuma(cdp, frame, gridW = 192, gridH = 108) {
     const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
     const sx = bmp.width / window.innerWidth;
     const sy = bmp.height / window.innerHeight;
-    const grid = document.createElement('canvas');
-    grid.width = ${gridW};
-    grid.height = ${gridH};
-    const g = grid.getContext('2d');
-    g.drawImage(bmp, r.left * sx, r.top * sy, r.width * sx, r.height * sy, 0, 0, ${gridW}, ${gridH});
-    const data = g.getImageData(0, 0, ${gridW}, ${gridH}).data;
-    const out = [];
-    for (let i = 0; i < data.length; i += 4) out.push(Math.round(0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]));
-    bmp.close();
-    return out;
-  })()`)
-  return { delivered, luma, gridW, gridH }
-}
-
-/** The share of bright pixels in the bottom third of the preview, where captions sit (the card and title do not). */
-function captionInk({ luma, gridW, gridH }) {
-  let bright = 0
-  let n = 0
-  for (let y = Math.floor((gridH * 2) / 3); y < gridH; y++) {
-    for (let x = 0; x < gridW; x++) {
-      n++
-      if (luma[y * gridW + x] > 150) bright++
+    const w = Math.round(r.width * sx);
+    const h = Math.round(r.height * sy);
+    const band = Math.floor(h / 3);
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = band;
+    c.getContext('2d').drawImage(bmp, r.left * sx, r.top * sy + (h - band), w, band, 0, 0, w, band);
+    const data = c.getContext('2d').getImageData(0, 0, w, band).data;
+    let bright = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2] > 200) bright++;
     }
-  }
-  return bright / n
+    bmp.close();
+    return bright / (w * band);
+  })()`)
+  return { delivered, ink: Number(ink.toFixed(5)) }
 }
 
 async function playAcross(cdp, fromFrame, ms) {
@@ -766,12 +762,14 @@ async function main() {
           }),
         )
       const step = Math.max(1, Math.floor(cues.length / 6))
+      // Nothing selected, so no selection outline is drawn over the preview.
+      await cdp.evalValue('window.__m3Select([])')
       r.captionProbes = []
       for (let i = 0; i < cues.length && r.captionProbes.length < 6; i += step) {
         const [start, end] = cues[i]
         const frame = Math.round(((start + end) / 2) * FPS)
-        const shot = await previewLuma(cdp, frame)
-        r.captionProbes.push({ frame, delivered: shot.delivered, ink: Number(captionInk(shot).toFixed(4)) })
+        const shot = await captionInkAt(cdp, frame, r.captionProbes.length === 0 ? 'playback-caption.png' : null)
+        r.captionProbes.push({ frame, ...shot })
       }
       const gapCue = cues.findIndex((c, i) => i > 0 && c[0] - cues[i - 1][1] >= 0.2)
       const quietFrame =
@@ -781,8 +779,7 @@ async function main() {
             ? Math.round(((cues[gapCue - 1][1] + cues[gapCue][0]) / 2) * FPS)
             : null
       if (quietFrame !== null) {
-        const shot = await previewLuma(cdp, quietFrame)
-        r.quietProbe = { frame: quietFrame, delivered: shot.delivered, ink: Number(captionInk(shot).toFixed(4)) }
+        r.quietProbe = { frame: quietFrame, ...(await captionInkAt(cdp, quietFrame)) }
       }
       const firstCut = v1[1]?.from ?? 0
       r.playback = await playAcross(cdp, Math.max(0, firstCut - FPS), 2500)
@@ -837,7 +834,7 @@ async function main() {
     }
 
     const ink = r.captionProbes ?? []
-    const shown = ink.filter((p) => p.delivered && p.ink > Math.max(0.002, 4 * (r.quietProbe?.ink ?? 0)))
+    const shown = ink.filter((p) => p.delivered && p.ink > Math.max(0.001, 4 * (r.quietProbe?.ink ?? 0)))
     const checks = {
       cleanHost:
         !session.leaked &&
