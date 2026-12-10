@@ -33,6 +33,10 @@ const [W, H] = [1920, 1080]
 const PROBES = [10, 40, 70]
 const ACCENT_A = [0xe0, 0x24, 0x5e]
 const ACCENT_B = [0x1d, 0xa1, 0xf2]
+const BACKGROUND = [0x0d, 0x14, 0x24]
+const WHITE = [0xff, 0xff, 0xff]
+// The accent bar's white at its lowest loopOut opacity over the background.
+const BAR_GREY = [0x4a, 0x4f, 0x5b]
 
 function parseArgs(argv) {
   let outDir = path.join(os.tmpdir(), `editor-live-templates-${Date.now()}`)
@@ -324,6 +328,41 @@ function colourRegion(img, rgb, tolerance = 28) {
   }
 }
 
+// Where each palette colour is drawn when every pixel goes to its nearest palette entry: a screenshot of the preview
+// passes the engine surface through the display's colour conversion, which moves a saturated colour by tens of codes
+// (the report keeps the colours actually captured), so the preview's boxes are told apart by nearest colour.
+function nearestRegions(img, palette) {
+  const boxes = palette.map(() => ({ n: 0, x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity }))
+  for (let y = 0; y < img.h; y++) {
+    for (let x = 0; x < img.w; x++) {
+      const p = (y * img.w + x) * img.channels
+      let best = 0
+      let bestD = Infinity
+      palette.forEach((c, i) => {
+        const d = (img.px[p] - c[0]) ** 2 + (img.px[p + 1] - c[1]) ** 2 + (img.px[p + 2] - c[2]) ** 2
+        if (d < bestD) [best, bestD] = [i, d]
+      })
+      const b = boxes[best]
+      b.n++
+      b.x0 = Math.min(b.x0, x)
+      b.x1 = Math.max(b.x1, x)
+      b.y0 = Math.min(b.y0, y)
+      b.y1 = Math.max(b.y1, y)
+    }
+  }
+  return boxes.map((b) =>
+    b.n === 0
+      ? { pixels: 0, sharePct: 0, width: 0, height: 0, centerY: null }
+      : {
+          pixels: b.n,
+          sharePct: Number(((b.n * 100) / (img.w * img.h)).toFixed(3)),
+          width: Number(((b.x1 - b.x0 + 1) / img.w).toFixed(4)),
+          height: Number(((b.y1 - b.y0 + 1) / img.h).toFixed(4)),
+          centerY: Number(((b.y0 + b.y1) / 2 / img.h).toFixed(4)),
+        },
+  )
+}
+
 // The most common exact colours of a PNG (background first), to show what a box was drawn in.
 function dominantColours(img, n = 4) {
   const counts = new Map()
@@ -407,25 +446,22 @@ async function screenshots(cdp, outDir) {
   await cdp.evalValue(`document.querySelector('[data-testid="expression-controls-inspector"]')?.scrollIntoView({ block: 'center' })`)
   await sleep(500)
   await cdp.capturePng('expression-control-inspector.png')
-  // The expression editor with a syntax error: the Motion workspace's dopesheet, the box's opacity row.
-  shots.motionWorkspace = await click(cdp, '[data-testid="workspace-tab-motion"]')
-  await sleep(1000)
-  await cdp.evalValue(`window.__m3Select(['box'])`)
-  await sleep(500)
-  // Twirl the layers open (shift-click on a layer's expand button expands them all); its label is localized.
-  const expandLabels = fs
+  // The expression editor with a syntax error: the Edit workspace's keyframe panel for the box (the Motion
+  // workspace works on Motion compositions only). The panel's toggle is labelled in the app's language.
+  const toggleLabels = fs
     .readdirSync(PARTIALS)
-    .map((lang) => JSON.parse(fs.readFileSync(path.join(PARTIALS, lang, 'editor.json'), 'utf8')).editor?.compose?.expandLayerProperties)
+    .map((lang) => JSON.parse(fs.readFileSync(path.join(PARTIALS, lang, 'keyframes.json'), 'utf8')).timeline?.keyframeEditor?.editLane?.show)
     .filter(Boolean)
-  shots.layersExpanded = await cdp.evalValue(`(() => {
-    const labels = new Set(${JSON.stringify(expandLabels)});
+  shots.keyframePanel = await cdp.evalValue(`(() => {
+    const labels = new Set(${JSON.stringify(toggleLabels)});
     const button = Array.from(document.querySelectorAll('button[aria-label]')).find((b) => labels.has(b.getAttribute('aria-label')));
     if (!button) return false;
-    button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: true }));
+    button.click();
     return true;
   })()`)
   await sleep(800)
-  await cdp.capturePng('motion-workspace.png')
+  await cdp.evalValue(`window.__m3Select(['box'])`)
+  await sleep(500)
   // The box's opacity row, or its width row (which carries the sourceRectAtTime() expression) when the sheet lists
   // only animated properties.
   shots.expressionRows = await present(cdp, '[data-testid="property-expression-button"]')
@@ -545,7 +581,7 @@ async function main() {
         exportVsRender: compare(exp, ref),
         previewVsExportLuma: Number(meanAbs(lumaGrid(pImg), lumaGrid(eImg)).toFixed(3)),
         export: { a: colourRegion(eImg, ACCENT_A), b: colourRegion(eImg, ACCENT_B) },
-        preview: { a: colourRegion(pImg, swatches.a), b: colourRegion(pImg, swatches.b) },
+        preview: (([, a, b]) => ({ a, b }))(nearestRegions(pImg, [BACKGROUND, ACCENT_A, ACCENT_B, WHITE, BAR_GREY])),
         render: { a: colourRegion(rImg, ACCENT_A), b: colourRegion(rImg, ACCENT_B) },
         colours: { preview: dominantColours(pImg), export: dominantColours(eImg), render: dominantColours(rImg) },
       }
