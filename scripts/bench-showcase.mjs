@@ -562,7 +562,20 @@ async function exportOnce(addon, project, outPath, expectedFrames) {
   const summary = progress.summary
   assert(summary, `Missing summary for completed export ${project.id}`)
   assert.equal(summary.frames, expectedFrames, `Expected ${expectedFrames} frames, got ${summary.frames}`)
-  return { wallMs, engineMs: summary.elapsedMs, cpuSec: (cpu.user + cpu.system) / 1e6 }
+  // Addons that report it say which working format the frames were drawn in; a float32 row that fell back to
+  // float16 is not a float32 measurement.
+  const asked = project.metadata.workingFormat ?? 'float16'
+  if (summary.workingFormat != null) {
+    assert.equal(summary.workingFormat, asked, `${project.id} was drawn in ${summary.workingFormat}, not ${asked}`)
+  } else {
+    assert.equal(asked, 'float16', `${project.id}: this addon does not report its working format`)
+  }
+  return {
+    wallMs,
+    engineMs: summary.elapsedMs,
+    cpuSec: (cpu.user + cpu.system) / 1e6,
+    workingFormat: summary.workingFormat ?? null,
+  }
 }
 
 // Worker process: one workload's warmup and timed runs in one warm process, as the in-process
@@ -959,6 +972,7 @@ async function main() {
         id: w.id,
         title: w.title,
         workingFormat: w.workingFormat,
+        engineWorkingFormat: [...new Set(timed.map((r) => r.workingFormat))].join(',') || null,
         frames: w.frames,
         clipSeconds: +(w.frames / FPS).toFixed(2),
         pixFmt: last.pixFmt,

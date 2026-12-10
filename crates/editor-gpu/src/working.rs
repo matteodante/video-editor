@@ -259,4 +259,61 @@ mod tests {
             .poll(wgpu::PollType::wait_indefinitely())
             .expect("the device");
     }
+
+    #[test]
+    fn a_float32_canvas_needs_no_float32_blending() {
+        use crate::pool::TexturePool;
+        use pictures::{read_picture_rgba32f, upload_rgba32f_picture};
+        let no_blending =
+            crate::device::Gpu::without_features(true, wgpu::Features::FLOAT32_BLENDABLE)
+                .expect("a device without FLOAT32_BLENDABLE");
+        let device = &no_blending.device;
+        assert!(supported(device, WorkingFormat::Float32));
+        assert!(!blends(device, wgpu::TextureFormat::Rgba32Float));
+        // Every pass a float32 export draws onto its Rgba32Float canvas builds without the feature.
+        let canvas = wgpu::TextureFormat::Rgba32Float;
+        let float32 = WorkingFormat::Float32;
+        crate::effect_chain::EffectChain::new(device, canvas, float32)
+            .unwrap_or_else(|e| panic!("{e}"));
+        crate::styles::LayerStyler::new(device, canvas, TexturePool::default())
+            .unwrap_or_else(|e| panic!("{e}"));
+        crate::text::TextPainter::new(device, canvas);
+        crate::compositing::pin::PinWarper::with_pool(device, canvas, TexturePool::default());
+        crate::transitions::TransitionPainter::new(device, canvas, float32)
+            .unwrap_or_else(|e| panic!("{e}"));
+        // And its compositor draws a super-white frame there exactly as a device that blends Rgba32Float does.
+        let super_white = 4.0 + 1.0 / 1024.0;
+        let (w, h) = (16u32, 8u32);
+        let pixels: Vec<[f32; 4]> = (0..w * h)
+            .map(|i| {
+                let v = if i % w < w / 2 { super_white } else { 0.25 };
+                [v, v * 0.5, v, 1.0]
+            })
+            .collect();
+        let draw = |gpu: &crate::device::Gpu| {
+            let (_tex, pic) = upload_rgba32f_picture(&gpu.device, &gpu.queue, w, h, &pixels);
+            read_picture_rgba32f(gpu, &pic, w, h)
+        };
+        let in_the_shader = draw(&no_blending);
+        assert_eq!(
+            in_the_shader[0],
+            [super_white, super_white * 0.5, super_white, 1.0]
+        );
+        let gpu = crate::device::Gpu::new(true).expect("the GPU");
+        assert_eq!(in_the_shader, draw(&gpu));
+    }
+
+    #[test]
+    fn float32_falls_back_to_float16_without_float32_filtering() {
+        let no_filtering =
+            crate::device::Gpu::without_features(true, wgpu::Features::FLOAT32_FILTERABLE)
+                .expect("a device without FLOAT32_FILTERABLE");
+        let (working, reason) = resolve(&no_filtering.device, WorkingFormat::Float32);
+        assert_eq!(working, WorkingFormat::Float16);
+        assert!(reason.is_some_and(|r| r.contains("renders in float16")));
+        assert_eq!(
+            resolve(&no_filtering.device, WorkingFormat::Float16),
+            (WorkingFormat::Float16, None)
+        );
+    }
 }

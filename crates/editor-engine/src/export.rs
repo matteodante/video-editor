@@ -190,6 +190,9 @@ pub struct ExportSummary {
     /// The exported mix's BS.1770 loudness and true-peak, measured on the master as it was mixed (before
     /// encoding); `None` without audio.
     pub loudness: Option<LoudnessReading>,
+    /// The working format the frames were drawn in: the project's, or `Float16` where the adapter cannot filter
+    /// 32-bit float textures.
+    pub working_format: editor_gpu::working::WorkingFormat,
 }
 
 #[derive(Debug)]
@@ -915,6 +918,7 @@ pub fn export_project_with_hooks(
             codec: options.codec,
             audio_codec: options.audio_codec,
             loudness: audio_mixer.as_ref().map(AudioMixer::loudness),
+            working_format: working,
         })
     }
 }

@@ -5,6 +5,7 @@ use editor_engine::export::{
     ExportAudioCodec, ExportCodec, ExportOptions, export_project_with_options,
 };
 use editor_gpu::device::Gpu;
+use editor_gpu::working::WorkingFormat;
 use std::collections::HashMap;
 use std::f32::consts::TAU;
 use std::fs;
@@ -160,6 +161,7 @@ fn exports_multicodec_with_muxed_audio_and_supports_cancel_and_soak() {
         assert_eq!(progress_count, 12);
         assert!(summary.bytes > 0);
         assert!(summary.audio_samples > 0);
+        assert_eq!(summary.working_format, WorkingFormat::Float16);
 
         let probed = editor_media::probe::probe_media(&out).expect("probe");
         assert_eq!(probed.codec.as_deref(), Some(expected_probe_codec));
@@ -178,6 +180,32 @@ fn exports_multicodec_with_muxed_audio_and_supports_cancel_and_soak() {
 
         let _ = fs::remove_file(&out);
     }
+
+    // A float32 project draws its frames on an Rgba32Float canvas through the float32 passes, and says so.
+    let float32 = Project::parse(&sample_project_json(12).replace(
+        r#""fps": 30 }"#,
+        r#""fps": 30, "workingFormat": "float32" }"#,
+    ))
+    .expect("float32 project");
+    assert_eq!(float32.working_format, WorkingFormat::Float32);
+    let float32_out = std::env::temp_dir().join(format!("dcs_m10_float32_{pid}.mp4"));
+    let _ = fs::remove_file(&float32_out);
+    let summary = export_project_with_options(
+        &gpu,
+        &float32,
+        files.clone(),
+        0..12,
+        &float32_out,
+        &ExportOptions::default(),
+        &AtomicBool::new(false),
+        |_| {},
+    )
+    .expect("float32 export");
+    assert_eq!(summary.frames, 12);
+    assert_eq!(summary.working_format, WorkingFormat::Float32);
+    let probed = editor_media::probe::probe_media(&float32_out).expect("probe float32 export");
+    assert_eq!(probed.codec.as_deref(), Some("hevc"));
+    let _ = fs::remove_file(&float32_out);
 
     let cancel_out = std::env::temp_dir().join(format!("dcs_m10_cancel_{pid}.mp4"));
     let _ = fs::remove_file(&cancel_out);

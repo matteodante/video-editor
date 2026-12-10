@@ -2405,6 +2405,7 @@ pub struct ExportSummaryJs {
     pub elapsed_ms: f64,
     pub codec: String,
     pub audio_codec: String,
+    pub working_format: String,
 }
 
 #[napi(object)]
@@ -2601,6 +2602,7 @@ pub fn start_export(req: ExportJobRequestJs) -> Result<String> {
                             elapsed_ms: summary.elapsed_ms as f64,
                             codec: summary.codec.as_str().to_string(),
                             audio_codec: summary.audio_codec.as_str().to_string(),
+                            working_format: summary.working_format.as_str().to_string(),
                         });
                     }
                     Err(e) => {

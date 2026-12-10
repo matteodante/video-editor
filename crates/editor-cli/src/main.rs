@@ -441,7 +441,7 @@ fn export(
         })
         .unwrap_or_default();
     println!(
-        "editor: {} frames of {} exported to {} ({}x{}, {}, audio={}, {} audio samples, {} bytes, {:.1} frames a second{loudness})",
+        "editor: {} frames of {} exported to {} ({}x{}, {}, audio={}, {} audio samples, {} bytes, {:.1} frames a second, {} working format{loudness})",
         done.frames,
         project_file.display(),
         out.display(),
@@ -451,7 +451,8 @@ fn export(
         done.audio_codec.as_str(),
         done.audio_samples,
         done.bytes,
-        done.frames as f64 / seconds
+        done.frames as f64 / seconds,
+        done.working_format.as_str()
     );
     Ok(())
 }
