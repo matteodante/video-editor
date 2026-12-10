@@ -290,6 +290,7 @@ fn nth_command(seq: usize, kind: usize) -> Command {
             linked_item_ids: Vec::new(),
             locked_track_ids: Vec::new(),
             media_durations: BTreeMap::new(),
+            origin_ids: BTreeMap::new(),
         },
     }
 }
@@ -424,6 +425,7 @@ fn editorial_command(seq: usize, kind: u8, pick: usize, a: i64, b: i64) -> Comma
             linked_item_ids: linked,
             locked_track_ids: locked,
             media_durations,
+            origin_ids: BTreeMap::new(),
         },
     }
 }

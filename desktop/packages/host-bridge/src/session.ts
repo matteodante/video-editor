@@ -570,6 +570,11 @@ export type EditorCommand =
       readonly linked_item_ids?: readonly string[]
       readonly locked_track_ids?: readonly string[]
       readonly media_durations?: Readonly<Record<string, number>>
+      /**
+       * `originId` of the slid clips and their neighbours, by item id. A slide between pieces of
+       * one origin and take slips the slid clips so the picture runs on across both cuts.
+       */
+      readonly origin_ids?: Readonly<Record<string, string>>
     }
 
 export type AutomationLaneName = 'volume' | 'pan'

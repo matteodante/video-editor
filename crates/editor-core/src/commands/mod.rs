@@ -362,7 +362,7 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
     CommandMeta {
         name: "slideTrim",
         domain: "timeline",
-        description: "Move a clip, keeping its source window; its neighbours absorb the move",
+        description: "Move a clip between its neighbours, which absorb the move",
         mutates_timeline: true,
     },
 ];
@@ -850,6 +850,11 @@ pub enum Command {
         locked_track_ids: Vec<String>,
         #[serde(default)]
         media_durations: BTreeMap<String, f64>,
+        /// The `originId` of the slid clips and their neighbours, by item id: display data the
+        /// session does not keep. Pieces of one clip share it, and only a slide between pieces of
+        /// one origin keeps the picture continuous. An item left out has none.
+        #[serde(default)]
+        origin_ids: BTreeMap<String, String>,
     },
 }
 
@@ -1406,6 +1411,7 @@ pub fn normalize_command_json(mut val: serde_json::Value) -> serde_json::Value {
         ("rightItemId", "right_item_id"),
         ("linkedEdits", "linked_edits"),
         ("mediaDurations", "media_durations"),
+        ("originIds", "origin_ids"),
     ];
     if let Some(obj) = val.as_object_mut() {
         for (camel, snake) in FIELD_ALIASES {

@@ -164,15 +164,17 @@ fn at(id: &str, from: i64, end: i64) -> (String, i64, i64) {
     (id.to_owned(), from, end)
 }
 
-fn clip<'a>(s: &'a Session, id: &str) -> &'a VideoClip {
-    let layer = s
-        .project()
+fn layer<'a>(s: &'a Session, id: &str) -> &'a Layer {
+    s.project()
         .timeline
         .layers
         .iter()
         .find(|l| l.id == id)
-        .unwrap_or_else(|| panic!("no layer `{id}`"));
-    match &layer.content {
+        .unwrap_or_else(|| panic!("no layer `{id}`"))
+}
+
+fn clip<'a>(s: &'a Session, id: &str) -> &'a VideoClip {
+    match &layer(s, id).content {
         Content::Video { clip, .. } => clip,
         other => panic!("`{id}` is not a video: {other:?}"),
     }
@@ -361,6 +363,7 @@ fn slide(item: &str, delta: i64, linked: &[&str]) -> Command {
         linked_item_ids: strings(linked),
         locked_track_ids: Vec::new(),
         media_durations: BTreeMap::new(),
+        origin_ids: BTreeMap::new(),
     }
 }
 
@@ -1472,13 +1475,20 @@ fn every_head_trim_moves_the_keyframes_with_the_content() {
     assert_eq!(key_frames(&s, "m"), Some(vec![-15.0, -5.0]));
 
     let mut s = fresh();
-    run(&mut s, slide("m", 20, &[]));
+    run(&mut s, slide("m", -20, &[]));
     assert_eq!(
         key_frames(&s, "m"),
         Some(vec![0.0, 10.0]),
         "the slid clip moves whole"
     );
-    assert_eq!(key_frames(&s, "r"), Some(vec![-20.0, 10.0]));
+    assert_eq!(key_frames(&s, "r"), Some(vec![20.0, 50.0]));
+    // A later slide would trim the head of `r` and its keyframe at frame 0 with it, which the
+    // editor never allowed.
+    let mut s = fresh();
+    assert!(matches!(
+        refuse(&mut s, slide("m", 20, &[])),
+        SessionError::Invalid { .. }
+    ));
 
     let mut s = fresh();
     run(
@@ -2988,4 +2998,289 @@ fn the_delta_names_removed_transitions_in_camel_case_and_omits_an_empty_list() {
     );
     let undo = serde_json::to_value(s.undo(None).expect("undo")).expect("serialize");
     assert!(undo.get("transitionBreakages").is_none());
+}
+
+// ---------------------------------------------------------------------------
+// Slide: through edits, transitions and keyframes
+// ---------------------------------------------------------------------------
+
+/// A video on `track` of media `mv` with stored `sourceStart`, `sourceEnd` and a 1000-frame
+/// `sourceDuration`, at `fps` and `speed`.
+fn take(
+    id: &str,
+    track: &str,
+    from: i64,
+    frames: i64,
+    source: (f64, f64),
+    fps: f64,
+    speed: f64,
+) -> String {
+    let (start, end) = source;
+    format!(
+        r#"{{"id": "{id}", "trackId": "{track}", "from": {from}, "durationInFrames": {frames},
+            "type": "video", "mediaId": "mv", "sourceWidth": 1280, "sourceHeight": 720,
+            "sourceStart": {start}, "sourceEnd": {end}, "sourceDuration": 1000,
+            "sourceFps": {fps}, "speed": {speed}, "embeddedAudioMuted": true}}"#
+    )
+}
+
+/// Three pieces of one 30 fps take on `v1`, as the editor's razor cuts a clip of source frames
+/// 100..350 at frames 100 and 150: `l` shows source frames 100..200, `m` 200..250 and `r` 250..350.
+fn three_pieces() -> Vec<String> {
+    vec![
+        take("l", "v1", 0, 100, (100.0, 200.0), 30.0, 1.0),
+        take("m", "v1", 100, 50, (200.0, 250.0), 30.0, 1.0),
+        take("r", "v1", 150, 100, (250.0, 350.0), 30.0, 1.0),
+    ]
+}
+
+fn slide_of_origins(item: &str, delta: i64, linked: &[&str], origins: &[(&str, &str)]) -> Command {
+    let Command::SlideTrim {
+        composition_id,
+        item_id,
+        delta,
+        linked_item_ids,
+        locked_track_ids,
+        media_durations,
+        ..
+    } = slide(item, delta, linked)
+    else {
+        unreachable!("slide builds a slideTrim");
+    };
+    Command::SlideTrim {
+        composition_id,
+        item_id,
+        delta,
+        linked_item_ids,
+        locked_track_ids,
+        media_durations,
+        origin_ids: pairs_map(origins),
+    }
+}
+
+fn source_start(s: &Session, id: &str) -> Option<f64> {
+    clip(s, id).timing.source_start
+}
+
+/// The picture runs on across both cuts of the slid clip `m`: each clip starts on the source frame
+/// after the last one the clip before it shows.
+fn runs_on(s: &Session, (l, m, r): (&str, &str, &str)) {
+    let spans = spans(s, "v1");
+    let start_of = |id: &str| spans.iter().find(|(i, ..)| i == id).expect("clip on v1").1;
+    for (before, after) in [(l, m), (m, r)] {
+        let cut = start_of(after);
+        assert_eq!(
+            source_at(s, after, cut),
+            source_at(s, before, cut - 1) + 1,
+            "`{after}` continues `{before}` at frame {cut}"
+        );
+    }
+}
+
+#[test]
+fn a_slide_between_pieces_of_one_take_keeps_the_picture_running() {
+    // The source frames `m` slips by, as the editor's slide moved them.
+    for (delta, slipped) in [(12, 12.0), (-7, -7.0), (49, 49.0)] {
+        let mut s = session(&three_pieces());
+        run(&mut s, slide("m", delta, &[]));
+        assert_eq!(
+            source_start(&s, "m"),
+            Some(200.0 + slipped),
+            "slide {delta}"
+        );
+        runs_on(&s, ("l", "m", "r"));
+    }
+
+    // The razor's pieces of 23.976 fps media at 1.5x on a 29.97 fps timeline: 10 timeline frames
+    // are 12 source frames, -9 are -10.8 and 7 are 8.4, rounded toward zero.
+    let ntsc = |id: &str, from: i64, frames: i64, source: (f64, f64)| {
+        take(id, "v1", from, frames, source, 24000.0 / 1001.0, 1.5)
+    };
+    let items = [
+        ntsc("l", 0, 80, (0.0, 96.0)),
+        ntsc("m", 80, 40, (96.0, 144.0)),
+        ntsc("r", 120, 80, (144.0, 240.0)),
+    ];
+    for (delta, slipped) in [(10, 12.0), (-9, -10.0), (7, 8.0)] {
+        let mut s = Session::from_json(&doc_at(&items, "", FPS_2997), 1).expect("parse");
+        run(&mut s, slide("m", delta, &[]));
+        assert_eq!(source_start(&s, "m"), Some(96.0 + slipped), "slide {delta}");
+    }
+
+    // The sound under the pieces, cut alike, slips with the picture.
+    let sound = |id: &str, from: i64, frames: i64, start: i64| {
+        format!(
+            r#"{{"id": "{id}", "trackId": "a1", "from": {from}, "durationInFrames": {frames},
+                "type": "audio", "mediaId": "mv", "sourceStart": {start}, "sourceFps": 30}}"#
+        )
+    };
+    let mut items = three_pieces();
+    items.extend([
+        sound("la", 0, 100, 100),
+        sound("ma", 100, 50, 200),
+        sound("ra", 150, 100, 250),
+    ]);
+    let mut s = session(&items);
+    run(&mut s, slide("m", 12, &["ma"]));
+    assert_eq!(source_start(&s, "m"), Some(212.0));
+    assert_eq!(audio_item(&s, "ma").source_start_exact, 212.0);
+    assert_eq!(spans(&s, "a1")[1], at("ma", 112, 162));
+}
+
+#[test]
+fn a_slide_keeps_the_source_window_of_a_clip_between_other_takes() {
+    let origins = [("l", "o"), ("m", "o"), ("r", "o")];
+    let mut s = session(&three_pieces());
+    run(&mut s, slide_of_origins("m", 12, &[], &origins));
+    assert_eq!(source_start(&s, "m"), Some(212.0), "one origin is one take");
+
+    // Two inserts of the same media back to back have origins of their own, as the editor gives
+    // each insert, so `m` keeps its source window.
+    let mut s = session(&three_pieces());
+    run(
+        &mut s,
+        slide_of_origins("m", 12, &[], &[("l", "o"), ("m", "p"), ("r", "o")]),
+    );
+    assert_eq!(source_start(&s, "m"), Some(200.0));
+
+    // A frame missing between `l` and `m`.
+    let mut items = three_pieces();
+    items[1] = take("m", "v1", 100, 50, (201.0, 251.0), 30.0, 1.0);
+    let mut s = session(&items);
+    run(&mut s, slide("m", 12, &[]));
+    assert_eq!(source_start(&s, "m"), Some(201.0));
+}
+
+/// Opacity keyframes on `v1` clips and transitions `(id, left, right, frames)` on `v1`.
+fn slide_session(
+    items: &[String],
+    transitions: &[(&str, &str, &str, i64)],
+    keys: &[(&str, &[i64])],
+) -> Session {
+    Session::from_json(&doc(items, &attachments(transitions, keys)), 1).expect("parse")
+}
+
+/// `l` (with `tail` source frames of media after it), `m` and `r` (with `head` before it) from
+/// three takes on `v1`, `r` `r_frames` long.
+fn three_takes(tail: f64, head: f64, r_frames: i64) -> Vec<String> {
+    let l = format!(
+        r#"{{"id": "l", "trackId": "v1", "from": 0, "durationInFrames": 100, "type": "video",
+            "mediaId": "ml", "sourceWidth": 1280, "sourceHeight": 720, "sourceStart": 0,
+            "sourceEnd": 100, "sourceDuration": {}, "sourceFps": 30, "speed": 1,
+            "embeddedAudioMuted": true}}"#,
+        100.0 + tail
+    );
+    vec![
+        l,
+        take("m", "v1", 100, 50, (300.0, 350.0), 30.0, 1.0),
+        take(
+            "r",
+            "v1",
+            150,
+            r_frames,
+            (head, head + r_frames as f64),
+            30.0,
+            1.0,
+        ),
+    ]
+}
+
+#[test]
+fn a_slide_stops_where_a_transition_would_no_longer_fit_its_clips() {
+    // `l` has 20 frames of media after it, and the crossfade into `m` plays 10 of them: `l` can
+    // grow 10 frames before it runs out.
+    let mut s = slide_session(&three_takes(20.0, 600.0, 100), &[("t1", "l", "m", 20)], &[]);
+    run(&mut s, slide("m", 25, &[]));
+    assert_eq!(spans(&s, "v1")[1], at("m", 110, 160));
+    assert_eq!(transitions_of(&s), vec![joined("t1", "l", "m", 20.0)]);
+
+    // `r` has 15 frames before it and the crossfade from `m` plays 10: `r` can reveal 5.
+    let mut s = slide_session(&three_takes(20.0, 15.0, 100), &[("t2", "m", "r", 20)], &[]);
+    run(&mut s, slide("m", -10, &[]));
+    assert_eq!(spans(&s, "v1")[1], at("m", 95, 145));
+    assert_eq!(transitions_of(&s), vec![joined("t2", "m", "r", 20.0)]);
+
+    // A 20-frame crossfade needs `r` at least 21 frames long.
+    let mut s = slide_session(&three_takes(20.0, 600.0, 30), &[("t2", "m", "r", 20)], &[]);
+    run(&mut s, slide("m", 15, &[]));
+    assert_eq!(spans(&s, "v1")[2], at("r", 159, 180));
+
+    // A transition that already does not fit its clips holds the slide where it is.
+    let mut s = slide_session(&three_takes(0.0, 600.0, 100), &[("t1", "l", "m", 20)], &[]);
+    assert!(matches!(
+        refuse(&mut s, slide("m", -10, &[])),
+        SessionError::Invalid { .. }
+    ));
+}
+
+#[test]
+fn a_slide_stops_before_a_keyframe_would_leave_its_clip_or_enter_a_transition() {
+    let items = three_takes(900.0, 600.0, 100);
+    // Trimming the head of `r` moves its keyframe at frame 30 toward its start.
+    let mut s = slide_session(&items, &[], &[("r", &[30])]);
+    run(&mut s, slide("m", 40, &[]));
+    assert_eq!(key_frames(&s, "r"), Some(vec![0.0]));
+    // `l` keeps its keyframe at frame 90 inside it.
+    let mut s = slide_session(&items, &[], &[("l", &[90])]);
+    run(&mut s, slide("m", -20, &[]));
+    assert_eq!(spans(&s, "v1")[0], at("l", 0, 91));
+    // The crossfade into `r` covers its first 10 frames, which the keyframe at 25 stays out of.
+    let mut s = slide_session(&items, &[("t2", "m", "r", 20)], &[("r", &[25])]);
+    run(&mut s, slide("m", 16, &[]));
+    assert_eq!(key_frames(&s, "r"), Some(vec![10.0]));
+    // A keyframe already under the crossfade does not hold the slide.
+    let mut s = slide_session(&items, &[("t2", "m", "r", 20)], &[("r", &[5])]);
+    run(&mut s, slide("m", 16, &[]));
+    assert_eq!(spans(&s, "v1")[1], at("m", 116, 166));
+}
+
+#[test]
+fn slip_moves_a_composition_clip_and_its_sound_through_the_composition() {
+    let mut s = Session::from_json(
+        &doc_with_inner(&[
+            composition_clip("k", "v1", 0, 100, "g"),
+            composition_sound("ks", "a1", 0, 100, "g"),
+        ]),
+        1,
+    )
+    .expect("parse");
+    run(&mut s, slip("k", 40, &["ks"]));
+    let Content::Composition { source_start, .. } = &layer(&s, "k").content else {
+        panic!("`k` is a composition clip");
+    };
+    assert_eq!(*source_start, 40);
+    assert_eq!(audio_item(&s, "ks").source_start, 40);
+    // The 600-frame composition leaves 500 frames after the clip's 100.
+    run(&mut s, slip("k", 1000, &["ks"]));
+    let Content::Composition { source_start, .. } = &layer(&s, "k").content else {
+        panic!("`k` is a composition clip");
+    };
+    assert_eq!(*source_start, 500);
+}
+
+#[test]
+fn a_slide_between_pieces_of_one_composition_clip_runs_its_composition_on() {
+    let piece = |id: &str, from: i64, frames: i64, start: i64| {
+        composition_clip(id, "v1", from, frames, id).replace(
+            r#""type": "composition","#,
+            &format!(r#""type": "composition", "sourceStart": {start},"#),
+        )
+    };
+    let mut s = Session::from_json(
+        &doc_with_inner(&[
+            piece("k1", 0, 100, 0),
+            piece("k2", 100, 50, 100),
+            piece("k3", 150, 100, 150),
+        ]),
+        1,
+    )
+    .expect("parse");
+    run(&mut s, slide("k2", -12, &[]));
+    let Content::Composition { source_start, .. } = &layer(&s, "k2").content else {
+        panic!("`k2` is a composition clip");
+    };
+    assert_eq!(
+        *source_start, 88,
+        "k2 shows composition frames 88..138 at 88..138"
+    );
 }

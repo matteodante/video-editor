@@ -27,6 +27,8 @@ fn commands_read_their_documented_json_and_round_trip() {
             "linkedEdits": [{"leftItemId": "clip-3a", "rightItemId": "clip-4a"}]}"#,
         r#"{"op": "slipTrim", "itemId": "clip-4", "delta": -24, "linkedItemIds": ["clip-4a"]}"#,
         r#"{"op": "slideTrim", "item_id": "clip-4", "delta": 10, "locked_track_ids": ["v3"]}"#,
+        r#"{"op": "slideTrim", "itemId": "clip-4", "delta": -6, "linkedItemIds": ["clip-4a"],
+            "originIds": {"clip-3": "take-1", "clip-4": "take-1", "clip-5": "take-1"}}"#,
     ];
     let mut names = Vec::new();
     for text in documented {
@@ -47,6 +49,7 @@ fn commands_read_their_documented_json_and_round_trip() {
             "rippleTrim",
             "rollTrim",
             "slipTrim",
+            "slideTrim",
             "slideTrim"
         ]
     );
@@ -86,6 +89,20 @@ fn commands_read_their_documented_json_and_round_trip() {
         groups(&format!(r#"{{{base}, "split_group_ids": {{}}}}"#)),
         Some(BTreeMap::new())
     );
+
+    // `originIds` reaches the slide, and leaving it out leaves no origins.
+    let origins = |text: &str| -> BTreeMap<String, String> {
+        let value: serde_json::Value = serde_json::from_str(text).expect("valid JSON");
+        match serde_json::from_value(normalize_command_json(value)).expect("parses") {
+            Command::SlideTrim { origin_ids, .. } => origin_ids,
+            other => panic!("not a slide: {other:?}"),
+        }
+    };
+    assert_eq!(
+        origins(r#"{"op": "slideTrim", "itemId": "m", "delta": 1, "originIds": {"m": "o"}}"#),
+        BTreeMap::from([("m".to_owned(), "o".to_owned())])
+    );
+    assert!(origins(r#"{"op": "slideTrim", "itemId": "m", "delta": 1}"#).is_empty());
 
     // The boxed edit arguments still sit next to `op` on the wire.
     let edit = Edit::at(5)

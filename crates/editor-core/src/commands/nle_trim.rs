@@ -17,6 +17,11 @@
 //! dropped when their clips no longer meet or overlap, shortened when an overlap
 //! or a clip under them got shorter.
 //!
+//! A slide stops before a transition of the slid clips or their neighbours no
+//! longer fits its clips, and before a neighbour's keyframe leaves its clip or
+//! enters a transition. Between pieces of one take (the caller's `origin_ids`)
+//! it also slips the slid clips, so the picture runs on across both cuts.
+//!
 //! Units: `from`, durations, `record_in`/`record_out` and every trim `delta`
 //! except slip's are timeline frames of the edited composition.
 //! `source_in`/`source_out`, `source_duration`, `media_durations` and the slip
@@ -833,6 +838,32 @@ fn composition_frames(l: &Layer, frames: i64, ctx: Ctx<'_>) -> Result<i64, Sessi
     Ok(timeline_to_source_frames(frames as f64, *speed, ctx.fps, inner) as i64)
 }
 
+/// The first composition frame a composition clip shows and the composition frames it advances
+/// per timeline frame.
+fn composition_window(l: &Layer, ctx: Ctx<'_>) -> Result<(f64, f64), SessionError> {
+    let Content::Composition {
+        id,
+        source_start,
+        speed,
+        source_fps,
+        ..
+    } = &l.content
+    else {
+        return Err(invalid(format!(
+            "item `{}` is not a composition clip",
+            l.id
+        )));
+    };
+    if !(speed.is_finite() && *speed > 0.0) {
+        return Err(invalid(format!(
+            "clip `{}` has invalid speed {speed}",
+            l.id
+        )));
+    }
+    let inner = ctx.inner_fps(*source_fps, id);
+    Ok((*source_start as f64, *speed * inner / ctx.fps))
+}
+
 /// Drops the cues before `offset` seconds and moves the rest that much earlier, as a start trim
 /// by `offset` does (a negative offset moves them later).
 fn cues_from(cues: &mut Vec<SubtitleCue>, offset: f64) {
@@ -1173,6 +1204,10 @@ impl AnyItem {
         match self {
             Self::Layer(l) => match &l.content {
                 Content::Video { clip, .. } => Ok(video_window(clip, ctx.rate, &l.id)?.rate),
+                Content::Composition { id, source_fps, .. } => rate_of(
+                    ctx.inner_fps(*source_fps, id),
+                    "composition clip source fps",
+                ),
                 _ => Err(invalid(format!(
                     "item `{}` has no source media to slip",
                     l.id
@@ -1210,6 +1245,17 @@ impl AnyItem {
                         Some(len) => Some(ceil_i64(&frac_div(&frac(len).sub(&last), ratio))? - 1),
                         None => None,
                     };
+                    Ok((lo, hi))
+                }
+                Content::Composition { id, .. } => {
+                    let (start, step) = composition_window(l, ctx)?;
+                    let r = fraction_to_f64(ratio);
+                    let lo = (-start / r - EPS).ceil() as i64;
+                    let last = start + (frames - 1) as f64 * step;
+                    let hi = ctx
+                        .compositions
+                        .get(id)
+                        .map(|c| ((c.1 as f64 - last) / r - EPS).ceil() as i64 - 1);
                     Ok((lo, hi))
                 }
                 _ => Err(invalid(format!(
@@ -1268,6 +1314,15 @@ impl AnyItem {
                     } else {
                         set_curve_source_end(clip, ctx.rate)?;
                     }
+                } else if let Content::Composition { source_start, .. } = &mut l.content {
+                    let start = frac(*source_start).add(by);
+                    if start.num.is_negative() {
+                        return Err(invalid(format!(
+                            "clip `{}` would start before composition frame 0",
+                            l.id
+                        )));
+                    }
+                    *source_start = floor_i64(&start)?;
                 }
                 Ok(())
             }
@@ -2242,6 +2297,7 @@ struct SlideParts {
 fn plan_slide<'a>(
     tl: &Timeline,
     req: &MemberRequest<'_>,
+    origins: &BTreeMap<String, String>,
     ctx: Ctx<'a>,
     ids: IdAlloc<'a>,
 ) -> Result<Draft<'a>, SessionError> {
@@ -2307,7 +2363,34 @@ fn plan_slide<'a>(
             right,
         });
     }
-    let applied = clamp_delta(req.delta, lo, hi, "slideTrim")?;
+    let mut applied = clamp_delta(req.delta, lo, hi, "slideTrim")?;
+    // The editor limited a slide further, the anchor first: every transition of a slid clip or a
+    // neighbour must still fit its clips, and no keyframe may leave its clip or enter a
+    // transition.
+    let slips_at = |d: i64| slide_slips(&draft, &parts, d, origins, req.media).unwrap_or_default();
+    for part in &parts {
+        applied = last_valid(applied, true, |d| {
+            slide_keeps_transitions(tl, &draft, part, d, &slips_at(d))
+        });
+    }
+    if applied == 0 {
+        return Err(invalid(format!(
+            "slideTrim: delta {} has no room (a transition of the slid clips or their neighbours \
+             would no longer fit its clips)",
+            req.delta
+        )));
+    }
+    applied = last_valid(applied, false, |d| {
+        slide_keeps_keyframes(tl, &draft, &parts, d)
+    });
+    if applied == 0 {
+        return Err(invalid(format!(
+            "slideTrim: delta {} has no room (a keyframe would leave its clip or enter a \
+             transition)",
+            req.delta
+        )));
+    }
+    let slips = slide_slips(&draft, &parts, applied, origins, req.media)?;
     for part in &parts {
         if let Some(l) = &part.left {
             let frames = draft.item(l)?.frames();
@@ -2325,7 +2408,390 @@ fn plan_slide<'a>(
         let start = item.start();
         item.set_start(start + applied);
     }
+    for (id, by) in &slips {
+        draft.item_mut(id)?.slip(by, ctx)?;
+    }
     Ok(draft)
+}
+
+/// `requested`, or the largest delta toward it that `valid` accepts, as the editor searched for
+/// it (`clampDeltaToLastValidValue`); 0 when `zero_first` and the timeline fails `valid` as it is.
+fn last_valid(requested: i64, zero_first: bool, valid: impl Fn(i64) -> bool) -> i64 {
+    if requested == 0 || (zero_first && !valid(0)) {
+        return 0;
+    }
+    if valid(requested) {
+        return requested;
+    }
+    let sign = requested.signum();
+    let (mut low, mut high) = (0, requested.abs());
+    while low < high {
+        let mid = (low + high + 1) / 2;
+        if valid(sign * mid) {
+            low = mid;
+        } else {
+            high = mid - 1;
+        }
+    }
+    sign * low
+}
+
+/// A clip's source window as the editor stored it, which decides whether two clips are pieces of
+/// one take (`canJoinItems`).
+struct StoredWindow<'a> {
+    /// The media, or the composition, it shows.
+    source: &'a str,
+    start: f64,
+    /// The source frame after its last. `None` for a video that stores no `sourceEnd`; the
+    /// session keeps no end for audio items and composition clips, so theirs is where their
+    /// last frame reaches.
+    end: Option<f64>,
+    speed: f64,
+    fps: f64,
+    /// Its media's length in source frames, when known.
+    length: Option<f64>,
+}
+
+fn stored_window<'a>(
+    item: &'a AnyItem,
+    ctx: Ctx<'_>,
+    media: &BTreeMap<String, f64>,
+) -> Option<StoredWindow<'a>> {
+    match item {
+        AnyItem::Layer(l) => match &l.content {
+            Content::Video { media_id, clip, .. } => Some(StoredWindow {
+                source: media_id,
+                start: clip.timing.source_start.unwrap_or(0.0),
+                end: clip.timing.source_end,
+                speed: clip.timing.speed.unwrap_or(1.0),
+                fps: clip.source_fps.unwrap_or(ctx.fps),
+                length: clip
+                    .source_duration
+                    .or_else(|| media.get(media_id.as_str()).copied()),
+            }),
+            Content::Composition {
+                id,
+                source_start,
+                speed,
+                source_fps,
+                ..
+            } => Some(StoredWindow {
+                source: id,
+                start: *source_start as f64,
+                end: composition_frames(l, l.duration_in_frames, ctx)
+                    .ok()
+                    .map(|reach| (*source_start + reach) as f64),
+                speed: *speed,
+                fps: ctx.inner_fps(*source_fps, id),
+                length: ctx.compositions.get(id).map(|c| c.1 as f64),
+            }),
+            _ => None,
+        },
+        AnyItem::Audio(a) => {
+            let window = audio_window(a, ctx).ok()?;
+            let length = match &a.composition_id {
+                Some(composition) => ctx.compositions.get(composition).map(|c| c.1 as f64),
+                None => media.get(&a.media_id).copied(),
+            };
+            Some(StoredWindow {
+                source: a.composition_id.as_deref().unwrap_or(&a.media_id),
+                start: window.start,
+                end: Some(window.start + a.duration_in_frames as f64 * window.step),
+                speed: a.speed,
+                fps: audio_source_fps(a, ctx),
+                length,
+            })
+        }
+        _ => None,
+    }
+}
+
+/// Whether `right` continues `left` as pieces of one take, as the editor's `canJoinItems` decided:
+/// one origin (`origins`, where an item left out has none), one track, one media or composition,
+/// meeting within a frame, one speed, and the source frame `left` ends on within half a frame of
+/// the one `right` starts on.
+fn through_edit(
+    left: &AnyItem,
+    right: &AnyItem,
+    origins: &BTreeMap<String, String>,
+    ctx: Ctx<'_>,
+    media: &BTreeMap<String, f64>,
+) -> bool {
+    if origins.get(left.id()) != origins.get(right.id()) || left.track() != right.track() {
+        return false;
+    }
+    let (Some(l), Some(r)) = (
+        stored_window(left, ctx, media),
+        stored_window(right, ctx, media),
+    ) else {
+        return false;
+    };
+    let left_end = l.end.unwrap_or(l.start + left.frames() as f64 * l.speed);
+    !l.source.is_empty()
+        && l.source == r.source
+        && meet(left.end(), right.start())
+        && l.speed == r.speed
+        && (left_end - r.start).abs() <= 0.5
+}
+
+/// The source frames each slid member slips by, in its own source frames, when the slide by
+/// `applied` moves a clip between two pieces of its own take, so the picture runs on across both
+/// cuts as the editor kept it (`computeSlideContinuitySourceDelta`): the slide's length in the
+/// anchor's source frames, rounded toward zero and kept inside its media, and the same time in
+/// every other slid audio, video or composition clip. Empty otherwise.
+fn slide_slips(
+    draft: &Draft<'_>,
+    parts: &[SlideParts],
+    applied: i64,
+    origins: &BTreeMap<String, String>,
+    media: &BTreeMap<String, f64>,
+) -> Result<Vec<(String, Fraction)>, SessionError> {
+    let ctx = draft.ctx;
+    let Some(SlideParts {
+        member,
+        left: Some(left),
+        right: Some(right),
+    }) = parts.first()
+    else {
+        return Ok(Vec::new());
+    };
+    let item = draft.item(member)?;
+    let (left, right) = (draft.item(left)?, draft.item(right)?);
+    if applied == 0
+        || !through_edit(left, item, origins, ctx, media)
+        || !through_edit(item, right, origins, ctx, media)
+    {
+        return Ok(Vec::new());
+    }
+    let Some(window) = stored_window(item, ctx, media) else {
+        return Ok(Vec::new());
+    };
+    let Some(end) = window.end else {
+        return Ok(Vec::new());
+    };
+    let wanted = timeline_to_source_frames(applied as f64, window.speed, ctx.fps, window.fps);
+    let mut by = wanted;
+    if window.start + by < 0.0 {
+        by = -window.start;
+    }
+    if let Some(length) = window.length
+        && end + by > length
+    {
+        by = length - end;
+    }
+    let mut by = by.trunc() as i64;
+    let anchor_rate = item.source_rate(ctx)?;
+    let mut slipped = Vec::with_capacity(parts.len());
+    for part in parts {
+        let member = draft.item(&part.member)?;
+        let is_media = match member {
+            AnyItem::Layer(l) => matches!(
+                l.content,
+                Content::Video { .. } | Content::Composition { .. }
+            ),
+            AnyItem::Audio(_) => true,
+            _ => false,
+        };
+        if !is_media {
+            continue;
+        }
+        let ratio = rate_ratio(member.source_rate(ctx)?, anchor_rate);
+        let (lo, hi) = member.slip_bounds(&ratio, ctx, media)?;
+        by = by.max(lo.min(0));
+        if let Some(hi) = hi {
+            by = by.min(hi.max(0));
+        }
+        slipped.push((part.member.clone(), ratio));
+    }
+    // Never the other way, which the media of a clip already past its end would ask for.
+    if by == 0 || (by > 0) != (wanted > 0.0) {
+        return Ok(Vec::new());
+    }
+    Ok(slipped
+        .into_iter()
+        .map(|(id, ratio)| (id, ratio.mul(&frac(by))))
+        .collect())
+}
+
+/// The layer of an item a transition can join: a video, a still or a composition clip.
+fn transition_layer(item: &AnyItem) -> Option<&Layer> {
+    match item {
+        AnyItem::Layer(l)
+            if matches!(
+                l.content,
+                Content::Video { .. } | Content::Image { .. } | Content::Composition { .. }
+            ) =>
+        {
+            Some(l)
+        }
+        _ => None,
+    }
+}
+
+/// Whether `t` fits `left` and `right` as they are, as the editor's `canAddTransition` decided:
+/// one track, clips that meet or overlap, clip types that hold a transition, a frame shorter than
+/// the shorter clip, and, at a cut, media past it for both of its parts.
+fn transition_fits(t: &Transition, left: &AnyItem, right: &AnyItem, ctx: Ctx<'_>) -> bool {
+    if left.track() != right.track() {
+        return false;
+    }
+    let meets = meet(left.end(), right.start());
+    if !meets && !overlap(left.end(), right.start()) {
+        return false;
+    }
+    let (Some(left_layer), Some(right_layer)) = (transition_layer(left), transition_layer(right))
+    else {
+        return false;
+    };
+    if t.duration_in_frames > (left.frames().min(right.frames()) - 1) as f64 {
+        return false;
+    }
+    if !meets {
+        return true;
+    }
+    let (before, after) = crate::transitions::portions(t.duration_in_frames, t.alignment);
+    after <= transition_handle(left_layer, false, ctx)
+        && before <= transition_handle(right_layer, true, ctx)
+}
+
+/// Whether every transition of the slid member of `part` or of its neighbours still fits its
+/// clips after a slide by `d` that slips the members by `slips`, as the editor checked it
+/// (`clampSlideDeltaToPreserveTransitions`). The slide runs on copies.
+fn slide_keeps_transitions(
+    tl: &Timeline,
+    draft: &Draft<'_>,
+    part: &SlideParts,
+    d: i64,
+    slips: &[(String, Fraction)],
+) -> bool {
+    let ctx = draft.ctx;
+    let ids: Vec<&str> = [Some(&part.member), part.left.as_ref(), part.right.as_ref()]
+        .into_iter()
+        .flatten()
+        .map(String::as_str)
+        .collect();
+    let related: Vec<&Transition> = tl
+        .transitions
+        .iter()
+        .filter(|t| {
+            ids.contains(&t.left_clip_id.as_str()) || ids.contains(&t.right_clip_id.as_str())
+        })
+        .collect();
+    if related.is_empty() {
+        return true;
+    }
+    let slid = || -> Result<Vec<AnyItem>, SessionError> {
+        let mut pieces = Vec::with_capacity(3);
+        if let Some(l) = &part.left {
+            let mut left = draft.item(l)?.clone();
+            let frames = left.frames();
+            left.retime(0, frames + d, ctx)?;
+            pieces.push(left);
+        }
+        if let Some(r) = &part.right {
+            let mut right = draft.item(r)?.clone();
+            let (start, frames) = (right.start(), right.frames());
+            right.retime(d, frames - d, ctx)?;
+            right.set_start(start + d);
+            pieces.push(right);
+        }
+        let mut member = draft.item(&part.member)?.clone();
+        let start = member.start();
+        member.set_start(start + d);
+        if let Some((_, by)) = slips.iter().find(|(id, _)| *id == part.member) {
+            member.slip(by, ctx)?;
+        }
+        pieces.push(member);
+        Ok(pieces)
+    };
+    let Ok(pieces) = slid() else {
+        return false;
+    };
+    // A clip the draft does not hold is on another track, which no transition spans.
+    let on_another_track =
+        |id: &str| tl.layers.iter().any(|l| l.id == id) || tl.audio.iter().any(|a| a.id == id);
+    related.iter().all(|t| {
+        let find = |id: &str| {
+            pieces
+                .iter()
+                .find(|p| p.id() == id)
+                .or_else(|| draft.item(id).ok())
+        };
+        match (find(&t.left_clip_id), find(&t.right_clip_id)) {
+            (Some(left), Some(right)) => transition_fits(t, left, right, ctx),
+            (None, _) if on_another_track(&t.left_clip_id) => false,
+            (_, None) if on_another_track(&t.right_clip_id) => false,
+            _ => true,
+        }
+    })
+}
+
+/// Whether timeline frame `frame` of the clip `id`, `frames` long, lies under a transition at
+/// either end of it (`isFrameInTransitionRegion`).
+fn in_transition_region(frame: f64, id: &str, frames: f64, transitions: &[Transition]) -> bool {
+    let (mut incoming, mut outgoing) = (None, None);
+    for t in transitions {
+        let (before, after) = crate::transitions::portions(t.duration_in_frames, t.alignment);
+        if t.left_clip_id == id {
+            outgoing = Some(before);
+        }
+        if t.right_clip_id == id {
+            incoming = Some(after);
+        }
+    }
+    let (incoming, outgoing) = match (incoming, outgoing) {
+        (Some(i), Some(o)) => crate::transitions::solve_pressure(frames, i, o),
+        (i, o) => (i.unwrap_or(0.0), o.unwrap_or(0.0)),
+    };
+    (incoming > 0.0 && frame >= 0.0 && frame < incoming.min(frames))
+        || (outgoing > 0.0 && frame >= (frames - outgoing).max(0.0) && frame < frames)
+}
+
+/// Whether a slide by `d` keeps every keyframe of the slid clips and their neighbours inside its
+/// clip and out of the transitions, as the editor checked it (`clampSlideDeltaToPreserveKeyframes`).
+/// Only keyframes inside their clip and out of its transitions before the slide count; a right
+/// neighbour's keyframes move with its content.
+fn slide_keeps_keyframes(tl: &Timeline, draft: &Draft<'_>, parts: &[SlideParts], d: i64) -> bool {
+    let rights: Vec<&str> = parts.iter().filter_map(|p| p.right.as_deref()).collect();
+    let lefts: Vec<&str> = parts.iter().filter_map(|p| p.left.as_deref()).collect();
+    let mut seen = HashSet::new();
+    for id in parts.iter().flat_map(|p| {
+        [Some(&p.member), p.left.as_ref(), p.right.as_ref()]
+            .into_iter()
+            .flatten()
+    }) {
+        if !seen.insert(id.as_str()) {
+            continue;
+        }
+        let (Some(keyframes), Ok(item)) = (tl.keyframes.get(id), draft.item(id)) else {
+            continue;
+        };
+        let frames = item.frames() as f64;
+        let (after, shift) = if rights.contains(&id.as_str()) {
+            (frames - d as f64, -d as f64)
+        } else if lefts.contains(&id.as_str()) {
+            (frames + d as f64, 0.0)
+        } else {
+            (frames, 0.0)
+        };
+        let kept = keyframes
+            .lanes
+            .iter()
+            .flat_map(|lane| lane.keyframes.iter().map(|k| k.frame))
+            .filter(|&f| {
+                f >= 0.0 && f < frames && !in_transition_region(f, id, frames, &tl.transitions)
+            })
+            .all(|f| {
+                let moved = f + shift;
+                moved >= 0.0
+                    && moved < after
+                    && !in_transition_region(moved, id, after, &tl.transitions)
+            });
+        if !kept {
+            return false;
+        }
+    }
+    true
 }
 
 // ---------------------------------------------------------------------------
@@ -3095,6 +3561,7 @@ pub(super) fn exec(
             linked_item_ids,
             locked_track_ids,
             media_durations,
+            origin_ids,
             ..
         } => plan_slide(
             tl,
@@ -3105,6 +3572,7 @@ pub(super) fn exec(
                 locked: locked_track_ids,
                 media: media_durations,
             },
+            origin_ids,
             ctx,
             IdAlloc::new(tl, &no_splits),
         )?,

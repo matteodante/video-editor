@@ -48,7 +48,10 @@ import {
 } from '../utils/item-edit-preview'
 import { hasExceededDragThreshold } from '../utils/drag-threshold'
 import type { DragInteractionPreamble } from './use-drag-interaction-preamble'
-import { computeSlideContinuitySourceDelta } from '../utils/slide-utils'
+import {
+  computeSlideContinuitySourceDelta,
+  computeSlideCounterpartSourceDelta,
+} from '../utils/slide-utils'
 import {
   clampSlideDeltaToPreserveKeyframes,
   type SlideParticipant,
@@ -590,12 +593,20 @@ function resolveCounterpartNeighbor(
 function buildSlideLinkedUpdates(options: {
   counterparts: ResolvedSlideCounterparts | null
   clamped: number
+  /** The slid clip and the source frames it slips by, which the commit slips the counterpart by. */
+  slidItem: TimelineItem
+  slidItemSourceDelta: number
   fps: number
 }): PreviewItemUpdate[] {
-  const { counterparts, clamped, fps } = options
+  const { counterparts, clamped, slidItem, slidItemSourceDelta, fps } = options
   if (!counterparts) return []
   const { counterpart, left, right } = counterparts
-  const sourceDelta = computeSlideContinuitySourceDelta(counterpart, left, right, clamped, fps)
+  const sourceDelta = computeSlideCounterpartSourceDelta(
+    slidItem,
+    counterpart,
+    slidItemSourceDelta,
+    fps,
+  )
   const linkedPreviewUpdates: PreviewItemUpdate[] = [
     applySlidePreview(counterpart, clamped, sourceDelta),
   ]
@@ -1304,9 +1315,24 @@ export function useTimelineSlipSlide(
           leftNeighborId,
           rightNeighborId,
         })
-        useLinkedEditPreviewStore
-          .getState()
-          .setUpdates(buildSlideLinkedUpdates({ counterparts, clamped, fps }))
+        const neighbour = (id: string | null) =>
+          id ? (slideContext?.itemsById.get(id) ?? allItems.find((i) => i.id === id) ?? null) : null
+        const slidItemSourceDelta = computeSlideContinuitySourceDelta(
+          storeItem,
+          neighbour(leftNeighborId),
+          neighbour(rightNeighborId),
+          clamped,
+          fps,
+        )
+        useLinkedEditPreviewStore.getState().setUpdates(
+          buildSlideLinkedUpdates({
+            counterparts,
+            clamped,
+            slidItem: storeItem,
+            slidItemSourceDelta,
+            fps,
+          }),
+        )
       }
     },
     [
