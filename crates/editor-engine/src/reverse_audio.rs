@@ -204,6 +204,9 @@ pub struct ReverseClock {
     played: AtomicU64,
     fps_bits: AtomicU64,
     headless: AtomicBool,
+    /// The open output stream's rate and channel count (0 while headless).
+    output_rate: AtomicU32,
+    output_channels: AtomicU32,
     underruns: AtomicU64,
     peak_l_bits: AtomicU32,
     peak_r_bits: AtomicU32,
@@ -225,6 +228,8 @@ impl Default for ReverseClock {
             played: AtomicU64::new(0),
             fps_bits: AtomicU64::new(30.0_f64.to_bits()),
             headless: AtomicBool::new(true),
+            output_rate: AtomicU32::new(0),
+            output_channels: AtomicU32::new(0),
             underruns: AtomicU64::new(0),
             peak_l_bits: AtomicU32::new(0),
             peak_r_bits: AtomicU32::new(0),
@@ -383,6 +388,7 @@ impl ReverseClock {
     pub fn telemetry(&self) -> AudioTelemetry {
         let sample_position = self.position();
         let running = self.is_running();
+        let headless = self.headless.load(Ordering::Relaxed);
         let meter = |bits: &AtomicU32| {
             if running {
                 f32::from_bits(bits.load(Ordering::Relaxed))
@@ -400,7 +406,17 @@ impl ReverseClock {
             rms_l: meter(&self.rms_l_bits),
             rms_r: meter(&self.rms_r_bits),
             underruns: self.underruns.load(Ordering::Relaxed),
-            headless: self.headless.load(Ordering::Relaxed),
+            headless,
+            output_rate: if headless {
+                0
+            } else {
+                self.output_rate.load(Ordering::Relaxed)
+            },
+            output_channels: if headless {
+                0
+            } else {
+                u16::try_from(self.output_channels.load(Ordering::Relaxed)).unwrap_or(0)
+            },
             ..AudioTelemetry::default()
         }
     }
@@ -614,6 +630,7 @@ impl Output {
             let lost = Arc::new(AtomicBool::new(false));
             let flag = Arc::clone(&lost);
             let mut feed = Feed::new(cons, Arc::clone(&clock), &config);
+            let (rate, channels) = (config.sample_rate, u32::from(config.channels));
             let stream = device
                 .build_output_stream(
                     config,
@@ -623,6 +640,8 @@ impl Output {
                 )
                 .ok()?;
             stream.play().ok()?;
+            clock.output_rate.store(rate, Ordering::Relaxed);
+            clock.output_channels.store(channels, Ordering::Relaxed);
             Some(Self {
                 _stream: stream,
                 prod,
