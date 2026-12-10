@@ -34,10 +34,6 @@ import {
 import { cn } from '@/shared/ui/cn'
 import { createLogger } from '@/shared/logging/logger'
 import { needsTranscriptWordSeparator } from '@/shared/utils/transcript-text'
-import {
-  isTranscriptionOutOfMemoryError,
-  TRANSCRIPTION_OOM_HINT,
-} from '@/shared/utils/transcription-cancellation'
 import { useSelectionStore } from '@/shared/state/selection'
 import { usePlaybackStore } from '@/shared/state/playback'
 import { useClipboardStore } from '@/shared/state/clipboard'
@@ -856,12 +852,7 @@ export function TranscriptEditorPanel({ active }: TranscriptEditorPanelProps) {
     void Promise.all(
       targets.map(async (mediaId) => {
         try {
-          const result = await runMediaTranscriptionJob(mediaId, {
-            ...values,
-            onModelFallback: () => {
-              toast.info(t('transcript.largeTurboFallback'))
-            },
-          })
+          const result = await runMediaTranscriptionJob(mediaId, values)
           if (!mountedRef.current) return
           if (result.status === 'cancelled') {
             setMediaState((prev) => ({ ...prev, [mediaId]: { status: 'needs' } }))
@@ -876,9 +867,8 @@ export function TranscriptEditorPanel({ active }: TranscriptEditorPanelProps) {
           }))
         } catch (error) {
           logger.warn('Transcription failed', { mediaId, error })
-          const errorMessage = isTranscriptionOutOfMemoryError(error)
-            ? TRANSCRIPTION_OOM_HINT
-            : error instanceof Error && error.message.trim().length > 0
+          const errorMessage =
+            error instanceof Error && error.message.trim().length > 0
               ? error.message
               : t('transcript.toastTranscribeFailed')
           if (mountedRef.current) {

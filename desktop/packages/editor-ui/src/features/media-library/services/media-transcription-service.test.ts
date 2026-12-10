@@ -436,7 +436,7 @@ describe('runMediaTranscriptionJob through the native engine', () => {
   })
 
   it('runs the offered model for a legacy model preference', async () => {
-    const job = runMediaTranscriptionJob('m1', { model: 'whisper-large', quantization: 'q8' })
+    const job = runMediaTranscriptionJob('m1', { model: 'whisper-large' })
     const call = await nextTranscribeCall(0)
     expect(call.request.modelId).toBe('whisper-base')
     call.resolve(NATIVE)

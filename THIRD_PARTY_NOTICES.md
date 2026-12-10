@@ -40,7 +40,7 @@ Both FFmpeg builders fetch these exact releases over HTTPS from upstream, check 
 
 ## Models Downloaded on User Demand (Not Bundled)
 
-The editor makes no network request the user did not initiate. Optional AI models (Whisper / Parakeet ASR, RIFE interpolation, CLIP / MiniLM semantic search) are downloaded on demand from Hugging Face only when triggered by the user and stored locally under `<userData>/models/` or browser Cache Storage.
+The editor makes no network request the user did not initiate. Optional AI models (RIFE interpolation, CLIP / MiniLM semantic search and the other browser-run models) are downloaded on demand from Hugging Face only when triggered by the user and stored in browser Cache Storage. The Whisper base speech model below is downloaded by the desktop shell only after the user clicks Download, checked against its SHA-256 and stored under `<userData>/models/`.
 
 Local transcription (`editor-vision`) offers one model. Nothing in the editor downloads it on its own: the engine's model store installs a file the host has downloaded at the user's request (`visionInstallPart`), verified against the SHA-256 compiled into `crates/editor-vision/src/manifest.rs` before it is renamed into place:
 

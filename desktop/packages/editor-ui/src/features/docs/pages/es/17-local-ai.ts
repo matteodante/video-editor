@@ -74,8 +74,8 @@ const page = {
           kind: 'list',
           items: [
             'La transcripción vive en la biblioteca de Medios y en el flujo de trabajo de Transcripción, separada de la pestaña IA.',
-            '**Parakeet** es el motor rápido predeterminado y cubre muchos idiomas europeos.',
-            'También están disponibles los modelos Whisper (Tiny, Base, Small, Large v3 Turbo), y Editor recurre a Whisper cuando hace falta.',
+            'La transcripción se ejecuta en este ordenador con **Whisper Base** (unos 290 MB); ningún audio sale de tu equipo.',
+            'El modelo se descarga una sola vez, solo después de hacer clic en **Descargar** en el aviso, y se comprueba con su SHA-256 antes de usarlo. Si una transcripción necesita más memoria de la que se puede reservar, un aviso lo indica y ofrece **Transcribir de todos modos**.',
           ],
         },
         {

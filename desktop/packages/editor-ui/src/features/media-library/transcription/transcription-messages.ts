@@ -40,7 +40,6 @@ export function transcriptionProgressLabel(snapshot: TranscriptionProgressSnapsh
       return i18n.t('transcription.progress.queued')
     case 'decoding':
       return i18n.t('transcription.progress.decoding')
-    case 'downloading':
     case 'preparing':
       return i18n.t('transcription.progress.loading')
     default:

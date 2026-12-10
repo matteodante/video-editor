@@ -12,7 +12,6 @@
     "noTranscript": "Questa clip non ha ancora una trascrizione.",
     "transcriptionFailed": "Generazione della trascrizione non riuscita.",
     "tryAgain": "Riprova",
-    "largeTurboFallback": "Large Turbo ha esaurito la memoria. Riprovo con Whisper Small…",
     "generate": "Genera trascrizione",
     "transcribing": "Trascrizione in corso…",
     "loading": "Caricamento della trascrizione…",

@@ -35,7 +35,6 @@ const RAW_NETWORK_ALLOWLIST = new Set([
   'packages/editor-ui/src/features/preview/deps/export-contract.ts',
   'packages/editor-ui/src/features/preview/components/playback-controls.tsx',
   'packages/editor-ui/src/features/media-library/utils/audio-scrub-preview.ts',
-  'packages/editor-ui/src/features/media-library/services/media-transcription-service.ts',
   'packages/editor-ui/src/features/media-library/services/media-processor-service.ts',
   'packages/editor-ui/src/features/media-library/services/media-library-service.ts',
   'packages/editor-ui/src/features/media-library/services/media-analysis-service.ts',

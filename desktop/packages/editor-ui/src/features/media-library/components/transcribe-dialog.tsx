@@ -30,19 +30,14 @@ import {
   pickTranscriptionModel,
   WHISPER_LANGUAGE_OPTIONS,
 } from '@/shared/utils/whisper-settings'
-import type { MediaTranscriptModel, MediaTranscriptQuantization } from '@/types/storage'
+import type { MediaTranscriptModel } from '@/types/storage'
 import { useTranscriptionModels } from '../transcription/use-transcription-models'
 
 export interface TranscribeDialogValues {
   /** An id from `AiBridge.models()`. */
   model: MediaTranscriptModel
-  /** Ignored by the native engine; still set because older callers forward it. */
-  quantization: MediaTranscriptQuantization
   language: string
 }
-
-/** The value `TranscribeDialogValues.quantization` carries; nothing reads it. */
-const UNUSED_QUANTIZATION: MediaTranscriptQuantization = 'fp32'
 
 interface TranscribeDialogProps {
   open: boolean
@@ -120,7 +115,6 @@ export function TranscribeDialog({
     if (!selectedModel) return
     onStart({
       model: selectedModel.id,
-      quantization: UNUSED_QUANTIZATION,
       language: getWhisperLanguageSettingValue(languageValue),
     })
   }

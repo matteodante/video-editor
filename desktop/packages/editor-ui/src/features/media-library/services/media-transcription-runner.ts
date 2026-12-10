@@ -1,8 +1,4 @@
-import type {
-  MediaTranscript,
-  MediaTranscriptModel,
-  MediaTranscriptQuantization,
-} from '@/types/storage'
+import type { MediaTranscript, MediaTranscriptModel } from '@/types/storage'
 import { isTranscriptionCancellationError } from '@/shared/utils/transcription-cancellation'
 import type { TranscriptionProgressSnapshot } from '@/shared/utils/transcription-progress'
 import type { MediaTranscriptStatus } from '../types'
@@ -14,14 +10,10 @@ type QueueState = 'queued' | 'running'
 export interface RunMediaTranscriptionJobOptions {
   /** An id from `AiBridge.models()`; a legacy or absent id runs the model the engine offers. */
   model?: MediaTranscriptModel
-  /** Ignored: the native engine has no precision choice. Accepted for callers that still pass it on. */
-  quantization?: MediaTranscriptQuantization
   language?: string
   updateProgress?: boolean
   onProgress?: (progress: TranscriptionProgressSnapshot) => void
   onQueueStatusChange?: (state: QueueState) => void
-  /** Never called: the native engine runs the model it was asked for. Accepted for callers that still pass it. */
-  onModelFallback?: (from: MediaTranscriptModel, to: MediaTranscriptModel) => void
 }
 
 export type MediaTranscriptionJobResult =
