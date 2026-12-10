@@ -289,6 +289,15 @@ impl EngineApi {
         self.session.project()
     }
 
+    /// The session's project as it draws: Motion Graphics Template instances expanded
+    /// (`editor_core::template::expand`).
+    fn render_project(&self) -> std::borrow::Cow<'_, Project> {
+        editor_core::template::expand(self.session.project()).map_or(
+            std::borrow::Cow::Borrowed(self.session.project()),
+            std::borrow::Cow::Owned,
+        )
+    }
+
     pub fn revision(&self) -> u64 {
         self.session.revision()
     }
@@ -531,7 +540,7 @@ impl EngineApi {
         let playback = Playback::spawn_project_with_budget(
             gpu,
             ProjectSetup {
-                project: self.session.project().clone(),
+                project: self.render_project().into_owned(),
                 files,
                 pictures: HashMap::new(),
                 size,
@@ -577,7 +586,7 @@ impl EngineApi {
         };
         export_project_with_hooks(
             gpu,
-            self.session.project(),
+            &self.render_project(),
             files,
             range,
             out,
@@ -607,7 +616,8 @@ impl EngineApi {
         frame: i64,
         omit_guide_layers: bool,
     ) -> Result<(u32, u32, Vec<u8>, RenderGraphDiagnostics), String> {
-        let project = self.session.project();
+        let project = self.render_project();
+        let project = &*project;
         let importer = Importer::new(gpu).map_err(|e| e.0)?;
         let mut resolved_media = self.media_files.clone();
         for (id, raw) in &project.media {

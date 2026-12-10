@@ -36,6 +36,7 @@ pub(super) fn exec(
                     height: *height,
                     background: None,
                     bus_audio_eq: None,
+                    controls: Vec::new(),
                 },
             );
             delta.changes.push(ChangeKind::Composition);

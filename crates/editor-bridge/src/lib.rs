@@ -696,7 +696,7 @@ pub fn open_project(description: ProjectDescription) -> Result<EnginePlayback> {
     if let Some(provider) = registered_stage_provider() {
         provider.set_cache_dir(description.cache_dir.as_deref().map(PathBuf::from));
     }
-    let project = Project::parse(&description.project).map_err(|e| reason(e.0))?;
+    let project = Project::parse_for_render(&description.project).map_err(|e| reason(e.0))?;
     let size = match (description.player_width, description.player_height) {
         (Some(w), Some(h)) => Some(viewport_preview_render_size(
             (f64::from(project.width), f64::from(project.height)),
@@ -1295,7 +1295,7 @@ impl EnginePlayback {
         media: Option<HashMap<String, String>>,
     ) -> Result<()> {
         let target_rev = u64::from(revision);
-        let parsed = Project::parse(&project).map_err(|e| reason(e.0))?;
+        let parsed = Project::parse_for_render(&project).map_err(|e| reason(e.0))?;
         let files = merge_media_paths(&parsed, media.clone());
         self.live()?;
         if let Some(playback) = &self.playback {
@@ -2375,7 +2375,7 @@ pub fn start_export(req: ExportJobRequestJs) -> Result<String> {
         ExportAudioCodec, ExportCodec, ExportHooks, ExportOptions, export_project_with_hooks,
     };
 
-    let project = Project::parse(&req.project_json).map_err(|e| reason(e.0))?;
+    let project = Project::parse_for_render(&req.project_json).map_err(|e| reason(e.0))?;
     let codec = ExportCodec::from_str_id(&req.codec)
         .ok_or_else(|| reason(format!("unsupported export codec: {}", req.codec)))?;
     let audio_codec = ExportAudioCodec::from_str_id(&req.audio_codec).ok_or_else(|| {
@@ -2717,7 +2717,7 @@ pub fn render_project_frame(
     use editor_gpu::compositing::{Compositor, Picture};
     use editor_gpu::interop::Importer;
 
-    let project = Project::parse(&project_json).map_err(|e| reason(e.0))?;
+    let project = Project::parse_for_render(&project_json).map_err(|e| reason(e.0))?;
     let mut merged = project.media.clone();
     if let Some(m) = media {
         merged.extend(m);

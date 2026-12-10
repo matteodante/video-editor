@@ -762,6 +762,7 @@ impl<'a> GraphBuilder<'a> {
             let mut dep_visited = HashSet::new();
             dep_visited.insert(layer.id.clone());
             hash_item_dependencies(&mut h, timeline, kf, &mut dep_visited);
+            hash_foreign_reads(&mut h, self.project, timeline, &layer.id);
         } else {
             h.u8(0);
         }
@@ -1171,8 +1172,16 @@ fn hash_item_keyframes(h: &mut Sha256, kf: &ItemKeyframes) {
     h.u64_le(kf.expressions.len() as u64);
     for e in &kf.expressions {
         h.str(&format!("{:?}", e.target));
-        h.str(&e.source);
+        h.str(e.source());
+        h.bool(e.language() == crate::graph::Language::Legacy);
         h.bool(e.enabled);
+    }
+    h.u64_le(kf.controls.len() as u64);
+    for c in &kf.controls {
+        h.str(&c.id);
+        h.str(&c.name);
+        h.str(c.kind.key());
+        hash_property_value(h, &c.value);
     }
 }
 
@@ -1188,10 +1197,16 @@ fn hash_item_dependencies(
             deps.push(l.source_item.clone());
         }
     }
-    for e in &kf.expressions {
-        if e.enabled {
-            for (item_id, _) in crate::expression::referenced_properties(&e.source) {
-                deps.push(item_id);
+    for e in kf.expressions.iter().filter(|e| e.enabled) {
+        let references = e.references();
+        if references.dynamic {
+            deps.extend(timeline.layers.iter().map(|l| l.id.clone()));
+            deps.extend(timeline.controllers.iter().map(|c| c.id.clone()));
+            deps.extend(timeline.masks.iter().map(|m| m.id.clone()));
+        }
+        for (comp, item_id) in &references.items {
+            if comp.is_none() {
+                deps.push(item_id.clone());
             }
         }
     }
@@ -1213,6 +1228,7 @@ fn hash_item_dependencies(
             hash_motion_layers(h, &pl.motion_layers);
             hash_motion_modifiers(h, &pl.motion_modifiers);
             hash_effects(h, &pl.effects);
+            hash_expression_inputs(h, &pl.content);
             if let Some(dkf) = timeline.keyframes(&pl.id) {
                 h.u8(1);
                 hash_item_keyframes(h, dkf);
@@ -1259,9 +1275,113 @@ fn hash_item_dependencies(
     }
 }
 
+/// The content an expression can read from another layer: its text (`sourceRectAtTime`,
+/// `text.sourceText`) and its shape colours.
+fn hash_expression_inputs(h: &mut Sha256, content: &Content) {
+    match content {
+        Content::Text(style) => {
+            h.u8(1);
+            hash_text_style(h, style);
+        }
+        Content::Shape(style) => {
+            h.u8(2);
+            hash_shape_style(h, style);
+        }
+        _ => h.u8(0),
+    }
+}
+
+/// Hashes what a layer's expressions read outside its own composition (`comp("c").layer(..)`),
+/// following links and expressions through its composition. A dynamic lookup may read any layer
+/// of any composition, so it hashes them all.
+fn hash_foreign_reads(h: &mut Sha256, project: &Project, timeline: &Timeline, id: &str) {
+    let mut seen = HashSet::new();
+    let mut queue = vec![id.to_string()];
+    let mut foreign: Vec<(String, String)> = Vec::new();
+    let mut dynamic = false;
+    while let Some(item) = queue.pop() {
+        if !seen.insert(item.clone()) {
+            continue;
+        }
+        let Some(k) = timeline.keyframes(&item) else {
+            continue;
+        };
+        queue.extend(
+            k.links
+                .iter()
+                .filter(|l| l.enabled)
+                .map(|l| l.source_item.clone()),
+        );
+        for e in k.expressions.iter().filter(|e| e.enabled) {
+            let references = e.references();
+            dynamic |= references.dynamic;
+            for (comp, target) in references.items {
+                match comp {
+                    None => queue.push(target.clone()),
+                    Some(comp) => foreign.push((comp.clone(), target.clone())),
+                }
+            }
+        }
+    }
+    if dynamic {
+        h.u8(2);
+        let mut ids: Vec<&String> = project.compositions.keys().collect();
+        ids.sort();
+        for comp_id in ids {
+            if let Some(comp) = project.compositions.get(comp_id) {
+                h.str(comp_id);
+                for layer in comp.timeline.layers() {
+                    hash_read_layer(h, &comp.timeline, &layer.id);
+                }
+            }
+        }
+        return;
+    }
+    foreign.sort();
+    foreign.dedup();
+    h.u8(1);
+    h.u64_le(foreign.len() as u64);
+    for (comp_id, target) in foreign {
+        h.str(&comp_id);
+        h.str(&target);
+        match project.compositions.get(&comp_id) {
+            Some(comp) => hash_read_layer(h, &comp.timeline, &target),
+            None => h.u8(0),
+        }
+    }
+}
+
+fn hash_read_layer(h: &mut Sha256, timeline: &Timeline, id: &str) {
+    let Some(layer) = timeline.layer(id) else {
+        h.u8(0);
+        return;
+    };
+    h.u8(1);
+    h.str(&layer.id);
+    h.i64_le(layer.from);
+    h.i64_le(layer.duration_in_frames);
+    hash_transform_props(h, layer.transform.as_ref());
+    hash_effects(h, &layer.effects);
+    hash_expression_inputs(h, &layer.content);
+    match timeline.keyframes(id) {
+        Some(k) => {
+            h.u8(1);
+            hash_item_keyframes(h, k);
+            let mut visited = HashSet::from([id.to_string()]);
+            hash_item_dependencies(h, timeline, k, &mut visited);
+        }
+        None => h.u8(0),
+    }
+}
+
 fn hash_unified_keyframe(h: &mut Sha256, k: &UnifiedKeyframe) {
     h.f64_le(k.frame);
-    match &k.value {
+    hash_property_value(h, &k.value);
+    hash_keyframe_timing(h, k);
+}
+
+fn hash_property_value(h: &mut Sha256, value: &PropertyValue) {
+    match value {
         PropertyValue::Scalar(n) => {
             h.u8(0);
             h.f64_le(*n);
@@ -1303,7 +1423,14 @@ fn hash_unified_keyframe(h: &mut Sha256, k: &UnifiedKeyframe) {
             h.u8(6);
             h.str(s);
         }
+        PropertyValue::Text(s) => {
+            h.u8(7);
+            h.str(s);
+        }
     }
+}
+
+fn hash_keyframe_timing(h: &mut Sha256, k: &UnifiedKeyframe) {
     h.u8(match k.easing {
         Easing::Linear => 0,
         Easing::EaseIn => 1,

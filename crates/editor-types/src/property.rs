@@ -9,6 +9,7 @@ pub enum PropertyKind {
     Path,
     Bool,
     Enum,
+    Text,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -27,6 +28,73 @@ pub enum PropertyDomain {
     Particle,
     Stabilization,
     Effect,
+    ExpressionControl,
+}
+
+/// The seven After Effects Expression Controls. A control is a named, keyframable value on a
+/// layer that expressions read with `effect("name")(1)`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ExpressionControlKind {
+    Slider,
+    Point,
+    Point3D,
+    Angle,
+    Checkbox,
+    Color,
+    Layer,
+}
+
+impl ExpressionControlKind {
+    pub const ALL: [ExpressionControlKind; 7] = [
+        Self::Slider,
+        Self::Point,
+        Self::Point3D,
+        Self::Angle,
+        Self::Checkbox,
+        Self::Color,
+        Self::Layer,
+    ];
+
+    /// The key used in project JSON and property keys (`control:color:accent`).
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Slider => "slider",
+            Self::Point => "point",
+            Self::Point3D => "point3d",
+            Self::Angle => "angle",
+            Self::Checkbox => "checkbox",
+            Self::Color => "color",
+            Self::Layer => "layer",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.key() == key)
+    }
+
+    /// The parameter name After Effects gives the control's single value (`effect("x")("Slider")`).
+    pub fn param_name(self) -> &'static str {
+        match self {
+            Self::Slider => "Slider",
+            Self::Point => "Point",
+            Self::Point3D => "3D Point",
+            Self::Angle => "Angle",
+            Self::Checkbox => "Checkbox",
+            Self::Color => "Color",
+            Self::Layer => "Layer",
+        }
+    }
+
+    pub fn value_kind(self) -> PropertyKind {
+        match self {
+            Self::Slider | Self::Angle => PropertyKind::Scalar,
+            Self::Point => PropertyKind::Vec2,
+            Self::Point3D => PropertyKind::Vec3,
+            Self::Checkbox => PropertyKind::Bool,
+            Self::Color => PropertyKind::ColorRgba,
+            Self::Layer => PropertyKind::Enum,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -38,6 +106,7 @@ pub enum PropertyValue {
     Path(Vec<PathVertex>),
     Bool(bool),
     Enum(String),
+    Text(String),
 }
 
 impl PropertyValue {
@@ -50,6 +119,7 @@ impl PropertyValue {
             Self::Path(_) => PropertyKind::Path,
             Self::Bool(_) => PropertyKind::Bool,
             Self::Enum(_) => PropertyKind::Enum,
+            Self::Text(_) => PropertyKind::Text,
         }
     }
 
@@ -98,6 +168,13 @@ impl PropertyValue {
     pub fn as_enum(&self) -> Option<&str> {
         match self {
             Self::Enum(v) => Some(v.as_str()),
+            _ => None,
+        }
+    }
+
+    pub fn as_text(&self) -> Option<&str> {
+        match self {
+            Self::Text(v) => Some(v.as_str()),
             _ => None,
         }
     }
@@ -187,6 +264,14 @@ pub enum PropertyId {
         effect_id: String,
         param_key: String,
     },
+    SourceText,
+    TextColor,
+    FillColor,
+    StrokeColor,
+    ExpressionControl {
+        kind: ExpressionControlKind,
+        control_id: String,
+    },
 }
 
 impl PropertyId {
@@ -204,6 +289,9 @@ impl PropertyId {
                 "position" => PropertyKind::Enum,
                 _ => PropertyKind::Scalar,
             },
+            Self::SourceText => PropertyKind::Text,
+            Self::TextColor | Self::FillColor | Self::StrokeColor => PropertyKind::ColorRgba,
+            Self::ExpressionControl { kind, .. } => kind.value_kind(),
             _ => PropertyKind::Scalar,
         }
     }

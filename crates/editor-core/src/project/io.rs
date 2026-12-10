@@ -715,15 +715,6 @@ fn hex_colour(text: &str) -> Option<[u8; 3]> {
     Some([(value >> 16) as u8, (value >> 8) as u8, value as u8])
 }
 
-fn empty_overrides(v: Option<&Value>) -> bool {
-    match v {
-        None | Some(Value::Null) => true,
-        Some(Value::Object(m)) => m.is_empty(),
-        Some(Value::Array(l)) => l.is_empty(),
-        Some(_) => false,
-    }
-}
-
 fn parse_vertex_list(
     list: &[Value],
     what: &str,
@@ -1465,6 +1456,10 @@ fn parse_property_value(
         .filter(|x| !x.is_null())
         .ok_or_else(|| format!("{what}: a keyframe has no value"))?;
     match kind {
+        PropertyKind::Text => val
+            .as_str()
+            .map(|t| PropertyValue::Text(t.to_owned()))
+            .ok_or_else(|| format!("{what}: expected a string value, got {val}")),
         PropertyKind::Scalar => val
             .as_f64()
             .map(PropertyValue::Scalar)
@@ -1589,7 +1584,7 @@ fn parse_expression(
     let map = kf_object(v, what)?;
     kf_warn_unknown(
         map,
-        &["type", "targetProperty", "source", "enabled"],
+        &["type", "targetProperty", "source", "enabled", "language"],
         what,
         warnings,
     );
@@ -1601,27 +1596,119 @@ fn parse_expression(
         .get("source")
         .and_then(Value::as_str)
         .ok_or_else(|| format!("{what}: an expression has no `source`"))?;
+    let name = map
+        .get("targetProperty")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    match map.get("language") {
+        None | Some(Value::Null) => return parse_legacy_expression(source, name, on, what),
+        Some(Value::String(language)) if language == EXPRESSION_LANGUAGE_AE => {}
+        Some(other) => {
+            return Err(format!(
+                "{what}: an expression in the language {other}, which v2 does not know"
+            ));
+        }
+    }
+    let target = PropertyRegistry::parse_id(name)
+        .ok_or_else(|| format!("{what} name the property `{name}`, which v2 does not know"))?;
+    if !expressible(&target) {
+        warnings.push(format!(
+            "{what} express `{name}`, a property v2 does not evaluate expressions on yet; the expression is dropped"
+        ));
+        return Ok(None);
+    }
+    // A syntax error is kept with the expression: the editor shows it and the property falls
+    // back to its value before the expression.
+    Ok(Some(Expression::new(target, source, on)))
+}
+
+/// The `language` of an After Effects expression; an expression without one is in the 0.1.11
+/// language (`expression::legacy`).
+pub const EXPRESSION_LANGUAGE_AE: &str = "ae";
+
+/// An expression in the 0.1.11 language, read as v2 read it before After Effects expressions:
+/// only evaluated transform targets, and no reads of shape properties.
+fn parse_legacy_expression(
+    source: &str,
+    name: &str,
+    on: bool,
+    what: &str,
+) -> Result<Option<Expression>, String> {
     if on {
-        for (_, name) in crate::expression::referenced_properties(source) {
-            if PropertyRegistry::is_shape_property(&name) {
+        for (_, read) in crate::expression::legacy::referenced_properties(source) {
+            if PropertyRegistry::is_shape_property(&read) {
                 return Err(format!(
-                    "{what} read a shape's `{name}` in an expression, which v2 does not evaluate yet"
+                    "{what} read a shape's `{read}` in an expression, which v2 does not evaluate yet"
                 ));
             }
         }
     }
-    let target = resolve_linkable_id(
-        map.get("targetProperty")
-            .and_then(Value::as_str)
-            .unwrap_or_default(),
-        on,
-        what,
+    let target = resolve_linkable_id(name, on, what)?;
+    Ok(target.map(|target| Expression::legacy(target, source, on)))
+}
+
+/// Properties whose expressions v2 evaluates: transforms, text and shape content, effect
+/// parameters and Expression Controls.
+pub(crate) fn expressible(target: &PropertyId) -> bool {
+    PropertyRegistry::is_evaluated_transform_linkable(target)
+        || crate::compose::is_text_property(target)
+        || crate::compose::is_shape_property(target)
+        || matches!(
+            target,
+            PropertyId::Effect { .. } | PropertyId::ExpressionControl { .. }
+        )
+}
+
+fn parse_control(
+    v: &Value,
+    what: &str,
+    warnings: &mut Vec<String>,
+) -> Result<crate::graph::Control, String> {
+    let map = kf_object(v, what)?;
+    kf_warn_unknown(map, &["id", "name", "kind", "value"], what, warnings);
+    let id = map
+        .get("id")
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty() && !id.contains(':'))
+        .ok_or_else(|| format!("{what}: an Expression Control has no usable `id`"))?;
+    let kind_key = map.get("kind").and_then(Value::as_str).unwrap_or_default();
+    let kind =
+        editor_types::property::ExpressionControlKind::from_key(kind_key).ok_or_else(|| {
+            format!("{what}: the Expression Control `{id}` has the unknown kind `{kind_key}`")
+        })?;
+    let value = parse_property_value(
+        kind.value_kind(),
+        map.get("value"),
+        &format!("{what}: the Expression Control `{id}`"),
+        warnings,
     )?;
-    Ok(target.map(|target| Expression {
-        target,
-        source: source.to_owned(),
-        enabled: on,
-    }))
+    Ok(crate::graph::Control {
+        id: id.to_owned(),
+        name: map
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or(id)
+            .to_owned(),
+        kind,
+        value,
+    })
+}
+
+fn control_to_value(c: &crate::graph::Control) -> Value {
+    json!({
+        "id": c.id,
+        "name": c.name,
+        "kind": c.kind.key(),
+        "value": control_value_json(&c.value),
+    })
+}
+
+/// Control values as project JSON writes them: colours as `[r, g, b, a]`, points as lists.
+fn control_value_json(v: &PropertyValue) -> Value {
+    match v {
+        PropertyValue::Vec2([x, y]) => json!([x, y]),
+        other => property_value_to_value(other),
+    }
 }
 
 fn parse_item_keyframes_with_warnings(
@@ -1655,11 +1742,22 @@ fn parse_item_keyframes_with_warnings(
             "lanes",
             "links",
             "expressions",
+            "controls",
         ],
         &what,
         warnings,
     );
     let mut out = ItemKeyframes::default();
+    for entry in kf_list(map, "controls", &what)? {
+        let control = parse_control(entry, &what, warnings)?;
+        if out.controls.iter().any(|c| c.id == control.id) {
+            return Err(format!(
+                "{what} has two Expression Controls `{}`",
+                control.id
+            ));
+        }
+        out.controls.push(control);
+    }
     for entry in kf_list(map, "links", &what)? {
         out.links.extend(parse_link(entry, &what, warnings)?);
     }
@@ -3278,11 +3376,6 @@ fn composition_content(map: &Map<String, Value>, what: &str) -> Result<Content, 
         }
         Ok(v)
     };
-    if !empty_overrides(map.get("compositionControlOverrides")) {
-        return Err(refuse(format!(
-            "{what} overrides its composition's controls, which v2 does not draw yet"
-        )));
-    }
     let start = ["sourceStart", "trimStart", "offset"]
         .iter()
         .find_map(|k| number(map, k, what).transpose())
@@ -3632,6 +3725,11 @@ fn item(value: &Value, _nested: bool, warnings: &mut Vec<String>) -> Result<Item
         fade_in_seconds,
         fade_out_seconds,
         metadata: opt_metadata(map),
+        control_overrides: if kind == "composition" {
+            control_overrides(map, &what)?
+        } else {
+            std::collections::BTreeMap::new()
+        },
         id,
     })))
 }
@@ -3747,11 +3845,7 @@ fn composition(
     let id = string(map, "id", "a composition")?.to_string();
     let what = format!("the composition `{id}`");
     warn_unknown_keys(map, COMPOSITION_KEYS, &what, warnings);
-    if !empty_overrides(map.get("compositionControls")) {
-        return Err(refuse(format!(
-            "{what} has controls, which v2 does not draw yet"
-        )));
-    }
+    let controls = composition_controls(map.get("compositionControls"), &what)?;
     let background = match map.get("backgroundColor") {
         None | Some(Value::Null) => None,
         Some(v) => Some(v.as_str().and_then(hex_colour).ok_or_else(|| {
@@ -3775,8 +3869,151 @@ fn composition(
             height: required_number(map, "height", &what)?,
             background,
             bus_audio_eq,
+            controls,
         },
     ))
+}
+
+/// `compositionControls`: `{ version: 1, controls: [{ id, name, targetItemId, property, kind,
+/// defaultValue }] }`, the controls a Motion Graphics Template promotes.
+fn composition_controls(
+    v: Option<&Value>,
+    what: &str,
+) -> Result<Vec<crate::template::PromotedControl>, ProjectError> {
+    let Some(v) = v.filter(|v| !v.is_null()) else {
+        return Ok(Vec::new());
+    };
+    let map = v.as_object().ok_or_else(|| {
+        refuse(format!(
+            "{what} has template controls that are not a `{{ version, controls }}` object"
+        ))
+    })?;
+    match map.get("version").and_then(Value::as_u64) {
+        Some(1) => {}
+        other => {
+            return Err(refuse(format!(
+                "{what} has controls of version {other:?}, which v2 does not read"
+            )));
+        }
+    }
+    let list = map
+        .get("controls")
+        .and_then(Value::as_array)
+        .ok_or_else(|| refuse(format!("{what} has controls with no `controls` list")))?;
+    let mut out: Vec<crate::template::PromotedControl> = Vec::new();
+    for entry in list {
+        let control = object(entry, what)?;
+        let id = string(control, "id", what)?.to_string();
+        let key = string(control, "property", what)?;
+        let property = crate::template::parse_property(key).ok_or_else(|| {
+            refuse(format!(
+                "{what} promotes `{key}` in the control `{id}`, which a template cannot promote"
+            ))
+        })?;
+        let kind = control
+            .get("kind")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        if kind != crate::template::kind_key(&property) {
+            return Err(refuse(format!(
+                "{what}: the control `{id}` is of kind `{kind}`, not the kind of `{key}`"
+            )));
+        }
+        let default_value = control
+            .get("defaultValue")
+            .and_then(control_value_of)
+            .and_then(|v| v.to_property(property.kind()))
+            .ok_or_else(|| {
+                refuse(format!(
+                    "{what}: the control `{id}` has a default that does not fit `{key}`"
+                ))
+            })?;
+        if out.iter().any(|c| c.id == id) {
+            return Err(refuse(format!("{what} has two controls `{id}`")));
+        }
+        out.push(crate::template::PromotedControl {
+            id,
+            name: control
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            target_item_id: string(control, "targetItemId", what)?.to_string(),
+            property,
+            default_value,
+        });
+    }
+    Ok(out)
+}
+
+fn composition_controls_to_value(controls: &[crate::template::PromotedControl]) -> Value {
+    let list: Vec<Value> = controls
+        .iter()
+        .map(|c| {
+            json!({
+                "id": c.id,
+                "name": c.name,
+                "targetItemId": c.target_item_id,
+                "property": crate::template::property_key(&c.property).unwrap_or_default(),
+                "kind": crate::template::kind_key(&c.property),
+                "defaultValue": crate::template::ControlValue::from_property(&c.default_value)
+                    .map_or(Value::Null, |v| control_value_to_json(&v)),
+            })
+        })
+        .collect();
+    json!({ "version": 1, "controls": list })
+}
+
+pub(crate) fn control_value_of(v: &Value) -> Option<crate::template::ControlValue> {
+    use crate::template::ControlValue;
+    Some(match v {
+        Value::String(s) => ControlValue::Text(s.clone()),
+        Value::Bool(b) => ControlValue::Bool(*b),
+        Value::Number(n) => ControlValue::Number(n.as_f64()?),
+        Value::Array(list) => ControlValue::Numbers(
+            list.iter()
+                .map(Value::as_f64)
+                .collect::<Option<Vec<f64>>>()?,
+        ),
+        _ => return None,
+    })
+}
+
+pub(crate) fn control_value_to_json(v: &crate::template::ControlValue) -> Value {
+    use crate::template::ControlValue;
+    match v {
+        ControlValue::Text(s) => Value::String(s.clone()),
+        ControlValue::Number(n) => json!(n),
+        ControlValue::Bool(b) => Value::Bool(*b),
+        ControlValue::Numbers(list) => json!(list),
+    }
+}
+
+fn control_overrides(
+    map: &Map<String, Value>,
+    what: &str,
+) -> Result<std::collections::BTreeMap<String, crate::template::ControlValue>, ProjectError> {
+    let mut out = std::collections::BTreeMap::new();
+    let Some(v) = map
+        .get("compositionControlOverrides")
+        .filter(|v| !v.is_null())
+    else {
+        return Ok(out);
+    };
+    let entries = v.as_object().ok_or_else(|| {
+        refuse(format!(
+            "{what} has `compositionControlOverrides` that is not an object"
+        ))
+    })?;
+    for (id, value) in entries {
+        let value = control_value_of(value).ok_or_else(|| {
+            refuse(format!(
+                "{what} overrides the control `{id}` with {value}, which is not a control value"
+            ))
+        })?;
+        out.insert(id.clone(), value);
+    }
+    Ok(out)
 }
 
 fn timeline_body(
@@ -4153,6 +4390,7 @@ fn property_value_to_value(v: &PropertyValue) -> Value {
         PropertyValue::Path(pts) => path_vertices_to_value(pts),
         PropertyValue::Bool(b) => Value::Bool(*b),
         PropertyValue::Enum(s) => Value::String(s.clone()),
+        PropertyValue::Text(s) => Value::String(s.clone()),
     }
 }
 
@@ -4236,20 +4474,38 @@ fn keyframes_to_value(item_id: &str, k: &ItemKeyframes) -> Value {
         .expressions
         .iter()
         .map(|e| {
-            json!({
+            let mut m = json!({
                 "type": "expression",
                 "targetProperty": PropertyRegistry::canonical_key(&e.target),
-                "source": e.source,
+                "source": e.source(),
                 "enabled": e.enabled,
-            })
+            });
+            if e.language() == crate::graph::Language::AfterEffects
+                && let Some(m) = m.as_object_mut()
+            {
+                m.insert(
+                    "language".into(),
+                    Value::String(EXPRESSION_LANGUAGE_AE.into()),
+                );
+            }
+            m
         })
         .collect();
-    json!({
+    let mut out = json!({
         "itemId": item_id,
         "lanes": lanes,
         "links": links,
         "expressions": expressions,
-    })
+    });
+    if !k.controls.is_empty()
+        && let Some(m) = out.as_object_mut()
+    {
+        m.insert(
+            "controls".into(),
+            Value::Array(k.controls.iter().map(control_to_value).collect()),
+        );
+    }
+    out
 }
 
 fn speed_curve_to_value(curve: &SpeedCurve) -> Value {
@@ -4687,6 +4943,17 @@ fn layer_to_value(l: &Layer) -> Value {
             m.insert("speed".into(), json!(*speed));
             if let Some(fps) = source_fps {
                 m.insert("sourceFps".into(), json!(*fps));
+            }
+            if !l.control_overrides.is_empty() {
+                let overrides: Map<String, Value> = l
+                    .control_overrides
+                    .iter()
+                    .map(|(id, v)| (id.clone(), control_value_to_json(v)))
+                    .collect();
+                m.insert(
+                    "compositionControlOverrides".into(),
+                    Value::Object(overrides),
+                );
             }
         }
         Content::Lottie { media_id, timing } => {
@@ -5308,6 +5575,114 @@ fn timeline_to_value(
     Value::Object(out)
 }
 
+fn composition_to_value(id: &str, c: &Composition) -> Value {
+    let mut tl_val = timeline_to_value(&c.timeline, 0.0, c.bus_audio_eq.as_ref(), None);
+    if let Some(m) = tl_val.as_object_mut() {
+        m.insert("id".into(), Value::String(id.to_string()));
+        m.insert("name".into(), Value::String(id.to_string()));
+        m.insert("fps".into(), json!(c.fps));
+        m.insert("durationInFrames".into(), json!(c.duration_in_frames));
+        m.insert("width".into(), json!(c.width));
+        m.insert("height".into(), json!(c.height));
+        if let Some(bg) = c.background {
+            m.insert("backgroundColor".into(), Value::String(hex_rgb(bg)));
+        }
+        if !c.controls.is_empty() {
+            m.insert(
+                "compositionControls".into(),
+                composition_controls_to_value(&c.controls),
+            );
+        }
+    }
+    tl_val
+}
+
+/// The `format` a Motion Graphics Template package declares.
+pub const TEMPLATE_PACKAGE_FORMAT: &str = "video-editor-template";
+
+/// A Motion Graphics Template package: the template composition `root`, every composition it
+/// nests, and the media they draw, as JSON. `name` is what template browsers list it as.
+pub fn template_package_to_json(
+    project: &Project,
+    root: &str,
+    name: &str,
+) -> Result<String, ProjectError> {
+    if !project.compositions.contains_key(root) {
+        return Err(refuse(format!("the composition `{root}` is not there")));
+    }
+    let ids = crate::template::closure(project, root);
+    let compositions: Vec<Value> = ids
+        .iter()
+        .filter_map(|id| {
+            project
+                .compositions
+                .get(id)
+                .map(|c| composition_to_value(id, c))
+        })
+        .collect();
+    let media: Map<String, Value> = crate::template::media_of(project, &ids)
+        .into_iter()
+        .map(|(id, path)| (id, Value::String(path)))
+        .collect();
+    serde_json::to_string_pretty(&json!({
+        "format": TEMPLATE_PACKAGE_FORMAT,
+        "version": 1,
+        "name": name,
+        "root": root,
+        "compositions": compositions,
+        "media": media,
+    }))
+    .map_err(|e| refuse(format!("the template package did not serialize: {e}")))
+}
+
+pub fn parse_template_package(
+    json: &str,
+) -> Result<crate::template::TemplatePackage, ProjectError> {
+    let value: Value = serde_json::from_str(json)
+        .map_err(|e| refuse(format!("the template package is not JSON: {e}")))?;
+    let what = "the template package";
+    let map = object(&value, what)?;
+    if map.get("format").and_then(Value::as_str) != Some(TEMPLATE_PACKAGE_FORMAT) {
+        return Err(refuse(format!(
+            "{what} is not a `{TEMPLATE_PACKAGE_FORMAT}` file"
+        )));
+    }
+    if map.get("version").and_then(Value::as_u64) != Some(1) {
+        return Err(refuse(format!("{what} has a version v2 does not read")));
+    }
+    let name = string(map, "name", what)?.to_string();
+    let root = string(map, "root", what)?.to_string();
+    let mut warnings = Vec::new();
+    let mut compositions = Vec::new();
+    for entry in map
+        .get("compositions")
+        .and_then(Value::as_array)
+        .ok_or_else(|| refuse(format!("{what} has no `compositions` list")))?
+    {
+        compositions.push(composition(entry, &mut warnings)?);
+    }
+    if !compositions.iter().any(|(id, _)| *id == root) {
+        return Err(refuse(format!(
+            "{what} does not hold its composition `{root}`"
+        )));
+    }
+    let mut media = std::collections::BTreeMap::new();
+    if let Some(entries) = map.get("media").and_then(Value::as_object) {
+        for (id, path) in entries {
+            let path = path
+                .as_str()
+                .ok_or_else(|| refuse(format!("{what} has a media path that is not a string")))?;
+            media.insert(id.clone(), path.to_string());
+        }
+    }
+    Ok(crate::template::TemplatePackage {
+        name,
+        root,
+        compositions,
+        media,
+    })
+}
+
 fn project_to_value(project: &Project) -> Value {
     let mut comp_keys: Vec<&String> = project.compositions.keys().collect();
     comp_keys.sort();
@@ -5315,22 +5690,10 @@ fn project_to_value(project: &Project) -> Value {
         comp_keys
             .into_iter()
             .filter_map(|id| {
-                project.compositions.get(id).map(|c| {
-                    let mut tl_val =
-                        timeline_to_value(&c.timeline, 0.0, c.bus_audio_eq.as_ref(), None);
-                    if let Some(m) = tl_val.as_object_mut() {
-                        m.insert("id".into(), Value::String(id.clone()));
-                        m.insert("name".into(), Value::String(id.clone()));
-                        m.insert("fps".into(), json!(c.fps));
-                        m.insert("durationInFrames".into(), json!(c.duration_in_frames));
-                        m.insert("width".into(), json!(c.width));
-                        m.insert("height".into(), json!(c.height));
-                        if let Some(bg) = c.background {
-                            m.insert("backgroundColor".into(), Value::String(hex_rgb(bg)));
-                        }
-                    }
-                    tl_val
-                })
+                project
+                    .compositions
+                    .get(id)
+                    .map(|c| composition_to_value(id, c))
             })
             .collect(),
     );

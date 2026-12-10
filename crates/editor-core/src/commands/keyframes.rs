@@ -199,15 +199,20 @@ pub(super) fn exec(
             enabled,
         } => {
             let target = parse_property_id(target_property)?;
+            if !crate::project::io::expressible(&target) {
+                return Err(SessionError::Invalid {
+                    reason: format!(
+                        "`{target_property}` is a property v2 does not evaluate expressions on"
+                    ),
+                });
+            }
             let tl = timeline_mut(project, composition_id.as_deref())?;
             let old = tl.keyframes.get(item_id).cloned();
             let entry = tl.keyframes.entry(item_id.clone()).or_default();
             entry.expressions.retain(|e| e.target != target);
-            entry.expressions.push(Expression {
-                target,
-                source: source.clone(),
-                enabled: *enabled,
-            });
+            entry
+                .expressions
+                .push(Expression::new(target, source.clone(), *enabled));
             delta.changes.push(ChangeKind::Keyframes);
             delta.affected_item_ids.push(item_id.clone());
             Ok(InverseOp::RestoreKeyframes {

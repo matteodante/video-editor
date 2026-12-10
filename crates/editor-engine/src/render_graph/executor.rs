@@ -187,20 +187,18 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
         comp_id: Option<&str>,
         canvas: (u32, u32),
     ) -> Result<Scene<'a>, String> {
+        let measurer = self
+            .drawer
+            .text
+            .map(|kit| kit as &dyn editor_core::text::Measurer);
         match comp_id {
-            None => Ok(Scene::root_at(self.drawer.project, self.root_size)),
+            None => Ok(Scene::root_at(self.drawer.project, self.root_size).measured(measurer)),
             Some(id) => {
-                let comp = self
-                    .drawer
-                    .project
-                    .compositions
-                    .get(id)
+                let scene = Scene::composition(self.drawer.project, id, measurer)
                     .ok_or_else(|| format!("missing composition `{id}` in render graph"))?;
                 Ok(Scene {
-                    timeline: &comp.timeline,
                     canvas: (f64::from(canvas.0), f64::from(canvas.1)),
-                    logical: (comp.width, comp.height),
-                    fps: comp.fps,
+                    ..scene
                 })
             }
         }
@@ -580,10 +578,7 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
         }
 
         if !raw.is_empty() && has_effects {
-            let effects = match self.drawer.effects {
-                Some(kit) => (kit.effects_for)(scene.timeline, layer, frame),
-                None => scene.timeline.effects_for(layer, frame),
-            };
+            let effects = self.drawer.layer_effects(&scene, layer, frame);
             if !effects.is_empty()
                 && let Some(drawn) = raw.pop()
             {

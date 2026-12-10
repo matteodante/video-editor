@@ -7,7 +7,7 @@ use crate::project::{
     Composition, Content, Layer, MaskLayer, MaskShapeKind, Project, ProjectError, Timeline,
     TransitionDraw,
 };
-use crate::shape::{ShapeStyle, animated_shape, shape_paint_with_flip};
+use crate::shape::{ShapeStyle, shape_paint_with_flip};
 use crate::text::{Measurer, TextLayout, TextShadow, TextStyle, fitted_height, layout};
 use crate::time::timeline_to_source_frames;
 use crate::transforms::{
@@ -17,7 +17,7 @@ use crate::transforms::{
 use editor_types::compose::{
     LayerPlacement, MAX_MASKS, MaskCoverage, MaskSet, MaskShape, PinMesh, RoundedClip,
 };
-use editor_types::property::PropertyId;
+use editor_types::property::{PropertyId, PropertyValue};
 
 pub fn mask_shape(
     mask: &MaskLayer,
@@ -183,12 +183,30 @@ fn mask_shape_with_shape(
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+/// A composition's timeline as it draws: canvas pixels, logical size and frame rate, with the
+/// project it belongs to (`comp: None` is the root timeline) and the measurer expressions lay
+/// text out with for `sourceRectAtTime()`.
+#[derive(Clone, Copy)]
 pub struct Scene<'a> {
     pub timeline: &'a Timeline,
     pub canvas: (f64, f64),
     pub logical: (f64, f64),
     pub fps: f64,
+    pub project: &'a Project,
+    pub comp: Option<&'a str>,
+    pub measurer: Option<&'a dyn Measurer>,
+}
+
+impl std::fmt::Debug for Scene<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Scene")
+            .field("comp", &self.comp)
+            .field("canvas", &self.canvas)
+            .field("logical", &self.logical)
+            .field("fps", &self.fps)
+            .field("measured", &self.measurer.is_some())
+            .finish_non_exhaustive()
+    }
 }
 
 fn layer_source(layer: &Layer) -> Option<(f64, f64)> {
@@ -250,6 +268,16 @@ impl graph::Items for Scene<'_> {
             live,
         })
     }
+
+    fn scope(&self) -> Option<graph::Scope<'_>> {
+        Some(graph::Scope {
+            project: self.project,
+            comp: self.comp,
+            timeline: self.timeline,
+            logical: self.logical,
+            measurer: self.measurer,
+        })
+    }
 }
 
 impl<'a> Scene<'a> {
@@ -260,7 +288,34 @@ impl<'a> Scene<'a> {
             canvas: size,
             logical: size,
             fps: project.fps,
+            project,
+            comp: None,
+            measurer: None,
         }
+    }
+
+    /// The composition `id` at its own size, as an expression in another composition reads it.
+    pub fn composition(
+        project: &'a Project,
+        id: &str,
+        measurer: Option<&'a dyn Measurer>,
+    ) -> Option<Self> {
+        let (id, composition) = project.compositions.get_key_value(id)?;
+        let size = (composition.width, composition.height);
+        Some(Scene {
+            timeline: &composition.timeline,
+            canvas: size,
+            logical: size,
+            fps: composition.fps,
+            project,
+            comp: Some(id.as_str()),
+            measurer,
+        })
+    }
+
+    /// This scene with a text measurer, so expressions can call `sourceRectAtTime()`.
+    pub fn measured(self, measurer: Option<&'a dyn Measurer>) -> Self {
+        Scene { measurer, ..self }
     }
 
     pub fn root_at(project: &'a Project, size: (u32, u32)) -> Self {
@@ -326,7 +381,8 @@ impl<'a> Scene<'a> {
         else {
             return None;
         };
-        let composition: &Composition = project.compositions.get(id)?;
+        let (id, composition): (&'a String, &'a Composition) =
+            project.compositions.get_key_value(id)?;
         let local = composition_frame(
             *source_start,
             frame - layer.from,
@@ -352,6 +408,9 @@ impl<'a> Scene<'a> {
                 canvas,
                 logical: (*width, *height),
                 fps: composition.fps,
+                project,
+                comp: Some(id.as_str()),
+                measurer: self.measurer,
             },
             local,
         ))
@@ -865,6 +924,254 @@ impl Turn {
     }
 }
 
+/// The text style a layer draws at `frame`: keyframes, then expressions on its text properties.
+pub fn text_style_at(
+    scene: &Scene,
+    layer: &Layer,
+    style: &TextStyle,
+    frame: i64,
+) -> Result<TextStyle, String> {
+    graph::text_style(scene, layer, style, frame as f64, scene.fps)
+}
+
+/// A layer's effects at `frame` with expressions applied to their parameters.
+pub fn express_effects(
+    scene: &Scene,
+    layer: &Layer,
+    effects: &mut [crate::effects::Effect],
+    frame: i64,
+) {
+    graph::expressed_effects(scene, &layer.id, effects, frame as f64, scene.fps);
+}
+
+pub fn is_text_property(p: &PropertyId) -> bool {
+    matches!(
+        p,
+        PropertyId::SourceText
+            | PropertyId::TextColor
+            | PropertyId::FontSize
+            | PropertyId::LineHeight
+            | PropertyId::TextPadding
+            | PropertyId::BackgroundRadius
+            | PropertyId::TextShadowOffsetX
+            | PropertyId::TextShadowOffsetY
+            | PropertyId::TextShadowBlur
+            | PropertyId::StrokeWidth
+    )
+}
+
+pub fn is_shape_property(p: &PropertyId) -> bool {
+    matches!(
+        p,
+        PropertyId::FillColor
+            | PropertyId::StrokeColor
+            | PropertyId::StrokeWidth
+            | PropertyId::TrimPathStart
+            | PropertyId::TrimPathEnd
+            | PropertyId::TrimPathOffset
+            | PropertyId::TaperStartWidth
+            | PropertyId::TaperEndWidth
+            | PropertyId::TaperStartLength
+            | PropertyId::TaperEndLength
+    )
+}
+
+pub(crate) fn rgba([r, g, b]: [u8; 3]) -> PropertyValue {
+    PropertyValue::ColorRgba([
+        f32::from(r) / 255.0,
+        f32::from(g) / 255.0,
+        f32::from(b) / 255.0,
+        1.0,
+    ])
+}
+
+pub(crate) fn rgb(value: &PropertyValue) -> Option<[u8; 3]> {
+    let [r, g, b, _] = value.as_color_rgba()?;
+    let byte = |c: f32| (f64::from(c).clamp(0.0, 1.0) * 255.0).round() as u8;
+    Some([byte(r), byte(g), byte(b)])
+}
+
+fn plain_text(style: &TextStyle) -> String {
+    if style.spans.is_empty() {
+        style.text.clone()
+    } else {
+        style.spans.iter().map(|s| s.text.as_str()).collect()
+    }
+}
+
+/// A text property's value in a style (the expression's value before it runs).
+pub fn text_property(style: &TextStyle, p: &PropertyId) -> Option<PropertyValue> {
+    let shadow = style.shadow.unwrap_or(TextShadow {
+        offset_x: 0.0,
+        offset_y: 0.0,
+        blur: 0.0,
+        color: [0, 0, 0, 255],
+    });
+    Some(match p {
+        PropertyId::SourceText => PropertyValue::Text(plain_text(style)),
+        PropertyId::TextColor => rgba(style.color),
+        PropertyId::FontSize => PropertyValue::Scalar(style.font_size),
+        PropertyId::LineHeight => PropertyValue::Scalar(style.line_height),
+        PropertyId::TextPadding => PropertyValue::Scalar(style.padding),
+        PropertyId::BackgroundRadius => PropertyValue::Scalar(style.background_radius),
+        PropertyId::TextShadowOffsetX => PropertyValue::Scalar(shadow.offset_x),
+        PropertyId::TextShadowOffsetY => PropertyValue::Scalar(shadow.offset_y),
+        PropertyId::TextShadowBlur => PropertyValue::Scalar(shadow.blur),
+        PropertyId::StrokeWidth => PropertyValue::Scalar(style.stroke.map_or(0.0, |s| s.0)),
+        _ => return None,
+    })
+}
+
+/// Writes an expression's result into a style, with the same limits keyframes keep.
+pub fn set_text_property(style: &mut TextStyle, p: &PropertyId, value: &PropertyValue) {
+    if let PropertyId::SourceText = p {
+        if let Some(text) = value.as_text()
+            && text != plain_text(style)
+        {
+            style.text = text.to_string();
+            style.spans.clear();
+        }
+        return;
+    }
+    if let PropertyId::TextColor = p {
+        if let Some(colour) = rgb(value) {
+            style.color = colour;
+            for span in &mut style.spans {
+                span.color = colour;
+            }
+        }
+        return;
+    }
+    let Some(v) = value.as_scalar() else {
+        return;
+    };
+    let mut shadow = style.shadow.unwrap_or(TextShadow {
+        offset_x: 0.0,
+        offset_y: 0.0,
+        blur: 0.0,
+        color: [0, 0, 0, 255],
+    });
+    match p {
+        PropertyId::FontSize => {
+            style.font_size = v.max(1.0);
+            for span in &mut style.spans {
+                if !span.own_size {
+                    span.font.size = style.font_size;
+                }
+            }
+        }
+        PropertyId::LineHeight => style.line_height = v.max(0.1),
+        PropertyId::TextPadding => style.padding = v.max(0.0),
+        PropertyId::BackgroundRadius => style.background_radius = v.max(0.0),
+        PropertyId::TextShadowOffsetX
+        | PropertyId::TextShadowOffsetY
+        | PropertyId::TextShadowBlur => {
+            match p {
+                PropertyId::TextShadowOffsetX => shadow.offset_x = v,
+                PropertyId::TextShadowOffsetY => shadow.offset_y = v,
+                _ => shadow.blur = v.max(0.0),
+            }
+            style.shadow = (shadow.offset_x != 0.0 || shadow.offset_y != 0.0 || shadow.blur != 0.0)
+                .then_some(shadow);
+        }
+        PropertyId::StrokeWidth => {
+            let colour = style.stroke.map_or([0x11, 0x18, 0x27], |s| s.1);
+            style.stroke = (v > 0.0).then_some((v, colour));
+        }
+        _ => {}
+    }
+}
+
+/// A shape property's value in a style.
+pub fn shape_property(style: &ShapeStyle, p: &PropertyId) -> Option<PropertyValue> {
+    Some(match p {
+        PropertyId::FillColor => rgba(style.fill_color.unwrap_or([255, 255, 255])),
+        PropertyId::StrokeColor => rgba(style.stroke_color.unwrap_or([0, 0, 0])),
+        PropertyId::StrokeWidth => PropertyValue::Scalar(style.stroke_width),
+        PropertyId::TrimPathStart => PropertyValue::Scalar(style.trim_start),
+        PropertyId::TrimPathEnd => PropertyValue::Scalar(style.trim_end),
+        PropertyId::TrimPathOffset => PropertyValue::Scalar(style.trim_offset),
+        PropertyId::TaperStartWidth => PropertyValue::Scalar(style.taper_start_width),
+        PropertyId::TaperEndWidth => PropertyValue::Scalar(style.taper_end_width),
+        PropertyId::TaperStartLength => PropertyValue::Scalar(style.taper_start_length),
+        PropertyId::TaperEndLength => PropertyValue::Scalar(style.taper_end_length),
+        _ => return None,
+    })
+}
+
+pub fn set_shape_property(style: &mut ShapeStyle, p: &PropertyId, value: &PropertyValue) {
+    match p {
+        PropertyId::FillColor => {
+            if let Some(colour) = rgb(value) {
+                style.fill_color = Some(colour);
+            }
+        }
+        PropertyId::StrokeColor => {
+            if let Some(colour) = rgb(value) {
+                style.stroke_color = Some(colour);
+            }
+        }
+        _ => {
+            let Some(v) = value.as_scalar() else {
+                return;
+            };
+            match p {
+                PropertyId::StrokeWidth => style.stroke_width = v.max(0.0),
+                PropertyId::TrimPathStart => style.trim_start = v,
+                PropertyId::TrimPathEnd => style.trim_end = v,
+                PropertyId::TrimPathOffset => style.trim_offset = v,
+                PropertyId::TaperStartWidth => style.taper_start_width = v,
+                PropertyId::TaperEndWidth => style.taper_end_width = v,
+                PropertyId::TaperStartLength => style.taper_start_length = v,
+                PropertyId::TaperEndLength => style.taper_end_length = v,
+                _ => {}
+            }
+        }
+    }
+}
+
+/// A property of a layer's static settings (an effect parameter), before keyframes.
+pub fn static_property(layer: &Layer, p: &PropertyId) -> Option<PropertyValue> {
+    match p {
+        PropertyId::Effect {
+            effect_id,
+            param_key,
+            ..
+        } => layer
+            .effects
+            .iter()
+            .find(|e| &e.id == effect_id)
+            .and_then(|e| e.params.get(param_key))
+            .and_then(graph::effect_param_value),
+        _ => None,
+    }
+}
+
+/// `sourceRectAtTime()` of a text layer: the laid-out lines' bounds in the text box, from its
+/// top-left corner, `[left, top, width, height]`, in logical (composition) units.
+pub fn text_rect(style: &TextStyle, width: f64, height: f64, m: &dyn Measurer) -> [f64; 4] {
+    let height = fitted_height(style, width, height, m);
+    let laid = layout(style, width, height, m);
+    let (Some(first), Some(last)) = (laid.lines.first(), laid.lines.last()) else {
+        return [0.0, 0.0, 0.0, 0.0];
+    };
+    let top = first.top;
+    let bottom = last.top + last.line_height;
+    let inked = laid.lines.iter().filter(|l| l.width > 0.0);
+    let left = inked
+        .clone()
+        .map(|l| l.start_x)
+        .fold(f64::INFINITY, f64::min);
+    let right = inked
+        .map(|l| l.start_x + l.width)
+        .fold(f64::NEG_INFINITY, f64::max);
+    if left.is_finite() && right.is_finite() {
+        [left, top, right - left, bottom - top]
+    } else {
+        [first.start_x, top, 0.0, bottom - top]
+    }
+}
+
 pub fn animated_text(
     style: &TextStyle,
     keyframes: Option<&ItemKeyframes>,
@@ -1202,11 +1509,7 @@ fn shape_frame_inner(
         )
     };
     let (_, _, uniform) = scene.scale();
-    let animated = animated_shape(
-        style,
-        scene.timeline.keyframes(&layer.id),
-        (frame - layer.from) as f64,
-    );
+    let animated = graph::shape_style(scene, layer, style, frame as f64, scene.fps);
     let paint = shape_paint_with_flip(
         &animated,
         &resolved,

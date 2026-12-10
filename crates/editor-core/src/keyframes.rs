@@ -1,4 +1,4 @@
-use crate::graph::{Expression, Link};
+use crate::graph::{Control, Expression, Link};
 use crate::transforms::{CropSettings, ResolvedTransform, normalize_crop};
 use editor_types::layer::PathVertex;
 use editor_types::property::{PropertyId, PropertyValue};
@@ -137,6 +137,7 @@ pub struct ItemKeyframes {
     pub lanes: Vec<KeyframeLane>,
     pub links: Vec<Link>,
     pub expressions: Vec<Expression>,
+    pub controls: Vec<Control>,
 }
 
 pub fn cubic_bezier(t: f64, p: Bezier) -> f64 {

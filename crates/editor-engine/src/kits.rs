@@ -1,6 +1,6 @@
 use crate::fonts::BundledFontBook;
 use crate::scene::{AnimateText, EffectKit, PlaceText, TextKit, TransitionKit, place_text};
-use editor_core::compose::animated_text;
+use editor_core::compose::text_style_at;
 use editor_core::effects::{Effect, Pass, passes};
 use editor_core::project::{Layer, Timeline, TransitionDraw};
 use editor_gpu::color::ColorSpaceRegistry;
@@ -30,9 +30,10 @@ type PlaceTextFn = dyn Fn(
     ) -> Result<Option<editor_core::compose::TextFrame>, editor_core::project::ProjectError>
     + Sync;
 type AnimateTextFn = dyn Fn(
+        &editor_core::compose::Scene,
+        &Layer,
         &editor_core::text::TextStyle,
-        Option<&editor_core::keyframes::ItemKeyframes>,
-        f64,
+        i64,
     ) -> Result<editor_core::text::TextStyle, String>
     + Sync;
 
@@ -40,7 +41,7 @@ static PLACE_TEXT: &PlaceTextFn = &place_text;
 
 static NO_RETOUCH: &(dyn Fn(&mut TextPaint) + Sync) = &|_| {};
 
-static ANIMATE_TEXT: &AnimateTextFn = &animated_text;
+static ANIMATE_TEXT: &AnimateTextFn = &text_style_at;
 
 static TRANSITION_PROGRESS: &(dyn Fn(&TransitionDraw<'_>, i64) -> f64 + Sync) =
     &|draw: &TransitionDraw<'_>, _frame: i64| draw.progress;

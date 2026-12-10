@@ -60,8 +60,9 @@ pub(super) fn validate_timeline(timeline: &Timeline, what: &str) -> Result<(), P
                 k.expressions
                     .iter()
                     .filter(|e| e.enabled)
-                    .flat_map(|e| crate::expression::referenced_properties(&e.source))
-                    .map(|(item, _)| item),
+                    .flat_map(|e| e.references().items)
+                    .filter(|(comp, _)| comp.is_none())
+                    .map(|(_, item)| item),
             );
         for source in read {
             if untracked(&source) {
