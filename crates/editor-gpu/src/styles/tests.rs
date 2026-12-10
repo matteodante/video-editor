@@ -441,6 +441,31 @@ fn an_outer_glow_reaches_its_size_outside_every_edge_and_stops_by_twice_its_size
 }
 
 #[test]
+fn an_inner_shadows_choke_remaps_the_lit_alpha_so_it_narrows_the_shadow() {
+    let bench = Bench::new(wgpu::TextureFormat::Rgba16Float);
+    let offset = [6.0, 6.0];
+    let image = bench
+        .style(
+            &square(GREY),
+            &[CanvasStyle::InnerShadow {
+                color: [0.0, 0.0, 0.0, 1.0],
+                opacity: 1.0,
+                offset,
+                choke: 0.5,
+                size: 6.0,
+            }],
+        )
+        .unwrap();
+    // mask = 1 - clamp(lit / (1 - choke)), with lit the blurred alpha moved by the offset.
+    for x in 48..64 {
+        let got = image.at(x, 80)[0];
+        let lit = blurred_square(x, 80, 2.0, [offset[0].into(), offset[1].into()]);
+        let want = 0.5 * (2.0 * lit).min(1.0);
+        assert!((got - want).abs() <= 0.02, "({x}, 80) is {got}, not {want}");
+    }
+}
+
+#[test]
 fn an_inner_shadow_darkens_the_edges_away_from_its_offset_and_paints_nothing_outside() {
     let bench = Bench::new(wgpu::TextureFormat::Rgba16Float);
     let offset = [6.0, 6.0];
@@ -821,15 +846,38 @@ fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
     return vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0);
 }
 
+// A rounded card with letter-sized holes, antialiased.
+fn coverage(x: vec2<f32>) -> f32 {
+    let size = vec2<f32>(3840.0, 2160.0);
+    let q = abs(x - size * 0.5) - (size * 0.5 - vec2<f32>(280.0));
+    let card = length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - 120.0;
+    let cell = x % vec2<f32>(96.0, 128.0);
+    let letter = max(abs(cell.x - 48.0) - 30.0, abs(cell.y - 64.0) - 14.0);
+    return clamp(0.5 - max(card, -letter), 0.0, 1.0);
+}
+
+fn hash(p: vec2<u32>, k: u32) -> f32 {
+    var h = p.x * 1664525u + p.y * 1013904223u + k * 747796405u;
+    h = (h ^ (h >> 16u)) * 2246822519u;
+    h = (h ^ (h >> 13u)) * 3266489917u;
+    h = h ^ (h >> 16u);
+    return f32(h) / 4294967295.0;
+}
+
+// The card in one flat colour.
 @fragment
 fn pattern(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
-    let size = vec2<f32>(3840.0, 2160.0);
-    let q = abs(at.xy - size * 0.5) - (size * 0.5 - vec2<f32>(280.0));
-    let card = length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - 120.0;
-    let cell = at.xy % vec2<f32>(96.0, 128.0);
-    let letter = max(abs(cell.x - 48.0) - 30.0, abs(cell.y - 64.0) - 14.0);
-    let a = clamp(0.5 - max(card, -letter), 0.0, 1.0);
+    let a = coverage(at.xy);
     return vec4<f32>(vec3<f32>(0.9, 0.6, 0.3) * a, a);
+}
+
+// The card with noise in every pixel's colour and alpha (0.6 to 1 inside), which a GPU cannot store compressed, as
+// it may store the flat card.
+@fragment
+fn noisy(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    let p = vec2<u32>(at.xy);
+    let a = coverage(at.xy) * (0.6 + 0.4 * hash(p, 0u));
+    return vec4<f32>(vec3<f32>(hash(p, 1u), hash(p, 2u), hash(p, 3u)) * a, a);
 }
 ";
 
@@ -911,39 +959,42 @@ fn styles_perf_4k() {
         label: Some("styles perf pattern"),
         source: wgpu::ShaderSource::Wgsl(PATTERN_WGSL.into()),
     });
-    let pattern = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("styles perf pattern"),
-        layout: None,
-        vertex: wgpu::VertexState {
-            module: &module,
-            entry_point: Some("vs"),
-            compilation_options: Default::default(),
-            buffers: &[],
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: &module,
-            entry_point: Some("pattern"),
-            compilation_options: Default::default(),
-            targets: &[Some(wgpu::TextureFormat::Rgba16Float.into())],
-        }),
-        primitive: Default::default(),
-        depth_stencil: None,
-        multisample: Default::default(),
-        multiview_mask: None,
-        cache: None,
-    });
-    let layer_texture = pool.take(
-        &device,
-        "styles perf layer",
-        size,
-        wgpu::TextureFormat::Rgba16Float,
-        USAGE,
-    );
-    let layer_view = layer_texture.view().clone();
-    let mut encoder = device.create_command_encoder(&Default::default());
-    full_screen(&mut encoder, &layer_view, &pattern, None, None);
-    queue.submit([encoder.finish()]);
-    let layer = Picture::from_pooled(layer_texture);
+    let draw_layer = |entry: &str| {
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("styles perf pattern"),
+            layout: None,
+            vertex: wgpu::VertexState {
+                module: &module,
+                entry_point: Some("vs"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: Some(entry),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::TextureFormat::Rgba16Float.into())],
+            }),
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+        let texture = pool.take(
+            &device,
+            "styles perf layer",
+            size,
+            wgpu::TextureFormat::Rgba16Float,
+            USAGE,
+        );
+        let mut encoder = device.create_command_encoder(&Default::default());
+        full_screen(&mut encoder, texture.view(), &pipeline, None, None);
+        queue.submit([encoder.finish()]);
+        Picture::from_pooled(texture)
+    };
+    let layer = draw_layer("pattern");
+    let noisy_layer = draw_layer("noisy");
 
     let styles = [
         CanvasStyle::DropShadow {
@@ -1044,21 +1095,27 @@ fn styles_perf_4k() {
             for _ in 0..10 {
                 sample(work);
             }
-            let (mut walls, mut gpus, mut last) = (Vec::new(), Vec::new(), None);
+            let (mut walls, mut ticks) = (Vec::new(), Vec::new());
             for _ in 0..60 {
-                let (wall, ticks) = sample(work);
+                let (wall, pair) = sample(work);
                 walls.push(wall);
-                if let Some([start, end]) = ticks {
-                    gpus.push(end.saturating_sub(start) as f64 * period / 1e6);
-                    last = Some([start, end]);
-                }
+                ticks.extend(pair);
             }
             report(&format!("{name} wall (encode + submit + wait)"), &mut walls);
-            if let Some(ticks) = last {
-                report(&format!("{name} GPU (pass timestamps)"), &mut gpus);
+            let unordered = ticks.iter().filter(|[start, end]| end <= start).count();
+            if unordered > 0 {
                 println!(
-                    "{name}: last run's raw timestamps {ticks:?}, period {period} ns per tick"
+                    "{name}: pass timestamps unordered on this adapter (end at or before start in {unordered} of {} \
+                     runs, e.g. {:?}), not used",
+                    ticks.len(),
+                    ticks[0]
                 );
+            } else if !ticks.is_empty() {
+                let mut gpus: Vec<f64> = ticks
+                    .iter()
+                    .map(|[start, end]| (end - start) as f64 * period / 1e6)
+                    .collect();
+                report(&format!("{name} GPU (pass timestamps)"), &mut gpus);
             }
             gpu_only(name, work);
         };
@@ -1066,14 +1123,6 @@ fn styles_perf_4k() {
     measure("empty submit", &mut |_, _| {});
 
     let (copy, copy_layout) = copy_pass(&device, wgpu::TextureFormat::Rgba16Float);
-    let copy_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("styles perf copy"),
-        layout: &copy_layout,
-        entries: &[wgpu::BindGroupEntry {
-            binding: 0,
-            resource: wgpu::BindingResource::TextureView(&layer_view),
-        }],
-    });
     let copy_target = pool.take(
         &device,
         "styles perf copy",
@@ -1082,33 +1131,6 @@ fn styles_perf_4k() {
         USAGE,
     );
     let copy_view = copy_target.view();
-    measure("4K copy pass", &mut |encoder, set| {
-        let writes = set.map(|query_set| wgpu::RenderPassTimestampWrites {
-            query_set,
-            beginning_of_pass_write_index: Some(0),
-            end_of_pass_write_index: Some(1),
-        });
-        full_screen(encoder, copy_view, &copy, Some(&copy_group), writes);
-    });
-
-    let made = std::cell::Cell::new(0);
-    let mut runs = 0;
-    measure("Drop Shadow + Outer Glow apply", &mut |encoder, set| {
-        styler
-            .encode(&device, encoder, &layer, size, &styles, set)
-            .unwrap_or_else(|e| panic!("{e}"));
-        runs += 1;
-        if runs == 10 {
-            made.set(pool.made());
-        }
-    });
-    assert_eq!(
-        pool.made(),
-        made.get(),
-        "the measured runs took new textures"
-    );
-
-    // Where the apply's GPU time goes, stage by stage.
     let planned = plan(&styles, size).unwrap_or_else(|e| panic!("{e}"));
     let masks_plan = planned.masks.as_ref().expect("the two styles are blurred");
     let extraction_alone = MaskPlan {
@@ -1119,49 +1141,88 @@ fn styles_perf_4k() {
         query_set: None,
         started: false,
     };
-    gpu_only("  alpha extraction alone", &mut |encoder, _| {
-        styler
+    let made = std::cell::Cell::new(0);
+    let mut runs = 0;
+    for (card, picture) in [("flat card", &layer), ("noisy card", &noisy_layer)] {
+        let copy_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("styles perf copy"),
+            layout: &copy_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(picture.level(0)),
+            }],
+        });
+        measure(&format!("4K copy pass, {card}"), &mut |encoder, set| {
+            let writes = set.map(|query_set| wgpu::RenderPassTimestampWrites {
+                query_set,
+                beginning_of_pass_write_index: Some(0),
+                end_of_pass_write_index: Some(1),
+            });
+            full_screen(encoder, copy_view, &copy, Some(&copy_group), writes);
+        });
+        measure(
+            &format!("Drop Shadow + Outer Glow apply, {card}"),
+            &mut |encoder, set| {
+                styler
+                    .encode(&device, encoder, picture, size, &styles, set)
+                    .unwrap_or_else(|e| panic!("{e}"));
+                runs += 1;
+                if runs == 10 {
+                    made.set(pool.made());
+                }
+            },
+        );
+
+        // Where the apply's GPU time goes, stage by stage.
+        gpu_only("  alpha extraction alone", &mut |encoder, _| {
+            styler
+                .draw_masks(
+                    &device,
+                    encoder,
+                    picture,
+                    size,
+                    &extraction_alone,
+                    &mut untimed(),
+                )
+                .unwrap_or_else(|e| panic!("{e}"));
+        });
+        gpu_only("  extraction and blurs", &mut |encoder, _| {
+            styler
+                .draw_masks(&device, encoder, picture, size, masks_plan, &mut untimed())
+                .unwrap_or_else(|e| panic!("{e}"));
+        });
+        let mut encoder = device.create_command_encoder(&Default::default());
+        let masks = styler
             .draw_masks(
                 &device,
-                encoder,
-                &layer,
+                &mut encoder,
+                picture,
                 size,
-                &extraction_alone,
+                masks_plan,
                 &mut untimed(),
             )
             .unwrap_or_else(|e| panic!("{e}"));
-    });
-    gpu_only("  extraction and blurs", &mut |encoder, _| {
-        styler
-            .draw_masks(&device, encoder, &layer, size, masks_plan, &mut untimed())
-            .unwrap_or_else(|e| panic!("{e}"));
-    });
-    let mut encoder = device.create_command_encoder(&Default::default());
-    let masks = styler
-        .draw_masks(
-            &device,
-            &mut encoder,
-            &layer,
-            size,
-            masks_plan,
-            &mut untimed(),
-        )
-        .unwrap_or_else(|e| panic!("{e}"));
-    queue.submit([encoder.finish()]);
-    gpu_only("  composite alone", &mut |encoder, _| {
-        styler
-            .draw_composite(
-                &device,
-                encoder,
-                &layer,
-                size,
-                &planned,
-                Some(&masks),
-                None,
-                &mut untimed(),
-            )
-            .unwrap_or_else(|e| panic!("{e}"));
-    });
+        queue.submit([encoder.finish()]);
+        gpu_only("  composite alone", &mut |encoder, _| {
+            styler
+                .draw_composite(
+                    &device,
+                    encoder,
+                    picture,
+                    size,
+                    &planned,
+                    Some(&masks),
+                    None,
+                    &mut untimed(),
+                )
+                .unwrap_or_else(|e| panic!("{e}"));
+        });
+    }
+    assert_eq!(
+        pool.made(),
+        made.get(),
+        "the measured runs took new textures"
+    );
     println!(
         "mask: {}x{} texels at 1/{} of the canvas, margin {} px, blur taps {:?}",
         masks_plan.size.0,
