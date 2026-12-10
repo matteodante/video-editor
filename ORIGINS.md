@@ -17,6 +17,7 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `crates/editor-core/` | `v2` | the crate's frame, the oracle tests |
 | `crates/editor-core/src/property_registry.rs` | `v2` | unified `PropertyRegistry`, `PropertyId`, and `PropertyValue` mapping |
 | `crates/editor-core/src/commands/` | `v2` | modular transactional `Command` catalog and compact inverse operations |
+| `crates/editor-core/src/commands/io.rs` | `v2` | command JSON from the CLI and the bridge: camelCase aliases and the `patch` object renamed to `Command`'s fields |
 | `crates/editor-core/tests/mixer_commands.rs` | `v2` | the mixer commands end to end: buses, sends, undo, automation, multichannel clip mapping |
 | `crates/editor-core/src/session.rs` | `v2` | authoritative `Session` owning canonical `2.1` `Project`, revisions, deltas, and per-composition undo/redo stacks |
 | `crates/editor-core/src/journal.rs` | `v2` | pure checksummed NDJSON crash-recovery journal framing and offset replay |
