@@ -432,6 +432,8 @@
           "clearInOut": "Clear In/Out points",
           "insertEdit": "Insert edit",
           "overwriteEdit": "Overwrite edit",
+          "insertEditFitToFill": "Insert edit (fit to fill)",
+          "overwriteEditFitToFill": "Overwrite edit (fit to fill)",
           "saveProject": "Save project",
           "exportVideo": "Export video",
           "openSceneBrowser": "Open Scene Browser (search AI captions)",

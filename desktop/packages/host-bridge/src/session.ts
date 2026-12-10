@@ -51,6 +51,26 @@ export interface SessionDelta {
   readonly changes: readonly ChangeKind[]
   readonly affectedItemIds: readonly string[]
   readonly affectedFrameRanges: readonly (readonly [number, number])[]
+  /**
+   * The transitions an editorial command removed because their clips can no longer hold them,
+   * with the editor's message for each. Absent when it removed none, and on undo.
+   */
+  readonly transitionBreakages?: readonly SessionTransitionBreakage[]
+}
+
+/** A transition an editorial command removed (`TransitionBreakage` in `editor-core`). */
+export interface SessionTransitionBreakage {
+  readonly transitionId: string
+  readonly reason:
+    | 'clip_deleted'
+    | 'cross_track'
+    | 'not_adjacent'
+    | 'invalid_type'
+    | 'insufficient_handle'
+    | 'invalid_duration'
+  readonly message: string
+  /** The deleted clips for `clip_deleted`, else both clips of the transition. */
+  readonly affectedClipIds: readonly string[]
 }
 
 export interface JournalStatus {
@@ -139,6 +159,69 @@ export interface NewTransitionSpec {
   readonly direction?: string | null
   readonly alignment?: number | null
 }
+
+/**
+ * Source side of an insert or overwrite edit. Source frames count at `sourceFps`
+ * (the composition rate when absent); `sourceOut` is exclusive. A `lottie` clip lasts
+ * as long as the marked range and plays the whole animation from its first frame,
+ * looping, at `sourceFps`; it needs `sourceDuration` (the animation's frames).
+ */
+export interface EditSource {
+  readonly mediaId: string
+  readonly kind: 'video' | 'audio' | 'image' | 'lottie'
+  readonly sourceIn?: number | null
+  readonly sourceOut?: number | null
+  readonly sourceFps?: number | null
+  /** Media length in source frames, when known; edits never reach past it. */
+  readonly sourceDuration?: number | null
+  readonly sourceSize?: readonly [number, number] | null
+  /** Whether a `video` source has an audio stream an audio target can use. */
+  readonly hasAudio?: boolean
+}
+
+/** How a four-point edit resolves source and record ranges of different lengths. */
+export type EditFitMode = 'trim' | 'fitToFill'
+
+/** One roll edit point: `leftItemId` ends where `rightItemId` starts. */
+export interface RollPair {
+  readonly leftItemId: string
+  readonly rightItemId: string
+}
+
+/**
+ * Fields shared by `insertEdit` and `overwriteEdit`. Record frames are timeline
+ * frames; `record_out` is exclusive. At least three of `source.sourceIn`,
+ * `source.sourceOut`, `record_in` and `record_out` must be set.
+ */
+export interface EditCommandFields {
+  readonly composition_id?: string | null
+  readonly source: EditSource
+  readonly record_in?: number | null
+  readonly record_out?: number | null
+  readonly fit?: EditFitMode | null
+  readonly video_track_id?: string | null
+  readonly audio_track_id?: string | null
+  readonly video_item_id?: string | null
+  readonly audio_item_id?: string | null
+  readonly locked_track_ids?: readonly string[]
+  /** Id for the right half of each cut item, keyed by the cut item's id. */
+  readonly split_ids?: Readonly<Record<string, string>>
+  /**
+   * Link group of the new video and audio pair. The session keeps links on audio items and
+   * composition clips only, so it sets this on the audio item; the video item's `linkedGroupId`
+   * stays display data. Needs both targets and a group the timeline does not use yet.
+   */
+  readonly linked_group_id?: string | null
+  readonly split_group_ids?: SplitGroupIds | null
+}
+
+/**
+ * New link group for the right halves of each linked group a command cuts, keyed by the cut group;
+ * the left halves keep the group. A group the map leaves out has unlinked right halves. Without the
+ * map, the session names the group `<group>-r` (`-r2`, ...) when it sees two or more right halves
+ * of it, and unlinks a lone half. A new group must not already be in use.
+ */
+export type SplitGroupIds = Readonly<Record<string, string>>
 
 export type CommandPropertyValue =
   | number
@@ -445,6 +528,62 @@ export type EditorCommand =
       readonly value: TemplateControlValue | null
     }
   | { readonly op: 'importTemplatePackage'; readonly package_json: string }
+  | (EditCommandFields & {
+      readonly op: 'insertEdit'
+      readonly sync_locked_track_ids?: readonly string[]
+    })
+  | (EditCommandFields & { readonly op: 'overwriteEdit' })
+  | {
+      readonly op: 'rippleTrim'
+      readonly composition_id?: string | null
+      readonly item_id: string
+      readonly edge: 'start' | 'end'
+      /** Timeline frames the edge moves; positive is later. */
+      readonly delta: number
+      readonly linked_item_ids?: readonly string[]
+      readonly sync_locked_track_ids?: readonly string[]
+      readonly locked_track_ids?: readonly string[]
+      readonly split_ids?: Readonly<Record<string, string>>
+      readonly split_group_ids?: SplitGroupIds | null
+      /** Media length in source frames by media id, for items that do not store it. */
+      readonly media_durations?: Readonly<Record<string, number>>
+    }
+  | {
+      readonly op: 'rollTrim'
+      readonly composition_id?: string | null
+      readonly left_item_id: string
+      readonly right_item_id: string
+      /** Timeline frames the edit point moves; positive is later. */
+      readonly delta: number
+      readonly linked_edits?: readonly RollPair[]
+      readonly locked_track_ids?: readonly string[]
+      readonly media_durations?: Readonly<Record<string, number>>
+    }
+  | {
+      readonly op: 'slipTrim'
+      readonly composition_id?: string | null
+      readonly item_id: string
+      /** Source frames of `item_id` the window moves; positive shows later material. */
+      readonly delta: number
+      readonly linked_item_ids?: readonly string[]
+      readonly locked_track_ids?: readonly string[]
+      readonly media_durations?: Readonly<Record<string, number>>
+    }
+  | {
+      readonly op: 'slideTrim'
+      readonly composition_id?: string | null
+      readonly item_id: string
+      /** Timeline frames the clip moves; positive is later. */
+      readonly delta: number
+      readonly linked_item_ids?: readonly string[]
+      readonly locked_track_ids?: readonly string[]
+      readonly media_durations?: Readonly<Record<string, number>>
+      /**
+       * `originId` of the slid clips and their neighbours, by item id. A slide between pieces of
+       * one origin and take slips the slid clips so the picture runs on across both cuts.
+       */
+      readonly origin_ids?: Readonly<Record<string, string>>
+    }
 
 export type AutomationLaneName = 'volume' | 'pan'
 

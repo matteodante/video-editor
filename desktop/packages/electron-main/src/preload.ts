@@ -17,6 +17,9 @@ import {
   type HostBridge,
   type JournalStatus,
   type MediaFilmstripTile,
+  type MediaViewerInfo,
+  type MediaViewerKey,
+  type MediaViewerTelemetry,
   type MediaProbeResult,
   type MediaProxyResult,
   type MediaWaveformResult,
@@ -25,7 +28,6 @@ import {
   type NativeFileInfo,
   type NativeSaveFileFilter,
   type NativeTranscript,
-  type PlayOptions,
   type RamCacheStatus,
   type ScopeConfigureOptions,
   type SourceSpan,
@@ -107,6 +109,7 @@ import {
   MEDIA_THUMBNAIL_CHANNEL,
   MEDIA_WAVEFORM_CHANNEL,
   PLAY_CHANNEL,
+  PLAY_REVERSE_CHANNEL,
   SCOPES_CONFIGURE_CHANNEL,
   SEEK_CHANNEL,
   SESSION_APPLY_COMMAND_CHANNEL,
@@ -143,12 +146,27 @@ import {
   WORKSPACE_STAT_CHANNEL,
   WORKSPACE_WRITE_BYTES_CHANNEL,
   WORKSPACE_WRITE_TEXT_CHANNEL,
+  isMediaViewerKey,
+  VIEWER_CLOSE_CHANNEL,
+  VIEWER_INFO_CHANNEL,
+  VIEWER_OPEN_CHANNEL,
+  VIEWER_PLAY_CHANNEL,
+  VIEWER_PLAY_REVERSE_CHANNEL,
+  VIEWER_SEEK_CHANNEL,
+  VIEWER_SET_MONITOR_CHANNEL,
+  VIEWER_START_AUDIO_CHANNEL,
+  VIEWER_STOP_CHANNEL,
+  VIEWER_TELEMETRY_CHANNEL,
+  VIEWER_WARM_CHANNEL,
   type DocumentCommand,
   type EngineOpenRequest,
   type LiveLogEventPayload,
   type PlaybackCommand,
   type SessionApplyCommandRequest,
   type ViewportAttachRequest,
+  type ViewerCommand,
+  type ViewerMonitorCommand,
+  type ViewerOpenRequest,
 } from './channels'
 
 export interface ExposeHostBridgeOptions {
@@ -222,11 +240,28 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
   let staleDropCount = 0
   let lastStaleDropWarnAt = 0
   let lastNoSubscriberWarnAt = 0
-  const send = (channel: string, frame: number, options: PlayOptions = {}) => {
+  const send = (channel: string, frame: number, options: Omit<PlaybackCommand, 'request' | 'frame'> = {}) => {
     latest += 1
     const command: PlaybackCommand = { request: latest, frame, ...options }
     ipcRenderer.send(channel, command)
     emitLiveLog('preload', 'transport', { channel, frame, request: latest, ...options })
+  }
+  // Media viewers number their own requests, one counter per key that only grows (a reopen keeps it), so a frame from
+  // an earlier request or an earlier viewer on that key never shows. A warm takes a number but presents nothing, so it
+  // does not raise the threshold: a seek's frame still in flight behind it stays visible.
+  const viewerSubscribers = new Map<MediaViewerKey, Set<(frame: EngineFrame) => void>>()
+  const viewerRequests = new Map<MediaViewerKey, { next: number; shown: number }>()
+  let viewerStaleDrops = 0
+  let lastViewerStaleWarnAt = 0
+  const nextViewerRequest = (key: MediaViewerKey, presents: boolean) => {
+    const counter = viewerRequests.get(key) ?? { next: 0, shown: 0 }
+    counter.next += 1
+    if (presents) counter.shown = counter.next
+    viewerRequests.set(key, counter)
+    return counter.next
+  }
+  const sendViewer = (channel: string, command: Omit<ViewerCommand, 'request'>, presents = true) => {
+    ipcRenderer.send(channel, { ...command, request: nextViewerRequest(command.key, presents) } satisfies ViewerCommand)
   }
   // Each shared texture the main process sends is one engine frame; the picture it opens keeps the texture alive after
   // `imported.release()`, and Electron reports `allReferencesReleased` to the main process once that picture is closed.
@@ -243,6 +278,33 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
         fromCache?: unknown
       }
       const rawViewport = String(tags.viewportKey ?? (tags.stream === 'scopes' ? 'scopes' : 'program'))
+      if (tags.stream === 'viewer') {
+        if (!isMediaViewerKey(rawViewport)) return
+        const request = Number(tags.request)
+        if (request < (viewerRequests.get(rawViewport)?.shown ?? 0)) {
+          viewerStaleDrops += 1
+          const nowMs = performance.now()
+          if (nowMs - lastViewerStaleWarnAt >= 500) {
+            lastViewerStaleWarnAt = nowMs
+            emitLiveLog('preload', 'preload.viewer_stale_frame_drop', { viewportKey: rawViewport, count: viewerStaleDrops })
+            viewerStaleDrops = 0
+          }
+          return
+        }
+        const listeners = viewerSubscribers.get(rawViewport)
+        if (!listeners || listeners.size === 0) return
+        const frame: EngineFrame = {
+          viewportKey: rawViewport,
+          n: Number(tags.n),
+          tick: Number(tags.tick ?? 0),
+          revision: Number(tags.revision ?? 0),
+          request,
+          fromCache: Boolean(tags.fromCache),
+          open: () => imported.getVideoFrame(),
+        }
+        for (const subscriber of listeners) subscriber(frame)
+        return
+      }
       const viewportKey: ViewportKey = isViewportKey(rawViewport) ? rawViewport : 'program'
       if (tags.stream === 'scopes' || viewportKey === 'scopes') {
         const scopeFrame: ScopeEngineFrame = {
@@ -341,6 +403,7 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
     },
     playback: {
       play: (from, options) => send(PLAY_CHANNEL, from, options),
+      playReverse: (from, speed) => send(PLAY_REVERSE_CHANNEL, from, { speed }),
       stop: () => send(STOP_CHANNEL, 0),
       seek: (frame) => send(SEEK_CHANNEL, frame),
     },
@@ -424,6 +487,31 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
         return () => {
           set.delete(onFrame)
           if (set.size === 0) viewportSubscribers.delete(viewportKey)
+        }
+      },
+    },
+    viewers: {
+      open: (key, spec) =>
+        ipcRenderer.invoke(VIEWER_OPEN_CHANNEL, { key, spec } satisfies ViewerOpenRequest) as Promise<MediaViewerInfo>,
+      close: (key) => ipcRenderer.invoke(VIEWER_CLOSE_CHANNEL, key) as Promise<void>,
+      info: (key) => ipcRenderer.invoke(VIEWER_INFO_CHANNEL, key) as Promise<MediaViewerInfo | null>,
+      play: (key, from, options = {}) => sendViewer(VIEWER_PLAY_CHANNEL, { key, frame: from, ...options }),
+      playReverse: (key, from, speed) => sendViewer(VIEWER_PLAY_REVERSE_CHANNEL, { key, frame: from, speed }),
+      stop: (key) => sendViewer(VIEWER_STOP_CHANNEL, { key, frame: 0 }),
+      seek: (key, frame) => sendViewer(VIEWER_SEEK_CHANNEL, { key, frame }),
+      warm: (key, from, end) => sendViewer(VIEWER_WARM_CHANNEL, { key, frame: from, end }, false),
+      startAudio: (key, request, fromFrame) =>
+        ipcRenderer.invoke(VIEWER_START_AUDIO_CHANNEL, key, request, fromFrame) as Promise<void>,
+      setMonitor: (key, volume, muted) =>
+        ipcRenderer.send(VIEWER_SET_MONITOR_CHANNEL, { key, volume, muted } satisfies ViewerMonitorCommand),
+      telemetry: (key) => ipcRenderer.invoke(VIEWER_TELEMETRY_CHANNEL, key) as Promise<MediaViewerTelemetry>,
+      subscribe(key, onFrame) {
+        const set = viewerSubscribers.get(key) ?? new Set()
+        set.add(onFrame)
+        viewerSubscribers.set(key, set)
+        return () => {
+          set.delete(onFrame)
+          if (set.size === 0) viewerSubscribers.delete(key)
         }
       },
     },

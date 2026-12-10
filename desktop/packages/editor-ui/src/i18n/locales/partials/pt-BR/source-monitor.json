@@ -1,0 +1,10 @@
+{
+  "editor": {
+    "sourceMonitor": {
+      "viewer": {
+        "unavailable": "A reprodução de vídeo nativa não está disponível",
+        "openFailed": "Não foi possível abrir este clipe para reprodução"
+      }
+    }
+  }
+}

@@ -15,6 +15,7 @@ import { useSlideEditPreviewStore } from '../stores/slide-edit-preview-store'
 import { useLinkedEditPreviewStore } from '../stores/linked-edit-preview-store'
 import { useKeyframesStore } from '../stores/keyframes-store'
 import { slipItem, slideItem } from '../stores/actions/item-actions'
+import { beginEditPreviewDrag, clearEditPreviewsAfter } from '../stores/edit-preview-drag'
 import {
   getSourceProperties,
   isMediaItem,
@@ -47,7 +48,10 @@ import {
 } from '../utils/item-edit-preview'
 import { hasExceededDragThreshold } from '../utils/drag-threshold'
 import type { DragInteractionPreamble } from './use-drag-interaction-preamble'
-import { computeSlideContinuitySourceDelta } from '../utils/slide-utils'
+import {
+  computeSlideContinuitySourceDelta,
+  computeSlideCounterpartSourceDelta,
+} from '../utils/slide-utils'
 import {
   clampSlideDeltaToPreserveKeyframes,
   type SlideParticipant,
@@ -589,12 +593,20 @@ function resolveCounterpartNeighbor(
 function buildSlideLinkedUpdates(options: {
   counterparts: ResolvedSlideCounterparts | null
   clamped: number
+  /** The slid clip and the source frames it slips by, which the commit slips the counterpart by. */
+  slidItem: TimelineItem
+  slidItemSourceDelta: number
   fps: number
 }): PreviewItemUpdate[] {
-  const { counterparts, clamped, fps } = options
+  const { counterparts, clamped, slidItem, slidItemSourceDelta, fps } = options
   if (!counterparts) return []
   const { counterpart, left, right } = counterparts
-  const sourceDelta = computeSlideContinuitySourceDelta(counterpart, left, right, clamped, fps)
+  const sourceDelta = computeSlideCounterpartSourceDelta(
+    slidItem,
+    counterpart,
+    slidItemSourceDelta,
+    fps,
+  )
   const linkedPreviewUpdates: PreviewItemUpdate[] = [
     applySlidePreview(counterpart, clamped, sourceDelta),
   ]
@@ -637,6 +649,8 @@ export function useTimelineSlipSlide(
   const stateRef = useRef(state)
   stateRef.current = state
   const latestDeltaRef = useRef(0)
+  /** Generation of this hook's latest drag (`beginEditPreviewDrag`). */
+  const dragGenerationRef = useRef(0)
   const pendingStartCleanupRef = useRef<(() => void) | null>(null)
   const slideGestureContextRef = useRef<SlideGestureContext | null>(null)
 
@@ -767,6 +781,7 @@ export function useTimelineSlipSlide(
   const beginSlipSlideGesture = useCallback(
     (startX: number, mode: 'slip' | 'slide') => {
       commitPreviewFrameToCurrentFrame()
+      dragGenerationRef.current = beginEditPreviewDrag()
 
       const { leftNeighbor, rightNeighbor } = findNeighbors()
       const currentItem = getItemFromStore()
@@ -1300,9 +1315,24 @@ export function useTimelineSlipSlide(
           leftNeighborId,
           rightNeighborId,
         })
-        useLinkedEditPreviewStore
-          .getState()
-          .setUpdates(buildSlideLinkedUpdates({ counterparts, clamped, fps }))
+        const neighbour = (id: string | null) =>
+          id ? (slideContext?.itemsById.get(id) ?? allItems.find((i) => i.id === id) ?? null) : null
+        const slidItemSourceDelta = computeSlideContinuitySourceDelta(
+          storeItem,
+          neighbour(leftNeighborId),
+          neighbour(rightNeighborId),
+          clamped,
+          fps,
+        )
+        useLinkedEditPreviewStore.getState().setUpdates(
+          buildSlideLinkedUpdates({
+            counterparts,
+            clamped,
+            slidItem: storeItem,
+            slidItemSourceDelta,
+            fps,
+          }),
+        )
       }
     },
     [
@@ -1324,21 +1354,26 @@ export function useTimelineSlipSlide(
   const handleMouseUp = useCallback(() => {
     if (!stateRef.current.isActive) return
 
-    const { mode, leftNeighborId, rightNeighborId } = stateRef.current
+    const { mode } = stateRef.current
     const currentDelta = latestDeltaRef.current
-
-    try {
-      if (currentDelta !== 0) {
-        if (mode === 'slip') {
-          slipItem(item.id, currentDelta)
-        } else if (mode === 'slide') {
-          slideItem(item.id, currentDelta, leftNeighborId, rightNeighborId)
-        }
-      }
-    } finally {
+    const clearPreviews = () => {
       useSlipEditPreviewStore.getState().clearPreview()
       useSlideEditPreviewStore.getState().clearPreview()
       useLinkedEditPreviewStore.getState().clear()
+    }
+
+    // The session applies the edit asynchronously; the previews stay up until its result lands.
+    let pending: Promise<void> | undefined
+    try {
+      if (currentDelta !== 0) {
+        if (mode === 'slip') {
+          pending = slipItem(item.id, currentDelta)
+        } else if (mode === 'slide') {
+          pending = slideItem(item.id, currentDelta)
+        }
+      }
+    } finally {
+      clearEditPreviewsAfter(dragGenerationRef.current, pending, clearPreviews)
 
       setDragState(null)
 

@@ -1,0 +1,10 @@
+{
+  "editor": {
+    "sourceMonitor": {
+      "viewer": {
+        "unavailable": "原生视频播放不可用",
+        "openFailed": "无法打开此片段进行播放"
+      }
+    }
+  }
+}

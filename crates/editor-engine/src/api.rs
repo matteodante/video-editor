@@ -29,6 +29,7 @@ use crate::render_graph::{RenderGraphDiagnostics, TwoTierNodeCache};
 use crate::retime::RetimePasses;
 use crate::scene::{ClipStageProvider, FrameDrawer, VideoKit, place};
 use crate::video::Videos;
+use crate::viewer::{MediaViewerSpec, viewer_budget};
 use editor_gpu::viewport::FramePresenter;
 
 #[derive(Clone, Debug)]
@@ -557,6 +558,42 @@ impl EngineApi {
             *slot = playback.ram_cache_handle().map(|c| Arc::downgrade(&c));
         }
         Ok(playback)
+    }
+
+    /// Plays one media file on its own native playback (the Source Monitor and the trim monitors). It touches no
+    /// program state: the viewer gets its own small memory budget, and the export never reads its RAM cache.
+    pub fn spawn_media_viewer<P, F>(
+        gpu: Gpu,
+        spec: &MediaViewerSpec,
+        presenter: P,
+        color_spaces: Arc<ColorSpaceRegistry>,
+        stage_provider: Option<Arc<dyn ClipStageProvider>>,
+        on_frame: F,
+    ) -> Result<Playback<P>, String>
+    where
+        P: FramePresenter + Send + 'static,
+        P::Delivery: Send + 'static,
+        F: FnMut(Delivered<P::Delivery>) + Send + 'static,
+    {
+        let project = spec.project()?;
+        let budget = viewer_budget(MemoryBudget::for_gpu(&gpu));
+        Playback::spawn_media_viewer(
+            gpu,
+            ProjectSetup {
+                project,
+                files: spec.files(),
+                pictures: HashMap::new(),
+                size: Some(spec.render_size()),
+                stage_provider,
+                disk_cache: None,
+            },
+            presenter,
+            color_spaces,
+            budget,
+            spec.has_audio,
+            on_frame,
+        )
+        .map_err(|e| e.0)
     }
 
     pub fn export(

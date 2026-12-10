@@ -1,0 +1,8 @@
+{
+  "trimCommands": {
+    "rippleRefused": "リップルトリムを適用できませんでした",
+    "rollRefused": "ロールトリムを適用できませんでした",
+    "slipRefused": "スリップ編集を適用できませんでした",
+    "slideRefused": "スライド編集を適用できませんでした"
+  }
+}

@@ -7,12 +7,6 @@ import {
   useTransitionsStore,
 } from '@/features/preview/deps/timeline-store'
 import type { TimelineItem } from '@/types/timeline'
-import {
-  useRollingEditPreviewStore,
-  useRippleEditPreviewStore,
-  useSlipEditPreviewStore,
-  useSlideEditPreviewStore,
-} from '@/features/preview/deps/timeline-edit-preview'
 import { useSelectionStore } from '@/shared/state/selection'
 import {
   getProjectBrokenMediaIds,
@@ -64,12 +58,6 @@ export function usePreviewViewModel({
   const brokenMediaCount = useMediaLibraryStore(
     (s) => getProjectBrokenMediaIds(s.brokenMediaIds, s.mediaById).length,
   )
-  const hasRolling2Up = useRollingEditPreviewStore((s) =>
-    Boolean(s.trimmedItemId && s.neighborItemId && s.handle),
-  )
-  const hasRipple2Up = useRippleEditPreviewStore((s) => Boolean(s.trimmedItemId && s.handle))
-  const hasSlip4Up = useSlipEditPreviewStore((s) => Boolean(s.itemId))
-  const hasSlide4Up = useSlideEditPreviewStore((s) => Boolean(s.itemId))
   const isMaskEditingActive = useMaskEditorStore((s) => s.isEditing)
   const zoom = usePlaybackStore((s) => s.zoom)
   const useProxy = usePlaybackStore((s) => s.useProxy)
@@ -172,10 +160,6 @@ export function usePreviewViewModel({
     transitions,
     mediaById,
     brokenMediaCount,
-    hasRolling2Up,
-    hasRipple2Up,
-    hasSlip4Up,
-    hasSlide4Up,
     isMaskEditingActive,
     zoom,
     useProxy,

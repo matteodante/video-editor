@@ -810,6 +810,7 @@ fn make_delta(
         changes: vec![change],
         affected_item_ids,
         affected_frame_ranges: Vec::new(),
+        transition_breakages: Vec::new(),
     }
 }
 

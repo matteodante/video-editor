@@ -546,6 +546,87 @@ test('probe executes editor CLI probe and returns parsed JSON', async () => {
   }
 })
 
+test('run applies editorial insert/overwrite and ripple/roll/slip/slide edits as one revision each', async () => {
+  const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'editor-mcp-editorial-'))
+  try {
+    const projectPath = path.join(workDir, 'project.json')
+    await fs.writeFile(projectPath, JSON.stringify(makeBaseProject({ m0: '/tmp/clip.mp4' }), null, 2), 'utf8')
+    const res = await handleToolCall('run', {
+      projectPath,
+      baseRevision: 1,
+      label: 'editorial',
+      commands: [
+        {
+          op: 'overwriteEdit',
+          source: { mediaId: 'm0', kind: 'video', sourceIn: 0, sourceOut: 30, sourceFps: 30, sourceDuration: 150 },
+          recordIn: 150,
+          videoTrackId: 't0',
+          videoItemId: 'v1',
+        },
+        { op: 'rippleTrim', itemId: 'v0', edge: 'end', delta: -30 },
+        { op: 'rollTrim', leftItemId: 'v0', rightItemId: 'v1', delta: 10 },
+        { op: 'slipTrim', itemId: 'v1', delta: -5 },
+        { op: 'slideTrim', itemId: 'v1', delta: 4 },
+        {
+          op: 'insertEdit',
+          source: { mediaId: 'm0', kind: 'video', sourceIn: 60, sourceOut: 70, sourceFps: 30, sourceDuration: 150 },
+          recordIn: 50,
+          videoTrackId: 't0',
+          videoItemId: 'v2',
+          splitIds: { v0: 'v0-tail' },
+        },
+      ],
+    })
+    const payload = JSON.parse(res.content[0].text)
+    assert.equal(payload.revision, 7)
+    assert.deepEqual(
+      payload.deltas.map((d) => d.command),
+      ['overwriteEdit', 'rippleTrim', 'rollTrim', 'slipTrim', 'slideTrim', 'insertEdit'],
+    )
+    const saved = JSON.parse(await fs.readFile(projectPath, 'utf8'))
+    const spans = saved.timeline.items
+      .map((i) => [i.id, i.from, i.from + i.durationInFrames, i.sourceStart])
+      .sort((a, b) => a[1] - b[1])
+    // Ripple, roll and slide leave v0 at [0, 134) and v1 at [134, 154) with source
+    // start 5; the insert at 50 cuts v0 and pushes everything after it by 10 frames.
+    assert.deepEqual(spans, [
+      ['v0', 0, 50, 0],
+      ['v2', 50, 60, 60],
+      ['v0-tail', 60, 144, 50],
+      ['v1', 144, 164, 5],
+    ])
+
+    // A rejected edit keeps the file byte for byte.
+    const before = await fs.readFile(projectPath, 'utf8')
+    await assert.rejects(
+      handleToolCall('run', {
+        projectPath,
+        command: { op: 'rollTrim', leftItemId: 'v0', rightItemId: 'v1', delta: 1 },
+      }),
+    )
+    assert.equal(await fs.readFile(projectPath, 'utf8'), before)
+
+    // The engine keeps a new pair's link group on its audio item.
+    await handleToolCall('run', {
+      projectPath,
+      command: {
+        op: 'insertEdit',
+        source: { mediaId: 'm0', kind: 'video', sourceIn: 0, sourceOut: 30, sourceFps: 30, sourceDuration: 150, hasAudio: true },
+        recordIn: 200,
+        videoTrackId: 't0',
+        videoItemId: 'v3',
+        audioTrackId: 'a0',
+        audioItemId: 'a3',
+        linkedGroupId: 'pair-1',
+      },
+    })
+    const linked = JSON.parse(await fs.readFile(projectPath, 'utf8'))
+    assert.equal(linked.timeline.items.find((i) => i.id === 'a3').linkedGroupId, 'pair-1')
+  } finally {
+    await fs.rm(workDir, { recursive: true, force: true })
+  }
+})
+
 test('run executes typed Rust Session commands via editor apply, rejects stale baseRevision, rotates backups, and uses zero node:vm', async () => {
   const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'editor-mcp-rust-run-'))
   try {

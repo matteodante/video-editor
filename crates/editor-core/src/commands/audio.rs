@@ -630,6 +630,7 @@ pub(super) fn apply_inverse(
         changes: Vec::new(),
         affected_item_ids: Vec::new(),
         affected_frame_ranges: Vec::new(),
+        transition_breakages: Vec::new(),
     };
     match inv {
         InverseOp::RestoreMixer { buses, tracks } => {

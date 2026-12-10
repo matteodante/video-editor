@@ -23,6 +23,7 @@ interface StashedTimeline {
   markers: ProjectMarker[]
   inPoint: number | null
   outPoint: number | null
+  autoMark: InOutAutoMark
 }
 
 interface CompositionNavigationState {
@@ -44,7 +45,7 @@ import { useItemsStore } from './items-store'
 import { useTransitionsStore } from './transitions-store'
 import { useKeyframesStore } from './keyframes-store'
 import { useCompositionsStore } from './compositions-store'
-import { useMarkersStore } from './markers-store'
+import { useMarkersStore, type InOutAutoMark } from './markers-store'
 import { useTimelineSettingsStore } from './timeline-settings-store'
 import { useZoomStore } from './zoom-store'
 import { useSequencesStore, type SequenceViewState } from './sequences-store'
@@ -54,6 +55,16 @@ import { setActiveCompositionId } from './composition-navigation-active'
 
 const ROOT_HISTORY_CONTEXT = '__root__'
 let sessionContextSync: ((compositionId: string | null) => void) | null = null
+
+/**
+ * The automatic-mark flag of each composition left this session. A composition persists its In
+ * and Out but not which one the editor filled in, so the flag is kept here and applies again
+ * only while the composition still has the marks it was saved with.
+ */
+const compositionAutoMarks = new Map<
+  string,
+  { inPoint: number | null; outPoint: number | null; autoMark: InOutAutoMark }
+>()
 
 export function registerSessionContextSync(fn: (compositionId: string | null) => void): void {
   sessionContextSync = fn
@@ -103,6 +114,7 @@ function captureCurrentTimeline(compositionId: string | null): StashedTimeline {
     markers: markersState.markers,
     inPoint: markersState.inPoint,
     outPoint: markersState.outPoint,
+    autoMark: markersState.autoMark,
   }
 }
 
@@ -115,7 +127,7 @@ function restoreTimeline(stash: StashedTimeline) {
   usePlaybackStore.getState().setCurrentFrame(stash.currentFrame)
   usePlaybackStore.getState().setBusAudioEq(stash.busAudioEq)
   useMarkersStore.getState().setMarkers(stash.markers)
-  useMarkersStore.getState().setInOutPoints(stash.inPoint, stash.outPoint)
+  useMarkersStore.getState().setInOutPoints(stash.inPoint, stash.outPoint, stash.autoMark)
 }
 
 function saveCurrentToComposition(compositionId: string) {
@@ -140,6 +152,11 @@ function saveCurrentToComposition(compositionId: string) {
     inPoint: markersState.inPoint,
     outPoint: markersState.outPoint,
   })
+  compositionAutoMarks.set(compositionId, {
+    inPoint: markersState.inPoint,
+    outPoint: markersState.outPoint,
+    autoMark: markersState.autoMark,
+  })
 }
 
 function loadComposition(compositionId: string): boolean {
@@ -153,7 +170,14 @@ function loadComposition(compositionId: string): boolean {
   useSelectionStore.getState().clearSelection()
   usePlaybackStore.getState().setBusAudioEq(subComp.busAudioEq)
   useMarkersStore.getState().setMarkers(subComp.markers ?? [])
-  useMarkersStore.getState().setInOutPoints(subComp.inPoint ?? null, subComp.outPoint ?? null)
+  const inPoint = subComp.inPoint ?? null
+  const outPoint = subComp.outPoint ?? null
+  const remembered = compositionAutoMarks.get(compositionId)
+  const autoMark =
+    remembered && remembered.inPoint === inPoint && remembered.outPoint === outPoint
+      ? remembered.autoMark
+      : null
+  useMarkersStore.getState().setInOutPoints(inPoint, outPoint, autoMark)
   return true
 }
 

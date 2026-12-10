@@ -2,12 +2,22 @@ use std::path::PathBuf;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Request {
-    Play { from: usize },
+    Play {
+        from: usize,
+    },
     PlaySpan(Span),
     Stop,
     Seek(usize),
-    RamPreview { from: usize, end: Option<usize> },
+    RamPreview {
+        from: usize,
+        end: Option<usize>,
+    },
     Cached(PathBuf),
+    /// Plays backwards from `from` at `speed` (1, 2 or 4) frames per frame; the reverse audio clock paces it.
+    Reverse {
+        from: usize,
+        speed: u32,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -36,6 +46,8 @@ pub enum Action {
     Still(usize),
     RamPreview(usize),
     Ahead(usize),
+    /// Draw the frame under the reverse clock, or wait for it to move.
+    Reverse,
     Wait,
 }
 
@@ -55,6 +67,7 @@ enum Mode {
         end: Option<usize>,
     },
     Still(usize),
+    Reverse,
 }
 
 #[derive(Debug)]
@@ -99,6 +112,14 @@ impl Scheduler {
         matches!(self.mode, Mode::RamPreview { .. })
     }
 
+    pub fn is_reverse(&self) -> bool {
+        matches!(self.mode, Mode::Reverse)
+    }
+
+    pub fn frames(&self) -> usize {
+        self.frames
+    }
+
     pub fn submit(&mut self, request: Request) {
         self.ahead = None;
         self.mode = match request {
@@ -119,6 +140,7 @@ impl Scheduler {
                 self.cache = Some(path);
                 Mode::Cached { next: 0 }
             }
+            Request::Reverse { .. } => Mode::Reverse,
         };
     }
 
@@ -160,6 +182,7 @@ impl Scheduler {
                 self.ahead = (n + 1 < self.frames).then_some(n + 1);
                 Action::Still(n)
             }
+            Mode::Reverse => Action::Reverse,
             _ => match self.ahead {
                 Some(n) if idle => {
                     self.ahead = None;
@@ -217,6 +240,20 @@ mod tests {
             run(&mut s, 3),
             vec![Action::Play(1, 0), Action::Play(2, 1), Action::Wait]
         );
+    }
+
+    #[test]
+    fn a_reverse_play_asks_for_the_clock_until_another_request_replaces_it() {
+        let mut s = Scheduler::new(100);
+        s.submit(Request::Reverse { from: 40, speed: 2 });
+        assert!(s.is_reverse());
+        assert_eq!(run(&mut s, 3), vec![Action::Reverse; 3]);
+        s.submit(Request::Seek(10));
+        assert!(!s.is_reverse());
+        assert_eq!(s.next(false), Action::Still(10));
+        s.submit(Request::Reverse { from: 10, speed: 1 });
+        s.submit(Request::Stop);
+        assert_eq!(s.next(true), Action::Wait);
     }
 
     #[test]

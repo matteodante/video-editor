@@ -48,6 +48,7 @@ export interface HostBridge {
   readonly document: DocumentPush
   readonly session?: SessionBridge
   readonly viewports?: ViewportStreamBridge
+  readonly viewers?: MediaViewerBridge
   readonly engine?: EngineControl
   readonly scopes?: ScopeStream
   readonly workspace?: WorkspaceBridge
@@ -394,6 +395,60 @@ export interface AudioBridge {
   releaseMixerLive?(stripId: string): void
 }
 
+/** Keyed viewport streams that show one media file on their own native playback, independent of the program. */
+export type MediaViewerKey = Extract<ViewportKey, 'source' | 'trim-in' | 'trim-out'>
+
+export interface MediaViewerSpec {
+  readonly mediaId: string
+  /** Absolute path of the media file on disk. */
+  readonly path: string
+  /** Source frame count at `rate`. */
+  readonly frames: number
+  /** Source frame rate. */
+  readonly rate: { num: number; den: number }
+  /**
+   * Source picture size in pixels. Both 0 for audio-only media (with `hasAudio`): the viewer plays the sound and
+   * draws a cleared 2x2 picture per frame, which keeps the presenter's clock.
+   */
+  readonly width: number
+  readonly height: number
+  readonly hasAudio: boolean
+  /** Backing-pixel size the engine draws at (the monitor's fitted size, never above the source size). */
+  readonly renderWidth: number
+  readonly renderHeight: number
+}
+
+export interface MediaViewerInfo extends StreamInfo {
+  readonly viewportKey: MediaViewerKey
+  readonly mediaId: string
+  readonly generation: number
+  /** Engine-side open time: request received until the native playback is ready to draw. */
+  readonly openMs: number
+}
+
+export interface MediaViewerTelemetry extends AudioTelemetry {
+  /** True while reverse audio scrub is running; `frame` then follows the reverse audio clock. */
+  readonly reverse: boolean
+}
+
+export interface MediaViewerBridge {
+  open(key: MediaViewerKey, spec: MediaViewerSpec): Promise<MediaViewerInfo>
+  close(key: MediaViewerKey): Promise<void>
+  info(key: MediaViewerKey): Promise<MediaViewerInfo | null>
+  /** Forward playback; `options.rate` above 1 shuttles with varispeed audio. */
+  play(key: MediaViewerKey, from: number, options?: PlayOptions): void
+  /** Reverse shuttle from `from` at `speed` (1, 2 or 4 times real time) with reverse audio scrub. */
+  playReverse(key: MediaViewerKey, from: number, speed: number): void
+  stop(key: MediaViewerKey): void
+  seek(key: MediaViewerKey, frame: number): void
+  /** Warm the viewer's frame cache over `[from, end)` (trim edges, scrub windows). */
+  warm(key: MediaViewerKey, from: number, end: number): void
+  startAudio(key: MediaViewerKey, request: number, fromFrame?: number): Promise<void>
+  setMonitor(key: MediaViewerKey, volume: number, muted: boolean): void
+  telemetry(key: MediaViewerKey): Promise<MediaViewerTelemetry>
+  subscribe(key: MediaViewerKey, onFrame: (frame: EngineFrame) => void): () => void
+}
+
 export interface MediaWaveformResult {
   readonly peaks: Float32Array
   readonly duration: number
@@ -632,6 +687,11 @@ export interface DocumentPush {
 
 export interface Playback {
   play(from: number, options?: PlayOptions): void
+  /**
+   * Reverse shuttle from `from` at `speed` (1, 2 or 4 times real time) with reverse audio scrub. It ends by itself at
+   * frame 0, or on the next play, seek or stop.
+   */
+  playReverse?(from: number, speed: number): void
   stop(): void
   seek(frame: number): void
 }

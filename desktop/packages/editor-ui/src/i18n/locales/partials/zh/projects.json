@@ -432,6 +432,8 @@
           "clearInOut": "清除入点/出点",
           "insertEdit": "插入编辑",
           "overwriteEdit": "覆盖编辑",
+          "insertEditFitToFill": "插入编辑（适配填充）",
+          "overwriteEditFitToFill": "覆盖编辑（适配填充）",
           "saveProject": "保存项目",
           "exportVideo": "导出视频",
           "openSceneBrowser": "打开场景浏览器（搜索 AI 字幕）",

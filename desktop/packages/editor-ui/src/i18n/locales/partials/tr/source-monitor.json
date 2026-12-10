@@ -1,0 +1,10 @@
+{
+  "editor": {
+    "sourceMonitor": {
+      "viewer": {
+        "unavailable": "Yerel video oynatma kullanılamıyor",
+        "openFailed": "Bu klip oynatma için açılamadı"
+      }
+    }
+  }
+}

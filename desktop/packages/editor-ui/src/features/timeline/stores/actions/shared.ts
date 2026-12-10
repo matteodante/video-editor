@@ -1,5 +1,6 @@
+import type { SessionDelta } from '@editor/host-bridge'
 import type { TimelineItem, TimelineTrack } from '@/types/timeline'
-import type { Transition } from '@/types/transition'
+import type { Transition, TransitionBreakage } from '@/types/transition'
 import type { ItemKeyframes } from '@/types/keyframe'
 import { createLogger } from '@/shared/logging/logger'
 import { withPerfMeasure } from '@/shared/logging/perf-marks'
@@ -53,6 +54,29 @@ export function applyTransitionRepairs(
     emitDomainEvent('timeline.transitionBreakagesDetected', {
       breakages: [...broken],
     })
+  }
+}
+
+/**
+ * Shows the transitions a session edit removed, as `applyTransitionRepairs` reported its own:
+ * the reasons come from the edit's delta and each transition as it was from `before`, the
+ * transitions the timeline held when the edit was sent.
+ */
+export function reportSessionTransitionBreakages(
+  delta: SessionDelta,
+  before: readonly Transition[],
+): void {
+  const reported = delta.transitionBreakages ?? []
+  if (reported.length === 0) return
+  const byId = new Map(before.map((transition) => [transition.id, transition]))
+  const breakages: TransitionBreakage[] = reported.flatMap((breakage) => {
+    const transition = byId.get(breakage.transitionId)
+    return transition
+      ? [{ ...breakage, transition, affectedClipIds: [...breakage.affectedClipIds] }]
+      : []
+  })
+  if (breakages.length > 0) {
+    emitDomainEvent('timeline.transitionBreakagesDetected', { breakages })
   }
 }
 

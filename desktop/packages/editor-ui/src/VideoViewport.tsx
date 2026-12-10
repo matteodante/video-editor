@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import type { EngineFrame, HostBridge, StreamInfo } from '@editor/host-bridge'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { EngineFrame, HostBridge, MediaViewerKey, StreamInfo } from '@editor/host-bridge'
 import { subscribeNativeAudioTelemetry } from '@/shared/state/playback/store'
 import { presenterMain, type FromPresenter, type ToPresenter } from './viewport/presenter'
+import { resolveViewportStream } from './viewport/stream'
 
 export interface Presented {
   n: number
@@ -30,6 +31,12 @@ export interface VideoViewportProps {
   onRealtimeFallbehind?: (info: { request: number; frame: number; audioFrame: number; errFrames: number }) => void
   playbackRate?: number
   totalFrames?: number
+  /**
+   * Draw this keyed media viewer instead of the program: frames, stream info, audio start and the
+   * audio clock come from `host.viewers`. Mount after `viewers.open` resolves and key the component
+   * on the viewer's generation, because the stream info is read once at mount.
+   */
+  viewerKey?: MediaViewerKey
 }
 
 const PRESENTER = `(${presenterMain.toString()})(self)`
@@ -51,7 +58,14 @@ export function VideoViewport({
   onRealtimeFallbehind,
   playbackRate = 1,
   totalFrames,
+  viewerKey,
 }: VideoViewportProps) {
+  const stream = useMemo(() => resolveViewportStream(host, viewerKey), [host, viewerKey])
+  const emitPresenter = useCallback(
+    (event: string, data?: Record<string, unknown>, level?: 'info' | 'warn' | 'error') =>
+      host.diagnostics?.emit?.('presenter', event, viewerKey ? { ...data, viewportKey: viewerKey } : data, level),
+    [host, viewerKey],
+  )
   const holderRef = useRef<HTMLDivElement | null>(null)
   const presenter = useRef<Worker | null>(null)
   const playingRef = useRef(playing)
@@ -91,9 +105,9 @@ export function VideoViewport({
 
   useEffect(() => {
     syncPlaying(playing)
-    if (!playing || !host.audio) return
+    if (!playing || !stream.audio) return
     return subscribeNativeAudioTelemetry(
-      host.audio,
+      stream.audio,
       (t, atAbs) => {
         if (!t.playing) return
         send({
@@ -106,7 +120,7 @@ export function VideoViewport({
       },
       50,
     )
-  }, [playing, host, send, syncPlaying])
+  }, [playing, stream, send, syncPlaying])
 
   useEffect(() => {
     rateRef.current = playbackRate
@@ -185,21 +199,20 @@ export function VideoViewport({
       switch (m.type) {
         case 'ready':
           if (stopped) return
-          unsubscribe = host.frames.subscribe(onFrame)
-          host.diagnostics?.emit?.('presenter', 'ready')
+          unsubscribe = stream.subscribe(onFrame)
+          emitPresenter('ready')
           callbacks.current.onReady?.()
           break
         case 'presented':
           callbacks.current.onPresented?.({ n: m.n, revision: m.revision, request: m.request, at: page(m.atAbs), atRaw: page(m.atRawAbs), due: page(m.dueAbs), arrived: page(m.arrivedAbs) })
           break
         case 'start':
-          void host.engine?.startAudio?.(m.request, m.first)
-          host.diagnostics?.emit?.('presenter', 'start', { first: m.first, request: m.request, at: page(m.atAbs) })
+          stream.startAudio(m.request, m.first)
+          emitPresenter('start', { first: m.first, request: m.request, at: page(m.atAbs) })
           if (info) callbacks.current.onStart?.(page(m.atAbs), m.first, info)
           break
         case 'realtimeFallbehind':
-          host.diagnostics?.emit?.(
-            'presenter',
+          emitPresenter(
             'realtimeFallbehind',
             { request: m.request, frame: m.frame, audioFrame: m.audioFrame, errFrames: m.errFrames },
             'warn',
@@ -215,14 +228,14 @@ export function VideoViewport({
           callbacks.current.onSkipped?.(m.n)
           break
         case 'refit':
-          host.diagnostics?.emit?.('presenter', 'refit', { at: page(m.atAbs) }, 'warn')
+          emitPresenter('refit', { at: page(m.atAbs) }, 'warn')
           callbacks.current.onRefit?.(page(m.atAbs))
           break
         case 'diag':
-          host.diagnostics?.emit?.('presenter', m.event, m.data, m.level)
+          emitPresenter(m.event, m.data, m.level)
           break
         case 'error':
-          host.diagnostics?.emit?.('presenter', 'error', { message: m.message }, 'error')
+          emitPresenter('error', { message: m.message }, 'error')
           fail(m.message)
           break
         case 'captured': {
@@ -239,7 +252,7 @@ export function VideoViewport({
           worker.terminate()
           break
         case 'lost':
-          host.diagnostics?.emit?.('presenter', 'device_lost', { reason: m.reason, generation: presenterGeneration }, 'warn')
+          emitPresenter('device_lost', { reason: m.reason, generation: presenterGeneration }, 'warn')
           if (!stopped) setPresenterGeneration((g) => g + 1)
           break
       }
@@ -253,12 +266,12 @@ export function VideoViewport({
           worker.postMessage({ type: 'capture', id } satisfies ToPresenter)
         })
     }
-    host.frames
+    stream
       .info()
-      .then((stream) => {
+      .then((described) => {
         if (stopped) return
-        info = stream
-        worker.postMessage({ type: 'init', canvas: offscreen, info: { frames: stream.frames, rate: stream.rate, preroll: stream.preroll } } satisfies ToPresenter, [offscreen])
+        info = described
+        worker.postMessage({ type: 'init', canvas: offscreen, info: { frames: described.frames, rate: described.rate, preroll: described.preroll } } satisfies ToPresenter, [offscreen])
         lastSentPlayingRef.current = playingRef.current
         worker.postMessage({ type: 'playing', value: playingRef.current } satisfies ToPresenter)
         lastSentRateRef.current = rateRef.current
@@ -272,7 +285,7 @@ export function VideoViewport({
 
     return () => {
       stopped = true
-      host.diagnostics?.emit?.('presenter', 'unmount')
+      emitPresenter('unmount')
       unsubscribe?.()
       if (captureRef) captureRef.current = null
       for (const resolve of captures.values()) resolve(null)
@@ -290,7 +303,7 @@ export function VideoViewport({
       URL.revokeObjectURL(url)
       canvas.remove()
     }
-  }, [host, presenterGeneration])
+  }, [stream, emitPresenter, presenterGeneration])
 
   return <div ref={holderRef} style={{ width, height, display: 'block', background: '#000' }} />
 }

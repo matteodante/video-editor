@@ -4,7 +4,6 @@ import {
   expandItemIdsWithAttachedCaptions,
   expandSelectionWithLinkedItems,
   getLinkedItems,
-  getMatchingSynchronizedLinkedCounterpart,
   getSynchronizedLinkedCounterpartPair,
   getSynchronizedLinkedItems,
 } from '@/features/timeline/utils/linked-items'
@@ -55,20 +54,6 @@ export function getSynchronizedLinkedCounterpartPairForEdit(
   }
 
   return getSynchronizedLinkedCounterpartPair(items, leftId, rightId)
-}
-
-export function getMatchingSynchronizedLinkedCounterpartForEdit(
-  items: TimelineItem[],
-  itemId: string,
-  trackId: string,
-  type: TimelineItem['type'],
-  linkedSelectionEnabled: boolean,
-): TimelineItem | null {
-  if (!linkedSelectionEnabled) {
-    return null
-  }
-
-  return getMatchingSynchronizedLinkedCounterpart(items, itemId, trackId, type)
 }
 
 export function buildLinkedLeftShiftUpdates(

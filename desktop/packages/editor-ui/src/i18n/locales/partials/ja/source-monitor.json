@@ -1,0 +1,10 @@
+{
+  "editor": {
+    "sourceMonitor": {
+      "viewer": {
+        "unavailable": "ネイティブ動画再生は利用できません",
+        "openFailed": "このクリップを再生用に開けませんでした"
+      }
+    }
+  }
+}

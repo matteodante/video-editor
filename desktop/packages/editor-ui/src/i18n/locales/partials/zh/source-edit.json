@@ -1,0 +1,17 @@
+{
+  "sourceEdit": {
+    "toast": {
+      "noSource": "请先在源监视器中打开一个源",
+      "loadFailed": "无法加载源媒体",
+      "patchDisabled": "请先启用源的 V 和/或 A 目标轨道",
+      "audioPatchDisabled": "要编辑音频，请启用源的 A 目标轨道",
+      "videoPatchDisabled": "要编辑此源，请启用源的 V 目标轨道",
+      "noTargets": "无法确定源的目标轨道",
+      "lockedTarget": "目标轨道 {{name}} 已锁定",
+      "fitToFillNeedsRecordRange": "适配填充需要时间线的入点和出点",
+      "insertApplied": "已应用插入编辑",
+      "overwriteApplied": "已应用覆盖编辑",
+      "failed": "无法应用编辑"
+    }
+  }
+}
