@@ -3,6 +3,8 @@
     deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)
 )]
 
+mod captions;
+
 use editor_core::commands::{COMMAND_CATALOG, Command, SessionDelta, SessionError};
 use editor_core::lottie::LottieTiming;
 use editor_core::project::{Content, Project};
@@ -112,6 +114,46 @@ fn main() -> ExitCode {
         Some("loudness") if args.len() >= 2 => {
             loudness(Path::new(&args[1])).map_err(CliError::from)
         }
+        Some("transcribe") if args.len() >= 2 => {
+            match (flag("--models"), flag("--runtime"), flag("--out")) {
+                (Some(models), Some(runtime), Some(out)) => captions::transcribe(
+                    Path::new(&args[1]),
+                    Path::new(&models),
+                    Path::new(&runtime),
+                    &flag("--model").unwrap_or_else(|| "whisper-base".into()),
+                    flag("--language"),
+                    Path::new(&out),
+                )
+                .map_err(CliError::from),
+                _ => Err(CliError::from(
+                    "transcribe needs --models <dir> --runtime <onnxruntime library> --out <transcript.json>",
+                )),
+            }
+        }
+        Some("captions") if args.len() >= 2 => {
+            match (flag("--media-id"), flag("--transcript"), flag("--out")) {
+                (Some(media_id), Some(transcript), Some(out)) => captions::captions(
+                    Path::new(&args[1]),
+                    &media_id,
+                    Path::new(&transcript),
+                    flag("--format").as_deref(),
+                    Path::new(&out),
+                )
+                .map_err(CliError::from),
+                _ => Err(CliError::from(
+                    "captions needs --media-id <id> --transcript <transcript.json> --out <file.srt|.vtt|.ass>",
+                )),
+            }
+        }
+        Some("subtitles") if args.len() >= 2 => match flag("--out") {
+            Some(out) => captions::convert(
+                Path::new(&args[1]),
+                Path::new(&out),
+                flag("--format").as_deref(),
+            )
+            .map_err(CliError::from),
+            None => Err(CliError::from("subtitles needs --out <file.srt|.vtt|.ass>")),
+        },
         Some("audio-pcm") if args.len() >= 2 => match flag("--out") {
             Some(out) => {
                 audio_pcm(Path::new(&args[1]), &PathBuf::from(out)).map_err(CliError::from)
@@ -329,7 +371,7 @@ fn main() -> ExitCode {
     }
 }
 
-const USAGE: &str = "usage: editor catalog [--json]\n       editor apply <project.json> --command <json | @file | -> [--base-revision <n>] [--out <path>] [--in-place]\n       editor probe <file>\n       editor waveform <file> [--rate R]\n       editor audio-pcm <file> --out <file.f32>\n       editor loudness <file>\n       editor thumbnail <file> --at <seconds> --out <file.png> [--width W] [--height H]\n       editor filmstrip <file> --out-dir <dir> [--count N] [--width W] [--height H]\n       editor proxy <file> --out <file.mp4> [--max-width W] [--max-height H] [--bitrate BPS] [--gop G]\n       editor frame <file> --at <seconds> --out <file.png> [--assume-transfer bt709|srgb] [--reading scene]\n       editor render <project.json> --frame <n> --out <file.png> --media <id>=<file>...\n       editor export <project.json> --out <file> --media <id>=<file>... [--from <n>] [--to <n>] [--codec hevc_main10|h264|prores_422|prores_422_hq] [--audio-codec aac|pcm_s16le|pcm_s24le|none] [--bitrate <bps>] [--audio-bitrate <bps>] [--width W --height H] [--bits-per-pixel <b>] [--scale <1|0.666|0.5>]";
+const USAGE: &str = "usage: editor catalog [--json]\n       editor apply <project.json> --command <json | @file | -> [--base-revision <n>] [--out <path>] [--in-place]\n       editor probe <file>\n       editor waveform <file> [--rate R]\n       editor audio-pcm <file> --out <file.f32>\n       editor transcribe <media> --models <dir> --runtime <onnxruntime library> --out <transcript.json> [--model whisper-base] [--language en]\n       editor captions <project.json> --media-id <id> --transcript <transcript.json> --out <file.srt|.vtt|.ass> [--format srt|vtt|ass]\n       editor subtitles <file.srt|.vtt|.ass> --out <file.srt|.vtt|.ass> [--format srt|vtt|ass]\n       editor loudness <file>\n       editor thumbnail <file> --at <seconds> --out <file.png> [--width W] [--height H]\n       editor filmstrip <file> --out-dir <dir> [--count N] [--width W] [--height H]\n       editor proxy <file> --out <file.mp4> [--max-width W] [--max-height H] [--bitrate BPS] [--gop G]\n       editor frame <file> --at <seconds> --out <file.png> [--assume-transfer bt709|srgb] [--reading scene]\n       editor render <project.json> --frame <n> --out <file.png> --media <id>=<file>...\n       editor export <project.json> --out <file> --media <id>=<file>... [--from <n>] [--to <n>] [--codec hevc_main10|h264|prores_422|prores_422_hq] [--audio-codec aac|pcm_s16le|pcm_s24le|none] [--bitrate <bps>] [--audio-bitrate <bps>] [--width W --height H] [--bits-per-pixel <b>] [--scale <1|0.666|0.5>]";
 
 fn resolve_project_media(
     project_file: &Path,

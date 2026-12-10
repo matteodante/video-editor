@@ -133,18 +133,19 @@ pub fn to_core(speech: SpeechTranscript) -> Transcript {
 mod tests {
     use super::*;
 
-    /// Sockets open in this process (fstat over the descriptor table).
+    /// Sockets open in this process, from the descriptor table (`/dev/fd`).
     #[cfg(unix)]
     fn open_sockets() -> usize {
-        (0..4096)
-            .filter(|&fd| {
-                // SAFETY: fstat only writes into the zeroed struct; an invalid fd returns -1.
-                let mut st: libc::stat = unsafe { std::mem::zeroed() };
-                unsafe {
-                    libc::fstat(fd, &mut st) == 0 && (st.st_mode & libc::S_IFMT) == libc::S_IFSOCK
-                }
+        use std::os::unix::fs::FileTypeExt;
+        std::fs::read_dir("/dev/fd")
+            .map(|dir| {
+                dir.filter_map(Result::ok)
+                    .filter(|e| {
+                        std::fs::metadata(e.path()).is_ok_and(|m| m.file_type().is_socket())
+                    })
+                    .count()
             })
-            .count()
+            .unwrap_or(0)
     }
 
     #[test]
