@@ -17,7 +17,9 @@ use editor_engine::fonts::BundledFontBook;
 use editor_engine::text::{Drawn, Faces, face_for, paint};
 use editor_types::compose::{LayerPlacement, MaskSet};
 
-const FRAMES: [f64; 12] = [0.0, 2.0, 5.0, 9.0, 14.0, 22.0, 40.0, 60.0, 75.0, 82.0, 86.0, 89.0];
+const FRAMES: [f64; 12] = [
+    0.0, 2.0, 5.0, 9.0, 14.0, 22.0, 40.0, 60.0, 75.0, 82.0, 86.0, 89.0,
+];
 
 fn fnv1a(bytes: &[u8]) -> u64 {
     let mut h = 0xcbf2_9ce4_8422_2325u64;
@@ -101,12 +103,22 @@ fn plain() -> TextStyle {
 /// Inline spans: weight, italic, colour, letter-spacing and an own size per span.
 fn inline() -> TextStyle {
     let spans = vec![
-        span("Mixed ", font("Inter", 48.0, 400, false), 0.0, [255, 255, 255]),
+        span(
+            "Mixed ",
+            font("Inter", 48.0, 400, false),
+            0.0,
+            [255, 255, 255],
+        ),
         span("BOLD ", font("Inter", 48.0, 700, true), 2.0, [255, 0, 0]),
         Span {
             own_size: true,
             underline: true,
-            ..span("big words", font("Inter", 64.0, 500, false), 0.0, [0, 200, 255])
+            ..span(
+                "big words",
+                font("Inter", 64.0, 500, false),
+                0.0,
+                [0, 200, 255],
+            )
         },
     ];
     let mut s = style("Mixed BOLD big words", spans, true);
@@ -119,7 +131,12 @@ fn synthetic() -> TextStyle {
     let text = "Bold Bebas";
     let mut s = style(
         text,
-        vec![span(text, font("Bebas Neue", 56.0, 700, true), 0.0, [250, 250, 250])],
+        vec![span(
+            text,
+            font("Bebas Neue", 56.0, 700, true),
+            0.0,
+            [250, 250, 250],
+        )],
         false,
     );
     s.background = Some([20, 30, 40]);
@@ -133,7 +150,12 @@ fn spaced() -> TextStyle {
     let text = "fi ffl -> wave";
     let mut s = style(
         text,
-        vec![span(text, font("Inter", 40.0, 400, false), 6.0, [200, 255, 200])],
+        vec![span(
+            text,
+            font("Inter", 40.0, 400, false),
+            6.0,
+            [200, 255, 200],
+        )],
         false,
     );
     s.letter_spacing = 6.0;
@@ -270,7 +292,12 @@ fn cases() -> Vec<(String, u64)> {
         ("static/synthetic", synthetic(), (420.0, 140.0), false),
         ("static/spaced", spaced(), (600.0, 120.0), false),
         ("static/turned", plain(), (520.0, 260.0), true),
-        ("static/scaled", plain().scaled(2.0, 1.5), (1040.0, 520.0), false),
+        (
+            "static/scaled",
+            plain().scaled(2.0, 1.5),
+            (1040.0, 520.0),
+            false,
+        ),
     ];
     for (name, s, size, turned) in statics {
         out.push((name.to_owned(), digest(&s, size, turned, &[0.0], &faces)));
@@ -300,7 +327,11 @@ fn cases() -> Vec<(String, u64)> {
     let mut combined = plain();
     combined.motion = Some(TextMotionSpec {
         r#in: Some(effect(TextMotionPresetId::Rise, 1, None)),
-        out: Some(effect(TextMotionPresetId::BlurOut, 2, Some(TextMotionUnit::Word))),
+        out: Some(effect(
+            TextMotionPresetId::BlurOut,
+            2,
+            Some(TextMotionUnit::Word),
+        )),
         r#loop: Some(effect(TextMotionPresetId::Swing, 3, None)),
     });
     out.push((
@@ -327,7 +358,11 @@ fn presets_and_static_text_paint_exactly_as_before() {
             diffs.push(format!("{name}: 0x{d:016x} != 0x{want:016x}"));
         }
     }
-    assert!(diffs.is_empty(), "text paint changed:\n{}", diffs.join("\n"));
+    assert!(
+        diffs.is_empty(),
+        "text paint changed:\n{}",
+        diffs.join("\n")
+    );
 }
 
 const EXPECTED: [(&str, u64); 75] = [

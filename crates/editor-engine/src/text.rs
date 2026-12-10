@@ -4,16 +4,28 @@ use editor_core::text_motion::{
     GlyphMotionContext, GlyphMotionState, evaluate_glyph_motion, get_active_slot,
     segment_text_units,
 };
-use editor_text::Face;
+use editor_text::{Face, FaceChain, Script, ShapedLine, shape_line};
 use editor_types::text::{PathVerb, Shadow, TextDraw, TextPaint, TextShape};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, OnceLock};
 
 const ITALIC_SLANT: f64 = 0.25;
 
+/// Faces for the grapheme clusters a font cannot draw.
+pub trait Fallbacks: Send + Sync {
+    /// A face (with its synthetic bold for `font`'s weight) drawing the whole grapheme `cluster`, of `script`, which
+    /// `font`'s own face cannot draw. `context` is the text being shaped: kana or hangul in it pick a Japanese or
+    /// Korean face for Han.
+    fn fallback(&self, font: &Font, cluster: &str, script: Script, context: &str) -> Option<Drawn>;
+}
+
 pub trait FontBook {
     fn weights(&self, family: &str) -> Vec<u16>;
     fn face(&self, family: &str, weight: u16) -> Option<Arc<Face>>;
+    /// Where the faces this book gives find the clusters they lack; none, and they draw `.notdef`.
+    fn fallbacks(&self) -> Option<Arc<dyn Fallbacks>> {
+        None
+    }
 }
 
 pub fn chosen_weight(available: &[u16], asked: u16) -> Option<(u16, bool)> {
@@ -43,6 +55,8 @@ pub fn chosen_weight(available: &[u16], asked: u16) -> Option<(u16, bool)> {
 pub struct Drawn {
     pub face: Arc<Face>,
     pub bold: bool,
+    /// Faces for the clusters `face` lacks.
+    pub fallbacks: Option<Arc<dyn Fallbacks>>,
 }
 
 pub fn fake_bold_width(size: f64) -> f64 {
@@ -73,6 +87,7 @@ fn lookup_exact(book: &dyn FontBook, family: &str, requested_weight: u16) -> Opt
     Some(Drawn {
         face,
         bold: synthetic,
+        fallbacks: book.fallbacks(),
     })
 }
 
@@ -92,15 +107,75 @@ pub fn face_for(book: &dyn FontBook, font: &Font) -> Result<Drawn, String> {
     ))
 }
 
+/// The faces a text draws with: its own (index 0), then the fallbacks its clusters needed, each with its synthetic
+/// bold.
+pub struct Chain<'a> {
+    font: &'a Font,
+    context: &'a str,
+    faces: Vec<Drawn>,
+}
+
+impl<'a> Chain<'a> {
+    pub fn new(drawn: &Drawn, font: &'a Font, context: &'a str) -> Chain<'a> {
+        Chain {
+            font,
+            context,
+            faces: vec![drawn.clone()],
+        }
+    }
+
+    pub fn drawn(&self, index: usize) -> &Drawn {
+        &self.faces[index]
+    }
+}
+
+impl FaceChain for Chain<'_> {
+    fn face(&self, index: usize) -> &Face {
+        &self.faces[index].face
+    }
+
+    fn fallback(&mut self, cluster: &str, script: Script) -> Option<usize> {
+        let found =
+            self.faces[0]
+                .fallbacks
+                .as_ref()?
+                .fallback(self.font, cluster, script, self.context)?;
+        let known = self
+            .faces
+            .iter()
+            .position(|d| Arc::ptr_eq(&d.face, &found.face) && d.bold == found.bold);
+        Some(known.unwrap_or_else(|| {
+            self.faces.push(found);
+            self.faces.len() - 1
+        }))
+    }
+}
+
+/// `text` in `font` shaped as one line (BiDi, a face per grapheme cluster), with the faces it drew with. Measuring and
+/// painting both shape through here, so a text's measured width is the advance its glyphs are drawn with.
+pub fn shape_text<'a>(
+    drawn: &Drawn,
+    font: &'a Font,
+    text: &'a str,
+    letter_spacing: f64,
+) -> (ShapedLine, Chain<'a>) {
+    let mut chain = Chain::new(drawn, font, text);
+    let line = shape_line(text, font.size, letter_spacing, &mut chain);
+    (line, chain)
+}
+
+/// The width of `text` in `font` as [`shape_text`] lays it out.
+pub fn measure_text(drawn: &Drawn, font: &Font, text: &str, letter_spacing: f64) -> f64 {
+    shape_text(drawn, font, text, letter_spacing).0.width
+}
+
 pub struct Faces<'f> {
     pub by_font: &'f dyn Fn(&Font) -> Option<Drawn>,
 }
 
 impl Measurer for Faces<'_> {
     fn measure(&self, font: &Font, text: &str, letter_spacing: f64) -> f64 {
-        (self.by_font)(font).map_or(f64::NAN, |d| {
-            d.face.measure(text, font.size, letter_spacing)
-        })
+        (self.by_font)(font).map_or(f64::NAN, |d| measure_text(&d, font, text, letter_spacing))
     }
 
     fn metrics(&self, font: &Font) -> (f64, f64) {
@@ -158,31 +233,117 @@ fn colour([r, g, b]: [u8; 3], opacity: f64) -> [f32; 4] {
     [c(r), c(g), c(b), opacity as f32]
 }
 
-fn outline_text(
+/// A text's glyphs as drawn: outlines grouped by synthetic bold (the text's own face's group first, there even when
+/// empty, then a group for each other bold width a fallback face needs), and colour glyphs as shapes of their own.
+struct Ink {
+    fills: Vec<(Option<f64>, Vec<PathVerb>)>,
+    colored: Vec<TextShape>,
+}
+
+impl Ink {
+    /// Every outline, for the stroke.
+    fn outlines(&self) -> Vec<PathVerb> {
+        match self.fills.as_slice() {
+            [(_, verbs)] => verbs.clone(),
+            groups => groups.iter().flat_map(|(_, v)| v.iter().copied()).collect(),
+        }
+    }
+
+    fn fill_shapes(self) -> (Vec<TextShape>, Vec<TextShape>) {
+        let fills = self
+            .fills
+            .into_iter()
+            .enumerate()
+            .filter(|(i, (_, verbs))| *i == 0 || !verbs.is_empty())
+            .map(|(_, (bold, path))| match bold {
+                Some(width) => TextShape::Bold {
+                    path,
+                    width: width as f32,
+                },
+                None => TextShape::Fill(path),
+            })
+            .collect();
+        (fills, self.colored)
+    }
+}
+
+/// The colour glyph (`COLR`, else a colour bitmap) of `glyph`, placed as [`Face::outline`] places an outline.
+fn colour_glyph(
     face: &Face,
+    glyph: u32,
+    size: f64,
+    origin: (f64, f64),
+    shape: [f64; 4],
+    foreground: [f32; 4],
+) -> Option<TextShape> {
+    if let Some(ops) = face.color_glyph(glyph, size, origin, shape, foreground) {
+        return Some(TextShape::Color(ops));
+    }
+    face.bitmap_glyph(glyph, size, origin, shape)
+        .map(|(image, transform)| TextShape::Image { image, transform })
+}
+
+/// The pen position and glyph shape (slant, then the layer's turn) of a glyph at `(lx, ly)`.
+fn glyph_place(
+    (lx, ly): (f64, f64),
+    slant: f64,
+    turn_mat: Option<[f64; 6]>,
+) -> ((f64, f64), [f64; 4]) {
+    match turn_mat {
+        None => ((lx, ly), [1.0, 0.0, -slant, 1.0]),
+        Some([a, b, c, d, e, f]) => (
+            (a * lx + c * ly + e, b * lx + d * ly + f),
+            [a, b, c - a * slant, d - b * slant],
+        ),
+    }
+}
+
+/// `text` shaped and drawn from `(from, y)`: each run in its face, outlines slanted for italic and turned with the
+/// layer, colour glyphs in `foreground` (straight RGBA) where a palette asks for the text's colour.
+#[allow(clippy::too_many_arguments)]
+fn ink_text(
+    drawn: &Drawn,
     font: &Font,
     letter_spacing: f64,
     text: &str,
     from: f64,
     y: f64,
     turn_mat: Option<[f64; 6]>,
-) -> Vec<PathVerb> {
+    foreground: [f32; 4],
+) -> Ink {
     let slant = if font.italic { ITALIC_SLANT } else { 0.0 };
-    let mut out = Vec::new();
-    for g in face.glyphs(text, font.size, letter_spacing) {
-        let (lx, ly) = (from + g.x, y + g.y);
-        match turn_mat {
-            None => face.outline(g.id, font.size, (lx, ly), [1.0, 0.0, -slant, 1.0], &mut out),
-            Some([a, b, c, d, e, f]) => face.outline(
-                g.id,
-                font.size,
-                (a * lx + c * ly + e, b * lx + d * ly + f),
-                [a, b, c - a * slant, d - b * slant],
-                &mut out,
-            ),
+    let bold_of = |d: &Drawn| d.bold.then(|| fake_bold_width(font.size));
+    let mut fills = vec![(bold_of(drawn), Vec::new())];
+    let mut colored = Vec::new();
+    let (line, chain) = shape_text(drawn, font, text, letter_spacing);
+    for run in &line.runs {
+        let run_face = chain.drawn(run.face);
+        let bold = bold_of(run_face);
+        let group = fills
+            .iter()
+            .position(|(b, _)| *b == bold)
+            .unwrap_or_else(|| {
+                fills.push((bold, Vec::new()));
+                fills.len() - 1
+            });
+        let face = &run_face.face;
+        let colour_face = face.has_color_glyphs();
+        for g in &run.glyphs {
+            let (origin, shape) = glyph_place((from + g.x, y + g.y), slant, turn_mat);
+            if colour_face
+                && let Some(shape) = colour_glyph(face, g.id, font.size, origin, shape, foreground)
+            {
+                colored.push(shape);
+                continue;
+            }
+            face.outline(g.id, font.size, origin, shape, &mut fills[group].1);
         }
     }
-    out
+    Ink { fills, colored }
+}
+
+fn opaque([r, g, b]: [u8; 3]) -> [f32; 4] {
+    colour([r, g, b], 1.0)
 }
 
 pub fn paint(
@@ -295,36 +456,32 @@ pub fn paint(
                     line.font.family, line.font.weight
                 )
             })?;
-            let bold = drawn.bold.then(|| fake_bold_width(line.font.size));
-            let glyphs = outline_text(
-                &drawn.face,
+            let ink = ink_text(
+                &drawn,
                 &line.font,
                 line.letter_spacing,
                 &line.text,
                 x,
                 y,
                 turn_mat,
+                opaque(line.color),
             );
             if let Some((width, c)) = style.stroke {
                 push(
                     &mut shadow_draws,
                     &mut ink_draws,
                     TextShape::Stroke {
-                        path: glyphs.clone(),
+                        path: ink.outlines(),
                         width: (width * 2.0) as f32,
                     },
                     colour(c, frame.opacity),
                 );
             }
             let fill = colour(line.color, frame.opacity);
-            let shape = match bold {
-                Some(width) => TextShape::Bold {
-                    path: glyphs,
-                    width: width as f32,
-                },
-                None => TextShape::Fill(glyphs),
-            };
-            push(&mut shadow_draws, &mut ink_draws, shape, fill);
+            let (fills, colored) = ink.fill_shapes();
+            for shape in fills.into_iter().chain(colored) {
+                push(&mut shadow_draws, &mut ink_draws, shape, fill);
+            }
             if line.underline {
                 push_underline(
                     &mut shadow_draws,
@@ -345,27 +502,28 @@ pub fn paint(
                         run.font.family, run.font.weight
                     )
                 })?;
-                let bold = drawn.bold.then(|| fake_bold_width(run.font.size));
-                let glyphs = outline_text(
-                    &drawn.face,
+                let ink = ink_text(
+                    &drawn,
                     &run.font,
                     run.letter_spacing,
                     &run.text,
                     x + run.offset_x,
                     y,
                     turn_mat,
+                    opaque(run.color),
                 );
-                prepared.push((run, glyphs, bold));
+                prepared.push((run, ink));
             }
             if let Some((width, c)) = style.stroke {
                 let stroke_color = colour(c, frame.opacity);
-                for (_, glyphs, _) in &prepared {
-                    if !glyphs.is_empty() {
+                for (_, ink) in &prepared {
+                    let outlines = ink.outlines();
+                    if !outlines.is_empty() {
                         push(
                             &mut shadow_draws,
                             &mut ink_draws,
                             TextShape::Stroke {
-                                path: glyphs.clone(),
+                                path: outlines,
                                 width: (width * 2.0) as f32,
                             },
                             stroke_color,
@@ -373,16 +531,12 @@ pub fn paint(
                     }
                 }
             }
-            for (run, glyphs, bold) in prepared {
+            for (run, ink) in prepared {
                 let fill = colour(run.color, frame.opacity);
-                let shape = match bold {
-                    Some(width) => TextShape::Bold {
-                        path: glyphs,
-                        width: width as f32,
-                    },
-                    None => TextShape::Fill(glyphs),
-                };
-                push(&mut shadow_draws, &mut ink_draws, shape, fill);
+                let (fills, colored) = ink.fill_shapes();
+                for shape in fills.into_iter().chain(colored) {
+                    push(&mut shadow_draws, &mut ink_draws, shape, fill);
+                }
                 if run.underline {
                     push_underline(
                         &mut shadow_draws,
@@ -515,6 +669,123 @@ fn verbs_center_x(verbs: &[PathVerb]) -> Option<f64> {
         }
     }
     lo.is_finite().then_some((lo + hi) * 0.5)
+}
+
+/// A glyph as text motion moves it: the face (in the shaping's chain) drawing it, its pen position from the
+/// segment's start, the index of the character (in the segment) whose motion unit moves it, and the centre it turns
+/// and scales about where its advance gives one.
+struct MotionGlyph {
+    face: usize,
+    id: u32,
+    x: f64,
+    y: f64,
+    char_index: usize,
+    center: Option<f64>,
+}
+
+/// The glyphs of a shaped segment for text motion. A segment its own face draws left to right alone keeps the glyph
+/// to character mapping by measured prefix and the centre from the next glyph's position; any other maps each glyph
+/// to its grapheme cluster, whose advance gives the centre.
+fn motion_glyphs(
+    shaped: &ShapedLine,
+    drawn: &Drawn,
+    font: &Font,
+    text: &str,
+    letter_spacing: f64,
+    seg_x: f64,
+) -> Vec<MotionGlyph> {
+    if let [run] = shaped.runs.as_slice()
+        && run.face == 0
+        && !run.rtl
+    {
+        let glyphs: Vec<editor_text::Glyph> = run
+            .glyphs
+            .iter()
+            .map(|g| editor_text::Glyph {
+                id: g.id,
+                x: g.x,
+                y: g.y,
+            })
+            .collect();
+        let char_map = map_glyph_clusters(&drawn.face, text, font.size, letter_spacing, &glyphs);
+        return glyphs
+            .iter()
+            .enumerate()
+            .map(|(gi, g)| {
+                let next_x = glyphs.get(gi + 1).map_or(shaped.width, |ng| ng.x);
+                let adv = next_x - g.x - letter_spacing;
+                MotionGlyph {
+                    face: 0,
+                    id: g.id,
+                    x: g.x,
+                    y: g.y,
+                    char_index: char_map[gi],
+                    center: (adv > 0.0).then(|| seg_x + g.x + adv / 2.0),
+                }
+            })
+            .collect();
+    }
+    let clusters = shaped.clusters();
+    let mut out = Vec::new();
+    for run in &shaped.runs {
+        for g in &run.glyphs {
+            let center = clusters
+                .binary_search_by_key(&g.cluster, |c| c.range.start)
+                .ok()
+                .and_then(|i| {
+                    let c = &clusters[i];
+                    let chars = text[c.range.clone()].chars().count() as f64;
+                    let adv = c.x1 - c.x0 - letter_spacing * chars;
+                    (adv > 0.0).then(|| seg_x + c.x0 + adv / 2.0)
+                });
+            out.push(MotionGlyph {
+                face: run.face,
+                id: g.id,
+                x: g.x,
+                y: g.y,
+                char_index: text[..g.cluster].chars().count(),
+                center,
+            });
+        }
+    }
+    out
+}
+
+/// The map a glyph's motion and the layer's turn put it through (`x' = a·x + c·y + e`): scaled and rotated about
+/// `(cx, cy)` and moved, as [`transform_motion_verbs`] moves outline points, then turned.
+fn motion_affine(
+    motion: Option<GlyphMotionState>,
+    cx: f64,
+    cy: f64,
+    turn: Option<[f64; 6]>,
+) -> [f64; 6] {
+    let moved = motion.map_or([1.0, 0.0, 0.0, 1.0, 0.0, 0.0], |m| {
+        let (sin, cos) = if m.rotation != 0.0 {
+            m.rotation.sin_cos()
+        } else {
+            (0.0, 1.0)
+        };
+        let (a, b, c, d) = (m.scale * cos, m.scale * sin, -m.scale * sin, m.scale * cos);
+        [
+            a,
+            b,
+            c,
+            d,
+            cx + m.dx - (a * cx + c * cy),
+            cy + m.dy - (b * cx + d * cy),
+        ]
+    });
+    let Some(t) = turn else {
+        return moved;
+    };
+    [
+        t[0] * moved[0] + t[2] * moved[1],
+        t[1] * moved[0] + t[3] * moved[1],
+        t[0] * moved[2] + t[2] * moved[3],
+        t[1] * moved[2] + t[3] * moved[3],
+        t[0] * moved[4] + t[2] * moved[5] + t[4],
+        t[1] * moved[4] + t[3] * moved[5] + t[5],
+    ]
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -651,25 +922,33 @@ fn paint_with_motion(
             }
             let drawn = faces(font)
                 .ok_or_else(|| format!("the font {} {} is not loaded", font.family, font.weight))?;
-            let face = drawn.face;
-            let bold = drawn.bold.then(|| fake_bold_width(font.size));
             let slant = if font.italic { ITALIC_SLANT } else { 0.0 };
-            let glyphs = face.glyphs(seg_text, font.size, letter_spacing);
-            let seg_total_w = face.measure(seg_text, font.size, letter_spacing);
-            let char_map = map_glyph_clusters(&face, seg_text, font.size, letter_spacing, &glyphs);
-            for (gi, g) in glyphs.iter().enumerate() {
+            let (shaped, chain) = shape_text(&drawn, font, seg_text, letter_spacing);
+            let foreground = opaque(fill_rgb);
+            for p in motion_glyphs(&shaped, &drawn, font, seg_text, letter_spacing, seg_x) {
+                let run_face = chain.drawn(p.face);
+                let face = &run_face.face;
+                let bold = run_face.bold.then(|| fake_bold_width(font.size));
+                let origin = (seg_x + p.x, baseline + p.y);
+                let is_colour = face.has_color_glyphs()
+                    && (face.has_color_glyph(p.id)
+                        || face
+                            .bitmap_glyph(p.id, font.size, origin, [1.0, 0.0, 0.0, 1.0])
+                            .is_some());
                 let mut raw_verbs = Vec::new();
-                face.outline(
-                    g.id,
-                    font.size,
-                    (seg_x + g.x, baseline + g.y),
-                    [1.0, 0.0, -slant, 1.0],
-                    &mut raw_verbs,
-                );
-                if raw_verbs.is_empty() {
-                    continue;
+                if !is_colour {
+                    face.outline(
+                        p.id,
+                        font.size,
+                        origin,
+                        [1.0, 0.0, -slant, 1.0],
+                        &mut raw_verbs,
+                    );
+                    if raw_verbs.is_empty() {
+                        continue;
+                    }
                 }
-                let char_idx = char_offset + char_map[gi];
+                let char_idx = char_offset + p.char_index;
                 let unit_idx = line_units.and_then(|u| u.get(char_idx).copied().flatten());
                 let gm = eval_unit(unit_idx, font.size);
                 let alpha = gm.map_or(1.0, |m| m.alpha);
@@ -677,16 +956,49 @@ fn paint_with_motion(
                 if alpha <= 0.0 || scale <= 0.0 {
                     continue;
                 }
-                let next_x = glyphs.get(gi + 1).map_or(seg_total_w, |ng| ng.x);
-                let adv = next_x - g.x - letter_spacing;
-                let cx = if adv > 0.0 {
-                    seg_x + g.x + adv / 2.0
-                } else {
-                    verbs_center_x(&raw_verbs).unwrap_or(seg_x + g.x)
-                };
+                let cx = p
+                    .center
+                    .unwrap_or_else(|| verbs_center_x(&raw_verbs).unwrap_or(seg_x + p.x));
                 let cy = baseline - font.size * 0.3;
-                let verbs = transform_motion_verbs(raw_verbs, cx, cy, gm, turn_mat);
                 let soften = gm.map_or(0.0, |m| m.soften);
+                if is_colour {
+                    let m = motion_affine(gm, cx, cy, turn_mat);
+                    let at =
+                        |x: f64, y: f64| (m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]);
+                    let shape = [m[0], m[1], m[2] - m[0] * slant, m[3] - m[1] * slant];
+                    if let Some(shape) = colour_glyph(
+                        face,
+                        p.id,
+                        font.size,
+                        at(origin.0, origin.1),
+                        shape,
+                        foreground,
+                    ) {
+                        // a softened colour glyph keeps its colours, blurred as a group
+                        let shape = if soften > 0.05 {
+                            TextShape::Blur {
+                                radius: (soften * 2.0) as f32,
+                                draws: vec![TextDraw {
+                                    shape,
+                                    color: foreground,
+                                    shadow: None,
+                                }],
+                            }
+                        } else {
+                            shape
+                        };
+                        push_glyph(
+                            &mut shadow_draws,
+                            &mut ink_draws,
+                            shape,
+                            fill_rgb,
+                            alpha,
+                            0.0,
+                        );
+                    }
+                    continue;
+                }
+                let verbs = transform_motion_verbs(raw_verbs, cx, cy, gm, turn_mat);
                 if let Some((sw, sc)) = style.stroke {
                     let scaled_sw = sw * 2.0 * scale;
                     if scaled_sw > 0.0 {
