@@ -34,6 +34,8 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `crates/editor-core/src/expression/` | `v2` | the After Effects expression language: lexer, parser, interpreter, builtins (`wiggle`, `loopOut`, `valueAtTime`, `sourceRectAtTime`, `toComp`, ...), units, behaviour tests |
 | `crates/editor-core/src/expression/legacy.rs` | `freecut` | `studio/src/features/keyframes/utils/property-expression.ts` (the expression language saved projects keep until edited): FreeCut's |
 | `crates/editor-core/src/template.rs` | `v2` | Motion Graphics Templates: promoted controls, instance expansion, packages |
+| `crates/editor-core/tests/expression_harness/` | `v2` | stub expression host shared by the fuzz replay test and the `expression_parser` fuzz target |
+| `crates/editor-core/tests/expression_fuzz_replay.rs` | `v2` | replays the expression fuzz path over seeds and hostile inputs |
 | `crates/editor-core/src/graph.rs` | `freecut` | `studio/src/features/keyframes/utils/animated-transform-resolver.ts` (links and expressions), `shared/utils/transform-parenting.ts`, `runtime/composition-runtime/utils/frame-scene.ts` (`resolveItemTransformAtFrame`): FreeCut's, extended in v2 with expressions on every property, Expression Controls and the expression host |
 | `crates/editor-core/src/preview.rs` | `freecut` | `studio/src/features/preview/utils/preview-render-size.ts` (`getRealtimePreviewRenderSize`, FreeCut's), with 0.1.11's `scalePreviewRenderSize` (`studio/src/studio/preview/quality.ts`) |
 | `crates/editor-core/src/pin.rs` | `freecut` | `studio/src/runtime/composition-runtime/utils/corner-pin.ts` (the pin's sizing, homography and mesh): FreeCut's, unchanged by DroneClean |
@@ -114,4 +116,6 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `desktop/packages/editor-ui/src/studio/` | `0.1.11` | DroneClean Studio 0.1.11's generic core modules (`agent`, `beats`, `color`, `desktop`, `export`, `export-file`, `feature-switches.ts`, `fonts`, `licenses`, `looks`, `motion-blur`, `presets/{batch-update,drone-model}`, `preview`, `sdk`, `smooth-edit`, `speed`, `subclips`, `time`, `transcription`), `AGPL-3.0-or-later` / Commercial in v2 |
 | `scripts/` | `v2` | |
 | `fuzz/` | `v2` | `cargo-fuzz` targets for `2.1` project JSON and parsers |
+| `fuzz/fuzz_targets/expression_parser.rs` | `v2` | `cargo-fuzz` target compiling and evaluating After Effects expressions |
+| `fuzz/seeds/` | `v2` | seed inputs for the `cargo-fuzz` targets |
 | `xtask/` | `v2` | standalone repo workspace checks |

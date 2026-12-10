@@ -49,6 +49,7 @@ name = "editor-fuzz"
 version = "0.0.0"
 dependencies = [
  "editor-core",
+ "editor-types",
  "libfuzzer-sys",
 ]
 

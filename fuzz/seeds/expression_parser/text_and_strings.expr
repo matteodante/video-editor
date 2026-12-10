@@ -1,0 +1,4 @@
+var t = thisComp.layer("Title").text.sourceText.value;
+var words = t.split(" ");
+var label = words.map(function (w) { return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase(); }).join("-");
+label.length > 5 ? label.indexOf("Text") + ease(time, 0, 1, 0, 360) : easeIn(time, 0, 1, 0, 180)

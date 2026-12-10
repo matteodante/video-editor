@@ -1,0 +1,2 @@
+seedRandom(index, false);
+wiggle(effect("Slider Control")("Slider") / 10, 30, 3, 0.5, time)

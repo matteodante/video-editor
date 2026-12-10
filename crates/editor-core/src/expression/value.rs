@@ -200,6 +200,18 @@ impl<'s> Heap<'s> {
             .map(|(_, v)| *v)
     }
 
+    /// What finding `key` among object `h`'s entries reads, in operations: one per 16 entries
+    /// passed, and one per 16 bytes compared (entries as long as `key` compare byte by byte).
+    pub fn key_cost(&self, h: u32, key: &str) -> u64 {
+        let entries = self.object(h);
+        let compared = entries
+            .iter()
+            .filter(|(k, _)| self.text(*k).len() == key.len())
+            .count()
+            .saturating_mul(key.len());
+        (entries.len().saturating_add(compared) / 16) as u64
+    }
+
     pub fn set_key(&mut self, h: u32, key: Str<'s>, value: Value<'s>) {
         let name = self.text(key);
         let found = self

@@ -3,8 +3,12 @@
 //!
 //! Bounds: every node and loop iteration spends one operation (charged to the host in batches of
 //! [`BATCH`]), allocations spend one per element, and running out is an uncatchable RangeError
-//! at the node that ran out. Native recursion is capped by [`MAX_NATIVE_DEPTH`] and user calls by
-//! [`MAX_CALL_DEPTH`]; both give an uncatchable RangeError.
+//! at the node that ran out. Work that grows with a value spends with it too, so the budget bounds
+//! time and not only steps: reading a string operand (comparing it, converting it to a number,
+//! taking its `length`) spends one operation per 16 bytes ([`Eval::read_str`]), and looking a key
+//! up in an object one per 16 entries and bytes compared ([`Heap::key_cost`]). Native recursion is
+//! capped by [`MAX_NATIVE_DEPTH`] and user calls by [`MAX_CALL_DEPTH`]; both give an uncatchable
+//! RangeError.
 
 use std::rc::Rc;
 
@@ -239,6 +243,18 @@ impl<'s, 'h> Eval<'s, 'h> {
             self.flush(span)
         } else {
             Ok(())
+        }
+    }
+
+    /// Spends for reading all of `v` when it is a string: one operation per 16 bytes, as building
+    /// it cost, so an operation repeated on one long string stays within the budget.
+    pub fn read_str(&mut self, v: Value<'s>, span: Span) -> R<'s, ()> {
+        match v {
+            Value::Str(s) => {
+                let bytes = self.heap.text(s).len() as u64;
+                self.spend(bytes / 16, span)
+            }
+            _ => Ok(()),
         }
     }
 
@@ -600,6 +616,7 @@ impl<'s, 'h> Eval<'s, 'h> {
             if let Some(test) = &case.test {
                 let v = self.expr(test)?;
                 let v = self.prim(v, test.span)?;
+                self.read_str(v, test.span)?;
                 if self.strict_eq(d, v) {
                     start = Some(i);
                     break;
@@ -943,6 +960,7 @@ impl<'s, 'h> Eval<'s, 'h> {
         };
         for (key, node) in props {
             let v = self.expr(node)?;
+            self.spend(self.heap.key_cost(h, key), span)?;
             self.heap.set_key(h, Str::Lit(key), v);
         }
         Ok(Value::Object(h))
@@ -969,6 +987,9 @@ impl<'s, 'h> Eval<'s, 'h> {
             return Ok(Value::lit(v.type_of()));
         }
         let v = self.prim(v, operand.span)?;
+        if matches!(op, UnaryOp::Neg | UnaryOp::Plus | UnaryOp::BitNot) {
+            self.read_str(v, operand.span)?;
+        }
         Ok(match op {
             UnaryOp::Not => Value::Bool(!truthy(&self.heap, v)),
             UnaryOp::Neg => match v {
@@ -1100,6 +1121,7 @@ impl<'s, 'h> Eval<'s, 'h> {
             Expr::Ident(id) => {
                 let cur = self.read_ident(id, target.span)?;
                 let cur = self.prim(cur, span)?;
+                self.read_str(cur, span)?;
                 let n = to_number(&self.heap, cur);
                 self.write_ident(id, Value::Num(n + delta), target.span)?;
                 (n, n + delta)
@@ -1108,6 +1130,7 @@ impl<'s, 'h> Eval<'s, 'h> {
                 let o = self.expr(object)?;
                 let cur = self.get_member(o, *atom, name, span)?;
                 let cur = self.prim(cur, span)?;
+                self.read_str(cur, span)?;
                 let n = to_number(&self.heap, cur);
                 self.set_key(o, Str::Lit(name), Value::Num(n + delta), span)?;
                 (n, n + delta)
@@ -1117,6 +1140,7 @@ impl<'s, 'h> Eval<'s, 'h> {
                 let k = self.expr(index)?;
                 let cur = self.get_index(o, k, span)?;
                 let cur = self.prim(cur, span)?;
+                self.read_str(cur, span)?;
                 let n = to_number(&self.heap, cur);
                 self.set_index(o, k, Value::Num(n + delta), span)?;
                 (n, n + delta)
@@ -1147,13 +1171,17 @@ impl<'s, 'h> Eval<'s, 'h> {
                 ),
                 span,
             )),
-            Value::Object(h) => Ok(self.heap.get_key(h, name).unwrap_or(Value::Undefined)),
+            Value::Object(h) => {
+                self.spend(self.heap.key_cost(h, name), span)?;
+                Ok(self.heap.get_key(h, name).unwrap_or(Value::Undefined))
+            }
             Value::Array(h) => Ok(if atom == Some(Atom::Length) {
                 Value::Num(self.heap.array(h).len() as f64)
             } else {
                 Value::Undefined
             }),
             Value::Str(s) => Ok(if atom == Some(Atom::Length) {
+                self.read_str(o, span)?;
                 Value::Num(utf16_len(self.heap.text(s)) as f64)
             } else {
                 Value::Undefined
@@ -1180,6 +1208,7 @@ impl<'s, 'h> Eval<'s, 'h> {
 
     pub fn get_index(&mut self, o: Value<'s>, k: Value<'s>, span: Span) -> R<'s, Value<'s>> {
         let k = self.prim(k, span)?;
+        self.read_str(k, span)?;
         match (o, k) {
             (Value::Array(h), Value::Num(i)) => Ok(array_index(i)
                 .and_then(|i| self.heap.array(h).get(i).copied())
@@ -1188,6 +1217,7 @@ impl<'s, 'h> Eval<'s, 'h> {
                 let Some(i) = array_index(i) else {
                     return Ok(Value::Undefined);
                 };
+                self.read_str(o, span)?;
                 let text = self.heap.text(s);
                 let unit = if text.is_ascii() {
                     text.as_bytes().get(i).map(|&b| u16::from(b))
@@ -1226,7 +1256,7 @@ impl<'s, 'h> Eval<'s, 'h> {
     pub fn set_key(&mut self, o: Value<'s>, key: Str<'s>, v: Value<'s>, span: Span) -> R<'s, ()> {
         match o {
             Value::Object(h) => {
-                self.spend(1, span)?;
+                self.spend(1 + self.heap.key_cost(h, self.heap.text(key)), span)?;
                 self.heap.set_key(h, key, v);
                 Ok(())
             }
@@ -1234,6 +1264,7 @@ impl<'s, 'h> Eval<'s, 'h> {
                 let name = self.heap.text(key);
                 if name == "length" {
                     let n = self.prim(v, span)?;
+                    self.read_str(n, span)?;
                     let n = to_number(&self.heap, n);
                     let Some(len) = array_index(n) else {
                         return Err(range_error("Invalid array length", span));
@@ -1284,6 +1315,7 @@ impl<'s, 'h> Eval<'s, 'h> {
 
     pub fn set_index(&mut self, o: Value<'s>, k: Value<'s>, v: Value<'s>, span: Span) -> R<'s, ()> {
         let k = self.prim(k, span)?;
+        self.read_str(k, span)?;
         match (o, k) {
             (Value::Array(h), Value::Num(i)) => self.array_set(h, i, v, span),
             (_, Value::Str(s)) => self.set_key(o, s, v, span),
@@ -1336,7 +1368,8 @@ impl<'s, 'h> Eval<'s, 'h> {
         Ok(args)
     }
 
-    /// Reads every property object among the arguments (builtins take values).
+    /// Reads every property object among the arguments (builtins take values), and spends for
+    /// the string arguments, which a builtin may read through.
     pub fn prim_args(&mut self, args: &mut Args<'s>, span: Span) -> R<'s, ()> {
         for i in 0..args.len() {
             if let Some(Value::Property(_)) = args.as_slice().get(i) {
@@ -1345,6 +1378,7 @@ impl<'s, 'h> Eval<'s, 'h> {
                     *slot = v;
                 }
             }
+            self.read_str(args.get(i), span)?;
         }
         Ok(())
     }
@@ -1416,10 +1450,13 @@ impl<'s, 'h> Eval<'s, 'h> {
         span: Span,
     ) -> R<'s, Value<'s>> {
         match recv {
-            Value::Object(h) => match self.heap.get_key(h, name) {
-                Some(f) => self.call_value(f, args, span),
-                None => Err(type_error(format!("{name} is not a function"), span)),
-            },
+            Value::Object(h) => {
+                self.spend(self.heap.key_cost(h, name), span)?;
+                match self.heap.get_key(h, name) {
+                    Some(f) => self.call_value(f, args, span),
+                    None => Err(type_error(format!("{name} is not a function"), span)),
+                }
+            }
             Value::Array(h) => self.array_method(h, atom, name, args, span),
             Value::Str(s) => {
                 self.prim_args(&mut args, span)?;
@@ -1610,6 +1647,7 @@ impl<'s, 'h> Eval<'s, 'h> {
                 .copied()
                 .unwrap_or(Value::Undefined);
             let v = self.prim(v, span)?;
+            self.read_str(v, span)?;
             out.push(to_number(&self.heap, v));
         }
         Ok(out)
@@ -1680,6 +1718,12 @@ impl<'s, 'h> Eval<'s, 'h> {
             return Ok(v);
         }
         use BinaryOp as B;
+        // Comparing a string or converting it to a number reads all of it; concatenation instead
+        // spends for the string it builds.
+        if op != B::Add {
+            self.read_str(a, span)?;
+            self.read_str(b, span)?;
+        }
         match op {
             B::Add => self.add(a, b, span),
             B::Sub | B::Mul | B::Div => self.vector_op(op, a, b, span),

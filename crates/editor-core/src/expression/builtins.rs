@@ -142,15 +142,55 @@ fn find_units(hay: &[u16], needle: &[u16], from: usize) -> Option<usize> {
     if needle.is_empty() {
         return Some(from.min(hay.len()));
     }
-    let last = hay.len().checked_sub(needle.len())?;
-    (from..=last).find(|&i| hay.get(i..i + needle.len()) == Some(needle))
+    occurrences(hay.get(from..)?, needle)
+        .next()
+        .map(|i| i + from)
 }
 
 fn rfind_units(hay: &[u16], needle: &[u16], from: usize) -> Option<usize> {
     let last = hay.len().checked_sub(needle.len())?;
-    (0..=from.min(last))
-        .rev()
-        .find(|&i| hay.get(i..i + needle.len()) == Some(needle))
+    if needle.is_empty() {
+        return Some(from.min(last));
+    }
+    occurrences(hay.get(..from.min(last) + needle.len())?, needle).last()
+}
+
+/// The start of every occurrence of a non-empty `needle` in `hay`, in order, in linear time
+/// (Knuth-Morris-Pratt). Trying every position instead costs `hay.len() * needle.len()` when a
+/// long needle almost matches everywhere.
+fn occurrences<'a>(hay: &'a [u16], needle: &'a [u16]) -> impl Iterator<Item = usize> + 'a {
+    // border[i]: the length of the longest proper prefix of `needle[..=i]` that ends it too.
+    let mut border = vec![0; needle.len()];
+    let mut k = 0;
+    for (i, &c) in needle.iter().enumerate().skip(1) {
+        while k > 0 && needle.get(k) != Some(&c) {
+            k = border.get(k - 1).copied().unwrap_or(0);
+        }
+        if needle.get(k) == Some(&c) {
+            k += 1;
+        }
+        if let Some(b) = border.get_mut(i) {
+            *b = k;
+        }
+    }
+    let mut q = 0;
+    hay.iter().enumerate().filter_map(move |(i, &c)| {
+        while q > 0 && needle.get(q) != Some(&c) {
+            q = border.get(q - 1).copied().unwrap_or(0);
+        }
+        if needle.get(q) == Some(&c) {
+            q += 1;
+        }
+        if q < needle.len() {
+            return None;
+        }
+        q = q
+            .checked_sub(1)
+            .and_then(|j| border.get(j))
+            .copied()
+            .unwrap_or(0);
+        (i + 1).checked_sub(needle.len())
+    })
 }
 
 fn rgb_to_hsl(c: &[f64]) -> [f64; 4] {
@@ -746,9 +786,12 @@ impl<'s> Eval<'s, '_> {
             }
             Atom::Concat => {
                 let mut out = text.clone();
+                // Counted as the parts come: measuring `out` again for each part is quadratic.
+                let mut out_len = len;
                 for i in 0..args.len() {
                     let part = self.stringify(args.get(i), span)?;
-                    self.check_len(utf16_len(&out) + utf16_len(&part), span)?;
+                    out_len += utf16_len(&part);
+                    self.check_len(out_len, span)?;
                     out.push_str(&part);
                 }
                 out
@@ -944,7 +987,21 @@ impl<'s> Eval<'s, '_> {
             Atom::IndexOf | Atom::Includes => {
                 let target = args.get(0);
                 let from = clamped(num(self, 1), len, 0);
-                self.spend(len as u64, span)?;
+                // Strings as long as a string target compare byte by byte.
+                let compared = match target {
+                    Value::Str(t) => {
+                        let n = self.heap.text(t).len();
+                        let same = |v: &&Value<'s>| matches!(v, Value::Str(s) if self.heap.text(*s).len() == n);
+                        self.heap
+                            .array(h)
+                            .iter()
+                            .filter(same)
+                            .count()
+                            .saturating_mul(n)
+                    }
+                    _ => 0,
+                };
+                self.spend(len as u64 + compared as u64 / 16, span)?;
                 let same_value_zero = atom == Atom::Includes;
                 let found = self.heap.array(h).iter().enumerate().skip(from).find(|(_, v)| {
                     self.strict_eq(**v, target)
@@ -1064,6 +1121,7 @@ impl<'s> Eval<'s, '_> {
             args.push(b);
             let r = self.call_value(f, args, span)?;
             let r = self.prim(r, span)?;
+            self.read_str(r, span)?;
             let r = to_number(&self.heap, r);
             return Ok(r.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater));
         }

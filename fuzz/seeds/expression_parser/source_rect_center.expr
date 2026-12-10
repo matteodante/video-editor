@@ -1,0 +1,3 @@
+var r = thisComp.layer("Title").sourceRectAtTime(time, false);
+var pad = 20;
+[r.left + r.width / 2, r.top + r.height / 2 + pad]
