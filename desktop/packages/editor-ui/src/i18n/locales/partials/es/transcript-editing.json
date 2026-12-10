@@ -4,7 +4,6 @@
     "failed": "El corte se detuvo tras {{count}} clip(s): {{message}}",
     "refusal": {
       "keyframes": "{{names}}: los fotogramas clave o las expresiones se perderían en los trozos posteriores al corte. Elimínalos antes.",
-      "transitions": "{{names}}: el corte dejaría una transición suelta. Elimínala antes.",
       "linkedClips": "{{names}}: un clip vinculado que reproduce otro medio o va fuera de sincronía no se cortaría con él. Desvincúlalo o desactiva la selección vinculada antes.",
       "unmappedClips": "{{names}}: los clips invertidos, con rampa de velocidad o dentro de una secuencia anidada no se pueden cortar por tiempo de origen."
     }

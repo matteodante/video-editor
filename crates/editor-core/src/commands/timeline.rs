@@ -292,14 +292,13 @@ pub(super) fn exec(
             delta.affected_item_ids.push(item_id.clone());
             delta.affected_item_ids.push(new_item_id.clone());
             delta.affected_frame_ranges.push(split_restore.full_span);
-            let old_duration = split_restore.old_duration;
-            let old_timing_duration = split_restore.old_timing_duration;
             Ok(InverseOp::RestoreSplit {
                 composition_id: composition_id.clone(),
                 left_item_id: item_id.clone(),
                 right_item_id: new_item_id.clone(),
-                old_duration,
-                old_timing_duration,
+                old_duration: split_restore.old_duration,
+                old_timing_duration: split_restore.old_timing_duration,
+                old_source_end: split_restore.old_source_end,
             })
         }
         Command::RippleDelete {
@@ -630,6 +629,7 @@ pub(super) fn apply_inverse(
             right_item_id,
             old_duration,
             old_timing_duration,
+            old_source_end,
         } => {
             let tl = timeline_mut(project, composition_id.as_deref())?;
             tl.layers.retain(|l| l.id != *right_item_id);
@@ -639,6 +639,7 @@ pub(super) fn apply_inverse(
                 if let Content::Video { clip, .. } = &mut left.content {
                     clip.duration_in_frames = *old_duration as f64;
                     clip.timing.duration_in_frames = *old_timing_duration;
+                    clip.timing.source_end = *old_source_end;
                 }
             } else if let Some(left) = tl.audio.iter_mut().find(|a| a.id == *left_item_id) {
                 left.duration_in_frames = *old_duration;
@@ -1356,6 +1357,8 @@ fn restore_trimmed_item(
 struct SplitSpanRestore {
     old_duration: i64,
     old_timing_duration: Option<f64>,
+    /// The left piece's source out point before the split (video clips).
+    old_source_end: Option<f64>,
     full_span: (i64, i64),
 }
 
@@ -1369,9 +1372,9 @@ fn split_item(
     if let Some(pos) = tl.layers.iter().position(|l| l.id == item_id) {
         let old_from = tl.layers[pos].from;
         let old_duration = tl.layers[pos].duration_in_frames;
-        let old_timing_duration = match &tl.layers[pos].content {
-            Content::Video { clip, .. } => clip.timing.duration_in_frames,
-            _ => None,
+        let (old_timing_duration, old_source_end) = match &tl.layers[pos].content {
+            Content::Video { clip, .. } => (clip.timing.duration_in_frames, clip.timing.source_end),
+            _ => (None, None),
         };
         let old_end = old_from
             .checked_add(old_duration)
@@ -1420,15 +1423,24 @@ fn split_item(
                 cue.end_seconds -= split_seconds;
             }
         }
+        // The left piece's out point is where the right piece's source starts.
+        let right_source_start = match &right.content {
+            Content::Video { clip, .. } => clip.timing.source_start,
+            _ => None,
+        };
         tl.layers[pos].duration_in_frames = left_dur;
         if let Content::Video { clip, .. } = &mut tl.layers[pos].content {
             clip.duration_in_frames = left_dur as f64;
             clip.timing.duration_in_frames = Some(left_dur as f64);
+            if clip.timing.source_end.is_some() {
+                clip.timing.source_end = right_source_start;
+            }
         }
         tl.layers.insert(pos + 1, right);
         return Ok(SplitSpanRestore {
             old_duration,
             old_timing_duration,
+            old_source_end,
             full_span: (old_from, old_end),
         });
     }
@@ -1462,6 +1474,7 @@ fn split_item(
         return Ok(SplitSpanRestore {
             old_duration,
             old_timing_duration: None,
+            old_source_end: None,
             full_span: (old_from, old_end),
         });
     }

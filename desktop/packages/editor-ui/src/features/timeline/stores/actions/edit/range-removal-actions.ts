@@ -4,6 +4,7 @@ import type { TimelineItem } from '@/types/timeline'
 import type { ItemKeyframes } from '@/types/keyframe'
 import { useItemsStore } from '../../items-store'
 import { useTransitionsStore } from '../../transitions-store'
+import { reportSessionTransitionBreakages } from '../shared'
 import { useKeyframesStore } from '../../keyframes-store'
 import { useTimelineSettingsStore } from '../../timeline-settings-store'
 import { useSessionStore } from '../../session-store'
@@ -24,12 +25,12 @@ export type SourceRangeCutLabel =
 
 /**
  * A case the engine's `deleteSourceRanges` would get wrong, so the cut is refused before anything changes:
- * it drops keyframes and leaves transitions on the piece before a cut (on the clips it cuts and on what it splits
- * on the sync-locked tracks), follows a link only from an audio clip, and maps only forward constant-speed clips.
+ * it drops keyframes on the pieces after a cut (on the clips it cuts and on what it splits on the sync-locked
+ * tracks), follows a link only from an audio clip, and maps only forward constant-speed clips. Transitions are
+ * repaired by the engine, which reports the ones it removes.
  */
 export type SourceRangeCutRefusal =
   | { kind: 'keyframes'; names: string[] }
-  | { kind: 'transitions'; names: string[] }
   | { kind: 'linkedClips'; names: string[] }
   | { kind: 'unmappedClips'; names: string[] }
 
@@ -203,7 +204,7 @@ export function planSourceRangeCut(
   const members = Array.from(covered.values())
 
   // The sync-locked tracks, and the tracks of the clips cut, lose the same frames: what lies across a cut edge
-  // there is split (or, for an adjustment layer, shortened), so it must not carry keyframes or transitions either.
+  // there is split (or, for an adjustment layer, shortened), so it must not carry keyframes either.
   const rippleTrackIds = tracks.filter((track) => isTrackSyncLockEnabled(track)).map((track) => track.id)
   const closingTrackIds = new Set([...rippleTrackIds, ...members.map((member) => member.trackId)])
   const cutFrames = Array.from(framesByItemId.values()).flat()
@@ -220,14 +221,8 @@ export function planSourceRangeCut(
   const refusals: SourceRangeCutRefusal[] = []
   if (unmapped.length > 0) refusals.push({ kind: 'unmappedClips', names: uniqueNames(unmapped) })
   if (linkedLeftBehind.length > 0) refusals.push({ kind: 'linkedClips', names: uniqueNames(linkedLeftBehind) })
-  const withTransitions = touched.filter((item) =>
-    useTransitionsStore.getState().transitions.some((t) => t.leftClipId === item.id || t.rightClipId === item.id),
-  )
   const keyframesByItemId = useKeyframesStore.getState().keyframesByItemId
   const animated = touched.filter((item) => isAnimated(keyframesByItemId[item.id]))
-  if (withTransitions.length > 0) {
-    refusals.push({ kind: 'transitions', names: uniqueNames(withTransitions.map((m) => m.label)) })
-  }
   if (animated.length > 0) refusals.push({ kind: 'keyframes', names: uniqueNames(animated.map((m) => m.label)) })
 
   const hitKeys = new Set<string>()
@@ -324,10 +319,12 @@ export async function cutSourceRanges(
         ripple_track_ids: plan.rippleTrackIds,
       }
       const before = new Map(useItemsStore.getState().items.map((item) => [item.id, item]))
+      const transitionsBefore = useTransitionsStore.getState().transitions
       const delta = await useSessionStore
         .getState()
         .dispatchCommand(command, { type: label, payload: { id: cut.itemId } })
       if (!delta) throw new Error(i18n.t('textCut.engineMissing'))
+      reportSessionTransitionBreakages(delta, transitionsBefore)
       result.cutClipCount += 1
       for (const range of ranges) removed.add(`${cut.mediaId}:${range.index}`)
       carryDisplayKeys(before)

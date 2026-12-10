@@ -4,7 +4,6 @@
     "failed": "La coupe s’est arrêtée après {{count}} clip(s) : {{message}}",
     "refusal": {
       "keyframes": "{{names}} : les images clés ou les expressions seraient perdues sur les morceaux après la coupe. Supprimez-les d’abord.",
-      "transitions": "{{names}} : la coupe laisserait une transition détachée. Supprimez-la d’abord.",
       "linkedClips": "{{names}} : un clip lié qui lit un autre média ou n’est pas synchronisé ne serait pas coupé avec lui. Déliez-le ou désactivez la sélection liée d’abord.",
       "unmappedClips": "{{names}} : les clips inversés, avec rampe de vitesse ou dans une séquence imbriquée ne peuvent pas être coupés selon le temps source."
     }

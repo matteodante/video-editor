@@ -4,6 +4,7 @@ import type { ItemKeyframes } from '@/types/keyframe'
 import type { Transition } from '@/types/transition'
 import type { TimelineItem } from '@/types/timeline'
 import { useEditorStore } from '@/shared/state/editor'
+import { onDomainEvent } from '@/shared/utils/domain-events'
 import {
   installTestSessionBridge,
   makeTimelineAudioItem,
@@ -121,7 +122,9 @@ function engineDeleteSourceRanges(items: DocItem[], cmd: Extract<EditorCommand, 
   return affected
 }
 
-function mirrorDeleteSourceRanges(options: { failOn?: string } = {}): EditorCommand[] {
+function mirrorDeleteSourceRanges(
+  options: { failOn?: string; breakages?: SessionDelta['transitionBreakages'] } = {},
+): EditorCommand[] {
   const sent: EditorCommand[] = []
   const bridge = window.editorHost!.session!
   let revision = 100
@@ -141,6 +144,7 @@ function mirrorDeleteSourceRanges(options: { failOn?: string } = {}): EditorComm
       changes: ['items'],
       affectedItemIds,
       affectedFrameRanges: [],
+      ...(options.breakages ? { transitionBreakages: options.breakages } : {}),
     }
     return delta
   })
@@ -291,30 +295,41 @@ describe('cutSourceRanges', () => {
     expect(sent).toEqual([])
   })
 
-  it.each([
-    {
-      name: 'keyframes',
-      setup: () =>
-        useKeyframesStore.getState().setKeyframes([
-          { itemId: 'a', properties: [{ property: 'opacity', keyframes: [{ id: 'k', frame: 0, value: 1 }] }] } as unknown as ItemKeyframes,
-        ]),
-    },
-    {
-      name: 'transitions',
-      setup: () =>
-        useTransitionsStore.getState().setTransitions([
-          { id: 'x', leftClipId: 'a', rightClipId: 'b', trackId: 'track-v1', durationInFrames: 10 } as Transition,
-        ]),
-    },
-  ])('refuses clips with $name, changing nothing', async ({ name, setup }) => {
+  it('refuses keyframed clips, changing nothing', async () => {
     seed([CLIP_A, CLIP_B])
-    setup()
+    useKeyframesStore.getState().setKeyframes([
+      { itemId: 'a', properties: [{ property: 'opacity', keyframes: [{ id: 'k', frame: 0, value: 1 }] }] } as unknown as ItemKeyframes,
+    ])
     const sent = mirrorDeleteSourceRanges()
 
     const result = await cutSourceRanges(['a', 'b'], { 'media-1': [{ start: 0.5, end: 1 }] }, 'REMOVE_SILENCE')
 
-    expect(result.refusals.map((refusal) => refusal.kind)).toEqual([name])
+    expect(result.refusals.map((refusal) => refusal.kind)).toEqual(['keyframes'])
     expect(sent).toEqual([])
+  })
+
+  it('cuts clips with transitions and reports the ones the engine removed', async () => {
+    seed([CLIP_A, CLIP_B])
+    const crossfade = { id: 'x', leftClipId: 'a', rightClipId: 'b', trackId: 'track-v1', durationInFrames: 10 } as Transition
+    useTransitionsStore.getState().setTransitions([crossfade])
+    const breakage = {
+      transitionId: 'x',
+      reason: 'insufficient_handle' as const,
+      message: 'Transition removed: clips do not have enough handle for any duration',
+      affectedClipIds: ['a', 'b'],
+    }
+    const sent = mirrorDeleteSourceRanges({ breakages: [breakage] })
+    const reported: unknown[] = []
+    const stop = onDomainEvent('timeline.transitionBreakagesDetected', ({ breakages }) => {
+      reported.push(breakages)
+    })
+
+    const result = await cutSourceRanges(['a'], { 'media-1': [{ start: 1.5, end: 1.9 }] }, 'REMOVE_SILENCE')
+    stop()
+
+    expect(result).toMatchObject({ cutClipCount: 1, refusals: [], error: null })
+    expect(sent).toHaveLength(1)
+    expect(reported).toEqual([[{ ...breakage, transition: expect.objectContaining(crossfade) }]])
   })
 
   it('refuses a reversed clip that plays a range instead of skipping it', async () => {

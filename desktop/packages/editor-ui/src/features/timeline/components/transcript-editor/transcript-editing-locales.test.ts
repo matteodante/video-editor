@@ -25,7 +25,6 @@ const KEYS = [
   'textCut.engineMissing',
   'textCut.failed',
   'textCut.refusal.keyframes',
-  'textCut.refusal.transitions',
   'textCut.refusal.linkedClips',
   'textCut.refusal.unmappedClips',
   'transcriptPauses.label',

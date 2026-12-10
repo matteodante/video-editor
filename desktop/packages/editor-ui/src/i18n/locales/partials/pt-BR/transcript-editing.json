@@ -4,7 +4,6 @@
     "failed": "O corte parou após {{count}} clipe(s): {{message}}",
     "refusal": {
       "keyframes": "{{names}}: os quadros-chave ou as expressões se perderiam nos trechos depois do corte. Remova-os antes.",
-      "transitions": "{{names}}: o corte deixaria uma transição solta. Remova-a antes.",
       "linkedClips": "{{names}}: um clipe vinculado que toca outra mídia ou está fora de sincronia não seria cortado junto. Desvincule-o ou desative a seleção vinculada antes.",
       "unmappedClips": "{{names}}: clipes invertidos, com rampa de velocidade ou dentro de uma sequência aninhada não podem ser cortados pelo tempo da origem."
     }

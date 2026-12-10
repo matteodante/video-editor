@@ -1,6 +1,9 @@
 //! Text-based editing: delete spans of source media time (words, sentences, pauses) from a clip and the
 //! items that play the same media in sync with it, closing each gap with a ripple.
 
+use std::collections::{HashMap, HashSet};
+
+use super::nle_trim::repair_cut_transitions;
 use super::timeline::recompute_timeline_derived;
 use super::{ChangeKind, Command, InverseOp, SessionDelta, SessionError, execute, timeline_mut};
 use crate::project::{Project, Timeline};
@@ -55,14 +58,49 @@ pub(super) fn exec(
     }
     let group = synced_items(tl, item_id, media_id.to_owned(), &primary, fps);
     let tracks = span_tracks(tl, &group, ripple_track_ids)?;
-    if let Err(e) = cut(project, composition_id, &frames, group, &tracks, delta) {
-        // A failed step must not leave half a cut behind: the session records nothing for an error.
-        let _ = super::apply_inverse(project, &undo, "deleteSourceRanges");
-        return Err(e);
-    }
+    let transitions_before = tl.transitions.clone();
+    let ids_before = item_ids(tl);
+    let mut lineage = HashMap::new();
+    let breakages = cut(
+        project,
+        composition_id,
+        &frames,
+        group,
+        &tracks,
+        &mut lineage,
+        delta,
+    )
+    .and_then(|()| {
+        // Transitions follow the pieces: one at a cut item's end moves to the piece that now ends
+        // there, and one its clips can no longer hold goes, with the reason the editor shows.
+        let tl = project_timeline(project, comp);
+        let tails = tails(tl, &lineage);
+        let now = item_ids(tl);
+        let changed: HashSet<&str> = delta
+            .affected_item_ids
+            .iter()
+            .map(String::as_str)
+            .chain(
+                ids_before
+                    .iter()
+                    .filter(|id| !now.contains(*id))
+                    .map(String::as_str),
+            )
+            .collect();
+        repair_cut_transitions(project, comp, transitions_before, &tails, &changed)
+    });
+    let breakages = match breakages {
+        Ok(b) => b,
+        Err(e) => {
+            // A failed step must not leave half a cut behind: the session records nothing for an error.
+            let _ = super::apply_inverse(project, &undo, "deleteSourceRanges");
+            return Err(e);
+        }
+    };
 
     let tl = project_timeline(project, comp);
-    delta.changes = vec![ChangeKind::Items];
+    delta.changes = vec![ChangeKind::Items, ChangeKind::Transitions];
+    delta.transition_breakages = breakages;
     delta.affected_item_ids.sort();
     delta.affected_item_ids.dedup();
     delta.affected_frame_ranges = vec![(frames[0].0, tl.last_end.max(frames[0].0))];
@@ -95,6 +133,36 @@ fn span_tracks(
     Ok(out)
 }
 
+fn item_ids(tl: &Timeline) -> HashSet<String> {
+    tl.layers
+        .iter()
+        .map(|l| l.id.clone())
+        .chain(tl.audio.iter().map(|a| a.id.clone()))
+        .chain(tl.masks.iter().map(|m| m.id.clone()))
+        .chain(tl.controllers.iter().map(|c| c.id.clone()))
+        .chain(tl.adjustments.iter().map(|a| a.id.clone()))
+        .collect()
+}
+
+/// Each cut item that no longer ends where it did, mapped to the piece of it that does (the last).
+fn tails(tl: &Timeline, lineage: &HashMap<String, String>) -> HashMap<String, String> {
+    let mut last: HashMap<&str, (&str, i64)> = HashMap::new();
+    for (piece, origin) in lineage {
+        if let Some((_, end)) = span_of(tl, piece) {
+            let slot = last.entry(origin.as_str()).or_insert((piece.as_str(), end));
+            if end > slot.1 {
+                *slot = (piece.as_str(), end);
+            }
+        }
+    }
+    last.into_iter()
+        .filter(|(origin, (piece, end))| {
+            span_of(tl, origin).is_none_or(|(_, origin_end)| origin_end < *end) && origin != piece
+        })
+        .map(|(origin, (piece, _))| (origin.to_owned(), piece.to_owned()))
+        .collect()
+}
+
 fn track_of<'a>(tl: &'a Timeline, id: &str) -> Option<&'a str> {
     tl.layers
         .iter()
@@ -118,6 +186,7 @@ fn cut(
     frames: &[(i64, i64)],
     mut group: Vec<String>,
     tracks: &[String],
+    lineage: &mut HashMap<String, String>,
     delta: &mut SessionDelta,
 ) -> Result<(), SessionError> {
     let comp = composition_id.as_deref();
@@ -143,6 +212,11 @@ fn cut(
                         new_item_id: right.clone(),
                     },
                 )?;
+                let origin = lineage
+                    .get(&piece)
+                    .cloned()
+                    .unwrap_or_else(|| piece.clone());
+                lineage.insert(right.clone(), origin);
                 group.push(right);
             }
             if r0 > from {
@@ -173,7 +247,7 @@ fn cut(
             group.retain(|id| *id != target);
         }
         for track in tracks.iter().filter(|t| !closed.contains(t)) {
-            close_span(project, composition_id, track, (r0, r1), delta)?;
+            close_span(project, composition_id, track, (r0, r1), lineage, delta)?;
         }
     }
     Ok(())
@@ -187,6 +261,7 @@ fn close_span(
     composition_id: &Option<String>,
     track: &str,
     (r0, r1): (i64, i64),
+    lineage: &mut HashMap<String, String>,
     delta: &mut SessionDelta,
 ) -> Result<(), SessionError> {
     let comp = composition_id.as_deref();
@@ -273,9 +348,14 @@ fn close_span(
                     composition_id: composition_id.clone(),
                     item_id: piece.clone(),
                     split_frame: r1,
-                    new_item_id: right,
+                    new_item_id: right.clone(),
                 },
             )?;
+            let origin = lineage
+                .get(&piece)
+                .cloned()
+                .unwrap_or_else(|| piece.clone());
+            lineage.insert(right, origin);
         }
         if r0 > from {
             let middle = fresh_id(project_timeline(project, comp), &piece);
@@ -883,5 +963,77 @@ mod tests {
                 ("snd".into(), 70, 200, 130.0),
             ]
         );
+    }
+
+    #[test]
+    fn transitions_follow_the_pieces_of_a_text_cut() {
+        // `cam` dissolves into the still `next`; on the sync-locked `t1` two stills dissolve at frame 60.
+        let mut s = Session::from_json(
+            r#"{
+            "schemaVersion": "2.1", "id": "p", "name": "p",
+            "metadata": { "width": 320, "height": 180, "fps": 30 },
+            "timeline": {
+                "tracks": [ { "id": "v0", "order": 0 }, { "id": "t1", "order": 1 } ],
+                "items": [
+                    { "id": "cam", "trackId": "v0", "from": 0, "durationInFrames": 300, "type": "video",
+                      "mediaId": "m", "src": "talk.mp4", "sourceStart": 30, "sourceEnd": 330,
+                      "sourceDuration": 400, "sourceFps": 30 },
+                    { "id": "next", "trackId": "v0", "from": 300, "durationInFrames": 60, "type": "image",
+                      "mediaId": "still" },
+                    { "id": "img1", "trackId": "t1", "from": 40, "durationInFrames": 20, "type": "image",
+                      "mediaId": "s1" },
+                    { "id": "img2", "trackId": "t1", "from": 60, "durationInFrames": 40, "type": "image",
+                      "mediaId": "s2" }
+                ],
+                "transitions": [
+                    { "id": "out", "type": "visual", "presentation": "fade", "timing": "linear",
+                      "leftClipId": "cam", "rightClipId": "next", "trackId": "v0", "durationInFrames": 10 },
+                    { "id": "mid", "type": "visual", "presentation": "fade", "timing": "linear",
+                      "leftClipId": "img1", "rightClipId": "img2", "trackId": "t1", "durationInFrames": 4 }
+                ]
+            }
+        }"#,
+            1,
+        )
+        .unwrap();
+        let before = s.to_json().unwrap();
+        // The first pause, frames 45-75.
+        let delta = s
+            .apply(
+                Command::DeleteSourceRanges {
+                    composition_id: None,
+                    item_id: "cam".into(),
+                    ranges: vec![SourceRange {
+                        start: 2.5,
+                        end: 3.5,
+                    }],
+                    ripple_track_ids: vec!["t1".into()],
+                },
+                None,
+            )
+            .unwrap();
+        assert_eq!(delta.transition_breakages, vec![]);
+        let joined: Vec<_> = s
+            .project()
+            .timeline
+            .transitions
+            .iter()
+            .map(|t| {
+                (
+                    t.id.clone(),
+                    t.left_clip_id.clone(),
+                    t.right_clip_id.clone(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            joined,
+            vec![
+                ("out".into(), "cam~cut1".into(), "next".into()),
+                ("mid".into(), "img1".into(), "img2~cut1".into()),
+            ]
+        );
+        s.undo(None).unwrap();
+        assert_eq!(s.to_json().unwrap(), before);
     }
 }

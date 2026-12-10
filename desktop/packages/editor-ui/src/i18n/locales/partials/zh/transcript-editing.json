@@ -4,7 +4,6 @@
     "failed": "剪切在完成 {{count}} 个片段后停止：{{message}}",
     "refusal": {
       "keyframes": "{{names}}：剪切后的片段会丢失关键帧或表达式。请先移除它们。",
-      "transitions": "{{names}}：剪切会让转场脱离。请先移除转场。",
       "linkedClips": "{{names}}：播放其他媒体或不同步的链接片段不会随之剪切。请先取消链接或关闭链接选择。",
       "unmappedClips": "{{names}}：倒放、变速曲线或嵌套序列中的片段无法按源时间剪切。"
     }

@@ -4,7 +4,6 @@
     "failed": "The cut stopped after {{count}} clip(s): {{message}}",
     "refusal": {
       "keyframes": "{{names}}: keyframes or expressions would be lost on the pieces after the cut. Remove them first.",
-      "transitions": "{{names}}: a transition would be left detached by the cut. Remove it first.",
       "linkedClips": "{{names}}: a linked clip that plays other media or plays out of sync would not be cut with it. Unlink it or turn off linked selection first.",
       "unmappedClips": "{{names}}: reversed, speed-ramped or nested-sequence clips cannot be cut by source time."
     }

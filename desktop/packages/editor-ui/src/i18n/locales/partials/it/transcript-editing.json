@@ -4,7 +4,6 @@
     "failed": "Il taglio si è fermato dopo {{count}} clip: {{message}}",
     "refusal": {
       "keyframes": "{{names}}: i keyframe o le espressioni andrebbero persi nei pezzi dopo il taglio. Rimuovili prima.",
-      "transitions": "{{names}}: il taglio lascerebbe staccata una transizione. Rimuovila prima.",
       "linkedClips": "{{names}}: una clip collegata che riproduce altri media o non è in sincrono non verrebbe tagliata insieme. Scollegala o disattiva la selezione collegata prima.",
       "unmappedClips": "{{names}}: le clip invertite, con rampa di velocità o in una sequenza annidata non si possono tagliare per tempo sorgente."
     }
