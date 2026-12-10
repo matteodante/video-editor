@@ -20,15 +20,15 @@ export type SourceEngineEvent =
 
 /**
  * Which engine plays a media type in the Source Monitor: the native media viewer for video (it says so when the host has
- * none) and for audio when the host has viewers, so J plays the sound backwards; the rAF clock for images, Lottie and
- * audio without viewers.
+ * none or the file is offline) and for audio when the host has viewers and the file is on disk, so J plays the sound
+ * backwards; the rAF clock for images, Lottie and any other audio (it plays from a blob URL).
  */
 export function sourceMonitorEngineKind(
   mediaType: 'video' | 'audio' | 'image' | 'lottie',
-  hostHasViewers: boolean,
+  host: { readonly viewers: boolean; readonly fileOnDisk: boolean },
 ): 'viewer' | 'clock' {
   if (mediaType === 'video') return 'viewer'
-  return mediaType === 'audio' && hostHasViewers ? 'viewer' : 'clock'
+  return mediaType === 'audio' && host.viewers && host.fileOnDisk ? 'viewer' : 'clock'
 }
 
 /** What the Source Monitor transport drives: the native media viewer for video and audio, the rAF clock otherwise. */

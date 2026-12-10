@@ -12,6 +12,7 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
+import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -119,6 +120,7 @@ test('openMediaViewer refuses a key that is not a viewer and a malformed spec', 
   assert.throws(() => addon.openMediaViewer(spec('source', { frames: 0 })), /at least one frame/)
   assert.throws(() => addon.openMediaViewer(spec('source', { rateDen: 0 })), /frame rate/)
   assert.throws(() => addon.openMediaViewer(spec('source', { ring: 0 })), /ring/)
+  assert.throws(() => addon.openMediaViewer(spec('source', { width: 0, height: 0 })), /neither picture nor sound/)
 })
 
 test('a source viewer seeks, plays, plays backwards and closes back to the baseline counts', async () => {
@@ -160,6 +162,57 @@ test('a source viewer seeks, plays, plays backwards and closes back to the basel
   assert.deepEqual(sink.of(6), [], 'a warm fills the cache and presents nothing')
   viewer.close()
   atBaseline(baseline)
+})
+
+/** A 2 s stereo 48 kHz WAV of a 440 Hz tone at half scale. */
+function writeTone(file) {
+  const rate = 48000
+  const frames = rate * 2
+  const data = Buffer.alloc(44 + frames * 4)
+  data.write('RIFF', 0)
+  data.writeUInt32LE(36 + frames * 4, 4)
+  data.write('WAVEfmt ', 8)
+  data.writeUInt32LE(16, 16)
+  data.writeUInt16LE(1, 20)
+  data.writeUInt16LE(2, 22)
+  data.writeUInt32LE(rate, 24)
+  data.writeUInt32LE(rate * 4, 28)
+  data.writeUInt16LE(4, 32)
+  data.writeUInt16LE(16, 34)
+  data.write('data', 36)
+  data.writeUInt32LE(frames * 4, 40)
+  for (let i = 0; i < frames; i += 1) {
+    const v = Math.round(Math.sin((i * 440 * 2 * Math.PI) / rate) * 0.5 * 32767)
+    data.writeInt16LE(v, 44 + i * 4)
+    data.writeInt16LE(v, 46 + i * 4)
+  }
+  fs.writeFileSync(file, data)
+}
+
+test('an audio-only source viewer draws a 2x2 picture, plays the sound backwards and closes back to the baseline', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'media-viewer-audio-'))
+  const tone = path.join(dir, 'tone.wav')
+  writeTone(tone)
+  const baseline = addon.engineCounts()
+  const viewer = addon.openMediaViewer(
+    spec('source', { path: tone, width: 0, height: 0, hasAudio: true, renderWidth: 2, renderHeight: 2 }),
+  )
+  assert.deepEqual([viewer.info.width, viewer.info.height, viewer.info.frames], [2, 2, 60])
+  assert.equal(addon.engineCounts().decoders, baseline.decoders, 'no video decoder')
+  const sink = collect(viewer)
+  viewer.playReverse(45, 2, 1)
+  assert.equal((await sink.first(1)).n, 45)
+  let peak = 0
+  while (viewer.audioTelemetry().reverse) {
+    peak = Math.max(peak, viewer.audioTelemetry().peakL)
+    await sleep(2)
+  }
+  assert.ok(peak > 0.1, `the reverse play sounds the tone (peak ${peak})`)
+  const back = sink.of(1)
+  assert.ok(back.length > 2 && back.every((n, i) => i === 0 || n < back[i - 1]), `only backwards: ${back}`)
+  viewer.close()
+  atBaseline(baseline)
+  fs.rmSync(dir, { recursive: true, force: true })
 })
 
 test('two trim viewers seek side by side and both close back to the baseline counts', async () => {

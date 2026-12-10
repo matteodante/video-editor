@@ -340,15 +340,18 @@ describe('the transport runner', () => {
 })
 
 describe('sourceMonitorEngineKind', () => {
-  it('plays audio on the native viewer when the host has viewers, so reverse shuttle is audible', () => {
-    expect(sourceMonitorEngineKind('audio', true)).toBe('viewer')
-    expect(sourceMonitorEngineKind('video', true)).toBe('viewer')
+  const native = { viewers: true, fileOnDisk: true }
+
+  it('plays audio on the native viewer when the host has viewers and the file is on disk', () => {
+    expect(sourceMonitorEngineKind('audio', native)).toBe('viewer')
+    expect(sourceMonitorEngineKind('video', native)).toBe('viewer')
   })
 
-  it('keeps audio on the clock without viewers and never sends stills to the viewer', () => {
-    expect(sourceMonitorEngineKind('audio', false)).toBe('clock')
-    expect(sourceMonitorEngineKind('video', false)).toBe('viewer')
-    expect(sourceMonitorEngineKind('image', true)).toBe('clock')
-    expect(sourceMonitorEngineKind('lottie', true)).toBe('clock')
+  it('keeps audio on the clock without viewers or a file on disk, and never sends stills to the viewer', () => {
+    expect(sourceMonitorEngineKind('audio', { viewers: false, fileOnDisk: true })).toBe('clock')
+    expect(sourceMonitorEngineKind('audio', { viewers: true, fileOnDisk: false })).toBe('clock')
+    expect(sourceMonitorEngineKind('video', { viewers: false, fileOnDisk: false })).toBe('viewer')
+    expect(sourceMonitorEngineKind('image', native)).toBe('clock')
+    expect(sourceMonitorEngineKind('lottie', native)).toBe('clock')
   })
 })

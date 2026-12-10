@@ -52,6 +52,8 @@ import {
 import type { SourceTransportBounds } from '../utils/source-transport'
 import { useSourceTransport, type SourceTransport } from '../hooks/use-source-transport'
 import { getHostBridge } from '@/studio/desktop/bridge'
+import { resolveMediaFilePath } from '@/shared/projects/media-map'
+import { getWorkspaceRoot } from '@/infrastructure/storage/workspace-fs/root'
 import type { MediaMetadata } from '@/types/storage'
 import {
   clampDraggedSourceInPoint,
@@ -285,7 +287,11 @@ const SourceMonitorContent = memo(function SourceMonitorContent({
     onClose,
   }
 
-  if (sourceMonitorEngineKind(mediaType, Boolean(getHostBridge()?.viewers)) === 'viewer') {
+  const engineKind = sourceMonitorEngineKind(mediaType, {
+    viewers: Boolean(getHostBridge()?.viewers),
+    fileOnDisk: resolveMediaFilePath(media, getWorkspaceRoot()) !== null,
+  })
+  if (engineKind === 'viewer') {
     return <NativeSourceMonitor media={media} src={blobUrl} {...shared} />
   }
 
