@@ -112,6 +112,12 @@ export interface MediaTranscriptSegment {
   words?: MediaTranscriptWord[]
 }
 
+/** A span of source media time in seconds. */
+export interface MediaTranscriptSpan {
+  start: number
+  end: number
+}
+
 export interface MediaTranscriptWord {
   text: string
   start: number
@@ -127,6 +133,11 @@ export interface MediaTranscript {
   quantization: MediaTranscriptQuantization
   text: string
   segments: MediaTranscriptSegment[]
+  /**
+   * Stretches where the audio is quiet, measured by the native engine when it transcribed the file. Absent on
+   * transcripts made before it; pauses then fall back to the gaps between words.
+   */
+  silences?: MediaTranscriptSpan[]
   createdAt: number
   updatedAt: number
 }
