@@ -502,9 +502,89 @@ impl Drop for ReverseAudio {
 struct Session {
     epoch: u64,
     chunks: ReverseChunks,
+    /// Output frames queued for the device (or paced, headless) in this session.
     rendered: u64,
+    /// Frames of the current chunk already queued; the rest wait for room in the ring.
+    queued: usize,
     paced_from: Instant,
     paced_base: u64,
+}
+
+impl Session {
+    fn new(epoch: u64, origin: u64, speed: u32) -> Self {
+        Self {
+            epoch,
+            chunks: ReverseChunks::new(
+                origin,
+                speed,
+                CHUNK_FRAMES,
+                CROSSFADE_FRAMES,
+                PREROLL_FRAMES,
+            ),
+            rendered: 0,
+            queued: 0,
+            paced_from: Instant::now(),
+            paced_base: 0,
+        }
+    }
+}
+
+/// Renders chunks and queues them on `ring` (none: headless, every frame counts as queued) until the output holds
+/// `AHEAD_CHUNKS` chunks past the playhead. A chunk the ring has no room for stays in `chunk` and goes on from where
+/// it stopped next time, so no frame is lost and `rendered` counts only frames the ring took.
+fn render_ahead(
+    s: &mut Session,
+    mixer: &mut AudioMixer,
+    chunk: &mut Vec<f32>,
+    mut ring: Option<&mut RingProducer>,
+    clock: &ReverseClock,
+) {
+    loop {
+        let len = chunk.len() / 2;
+        if s.queued < len {
+            let n = match ring.as_deref_mut() {
+                Some(prod) => push_frames(prod, &chunk[s.queued * 2..], s.epoch, s.rendered),
+                None => len - s.queued,
+            };
+            s.queued += n;
+            s.rendered += n as u64;
+            if s.queued < len {
+                return;
+            }
+        }
+        if s.chunks.is_done()
+            || s.rendered - clock.played_in(s.epoch).min(s.rendered)
+                >= AHEAD_CHUNKS * CHUNK_FRAMES as u64
+            || clock.epoch_value() != s.epoch
+        {
+            return;
+        }
+        chunk.clear();
+        s.queued = 0;
+        if !s.chunks.next_chunk(mixer, chunk) {
+            return;
+        }
+        clock.store_meters(chunk);
+    }
+}
+
+/// Queues as many frames of `chunk` (interleaved stereo) as `ring` has room for, numbered on from `first_index`, and
+/// returns how many it took.
+fn push_frames(ring: &mut RingProducer, chunk: &[f32], epoch: u64, first_index: u64) -> usize {
+    let mut pushed = 0;
+    for (i, f) in chunk.as_chunks::<2>().0.iter().enumerate() {
+        let frame = RingFrame {
+            l: f[0],
+            r: f[1],
+            epoch,
+            next_sample: first_index + i as u64 + 1,
+        };
+        if ring.push_slice(&[frame]) == 0 {
+            break;
+        }
+        pushed += 1;
+    }
+    pushed
 }
 
 fn run(
@@ -541,19 +621,8 @@ fn run(
                     output = Output::open(Arc::clone(&clock));
                 }
                 clock.headless.store(output.is_none(), Ordering::Relaxed);
-                session = Some(Session {
-                    epoch,
-                    chunks: ReverseChunks::new(
-                        origin,
-                        speed,
-                        CHUNK_FRAMES,
-                        CROSSFADE_FRAMES,
-                        PREROLL_FRAMES,
-                    ),
-                    rendered: 0,
-                    paced_from: Instant::now(),
-                    paced_base: 0,
-                });
+                chunk.clear();
+                session = Some(Session::new(epoch, origin, speed));
             }
             Some(Command::Update(plan, files)) => mixer.update(plan, files),
             None => {}
@@ -571,22 +640,15 @@ fn run(
             s.paced_base = clock.played_in(s.epoch);
             s.paced_from = Instant::now();
         }
-        while !s.chunks.is_done()
-            && s.rendered - clock.played_in(s.epoch).min(s.rendered)
-                < AHEAD_CHUNKS * CHUNK_FRAMES as u64
-            && clock.epoch_value() == s.epoch
-        {
-            chunk.clear();
-            if !s.chunks.next_chunk(&mut mixer, &mut chunk) {
-                break;
-            }
-            clock.store_meters(&chunk);
-            if let Some(out) = output.as_mut() {
-                out.push(&chunk, s.epoch, s.rendered);
-            }
-            s.rendered += (chunk.len() / 2) as u64;
-        }
-        if s.chunks.is_done() {
+        render_ahead(
+            s,
+            &mut mixer,
+            &mut chunk,
+            output.as_mut().map(|out| &mut out.prod),
+            &clock,
+        );
+        let all_queued = s.chunks.is_done() && s.queued * 2 >= chunk.len();
+        if all_queued {
             clock.rendering.store(false, Ordering::Release);
         }
         if !clock.gate_open() {
@@ -596,12 +658,12 @@ fn run(
         if output.is_none() {
             let due = s.paced_base
                 + (s.paced_from.elapsed().as_secs_f64() * f64::from(AUDIO_MIX_RATE)) as u64;
-            if due > s.rendered && !s.chunks.is_done() {
+            if due > s.rendered && !all_queued {
                 clock.underruns.fetch_add(1, Ordering::Relaxed);
             }
             clock.mark_played(s.epoch, due.min(s.rendered));
         }
-        if s.chunks.is_done() && clock.played_in(s.epoch) >= s.rendered {
+        if all_queued && clock.played_in(s.epoch) >= s.rendered {
             clock.finish(s.epoch);
             session = None;
         }
@@ -634,7 +696,7 @@ impl Output {
             let stream = device
                 .build_output_stream(
                     config,
-                    move |data: &mut [f32], _| feed.fill(data),
+                    move |data: &mut [f32], _| feed_callback(&mut feed, data),
                     move |_| flag.store(true, Ordering::Release),
                     None,
                 )
@@ -657,20 +719,13 @@ impl Output {
     fn lost(&self) -> bool {
         self.lost.load(Ordering::Acquire)
     }
+}
 
-    fn push(&mut self, chunk: &[f32], epoch: u64, first_index: u64) {
-        for (i, f) in chunk.as_chunks::<2>().0.iter().enumerate() {
-            let frame = RingFrame {
-                l: f[0],
-                r: f[1],
-                epoch,
-                next_sample: first_index + i as u64 + 1,
-            };
-            if self.prod.push_slice(&[frame]) == 0 {
-                break;
-            }
-        }
-    }
+/// The body of the output callback: it only pops frames from the preallocated ring, writes the device buffer and
+/// stores atomics, with no allocation, lock or I/O. Debug builds run it inside `assert_no_alloc`, as the forward
+/// output's callback is (`audio_out.rs`); release builds compile the wrapper to a plain call.
+fn feed_callback(feed: &mut Feed, data: &mut [f32]) {
+    assert_no_alloc::assert_no_alloc(|| feed.fill(data));
 }
 
 /// The output callback's state: pops 48 kHz stereo frames, fades across stops, resamples when the device will not
@@ -704,18 +759,27 @@ impl Feed {
         }
     }
 
+    /// The next output frame. Frames of other sessions fade out and are dropped; while the gate is closed the
+    /// session's own frames wait in the ring, so a restart fades the old audio out instead of cutting it, and none
+    /// of it plays once the gate opens.
     fn next_frame(
         &mut self,
         epoch: u64,
         running: bool,
+        open: bool,
         last: &mut Option<(u64, u64)>,
     ) -> (f32, f32) {
         loop {
-            let Some(f) = self.cons.try_pop() else {
+            let Some(f) = self.cons.try_peek() else {
                 self.starved = running && self.heard_epoch == Some(epoch);
                 self.level = 0.0;
                 return (0.0, 0.0);
             };
+            if running && f.epoch == epoch && !open {
+                self.level = 0.0;
+                return (0.0, 0.0);
+            }
+            self.cons.try_pop();
             if running && f.epoch == epoch {
                 self.level = (self.level + DECLICK_STEP).min(1.0);
                 self.heard_epoch = Some(epoch);
@@ -732,21 +796,18 @@ impl Feed {
     fn fill(&mut self, data: &mut [f32]) {
         let epoch = self.clock.epoch_value();
         let running = self.clock.is_running();
-        if running && !self.clock.gate_open() {
-            data.fill(0.0);
-            return;
-        }
+        let open = self.clock.gate_open();
         let gain = self.clock.gain();
         let mut last = None;
         self.starved = false;
         for out in data.chunks_mut(self.channels) {
             let (l, r) = if self.step == 1.0 {
-                self.next_frame(epoch, running, &mut last)
+                self.next_frame(epoch, running, open, &mut last)
             } else {
                 self.frac += self.step;
                 while self.frac >= 1.0 {
                     self.prev = self.cur;
-                    self.cur = self.next_frame(epoch, running, &mut last);
+                    self.cur = self.next_frame(epoch, running, open, &mut last);
                     self.frac -= 1.0;
                 }
                 let t = self.frac as f32;
@@ -901,6 +962,114 @@ mod tests {
         let again = clock.start(clock.position(), 4);
         assert_ne!(again, epoch);
         assert_eq!(clock.position(), 156_800);
+    }
+
+    #[test]
+    fn a_restart_while_reversing_fades_the_old_audio_out_and_never_plays_it_after_the_gate() {
+        let clock = Arc::new(ReverseClock::new(30.0));
+        let (mut prod, cons) = frame_ring(RING_FRAMES);
+        let config = cpal::StreamConfig {
+            channels: 2,
+            sample_rate: AUDIO_MIX_RATE,
+            buffer_size: cpal::BufferSize::Default,
+        };
+        let mut feed = Feed::new(cons, Arc::clone(&clock), &config);
+        let mut out = vec![0.0_f32; 512 * 2];
+        let first = clock.start(96_000, 1);
+        clock.open_gate();
+        assert_eq!(push_frames(&mut prod, &[0.5; 2048 * 2], first, 0), 2048);
+        feed_callback(&mut feed, &mut out);
+        assert!(
+            (out[out.len() - 2] - 0.5).abs() < 1e-6,
+            "the first session plays"
+        );
+
+        // J again at another speed: the new session is held until its first picture is drawn.
+        let second = clock.start(90_000, 2);
+        assert_eq!(push_frames(&mut prod, &[-0.5; 2048 * 2], second, 0), 2048);
+        #[cfg(debug_assertions)]
+        let before = assert_no_alloc::violation_count();
+        feed_callback(&mut feed, &mut out);
+        let mut prev = 0.5_f32;
+        for f in out.as_chunks::<2>().0 {
+            assert!(
+                (f[0] - prev).abs() <= 0.5 * DECLICK_STEP + 1e-6,
+                "the old audio fades out, no step from {prev} to {}",
+                f[0]
+            );
+            assert!(f[0] >= 0.0, "nothing of the held session plays");
+            prev = f[0];
+        }
+        assert_eq!(prev, 0.0);
+        assert_eq!(
+            feed.cons.try_peek().map(|f| f.epoch),
+            Some(second),
+            "the old session's frames are drained"
+        );
+
+        clock.open_gate();
+        feed_callback(&mut feed, &mut out);
+        #[cfg(debug_assertions)]
+        assert_eq!(
+            assert_no_alloc::violation_count(),
+            before,
+            "the output callback called the allocator"
+        );
+        assert!(
+            out.iter().all(|&v| v <= 0.0),
+            "no old audio once the gate opens"
+        );
+        assert!(out[0].abs() <= 0.5 * DECLICK_STEP + 1e-6, "it fades in");
+        assert!((out[out.len() - 2] + 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_full_ring_keeps_the_rest_of_a_chunk_and_counts_only_what_it_took() {
+        let dir = std::env::temp_dir().join(format!("reverse-audio-ring-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let (plan, files) = sine_plan(&dir, 4.0);
+        let mut reference = Vec::new();
+        let mut ref_mixer = AudioMixer::new(plan.clone(), files.clone());
+        let mut ref_chunks =
+            ReverseChunks::new(96_000, 1, CHUNK_FRAMES, CROSSFADE_FRAMES, PREROLL_FRAMES);
+        while reference.len() < 5 * CHUNK_FRAMES * 2
+            && ref_chunks.next_chunk(&mut ref_mixer, &mut reference)
+        {}
+
+        let clock = ReverseClock::new(30.0);
+        let epoch = clock.start(96_000, 1);
+        let mut session = Session::new(epoch, 96_000, 1);
+        let mut mixer = AudioMixer::new(plan, files);
+        let mut chunk = Vec::new();
+        // A ring a quarter of a chunk long, as one left full by sessions that went before.
+        let (mut prod, mut cons) = frame_ring(CHUNK_FRAMES / 4);
+        let mut got = Vec::new();
+        while got.len() < reference.len() {
+            render_ahead(
+                &mut session,
+                &mut mixer,
+                &mut chunk,
+                Some(&mut prod),
+                &clock,
+            );
+            assert_eq!(
+                session.rendered as usize,
+                got.len() / 2 + prod.occupied_len(),
+                "only the frames the ring took count as rendered"
+            );
+            while let Some(f) = cons.try_pop() {
+                assert_eq!(f.epoch, epoch);
+                assert_eq!(
+                    f.next_sample as usize,
+                    got.len() / 2 + 1,
+                    "no frame is skipped"
+                );
+                got.extend_from_slice(&[f.l, f.r]);
+            }
+            clock.mark_played(epoch, (got.len() / 2) as u64);
+        }
+        assert_eq!(&got[..reference.len()], &reference[..]);
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

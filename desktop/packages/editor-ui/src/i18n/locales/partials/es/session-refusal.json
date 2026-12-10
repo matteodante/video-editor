@@ -1,0 +1,23 @@
+{
+  "sessionRefusal": {
+    "notice": {
+      "title": "El motor no puede abrir este proyecto",
+      "reason": "Motivo: {{reason}}",
+      "reasonWithClip": "Motivo: {{reason}} (clip «{{clip}}»)",
+      "unavailable": "Hasta que se abra no hay vista previa, reproducción, exportación ni deshacer, y se rechazan el rizo, el roll, el slip, el deslizamiento, la inserción y la sobrescritura. Las demás ediciones y Guardar siguen funcionando.",
+      "help": "Quita o cambia lo que nombra el motivo: en un clip invertido, elige Quitar inversión en su menú o elimínalo. El proyecto se abre en cuanto el motor lo acepta, y esa edición no se puede deshacer.",
+      "selectClip": "Seleccionar clip",
+      "dismiss": "Cerrar"
+    },
+    "edit": {
+      "ripple": "La edición de rizo necesita el motor, que no puede abrir este proyecto: {{reason}}",
+      "roll": "El recorte roll necesita el motor, que no puede abrir este proyecto: {{reason}}",
+      "slip": "La edición slip necesita el motor, que no puede abrir este proyecto: {{reason}}",
+      "slide": "El deslizamiento necesita el motor, que no puede abrir este proyecto: {{reason}}",
+      "insert": "La edición de inserción necesita el motor, que no puede abrir este proyecto: {{reason}}",
+      "overwrite": "La edición de sobrescritura necesita el motor, que no puede abrir este proyecto: {{reason}}"
+    },
+    "changeRefused": "El motor rechazó este cambio y la línea de tiempo volvió atrás: {{reason}}",
+    "reverseVideoUnavailable": "El vídeo invertido aún no se puede previsualizar ni exportar"
+  }
+}

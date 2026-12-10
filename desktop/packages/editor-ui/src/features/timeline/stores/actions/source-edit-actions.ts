@@ -5,6 +5,7 @@ import { useTransitionsStore } from '../transitions-store'
 import { useMarkersStore } from '../markers-store'
 import { useTimelineSettingsStore } from '../timeline-settings-store'
 import { getActiveSessionCompositionId, useSessionStore } from '../session-store'
+import { refuseSessionEdit } from '../session-refusal'
 import { useSelectionStore } from '@/shared/state/selection'
 import { useEditorStore } from '@/shared/state/editor'
 import { useSourcePlayerStore } from '@/shared/state/source-player'
@@ -44,6 +45,7 @@ export function performOverwriteEdit(fit: SourceEditFit = 'trim'): Promise<void>
 
 async function performSourceEdit(mode: SourceEditMode, fit: SourceEditFit): Promise<void> {
   if (editInFlight) return
+  if (refuseSessionEdit(mode, useSessionStore.getState().sessionRefusal)) return
   editInFlight = true
   try {
     const request = await readSourceEditRequest(mode, fit)

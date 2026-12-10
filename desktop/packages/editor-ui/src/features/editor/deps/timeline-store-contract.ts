@@ -10,6 +10,7 @@ export {
   useCompositionNavigationStore,
 } from '@/features/timeline/stores/composition-navigation-store'
 export { useSessionStore } from '@/features/timeline/stores/session-store'
+export { refusedItemId } from '@/features/timeline/stores/session-refusal'
 export { execute as executeTimelineCommand } from '@/features/timeline/stores/actions/shared'
 export {
   rateStretchItemWithoutHistory,

@@ -69,7 +69,7 @@ import {
   type ViewportAttachRequest,
 } from './channels'
 import { EngineHost } from './engine-host'
-import { registerViewerIpc } from './viewer-ipc'
+import { closeViewersWithRenderer, registerViewerIpc } from './viewer-ipc'
 import { registerAiIpc, registerCaptionsIpc, removeEarlierWhisperCache, resolveOnnxRuntimePath } from './ai-host'
 import { LiveLog } from './live-log'
 import { WorkspaceFs } from './workspace-fs'
@@ -621,6 +621,11 @@ export function launchDesktopShell(options: DesktopShellOptions): void {
       if (process.env.EDITOR_SMOKE === '1' && ev.level === 'error') {
         smokeErrors.push(ev.message)
       }
+    })
+    closeViewersWithRenderer({
+      webContents: win.webContents,
+      getHost: () => host,
+      onError: (message) => liveLog?.write('engine', 'viewer.close.err', { message }, 'warn'),
     })
     win.webContents.on('render-process-gone', (_e, details) => {
       liveLog?.write('renderer', 'render_process_gone', { reason: details.reason, exitCode: details.exitCode }, 'error')

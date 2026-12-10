@@ -439,8 +439,9 @@ type Found<T> = (Option<T>, Option<T>, Option<T>);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Unreferenced {
     /// A sub-layer non-reference picture (TRAIL_N, TSA_N, STSA_N, RADL_N, RASL_N) is predicted from only by pictures
-    /// of a higher temporal sub-layer: at or above both the top sub-layer the SPS declares and the highest TemporalId
-    /// the stream has shown (an SPS can declare fewer sub-layers than the stream carries), none is.
+    /// of a higher temporal sub-layer: at or above the top sub-layer the SPS declares, the record's temporal layer
+    /// count and the highest TemporalId the stream has shown (an SPS can declare fewer sub-layers than the stream
+    /// carries), none is.
     Hevc { length_size: usize, top_layer: u8 },
     /// A picture whose slices all carry `nal_ref_idc` 0.
     H264 { length_size: usize },
@@ -454,7 +455,9 @@ impl Unreferenced {
         match codec {
             ff::AVCodecID::AV_CODEC_ID_HEVC => Some(Self::Hevc {
                 length_size: usize::from(*extradata.get(21)? & 3) + 1,
-                top_layer: hvcc_max_sub_layers_minus1(extradata)?,
+                // numTemporalLayers, 0 when unknown
+                top_layer: hvcc_max_sub_layers_minus1(extradata)?
+                    .max(((*extradata.get(21)? >> 3) & 7).saturating_sub(1)),
             }),
             ff::AVCodecID::AV_CODEC_ID_H264 => Some(Self::H264 {
                 length_size: usize::from(*extradata.get(4)? & 3) + 1,
@@ -1006,6 +1009,8 @@ impl VideoDecoder {
                         self.holding = Held::Nothing;
                         self.skipped += 1;
                     } else {
+                        // Read for its sub-layer like every other packet; it is sent next whatever it marks.
+                        self.skippable(self.packet);
                         let sent = self.send(self.held);
                         ff::av_packet_move_ref(self.held, self.packet);
                         self.holding = Held::Next;
@@ -1664,10 +1669,13 @@ mod library_decoder_tests {
         write_av1_ivf(&path, 3);
 
         assert_eq!(VideoDecoder::probe(&path).expect("probe").codec, "av1");
-        let mut software = SoftwareDecoder::open(&path).expect("open in software");
-        assert_eq!(software.info().codec, "libdav1d");
-        let frame = software.next_frame().expect("decode").expect("a frame");
-        assert_eq!((frame.info.width, frame.info.height), (64, 64));
+        // Every decoder holding the file is gone before the folder is removed: Windows will not delete an open file.
+        {
+            let mut software = SoftwareDecoder::open(&path).expect("open in software");
+            assert_eq!(software.info().codec, "libdav1d");
+            let frame = software.next_frame().expect("decode").expect("a frame");
+            assert_eq!((frame.info.width, frame.info.height), (64, 64));
+        }
         #[cfg(target_os = "macos")]
         {
             let hardware =
@@ -1749,6 +1757,39 @@ mod unreferenced_tests {
         assert_eq!(
             Unreferenced::of(ff::AVCodecID::AV_CODEC_ID_VP9, &[1, 2, 3]),
             None
+        );
+    }
+
+    #[test]
+    fn the_hvcc_temporal_layer_count_raises_the_top_sub_layer_over_a_short_sps() {
+        // The SPS declares one sub-layer, the record three: a TRAIL_N at TemporalId 1 is predicted from by TemporalId 2,
+        // which in this non-dyadic order comes only after it.
+        let mut record = hvcc(Some(0x01));
+        record[21] = (3 << 3) | 0x03;
+        let layout = Unreferenced::of(ff::AVCodecID::AV_CODEC_ID_HEVC, &record).expect("hevc");
+        assert_eq!(
+            layout,
+            Unreferenced::Hevc {
+                length_size: 4,
+                top_layer: 2
+            }
+        );
+        let mut highest = 0;
+        assert!(!layout.marks(&packet(&[&TRAIL_R_TID0]), &mut highest));
+        assert!(
+            !layout.marks(&packet(&[&TRAIL_N_TID1]), &mut highest),
+            "a TemporalId 1 picture is not left undecoded before TemporalId 2 shows"
+        );
+        assert!(layout.marks(&packet(&[&TRAIL_N_TID2]), &mut highest));
+        assert!(!layout.marks(&packet(&[&TRAIL_N_TID1]), &mut highest));
+        // An unknown count (0) leaves the SPS's.
+        record[21] = 0x03;
+        assert_eq!(
+            Unreferenced::of(ff::AVCodecID::AV_CODEC_ID_HEVC, &record),
+            Some(Unreferenced::Hevc {
+                length_size: 4,
+                top_layer: 0
+            })
         );
     }
 

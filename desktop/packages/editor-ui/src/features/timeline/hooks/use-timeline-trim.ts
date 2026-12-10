@@ -25,6 +25,8 @@ import {
   trimItemStart as trimSelectedItemStarts,
 } from '../stores/actions/item-actions'
 import { beginEditPreviewDrag, clearEditPreviewsAfter } from '../stores/edit-preview-drag'
+import { useSessionStore } from '../stores/session-store'
+import { refuseSessionEdit } from '../stores/session-refusal'
 import {
   buildInsertedGapPreviewUpdatesForSyncLockedTracks,
   buildRemovedIntervalPreviewUpdatesForSyncLockedTracks,
@@ -1286,6 +1288,15 @@ export function useTimelineTrim(
 
       const { forcedMode, destroyTransitionAtHandle, wantsRolling, wantsRipple } =
         resolveTrimStartModes(e, options)
+      // Ripple and roll go through the session, which cannot apply them while the engine refuses
+      // the project: say why before a preview starts.
+      if (
+        !destroyTransitionAtHandle &&
+        (wantsRipple || wantsRolling) &&
+        refuseSessionEdit(wantsRipple ? 'ripple' : 'roll', useSessionStore.getState().sessionRefusal)
+      ) {
+        return
+      }
       const currentItem = getItemFromStore()
       const allItems = useItemsStore.getState().items
       const transitions = useTransitionsStore.getState().transitions
