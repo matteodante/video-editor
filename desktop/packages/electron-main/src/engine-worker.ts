@@ -79,6 +79,7 @@ interface NativeSession {
   redoDepth?(compositionId?: string): number
   revision(): number
   projectJson(): string
+  queryExpression?(requestJson: string): string
   saveProject(destination: string, uiMetadataJson?: string, expectedBaseRevision?: number): number
   close(): void
 }
@@ -595,6 +596,13 @@ port.on('message', async (event: Electron.MessageEvent) => {
         } else {
           throw new Error('projectJson: the engine session is not open')
         }
+        break
+      }
+      case 'queryExpression': {
+        if (!session || typeof session.queryExpression !== 'function') {
+          throw new Error('queryExpression: the engine session is not open')
+        }
+        reply({ type: 'queryExpressionResult', answer: session.queryExpression(String(msg.request ?? '')) })
         break
       }
       case 'saveProject': {

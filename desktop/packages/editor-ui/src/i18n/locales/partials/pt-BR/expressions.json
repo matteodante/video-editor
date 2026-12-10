@@ -1,0 +1,402 @@
+{
+  "expressions": {
+    "editor": {
+      "region": "Editor de expressão de {{property}}",
+      "title": "Expressão de {{property}}",
+      "language": "After Effects",
+      "enabled": "Ativada",
+      "disabled": "Desativada",
+      "remove": "Remover",
+      "cancel": "Cancelar",
+      "apply": "Aplicar",
+      "preValue": "Antes da expressão",
+      "postValue": "Depois da expressão",
+      "sourceLabel": "Código da expressão de {{property}}",
+      "applyHint": "Ctrl/Cmd+Enter para aplicar",
+      "checking": "Verificando…",
+      "pickProperty": "Escolher propriedade",
+      "choosingProperty": "Escolha uma propriedade…",
+      "pickHint": "Clique e escolha uma propriedade destacada, ou arraste diretamente",
+      "pickLabel": "Escolher uma propriedade de referência para {{property}}",
+      "pickStatus": "Clique em uma linha destacada · Esc para cancelar",
+      "syntax": "Sintaxe",
+      "openGuide": "Abrir o guia de sintaxe de expressões",
+      "closeGuide": "Fechar o guia de sintaxe de expressões",
+      "guide": "Guia de sintaxe de expressões",
+      "presets": "Predefinições…",
+      "presetsLabel": "Predefinições de expressão"
+    },
+    "diagnostic": {
+      "compile": "Erro de sintaxe",
+      "runtime": "Erro de execução, o valor dos quadros-chave é mantido",
+      "location": "linha {{line}}, coluna {{column}}"
+    },
+    "controls": {
+      "title": "Controles de expressão",
+      "empty": "Esta camada não tem controles de expressão.",
+      "add": "Adicionar controle",
+      "kindLabel": "Tipo de controle",
+      "rename": "Renomear {{name}}",
+      "remove": "Remover {{name}}",
+      "value": "Valor de {{name}}",
+      "valueLabel": "Valor",
+      "noLayer": "Nenhuma",
+      "missingLayer": "Camada ausente",
+      "kinds": {
+        "slider": "Controle deslizante",
+        "angle": "Controle de ângulo",
+        "point": "Controle de ponto",
+        "point3d": "Controle de ponto 3D",
+        "checkbox": "Controle de caixa de seleção",
+        "color": "Controle de cor",
+        "layer": "Controle de camada"
+      },
+      "errors": {
+        "commandFailed": "Não foi possível alterar o controle de expressão"
+      }
+    },
+    "presets": {
+      "groups": {
+        "adjust": "Ajustar",
+        "motion": "Movimento",
+        "timing": "Tempo"
+      },
+      "items": {
+        "scalar": {
+          "add50": {
+            "label": "Somar 50",
+            "description": "Soma um deslocamento fixo."
+          },
+          "subtract50": {
+            "label": "Subtrair 50",
+            "description": "Subtrai um deslocamento fixo."
+          },
+          "double": {
+            "label": "Dobrar",
+            "description": "Dobra o valor definido."
+          },
+          "half": {
+            "label": "Metade",
+            "description": "Reduz o valor definido à metade."
+          },
+          "clamp0To100": {
+            "label": "Limitar 0–100",
+            "description": "Mantém o resultado entre 0 e 100."
+          },
+          "gentleOscillation": {
+            "label": "Oscilação suave",
+            "description": "Move-se suavemente em torno do valor definido uma vez por segundo."
+          },
+          "fastOscillation": {
+            "label": "Oscilação rápida",
+            "description": "Uma oscilação menor de dois ciclos por segundo."
+          },
+          "positiveBounce": {
+            "label": "Quique positivo",
+            "description": "Quica acima do valor definido."
+          },
+          "increaseOverTime": {
+            "label": "Aumentar com o tempo",
+            "description": "Soma 20 unidades por segundo."
+          },
+          "increaseByFrame": {
+            "label": "Aumentar por quadro",
+            "description": "Soma duas unidades a cada quadro da composição."
+          },
+          "blendToward100": {
+            "label": "Mesclar até 100",
+            "description": "Mescla em direção a 100 nos dois primeiros segundos."
+          }
+        },
+        "position": {
+          "offsetRight": {
+            "label": "Deslocar à direita",
+            "description": "Move {{px}} px para a direita."
+          },
+          "offsetDown": {
+            "label": "Deslocar para baixo",
+            "description": "Move {{px}} px para baixo."
+          },
+          "horizontalDrift": {
+            "label": "Deriva horizontal",
+            "description": "Oscila para a esquerda e para a direita uma vez por segundo."
+          },
+          "verticalBob": {
+            "label": "Balanço vertical",
+            "description": "Balança verticalmente uma vez por segundo."
+          },
+          "circularOrbit": {
+            "label": "Órbita circular",
+            "description": "Orbita em torno da posição definida."
+          },
+          "ellipticalOrbit": {
+            "label": "Órbita elíptica",
+            "description": "Segue uma órbita elíptica ampla."
+          },
+          "positiveBounce": {
+            "label": "Quique positivo",
+            "description": "Quica para baixo a partir da posição definida."
+          },
+          "glideTowardOrigin": {
+            "label": "Deslizar até a origem",
+            "description": "Desliza até o canto superior esquerdo da composição em dois segundos."
+          }
+        },
+        "scale": {
+          "enlarge10": {
+            "label": "Ampliar 10%",
+            "description": "Aumenta a escala dos dois eixos em 10%."
+          },
+          "shrink10": {
+            "label": "Reduzir 10%",
+            "description": "Diminui a escala dos dois eixos em 10%."
+          },
+          "resetTo100": {
+            "label": "Redefinir para 100%",
+            "description": "Retorna os dois eixos a 100%."
+          },
+          "gentleBreathe": {
+            "label": "Respiração suave",
+            "description": "Um pulso de escala sutil de um ciclo por segundo."
+          },
+          "strongPulse": {
+            "label": "Pulso forte",
+            "description": "Um pulso de escala acentuado."
+          },
+          "positivePulse": {
+            "label": "Pulso positivo",
+            "description": "Pulsa acima da escala definida sem encolher."
+          },
+          "alternatingAxes": {
+            "label": "Eixos alternados",
+            "description": "Alterna os eixos de escala X e Y."
+          },
+          "growOverTime": {
+            "label": "Crescer com o tempo",
+            "description": "Cresce 5% da escala definida por segundo."
+          },
+          "settleToward100": {
+            "label": "Assentar em 100%",
+            "description": "Mescla os dois eixos em direção a 100% em dois segundos."
+          }
+        },
+        "rotation": {
+          "quarterTurn": {
+            "label": "Quarto de volta",
+            "description": "Soma 90 graus."
+          },
+          "halfTurn": {
+            "label": "Meia volta",
+            "description": "Soma 180 graus."
+          },
+          "reverse": {
+            "label": "Inverter",
+            "description": "Inverte o ângulo definido."
+          },
+          "clockwiseSpin": {
+            "label": "Giro horário",
+            "description": "Gira no sentido horário a 45° por segundo."
+          },
+          "fastSpin": {
+            "label": "Giro rápido",
+            "description": "Gira no sentido horário a 180° por segundo."
+          },
+          "counterClockwise": {
+            "label": "Anti-horário",
+            "description": "Gira no sentido anti-horário a 45° por segundo."
+          },
+          "gentleSwing": {
+            "label": "Balanço suave",
+            "description": "Balança 15° em torno do ângulo definido."
+          },
+          "fastWobble": {
+            "label": "Tremor rápido",
+            "description": "Um pequeno tremor de três ciclos por segundo."
+          },
+          "rotateByFrame": {
+            "label": "Girar por quadro",
+            "description": "Soma dois graus por quadro da composição."
+          }
+        },
+        "opacity": {
+          "halfOpacity": {
+            "label": "Metade da opacidade",
+            "description": "Reduz a opacidade definida à metade."
+          },
+          "invertOpacity": {
+            "label": "Inverter opacidade",
+            "description": "Inverte a opacidade (0–100)."
+          },
+          "clampValidRange": {
+            "label": "Limitar ao intervalo válido",
+            "description": "Mantém a opacidade entre 0 e 100."
+          },
+          "gentlePulse": {
+            "label": "Pulso suave",
+            "description": "Pulsa a opacidade suavemente uma vez por segundo."
+          },
+          "strongPulse": {
+            "label": "Pulso forte",
+            "description": "Pulsa a opacidade intensamente uma vez por segundo."
+          },
+          "softBlink": {
+            "label": "Piscar suave",
+            "description": "Alterna entre transparente e opaco a cada dois segundos."
+          },
+          "rapidBlink": {
+            "label": "Piscar rápido",
+            "description": "Alterna rapidamente entre transparente e opaco."
+          },
+          "fadeOut": {
+            "label": "Desaparecer gradualmente",
+            "description": "Reduz a opacidade em 25 por segundo."
+          },
+          "fadeIn": {
+            "label": "Aparecer gradualmente",
+            "description": "Aumenta a opacidade em 25 por segundo."
+          }
+        },
+        "percent": {
+          "clamp0To100": {
+            "label": "Limitar 0–100",
+            "description": "Mantém o valor em um intervalo percentual."
+          },
+          "half": {
+            "label": "Metade",
+            "description": "Reduz o valor definido à metade."
+          },
+          "gentlePulse": {
+            "label": "Pulso suave",
+            "description": "Pulsa dentro do intervalo 0–100."
+          },
+          "fullPingPong": {
+            "label": "Pingue-pongue completo",
+            "description": "Vai e volta suavemente entre 0 e 100."
+          },
+          "revealOverTime": {
+            "label": "Revelar com o tempo",
+            "description": "Aumenta 20 por segundo, até no máximo 100."
+          }
+        },
+        "offset": {
+          "quarterTurn": {
+            "label": "Quarto de volta",
+            "description": "Soma um deslocamento de caminho de 90°."
+          },
+          "continuousSpin": {
+            "label": "Giro contínuo",
+            "description": "Gira o deslocamento do caminho a 90° por segundo."
+          },
+          "fastSpin": {
+            "label": "Giro rápido",
+            "description": "Gira o deslocamento do caminho uma vez por segundo."
+          },
+          "gentleSwing": {
+            "label": "Balanço suave",
+            "description": "Balança o deslocamento do caminho em 45°."
+          }
+        }
+      }
+    },
+    "guide": {
+      "sections": {
+        "basics": "Noções básicas",
+        "functions": "Funções",
+        "references": "Referências",
+        "errors": "Erros",
+        "recipes": "Receitas"
+      }
+    },
+    "reference": {
+      "currentValue": {
+        "title": "Valor atual",
+        "description": "O valor da propriedade antes desta expressão."
+      },
+      "seconds": {
+        "title": "Segundos",
+        "description": "Tempo da composição em segundos."
+      },
+      "frame": {
+        "title": "Quadro",
+        "description": "O quadro atual da composição."
+      },
+      "arithmetic": {
+        "title": "Aritmética",
+        "description": "Combine valores escalares ou vetores compatíveis."
+      },
+      "vector": {
+        "title": "Vetor",
+        "description": "Um valor de dois eixos para Posição, Escala ou Âncora; leia um eixo com value[0]."
+      },
+      "sineCosine": {
+        "title": "Seno / cosseno",
+        "description": "Movimento repetitivo suave. Um ciclo equivale a 2 * Math.PI radianos."
+      },
+      "absolute": {
+        "title": "Absoluto",
+        "description": "Torna positivos os valores negativos; útil para quiques."
+      },
+      "minMax": {
+        "title": "Mínimo / máximo",
+        "description": "Escolhe o valor menor ou maior."
+      },
+      "clamp": {
+        "title": "Limitar",
+        "description": "Mantém um resultado dentro de um intervalo."
+      },
+      "interpolate": {
+        "title": "Interpolar",
+        "description": "Mapeia t de tMin–tMax para from–to; ease() faz o mesmo com suavização."
+      },
+      "wiggle": {
+        "title": "Wiggle",
+        "description": "Movimento aleatório em torno do valor: freq oscilações por segundo, amp em unidades da propriedade."
+      },
+      "propertyReference": {
+        "title": "Referência de propriedade",
+        "description": "Lê uma propriedade compatível de uma camada."
+      },
+      "layerByName": {
+        "title": "Camada por nome",
+        "description": "Lê a propriedade de outra camada como no After Effects."
+      },
+      "expressionControl": {
+        "title": "Controle de expressão",
+        "description": "Lê pelo nome um Controle de expressão desta camada."
+      },
+      "pickProperty": {
+        "title": "Escolher propriedade",
+        "description": "Clique no seletor e escolha uma linha de propriedade destacada."
+      },
+      "addOffset": {
+        "title": "Somar um deslocamento",
+        "description": "Referências podem participar da aritmética normal."
+      },
+      "valueTypes": {
+        "title": "Tipos de valor",
+        "description": "Referências devem retornar o mesmo formato de valor do destino."
+      },
+      "wrongValueType": {
+        "title": "Tipo de valor incorreto",
+        "description": "Uma propriedade escalar não pode retornar um vetor, e vice-versa."
+      },
+      "unavailableReference": {
+        "title": "Referência indisponível",
+        "description": "A camada ou propriedade referenciada não existe mais."
+      },
+      "runtimeError": {
+        "title": "Erro de execução",
+        "description": "A propriedade mantém o valor dos quadros-chave; o erro aparece abaixo do código."
+      },
+      "unknownName": {
+        "title": "Nome desconhecido",
+        "description": "Funções matemáticas ficam em Math: escreva Math.sin(time)."
+      },
+      "syntaxError": {
+        "title": "Erro de sintaxe",
+        "syntax": "Aplicar desativado",
+        "description": "A linha, a coluna e o intervalo do erro são marcados; corrija-o ou clique em Cancelar."
+      }
+    }
+  }
+}

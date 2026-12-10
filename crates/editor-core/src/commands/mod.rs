@@ -17,6 +17,7 @@ pub mod audio;
 pub mod composition;
 pub mod effects;
 pub mod keyframes;
+pub mod templates;
 pub mod timeline;
 pub mod transcript;
 
@@ -298,6 +299,36 @@ pub const COMMAND_CATALOG: &[CommandMeta] = &[
         name: "deleteSourceRanges",
         domain: "timeline",
         description: "Cut source-time ranges (transcript words, sentences or pauses) from a clip and its synced sound, rippling each track",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "setExpressionControl",
+        domain: "keyframes",
+        description: "Add or replace an Expression Control (slider, point, point3d, angle, checkbox, color, layer) on a layer",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "removeExpressionControl",
+        domain: "keyframes",
+        description: "Remove an Expression Control and its keyframes from a layer",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "setCompositionControls",
+        domain: "composition",
+        description: "Replace a composition's promoted template controls (text, colours, Expression Controls)",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "setCompositionControlOverride",
+        domain: "composition",
+        description: "Set or clear one template control's value on a composition layer (a template instance)",
+        mutates_timeline: true,
+    },
+    CommandMeta {
+        name: "importTemplatePackage",
+        domain: "composition",
+        description: "Add a Motion Graphics Template package's compositions and media to the project",
         mutates_timeline: true,
     },
 ];
@@ -698,6 +729,39 @@ pub enum Command {
         item_id: String,
         ranges: Vec<crate::transcript::SourceRange>,
     },
+    SetExpressionControl {
+        #[serde(default)]
+        composition_id: Option<String>,
+        item_id: String,
+        control_id: String,
+        #[serde(default)]
+        name: Option<String>,
+        kind: String,
+        /// A number, a point (`[x, y]` / `[x, y, z]`), a `#rrggbb` colour, a boolean or a layer id.
+        value: crate::template::ControlValue,
+    },
+    RemoveExpressionControl {
+        #[serde(default)]
+        composition_id: Option<String>,
+        item_id: String,
+        control_id: String,
+    },
+    SetCompositionControls {
+        composition_id: String,
+        controls: Vec<templates::PromotedControlSpec>,
+    },
+    /// `value: null` (or absent) clears the instance's value, so the template's own shows.
+    SetCompositionControlOverride {
+        #[serde(default)]
+        composition_id: Option<String>,
+        item_id: String,
+        control_id: String,
+        #[serde(default)]
+        value: Option<crate::template::ControlValue>,
+    },
+    ImportTemplatePackage {
+        package_json: String,
+    },
 }
 
 impl Command {
@@ -748,6 +812,11 @@ impl Command {
             Self::RecordAutomation { .. } => "recordAutomation",
             Self::MapClipChannels { .. } => "mapClipChannels",
             Self::DeleteSourceRanges { .. } => "deleteSourceRanges",
+            Self::SetExpressionControl { .. } => "setExpressionControl",
+            Self::RemoveExpressionControl { .. } => "removeExpressionControl",
+            Self::SetCompositionControls { .. } => "setCompositionControls",
+            Self::SetCompositionControlOverride { .. } => "setCompositionControlOverride",
+            Self::ImportTemplatePackage { .. } => "importTemplatePackage",
         }
     }
 
@@ -799,6 +868,13 @@ impl Command {
             | Self::SetAutomation { .. }
             | Self::RecordAutomation { .. } => None,
             Self::DeleteSourceRanges { composition_id, .. } => composition_id.as_deref(),
+            Self::SetExpressionControl { composition_id, .. }
+            | Self::RemoveExpressionControl { composition_id, .. }
+            | Self::SetCompositionControlOverride { composition_id, .. } => {
+                composition_id.as_deref()
+            }
+            Self::SetCompositionControls { composition_id, .. } => Some(composition_id.as_str()),
+            Self::ImportTemplatePackage { .. } => None,
         }
     }
 }
@@ -1008,6 +1084,16 @@ pub(crate) enum InverseOp {
         added_items: Vec<String>,
         added_tracks: Vec<String>,
     },
+    RestoreControlOverride {
+        composition_id: Option<String>,
+        item_id: String,
+        control_id: String,
+        old: Option<crate::template::ControlValue>,
+    },
+    RemoveImportedTemplate {
+        compositions: Vec<String>,
+        media: Vec<String>,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -1119,6 +1205,11 @@ pub(crate) fn execute(
         | Command::RecordAutomation { .. }
         | Command::MapClipChannels { .. } => audio::exec(project, cmd, &mut delta)?,
         Command::DeleteSourceRanges { .. } => transcript::exec(project, cmd, &mut delta)?,
+        Command::SetExpressionControl { .. }
+        | Command::RemoveExpressionControl { .. }
+        | Command::SetCompositionControls { .. }
+        | Command::SetCompositionControlOverride { .. }
+        | Command::ImportTemplatePackage { .. } => templates::exec(project, cmd, &mut delta)?,
     };
     Ok((inv, delta))
 }
@@ -1154,6 +1245,8 @@ pub fn normalize_command_json(mut val: serde_json::Value) -> serde_json::Value {
         ("levelDb", "level_db"),
         ("preFader", "pre_fader"),
         ("guardFrames", "guard_frames"),
+        ("controlId", "control_id"),
+        ("packageJson", "package_json"),
         ("workingFormat", "working_format"),
     ];
     if let Some(obj) = val.as_object_mut() {
@@ -1224,6 +1317,9 @@ pub(crate) fn apply_inverse(
         }
         InverseOp::RestoreMixer { .. } | InverseOp::RestoreChannelMap { .. } => {
             audio::apply_inverse(project, inv, delta_command)
+        }
+        InverseOp::RestoreControlOverride { .. } | InverseOp::RemoveImportedTemplate { .. } => {
+            templates::apply_inverse(project, inv, delta_command)
         }
     }
 }

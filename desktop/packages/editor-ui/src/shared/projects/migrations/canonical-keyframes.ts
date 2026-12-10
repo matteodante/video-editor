@@ -40,6 +40,13 @@ function sanitizeKfFor21(k: Record<string, unknown>, isVec2: boolean): Record<st
   }
 }
 
+/** Expression Controls belong to the session; both directions carry them as they are. */
+function controlsField(entry: Record<string, unknown>): { controls?: unknown[] } {
+  return Array.isArray(entry.controls) && entry.controls.length > 0
+    ? { controls: entry.controls.map((control) => ({ ...(control as Record<string, unknown>) })) }
+    : {}
+}
+
 /** Convert UI `ItemKeyframes` (`properties`/`vectorProperties`/`propertyLinks`) to Rust `2.1` (`lanes`/`links`). */
 export function uiKeyframesToCanonical21(list: readonly unknown[]): Record<string, unknown>[] {
   return list.flatMap((raw) => {
@@ -103,6 +110,7 @@ export function uiKeyframesToCanonical21(list: readonly unknown[]): Record<strin
       lanes,
       ...(links.length > 0 ? { links } : {}),
       ...(expressions.length > 0 ? { expressions } : {}),
+      ...controlsField(entry),
     }
     return [out]
   })
@@ -210,6 +218,7 @@ export function canonical21ToUiKeyframes(list: readonly unknown[]): Record<strin
         ...(separatedVectorProperties.length > 0 ? { separatedVectorProperties } : {}),
         ...(propertyLinks.length > 0 ? { propertyLinks } : {}),
         ...(rawExpressions.length > 0 ? { expressions: rawExpressions } : {}),
+        ...controlsField(entry),
       },
     ]
   })

@@ -105,7 +105,23 @@ export function removeDirectPropertyLink(itemId: string, property: DirectLinkabl
   )
 }
 
-export function setPropertyExpression(itemId: string, expression: PropertyExpression): void {
+/**
+ * Stores an After Effects expression on a property (the session compiles and evaluates it; the
+ * editor applies only sources `checkExpression` accepted).
+ */
+export function setPropertyExpression(
+  itemId: string,
+  targetProperty: DirectLinkableProperty,
+  source: string,
+  enabled: boolean,
+): void {
+  const expression: PropertyExpression = {
+    type: 'expression',
+    targetProperty,
+    source,
+    enabled,
+    language: 'ae',
+  }
   execute(
     'SET_PROPERTY_EXPRESSION',
     () => {

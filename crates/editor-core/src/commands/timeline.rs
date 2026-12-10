@@ -848,6 +848,7 @@ fn insert_new_layer(tl: &mut Timeline, spec: &NewLayerSpec) -> Result<(), Sessio
         fade_out_seconds: 0.0,
         metadata: None,
         track_matte: None,
+        control_overrides: std::collections::BTreeMap::new(),
     };
     match &spec.payload {
         NewLayerKind::Image { media_id } => {

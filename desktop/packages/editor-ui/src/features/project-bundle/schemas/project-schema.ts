@@ -117,7 +117,33 @@ const propertyExpressionSchema = z.object({
   ]),
   source: z.string(),
   enabled: z.boolean(),
+  language: z.literal('ae').optional(),
 })
+
+const expressionControlSchema = z.discriminatedUnion('kind', [
+  z.object({ id: z.string().min(1), name: z.string(), kind: z.literal('slider'), value: z.number() }),
+  z.object({ id: z.string().min(1), name: z.string(), kind: z.literal('angle'), value: z.number() }),
+  z.object({
+    id: z.string().min(1),
+    name: z.string(),
+    kind: z.literal('point'),
+    value: z.tuple([z.number(), z.number()]),
+  }),
+  z.object({
+    id: z.string().min(1),
+    name: z.string(),
+    kind: z.literal('point3d'),
+    value: z.tuple([z.number(), z.number(), z.number()]),
+  }),
+  z.object({ id: z.string().min(1), name: z.string(), kind: z.literal('checkbox'), value: z.boolean() }),
+  z.object({
+    id: z.string().min(1),
+    name: z.string(),
+    kind: z.literal('color'),
+    value: z.tuple([z.number(), z.number(), z.number(), z.number()]),
+  }),
+  z.object({ id: z.string().min(1), name: z.string(), kind: z.literal('layer'), value: z.string() }),
+])
 
 const itemKeyframesSchema = z.object({
   itemId: z.string().min(1),
@@ -129,6 +155,7 @@ const itemKeyframesSchema = z.object({
   expressions: z
     .array(z.union([propertyExpressionSchema, linkedPropertyExpressionSchema]))
     .optional(),
+  controls: z.array(expressionControlSchema).optional(),
 })
 
 const itemTypeSchema = z.enum([
@@ -409,22 +436,36 @@ const cornerPinSchema = z.object({
   referenceHeight: z.number().positive().optional(),
 })
 
+/** A template control value: text or `#rrggbb`, a number, a boolean, or a point / `[r, g, b, a]` list. */
+const compositionControlValueSchema = z.union([
+  z.string(),
+  z.number(),
+  z.boolean(),
+  z.array(z.number()),
+])
+
 const compositionControlSchema = z.object({
   version: z.literal(1),
   controls: z.array(
-    z.object({
-      id: z.string().min(1),
-      name: z.string().min(1),
-      targetItemId: z.string().min(1),
-      property: z.enum([
-        'text.text',
-        'text.color',
-        'shape.fillColor',
-        'shape.strokeColor',
-      ]),
-      kind: z.enum(['text', 'color']),
-      defaultValue: z.string(),
-    }),
+    z
+      .object({
+        id: z.string().min(1),
+        name: z.string(),
+        targetItemId: z.string().min(1),
+        property: z.union([
+          z.enum(['text.text', 'text.color', 'shape.fillColor', 'shape.strokeColor']),
+          z.string().regex(/^control:(slider|point|point3d|angle|checkbox|color):[^:]+$/),
+        ]),
+        kind: z.enum(['text', 'color', 'slider', 'point', 'point3d', 'angle', 'checkbox']),
+        defaultValue: compositionControlValueSchema,
+      })
+      .refine(
+        (control) =>
+          control.property.startsWith('control:')
+            ? control.property.split(':')[1] === control.kind
+            : control.kind === (control.property === 'text.text' ? 'text' : 'color'),
+        { message: 'the control kind does not match its property', path: ['kind'] },
+      ),
   ),
 })
 
@@ -606,7 +647,7 @@ const timelineItemSchema = z
     effectOpacity: z.number().min(0).max(1).optional(),
     compositionWidth: z.number().optional(),
     compositionHeight: z.number().optional(),
-    compositionControlOverrides: z.record(z.string(), z.string()).optional(),
+    compositionControlOverrides: z.record(z.string(), compositionControlValueSchema).optional(),
     blendMode: z.string().optional(),
     cornerPin: cornerPinSchema.optional(),
   })

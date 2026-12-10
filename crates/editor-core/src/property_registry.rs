@@ -1,6 +1,8 @@
 use crate::effects::{self, EffectParamMeta};
 use editor_types::layer::LayerStyleKind;
-use editor_types::property::{PropertyDescriptor, PropertyDomain, PropertyId, PropertyKind};
+use editor_types::property::{
+    ExpressionControlKind, PropertyDescriptor, PropertyDomain, PropertyId, PropertyKind,
+};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct StaticPropertyEntry {
@@ -895,6 +897,44 @@ pub const STATIC_DESCRIPTORS: &[PropertyDescriptor] = &[
         min: None,
         max: None,
     },
+    // Expression targets on text and shape content (not keyframed: their values do not
+    // interpolate in `keyframes.rs`).
+    PropertyDescriptor {
+        key: "sourceText",
+        domain: PropertyDomain::Text,
+        kind: PropertyKind::Text,
+        linkable: false,
+        animatable: false,
+        min: None,
+        max: None,
+    },
+    PropertyDescriptor {
+        key: "textColor",
+        domain: PropertyDomain::Text,
+        kind: PropertyKind::ColorRgba,
+        linkable: false,
+        animatable: false,
+        min: None,
+        max: None,
+    },
+    PropertyDescriptor {
+        key: "fillColor",
+        domain: PropertyDomain::Shape,
+        kind: PropertyKind::ColorRgba,
+        linkable: false,
+        animatable: false,
+        min: None,
+        max: None,
+    },
+    PropertyDescriptor {
+        key: "strokeColor",
+        domain: PropertyDomain::Shape,
+        kind: PropertyKind::ColorRgba,
+        linkable: false,
+        animatable: false,
+        min: None,
+        max: None,
+    },
 ];
 
 pub struct PropertyRegistry;
@@ -912,6 +952,9 @@ impl PropertyRegistry {
             return Some(id);
         }
         if let Some(id) = parse_layer_style_id(name) {
+            return Some(id);
+        }
+        if let Some(id) = parse_control_id(name) {
             return Some(id);
         }
         parse_effect_id(name)
@@ -1008,6 +1051,13 @@ impl PropertyRegistry {
                 param_key,
             } => {
                 format!("effect:{gpu_effect_type}:{effect_id}:{param_key}")
+            }
+            PropertyId::SourceText => "sourceText".into(),
+            PropertyId::TextColor => "textColor".into(),
+            PropertyId::FillColor => "fillColor".into(),
+            PropertyId::StrokeColor => "strokeColor".into(),
+            PropertyId::ExpressionControl { kind, control_id } => {
+                format!("control:{}:{control_id}", kind.key())
             }
         }
     }
@@ -1139,6 +1189,10 @@ fn parse_static_id(name: &str) -> Option<PropertyId> {
         "particleSize" => PropertyId::ParticleSize,
         "particleColor" => PropertyId::ParticleColor,
         "particleSeed" => PropertyId::ParticleSeed,
+        "sourceText" => PropertyId::SourceText,
+        "textColor" => PropertyId::TextColor,
+        "fillColor" => PropertyId::FillColor,
+        "strokeColor" => PropertyId::StrokeColor,
         _ => return None,
     })
 }
@@ -1212,10 +1266,35 @@ fn parse_effect_id(name: &str) -> Option<PropertyId> {
     })
 }
 
+/// `control:<kind>:<id>`: an Expression Control's value (`control:color:accent`).
+fn parse_control_id(name: &str) -> Option<PropertyId> {
+    let rest = name.strip_prefix("control:")?;
+    let (kind, control_id) = rest.split_once(':')?;
+    if control_id.is_empty() {
+        return None;
+    }
+    Some(PropertyId::ExpressionControl {
+        kind: ExpressionControlKind::from_key(kind)?,
+        control_id: control_id.to_owned(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::effects::EFFECTS;
+
+    #[test]
+    fn expression_control_keys_roundtrip_for_every_kind() {
+        for kind in ExpressionControlKind::ALL {
+            let key = format!("control:{}:accent", kind.key());
+            let id = PropertyRegistry::parse_id(&key).expect("control key parses");
+            assert_eq!(id.kind(), kind.value_kind());
+            assert_eq!(PropertyRegistry::canonical_key(&id), key);
+        }
+        assert_eq!(PropertyRegistry::parse_id("control:slider:"), None);
+        assert_eq!(PropertyRegistry::parse_id("control:dial:x"), None);
+    }
     use std::collections::HashSet;
 
     #[test]

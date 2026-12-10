@@ -14,9 +14,7 @@ import type {
   Keyframe,
   PropertyExpression,
 } from '@/types/keyframe'
-import type { ExpressionValue } from '@/features/keyframes/utils/property-expression'
 import type { CompoundPropertyInputConfig } from './compound-property-inputs'
-import type { PropertyExpressionDraft } from './expression-reference-utils'
 import type { DopesheetPropertyGroup, DopesheetPropertyRow } from './dopesheet-types'
 import {
   DopesheetGroupOptionsMenu,
@@ -44,10 +42,8 @@ import {
 } from './property-row-controls'
 import { PropertyRowKeyframeNav } from './property-row-keyframe-nav'
 import {
-  resolvePropertyRowExpressionError,
   resolvePropertyRowLabels,
   resolvePropertyRowLinkable,
-  resolvePropertyRowPreExpressionValue,
   resolvePropertyRowResetState,
   resolvePropertyRowShellClassName,
 } from './property-row-view-model'
@@ -224,13 +220,8 @@ export interface DopesheetPropertyRowContentProps {
   compoundPropertyRows: Partial<Record<AnimatableProperty, CompoundPropertyInputConfig>>
   compoundSecondaryProperties: Partial<Record<AnimatableProperty, AnimatableProperty>>
   itemId: string
-  itemFrom: number
-  currentFrame: number
-  fps: number
   disabled: boolean
-  expressionEditor: PropertyExpressionDraft | null
   formatPropertyValue: (property: AnimatableProperty, value: number | undefined) => string
-  globalFrame?: number | null | undefined
   graphVisibleProperties: Set<AnimatableProperty>
   handleClearProperty: (property: AnimatableProperty) => void
   handleRowAutoKeyToggle: (property: AnimatableProperty) => void
@@ -257,8 +248,6 @@ export interface DopesheetPropertyRowContentProps {
   removePropertyLink?: (property: DirectLinkableProperty) => void
   propertyExpressions: readonly PropertyExpression[]
   propertyLabels: Partial<Record<AnimatableProperty, string>>
-  preExpressionPropertyValues: Partial<Record<AnimatableProperty, number>>
-  resolveExpressionReference?: (itemId: string, property: DirectLinkableProperty) => ExpressionValue | null
   onSetPropertyExpression?: (property: DirectLinkableProperty, source: string, enabled: boolean) => void
   openPropertyExpressionEditor: (property: DirectLinkableProperty, expression?: PropertyExpression) => void
   onResetPropertiesToDefault?: (properties: AnimatableProperty[]) => void
@@ -292,13 +281,8 @@ export const DopesheetPropertyRowContent = memo(function DopesheetPropertyRowCon
   compoundPropertyRows,
   compoundSecondaryProperties,
   itemId,
-  itemFrom,
-  currentFrame,
-  fps,
   disabled,
-  expressionEditor,
   formatPropertyValue,
-  globalFrame,
   graphVisibleProperties,
   handleClearProperty,
   handleRowAutoKeyToggle,
@@ -325,8 +309,6 @@ export const DopesheetPropertyRowContent = memo(function DopesheetPropertyRowCon
   removePropertyLink,
   propertyExpressions,
   propertyLabels,
-  preExpressionPropertyValues,
-  resolveExpressionReference,
   onSetPropertyExpression,
   openPropertyExpressionEditor,
   onResetPropertiesToDefault,
@@ -365,23 +347,6 @@ export const DopesheetPropertyRowContent = memo(function DopesheetPropertyRowCon
   const propertyExpression = linkableProperty
     ? propertyExpressions.find((expression) => expression.targetProperty === linkableProperty)
     : undefined
-  const preExpressionValue = resolvePropertyRowPreExpressionValue(
-    row.property,
-    compoundRow,
-    preExpressionPropertyValues,
-    propertyValues,
-  )
-  const expressionError = resolvePropertyRowExpressionError({
-    linkableProperty,
-    preExpressionValue,
-    expressionEditor,
-    propertyExpression,
-    globalFrame,
-    itemFrom,
-    currentFrame,
-    fps,
-    resolveExpressionReference,
-  })
   const { canResetEffectProperty, canResetRow, resetRowLabel } = resolvePropertyRowResetState({
     property: row.property,
     rowLabel,
@@ -460,7 +425,6 @@ export const DopesheetPropertyRowContent = memo(function DopesheetPropertyRowCon
           rowLabel={rowLabel}
           visible={!classic}
           canEdit={!!onSetPropertyExpression}
-            expressionError={expressionError}
             disabled={disabled}
           rowLocked={rowLocked}
           propertyExpression={propertyExpression}

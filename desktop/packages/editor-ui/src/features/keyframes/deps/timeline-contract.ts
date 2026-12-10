@@ -2,3 +2,6 @@ export { addKeyframes, removeKeyframes } from '@/features/timeline/stores/action
 export { useItemsStore } from '@/features/timeline/stores/items-store'
 export { useKeyframesStore } from '@/features/timeline/stores/keyframes-store'
 export { useTransitionsStore } from '@/features/timeline/stores/transitions-store'
+export { useSessionStore } from '@/features/timeline/stores/session-store'
+export { useCompositionNavigationStore } from '@/features/timeline/stores/composition-navigation-store'
+export { useTimelineSettingsStore } from '@/features/timeline/stores/timeline-settings-store'

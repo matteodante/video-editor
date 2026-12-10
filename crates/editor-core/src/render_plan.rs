@@ -280,6 +280,7 @@ pub fn compile_render_graph(
         nodes: Vec::new(),
         active_comps: HashSet::new(),
         active_refs: HashSet::new(),
+        memo: DependencyMemo::default(),
     };
     let logical = (f64::from(project.width), f64::from(project.height));
     let root = builder.compile_scene(
@@ -311,6 +312,7 @@ struct GraphBuilder<'a> {
     /// Layers (by composition and id) whose cross-layer effect inputs are being resolved, so a layer reading itself,
     /// or two layers reading each other, reads nothing instead of recursing (the drawer skips those passes too).
     active_refs: HashSet<(Option<String>, String)>,
+    memo: DependencyMemo,
 }
 
 struct LayerParts {
@@ -319,6 +321,108 @@ struct LayerParts {
     has_effects: bool,
     hash: ContentHash,
     cacheable: bool,
+}
+
+/// Digests reused while one graph compiles: what every item of a timeline shows expressions,
+/// and the same over every composition. A dynamic expression (one that may read any layer)
+/// hashes these instead of walking the whole timeline again for each layer that reaches it.
+/// Timelines are keyed by address, which is stable while the project stays borrowed.
+#[derive(Default)]
+struct DependencyMemo {
+    timelines: std::cell::RefCell<HashMap<usize, [u8; 32]>>,
+    compositions: std::cell::Cell<Option<[u8; 32]>>,
+}
+
+impl DependencyMemo {
+    /// Every layer, controller and mask of `timeline` with what an expression reads of it: its
+    /// timing, transform, effects, readable content, keyframes (links and expressions included)
+    /// and parent. Covering every item makes following dependencies unnecessary.
+    fn timeline(&self, timeline: &Timeline) -> [u8; 32] {
+        let key = std::ptr::from_ref(timeline) as usize;
+        if let Some(digest) = self.timelines.borrow().get(&key) {
+            return *digest;
+        }
+        let mut h = Sha256::new();
+        h.tag(b"timeline-items");
+        let item = |h: &mut Sha256, id: &str| match timeline.keyframes(id) {
+            Some(k) => {
+                h.u8(1);
+                hash_item_keyframes(h, k);
+            }
+            None => h.u8(0),
+        };
+        let parent = |h: &mut Sha256, binding: Option<&Binding>| match binding {
+            Some(b) => {
+                h.u8(1);
+                h.option_str(b.parent.as_deref());
+                hash_reference(h, b.parent_reference.as_ref());
+                hash_reference(h, Some(&b.child_local));
+                hash_reference(h, Some(&b.child_world));
+            }
+            None => h.u8(0),
+        };
+        h.u64_le(timeline.layers.len() as u64);
+        for l in &timeline.layers {
+            h.str(&l.id);
+            h.i64_le(l.from);
+            h.i64_le(l.duration_in_frames);
+            hash_transform_props(&mut h, l.transform.as_ref());
+            hash_transform_override(&mut h, l.live.as_ref());
+            hash_motion_layers(&mut h, &l.motion_layers);
+            hash_motion_modifiers(&mut h, &l.motion_modifiers);
+            hash_effects(&mut h, &l.effects);
+            hash_expression_inputs(&mut h, &l.content);
+            item(&mut h, &l.id);
+            parent(&mut h, l.parent.as_ref());
+        }
+        h.u64_le(timeline.controllers.len() as u64);
+        for c in &timeline.controllers {
+            h.str(&c.id);
+            h.i64_le(c.from);
+            h.i64_le(c.duration_in_frames);
+            hash_transform_props(&mut h, c.transform.as_ref());
+            hash_transform_override(&mut h, c.live.as_ref());
+            hash_motion_layers(&mut h, &c.motion_layers);
+            hash_motion_modifiers(&mut h, &c.motion_modifiers);
+            item(&mut h, &c.id);
+            parent(&mut h, c.parent.as_ref());
+        }
+        h.u64_le(timeline.masks.len() as u64);
+        for m in &timeline.masks {
+            h.str(&m.id);
+            h.i64_le(m.from);
+            h.i64_le(m.duration_in_frames);
+            hash_transform_props(&mut h, m.transform.as_ref());
+            hash_transform_override(&mut h, m.live.as_ref());
+            hash_motion_layers(&mut h, &m.motion_layers);
+            hash_motion_modifiers(&mut h, &m.motion_modifiers);
+            item(&mut h, &m.id);
+            parent(&mut h, m.parent.as_ref());
+        }
+        let digest = h.finish().0;
+        self.timelines.borrow_mut().insert(key, digest);
+        digest
+    }
+
+    /// Every composition's items, for a lookup that may read any composition.
+    fn compositions(&self, project: &Project) -> [u8; 32] {
+        if let Some(digest) = self.compositions.get() {
+            return digest;
+        }
+        let mut h = Sha256::new();
+        h.tag(b"compositions-items");
+        let mut ids: Vec<&String> = project.compositions.keys().collect();
+        ids.sort();
+        for id in ids {
+            if let Some(comp) = project.compositions.get(id) {
+                h.str(id);
+                h.bytes(&self.timeline(&comp.timeline));
+            }
+        }
+        let digest = h.finish().0;
+        self.compositions.set(Some(digest));
+        digest
+    }
 }
 
 impl<'a> GraphBuilder<'a> {
@@ -600,6 +704,7 @@ impl<'a> GraphBuilder<'a> {
                 canvas: (f64::from(canvas.0), f64::from(canvas.1)),
                 logical,
                 fps,
+                ..Scene::root(self.project)
             };
             let Some((inner, local)) = scene.inside(self.project, layer, frame) else {
                 return Ok(None);
@@ -950,7 +1055,8 @@ impl<'a> GraphBuilder<'a> {
             hash_item_keyframes(&mut h, kf);
             let mut dep_visited = HashSet::new();
             dep_visited.insert(layer.id.clone());
-            hash_item_dependencies(&mut h, timeline, kf, &mut dep_visited);
+            hash_item_dependencies(&mut h, timeline, kf, &mut dep_visited, &self.memo);
+            hash_foreign_reads(&mut h, self.project, timeline, &layer.id, &self.memo);
         } else {
             h.u8(0);
         }
@@ -960,11 +1066,12 @@ impl<'a> GraphBuilder<'a> {
             timeline,
             layer.parent.as_ref(),
             &mut visited_parents,
+            &self.memo,
         );
         let masks = timeline.masks_over(layer, frame);
         h.u64_le(masks.len() as u64);
         for m in masks {
-            hash_mask_layer(&mut h, timeline, m);
+            hash_mask_layer(&mut h, timeline, m, &self.memo);
         }
         hash_effects(&mut h, effects);
         hash_layer_styles(&mut h, &layer.layer_styles);
@@ -1094,6 +1201,7 @@ fn hash_parent_chain(
     timeline: &Timeline,
     binding: Option<&Binding>,
     visited: &mut HashSet<String>,
+    memo: &DependencyMemo,
 ) {
     let Some(b) = binding else {
         h.u8(0);
@@ -1117,11 +1225,11 @@ fn hash_parent_chain(
             if let Some(kf) = timeline.keyframes(&pl.id) {
                 h.u8(1);
                 hash_item_keyframes(h, kf);
-                hash_item_dependencies(h, timeline, kf, visited);
+                hash_item_dependencies(h, timeline, kf, visited, memo);
             } else {
                 h.u8(0);
             }
-            hash_parent_chain(h, timeline, pl.parent.as_ref(), visited);
+            hash_parent_chain(h, timeline, pl.parent.as_ref(), visited, memo);
         } else if let Some(c) = timeline.controller(pid) {
             h.u8(3);
             h.i64_le(c.from);
@@ -1132,11 +1240,11 @@ fn hash_parent_chain(
             if let Some(kf) = timeline.keyframes(&c.id) {
                 h.u8(1);
                 hash_item_keyframes(h, kf);
-                hash_item_dependencies(h, timeline, kf, visited);
+                hash_item_dependencies(h, timeline, kf, visited, memo);
             } else {
                 h.u8(0);
             }
-            hash_parent_chain(h, timeline, c.parent.as_ref(), visited);
+            hash_parent_chain(h, timeline, c.parent.as_ref(), visited, memo);
         } else if let Some(m) = timeline.mask(pid) {
             h.u8(4);
             h.i64_le(m.from);
@@ -1147,11 +1255,11 @@ fn hash_parent_chain(
             if let Some(kf) = timeline.keyframes(&m.id) {
                 h.u8(1);
                 hash_item_keyframes(h, kf);
-                hash_item_dependencies(h, timeline, kf, visited);
+                hash_item_dependencies(h, timeline, kf, visited, memo);
             } else {
                 h.u8(0);
             }
-            hash_parent_chain(h, timeline, m.parent.as_ref(), visited);
+            hash_parent_chain(h, timeline, m.parent.as_ref(), visited, memo);
         } else {
             h.u8(0);
         }
@@ -1175,7 +1283,7 @@ fn hash_reference(h: &mut Sha256, r: Option<&Reference>) {
     h.bool(r.flip_vertical);
 }
 
-fn hash_mask_layer(h: &mut Sha256, timeline: &Timeline, m: &MaskLayer) {
+fn hash_mask_layer(h: &mut Sha256, timeline: &Timeline, m: &MaskLayer, memo: &DependencyMemo) {
     h.str(&m.id);
     h.i64_le(m.from);
     h.i64_le(m.duration_in_frames);
@@ -1216,12 +1324,12 @@ fn hash_mask_layer(h: &mut Sha256, timeline: &Timeline, m: &MaskLayer) {
         hash_item_keyframes(h, kf);
         let mut dep_visited = HashSet::new();
         dep_visited.insert(m.id.clone());
-        hash_item_dependencies(h, timeline, kf, &mut dep_visited);
+        hash_item_dependencies(h, timeline, kf, &mut dep_visited, memo);
     } else {
         h.u8(0);
     }
     let mut visited = HashSet::new();
-    hash_parent_chain(h, timeline, m.parent.as_ref(), &mut visited);
+    hash_parent_chain(h, timeline, m.parent.as_ref(), &mut visited, memo);
 }
 
 fn hash_mask_shape_kind(h: &mut Sha256, shape: &MaskShapeKind) {
@@ -1361,9 +1469,31 @@ fn hash_item_keyframes(h: &mut Sha256, kf: &ItemKeyframes) {
     h.u64_le(kf.expressions.len() as u64);
     for e in &kf.expressions {
         h.str(&format!("{:?}", e.target));
-        h.str(&e.source);
+        h.str(e.source());
+        // Keys of 0.1.11 expressions (and of items with none) stay what they were.
+        if e.language() == crate::graph::Language::AfterEffects {
+            h.tag(b"ae");
+        }
         h.bool(e.enabled);
     }
+    if !kf.controls.is_empty() {
+        h.tag(b"controls");
+        h.u64_le(kf.controls.len() as u64);
+        for c in &kf.controls {
+            h.str(&c.id);
+            h.str(&c.name);
+            h.str(c.kind.key());
+            hash_property_value(h, &c.value);
+        }
+    }
+}
+
+/// Whether an item runs an After Effects expression, which can read other layers' content (text,
+/// shape colours); 0.1.11 expressions read only transforms.
+fn reads_content(kf: &ItemKeyframes) -> bool {
+    kf.expressions
+        .iter()
+        .any(|e| e.enabled && e.language() == crate::graph::Language::AfterEffects)
 }
 
 fn hash_item_dependencies(
@@ -1371,6 +1501,7 @@ fn hash_item_dependencies(
     timeline: &Timeline,
     kf: &ItemKeyframes,
     visited: &mut HashSet<String>,
+    memo: &DependencyMemo,
 ) {
     let mut deps: Vec<String> = Vec::new();
     for l in &kf.links {
@@ -1378,10 +1509,17 @@ fn hash_item_dependencies(
             deps.push(l.source_item.clone());
         }
     }
-    for e in &kf.expressions {
-        if e.enabled {
-            for (item_id, _) in crate::expression::referenced_properties(&e.source) {
-                deps.push(item_id);
+    for e in kf.expressions.iter().filter(|e| e.enabled) {
+        let references = e.references();
+        if references.dynamic {
+            // It may read any item: the timeline's digest covers them all.
+            h.u8(5);
+            h.bytes(&memo.timeline(timeline));
+            return;
+        }
+        for (comp, item_id) in &references.items {
+            if comp.is_none() {
+                deps.push(item_id.clone());
             }
         }
     }
@@ -1403,14 +1541,17 @@ fn hash_item_dependencies(
             hash_motion_layers(h, &pl.motion_layers);
             hash_motion_modifiers(h, &pl.motion_modifiers);
             hash_effects(h, &pl.effects);
+            if reads_content(kf) {
+                hash_expression_inputs(h, &pl.content);
+            }
             if let Some(dkf) = timeline.keyframes(&pl.id) {
                 h.u8(1);
                 hash_item_keyframes(h, dkf);
-                hash_item_dependencies(h, timeline, dkf, visited);
+                hash_item_dependencies(h, timeline, dkf, visited, memo);
             } else {
                 h.u8(0);
             }
-            hash_parent_chain(h, timeline, pl.parent.as_ref(), visited);
+            hash_parent_chain(h, timeline, pl.parent.as_ref(), visited, memo);
         } else if let Some(c) = timeline.controller(&dep_id) {
             h.u8(2);
             h.i64_le(c.from);
@@ -1422,11 +1563,11 @@ fn hash_item_dependencies(
             if let Some(dkf) = timeline.keyframes(&c.id) {
                 h.u8(1);
                 hash_item_keyframes(h, dkf);
-                hash_item_dependencies(h, timeline, dkf, visited);
+                hash_item_dependencies(h, timeline, dkf, visited, memo);
             } else {
                 h.u8(0);
             }
-            hash_parent_chain(h, timeline, c.parent.as_ref(), visited);
+            hash_parent_chain(h, timeline, c.parent.as_ref(), visited, memo);
         } else if let Some(m) = timeline.mask(&dep_id) {
             h.u8(3);
             h.i64_le(m.from);
@@ -1438,20 +1579,125 @@ fn hash_item_dependencies(
             if let Some(dkf) = timeline.keyframes(&m.id) {
                 h.u8(1);
                 hash_item_keyframes(h, dkf);
-                hash_item_dependencies(h, timeline, dkf, visited);
+                hash_item_dependencies(h, timeline, dkf, visited, memo);
             } else {
                 h.u8(0);
             }
-            hash_parent_chain(h, timeline, m.parent.as_ref(), visited);
+            hash_parent_chain(h, timeline, m.parent.as_ref(), visited, memo);
         } else {
             h.u8(4);
         }
     }
 }
 
+/// The content an expression can read from another layer: its text (`sourceRectAtTime`,
+/// `text.sourceText`) and its shape colours.
+fn hash_expression_inputs(h: &mut Sha256, content: &Content) {
+    match content {
+        Content::Text(style) => {
+            h.u8(1);
+            hash_text_style(h, style);
+        }
+        Content::Shape(style) => {
+            h.u8(2);
+            hash_shape_style(h, style);
+        }
+        _ => h.u8(0),
+    }
+}
+
+/// Hashes what a layer's expressions read outside its own composition (`comp("c").layer(..)`),
+/// following links and expressions through its composition. A dynamic lookup may read any layer
+/// of any composition, so it hashes them all.
+fn hash_foreign_reads(
+    h: &mut Sha256,
+    project: &Project,
+    timeline: &Timeline,
+    id: &str,
+    memo: &DependencyMemo,
+) {
+    let mut seen = HashSet::new();
+    let mut queue = vec![id.to_string()];
+    let mut foreign: Vec<(String, String)> = Vec::new();
+    let mut dynamic = false;
+    while let Some(item) = queue.pop() {
+        if !seen.insert(item.clone()) {
+            continue;
+        }
+        let Some(k) = timeline.keyframes(&item) else {
+            continue;
+        };
+        queue.extend(
+            k.links
+                .iter()
+                .filter(|l| l.enabled)
+                .map(|l| l.source_item.clone()),
+        );
+        for e in k.expressions.iter().filter(|e| e.enabled) {
+            let references = e.references();
+            dynamic |= references.dynamic;
+            for (comp, target) in &references.items {
+                match comp {
+                    None => queue.push(target.clone()),
+                    Some(comp) => foreign.push((comp.clone(), target.clone())),
+                }
+            }
+        }
+    }
+    if dynamic {
+        h.tag(b"foreign-any");
+        h.bytes(&memo.compositions(project));
+        return;
+    }
+    if foreign.is_empty() {
+        // Keys of layers that read no other composition stay what they were.
+        return;
+    }
+    foreign.sort();
+    foreign.dedup();
+    h.tag(b"foreign");
+    h.u64_le(foreign.len() as u64);
+    for (comp_id, target) in foreign {
+        h.str(&comp_id);
+        h.str(&target);
+        match project.compositions.get(&comp_id) {
+            Some(comp) => hash_read_layer(h, &comp.timeline, &target, memo),
+            None => h.u8(0),
+        }
+    }
+}
+
+fn hash_read_layer(h: &mut Sha256, timeline: &Timeline, id: &str, memo: &DependencyMemo) {
+    let Some(layer) = timeline.layer(id) else {
+        h.u8(0);
+        return;
+    };
+    h.u8(1);
+    h.str(&layer.id);
+    h.i64_le(layer.from);
+    h.i64_le(layer.duration_in_frames);
+    hash_transform_props(h, layer.transform.as_ref());
+    hash_effects(h, &layer.effects);
+    hash_expression_inputs(h, &layer.content);
+    match timeline.keyframes(id) {
+        Some(k) => {
+            h.u8(1);
+            hash_item_keyframes(h, k);
+            let mut visited = HashSet::from([id.to_string()]);
+            hash_item_dependencies(h, timeline, k, &mut visited, memo);
+        }
+        None => h.u8(0),
+    }
+}
+
 fn hash_unified_keyframe(h: &mut Sha256, k: &UnifiedKeyframe) {
     h.f64_le(k.frame);
-    match &k.value {
+    hash_property_value(h, &k.value);
+    hash_keyframe_timing(h, k);
+}
+
+fn hash_property_value(h: &mut Sha256, value: &PropertyValue) {
+    match value {
         PropertyValue::Scalar(n) => {
             h.u8(0);
             h.f64_le(*n);
@@ -1493,7 +1739,14 @@ fn hash_unified_keyframe(h: &mut Sha256, k: &UnifiedKeyframe) {
             h.u8(6);
             h.str(s);
         }
+        PropertyValue::Text(s) => {
+            h.u8(7);
+            h.str(s);
+        }
     }
+}
+
+fn hash_keyframe_timing(h: &mut Sha256, k: &UnifiedKeyframe) {
     h.u8(match k.easing {
         Easing::Linear => 0,
         Easing::EaseIn => 1,
@@ -2921,5 +3174,88 @@ mod tests {
         };
         assert_ne!(hash_for(&g1, "link-box"), hash_for(&g2, "link-box"));
         assert_ne!(hash_for(&g1, "expr-box"), hash_for(&g2, "expr-box"));
+    }
+
+    /// A root layer reads a layer of another composition through a dynamic lookup (`toComp`,
+    /// `.parent`, a Layer Control): moving that layer changes the reader's key, so no stale frame
+    /// is served, and a frame where nothing it reads moved keeps its key.
+    #[test]
+    fn dynamic_expression_reads_of_another_composition_change_the_reader_key() {
+        let track = |id: &str, order: u32| {
+            json!({"id": id, "kind": "video", "order": order, "visible": true, "muted": false,
+                   "solo": false, "volume": 0, "items": []})
+        };
+        let shape = |id: &str, track: &str, x: f64| {
+            json!({"id": id, "type": "shape", "trackId": track, "from": 0, "durationInFrames": 30,
+                   "shapeType": "rectangle", "fillColor": "#884422",
+                   "transform": {"x": x, "y": 0, "width": 100, "height": 50, "rotation": 0, "opacity": 1}})
+        };
+        let project = |source: &str, logo_x: f64| {
+            let mut child = shape("child", "o2", 10.0);
+            child["transformParent"] = json!({"parentItemId": "logo",
+                "parentReference": {"x": logo_x, "y": 0, "width": 100, "height": 50, "rotation": 0},
+                "childLocalReference": {"x": 10, "y": 0, "width": 100, "height": 50, "rotation": 0},
+                "childWorldReference": {"x": 10, "y": 0, "width": 100, "height": 50, "rotation": 0}});
+            let json = json!({
+                "schemaVersion": SCHEMA_VERSION, "id": "p", "name": "p",
+                "metadata": {"width": 640, "height": 360, "fps": 30, "backgroundColor": "#000000"},
+                "timeline": {
+                    "tracks": [track("v1", 0)],
+                    "items": [shape("reader", "v1", 0.0)],
+                    "transitions": [],
+                    "keyframes": [{"itemId": "reader", "lanes": [], "expressions": [{
+                        "type": "expression", "targetProperty": "position", "source": source,
+                        "enabled": true, "language": "ae"}]}],
+                    "compositions": [{
+                        "id": "other", "name": "other", "fps": 30, "width": 640, "height": 360,
+                        "durationInFrames": 30, "transitions": [],
+                        "tracks": [track("o1", 0), track("o2", 1), track("o3", 2)],
+                        "items": [shape("logo", "o1", logo_x), child, shape("holder", "o3", -50.0)],
+                        "keyframes": [{"itemId": "holder", "lanes": [], "controls": [
+                            {"id": "target", "name": "Target", "kind": "layer", "value": "logo"}]}]
+                    }]
+                }
+            });
+            Project::parse(&json.to_string()).expect("valid project")
+        };
+        let reader_key = |p: &Project| {
+            compile_render_graph(p, 5, (640, 360), 1, false, &HashMap::new())
+                .expect("graph")
+                .nodes
+                .iter()
+                .find(|n| {
+                    matches!(&n.kind, RenderNodeKind::Layer { comp_id: None, layer_id, .. } if layer_id == "reader")
+                })
+                .expect("the reader's node")
+                .hash
+        };
+        for source in [
+            "comp('other').layer('logo').toComp([0, 0])",
+            "comp('other').layer('child').parent.transform.position",
+            "comp('other').layer('holder').effect('Target')('Layer').transform.position",
+        ] {
+            let before = project(source, 40.0);
+            let references = before
+                .timeline
+                .keyframes("reader")
+                .expect("keyframes")
+                .expressions[0]
+                .references()
+                .clone();
+            assert!(
+                references.dynamic,
+                "{source} reads through a dynamic lookup"
+            );
+            assert_eq!(
+                reader_key(&before),
+                reader_key(&project(source, 40.0)),
+                "{source}"
+            );
+            assert_ne!(
+                reader_key(&before),
+                reader_key(&project(source, 140.0)),
+                "{source}: moving `logo` in `other` changes the reader's key"
+            );
+        }
     }
 }

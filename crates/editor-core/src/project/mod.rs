@@ -54,6 +54,17 @@ impl Project {
         io::serialize_project(self)
     }
 
+    /// The project as it draws: Motion Graphics Template instances expanded into their own
+    /// compositions (`template::expand`). Every renderer reads projects through this.
+    pub fn for_render(self) -> Self {
+        crate::template::expand(&self).unwrap_or(self)
+    }
+
+    /// `parse` then `for_render`.
+    pub fn parse_for_render(json: &str) -> Result<Self, ProjectError> {
+        Self::parse(json).map(Self::for_render)
+    }
+
     /// Return a project projection scoped to either the root timeline (`None`) or the named
     /// sub-composition's canvas dimensions, fps, and timeline for viewport preview rendering.
     pub fn project_for_viewport(&self, composition_id: Option<&str>) -> Result<Self, ProjectError> {

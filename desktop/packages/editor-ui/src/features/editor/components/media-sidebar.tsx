@@ -19,6 +19,7 @@ import {
   Pen,
   Captions,
   Sticker,
+  LayoutTemplate,
   WandSparkles,
   Search,
   X,
@@ -48,6 +49,7 @@ import {
 } from '@/features/editor/deps/media-library'
 import { importTranscriptEditorPanel } from '@/features/editor/deps/timeline-panels'
 import { LottieBrowserPanel } from '@/features/editor/deps/lottie-browser'
+import { TemplateBrowserPanel } from '@/features/editor/deps/templates'
 import { TransitionsPanel } from './transitions-panel'
 import {
   createDefaultGradientItem,
@@ -837,6 +839,7 @@ export const MediaSidebar = memo(function MediaSidebar() {
     { id: 'effects' as const, icon: Layers, label: t('editor.mediaSidebar.effects') },
     { id: 'transitions' as const, icon: Blend, label: t('editor.mediaSidebar.transitions') },
     { id: 'lottie' as const, icon: Sticker, label: t('lottieBrowser.tabLabel') },
+    { id: 'templates' as const, icon: LayoutTemplate, label: t('templates.tabLabel') },
     { id: 'transcript' as const, icon: Captions, label: t('transcript.tabLabel') },
     { id: 'ai' as const, icon: WandSparkles, label: t('editor.mediaSidebar.ai') },
   ]
@@ -938,6 +941,8 @@ export const MediaSidebar = memo(function MediaSidebar() {
               `}
               data-tooltip={label}
               data-tooltip-side="right"
+              aria-label={label}
+              data-testid={`sidebar-tab-${id}`}
             >
               <Icon className="w-4 h-4" />
             </button>
@@ -1602,6 +1607,13 @@ export const MediaSidebar = memo(function MediaSidebar() {
               className={`min-h-0 flex-1 overflow-hidden ${activeTab === 'lottie' ? 'block' : 'hidden'}`}
             >
               {lottieTabActivated && <LottieBrowserPanel />}
+            </div>
+
+            {/* Templates Tab */}
+            <div
+              className={`min-h-0 flex-1 overflow-hidden ${activeTab === 'templates' ? 'block' : 'hidden'}`}
+            >
+              {activeTab === 'templates' && <TemplateBrowserPanel />}
             </div>
 
             {/* Transcript Tab */}

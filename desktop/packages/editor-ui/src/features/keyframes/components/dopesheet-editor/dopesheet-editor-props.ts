@@ -13,7 +13,6 @@ import type { MotionModifier } from '@/types/motion'
 import type { TextMotionSlot } from '@/types/text-motion'
 import type { TextMotionTimelineBand } from '@/shared/timeline/text-motion-timeline'
 import type { BlockedFrameRange } from '../../utils/transition-region'
-import type { ExpressionValue } from '@/features/keyframes/utils/property-expression'
 import type { ProceduralPreviewInput } from '@/features/keyframes/utils/procedural-preview'
 import type { CompoundPropertyInputConfig } from './compound-property-inputs'
 import type { DopesheetDimensionSeparationControl } from './dopesheet-group-options-menu'
@@ -104,11 +103,6 @@ export interface DopesheetEditorProps {
   ) => void
   onRemoveLinkedTransform?: (property: DirectLinkableProperty) => void
   propertyExpressions?: readonly PropertyExpression[]
-  preExpressionPropertyValues?: Partial<Record<AnimatableProperty, number>>
-  resolveExpressionReference?: (
-    itemId: string,
-    property: DirectLinkableProperty,
-  ) => ExpressionValue | null
   onSetPropertyExpression?: (
     property: DirectLinkableProperty,
     source: string,

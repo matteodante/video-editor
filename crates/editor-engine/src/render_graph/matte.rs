@@ -67,10 +67,7 @@ impl FrameDrawer<'_, '_> {
         if raw.is_empty() {
             return Ok(None);
         }
-        let effects = match self.effects {
-            Some(kit) => (kit.effects_for)(scene.timeline, source, frame),
-            None => scene.timeline.effects_for(source, frame),
-        };
+        let effects = self.layer_effects(scene, source, frame);
         if (!effects.is_empty() || any_enabled(&source.layer_styles))
             && let Some(drawn) = raw.pop()
         {

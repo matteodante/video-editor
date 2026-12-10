@@ -1,10 +1,17 @@
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+use std::sync::Arc;
 
-use crate::expression::{self, Value, js_max};
-use crate::keyframes::{ItemKeyframes, interpolate};
+use crate::expression::{
+    self, CompInfo, Diagnostic, EffectInfo, Input, Key, LayerInfo, LayerRef, Lookup, Program,
+    js_max,
+};
+use crate::keyframes::{ItemKeyframes, interpolate, interpolate_vector};
+use crate::project::{Content, Layer, Project, Timeline};
 use crate::property_registry::PropertyRegistry;
+use crate::text::{Measurer, TextStyle};
 use crate::transforms::{Affine, ResolvedTransform, TransformOverride};
-use editor_types::property::{PropertyId, PropertyKind};
+use editor_types::property::{ExpressionControlKind, PropertyId, PropertyKind, PropertyValue};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Link {
@@ -15,11 +22,125 @@ pub struct Link {
     pub offset: f64,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+/// An After Effects expression on one property, compiled once when it is set.
+#[derive(Clone, Debug)]
 pub struct Expression {
     pub target: PropertyId,
-    pub source: String,
     pub enabled: bool,
+    source: String,
+    /// `None` for an expression in the 0.1.11 language.
+    program: Option<Arc<Result<Program, Diagnostic>>>,
+    references: Arc<expression::References>,
+}
+
+/// The language an expression is written in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Language {
+    /// The 0.1.11 language (`expression::legacy`), which expressions saved before After Effects
+    /// expressions keep until they are edited.
+    Legacy,
+    AfterEffects,
+}
+
+impl Expression {
+    /// An After Effects expression, compiled once here.
+    pub fn new(target: PropertyId, source: impl Into<String>, enabled: bool) -> Self {
+        let source = source.into();
+        let program = Program::compile(&source);
+        let references = program
+            .as_ref()
+            .map(|p| p.references().clone())
+            .unwrap_or_default();
+        Self {
+            target,
+            enabled,
+            source,
+            program: Some(Arc::new(program)),
+            references: Arc::new(references),
+        }
+    }
+
+    /// An expression in the 0.1.11 language.
+    pub fn legacy(target: PropertyId, source: impl Into<String>, enabled: bool) -> Self {
+        let source = source.into();
+        let references = expression::References {
+            items: expression::legacy::referenced_properties(&source)
+                .into_iter()
+                .map(|(item, _)| (None, item))
+                .collect(),
+            dynamic: false,
+        };
+        Self {
+            target,
+            enabled,
+            source,
+            program: None,
+            references: Arc::new(references),
+        }
+    }
+
+    pub fn source(&self) -> &str {
+        &self.source
+    }
+
+    pub fn language(&self) -> Language {
+        if self.program.is_some() {
+            Language::AfterEffects
+        } else {
+            Language::Legacy
+        }
+    }
+
+    /// The compiled program, or the syntax error that stopped it compiling; `None` in the 0.1.11
+    /// language.
+    pub fn program(&self) -> Option<Result<&Program, &Diagnostic>> {
+        self.program.as_deref().map(Result::as_ref)
+    }
+
+    /// The layers the expression can read beyond its own, known from the source (none when it
+    /// does not compile).
+    pub fn references(&self) -> &expression::References {
+        &self.references
+    }
+}
+
+impl PartialEq for Expression {
+    fn eq(&self, other: &Self) -> bool {
+        self.target == other.target
+            && self.enabled == other.enabled
+            && self.source == other.source
+            && self.language() == other.language()
+    }
+}
+
+/// An Expression Control: a named value on a layer that expressions read with
+/// `effect("name")(1)`. Slider, Angle and Point controls keyframe through the item's lanes like
+/// any other property; the other kinds hold one value.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Control {
+    pub id: String,
+    pub name: String,
+    pub kind: ExpressionControlKind,
+    pub value: PropertyValue,
+}
+
+impl Control {
+    pub fn property(&self) -> PropertyId {
+        PropertyId::ExpressionControl {
+            kind: self.kind,
+            control_id: self.id.clone(),
+        }
+    }
+
+    /// Whether the kind keyframes (its value interpolates in `keyframes.rs`).
+    pub fn keyframable(kind: ExpressionControlKind) -> bool {
+        matches!(
+            kind,
+            ExpressionControlKind::Slider
+                | ExpressionControlKind::Angle
+                | ExpressionControlKind::Point
+        )
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -57,10 +178,30 @@ pub struct Node<'a> {
 
 pub trait Items {
     fn node(&self, id: &str) -> Option<Node<'_>>;
+
+    /// The project around these items, for expressions that read more than transforms. Item
+    /// sets outside a project answer `None`, and their expressions read transforms only.
+    fn scope(&self) -> Option<Scope<'_>> {
+        None
+    }
+}
+
+/// Where a set of items sits: the project, the composition (`None` for the root timeline), its
+/// timeline and logical size, and the measurer `sourceRectAtTime` lays text out with.
+#[derive(Clone, Copy)]
+pub struct Scope<'a> {
+    pub project: &'a Project,
+    pub comp: Option<&'a str>,
+    pub timeline: &'a Timeline,
+    pub logical: (f64, f64),
+    pub measurer: Option<&'a dyn Measurer>,
 }
 
 pub fn animates(k: &ItemKeyframes) -> bool {
-    k.animates() || k.links.iter().any(|l| l.enabled) || k.expressions.iter().any(|e| e.enabled)
+    k.animates()
+        || k.links.iter().any(|l| l.enabled)
+        || k.expressions.iter().any(|e| e.enabled)
+        || !k.controls.is_empty()
 }
 
 /// Full world transform of an item in the scene graph.
@@ -101,8 +242,24 @@ pub fn world_affine_of(
     frame: f64,
     fps: f64,
 ) -> WorldTransform {
+    world_affine_in(
+        items,
+        id,
+        node,
+        Context { frame, fps },
+        &mut State::default(),
+    )
+}
+
+fn world_affine_in(
+    items: &dyn Items,
+    id: &str,
+    node: Node<'_>,
+    c: Context,
+    s: &mut State,
+) -> WorldTransform {
     let mut state = Hierarchy::default();
-    hierarchy(items, id, Some(node), frame, fps, &mut state).unwrap_or(WorldTransform {
+    hierarchy(items, id, Some(node), c, &mut state, s).unwrap_or(WorldTransform {
         resolved: node.base,
         affine: Affine::IDENTITY,
     })
@@ -115,26 +272,28 @@ pub fn local(
     frame: f64,
     fps: f64,
 ) -> ResolvedTransform {
-    let relative = frame - node.from;
+    local_in(
+        items,
+        id,
+        node,
+        Context { frame, fps },
+        &mut State::default(),
+    )
+}
+
+fn local_in(
+    items: &dyn Items,
+    id: &str,
+    node: Node<'_>,
+    c: Context,
+    s: &mut State,
+) -> ResolvedTransform {
+    let relative = c.frame - node.from;
     let resolved = match node.keyframes {
-        Some(k) if k.animates_transform() => {
-            animated(items, id, &node.base, k, relative, Context { frame, fps })
-        }
+        Some(k) if k.animates_transform() => animated(items, id, &node.base, k, relative, c, s),
         _ => node.base,
     };
-    let resolved = crate::motion::apply_motion_layers(resolved, node.motion_layers, relative);
-    let mut resolved = crate::motion::apply_motion_modifiers(
-        resolved,
-        node.motion_modifiers,
-        relative,
-        fps,
-        node.canvas.0,
-        node.canvas.1,
-    );
-    if let Some(live) = node.live {
-        live.apply(&mut resolved);
-    }
-    resolved
+    apply_post_motion(resolved, &node, c)
 }
 
 #[derive(Clone, Copy)]
@@ -162,13 +321,27 @@ enum Dependency {
     Expression(String, PropertyId),
 }
 
+/// One evaluation's memo and guards. Expressions read through each other with one shared
+/// operation budget (reset when a top-level expression starts), a chain-depth limit and a cycle
+/// count: a value whose evaluation met a cycle is an error for the expression that read it.
 #[derive(Default)]
 struct State {
     scalars: HashMap<(Dependency, u64), f64>,
     vectors: HashMap<(Dependency, u64), [f64; 2]>,
-    expressions: HashMap<(Dependency, u64), Value>,
+    expressions: HashMap<(Dependency, u64), PropertyValue>,
     active: HashSet<Dependency>,
+    budget: u64,
+    depth: usize,
+    cycles: u64,
 }
+
+/// How many expressions one expression may read through. It bounds the stack the evaluator can
+/// take (each nested evaluation is a fresh interpreter frame) and cuts cycles that cross
+/// compositions, which the per-composition `active` set cannot see.
+const MAX_CHAIN: usize = 8;
+
+const CYCLE: &str = "ReferenceError: expressions read each other in a cycle";
+const TOO_DEEP: &str = "RangeError: expressions read through more than 8 other expressions";
 
 fn get(t: &ResolvedTransform, p: &PropertyId) -> f64 {
     match p {
@@ -365,7 +538,7 @@ fn linked_scalar(
     s.active.insert(dependency.clone());
     let sc = c.offset(link.offset);
     let value = match referenced_linkable(items, &link.source_item, sp, sc, s) {
-        Some(Value::Scalar(v)) => v,
+        Some(PropertyValue::Scalar(v)) => v,
         _ => pre,
     };
     s.active.remove(&dependency);
@@ -401,7 +574,7 @@ fn linked_vector(
     s.active.insert(dependency.clone());
     let sc = c.offset(link.offset);
     let value = match referenced_linkable(items, &link.source_item, sp, sc, s) {
-        Some(Value::Vector(v)) => v,
+        Some(PropertyValue::Vec2(v)) => v,
         _ => pre,
     };
     s.active.remove(&dependency);
@@ -420,9 +593,9 @@ fn eval_vector_animated(
 ) -> [f64; 2] {
     let pre = vector_of(t, base, vp);
     let post = linked_vector(items, id, vp, pre, c, s);
-    match expressed(items, id, vp, Value::Vector(post), c, s).0 {
-        Value::Vector(v) => v,
-        Value::Scalar(_) => post,
+    match expressed(items, id, vp, PropertyValue::Vec2(post), c, s).value {
+        PropertyValue::Vec2(v) => v,
+        _ => post,
     }
 }
 
@@ -435,9 +608,9 @@ fn eval_scalar_animated(
     s: &mut State,
 ) -> f64 {
     let post = linked_scalar(items, id, p, pre, c, s);
-    match expressed(items, id, p, Value::Scalar(post), c, s).0 {
-        Value::Scalar(v) => v,
-        Value::Vector(_) => post,
+    match expressed(items, id, p, PropertyValue::Scalar(post), c, s).value {
+        PropertyValue::Scalar(v) => v,
+        _ => post,
     }
 }
 
@@ -447,7 +620,7 @@ fn referenced_linkable(
     target: &PropertyId,
     c: Context,
     s: &mut State,
-) -> Option<Value> {
+) -> Option<PropertyValue> {
     let node = items.node(id)?;
     let k = node.keyframes;
     let mut t = bare_keyframes(&node, c);
@@ -478,7 +651,7 @@ fn referenced_linkable(
         }
         t.rescale_anchor(&node.base, ax_explicit, ay_explicit, true, true);
         let post = apply_post_motion(t, &node, c);
-        Some(Value::Vector(vector_of(&post, &node.base, target)))
+        Some(PropertyValue::Vec2(vector_of(&post, &node.base, target)))
     } else {
         if let Some(ref vp) = parent_vector_of(target)
             && has_graph(k, vp)
@@ -510,60 +683,850 @@ fn referenced_linkable(
         }
         t.rescale_anchor(&node.base, ax_explicit, ay_explicit, true, true);
         let post = apply_post_motion(t, &node, c);
-        Some(Value::Scalar(get(&post, target)))
+        Some(PropertyValue::Scalar(get(&post, target)))
     }
 }
 
-fn referenced(items: &dyn Items, id: &str, name: &str, c: Context, s: &mut State) -> Option<Value> {
-    let target = PropertyRegistry::parse_id(name)
-        .filter(PropertyRegistry::is_evaluated_transform_linkable)?;
-    referenced_linkable(items, id, &target, c, s)
+/// What an expression gave: its value, or the value before it with the error that made it fall
+/// back.
+struct Outcome {
+    value: PropertyValue,
+    error: Option<Diagnostic>,
+}
+
+impl Outcome {
+    fn ok(value: PropertyValue) -> Self {
+        Self { value, error: None }
+    }
+
+    fn failed(pre: PropertyValue, error: Diagnostic) -> Self {
+        Self {
+            value: pre,
+            error: Some(error),
+        }
+    }
 }
 
 fn expressed(
     items: &dyn Items,
     id: &str,
     target: &PropertyId,
-    pre: Value,
+    pre: PropertyValue,
     c: Context,
     s: &mut State,
-) -> (Value, Option<String>) {
+) -> Outcome {
     let Some(e) = expression_for(keyframes_of(items, id), target) else {
-        return (pre, None);
+        return Outcome::ok(pre);
+    };
+    let program = match e.program() {
+        Some(Ok(program)) => program,
+        Some(Err(error)) => return Outcome::failed(pre, error.clone()),
+        None => return expressed_legacy(items, id, target, e.source(), pre, c, s),
     };
     let dependency = Dependency::Expression(id.to_string(), target.clone());
     let key = (dependency.clone(), c.frame.to_bits());
-    if let Some(&v) = s.expressions.get(&key) {
-        return (v, None);
+    if let Some(v) = s.expressions.get(&key) {
+        return Outcome::ok(v.clone());
     }
-    if s.active.contains(&dependency) {
-        return (pre, Some("Expression dependency cycle".into()));
+    if s.active.contains(&dependency) || s.depth >= MAX_CHAIN {
+        s.cycles += 1;
+        let message = if s.depth >= MAX_CHAIN {
+            TOO_DEEP
+        } else {
+            CYCLE
+        };
+        return Outcome::failed(pre, Diagnostic::whole(message));
+    }
+    if s.depth == 0 {
+        s.budget = expression::MAX_OPERATIONS;
+    }
+    let canvas = items.node(id).map_or((0.0, 0.0), |n| n.canvas);
+    s.active.insert(dependency.clone());
+    s.depth += 1;
+    let result = program.evaluate(
+        &mut GraphHost {
+            items,
+            c,
+            s: &mut *s,
+            canvas,
+        },
+        &Input {
+            layer: Rc::from(id),
+            property: target,
+            frame: c.frame,
+            value: &pre,
+        },
+    );
+    s.depth -= 1;
+    s.active.remove(&dependency);
+    match result {
+        Ok(value) => {
+            s.expressions.insert(key, value.clone());
+            Outcome::ok(value)
+        }
+        Err(error) => Outcome::failed(pre, error),
+    }
+}
+
+/// An expression in the 0.1.11 language: native units, reads of evaluated transform properties
+/// only, and a result of the target's kind (a number or a 2D vector).
+fn expressed_legacy(
+    items: &dyn Items,
+    id: &str,
+    target: &PropertyId,
+    source: &str,
+    pre: PropertyValue,
+    c: Context,
+    s: &mut State,
+) -> Outcome {
+    use expression::legacy::{self, Value};
+    let legacy_pre = match pre {
+        PropertyValue::Scalar(v) => Value::Scalar(v),
+        PropertyValue::Vec2(v) => Value::Vector(v),
+        _ => {
+            return Outcome::failed(
+                pre,
+                Diagnostic::whole("Expression target is not a number or a vector"),
+            );
+        }
+    };
+    let dependency = Dependency::Expression(id.to_string(), target.clone());
+    let key = (dependency.clone(), c.frame.to_bits());
+    if let Some(v) = s.expressions.get(&key) {
+        return Outcome::ok(v.clone());
+    }
+    if s.active.contains(&dependency) || s.depth >= MAX_CHAIN {
+        s.cycles += 1;
+        return Outcome::failed(pre, Diagnostic::whole("Expression dependency cycle"));
     }
     s.active.insert(dependency.clone());
+    s.depth += 1;
     let (value, error) = {
-        let mut resolve = |item: &str, name: &str| referenced(items, item, name, c, s);
-        expression::evaluate(
-            &e.source,
-            &mut expression::Context {
-                pre_value: pre,
+        let mut resolve = |item: &str, name: &str| {
+            let property = PropertyRegistry::parse_id(name)
+                .filter(PropertyRegistry::is_evaluated_transform_linkable)?;
+            match referenced_linkable(items, item, &property, c, s)? {
+                PropertyValue::Scalar(v) => Some(Value::Scalar(v)),
+                PropertyValue::Vec2(v) => Some(Value::Vector(v)),
+                _ => None,
+            }
+        };
+        legacy::evaluate(
+            source,
+            &mut legacy::Context {
+                pre_value: legacy_pre,
                 global_frame: c.frame,
                 fps: c.fps,
                 resolve: &mut resolve,
             },
         )
     };
+    s.depth -= 1;
     s.active.remove(&dependency);
-    let compatible = (target.kind() == PropertyKind::Vec2) == value.is_vector();
-    if error.is_some() || !compatible {
-        return (
-            pre,
-            Some(error.unwrap_or_else(|| "Expression result has the wrong value type".into())),
-        );
+    let value = match (value, target.kind()) {
+        (Value::Scalar(v), PropertyKind::Scalar) => PropertyValue::Scalar(v),
+        (Value::Vector(v), PropertyKind::Vec2) => PropertyValue::Vec2(v),
+        _ => {
+            return Outcome::failed(
+                pre,
+                Diagnostic::whole(
+                    error.unwrap_or_else(|| "Expression result has the wrong value type".into()),
+                ),
+            );
+        }
+    };
+    if let Some(error) = error {
+        return Outcome::failed(pre, Diagnostic::whole(error));
     }
-    s.expressions.insert(key, value);
-    (value, None)
+    s.expressions.insert(key, value.clone());
+    Outcome::ok(value)
 }
 
+/// The value of a property at `c`, after links and its expression, or before its expression
+/// when `pre_expression`. A value that met an expression cycle on the way is an error.
+fn property_at(
+    items: &dyn Items,
+    id: &str,
+    property: &PropertyId,
+    c: Context,
+    s: &mut State,
+    pre_expression: bool,
+) -> Result<PropertyValue, String> {
+    let cycles = s.cycles;
+    let value = property_in(items, id, property, c, s, pre_expression);
+    if s.cycles != cycles {
+        return Err(CYCLE.into());
+    }
+    value
+}
+
+fn property_in(
+    items: &dyn Items,
+    id: &str,
+    property: &PropertyId,
+    c: Context,
+    s: &mut State,
+    pre_expression: bool,
+) -> Result<PropertyValue, String> {
+    let missing = || format!("ReferenceError: there is no layer {id} in this composition");
+    let node = items.node(id).ok_or_else(missing)?;
+    if PropertyRegistry::is_evaluated_transform_linkable(property) {
+        let value = if pre_expression {
+            pre_transform(items, id, &node, property, c, s)
+        } else {
+            referenced_linkable(items, id, property, c, s)
+        };
+        return value.ok_or_else(missing);
+    }
+    let pre = layer_property(items, &node, id, property, c).ok_or_else(|| {
+        format!(
+            "TypeError: the layer {id} has no property {}",
+            PropertyRegistry::canonical_key(property)
+        )
+    })?;
+    if pre_expression {
+        return Ok(pre);
+    }
+    Ok(expressed(items, id, property, pre, c, s).value)
+}
+
+/// A transform property's value before its own expression: keyframes, then its link.
+fn pre_transform(
+    items: &dyn Items,
+    id: &str,
+    node: &Node<'_>,
+    target: &PropertyId,
+    c: Context,
+    s: &mut State,
+) -> Option<PropertyValue> {
+    let t = bare_keyframes(node, c);
+    if target.kind() == PropertyKind::Vec2 {
+        let pre = vector_of(&t, &node.base, target);
+        Some(PropertyValue::Vec2(linked_vector(
+            items, id, target, pre, c, s,
+        )))
+    } else {
+        let pre = get(&t, target);
+        Some(PropertyValue::Scalar(linked_scalar(
+            items, id, target, pre, c, s,
+        )))
+    }
+}
+
+/// A property that is not a transform, before its expression: an Expression Control's value,
+/// or the layer's content (text, shape, effect parameter, crop) with its keyframes.
+fn layer_property(
+    items: &dyn Items,
+    node: &Node<'_>,
+    id: &str,
+    property: &PropertyId,
+    c: Context,
+) -> Option<PropertyValue> {
+    let k = node.keyframes;
+    let relative = c.frame - node.from;
+    if let PropertyId::ExpressionControl { control_id, .. } = property {
+        let control = k?.controls.iter().find(|x| &x.id == control_id)?;
+        return Some(keyed_value(
+            k,
+            property,
+            control.value.clone(),
+            relative,
+            c.fps,
+        ));
+    }
+    let layer = items.scope()?.timeline.layer(id)?;
+    match &layer.content {
+        Content::Text(style) if crate::compose::is_text_property(property) => {
+            let style = crate::compose::animated_text(style, k, relative).ok()?;
+            crate::compose::text_property(&style, property)
+        }
+        Content::Shape(style) if crate::compose::is_shape_property(property) => {
+            let style = crate::shape::animated_shape(style, k, relative);
+            crate::compose::shape_property(&style, property)
+        }
+        _ => crate::compose::static_property(layer, property)
+            .map(|base| keyed_value(k, property, base, relative, c.fps)),
+    }
+}
+
+/// `base` with the item's keyframes for `property` applied (scalar and 2D lanes interpolate in
+/// `keyframes.rs`; other kinds hold their value).
+pub(crate) fn keyed_value(
+    k: Option<&ItemKeyframes>,
+    property: &PropertyId,
+    base: PropertyValue,
+    relative: f64,
+    fps: f64,
+) -> PropertyValue {
+    let Some(lane) = k.map(|k| k.lane(property)).filter(|l| !l.is_empty()) else {
+        return base;
+    };
+    match base {
+        PropertyValue::Scalar(b) => PropertyValue::Scalar(interpolate(lane, relative, b)),
+        PropertyValue::Vec2(b) => {
+            PropertyValue::Vec2(interpolate_vector(property, lane, relative, b, fps))
+        }
+        other => other,
+    }
+}
+
+/// The value of `property` on the item `id` at the composition frame `frame`, with its
+/// keyframes, link and expression applied (an expression that fails falls back to the value
+/// before it).
+pub fn property_value(
+    items: &dyn Items,
+    id: &str,
+    property: &PropertyId,
+    frame: f64,
+    fps: f64,
+) -> Result<PropertyValue, String> {
+    property_at(
+        items,
+        id,
+        property,
+        Context { frame, fps },
+        &mut State::default(),
+        false,
+    )
+}
+
+/// An expression's outcome at one frame, for the editor: the value before and after it, and
+/// the error that made it fall back to the value before.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExpressionReport {
+    pub pre: PropertyValue,
+    pub value: PropertyValue,
+    pub error: Option<Diagnostic>,
+}
+
+pub fn expression_report(
+    items: &dyn Items,
+    id: &str,
+    property: &PropertyId,
+    frame: f64,
+    fps: f64,
+) -> Option<ExpressionReport> {
+    let node = items.node(id)?;
+    let expression = node
+        .keyframes?
+        .expressions
+        .iter()
+        .find(|e| &e.target == property)?;
+    let c = Context { frame, fps };
+    let mut s = State::default();
+    let pre = match property_at(items, id, property, c, &mut s, true) {
+        Ok(pre) => pre,
+        Err(message) => {
+            return Some(ExpressionReport {
+                pre: PropertyValue::Scalar(0.0),
+                value: PropertyValue::Scalar(0.0),
+                error: Some(Diagnostic::whole(message)),
+            });
+        }
+    };
+    if !expression.enabled {
+        return Some(ExpressionReport {
+            value: pre.clone(),
+            pre,
+            error: expression.program().and_then(Result::err).cloned(),
+        });
+    }
+    let out = expressed(items, id, property, pre.clone(), c, &mut s);
+    Some(ExpressionReport {
+        pre,
+        value: out.value,
+        error: out.error,
+    })
+}
+
+/// The text style a layer draws at `frame`: its keyframes, then its text properties'
+/// expressions (`sourceText`, `textColor`, `fontSize`, ...).
+pub fn text_style(
+    items: &dyn Items,
+    layer: &Layer,
+    style: &TextStyle,
+    frame: f64,
+    fps: f64,
+) -> Result<TextStyle, String> {
+    text_style_in(
+        items,
+        layer,
+        style,
+        Context { frame, fps },
+        &mut State::default(),
+    )
+}
+
+fn text_style_in(
+    items: &dyn Items,
+    layer: &Layer,
+    style: &TextStyle,
+    c: Context,
+    s: &mut State,
+) -> Result<TextStyle, String> {
+    let k = items.node(&layer.id).and_then(|n| n.keyframes);
+    let mut out = crate::compose::animated_text(style, k, c.frame - layer.from as f64)?;
+    for e in k.map_or(&[][..], |k| k.expressions.as_slice()) {
+        if !e.enabled || !crate::compose::is_text_property(&e.target) {
+            continue;
+        }
+        let Some(pre) = crate::compose::text_property(&out, &e.target) else {
+            continue;
+        };
+        let value = expressed(items, &layer.id, &e.target, pre, c, s).value;
+        crate::compose::set_text_property(&mut out, &e.target, &value);
+    }
+    Ok(out)
+}
+
+/// The shape style a layer draws at `frame`: its keyframes, then its shape properties'
+/// expressions (`fillColor`, `strokeColor`, `trimPathEnd`, ...).
+pub fn shape_style(
+    items: &dyn Items,
+    layer: &Layer,
+    style: &crate::shape::ShapeStyle,
+    frame: f64,
+    fps: f64,
+) -> crate::shape::ShapeStyle {
+    let c = Context { frame, fps };
+    let mut s = State::default();
+    let k = items.node(&layer.id).and_then(|n| n.keyframes);
+    let mut out = crate::shape::animated_shape(style, k, frame - layer.from as f64);
+    for e in k.map_or(&[][..], |k| k.expressions.as_slice()) {
+        if !e.enabled || !crate::compose::is_shape_property(&e.target) {
+            continue;
+        }
+        let Some(pre) = crate::compose::shape_property(&out, &e.target) else {
+            continue;
+        };
+        let value = expressed(items, &layer.id, &e.target, pre, c, &mut s).value;
+        crate::compose::set_shape_property(&mut out, &e.target, &value);
+    }
+    out
+}
+
+/// A layer's effect parameters at `frame` with their expressions applied.
+pub fn expressed_effects(
+    items: &dyn Items,
+    layer_id: &str,
+    effects: &mut [crate::effects::Effect],
+    frame: f64,
+    fps: f64,
+) {
+    let Some(k) = items.node(layer_id).and_then(|n| n.keyframes) else {
+        return;
+    };
+    let c = Context { frame, fps };
+    let mut s = State::default();
+    for e in k.expressions.iter().filter(|e| e.enabled) {
+        let PropertyId::Effect {
+            effect_id,
+            param_key,
+            ..
+        } = &e.target
+        else {
+            continue;
+        };
+        let Some(effect) = effects.iter_mut().find(|x| &x.id == effect_id) else {
+            continue;
+        };
+        let Some(pre) = effect.params.get(param_key).and_then(effect_param_value) else {
+            continue;
+        };
+        let value = expressed(items, layer_id, &e.target, pre, c, &mut s).value;
+        if let Some(param) = param_of_value(&value) {
+            effect.params.insert(param_key.clone(), param);
+        }
+    }
+}
+
+pub(crate) fn effect_param_value(param: &crate::effects::Param) -> Option<PropertyValue> {
+    use crate::effects::Param;
+    Some(match param {
+        Param::Number(v) => PropertyValue::Scalar(*v),
+        Param::Bool(v) => PropertyValue::Bool(*v),
+        Param::Text(v) => PropertyValue::Text(v.clone()),
+    })
+}
+
+fn param_of_value(value: &PropertyValue) -> Option<crate::effects::Param> {
+    use crate::effects::Param;
+    Some(match value {
+        PropertyValue::Scalar(v) => Param::Number(*v),
+        PropertyValue::Bool(v) => Param::Bool(*v),
+        PropertyValue::Text(v) | PropertyValue::Enum(v) => Param::Text(v.clone()),
+        _ => return None,
+    })
+}
+
+/// The `Host` an expression reads the project through. Reads in the composition being
+/// evaluated share its memo and guards; reads in another composition run on that
+/// composition's items with a fresh memo but the same budget, depth and cycle count.
+struct GraphHost<'i, 's> {
+    items: &'i dyn Items,
+    c: Context,
+    s: &'s mut State,
+    /// The evaluated item's composition size, for item sets without a scope.
+    canvas: (f64, f64),
+}
+
+/// The items a `LayerRef` names: the evaluated composition's, or another composition's.
+enum Place<'p> {
+    Here,
+    There(crate::compose::Scene<'p>),
+}
+
+impl<'i> GraphHost<'i, '_> {
+    fn place(&self, comp: Option<&str>) -> Option<Place<'i>> {
+        let items: &'i dyn Items = self.items;
+        let Some(comp) = comp else {
+            return Some(Place::Here);
+        };
+        let scope = items.scope()?;
+        if scope.comp == Some(comp) {
+            return Some(Place::Here);
+        }
+        crate::compose::Scene::composition(scope.project, comp, scope.measurer).map(Place::There)
+    }
+
+    /// Runs `f` on the items `comp` names, at that composition's frame rate.
+    fn on<R>(
+        &mut self,
+        comp: Option<&str>,
+        f: impl FnOnce(&dyn Items, &mut State, f64) -> R,
+    ) -> Option<R> {
+        match self.place(comp)? {
+            Place::Here => Some(f(self.items, self.s, self.c.fps)),
+            Place::There(scene) => {
+                let mut sub = State {
+                    budget: self.s.budget,
+                    depth: self.s.depth,
+                    ..State::default()
+                };
+                let out = f(&scene, &mut sub, scene.fps);
+                self.s.budget = sub.budget;
+                self.s.cycles += sub.cycles;
+                Some(out)
+            }
+        }
+    }
+
+    fn here_comp(&self) -> CompInfo {
+        match self.items.scope() {
+            Some(scope) => comp_info(&scope, self.c.fps),
+            None => CompInfo {
+                name: String::new(),
+                width: self.canvas.0,
+                height: self.canvas.1,
+                fps: self.c.fps,
+                duration_frames: 0.0,
+                num_layers: 0,
+            },
+        }
+    }
+}
+
+fn comp_info(scope: &Scope<'_>, fps: f64) -> CompInfo {
+    let duration = match scope.comp.and_then(|id| scope.project.compositions.get(id)) {
+        Some(comp) => comp.duration_in_frames as f64,
+        None => scope.project.length_in_frames() as f64,
+    };
+    CompInfo {
+        name: scope.comp.unwrap_or_default().to_string(),
+        width: scope.logical.0,
+        height: scope.logical.1,
+        fps,
+        duration_frames: duration,
+        num_layers: scope.timeline.layers().len(),
+    }
+}
+
+/// A timeline's layers in After Effects index order: the top of the stack first (tracks by
+/// ascending order, then by start frame).
+fn indexed_layers(timeline: &Timeline) -> Vec<&Layer> {
+    let order = |track: &str| {
+        timeline
+            .tracks
+            .iter()
+            .find(|t| t.id == track)
+            .map_or(0.0, |t| t.order)
+    };
+    let mut layers: Vec<&Layer> = timeline.layers().iter().collect();
+    layers.sort_by(|a, b| {
+        order(&a.track_id)
+            .total_cmp(&order(&b.track_id))
+            .then(a.from.cmp(&b.from))
+    });
+    layers
+}
+
+fn layer_info(items: &dyn Items, id: &str) -> Option<LayerInfo> {
+    let node = items.node(id)?;
+    let timeline = items.scope().map(|scope| scope.timeline);
+    let layer = timeline.and_then(|t| t.layer(id));
+    let index = timeline
+        .and_then(|t| indexed_layers(t).iter().position(|l| l.id == id))
+        .map_or(0, |i| i + 1);
+    let duration = layer.map_or(0.0, |l| l.duration_in_frames as f64);
+    Some(LayerInfo {
+        name: id.to_string(),
+        index,
+        in_frame: node.from,
+        out_frame: node.from + duration,
+        start_frame: node.from,
+        width: node.base.width,
+        height: node.base.height,
+        parent: node.binding.and_then(|b| b.parent.as_deref()).map(Rc::from),
+    })
+}
+
+fn keys_in(items: &dyn Items, s: &mut State, id: &str, p: &PropertyId, fps: f64) -> Vec<Key> {
+    let Some(node) = items.node(id) else {
+        return Vec::new();
+    };
+    let Some(k) = node.keyframes else {
+        return Vec::new();
+    };
+    let own = k.lane(p);
+    if !own.is_empty() {
+        return own
+            .iter()
+            .map(|kf| Key {
+                frame: kf.frame + node.from,
+                value: kf.value.clone(),
+            })
+            .collect();
+    }
+    // A 2D transform property keyed through its components: one key per component key.
+    let components = match p {
+        PropertyId::Position | PropertyId::Scale | PropertyId::Anchor => {
+            let (a, b) = vector_components(p);
+            [a, b]
+        }
+        _ => return Vec::new(),
+    };
+    let mut frames: Vec<f64> = components
+        .iter()
+        .flat_map(|c| k.lane(c).iter().map(|kf| kf.frame))
+        .collect();
+    frames.sort_by(f64::total_cmp);
+    frames.dedup();
+    frames
+        .into_iter()
+        .filter_map(|f| {
+            let frame = f + node.from;
+            property_at(items, id, p, Context { frame, fps }, s, true)
+                .ok()
+                .map(|value| Key { frame, value })
+        })
+        .collect()
+}
+
+fn effects_of(items: &dyn Items, id: &str) -> Vec<(String, EffectInfo)> {
+    let mut list = Vec::new();
+    if let Some(layer) = items.scope().and_then(|scope| scope.timeline.layer(id)) {
+        for e in &layer.effects {
+            let params = e
+                .params
+                .keys()
+                .map(|key| {
+                    (
+                        key.clone(),
+                        PropertyId::Effect {
+                            gpu_effect_type: e.kind.clone(),
+                            effect_id: e.id.clone(),
+                            param_key: key.clone(),
+                        },
+                    )
+                })
+                .collect();
+            list.push((
+                e.id.clone(),
+                EffectInfo {
+                    name: e.kind.clone(),
+                    params,
+                },
+            ));
+        }
+    }
+    if let Some(k) = items.node(id).and_then(|n| n.keyframes) {
+        for control in &k.controls {
+            list.push((
+                control.id.clone(),
+                EffectInfo {
+                    name: control.name.clone(),
+                    params: vec![(control.kind.param_name().to_string(), control.property())],
+                },
+            ));
+        }
+    }
+    list
+}
+
+fn source_rect_in(items: &dyn Items, s: &mut State, id: &str, c: Context) -> Option<[f64; 4]> {
+    let node = items.node(id)?;
+    let local = local_in(items, id, node, c, s);
+    let scope = items.scope();
+    let Some(layer) = scope.and_then(|scope| scope.timeline.layer(id)) else {
+        return Some([0.0, 0.0, local.width, local.height]);
+    };
+    match &layer.content {
+        Content::Text(style) => {
+            let m = scope?.measurer?;
+            let style = text_style_in(items, layer, style, c, s).ok()?;
+            Some(crate::compose::text_rect(
+                &style,
+                local.width,
+                local.height,
+                m,
+            ))
+        }
+        _ => Some([0.0, 0.0, local.width, local.height]),
+    }
+}
+
+fn layer_to_comp_in(
+    items: &dyn Items,
+    s: &mut State,
+    id: &str,
+    c: Context,
+    comp: (f64, f64),
+) -> Option<[f64; 6]> {
+    let node = items.node(id)?;
+    let (w, h) = (node.base.width, node.base.height);
+    if w.abs() < MIN_DIMENSION || h.abs() < MIN_DIMENSION {
+        return None;
+    }
+    // The world affine maps the centred unit box; layer space counts pixels of the unscaled box
+    // from its top-left corner and composition space from the composition's top-left corner.
+    let m = world_affine_in(items, id, node, c, s).affine;
+    Some([
+        m.a / w,
+        m.b / w,
+        m.c / h,
+        m.d / h,
+        m.e - (m.a + m.c) / 2.0 + comp.0 / 2.0,
+        m.f - (m.b + m.d) / 2.0 + comp.1 / 2.0,
+    ])
+}
+
+impl expression::Host for GraphHost<'_, '_> {
+    fn charge(&mut self, operations: u64) -> bool {
+        if self.s.budget >= operations {
+            self.s.budget -= operations;
+            true
+        } else {
+            self.s.budget = 0;
+            false
+        }
+    }
+
+    fn comp(&mut self, comp: Option<&str>) -> Option<CompInfo> {
+        match self.place(comp)? {
+            Place::Here => Some(self.here_comp()),
+            Place::There(scene) => scene.scope().map(|scope| comp_info(&scope, scene.fps)),
+        }
+    }
+
+    fn layer_id(&mut self, comp: Option<&str>, key: Lookup<'_>) -> Option<Rc<str>> {
+        self.on(comp, |items, _, _| match key {
+            Lookup::Name(name) => items.node(name).map(|_| Rc::from(name)),
+            Lookup::Index(index) => {
+                let timeline = items.scope()?.timeline;
+                indexed_layers(timeline)
+                    .get(index.checked_sub(1)?)
+                    .map(|l| Rc::from(l.id.as_str()))
+            }
+        })
+        .flatten()
+    }
+
+    fn layer(&mut self, layer: &LayerRef) -> Option<LayerInfo> {
+        self.on(layer.comp.as_deref(), |items, _, _| {
+            layer_info(items, &layer.item)
+        })
+        .flatten()
+    }
+
+    fn value(
+        &mut self,
+        layer: &LayerRef,
+        property: &PropertyId,
+        frame: f64,
+        pre_expression: bool,
+    ) -> Result<PropertyValue, String> {
+        self.on(layer.comp.as_deref(), |items, s, fps| {
+            property_at(
+                items,
+                &layer.item,
+                property,
+                Context { frame, fps },
+                s,
+                pre_expression,
+            )
+        })
+        .unwrap_or_else(|| {
+            Err(format!(
+                "ReferenceError: there is no composition {}",
+                layer.comp.as_deref().unwrap_or_default()
+            ))
+        })
+    }
+
+    fn keys(&mut self, layer: &LayerRef, property: &PropertyId) -> Vec<Key> {
+        self.on(layer.comp.as_deref(), |items, s, fps| {
+            keys_in(items, s, &layer.item, property, fps)
+        })
+        .unwrap_or_default()
+    }
+
+    fn effect(&mut self, layer: &LayerRef, key: Lookup<'_>) -> Option<EffectInfo> {
+        self.on(layer.comp.as_deref(), |items, _, _| {
+            let list = effects_of(items, &layer.item);
+            match key {
+                Lookup::Name(name) => list
+                    .into_iter()
+                    .find(|(id, info)| info.name == name || id == name)
+                    .map(|(_, info)| info),
+                Lookup::Index(index) => list
+                    .into_iter()
+                    .nth(index.checked_sub(1)?)
+                    .map(|(_, info)| info),
+            }
+        })
+        .flatten()
+    }
+
+    fn source_rect(
+        &mut self,
+        layer: &LayerRef,
+        frame: f64,
+        _include_extents: bool,
+    ) -> Option<[f64; 4]> {
+        self.on(layer.comp.as_deref(), |items, s, fps| {
+            source_rect_in(items, s, &layer.item, Context { frame, fps })
+        })
+        .flatten()
+    }
+
+    fn layer_to_comp(&mut self, layer: &LayerRef, frame: f64) -> Option<[f64; 6]> {
+        let size = self
+            .comp(layer.comp.as_deref())
+            .map(|c| (c.width, c.height))?;
+        self.on(layer.comp.as_deref(), |items, s, fps| {
+            layer_to_comp_in(items, s, &layer.item, Context { frame, fps }, size)
+        })
+        .flatten()
+    }
+
+    fn property_id(&mut self, key: &str) -> Option<PropertyId> {
+        PropertyRegistry::parse_id(key)
+    }
+
+    fn property_key(&mut self, property: &PropertyId) -> String {
+        PropertyRegistry::canonical_key(property)
+    }
+}
 struct Vectors {
     result: ResolvedTransform,
     position: bool,
@@ -612,6 +1575,7 @@ fn animated(
     k: &ItemKeyframes,
     frame: f64,
     c: Context,
+    s: &mut State,
 ) -> ResolvedTransform {
     let mut v = Vectors {
         // Seed from both vector and scalar lanes so vector links/expressions read scalar
@@ -621,18 +1585,17 @@ fn animated(
         scale: !k.lane(&PropertyId::Scale).is_empty(),
         anchor: !k.lane(&PropertyId::Anchor).is_empty(),
     };
-    let mut s = State::default();
     for p in &VECTORS {
         if k.links.iter().any(|l| &l.target == p && l.enabled) {
             let pre = v.value(p, base);
-            let value = linked_vector(items, id, p, pre, c, &mut s);
+            let value = linked_vector(items, id, p, pre, c, s);
             v.apply(p, value, base);
         }
     }
     for p in &VECTORS {
         if k.expressions.iter().any(|e| &e.target == p && e.enabled) {
-            let pre = Value::Vector(v.value(p, base));
-            if let (Value::Vector(value), _) = expressed(items, id, p, pre, c, &mut s) {
+            let pre = PropertyValue::Vec2(v.value(p, base));
+            if let PropertyValue::Vec2(value) = expressed(items, id, p, pre, c, s).value {
                 v.apply(p, value, base);
             }
         }
@@ -650,10 +1613,10 @@ fn animated(
         } else {
             interpolate(lane, frame, base_value)
         };
-        let post = linked_scalar(items, id, p, pre, c, &mut s);
-        let value = match expressed(items, id, p, Value::Scalar(post), c, &mut s).0 {
-            Value::Scalar(e) => e,
-            Value::Vector(_) => post,
+        let post = linked_scalar(items, id, p, pre, c, s);
+        let value = match expressed(items, id, p, PropertyValue::Scalar(post), c, s).value {
+            PropertyValue::Scalar(e) => e,
+            _ => post,
         };
         set(&mut v.result, p, value);
     }
@@ -835,9 +1798,9 @@ fn hierarchy(
     items: &dyn Items,
     id: &str,
     own: Option<Node<'_>>,
-    frame: f64,
-    fps: f64,
+    c: Context,
     state: &mut Hierarchy,
+    s: &mut State,
 ) -> Option<WorldTransform> {
     if let Some(t) = state.cache.get(id) {
         return Some(*t);
@@ -846,7 +1809,7 @@ fn hierarchy(
         Some(node) => node,
         None => items.node(id)?,
     };
-    let own = local(items, id, node, frame, fps);
+    let own = local_in(items, id, node, c, s);
     let own_world = WorldTransform {
         resolved: own,
         affine: matrix(reference(&own)),
@@ -859,7 +1822,7 @@ fn hierarchy(
     }
     state.active.insert(id.to_string());
     let parent_world = match &binding.parent {
-        Some(parent) => hierarchy(items, parent, None, frame, fps, state),
+        Some(parent) => hierarchy(items, parent, None, c, state, s),
         None => None,
     };
     let resolved = apply_binding(&own, binding, parent_world.as_ref());

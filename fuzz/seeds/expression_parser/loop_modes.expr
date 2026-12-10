@@ -1,0 +1,2 @@
+var cycles = Math.floor(time / thisComp.frameDuration) % 4;
+cycles == 0 ? loopOut("cycle", 1) : cycles == 1 ? loopOut("offset") : cycles == 2 ? loopIn("continue") : loopOutDuration("pingpong", 1)

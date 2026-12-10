@@ -1,0 +1,57 @@
+{
+  "templates": {
+    "tabLabel": "Modelli",
+    "projectSection": "In questo progetto",
+    "packagesSection": "Pacchetti salvati",
+    "projectEmpty": "Nessun modello. Apri una composizione animata ed esponi le sue proprietà in Controlli pubblicati.",
+    "packagesEmpty": "Nessun pacchetto nella cartella templates dello spazio di lavoro.",
+    "controlCount": "Controlli: {{count}}",
+    "addToTimeline": "Aggiungi alla timeline",
+    "saveAsPackage": "Salva come pacchetto",
+    "import": "Importa",
+    "refresh": "Aggiorna",
+    "added": "{{name}} aggiunto alla timeline",
+    "saved": "Salvato templates/{{file}}",
+    "imported": "{{name}} importato",
+    "errors": {
+      "commandFailed": "La modifica al modello non è stata applicata",
+      "addFailed": "Impossibile aggiungere il modello alla timeline",
+      "saveFailed": "Impossibile salvare il pacchetto",
+      "importFailed": "Impossibile importare il pacchetto",
+      "listFailed": "Impossibile leggere la cartella templates"
+    },
+    "controls": {
+      "authoringTitle": "Controlli pubblicati ({{count}})",
+      "authoringHint": "Scegli i testi, i colori e gli Expression Control che restano modificabili quando questa composizione viene riutilizzata.",
+      "add": "Esponi proprietà",
+      "addAnother": "Esponi un'altra proprietà",
+      "allExposed": "Tutte le proprietà supportate sono esposte.",
+      "noCandidates": "Aggiungi un livello di testo o forma, oppure un Expression Control, per esporre proprietà modificabili.",
+      "rename": "Rinomina {{name}}",
+      "remove": "Rimuovi {{name}}",
+      "instanceTitle": "Controlli del modello",
+      "instanceHint": "Le modifiche valgono solo per questa istanza. Un punto indica i valori diversi dal modello.",
+      "overridden": "{{name}} è modificato",
+      "reset": "Ripristina {{name}}",
+      "properties": {
+        "text": "Testo",
+        "textColor": "Colore del testo",
+        "fillColor": "Colore di riempimento",
+        "strokeColor": "Colore del contorno"
+      },
+      "kinds": {
+        "color": "Colore",
+        "slider": "Cursore",
+        "angle": "Angolo",
+        "point": "Punto",
+        "point3d": "Punto 3D",
+        "checkbox": "Casella di controllo"
+      },
+      "axes": {
+        "x": "X",
+        "y": "Y",
+        "z": "Z"
+      }
+    }
+  }
+}

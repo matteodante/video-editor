@@ -1,0 +1,17 @@
+var n = 0, out = 0;
+while (n < 6) {
+  switch (n % 3) {
+    case 0: out += 1; break;
+    case 1: out -= 2; break;
+    default: out *= 2;
+  }
+  n++;
+}
+try {
+  thisComp.layer("Missing").name;
+} catch (e) {
+  out += e.message.length;
+} finally {
+  out += 0.5;
+}
+out

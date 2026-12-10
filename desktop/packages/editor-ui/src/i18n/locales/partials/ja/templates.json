@@ -1,0 +1,57 @@
+{
+  "templates": {
+    "tabLabel": "テンプレート",
+    "projectSection": "このプロジェクト内",
+    "packagesSection": "保存済みパッケージ",
+    "projectEmpty": "テンプレートはまだありません。モーションコンポジションを開き、「公開コントロール」でプロパティを公開してください。",
+    "packagesEmpty": "ワークスペースの templates フォルダーにパッケージはまだありません。",
+    "controlCount": "コントロール: {{count}}",
+    "addToTimeline": "タイムラインに追加",
+    "saveAsPackage": "パッケージとして保存",
+    "import": "読み込む",
+    "refresh": "更新",
+    "added": "{{name}} をタイムラインに追加しました",
+    "saved": "templates/{{file}} を保存しました",
+    "imported": "{{name}} を読み込みました",
+    "errors": {
+      "commandFailed": "テンプレートの変更は適用されませんでした",
+      "addFailed": "テンプレートをタイムラインに追加できませんでした",
+      "saveFailed": "パッケージを保存できませんでした",
+      "importFailed": "パッケージを読み込めませんでした",
+      "listFailed": "templates フォルダーを読み取れませんでした"
+    },
+    "controls": {
+      "authoringTitle": "公開コントロール ({{count}})",
+      "authoringHint": "このコンポジションを再利用するときに編集できるテキスト、カラー、エクスプレッション制御を選びます。",
+      "add": "プロパティを公開",
+      "addAnother": "別のプロパティを公開",
+      "allExposed": "対応するプロパティはすべて公開済みです。",
+      "noCandidates": "編集可能なプロパティを公開するには、テキストまたはシェイプのレイヤー、もしくはエクスプレッション制御を追加してください。",
+      "rename": "{{name}} の名前を変更",
+      "remove": "{{name}} を削除",
+      "instanceTitle": "テンプレートコントロール",
+      "instanceHint": "変更はこのインスタンスにのみ適用されます。点はテンプレートと異なる値を示します。",
+      "overridden": "{{name}} は上書きされています",
+      "reset": "{{name}} をリセット",
+      "properties": {
+        "text": "テキスト",
+        "textColor": "テキストの色",
+        "fillColor": "塗りの色",
+        "strokeColor": "線の色"
+      },
+      "kinds": {
+        "color": "カラー",
+        "slider": "スライダー",
+        "angle": "角度",
+        "point": "ポイント",
+        "point3d": "3D ポイント",
+        "checkbox": "チェックボックス"
+      },
+      "axes": {
+        "x": "X",
+        "y": "Y",
+        "z": "Z"
+      }
+    }
+  }
+}

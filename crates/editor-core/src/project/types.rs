@@ -105,6 +105,8 @@ pub struct Composition {
     pub height: f64,
     pub background: Option<[u8; 3]>,
     pub bus_audio_eq: Option<AudioEqSettings>,
+    /// Template controls this composition promotes (empty for an ordinary composition).
+    pub controls: Vec<crate::template::PromotedControl>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -305,6 +307,8 @@ pub struct Layer {
     pub metadata: Option<MetadataValue>,
     /// The layer of the same composition this one shows through, and what it reads from it.
     pub track_matte: Option<TrackMatte>,
+    /// A composition layer's values for its template's promoted controls, by control id.
+    pub control_overrides: std::collections::BTreeMap<String, crate::template::ControlValue>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

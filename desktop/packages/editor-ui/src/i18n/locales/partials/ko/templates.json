@@ -1,0 +1,57 @@
+{
+  "templates": {
+    "tabLabel": "템플릿",
+    "projectSection": "이 프로젝트",
+    "packagesSection": "저장된 패키지",
+    "projectEmpty": "아직 템플릿이 없습니다. 모션 컴포지션을 열고 게시된 컨트롤에서 속성을 노출하세요.",
+    "packagesEmpty": "작업 공간의 templates 폴더에 아직 패키지가 없습니다.",
+    "controlCount": "컨트롤: {{count}}",
+    "addToTimeline": "타임라인에 추가",
+    "saveAsPackage": "패키지로 저장",
+    "import": "가져오기",
+    "refresh": "새로 고침",
+    "added": "{{name}}을(를) 타임라인에 추가했습니다",
+    "saved": "templates/{{file}}을(를) 저장했습니다",
+    "imported": "{{name}}을(를) 가져왔습니다",
+    "errors": {
+      "commandFailed": "템플릿 변경이 적용되지 않았습니다",
+      "addFailed": "템플릿을 타임라인에 추가할 수 없습니다",
+      "saveFailed": "패키지를 저장할 수 없습니다",
+      "importFailed": "패키지를 가져올 수 없습니다",
+      "listFailed": "templates 폴더를 읽을 수 없습니다"
+    },
+    "controls": {
+      "authoringTitle": "게시된 컨트롤 ({{count}})",
+      "authoringHint": "이 컴포지션을 재사용할 때 편집 가능하게 남길 텍스트, 색상, 표현식 컨트롤을 선택하세요.",
+      "add": "속성 노출",
+      "addAnother": "다른 속성 노출",
+      "allExposed": "지원되는 모든 속성이 노출되었습니다.",
+      "noCandidates": "편집 가능한 속성을 노출하려면 텍스트 또는 도형 레이어나 표현식 컨트롤을 추가하세요.",
+      "rename": "{{name}} 이름 바꾸기",
+      "remove": "{{name}} 제거",
+      "instanceTitle": "템플릿 컨트롤",
+      "instanceHint": "변경 사항은 이 인스턴스에만 적용됩니다. 점은 템플릿과 다른 값을 나타냅니다.",
+      "overridden": "{{name}}이(가) 재정의됨",
+      "reset": "{{name}} 재설정",
+      "properties": {
+        "text": "텍스트",
+        "textColor": "텍스트 색상",
+        "fillColor": "채우기 색상",
+        "strokeColor": "윤곽선 색상"
+      },
+      "kinds": {
+        "color": "색상",
+        "slider": "슬라이더",
+        "angle": "각도",
+        "point": "점",
+        "point3d": "3D 점",
+        "checkbox": "체크박스"
+      },
+      "axes": {
+        "x": "X",
+        "y": "Y",
+        "z": "Z"
+      }
+    }
+  }
+}

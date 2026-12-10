@@ -1,0 +1,3 @@
+var other = comp("Other").layer("Logo");
+var amount = thisComp.layer("Shape Layer 1").effect("Slider Control")("Slider");
+other.rotation + amount * effect(1)(1) / 100 + effect("Angle Control")("Angle").value

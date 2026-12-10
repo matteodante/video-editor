@@ -25,6 +25,7 @@ pub mod render_plan;
 pub mod session;
 pub mod shape;
 pub mod subtitle;
+pub mod template;
 pub mod text;
 pub mod text_motion;
 pub mod time;

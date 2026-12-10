@@ -401,12 +401,7 @@ const CompositingTimelineCore = memo(function CompositingTimelineCore({
   } = usePropertyLinkPickWhip()
   const handleSetPropertyExpression = useCallback(
     (itemId: string, property: DirectLinkableProperty, source: string, enabled: boolean) => {
-      setPropertyExpression(itemId, {
-        type: 'expression',
-        targetProperty: property,
-        source,
-        enabled,
-      })
+      setPropertyExpression(itemId, property, source, enabled)
     },
     [],
   )

@@ -3,22 +3,37 @@ import { RotateCcw, SlidersHorizontal } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import type { CompositionControlDefinition } from '@/types/composition-controls'
+import { Switch } from '@/components/ui/switch'
+import type {
+  CompositionControlDefinition,
+  CompositionControlValue,
+} from '@/types/composition-controls'
 import type { CompositionItem, TimelineItem } from '@/types/timeline'
-import { useCompositionsStore, updateItem } from '@/features/editor/deps/timeline-store'
-import { getCompositionControlSourceValue } from '@/shared/utils/composition-controls'
-import { ColorPicker, PropertyRow, PropertySection } from '../components'
+import {
+  setCompositionControlOverride,
+  useCompositionsStore,
+} from '@/features/editor/deps/timeline-store'
+import {
+  getCompositionControlSourceValue,
+  normalizeCompositionControlValue,
+  sameCompositionControlValue,
+} from '@/shared/utils/composition-controls'
+import { ColorPicker, NumberInput, PropertyRow, PropertySection } from '../components'
+import { CompositionControlKindIcon } from '../composition-control-labels'
 
 const EMPTY_CONTROLS: CompositionControlDefinition[] = []
+const AXES = ['x', 'y', 'z'] as const
 
 function TextControlInput({
   value,
   onCommit,
   label,
+  testId,
 }: {
   value: string
   onCommit: (value: string) => void
   label: string
+  testId: string
 }) {
   const [draft, setDraft] = useState(value)
   useEffect(() => setDraft(value), [value])
@@ -26,7 +41,9 @@ function TextControlInput({
     <Input
       value={draft}
       onChange={(event) => setDraft(event.target.value)}
-      onBlur={() => onCommit(draft)}
+      onBlur={() => {
+        if (draft !== value) onCommit(draft)
+      }}
       onKeyDown={(event) => {
         if (event.key === 'Enter') event.currentTarget.blur()
         if (event.key === 'Escape') {
@@ -36,52 +53,122 @@ function TextControlInput({
       }}
       className="h-7 text-xs"
       aria-label={label}
+      data-testid={testId}
     />
   )
+}
+
+/** The input a control's kind takes; commits a value of that kind. */
+function ControlValueInput({
+  control,
+  value,
+  onCommit,
+}: {
+  control: CompositionControlDefinition
+  value: CompositionControlValue
+  onCommit: (value: CompositionControlValue) => void
+}) {
+  const { t } = useTranslation()
+  const testId = `composition-control-input-${control.id}`
+  switch (control.kind) {
+    case 'text':
+      return (
+        <TextControlInput
+          value={typeof value === 'string' ? value : ''}
+          label={control.name}
+          onCommit={onCommit}
+          testId={testId}
+        />
+      )
+    case 'color':
+      return (
+        <div data-testid={testId}>
+          <ColorPicker
+            color={typeof value === 'string' ? value : '#000000'}
+            onChange={onCommit}
+            label={control.name}
+          />
+        </div>
+      )
+    case 'slider':
+    case 'angle':
+      return (
+        <div data-testid={testId}>
+          <NumberInput
+            value={typeof value === 'number' ? value : 0}
+            onChange={onCommit}
+            unit={control.kind === 'angle' ? '°' : undefined}
+            step={control.kind === 'angle' ? 1 : 0.1}
+          />
+        </div>
+      )
+    case 'checkbox':
+      return (
+        <Switch
+          checked={value === true}
+          onCheckedChange={(checked) => onCommit(checked)}
+          aria-label={control.name}
+          data-testid={testId}
+        />
+      )
+    case 'point':
+    case 'point3d': {
+      const size = control.kind === 'point' ? 2 : 3
+      const point = Array.isArray(value) && value.length === size ? value : new Array<number>(size).fill(0)
+      return (
+        <div className="flex min-w-0 gap-1" data-testid={testId}>
+          {point.map((coordinate, index) => (
+            <div key={AXES[index]} className="min-w-0 flex-1" data-testid={`${testId}-${AXES[index]}`}>
+              <NumberInput
+                value={coordinate}
+                label={t(`templates.controls.axes.${AXES[index]}`)}
+                onChange={(next) => onCommit(point.map((current, i) => (i === index ? next : current)))}
+              />
+            </div>
+          ))}
+        </div>
+      )
+    }
+  }
 }
 
 function CompositionOverrideRow({
   control,
   value,
-  sourceValue,
   isOverridden,
-  onChange,
+  onCommit,
+  onReset,
 }: {
   control: CompositionControlDefinition
-  value: string
-  sourceValue: string
+  value: CompositionControlValue
   isOverridden: boolean
-  onChange: (value: string) => void
+  onCommit: (value: CompositionControlValue) => void
+  onReset: () => void
 }) {
   const { t } = useTranslation()
-  const resetLabel = t('editor.compositionControls.resetOverride', {
-    defaultValue: 'Reset {{name}} override',
-    name: control.name,
-  })
+  const resetLabel = t('templates.controls.reset', { name: control.name })
+  // Inputs commit on close and blur too: only a changed value of the control's kind reaches the session.
+  const commit = (next: CompositionControlValue) => {
+    const normalized = normalizeCompositionControlValue(control.kind, next)
+    if (normalized !== null && !sameCompositionControlValue(normalized, value)) onCommit(normalized)
+  }
 
   return (
     <PropertyRow label={control.name}>
-      <div className="flex min-w-0 flex-1 items-center gap-1">
+      <div
+        className="flex min-w-0 flex-1 items-center gap-1"
+        data-testid={`composition-control-override-${control.id}`}
+      >
         <span
           className={
             isOverridden ? 'h-1.5 w-1.5 shrink-0 rounded-full bg-primary' : 'h-1.5 w-1.5 shrink-0'
           }
-          aria-label={
-            isOverridden
-              ? t('editor.compositionControls.overridden', {
-                  defaultValue: '{{name}} is overridden',
-                  name: control.name,
-                })
-              : undefined
-          }
+          aria-label={isOverridden ? t('templates.controls.overridden', { name: control.name }) : undefined}
           aria-hidden={isOverridden ? undefined : true}
         />
+        <CompositionControlKindIcon kind={control.kind} />
         <div className="min-w-0 flex-1">
-          {control.kind === 'text' ? (
-            <TextControlInput value={value} label={control.name} onCommit={onChange} />
-          ) : (
-            <ColorPicker color={value} onChange={onChange} />
-          )}
+          <ControlValueInput control={control} value={value} onCommit={commit} />
         </div>
         {isOverridden && (
           <Button
@@ -89,9 +176,10 @@ function CompositionOverrideRow({
             variant="ghost"
             size="icon"
             className="h-7 w-7 shrink-0 text-muted-foreground"
-            onClick={() => onChange(sourceValue)}
+            onClick={onReset}
             title={resetLabel}
             aria-label={resetLabel}
+            data-testid={`composition-control-reset-${control.id}`}
           >
             <RotateCcw className="h-3.5 w-3.5" />
           </Button>
@@ -115,65 +203,46 @@ export function CompositionControlsSection({ items }: { items: TimelineItem[] })
       new Map(
         controls.map((control) => [
           control.id,
-          getCompositionControlSourceValue(composition?.items ?? [], control),
+          getCompositionControlSourceValue(
+            { items: composition?.items ?? [], keyframes: composition?.keyframes },
+            control,
+          ),
         ]),
       ),
-    [composition?.items, controls],
+    [composition?.items, composition?.keyframes, controls],
   )
 
   if (!compositionItem || controls.length === 0) return null
-
-  const setControlValue = (control: CompositionControlDefinition, value: string) => {
-    const next = { ...(compositionItem.compositionControlOverrides ?? {}) }
-    if (value === sourceValueById.get(control.id)) delete next[control.id]
-    else next[control.id] = value
-    updateItem(compositionItem.id, {
-      compositionControlOverrides: Object.keys(next).length > 0 ? next : undefined,
-    })
-  }
+  const overrides = compositionItem.compositionControlOverrides ?? {}
 
   return (
     <PropertySection
-      title={t('editor.compositionControls.instanceTitle', { defaultValue: 'Template overrides' })}
+      title={t('templates.controls.instanceTitle')}
       icon={SlidersHorizontal}
       defaultOpen
     >
-      <p className="px-1 pb-2 text-[11px] leading-snug text-muted-foreground">
-        {t('editor.compositionControls.instanceHint', {
-          defaultValue:
-            'Changes apply only to this instance. A blue dot marks values that differ from the source.',
+      <div data-testid="composition-controls-instance">
+        <p className="px-1 pb-2 text-[11px] leading-snug text-muted-foreground">
+          {t('templates.controls.instanceHint')}
+        </p>
+        {controls.map((control) => {
+          const sourceValue = sourceValueById.get(control.id) ?? control.defaultValue
+          const isOverridden = Object.prototype.hasOwnProperty.call(overrides, control.id)
+          const value =
+            (isOverridden ? normalizeCompositionControlValue(control.kind, overrides[control.id]) : null) ??
+            sourceValue
+          return (
+            <CompositionOverrideRow
+              key={control.id}
+              control={control}
+              value={value}
+              isOverridden={isOverridden}
+              onCommit={(next) => void setCompositionControlOverride(compositionItem.id, control.id, next)}
+              onReset={() => void setCompositionControlOverride(compositionItem.id, control.id, null)}
+            />
+          )
         })}
-      </p>
-      {controls.map((control) => {
-        const sourceValue = sourceValueById.get(control.id) ?? control.defaultValue
-        const value = compositionItem.compositionControlOverrides?.[control.id] ?? sourceValue
-        const isOverridden = Object.prototype.hasOwnProperty.call(
-          compositionItem.compositionControlOverrides ?? {},
-          control.id,
-        )
-        return (
-          <CompositionOverrideRow
-            key={control.id}
-            control={control}
-            value={value}
-            sourceValue={sourceValue}
-            isOverridden={isOverridden}
-            onChange={(next) => setControlValue(control, next)}
-          />
-        )
-      })}
-      {compositionItem.compositionControlOverrides && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="mt-2 h-7 w-full justify-start gap-1.5 px-2 text-xs text-muted-foreground"
-          onClick={() => updateItem(compositionItem.id, { compositionControlOverrides: undefined })}
-        >
-          <RotateCcw className="h-3.5 w-3.5" />
-          {t('editor.compositionControls.resetAll', { defaultValue: 'Reset all overrides' })}
-        </Button>
-      )}
+      </div>
     </PropertySection>
   )
 }

@@ -1,0 +1,8 @@
+function makeSpring(freq, decay) {
+  return function (t) {
+    return Math.sin(freq * t * 2 * Math.PI) / Math.exp(decay * t);
+  };
+}
+var spring = makeSpring(3, 5);
+var steps = [0, 0.1, 0.2].map((s) => spring(time + s));
+value + steps.reduce((a, b) => a + b, 0) * 10

@@ -21,6 +21,7 @@ export {
   renameCompositionControl,
   repairCompositeCompositionEditorialLeak,
   setCompositionCanvasSettings,
+  setCompositionControlOverride,
   setCompositionDuration,
   trimCompositionToActiveRegion,
 } from '@/features/timeline/stores/actions/composition-editor-actions'

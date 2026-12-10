@@ -71,6 +71,31 @@ pub fn mark_realtime(period: std::time::Duration, computation: std::time::Durati
     }
 }
 
+/// Takes the calling thread off the time-constraint policy [`mark_realtime`] set, back to the standard
+/// (timeshare) policy at the default priority. It cannot rejoin a QoS class: once a Mach policy has taken a
+/// thread out of the classes, `pthread_set_qos_class_self_np` refuses it (EPERM), so [`mark_playback`] no
+/// longer applies. Elsewhere it does nothing ([`mark_realtime`] only raised the playback priority there).
+/// Returns whether the standard policy took effect (elsewhere, `true`).
+pub fn clear_realtime() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        let mut policy = libc::thread_standard_policy { no_data: 0 };
+        // SAFETY: as in `mark_realtime`; the standard policy carries no data (count 0).
+        unsafe {
+            libc::thread_policy_set(
+                libc::pthread_mach_thread_np(libc::pthread_self()),
+                libc::THREAD_STANDARD_POLICY as libc::thread_policy_flavor_t,
+                (&raw mut policy).cast(),
+                libc::THREAD_STANDARD_POLICY_COUNT as libc::mach_msg_type_number_t,
+            ) == libc::KERN_SUCCESS
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        true
+    }
+}
+
 /// The calling thread's CPU time so far, for telling a slow core or clock (CPU time grows with the wall
 /// time) from preemption or blocking (wall time grows alone). `None` where there is no fine per-thread
 /// clock: Windows' `GetThreadTimes` advances in scheduler ticks of about 15.6 ms.
@@ -315,6 +340,44 @@ mod tests {
         );
         assert!((ns(policy.computation) as i64 - 5_333_000).abs() < 1_000);
         assert_eq!(policy.constraint, policy.period);
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn a_playback_thread_raised_to_realtime_and_cleared_is_back_on_the_default_policy() {
+        use std::time::Duration;
+        let get_default = std::thread::spawn(|| {
+            // The audio worker's order: set up at the playback class, then real time for a device.
+            assert!(super::mark_playback());
+            assert!(super::mark_realtime(
+                Duration::from_micros(10_667),
+                Duration::from_micros(5_333)
+            ));
+            assert!(super::clear_realtime());
+            let mut policy = libc::thread_time_constraint_policy {
+                period: 0,
+                computation: 0,
+                constraint: 0,
+                preemptible: 0,
+            };
+            let mut count = libc::THREAD_TIME_CONSTRAINT_POLICY_COUNT;
+            let mut get_default: libc::boolean_t = 0;
+            // SAFETY: as in the read-back test above.
+            let status = unsafe {
+                libc::thread_policy_get(
+                    libc::pthread_mach_thread_np(libc::pthread_self()),
+                    libc::THREAD_TIME_CONSTRAINT_POLICY as libc::thread_policy_flavor_t,
+                    (&raw mut policy).cast(),
+                    &mut count,
+                    &mut get_default,
+                )
+            };
+            assert_eq!(status, libc::KERN_SUCCESS);
+            get_default
+        })
+        .join()
+        .unwrap();
+        assert_eq!(get_default, 1, "the time constraint is gone");
     }
     #[test]
     #[cfg(target_os = "macos")]

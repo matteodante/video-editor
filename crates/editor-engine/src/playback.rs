@@ -605,6 +605,11 @@ where
         on_frame: impl FnMut(Delivered<P::Delivery>) + Send + 'static,
         on_scope: impl FnMut(ScopeDelivered<P::Delivery>) + Send + 'static,
     ) -> Result<Self, EngineError> {
+        // Playback draws Motion Graphics Template instances as their own compositions.
+        let setup = ProjectSetup {
+            project: setup.project.for_render(),
+            ..setup
+        };
         let size = setup.render_size();
         if presenter.size() != size {
             return Err(EngineError(format!(
@@ -1099,6 +1104,7 @@ where
         project: Project,
         files: HashMap<String, PathBuf>,
     ) -> Result<(), EngineError> {
+        let project = project.for_render();
         let len = project.length_in_frames();
         if len > 0 {
             self.frames.store(len as usize, Ordering::Relaxed);

@@ -290,6 +290,14 @@ test('catalog supports unfiltered listing, category, filter, and namespace filte
   assert.ok(audio.capabilities.some((c) => c.id === 'transcript-text-cuts-captions'))
   assert.ok(full.commands.some((c) => c.name === 'deleteSourceRanges'))
 
+  const compositingRes = await handleToolCall('catalog', { category: 'compositing' })
+  const compositing = JSON.parse(compositingRes.content[0].text)
+  assert.ok(compositing.capabilities.some((c) => c.id === 'expressions-templates'))
+  assert.ok(compositing.commands.some((c) => c.name === 'setCompositionControlOverride'))
+  const mogrtRes = await handleToolCall('catalog', { filter: 'mogrt' })
+  const mogrt = JSON.parse(mogrtRes.content[0].text)
+  assert.ok(mogrt.capabilities.some((c) => c.id === 'expressions-templates'))
+
   const librosaRes = await handleToolCall('catalog', { filter: 'librosa' })
   const librosa = JSON.parse(librosaRes.content[0].text)
   assert.ok(librosa.capabilities.some((c) => c.id === 'music-beat-detection'))

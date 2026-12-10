@@ -19,14 +19,10 @@ export interface UseDopesheetExpressionDockOptions {
   itemId: string
   rows: DopesheetPropertyRow[]
   compoundRows: NonNullable<DopesheetEditorProps['compoundPropertyRows']>
-  preExpressionValues: NonNullable<DopesheetEditorProps['preExpressionPropertyValues']>
-  propertyValues: NonNullable<DopesheetEditorProps['propertyValues']>
   expressions: NonNullable<DopesheetEditorProps['propertyExpressions']>
   currentFrame: number
   globalFrame: DopesheetEditorProps['globalFrame']
   itemFrom: number
-  fps: number
-  resolveExpressionReference: DopesheetEditorProps['resolveExpressionReference']
   onSetPropertyExpression: DopesheetEditorProps['onSetPropertyExpression']
   onRemovePropertyExpression: DopesheetEditorProps['onRemovePropertyExpression']
 }
@@ -43,14 +39,10 @@ export function useDopesheetExpressionDock({
   itemId,
   rows,
   compoundRows,
-  preExpressionValues,
-  propertyValues,
   expressions,
   currentFrame,
   globalFrame,
   itemFrom,
-  fps,
-  resolveExpressionReference,
   onSetPropertyExpression,
   onRemovePropertyExpression,
 }: UseDopesheetExpressionDockOptions): ReactNode {
@@ -61,28 +53,10 @@ export function useDopesheetExpressionDock({
       editor,
       rows,
       compoundRows,
-      preExpressionValues,
-      propertyValues,
       expressions,
-      currentGlobalFrame: globalFrame ?? itemFrom + currentFrame,
-      fps,
-      resolveExpressionReference,
       getPropertyLabel: (property) => getKeyframePropertyLabel(t, property),
     })
-  }, [
-    compoundRows,
-    currentFrame,
-    editor,
-    fps,
-    globalFrame,
-    itemFrom,
-    preExpressionValues,
-    expressions,
-    propertyValues,
-    resolveExpressionReference,
-    rows,
-    t,
-  ])
+  }, [compoundRows, editor, expressions, rows, t])
   useEffect(() => {
     if (editor && !expressionDockContext) {
       setReferencePick(null)
@@ -96,6 +70,7 @@ export function useDopesheetExpressionDock({
       editor={editor}
       pickingReference={referencePick?.property === expressionDockContext.property}
       itemId={itemId}
+      compositionFrame={globalFrame ?? itemFrom + currentFrame}
       rootRef={dockRef}
       textareaRef={textareaRef}
       setEditor={setEditor}

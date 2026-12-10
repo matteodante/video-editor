@@ -193,8 +193,13 @@ fn store_cached_node(
 
 impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
     pub(super) fn scene_for_comp(&self, comp_id: Option<&str>) -> Result<Scene<'a>, String> {
+        let measurer = self
+            .drawer
+            .text
+            .map(|kit| kit as &dyn editor_core::text::Measurer);
         self.nested
             .scene(self.drawer.project, comp_id, self.root_size)
+            .map(|scene| scene.measured(measurer))
     }
 
     pub(super) fn lookup_cached(&mut self, hash: ContentHash) -> Option<Picture> {
@@ -516,10 +521,7 @@ impl<'d, 'a, 'k, 'g> ExecContext<'d, 'a, 'k, 'g> {
         }
 
         if !raw.is_empty() && has_effects {
-            let effects = match self.drawer.effects {
-                Some(kit) => (kit.effects_for)(scene.timeline, layer, frame),
-                None => scene.timeline.effects_for(layer, frame),
-            };
+            let effects = self.drawer.layer_effects(&scene, layer, frame);
             if (!effects.is_empty() || any_enabled(&layer.layer_styles))
                 && let Some(drawn) = raw.pop()
             {

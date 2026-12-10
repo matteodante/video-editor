@@ -3,353 +3,153 @@ import type { DirectLinkableProperty } from '@/types/keyframe'
 export type ExpressionPresetGroup = 'Adjust' | 'Motion' | 'Timing'
 
 export interface ExpressionPreset {
-  label: string
+  /** i18n key prefix: `<key>.label` and `<key>.description` hold the user-visible text. */
+  key: string
   source: string
   group: ExpressionPresetGroup
-  description: string
+  /** Interpolation values for `<key>.description`. */
+  values?: { px: number }
 }
 
-const DEFAULT_SCALAR_PRESETS: readonly ExpressionPreset[] = [
-  { label: 'Add 50', source: 'value + 50', group: 'Adjust', description: 'Add a fixed offset.' },
-  {
-    label: 'Subtract 50',
-    source: 'value - 50',
-    group: 'Adjust',
-    description: 'Subtract a fixed offset.',
-  },
-  {
-    label: 'Double',
-    source: 'value * 2',
-    group: 'Adjust',
-    description: 'Double the authored value.',
-  },
-  {
-    label: 'Half',
-    source: 'value * 0.5',
-    group: 'Adjust',
-    description: 'Halve the authored value.',
-  },
-  {
-    label: 'Clamp 0–100',
-    source: 'clamp(value, 0, 100)',
-    group: 'Adjust',
-    description: 'Keep the result between 0 and 100.',
-  },
-  {
-    label: 'Gentle oscillation',
-    source: 'value + sin(time * 6.283) * 20',
-    group: 'Motion',
-    description: 'Move smoothly around the authored value once per second.',
-  },
-  {
-    label: 'Fast oscillation',
-    source: 'value + sin(time * 12.566) * 10',
-    group: 'Motion',
-    description: 'A smaller two-cycle-per-second oscillation.',
-  },
-  {
-    label: 'Positive bounce',
-    source: 'value + abs(sin(time * 6.283)) * 20',
-    group: 'Motion',
-    description: 'Bounce above the authored value.',
-  },
-  {
-    label: 'Increase over time',
-    source: 'value + time * 20',
-    group: 'Timing',
-    description: 'Add 20 units per second.',
-  },
-  {
-    label: 'Increase by frame',
-    source: 'value + frame * 2',
-    group: 'Timing',
-    description: 'Add two units for each composition frame.',
-  },
-  {
-    label: 'Blend toward 100',
-    source: 'lerp(value, 100, clamp(time / 2, 0, 1))',
-    group: 'Timing',
-    description: 'Blend toward 100 during the first two seconds.',
-  },
-]
+type ExpressionPresetEntry = Omit<ExpressionPreset, 'key'> & { id: string }
 
-const POSITION_PRESETS: readonly ExpressionPreset[] = [
+function presets(family: string, entries: readonly ExpressionPresetEntry[]): ExpressionPreset[] {
+  return entries.map(({ id, ...preset }) => ({
+    ...preset,
+    key: `expressions.presets.items.${family}.${id}`,
+  }))
+}
+
+const DEFAULT_SCALAR_PRESETS = presets('scalar', [
+  { id: 'add50', source: 'value + 50', group: 'Adjust' },
+  { id: 'subtract50', source: 'value - 50', group: 'Adjust' },
+  { id: 'double', source: 'value * 2', group: 'Adjust' },
+  { id: 'half', source: 'value * 0.5', group: 'Adjust' },
+  { id: 'clamp0To100', source: 'clamp(value, 0, 100)', group: 'Adjust' },
+  { id: 'gentleOscillation', source: 'value + Math.sin(time * 2 * Math.PI) * 20', group: 'Motion' },
+  { id: 'fastOscillation', source: 'value + Math.sin(time * 4 * Math.PI) * 10', group: 'Motion' },
   {
-    label: 'Offset right',
-    source: 'value + [100, 0]',
-    group: 'Adjust',
-    description: 'Move 100 px right.',
-  },
-  {
-    label: 'Offset down',
-    source: 'value + [0, 100]',
-    group: 'Adjust',
-    description: 'Move 100 px down.',
-  },
-  {
-    label: 'Horizontal drift',
-    source: 'value + [sin(time * 6.283) * 50, 0]',
+    id: 'positiveBounce',
+    source: 'value + Math.abs(Math.sin(time * 2 * Math.PI)) * 20',
     group: 'Motion',
-    description: 'Drift left and right once per second.',
   },
+  { id: 'increaseOverTime', source: 'value + time * 20', group: 'Timing' },
+  { id: 'increaseByFrame', source: 'value + timeToFrames(time) * 2', group: 'Timing' },
+  { id: 'blendToward100', source: 'linear(time, 0, 2, value, 100)', group: 'Timing' },
+])
+
+const POSITION_PRESETS = presets('position', [
+  { id: 'offsetRight', source: 'value + [100, 0]', group: 'Adjust', values: { px: 100 } },
+  { id: 'offsetDown', source: 'value + [0, 100]', group: 'Adjust', values: { px: 100 } },
   {
-    label: 'Vertical bob',
-    source: 'value + [0, sin(time * 6.283) * 50]',
+    id: 'horizontalDrift',
+    source: 'value + [Math.sin(time * 2 * Math.PI) * 50, 0]',
     group: 'Motion',
-    description: 'Bob vertically once per second.',
   },
+  { id: 'verticalBob', source: 'value + [0, Math.sin(time * 2 * Math.PI) * 50]', group: 'Motion' },
   {
-    label: 'Circular orbit',
-    source: 'value + [cos(time * 6.283) * 100, sin(time * 6.283) * 100]',
+    id: 'circularOrbit',
+    source: 'value + [Math.cos(time * 2 * Math.PI) * 100, Math.sin(time * 2 * Math.PI) * 100]',
     group: 'Motion',
-    description: 'Orbit around the authored position.',
   },
   {
-    label: 'Elliptical orbit',
-    source: 'value + [cos(time * 6.283) * 140, sin(time * 6.283) * 60]',
+    id: 'ellipticalOrbit',
+    source: 'value + [Math.cos(time * 2 * Math.PI) * 140, Math.sin(time * 2 * Math.PI) * 60]',
     group: 'Motion',
-    description: 'Follow a wide elliptical orbit.',
   },
   {
-    label: 'Positive bounce',
-    source: 'value + [0, abs(sin(time * 6.283)) * 80]',
+    id: 'positiveBounce',
+    source: 'value + [0, Math.abs(Math.sin(time * 2 * Math.PI)) * 80]',
     group: 'Motion',
-    description: 'Bounce downward from the authored position.',
   },
-  {
-    label: 'Glide toward origin',
-    source: 'lerp(value, [0, 0], clamp(time / 2, 0, 1))',
-    group: 'Timing',
-    description: 'Blend toward the composition origin over two seconds.',
-  },
-]
+  { id: 'glideTowardOrigin', source: 'linear(time, 0, 2, value, [0, 0])', group: 'Timing' },
+])
 
 const ANCHOR_PRESETS: readonly ExpressionPreset[] = POSITION_PRESETS.map((preset) => ({
   ...preset,
   source: preset.source.replaceAll('100', '50').replaceAll('140', '70').replaceAll('80', '40'),
-  description: preset.description.replaceAll('100 px', '50 px'),
+  values: preset.values && { px: preset.values.px / 2 },
 }))
 
-const SCALE_PRESETS: readonly ExpressionPreset[] = [
+const SCALE_PRESETS = presets('scale', [
+  { id: 'enlarge10', source: 'value * 1.1', group: 'Adjust' },
+  { id: 'shrink10', source: 'value * 0.9', group: 'Adjust' },
+  { id: 'resetTo100', source: '[100, 100]', group: 'Adjust' },
   {
-    label: 'Enlarge 10%',
-    source: 'value * 1.1',
-    group: 'Adjust',
-    description: 'Scale both axes up by 10%.',
-  },
-  {
-    label: 'Shrink 10%',
-    source: 'value * 0.9',
-    group: 'Adjust',
-    description: 'Scale both axes down by 10%.',
-  },
-  {
-    label: 'Reset to 100%',
-    source: '[100, 100]',
-    group: 'Adjust',
-    description: 'Return both axes to 100%.',
-  },
-  {
-    label: 'Gentle breathe',
-    source: 'value * (1 + sin(time * 6.283) * 0.05)',
+    id: 'gentleBreathe',
+    source: 'value * (1 + Math.sin(time * 2 * Math.PI) * 0.05)',
     group: 'Motion',
-    description: 'A subtle one-cycle-per-second scale pulse.',
   },
   {
-    label: 'Strong pulse',
-    source: 'value * (1 + sin(time * 6.283) * 0.15)',
+    id: 'strongPulse',
+    source: 'value * (1 + Math.sin(time * 2 * Math.PI) * 0.15)',
     group: 'Motion',
-    description: 'A pronounced scale pulse.',
   },
   {
-    label: 'Positive pulse',
-    source: 'value * (1 + abs(sin(time * 6.283)) * 0.15)',
+    id: 'positivePulse',
+    source: 'value * (1 + Math.abs(Math.sin(time * 2 * Math.PI)) * 0.15)',
     group: 'Motion',
-    description: 'Pulse above the authored scale without shrinking.',
   },
   {
-    label: 'Alternating axes',
-    source: 'value * [1 + sin(time * 6.283) * 0.1, 1 + cos(time * 6.283) * 0.1]',
+    id: 'alternatingAxes',
+    source:
+      '[value[0] * (1 + Math.sin(time * 2 * Math.PI) * 0.1), value[1] * (1 + Math.cos(time * 2 * Math.PI) * 0.1)]',
     group: 'Motion',
-    description: 'Alternate the X and Y scale axes.',
   },
-  {
-    label: 'Grow over time',
-    source: 'value * (1 + time * 0.05)',
-    group: 'Timing',
-    description: 'Grow by 5% of the authored scale per second.',
-  },
-  {
-    label: 'Settle toward 100%',
-    source: 'lerp(value, [100, 100], clamp(time / 2, 0, 1))',
-    group: 'Timing',
-    description: 'Blend both axes toward 100% over two seconds.',
-  },
-]
+  { id: 'growOverTime', source: 'value * (1 + time * 0.05)', group: 'Timing' },
+  { id: 'settleToward100', source: 'linear(time, 0, 2, value, [100, 100])', group: 'Timing' },
+])
 
-const ROTATION_PRESETS: readonly ExpressionPreset[] = [
-  { label: 'Quarter turn', source: 'value + 90', group: 'Adjust', description: 'Add 90 degrees.' },
-  { label: 'Half turn', source: 'value + 180', group: 'Adjust', description: 'Add 180 degrees.' },
-  {
-    label: 'Reverse',
-    source: '-value',
-    group: 'Adjust',
-    description: 'Reverse the authored angle.',
-  },
-  {
-    label: 'Clockwise spin',
-    source: 'value + time * 45',
-    group: 'Motion',
-    description: 'Rotate clockwise at 45° per second.',
-  },
-  {
-    label: 'Fast spin',
-    source: 'value + time * 180',
-    group: 'Motion',
-    description: 'Rotate clockwise at 180° per second.',
-  },
-  {
-    label: 'Counter-clockwise',
-    source: 'value - time * 45',
-    group: 'Motion',
-    description: 'Rotate counter-clockwise at 45° per second.',
-  },
-  {
-    label: 'Gentle swing',
-    source: 'value + sin(time * 6.283) * 15',
-    group: 'Motion',
-    description: 'Swing 15° around the authored angle.',
-  },
-  {
-    label: 'Fast wobble',
-    source: 'value + sin(time * 18.849) * 6',
-    group: 'Motion',
-    description: 'A small three-cycle-per-second wobble.',
-  },
-  {
-    label: 'Rotate by frame',
-    source: 'value + frame * 2',
-    group: 'Timing',
-    description: 'Add two degrees per composition frame.',
-  },
-]
+const ROTATION_PRESETS = presets('rotation', [
+  { id: 'quarterTurn', source: 'value + 90', group: 'Adjust' },
+  { id: 'halfTurn', source: 'value + 180', group: 'Adjust' },
+  { id: 'reverse', source: '-value', group: 'Adjust' },
+  { id: 'clockwiseSpin', source: 'value + time * 45', group: 'Motion' },
+  { id: 'fastSpin', source: 'value + time * 180', group: 'Motion' },
+  { id: 'counterClockwise', source: 'value - time * 45', group: 'Motion' },
+  { id: 'gentleSwing', source: 'value + Math.sin(time * 2 * Math.PI) * 15', group: 'Motion' },
+  { id: 'fastWobble', source: 'value + Math.sin(time * 6 * Math.PI) * 6', group: 'Motion' },
+  { id: 'rotateByFrame', source: 'value + timeToFrames(time) * 2', group: 'Timing' },
+])
 
-const OPACITY_PRESETS: readonly ExpressionPreset[] = [
+const OPACITY_PRESETS = presets('opacity', [
+  { id: 'halfOpacity', source: 'value * 0.5', group: 'Adjust' },
+  { id: 'invertOpacity', source: '100 - value', group: 'Adjust' },
+  { id: 'clampValidRange', source: 'clamp(value, 0, 100)', group: 'Adjust' },
   {
-    label: 'Half opacity',
-    source: 'value * 0.5',
-    group: 'Adjust',
-    description: 'Halve the authored opacity.',
-  },
-  {
-    label: 'Invert opacity',
-    source: '1 - value',
-    group: 'Adjust',
-    description: 'Invert a normalized opacity value.',
-  },
-  {
-    label: 'Clamp valid range',
-    source: 'clamp(value, 0, 1)',
-    group: 'Adjust',
-    description: 'Keep opacity between 0 and 1.',
-  },
-  {
-    label: 'Gentle pulse',
-    source: 'clamp(value + sin(time * 6.283) * 0.2, 0, 1)',
+    id: 'gentlePulse',
+    source: 'clamp(value + Math.sin(time * 2 * Math.PI) * 20, 0, 100)',
     group: 'Motion',
-    description: 'Pulse opacity gently once per second.',
   },
   {
-    label: 'Strong pulse',
-    source: 'clamp(value + sin(time * 6.283) * 0.4, 0, 1)',
+    id: 'strongPulse',
+    source: 'clamp(value + Math.sin(time * 2 * Math.PI) * 40, 0, 100)',
     group: 'Motion',
-    description: 'Pulse opacity strongly once per second.',
   },
-  {
-    label: 'Soft blink',
-    source: 'abs(sin(time * 3.142))',
-    group: 'Motion',
-    description: 'Fade between transparent and opaque every two seconds.',
-  },
-  {
-    label: 'Rapid blink',
-    source: 'abs(sin(time * 12.566))',
-    group: 'Motion',
-    description: 'Fade rapidly between transparent and opaque.',
-  },
-  {
-    label: 'Fade out',
-    source: 'clamp(value - time * 0.25, 0, 1)',
-    group: 'Timing',
-    description: 'Reduce opacity by 0.25 per second.',
-  },
-  {
-    label: 'Fade in',
-    source: 'clamp(value + time * 0.25, 0, 1)',
-    group: 'Timing',
-    description: 'Increase opacity by 0.25 per second.',
-  },
-]
+  { id: 'softBlink', source: 'Math.abs(Math.sin(time * Math.PI)) * 100', group: 'Motion' },
+  { id: 'rapidBlink', source: 'Math.abs(Math.sin(time * 4 * Math.PI)) * 100', group: 'Motion' },
+  { id: 'fadeOut', source: 'clamp(value - time * 25, 0, 100)', group: 'Timing' },
+  { id: 'fadeIn', source: 'clamp(value + time * 25, 0, 100)', group: 'Timing' },
+])
 
-const PERCENT_PRESETS: readonly ExpressionPreset[] = [
+const PERCENT_PRESETS = presets('percent', [
+  { id: 'clamp0To100', source: 'clamp(value, 0, 100)', group: 'Adjust' },
+  { id: 'half', source: 'value * 0.5', group: 'Adjust' },
   {
-    label: 'Clamp 0–100',
-    source: 'clamp(value, 0, 100)',
-    group: 'Adjust',
-    description: 'Keep the value in a percentage-like range.',
-  },
-  {
-    label: 'Half',
-    source: 'value * 0.5',
-    group: 'Adjust',
-    description: 'Halve the authored value.',
-  },
-  {
-    label: 'Gentle pulse',
-    source: 'clamp(value + sin(time * 6.283) * 15, 0, 100)',
+    id: 'gentlePulse',
+    source: 'clamp(value + Math.sin(time * 2 * Math.PI) * 15, 0, 100)',
     group: 'Motion',
-    description: 'Pulse within the 0–100 range.',
   },
-  {
-    label: 'Full ping-pong',
-    source: 'abs(sin(time * 3.142)) * 100',
-    group: 'Motion',
-    description: 'Travel smoothly between 0 and 100.',
-  },
-  {
-    label: 'Reveal over time',
-    source: 'clamp(value + time * 20, 0, 100)',
-    group: 'Timing',
-    description: 'Increase by 20 per second, capped at 100.',
-  },
-]
+  { id: 'fullPingPong', source: 'Math.abs(Math.sin(time * Math.PI)) * 100', group: 'Motion' },
+  { id: 'revealOverTime', source: 'clamp(value + time * 20, 0, 100)', group: 'Timing' },
+])
 
-const OFFSET_PRESETS: readonly ExpressionPreset[] = [
-  {
-    label: 'Quarter turn',
-    source: 'value + 90',
-    group: 'Adjust',
-    description: 'Add a 90° path offset.',
-  },
-  {
-    label: 'Continuous spin',
-    source: 'value + time * 90',
-    group: 'Motion',
-    description: 'Rotate the path offset at 90° per second.',
-  },
-  {
-    label: 'Fast spin',
-    source: 'value + time * 360',
-    group: 'Motion',
-    description: 'Rotate the path offset once per second.',
-  },
-  {
-    label: 'Gentle swing',
-    source: 'value + sin(time * 6.283) * 45',
-    group: 'Motion',
-    description: 'Swing the path offset by 45°.',
-  },
-]
+const OFFSET_PRESETS = presets('offset', [
+  { id: 'quarterTurn', source: 'value + 90', group: 'Adjust' },
+  { id: 'continuousSpin', source: 'value + time * 90', group: 'Motion' },
+  { id: 'fastSpin', source: 'value + time * 360', group: 'Motion' },
+  { id: 'gentleSwing', source: 'value + Math.sin(time * 2 * Math.PI) * 45', group: 'Motion' },
+])
 
 const PROPERTY_PRESETS: Partial<Record<DirectLinkableProperty, readonly ExpressionPreset[]>> = {
   position: POSITION_PRESETS,
@@ -373,114 +173,54 @@ export function getExpressionPresets(
 }
 
 export const EXPRESSION_GUIDE_SECTIONS = [
-  { id: 'basics', label: 'Basics' },
-  { id: 'functions', label: 'Functions' },
-  { id: 'references', label: 'References' },
-  { id: 'errors', label: 'Errors' },
-  { id: 'recipes', label: 'Recipes' },
+  { id: 'basics' },
+  { id: 'functions' },
+  { id: 'references' },
+  { id: 'errors' },
+  { id: 'recipes' },
 ] as const
 
 export type ExpressionGuideSectionId = (typeof EXPRESSION_GUIDE_SECTIONS)[number]['id']
 
-export interface ExpressionGuideItem {
-  title: string
-  syntax: string
-  description: string
-}
+/**
+ * `expressions.reference.<id>.title` and `.description` hold the user-visible text. `syntax` is
+ * expression code shown verbatim; `syntaxKey` is an i18n key for the entries whose syntax column
+ * names a UI control instead of code.
+ */
+export type ExpressionGuideItem = { id: string } & ({ syntax: string } | { syntaxKey: string })
 
 export const EXPRESSION_GUIDE_ITEMS: Record<
   Exclude<ExpressionGuideSectionId, 'recipes'>,
   readonly ExpressionGuideItem[]
 > = {
   basics: [
-    {
-      title: 'Current value',
-      syntax: 'value',
-      description: 'The property value before this expression.',
-    },
-    { title: 'Seconds', syntax: 'time', description: 'Composition time in seconds.' },
-    { title: 'Frame', syntax: 'frame', description: 'The current composition frame.' },
-    {
-      title: 'Arithmetic',
-      syntax: '+  -  *  /',
-      description: 'Combine scalar or matching vector values.',
-    },
-    {
-      title: 'Vector',
-      syntax: '[x, y]',
-      description: 'A two-axis value for Position, Scale, or Anchor.',
-    },
+    { id: 'currentValue', syntax: 'value' },
+    { id: 'seconds', syntax: 'time' },
+    { id: 'frame', syntax: 'timeToFrames(time)' },
+    { id: 'arithmetic', syntax: '+  -  *  /' },
+    { id: 'vector', syntax: '[x, y]' },
   ],
   functions: [
-    {
-      title: 'Sine / cosine',
-      syntax: 'sin(x)  cos(x)',
-      description: 'Smooth repeating motion. One cycle is about 6.283 radians.',
-    },
-    {
-      title: 'Absolute',
-      syntax: 'abs(x)',
-      description: 'Turn negative values positive; useful for bounces.',
-    },
-    {
-      title: 'Minimum / maximum',
-      syntax: 'min(a, b)  max(a, b)',
-      description: 'Choose the lower or higher value.',
-    },
-    { title: 'Clamp', syntax: 'clamp(x, min, max)', description: 'Keep a result inside a range.' },
-    {
-      title: 'Interpolate',
-      syntax: 'lerp(from, to, amount)',
-      description: 'Blend between values; amount 0–1 stays between them.',
-    },
+    { id: 'sineCosine', syntax: 'Math.sin(x)  Math.cos(x)' },
+    { id: 'absolute', syntax: 'Math.abs(x)' },
+    { id: 'minMax', syntax: 'Math.min(a, b)  Math.max(a, b)' },
+    { id: 'clamp', syntax: 'clamp(x, min, max)' },
+    { id: 'interpolate', syntax: 'linear(t, tMin, tMax, from, to)' },
+    { id: 'wiggle', syntax: 'wiggle(freq, amp)' },
   ],
   references: [
-    {
-      title: 'Property reference',
-      syntax: 'prop("layer-id", "property")',
-      description: 'Read a compatible property from a layer.',
-    },
-    {
-      title: 'Pick property',
-      syntax: 'Pick property',
-      description: 'Click the picker, then choose a highlighted property row.',
-    },
-    {
-      title: 'Add an offset',
-      syntax: 'prop("…", "x") + 50',
-      description: 'References can participate in normal arithmetic.',
-    },
-    {
-      title: 'Value types',
-      syntax: 'scalar ↔ scalar  ·  vector ↔ vector',
-      description: 'References must return the same value shape as the target.',
-    },
+    { id: 'propertyReference', syntax: 'prop("layer-id", "property")' },
+    { id: 'layerByName', syntax: 'thisComp.layer("Title").transform.position' },
+    { id: 'expressionControl', syntax: 'effect("Accent")("Color")' },
+    { id: 'pickProperty', syntaxKey: 'expressions.editor.pickProperty' },
+    { id: 'addOffset', syntax: 'prop("…", "x") + 50' },
+    { id: 'valueTypes', syntax: 'scalar ↔ scalar  ·  vector ↔ vector' },
   ],
   errors: [
-    {
-      title: 'Wrong value type',
-      syntax: '[x, y] vs number',
-      description: 'A scalar property cannot return a vector, and vice versa.',
-    },
-    {
-      title: 'Unavailable reference',
-      syntax: 'prop("…", "…")',
-      description: 'The referenced layer or property no longer exists.',
-    },
-    {
-      title: 'Division by zero',
-      syntax: 'value / 0',
-      description: 'The previous value is kept and Apply stays disabled.',
-    },
-    {
-      title: 'Unknown name',
-      syntax: 'noise(time)',
-      description: 'Only the names and functions listed here are supported.',
-    },
-    {
-      title: 'Invalid draft',
-      syntax: 'Apply disabled',
-      description: 'Fix the inline error or Cancel without changing the saved expression.',
-    },
+    { id: 'wrongValueType', syntax: '[x, y] vs number' },
+    { id: 'unavailableReference', syntax: 'prop("…", "…")' },
+    { id: 'runtimeError', syntax: 'thisComp.layer("Gone")' },
+    { id: 'unknownName', syntax: 'sin(time)' },
+    { id: 'syntaxError', syntaxKey: 'expressions.reference.syntaxError.syntax' },
   ],
 }

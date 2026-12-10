@@ -18,7 +18,6 @@ export {
   resolveAnimatedTransform,
   getShapeAnimatableBaseValue,
   resolveAnimatedShapeItem,
-  resolveExpressionReferenceValue,
 } from '@/features/timeline/deps/keyframe-editors'
 export { usePropertyLinkPickWhip } from '@/features/timeline/hooks/use-property-link-pick-whip'
 export { interpolatePropertyValue } from '@/features/timeline/deps/keyframes'

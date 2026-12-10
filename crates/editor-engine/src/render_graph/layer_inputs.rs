@@ -92,7 +92,7 @@ impl FrameDrawer<'_, '_> {
         let mut raw = Vec::new();
         if frame >= layer.from && frame < layer.from + layer.duration_in_frames {
             self.draw_layer(encoder, scene, layer, frame, omit_guide_layers, &mut raw)?;
-            let effects = (kit.effects_for)(scene.timeline, layer, frame);
+            let effects = self.layer_effects(scene, layer, frame);
             if let Some(drawn) = raw.pop() {
                 let (mut placement, source) = self.finished(
                     encoder,

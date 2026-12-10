@@ -100,6 +100,18 @@ fn main() -> ExitCode {
                 None => Err(CliError::from("apply needs --command <json | @file | ->")),
             }
         }
+        Some("template") if args.len() >= 2 => match (flag("--composition"), flag("--out")) {
+            (Some(composition), Some(out)) => write_template_package(
+                Path::new(&args[1]),
+                &composition,
+                flag("--name").as_deref().unwrap_or(&composition),
+                Path::new(&out),
+            )
+            .map_err(CliError::from),
+            _ => Err(CliError::from(
+                "template needs --composition <id> and --out <file>",
+            )),
+        },
         Some("probe") if args.len() >= 2 => probe(Path::new(&args[1])).map_err(CliError::from),
         Some("waveform") if args.len() >= 2 => (|| -> Result<(), String> {
             let rate = flag("--rate")
@@ -373,7 +385,7 @@ fn main() -> ExitCode {
     }
 }
 
-const USAGE: &str = "usage: editor catalog [--json]\n       editor apply <project.json> --command <json | @file | -> [--base-revision <n>] [--out <path>] [--in-place]\n       editor probe <file>\n       editor waveform <file> [--rate R]\n       editor audio-pcm <file> --out <file.f32>\n       editor transcribe <media> --models <dir> --runtime <onnxruntime library> --out <transcript.json> [--model whisper-base] [--language en] [--allow-over-budget]\n       editor captions <project.json> --media-id <id> --transcript <transcript.json> --out <file.srt|.vtt|.ass> [--format srt|vtt|ass]\n       editor subtitles <file.srt|.vtt|.ass> --out <file.srt|.vtt|.ass> [--format srt|vtt|ass]\n       editor loudness <file>\n       editor thumbnail <file> --at <seconds> --out <file.png> [--width W] [--height H]\n       editor filmstrip <file> --out-dir <dir> [--count N] [--width W] [--height H]\n       editor proxy <file> --out <file.mp4> [--max-width W] [--max-height H] [--bitrate BPS] [--gop G]\n       editor frame <file> --at <seconds> --out <file.png> [--assume-transfer bt709|srgb] [--reading scene]\n       editor render <project.json> --frame <n> --out <file.png> --media <id>=<file>...\n       editor export <project.json> --out <file> --media <id>=<file>... [--from <n>] [--to <n>] [--codec hevc_main10|h264|prores_422|prores_422_hq] [--audio-codec aac|pcm_s16le|pcm_s24le|none] [--bitrate <bps>] [--audio-bitrate <bps>] [--width W --height H] [--bits-per-pixel <b>] [--scale <1|0.666|0.5>]";
+const USAGE: &str = "usage: editor catalog [--json]\n       editor apply <project.json> --command <json | @file | -> [--base-revision <n>] [--out <path>] [--in-place]\n       editor template <project.json> --composition <id> [--name <name>] --out <file.json>\n       editor probe <file>\n       editor waveform <file> [--rate R]\n       editor audio-pcm <file> --out <file.f32>\n       editor transcribe <media> --models <dir> --runtime <onnxruntime library> --out <transcript.json> [--model whisper-base] [--language en] [--allow-over-budget]\n       editor captions <project.json> --media-id <id> --transcript <transcript.json> --out <file.srt|.vtt|.ass> [--format srt|vtt|ass]\n       editor subtitles <file.srt|.vtt|.ass> --out <file.srt|.vtt|.ass> [--format srt|vtt|ass]\n       editor loudness <file>\n       editor thumbnail <file> --at <seconds> --out <file.png> [--width W] [--height H]\n       editor filmstrip <file> --out-dir <dir> [--count N] [--width W] [--height H]\n       editor proxy <file> --out <file.mp4> [--max-width W] [--max-height H] [--bitrate BPS] [--gop G]\n       editor frame <file> --at <seconds> --out <file.png> [--assume-transfer bt709|srgb] [--reading scene]\n       editor render <project.json> --frame <n> --out <file.png> --media <id>=<file>...\n       editor export <project.json> --out <file> --media <id>=<file>... [--from <n>] [--to <n>] [--codec hevc_main10|h264|prores_422|prores_422_hq] [--audio-codec aac|pcm_s16le|pcm_s24le|none] [--bitrate <bps>] [--audio-bitrate <bps>] [--width W --height H] [--bits-per-pixel <b>] [--scale <1|0.666|0.5>]";
 
 fn resolve_project_media(
     project_file: &Path,
@@ -418,7 +430,7 @@ fn export(
     };
     let text = std::fs::read_to_string(project_file)
         .map_err(|e| format!("{}: {e}", project_file.display()))?;
-    let project = Project::parse(&text).map_err(|e| e.0)?;
+    let project = Project::parse_for_render(&text).map_err(|e| e.0)?;
     let resolved_media = resolve_project_media(project_file, &project, media);
     let to = to.unwrap_or_else(|| project.length_in_frames());
     let size = match (width, height, scale) {
@@ -537,7 +549,7 @@ fn render(
 ) -> Result<(), String> {
     let json = std::fs::read_to_string(project_file)
         .map_err(|e| format!("{}: {e}", project_file.display()))?;
-    let project = Project::parse(&json).map_err(|e| e.0)?;
+    let project = Project::parse_for_render(&json).map_err(|e| e.0)?;
     let resolved_media = resolve_project_media(project_file, &project, media);
     let gpu = Gpu::new(false)?;
     let importer = Importer::new(&gpu).map_err(|e| e.0)?;
@@ -1231,6 +1243,24 @@ fn catalog_json_value() -> serde_json::Value {
         "schemaVersion": editor_core::project::SCHEMA_VERSION,
         "commands": Session::catalog(),
     })
+}
+
+/// Writes a Motion Graphics Template package of `composition` (it, the compositions it nests and
+/// their media), which `importTemplatePackage` adds to another project.
+fn write_template_package(
+    project_path: &Path,
+    composition: &str,
+    name: &str,
+    out: &Path,
+) -> Result<(), String> {
+    let text = std::fs::read_to_string(project_path)
+        .map_err(|e| format!("read {}: {e}", project_path.display()))?;
+    let project = Project::parse(&text).map_err(|e| e.0)?;
+    let package = editor_core::project::io::template_package_to_json(&project, composition, name)
+        .map_err(|e| e.0)?;
+    std::fs::write(out, package).map_err(|e| format!("write {}: {e}", out.display()))?;
+    println!("{}", out.display());
+    Ok(())
 }
 
 fn run_catalog(json_output: bool) -> Result<(), String> {
