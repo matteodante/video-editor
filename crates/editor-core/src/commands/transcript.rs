@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use super::nle_trim::repair_cut_transitions;
 use super::timeline::recompute_timeline_derived;
 use super::{ChangeKind, Command, InverseOp, SessionDelta, SessionError, execute, timeline_mut};
-use crate::project::{Project, Timeline};
+use crate::project::{Content, Project, Timeline};
 use crate::transcript::{SourceRange, SourceWindow, media_window};
 
 pub(super) fn exec(
@@ -71,6 +71,7 @@ pub(super) fn exec(
         delta,
     )
     .and_then(|()| {
+        keep_fades_on_outer_pieces(timeline_mut(project, comp)?, &lineage);
         // Transitions follow the pieces: one at a cut item's end moves to the piece that now ends
         // there, and one its clips can no longer hold goes, with the reason the editor shows.
         let tl = project_timeline(project, comp);
@@ -161,6 +162,64 @@ fn tails(tl: &Timeline, lineage: &HashMap<String, String>) -> HashMap<String, St
         })
         .map(|(origin, (piece, _))| (origin.to_owned(), piece.to_owned()))
         .collect()
+}
+
+/// The pieces a cut leaves of one item play as one clip with gaps closed: only the first keeps the item's
+/// fade-in and only the last its fade-out (video and audio fades alike), so the cuts do not dip.
+fn keep_fades_on_outer_pieces(tl: &mut Timeline, lineage: &HashMap<String, String>) {
+    let mut families: HashMap<&str, Vec<(i64, &str)>> = HashMap::new();
+    for (piece, origin) in lineage {
+        for id in [piece.as_str(), origin.as_str()] {
+            if let Some((from, _)) = span_of(tl, id) {
+                let family = families.entry(origin.as_str()).or_default();
+                if !family.iter().any(|(_, known)| *known == id) {
+                    family.push((from, id));
+                }
+            }
+        }
+    }
+    let mut no_fade_in: HashSet<String> = HashSet::new();
+    let mut no_fade_out: HashSet<String> = HashSet::new();
+    for family in families.values_mut() {
+        family.sort_unstable();
+        let last = family.len().saturating_sub(1);
+        for (index, (_, id)) in family.iter().enumerate() {
+            if index > 0 {
+                no_fade_in.insert((*id).to_owned());
+            }
+            if index < last {
+                no_fade_out.insert((*id).to_owned());
+            }
+        }
+    }
+    for layer in &mut tl.layers {
+        let (clear_in, clear_out) = (
+            no_fade_in.contains(&layer.id),
+            no_fade_out.contains(&layer.id),
+        );
+        if clear_in {
+            layer.fade_in_seconds = 0.0;
+        }
+        if clear_out {
+            layer.fade_out_seconds = 0.0;
+        }
+        if let Content::Video { embedded_audio, .. } = &mut layer.content {
+            if clear_in {
+                embedded_audio.fade_in.0 = 0.0;
+            }
+            if clear_out {
+                embedded_audio.fade_out.0 = 0.0;
+            }
+        }
+    }
+    for audio in &mut tl.audio {
+        if no_fade_in.contains(&audio.id) {
+            audio.fade_in.0 = 0.0;
+        }
+        if no_fade_out.contains(&audio.id) {
+            audio.fade_out.0 = 0.0;
+        }
+    }
 }
 
 fn track_of<'a>(tl: &'a Timeline, id: &str) -> Option<&'a str> {
@@ -963,6 +1022,83 @@ mod tests {
                 ("snd".into(), 70, 200, 130.0),
             ]
         );
+    }
+
+    #[test]
+    fn only_the_outer_pieces_keep_the_fades() {
+        let mut s = Session::from_json(
+            r#"{
+            "schemaVersion": "2.1", "id": "p", "name": "p",
+            "metadata": { "width": 320, "height": 180, "fps": 30 },
+            "timeline": {
+                "tracks": [ { "id": "v0", "order": 0 }, { "id": "a0", "order": 1 } ],
+                "items": [
+                    { "id": "cam", "trackId": "v0", "from": 0, "durationInFrames": 300, "type": "video",
+                      "mediaId": "m", "src": "talk.mp4", "audioSrc": "embedded", "sourceStart": 30,
+                      "sourceFps": 30, "fadeIn": 0.5, "fadeOut": 0.5, "audioFadeIn": 0.25,
+                      "audioFadeOut": 0.25 },
+                    { "id": "snd", "trackId": "a0", "from": 0, "durationInFrames": 300, "type": "audio",
+                      "mediaId": "m", "sourceStart": 30, "sourceFps": 30, "audioFadeIn": 0.5,
+                      "audioFadeOut": 0.5 }
+                ]
+            }
+        }"#,
+            1,
+        )
+        .unwrap();
+        let before = s.to_json().unwrap();
+        // Two pauses, frames 45-75 and 162-210: three pieces of each clip.
+        s.apply(
+            delete(&[
+                SourceRange {
+                    start: 2.5,
+                    end: 3.5,
+                },
+                SourceRange {
+                    start: 6.4,
+                    end: 8.0,
+                },
+            ]),
+            None,
+        )
+        .unwrap();
+        let p = s.project();
+        let mut video: Vec<_> = p
+            .timeline
+            .layers
+            .iter()
+            .map(|l| {
+                let Content::Video { embedded_audio, .. } = &l.content else {
+                    panic!("not a video layer");
+                };
+                (
+                    l.from,
+                    l.fade_in_seconds,
+                    l.fade_out_seconds,
+                    embedded_audio.fade_in.0,
+                    embedded_audio.fade_out.0,
+                )
+            })
+            .collect();
+        video.sort_by_key(|v| v.0);
+        assert_eq!(
+            video,
+            vec![
+                (0, 0.5, 0.0, 0.25, 0.0),
+                (45, 0.0, 0.0, 0.0, 0.0),
+                (132, 0.0, 0.5, 0.0, 0.25),
+            ]
+        );
+        let mut audio: Vec<_> = p
+            .timeline
+            .audio
+            .iter()
+            .map(|a| (a.from, a.fade_in.0, a.fade_out.0))
+            .collect();
+        audio.sort_by_key(|a| a.0);
+        assert_eq!(audio, vec![(0, 0.5, 0.0), (45, 0.0, 0.0), (132, 0.0, 0.5)]);
+        s.undo(None).unwrap();
+        assert_eq!(s.to_json().unwrap(), before);
     }
 
     #[test]
