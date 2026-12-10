@@ -1356,3 +1356,486 @@ fn slide_keeps_the_right_neighbours_source_frames_at_another_rate() {
     run(&mut s, slide("m", 11, &[]));
     assert_eq!(shown(&s, "r"), before[11..].to_vec());
 }
+
+// ---------------------------------------------------------------------------
+// Keyframes, transitions and item content that follow an edit
+// ---------------------------------------------------------------------------
+
+/// `transitions` (`id`, left clip, right clip, frames) on `v1` and opacity keyframes at the
+/// given frames, as the attachments of a document.
+fn attachments(transitions: &[(&str, &str, &str, i64)], keys: &[(&str, &[i64])]) -> String {
+    let transitions = transitions
+        .iter()
+        .map(|(id, left, right, frames)| {
+            format!(
+                r#"{{"id": "{id}", "type": "crossfade", "presentation": "fade", "timing": "linear",
+                    "leftClipId": "{left}", "rightClipId": "{right}", "trackId": "v1",
+                    "durationInFrames": {frames}}}"#
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let keys = keys
+        .iter()
+        .map(|(id, frames)| {
+            let lane = frames
+                .iter()
+                .enumerate()
+                .map(|(i, f)| format!(r#"{{"frame": {f}, "value": {}, "easing": "linear"}}"#, i % 2))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!(r#"{{"itemId": "{id}", "lanes": [{{"property": "opacity", "keyframes": [{lane}]}}]}}"#)
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!(r#""transitions": [{transitions}], "keyframes": [{keys}]"#)
+}
+
+/// The frames of the opacity keyframes of `id`, or `None` when it has no keyframes.
+fn key_frames(s: &Session, id: &str) -> Option<Vec<f64>> {
+    let keyframes = s.project().timeline.keyframes.get(id)?;
+    Some(
+        keyframes.lanes[0]
+            .keyframes
+            .iter()
+            .map(|k| k.frame)
+            .collect(),
+    )
+}
+
+/// `(id, left, right, frames)` of every transition.
+fn transitions_of(s: &Session) -> Vec<(String, String, String, f64)> {
+    s.project()
+        .timeline
+        .transitions
+        .iter()
+        .map(|t| {
+            (
+                t.id.clone(),
+                t.left_clip_id.clone(),
+                t.right_clip_id.clone(),
+                t.duration_in_frames,
+            )
+        })
+        .collect()
+}
+
+fn joined(id: &str, left: &str, right: &str, frames: f64) -> (String, String, String, f64) {
+    (id.to_owned(), left.to_owned(), right.to_owned(), frames)
+}
+
+#[test]
+fn every_head_trim_moves_the_keyframes_with_the_content() {
+    let items = [
+        video("l", "v1", 0, 100, 0, 30.0, 1000),
+        video("m", "v1", 100, 50, 300, 30.0, 1000),
+        video("r", "v1", 150, 100, 600, 30.0, 1000),
+    ];
+    let keys = attachments(&[], &[("l", &[0, 50]), ("m", &[0, 10]), ("r", &[0, 30])]);
+    let fresh = || Session::from_json(&doc(&items, &keys), 1).expect("parse");
+
+    let mut s = fresh();
+    let delta = run(&mut s, ripple("m", TrimEdge::Start, 20, &[], &[]));
+    assert_eq!(key_frames(&s, "m"), Some(vec![-20.0, -10.0]));
+    assert_eq!(
+        key_frames(&s, "r"),
+        Some(vec![0.0, 30.0]),
+        "a clip that only moves keeps its keyframes"
+    );
+    assert_eq!(
+        delta.changes,
+        vec![ChangeKind::Items, ChangeKind::Keyframes]
+    );
+
+    let mut s = fresh();
+    run(&mut s, ripple("m", TrimEdge::Start, -10, &[], &[]));
+    assert_eq!(
+        key_frames(&s, "m"),
+        Some(vec![10.0, 20.0]),
+        "revealing earlier media moves the keyframes later"
+    );
+
+    let mut s = fresh();
+    run(&mut s, roll("l", "m", 15, &[]));
+    assert_eq!(key_frames(&s, "l"), Some(vec![0.0, 50.0]));
+    assert_eq!(key_frames(&s, "m"), Some(vec![-15.0, -5.0]));
+
+    let mut s = fresh();
+    run(&mut s, slide("m", 20, &[]));
+    assert_eq!(
+        key_frames(&s, "m"),
+        Some(vec![0.0, 10.0]),
+        "the slid clip moves whole"
+    );
+    assert_eq!(key_frames(&s, "r"), Some(vec![-20.0, 10.0]));
+
+    let mut s = fresh();
+    run(
+        &mut s,
+        Edit {
+            record_out: Some(160),
+            ..Edit::at(140).on_video("v1", "new")
+        }
+        .overwrite(image_source(Some(0), None)),
+    );
+    assert_eq!(key_frames(&s, "m"), Some(vec![0.0, 10.0]));
+    assert_eq!(
+        key_frames(&s, "r"),
+        Some(vec![-10.0, 20.0]),
+        "an overwrite that covers the head of a clip moves its keyframes"
+    );
+    assert_eq!(key_frames(&s, "new"), None);
+}
+
+#[test]
+fn a_cut_right_half_carries_the_keyframes_and_the_transition_at_the_cut_clips_end() {
+    let items = [
+        image("w", "v1", 0, 40),
+        video("x", "v1", 40, 100, 0, 30.0, 1000),
+        image("y", "v1", 140, 100),
+    ];
+    let keys = attachments(
+        &[("tw", "w", "x", 10), ("ty", "x", "y", 10)],
+        &[("x", &[0, 30, 70])],
+    );
+    let mut s = Session::from_json(&doc(&items, &keys), 1).expect("parse");
+    let delta = run(
+        &mut s,
+        Edit {
+            sync: vec!["v1"],
+            ..Edit::at(90).on_video("v2", "still")
+        }
+        .insert(image_source(Some(0), Some(10))),
+    );
+    assert_eq!(
+        spans(&s, "v1"),
+        vec![
+            at("w", 0, 40),
+            at("x", 40, 90),
+            at("x-r", 100, 150),
+            at("y", 150, 250)
+        ]
+    );
+    assert_eq!(key_frames(&s, "x"), Some(vec![0.0, 30.0, 70.0]));
+    assert_eq!(
+        key_frames(&s, "x-r"),
+        Some(vec![-50.0, -20.0, 20.0]),
+        "the right half animates as the clip did"
+    );
+    assert_eq!(
+        transitions_of(&s),
+        vec![joined("tw", "w", "x", 10.0), joined("ty", "x-r", "y", 10.0)],
+        "the transition at the clip's end moves to the half that ends there"
+    );
+    assert_eq!(
+        delta.changes,
+        vec![
+            ChangeKind::Items,
+            ChangeKind::Keyframes,
+            ChangeKind::Transitions
+        ]
+    );
+
+    // A sync-locked ripple that shrinks a clip on another track cuts the same way.
+    let mut items = items.to_vec();
+    items.push(image("z", "v2", 90, 60));
+    let mut s = Session::from_json(&doc(&items, &keys), 1).expect("parse");
+    run(&mut s, ripple("z", TrimEdge::Start, 20, &[], &["v1"]));
+    assert_eq!(
+        spans(&s, "v1"),
+        vec![
+            at("w", 0, 40),
+            at("x", 40, 90),
+            at("x-r", 90, 120),
+            at("y", 120, 220)
+        ]
+    );
+    assert_eq!(key_frames(&s, "x-r"), Some(vec![-70.0, -40.0, 0.0]));
+    assert_eq!(
+        transitions_of(&s),
+        vec![joined("tw", "w", "x", 10.0), joined("ty", "x-r", "y", 10.0)]
+    );
+}
+
+#[test]
+fn transitions_whose_clips_stop_meeting_go_and_short_overlaps_shrink() {
+    // An insert at a crossfaded cut pushes the right clip away from the left one.
+    let items = [image("a", "v1", 0, 100), image("b", "v1", 100, 100)];
+    let keys = attachments(&[("t", "a", "b", 10)], &[]);
+    let mut s = Session::from_json(&doc(&items, &keys), 1).expect("parse");
+    let delta = run(
+        &mut s,
+        Edit::at(100)
+            .on_video("v1", "new")
+            .insert(image_source(Some(0), Some(10))),
+    );
+    assert_eq!(
+        spans(&s, "v1"),
+        vec![at("a", 0, 100), at("new", 100, 110), at("b", 110, 210)]
+    );
+    assert!(transitions_of(&s).is_empty());
+    assert_eq!(
+        delta.changes,
+        vec![ChangeKind::Items, ChangeKind::Transitions]
+    );
+
+    // A ripple that leaves a clip shorter than the overlap under its transition shortens it.
+    let items = [image("a", "v1", 0, 100), image("b", "v1", 90, 60)];
+    let keys = attachments(&[("t", "a", "b", 10)], &[]);
+    let mut s = Session::from_json(&doc(&items, &keys), 1).expect("parse");
+    run(&mut s, ripple("b", TrimEdge::Start, 52, &[], &[]));
+    assert_eq!(spans(&s, "v1"), vec![at("a", 0, 100), at("b", 90, 98)]);
+    assert_eq!(transitions_of(&s), vec![joined("t", "a", "b", 7.0)]);
+
+    // Clips that still meet keep a transition up to one frame shorter than the shorter clip,
+    // and lose it when that leaves no frame.
+    let items = [image("a", "v1", 0, 100), image("b", "v1", 100, 100)];
+    let keys = attachments(&[("t", "a", "b", 10)], &[]);
+    let mut s = Session::from_json(&doc(&items, &keys), 1).expect("parse");
+    run(&mut s, ripple("b", TrimEdge::End, -95, &[], &[]));
+    assert_eq!(spans(&s, "v1"), vec![at("a", 0, 100), at("b", 100, 105)]);
+    assert_eq!(transitions_of(&s), vec![joined("t", "a", "b", 4.0)]);
+    let mut s = Session::from_json(&doc(&items, &keys), 1).expect("parse");
+    run(&mut s, ripple("b", TrimEdge::End, -99, &[], &[]));
+    assert_eq!(spans(&s, "v1"), vec![at("a", 0, 100), at("b", 100, 101)]);
+    assert!(transitions_of(&s).is_empty());
+}
+
+#[test]
+fn roll_moves_the_edit_point_of_clips_a_transition_overlaps() {
+    let items = [
+        video("a", "v1", 0, 100, 0, 30.0, 1000),
+        video("b", "v1", 90, 100, 300, 30.0, 1000),
+    ];
+    let keys = attachments(&[("t", "a", "b", 10)], &[]);
+    let mut s = Session::from_json(&doc(&items, &keys), 1).expect("parse");
+    run(&mut s, roll("a", "b", 20, &[]));
+    assert_eq!(spans(&s, "v1"), vec![at("a", 0, 120), at("b", 110, 190)]);
+    assert_eq!(source_at(&s, "b", 110), 320);
+    assert_eq!(transitions_of(&s), vec![joined("t", "a", "b", 10.0)]);
+
+    let mut s = Session::from_json(&doc(&items, &keys), 1).expect("parse");
+    run(&mut s, roll("a", "b", -500, &[]));
+    assert_eq!(
+        spans(&s, "v1"),
+        vec![at("a", 0, 11), at("b", 1, 190)],
+        "the right clip still starts after the left one"
+    );
+
+    let mut bare = session(&items);
+    assert!(matches!(
+        refuse(&mut bare, roll("a", "b", 5, &[])),
+        SessionError::Invalid { .. }
+    ));
+
+    // Linked sound under the crossfaded pictures overlaps alike, without a transition, and
+    // rolls with them.
+    let items = [
+        video("a", "v1", 0, 100, 0, 30.0, 1000),
+        video("b", "v1", 90, 100, 300, 30.0, 1000),
+        audio("xa", "a1", 0, 100, 0, 30.0),
+        audio("xb", "a1", 90, 100, 300, 30.0),
+    ];
+    let mut s = Session::from_json(&doc(&items, &keys), 1).expect("parse");
+    run(&mut s, roll("a", "b", 20, &[("xa", "xb")]));
+    assert_eq!(spans(&s, "v1"), vec![at("a", 0, 120), at("b", 110, 190)]);
+    assert_eq!(spans(&s, "a1"), vec![at("xa", 0, 120), at("xb", 110, 190)]);
+    assert_eq!(audio_item(&s, "xb").source_start_exact, 320.0);
+}
+
+#[test]
+fn a_head_trim_moves_a_composition_clip_and_its_sound_through_the_composition() {
+    // `inner` runs at 24 fps inside a 30 fps timeline: 30 timeline frames are 24 of its frames.
+    let items = [
+        composition_clip("cc", "v1", 0, 100, "g"),
+        composition_sound("cs", "a1", 0, 100, "g"),
+    ];
+    let raw = doc_with_inner(&items)
+        .replace(r#""id": "inner", "fps": 30"#, r#""id": "inner", "fps": 24"#);
+    let start_of = |s: &Session| match &s.project().timeline.layers[0].content {
+        Content::Composition { source_start, .. } => *source_start,
+        other => panic!("not a composition clip: {other:?}"),
+    };
+    let mut s = Session::from_json(&raw, 1).expect("parse");
+    run(&mut s, ripple("cc", TrimEdge::Start, 30, &["cs"], &[]));
+    assert_eq!(start_of(&s), 24);
+    assert_eq!(audio_item(&s, "cs").source_start_exact, 24.0);
+    run(&mut s, ripple("cc", TrimEdge::Start, -40, &["cs"], &[]));
+    assert_eq!(
+        (start_of(&s), audio_item(&s, "cs").source_start_exact),
+        (0, 0.0),
+        "the start stops at the composition's first frame"
+    );
+    assert_eq!(spans(&s, "v1"), vec![at("cc", 0, 100)]);
+}
+
+/// A subtitle item whose cues are `(start, end)` seconds from its start.
+fn subtitle(id: &str, track: &str, from: i64, frames: i64, cues: &[(f64, f64)]) -> String {
+    let cues = cues
+        .iter()
+        .enumerate()
+        .map(|(i, (a, b))| format!(r#"{{"startSeconds": {a}, "endSeconds": {b}, "text": "{i}"}}"#))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!(
+        r##"{{"id": "{id}", "trackId": "{track}", "from": {from}, "durationInFrames": {frames},
+            "type": "subtitle", "fontFamily": "Inter", "fontSize": 24, "color": "#ffffff",
+            "cues": [{cues}], "transform": {{"x": 0, "y": 240, "width": 800, "height": 80}}}}"##
+    )
+}
+
+/// `(start, end, text)` of every cue of subtitle item `id`.
+fn cues_of(s: &Session, id: &str) -> Vec<(f64, f64, String)> {
+    let layer = s.project().timeline.layers.iter().find(|l| l.id == id);
+    match layer.map(|l| &l.content) {
+        Some(Content::Subtitle(segment)) => segment
+            .cues
+            .iter()
+            .map(|c| (c.start_seconds, c.end_seconds, c.text.clone()))
+            .collect(),
+        other => panic!("`{id}` is not a subtitle: {other:?}"),
+    }
+}
+
+fn cue(start: f64, end: f64, text: &str) -> (f64, f64, String) {
+    (start, end, text.to_owned())
+}
+
+#[test]
+fn subtitle_cues_follow_trimmed_and_cut_edges() {
+    let items = [subtitle(
+        "sub",
+        "v1",
+        0,
+        90,
+        &[(0.0, 1.0), (1.0, 2.0), (2.0, 3.0)],
+    )];
+    let mut s = session(&items);
+    run(&mut s, ripple("sub", TrimEdge::Start, 45, &[], &[]));
+    assert_eq!(
+        cues_of(&s, "sub"),
+        vec![cue(0.0, 0.5, "1"), cue(0.5, 1.5, "2")]
+    );
+
+    let mut s = session(&items);
+    run(&mut s, ripple("sub", TrimEdge::End, -45, &[], &[]));
+    assert_eq!(
+        cues_of(&s, "sub"),
+        vec![cue(0.0, 1.0, "0"), cue(1.0, 1.5, "1")]
+    );
+
+    let mut s = session(&items);
+    run(
+        &mut s,
+        Edit {
+            sync: vec!["v1"],
+            ..Edit::at(45).on_video("v2", "still")
+        }
+        .insert(image_source(Some(0), Some(10))),
+    );
+    assert_eq!(
+        cues_of(&s, "sub"),
+        vec![cue(0.0, 1.0, "0"), cue(1.0, 1.5, "1")]
+    );
+    assert_eq!(
+        cues_of(&s, "sub-r"),
+        vec![cue(0.0, 0.5, "1"), cue(0.5, 1.5, "2")]
+    );
+
+    let mut s = session(&[subtitle("sub", "v1", 0, 90, &[(0.0, 0.5)])]);
+    run(&mut s, ripple("sub", TrimEdge::Start, 30, &[], &[]));
+    assert!(
+        cues_of(&s, "sub").is_empty(),
+        "a trim past every cue leaves none"
+    );
+}
+
+fn lottie_source(duration: Option<f64>) -> EditSource {
+    EditSource {
+        media_id: "ml".into(),
+        kind: EditSourceKind::Lottie,
+        source_in: Some(0),
+        source_out: Some(48),
+        source_fps: Some(24.0),
+        source_duration: duration,
+        source_size: Some((400.0, 300.0)),
+        has_audio: false,
+    }
+}
+
+#[test]
+fn a_lottie_source_inserts_the_whole_animation_looping() {
+    let mut s = session(&[image("x", "v1", 0, 100)]);
+    run(
+        &mut s,
+        Edit::at(100)
+            .on_video("v1", "lot")
+            .insert(lottie_source(Some(96.0))),
+    );
+    assert_eq!(spans(&s, "v1"), vec![at("x", 0, 100), at("lot", 100, 160)]);
+    let layer = s.project().timeline.layers.iter().find(|l| l.id == "lot");
+    match layer.map(|l| (&l.content, l.source_size)) {
+        Some((Content::Lottie { media_id, timing }, size)) => {
+            assert_eq!(media_id, "ml");
+            assert_eq!(size, Some((400.0, 300.0)));
+            assert_eq!(
+                timing,
+                &LottieTiming {
+                    total_frames: 96.0,
+                    frame_rate: 24.0,
+                    speed: 1.0,
+                    looped: true,
+                    reversed: false,
+                    loop_mode: LoopMode::Loop,
+                    segment_start: None,
+                    segment_end: None,
+                }
+            );
+        }
+        other => panic!("`lot` is not a Lottie: {other:?}"),
+    }
+
+    let lottie = |s: &Session, id: &str| match s
+        .project()
+        .timeline
+        .layers
+        .iter()
+        .find(|l| l.id == id)
+        .map(|l| &l.content)
+    {
+        Some(Content::Lottie { timing, .. }) => *timing,
+        other => panic!("`{id}` is not a Lottie: {other:?}"),
+    };
+    // Fit to fill plays the animation at the speed that fits two seconds of it into one.
+    let mut s = session(&[]);
+    let fill = Edit {
+        record_out: Some(130),
+        fit: Some(FitMode::FitToFill),
+        ..Edit::at(100).on_video("v1", "lot")
+    };
+    run(&mut s, fill.insert(lottie_source(Some(96.0))));
+    assert_eq!(spans(&s, "v1"), vec![at("lot", 100, 130)]);
+    assert_eq!(lottie(&s, "lot").speed, 2.0);
+    // Without a source rate the range and the animation both count at the timeline rate.
+    let mut s = session(&[]);
+    let unrated = EditSource {
+        source_fps: None,
+        ..lottie_source(Some(96.0))
+    };
+    run(&mut s, Edit::at(0).on_video("v1", "lot").insert(unrated));
+    assert_eq!(spans(&s, "v1"), vec![at("lot", 0, 48)]);
+    assert_eq!(lottie(&s, "lot").frame_rate, 30.0);
+
+    let mut s = session(&[]);
+    refuse(
+        &mut s,
+        Edit::at(0)
+            .on_video("v1", "lot")
+            .insert(lottie_source(None)),
+    );
+    let audio_only = Edit {
+        audio: Some(("a1", "lot")),
+        ..Edit::at(0)
+    };
+    refuse(&mut s, audio_only.insert(lottie_source(Some(96.0))));
+}

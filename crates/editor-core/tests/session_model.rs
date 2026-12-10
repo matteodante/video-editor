@@ -327,7 +327,7 @@ fn editorial_command(seq: usize, kind: u8, pick: usize, a: i64, b: i64) -> Comma
         0 | 1 => {
             let source_kind = [
                 EditSourceKind::Video,
-                EditSourceKind::Video,
+                EditSourceKind::Lottie,
                 EditSourceKind::Audio,
                 EditSourceKind::Image,
             ][(pick >> 10) & 3];

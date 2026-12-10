@@ -17,6 +17,9 @@ fn commands_read_their_documented_json_and_round_trip() {
         r#"{"op": "overwriteEdit", "source": {"mediaId": "m1", "kind": "video", "sourceIn": 0,
             "sourceOut": 100, "sourceFps": 30}, "recordIn": 50, "recordOut": 110,
             "fit": "fitToFill", "videoTrackId": "v1", "videoItemId": "clip-v"}"#,
+        r#"{"op": "insertEdit", "source": {"mediaId": "anim", "kind": "lottie", "sourceIn": 0,
+            "sourceOut": 48, "sourceFps": 24, "sourceDuration": 96, "sourceSize": [400, 300]},
+            "recordIn": 10, "videoTrackId": "v1", "videoItemId": "clip-l"}"#,
         r#"{"op": "rippleTrim", "itemId": "clip-3", "edge": "end", "delta": -12,
             "linkedItemIds": ["clip-3a"], "syncLockedTrackIds": ["v2"], "mediaDurations": {"m1": 4800},
             "splitIds": {"clip-9": "clip-9b"}, "splitGroupIds": {}}"#,
@@ -40,6 +43,7 @@ fn commands_read_their_documented_json_and_round_trip() {
         [
             "insertEdit",
             "overwriteEdit",
+            "insertEdit",
             "rippleTrim",
             "rollTrim",
             "slipTrim",
