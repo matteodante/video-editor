@@ -29,9 +29,11 @@
 // summary, and the run fails if one survives. On an empty timeline at the clip's frame rate it:
 //   1. opens the clip in the Source Monitor and shuttles L L (2x), K, J (-1x), K: the source frame
 //      must move forward, then back;
-//   2. assembles six cuts from Source Monitor In/Out marks with mixed insert (,) and overwrite (.)
-//      at the start, the end and the first cut point (one overwrite lands on earlier cuts), each
-//      checked against a reference model of the V1 track;
+//   2. assembles six cuts from Source Monitor marks (In at a seek-bar point, Out by Right-arrow
+//      frame steps) with mixed insert (,) and overwrite (.) at the start, the end and the first cut
+//      point, each checked against a reference model of the V1 track; the fourth overwrites only the
+//      head of the third, so all six reach V1. After the first cut the program engine must open
+//      (an empty timeline it refuses to open is recorded under knownIssues, not failed);
 //   3. adds two cuts of the fixture-derived audio/video clip (exported at the clip's frame rate) and
 //      checks that each linked audio item matches its video in start, duration and source start
 //      (seconds) and that reverse shuttle on it carries audio; a clip with audio runs the same checks
@@ -45,7 +47,7 @@
 // the project opened.
 //
 // Full-window screenshots go to --screens-dir (default --out-dir) as ui-*.png, and the results to
-// summary.json in --out-dir. The process exits 1 when a check fails.
+// summary.json in --out-dir. The process exits 1 when a check fails; knownIssues do not fail it.
 import { execFileSync, spawn } from 'node:child_process'
 import fs from 'node:fs'
 import net from 'node:net'
