@@ -1929,66 +1929,124 @@ struct ProjectKits {
     transitions: Transitions,
 }
 
-enum ParkedKits {
-    None,
-    Warming(wgpu::Device),
-    Ready(Box<ProjectKits>),
+/// Kit sets compiled for one device and not in use. A playback takes one instead of compiling its shaders (40 ms on an
+/// M4, on the opener's thread) and parks it back when it closes. The program and each media viewer hold one while open.
+struct KitPool {
+    ready: Vec<ProjectKits>,
+    /// The device a set is compiling for in the background.
+    warming: Option<wgpu::Device>,
 }
 
-static PARKED_KITS: Mutex<ParkedKits> = Mutex::new(ParkedKits::None);
+/// The sets kept back: one per media viewer key.
+const PARKED_KIT_SETS: usize = 3;
+
+static PARKED_KITS: Mutex<KitPool> = Mutex::new(KitPool {
+    ready: Vec::new(),
+    warming: None,
+});
 static KITS_PARKED: Condvar = Condvar::new();
 
-fn parked_kits() -> MutexGuard<'static, ParkedKits> {
+fn parked_kits() -> MutexGuard<'static, KitPool> {
     PARKED_KITS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+impl KitPool {
+    /// Keeps only `device`'s sets: one pool serves one device at a time.
+    fn keep_for(&mut self, device: &wgpu::Device) {
+        self.ready.retain(|kits| kits.device == *device);
+    }
+
+    fn park(&mut self, kits: ProjectKits) {
+        self.keep_for(&kits.device);
+        if self.ready.len() < PARKED_KIT_SETS {
+            self.ready.push(kits);
+        }
+    }
+
+    /// Starts a set compiling for `gpu` on its own thread; `warming` names the device from now on.
+    fn refill(&mut self, gpu: &Gpu, color_spaces: &Arc<ColorSpaceRegistry>) {
+        let (gpu, color_spaces) = (gpu.clone(), color_spaces.clone());
+        self.warming = Some(gpu.device.clone());
+        let spawned = std::thread::Builder::new()
+            .name("kits-refill".into())
+            .spawn(move || {
+                let mut warming = Warming(&gpu.device, None);
+                match ProjectKits::compile(&gpu, color_spaces) {
+                    Ok(kits) => warming.1 = Some(kits),
+                    Err(e) => eprintln!("[rust-diag] kits_refill err={e}"),
+                }
+            });
+        if spawned.is_err() {
+            self.warming = None;
+        }
+    }
+}
+
+/// Compiles one kit set for `gpu` and parks it, unless one is parked or compiling already.
 pub fn prewarm_project_kits(
     gpu: &Gpu,
     color_spaces: Arc<ColorSpaceRegistry>,
 ) -> Result<(), EngineError> {
     {
-        let mut parked = parked_kits();
-        match &*parked {
-            ParkedKits::Ready(kits) if kits.device == gpu.device => return Ok(()),
-            ParkedKits::Warming(device) if *device == gpu.device => return Ok(()),
-            _ => *parked = ParkedKits::Warming(gpu.device.clone()),
+        let mut pool = parked_kits();
+        pool.keep_for(&gpu.device);
+        if !pool.ready.is_empty() || pool.warming.as_ref() == Some(&gpu.device) {
+            return Ok(());
         }
+        pool.warming = Some(gpu.device.clone());
     }
     let mut warming = Warming(&gpu.device, None);
     warming.1 = Some(ProjectKits::compile(gpu, color_spaces)?);
     Ok(())
 }
 
+/// The number of kit sets parked for `gpu`'s device, and whether one is compiling for it.
+pub fn parked_project_kits(gpu: &Gpu) -> (usize, bool) {
+    let pool = parked_kits();
+    let ready = pool
+        .ready
+        .iter()
+        .filter(|kits| kits.device == gpu.device)
+        .count();
+    (ready, pool.warming.as_ref() == Some(&gpu.device))
+}
+
 struct Warming<'a>(&'a wgpu::Device, Option<ProjectKits>);
 
 impl Drop for Warming<'_> {
     fn drop(&mut self) {
-        let mut parked = parked_kits();
-        if matches!(&*parked, ParkedKits::Warming(device) if device == self.0) {
-            *parked = self
-                .1
-                .take()
-                .map_or(ParkedKits::None, |kits| ParkedKits::Ready(Box::new(kits)));
+        let mut pool = parked_kits();
+        if pool.warming.as_ref() == Some(self.0) {
+            pool.warming = None;
+            if let Some(kits) = self.1.take() {
+                pool.park(kits);
+            }
         }
         KITS_PARKED.notify_all();
     }
 }
 
 impl ProjectKits {
+    /// A parked set, waiting for one compiling for this device, or a new one. Taking the last parked set starts the
+    /// next one compiling in the background, so the playback opened after this one finds it ready.
     fn take(gpu: &Gpu, color_spaces: Arc<ColorSpaceRegistry>) -> Result<Self, EngineError> {
-        let mut parked = parked_kits();
-        while matches!(&*parked, ParkedKits::Warming(device) if *device == gpu.device) {
-            parked = KITS_PARKED.wait(parked).unwrap_or_else(|e| e.into_inner());
-        }
-        match std::mem::replace(&mut *parked, ParkedKits::None) {
-            ParkedKits::Ready(mut kits) if kits.device == gpu.device => {
+        let mut pool = parked_kits();
+        loop {
+            pool.keep_for(&gpu.device);
+            if let Some(mut kits) = pool.ready.pop() {
+                if pool.ready.is_empty() && pool.warming.as_ref() != Some(&gpu.device) {
+                    pool.refill(gpu, &color_spaces);
+                }
+                drop(pool);
                 kits.effects.set_color_spaces(color_spaces);
-                return Ok(*kits);
+                return Ok(kits);
             }
-            warming @ ParkedKits::Warming(_) => *parked = warming,
-            _ => {}
+            if pool.warming.as_ref() != Some(&gpu.device) {
+                break;
+            }
+            pool = KITS_PARKED.wait(pool).unwrap_or_else(|e| e.into_inner());
         }
-        drop(parked);
+        drop(pool);
         Self::compile(gpu, color_spaces)
     }
 
@@ -2032,7 +2090,7 @@ impl ProjectKits {
         self.compositor.pool().clear();
         self.texts.clear_cache();
         self.effects.clear_data_cache();
-        *parked_kits() = ParkedKits::Ready(Box::new(self));
+        parked_kits().park(self);
         KITS_PARKED.notify_all();
     }
 }
