@@ -1357,7 +1357,7 @@ async function runFixtureFlow(ctx) {
 }
 
 async function runClipFlow(ctx) {
-  const { cdp, check, shot, summary, clip, projectFile } = ctx
+  const { cdp, check, shot, events, summary, clip, projectFile } = ctx
   const rate = clip.rate
   await ensureFrameMode(cdp, 'program-time')
 
@@ -1391,7 +1391,8 @@ async function runClipFlow(ctx) {
   summary.shuttle = { sourceForward, sourceStop, sourceReverse, sourceEnd }
 
   // 2. Six cuts from Source Monitor marks, mixing insert and overwrite at the start, the end and the
-  // first cut, each checked against the model of V1.
+  // first cut, each checked against the model of V1. The fourth overwrites only the head of the third,
+  // so all six reach the saved project and one overwrite splits a clip.
   let model = []
   summary.cuts = []
   const cut = async (mediaId, step, span, frames) => {
@@ -1412,16 +1413,24 @@ async function runClipFlow(ctx) {
     if (got && !matches) model = got
   }
   const span = Math.max(3, Math.min(Math.round(rate * 1.5), Math.floor(clip.frames / 12)))
-  for (const step of [
+  const steps = [
     { fraction: 0.1, key: 'comma', at: 'start' },
     { fraction: 0.25, key: 'period', at: 'end' },
     { fraction: 0.4, key: 'comma', at: 'first-cut' },
-    { fraction: 0.55, key: 'period', at: 'first-cut' },
+    { fraction: 0.55, key: 'period', at: 'first-cut', span: Math.max(2, Math.floor(span / 3)) },
     { fraction: 0.7, key: 'comma', at: 'start' },
     { fraction: 0.85, key: 'period', at: 'end' },
-  ]) {
-    await cut('clip4k', step, span, clip.frames)
+  ]
+  for (const [index, step] of steps.entries()) {
+    await cut('clip4k', step, step.span ?? span, clip.frames)
+    if (index === 0) {
+      const opened = await waitFor('program open', () => events('open.ok').some((e) => e.d?.frames > 0), 15000).catch(() => false)
+      const ok = events('open.ok').find((e) => e.d?.frames > 0)?.d
+      check('the program engine opens once the timeline has frames', opened, ok ? { frames: ok.frames, rateNum: ok.rateNum, rateDen: ok.rateDen } : { openOk: 0 })
+    }
   }
+  const clipItems = model.filter((s) => s.mediaId === 'clip4k')
+  check('all six clip cuts reach V1 (the partial overwrite split the third)', clipItems.length === 6 && new Set(clipItems.map((s) => s.src)).size === 6, clipItems)
   await shot('clip-assembled')
 
   // 3. Two cuts of the fixture-derived audio/video clip for the linked audio check.
