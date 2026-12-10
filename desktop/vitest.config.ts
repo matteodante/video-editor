@@ -40,6 +40,7 @@ export default defineConfig({
   },
   test: {
     include: ['packages/*/src/**/*.test.{ts,tsx}', 'packages/*/test/**/*.test.ts'],
+    setupFiles: ['./vitest.setup.ts'],
     fsModuleCache: true,
   },
 })

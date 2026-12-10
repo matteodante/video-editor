@@ -387,6 +387,7 @@ Gyroflow-derived code (GPL) never belongs here: it lives in `droneclean/` (rule 
 | `desktop/packages/editor-ui/src/i18n/locales/partials/zh/expressions.json` | `v2` | expression editor, diagnostic and Expression Control strings |
 | `desktop/packages/editor-ui/src/infrastructure/side-work/` | `0.1.11` | `studio/src/studio/side-work/` |
 | `desktop/packages/editor-ui/src/studio/` | `0.1.11` | DroneClean Studio 0.1.11's generic core modules (`agent`, `beats`, `color`, `desktop`, `export`, `export-file`, `feature-switches.ts`, `fonts`, `licenses`, `looks`, `motion-blur`, `presets/{batch-update,drone-model}`, `preview`, `sdk`, `smooth-edit`, `speed`, `subclips`, `time`, `transcription`), `AGPL-3.0-or-later` / Commercial in v2 |
+| `desktop/vitest.setup.ts` | `v2` | pins test runner navigator locale to `en-US` so Vitest output is OS-locale independent |
 | `scripts/` | `v2` | |
 | `scripts/fetch-onnxruntime.sh` | `v2` | fetches the pinned ONNX Runtime 1.31.1 release for macOS arm64 or Windows x64 and checks its SHA-256 before unpacking into `vendor/onnxruntime/` |
 | `scripts/check-transcript-cuts.mjs` | `v2` | end-to-end text-based cut check through the `editor` CLI: transcribe, delete sentences and pauses, write SRT, export, transcribe the export |
