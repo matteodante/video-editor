@@ -965,6 +965,64 @@ fn stacked_mask_modes_cut_a_layer_by_their_boolean() {
 }
 
 #[test]
+fn a_styled_layer_strokes_the_shape_its_boolean_masks_leave() {
+    // Mask A covers x < 48, mask B x >= 16; an outside stroke traces what the stack leaves of the white layer, both
+    // when the stack only multiplies (cut inline) and when it does not (rasterized).
+    let mask = |id: &str, track: &str, x: i32, mode: &str| {
+        white(
+            id,
+            track,
+            x,
+            48,
+            &format!(r#", "isMask": true, "maskType": "alpha", "maskMode": "{mode}""#),
+        )
+    };
+    let stroke = r##", "layerStyles": [{"id": "s", "kind": "stroke", "color": "#ff0000", "size": 3, "position": "outside"}]"##;
+    // (x, expected): white inside what is left, stroke red (at its default opacity, 0.75) just outside it, black
+    // beyond.
+    for (mode, expect) in [
+        (
+            "intersect",
+            [
+                (8, [0, 0, 0]),
+                (14, [191, 0, 0]),
+                (32, [255, 255, 255]),
+                (49, [191, 0, 0]),
+                (56, [0, 0, 0]),
+            ],
+        ),
+        (
+            "difference",
+            [
+                (8, [255, 255, 255]),
+                (17, [191, 0, 0]),
+                (32, [0, 0, 0]),
+                (46, [191, 0, 0]),
+                (56, [255, 255, 255]),
+            ],
+        ),
+    ] {
+        let items = format!(
+            "{}, {}, {}",
+            mask("a", "t0", -8, "add"),
+            mask("b", "t1", 8, mode),
+            white("fill", "t2", 0, 64, stroke)
+        );
+        let (px, errs) = render_project_frame(&matte_project(&items, ""), 0, (64, 64));
+        assert_eq!(errs, 0);
+        for (x, want) in expect {
+            let at = &px[(32 * 64 + x) * 4..(32 * 64 + x) * 4 + 3];
+            assert!(
+                at.iter()
+                    .zip(want)
+                    .all(|(&g, w)| (i32::from(g) - w).abs() <= 2),
+                "{mode} at x {x}: {at:?}, expected {want:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_transition_side_shows_through_its_track_matte() {
     // The outgoing white layer shows only through the left half; mid-fade, the right half holds the incoming layer
     // alone, so it is dimmer than the left, where both are white.
