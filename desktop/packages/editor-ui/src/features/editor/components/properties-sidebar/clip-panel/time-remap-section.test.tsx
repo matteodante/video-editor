@@ -4,6 +4,14 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import type { CompositionItem, TimelineItem } from '@/types/timeline'
 import { TimeRemapSection } from './time-remap-section'
 
+// The assertions name translation keys, so `t` returns its key whether or not a store module imported on the way
+// has already started i18next.
+vi.mock('react-i18next', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react-i18next')>()
+  const t = (key: string) => key
+  return { ...actual, useTranslation: () => ({ t, ready: true }) }
+})
+
 // Server rendering reads a zustand store's initial state, so the nested composition the
 // section looks up comes from a fixed lookup instead of the live store.
 vi.mock('@/features/editor/deps/timeline-store', async (importOriginal) => {

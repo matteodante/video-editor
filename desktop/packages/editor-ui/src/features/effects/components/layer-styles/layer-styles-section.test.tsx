@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import type { TimelineItem } from '@/types/timeline'
@@ -6,6 +6,14 @@ import { LAYER_STYLE_KINDS, createLayerStyle } from '@/types/layer-style'
 import { getAbsentLayerStyleKinds } from '../../utils/layer-style-edits'
 import { getLayerStyleTarget } from '../../utils/layer-style-target'
 import { LayerStylesSection } from './layer-styles-section'
+
+// The assertions name translation keys, so `t` returns its key whether or not a store module imported on the way
+// has already started i18next.
+vi.mock('react-i18next', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react-i18next')>()
+  const t = (key: string) => key
+  return { ...actual, useTranslation: () => ({ t, ready: true }) }
+})
 
 const clip = {
   id: 'v1',
