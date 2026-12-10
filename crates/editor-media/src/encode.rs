@@ -86,6 +86,16 @@ pub struct EncodeSettings {
     pub audio: Option<AudioEncodeSettings>,
 }
 
+#[cfg(target_os = "macos")]
+unsafe extern "C" {
+    // libavutil/hwcontext_videotoolbox.h: tags a CVPixelBuffer with the frame's primaries, transfer and matrix.
+    fn av_vt_pixbuf_set_attachments(
+        log_ctx: *mut c_void,
+        pixbuf: *mut c_void,
+        src: *const ff::AVFrame,
+    ) -> std::ffi::c_int;
+}
+
 pub struct EncoderSurface {
     frame: *mut ff::AVFrame,
     sw_format: editor_types::PixelFormat,
@@ -500,6 +510,19 @@ impl VideoEncoder {
             (*f).color_trc = (*self.codec).color_trc;
             (*f).colorspace = (*self.codec).colorspace;
             (*f).color_range = (*self.codec).color_range;
+            // VideoToolbox fails every HLG frame (-12902) whose pixel buffer does not carry its colour, PQ or
+            // not; SDR buffers stay untagged, as they always were.
+            #[cfg(target_os = "macos")]
+            if matches!(
+                (*f).color_trc,
+                ff::AVColorTransferCharacteristic::AVCOL_TRC_SMPTE2084
+                    | ff::AVColorTransferCharacteristic::AVCOL_TRC_ARIB_STD_B67
+            ) {
+                let r = av_vt_pixbuf_set_attachments(self.codec.cast(), (*f).data[3].cast(), f);
+                if r < 0 {
+                    return Err(err("av_vt_pixbuf_set_attachments", r));
+                }
+            }
             let r = ff::avcodec_send_frame(self.codec, f);
             if r < 0 {
                 return Err(err("avcodec_send_frame", r));
@@ -1008,6 +1031,43 @@ mod tests {
                 .fold(0.0f32, f32::max);
             assert!(max_abs > 0.05, "{tag} audio is silent: max_abs={max_abs}");
 
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+
+    /// A 10-bit HEVC stream tagged PQ or HLG carries BT.2020 primaries, its transfer and the BT.2020 non-constant
+    /// luminance matrix in the bitstream, which the decoder reads back.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn tags_10_bit_hevc_as_bt2020_pq_or_hlg() {
+        for transfer in [Transfer::Pq, Transfer::Hlg] {
+            let path = std::env::temp_dir().join(format!(
+                "editor-media-hdr-{transfer:?}-{}.mp4",
+                std::process::id()
+            ));
+            let _ = std::fs::remove_file(&path);
+            let color = ColorInfo {
+                primaries: Primaries::Bt2020,
+                transfer,
+                matrix: Matrix::Bt2020Ncl,
+                range: Range::Limited,
+            };
+            let mut s = settings();
+            s.color = color;
+            let mut enc = VideoEncoder::create(&path, &s).expect("hevc_videotoolbox on this Mac");
+            for i in 0..5 {
+                let surface = enc.surface().unwrap();
+                enc.send(surface, i).unwrap();
+            }
+            enc.finish().unwrap();
+            let mut dec =
+                crate::decode::VideoDecoder::open(&path, crate::decode::Backend::VideoToolbox)
+                    .unwrap();
+            let first = dec.next_frame().unwrap().expect("a decoded frame");
+            assert_eq!(first.info.format, editor_types::PixelFormat::P010);
+            assert_eq!(first.info.color, color, "{transfer:?}");
+            drop(first);
+            drop(dec);
             let _ = std::fs::remove_file(&path);
         }
     }
