@@ -36,6 +36,7 @@ import {
   FILES_MEDIA_URL_CHANNEL,
   FILES_PICK_DIR_CHANNEL,
   FILES_PICK_MEDIA_CHANNEL,
+  FILES_PICK_OPEN_CHANNEL,
   FILES_PICK_SAVE_CHANNEL,
   FILES_SCAN_FOLDER_CHANNEL,
   FILES_STAT_PATHS_CHANNEL,
@@ -245,6 +246,20 @@ export function registerWorkspaceIpc(options: {
     if (res.canceled || res.filePaths.length === 0) return null
     return path.resolve(res.filePaths[0]!)
   })
+
+  ipcMain.handle(
+    FILES_PICK_OPEN_CHANNEL,
+    async (_e, openOpts?: { readonly filters?: readonly NativeSaveFileFilter[] }): Promise<string | null> => {
+      const win = getWindow()
+      const dialogOpts = {
+        properties: ['openFile' as const],
+        filters: openOpts?.filters?.map((f) => ({ name: f.name, extensions: [...f.extensions] })),
+      }
+      const res = win ? await dialog.showOpenDialog(win, dialogOpts) : await dialog.showOpenDialog(dialogOpts)
+      if (res.canceled || res.filePaths.length === 0) return null
+      return path.resolve(res.filePaths[0]!)
+    },
+  )
 
   ipcMain.handle(
     FILES_PICK_SAVE_CHANNEL,

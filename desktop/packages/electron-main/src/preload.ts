@@ -82,6 +82,7 @@ import {
   FILES_MEDIA_URL_CHANNEL,
   FILES_PICK_DIR_CHANNEL,
   FILES_PICK_MEDIA_CHANNEL,
+  FILES_PICK_OPEN_CHANNEL,
   FILES_PICK_SAVE_CHANNEL,
   FILES_SCAN_FOLDER_CHANNEL,
   FILES_STAT_PATHS_CHANNEL,
@@ -568,6 +569,8 @@ export function exposeHostBridge(options: ExposeHostBridgeOptions = {}): HostBri
       pickMediaFiles: (opts?: { readonly multiple?: boolean }) =>
         ipcRenderer.invoke(FILES_PICK_MEDIA_CHANNEL, opts) as Promise<readonly NativeFileInfo[]>,
       pickDirectory: () => ipcRenderer.invoke(FILES_PICK_DIR_CHANNEL) as Promise<string | null>,
+      pickOpenFile: (opts?: { readonly filters?: readonly NativeSaveFileFilter[] }) =>
+        ipcRenderer.invoke(FILES_PICK_OPEN_CHANNEL, opts) as Promise<string | null>,
       pickSavePath: (opts?: {
         readonly defaultPath?: string
         readonly filters?: readonly NativeSaveFileFilter[]

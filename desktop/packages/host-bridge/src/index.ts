@@ -448,6 +448,8 @@ export interface NativeSaveFileFilter {
 export interface NativeFilesBridge {
   pickMediaFiles(options?: { readonly multiple?: boolean }): Promise<readonly NativeFileInfo[]>
   pickDirectory(): Promise<string | null>
+  /** One existing file, limited to `filters` when given; `null` when the user cancels. */
+  pickOpenFile(options?: { readonly filters?: readonly NativeSaveFileFilter[] }): Promise<string | null>
   pickSavePath(options?: {
     readonly defaultPath?: string
     readonly filters?: readonly NativeSaveFileFilter[]
