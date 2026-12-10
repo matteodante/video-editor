@@ -18,6 +18,7 @@ import {
   openProjectFromDashboard,
   runtimeEnv,
   sleep,
+  waitFor,
   waitForEditorReady,
   withElectronSession,
 } from './e2e-smoke.mjs'
@@ -38,7 +39,8 @@ const EXPANSION_B = [-20, 20]
 const ONLY_A = [360, 540]
 const ONLY_B = [1600, 540]
 const BOTH = [1000, 540]
-const PROBES = [0, 30, 59]
+// Frame 0 last: a seek to the frame already shown delivers nothing new.
+const PROBES = [30, 59, 0]
 
 function parseArgs(argv) {
   let outDir = path.join(os.tmpdir(), `editor-live-masks-${Date.now()}`)
@@ -88,7 +90,8 @@ function mask(id, shapeType, transform, maskMode, maskExpansion) {
   }
 }
 
-function project(now, withMatte = true) {
+// The seed leaves the clip without its matte and Mask B on Add: the Properties panel sets both (`editInPanel`).
+function project(now) {
   return {
     schemaVersion: '2.1',
     id: PROJECT_ID,
@@ -116,7 +119,7 @@ function project(now, withMatte = true) {
           transform: { x: 0, y: 0, width: W, height: H, rotation: 0, opacity: 1 },
         },
         mask('mask-a', 'ellipse', { x: -150, y: 0, width: 1100, height: 800 }, 'add', EXPANSION_A[0]),
-        mask('mask-b', 'rectangle', { x: 200, y: 0, width: 1000, height: 700, rotation: 20 }, 'intersect', EXPANSION_B[0]),
+        mask('mask-b', 'rectangle', { x: 200, y: 0, width: 1000, height: 700, rotation: 20 }, 'add', EXPANSION_B[0]),
         {
           id: 'clip',
           type: 'video',
@@ -133,7 +136,6 @@ function project(now, withMatte = true) {
           sourceDuration: 90,
           embeddedAudioMuted: true,
           volume: -60,
-          ...(withMatte ? { trackMatte: { layerId: 'grad', mode: 'luma' } } : {}),
           transform: { x: 0, y: 0, width: W, height: H, rotation: 0, opacity: 1, aspectRatioLocked: true },
         },
       ],
@@ -230,6 +232,64 @@ async function previewAt(cdp, frame, outDir) {
   })()`)
   fs.writeFileSync(path.join(outDir, `preview-${String(frame).padStart(3, '0')}.png`), Buffer.from(crop.png, 'base64'))
   return { frame, delivered, luma: crop.luma }
+}
+
+// Clicks the first element `selector` matches, near its left end (a long timeline clip runs off screen).
+async function clickElement(cdp, selector) {
+  const at = await waitFor(selector, () =>
+    cdp.evalValue(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      if (!el) return null;
+      el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 ? { x: r.left + Math.min(r.width / 2, 40), y: r.top + r.height / 2 } : null;
+    })()`),
+  )
+  await cdp.click(at.x, at.y)
+  await sleep(300)
+}
+
+// Opens the select whose trigger is `testId` and picks the option `pick` names: an index (the UI language does not
+// move it) or an option's exact text (a layer's label).
+async function pickOption(cdp, testId, pick) {
+  await clickElement(cdp, `[data-testid="${testId}"]`)
+  const at = await waitFor(`${testId} options`, () =>
+    cdp.evalValue(`(() => {
+      const options = [...document.querySelectorAll('[role="option"]')];
+      const pick = ${JSON.stringify(pick)};
+      const el = typeof pick === 'number' ? options[pick] : options.find((o) => o.textContent.trim() === pick);
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    })()`),
+  )
+  await cdp.click(at.x, at.y)
+  await sleep(400)
+}
+
+// The edit path a user takes: select the clip, set its Track Matte to the gradient by luma, select Mask B and set
+// its Mask Mode to Intersect, all in the Properties panel; then what the engine session holds.
+async function editInPanel(cdp) {
+  await clickElement(cdp, '[data-timeline-item][data-item-id="clip"]')
+  await pickOption(cdp, 'track-matte-layer-select', 'Gradient')
+  await pickOption(cdp, 'track-matte-mode-select', 2)
+  await clickElement(cdp, '[data-timeline-item][data-item-id="mask-b"]')
+  await pickOption(cdp, 'mask-mode-select', 2)
+  // Focus leaves the select it is on, or the Space that starts playback would open it.
+  await cdp.evalValue('document.activeElement?.blur()')
+  const raw = await cdp.evalValue('window.editorHost.session.projectJson()')
+  const doc = typeof raw === 'string' ? JSON.parse(raw) : raw
+  const byId = Object.fromEntries(doc.timeline.items.map((item) => [item.id, item]))
+  const lanes = (id) =>
+    doc.timeline.keyframes
+      .find((k) => k.itemId === id)
+      ?.lanes?.find((l) => l.property === 'maskExpansion')
+      ?.keyframes.map((k) => [k.frame, k.value])
+  return {
+    clipTrackMatte: byId.clip?.trackMatte ?? null,
+    maskModes: { 'mask-a': byId['mask-a']?.maskMode ?? null, 'mask-b': byId['mask-b']?.maskMode ?? null },
+    expansionKeys: { 'mask-a': lanes('mask-a') ?? null, 'mask-b': lanes('mask-b') ?? null },
+  }
 }
 
 const meanAbs = (a, b) => a.reduce((s, v, i) => s + Math.abs(v - b[i]), 0) / a.length
@@ -423,6 +483,8 @@ async function main() {
       run: async (cdp, liveLogPath) => {
         await openProjectFromDashboard(cdp, PROJECT_ID)
         await waitForEditorReady(cdp, liveLogPath, 1)
+        const panel = await editInPanel(cdp)
+        await cdp.capturePng('editor-panel.png')
         const viewport = await measurePreviewViewport(cdp)
         await cdp.capturePng('editor.png')
         const probes = []
@@ -451,7 +513,7 @@ async function main() {
           }
           throw new Error('export timed out');
         })()`)
-        return { viewport, probes, play, exported }
+        return { panel, viewport, probes, play, exported }
       },
     })
 
@@ -499,9 +561,11 @@ async function main() {
       }
     })
 
-    const { viewport, probes, play, exported } = session.result
+    const { panel, viewport, probes, play, exported } = session.result
+    const keys = (lane) => JSON.stringify([[0, lane[0]], [EXPORT_FRAMES - 1, lane[1]]])
     const byFrame = Object.fromEntries(frames.map((f) => [f.frame, f]))
-    const previewMotion = Number(meanAbs(probes[0].luma, probes[2].luma).toFixed(3))
+    const probeAt = Object.fromEntries(probes.map((p) => [p.frame, p]))
+    const previewMotion = Number(meanAbs(probeAt[0].luma, probeAt[59].luma).toFixed(3))
     const expectedFrames = (play.spanMs / 1000) * FPS
     const gap = 1000 / FPS
     const matteFollowsTheGradient = frames.every(
@@ -516,6 +580,13 @@ async function main() {
         session.consoleErrors.length === 0 &&
         session.exceptions.length === 0 &&
         session.exitCode === 0,
+      thePanelSetTheMatteAndTheMode:
+        panel.clipTrackMatte?.layerId === 'grad' &&
+        panel.clipTrackMatte?.mode === 'luma' &&
+        panel.maskModes['mask-a'] === 'add' &&
+        panel.maskModes['mask-b'] === 'intersect' &&
+        JSON.stringify(panel.expansionKeys['mask-a']) === keys(EXPANSION_A) &&
+        JSON.stringify(panel.expansionKeys['mask-b']) === keys(EXPANSION_B),
       viewportDrawn: viewport.nonBlackPct >= 5 && viewport.lumaStdDev > 1,
       everyProbeDelivered: probes.every((p) => p.delivered),
       previewMovesWithTheExpansion: previewMotion > 1,
@@ -540,6 +611,8 @@ async function main() {
       platform: process.platform,
       passed,
       checks,
+      panel,
+      probes: probes.map(({ frame, delivered }) => ({ frame, delivered })),
       viewport,
       previewMotion,
       playback: play,
@@ -556,7 +629,7 @@ async function main() {
     }
     fs.writeFileSync(path.join(outDir, 'report.json'), JSON.stringify(report, null, 2))
     const { frames: _played, ...playSummary } = play
-    console.log(JSON.stringify({ passed, outDir, checks, playback: playSummary, frames }, null, 2))
+    console.log(JSON.stringify({ passed, outDir, checks, panel, playback: playSummary, frames }, null, 2))
     if (!passed) process.exitCode = 1
   } finally {
     fs.rmSync(scratch, { recursive: true, force: true })
