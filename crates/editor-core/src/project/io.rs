@@ -5907,6 +5907,8 @@ fn timeline_to_value(
 fn composition_to_value(id: &str, c: &Composition) -> Value {
     let mut tl_val = timeline_to_value(&c.timeline, 0.0, c.bus_audio_eq.as_ref(), None);
     if let Some(m) = tl_val.as_object_mut() {
+        // The master bus is the project's: a composition has none.
+        m.remove("masterBusDb");
         m.insert("id".into(), Value::String(id.to_string()));
         m.insert("name".into(), Value::String(id.to_string()));
         m.insert("fps".into(), json!(c.fps));
