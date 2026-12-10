@@ -11,7 +11,6 @@
 
 use std::path::PathBuf;
 
-use editor_engine::ram_cache::MemoryBudget;
 use editor_engine::transcript::{
     TranscriptionRequest, WHISPER_BASE, decode_speech, load_model, to_core,
 };
@@ -30,8 +29,9 @@ fn whisper_base_transcribes_the_reading_with_timed_words() {
         models_root: env("EDITOR_VISION_TEST_MODELS"),
         runtime: env("EDITOR_VISION_TEST_RUNTIME"),
         language: None,
+        allow_over_budget: true,
     };
-    let mut model = load_model(&req, &MemoryBudget::default()).unwrap();
+    let mut model = load_model(&req).unwrap();
     let mut samples = decode_speech(&req.media).unwrap();
     samples.truncate(45 * 16_000);
     let mut last = -1.0f32;
@@ -73,8 +73,9 @@ fn cancelling_stops_before_the_first_window() {
         models_root: env("EDITOR_VISION_TEST_MODELS"),
         runtime: env("EDITOR_VISION_TEST_RUNTIME"),
         language: Some("en".into()),
+        allow_over_budget: true,
     };
-    let mut model = load_model(&req, &MemoryBudget::default()).unwrap();
+    let mut model = load_model(&req).unwrap();
     let silence = vec![0.0f32; 16_000 * 5];
     let result = model.transcribe(&silence, &TranscribeOptions::default(), &mut |_| false);
     assert!(matches!(result, Err(editor_vision::VisionError::Cancelled)));

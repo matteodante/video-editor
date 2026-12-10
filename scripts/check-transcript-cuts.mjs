@@ -2,7 +2,8 @@
 // End-to-end check of text-based cutting through the `editor` CLI (no desktop UI):
 //   1. cut a 60 s spoken clip (320x180 h264 + AAC) from a speech recording with `editor export`,
 //   2. transcribe it locally (`editor transcribe`, Whisper base over ONNX Runtime),
-//   3. delete two sentences and every pause over 0.5 s with the `deleteSourceRanges` Session command (`editor apply`),
+//   3. delete two sentences and every pause over 0.5 s (gaps between words where the audio is quiet) with the
+//      `deleteSourceRanges` Session command (`editor apply`),
 //   4. write the captions as the cut timeline plays them (`editor captions` -> .srt) and export the cut (`editor export`),
 //   5. transcribe the export again and check that the deleted sentences are gone, the duration matches the kept
 //      spans, and each caption starts where its words are heard in the export.
@@ -72,9 +73,16 @@ if (long.length < 3) throw new Error(`only ${long.length} sentences of five word
 const picked = [long[0], long[2]]
 const keptSentences = long.filter((s) => !picked.includes(s))
 const ranges = picked.map(([a, b]) => ({ start: words[a].start, end: words[b].end }))
+// Pauses as `Transcript::pauses` takes them: a gap between words, cut down to where the audio itself is quiet
+// (`silences`, measured when the clip was transcribed), so a gap the decoder left in speech is never cut.
 const pauses = []
 for (let i = 1; i < words.length; i++) {
-  if (words[i].start - words[i - 1].end > 0.5) pauses.push({ start: words[i - 1].end, end: words[i].start })
+  const gap = { start: words[i - 1].end, end: words[i].start }
+  for (const quiet of transcript.silences ?? [gap]) {
+    const start = Math.max(gap.start, quiet.start)
+    const end = Math.min(gap.end, quiet.end)
+    if (end - start > 0.5) pauses.push({ start, end })
+  }
 }
 ranges.push(...pauses)
 writeJson(

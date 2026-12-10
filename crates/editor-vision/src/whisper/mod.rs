@@ -14,7 +14,7 @@ use serde::Deserialize;
 use crate::VisionError;
 use crate::manifest::{ModelManifest, ModelStore};
 use crate::provider::{
-    SpeechSegment, SpeechTranscript, SpeechWord, TranscribeOptions, TranscriptProvider,
+    SpeechSegment, SpeechSpan, SpeechTranscript, SpeechWord, TranscribeOptions, TranscriptProvider,
 };
 use crate::runtime::{SessionMemory, open_session};
 use mel::{HOP, MelFrontEnd, N_MELS, WINDOW_FRAMES};
@@ -27,6 +27,15 @@ const TIME_PRECISION: f64 = 0.02;
 const INPUT_STRIDE: usize = 2;
 /// Most tokens decoded in one 30 s window (half the text context, as OpenAI's decoder).
 const MAX_WINDOW_TOKENS: usize = 224;
+/// OpenAI's decoding fallback: a window is decoded greedily, then sampled at rising temperatures while the text
+/// repeats itself (gzip compression ratio above 2.4) or the decoder is unsure of it (mean log probability below
+/// -1), unless the window is judged silent (no-speech probability above 0.6).
+const TEMPERATURES: [f32; 6] = [0.0, 0.2, 0.4, 0.6, 0.8, 1.0];
+const COMPRESSION_RATIO_THRESHOLD: f32 = 2.4;
+const LOGPROB_THRESHOLD: f32 = -1.0;
+const NO_SPEECH_THRESHOLD: f32 = 0.6;
+/// Shortest stretch of quiet audio recorded as a silence.
+const MIN_SILENCE_SECONDS: f64 = 0.1;
 
 #[derive(Deserialize)]
 struct GenerationConfig {
@@ -62,12 +71,97 @@ pub struct Whisper {
     front: MelFrontEnd,
 }
 
-/// Last-position logits, then the present decoder and (first step only) encoder key/values.
-type StepOutput = (Vec<f32>, Vec<DynValue>, Vec<DynValue>);
+/// One decoder pass: the last position's logits, the first position's logits (first pass only, empty otherwise),
+/// then the present decoder and (first pass only) encoder key/values.
+struct StepOutput {
+    logits: Vec<f32>,
+    first_logits: Vec<f32>,
+    present_dec: Vec<DynValue>,
+    present_enc: Vec<DynValue>,
+}
 
 struct DecodedWindow {
     tokens: Vec<u32>,
+    /// Probability of each chosen token at temperature 1.
     probs: Vec<f32>,
+    /// Mean log probability of the chosen tokens and the end of text, as OpenAI's `avg_logprob`.
+    avg_logprob: f32,
+    /// Probability of `<|nospeech|>` at the start-of-transcript position.
+    no_speech_prob: f32,
+    compression_ratio: f32,
+}
+
+impl DecodedWindow {
+    fn needs_fallback(&self) -> bool {
+        if self.no_speech_prob > NO_SPEECH_THRESHOLD {
+            return false;
+        }
+        self.compression_ratio > COMPRESSION_RATIO_THRESHOLD || self.avg_logprob < LOGPROB_THRESHOLD
+    }
+
+    /// OpenAI skips a window that is probably silence and decoded with low confidence.
+    fn is_silent(&self) -> bool {
+        self.no_speech_prob > NO_SPEECH_THRESHOLD && self.avg_logprob < LOGPROB_THRESHOLD
+    }
+}
+
+/// Bytes of `text` over its zlib-compressed size: repetitive (looping) text compresses well.
+fn compression_ratio(text: &str) -> f32 {
+    if text.is_empty() {
+        return 0.0;
+    }
+    let packed = miniz_oxide::deflate::compress_to_vec_zlib(text.as_bytes(), 6);
+    text.len() as f32 / packed.len().max(1) as f32
+}
+
+/// Deterministic xorshift64* stream for sampling, seeded per window and temperature.
+struct Sampler(u64);
+
+impl Sampler {
+    fn new(seed: u64) -> Self {
+        Self(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1)
+    }
+
+    fn next_unit(&mut self) -> f32 {
+        let mut x = self.0;
+        x ^= x >> 12;
+        x ^= x << 25;
+        x ^= x >> 27;
+        self.0 = x;
+        (x.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 40) as f32 / (1u64 << 24) as f32
+    }
+}
+
+/// Log of the softmax of `logits` at `index`.
+fn log_softmax_at(logits: &[f32], index: usize) -> f32 {
+    let max = logits.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+    if !max.is_finite() {
+        return f32::NEG_INFINITY;
+    }
+    let total: f32 = logits.iter().map(|&l| (l - max).exp()).sum();
+    logits[index] - max - total.ln()
+}
+
+/// Draws an index from `softmax(logits / temperature)`.
+fn sample(logits: &[f32], temperature: f32, sampler: &mut Sampler) -> u32 {
+    let max = logits.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+    let weights: Vec<f32> = logits
+        .iter()
+        .map(|&l| ((l - max) / temperature).exp())
+        .collect();
+    let total: f32 = weights.iter().sum();
+    let mut target = sampler.next_unit() * total;
+    let mut last_finite = 0;
+    for (i, &w) in weights.iter().enumerate() {
+        if w > 0.0 {
+            last_finite = i;
+            if target < w {
+                return i as u32;
+            }
+            target -= w;
+        }
+    }
+    last_finite as u32
 }
 
 impl Whisper {
@@ -183,7 +277,7 @@ impl Whisper {
         let layers = self.layers;
         let vocab = self.vocab;
         let mut out = self.decoder.run(inputs)?;
-        let logits = {
+        let (logits, first_logits) = {
             let (shape, data) = out["logits"].try_extract_tensor::<f32>()?;
             let v = shape.last().copied().unwrap_or(0) as usize;
             if v != vocab || data.len() < v {
@@ -191,7 +285,12 @@ impl Whisper {
                     "logits width {v}, expected {vocab}"
                 )));
             }
-            data[data.len() - v..].to_vec()
+            let first = if past.is_none() {
+                data[..v].to_vec()
+            } else {
+                Vec::new()
+            };
+            (data[data.len() - v..].to_vec(), first)
         };
         let mut present_dec = Vec::with_capacity(layers * 2);
         let mut present_enc = Vec::with_capacity(layers * 2);
@@ -213,15 +312,22 @@ impl Whisper {
                 }
             }
         }
-        Ok((logits, present_dec, present_enc))
+        Ok(StepOutput {
+            logits,
+            first_logits,
+            present_dec,
+            present_enc,
+        })
     }
 
     fn detect_language(&mut self, encoder_states: &DynValue) -> Result<(String, u32), VisionError> {
-        let (logits, _, _) = self.step(
-            &[self.generation.decoder_start_token_id],
-            encoder_states,
-            None,
-        )?;
+        let logits = self
+            .step(
+                &[self.generation.decoder_start_token_id],
+                encoder_states,
+                None,
+            )?
+            .logits;
         self.generation
             .lang_to_id
             .iter()
@@ -237,10 +343,18 @@ impl Whisper {
             .ok_or_else(|| VisionError::InvalidModel("no language tokens".into()))
     }
 
+    /// `<|nospeech|>`, which OpenAI's vocabulary places just before `<|notimestamps|>`.
+    fn no_speech_token(&self) -> u32 {
+        self.generation.no_timestamps_token_id - 1
+    }
+
+    /// One decode of a window at `temperature` (0 is greedy).
     fn decode_window(
         &mut self,
         encoder_states: &DynValue,
         language: u32,
+        temperature: f32,
+        sampler: &mut Sampler,
     ) -> Result<DecodedWindow, VisionError> {
         let transcribe = self
             .generation
@@ -249,22 +363,68 @@ impl Whisper {
             .copied()
             .ok_or_else(|| VisionError::InvalidModel("no transcribe task token".into()))?;
         let prompt = [self.generation.decoder_start_token_id, language, transcribe];
-        let (mut logits, mut past_dec, past_enc) = self.step(&prompt, encoder_states, None)?;
+        let first = self.step(&prompt, encoder_states, None)?;
+        let no_speech_prob =
+            log_softmax_at(&first.first_logits, self.no_speech_token() as usize).exp();
+        let past_enc = first.present_enc;
+        let mut past_dec = first.present_dec;
+        let mut logits = first.logits;
         let mut tokens = Vec::new();
         let mut probs = Vec::new();
-        while tokens.len() < MAX_WINDOW_TOKENS {
+        let mut sum_logprob = 0.0f32;
+        let eot = self.generation.eos_token_id;
+        loop {
             self.apply_rules(&mut logits, &tokens);
-            let (next, prob) = argmax_with_prob(&logits);
-            if next == self.generation.eos_token_id {
+            let next = if temperature > 0.0 {
+                sample(&logits, temperature, sampler)
+            } else {
+                argmax_with_prob(&logits).0
+            };
+            let logprob = log_softmax_at(&logits, next as usize);
+            sum_logprob += logprob;
+            if next == eot || tokens.len() >= MAX_WINDOW_TOKENS {
                 break;
             }
             tokens.push(next);
-            probs.push(prob);
-            let (l, dec, _) = self.step(&[next], encoder_states, Some((&past_dec, &past_enc)))?;
-            logits = l;
-            past_dec = dec;
+            probs.push(logprob.exp());
+            let step = self.step(&[next], encoder_states, Some((&past_dec, &past_enc)))?;
+            logits = step.logits;
+            past_dec = step.present_dec;
         }
-        Ok(DecodedWindow { tokens, probs })
+        let text: Vec<u8> = tokens
+            .iter()
+            .filter(|&&t| t < eot)
+            .flat_map(|&t| self.tokenizer.token_bytes(t).iter().copied())
+            .collect();
+        Ok(DecodedWindow {
+            avg_logprob: sum_logprob / (tokens.len() + 1) as f32,
+            compression_ratio: compression_ratio(&String::from_utf8_lossy(&text)),
+            no_speech_prob,
+            tokens,
+            probs,
+        })
+    }
+
+    /// Decodes a window greedily, then at each higher temperature while the result loops or is unsure; keeps the
+    /// last attempt, as OpenAI's `decode_with_fallback`.
+    fn decode_with_fallback(
+        &mut self,
+        encoder_states: &DynValue,
+        language: u32,
+        seed: u64,
+    ) -> Result<DecodedWindow, VisionError> {
+        let mut attempt = None;
+        for (i, &temperature) in TEMPERATURES.iter().enumerate() {
+            let mut sampler = Sampler::new(seed ^ ((i as u64) << 56));
+            let decoded =
+                self.decode_window(encoder_states, language, temperature, &mut sampler)?;
+            let done = !decoded.needs_fallback();
+            attempt = Some(decoded);
+            if done {
+                break;
+            }
+        }
+        attempt.ok_or_else(|| VisionError::InvalidModel("no decoding temperatures".into()))
     }
 
     /// Memory diagnosis: decodes the first 30 s window of `samples` in stages and calls `after(stage, detail)` once
@@ -309,7 +469,9 @@ impl Whisper {
         drop(self.encode(window)?);
         after("encoder again", "same window, output dropped".into());
         let prompt = [self.generation.decoder_start_token_id, lang, transcribe];
-        let (mut logits, mut past_dec, past_enc) = self.step(&prompt, &states, None)?;
+        let first = self.step(&prompt, &states, None)?;
+        let (mut logits, mut past_dec, past_enc) =
+            (first.logits, first.present_dec, first.present_enc);
         after(
             "decoder first pass",
             format!(
@@ -328,9 +490,9 @@ impl Whisper {
                 break;
             }
             tokens.push(next);
-            let (l, dec, _) = self.step(&[next], &states, Some((&past_dec, &past_enc)))?;
-            logits = l;
-            past_dec = dec;
+            let step = self.step(&[next], &states, Some((&past_dec, &past_enc)))?;
+            logits = step.logits;
+            past_dec = step.present_dec;
             if tokens.len() % 16 == 0 {
                 after(
                     "greedy step",
@@ -532,7 +694,12 @@ impl TranscriptProvider for Whisper {
                     id
                 }
             };
-            let DecodedWindow { tokens, probs } = self.decode_window(&states, lang_id)?;
+            let decoded = self.decode_with_fallback(&states, lang_id, seek as u64 + 1)?;
+            if decoded.is_silent() {
+                seek += window_frames;
+                continue;
+            }
+            let DecodedWindow { tokens, probs, .. } = decoded;
             let ts = |t: u32| f64::from(t - ts_begin) * TIME_PRECISION;
             let is_ts: Vec<bool> = tokens.iter().map(|&t| t >= ts_begin).collect();
             let n = tokens.len();
@@ -586,6 +753,11 @@ impl TranscriptProvider for Whisper {
         Ok(SpeechTranscript {
             language: language.map(|(code, _)| code).unwrap_or_default(),
             segments,
+            silences: voicing
+                .silences(MIN_SILENCE_SECONDS)
+                .into_iter()
+                .map(|(start, end)| SpeechSpan { start, end })
+                .collect(),
         })
     }
 }
@@ -600,4 +772,52 @@ fn argmax_with_prob(logits: &[f32]) -> (u32, f32) {
     }
     let total: f32 = logits.iter().map(|&l| (l - best_l).exp()).sum();
     (best as u32, if total > 0.0 { 1.0 / total } else { 0.0 })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn looping_text_compresses_past_the_fallback_threshold() {
+        let speech = "Sun Tzu said: The art of war is of vital importance to the State.";
+        let looping =
+            "the the the the the the the the the the the the the the the the the the the the";
+        assert!(compression_ratio(speech) < COMPRESSION_RATIO_THRESHOLD);
+        assert!(compression_ratio(looping) > COMPRESSION_RATIO_THRESHOLD);
+        assert_eq!(compression_ratio(""), 0.0);
+    }
+
+    #[test]
+    fn sampling_is_deterministic_and_follows_the_distribution() {
+        let logits = [0.0f32, 2.0, f32::NEG_INFINITY, 1.0];
+        let draw = |seed| {
+            let mut sampler = Sampler::new(seed);
+            (0..2_000)
+                .map(|_| sample(&logits, 1.0, &mut sampler))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(draw(7), draw(7));
+        let picks = draw(7);
+        let count = |i| picks.iter().filter(|&&p| p == i).count();
+        assert_eq!(count(2), 0, "a suppressed token is never drawn");
+        assert!(count(1) > count(3) && count(3) > count(0));
+    }
+
+    #[test]
+    fn a_confident_window_needs_no_fallback_and_silence_is_skipped() {
+        let window = |avg_logprob, no_speech_prob, compression_ratio| DecodedWindow {
+            tokens: Vec::new(),
+            probs: Vec::new(),
+            avg_logprob,
+            no_speech_prob,
+            compression_ratio,
+        };
+        assert!(!window(-0.3, 0.01, 1.4).needs_fallback());
+        assert!(window(-1.4, 0.01, 1.4).needs_fallback());
+        assert!(window(-0.3, 0.01, 3.0).needs_fallback());
+        assert!(!window(-1.4, 0.9, 1.4).needs_fallback());
+        assert!(window(-1.4, 0.9, 1.4).is_silent());
+        assert!(!window(-0.3, 0.9, 1.4).is_silent());
+    }
 }

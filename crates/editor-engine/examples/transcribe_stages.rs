@@ -4,7 +4,6 @@
 
 use std::path::PathBuf;
 
-use editor_engine::ram_cache::MemoryBudget;
 use editor_engine::transcript::{
     SessionMemory, TranscriptionRequest, WHISPER_BASE, decode_speech, load_model_with,
 };
@@ -67,6 +66,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         models_root: PathBuf::from(arg("--models").ok_or("--models <root>")?),
         runtime: PathBuf::from(arg("--runtime").ok_or("--runtime <dylib>")?),
         language: Some("en".into()),
+        allow_over_budget: true,
     };
     let defaults = SessionMemory::default();
     let memory = SessionMemory {
@@ -79,7 +79,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     report("start", &format!("{memory:?}"));
     let samples = decode_speech(&media)?;
     report("audio decoded", &format!("{} samples", samples.len()));
-    let mut model = load_model_with(&req, &MemoryBudget::default(), memory)?;
+    let mut model = load_model_with(&req, memory)?;
     report(
         "sessions created",
         &format!(

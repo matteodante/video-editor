@@ -31,8 +31,10 @@ pub struct ModelManifest {
     pub source: &'static str,
     pub licence: &'static str,
     pub files: &'static [ModelFile],
-    /// Peak memory beyond the weights while the model runs (activations, caches, runtime arenas).
-    pub working_bytes: u64,
+    /// Measured peak memory footprint of a whole transcription with this model, less the decoded audio it held
+    /// (see [`ModelManifest::reservation_bytes`]). A measurement, not an estimate: where it was taken is noted on
+    /// each manifest.
+    pub peak_bytes: u64,
 }
 
 impl ModelManifest {
@@ -40,16 +42,13 @@ impl ModelManifest {
         self.files.iter().map(|f| f.bytes).sum()
     }
 
-    /// Resident memory estimate checked against the inference budget before a model loads: the weights, a
-    /// prepacked copy the CPU runtime may keep, and the working set.
-    pub fn resident_bytes(&self) -> u64 {
-        let weights: u64 = self
-            .files
-            .iter()
-            .filter(|f| f.name.ends_with(".onnx"))
-            .map(|f| f.bytes)
-            .sum();
-        weights * 2 + self.working_bytes
+    /// Memory to reserve before transcribing `audio_seconds` of audio: the measured peak plus the decoded audio
+    /// (16 kHz mono `f32`, 64 kB a second).
+    pub fn reservation_bytes(&self, audio_seconds: f64) -> u64 {
+        let audio = (audio_seconds.max(0.0) * f64::from(crate::provider::SAMPLE_RATE)).ceil()
+            as u64
+            * std::mem::size_of::<f32>() as u64;
+        self.peak_bytes + audio
     }
 
     pub fn file(&self, name: &str) -> Option<&'static ModelFile> {
@@ -106,7 +105,10 @@ pub const WHISPER_BASE: ModelManifest = ModelManifest {
             bytes: 2_243,
         },
     ],
-    working_bytes: 160 * 1024 * 1024,
+    // macOS machine (Apple M4, 16 GB), CPU execution provider, 8 intra-op threads, 300 s speech clip,
+    // 2026-12-10: peak footprint 1,172,965,128 B (highest of 3 cold runs), less 300 s of decoded audio
+    // (19,200,000 B). Not measured on Windows.
+    peak_bytes: 1_153_765_128,
 };
 
 /// Every model the app can offer, in display order.
@@ -296,7 +298,7 @@ mod tests {
             sha256: "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
             bytes: 5,
         }],
-        working_bytes: 0,
+        peak_bytes: 0,
     };
 
     fn scratch(name: &str) -> PathBuf {

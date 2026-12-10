@@ -298,6 +298,7 @@ mod tests {
                     w("eight.", 9.0, 10.5),
                 ],
             }],
+            silences: None,
         }
     }
 

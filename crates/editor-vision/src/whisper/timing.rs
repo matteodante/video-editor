@@ -12,6 +12,8 @@ pub const FRAME_SECONDS: f64 = 0.01;
 const FRAME_SAMPLES: usize = 160;
 /// Silence that separates two runs of speech.
 const GAP_FRAMES: usize = 20;
+/// Frames kept at each edge of a silence, so cutting it never clips a soft consonant below the threshold.
+pub const SILENCE_GUARD_FRAMES: usize = 3;
 
 pub struct Voicing {
     voiced: Vec<bool>,
@@ -45,6 +47,32 @@ impl Voicing {
 
     pub fn frames(&self) -> usize {
         self.voiced.len()
+    }
+
+    /// Unvoiced runs of at least `min_seconds`, each shrunk by [`SILENCE_GUARD_FRAMES`] at both ends so a cut
+    /// keeps the quiet onset and tail of the words around it. Seconds from the start of the samples.
+    pub fn silences(&self, min_seconds: f64) -> Vec<(f64, f64)> {
+        let min_frames = (min_seconds / FRAME_SECONDS).ceil() as usize;
+        let mut out = Vec::new();
+        let mut run_start: Option<usize> = None;
+        for frame in 0..=self.voiced.len() {
+            let voiced = self.voiced.get(frame).copied().unwrap_or(true);
+            match (voiced, run_start) {
+                (false, None) => run_start = Some(frame),
+                (true, Some(a)) => {
+                    run_start = None;
+                    let (a, b) = (
+                        a + SILENCE_GUARD_FRAMES,
+                        frame.saturating_sub(SILENCE_GUARD_FRAMES),
+                    );
+                    if b > a && b - a >= min_frames {
+                        out.push((a as f64 * FRAME_SECONDS, b as f64 * FRAME_SECONDS));
+                    }
+                }
+                _ => {}
+            }
+        }
+        out
     }
 }
 
@@ -147,6 +175,23 @@ mod tests {
         (0..(seconds * 16_000.0) as usize)
             .map(|i| (i as f32 * 0.3).sin() * 0.3)
             .collect()
+    }
+
+    #[test]
+    fn silences_are_the_quiet_runs_minus_a_guard() {
+        let mut samples = tone(1.0);
+        samples.extend(vec![0.0; 8_000]);
+        samples.extend(tone(1.0));
+        samples.extend(vec![0.0; 1_600]);
+        samples.extend(tone(0.5));
+        let voicing = Voicing::from_samples(&samples);
+        let silences = voicing.silences(0.3);
+        assert_eq!(silences.len(), 1, "{silences:?}");
+        let (a, b) = silences[0];
+        let guard = SILENCE_GUARD_FRAMES as f64 * FRAME_SECONDS;
+        assert!((a - (1.0 + guard)).abs() < 0.02, "{a}");
+        assert!((b - (1.5 - guard)).abs() < 0.02, "{b}");
+        assert_eq!(voicing.silences(0.03).len(), 2);
     }
 
     #[test]

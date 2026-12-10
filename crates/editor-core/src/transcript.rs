@@ -20,6 +20,10 @@ pub struct Transcript {
     pub language: Option<String>,
     #[serde(default)]
     pub segments: Vec<TranscriptSegment>,
+    /// Stretches where the audio is quiet, measured on the audio when it was transcribed. `None` for a transcript
+    /// from a tool that did not measure them; [`Transcript::pauses`] then falls back to the gaps between words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub silences: Option<Vec<SourceRange>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -88,9 +92,32 @@ impl Transcript {
         out
     }
 
-    /// Silences of at least `min_gap` seconds: between consecutive words, and, when `window` (the source
-    /// span a clip plays) is given, before the first and after the last word inside it.
+    /// Pauses of at least `min_gap` seconds: gaps between consecutive words, and, when `window` (the source span
+    /// a clip plays) is given, before the first and after the last word inside it. When the transcript carries
+    /// measured [`Transcript::silences`], a pause is only the part of a gap where the audio is quiet, so a gap the
+    /// decoder left in speech it missed is never cut.
     pub fn pauses(&self, min_gap: f64, window: Option<SourceRange>) -> Vec<SourceRange> {
+        let gaps = self.word_gaps(window);
+        let Some(silences) = &self.silences else {
+            return gaps
+                .into_iter()
+                .filter(|g| g.end - g.start >= min_gap)
+                .collect();
+        };
+        let mut out = Vec::new();
+        for gap in gaps {
+            for quiet in silences {
+                let start = gap.start.max(quiet.start);
+                let end = gap.end.min(quiet.end);
+                if end - start >= min_gap {
+                    out.push(SourceRange { start, end });
+                }
+            }
+        }
+        out
+    }
+
+    fn word_gaps(&self, window: Option<SourceRange>) -> Vec<SourceRange> {
         let words: Vec<TranscriptWord> = match window {
             Some(w) => self
                 .words()
@@ -101,7 +128,7 @@ impl Transcript {
         };
         let mut out = Vec::new();
         let mut push = |start: f64, end: f64| {
-            if end - start >= min_gap {
+            if end > start {
                 out.push(SourceRange { start, end });
             }
         };
@@ -418,8 +445,65 @@ mod tests {
                     word("ok", 1.0, 2.0),
                 ],
             }],
+            silences: None,
         };
         assert_eq!(t.sentences(), vec![0..1, 1..2, 2..3]);
+    }
+
+    #[test]
+    fn measured_silences_keep_a_gap_in_missed_speech() {
+        // The decoder heard words at 0-1 s and 9-10 s only; the audio is quiet just at 1.2-1.9 s and 8.0-8.8 s.
+        let mut t = Transcript {
+            language: None,
+            segments: vec![TranscriptSegment {
+                text: String::new(),
+                start: 0.0,
+                end: 10.0,
+                words: vec![word("One.", 0.0, 1.0), word("Two.", 9.0, 10.0)],
+            }],
+            silences: None,
+        };
+        let gap = SourceRange {
+            start: 1.0,
+            end: 9.0,
+        };
+        assert_eq!(t.pauses(0.5, None), vec![gap]);
+        t.silences = Some(vec![
+            SourceRange {
+                start: 1.2,
+                end: 1.9,
+            },
+            SourceRange {
+                start: 4.0,
+                end: 4.3,
+            },
+            SourceRange {
+                start: 8.0,
+                end: 8.8,
+            },
+            SourceRange {
+                start: 9.5,
+                end: 9.9,
+            },
+        ]);
+        assert_eq!(
+            t.pauses(0.5, None),
+            vec![
+                SourceRange {
+                    start: 1.2,
+                    end: 1.9
+                },
+                SourceRange {
+                    start: 8.0,
+                    end: 8.8
+                }
+            ]
+        );
+        t.silences = Some(Vec::new());
+        assert!(
+            t.pauses(0.5, None).is_empty(),
+            "measured: no quiet audio, no pause"
+        );
     }
 
     #[test]

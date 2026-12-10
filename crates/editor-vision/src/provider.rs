@@ -20,7 +20,7 @@ pub struct SpeechWord {
     /// Seconds from the start of the samples.
     pub start: f64,
     pub end: f64,
-    /// Mean probability of the word's tokens under greedy decoding.
+    /// Mean probability of the word's tokens as decoded.
     pub confidence: f32,
 }
 
@@ -38,6 +38,16 @@ pub struct SpeechSegment {
 pub struct SpeechTranscript {
     pub language: String,
     pub segments: Vec<SpeechSegment>,
+    /// Stretches where the audio itself is silent (no voice energy), in seconds from the start of the samples,
+    /// whatever the words say: a pause is cut only where the audio is quiet, never on a gap the decoder left
+    /// in speech it missed.
+    pub silences: Vec<SpeechSpan>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct SpeechSpan {
+    pub start: f64,
+    pub end: f64,
 }
 
 /// `progress(fraction)` returns `false` to cancel; the provider then stops with [`VisionError::Cancelled`].

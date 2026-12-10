@@ -31,14 +31,6 @@ fn switch(name: &str, default: bool) -> Result<bool, String> {
     }
 }
 
-fn host_ram_bytes() -> Option<u64> {
-    let out = std::process::Command::new("/usr/sbin/sysctl")
-        .args(["-n", "hw.memsize"])
-        .output()
-        .ok()?;
-    String::from_utf8(out.stdout).ok()?.trim().parse().ok()
-}
-
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let t0 = Instant::now();
     let media = PathBuf::from(arg("--media").ok_or("--media <file>")?);
@@ -48,8 +40,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         models_root: PathBuf::from(arg("--models").ok_or("--models <root>")?),
         runtime: PathBuf::from(arg("--runtime").ok_or("--runtime <dylib>")?),
         language: arg("--language"),
+        allow_over_budget: true,
     };
-    let budget = MemoryBudget::for_host_bytes(host_ram_bytes(), None);
+    let budget = MemoryBudget::for_this_host();
 
     let defaults = SessionMemory::default();
     let memory = SessionMemory {
@@ -59,7 +52,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         full_optimization: switch("--level3", defaults.full_optimization)?,
         intra_threads: arg("--threads").map(|t| t.parse()).transpose()?,
     };
-    let mut model = load_model_with(&req, &budget, memory)?;
+    let mut model = load_model_with(&req, memory)?;
     let t_loaded = t0.elapsed().as_secs_f64();
 
     let mut samples = decode_speech(&media)?;
@@ -98,8 +91,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "segments": transcript.segments.len(),
             "words": words,
             "language": transcript.language,
-            "inference_budget_bytes": budget.inference_bytes,
-            "model_resident_estimate_bytes": WHISPER_BASE.resident_bytes(),
+            "transcription_budget_bytes": budget.transcription_bytes,
+            "reservation_bytes": WHISPER_BASE.reservation_bytes(audio_seconds),
             "first_segment": first,
             "arena": memory.arena,
             "memory_pattern": memory.memory_pattern,

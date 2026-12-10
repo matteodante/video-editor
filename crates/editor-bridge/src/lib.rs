@@ -4,6 +4,7 @@
 )]
 
 pub mod bridge_ops;
+pub mod captions;
 pub mod transcribe;
 
 use bridge_ops::{

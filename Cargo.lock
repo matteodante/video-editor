@@ -1115,6 +1115,7 @@ version = "0.0.0"
 name = "editor-vision"
 version = "0.0.0"
 dependencies = [
+ "miniz_oxide 0.8.9",
  "ort",
  "serde",
  "serde_json",

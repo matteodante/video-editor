@@ -7,7 +7,9 @@ use editor_core::project::Project;
 use editor_core::subtitle::{SubtitleFormat, parse_subtitles, write_subtitles};
 use editor_core::transcript::{CueOptions, Transcript, timeline_cues};
 use editor_engine::ram_cache::MemoryBudget;
-use editor_engine::transcript::{TranscriptionRequest, find_manifest, transcribe_file};
+use editor_engine::transcript::{
+    TranscribeError, TranscriptionRequest, VisionError, find_manifest, transcribe_file,
+};
 
 pub fn transcribe(
     media: &Path,
@@ -15,6 +17,7 @@ pub fn transcribe(
     runtime: &Path,
     model: &str,
     language: Option<String>,
+    allow_over_budget: bool,
     out: &Path,
 ) -> Result<(), String> {
     let model = find_manifest(model).ok_or_else(|| format!("unknown model `{model}`"))?;
@@ -24,9 +27,15 @@ pub fn transcribe(
         models_root: models.to_path_buf(),
         runtime: runtime.to_path_buf(),
         language,
+        allow_over_budget,
     };
-    let transcript = transcribe_file(&req, &MemoryBudget::default(), &mut |_| true)
-        .map_err(|e| e.to_string())?;
+    let transcript = transcribe_file(&req, &MemoryBudget::for_this_host(), &mut |_, _| true)
+        .map_err(|e| match e {
+            TranscribeError::Vision(VisionError::OverBudget { .. }) => {
+                format!("{e} (pass --allow-over-budget to transcribe anyway)")
+            }
+            e => e.to_string(),
+        })?;
     let json = serde_json::to_string_pretty(&transcript).map_err(|e| e.to_string())?;
     std::fs::write(out, json).map_err(|e| format!("{}: {e}", out.display()))?;
     let words: usize = transcript.segments.iter().map(|s| s.words.len()).sum();

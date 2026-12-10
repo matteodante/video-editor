@@ -7,14 +7,14 @@
 
 use std::path::{Path, PathBuf};
 
-use editor_core::transcript::{Transcript, TranscriptSegment, TranscriptWord};
-use editor_vision::VisionError;
+use editor_core::transcript::{SourceRange, Transcript, TranscriptSegment, TranscriptWord};
 use editor_vision::manifest::ModelManifest;
 use editor_vision::provider::{SpeechTranscript, TranscribeOptions, TranscriptProvider};
 use editor_vision::whisper::Whisper;
 
 use crate::ram_cache::MemoryBudget;
 
+pub use editor_vision::VisionError;
 pub use editor_vision::manifest::{
     MANIFESTS, ModelStatus, ModelStore, WHISPER_BASE, find_manifest,
 };
@@ -28,6 +28,16 @@ pub struct TranscriptionRequest {
     /// Path of the pinned ONNX Runtime dylib shipped with the app.
     pub runtime: PathBuf,
     pub language: Option<String>,
+    /// Transcribe even when the reservation exceeds the inference budget (the user chose to proceed).
+    pub allow_over_budget: bool,
+}
+
+/// What a transcription is doing, for progress reports.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TranscribeStage {
+    Decoding,
+    Loading,
+    Transcribing,
 }
 
 #[derive(Debug)]
@@ -53,39 +63,36 @@ impl From<VisionError> for TranscribeError {
     }
 }
 
-/// Refuses a model whose resident estimate exceeds the host's inference ceiling.
+/// The memory a transcription of `audio_seconds` reserves (the model's measured peak plus the decoded audio), or
+/// [`VisionError::OverBudget`] when the budget's transcription grant cannot cover it.
 pub fn check_budget(
     model: &'static ModelManifest,
     budget: &MemoryBudget,
-) -> Result<(), VisionError> {
-    let needed = model.resident_bytes();
-    if needed > budget.inference_bytes {
+    audio_seconds: f64,
+) -> Result<u64, VisionError> {
+    let needed = model.reservation_bytes(audio_seconds);
+    if needed > budget.transcription_bytes {
         return Err(VisionError::OverBudget {
             model: model.id,
             needed_bytes: needed,
-            budget_bytes: budget.inference_bytes,
+            budget_bytes: budget.transcription_bytes,
         });
     }
-    Ok(())
+    Ok(needed)
 }
 
-/// Loads the model for a request (installed check, budget check, runtime). Split out so callers can time it.
-pub fn load_model(
-    req: &TranscriptionRequest,
-    budget: &MemoryBudget,
-) -> Result<Whisper, VisionError> {
-    load_model_with(req, budget, SessionMemory::default())
+/// Loads the model for a request (installed check, runtime). Split out so callers can time it.
+pub fn load_model(req: &TranscriptionRequest) -> Result<Whisper, VisionError> {
+    load_model_with(req, SessionMemory::default())
 }
 
 /// [`load_model`] with the sessions' memory settings spelled out (the perf bench compares them).
 pub fn load_model_with(
     req: &TranscriptionRequest,
-    budget: &MemoryBudget,
     memory: SessionMemory,
 ) -> Result<Whisper, VisionError> {
     let store = ModelStore::new(&req.models_root);
     store.require(req.model)?;
-    check_budget(req.model, budget)?;
     editor_vision::runtime::init_runtime(&req.runtime)?;
     Whisper::load(
         &store,
@@ -100,18 +107,33 @@ pub fn decode_speech(media: &Path) -> Result<Vec<f32>, TranscribeError> {
         .map_err(|e| TranscribeError::Decode(format!("{e:?}")))
 }
 
-/// Transcribes `req.media` end to end. `progress(fraction)` returns `false` to cancel.
+/// Transcribes `req.media` end to end: model installed, audio decoded, memory reserved within `budget` (unless
+/// `req.allow_over_budget`), model loaded, then decoded. `progress(stage, fraction)` returns `false` to cancel,
+/// which ends the call with [`VisionError::Cancelled`] at the next check.
 pub fn transcribe_file(
     req: &TranscriptionRequest,
     budget: &MemoryBudget,
-    progress: &mut dyn FnMut(f32) -> bool,
+    progress: &mut dyn FnMut(TranscribeStage, f32) -> bool,
 ) -> Result<Transcript, TranscribeError> {
-    let mut model = load_model(req, budget)?;
+    ModelStore::new(&req.models_root).require(req.model)?;
+    if !progress(TranscribeStage::Decoding, 0.0) {
+        return Err(VisionError::Cancelled.into());
+    }
     let samples = decode_speech(&req.media)?;
+    let seconds = samples.len() as f64 / f64::from(editor_vision::provider::SAMPLE_RATE);
+    if !req.allow_over_budget {
+        check_budget(req.model, budget, seconds)?;
+    }
+    if !progress(TranscribeStage::Loading, 0.0) {
+        return Err(VisionError::Cancelled.into());
+    }
+    let mut model = load_model(req)?;
     let options = TranscribeOptions {
         language: req.language.clone(),
     };
-    let speech = model.transcribe(&samples, &options, progress)?;
+    let speech = model.transcribe(&samples, &options, &mut |f| {
+        progress(TranscribeStage::Transcribing, f)
+    })?;
     Ok(to_core(speech))
 }
 
@@ -137,6 +159,16 @@ pub fn to_core(speech: SpeechTranscript) -> Transcript {
                     .collect(),
             })
             .collect(),
+        silences: Some(
+            speech
+                .silences
+                .into_iter()
+                .map(|q| SourceRange {
+                    start: q.start,
+                    end: q.end,
+                })
+                .collect(),
+        ),
     }
 }
 
@@ -172,9 +204,10 @@ mod tests {
             models_root: root.clone(),
             runtime: PathBuf::from("/nonexistent/libonnxruntime.dylib"),
             language: Some("en".into()),
+            allow_over_budget: false,
         };
         let mut progressed = false;
-        let result = transcribe_file(&req, &MemoryBudget::default(), &mut |_| {
+        let result = transcribe_file(&req, &MemoryBudget::default(), &mut |_, _| {
             progressed = true;
             true
         });
@@ -195,24 +228,37 @@ mod tests {
     }
 
     #[test]
-    fn a_model_over_the_inference_ceiling_is_refused() {
-        let tight = MemoryBudget {
-            inference_bytes: WHISPER_BASE.resident_bytes() - 1,
+    fn the_reservation_is_the_measured_peak_plus_the_audio() {
+        let minute = WHISPER_BASE.reservation_bytes(60.0);
+        assert_eq!(minute, WHISPER_BASE.peak_bytes + 60 * 16_000 * 4);
+        let fits = MemoryBudget {
+            transcription_bytes: minute,
             ..MemoryBudget::default()
         };
+        assert_eq!(check_budget(&WHISPER_BASE, &fits, 60.0).ok(), Some(minute));
         assert!(matches!(
-            check_budget(&WHISPER_BASE, &tight),
+            check_budget(&WHISPER_BASE, &fits, 61.0),
             Err(VisionError::OverBudget {
                 model: "whisper-base",
-                ..
-            })
+                needed_bytes,
+                budget_bytes,
+            }) if needed_bytes > budget_bytes
         ));
-        for host in [
-            MemoryBudget::for_host_bytes(Some(8 << 30), None),
-            MemoryBudget::for_host_bytes(Some(16 << 30), Some(10 << 30)),
-            MemoryBudget::default(),
+        // The measured peak (1.15 GB) fits the 1.25 GB grant of 16 GB hosts and the 2 GiB one, not 768 MiB.
+        for (host, granted) in [
+            (MemoryBudget::for_host_bytes(Some(8 << 30), None), false),
+            (MemoryBudget::for_host_bytes(Some(16 << 30), None), true),
+            (MemoryBudget::default(), true),
+            (
+                MemoryBudget::for_host_bytes(Some(64 << 30), Some(16 << 30)),
+                true,
+            ),
         ] {
-            assert!(check_budget(&WHISPER_BASE, &host).is_ok(), "{host:?}");
+            assert_eq!(
+                check_budget(&WHISPER_BASE, &host, 60.0).is_ok(),
+                granted,
+                "{host:?}"
+            );
         }
     }
 }

@@ -191,6 +191,12 @@ const DEFAULT_STARTUP_TIMEOUT_MS = 15_000
 const STABLE_WORKER_MS = 10_000
 
 /** One downloadable local-inference model, as the engine's model store reports it. */
+export interface SubtitleCueInfo {
+  readonly start: number
+  readonly end: number
+  readonly text: string
+}
+
 export interface VisionModelInfo {
   readonly id: string
   readonly label: string
@@ -1101,16 +1107,58 @@ export class EngineHost {
     }
   }
 
-  /** Local transcription in the engine process; resolves to the transcript JSON (source seconds). */
+  /**
+   * Local transcription in the engine process; resolves to the transcript JSON (source seconds). Rejects with
+   * "cancelled" after `transcribeCancel(jobId)` and with "over budget: {neededBytes, budgetBytes}" when the memory
+   * budget cannot grant the reservation and `allowOverBudget` is not set.
+   */
   async transcribeMedia(req: {
+    readonly jobId: string
     readonly path: string
     readonly modelsRoot: string
     readonly runtimePath: string
     readonly modelId: string
     readonly language?: string
+    readonly allowOverBudget?: boolean
   }): Promise<string> {
-    const res = await this.request({ type: 'transcribeMedia', ...req }, 30 * 60 * 1000)
+    const res = await this.request({ type: 'transcribeMedia', ...req }, 6 * 60 * 60 * 1000)
     return String(res.transcript ?? '')
+  }
+
+  async transcribeProgress(jobId: string): Promise<{ stage: string; progress: number } | null> {
+    const res = await this.request({ type: 'transcribeProgress', jobId }, 10000)
+    return (res.progress ?? null) as { stage: string; progress: number } | null
+  }
+
+  async transcribeCancel(jobId: string): Promise<boolean> {
+    const res = await this.request({ type: 'transcribeCancel', jobId }, 10000)
+    return res.cancelled === true
+  }
+
+  async transcribeReservation(
+    modelId: string,
+    seconds: number,
+  ): Promise<{ neededBytes: number; budgetBytes: number }> {
+    const res = await this.request({ type: 'transcribeReservation', modelId, seconds }, 10000)
+    return res.reservation as { neededBytes: number; budgetBytes: number }
+  }
+
+  async subtitlesParse(text: string, format: string): Promise<SubtitleCueInfo[]> {
+    const res = await this.request({ type: 'subtitlesParse', text, format }, 30000)
+    return (res.cues ?? []) as SubtitleCueInfo[]
+  }
+
+  async subtitlesWrite(cues: readonly SubtitleCueInfo[], format: string): Promise<string> {
+    const res = await this.request({ type: 'subtitlesWrite', cues, format }, 30000)
+    return String(res.text ?? '')
+  }
+
+  /** Every transcript's words as the open session's main timeline plays them (timeline seconds, cut parts left out). */
+  async captionsForProject(
+    transcripts: readonly { readonly mediaId: string; readonly transcriptJson: string }[],
+  ): Promise<SubtitleCueInfo[]> {
+    const res = await this.request({ type: 'captionsForProject', transcripts }, 30000)
+    return (res.cues ?? []) as SubtitleCueInfo[]
   }
 
   async visionModels(modelsRoot: string): Promise<VisionModelInfo[]> {
