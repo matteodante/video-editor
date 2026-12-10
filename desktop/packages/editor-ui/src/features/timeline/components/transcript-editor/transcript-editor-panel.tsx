@@ -1223,7 +1223,7 @@ export function TranscriptEditorPanel({ active }: TranscriptEditorPanelProps) {
             disabled={selectionCount === 0}
             aria-label={t('transcript.copy', { defaultValue: 'Copy' })}
             data-tooltip={t('transcript.copyHint', {
-              defaultValue: 'Copy words (paste onto the timeline with Ctrl+V)',
+              defaultValue: 'Copy words (paste onto the timeline with Ctrl/Cmd+V)',
             })}
           >
             <Copy className="h-3.5 w-3.5" />
